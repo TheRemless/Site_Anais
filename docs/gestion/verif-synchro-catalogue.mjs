@@ -3,9 +3,10 @@
 // chaque personne. Deux sessions : ce que l'une change, l'autre doit le voir à sa synchronisation suivante, sans attendre les quinze minutes.
 // 1. Les tables gardées en mémoire d'une synchronisation à l'autre ne sont pas écrites ici : on regarde lesquelles l'écran ne relit pas. Une table
 //    ajoutée au catalogue, ou gardée par un autre moyen, est donc jugée d'elle-même.
-// 2. Chacune porte updated_at, obligatoire, avec une valeur par défaut, et un déclencheur sans condition qui la renouvelle à chaque modification.
+// 2. Chacune porte updated_at, obligatoire, avec une valeur par défaut, et un déclencheur sans condition qui la pose à l'ajout
+//    et à chaque modification (une ligne importée avec sa propre date, ancienne ou future, fausserait sinon le marqueur : R464-01).
 // 3. Chacune est changée de toutes les façons : écran, fonction security definer, déclencheur d'une autre table, clé de service, import, suppression.
-// 4. Toute table où l'écran demande « ce qui a changé depuis » (filtre sur updated_at) porte le même déclencheur.
+// 4. Toute table où l'écran demande « ce qui a changé depuis » (filtre sur updated_at) porte la colonne et le déclencheur à la modification.
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-synchro-catalogue.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
@@ -115,12 +116,13 @@ ok(oubliees.length === 0, `les ${relues.size} autres tables lues à l'ouverture 
 
 // ---------- 2. Le mécanisme, dans le catalogue de Postgres ----------
 const AIDE = "ajouter la colonne et le déclencheur tenir_a_jour(), comme la migration 260";
-async function sansSuivi(tables) {
+// Bits de tgtype : 1 par ligne, 2 avant, 4 à l'ajout, 16 à la modification.
+async function sansSuivi(tables, bits = 23) {
   const manque = [];
   for (const t of tables) {
     const [c] = await q("select is_nullable n, column_default d, data_type ty from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = 'updated_at'", [t]);
-    // Avant chaque modification, ligne par ligne, sans condition ni liste de colonnes, actif, et qui pose new.updated_at à l'heure.
-    const d = await q("select 1 from pg_trigger g join pg_proc p on p.oid = g.tgfoid where g.tgrelid = to_regclass('public.' || quote_ident($1)) and not g.tgisinternal and g.tgenabled in ('O', 'A') and g.tgtype & 19 = 19 and g.tgqual is null and g.tgattr::text = '' and p.prosrc ~ 'new\\.updated_at\\s*:?=\\s*(clock_timestamp|now)\\(\\)'", [t]);
+    // Avant l'écriture, ligne par ligne, sans condition ni liste de colonnes, actif, et qui pose new.updated_at à l'heure.
+    const d = await q("select 1 from pg_trigger g join pg_proc p on p.oid = g.tgfoid where g.tgrelid = to_regclass('public.' || quote_ident($1)) and not g.tgisinternal and g.tgenabled in ('O', 'A') and g.tgtype & $2 = $2 and g.tgqual is null and g.tgattr::text = '' and p.prosrc ~ 'new\\.updated_at\\s*:?=\\s*(clock_timestamp|now)\\(\\)'", [t, bits]);
     if (!c || c.n !== "NO" || !/now\(\)|clock_timestamp\(\)/.test(c.d || "") || c.ty !== "timestamp with time zone" || !d.length) manque.push(t);
   }
   return manque;
@@ -130,14 +132,16 @@ ok(nues.length === 0, `chaque table gardée porte updated_at et son déclencheur
 // « Ce qui a changé depuis » : .from("table") puis .gte("updated_at", …), dans le magasin, seul fichier de l'écran qui lit les tables.
 const code = fs.readFileSync(new URL("store-supabase.mjs", SRC), "utf8");
 const depuis = (texte) => [...new Set([...texte.matchAll(/\.from\("([a-z_]+)"\)((?:(?!\.from\()[\s\S]){0,600}?)\.gte?\("updated_at"/g)].map((m) => m[1]))];
-nues = await sansSuivi(depuis(code));
+nues = await sansSuivi(depuis(code), 19);
 ok(nues.length === 0, `chaque table lue par « ce qui a changé depuis » aussi (${depuis(code).join(", ") || "aucune aujourd'hui"})${nues.length ? ` ; manquent : ${nues.join(", ")} (${AIDE})` : ""}`);
 ok(depuis('sb.from("a_b").select(x).gte("updated_at", d)').join() === "a_b", "témoin : cette écriture est reconnue");
 await db.exec("begin; create table temoin (id uuid primary key); create table temoin2 (id uuid primary key, updated_at timestamptz not null default now())");
 ok((await sansSuivi(["temoin", "temoin2"])).length === 2, "témoin refusé : une table sans la colonne, une autre avec la colonne mais sans déclencheur");
-await db.exec("create trigger t before update on temoin2 for each row when (old.id is distinct from new.id) execute function tenir_a_jour()");
-ok((await sansSuivi(["temoin2"])).length === 1, "témoin refusé : un déclencheur qui ne part que pour une colonne");
+await db.exec("create trigger t before insert or update on temoin2 for each row when (new.id is not null) execute function tenir_a_jour()");
+ok((await sansSuivi(["temoin2"])).length === 1, "témoin refusé : un déclencheur sous condition");
 await db.exec("create trigger t2 before update on temoin2 for each row execute function tenir_a_jour()");
+ok((await sansSuivi(["temoin2"])).length === 1 && (await sansSuivi(["temoin2"], 19)).length === 0, "témoin refusé : un déclencheur qui ne part pas à l'ajout (il suffit pour « ce qui a changé depuis »)");
+await db.exec("create or replace trigger t2 before insert or update on temoin2 for each row execute function tenir_a_jour()");
 ok((await sansSuivi(["temoin2"])).length === 0, "témoin accepté : la colonne et le déclencheur commun");
 await db.exec("rollback");
 
@@ -182,16 +186,34 @@ ok(!brochure.error && voit("trajets", id(30), 555) && String(vu.trajets_nets[0].
 await B.supprimer("trajets", id(31));
 await synchro();
 ok(!vu.trajets.some((x) => x.id === id(31)), "un trajet supprimé par une collègue disparaît à la synchronisation suivante");
-await B.supprimer("trajets", id(32));
-await B.inserer("trajets", { id: id(99), entite_id: E.id, partenaire_id: id(10), de: "Port A", vers: "Port neuf", prix_adulte: 450, updated_at: "2020-01-01T00:00:00Z" });
-await synchro();
-ok(!vu.trajets.some((x) => x.id === id(32)) && vu.trajets.some((x) => x.id === id(99)), "un trajet supprimé et un autre créé entre deux synchronisations (même nombre de lignes, date ancienne envoyée) : les deux sont vus");
+// Une supprimée, une ajoutée avec la date d'un fichier : même nombre de lignes, seule la date posée par la base le dit. La ligne choisie n'en
+// emporte aucune autre en cascade, sinon une autre table ferait relire le catalogue à la place de celle qu'on essaie.
+const FEUILLE = { partenaires: id(11), prestations: id(21), trajets: id(32) };
+let neuf = 200;
+for (const t of gardees.filter((x) => CHANGE[x])) {
+  const partie = vu[t].find((x) => x.id === (FEUILLE[t] || vu[t][0].id)), nouvelle = { ...partie, id: id(neuf++), [CHANGE[t]]: ++n, updated_at: "2020-01-01T00:00:00Z" };
+  await B.supprimer(t, partie.id);
+  await B.importer({ [t]: [nouvelle] });
+  await synchro();
+  ok(!vu[t].some((x) => x.id === partie.id) && voit(t, nouvelle.id, n), `${t} : une ligne supprimée et une importée avec une date de 2020 entre deux synchronisations, les deux sont vues`);
+}
+// Une date future ne cache pas les changements suivants.
+for (const t of ["partenaires", "prestations", "trajets"]) {
+  const future = { ...vu[t].at(-1), id: id(neuf++), updated_at: "2099-01-01T00:00:00Z" };
+  await B.importer({ [t]: [future] });
+  await synchro();
+  const autre = vu[t].find((x) => x.id !== future.id).id;
+  await B.modifier(t, autre, { [CHANGE[t]]: ++n });
+  await synchro();
+  ok(voit(t, autre, n), `${t} : une ligne importée avec une date de 2099 ne cache pas le changement suivant d'une autre`);
+}
 await B.supprimer("partenaires", id(10));
 await synchro();
 ok(!vu.partenaires.some((x) => x.id === id(10)) && !vu.prestations_nets.some((x) => x.prestation_id === id(20)) && !vu.trajets.some((x) => x.partenaire_id === id(10)), "un partenaire supprimé emporte ses tarifs, ses trajets et leurs nets à l'écran des autres");
 
+const P2 = vu.partenaires[0].id;
 // Témoin : sans le déclencheur, ces essais verraient le défaut.
-await B.inserer("trajets", { id: id(100), entite_id: E.id, partenaire_id: id(11), de: "A", vers: "B", prix_adulte: 100 });
+await B.inserer("trajets", { id: id(100), entite_id: E.id, partenaire_id: P2, de: "A", vers: "B", prix_adulte: 100 });
 await synchro();
 await db.exec("alter table trajets disable trigger tenir_a_jour");
 ok((await sansSuivi(["trajets"])).length === 1, "témoin : un déclencheur coupé est vu");
@@ -212,7 +234,7 @@ ok(c2.trajets === c1.trajets && c2.trajets.length > 0, "sans la colonne, l'écra
 clientC.lectures.length = 0;
 await C.charger({ ancien: c2 });
 ok(clientC.lectures.filter((l) => l.t === "trajets").length === 1, "la colonne absente n'est pas redemandée à chaque minute");
-await B.inserer("trajets", { entite_id: E.id, partenaire_id: id(11), de: "A", vers: "C", prix_adulte: 100 });
+await B.inserer("trajets", { entite_id: E.id, partenaire_id: P2, de: "A", vers: "C", prix_adulte: 100 });
 c2 = await C.charger({ ancien: c2 });
 ok(c2.trajets.some((x) => x.vers === "C"), "un trajet ajouté se voit encore au nombre de lignes");
 await db.exec(lire(M));

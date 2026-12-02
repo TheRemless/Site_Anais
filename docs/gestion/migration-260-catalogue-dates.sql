@@ -8,6 +8,8 @@
 -- 2. Le déclencheur commun tenir_a_jour() (migration 15), à l'ajout comme à la modification : la date vient toujours de la base, jamais de
 --    l'écran ni d'un fichier importé. Il vaut pour tous ceux qui écrivent : écran, fonction security definer, autre déclencheur, clé de service.
 --    Une suppression se voit au nombre de lignes, comme avant.
+-- 3. partenaires et prestations avaient déjà la colonne, mais leur déclencheur ne partait qu'à la modification : une ligne importée gardait la
+--    date de son fichier. Ancienne, elle passait inaperçue ; future, elle cachait les changements des autres lignes. Il part aussi à l'ajout.
 -- Aucun index de plus : l'écran compte déjà toutes les lignes de son agence par l'index d'entreprise, la date la plus récente se lit au même
 -- passage. Un index sur la date ferait parcourir les lignes des autres agences et alourdirait chaque écriture.
 -- Les tables sont petites, la migration ne tient leur verrou qu'un instant. Se rejoue sans effet. Avant ou après la publication de l'écran :
@@ -25,5 +27,7 @@ create or replace trigger tenir_a_jour before insert or update on trajets for ea
 create or replace trigger tenir_a_jour before insert or update on trajets_nets for each row execute function tenir_a_jour();
 create or replace trigger tenir_a_jour before insert or update on prestations_nets for each row execute function tenir_a_jour();
 create or replace trigger tenir_a_jour before insert or update on partenaires_prives for each row execute function tenir_a_jour();
+create or replace trigger tenir_a_jour before insert or update on partenaires for each row execute function tenir_a_jour();
+create or replace trigger tenir_a_jour before insert or update on prestations for each row execute function tenir_a_jour();
 
 commit;
