@@ -59,16 +59,16 @@ export function ajusterHorsEcran(noeud) {
 
 // `regl` : réglages de l'entreprise ; le reste vient de renderVoucher (pickup et dépose déjà déduits de la réservation).
 // `retour` : { programme, duree } pour un retour au point de départ (16.11.2026), sinon null.
-export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", email = "", adresse = "", retour = null, nomSociete = "", paiement = null, options = "" }) {
+export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", email = "", adresse = "", retour = null, nomSociete = "", paiement = null, options = "", langue = "en", figes = null }) {
   const v = regl.voucher || {};
   // {ENTREPRISE} : le nom de l'entreprise du voucher en capitales (pied de page, migration 44).
-  const textes = textesVoucher(regl);
+  const textes = textesVoucher(regl, langue, figes);
   const t = (cle) => avecMarque(textes(cle), nomSociete);
   const nom = [client.prenom, client.nom].filter(Boolean).join(" ");
   const dt = r.details || {};
-  const champs = champsBooking({ nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t });
+  const champs = champsBooking({ nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
   const valeur = (c) =>
-    c.date ? [`${c.date.mois} ${c.date.jour}`, h("sup", null, c.date.suffixe), ` ${c.date.annee}`] : c.valeur;
+    c.date ? [c.date.avant, ...(c.date.suffixe ? [h("sup", null, c.date.suffixe)] : []), c.date.apres] : c.valeur;
   const logo = (regl.apparence && regl.apparence.logo) || "";
   const lieu = adresse || t("b_lieu");
   // La page A4 est pleine (en-tête du modèle) : une valeur qui passe à la ligne resserre les rangs pour que le pied reste visible.

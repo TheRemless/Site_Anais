@@ -14,7 +14,9 @@ import { h, icone, toast } from "../ui.mjs";
 import { tr, langueActive } from "../i18n.mjs";
 import { groupesVouchers, reservationDeRef, vouchersPermis } from "../agent-vouchers.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
-import { controlesVoucher, nomFichierVoucher, numeroVoucher } from "../operations-calc.mjs";
+import { controlesVoucher, numeroVoucher } from "../operations-calc.mjs";
+import { textesVoucher } from "../textes-voucher.mjs";
+import { nomFichierLangue } from "../voucher-langue-calc.mjs";
 import { ouvrirDansEntreprise, marqueUnifiee, LIBELLES_MARQUES } from "../espace-unifie-calc.mjs";
 import { dansEntreprise, parEntreprise, cleImage } from "../agent-cartes-voucher-calc.mjs";
 
@@ -39,7 +41,7 @@ const jourCourt = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateStrin
 
 // Ce que l'écran relit d'une ligne du résultat, dans son entreprise : la réservation chargée, son dossier, son client, son voucher rendu et
 // ce qui manque. Revue de sécurité de la PR 303 : rien du fil (texte écrit par l'agent) ne s'affiche, seulement ces données relues.
-function relire(r, { renderVoucher, vouchersDuDossier }, { conversationPourVoucher }) {
+function relire(r, { renderVoucher, vouchersDuDossier, langueDeLaReservation }, { conversationPourVoucher }) {
   const ent = r.entite_id;
   const d = etat.db.dossiers.find((y) => y.id === r.dossier_id) || null;
   if (!d) return null;
@@ -47,7 +49,7 @@ function relire(r, { renderVoucher, vouchersDuDossier }, { conversationPourVouch
   const x = vouchersDuDossier(r.dossier_id).find((v) => v.reservation.id === r.id) || null;
   if (!x) return { r, ent, dossier: d, client, sansVoucher: true };
   const booking = estBookingConfirmation(r, x.type, etat.db.reglages);
-  return { r, ent, dossier: d, client, booking, conversation: conversationPourVoucher(x), cle: cleImage({ reservation: r, client, dossier: d, reglages: etat.db.reglages }), manque: controlesVoucher(r, client, x.type || ""), noeud: renderVoucher(x), nom: nomFichierVoucher(x.numero || numeroVoucher(d.ref || "", x.index), nomClient(client), { taxi: booking }) };
+  return { r, ent, dossier: d, client, booking, conversation: conversationPourVoucher(x), cle: cleImage({ reservation: r, client, dossier: d, reglages: etat.db.reglages }), manque: controlesVoucher(r, client, x.type || ""), noeud: renderVoucher(x), nom: nomFichierLangue(x.numero || numeroVoucher(d.ref || "", x.index), nomClient(client), booking, textesVoucher(etat.db.reglages, langueDeLaReservation(r, etat.db.reglages))) };
 }
 // Toutes les lignes d'un résultat : les références retrouvées parmi les réservations chargées, les droits de l'écran contrôlés, puis une
 // seule bascule par entreprise. Rend { lus (dans l'ordre du résultat), absents (nombre de lignes qui ne se relisent pas) }.
@@ -63,6 +65,17 @@ function relireTout(lignes, voucher, wa) {
   for (const { ent, liste } of parEntreprise(trouvees)) dans(ent, () => liste.forEach((x) => lus.set(x.r.id, relire(x.r, voucher, wa))));
   const ordre = trouvees.map((x) => lus.get(x.r.id)).filter(Boolean);
   return { lus: ordre, absents: absents + trouvees.length - ordre.length };
+}
+
+// La ligne relue à neuf (réservation d'aujourd'hui, dans son entreprise) : { cle, noeud, nom, … } comme `relire`.
+async function relireLigne(v) {
+  const [voucher, , , wa] = await modules();
+  const r = ((etat.brut && etat.brut.reservations) || []).find((x) => x.id === v.r.id) || v.r;
+  let neuf = null;
+  dans(v.ent, () => {
+    neuf = relire(r, voucher, wa);
+  });
+  return neuf;
 }
 
 // L'écran d'envoi habituel, dans l'entreprise du service ; retour à celle de la conversation quand la fenêtre se ferme.
@@ -88,11 +101,20 @@ function envoyerConversation(v, fichier) {
     origine: etat.entiteId,
     changer: changerSansNaviguer,
     charger: modules,
-    ouvrir: ([{ vouchersDuDossier }, { messageClientVoucher }, , { conversationPourVoucher, confirmerVoucherWhatsApp }], revenir) => {
+    ouvrir: ([{ vouchersDuDossier }, { messageClientVoucher, imageVoucher }, , { conversationPourVoucher, confirmerVoucherWhatsApp }], revenir) => {
       const x = vouchersDuDossier(v.r.dossier_id).find((y) => y.reservation.id === v.r.id);
       const conversation = x ? conversationPourVoucher(x) : null;
       if (!conversation) return void toast(tr("La conversation WhatsApp du client n'est plus disponible : utilisez l'envoi habituel."), true), false;
-      confirmerVoucherWhatsApp(x, { conversation, fichier, legende: messageClientVoucher(x), avantNavigation: revenir });
+      // L'image et la légende partent de la même lecture du voucher (V3) : si la langue ou le contenu a changé depuis que la carte a fait son image, l'image se
+      // refait ici, à la source, avant d'être jointe à la légende d'aujourd'hui.
+      const dossier = etat.db.dossiers.find((d) => d.id === v.r.dossier_id) || v.dossier || {};
+      const client = etat.db.clients.find((c) => c.id === dossier.client_id) || v.client || {};
+      const frais = cleImage({ reservation: x.reservation, client, dossier, reglages: etat.db.reglages });
+      if (frais === v.cle) confirmerVoucherWhatsApp(x, { conversation, fichier, legende: messageClientVoucher(x), avantNavigation: revenir });
+      else
+        imageVoucher(x)
+          .then((blob) => confirmerVoucherWhatsApp(x, { conversation, fichier: new File([blob], fichier.name, { type: "image/png" }), legende: messageClientVoucher(x), avantNavigation: revenir }))
+          .catch((err) => toast(tr("L'image n'a pas pu être fabriquée : {message}", { message: err.message }), true));
       return true;
     },
   });
@@ -114,7 +136,7 @@ function ligneService(v, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer,
     telecharger,
     copier
   );
-  const cle = v.cle;
+  let cle = v.cle;
   const montrer = (blob) => {
     const fichier = new File([blob], v.nom, { type: "image/png" });
     // L'adresse de l'image est rendue dès qu'elle est affichée : l'image reste à l'écran, la mémoire est libérée.
@@ -145,6 +167,29 @@ function ligneService(v, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer,
         apercu.replaceChildren(h("span", { class: "erreur-form", role: "alert" }, tr("L'image n'a pas pu être fabriquée : {message}", { message: err.message })));
       }
     });
+  // Changer la langue du voucher dans la fenêtre d'envoi refait aussitôt l'image de la carte, à la source (V3, relecture de la PR 447) : la ligne est relue dans
+  // son entreprise ; si sa clé d'image a changé, l'image, le nom du fichier et les boutons repartent de la nouvelle lecture. Sans cela, la carte gardait l'image
+  // anglaise et son message passait en français.
+  const actualiser = async () => {
+    if (!apercu.isConnected) return;
+    const neuf = await relireLigne(v);
+    if (!neuf || neuf.cle === cle) return;
+    Object.assign(v, neuf);
+    cle = neuf.cle;
+    apercu.replaceChildren(h("span", { class: "aide" }, tr("Préparation de l'image…")));
+    try {
+      const blob = images.get(cle) || (await imageDuRendu(v.noeud));
+      images.set(cle, blob);
+      montrer(blob);
+    } catch (err) {
+      apercu.replaceChildren(h("span", { class: "erreur-form", role: "alert" }, tr("L'image n'a pas pu être fabriquée : {message}", { message: err.message })));
+    }
+  };
+  const surLangue = (ev) => {
+    if (!apercu.isConnected) return window.removeEventListener("gestion:voucher-langue", surLangue);
+    if (ev.detail && ev.detail.dossier_id === v.r.dossier_id) actualiser();
+  };
+  window.addEventListener("gestion:voucher-langue", surLangue);
   // L'image ne se fait qu'une fois la carte à l'écran (un long fil n'en fabrique pas vingt d'un coup).
   if (images.has(cle)) requestAnimationFrame(() => montrer(images.get(cle)));
   else if (typeof IntersectionObserver === "function") {

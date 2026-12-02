@@ -122,7 +122,7 @@ test("impression : voucher de transfert, Booking confirmation (Taxi et Secret), 
   assert.ok(champs.some((c) => /2 child seats/.test(c.valeur)), "Booking confirmation");
   // Les trois rendus lisent details.sieges de la réservation.
   // Les trois rendus lisent les sièges par type de la réservation (details.sieges, sieges_bebe, sans_siege).
-  assert.match(lire("src/gestion/js/views/voucher.mjs"), /siegesVoucher\(dt\)/);
+  assert.match(lire("src/gestion/js/views/voucher.mjs"), /siegesVoucher\(dt, langue\)/);
   assert.match(lire("src/gestion/js/views/voucher-taxi.mjs"), /sieges: siegesLus\(dt\)/);
   assert.match(lire("src/gestion/js/views/voucher-secret.mjs"), /sieges: siegesLus\(dt\)/);
 });
