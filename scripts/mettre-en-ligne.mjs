@@ -54,7 +54,11 @@ function lireOptions(args) {
   return o;
 }
 
-async function principal() {
+// Les programmes externes par leur chemin, jamais par le PATH ni par une variable (R444-35, R444-38). Un essai les donne en argument.
+const DOSSIERS = ["/opt/homebrew/bin", "/usr/local/bin"];
+const installe = (nom) => DOSSIERS.map((d) => path.join(d, nom)).find((f) => fs.existsSync(f)) || arreter(`${nom} introuvable dans ${DOSSIERS.join(" ni ")} (brew install ${nom === "gh" ? "gh" : "supabase/tap/supabase"})`);
+
+export async function principal({ programme = installe } = {}) {
   const o = lireOptions(process.argv.slice(2));
   const git = (...a) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] }).trim();
   const racine = git("rev-parse", "--show-toplevel");
@@ -145,7 +149,7 @@ async function principal() {
 
     // 4. La CLI Supabase, sur un projet donné. Aucun shell : chaque commande est un tableau d'arguments.
     const supabase = (args, options = {}) => {
-      const r = spawnSync("supabase", args, { encoding: "utf8", maxBuffer: 1 << 28, timeout: 300_000, ...options });
+      const r = spawnSync(programme("supabase"), args, { encoding: "utf8", maxBuffer: 1 << 28, timeout: 300_000, ...options });
       if (r.error) throw new Error(r.error.code === "ETIMEDOUT" ? "la CLI Supabase n'a pas répondu en cinq minutes" : `supabase : ${r.error.message}`);
       if (r.status !== 0) throw new Error(`supabase ${args.slice(0, 2).join(" ")} a échoué (code ${r.status}) : ${(r.stderr || r.stdout || "").replace(/\s+/g, " ").trim().slice(0, 600)}`);
       return r.stdout || "";
@@ -186,7 +190,7 @@ async function principal() {
       ecrireSql: async (texte) => void passer(texte, `--remote=${ref}`, "--yes"),
       sauvegarder: async () => {
         const nom = `gestion-avant-${maintenant().replace(/:/g, "")}-${commit.slice(0, 8)}.gsb`;
-        const r = spawnSync(process.execPath, [path.join(sql, "sauvegarde/sauvegarder.mjs"), "--avant", nom], { encoding: "utf8", timeout: 900_000, env: { ...process.env, GESTION_PROJET: ref } });
+        const r = spawnSync(process.execPath, [path.join(sql, "sauvegarde/sauvegarder.mjs"), "--avant", nom], { encoding: "utf8", timeout: 900_000, env: { ...process.env, GESTION_PROJET: ref, SUPABASE_BIN: programme("supabase") } });
         const etat = String(r.stdout || "").split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((x) => x && x.statut);
         if (r.status !== 0 || !etat || etat.statut !== "ok") throw new Error(`sauvegarde non faite (${(etat && (etat.erreur || etat.statut)) || `code ${r.status}, ${`${r.stdout || ""} ${r.stderr || ""}`.replace(/\s+/g, " ").trim().slice(0, 300) || "le script n'a rien répondu"}`}) : rien n'est parti`);
         if (etat.projet !== ref || etat.nom !== nom) throw new Error("la sauvegarde faite n'est pas celle du projet visé : rien n'est parti");
@@ -287,7 +291,7 @@ Elle ne dépend d'aucune autre et se rejoue sans effet. Relancez ensuite : la co
     // 6. Pour de vrai.
     exigerTerminal();
     if (production) {
-      exigerCiVerte(commit, dire);
+      exigerCiVerte(commit, dire, programme("gh"));
       if (!o["sans-preproduction"]) {
         if (!refPreproduction) arreter('aucune préproduction connue (GESTION_PREPRODUCTION). Pour s\'en passer : --sans-preproduction "motif"');
         const faites = new Map((await lireRegistre(lireSur(refPreproduction))).filter((r) => !r.annulee).map((r) => [Number(r.numero), r.empreinte]));
@@ -347,17 +351,17 @@ function verrouDuPoste(chemin, dire) {
 }
 
 // « Validé » : le commit est poussé, et chaque contrôle de la CI sur CE commit est vert, le job « test » compris.
-function exigerCiVerte(commit, dire) {
+function exigerCiVerte(commit, dire, gh) {
   // Une tête que personne n'a sous les yeux n'est pas relue : la pointe d'une PR ouverte vers master, ou master lui-même (R444-34). GitHub ne laisse pas
   // approuver sa propre PR, et les sessions emploient le compte de Jérémy : seul l'accord par empreinte prouverait que c'est lui.
   if (execFileSync("git", ["rev-parse", "origin/master"], { encoding: "utf8" }).trim() !== commit) {
-    const p = spawnSync("gh", ["api", `repos/{owner}/{repo}/commits/${commit}/pulls`, "--jq", "[.[] | {numero: .number, titre: .title, etat: .state, tete: .head.sha, base: .base.ref}]"], { encoding: "utf8", timeout: 60_000 });
+    const p = spawnSync(gh, ["api", `repos/{owner}/{repo}/commits/${commit}/pulls`, "--jq", "[.[] | {numero: .number, titre: .title, etat: .state, tete: .head.sha, base: .base.ref}]"], { encoding: "utf8", timeout: 60_000 });
     if (p.error || p.status !== 0) arreter(`PR de ${commit.slice(0, 8)} illisibles : ${(p.stderr || (p.error && p.error.message) || "").trim().slice(0, 200)}`);
     const pr = JSON.parse(p.stdout || "[]").find((x) => x.etat === "open" && x.tete === commit && x.base === "master");
     if (!pr) arreter(`${commit.slice(0, 8)} n'est ni master ni la tête d'une PR ouverte vers master : ce n'est pas une tête relue`);
     dire(`PR      ${pr.numero}, ${pr.titre}`);
   }
-  const r = spawnSync("gh", ["api", `repos/{owner}/{repo}/commits/${commit}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {nom: .name, fini: (.status == \"completed\"), issue: .conclusion}]"], { encoding: "utf8", timeout: 60_000 });
+  const r = spawnSync(gh, ["api", `repos/{owner}/{repo}/commits/${commit}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {nom: .name, fini: (.status == \"completed\"), issue: .conclusion}]"], { encoding: "utf8", timeout: 60_000 });
   if (r.error || r.status !== 0) arreter(`CI de ${commit.slice(0, 8)} illisible : commit pas poussé, ou gh indisponible (${(r.stderr || (r.error && r.error.message) || "").trim().slice(0, 200)})`);
   const liste = JSON.parse(r.stdout || "[]");
   const mauvais = liste.filter((x) => !x.fini || !["success", "skipped", "neutral"].includes(x.issue)).map((x) => `${x.nom} (${x.fini ? x.issue : "en cours"})`);
@@ -396,7 +400,8 @@ async function verifierEcran(adresse, dire) {
   dire("démo en ligne : chaque menu s'ouvre");
 }
 
-principal().catch((err) => {
+export const lancer = (options) => principal(options).catch((err) => {
   console.error(`\nmettre-en-ligne : ${err.message}`);
   process.exit(1);
 });
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) lancer();

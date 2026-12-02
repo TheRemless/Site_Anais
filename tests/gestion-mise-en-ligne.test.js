@@ -279,8 +279,11 @@ test("commande : à blanc par défaut sans rien appeler ni écrire, refus d'une 
   git("remote", "add", "origin", depot);
   git("fetch", "--quiet", "origin");
   const c = git("rev-parse", "HEAD");
+  // La fausse CLI est donnée à la commande, qui ne la chercherait ni dans le PATH ni dans une variable.
+  const pilote = path.join(d, "pilote.mjs");
+  fs.writeFileSync(pilote, `import { lancer } from ${JSON.stringify(path.join(fs.realpathSync(depot), "scripts/mettre-en-ligne.mjs"))};\nlancer({ programme: (n) => ${JSON.stringify(path.join(d, "bin"))} + "/" + n });\n`);
   const lancer = (args, plus = {}) => {
-    const r = spawnSync(process.execPath, ["scripts/mettre-en-ligne.mjs", ...args], { cwd: depot, env: { ...env, ...plus }, encoding: "utf8", input: "" });
+    const r = spawnSync(process.execPath, [pilote, ...args], { cwd: depot, env: { ...env, ...plus }, encoding: "utf8", input: "" });
     return { code: r.status, texte: r.stdout + r.stderr };
   };
   const refus = (args, motif, plus) => { const r = lancer(args, plus); assert.equal(r.code, 1, r.texte); assert.match(r.texte, motif); };
@@ -342,6 +345,8 @@ test("aucune CI n'appelle la mise en ligne, et la commande n'a pas d'option qui 
   for (const f of fs.readdirSync(w)) assert.doesNotMatch(fs.readFileSync(path.join(w, f), "utf8").replace(/^\s*#.*$/gm, ""), /mettre-en-ligne/, f);
   const source = fs.readFileSync(path.join(RACINE, "scripts/mettre-en-ligne.mjs"), "utf8");
   assert.doesNotMatch(source, /"--oui"|"--force-production"/);
+  assert.doesNotMatch(source, /spawnSync\("(?:supabase|gh|swift)"/, "R444-38 : rien par le PATH");
+  assert.match(source, /SUPABASE_BIN: programme\("supabase"\)/, "le script de sauvegarde reçoit la même CLI, quoi que dise l'environnement");
   assert.doesNotMatch(source, /process\.env\.\w+_BIN/, "R444-35 : aucune variable ne change le programme appelé");
   assert.doesNotMatch(source, /SERVICE_ROLE|ACCESS_TOKEN|secrets set/);
 });
