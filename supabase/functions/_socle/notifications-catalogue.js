@@ -117,6 +117,12 @@ export const CATALOGUE = {
     categorie: "plateforme", urgence: "urgente", push: true, email: false, fenetre: 0, ttl: 86400,
     resume: { fr: (n) => `${n} alertes du formulaire d'essai`, en: (n) => `${n} trial form alerts` },
   },
+  // Migration 240 : administration accordée, compte désactivé ou réactivé, lien de mot de passe créé pour une autre personne (alerter_compte).
+  // Ne se coupe ni pour un rôle ni pour l'organisation, et va toujours au centre.
+  "compte.acces_modifie": {
+    categorie: "compte", urgence: "urgente", push: true, email: true, fenetre: 0, ttl: 86400,
+    resume: { fr: (n) => `${n} alertes de compte`, en: (n) => `${n} account alerts` },
+  },
 };
 
 // Pourquoi la personne reçoit la notification (colonne notifications.raison) : un code, lu par l'écran (L20) avec ces textes.

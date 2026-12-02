@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { lienDeMotDePasse } from "../supabase/functions/invitation/liens.js";
+import { alerterLien, lienDeMotDePasse } from "../supabase/functions/invitation/liens.js";
 import { adresseDuCompte, suppressionPermise } from "../supabase/functions/invitation/calc.js";
 
 const ORG = "org-a", U = "u1", ADMIN = "admin";
@@ -22,7 +22,7 @@ const monde = ({ profil = {}, compte = {}, rendu = U, erreurCompte = null } = {}
 
 test("un compte de l'organisation reçoit son lien, à l'adresse du service d'authentification", async () => {
   const m = monde({ profil: { email: "A@Exemple.test " } });
-  assert.deepEqual(await m.demander(), { ok: true, lien: "https://lien.test", email: "a@exemple.test", nom: "Mara", langue: "fr" });
+  assert.deepEqual(await m.demander(), { ok: true, lien: "https://lien.test", compte: U, dejaConnecte: false, email: "a@exemple.test", nom: "Mara", langue: "fr" });
   assert.deepEqual(m.appels.liens, [{ type: "recovery", email: "a@exemple.test", options: { redirectTo: "https://outil.test/" } }]);
   assert.equal(m.appels.refus, 0);
 });
@@ -63,6 +63,25 @@ test("index.ts ne crée un lien de mot de passe que par liens.js et n'écrit pas
   const src = fs.readFileSync("supabase/functions/invitation/index.ts", "utf8");
   assert.doesNotMatch(src, /type: "recovery"/);
   assert.equal((src.match(/await lienDeMotDePasse\(\{/g) || []).length, 2);
-  assert.match(src, /noterClient\("lien_refuse", ""\)/);
+  assert.match(src, /noterClient\("lien_refuse", "", cible\.user_id\)/);
   assert.match(src, /noter\("lien_refuse", "", lu\.userId\)/);
+});
+
+test("un lien créé pour une autre personne prévient l'administration, jamais pour soi, et une alerte impossible n'arrête rien", async () => {
+  const appels = [];
+  const service = { rpc: async (f, p) => (appels.push([f, p]), { error: null }) };
+  const base = { service, organisation: ORG, appelant: ADMIN, compte: U };
+  assert.equal(await alerterLien({ ...base, dejaConnecte: true }), true);
+  assert.equal(await alerterLien({ ...base, dejaConnecte: false }), true);
+  assert.equal(await alerterLien({ ...base, compte: ADMIN, dejaConnecte: true }), false);
+  assert.deepEqual(appels, [["alerter_compte", { p_org: ORG, p_evenement: "lien", p_sauf: [ADMIN] }], ["alerter_compte", { p_org: ORG, p_evenement: "lien", p_sauf: [ADMIN, U] }]]);
+  const muet = console.error; console.error = () => {};
+  try {
+    assert.equal(await alerterLien({ ...base, service: { rpc: async () => ({ error: { code: "PGRST202" } }) } }), false);
+    assert.equal(await alerterLien({ ...base, service: { rpc: async () => { throw new Error("réseau"); } } }), false);
+  } finally { console.error = muet; }
+  const src = fs.readFileSync("supabase/functions/invitation/index.ts", "utf8");
+  assert.equal((src.match(/await alerterLien\(\{/g) || []).length, 2);
+  assert.match(src, /noter\("lien_mot_de_passe", r\.email, r\.compte, \{ expire_le \}\)/);
+  assert.match(src, /noterClient\("lien_mot_de_passe", r\.email, r\.compte\)/);
 });

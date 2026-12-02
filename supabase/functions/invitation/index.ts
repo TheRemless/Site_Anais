@@ -5,7 +5,7 @@
 // Aucun e-mail n'est envoyé : l'outil montre le lien, Anaïs l'envoie elle-même. Voir calc.js pour les règles.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { accesCoherents, annulationPermise, dejaInscrit, finDuLien, invitationsPermises, INVITATIONS_PAR_JOUR, entreprisesDeLOrganisation, invitationPermise, lireDemande, premiereAdministratrice, rattachementPermis, suppressionPermise } from "./calc.js";
-import { lienDeMotDePasse } from "./liens.js";
+import { alerterLien, lienDeMotDePasse } from "./liens.js";
 
 const ORIGINES = (Deno.env.get("INVITATION_ORIGINES") || "https://gestion.zwaldtravelplanner.com").split(",").map((x) => x.trim()).filter(Boolean);
 
@@ -68,11 +68,12 @@ Deno.serve(async (req) => {
     if (errP) return json({ erreur: "base" }, 500);
     const cible = premiereAdministratrice(profils || [], lu.organisationId);
     if (!cible) return json({ erreur: "personne_inconnue" }, 404);
-    const noterClient = (action: string, libelle: string) =>
-      service.from("journal").insert({ entite_id: null, organisation_id: lu.organisationId, user_id: qui.user.id, table_name: "comptes", action, cible: cible.user_id, libelle, details: {} }).then(() => null, () => null);
-    const r = await lienDeMotDePasse({ service, userId: cible.user_id, organisation: lu.organisationId, appelant: qui.user.id, retour: lu.retour, refuser: () => noterClient("lien_refuse", "") });
+    const noterClient = (action: string, libelle: string, compte: string) =>
+      service.from("journal").insert({ entite_id: null, organisation_id: lu.organisationId, user_id: qui.user.id, table_name: "comptes", action, cible: compte, libelle, details: {} }).then(() => null, () => null);
+    const r = await lienDeMotDePasse({ service, userId: cible.user_id, organisation: lu.organisationId, appelant: qui.user.id, retour: lu.retour, refuser: () => noterClient("lien_refuse", "", cible.user_id) });
     if (!r.ok) return json({ erreur: r.erreur }, r.statut);
-    await noterClient("lien_mot_de_passe", r.email);
+    await noterClient("lien_mot_de_passe", r.email, r.compte);
+    await alerterLien({ service, organisation: lu.organisationId, appelant: qui.user.id, compte: r.compte, dejaConnecte: r.dejaConnecte });
     return json({ lien: r.lien, email: r.email, nom: r.nom, langue: r.langue, user_id: cible.user_id });
   }
 
@@ -137,7 +138,9 @@ Deno.serve(async (req) => {
     // L'adresse vient du service d'authentification, l'appartenance à l'organisation de l'identifiant du compte (liens.js).
     const r = await lienDeMotDePasse({ service: admin, userId: lu.userId, organisation, appelant: qui.user.id, retour: lu.retour, refuser: () => noter("lien_refuse", "", lu.userId) });
     if (!r.ok) return json({ erreur: r.erreur }, r.statut);
-    await noter("lien_mot_de_passe", r.email, lu.userId, { expire_le });
+    // La ligne porte l'identifiant du compte que le service d'authentification a réellement visé.
+    await noter("lien_mot_de_passe", r.email, r.compte, { expire_le });
+    await alerterLien({ service: admin, organisation, appelant: qui.user.id, compte: r.compte, dejaConnecte: r.dejaConnecte });
     return json({ lien: r.lien, expire_le });
   }
 
