@@ -62,7 +62,7 @@ export function partRemise(contenu, ids, vente) {
 }
 
 // reservation : { statut, paye_sur_place, montant_vente, remise (part de la remise, 0 par défaut), dossier_annule }
-// net         : { net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le } (ou null sans le droit « nets » : le calcul se fait alors dans la base)
+// net         : { net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, commission_partielle_le } (ou null sans le droit « nets » : le calcul se fait alors dans la base)
 // paiement    : { regle, date } pour le client : tout payé, et date du dernier paiement
 // deja        : montant déjà facturé pour ce service au prestataire actuel (factures moins avoirs)
 // Renvoie { cas, cible, date, pret, manque, ecart, a_revoir } : `cible` est le montant total qui doit avoir été facturé pour ce service.
@@ -77,11 +77,14 @@ export function cibleAgence(reservation, net, paiement, deja = 0) {
     // Ce que le prestataire a reversé fait foi, même si le service a été annulé ensuite.
     const recue = nombre(n.commission_recue);
     const prevue = nombre(n.commission_prevue);
+    // Un versement partiel (encaissement, Banque) note sa date dans commission_partielle_le : « commission_recue_le » ne se remplit qu'au solde.
+    // La date de réception est celle du solde, sinon celle du dernier versement (migration 222, même règle dans fiduciaire_cible).
+    const recueLe = n.commission_recue_le || n.commission_partielle_le || null;
     if (!(recue > 0)) sortie.manque.push("commission_non_recue");
-    else if (!n.commission_recue_le) sortie.manque.push("date_reception");
+    else if (!recueLe) sortie.manque.push("date_reception");
     else {
       sortie.cible = arrondi(recue);
-      sortie.date = n.commission_recue_le;
+      sortie.date = recueLe;
       sortie.pret = true;
       if (prevue !== null) sortie.ecart = arrondi(recue - prevue);
     }

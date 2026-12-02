@@ -29,6 +29,8 @@ async function nouvelleBase(jusqua = Infinity) {
   await base.exec(harnais);
   await base.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
   for (const f of migrations.filter((n) => parseInt(n.split("-")[1]) <= jusqua)) await base.exec(fs.readFileSync(W + f, "utf8"));
+  // Migration 222 (date d'un versement partiel) : le filtre ci-dessus ne lit que les migrations à deux chiffres.
+  if (jusqua >= 222) await base.exec(fs.readFileSync(W + "migration-222-fiduciaire-commission-partielle.sql", "utf8"));
   return base;
 }
 const db = await nouvelleBase();
@@ -90,6 +92,9 @@ const resa = async (e, d, p, libelle, o = {}) => {
 const R = {};
 R.surPlace = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Longtail 4 Islands", { surPlace: true, comPrevue: 300, comRecue: 300, comLe: "2026-11-12" });
 R.partielle = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Koh Rok", { surPlace: true, comPrevue: 300, comRecue: 200, comLe: "2026-11-10" });
+// Migration 222 : un versement partiel (encaissement, Banque) ne note que commission_partielle_le, jamais commission_recue_le.
+R.partielleDate = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Koh Ngai", { surPlace: true, comPrevue: 400, comRecue: 200 });
+await db.exec(`update reservations_nets set commission_partielle_le = '2026-11-20' where reservation_id = '${R.partielleDate}'`);
 R.pasRecue = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Phi Phi", { surPlace: true, comPrevue: 300 });
 R.sansDate = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Hong Islands", { surPlace: true, comPrevue: 300, comRecue: 300 });
 R.chezNous = await resa("secret", await dossier("secret", cli, 3000, 3000, "2026-11-08"), rattana, "Private longtail", { netPrevu: 2400, netPaye: 2500, payeLe: "2026-11-09" });
@@ -118,7 +123,7 @@ const entreeJs = async (id) => {
   const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
   const vente = r.montant_vente === null ? null : Number(r.montant_vente);
   const reservation = { statut: r.statut, paye_sur_place: r.paye_sur_place, montant_vente: vente, remise: doc ? partRemise(doc.contenu, ids, vente) : 0, dossier_annule: annule };
-  const net = { net_paye: n.net_paye === null ? null : Number(n.net_paye), paye_le: iso(n.paye_le), commission_prevue: n.commission_prevue === null ? null : Number(n.commission_prevue), commission_recue: n.commission_recue === null ? null : Number(n.commission_recue), commission_recue_le: iso(n.commission_recue_le) };
+  const net = { net_paye: n.net_paye === null ? null : Number(n.net_paye), paye_le: iso(n.paye_le), commission_prevue: n.commission_prevue === null ? null : Number(n.commission_prevue), commission_recue: n.commission_recue === null ? null : Number(n.commission_recue), commission_recue_le: iso(n.commission_recue_le), commission_partielle_le: iso(n.commission_partielle_le) };
   const paiement = rs ? { regle: Number(rs.total) > 0 && Number(rs.recu) >= Number(rs.total), date: dp.d } : null;
   return { reservation, net, paiement, deja };
 };
@@ -132,7 +137,7 @@ const compare = async (nom) => {
   ok(memes, `${nom} : ${JSON.stringify({ cas: b.cas, cible: Number(b.cible), date: iso(b.date_cible), pret: b.pret, manque: b.manque })}${memes ? "" : " / code : " + JSON.stringify(js)}`);
   return { js, b };
 };
-const attendu = { surPlace: [300, true], partielle: [200, true], pasRecue: [0, false], sansDate: [0, false], chezNous: [500, true], nonSolde: [0, false], prestaPasPaye: [0, false], perte: [0, false], annule: [0, false], aucunNet: [0, false], taxi: [100, true] };
+const attendu = { surPlace: [300, true], partielle: [200, true], partielleDate: [200, true], pasRecue: [0, false], sansDate: [0, false], chezNous: [500, true], nonSolde: [0, false], prestaPasPaye: [0, false], perte: [0, false], annule: [0, false], aucunNet: [0, false], taxi: [100, true] };
 for (const nom of Object.keys(attendu)) {
   const { b } = await compare(nom);
   ok(Number(b.cible) === attendu[nom][0] && b.pret === attendu[nom][1], `${nom} : montant ${attendu[nom][0]}, prêt ${attendu[nom][1]}`);

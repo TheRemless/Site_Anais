@@ -294,3 +294,21 @@ test("démo : un rôle limité à ses dossiers ne voit pas les services des autr
   assert.equal(aPreparerLocal(data, limite).length, 0);
   assert.ok(aPreparerLocal(data, mook).length > 0);
 });
+
+test("commission partielle sans date de solde : la date du dernier versement sert de date de réception", () => {
+  // Un encaissement partiel ou un virement validé dans Banque note commission_recue et commission_partielle_le, jamais commission_recue_le.
+  const net = { commission_prevue: 400, commission_recue: 200, commission_partielle_le: "2026-11-20" };
+  const c = cibleAgence(surPlace(), net);
+  assert.equal(c.pret, true);
+  assert.equal(c.cible, 200);
+  assert.equal(c.date, "2026-11-20");
+  assert.equal(c.ecart, -200);
+  assert.deepEqual(aEmettre(c, 0), { type: "facture", montant: 200 });
+  // Le second versement solde : la date du solde prend le relais, le complément se facture à sa date.
+  const solde = cibleAgence(surPlace(), { ...net, commission_recue: 400, commission_recue_le: "2026-11-20", commission_partielle_le: "2026-11-20" });
+  assert.deepEqual(aEmettre(solde, 200), { type: "facture", montant: 200 });
+  // Sans aucune des deux dates, rien ne se date.
+  assert.deepEqual(cibleAgence(surPlace(), { commission_recue: 200 }).manque, ["date_reception"]);
+  // La date du solde l'emporte sur celle d'un ancien versement partiel.
+  assert.equal(cibleAgence(surPlace(), { commission_recue: 400, commission_recue_le: "2026-11-25", commission_partielle_le: "2026-11-20" }).date, "2026-11-25");
+});
