@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-contexte-organisation.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -154,6 +154,7 @@ ok(fn.v === "s" && fn.d === true, "stable et security definer");
 
 console.log("== Rejeu, retour, rejeu ==");
 // Ordre des retours : retour-174 (L13), puis retour-160, puis retour-157. La 174 pose une garde qui fait refuser retour-157 tant qu'elle est en place.
+horsEtatFinal("retours 174, 160 et 157 dans leur ordre, puis gardes, rejeu et retour de la 161 sur la base d'avant elle", 26);
 if (fs.existsSync(W + "retour-174-jour-organisation.sql")) {
   let refuse = "";
   try { await db.exec(lire(RETOUR)); } catch (e) { refuse = e.message; await db.exec("rollback"); }

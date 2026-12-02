@@ -11,7 +11,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-retours.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour, HARNAIS_SUPABASE as harnais, empreinte } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, HARNAIS_SUPABASE as harnais, empreinte, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -67,6 +67,7 @@ const incomplets = [];
 // aussi une migration suivante sans retour (toujours en place) sont mis de côté, et ceux de GARDES (gardés exprès, avec leur raison).
 const indicesSansRetour = sansRetour.map((m) => migrations.indexOf(m));
 const dejaGardes = [];
+horsEtatFinal("chaque retour défait ce que sa migration a ajouté : c'est le sujet du contrôle", 2);
 for (const r of retours) {
   if (r in EXCLUS) { console.log(`  exclu : ${r} (${EXCLUS[r]})`); continue; }
   try { await db.exec(lire(r)); }

@@ -15,7 +15,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-paiements-partenaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -570,6 +570,7 @@ ok(sansBanque.ok, "table des rapprochements absente : baisser un net payé ne l�
 
 // ---- Retour puis migration rejouée ------------------------------------------------------------------------------------------------------------------------------
 const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s from reservations_nets");
+horsEtatFinal("retour arrière et rejeu de la migration 236", 1);
 await db.exec(lire(RETOUR)); await db.exec(lire(RETOUR));
 const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name in ('paye_moyen', 'paye_note', 'paye_lot', 'paye_versements')) c from reservations_nets");
 ok(apresRetour.n === avant.n && apresRetour.s === avant.s && apresRetour.f === 0 && apresRetour.c === 0, "retour rejoué deux fois : fonctions et colonnes retirées, montants payés et lignes intacts");

@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-epingler.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -106,6 +106,7 @@ await un("select whatsapp_ranger($1, $2, null, $3::jsonb)", [ORG, TEL, entrant("
 const apres = await lireC();
 ok(!apres.archivee_le && apres.epinglee_le, "un message reçu désarchive, l'épingle reste");
 
+horsEtatFinal("retour arrière et rejeu de la migration 138", 1);
 await db.exec(lire("retour-138-whatsapp-epingler-archiver.sql"));
 const col = await un("select count(*)::int n from information_schema.columns where table_name = 'whatsapp_conversations' and column_name in ('epinglee_le', 'archivee_le', 'non_lu_manuel')");
 const fn = await un("select count(*)::int n from pg_proc where proname in ('whatsapp_marquer', 'whatsapp_desarchiver_au_message')");

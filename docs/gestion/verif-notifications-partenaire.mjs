@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-notifications-partenaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -351,24 +351,7 @@ r = await commeRole("service_role", "insert into partenaires_notifs_envois (user
 const r2 = await commeRole("service_role", "insert into partenaires_notifs_envois (user_id, cle) values ($1, 'h1:x:2099-01-01T03:00:00.000Z') on conflict do nothing returning cle", [u.brown]);
 ok(r.ok && r.rows.length === 1 && r2.ok && r2.rows.length === 0, "un rappel 1 h avant ne se marque qu'une fois");
 
-// ---- Rejouée, puis retour en arrière ---------------------------------------------------------------------------------------------------
-await abonner();
-await passage();
-const avant = (await suivies()).length;
-await db.exec(lire(MIG));
-ok((await suivies()).length === avant && avant > 0, "la migration se rejoue sans rien perdre");
-r = await essaie(u.brown, "select id from partenaire_courses()");
-ok(r.ok && r.rows.length > 0, "l'écran lit toujours ses courses après la migration rejouée");
-await db.exec(lire("retour-123-notifications-partenaire.sql"));
-ok(!(await un("select 1 x from pg_class where relname = 'partenaires_notifs_courses'")) && !(await un("select 1 x from pg_proc where proname in ('partenaire_courses_de', 'partenaire_acces_de', 'partenaire_notifs_changements')")), "retour : tables et fonctions parties");
-const r3 = await essaie(u.brown, "select id from partenaire_courses() order by id");
-ok(r3.ok && JSON.stringify(r3.rows) === JSON.stringify(r.rows.sort((a, b) => a.id.localeCompare(b.id))), "retour : l'écran voit les mêmes courses");
-await db.exec(lire(MIG));
-ok(!!(await un("select 1 x from pg_proc where proname = 'partenaire_notifs_changements'")), "et la migration se rejoue après le retour");
-
 // ---- Migration 125 : frais de parc (même règle que les membres), sorties d'une course sans date -------------------------------------------
-// Le bloc précédent a rejoué la 123 (retour puis migration) : on remet la 125 par-dessus, comme en production.
-await db.exec(lire("migration-125-notifications-partenaire-mineurs.sql"));
 await db.query("delete from partenaires_notifs_courses where user_id = $1", [u.brown]);
 await db.query("delete from partenaires_notifs_etat where user_id = $1", [u.brown]);
 await passage();
@@ -376,12 +359,18 @@ for (const [cle, libelle] of [["kohRok", "Koh Rok park fee"], ["entree", "Frais 
   R[cle] = await course(ent.taxi, null, 4);
   await db.query("update reservations set libelle = $2 where id = $1", [R[cle], libelle]);
 }
+// Migration 128 (revue de la PR 347) : un libellé qui ne COMMENCE pas par le mot-clé (« Koh Rok park fee ») se reconnaît par la famille de sa
+// prestation, « frais » ; sans elle, c'est une course.
+const PF = (await un("insert into prestations (entite_id, partenaire_id, famille, libelle, prix_vente, unite) values ($1, $2, 'frais', 'Koh Rok park fee', 400, 'pp') returning id", [ent.taxi, P.vip])).id;
+await db.query("update reservations set prestation_id = $2 where id = $1", [R.kohRok, PF]);
+R.kohRokSeul = await course(ent.taxi, null, 4);
+await db.query("update reservations set libelle = 'Koh Rok park fee' where id = $1", [R.kohRokSeul]);
 R.versParc2 = await course(ent.taxi, null, 4);
 await db.query("update reservations set libelle = 'Hotel Test → Mu Ko Lanta National Park' where id = $1", [R.versParc2]);
 await passage();
 await vieillir();
 n = await passage();
-ok(n.length === 1 && n[0].reservation_id === R.versParc2 && !(await suivies()).some((id) => [R.kohRok, R.entree, R.entrance].includes(id)), "« Koh Rok park fee », « Frais d'entrée du parc », « Park entrance fee » écartés ; la course vers le parc notifiée");
+ok(n.map((x) => x.reservation_id).sort().join() === [R.versParc2, R.kohRokSeul].sort().join() && !(await suivies()).some((id) => [R.kohRok, R.entree, R.entrance].includes(id)), "« Koh Rok park fee » (famille « frais »), « Frais d'entrée du parc », « Park entrance fee » écartés ; la course vers le parc et le même libellé sans sa prestation notifiés (migration 128)");
 const sansDatePuis = async (quoi, faire, genre) => {
   const id = await notifiee();
   await db.query("update reservations set date_service = null where id = $1", [id]);
@@ -400,6 +389,23 @@ await sansDatePuis("confiée à une autre fiche", (id) => db.query("update reser
 await sansDatePuis("annulée", (id) => db.query("update reservations set statut = 'annule' where id = $1", [id]), "annulee");
 await sansDatePuis("supprimée", (id) => db.query("delete from reservations where id = $1", [id]), "retiree");
 await sansDatePuis("dossier annulé", (id) => db.query("update dossiers set annule = true where id = (select dossier_id from reservations where id = $1)", [id]), "annulee");
+
+// ---- Rejouée, puis retour en arrière ---------------------------------------------------------------------------------------------------
+await abonner();
+await passage();
+const avant = (await suivies()).length;
+horsEtatFinal("rejeux et retours de la 123 puis de la 125", 7);
+await db.exec(lire(MIG));
+ok((await suivies()).length === avant && avant > 0, "la migration se rejoue sans rien perdre");
+r = await essaie(u.brown, "select id from partenaire_courses()");
+ok(r.ok && r.rows.length > 0, "l'écran lit toujours ses courses après la migration rejouée");
+await db.exec(lire("retour-123-notifications-partenaire.sql"));
+ok(!(await un("select 1 x from pg_class where relname = 'partenaires_notifs_courses'")) && !(await un("select 1 x from pg_proc where proname in ('partenaire_courses_de', 'partenaire_acces_de', 'partenaire_notifs_changements')")), "retour : tables et fonctions parties");
+const r3 = await essaie(u.brown, "select id from partenaire_courses() order by id");
+ok(r3.ok && JSON.stringify(r3.rows) === JSON.stringify(r.rows.sort((a, b) => a.id.localeCompare(b.id))), "retour : l'écran voit les mêmes courses");
+await db.exec(lire(MIG));
+ok(!!(await un("select 1 x from pg_proc where proname = 'partenaire_notifs_changements'")), "et la migration se rejoue après le retour");
+
 // Retour en arrière de la 125, puis elle se rejoue.
 await db.exec(lire("retour-125-notifications-partenaire-mineurs.sql"));
 ok(/\^\\s\*\(frais de parc/.test((await un("select prosrc from pg_proc where proname = 'partenaire_notif_courses'")).prosrc), "retour 125 : la règle de la 123 revient");

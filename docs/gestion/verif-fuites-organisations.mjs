@@ -8,7 +8,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-fuites-organisations.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
@@ -213,6 +213,7 @@ ok(noms(relT) === "jeremy,marc", "amélioration d'Agence Test : Marc et l'édite
 ok(destinatairesBudget({ ...apres, organisation: null }).join() === U.jeremy, "budget sans organisation connue : l'éditeur seul");
 
 console.log("== Retour en arrière ==");
+horsEtatFinal("retour arrière et rejeu de la migration 156", 7);
 await db.exec(lire(RETOUR));
 ok(true, "le retour passe");
 ok((await val("marc", "select sauvegarde_etat() is not null v")) === true, "sauvegarde_etat reprend son texte de la migration 66");

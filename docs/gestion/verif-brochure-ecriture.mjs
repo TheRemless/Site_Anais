@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-brochure-ecriture.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -115,6 +115,7 @@ ok(long.ok && long.ligne.imprime.length === 400, "migration 127 : la ligne impri
 ok((await compte("select count(*)::int n from trajets where imprime is null")) === 0, "migration 127 : les trajets existants ont une ligne imprimée vide, jamais nulle");
 
 // ---- Retour de la 127 : la fonction de la 124 revient, la colonne part ; puis la 127 se repose ----------------------------------------------
+horsEtatFinal("retours arrière et rejeux des migrations 127 et 124", 5);
 await db.exec(lire("retour-127-trajet-imprime.sql"));
 ok((await compte("select count(*)::int n from information_schema.columns where table_name = 'trajets' and column_name = 'imprime'")) === 0, "retour 127 : colonne imprime retirée");
 const apresRetour = await ecrireLigne("admin", { table: "trajets", action: "creer", valeurs: trajet({ depart: "22:00", imprime: "ignoré" }) });

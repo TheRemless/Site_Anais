@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-journaux-archives.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -52,6 +52,7 @@ async function remplir(db) {
   await db.query("insert into options_journal (organisation_id, option, avant, apres, par_nom) values ($1, 'banque', false, true, 'Éditeur essai'), ($1, 'whatsapp', false, true, 'Éditeur essai')", [org]);
   return { org, ent, u };
 }
+horsEtatFinal("effet des retours Banque sur les journaux, sans puis avec la 215 : c'est le sujet du contrôle", 8);
 const retourBanque = async (db) => { for (const f of RETOURS) await db.exec(lire(f)); };
 
 // ---- Rouge : sans la 215, les retours effacent la trace ------------------------------------------------------------------------

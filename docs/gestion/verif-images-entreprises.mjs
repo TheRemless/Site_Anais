@@ -10,7 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-images-entreprises.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || new URL("../../src/gestion/js/", "file://" + fs.realpathSync(W) + "/").href;
@@ -182,6 +182,7 @@ ok(!(await un("select 1 x from reglages r join entites e on e.id = r.entite_id w
 // ---- Retour ----------------------------------------------------------------------------------------------------------------------
 // Secret : une règle changée dans Réglages après la migration et une sous-clé ajoutée plus tard à « options » restent (R395-08).
 await db.query(`update reglages set valeur = jsonb_set(jsonb_set(valeur, '{paiement_chauffeur,frais_pct}', '5'), '{options,autre}', 'true') where entite_id = $1`, [ent.secret]);
+horsEtatFinal("retour arrière et rejeu de la migration 171", 5);
 await db.exec(lire("retour-171-images-entreprises.sql"));
 const secretRetour = await reglagesDe("secret");
 ok(secretRetour.paiement_chauffeur && secretRetour.paiement_chauffeur.frais_pct === 5 && secretRetour.options && secretRetour.options.autre === true, "retour : une valeur changée après la migration reste");

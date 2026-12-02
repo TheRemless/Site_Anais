@@ -12,7 +12,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-216.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu, autour, retoursApres } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, autour, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -139,7 +139,8 @@ ok(r.ok && r2.ok, `virement reçu par erreur puis renvoyé : « erreur » dans l
 // ---- Remboursement fait à un client : plafond, autre organisation -------------------------------------------------------------------
 const PREM = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2026-11-20', -250, 'virement') returning id", [AUTRE, dos])).id;
 r = await essaie(comptable, "select banque_classer($1, $2)", [RCL, [{ cible: "rembourse_client", cible_id: PREM, montant: 300 }]]);
-ok(!r.ok && /tout son montant/.test(r.err), "un remboursement client ne dépasse pas le remboursement noté (250)");
+// Migration 217, point 4 : le message dit ce qui se passe quand rien n'est encore rapproché de la fiche.
+ok(!r.ok && /Ce montant dépasse celui de la fiche/.test(r.err), `un remboursement client ne dépasse pas le remboursement noté (250) ${r.err || ""}`);
 r = await essaie(comptable, "select banque_classer($1, $2)", [RCL, [{ cible: "rembourse_client", cible_id: PREM, montant: 250 }, { cible: "autre", montant: 50 }]]);
 ok(r.ok, `remboursement client de 250 + 50 autre ${r.err || ""}`);
 const PPOS = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2026-11-20', 300, 'virement') returning id", [AUTRE, dos])).id;
@@ -163,6 +164,7 @@ ok((await err(lecteur)).libelle === "", "« banque.voir » seul ne lit pas le li
 
 // ---- Retour -------------------------------------------------------------------------------------------------------------------------
 // Règle des retours (exploitation.md) : ceux des migrations suivantes d'abord, dans l'ordre inverse.
+horsEtatFinal("retours des migrations suivantes puis de la 216, avec son refus", 5);
 for (const f of retoursApres(migrations, M216)) await db.exec(lire(f));
 let refus = null;
 try { await db.exec(lire(R216)); } catch (e) { refus = e.message; await db.exec("rollback"); }

@@ -10,6 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-217.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,12 +31,10 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
 const lire = (f, dossier = W) => fs.readFileSync(dossier + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const NUM = (n) => parseInt(n.split("-")[1]);
 const M217 = "migration-217-banque-plafonds.sql";
 const R217 = "retour-217-banque-plafonds.sql";
 const M236 = "migration-236-paiements-partenaires.sql";
-// Une seule ligne à changer pour le chargeur partagé : import { migrations as toutes } from "./verif-migrations.mjs" ; const migrations = toutes();
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
+const migrations = migrationsDuDepot();
 const W236 = [W, process.env.GESTION_SQL_236].find((d) => d && fs.existsSync(d + M236));
 
 async function scenario(nom, ordre) {
@@ -43,9 +42,11 @@ async function scenario(nom, ordre) {
   const db = new PGlite();
   await db.exec(harnais);
   await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-  for (const f of migrations.filter((x) => x !== M217 && x !== M236)) await db.exec(lire(f));
-  const jouer = { 217: async () => { await db.exec(lire(M217)); await db.exec(lire(M217)); }, 236: async () => db.exec(lire(M236, W236)) };
-  for (const n of ordre) await jouer[n]();
+  // Dans l'ordre des numéros, la 217 deux fois à sa place. « 236 puis 217 » : la 217 jouée en dernier, sur une base qui a déjà la 236.
+  const derniere = ordre.join() === "236,217";
+  const sans = [...(ordre.includes(217) && !derniere ? [] : [M217]), ...(ordre.includes(236) ? [] : [M236])];
+  for (const f of avecRejeu(migrations, M217).filter((x) => !sans.includes(x))) await db.exec(lire(f, f === M236 ? W236 : W));
+  if (derniere) for (let i = 0; i < 2; i++) await db.exec(lire(M217));
   const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
   async function essaie(userId, sql, params = []) {
     await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
@@ -188,6 +189,7 @@ async function scenario(nom, ordre) {
   if (ordre.includes(217)) {
     const def = async () => (await un("select md5(pg_get_functiondef('public.banque_valider_ligne(banque_rapprochements)'::regprocedure)) d")).d;
     const apres217 = await def();
+    horsEtatFinal("retour de la 217 : la fonction de la 216 revient mot pour mot, et le défaut qu'elle corrige avec", 3);
     await db.exec(lire(R217)); await db.exec(lire(R217));
     const retour = await def();
     await db.exec(lire("migration-216-banque-natures.sql"));

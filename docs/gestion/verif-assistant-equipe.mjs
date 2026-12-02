@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-assistant-equipe.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -253,6 +253,7 @@ ok((await un("select valider_cartes_ameliorations_envoyees() n")).n === 0, "rejo
 ok((await ecarter("admin", KB)).ok === true, "une demande sans issue s'écarte comme avant");
 
 console.log("== Rejeu et retour en arrière ==");
+horsEtatFinal("retour arrière et rejeu de la migration 133", 8);
 await db.exec(lire(MIG));
 ok((await voit("admin")).includes(cM.id), "la migration 133 se rejoue sans effet");
 await db.exec(lire(RETOUR));

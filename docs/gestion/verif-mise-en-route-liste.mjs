@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=<repo>/src/gestion/js/ node verif-mise-en-route-liste.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal } from "./verif-migrations.mjs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC ? (process.env.GESTION_SRC.startsWith("file:") ? new URL(process.env.GESTION_SRC.replace(/\/?$/, "/")) : pathToFileURL(process.env.GESTION_SRC.replace(/\/?$/, "/"))) : new URL("../../src/gestion/js/", import.meta.url);
@@ -267,6 +267,7 @@ for (const [org, admin] of [[A, adminA], [B, adminB], [C, adminC]]) {
 }
 
 console.log("== Retour ==");
+horsEtatFinal("retour arrière et rejeu de la migration 176", 2);
 await db.exec(lire(RETOUR));
 ok(!(await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name = 'pret_le'")).n, "pret_le retirée");
 ok(!(await un("select to_regclass('mise_en_route_etapes') t")).t, "table retirée");

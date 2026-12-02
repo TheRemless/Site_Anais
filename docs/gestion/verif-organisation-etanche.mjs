@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ [GESTION_SQL_EXTRA=<dossier des migrations 174 et 186>] node verif-organisation-etanche.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const X = process.env.GESTION_SQL_EXTRA || "";
 let echecs = 0, nok = 0;
@@ -58,9 +58,12 @@ const ANCIEN_JO = NOUVEAU_JO.replace(" AND organisation_visible(o.id)", "").repl
 ok(ANCIEN_JO !== NOUVEAU_JO && !ANCIEN_JO.includes("organisation_visible"), "l'ancienne jour_organisation ne diffère que par le contrôle");
 const RETOUR160 = lire(W, "retour-160-organisation-de.sql");
 const MIG160 = lire(W, "migration-160-organisation-de.sql");
+horsEtatFinal("comparaison avec la base d'avant la 160, puis retours 160 et 157", 5);
 const versAvant = async () => { await db.exec(RETOUR160); await db.exec(ANCIEN_JO); };
 const versApres = async () => { await db.exec(MIG160); await db.exec(NOUVEAU_JO); };
 const acl = async () => (await un("select array_to_string(proacl, ' ') a from pg_proc where oid = 'organisation_de(uuid)'::regprocedure")).a + " | " + (await un("select array_to_string(proacl, ' ') a from pg_proc where oid = 'jour_organisation(uuid)'::regprocedure")).a;
+// L'horloge simulée d'abord : la garde d'ordre du chargeur compare la base à celle-ci, avant et après chaque passage par l'ancienne définition.
+await db.exec(NOUVEAU_JO);
 const aclApres = await acl();
 await versAvant(); const aclAvant = await acl(); await versApres();
 ok(aclAvant === aclApres, "mêmes droits avant et après (create or replace les garde) : " + aclApres.replace(/=X\/postgres/g, "").replace(/postgres ?/g, ""));

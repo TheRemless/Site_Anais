@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-frais-parc.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -46,6 +46,7 @@ ok((await est(null)) === false && (await est("")) === false, "un libellé vide n
 const corps = (await un("select prosrc from pg_proc where proname = 'partenaire_notif_courses'")).prosrc;
 ok(/frais_de_parc_libelle\(r\.libelle\)/.test(corps) && /coalesce\(p\.famille, ''\) <> 'frais'/.test(corps), "partenaire_notif_courses utilise la règle et garde la famille « frais »");
 
+horsEtatFinal("retour arrière et rejeu de la migration 128", 3);
 await db.exec(lire(MIG));
 ok((await est("Park fee Koh Rok")) === true && (await est("Koh Rok park fee")) === false, "la migration 128 se rejoue sans effet");
 await db.exec(lire("retour-128-frais-parc-libelle.sql"));

@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-manquants.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -225,6 +225,7 @@ ok(/sans_identifiant/.test(err || ""), "voucher vers une conversation sans numé
 // ---- Retour en arrière -----------------------------------------------------------------------------------------------------------
 // Règle des retours (exploitation.md) : ceux des migrations d'après la 100 d'abord, dans l'ordre inverse des numéros, puis le sien.
 const RETOURS_APRES = apres100.map((f) => f.replace("migration-", "retour-")).filter((f) => fs.existsSync(W + f)).reverse();
+horsEtatFinal("retours de toutes les migrations suivantes puis de la 100, avec son refus", 5);
 for (const f of RETOURS_APRES) await db.exec(lire(f));
 err = null;
 try { await db.exec(lire("retour-100-whatsapp-manquants.sql")); } catch (e) { err = e.message; }
