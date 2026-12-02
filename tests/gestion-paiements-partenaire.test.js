@@ -556,7 +556,7 @@ test("quatrième relecture (R404-21, R404-22) : un paiement noté à la main et 
   assert.match(vue, /tr\("C'est le même paiement"\)/);
   assert.match(vue, /l\.depasse \? null : h\("button", \{ class: "petit"/);
   const sql = lire("docs/gestion/migration-255-nets-suivi-banque.sql");
-  assert.match(sql, /if jsonb_array_length\(v_main\) > v_relies then return; end if;/, "la base n'ajoute rien tant qu'un versement à la main n'est pas prouvé");
+  assert.match(sql, /if jsonb_array_length\(v_main\) > v_relies or n\.net_prevu is null or coalesce\(n\.net_paye, 0\) \+ p_montant > n\.net_prevu or jsonb_array_length\(v_vers\) >= 50 then/, "la base n'ajoute rien tant qu'un versement à la main n'est pas prouvé");
   assert.match(sql, /paye_le = greatest\(paye_le, v_date\)/);
   assert.match(sql, /jouer d''abord les migrations de la Banque, jusqu''à la 217/);
   assert.match(sql, /jouer d''abord la migration 236/);
@@ -663,6 +663,10 @@ test("Fiduciaire : aucune facture tant qu'une sortie en banque attend sa répons
   assert.deepEqual(une({ ...ctx, dossierId: null, nets: false, banque: false }), [], "service non chargé : pas de lien inventé");
   assert.equal(une(ctx, ["prestataire_non_paye", "sortie_banque_attend"]).filter((a) => a[0] === "payer").length, 1, "avec « pas encore payé » : un seul geste de paiement");
   assert.match(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /aNoter: ligne \? ligne\.aNoter : 0/);
+  // Les boutons se redessinent sur place quand les sorties arrivent : `apres` (qui ferme « Revoir le calcul ») ne sert qu'après un geste.
+  assert.match(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /if \(nets\) chargerSortisBanque\(remplir\);/);
+  assert.doesNotMatch(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /chargerSortisBanque\(apres\)/);
+  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /lecture\.promesse\.then\(\(change\) => \{ if \(change\) apres\(\); \}\);/, "un seul appel en cours, tous les demandeurs prévenus");
   // Relevés : la ligne est calculée par l'écran sur le contenu du relevé, sans les sorties de banque. Le motif s'ajoute à l'affichage.
   const ligne = { reservation_id: "R1", signal: "sans_facture", manque: [] };
   assert.deepEqual(avecMotifSortie(ligne, true).manque, ["sortie_banque_attend"], "ligne prête, une sortie attend : plus de « Créer la facture »");
@@ -710,6 +714,8 @@ test("deux onglets : une réponse restée sans effet n'est pas annoncée comme n
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.match(vue, /const fait = reponseSortieFaite\(l, lus\.find\(\(x\) => x\.reservation_id === l\.reservation\.id\), meme\);/);
   assert.match(vue, /else toast\(tr\("Rien n'a été noté : /);
+  // Interblocage avec la Banque (rouvrir ou valider au même moment) : rien n'est écrit, le geste se rejoue.
+  assert.match(vue, /if \(conflitPassager\(err\)\) return toast\(tr\("Un autre enregistrement touchait ce service au même moment\. Rien n'a été noté\."\), true, \{ action: tr\("Réessayer"\), faire \}\);/);
   assert.match(lire("src/gestion/js/etat.mjs"), /const lus = await etat\.store\.netsTrancherSorties\(reponse\);\s+poserNets\(lus\);\s+return lus \|\| \[\];/);
 });
 
@@ -731,6 +737,11 @@ test("lot B de la PR 404 : la 236 ne porte rien du suivi de la Banque, la 255 le
   const sansLignes = (t, lignes) => t.split("\n").filter((x) => !lignes.some((re) => re.test(x))).join("\n");
   assert.equal(sansLignes(corps(m255, "nets_garde_rapprochement"), [/Migration 255 : le suivi de la Banque/, /gestion\.nets_suivi_banque/]), corps(m236, "nets_garde_rapprochement"), "la garde de la 255 est celle de la 236, deux lignes en plus");
   assert.equal(sansLignes(corps(m255, "nets_payer"), [/Une sortie validée dans Banque attend sur ce service/, /if exists \(select 1 from nets_sorties_a_trancher/, /Une sortie en banque attend sur ce service/, /^    end if;$/]), sansLignes(corps(m236, "nets_payer"), [/^    end if;$/]), "nets_payer de la 255 est celle de la 236, le refus en plus");
+  // paye_liens ne s'écrit que par les fonctions de la 255 : chaque écriture ouvre puis referme le passage.
+  assert.match(m255, /create trigger garde_liens before update of paye_liens on reservations_nets/);
+  assert.equal((m255.match(/set_config\('gestion\.nets_liens', '1', true\)/g) || []).length, 3, "noter, retirer et trancher ouvrent le passage");
+  assert.equal((m255.match(/set_config\('gestion\.nets_liens', '', true\)/g) || []).length, 6, "et le referment sur chaque sortie");
+  assert.match(r255, /drop trigger if exists garde_liens on reservations_nets;/);
   // fiduciaire_cible : jamais réécrite, insérée en place ; le retour ne fait que l'inverse.
   assert.doesNotMatch(m255, /create (or replace )?function fiduciaire_cible/, "fiduciaire_cible n'est pas réécrite depuis la 36 (R404-23)");
   assert.match(m255, /execute replace\(v_def, v_avant, v_apres\);/);

@@ -29,6 +29,8 @@ drop function if exists nets_noter_rapprochement(uuid, uuid, uuid, numeric);
 drop function if exists nets_trancher_sorties(uuid, numeric, boolean);
 drop function if exists nets_versements_main(jsonb, jsonb);
 drop function if exists nets_sortie_attend(uuid);
+drop trigger if exists garde_liens on reservations_nets;
+drop function if exists nets_garde_liens();
 
 -- nets_payer et nets_garde_rapprochement de la migration 236 (si elle est encore en place : sinon rien à remettre).
 do $r$

@@ -35,6 +35,8 @@
 --      `nets_garde_rapprochement` (migration 236) est redéfinie aussi, avec une seule ligne de plus : elle laisse passer le retrait que le
 --      suivi fait lui-même (`gestion.nets_suivi_banque`, posé pour la durée de l'écriture). Sans elle, rouvrir une sortie notée par la
 --      banque était refusé dès qu'une autre sortie validée, d'un montant sans versement, pointait sur le même net (règle 3 de la garde).
+--      `paye_liens` ne s'écrit que par les fonctions de cette migration (déclencheur `garde_liens`) : un lien effacé à la main ferait
+--      compter une sortie deux fois.
 --   5. Reprise : les sorties déjà validées avant cette migration passent par la même règle (2).
 --   6. Fiduciaire, deux règles INSÉRÉES dans `fiduciaire_cible` EN PLACE, jamais réécrite depuis la migration 36 (R404-23) : une autre
 --      migration qui a changé la même fonction garde sa règle.
@@ -62,6 +64,23 @@ end $$;
 alter table reservations_nets add column if not exists paye_liens jsonb;
 alter table reservations_nets drop constraint if exists reservations_nets_paye_liens_check;
 alter table reservations_nets add constraint reservations_nets_paye_liens_check check (paye_liens is null or (jsonb_typeof(paye_liens) = 'array' and jsonb_array_length(paye_liens) <= 200));
+
+-- ---- Les liens ne s'écrivent pas à la main -------------------------------------------------------------------------------------------
+-- `paye_liens` dit quelles sorties sont déjà comptées. Écrit directement (les politiques de reservations_nets le permettent à qui paie
+-- les partenaires), un lien effacé ferait réapparaître une sortie déjà notée, et « autre paiement » l'ajouterait une seconde fois.
+-- Seules les fonctions de cette migration l'écrivent : elles ouvrent le passage `gestion.nets_liens` le temps de leur écriture (même
+-- procédé que gestion.agent_verrou, migration 133). Une écriture sans session (restauration d'une sauvegarde, migration) passe.
+create or replace function nets_garde_liens() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if new.paye_liens is not distinct from old.paye_liens then return new; end if;
+  if auth.uid() is null or current_setting('gestion.nets_liens', true) = '1' then return new; end if;
+  raise exception 'Les sorties de banque rattachées à un paiement ne se modifient pas à la main : répondez dans le dossier, ou rouvrez le mouvement dans Banque' using errcode = '22023';
+end
+$$;
+revoke all on function nets_garde_liens() from public, anon, authenticated;
+
+drop trigger if exists garde_liens on reservations_nets;
+create trigger garde_liens before update of paye_liens on reservations_nets for each row execute function nets_garde_liens();
 
 -- ---- La garde de la 236, avec le passage du suivi (texte de la 236, une ligne et son commentaire en plus) -------------------------------
 create or replace function nets_garde_rapprochement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
@@ -275,18 +294,23 @@ begin
   v_main := nets_versements_main(v_vers, v_liens);
   select count(*) into v_relies from jsonb_array_elements(v_liens) l where l ->> 'mode' = 'relie';
   v_lien := jsonb_build_object('rapprochement', p_rapprochement, 'mouvement', p_mouvement, 'montant', p_montant, 'date', v_date);
+  -- 200 liens au plus (contrainte de la colonne) : au-delà rien ne s'écrit, la sortie attend, la validation dans Banque n'échoue pas.
+  if jsonb_array_length(v_liens) >= 200 then return; end if;
+  perform set_config('gestion.nets_liens', '1', true);
   -- (a) le même virement, déjà noté à la main : même montant, à trois jours près, et pas déjà prouvé par une autre sortie de ce montant.
   if jsonb_array_length(v_main) > v_relies and (select count(*) from jsonb_array_elements(v_main) v
        where (v ->> 'montant')::numeric = p_montant and (v ->> 'date' is null or abs((v ->> 'date')::date - v_date) <= 3))
      > (select count(*) from jsonb_array_elements(v_liens) l where l ->> 'mode' = 'relie' and (l ->> 'montant')::numeric = p_montant) then
     update reservations_nets set paye_liens = v_liens || (v_lien || jsonb_build_object('mode', 'relie')) where id = n.id;
+    perform set_config('gestion.nets_liens', '', true);
     return;
   end if;
   -- (b) un versement noté à la main que rien ne prouve : la personne dira si c'est le même paiement.
-  if jsonb_array_length(v_main) > v_relies then return; end if;
-  -- (d) net prévu inconnu, ou sortie qui dépasserait le net prévu : rien.
-  if n.net_prevu is null or coalesce(n.net_paye, 0) + p_montant > n.net_prevu then return; end if;
-  if jsonb_array_length(v_vers) >= 50 or jsonb_array_length(v_liens) >= 200 then return; end if;
+  -- (d) net prévu inconnu, sortie qui dépasserait le net prévu, ou 50 versements déjà : rien.
+  if jsonb_array_length(v_main) > v_relies or n.net_prevu is null or coalesce(n.net_paye, 0) + p_montant > n.net_prevu or jsonb_array_length(v_vers) >= 50 then
+    perform set_config('gestion.nets_liens', '', true);
+    return;
+  end if;
   -- (c) la banque note le versement.
   update reservations_nets set
     net_paye = coalesce(net_paye, 0) + p_montant,
@@ -297,6 +321,7 @@ begin
     paye_versements = v_vers || jsonb_build_object('date', v_date, 'montant', p_montant, 'moyen', 'banque', 'note', null, 'lot', p_rapprochement),
     paye_liens = v_liens || (v_lien || jsonb_build_object('mode', 'ajoute'))
   where id = n.id;
+  perform set_config('gestion.nets_liens', '', true);
 end
 $$;
 revoke all on function nets_noter_rapprochement(uuid, uuid, uuid, numeric) from public, anon, authenticated;
@@ -319,9 +344,11 @@ begin
     from jsonb_array_elements(n.paye_liens) with ordinality t(l, o) where t.l ->> 'rapprochement' <> p_rapprochement::text;
   -- Un lien « relie » : le versement noté à la main reste, seul le lien part. Pareil si le versement de la banque a disparu depuis
   -- (net payé réécrit dans la fiche du service).
+  perform set_config('gestion.nets_liens', '1', true);
   if v_lien ->> 'mode' <> 'ajoute' or jsonb_typeof(n.paye_versements) is distinct from 'array'
      or not exists (select 1 from jsonb_array_elements(n.paye_versements) v where v ->> 'lot' = p_rapprochement::text and v ->> 'moyen' = 'banque') then
     update reservations_nets set paye_liens = v_liens where id = n.id;
+    perform set_config('gestion.nets_liens', '', true);
     return;
   end if;
   select coalesce(jsonb_agg(t.v order by t.o), '[]'::jsonb) into v_restants
@@ -340,6 +367,7 @@ begin
     where id = n.id;
   end if;
   perform set_config('gestion.nets_suivi_banque', '', true);
+  perform set_config('gestion.nets_liens', '', true);
 end
 $$;
 revoke all on function nets_retirer_rapprochement(uuid, uuid) from public, anon, authenticated;
@@ -350,6 +378,8 @@ revoke all on function nets_retirer_rapprochement(uuid, uuid) from public, anon,
 --                    de son mouvement. Refusé sans net prévu, ou si le total dépasse le net prévu : le net prévu se corrige d'abord.
 -- Avec les droits de la personne (`security invoker`, comme nets_payer) et sur ce qu'elle a vu : `p_vu` est le net payé affiché.
 -- Rejouée, elle est sans effet (plus aucune sortie n'attend). Rouvrir le mouvement dans Banque défait la réponse.
+-- Un service annulé ou passé « payé sur place » reçoit la réponse comme les autres, à la différence de nets_payer : l'argent est sorti du
+-- compte, le suivi (c) le note déjà de lui-même sur un tel service, et l'écran le montre pour qu'il soit rendu.
 create or replace function nets_trancher_sorties(p_reservation uuid, p_vu numeric, p_meme boolean)
 returns setof reservations_nets language plpgsql security invoker set search_path = public, pg_temp as $$
 declare
@@ -387,6 +417,7 @@ begin
   end loop;
   if v_nb = 0 then return next n; return; end if;
   if jsonb_array_length(v_liens) > 200 then raise exception 'Trop de sorties rattachées à ce service' using errcode = '22023'; end if;
+  perform set_config('gestion.nets_liens', '1', true);
   if p_meme then
     update reservations_nets set paye_liens = v_liens where id = n.id returning * into n;
   else
@@ -402,6 +433,7 @@ begin
       paye_versements = v_vers, paye_liens = v_liens
     where id = n.id returning * into n;
   end if;
+  perform set_config('gestion.nets_liens', '', true);
   return next n;
 end
 $$;

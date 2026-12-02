@@ -13,6 +13,7 @@ import { fabriquerPdfReleves } from "./releves-pdf.mjs";
 import { feuilleFacture } from "./fiduciaire-pdf.mjs";
 import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
 import { boutonsManque, avecSortieEnAttente } from "./fiduciaire-actions.mjs";
+import { chargerSortisBanque } from "./paiement-partenaire.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { langueActive, tr } from "../i18n.mjs";
@@ -374,6 +375,8 @@ export async function vueReleves(moisUrl, cleUrl) {
   }
 
   function rendre() {
+    // Le motif « une sortie en banque attend » dépend des sorties, lues à part : l'écran se redessine une fois quand elles arrivent.
+    chargerSortisBanque(rendre);
     const r = cle ? etatEcran.releves.find((x) => x.cle === cle) : null;
     const corps = cle && r ? vuePartenaire(r) : vueMois();
     racine.setAttribute("aria-busy", etatEcran.occupe ? "true" : "false");

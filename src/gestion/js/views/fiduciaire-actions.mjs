@@ -15,26 +15,31 @@ export function avecSortieEnAttente(l) {
 }
 
 // `l` : une ligne du module Fiduciaire ({ reservation_id, manque, date_service }). `apres` : relire l'écran après un paiement noté.
-// Rend null quand aucun motif n'a d'action possible ici.
+// Rend null quand la ligne n'a ni motif ni signal. Les sorties en banque arrivent après le premier dessin : les boutons se redessinent
+// alors SUR PLACE. `apres` n'est jamais appelé pour cela : dans « Revoir le calcul » il ferme la fenêtre, qui se refermait toute seule.
 export function boutonsManque(l, { apres = () => {} } = {}) {
   if (!l || (!(l.manque || []).length && !l.signal)) return null;
   const r = (etat.db.reservations || []).find((x) => x.id === l.reservation_id) || null;
   const nets = voitAPayer();
-  if (nets) chargerSortisBanque(apres);
-  const ligne = r && nets ? ligneAPayer(r, netAvecSortie(r)) : null;
-  const actions = actionsManque(
-    { reservation_id: l.reservation_id, manque: l.manque || [], signal: l.signal || null, date_service: l.date_service || (r && r.date_service) || "" },
-    { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? Math.max(ligne.reste, ligne.aNoter) : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null, aNoter: ligne ? ligne.aNoter : 0 }
-  );
-  if (!actions.length) return null;
-  return h(
-    "div",
-    { class: "fid-actions" },
-    actions.map((a) =>
-      a.type === "payer"
-        ? // Sortie en banque qui dépasserait le net prévu : aucun geste de paiement possible ici, le net prévu se corrige dans le dossier.
-          boutonPayer(ligne, { apres, libelle: tr(a.libelle) }) || (r ? h("a", { class: "bouton secondaire petit", href: `#/dossier/${r.dossier_id}?services=1` }, tr("Corriger le net prévu")) : null)
-        : h("a", { class: "bouton secondaire petit", href: a.href }, tr(a.libelle))
-    )
-  );
+  const dessiner = () => {
+    const ligne = r && nets ? ligneAPayer(r, netAvecSortie(r)) : null;
+    const actions = actionsManque(
+      { reservation_id: l.reservation_id, manque: l.manque || [], signal: l.signal || null, date_service: l.date_service || (r && r.date_service) || "" },
+      { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? Math.max(ligne.reste, ligne.aNoter) : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null, aNoter: ligne ? ligne.aNoter : 0 }
+    );
+    // Sortie en banque qui dépasserait le net prévu : aucun geste de paiement possible ici, le net prévu se corrige dans le dossier.
+    // Ce repli ne double pas le lien « Corriger le net prévu » que le motif « payé en partie » apporte déjà.
+    const corriger = r ? `#/dossier/${r.dossier_id}?services=1` : null;
+    const repli = () => (corriger && !actions.some((x) => x.href === corriger) ? h("a", { class: "bouton secondaire petit", href: corriger }, tr("Corriger le net prévu")) : null);
+    return actions.map((a) => (a.type === "payer" ? boutonPayer(ligne, { apres, libelle: tr(a.libelle) }) || repli() : h("a", { class: "bouton secondaire petit", href: a.href }, tr(a.libelle)))).flat().filter(Boolean);
+  };
+  const boite = h("div", { class: "fid-actions" });
+  const remplir = () => {
+    const noeuds = dessiner();
+    boite.replaceChildren(...noeuds);
+    boite.hidden = !noeuds.length;
+  };
+  remplir();
+  if (nets) chargerSortisBanque(remplir);
+  return boite;
 }

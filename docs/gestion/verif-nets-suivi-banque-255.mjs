@@ -388,6 +388,34 @@ ok((await un("select coalesce(current_setting('gestion.nets_suivi_banque', true)
 // de le poser à une personne connectée, et la fonction qui le pose lui est fermée.
 ok((await un("select has_function_privilege('authenticated', 'nets_retirer_rapprochement(uuid, uuid)', 'execute') a")).a === false, "nets_retirer_rapprochement, seule à ouvrir le passage, est fermée aux connectés");
 
+// ---- paye_liens ne s'écrit pas à la main : un lien effacé ferait compter une sortie deux fois ------------------------------------------------
+const L1 = await service("Lien effacé à la main essai", 1400);
+const rL1 = await proposer(await netId(L1), 700, 82);
+await valider(rL1);
+ok((await fiche(L1)).liens.join() === "700:ajoute" && (await net(L1)).net_paye === 700, "sortie de 700 notée par la banque sur un net de 1 400 : un lien « ajoute »");
+r = await essaie(editeur, "update reservations_nets set paye_liens = null where reservation_id = $1", [L1]);
+ok(refuse(r, "ne se modifient pas à la main") && (await fiche(L1)).liens.join() === "700:ajoute", "effacer le lien par une écriture directe : refusé (avant : accepté, la sortie « attendait » de nouveau)");
+r = await essaie(editeur, "update reservations_nets set paye_liens = $2::jsonb where reservation_id = $1", [L1, JSON.stringify([{ rapprochement: rL1, montant: 700, mode: "relie" }])]);
+ok(refuse(r, "ne se modifient pas à la main"), "réécrire le lien par une écriture directe : refusé aussi");
+ok((await attend(L1)).length === 0 && (await trancher(editeur, L1, false)).ok && (await net(L1)).net_paye === 700, "la sortie ne peut donc pas être ajoutée une seconde fois : « autre paiement » reste sans effet, net payé 700 (avant : 1 400 pour une sortie de 700)");
+ok((await essaie(editeur, "update reservations_nets set net_prevu = 1500 where reservation_id = $1", [L1])).ok, "une écriture qui ne touche pas aux liens passe comme avant");
+await db.query("update reservations_nets set paye_liens = paye_liens where reservation_id = $1", [L1]);
+ok((await db.query("update reservations_nets set paye_liens = paye_liens || '[]'::jsonb where reservation_id = $1 returning id", [L1])).rows.length === 1, "sans session (restauration d'une sauvegarde, migration) : l'écriture des liens passe");
+ok((await un("select coalesce(current_setting('gestion.nets_liens', true), '') v")).v === "" && (await un("select has_function_privilege('authenticated', 'nets_garde_liens()', 'execute') a")).a === false, "le passage des liens ne reste pas ouvert, et la garde est fermée aux connectés");
+await rouvrir(rL1);
+ok((await net(L1)).net_paye === null && (await fiche(L1)).liens.length === 0, "rouvrir dans Banque défait toujours le lien et son versement");
+
+// 200 liens au plus sur un net : la sortie suivante ne casse pas la validation dans Banque, elle attend.
+const L2 = await service("Deux cents liens essai", 5000);
+await payer(editeur, [{ reservation_id: L2, montant: 300 }], await lot(), { date: "current_date - 2" });
+await db.query("update reservations_nets set paye_liens = (select jsonb_agg(jsonb_build_object('rapprochement', gen_random_uuid(), 'montant', 1, 'mode', 'relie')) from generate_series(1, 200)) where reservation_id = $1", [L2]);
+const rL2 = await proposer(await netId(L2), 300, 83);
+let plein = null;
+try { await valider(rL2); } catch (e) { plein = e.message; }
+ok(plein === null && (await net(L2)).paye_liens.length === 200 && (await net(L2)).net_paye === 300, `net portant déjà 200 liens, sortie du même montant qu'un versement à la main : la validation passe, rien ne s'écrit (${plein || "ok"}) (avant : contrainte violée, validation refusée)`);
+await rouvrir(rL2);
+await db.query("update reservations_nets set paye_liens = null where reservation_id = $1", [L2]);
+
 // ---- Fiduciaire : aucune facture tant qu'une sortie attend sa réponse (motif « sortie_banque_attend ») ---------------------------------------
 const cible = async (resa) => un("select pret, manque from fiduciaire_cible($1)", [resa]);
 const G1 = await service("Sortie en attente fiduciaire essai", 1000);
@@ -445,7 +473,7 @@ const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::floa
 const enAttenteAvant = (await attend(Q4)).join();
 horsEtatFinal("retour arrière et rejeu de la migration 255 sur la base d'aujourd'hui, fiduciaire_cible changée par une autre migration", 4);
 await db.exec(lire(RETOUR)); await db.exec(lire(RETOUR));
-const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_versements_main', 'nets_sorties_a_trancher', 'nets_trancher_sorties', 'nets_noter_rapprochement', 'nets_retirer_rapprochement', 'nets_suivre_rapprochement', 'nets_sortie_attend')) f, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f236, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name = 'paye_liens') c, (select count(*)::int from pg_trigger where tgname = 'suivre_net') t from reservations_nets");
+const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_versements_main', 'nets_sorties_a_trancher', 'nets_trancher_sorties', 'nets_noter_rapprochement', 'nets_retirer_rapprochement', 'nets_suivre_rapprochement', 'nets_sortie_attend', 'nets_garde_liens')) f, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f236, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name = 'paye_liens') c, (select count(*)::int from pg_trigger where tgname in ('suivre_net', 'garde_liens')) t from reservations_nets");
 ok(apresRetour.n === avant.n && apresRetour.s === avant.s && apresRetour.f === 0 && apresRetour.c === 0 && apresRetour.t === 0 && apresRetour.f236 === 5, "retour rejoué deux fois : fonctions, déclencheur et colonne de la 255 retirés, celles de la 236 en place, aucun net payé ne bouge (les versements notés par la Banque restent)");
 ok(!/prestataire_partiel|sortie_banque_attend|nets_sortie_attend/.test(await corpsCible()), "après le retour : fiduciaire_cible n'a plus aucune des deux règles");
 ok((await payer(editeur, [{ reservation_id: Q4, montant: 1 }], await lot())).ok, "après le retour : nets_payer de la 236 paie de nouveau sans le refus « une sortie attend » (400 notés, une sortie de 420 validée)");

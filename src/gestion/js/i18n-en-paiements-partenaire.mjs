@@ -71,6 +71,7 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "Voir dans la Banque": "View in Bank",
   "Le prestataire n'est payé qu'en partie : notez le solde, ou corrigez le net prévu s'il a coûté moins": "The supplier is only partly paid: record the balance, or correct the expected net price if it cost less",
   "Noter le solde du prestataire": "Record the balance paid to the supplier",
+  "Un autre enregistrement touchait ce service au même moment. Rien n'a été noté.": "Another save was touching this service at the same moment. Nothing was recorded.",
   "Répondre pour la sortie en banque": "Answer for the bank payment",
   "Voir la sortie en attente dans le dossier": "See the waiting bank payment in the file",
   "Rien n'a été noté : cette sortie a déjà reçu sa réponse, ou a été rouverte dans la Banque. L'écran vient d'être relu.": "Nothing was recorded: this bank payment has already been answered, or was reopened in Bank. The screen has just been read again.",

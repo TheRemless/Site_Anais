@@ -416,6 +416,7 @@
   "net_catalogue_ligne(uuid,text,text,boolean)": [],
   "net_reservation_calcule(reservations)": [],
   "nets_garde_rapprochement()": [],
+  "nets_garde_liens()": [],
   "nets_garde_suppression()": [],
   "nets_noter_rapprochement(uuid,uuid,uuid,numeric)": [],
   "nets_retirer_rapprochement(uuid,uuid)": [],

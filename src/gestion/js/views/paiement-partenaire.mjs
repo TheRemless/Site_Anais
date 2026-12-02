@@ -16,18 +16,26 @@ export const peutPayer = () => voitAPayer() && peut("dossiers.ecrire");
 
 // Sorties en banque des nets de l'entreprise (migration 217, RB-02), relues à chaque affichage du dû ou d'un dossier. Tant que la réponse
 // n'est pas là, ou sans module Banque, l'écran montre le net noté payé seul. `apres` : redessiner quand les sorties ont changé.
+// Plusieurs demandeurs dans le même rendu (une ligne de relevé par service) partagent un seul appel : chacun est prévenu si les sorties
+// ont changé.
 let sortis = { entite: null, carte: new Map(), cle: "" };
+let lecture = null;
 export function chargerSortisBanque(apres = () => {}) {
   const entite = etat.entiteId;
   if (!entite || !voitAPayer() || typeof etat.store.banqueNetsSortis !== "function") return;
   if (sortis.entite !== entite) sortis = { entite, carte: new Map(), cle: "" };
-  etat.store.banqueNetsSortis(entite).then((lignes) => {
-    const carte = sortisParNet(lignes);
-    const cle = JSON.stringify([...carte].sort());
-    if (etat.entiteId !== entite || cle === sortis.cle) return;
-    sortis = { entite, carte, cle };
-    apres();
-  }, () => {});
+  if (!lecture || lecture.entite !== entite) {
+    const promesse = etat.store.banqueNetsSortis(entite).then((lignes) => {
+      const carte = sortisParNet(lignes);
+      const cle = JSON.stringify([...carte].sort());
+      if (etat.entiteId !== entite || cle === sortis.cle) return false;
+      sortis = { entite, carte, cle };
+      return true;
+    }, () => false);
+    lecture = { entite, promesse };
+    promesse.then(() => { if (lecture && lecture.promesse === promesse) lecture = null; });
+  }
+  lecture.promesse.then((change) => { if (change) apres(); });
 }
 // Le net d'un service, complété de ce que la banque a déjà sorti pour lui.
 export const netAvecSortie = (r) => netAvecBanque(netReservation(r), sortis.entite === etat.entiteId ? sortis.carte : null);
@@ -266,21 +274,27 @@ export async function repondreSortieBanque(l, meme, { apres = () => {} } = {}) {
       ? tr("La sortie en banque de {montant} {quand} est un autre paiement à {partenaire}, en plus des {paye} déjà notés ? Elle sera ajoutée.", { montant: prix(l.aNoter), quand, paye: prix(l.paye), partenaire })
       : tr("Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?", { montant: prix(l.aNoter), quand, partenaire });
   if (!(await confirmer(question, meme ? tr("Même paiement") : l.question ? tr("Autre paiement") : tr("Noter la sortie"), false, tr("Annuler")))) return;
-  try {
-    const lus = await trancherSortiesNets(reponseSortie(l, meme));
-    // La base répond aussi quand plus rien n'attendait (un autre onglet a déjà répondu, la sortie a été rouverte dans Banque) : on
-    // n'annonce « notée » ou « reliée » que si la ligne rendue le montre. Sinon l'écran le dit et se relit, sorties en banque comprises.
-    const fait = reponseSortieFaite(l, lus.find((x) => x.reservation_id === l.reservation.id), meme);
-    if (fait) toast(meme ? tr("Sortie en banque reliée au paiement déjà noté.") : tr("Sortie en banque notée pour {partenaire}.", { partenaire }));
-    else toast(tr("Rien n'a été noté : cette sortie a déjà reçu sa réponse, ou a été rouverte dans la Banque. L'écran vient d'être relu."), true);
-    apres();
-  } catch (err) {
-    if (refusPerime(err.message)) {
-      toast(messageRefus(err), true);
-      return relireNets([l.reservation.id]).then(apres);
+  // Rejouable : une réponse déjà écrite est sans effet (plus rien n'attend).
+  const faire = async () => {
+    try {
+      const lus = await trancherSortiesNets(reponseSortie(l, meme));
+      // La base répond aussi quand plus rien n'attendait (un autre onglet a déjà répondu, la sortie a été rouverte dans Banque) : on
+      // n'annonce « notée » ou « reliée » que si la ligne rendue le montre. Sinon l'écran le dit et se relit, sorties en banque comprises.
+      const fait = reponseSortieFaite(l, lus.find((x) => x.reservation_id === l.reservation.id), meme);
+      if (fait) toast(meme ? tr("Sortie en banque reliée au paiement déjà noté.") : tr("Sortie en banque notée pour {partenaire}.", { partenaire }));
+      else toast(tr("Rien n'a été noté : cette sortie a déjà reçu sa réponse, ou a été rouverte dans la Banque. L'écran vient d'être relu."), true);
+      apres();
+    } catch (err) {
+      // La Banque rouvrait ou validait une ligne de ce service au même moment (interblocage) : rien n'est écrit, le geste se rejoue.
+      if (conflitPassager(err)) return toast(tr("Un autre enregistrement touchait ce service au même moment. Rien n'a été noté."), true, { action: tr("Réessayer"), faire });
+      if (refusPerime(err.message)) {
+        toast(messageRefus(err), true);
+        return relireNets([l.reservation.id]).then(apres);
+      }
+      toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
     }
-    toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
-  }
+  };
+  await faire();
 }
 // Le geste principal d'une ligne : régler la sortie en banque d'abord, sinon payer.
 export const boutonPayer = (l, { apres, libelle = null, nom = "" }) =>
