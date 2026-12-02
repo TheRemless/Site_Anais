@@ -235,4 +235,17 @@ export const EN_BANQUE = {
   "Importer le relevé du mois (avec le droit de voir les salaires), valider ou refuser ce que l'IA propose, répondre à ses questions, saisir une dépense.": "Import the month's statement (with the right to see salaries), approve or decline what the AI suggests, answer its questions, enter an expense.",
   "Régler les comptes bancaires et les catégories de dépenses": "Manage bank accounts and expense categories",
   "Ajouter un compte, poser le mot de passe des fichiers de la banque, modifier les catégories.": "Add an account, set the bank file password, edit the categories.",
+  // Refus de la base passés par tr() dans l'écran Banque (REFUS_BASE, 02.12.2026).
+  "Fiche déjà rapprochée pour tout son montant : refusez cette proposition, puis expliquez le mouvement autrement.": "Record already matched for its full amount: decline this suggestion, then explain the transaction another way.",
+  "Cette sorte de rapprochement ne va pas dans le sens du mouvement": "This kind of match does not fit the direction of the transaction",
+  "Cette sorte de rapprochement ne prend pas de fiche": "This kind of match does not take a record",
+  "Choix vide ou trop long": "Nothing chosen, or too many at once",
+  "Droit « banque.rapprocher » manquant": "Missing right “banque.rapprocher”",
+  "Montant manquant": "Amount missing",
+  "Parts invalides": "Invalid parts",
+  "Paiement introuvable": "Payment not found",
+  "Mouvement déjà rapproché": "Transaction already matched",
+  "Une dépense est une sortie": "An expense is an outgoing transaction",
+  "Question introuvable": "Question not found",
+  "Réponse vide ou trop longue": "Answer empty or too long",
 };
