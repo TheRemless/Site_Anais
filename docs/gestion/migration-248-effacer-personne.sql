@@ -475,10 +475,10 @@ $$;
 revoke all on function eff_est_lieu(uuid, text, boolean) from public, anon, authenticated;
 
 -- ---- 5. Le stockage ------------------------------------------------------------------------------------------------------------------------------------------
--- La file, lue une fois par requête par les politiques (un sous-select sans lien avec la ligne), jamais une fonction par fichier listé.
+-- La file, lue une fois par requête par les politiques (un sous-select sans lien avec la ligne), jamais une fonction par fichier listé. Chaque fichier : « seau/chemin ».
 -- Ce que personne ne lit plus : la file de l'organisation du compte, pas celle de mon_organisation(), vide pour une agence suspendue qui télécharge encore ses
 -- fichiers (migration 251). Une session sans son second facteur (migration 247, si elle est là) ne reçoit rien ; ses autres droits sur le stockage sont déjà fermés.
-create or replace function fichiers_caches() returns table (seau text, chemin text)
+create or replace function fichiers_caches() returns setof text
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   admise boolean := true;
@@ -486,22 +486,22 @@ declare
 begin
   if to_regprocedure('public.session_admise()') is not null then execute 'select public.session_admise()' into admise; end if;
   if not coalesce(admise, false) then return; end if;
-  return query select f.seau, f.chemin from fichiers_a_effacer f where f.organisation_id = org or coalesce(est_plateforme(), false);
+  return query select f.seau || '/' || f.chemin from fichiers_a_effacer f where f.organisation_id = org or coalesce(est_plateforme(), false);
 end
 $$;
 -- Ce que le compte peut vider : l'administration générale de l'organisation, ou l'éditeur (agence partie).
-create or replace function fichiers_vidables() returns table (seau text, chemin text)
+create or replace function fichiers_vidables() returns setof text
 language sql stable security definer set search_path = public, pg_temp as $$
-  select f.seau, f.chemin from fichiers_a_effacer f where coalesce((f.organisation_id = mon_organisation() and est_super_admin()) or est_plateforme(), false)
+  select f.seau || '/' || f.chemin from fichiers_a_effacer f where coalesce((f.organisation_id = mon_organisation() and est_super_admin()) or est_plateforme(), false)
 $$;
 -- Les mêmes questions pour un seul fichier (l'export et la politique de la migration 251).
 create or replace function fichier_en_effacement(p_seau text, p_chemin text) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (select 1 from fichiers_caches() f where f.seau = p_seau and f.chemin = p_chemin)
+  select p_seau || '/' || p_chemin in (select fichiers_caches())
 $$;
 create or replace function peut_vider_fichier(p_seau text, p_chemin text) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
-  select exists (select 1 from fichiers_vidables() f where f.seau = p_seau and f.chemin = p_chemin)
+  select p_seau || '/' || p_chemin in (select fichiers_vidables())
 $$;
 revoke all on function fichiers_caches(), fichiers_vidables(), fichier_en_effacement(text, text), peut_vider_fichier(text, text) from public, anon;
 grant execute on function fichiers_caches(), fichiers_vidables(), fichier_en_effacement(text, text), peut_vider_fichier(text, text) to authenticated;
@@ -512,12 +512,12 @@ grant execute on function fichiers_caches() to anon;
 -- (télécharger, créer un lien signé, lister) d'un fichier de la file est refusée à tout le monde. Sans cette annonce, rien ne se lit ni ne s'efface.
 drop policy if exists "effacement : jamais lu" on storage.objects;
 create policy "effacement : jamais lu" on storage.objects as restrictive for select to public
-  using ((bucket_id, name) not in (select f.seau, f.chemin from fichiers_caches() f) or coalesce(current_setting('storage.operation', true), '') ~ '^(storage\.)?object\.delete(_many)?$');
+  using ((bucket_id || '/' || name) not in (select fichiers_caches()) or coalesce(current_setting('storage.operation', true), '') ~ '^(storage\.)?object\.delete(_many)?$');
 drop policy if exists "effacement : relire pour effacer" on storage.objects;
 create policy "effacement : relire pour effacer" on storage.objects for select to authenticated
-  using (coalesce(current_setting('storage.operation', true), '') ~ '^(storage\.)?object\.delete(_many)?$' and (bucket_id, name) in (select f.seau, f.chemin from fichiers_vidables() f));
+  using (coalesce(current_setting('storage.operation', true), '') ~ '^(storage\.)?object\.delete(_many)?$' and (bucket_id || '/' || name) in (select fichiers_vidables()));
 drop policy if exists "effacement : effacer" on storage.objects;
-create policy "effacement : effacer" on storage.objects for delete to authenticated using ((bucket_id, name) in (select f.seau, f.chemin from fichiers_vidables() f));
+create policy "effacement : effacer" on storage.objects for delete to authenticated using ((bucket_id || '/' || name) in (select fichiers_vidables()));
 
 -- Les fichiers à effacer maintenant. Ajoute ceux qu'un message reçu pendant un effacement a pu déposer après coup : un fichier du dossier WhatsApp de
 -- l'organisation dont la conversation n'existe plus ne peut plus servir à personne.
