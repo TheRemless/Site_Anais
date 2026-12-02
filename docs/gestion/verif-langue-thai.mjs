@@ -1,7 +1,7 @@
 // Vérifie la migration 237 (lot L16, le thaï devient une langue de personne) sur un Postgres en mémoire : schema.sql, données de départ,
 // toutes les migrations. Données inventées, aucun vrai prénom. Contrôle : la reprise ne prend que les comptes qui voient du thaï par les
 // règles d'avant (partenaire chauffeur, rôle « vouchers.seul » en mode taxi, fiduciaire simple allumée), tous les autres gardent leur langue ;
-// definir_ma_langue accepte 'th', organisations.langue non ; la migration rejouée ne refait pas la reprise ; le retour, joué deux fois, rend
+// choisir_ma_langue accepte 'th', definir_ma_langue (écran d'avant) ne le défait jamais, organisations.langue refuse 'th' ; la migration rejouée ne refait pas la reprise ; le retour, joué deux fois, rend
 // à chacun sa langue d'avant ; la garde refuse une base sans les objets lus.
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-langue-thai.mjs
@@ -114,31 +114,34 @@ ok(JSON.stringify(sauvegarde.voucher) === JSON.stringify(["fr", "voucher_seul"])
 ok(Object.keys(sauvegarde).length === 5, "cinq comptes repris, aucun autre");
 const lisible = await essaie(u.admin, "select count(*) from langues_avant_237");
 ok(!lisible.ok, "langues_avant_237 n'est pas lisible par une session connectée");
-await essaie(u.employe, "select definir_ma_langue('th')");
-ok((await langueDe("employe")) === "th", "definir_ma_langue('th') : un employé choisit le thaï");
-await essaie(u.employe, "select definir_ma_langue('de')");
-ok((await langueDe("employe")) === "th", "definir_ma_langue('de') : refusé sans erreur, la langue reste");
-await essaie(u.employe, "select definir_ma_langue('fr')");
+await essaie(u.employe, "select choisir_ma_langue('th')");
+ok((await langueDe("employe")) === "th", "choisir_ma_langue('th') : un employé choisit le thaï");
+await essaie(u.employe, "select choisir_ma_langue('de')");
+ok((await langueDe("employe")) === "th", "choisir_ma_langue('de') : refusé sans erreur, la langue reste");
+await essaie(u.employe, "select choisir_ma_langue('fr')");
 let refusOrg = null;
 try { await db.query("update organisations set langue = 'th' where id = $1", [ORG]); } catch (e) { refusOrg = e.message; }
 ok(!!refusOrg, "organisations.langue refuse toujours 'th'");
 
-// ---- Fenêtre entre la migration et l'écran : l'ancien écran réécrit la langue du navigateur (adopterLangue). Rattrapage de la PR. --
+// ---- L'écran d'avant (cache d'un téléphone, fenêtre de mise en ligne) ne défait pas la reprise ---------------------------------------
 await essaie(u.chauffeur, "select definir_ma_langue('fr')");
-await essaie(u.fid, "select definir_ma_langue('fr')");
-const RATTRAPAGE = "update profils p set langue = 'th' from langues_avant_237 l where l.user_id = p.user_id and p.langue is not distinct from l.langue";
-const rattrapes = (await db.query(RATTRAPAGE)).affectedRows;
-ok((await langueDe("chauffeur")) === "th" && (await langueDe("fid")) === "fr" && rattrapes === 1, `rattrapage : seul le compte revenu à sa langue d'avant repasse en th (${rattrapes} ligne)`);
-await db.query("update profils set langue = 'th' where user_id = $1", [u.fid]);
+await essaie(u.voucher, "select definir_ma_langue('en')");
+ok((await langueDe("chauffeur")) === "th" && (await langueDe("voucher")) === "th", "definir_ma_langue (écran d'avant, adopterLangue) ne remplace jamais 'th'");
+await essaie(u.gerer, "select definir_ma_langue('en')");
+ok((await langueDe("gerer")) === "en", "definir_ma_langue change toujours un compte en fr ou en");
+await essaie(u.gerer, "select definir_ma_langue('fr')");
+await essaie(u.chauffeur, "select choisir_ma_langue('en')");
+ok((await langueDe("chauffeur")) === "en", "choisir_ma_langue (écran de cette version) quitte le thaï");
+await essaie(u.chauffeur, "select choisir_ma_langue('th')");
 
 // ---- Rejouée : la reprise ne se refait pas ----------------------------------------------------------------------------------------
-await essaie(u.voucher, "select definir_ma_langue('fr')");
+await essaie(u.voucher, "select choisir_ma_langue('fr')");
 await db.exec(lire(M237));
 ok((await langueDe("voucher")) === "fr", "rejouée, la 237 ne remet pas en thaï un compte qui a choisi le français entre-temps");
 ok((await un("select count(*)::int n from pg_constraint where conrelid = 'public.profils'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%langue%'")).n === 1, "une seule contrainte sur profils.langue après deux passages");
 
 // ---- Retour, deux fois -----------------------------------------------------------------------------------------------------------
-await essaie(u.gerer, "select definir_ma_langue('th')");
+await essaie(u.gerer, "select choisir_ma_langue('th')");
 await db.exec(lire(R237));
 const retour1 = await toutes();
 await db.exec(lire(R237));
@@ -150,7 +153,7 @@ for (const k of COMPTES) {
 }
 ok(!(await un("select to_regclass('public.langues_avant_237') t")).t, "retour : la table de reprise est retirée");
 await essaie(u.employe, "select definir_ma_langue('th')");
-ok((await langueDe("employe")) === "fr", "retour : definir_ma_langue('th') ne change plus rien");
+ok((await langueDe("employe")) === "fr" && !(await un("select to_regprocedure('public.choisir_ma_langue(text)') f")).f, "retour : choisir_ma_langue retirée, definir_ma_langue('th') ne change plus rien");
 let refusTh = null;
 try { await db.query("update profils set langue = 'th' where user_id = $1", [u.employe]); } catch (e) { refusTh = e.message; }
 ok(!!refusTh, "retour : la contrainte refuse de nouveau 'th'");

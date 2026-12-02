@@ -105,6 +105,12 @@ test("cliquet : aucun écran ne décide du thaï par un droit ou un type de comp
   assert.match(fid, /const thai = simple && enThai\(\);/);
   assert.doesNotMatch(fid, /simple \? remplir\(TH/, "le texte thaï de la fiduciaire ne suit plus l'absence du droit « gérer »");
   assert.doesNotMatch(lire("src/gestion/js/defauts.mjs"), /Nouveau voucher », en thaï/, "le libellé du droit ne promet plus le thaï");
+  // L'écran de cette version écrit par choisir_ma_langue (237) et retombe sur definir_ma_langue (13) sans elle ; la 237 empêche
+  // definir_ma_langue, appelée par l'écran d'avant, de défaire un 'th'.
+  const store = lire("src/gestion/js/store-supabase.mjs");
+  assert.match(store, /sb\.rpc\("choisir_ma_langue", \{ l: code \}\);\n\s*if \(fonctionAbsente\(r\.error\)\) return void verifie\(await sb\.rpc\("definir_ma_langue"/);
+  const m237 = lire("docs/gestion/migration-237-langue-thai.sql");
+  assert.match(m237, /l in \('fr', 'en'\) and langue is distinct from 'th'/);
 });
 
 test("rappels et notifications : la langue du compte décide, la même règle pour tout compte", () => {

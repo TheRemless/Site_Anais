@@ -619,6 +619,12 @@
    "temoin": "aucun",
    "pourquoi": "réservée à l'éditeur du logiciel : un administrateur d'organisation est refusé"
   },
+  "choisir_ma_langue": {
+   "appel": "select choisir_ma_langue('en')",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "ne change que le profil de l'appelant (migration 237)"
+  },
   "definir_ma_langue": {
    "appel": "select definir_ma_langue('en')",
    "attendu": "libre",

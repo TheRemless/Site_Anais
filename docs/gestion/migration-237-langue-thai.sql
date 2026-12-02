@@ -6,7 +6,10 @@
 -- À exécuter une seule fois, AVANT de publier la fonction « rappels » et l'écran de cette version (ordre : migration, rappels, écran).
 -- Rejouable : la reprise ne se fait qu'au premier passage (la contrainte n'acceptait pas encore 'th'). Retour : retour-237-langue-thai.sql.
 --
--- 1. La contrainte de profils.langue et definir_ma_langue acceptent 'th'. organisations.langue reste 'fr' ou 'en'.
+-- 1. La contrainte de profils.langue accepte 'th' ; organisations.langue reste 'fr' ou 'en'. La personne choisit sa langue, thaï compris, par
+--    choisir_ma_langue (nouvelle, appelée par l'écran de cette version). definir_ma_langue, appelée par l'écran d'avant (y compris une
+--    version gardée en cache sur un téléphone), garde 'fr' et 'en' et ne remplace plus jamais 'th' : l'écran d'avant, qui ne connaît pas
+--    le thaï, réécrivait la langue du compte avec celle du navigateur (adopterLangue) et aurait défait la reprise.
 -- 2. Reprise : passent en 'th' les comptes qui voient du thaï aujourd'hui, repérés par les règles de l'outil :
 --    a. compte partenaire chauffeur (une ligne dans partenaires_acces) ;
 --    b. compte actif, pas administrateur général, dont le rôle (sans « tous droits ») a « vouchers.seul » dans une entreprise active en mode taxi ;
@@ -18,10 +21,6 @@
 -- Lecture de contrôle, avant et après (production) :
 --   select coalesce(langue, '(vide)') as langue, count(*) from profils group by 1 order by 1;
 --   select count(*) from langues_avant_237;   -- après seulement : le nombre de comptes repris
--- Entre cette migration et la publication de l'écran, l'ancien écran ouvert par un compte repris réécrit sa langue avec celle de son
--- navigateur (adopterLangue n'y connaît pas 'th'). Juste après la publication, le rattrapage remet en 'th' le seul compte revenu
--- exactement à sa langue d'avant (un choix différent, fait entre-temps, est gardé) :
---   update profils p set langue = 'th' from langues_avant_237 l where l.user_id = p.user_id and p.langue is not distinct from l.langue;
 
 begin;
 
@@ -116,9 +115,16 @@ begin
   update profils p set langue = 'th' from langues_avant_237 l where l.user_id = p.user_id and p.langue is distinct from 'th';
 end $$;
 
--- Chacun change sa propre langue, thaï compris (la table reste réservée à l'administration).
-create or replace function definir_ma_langue(l text) returns void language sql security definer set search_path = public as $$
+-- Chacun change sa propre langue, thaï compris (la table reste réservée à l'administration). Écran de cette version.
+create or replace function choisir_ma_langue(l text) returns void language sql security definer set search_path = public as $$
   update profils set langue = l where user_id = auth.uid() and l in ('fr', 'en', 'th')
+$$;
+revoke all on function choisir_ma_langue(text) from public, anon;
+grant execute on function choisir_ma_langue(text) to authenticated;
+
+-- Écran d'avant : 'fr' ou 'en' comme avant, sauf sur un compte en 'th' (jamais défait par un écran qui ne connaît pas le thaï).
+create or replace function definir_ma_langue(l text) returns void language sql security definer set search_path = public as $$
+  update profils set langue = l where user_id = auth.uid() and l in ('fr', 'en') and langue is distinct from 'th'
 $$;
 revoke all on function definir_ma_langue(text) from public, anon;
 grant execute on function definir_ma_langue(text) to authenticated;
