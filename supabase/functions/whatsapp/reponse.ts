@@ -59,12 +59,14 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
     let decision = triSansAppel({ conv, messages });
     // Assistant éteint ou réception suspendue (audit sécurité n° 1) : pas même le tri chez Anthropic.
     if (!decision && !(await iaOuverte(db, conv))) decision = { preparer: false, motif: "ia_coupee" };
-    if (!decision && !(await budgetOuvert(db, conv))) decision = { preparer: false, motif: "limite" };
+    // R399-10 : la clé d'abord, la place ensuite (une place prise sans clé resterait 10 minutes).
     const cle = Deno.env.get("ANTHROPIC_API_KEY");
     if (!decision && !cle) {
       console.error("whatsapp : ANTHROPIC_API_KEY absente, aucun tri possible");
       decision = { preparer: false, motif: "tri_illisible" };
     }
+    const placeTri = decision ? null : await budgetOuvert(db, conv);
+    if (!decision && !placeTri) decision = { preparer: false, motif: "limite" };
     const anthropic = cle ? new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 }) : null;
     const appels: { usage: Record<string, unknown>; modele: string }[] = [];
     const j = journalEnCours(db, appels, conv.organisation_id);
@@ -88,6 +90,8 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
         decision = { preparer: false, motif: "tri_illisible" };
       }
       await j.noter(conv.entite_id, decision.motif === "tri_illisible" ? "tri_illisible" : "tri");
+      // Tri en panne avant tout appel noté : aucune ligne de journal ne rendra la place, elle est rendue ici.
+      if (!appels.length) await libererQuota(db, placeTri);
     }
     await garderTri(db, conv.id, decision);
     // Migration 110 : la décision « type du contact » du même tri (aucun autre appel), puis le type « partenaire » déduit si la règle le dit.
@@ -158,7 +162,6 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
   if (!dernier || dernier.sens !== "entrant") return { erreur: "rien_a_repondre" };
   const cle = Deno.env.get("ANTHROPIC_API_KEY");
   if (!cle) return { erreur: "non_configure" };
-  if (!(await budgetOuvert(db, lu.conv))) return { erreur: "limite" };
   const suggestion = lu.conv.tri && (lu.conv.tri.entreprise === "secret" || lu.conv.tri.entreprise === "taxi") ? lu.conv.tri.entreprise : null;
   // Une conversation à trier sans entreprise suggérée : avec l'espace unifié (AGENT_UNIFIE), l'agent cherche dans les deux catalogues et
   // choisit l'entreprise de chaque service, on part donc de Secret sans rien ranger (lot 2 du 20.11.2026 : ne plus bloquer sur « à trier »).
@@ -175,14 +178,20 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
   if (!ent) return { erreur: "a_trier" };
   const { data: regl } = await db.from("reglages").select("valeur").eq("entite_id", ent.id).maybeSingle();
   if (!regl || !regl.valeur || regl.valeur.agent_ia !== true) return { erreur: "agent_eteint" };
+  // R399-10 : la place se prend après les refus de cette fonction, pour qu'aucun ne laisse une place sans appel.
+  const place = await budgetOuvert(db, lu.conv);
+  if (!place) return { erreur: "limite" };
   const t0 = Date.now() + ATTENTE_MS; // pas d'attente ici : tout le temps de la boîte va à la préparation
   const anthropic = new Anthropic({ apiKey: cle, timeout: 40_000, maxRetries: 0 });
   const appels: { usage: Record<string, unknown>; modele: string }[] = [];
   const j = journalEnCours(db, appels, lu.conv.organisation_id);
-  const tache = preparer(db, lu.conv, lu.messages, dernier.id, t0, { anthropic, appels, j, suggestion, defaut }).catch((err) => {
-    console.error("whatsapp : préparation à la demande", String(err?.message || err).slice(0, 200));
-    return false;
-  });
+  const tache = preparer(db, lu.conv, lu.messages, dernier.id, t0, { anthropic, appels, j, suggestion, defaut })
+    .catch((err) => {
+      console.error("whatsapp : préparation à la demande", String(err?.message || err).slice(0, 200));
+      return false;
+    })
+    // Aucun appel noté (panne avant le premier) : la place est rendue ; sinon la ligne du journal l'a déjà rendue.
+    .then(async (r) => (appels.length ? r : (await libererQuota(db, place), r)));
   return { tache };
 }
 

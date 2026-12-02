@@ -153,7 +153,7 @@ test("chaque appel au modèle passe par le contrôle du quota", () => {
   assert.ok(assistant.indexOf("reserverQuota(") < assistant.indexOf("anthropic.beta.messages.create(") && assistant.indexOf("reserverQuota(") > 0);
   const reponse = lire("supabase/functions/whatsapp/reponse.ts");
   assert.match(reponse, /&& \(await quotaWhatsapp\(db, conv\)\);/);
-  assert.equal((lire("supabase/functions/whatsapp/suivi.ts").match(/if \(!\(await quotaWhatsapp\(db, conv\)\)\) return;/g) || []).length, 2, "promesse et résumé");
+  assert.equal((lire("supabase/functions/whatsapp/suivi.ts").match(/const place = await quotaWhatsapp\(db, conv\);\n\s+if \(!place\) return;/g) || []).length, 2, "promesse et résumé");
   assert.doesNotMatch(reponse + lire("supabase/functions/whatsapp/suivi.ts"), /plafondsOuverts/);
   // Banque (migration 205) : la lecture d'un relevé et le rapprochement passent par controlerBudget(), qui réserve après la limite du jour.
   const banque = lire("supabase/functions/banque/index.ts");
@@ -249,4 +249,16 @@ test("R399-01 (suite) : chaque journalEnCours reçoit l'organisation d'une conve
   const corps = r.slice(r.indexOf("export async function preparerALaDemande"), r.indexOf("export async function iaOuverte"));
   assert.match(corps, /journalEnCours\(db, appels, lu\.conv\.organisation_id\)/);
   assert.doesNotMatch(corps, /[^.]\bconv\.organisation_id/);
+});
+
+test("R399-10 : aucune place sans appel ne reste 10 minutes (clé absente, tri ou suivi en panne, refus de la préparation à la demande)", () => {
+  const r = lire("supabase/functions/whatsapp/reponse.ts");
+  assert.ok(r.indexOf('const cle = Deno.env.get("ANTHROPIC_API_KEY");') < r.indexOf("const placeTri = decision ? null : await budgetOuvert(db, conv);"), "la clé avant la place");
+  assert.match(r, /if \(!appels\.length\) await libererQuota\(db, placeTri\);/);
+  const demande = r.slice(r.indexOf("export async function preparerALaDemande"), r.indexOf("export async function iaOuverte"));
+  assert.ok(demande.indexOf('return { erreur: "agent_eteint" }') < demande.indexOf("const place = await budgetOuvert(db, lu.conv);"), "la place après les refus");
+  assert.match(demande, /appels\.length \? r : \(await libererQuota\(db, place\), r\)/);
+  const s = lire("supabase/functions/whatsapp/suivi.ts");
+  assert.equal((s.match(/\.catch\(async \(err\) => \{\n\s+await libererQuota\(db, place\);\n\s+throw err;/g) || []).length, 2);
+  assert.match(s, /if \(!reserve \|\| !reserve\.length\) return void \(await libererQuota\(db, place\)\);/);
 });
