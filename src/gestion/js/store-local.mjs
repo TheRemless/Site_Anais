@@ -923,6 +923,10 @@ export function creer() {
     async banqueNetsSortis() {
       return [];
     },
+    // Démonstration : pas de liste de sorties en attente, l'écran calcule sur le total.
+    async netsSortiesEnAttente() {
+      return null;
+    },
     // Comme nets_trancher_sorties. La démonstration n'a pas de sortie en banque : sans rien en attente, la réponse est sans effet.
     async netsTrancherSorties(reponse) {
       const sortis = new Map((await this.banqueNetsSortis()).map((x) => [x.net_id, x]));

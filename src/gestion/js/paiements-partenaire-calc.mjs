@@ -6,7 +6,7 @@
 // Un service payé sur place n'est jamais ici : c'est le partenaire qui nous doit une commission (encaisser-calc.mjs).
 import { arrondi } from "./calc.mjs";
 import { REFUS_BASE, refusBase } from "./refus-paiement.mjs";
-import { sortieBanque } from "./sortie-banque-calc.mjs";
+import { sortieBanque, MOYEN_SORTIE_BANQUE } from "./sortie-banque-calc.mjs";
 
 export const NOTE_PAIEMENT_MAX = 200;
 
@@ -24,7 +24,7 @@ export function versementsDe(n) {
 // mode « ajoute » : la sortie a écrit un versement (moyen « banque », lot = le rapprochement) ; « relie » : elle prouve un paiement noté à la main.
 export const liensDe = (n) => (Array.isArray(n && n.paye_liens) ? n.paye_liens.filter((l) => l && Number(l.montant) > 0) : []);
 // Un versement que la banque a écrit : la sortie entière (lien « ajoute »), ou la part d'une sortie reliée qui dépassait le noté.
-const ecritParBanque = (v, liens) => v.moyen === "banque" && liens.some((l) => l.rapprochement === v.lot);
+const ecritParBanque = (v, liens) => v.moyen === MOYEN_SORTIE_BANQUE && liens.some((l) => l.rapprochement === v.lot);
 // Les versements, marqués `rapprochement: true` quand la banque les tient : ceux qu'elle a écrits, et ceux qu'une sortie reliée prouve.
 // Comme la garde de la base : une sortie reliée se reconnaît par son montant ; si aucun versement ne porte ce montant (paiement découpé
 // autrement par la banque), on ne sait pas lequel elle prouve et tous les versements notés à la main sont tenus.
@@ -69,12 +69,15 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
   // Sans rien de noté à la main : la sortie se note d'un geste, plafonnée au net prévu.
   const aNoter = horsDu || prevu === null || !s.attend || s.question ? 0 : Math.max(0, arrondi(Math.min(s.attend, prevu - (paye || 0))));
   // Les deux réponses à la question. Oui : ce qui manque au noté pour égaler la sortie. Non : la sortie entière, si le total tient.
-  const ouiNote = doute ? Math.max(0, arrondi(Math.min(s.attend, prevu - s.banque) - s.main)) : 0;
-  const nonNote = doute && arrondi((paye || 0) + s.attend) <= prevu ? s.attend : 0;
+  // La sortie à laquelle la personne répond : la plus ancienne quand la base les donne une à une (migration 255, R462-09), sinon leur total.
+  const enQuestion = s.une ? s.une.montant : s.attend;
+  const ouiNote = doute ? Math.max(0, arrondi(Math.min(enQuestion, prevu - s.banque) - s.main)) : 0;
+  const nonNote = doute && arrondi((paye || 0) + enQuestion) <= prevu ? enQuestion : 0;
   // La question ne se montre que si une réponse change quelque chose : il reste à payer, ou il manque une part de la sortie au noté.
   // Un service soldé dont le paiement a simplement été vu en banque (600 notés, 600 sortis) ne demande rien, et la base (migration 255,
   // nets_sorties_a_trancher) ne le fait pas attendre non plus : même règle des deux côtés.
-  const question = doute && (reste > 0 || ouiNote > 0);
+  // Quand la base dit elle-même qu'une sortie attend (`s.une`), la question se montre toujours : elle a déjà appliqué cette règle.
+  const question = doute && (!!s.une || reste > 0 || ouiNote > 0);
   // Rien de noté à la main et la sortie dépasserait le net prévu : la base refuse de la noter, le net prévu se corrige d'abord.
   const depasse = !horsDu && prevu !== null && !s.question && s.attend > 0 && arrondi((paye || 0) + s.attend) > prevu;
   const etat = horsDu ? "paye" : prevu === null ? (montre ? "paye" : "sans_net") : reste === 0 ? (montre || prevu > 0 ? "paye" : "rien") : montre ? "partiel" : "a_payer";
@@ -89,6 +92,8 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
     // déduisait la sortie du reste affiché, la base ne recevait que le montant payé, et une fois le solde payé l'écran réclamait encore
     // la part déjà sortie : le partenaire pouvait être payé deux fois.
     aNoter, question, ouiNote, nonNote, noteMain: question ? s.main : 0, depasse,
+    // La sortie en question : son montant, sa date, son rapprochement (null sans la liste de la base) et combien d'autres attendent.
+    sortieQuestion: question ? enQuestion : 0, sortieQuestionLe: question ? (s.une ? s.une.date : s.le) : null, sortieRapprochement: s.une ? s.une.rapprochement : null, sortiesApres: s.une ? s.une.autres : 0,
     // Le nombre de sorties déjà reliées à un paiement noté à la main : sert à dire si une réponse « c'est le même argent » a écrit quelque chose.
     relies: liensDe(n).filter((x) => x.mode === "relie").length,
     paye_le: (n && n.paye_le) || null, moyen: (n && n.paye_moyen) || null, note: (n && n.paye_note) || "", lot: (n && n.paye_lot) || null, versements: versementsMarques(n),
@@ -108,9 +113,16 @@ function partsRapprochees(n, paye) {
 // Les sorties en banque rendues par banque_nets_sortis ([{ net_id, montant, dernier }]) rangées par ligne de nets, et le net d'un service
 // complété de sa sortie. Une liste vide (agence sans module Banque, démo, fonction absente) ne change rien.
 export const sortisParNet = (lignes) => new Map((lignes || []).filter((x) => x && x.net_id && Number(x.montant) > 0).map((x) => [x.net_id, { montant: arrondi(Number(x.montant)), dernier: x.dernier || null }]));
-export const netAvecBanque = (n, sortis) => {
+// `attentes` (migration 255, nets_sorties_en_attente) : Map net → sorties en attente, ou null quand la base ne les donne pas.
+export const netAvecBanque = (n, sortis, attentes = null) => {
   const s = n && sortis && sortis.get(n.id);
-  return s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
+  const avec = s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
+  return n && attentes ? { ...avec, sorties_attente: attentes.get(n.id) || [] } : avec;
+};
+export const attentesParNet = (lignes) => {
+  const m = new Map();
+  for (const x of lignes || []) if (x && x.net_id && Number(x.montant) > 0) m.set(x.net_id, [...(m.get(x.net_id) || []), { rapprochement: x.rapprochement, montant: arrondi(Number(x.montant)), date_sortie: x.date_sortie || null }]);
+  return m;
 };
 
 // Un service se paie par la fenêtre quand il reste quelque chose ET qu'aucune sortie en banque n'attend d'être notée (R404-19) ni
@@ -121,11 +133,24 @@ export const payable = (l) => !!l && l.reste > 0 && !(l.aNoter > 0) && !l.questi
 // question revient tant qu'il reste quelque chose à payer.
 export const dejaNote = (l) => ({ ...l, aNoter: 0, question: false });
 // Ce que l'écran envoie pour noter une sortie vue en banque : `montant` (par défaut `aNoter`), à la date de la sortie, « vu » = le net noté.
-export const noterSortie = (l, lot, ajd, montant = l.aNoter) => ({ lignes: [{ reservation_id: l.reservation.id, vu: l.paye, montant }], lot, date: l.sortiLe && (!ajd || l.sortiLe <= ajd) ? l.sortiLe : ajd, moyen: "banque", note: null });
+export const noterSortie = (l, lot, ajd, montant = l.aNoter) => ({ lignes: [{ reservation_id: l.reservation.id, vu: l.paye, montant }], lot, date: l.sortiLe && (!ajd || l.sortiLe <= ajd) ? l.sortiLe : ajd, moyen: MOYEN_SORTIE_BANQUE, note: null });
+export { MOYEN_SORTIE_BANQUE };
+// Les deux réponses à la question, toujours ensemble (relecture R462-05 : sans « non », la personne dont la sortie venait EN PLUS n'avait
+// que « oui » et payait en trop). null quand la question ne se pose pas.
+//   oui : { geste: "noter", montant } (ce qui manque au noté pour égaler la sortie) ou { geste: "payer", montant } (rien ne manque : le solde) ;
+//   non : { geste: "noter", montant } (la sortie entière) ou { geste: "refus", total, prevu } : noté plus sortie dépassent le net prévu,
+//         rien ne s'écrit et l'écran dit de corriger d'abord le net prévu.
+export function reponsesSortie(l) {
+  if (!l || !l.question) return null;
+  return {
+    oui: l.ouiNote > 0 ? { geste: "noter", montant: l.ouiNote } : { geste: "payer", montant: l.reste },
+    non: l.nonNote > 0 ? { geste: "noter", montant: l.nonNote } : { geste: "refus", total: arrondi(l.paye + (l.sortieQuestion || l.sortiBanque)), prevu: l.prevu },
+  };
+}
 // La réponse envoyée à nets_trancher_sorties (migration 255) : `meme` vrai, ce qui est noté fait partie de la sortie (elle est reliée, et
 // ce qui manque au noté pour l'égaler s'écrit) ; faux, la sortie vient en plus (ou rien n'était noté) et devient un versement « banque »
 // à la date du mouvement. « vu » = le net noté affiché.
-export const reponseSortie = (l, meme) => ({ reservation_id: l.reservation.id, vu: l.paye, meme: !!meme });
+export const reponseSortie = (l, meme) => ({ reservation_id: l.reservation.id, vu: l.paye, meme: !!meme, ...(l.question && l.sortieRapprochement ? { rapprochement: l.sortieRapprochement } : {}) });
 // La réponse a-t-elle écrit quelque chose ? La base répond aussi quand plus rien n'attendait (un autre onglet a déjà répondu, la sortie a
 // été rouverte dans Banque) : comme pour l'annulation (R404-20), l'écran compare la ligne rendue (`lu`) à ce qu'il affichait (`l`).
 // « En plus » a écrit si le net payé a monté ; « le même argent » si une sortie de plus est reliée.
@@ -257,8 +282,8 @@ export function ecrituresReponseSortie({ reservation_id, vu, meme }, { reservati
   // La date, le moyen et la référence affichés restent ceux du versement le plus récent (R404-24).
   const recent = !n.paye_le || (le && le >= n.paye_le);
   return [{ reservation_id, valeurs: {
-    net_paye: arrondi(paye + ajout), paye_le: recent ? le : n.paye_le, paye_moyen: recent ? "banque" : n.paye_moyen || null, paye_note: recent ? null : n.paye_note || null, paye_lot: recent ? id : n.paye_lot || null,
-    paye_versements: [...avant, { date: le, montant: ajout, moyen: "banque", note: null, lot: id }], paye_liens: liens,
+    net_paye: arrondi(paye + ajout), paye_le: recent ? le : n.paye_le, paye_moyen: recent ? MOYEN_SORTIE_BANQUE : n.paye_moyen || null, paye_note: recent ? null : n.paye_note || null, paye_lot: recent ? id : n.paye_lot || null,
+    paye_versements: [...avant, { date: le, montant: ajout, moyen: MOYEN_SORTIE_BANQUE, note: null, lot: id }], paye_liens: liens,
   } }];
 }
 

@@ -6,7 +6,7 @@ import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, attentesParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./prix.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -19,18 +19,20 @@ export const peutPayer = () => voitAPayer() && peut("dossiers.ecrire");
 // n'est pas là, ou sans module Banque, l'écran montre le net noté payé seul. `apres` : redessiner quand les sorties ont changé.
 // Plusieurs demandeurs dans le même rendu (une ligne de relevé par service) partagent un seul appel : chacun est prévenu si les sorties
 // ont changé.
-let sortis = { entite: null, carte: new Map(), cle: "" };
+let sortis = { entite: null, carte: new Map(), attentes: null, cle: "" };
 let lecture = null;
 export function chargerSortisBanque(apres = () => {}) {
   const entite = etat.entiteId;
   if (!entite || !voitAPayer() || typeof etat.store.banqueNetsSortis !== "function") return;
-  if (sortis.entite !== entite) sortis = { entite, carte: new Map(), cle: "" };
+  if (sortis.entite !== entite) sortis = { entite, carte: new Map(), attentes: null, cle: "" };
   if (!lecture || lecture.entite !== entite) {
-    const promesse = etat.store.banqueNetsSortis(entite).then((lignes) => {
+    const attente = typeof etat.store.netsSortiesEnAttente === "function" ? etat.store.netsSortiesEnAttente(entite).catch(() => null) : Promise.resolve(null);
+    const promesse = Promise.all([etat.store.banqueNetsSortis(entite), attente]).then(([lignes, enAttente]) => {
       const carte = sortisParNet(lignes);
-      const cle = JSON.stringify([...carte].sort());
+      const attentes = enAttente ? attentesParNet(enAttente) : null;
+      const cle = JSON.stringify([[...carte].sort(), attentes ? [...attentes].sort() : null]);
       if (etat.entiteId !== entite || cle === sortis.cle) return false;
-      sortis = { entite, carte, cle };
+      sortis = { entite, carte, attentes, cle };
       return true;
     }, () => false);
     lecture = { entite, promesse };
@@ -39,7 +41,7 @@ export function chargerSortisBanque(apres = () => {}) {
   lecture.promesse.then((change) => { if (change) apres(); });
 }
 // Le net d'un service, complété de ce que la banque a déjà sorti pour lui.
-export const netAvecSortie = (r) => netAvecBanque(netReservation(r), sortis.entite === etat.entiteId ? sortis.carte : null);
+export const netAvecSortie = (r) => netAvecBanque(netReservation(r), sortis.entite === etat.entiteId ? sortis.carte : null, sortis.entite === etat.entiteId ? sortis.attentes : null);
 
 const dossierDe = (r) => etat.db.dossiers.find((d) => d.id === r.dossier_id) || null;
 export const clientDuService = (r) => {
@@ -51,8 +53,9 @@ export const refDuService = (r) => (dossierDe(r) || {}).ref || "";
 // Le nom d'un moyen de paiement des réglages (un moyen archivé garde son nom), ou le code tel quel.
 export const nomMoyenPaiement = (id) => {
   if (!id) return "";
-  // « banque » : le versement noté par la Banque à la validation d'une sortie (migration 255), hors de la liste des moyens de l'agence.
-  if (id === "banque") return tr("Banque");
+  // Le versement que la Banque note à la validation d'une sortie ou à la réponse (migration 255) : un code réservé, hors de la liste des
+  // moyens de l'agence, qui peut avoir nommé l'un des siens « Banque » (R462-06).
+  if (id === MOYEN_SORTIE_BANQUE) return tr("Banque");
   const m = ((reglages().listes || {}).moyens || []).find((x) => x.id === id);
   return m ? tr(m.label) : id;
 };
@@ -251,7 +254,7 @@ export function etiquetteAPayer(l) {
 export const texteSortiBanque = (montant, le = null) => (le ? tr("Sorti en banque : {montant}, le {date}", { montant: prix(montant), date: formatDate(le) }) : tr("Sorti en banque : {montant}", { montant: prix(montant) }));
 export function detailPaiements(l) {
   // Quand un paiement d'un autre montant est noté à la main, l'écran ne sait pas si la sortie est ce paiement : il le dit.
-  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.sortiBanque, l.sortiLe), l.question ? tr("les {note} déjà notés à la main en font-ils partie ?", { note: prix(l.noteMain) }) : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé"), l.depasse ? tr("Noter cette sortie dépasserait le net prévu : corrigez d'abord le net prévu du service.") : null].filter(Boolean).join(" · "))];
+  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.question ? l.sortieQuestion : l.sortiBanque, l.question ? l.sortieQuestionLe : l.sortiLe), l.question && l.sortiesApres > 0 ? tr("{n} autre(s) sortie(s) ensuite", { n: l.sortiesApres }) : null, l.question ? tr("les {note} déjà notés à la main en font-ils partie ?", { note: prix(l.noteMain) }) : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé"), l.depasse ? tr("Noter cette sortie dépasserait le net prévu : corrigez d'abord le net prévu du service.") : null].filter(Boolean).join(" · "))];
   return detailPaiementsNotes(l);
 }
 function detailPaiementsNotes(l) {
@@ -278,14 +281,17 @@ export function montantLigne(l) {
 export async function repondreSortieBanque(l, meme, { apres = () => {} } = {}) {
   if (!(l.sortiBanque > 0)) return;
   const partenaire = nomPartenaire(l.partenaire_id) || tr("ce partenaire");
-  const quand = l.sortiLe ? tr("du {date}", { date: formatDate(l.sortiLe) }) : "";
+  // La question porte sur UNE sortie quand la base les donne une à une (R462-09), sinon sur leur total.
+  const sortie = l.question ? l.sortieQuestion : l.sortiBanque;
+  const le = l.question ? l.sortieQuestionLe : l.sortiLe;
+  const quand = le ? tr("du {date}", { date: formatDate(le) }) : "";
   const texte = meme
     ? l.ouiNote > 0
-      ? tr("Les {paye} déjà notés font partie des {sorti} sortis en banque : noter les {montant} restants comme payés à {partenaire} ?", { paye: prix(l.noteMain), sorti: prix(l.sortiBanque), montant: prix(l.ouiNote), partenaire })
-      : tr("La sortie en banque de {montant} {quand} fait partie des {paye} déjà notés pour {partenaire} ? Rien ne sera ajouté.", { montant: prix(l.sortiBanque), quand, paye: prix(l.noteMain), partenaire })
+      ? tr("Les {paye} déjà notés font partie des {sorti} sortis en banque : noter les {montant} restants comme payés à {partenaire} ?", { paye: prix(l.noteMain), sorti: prix(sortie), montant: prix(l.ouiNote), partenaire })
+      : tr("La sortie en banque de {montant} {quand} fait partie des {paye} déjà notés pour {partenaire} ? Rien ne sera ajouté.", { montant: prix(sortie), quand, paye: prix(l.noteMain), partenaire })
     : l.question
-      ? tr("Noter la sortie en banque de {montant} {quand} comme un autre paiement à {partenaire}, en plus des {paye} déjà notés ?", { montant: prix(l.sortiBanque), quand, partenaire, paye: prix(l.paye) })
-      : tr("Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?", { montant: prix(l.sortiBanque), quand, partenaire });
+      ? tr("Noter la sortie en banque de {montant} {quand} comme un autre paiement à {partenaire}, en plus des {paye} déjà notés ?", { montant: prix(sortie), quand, partenaire, paye: prix(l.paye) })
+      : tr("Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?", { montant: prix(sortie), quand, partenaire });
   if (!(await confirmer(texte, meme && !(l.ouiNote > 0) ? tr("Oui, le même argent") : tr("Noter la sortie"), false, tr("Annuler")))) return;
   // Rejouable : une réponse déjà écrite est sans effet (plus rien n'attend).
   const faire = async () => {
@@ -311,19 +317,31 @@ export async function repondreSortieBanque(l, meme, { apres = () => {} } = {}) {
 }
 // Le geste principal d'une ligne : régler la sortie en banque d'abord, sinon payer. Tant qu'une sortie attend, pas de « Payer » : la
 // base le refuserait.
-export const boutonPayer = (l, { apres, libelle = null, nom = "" }) =>
-  l.question
-    ? [
-        h("button", { class: "principal petit", type: "button", "aria-label": nom ? (l.ouiNote > 0 ? tr("Oui, noter le reste de la sortie, {nom}", { nom }) : tr("Oui, c'est le même argent, {nom}", { nom })) : null, onclick: () => repondreSortieBanque(l, true, { apres }) }, l.ouiNote > 0 ? tr("Oui : noter le reste de la sortie") : tr("Oui, c'est le même argent")),
-        l.nonNote > 0 ? h("button", { class: "petit", type: "button", "aria-label": nom ? tr("Non, la sortie est en plus, la noter, {nom}", { nom }) : null, onclick: () => repondreSortieBanque(l, false, { apres }) }, tr("Non, en plus : noter la sortie")) : null,
-      ]
-    : l.sortiBanque > 0 && l.prevu !== null
-      ? l.depasse
-        ? null
-        : h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => repondreSortieBanque(l, false, { apres }) }, tr("Noter la sortie en banque"))
-      : l.reste > 0
-        ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"))
-        : null;
+// Quand quelque chose est noté à la main face à une sortie (`question`), la personne dit d'abord si ce qui est noté fait partie de ce
+// que la banque a sorti (la question est écrite sur la ligne, detailPaiements). Les deux réponses sont toujours là, avec leur montant,
+// et se valent à l'œil (relectures R462-05, R462-07 et R462-08). Avec la migration 255 la réponse s'enregistre en base :
+//   « Oui » : la sortie est reliée à ce qui est noté, et ce qui manque au noté pour l'égaler s'écrit ; s'il ne manque rien, rien ne
+//             s'ajoute et le solde se paie ensuite ;
+//   « Non » : la sortie s'écrit en entier. Si noté plus sortie dépassent le net prévu, rien ne s'écrit : l'écran le dit et demande de
+//             corriger d'abord le net prévu. Sans ce bouton, « oui » était la seule issue et faisait payer en trop.
+export const boutonPayer = (l, { apres, libelle = null, nom = "" }) => {
+  const reponses = reponsesSortie(l);
+  if (reponses) {
+    const { oui, non } = reponses;
+    const bouton = (texte, faire) => h("button", { class: "secondaire petit", type: "button", "aria-label": nom ? `${texte}, ${nom}` : null, onclick: faire }, texte);
+    return [
+      bouton(oui.geste === "noter" ? tr("Oui, noter les {montant} qui manquent", { montant: prix(oui.montant) }) : tr("Oui, c'est le même argent"), () => repondreSortieBanque(l, true, { apres })),
+      bouton(tr("Non, noter {montant} en plus", { montant: prix(non.geste === "noter" ? non.montant : l.sortieQuestion) }), () =>
+        non.geste === "noter"
+          ? repondreSortieBanque(l, false, { apres })
+          : toast(tr("{paye} déjà notés et {sorti} sortis en banque font {total} : c'est plus que le net prévu de {prevu}. Corrigez d'abord le net prévu du service.", { paye: prix(l.paye), sorti: prix(l.sortieQuestion), total: prix(non.total), prevu: prix(non.prevu) }), true)
+      ),
+    ];
+  }
+  if (l.sortiBanque > 0 && l.prevu !== null) return l.depasse ? null : h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => repondreSortieBanque(l, false, { apres }) }, tr("Noter la sortie en banque"));
+  if (l.reste > 0) return h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"));
+  return null;
+};
 
 // Vers l'écran Banque, au mois du paiement, pour qui le voit ; sinon une simple mention. Un paiement rapproché s'y rouvre.
 export const banqueVisible = () => peut("banque.voir") && moduleActif("banque");

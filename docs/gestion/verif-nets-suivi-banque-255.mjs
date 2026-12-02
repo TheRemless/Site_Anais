@@ -137,8 +137,9 @@ const netId = async (resa) => (await un("select id from reservations_nets where 
 const fiche = async (resa) => {
   const x = await net(resa);
   const liens = x.paye_liens || [];
-  return { paye: x.net_paye, le: x.paye_le, moyen: x.paye_moyen, lot: x.paye_lot, liens: liens.map((l) => `${Number(l.montant)}:${l.mode}`),
-    vers: (x.paye_versements || []).map((v) => [Number(v.montant), v.moyen || null, liens.some((l) => l.rapprochement === v.lot) ? "banque" : "main"].join(":")) };
+  // Le code réservé « @banque » des versements de la Banque est écrit « banque » dans les attendus de ce contrôle, pour la lecture.
+  return { paye: x.net_paye, le: x.paye_le, moyen: x.paye_moyen === "@banque" ? "banque" : x.paye_moyen, lot: x.paye_lot, liens: liens.map((l) => `${Number(l.montant)}:${l.mode}`),
+    vers: (x.paye_versements || []).map((v) => [Number(v.montant), v.moyen === "@banque" ? "banque" : v.moyen || null, liens.some((l) => l.rapprochement === v.lot) ? "banque" : "main"].join(":")) };
 };
 const trancher = async (qui, resa, meme, vu) => essaie(qui, "select * from nets_trancher_sorties($1, $2, $3)", [resa, vu === undefined ? await vuDe(resa) : vu, meme]);
 const attend = async (resa) => (await essaie(editeur, "select montant::float8 m from nets_sorties_a_trancher($1) order by date_sortie, montant", [resa])).rows.map((x) => x.m);
@@ -215,6 +216,30 @@ ok(refuse(await annuler(editeur, [R1], (await net(R1)).paye_versements[0].lot), 
 await rouvrir(rR1);
 f = await fiche(R1);
 ok(f.paye === 980 && f.vers.join() === "400:virement:main,580::main" && f.liens.length === 0, "sortie rouverte : la différence de 20 part avec le lien, ce qui est noté à la main reste (980)");
+// R462-06 : un versement noté à la main avec un moyen que l'agence a nommé « banque » reste noté à la main, la question se pose.
+const R6 = await service("Moyen nommé banque essai", 1000);
+await payer(editeur, [{ reservation_id: R6, montant: 300 }], await lot(), { date: "current_date - 4", moyen: "banque" });
+await valider(await proposer(await netId(R6), 300, 98));
+ok((await net(R6)).net_paye === 300 && (await attend(R6)).join() === "300", "300 notés à la main avec un moyen nommé « banque », 300 sortis : la sortie attend la réponse (avant : pris pour un versement de la Banque)");
+// R462-09 : la réponse se donne sortie par sortie. 250 en espèces et 350 par virement notés, la banque montre ces 350 puis 400 nouveaux,
+// net de 1 200. Avec le seul total, « oui » menait à 750 et « non » était refusé : aucune réponse ne donnait les 1 000 réellement sortis.
+const R7 = await service("Sortie par sortie essai", 1200);
+await payer(editeur, [{ reservation_id: R7, montant: 250 }], await lot(), { date: "current_date - 9", moyen: "especes" });
+await payer(editeur, [{ reservation_id: R7, montant: 350 }], await lot(), { date: "current_date - 6", moyen: "virement" });
+const netR7 = await netId(R7);
+const rR7a = await proposer(netR7, 350, 99, "current_date - 6");
+const rR7b = await proposer(netR7, 400, 100, "current_date - 2");
+await valider(rR7a); await valider(rR7b);
+const enAttente = async (qui) => ((await essaie(qui, "select net_id, rapprochement, montant::float8 m from nets_sorties_en_attente($1) order by date_sortie, montant", [SECRET])).rows || []).filter((x) => x.net_id === netR7);
+ok((await enAttente(editeur)).map((x) => `${x.rapprochement === rR7a ? "a" : "b"}:${x.m}`).join() === "a:350,b:400", "nets_sorties_en_attente rend les deux sorties, une par une, la plus ancienne d'abord");
+ok((await enAttente(assistante)).length === 0 && (await enAttente(ailleurs)).length === 0 && ((await essaie(null, "select * from nets_sorties_en_attente($1)", [SECRET])).rows || []).length === 0, "rien sans « partenaires.nets », rien depuis une autre organisation, rien sans compte");
+ok((await essaie(editeur, "select * from nets_trancher_sorties($1, $2, true, $3)", [R7, 600, rR7a])).ok && (await net(R7)).net_paye === 600 && (await fiche(R7)).liens.join() === "350:relie" && (await attend(R7)).join() === "400", "« oui » pour les 350 seulement : reliés, rien ne s'ajoute, les 400 attendent toujours");
+ok((await essaie(editeur, "select * from nets_trancher_sorties($1, $2, false, $3)", [R7, 600, rR7b])).ok && (await net(R7)).net_paye === 1000 && (await fiche(R7)).liens.join() === "350:relie,400:ajoute" && (await attend(R7)).length === 0, "« non, en plus » pour les 400 : net payé 1 000, ce qui est réellement sorti (avant : 750 ou refus)");
+ok((await essaie(editeur, "select * from nets_trancher_sorties($1, $2, true, $3)", [R7, 1000, rR7a])).ok && (await net(R7)).net_paye === 1000, "répondre de nouveau pour une sortie déjà rattachée : sans effet");
+{
+  const codes = await un("select count(*) filter (where paye_versements @> '[{\"moyen\": \"@banque\"}]'::jsonb)::int a, count(*) filter (where paye_versements @> '[{\"moyen\": \"banque\"}]'::jsonb)::int b from reservations_nets where reservation_id <> $1", [R6]);
+  ok(codes.a > 0 && codes.b === 0, `les versements de la Banque portent le code réservé « @banque », jamais « banque » (${codes.a} nets, ${codes.b}) : une agence peut nommer un de ses moyens « Banque » (R462-06)`);
+}
 // Sortie plus petite que le noté : rien ne s'ajoute.
 const R2 = await service("Sortie plus petite que le noté essai", 1000);
 await payer(editeur, [{ reservation_id: R2, montant: 600 }], await lot(), { date: "current_date - 4" });
@@ -357,7 +382,7 @@ const totalAvant = (await un("select coalesce(sum(net_paye), 0)::float8 s from r
 await db.exec(lire(NOTRE));
 ok((await net(Q6)).net_paye === 1000 && (await attend(Q6)).join() === "500,500", "reprise, net de 2 000, 1 000 notés en cumul, deux sorties de 500 : toujours 1 000 (avant : 2 000)");
 ok((await net(Q7)).net_paye === 500, "reprise, 500 notés il y a un mois, sortie de 500 douze jours avant : toujours 500 (avant : 1 000)");
-ok((await net(Q8)).net_paye === 900 && (await net(Q8)).paye_moyen === "banque", "reprise, rien de noté : la sortie de 900 est notée (le cas trouvé en production)");
+ok((await net(Q8)).net_paye === 900 && (await net(Q8)).paye_moyen === "@banque", "reprise, rien de noté : la sortie de 900 est notée (le cas trouvé en production)");
 ok((await un("select coalesce(sum(net_paye), 0)::float8 s from reservations_nets where reservation_id <> $1", [Q8])).s === totalAvant, "et aucun autre net ne bouge");
 await db.exec(lire(NOTRE));
 ok((await fiche(Q8)).vers.length === 1 && (await net(Q6)).net_paye === 1000, "migration rejouée : rien ne change");

@@ -26,7 +26,9 @@ do $$ begin if to_regclass('public.banque_rapprochements') is not null then exec
 drop function if exists nets_suivre_rapprochement();
 drop function if exists nets_retirer_rapprochement(uuid, uuid);
 drop function if exists nets_noter_rapprochement(uuid, uuid, uuid, numeric);
+drop function if exists nets_trancher_sorties(uuid, numeric, boolean, uuid);
 drop function if exists nets_trancher_sorties(uuid, numeric, boolean);
+drop function if exists nets_sorties_en_attente(uuid);
 drop function if exists nets_sortie_attend(uuid);
 drop function if exists nets_sorties_libres(uuid);
 drop function if exists nets_libre(reservations_nets);

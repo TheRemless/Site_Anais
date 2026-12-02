@@ -425,6 +425,9 @@
   "nets_sorties_a_trancher(uuid)": [
    "authenticated"
   ],
+  "nets_sorties_en_attente(uuid)": [
+   "authenticated"
+  ],
   "nets_suivre_rapprochement()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
   "noter_essai(text)": [

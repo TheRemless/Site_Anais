@@ -3,7 +3,7 @@
 // en banque pour un autre versement : il comptait 350 payés, notait 100 de plus, puis proposait encore 250, soit 850 payés pour 600.
 // Logique pure, lue par ligneAPayer (paiements-partenaire-calc.mjs) et par le tableau du dû (operations-calc.mjs).
 //   `n.sorti_banque` : ce que la banque a sorti pour ce net (banque_nets_sortis, migration 217), toutes sorties confondues ;
-//   versements « banque » : les sorties déjà notées ici d'un geste (« Noter la sortie en banque »). Elles expliquent autant de la sortie ;
+//   versements de moyen MOYEN_SORTIE_BANQUE : les sorties déjà notées ici d'un geste (« Noter la sortie en banque »). Elles expliquent autant de la sortie ;
 //   le reste de la sortie (`attend`) est comparé à ce qui est noté à la main :
 //     * rien n'est noté à la main : la sortie EST un paiement, elle compte comme payée et se note d'un geste ;
 //     * quelque chose est noté à la main : on ne sait pas (`question`). Ce qui est noté fait-il PARTIE de ce que la banque a sorti (le
@@ -14,6 +14,11 @@
 //       le plus grand des deux : c'est le reste le plus petit, on ne propose jamais de payer plus que ce que les deux lectures
 //       permettent (relecture R462-01 : compter le noté seul laissait payer 350 de trop sur un net de 600, noté 250, sorti 250 + 350).
 import { arrondi } from "./calc.mjs";
+
+// Le moyen d'un versement noté depuis une sortie en banque (« Noter la sortie en banque »). Un code qu'aucun libellé de moyen ne peut
+// produire : identifiantMoyen (reglages-calc.mjs) ne rend que des lettres, des chiffres et des tirets. Avec « banque », un moyen que
+// l'agence aurait nommé « Banque » passait pour une sortie déjà notée et aucune question n'était posée (relecture R462-06).
+export const MOYEN_SORTIE_BANQUE = "@banque";
 
 const nombre = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
 
@@ -34,15 +39,19 @@ export function sortieBanque(n) {
   const liens = Array.isArray(n && n.paye_liens) ? n.paye_liens.filter((l) => l && Number(l.montant) > 0) : [];
   const lies = new Set(liens.map((l) => l.rapprochement));
   const total = (t) => arrondi(t.reduce((s, x) => s + Number(x.montant), 0));
-  const ecrits = versements.filter((v) => v.moyen === "banque");
-  const totalMain = total(versements.filter((v) => v.moyen !== "banque"));
+  const ecrits = versements.filter((v) => v.moyen === MOYEN_SORTIE_BANQUE);
+  const totalMain = total(versements.filter((v) => v.moyen !== MOYEN_SORTIE_BANQUE));
   // Les sorties déjà rattachées : celles des liens, et les versements « banque » notés d'un geste sans lien (avant la 255).
   const explique = arrondi(total(liens) + total(ecrits.filter((v) => !lies.has(v.lot))));
   const main = Math.max(0, arrondi(totalMain - total(liens.filter((l) => l.mode === "relie"))));
   const banque = arrondi(paye - main);
-  const attend = Math.max(0, arrondi(sorti - explique));
-  const le = attend ? (n && n.sorti_banque_le) || null : null;
-  const base = { main, banque };
+  // Migration 255 : quand la base donne la liste des sorties en attente (`n.sorties_attente`, nets_sorties_en_attente), elle fait foi,
+  // règle du service soldé comprise. La question se pose alors sortie par sortie, la plus ancienne d'abord (`une`, R462-09).
+  const liste255 = Array.isArray(n && n.sorties_attente) ? n.sorties_attente.filter((x) => x && Number(x.montant) > 0) : null;
+  const attend = liste255 ? total(liste255) : Math.max(0, arrondi(sorti - explique));
+  const une = liste255 && liste255.length ? { rapprochement: liste255[0].rapprochement, montant: arrondi(Number(liste255[0].montant)), date: liste255[0].date_sortie || null, autres: liste255.length - 1 } : null;
+  const le = attend ? (liste255 && liste255.length ? liste255[liste255.length - 1].date_sortie : n && n.sorti_banque_le) || null : null;
+  const base = { main, banque, une };
   if (!attend) return { ...base, montre: arrondi(paye), attend: 0, question: false, le: null };
   if (!main) return { ...base, montre: arrondi(paye + attend), attend, question: false, le };
   return { ...base, montre: arrondi(banque + Math.max(main, attend)), attend, question: true, le };
