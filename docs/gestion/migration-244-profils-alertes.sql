@@ -56,6 +56,8 @@ declare
   v_textes jsonb;
   v_cible jsonb;
   v_cle text;
+  -- Un instant, pas un jour : les tranches de dix minutes se comptent en temps absolu, le fuseau n'y change rien.
+  v_instant timestamptz := now();
 begin
   select nom into v_nom from organisations where id = p_org;
   if not found then return null; end if;
@@ -92,7 +94,7 @@ begin
   v_cible := case when p_evenement = 'retrait_personne' then jsonb_build_object('personnes', jsonb_build_array(p_compte))
     else jsonb_build_object('plateforme', true, 'administrateurs', true, 'sauf', to_jsonb(array_remove(coalesce(p_sauf, '{}'), null))) end;
   -- Une alerte au plus par personne prévenue pour un même événement sur un même compte, par tranche de dix minutes. Le journal garde tout.
-  v_cle := p_org || ':' || p_evenement || ':' || md5(p_compte::text) || ':' || floor(extract(epoch from now()) / 600)::bigint;
+  v_cle := p_org || ':' || p_evenement || ':' || md5(p_compte::text) || ':' || floor(extract(epoch from v_instant) / 600)::bigint;
   -- Un destinataire supprimé au même moment fait échouer l'écriture pour tous : on recommence sans lui.
   for essai in 1..3 loop
     begin
