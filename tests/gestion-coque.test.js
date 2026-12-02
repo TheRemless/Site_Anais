@@ -103,6 +103,9 @@ test("FI-04 : repères de la coque, titre focalisé après navigation, annonce d
   assert.match(app, /id: "annonce-ecran", class: "visuellement-cache", role: "status", "aria-live": "polite"/);
   assert.match(app, /titre\.setAttribute\("tabindex", "-1"\);/);
   assert.match(app, /placerFocus\(principal, mode, hash, premier\);/);
+  // Titre posé après le premier rendu (Salaires) : attendu une seconde au plus, l'annonce de repli seulement sans titre.
+  assert.match(app, /const fin = Date\.now\(\) \+ 1000;/);
+  assert.match(app, /if \(location\.hash !== hash \|\| document\.activeElement !== principal\) return;/);
   assert.match(css, /#principal \.titre-ecran:focus \{ outline: none; \}/);
   assert.deepEqual(descripteurFocus({ id: "a" }), { id: "a" });
   assert.deepEqual(descripteurFocus({ href: "#/dossier/1", rang: 3 }), { href: "#/dossier/1" });

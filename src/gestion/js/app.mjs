@@ -886,15 +886,30 @@ function placerFocus(principal, mode, hash, premier) {
     setTimeout(reprendre, 300);
     return;
   }
-  const titre = principal.querySelector("h1");
-  if (titre) {
+  const focaliserTitre = (titre) => {
     titre.setAttribute("tabindex", "-1");
     titre.classList.add("titre-ecran");
-    return void titre.focus({ preventScroll: true });
-  }
+    titre.focus({ preventScroll: true });
+  };
+  const titre = principal.querySelector("h1");
+  if (titre) return void focaliserTitre(titre);
+  // Un écran qui pose son titre après le premier rendu (Salaires) : le focus attend ce titre une seconde au plus, tant que personne ne l'a
+  // déplacé et que l'écran est le même ; sinon le contenu reçoit le focus et le titre du document est annoncé (une seule lecture).
   principal.focus({ preventScroll: true });
-  const annonce = document.getElementById("annonce-ecran");
-  if (annonce) (annonce.textContent = ""), requestAnimationFrame(() => (annonce.textContent = document.title));
+  const fin = Date.now() + 1000;
+  const observer = new MutationObserver(() => {
+    const h1 = principal.querySelector("h1");
+    const libre = document.activeElement === principal || document.activeElement === document.body;
+    if (h1 && libre && location.hash === hash) return void (observer.disconnect(), clearTimeout(repli), focaliserTitre(h1));
+    if (!libre || location.hash !== hash || Date.now() > fin) observer.disconnect();
+  });
+  observer.observe(principal, { childList: true, subtree: true });
+  const repli = setTimeout(() => {
+    observer.disconnect();
+    if (location.hash !== hash || document.activeElement !== principal) return;
+    const annonce = document.getElementById("annonce-ecran");
+    if (annonce) (annonce.textContent = ""), requestAnimationFrame(() => (annonce.textContent = document.title));
+  }, 1000);
 }
 
 // Durées du squelette (MV-06), lues une fois dans les jetons de la feuille (--squelette-delai, --squelette-min).
