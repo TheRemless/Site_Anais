@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026 (05:42 UTC), master 0381b6ad : 217 (Banque, PR 436).",
  "numeros": [
   2,
   3,
@@ -141,7 +141,8 @@
   213,
   214,
   215,
-  216
+  216,
+  217
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -363,6 +364,8 @@
   "migration-215-journaux-archives.sql": "3aeae7cb8e5b8561082cfa4285189d8fd6159c4c98c84c546d6b13ea807b7989",
   "retour-215-journaux-archives.sql": "b4271701940d43ee25639502a33c0426706e4b39bddaa65e7b9dd2f99bc75fde",
   "migration-216-banque-natures.sql": "3b23c1bbd809a4760071c128ab1f6ac78d44d1af8ee4441dd2942edafddd44c9",
-  "retour-216-banque-natures.sql": "9fa71c1111d9cc29facd60c20d799df1e5a490a44951ec71f1e27fc6c41409ce"
+  "retour-216-banque-natures.sql": "9fa71c1111d9cc29facd60c20d799df1e5a490a44951ec71f1e27fc6c41409ce",
+  "migration-217-banque-plafonds.sql": "43cdefbb92a0c65482d79953ced01bda4d0cf0a5b2631d406e0a978810f6f1a2",
+  "retour-217-banque-plafonds.sql": "035d77285722435b06f8942e938280c7684a88d4237dc097ec2d2f9e9ee5715b"
  }
 }
