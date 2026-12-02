@@ -4,6 +4,7 @@
 //     net payé plus que prévu ; commission reçue en partie ; commission soldée au-dessous du prévu ; paiement de client inchangé ;
 //   * RB-05 : net, commission, paiement et dépense en CHF refusés sur un compte en THB par un appel direct ; un dossier facturé en THB par une
 //     entreprise en CHF passe ; remboursement reçu d'un partenaire non comparé ; devise jamais réglée : acceptée ;
+//   * RB-02 : banque_nets_sortis, exactement les nets que la personne lit déjà (droits, portée « mes dossiers », entreprise, organisation) ;
 //   * retour puis rejeu ; puis les deux ordres avec la migration 236 (paiements des partenaires) si elle est là ou si GESTION_SQL_236 donne son dossier.
 // SANS_217=1 : la 217 n'est pas jouée, les cas qu'elle corrige doivent échouer (preuve du défaut).
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-217.mjs
@@ -66,6 +67,14 @@ async function scenario(nom, ordre) {
     return id;
   };
   const admin = await compte("admin@essai.local", Z, true);
+  const role = async (ent, n, permissions, portee = "toute") => (await un("insert into roles (entite_id, nom, permissions, portee) values ($1, $2, $3, $4) returning id", [ent, n, permissions, portee])).id;
+  const personne = async (n, permissions, portee) => { const u = await compte(`${n}@essai.local`, Z); await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [u, THB, await role(THB, n, permissions, portee)]); return u; };
+  const A = (await un("insert into organisations (nom, fuseau, langue, options) values ('Agence Essai', 'Europe/Lisbon', 'en', '{banque}') returning id")).id;
+  const adminA = await compte("admin-a@essai.local", A, true);
+  const nets = await personne("nets", ["partenaires.nets", "dossiers.lire"]);
+  const sansDossiers = await personne("sans-dossiers", ["partenaires.nets"]);
+  const banque = await personne("banque", ["banque.voir", "dossiers.lire"]);
+  const mesDossiers = await personne("mes-dossiers", ["partenaires.nets", "dossiers.lire"], "mes_dossiers");
   const CPT = (await essaie(admin, "select banque_compte_enregistrer($1) id", [{ entite_id: THB, format: "krungthai", banque: "Banque Essai", libelle: "Courant", numero: "111-1-11111-1", devise: "THB", titulaire: "Société Essai" }])).rows[0].id;
   const IMP = (await un(`insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, fichier, empreinte, solde_debut, solde_fin, entrees, montant_entrees, sorties, montant_sorties, importe_par)
     values ($1, $2, $3, '2026-11', 'xls', 'essai.xls', repeat('a', 64), 1000, 1000, 0, 0, 0, 0, $4) returning id`, [Z, THB, CPT, admin])).id;
@@ -134,6 +143,22 @@ async function scenario(nom, ordre) {
 
   if (!process.env.SANS_217) {
     ok(!(await essaie(admin, "select banque_devise_fiche('net', $1)", [X])).ok, "banque_devise_fiche est fermée aux connectés");
+    const lu = async (u, e = THB) => { const x = await essaie(u, "select net_id, montant::float, dernier::text from banque_nets_sortis($1)", [e]); return x.ok ? x.rows : [x.err]; };
+    const ligne = (await lu(nets)).find((x) => x.net_id === N);
+    ok(ligne && ligne.montant === 600 && ligne.dernier === "2026-11-20", `qui lit les nets, sans droit Banque, sait ce qui est sorti et quand (${JSON.stringify(ligne)})`);
+    ok(!(await lu(nets)).some((x) => x.net_id === C1), "une commission rapprochée n'est pas une sortie");
+    for (const [n, u] of [["« partenaires.nets » sans « dossiers.lire »", sansDossiers], ["« banque.voir » sans « partenaires.nets »", banque], ["une autre organisation", adminA]]) ok((await lu(u)).length === 0, `rien pour ${n}`);
+    ok((await lu(nets, CHF)).length === 0, "rien d'une entreprise où la personne n'est pas");
+    // Portée « mes dossiers » : rien des dossiers des collègues, le sien dès qu'il lui est confié, comme la politique des dossiers.
+    ok((await lu(mesDossiers)).length === 0, "portée « mes dossiers » : rien des dossiers des collègues");
+    await db.query("update dossiers set responsable_id = $1 where id = $2", [mesDossiers, D[THB]]);
+    const siens = await lu(mesDossiers), parRls = await essaie(mesDossiers, "select id from reservations_nets");
+    ok(siens.length > 0 && siens.every((x) => parRls.rows.some((y) => y.id === x.net_id)), `le sien, oui ; jamais plus que ce que la lecture directe rend (${siens.length} sur ${parRls.rows.length})`);
+    await db.query("update dossiers set responsable_id = null where id = $1", [D[THB]]);
+    const anon = await (async () => { await db.exec("set role anon"); try { await db.query("select * from banque_nets_sortis($1)", [THB]); return true; } catch { return false; } finally { await db.exec("reset role"); } })();
+    ok(!anon, "fermée sans connexion");
+    await essaie(admin, "select banque_rouvrir((select mouvement_id from banque_rapprochements where cible = 'net' and cible_id = $1 and statut = 'valide' and montant = 350))", [N]);
+    ok((await lu(nets)).find((x) => x.net_id === N).montant === 250, "un mouvement rouvert ne compte plus comme sorti");
     ok(!(await essaie(admin, "select banque_valider_ligne(r) from banque_rapprochements r limit 1")).ok, "banque_valider_ligne reste fermée aux connectés");
   }
 
@@ -160,7 +185,7 @@ async function scenario(nom, ordre) {
     const retour = await def();
     await db.exec(lire("migration-216-banque-natures.sql"));
     ok((await def()) === retour && retour !== apres217, "le retour remet mot pour mot la fonction de la 216");
-    ok(!(await un("select to_regprocedure('banque_devise_fiche(text, uuid)') f")).f, "la fonction ajoutée est partie");
+    ok(!(await un("select to_regprocedure('banque_devise_fiche(text, uuid)') f")).f && !(await un("select to_regprocedure('banque_nets_sortis(uuid)') f")).f, "les deux fonctions ajoutées sont parties");
     const R = await net(THB, { net_prevu: 600, net_paye: 250, paye_le: "2026-11-12" });
     r = await classer(-350, "net", R); ok(!r.ok && /tout son montant/.test(r.err), "après le retour, le défaut revient (preuve que la 217 le corrige)");
     await db.exec(lire(M217)); r = await classer(-350, "net", R); ok(r.ok && (await def()) === apres217, "217 rejouée : le solde se rapproche de nouveau");
