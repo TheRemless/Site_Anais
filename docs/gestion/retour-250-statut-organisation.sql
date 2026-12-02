@@ -42,9 +42,20 @@ drop function if exists organisation_peut_ecrire(uuid);
 drop function if exists abonnement_defauts();
 drop table if exists abonnements_historique;
 drop table if exists abonnements_organisation;
+-- Seule cette clé sort de la contrainte : celles des autres migrations restent.
 delete from plateforme_reglages where cle = 'abonnement';
-alter table plateforme_reglages drop constraint if exists plateforme_reglages_cle_check;
-alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in ('contact_options'));
+do $cles$
+declare
+  cles text[] := (select array_agg(m[1]) from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z0-9_]+)''', 'g') m
+    where c.conrelid = 'plateforme_reglages'::regclass and c.conname = 'plateforme_reglages_cle_check');
+begin
+  if cles is null then raise exception 'contrainte plateforme_reglages_cle_check introuvable ou illisible'; end if;
+  if not 'abonnement' = any (cles) then return; end if;
+  alter table plateforme_reglages drop constraint plateforme_reglages_cle_check;
+  execute format('alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (%s))',
+    (select string_agg(quote_literal(k), ', ' order by r) from unnest(array_remove(cles, 'abonnement')) with ordinality u(k, r)));
+end
+$cles$;
 alter table organisations drop constraint if exists organisations_hors_cycle;
 alter table organisations drop column if exists hors_cycle;
 alter table organisations drop constraint if exists organisations_statut_check;

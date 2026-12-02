@@ -90,8 +90,19 @@ alter table abonnements_historique enable row level security;
 revoke all on abonnements_historique from public, anon, authenticated;
 
 -- Les deux durées par défaut, réglables par l'éditeur (migration 252). 30 jours d'essai et 28 jours de grâce tant qu'il n'a rien réglé.
-alter table plateforme_reglages drop constraint if exists plateforme_reglages_cle_check;
-alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in ('contact_options', 'abonnement'));
+-- La contrainte s'étend à partir de celle en place : d'autres migrations (243, 256) y ajoutent leur clé, dans un ordre ou dans l'autre.
+do $cles$
+declare
+  cles text[] := (select array_agg(m[1]) from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z0-9_]+)''', 'g') m
+    where c.conrelid = 'plateforme_reglages'::regclass and c.conname = 'plateforme_reglages_cle_check');
+begin
+  if cles is null then raise exception 'contrainte plateforme_reglages_cle_check introuvable ou illisible'; end if;
+  if 'abonnement' = any (cles) then return; end if;
+  alter table plateforme_reglages drop constraint plateforme_reglages_cle_check;
+  execute format('alter table plateforme_reglages add constraint plateforme_reglages_cle_check check (cle in (%s))',
+    (select string_agg(quote_literal(k), ', ' order by r) from unnest(cles || 'abonnement'::text) with ordinality u(k, r)));
+end
+$cles$;
 create or replace function abonnement_defauts(out essai_jours integer, out grace_jours integer)
 language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce((r.valeur ->> 'essai_jours')::integer, 30), coalesce((r.valeur ->> 'grace_jours')::integer, 28)
