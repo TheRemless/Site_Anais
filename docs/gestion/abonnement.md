@@ -57,7 +57,7 @@ Toutes les écritures faites avec la clé de service pour une personne, relevée
 
 | Fonction | Écrit pour une personne | Fermé aujourd'hui par | Ligne à ajouter |
 |---|---|---|---|
-| `invitation/index.ts` | comptes, `profils`, `membres`, `journal` (88, 127, 130) | suspendue : `est_super_admin()` refuse. **Lecture seule : ouvert** | après 97 : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: organisation }); if (ouvert.error) return json({ erreur: "base" }, 500); if (ouvert.data !== true) return json({ erreur: "abonnement" }, 403);` |
+| `invitation/index.ts` | comptes, `profils`, `membres`, `journal` (88, 127, 130) | suspendue : `est_super_admin()` refuse. **Lecture seule : ouvert**, sans danger pour les données : le compte invité naît en lecture seule et ne peut rien écrire | après 97 : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: organisation }); if (ouvert.error) return json({ erreur: "base" }, 500); if (ouvert.data !== true) return json({ erreur: "abonnement" }, 403);` |
 | `banque/index.ts` | `banque_*` (106 à 120, 273 à 289, 376 à 408) | la base, `verrou_service()` | après 95, avant de lire le fichier ou d'appeler l'IA : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: compte.organisation_id }); if (ouvert.data !== true) return json({ erreur: "abonnement" }, 403);` |
 | `whatsapp-envoi/index.ts`, `piece.js`, `voucher.js` | `whatsapp_propositions`, `whatsapp_messages` (112, 120, 179, 199 ; 130 ; 216) | `whatsapp_peut_ecrire` (81 ; 33 ; 80) | après le refus, appeler `sb.rpc("organisation_ecrit")` et répondre `abonnement` si elle rend faux |
 | `whatsapp-preparer/index.ts` | file de préparation | `whatsapp_peut_ecrire` (48) | idem |
