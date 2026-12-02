@@ -8,6 +8,7 @@ export const EN_ABONNEMENT = {
   "Abonnement à régler. Sans règlement, l'outil passe en lecture seule après le {date}, dans {n} jours.": "Subscription payment due. Without payment, the tool becomes read-only after {date}, in {n} days.",
   "Accès suspendu - Gestion": "Access suspended - Gestion",
   "Active sans échéance": "Active with no due date",
+  "Activer l'abonnement": "Activate the subscription",
   "Activer « {option} » pour {nom} ? L'équipe le voit en une minute.": "Enable “{option}” for {nom}? The team sees it within a minute.",
   "Agence": "Agency",
   "Agence introuvable": "Agency not found",

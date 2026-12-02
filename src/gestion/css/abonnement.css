@@ -5,6 +5,7 @@
 .bandeau-abonnement { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); background: var(--surface); }
 .bandeau-abonnement[hidden] { display: none; }
 .bandeau-abonnement p { flex: 1 1 280px; margin: 0; font-weight: 600; text-wrap: pretty; }
+.bandeau-abonnement .bouton-icone { margin-left: auto; background: transparent; color: inherit; }
 .bandeau-abonnement.alerte { border-color: #d8b24a; background: #fff4d6; color: #5a4300; }
 .bandeau-abonnement.ferme { border-color: var(--danger); background: var(--danger-fond); color: #7a2323; }
 

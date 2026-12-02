@@ -2,7 +2,7 @@
 // viennent d'abonnement-calc.mjs, la réponse de mon_abonnement() (migration 252). Relu à l'ouverture, toutes les 30 minutes et au retour sur
 // l'onglet. Rien chez l'organisation éditrice ni sur une base sans la migration.
 import { etat } from "../etat.mjs";
-import { h } from "../ui.mjs";
+import { h, icone } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
 import { lireAbonnement, bandeauAbonnement as bandeau } from "../abonnement-calc.mjs";
@@ -43,7 +43,7 @@ export async function rafraichirAbonnement() {
     h("p", null, phrase(b)),
     A.administre ? h("a", { class: "bouton secondaire", href: "#/abonnement" }, tr("Voir l'abonnement")) : "",
     b.masquable
-      ? h("button", { class: "bouton-icone", type: "button", "aria-label": tr("Masquer ce message"), onclick: () => { try { localStorage.setItem(CLE, b.niveau); } catch { /* stockage refusé : masqué jusqu'au prochain chargement */ } noeud.hidden = true; } }, "×")
+      ? h("button", { class: "bouton-icone", type: "button", "aria-label": tr("Masquer ce message"), onclick: () => { try { localStorage.setItem(CLE, b.niveau); } catch { /* stockage refusé : masqué jusqu'au prochain chargement */ } noeud.hidden = true; } }, icone("fermer", 18))
       : ""
   );
   noeud.hidden = false;

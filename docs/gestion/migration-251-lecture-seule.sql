@@ -11,7 +11,9 @@
 --   * whatsapp_peut_ecrire : envoyer un message, un voucher, une pièce, préparer une réponse (whatsapp-envoi, whatsapp-preparer, agent) ;
 --   * quota_ia_reserver : tout appel à l'IA (agent, assistant, whatsapp, banque).
 --
--- Suspendu (suspendu, ferme) : mon_organisation() ne rend plus rien. Toutes les politiques et toutes les gardes passent par elle (directement,
+-- Suspendu (suspendu, ferme) : mon_organisation() ne rend plus rien. Elle est appelée à chaque ligne par les politiques d'avant la 245 : une
+-- jointure de plus y doublait le temps de lecture. L'état est donc recopié sur chaque compte (profils.acces_coupe), par deux déclencheurs, et la
+-- fonction lit la même ligne qu'avant. Toutes les politiques et toutes les gardes passent par elle (directement,
 -- ou par organisation_visible et organisation_de), donc plus rien ne se lit, dans les tables comme par les fonctions. La personne se connecte
 -- et lit seulement mon_abonnement() (migration 252). Le compte chauffeur et les formulaires du site de l'agence se ferment de même.
 --
@@ -40,9 +42,11 @@ $$;
 revoke all on function organisation_ecrit() from public, anon;
 grant execute on function organisation_ecrit() to authenticated;
 
+-- La même question, écrite sur place et non par organisation_ecrit() : le plan d'une requête de plpgsql reste en mémoire, celui d'une fonction SQL
+-- est refait à chaque appel, et ce déclencheur passe à chaque écriture de l'outil.
 create or replace function verrou_abonnement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if auth.uid() is not null and not organisation_ecrit() then
+  if auth.uid() is not null and exists (select 1 from profils p join organisations o on o.id = p.organisation_id where p.user_id = auth.uid() and o.statut not in ('essai', 'actif', 'impaye')) then
     raise exception 'Outil en lecture seule : rien n''a été enregistré. L''abonnement de l''agence est à régler.' using errcode = '42501', hint = 'abonnement_lecture_seule';
   end if;
   return case when tg_level = 'ROW' then coalesce(new, old) end;
@@ -109,10 +113,33 @@ drop policy if exists "abonnement : supprimer un fichier" on storage.objects;
 create policy "abonnement : supprimer un fichier" on storage.objects as restrictive for delete to authenticated using (bucket_id is not null and (select organisation_ecrit()));
 
 -- ---- 4. L'agence suspendue ne lit plus rien ---------------------------------------------------------------------------------------------------
+alter table profils add column if not exists acces_coupe boolean not null default false;
+comment on column profils.acces_coupe is 'Copie de « organisations.statut est suspendu ou ferme » (migration 251). Écrite par déclencheur seulement.';
+
+-- Au passage de statut : tous les comptes de l'agence. La mise à jour n'attend rien et ne touche aucune autre agence.
+create or replace function organisations_acces_couper() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update profils set acces_coupe = new.statut in ('suspendu', 'ferme') where organisation_id = new.id and acces_coupe is distinct from (new.statut in ('suspendu', 'ferme'));
+  return null;
+end
+$$;
+drop trigger if exists organisations_acces_couper on organisations;
+create trigger organisations_acces_couper after update of statut on organisations for each row when (old.statut is distinct from new.statut) execute function organisations_acces_couper();
+-- À la création ou au rattachement d'un compte, et si quelqu'un écrivait la colonne : la vérité est relue. « for share » : un compte créé
+-- pendant un passage de statut attend sa fin.
+create or replace function profils_acces_couper() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  new.acces_coupe := coalesce((select o.statut in ('suspendu', 'ferme') from organisations o where o.id = new.organisation_id for share), false);
+  return new;
+end
+$$;
+drop trigger if exists profils_acces_couper on profils;
+create trigger profils_acces_couper before insert or update of organisation_id, acces_coupe on profils for each row execute function profils_acces_couper();
+revoke all on function organisations_acces_couper(), profils_acces_couper() from public, anon, authenticated;
+update profils p set acces_coupe = true from organisations o where o.id = p.organisation_id and o.statut in ('suspendu', 'ferme') and not p.acces_coupe;
+
 create or replace function mon_organisation() returns uuid language sql stable security definer set search_path = public as $$
-  select p.organisation_id from profils p
-  where p.user_id = auth.uid() and p.actif
-    and not exists (select 1 from organisations o where o.id = p.organisation_id and o.statut in ('suspendu', 'ferme'))
+  select organisation_id from profils where user_id = auth.uid() and actif and not acces_coupe
 $$;
 
 -- ---- 5. Les fonctions que les fonctions edge interrogent avant d'agir --------------------------------------------------------------------------

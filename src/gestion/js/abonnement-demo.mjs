@@ -7,7 +7,7 @@ import { PASSAGES, peutEcrire, estOuverte, listerAgences, ajouterJours, joursEnt
 import { tr } from "./i18n.mjs";
 
 const NOMS = ["Alizé Voyages", "Bora Trips", "Cabo Azul Tours", "Dunes et Sentiers", "Elba Boat Days", "Fjord Escapes", "Green Delta Travel", "Horizon Sud", "Isla Verde Excursions", "Jade Coast Tours", "Kestrel Walks", "Lagune Bleue", "Monte Rosa Guides", "Nordlys Reiser"];
-const FUSEAUX = ["Europe/Lisbon", "Asia/Bangkok", "Europe/Athens", "Atlantic/Canary"];
+const FUSEAUX = ["Europe/Lisbon", "Asia/Singapore", "Europe/Athens", "Atlantic/Canary"];
 const MODELES = [
   { statut: "essai", fin: 6, usage: 0, pct: 12 },
   { statut: "actif", fin: 19, usage: 0, pct: 46, wa: "actif" },
@@ -122,7 +122,7 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
     if (!a && !agence) return null;
     const statut = agence ? etatMontre || "actif" : a.statut;
     const b = agence ? { essai_fin: statut === "essai" ? ajouterJours(j, 3) : null, grace_fin: statut === "impaye" ? ajouterJours(j, 12) : null, prochaine_echeance: statut === "actif" ? ajouterJours(j, 21) : statut === "essai" ? null : ajouterJours(j, -16), formule: null, montant: null, devise: null, periode: "mois" } : a.abonnement;
-    const base = { hors_cycle: false, organisation: (data.organisations.find((o) => o.id === u.organisation_id) || {}).nom || "", statut, ecrit: peutEcrire(statut), ouverte: estOuverte(statut), jour: j, essai_fin: b.essai_fin, grace_fin: b.grace_fin, contact: data.plateforme_reglages.contact_options || (agence ? { libelle: "Écrire au support", lien: "mailto:support@example.com" } : null), administre: !!u.super_admin };
+    const base = { hors_cycle: false, organisation: (data.organisations.find((o) => o.id === u.organisation_id) || {}).nom || "", statut, ecrit: peutEcrire(statut), ouverte: estOuverte(statut), jour: j, essai_fin: b.essai_fin, grace_fin: b.grace_fin, contact: data.plateforme_reglages.contact_options || (agence ? { libelle: "", lien: "mailto:support@example.com" } : null), administre: !!u.super_admin };
     if (!u.super_admin || !base.ouverte) return base;
     return { ...base, formule: b.formule, montant: b.montant, devise: b.devise, periode: b.periode, prochaine_echeance: b.prochaine_echeance, grace_jours: b.grace_jours ?? D.defauts.grace_jours, options: (data.organisations.find((o) => o.id === u.organisation_id) || {}).options || [], encaissements: a ? a.encaissements.filter((e) => !e.annule_le) : [], historique: a ? a.historique.filter((h) => ["statut", "essai", "grace"].includes(h.genre)).map((h) => ({ le: h.le, genre: h.genre, avant: h.avant, apres: h.apres || (h.details || {}).apres })) : [] };
   }

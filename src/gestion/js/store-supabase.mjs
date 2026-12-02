@@ -340,9 +340,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   // `libelle_admin` (migration 44) : relu sans cette colonne tant que la base ne l'a pas. Pays, indicatif, locale et devise (migration 157,
   // lus par contexte-org.mjs) : relus sans eux tant que la base ne les a pas, le contexte garde alors son repli historique.
   async function lireOrganisations() {
-    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise, hors_cycle`);
-    // Sans la migration 250 : aucune organisation n'a d'abonnement à montrer.
-    if (error && colonneAbsente(error, "hors_cycle")) ({ data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise`));
+    // hors_cycle (migration 250) dit quelle organisation n'a pas d'abonnement. Absente une fois, elle n'est plus demandée jusqu'au rechargement.
+    let { data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise${lireOrganisations.sansCycle ? "" : ", hors_cycle"}`);
+    if (error && /hors_cycle/.test(error.message || "") && (lireOrganisations.sansCycle = true)) ({ data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin, pays, indicatif, locale, devise`));
     if (error && /column [^ ]*(?:pays|indicatif|locale|devise)[^ ]* does not exist|Could not find the '(?:pays|indicatif|locale|devise)' column/i.test(error.message || "")) ({ data, error } = await sb.from("organisations").select(`${COLONNES_ORGANISATION}, libelle_admin`));
     if (error && colonneAbsente(error, "libelle_admin")) ({ data, error } = await sb.from("organisations").select(COLONNES_ORGANISATION));
     if (!error) return data || [];

@@ -262,6 +262,8 @@ const attenduVerrous = tables.filter((x) => !exemptees.includes(x)).length * 3 -
   ok(sans.includes("temoin_v6") && sans.includes("paiements"), "mutation : une table nouvelle sans verrou se voit");
   await db.exec("drop table temoin_v6; select poser_verrou_abonnement()");
 }
+// L'état recopié sur chaque compte (profils.acces_coupe) suit le statut, quel que soit le chemin.
+const copies = async () => (await un("select count(*)::int n from profils p left join organisations o on o.id = p.organisation_id where p.acces_coupe is distinct from coalesce(o.statut in ('suspendu', 'ferme'), false)")).n;
 console.log("== 4. Rien de reçu ne se perd ==");
 for (const [s, rangee] of [["lecture_seule", true], ["suspendu", false]]) {
   if (s === "suspendu") await gerer(A, "suspendu", null, "essai du contrôle");
@@ -272,7 +274,16 @@ for (const [s, rangee] of [["lecture_seule", true], ["suspendu", false]]) {
   ok(site.length === (rangee ? 1 : 0), `${s} : le formulaire du site de l'agence ${rangee ? "répond" : "est fermé"}`);
   ok((await comme(null, "select * from site_de_l_origine('https://bora.test')", { role: "service_role" })).r.length === 1, `${s} : celui de l'autre agence répond (témoin)`);
 }
-console.log("== 5. Suspendue : plus rien ne se lit ==");
+{
+  ok((await copies()) === 0 && (await un("select count(*)::int n from profils where acces_coupe")).n === 3, "les trois comptes de l'agence suspendue sont coupés, aucun autre");
+  await db.exec("begin");
+  const tard = await compte("tard@alize.test", { organisation_id: A.org });
+  await db.query("update profils set acces_coupe = false where user_id = any ($1)", [[tard, A.admin]]);
+  ok((await copies()) === 0, "un compte créé pendant la suspension est coupé aussi, et l'écrire à la main ne rouvre rien");
+  await db.exec("rollback");
+  ok(!(await comme(A.admin, "update profils set acces_coupe = false where user_id = $1", { params: [A.admin] })).ok, "un compte connecté n'a pas le droit d'écrire cette colonne");
+}
+console.log("== 5. Suspendue : plus rien ne se lit =="); 
 await passer("suspendu", {}, false);
 {
   // Chaque table, trois comptes : seul le profil de la personne reste lisible, et les deux listes communes à la plateforme.
@@ -434,6 +445,7 @@ console.log("== 8. Cinq cents agences ==");
   const f = (await comme(editeur, "select editeur_agence($1) f", { params: [A.org] })).r[0].f;
   ok(f.historique.length > 10 && f.encaissements.some((x) => x.annule_le) && f.admin_email === "admin@alize.test", "la fiche rend l'historique, les encaissements (annulés compris) et l'administration");
   const clefs = JSON.stringify(f); ok(!clefs.includes("Cliente Fictive"), "aucune donnée de client final dans la fiche");
+  ok((await copies()) === 0, "après tout le parcours, chaque compte a l'état de son organisation");
   // Coût du verrou : une modification d'une ligne, même agence, avec et sans le déclencheur.
   const mesurer = async () => { await db.exec("begin"); await db.query("select set_config('request.jwt.claim.sub', $1, true)", [B.admin]); const d = performance.now(); for (let i = 0; i < 500; i++) await db.query("update clients set nom = nom where id = $1", [B.client]); const r = (performance.now() - d) / 500; await db.exec("rollback"); return r; };
   await mesurer(); const avec = await mesurer();

@@ -100,7 +100,7 @@ export function suite(A) {
 const GESTES = {
   prolonger: { vers: "essai", nom: N_("Prolonger l'essai"), date: N_("Dernier jour de l'essai"), effet: N_("L'agence garde tous ses écrans jusqu'à ce jour compris. Son administration est prévenue.") },
   rouvrir_essai: { vers: "essai", nom: N_("Rouvrir l'essai"), date: N_("Dernier jour de l'essai"), effet: N_("Tout se rouvre chez l'agence jusqu'à ce jour compris. Son administration est prévenue.") },
-  activer: { vers: "actif", nom: N_("Activer"), date: N_("Prochaine échéance"), effet: N_("L'agence passe en abonnement actif. Pour un règlement reçu, notez plutôt l'encaissement : il active aussi.") },
+  activer: { vers: "actif", nom: N_("Activer l'abonnement"), date: N_("Prochaine échéance"), effet: N_("L'agence passe en abonnement actif. Pour un règlement reçu, notez plutôt l'encaissement : il active aussi.") },
   grace: { vers: "impaye", nom: N_("Donner un délai"), date: N_("Dernier jour avant la lecture seule"), effet: N_("L'agence continue d'écrire jusqu'à ce jour compris. Son administration est prévenue.") },
   lecture: { vers: "lecture_seule", nom: N_("Passer en lecture seule"), danger: true, effet: N_("L'agence lit et exporte tout, mais n'enregistre plus rien. Les messages WhatsApp reçus sont gardés.") },
   suspendre: { vers: "suspendu", nom: N_("Suspendre"), danger: true, effet: N_("Toute l'équipe de l'agence perd l'accès à ses écrans et ne voit plus qu'une page d'explication. Les formulaires de son site se ferment. Rien n'est effacé.") },

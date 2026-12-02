@@ -31,6 +31,11 @@ $do$;
 create or replace function mon_organisation() returns uuid language sql stable security definer set search_path = public as $$
   select organisation_id from profils where user_id = auth.uid() and actif
 $$;
+drop trigger if exists organisations_acces_couper on organisations;
+drop trigger if exists profils_acces_couper on profils;
+drop function if exists organisations_acces_couper();
+drop function if exists profils_acces_couper();
+alter table profils drop column if exists acces_coupe;
 drop policy if exists "abonnement : ajouter un fichier" on storage.objects;
 drop policy if exists "abonnement : remplacer un fichier" on storage.objects;
 drop policy if exists "abonnement : supprimer un fichier" on storage.objects;
