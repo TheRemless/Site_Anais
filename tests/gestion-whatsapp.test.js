@@ -299,9 +299,11 @@ test("envois Telnyx : le profil de messagerie part avec le texte, l'image et le 
   assert.equal(corpsTelnyxImage({ ...base, lien: "https://x/y.png" }).messaging_profile_id, "40000000-aaaa");
   assert.equal("messaging_profile_id" in corpsTelnyx({ ...base, profil: "", texte: "Hi" }), false);
   const lire = (f) => fs.readFileSync(new URL(`../supabase/functions/${f}`, import.meta.url), "utf8");
-  for (const f of ["whatsapp/nuit.ts", "whatsapp-envoi/index.ts"]) assert.match(lire(f), /corpsTelnyx\([^\n]*profil: Deno\.env\.get\("TELNYX_MESSAGING_PROFILE_ID"\)/, f);
-  assert.match(lire("whatsapp-envoi/index.ts"), /sb, admin, fetch,[^\n]*profil: Deno\.env\.get\("TELNYX_MESSAGING_PROFILE_ID"\)/);
-  assert.match(lire("whatsapp-envoi/voucher.js"), /corpsTelnyxImage\([^\n]*profil: ctx\.profil/);
+  // Lot L10 : le profil du compte de l'organisation (repli d'environnement pour la seule organisation de repli, whatsapp/comptes.js).
+  assert.match(lire("whatsapp/nuit.ts"), /corpsTelnyx\([^\n]*profil: \(de as \{ profil: string \| null \}\)\.profil \|\| undefined/, "whatsapp/nuit.ts");
+  assert.match(lire("whatsapp-envoi/index.ts"), /corpsTelnyx\([^\n]*profil: de\.profil \|\| undefined/, "whatsapp-envoi/index.ts");
+  assert.match(lire("whatsapp-envoi/voucher.js"), /corpsTelnyxImage\([^\n]*profil: de\.profil \|\| undefined/);
+  assert.match(lire("whatsapp/comptes.js"), /profil: Deno\.env\.get\("TELNYX_MESSAGING_PROFILE_ID"\)/, "le repli lu à un seul endroit");
 });
 
 test("whatsapp-envoi : le serveur refuse un texte avec un net ou un partenaire (contenu_interne)", () => {

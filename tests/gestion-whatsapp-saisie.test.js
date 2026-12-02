@@ -244,7 +244,8 @@ test("WA-06, WA-07, D5 : une rangée de filtres (Toutes, À faire, menu Filtrer)
   assert.deepEqual(r.autres.map((x) => x.valeur), ["etape:nouvelle", "a_trier", "secret"]);
   const vue = lire("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /const nombreDe = \(f\) => \(f\.valeur === "toutes" \? null : nombres\[f\.valeur\] \|\| null\);/);
-  assert.match(vue, /for \(const m of \["secret", "taxi"\]\) nombres\[m\] = (?:conversations|actives)\.filter\(\(c\) => dansEntreprise\(c, m\)\)\.length;/, "entreprise : ses conversations, comme une étape");
+  // Lot L10 : les entreprises du numéro (clesDuNumero), plus une liste écrite.
+  assert.match(vue, /for \(const m of clesDuNumero\(\)\) nombres\[m\] = (?:conversations|actives)\.filter\(\(c\) => dansEntreprise\(c, m\)\)\.length;/, "entreprise : ses conversations, comme une étape");
   assert.match(vue, /"aria-label": tr\("Filtrer par étape ou entreprise"\)/);
   assert.doesNotMatch(lire("src/gestion/css/app.css"), /\.wa-liste \.puces \{ flex-wrap: wrap; overflow: visible; \}/);
 });

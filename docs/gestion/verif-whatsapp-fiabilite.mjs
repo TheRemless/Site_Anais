@@ -27,7 +27,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
 for (const f of migrations) await db.exec(lire(f));
 ok(migrations.includes("migration-64-whatsapp-fiabilite.sql"), "la migration 64 passe après les autres");
 await db.exec(lire("migration-64-whatsapp-fiabilite.sql"));

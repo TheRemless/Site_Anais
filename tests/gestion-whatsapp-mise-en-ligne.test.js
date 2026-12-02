@@ -3,11 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { lecteurWhatsApp } from "../src/gestion/js/whatsapp-calc.mjs";
+import { lecteurWhatsApp, brancherNumero } from "../src/gestion/js/whatsapp-calc.mjs";
 
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-const secret = { slug: "secret" };
-const ztp = { slug: "ztp" };
+// Lot L10 : l'entreprise « secret » est reliée au numéro (whatsapp_compte_entites), ZTP non.
+const secret = { id: "s", slug: "secret" };
+const ztp = { id: "z", slug: "ztp" };
+brancherNumero(() => [{ id: "s", cle: "secret", libelle: "Secret" }]);
 const adminManuel = { permissions: ["reglages.ecrire", "dossiers.lire"], voitTout: true };
 const reglagesLimites = { permissions: ["reglages.ecrire", "dossiers.lire"], voitTout: false };
 const lecteur = { permissions: ["dossiers.lire", "whatsapp.lire"], voitTout: false };

@@ -7,6 +7,7 @@
 //     proposées. Rien n'est repris sans un geste : un prénom courant peut désigner quelqu'un d'autre.
 // Logique pure, testée par tests/gestion-telephone-complet.test.js.
 import { sansAccents, nettoyerTelephone } from "./partenaires-calc.mjs";
+import { marqueEntite } from "./whatsapp-calc.mjs";
 
 const chiffresDe = (t) => nettoyerTelephone(t).replace(/\D/g, "").replace(/^00/, "");
 // Les civilités et les mots génériques ne désignent personne : « Mr Hotel » ne propose pas toutes les conversations d'un « Hotel ».
@@ -31,19 +32,20 @@ export function telephoneDeCarte(saisi, telWa) {
 }
 
 // Copie exacte de conversationDansEntreprise (supabase/functions/agent/whatsapp.js) : la conversation liée ne sert (numéro, liaison) que dans
-// l'entreprise de l'Assistant, ou encore à trier chez Secret et Taxi.
-export function conversationDansEntreprise(conv, entiteId, slugActif = "") {
+// l'entreprise de l'Assistant, ou encore à trier quand elle est du numéro (`duNumero`, lot L10).
+export function conversationDansEntreprise(conv, entiteId, duNumero = false) {
   if (!conv || !entiteId) return false;
   if (conv.entite_id === entiteId) return true;
-  return conv.entite_id === null && ["secret", "taxi"].includes(slugActif);
+  return conv.entite_id === null && duNumero === true;
 }
 
 // Les entreprises voisines où une conversation peut être proposée : seulement l'autre entreprise de l'espace unifié (Secret et Taxi),
 // jamais ZTP, même pour un administrateur qui voit tout. `entites` : [{ id, slug }].
+// Lot L10 : les entreprises du numéro (marqueEntite, whatsapp_compte_entites), plus une liste de slugs.
 export function entreprisesVoisines(entites, entiteId) {
   const active = (entites || []).find((e) => e.id === entiteId);
-  if (!active || !["secret", "taxi"].includes(active.slug)) return [];
-  return (entites || []).filter((e) => e.id !== entiteId && ["secret", "taxi"].includes(e.slug)).map((e) => e.id);
+  if (!active || !marqueEntite(active)) return [];
+  return (entites || []).filter((e) => e.id !== entiteId && marqueEntite(e)).map((e) => e.id);
 }
 
 // `saisi` : le téléphone de la carte ou du champ. `liee` : la conversation WhatsApp liée, ou null. `conversations` : celles que la personne voit.

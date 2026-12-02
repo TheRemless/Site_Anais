@@ -28,7 +28,7 @@ import { piecesSaisie, bullePieces, carteBrochure } from "./agent-pieces.mjs";
 import { erreurFichier } from "../pieces-jointes.mjs";
 import { espaceUnifie, carteUnifiee, avecCorrections, entrepriseSuivante, badgeModifiable, carteDeLEntreprise, ouvrirDansEntreprise, conversationsDesDeux, ordreEnvois, marqueUnifiee, LIBELLES_MARQUES } from "../espace-unifie-calc.mjs";
 import { CLE_DEMANDE_AGENT, liaisonApresDossier, ERREURS_AGENT_WHATSAPP } from "../whatsapp-suivi-calc.mjs";
-import { morceauxCitations, nomConversation } from "../whatsapp-calc.mjs";
+import { morceauxCitations, nomConversation, marqueEntite } from "../whatsapp-calc.mjs";
 import { lienWhatsApp as lienBoiteWhatsApp } from "../agent-whatsapp-lecture.mjs";
 import { apporteurConfirme, entreprisesSansFiche, lierDossierConversation, nomsApporteurAMasquer, poseApporteur } from "../apporteurs-calc.mjs";
 import { conversationDansEntreprise } from "../telephone-carte-calc.mjs";
@@ -2409,8 +2409,9 @@ const remarquesCarte = (s) => {
       console.error("agent : conversation WhatsApp liée", err);
       wc = (etat.brut.whatsapp_conversations || []).find((x) => x.id === waId) || null;
     }
-    const slug = ((etat.brut.entites || []).find((e) => e.id === etat.entiteId) || {}).slug || "";
-    return wc && conversationDansEntreprise(wc, etat.entiteId, slug) && !apporteurConfirme(wc) ? wc : null;
+    // Lot L10 : l'entreprise active est-elle du numéro (whatsapp_compte_entites) ?
+    const duNumero = !!marqueEntite((etat.brut.entites || []).find((e) => e.id === etat.entiteId) || null);
+    return wc && conversationDansEntreprise(wc, etat.entiteId, duNumero) && !apporteurConfirme(wc) ? wc : null;
   }
   // Le type du contact de la conversation WhatsApp liée, relu en base : null sans liaison, illisible ou sans type.
   async function typeContactLie() {

@@ -31,7 +31,7 @@ import { dureeAvecFerry, clePaire, dureesTapees, detailMorceaux } from "./temps.
 import { texteDuree } from "./planifier.js";
 import { OUTILS_AMELIORER, PROPOSITIONS_AMELIORER, lireReglages, proposerReglage, proposerAmelioration } from "./ameliorer.js";
 import { apporteurDeCarte } from "./apporteur.js";
-import { CONTACTS_INTERNES, CONTACTS_NOMMES, ENTREPRISES_WHATSAPP, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS_OUTILS_WHATSAPP, aFaireWhatsApp, chercherConversations, lireConversation, marqueWhatsApp, messagesAPrendre } from "./whatsapp-lecture.js";
+import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS_OUTILS_WHATSAPP, aFaireWhatsApp, chercherConversations, lireConversation, marqueWhatsApp, messagesAPrendre } from "./whatsapp-lecture.js";
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
@@ -450,7 +450,7 @@ export const OUTILS_WHATSAPP_LECTURE = [
 // La personne administre-t-elle l'entreprise active, Secret ou Taxi ? ctx.whatsapp n'est posé par la fonction qu'avec whatsapp_admin de
 // l'entreprise active vrai (session de la personne) ; le slug de l'entreprise active est contrôlé ici aussi.
 export const peutLireWhatsApp = (ctx) =>
-  !!(ctx && ctx.whatsapp && ctx.whatsapp.permis === true && ENTREPRISES_WHATSAPP.includes(marqueWhatsApp(ctx.whatsapp.slug)) && ["candidats", "conversation", "aFaire"].every((f) => typeof ctx.whatsapp[f] === "function"));
+  !!(ctx && ctx.whatsapp && ctx.whatsapp.permis === true && ctx.whatsapp.duNumero === true && ["candidats", "conversation", "aFaire"].every((f) => typeof ctx.whatsapp[f] === "function"));
 // Les liens Google Maps des messages lus (relecture du 22.11.2026) : remplacés par l'établissement qu'ils désignent (maps.js), le
 // lien n'est jamais rendu. `ctx.lieuxMaps` : la résolution de la fonction (réseau, hôtes de Google seulement) ; sans elle, rien ne change.
 // Les lieux lus vont dans memo.lieuxMaps : la garde de la carte remplace un lien recopié par leur nom.

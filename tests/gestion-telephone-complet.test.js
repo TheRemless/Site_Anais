@@ -94,7 +94,9 @@ test("même règle que le serveur (PR 355) : telephoneDeCarte et conversationDan
   assert.equal(telephoneDepuisWhatsApp({ saisi: "+1555010", liee: conv() }).telephone, COMPLET);
 });
 
-test("voisines : seulement l'autre entreprise de l'espace unifié, jamais ZTP", () => {
+test("voisines : seulement l'autre entreprise de l'espace unifié, jamais ZTP", async () => {
+  // Lot L10 : les entreprises du numéro (whatsapp_compte_entites), ici Secret et Taxi comme chez Zwald.
+  (await import("../src/gestion/js/whatsapp-calc.mjs")).brancherNumero(() => [{ id: "s", cle: "secret", libelle: "Secret" }, { id: "t", cle: "taxi", libelle: "Taxi" }]);
   const entites = [{ id: "z", slug: "ztp" }, { id: "s", slug: "secret" }, { id: "t", slug: "taxi" }];
   assert.deepEqual(entreprisesVoisines(entites, "s"), ["t"]);
   assert.deepEqual(entreprisesVoisines(entites, "t"), ["s"]);

@@ -39,6 +39,7 @@ function fauxDb(tables = {}, { erreurs = {} } = {}) {
     const q = {
       select: () => q,
       eq: (k, v) => (filtres.push((r) => r[k] === v), q),
+      neq: (k, v) => (filtres.push((r) => r[k] !== v), q),
       in: (k, a) => (filtres.push((r) => a.includes(r[k])), q),
       gte: (k, v) => (filtres.push((r) => String(r[k]) >= String(v)), q),
       lte: (k, v) => (filtres.push((r) => String(r[k]) <= String(v)), q),
@@ -80,6 +81,8 @@ function scene({ conv = {}, messages = null, proposition = {}, reception = true,
       whatsapp_conversations: [c],
       whatsapp_reglages: [{ organisation_id: ORG, reception_active: reception }],
       entites: [{ id: SECRET, organisation_id: ORG, slug: "secret" }],
+      // Lot L10 : les entreprises du numéro (whatsapp_compte_entites, jointure à plat pour ce faux client).
+      whatsapp_compte_entites: [{ entite_id: SECRET, "whatsapp_comptes.organisation_id": ORG, "whatsapp_comptes.statut": "actif" }],
       reglages: [{ entite_id: SECRET, valeur: { agent_ia: agent } }],
       whatsapp_propositions: [{ id: "p1", conversation_id: "c1", cree_le: iso(T0), statut: "traitee", texte: PROPOSITION, langue: "en", entite_id: SECRET, ...proposition }],
       clients: [{ id: "cl1", prenom: "Sarah", nom: "Lee" }],

@@ -7,6 +7,9 @@ import fs from "node:fs";
 import { etatPret, carteDe, prixDonne, champsDe, contientPrix, questionReservation, pretChange, conversationPossible, TYPES_EXCLUS, MOTIFS_TRI_EXCLUS } from "../supabase/functions/whatsapp/pret.js";
 import * as E from "../src/gestion/js/whatsapp-pret-calc.mjs";
 import { conversationPret } from "../src/gestion/js/demo-pret.mjs";
+import { brancherNumero as brancherNumeroL10 } from "../src/gestion/js/whatsapp-calc.mjs";
+// Lot L10 : les entreprises du numéro viennent de whatsapp_compte_entites ; ici, les deux clés de Zwald.
+brancherNumeroL10(() => [{ id: "_secret", cle: "secret", libelle: "Secret" }, { id: "_taxi", cle: "taxi", libelle: "Taxi" }]);
 
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 // Une conversation : [sens, texte] dans l'ordre, une minute d'écart.
@@ -39,7 +42,7 @@ test("modèle C36 : demande du site, prix, question de paiement, « would you li
     ["entrant", "Cash works for us"],
   ]);
   assert.equal(d.pret, true);
-  assert.equal(d.source, "nani");
+  assert.equal(d.source, "equipe", "lot L10 : la source « l'équipe a écrit », sans prénom");
   assert.equal(d.motif, "confirmation");
   assert.deepEqual(d.carte, { date: "Mon 7 Dec 2026", heure: "09:00", personnes: "3 adults", depart: "Hotel A", arrivee: "Airport B", nom: "Paul Example", prix: "1,900 THB" });
   assert.ok(!JSON.stringify(d.carte).includes("10000000000"), "jamais le numéro WhatsApp de la demande dans la carte");
@@ -385,7 +388,7 @@ test("branchements : fonction, reprise, écran, stores, CI", () => {
   const index = lire("supabase/functions/whatsapp/index.ts");
   assert.match(index, /enFond\(pretApresMessage\(db, data\.conversation_id\)\)/, "après chaque nouveau message");
   assert.match(index, /enFond\(pretApresMessage\(db, conv\.id\)\)/, "après un message modifié ou supprimé");
-  assert.match(index, /if \(!idCourant\) await rattraperPret\(db, ORGANISATION\)/, "rattrapage à la reprise seulement");
+  assert.match(index, /if \(!idCourant\) await rattraperPret\(db, org\)/, "rattrapage à la reprise seulement");
   const ts = lire("supabase/functions/whatsapp/pret.ts");
   assert.doesNotMatch(ts, /@anthropic-ai|messages\.create/, "aucun appel à l'IA");
   assert.doesNotMatch(lire("supabase/functions/whatsapp/pret.js"), /^import/m, "la règle n'importe rien (pas de réseau, pas d'IA)");

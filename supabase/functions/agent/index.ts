@@ -212,7 +212,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     return new Response(`${JSON.stringify({ t: "arret", ...corps })}\n${JSON.stringify({ t: "fin", statut: "arret_demande" })}\n`, { headers: { ...entetes(req, "application/x-ndjson; charset=utf-8"), "Cache-Control": "no-store" } });
   }
 
-  const [regl, perms, echanges, quotaLu, ent, editriceLue] = await Promise.all([
+  const [regl, perms, echanges, quotaLu, ent, editriceLue, numeroLu] = await Promise.all([
     sb.from("reglages").select("valeur").eq("entite_id", entiteId).maybeSingle(),
     sb.rpc("permissions_dans", { e: entiteId }),
     contexteJourLu.then(({ c, erreur }) => (c ? admin.from("assistant_journal").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("usage", "agent").gte("cree_le", debutJourOrganisation(c)) : { count: null, error: { message: `contexte : ${erreur}` } })),
@@ -221,7 +221,10 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     sb.from("entites").select("nom, organisation_id, slug").eq("id", entiteId).maybeSingle(),
     // L'organisation éditrice (editrice.js, AS-01) : une lecture, organisation_editrice() de la 156 (R372-12).
     lireOrganisationEditrice(admin),
+    // Lot L10 : l'entreprise active est-elle servie par le numéro WhatsApp (whatsapp_compte_entites, avec la session) ? Lu une fois ici.
+    sb.from("whatsapp_compte_entites").select("entite_id").eq("entite_id", entiteId).limit(1)
   ]);
+  const duNumeroActif = !numeroLu.error && (numeroLu.data || []).length > 0;
   if (regl.error || perms.error || echanges.error || !quotaLu.ok) return json({ erreur: "base" }, 500);
   if (ent.error) console.error("agent : entreprise", ent.error.message);
   const reglages = regl.data ? regl.data.valeur : null;
@@ -387,7 +390,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       if (!w.error) waLue = w.data || null;
       // Relecture de la PR 355 : elle ne sert à écrire (numéro sur la carte, consigne apporteur) que dans l'entreprise de l'Assistant, ou à
       // trier chez Secret et Taxi, comme la conversation jointe.
-      const dansEntreprise = !!w.data && conversationDansEntreprise(w.data, entiteId, ent.data?.slug || "");
+      // Lot L10 : l'Assistant est-il celui d'une entreprise du numéro (lu une fois en tête, duNumeroActif) ?
+      const dansEntreprise = !!w.data && conversationDansEntreprise(w.data, entiteId, duNumeroActif);
       if (!w.error && dansEntreprise && !peutLiee.error && peutLiee.data === true) waLiee = w.data;
       // Rangée ailleurs depuis : ni consigne apporteur ni numéro ici, et aucune carte de dossier (contre-relecture de la PR 355).
       // En espace unifié, un client rangé dans l'autre entreprise de la paire ne bloque rien (cartesRefuseesAutreEntreprise).
@@ -821,7 +825,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   if (ent.data && ENTREPRISES_UNIFIEES.includes(ent.data.slug) && orgWa) {
     const adminWa = await sb.rpc("whatsapp_admin", { e: entiteId });
     if (adminWa.error) console.error("agent : whatsapp_admin", adminWa.error.message);
-    if (!adminWa.error && whatsappPermis({ slug: ent.data.slug, admin: adminWa.data === true })) {
+    // Lot L10 : l'entreprise active est-elle servie par le numéro (lu une fois en tête) ? Lecture en échec : non.
+    if (!adminWa.error && whatsappPermis({ admin: adminWa.data === true, duNumero: duNumeroActif })) {
       const entitesWa = (await lire(sb.from("entites").select("id, slug").eq("organisation_id", orgWa).in("slug", ENTREPRISES_UNIFIEES), "entites")) as { id: string; slug: string }[];
       const idsWa = entitesWa.map((e) => e.id);
       const COL_CONV = "id, created_at, organisation_id, telephone, nom, entite_id, client_id, dossier_id, dernier_message_le, dernier_sens, non_lus, reponses, tri, paiement_signale, promesse_le";
@@ -864,6 +869,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       };
       whatsapp = {
         permis: true,
+        duNumero: true,
         slug: ent.data.slug,
         // Qui répond sur le numéro (assistant_voix.prenom_whatsapp, sinon le responsable ; Zwald : « Nani », migration 158).
         qui: prenomWhatsApp(reglages) || "l'équipe",
