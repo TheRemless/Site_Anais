@@ -252,7 +252,8 @@ revoke all on function noter_second_facteur(uuid, uuid, text, jsonb) from public
 -- Une alerte de compte. alerter_compte (migration 242, refaite par la 244) reste la seule définition : elle est essayée d'abord. Tant qu'elle ne
 -- connaît pas l'événement elle rend null, et la même notification part par notifier(), avec le même type. p_personne : le compte concerné seul,
 -- sinon l'éditeur et l'administration, sauf p_sauf. Sans organisation (compte éditeur) : les comptes éditeur, par l'organisation éditrice, sans
--- la nommer. À l'écran verrouillé, ni nom, ni adresse, ni organisation. Une alerte qui échoue n'empêche jamais le geste.
+-- la nommer. Une alerte au plus par personne prévenue, par événement et par compte, dans chaque tranche de dix minutes (clé de la 244) : le journal
+-- garde tout. À l'écran verrouillé, ni nom, ni adresse, ni organisation. Une alerte qui échoue n'empêche jamais le geste.
 create or replace function alerter_second_facteur(p_org uuid, p_evenement text, p_compte uuid, p_sauf uuid[], p_personne boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   t jsonb := case p_evenement || case when p_personne then '_personne' else '' end
@@ -269,6 +270,8 @@ declare
   end;
   evenement text := p_evenement || case when p_personne then '_personne' else '' end;
   v_nom text := (select nom from organisations where id = p_org);
+  -- Un instant, pas un jour : les tranches de dix minutes se comptent en temps absolu, le fuseau n'y change rien.
+  v_instant timestamptz := now();
   textes jsonb;
   cible jsonb;
   envoi jsonb;
@@ -285,7 +288,8 @@ begin
     when p_org is not null then jsonb_build_object('personnes', jsonb_build_array(p_compte))
     else jsonb_build_object('plateforme', true, 'sauf', (select coalesce(jsonb_agg(user_id), '[]') from profils where plateforme and user_id <> p_compte)) end;
   perform notifier(coalesce(p_org, organisation_editrice()), 'compte.acces_modifie', cible,
-    jsonb_build_object('evenement', evenement, 'textes', textes, 'lien', case when p_personne or p_org is null then '#/' else '#/admin' end));
+    jsonb_build_object('evenement', evenement, 'textes', textes, 'lien', case when p_personne or p_org is null then '#/' else '#/admin' end),
+    concat(p_org, ':', evenement, ':', md5(coalesce(p_compte, p_org)::text), ':', floor(extract(epoch from v_instant) / 600)::bigint));
 exception when others then
   raise warning 'alerte de second facteur non envoyée (%)', sqlstate;
 end

@@ -382,6 +382,13 @@ console.log("== Appareil activé, codes refaits ==");
     await sous(u, "aal2", "select creer_codes_secours()");
     const cr = await alertes();
     ok(qui(cr) === attendus(u, ...autres) && ecranVerrouille(cr, nommee) && cr.every((x) => /code/i.test(x.titre)), `${nom} refait ses codes : la personne et l'administration sont prévenues`);
+    // Vingt fois de suite : une alerte par personne et par tranche de dix minutes. Le journal, lui, garde tout.
+    await vider();
+    for (let k = 0; k < 20; k++) await sous(u, "aal2", "select creer_codes_secours()");
+    const vingt = await alertes();
+    // Deux si l'essai passe d'une tranche de dix minutes à la suivante.
+    const parPersonne = Math.max(...[...new Set(vingt.map((x) => x.u))].map((id) => vingt.filter((x) => x.u === id).length));
+    ok(new Set(vingt.map((x) => x.u)).size === autres.length + 1 && parPersonne <= 2 && (await journal()).filter((x) => x.a === "codes_secours_crees").length === 20, `${nom} refait ses codes vingt fois : ${parPersonne} alerte par personne, vingt lignes au journal`);
     await facteur(u, false);
     await db.query("delete from second_facteur_codes where user_id = $1", [u]);
   }
