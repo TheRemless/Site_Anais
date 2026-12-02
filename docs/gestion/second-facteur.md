@@ -1,6 +1,6 @@
 # Second facteur de connexion
 
-Après le mot de passe, la personne saisit un code à six chiffres affiché par une application de son téléphone (Mots de passe sur iPhone, Google Authenticator ou une autre). Migration 247, contrôle `verif-second-facteur.mjs`.
+Après le mot de passe, la personne saisit un code à six chiffres affiché par une application de son téléphone (Mots de passe sur iPhone, Google Authenticator ou une autre). Migrations 247 (contrôle `verif-second-facteur.mjs`) et 259, qui étend l'obligation d'une agence à certains rôles (contrôle `verif-second-facteur-roles.mjs`).
 
 ## Qui doit l'avoir
 
@@ -8,7 +8,14 @@ Après le mot de passe, la personne saisit un code à six chiffres affiché par 
 |---|---|---|---|
 | Éditeur | libre | libre, un bandeau annonce la date | obligatoire |
 | Administration d'une organisation qui l'exige | libre | libre, un bandeau annonce la date | obligatoire |
+| Personne de cette organisation dont un rôle donne tous les droits, l'accès aux salaires ou à la banque | libre | libre, un bandeau annonce la date | obligatoire |
 | Tous les autres (équipe, accès partenaire, autres organisations) | libre | libre | libre |
+
+La règle à dire à une agence : **qui administre, qui a tous les droits, qui voit les salaires ou la banque.**
+
+- Les droits qui obligent sont écrits dans la migration : `salaires.voir`, `salaires.gerer`, `banque.voir`, `banque.rapprocher`, `banque.regler`. En ajouter un se fait par une migration, après décision. La liste des droits sensibles (Administration, **Droits qui alertent l'administration**, migration 256) ne règle que les alertes : la changer ou la vider ne libère personne. Les autres droits sensibles (exports, journal, WhatsApp, réglages, nets des partenaires, montants) n'obligent pas, par décision du 02.12.2026.
+- Les rôles se lisent à chaque requête, dans toutes les entreprises de l'organisation. Un rôle donné, élargi, réduit, retiré ou rendu compte dès la requête suivante.
+- Le délai ne vaut qu'au moment où l'agence allume l'obligation. Qui reçoit un tel rôle après la date n'ouvre plus Gestion avant d'avoir activé son second facteur, seul, en deux minutes. L'écran le dit à la personne qui donne le rôle avant d'enregistrer (rôle, accès d'une personne, invitation).
 
 Qui a activé son second facteur doit toujours saisir un code, quel que soit son rôle. C'est la base qui le vérifie, pas seulement l'écran.
 
@@ -17,7 +24,7 @@ Un compte qui n'a pas encore saisi son code, ou qui doit encore activer, ne gard
 ## Où c'est dans l'outil
 
 - **Mon compte**, **Second facteur de connexion** : activer, ajouter un second appareil, retirer un appareil (avec un code), refaire les codes de secours. Un appareil retiré demande le code d'un appareil gardé. Le dernier appareil ne se retire pas tant qu'il est obligatoire.
-- **Mon compte**, **Second facteur de l'équipe** (administration et éditeur) : qui l'a activé, le rendre obligatoire avec un délai de 7, 14 ou 30 jours, **Téléphone perdu** pour rétablir une personne. Un compte éditeur sans entreprise trouve les deux sous **Options des organisations**.
+- **Mon compte**, **Second facteur de l'équipe** (administration et éditeur) : qui est concerné, pour quelle raison et qui ne l'a pas encore activé, le rendre obligatoire avec un délai de 7, 14 ou 30 jours, **Téléphone perdu** pour rétablir une personne. Un compte éditeur sans entreprise trouve les deux sous **Options des organisations**.
 - Pour le rendre obligatoire, changer la date ou l'éteindre, il faut avoir activé le sien et saisi son code.
 
 ## Téléphone perdu
@@ -54,7 +61,7 @@ Se connecter avec le mot de passe, activer un nouveau téléphone, refaire les c
 
 ## Mise en service
 
-Dans cet ordre. Rien n'est demandé à personne avant l'étape 4.
+Dans cet ordre. Rien n'est exigé de personne avant l'étape 6.
 
 1. Contrôle en lecture : personne ne doit déjà avoir de facteur et le propriétaire des fonctions doit pouvoir en effacer un. Attendu : `0, true, true, true, true`. Le dernier sert à prévenir quand un appareil est activé : s'il est faux, la migration passe et l'alerte vient des codes de secours.
 
@@ -69,9 +76,10 @@ select (select count(*) from auth.mfa_factors) as facteurs,
 2. Migration 247, puis mise en ligne de l'écran. Avant la migration, l'écran ne propose rien.
 3. Essai sur un compte d'essai (ci-dessous).
 4. Chacun active le sien : l'éditeur d'abord, avec deux appareils et ses codes, puis chaque administration.
-5. Allumer l'exigence, avec le délai, une fois que chacun l'a activé.
+5. Migration 259, après la 247, puis son écran. Elle s'arrête sans rien changer si une agence exige déjà le second facteur et qu'une personne nouvellement concernée ne l'a pas activé : donner d'abord un nouveau délai dans cette agence.
+6. Allumer l'exigence, avec le délai, une fois que chacun l'a activé.
 
-`retour-247-second-facteur.sql` rend la base d'avant. Les facteurs activés restent dans Supabase Auth et l'écran continue de demander le code à qui en a un. Les codes de secours sont effacés : ne pas le jouer une fois que des personnes en ont. Pour un téléphone perdu dans ce cas : `delete from auth.mfa_factors where user_id = …;`.
+`retour-259-second-facteur-roles.sql` ramène l'obligation à la seule administration, sans toucher aux appareils ni aux codes. Il se joue avant `retour-247`. `retour-247-second-facteur.sql` rend la base d'avant. Les facteurs activés restent dans Supabase Auth et l'écran continue de demander le code à qui en a un. Les codes de secours sont effacés : ne pas le jouer une fois que des personnes en ont. Pour un téléphone perdu dans ce cas : `delete from auth.mfa_factors where user_id = …;`.
 
 ## Après une restauration
 
@@ -90,9 +98,10 @@ Ce que les contrôles en mémoire ne prouvent pas : l'activation auprès de Supa
 7. Lien de mot de passe pour A : le code est demandé avant le nouveau mot de passe, puis le mot de passe change. Depuis Mon compte, le changer aussi : pas de code redemandé.
 8. Ouvrir A sur deux navigateurs, utiliser un code de secours sur le second : l'appareil est retiré et B reçoit l'alerte. Le premier navigateur revient à la connexion à sa lecture suivante, avant même d'activer le nouveau téléphone. Avec son ancien jeton, `clients` rend `[]` et `creer_codes_secours` est refusé.
 9. B retire le second facteur de A (**Téléphone perdu**) : `auth.mfa_factors` n'a plus de ligne pour A, le journal et les notifications ont la leur.
-10. A active de nouveau et le rend obligatoire. B voit le bandeau et travaille. Dans SQL, `update second_facteur_exigences set exige_le = now()` : B doit activer pour continuer, un employé ne voit rien. Éteindre le réglage, jouer `retour-247`, vérifier que A et B entrent.
+10. A active de nouveau et le rend obligatoire. B voit le bandeau et travaille. Dans SQL, `update second_facteur_exigences set exige_le = now()` : B doit activer pour continuer, un employé au rôle ordinaire ne voit rien. Éteindre le réglage, jouer `retour-247`, vérifier que A et B entrent.
 11. Temps réel : deux navigateurs sur le compte A, un seul a saisi son code, l'autre est resté sur l'écran du code (abonner son jeton à `demandes_site` depuis la console). Insérer une demande du site : seul le premier la reçoit. Recommencer en abonnant l'autre d'abord.
-12. Saisir onze codes de secours faux, puis un bon : l'alerte arrive au dixième, le onzième attend, le bon passe.
+12. Obligation en vigueur dans l'agence, donner à un employé connecté un rôle avec `banque.voir` : l'avis s'affiche avant d'enregistrer, son outil demande l'activation à la lecture suivante et tout revient une fois le code vérifié. Lui reprendre le rôle avant qu'il active : il travaille de nouveau.
+13. Saisir onze codes de secours faux, puis un bon : l'alerte arrive au dixième, le onzième attend, le bon passe.
 
 ## Mot de passe
 

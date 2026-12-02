@@ -1,7 +1,7 @@
 // Second facteur en démonstration (?demo) : les mêmes gestes que second-facteur.mjs, sans Supabase. Le code accepté est fictif et l'écran le dit.
 // Tout reste dans cette page : un rechargement revient à « aucun second facteur ».
 import { tr } from "./i18n.mjs";
-import { erreurClaire, nettoyerCode, nettoyerSecours } from "./second-facteur.mjs";
+import { erreurClaire, nettoyerCode, nettoyerSecours, DROITS_OBLIGEANTS, accesObligeants } from "./second-facteur.mjs";
 
 export const CODE_DEMO = "123456";
 const JOUR = 24 * 3600 * 1000;
@@ -20,7 +20,7 @@ function carreFictif() {
   return `data:image/svg+xml;utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n + 4} ${n + 4}"><path fill="white" d="M-2-2h${n + 4}v${n + 4}h-${n + 4}z"/><path d="${cases}"/></svg>`)}`;
 }
 
-// `contexte()` rend { moi, profils } : la personne choisie dans le bandeau de démonstration et les comptes de la démo.
+// `contexte()` rend { moi, profils, roles } : la personne choisie dans le bandeau de démonstration, les comptes de la démo et roles(id), les rôles d'une personne.
 export function gestesDemo(contexte, { maintenant = () => Date.now() } = {}) {
   const comptes = new Map(); // user_id → { appareils, codes }
   const exigences = new Map(); // organisation_id ou « editeur » → date
@@ -28,7 +28,8 @@ export function gestesDemo(contexte, { maintenant = () => Date.now() } = {}) {
   const de = (id) => comptes.get(id) || comptes.set(id, { appareils: [], codes: [] }).get(id);
   const moi = () => contexte().moi;
   const cle = (org) => org || "editeur";
-  const dateDe = (p) => [p.plateforme ? exigences.get("editeur") : null, p.super_admin ? exigences.get(p.organisation_id) : null].filter(Boolean).sort()[0] || null;
+  const acces = (p) => accesObligeants(contexte().roles ? contexte().roles(p.user_id) : [], DROITS_OBLIGEANTS);
+  const dateDe = (p) => [p.plateforme ? exigences.get("editeur") : null, p.super_admin || acces(p).length ? exigences.get(p.organisation_id) : null].filter(Boolean).sort()[0] || null;
   const verifierCode = (code) => {
     if (nettoyerCode(code) !== CODE_DEMO) throw erreurClaire("code_faux");
   };
@@ -78,12 +79,20 @@ export function gestesDemo(contexte, { maintenant = () => Date.now() } = {}) {
     async equipe(org) {
       reserve(org);
       const chezMoi = moi().super_admin && moi().organisation_id === org;
-      let liste = contexte().profils.filter((p) => p.actif !== false && (org ? p.organisation_id === org && (chezMoi || p.super_admin) : p.plateforme));
+      let liste = contexte().profils.filter((p) => p.actif !== false && (org ? p.organisation_id === org : p.plateforme));
       // L'éditeur ne charge pas les fiches d'un client : son administration vient de la liste des clients, comme dans la vraie base.
       if (org && !liste.length && contexte().clients) liste = (await contexte().clients()).filter((c) => c.id === org && c.admin_email).map((c) => ({ user_id: `admin-${c.id}`, nom: c.admin_email, super_admin: true }));
+      const comptes = liste
+        .map((p) => ({ user_id: p.user_id, nom: p.nom || p.email, admin: !!p.super_admin, plateforme: !!p.plateforme, actif: de(p.user_id).appareils.length > 0, moi: p.user_id === moi().user_id, acces: org ? acces(p) : [] }))
+        .map((c) => ({ ...c, concerne: !org || c.admin || c.acces.length > 0 }))
+        .sort((a, b) => Number(b.concerne) - Number(a.concerne) || Number(b.admin) - Number(a.admin) || a.nom.localeCompare(b.nom));
+      const concernes = comptes.filter((c) => c.concerne);
       return {
         exige_le: exigences.get(cle(org)) || null,
-        comptes: liste.map((p) => ({ user_id: p.user_id, nom: p.nom || p.email, admin: !!p.super_admin, plateforme: !!p.plateforme, actif: de(p.user_id).appareils.length > 0, moi: p.user_id === moi().user_id })).sort((a, b) => Number(b.admin) - Number(a.admin) || a.nom.localeCompare(b.nom)),
+        droits: [...DROITS_OBLIGEANTS],
+        concernes: concernes.length,
+        manquent: concernes.filter((c) => !c.actif).length,
+        comptes: comptes.filter((c) => !org || chezMoi || c.admin),
       };
     },
     async retirerPour(userId) {

@@ -29,6 +29,17 @@ export function etapePour(etat, maintenant = Date.now()) {
 // ne retire rien à personne.
 export const suspendObligation = (exigeLe, maintenant = Date.now()) => !!exigeLe && Date.parse(exigeLe) <= maintenant;
 
+// À qui s'applique l'obligation d'une organisation (migration 259) : l'administration, un rôle « tous droits », un rôle qui porte un de ces cinq
+// droits. La base décide (second_facteur_droits(), un test compare les deux listes) ; ici, de quoi le dire avant d'enregistrer un rôle, et la démonstration.
+export const DROITS_OBLIGEANTS = Object.freeze(["banque.rapprocher", "banque.regler", "banque.voir", "salaires.gerer", "salaires.voir"]);
+export const accesObligeants = (roles, droits) => [...new Set(roles.filter(Boolean).flatMap((r) => [...(r.tous_droits ? ["tous_droits"] : []), ...(r.permissions || []).filter((c) => droits.includes(c))]))].sort();
+// Les raisons à montrer, une par domaine. « Tous les droits » dit déjà le reste.
+export const raisonsAcces = (acces) => (acces || []).includes("tous_droits") ? [N_("Tous les droits")] : [[/^salaires\./, N_("Salaires")], [/^banque\./, N_("Banque")]].filter(([m]) => (acces || []).some((c) => m.test(c))).map(([, t]) => t);
+// Un compte est-il concerné ? La base d'avant la 259 ne le dit pas : seule l'administration l'était.
+export const estConcerne = (c, org) => (c.concerne === undefined ? !!(org ? c.admin : c.plateforme) : c.concerne);
+// Les personnes sans second facteur qu'un changement de rôle ferait entrer dans l'obligation. `apres(id)` : les rôles qu'elles auraient.
+export const aPrevenir = (equipe, ids, apres) => (equipe && equipe.exige_le && equipe.droits ? equipe.comptes.filter((c) => ids.includes(c.user_id) && !c.actif && !c.admin && accesObligeants(apres(c.user_id), equipe.droits).length) : []);
+
 export const ERREURS = {
   code_faux: N_("Ce code n'est pas le bon. Prenez celui qui s'affiche maintenant dans l'application et vérifiez que l'heure de votre téléphone est automatique."),
   secours_faux: N_("Ce code de secours n'est pas valable, ou il a déjà servi."),
