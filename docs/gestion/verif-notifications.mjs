@@ -11,7 +11,7 @@ import { PGlite } from "@electric-sql/pglite";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -42,6 +42,9 @@ const migrations = migrationsDuDepot();
 ok(migrations.includes(M177) && migrations.indexOf(M178) === migrations.indexOf(M177) + 1, "les migrations 177 puis 178 passent avec les autres, dans l'ordre des numéros, sur une base vide");
 for (const f of avecRejeu(migrations, "migration-177-notifications.sql", "migration-178-preferences-notifications.sql")) await db.exec(lire(f));
 ok(true, "les migrations 177 et 178 se rejouent sans erreur");
+// La reprise de la 178 sur des réglages changés depuis : la 178, puis toutes les suivantes dans l'ordre (la 242 remplace
+// notification_canal_actif). La garde d'ordre du chargeur vérifie que la base est bien revenue à son état d'aujourd'hui avant la suite.
+const rejouer178 = async () => { for (const f of [M178, ...autour(migrations, M178).apres]) await db.exec(lire(f)); };
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const tous = async (sql, p = []) => (await db.query(sql, p)).rows;
@@ -240,7 +243,7 @@ for (const t of ["assistant.reponse_terminee", "tache.due", "quota.seuil", "paie
 ok((await canal(u.adminA, A, ent.secret, "quota.seuil", "email")) === false && (await canal(u.adminA, A, ent.secret, "whatsapp.message_recu", "centre")) === true, "aucun courriel ; le centre reçoit tout");
 const nReprise = (await un("select count(*)::int n from preferences_notifications where organisation_id = $1", [A])).n;
 await db.query("update preferences_notifications set actif = true where organisation_id = $1 and categorie = 'tache'", [A]);
-await db.exec(lire(M178));
+await rejouer178();
 ok((await un("select count(*)::int n from preferences_notifications where organisation_id = $1", [A])).n === nReprise && nReprise === 8, "rejouée : toujours 8 lignes");
 ok((await canal(u.adminA, A, ent.secret, "tache.due", "push")) === true, "rejouée : un réglage changé depuis n'est pas écrasé");
 await db.query("update preferences_notifications set actif = false where organisation_id = $1 and categorie = 'tache'", [A]);
@@ -386,10 +389,10 @@ await db.query("delete from preferences_notifications where portee = 'personne' 
 // R382-06 : rappel_h1 coupé dans le profil
 await db.query("update profils set rappel_h1 = false where user_id = $1", [u.emp2A]);
 await changerOrg(u.emp2A, A);
-await db.exec(lire(M178));
+await rejouer178();
 ok((await canal(u.emp2A, A, ent.secret, "rappel.h1", "push")) === false && (await canal(u.emp2A, A, ent.secret, "rappel.depart_demain", "push")) === false && (await canal(u.emp2A, A, ent.secret, "rappel.veille", "push")) === true, "R382-06 : « Rappel 1 h avant » coupé dans le profil devient la préférence (une heure avant, départ de demain)");
 ok((await canal(u.adminA, A, ent.secret, "rappel.h1", "push")) === true, "R382-06 : les autres gardent le rappel une heure avant");
-await db.exec(lire(M178));
+await rejouer178();
 ok((await un("select count(*)::int n from preferences_notifications where portee_id = $1", [u.emp2A])).n === 2, "R382-06 : rejouée, toujours deux lignes");
 await db.query("delete from preferences_notifications where portee_id = $1", [u.emp2A]);
 await db.query("update profils set rappel_h1 = true where user_id = $1", [u.emp2A]);
@@ -504,6 +507,7 @@ ok(r.rows[0].n === 4 && (await un("select count(*)::int n from notifications")).
 ok((await un("select count(*)::int n from notifications_envois e where not exists (select 1 from notifications n where n.id = e.notification_id)")).n === 0, "aucun envoi orphelin");
 
 console.log("== Retours arrière puis rejeu ==");
+horsEtatFinal("retours 178 puis 177, puis rejeu des deux", 8);
 await db.exec(lire("retour-178-preferences-notifications.sql"));
 ok((await un("select to_regclass('preferences_notifications') t")).t === null, "retour-178 : la table des préférences est retirée");
 ok((await canal(u.adminA, A, ent.secret, "whatsapp.conversation_attribuee", "push")) === true, "retour-178 : notifier() revient aux défauts du catalogue");

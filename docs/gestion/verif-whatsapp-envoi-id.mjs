@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-envoi-id.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -76,6 +76,7 @@ try { await db.query("select whatsapp_ranger_envoi($1, $2, $3::jsonb, $4::uuid)"
 await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);");
 ok(refuse && /permission|denied/i.test(refuse), "une session ordinaire ne peut pas appeler whatsapp_ranger_envoi");
 
+horsEtatFinal("retour arrière et rejeu de la migration 135", 1);
 await db.exec(lire("retour-135-whatsapp-envoi-id.sql"));
 const col = await un("select count(*)::int n from information_schema.columns where table_name = 'whatsapp_messages' and column_name = 'envoi_id'");
 const fn = await un("select count(*)::int n from pg_proc where proname = 'whatsapp_ranger_envoi'");

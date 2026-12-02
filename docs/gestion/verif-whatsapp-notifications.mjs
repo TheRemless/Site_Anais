@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-notifications.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -91,6 +91,7 @@ const corps = (f) => { const t = lire(f); const i = t.indexOf("create or replace
 const sans = corps("migration-147-whatsapp-notifications.sql").split("\n").filter((l) => !/notifications_evenements|R371-06/.test(l)).join("\n");
 ok(sans === corps("migration-64-whatsapp-fiabilite.sql"), "purger_whatsapp de la 147 = celle de la 64 plus la purge des événements");
 ok(corps("retour-147-whatsapp-notifications.sql") === corps("migration-64-whatsapp-fiabilite.sql"), "le retour remet purger_whatsapp de la 64");
+horsEtatFinal("retour arrière et rejeu de la migration 147", 3);
 await db.exec(lire("retour-147-whatsapp-notifications.sql"));
 let apresRetour = null;
 try { await db.query("select * from purger_whatsapp($1)", [ORG]); } catch (x) { apresRetour = x.message; }

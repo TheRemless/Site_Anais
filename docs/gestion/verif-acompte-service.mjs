@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-acompte-service.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -187,6 +187,7 @@ const ligneDe = async (id) => (await brown()).find((x) => x.id === id);
   rs = await resumeDe(dos);
   ok(Number(part(rs, aller).verse) === 1200 && Number(rs.a_rembourser) === 0, "dossier rétabli : les parts reviennent");
 }
+horsEtatFinal("retour arrière et rejeu de la migration 131", 3);
 {
   // Trop-perçu sans service sur place : visible tout de suite après la migration (requête de recalcul ciblée).
   const cl = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Trop', 'Percu') returning id", [ent.taxi])).id;

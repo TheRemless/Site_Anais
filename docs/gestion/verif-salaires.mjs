@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-salaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour, retoursApres } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -279,6 +279,7 @@ await db.query("update reglages set valeur = $2 where entite_id = $1", [ent.ztp,
 // retour-213 : « À jouer AVANT les retours 212, 211 et 206 à 200 » ; retour-216 remet une fonction de la 213, donc avant elle).
 const RETOURS = retoursApres(migrations, MIGS.at(-1));
 ok(APRES.every((m) => RETOURS.includes(m.replace("migration-", "retour-"))), "les retours de la 216 et de la 213 sont dans la liste");
+horsEtatFinal("retours des migrations suivantes, puis de la 212 et de la 211, avec leurs refus", 5);
 for (const f of RETOURS) await db.exec(lire(f));
 // R406-01 : le retour 211 refuse tant que la 212 est en place (ses fonctions resteraient, exécutables).
 let avant212 = null;

@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-notes.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -89,6 +89,7 @@ const org2 = (await un("insert into organisations (nom) values ('Autre agence') 
 r = await essaie(u.a, "insert into whatsapp_notes (organisation_id, conversation_id, texte) values ($1, $2, 'mauvaise organisation')", [org2, CONV]);
 ok(!r.ok, "une note ne se range pas dans une autre organisation que celle de sa conversation");
 
+horsEtatFinal("retour arrière et rejeu de la migration 139", 1);
 await db.exec(lire("retour-139-whatsapp-notes.sql"));
 const t = await un("select count(*)::int n from information_schema.tables where table_name = 'whatsapp_notes'");
 ok(t.n === 0, "retour en arrière : table retirée");

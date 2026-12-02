@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-nom.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -177,6 +177,7 @@ await ranger("+447700900311", "Thomas again", "Hello?");
 ok((await conv(tom)).nom === "Tom Baker", "après le rejeu, le nom manuel est toujours protégé");
 
 // ---- Retour en arrière --------------------------------------------------------------------------------------------------------------
+horsEtatFinal("retour arrière et rejeu de la migration 70", 6);
 await db.exec(lire("retour-70-whatsapp-nom.sql"));
 ok(!(await un("select 1 x from information_schema.columns where table_name = 'whatsapp_conversations' and column_name = 'nom_source'")), "retour : la colonne nom_source est partie");
 ok((await un("select nom from whatsapp_conversations where id = $1", [tom])).nom === "Tom Baker", "retour : le nom saisi reste dans « nom »");

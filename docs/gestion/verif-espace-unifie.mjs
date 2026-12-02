@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-espace-unifie.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -197,6 +197,7 @@ const s2 = (await un("insert into entites (slug, nom, organisation_id) values ('
 const t2 = (await un("insert into entites (slug, nom, organisation_id) values ('taxi', 'Autre Taxi', $1) returning id", [org2])).id;
 await db.query("insert into partages_clients (source_id, cible_id, organisation_id) values ($1, $2, $3), ($2, $1, $3)", [s2, t2, org2]);
 // 5. Retour en arrière.
+horsEtatFinal("retour arrière et rejeu de la migration 63", 2);
 await db.exec(lire("retour-63-espace-unifie.sql"));
 const apres = (await db.query("select s.slug || '>' || c.slug p from partages_clients x join entites s on s.id = x.source_id join entites c on c.id = x.cible_id order by 1")).rows.map((r) => r.p);
 ok(apres.join() === "secret>taxi,taxi>secret,ztp>secret,ztp>taxi" && (await un("select count(*)::int n from partages_clients where organisation_id = $1", [ORG])).n === 2, "le retour en arrière remet le partage d'avant chez Zwald et ne touche pas une autre organisation");

@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-corriger-commission.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -200,6 +200,7 @@ r = await corriger("autre", R.secret, { entite: ent.secret, commission: 250, pri
 ok(!r.ok && code(r) === "documents" && Number((await resa(R.secret)).montant_vente) === 1500, "sans le droit des factures : la facture ne suit pas, rien n'est écrit");
 
 // ---- Rejouée, puis retour en arrière ---------------------------------------------------------------------------------------------------
+horsEtatFinal("retour arrière et rejeu de la migration 119", 5);
 await db.exec(lire(MIG));
 ok(Number((await com(R.taxi)).commission_prevue) === 500, "la migration se rejoue sans rien changer");
 await db.exec(lire("retour-119-corriger-commission.sql"));

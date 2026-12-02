@@ -138,3 +138,60 @@ test("garde à l'exécution (R420-02) : un contrôle qui ne lit pas toutes les m
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// Garde d'ordre (02.12.2026) : une base où une migration est défaite ne se vérifie pas, hors d'une section déclarée. PGlite est remplacé par une
+// base factice qui garde, pour chaque fonction, la dernière définition jouée : de quoi voir une ancienne migration défaire une plus récente.
+test("garde d'ordre : une vérification après un retour ou un rejeu qui défait une migration fait échouer le contrôle", () => {
+  const { spawnSync } = require("node:child_process");
+  const tmp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "verif-ordre-"));
+  try {
+    fs.copyFileSync(path.join(DOSSIER, CHARGEUR), path.join(tmp, CHARGEUR));
+    const paquet = path.join(tmp, "node_modules", "@electric-sql", "pglite");
+    fs.mkdirSync(path.join(paquet, "dist"), { recursive: true });
+    fs.writeFileSync(path.join(paquet, "package.json"), '{"name":"@electric-sql/pglite","type":"module","exports":{".":"./dist/index.js"}}');
+    fs.writeFileSync(path.join(paquet, "dist", "index.js"), `export class PGlite {
+      f = {};
+      async exec(sql) { for (const [, k, v] of sql.matchAll(/^pose (\\w+) (\\w+)$/gm)) this.f[k] = v; for (const [, k] of sql.matchAll(/^retire (\\w+)$/gm)) delete this.f[k]; }
+      async query(sql) { return { rows: /from pg_proc/.test(sql) ? Object.entries(this.f).map(([k, d]) => ({ k, d, a: "", t: false })) : [] }; }
+    }\n`);
+    const fichiers = { "migration-17-a.sql": "pose peut v17", "migration-18-b.sql": "pose autre v18", "migration-19-c.sql": "pose peut v19", "retour-19-c.sql": "pose peut v17", "retour-18-b.sql": "retire autre" };
+    for (const [n, t] of Object.entries(fichiers)) fs.writeFileSync(path.join(tmp, n), `-- ${n}\n${t}`);
+    const lancer = (corps) => {
+      fs.writeFileSync(path.join(tmp, "verif-essai.mjs"), `import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+import { migrations, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
+const lire = (f) => fs.readFileSync(process.env.GESTION_SQL + f, "utf8");
+const ok = (c, m) => console.log(c ? "  ok:" : "  ECHEC:", m);
+const db = new PGlite();
+const jouer = async (l) => { for (const f of l) await db.exec(lire(f)); };
+const essai = async (m) => { await db.query("select 1"); ok(true, m); };
+${corps}
+process.exit(0);
+`);
+      const r = spawnSync(process.execPath, ["verif-essai.mjs"], { cwd: tmp, env: { ...process.env, GESTION_SQL: tmp + path.sep, GARDE_DETAIL: "" }, encoding: "utf8" });
+      return { code: r.status, dit: r.stdout + r.stderr };
+    };
+    const tout = "await jouer(migrations());\n";
+    let r = lancer(tout + 'await essai("base d\'aujourd\'hui");');
+    assert.equal(r.code, 0, r.dit);
+    r = lancer('await jouer(avecRejeu(migrations(), "migration-17-a.sql"));\nawait essai("rejeu à sa place");');
+    assert.equal(r.code, 0, "rejouée à sa place : passe\n" + r.dit);
+    r = lancer(tout + 'await jouer(["migration-18-b.sql"]);\nawait essai("rejeu sans effet");');
+    assert.equal(r.code, 0, "un rejeu qui ne défait rien passe\n" + r.dit);
+    r = lancer(tout + 'await jouer(["migration-17-a.sql"]);\nawait essai("le défaut des cinq contrôles");');
+    assert.equal(r.code, 1, "rejeu qui défait une migration plus récente : échoue");
+    assert.match(r.dit, /garde d'ordre, verif-essai\.mjs : 1 vérification\(s\).*« le défaut des cinq contrôles » \(migration-17-a\.sql, ligne \d+\)/);
+    r = lancer(tout + 'await jouer(["retour-19-c.sql"]);\nawait essai("après un retour");');
+    assert.equal(r.code, 1, "retour : échoue");
+    r = lancer(tout + 'await jouer(["retour-19-c.sql", "migration-19-c.sql"]);\nawait essai("remise en état");');
+    assert.equal(r.code, 0, "retour puis migration, base redevenue la même : passe\n" + r.dit);
+    r = lancer(tout + 'await jouer(["migration-17-a.sql"]);\nawait db.exec("-- create\\npose peut v19");\nawait essai("remise à la main");');
+    assert.equal(r.code, 0, "définition reposée par le contrôle : la base est regardée de nouveau\n" + r.dit);
+    const section = (n) => tout + `horsEtatFinal("retour de la 19, essayé ici", ${n});\nawait jouer(["retour-19-c.sql"]);\nawait essai("retour");\nawait essai("retour encore");`;
+    assert.equal(lancer(section(2)).code, 0, "section déclarée au bon nombre : passe");
+    for (const n of [1, 3]) { r = lancer(section(n)); assert.equal(r.code, 1, `section déclarée à ${n} pour 2 : échoue`); assert.match(r.dit, new RegExp(`${n} vérification\\(s\\) déclarée\\(s\\) sur une base défaite, 2 faite\\(s\\)`)); }
+    assert.equal(lancer(tout + 'horsEtatFinal("retour", 1);').code, 1, "une section sans vraie raison est refusée");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

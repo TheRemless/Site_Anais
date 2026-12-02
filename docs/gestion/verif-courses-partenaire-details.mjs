@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-courses-partenaire-details.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -185,6 +185,7 @@ ok(!Object.keys(c).some((k) => /net|note|marge/.test(k)), "aucune colonne de net
 // ---- Se rejoue, retour en arrière ----------------------------------------------------------------------------------------------------------
 // Migration 118 (sièges par type) : rejouer la 116 rend l'ancienne liste, la 118 se relance ensuite (comme elle le dit).
 ok(rows.some((x) => (x.details || {}).sieges_bebe === 1), "118 : les sièges bébé sortent pour le chauffeur");
+horsEtatFinal("rejeux et retours de la 118 puis de la 116", 7);
 await db.exec(lire(MIG));
 ok(rows.length && (await brown()).every((x) => !("sieges_bebe" in (x.details || {}))), "116 rejouée seule : l'ancienne liste, sans les sièges bébé");
 await db.exec(lire("migration-118-sieges-par-type.sql"));

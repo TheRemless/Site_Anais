@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-etapes.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -132,6 +132,7 @@ ok((await conv(tom)).etape_manuelle === null, "… aucun choix posé");
 // ---- Se rejoue sans effet -----------------------------------------------------------------------------------------------------------
 const photo = async () => JSON.stringify((await db.query("select id, avancee, etape_manuelle, updated_at from whatsapp_conversations order by id")).rows);
 const p1 = await photo();
+horsEtatFinal("retour arrière et rejeu de la migration 105", 6);
 await db.exec(lire("migration-105-whatsapp-etapes.sql"));
 ok((await photo()) === p1, "la migration 105 se rejoue sans effet (aucune ligne touchée)");
 
