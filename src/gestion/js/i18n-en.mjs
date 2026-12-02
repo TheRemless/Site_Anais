@@ -1050,7 +1050,6 @@ export const EN = {
   "ce partenaire": "this partner",
   "Ce que fait ce partenaire, en une ligne": "What this partner does, in one line",
   "Ce que le partenaire facture.": "What the partner charges.",
-  "Ce que les partenaires vont facturer, par mois du service, d'après les réservations. À rapprocher de leurs factures.": "What the partners will charge, by month of service, based on the reservations. To check against their invoices.",
   "Les services confirmés de vos dossiers, jour par jour.": "The confirmed services of your files, day by day.",
   "{n} réservation créée.": "{n} booking created.",
   "{n} réservations créées.": "{n} bookings created.",
@@ -1568,8 +1567,6 @@ export const EN = {
   "Marquer comme annulé": "Mark as cancelled",
   "Marquer comme envoyé": "Mark as sent",
   "Marquer comme envoyée": "Mark as sent",
-  "Marquer payé": "Mark as paid",
-  "Marquer payé {montant} à {partenaire} pour {mois} ({reservations}) ?": "Mark {montant} as paid to {partenaire} for {mois} ({reservations})?",
   "masqué": "hidden",
   "Masqué": "Hidden",
   "Meilleur mois : {mois} {annee}, {montant}.": "Best month: {mois} {annee}, {montant}.",
@@ -1702,7 +1699,6 @@ export const EN = {
   "Paiement enregistré.": "Payment recorded.",
   "Paiement et banque": "Payment and bank",
   "Paiement et coordonnées bancaires": "Payment and bank details",
-  "Paiement noté.": "Payment noted.",
   "paiements": "payments",
   "Paiements": "Payments",
   "Paiements reçus": "Payments received",
@@ -1862,7 +1858,6 @@ export const EN = {
   "Rien à afficher pour ces filtres.": "Nothing to show for these filters.",
   "Rien à annuler.": "Nothing to undo.",
   "Rien à faire": "Nothing to do",
-  "Rien à marquer : tout est déjà payé ou sans net.": "Nothing to mark: everything is already paid or has no net price.",
   "Rien à rétablir.": "Nothing to redo.",
   "Rien en attente. Les acomptes en retard, devis à relancer et soldes avant départ s'afficheront ici.": "Nothing pending. Late deposits, quotes to follow up and balances before departure will appear here.",
   "Rien en attente. Les points à clarifier avec le partenaire s'ajoutent ici comme des tâches.": "Nothing pending. Points to clarify with the partner are added here as tasks.",
@@ -2083,7 +2078,6 @@ export const EN = {
   "Virement bancaire": "Bank transfer",
   "Visible seulement avec le droit « prix nets ». Ne figure jamais sur un document client.": "Only visible with the \"net prices\" right. Never appears on a client document.",
   "Visibles seulement ici, jamais sur les documents": "Only visible here, never on the documents",
-  "Voir": "View",
   "Voir le journal d'activité": "View the activity log",
   "Voir le tableau analytique": "View the analytics",
   "Voir les {n} tâches": "See the {n} tasks",
@@ -4795,3 +4789,4 @@ import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
 import { EN_THAI } from "./i18n-en-thai.mjs"; for (const [k, v] of Object.entries(EN_THAI)) if (!(k in EN)) EN[k] = v; // écrans thaïs dans la langue du compte (lot L16)
+import { EN_PAIEMENTS_PARTENAIRE } from "./i18n-en-paiements-partenaire.mjs"; for (const [k, v] of Object.entries(EN_PAIEMENTS_PARTENAIRE)) if (!(k in EN)) EN[k] = v; // payer les partenaires (migration 236)

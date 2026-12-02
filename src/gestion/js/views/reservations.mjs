@@ -1,4 +1,6 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
+import { viderPaiementCorrige } from "../paiements-partenaire-calc.mjs";
+import { messageRefus } from "./paiement-partenaire.mjs";
 import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
@@ -356,7 +358,7 @@ async function supprimerReservation(r) {
     await synchroniserDatesDossier(r.dossier_id);
     return true;
   } catch (err) {
-    toast(tr("Suppression impossible : {message}", { message: err.message }), true);
+    toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
     return false;
   }
 }
@@ -777,6 +779,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           // Ce que la base vient de recalculer n'est pas réécrit par le champ vidé (ou rempli d'après la règle) du formulaire.
           if (serviceChange && !netTape) delete netsChanges.net_prevu;
           if (serviceChange && !commissionTapee) delete netsChanges.commission_prevue;
+          // Net payé ou date corrigés ici : le moyen, la référence, le lot et les versements notés par la fenêtre de paiement (migration 236)
+          // ne valent plus. Seulement si la ligne en porte : rien de plus ne s'écrit sinon.
+          if (n && (n.paye_moyen || n.paye_note || n.paye_lot || n.paye_versements)) Object.assign(netsChanges, viderPaiementCorrige(netsChanges));
           if (Object.keys(netsChanges).length) await enregistrerLie("reservations_nets", "reservation_id", res.id, netsChanges);
           if (r.id && (dateChangee || annulee)) await synchroniserDatesDossier(r.dossier_id);
           toast(ecartRestant && ecartRestant.length ? `${tr("Réservation enregistrée.")} ${tr("La facture garde l'ancienne valeur, à corriger dans la facture :")} ${ecartRestant.join(" ; ")}` : tr("Réservation enregistrée."));
@@ -785,7 +790,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           apres(res);
         } catch (err) {
           if (nouvelEssaiNets) await enregistrerLie("reservations_nets", "reservation_id", r.id, nouvelEssaiNets).catch(() => {});
-          toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+          toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
         }
       },
     },

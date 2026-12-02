@@ -409,6 +409,7 @@ const JOUR_ORG = {
   paie_emettre: "migration 212 : bornes de la date de paiement et de la période, jour d'émission",
   paie_annuler: "migration 212 : jour d'annulation imprimé, plus l'horodatage",
   envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
+  nets_payer: "migration 236 : borne « dans le futur » de la date d'un paiement au partenaire",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
 };
 const INSTANT_RAISONS = {

@@ -1,8 +1,12 @@
 // Dû aux partenaires : par partenaire et par mois, net prévu, net payé, reste et marge. Réservé au droit « prix nets ».
-import { etat, peut, naviguer, nomPartenaire, netReservation, enregistrerLie, dossiersAnnules } from "../etat.mjs";
-import { h, confirmer, toast } from "../ui.mjs";
-import { aujourdhui } from "../calc.mjs";
+// Depuis le 01.12.2026 (migration 236) : le détail par client de chaque ligne, un paiement enregistré avec sa date, son moyen et sa référence,
+// et la liste des paiements faits, à pointer contre le relevé bancaire (recherche par montant, client, partenaire ou référence).
+import { etat, peut, naviguer, nomPartenaire, netReservation, dossiersAnnules } from "../etat.mjs";
+import { h, champ, modal, toast } from "../ui.mjs";
+import { formatDate } from "../calc.mjs";
 import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
+import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer } from "../paiements-partenaire-calc.mjs";
+import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -12,29 +16,103 @@ export function vueDu() {
   const lignes = duParPartenaire(etat.db.reservations, netReservation, dossiersAnnules());
   const rafraichir = () => naviguer(location.hash);
   const ecrit = peut("dossiers.ecrire");
-  const total = lignes.reduce((s, l) => ({ net_prevu: s.net_prevu + l.net_prevu, net_paye: s.net_paye + l.net_paye, reste: s.reste + l.reste, vente: s.vente + l.vente, venteAvecNet: s.venteAvecNet + l.venteAvecNet }), { net_prevu: 0, net_paye: 0, reste: 0, vente: 0, venteAvecNet: 0 });
-  const payer = async (g) => {
-    const a = g.reservations.filter((r) => { const n = netReservation(r); return n && n.net_prevu != null && (n.net_paye == null || Number(n.net_paye) < Number(n.net_prevu)); });
-    if (!a.length) return toast(tr("Rien à marquer : tout est déjà payé ou sans net."));
-    if (!(await confirmer(tr("Marquer payé {montant} à {partenaire} pour {mois} ({reservations}) ?", { montant: prix(g.reste), partenaire: nomPartenaire(g.partenaire_id) || tr("ce partenaire"), mois: nomMoisCourt(g.mois), reservations: pluriel(a.length, N_("réservation"), N_("réservations")) }), tr("Marquer payé")))) return;
-    for (const r of a) {
-      const n = netReservation(r);
-      await enregistrerLie("reservations_nets", "reservation_id", r.id, { net_prevu: n.net_prevu, net_paye: n.net_prevu, paye_le: aujourdhui() });
-    }
-    toast(tr("Paiement noté."));
-    rafraichir();
+  const total = lignes.reduce((s, l) => ({ net_prevu: s.net_prevu + l.net_prevu, net_paye: s.net_paye + l.net_paye, reste: s.reste + l.reste, trop: s.trop + (l.trop || 0), payeSansNet: s.payeSansNet + (l.payeSansNet || 0), vente: s.vente + l.vente, venteAvecNet: s.venteAvecNet + l.venteAvecNet }), { net_prevu: 0, net_paye: 0, reste: 0, trop: 0, payeSansNet: 0, vente: 0, venteAvecNet: 0 });
+  const arrondir = (x) => Math.round(x * 100) / 100;
+  // Le détail d'une ligne : chaque service avec son client, ce qui est payé et ce qui reste. Les services à payer sont cochés ;
+  // « Payer la sélection » ouvre la fenêtre du paiement (date, moyen, référence) pour ceux qui restent cochés.
+  const detail = (g) => {
+    const lignes = detailDu(g.reservations, netReservation);
+    const coches = new Set(lignes.filter((l) => l.reste > 0).map((l) => l.reservation.id));
+    const choisies = () => lignes.filter((l) => coches.has(l.reservation.id));
+    const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); fermer(); ouvrirPaiementPartenaire(a, { apres: rafraichir }); } });
+    const majBouton = () => {
+      const a = choisies();
+      bouton.textContent = a.length ? tr("Payer la sélection ({montant})", { montant: prix(totalAPayer(a)) }) : tr("Payer la sélection");
+      bouton.disabled = !a.length;
+    };
+    majBouton();
+    const fermer = modal(
+      tr("{partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }),
+      h(
+        "div",
+        { class: "modal-corps" },
+        h(
+          "ul",
+          { class: "pp-lignes pp-detail" },
+          lignes.map((l) => {
+            const r = l.reservation;
+            const id = `du-coche-${r.id}`;
+            const client = clientDuService(r) || tr("Client inconnu");
+            const payable = ecrit && l.reste > 0;
+            const contenu = [
+              payable ? h("input", { type: "checkbox", id, checked: true, onchange: (e) => { e.target.checked ? coches.add(r.id) : coches.delete(r.id); majBouton(); } }) : h("span", { class: "pp-sans-coche" }),
+              h(
+                "div",
+                { class: "pp-quoi" },
+                h("strong", null, h("a", { href: `#/dossier/${r.dossier_id}`, onclick: () => fermer() }, client), etiquetteAPayer(l)),
+                h("span", null, [refDuService(r), r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle].filter(Boolean).join(" · ")),
+                detailPaiements(l)
+              ),
+              montantLigne(l),
+            ];
+            // Relecture R404-09 : la ligne entière coche la case (cible de 44 px au moins), l'étiquette de la case est le texte de la ligne.
+            return h("li", { class: `pp-ligne ${l.etat}` }, payable ? h("label", { class: "pp-choix", for: id }, contenu) : contenu);
+          })
+        ),
+        h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Fermer")), ecrit && g.reste > 0 ? bouton : null)
+      ),
+      { large: true, protege: false }
+    );
   };
+  // Les paiements faits : ce qui est sorti du compte, le plus récent d'abord. La recherche et les dates redessinent la liste sans recharger l'écran.
+  const faits = paiementsFaits(etat.db.reservations, netReservation, dossiersAnnules());
+  const clientsDe = (p) => [...new Set(p.lignes.map((l) => clientDuService(l.reservation)).filter(Boolean))];
+  // Un dossier une seule fois, même s'il a plusieurs services dans le paiement.
+  const dossiersDe = (p) => [...new Map(p.lignes.map((l) => [l.reservation.dossier_id, l.reservation])).values()];
+  const texteDe = (p) => [nomPartenaire(p.partenaire_id), ...clientsDe(p), ...p.lignes.map((l) => `${refDuService(l.reservation)} ${l.reservation.libelle}`), p.note, nomMoyenPaiement(p.moyen), p.date ? formatDate(p.date) : ""].join(" ");
+  const recherche = h("input", { id: "du-recherche", type: "search", placeholder: tr("Montant, client, partenaire, référence"), oninput: () => majFaits() });
+  const dateDu = h("input", { id: "du-du", type: "date", onchange: () => majFaits() });
+  const dateAu = h("input", { id: "du-au", type: "date", onchange: () => majFaits() });
+  const zoneFaits = h("div", { class: "du-faits", "aria-live": "polite" });
+  const majFaits = () => {
+    const liste = chercherPaiements(paiementsDansPeriode(faits, dateDu.value, dateAu.value), recherche.value, texteDe);
+    const somme = liste.reduce((s, p) => s + p.montant, 0);
+    zoneFaits.replaceChildren(
+      h("p", { class: "aide" }, liste.length ? tr("{paiements}, {montant} au total.", { paiements: pluriel(liste.length, N_("paiement"), N_("paiements")), montant: prix(Math.round(somme * 100) / 100) }) : tr("Aucun paiement ne correspond.")),
+      liste.length
+        ? listeAdaptative({
+            items: liste,
+            colonnes: [
+              { cle: "date", titre: tr("Date"), rendu: (p) => (p.date ? formatDate(p.date) : tr("Sans date")), tri: (p) => p.date || "", mobile: "sous" },
+              { cle: "partenaire", titre: tr("Partenaire"), rendu: (p) => nomPartenaire(p.partenaire_id) || tr("Sans partenaire"), tri: (p) => (nomPartenaire(p.partenaire_id) || "").toLowerCase(), mobile: "titre" },
+              { cle: "clients", titre: tr("Clients"), rendu: (p) => [dossiersDe(p).map((r, i) => [i ? ", " : "", h("a", { href: `#/dossier/${r.dossier_id}` }, clientDuService(r) || refDuService(r) || tr("Dossier"))]), p.aRevoir ? h("span", { class: "tag alerte" }, tr("service annulé ou passé sur place")) : null], rendu_mobile: (p) => clientsDe(p).join(", "), mobile: "sous" },
+              { cle: "moyen", titre: tr("Moyen"), rendu: (p) => nomMoyenPaiement(p.moyen), mobile: "sous" },
+              { cle: "note", titre: tr("Référence"), rendu: (p) => p.note, mobile: "pied" },
+              { cle: "montant", titre: tr("Montant"), num: true, tri: (p) => p.montant, rendu: (p) => h("strong", null, prix(p.montant)), mobile: "droite" },
+            ],
+            actions: (p) => (ecrit ? h("span", { class: "carte-actions" }, h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement de {montant} à {partenaire}", { montant: prix(p.montant), partenaire: nomPartenaire(p.partenaire_id) || tr("ce partenaire") }), onclick: () => annulerPaiementPartenaire(p.lignes, { apres: rafraichir, lot: p.lot }) }, tr("Annuler le paiement"))) : null),
+            tri: { cle: "date", decroissant: true },
+          }).noeud
+        : null
+    );
+  };
+  majFaits();
   const nom = (g) => nomPartenaire(g.partenaire_id) || tr("Sans partenaire");
   const lien = (g) => `#/reservations?periode=toutes&partenaire=${g.partenaire_id || ""}`;
   return h(
     "div",
     { "data-titre": tr("Dû aux partenaires"), "data-large": true },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Dû aux partenaires")), h("p", { class: "sous" }, tr("Ce que les partenaires vont facturer, par mois du service, d'après les réservations. À rapprocher de leurs factures.")))),
+    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Dû aux partenaires")), h("p", { class: "sous" }, tr("Ce qu'on doit à chaque partenaire, par mois du service, pour les services réglés chez nous. Le détail donne les clients."))), faits.length ? h("a", { class: "bouton secondaire", href: "#du-paiements", onclick: (e) => { e.preventDefault(); const c = document.getElementById("du-paiements"); c.scrollIntoView({ behavior: "smooth", block: "start" }); recherche.focus({ preventScroll: true }); } }, tr("Paiements faits")) : null),
     h(
       "div",
       { class: "chiffres compacts" },
       [[tr("Net prévu"), prix(total.net_prevu)], [tr("Déjà payé"), prix(total.net_paye)], [tr("Reste à payer"), prix(total.reste)], [tr("Marge sur les ventes"), prix(total.venteAvecNet - total.net_prevu)]].map(([l, v]) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, l), h("p", { class: "chiffre-valeur" }, v)))
     ),
+    // Relecture R404-03 : le reste se compte service par service. Ce qui a été payé en trop, ou sans net prévu, ne réduit plus le reste
+    // d'un autre service : il se dit ici, et sur chaque ligne concernée.
+    total.trop || total.payeSansNet
+      ? h("p", { class: "aide du-trop-total", role: "note" }, texteTrop(arrondir(total.trop), arrondir(total.payeSansNet)), ". ", tr("Ces montants ne réduisent pas le reste à payer des autres services : ouvrez le détail de la ligne pour les voir."))
+      : null,
     !lignes.length
       ? vide(tr("Aucune réservation"), tr("Le dû se calcule d'après les réservations et leur net prévu. Les services payés sur place n'y figurent pas : leurs commissions sont dans « À encaisser »."))
       : listeAdaptative({
@@ -46,17 +124,28 @@ export function vueDu() {
             { cle: "vente", titre: tr("Vendu"), num: true, rendu: (g) => prix(g.vente), mobile: false },
             { cle: "net_prevu", titre: tr("Net prévu"), num: true, rendu: (g) => prix(g.net_prevu), mobile: false },
             { cle: "net_paye", titre: tr("Payé"), num: true, rendu: (g) => prix(g.net_paye), mobile: false },
-            { cle: "reste", titre: tr("Reste"), num: true, tri: (g) => g.reste, rendu: (g) => h("strong", null, prix(g.reste)), rendu_mobile: (g) => h("span", { class: "droite-pile" }, h("strong", null, prix(g.reste)), h("span", null, tr("reste à payer"))), mobile: "droite" },
+            { cle: "reste", titre: tr("Reste"), num: true, tri: (g) => g.reste, rendu: (g) => [h("strong", null, prix(g.reste)), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet)) : null], rendu_mobile: (g) => h("span", { class: "droite-pile" }, h("strong", null, prix(g.reste)), h("span", null, tr("reste à payer")), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet)) : null), mobile: "droite" },
             { cle: "marge", titre: tr("Marge"), num: true, rendu: (g) => margeNoeud(g.venteAvecNet, g.net_prevu), mobile: "pied" },
           ],
           actions: (g) =>
             h(
               "span",
               { class: "carte-actions" },
-              h("a", { class: "bouton secondaire petit", href: lien(g) }, tr("Voir")),
-              ecrit && g.reste > 0 ? h("button", { class: "principal petit", type: "button", onclick: () => payer(g) }, tr("Marquer payé")) : null
+              // Libellé court (relecture R404-08 : « Détail et paiement » faisait déborder le tableau de 17 px à 1440) ; le nom complet, avec le
+              // partenaire et le mois, est pour le lecteur d'écran (R404-09 : cinq boutons portaient le même nom).
+              h("button", { class: g.reste > 0 ? "principal petit" : "secondaire petit", type: "button", "aria-label": ecrit && g.reste > 0 ? tr("Détail et paiement, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) : tr("Détail, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }), onclick: () => detail(g) }, ecrit && g.reste > 0 ? tr("Payer") : tr("Détail")),
+              h("a", { class: "bouton secondaire petit", href: lien(g), "aria-label": tr("Services, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) }, tr("Services"))
             ),
           tri: { cle: "mois", decroissant: true },
-        }).noeud
+        }).noeud,
+    h(
+      "section",
+      { class: "du-paiements", id: "du-paiements" },
+      h("h2", null, tr("Paiements faits aux partenaires")),
+      h("p", { class: "aide" }, tr("Ce qui est sorti du compte, par date de paiement. Pour retrouver une ligne du relevé bancaire, cherchez son montant.")),
+      faits.length
+        ? [h("div", { class: "du-filtres" }, champ(tr("Rechercher un paiement"), recherche), champ(tr("Payé du"), dateDu), champ(tr("au"), dateAu)), zoneFaits]
+        : vide(tr("Aucun paiement enregistré"), tr("Un paiement noté dans un dossier ou dans le détail d'une ligne apparaît ici."))
+    )
   );
 }

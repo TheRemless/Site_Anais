@@ -1,5 +1,7 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
+import { contexteDe, jourLocal as jourLocalDe } from "./defauts-organisation.mjs";
+import { ecrituresPaiement, ecrituresAnnulation } from "./paiements-partenaire-calc.mjs";
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { uid, completerReglages } from "./defauts.mjs";
 import { nettoyerSaisie } from "./essai-calc.mjs";
@@ -727,6 +729,17 @@ export function creer() {
   };
 
   // Journal tenu à la main, comme le fait le déclencheur de la vraie base.
+  // Écrit des valeurs dans des lignes de nets et le note au journal, comme une mise à jour en base. Rend les lignes des services demandés.
+  const ecrireNetsLocal = (ecritures, ids) => {
+    for (const { reservation_id, valeurs } of ecritures) {
+      const n = data.reservations_nets.find((x) => x.reservation_id === reservation_id);
+      const details = Object.fromEntries(Object.entries(valeurs).filter(([k, v]) => JSON.stringify(n[k] ?? null) !== JSON.stringify(v ?? null)).map(([k, v]) => [k, { avant: n[k] ?? null, apres: v ?? null }]));
+      Object.assign(n, valeurs);
+      if (Object.keys(details).length) journaliser("reservations_nets", "update", n, details);
+    }
+    if (ecritures.length) sauve();
+    return data.reservations_nets.filter((x) => ids.includes(x.reservation_id)).map((x) => structuredClone(x));
+  };
   const journaliser = (table, action, ligne, details = {}) => {
     // Les tables de nets ne passent pas par le journal, comme dans la vraie base, sauf les nets et commissions des réservations : ceux-là n'y sont lisibles
     // qu'avec le droit « nets » (migration du lot G, 17.11.2026).
@@ -888,6 +901,16 @@ export function creer() {
       else if (montant !== null) data.reservations_nets.push({ id: uid(), entite_id: r.entite_id, reservation_id: r.id, net_prevu: null, net_paye: null, paye_le: null, net_prevu_auto: null, commission_prevue_auto: null, commission_recue: null, commission_recue_le: null, ...valeurs });
       sauve();
       return montant;
+    },
+    // Payer un partenaire et annuler un paiement (migration 236), avec les règles de nets_payer et de nets_annuler_paiement
+    // (paiements-partenaire-calc.mjs) : tout est contrôlé avant la première écriture.
+    async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
+      const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null, ecartees: new Set(data.dossiers.filter((d) => d.annule).map((d) => d.id)), ajd: jourLocalDe(contexteDe((data.organisations || []).find((o) => o.id === utilisateur.organisation_id) || null)), lotAncien: uid };
+      return ecrireNetsLocal(ecrituresPaiement({ lignes, lot, date, moyen, note }, outils), lignes.map((x) => x.reservation_id));
+    },
+    async netsAnnulerPaiement(reservationIds, lot = null) {
+      const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null };
+      return ecrireNetsLocal(ecrituresAnnulation(reservationIds, lot, outils), reservationIds);
     },
     // Corriger une commission (migration 119), avec les contrôles de corriger_commission : tout est vérifié avant la première écriture.
     async corrigerCommission(args) {
