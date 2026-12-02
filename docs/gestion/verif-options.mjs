@@ -8,6 +8,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-options.mjs        (MATRICE=<fichier.md> écrit la matrice en Markdown)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -34,7 +35,7 @@ const M192 = "migration-192-option-memoire.sql";
 const R192 = "retour-192-option-memoire.sql";
 const NOTRES = [M162, M192];
 
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(NOTRES.every((m) => migrations.includes(m)), "les migrations 162 et 192 sont dans la liste");
 // Gardes greffées et leur état de référence : la mémoire (192) en a deux.
 const GARDES = ["whatsapp_peut", "whatsapp_lit_pour", "agent_ma_conversation", "agent_membre_de", "reessayer_agent_reponse", "memoire_pour_assistant", "memoire_controler"];
@@ -55,11 +56,13 @@ const verrouMemoire = async (base) => ({
   for (const f of GARDES.slice(0, 5)) ok(/option_active/.test((await neuve.query(`select pg_get_functiondef(p.oid) d from pg_proc p where p.proname = $1`, [f])).rows[0].d), `ordre des numéros : ${f} greffée`);
   await neuve.close();
 }
-// Ordre de production (29.11.2026) : toutes les autres migrations sont en ligne, la 162 puis la 192 arrivent après elles.
+// Ordre de production (29.11.2026) : toutes les autres migrations jusqu'à la 192 sont en ligne, la 162 puis la 192 arrivent après elles.
+// Les suivantes (la 200 exige la 162) passent après le retour arrière et le rejeu, plus bas : la base finit avec toutes les migrations.
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((x) => !NOTRES.includes(x))) await db.exec(lire(f));
+const SUIVANTES = migrations.slice(migrations.indexOf(M192) + 1);
+for (const f of migrations.slice(0, migrations.indexOf(M192) + 1).filter((x) => !NOTRES.includes(x))) await db.exec(lire(f));
 // Les définitions d'aujourd'hui, que les retours arrière doivent rendre à l'identique.
 const photo = async () => ({
   fonctions: Object.fromEntries(await Promise.all(GARDES.map(async (f) => [f, (await db.query(`select pg_get_functiondef(p.oid) d from pg_proc p where p.proname = $1`, [f])).rows.map((r) => r.d).join("\n")]))),
@@ -241,7 +244,7 @@ const j = await essaie("authenticated", editeur, "select option, avant, apres, p
 ok(j.ok && j.rows.length === 3 && j.rows.every((l) => l.avant === true && l.apres === false && l.par === editeur), "journal : trois lignes, qui, avant et après");
 ok(j.ok && j.rows.every((l) => l.par_nom === "editeur@test.local"), "journal : le nom de l'auteur est gardé avec la ligne (R390-12)");
 ok((await essaie("authenticated", u.Z.admin, "select count(*)::int n from options_journal")).rows[0].n === 0, "le journal ne se lit que par l'éditeur");
-await essaie("authenticated", editeur, "select regler_option_organisation($1, 'whatsapp', false)", [Z]);
+exige(await essaie("authenticated", editeur, "select regler_option_organisation($1, 'whatsapp', false)", [Z]), "ligne 247 : \"authenticated\", editeur, \"select regler_option_organisation($1, 'whatsapp', false)\", [Z]");
 ok((await un("select count(*)::int n from options_journal where organisation_id = $1", [Z])).n === 3, "un retrait sans changement n'ajoute aucune ligne");
 for (const o of ["whatsapp", "assistant", "ameliorations"]) await essaie("authenticated", editeur, "select regler_option_organisation($1, $2, true)", [Z, o]);
 ok(JSON.stringify((await un("select options from organisations where id = $1", [Z])).options) === JSON.stringify(["ameliorations", "assistant", "whatsapp"]), "réactivées, dans le même ordre");
@@ -288,7 +291,11 @@ ok((await un("select count(*)::int n from organisations where 'ameliorations' = 
 ok((await lus("authenticated", u.A0.employe, "whatsapp_conversations", "A0")) === 1, "après retour : la règle d'avant (droits seuls) rouvre WhatsApp à l'agence sans option, comme avant le lot");
 for (const [t] of TABLES) ok((await nombre(t, "Z")) === avant[t], `${t} : rien de perdu au retour`);
 for (const m of NOTRES) await db.exec(lire(m));
-ok(JSON.stringify((await un("select options from organisations where id = $1", [Z])).options) === JSON.stringify(["ameliorations", "assistant", "whatsapp"]), "migration rejouée : Zwald retrouve ses trois options");
+for (const f of SUIVANTES) await db.exec(lire(f));
+ok(SUIVANTES.length > 0 && SUIVANTES.at(-1) === migrations.at(-1), `puis les ${SUIVANTES.length} migrations suivantes, jusqu'à ${migrations.at(-1)}`);
+// La migration 200 donne l'option « banque » à l'organisation éditrice (décision de Jérémy du 01.12.2026, en-tête de la 200).
+OPT.Z.push("banque");
+ok(JSON.stringify((await un("select options from organisations where id = $1", [Z])).options) === JSON.stringify(["ameliorations", "assistant", "banque", "whatsapp"]), "migrations rejouées : Zwald retrouve ses trois options, plus « banque » (migration 200)");
 ok((await lus("authenticated", u.A0.employe, "whatsapp_conversations", "A0")) === 0, "migration rejouée : l'agence sans option est refermée");
 await passerMatrice("après retour puis migration rejouée");
 
