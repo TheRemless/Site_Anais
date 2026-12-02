@@ -3026,7 +3026,6 @@ export const EN = {
   "Location en cours, retour aujourd'hui": "Rental in progress, due back today",
   "Location en cours jusqu'au {date}": "Rental in progress until {date}",
   "Interface": "Interface",
-  "Ne voir que l'écran « Nouveau voucher », en thaï (entreprise en mode taxi)": "Only see the “New voucher” screen, in Thai (company in taxi mode)",
   "Fiduciaire": "Accountant",
   "Préparer et envoyer les factures pour la fiduciaire": "Prepare and send the invoices for the accountant",
   "Corriger les factures pour la fiduciaire : avoirs et revue du calcul": "Correct the accountant invoices: credit notes and calculation review",
@@ -4826,3 +4825,4 @@ import { EN_SALAIRES } from "./i18n-en-salaires.mjs"; for (const [k, v] of Objec
 import { EN_DOCUMENTS } from "./i18n-en-documents.mjs"; for (const [k, v] of Object.entries(EN_DOCUMENTS)) if (!(k in EN)) EN[k] = v; // documents sans Zwald (lot L7)
 import { EN_BANQUE } from "./i18n-en-banque.mjs"; for (const [k, v] of Object.entries(EN_BANQUE)) if (!(k in EN)) EN[k] = v; // module Banque (migrations 200 à 206)
 import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.entries(EN_RELEVES)) if (!(k in EN)) EN[k] = v; // relevés par partenaire (migration 207)
+import { EN_THAI } from "./i18n-en-thai.mjs"; for (const [k, v] of Object.entries(EN_THAI)) if (!(k in EN)) EN[k] = v; // écrans thaïs dans la langue du compte (lot L16)

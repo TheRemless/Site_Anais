@@ -81,19 +81,19 @@ Chaque notification est marquée envoyée **avant** l'envoi, dans la même trans
 
 ### Sa langue
 
-Les notifications suivent la langue de son compte, `profils.langue`. Son écran reste en thaï. Un compte a pu passer à « en » par un appui sur « English » à la connexion : **avant** de déployer `rappels`, lire la valeur,
+Depuis la migration 237 (lot L16), son écran **et** ses notifications suivent la langue de son compte, `profils.langue` : « th » (thaï), « en » (anglais) ou « fr » (français). La 237 a mis en « th » tous les comptes de `partenaires_acces` qui existaient. Un nouveau compte se règle à sa création :
+
+```sql
+update profils set langue = 'th' where email = 'EMAIL_DU_CHAUFFEUR';
+```
+
+Lire la langue des comptes partenaires :
 
 ```sql
 select p.email, p.langue from profils p join partenaires_acces a on a.user_id = p.user_id;
 ```
 
-et, pour un chauffeur qui lit le thaï mais dont le compte dit « en » :
-
-```sql
-update profils set langue = 'fr' where email = 'EMAIL_DE_MR_BROWN';
-```
-
-Toute valeur autre que « en » donne le thaï.
+Un compte sans langue lit le thaï, comme avant. Le chauffeur ne change pas sa langue lui-même : son écran n'a pas de sélecteur.
 
 ### Mise en route (Jérémy)
 

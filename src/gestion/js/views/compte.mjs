@@ -4,7 +4,7 @@
 import { etat, choisirLangue, roleActif } from "../etat.mjs";
 import { h, champ, modal, toast, confirmer, saisie } from "../ui.mjs";
 import { erreurMotDePasse } from "../compte-calc.mjs";
-import { tr, LANGUES, langueActive } from "../i18n.mjs";
+import { tr, LANGUES_PERSONNE, langueChoisie, enThai } from "../i18n.mjs";
 
 const reel = () => etat.store.mode === "supabase";
 
@@ -65,8 +65,9 @@ export function ouvrirCompte({ deconnecter, apresLangue } = {}) {
   const langues = h(
     "div",
     { class: "langues", role: "group", "aria-label": tr("Langue de l'outil") },
-    LANGUES.map((l) =>
-      h("button", { type: "button", lang: l.code, class: "langue", "aria-pressed": l.code === langueActive() ? "true" : "false", onclick: async () => { if (l.code === langueActive()) return; fermer(); await choisirLangue(l.code); if (apresLangue) apresLangue(); } }, l.nom)
+    // Lot L16 : le thaï se choisit aussi (écrans qui ont des textes thaïs ; les autres en anglais).
+    LANGUES_PERSONNE.map((l) =>
+      h("button", { type: "button", lang: l.code, class: "langue", "aria-pressed": l.code === langueChoisie() ? "true" : "false", onclick: async () => { if (l.code === langueChoisie()) return; fermer(); await choisirLangue(l.code); if (apresLangue) apresLangue(); } }, l.nom)
     )
   );
   fermer = modal(
@@ -78,6 +79,7 @@ export function ouvrirCompte({ deconnecter, apresLangue } = {}) {
       h("h3", null, tr("Langue de l'outil")),
       langues,
       h("p", { class: "aide" }, tr("Elle suit votre compte sur tous vos appareils. Les documents et les messages aux clients gardent leur propre langue.")),
+      enThai() ? h("p", { class: "aide" }, tr("En thaï : les écrans qui ont des textes thaïs s'affichent en thaï, tous les autres en anglais.")) : null,
       reel() ? h("h3", null, tr("Mot de passe")) : null,
       reel() ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => (fermer(), ouvrirChangerMotDePasse()) }, tr("Changer mon mot de passe"))) : null,
       reel() ? h("h3", null, tr("Appareils")) : null,

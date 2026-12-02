@@ -1,5 +1,6 @@
 // Notifications du partenaire chauffeur (Mr. Brown, VIP Taxi Lanta, migration 123), en thaï. Logique pure : la fonction « rappels » et les tests.
-// Un compte réglé en anglais (profils.langue « en ») les reçoit en anglais (languePartenaire) ; sinon en thaï.
+// La langue du compte décide (profils.langue, lot L16, migration 237) : thaï, anglais ou français, avec la règle de tous les rappels
+// (langueDesTextes de calc.js) ; un compte sans langue les reçoit en thaï, comme avant.
 // Trois notifications, sur les seules courses de partenaire_notif_courses() (la règle de son écran, partenaire_courses_de en base) :
 //   1. une course nouvelle, modifiée, annulée ou qui ne lui est plus confiée (rendue par partenaire_notifs_changements(), qui regroupe une
 //      rafale de changements) ;
@@ -9,7 +10,7 @@
 // (il est sur son écran). Aucun mot français ou anglais dans les textes thaïs : seuls les lieux restent tels qu'ils sont saisis.
 // Les dates et les personnes s'écrivent comme sur son écran (src/gestion/js/courses-partenaire-calc.mjs, que la fonction ne peut pas importer) :
 // un test vérifie que les deux écritures sont identiques.
-import { FENETRE_H1, debutService, servicesH1, rappelAvantActif, modeRappel } from "./calc.js";
+import { FENETRE_H1, debutService, servicesH1, rappelAvantActif, modeRappel, langueDesTextes } from "./calc.js";
 
 // Textes des notifications. Le français en commentaire sert à la relecture par Nani ou Mook.
 export const TH_NOTIF = {
@@ -65,21 +66,50 @@ export const EN_NOTIF = {
   h1_minutes: "Pickup in {m} min",
 };
 
-// La langue d'un compte partenaire (profils.langue) : l'anglais s'il y est réglé, sinon le thaï. Les comptes qui existent portent la langue
-// de leur organisation sans l'avoir choisie : « fr » vaut donc thaï, comme avant.
-export const languePartenaire = (profil) => (profil && profil.langue === "en" ? "en" : "th");
-const textes = (langue) => (langue === "en" ? EN_NOTIF : TH_NOTIF);
+// Les mêmes textes en français (le français des commentaires ci-dessus).
+export const FR_NOTIF = {
+  nouvelle: "Nouvelle course",
+  modifiee: "Course modifiée",
+  annulee: "Course annulée",
+  retiree: "Cette course ne vous est plus confiée",
+  sans_date: "Nouvelle date pas encore fixée",
+  sans_date_avant: "avant :",
+  change: "Changé :",
+  c_date: "la date",
+  c_heure: "l'heure de prise en charge",
+  c_pickup: "le lieu de prise en charge",
+  c_dropoff: "la destination",
+  c_personnes: "le nombre de personnes",
+  sans_heure: "Pas encore d'heure de prise en charge",
+  sans_lieu: "Pas encore de lieu de prise en charge",
+  retour: "Aller puis retour au lieu de prise en charge",
+  client: "Client",
+  adultes: "Adultes",
+  enfants: "Enfants",
+  bebes: "Bébés",
+  veille_titre: "Courses de demain : {n}",
+  veille_plus: "et {n} autres courses",
+  h1_heure: "Dans 1 h : prise en charge",
+  h1_minutes: "Dans {m} min : prise en charge",
+};
+const TEXTES_PARTENAIRE = { th: TH_NOTIF, en: EN_NOTIF, fr: FR_NOTIF };
+// La langue d'un compte partenaire : la règle de tous les comptes (langueDesTextes), avec les textes du partenaire, le thaï en premier.
+// Depuis la migration 237, les comptes de Zwald qui lisaient le thaï sont en « th » ; « en » reste l'anglais.
+export const languePartenaire = (profil) => langueDesTextes(profil && profil.langue, Object.keys(TEXTES_PARTENAIRE));
+const textes = (langue) => TEXTES_PARTENAIRE[langue] || TH_NOTIF;
 
 const JOURS_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัส", "ศุกร์", "เสาร์"];
 const MOIS_TH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const JOURS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MOIS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const JOURS_FR = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+const MOIS_FR = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 // « พุธ 25 พ.ย. » (identique à dateTh de l'écran).
 export function dateTh(iso, langue = "th") {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
   if (!m) return "";
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  const [jours, mois] = langue === "en" ? [JOURS_EN, MOIS_EN] : [JOURS_TH, MOIS_TH];
+  const [jours, mois] = langue === "en" ? [JOURS_EN, MOIS_EN] : langue === "fr" ? [JOURS_FR, MOIS_FR] : [JOURS_TH, MOIS_TH];
   return `${jours[d.getUTCDay()]} ${d.getUTCDate()} ${mois[d.getUTCMonth()]}`;
 }
 // « ผู้ใหญ่ 2 · เด็ก 1 » (identique à personnesTh de l'écran).

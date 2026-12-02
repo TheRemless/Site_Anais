@@ -13,7 +13,9 @@
 // La fonction n'envoie aucun e-mail : elle ne dépend pas du serveur d'envoi de Supabase. Le lien n'est jamais écrit dans le journal.
 
 export const ACTIONS = ["inviter", "lien_mot_de_passe", "supprimer", "creer_client", "reprendre_client"];
-export const LANGUES = ["fr", "en"];
+// Langues d'une personne (profils.langue, migration 237 pour le thaï). Une organisation n'a que le français ou l'anglais.
+export const LANGUES = ["fr", "en", "th"];
+export const LANGUES_ORGANISATION = ["fr", "en"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/;
 
@@ -59,7 +61,7 @@ export function lireDemande(demande, { origines = [] } = {}) {
     const organisation = typeof demande.organisation === "string" ? demande.organisation.trim().slice(0, 120) : "";
     if (!organisation) return { ok: false, erreur: "organisation_invalide" };
     const fuseau = typeof demande.fuseau === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(demande.fuseau) && demande.fuseau.length <= 60 ? demande.fuseau : "Asia/Bangkok";
-    return { ok: true, action, email, nom, langue: langue || "en", organisation, fuseau, retour: demande.retour };
+    return { ok: true, action, email, nom, langue: LANGUES_ORGANISATION.includes(langue) ? langue : "en", organisation, fuseau, retour: demande.retour };
   }
   const acces = Array.isArray(demande.acces) ? demande.acces : [];
   if (acces.length > 30) return { ok: false, erreur: "acces_invalide" };
