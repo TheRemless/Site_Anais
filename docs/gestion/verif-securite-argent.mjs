@@ -29,7 +29,9 @@ for (const f of fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.
 // Droits de table comme en production (migration 16 puis 3 : tout est fermé à anon, les politiques font le tri).
 await db.exec("revoke execute on all functions in schema public from public, anon; grant execute on all functions in schema public to authenticated;");
 // La migration 32 passe en production après ces droits par défaut : ses fonctions internes (qui lisent les nets) restent fermées à l'API.
-for (const l of fs.readFileSync(W + "migration-32-nets-base.sql", "utf8").split("\n").filter((x) => /^revoke all on function/.test(x))) await db.exec(l);
+// Par leur nom : la migration 241 change les paramètres de net_catalogue_ligne.
+const internes = [...fs.readFileSync(W + "migration-32-nets-base.sql", "utf8").matchAll(/^revoke all on function (\w+)/gm)].map((x) => x[1]);
+for (const f of (await db.query("select oid::regprocedure::text s from pg_proc where pronamespace = 'public'::regnamespace and proname = any ($1)", [internes])).rows) await db.exec(`revoke all on function ${f.s} from public, anon, authenticated`);
 
 const essaie = async (userId, sql, role = "authenticated") => {
   await db.exec(`set role ${role}; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
@@ -268,7 +270,8 @@ console.log("Migration 32 : net et commission prévus remplis par la base (lot F
   const ins2 = await essaie(U.anais, `insert into reservations_nets (entite_id, reservation_id, commission_recue) values ('${S}', '${id(58)}', 10) returning net_prevu::float8 as net`);
   ok(ins2.ok && ins2.rows[0].net === 650, "une insertion partielle garde les valeurs déjà là");
   ok(!(await essaie(U.mook, `insert into reservations_nets (entite_id, reservation_id, net_prevu) values ('${S}', '${id(51)}', 1)`)).ok, "Mook n'écrit toujours aucun net");
-  for (const f of [`calculer_nets_reservation('${id(51)}')`, `net_reservation_calcule(r) from reservations r`, `net_catalogue_ligne('${S}', '${X}', null, false)`]) {
+  const avecEntite = (await db.query("select pronargs n from pg_proc where proname = 'net_catalogue_ligne'")).rows[0].n === 4;
+  for (const f of [`calculer_nets_reservation('${id(51)}')`, `net_reservation_calcule(r) from reservations r`, `net_catalogue_ligne(${avecEntite ? `'${S}', ` : ""}'${X}', null, false)`]) {
     const refus = await essaie(U.mook, `select ${f}`);
     ok(!refus.ok && /permission denied/.test(refus.err), `Mook n'appelle pas ${f.split("(")[0]}`);
   }
@@ -347,7 +350,7 @@ console.log("Migration 32 : net et commission prévus remplis par la base (lot F
         ('${PAC}', '${S}', '${P_NOUS}', 'excursion', '4 Islands, enfant', 900, 'ch', false, '{}');
       insert into prestations_nets (entite_id, prestation_id, net, net_enfant) values ('${S}', '${PE}', 1000, 600), ('${S}', '${PA}', 800, null), ('${S}', '${PAC}', 600, null);`);
     const catalogue = {
-      prestations: [{ id: PE, partenaire_id: P_NOUS, libelle: "Tour E", prix_vente: 1500, unite: "pp", details: { enfant: 900 } }, { id: PA, partenaire_id: P_NOUS, libelle: "4 Islands", prix_vente: 1200, unite: "pp" }, { id: PAC, partenaire_id: P_NOUS, libelle: "4 Islands, enfant", prix_vente: 900, unite: "ch" }],
+      prestations: [{ id: PE, entite_id: S, partenaire_id: P_NOUS, libelle: "Tour E", prix_vente: 1500, unite: "pp", details: { enfant: 900 } }, { id: PA, entite_id: S, partenaire_id: P_NOUS, libelle: "4 Islands", prix_vente: 1200, unite: "pp" }, { id: PAC, entite_id: S, partenaire_id: P_NOUS, libelle: "4 Islands, enfant", prix_vente: 900, unite: "ch" }],
       prestations_nets: [{ prestation_id: PE, net: 1000, net_enfant: 600 }, { prestation_id: PA, net: 800, net_enfant: null }, { prestation_id: PAC, net: 600, net_enfant: null }],
       trajets: [], trajets_nets: [], dossiers: [], partenaires_prives: [], excursions: () => true,
     };
