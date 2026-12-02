@@ -44,6 +44,11 @@ function verifie({ data, error }) {
   if (error) throw new Error(error.message);
   return data;
 }
+// Comme verifie, en gardant le code SQL de l'erreur (40P01, 42501…) sur l'exception.
+function verifieAvecCode({ data, error }) {
+  if (error) throw Object.assign(new Error(error.message), { code: error.code || "" });
+  return data;
+}
 
 // Salaires : la base n'a pas encore les migrations 211 et 212.
 const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schema cache|does not exist/i.test(error.message || "");
@@ -1319,6 +1324,13 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async installerEntreprise({ organisation, nom, slug, reglages, roles, catalogue }) {
       return verifie(await sb.rpc("installer_entreprise", { p_organisation: organisation, p_nom: nom, p_slug: slug, p_reglages: reglages, p_roles: roles, p_catalogue: catalogue || [] }));
     },
+    // Pays, indicatif, format et devise d'un client neuf (migration 243). false : la base n'a pas encore la fonction, l'écran le dit.
+    async reglerContexteClient(organisation, { pays, indicatif, locale, devise }) {
+      const { error } = await sb.rpc("regler_contexte_client", { p_organisation: organisation, p_pays: pays, p_indicatif: indicatif, p_locale: locale, p_devise: devise });
+      if (error && fonctionAbsente(error)) return false;
+      verifie({ data: null, error });
+      return true;
+    },
     // Liste des clients de l'éditeur (migration 45) : nom, entreprises, client neuf ou non, adresse de la première administratrice.
     async clientsPlateforme() {
       return verifie(await sb.rpc("clients_plateforme"));
@@ -1596,11 +1608,23 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie(await sb.rpc("partenaire_saisir_commission", { p_reservation: reservationId, p_montant: montant }));
     },
     // Payer un partenaire (migration 236) : la base verrouille, recalcule le reste et écrit tous les services du lot d'un bloc.
+    // Le code de l'erreur est gardé : l'écran reconnaît un interblocage (40P01) et propose de rejouer le geste.
     async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
-      return verifie(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
+      return verifieAvecCode(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
     },
-    async netsAnnulerPaiement(reservationIds, lot = null) {
-      return verifie(await sb.rpc("nets_annuler_paiement", { p_reservations: reservationIds, p_lot: lot })) || [];
+    // Ce que la banque a déjà sorti pour les nets de l'entreprise (migration 217, banque_nets_sortis) : [{ net_id, montant, dernier }].
+    // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) ou refus : aucune sortie, l'écran du
+    // dû s'affiche comme sans la Banque.
+    async banqueNetsSortis(entiteId) {
+      const { data, error } = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });
+      if (error) {
+        if (!fonctionAbsente(error)) console.warn("banque_nets_sortis", error.message);
+        return [];
+      }
+      return data || [];
+    },
+    async netsAnnulerPaiement(vus) {
+      return verifieAvecCode(await sb.rpc("nets_annuler_paiement", { p_vus: vus })) || [];
     },
     async fiduciaireAPreparer() {
       return verifie(await sb.rpc("fiduciaire_a_preparer"));

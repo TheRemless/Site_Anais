@@ -4,12 +4,12 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-brouillons.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const harnais = `
-create role anon; create role authenticated;
+create role anon; create role authenticated; create role service_role;
 create schema auth;
 create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -185,8 +185,6 @@ await comme("mook", "select agent_brouillon_parti($1)", [cm]);
 ok((await enBase()) === "nouveau brouillon" && !(await un("select count(*)::int n from agent_brouillons where user_id = $1", [U.mook])).n, "un collègue ne pose aucune trace sur la conversation d'une autre");
 
 console.log("== Migration 143 : pastille de fin de réponse ==");
-await db.exec("create role service_role");
-await db.exec(lire("migration-143-agent-fin-reponse.sql"));
 const signaler = (conv, user, res) => db.query("select assistant_signaler_fin($1, $2, $3)", [conv, user, res]);
 await signaler(conv.id, U.nani, "ok");
 ok((await comme("nani", "select count(*)::int n from agent_reponses_non_vues", [])).rows[0].n === 1, "la pastille de la personne compte la conversation");
@@ -260,6 +258,7 @@ ok((await cherche("adminZtp", "airport")).rows.length === 0, "une autre entrepri
 
 console.log("== Rejeu et retour en arrière ==");
 await db.exec(lire("migration-145-agent-recherche.sql"));
+horsEtatFinal("rejeux et retours des migrations 145, 144, 143 et 142", 6);
 await db.exec(lire("retour-145-agent-recherche.sql"));
 ok((await un("select count(*)::int n from pg_proc where proname = 'chercher_agent'")).n === 0, "retour 145 : fonction retirée");
 await db.exec(lire("migration-145-agent-recherche.sql"));

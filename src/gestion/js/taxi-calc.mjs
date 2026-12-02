@@ -7,7 +7,7 @@
 import { textesVoucher, DEFAUTS_TEXTES } from "./textes-voucher.mjs";
 import { siegesAnglais } from "./sieges-calc.mjs";
 import { bookingDirect } from "./documents-reglages-calc.mjs";
-import { formatNombre } from "./calc.mjs";
+import { formatNombre, montantEnDevise } from "./calc.mjs";
 
 export const FONCTIONNEMENT_TAXI = "taxi";
 export const estTaxi = (reglages) => !!reglages && reglages.fonctionnement === FONCTIONNEMENT_TAXI;
@@ -87,7 +87,7 @@ export function prixBooking(montant, devise = "", t = textesVoucher(null)) {
   // Le format de nombre de l'organisation (calc.mjs, lot L7) ; sans devise connue, le montant seul.
   // Le signe seulement si le montant arrondi n'est pas zéro : -0,004 s'écrit « 0 » comme avant (relecture R394-06).
   const nombre = formatNombre(montant);
-  return [Number(montant) < 0 && nombre !== formatNombre(0) ? `-${nombre}` : nombre, devise, t("b_tous_frais")].filter(Boolean).join(" ");
+  return [`${Number(montant) < 0 && nombre !== formatNombre(0) ? "-" : ""}${montantEnDevise(montant, devise, { apres: true })}`, t("b_tous_frais")].filter(Boolean).join(" ");
 }
 
 // Ce que dit le voucher, champ par champ. `pickup` et `dropoff` viennent de la réservation (ou du trajet), jamais devinés.

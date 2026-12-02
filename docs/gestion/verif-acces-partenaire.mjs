@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-acces-partenaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -266,6 +266,7 @@ ok(/en double/.test(e5 || "") && !(await un("select 1 x from partenaires_acces w
 const photo = async () => JSON.stringify((await db.query("select * from partenaires_acces order by user_id")).rows) + JSON.stringify((await db.query("select reservation_id, commission_prevue from reservations_nets order by reservation_id")).rows);
 const p1 = await photo();
 // La migration 166 a changé le type de retour de partenaire_mon_acces() : avant de rejouer la 115, son retour (comme le dit son en-tête).
+horsEtatFinal("retour de la 166, rejeu et retour de la 115", 5);
 await db.exec(lire("retour-166-nom-partenaire.sql"));
 await db.exec(lire(MIG));
 ok((await photo()) === p1, "la migration 115 se rejoue sans effet");

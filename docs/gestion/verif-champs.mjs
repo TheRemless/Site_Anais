@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-champs.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -186,6 +186,7 @@ ok(!(await comme(ZADMIN, "update clients set champs = '{\"regime\": \"Végétari
 console.log("Rejeu, retour deux fois, reprise :");
 await db.exec(lire(MIG));
 ok((await un("select count(*)::int n from champs_definitions")).n > 20, "la 187 se rejoue sans rien perdre");
+horsEtatFinal("retours 189 et 188 puis de la 187", 3);
 for (const f of ["retour-189-importer.sql", "retour-188-imports.sql"]) await db.exec(lire(f));
 for (let i = 0; i < 2; i++) await db.exec(lire("retour-187-champs-propres.sql"));
 ok(!(await un("select count(*)::int n from pg_trigger where tgname = 'controler_champs'")).n, "retour 187 passé deux fois : plus de contrôle");

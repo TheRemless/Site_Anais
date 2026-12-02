@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-droits.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -180,6 +180,7 @@ r = await rpc("regleur", "select whatsapp_etat_reception() r");
 ok(r.ok && r.rows[0].r !== null, "qui règle le voit");
 
 // ---- Retour en arrière : comme avant (administrateurs seulement)
+horsEtatFinal("retour arrière et rejeu de la migration 146", 4);
 // Les listes de la 245 recopient la règle de la boîte : leurs retours passent d'abord (ordre inverse des numéros, exploitation.md).
 for (const f of ["retour-246-chemins-chauds.sql", "retour-245-droits-une-fois.sql"]) await db.exec(lire(f));
 await db.exec(lire("retour-146-whatsapp-droits.sql"));

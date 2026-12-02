@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-fiduciaire-module.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 import { isDeepStrictEqual } from "node:util";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
@@ -129,6 +129,7 @@ await poser("agence-test", ["fiduciaire"], {}, "00000000-0000-0000-0000-00000000
 // R394-02 : Taxi allumée à l'écran après la migration garde son réglage au retour ; Secret éteinte aussi.
 await poser("taxi", ["fiduciaire", "actif"], true);
 await poser("secret", ["fiduciaire", "actif"], false);
+horsEtatFinal("retour arrière et rejeu de la migration 191", 4);
 await db.exec(lire("retour-191-fiduciaire-module.sql"));
 const apresRetour = await tous();
 ok(apresRetour[`taxi@${ZWALD}`].fiduciaire.actif === true && apresRetour[`secret@${ZWALD}`].fiduciaire.actif === false, "retour : un réglage changé à l'écran après la migration est gardé (R394-02)");

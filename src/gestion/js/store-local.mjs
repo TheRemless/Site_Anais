@@ -182,6 +182,7 @@ export function creer() {
       data.banque_200 = true;
     }
     data.plateforme_reglages = data.plateforme_reglages || {};
+    if (!data.plateforme_reglages.application) data.plateforme_reglages.application = { origine: ORG_DEMO }; // migration 243 ; la démo des prospects est une autre agence
     // Dernière connexion (auth.users.last_sign_in_at) : l'équipe de démo travaille déjà ; un client neuf n'a encore personne de connecté.
     for (const p of data.profils) if (!("connecte_le" in p)) p.connecte_le = p.organisation_id === ORG_DEMO ? aujourdhui() : null;
     // Fiches clients partagées (migration 46) : l'agence (voyages sur mesure) partage ses clients avec les entreprises d'excursions et de taxi
@@ -839,6 +840,16 @@ export function creer() {
       sauve();
       return e.id;
     },
+    // Pays d'un client neuf (comme regler_contexte_client, migration 243) : l'éditeur seul, jamais par-dessus une valeur déjà là.
+    async reglerContexteClient(organisation, champs) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      const o = data.organisations.find((x) => x.id === organisation);
+      if (!o) throw new Error(tr("Organisation inconnue"));
+      if (!organisationNeuve(organisation)) throw new Error(tr("Client déjà en service ou suspendu : son administrateur règle la suite"));
+      for (const k of ["pays", "indicatif", "locale", "devise"]) o[k] = o[k] || String(champs[k] || "").trim() || null;
+      sauve();
+      return true;
+    },
     // Créer une entreprise d'un seul geste (comme creer_entreprise, migration 230) : administration de l'organisation, code libre, clé
     // d'envoi idempotente (un double clic rend la même entreprise).
     async creerEntreprise({ nom, slug, reglages, roles, catalogue, cle }) {
@@ -908,9 +919,13 @@ export function creer() {
       const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null, ecartees: new Set(data.dossiers.filter((d) => d.annule).map((d) => d.id)), ajd: jourLocalDe(contexteDe((data.organisations || []).find((o) => o.id === utilisateur.organisation_id) || null)), lotAncien: uid };
       return ecrireNetsLocal(ecrituresPaiement({ lignes, lot, date, moyen, note }, outils), lignes.map((x) => x.reservation_id));
     },
-    async netsAnnulerPaiement(reservationIds, lot = null) {
+    // Démonstration : pas de sortie en banque à lire (comme une base sans la migration 217).
+    async banqueNetsSortis() {
+      return [];
+    },
+    async netsAnnulerPaiement(vus) {
       const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null };
-      return ecrireNetsLocal(ecrituresAnnulation(reservationIds, lot, outils), reservationIds);
+      return ecrireNetsLocal(ecrituresAnnulation(vus, outils), vus.map((x) => x.reservation_id));
     },
     // Corriger une commission (migration 119), avec les contrôles de corriger_commission : tout est vérifié avant la première écriture.
     async corrigerCommission(args) {
@@ -1650,6 +1665,12 @@ export function creer() {
     },
     async reglerPlateforme(cle, valeur) {
       if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      // Droits sensibles (migration 256) : la démo garde la liste ; les alertes elles-mêmes n'existent qu'en base.
+      if (cle === "droits_sensibles") {
+        if (valeur && Object.keys(valeur).length) data.plateforme_reglages[cle] = structuredClone(valeur);
+        else delete data.plateforme_reglages[cle];
+        return sauve();
+      }
       if (cle !== "contact_options") throw new Error(tr("Réglage inconnu"));
       const libelle = String((valeur && valeur.libelle) || "").trim();
       const lien = String((valeur && valeur.lien) || "").trim();
@@ -2394,13 +2415,13 @@ export function creer() {
       if (m) m.role_id = roleId;
       else data.membres.push({ user_id: userId, entite_id: entiteId, role_id: roleId });
       journaliser("membres", "update", { entite_id: entiteId, id: `${entiteId}:${userId}` }, { role_id: { apres: roleId } });
-      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).email || "";
+      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).nom || "";
       sauve();
     },
     async retirerAcces(userId, entiteId) {
       data.membres = data.membres.filter((x) => !(x.user_id === userId && x.entite_id === entiteId));
       journaliser("membres", "delete", { entite_id: entiteId, id: `${entiteId}:${userId}` });
-      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).email || "";
+      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).nom || "";
       sauve();
     },
     // Les collègues d'une entreprise, pour choisir un responsable de dossier.

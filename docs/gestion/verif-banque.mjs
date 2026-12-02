@@ -8,7 +8,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, lot, avecRejeu, autour, retoursApres } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, lot, avecRejeu, autour, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -345,6 +345,7 @@ ok(!journal, `usages « banque » et « agent » permis dans le journal ${journa
 
 // ---- Retour arrière ---------------------------------------------------------------------------------------------------------------
 // Règle des retours : tous ceux des migrations suivantes d'abord, dans l'ordre inverse, puis les sept. Ceux de la Banque une seconde fois.
+horsEtatFinal("retours de toutes les migrations suivantes puis des sept migrations Banque", 3);
 for (const f of [...retoursApres(migrations, NOTRES[0]), NOTRES[0].replace("migration-", "retour-")]) await db.exec(lire(f));
 for (const f of RETOURS) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t === null, "les retours suppriment les tables et se rejouent");

@@ -6,22 +6,24 @@ import { h, champ, modal, toast } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
 import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer } from "../paiements-partenaire-calc.mjs";
-import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop } from "./paiement-partenaire.mjs";
+import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 export function vueDu() {
   if (!voitNets()) return h("div", { "data-titre": tr("Dû aux partenaires") }, h("div", { class: "entete" }, h("h1", null, tr("Dû aux partenaires"))), vide(tr("Accès réservé"), tr("Cet écran demande le droit de voir les prix nets des partenaires.")));
-  const lignes = duParPartenaire(etat.db.reservations, netReservation, dossiersAnnules());
+  // Le payé montré est le plus grand du net noté payé et de ce que la banque a déjà sorti (migration 217, RB-02), jamais leur somme.
+  const lignes = duParPartenaire(etat.db.reservations, netAvecSortie, dossiersAnnules());
   const rafraichir = () => naviguer(location.hash);
+  chargerSortisBanque(rafraichir);
   const ecrit = peut("dossiers.ecrire");
   const total = lignes.reduce((s, l) => ({ net_prevu: s.net_prevu + l.net_prevu, net_paye: s.net_paye + l.net_paye, reste: s.reste + l.reste, trop: s.trop + (l.trop || 0), payeSansNet: s.payeSansNet + (l.payeSansNet || 0), vente: s.vente + l.vente, venteAvecNet: s.venteAvecNet + l.venteAvecNet }), { net_prevu: 0, net_paye: 0, reste: 0, trop: 0, payeSansNet: 0, vente: 0, venteAvecNet: 0 });
   const arrondir = (x) => Math.round(x * 100) / 100;
   // Le détail d'une ligne : chaque service avec son client, ce qui est payé et ce qui reste. Les services à payer sont cochés ;
   // « Payer la sélection » ouvre la fenêtre du paiement (date, moyen, référence) pour ceux qui restent cochés.
   const detail = (g) => {
-    const lignes = detailDu(g.reservations, netReservation);
+    const lignes = detailDu(g.reservations, netAvecSortie);
     const coches = new Set(lignes.filter((l) => l.reste > 0).map((l) => l.reservation.id));
     const choisies = () => lignes.filter((l) => coches.has(l.reservation.id));
     const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); fermer(); ouvrirPaiementPartenaire(a, { apres: rafraichir }); } });
@@ -123,8 +125,8 @@ export function vueDu() {
             { cle: "nb", titre: tr("Réservations"), num: true, tri: (g) => g.nb, rendu: (g) => [String(g.nb), g.sansNet ? h("span", { class: "tag" }, tr("{sansNet} sans net", { sansNet: g.sansNet })) : null], rendu_mobile: (g) => tr("{reservations} · net {prevu}, payé {paye}", { reservations: pluriel(g.nb, N_("réservation"), N_("réservations")), prevu: prix(g.net_prevu), paye: prix(g.net_paye) }) + (g.sansNet ? tr(", {n} sans net", { n: g.sansNet }) : ""), mobile: "sous" },
             { cle: "vente", titre: tr("Vendu"), num: true, rendu: (g) => prix(g.vente), mobile: false },
             { cle: "net_prevu", titre: tr("Net prévu"), num: true, rendu: (g) => prix(g.net_prevu), mobile: false },
-            { cle: "net_paye", titre: tr("Payé"), num: true, rendu: (g) => prix(g.net_paye), mobile: false },
-            { cle: "reste", titre: tr("Reste"), num: true, tri: (g) => g.reste, rendu: (g) => [h("strong", null, prix(g.reste)), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet)) : null], rendu_mobile: (g) => h("span", { class: "droite-pile" }, h("strong", null, prix(g.reste)), h("span", null, tr("reste à payer")), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet)) : null), mobile: "droite" },
+            { cle: "net_paye", titre: tr("Payé"), num: true, rendu: (g) => [prix(g.net_paye), g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque)) : null], mobile: false },
+            { cle: "reste", titre: tr("Reste"), num: true, tri: (g) => g.reste, rendu: (g) => [h("strong", null, prix(g.reste)), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet)) : null], rendu_mobile: (g) => h("span", { class: "droite-pile" }, h("strong", null, prix(g.reste)), h("span", null, tr("reste à payer")), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet)) : null, g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque)) : null), mobile: "droite" },
             { cle: "marge", titre: tr("Marge"), num: true, rendu: (g) => margeNoeud(g.venteAvecNet, g.net_prevu), mobile: "pied" },
           ],
           actions: (g) =>

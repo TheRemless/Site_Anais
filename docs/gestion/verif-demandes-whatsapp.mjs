@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-demandes-whatsapp.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -424,6 +424,7 @@ if (ent.ztp) {
 console.log("== Rejeu et retour ==");
 const photo = async () => JSON.stringify([(await db.query("select * from demandes_site order by id")).rows, (await db.query("select * from whatsapp_conversations order by id")).rows]);
 const p1 = await photo();
+horsEtatFinal("retour arrière et rejeu de la migration 72", 8);
 await db.exec(lire("migration-72-demandes-whatsapp.sql"));
 await db.exec(lire("migration-72-demandes-whatsapp.sql"));
 ok((await photo()) === p1, "la migration 72 se rejoue (deux fois) sans toucher aux données");

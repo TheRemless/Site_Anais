@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-attribution.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -120,6 +120,7 @@ ok(!r.ok && /droit_manquant/.test(r.err), "ni un brouillon sur une conversation 
 r = await essaie(etr, "select whatsapp_attribuer($1, $2)", [CONV, etr]);
 ok(!r.ok && /droit_manquant/.test(r.err), "ni attribuer une conversation d'une autre organisation");
 
+horsEtatFinal("retour arrière et rejeu de la migration 148", 1);
 await db.exec(lire("retour-148-whatsapp-attribution.sql"));
 const col = await un("select count(*)::int n from information_schema.columns where table_name = 'whatsapp_conversations' and column_name in ('assigne_a', 'assigne_le')");
 ok(col.n === 0, "retour en arrière : colonnes, journal et fonctions retirés");

@@ -11,7 +11,7 @@
 // définitions sont recopiées dans le schéma « ancien » avec current_date lu sur la même horloge, en UTC comme le serveur Supabase.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0, oks = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else { oks++; console.log("  ok:", msg); } };
@@ -106,6 +106,7 @@ ok(/depend/i.test(err157) && apres157["jour_organisation(uuid)"] && REDEFINIES.e
   `retour-157 passé avant retour-174 : refusé (« ${err157.slice(0, 80)}… »), jour_organisation et les sept fonctions intactes`);
 ok((await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name = 'devise'")).n === 1, "ce refus laisse aussi les colonnes de la 157 en place");
 
+horsEtatFinal("retour de la 174, puis retours 160 et 157 essayés et annulés", 2);
 await db.exec(lire(RETOUR));
 const retour = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => retour[s].def === avant[s].def && retour[s].acl === avant[s].acl) && retour["jour_organisation(uuid)"].def === avant["jour_organisation(uuid)"].def, "retour-174 : les sept définitions d'avant, mot pour mot, mêmes droits ; jour_organisation intacte");
@@ -420,6 +421,8 @@ const INSTANT_RAISONS = {
   file: "file d'attente technique (reprise, retard de traitement)",
 };
 const INSTANT = {
+  // Migration 244 : fenêtre de dix minutes, en temps absolu, qui regroupe les alertes d'un même compte.
+  alerter_compte: "purge",
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",

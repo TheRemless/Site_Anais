@@ -140,7 +140,7 @@ ok(!v.listes.moyens.some((m) => ["twint", "postfinance"].includes(m.id)), "moyen
 ok(v.listes.devises[0] === "EUR", "la devise choisie est la première proposée");
 ok(!INTERDITS.test(valeurs(v)), "aucune donnée de Zwald dans ses réglages");
 const roles = (await essaie(lena, "select nom, tous_droits, systeme from roles order by tous_droits desc, nom")).rows;
-ok(roles.length === 3 && roles[0].nom === "Administrateur" && roles[0].tous_droits && roles[0].systeme, "trois rôles de départ, l'Administrateur « tous droits » et système en premier");
+ok(roles.length === 3 && roles[0].nom === "Administrator" && roles[0].tous_droits && roles[0].systeme, "trois rôles de départ dans la langue du client, l'Administrateur « tous droits » et système en premier");
 ok(roles.slice(1).every((r) => !r.systeme && !r.tous_droits), "les autres rôles ne sont ni système ni « tous droits » : le client les modifie");
 const cat = (await essaie(lena, "select libelle, prix, kind from catalogue order by ordre")).rows;
 ok(cat.length === 3 && cat.every((c) => c.prix === null) && cat[0].kind === "formule", "catalogue d'exemple : trois lignes en anglais, sans prix");
@@ -150,8 +150,9 @@ ok((await essaie(lena, "select cardinality(permissions_dans($1)) = cardinality(t
 ok((await essaie(lena, "select a_permission($1, 'clients.lire') v", [ent.ztp])).rows[0].v === false, "aucun droit sur ZTP");
 ok((await nb(lena, "select * from organisations")) === 1, "elle ne voit que son organisation");
 ok((await nb(lena, "select * from profils")) === 1, "elle ne voit que son propre compte");
-const jl = (await essaie(lena, "select action, libelle from journal where entite_id is null")).rows;
-ok(jl.length === 1 && jl[0].action === "installer", "son journal note l'installation, rien de Zwald");
+// Migration 242 (profils : journal des comptes) : l'éditeur qui fait d'elle l'administratrice laisse une ligne sur son compte, rangée chez elle.
+const jl = (await essaie(lena, "select action, table_name, cible, organisation_id = mon_organisation() chez_elle from journal where entite_id is null order by action")).rows;
+ok(jl.length === 2 && jl.every((l) => l.chez_elle) && jl[0].action === "installer" && jl[1].action === "update" && jl[1].table_name === "profils" && jl[1].cible === lena, `son journal note l'installation et son accès d'administratrice, rien de Zwald ${JSON.stringify(jl.map((l) => `${l.table_name}.${l.action}`))}`);
 
 console.log("== Elle travaille ==");
 const cB = await essaie(lena, `insert into clients (entite_id, nom) values ('${eB}', 'Jones') returning id`);

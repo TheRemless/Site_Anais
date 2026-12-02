@@ -4,7 +4,7 @@
 //   cp <repo>/docs/gestion/verif-sites.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-sites.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -192,6 +192,7 @@ ok((await bandeau(eC, "c", ["islands"])) && !(await bandeau(eC, "c", ["tours"]))
 
 console.log("== Retour arrière ==");
 await db.exec(`update bandeaux_site set cible = 'sections', sections = '{tours}' where entite_id = '${entB}'`);
+horsEtatFinal("retour arrière et rejeu de la migration 159", 5);
 await db.exec(fs.readFileSync(W + "retour-159-sites.sql", "utf8"));
 ok((await un("select to_regclass('public.sites') t")).t === null, "la table sites est retirée");
 ok((await un("select count(*)::int n from pg_trigger where tgname = 'reglages_garder_site_url'")).n === 0, "le déclencheur de site_url est retiré");

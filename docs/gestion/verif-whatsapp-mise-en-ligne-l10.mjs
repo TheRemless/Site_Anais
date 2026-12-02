@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-mise-en-ligne-l10.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
@@ -124,6 +124,7 @@ for (const code of ["ancien", "nouveau"]) for (const m233 of [false, true]) for 
 }
 ok(motifs.size === 1, `message de nuit : la même décision dans toutes les combinaisons possibles (${[...motifs].join(", ")})`);
 // ---- Retour arrière : nouvelle fonction déployée (témoin présent), numéros posés, puis retour à l'ancienne fonction -------------------------
+horsEtatFinal("retour-233 refusé tant que des événements attendent, la 234 déjà défaite", 1);
 {
   const db = await base({ m233: true, m234: true });
   await db.query("insert into whatsapp_fonctions_vues (fonction, version) values ('whatsapp', 'L10'), ('whatsapp-envoi', 'L10')");

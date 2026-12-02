@@ -6,6 +6,8 @@ import { N_ } from "./i18n.mjs";
 import { actives, erreurValeur, champRempli } from "./champs-calc.mjs";
 // Règle du numéro local par pays (lot L4, PR 375) : la même que les écrans, l'Italie garde son 0.
 import { numeroLocal } from "./defauts-organisation.mjs";
+import { libelleUnite } from "./partenaires-calc.mjs";
+import { formatNombre } from "./calc.mjs";
 
 // Plafonds : 5 Mo par fichier, 10 000 lignes par import, 500 lignes par envoi à la base, 60 colonnes lues, 20 Mo décompressés pour un XLSX.
 export const PLAFONDS = { octets: 5 * 1024 * 1024, lignes: 10000, lot: 500, colonnes: 60, decompresse: 20 * 1024 * 1024 };
@@ -48,7 +50,7 @@ export const CHAMPS_IMPORT = {
     { cle: "groupe", libelle: N_("Groupe"), entetes: ["groupe", "group", "programme", "program"] },
     { cle: "prix_vente", libelle: N_("Prix de vente"), entetes: ["prix", "prix de vente", "prix adulte", "price", "selling price", "sale price", "adult price", "tarif", "rate"] },
     { cle: "prix_enfant", libelle: N_("Prix enfant"), entetes: ["prix enfant", "enfant", "child price", "child", "kid price"] },
-    { cle: "unite", libelle: N_("Unité"), entetes: ["unite", "unit", "par", "per"] },
+    { cle: "unite", libelle: N_("Unité"), entetes: ["unite", "unit", "units", "par", "per", "basis", "price basis", "pricing", "base du prix", "unite de prix", "type de prix", "price type"] },
     { cle: "net", libelle: N_("Prix net"), entetes: ["net", "prix net", "net price", "cout", "cost", "achat", "net adulte", "net adult"] },
     { cle: "net_enfant", libelle: N_("Net enfant"), entetes: ["net enfant", "net child", "child net", "cout enfant"] },
   ],
@@ -315,6 +317,12 @@ export function devinerCorrespondance(entetes, objet, { retenue = {}, defs = [] 
       if (r) prises.add(r);
     }
   });
+  // « Prix par groupe », « Price per boat » : un prix, pas la colonne Groupe ni l'unité (R445-04). « Prix enfant » et « Prix net » gardent leur champ.
+  if (objet === "tarifs") entetes.forEach((e, i) => {
+    const n = normaliserEntete(e);
+    if (sortie[i] || prises.has("prix_vente") || retenue[String(e).trim()] === "") return;
+    if (/^(prix|price|tarif|rate)\b.*\b(par|per|groupe|group|bateau|boat|personne|person|pax|prive|private)\b/.test(n) && !/\b(enfant|child|children|kid|net|cout|cost)\b/.test(n)) (sortie[i] = "prix_vente"), prises.add("prix_vente");
+  });
   entetes.forEach((e, i) => {
     if (sortie[i] || retenue[String(e).trim()] === "") return;
     const n = normaliserEntete(e);
@@ -434,11 +442,27 @@ export const lireFamille = (brut) => {
   const t = normaliserEntete(brut);
   return t ? FAMILLES_NOMS[t] || null : "autre";
 };
-const UNITES_NOMS = { pp: "pp", "par personne": "pp", "per person": "pp", personne: "pp", person: "pp", pax: "pp", ad: "ad", "par adulte": "ad", "per adult": "ad", adulte: "ad", adult: "ad", ch: "ch", "par enfant": "ch", "per child": "ch", boat: "boat", bateau: "boat", "par bateau": "boat", "per boat": "boat", veh: "veh", vehicule: "veh", vehicle: "veh", "par vehicule": "veh", "per vehicle": "veh", car: "veh", day: "day", jour: "day", "par jour": "day", "per day": "day", ses: "ses", session: "ses", "par session": "ses", "per session": "ses", grp: "grp", groupe: "grp", group: "grp", "par groupe": "grp", "per group": "grp", sup: "sup", "par personne supplementaire": "sup", "per extra person": "sup" };
+const UNITES_NOMS = { pp: "pp", "par personne": "pp", "per person": "pp", personne: "pp", person: "pp", pax: "pp", "p p": "pp", "per pax": "pp", "par pax": "pp", "par tete": "pp", "per head": "pp", pers: "pp", "par pers": "pp", "per pers": "pp", persons: "pp", personnes: "pp", ad: "ad", "par adulte": "ad", "per adult": "ad", adulte: "ad", adult: "ad", ch: "ch", "par enfant": "ch", "per child": "ch", boat: "boat", bateau: "boat", "par bateau": "boat", "per boat": "boat", veh: "veh", vehicule: "veh", vehicle: "veh", "par vehicule": "veh", "per vehicle": "veh", car: "veh", day: "day", jour: "day", "par jour": "day", "per day": "day", ses: "ses", session: "ses", "par session": "ses", "per session": "ses", grp: "grp", groupe: "grp", group: "grp", "par groupe": "grp", "per group": "grp", sup: "sup", "par personne supplementaire": "sup", "per extra person": "sup" };
 export const lireUnite = (brut) => {
   const t = normaliserEntete(brut);
   return t ? UNITES_NOMS[t] ?? null : "";
 };
+// Tarif sans unité dans le fichier (V-12) : un prix sans unité se compte une seule fois, donc un « prix adulte » facturait un adulte pour
+// deux. L'unité absente se lit dans l'en-tête du prix ou dans le nom du tarif, sinon elle se
+// demande dans l'aperçu.
+// Le prix est-il celui d'un groupe ? Lu dans l'en-tête de la colonne du prix (« Price per boat », « Prix par groupe », « Adult price ») : il
+// vaut pour les lignes sans unité. Un en-tête qui ne dit rien (« Price ») ne décide de rien (R445-04).
+export const uniteDeLEntete = (entete) => {
+  const n = ` ${normaliserEntete(entete)} `;
+  for (const [motif, u] of [[/ (adultes?|adults?) /, "pp"], [/ (personnes?|persons?|pers|pax|pp|participants?|head) /, "pp"], [/ (bateau|boat) /, "boat"], [/ (vehicule|vehicle|car|van|minivan|voiture|cab) /, "veh"], [/ (groupe|group|total|prive|private|charter) /, "grp"], [/ (jour|day) /, "day"], [/ session /, "ses"]]) if (motif.test(n)) return u;
+  return "";
+};
+// Un tarif dont le nom annonce un prix de groupe : une capacité (« 1 to 8 people », « jusqu'à 8 pers ») ou une prestation privée. Il a sa propre
+// question dans l'aperçu, par groupe d'office : multiplié par les personnes, un bateau à 3 500 en coûterait 7 000 à deux.
+const GROUPE_ANNONCE = /\b1 ?(?:to|a|-|–) ?\d{1,2}\b|\b(?:up to|jusqu ?a) \d{1,2}\b|\b(?:private|privee?s?|privatif|privative|charter|exclusive|whole boat|bateau entier)\b/;
+export const annonceUnGroupe = (v) => GROUPE_ANNONCE.test(sansAccents([v.libelle, v.libelle_en, v.groupe].filter(Boolean).join(" ")).toLowerCase().replace(/['’]/g, " "));
+export const UNITES_IMPORT = ["pp", "ad", "grp", "boat", "veh", "day", "ses"];
+export const uniteProposee = (choisie = "", sinon = "pp") => (UNITES_IMPORT.includes(choisie) ? choisie : sinon);
 
 // ---- Lignes à envoyer -----------------------------------------------------------------------------------------------------------
 const TEXTES = { clients: ["nom", "prenom", "civilite", "adresse", "notes"], partenaires: ["nom", "categorie", "role", "personne", "line", "web", "adresse", "notes"], tarifs: ["partenaire", "libelle", "libelle_en", "groupe"] };
@@ -447,7 +471,7 @@ const LONGUEURS = { nom: 150, prenom: 100, civilite: 30, adresse: 500, notes: 50
 // Prépare chaque ligne du fichier (sans l'en-tête) : { n, valeurs (ce qui part en base), erreurs (codes), resume (pour l'aperçu) }.
 // `n` est le numéro de la ligne dans le tableur (l'en-tête est la ligne 1). Les erreurs viennent des mêmes règles que la base ;
 // la base refait tout à l'envoi et c'est son classement qui compte.
-export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = [], ordres = {}, decalage = 0 } = {}) {
+export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = [], ordres = {}, decalage = 0, uniteDefaut = "", uniteGroupe = "" } = {}) {
   const cibles = ciblesImport(objet, defs);
   const colonnes = Object.fromEntries(choix.map((c, i) => [c, i]).filter(([c]) => c));
   // Une apostrophe posée devant « = + - @ » par un export neutralisé (le modèle, un compte rendu) est retirée à la lecture.
@@ -457,6 +481,8 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
     const n = l.rang || k + 2 + decalage;
     const v = { n };
     const erreurs = [];
+    let uniteSupposee = false;
+    let uniteADemander = false;
     for (const t of TEXTES[objet]) {
       const x = cell(l, t);
       if (x) v[t] = x;
@@ -507,19 +533,23 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
       else v.famille = fam;
       const uni = lireUnite(cell(l, "unite"));
       if (uni === null) erreurs.push(["unite", { valeur: cell(l, "unite") }]);
-      else v.unite = uni;
+      else v.unite = uni || (annonceUnGroupe(v) ? uniteProposee(uniteGroupe, "grp") : uniteProposee(uniteDefaut));
+      // « personne » : la réponse vient de la question générale. Ni l'en-tête, ni le nom, ni la personne n'ont tranché : l'unité reste à demander, l'écran
+      // n'importe pas sans réponse (R445-04). « Par personne » n'est là que pour ne jamais partir vide si un autre appelant l'oubliait.
+      uniteSupposee = uni === "" && (annonceUnGroupe(v) ? "groupe" : "personne");
+      uniteADemander = uniteSupposee === "personne" && !UNITES_IMPORT.includes(uniteDefaut);
       for (const k2 of ["prix_vente", "prix_enfant", "net", "net_enfant"]) {
         const x = lireNombre(cell(l, k2));
         if (x === null || (typeof x === "number" && (x < 0 || x >= 1e9))) erreurs.push(["montant", { champ: k2, valeur: cell(l, k2) }]);
         else if (x !== undefined) v[k2] = Math.round(x * 100) / 100;
       }
     }
-    return { n, valeurs: v, erreurs, resume: resumeLigne(objet, v) };
+    return { n, valeurs: v, erreurs, resume: resumeLigne(objet, uniteADemander ? { ...v, unite: "" } : v), ...(uniteSupposee ? { uniteSupposee } : {}), ...(uniteADemander ? { uniteADemander } : {}) };
   });
 }
 
 export const resumeLigne = (objet, v) =>
-  objet === "clients" ? [[v.prenom, v.nom].filter(Boolean).join(" "), v.telephone || v.email || ""].filter(Boolean).join(" · ") : objet === "partenaires" ? [v.nom, (v.telephones || [])[0] || (v.emails || [])[0] || v.categorie || ""].filter(Boolean).join(" · ") : [v.libelle, v.partenaire, v.prix_vente !== undefined ? String(v.prix_vente) : ""].filter(Boolean).join(" · ");
+  objet === "clients" ? [[v.prenom, v.nom].filter(Boolean).join(" "), v.telephone || v.email || ""].filter(Boolean).join(" · ") : objet === "partenaires" ? [v.nom, (v.telephones || [])[0] || (v.emails || [])[0] || v.categorie || ""].filter(Boolean).join(" · ") : [v.libelle, v.partenaire, v.prix_vente !== undefined ? [formatNombre(v.prix_vente), libelleUnite(v.unite || "")].filter((x) => x !== "").join(" ") : ""].filter(Boolean).join(" · ");
 
 // Doublons dans le fichier lui-même (même téléphone, même e-mail, même nom de partenaire, même tarif chez le même partenaire) : la
 // deuxième ligne est marquée, avec le numéro de la première. La base les retrouve aussi à l'envoi.

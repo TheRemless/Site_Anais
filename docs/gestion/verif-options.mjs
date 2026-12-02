@@ -8,7 +8,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-options.mjs        (MATRICE=<fichier.md> écrit la matrice en Markdown)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -286,6 +286,7 @@ console.log("== Retour arrière ==");
 let ordreRetour = null;
 try { await db.exec(lire(R162)); } catch (e) { ordreRetour = e.message; await db.exec("rollback"); }
 ok(/retour-192/.test(ordreRetour || ""), "retour 162 refusé tant que la 192 est en place (" + ordreRetour + ")");
+horsEtatFinal("retours 192 puis 162 : définitions d'avant rendues à l'identique, aucune donnée perdue", 14);
 for (const r of [R192, R192, R162, R162]) await db.exec(lire(r));
 ok(true, "le retour arrière se rejoue sans erreur");
 const apresRetour = await photo();

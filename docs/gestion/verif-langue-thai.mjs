@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-langue-thai.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -149,6 +149,7 @@ ok((await un("select count(*)::int n from pg_constraint where conrelid = 'public
 
 // ---- Retour, deux fois -----------------------------------------------------------------------------------------------------------
 await essaie(u.gerer, "select choisir_ma_langue('th')");
+horsEtatFinal("retour arrière et rejeu de la migration 237", 4);
 await db.exec(lire(R237));
 const retour1 = await toutes();
 await db.exec(lire(R237));

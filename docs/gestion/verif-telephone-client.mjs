@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-telephone-client.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -70,6 +70,7 @@ ok(!!(await un("insert into clients (entite_id, nom, telephone) values ($1, 'Adm
 
 await db.exec(lire(MIG));
 ok(!(await creer("+1555012")).ok, "la migration 129 se rejoue sans effet");
+horsEtatFinal("retour arrière et rejeu de la migration 129", 1);
 await db.exec(lire("retour-129-telephone-client.sql"));
 ok((await creer("+1555012")).ok && !(await un("select count(*)::int n from pg_proc where proname = 'controler_telephone_client'")).n, "retour : le contrôle est retiré");
 await db.exec(lire(MIG));

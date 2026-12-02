@@ -103,7 +103,8 @@ export function rolePropose(entiteId, roles = [], membres = []) {
   const candidats = roles.filter((r) => r.entite_id === entiteId && !r.tous_droits && !(r.systeme && r.nom === "Administrateur"));
   if (!candidats.length) return null;
   const n = (r) => membres.filter((m) => m.entite_id === entiteId && m.role_id === r.id).length;
-  const editeur = candidats.find((r) => r.systeme && r.nom === "Éditeur");
+  // Chez un client installé depuis un modèle, ce rôle porte un nom dans sa langue : c'est celui qui écrit les dossiers.
+  const editeur = candidats.find((r) => r.systeme && r.nom === "Éditeur") || candidats.find((r) => (r.permissions || []).includes("dossiers.ecrire"));
   const max = Math.max(...candidats.map(n));
   const premiers = candidats.filter((r) => n(r) === max);
   if (max > 0 && premiers.length === 1) return premiers[0];

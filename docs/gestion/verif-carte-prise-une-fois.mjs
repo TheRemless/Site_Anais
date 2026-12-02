@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-carte-prise-une-fois.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -86,6 +86,7 @@ try { await db.query("select prendre_agent_carte($1)", [C]); anonOk = true; } ca
 ok(!anonOk, "fermée à anon");
 
 // ---- Rejeu et retour en arrière ---------------------------------------------------------------------------------------------------------
+horsEtatFinal("retour arrière et rejeu de la migration 120", 3);
 await db.exec(lire(MIG));
 ok((await un("select count(*)::int n from information_schema.columns where table_name = 'agent_cartes' and column_name = 'prise_le'")).n === 1, "la migration 120 se rejoue sans effet");
 await db.exec(lire("retour-120-carte-prise-une-fois.sql"));
