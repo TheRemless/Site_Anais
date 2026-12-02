@@ -456,6 +456,11 @@ export async function derouler({ cible, commit, fairePlan, cheminJournal, ecrire
     }
   }
   // Préproduction en montage : elle est vide, vérifiée telle, et ses migrations passent toutes par ici.
+  // Registre vide : tout ce qui est déjà passé est dit d'un coup, pas une migration à la fois (R444-33).
+  if (migrations.aSemer.length) {
+    const la = [...(await etatEnBase(migrations, fichiers, lireSql))].filter(([, e]) => e === "dans la base").map(([n]) => n);
+    if (la.length > 1) throw new Error(`${REGISTRE_VIDE}\nDéjà dans la base d'après leurs objets : --deja-jouee ${ecrireNumeros(la)}@commit`);
+  }
   for (const m of monter ? [] : migrations.attente) {
     const p = await presents(lireSql, objetsAttendus(m, fichiers, passees));
     if (p.oui.length && !p.non.length) throw new Error(`migration ${m.numero} : tous ses objets sont déjà dans la base. Si elle a été jouée à la main : --deja-jouee ${m.numero}`);
@@ -560,6 +565,16 @@ async function confirmerGel({ migrations, fichiers, passees, lireSql, exiger, di
   dire(`Premier passage : ${objets.size} migrations gelées par master, ${objets.size - muettes.length} retrouvées dans la base`);
   if (muettes.length) await exiger(`Ces ${muettes.length} migrations gelées n'ont rien laissé qu'elles seules créent, la base ne peut pas les prouver : ${ecrireNumeros(muettes)}. La production les a bien reçues ?`, `gel verifie ${muettes.length}`);
 }
+
+// Ce que la base dit des migrations en attente : « dans la base », « en partie », « absente », « sans preuve » (aucun objet neuf).
+export async function etatEnBase(migrations, fichiers, lireSql) {
+  const passees = new Set([...migrations.jouees, ...migrations.dejaJouees.map((m) => m.numero), ...migrations.attente.map((m) => m.numero)]);
+  const objets = new Map(migrations.attente.map((m) => [m.numero, objetsAttendus(m, fichiers, passees)]));
+  const manque = new Set((await presents(lireSql, [...new Set([...objets.values()].flat())])).non);
+  return new Map([...objets].map(([n, o]) => [n, !o.length ? "sans preuve" : o.every((x) => !manque.has(x)) ? "dans la base" : o.some((x) => !manque.has(x)) ? "en partie" : "absente"]));
+}
+export const REGISTRE_VIDE = `Le registre de cette base est vide : c'est sa première mise en ligne par cette commande, ou une base RESTAURÉE (les sauvegardes ne l'emportent pas).
+Rien n'est supposé : chaque migration gelée sera cherchée dans la base, et chaque migration en attente déjà passée se déclare par --deja-jouee N@commit.`;
 
 // Un retour joué à la main : la base confirme que les objets ont disparu, le registre le dit, et la migration redevient « en attente ».
 export async function noterAnnulation({ m, fichiers, cible, commit }, outils) {

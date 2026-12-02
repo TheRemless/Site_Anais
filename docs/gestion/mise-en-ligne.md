@@ -62,7 +62,7 @@ node scripts/mettre-en-ligne.mjs identifiant-du-commit --cible production --deja
 
 3. **La base est lue pour chaque migration gelée par le dépôt**, une seule fois. Un objet absent arrête tout. Celles qui n'ont rien laissé qu'elles seules créent sont montrées et se confirment d'une phrase, `gel verifie 22`. Une base qui a reçu toutes les migrations du dépôt passe ce contrôle, la CI le rejoue. Sur la vraie production, un objet retiré à la main depuis se dit par `--retires-depuis 44`, après vérification.
 
-Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). Aucune sauvegarde ne l'emporte, exprès : une restauration échouerait si la base recréée n'avait pas la 257. **Après une restauration**, jouer la 257 puis relire le plan avec `--lire` : le registre se refait depuis le gel du dépôt, et les migrations récentes pas encore gelées se déclarent par `--deja-jouee`.
+Le schéma `mise_en_ligne` est hors de `public` : l'API ne l'expose pas et aucun rôle de l'outil n'y a de droit (`verif-mise-en-ligne.mjs`). Aucune sauvegarde ne l'emporte, exprès : une restauration échouerait si la base recréée n'avait pas la 257. **Après une restauration**, jouer la 257 puis `--lire` : la commande dit que le registre est vide et marque celles des migrations en attente qui sont déjà dans la base. Elles se déclarent par `--deja-jouee`, les gelées sont cherchées dans la base une par une. Ce qui est perdu : l'historique des passages et les annulations, à redire par `--annulee`.
 
 | Table | Contenu |
 |---|---|

@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { fonctions } from "./deployer-gestion-dependances.mjs";
 import { aRedeployer } from "./fonctions-a-redeployer.mjs";
 import { lignesDeLaReponse } from "../docs/gestion/sauvegarde/sauvegarde-lib.mjs";
-import { REGISTRE, SANS_REGISTRE, SQL, accordValable, derouler, empreinte, gelDepuisRegistre, geler, lireDejaJouees, lireJournal, lireNumeros, lireRegistre, messageAccord, noter, noterAnnulation, planFonctions, planMigrations, sansAccord } from "./mise-en-ligne-lib.mjs";
+import { REGISTRE, SANS_REGISTRE, SQL, accordValable, REGISTRE_VIDE, derouler, empreinte, etatEnBase, gelDepuisRegistre, geler, lireDejaJouees, lireJournal, lireNumeros, lireRegistre, messageAccord, noter, noterAnnulation, planFonctions, planMigrations, sansAccord } from "./mise-en-ligne-lib.mjs";
 
 const GEL = "tests/migrations-appliquees.json";
 const REGLAGES = "docs/gestion/mise-en-ligne-reglages.json";
@@ -270,8 +270,10 @@ Elle ne dépend d'aucune autre et se rejoue sans effet. Relancez ensuite : la co
       const sans = sansAccord(clesDeMaster(), { cible: o.cible, projet: ref, passages: await outils.lireSql(SQL.passages), registre });
       if (sans.length) dire(`ATTENTION, sans l'empreinte du propriétaire :\n  ${sans.slice(0, 20).join("\n  ")}\n`);
     }
+    if (registre && production && !registre.some((r) => Number(r.numero) !== REGISTRE)) dire(`${REGISTRE_VIDE}\n`);
     dire(`Migrations en attente : ${migrations.attente.length || "aucune"}`);
-    for (const m of migrations.attente) dire(`  ${m.nom}`);
+    const etats = registre ? await etatEnBase(migrations, fichiers, outils.lireSql) : new Map();
+    for (const m of migrations.attente) dire(`  ${m.nom}${{ "dans la base": "  DÉJÀ DANS LA BASE d'après ses objets : --deja-jouee ?", "en partie": "  en partie dans la base, à éclaircir", "sans preuve": "  aucun objet neuf, la base ne peut pas dire" }[etats.get(m.numero)] || ""}`);
     for (const m of migrations.dejaJouees) dire(`  ${m.nom} (déclarée déjà jouée, à confirmer par la base)`);
     if (migrations.annulees.length) dire(`Annulées, ignorées (--rejouer pour les jouer) : ${migrations.annulees.join(", ")}`);
     if (migrations.aGeler.length) dire(`Au registre de la base, à geler : ${migrations.aGeler.map((m) => m.numero).join(", ")}`);

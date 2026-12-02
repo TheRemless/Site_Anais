@@ -245,6 +245,18 @@ export const SCENARIOS = [
     await assert.rejects(b.lancer());
     assert.equal(b.gestes[0], "? gel verifie 2", "la 20 rejoint celles qu'une phrase confirme");
   }],
+  ["R444-33 : registre vide sur une base qui a déjà tout (restaurée) : dit d'un coup, rien de supposé, rien de rejoué", async (nouvelle) => {
+    const base = await nouvelle();
+    await base.poser(["alter table public.a add column b text;", "colonne:public.a.b"]);
+    await base.poser(["create function public.c() returns int language sql as $$ select 1 $$;", "fonction:public.c"]);
+    const b = bac(base);
+    await assert.rejects(b.lancer(), /base RESTAURÉE[\s\S]*--deja-jouee 21-22@commit/);
+    assert.deepEqual(b.gestes, []);
+    assert.deepEqual(await b.registre(), []);
+    const suite = bac(base, { dejaJouees: "21-22" });
+    assert.deepEqual((await suite.lancer()).migrations, [21, 22]);
+    assert.ok(!suite.gestes.some((g) => /^migration-/.test(g)));
+  }],
   ["R444-27 : le fichier vraiment joué doit être celui du commit", async (nouvelle) => {
     const base = await nouvelle();
     await base.poser(["alter table public.a add column b text;", "colonne:public.a.b"]);
