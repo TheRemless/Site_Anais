@@ -58,6 +58,12 @@ for (const [nom, appareil] of [["téléphone", TELEPHONE], ["ordinateur", ORDINA
   await p.reload();
   await pret(p);
 
+  await aller(p, `#/dossier/${semees.dossier}`);
+  await p.evaluate(() => [...document.querySelectorAll("#principal button")].find((b) => /^Ajouter/.test(b.textContent.trim()) && /service/i.test(b.textContent)).click());
+  dit(await p.waitForSelector(".modal", { timeout: 10_000 }).then(() => true, () => false), `${nom} : « Ajouter » un service à un dossier ouvre le catalogue`);
+  await p.reload();
+  await pret(p);
+
   const largeur = async (w) => (await p.setViewportSize({ width: w, height: 800 }), await p.waitForTimeout(400));
   await largeur(390);
   await aller(p, "#/admin");
@@ -97,6 +103,22 @@ for (const [nom, appareil] of [["téléphone", TELEPHONE], ["ordinateur", ORDINA
     const b = await noeuds();
     dit(b - a < 400, `${nom} : ${h.split("/")[1]} quitté sort de la mémoire (${a} puis ${b} éléments)`);
   }
+  await ctx.close();
+}
+
+// L'accueil dont le fichier n'arrive pas : une coupure passagère ne se voit pas, une coupure qui dure propose de recharger.
+for (const [nom, pannes] of [["une fois", 1], ["tout le temps", Infinity]]) {
+  const ctx = await nav.newContext({ ...TELEPHONE, serviceWorkers: "block" });
+  const p = await ctx.newPage();
+  let n = 0;
+  await p.route(/\/b\/dashboard-.*\.js$/, (r) => (n++ < pannes ? r.abort("connectionreset") : r.continue()));
+  await p.goto(`${origine}/gestion/?demo`);
+  const issue = await p.waitForFunction(() => {
+    const x = document.querySelector("#principal > *");
+    if (!x || x.classList.contains("squelette")) return null;
+    return x.dataset.route === "tableau" && !x.classList.contains("vide") ? "accueil" : [...x.querySelectorAll("button")].some((b) => b.textContent === "Recharger") ? "recharger" : null;
+  }, null, { timeout: 30_000 }).then((h) => h.jsonValue(), () => "rien");
+  dit(issue === (pannes === 1 ? "accueil" : "recharger"), `accueil coupé ${nom} : ${issue} après ${n} essai(s)`);
   await ctx.close();
 }
 
