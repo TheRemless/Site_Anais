@@ -330,7 +330,8 @@ await passer("suspendu", {}, false);
   const m = (await comme(A.employe, "select mon_abonnement() m")).r[0].m;
   ok(m.statut === "suspendu" && m.ouverte === false && !("formule" in m) && !JSON.stringify(m).includes("essai du contrôle"), "elle lit son statut, jamais la note de l'éditeur ni un montant");
   // Aucune fonction ouverte aux connectés ne rend encore des lignes : celles sans argument, plus celles qui prennent l'entreprise.
-  const libres = ["mon_abonnement", "toutes_permissions", "dossiers_a_exporter"];
+  // Ouvertes exprès à l'administration d'une agence suspendue (migration 249) : éprouvées plus bas, refus de l'employé compris.
+  const libres = ["mon_abonnement", "toutes_permissions", "dossiers_a_exporter", "fermeture_etat", "fermeture_en_cours", "export_tables"];
   const fonctions = await q("select p.proname n, p.proretset s, pg_get_function_identity_arguments(p.oid) a, p.prorettype::regtype::text t from pg_proc p where p.pronamespace = 'public'::regnamespace and p.provolatile <> 'v' and p.prokind = 'f' and has_function_privilege('authenticated', p.oid, 'execute') and (p.pronargs = 0 or (p.pronargs = 1 and p.proargtypes[0] = 'uuid'::regtype))");
   const parlantes = [];
   let temoins = 0;
