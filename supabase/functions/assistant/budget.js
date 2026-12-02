@@ -132,13 +132,14 @@ const jourCourt = (iso, langue) => {
 export function messageQuota(niveau, { pct, reprise: retour, langue = "fr" }) {
   const en = langue === "en";
   const jour = jourCourt(retour, langue);
+  // R399-04 : le quota sert à toute l'IA de l'organisation (Assistant, réponses WhatsApp, Banque), le texte ne nomme pas un seul module.
   if (niveau === "plafond")
     return en
-      ? { title: "Assistant: monthly AI quota used up", body: `The Assistant is paused until ${jour}. Everything else keeps working, including manual entry and WhatsApp without prepared replies.` }
-      : { title: "Assistant : quota IA du mois atteint", body: `L'Assistant s'arrête jusqu'au ${jour}. Le reste de l'outil continue, saisie manuelle et WhatsApp compris, sans réponses préparées.` };
+      ? { title: "Monthly AI quota used up", body: `AI features are paused until ${jour}. Everything else keeps working, including manual entry.` }
+      : { title: "Quota IA du mois atteint", body: `L'IA s'arrête jusqu'au ${jour}. Le reste de l'outil continue, saisie manuelle comprise.` };
   return en
-    ? { title: `Assistant: ${pct}% of the monthly AI quota used`, body: `At 100% the Assistant pauses until ${jour}.` }
-    : { title: `Assistant : ${pct} % du quota IA du mois utilisés`, body: `À 100 %, l'Assistant s'arrête jusqu'au ${jour}.` };
+    ? { title: `${pct}% of the monthly AI quota used`, body: `At 100%, AI features pause until ${jour}.` }
+    : { title: `${pct} % du quota IA du mois utilisés`, body: `À 100 %, l'IA s'arrête jusqu'au ${jour}.` };
 }
 
 // Le résumé de l'éditeur : les organisations qui viennent de passer leur seuil ou leur plafond, avec leurs montants.

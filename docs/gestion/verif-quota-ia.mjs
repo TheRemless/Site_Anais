@@ -348,6 +348,18 @@ await horloge(null);
   await horloge(null);
 }
 
+// ---- R399-04 : une agence Banque sans Assistant est dans le bilan des alertes et voit son quota ----------------------------------------
+{
+  await db.query("update organisations set options = array['banque'] where id = $1", [ORGS.S]);
+  await db.query("insert into quotas_organisation (organisation_id, ia_plafond_mois) values ($1, 10) on conflict (organisation_id) do update set ia_plafond_mois = 10", [ORGS.S]);
+  const bilan = (await service.rpc("quota_ia_bilan", {})).data;
+  ok(bilan.some((o) => o.organisation_id === ORGS.S), "R399-04 : une agence avec la Banque sans l'Assistant entre dans le bilan des alertes");
+  const e = await essaie("authenticated", u.S.admin, "select quota_ia_etat() r");
+  ok(e.ok && e.rows[0].r.option === true && e.rows[0].r.regle === true, "R399-04 : son Suivi lui montre son quota");
+  await db.query("delete from quotas_organisation where organisation_id = $1", [ORGS.S]);
+  await db.query("update organisations set options = '{}' where id = $1", [ORGS.S]);
+}
+
 // ---- Repli sans la 231 ------------------------------------------------------------------------------------------------------------
 {
   const sans = { rpc: async (nom, a) => (nom.startsWith("quota_ia") ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : service.rpc(nom, a)) };

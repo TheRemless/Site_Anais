@@ -345,7 +345,8 @@ create or replace function quota_ia_lire(p_org uuid) returns jsonb language sql 
 $$;
 revoke all on function quota_ia_lire(uuid) from public, anon, authenticated;
 
--- Le bilan de toutes les organisations avec l'option « assistant » et un quota, pour les alertes (fonction rappels, clé de service).
+-- Le bilan de toutes les organisations avec une option qui consomme le quota (« assistant » ou « banque », R399-04) et un quota, pour
+-- les alertes (fonction rappels, clé de service).
 create or replace function quota_ia_bilan() returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce(jsonb_agg(jsonb_build_object(
     'organisation_id', o.id, 'nom', o.nom, 'editrice', o.id = organisation_editrice(), 'dollars', quota_ia_dollars_organisation(o.id),
@@ -353,7 +354,7 @@ create or replace function quota_ia_bilan() returns jsonb language sql stable se
     'cout', assistant_cout_depuis(o.id, quota_ia_debut_mois(o.id, quota_ia_maintenant())),
     'mois', quota_ia_mois(o.id, quota_ia_maintenant()), 'reprise', quota_ia_reprise(o.id, quota_ia_maintenant())) order by o.created_at, o.id), '[]'::jsonb)
   from organisations o join quotas_organisation q on q.organisation_id = o.id
-  where option_active(o.id, 'assistant')
+  where option_active(o.id, 'assistant') or option_active(o.id, 'banque')
 $$;
 revoke all on function quota_ia_bilan() from public, anon, authenticated;
 
@@ -386,7 +387,7 @@ begin
   cout := assistant_cout_depuis(org, debut);
   pct := case when q.organisation_id is null then null when q.ia_plafond_mois > 0 then floor(cout / q.ia_plafond_mois * 100)::int else 100 end;
   sortie := jsonb_build_object(
-    'option', option_active(org, 'assistant'), 'regle', q.organisation_id is not null,
+    'option', option_active(org, 'assistant') or option_active(org, 'banque'), 'regle', q.organisation_id is not null,
     'pct', pct, 'seuil', q.ia_seuil_alerte_pct, 'alerte', pct >= q.ia_seuil_alerte_pct, 'atteint', q.organisation_id is not null and cout >= q.ia_plafond_mois,
     'reprise', quota_ia_reprise(org, maintenant), 'debut', debut,
     'demandes', (select count(*) from assistant_journal where organisation_id = org and cree_le >= debut),
