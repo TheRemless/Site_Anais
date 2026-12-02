@@ -96,12 +96,11 @@ export function abonnementDemo({ donnees, utilisateur, orgEditrice, jour, sauve,
     sauve();
     return a.statut;
   };
-  // Comme abonnement_echeance() (migration 252) : le dernier encaissement valable noté après la dernière date posée à la main, sinon cette date.
+  // Comme abonnement_echeance() (migration 252) : la plus tardive entre la date posée à la main et celles des encaissements valables notés après.
   const depart = (b) => void ("echeance_reglee" in b || Object.assign(b, { echeance_reglee: b.prochaine_echeance ?? null, regle_rang: 0 }));
   const regler = (b) => void Object.assign(b, { echeance_reglee: b.prochaine_echeance ?? null, regle_rang: b.rang || 0 });
   const recalculer = ({ abonnement: b, encaissements }) => {
-    const dernier = encaissements.filter((e) => !e.annule_le && e.echeance && e.rang > b.regle_rang).sort((x, y) => y.rang - x.rang)[0];
-    b.prochaine_echeance = dernier ? dernier.echeance : b.echeance_reglee;
+    b.prochaine_echeance = [b.echeance_reglee, ...encaissements.filter((e) => !e.annule_le && e.rang > b.regle_rang).map((e) => e.echeance)].filter(Boolean).sort().pop() || null;
   };
   function passer(a, vers, motif = null) {
     if (a.statut === vers) return a.statut;

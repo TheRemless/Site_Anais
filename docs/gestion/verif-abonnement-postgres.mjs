@@ -185,6 +185,11 @@ console.log(`  ${jugements} états jugés`);
     await doit(b, "alter event trigger abonnement_ddl enable", "déclencheur remis");
     const e = await b.exec("create or replace function export_exclues() returns text[] language sql immutable as $$ select array['autre_table'] $$");
     ok(/a changé de forme/.test(e) && (await juger(b)) === "", "une définition que la greffe ne reconnaît pas est refusée, la base ne bouge pas");
+    // Une forme inconnue déjà en place (posée déclencheur coupé) n'arrête pas une table sans rapport.
+    await doit(b, "alter event trigger abonnement_ddl disable; alter function export_exclues() rename to export_exclues_v6; create function export_exclues() returns text[] language sql immutable as $$ select array['autre_table'] $$; alter event trigger abonnement_ddl enable", "forme inconnue");
+    const table = await b.exec("create table sans_rapport_v6 (id int)");
+    ok(table === "", `une fonction du départ dans une forme inconnue n'arrête pas la création d'une table${table ? " ; " + table.slice(0, 200) : ""}`);
+    await doit(b, "alter event trigger abonnement_ddl disable; drop function export_exclues(); alter function export_exclues_v6() rename to export_exclues; alter event trigger abonnement_ddl enable", "remise");
     const autre = await b.exec("create role autre_role_v6; grant usage, create on schema public to autre_role_v6; set role autre_role_v6; create table table_d_un_autre_v6 (id int); reset role;");
   ok(autre === "", `un autre rôle crée sa table sans être arrêté${autre ? " ; " + autre.slice(0, 200) : ""}`);
   await doit(b, "drop owned by autre_role_v6; drop role autre_role_v6", "autre rôle");
@@ -244,7 +249,7 @@ begin
       end if;
       gestes := gestes + 1;
       attendue := depart;
-      for i in 1..cardinality(ids) loop if vivants[i] and dates[i] is not null then attendue := dates[i]; end if; end loop;
+      for i in 1..cardinality(ids) loop if vivants[i] then attendue := greatest(attendue, dates[i]); end if; end loop;
       select prochaine_echeance into lue from abonnements_organisation where organisation_id = '${A.org}';
       if lue is distinct from attendue then raise exception 'suite % :% donne % au lieu de %', k, trace, lue, attendue; end if;
     end loop;
@@ -265,13 +270,21 @@ begin
   perform editeur_regler_abonnement('${A.org}', jsonb_build_object('prochaine_echeance', j + 90));
   v := editeur_annuler_encaissement(a, 'x'); if v <> j + 90 then raise exception 'date posée à la main perdue : %', v; end if;
   v := editeur_annuler_encaissement(c, 'x'); if v <> j + 90 then raise exception 'date posée à la main perdue : %', v; end if;
+  -- Un ancien règlement saisi après coup, avec sa propre échéance passée : rien ne recule, et le passage daté suivant ne ferme pas l'agence.
+  perform editeur_noter_encaissement('${A.org}', gen_random_uuid(), jsonb_build_object('recu_le', j, 'montant', 10, 'devise', 'EUR', 'moyen', 'x', 'echeance', j + 180));
+  perform editeur_noter_encaissement('${A.org}', gen_random_uuid(), jsonb_build_object('recu_le', j - 180, 'montant', 10, 'devise', 'EUR', 'moyen', 'x', 'echeance', j - 150));
+  select prochaine_echeance into v from abonnements_organisation where organisation_id = '${A.org}'; if v <> j + 180 then raise exception 'un ancien règlement saisi après coup recule l''échéance à %', v; end if;
+  perform abonnement_echeances(); if (select statut from organisations where id = '${A.org}') <> 'actif' then raise exception 'et ferme l''agence'; end if;
+  -- L'éditeur peut toujours la ramener à la main.
+  perform editeur_regler_abonnement('${A.org}', jsonb_build_object('prochaine_echeance', j + 20));
+  select prochaine_echeance into v from abonnements_organisation where organisation_id = '${A.org}'; if v <> j + 20 then raise exception 'la date écrite à la main ne s''applique pas : %', v; end if;
   begin perform editeur_noter_encaissement('${A.org}', gen_random_uuid(), jsonb_build_object('recu_le', j, 'montant', -5, 'devise', 'EUR', 'moyen', 'x', 'echeance', j + 400)); raise exception 'remboursement avec échéance accepté';
   exception when sqlstate '22023' then null; end;
   begin insert into abonnements_encaissements (id, organisation_id, recu_le, montant, devise, moyen, echeance) values (gen_random_uuid(), '${A.org}', j, -5, 'EUR', 'x', j); raise exception 'ligne négative avec échéance acceptée';
   exception when check_violation then null; end;
   raise exception 'FINI';
 end $$;`);
-ok(/FINI/.test(e3), `une date posée à la main l'emporte sur les encaissements d'avant ; un remboursement ne pose jamais d'échéance${/FINI/.test(e3) ? "" : " ; " + e3.slice(0, 300)}`);
+ok(/FINI/.test(e3), `une date posée à la main l'emporte sur les encaissements d'avant ; un ancien règlement saisi après coup ne recule rien ; un remboursement ne pose jamais d'échéance${/FINI/.test(e3) ? "" : " ; " + e3.slice(0, 300)}`);
 
 // ---- 3. Comptes en lecture seule, plafond, réglage d'effacement -------------------------------------------------------------------------------
 const e4 = await b.exec(`

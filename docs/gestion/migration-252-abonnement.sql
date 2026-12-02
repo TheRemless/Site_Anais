@@ -57,14 +57,15 @@ create or replace function abonnement_noter(p_org uuid, p_genre text, p_motif te
   insert into abonnements_historique (organisation_id, genre, par, par_nom, motif, details) values (p_org, p_genre, auth.uid(), abonnement_auteur(), left(nullif(btrim(p_motif), ''), 500), p_details)
 $$;
 
--- La prochaine échéance, calculée depuis la liste entière : celle du dernier encaissement valable qui en pose une, noté après la dernière date posée à
--- la main, sinon cette date. Rien ne s'ajoute ni ne se retire : annuler dans n'importe quel ordre finit toujours au même endroit.
+-- La prochaine échéance, calculée depuis la liste entière : la plus tardive entre la date posée à la main et celles des encaissements valables notés après
+-- elle. Rien ne s'ajoute ni ne se retire : l'ordre de saisie et l'ordre d'annulation ne comptent pas, et un ancien règlement saisi après coup ne la fait pas
+-- reculer. Pour l'avancer, l'éditeur écrit la date à la main.
 create or replace function abonnement_echeance(p_org uuid) returns date language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v date;
 begin
-  select coalesce((select e.echeance from abonnements_encaissements e where e.organisation_id = p_org and e.annule_le is null and e.echeance is not null
-    and e.cree_le > coalesce(a.echeance_reglee_le, '-infinity') order by e.cree_le desc, e.id desc limit 1), a.echeance_reglee)
+  select greatest(a.echeance_reglee, (select max(e.echeance) from abonnements_encaissements e where e.organisation_id = p_org and e.annule_le is null
+    and e.cree_le > coalesce(a.echeance_reglee_le, '-infinity')))
   into v from abonnements_organisation a where a.organisation_id = p_org;
   update abonnements_organisation set prochaine_echeance = v, maj_le = now() where organisation_id = p_org and prochaine_echeance is distinct from v;
   return v;

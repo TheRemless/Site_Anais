@@ -129,6 +129,10 @@ test("démonstration : deux encaissements annulés dans les deux ordres rendent 
     const e = { recu_le: "2027-03-05", montant: 10, devise: "EUR", moyen: "Virement" };
     await D.editeurNoterEncaissement(id, "a", { ...e, echeance: "2027-04-05" });
     await D.editeurNoterEncaissement(id, "b", { ...e, echeance: "2027-05-05" });
+    // Un ancien règlement saisi après coup ne fait pas reculer l'échéance.
+    await D.editeurNoterEncaissement(id, "vieux", { ...e, echeance: "2027-03-06" });
+    assert.equal((await D.editeurAgence(id)).abonnement.prochaine_echeance, "2027-05-05");
+    await D.editeurAnnulerEncaissement("vieux", "essai");
     await D.editeurAnnulerEncaissement(ordre[0], "essai");
     assert.equal((await D.editeurAgence(id)).abonnement.prochaine_echeance, ordre[0] === "a" ? "2027-05-05" : "2027-04-05");
     await D.editeurAnnulerEncaissement(ordre[1], "essai");

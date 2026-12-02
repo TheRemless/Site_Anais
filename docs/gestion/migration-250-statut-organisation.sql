@@ -445,15 +445,23 @@ begin
 end
 $$;
 create or replace function abonnement_ddl() returns event_trigger language plpgsql set search_path = public, pg_temp as $$
+declare
+  depart boolean;
+  tables boolean := false;
 begin
   -- Les ordres que ce déclencheur lance lui-même, et ceux des retours, qui défont les greffes.
   if coalesce(current_setting('gestion.raccord', true), '') = 'oui' then return; end if;
-  -- Une table créée par un autre rôle (un service de l'hébergeur) n'est pas à nous : on ne la touche pas et on n'arrête pas son ordre.
-  if not exists (select 1 from pg_event_trigger_ddl_commands() c where c.schema_name = 'public'
-    and (c.command_tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO') and pg_has_role(current_user, (select p.proowner from pg_proc p where p.oid = to_regprocedure('public.abonnement_ddl()')), 'member')
-      or c.object_identity ~ '^public\.(fermeture_en_cours|fermeture_etat|demander_fermeture|annuler_fermeture|export_tables|export_page|export_exclues|noter_export|peut_vider_fichier)\(')) then return; end if;
+  depart := exists (select 1 from pg_event_trigger_ddl_commands() c where c.schema_name = 'public'
+    and c.object_identity ~ '^public\.(fermeture_en_cours|fermeture_etat|demander_fermeture|annuler_fermeture|export_tables|export_page|export_exclues|noter_export|peut_vider_fichier)\(');
+  -- Une table créée par un autre rôle (un service de l'hébergeur) n'est pas à nous : on n'arrête pas son ordre, on le dit. abonnement-verrous repasse.
+  if exists (select 1 from pg_event_trigger_ddl_commands() c where c.schema_name = 'public' and c.command_tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')) then
+    tables := pg_has_role(current_user, (select p.proowner from pg_proc p where p.oid = to_regprocedure('public.abonnement_ddl()')), 'member');
+    if not tables then raise warning 'abonnement : table créée par %, sans verrou de lecture seule', current_user; end if;
+  end if;
+  if not depart and not tables then return; end if;
   perform set_config('gestion.raccord', 'oui', true);
-  perform abonnement_raccorder(true);
+  -- Strict seulement quand l'ordre crée une fonction du départ : une forme inconnue n'arrête jamais une table sans rapport.
+  if depart then perform abonnement_raccorder(true); end if;
   if to_regprocedure('public.poser_verrou_abonnement()') is not null then perform poser_verrou_abonnement(); end if;
   perform set_config('gestion.raccord', '', true);
 end

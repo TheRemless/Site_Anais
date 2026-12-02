@@ -400,7 +400,7 @@ function noterEncaissement(f, b, relire) {
       h("div", { class: "agences-grille" }, champ(tr("Reçu le"), champs.recu_le), champ(tr("Moyen"), champs.moyen), champ(tr("Montant reçu"), champs.montant), champ(tr("Devise"), champs.devise), champ(tr("Référence"), champs.reference), champ(tr("Échéance suivante"), champs.echeance)),
       h("datalist", { id: "enc-moyens" }, [tr("Virement"), tr("Carte"), tr("Espèces")].map((v) => h("option", { value: v }))),
       Number(b.montant) > 0 ? h("p", { class: "aide" }, tr("Formule de l'agence : {montant}.", { montant: `${argent(b.montant, b.devise)} ${b.periode === "an" ? tr("par an") : tr("par mois")}` })) : null,
-      h("p", { class: "aide" }, rouvre ? tr("Avec une échéance à venir, l'agence passe en abonnement actif et tout se rouvre chez elle.") : f.statut === "suspendu" ? tr("L'agence reste suspendue : « Rétablir l'accès » la rouvre.") : tr("L'échéance suivante remplace l'actuelle.")),
+      h("p", { class: "aide" }, rouvre ? tr("Avec une échéance à venir, l'agence passe en abonnement actif et tout se rouvre chez elle.") : f.statut === "suspendu" ? tr("L'agence reste suspendue : « Rétablir l'accès » la rouvre.") : tr("L'échéance la plus tardive compte. Pour l'avancer, changez la date dans la formule.")),
       h("p", { class: "aide" }, tr("Règlement partiel : videz l'échéance suivante, elle ne bougera pas. Un remboursement ne la change jamais.")),
       erreur,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
@@ -418,7 +418,7 @@ function annulerEncaissement(f, e, relire) {
       "form",
       { class: "modal-corps", onsubmit: async (ev) => (ev.preventDefault(), (await agir(bouton, () => etat.store.editeurAnnulerEncaissement(e.id, motif.value), tr("Encaissement annulé."), relire, erreur)) && fermer()) },
       h("p", null, tr("{montant} reçus le {date}. La ligne reste visible chez vous, barrée, et disparaît chez l'agence.", { montant: argent(e.montant, e.devise), date: formatDate(String(e.recu_le).slice(0, 10)) })),
-      e.echeance ? h("p", null, tr("L'échéance d'avant revient. Si elle est passée, l'agence repasse en impayé dans l'heure, avec un délai de grâce.")) : null,
+      e.echeance ? h("p", null, tr("L'échéance se recalcule sans ce règlement. Si elle est passée, l'agence repasse en impayé dans l'heure, avec un délai de grâce.")) : null,
       champ(tr("Raison"), motif),
       erreur,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Garder")), bouton)

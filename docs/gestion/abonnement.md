@@ -20,7 +20,7 @@ Restent ouverts en lecture seule : sa langue, désactiver un compte, lire ses no
 
 ## Ajouter une table
 
-Rien à faire : elle est verrouillée dès sa création. Filets : `verif-abonnement.mjs` nomme une table sans verrou, `cron-abonnement.sql` repasse chaque heure. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
+Rien à faire : elle est verrouillée dès sa création. Seule exception : une table créée dans `public` par un rôle qui n'est pas le propriétaire de la base (un service de l'hébergeur) naît sans verrou, avec un avertissement. Filets : `verif-abonnement.mjs` exige que les tables sans verrou soient exactement les exemptions et nomme une table sans verrou, `cron-abonnement.sql` repasse chaque heure. Une table qu'une agence en lecture seule doit écrire s'ajoute à `verrou_abonnement_exemptions()`, avec sa raison.
 
 ## Mise en ligne
 
@@ -49,7 +49,7 @@ Effacer une personne reste possible en lecture seule. Le verrou demande deux cho
 
 ## L'échéance
 
-`prochaine_echeance` se calcule toujours depuis la liste entière (`abonnement_echeance`) : le dernier encaissement valable qui pose une échéance, noté après la dernière date écrite à la main par l'éditeur, sinon cette date. Annuler dans n'importe quel ordre finit donc au même endroit. Un partiel ou un remboursement ne la change pas.
+`prochaine_echeance` se calcule toujours depuis la liste entière (`abonnement_echeance`) : la plus tardive entre la date écrite à la main par l'éditeur et celles des encaissements valables notés après elle. L'ordre de saisie et l'ordre d'annulation ne comptent pas : un ancien règlement saisi après coup ne la fait pas reculer. Pour l'avancer, l'éditeur écrit la date. Un partiel ou un remboursement ne la change pas.
 
 ## Écrire une garde
 
