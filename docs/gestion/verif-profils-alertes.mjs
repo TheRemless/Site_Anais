@@ -197,11 +197,15 @@ console.log("== E. Rôle « tous droits » ==");
 console.log("== Second facteur retiré (événement prêt, émis par une migration suivante) ==");
 {
   await vider();
-  await sous("service_role", null, "select alerter_compte(p_org => $1, p_evenement => 'facteur_retire', p_sauf => $2, p_compte => $3)", [A.org, [A.a1, A.e1], A.e1]);
-  await sous("service_role", null, "select alerter_compte(p_org => $1, p_evenement => 'facteur_retire_personne', p_compte => $2)", [A.org, A.e1]);
-  const a = await alertes("facteur_retire"), p = await alertes("facteur_retire_personne");
+  await sous("service_role", null, "select alerter_compte(p_org => $1, p_evenement => 'second_facteur', p_sauf => $2, p_compte => $3)", [A.org, [A.a1, A.e1], A.e1]);
+  await sous("service_role", null, "select alerter_compte(p_org => $1, p_evenement => 'second_facteur_personne', p_compte => $2)", [A.org, A.e1]);
+  const a = await alertes("second_facteur"), p = await alertes("second_facteur_personne");
   ok(qui(a) === gens(A.a2, editeur) && neutre(a), "l'éditeur et les autres administrateurs");
   ok(qui(p) === A.e1 && p[0].lien === "#/" && neutre(p), "la personne concernée, seule, avec son propre texte");
+  ok(a.every((x) => x.titre === "Second facteur retiré" && x.titre_push === x.titre && x.corps_push === "Ouvrez Gestion pour vérifier."), "titre et texte de l'écran verrouillé, sans l'organisation");
+  await vider();
+  await sous("service_role", null, "select alerter_compte($1, 'second_facteur', $2)", [A.org, [A.a1]]);
+  ok(qui(await alertes("second_facteur")) === gens(A.a2, editeur), "l'appel court, à trois paramètres, marche");
 }
 
 console.log("== Fonctions ==");

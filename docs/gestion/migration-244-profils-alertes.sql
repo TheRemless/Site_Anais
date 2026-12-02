@@ -3,7 +3,7 @@
 --
 --   * suivre_profil (242) suit aussi la suppression d'un profil, quelle que soit la voie ;
 --   * alerter_compte (242) : quatre événements de plus (administration retirée, compte supprimé, tous les droits accordés, second facteur
---     retiré par quelqu'un d'autre ; ce dernier n'est encore émis par rien), la personne dont
+--     retiré ; ce dernier n'est encore émis par rien), la personne dont
 --     l'administration est retirée est prévenue elle aussi, et un même événement sur un même compte ne prévient qu'une fois par tranche de dix
 --     minutes. p_compte : le compte concerné. L'appel de la fonction « invitation » d'avant (trois paramètres nommés) marche encore ;
 --   * suivre_tous_droits : un rôle « tous droits » donné à une personne, ou un rôle qui le devient, alerte l'administration ;
@@ -89,12 +89,12 @@ begin
     when 'retrait_personne' then jsonb_build_object(
       'fr', jsonb_build_object('titre', 'Votre administration a été retirée', 'corps', v_nom || ' : vous n''administrez plus l''organisation. Si ce n''est pas prévu, parlez-en à une personne qui l''administre ou à l''éditeur de l''outil.'),
       'en', jsonb_build_object('titre', 'Your administration was removed', 'corps', v_nom || ': you no longer manage the organisation. If you did not expect this, ask someone who manages it or the software publisher.'))
-    when 'facteur_retire' then jsonb_build_object(
-      'fr', jsonb_build_object('titre', 'Second facteur retiré', 'corps', v_nom || ' : le second facteur d''un compte a été retiré par une autre personne. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
-      'en', jsonb_build_object('titre', 'Second factor removed', 'corps', v_nom || ': the second factor of an account was removed by someone else. If you did not expect this, check the accounts in Administration.'))
-    when 'facteur_retire_personne' then jsonb_build_object(
-      'fr', jsonb_build_object('titre', 'Votre second facteur a été retiré', 'corps', v_nom || ' : une autre personne a retiré le second facteur de votre compte. Si ce n''est pas prévu, changez votre mot de passe et parlez-en à l''éditeur de l''outil.'),
-      'en', jsonb_build_object('titre', 'Your second factor was removed', 'corps', v_nom || ': someone else removed the second factor of your account. If you did not expect this, change your password and tell the software publisher.'))
+    when 'second_facteur' then jsonb_build_object(
+      'fr', jsonb_build_object('titre', 'Second facteur retiré', 'corps', v_nom || ' : le second facteur de connexion d''un compte vient d''être retiré. Si ce n''est pas prévu, vérifiez les comptes dans Administration.'),
+      'en', jsonb_build_object('titre', 'Second factor removed', 'corps', v_nom || ': the second sign-in factor of an account has just been removed. If you did not expect this, check the accounts in Administration.'))
+    when 'second_facteur_personne' then jsonb_build_object(
+      'fr', jsonb_build_object('titre', 'Votre second facteur a été retiré', 'corps', v_nom || ' : une autre personne a retiré le second facteur de connexion de votre compte. Si ce n''est pas prévu, changez votre mot de passe et parlez-en à l''éditeur de l''outil.'),
+      'en', jsonb_build_object('titre', 'Your second factor was removed', 'corps', v_nom || ': someone else removed the second sign-in factor of your account. If you did not expect this, change your password and tell the software publisher.'))
   end;
   if v_textes is null then raise exception 'événement de compte inconnu' using errcode = '22023'; end if;
   v_textes := jsonb_build_object(
