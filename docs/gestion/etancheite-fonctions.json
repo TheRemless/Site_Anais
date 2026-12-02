@@ -399,6 +399,9 @@
    "note": null,
    "ip_empreinte": null
   },
+  "encaissements_gardes": {
+   "_globale": true
+  },
   "essai_reglages": {
    "_globale": true
   },

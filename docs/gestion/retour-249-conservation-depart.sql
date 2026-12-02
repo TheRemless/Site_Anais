@@ -21,6 +21,8 @@ drop function if exists purger_conservation();
 drop function if exists conservation_passer(uuid, boolean, integer);
 drop function if exists conservation_jours(uuid, text);
 drop function if exists conservation_familles();
+-- Les encaissements d'une agence déjà partie sont la comptabilité de l'éditeur : la table ne part que vide.
+do $$ begin if not exists (select 1 from encaissements_gardes) then drop table encaissements_gardes; end if; end $$;
 drop table if exists conservation_etat;
 drop table if exists conservation_durees;
 

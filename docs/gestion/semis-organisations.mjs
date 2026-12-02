@@ -106,6 +106,7 @@ async function semer(db) {
   const remplir = (v, o, n) => (Array.isArray(v) ? v.map((x) => remplir(x, o, n)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remplir(x, o, n)]))
     : typeof v !== "string" ? v : v.replace(/\{(?:[AB]\.)?([a-zA-Z_0-9]+)(\.2)?\}/g, (_, k, deux) => ({ marque: `${o}${n}`, n: String(n), org: O[o].org, entite: O[o].e1, admin: O[o].admin, employe: O[o].employe, partenaireCompte: O[o].chauffeur })[k] ?? (k === "entites" && deux ? O[o].e2 : idDe(k, o, n))));
   const LIENS = ["dossier_id", "client_id", "reservation_id", "conversation_id", "whatsapp_conversation_id", "document_id", "carte_id"];
+  const SAUTEES = new Set();
   const SEULE = new Set(); // une seule ligne par organisation : la seconde personne n'y est pas
   for (const t of tables) {
     if (PRETES.has(t) || CONF[t]?._globale) continue;
@@ -125,7 +126,7 @@ async function semer(db) {
       }
       Object.assign(v, remplir(CONF[t] || {}, o, n));
       // La personne dans chaque colonne de la carte qui doit être nettoyée.
-      for (const k of cols[t]) if (/^(mots|ligne|efface)/.test(c.colonnes[k.n] || "")) v[k.n] = k.ty === "jsonb" ? (k.liste ? [citation(p)] : { note: citation(p), liste: [{ nom: `${p.nom} ${p.prenom}`, tel: p.tel }] }) : k.ty === "text[]" ? [citation(p)] : citation(p);
+      for (const k of cols[t]) if (/^(mots|ligne|efface)/.test(c.colonnes[k.n] || "")) v[k.n] = k.ty === "jsonb" ? (k.liste ? [citation(p)] : { note: citation(p), liste: [{ nom: `${p.nom} ${p.prenom}`, tel: p.tel }], lignes: `Passagers :\n${p.prenom} ${p.nom}\n0${p.tel.slice(3)}\n${p.mail}` }) : k.ty === "text[]" ? [citation(p)] : citation(p);
       const propre = METIER[t] ? METIER[t]({ o, n, p, id: (x) => idDe(x, o, n), citation }) : {};
       if (propre === null) continue;
       Object.assign(v, propre);
@@ -137,9 +138,13 @@ async function semer(db) {
         for (const k of Object.keys(v)) if (v[k] === citation(p)) v[k] = texte;
         try { await inserer(t, v); break; } catch (e) { erreur = e; if (!/check constraint/.test(e.message)) break; if (texte !== p.tel) for (const k of Object.keys(v)) if (v[k] === texte) v[k] = citation(p); }
       }
-      if (erreur && n === 1 && /duplicate key/.test(erreur.message)) SEULE.add(t); else if (erreur) throw erreur;
+      if (erreur && n === 1 && /duplicate key/.test(erreur.message)) SEULE.add(t);
+      // Une table d'une autre branche, inconnue de la carte ou sans donnée de personne : l'effacement ne dépend pas d'elle. La carte, elle, échoue si elle n'est pas classée.
+      else if (erreur && !Object.values(c.colonnes).some((x) => /^(mots|ligne|efface)/.test(x))) SAUTEES.add(`${t} (${erreur.message.slice(0, 120)})`);
+      else if (erreur) throw erreur;
     }
   }
+  if (SAUTEES.size) console.log(`  semis : ${SAUTEES.size} table(s) laissée(s) vide(s) : ${[...SAUTEES].join(" ; ")}`);
   // Les fichiers.
   for (const o of Object.keys(O)) for (const [n, p] of [P, A].entries()) {
     const conv = idDe("whatsapp_conversations", o, n), dos = idDe("dossiers", o, n);
@@ -203,6 +208,8 @@ const METIER = {
   partenaires: ({ o, n }) => ({ nom: `Partenaire ${o}${n}`, contact: { telephones: ["+447700900555"] } }),
   prestations: ({ id }) => ({ partenaire_id: id("partenaires") }),
   bandeaux_site: ({ p }) => ({ lien: "aucun", cible: "tout", lien_page: undefined, texte: `${p.prenom} ${p.nom}` }),
+  hotels_lieux: ({ p }) => ({ nom: `Villa de ${p.prenom} ${p.nom}` }),
+  lieux_geo: ({ p }) => ({ nom: `Villa de ${p.prenom} ${p.nom}` }),
   imports: ({ p }) => ({ fichier: `${p.prenom} ${p.nom}.csv` }),
   partages_clients: ({ n }) => (n ? null : {}),
   quotas_organisation: ({ n }) => (n ? null : {}),
@@ -220,8 +227,8 @@ async function sous(db, compte, sql, p = [], { garder = true, operation = "" } =
   } catch (e) { await db.exec("rollback"); return { ok: false, code: e.code, err: e.message }; }
 }
 const tab = (l) => `{${l.join(",")}}`;
-async function effacer(db, { clients = [], conversations = [], distincts = [], essai = true, jeton = null, qui = O.A.admin }) {
-  const r = await sous(db, qui, "select effacer_personne($1::uuid[], $2::uuid[], $3::uuid[], $4, $5) b", [tab(clients), tab(conversations), tab(distincts), essai, jeton]);
+async function effacer(db, { clients = [], conversations = [], distincts = [], essai = true, jeton = null, noms = [], saisi = null, qui = O.A.admin }) {
+  const r = await sous(db, qui, "select effacer_personne($1::uuid[], $2::uuid[], $3::uuid[], $4, $5, array(select jsonb_array_elements_text($6::jsonb)), $7::jsonb) b", [tab(clients), tab(conversations), tab(distincts), essai, jeton, JSON.stringify(noms), saisi ? JSON.stringify(saisi) : null]);
   return r.ok ? r.rows[0].b : { erreur: r.err, code: r.code };
 }
 async function effacerVraiment(db, choix) {

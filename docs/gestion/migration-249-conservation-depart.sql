@@ -1,5 +1,7 @@
 -- Gestion : migration 249, durées de conservation réglables et départ d'une agence (demande de fermeture, export, effacement par l'éditeur).
 -- Retour en arrière : retour-249-conservation-depart.sql. Idempotente. Après la 248.
+-- ORDRE : la 251 raccorde export_exclues() et les fonctions de départ à l'abonnement. Rejouer la 249 après elle les remplace, puis rappelle poser_verrou_abonnement()
+-- à la dernière ligne, dans la même transaction : les notes de l'éditeur ne redeviennent jamais exportables. Ne pas rejouer une partie de ce fichier.
 -- RIEN NE SE PURGE en la jouant : la purge est éteinte pour chaque organisation, existante ou future, tant que son administration ne l'allume pas,
 -- et elle ne tourne que si cron-conservation.sql est posé à la main.
 --
@@ -50,13 +52,15 @@ revoke all on conservation_etat from public, anon, authenticated;
 create or replace function conservation_familles() returns table (rang integer, famille text, defaut integer, mini integer, maxi integer, nom_table text, condition text)
 language sql immutable set search_path = public, pg_temp as $$
   values
-    (1, 'journal', 1095, 90, 3650, 'journal', 'x.created_at < $2'),
+    -- Ce qui touche à l'argent reste hors de toute purge tant qu'un juriste n'a pas tranché : factures et leurs versions, changements de paiements, de nets et de
+    -- factures au journal, dossiers de la corbeille qui avaient un paiement ou une facture.
+    (1, 'journal', 1095, 90, 3650, 'journal', 'x.created_at < $2 and x.table_name <> all (array[''paiements'', ''documents'', ''reservations_nets'', ''fiduciaire_factures'', ''fiduciaire_releves'', ''paie_fiches''])'),
     (2, 'demandes_site', 365, 30, 3650, 'demandes_site', 'x.dossier_id is null and x.statut <> ''confirmee'' and coalesce(x.traitee_le, x.created_at) < $2'),
     -- Une version encore utile à la restauration d'un dossier de la corbeille reste.
-    (3, 'documents_historique', 365, 30, 3650, 'documents_historique', 'x.archive_le < $2 and not exists (select 1 from public.corbeille c where c.table_name = ''dossiers'' and c.ligne ->> ''id'' = x.dossier_id::text)'),
+    (3, 'documents_historique', 365, 30, 3650, 'documents_historique', 'x.archive_le < $2 and x.ligne ->> ''type'' = ''devis'' and not exists (select 1 from public.corbeille c where c.table_name = ''dossiers'' and c.ligne ->> ''id'' = x.dossier_id::text)'),
     (4, 'whatsapp_evenements', 30, 7, 30, 'whatsapp_evenements', 'x.traite_le is not null and x.recu_le < $2'),
     (5, 'whatsapp_medias', 90, 7, 90, 'whatsapp_messages', 'x.envoye_le < $2 and exists (select 1 from jsonb_array_elements(x.medias) m where m ->> ''statut'' = ''copie'' and m ->> ''chemin'' is not null)'),
-    (6, 'corbeille', 90, 7, 90, 'corbeille', 'x.supprime_le < $2'),
+    (6, 'corbeille', 90, 7, 90, 'corbeille', 'x.supprime_le < $2 and x.table_name <> ''paiements'' and jsonb_array_length(case jsonb_typeof(x.liees -> ''paiements'') when ''array'' then x.liees -> ''paiements'' else ''[]''::jsonb end) = 0 and not exists (select 1 from public.documents_historique h where h.dossier_id::text = x.ligne ->> ''id'' and h.ligne ->> ''type'' in (''facture'', ''facture_locale''))'),
     (7, 'notifications', 90, 7, 90, 'notifications', 'x.cree_le < $2'),
     (90, 'fermeture', 30, 14, 365, null, null)
 $$;
@@ -94,10 +98,6 @@ begin
         from cible where w.id = cible.id$q$, ou) using p_org, limite, p_limite;
       get diagnostics n = row_count;
     else
-      -- Un dossier qui quitte la corbeille emporte les versions gardées pour le restaurer.
-      if f.famille = 'corbeille' then
-        delete from documents_historique h using corbeille x where x.table_name = 'dossiers' and x.supprime_le < limite and x.entite_id in (select id from entites where organisation_id = p_org) and h.dossier_id::text = x.ligne ->> 'id' and h.action = 'delete';
-      end if;
       execute format('delete from public.%I d where d.ctid = any (array(select x.ctid from public.%I x where %s limit $3 for update skip locked))', f.nom_table, f.nom_table, ou) using p_org, limite, p_limite;
       get diagnostics n = row_count;
     end if;
@@ -139,7 +139,7 @@ declare
   c jsonb;
   e conservation_etat;
 begin
-  if org is null or not est_super_admin() or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  if org is null or not coalesce(est_super_admin(), false) or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   c := conservation_passer(org, true);
   select * into e from conservation_etat where organisation_id = org;
   return jsonb_build_object('active', coalesce(e.active, false), 'modifie_le', e.modifie_le, 'dernier_passage', e.dernier_passage, 'dernier_bilan', coalesce(e.dernier_bilan, '{}'::jsonb),
@@ -160,7 +160,7 @@ declare
   v jsonb;
   avant jsonb := '{}';
 begin
-  if p_plateforme and not est_plateforme() then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
+  if p_plateforme and not coalesce(est_plateforme(), false) then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
   if not p_plateforme and (org is null or not est_super_admin() or coalesce(p_org, org) <> org) then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   if jsonb_typeof(coalesce(p_durees, '{}'::jsonb)) <> 'object' then raise exception 'Durées attendues' using errcode = '22023'; end if;
   for k, v in select * from jsonb_each(coalesce(p_durees, '{}'::jsonb)) loop
@@ -205,7 +205,7 @@ revoke all on fermetures_organisation from public, anon, authenticated;
 -- refusée aux autres.
 create or replace function fermeture_en_cours(p_org uuid) returns timestamptz language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
-  if not (est_plateforme() or coalesce(p_org = mon_organisation(), false) and est_super_admin()) then raise exception 'Réservé à l''éditeur et à l''administration de cette agence' using errcode = '42501'; end if;
+  if not coalesce(est_plateforme() or coalesce(p_org = mon_organisation(), false) and est_super_admin(), false) then raise exception 'Réservé à l''éditeur et à l''administration de cette agence' using errcode = '42501'; end if;
   return (select f.effacable_le from fermetures_organisation f where f.organisation_id = p_org and f.annulee_le is null);
 end
 $$;
@@ -216,7 +216,7 @@ create or replace function fermeture_etat(p_org uuid default null) returns jsonb
 declare
   org uuid := mon_organisation();
 begin
-  if (not est_plateforme() and (org is null or not est_super_admin())) or coalesce(p_org, org) is distinct from org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  if (not coalesce(est_plateforme(), false) and (org is null or not coalesce(est_super_admin(), false))) or coalesce(p_org, org) is distinct from org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   return jsonb_build_object(
     'organisation', (select nom from organisations where id = org), 'delai', conservation_jours(null, 'fermeture'), 'editrice', org is not distinct from organisation_editrice(),
     'demande', (select jsonb_build_object('demandee_le', demandee_le, 'effacable_le', effacable_le, 'exporte_le', exporte_le) from fermetures_organisation where organisation_id = org and annulee_le is null),
@@ -250,7 +250,7 @@ create or replace function demander_fermeture(p_nom text) returns jsonb language
 declare
   org uuid := mon_organisation();
 begin
-  if org is null or not est_super_admin() then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  if org is null or not coalesce(est_super_admin(), false) then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   if org = organisation_editrice() then raise exception 'L''organisation qui édite le logiciel ne se ferme pas' using errcode = '42501'; end if;
   if lower(btrim(coalesce(p_nom, ''))) is distinct from (select lower(btrim(nom)) from organisations where id = org) then raise exception 'Le nom ne correspond pas à celui de votre agence' using errcode = '42501'; end if;
   insert into fermetures_organisation as f (organisation_id, demandee_par, effacable_le) values (org, auth.uid(), now() + make_interval(days => conservation_jours(null, 'fermeture')))
@@ -266,7 +266,7 @@ create or replace function annuler_fermeture(p_org uuid default null) returns js
 declare
   org uuid := mon_organisation();
 begin
-  if org is null or not est_super_admin() or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  if org is null or not coalesce(est_super_admin(), false) or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   update fermetures_organisation set annulee_le = now(), annulee_par = auth.uid() where organisation_id = org and annulee_le is null;
   if found then
     insert into journal (organisation_id, user_id, table_name, action, cible, libelle, details) values (org, auth.uid(), 'fermetures_organisation', 'delete', org::text, '', '{}');
@@ -296,7 +296,7 @@ declare
   n bigint;
   sortie jsonb := '[]';
 begin
-  if org is null or not est_super_admin() or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  if org is null or not coalesce(est_super_admin(), false) or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   for t in select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relname <> all (export_exclues()) order by 1 loop
     f := filtre_organisation(t);
     if f is null then continue; end if;
@@ -315,7 +315,7 @@ declare
   cle text;
   sortie jsonb;
 begin
-  if org is null or not est_super_admin() or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  if org is null or not coalesce(est_super_admin(), false) or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   if p_table = any (export_exclues()) or not exists (select 1 from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relname = p_table) then raise exception 'Table inconnue' using errcode = '42501'; end if;
   f := filtre_organisation(p_table);
   if f is null then raise exception 'Table inconnue' using errcode = '42501'; end if;
@@ -336,7 +336,7 @@ declare
   org uuid;
 begin
   if to_regprocedure('public.organisation_du_compte()') is null then org := mon_organisation(); else execute 'select organisation_du_compte()' into org; end if;
-  if org is null or not est_super_admin() or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  if org is null or not coalesce(est_super_admin(), false) or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   update fermetures_organisation set exporte_le = now(), exporte_manquants = greatest(coalesce(p_manquants, 0), 0) where organisation_id = org and annulee_le is null;
   return found;
 end
@@ -345,6 +345,21 @@ revoke all on function noter_export(integer, uuid) from public, anon;
 grant execute on function noter_export(integer, uuid) to authenticated;
 
 -- ---- 4. Effacer une organisation -------------------------------------------------------------------------------------------------------------------------------
+-- Ce que l'agence a payé à l'éditeur est la comptabilité de l'éditeur : ces lignes (abonnements_encaissements, migration 252) ne partent pas avec elle. Elles passent
+-- ici avant l'effacement, avec le nom de l'agence. Sans clé étrangère : l'agence n'existe plus. Lisible par l'éditeur seul, jamais remise, jamais effacée.
+create table if not exists encaissements_gardes (
+  id uuid primary key,
+  agence_id uuid not null,
+  agence_nom text not null,
+  ligne jsonb not null,
+  garde_le timestamptz not null default now()
+);
+alter table encaissements_gardes enable row level security;
+revoke all on encaissements_gardes from public, anon, authenticated;
+grant select on encaissements_gardes to authenticated;
+drop policy if exists "éditeur : encaissements des agences parties" on encaissements_gardes;
+create policy "éditeur : encaissements des agences parties" on encaissements_gardes for select to authenticated using ((select est_plateforme()));
+
 -- Les déclencheurs et les clés étrangères sont coupés le temps de la transaction (session_replication_role, permis au rôle postgres de Supabase) : sans cela les
 -- factures pour la fiduciaire, figées, et la garde du dernier administrateur bloqueraient. La cohérence est donc vérifiée ensuite, clé par clé.
 -- Les lignes qui désignent une ligne absente, clé étrangère par clé étrangère.
@@ -375,6 +390,7 @@ declare
   n integer;
   efface jsonb := '{}';
   fichiers integer;
+  encaisses integer := 0;
   comptes uuid[];
   coffres uuid[];
   orphelines jsonb;
@@ -391,6 +407,10 @@ begin
     where split_part(o.name, '/', 1) = p_org::text or split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org) on conflict do nothing;
   get diagnostics fichiers = row_count;
 
+  if to_regclass('public.abonnements_encaissements') is not null then
+    execute 'insert into encaissements_gardes (id, agence_id, agence_nom, ligne) select x.id, $1, (select nom from organisations where id = $1), to_jsonb(x) from public.abonnements_encaissements x where x.organisation_id = $1 on conflict (id) do update set ligne = excluded.ligne' using p_org;
+    get diagnostics encaisses = row_count;
+  end if;
   orphelines := (select coalesce(jsonb_object_agg(o.cle, o.n), '{}'::jsonb) from references_orphelines() o);
   execute 'set local session_replication_role = replica';
   -- Sans ce réglage, des factures et des fiches figées arrêteraient l'effacement au milieu, ou des archives se rempliraient pendant qu'il avance.
@@ -401,7 +421,7 @@ begin
     if f is null then continue; end if;
     execute format('delete from public.%I x where %s', r.t, f) using p_org;
     get diagnostics n = row_count;
-    if n > 0 then efface := efface || jsonb_build_object(r.t, n); end if;
+    if n > 0 and r.t <> 'abonnements_encaissements' then efface := efface || jsonb_build_object(r.t, n); end if;
   end loop;
   execute 'set local session_replication_role = origin';
   if current_setting('session_replication_role') <> 'origin' then raise exception 'Effacement arrêté : les déclencheurs n''ont pas été remis' using errcode = '55000'; end if;
@@ -422,7 +442,7 @@ begin
   if cardinality(coffres) > 0 then execute 'delete from vault.secrets where id = any ($1)' using coffres; end if;
   delete from auth.users where id = any (comptes);
   get diagnostics n = row_count;
-  return jsonb_build_object('efface', efface || jsonb_build_object('comptes', n), 'fichiers', fichiers, 'archives_gardees', (select count(*) from journaux_archives where organisation_id = p_org), 'cibles', jsonb_build_array(p_org));
+  return jsonb_build_object('efface', efface || jsonb_build_object('comptes', n), 'fichiers', fichiers, 'archives_gardees', (select count(*) from journaux_archives where organisation_id = p_org), 'encaissements_gardes', encaisses, 'cibles', jsonb_build_array(p_org));
 end
 $$;
 revoke all on function effacer_organisation_interne(uuid) from public, anon, authenticated;
@@ -438,7 +458,7 @@ declare
   exporte timestamptz;
   manquants integer;
 begin
-  if not est_plateforme() then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
+  if not coalesce(est_plateforme(), false) then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
   perform pg_advisory_xact_lock(hashtextextended('effacement:' || p_org::text, 248));
   select effacable_le, exporte_le, exporte_manquants into quand, exporte, manquants from fermetures_organisation where organisation_id = p_org and annulee_le is null for update;
   -- Sans demande en cours, la fonction qui efface n'est jamais appelée : à partir d'ici, tout ce qui n'est pas un effacement voulu s'annule par une exception.

@@ -3,10 +3,10 @@
 // tests/gestion-export-organisation.test.js.
 
 // Jamais remis à l'agence : les comptes de connexion (mots de passe hachés), les clés des appareils et de la banque, le coût de l'IA, les événements bruts du
-// fournisseur WhatsApp (les messages sont dans whatsapp_messages), les réservations du quota IA, et les deux tables d'effacement (empreintes, fichiers en attente).
+// fournisseur WhatsApp (les messages sont dans whatsapp_messages), les réservations du quota IA, et les deux tables d'effacement (registre, fichiers en attente).
 export const TABLES_JAMAIS_REMISES = [
   "auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements", "public.quotas_reservations",
-  "public.banque_comptes_secrets", "public.effacements", "public.fichiers_a_effacer",
+  "public.banque_comptes_secrets", "public.effacements", "public.fichiers_a_effacer", "public.encaissements_gardes",
   // Notes privées de l'éditeur (migrations 250 et 252).
   "public.abonnements_historique", "public.abonnements_encaissements",
 ];

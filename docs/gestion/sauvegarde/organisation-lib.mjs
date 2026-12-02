@@ -63,6 +63,7 @@ export const PLATEFORME = {
   "public.demandes_essai": "demandes d'essai de prospects (migration 194), à l'éditeur seul, jamais à un client",
   "public.essai_reglages": "une seule ligne : réglages du formulaire « Demander un essai » (migration 194)",
   "public.plateforme_reglages": "réglages de l'éditeur (contact pour une option), migration 162",
+  "public.encaissements_gardes": "ce que les agences parties ont payé à l'éditeur, migration 249",
   "public.whatsapp_fonctions_vues": "témoin de version des fonctions edge WhatsApp, migration 233",
 };
 

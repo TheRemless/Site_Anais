@@ -9,8 +9,9 @@
   "partenaire": "fiche d'un partenaire ou d'un chauffeur : se supprime dans Partenaires, part avec l'organisation",
   "reglage": "réglage de l'agence, part avec l'organisation",
   "prospect": "demande reçue par l'éditeur, hors des organisations",
-  "registre": "gardé exprès, sans nom ni coordonnées lisibles",
-  "file": "gardé jusqu'à l'effacement du fichier, illisible entre-temps"
+  "registre": "gardé exprès, sans nom, coordonnées ni empreinte",
+  "file": "gardé jusqu'à l'effacement du fichier, illisible entre-temps",
+  "editeur": "comptabilité de l'éditeur : gardée après le départ de l'agence, lisible par lui seul"
  },
  "seaux": {
   "pieces": {
@@ -580,15 +581,24 @@
    "personnes": [
     "client"
    ],
-   "rattachement": "identifiants internes et empreintes salées : sert à rejouer l'effacement après une restauration",
-   "colonnes": {
-    "empreintes": "registre",
-    "sel": "registre"
-   },
+   "rattachement": "identifiants internes et comptes : sert à rejouer l'effacement après une restauration",
+   "colonnes": {},
    "neutres": [
     "genre",
     "perimetre"
    ]
+  },
+  "encaissements_gardes": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "agence partie ; ce qu'elle a payé à l'éditeur, et qui l'a noté",
+   "copie_de": "abonnements_encaissements",
+   "colonnes": {
+    "agence_nom": "editeur",
+    "ligne": "editeur"
+   },
+   "neutres": []
   },
   "entites": {
    "personnes": [
@@ -1268,7 +1278,6 @@
     "dernier_texte": "mots",
     "pret_reserver": "mots",
     "avancee": "mots",
-    "etape_manuelle": "mots",
     "type_avis": "mots",
     "type_signaux": "mots"
    },
@@ -1279,7 +1288,8 @@
     "dernier_type",
     "type_contact",
     "nom_source",
-    "type_source"
+    "type_source",
+    "etape_manuelle"
    ]
   },
   "whatsapp_evenements": {
