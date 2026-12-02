@@ -175,9 +175,11 @@ async function scenario(nom, ordre) {
     const annulerTout = async () => essaie(admin, "select nets_annuler_paiement($1)", [[{ reservation_id: resa, vu: await vu(), lots: await lots() }]]);
     r = await payer(250); ok(r.ok, `236 : 250 notés payés sur 600 (${r.err || "ok"})`);
     const b1 = await classer(-350, "net", V); ok(b1.ok, `236 : la sortie du solde de 350 se rapproche avant d'être notée (${b1.err || "ok"})`);
-    // Depuis la 236, la sortie validée note elle-même le versement : le solde n'est plus à saisir une seconde fois.
-    ok((await vu()) === 600, "236 : la sortie de 350 validée a noté le solde, net payé 600");
-    r = await payer(350); ok(!r.ok && /dépasse ce qui reste à payer|Rien à payer/.test(r.err), "236 : le noter encore à la main est refusé, rien ne double");
+    // Depuis la quatrième relecture de la PR 404 : 250 sont notés à la main, la base ne sait pas si la sortie de 350 est un autre paiement.
+    // Elle n'ajoute rien, refuse de payer encore tant que la personne n'a pas répondu, puis écrit sa réponse.
+    ok((await vu()) === 250, "236 : la sortie de 350 validée attend la réponse, net payé toujours 250");
+    r = await payer(350); ok(!r.ok && /Une sortie en banque attend/.test(r.err), "236 : payer encore à la main est refusé tant que la sortie attend, rien ne double");
+    r = await essaie(admin, "select nets_trancher_sorties($1, $2, false)", [resa, await vu()]); ok(r.ok && (await vu()) === 600, `236 : « autre paiement », la sortie de 350 est notée, net payé 600 (${r.err || "ok"})`);
     const b2 = await classer(-250, "net", V); ok(b2.ok, "236 : puis la sortie de 250");
     const v = await un("select net_paye::float p from reservations_nets where id = $1", [V]); ok(v.p === 600, "236 : payé 600, rien de double");
     r = await annulerTout(); ok(!r.ok && /rapproché d'une ligne de banque/.test(r.err), "236 : la garde tient, un paiement rapproché ne s'annule pas");
@@ -205,7 +207,20 @@ async function scenario(nom, ordre) {
 if (process.env.SANS_217) await scenario("sans la 217 (les défauts doivent paraître)", []);
 else {
   await scenario("217 seule (avant la 236)", [217]);
-  if (W236) { await scenario("236 puis 217", [236, 217]); await scenario("217 puis 236", [217, 236]); }
+  if (W236) {
+    // L'ordre « 236 puis 217 » n'existe plus : la 236 contrôle que la 217 est passée et s'arrête sinon (PR 404, R404-26).
+    console.log("\n== 236 sans la 217");
+    const db = new PGlite();
+    await db.exec(harnais);
+    await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+    for (const f of migrations.filter((x) => x !== M217 && x !== M236)) await db.exec(lire(f));
+    let refus = null;
+    try { await db.exec(lire(M236, W236)); } catch (e) { refus = e.message; await db.exec("rollback"); }
+    ok(/jouer d'abord les migrations de la Banque, jusqu'à la 217/.test(refus || ""), `la 236 refuse de passer sans la 217 (${refus || "passée"})`);
+    ok(!(await db.query("select 1 from information_schema.columns where table_name = 'reservations_nets' and column_name = 'paye_versements'")).rows.length, "et ne laisse rien derrière elle");
+    await db.close();
+    await scenario("217 puis 236", [217, 236]);
+  }
   else console.log("\n(migration 236 absente : les deux ordres se jouent quand elle est dans le dossier, ou avec GESTION_SQL_236)");
 }
 console.log(echecs ? `\n${echecs} ÉCHEC(S)` : "\nTOUT EST BON");

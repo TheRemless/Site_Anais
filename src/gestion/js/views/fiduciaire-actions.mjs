@@ -26,7 +26,8 @@ export function boutonsManque(l, { apres = () => {} } = {}) {
     { class: "fid-actions" },
     actions.map((a) =>
       a.type === "payer"
-        ? boutonPayer(ligne, { apres, libelle: tr(a.libelle) })
+        ? // Sortie en banque qui dépasserait le net prévu : aucun geste de paiement possible ici, le net prévu se corrige dans le dossier.
+          boutonPayer(ligne, { apres, libelle: tr(a.libelle) }) || (r ? h("a", { class: "bouton secondaire petit", href: `#/dossier/${r.dossier_id}#services` }, tr("Corriger le net prévu")) : null)
         : h("a", { class: "bouton secondaire petit", href: a.href }, tr(a.libelle))
     )
   );

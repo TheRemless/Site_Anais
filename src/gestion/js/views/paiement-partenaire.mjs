@@ -1,12 +1,12 @@
 // Payer un partenaire (01.12.2026, migration 236) : la fenêtre d'enregistrement d'un paiement et la section « À payer aux partenaires » du
 // dossier. La même fenêtre sert dans « Dû aux partenaires » (un ou plusieurs services d'un même partenaire).
 // Réservé au droit « partenaires.nets » ; écrire demande aussi « dossiers.ecrire », comme tous les nets. Rien en Taxi (le client paie le chauffeur).
-import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, payerNets, annulerPaiementNets, relireNets, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
+import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, payerNets, annulerPaiementNets, trancherSortiesNets, relireNets, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, noterSortie, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, reponseSortie, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
@@ -230,7 +230,12 @@ export function etiquetteAPayer(l) {
 // « Sorti en banque : 350 le 30.11.2026 » : dit d'où vient le chiffre quand la banque prouve plus que ce qui est noté payé (RB-02).
 export const texteSortiBanque = (montant, le = null) => (le ? tr("Sorti en banque : {montant}, le {date}", { montant: prix(montant), date: formatDate(le) }) : tr("Sorti en banque : {montant}", { montant: prix(montant) }));
 export function detailPaiements(l) {
-  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.sortiBanque, l.sortiLe), l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé")].join(" · "))];
+  if (l.sortiBanque)
+    return [
+      l.paye ? detailPaiementsNotes(l) : null,
+      h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.sortiBanque, l.sortiLe), l.question ? tr("est-ce le paiement déjà noté ?") : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé")].join(" · ")),
+      l.depasse ? h("span", { class: "pp-fait pp-banque" }, tr("Noter cette sortie dépasserait le net prévu : corrigez d'abord le net prévu du service.")) : null,
+    ];
   return detailPaiementsNotes(l);
 }
 function detailPaiementsNotes(l) {
@@ -246,16 +251,24 @@ export function montantLigne(l) {
   return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.montre)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
 }
 
-// Noter une sortie que la banque prouve et que personne n'a notée (R404-19) : la différence, à la date de la sortie, moyen « banque ».
-// Après cela le versement a le montant de la ligne de banque, la garde le reconnaît, et le solde se paie normalement.
-export async function noterSortieBanque(l, { apres = () => {} } = {}) {
+// Une sortie validée dans Banque attend sur ce service (R404-19, puis quatrième relecture R404-21 et R404-22).
+//   * rien n'est noté à la main : la sortie EST le paiement, un geste la note (« Noter la sortie en banque ») ;
+//   * un paiement est déjà noté à la main : la base ne peut pas savoir si c'est le même. La personne répond « C'est le même paiement »
+//     (rien ne s'ajoute, la sortie est reliée) ou « C'est un autre paiement » (la sortie s'ajoute, moyen « banque », date du mouvement).
+// La base écrit la réponse (nets_trancher_sorties) sur ce que l'écran affichait ; rouvrir le mouvement dans Banque la défait.
+export async function repondreSortieBanque(l, meme, { apres = () => {} } = {}) {
   if (!(l.aNoter > 0)) return;
   const partenaire = nomPartenaire(l.partenaire_id) || tr("ce partenaire");
   const quand = l.sortiLe ? tr("du {date}", { date: formatDate(l.sortiLe) }) : "";
-  if (!(await confirmer(tr("Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?", { montant: prix(l.aNoter), quand, partenaire }), tr("Noter la sortie"), false, tr("Annuler")))) return;
+  const question = meme
+    ? tr("La sortie en banque de {montant} {quand} est le paiement de {paye} déjà noté pour {partenaire} ? Rien ne sera ajouté.", { montant: prix(l.aNoter), quand, paye: prix(l.paye), partenaire })
+    : l.question
+      ? tr("La sortie en banque de {montant} {quand} est un autre paiement à {partenaire}, en plus des {paye} déjà notés ? Elle sera ajoutée.", { montant: prix(l.aNoter), quand, paye: prix(l.paye), partenaire })
+      : tr("Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?", { montant: prix(l.aNoter), quand, partenaire });
+  if (!(await confirmer(question, meme ? tr("Même paiement") : l.question ? tr("Autre paiement") : tr("Noter la sortie"), false, tr("Annuler")))) return;
   try {
-    await payerNets(noterSortie(l, uid(), jourLocal()));
-    toast(tr("Sortie en banque notée pour {partenaire}.", { partenaire }));
+    await trancherSortiesNets(reponseSortie(l, meme));
+    toast(meme ? tr("Sortie en banque reliée au paiement déjà noté.") : tr("Sortie en banque notée pour {partenaire}.", { partenaire }));
     apres();
   } catch (err) {
     if (refusPerime(err.message)) {
@@ -265,10 +278,17 @@ export async function noterSortieBanque(l, { apres = () => {} } = {}) {
     toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
   }
 }
-// Le geste principal d'une ligne : noter la sortie en banque d'abord, sinon payer.
+// Le geste principal d'une ligne : régler la sortie en banque d'abord, sinon payer.
 export const boutonPayer = (l, { apres, libelle = null, nom = "" }) =>
   l.aNoter > 0
-    ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres }) }, tr("Noter la sortie en banque"))
+    ? l.question
+      ? [
+          h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("C'est le même paiement, {nom}", { nom }) : null, onclick: () => repondreSortieBanque(l, true, { apres }) }, tr("C'est le même paiement")),
+          l.depasse ? null : h("button", { class: "petit", type: "button", "aria-label": nom ? tr("C'est un autre paiement, {nom}", { nom }) : null, onclick: () => repondreSortieBanque(l, false, { apres }) }, tr("C'est un autre paiement")),
+        ]
+      : l.depasse
+        ? null
+        : h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => repondreSortieBanque(l, false, { apres }) }, tr("Noter la sortie en banque"))
     : l.reste > 0
       ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"))
       : null;
