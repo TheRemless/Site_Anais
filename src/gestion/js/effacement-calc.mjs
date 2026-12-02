@@ -51,6 +51,7 @@ export const REFUS = {
   derniere: N_("La dernière organisation ne s'efface pas."),
   sans_demande: N_("Cette agence n'a pas demandé sa fermeture."),
   delai: N_("Le délai de rétractation n'est pas terminé."),
+  sans_export: N_("L'agence n'a pas téléchargé l'export complet depuis sa demande."),
   nom: N_("Le nom tapé n'est pas celui de l'agence."),
 };
 export const RAISONS_FICHE = { telephone: N_("même téléphone"), email: N_("même e-mail"), nom: N_("même nom"), conversation: N_("reliée à la conversation WhatsApp") };

@@ -19,6 +19,17 @@ const { db: origine } = await base();
 const { idDe } = await semer(origine);
 await origine.exec(`set session_replication_role = replica; update profils set plateforme = true where user_id = '${O.C.admin}'; update organisations set created_at = '2020-01-01' where id = '${O.C.org}'; set session_replication_role = origin;`);
 
+// Le métier Banque et Salaires de l'agence A : une fiche émise ce mois-ci, un relevé encore à rapprocher, une dépense de salaire dont la pièce est masquée à qui
+// n'a pas le droit Salaires, une pièce au chemin prévu pour la migration 218.
+await origine.exec(`set session_replication_role = replica;
+  insert into fiduciaire_factures (id, entite_id, entite_slug, type, annee, seq, numero, date_facture, montant, devise, libelle, cas, destinataire, emetteur, organisation_id)
+    select ('${PREFIXE.A.slice(0, 7)}' || substr('abc', g, 1) || '-0000-4000-8000-000000009100')::uuid, e, 'secret', 'facture', 2026, 1, 'F-1', '2026-11-30', 10, 'EUR', 'x', 'chez_nous', '{}', '{}', o from (values (1, '${O.A.e1}'::uuid, '${O.A.org}'::uuid), (2, '${O.B.e1}'::uuid, '${O.B.org}'::uuid)) v(g, e, o);
+  update paie_fiches set periode = date_trunc('month', now())::date, emise_le = now()::date, statut = 'emise', salarie = '{"nom":"Salariée inventée"}' where entite_id = '${O.A.e1}';
+  update banque_imports set rapproche_le = null, statut = 'garde';
+  update banque_depenses set categorie = 'salaires' where id = '${idDe("banque_depenses", "A", 0)}';
+  insert into storage.objects (bucket_id, name, metadata) values ('banque-pieces', '${O.A.e1}/${idDe("banque_depenses", "A", 0)}/fiche.pdf', '{}'), ('banque-pieces', '${O.A.e1}/mouvements/${idDe("banque_mouvements", "A", 0)}/recu.pdf', '{}');
+  set session_replication_role = origin;`);
+
 console.log("== Éteinte par défaut : une agence existante ne perd rien ==");
 {
   const db = await copier(origine);
@@ -114,6 +125,10 @@ console.log("== L'export dans le navigateur est celui de la ligne de commande ==
   }
   for (const x of t.tables) if (!attendues.some(([n]) => n === x.table)) ecarts.push(`${x.table} en trop`);
   ok(!ecarts.length, `mêmes ${attendues.length} tables, mêmes lignes, page par page${ecarts.length ? ` : ${ecarts.join(" ; ")}` : ""}`);
+  const pieces = ["paie_fiches", "paie_employes", "banque_mouvements", "banque_rapprochements", "banque_depenses", "fiduciaire_factures", "fiduciaire_releves"];
+  ok(pieces.every((n) => t.tables.find((x) => x.table === n)?.lignes > 0) && (await appel(origine, O.A.admin, "export_page('paie_fiches')"))[0].salarie.nom === "Salariée inventée", `l'export contient ${pieces.join(", ")}, les copies figées des fiches comprises`);
+  const masquee = `${O.A.e1}/${idDe("banque_depenses", "A", 0)}/fiche.pdf`;
+  ok((await sous(origine, O.A.admin, "select 1 from storage.objects where name = $1", [masquee], { operation: "storage.object.get_authenticated" })).rows.length === 1, "la pièce de salaire masquée par la 213 est lue par l'administration générale qui exporte");
   ok(TABLES_JAMAIS_REMISES.filter((x) => x.startsWith("public.")).every((x) => !t.tables.some((y) => `public.${y.table}` === x)), "comptes, clés, coûts et empreintes ne sortent pas");
   ok(t.fichiers.length === cli.fichiers.filter((f) => f.dossier !== "whatsapp-sortant").length && t.fichiers.every((f) => f.chemin.startsWith(PREFIXE.A)), `les ${t.fichiers.length} fichiers de l'agence sont listés, aucun d'une autre`);
   // Chaque fichier annoncé se télécharge bien par les droits de l'administration.
@@ -128,17 +143,17 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
 {
   const db = depart;
   const avant = await photo(db);
-  const eff = (qui, org, nom = null, essai = true, jeton = null) => appel(db, qui, "effacer_organisation($1, $2, $3, $4)", [org, nom, essai, jeton]);
+  const eff = (qui, org, nom = null, essai = true, jeton = null, sansExport = false) => appel(db, qui, "effacer_organisation($1, $2, $3, $4, $5)", [org, nom, essai, jeton, sansExport]);
   for (const [nom, qui] of [["l'administration de l'agence", O.A.admin], ["celle d'une autre", O.B.admin], ["un employé", O.A.employe], ["un visiteur", null]]) ok((await eff(qui, O.A.org)).code === "42501", `${nom} : refusée`);
   ok((await eff(O.C.admin, O.C.org)).refus === "editrice" && (await eff(O.C.admin, O.B.org)).refus === "sans_demande" && (await eff(O.C.admin, uid("B", 99999))).refus === "introuvable", "l'organisation éditrice, une agence qui n'a rien demandé, une agence inconnue : refusées");
   ok(!memes(avant, await photo(db)).length, "aucun de ces refus n'a effacé une ligne (défaut du 02.12.2026 : l'agence sans demande partait, puis le refus s'affichait)");
   const essai = await eff(O.C.admin, O.A.org);
-  ok(essai.essai && essai.possible === false && essai.efface.clients === 3 && essai.fichiers === 12 && !memes(avant, await photo(db)).length, `à blanc pendant la rétractation : ${Object.keys(essai.efface || {}).length} familles, ${essai.fichiers} fichiers, rien d'écrit${essai.erreur || ""}`);
+  ok(essai.essai && essai.possible === false && essai.efface.clients === 3 && essai.fichiers === 14 && !memes(avant, await photo(db)).length, `à blanc pendant la rétractation : ${Object.keys(essai.efface || {}).length} familles, ${essai.fichiers} fichiers, rien d'écrit${essai.erreur || ""}`);
   ok((await eff(O.C.admin, O.A.org, "Agence A", false, essai.jeton)).refus === "delai", "effacer pendant la rétractation : refusé");
   await db.exec(`update fermetures_organisation set effacable_le = now() - interval '1 hour' where organisation_id = '${O.A.org}'`);
   const pret = await eff(O.C.admin, O.A.org);
   const avantRefus = await photo(db);
-  ok((await eff(O.C.admin, O.A.org, "Agence B", false, pret.jeton)).refus === "nom" && (await eff(O.C.admin, O.A.org, "Agence A", false, "x")).refus === "perime", "un nom mal tapé ou un aperçu périmé : refusés");
+  ok((await eff(O.C.admin, O.A.org, "Agence B", false, pret.jeton)).refus === "nom" && (await eff(O.C.admin, O.A.org, "Agence A", false, "x", true)).refus === "perime", "un nom mal tapé ou un aperçu périmé : refusés");
   ok(!memes(avantRefus, await photo(db)).length && (await q(db, "select 1 from organisations")).length === 3, "et rien n'a bougé, les trois agences sont là");
   // Une clé de chaque agence au coffre : celle de A part avec elle, celle de B reste.
   await db.exec(`insert into vault.secrets (id, secret) values ('${uid("A", 9001)}', 'cle-a'), ('${uid("B", 9001)}', 'cle-b'); set session_replication_role = replica; update whatsapp_comptes set secret_id = '${uid("A", 9001)}' where organisation_id = '${O.A.org}'; update whatsapp_comptes set secret_id = '${uid("B", 9001)}' where organisation_id = '${O.B.org}'; set session_replication_role = origin;`);
@@ -152,17 +167,34 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   }
   const avantVrai = await photo(db);
   const sauvegarde = await db.dumpDataDir();
+  // Les pièces que l'agence devra garder seule, et les cas du mois en cours : une fiche de salaire émise, un relevé en cours d'import, une pièce de salaire.
+  const PIECES = ["paie_fiches", "paie_employes", "paie_compteurs", "banque_mouvements", "banque_rapprochements", "banque_depenses", "banque_imports", "fiduciaire_factures", "fiduciaire_releves", "fiduciaire_compteurs", "banque_comptes_secrets"];
+  const combien = async (t, org) => Number((await q(db, `select count(*) n from ${t} x where ${(await q(db, "select filtre_organisation($1) f", [t]))[0].f}`, [org]))[0].n);
+  ok((await Promise.all(PIECES.map((t) => combien(t, O.A.org)))).every((n) => n > 0), `témoin : ${PIECES.length} tables Banque, Salaires et fiduciaire remplies, celles sans organisation_id comprises`);
+  const archives = { A: await combien("journaux_archives", O.A.org), B: await combien("journaux_archives", O.B.org) };
+  const orphelines = JSON.stringify(await q(db, "select cle, n from references_orphelines() order by 1"));
+  ok((await eff(O.C.admin, O.A.org, "agence a", false, pret.jeton)).refus === "sans_export" && (await q(db, "select 1 from organisations where id = $1", [O.A.org])).length === 1, "sans export téléchargé depuis la demande : refusé");
+  for (const [nom, qui] of [["un employé", O.A.employe], ["une autre agence", O.B.admin]]) ok((await appel(db, qui, "noter_export(0, $1)", [O.A.org])).code === "42501", `${nom} ne note pas l'export`);
+  ok((await appel(db, O.B.admin, "noter_export(0)")) === false, "sans demande de fermeture, rien à noter");
+  const renonce = await copier(db);
+  const rr = await appel(renonce, O.C.admin, "effacer_organisation($1, $2, $3, $4, $5)", [O.A.org, "agence a", false, pret.jeton, true]);
+  ok(rr.recu && (await q(renonce, "select perimetre->>'export' e from effacements where id = $1", [rr.recu]))[0].e === "renonce", "l'éditeur qui écrit que l'agence a reçu ses données ou y renonce peut effacer, et le registre le garde");
+  await renonce.close();
+  ok((await appel(db, O.A.admin, "noter_export(0)")) === true && (await eff(O.C.admin, O.A.org)).exporte_le, "l'export téléchargé se note et l'éditeur le voit");
   const fait = await eff(O.C.admin, O.A.org, "agence a", false, pret.jeton);
+  ok((await Promise.all(PIECES.map((t) => combien(t, O.A.org)))).every((n) => n === 0) && (await Promise.all(PIECES.map((t) => combien(t, O.B.org)))).every((n) => n > 0), "ces tables sont vides pour l'agence partie, compteurs compris, et intactes pour une autre");
+  ok(JSON.stringify(await q(db, "select cle, n from references_orphelines() order by 1")) === orphelines, "aucune ligne orpheline de plus dans la base");
+  ok(fait.archives_gardees === archives.A && (await combien("journaux_archives", O.A.org)) === archives.A && archives.A > 0 && (await combien("journaux_archives", O.B.org)) === archives.B, `journaux_archives reste tel quel (migration 215) et ne se remplit pas pendant l'effacement (${archives.A} ligne(s) annoncée(s))`);
   ok(fait.recu && JSON.stringify(fait.efface) === JSON.stringify(pret.efface), `effacée, exactement comme annoncé${fait.recu ? "" : ` : ${JSON.stringify(fait)}`}`);
   ok((await q(db, "select secret from vault.secrets")).map((x) => x.secret).join() === "cle-b", "la clé de l'agence quitte le coffre, celle de l'autre y reste");
   const apres = await photo(db);
   // demandes_essai est à la plateforme : une demande d'essai n'est à aucune agence.
-  const SAUF = ["effacements", "fichiers_a_effacer", "storage.objects", "demandes_essai"], MARQUE = `${PREFIXE.A}-0000-4000`;
+  const SAUF = ["effacements", "fichiers_a_effacer", "storage.objects", "demandes_essai", "journaux_archives"], MARQUE = `${PREFIXE.A}-0000-4000`;
   const restes = Object.entries(apres).filter(([t, l]) => !SAUF.includes(t) && l.some((x) => x.includes(MARQUE))).map(([t, l]) => `${t} (${l.find((x) => x.includes(MARQUE)).slice(0, 200)})`);
   ok(!restes.length, `plus une ligne de l'agence A dans ${Object.keys(apres).length} tables, comptes de connexion compris${restes.length ? ` ; RESTE ${restes.join(" ; ")}` : ""}`);
   const { colonnes } = await lireStructure((sql) => q(db, sql));
   const { retenus } = filtres(colonnes, O.A.org);
-  let n = 0; for (const [t, f] of Object.entries(retenus)) if (!["storage.objects", "public.effacements", "public.fichiers_a_effacer"].includes(t)) n += Number((await q(db, `select count(*) n from ${t} where ${f}`))[0].n);
+  let n = 0; for (const [t, f] of Object.entries(retenus)) if (!["storage.objects", "public.effacements", "public.fichiers_a_effacer", "public.journaux_archives"].includes(t)) n += Number((await q(db, `select count(*) n from ${t} where ${f}`))[0].n);
   ok(n === 0, "l'export en ligne de commande n'y trouve plus rien non plus");
   // L'alerte de fermeture a créé des envois vers l'éditeur : ils sont à une notification de A, et partent avec elle.
   const deA = new Set(avantVrai.notifications.filter((x) => x.includes(O.A.org)).map((x) => JSON.parse(x).id));
@@ -170,7 +202,7 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   const bouge = memes(sansA(avantVrai), sansA(apres));
   ok(!bouge.length, `les agences B et C et les tables de la plateforme : identiques ligne pour ligne${bouge.length ? `, sauf ${bouge.join(", ")}` : ""}`);
   const v = await viderFichiers(db, O.C.admin, O.A.org);
-  ok(v.n === 12 && v.bilan.restent === 0 && (await q(db, "select 1 from storage.objects where name like $1", [`${PREFIXE.A}%`])).length === 0 && (await q(db, "select 1 from storage.objects")).length === 24, "l'éditeur vide la file : les 12 fichiers de A partent, les 24 autres restent");
+  ok(v.n === 14 && v.bilan.restent === 0 && (await q(db, "select 1 from storage.objects where name like $1", [`${PREFIXE.A}%`])).length === 0 && (await q(db, "select 1 from storage.objects")).length === 24, "l'éditeur vide la file : les 14 fichiers de A partent, pièce de salaire et chemin de la 218 compris, les 24 autres restent");
   const reg = (await q(db, "select genre, cibles, perimetre from effacements where organisation_id = $1", [O.A.org]))[0];
   ok(reg.genre === "organisation" && !JSON.stringify(reg).includes("Agence A"), "le registre garde la date et les comptes, pas le nom");
   ok((await appel(db, O.C.admin, "effacer_organisation($1)", [O.A.org])).refus === "introuvable", "une seconde fois : introuvable");

@@ -2,7 +2,8 @@
 -- Les réglages de durée et les demandes de fermeture en cours disparaissent. Ce qui a été purgé ou effacé ne revient pas. Le registre (248) reste.
 begin;
 
-drop function if exists effacer_organisation(uuid, text, boolean, text);
+drop function if exists effacer_organisation(uuid, text, boolean, text, boolean);
+drop function if exists noter_export(integer, uuid);
 drop function if exists effacer_organisation_interne(uuid);
 drop function if exists references_orphelines();
 drop function if exists export_page(text, integer, integer, uuid);

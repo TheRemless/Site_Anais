@@ -158,7 +158,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const c = comptes(), r = reglage();
     return { active: !!r.active, modifie_le: r.modifie_le || null, dernier_passage: null, dernier_bilan: {}, familles: Object.entries(DUREES).map(([famille, [defaut, mini, maxi]]) => ({ famille, jours: jours(famille), defaut, mini, maxi, propre: famille in r.durees, a_purger: c[famille] })) };
   };
-  const demande = (org) => { const f = data.fermetures[org]; return f && !f.annulee_le ? { demandee_le: f.demandee_le, effacable_le: f.effacable_le } : null; };
+  const demande = (org) => { const f = data.fermetures[org]; return f && !f.annulee_le ? { demandee_le: f.demandee_le, effacable_le: f.effacable_le, exporte_le: f.exporte_le || null } : null; };
   const fermeture = () => {
     if (!utilisateur().plateforme) exiger();
     const o = data.organisations.find((x) => x.id === organisation()) || {};
@@ -212,7 +212,13 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
       exiger();
       return structuredClone((lignesOrg(organisation())[table] || []).slice(depuis, depuis + lignes));
     },
-    effacerOrganisation({ organisation: org, nom = null, essai = true, jeton = null }) {
+    noterExport(manquants) {
+      exiger();
+      if (!demande(organisation())) return false;
+      Object.assign(data.fermetures[organisation()], { exporte_le: maintenant(), exporte_manquants: Number(manquants) || 0 });
+      return true;
+    },
+    effacerOrganisation({ organisation: org, nom = null, essai = true, jeton = null, sansExport = false }) {
       exigerEditeur();
       const o = data.organisations.find((x) => x.id === org);
       if (!o) return { refus: "introuvable" };
@@ -222,9 +228,10 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
       const lignes = lignesOrg(org);
       const efface = Object.fromEntries(Object.entries(lignes).map(([t, l]) => [t, l.length]));
       const clef = JSON.stringify(efface), possible = f.effacable_le <= maintenant();
-      if (essai) return { essai: true, jeton: clef, nom: o.nom, effacable_le: f.effacable_le, possible, efface, fichiers: (data.pieces || []).filter((p) => entites(org).has(p.entite_id)).length };
+      if (essai) return { essai: true, jeton: clef, nom: o.nom, effacable_le: f.effacable_le, possible, exporte_le: f.exporte_le, exporte_manquants: (data.fermetures[org] || {}).exporte_manquants || 0, archives_gardees: 0, efface, fichiers: (data.pieces || []).filter((p) => entites(org).has(p.entite_id)).length };
       if (!possible) return { refus: "delai", effacable_le: f.effacable_le };
       if (simple(nom) !== simple(o.nom)) return { refus: "nom" };
+      if (!f.exporte_le && !sansExport) return { refus: "sans_export" };
       if (jeton !== clef) return { refus: "perime" };
       for (const [t, l] of Object.entries(lignes)) { const s = new Set(l); data[t] = data[t].filter((x) => !s.has(x)); }
       const recu = uid();

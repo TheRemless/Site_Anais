@@ -133,7 +133,7 @@ export function ouvrirEffacement({ client = null, conversation = null }) {
         b.homonymes ? h("p", { class: "aide" }, tr("Un autre client porte le même nom : les textes qui ne citent que ce nom ne changent pas.")) : null,
         b.nom_seul ? h("p", { class: "aide" }, pluriel(b.nom_seul, N_("{n} texte porte le même mot et peut parler d'elle. Cherchez son nom dans l'outil après l'effacement."), N_("{n} textes portent le même mot et peuvent parler d'elle. Cherchez son nom dans l'outil après l'effacement."))) : null,
         reste.length ? h("div", { class: "erreur-form", role: "alert" }, h("p", null, tr("L'outil ne sait pas nettoyer ces données. Prévenez l'éditeur avant d'effacer.")), compte(reste)) : null,
-        h("p", { class: "aide" }, tr("Ce qui est déjà sorti de Gestion ne s'efface pas d'ici : l'application WhatsApp de l'agence, les e-mails, les fichiers téléchargés.")),
+        h("p", { class: "aide" }, tr("Ce qui est déjà sorti de Gestion ne s'efface pas d'ici : l'application WhatsApp de l'agence, les e-mails, les fichiers téléchargés. Les sauvegardes déjà faites gardent une copie jusqu'à leur suppression : après toute restauration, l'effacement est refait.")),
         h("label", { class: "case", for: "dc-compris" }, compris, " ", tr("J'ai compris que c'est définitif.")),
         h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), bouton),
       ].filter(Boolean)
@@ -258,7 +258,7 @@ export function sectionDonnees({ suspendue = false } = {}) {
     const suivi = h("p", { class: "aide", role: "status" });
     const bouton = h("button", { class: "secondaire", type: "button", onclick: async () => {
       bouton.disabled = true;
-      try { const r = await exporterAgence((t) => (suivi.textContent = t)); suivi.textContent = r.manquants ? pluriel(r.manquants, N_("Export téléchargé. {n} fichier n'a pas pu être lu : il est nommé dans FICHIERS-MANQUANTS.txt."), N_("Export téléchargé. {n} fichiers n'ont pas pu être lus : ils sont nommés dans FICHIERS-MANQUANTS.txt.")) : tr("Export téléchargé."); }
+      try { const r = await exporterAgence((t) => (suivi.textContent = t)); if (await etat.store.noterExport(r.manquants).catch(() => false)) lireDepart(); suivi.textContent = r.manquants ? pluriel(r.manquants, N_("Export téléchargé. {n} fichier n'a pas pu être lu : il est nommé dans FICHIERS-MANQUANTS.txt."), N_("Export téléchargé. {n} fichiers n'ont pas pu être lus : ils sont nommés dans FICHIERS-MANQUANTS.txt.")) : tr("Export téléchargé."); }
       catch (err) { suivi.textContent = tr("Export impossible : {message}", { message: err.message }); }
       bouton.disabled = false;
     } }, tr("Préparer l'export"));
@@ -271,10 +271,10 @@ export function sectionDonnees({ suspendue = false } = {}) {
     if (f === null) return void absente(corps);
     vider(corps).append(...[
       f.demande
-        ? h("div", { class: "dc-attente" }, h("p", null, tr("Fermeture demandée le {date}. Vous pouvez l'annuler jusqu'au {fin}. Après cette date, l'éditeur efface l'agence et ses données.", { date: jour(f.demande.demandee_le), fin: jour(f.demande.effacable_le) })), h("p", { class: "aide" }, tr("D'ici là, l'outil fonctionne comme d'habitude. Pensez à télécharger l'export.")), h("button", { class: "principal", type: "button", onclick: async () => { try { dessinerDepart(corps, await etat.store.annulerFermeture()); toast(tr("Demande de fermeture annulée.")); } catch (err) { toast(tr("Annulation impossible : {message}", { message: err.message }), true); } } }, tr("Annuler la fermeture")))
+        ? h("div", { class: "dc-attente" }, h("p", null, tr("Fermeture demandée le {date}. Vous pouvez l'annuler jusqu'au {fin}. Après cette date, l'éditeur efface l'agence et ses données.", { date: jour(f.demande.demandee_le), fin: jour(f.demande.effacable_le) })), h("p", { class: "aide" }, f.demande.exporte_le ? tr("Export téléchargé le {date}. Refaites-le juste avant de partir si vous avez travaillé depuis.", { date: jour(f.demande.exporte_le) }) : tr("Téléchargez l'export : après l'effacement, vous serez seuls à garder vos factures, vos relevés et vos fiches de salaire.")), h("button", { class: "principal", type: "button", onclick: async () => { try { dessinerDepart(corps, await etat.store.annulerFermeture()); toast(tr("Demande de fermeture annulée.")); } catch (err) { toast(tr("Annulation impossible : {message}", { message: err.message }), true); } } }, tr("Annuler la fermeture")))
         : f.editrice
         ? h("p", { class: "aide" }, tr("Cette organisation édite le logiciel : elle ne se ferme pas d'ici."))
-        : h("div", null, h("p", { class: "aide" }, tr("Vous gardez l'outil {n} jours après la demande et pouvez l'annuler pendant ce temps. Ensuite, l'éditeur efface toutes les données de l'agence.", { n: f.delai })), h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => demander(corps, f) }, tr("Demander la fermeture")))),
+        : h("div", null, h("p", { class: "aide" }, tr("Vous gardez l'outil {n} jours après la demande et pouvez l'annuler pendant ce temps. Ensuite, l'éditeur efface l'agence et ses données de l'outil. Les sauvegardes déjà faites en gardent une copie jusqu'à leur suppression.", { n: f.delai })), h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => demander(corps, f) }, tr("Demander la fermeture")))),
     ].filter(Boolean));
   };
   const lireDepart = lire(depart, async (corps) => dessinerDepart(corps, await etat.store.fermetureEtat()));
@@ -321,21 +321,29 @@ function effacerAgence(d, apres) {
       const b = await etat.store.effacerOrganisation({ organisation: d.organisation_id });
       if (b.refus) return refuser(b);
       const nom = h("input", { id: "dc-nom-effacer", autocomplete: "off" });
-      const bouton = h("button", { class: "danger", type: "button", disabled: true, onclick: () => executer(nom.value, b.jeton) }, tr("Effacer l'agence"));
-      nom.addEventListener("input", () => (bouton.disabled = nom.value.trim().toLowerCase() !== b.nom.trim().toLowerCase()));
+      const bouton = h("button", { class: "danger", type: "button", disabled: true, onclick: () => executer(nom.value, b.jeton, !b.exporte_le) }, tr("Effacer l'agence"));
+      // Sans export téléchargé par l'agence, l'éditeur prend la responsabilité de l'écrire.
+      const renonce = b.exporte_le ? null : h("input", { type: "checkbox", id: "dc-renonce" });
+      const juger = () => (bouton.disabled = nom.value.trim().toLowerCase() !== b.nom.trim().toLowerCase() || !!(renonce && !renonce.checked));
+      nom.addEventListener("input", juger);
+      if (renonce) renonce.addEventListener("change", juger);
       vider(corps).append(...[
         message ? h("p", { class: "erreur-form", role: "alert" }, message) : null,
         h("h3", null, tr("Sera effacé")), compte([...parFamille(b.efface), ...(b.fichiers ? [{ famille: N_("Photos et fichiers"), n: b.fichiers }] : [])]),
         h("p", { class: "aide" }, tr("Avec les comptes de connexion, les réglages et les entreprises de cette agence. Aucune autre agence n'est touchée.")),
+        h("p", { class: "aide" }, tr("Les sauvegardes déjà faites gardent une copie de l'agence jusqu'à leur suppression.")),
+        b.archives_gardees ? h("p", { class: "aide" }, pluriel(b.archives_gardees, N_("{n} ligne d'archive du journal (options et coût de l'IA) reste, avec le nom de son auteur."), N_("{n} lignes d'archive du journal (options et coût de l'IA) restent, avec le nom de leur auteur."))) : null,
+        h("p", { role: "status" }, b.exporte_le ? (b.exporte_manquants ? pluriel(b.exporte_manquants, N_("L'agence a téléchargé son export, sans {n} fichier illisible."), N_("L'agence a téléchargé son export, sans {n} fichiers illisibles.")) : tr("L'agence a téléchargé son export complet le {date}.", { date: jour(b.exporte_le) })) : tr("L'agence n'a pas téléchargé l'export complet depuis sa demande.")),
+        b.possible && renonce ? h("label", { class: "case", for: "dc-renonce" }, renonce, " ", tr("Elle a reçu ses données autrement, ou y a renoncé par écrit.")) : null,
         b.possible ? champ(tr("Tapez le nom de l'agence : {nom}", { nom: b.nom }), nom) : h("p", { role: "status" }, tr("Effaçable à partir du {date}. Rien n'a été effacé.", { date: jour(b.effacable_le) })),
         h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, b.possible ? tr("Annuler") : tr("Fermer")), b.possible ? bouton : null),
       ].filter(Boolean));
     } catch (err) { vider(corps).append(erreur(tr("Aperçu impossible : {message}", { message: err.message }), () => apercu())); }
   };
-  const executer = async (nom, jeton) => {
+  const executer = async (nom, jeton, sansExport) => {
     vider(corps).append(h("p", { class: "aide", role: "status" }, tr("Effacement en cours. Gardez cette fenêtre ouverte.")));
     try {
-      const b = await etat.store.effacerOrganisation({ organisation: d.organisation_id, nom, essai: false, jeton });
+      const b = await etat.store.effacerOrganisation({ organisation: d.organisation_id, nom, essai: false, jeton, sansExport });
       if (b.refus === "perime") return apercu(tr(REFUS.perime));
       if (b.refus) return refuser(b);
       const f = b.fichiers ? await etat.store.viderFichiers(d.organisation_id).catch(() => ({ restent: -1 })) : { restent: 0 };

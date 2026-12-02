@@ -2029,8 +2029,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async exportFichier(seau, chemin) {
       return avecCode(await sb.storage.from(seau).download(chemin));
     },
-    async effacerOrganisation({ organisation, nom = null, essai = true, jeton = null }) {
-      return avecCode(await sb.rpc("effacer_organisation", { p_org: organisation, p_nom: nom, p_essai: essai, p_jeton: jeton }));
+    async noterExport(manquants) {
+      return avecCode(await sb.rpc("noter_export", { p_manquants: manquants }));
+    },
+    async effacerOrganisation({ organisation, nom = null, essai = true, jeton = null, sansExport = false }) {
+      return avecCode(await sb.rpc("effacer_organisation", { p_org: organisation, p_nom: nom, p_essai: essai, p_jeton: jeton, p_sans_export: sansExport }));
     },
   };
 }

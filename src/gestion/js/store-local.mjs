@@ -2734,6 +2734,7 @@ export function creer() {
     async exportTables() { return effacement().tables(); },
     async exportPage(table, depuis, lignes) { return effacement().page(table, depuis, lignes); },
     async exportFichier(seau, chemin) { const c = (data.fichiers || {})[chemin]; if (!c) throw new Error("fichier absent"); return (await fetch(c)).blob(); },
+    async noterExport(n) { const r = effacement().noterExport(n); sauve(); return r; },
     async effacerOrganisation(x) { const r = effacement().effacerOrganisation(x); if (r.recu) sauve(); return r; },
   };
 

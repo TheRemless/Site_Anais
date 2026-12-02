@@ -459,7 +459,7 @@ const INSTANT = {
   // Salaires (migration 211) : date de modification d'un salarié, en UTC.
   paie_employe_suivre: "horodatage",
   // Effacement d'une personne, conservation et départ (migrations 248 et 249) : dates d'action et de passage, âge des lignes en jours, en UTC.
-  effacer_personne: "horodatage", rejouer_effacements: "horodatage", conservation_regler: "horodatage", purger_conservation: "horodatage", demander_fermeture: "horodatage",
+  effacer_personne: "horodatage", rejouer_effacements: "horodatage", conservation_regler: "horodatage", purger_conservation: "horodatage", demander_fermeture: "horodatage", noter_export: "horodatage",
   annuler_fermeture: "horodatage", effacer_organisation: "horodatage", conservation_passer: "purge",
   deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage", noter_essai: "purge",
 };

@@ -9,7 +9,11 @@
 --     pour ces familles, le réglage ne peut que raccourcir ;
 --   * fermetures_organisation : une demande datée, jamais un statut de plus. organisations.statut (migration 42) reste à l'éditeur. Pendant la
 --     rétractation l'agence travaille normalement et peut annuler ;
---   * effacer_organisation : l'éditeur seul, à blanc d'abord, après la rétractation. Jamais l'organisation éditrice ni la dernière.
+--   * effacer_organisation : l'éditeur seul, à blanc d'abord, après la rétractation et après un export téléchargé par l'agence (ou sa renonciation, notée par
+--     l'éditeur). Jamais l'organisation éditrice ni la dernière. Ce qu'elle efface : la base, les comptes et les fichiers du projet. PAS les sauvegardes déjà
+--     faites, qui gardent l'agence jusqu'à leur propre suppression : l'écran le dit, et rien ici ne promet autre chose ;
+--   * journaux_archives reste (migration 215 : ses lignes survivent exprès à une organisation supprimée). Elles portent des coûts d'IA de la Banque, des choix
+--     d'option et le nom de leur auteur. L'aperçu les annonce. Les effacer aussi serait un changement de décision, à prendre à part.
 
 begin;
 
@@ -190,7 +194,9 @@ create table if not exists fermetures_organisation (
   demandee_par uuid,
   effacable_le timestamptz not null,
   annulee_le timestamptz,
-  annulee_par uuid
+  annulee_par uuid,
+  exporte_le timestamptz,                  -- dernier export complet téléchargé depuis la demande
+  exporte_manquants integer not null default 0
 );
 alter table fermetures_organisation enable row level security;
 revoke all on fermetures_organisation from public, anon, authenticated;
@@ -213,8 +219,8 @@ begin
   if (not est_plateforme() and (org is null or not est_super_admin())) or coalesce(p_org, org) is distinct from org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   return jsonb_build_object(
     'organisation', (select nom from organisations where id = org), 'delai', conservation_jours(null, 'fermeture'), 'editrice', org is not distinct from organisation_editrice(),
-    'demande', (select jsonb_build_object('demandee_le', demandee_le, 'effacable_le', effacable_le) from fermetures_organisation where organisation_id = org and annulee_le is null),
-    'demandes', case when est_plateforme() then (select coalesce(jsonb_agg(jsonb_build_object('organisation_id', o.id, 'nom', o.nom, 'demandee_le', f.demandee_le, 'effacable_le', f.effacable_le) order by f.effacable_le), '[]'::jsonb)
+    'demande', (select jsonb_build_object('demandee_le', demandee_le, 'effacable_le', effacable_le, 'exporte_le', exporte_le) from fermetures_organisation where organisation_id = org and annulee_le is null),
+    'demandes', case when est_plateforme() then (select coalesce(jsonb_agg(jsonb_build_object('organisation_id', o.id, 'nom', o.nom, 'demandee_le', f.demandee_le, 'effacable_le', f.effacable_le, 'exporte_le', f.exporte_le) order by f.effacable_le), '[]'::jsonb)
       from fermetures_organisation f join organisations o on o.id = f.organisation_id where f.annulee_le is null) else '[]'::jsonb end);
 end
 $$;
@@ -248,7 +254,7 @@ begin
   if org = organisation_editrice() then raise exception 'L''organisation qui édite le logiciel ne se ferme pas' using errcode = '42501'; end if;
   if lower(btrim(coalesce(p_nom, ''))) is distinct from (select lower(btrim(nom)) from organisations where id = org) then raise exception 'Le nom ne correspond pas à celui de votre agence' using errcode = '42501'; end if;
   insert into fermetures_organisation as f (organisation_id, demandee_par, effacable_le) values (org, auth.uid(), now() + make_interval(days => conservation_jours(null, 'fermeture')))
-    on conflict (organisation_id) do update set demandee_le = now(), demandee_par = excluded.demandee_par, effacable_le = excluded.effacable_le, annulee_le = null, annulee_par = null where f.annulee_le is not null;
+    on conflict (organisation_id) do update set demandee_le = now(), demandee_par = excluded.demandee_par, effacable_le = excluded.effacable_le, annulee_le = null, annulee_par = null, exporte_le = null, exporte_manquants = 0 where f.annulee_le is not null;
   if found then
     insert into journal (organisation_id, user_id, table_name, action, cible, libelle, details) values (org, auth.uid(), 'fermetures_organisation', 'insert', org::text, '', '{}');
     perform alerter_fermeture(org, true);
@@ -323,6 +329,21 @@ $$;
 revoke all on function export_tables(uuid), export_page(text, integer, integer, uuid) from public, anon;
 grant execute on function export_tables(uuid), export_page(text, integer, integer, uuid) to authenticated;
 
+-- L'écran annonce un export mené au bout, avec le nombre de fichiers qu'il n'a pas pu lire. Sans demande de fermeture en cours, rien à noter. Une agence suspendue
+-- exporte aussi : son organisation est alors celle de son compte (organisation_du_compte, migration 251).
+create or replace function noter_export(p_manquants integer default 0, p_org uuid default null) returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  org uuid;
+begin
+  if to_regprocedure('public.organisation_du_compte()') is null then org := mon_organisation(); else execute 'select organisation_du_compte()' into org; end if;
+  if org is null or not est_super_admin() or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  update fermetures_organisation set exporte_le = now(), exporte_manquants = greatest(coalesce(p_manquants, 0), 0) where organisation_id = org and annulee_le is null;
+  return found;
+end
+$$;
+revoke all on function noter_export(integer, uuid) from public, anon;
+grant execute on function noter_export(integer, uuid) to authenticated;
+
 -- ---- 4. Effacer une organisation -------------------------------------------------------------------------------------------------------------------------------
 -- Les déclencheurs et les clés étrangères sont coupés le temps de la transaction (session_replication_role, permis au rôle postgres de Supabase) : sans cela les
 -- factures pour la fiduciaire, figées, et la garde du dernier administrateur bloqueraient. La cohérence est donc vérifiée ensuite, clé par clé.
@@ -372,7 +393,9 @@ begin
 
   orphelines := (select coalesce(jsonb_object_agg(o.cle, o.n), '{}'::jsonb) from references_orphelines() o);
   execute 'set local session_replication_role = replica';
-  for r in select c.relname::text t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('effacements', 'fichiers_a_effacer')
+  -- Sans ce réglage, des factures et des fiches figées arrêteraient l'effacement au milieu, ou des archives se rempliraient pendant qu'il avance.
+  if current_setting('session_replication_role') <> 'replica' then raise exception 'Effacement arrêté : les déclencheurs n''ont pas pu être coupés' using errcode = '55000'; end if;
+  for r in select c.relname::text t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('effacements', 'fichiers_a_effacer', 'journaux_archives')
     order by coalesce(array_position(meres, c.relname::text), 0), 1 loop
     f := filtre_organisation(r.t);
     if f is null then continue; end if;
@@ -381,6 +404,7 @@ begin
     if n > 0 then efface := efface || jsonb_build_object(r.t, n); end if;
   end loop;
   execute 'set local session_replication_role = origin';
+  if current_setting('session_replication_role') <> 'origin' then raise exception 'Effacement arrêté : les déclencheurs n''ont pas été remis' using errcode = '55000'; end if;
 
   -- Les tables de la plateforme rangées par personne (codes du second facteur, migration 247) : ce que leur clé « on delete cascade » aurait fait.
   for r in select f.conrelid::regclass::text enfant, a.attname col from pg_constraint f join pg_attribute a on a.attrelid = f.conrelid and a.attnum = f.conkey[1]
@@ -398,12 +422,12 @@ begin
   if cardinality(coffres) > 0 then execute 'delete from vault.secrets where id = any ($1)' using coffres; end if;
   delete from auth.users where id = any (comptes);
   get diagnostics n = row_count;
-  return jsonb_build_object('efface', efface || jsonb_build_object('comptes', n), 'fichiers', fichiers, 'cibles', jsonb_build_array(p_org));
+  return jsonb_build_object('efface', efface || jsonb_build_object('comptes', n), 'fichiers', fichiers, 'archives_gardees', (select count(*) from journaux_archives where organisation_id = p_org), 'cibles', jsonb_build_array(p_org));
 end
 $$;
 revoke all on function effacer_organisation_interne(uuid) from public, anon, authenticated;
 
-create or replace function effacer_organisation(p_org uuid, p_nom text default null, p_essai boolean default true, p_jeton text default null) returns jsonb
+create or replace function effacer_organisation(p_org uuid, p_nom text default null, p_essai boolean default true, p_jeton text default null, p_sans_export boolean default false) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_nom text := (select nom from organisations where id = p_org);
@@ -411,16 +435,20 @@ declare
   jeton text;
   recu uuid;
   quand timestamptz;
+  exporte timestamptz;
+  manquants integer;
 begin
   if not est_plateforme() then raise exception 'Réservé à l''éditeur du logiciel' using errcode = '42501'; end if;
   perform pg_advisory_xact_lock(hashtextextended('effacement:' || p_org::text, 248));
-  select effacable_le into quand from fermetures_organisation where organisation_id = p_org and annulee_le is null for update;
+  select effacable_le, exporte_le, exporte_manquants into quand, exporte, manquants from fermetures_organisation where organisation_id = p_org and annulee_le is null for update;
   -- Sans demande en cours, la fonction qui efface n'est jamais appelée : à partir d'ici, tout ce qui n'est pas un effacement voulu s'annule par une exception.
   if v_nom is null then return jsonb_build_object('refus', 'introuvable'); end if;
   if p_org = organisation_editrice() then return jsonb_build_object('refus', 'editrice'); end if;
   if quand is null then return jsonb_build_object('refus', 'sans_demande'); end if;
   if not coalesce(p_essai, true) and quand > now() then return jsonb_build_object('refus', 'delai', 'effacable_le', quand); end if;
   if not coalesce(p_essai, true) and lower(btrim(coalesce(p_nom, ''))) <> lower(btrim(v_nom)) then return jsonb_build_object('refus', 'nom'); end if;
+  -- Après le départ, l'agence est seule à tenir ses pièces : pas d'effacement sans export, sauf si l'éditeur écrit qu'elle a reçu ses données autrement ou y renonce.
+  if not coalesce(p_essai, true) and exporte is null and not coalesce(p_sans_export, false) then return jsonb_build_object('refus', 'sans_export'); end if;
   begin
     b := effacer_organisation_interne(p_org);
     if b ? 'refus' then raise exception 'refus' using errcode = 'GE250'; end if;
@@ -428,16 +456,17 @@ begin
     if coalesce(p_essai, true) then raise exception 'essai' using errcode = 'GE248'; end if;
     if p_jeton is distinct from jeton then raise exception 'perime' using errcode = 'GE249'; end if;
     recu := noter_effacement(p_org, 'organisation', b);
+    update effacements set perimetre = perimetre || jsonb_build_object('export', case when exporte is null then 'renonce' else 'telecharge' end) where id = recu;
   exception
-    when sqlstate 'GE248' then return (b - 'cibles') || jsonb_build_object('essai', true, 'jeton', jeton, 'nom', v_nom, 'effacable_le', quand, 'possible', quand <= now());
+    when sqlstate 'GE248' then return (b - 'cibles') || jsonb_build_object('essai', true, 'jeton', jeton, 'nom', v_nom, 'effacable_le', quand, 'possible', quand <= now(), 'exporte_le', exporte, 'exporte_manquants', manquants);
     when sqlstate 'GE249' then return jsonb_build_object('refus', 'perime');
     when sqlstate 'GE250' then return b;
   end;
   return (b - 'cibles') || jsonb_build_object('essai', false, 'recu', recu);
 end
 $$;
-revoke all on function effacer_organisation(uuid, text, boolean, text) from public, anon;
-grant execute on function effacer_organisation(uuid, text, boolean, text) to authenticated;
+revoke all on function effacer_organisation(uuid, text, boolean, text, boolean) from public, anon;
+grant execute on function effacer_organisation(uuid, text, boolean, text, boolean) to authenticated;
 
 do $$
 begin

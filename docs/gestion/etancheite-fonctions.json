@@ -1724,6 +1724,13 @@
    "temoin": "non-vide",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "lu": "réservé à l'éditeur (est_plateforme), migration 249"
+  },
+  "noter_export": {
+   "appel": "select noter_export(0, '{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update fermetures_organisation set annulee_le = null where organisation_id = '{A.org}'",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
   }
  },
  "hors_base": [
