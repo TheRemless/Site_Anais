@@ -202,6 +202,14 @@ console.log(`  ${jugements} états jugés`);
     await doit(b, "alter function poser_verrou_abonnement() rename to poser_v6; create function poser_verrou_abonnement() returns integer language plpgsql as $$ begin raise exception 'panne'; end $$", "panne de la pose");
     const panne = await b.exec("create table pendant_la_panne_v6 (id int)");
     ok(panne === "", `la pose des verrous en panne n'arrête pas une création de table${panne ? " ; " + panne.slice(0, 200) : ""}`);
+    // Une panne dans le corps même du déclencheur non plus ; une fonction du départ, elle, est toujours refusée.
+    const corps = async (avant, apres) => doit(b, `do $x$ declare d text := pg_get_functiondef('abonnement_ddl()'::regprocedure); begin if position($a$${avant}$a$ in d) = 0 then raise exception 'ancre perdue'; end if; execute replace(d, $a$${avant}$a$, $b$${apres}$b$); end $x$`, "corps du déclencheur");
+    const ANCRE = "perform set_config('gestion.raccord', 'oui', true);";
+    await corps(ANCRE, ANCRE + " perform 1 / 0;");
+    const division = await b.exec("create table pendant_la_division_v6 (id int)"), fonction = await b.exec("create or replace function noter_export(p_manquants integer default 0, p_org uuid default null) returns boolean language sql as $$ select true $$");
+    ok(division === "" && /division by zero/.test(fonction), `une panne dans le déclencheur n'arrête pas une création de table, et refuse toujours une fonction du départ${division ? " ; " + division.slice(0, 200) : ""}${fonction ? "" : " ; fonction acceptée"}`);
+    await corps(ANCRE + " perform 1 / 0;", ANCRE);
+    await doit(b, "drop table pendant_la_division_v6", "remise");
     await doit(b, "drop function poser_verrou_abonnement(); alter function poser_v6() rename to poser_verrou_abonnement; reset role; select verifier_verrou_abonnement(); drop owned by autre_role_v6; drop role autre_role_v6; drop table pendant_la_panne_v6, table_du_proprietaire_v6", "remise");
     await doit(b, "create table table_neuve_v6 (id int)", "table neuve");
     const v = await b.exec("do $$ begin if not exists (select 1 from pg_trigger where tgrelid = 'table_neuve_v6'::regclass and tgname = 'a_verrou_abonnement') then raise exception 'sans verrou'; end if; end $$");

@@ -462,8 +462,12 @@ const ANORMAUX = [
   ["partenaire de B", O.B.partenaireCompte, ""],
 ];
 if (relations.find((r) => r.nom === "profils").a("acces")) ANORMAUX.unshift(["admin suspendue de B", O.B.admin, couper(`update organisations set statut = 'suspendu' where id = '${O.B.org}'; update profils set acces = 'coupe' where organisation_id = '${O.B.org}'`)]);
-// Les identifiants de l'attaque remplacés par NULL : « '{A.entite}' » et « '{A.entite}'::uuid » deviennent « null ».
-const sansId = (appel) => appel.replace(/'\{[AB]\.(?!marque)[a-zA-Z_0-9.]+\}'/g, "null");
+// Les identifiants de l'attaque remplacés par NULL, texte SQL par texte SQL : « '{A.entite}' » et un chemin ou une clé qui le contient deviennent « null », un JSON garde
+// sa forme et perd ses identifiants.
+const ID = /\{[AB]\.(?!marque)[a-zA-Z_0-9.]+\}/;
+const sansId = (appel) => appel.replace(/'((?:[^']|'')*)'/g, (tout, t) => (!ID.test(t) ? tout : /^\s*(\{\s*"|\[)/.test(t) ? `'${t.replace(new RegExp(`"[^"]*${ID.source}[^"]*"(?!\\s*:)`, "g"), "null")}'` : "null"));
+for (const [a, b] of [["f('{A.org}', 2)", "f(null, 2)"], ["f('{\"id\": \"{A.clients}\", \"n\": 1}'::jsonb)", "f('{\"id\": null, \"n\": 1}'::jsonb)"], ["f('{A.entite}/x/y.pdf', '{A.marque} z')", "f(null, '{A.marque} z')"], ["f(array['{B.org}'])", "f(array[null])"]])
+  if (sansId(a) !== b) echec(`témoin des identifiants vides : ${a} devient ${sansId(a)}`);
 // Une administration suspendue exporte ses données et demande ou annule sa fermeture (migrations 249 et 251) : sans identifiant, c'est son agence, la réponse est
 // permise. Elle reste jugée sur ce qu'elle rend et touche de A, et refusée avec un identifiant de A.
 const SUSPENDUE_OUVERT = new Set(["fermeture_etat", "fermeture_en_cours", "demander_fermeture", "annuler_fermeture", "export_tables", "export_page", "noter_export", "dossiers_a_exporter", "mon_abonnement"]);
@@ -549,7 +553,7 @@ for (const [nom, c] of Object.entries(CONF.fonctions)) {
     else echec(`${nom} : la fuite ${c.ref} ne se reproduit plus, retirez « a_corriger » (et « ref », « raison », « constat ») de etancheite-fonctions.json`);
   } else for (const p of uniques) echec(`${nom} : ${p}`);
 }
-console.log(`  ok: ${fonctions.length} fonctions attaquées, rejouées par ${ANORMAUX.length} comptes anormaux`);
+console.log(`  ok: ${fonctions.length} fonctions attaquées, rejouées par ${ANORMAUX.length} comptes anormaux, ${noms.filter((x) => CONF.fonctions[x] && sansId(CONF.fonctions[x].appel) !== CONF.fonctions[x].appel).length} aussi avec des identifiants vides`);
 
 // Témoin : mon_organisation() vide, est_super_admin() laissée ouverte et les gardes sans « coalesce », comme avant la migration 251. Les cinq fonctions nommées
 // doivent alors rougir. Sans lui, le vert ci-dessus ne prouverait pas que le contrôle sait voir cette forme de garde.
