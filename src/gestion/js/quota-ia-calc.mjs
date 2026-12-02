@@ -15,6 +15,8 @@ export function etatQuota(r) {
     regle: r.regle === true,
     pct,
     barre: pct === null ? 0 : Math.max(0, Math.min(100, pct)),
+    // R399-08 : une agence ne lit jamais de combien le plafond est dépassé ; le chiffre exact reste chez l'éditeur.
+    pctAffiche: pct === null ? null : Math.max(0, Math.min(100, pct)),
     seuil,
     alerte: pct !== null && pct >= seuil,
     atteint: r.atteint === true,

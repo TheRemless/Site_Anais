@@ -228,3 +228,9 @@ test("R399-07 : chaque fonction qui embarque _socle/quota.js est dans la liste �
   const avecQuota = fonctions.filter((f) => fs.existsSync(new URL(`${f}/index.ts`, racine)) && imports(`${f}/index.ts`).has("_socle/quota.js")).sort();
   assert.deepEqual(avecQuota, FONCTIONS_A_DEPLOYER_L9);
 });
+
+test("R399-08 : au-delà du plafond, une agence lit 100 %, jamais le dépassement", () => {
+  assert.equal(etatQuota({ regle: true, pct: 298, seuil: 80, atteint: true }).pctAffiche, 100);
+  assert.equal(etatQuota({ regle: true, pct: 42, seuil: 80 }).pctAffiche, 42);
+  assert.match(lire("src/gestion/js/views/assistant-suivi.mjs"), /tr\("\{pct\} % utilisés", \{ pct: Q\.pctAffiche \}\)/);
+});

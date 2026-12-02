@@ -193,7 +193,7 @@ function blocQuota(Q) {
   const barre = h("div", { class: "as-credit-barre", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Q.barre), "aria-label": tr("Part du quota IA utilisée") }, h("span", { style: `width:${Q.barre}%` }), h("i", { style: `left:${Q.seuil}%`, "aria-hidden": "true" }));
   const t = tuile({
     libelle: tr("Quota IA du mois"),
-    valeur: tr("{pct} % utilisés", { pct: Q.pct }),
+    valeur: tr("{pct} % utilisés", { pct: Q.pctAffiche }),
     detail: Q.atteint ? tr("Atteint. L'Assistant reprend le {jour}.", { jour: dateReprise(Q.reprise, langue) }) : tr("Remise à zéro le {jour}", { jour: dateReprise(Q.reprise, langue) }),
     aide: AIDES.quota,
     grande: true,
