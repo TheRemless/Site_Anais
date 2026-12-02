@@ -297,6 +297,19 @@ test("démonstration : mêmes gestes que la vraie base, code fictif, réglage et
   assert.equal(codes.length, 10);
   await g.regler("o", true, 14);
   assert.ok((await g.etat()).exige_le);
+  // Éteindre demande d'avoir le sien, comme dans la base ; éteindre ce qui l'est déjà ne demande rien.
+  const autre = { user_id: "d", super_admin: true, organisation_id: "o", nom: "Di" };
+  let qui = moi;
+  const g2 = gestesDemo(() => ({ moi: qui, profils: [moi, autre] }));
+  await g2.regler("o", false);
+  await g2.confirmer((await g2.commencer("T")).id, CODE_DEMO);
+  await g2.regler("o", true, 14);
+  qui = autre;
+  await assert.rejects(g2.regler("o", false), /Activez d'abord/);
+  await assert.rejects(g2.retirerPour("a"), /Activez d'abord/);
+  qui = moi;
+  await g2.regler("o", false);
+  assert.equal((await g2.equipe("o")).exige_le, null);
   g.simulerCollegue("b");
   assert.deepEqual((await g.equipe("o")).comptes.map((x) => [x.nom, x.actif]), [["Ana", true], ["Bo", true]]);
   assert.equal(await g.retirerPour("b"), true);
@@ -328,4 +341,13 @@ test("branchement : la vraie base passe par avecSecondFacteur, « Mon compte » 
   const lib = fs.readFileSync(path.join(R, "src/gestion/vendor/supabase.mjs"), "utf8");
   for (const m of ["enroll", "unenroll", "challengeAndVerify", "listFactors", "getAuthenticatorAssuranceLevel"]) assert.match(lib, new RegExp(`${m}:this\\._${m}\\.bind`), m);
   assert.match(fs.readFileSync(path.join(R, "src/gestion/vendor/LICENSE-supabase-js.txt"), "utf8"), /supabase-js 2\.45\.4/);
+});
+
+test("fonction rappels : l'envoi forcé demande le droit à la base avec le jeton de la personne, les passages planifiés gardent leur secret", () => {
+  const f = fs.readFileSync(path.join(R, "supabase/functions/rappels/index.ts"), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const corps = (nom) => f.slice(f.indexOf(`async function ${nom}(`), f.indexOf("\n}\n", f.indexOf(`async function ${nom}(`)));
+  assert.match(corps("appelant"), /await sb\.rpc\("est_super_admin"\);\s*return admin\.data === true \? "admin" : null;/);
+  assert.match(corps("appelant"), /RAPPELS_SECRET[\s\S]*return "cron"[\s\S]*SUPABASE_SERVICE_ROLE_KEY[\s\S]*return "service"/);
+  assert.match(corps("organisationAppelant"), /await sb\.rpc\("mon_organisation"\)/);
+  for (const nom of ["appelant", "organisationAppelant"]) assert.doesNotMatch(corps(nom), /from\("profils"\)/, nom);
 });

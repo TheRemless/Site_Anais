@@ -36,6 +36,8 @@ begin
 end
 $do$;
 
+-- Le déclencheur sur la table du service d'authentification part avec sa fonction : seul le propriétaire de la table pourrait l'enlever autrement.
+drop function if exists suivre_facteur() cascade;
 drop function if exists second_facteur_equipe(uuid);
 drop function if exists regler_second_facteur(uuid, boolean, integer);
 drop function if exists retirer_second_facteur(uuid);

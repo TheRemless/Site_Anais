@@ -55,6 +55,9 @@ function formulaire({ avant = null, controle, libelle, aide, valide, invalide, b
   );
 }
 
+// La fenêtre des codes fermée avant d'avoir dit qu'ils sont gardés : on le dit, avec le moyen d'en refaire.
+const codesPerdus = (g) => toast(tr("Codes de secours pas confirmés : ils ne seront plus affichés."), true, { action: tr("En refaire"), faire: () => ouvrirCodes(g) });
+
 // Les dix codes, montrés une fois. On ne sort qu'après avoir dit qu'ils sont gardés.
 function blocCodes(codes, fini) {
   const texte = [tr("Codes de secours Gestion"), tr("Chaque code ne sert qu'une fois."), "", ...codes, ""].join("\n");
@@ -148,14 +151,15 @@ function blocActivation(g, { nom, avecCodes, fini, secondaire = null, cle = {} }
 export function ouvrirActivation({ premier = true, nom = tr("Téléphone"), apres = () => {} } = {}) {
   const g = gestesActuels();
   const corps = h("div");
-  const fermer = modal(premier ? tr("Activer le second facteur") : tr("Ajouter un appareil"), corps, { protege: false });
+  let aGarder = false;
+  const fermer = modal(premier ? tr("Activer le second facteur") : tr("Ajouter un appareil"), corps, { protege: false, ferme: () => aGarder && (retirerAnnonce(), codesPerdus(g)) });
   const finir = (message) => (fermer(), retirerAnnonce(), toast(message), apres());
   const lancer = (n) =>
     vider(corps).append(
       blocActivation(g, {
         nom: n,
         avecCodes: premier,
-        fini: (codes) => (codes ? vider(corps).append(blocCodes(codes, () => finir(tr("Second facteur activé. Votre code sera demandé à chaque connexion.")))) : finir(premier ? tr("Second facteur activé. Votre code sera demandé à chaque connexion.") : tr("Appareil ajouté."))),
+        fini: (codes) => (codes ? (aGarder = true) && vider(corps).append(blocCodes(codes, () => (aGarder = false) || finir(tr("Second facteur activé. Votre code sera demandé à chaque connexion.")))) : finir(premier ? tr("Second facteur activé. Votre code sera demandé à chaque connexion.") : tr("Appareil ajouté."))),
         secondaire: h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")),
       })
     );
@@ -176,7 +180,8 @@ export function ouvrirActivation({ premier = true, nom = tr("Téléphone"), apre
 
 function ouvrirCodes(g) {
   const corps = h("div");
-  const fermer = modal(tr("Codes de secours"), corps, { protege: false });
+  let aGarder = false;
+  const fermer = modal(tr("Codes de secours"), corps, { protege: false, ferme: () => aGarder && codesPerdus(g) });
   corps.append(
     h(
       "div",
@@ -189,7 +194,8 @@ function ouvrirCodes(g) {
         h("button", { class: "principal", type: "button", onclick: async () => {
           try {
             const codes = await g.codes();
-            vider(corps).append(blocCodes(codes, () => fermer()));
+            aGarder = true;
+            vider(corps).append(blocCodes(codes, () => ((aGarder = false), fermer())));
           } catch (err) {
             toast(err.message, true);
           }

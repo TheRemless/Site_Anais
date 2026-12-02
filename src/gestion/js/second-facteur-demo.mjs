@@ -95,8 +95,9 @@ export function gestesDemo(contexte, { maintenant = () => Date.now() } = {}) {
     },
     async regler(org, actif, jours = 14) {
       reserve(org);
-      if (!actif) return void exigences.delete(cle(org));
+      if (!actif && !exigences.has(cle(org))) return;
       if (!de(moi().user_id).appareils.length) throw erreurClaire("facteur_requis");
+      if (!actif) return void exigences.delete(cle(org));
       const le = new Date(maintenant() + jours * JOUR).toISOString();
       exigences.set(cle(org), le);
       return le;

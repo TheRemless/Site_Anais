@@ -18,7 +18,7 @@ Un compte qui n'a pas encore saisi son code, ou qui doit encore activer, ne gard
 
 - **Mon compte**, **Second facteur de connexion** : activer, ajouter un second appareil, retirer un appareil (avec un code), refaire les codes de secours. Un appareil retiré demande le code d'un appareil gardé. Le dernier appareil ne se retire pas tant qu'il est obligatoire.
 - **Mon compte**, **Second facteur de l'équipe** (administration et éditeur) : qui l'a activé, le rendre obligatoire avec un délai de 7, 14 ou 30 jours, **Téléphone perdu** pour rétablir une personne. Un compte éditeur sans entreprise trouve les deux sous **Options des organisations**.
-- Pour le rendre obligatoire, il faut avoir activé le sien.
+- Pour le rendre obligatoire, changer la date ou l'éteindre, il faut avoir activé le sien et saisi son code.
 
 ## Téléphone perdu
 
@@ -26,7 +26,7 @@ Un compte qui n'a pas encore saisi son code, ou qui doit encore activer, ne gard
 2. **Une autre personne qui administre l'organisation.** Mon compte, Second facteur de l'équipe, **Téléphone perdu**. Le faire seulement si la personne l'a demandé de vive voix. Dès que le second facteur est obligatoire (délai compris), il faut avoir activé le sien et saisi son code. Ses appareils, ses codes et ses sessions sont effacés, elle se reconnecte avec son mot de passe et en active un nouveau.
 3. **L'éditeur**, de la même façon, pour l'administration d'une agence cliente.
 
-Chaque retrait par une autre personne et chaque code de secours utilisé s'écrivent au journal et préviennent l'administration et l'éditeur (catégorie de notification « compte »). Les sessions du téléphone perdu ne lisent plus rien et ne changent plus rien dès ce moment, même si leur jeton n'a pas expiré. Dès dix codes de secours faux en un jour, la personne, l'administration et l'éditeur sont prévenus, une fois par jour au plus. Tous les dix codes faux, il faut attendre avant d'en essayer un autre : 15 minutes, puis le double, quatre heures au plus. Un bon code passe toujours.
+Ces gestes s'écrivent au journal et préviennent l'administration et l'éditeur (catégorie de notification « compte ») : appareil activé, codes de secours refaits, code de secours utilisé, retrait par une autre personne, exigence éteinte, date repoussée. La personne concernée est prévenue aussi pour son propre compte. Les sessions du téléphone perdu ne lisent plus rien et ne changent plus rien dès ce moment, même si leur jeton n'a pas expiré. Dès dix codes de secours faux en un jour, la personne, l'administration et l'éditeur sont prévenus, une fois par jour au plus. Tous les dix codes faux, il faut attendre avant d'en essayer un autre : 15 minutes, puis le double, quatre heures au plus. Un bon code passe toujours.
 
 Les codes de secours sont tirés par la base (80 bits chacun) et gardés dans `second_facteur_codes` sous forme d'empreinte SHA-256 avec un sel par code. Personne ne peut les relire. La table ne se lit pas par l'API et ne sort pas dans l'export d'une agence.
 
@@ -56,13 +56,14 @@ Se connecter avec le mot de passe, activer un nouveau téléphone, refaire les c
 
 Dans cet ordre. Rien n'est demandé à personne avant l'étape 4.
 
-1. Contrôle en lecture : personne ne doit déjà avoir de facteur et le propriétaire des fonctions doit pouvoir en effacer un. Attendu : `0, true, true, true`.
+1. Contrôle en lecture : personne ne doit déjà avoir de facteur et le propriétaire des fonctions doit pouvoir en effacer un. Attendu : `0, true, true, true, true`. Le dernier sert à prévenir quand un appareil est activé : s'il est faux, la migration passe et l'alerte vient des codes de secours.
 
 ```sql
 select (select count(*) from auth.mfa_factors) as facteurs,
        has_table_privilege('postgres', 'auth.mfa_factors', 'select') and has_table_privilege('postgres', 'auth.mfa_factors', 'delete') as lire_effacer_facteur,
        has_table_privilege('postgres', 'auth.sessions', 'delete') as fermer_session,
-       (select rolbypassrls or rolsuper from pg_roles where rolname = 'postgres') as lit_tout;
+       (select rolbypassrls or rolsuper from pg_roles where rolname = 'postgres') as lit_tout,
+       has_table_privilege('postgres', 'auth.mfa_factors', 'trigger') as suit_activations;
 ```
 
 2. Migration 247, puis mise en ligne de l'écran. Avant la migration, l'écran ne propose rien.
@@ -71,6 +72,10 @@ select (select count(*) from auth.mfa_factors) as facteurs,
 5. Allumer l'exigence, avec le délai, une fois que chacun l'a activé.
 
 `retour-247-second-facteur.sql` rend la base d'avant. Les facteurs activés restent dans Supabase Auth et l'écran continue de demander le code à qui en a un. Les codes de secours sont effacés : ne pas le jouer une fois que des personnes en ont. Pour un téléphone perdu dans ce cas : `delete from auth.mfa_factors where user_id = …;`.
+
+## Après une restauration
+
+La sauvegarde prend les comptes (`auth.users`, `auth.identities`) et pas les appareils (`auth.mfa_factors`), que seul le service d'authentification connaît. Après une restauration dans une base neuve, plus personne n'a de second facteur. Les réglages « obligatoire » reviennent avec leur date : les comptes concernés entrent avec leur mot de passe et activent tout de suite un appareil avant d'ouvrir l'outil. Prévenir l'équipe, puis faire refaire les codes de secours à chacun.
 
 ## Essai sur un vrai projet
 
@@ -97,7 +102,7 @@ Supabase peut refuser les mots de passe connus des listes publiques (Authenticat
 
 ## Fonctions Edge
 
-Les fonctions qui demandent les droits à la base avec le jeton de la personne héritent de la condition sans changement : `invitation` (toutes ses actions passent par `est_super_admin`, `est_plateforme` ou `client_a_reprendre`), `agent`, `assistant`, `banque`, `ameliorations`, `whatsapp-envoi`, `whatsapp-preparer`. `rappels` lit le profil avec la clé de service après `getUser()`, à deux endroits : `appelant()` et `organisationAppelant()`. La liste précise des corrections est dans la PR qui apporte ce document.
+Les fonctions qui demandent les droits à la base avec le jeton de la personne héritent de la condition sans changement : `invitation` (toutes ses actions passent par `est_super_admin`, `est_plateforme` ou `client_a_reprendre`), `agent`, `assistant`, `banque`, `ameliorations`, `whatsapp-envoi`, `whatsapp-preparer`. `rappels` aussi, pour l'envoi forcé d'un service par une administration connectée (fonction à redéployer après la mise en ligne de la PR). Ses passages planifiés gardent leur secret et la clé de service, sans personne connectée.
 
 ## Écrire une migration après celle-ci
 

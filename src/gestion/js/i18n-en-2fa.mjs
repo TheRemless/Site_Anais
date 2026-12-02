@@ -24,6 +24,8 @@ export const EN_2FA = {
   "Rangez-les ailleurs que dans ce téléphone : gestionnaire de mots de passe, ou papier au bureau.": "Store them somewhere other than this phone: a password manager, or paper at the office.",
   "J'ai gardé ces codes en lieu sûr.": "I have stored these codes safely.",
   "Terminer": "Finish",
+  "Codes de secours pas confirmés : ils ne seront plus affichés.": "Backup codes not confirmed: they will not be shown again.",
+  "En refaire": "Make new ones",
   "Codes copiés.": "Codes copied.",
   "Copie impossible : notez les codes ou téléchargez-les.": "Could not copy: write the codes down or download them.",
   "Dix nouveaux codes remplacent les précédents, qui ne marcheront plus.": "Ten new codes replace the previous ones, which will stop working.",

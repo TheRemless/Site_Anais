@@ -211,12 +211,15 @@ declare
   code text;
   v_sel uuid;
   codes text[] := '{}';
+  org uuid;
+  refaits boolean;
 begin
   if moi is null or not second_facteur_actif(moi) or not session_admise_lue() then
     raise exception 'Activez d''abord votre second facteur et saisissez un code' using errcode = '42501';
   end if;
-  perform 1 from profils where user_id = moi for update;
+  select organisation_id into org from profils where user_id = moi for update;
   delete from second_facteur_codes where user_id = moi;
+  refaits := found;
   for i in 1..10 loop
     hasard := sha256(uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid()));
     code := '';
@@ -225,7 +228,12 @@ begin
     insert into second_facteur_codes (user_id, sel, empreinte) values (moi, v_sel, sha256(uuid_send(v_sel) || convert_to(code, 'UTF8')));
     codes := codes || (substr(code, 1, 4) || '-' || substr(code, 5, 4) || '-' || substr(code, 9, 4) || '-' || substr(code, 13, 4));
   end loop;
-  perform noter_second_facteur(moi, (select organisation_id from profils where user_id = moi), 'codes_secours_crees');
+  perform noter_second_facteur(moi, org, 'codes_secours_crees');
+  -- Les premiers codes suivent l'activation d'un appareil, qui a déjà prévenu (suivre_facteur). Refaits, ou sans ce déclencheur : ils préviennent.
+  if refaits or not exists (select 1 from pg_trigger where tgname = 'suivre_facteur') then
+    perform alerter_second_facteur(org, 'codes_refaits', moi, array[moi], false);
+    perform alerter_second_facteur(org, 'codes_refaits', moi, '{}', true);
+  end if;
   return codes;
 end
 $$;
@@ -250,6 +258,12 @@ declare
   t jsonb := case p_evenement || case when p_personne then '_personne' else '' end
     when 'second_facteur' then '{"fr": ["Second facteur retiré", "le second facteur de connexion d''un compte vient d''être retiré. Si ce n''est pas prévu, vérifiez les comptes."], "en": ["Second factor removed", "the second sign-in factor of an account has just been removed. If you did not expect this, check the accounts."]}'
     when 'second_facteur_personne' then '{"fr": ["Votre second facteur a été retiré", "une autre personne a retiré votre second facteur de connexion. Si vous ne l''avez pas demandé, changez votre mot de passe."], "en": ["Your second factor was removed", "someone else removed your second sign-in factor. If you did not ask for it, change your password."]}'
+    when 'appareil_active' then '{"fr": ["Second facteur activé", "un compte vient d''activer un appareil pour son second facteur. Si ce n''est pas prévu, vérifiez les comptes."], "en": ["Second factor turned on", "an account has just set up a device for its second factor. If you did not expect this, check the accounts."]}'
+    when 'appareil_active_personne' then '{"fr": ["Appareil activé", "un appareil vient d''être activé pour le second facteur de votre compte. Si ce n''est pas vous, prévenez l''administration tout de suite."], "en": ["Device set up", "a device has just been set up for the second factor of your account. If it was not you, tell the administrators at once."]}'
+    when 'codes_refaits' then '{"fr": ["Codes de secours refaits", "un compte a refait ses codes de secours. Si ce n''est pas prévu, vérifiez les comptes."], "en": ["Backup codes renewed", "an account has renewed its backup codes. If you did not expect this, check the accounts."]}'
+    when 'codes_refaits_personne' then '{"fr": ["Codes de secours refaits", "les codes de secours de votre compte ont été refaits, les anciens ne marchent plus. Si ce n''est pas vous, prévenez l''administration tout de suite."], "en": ["Backup codes renewed", "the backup codes of your account have been renewed, the old ones no longer work. If it was not you, tell the administrators at once."]}'
+    when 'exigence_eteinte' then '{"fr": ["Second facteur plus exigé", "le second facteur de connexion n''est plus obligatoire. Si ce n''est pas prévu, remettez le réglage."], "en": ["Second factor no longer required", "the second sign-in factor is no longer required. If you did not expect this, turn the setting back on."]}'
+    when 'exigence_repoussee' then '{"fr": ["Second facteur repoussé", "la date à partir de laquelle le second facteur est obligatoire a été repoussée. Si ce n''est pas prévu, vérifiez le réglage."], "en": ["Second factor postponed", "the date from which the second factor is required has been postponed. If you did not expect this, check the setting."]}'
     when 'codes_refuses' then '{"fr": ["Codes de secours refusés", "dix codes de secours faux ont été saisis pour un compte. La personne qui essaie connaît son mot de passe."], "en": ["Backup codes refused", "ten wrong backup codes were entered for an account. Whoever is trying knows its password."]}'
     when 'codes_refuses_personne' then '{"fr": ["Codes de secours refusés", "dix codes de secours faux ont été saisis pour votre compte. Si ce n''est pas vous, changez votre mot de passe : quelqu''un le connaît."], "en": ["Backup codes refused", "ten wrong backup codes were entered for your account. If it was not you, change your password: someone knows it."]}'
   end;
@@ -277,6 +291,35 @@ exception when others then
 end
 $$;
 revoke all on function alerter_second_facteur(uuid, text, uuid, uuid[], boolean) from public, anon, authenticated;
+
+-- Un appareil activé, par l'écran ou non : c'est le service d'authentification qui écrit, un déclencheur sur sa table est le seul à le voir. La
+-- personne et l'administration sont prévenues. Rien de ce qui se passe ici n'empêche l'activation : une panne de notification enfermerait dehors.
+create or replace function suivre_facteur() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  org uuid;
+begin
+  if tg_op = 'UPDATE' and old.status = 'verified' then return null; end if;
+  select organisation_id into org from profils where user_id = new.user_id;
+  if not found then return null; end if;
+  perform noter_second_facteur(new.user_id, org, 'appareil_active');
+  perform alerter_second_facteur(org, 'appareil_active', new.user_id, array[new.user_id], false);
+  perform alerter_second_facteur(org, 'appareil_active', new.user_id, '{}', true);
+  return null;
+exception when others then
+  raise warning 'appareil activé sans journal ni alerte (%)', sqlstate;
+  return null;
+end
+$$;
+revoke all on function suivre_facteur() from public, anon, authenticated;
+do $$
+begin
+  -- Le droit de poser un déclencheur sur la table du service d'authentification : sans lui, creer_codes_secours() prévient à sa place. Posé une fois
+  -- et jamais remplacé, le compte qui joue la migration n'est pas propriétaire de la table (le retour passe par la suppression de la fonction).
+  if to_regclass('auth.mfa_factors') is null or exists (select 1 from pg_trigger where tgname = 'suivre_facteur') then return; end if;
+  if not has_table_privilege(current_user, 'auth.mfa_factors', 'trigger') then raise warning 'migration 247 : pas de déclencheur possible sur auth.mfa_factors, l''alerte viendra des codes de secours'; return; end if;
+  create trigger suivre_facteur after insert or update of status on auth.mfa_factors for each row when (new.status = 'verified') execute function suivre_facteur();
+end
+$$;
 
 -- Retirer les facteurs d'un compte et fermer ses sessions, sauf celle de p_session. Fermer les sessions compte autant que le facteur : une
 -- session déjà au niveau aal2 le resterait sur le téléphone perdu. p_codes : les codes de secours partent aussi, sauf quand l'un d'eux sert.
@@ -372,27 +415,34 @@ $$;
 revoke all on function retirer_second_facteur(uuid) from public, anon;
 grant execute on function retirer_second_facteur(uuid) to authenticated;
 
--- 11. Les réglages. p_org vide : l'éditeur du logiciel. Allumer demande d'avoir soi-même un second facteur et de l'avoir saisi : preuve qu'il
+-- 11. Les réglages. p_org vide : l'éditeur du logiciel. Allumer, changer la date ou éteindre demande d'avoir soi-même un second facteur et de
+-- l'avoir saisi. Pour éteindre, sinon une personne sans facteur éteindrait pendant le délai. Pour allumer : preuve qu'il
 -- marche sur ce projet avant de l'exiger d'autres. p_jours : le délai de grâce.
 create or replace function regler_second_facteur(p_org uuid, p_actif boolean, p_jours integer default 14) returns timestamptz language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_le timestamptz;
+  v_avant timestamptz;
 begin
   if auth.uid() is null or not coalesce(est_plateforme() or (p_org is not null and est_super_admin() and p_org = mon_organisation()), false) then
     raise exception 'Réservé à l''administration de l''organisation ou à l''éditeur du logiciel' using errcode = '42501';
   end if;
   if p_actif is null or (p_org is not null and not exists (select 1 from organisations where id = p_org)) then raise exception 'Choix manquant' using errcode = '22023'; end if;
+  select exige_le into v_avant from second_facteur_exigences where organisation_id is not distinct from p_org for update;
+  -- Éteindre ce qui l'est déjà ne change rien et ne demande rien.
+  if not p_actif and v_avant is null then return null; end if;
+  if p_actif and (p_jours is null or p_jours not between 1 and 90) then raise exception 'Délai entre 1 et 90 jours' using errcode = '22023'; end if;
+  if not second_facteur_actif(auth.uid()) or niveau_session() <> 'aal2' then raise exception 'facteur_requis' using errcode = '42501', hint = 'Activez d''abord votre propre second facteur.'; end if;
   if not p_actif then
     delete from second_facteur_exigences where organisation_id is not distinct from p_org;
-    if found then perform noter_second_facteur(null, p_org, 'second_facteur_libre'); end if;
+    perform noter_second_facteur(null, p_org, 'second_facteur_libre');
+    perform alerter_second_facteur(p_org, 'exigence_eteinte', null, array[auth.uid()], false);
     return null;
   end if;
-  if p_jours is null or p_jours not between 1 and 90 then raise exception 'Délai entre 1 et 90 jours' using errcode = '22023'; end if;
-  if not second_facteur_actif(auth.uid()) or niveau_session() <> 'aal2' then raise exception 'facteur_requis' using errcode = '42501', hint = 'Activez d''abord votre propre second facteur.'; end if;
   v_le := now() + make_interval(days => p_jours);
   insert into second_facteur_exigences (organisation_id, exige_le, regle_par) values (p_org, v_le, auth.uid())
   on conflict (coalesce(organisation_id, '00000000-0000-0000-0000-000000000000'::uuid)) do update set exige_le = excluded.exige_le, regle_par = excluded.regle_par, regle_le = excluded.regle_le;
   perform noter_second_facteur(null, p_org, 'second_facteur_exige', jsonb_build_object('exige_le', v_le));
+  if v_avant < v_le then perform alerter_second_facteur(p_org, 'exigence_repoussee', null, array[auth.uid()], false); end if;
   return v_le;
 end
 $$;

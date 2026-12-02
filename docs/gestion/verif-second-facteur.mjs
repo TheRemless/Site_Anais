@@ -114,7 +114,7 @@ ok((await un("select count(*)::int n from second_facteur_exigences")).n === 0, "
   // Garde d'ordre du chargeur, quand il l'a : ces huit vérifications portent exprès sur la base après le retour.
   outils.horsEtatFinal?.("le retour de la 247 rend la base d'avant et ne laisse personne dehors", 8);
   await db.exec(lire(RETOUR));
-  ok(tri(await empreinte(db)) === tri(avant), "le retour rend le schéma d'avant, politiques, fonctions et droits compris");
+  ok(tri(await empreinte(db)) === tri(avant) && (await un("select count(*)::int n from pg_trigger where tgrelid = 'auth.mfa_factors'::regclass and not tgisinternal")).n === 0, "le retour rend le schéma d'avant, politiques, fonctions et droits compris, sans déclencheur sur la table du service d'authentification");
   for (const [nom, u] of Object.entries(COMPTES)) ok((await atteint(u, "aal1")) === temoins[nom], `après le retour, ${nom} voit ce qu'il voyait, facteur ou exigence compris`);
   await db.exec("delete from auth.mfa_factors");
 }
@@ -123,7 +123,13 @@ for (const f of liste.slice(rang)) await db.exec(lire(f));
 for (const [nom, u] of Object.entries(COMPTES)) if ((await atteint(u, "aal1")) !== temoins[nom]) temoins[nom] = await atteint(u, "aal1");
 
 // ---- La matrice ---------------------------------------------------------------------------------------------------------------------------
-const facteur = async (u, oui, statut = "verified") => { await db.query("delete from auth.mfa_factors where user_id = $1", [u]); if (oui) await db.query("insert into auth.mfa_factors (user_id, friendly_name, status) values ($1, 'Téléphone', $2)", [u, statut]); };
+// Posé sans déclencheur : l'alerte d'activation a ses propres essais, plus bas.
+const facteur = async (u, oui, statut = "verified") => {
+  await db.exec("set session_replication_role = replica");
+  await db.query("delete from auth.mfa_factors where user_id = $1", [u]);
+  if (oui) await db.query("insert into auth.mfa_factors (user_id, friendly_name, status) values ($1, 'Téléphone', $2)", [u, statut]);
+  await db.exec("set session_replication_role = origin");
+};
 const regler = async (etat) => {
   await db.exec("delete from second_facteur_exigences");
   if (etat !== "éteint") await db.query(`insert into second_facteur_exigences (organisation_id, exige_le) select x, now() ${etat === "grâce" ? "+" : "-"} interval '3 days' from unnest($1::uuid[]) x`, [[null, A.org]]);
@@ -238,7 +244,7 @@ const PERSONNEL = /@|[0-9a-f]{8}-[0-9a-f]{4}/i;
 // L'écran verrouillé ne dit ni qui ni où : ni nom, ni adresse, ni organisation (règle de la migration 242). Le centre, lui, nomme l'organisation.
 // Avec la migration 244, l'alerte vient de alerter_compte (son texte nomme l'écran Administration) et non du repli par notifier().
 const aEvenement = liste.includes("migration-244-profils-alertes.sql");
-const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.corps_push && !PERSONNEL.test(x.titre_push + x.corps_push) && !/corail|pin\b|admin2?|employe|editeur/i.test(`${x.titre_push} ${x.corps_push}`)) && l.some((x) => /corail/.test(x.corps));
+const ecranVerrouille = (l, nommee = true) => l.length > 0 && l.every((x) => x.titre_push && x.corps_push && !PERSONNEL.test(x.titre_push + x.corps_push) && !/corail|pin\b|admin2?|employe|editeur/i.test(`${x.titre_push} ${x.corps_push}`)) && l.some((x) => /corail/.test(x.corps)) === nommee;
 {
   for (const [cas, avec, niveau] of [["sans facteur", false, "aal2"], ["session aal1", true, "aal1"]]) {
     await facteur(A.admin, avec);
@@ -351,6 +357,43 @@ const ecranVerrouille = (l) => l.length > 0 && l.every((x) => x.titre_push && x.
   await regler("éteint");
 }
 
+// ---- Activer un appareil, refaire ses codes -----------------------------------------------------------------------------------------------
+console.log("== Appareil activé, codes refaits ==");
+{
+  // Comme le service d'authentification : sans personne connectée, l'appareil arrive « unverified » puis passe « verified ».
+  const activer = async (u, nom) => {
+    const id = (await un("insert into auth.mfa_factors (user_id, friendly_name, status) values ($1, $2, 'unverified') returning id", [u, nom])).id;
+    const avant = (await alertes()).length;
+    await db.query("update auth.mfa_factors set status = 'verified' where id = $1", [id]);
+    return { id, avant };
+  };
+  for (const [nom, u, autres, nommee] of [["une administratrice", A.admin, [A.admin2, editeur, editeur2], true], ["un employé", A.employe, [A.admin, A.admin2, editeur, editeur2], true], ["un éditeur sans organisation", editeur, [editeur2], false]]) {
+    await facteur(u, false);
+    await db.query("delete from second_facteur_codes where user_id = $1", [u]);
+    await vider();
+    const a = await activer(u, "Essai");
+    const al = await alertes();
+    ok(a.avant === 0 && qui(al) === attendus(u, ...autres) && /votre compte|your account/i.test(al.find((x) => x.u === u).corps) && ecranVerrouille(al, nommee) && (await journal()).some((x) => x.a === "appareil_active" && x.cible === u), `${nom} active un appareil : la personne et l'administration sont prévenues, au journal`);
+    await vider();
+    await db.query("update auth.mfa_factors set updated_at = now() where id = $1", [a.id]).catch(() => db.query("update auth.mfa_factors set friendly_name = 'Autre nom' where id = $1", [a.id]));
+    ok(!(await alertes()).length, `${nom}, l'appareil sert ou change de nom : pas d'alerte de plus`);
+    await sous(u, "aal2", "select creer_codes_secours()");
+    ok(!(await alertes()).length, `${nom}, ses premiers codes, juste après l'activation : pas une seconde alerte`);
+    await sous(u, "aal2", "select creer_codes_secours()");
+    const cr = await alertes();
+    ok(qui(cr) === attendus(u, ...autres) && ecranVerrouille(cr, nommee) && cr.every((x) => /code/i.test(x.titre)), `${nom} refait ses codes : la personne et l'administration sont prévenues`);
+    await facteur(u, false);
+    await db.query("delete from second_facteur_codes where user_id = $1", [u]);
+  }
+  // Une alerte impossible n'empêche jamais d'activer : sinon une panne de notification enfermerait dehors.
+  const def = (await un("select pg_get_functiondef(to_regprocedure('notifier(uuid,text,jsonb,jsonb,text,text)')) d")).d;
+  await db.exec("create or replace function notifier(p_org uuid, p_type text, p_cible jsonb, p_donnees jsonb, p_cle_unique text default null, p_cle_groupe text default null) returns jsonb language plpgsql security definer set search_path = public as $$ begin raise exception 'panne'; end $$");
+  await activer(A.admin, "Panne").then(async () => ok((await un("select count(*)::int n from auth.mfa_factors where user_id = $1 and status = 'verified'", [A.admin])).n === 1, "notifications en panne : l'appareil s'active quand même"), (e) => ok(false, `notifications en panne : activation refusée (${e.message})`));
+  await db.exec(def);
+  await facteur(A.admin, false);
+  await vider();
+}
+
 // ---- Rétabli par une autre personne -------------------------------------------------------------------------------------------------------
 console.log("== Téléphone perdu, rétabli par une autre personne ==");
 {
@@ -437,6 +480,39 @@ console.log("== Réglages ==");
   ok(vueEd.comptes.length === 2 && vueEd.comptes.every((c) => c.admin), "l'éditeur ne voit d'un client que ses administrateurs");
   for (const u of [A.employe, A.partenaire, B.admin]) ok((await sous(u, "aal1", "select second_facteur_equipe($1)", [A.org])).code === "42501", "la vue d'équipe est refusée aux autres comptes");
   ok((await sous(A.admin, "aal2", R, [A.org, false, 14])).ok && (await sous(editeur, "aal2", R, [null, false, 14])).ok && (await sous(editeur, "aal2", R, [B.org, false, 14])).ok && (await un("select count(*)::int n from second_facteur_exigences")).n === 0, "éteindre efface la date");
+  {
+    // Éteindre demande autant qu'allumer : sinon une personne sans facteur éteint pendant le délai, puis retire celui d'une autre.
+    const reste = async (o) => (await un("select count(*)::int n from second_facteur_exigences where organisation_id is not distinct from $1", [o])).n;
+    for (const [nom, u, org, autre] of [["une administratrice", A.admin2, A.org, A.admin], ["l'éditeur, son réglage", editeur2, null, editeur], ["l'éditeur, pour une agence", editeur2, A.org, A.admin]]) {
+      await regler("grâce");
+      await facteur(autre, true);
+      await facteur(u, false);
+      await vider();
+      const sans = await sous(u, "aal1", R, [org, false, 14]);
+      const retrait = await sous(u, "aal1", "select retirer_second_facteur($1)", [autre]);
+      ok(/facteur_requis/.test(sans.err || "") && (await reste(org)) === 1 && /facteur_requis/.test(retrait.err || "") && (await un("select count(*)::int n from auth.mfa_factors where user_id = $1", [autre])).n === 1 && !(await journal()).length && !(await alertes()).length, `délai de grâce, ${nom} sans facteur : ni éteindre, ni retirer ensuite`);
+      await facteur(u, true);
+      ok((await sous(u, "aal1", R, [org, false, 14])).code === "42501" && (await reste(org)) === 1, `${nom}, facteur sans son code : éteindre refusé`);
+      const avec = await sous(u, "aal2", R, [org, false, 14]);
+      const al = await alertes();
+      ok(avec.ok && (await reste(org)) === 0 && al.length && !al.some((x) => x.u === u) && ecranVerrouille(al, org !== null) && (await journal()).some((x) => x.a === "second_facteur_libre"), `${nom}, code saisi : éteint, au journal, et les autres sont prévenus (${al[0]?.titre})`);
+      await facteur(u, false);
+      await facteur(autre, false);
+    }
+    await regler("éteint");
+    await vider();
+    ok((await sous(A.admin2, "aal1", R, [A.org, false, 14])).ok && !(await alertes()).length && !(await journal()).length, "éteindre ce qui l'est déjà : rien à protéger, rien ne s'écrit");
+    await facteur(A.admin, true);
+    await sous(A.admin, "aal2", R, [A.org, true, 7]);
+    await vider();
+    await sous(A.admin, "aal2", R, [A.org, true, 90]);
+    const recul = await alertes();
+    ok(recul.length && !recul.some((x) => x.u === A.admin) && ecranVerrouille(recul), `repousser la date : les autres sont prévenus (${recul[0]?.titre})`);
+    await vider();
+    await sous(A.admin, "aal2", R, [A.org, true, 7]);
+    ok(!(await alertes()).length, "avancer la date : pas d'alerte");
+    await regler("éteint");
+  }
   // Une exigence dépassée n'empêche pas d'éteindre : qui a son facteur le peut toujours, et qui ne l'a pas peut toujours l'activer.
   await regler("passé");
   ok((await sous(A.admin, "aal2", R, [A.org, false, 14])).ok, "éteindre après la date : possible avec son code");

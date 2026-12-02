@@ -62,9 +62,10 @@ async function appelant(jeton: string) {
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: `Bearer ${jeton}` } }, auth: { persistSession: false } });
   const { data: qui, error } = await sb.auth.getUser();
   if (error || !qui?.user) return null;
-  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  const moi = await db.from("profils").select("super_admin, actif").eq("user_id", qui.user.id).maybeSingle();
-  return moi.data && moi.data.super_admin && moi.data.actif ? "admin" : null;
+  // Le droit se demande à la base avec le jeton de la personne, comme les autres fonctions : compte actif, administration et session admise
+  // (second facteur, migration 247). Le profil lu avec la clé de service ne dirait rien de la session.
+  const admin = await sb.rpc("est_super_admin");
+  return admin.data === true ? "admin" : null;
 }
 
 Deno.serve(async (req) => {
@@ -328,11 +329,8 @@ async function servicesH1ParOrganisation(db: ReturnType<typeof createClient>, ma
 // Organisation du compte connecté (null si introuvable : l'envoi forcé est alors refusé).
 async function organisationAppelant(jeton: string) {
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: `Bearer ${jeton}` } }, auth: { persistSession: false } });
-  const { data: qui } = await sb.auth.getUser();
-  if (!qui?.user) return "";
-  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-  const moi = await db.from("profils").select("organisation_id").eq("user_id", qui.user.id).maybeSingle();
-  return (moi.data && moi.data.organisation_id) || "";
+  const org = await sb.rpc("mon_organisation");
+  return typeof org.data === "string" ? org.data : "";
 }
 
 async function rappelForce(demande: { service_id?: string; maintenant?: string }, organisation: string | null = null) {
