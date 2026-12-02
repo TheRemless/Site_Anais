@@ -259,7 +259,7 @@ export function simulerLecture(texte, contexte, aujourdhui) {
     proposition: {
       client: { nom: d.nom || "", telephone: d.telephone || "", hotel: d.hotel || "", langue: /\b(bonjour|merci|nous|je)\b/i.test(texte) ? "fr" : "en", adultes: d.adultes || 0, enfants: d.enfants || 0, ages_enfants: d.ages || [], bebes: d.bebes || 0 },
       services: [{ texte: texte.split(/\n|[.!?]\s/).find((l) => offres.length && l.length > 8) || "", date: d.date || "", heure: d.heure || "", adultes: d.adultes || 0, enfants: d.enfants || 0, de, vers, prive, hors_catalogue: libre, offre: ref(offres[0]), alternatives: offres.slice(1, 3).map(ref), confiance: libre ? "moyenne" : offres.length ? confianceDe(offres[0].score || 0) : "basse" }],
-      remarques: "Réponse simulée (mode démo) : aucun appel à Claude.",
+      remarques: "Réponse simulée (mode démo) : aucun appel à l'IA.",
     },
     avertissements: [],
   };

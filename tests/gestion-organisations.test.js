@@ -54,7 +54,9 @@ test("outil : organisation du compte, rôle « tous droits » de la première en
   const admin = fs.readFileSync(new URL("../src/gestion/js/views/admin.mjs", import.meta.url), "utf8");
   assert.match(admin, /etat\.moi && etat\.moi\.plateforme \? h\("button", \{ class: "secondaire", type: "button", onclick: \(\) => nouveauClientModal\(rafraichir\) \}/, "« Nouveau client » aussi dans Administration");
   assert.match(admin, /etat\.moi && etat\.moi\.plateforme \? listeClientsPlateforme\(\{ apres: rafraichir, admin: true \}\) : null/, "liste des clients aussi dans Administration, pour l'éditeur seulement");
-  assert.match(admin, /\(organisation\(\) \|\| \{\}\)\.langue === "fr" \? "" : MODELE_DEFAUT/, "organisation en français : réglages vides par défaut, comme avant");
+  // Lot Administration (MR-13) : aucun type d'activité coché d'office, même en français ; « Autre chose » garde les réglages vides.
+  assert.match(admin, /h\("input", \{ type: "radio", name: groupe, id: `ne-activite-\$\{a\.id\}`, value: a\.id \}\)/, "activité sans choix d'office");
+  assert.doesNotMatch(admin, /checked: [^,]*ne-activite/, "aucune activité cochée d'office");
   const sql = fs.readFileSync(new URL("../docs/gestion/migration-42-organisations.sql", import.meta.url), "utf8");
   assert.match(sql, /case when r\.tous_droits then toutes_permissions\(\) else r\.permissions end/, "permissions_dans garde la règle de la migration 38");
   assert.match(sql, /app->>'organisation_id'/);

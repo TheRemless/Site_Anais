@@ -9,7 +9,7 @@ import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operat
 import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, correspond, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
 import { prestationEnfantSeparee } from "../demande-calc.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
-import { vide, cartes } from "./commun.mjs";
+import { vide, cartes, introuvable } from "./commun.mjs";
 import { listeTaches } from "./taches.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { CATEGORIE_APPORTEUR, estApporteur, prestataires } from "../apporteurs-calc.mjs";
@@ -168,7 +168,7 @@ export function listePartenaires() {
 // ---- Fiche --------------------------------------------------------------------------------------------------
 export function fichePartenaire(id) {
   const p = partenaireDe(id);
-  if (!p) return vide(tr("Partenaire introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/partenaires" }, tr("Retour aux partenaires")));
+  if (!p) return introuvable(tr("Partenaire introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/partenaires" }, tr("Retour aux partenaires")));
   const c = p.contact || {};
   const r = p.regles || {};
   const ct = p.contrat || {};

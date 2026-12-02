@@ -106,23 +106,30 @@ test("n° 66 : le droit « Fusionner deux fiches » existe, suppose de modifier 
 });
 
 // ---- n° 67 : nouveau client depuis un nouveau dossier ------------------------------------------------------------------
-test("n° 67 : le nom tapé est repris et le téléphone sans indicatif est refusé, comme sur la fiche client", () => {
+test("n° 67 : le nom tapé est repris et le téléphone sans indicatif est refusé, comme sur la fiche client", async () => {
   assert.deepEqual(identiteDepuisSaisie("  Jane   Example "), { prenom: "Jane", nom: "Example" });
   assert.equal(verifierNouveauClient({ nom: "Example", telephone: "081 234 5678" }).raison, "sans_indicatif");
   assert.equal(verifierNouveauClient({ nom: "Example", telephone: "+66 81 234 5678" }).valeurs.telephone, "+66812345678");
   const ecran = fs.readFileSync(new URL("../src/gestion/js/views/nouveau-excursions.mjs", import.meta.url), "utf8");
   assert.match(ecran, /identiteDepuisSaisie\(selClient\.texteSaisi\)/, "l'écran Excursions reprend le nom tapé");
-  assert.match(ecran, /verifierNouveauClient\(/, "et contrôle l'indicatif");
+  const { erreurTelephone } = await import("../src/gestion/js/formulaires-calc.mjs");
+  assert.match(erreurTelephone("081 234 5678"), /indicatif/, "et contrôle l'indicatif");
+  assert.equal(erreurTelephone("+66 81 234 5678"), "");
+  assert.match(ecran, /noter\("tel", erreurTelephone\(nvTel\.value\)\)/, "câblage : l'écran contrôle le téléphone saisi");
   const creation = fs.readFileSync(new URL("../src/gestion/js/views/creation-excursions.mjs", import.meta.url), "utf8");
   assert.match(creation, /verifierTelephoneClient\(telephone, ""\)/, "la création (aussi par « Coller une demande ») refuse un numéro sans indicatif, même sans nom");
 });
 
 // ---- n° 54 : textes du nouveau dossier ------------------------------------------------------------------------------------
-test("n° 54 : le nouveau dossier Excursions ne parle plus de « réservations auprès des partenaires »", () => {
+test("n° 54 : le nouveau dossier Excursions ne parle plus de « réservations auprès des partenaires »", async () => {
   const ecran = fs.readFileSync(new URL("../src/gestion/js/views/nouveau-excursions.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(ecran, /auprès des partenaires/);
-  assert.match(ecran, /Les services et la facture se créent en même temps/);
-  assert.match(ecran, /h\("legend", null, tr\("Services"\)\)/);
+  const { libellesDossier } = await import("../src/gestion/js/libelles-modele.mjs");
+  const mots = libellesDossier({ fonctionnement: "excursions" });
+  assert.match(mots.presentation, /Les services et la facture se créent en même temps/);
+  assert.equal(mots.services, "Services");
+  assert.match(ecran, /h\("legend", null, tr\(mots\.services\)\)/, "câblage : la légende vient du modèle");
+  assert.match(ecran, /tr\(mots\.presentation\)/, "câblage : la présentation vient du modèle");
 });
 
 // ---- Enfant ajouté : la ligne enfant de la facture --------------------------------------------------------------------------

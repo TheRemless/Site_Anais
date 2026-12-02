@@ -8,7 +8,7 @@ import { formatDate } from "../calc.mjs";
 import { tr, localeActive, langueActive } from "../i18n.mjs";
 import { carteReservation } from "./reservations.mjs";
 import { copierTexte } from "./partage.mjs";
-import { vide, lienDossier } from "./commun.mjs";
+import { vide, lienDossier, introuvable } from "./commun.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { personnesTexte, langueClient, hotelEtChambre } from "../operations-calc.mjs";
 import { heureService, etatRappel, texteRappelClient, aPrevoir, detailsPartenaire, prochainsServices } from "../rappel-h1-calc.mjs";
@@ -95,7 +95,7 @@ export function blocRappel(r) {
 // Écran #/reservation/<id> : la carte de la réservation et son rappel. Une notification ouvre la bonne entreprise (« ?entite=… »).
 export async function vueReservation(id) {
   const r = etat.db.reservations.find((x) => x.id === id);
-  if (!r) return vide(tr("Réservation introuvable"), tr("Elle a été supprimée, ou elle appartient à une autre entreprise."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour à l'accueil")));
+  if (!r) return introuvable(tr("Réservation introuvable"), tr("Elle a été supprimée, ou elle appartient à une autre entreprise."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour à l'accueil")));
   const heure = heureService(r);
   return h(
     "div",

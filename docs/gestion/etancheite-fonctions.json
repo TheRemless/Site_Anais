@@ -98,7 +98,10 @@
  "semis": {
   "journaux_archives": {
    "journal": "options_journal",
-   "ligne": {"option": "banque", "par_nom": "{marque}"}
+   "ligne": {
+    "option": "banque",
+    "par_nom": "{marque}"
+   }
   },
   "paie_compteurs": {
    "annee": 2026,
@@ -115,9 +118,15 @@
    "net": 100,
    "devise": "EUR",
    "moyen": "virement",
-   "employeur": {"nom": "{marque} employeur"},
-   "salarie": {"nom": "{marque} salarié"},
-   "modele": {"titre": "{marque}"}
+   "employeur": {
+    "nom": "{marque} employeur"
+   },
+   "salarie": {
+    "nom": "{marque} salarié"
+   },
+   "modele": {
+    "titre": "{marque}"
+   }
   },
   "sauvegarde_suivi": {
    "_globale": true
@@ -201,7 +210,18 @@
    "prefixe": "{marque}",
    "annee": 2026
   },
-  "fiduciaire_releves": {"partenaire_cle": "{marque} partenaire", "mois": "2026-11-01", "version": 1, "contenu": {"partenaire": {"nom": "{marque} partenaire", "adresse": ""}, "lignes": []}},
+  "fiduciaire_releves": {
+   "partenaire_cle": "{marque} partenaire",
+   "mois": "2026-11-01",
+   "version": 1,
+   "contenu": {
+    "partenaire": {
+     "nom": "{marque} partenaire",
+     "adresse": ""
+    },
+    "lignes": []
+   }
+  },
   "fiduciaire_factures": {
    "type": "facture",
    "cas": "chez_nous",
@@ -421,6 +441,11 @@
     "{banque_mouvements}"
    ],
    "question": "ZZ question ?"
+  },
+  "quotas_reservations": {
+   "famille": "agent",
+   "estimation_usd": 0.1,
+   "expire_le": "2099-01-01T00:00:00Z"
   }
  },
  "lignes_globales": {
@@ -666,7 +691,13 @@
    "temoin": "agit",
    "avant": "update dossiers_resume set total = 100, recu = 100, sur_place = 0 where dossier_id = '{A.dossiers}'; update reservations_nets set commission_recue = null, commission_recue_le = null, net_prevu = 10, net_paye = 10, paye_le = '2026-11-20' where reservation_id = '{A.reservations}'; update reservations set partenaire_id = '{A.partenaires}', paye_sur_place = false where id = '{A.reservations}'; update partenaires set contact = jsonb_build_object('adresse', '1 rue') where id = '{A.partenaires}'; delete from fiduciaire_factures where reservation_id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true)) where entite_id = '{A.entite}'"
   },
-  "envoyer_releves_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select envoyer_releves_fiduciaire(array['{A.fiduciaire_releves}']::uuid[], '2026-11-20')", "attendu": "refus", "temoin": "agit", "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207)"},
+  "envoyer_releves_fiduciaire": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select envoyer_releves_fiduciaire(array['{A.fiduciaire_releves}']::uuid[], '2026-11-20')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207)"
+  },
   "equipe_de": {
    "appel": "select * from equipe_de('{A.entite}')",
    "attendu": "vide",
@@ -707,8 +738,19 @@
    "attendu": "refus",
    "temoin": "non-vide"
   },
-  "fiduciaire_releve_lignes": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select fiduciaire_releve_lignes('{A.entite}', '2026-11-01')", "attendu": "refus", "temoin": "non-vide", "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"},
-  "fiduciaire_releve_voit": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select fiduciaire_releve_voit('{A.entite}')", "attendu": "vide", "temoin": "non-vide"},
+  "fiduciaire_releve_lignes": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select fiduciaire_releve_lignes('{A.entite}', '2026-11-01')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"
+  },
+  "fiduciaire_releve_voit": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select fiduciaire_releve_voit('{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
   "fiduciaire_voit": {
    "appel": "select fiduciaire_voit('{A.entite}', '{A.dossiers}')",
    "attendu": "vide",
@@ -990,8 +1032,20 @@
    "depuis": "migration-141-agent-envoi-unique.sql",
    "avant": "update agent_conversations set reponse_le = null, reponse_par = null where id = '{A.agent_conversations}'"
   },
-  "noter_telechargement_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select noter_telechargement_releve_fiduciaire('{A.fiduciaire_releves}')", "attendu": "refus", "temoin": "agit", "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207, relecture R405-02)"},
-  "preparer_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select preparer_releve_fiduciaire('{A.entite}', '{A.partenaires}', '2026-11-01')", "attendu": "refus", "temoin": "agit", "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"},
+  "noter_telechargement_releve_fiduciaire": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select noter_telechargement_releve_fiduciaire('{A.fiduciaire_releves}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "fiduciaire_releve_voit de l'entreprise du relevé : droits gérer et nets, tous les dossiers (migration 207, relecture R405-02)"
+  },
+  "preparer_releve_fiduciaire": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select preparer_releve_fiduciaire('{A.entite}', '{A.partenaires}', '2026-11-01')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update reservations set partenaire_id = '{A.partenaires}', date_service = '2026-11-20' where id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true, 'disponible', true, 'releves', true)) where entite_id = '{A.entite}'"
+  },
   "prochain_numero_ref": {
    "appel": "select prochain_numero_ref('{A.entite}', 2026, 900)",
    "attendu": "refus",
@@ -1088,7 +1142,13 @@
    "attendu": "refus",
    "temoin": "agit"
   },
-  "retirer_envoi_releve_fiduciaire": {"depuis": "migration-207-releves-partenaires.sql", "appel": "select retirer_envoi_releve_fiduciaire('{A.fiduciaire_releves}')", "attendu": "refus", "temoin": "agit", "avant": "update fiduciaire_releves set envoye_le = '2026-11-20' where id = '{A.fiduciaire_releves}'"},
+  "retirer_envoi_releve_fiduciaire": {
+   "depuis": "migration-207-releves-partenaires.sql",
+   "appel": "select retirer_envoi_releve_fiduciaire('{A.fiduciaire_releves}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update fiduciaire_releves set envoye_le = '2026-11-20' where id = '{A.fiduciaire_releves}'"
+  },
   "sauvegarde_etat": {
    "appel": "select sauvegarde_etat()",
    "attendu": "vide",
@@ -1292,6 +1352,18 @@
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
    "lu": "réservé à l'éditeur (est_plateforme) (migration 162)"
   },
+  "creer_entreprise": {
+   "appel": "with e as (select creer_entreprise('Essai', 'essai-g3', '{\"devise\": \"EUR\"}', '[{\"nom\": \"Administrateur\", \"portee\": \"toute\", \"permissions\": [], \"tous_droits\": true}]') id) select count(*) from entites, e where entites.id = e.id and entites.organisation_id = '{A.org}'",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "organisation prise sur mon_organisation(), jamais en paramètre : appelée par B, l'entreprise naît chez B, aucune chez A (migration 230)"
+  },
+  "invitations_en_attente": {
+   "appel": "select * from invitations_en_attente() where user_id = '{A.admin}'",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "comptes de l'organisation de l'appelant seulement, et seulement pour son administration : B ne voit aucun compte de A (migration 230)"
+  },
   "essai_poser_turnstile": {
    "appel": "select essai_poser_turnstile('0x4AAAAAAAsitesite', '0x4AAAAAAAsecretsecret')",
    "attendu": "refus",
@@ -1442,6 +1514,47 @@
    "attendu": "vide",
    "temoin": "non-vide",
    "lu": "migration 213 : banque.voir sur l'entreprise demandée"
+  },
+  "quota_ia_etat": {
+   "appel": "select quota_ia_etat()",
+   "attendu": "libre",
+   "temoin": "non-vide",
+   "avant": "update organisations set options = array['assistant'] where id = '{A.org}'; insert into quotas_organisation (organisation_id, ia_plafond_mois) values ('{A.org}', 7.77) on conflict (organisation_id) do update set ia_plafond_mois = 7.77; update assistant_journal set cree_le = now(), cout_estime_usd = 3.33 where entite_id = '{A.entite}'",
+   "interdit": "\"pct\": ?42|7\\.77|3\\.33",
+   "pourquoi": "sans argument : chacun lit l'état de sa propre organisation (pourcentage, remise à zéro), jamais celui de A ni un montant (migration 231)"
+  },
+  "quota_ia_dollars_organisation": {
+   "appel": "select quota_ia_dollars_organisation('{A.org}')",
+   "attendu": "libre",
+   "temoin": "accepte",
+   "pourquoi": "rend seulement si l'organisation donnée est l'éditrice, sans aucun montant ; lue par la politique restrictive du journal de l'assistant (migration 231)"
+  },
+  "assistant_journal_lignes": {
+   "appel": "select * from assistant_journal_lignes(array['{A.entite}']::uuid[], now() - interval '400 days')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "les lignes que la politique du journal laisse lire, dans son organisation ; coût seulement pour qui voit les dollars (migration 231)"
+  },
+  "quota_ia_organisations": {
+   "appel": "select quota_ia_organisations()",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) (migration 231)"
+  },
+  "quota_ia_fournisseur": {
+   "appel": "select quota_ia_fournisseur()",
+   "attendu": "refus",
+   "temoin": "accepte",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) (migration 231)"
+  },
+  "regler_quota_organisation": {
+   "appel": "select regler_quota_organisation('{A.org}', '{\"ia_plafond_mois\": 5}'::jsonb)",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme) : une administratrice ne règle le quota d'aucune organisation, la sienne comprise (migration 231)"
   }
  },
  "hors_base": [
@@ -1449,7 +1562,14 @@
    "ref": "IS-3",
    "ou": "assistant_cout_depuis, appelée par le serveur seul",
    "raison": "la dépense de toute la plateforme est comparée au plafond.",
-   "a_corriger": "L9"
+   "a_corriger": "L9",
+   "corrige_si": {
+    "fichier": "docs/gestion/migration-231-quota-ia.sql",
+    "contient": [
+     "select assistant_cout_depuis\\(organisation_editrice\\(\\), debut\\)",
+     "where organisation_id = p_org and cree_le >= p_depuis"
+    ]
+   }
   },
   {
    "ref": "IS-5",
@@ -1472,7 +1592,7 @@
     "fichier": "supabase/functions/rappels/index.ts",
     "contient": [
      "destinatairesRelecture\\(\\{",
-     "destinatairesBudget\\(\\{[^}]*\\borganisation\\b"
+     "planAlertes\\(\\{ bilan: bilan \\|\\| \\[\\], creditEpuise, editrice"
     ]
    }
   }
