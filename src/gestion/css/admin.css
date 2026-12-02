@@ -42,3 +42,7 @@
   .ne-grille { grid-template-columns: minmax(0, 1fr); }
   .inv-ligne { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Erreur de la fenêtre entière (hors ligne, coupure, refus du serveur), au-dessus des boutons (R398-04). */
+.bandeau-erreur { margin: 0 0 var(--espace-3); padding: var(--espace-3) var(--espace-4); border: 1px solid var(--danger); border-radius: var(--rayon-controle); background: var(--danger-fond); color: var(--danger); font-size: var(--texte-s); font-weight: 600; }
+.bandeau-erreur[hidden] { display: none; }
