@@ -123,7 +123,9 @@ test("relecture indépendante : un dossier annulé ne propose plus sa commission
   assert.deepEqual(fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200 }).map((f) => f.id), ["n-2"]);
   assert.match(VUE, /recherche\.onkeydown = \(e\) => \{/);
   assert.match(VUE, /await Promise\.all\(parts\.map\(\(p\) => p\.finir\(\)\)\)/);
-  assert.match(VUE, /disabled: \(f\.deja > 0 && f\.reste === 0\)/);
+  // Une fiche épuisée ne s'enregistre pas ; seule une commission se choisit encore, pour la corriger (cas des 25 THB).
+  assert.match(VUE, /const epuisee = \(f\) => f\.deja > 0 && f\.reste === 0;/);
+  assert.match(VUE, /if \(parts\.some\(\(p\) => p\.epuisee\(\)\)\) return toast\(/);
 });
 
 test("l'écran exige la fiche d'une commission, d'un net ou d'un paiement avant l'envoi", () => {
@@ -175,7 +177,7 @@ test("devises (défaut du 02.12.2026) : une fiche d'une autre devise que le comp
   const l = fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200, devise: "THB", deviseDe });
   assert.ok(!l.some((f) => f.id === "n-3"), "commission en CHF cachée sur un compte THB");
   assert.ok(fichesCandidates(b, { cible: "commission", entites: entitesOrganisation(b, "o-1"), montant: 200, devise: "THB", deviseDe, autresDevises: true }).find((f) => f.id === "n-3").autreDevise);
-  assert.match(VUE, /disabled: \(f\.deja > 0 && f\.reste === 0\) \|\| f\.autreDevise/);
+  assert.match(VUE, /disabled: \(epuisee\(f\) && !\([^\n]*peutCorriger\(f\.entite_id\)\)\) \|\| f\.autreDevise/);
   assert.match(VUE, /formatMontant\(f\.montant, f\.devise \|\| devise\(\)\)/);
 });
 

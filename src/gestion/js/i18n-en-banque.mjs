@@ -201,7 +201,7 @@ export const EN_BANQUE = {
   "Mois complet": "Full month",
   "Codes d'opération": "Transaction codes",
   "Droit « {droit} » manquant": "Missing right “{droit}”",
-  "Les parts validées dépassent le montant du mouvement": "The approved parts exceed the transaction amount",
+  "Les parts validées dépassent le montant du mouvement": "These amounts exceed the transaction",
   "Catégorie inconnue": "Unknown category",
   "Mouvement introuvable": "Transaction not found",
   "Relevé annulé ou remplacé": "Statement cancelled or replaced",
@@ -385,4 +385,6 @@ export const EN_BANQUE = {
   "Tout est expliqué": "Everything is explained",
   "Cette commission vient de changer ailleurs : rechargez l'écran et recommencez.": "This commission was just changed elsewhere: reload the screen and try again.",
   "Choisissez la fiche de ce remboursement, ou dites dans le libellé de quoi il s'agit.": "Choose the record for this refund, or say in the label what it is.",
+  "Cette commission ({montant}) est déjà rapprochée en entier. Si ce virement la complète, elle était notée trop bas.": "This commission ({montant}) is already fully matched. If this transfer completes it, it was recorded too low.",
+  "Cette fiche est déjà rapprochée en entier : corrigez d'abord son montant, sous la liste.": "This record is already fully matched: correct its amount first, below the list.",
 };

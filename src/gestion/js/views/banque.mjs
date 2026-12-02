@@ -186,8 +186,14 @@ export async function vueBanque() {
   async function agir(travail, succes) {
     if (ecran.occupe) return;
     ecran.occupe = true;
+    // Où reprendre le clavier après le geste : le panneau s'il est ouvert, sinon la ligne au même rang (la ligne validée quitte « À traiter »).
+    const lignes = [...racine.querySelectorAll(".banque-ligne")];
+    const rang = lignes.findIndex((l) => l.contains(document.activeElement));
+    const dansPanneau = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest(".banque-panneau"));
+    let fait = false;
     try {
       const r = await travail();
+      fait = true;
       if (succes) toast(typeof succes === "function" ? succes(r) : succes);
       await charger();
     } catch (err) {
@@ -196,7 +202,12 @@ export async function vueBanque() {
       toast(tr(refusLisible(err.message || String(err))), true);
     } finally {
       ecran.occupe = false;
-      rendre();
+      // Un geste refusé n'a rien changé : l'écran n'est pas redessiné, la saisie en cours reste.
+      if (fait) {
+        rendre();
+        if (dansPanneau) racine.querySelector(".banque-panneau")?.focus();
+        else if (rang >= 0) [...racine.querySelectorAll(".banque-ligne")][Math.min(rang, racine.querySelectorAll(".banque-ligne").length - 1)]?.focus();
+      }
     }
   }
 
@@ -288,7 +299,7 @@ export async function vueBanque() {
   // ---- Mouvements ------------------------------------------------------------------------------------------------------------
   // Refonte du 02.12.2026 : une ligne par mouvement, groupée par jour, qui dit d'un coup d'œil ce qu'est le mouvement (nature), s'il est
   // justifié par un document, son montant et son état. Un clic ou Entrée ouvre le panneau du mouvement (expliquer, justifier, historique).
-  // Clavier : j et k (ou flèches) pour se déplacer, Entrée pour ouvrir, x pour cocher la proposition, v pour la valider, / pour chercher,
+  // Clavier : j et k (ou flèches) pour se déplacer, Entrée pour ouvrir, x pour cocher la proposition, v pour la valider,
   // Échap pour fermer le panneau.
   function ongletMouvements() {
     const parMvt = propositionsParMouvement(ecran.d.rapprochements);
@@ -310,7 +321,7 @@ export async function vueBanque() {
       ],
       onchange: (v) => ((ecran.filtre = v), rendre()),
     });
-    const recherche = h("input", { type: "search", class: "banque-recherche", placeholder: tr("Chercher un montant, un compte, un nom"), "aria-label": tr("Chercher dans les mouvements"), "aria-keyshortcuts": "/", value: ecran.recherche, oninput: (e) => ((ecran.recherche = e.target.value), rendreListe()) });
+    const recherche = h("input", { type: "search", class: "banque-recherche", placeholder: tr("Chercher un montant, un compte, un nom"), "aria-label": tr("Chercher dans les mouvements"), value: ecran.recherche, oninput: (e) => ((ecran.recherche = e.target.value), rendreListe()) });
     const zone = h("div", { class: "banque-liste", role: "list", "aria-label": tr("Mouvements du relevé") });
     // La barre de lot suit la liste affichée, recherche comprise : un geste en lot ne prend jamais une ligne que la recherche cache.
     const zoneLot = h("div");
@@ -435,7 +446,8 @@ export async function vueBanque() {
     if (!ecran.d || !ecran.d.imp || ecran.onglet !== "mouvements") return;
     const lignes = [...racine.querySelectorAll(".banque-ligne")];
     const ici_ = cible.closest ? cible.closest(".banque-ligne") : null;
-    const i = ici_ ? lignes.indexOf(ici_) : -1;
+    // Depuis le panneau, on repart du mouvement ouvert.
+    const i = ici_ ? lignes.indexOf(ici_) : lignes.findIndex((l) => l.dataset.id === ecran.ouvert);
     const aller = (k) => {
       const l = lignes[Math.max(0, Math.min(lignes.length - 1, k))];
       if (!l) return;
@@ -444,7 +456,6 @@ export async function vueBanque() {
     };
     if (e.key === "j" || e.key === "ArrowDown") return (e.preventDefault(), aller(i + 1));
     if (e.key === "k" || e.key === "ArrowUp") return (e.preventDefault(), aller(i < 0 ? 0 : i - 1));
-    if (e.key === "/") return (e.preventDefault(), racine.querySelector(".banque-recherche")?.focus());
     if (e.key === "Escape" && ecran.ouvert) return (e.preventDefault(), fermerPanneau());
     if (!ici_ || !ecrit) return;
     const m = ecran.d.mouvements.find((x) => x.id === ici_.dataset.id);
@@ -511,13 +522,16 @@ export async function vueBanque() {
   // Bureau large : à droite de la liste, il reste ouvert d'un mouvement à l'autre (j et k). Écran étroit : feuille plein écran.
   const large = () => window.matchMedia("(min-width: 1100px)").matches;
   let fermerFeuille = null;
+  // Le contenu de la feuille du téléphone, redessiné avec l'écran : après une validation, elle ne propose plus ce qui est fait.
+  let feuille = null;
   function ouvrir(id, { garderFocus = false } = {}) {
     ecran.ouvert = id;
     if (!large()) {
       if (fermerFeuille) fermerFeuille();
       const m = ecran.d.mouvements.find((x) => x.id === id);
       if (!m) return;
-      fermerFeuille = modal(titrePanneau(m), contenuPanneau(m), { large: true, ferme: () => ((fermerFeuille = null), (ecran.ouvert = null)) });
+      feuille = h("div", null, contenuPanneau(m));
+      fermerFeuille = modal(titrePanneau(m), feuille, { large: true, ferme: () => ((fermerFeuille = null), (feuille = null), (ecran.ouvert = null)) });
       return;
     }
     rendre();
@@ -691,6 +705,9 @@ export async function vueBanque() {
       const noeud = h("div", { class: "banque-fiche-choix" }, recherche, liste, ligneDevises, correction);
       let jeton = 0;
       let fiches = [];
+      // Déjà rapprochée pour tout son montant. Une commission dans ce cas se choisit quand même, pour la corriger (complément reçu : elle était
+      // notée trop bas) ; rien ne s'enregistre dessus tant qu'elle ne l'est pas.
+      const epuisee = (f) => f.deja > 0 && f.reste === 0;
       async function dessiner() {
         const genre = NATURES[part.type.value].fiche;
         const moi = ++jeton;
@@ -725,7 +742,7 @@ export async function vueBanque() {
           liste.replaceChildren(h("p", { class: "aide" }, recherche.value ? tr("Aucune fiche ne correspond à cette recherche.") : genre === "paiement" ? tr("Aucun paiement de client enregistré autour de cette date. Enregistrez-le dans le dossier, puis revenez ici.") : tr("Aucun service avec un montant attendu. Notez-le dans le dossier, puis revenez ici.")));
           return;
         }
-        liste.replaceChildren(...fiches.map((f) => h("label", { class: "case banque-fiche", "data-epuisee": f.deja > 0 && f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, disabled: (f.deja > 0 && f.reste === 0) || f.autreDevise, onchange: () => {
+        liste.replaceChildren(...fiches.map((f) => h("label", { class: "case banque-fiche", "data-epuisee": f.deja > 0 && f.reste === 0 ? "" : null }, h("input", { type: "radio", name: nomGroupe, value: f.id, checked: part.fiche === f.id, disabled: (epuisee(f) && !(NATURES[part.type.value].fiche === "commission" && peutCorriger(f.entite_id))) || f.autreDevise, onchange: () => {
           part.fiche = f.id;
           part.ficheTexte = f.titre;
           const genre = NATURES[part.type.value].fiche;
@@ -763,7 +780,7 @@ export async function vueBanque() {
           montant.focus();
         };
         correction.replaceChildren(h("p", { class: "banque-correction-ligne" },
-          f.manquante ? tr("Aucune commission n'est notée sur ce service.") : tr("Commission notée sur ce service : {montant}.", { montant: argent(f.montant) }),
+          f.manquante ? tr("Aucune commission n'est notée sur ce service.") : epuisee(f) ? tr("Cette commission ({montant}) est déjà rapprochée en entier. Si ce virement la complète, elle était notée trop bas.", { montant: argent(f.montant) }) : tr("Commission notée sur ce service : {montant}.", { montant: argent(f.montant) }),
           h("button", { type: "button", class: "lien", onclick: ouvrirForm }, f.manquante ? tr("La noter") : tr("Elle est fausse : la corriger"))));
       }
       let attente = null;
@@ -781,6 +798,7 @@ export async function vueBanque() {
         attente = null;
         await dessiner();
       };
+      part.epuisee = () => fiches.some((x) => x.id === part.fiche && epuisee(x));
       part.manquante = () => NATURES[part.type.value].fiche === "commission" && !!(fiches.find((x) => x.id === part.fiche) || {}).manquante;
       return { noeud, dessiner, finir, chercher: (texte) => (recherche.value = texte) };
     }
@@ -832,6 +850,7 @@ export async function vueBanque() {
         if (parts.some((p) => p.manquante && p.manquante())) return toast(tr("Notez d'abord la commission de ce service, sous la liste."), true);
         // La base exige la fiche d'un paiement, d'une commission ou d'un net ; un remboursement peut s'en passer (service ou remboursement
         // jamais saisi dans Gestion), avec un libellé qui dit lequel.
+        if (parts.some((p) => p.epuisee())) return toast(tr("Cette fiche est déjà rapprochée en entier : corrigez d'abord son montant, sous la liste."), true);
         const libre = (p) => NATURES[p.type.value].cible.startsWith("rembourse_");
         const sansFiche = parts.find((p) => NATURES[p.type.value].fiche && !p.fiche && !(libre(p) && p.libelle.value.trim()));
         if (sansFiche) return toast(libre(sansFiche) ? tr("Choisissez la fiche de ce remboursement, ou dites dans le libellé de quoi il s'agit.") : tr(MANQUE_FICHE[NATURES[sansFiche.type.value].cible]), true);
@@ -1210,6 +1229,11 @@ export async function vueBanque() {
       corps.append(equation(), barre, vuePanneau ? h("div", { class: "banque-espace avec-panneau" }, panneau_, vuePanneau) : panneau_);
     }
     racine.replaceChildren(entete(), corps);
+    if (feuille) {
+      const m = ecran.d && (ecran.d.mouvements || []).find((x) => x.id === ecran.ouvert);
+      if (m) feuille.replaceChildren(contenuPanneau(m));
+      else fermerFeuille();
+    }
   }
 
   try {
