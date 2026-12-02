@@ -5,8 +5,9 @@
 import { tr } from "./i18n.mjs";
 import { lireReleve, controlerReleve, empreinteMouvement, bloquants, masquerCompte, resumeReleve, moisPrecedent } from "./banque-releve.mjs";
 import { grilleDemo } from "./banque-demo.mjs";
+import { phraseDemo } from "./banque-phrase-demo.mjs";
 
-export const TABLES_BANQUE = ["banque_comptes", "banque_imports", "banque_mouvements", "banque_rapprochements", "banque_questions", "banque_categories", "banque_depenses", "banque_contreparties"];
+export const TABLES_BANQUE = ["banque_comptes", "banque_imports", "banque_mouvements", "banque_rapprochements", "banque_questions", "banque_categories", "banque_depenses", "banque_contreparties", "banque_justificatifs"];
 
 export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisateur }) {
   const peut = (entiteId, code) => optionPrise() && droit(entiteId, code);
@@ -139,6 +140,23 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     // « annulee » : ce que la base marque dans la raison, pour qu'un relevé annulé garde ce qui était (masquage des salaires).
     for (const r of d().banque_rapprochements) if (ids.has(r.mouvement_id) && r.statut !== "refuse") Object.assign(r, { statut: "refuse", annulee: true });
     for (const q of d().banque_questions) if (q.import_id === i.id && q.statut === "ouverte") q.statut = "close";
+  };
+
+  // Les fiches qui relient un document de Gestion aux parts des mouvements du mois.
+  const contexteJustif = (ids) => {
+    const parts = d().banque_rapprochements.filter((r) => ids.has(r.mouvement_id) && r.statut === "valide" && r.cible_id);
+    const vise = new Set(parts.map((r) => r.cible_id));
+    const nets = (d().reservations_nets || []).filter((n) => vise.has(n.id));
+    const resa = new Set(nets.map((n) => n.reservation_id));
+    const paiements = (d().paiements || []).filter((p) => vise.has(p.id));
+    const dossiers = new Set(paiements.map((p) => p.dossier_id));
+    return {
+      nets,
+      paiements,
+      factures: (d().fiduciaire_factures || []).filter((f) => resa.has(f.reservation_id)),
+      documents: (d().documents || []).filter((x) => dossiers.has(x.dossier_id)).map(({ id, dossier_id, type, numero }) => ({ id, dossier_id, type, numero })),
+      fiches: (d().paie_fiches || []).filter((f) => ids.has(f.mouvement_bancaire_id)).map(({ id, numero, statut, mouvement_bancaire_id }) => ({ id, numero, statut, mouvement_bancaire_id })),
+    };
   };
 
   const RPC = {
@@ -293,7 +311,30 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
         questions: imp ? d().banque_questions.filter((q) => q.import_id === imp.id && !q.mouvements.some((id) => caches.has(id))) : [],
         depenses: d().banque_depenses.filter((x) => x.entite_id === compte.entite_id && x.date.slice(0, 7) === periode).map((x) => (depCachees.has(x.id) ? { ...x, masque: true, libelle: "", fournisseur: "", note: "", piece: null } : { ...x, masque: false })),
         categories: d().banque_categories.filter((c) => c.organisation_id === compte.organisation_id).sort((a, b) => a.ordre - b.ordre),
+        // Refonte du 02.12.2026 : les pièces déposées sur les mouvements du mois (jamais celles d'une ligne masquée) et ce qu'il faut
+        // pour relier seuls les documents de Gestion (factures de commission, factures des dossiers, fiches de salaire).
+        justificatifs: (d().banque_justificatifs || []).filter((j) => ids.has(j.mouvement_id) && !caches.has(j.mouvement_id) && !j.retire_le),
+        contexte: contexteJustif(ids),
       });
+    },
+    async banqueAjouterJustificatif({ mouvement_id, fichier }) {
+      const m = d().banque_mouvements.find((x) => x.id === mouvement_id);
+      if (!m) throw new Error(tr("Mouvement introuvable"));
+      exiger(m.entite_id, "banque.rapprocher");
+      exigerLigne(m.id);
+      if (fichier.size > 10 * 1024 * 1024) throw new Error(tr("Fichier trop gros : 10 Mo au plus."));
+      // En démo, le fichier reste dans le navigateur (lien local) ; en ligne, il part dans le stockage privé.
+      const j = { id: uid(), mouvement_id, entite_id: m.entite_id, nom: String(fichier.name || "piece").slice(0, 120), type: fichier.type || "", taille: fichier.size || 0, chemin: `${m.entite_id}/mouvements/${m.id}/${uid()}`, ajoute_le: maintenant(), ajoute_par: utilisateur().user_id, retire_le: null };
+      d().banque_justificatifs = [...(d().banque_justificatifs || []), j];
+      sauve();
+      return structuredClone(j);
+    },
+    async banqueRetirerJustificatif(id) {
+      const j = (d().banque_justificatifs || []).find((x) => x.id === id);
+      if (!j) return;
+      exiger(j.entite_id, "banque.rapprocher");
+      j.retire_le = maintenant();
+      sauve();
     },
     async banqueRpc(nom, args) {
       if (!RPC[nom]) throw new Error("rpc");
@@ -313,6 +354,12 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
         compte.mot_de_passe_pose_le = corps.mot_de_passe === null ? null : maintenant();
         sauve();
         return { statut: 200, corps: { ok: true, pose: corps.mot_de_passe !== null } };
+      }
+      if (corps.action === "traduire") {
+        // En démo, des règles simples tiennent lieu de l'IA : la proposition rendue n'écrit rien, la personne la valide.
+        const m = d().banque_mouvements.find((x) => x.id === corps.mouvement_id && x.compte_id === compte.id);
+        if (!m) return { statut: 404, corps: { erreur: "mouvement_introuvable" } };
+        return { statut: 200, corps: { ok: true, proposition: phraseDemo(String(corps.texte || "").slice(0, 600), m, d()) } };
       }
       if (corps.action === "rapprocher") {
         const imp = d().banque_imports.find((i) => i.id === corps.import_id);
