@@ -162,20 +162,30 @@ await db.query("delete from partenaires where id = $1", [jade]);
 ok((await un("select apporteur_id from dossiers where id = $1", [dS])).apporteur_id === null, "… et le dossier sans apporteur");
 
 // ---- Retour en arrière -----------------------------------------------------------------------------------------------------------
-await db.exec(lire("retour-68-contacts-apporteurs.sql"));
+// Règle d'exploitation (exploitation.md, « Retours arrière ») : un retour ne se joue jamais seul ; les retours se jouent dans l'ordre inverse
+// des numéros, du plus récent appliqué jusqu'à celui visé. retour-68 vient après retour-134 et retour-110, qui lisent type_contact.
+// Le contrôle de tous les retours dans cet ordre est verif-retours.mjs.
+const classer = async (base) => {
+  try {
+    await base.query("update whatsapp_conversations set reponses = 'jamais' where id = $1", [c1]);
+    return (await base.query("select reponses from whatsapp_conversations where id = $1", [c1])).rows[0].reponses;
+  } catch (e) { return `erreur : ${e.message}`; }
+};
+// retour-68 seul, sur une copie de la base : ce que la règle interdit, et pourquoi.
+{
+  const seul = new PGlite({ loadDataDir: await db.dumpDataDir() });
+  await seul.exec(lire("retour-68-contacts-apporteurs.sql"));
+  const r = await classer(seul);
+  ok(/record "old" has no field "type_contact"/.test(r), `retour-68 seul (interdit par la règle) : il passe, puis la boîte ne range plus aucune conversation, le déclencheur de la 110 lit la colonne retirée (${r})`);
+  await seul.close();
+}
+for (const f of ["retour-134-whatsapp-nuit-nouveaux.sql", "retour-110-whatsapp-type-contact.sql", "retour-68-contacts-apporteurs.sql"]) await db.exec(lire(f));
 const colonnes = (await db.query("select table_name || '.' || column_name c from information_schema.columns where (table_name, column_name) in (('dossiers', 'apporteur_id'), ('whatsapp_conversations', 'type_contact'), ('whatsapp_conversations', 'partenaire_id'))")).rows;
-ok(colonnes.length === 0, "le retour en arrière retire les trois colonnes");
-// DÉFAUT OUVERT (c), relevé le 02.12.2026 : avec la migration 110 en place, retour-68 retire type_contact sans refuser, et le déclencheur
-// whatsapp_type_source de la 110 casse alors toute mise à jour d'une conversation (« record "old" has no field "type_contact" »).
-// Ni le produit ni l'attendu ne sont changés ici : le point reste rouge tant que le défaut n'est pas tranché.
-let apresRetour;
-try {
-  await db.query("update whatsapp_conversations set reponses = 'jamais' where id = $1", [c1]);
-  apresRetour = (await un("select reponses from whatsapp_conversations where id = $1", [c1])).reponses;
-} catch (e) { apresRetour = `erreur : ${e.message}`; }
-ok(apresRetour === "auto", `le classement protégé de la migration 60 marche encore après le retour (${apresRetour})`);
-await db.exec(lire("migration-68-contacts-apporteurs.sql"));
-ok(true, "la migration 68 se rejoue après le retour en arrière");
+ok(colonnes.length === 0, "retour-68 après retour-134 et retour-110 : les trois colonnes sont retirées");
+const apresRetour = await classer(db);
+ok(apresRetour === "auto", `retour-68 après retour-134 et retour-110 : la boîte range encore, le classement protégé de la migration 60 marche (${apresRetour})`);
+for (const f of ["migration-68-contacts-apporteurs.sql", "migration-110-whatsapp-type-contact.sql", "migration-134-whatsapp-nuit-nouveaux.sql"]) await db.exec(lire(f));
+ok(true, "les migrations 68, 110 et 134 se rejouent après les retours");
 
 console.log(echecs ? `${echecs} échec(s)` : "tout est ok");
 process.exit(echecs ? 1 : 0);
