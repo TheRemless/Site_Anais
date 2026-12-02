@@ -5,9 +5,14 @@
 import { tr } from "./i18n.mjs";
 import { lireReleve, controlerReleve, empreinteMouvement, bloquants, masquerCompte, resumeReleve, moisPrecedent } from "./banque-releve.mjs";
 import { grilleDemo } from "./banque-demo.mjs";
+import { phraseDemo } from "./banque-phrase-demo.mjs";
 import { attenduFiche } from "./banque-fiches.mjs";
 
-export const TABLES_BANQUE = ["banque_comptes", "banque_imports", "banque_mouvements", "banque_rapprochements", "banque_questions", "banque_categories", "banque_depenses", "banque_contreparties"];
+// La démo est publique : elle montre ce que l'outil fait en ligne. Les gestes pas encore en production (pièce par mouvement, phrase traduite,
+// dossier du mois) ne paraissent qu'avec « maquette=1 » dans l'adresse.
+const MAQUETTE = typeof location !== "undefined" && /[?&]maquette=1/.test(location.search || "");
+
+export const TABLES_BANQUE = ["banque_comptes", "banque_imports", "banque_mouvements", "banque_rapprochements", "banque_questions", "banque_categories", "banque_depenses", "banque_contreparties", "banque_justificatifs"];
 
 export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisateur }) {
   const peut = (entiteId, code) => optionPrise() && droit(entiteId, code);
@@ -76,15 +81,25 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
   const validerLigne = (r) => {
     const m = d().banque_mouvements.find((x) => x.id === r.mouvement_id);
     // Le sens et le plafond d'une fiche, comme banque_valider_ligne (migration 206) : coalesce(reçu, prévu) pour une commission ou un net.
-    if ((["paiement", "commission", "apport"].includes(r.cible) && m.montant < 0) || (["net", "depense", "salaire"].includes(r.cible) && m.montant > 0)) throw new Error(tr("Cette sorte de rapprochement ne va pas dans le sens du mouvement"));
+    if ((["paiement", "commission", "apport", "rembourse_recu", "pret_recu"].includes(r.cible) && m.montant < 0) || (["net", "depense", "salaire", "rembourse_client", "retrait", "pret_rembourse"].includes(r.cible) && m.montant > 0)) throw new Error(tr("Cette sorte de rapprochement ne va pas dans le sens du mouvement"));
+    if (["rembourse_client", "rembourse_recu"].includes(r.cible) && r.cible_id) {
+      // Comme la migration 216 : un remboursement client vise un remboursement noté (montant négatif) et ne le dépasse pas ; un
+      // remboursement reçu d'un partenaire vise un service, sans plafond.
+      const fiche = r.cible === "rembourse_client" ? (d().paiements || []).find((x) => x.id === r.cible_id) : (d().reservations_nets || []).find((x) => x.id === r.cible_id);
+      if (!fiche) throw new Error(tr(r.cible === "rembourse_client" ? "Paiement introuvable" : "Service introuvable"));
+      if (r.cible === "rembourse_client") {
+        if (Number(fiche.montant) >= 0) throw new Error(tr("Un remboursement client vise un remboursement noté dans le dossier"));
+        const deja = d().banque_rapprochements.filter((x) => x.cible === r.cible && x.cible_id === r.cible_id && x.statut === "valide" && x.id !== r.id).reduce((t, x) => t + c2(x.montant), 0);
+        if (deja + c2(r.montant) > Math.abs(c2(fiche.montant))) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
+      }
+      r.cible_entite_id = fiche.entite_id;
+    }
     if (["paiement", "commission", "net"].includes(r.cible) && r.cible_id) {
       const val = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
       const n = r.cible === "paiement" ? null : (d().reservations_nets || []).find((x) => x.id === r.cible_id);
       const pai = r.cible === "paiement" ? (d().paiements || []).find((x) => x.id === r.cible_id) : null;
       const total = r.cible === "paiement" ? val((pai || {}).montant) : attenduFiche(r.cible, n);
       const deja = d().banque_rapprochements.filter((x) => x.cible === r.cible && x.cible_id === r.cible_id && x.statut === "valide" && x.id !== r.id).reduce((t, x) => t + c2(x.montant), 0);
-      if (total !== null && !deja && c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Ce montant dépasse celui de la fiche"));
-      if (total !== null && deja + c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
       const e = r.cible === "paiement" ? ((d().paiements || []).find((x) => x.id === r.cible_id) || {}).entite_id : (n || {}).entite_id;
       // La devise, comme la base (migration 217) : celle du document du dossier pour un paiement, sinon celle de l'entreprise.
       const docs = pai ? (d().documents || []).filter((x) => x.dossier_id === pai.dossier_id) : [];
@@ -92,6 +107,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const fiche = String((doc && (doc.contenu || {}).devise) || ((d().reglages || {})[e] || {}).devise || "").toUpperCase();
       const duCompte = String((d().banque_comptes.find((c) => c.id === m.compte_id) || {}).devise || "").toUpperCase();
       if (fiche && duCompte && fiche !== duCompte) throw new Error(tr("Cette fiche est dans une autre devise que le compte"));
+      if (total !== null && !deja && c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Ce montant dépasse celui de la fiche"));
+      if (total !== null && deja + c2(r.montant) > Math.abs(c2(total))) throw new Error(tr("Cette fiche est déjà rapprochée pour tout son montant"));
       if (e) r.cible_entite_id = e;
     }
     if (r.cible === "depense" && r.cible_id) {
@@ -108,6 +125,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       d().banque_depenses.push(dep);
       r.cible_id = dep.id;
     }
+    // Comme l'index banque_rapprochements_unique (migration 205), message brut compris : une fiche ne se lie qu'une fois au même mouvement.
+    if (r.cible_id && d().banque_rapprochements.some((x) => x.id !== r.id && x.mouvement_id === r.mouvement_id && x.cible === r.cible && x.cible_id === r.cible_id && x.statut === "valide")) throw new Error('duplicate key value violates unique constraint "banque_rapprochements_unique"');
     r.statut = "valide";
     r.decide_le = maintenant();
     r.decide_par = utilisateur().user_id;
@@ -148,6 +167,23 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     // « annulee » : ce que la base marque dans la raison, pour qu'un relevé annulé garde ce qui était (masquage des salaires).
     for (const r of d().banque_rapprochements) if (ids.has(r.mouvement_id) && r.statut !== "refuse") Object.assign(r, { statut: "refuse", annulee: true });
     for (const q of d().banque_questions) if (q.import_id === i.id && q.statut === "ouverte") q.statut = "close";
+  };
+
+  // Les fiches qui relient un document de Gestion aux parts des mouvements du mois.
+  const contexteJustif = (ids) => {
+    const parts = d().banque_rapprochements.filter((r) => ids.has(r.mouvement_id) && r.statut === "valide" && r.cible_id);
+    const vise = new Set(parts.map((r) => r.cible_id));
+    const nets = (d().reservations_nets || []).filter((n) => vise.has(n.id));
+    const resa = new Set(nets.map((n) => n.reservation_id));
+    const paiements = (d().paiements || []).filter((p) => vise.has(p.id));
+    const dossiers = new Set(paiements.map((p) => p.dossier_id));
+    return {
+      nets,
+      paiements,
+      factures: (d().fiduciaire_factures || []).filter((f) => resa.has(f.reservation_id)),
+      documents: (d().documents || []).filter((x) => dossiers.has(x.dossier_id)).map(({ id, dossier_id, type, numero }) => ({ id, dossier_id, type, numero })),
+      fiches: (d().paie_fiches || []).filter((f) => ids.has(f.mouvement_bancaire_id)).map(({ id, numero, statut, mouvement_bancaire_id }) => ({ id, numero, statut, mouvement_bancaire_id })),
+    };
   };
 
   const RPC = {
@@ -202,6 +238,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const m = d().banque_mouvements.find((x) => x.id === p_mouvement);
       exiger(m.entite_id, "banque.rapprocher");
       exigerLigne(m.id);
+      if (d().banque_rapprochements.some((r) => r.mouvement_id === m.id && r.statut === "valide")) throw new Error(tr("Mouvement déjà rapproché"));
       m.statut = "ignore";
       m.note = p_note || "";
       for (const r of d().banque_rapprochements) if (r.mouvement_id === m.id && r.statut === "propose") r.statut = "refuse";
@@ -284,7 +321,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     async banqueComptes() {
       return structuredClone(d().banque_comptes.filter((c) => peut(c.entite_id, "banque.voir")));
     },
-    async banqueMois(compteId, periode) {
+    async banqueMois(compteId, periode, garde = null) {
       const compte = d().banque_comptes.find((c) => c.id === compteId);
       if (!compte || !peut(compte.entite_id, "banque.voir")) return { imports: [], imp: null, mouvements: [], rapprochements: [], questions: [], depenses: [], categories: [] };
       const imports = d().banque_imports.filter((i) => i.compte_id === compteId).sort((a, b) => b.periode.localeCompare(a.periode));
@@ -302,13 +339,61 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
         questions: imp ? d().banque_questions.filter((q) => q.import_id === imp.id && !q.mouvements.some((id) => caches.has(id))) : [],
         depenses: d().banque_depenses.filter((x) => x.entite_id === compte.entite_id && x.date.slice(0, 7) === periode).map((x) => (depCachees.has(x.id) ? { ...x, masque: true, libelle: "", fournisseur: "", note: "", piece: null } : { ...x, masque: false })),
         categories: d().banque_categories.filter((c) => c.organisation_id === compte.organisation_id).sort((a, b) => a.ordre - b.ordre),
+        // Refonte du 02.12.2026 : les pièces déposées sur les mouvements du mois (jamais celles d'une ligne masquée) et ce qu'il faut
+        // pour relier seuls les documents de Gestion (factures de commission, factures des dossiers, fiches de salaire).
+        autresParts: !imp ? null : garde || d().banque_rapprochements.filter((r) => !ids.has(r.mouvement_id) && r.statut === "valide" && r.cible_id && !cachee(r)).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut, mouvement: (({ id: i, date, montant: mt }) => ({ id: i, date, montant: mt }))(d().banque_mouvements.find((m) => m.id === mouvement_id) || {}) })),
+        paiementsVises: (d().paiements || []).filter((p) => d().banque_rapprochements.some((r) => r.statut === "propose" && r.cible_id === p.id && ids.has(r.mouvement_id))).map(({ id, entite_id, dossier_id, montant, date }) => ({ id, entite_id, dossier_id, montant, date })),
+        capacites: { justificatifs: MAQUETTE, phrase: MAQUETTE },
+        justificatifs: (d().banque_justificatifs || []).filter((j) => ids.has(j.mouvement_id) && !caches.has(j.mouvement_id) && !j.retire_le),
+        contexte: contexteJustif(ids),
       });
+    },
+    async banqueAjouterJustificatif({ mouvement_id, fichier }) {
+      const m = d().banque_mouvements.find((x) => x.id === mouvement_id);
+      if (!m) throw new Error(tr("Mouvement introuvable"));
+      exiger(m.entite_id, "banque.rapprocher");
+      exigerLigne(m.id);
+      if (fichier.size > 10 * 1024 * 1024) throw new Error(tr("Fichier trop gros : 10 Mo au plus."));
+      // En démo, le fichier reste dans le navigateur (lien local) ; en ligne, il part dans le stockage privé.
+      const j = { id: uid(), mouvement_id, entite_id: m.entite_id, nom: String(fichier.name || "piece").slice(0, 120), type: fichier.type || "", taille: fichier.size || 0, chemin: `${m.entite_id}/mouvements/${m.id}/${uid()}`, ajoute_le: maintenant(), ajoute_par: utilisateur().user_id, retire_le: null };
+      d().banque_justificatifs = [...(d().banque_justificatifs || []), j];
+      sauve();
+      return structuredClone(j);
+    },
+    async banqueRetirerJustificatif(id) {
+      const j = (d().banque_justificatifs || []).find((x) => x.id === id);
+      if (!j) return;
+      exiger(j.entite_id, "banque.rapprocher");
+      j.retire_le = maintenant();
+      sauve();
+    },
+    async modifierNetSi(id, patch, lu) {
+      const n = (d().reservations_nets || []).find((x) => x.id === id);
+      const r = n && (d().reservations || []).find((x) => x.id === n.reservation_id);
+      const val = (x) => (x === null || x === undefined || x === "" ? null : x);
+      if (!n || !r) throw new Error(tr("Service introuvable"));
+      for (const droitVoulu of ["partenaires.nets", "dossiers.ecrire"]) if (!droit(r.entite_id, droitVoulu)) throw new Error(tr("Droit « {droit} » manquant", { droit: droitVoulu }));
+      if (["commission_prevue", "commission_recue"].some((k) => (val(n[k]) === null ? null : c2(n[k])) !== (val(lu[k]) === null ? null : c2(lu[k]))) || val(n.commission_recue_le) !== val(lu.commission_recue_le)) throw Object.assign(new Error("corriger_commission:change"), { conflit: true });
+      return this.modifier("reservations_nets", id, patch);
     },
     async banqueRpc(nom, args) {
       if (!RPC[nom]) throw new Error("rpc");
-      const r = RPC[nom](args);
-      sauve();
-      return r;
+      // Comme une transaction de la base : un refus au milieu d'un lot n'en laisse rien.
+      const avant = TABLES_BANQUE.filter((t) => d()[t]).map((t) => [t, d()[t].map((ligne) => [ligne, structuredClone(ligne)])]);
+      try {
+        const r = RPC[nom](args);
+        sauve();
+        return r;
+      } catch (e) {
+        for (const [t, lignes] of avant) {
+          for (const [ligne, copie] of lignes) {
+            for (const k of Object.keys(ligne)) if (!(k in copie)) delete ligne[k];
+            Object.assign(ligne, copie);
+          }
+          d()[t].splice(0, d()[t].length, ...lignes.map(([ligne]) => ligne));
+        }
+        throw e;
+      }
     },
     async banqueFonction(corps) {
       const compte = d().banque_comptes.find((c) => c.id === corps.compte_id);
@@ -322,6 +407,12 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
         compte.mot_de_passe_pose_le = corps.mot_de_passe === null ? null : maintenant();
         sauve();
         return { statut: 200, corps: { ok: true, pose: corps.mot_de_passe !== null } };
+      }
+      if (corps.action === "traduire") {
+        // En démo, des règles simples tiennent lieu de l'IA : la proposition rendue n'écrit rien, la personne la valide.
+        const m = d().banque_mouvements.find((x) => x.id === corps.mouvement_id && x.compte_id === compte.id);
+        if (!m) return { statut: 404, corps: { erreur: "mouvement_introuvable" } };
+        return { statut: 200, corps: { ok: true, proposition: phraseDemo(String(corps.texte || "").slice(0, 600), m, d()) } };
       }
       if (corps.action === "rapprocher") {
         const imp = d().banque_imports.find((i) => i.id === corps.import_id);
