@@ -234,7 +234,9 @@ begin
   alter table whatsapp_conversations disable trigger whatsapp_type_source;
   loop
     update whatsapp_conversations set type_source = 'equipe'
-    where id in (select id from whatsapp_conversations where type_source = ancienne limit 5000);
+    -- R400-14 : seulement les lignes dont le type est posé. Une conversation dont l'équipe a retiré le type garde l'ancienne valeur, que
+    -- l'écran encore en ligne (avant le déploiement du nouvel écran) lit comme « posé par l'équipe » ; la 235 la renomme.
+    where id in (select id from whatsapp_conversations where type_source = ancienne and type_contact is not null limit 5000);
     get diagnostics n = row_count;
     exit when n = 0;
   end loop;

@@ -255,6 +255,14 @@ ok(duree < 60_000, `234 sur 100 000 propositions et 100 000 conversations : ${du
 const ecart = (await gros.query("select count(*)::int n from whatsapp_propositions p left join entites e on e.id = p.entreprise_proposee_id where (p.entreprise_proposee is null) <> (p.entreprise_proposee_id is null) or (p.entreprise_proposee is not null and (e.slug is distinct from p.entreprise_proposee or e.organisation_id <> $1))", [Z])).rows[0].n;
 ok(ecart === 0, "reprise ligne par ligne : chaque slug a sa référence d'entreprise, de la même organisation, et seulement lui");
 ok((await gros.query("select count(*)::int n from whatsapp_conversations where type_source = 'nani'")).rows[0].n === 0, "type_source : toutes les lignes renommées « equipe »");
+// R400-14 : une conversation dont le type a été retiré garde l'ancienne valeur (lue par l'écran encore en ligne), renommée par la 235.
+const sansType = await base(["migration-234-"]);
+await sansType.exec("alter table whatsapp_conversations disable trigger user");
+await sansType.query("insert into whatsapp_conversations (organisation_id, telephone, type_contact, type_source) values ($1, '+447700911111', null, 'nani'), ($1, '+447700911112', 'client', 'nani')", [Z]);
+await sansType.exec("alter table whatsapp_conversations enable trigger user");
+await sansType.exec(lire("migration-234-whatsapp-sans-slug.sql"));
+const rs = (await sansType.query("select telephone, type_source from whatsapp_conversations where telephone in ('+447700911111', '+447700911112') order by telephone")).rows.map((x) => x.type_source);
+ok(JSON.stringify(rs) === JSON.stringify(["nani", "equipe"]), `R400-14 : type retiré : valeur d'avant gardée ; type posé : « equipe » (${rs.join(", ")})`);
 await gros.query("insert into whatsapp_propositions (conversation_id, statut, entreprise_proposee) values ($1, 'a_faire', 'taxi')", [conv]);
 ok((await gros.query("select e.slug from whatsapp_propositions p join entites e on e.id = p.entreprise_proposee_id order by p.cree_le desc limit 1")).rows[0].slug === "taxi", "l'ancien code écrit le slug : la référence suit");
 const refus = await gros.query("insert into whatsapp_propositions (conversation_id, statut, entreprise_proposee) values ($1, 'a_faire', 'ztp')", [conv]).then(() => false, () => true);
