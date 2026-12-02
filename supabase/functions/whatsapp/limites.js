@@ -1,6 +1,6 @@
 // Réponses WhatsApp préparées en 24 heures : par conversation, et par organisation (R431-09). Avant, le second compte prenait toutes les
 // agences ensemble : une agence très active fermait « Préparer une réponse » et le tri chez les autres.
-// La limite d'une organisation se règle par l'éditeur (quotas_organisation.wa_reponses_jour, migration NNN) ; vide, ou avant la migration :
+// La limite d'une organisation se règle par l'éditeur (quotas_organisation.wa_reponses_jour, migration 254) ; vide, ou avant la migration :
 // LIMITE_BOITE_JOUR. Une lecture impossible ferme, jamais l'inverse.
 import { limiteRetenue, lireQuota } from "../_socle/quota.js";
 import { LIMITE_BOITE_JOUR, LIMITE_CONVERSATION_JOUR } from "./proposer.js";

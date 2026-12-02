@@ -1,6 +1,6 @@
--- Gestion : migration NNN, réponses WhatsApp préparées par jour, par organisation.
--- Retour en arrière : retour-NNN-wa-reponses-jour.sql. Idempotente : la rejouer ne change rien. Après la 231 (la rejouer après celle-ci
--- remettrait ses définitions : rejouer alors la NNN).
+-- Gestion : migration 254, réponses WhatsApp préparées par jour, par organisation.
+-- Retour en arrière : retour-254-wa-reponses-jour.sql. Idempotente : la rejouer ne change rien. Après la 231 (la rejouer après celle-ci
+-- remettrait ses définitions : rejouer alors la 254).
 --
 --   * quotas_organisation.wa_reponses_jour : le nombre de réponses préparées en 24 heures. Vide : 80, la valeur du code, donc rien ne change
 --     pour Zwald ;
@@ -12,7 +12,7 @@ begin;
 do $$
 begin
   if to_regclass('public.quotas_organisation') is null or to_regprocedure('public.regler_quota_organisation(uuid,jsonb)') is null then
-    raise exception 'migration NNN : jouer d''abord la migration 231';
+    raise exception 'migration 254 : jouer d''abord la migration 231';
   end if;
 end
 $$;

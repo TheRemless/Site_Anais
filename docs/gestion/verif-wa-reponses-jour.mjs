@@ -1,42 +1,29 @@
-// Vérifie la migration NNN (réponses WhatsApp par jour et par organisation) sur un Postgres en mémoire : schema.sql, toutes les migrations.
+// Vérifie la migration 254 (réponses WhatsApp par jour et par organisation) sur un Postgres en mémoire : schema.sql, toutes les migrations
+// du dépôt par le chargeur partagé, celles d'après la 254 comprises.
 // Réglage par l'éditeur seul, étanche entre organisations, lu par les fonctions edge et par l'écran, bornes, journal, valeurs d'avant
 // intactes, retour arrière joué deux fois puis migration rejouée. Organisations et comptes inventés.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-wa-reponses-jour.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { HARNAIS_SUPABASE, autour, empreinte, migrations } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const fichiers = fs.readdirSync(W);
-const M = fichiers.find((f) => /^migration-\d+-wa-reponses-jour\.sql$/.test(f));
-const R = M.replace("migration-", "retour-");
+const M = "migration-254-wa-reponses-jour.sql";
+const R = "retour-254-wa-reponses-jour.sql";
+const { avant: AVANT, apres: APRES } = autour(migrations(W), M);
 const db = new PGlite();
-await db.exec(`
-create role anon; create role authenticated; create role service_role bypassrls;
-create schema auth;
-create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now(), raw_user_meta_data jsonb, raw_app_meta_data jsonb, last_sign_in_at timestamptz);
-create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-create schema storage;
-create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
-alter table storage.objects enable row level security;
-create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
-grant usage on schema public, auth, storage to authenticated, anon, service_role;
-grant all on all tables in schema storage to authenticated;
-grant execute on function auth.uid() to authenticated, anon, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant execute on functions to anon, authenticated;`);
+await db.exec(HARNAIS_SUPABASE);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fichiers.filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n) && n !== M).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(lire(f));
+for (const f of AVANT) await db.exec(lire(f));
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const A = (await un("select organisation_editrice() id")).id;
 const B = (await un("insert into organisations (nom) values ('Agence Essai') returning id")).id;
-const defs = async () => JSON.stringify((await db.query("select p.proname, pg_get_functiondef(p.oid) d, coalesce(p.proacl::text, '') a from pg_proc p where p.proname in ('quota_ia_lire', 'quota_ia_organisations', 'regler_quota_organisation') order by 1")).rows);
 const quotas = async () => JSON.stringify((await db.query("select organisation_id, ia_plafond_mois, ia_seuil_alerte_pct, agent_limite_jour, assistant_limite_jour, wa_plafond_mois, ameliorations_limite_jour from quotas_organisation order by 1")).rows);
-const [defs0, quotas0] = [await defs(), await quotas()];
+const schemaAvant = await empreinte(db);
+const quotas0 = await quotas();
 
 for (let i = 0; i < 2; i++) await db.exec(lire(M));
 ok((await quotas()) === quotas0, "les réglages d'avant ne bougent pas");
@@ -76,10 +63,14 @@ ok(vues.find((o) => o.organisation_id === B).wa_reponses_jour === 12, "l'écran 
 ok((await un("select apres from quotas_journal where organisation_id = $1 order by le, id limit 1", [B])).apres.wa_reponses_jour !== undefined, "le réglage est au journal");
 ok(!(await regler("authenticated", editeur, B, { wa_reponses_jour: null })).e && (await lu(B)).wa_reponses_jour === null, "vide : retour à la valeur du code");
 
+const schemaApres = await empreinte(db);
+const ecarts = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).sort();
+ok(ecarts(schemaAvant, schemaApres).length === 5, `la 254 ne touche que la colonne, sa contrainte et trois fonctions (${ecarts(schemaAvant, schemaApres).join(", ")})`);
 for (let i = 0; i < 2; i++) await db.exec(lire(R));
-ok((await defs()) === defs0, "retour arrière : définitions et droits d'avant, au caractère près");
-ok((await db.query("select 1 from information_schema.columns where table_name = 'quotas_organisation' and column_name = 'wa_reponses_jour'")).rows.length === 0, "retour arrière : la colonne est partie");
+ok(!ecarts(schemaAvant, await empreinte(db)).length, "retour joué deux fois : schéma et droits d'avant, à l'identique");
 await db.exec(lire(M));
-ok("wa_reponses_jour" in (await lu(A)), "migration rejouée après le retour");
+ok(!ecarts(schemaApres, await empreinte(db)).length, "migration rejouée après le retour : même schéma");
+for (const f of APRES) await db.exec(lire(f));
+ok("wa_reponses_jour" in (await lu(A)), `la limite se lit toujours après la dernière migration du dépôt (${APRES.at(-1) || M})`);
 console.log(echecs ? `${echecs} ÉCHEC(S)` : "Tout est bon.");
 process.exit(echecs ? 1 : 0);

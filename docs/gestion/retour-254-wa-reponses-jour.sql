@@ -1,4 +1,4 @@
--- Retour de la migration NNN : les définitions de la 231, puis la colonne (les limites réglées sont perdues ; le code revient à 80 par agence).
+-- Retour de la migration 254 : les définitions de la 231, puis la colonne (les limites réglées sont perdues ; le code revient à 80 par agence).
 -- Idempotent.
 
 begin;
