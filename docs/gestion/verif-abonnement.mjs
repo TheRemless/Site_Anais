@@ -11,15 +11,18 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-abonnement.mjs        (MATRICE=<fichier.md> écrit la matrice)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour, numero, empreinte, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, lot, numero, empreinte, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+import * as chargeur from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const LOT = ["migration-250-statut-organisation.sql", "migration-251-lecture-seule.sql", "migration-252-abonnement.sql", "migration-253-editeur-agences.sql"];
 const toutes = migrationsDuDepot();
+const LOT = lot(toutes, "migration-250-statut-organisation.sql", "migration-253-editeur-agences.sql");
 const { avant } = autour(toutes, LOT[0]);
-const { apres } = autour(toutes, LOT[3]);
+const { apres } = autour(toutes, LOT.at(-1));
+// La garde d'ordre du chargeur (horsEtatFinal) arrive avec la PR 423 : sans elle, rien à déclarer.
+const horsEtatFinal = chargeur.horsEtatFinal || (() => {});
 
 const db = new PGlite();
 await db.exec(HARNAIS_SUPABASE);
@@ -37,6 +40,7 @@ const Z = "00000000-0000-0000-0000-00000000a000";
   for (const f of LOT) await db.exec(lire(f));
   const ecart = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
   ok(ecart(e1, await empreinte(db)).length === 0, "les quatre migrations se rejouent sans rien changer");
+  horsEtatFinal("retours 253 à 250 essayés à leur place, avant les migrations suivantes", 1);
   for (const f of LOT.map((x) => x.replace("migration", "retour")).reverse()) await db.exec(lire(f));
   const e2 = await empreinte(db);
   ok(ecart(e0, e2).length === 0, `après les quatre retours, la base est celle d'avant${ecart(e0, e2).length ? " : " + ecart(e0, e2).slice(0, 8).join(" | ") : ""}`);

@@ -5,13 +5,13 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-reglages-cles.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, numero, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, lot, numero, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const toutes = migrationsDuDepot(), textes = new Map(toutes.map((f) => [f, lire(f)]));
-const concernees = toutes.filter((f) => numero(f) > 162 && /plateforme_reglages_cle_check/.test(textes.get(f)));
+const concernees = autour(toutes, toutes.find((f) => numero(f) === 162)).apres.filter((f) => /plateforme_reglages_cle_check/.test(textes.get(f)));
 for (const f of concernees) ok(!/plateforme_reglages_cle_check\s+check\s*\(cle in \('/i.test(textes.get(f) + lire(f.replace("migration", "retour"))), `${f} et son retour n'écrivent aucune liste entière`);
 
 const M250 = textes.get(toutes.find((f) => numero(f) === 250)), R250 = lire(toutes.find((f) => numero(f) === 250).replace("migration", "retour"));
@@ -24,8 +24,8 @@ for (const cle of ["doublure_a", "doublure_b"]) if (acteurs.length < 3) acteurs.
 const db = new PGlite();
 await db.exec(HARNAIS_SUPABASE);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const apres250 = (f) => numero(f) >= 251 && numero(f) <= 253;
-for (const f of toutes) if (!concernees.includes(f) && !apres250(f)) await db.exec(textes.get(f));
+const suite = lot(toutes, toutes.find((f) => numero(f) === 251), toutes.find((f) => numero(f) === 253));
+for (const f of toutes) if (!concernees.includes(f) && !suite.includes(f)) await db.exec(textes.get(f));
 const nu = (t) => t.replace(/^\s*(begin|commit);\s*$/gim, "");
 const def = async () => (await db.query("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'plateforme_reglages_cle_check'")).rows[0].d;
 const cles = async () => [...(await def()).matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]).sort().join();
