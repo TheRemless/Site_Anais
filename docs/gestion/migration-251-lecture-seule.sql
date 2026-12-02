@@ -147,6 +147,7 @@ begin
     ('annuler_fermeture(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
     ('export_tables(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
     ('export_page(text,integer,integer,uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('fermeture_en_cours(uuid)', 'est_super_admin()', 'administre_son_compte()'),
     ('fermeture_etat(uuid)', 'est_super_admin()', 'administre_son_compte()'),
     ('demander_fermeture(text)', 'est_super_admin()', 'administre_son_compte()'),
     ('annuler_fermeture(uuid)', 'est_super_admin()', 'administre_son_compte()'),
@@ -156,7 +157,7 @@ begin
   ) v(fn, ancre, greffe) loop
     continue when to_regprocedure('public.' || g.fn) is null;
     def := pg_get_functiondef(to_regprocedure('public.' || g.fn));
-    continue when position(g.greffe in def) > 0;
+    continue when position(g.greffe in def) > 0 or (g.ancre = 'est_super_admin()' and position(g.ancre in def) = 0);
     -- Une ancre perdue se signale sans défaire les verrous posés plus haut : la tâche planifiée passe ici chaque heure.
     if array_length(string_to_array(def, g.ancre), 1) <> 2 then raise warning 'abonnement : % n''est pas raccordée, ancre introuvable', g.fn; continue; end if;
     execute replace(def, g.ancre, g.greffe);
@@ -295,7 +296,7 @@ $$;
 -- Les fonctions de la 249 présentes doivent être raccordées : ici une ancre perdue arrête tout, une tâche planifiée s'en contenterait d'un avertissement.
 do $$
 begin
-  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname in ('fermeture_etat', 'demander_fermeture', 'annuler_fermeture', 'export_tables', 'export_page') and (prosrc like '%est_super_admin()%' or prosrc not like '%organisation_du_compte()%')) then
+  if exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname in ('fermeture_en_cours', 'fermeture_etat', 'demander_fermeture', 'annuler_fermeture', 'export_tables', 'export_page') and (prosrc like '%est_super_admin()%' or prosrc not like '%organisation_du_compte()%')) then
     raise exception 'migration 251 : une fonction du départ d''une agence (249) n''a pas pu être raccordée';
   end if;
 end

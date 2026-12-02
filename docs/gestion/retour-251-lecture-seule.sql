@@ -32,6 +32,7 @@ begin
     ('annuler_fermeture(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
     ('export_tables(uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
     ('export_page(text,integer,integer,uuid)', 'org uuid := mon_organisation();', 'org uuid := organisation_du_compte();'),
+    ('fermeture_en_cours(uuid)', 'est_super_admin()', 'administre_son_compte()'),
     ('fermeture_etat(uuid)', 'est_super_admin()', 'administre_son_compte()'),
     ('demander_fermeture(text)', 'est_super_admin()', 'administre_son_compte()'),
     ('annuler_fermeture(uuid)', 'est_super_admin()', 'administre_son_compte()'),

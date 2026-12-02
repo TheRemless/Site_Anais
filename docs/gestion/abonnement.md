@@ -36,7 +36,7 @@ Rien n'est obligatoire pour que le statut tienne : la base refuse déjà les env
 
 | Fichier | Ligne | À ajouter | Pourquoi |
 |---|---|---|---|
-| `rappels/index.ts` | 107, 298 et 716 | lire `statut` avec `id, fuseau`, puis retirer de `entites.data` les entreprises d'une organisation `suspendu` ou `ferme` | les rappels partent sous la clé de service : une équipe suspendue en recevrait encore. En lecture seule, ils continuent exprès (les clients voyagent) |
+| `rappels/index.ts` | 107, 298 et 716 | lire `statut` avec `id, fuseau`, puis retirer de `entites.data` les entreprises d'une organisation `suspendu` | les rappels partent sous la clé de service : une équipe suspendue en recevrait encore. En lecture seule, ils continuent exprès (les clients voyagent) |
 | `invitation/index.ts` | après 92 | pour une invitation seulement : `const ouvert = await admin.rpc("organisation_peut_ecrire", { p_org: organisation }); if (ouvert.data === false) return json({ erreur: "abonnement" }, 403);` | la clé de service crée encore un compte en lecture seule |
 | `_socle/quota.js` | 122 | recopier `cause: r.cause` dans le corps du refus | l'écran dirait « abonnement à régler » au lieu de « option inactive » |
 | `whatsapp-envoi/index.ts` 83, `piece.js` 33, `voucher.js` 80, `whatsapp-preparer/index.ts` 48, `agent/index.ts` 322 et 386 | | après un refus, appeler `sb.rpc("organisation_ecrit")` et répondre `abonnement` si elle rend faux | le refus est déjà là, seul son texte est général (« droit manquant ») |
