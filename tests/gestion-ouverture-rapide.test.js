@@ -53,10 +53,19 @@ test("build : le service worker reçoit la liste exacte des fichiers regroupés 
   construit();
   const sw = lire("sw.js");
   const liste = JSON.parse(sw.match(/const PRECHARGE = (\[[^\]]*\]);/)[1]);
-  // Gardé d'avance : exactement ce que la page charge pour le premier écran. Les écrans à la demande se gardent la première fois qu'ils servent.
+  // Gardé d'avance : ce que la page annonce, plus le code de l'accueil, chargé pendant la lecture de la base (import() de app.mjs), et rien d'autre.
+  // Les autres écrans se gardent la première fois qu'ils servent.
   const index = lire("index.html");
-  const premier = [...index.matchAll(/(?:href|src)="(b\/[^"]+)"/g)].map((m) => m[1]).sort();
-  assert.deepEqual([...liste].sort(), premier);
+  const premier = [...index.matchAll(/(?:href|src)="(b\/[^"]+)"/g)].map((m) => m[1]);
+  for (const f of premier) assert.ok(liste.includes(f), `${f} gardé`);
+  const importes = (f) => [...lire(f).matchAll(/(?:from|import)"\.\/([^"]+\.js)"/g)].map((m) => `b/${m[1]}`);
+  const accueil = liste.find((f) => /^b\/dashboard-/.test(f));
+  assert.ok(accueil, "l'accueil est gardé d'avance");
+  const deLAccueil = new Set([accueil]);
+  for (const f of deLAccueil) importes(f).forEach((i) => deLAccueil.add(i));
+  assert.deepEqual(liste.filter((f) => !premier.includes(f) && !deLAccueil.has(f)), liste.filter((f) => /formulaires-taches-/.test(f)), "rien d'un autre écran");
+  for (const f of deLAccueil) assert.ok(liste.includes(f), `${f}, importé par l'accueil, gardé`);
+  assert.equal(new Set(liste).size, liste.length, "une fois chacun");
   assert.ok(!liste.some((f) => /html2canvas|analyses-|admin-/.test(f)), "pas d'écran rare téléchargé d'avance");
   const { empreinteRegroupes } = createRequire(import.meta.url)("../scripts/regrouper-gestion.cjs");
   assert.match(sw, new RegExp(`const VERSION_APP = "${empreinteRegroupes(SITE).version}";`), "la version du service worker suit tous les fichiers regroupés");

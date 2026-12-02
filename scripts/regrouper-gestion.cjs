@@ -68,7 +68,24 @@ async function regrouperGestion({ source, sortie }) {
   const entree = Object.keys(sorties).find((p) => sorties[p].entryPoint && /js\/app\.mjs$/.test(sorties[p].entryPoint));
   if (!entree) throw new Error("regrouper-gestion : point d'entrée app.mjs introuvable dans le résultat");
   // Les morceaux que le premier écran importe directement : annoncés d'avance (un seul aller-retour au lieu d'une cascade).
-  const premiers = sorties[entree].imports.filter((i) => i.kind === "import-statement").map((i) => nom(i.path));
+  const statiques = (depart) => {
+    const vus = new Set();
+    const pile = [depart];
+    while (pile.length) for (const i of sorties[pile.pop()].imports) if (i.kind === "import-statement" && !vus.has(i.path)) (vus.add(i.path), pile.push(i.path));
+    return [...vus];
+  };
+  const sortieDe = (fichier) => {
+    const s = Object.keys(sorties).find((p) => sorties[p].entryPoint && path.resolve(sorties[p].entryPoint) === path.resolve(source, fichier));
+    if (!s) throw new Error(`regrouper-gestion : ${fichier} n'a pas son fichier à part`);
+    return s;
+  };
+  // La connexion à la base (store-supabase) est demandée par le code une fois lancé : annoncée avec le reste, elle arrive en même temps que lui.
+  const connexion = sortieDe("js/store-supabase.mjs");
+  const premiers = [...new Set([...statiques(entree), connexion, ...statiques(connexion)])].filter((p) => p !== entree).map(nom);
+  // L'accueil se charge pendant la lecture de la base (import() de app.mjs) : pas annoncé, il passerait devant le code du démarrage sur une ligne
+  // lente, mais gardé d'avance par le service worker comme le reste du premier écran.
+  const accueil = sortieDe("js/views/dashboard.mjs");
+  const duAccueil = [accueil, ...statiques(accueil)].map(nom).filter((f) => f !== nom(entree) && !premiers.includes(f));
 
   // index.html : la feuille de style empreintée, le point d'entrée regroupé et ses morceaux annoncés.
   const fichierIndex = path.join(sortie, "index.html");
@@ -89,7 +106,7 @@ async function regrouperGestion({ source, sortie }) {
   // chargé à la demande est gardé la première fois qu'il sert (pas de téléchargement d'écrans jamais ouverts sur un téléphone en 4G).
   // Sa version suit TOUS les fichiers regroupés : le navigateur installe le nouveau service worker, qui efface les fichiers d'avant.
   const { fichiers, version: versionSw } = empreinteRegroupes(sortie);
-  const precharge = [nom(entree), ...premiers, ...feuillesDeLaPage];
+  const precharge = [nom(entree), ...premiers, ...feuillesDeLaPage, ...duAccueil, css["formulaires-taches.css"]];
   const fichierSw = path.join(sortie, "sw.js");
   const sw = fs.readFileSync(fichierSw, "utf8");
   const marque = /const PRECHARGE = \[\];\nconst VERSION_APP = "source";/;

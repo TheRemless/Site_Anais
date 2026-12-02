@@ -4,10 +4,9 @@ import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer } from "./ui.mjs";
 import { libelleStatut, formatMontant, formatDate, aujourdhui } from "./calc.mjs";
 import { sousTitreDossier, listeClientsPlateforme } from "./views/commun.mjs";
-import { tableauDeBord } from "./views/dashboard.mjs";
 import { mesTaches } from "./views/taches.mjs";
 import { retirerALaDeconnexion } from "./rappels.mjs";
-import { aTraiter } from "./demandes-site-calc.mjs";
+import { aTraiter } from "./demarrage-calc.mjs";
 import { ecranDeLecture, TABLES_EN_DIRECT, momentDeRecharger, nouvellesDemandes } from "./direct-calc.mjs";
 import { suivreSaisies, champsModifies, curseurDansUnChamp, nouvelEcran, ecranTouche } from "./saisie.mjs";
 import { tr, N_, pluriel, LANGUES, langueActive } from "./i18n.mjs";
@@ -33,8 +32,13 @@ const entitesPastille = () => {
   return marqueUnifiee(active) ? entitesAccessibles().filter((x) => x.id === etat.entiteId || (marqueUnifiee(x) && x.organisation_id === active.organisation_id)).map((x) => x.id) : [etat.entiteId];
 };
 
-// Chaque écran se charge à sa première visite : le premier affichage n'attend que l'accueil.
-const vers = (charge, nom) => async (...args) => (await charge())[nom](...args);
+// Chaque écran se charge à sa première visite.
+const vers = (charge, nom) => Object.assign(async (...args) => (await charge())[nom](...args), { charge });
+// L'accueil aussi (02.12.2026) : il pèse près de la moitié du code de l'ouverture, et les données peuvent partir sans lui. Son code arrive pendant
+// la lecture de la base. Le module gardé évite une image de retard quand on y revient.
+let accueil = null;
+const chargerAccueil = () => import("./views/dashboard.mjs").then((m) => (accueil = m));
+if (/^#?\/?$/.test(location.hash)) chargerAccueil().catch(() => {});
 const ROUTES = [
   [/^#\/reservations(?:\?.*)?$/, "reservations", vers(() => import("./views/reservations.mjs"), "vueReservations")],
   [/^#\/reservation\/([\w-]+)(?:\?.*)?$/, "reservation", vers(() => import("./views/reservation-rappel.mjs"), "vueReservation")],
@@ -56,7 +60,7 @@ const ROUTES = [
   [/^#\/tarifs(?:\?.*)?$/, "tarifs", vers(() => import("./views/tarifs.mjs"), "vueTarifs")],
   [/^#\/trajets(?:\?.*)?$/, "trajets", vers(() => import("./views/trajets.mjs"), "vueTrajets")],
   [/^#\/regles$/, "regles", vers(() => import("./views/regles.mjs"), "vueRegles")],
-  [/^#?\/?$/, "tableau", tableauDeBord],
+  [/^#?\/?$/, "tableau", Object.assign(() => (accueil ? accueil.tableauDeBord() : chargerAccueil().then((m) => m.tableauDeBord())), { charge: chargerAccueil })],
   [/^#\/dossiers(?:\?.*)?$/, "dossiers", vers(() => import("./views/dossiers.mjs"), "listeDossiers")],
   [/^#\/dossiers\/nouveau(?:\?.*)?$/, "dossiers", vers(() => import("./views/dossiers.mjs"), "nouveauDossier")],
   [/^#\/dossier\/([\w-]+)(?:\?.*)?$/, "dossiers", vers(() => import("./views/dossier.mjs"), "ficheDossier")],

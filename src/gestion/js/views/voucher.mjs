@@ -12,7 +12,7 @@ import { estTaxi, estBookingSecret, estBookingConfirmation, bagagesBooking, volD
 import { estRetourDepart, dureeAnglais } from "../trajet-calc.mjs";
 import { textesVoucher } from "../textes-voucher.mjs";
 import { heureAutour } from "../message-voucher-calc.mjs";
-import { prestationEnfant } from "../demande-calc.mjs";
+import { prestationEnfant } from "../demande-base.mjs";
 import { renderBookingConfirmation, ajusterHorsEcran } from "./voucher-taxi.mjs";
 import { renderBookingSecret } from "./voucher-secret.mjs";
 import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";

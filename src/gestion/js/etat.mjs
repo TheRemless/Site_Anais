@@ -6,7 +6,7 @@ import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
 import { resume, setDevise, setMasquerMontants, aujourdhui, finDuMois, reglerFormat } from "./calc.mjs";
 import { contexteDe } from "./defauts-organisation.mjs";
-import { reglerLieuBase } from "./demande-calc.mjs";
+import { reglerLieuBase } from "./demande-base.mjs";
 import { construireCopie, CLE_HORS_LIGNE } from "./feuille-hors-ligne-calc.mjs";
 import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";

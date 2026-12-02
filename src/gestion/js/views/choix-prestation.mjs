@@ -6,7 +6,7 @@ import { h, champ, modal, toast } from "../ui.mjs";
 import { formatMontant, SUR_PLACE } from "../calc.mjs";
 import { FAMILLES, nomFamille, libelleUnite, correspond, filtrerTrajets, ligneDepuisPrestation, lignesDepuisTrajet, ligneLibre, quantiteParDefaut, periodeSpecifique, proposable, estPrestationOption, optionsDe, ligneOption } from "../partenaires-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
-import { prestationEnfant } from "../demande-calc.mjs";
+import { prestationEnfant } from "../demande-base.mjs";
 import { appliquerModeParDefaut, modeParDefaut, MODELES_VOUCHER, SANS_VOUCHER, TITRES_VOUCHER, typeVoucherDeduit } from "../operations-calc.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 

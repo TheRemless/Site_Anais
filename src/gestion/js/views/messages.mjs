@@ -3,8 +3,7 @@ import { reglages, estAdmin, enregistrerReglages, modeTaxi } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
 import { uid, messagesDefautPour } from "../defauts.mjs";
 import { remplirGabarit, destinataireMessage, gabaritsPropose, gabaritsManquants, gabaritsRemis, langueClient } from "../operations-calc.mjs";
-import { chiffres } from "./partenaires.mjs";
-import { sansAccents } from "../partenaires-calc.mjs";
+import { chiffres, sansAccents } from "../partenaires-calc.mjs";
 import { barreFiltres, plierSections } from "./commun.mjs";
 import { tr, N_ } from "../i18n.mjs";
 
