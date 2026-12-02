@@ -67,6 +67,17 @@ function relireTout(lignes, voucher, wa) {
   return { lus: ordre, absents: absents + trouvees.length - ordre.length };
 }
 
+// La ligne relue à neuf (réservation d'aujourd'hui, dans son entreprise) : { cle, noeud, nom, … } comme `relire`.
+async function relireLigne(v) {
+  const [voucher, , , wa] = await modules();
+  const r = ((etat.brut && etat.brut.reservations) || []).find((x) => x.id === v.r.id) || v.r;
+  let neuf = null;
+  dans(v.ent, () => {
+    neuf = relire(r, voucher, wa);
+  });
+  return neuf;
+}
+
 // L'écran d'envoi habituel, dans l'entreprise du service ; retour à celle de la conversation quand la fenêtre se ferme.
 function envoyer(v) {
   return ouvrirDansEntreprise({
@@ -125,7 +136,7 @@ function ligneService(v, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer,
     telecharger,
     copier
   );
-  const cle = v.cle;
+  let cle = v.cle;
   const montrer = (blob) => {
     const fichier = new File([blob], v.nom, { type: "image/png" });
     // L'adresse de l'image est rendue dès qu'elle est affichée : l'image reste à l'écran, la mémoire est libérée.
@@ -156,6 +167,29 @@ function ligneService(v, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer,
         apercu.replaceChildren(h("span", { class: "erreur-form", role: "alert" }, tr("L'image n'a pas pu être fabriquée : {message}", { message: err.message })));
       }
     });
+  // Changer la langue du voucher dans la fenêtre d'envoi refait aussitôt l'image de la carte, à la source (V3, relecture de la PR 447) : la ligne est relue dans
+  // son entreprise ; si sa clé d'image a changé, l'image, le nom du fichier et les boutons repartent de la nouvelle lecture. Sans cela, la carte gardait l'image
+  // anglaise et son message passait en français.
+  const actualiser = async () => {
+    if (!apercu.isConnected) return;
+    const neuf = await relireLigne(v);
+    if (!neuf || neuf.cle === cle) return;
+    Object.assign(v, neuf);
+    cle = neuf.cle;
+    apercu.replaceChildren(h("span", { class: "aide" }, tr("Préparation de l'image…")));
+    try {
+      const blob = images.get(cle) || (await imageDuRendu(v.noeud));
+      images.set(cle, blob);
+      montrer(blob);
+    } catch (err) {
+      apercu.replaceChildren(h("span", { class: "erreur-form", role: "alert" }, tr("L'image n'a pas pu être fabriquée : {message}", { message: err.message })));
+    }
+  };
+  const surLangue = (ev) => {
+    if (!apercu.isConnected) return window.removeEventListener("gestion:voucher-langue", surLangue);
+    if (ev.detail && ev.detail.dossier_id === v.r.dossier_id) actualiser();
+  };
+  window.addEventListener("gestion:voucher-langue", surLangue);
   // L'image ne se fait qu'une fois la carte à l'écran (un long fil n'en fabrique pas vingt d'un coup).
   if (images.has(cle)) requestAnimationFrame(() => montrer(images.get(cle)));
   else if (typeof IntersectionObserver === "function") {

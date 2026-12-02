@@ -218,7 +218,11 @@ export function etatConsigne(x, langue, regl = reglages()) {
   const src = sourcesVoucher(x.reservation, x.prestation || null);
   const fiche = src.partenaire || partenaireDe(x.reservation.partenaire_id) || {};
   const trajet = src.trajet || {};
-  const passeport = !!destinationPasseport(regl.destinations_passeport, [trajet.de, trajet.vers]);
+  // Le trajet que le voucher imprime : celui saisi à la main sur la réservation (details.de, details.vers) avant celui du catalogue, comme dBillet.
+  const dt = x.reservation.details || {};
+  const de = dt.de || trajet.de || pickupDepuisLibelle(x.reservation, src.prestation, src.trajet) || "";
+  const vers = dt.vers || trajet.vers || dropOffDepuisLibelle(x.reservation, src.prestation) || "";
+  const passeport = !!destinationPasseport(regl.destinations_passeport, [de, vers]);
   const regles = fiche.regles || {};
   if (passeport ? regles[`checkin_passeport_${langue}`] : regles[`checkin_voucher_${langue}`]) return "propre";
   return (passeport ? fiche.checkin_passeport : regles.checkin_voucher) ? "autre" : "absente";
@@ -334,11 +338,15 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const heureLangue = (h) => (langue === "en" || !L.heureEstNette(h) ? h : L.heureBooking(h, langue));
   const partage = pickupEnviron(regl) && ramassagePartage({ type, prestation: p, reservation: r, trajet });
   const heurePickup = langue !== "en" && partage && L.heureEstNette(r.heure_pickup) ? `${t("environ")} ${heureLangue(r.heure_pickup)}` : heureLangue(heureAutour(r.heure_pickup, partage, t("environ")));
+  // « Lieu de prise du véhicule » (location) : en anglais et dès que l'agence a personnalisé « lieu_pickup » dans la langue, l'intitulé de l'agence (comme master) ;
+  // sinon la phrase de la langue.
+  const cleLieuLocation = langue === "en" || t("lieu_pickup") !== TABLES[langue].lieu_pickup ? "lieu_pickup" : "lieu_pickup_location";
   // « Hôtel X, Kantiang, vers 7 h 15 » : en français l'heure approximative a sa virgule (« vers » n'a pas de « à » devant lui).
   const pickupHotelTexte = () => {
     if (!r.heure_pickup) return r.lieu_pickup || "";
     const approx = heurePickup !== heureLangue(r.heure_pickup);
-    const mot = approx ? t("a_heure_environ") : t("a_heure");
+    // En anglais « at around 07:15 » garde le « at » réglable de l'agence (a_heure) ; « a_heure_environ » ne sert qu'aux autres langues.
+    const mot = approx && langue !== "en" ? t("a_heure_environ") : t("a_heure");
     return [r.lieu_pickup, [mot, heurePickup].filter(Boolean).join(" ")].filter(Boolean).join(approx && !mot ? ", " : " ");
   };
   const pers = r.personnes || {};
@@ -411,7 +419,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
       : type === "transfert"
         ? [ligne(t("date"), L.dateLongue(r.date_service, langue)), ligneOptions, ligne(t("heure_pickup"), heurePickup), ligneSi(t("heure_depart"), heureLangue(departTrajet)), ...(retourDepart ? [ligne(t("pickup_retour"), pickupTransfert), ligne(t("programme_trajet"), programmeTrajet), ligneSi(t("duree"), dureeTrajet)] : [ligne(t("lieu_pickup"), pickupTransfert), ligne(t("drop_off"), dropOff)]), avecVol ? ligne(t("vol"), volTexte) : null, ligne(t("passagers"), "", cle(t("adultes")), nbp(a), espace(), cle(t("enfants")), nbp(en_), L.siegesVoucher(dt, langue), ...cleEnLigne(t("bagages"), bagagesTexte)), h("p", { class: "v-ligne" }, cle(t("type_transfert")), ...[["taxi", t("taxi_prive")], ["minivan", t("minivan_prive")], ["partage", t("minivan_partage")]].flatMap(([k, l]) => [case_(transfert === k, l), " "])), ligneOperateur, ligneSi(t("remarques"), remarques)]
         : type === "location"
-          ? [ligne(t("vehicule"), titrePrestation), ligneOptions, typeVehicule ? ligne(t("type_moteur"), typeVehicule) : null, ligne(t("prise"), [L.dateLongue(r.date_service, langue), heureLangue(r.heure_pickup)].filter(Boolean).join(", ")), ligne(t("lieu_pickup_location"), r.lieu_pickup || hotel), ligne(t("retour"), [L.dateLongue(dt.retour_date, langue), heureLangue(dt.retour_heure)].filter(Boolean).join(", ")), ligne(t("lieu_retour"), dt.retour_lieu || r.lieu_pickup || hotel), jours ? ligne(t("duree_location"), `${jours} ${jours > 1 ? t("jours") : t("jour")}`) : null, ligne(t("conducteur"), nomClient), ligneSi(t("permis"), dt.permis), ligneSi(t("equipement"), dt.equipement), ligneOperateur, ligneSi(t("remarques"), remarques)]
+          ? [ligne(t("vehicule"), titrePrestation), ligneOptions, typeVehicule ? ligne(t("type_moteur"), typeVehicule) : null, ligne(t("prise"), [L.dateLongue(r.date_service, langue), heureLangue(r.heure_pickup)].filter(Boolean).join(", ")), ligne(t(cleLieuLocation), r.lieu_pickup || hotel), ligne(t("retour"), [L.dateLongue(dt.retour_date, langue), heureLangue(dt.retour_heure)].filter(Boolean).join(", ")), ligne(t("lieu_retour"), dt.retour_lieu || r.lieu_pickup || hotel), jours ? ligne(t("duree_location"), `${jours} ${jours > 1 ? t("jours") : t("jour")}`) : null, ligne(t("conducteur"), nomClient), ligneSi(t("permis"), dt.permis), ligneSi(t("equipement"), dt.equipement), ligneOperateur, ligneSi(t("remarques"), remarques)]
           : [ligne(t("activite"), titrePrestation), ligneOptions, programme ? ligne(t("programme"), programme) : null, ligne(t("date_heure"), [L.dateLongue(r.date_service, langue), heureLangue(dt.heure_service) || horaires].filter(Boolean).join(", ")), duree ? ligne(t("duree"), duree) : null, ligneSi(t("heure_pickup"), heurePickup), ligneSi(t("lieu_pickup"), r.lieu_pickup || hotel), passagers(t("invites")), ligneOperateur, ligneSi(t("remarques"), remarques)];
 
   const paiement =

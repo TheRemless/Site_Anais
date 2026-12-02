@@ -7,6 +7,7 @@ installerDom();
 const { renderVoucher } = await import("../src/gestion/js/views/voucher.mjs");
 const { variablesVoucher, sansLignesVides } = await import("../src/gestion/js/message-voucher-calc.mjs");
 const { ramassagePartage } = await import("../src/gestion/js/operations-calc.mjs");
+const { DEFAUTS_TEXTES, textesVoucher } = await import("../src/gestion/js/textes-voucher.mjs");
 
 const BASE = { emetteur: { nom: "Agence Exemple", sous_titre: "Day tours", adresse: "1 Beach Road", telephone: "+66 80 000 0000", contact: "contact@exemple.test", licence: "00/00000" }, apparence: {}, devise: "THB", destinations_passeport: [{ lieux: ["Phuket"], note_en: "", note_fr: "" }] };
 export const SECRET = { ...BASE, fonctionnement: "excursions", voucher: { pickup_environ: true, booking_direct: true }, documents: { langue: "en" } };
@@ -37,13 +38,16 @@ export const CAS = [
   ["ztp-activite", ZTP, resa({ libelle: "Cooking class" }), "activite", { famille: "activite", groupe: "Cours de cuisine", libelle: "Cours de cuisine", libelle_en: "Cooking class" }, { total: 3600, recu: 3600 }, null],
 ];
 
+// Réglages où CHAQUE texte et libellé modifiable est personnalisé (relecture de la PR 447, R447-18) : tous les intitulés, la fin du voucher, l'en-tête.
+export const personnalise = (regl) => ({ ...regl, voucher: { ...regl.voucher, nom: "P:nom", sous_titre: "P:sous_titre", adresse: "P:adresse", whatsapp: "P:whatsapp", email: "p@exemple.test", licence: "P:licence", merci: "P:merci", merci_transfert: "P:merci_transfert", note_transfert: "P:note_transfert", textes: Object.fromEntries(Object.keys(DEFAUTS_TEXTES).map((k) => [k, `P:${k}`])) } });
+
 // Ce que chaque cas rend : le voucher en HTML, et les variables du message qui l'accompagne.
-export function instantane(cas = CAS, adapter = (x) => x) {
+export function instantane(cas = CAS, adapter = (x) => x, { textesDeReglages = false } = {}) {
   const sortie = {};
   for (const [nom, regl, r, type, prestation, resume, trajet] of cas.map(adapter)) {
     const noeud = renderVoucher({ reservation: r, prestation, type, index: 1 }, { reglages: regl, dossier: { ref: "INV-2026-099" }, client: CLIENT, resume, trajet });
     const partage = ramassagePartage({ type, prestation, reservation: r, trajet });
-    const pickup = variablesVoucher({ reservation: r, type, trajet: !!trajet, partage: !!partage && regl.voucher.pickup_environ === true, paiement: resume.recu >= resume.total ? "paye" : resume.recu > 0 ? "acompte" : "sur_place", solde: resume.total - resume.recu, devise: "THB", entreprise: regl.emetteur.nom });
+    const pickup = variablesVoucher({ reservation: r, type, trajet: !!trajet, partage: !!partage && regl.voucher.pickup_environ === true, paiement: resume.recu >= resume.total ? "paye" : resume.recu > 0 ? "acompte" : "sur_place", solde: resume.total - resume.recu, devise: "THB", entreprise: regl.emetteur.nom, ...(textesDeReglages ? { mot: textesVoucher(regl)("environ"), phrase: textesVoucher(regl)("phrase_ramassage"), chauffeur: textesVoucher(regl)("m_paiement") } : {}) });
     sortie[nom] = { html: noeud.outerHTML, message: sansLignesVides(JSON.stringify(pickup)) };
   }
   return sortie;

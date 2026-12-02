@@ -395,14 +395,42 @@ test("R447-17 : m_paiement est dans la liste affichée chez Secret, et l'alerte 
   assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /textesSeulementEn\(reglages\(\), langue/);
 });
 
-test("R447-03 : la signature d'une carte de vouchers change avec la langue (la fonction n'existait pas avant), et pas avec une autre réservation", async () => {
+test("R447-03 : la signature d'une carte de vouchers (références courtes R-xxxxxxxx) change avec la langue, et pas avec une autre réservation", async () => {
   const { signatureCarteVouchers } = await import("../src/gestion/js/agent-cartes-voucher-calc.mjs");
-  const vouchers = { groupes: [{ lignes: [{ reservation_id: "R1" }] }] };
-  const a = signatureCarteVouchers(vouchers, [{ id: "R1", updated_at: "t1", details: {} }, { id: "R2", updated_at: "t9", details: { langue_voucher: "fr" } }]);
-  const b = signatureCarteVouchers(vouchers, [{ id: "R1", updated_at: "t1", details: { langue_voucher: "fr" } }, { id: "R2", updated_at: "t9", details: { langue_voucher: "fr" } }]);
-  const c = signatureCarteVouchers(vouchers, [{ id: "R1", updated_at: "t1", details: {} }, { id: "R2", updated_at: "t10", details: {} }]);
+  const { refCourte } = await import("../src/gestion/js/agent-vouchers.mjs");
+  const id1 = "5f3c9a10-1111-4222-8333-444455556666";
+  const id2 = "7a8b9c10-aaaa-4bbb-8ccc-ddddeeeeffff";
+  // Ce que la carte cite : une ligne par service, avec sa référence courte (jamais l'identifiant complet).
+  const vouchers = { reservations: [{ reservation: refCourte("R", id1), dossier: refCourte("D", "d1d1d1d1-0000-4000-8000-000000000001"), reference: "EX-1", date: "2026-12-10" }] };
+  const a = signatureCarteVouchers(vouchers, [{ id: id1, updated_at: "t1", details: {} }, { id: id2, updated_at: "t9", details: { langue_voucher: "fr" } }]);
+  const b = signatureCarteVouchers(vouchers, [{ id: id1, updated_at: "t1", details: { langue_voucher: "fr" } }, { id: id2, updated_at: "t9", details: {} }]);
+  const c = signatureCarteVouchers(vouchers, [{ id: id1, updated_at: "t1", details: {} }, { id: id2, updated_at: "t10", details: {} }]);
   assert.notEqual(a, b, "la langue de la réservation citée change la signature");
   assert.equal(a, c, "une réservation non citée ne la change pas");
+  assert.ok(a.startsWith(id1), "la réservation est retrouvée par sa référence courte : " + a);
   assert.match(lire("src/gestion/js/views/agent.mjs"), /signatureCarteVouchers\(it\.vouchers/);
   assert.match(lire("src/gestion/js/views/agent-cartes-voucher.mjs"), /frais === v\.cle/, "l'image se refait à la source avant l'envoi dans la conversation");
 });
+
+test("R447-18 : sur une location, l'intitulé de l'agence est gardé (anglais) ; en français, la phrase livrée sauf si l'agence a réglé lieu_pickup en français", () => {
+  const loc = (regl, langue) => CAS.filter(([n]) => n === "secret-location-jours").map(([n, , r, ...reste]) => [n, regl, { ...r, details: { ...r.details, ...(langue ? { langue_voucher: langue } : {}) } }, ...reste]);
+  const rendre = (regl, langue) => texte(instantane(loc(regl, langue))["secret-location-jours"].html);
+  assert.ok(rendre({ ...SECRET, voucher: { ...SECRET.voucher, textes: { lieu_pickup: "Collect from" } } }).includes("Collect from: Hotel Exemple"), "anglais personnalisé");
+  assert.ok(rendre(SECRET, "fr").includes("Lieu de prise du véhicule : Hotel Exemple"), "français livré");
+  assert.ok(rendre({ ...SECRET, voucher: { ...SECRET.voucher, textes_fr: { lieu_pickup: "Où récupérer" } } }, "fr").includes("Où récupérer : Hotel Exemple"), "français personnalisé");
+  assert.ok(rendre({ ...SECRET, voucher: { ...SECRET.voucher, textes: { lieu_pickup: "Collect from" } } }, "fr").includes("Lieu de prise du véhicule"), "l'anglais personnalisé ne passe pas dans le français");
+});
+
+test("R447-19 : l'alerte de consigne lit le trajet saisi à la main (details.de, details.vers) comme le voucher", async () => {
+  const { etatConsigne } = await import("../src/gestion/js/views/voucher.mjs");
+  const regl = { ...SECRET, destinations_passeport: [{ lieux: ["langkawi"], mentions: [] }] };
+  const partenaire = { nom: "C", regles: { checkin_voucher: "45 minutes before" }, checkin_passeport: "Check-in 90 minutes before. Passport required." };
+  const x = (details) => ({ reservation: { id: "R", dossier_id: "D", libelle: "Boat", details: { ...details, voucher_fige: { valeurs: { prestation: null, trajet: null, partenaire, langue: "fr" } } } }, prestation: null });
+  assert.equal(etatConsigne(x({ de: "Koh Lanta", vers: "Pier" }), "fr", regl), "autre", "trajet ordinaire : la consigne ordinaire");
+  assert.equal(etatConsigne(x({ de: "Koh Lanta", vers: "Langkawi" }), "fr", regl), "autre", "vers Langkawi : la consigne passeport anglaise, signalée");
+  assert.equal(etatConsigne(x({ de: "Koh Lanta", vers: "Langkawi" }), "fr", { ...regl, destinations_passeport: [] }), "autre", "sans destination à passeport réglée : la consigne ordinaire");
+  const sansPasseport = { nom: "C", regles: { checkin_voucher: "45 minutes before" }, checkin_passeport: "" };
+  const y = { reservation: { id: "R", dossier_id: "D", libelle: "Boat", details: { de: "Koh Lanta", vers: "Langkawi", voucher_fige: { valeurs: { prestation: null, trajet: null, partenaire: sansPasseport, langue: "fr" } } } }, prestation: null };
+  assert.equal(etatConsigne(y, "fr", regl), "absente", "vers Langkawi sans consigne passeport : rien ne s'imprime, l'agence est prévenue");
+});
+

@@ -1,3 +1,4 @@
+import { groupesVouchers, reservationDeRef } from "./agent-vouchers.mjs";
 // Cartes « Voucher » de l'Assistant (views/agent-cartes-voucher.mjs) : la logique sans écran, testée à part (revue de sécurité de la PR 303).
 
 // Faire `fn` dans l'entreprise `id`, d'un trait (rien d'asynchrone dedans), puis revenir. La bascule est dans le `try` : si elle lève, le
@@ -50,7 +51,14 @@ export function cleImage({ reservation: r = {}, client = {}, dossier = {}, regla
 
 // La signature d'une carte de vouchers de l'Assistant (views/agent.mjs) : la version et la langue des réservations qu'elle cite. Tant qu'elle ne change pas, le
 // fil garde le nœud de la carte et son image ; changer la langue du voucher dans la fenêtre d'envoi doit donc la changer (V3, relecture de la PR 447).
+// La carte cite ses réservations par leur référence courte « R-xxxxxxxx » (agent-vouchers.mjs), jamais par l'identifiant complet : on les retrouve comme
+// l'écran des cartes (groupesVouchers, reservationDeRef).
 export function signatureCarteVouchers(vouchers, reservations = []) {
-  const cite = JSON.stringify(vouchers || "");
-  return (reservations || []).filter((r) => r && r.id && cite.includes(r.id)).map((r) => `${r.id}:${r.updated_at || ""}:${(r.details || {}).langue_voucher || ""}`).join(",");
+  return groupesVouchers(vouchers)
+    .flatMap((g) => g.reservations)
+    .map((l) => {
+      const r = reservationDeRef(l.reservation, reservations, l.date);
+      return r ? `${r.id}:${r.updated_at || ""}:${(r.details || {}).langue_voucher || ""}` : `?${l.reservation}`;
+    })
+    .join(",");
 }

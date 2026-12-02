@@ -450,6 +450,8 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
     const ok = await choisirLangueVoucher(x, code);
     if (ok) {
       langueChangee = true;
+      // Les cartes de l'Assistant (et tout écran qui montre ce voucher en image) se refont tout de suite dans la nouvelle langue.
+      window.dispatchEvent(new CustomEvent("gestion:voucher-langue", { detail: { dossier_id: dossier.id, reservation_id: r.id } }));
       const frais = vouchersDuDossier(dossier.id);
       const moi = frais.find((y) => y.reservation.id === r.id);
       if (moi) Object.assign(x, moi);
