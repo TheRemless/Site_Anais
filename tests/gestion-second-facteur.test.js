@@ -271,6 +271,48 @@ test("changer la date demande confirmation seulement quand l'obligation est déj
   assert.match(vue, /if \(suspendObligation\(e\.exige_le\) && !\(await confirmerSuspension\([^;]+\)\)\) return;\s*await geste\(\(\) => g\.regler\(org, true/);
 });
 
+test("à qui s'applique l'obligation : tous droits, salaires et banque de la liste des droits sensibles, rien d'autre", async () => {
+  const s = await js("second-facteur.mjs");
+  const { DEPART } = await js("droits-sensibles-calc.mjs");
+  const droits = s.droitsObligeants([...DEPART.personne, ...DEPART.role]);
+  assert.deepEqual(droits, ["banque.rapprocher", "banque.regler", "banque.voir", "salaires.gerer", "salaires.voir"]);
+  const acces = (...roles) => s.accesObligeants(roles, droits);
+  assert.deepEqual(acces({ permissions: ["exports.faire", "whatsapp.lire"] }, undefined), []);
+  assert.deepEqual(acces({ permissions: ["banque.voir"] }, { permissions: ["salaires.voir", "clients.lire"] }), ["banque.voir", "salaires.voir"]);
+  assert.deepEqual(acces({ tous_droits: true, permissions: [] }), ["tous_droits"]);
+  assert.deepEqual([["banque.regler", "banque.voir", "salaires.voir"], ["banque.voir", "tous_droits"], [], undefined].map(s.raisonsAcces), [["Salaires", "Banque"], ["Tous les droits"], [], []]);
+  // La base d'avant la 259 : l'administration seule.
+  assert.deepEqual([s.estConcerne({ admin: true }, "o"), s.estConcerne({ admin: false }, "o"), s.estConcerne({ plateforme: true }, null), s.estConcerne({ admin: false, concerne: true }, "o")], [true, false, true, true]);
+  // Avant d'enregistrer un rôle : seules les personnes sans second facteur que leurs rôles d'après obligent, et seulement là où c'est exigé.
+  const comptes = [{ user_id: "a", actif: true }, { user_id: "b", actif: false }, { user_id: "c", actif: false, admin: true }, { user_id: "d", actif: false }];
+  const qui = (equipe, roles) => s.aPrevenir(equipe, ["a", "b", "c"], () => roles).map((c) => c.user_id);
+  const banque = [{ permissions: ["banque.voir"] }];
+  assert.deepEqual(qui({ exige_le: "2026-12-20T10:00:00Z", droits, comptes }, banque), ["b"]);
+  assert.deepEqual(qui({ exige_le: "2026-12-20T10:00:00Z", droits, comptes }, [{ permissions: ["clients.lire"] }]), []);
+  assert.deepEqual([qui({ exige_le: null, droits, comptes }, banque), qui({ exige_le: "2026-12-20T10:00:00Z", comptes }, banque), qui(null, banque)], [[], [], []]);
+  // Les trois endroits qui donnent des droits préviennent : le rôle, l'invitation, les accès d'une personne.
+  assert.equal(fs.readFileSync(path.join(R, "src/gestion/js/views/admin.mjs"), "utf8").match(/= avisRole\(/g).length, 3);
+});
+
+test("démonstration : un rôle banque oblige, un rôle ordinaire non, l'éditeur ne voit que l'administration mais compte tout le monde", async () => {
+  const { gestesDemo, CODE_DEMO } = await js("second-facteur-demo.mjs");
+  const ana = { user_id: "a", super_admin: true, organisation_id: "o", nom: "Ana" }, editeur = { user_id: "e", plateforme: true, nom: "Éd" };
+  const roles = { b: [{ permissions: ["banque.voir"] }], c: [{ permissions: ["clients.lire"] }] };
+  let moi = ana;
+  const g = gestesDemo(() => ({ moi, profils: [ana, editeur, { user_id: "b", organisation_id: "o", nom: "Bo" }, { user_id: "c", organisation_id: "o", nom: "Cy" }], roles: (id) => roles[id] || [] }));
+  await g.confirmer((await g.commencer("T")).id, CODE_DEMO);
+  await g.regler("o", true, 7);
+  const v = await g.equipe("o");
+  assert.deepEqual([v.concernes, v.manquent, v.comptes.map((c) => [c.nom, c.concerne])], [2, 1, [["Ana", true], ["Bo", true], ["Cy", false]]]);
+  moi = { user_id: "b", organisation_id: "o" };
+  assert.ok((await g.etat()).exige_le);
+  moi = { user_id: "c", organisation_id: "o" };
+  assert.equal((await g.etat()).exige_le, null);
+  moi = editeur;
+  const ve = await g.equipe("o");
+  assert.deepEqual([ve.concernes, ve.comptes.map((c) => c.nom)], [2, ["Ana"]]);
+});
+
 test("étapes, codes et erreurs", async () => {
   const s = await js("second-facteur.mjs");
   const t = Date.parse("2026-12-02T00:00:00Z");

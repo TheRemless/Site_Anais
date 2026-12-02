@@ -6,11 +6,11 @@ import { h, champ, modal, toast, confirmer, vider } from "../ui.mjs";
 import { tr, pluriel, LANGUES, langueActive, definirLangue, pretLangue } from "../i18n.mjs";
 import { formatDate, jourLocal } from "../contexte-org.mjs";
 import { confirmation } from "../confirmation.mjs";
-import { codeComplet, secoursComplet, grouperCle, joursRestants, suspendObligation } from "../second-facteur.mjs";
+import { codeComplet, secoursComplet, grouperCle, joursRestants, suspendObligation, estConcerne, raisonsAcces, aPrevenir } from "../second-facteur.mjs";
 import { gestesDemo, CODE_DEMO } from "../second-facteur-demo.mjs";
 
 let demo = null;
-const gestesActuels = () => (etat.store && etat.store.secondFacteur) || (etat.store && etat.store.mode === "demo" ? (demo = demo || gestesDemo(() => ({ moi: etat.moi, profils: etat.brut.profils, clients: () => etat.store.clientsPlateforme() }))) : null);
+const gestesActuels = () => (etat.store && etat.store.secondFacteur) || (etat.store && etat.store.mode === "demo" ? (demo = demo || gestesDemo(() => ({ moi: etat.moi, profils: etat.brut.profils, roles: (id) => etat.brut.membres.filter((m) => m.user_id === id).map((m) => etat.brut.roles.find((r) => r.id === m.role_id)), clients: () => etat.store.clientsPlateforme() }))) : null);
 // Le jour dans le fuseau de l'agence : la date limite est un instant, son jour en UTC peut être la veille ou le lendemain.
 const jour = (iso) => formatDate(jourLocal(new Date(iso)));
 const noteDemo = (g) => (g.demo ? h("p", { class: "bandeau-info" }, tr("Démonstration : rien n'est envoyé. Le code à saisir est {code}.", { code: CODE_DEMO })) : null);
@@ -457,13 +457,38 @@ function blocEquipe(g, org, { titre = null, phrase }) {
     if (!(await confirmer(tr("Retirer le second facteur de {nom} ? Faites-le seulement si cette personne vous l'a demandé de vive voix. Ses appareils, ses codes de secours et ses sessions sont effacés. Elle se reconnecte avec son mot de passe et en active un nouveau. Le geste est écrit au journal et l'administration est prévenue.", { nom: c.nom }), tr("Retirer"), true))) return;
     await geste(() => g.retirerPour(c.user_id), tr("Second facteur retiré."));
   };
+  // Pourquoi une personne est concernée, sous son nom.
+  const raisons = (c) => (c.plateforme ? [tr("Compte éditeur")] : c.admin ? [tr("Administration")] : raisonsAcces(c.acces).map((r) => tr(r))).join(", ");
+  const tableau = (comptes, statut) =>
+    h(
+      "table",
+      { class: "tableau simple" },
+      h("thead", null, h("tr", null, h("th", { scope: "col", style: "width:50%" }, tr("Personne")), h("th", { scope: "col", style: "width:25%" }, tr("Second facteur")), h("th", { scope: "col" }))),
+      h(
+        "tbody",
+        null,
+        comptes.map((c) =>
+          h(
+            "tr",
+            null,
+            h("td", { "data-label": tr("Personne") }, h("span", null, h("strong", null, c.nom), raisons(c) ? h("span", { class: "sous-ligne" }, raisons(c)) : null)),
+            h("td", { "data-label": tr("Second facteur") }, statut(c)),
+            h("td", null, c.actif && !c.moi && (!c.plateforme || etat.moi.plateforme) ? h("button", { class: "secondaire petit", type: "button", "aria-label": tr("Retirer le second facteur de {nom}", { nom: c.nom }), onclick: () => retablir(c) }, tr("Téléphone perdu")) : "")
+          )
+        )
+      )
+    );
   async function dessiner() {
     const e = await g.equipe(org);
-    const manquent = e.comptes.filter((c) => !c.actif && (org ? c.admin : c.plateforme)).length;
+    const concernes = e.comptes.filter((c) => estConcerne(c, org));
+    const autres = e.comptes.filter((c) => !estConcerne(c, org));
+    // L'éditeur ne voit d'un client que ses administrateurs : la base compte les autres personnes concernées.
+    const total = e.concernes ?? concernes.length;
+    const manquent = e.manquent ?? concernes.filter((c) => !c.actif).length;
     const delai = h("select", { id: `delai-${org || "editeur"}` }, DELAIS.map((n) => h("option", { value: n }, pluriel(n, "{n} jour", "{n} jours"))));
     delai.value = "14";
     const allumer = async () => {
-      if (suspendObligation(e.exige_le) && !(await confirmerSuspension(Number(delai.value), e.comptes.filter((c) => (org ? c.admin : c.plateforme)).length))) return;
+      if (suspendObligation(e.exige_le) && !(await confirmerSuspension(Number(delai.value), total))) return;
       await geste(() => g.regler(org, true, Number(delai.value)), tr("Réglage enregistré."));
     };
     const eteindre = async () => {
@@ -474,7 +499,8 @@ function blocEquipe(g, org, { titre = null, phrase }) {
         titre ? h("h3", null, titre) : null,
         e.exige_le
           ? h("p", null, h("strong", null, Date.parse(e.exige_le) > Date.now() ? tr("Obligatoire à partir du {date}.", { date: jour(e.exige_le) }) : tr("Obligatoire depuis le {date}.", { date: jour(e.exige_le) })), " ", manquent ? pluriel(manquent, "{n} compte concerné ne l'a pas encore activé.", "{n} comptes concernés ne l'ont pas encore activé.") : tr("Tous les comptes concernés l'ont activé."))
-          : h("p", null, h("strong", null, tr("Facultatif.")), " ", phrase),
+          : h("p", null, h("strong", null, tr("Facultatif.")), " ", total ? pluriel(total, "Si vous l'exigez, {n} personne est concernée.", "Si vous l'exigez, {n} personnes sont concernées.") : "", " ", total && manquent ? pluriel(manquent, "{n} ne l'a pas encore activé.", "{n} ne l'ont pas encore activé.") : ""),
+        h("p", { class: "aide" }, phrase(e)),
         // Allumé : la date se change (délai compté d'aujourd'hui) ou le réglage s'éteint.
         h(
           "div",
@@ -487,24 +513,10 @@ function blocEquipe(g, org, { titre = null, phrase }) {
             e.exige_le ? h("button", { class: "secondaire", type: "button", onclick: eteindre }, tr("Ne plus exiger")) : null
           )
         ),
-        h(
-          "table",
-          { class: "tableau simple" },
-          h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Personne")), h("th", { scope: "col" }, tr("Second facteur")), h("th", { scope: "col" }))),
-          h(
-            "tbody",
-            null,
-            e.comptes.map((c) =>
-              h(
-                "tr",
-                null,
-                h("td", { "data-label": tr("Personne") }, h("span", null, h("strong", null, c.nom), c.plateforme || c.admin ? h("span", { class: "sous-ligne" }, c.plateforme ? tr("Compte éditeur") : tr("Administration")) : null)),
-                h("td", { "data-label": tr("Second facteur") }, h("span", { class: c.actif ? "tag" : "sous-ligne" }, c.actif ? tr("Actif") : tr("Inactif"))),
-                h("td", null, c.actif && !c.moi && (!c.plateforme || etat.moi.plateforme) ? h("button", { class: "secondaire petit", type: "button", "aria-label": tr("Retirer le second facteur de {nom}", { nom: c.nom }), onclick: () => retablir(c) }, tr("Téléphone perdu")) : "")
-              )
-            )
-          )
-        ),
+        autres.length ? h("h3", null, tr("Personnes concernées")) : null,
+        tableau(concernes, (c) => (c.actif ? h("span", { class: "tag" }, tr("Actif")) : e.exige_le ? h("span", { class: "tag attention" }, tr("À activer")) : h("span", { class: "sous-ligne" }, tr("Inactif")))),
+        autres.length ? h("h3", null, tr("Autres comptes")) : null,
+        autres.length ? tableau(autres, (c) => h("span", { class: c.actif ? "tag" : "sous-ligne" }, c.actif ? tr("Actif") : tr("Inactif, facultatif"))) : null,
       ].filter(Boolean)
     );
   }
@@ -512,15 +524,46 @@ function blocEquipe(g, org, { titre = null, phrase }) {
   return zone;
 }
 
-const phraseAgence = () => tr("Vous pouvez l'exiger des personnes qui administrent toute l'organisation. Les autres comptes ne sont jamais concernés.");
-const phraseEditeur = () => tr("Vous pouvez l'exiger des comptes éditeur. Les agences ne sont pas concernées.");
+// La règle en une phrase, d'après les droits qui obligent en ce moment (l'éditeur règle la liste).
+const phraseAgence = (e) => {
+  if (!e.droits) return tr("Sont concernées les personnes qui administrent toute l'organisation.");
+  const a = (domaine) => e.droits.some((c) => c.startsWith(domaine));
+  const quoi = [tr("tous les droits"), a("salaires.") ? tr("l'accès aux salaires") : "", a("banque.") ? tr("l'accès à la banque") : ""].filter(Boolean);
+  return tr("Sont concernées les personnes qui administrent l'organisation et celles dont un rôle donne {droits}. Qui reçoit un tel rôle après la date doit activer son second facteur tout de suite, sans nouveau délai.", { droits: new Intl.ListFormat(document.documentElement.lang || "fr", { type: "disjunction" }).format(quoi) });
+};
+const phraseEditeur = () => tr("Sont concernés les comptes éditeur. Les agences ont chacune leur réglage.");
+
+// Avant d'enregistrer un rôle (Administration) : ce que l'obligation change pour qui le reçoit. `vues()` rend { ids, apres } : les personnes touchées
+// et les rôles qu'elles auraient ; `neuf: true` pour une invitation. Caché tant que l'agence n'exige rien ou que personne n'est concerné.
+export function avisRole(vues) {
+  const zone = h("p", { class: "bandeau-info", role: "status", "data-avis-second-facteur": "", hidden: true });
+  const g = gestesActuels();
+  let equipe = null;
+  const maj = () => {
+    const { ids = [], apres, neuf = false } = vues();
+    const liste = aPrevenir(neuf && equipe ? { ...equipe, comptes: [{ user_id: "", actif: false }] } : equipe, neuf ? [""] : ids, apres);
+    zone.hidden = !liste.length;
+    if (!liste.length) return void (zone.textContent = "");
+    const n = liste.length;
+    const noms = { n, nom: liste[0].nom || "", date: jour(equipe.exige_le) };
+    const enVigueur = suspendObligation(equipe.exige_le);
+    zone.textContent = neuf
+      ? enVigueur ? tr("Ce rôle demande un second facteur : la personne l'activera à sa première connexion, avec son téléphone.") : tr("Ce rôle demande un second facteur : la personne devra l'activer avant le {date}.", noms)
+      : n === 1
+        ? enVigueur ? tr("{nom} n'aura accès à Gestion qu'après avoir activé son second facteur. Il faut deux minutes et son téléphone.", noms) : tr("{nom} devra activer son second facteur avant le {date}.", noms)
+        : enVigueur ? tr("{n} personnes n'auront accès à Gestion qu'après avoir activé leur second facteur. Il faut deux minutes et leur téléphone.", noms) : tr("{n} personnes devront activer leur second facteur avant le {date}.", noms);
+  };
+  const org = organisation();
+  if (g && org) g.equipe(org.id).then((e) => ((equipe = e), maj()), () => {});
+  return { zone, maj };
+}
 
 export function ouvrirEquipe() {
   const g = gestesActuels();
   const org = etat.moi.super_admin ? (organisation() || { id: etat.moi.organisation_id }).id : null;
   const corps = h("div", { class: "modal-corps" });
   if (g.demo && org) for (const p of etat.brut.profils.filter((x) => x.organisation_id === org && x.user_id !== etat.moi.user_id).slice(0, 1)) g.simulerCollegue(p.user_id);
-  if (org) corps.append(blocEquipe(g, org, { phrase: phraseAgence() }));
+  if (org) corps.append(blocEquipe(g, org, { phrase: phraseAgence }));
   if (etat.moi.plateforme) corps.append(sectionSecondFacteurEditeur(g, org));
   modal(tr("Second facteur de l'équipe"), corps, { large: true, protege: false });
 }
@@ -529,8 +572,8 @@ export function ouvrirEquipe() {
 function sectionSecondFacteurEditeur(g, sauf) {
   const clients = ((etat.brut && etat.brut.organisations) || []).filter((o) => o.id !== sauf).sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
   const detail = h("div");
-  const choix = h("select", { id: "second-facteur-client", onchange: () => (vider(detail), choix.value && detail.append(blocEquipe(g, choix.value, { phrase: phraseAgence() }))) }, h("option", { value: "" }, tr("Choisir une agence")), clients.map((o) => h("option", { value: o.id }, o.nom)));
-  return h("div", null, blocEquipe(g, null, { titre: tr("Comptes éditeur"), phrase: phraseEditeur() }), clients.length ? [h("h3", null, tr("Une agence cliente")), champ(tr("Agence"), choix, tr("Vous ne voyez que ses administrateurs.")), detail] : null);
+  const choix = h("select", { id: "second-facteur-client", onchange: () => (vider(detail), choix.value && detail.append(blocEquipe(g, choix.value, { phrase: phraseAgence }))) }, h("option", { value: "" }, tr("Choisir une agence")), clients.map((o) => h("option", { value: o.id }, o.nom)));
+  return h("div", null, blocEquipe(g, null, { titre: tr("Comptes éditeur"), phrase: phraseEditeur }), clients.length ? [h("h3", null, tr("Une agence cliente")), champ(tr("Agence"), choix, tr("Vous ne voyez que ses administrateurs. Les nombres comptent toutes les personnes concernées.")), detail] : null);
 }
 
 // Pour un compte éditeur sans entreprise, qui n'a pas le menu « Mon compte » : sa seule page porte ce bloc (views/options-organisation.mjs).

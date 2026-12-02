@@ -15,6 +15,7 @@ import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
 import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, refusCreation, codePris, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
+import { avisRole } from "./second-facteur.mjs";
 
 // Contrôle d'un champ à sa sortie, sans déplacer la page sous un clic en cours : un message d'erreur qui apparaît pendant l'appui
 // pousserait le bouton visé et le clic tomberait à côté. Pendant un appui, le contrôle attend que le doigt ou la souris se lève.
@@ -64,6 +65,8 @@ const DESCRIPTION_EDITEUR = {
 };
 const descriptionAffichee = (entite, r) => (r.systeme && r.nom === "Éditeur" && DESCRIPTION_EDITEUR[fonctionnementDe(entite)] ? tr(DESCRIPTION_EDITEUR[fonctionnementDe(entite)]) : descriptionRole(r));
 
+const roleDe = (id) => etat.brut.roles.find((r) => r.id === id);
+
 // Éditeur d'un rôle : nom, portée et une case à cocher par droit, avec leurs dépendances.
 // Seuls les droits qui servent dans l'entreprise du rôle sont proposés ; un droit déjà posé et masqué reste dans « choisis » et s'enregistre tel quel.
 function roleModal(entite, role, apres) {
@@ -94,7 +97,10 @@ function roleModal(entite, role, apres) {
       aussiRetires.hidden = !partis.length;
     }
     majCases();
+    avis.maj();
   };
+  // Les personnes qui ont ce rôle, avec leurs autres rôles et les cases cochées.
+  const avis = avisRole(() => ({ ids: role.id ? etat.brut.membres.filter((m) => m.role_id === role.id).map((m) => m.user_id) : [], apres: (id) => etat.brut.membres.filter((m) => m.user_id === id).map((m) => (m.role_id === role.id ? { permissions: [...choisis], tous_droits: role.tous_droits } : roleDe(m.role_id))) }));
   const groupes = [...new Set(proposes.map((p) => p.groupe))];
   const blocs = groupes.map((g) =>
     h(
@@ -148,6 +154,7 @@ function roleModal(entite, role, apres) {
       verrou ? h("p", { class: "aide" }, tr("Tous les droits, calculés : un droit ajouté plus tard à l'outil arrive seul dans ce rôle, sans rien régler.")) : h("p", { class: "aide" }, tr("Chaque case ajoute un droit. Un droit en suppose d'autres : « modifier » coche automatiquement « voir ».")),
       aussiRetires,
       ...blocs,
+      avis.zone,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), verrou ? null : h("button", { type: "submit", class: "principal" }, tr("Enregistrer le rôle")))
     ),
     { large: true }
@@ -688,6 +695,8 @@ function inviterModal(apres, attente = []) {
     return { e, coche, sel, el: h("div", { class: "inv-ligne" }, h("label", { class: "case", for: coche.id }, coche, e.nom), sel, resume) };
   });
   const acces = h("fieldset", { class: "inv-acces", tabindex: "-1" }, h("legend", null, actives.length > 1 ? tr("Entreprises auxquelles la personne aura accès") : tr("Accès")), lignes.map((l) => l.el));
+  const avis = avisRole(() => ({ neuf: true, apres: () => lignes.filter((l) => l.coche.checked).map((l) => roleDe(l.sel.value)) }));
+  acces.addEventListener("change", avis.maj);
   const bandeau = h("p", { class: "bandeau-erreur", role: "alert", hidden: true });
   const bouton = h("button", { class: "principal", type: "submit" }, tr("Créer le compte et le lien"));
   // L'adresse : contrôlée à la sortie du champ. Une personne de l'équipe ou une invitation en attente le disent tout de suite.
@@ -756,7 +765,7 @@ function inviterModal(apres, attente = []) {
       champ(tr("Adresse e-mail"), email, tr("Elle sert d'identifiant pour se connecter.")),
       champ(tr("Nom affiché"), nom, tr("Facultatif. Sinon, l'adresse est affichée.")),
       champ(tr("Langue de l'outil"), langue, tr("Français ou anglais. La personne peut la changer ensuite.")),
-      actives.length ? acces : h("p", { class: "aide" }, tr("L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.")),
+      actives.length ? [acces, avis.zone] : h("p", { class: "aide" }, tr("L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.")),
       h("p", { class: "aide" }, tr("L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable {n} heures.", { n: HEURES_LIEN })),
       bandeau,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
@@ -774,6 +783,8 @@ function accesModal(profil, apres) {
   const superAdmin = h("input", { id: "ua-super", type: "checkbox", checked: profil.super_admin, disabled: moi });
   const selects = selectsAcces("ua", profil);
   const grille = h("div", { class: "acces-grille" }, selects.map(([e, sel]) => champ(e.actif ? e.nom : tr("{nom} (désactivée)", { nom: e.nom }), sel)));
+  const avis = avisRole(() => ({ ids: moi || !actif.checked ? [] : [profil.user_id], apres: () => (superAdmin.checked ? [{ tous_droits: true }] : selects.map(([, sel]) => roleDe(sel.value))) }));
+  for (const x of [grille, actif, superAdmin]) x.addEventListener("change", () => avis.maj());
   const majSuper = () => (grille.hidden = superAdmin.checked);
   superAdmin.addEventListener("change", majSuper);
   majSuper();
@@ -806,6 +817,7 @@ function accesModal(profil, apres) {
       h("label", { class: "case", for: "ua-super" }, superAdmin, tr("{role} : voit toutes les entreprises et gère les accès", { role: tr(libelleAdmin(organisation())) })),
       moi ? h("p", { class: "aide" }, tr("Vous ne pouvez pas modifier votre propre statut.")) : null,
       grille,
+      avis.zone,
       // Mot de passe oublié, invitation expirée : un lien à envoyer soi-même. Supprimer : seulement un autre compte que le sien.
       h(
         "div",

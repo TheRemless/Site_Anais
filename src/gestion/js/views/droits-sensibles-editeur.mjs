@@ -36,6 +36,7 @@ export function blocDroitsSensibles() {
     { class: "droits-sensibles" },
     h("summary", null, tr("Droits qui alertent l'administration")),
     h("p", { class: "aide" }, tr("« Rôle qui le gagne » : le droit est ajouté à un rôle. « Rôle ou personne » : une personne qui reçoit ou perd un rôle avec ce droit alerte aussi. Vaut pour toutes les agences. L'éditeur et les administrateurs reçoivent une alerte, une au plus toutes les dix minutes pour une même personne, une au plus pour l'ensemble des rôles d'une agence. Un rôle « tous droits » alerte toujours.")),
+    h("p", { class: "aide" }, tr("Les droits Salaires et Banque de cette liste rendent aussi le second facteur obligatoire dans les agences qui l'exigent. En ajouter un oblige tout de suite les personnes qui l'ont, en enlever un les libère.")),
     etatLecture,
     groupes,
     h("div", { class: "actions gauche" }, bouton, h("button", { type: "button", class: "secondaire", onclick: () => poser(listeEnVigueur(DEPART)) }, tr("Reprendre la liste de départ")))

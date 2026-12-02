@@ -590,7 +590,7 @@ console.log("== Mutations ==");
   };
   await muter("sans la condition aal2", "session_admise_lue()", "niveau_session() = 'aal2'", "true");
   await muter("une exigence dépassée ignorée", "session_admise_lue()", "return not exists", "return true or not exists");
-  await muter("un compte ordinaire concerné par erreur", "second_facteur_date(uuid)", "and p.super_admin", "");
+  await muter("un compte ordinaire concerné par erreur", "second_facteur_date(uuid)", "(p.super_admin or", "(true or");
   for (const fn of ["est_plateforme()", "est_super_admin()", "mon_organisation()", "partenaire_acces_de(uuid)"]) await muter(`${fn} sans la condition`, fn, " and session_admise()", "");
   await db.exec('drop policy "session admise" on membres');
   ok((await matrice({ compter: true })) > 0, "une politique « session admise » en moins : la matrice rougit");
