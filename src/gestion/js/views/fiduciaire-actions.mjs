@@ -5,7 +5,7 @@ import { etat, peut, moduleActif } from "../etat.mjs";
 import { h } from "../ui.mjs";
 import { ligneAPayer } from "../paiements-partenaire-calc.mjs";
 import { actionsManque } from "../fiduciaire-actions-calc.mjs";
-import { ouvrirPaiementPartenaire, voitAPayer, peutPayer, netAvecSortie, chargerSortisBanque } from "./paiement-partenaire.mjs";
+import { boutonPayer, voitAPayer, peutPayer, netAvecSortie, chargerSortisBanque } from "./paiement-partenaire.mjs";
 import { tr } from "../i18n.mjs";
 
 // `l` : une ligne du module Fiduciaire ({ reservation_id, manque, date_service }). `apres` : relire l'écran après un paiement noté.
@@ -18,7 +18,7 @@ export function boutonsManque(l, { apres = () => {} } = {}) {
   const ligne = r && nets ? ligneAPayer(r, netAvecSortie(r)) : null;
   const actions = actionsManque(
     { reservation_id: l.reservation_id, manque: l.manque, date_service: l.date_service || (r && r.date_service) || "" },
-    { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? ligne.reste : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null }
+    { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? Math.max(ligne.reste, ligne.aNoter) : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null }
   );
   if (!actions.length) return null;
   return h(
@@ -26,7 +26,7 @@ export function boutonsManque(l, { apres = () => {} } = {}) {
     { class: "fid-actions" },
     actions.map((a) =>
       a.type === "payer"
-        ? h("button", { class: "principal petit", type: "button", onclick: () => ouvrirPaiementPartenaire([ligne], { apres }) }, tr(a.libelle))
+        ? boutonPayer(ligne, { apres, libelle: tr(a.libelle) })
         : h("a", { class: "bouton secondaire petit", href: a.href }, tr(a.libelle))
     )
   );

@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ligneAPayer, sortisParNet, netAvecBanque, versementsDe, valeursSansLots, vuPourAnnuler, refusPerime, reponsePerdue, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, conflitPassager, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, montantCherche, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
+import { ligneAPayer, payable, noterSortie, sortisParNet, netAvecBanque, versementsDe, valeursSansLots, vuPourAnnuler, refusPerime, reponsePerdue, ecrituresPaiement, ecrituresAnnulation, REFUS_BASE, refusBase, conflitPassager, aPayerDuDossier, erreurPaiement, valeursPaiement, totalAPayer, paiementsFaits, paiementsDansPeriode, chercherPaiements, montantCherche, detailDu, VALEURS_ANNULATION_PAIEMENT, NOTE_PAIEMENT_MAX } from "../src/gestion/js/paiements-partenaire-calc.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 import { actionsManque, MOTIFS_AVEC_ACTION } from "../src/gestion/js/fiduciaire-actions-calc.mjs";
 import { cibleAgence } from "../src/gestion/js/fiduciaire-calc.mjs";
@@ -453,6 +453,57 @@ test("un versement rapproché en banque ne s'annule pas à la main : il n'est ni
   assert.match(vue, /l\.annulable > 0 \? h\("button"/);
   assert.match(vue, /if \(id === "banque"\) return tr\("Banque"\);/);
   assert.match(lire("src/gestion/js/views/du.mjs"), /p\.rapproche \? h\("span", \{ class: "carte-actions" \}, lienBanque\(p\.date\)\)/);
+});
+
+test("R404-19 : une sortie en banque non notée se note d'abord, puis le solde se paie, et il ne reste rien", () => {
+  const b = jeu();
+  b.table.m1 = { id: "net-m1", net_prevu: 600 };
+  b.table.b1 = { id: "net-b1", net_prevu: 400 };
+  const sortis = sortisParNet([{ net_id: "net-m1", montant: 250, dernier: "2026-11-28" }]);
+  const netDe = (r) => netAvecBanque(b.netDe(r), sortis);
+  const ligne = (id) => ligneAPayer(b.reservations.find((r) => r.id === id), netDe(b.reservations.find((r) => r.id === id)));
+  // Net de 600, 250 sortis en banque et non notés : l'écran montre 350 à payer, mais on ne paie pas avant d'avoir noté la sortie.
+  let l = ligne("m1");
+  assert.deepEqual([l.montre, l.reste, l.aNoter, payable(l)], [250, 350, 250, false]);
+  assert.deepEqual(erreurPaiement([l], { montant: 350, date: "2026-11-30" }, AJD), { champ: "montant", code: "sortie" }, "la fenêtre Payer refuse");
+  const envoi = noterSortie(l, "CLE-SORTIE", AJD);
+  assert.deepEqual(envoi, { lignes: [{ reservation_id: "m1", vu: 0, montant: 250 }], lot: "CLE-SORTIE", date: "2026-11-28", moyen: "banque", note: null }, "la différence, à la date de la sortie, vu = le net noté");
+  b.appliquer(ecrituresPaiement(envoi, outils(b)));
+  l = ligne("m1");
+  assert.deepEqual([l.paye, l.montre, l.reste, l.aNoter, payable(l)], [250, 250, 350, 0, true], "sortie notée : 250 notés, 350 restent, payable");
+  b.appliquer(payerEnBase(b, { lignes: [{ reservation_id: "m1" }], lot: "SOLDE", date: "2026-11-30" }));
+  l = ligne("m1");
+  assert.deepEqual([l.paye, l.montre, l.reste, l.aNoter, l.etat], [600, 600, 0, 0, "paye"], "solde payé : reste zéro, plus rien n'est réclamé (avant : encore 250)");
+  assert.deepEqual(b.table.m1.paye_versements.map((v) => [v.montant, v.moyen]), [[250, "banque"], [350, null]]);
+  // R404-19 bis, paiement groupé : le service dont la sortie n'est pas notée est écarté, le total est celui des services réellement payés.
+  const c = jeu();
+  c.table.b1 = { id: "net-b1", net_prevu: 600 };
+  c.table.b2 = { id: "net-b2", net_prevu: 400 };
+  const sortisC = sortisParNet([{ net_id: "net-b1", montant: 250, dernier: "2026-11-28" }]);
+  const du = aPayerDuDossier(c.reservations.filter((r) => ["b1", "b2"].includes(r.id)), (r) => netAvecBanque(c.netDe(r), sortisC));
+  assert.deepEqual([du.aPayer.map((x) => x.reservation.id), du.aNoter.map((x) => x.reservation.id), totalAPayer(du.aPayer)], [["b2"], ["b1"], 400], "fenêtre 400, enregistré 400 (avant : fenêtre 750, enregistré 1 000)");
+  // La banque prouve plus que le net prévu, ou le net prévu manque : on ne note jamais au-delà du net prévu.
+  const plus = ligneAPayer({ id: "x", partenaire_id: "p", statut: "confirme" }, { id: "n", net_prevu: 600, net_paye: 100, sorti_banque: 900 });
+  assert.deepEqual([plus.aNoter, plus.reste], [500, 0]);
+  assert.equal(ligneAPayer({ id: "x", partenaire_id: "p", statut: "confirme" }, { id: "n", net_prevu: null, sorti_banque: 300 }).aNoter, 0);
+  // Date de la sortie dans le futur (fuseau) ou absente : le jour de l'organisation.
+  assert.equal(noterSortie({ reservation: { id: "x" }, paye: 0, aNoter: 10, sortiLe: null }, "L", AJD).date, AJD);
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /const dues = \(lignes \|\| \[\]\)\.filter\(payable\);/);
+  assert.match(vue, /await payerNets\(noterSortie\(l, uid\(\), jourLocal\(\)\)\);/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /new Set\(lignes\.filter\(payable\)\.map/);
+});
+
+test("R404-20 : une annulation restée sans effet n'est pas annoncée comme faite", () => {
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /const lus = await annulerPaiementNets\(vus\);/);
+  assert.match(vue, /return n && Number\(n\.net_paye \|\| 0\) < l\.paye;/, "comparé au montant vu");
+  assert.match(vue, /toast\(baisse \? tr\("Paiement annulé\."\) : tr\("Rien n'a été annulé/);
+  assert.match(lire("src/gestion/js/etat.mjs"), /const lus = await etat\.store\.netsAnnulerPaiement\(vus\);\s+poserNets\(lus\);\s+return lus \|\| \[\];/);
+  // La règle rejouée : des versements vus qui n'existent plus ne changent rien.
+  const b = jeu();
+  b.table.m1 = { net_prevu: 600, net_paye: 250, paye_le: "2026-11-20", paye_lot: "NEUF", paye_versements: [{ date: "2026-11-20", montant: 250, lot: "NEUF" }] };
+  assert.deepEqual(ecrituresAnnulation([{ reservation_id: "m1", vu: 250, lots: ["ANCIEN-LOT"] }], outils(b)), [], "sans effet : rien à écrire, le net payé reste 250");
 });
 
 test("R404-07 : la date proposée et la borne « pas dans le futur » suivent le fuseau de l'organisation", async () => {

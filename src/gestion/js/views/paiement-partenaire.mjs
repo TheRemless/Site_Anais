@@ -6,7 +6,7 @@ import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, erreurPaiement, totalAPayer, refusBase, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, noterSortie, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
@@ -59,6 +59,7 @@ export const messageRefus = (err) => {
 
 const ERREURS = {
   rien: () => tr("Rien à payer : tout est déjà réglé ou sans net."),
+  sortie: () => tr("Une sortie en banque attend d'être notée sur ce service : notez-la d'abord."),
   vide: () => tr("Indiquez le montant payé."),
   nul: () => tr("Le montant doit être plus grand que zéro."),
   trop: () => tr("Le montant dépasse ce qui reste à payer. Corrigez d'abord le net prévu du service."),
@@ -71,8 +72,9 @@ const ERREURS = {
 // La fenêtre « Payer {partenaire} ». `lignes` : celles de ligneAPayer avec un reste, toutes du même partenaire.
 // Un service : le montant se corrige (versement partiel). Plusieurs : chacun est soldé, le total est celui du virement.
 export function ouvrirPaiementPartenaire(lignes, { apres = () => {} } = {}) {
-  const dues = (lignes || []).filter((l) => l.reste > 0);
-  if (!dues.length) return toast(ERREURS.rien());
+  // Un service dont une sortie en banque attend d'être notée ne se paie pas ici (R404-19) : il est écarté d'un paiement groupé.
+  const dues = (lignes || []).filter(payable);
+  if (!dues.length) return toast((lignes || []).some((l) => l.aNoter > 0) ? ERREURS.sortie() : ERREURS.rien());
   const seul = dues.length === 1;
   // Le jour dans le fuseau de l'organisation, pas celui de l'appareil (relecture R404-07) : depuis l'Europe en soirée, la date d'un
   // virement fait le jour même en Thaïlande était refusée comme future. La base contrôle avec le même jour (jour_organisation).
@@ -193,8 +195,11 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
   // Rejouable : la base retire par lot, une annulation déjà faite est sans effet.
   const faire = async () => {
     try {
-      await annulerPaiementNets(vus);
-      toast(tr("Paiement annulé."));
+      const lus = await annulerPaiementNets(vus);
+      // La base répond aussi quand il n'y avait plus rien à retirer (versements déjà annulés puis resaisis par un collègue, relecture
+      // R404-20) : on n'annonce une annulation que si un net payé a vraiment baissé par rapport à ce que l'écran affichait.
+      const baisse = liste.some((l) => { const n = lus.find((x) => x.reservation_id === l.reservation.id); return n && Number(n.net_paye || 0) < l.paye; });
+      toast(baisse ? tr("Paiement annulé.") : tr("Rien n'a été annulé : ce paiement l'était déjà, ou a changé depuis. L'écran vient d'être relu."), !baisse);
       apres();
     } catch (err) {
       if (conflitPassager(err)) return toast(tr("Un autre enregistrement touchait ces services au même moment. Rien n'a été annulé."), true, { action: tr("Réessayer"), faire });
@@ -240,6 +245,33 @@ export function montantLigne(l) {
   if (l.etat === "rien") return h("div", { class: "pp-combien" }, h("strong", null, prix(0)));
   return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.montre)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
 }
+
+// Noter une sortie que la banque prouve et que personne n'a notée (R404-19) : la différence, à la date de la sortie, moyen « banque ».
+// Après cela le versement a le montant de la ligne de banque, la garde le reconnaît, et le solde se paie normalement.
+export async function noterSortieBanque(l, { apres = () => {} } = {}) {
+  if (!(l.aNoter > 0)) return;
+  const partenaire = nomPartenaire(l.partenaire_id) || tr("ce partenaire");
+  const quand = l.sortiLe ? tr("du {date}", { date: formatDate(l.sortiLe) }) : "";
+  if (!(await confirmer(tr("Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?", { montant: prix(l.aNoter), quand, partenaire }), tr("Noter la sortie"), false, tr("Annuler")))) return;
+  try {
+    await payerNets(noterSortie(l, uid(), jourLocal()));
+    toast(tr("Sortie en banque notée pour {partenaire}.", { partenaire }));
+    apres();
+  } catch (err) {
+    if (refusPerime(err.message)) {
+      toast(messageRefus(err), true);
+      return relireNets([l.reservation.id]).then(apres);
+    }
+    toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
+  }
+}
+// Le geste principal d'une ligne : noter la sortie en banque d'abord, sinon payer.
+export const boutonPayer = (l, { apres, libelle = null, nom = "" }) =>
+  l.aNoter > 0
+    ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => noterSortieBanque(l, { apres }) }, tr("Noter la sortie en banque"))
+    : l.reste > 0
+      ? h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"))
+      : null;
 
 // Vers l'écran Banque, au mois du paiement, pour qui le voit ; sinon une simple mention. Un paiement rapproché s'y rouvre.
 export const banqueVisible = () => peut("banque.voir") && moduleActif("banque");
@@ -290,7 +322,7 @@ export function sectionAPayerDossier(d) {
             ? h(
                 "div",
                 { class: "pp-gestes" },
-                l.reste > 0 ? h("button", { class: "principal petit", type: "button", "aria-label": tr("Payer {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => ouvrirPaiementPartenaire([l], { apres: rafraichir }) }, tr("Payer")) : null,
+                boutonPayer(l, { apres: rafraichir, nom: `${nomPartenaire(l.partenaire_id)}, ${r.libelle}` }),
                 // Ce qui est rapproché en banque ne s'annule pas ici : un lien y mène, pour rouvrir le rapprochement d'abord.
                 l.annulable > 0 ? h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement à {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => annulerPaiementPartenaire(l, { apres: rafraichir }) }, tr("Annuler le paiement")) : null,
                 l.rapproche > 0 ? lienBanque(l.paye_le) : null

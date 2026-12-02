@@ -43,6 +43,10 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
   return {
     reservation: r, partenaire_id: r.partenaire_id || null, prevu, paye: paye || 0, montre: arrondi(montre), reste, etat, horsDu, trop, sansPrevu,
     sortiBanque: sorti > (paye || 0) ? arrondi(sorti) : 0, sortiLe: sorti > (paye || 0) ? (n && n.sorti_banque_le) || null : null,
+    // Relecture R404-19 : quand la banque prouve plus que ce qui est noté, cette sortie se NOTE d'abord (`aNoter`, plafonnée au net
+    // prévu), puis le solde se paie. Sans cela l'écran déduisait la sortie du reste affiché, la base ne recevait que le montant payé, et
+    // une fois le solde payé l'écran réclamait encore la part déjà sortie : le partenaire pouvait être payé deux fois.
+    aNoter: horsDu || prevu === null || !(sorti > (paye || 0)) ? 0 : Math.max(0, arrondi(Math.min(sorti, prevu) - (paye || 0))),
     paye_le: (n && n.paye_le) || null, moyen: (n && n.paye_moyen) || null, note: (n && n.paye_note) || "", lot: (n && n.paye_lot) || null, versements: versementsDe(n),
     // Un versement relié à un rapprochement validé de la Banque (clé « rapprochement », migration 236) ne s'annule pas à la main : la
     // base le refuserait. `annulable` : ce que la personne peut annuler ici ; `rapproche` : ce que la banque tient.
@@ -64,6 +68,11 @@ export const netAvecBanque = (n, sortis) => {
   return s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
 };
 
+// Un service se paie par la fenêtre quand il reste quelque chose ET qu'aucune sortie en banque n'attend d'être notée (R404-19).
+export const payable = (l) => !!l && l.reste > 0 && !(l.aNoter > 0);
+// Ce que l'écran envoie pour noter une sortie vue en banque : la différence, à la date de la sortie, « vu » = le net noté.
+export const noterSortie = (l, lot, ajd) => ({ lignes: [{ reservation_id: l.reservation.id, vu: l.paye, montant: l.aNoter }], lot, date: l.sortiLe && (!ajd || l.sortiLe <= ajd) ? l.sortiLe : ajd, moyen: "banque", note: null });
+
 // Compte pour le dû : pas annulé, pas payé sur place. `ecartees` : les dossiers annulés.
 export const compteDansDu = (r, ecartees = new Set()) => !!r && r.statut !== "annule" && !r.paye_sur_place && !ecartees.has(r.dossier_id);
 
@@ -82,7 +91,7 @@ export function aPayerDuDossier(reservations, netDe, { dossierAnnule = false } =
     .filter(Boolean)
     .sort((a, b) => String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
   const somme = (k, liste = lignes) => arrondi(liste.reduce((s, l) => s + (l[k] || 0), 0));
-  return { lignes, prevu: somme("prevu", lignes.filter((l) => !l.horsDu)), paye: somme("montre"), sortiBanque: somme("sortiBanque"), reste: somme("reste"), sansNet: lignes.filter((l) => l.etat === "sans_net").length, aPayer: lignes.filter((l) => l.reste > 0), trop: somme("trop"), sansPrevu: somme("sansPrevu") };
+  return { lignes, prevu: somme("prevu", lignes.filter((l) => !l.horsDu)), paye: somme("montre"), sortiBanque: somme("sortiBanque"), reste: somme("reste"), sansNet: lignes.filter((l) => l.etat === "sans_net").length, aPayer: lignes.filter(payable), aNoter: lignes.filter((l) => l.aNoter > 0), trop: somme("trop"), sansPrevu: somme("sansPrevu") };
 }
 
 // Contrôle d'un paiement avant de l'écrire. `lignes` : celles de ligneAPayer ; `montant` : nombre saisi, lu seulement pour UN service
@@ -90,6 +99,7 @@ export function aPayerDuDossier(reservations, netDe, { dossierAnnule = false } =
 // Renvoie null ou { champ: "montant" | "date" | "note", code }.
 export function erreurPaiement(lignes, { montant = null, date = "", note = "" } = {}, ajd = "") {
   if (!lignes || !lignes.length || lignes.some((l) => !(l.reste > 0))) return { champ: "montant", code: "rien" };
+  if (lignes.some((l) => l.aNoter > 0)) return { champ: "montant", code: "sortie" };
   if (lignes.length === 1) {
     if (montant === null || montant === undefined || Number.isNaN(Number(montant))) return { champ: "montant", code: "vide" };
     // Après arrondi (relecture R404-04) : 0,004 n'est pas un paiement, il écrivait un versement de 0 et effaçait la référence du vrai.

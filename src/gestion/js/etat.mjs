@@ -905,8 +905,11 @@ const poserNets = (lus) => {
 export async function payerNets(paiement) {
   poserNets(await etat.store.netsPayer(paiement));
 }
+// Rend les lignes de nets après l'appel : l'écran compare au montant vu pour dire si quelque chose a vraiment été annulé (R404-20).
 export async function annulerPaiementNets(vus) {
-  poserNets(await etat.store.netsAnnulerPaiement(vus));
+  const lus = await etat.store.netsAnnulerPaiement(vus);
+  poserNets(lus);
+  return lus || [];
 }
 // Relit les nets de ces services en base : après un refus « ce service a changé », ou une réponse perdue, l'écran montre ce qui est vrai.
 export async function relireNets(reservationIds) {
