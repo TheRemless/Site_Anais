@@ -4,13 +4,14 @@
 // `taxi` : l'entreprise est VIP Taxi Lanta (aucune facture montrée, le prix interne suit la course seul : pas de contrôle facture contre réservation,
 // ni de net ou de commission : Mr. Brown n'est pas payé par l'agence et sa commission se saisit le lendemain).
 // `reglage` : les réglages de l'écran (reglages.a_verifier), voir `reglageAVerifier`.
+import { uniteManquante } from "./partenaires-calc.mjs";
 import { ecartReservation, estFraisDeParc, hotelEtChambre, dateTexte } from "./operations-calc.mjs";
 
 // Les contrôles, dans l'ordre de l'écran. Chacun peut être coupé dans les réglages de l'écran (17.11.2026, audit section 2).
 export const CONTROLES = [
   "services_sans_heure", "services_sans_lieu", "services_sans_prix", "services_sans_net", "services_sans_commission",
   "factures_differentes_reservation", "notes_sur_place_hors_frais", "dossiers_sans_responsable", "clients_en_double", "clients_sans_contact",
-  "trajets_sans_prix", "prestations_prix_en_texte", "prestations_sur_place_hors_frais", "prestations_sans_net", "groupes_en_double",
+  "trajets_sans_prix", "prestations_sans_unite", "prestations_prix_en_texte", "prestations_sur_place_hors_frais", "prestations_sans_net", "groupes_en_double",
   "partenaires_sans_telephone", "partenaires_sans_whatsapp", "trajets_duree",
 ];
 // Seuils par défaut : ceux d'avant les réglages (20 minutes d'écart de durée, un téléphone d'au moins 6 chiffres, 100 lignes par contrôle) et 7 jours pour
@@ -104,6 +105,8 @@ export function aVerifier(db, { droits = {}, aujourdhui = "", tr = traduireParDe
 
   // Catalogue
   ajouter("trajets_sans_prix", "partenaires", false, trajets.filter((t) => vide(t.prix_adulte)).map((t) => ({ id: t.id, lien: `#/trajets?de=${encodeURIComponent(t.de)}&vers=${encodeURIComponent(t.vers)}`, texte: `${t.de} → ${t.vers}${t.depart ? `, ${t.depart}` : ""}`, detail: [nomPartenaire(t.partenaire_id), t.mode].filter(Boolean).join(" · ") })));
+  // V-12, R445-03 : sans unité, le prix compte une fois quel que soit le nombre de personnes. Une location ou un transfert s'y prêtent, pas une excursion.
+  ajouter("prestations_sans_unite", "partenaires", true, prestations.filter(uniteManquante).map((x) => prest(x, "")));
   ajouter("prestations_prix_en_texte", "partenaires", true, prestations.filter((x) => !x.sur_place && (x.prix_vente === null || x.prix_vente === undefined) && prixDansTexte(x.details)).map((x) => prest(x, "")));
   // « Sur place » coché sur une prestation qui n'est pas un frais de parc : elle entre dans les dossiers comme une note hors total au lieu d'un service
   // (16.11.2026, deux prestations de Mr Palm). Les prestations archivées comptent aussi : réactivées, elles referaient la même note.

@@ -5,7 +5,7 @@
 import { etat, reglages, entiteActive, imprimer, nomPartenaire, partenaireDe, resumeDossier, organisationActiveId } from "../etat.mjs";
 import { voucherExempleDonnees } from "../exemples.mjs";
 import { h } from "../ui.mjs";
-import { formatDate, formatNombre, aujourdhui } from "../calc.mjs";
+import { formatDate, montantEnDevise, aujourdhui } from "../calc.mjs";
 import { rolesDuService, optionsVoucher as optionsVoucherEn, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, montantParc, aPayerLeJour, statutReservation, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, remplirGabarit, embarcadereFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, pickupDepuisLibelle, dropOffDepuisLibelle, tarifParc, destinationPasseport, consigneCheckin, consigneCheckinFiche } from "../operations-calc.mjs";
 import { libelleClient, modeEn, estLigneOption } from "../partenaires-calc.mjs";
 import { estTaxi, estBookingSecret, estBookingConfirmation, volDejaDans } from "../taxi-calc.mjs";
@@ -31,7 +31,7 @@ const ligne = (libelle, valeur, ...suite) => h("p", { class: "v-ligne" }, h("spa
 const rempli = (v) => v !== null && v !== undefined && String(v).trim() !== "";
 const ligneSi = (libelle, valeur, ...suite) => (rempli(valeur) ? ligne(libelle, valeur, ...suite) : null);
 const cleEnLigne = (libelle, valeur) => (rempli(valeur) ? [h("span", { class: "v-espace" }), h("span", { class: "v-cle" }, `${libelle}${SEP}`), String(valeur)] : []);
-const prix = (n, devise) => (n === null || n === undefined || n === "" ? "" : `${devise} ${formatNombre(n)}`);
+const prix = (n, devise) => (n === null || n === undefined || n === "" ? "" : montantEnDevise(n, devise));
 
 // ---- Ce que le voucher lit hors de la réservation ---------------------------------------------------------------------------------
 // La prestation, le trajet et la fiche du partenaire, réduits à ce qui s'imprime (jamais de net) : ce qui se fige à l'envoi.

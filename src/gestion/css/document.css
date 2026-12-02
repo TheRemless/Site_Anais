@@ -213,3 +213,34 @@
 .rel-page .rel-chiffre strong small { display: inline; }
 .rel-page .rel-chiffre.fort { border: 2px solid #086b6b; background: #e2f1f1; }
 .rel-page .rel-alerte { margin: 4px 0; padding: 0; background: none; color: #6b4600; font-weight: 700; }
+
+/* Montants avec leurs centimes (« 12 345,00 € ») : une colonne plus large que celle de « CHF 12'345 », qui reste celle du format suisse. */
+.sheet.centimes .bandeau,
+.sheet.centimes .ligne { grid-template-columns: minmax(0, 1fr) 40mm; }
+.sheet.centimes.detail .bandeau,
+.sheet.centimes.detail .ligne { grid-template-columns: minmax(0, 1fr) 30mm 12mm 38mm; }
+.sheet.centimes .montant,
+.sheet.centimes .barre { letter-spacing: 0.06em; }
+
+/* ---- En-tête en flux (V-03, 02.12.2026) -------------------------------------------------------------------------------------------
+   Les positions d'origine restent, au dixième de millimètre : ce sont les hauteurs minimales des rangées. Un bloc plus haut que prévu
+   (adresse de cinq lignes, téléphone, licence, numéro fiscal, nom long) pousse la suite au lieu de passer dessous. Mesuré sur toutes les
+   combinaisons par scripts/gestion-entete-documents.mjs. Les centièmes de pixel rendent ce que l'addition des rangées perd à l'arrondi du
+   navigateur : sans eux, une ligne sur dix bougeait d'un demi-pixel sur les documents déjà en usage. La fiche de salaire (.paie) a déjà son en-tête en flux. */
+.sheet:not(.paie) > .sheet-tete { display: grid; height: auto; min-height: 86mm; box-sizing: border-box; padding: 0 15mm; grid-template-columns: auto auto; grid-template-rows: minmax(38mm, auto) minmax(14.5mm, auto) minmax(26.5mm, auto) minmax(7mm, auto); justify-content: space-between; column-gap: 8mm; align-items: start; }
+.sheet:not(.paie) > .sheet-tete > .sheet-ref { max-width: 150mm; overflow-wrap: anywhere; }
+.sheet:not(.paie) > .sheet-tete > .sheet-titre-texte { position: static; grid-area: 1 / 1 / auto / -1; width: 100%; box-sizing: border-box; margin: 24mm 0 0; padding-bottom: 4mm; overflow-wrap: anywhere; }
+.sheet:not(.paie) > .sheet-tete > .sheet-type-texte { position: static; grid-area: 2 / 1 / auto / -1; width: 100%; box-sizing: border-box; }
+.sheet:not(.paie) > .sheet-tete > .sheet-emetteur { position: static; grid-area: 3 / 1; overflow-wrap: anywhere; }
+.sheet:not(.paie) > .sheet-tete > .sheet-client { position: static; grid-area: 3 / 2 / span 2; margin-top: calc(3.5mm + 0.03px); padding-bottom: 1.4mm; overflow-wrap: anywhere; }
+.sheet:not(.paie) > .sheet-tete > .sheet-date,
+.sheet:not(.paie) > .sheet-tete > .sheet-refdate { position: static; grid-area: 4 / 1; margin-top: 0.04px; }
+.sheet:not(.paie) > .sheet-tete.long > .sheet-emetteur { padding-bottom: 2mm; }
+/* Un logo large garde ses proportions (pas d'object-fit : html2canvas, qui fabrique le PDF, l'ignore et l'étirait) ; un nom long passe à la ligne avant lui. */
+.sheet > .sheet-tete > .sheet-logo { width: auto; height: auto; max-width: 25.5mm; max-height: 25.5mm; }
+.sheet > .sheet-tete.centre > .sheet-logo { max-width: 36mm; max-height: 36mm; }
+.sheet:not(.paie) > .sheet-tete > .sheet-logo ~ .sheet-titre-texte { padding: 0 24mm 4mm; }
+/* Titre du document en image sous un logo centré : dans la rangée du titre, jamais sous le logo (R445-06). */
+.sheet:not(.paie) > .sheet-tete.centre > .sheet-type { top: 43.5mm; }
+/* En-tête centré : le logo d'abord, puis le titre du document, la référence et la date sous l'adresse. */
+.sheet:not(.paie) > .sheet-tete.centre { min-height: 93mm; grid-template-rows: minmax(40mm, auto) minmax(12.5mm, auto) minmax(27.5mm, auto) minmax(13mm, auto); }

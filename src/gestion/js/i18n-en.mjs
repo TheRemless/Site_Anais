@@ -1099,8 +1099,7 @@ export const EN = {
   "Clients, dossiers, devis, factures et paiements. Ni réglages ni suppression.": "Clients, files, quotes, invoices and payments. No settings and no deletion.",
   "Cliquer pour retirer la date d'envoi": "Click to remove the sent date",
   "Cmd": "Cmd",
-  "Code court affiché devant les montants, par exemple CHF, THB ou EUR. Changer la devise ne convertit pas les montants déjà saisis.": "Short code shown in front of amounts, for example CHF, THB or EUR. Changing the currency does not convert amounts already entered.",
-  "Codes courts comme CHF, EUR, THB, USD. Servent aussi pour les équivalents indicatifs.": "Short codes such as CHF, EUR, THB, USD. Also used for the indicative equivalents.",
+  "Codes courts comme EUR, USD ou GBP. Servent aussi pour les équivalents indicatifs.": "Short codes such as EUR, USD or GBP. Also used for the indicative equivalents.",
   "Colonne de la quantité": "Quantity column",
   "Colonne des montants (vide : comme le total)": "Amounts column (empty: same as the total)",
   "Colonne du prix unitaire": "Unit price column",
@@ -1536,7 +1535,6 @@ export const EN = {
   "Les tarifs se créent depuis la fiche d'un partenaire ou avec le bouton ci-dessus.": "Rates are created from a partner's page or with the button above.",
   "Les titres, libellés et conditions de paiement passent en anglais. Les textes des lignes (intitulés, descriptions) sont copiés tels quels : à traduire dans l'éditeur.": "Titles, labels and payment terms switch to English. The texts of the lines (titles, descriptions) are copied as they are: translate them in the editor.",
   "Les trajets des compagnies s'importent depuis Réglages, Sauvegarde, ou se créent ici.": "Company routes are imported from Settings, Backup, or created here.",
-  "Les variables entre accolades sont remplies d'après la réservation ou le dossier. Les textes thaïs sont des propositions à faire relire avant usage.": "Variables in braces are filled in from the reservation or the file. The Thai texts are suggestions to have checked before real use.",
   "Les vouchers se préparent depuis les réservations du dossier.": "Vouchers are prepared from the reservations of the file.",
   "Libellé": "Label",
   "Libellé de la date": "Date label",
@@ -4785,6 +4783,7 @@ for (const [k, v] of Object.entries(EN_IMPORT)) if (!(k in EN)) EN[k] = v;
 import { EN_NEUTRE_L3 } from "./i18n-en-neutre-l3.mjs";
 for (const [k, v] of Object.entries(EN_NEUTRE_L3)) if (!(k in EN)) EN[k] = v;
 
+import { EN_V0 } from "./i18n-en-v0.mjs"; for (const [k, v] of Object.entries(EN_V0)) if (!(k in EN)) EN[k] = v; // première facture (lot V0)
 import { EN_OPTIONS } from "./i18n-en-options.mjs"; for (const [k, v] of Object.entries(EN_OPTIONS)) if (!(k in EN)) EN[k] = v; // options payantes (lot L8)
 import { EN_ESSAI } from "./i18n-en-essai.mjs"; for (const [k, v] of Object.entries(EN_ESSAI)) if (!(k in EN)) EN[k] = v; // « Demander un essai » (migration 194) et MR-08
 import { EN_SALAIRES } from "./i18n-en-salaires.mjs"; for (const [k, v] of Object.entries(EN_SALAIRES)) if (!(k in EN)) EN[k] = v; // module Salaires (migrations 211 et 212)
