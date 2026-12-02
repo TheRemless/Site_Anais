@@ -1376,6 +1376,13 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async installerEntreprise({ organisation, nom, slug, reglages, roles, catalogue }) {
       return verifie(await sb.rpc("installer_entreprise", { p_organisation: organisation, p_nom: nom, p_slug: slug, p_reglages: reglages, p_roles: roles, p_catalogue: catalogue || [] }));
     },
+    // Pays, indicatif, format et devise d'un client neuf (migration 243). false : la base n'a pas encore la fonction, l'écran le dit.
+    async reglerContexteClient(organisation, { pays, indicatif, locale, devise }) {
+      const { error } = await sb.rpc("regler_contexte_client", { p_organisation: organisation, p_pays: pays, p_indicatif: indicatif, p_locale: locale, p_devise: devise });
+      if (error && fonctionAbsente(error)) return false;
+      verifie({ data: null, error });
+      return true;
+    },
     // Liste des clients de l'éditeur (migration 45) : nom, entreprises, client neuf ou non, adresse de la première administratrice.
     async clientsPlateforme() {
       return verifie(await sb.rpc("clients_plateforme"));

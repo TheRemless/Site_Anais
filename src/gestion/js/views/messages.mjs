@@ -1,5 +1,5 @@
 // Messages types : la fenêtre « Copier un message » (depuis une réservation ou un dossier) et l'écran qui les gère.
-import { reglages, estAdmin, enregistrerReglages, modeTaxi } from "../etat.mjs";
+import { reglages, estAdmin, enregistrerReglages, modeTaxi, thaiPresent } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
 import { uid, messagesDefautPour } from "../defauts.mjs";
 import { remplirGabarit, destinataireMessage, gabaritsPropose, gabaritsManquants, gabaritsRemis, langueClient } from "../operations-calc.mjs";
@@ -129,7 +129,7 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
         numero ? h("a", { class: "bouton principal", href: "#", onclick: (e) => { e.preventDefault(); window.open(`https://wa.me/${numero.replace("+", "")}?text=${encodeURIComponent(texte.value)}`, "_blank", "noopener"); if (surEnvoi) surEnvoi(); } }, icone("whatsapp"), tr("Ouvrir dans WhatsApp")) : null,
         h("button", { class: numero ? "secondaire" : "principal", type: "button", onclick: () => (copier(texte.value), surEnvoi && surEnvoi()) }, icone("copier"), tr("Copier"))
       ),
-      h("p", { class: "aide" }, tr("Les variables entre accolades sont remplies d'après la réservation ou le dossier. Les textes thaïs sont des propositions à faire relire avant usage."))
+      h("p", { class: "aide" }, tr("Les variables entre accolades sont remplies d'après la réservation ou le dossier."), tous.some((m) => m.langue === "th") ? ` ${tr("Les textes thaïs sont des propositions à faire relire avant usage.")}` : "")
     )
   );
   return fermer;
@@ -144,7 +144,7 @@ function formulaireMessage(m, apres) {
   const cle = h("select", { id: "m-cle" }, ...usages.map((u) => h("option", { value: u.cle }, tr(u.libelle))), ancien ? h("option", { value: ancien }, libelleUsage(ancien)) : null, h("option", { value: "" }, libelleUsage("")));
   cle.value = m.id ? m.cle || "" : (usages[0] || { cle: "" }).cle;
   const actif = h("input", { id: "m-actif", type: "checkbox", checked: m.actif !== false });
-  const langue = h("select", { id: "m-langue" }, LANGUES.map(([c, l]) => h("option", { value: c }, l)));
+  const langue = h("select", { id: "m-langue" }, LANGUES.filter(([c]) => c !== "th" || m.langue === "th" || thaiPresent()).map(([c, l]) => h("option", { value: c }, l)));
   langue.value = m.langue || "fr";
   const corps = h("textarea", { id: "m-corps", rows: 10, required: true });
   corps.value = m.corps || "";

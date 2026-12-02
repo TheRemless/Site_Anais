@@ -381,6 +381,7 @@ function editeurVue(id) {
     h("option", { value: "perso" }, tr("Texte propre à ce document"))
   );
   const cgv = h("input", { id: "d-cgv", type: "checkbox", checked: c.cgv !== false, onchange: (e) => ((c.cgv = e.target.checked), change()) });
+  const mentionTvaCase = String(regl.conditions.tva_mention || regl.conditions.tva_mention_en || "").trim();
   const tva = h("input", { id: "d-tva", type: "checkbox", checked: c.tva, onchange: (e) => ((c.tva = e.target.checked), change()) });
   if (!c.tva) tva.checked = false;
 
@@ -800,7 +801,8 @@ function editeurVue(id) {
       champ(tr("Pied de page"), pied),
       // Une facture sans lien vers des CGV n'a pas de phrase à afficher (voir document.mjs) : la case n'apparaît pas.
       doc.type !== "devis" && !(regl.conditions.cgv_url || "").trim() && !((regl.libelles || {}).cgv_facture || (regl.libelles_en || {}).cgv_facture || "").trim() ? null : h("label", { class: "case", for: "d-cgv" }, cgv, tr("Afficher la phrase sur les Conditions Générales de Vente")),
-      h("label", { class: "case", for: "d-tva" }, tva, tr("Afficher « {tva_mention} »", { tva_mention: regl.conditions.tva_mention })),
+      // Sans mention dans les réglages, la case ne dirait rien (V-18 : « Afficher "" »).
+      mentionTvaCase ? h("label", { class: "case", for: "d-tva" }, tva, tr("Afficher « {tva_mention} »", { tva_mention: mentionTvaCase })) : null,
       h("label", { class: "case", for: "d-eq" }, eqActif, tr("Afficher l'équivalent dans une ou plusieurs autres devises, à titre indicatif")),
       eqBloc
     ),
