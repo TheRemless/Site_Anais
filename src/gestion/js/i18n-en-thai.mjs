@@ -5,7 +5,7 @@ export const EN_THAI = {
   // Droit « vouchers.seul » : la langue ne dépend plus de lui
   "Ne voir que l'écran « Nouveau voucher » (entreprise en mode taxi)": "Only see the “New voucher” screen (company in taxi mode)",
   // Administration : langue d'une personne (R421-01)
-  "Français, anglais ou thaï (écrans qui ont des textes thaïs, le reste en anglais). La personne peut la changer ensuite dans « Mon compte ».": "French, English or Thai (screens with Thai texts in Thai, the rest in English). The person can change it later in “My account”.",
+  "Les écrans qui n'ont pas de textes dans cette langue s'affichent en anglais. La personne peut la changer ensuite dans « Mon compte ».": "Screens without texts in this language are shown in English. The person can change it later in “My account”.",
   "Pour la personne à la saisie des vouchers : un formulaire, l'aperçu du voucher et l'envoi de l'image à la personne responsable. Avec le droit « Préparer et envoyer les factures pour la fiduciaire », un second onglet ouvre ces factures. Ni menu, ni autres écrans. Pour l'écran en thaï, choisir la langue ไทย du compte de la personne.": "For the person entering vouchers: a form, the voucher preview and sending the image to the person in charge. With the right “Prepare and send the invoices for the accountant”, a second tab opens these invoices. No menu, no other screens. For the screen in Thai, choose the language ไทย on the person's account.",
   "Le thaï n'est pas encore disponible : la base n'a pas la migration 237. La langue reste celle d'avant.": "Thai is not available yet: the database does not have migration 237. The language stays as it was.",
   // Mon compte
