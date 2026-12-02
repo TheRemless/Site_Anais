@@ -1,5 +1,9 @@
 {
  "commit": "74db4701",
+ "cles": {
+  "demo": "gestion-zwald-demo-v13",
+  "agence": "gestion-demo-agence-v2"
+ },
  "formes": {
   "demo": {
    "agent_cartes": {

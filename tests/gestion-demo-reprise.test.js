@@ -9,12 +9,16 @@
 // Le test fabrique, avec le code actuel, une démo neuve ramenée à la forme de l'instantané, la recharge et la compare à une démo neuve,
 // pour « ?demo » et « ?demo=agence » : mêmes tables présentes et non vides, mêmes modules allumés par entreprise (moduleAllume, la
 // décision du menu), même boîte WhatsApp par entreprise et mêmes indicateurs « disponible ».
+// Limite : pas de DOM en Node. Le test vérifie la décision du menu et les données de chaque écran, pas le rendu.
+// Si la clé de stockage du code actuel n'est plus celle de l'instantané (montée de version, v14 par exemple), l'ancienne démo est jetée
+// au chargement : rien à reprendre, le test le dit en « skip ».
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formeDe, ramenerALaForme, chargerDemo, DEMOS_STOCKEES } from "./aides-forme-demo.mjs";
+const SOURCE_STORE = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/gestion/js/store-local.mjs"), "utf8");
 import { MODULES, moduleAllume } from "../src/gestion/js/modules.mjs";
 import { brancherNumero, lecteurWhatsApp } from "../src/gestion/js/whatsapp-calc.mjs";
 import { entreprisesDuNumero } from "../src/gestion/js/whatsapp-comptes-calc.mjs";
@@ -24,6 +28,7 @@ const INSTANTANE = JSON.parse(readFileSync(path.join(RACINE, "tests/forme-demo-m
 
 // Ce que l'écran tire des données chargées : rien des valeurs elles-mêmes (identifiants et dates changent d'une démo à l'autre).
 function ceQueVoitLEcran(d) {
+  const types = Object.fromEntries(Object.keys(d).sort().map((k) => [k, Array.isArray(d[k]) ? "tableau" : d[k] === null ? "null" : typeof d[k]]));
   const tables = Object.keys(d).filter((k) => Array.isArray(d[k])).sort();
   const nonVides = tables.filter((k) => d[k].length > 0);
   const disponibles = Object.fromEntries(Object.keys(d).filter((k) => k.endsWith("_disponible")).sort().map((k) => [k, d[k]]));
@@ -38,22 +43,30 @@ function ceQueVoitLEcran(d) {
     };
   }
   brancherNumero(null);
-  return { tables, nonVides, disponibles, parEntreprise };
+  return { types, tables, nonVides, disponibles, parEntreprise };
 }
 
 test("l'instantané de forme couvre les deux démos et vient d'une mise en ligne", () => {
   assert.match(String(INSTANTANE.commit), /^[0-9a-f]{7,40}$/);
+  assert.deepEqual(Object.keys(INSTANTANE.cles || {}).sort(), Object.keys(DEMOS_STOCKEES).sort());
   for (const quelle of Object.keys(DEMOS_STOCKEES)) assert.ok(Object.keys(INSTANTANE.formes[quelle] || {}).length > 10, quelle);
 });
 
 for (const quelle of Object.keys(DEMOS_STOCKEES)) {
-  test(`${DEMOS_STOCKEES[quelle].recherche} : une démo enregistrée par la dernière mise en ligne se recharge comme une démo neuve`, async () => {
+  const cleActuelle = SOURCE_STORE.includes(`"${(INSTANTANE.cles || {})[quelle]}"`);
+  const titre = `${DEMOS_STOCKEES[quelle].recherche} : une démo enregistrée par la dernière mise en ligne se recharge comme une démo neuve`;
+  if (!cleActuelle) {
+    test.skip(`${titre} (clé de stockage changée depuis l'instantané : l'ancienne démo est jetée, rien à reprendre)`);
+    continue;
+  }
+  test(titre, async () => {
     const neuve = await chargerDemo({ racine: RACINE, quelle });
-    const cle = DEMOS_STOCKEES[quelle].cle;
+    const cle = INSTANTANE.cles[quelle];
     const ancienne = new Map([[cle, JSON.stringify(ramenerALaForme(JSON.parse(neuve.stockage.get(cle)), INSTANTANE.formes[quelle]))]]);
     const reprise = await chargerDemo({ racine: RACINE, quelle, stockage: ancienne });
     const attendu = ceQueVoitLEcran(neuve.donnees);
     const obtenu = ceQueVoitLEcran(reprise.donnees);
+    assert.deepEqual(obtenu.types, attendu.types, "chaque clé présente avec le même type");
     assert.deepEqual(obtenu.tables, attendu.tables, "tables présentes");
     assert.deepEqual(obtenu.nonVides, attendu.nonVides, "tables non vides");
     assert.deepEqual(obtenu.disponibles, attendu.disponibles, "indicateurs « disponible »");

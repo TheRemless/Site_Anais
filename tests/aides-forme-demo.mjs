@@ -3,9 +3,9 @@
 //
 // Régénérer l'instantané (tests/forme-demo-mise-en-ligne.json) À CHAQUE MISE EN LIGNE seulement, depuis le code de master qui part en
 // ligne, jamais dans la PR qui change la démo :
-//   git worktree add /tmp/forme-demo <commit de la mise en ligne>
+//   mkdir /tmp/forme-demo && git archive <commit de la mise en ligne> src/gestion/js | tar -x -C /tmp/forme-demo
 //   node tests/aides-forme-demo.mjs /tmp/forme-demo <commit> > tests/forme-demo-mise-en-ligne.json
-//   git worktree remove /tmp/forme-demo
+//   rm -r /tmp/forme-demo
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 
@@ -67,9 +67,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   const racine = path.resolve(process.argv[2] || ".");
   const commit = process.argv[3] || null;
   const formes = {};
+  const clesStockage = {};
   for (const quelle of Object.keys(DEMOS)) {
     const { stockage } = await chargerDemo({ racine, quelle });
-    formes[quelle] = formeDe(JSON.parse(stockage.get(DEMOS[quelle].cle)));
+    // La clé de la démo de ce code : la seule qui ne porte pas « utilisateur ».
+    const cle = [...stockage.keys()].find((k) => !k.includes("utilisateur"));
+    clesStockage[quelle] = cle;
+    formes[quelle] = formeDe(JSON.parse(stockage.get(cle)));
   }
-  process.stdout.write(JSON.stringify({ commit, formes }, null, 1) + "\n");
+  process.stdout.write(JSON.stringify({ commit, cles: clesStockage, formes }, null, 1) + "\n");
 }
