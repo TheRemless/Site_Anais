@@ -27,7 +27,7 @@ end $$;
 drop table if exists langues_avant_237;
 drop function if exists choisir_ma_langue(text);
 
-create or replace function definir_ma_langue(l text) returns void language sql security definer set search_path = public as $$
+create or replace function definir_ma_langue(l text) returns void language sql security definer set search_path = public, pg_temp as $$
   update profils set langue = l where user_id = auth.uid() and l in ('fr', 'en')
 $$;
 revoke all on function definir_ma_langue(text) from public, anon;

@@ -113,6 +113,8 @@ for (const k of COMPTES) ok(apres[k] === attendu[k], `${k} : ${avant[k]} → ${a
 const sauvegarde = Object.fromEntries((await db.query("select user_id, langue, regle from langues_avant_237")).rows.map((x) => [COMPTES.find((k) => u[k] === x.user_id), [x.langue, x.regle]]));
 ok(JSON.stringify(sauvegarde.voucher) === JSON.stringify(["fr", "voucher_seul"]) && sauvegarde.voucher_vide[0] === null && sauvegarde.chauffeur_en[0] === "en" && sauvegarde.fid[1] === "fiduciaire_simple", "la langue d'avant de chaque compte repris est gardée, avec sa règle");
 ok(Object.keys(sauvegarde).length === 6, "six comptes repris (dont l'inactif), aucun autre");
+const chemins = (await db.query("select proname, proconfig from pg_proc where proname in ('choisir_ma_langue', 'definir_ma_langue')")).rows;
+ok(chemins.length === 2 && chemins.every((x) => JSON.stringify(x.proconfig) === JSON.stringify(["search_path=public, pg_temp"])), `search_path = public, pg_temp sur les deux fonctions (R421-09) : ${JSON.stringify(chemins.map((x) => x.proconfig))}`);
 const lisible = await essaie(u.admin, "select count(*) from langues_avant_237");
 ok(!lisible.ok, "langues_avant_237 n'est pas lisible par une session connectée");
 await essaie(u.employe, "select choisir_ma_langue('th')");
