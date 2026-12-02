@@ -76,6 +76,7 @@ test("FI-16 : Fiduciaire éteinte ne montre plus de bandeau rouge", () => {
 test("FI-14 : type de document, rôle système, portée et droits traduits par leur clé ; le reste tel quel", () => {
   assert.equal(libelleJournal("documents", "facture BL-2026-0090"), "facture BL-2026-0090", "en français, la clé est le mot");
   assert.equal(libelleJournal("documents", "proforma X"), "proforma X", "type inconnu : tel quel");
+  assert.equal(libelleJournal("documents", "facture_locale XX-2026-0001"), "facture locale XX-2026-0001", "troisième type (R403-04)");
   assert.equal(libelleJournal("roles", "Chauffeurs"), "Chauffeurs");
   assert.equal(libelleJournal("roles", "Lecteur"), "Lecteur");
   assert.equal(libelleJournal("clients", ""), "");

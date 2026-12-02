@@ -89,7 +89,7 @@ export function descripteurFocus({ id = "", href = "", rang = -1 } = {}) {
 // le nom du rôle pour un rôle. Les deux mots qui viennent de l'outil se traduisent ici par leur clé, à l'affichage, pour les anciennes
 // lignes comme pour les nouvelles : le type du document (clé de documents.type, premier mot du libellé) et le nom d'un rôle créé avec
 // l'entreprise (ROLES_SYSTEME). Un rôle renommé, une tâche, un client : écrits par l'agence, laissés tels quels.
-const TYPES_DOCUMENT = { devis: N_("devis"), facture: N_("facture") };
+const TYPES_DOCUMENT = { devis: N_("devis"), facture: N_("facture"), facture_locale: N_("facture locale") };
 const NOMS_ROLES = new Set(ROLES_SYSTEME.map((r) => r.nom));
 export function libelleJournal(table, libelle) {
   const texte = String(libelle ?? "");
