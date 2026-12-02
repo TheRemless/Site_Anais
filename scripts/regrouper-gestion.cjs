@@ -61,6 +61,9 @@ async function regrouperGestion({ source, sortie }) {
   for (const [f, cible] of Object.entries(css)) index = index.replace(`href="css/${f}"`, `href="${cible}"`);
   const precharges = premiers.map((p) => `<link rel="modulepreload" href="${p}">\n`).join("");
   index = index.replace('<script type="module" src="js/app.mjs"></script>', `${precharges}<script type="module" src="${nom(entree)}"></script>`);
+  // La connexion à la base s'ouvre pendant que le code arrive : trois allers-retours de moins avant la première lecture. L'adresse vient de config.mjs.
+  const base = (fs.readFileSync(path.join(source, "js/config.mjs"), "utf8").match(/SUPABASE_URL:\s*"(https:\/\/[^"/]+)/) || [])[1];
+  if (base) index = index.replace('<link rel="preload" href="assets/fonts/', `<link rel="preconnect" href="${base}" crossorigin>\n$&`);
   if (!index.includes(nom(entree))) throw new Error("regrouper-gestion : balise du point d'entrée introuvable dans index.html");
   fs.writeFileSync(fichierIndex, index);
 
