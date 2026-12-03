@@ -36,6 +36,7 @@ import { gestePrincipal, entreesMenu, groupesMenu, comparaisonEnregistrement } f
 import { commissionARecalculer, recalculerUneCommission, ecartCommissionRecue } from "./recalcul-commission.mjs";
 import { saisieRapideNet } from "./saisie-net.mjs";
 import { texteCorrection } from "../encaisser-calc.mjs";
+import { oublierPartiel } from "../encaisser-calc.mjs";
 import { proposerAnnulationDossier } from "./annulation-dossier.mjs";
 import { blocOptionsReservation } from "./options-reservation.mjs";
 
@@ -332,7 +333,7 @@ export async function dupliquerService(r, apres) {
   );
 }
 
-export const listeReservations = (rs, opts) => h("ul", { class: "cartes" }, rs.map((r) => h("li", { class: "carte" }, carteReservation(r, opts))));
+export const listeReservations = (rs, opts) => h("ul", { class: "cartes" }, rs.map((r) => h("li", { class: "carte", "data-reservation": r.id }, carteReservation(r, opts))));
 
 // Supprime une réservation. En mode excursions la facture est la source du dossier : les lignes du service en sortent aussi, sinon elles
 // resteraient facturées et affichées (date, prestataire, note sur place) pour un service qui n'existe plus. Renvoie true si c'est fait.
@@ -774,7 +775,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           if (!r.id) await rattacherCourseTaxi(res);
           // Seuls les champs changés ici s'écrivent : la base recalcule le net et la commission prévus quand le tarif, les personnes ou le mode changent
           // (migration 32), et la valeur lue à l'ouverture ne doit pas écraser ce recalcul.
-          const netsChanges = nets ? champsNetsChanges(n, { net_prevu: nb(netPrevu.value), commission_prevue: nb(commissionPrevue.value), commission_recue: nb(commissionRecue.value), commission_recue_le: commissionLe.value || null }) : {};
+          const netsChanges = nets ? oublierPartiel(n, champsNetsChanges(n, { net_prevu: nb(netPrevu.value), commission_prevue: nb(commissionPrevue.value), commission_recue: nb(commissionRecue.value), commission_recue_le: commissionLe.value || null })) : {};
           // Ce que la base vient de recalculer n'est pas réécrit par le champ vidé (ou rempli d'après la règle) du formulaire.
           if (serviceChange && !netTape) delete netsChanges.net_prevu;
           if (serviceChange && !commissionTapee) delete netsChanges.commission_prevue;
