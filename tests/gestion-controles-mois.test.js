@@ -62,7 +62,7 @@ function fabriquer(graine, brouille) {
   return { services, nets, mv, parts, paiements, h };
 }
 const imports = ["2026-10", "2026-11", "2026-12", "2027-01"].map((periode) => ({ periode, statut: "garde" }));
-const voir = (w) => ["2026-11", "2026-12"].flatMap((mois) => C.constats({ mois, ajd: "2027-02-10", paiements: w.paiements, parts: w.parts, factures: [], reponses: [], comptes: [{ id: "B", devise: "THB", banque: "K", libelle: "", rapproche: true, imports, mouvements: w.mv }], entreprises: ["S", "T"].map((e) => ({ id: e, devise: "THB", reglages: {}, reservations: w.services.filter((r) => r.entite_id === e), netDe: (r) => w.nets.get(r.id), ecartees: new Set(), partenaires: NOMS.map((nom, i) => ({ id: `P${i}`, nom })), peut: () => true })) }));
+const voir = (w) => ["2026-11", "2026-12"].flatMap((mois) => C.constats({ cachees: [], mois, ajd: "2027-02-10", paiements: w.paiements, parts: w.parts, factures: [], reponses: [], comptes: [{ id: "B", devise: "THB", banque: "K", libelle: "", rapproche: true, imports, mouvements: w.mv }], entreprises: ["S", "T"].map((e) => ({ id: e, devise: "THB", reglages: {}, reservations: w.services.filter((r) => r.entite_id === e), netDe: (r) => w.nets.get(r.id), ecartees: new Set(), partenaires: NOMS.map((nom, i) => ({ id: `P${i}`, nom })), peut: () => true })) }));
 
 for (const brouille of [false, true])
   test(`${brouille ? "dates et comptes brouillés" : "mois propres"} : aucune question sur un mois rapproché, aucun bouton principal faux`, { timeout: 120000 }, () => {

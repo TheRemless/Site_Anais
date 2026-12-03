@@ -1674,6 +1674,16 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async comptaRepondre(p) {
       return verifieAvecCode(await sb.rpc("compta_repondre", { p_reponse: p }));
     },
+    // Refusé ou pas encore installé : null, on ne sait pas, donc rien n'est « introuvable » (comptabilite-donnees.mjs).
+    async banqueDevisesCachees(organisationId) {
+      const { data, error } = await sb.rpc("banque_devises_cachees", { p_organisation: organisationId });
+      return error ? null : data || [];
+    },
+    // Redemander : la réponse gardée s'efface, la question revient. Une ligne que le rôle ne peut pas effacer ne disparaît pas en silence.
+    async comptaRedemander(entiteId, cle) {
+      const lignes = verifie(await sb.from("comptabilite_reponses").delete().eq("entite_id", entiteId).eq("cle", cle).select("id"));
+      if (!lignes.length) throw new Error("compta_change");
+    },
     async banquePartsDisparues(organisationId) {
       const { data, error } = await sb.rpc("banque_parts_disparues", { p_organisation: organisationId });
       if (error && ["PGRST202", "42883"].includes(error.code)) return [];

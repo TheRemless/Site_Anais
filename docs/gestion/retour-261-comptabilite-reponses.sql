@@ -5,6 +5,7 @@ drop function if exists compta_repondre(jsonb);
 drop function if exists banque_redecouper(uuid, jsonb, jsonb);
 drop function if exists banque_rattache(text, uuid);
 drop function if exists banque_fiche_visible(text, uuid);
+drop function if exists banque_devises_cachees(uuid);
 drop function if exists banque_parts_disparues(uuid);
 drop function if exists banque_part_disparue(text, uuid);
 drop trigger if exists nettoyer_reponses on paiements;

@@ -13,6 +13,7 @@
 // L'entreprise d'une question est celle de la FICHE. Le compte bancaire peut être rangé sous une autre : ses droits à lui se lisent à part.
 import { versementsDe } from "./paiements-partenaire-calc.mjs";
 import { MEMES_COLONNES } from "./controles-compta-colonnes.mjs";
+import { comptesDuMoyen, classeMoyen, PAR_VIREMENT } from "./moyens-banque.mjs";
 
 // Marque un texte à traduire sans le traduire (même convention que i18n.mjs, sans en dépendre : l'Assistant lit ce fichier côté serveur).
 const N_ = (x) => x;
@@ -45,15 +46,6 @@ export const delaiCommission = (reglages) => {
 const petitEcart = (centimes) => Math.min(Math.round(centimes * 0.02), 5000);
 
 // ---- Où chercher l'argent ------------------------------------------------------------------------------------------------------------------
-const PAR_VIREMENT = ["virement", "@banque"];
-const compteWise = (c) => /\bwise\b/i.test(`${c.banque || ""} ${c.libelle || ""}`);
-// Les comptes où un paiement de ce moyen se verrait. Un virement : les comptes bancaires. Un autre moyen (Wise, une banque nommée) : seulement un compte suivi
-// qui porte ce nom. Espèces, carte, « autre » : aucun, on ne cherche pas. Sans moyen noté : les comptes bancaires, pour proposer, jamais pour accuser.
-export function comptesDuMoyen(moyen, devise, comptes) {
-  const memes = (comptes || []).filter((c) => c.actif !== false && plat(c.devise) === plat(devise));
-  if (!moyen || PAR_VIREMENT.includes(moyen)) return memes.filter((c) => !compteWise(c));
-  return ["especes", "autre"].includes(moyen) ? [] : memes.filter((c) => plat(`${c.banque || ""} ${c.libelle || ""}`).split(/[^a-z0-9]+/).includes(plat(moyen)));
-}
 // Jusqu'où un relevé gardé couvre son mois : un fichier demandé avant la fin du mois s'arrête la veille de sa demande.
 const finCouverte = (imp) => (imp.demande_le && imp.demande_le <= finDuMois(imp.periode) ? jours(imp.demande_le, -1) : finDuMois(imp.periode));
 export function couvre(compte, du, au) {
@@ -278,15 +270,19 @@ const argent = (centimes, devise) => ({ montant: rond(centimes), devise });
 //   parts : toutes les parts validées connues, et les proposées des mois lus ; disparues : les identifiants des parts validées dont la fiche n'existe plus ;
 //   contreparties : ce que la Banque a appris (banque_contreparties) ; factures : [{ id, entite_id, reservation_id, numero, montant, date_facture, devise }] ;
 //   orphelines : [{ entite_id, reservation_id, libelle, deja_facture, devise }], les lignes de la fiduciaire dont le service n'existe plus ;
-//   reponses : [{ entite_id, cle, empreinte, reponse: "normal" | "attendre", jusqua }], null tant que la base ne les garde pas.
+//   reponses : [{ entite_id, cle, empreinte, reponse: "normal" | "attendre", jusqua, motif }], null tant que la base ne les garde pas ;
+//   cachees : les devises où un compte de l'organisation échappe à la personne (banque_devises_cachees). Absent ou null : on ne sait pas, donc rien n'est
+//     vérifiable. [] : la personne lit tous les comptes.
 // }
 // Rend [{ id, type, entite_id, cible, fiches, fiche_id, reservation_id, dossier_id, partenaire_id, montant, devise, pourquoi: { texte, vars }, solutions }], la
 // plus utile d'abord. `fiches` : une par service concerné ; les champs au singulier sont ceux de la première.
 // Une solution : { code, titre, raison, principal?, ...ce qu'il faut pour l'exécuter }. Les montants des `vars` sont { montant, devise }.
 export const constats = (x) => controler(x).constats;
 
-// `plusTard` : { n, depuis } pour les fiches du mois que les relevés ne couvrent pas encore (leurs questions viendront le mois suivant) ; `bloques` :
+// `plusTard` : les fiches du mois que les relevés ne couvrent pas encore, chacune avec `releve`, le mois du relevé qui suffira pour elle ; `bloques` :
 // [{ compte_id, periode, debut }], les relevés qui manquent pour vérifier ce mois-ci. `debut` : le compte n'a aucun relevé aussi ancien, ce n'est pas un oubli.
+// `{ devise, droits: true }` : un compte de cette devise échappe à la personne, rien n'est demandé. `repondues` : les réponses gardées qui tiennent encore des
+// questions de ce mois à l'écart, pour pouvoir revenir dessus.
 export function controler(x) {
   const { mois, ajd, entreprises = [], comptes = [] } = x;
   const toutes = fiches(x);
@@ -300,14 +296,22 @@ export function controler(x) {
   const facture = new Map();
   for (const f of x.factures || []) facture.set(f.reservation_id, { centimes: ((facture.get(f.reservation_id) || {}).centimes || 0) + c2(f.montant), numeros: [...((facture.get(f.reservation_id) || {}).numeros || []), f.numero] });
   const reponses = x.reponses && new Map(x.reponses.map((r) => [`${r.entite_id}|${r.cle}`, r]));
-  const repondu = (entite_id, cle, vue) => {
+  const repondues = [];
+  // `quoi` : la ligne à montrer parmi les réponses gardées, null quand elle n'est pas de ce mois.
+  const repondu = (entite_id, cle, vue, quoi = null) => {
     const r = reponses && reponses.get(`${entite_id}|${cle}`);
-    return !!r && r.empreinte === vue && (r.reponse === "normal" || (!!r.jusqua && r.jusqua >= ajd));
+    const tient = !!r && r.empreinte === vue && (r.reponse === "normal" || (!!r.jusqua && r.jusqua >= ajd));
+    if (tient && quoi) repondues.push({ ...quoi, entite_id, cle, reponse: r.reponse, jusqua: r.jusqua || null, motif: r.motif || "", cree_le: r.cree_le || null });
+    return tient;
   };
+  const cachees = x.cachees && new Set([...x.cachees].map(plat));
+  const cachee = (devise) => !cachees || cachees.has(plat(devise));
+  const sansDroits = new Set();
   const parEntreprise = new Map(entreprises.map((e) => [e.id, e]));
   const ctx = { ajd, garde: !!reponses, mouvements, comptes, ouvertes: [], faites: new Set() };
 
   const ouvertes = ctx.ouvertes;
+  const ici = (f) => moisDe(f.au) === mois;
   for (const f of toutes) {
     if (!f.jour) continue;
     f.e = parEntreprise.get(f.entite_id);
@@ -318,12 +322,17 @@ export function controler(x) {
     f.facture = (f.reservation && facture.get(f.reservation.id)) || null;
     if (f.facture && f.facture.centimes <= 0) f.facture = null;
     f.ecrit = f.e.peut("dossiers.ecrire") && (f.cible === "paiement" ? f.e.peut("paiements.ecrire") : f.e.peut("partenaires.nets"));
-    if (!f.comptes.length || repondu(f.entite_id, f.cle, f.empreinte) || dejaProposees.has(f.cle)) continue;
+    if (repondu(f.entite_id, f.cle, f.empreinte, ici(f) ? ligneDe(f) : null) || dejaProposees.has(f.cle)) continue;
+    // Introuvable aux yeux de la personne ne veut pas dire introuvable : un compte qu'elle ne voit pas a pu le recevoir. Seul ce qui est déjà rattaché se dit.
+    if (cachee(f.devise) && !(!f.centimes && f.rattache)) {
+      if (ici(f) && f.manque > 0 && classeMoyen(f.moyen, f.devise, comptes) !== "hors") sansDroits.add(f.devise);
+      continue;
+    }
+    if (!f.comptes.length) continue;
     // Un dossier dans une devise, un virement dans une autre : la Banque refuse de les rattacher, on ne le propose pas.
     f.cherchable = f.manque > 0 && !f.converti;
     ouvertes.push(f);
   }
-  const ici = (f) => moisDe(f.au) === mois;
   const couverte = (f) => tousCouvrent(f.comptes, f.du, f.au);
 
   const sortie = [];
@@ -378,10 +387,14 @@ export function controler(x) {
   const trouve = (c) => (c.solutions[0] && c.solutions[0].principal ? 0 : 1);
   return {
     constats: sortie.sort((a, b) => trouve(a) - trouve(b) || TYPES.indexOf(a.type) - TYPES.indexOf(b.type) || c2(b.montant) - c2(a.montant) || a.id.localeCompare(b.id)),
-    plusTard: { n: attendent.length, depuis: attendent.map((f) => f.jour).sort()[0] || null },
-    bloques: [...bloques.values()],
+    plusTard: attendent.map((f) => ({ ...ligneDe(f), releve: moisDe(f.au) })).sort((a, b) => a.date.localeCompare(b.date) || a.cle.localeCompare(b.cle)),
+    bloques: [...bloques.values(), ...[...sansDroits].map((devise) => ({ devise, droits: true }))],
+    repondues: repondues.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.cle.localeCompare(b.cle)),
   };
 }
+
+// Une fiche en une ligne, pour la nommer sans en faire une question.
+const ligneDe = (f) => ({ entite_id: f.entite_id, cle: f.cle, cible: f.cible, fiche_id: f.id, reservation_id: f.reservation ? f.reservation.id : null, dossier_id: f.dossier_id || null, partenaire_id: f.partenaire_id, libelle: f.libelle, date: f.jour, montant: rond(f.centimes || f.attendu), devise: f.devise, moyen: f.moyen, attendu: !f.centimes });
 
 function assembler(lot, c) {
   const tri = [...lot].sort((a, b) => String(a.date_service || a.date).localeCompare(String(b.date_service || b.date)) || a.id.localeCompare(b.id));
@@ -421,7 +434,7 @@ function doublons(paiements, toutes, mouvements) {
 
 // ---- Les réponses possibles -------------------------------------------------------------------------------------------------------------------------
 const gardees = (f, ctx) => ctx.garde && f.e.peut("dossiers.ecrire");
-const normal = (f, ctx) => (gardees(f, ctx) ? [{ code: "normal", titre: { texte: N_("Ne plus demander") }, raison: { texte: N_("C'est en ordre. Le motif se garde et la question ne revient que si la fiche change.") } }] : []);
+const normal = (f, ctx) => (gardees(f, ctx) ? [{ code: "normal", titre: { texte: N_("Ne plus demander") }, raison: { texte: N_("C'est en ordre. Le motif se garde et la question ne revient que si la fiche change, ou si vous la redemandez.") } }] : []);
 const attendre = (f, ctx) => (gardees(f, ctx) ? [{ code: "attendre", titre: { texte: N_("Pas encore") }, raison: { texte: N_("La question revient dans {n} jours."), vars: { n: ATTENTE } }, jours: ATTENTE }] : []);
 const voirBanque = (f, m) => ({ code: "banque", titre: { texte: N_("Chercher dans la Banque") }, raison: { texte: N_("Ouvre les mouvements, pour choisir vous-même.") }, compte_id: (m ? m.compte : f.comptes[0] || {}).id || null });
 
@@ -430,7 +443,7 @@ function doublon(f, autre, ctx) {
     type: "doublon", montant: rond(f.centimes), autre: { fiche_id: autre.id, date: autre.date, montant: rond(autre.centimes), vu: vuDe(autre), rattache: rond(autre.rattache) },
     pourquoi: { texte: N_("{montant} notés deux fois dans ce dossier, le {date} et le {autre}. La banque ne montre qu'un seul versement de ce montant."), vars: { montant: argent(f.centimes, f.devise), date: autre.date, autre: f.date } },
     solutions: [
-      ...(gardees(f, ctx) ? [{ code: "normal", titre: { texte: N_("Ce sont deux paiements") }, raison: { texte: N_("Les deux restent. La question ne revient que si la fiche change.") }, motif: "Deux paiements distincts" }] : []),
+      ...(gardees(f, ctx) ? [{ code: "normal", titre: { texte: N_("Ce sont deux paiements") }, raison: { texte: N_("Les deux restent. La question ne revient que si la fiche change.") }, motif: N_("Deux paiements distincts") }] : []),
       ...(f.e.peut("paiements.ecrire") && !f.rattache ? [{ code: "supprimer_paiement", titre: { texte: N_("Retirer le second") }, raison: { texte: N_("Le paiement du {date} sort du dossier. L'autre reste."), vars: { date: f.date } } }] : []),
       voirBanque(f),
     ],
@@ -466,7 +479,7 @@ function prouve(lot, m, ctx) {
   };
 }
 
-// Une piste sans preuve complète : montrée à égalité avec les autres réponses, avec le nom lu sur le relevé. null quand rien n'est assez sûr pour être dit.
+// Une piste sans preuve complète : la première des réponses, jamais mise en avant avec les autres réponses, avec le nom lu sur le relevé. null quand rien n'est assez sûr pour être dit.
 // Un mouvement ne se propose qu'à une question à la fois.
 function piste(lot, ctx) {
   const p = chercherPiste(lot, ctx);
@@ -545,7 +558,7 @@ function question(lot, p, ctx) {
     return {
       type: "attendue", montant: rond(somme),
       pourquoi: seule ? { texte: N_("{montant} de commission attendus pour le service du {date}. Rien n'est noté."), vars } : { texte: N_("{montant} de commission attendus pour {n} services, du {date} au {au}. Rien n'est noté."), vars },
-      solutions: [banque, ...trouve, ...(ecrit && seule ? [{ code: "recu_especes", titre: { texte: N_("Reçu en espèces") }, raison: { texte: N_("La commission se note reçue, sans passer par la banque.") } }] : []), ...attendre(f, ctx), relancer, ...normal(f, ctx)],
+      solutions: [...trouve, banque, ...(ecrit && seule ? [{ code: "recu_especes", titre: { texte: N_("Reçu en espèces") }, raison: { texte: N_("La commission se note reçue, sans passer par la banque.") } }] : []), ...attendre(f, ctx), relancer, ...normal(f, ctx)],
     };
   }
   if (f.sorte === "pas_note") {
@@ -555,14 +568,14 @@ function question(lot, p, ctx) {
   }
   if (f.sorte === "montant") {
     const corriger = f.cible === "commission" && ecrit && !f.facture && Math.abs(f.manque) <= petitEcart(f.centimes) ? [{ code: "corriger_montant", titre: { texte: N_("Noter {banque}, le montant de la banque"), vars }, raison: { texte: N_("Le reçu noté passe de {montant} à {banque}. L'écart se garde comme des frais."), vars }, valeurs: [{ cle: f.cle, valeurs: { commission_recue: rond(f.rattache), commission_ecart_motif: "autre", commission_ecart_note: "Frais ou arrondi de la banque" } }] }] : [];
-    return { type: "montant", montant: rond(Math.abs(f.manque)), pourquoi: { texte: N_("{montant} notés, {banque} en banque : {manque} d'écart."), vars }, solutions: [banque, ...trouve, ...corriger, ...normal(f, ctx)] };
+    return { type: "montant", montant: rond(Math.abs(f.manque)), pourquoi: { texte: N_("{montant} notés, {banque} en banque : {manque} d'écart."), vars }, solutions: [...trouve, banque, ...corriger, ...normal(f, ctx)] };
   }
   // Le moyen manque : on ne sait pas où chercher.
   if (f.sorte === "moyen") {
     const poser = ecrit && f.cible !== "net" ? [{ code: "moyen_especes", titre: { texte: N_("C'était en espèces") }, raison: { texte: N_("Le moyen de paiement se note, rien d'autre ne change.") } }] : [];
     // Rien à proposer que « ne plus demander » : ce ne serait pas une question, seulement du bruit.
     if (!trouve.length && !poser.length) return null;
-    return { type: "moyen", montant: rond(somme), pourquoi: seule ? { texte: N_("{montant} notés le {date} sans moyen de paiement : impossible de savoir s'il faut les chercher en banque."), vars } : { texte: N_("{montant} notés en {n} fois sans moyen de paiement : impossible de savoir s'il faut les chercher en banque."), vars }, solutions: [...poser, banque, ...trouve, ...normal(f, ctx)] };
+    return { type: "moyen", montant: rond(somme), pourquoi: seule ? { texte: N_("{montant} notés le {date} sans moyen de paiement : impossible de savoir s'il faut les chercher en banque."), vars } : { texte: N_("{montant} notés en {n} fois sans moyen de paiement : impossible de savoir s'il faut les chercher en banque."), vars }, solutions: [...trouve, ...poser, banque, ...normal(f, ctx)] };
   }
   // Noté par virement (ou Wise quand un compte Wise est suivi), rattaché à aucun mouvement, alors que les relevés couvrent la date.
   const autrement = ecrit ? [f.cible === "net" ? { code: "paye_especes", titre: { texte: N_("Payé en espèces") }, raison: { texte: N_("Le moyen de paiement se corrige, le montant payé ne change pas.") } } : { code: "autrement", titre: { texte: N_("Reçu autrement") }, raison: { texte: N_("En espèces ou sur un autre compte : le moyen se corrige, rien d'autre ne change.") } }].filter((s) => s.code !== "paye_especes" || lot.every((y) => y.versements.length === 1)) : [];
@@ -582,7 +595,7 @@ function question(lot, p, ctx) {
         : numeros
           ? seule ? { texte: N_("{montant} notés reçus par virement le {date} et déjà facturés ({numeros}), mais aucun mouvement de la banque n'y est rattaché."), vars } : { texte: N_("{montant} notés reçus par virement pour {n} services et déjà facturés, mais aucun mouvement de la banque n'y est rattaché."), vars }
           : seule ? { texte: N_("{montant} notés reçus par virement le {date}, mais aucun mouvement de la banque n'y est rattaché."), vars } : { texte: N_("{montant} notés reçus par virement pour {n} services, mais aucun mouvement de la banque n'y est rattaché."), vars };
-  return { type: f.facture && f.cible === "commission" ? "facture_introuvable" : "introuvable", montant: rond(somme), pourquoi, solutions: [banque, ...trouve, ...autrement, ...annuler, ...normal(f, ctx)] };
+  return { type: f.facture && f.cible === "commission" ? "facture_introuvable" : "introuvable", montant: rond(somme), pourquoi, solutions: [...trouve, banque, ...autrement, ...annuler, ...normal(f, ctx)] };
 }
 
 // ---- Ce qui a perdu sa fiche --------------------------------------------------------------------------------------------------------------------------
@@ -596,7 +609,7 @@ function partsDisparues(x, { mouvements, mois, garde, repondu, parEntreprise, re
     const cle = `part:${p.id}`;
     const vue = `${c2(p.montant)}`;
     // La part est déjà proposée à une fiche dans une autre question : une seule suffit.
-    if (!e || reprises.has(p.id) || repondu(e.id, cle, vue)) continue;
+    if (!e || reprises.has(p.id) || repondu(e.id, cle, vue, { cible: "part", date: m.date, montant: Number(p.montant), devise: m.compte.devise, libelle: "" })) continue;
     const vars = { montant: argent(c2(p.montant), m.compte.devise), date: m.date, nom: (m.contrepartie || {}).nom || "" };
     sortie.push({
       id: `${e.id}:${cle}`, type: "disparue", entite_id: e.id, cible: p.cible, fiche_id: p.id, reservation_id: null, dossier_id: null, partenaire_id: null, date: m.date, empreinte: vue, devise: m.compte.devise, montant: Number(p.montant),
@@ -619,14 +632,14 @@ function facturesOrphelines(x, { mois, garde, repondu, parEntreprise }) {
     const siennes = (x.factures || []).filter((f) => f.reservation_id === l.reservation_id);
     const vue = empreinteOrpheline(l);
     const quand = siennes.map((f) => String(f.date_facture || "")).sort().pop() || "";
-    if (!e || !c2(l.deja_facture) || moisDe(quand) > mois || repondu(e.id, cleOrpheline(l), vue)) return [];
+    if (!e || !c2(l.deja_facture) || moisDe(quand) > mois || repondu(e.id, cleOrpheline(l), vue, { cible: "facture", date: quand.slice(0, 10), montant: Number(l.deja_facture), devise: l.devise || e.devise, libelle: siennes.map((f) => f.numero).join(", ") })) return [];
     const vars = { montant: argent(c2(l.deja_facture), l.devise || e.devise), numeros: siennes.map((f) => f.numero).join(", ") };
     return [{
       id: `${e.id}:${cleOrpheline(l)}`, type: "facture_orpheline", entite_id: e.id, cible: "facture", fiche_id: l.reservation_id, reservation_id: null, dossier_id: null, partenaire_id: null, date: quand.slice(0, 10), empreinte: vue, devise: l.devise || e.devise, montant: Number(l.deja_facture),
       fiches: [{ cle: cleOrpheline(l), cible: "facture", fiche_id: l.reservation_id, reservation_id: null, dossier_id: null, libelle: l.libelle || "", date: quand.slice(0, 10), montant: Number(l.deja_facture), attendu: 0, empreinte: vue, rattache: 0, moyen: "", lots: [], vu: {} }],
       pourquoi: { texte: N_("La facture {numeros} de {montant} a été créée pour un dossier supprimé depuis."), vars },
       solutions: [
-        ...(garde && e.peut("dossiers.ecrire") ? [{ code: "normal", titre: { texte: N_("Rien à faire") }, raison: { texte: N_("La facture reste telle quelle et la question ne revient plus.") }, motif: "Rien à faire" }] : []),
+        ...(garde && e.peut("dossiers.ecrire") ? [{ code: "normal", titre: { texte: N_("Rien à faire") }, raison: { texte: N_("La facture reste telle quelle et la question ne revient plus.") }, motif: N_("Rien à faire") }] : []),
         { code: "avoir", titre: { texte: N_("Voir dans Fiduciaire") }, raison: { texte: N_("Pour l'annuler par un avoir, si elle n'aurait pas dû exister.") } },
       ],
     }];

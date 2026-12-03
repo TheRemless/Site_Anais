@@ -113,6 +113,9 @@
    "authenticated"
   ],
   "banque_devise_fiche(text,uuid)": [],
+  "banque_devises_cachees(uuid)": [
+   "authenticated"
+  ],
   "banque_fiche_visible(text,uuid)": [],
   "banque_ignorer(uuid,text)": [
    "authenticated"

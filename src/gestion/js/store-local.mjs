@@ -996,6 +996,16 @@ export function creer() {
     async comptaRepondre(p) {
       return comptaRepondreLocal(data, { droit, voitFiche, sauve, redecouper: this.redecouper, signer: (x) => ({ id: uid(), ...x, cree_le: new Date().toISOString(), cree_par: utilisateur.user_id }) }, p);
     },
+    async banqueDevisesCachees(organisationId) {
+      if (!data.entites.some((e) => e.organisation_id === organisationId && droit(e.id, "banque.voir"))) return null;
+      return [...new Set(data.banque_comptes.filter((c) => c.actif && c.organisation_id === organisationId && !droit(c.entite_id, "banque.voir")).map((c) => String(c.devise).toUpperCase()))].sort();
+    },
+    async comptaRedemander(entiteId, cle) {
+      const x = data.comptabilite_reponses.find((y) => y.entite_id === entiteId && y.cle === cle);
+      if (!x || !droit(entiteId, "dossiers.ecrire") || !voitFiche(x)) throw new Error("compta_change");
+      data.comptabilite_reponses = data.comptabilite_reponses.filter((y) => y !== x);
+      sauve();
+    },
     async banquePartsDisparues(organisationId) {
       return data.banque_rapprochements.filter((x) => x.statut === "valide" && x.organisation_id === organisationId && droit(x.entite_id, "banque.voir") && partDisparue(data, x)).map((x) => x.id);
     },

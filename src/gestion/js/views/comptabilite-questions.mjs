@@ -1,16 +1,19 @@
 // Les questions du mois : l'outil a cherché l'argent, il dit ce qu'il ne trouve pas et propose des réponses. Une question à la fois au téléphone, les trois
 // premières sur un ordinateur. Un seul bouton est mis en avant, quand la preuve est complète (`principal`) ; sinon les réponses sont à égalité.
 // Rien ne s'écrit sans une confirmation qui dit ce qui va changer.
-import { naviguer } from "../etat.mjs";
+import { naviguer, etat } from "../etat.mjs";
 import { h, modal, toast, icone, champ, saisie } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { MOTIFS_ECART } from "../encaisser-calc.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
+import { nomMoyenDe } from "./comptabilite-noms.mjs";
 import { delaiCommission } from "../controles-compta-calc.mjs";
 import { executer } from "../controles-compta-actions.mjs";
 import { retenirQuestions } from "../comptabilite-personne.mjs";
+import { messagePartenaire } from "../comptabilite-textes.mjs";
 
+const jourApres = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 const formatMois = (m) => moisLong(`${m}-01`);
 const MONTREES = 3;
 const SERVICES = 3;
@@ -20,17 +23,46 @@ const FAIT = { rattacher: N_("Virement relié."), noter: N_("Réception notée."
 let reprendre = null;
 
 export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs, entier, aExpliquer = 0 }) {
-  const { constats, garde, erreur, plusTard, bloques } = questions;
+  const { constats, garde, erreur, plusTard, bloques, repondues } = questions;
   // Pastille du menu : celle du mois à clôturer, toutes entreprises réunies. Une recherche en échec n'efface pas ce qu'on savait.
   if (!erreur && entier && !bloques.some((b) => b.compte && b.compte.illisible)) retenirQuestions(constats.length, mois);
+  // Une fiche en une ligne : le client mène au dossier, la date est celle du montant.
+  const nommer = (l) => {
+    const cx = contexteEntreprise(l.entite_id);
+    const dossier = l.dossier_id && cx.dossierDe(l.dossier_id);
+    const client = dossier && cx.clientDe(dossier.client_id);
+    const qui = (client && [client.prenom, client.nom].filter(Boolean).join(" ")) || (dossier && dossier.ref);
+    return [dossier ? h("a", { href: sortie(cx, `#/dossier/${l.dossier_id}${l.reservation_id ? `?service=${l.reservation_id}` : ""}`) }, qui || tr("Ouvrir le dossier")) : h("strong", null, l.libelle || tr("Fiche supprimée depuis")), h("span", null, [l.date ? formatDate(l.date) : "", dossier ? l.libelle : "", l.partenaire_id ? cx.nomPartenaire(l.partenaire_id) : "", plusieurs ? cx.nom() : ""].filter(Boolean).join(", "))];
+  };
+  const NATURE = { commission: N_("commission"), net: N_("payé au partenaire"), paiement: N_("paiement du client"), facture: N_("facture"), part: N_("mouvement de la banque") };
+  const releves = [...new Set(plusTard.map((l) => l.releve))].sort();
   const nomCompte = (b) => [(b.compte || {}).libelle || (b.compte || {}).banque, (b.compte || {}).devise].filter(Boolean).join(" ");
   const notes = [
     erreur ? h("p", { class: "compta-questions-erreur" }, tr("La recherche en banque n'a pas pu se faire : {message}", { message: erreur }), " ", h("button", { class: "lien", type: "button", onclick: () => naviguer(location.hash) }, tr("Réessayer"))) : null,
-    ...bloques.map((b) => h("p", null, b.debut ? tr("{compte} n'a pas de relevé avant ce mois : les virements des tout premiers jours ne sont pas vérifiés.", { compte: nomCompte(b) }) : b.compte && b.compte.illisible ? tr("{compte} n'a pas pu être lu : ses virements ne sont pas vérifiés.", { compte: nomCompte(b) }) : tr("Le relevé de {compte} manque ou s'arrête trop tôt pour {mois} : ses virements ne sont pas vérifiés.", { compte: nomCompte(b), mois: formatMois(b.periode) }))),
-    plusTard.n ? h("p", null, pluriel(plusTard.n, N_("{n} montant de la fin du mois, à partir du {date}, sera vérifié avec le relevé suivant."), N_("{n} montants de la fin du mois, à partir du {date}, seront vérifiés avec le relevé suivant."), { date: formatDate(plusTard.depuis) })) : null,
+    ...bloques.map((b) => h("p", null, b.droits ? tr("Non vérifiable avec vos droits : un compte en {devise} peut être rangé sous une entreprise que vous ne voyez pas.", { devise: b.devise }) : b.debut ? tr("{compte} n'a pas de relevé avant ce mois : les virements des tout premiers jours ne sont pas vérifiés.", { compte: nomCompte(b) }) : b.compte && b.compte.illisible ? tr("{compte} n'a pas pu être lu : ses virements ne sont pas vérifiés.", { compte: nomCompte(b) }) : tr("Le relevé de {compte} manque ou s'arrête trop tôt pour {mois} : ses virements ne sont pas vérifiés.", { compte: nomCompte(b), mois: formatMois(b.periode) }))),
+    plusTard.length ? h("details", { class: "compta-attente" },
+      h("summary", null, h("span", null, pluriel(plusTard.length, N_("{n} montant de la fin du mois se vérifiera plus tard."), N_("{n} montants de la fin du mois se vérifieront plus tard.")), " ", releves.length > 1 ? tr("Les relevés jusqu'à {mois} suffiront.", { mois: formatMois(releves.at(-1)) }) : tr("Le relevé de {mois} suffira.", { mois: formatMois(releves[0]) })), icone("chevron", 16)),
+      h("ul", { class: "compta-lignes" }, plusTard.map((l) => h("li", null, nommer(l), h("em", null, [NATURE[l.cible] && tr(NATURE[l.cible]), l.attendu ? tr("attendue, rien n'est noté") : l.moyen ? nomMoyenDe(contexteEntreprise(l.entite_id), l.moyen) : tr("sans moyen de paiement")].filter(Boolean).join(", ")), h("b", null, contexteEntreprise(l.entite_id).formatMontant(l.montant, l.devise)))))) : null,
   ].filter(Boolean);
   const dire = notes.length ? h("div", { class: "compta-questions-notes", role: "status" }, notes) : null;
-  if (!constats.length) return dire;
+  // Les réponses gardées de ce mois : le motif se relit, et la question se redemande.
+  const redemander = (l) => async (e) => {
+    const bouton = e.currentTarget;
+    bouton.disabled = true;
+    try {
+      await etat.store.comptaRedemander(l.entite_id, l.cle);
+      toast(tr("La question est de nouveau posée."));
+    } catch (err) {
+      toast(err.message === "compta_change" ? tr("Cette réponse a changé depuis. Les questions se relisent.") : err.message, true);
+    }
+    naviguer(location.hash);
+  };
+  const gardees = repondues.length
+    ? h("details", { class: "compta-repondues" },
+        h("summary", null, pluriel(repondues.length, N_("{n} réponse gardée"), N_("{n} réponses gardées")), icone("chevron", 16)),
+        h("ul", { class: "compta-lignes" }, repondues.map((l) => h("li", { class: "avec-geste" }, nommer(l), h("em", null, l.reponse === "attendre" ? tr("Pas encore, la question revient le {date}", { date: formatDate(jourApres(l.jusqua)) }) : l.motif ? tr("En ordre : {motif}", { motif: tr(l.motif) }) : tr("En ordre")), contexteEntreprise(l.entite_id).peut("dossiers.ecrire") ? h("button", { class: "lien", type: "button", onclick: redemander(l) }, tr("Redemander")) : null, h("b", null, contexteEntreprise(l.entite_id).formatMontant(l.montant, l.devise))))))
+    : null;
+  if (!constats.length) return dire || gardees ? [dire, gardees] : null;
 
   const texte = (x, cx) => tr(x.texte, Object.fromEntries(Object.entries(x.vars || {}).map(([k, v]) => [k, v && typeof v === "object" ? cx.formatMontant(v.montant, v.devise) : /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : v])));
   const contexteDe = (c) => {
@@ -38,7 +70,7 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
     const lignes = c.fiches.map((f) => {
       const dossier = f.dossier_id && cx.dossierDe(f.dossier_id);
       const client = dossier && cx.clientDe(dossier.client_id);
-      return { f, dossier, service: f.reservation_id && cx.db.reservations.find((r) => r.id === f.reservation_id), qui: (client && [client.prenom, client.nom].filter(Boolean).join(" ")) || (dossier && dossier.ref) || "" };
+      return { f, dossier, client, service: f.reservation_id && cx.db.reservations.find((r) => r.id === f.reservation_id), qui: (client && [client.prenom, client.nom].filter(Boolean).join(" ")) || (dossier && dossier.ref) || "" };
     });
     return { cx, lignes, partenaire: c.partenaire_id ? cx.nomPartenaire(c.partenaire_id) : "" };
   };
@@ -90,10 +122,9 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
       corps.push(champ(tr("Pourquoi c'est en ordre"), champs.motif, tr("Par exemple « compensé avec un autre service ».")));
     }
     if (s.code === "relancer") {
-      // En anglais, la langue des partenaires : la personne corrige avant de copier. Rien ne part tout seul.
-      const message = h("textarea", { id: "cq-message", rows: Math.min(12, 4 + lignes.length) });
-      const ligne = (l) => `${(l.service && l.service.libelle) || "Service"}, ${l.f.date.split("-").reverse().join("/")}${l.dossier ? ` (booking ${l.dossier.ref})` : ""}: ${argent(l.f.montant)}`;
-      message.value = lignes.length > 1 ? `Hello ${partenaire}, could you please confirm these commissions?\n\n${lignes.map((l) => `- ${ligne(l)}`).join("\n")}\n\nTotal: ${argent(c.montant)}. Thank you.` : `Hello ${partenaire}, could you please confirm the commission for ${ligne(lignes[0])}? Thank you.`;
+      // La personne corrige avant de copier. Rien ne part tout seul.
+      const message = h("textarea", { id: "cq-message", rows: Math.min(14, 7 + lignes.length) });
+      message.value = messagePartenaire({ partenaire, devise: c.devise, lignes: lignes.map((l) => ({ date: l.f.date, service: (l.service && l.service.libelle) || l.f.libelle, client: l.client, ref: l.dossier && l.dossier.ref, montant: l.f.montant })) });
       corps.push(champ(tr("Message à copier"), message), h("button", { class: "secondaire", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(message.value); toast(tr("Message copié.")); } catch { message.select(); toast(tr("Sélectionnez le message pour le copier."), true); } } }, tr("Copier le message")));
     }
     const bouton = s.copie ? null : h("button", { class: ["supprimer_paiement", "pas_recu", "pas_paye"].includes(s.code) ? "danger" : "principal", type: "submit" }, tr(REPONSES[s.code]));
@@ -175,8 +206,8 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
     // Après l'insertion et le retour en haut que fait la coque.
     requestAnimationFrame(() => requestAnimationFrame(() => { const li = liste.children[depart]; if (li && li.isConnected) (li.focus({ preventScroll: true }), li.scrollIntoView({ block: "center" })); }));
   }
-  const dedans = [dire, pas, liste, suite];
-  if (!aExpliquer) return h("section", { class: "compta-questions", "aria-labelledby": "compta-questions" }, h("div", { class: "compta-questions-tete" }, titre, pas), dire, liste, suite);
+  const dedans = [dire, pas, liste, suite, gardees];
+  if (!aExpliquer) return h("section", { class: "compta-questions", "aria-labelledby": "compta-questions" }, h("div", { class: "compta-questions-tete" }, titre, pas), dire, liste, suite, gardees);
   return h(
     "section",
     { class: "compta-questions", "aria-labelledby": "compta-questions" },

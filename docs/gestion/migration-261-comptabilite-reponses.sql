@@ -22,6 +22,7 @@
 --   * compta_repondre(réponse) : avec les droits de la personne (security invoker), les mouvements, puis les fiches, puis les réponses gardées. Un net déjà noté
 --     à la main et rattaché d'ici reçoit aussitôt sa réponse « le même argent », sinon la même question attendrait dans Dû et bloquerait la facture ;
 --   * banque_parts_disparues(organisation) : les parts validées dont la fiche n'existe plus, pour qui voit la Banque ;
+--   * banque_devises_cachees(organisation) : les devises où un compte échappe à la personne, donc où rien n'est « introuvable » à ses yeux ;
 --   * une fiche supprimée emporte ses réponses (le motif est un texte libre).
 begin;
 
@@ -115,6 +116,20 @@ create or replace function banque_parts_disparues(p_organisation uuid) returns s
 $$;
 revoke all on function banque_parts_disparues(uuid) from public, anon;
 grant execute on function banque_parts_disparues(uuid) to authenticated;
+
+-- Les devises où l'organisation a un compte bancaire que la personne ne lit pas (RD-06). Un compte est rangé sous une entreprise, et celui de l'Agence reçoit les
+-- commissions d'Excursions : sans le lire, « introuvable en banque » serait faux. Seule la devise sort, jamais le compte, et seulement pour qui a la Banque dans
+-- une entreprise de l'organisation au moins ; les autres sont refusés, l'écran dit alors qu'il ne peut rien vérifier.
+create or replace function banque_devises_cachees(p_organisation uuid) returns text[] language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if not exists (select 1 from entites e where e.organisation_id = p_organisation and coalesce(banque_peut(e.id, 'banque.voir'), false)) then
+    raise exception 'Droit « banque.voir » manquant' using errcode = '42501';
+  end if;
+  return array(select distinct upper(c.devise) from banque_comptes c where c.organisation_id = p_organisation and c.actif and not coalesce(banque_peut(c.entite_id, 'banque.voir'), false) order by 1);
+end
+$$;
+revoke all on function banque_devises_cachees(uuid) from public, anon;
+grant execute on function banque_devises_cachees(uuid) to authenticated;
 
 -- La personne a-t-elle le droit de voir CETTE fiche : le droit dans l'entreprise, et la portée de son rôle (« mes dossiers » : ceux qu'elle suit ou a créés).
 -- Les fonctions de la Banque ne regardent que le droit dans l'entreprise ; ici la portée compte aussi, même en les appelant directement.

@@ -512,7 +512,7 @@ test("R404-19 : une sortie en banque non notée se note d'abord, puis le solde s
   // Date de la sortie dans le futur (fuseau) ou absente : le jour de l'organisation.
   assert.equal(noterSortie({ reservation: { id: "x" }, paye: 0, aNoter: 10, sortiLe: null }, "L", AJD).date, AJD);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(lire("src/gestion/js/views/du.mjs"), /new Set\(lignes\.filter\(payable\)\.map/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /new Set\(lignes\.filter\(payable\)\.slice\(0, LOT_MAX\)\.map/);
   assert.match(lire("src/gestion/js/store-supabase.mjs"), /rpc\("nets_trancher_sorties", \{ p_reservation: reservation_id, p_vu: vu, p_meme: !!meme, p_rapprochement: rapprochement \}\)/);
 });
 

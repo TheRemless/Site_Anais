@@ -46,7 +46,8 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
         { cle: "recu", titre: tr("Reçu"), num: true, rendu: (r) => formatMontant(r.recu, r.devise), mobile: false },
         { cle: "reste", titre: tr("Reste"), num: true, tri: (r) => r.reste, rendu: (r) => h("strong", null, formatMontant(r.reste, r.devise)), rendu_mobile: (r) => pile(formatMontant(r.reste, r.devise), tr("à régler")), mobile: "droite" },
       ],
-      lien: (r) => lien(`#/dossier/${r.dossier.id}`),
+      // Depuis la Comptabilité on vient noter un paiement : le dossier s'ouvre dessus, et l'écran revient une fois enregistré.
+      lien: (r) => lien(`#/dossier/${r.dossier.id}${integre && peut("paiements.ecrire") ? "?paiement=1" : ""}`),
       tri: { cle: "depart" },
     }).noeud;
 
@@ -61,7 +62,7 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
       "div",
       { class: "chiffres compacts" },
       voitClients ? chiffre(tr("Clients"), formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), devise), pluriel(dus.length, N_("dossier à régler"), N_("dossiers à régler"))) : null,
-      commissions ? chiffre(tr("Commissions"), prix(commissions.total), pluriel(commissions.nbPartenaires, N_("partenaire à rapprocher"), N_("partenaires à rapprocher"))) : null
+      commissions ? chiffre(tr("Commissions"), prix(commissions.total), pluriel(commissions.nbPartenaires, N_("partenaire doit une commission"), N_("partenaires doivent une commission"))) : null
     ),
     // Toujours là, même sans commission en attente : une règle de partenaire posée ou changée après coup se rattrape d'ici (pas en Taxi, où la commission se saisit à la main).
     voitCommissions && ecrit && !modeTaxi() ? bandeauRecalcul(rafraichir, cx) : null,
