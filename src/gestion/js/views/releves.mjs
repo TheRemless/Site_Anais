@@ -7,14 +7,14 @@ import { formatDate } from "../calc.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { listeChangements } from "./releves-changements.mjs";
 import { jourLocal } from "../contexte-org.mjs";
-import { MANQUE } from "../fiduciaire-textes.mjs";
-import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves } from "../releves-calc.mjs";
+import { texteManque, netAZero } from "../fiduciaire-textes.mjs";
+import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves, dateCommission } from "../releves-calc.mjs";
 import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
-import { selection, versionAJour, preparerLot, verifierLot, documentPartenaire, documentsDuLot, syntheseDe, fabriquerDocuments, archive } from "../releves-lot.mjs";
+import { phrase, selection, versionAJour, preparerLot, verifierLot, documentPartenaire, documentsDuLot, syntheseDe, fabriquerDocuments, archive } from "../releves-lot.mjs";
 import { fabriquerPdfReleves } from "./releves-pdf.mjs";
 import { feuilleFacture } from "./fiduciaire-pdf.mjs";
-import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
+import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { langueActive, tr, pluriel } from "../i18n.mjs";
@@ -38,20 +38,22 @@ const retenirMiseEnPage = (valeur) => {
   }
 };
 
-// Ce qui est décoché, retenu tant qu'on reste dans les relevés de ce mois (ouvrir un partenaire puis revenir ne recoche pas tout).
-// Une mémoire par entreprise et par mois : l'écran Comptabilité montre les relevés de plusieurs entreprises à la fois.
-const memoire = new Map();
-if (typeof addEventListener === "function") addEventListener("hashchange", () => { if (!/^#\/(fiduciaire\/releves|comptabilite\/[\d-]+\/releves)/.test(location.hash)) memoire.clear(); });
+// Ce qui est décoché, retenu par entreprise et par mois tant que l'application reste ouverte (R468-07).
+const exclusions = new Map();
+// Un travail en cours vaut pour toute l'application : quitter l'écran et y revenir ne permet pas d'en lancer un second (R468-11).
+let enCours = null;
 
 const nomMois = (mois) => {
   const t = new Intl.DateTimeFormat(langueActive() === "en" ? "en-GB" : "fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${mois}-01T00:00:00Z`));
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
-// `cx` : l'entreprise montrée (l'active par défaut) ; `integre` : posé par l'écran Comptabilité, qui porte le titre et le mois : { lien(mois, cle) }.
+// `cx` : l'entreprise montrée (l'active par défaut) ; `integre` : posé par l'écran Comptabilité, qui porte le titre et le mois : { lien(mois, cle), sortie(adresse) }.
 export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), integre = null } = {}) {
   const { peut, reglages, formatMontant } = cx;
   const id_ = (x) => (integre ? `${x}-${cx.id}` : x);
+  // Depuis l'écran Comptabilité, un service s'ouvre dans son entreprise et le retour ramène ici.
+  const sortie = (adresse) => (integre ? integre.sortie(adresse) : adresse);
   const racine = h("div", { "data-titre": tr("Relevés par partenaire"), "data-large": true, class: "fiduciaire releves" });
   const titre = h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Relevés par partenaire")), h("p", { class: "sous" }, tr("Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés. Ce n'est pas une facture."))));
   const bloquer = (t, texte) => {
@@ -73,9 +75,8 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
   // pret : des PDF fabriqués qui attendent un toucher pour partir au partage (le navigateur refuse un partage lancé longtemps après le geste).
   const etatEcran = { releves: [], factures: [], occupe: false, pret: null, condense: condenseRetenu() };
   const slug = cx.entite().slug;
-  const cleMemoire = `${entiteId}|${mois}`;
-  if (!memoire.has(cleMemoire)) memoire.set(cleMemoire, new Set());
-  const exclus = memoire.get(cleMemoire);
+  if (!exclusions.has(`${entiteId}|${mois}`)) exclusions.set(`${entiteId}|${mois}`, new Set());
+  const exclus = exclusions.get(`${entiteId}|${mois}`);
   const progres = h("p", { class: "aide", role: "status" });
   const dire = (texte) => (progres.textContent = texte);
   const nomAffiche = (r) => r.nom || tr("Partenaire sans nom");
@@ -90,7 +91,9 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
   }
 
   async function agir(travail, succes) {
-    if (etatEcran.occupe) return;
+    if (etatEcran.occupe || enCours) return;
+    let fini;
+    enCours = new Promise((ok) => (fini = ok));
     etatEcran.occupe = true;
     etatEcran.pret = null;
     rendre();
@@ -107,6 +110,8 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
       erreur = erreur || err;
     }
     etatEcran.occupe = false;
+    enCours = null;
+    fini();
     dire("");
     rendre();
     // Des PDF qui attendent d'être partagés ne restent pas hors de l'écran.
@@ -156,7 +161,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
       try {
         await etat.store.releveNoterTelechargement(v.id);
       } catch (err) {
-        throw new Error(tr("Relevé de {nom} : {erreur} Aucun fichier n'est sorti. Les versions déjà préparées resserviront au prochain essai.", { nom: (v.contenu.partenaire || {}).nom || tr("Partenaire sans nom"), erreur: err.message }));
+        throw new Error(tr("Relevé de {nom} : {erreur} Aucun fichier n'est sorti. Les versions déjà préparées resserviront au prochain essai.", { nom: (v.contenu.partenaire || {}).nom || tr("Partenaire sans nom"), erreur: phrase(err.message) }));
       }
     }
   };
@@ -182,13 +187,27 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
     return x.partiel ? x.choisis.map((r) => r.cle) : null;
   };
   const preparer = (cles) => preparerLot({ cles, relire, versionAJour: aImprimer, nomDe: nomAffiche, progres: (i, n) => dire(tr("Préparation des relevés : {i} sur {n}", { i, n })) });
-  // Avant de remettre un fichier : les versions imprimées sont toujours celles du moment, puis elles sont notées téléchargées (R405-02).
-  const figer = async (lot) => {
-    await verifierLot({ lot, relire, nomDe: nomAffiche });
-    await noterTelecharges(lot.map((x) => x.version));
+  // Avant de remettre un fichier : le mois est toujours celui qu'on a imprimé, puis les versions sont notées téléchargées (R405-02), puis
+  // relues : figées, elles ne peuvent plus être réécrites par un autre onglet entre la vérification et la remise (R468-05).
+  const figer = async (prep) => {
+    const verifier = () => verifierLot({ ...prep, relire, nomDe: nomAffiche });
+    await verifier();
+    await noterTelecharges(prep.lot.map((x) => x.version));
+    return verifier();
   };
 
-  async function pdfDuMois() {
+  // Remettre ce qui est fabriqué : au partage, un toucher de plus (le navigateur refuse un partage lancé longtemps après le geste) ; sinon,
+  // ou si l'écran a été quitté entre-temps, le fichier de secours est enregistré.
+  const proposerPartage = (fichiers, secours, refus) => {
+    if (racine.isConnected && partageFichiers(fichiers)) {
+      etatEcran.pret = { fichiers, secours };
+      return;
+    }
+    enregistrer([secours]);
+    toast(refus);
+  };
+
+  async function pdfDuMois(partage = false) {
     const cles = clesChoisies();
     const condense = etatEcran.condense;
     await agir(async () => {
@@ -196,8 +215,10 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
       dire(tr("Fabrication du PDF…"));
       const synthese = syntheseDe({ mois, devise, ...prep });
       const { blob, nom } = await fabriquerPdfReleves({ synthese, releves: synthese.releves, condense }, `statements-${mois}-${slug}${prep.partiel ? "-partial" : ""}`);
-      await figer(prep.lot);
-      enregistrer([new File([blob], nom, { type: "application/pdf" })]);
+      await figer(prep);
+      const fichier = new File([blob], nom, { type: "application/pdf" });
+      if (partage) proposerPartage([fichier], fichier, tr("Ce navigateur ne partage pas ce PDF : il est enregistré à la place."));
+      else enregistrer([fichier]);
     });
   }
 
@@ -213,23 +234,19 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
         progres: (i, n) => dire(i < n ? tr("Fabrication des PDF : {i} sur {n}", { i, n: n - 1 }) : tr("Fabrication de la synthèse…")),
         nomDe: (d) => (d.demande.synthese ? tr("Synthèse du mois") : tr("Relevé de {nom}", { nom: d.demande.releves[0].version.contenu.partenaire.nom || tr("Partenaire sans nom") })),
       });
-      await verifierLot({ lot: prep.lot, relire, nomDe: nomAffiche });
+      // Une seule lecture, celle qui vient d'être vérifiée, sert au classeur.
+      const lecture = await figer(prep);
       // Le classeur suit la sélection comme la synthèse : un total partiel ne voisine jamais avec un total du mois entier.
       const dedans = new Set(prep.lot.map((x) => x.releve.cle));
       const suffixe = prep.partiel ? "-partial" : "";
-      const feuilles = feuillesDuMois({ releves: prep.partiel ? etatEcran.releves.filter((r) => dedans.has(r.cle)) : etatEcran.releves, devise, mois, etat: etatEn, partiel: prep.partiel ? { choisis: prep.lot.length, total: prep.total } : null });
+      const feuilles = feuillesDuMois({ releves: prep.partiel ? lecture.filter((r) => dedans.has(r.cle)) : lecture, devise, mois, etat: etatEn, partiel: prep.partiel ? { choisis: prep.lot.length, total: prep.total } : null });
       const octets = await archive([...pdfs, { nom: `statements-${mois}-${slug}${suffixe}.xlsx`, octets: classeur(feuilles) }]);
       const zip = new File([octets], `statements-${mois}-${slug}${suffixe}.zip`, { type: ZIP });
-      await noterTelecharges(prep.lot.map((x) => x.version));
       const n = prep.lot.length;
       if (partage) {
-        const fichiers = pdfs.slice(0, -1).map((f) => new File([f.blob], f.nom, { type: "application/pdf" }));
-        if (partageFichiers(fichiers)) {
-          etatEcran.pret = { fichiers, zip };
-          return;
-        }
-        enregistrer([zip]);
-        toast(tr("Ce navigateur ne partage pas ces PDF ensemble : l'archive est enregistrée à la place."));
+        // Les PDF des partenaires et la synthèse, qui dit si la sélection est partielle (R468-04).
+        const fichiers = pdfs.map((f) => new File([f.blob], f.nom, { type: "application/pdf" }));
+        proposerPartage(fichiers, zip, tr("Ce navigateur ne partage pas ces PDF ensemble : l'archive est enregistrée à la place."));
         return;
       }
       enregistrer([zip]);
@@ -240,14 +257,14 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
   async function envoyerAuPartage() {
     // Un second toucher pendant que la liste de partage s'ouvre ferait échouer le premier envoi.
     if (!etatEcran.pret || etatEcran.partage) return;
-    const { fichiers, zip } = etatEcran.pret;
+    const { fichiers, secours } = etatEcran.pret;
     etatEcran.partage = true;
     const res = await partager(fichiers);
     etatEcran.partage = false;
     if (res === "annule") return;
     if (res !== "ok") {
-      enregistrer([zip]);
-      toast(tr("Le partage n'a pas marché : l'archive est enregistrée à la place."), true);
+      enregistrer([secours]);
+      toast(secours.type === ZIP ? tr("Le partage n'a pas marché : l'archive est enregistrée à la place.") : tr("Le partage n'a pas marché : le PDF est enregistré à la place."), true);
     }
     etatEcran.pret = null;
     rendre();
@@ -367,7 +384,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
             { class: "fid-selection rel-pret", role: "status" },
             h("strong", null, pluriel(etatEcran.pret.fichiers.length, "{n} PDF prêt à partager.", "{n} PDF prêts à partager.")),
             h("button", { class: "principal", type: "button", onclick: envoyerAuPartage }, tr("Ouvrir le partage")),
-            h("button", { class: "secondaire", type: "button", onclick: () => enregistrer([etatEcran.pret.zip]) }, tr("Enregistrer l'archive"))
+            h("button", { class: "secondaire", type: "button", onclick: () => enregistrer([etatEcran.pret.secours]) }, etatEcran.pret.secours.type === ZIP ? tr("Enregistrer l'archive") : tr("Enregistrer le PDF"))
           )
         : null,
       h(
@@ -375,6 +392,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
         { class: "rel-actions" },
         h("button", { class: "principal", type: "button", disabled: rien, onclick: () => parPartenaire() }, tr("Un PDF par partenaire")),
         h("button", { class: "secondaire", type: "button", disabled: rien, onclick: () => pdfDuMois() }, tr("PDF du mois")),
+        partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: rien, onclick: () => pdfDuMois(true) }, tr("Partager le PDF du mois")) : null,
         partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: rien, onclick: () => parPartenaire(true) }, tr("Partager les PDF")) : null,
         h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: () => tableur("xlsx") }, tr("Excel")),
         h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: () => tableur("csv") }, tr("CSV")),
@@ -401,8 +419,8 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
         ? h(
             "div",
             { class: "fid-selection" },
-            h("button", { class: "lien", type: "button", disabled: etatEcran.occupe || !partiel, onclick: () => choisir(() => exclus.clear()) }, tr("Tout choisir")),
-            h("button", { class: "lien", type: "button", disabled: rien, onclick: () => choisir(() => avec.forEach((r) => exclus.add(r.cle))) }, tr("Ne rien choisir")),
+            h("button", { class: "lien", type: "button", id: "rel-tout", disabled: etatEcran.occupe || !partiel, onclick: () => choisir(() => exclus.clear(), "rel-rien") }, tr("Tout choisir")),
+            h("button", { class: "lien", type: "button", id: "rel-rien", disabled: rien, onclick: () => choisir(() => avec.forEach((r) => exclus.add(r.cle)), "rel-tout") }, tr("Ne rien choisir")),
             h("span", { class: "aide", role: "status" }, choisis.length ? pluriel(choisis.length, "{n} relevé choisi sur {total}", "{n} relevés choisis sur {total}", { total: avec.length }) : tr("Aucun relevé choisi"))
           )
         : null,
@@ -424,14 +442,21 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
     );
   };
 
+  const raisons = (l) => l.manque.map((x) => texteManque(x, m(l.reste_net), netAZero(l))).join(" ; ");
+  // Le motif d'un service bloqué est un lien vers ce service dans son dossier (relecture R446-03).
+  const motif = (l, texte) => {
+    const resa = l.manque.length && l.origine === "service" ? cx.db.reservations.find((x) => x.id === l.reservation_id) : null;
+    return resa ? h("a", { class: "rel-puce manque rel-puce-lien", href: sortie(lienService(resa)) }, texte) : h("span", { class: "rel-puce manque" }, texte);
+  };
+
   const carteLigne = (l) => {
     const paiements = versementsDe(l);
     const notes = [];
     if (l.origine === "autre") notes.push(h("span", { class: "rel-puce" }, tr("Prestataire changé : seules ses factures restent ici")));
     if (l.origine === "supprime") notes.push(h("span", { class: "rel-puce" }, tr("Service supprimé : seules ses factures restent ici")));
     if (l.annule) notes.push(h("span", { class: "rel-puce" }, tr("Annulé")));
-    if (l.signal === "sans_facture") notes.push(h("span", { class: "rel-puce manque" }, l.manque.length ? tr("Sans facture : {raison}", { raison: l.manque.map((x) => tr(MANQUE[x] || x)).join(" ; ") }) : tr("Sans facture")));
-    if (l.signal === "ecart") notes.push(h("span", { class: "rel-puce manque" }, l.part === null ? tr("Facturé, à revoir") : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));
+    if (l.signal === "sans_facture") notes.push(motif(l, l.manque.length ? tr("Sans facture : {raison}", { raison: raisons(l) }) : tr("Sans facture")));
+    if (l.signal === "ecart") notes.push(motif(l, l.part === null ? (l.manque.length ? tr("Facturé, à revoir : {raison}", { raison: raisons(l) }) : tr("Facturé, à revoir")) : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));
     const donnee = (libelle, ...valeur) => h("div", null, h("dt", null, libelle), h("dd", null, ...valeur));
     const rien = "–";
     return h(
@@ -449,7 +474,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
         { class: "rel-donnees" },
         donnee(tr("Vente"), l.origine === "service" && l.vente !== null && l.vente !== undefined ? m(l.vente) : rien),
         // Le montant attendu selon le mode de paiement, et l'autre s'il existe : tout ce que les totaux comptent se voit.
-        l.sur_place || l.entree ? donnee(tr("Commission reçue"), l.entree ? m(l.entree) : rien, l.commission_recue_le ? h("small", null, formatDate(l.commission_recue_le)) : null) : null,
+        l.sur_place || l.entree ? donnee(tr("Commission reçue"), l.entree ? m(l.entree) : rien, dateCommission(l) ? h("small", null, formatDate(dateCommission(l))) : null) : null,
         !l.sur_place || paiements.length ? donnee(tr("Net payé"), paiements.length ? paiements.map((p) => h("span", { class: "rel-versement" }, m(p.montant), p.date ? h("small", null, formatDate(p.date)) : null)) : rien) : null,
         donnee(tr("Part agence"), l.origine === "service" && l.part !== null ? m(l.part) : rien),
         donnee(tr("Factures"), l.factures.length ? l.factures.map((f) => h("button", { class: "lien rel-facture", type: "button", onclick: () => voirFacture(f.numero) }, h("span", null, f.numero), h("small", null, m(f.montant)))) : rien)
@@ -493,6 +518,21 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
     pret = await charger();
   } catch (err) {
     return bloquer(tr("Relevés indisponibles"), err.message);
+  }
+  // Revenu pendant un travail lancé depuis un écran quitté : les boutons restent éteints jusqu'à sa fin, puis l'écran se relit.
+  if (pret && enCours) {
+    etatEcran.occupe = true;
+    enCours.then(async () => {
+      // Les boutons se rallument même si la relecture échoue (R468-16).
+      try {
+        await charger();
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        etatEcran.occupe = false;
+        rendre();
+      }
+    });
   }
   if (!pret) return bloquer(tr("Cette fonction n'est pas encore prête"), tr("La migration 207 de la base n'est pas appliquée. Voir docs/gestion/migration-207-releves-partenaires.sql."));
   rendre();

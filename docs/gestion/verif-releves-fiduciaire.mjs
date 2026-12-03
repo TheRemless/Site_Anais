@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-releves-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -32,10 +32,9 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(M207));
-await db.exec(lire(M207));
-ok(true, "la migration 207 passe avec les autres, dans l'ordre des numéros, et se rejoue");
+// La 207 et la 222 se rejouent à leur place : rejouée après les suivantes, la 207 remettrait l'ancienne ligne de relevé et déferait la 222.
+for (const f of avecRejeu(migrations, M207, "migration-222-fiduciaire-commission-partielle.sql")) await db.exec(lire(f));
+ok(true, "les migrations 207 et 222 passent à leur place, dans l'ordre des numéros, et se rejouent");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const comme = async (userId, sql, params = []) => {
@@ -150,6 +149,11 @@ const parFacture = (await lignes(resp, entS, `${moisFacture}-01`)).rows[0].l.fil
 ok(parFacture.length === 1 && parFacture[0].factures.length === 1, `R405-01 : sans date, rangé au mois de sa première facture (${moisFacture})`);
 await db.query("update reservations_nets set commission_recue_le = '2026-11-12' where reservation_id = $1", [r1]);
 await db.query("update reservations set date_service = '2026-11-10' where id = $1", [r1]);
+// Migration 222 : un versement partiel ne note que commission_partielle_le ; la ligne du relevé la porte, commission_recue_le reste la date du solde.
+const r9 = await service("Partial commission", "2027-01-10", { p: p2 });
+await db.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_partielle_le) values ($1, $2, 400, 200, '2027-01-12')", [entS, r9]);
+const jan = ((await lignes(resp, entS, "2027-01-01")).rows?.[0].l || []).find((x) => x.reservation_id === r9);
+ok(jan && jan.commission_recue_le === null && jan.commission_partielle_le === "2027-01-12" && Number(jan.commission_recue) === 200, "222 : la ligne du relevé porte la date du versement partiel et laisse la date du solde vide");
 // Prestataire changé : l'ancien garde la facture sur son relevé.
 await db.query("update reservations set partenaire_id = $2 where id = $1", [r1, p2]);
 const apres = (await lignes(resp)).rows[0].l.filter((x) => x.reservation_id === r1);
@@ -170,6 +174,55 @@ horsEtatFinal("retour arrière et rejeu de la migration 207", 1);
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 ok((await un("select to_regclass('public.fiduciaire_releves') t")).t === null, "retour : table retirée, rejouable");
+
+console.log("Un relevé préparé et téléchargé avant la 222 reste identique et son envoi se note (R446-01)");
+{
+  const M222 = "migration-222-fiduciaire-commission-partielle.sql";
+  const a = new PGlite();
+  await a.exec(harnais);
+  await a.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+  for (const f of migrations.filter((n) => n !== M222)) await a.exec(lire(f));
+  const q = async (sql, p = []) => (await a.query(sql, p)).rows[0];
+  const e = (await q("select id from entites where slug = 'secret' and organisation_id = $1", [ZWALD])).id;
+  await a.query("insert into reglages (entite_id, valeur) values ($1, $2) on conflict (entite_id) do update set valeur = excluded.valeur", [e, JSON.stringify({ fonctionnement: "excursions", devise: "EUR", emetteur: { nom: "Example Agency" }, fiduciaire: { disponible: true, actif: true, releves: true } })]);
+  const root = (await q("insert into auth.users (email) values ('root@test') returning id")).id;
+  await a.exec(`insert into profils (user_id, email, nom, super_admin, actif) values ('${root}', 'root@test', 'Root', true, true) on conflict (user_id) do update set super_admin = true, actif = true`);
+  const commeRoot = async (sql, p = []) => { await a.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${root}', false);`); try { return { ok: true, rows: (await a.query(sql, p)).rows }; } catch (err) { return { ok: false, err: err.message }; } finally { await a.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); } };
+  const cl = (await q("insert into clients (entite_id, prenom, nom) values ($1, 'Jane', 'Example') returning id", [e])).id;
+  const dos = (await q("insert into dossiers (entite_id, ref, client_id) values ($1, 'EX-9', $2) returning id", [e, cl])).id;
+  const pa = (await q("insert into partenaires (entite_id, nom, contact) values ($1, 'Example Boats', '{}') returning id", [e])).id;
+  const res = (await q("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Boat tour', '2026-11-10', 3000, true) returning id", [e, dos, pa])).id;
+  await a.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_recue_le) values ($1, $2, 300, 300, '2026-11-12')", [e, res]);
+  // Un service reçu en partie puis soldé AVANT la 222 : les deux dates sont notées, le relevé ne doit pas bouger non plus (R446-B01).
+  const res2 = (await q("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Sunset', '2026-11-14', 3000, true) returning id", [e, dos, pa])).id;
+  await a.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_recue_le, commission_partielle_le) values ($1, $2, 300, 300, '2026-11-15', '2026-11-05')", [e, res2]);
+  // Sans date de service et reçu en partie : hors de tout relevé avant la 222, sur celui de son versement après (R446-B04).
+  const res3 = (await q("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Undated', null, 3000, true) returning id", [e, dos, pa])).id;
+  const prep = () => commeRoot("select preparer_releve_fiduciaire($1, $2, '2026-11-01') id", [e, pa]);
+  const v = await prep();
+  const id = v.ok ? v.rows[0].id : null;
+  await commeRoot("select noter_telechargement_releve_fiduciaire($1)", [id]);
+  await a.exec(lire(M222));
+  // La comparaison d'envoyer_releves_fiduciaire, lue directement (fonction interne : jouée par le propriétaire, au nom de la personne).
+  await a.exec(`select set_config('request.jwt.claim.sub', '${root}', false)`);
+  const memes = (await q("select (contenu -> 'lignes') = fiduciaire_releve_partenaire(entite_id, partenaire_cle, mois) m from fiduciaire_releves where id = $1", [id])).m;
+  await a.exec("select set_config('request.jwt.claim.sub', '', false)");
+  ok(v.ok && memes === true, "après la 222, les lignes du jour sont exactement celles de la version téléchargée");
+  ok((await prep()).rows?.[0].id === id, "préparer à nouveau ne fait pas de version 2");
+  const envoi = await commeRoot("select envoyer_releves_fiduciaire($1::uuid[], '2026-11-30') n", [[id]]);
+  ok(envoi.ok && envoi.rows[0].n === 1, `et son envoi se note ${envoi.err || ""}`);
+  await a.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_partielle_le) values ($1, $2, 400, 200, '2026-11-18')", [e, res3]);
+  // Solde daté avant le versement partiel : la ligne porte les deux dates, la facture et le relevé prennent la plus tardive (R446-B02).
+  await a.query("update reservations_nets set commission_partielle_le = '2026-11-20' where reservation_id = $1", [res2]);
+  await a.exec(`select set_config('request.jwt.claim.sub', '${root}', false)`);
+  const lignesApres = (await q("select fiduciaire_releve_lignes($1, '2026-11-01') l", [e])).l;
+  await a.exec("select set_config('request.jwt.claim.sub', '', false)");
+  ok(lignesApres.some((x) => x.reservation_id === res3), "R446-B04 : sans date de service, le versement partiel range le service dans son mois");
+  const l2 = lignesApres.find((x) => x.reservation_id === res2);
+  ok(l2?.commission_partielle_le === "2026-11-20" && l2?.commission_recue_le === "2026-11-15", "R446-B02 : solde daté avant le partiel, la ligne porte les deux dates");
+  const c2 = (await q("select date_cible::text d from fiduciaire_cible($1)", [res2])).d;
+  ok(c2 === "2026-11-20", `R446-B02 : la facture prend la plus tardive (${c2})`);
+}
 
 console.log(echecs ? `${echecs} échec(s)` : "verif-releves-fiduciaire : tout est bon");
 process.exit(echecs ? 1 : 0);

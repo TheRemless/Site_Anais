@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { cibleAgence, aEmettre, initiales, libelleFacture, formaterNumero, contenuDepuisFacture, filtrerFactures, aPreparer } from "../src/gestion/js/fiduciaire-calc.mjs";
 
 // Ce qui revient à l'agence : la commission reçue (service payé sur place) ou la marge (service payé chez nous).
@@ -293,4 +294,130 @@ test("démo : un rôle limité à ses dossiers ne voit pas les services des autr
   const limite = { ...mook, voit: (entite, dossier) => data.dossiers.some((d) => d.id === dossier && d.cree_par === "personne") };
   assert.equal(aPreparerLocal(data, limite).length, 0);
   assert.ok(aPreparerLocal(data, mook).length > 0);
+});
+
+test("commission partielle sans date de solde : la date du dernier versement sert de date de réception", () => {
+  // Un encaissement partiel ou un virement validé dans Banque note commission_recue et commission_partielle_le, jamais commission_recue_le.
+  const net = { commission_prevue: 400, commission_recue: 200, commission_partielle_le: "2026-11-20" };
+  const c = cibleAgence(surPlace(), net);
+  assert.equal(c.pret, true);
+  assert.equal(c.cible, 200);
+  assert.equal(c.date, "2026-11-20");
+  assert.equal(c.ecart, -200);
+  assert.deepEqual(aEmettre(c, 0), { type: "facture", montant: 200 });
+  // Le second versement solde : la date du solde prend le relais, le complément se facture à sa date.
+  const solde = cibleAgence(surPlace(), { ...net, commission_recue: 400, commission_recue_le: "2026-11-20", commission_partielle_le: "2026-11-20" });
+  assert.deepEqual(aEmettre(solde, 200), { type: "facture", montant: 200 });
+  // Sans aucune des deux dates, rien ne se date.
+  assert.deepEqual(cibleAgence(surPlace(), { commission_recue: 200 }).manque, ["date_reception"]);
+  // Solde daté avant le versement partiel (saisi dans le désordre) : la plus tardive des deux, comme pour le net (R446-B02).
+  assert.equal(cibleAgence(surPlace(), { commission_recue: 400, commission_recue_le: "2026-11-15", commission_partielle_le: "2026-11-20" }).date, "2026-11-20");
+  // La date du solde l'emporte sur celle d'un ancien versement partiel.
+  assert.equal(cibleAgence(surPlace(), { commission_recue: 400, commission_recue_le: "2026-11-25", commission_partielle_le: "2026-11-20" }).date, "2026-11-25");
+});
+
+// Garde d'ordre de la migration 222 : une migration qui redéfinit l'une de ces trois fonctions après la 222 doit garder la règle du
+// versement partiel de commission (daté par commission_partielle_le), sinon elle l'efface en silence au prochain rejeu.
+const FONCTIONS_222 = ["fiduciaire_cible", "fiduciaire_calcul", "fiduciaire_releve_lignes"];
+// fiduciaire_cible porte aussi la seconde règle : un net payé en partie ne se facture pas (motif prestataire_partiel).
+const REGLES_222 = { fiduciaire_cible: ["commission_partielle_le", "prestataire_partiel"], fiduciaire_calcul: ["commission_partielle_le"], fiduciaire_releve_lignes: ["commission_partielle_le"] };
+function redefinitionsSansLaRegle(nom, sql) {
+  const corps = sql.split(/create\s+or\s+replace\s+function\s+/i).slice(1);
+  return corps.filter((c) => c.trim().toLowerCase().replace(/^public\./, "").startsWith(nom + "(") && !REGLES_222[nom].every((mot) => c.includes(mot))).length;
+}
+
+test("migration 222 : aucune migration suivante ne redéfinit la fiduciaire en perdant ses deux règles sur ce qui est payé en partie", () => {
+  const dossier = new URL("../docs/gestion/", import.meta.url);
+  const fautives = [];
+  for (const f of readdirSync(dossier)) {
+    const m = /^migration-(\d+)-.*\.sql$/.exec(f);
+    if (!m || Number(m[1]) <= 207 || Number(m[1]) === 222) continue; // 28, 36 et 207 précèdent la 222, la 222 porte la règle
+    const sql = readFileSync(new URL(f, dossier), "utf8");
+    for (const nom of FONCTIONS_222) if (redefinitionsSansLaRegle(nom, sql)) fautives.push(`${f} : ${nom}`);
+  }
+  assert.deepEqual(fautives, [], "à reprendre : la définition de la 222 (docs/gestion/migration-222-fiduciaire-commission-partielle.sql) puis la règle de la migration");
+  // La 222 elle-même porte bien la règle dans les trois fonctions.
+  const sql222 = readFileSync(new URL("migration-222-fiduciaire-commission-partielle.sql", new URL("../docs/gestion/", import.meta.url)), "utf8");
+  for (const nom of FONCTIONS_222) {
+    assert.ok(new RegExp(`function\\s+(public\\.)?${nom}\\(`, "i").test(sql222), `${nom} absente de la 222`);
+    assert.equal(redefinitionsSansLaRegle(nom, sql222), 0, `${nom} de la 222 sans la règle`);
+  }
+});
+
+test("migration 222 : le contrôle voit une redéfinition qui perd la règle", () => {
+  const perdue = "create or replace function public.fiduciaire_cible(p uuid) returns jsonb as $$ select 1 $$ language sql;";
+  const gardee = "create or replace function fiduciaire_cible(p uuid) returns jsonb as $$ select commission_partielle_le, 'prestataire_partiel' $$ language sql;";
+  const aMoitie = "create or replace function fiduciaire_cible(p uuid) returns jsonb as $$ select commission_partielle_le $$ language sql;";
+  assert.equal(redefinitionsSansLaRegle("fiduciaire_cible", aMoitie), 1);
+  assert.equal(redefinitionsSansLaRegle("fiduciaire_cible", perdue), 1);
+  assert.equal(redefinitionsSansLaRegle("fiduciaire_cible", gardee), 0);
+  assert.equal(redefinitionsSansLaRegle("fiduciaire_calcul", perdue), 0);
+});
+
+// Net payé en partie (03.12.2026) : chez nous, un service ne se facture que lorsque le prestataire est payé en entier. Le « reste » est
+// celui de l'écran Dû et de nets_payer (net prévu moins net payé ; sans net prévu, rien ne reste), pas une seconde formule.
+const regle = { regle: true, date: "2026-11-12" };
+const vers = (date, montant, lot) => ({ date, montant, lot });
+const calc = (net, extra = {}, deja = 0) => cibleAgence(chezNous(extra), net, regle, deja);
+
+test("net payé en partie : rien à facturer tant qu'il reste à payer, puis la marge une fois soldé", () => {
+  const partiel = calc({ net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-15" });
+  assert.deepEqual([partiel.pret, partiel.cible, partiel.manque], [false, 0, ["prestataire_partiel"]]);
+  assert.deepEqual(aEmettre(partiel, 0), { type: null, montant: 0 });
+  const solde = calc({ net_prevu: 2500, net_paye: 2500, paye_le: "2026-11-20", paye_versements: [vers("2026-11-15", 1000, "a"), vers("2026-11-20", 1500, "b")] });
+  assert.deepEqual([solde.pret, solde.cible, solde.date], [true, 500, "2026-11-20"]);
+  // Pas payé du tout : le motif reste « pas encore payé », aussi avec un net payé noté à 0.
+  assert.deepEqual(calc({ net_prevu: 2500 }).manque, ["prestataire_non_paye"]);
+  assert.deepEqual(calc({ net_prevu: 2500, net_paye: 0, paye_le: "2026-11-15" }).manque, ["prestataire_non_paye"]);
+  // Payé en partie sans date (ancienne saisie) : c'est d'abord le reste qui manque.
+  assert.deepEqual(calc({ net_prevu: 2500, net_paye: 1000 }).manque, ["prestataire_partiel"]);
+});
+
+test("net soldé en deux fois sur deux mois : la facture porte la date du dernier versement, même saisi avant l'autre", () => {
+  const net = { net_prevu: 2500, net_paye: 2500, paye_le: "2026-11-28", paye_versements: [vers("2026-12-05", 1500, "a"), vers("2026-11-28", 1000, "b")] };
+  assert.equal(calc(net).date, "2026-12-05");
+  // Le relevé passe les versements sous « versements » : même date.
+  assert.equal(calc({ net_prevu: 2500, net_paye: 2500, paye_le: "2026-11-28", versements: net.paye_versements }).date, "2026-12-05");
+  // Des versements qui ne font plus le net payé (corrigé dans la fiche) ne comptent pas : la date notée fait foi.
+  assert.equal(calc({ ...net, net_prevu: 2000, net_paye: 2000 }).date, "2026-11-28");
+  // Un seul versement : la date notée dans la fiche fait foi.
+  assert.equal(calc({ net_prevu: 2500, net_paye: 2500, paye_le: "2026-11-15", paye_versements: [vers("2026-11-30", 2500, "a")] }).date, "2026-11-15");
+});
+
+test("payé au-delà du prévu, sans net prévu, net baissé, ancien net sans versements, service annulé", () => {
+  const trop = calc({ net_prevu: 2400, net_paye: 2500, paye_le: "2026-11-15" });
+  assert.deepEqual([trop.pret, trop.cible], [true, 500]);
+  const sansPrevu = calc({ net_paye: 2500, paye_le: "2026-11-15" });
+  assert.deepEqual([sansPrevu.pret, sansPrevu.cible], [true, 500]);
+  // Net prévu baissé après un versement partiel : plus rien ne reste, la marge se calcule sur ce qui est sorti.
+  const baisse = calc({ net_prevu: 1000, net_paye: 1000, paye_le: "2026-11-15" });
+  assert.deepEqual([baisse.pret, baisse.cible], [true, 2000]);
+  const ancien = calc({ net_prevu: 2500, net_paye: 2500, paye_le: "2026-11-15" });
+  assert.deepEqual([ancien.pret, ancien.cible, ancien.date], [true, 500, "2026-11-15"]);
+  // Un reste d'arrondi n'est pas un reste.
+  assert.equal(calc({ net_prevu: 2500.004, net_paye: 2500, paye_le: "2026-11-15" }).pret, true);
+  const annule = calc({ net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-15" }, { statut: "annule" }, 500);
+  assert.deepEqual(aEmettre(annule, 500), { type: "avoir", montant: 500 });
+});
+
+test("versement annulé après la facture : à revoir, aucun avoir ni complément ne se propose tout seul", () => {
+  const c = calc({ net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-15" }, {}, 500);
+  assert.deepEqual([c.pret, c.a_revoir, c.manque], [false, true, ["prestataire_partiel"]]);
+  assert.deepEqual(aEmettre(c, 500), { type: null, montant: 0 });
+  const tout = calc({ net_prevu: 2500 }, {}, 500);
+  assert.deepEqual([tout.a_revoir, aEmettre(tout, 500).type, tout.manque], [true, null, ["prestataire_non_paye"]]);
+});
+
+test("le reste de la fiduciaire est celui de l'écran Dû", async () => {
+  const { ligneAPayer, resteNet } = await import("../src/gestion/js/paiements-partenaire-calc.mjs");
+  for (const prevu of [null, 0, 1000, 2500, 2500.004]) {
+    for (const paye of [null, 0, 1000, 2500, 3000]) {
+      const net = { net_prevu: prevu, net_paye: paye, paye_le: paye === null ? null : "2026-11-15" };
+      const du = ligneAPayer({ id: "r", statut: "confirme" }, net).reste;
+      assert.equal(resteNet(prevu, paye), du, `prévu ${prevu}, payé ${paye}`);
+      const c = calc(net);
+      if (du > 0) assert.ok(!c.pret, `prévu ${prevu}, payé ${paye} : un reste bloque la facture`);
+      if (c.manque.includes("prestataire_partiel")) assert.ok(du > 0 && paye > 0);
+    }
+  }
 });

@@ -6,6 +6,7 @@ import { aRecevoirParPartenaire, sommeRestes } from "./encaisser-calc.mjs";
 import { duParPartenaire } from "./operations-calc.mjs";
 import { versementsDe } from "./paiements-partenaire-calc.mjs";
 import { compteParStatut } from "./banque-calc.mjs";
+import { dateCommission } from "./fiduciaire-calc.mjs";
 
 const c2 = (x) => Math.round((Number(x) || 0) * 100);
 const rond = (c) => c / 100;
@@ -146,7 +147,7 @@ export const utiles = (etapes) => (etapes || []).filter((e) => e.etat !== "rien"
 // `parts` : les parts validées des mouvements du mois { cible, cible_id, montant, mouvement_id } ; null sans relevé importé.
 const versements = {
   // Une commission reçue en plusieurs fois n'a qu'une date, celle du dernier versement.
-  commission: (n) => (nombre(n.commission_recue) ? [{ date: n.commission_recue_le || n.commission_partielle_le || null, montant: Number(n.commission_recue), moyen: n.commission_recue_moyen || null }] : []),
+  commission: (n) => (nombre(n.commission_recue) ? [{ date: dateCommission(n), montant: Number(n.commission_recue), moyen: n.commission_recue_moyen || null }] : []),
   net: (n) => {
     const v = versementsDe(n);
     return v.length ? v.map((x) => ({ date: x.date || null, montant: Number(x.montant), moyen: x.moyen || null })) : nombre(n.net_paye) ? [{ date: n.paye_le || null, montant: Number(n.net_paye), moyen: n.paye_moyen || null }] : [];
