@@ -5,7 +5,7 @@ import { etat, peut, reglages, entiteActive, voitToutDans } from "../etat.mjs";
 import { h, modal, toast, confirmer } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
-import { MANQUE } from "../fiduciaire-textes.mjs";
+import { texteManque } from "../fiduciaire-textes.mjs";
 import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves } from "../releves-calc.mjs";
 import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
@@ -310,14 +310,16 @@ export async function vueReleves(moisUrl, cleUrl) {
     );
   };
 
+  const raisons = (l) => l.manque.map((x) => texteManque(x, m(l.reste_net))).join(" ; ");
+
   const carteLigne = (l) => {
     const paiements = versementsDe(l);
     const notes = [];
     if (l.origine === "autre") notes.push(h("span", { class: "rel-puce" }, tr("Prestataire changé : seules ses factures restent ici")));
     if (l.origine === "supprime") notes.push(h("span", { class: "rel-puce" }, tr("Service supprimé : seules ses factures restent ici")));
     if (l.annule) notes.push(h("span", { class: "rel-puce" }, tr("Annulé")));
-    if (l.signal === "sans_facture") notes.push(h("span", { class: "rel-puce manque" }, l.manque.length ? tr("Sans facture : {raison}", { raison: l.manque.map((x) => tr(MANQUE[x] || x)).join(" ; ") }) : tr("Sans facture")));
-    if (l.signal === "ecart") notes.push(h("span", { class: "rel-puce manque" }, l.part === null ? tr("Facturé, à revoir") : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));
+    if (l.signal === "sans_facture") notes.push(h("span", { class: "rel-puce manque" }, l.manque.length ? tr("Sans facture : {raison}", { raison: raisons(l) }) : tr("Sans facture")));
+    if (l.signal === "ecart") notes.push(h("span", { class: "rel-puce manque" }, l.part === null ? (l.manque.length ? tr("Facturé, à revoir : {raison}", { raison: raisons(l) }) : tr("Facturé, à revoir")) : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));
     const donnee = (libelle, ...valeur) => h("div", null, h("dt", null, libelle), h("dd", null, ...valeur));
     const rien = "–";
     return h(

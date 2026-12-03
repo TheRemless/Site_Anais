@@ -1,6 +1,7 @@
 -- Gestion : retour de la migration 222 (02.12.2026). Remet les trois fonctions telles qu'elles étaient en production avant la 222 (fiduciaire_cible,
 -- fiduciaire_calcul, fiduciaire_releve_lignes) : seule commission_recue_le date une commission reçue, un versement partiel
--- (commission_partielle_le seule) ressort « La date de réception de la commission manque ». Aucune donnée touchée. Rejouable.
+-- (commission_partielle_le seule) ressort « La date de réception de la commission manque », et un net payé en partie repasse pour « payé »
+-- (la facture proposée est alors trop haute : ne rien facturer sur un tel service tant que la 222 est retirée). Aucune donnée touchée. Rejouable.
 begin;
 
 create or replace function fiduciaire_cible(p_res uuid)

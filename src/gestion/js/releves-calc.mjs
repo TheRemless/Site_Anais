@@ -5,6 +5,7 @@
 //   part de l'agence : commission reçue ou marge, calculée comme pour les factures (cibleAgence) ;
 //   reste dû : net prévu non payé et commission prévue non reçue, montrés à part, hors du solde.
 import { cibleAgence } from "./fiduciaire-calc.mjs";
+import { resteNet } from "./paiements-partenaire-calc.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -49,7 +50,7 @@ export function calculerLigne(l) {
   base.part = cible.pret ? cible.cible : l.annule && !l.sur_place ? 0 : null;
   base.manque = cible.manque;
   if (!l.annule && l.sur_place && !l.commission_recue_le) base.reste_commission = Math.max(0, arrondi((nombre(l.commission_prevue) || 0) - base.entree));
-  if (!l.annule && !l.sur_place && nombre(l.net_prevu) !== null) base.reste_net = Math.max(0, arrondi(Number(l.net_prevu) - base.sortie));
+  if (!l.annule && !l.sur_place) base.reste_net = resteNet(l.net_prevu, base.sortie);
   if (!factures.length) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
   else if (base.part !== null ? base.part !== facture : facture !== 0) base.signal = "ecart";
   return base;

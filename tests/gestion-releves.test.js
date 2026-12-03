@@ -268,3 +268,12 @@ test("commission partielle datée par son dernier versement : le relevé la comp
   assert.equal(sans.signal, "ecart", "sans aucune date, rien ne se date : un écart est signalé");
 });
 
+
+test("net payé en partie : le relevé le dit avec le reste, à l'écran comme dans le PDF, sans part de l'agence", () => {
+  const l = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11", factures: [] }));
+  assert.deepEqual([l.signal, l.part, l.manque, l.reste_net, l.sortie], ["sans_facture", null, ["prestataire_partiel"], 1500, 1000]);
+  assert.deepEqual(notesLigne(l), ["No invoice yet: provider paid in part, 1,500.00 still to pay"]);
+  // Versement annulé après la facture : la ligne est à revoir, jamais une part inventée.
+  const apres = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11" }));
+  assert.deepEqual([apres.signal, apres.part, apres.facture], ["ecart", null, 500]);
+});

@@ -1,20 +1,26 @@
--- Gestion : migration 222 (02.12.2026), Fiduciaire : un versement partiel de commission se date par son dernier versement.
--- Trois fonctions remplacées (fiduciaire_cible, fiduciaire_calcul, fiduciaire_releve_lignes), même signature, mêmes droits. Aucune table, aucune
--- politique, aucune donnée modifiée.
--- Défaut : l'encaissement partiel (migration 57) note commission_recue et commission_partielle_le ; commission_recue_le ne se remplit qu'au
+-- Gestion : migration 222 (02.12.2026, complétée le 03.12.2026), Fiduciaire : deux règles sur ce qui est payé en partie.
+--   A. une commission reçue en partie se facture, datée de son dernier versement ;
+--   B. un service encaissé chez nous ne se facture que lorsque le prestataire est payé en entier.
+-- Règle B (fiduciaire_cible) : la migration 236 (paiement d'un net en plusieurs fois) a rendu courant un net payé en partie, que la fiduciaire
+-- prenait pour « payé » : vente 3 000, net prévu 2 500, 1 000 versés, elle proposait 2 000 au lieu de 500. Reste à payer = celui de
+-- nets_payer et de l'écran Dû (net prévu moins net payé, jamais sous zéro ; sans net prévu, rien ne reste). Tant qu'il reste : motif
+-- « prestataire_partiel » (« prestataire_non_paye » si rien n'est versé). Soldé : marge = vente moins net payé, datée du plus tardif du
+-- paiement du client et du dernier versement. Une facture déjà émise dont le prestataire n'est plus noté payé en entier passe « à revoir » :
+-- ni avoir ni complément ne se proposent. Les sorties vues par la Banque et pas encore notées ne comptent pas (comme pour nets_payer).
+-- Défaut de la règle A : l'encaissement partiel (migration 57) note commission_recue et commission_partielle_le ; commission_recue_le ne se remplit qu'au
 -- solde. fiduciaire_cible exigeait commission_recue_le : un partiel sortait « La date de réception de la commission manque », alors que la
 -- règle de Jérémy du 12.11.2026 dit qu'une commission partielle se facture pour ce qui est reçu, le complément plus tard. Aujourd'hui seul
 -- l'écran « À encaisser » écrit un partiel ; la validation d'un virement dans Banque n'écrit pas encore la commission (migration 221 de la Banque) :
 -- quand elle le fera, ses partiels porteront eux aussi commission_partielle_le.
--- Règle : date de réception = commission_recue_le (solde), sinon commission_partielle_le (dernier versement). Le reste est inchangé :
+-- Règle A : date de réception = commission_recue_le (solde), sinon commission_partielle_le (dernier versement). Le reste est inchangé :
 -- montant = commission reçue, écart avec le prévu, complément facturé au solde (aEmettre), date du solde pour le complément.
---   1. fiduciaire_cible : la règle.
+--   1. fiduciaire_cible : les règles A et B.
 --   2. fiduciaire_calcul (« Revoir le calcul », instantané figé à l'émission) : la date de réception affichée suit la même règle.
 --   3. fiduciaire_releve_lignes (relevés par partenaire, migration 207) : la ligne porte en plus commission_partielle_le, que releves-calc
 --      passe à cibleAgence. Sans cela, un partiel facturé ressortait « écart » dans le relevé. commission_recue_le reste la date du solde.
--- Même règle dans le code : fiduciaire-calc.mjs (cibleAgence), releves-local.mjs. Contrôles : verif-fiduciaire.mjs (cas « partielleDate »),
--- verif-releves-fiduciaire.mjs.
--- À jouer après la 207. Rejouer ensuite la 28, la 36 ou la 207 remettrait l'ancienne version de la fonction concernée : rejouer alors la 222.
+-- Mêmes règles dans le code : fiduciaire-calc.mjs (cibleAgence), paiements-partenaire-calc.mjs (resteNet), releves-local.mjs. Contrôles :
+-- verif-fiduciaire.mjs (cas « partielleDate » et « Net payé en partie »), verif-releves-fiduciaire.mjs.
+-- À jouer après la 207 et la 236 (déjà en production). Rejouer ensuite la 28, la 36 ou la 207 remettrait l'ancienne version de la fonction concernée : rejouer alors la 222.
 -- Rejouable. Retour : retour-222-fiduciaire-commission-partielle.sql.
 begin;
 
@@ -30,6 +36,9 @@ declare
   marge numeric;
   vente numeric;
   recue_le date;
+  reste numeric;
+  verse_le date;
+  versements jsonb;
 begin
   select * into r from reservations where id = p_res;
   if not found then return; end if;
@@ -70,14 +79,27 @@ begin
     select (coalesce(rs.total, 0) > 0 and rs.recu >= rs.total), (select max(pa.date) from paiements pa where pa.dossier_id = r.dossier_id)
       into reg, dpaie from dossiers_resume rs where rs.dossier_id = r.dossier_id;
     if not coalesce(reg, false) then manque := array_append(manque, 'client_non_solde'); end if;
-    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye'); end if;
+    -- Payé en partie n'est pas « payé » : la marge calculée sur un acompte serait trop haute. Le reste est celui de nets_payer (migration
+    -- 236) et de l'écran Dû : net prévu moins net payé ; sans net prévu, rien ne reste.
+    reste := case when n.net_prevu is null then 0 else greatest(0, round(n.net_prevu - coalesce(n.net_paye, 0), 2)) end;
+    if coalesce(n.net_paye, 0) > 0 and reste > 0 then manque := array_append(manque, 'prestataire_partiel');
+    elsif n.net_paye is null or n.paye_le is null or reste > 0 then manque := array_append(manque, 'prestataire_non_paye');
+    end if;
     if cardinality(manque) = 0 then
       marge := round(vente - n.net_paye, 2);
       if marge <= 0 then
         manque := array['marge_nulle'];
       else
         cible := marge;
-        date_cible := greatest(dpaie, n.paye_le);
+        -- La date du dernier versement : la plus tardive quand le net a été payé en plusieurs fois, même saisi dans le désordre. Lue par
+        -- to_jsonb : la fonction se crée aussi avant la colonne de la 236. Des versements qui ne font plus le net payé ne comptent pas.
+        verse_le := n.paye_le;
+        versements := to_jsonb(n) -> 'paye_versements';
+        if jsonb_typeof(versements) = 'array' then
+          select case when count(*) > 1 and round(sum((v ->> 'montant')::numeric), 2) = round(n.net_paye, 2) then greatest(n.paye_le, max((v ->> 'date')::date)) else n.paye_le end
+            into verse_le from jsonb_array_elements(versements) v where (v ->> 'montant')::numeric > 0;
+        end if;
+        date_cible := greatest(dpaie, verse_le);
         pret := true;
       end if;
     end if;

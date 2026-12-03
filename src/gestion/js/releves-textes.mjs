@@ -48,6 +48,7 @@ const RAISONS = {
   prix_vente: "sale price missing",
   client_non_solde: "client has not paid in full",
   prestataire_non_paye: "provider not paid yet",
+  prestataire_partiel: "provider paid in part",
   marge_nulle: "no margin",
 };
 
@@ -57,7 +58,7 @@ export function notesLigne(l) {
   if (l.origine === "autre") notes.push("Provider changed on this service: only the documents issued to you are listed");
   if (l.origine === "supprime") notes.push("Service deleted: only the documents issued are listed");
   if (l.annule) notes.push("Cancelled");
-  if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => RAISONS[m] || m).join(", ")}` : "No invoice yet");
+  if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => (m === "prestataire_partiel" ? `${RAISONS[m]}, ${montantEn(l.reste_net)} still to pay` : RAISONS[m] || m)).join(", ")}` : "No invoice yet");
   if (l.signal === "ecart") notes.push(l.part === null ? "Invoiced, to be reviewed" : `Agency share ${montantEn(l.part)}, invoiced ${montantEn(l.facture)}`);
   return notes;
 }

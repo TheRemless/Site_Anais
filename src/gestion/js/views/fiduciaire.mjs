@@ -11,7 +11,8 @@ import { etat, peut, reglages, enregistrerReglages, entiteActive } from "../etat
 import { h, modal, toast, barreAction, confirmer, champ } from "../ui.mjs";
 import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
 import { filtrerFactures, reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
-import { TH, MANQUE, remplir } from "../fiduciaire-textes.mjs";
+import { TH, texteManque, remplir } from "../fiduciaire-textes.mjs";
+import { resteNet } from "../paiements-partenaire-calc.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
 import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
 import { relevesAllumes } from "../releves-calc.mjs";
@@ -96,7 +97,7 @@ export async function vueFiduciaire() {
     if (c.cas !== "sur_place" && Number(c.remise) > 0) lignes.splice(2, 0, [tr("Part de la remise de la facture du client"), `− ${m(c.remise)}`]);
     if (c.dossier_annule && c.cas !== "sur_place") lignes.push([tr("Dossier"), tr("annulé : aucune marge, le déjà facturé s'annule par un avoir")]);
     lignes.push([tr("Montant qui revient à l'agence"), m(c.cible)], [tr("Déjà facturé"), m(c.deja_facture)], [tr("Date de la facture"), d(c.date)]);
-    if (c.manque && c.manque.length) lignes.push([tr("Ce qui manque"), c.manque.map((x) => tr(MANQUE[x] || x)).join(" ; ")]);
+    if (c.manque && c.manque.length) lignes.push([tr("Ce qui manque"), c.manque.map((x) => texteManque(x, m(resteNet(c.net_prevu, c.net_paye)))).join(" ; ")]);
     const fermer = modal(
       tr("Calcul de la facture"),
       h("div", { class: "modal-corps" }, h("p", { class: "aide" }, ligne.libelle), h("dl", { class: "calcul-fiduciaire" }, lignes.map(([a, b]) => [h("dt", null, a), h("dd", null, b)])), h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))))
@@ -123,7 +124,15 @@ export async function vueFiduciaire() {
       detail.push(h("p", { class: "ligne-cas" }, l.cas === "sur_place" ? tr("Commission reçue du prestataire") : tr("Marge : prix de vente moins net payé")));
       if (l.ecart !== null && l.ecart !== undefined && Number(l.ecart) !== 0) detail.push(h("p", { class: "ligne-ecart" }, tr("Écart avec la commission prévue : {ecart}", { ecart: formatMontant(l.ecart, l.devise) })));
       if (ancien) detail.push(h("p", { class: "avertissement" }, tr("Le prestataire de ce service a changé. {nom} a déjà reçu une facture de {montant} pour ce service : annulez-la par un avoir. La facture au nouveau prestataire se prépare à part, pour le montant entier.", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) })));
-      else if (revoir) detail.push(h("p", { class: "avertissement" }, tr("Déjà facturé, mais le calcul ne permet plus de dire ce qui revient à l'agence. Corrigez la réservation ou ses montants, puis un avoir se proposera."), " ", (l.manque || []).map((x) => tr(MANQUE[x] || x)).join(" ; ")));
+      else if (revoir) {
+        // Un versement annulé ou un net remonté après la facture : elle redevient juste dès que le paiement est noté, pas besoin d'avoir.
+        const impaye = (l.manque || []).some((x) => x === "prestataire_partiel" || x === "prestataire_non_paye");
+        const phrase = impaye
+          ? tr("Déjà facturé, mais le prestataire n'est pas noté payé en entier. Rien ne part tout seul : notez le paiement manquant dans le dossier. N'annulez par un avoir que si la facture elle-même est fausse.")
+          : tr("Déjà facturé, mais le calcul ne permet plus de dire ce qui revient à l'agence. Corrigez la réservation ou ses montants, puis un avoir se proposera.");
+        const motifs = (l.manque || []).map((x) => texteManque(x)).join(" ; ");
+        detail.push(h("p", { class: "avertissement" }, phrase, motifs ? ` ${motifs}.` : null));
+      }
       if (est_avoir) detail.push(h("p", { class: "avertissement" }, tr("Le montant facturé est supérieur à ce qui revient à l'agence : un avoir ramène le total au bon montant.")));
     }
     if (manqueDest && !revoir) detail.push(h("p", { class: "avertissement" }, manqueDest));
