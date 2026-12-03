@@ -9,7 +9,7 @@ import { aRecevoirParPartenaire, recuesParPartenaire, sommeRestes, sommeMontants
 import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
 import { apercuFacture } from "./suivi-facture.mjs";
 import { separerNets } from "../nets-documents.mjs";
-import { prix, voitNets } from "./partenaires.mjs";
+import { prix, voitNets } from "./prix.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 // Un seul encaissement à la fois, même si l'écran est redessiné pendant l'envoi : pas de double clic, pas de double encaissement.

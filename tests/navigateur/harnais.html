@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>harnais</title>
+<body>
+<pre id="resultat">en cours</pre>
+<script type="module">
+// Harnais du rejeu navigateur du Point du soir : charge la démo dans un cadre, pose la soirée type (données fictives), joue un scénario de
+// point-soir-rejeu.js et écrit le résultat dans #resultat. Lancé par tests/gestion-point-soir-navigateur.test.js (Chrome sans fenêtre).
+const scenario = new URLSearchParams(location.search).get("s") || "relecture";
+const w = (ms) => new Promise((r) => setTimeout(r, ms));
+const cadre = document.createElement("iframe");
+cadre.style.cssText = "width:390px;height:844px;border:0";
+document.body.append(cadre);
+const charger = (url) => new Promise((ok) => { cadre.onload = () => ok(); cadre.src = url; });
+const attendre = async (fn, ms = 40000) => { for (let t = 0; t < ms; t += 250) { try { if (fn()) return true; } catch {} await w(250); } return false; };
+try {
+  await charger("/gestion/index.html?demo");
+  await attendre(() => cadre.contentWindow.localStorage.getItem("gestion-zwald-demo-v13"));
+  await w(1500);
+  cadre.contentWindow.eval(await (await fetch("/gestion/_seed.js")).text());
+  await charger("/gestion/index.html?demo");
+  await attendre(() => cadre.contentDocument.querySelector("select"));
+  const sel = [...cadre.contentDocument.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.textContent.includes("Excursions")));
+  sel.value = [...sel.options].find((o) => o.textContent.includes("Excursions")).value;
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+  await w(1500);
+  cadre.contentWindow.location.hash = "#/soir";
+  await attendre(() => cadre.contentDocument.querySelector(".soir .soir-clients"));
+  cadre.contentWindow.eval(await (await fetch("/gestion/_rejeu.js")).text());
+  const sortie = await cadre.contentWindow.rejeu(scenario);
+  document.getElementById("resultat").textContent = "RESULTAT:" + JSON.stringify(sortie);
+} catch (err) {
+  document.getElementById("resultat").textContent = "ERREUR:" + (err && err.message);
+}
+</script>

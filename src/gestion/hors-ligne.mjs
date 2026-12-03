@@ -11,7 +11,8 @@ try {
   choix = null;
 }
 const proposee = [...(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language])].map((l) => String(l || "").toLowerCase().split("-")[0]).find((l) => l === "fr" || l === "en");
-const en = (choix === "fr" || choix === "en" ? choix : proposee || "en") === "en";
+// Une personne en thaï (lot L16) lit l'anglais, comme sur les écrans de l'outil sans textes thaïs.
+const en = (choix === "fr" || choix === "en" ? choix : choix === "th" ? "en" : proposee || "en") === "en";
 const T = en
   ? { titre: "Gestion, offline", bandeau: "No connection. This is a read-only copy saved on {date}, with no prices or amounts.", aucune: "No copy is available on this phone. Reconnect to load today's sheet.", ancienne: "The saved copy is too old to be shown. Reconnect to refresh it.", reessayer: "Try again", aujourdhui: "Today", demain: "Tomorrow", vide: "Nothing planned this day.", chambre: "room", rien: "No services.", appeler: "Call", pers: "{a} adult(s), {e} child(ren)" }
   : { titre: "Gestion, hors connexion", bandeau: "Pas de réseau. Copie en lecture seule enregistrée le {date}, sans aucun prix ni montant.", aucune: "Aucune copie sur ce téléphone. Reconnectez-vous pour charger la feuille du jour.", ancienne: "La copie enregistrée est trop ancienne pour être affichée. Reconnectez-vous pour la renouveler.", reessayer: "Réessayer", aujourdhui: "Aujourd'hui", demain: "Demain", vide: "Rien de prévu ce jour-là.", chambre: "chambre", rien: "Aucun service.", appeler: "Appeler", pers: "{a} adulte(s), {e} enfant(s)" };

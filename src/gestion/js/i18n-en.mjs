@@ -1050,7 +1050,6 @@ export const EN = {
   "ce partenaire": "this partner",
   "Ce que fait ce partenaire, en une ligne": "What this partner does, in one line",
   "Ce que le partenaire facture.": "What the partner charges.",
-  "Ce que les partenaires vont facturer, par mois du service, d'après les réservations. À rapprocher de leurs factures.": "What the partners will charge, by month of service, based on the reservations. To check against their invoices.",
   "Les services confirmés de vos dossiers, jour par jour.": "The confirmed services of your files, day by day.",
   "{n} réservation créée.": "{n} booking created.",
   "{n} réservations créées.": "{n} bookings created.",
@@ -1536,7 +1535,6 @@ export const EN = {
   "Les titres, libellés et conditions de paiement passent en anglais. Les textes des lignes (intitulés, descriptions) sont copiés tels quels : à traduire dans l'éditeur.": "Titles, labels and payment terms switch to English. The texts of the lines (titles, descriptions) are copied as they are: translate them in the editor.",
   "Les trajets des compagnies s'importent depuis Réglages, Sauvegarde, ou se créent ici.": "Company routes are imported from Settings, Backup, or created here.",
   "Les vouchers se préparent depuis les réservations du dossier.": "Vouchers are prepared from the reservations of the file.",
-  "Les vouchers sont en anglais. Un champ vide reprend la valeur de l'onglet Entreprise (nom, sous-titre, adresse, téléphone) ; le logo est celui de l'onglet Apparence. L'aperçu à droite suit vos modifications.": "Vouchers are in English. An empty field takes the value from the Company tab (name, subtitle, address, phone); the logo is the one from the Appearance tab. The preview on the right follows your changes.",
   "Libellé": "Label",
   "Libellé de la date": "Date label",
   "Libellé en anglais": "Label in English",
@@ -1566,8 +1564,6 @@ export const EN = {
   "Marquer comme annulé": "Mark as cancelled",
   "Marquer comme envoyé": "Mark as sent",
   "Marquer comme envoyée": "Mark as sent",
-  "Marquer payé": "Mark as paid",
-  "Marquer payé {montant} à {partenaire} pour {mois} ({reservations}) ?": "Mark {montant} as paid to {partenaire} for {mois} ({reservations})?",
   "masqué": "hidden",
   "Masqué": "Hidden",
   "Meilleur mois : {mois} {annee}, {montant}.": "Best month: {mois} {annee}, {montant}.",
@@ -1700,7 +1696,6 @@ export const EN = {
   "Paiement enregistré.": "Payment recorded.",
   "Paiement et banque": "Payment and bank",
   "Paiement et coordonnées bancaires": "Payment and bank details",
-  "Paiement noté.": "Payment noted.",
   "paiements": "payments",
   "Paiements": "Payments",
   "Paiements reçus": "Payments received",
@@ -1728,7 +1723,6 @@ export const EN = {
   "Pas encore": "Not yet",
   "Passées": "Past",
   "Payé": "Paid",
-  "Payé le": "Paid on",
   "Payée": "Paid",
   "PayPal": "PayPal",
   "Pays": "Country",
@@ -1860,7 +1854,6 @@ export const EN = {
   "Rien à afficher pour ces filtres.": "Nothing to show for these filters.",
   "Rien à annuler.": "Nothing to undo.",
   "Rien à faire": "Nothing to do",
-  "Rien à marquer : tout est déjà payé ou sans net.": "Nothing to mark: everything is already paid or has no net price.",
   "Rien à rétablir.": "Nothing to redo.",
   "Rien en attente. Les acomptes en retard, devis à relancer et soldes avant départ s'afficheront ici.": "Nothing pending. Late deposits, quotes to follow up and balances before departure will appear here.",
   "Rien en attente. Les points à clarifier avec le partenaire s'ajoutent ici comme des tâches.": "Nothing pending. Points to clarify with the partner are added here as tasks.",
@@ -3012,7 +3005,6 @@ export const EN = {
   "Location en cours, retour aujourd'hui": "Rental in progress, due back today",
   "Location en cours jusqu'au {date}": "Rental in progress until {date}",
   "Interface": "Interface",
-  "Ne voir que l'écran « Nouveau voucher », en thaï (entreprise en mode taxi)": "Only see the “New voucher” screen, in Thai (company in taxi mode)",
   "Fiduciaire": "Accountant",
   "Préparer et envoyer les factures pour la fiduciaire": "Prepare and send the invoices for the accountant",
   "Corriger les factures pour la fiduciaire : avoirs et revue du calcul": "Correct the accountant invoices: credit notes and calculation review",
@@ -3250,7 +3242,6 @@ export const EN = {
   "Booking confirmation : titre et rubriques": "Booking confirmation: title and headings",
   "Booking confirmation des transferts payés au chauffeur": "Booking confirmation for transfers paid to the driver",
   "Textes du voucher": "Voucher texts",
-  "Chaque ligne montre le texte imprimé aujourd'hui. Tapez le vôtre pour le remplacer ; un champ vide reprend le texte d'origine. Les vouchers sont en anglais.": "Each line shows the text printed today. Type yours to replace it; an empty field goes back to the original text. Vouchers are in English.",
   "Photo du bandeau": "Banner photo",
   "Automatique : {nom}": "Automatic: {nom}",
   "Plusieurs partenaires actifs : choisissez le chauffeur, sinon les courses vont à « {nom} », deviné d'après son nom.": "Several active partners: choose the driver, otherwise rides go to “{nom}”, guessed from its name.",
@@ -3514,7 +3505,6 @@ export const EN = {
   "Envoyez ce message à {nom}. En ouvrant le lien, la personne choisit son mot de passe et arrive dans l'outil.": "Send this message to {nom}. By opening the link, the person chooses their password and lands in the tool.",
   "Elle sert d'identifiant pour se connecter.": "It is used as the login.",
   "Langue de l'outil": "Language of the tool",
-  "Français ou anglais. La personne peut la changer ensuite dans « Mon compte ».": "French or English. The person can change it later in “My account”.",
   "Lien pour choisir un mot de passe": "Link to choose a password",
   "Envoyez ce message à {nom}. Le lien ouvre l'outil et demande un nouveau mot de passe.": "Send this message to {nom}. The link opens the tool and asks for a new password.",
   "Supprimer le compte": "Delete the account",
@@ -3976,7 +3966,6 @@ export const EN = {
   "Compagnies citées dans les libellés": "Companies named in service names",
   "« par X » devient « by X » sur les vouchers. Les noms des partenaires sont déjà connus : ajoutez seulement les autres compagnies.": "“par X” becomes “by X” on vouchers. Partner names are already known: only add other companies.",
   // Noms et marques à l'écran (migration 44).
-  "Pour la personne à la saisie des vouchers : un formulaire, l'aperçu du voucher et l'envoi de l'image à la personne responsable. Avec le droit « Préparer et envoyer les factures pour la fiduciaire », un second onglet ouvre ces factures. Ni menu, ni autres écrans.": "For the person entering vouchers: a form, the voucher preview and sending the image to the person in charge. With the right “Prepare and send the invoices for the accountant”, a second tab opens these invoices. No menu, no other screens.",
   "Voix de l'assistant IA": "AI assistant voice",
   "Personne responsable": "Person in charge",
   "{role} : voit toutes les entreprises et gère les accès": "{role}: sees all companies and manages access",
@@ -4800,3 +4789,6 @@ import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
+import { EN_THAI } from "./i18n-en-thai.mjs"; for (const [k, v] of Object.entries(EN_THAI)) if (!(k in EN)) EN[k] = v; // écrans thaïs dans la langue du compte (lot L16)
+import { EN_PAIEMENTS_PARTENAIRE } from "./i18n-en-paiements-partenaire.mjs"; for (const [k, v] of Object.entries(EN_PAIEMENTS_PARTENAIRE)) if (!(k in EN)) EN[k] = v; // payer les partenaires (migration 236)
+import { EN_V3 } from "./i18n-en-v3.mjs"; for (const [k, v] of Object.entries(EN_V3)) if (!(k in EN)) EN[k] = v; // langue des vouchers (V3, 02.12.2026)

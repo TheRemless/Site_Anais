@@ -144,7 +144,8 @@ export const categories = () => [...new Set(Object.values(CATALOGUE).map((t) => 
 export function titreResume(type, n, langue) {
   const t = CATALOGUE[type];
   if (!t) return `${n} notifications`;
-  const l = t.resume[langue] ? langue : "fr";
+  // Sans résumé dans sa langue : l'anglais pour une personne en thaï (lot L16, comme son interface), le français sinon.
+  const l = t.resume[langue] ? langue : langue === "th" && t.resume.en ? "en" : "fr";
   return t.resume[l](n);
 }
 

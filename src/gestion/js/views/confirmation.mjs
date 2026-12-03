@@ -13,7 +13,10 @@ import { lireConfirmation, erreursConfirmation, entreprisesConfirmation, clients
 import { donneesVoucher, valeursVides } from "../voucher-rapide-calc.mjs";
 import { RETOUR_DEPART } from "../trajet-calc.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
-import { nomFichierVoucher, numeroVoucher } from "../operations-calc.mjs";
+import { numeroVoucher } from "../operations-calc.mjs";
+import { textesVoucher } from "../textes-voucher.mjs";
+import { nomFichierLangue } from "../voucher-langue-calc.mjs";
+import { langueDeLaReservation } from "./voucher.mjs";
 import { creerCourse } from "./creation-course.mjs";
 import { imageVoucher } from "./voucher-envoi.mjs";
 import { moyen, partager, enregistrer, copierImage } from "./partage.mjs";
@@ -316,7 +319,7 @@ export function blocBookingConfirmation(v) {
   const message = h("div", { role: "status" });
   imageVoucher({ reservation: v.reservation, prestation: null, type: v.type || "transfert", index: v.index || 1, numero: v.numero }, { client: v.client, dossier: d, resume: null })
     .then((blob) => {
-      const nom = nomFichierVoucher(v.numero || numeroVoucher(d.ref || "", v.index || 1), nomClient(v.client), { taxi: estBookingConfirmation(v.reservation, v.type, etat.db.reglages) });
+      const nom = nomFichierLangue(v.numero || numeroVoucher(d.ref || "", v.index || 1), nomClient(v.client), estBookingConfirmation(v.reservation, v.type, etat.db.reglages), textesVoucher(etat.db.reglages, langueDeLaReservation(v.reservation, etat.db.reglages)));
       const fichier = new File([blob], nom, { type: "image/png" });
       const url = URL.createObjectURL(blob);
       image.replaceChildren(h("img", { src: url, alt: "Booking confirmation" }));

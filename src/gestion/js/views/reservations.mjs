@@ -1,4 +1,5 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
+import { messageRefus } from "../refus-paiement.mjs";
 import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
@@ -11,16 +12,15 @@ import { formatMontant, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE
 import { MODELES_VOUCHER, SANS_VOUCHER, modeleChoisi, typeVoucherDeduit, typeTransfert, valeursFigees } from "../operations-calc.mjs";
 import { SIEGES_MAX } from "../creation-voucher-calc.mjs";
 import { siegesLus, siegesTotal, siegesChoisis, detailsAvecSieges, siegesAChoisir } from "../sieges-calc.mjs";
-import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
+import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { STATUTS_RESERVATION, statutReservation, reservationsDepuisDocument, rattachementsDepuisDocument, rolesDuService, variablesMessage, personnesTexte, dateTexte, typeVoucher, champsVoucherDe, bebesDemandes, TITRES_VOUCHER, datesDepuisReservations, descriptionService, ecartReservation, contenuSansReservation, contenuAvecSurPlace, contenuAvecReservation, contenuAvecServiceDuplique, hotelEtChambre, attenduDepuisFacture, modeParDefaut, commissionPrevue as commissionPrevue_, lieuParDefaut, notePasseport, alerteAvantVeille, dateFinService, locationEnCours, cleMessageReservation, langueClient, optionsDuService, texteOptionService } from "../operations-calc.mjs";
 import { personnesSelonDossier, personnesPourService } from "../dossier-gestes-calc.mjs";
-import { venteDuTarif } from "../demande-calc.mjs";
-import { choisirPrestation } from "./choix-prestation.mjs";
+import { venteDuTarif } from "../demande-base.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { CONTENU_DEFAUT, messagesDefautPour } from "../defauts.mjs";
 import { vide, barreFiltres, lienDossier } from "./commun.mjs";
 import { ouvrirMessage } from "./messages.mjs";
-import { prix, voitNets } from "./partenaires.mjs";
+import { prix, voitNets } from "./prix.mjs";
 import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { commissionsPartenaire, libelleClient, libelleUnite, quantiteParDefaut, prixVenteFige, estPrestationOption } from "../partenaires-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
@@ -356,7 +356,7 @@ async function supprimerReservation(r) {
     await synchroniserDatesDossier(r.dossier_id);
     return true;
   } catch (err) {
-    toast(tr("Suppression impossible : {message}", { message: err.message }), true);
+    toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
     return false;
   }
 }
@@ -466,8 +466,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     majAideTarif();
   });
   const netPrevu = saisie(h("input", { id: "r-net", value: n && n.net_prevu != null ? n.net_prevu : "" }), "montant");
-  const netPaye = saisie(h("input", { id: "r-paye", value: n && n.net_paye != null ? n.net_paye : "" }), "montant");
-  const payeLe = h("input", { id: "r-paye-le", type: "date", value: (n && n.paye_le) || "" });
+  // Le net payé ne se saisit plus ici (relecture R404-14) : payer et annuler passent par « À payer aux partenaires », où la base
+  // vérifie ce que la personne a vu, verrouille le service et garde chaque versement. Ici, on le lit.
+  const netPayeLu = n && n.net_paye != null ? tr("{montant}, payé le {date}", { montant: prix(n.net_paye), date: n.paye_le ? formatDate(n.paye_le) : tr("date non notée") }) : tr("Rien de payé");
   // Service payé directement au prestataire : pas de net à lui verser, c'est lui qui reverse une commission. Quand la réservation vient d'une ligne
   // de facture, la case change aussi les lignes du document (avec confirmation du nouveau total).
   const liee = !!(r.ligne_id || (r.details && r.details.lignes_ids && r.details.lignes_ids.length));
@@ -494,7 +495,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     blocNets.style.display = estSurPlace() ? "none" : "";
   };
   // Un service payé sur place ne doit rien au prestataire : le net n'a pas lieu d'être saisi.
-  const blocNets = h("div", { class: "grille-form compacte" }, champ(tr("Net prévu"), netPrevu, tr("Ce que le partenaire facturera à l'agence.")), champ(tr("Net payé"), netPaye), champ(tr("Payé le"), payeLe));
+  const blocNets = h("div", { class: "grille-form compacte" }, champ(tr("Net prévu"), netPrevu, tr("Ce que le partenaire facturera à l'agence.")), h("div", { class: "champ" }, h("span", { class: "etiquette-lue" }, tr("Net payé")), h("p", { class: "valeur-lue" }, netPayeLu), h("p", { class: "aide" }, tr("Pour payer ou annuler un paiement : section « À payer aux partenaires » du dossier."))));
   const blocCommission = h("div", { class: "grille-form compacte" }, champ(tr("Commission prévue"), commissionPrevue, h("span", null, regleCommission, mentionPartenaire(n), n && n.commission_corrigee_le ? h("span", { class: "mention-partenaire" }, " ", texteCorrection(n, prix), ".") : null)), champ(tr("Commission reçue"), commissionRecue), champ(tr("Reçue le"), commissionLe));
   partenaire.addEventListener("change", () => {
     // Le service prend le mode habituel de son partenaire, aussi quand on change le partenaire d'une réservation existante (16.11.2026) :
@@ -549,7 +550,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   champTarif.append(aideTarif);
   for (const x of [vente, adultes, enfants, netPrevu]) x.addEventListener("input", proposerCommission);
   // Une erreur disparaît dès que le champ est corrigé.
-  for (const x of [libelle, adultes, enfants, bebes, vente, netPrevu, netPaye, commissionPrevue, commissionRecue]) x.addEventListener("input", () => erreurChamp(x, null));
+  for (const x of [libelle, adultes, enfants, bebes, vente, netPrevu, commissionPrevue, commissionRecue]) x.addEventListener("input", () => erreurChamp(x, null));
   majCommission();
   proposerCommission();
   const notes = h("textarea", { id: "r-notes", rows: 2 });
@@ -686,7 +687,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
       onsubmit: async (e) => {
         e.preventDefault();
         // Les erreurs s'affichent sous le champ concerné, le premier champ en erreur prend le focus.
-        const champsNombres = [adultes, enfants, bebes, vente, netPrevu, netPaye, commissionPrevue, commissionRecue];
+        const champsNombres = [adultes, enfants, bebes, vente, netPrevu, commissionPrevue, commissionRecue];
         for (const c of [libelle, ...champsNombres]) erreurChamp(c, null);
         if (!libelle.value.trim()) erreurChamp(libelle, tr("Indiquez la prestation."));
         for (const c of champsNombres) {
@@ -773,7 +774,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           if (!r.id) await rattacherCourseTaxi(res);
           // Seuls les champs changés ici s'écrivent : la base recalcule le net et la commission prévus quand le tarif, les personnes ou le mode changent
           // (migration 32), et la valeur lue à l'ouverture ne doit pas écraser ce recalcul.
-          const netsChanges = nets ? champsNetsChanges(n, { net_prevu: nb(netPrevu.value), net_paye: nb(netPaye.value), paye_le: payeLe.value || null, commission_prevue: nb(commissionPrevue.value), commission_recue: nb(commissionRecue.value), commission_recue_le: commissionLe.value || null }) : {};
+          const netsChanges = nets ? champsNetsChanges(n, { net_prevu: nb(netPrevu.value), commission_prevue: nb(commissionPrevue.value), commission_recue: nb(commissionRecue.value), commission_recue_le: commissionLe.value || null }) : {};
           // Ce que la base vient de recalculer n'est pas réécrit par le champ vidé (ou rempli d'après la règle) du formulaire.
           if (serviceChange && !netTape) delete netsChanges.net_prevu;
           if (serviceChange && !commissionTapee) delete netsChanges.commission_prevue;
@@ -785,7 +786,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           apres(res);
         } catch (err) {
           if (nouvelEssaiNets) await enregistrerLie("reservations_nets", "reservation_id", r.id, nouvelEssaiNets).catch(() => {});
-          toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+          toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
         }
       },
     },
@@ -873,7 +874,7 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
 
 
 // Ajouter des services à un dossier existant : les lignes vont dans la facture (créée si besoin), puis chacune a sa réservation.
-export function ajouterServices(d, doc, apres) {
+export async function ajouterServices(d, doc, apres) {
   const regl = reglages();
   const langue = langueClient(regl) === "en" ? "en" : "";
   let cibleId = doc ? doc.id : null;
@@ -898,6 +899,8 @@ export function ajouterServices(d, doc, apres) {
       toast(tr("Ajout impossible : {message}", { message: err.message }), true);
     }
   }
+  // La fenêtre du catalogue se charge au clic : les cartes de service de l'accueil n'en ont pas besoin.
+  const { choisirPrestation } = await import("./choix-prestation.mjs");
   choisirPrestation({ langue, devise: regl.devise, sansCompagnie: true, dossierId: d.id, onAjout: (nouvelles) => (file = file.then(() => ajouter(nouvelles))) });
 }
 

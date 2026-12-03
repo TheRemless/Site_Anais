@@ -180,3 +180,24 @@ test("organisation : libelle_admin lu, et relu sans la colonne avant la migratio
     assert.equal(vues.length, avecColonne ? 1 : 2, "une seule relecture, sans la colonne");
   }
 });
+
+// Marqueur tiré des lignes lues à l'ouverture (02.12.2026) : le même que celui de la base, microsecondes et dates vides comprises.
+test("synchronisation : à l'ouverture aucun comptage n'est demandé, et la suivante reconnaît le catalogue inchangé malgré les microsecondes", async () => {
+  const sb = faux();
+  sb.tables.prestations = [
+    { id: "s1", updated_at: "2026-11-02T10:00:00.1234+00:00" },
+    { id: "s2", updated_at: "2026-11-02T10:00:00.123456+00:00" },
+    { id: "s3", updated_at: "2026-11-02T10:00:00.12+00:00" },
+  ];
+  let t = Date.parse("2026-11-12T10:00:00Z");
+  const store = creer({}, { client: sb, maintenant: () => t });
+  const premier = await store.charger();
+  assert.equal(sb.lectures.filter((l) => l.genre === "comptage" || l.genre === "dernier").length, 0, "rien que les tables");
+  t += 60000;
+  await store.charger({ ancien: premier });
+  for (const c of CATALOGUE) assert.equal(completes(sb, c), 1, `${c} pas relu (inchangé)`);
+  sb.tables.prestations[2].updated_at = "2026-11-02T10:00:00.123457+00:00";
+  t += 60000;
+  await store.charger({ ancien: premier });
+  assert.equal(completes(sb, "prestations"), 2, "une microseconde plus tard : relu");
+});

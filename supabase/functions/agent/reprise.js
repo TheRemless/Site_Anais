@@ -1,6 +1,7 @@
 // Reprendre une réponse interrompue (29.11.2026, « Assistant fluide ») : la fonction s'est arrêtée (panne, délai, crédit) après avoir gardé
 // le message de la personne, sans réponse. « Relancer » repart de l'historique gardé, sans écrire une seconde fois le message : rien n'est
 // en double, ni dans le fil ni dans ce qui part chez Claude. Logique pure, testée par tests/gestion-agent-envois.test.js.
+import { textesParLangue } from "../_socle/notifier.js";
 
 // La demande est-elle une reprise ? Seulement dans une conversation existante, sans texte, sans fichier, sans conversation WhatsApp jointe
 // (une reprise ne lit rien de neuf). Rend { reprise: false } pour une demande ordinaire, { reprise: true } ou { erreur }.
@@ -50,13 +51,15 @@ export function ligneLangue(langue) {
 
 // Les données de la notification de fin de réponse pour notifier() du socle (PR 382) : textes en français et en anglais, sans rien de la
 // conversation (ni titre, ni client, ni message), le lien vers la conversation, l'entreprise et le résultat.
+// Les textes passent par textesParLangue du socle (lot L16, R421-04) : une personne en thaï reçoit l'anglais, pas le français que la base
+// prendrait faute de texte « th ».
 export function donneesFin({ conversationId, entiteId, resultat }) {
   const ok = resultat === "ok";
   return {
-    textes: {
+    textes: textesParLangue({
       fr: { titre: ok ? "Réponse de l'assistant prête" : "Réponse de l'assistant interrompue", corps: ok ? "Ouvrez la conversation pour la lire." : "Ouvrez la conversation pour la relancer." },
       en: { titre: ok ? "Assistant reply ready" : "Assistant reply interrupted", corps: ok ? "Open the conversation to read it." : "Open the conversation to restart it." },
-    },
+    }),
     lien: `#/agent/${conversationId}`,
     entite: entiteId,
     resultat,

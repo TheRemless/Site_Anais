@@ -6,6 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-mise-en-ligne-l10.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
@@ -16,7 +17,7 @@ let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const harnais = fs.readFileSync(W + "verif-whatsapp-droits.mjs", "utf8").match(/const harnais = `([\s\S]*?)`;/)[1];
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const toutes = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const toutes = migrationsDuDepot();
 const Z = "00000000-0000-0000-0000-00000000a000";
 const NUM = "+15550000001";
 const PROFIL_ENV = "profil-env";
@@ -121,6 +122,7 @@ for (const code of ["ancien", "nouveau"]) for (const m233 of [false, true]) for 
 }
 ok(motifs.size === 1, `message de nuit : la même décision dans toutes les combinaisons possibles (${[...motifs].join(", ")})`);
 // ---- Retour arrière : nouvelle fonction déployée (témoin présent), numéros posés, puis retour à l'ancienne fonction -------------------------
+horsEtatFinal("retour-233 refusé tant que des événements attendent, la 234 déjà défaite", 1);
 {
   const db = await base({ m233: true, m234: true });
   await db.query("insert into whatsapp_fonctions_vues (fonction, version) values ('whatsapp', 'L10'), ('whatsapp-envoi', 'L10')");

@@ -1,0 +1,12 @@
+{
+  "name": "gestion-essais-navigateur",
+  "private": true,
+  "description": "Essais de Gestion dans un vrai navigateur, sur la démo. À part du package.json du site : ni le build ni Netlify n'installent Playwright.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

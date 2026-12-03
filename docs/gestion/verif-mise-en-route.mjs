@@ -5,6 +5,7 @@
 //   cp <repo>/docs/gestion/verif-mise-en-route.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=<repo>/src/gestion/js/ node verif-mise-en-route.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC ? pathToFileURL(process.env.GESTION_SRC.replace(/\/?$/, "/")) : new URL("../../src/gestion/js/", import.meta.url);
@@ -29,7 +30,7 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 const ZWALD = "00000000-0000-0000-0000-00000000a000";
 // Ce qui ne doit jamais apparaître chez un nouveau client : noms, lieux, moyens de paiement et coordonnées propres à Zwald.
 const INTERDITS = /Zwald|Lanta|Krabi|Ana[iï]s|Secret Travel|VIP Taxi|TWINT|PostFinance|292 Moo|\+ ?66 ?95|Mr\.? Brown/i;
@@ -52,9 +53,8 @@ console.log("== Base neuve : schéma neutre puis migrations, sans les données d
   const neuve = new PGlite();
   await neuve.exec(harnais);
   await neuve.exec(lire("schema.sql"));
-  for (const f of migrations) await neuve.exec(lire(f));
-  await neuve.exec(lire("migration-42-organisations.sql"));
-  await neuve.exec(lire("migration-45-mise-en-route.sql"));
+  // La 42 et la 45 deux fois à leur place : rejouée après les suivantes, la 42 remettrait organisation_de d'avant la 160.
+  for (const f of avecRejeu(migrations, "migration-42-organisations.sql", "migration-45-mise-en-route.sql")) await neuve.exec(lire(f));
   ok(true, "les migrations passent sur une base neuve, la 42 et la 45 se rejouent");
   const n = async (sql) => (await neuve.query(sql)).rows[0].n;
   ok((await n("select count(*)::int n from organisations")) === 0, "aucune organisation, pas de Zwald");
@@ -77,10 +77,9 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql"));
 await db.exec(lire("donnees-ztp-depart.sql"));
-for (const f of migrations) await db.exec(lire(f));
+for (const f of avecRejeu(migrations, "migration-45-mise-en-route.sql")) await db.exec(lire(f));
 ok(migrations.includes("migration-45-mise-en-route.sql"), "la migration 45 est appliquée avec les autres");
-await db.exec(lire("migration-45-mise-en-route.sql"));
-ok(true, "la migration 45 se rejoue sans erreur");
+ok(true, "la migration 45 se rejoue sans erreur, à sa place");
 await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 for (const l of lire("migration-42-organisations.sql").split("\n").filter((x) => /^(revoke|grant) .* on organisations /.test(x))) await db.exec(l);
 for (const l of lire("migration-45-mise-en-route.sql").split("\n").filter((x) => /^(revoke|grant) /.test(x))) await db.exec(l);
@@ -151,8 +150,9 @@ ok((await essaie(lena, "select cardinality(permissions_dans($1)) = cardinality(t
 ok((await essaie(lena, "select a_permission($1, 'clients.lire') v", [ent.ztp])).rows[0].v === false, "aucun droit sur ZTP");
 ok((await nb(lena, "select * from organisations")) === 1, "elle ne voit que son organisation");
 ok((await nb(lena, "select * from profils")) === 1, "elle ne voit que son propre compte");
-const jl = (await essaie(lena, "select action, libelle from journal where entite_id is null")).rows;
-ok(jl.length === 1 && jl[0].action === "installer", "son journal note l'installation, rien de Zwald");
+// Migration 242 (profils : journal des comptes) : l'éditeur qui fait d'elle l'administratrice laisse une ligne sur son compte, rangée chez elle.
+const jl = (await essaie(lena, "select action, table_name, cible, organisation_id = mon_organisation() chez_elle from journal where entite_id is null order by action")).rows;
+ok(jl.length === 2 && jl.every((l) => l.chez_elle) && jl[0].action === "installer" && jl[1].action === "update" && jl[1].table_name === "profils" && jl[1].cible === lena, `son journal note l'installation et son accès d'administratrice, rien de Zwald ${JSON.stringify(jl.map((l) => `${l.table_name}.${l.action}`))}`);
 
 console.log("== Elle travaille ==");
 const cB = await essaie(lena, `insert into clients (entite_id, nom) values ('${eB}', 'Jones') returning id`);

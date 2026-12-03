@@ -10,6 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-apprendre-nani.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -33,7 +34,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
 ok(migrations.includes("migration-74-apprentissages-nani.sql"), "la migration 74 passe avec les autres, sur une base vide");
 await db.exec(lire("migration-74-apprentissages-nani.sql"));
@@ -176,8 +177,9 @@ ok((await comme("anais", "update whatsapp_conversations set nom = 'Tom' where id
 ok((await deLaConv()) === n0, "un nom changé ne retire rien");
 ok((await comme("anais", "update whatsapp_conversations set type_contact = 'client' where id = $1", [conv])).ok, "(témoin) Anaïs type la conversation « client »");
 ok((await deLaConv()) === n0, "typée « client » : les lignes restent");
-ok((await comme("anais", "update whatsapp_conversations set type_contact = 'chauffeur' where id = $1", [conv])).ok, "(témoin) Anaïs la classe chauffeur");
-ok((await deLaConv()) === 0, "classée chauffeur, après la purge des réponses préparées : ses lignes sont oubliées");
+// « chauffeur » n'existe plus depuis la migration 110 (les chauffeurs sont des partenaires, demande de Jérémy du 22.11.2026).
+ok((await comme("anais", "update whatsapp_conversations set type_contact = 'partenaire' where id = $1", [conv])).ok, "(témoin) Anaïs la classe partenaire");
+ok((await deLaConv()) === 0, "classée partenaire, après la purge des réponses préparées : ses lignes sont oubliées");
 ok(Number((await un("select count(*) n from agent_apprentissages where entite_id = $1", [ent.secret])).n) > 0, "les autres lignes de l'entreprise restent");
 ok((await comme("anais", "update whatsapp_conversations set type_contact = null where id = $1", [conv])).ok, "(témoin) Anaïs retire le type");
 await ins("service_role", null, { avant: "Hello", apres: "Hi, back again" });
@@ -215,6 +217,7 @@ await db.exec("alter table agent_apprentissages enable trigger noter_agent_appre
 ok(!r.ok, "une ligne « whatsapp » sans conversation est refusée par la contrainte");
 
 console.log("== Retour en arrière ==");
+horsEtatFinal("retour arrière et rejeu de la migration 74", 7);
 await db.exec(lire("retour-74-apprentissages-nani.sql"));
 const n = await un("select count(*) filter (where user_id is null)::int n, count(*) filter (where genre in ('retour', 'remarque'))::int g, count(*)::int t from agent_apprentissages");
 ok(n.n === 0 && n.g === 0 && n.t === 5, "retour : les lignes de la fonction et des nouveaux genres sont effacées, les corrections de l'outil restent");

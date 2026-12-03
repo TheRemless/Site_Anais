@@ -17,6 +17,9 @@ import { lignesCourse, siegesTh, TH } from "../src/gestion/js/courses-partenaire
 import { siegesLus, siegesAnglais, detailsAvecSieges, siegesAChoisir as aChoisir } from "../src/gestion/js/sieges-calc.mjs";
 import { siegesIncomplets } from "../src/gestion/js/creation-voucher-calc.mjs";
 import { textesVoucher } from "../src/gestion/js/textes-voucher.mjs";
+// Lot L16 : l'écran du chauffeur suit la langue du compte ; ces tests lisent le thaï, celui des comptes de Zwald (migration 237).
+import { forcerLangue } from "../src/gestion/js/i18n.mjs";
+forcerLangue("th");
 
 const ici = path.dirname(fileURLToPath(import.meta.url));
 const lire = (f) => fs.readFileSync(path.join(ici, "..", f), "utf8");

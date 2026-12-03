@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-telephone-client.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,22 +28,26 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-128-frais-parc-libelle.sql"), "la migration 129 passe après la 128");
 // Une fiche ancienne au numéro coupé, écrite avant la migration : elle reste lisible et modifiable sur ses autres champs.
-const migrationsAvant = migrations.filter((f) => f !== MIG);
+const migrationsAvant = autour(migrations, MIG).avant;
 for (const f of migrationsAvant) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const E = (await un("select id from entites where slug = 'secret'")).id;
 const ancien = (await un("insert into clients (entite_id, nom, telephone) values ($1, 'Ancienne', '+1555012') returning id", [E])).id;
 await db.exec(lire(MIG));
+// Puis toutes les migrations suivantes du dépôt (chargeur partagé), dans l'ordre des numéros : la suite vérifie la base telle qu'elle est
+// aujourd'hui, la migration du contrôle à sa place et non rejouée après les plus récentes.
+for (const f of autour(migrations, MIG).apres) await db.exec(lire(f));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 const U = (await un("insert into auth.users (email) values ('nani@test') returning id")).id;
 await db.exec(`insert into roles (entite_id, nom, portee, permissions) values ('${E}', 'Ventes test', 'toute', array['clients.lire','clients.ecrire','dossiers.lire','dossiers.ecrire'])`);
 await db.exec(`insert into membres values ('${U}', '${E}', (select id from roles where entite_id = '${E}' and nom = 'Ventes test'))`);
 const essaie = async (sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${U}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role;"); }
 };
@@ -65,6 +70,7 @@ ok(!!(await un("insert into clients (entite_id, nom, telephone) values ($1, 'Adm
 
 await db.exec(lire(MIG));
 ok(!(await creer("+1555012")).ok, "la migration 129 se rejoue sans effet");
+horsEtatFinal("retour arrière et rejeu de la migration 129", 1);
 await db.exec(lire("retour-129-telephone-client.sql"));
 ok((await creer("+1555012")).ok && !(await un("select count(*)::int n from pg_proc where proname = 'controler_telephone_client'")).n, "retour : le contrôle est retiré");
 await db.exec(lire(MIG));

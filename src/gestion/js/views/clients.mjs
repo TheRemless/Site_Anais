@@ -5,7 +5,7 @@ import { pastille, vide, listeAdaptative, barreFiltres, introuvable } from "./co
 import { demanderArbitrage } from "./conflit.mjs";
 import { correspond } from "../mobile-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { clientsProches } from "../demande-calc.mjs";
+import { clientsProches } from "../demande-base.mjs";
 import { verifierTelephoneClient, numerosClient, chambreDeLAdresse, adresseAvecChambre, peutFusionnerClients, messageTelephone } from "../client-calc.mjs";
 import { servicesSuivantAdresse, fusionClients } from "../dossier-gestes-calc.mjs";
 import { aujourdhui } from "../calc.mjs";
