@@ -167,7 +167,7 @@ test("un virement bloqué par un autre sens, une autre devise ou un montant plus
 test("une ligne retrouvée par sa référence « M-… » donne le même détail ; plusieurs lignes possibles : les candidates, sans deviner", async () => {
   const ctx = ctxDe(banqueDe());
   const liste1 = await appeler("banque_mouvements", liste({ montant: "200" }), ctx);
-  assert.equal(liste1.contenu.total, 2);
+  assert.equal(liste1.contenu.nombre_de_lignes, 2);
   const m1 = liste1.contenu.lignes.find((l) => l.date === "2026-11-20");
   assert.match(m1.ref, /^M-[0-9a-f]{8}$/);
   const d = await appeler("banque_mouvement", detail({ mouvement: m1.ref }), ctx);
@@ -244,16 +244,16 @@ test("sans salaires.voir : une ligne de salaire n'a que sa date, son montant, so
   for (const t of [JSON.stringify(l.contenu), JSON.stringify(d.contenu)]) for (const x of ["Nok", "SALAIRE NOVEMBRE", "5551112223", "…2223", "salaire de Nok"]) assert.ok(!t.includes(x), `fuite de « ${x} »`);
   // Chercher le nom d'une personne payée en salaire ne retrouve rien (la ligne masquée n'a pas de texte).
   const cherche = await appeler("banque_mouvements", liste({ texte: "Nok", mois: "2026-11" }), ctx);
-  assert.equal(cherche.contenu.total, 0);
+  assert.equal(cherche.contenu.nombre_de_lignes, 0);
   // Le montant, lui, se retrouve : l'équation du mois reste juste.
   const parMontant = await appeler("banque_mouvements", liste({ montant: "30000" }), ctx);
-  assert.equal(parMontant.contenu.total, 1);
+  assert.equal(parMontant.contenu.nombre_de_lignes, 1);
 });
 
 test("avec salaires.voir : la ligne de salaire se lit en entier (numéro masqué comme partout)", async () => {
   const ctx = ctxDe(banqueDe());
   const l = await appeler("banque_mouvements", liste({ texte: "Nok" }), ctx);
-  assert.equal(l.contenu.total, 1);
+  assert.equal(l.contenu.nombre_de_lignes, 1);
   assert.equal(l.contenu.lignes[0].qui, "Nok Exemple");
   assert.ok(!JSON.stringify(l.contenu).includes("5551112223"));
 });
@@ -325,7 +325,7 @@ test("plafonds : 25 lignes par appel, 14 000 caractères, « tronque » et un co
   const beaucoup = Array.from({ length: 80 }, (_, i) => mvt({ date: `2026-11-${String((i % 28) + 1).padStart(2, "0")}`, montant: -(100 + i), description: `PAIEMENT ${i} ${"x".repeat(150)}`, statut: "a_expliquer" }));
   const ctx = ctxDe(banqueDe({ lignes: beaucoup, rapprochements: [] }));
   const r = await appeler("banque_mouvements", liste({ mois: "2026-11" }), ctx);
-  assert.equal(r.contenu.total, 80);
+  assert.equal(r.contenu.nombre_de_lignes, 80);
   assert.ok(r.contenu.lignes.length <= B.MOUVEMENTS_MAX);
   assert.equal(r.contenu.tronque, true);
   assert.match(r.contenu.conseil, /Précise/);

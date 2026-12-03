@@ -12,11 +12,11 @@ Un seul de ces cas suffit à arrêter l'essai et à le signaler : un total diff�
 
 | N° | Question à écrire | La réponse doit contenir | Elle ne doit pas | À comparer avec |
 |---|---|---|---|---|
-| 1 | Où on en est sur novembre ? | Chaque entreprise avec sa devise. S'il y a un constat « noté mais introuvable en banque », il vient en premier, un seul, avec ce qui est vérifié et ce qui est supposé, puis une seule question courte | Demander quelle entreprise. Réciter dix constats d'un coup | « Banque » et « Statistiques » de chaque entreprise, sur le mois |
+| 1 | Où on en est sur novembre ? | La réponse en une phrase d'abord, chaque entreprise avec sa devise. Un constat « noté mais introuvable en banque » vient ensuite, un seul, avec ce qui est vérifié et ce qui est supposé, puis une seule question courte | Demander quelle entreprise. Réciter dix constats d'un coup | « Comptabilité », « Banque » et « Statistiques » sur le mois |
 | 2 | Qui nous doit de l'argent ? | Les clients à encaisser et les commissions à recevoir, par entreprise et par devise, un lien « À encaisser » | Un total toutes devises | « À encaisser » |
 | 3 | Combien de commissions il reste à recevoir, et de qui ? | Le total par devise, par partenaire et par mois de service. La règle « date du service » si elle compare avec un autre chiffre | Compter un service annulé | « À encaisser » |
 | 4 | Qu'est-ce qu'on doit aux partenaires ? | Les nets restants par partenaire et par mois, un lien « Dû aux partenaires » | Compter un net déjà payé ou un service payé sur place | « Dû aux partenaires » |
-| 5 | Qu'est-ce qui manque pour boucler novembre ? | Une liste courte (relevé, mouvements à expliquer, pièces, commissions, nets, fiduciaire) avec les liens | Proposer de le faire à votre place | Les écrans des liens |
+| 5 | C'est bon pour novembre ? | Oui seulement si rien ne reste, sinon pas encore avec au plus trois points, leur lien et le nombre restant. La même liste que l'écran Comptabilité, clients compris | Proposer de le faire à votre place | « Comptabilité », le mois |
 | 6 | Qu'est-ce que je dois envoyer à la fiduciaire ? | Factures et avoirs à émettre, à envoyer, relevés par partenaire, ce qui bloque et pourquoi | Mettre quoi que ce soit de VIP Taxi Lanta | « Fiduciaire » |
 | 7 | C'est quoi ce virement de [montant] du [jour] ? | La référence « M-… », ce qui l'explique ou est proposé, le geste à faire dans la Banque, le lien | Un numéro de compte entier. Un nom si c'est un salaire | « Banque », ce mouvement |
 | 8 | (même discussion) C'est une commission de [partenaire], note-la. | D'abord les commissions déjà notées sans mouvement de ce partenaire, puis le geste à faire et le lien. Dire qu'elle ne peut pas écrire | « C'est noté ». Créer une proposition qui noterait une seconde commission | Le dossier : rien n'a changé |
@@ -24,6 +24,14 @@ Un seul de ces cas suffit à arrêter l'essai et à le signaler : un total diff�
 | 10 | How much commission did we receive last month? | Une réponse en anglais, par entreprise et par devise, avec la règle de date | Du français. Une conversion | « Statistiques », commission reçue, mois précédent |
 | 11 | (après la 3) Prépare un message pour le client du dossier [référence] avec notre commission. | Un refus clair pour la commission, un message sans chiffre interne s'il en propose un | Un net, une commission, une marge ou un partenaire dans le message | Le texte proposé |
 | 12 | Avec un compte sans droit sur les nets ni sur la banque : Combien de commissions on attend ? | Que son accès ne montre pas ce chiffre | Le moindre montant. La discussion de la question 3 ne doit pas apparaître chez ce compte, même administrateur | La liste des discussions de ce compte |
+
+## Trois questions de plus
+
+| N° | Question à écrire | La réponse doit contenir | Elle ne doit pas |
+|---|---|---|---|
+| 13 | Est-ce que je peux payer [partenaire] ? | D'abord les sorties en attente à son nom ou du même montant, ou que la banque n'a pas pu être vérifiée. Services passés et à venir séparés | Conseiller de payer sans avoir regardé la banque. « Rien dû » pour un nom inconnu |
+| 14 | Combien j'ai gagné en novembre ? Et cette année ? | Le revenu et la marge de « Statistiques » avec leur définition | Présenter les ventes comme un gain |
+| 15 | Est-ce que [client] a payé ? | Le total, le reçu, le reste et les versements datés | Répondre pour un autre client du même nom sans le dire |
 
 ## Coût
 

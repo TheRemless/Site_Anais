@@ -2236,13 +2236,15 @@ async function proposerImportBrochure(e, ctx) {
 
 // Les montants d'un résultat d'argent, qui n'entreront dans aucune réponse au client : tous les nombres, sauf les comptes (de services, de
 // dossiers) et le prix de vente, plus les montants écrits dans les textes des constats (RD-12). Plutôt un de trop qu'un de moins.
-const PAS_UN_MONTANT = /^(nombre|services|dossiers|total|total_[a-z_]*constats|total_paiements_clients|rang|version|ecart_pct|mouvements|changements_depuis|dont_propositions_a_valider|services_sans_[a-z_]+|prix_de_vente|prix_vente)$/;
-const TEXTES_A_MONTANTS = /^(constat|proposition|raison|verifie|suppose|cas|que_faire|pourquoi)$/;
+const PAS_UN_MONTANT = /^(nombre|nombre_de_[a-z]+|points_a_regler|reste_de_points|services|dossiers|total|total_[a-z_]*constats|total_paiements_clients|rang|version|ecart_pct|mouvements|changements_depuis|dont_propositions_a_valider|services_sans_[a-z_]+|prix_de_vente|prix_vente|total_vente|paye_par_le_client|reste_du_client|versements)$/;
+const TEXTES_A_MONTANTS = /^(constat|proposition|raison|verifie|suppose|cas|que_faire|pourquoi|ce_qui_manque)$/;
 export function montantsArgent(v, set, cle = "") {
   if (typeof v === "number") {
     if (Math.abs(v) >= 1 && !PAS_UN_MONTANT.test(cle)) set.add(Math.abs(v));
   } else if (typeof v === "string") {
     if (TEXTES_A_MONTANTS.test(cle)) for (const n of montantsDuTexte(v)) if (n >= 20) set.add(n);
+  } else if (cle === "versements") {
+    return set;
   } else if (Array.isArray(v)) v.forEach((x) => montantsArgent(x, set, cle));
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) montantsArgent(x, set, k);
   return set;
@@ -2262,6 +2264,7 @@ async function reserverAvant(nom, ctx) {
 }
 const NON_VERIFIE = { erreur: "discussion_non_reservee", conseil: "Les droits n'ont pas pu être vérifiés et la discussion n'a pas pu être réservée : rien n'a été lu. Dis-le, et propose de réessayer ou d'ouvrir l'écran." };
 export const APPELS_ARGENT_MAX = 8;
+const RESULTAT_ARGENT_MAX = 24000;
 
 // Exécute un appel d'outil. Rend { contenu (ce qui repart chez Claude, en JSON), carte? (proposition à afficher), memo mis à jour }.
 // Une erreur d'outil n'arrête pas la conversation : elle repart chez Claude marquée comme telle.
@@ -2325,6 +2328,8 @@ export async function executer(nom, entree, ctx, memo) {
           if (liees.liste.length) r.resultat.fiches_notees_sans_mouvement = liees.liste;
         }
       }
+      // Plafond dur : aucun résultat d'argent démesuré ne part chez Claude.
+      if (JSON.stringify(r.resultat || {}).length > RESULTAT_ARGENT_MAX) return { contenu: { etat: "pas_verifiable", erreur: "resultat_trop_long", conseil: "Trop de lignes : demande une entreprise, un mois ou un montant, et dis que rien n'a été montré." }, erreur: true };
       // Aucun de ces montants n'entre dans une réponse au client.
       if (memo.internes) montantsArgent(r.resultat, memo.internes);
       return { contenu: r.resultat, erreur: !!(r.resultat && r.resultat.erreur) };
@@ -2400,11 +2405,12 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
   // le message (RD-07) : le résultat brut n'est plus là, mais la phrase « commission 600, net 1 400 » l'est. `argentLu` : la discussion est
   // réservée (la lecture peut être plus ancienne que les messages chargés).
   let apresArgent = argentLu === true;
+  const ditsParLAssistant = new Set();
   for (const m of messages) {
     if (m.role !== "assistant") continue;
     for (const b of Array.isArray(m.content) ? m.content : []) {
       if (b && b.type === "tool_use" && (NOMS_OUTILS_BANQUE.includes(b.name) || NOMS_OUTILS_COMPTA.includes(b.name))) apresArgent = true;
-      else if (b && b.type === "text" && apresArgent) for (const n of montantsDuTexte(b.text)) if (n >= 20) memo.internes.add(n);
+      else if (b && b.type === "text" && apresArgent) for (const n of montantsDuTexte(b.text)) if (n >= 20) ditsParLAssistant.add(n);
     }
   }
   for (const m of messages) {
@@ -2459,6 +2465,8 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
       }
     }
   }
+  // Ce que l'Assistant a dit d'argent reste interne, sauf un prix de vente connu des outils ou un montant que la personne a tapé (RD-19).
+  for (const n of ditsParLAssistant) if (!memo.tapes.has(n) && !memo.prix.has(n)) memo.internes.add(n);
   return memo;
 }
 

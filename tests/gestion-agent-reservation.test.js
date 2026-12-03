@@ -27,7 +27,7 @@ test("la liste : les droits déclarés que la personne tient, entreprise par ent
   const l = droitsAReserver("banque_mouvements", entreprises);
   assert.ok(l.includes(`${E1}:salaires.voir`) && l.includes(`${E1}:voit_tout`) && !l.includes(`${E1}:portee`));
   assert.deepEqual(l.filter((x) => x.startsWith(E2)), [`${E2}:banque.voir`, `${E2}:dossiers.lire`, `${E2}:portee`]);
-  assert.ok(!droitsAReserver("compta_dus", entreprises).some((x) => x.endsWith("salaires.voir")), "un outil qui ne rend aucun salaire ne le demande pas");
+  assert.ok(!droitsAReserver("compta_fiduciaire", entreprises).some((x) => x.endsWith("salaires.voir")), "un outil qui ne rend aucun salaire ne le demande pas");
   assert.deepEqual(droitsAReserver("compta_dus", [{ id: E1, permissions: [], voit_tout: true }]), []);
 });
 
@@ -114,8 +114,26 @@ test("au message suivant, un net ou une commission lu plus tôt bloque toujours 
   assert.ok(!memoDepuis(historique.slice(3)).internes.has(1400), "une discussion sans argent ne bloque rien de plus");
 });
 
+test("un prix de vente et un montant tapé par la personne ne bloquent pas ; le total des commissions, oui ; un résultat démesuré ne part pas", async () => {
+  const historique = [
+    { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "compta_dus", input: {} }] },
+    { role: "assistant", content: [{ type: "text", text: "Prix 3 500 THB, commission 600 THB." }] },
+    { role: "user", content: [{ type: "text", text: "Écris au client que c'est 3500 THB." }] },
+  ];
+  const memo = memoDepuis(historique);
+  assert.ok(!memo.internes.has(3500) && memo.internes.has(600));
+  const set = montantsArgent({ commission_total: 900, total_vente: 3500, paye_par_le_client: 480, versements: [{ montant: 480 }], ce_qui_manque: ["il manque 600 THB"], total: 12 }, new Set());
+  assert.deepEqual([...set].sort((a, b) => a - b), [600, 900]);
+  const gros = borner({ entreprises: Array.from({ length: 60 }, (_, i) => ({ entreprise: `E${i}`, clients: { totaux: Array.from({ length: 6 }, () => ({ devise: "THB", reste: 123456 })), lignes: [{ reste: 1 }] } })) }, 4000);
+  assert.deepEqual([gros.erreur, gros.etat, JSON.stringify(gros).length < 400], ["resultat_trop_long", "pas_verifiable", true]);
+  const { banque, compta } = espions();
+  compta.executer = async () => ({ resultat: { x: "a".repeat(50000) } });
+  const r = await executer("compta_dus", ENTREE, { permissions: [], banque, compta, droitsStricts: async () => entreprises, reserver: async () => true }, memoDepuis([]));
+  assert.equal(r.contenu.erreur, "resultat_trop_long");
+});
+
 test("montants internes : les comptes et le prix de vente n'en sont pas, les montants écrits dans un constat si", () => {
-  const set = montantsArgent({ nombre: 3, services: 42, prix_de_vente: 3000, commission_reste: 500, a_demander_d_abord: [{ constat: "600 THB notés reçus", montant: 600 }], lignes: [{ solutions: [{ raison: "1 000 THB resteraient" }] }] }, new Set());
+  const set = montantsArgent({ nombre: 3, services: 42, prix_de_vente: 3000, commission_reste: 500, constats: [{ constat: "600 THB notés reçus", montant: 600 }], lignes: [{ solutions: [{ raison: "1 000 THB resteraient" }] }] }, new Set());
   assert.deepEqual([...set].sort((a, b) => a - b), [500, 600, 1000]);
 });
 

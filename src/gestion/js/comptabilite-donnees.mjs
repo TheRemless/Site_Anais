@@ -2,7 +2,6 @@
 // ne fait pas tomber les autres : son étape se dit illisible, elle ne se dit jamais faite.
 import { etat, organisationActiveId } from "./etat.mjs";
 import { contexteEntreprise } from "./contexte-entreprise.mjs";
-import { sortisParNet, netAvecBanque } from "./paiements-partenaire-calc.mjs";
 import { relevesDuMois } from "./releves-calc.mjs";
 import * as C from "./comptabilite-calc.mjs";
 
@@ -48,42 +47,9 @@ export async function chargerMois({ acces, mois, ajd, banque = acces.some((a) =>
 // La clôture calculée : les comptes bancaires, puis chaque entreprise avec ses étapes.
 export function cloture(d) {
   const { mois, ajd } = d;
-  const illisible = (cle, erreur) => ({ cle, etat: "illisible", n: 0, montants: [], erreur });
-  const entreprises = d.acces.map((a) => {
-    const cx = contexteEntreprise(a.id);
-    const db = cx.db;
-    const devise = cx.devise();
-    const ecartees = cx.dossiersAnnules();
-    const base = { reservations: db.reservations, netDe: cx.netDe, ecartees, mois, devise, ajd };
-    const a_ = (o) => a.onglets.includes(o);
-    const etapes = [];
-    for (const c of (d.comptes.valeur || []).filter((x) => x.compte.entite_id === a.id)) etapes.push(...C.etapesCompte({ compte: c.compte, d: c.valeur, mois, ajd }));
-    if (cx.moduleActif("reservations")) etapes.push(C.etapeServices({ ...base, voitNets: cx.voitNets() }));
-    if (a_("encaisser") && cx.peut("finances.voir") && !cx.modeTaxi()) etapes.push(C.etapeClients({ resumes: cx.resumes(), mois, devise }));
-    if (a_("encaisser") && cx.voitNets() && cx.modeExcursions()) etapes.push(C.etapeCommissions(base));
-    if (a_("du")) {
-      const s = d.sortis.get(a.id) || {};
-      const carte = sortisParNet(s.valeur || []);
-      // Sans les sorties de la banque, un partenaire déjà payé paraîtrait encore dû.
-      etapes.push(s.erreur ? illisible("du", s.erreur) : C.etapeDu({ ...base, netDe: (r) => netAvecBanque(cx.netDe(r), carte) }));
-    }
-    const sansDate = C.etapeSansDate({ ...base, resumes: cx.peut("finances.voir") && !cx.modeTaxi() ? cx.resumes() : [], commissions: cx.voitNets() && cx.modeExcursions(), nets: a_("du") });
-    if (sansDate.n) etapes.push(sansDate);
-    const rel = d.releves.get(a.id);
-    if (a_("fiduciaire")) {
-      const responsable = cx.peut("fiduciaire.gerer");
-      etapes.push(d.preparer.erreur ? illisible("factures", d.preparer.erreur) : C.etapeFactures({ preparer: d.preparer.valeur, id: a.id, mois, devise, responsable, releves: rel && rel.valeur }));
-      const dates = new Map(db.reservations.map((r) => [r.id, r.date_service]));
-      if (d.factures.erreur) etapes.push(illisible("envoi", d.factures.erreur));
-      else if (d.factures.valeur) etapes.push(C.etapeEnvoi({ factures: d.factures.valeur, id: a.id, mois, devise, dateService: (id) => dates.get(id) || null }));
-    }
-    if (rel) etapes.push(rel.erreur || !rel.valeur ? illisible("releves", rel.erreur) : C.etapeReleves({ releves: rel.valeur }));
-    const sal = d.salaires.get(a.id);
-    if (sal) etapes.push(sal.erreur || !sal.valeur ? illisible("salaires", sal.erreur) : C.etapeSalaires({ ...sal.valeur, mois }));
-    return { id: a.id, nom: cx.nom(), devise, onglets: a.onglets, etapes, reste: C.resteAFaire(etapes).length, bouge: rel && rel.valeur ? C.bougeDepuisLEnvoi(rel.valeur) : [] };
-  });
+  const entreprises = d.acces.map((a) => C.etapesEntreprise({ a, cx: contexteEntreprise(a.id), d, mois, ajd }));
   // Une lecture des comptes qui échoue se dit sur les entreprises qui ont la Banque.
-  if (d.comptes.erreur) for (const e of entreprises) if (e.onglets.includes("banque")) e.etapes.unshift(illisible("import", d.comptes.erreur)), e.reste++;
+  if (d.comptes.erreur) for (const e of entreprises) if (e.onglets.includes("banque")) e.etapes.unshift(C.etapeIllisible("import", d.comptes.erreur)), e.reste++;
   return { mois, ajd, fini: ajd > C.finDe(mois), entreprises, reste: entreprises.reduce((s, e) => s + e.reste, 0) };
 }
 

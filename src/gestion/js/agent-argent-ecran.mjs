@@ -13,19 +13,21 @@ const moisDecale = (iso, n) => {
 };
 // Les dix premiers jours du mois, « où en est le mois » parle encore du mois d'avant : c'est celui qu'on boucle.
 export function suggestionsArgent({ aujourdhui, entreprises = [] }) {
-  const a = (code) => entreprises.some((e) => (e.permissions || []).includes(code));
-  const finances = a("finances.voir");
-  const nets = a("partenaires.nets");
+  // La même règle que les outils (agent-compta-lecture.mjs, accesDe) : jamais une suggestion sans outil pour y répondre, ni l'inverse.
+  const a = (...codes) => entreprises.some((e) => codes.every((c) => (e.permissions || []).includes(c)));
+  const finances = a("dossiers.lire", "finances.voir");
+  const nets = a("dossiers.lire", "partenaires.nets");
   const banque = a("banque.voir");
-  if (!finances && !nets && !banque) return [];
+  const fiduciaire = entreprises.some((e) => ((e.permissions || []).includes("fiduciaire.gerer") || (e.permissions || []).includes("fiduciaire.preparer")) && reglagesFid(e.reglages || {}).actif);
+  const argent = finances || nets || banque;
+  if (!argent && !fiduciaire) return [];
   const tot = Number(aujourdhui.slice(8, 10)) <= 10;
   const courant = moisLong(moisDecale(aujourdhui, tot ? -1 : 0));
   const dernier = moisLong(moisDecale(aujourdhui, -1));
-  const fiduciaire = entreprises.some((e) => ((e.permissions || []).includes("fiduciaire.gerer") || (e.permissions || []).includes("fiduciaire.preparer")) && reglagesFid(e.reglages || {}).actif);
   return [
-    tr("Où en est {mois} ?", { mois: courant }),
+    argent ? tr("Où en est {mois} ?", { mois: courant }) : null,
     finances || nets ? tr("Qui nous doit de l'argent ?") : null,
-    tr("Que manque-t-il pour boucler {mois} ?", { mois: dernier }),
+    argent ? tr("Que manque-t-il pour boucler {mois} ?", { mois: dernier }) : null,
     fiduciaire ? tr("Qu'est-ce qui reste à faire pour la fiduciaire ?") : null,
   ].filter(Boolean);
 }

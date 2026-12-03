@@ -40,7 +40,7 @@ grant execute on function agent_mes_droits(uuid, boolean) to authenticated;
 create or replace function agent_conversations_fermees() returns uuid[] language sql stable security definer set search_path = public, pg_temp as $$
   with moi as materialized (select agent_mes_droits(mon_organisation(), true) as siennes, agent_mes_droits(mon_organisation(), false) as autres)
   select coalesce(array_agg(a.id), '{}') from agent_conversations a cross join moi
-  where a.droits_requis <> '{}' and a.entite_id in (select id from entites where organisation_id = mon_organisation())
+  where a.droits_requis <> '{}' and a.entite_id in (select id from entites where organisation_id = mon_organisation() and a_permission(id, 'dossiers.ecrire'))
     and not (a.droits_requis <@ case when a.user_id = auth.uid() then moi.siennes else moi.autres end);
 $$;
 revoke all on function agent_conversations_fermees() from public, anon;
@@ -108,8 +108,26 @@ revoke all on function agent_banque_entiere(uuid) from public, anon;
 grant execute on function agent_banque_entiere(uuid) to authenticated;
 
 -- La purge des 90 jours effaçait avec les droits de la personne : une discussion réservée devenue illisible n'était jamais effacée (RD-10).
--- Les deux fonctions n'effacent que ce qui appartient à la personne connectée : elles passent en « security definer ».
-alter function purger_agent_conversations(integer) security definer set search_path = public, pg_temp;
-alter function purger_agent_fichiers(integer) security definer set search_path = public, pg_temp;
+-- Les deux fonctions n'effacent que ce qui appartient à la personne connectée, passées en « security definer ». Elles exigent un profil
+-- actif et gardent un plancher de 90 jours (30 pour les fichiers) : un compte désactivé n'efface pas ses traces (RD-16).
+create or replace function purger_agent_conversations(jours integer default 90) returns integer language sql security definer set search_path = public, pg_temp as $$
+  with s as (
+    delete from agent_conversations
+    where user_id = auth.uid() and exists (select 1 from profils where user_id = auth.uid() and actif) and maj_le < now() - make_interval(days => greatest(jours, 90))
+    returning 1
+  )
+  select count(*)::integer from s;
+$$;
+create or replace function purger_agent_fichiers(jours integer default 30) returns integer language sql security definer set search_path = public, pg_temp as $$
+  with s as (
+    delete from agent_fichiers f
+    using agent_conversations c
+    where c.id = f.conversation_id and c.user_id = auth.uid() and exists (select 1 from profils where user_id = auth.uid() and actif) and f.cree_le < now() - make_interval(days => greatest(jours, 30))
+    returning 1
+  )
+  select count(*)::integer from s;
+$$;
+revoke all on function purger_agent_conversations(integer), purger_agent_fichiers(integer) from public, anon;
+grant execute on function purger_agent_conversations(integer), purger_agent_fichiers(integer) to authenticated;
 
 commit;

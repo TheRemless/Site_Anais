@@ -41,6 +41,12 @@ export async function sourceComptaDemo({ store, data, organisation, permissions,
     // La démonstration ne garde pas les réponses (migration 261) : comme une base sans la table.
     reponses: async () => null,
     banqueMois: async (compteId, periode) => store.banqueMois(compteId, periode),
+    paiementsDossiers: async (e, ids) => de("paiements", e).filter((p) => ids.includes(p.dossier_id)),
+    documents: async (e, ids) => de("documents", e).filter((x) => ids.includes(x.dossier_id)).map((x) => ({ ...x, numero: (x.contenu || {}).numero || "" })),
+    paie: async (e) => {
+      const [employes, fiches] = await Promise.all([store.paieEmployes(e), store.paieFiches(e)]);
+      return employes && fiches ? { employes, fiches } : null;
+    },
     paiements: async (entiteId, du, au) => store.paiementsPeriode({ entiteId, du, au }),
   };
   const [liste, opts] = [await source.entreprises(), await source.options()];
@@ -78,6 +84,13 @@ export function entreeComptaDemo(texte, aujourdhui, { entreprises = [], partenai
   const partenaire = (partenaires.find((p) => p && plat(p).length >= 4 && t.includes(plat(p))) || "");
   const numero = (/\b(com|cn)-\d{4}-\d+\b/.exec(t) || [])[0];
   const ref = (/\b(?:inv-)?20\d{2}-\d{3,5}\b/.exec(t) || [])[0];
+  // « Est-ce que je peux payer Rose ? » : le nom tel qu'écrit, même s'il ne désigne aucun partenaire (la réponse le dira).
+  const payer = /(?:peux|peut|puis|can)[ -](?:je|on|i|we)?\s*(?:payer|pay) +(?:le |la |les |the )?([\p{L}][\p{L} '-]{1,40}?)\s*\??$/u.exec(t);
+  if (payer) return { nom: "compta_dus", entree: { vue: "nets", mois: "", partenaire: payer[1].trim(), client: "", entreprise } };
+  const client = /(?:est-ce que |did |have )?(?:les |mme |m\. |monsieur |madame |the )([\p{L}][\p{L}'-]{2,30})s? (?:ont|a|ont-ils|have|has)[ -](?:ils )?(?:paye|paid)/u.exec(t);
+  if (client) return { nom: "compta_dus", entree: { vue: "clients", mois: "", partenaire: "", client: client[1], entreprise } };
+  if (/c'est bon (pour|en)|tout est bon|is (it|everything) ok|are we good|all good/.test(t)) return { nom: "compta_a_boucler", entree: { mois, entreprise } };
+  if (/(gagne|earn|made).*(cette annee|this year)/.test(t)) return { nom: "compta_mois", entree: { mois: aujourdhui.slice(0, 4), entreprise } };
   // « C'est une commission de … », « crée les commissions » : on regarde d'abord ce qui est noté sans mouvement. Rien n'est écrit.
   if (/(cree|creer|ajoute|enregistre|note)r? (les|la|une|des) commissions?|c'est une commission|une commission du partenaire|create (the )?commissions?|it'?s a commission/.test(t)) return { nom: "compta_a_boucler", entree: { mois: mois || "", entreprise } };
   if (numero || (ref && /pourquoi|why|detail|calcul|montant|amount|commission|qui a|who changed|change/.test(t))) return { nom: "compta_detail", entree: { recherche: (numero || ref).toUpperCase(), entreprise: "" } };
@@ -89,7 +102,7 @@ export function entreeComptaDemo(texte, aujourdhui, { entreprises = [], partenai
   const clients = /client|customer/.test(t);
   if (/nous doit|on nous doit|nous doivent|owes? us|owed to us|a encaisser|to collect|on doit|nous devons|do we owe|we owe|a recevoir|to receive|reste du|outstanding|impaye|unpaid/.test(t)) {
     const vue = /qui nous doit|who owes us/.test(t) && !commissions && !clients ? "" : commissions ? "commissions" : nets ? "nets" : clients ? "clients" : "";
-    return { nom: "compta_dus", entree: { vue, mois, partenaire, entreprise } };
+    return { nom: "compta_dus", entree: { vue, mois, partenaire, client: "", entreprise } };
   }
   const point = /ou en (est|sommes)|bilan|where (do|are) we|depense|expense|chiffre d'affaires|revenue|sales|a-t-on encaisse|combien.*(recu|gagne|depense|vendu|encaisse)|how much.*(receive|earn|spend|spent|sold|collect|make)/.test(t);
   const duMois = !!mois && /point|resume|comment|summary|overview|how (is|was|did)|banque|bank/.test(t);
@@ -109,8 +122,15 @@ const LECTURE_SEULE = () => L("Je lis seulement : les gestes se font dans l'écr
 
 // `pourNous` : la question « qui nous doit » ne parle pas de ce qu'on doit.
 function phraseDus(r, { pourNous = false } = {}) {
+  if (r.etat === "introuvable") return L(`Aucun ${r.erreur === "partenaire_inconnu" ? "partenaire" : "client"} visible ne porte ce nom : je ne peux pas dire ce qui est dû.${r.proches && r.proches.length ? ` Vouliez-vous dire ${r.proches.join(" ou ")} ?` : " Lequel est-ce ?"}`, `No visible ${r.erreur === "partenaire_inconnu" ? "partner" : "client"} has that name, so I cannot say what is due.${r.proches && r.proches.length ? ` Did you mean ${r.proches.join(" or ")}?` : " Which one is it?"}`);
+  if (r.etat === "pas_verifiable" && r.pourquoi) return L(`Je ne peux pas le vérifier : ${r.pourquoi}.`, "I cannot check this with your access.");
+  if (r.dossiers) return [L(r.dossiers.some((x) => x.reste_du_client > 0) ? "**Non, pas tout.**" : "**Oui, tout est réglé** d'après les versements notés.", r.dossiers.some((x) => x.reste_du_client > 0) ? "**Not in full.**" : "**Yes, paid in full** according to the recorded payments."), ...r.dossiers.slice(0, 4).map((x) => `- ${x.client}, ${x.dossier} : ${L("reçu", "received")} ${m(x.paye_par_le_client, x.devise)}, ${L("reste", "left")} ${m(x.reste_du_client, x.devise)}${x.versements.length ? ` (${x.versements.map((v) => `${jj(v.date)} ${m(v.montant)}`).join(", ")})` : ""} ${x.lien}`)].join("\n");
   const out = [];
-  if (r.totaux_par_devise.length) {
+  const v = r.a_verifier_avant_de_payer;
+  if (v && v.etat === "trouve") out.push(L("**Pas encore : vérifiez d'abord ces sorties en banque**, elles ont peut-être déjà payé.", "**Not yet: check these bank payments first**, they may already have paid."), ...v.sorties.slice(0, 3).map((x) => `- ${jj(x.date)}, ${m(x.montant, x.devise)}, ${x.qui || x.compte} ${x.lien}`), "");
+  else if (v) out.push(L("**La banque n'a pas pu être vérifiée** : je ne conseille pas de payer avant.", "**The bank could not be checked**: I would not pay before it is."), v.releves_non_importes ? `- ${L("Relevés pas importés", "Statements not imported")} : ${v.releves_non_importes.slice(0, 3).map((x) => `${x.compte} ${x.mois}`).join(", ")}` : "", "");
+  if (r.etat === "plusieurs") out.push(L(`Plusieurs partenaires répondent à ce nom : ${r.partenaires_trouves.join(", ")}. Lequel ?`, `Several partners match: ${r.partenaires_trouves.join(", ")}. Which one?`), "");
+  if ((r.totaux_par_devise || []).length) {
     out.push(L("**En tout**, toutes entreprises, au " + jj(r.au) + (r.mois_des_services ? `, services de ${nomMois(r.mois_des_services)}` : "") + " :", `**In total**, all businesses, as of ${jj(r.au)}${r.mois_des_services ? `, services of ${nomMois(r.mois_des_services)}` : ""}:`));
     for (const t of r.totaux_par_devise) out.push([`- ${t.devise}`, t.clients_nous_doivent !== undefined ? `${L("clients nous doivent", "clients owe us")} ${m(t.clients_nous_doivent, t.devise)}` : "", t.commission_a_recevoir !== undefined ? `${L("commissions à recevoir", "commissions to receive")} ${m(t.commission_a_recevoir, t.devise)}` : "", !pourNous && t.net_a_payer !== undefined ? `${L("nets à payer", "net prices to pay")} ${m(t.net_a_payer, t.devise)}` : ""].filter(Boolean).join(", "));
   }
@@ -119,18 +139,25 @@ function phraseDus(r, { pourNous = false } = {}) {
     const c = b.clients_nous_doivent;
     if (c && c.lignes.length) l.push(...c.lignes.slice(0, 4).map((x) => `- ${x.client || x.dossier} (${x.dossier}) : ${m(x.reste, x.devise)} ${x.lien}`), c.lignes.length > 4 || c.liste_coupee ? `- ${L("et d'autres", "and more")} : ${c.lien}` : "");
     const k = b.commissions_a_recevoir;
-    if (k && (k.total || k.services_sans_commission_notee)) l.push(`${L("Commissions à recevoir", "Commissions to receive")} : ${m(k.total, k.devise)} ${k.lien}`, k.services_sans_commission_notee ? `- ${pluriel(k.services_sans_commission_notee, L("service payé sur place sans commission notée", "service paid on the spot with no commission noted"), L("services payés sur place sans commission notée", "services paid on the spot with no commission noted"))}` : "", ...k.par_partenaire.filter((x) => x.reste).slice(0, 4).map((x) => `- ${x.partenaire} : ${m(x.reste, x.devise)}${x.par_mois ? ` (${x.par_mois.map((y) => `${y.mois} ${m(y.reste)}`).join(", ")})` : ""}`));
+    if (k && (k.commission_total || k.services_sans_commission_notee)) l.push(`${L("Commissions à recevoir", "Commissions to receive")} : ${m(k.commission_total, k.devise)} ${k.lien}`, k.services_sans_commission_notee ? `- ${pluriel(k.services_sans_commission_notee, L("service payé sur place sans commission notée", "service paid on the spot with no commission noted"), L("services payés sur place sans commission notée", "services paid on the spot with no commission noted"))}` : "", ...k.par_partenaire.filter((x) => x.reste).slice(0, 4).map((x) => `- ${x.partenaire} : ${m(x.reste, x.devise)}${x.par_mois ? ` (${x.par_mois.map((y) => `${y.mois} ${m(y.reste)}`).join(", ")})` : ""}`));
     const n = b.nets_a_payer;
     if (!pourNous && n && n.par_partenaire.length) l.push(`${L("Nets à payer", "Net prices to pay")} : ${m(n.net_total_reste, n.devise)} ${n.lien}`, ...n.par_partenaire.slice(0, 4).map((x) => `- ${x.partenaire} : ${m(x.net_reste, x.devise)} (${x.net_par_mois.map((y) => `${y.mois} ${m(y.net_reste)}`).join(", ")})`));
     if (l.length > 1) out.push("", ...l.filter(Boolean));
   }
   if (r.acces_limite) out.push("", L("Votre accès ne montre pas tout : ", "Your access does not show everything: ") + r.acces_limite.map((x) => `${x.entreprise} (${x.non_visible_pour_son_acces.join(", ")})`).join(", ") + ".");
-  if (!out.length) return r.conseil || L("Rien à signaler avec votre accès.", "Nothing to report with your access.");
+  if (!out.filter(Boolean).length) return r.conseil || L("Rien à signaler avec votre accès.", "Nothing to report with your access.");
   out.push("", pourNous ? L("Les commissions se rattachent au mois du service ; les clients sont comptés à ce jour.", "Commissions belong to the month of the service; clients are counted as of today.") : L("Commissions et nets se rattachent au mois du service ; les clients sont comptés à ce jour.", "Commissions and net prices belong to the month of the service; clients are counted as of today."));
   return out.join("\n");
 }
-function phraseMois(r) {
-  const out = [...phraseConstats(r).slice(0, -2), `**${nomMois(r.mois)}**, ${r.periode}, ${L("comparé", "compared")} ${r.comparee_a}.`];
+function phraseAnnee(r) {
+  const out = [`**${r.annee}**, ${r.periode}.`];
+  for (const b of r.entreprises) for (const bloc of b.chiffres) out.push(`- ${b.entreprise} : ${L("revenu", "revenue")} ${bloc.revenu ? m(bloc.revenu.montant, bloc.devise) : "–"}, ${L("marge des services", "service margin")} ${bloc.marge_des_services ? m(bloc.marge_des_services.montant, bloc.devise) : "–"}${bloc.services_a_marge_inconnue && bloc.services_a_marge_inconnue.montant ? ` (${L("marge inconnue sur", "margin unknown on")} ${m(bloc.services_a_marge_inconnue.montant, bloc.devise)} ${L("de ventes", "of sales")})` : ""} ${b.lien}`);
+  out.push("", L("Le revenu n'enlève ni les dépenses ni les salaires.", "Revenue does not deduct expenses or salaries."));
+  return out.join("\n");
+}
+function phraseMois(r, { constats = false } = {}) {
+  if (r.annee) return phraseAnnee(r);
+  const out = [`**${nomMois(r.mois)}**, ${r.periode}, ${L("comparé", "compared")} ${r.comparee_a}.`];
   for (const c of (r.banque || { comptes: [] }).comptes) {
     out.push("", `**${L("Banque", "Bank")}, ${c.compte}** (${c.entreprise}) ${c.lien}`);
     if (!c.releve_importe) out.push(`- ${L("Relevé pas encore importé.", "Statement not imported yet.")}`);
@@ -139,14 +166,14 @@ function phraseMois(r) {
       if (c.depenses_par_categorie.length) out.push(`- ${L("Dépenses", "Expenses")} : ${c.depenses_par_categorie.slice(0, 4).map((x) => `${x.categorie} ${m(x.montant, c.devise)}`).join(", ")}`);
     }
   }
-  const NOMS = { ventes: L("Ventes", "Sales"), encaisse_des_clients: L("Encaissé des clients", "Collected from clients"), commission_recue: L("Commissions reçues", "Commissions received"), commission_prevue_des_services: L("Commissions prévues", "Expected commissions"), net_paye: L("Nets payés", "Net prices paid") };
+  const NOMS = { revenu: L("Revenu", "Revenue"), marge_des_services: L("Marge des services", "Service margin"), ventes: L("Ventes", "Sales"), encaisse_des_clients: L("Encaissé des clients", "Collected from clients"), commission_recue: L("Commissions reçues", "Commissions received"), commission_prevue_des_services: L("Commissions prévues", "Expected commissions"), net_paye: L("Nets payés", "Net prices paid") };
   for (const b of r.entreprises) {
     const l = [`**${b.entreprise}**`];
     for (const bloc of b.chiffres || []) {
       for (const [cle, nom] of Object.entries(NOMS)) {
         const x = bloc[cle];
-        if (!x || (!x.montant && !x.mois_precedent)) continue;
-        l.push(`- ${nom} : ${m(x.montant, bloc.devise)} (${L("mois d'avant", "month before")} ${m(x.mois_precedent, bloc.devise)})`);
+        if (!x || (!x.montant && !x.periode_comparee)) continue;
+        l.push(`- ${nom} : ${m(x.montant, bloc.devise)} (${L("mois d'avant", "month before")} ${m(x.periode_comparee, bloc.devise)})`);
       }
     }
     const k = b.commission_encore_a_recevoir_sur_les_services_du_mois;
@@ -155,66 +182,47 @@ function phraseMois(r) {
     if (n && n.net_reste) l.push(`- ${L("Nets encore à payer sur les services du mois", "Net prices still to pay on this month's services")} : ${m(n.net_reste, b.devise)} ${n.lien}`);
     if (l.length > 1) out.push("", ...l);
   }
+  if (constats) out.push("", ...phraseConstats(r));
   out.push("", L("Une commission reçue compte à sa date de réception, une commission prévue à la date du service : les deux chiffres peuvent différer.", "A received commission counts on the day it came in, an expected one on the day of the service: the two figures can differ."));
   return out.join("\n");
 }
-const QUOI = {
-  "Mouvements à expliquer": "Transactions to explain",
-  "Dépenses sans pièce": "Expenses without a receipt",
-  "Commissions pas encore reçues": "Commissions not received yet",
-  "Services payés sur place sans commission notée": "Services paid on the spot with no commission noted",
-  "Nets pas encore payés aux partenaires": "Net prices not paid to partners yet",
-  "Services réglés chez nous sans net prévu": "Services paid to us with no net price",
-  "Factures ou avoirs à émettre": "Invoices or credit notes to issue",
-  "Services déjà facturés à revoir": "Invoiced services to review",
-  "Factures pas encore envoyées": "Invoices not sent yet",
-  "Relevés par partenaire pas encore envoyés": "Partner statements not sent yet",
-  "Relevés modifiés depuis leur envoi": "Statements changed since they were sent",
-  "Relevé de": "Statement not imported",
-};
-const quoi = (t) => {
-  if (!en()) return t;
-  const k = Object.keys(QUOI).find((x) => t.startsWith(x));
-  return k ? QUOI[k] + (/\(.*…\d+\)$/.test(t) ? ` ${/\(.*\)$/.exec(t)[0]}` : "") : t;
-};
 // Les constats d'abord : ce qui est vérifié, supposé, les solutions dans l'ordre, une question.
 function phraseConstats(r) {
   const out = [];
-  for (const c of (r.a_demander_d_abord || []).slice(0, 3)) {
+  for (const c of (r.constats || []).slice(0, 1)) {
     out.push(`**${c.entreprise}**${c.partenaire ? `, ${c.partenaire}` : ""}${c.dossier ? `, ${c.dossier}` : ""} : ${c.constat}`, `- ${L("Vérifié", "Checked")} : ${c.verifie}`, `- ${L("Supposé", "Assumed")} : ${c.suppose}`);
     for (const s of c.solutions) out.push(`- ${s.rang}. ${s.proposition} ${s.lien || ""}`.trim());
     if (!c.solutions.some((s) => s.lien)) out.push(`- ${c.lien}`);
     out.push("");
   }
   if (out.length) {
-    if (r.total_constats > 3) out.push(L(`${r.total_constats - 3} autres constats ensuite.`, `${r.total_constats - 3} more findings after these.`));
-    out.push(L("Je n'ai rien enregistré. Laquelle de ces solutions est la bonne pour le premier ?", "I have not saved anything. Which of these is right for the first one?"), "");
+    if (r.total_constats > 1) out.push(L(`${r.total_constats - 1} autres constats ensuite.`, `${r.total_constats - 1} more findings after this one.`));
+    out.push(L("Je n'ai rien enregistré. Laquelle de ces solutions est la bonne ?", "I have not saved anything. Which of these is right?"), "");
   }
   return out;
 }
 // `ecrire` : la personne demande de créer ou de rattacher. La réponse dit d'abord que rien ne s'écrit d'ici.
 function phraseBoucler(r, { ecrire = false } = {}) {
-  const questions = phraseConstats(r);
-  if (questions.length) {
-    const tete = ecrire ? [L("Je ne crée et ne rattache rien d'ici. Avant d'ajouter une commission, regardez ce qui est déjà noté sans mouvement en banque.", "I cannot create or attach anything from here. Before adding a commission, check what is already noted with no bank transaction."), ""] : [];
-    const suite = r.a_faire.length ? [L(`Ensuite, ${r.a_faire.length} autres points pour boucler le mois : demandez-les-moi.`, `Then ${r.a_faire.length} other items to close the month: just ask.`), ""] : [];
-    return [...tete, ...questions.slice(0, -2), ...suite, ...questions.slice(-2)].join("\n").trim();
+  if (r.etat === "introuvable") return r.conseil || L("Je ne trouve pas ce mois ou cette entreprise.", "I cannot find that month or business.");
+  const mois = nomMois(r.mois);
+  const n = r.points_a_regler;
+  const trous = [...r.entreprises.flatMap((e) => (e.non_verifiable || []).map((x) => `${e.entreprise}, ${x}`)), ...(r.banque_partielle ? [r.banque_partielle] : [])];
+  const tete = r.etat === "a_regler"
+    ? L(`**Pas encore** : ${n} point${n > 1 ? "s" : ""} à régler avant de boucler ${mois}.`, `**Not yet**: ${n} item${n > 1 ? "s" : ""} to sort out before closing ${mois}.`)
+    : r.etat === "zero_verifie"
+      ? L(`**Oui**, rien ne reste à régler pour ${mois} dans ce qui a été vérifié.`, `**Yes**, nothing is left to do for ${mois} in what was checked.`)
+      : L(`**Je ne peux pas le confirmer** pour ${mois}${r.mois_termine ? "" : " (le mois n'est pas fini)"}.`, `**I cannot confirm it** for ${mois}${r.mois_termine ? "" : " (the month is not over)"}.`);
+  const out = [ecrire ? L("Je ne crée et ne rattache rien d'ici. Avant d'ajouter une commission, regardez ce qui est déjà noté sans mouvement en banque.", "I cannot create or attach anything from here. Before adding a commission, check what is already noted with no bank transaction.") : tete];
+  if (!ecrire) {
+    if (trous.length) out.push("", L("Non vérifié : ", "Not checked: ") + trous.slice(0, 3).join(" ; ") + ".");
+    const points = r.entreprises.flatMap((e) => e.a_regler.map((x) => ({ e: e.entreprise, ...x })));
+    if (points.length) out.push("", ...points.slice(0, 3).map((x) => `- ${x.e}, ${x.quoi} : ${x.dit}${x.montants ? `, ${x.montants.map((v) => m(v.montant, v.devise)).join(", ")}` : ""} ${x.lien || ""}`.trim()));
+    if (points.length > 3) out.push(L(`Et ${points.length - 3} autres.`, `And ${points.length - 3} more.`));
   }
-  if (!r.a_faire.length) return L(`Rien ne reste à faire pour ${nomMois(r.mois)} dans ce que votre accès montre.`, `Nothing is left to do for ${nomMois(r.mois)} in what your access shows.`);
-  const out = [L(`Pour boucler **${nomMois(r.mois)}**${r.mois_termine ? "" : " (mois en cours)"} :`, `To close **${nomMois(r.mois)}**${r.mois_termine ? "" : " (month in progress)"}:`)];
-  const UNITES = { dossiers: L("dossiers", "files"), services: L("services", "services") };
-  let entreprise = "";
-  for (const p of r.a_faire) {
-    if (p.entreprise !== entreprise) {
-      entreprise = p.entreprise;
-      out.push("", `**${entreprise}**`);
-    }
-    const montant = p.montant !== undefined ? m(p.montant, p.devise) : p.commission_reste !== undefined ? m(p.commission_reste, p.devise) : p.net_reste !== undefined ? m(p.net_reste, p.devise) : p.montants ? p.montants.map((x) => m(x.montant, x.devise)).join(", ") : "";
-    const nombre = p.nombre ? `${p.nombre}${p.unite ? ` ${UNITES[p.unite]}` : ""}` : "";
-    out.push(`- ${quoi(p.quoi)}${nombre || montant ? ` : ${[nombre, montant].filter(Boolean).join(", ")}` : ""} ${p.lien}`);
-  }
-  out.push("", LECTURE_SEULE());
-  return out.join("\n");
+  const constats = phraseConstats(r);
+  if (constats.length) out.push("", ...constats);
+  else out.push("", LECTURE_SEULE());
+  return out.join("\n").trim();
 }
 function phraseFiduciaire(r) {
   const out = [];
@@ -253,9 +261,13 @@ function phraseDetail(r) {
 }
 export function phraseCompta(nom, r, question = "") {
   const pourNous = /qui nous doit|nous doivent|who owes us|owed to us/.test(plat(question));
-  if (r.erreur) return r.conseil || L("Je ne peux pas lire cela avec cet accès.", "I cannot read this with your access.");
+  // Les conseils des résultats parlent au modèle : la démonstration a ses propres phrases.
+  if (r.erreur === "partenaire_inconnu") return phraseDus(r);
+  if (r.erreur === "facture_inconnue") return L("Aucune facture de la fiduciaire visible ne porte ce numéro.", "No fiduciary invoice you can see has that number.");
+  if (r.erreur) return r.erreur === "outil_non_permis" ? L("Je ne peux pas lire cela avec cet accès.", "I cannot read this with your access.") : L("Je ne trouve rien sous ce nom, ce mois ou cette référence. Pouvez-vous préciser ?", "I cannot find anything under that name, month or reference. Can you be more precise?");
   const ecrire = /cree|creer|ajoute|enregistre|rattache|create|add the|attach/.test(plat(question));
-  return { compta_dus: (x) => phraseDus(x, { pourNous }), compta_mois: phraseMois, compta_a_boucler: (x) => phraseBoucler(x, { ecrire }), compta_fiduciaire: phraseFiduciaire, compta_detail: phraseDetail }[nom](r);
+  const constats = /ou en|c'est bon|manque|where|good|missing/.test(plat(question));
+  return { compta_dus: (x) => phraseDus(x, { pourNous }), compta_mois: (x) => phraseMois(x, { constats }), compta_a_boucler: (x) => phraseBoucler(x, { ecrire }), compta_fiduciaire: phraseFiduciaire, compta_detail: phraseDetail }[nom](r);
 }
 
 // Un tour simulé : { appel, resultat, phrase }, ou null quand la question n'est pas de la comptabilité.

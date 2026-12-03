@@ -126,8 +126,8 @@ function ligneCourte(l) {
 export function phraseBanque(nom, r) {
   if (r.erreur) return r.conseil || "Je ne peux pas lire la Banque avec cet accès.";
   if (nom === "banque_mouvements") {
-    if (!r.lignes.length) return "Je ne trouve aucune ligne dans le relevé lu. Précisez le mois, le montant ou le sens.";
-    return [`${r.total} ligne${r.total > 1 ? "s" : ""}${r.tronque ? ` (j'en montre ${r.lignes.length})` : ""} :`, ...r.lignes.slice(0, 8).map((l) => `- ${ligneCourte(l)}`), r.lignes[0].lien || "", "Les gestes (valider, refuser, expliquer, ignorer) se font dans l'écran Banque : je ne modifie rien d'ici."].join("\n");
+    if (!r.lignes.length) return r.etat === "pas_verifiable" ? `Je ne peux pas le vérifier : ${r.releves_non_importes ? `relevé non importé (${r.releves_non_importes.slice(0, 3).map((x) => `${x.compte} ${x.mois}`).join(", ")})` : "tous les relevés n'ont pas été lus"}. Précisez le mois.` : "Je ne trouve aucune ligne dans les relevés lus. Précisez le mois, le montant ou le sens.";
+    return [`${r.nombre_de_lignes} ligne${r.nombre_de_lignes > 1 ? "s" : ""}${r.tronque ? ` (j'en montre ${r.lignes.length})` : ""} :`, ...r.lignes.slice(0, 8).map((l) => `- ${ligneCourte(l)}`), r.lignes[0].lien || "", "Les gestes (valider, refuser, expliquer, ignorer) se font dans l'écran Banque : je ne modifie rien d'ici."].join("\n");
   }
   if (nom === "banque_nets_sortis") {
     if (!r.nets.length) return "Aucun net rapproché en banque ne diffère de ce que les dossiers notent payé.";

@@ -11,6 +11,7 @@ const FORMES = [
   { ecran: "dossier", re: `#/dossier/(${UUID})\\?entite=(${UUID})`, dossier: 1, entite: 2 },
   { ecran: "encaisser", re: `#/encaisser\\?entite=(${UUID})`, entite: 1 },
   { ecran: "du", re: `#/du\\?entite=(${UUID})`, entite: 1 },
+  { ecran: "analyses", re: `#/analyses\\?entite=(${UUID})`, entite: 1 },
 ];
 const UNE = FORMES.map((f) => f.re.replace(/\((?!\?)/g, "(?:")).join("|");
 // Ni précédée d'un morceau d'adresse (« https://exemple.test/#/du » reste du texte), ni suivie de quoi que ce soit qui la prolonge. Les
@@ -18,14 +19,14 @@ const UNE = FORMES.map((f) => f.re.replace(/\((?!\?)/g, "(?:")).join("|");
 const LIEN = new RegExp(`(?:\\[[^\\]\\n]{0,80}\\]\\((${UNE})\\)|\`(${UNE})\`|(?<![\\w/.:=&?#%@)-])(${UNE})(?![0-9a-z&=/_%#-]|\\?\\w))`, "gi");
 
 // L'écran Comptabilité commun (PR 472) devient l'endroit où mener. Les outils et les messages gardent les adresses ci-dessus, qui continuent
-// de marcher : seul le clic change de destination. À METTRE À VRAI quand « comptabilite-calc.mjs » arrive (un essai rougit sinon).
-export const ECRAN_COMPTABILITE = false;
+// de marcher : seul le clic change de destination.
+export const ECRAN_COMPTABILITE = true;
 
 // La même destination dans la Comptabilité : #/comptabilite/AAAA-MM/<onglet>?e=<entreprise>. Les listes « à ce jour » gardent tous les mois,
 // comme leurs anciennes adresses (tout=1). Un dossier n'est pas dans la Comptabilité : son adresse ne change pas.
 export function adresseEcran(adresse, comptabilite = ECRAN_COMPTABILITE) {
   const lu = comptabilite ? lireLienEcran(adresse) : null;
-  if (!lu || lu.ecran === "dossier") return adresse;
+  if (!lu || lu.ecran === "dossier" || lu.ecran === "analyses") return adresse;
   const q = new URLSearchParams(String(adresse).split("?")[1] || "");
   const releve = /^#\/fiduciaire\/releves\/[^/?]+\/([^/?]+)/i.exec(adresse);
   const extra = lu.ecran === "banque" ? { compte: q.get("compte"), vue: q.get("vue") } : ["fiduciaire", "encaisser", "du"].includes(lu.ecran) ? { tout: "1" } : {};

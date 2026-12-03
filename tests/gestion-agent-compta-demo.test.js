@@ -60,7 +60,7 @@ test("démonstration : chaque mois, les totaux des outils égalent ceux des écr
       }
       if (acces.commissions) {
         const ecran = enc.sommeRestes(enc.aRecevoirParPartenaire(lignes, netDe, { ecartees, ajd: aujourdhui }));
-        assert.equal(bloc.commissions_a_recevoir ? bloc.commissions_a_recevoir.total : 0, ecran, `commissions à recevoir ${nom} ${m || "tout"}`);
+        assert.equal(bloc.commissions_a_recevoir ? bloc.commissions_a_recevoir.commission_total : 0, ecran, `commissions à recevoir ${nom} ${m || "tout"}`);
         compares++;
       }
       if (acces.clients && !m) {
@@ -135,6 +135,10 @@ const QUESTIONS = [
   ["Which invoices do we still have to send the accountant?", "compta_fiduciaire"],
   ["Combien a-t-on dépensé en octobre ?", "compta_mois"],
   ["How much did we receive last month?", "compta_mois"],
+  // Les questions mal traitées de la relecture du 03.12.
+  ["Est-ce que je peux payer Rose ?", "compta_dus"],
+  ["C'est bon pour novembre ?", "compta_a_boucler"],
+  ["Combien j'ai gagné cette année ?", "compta_mois"],
 ];
 
 test("démonstration : l'Assistant répond en français et en anglais, avec des liens permis, et réserve la discussion", async () => {

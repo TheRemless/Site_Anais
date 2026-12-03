@@ -11,8 +11,20 @@ begin
   end if;
 end $$;
 
-alter function purger_agent_conversations(integer) security invoker set search_path = public;
-alter function purger_agent_fichiers(integer) security invoker set search_path = public;
+-- Les deux purges redeviennent celles des migrations 52 et 55.
+create or replace function purger_agent_conversations(jours integer default 90) returns integer language sql security invoker set search_path = public as $$
+  with s as (delete from agent_conversations where user_id = auth.uid() and maj_le < now() - make_interval(days => greatest(jours, 7)) returning 1)
+  select count(*)::integer from s;
+$$;
+create or replace function purger_agent_fichiers(jours integer default 30) returns integer language sql security invoker set search_path = public as $$
+  with s as (
+    delete from agent_fichiers f
+    using agent_conversations c
+    where c.id = f.conversation_id and c.user_id = auth.uid() and f.cree_le < now() - make_interval(days => greatest(jours, 1))
+    returning 1
+  )
+  select count(*)::integer from s;
+$$;
 drop function if exists agent_banque_entiere(uuid);
 drop function if exists reserver_agent_conversation(uuid, text[]);
 drop trigger if exists figer_agent_droits on agent_conversations;

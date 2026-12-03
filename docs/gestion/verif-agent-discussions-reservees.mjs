@@ -225,6 +225,15 @@ ok((await voitL(nani)) === 1 || !(await sql(nani, "select agent_voit_equipe($1) 
 await db.query("update agent_conversations set maj_le = now() - interval '200 days' where id = $1", [convL]);
 await db.query("delete from membres where user_id = $1 and entite_id = $2", [limitee, SECRET]);
 ok((await voitL(limitee)) === 0, "droit retiré : illisible");
+await db.query("update profils set actif = false where user_id = $1", [limitee]);
+await db.query("update agent_conversations set maj_le = now() - interval '200 days' where id = $1", [convL]);
+await sql(limitee, "select purger_agent_conversations(7)");
+ok((await un("select count(*)::int n from agent_conversations where id = $1", [convL])).n === 1, "compte désactivé : la purge n'efface rien (RD-16)");
+await db.query("update profils set actif = true where user_id = $1", [limitee]);
+await db.query("update agent_conversations set maj_le = now() - interval '10 days' where id = $1", [convL]);
+await sql(limitee, "select purger_agent_conversations(7)");
+ok((await un("select count(*)::int n from agent_conversations where id = $1", [convL])).n === 1, "plancher de 90 jours : une discussion de 10 jours reste");
+await db.query("update agent_conversations set maj_le = now() - interval '200 days' where id = $1", [convL]);
 await sql(limitee, "select purger_agent_conversations(90)");
 ok((await un("select count(*)::int n from agent_conversations where id = $1", [convL])).n === 0, "et pourtant purgée");
 
@@ -246,7 +255,7 @@ const outil = async (userId, nom, entree, org) => {
 const VIDE = { vue: "", mois: "", partenaire: "", entreprise: "" };
 let r = await outil(nani, "compta_dus", VIDE);
 const secret = r.resultat.entreprises.find((e) => e.commissions_a_recevoir);
-ok(secret && secret.commissions_a_recevoir.total === 500, `commission à recevoir : 500 (${secret && secret.commissions_a_recevoir.total})`);
+ok(secret && secret.commissions_a_recevoir.commission_total === 500, `commission à recevoir : 500 (${secret && secret.commissions_a_recevoir.commission_total})`);
 ok(secret && secret.nets_a_payer.net_total_reste === 1000, `net à payer : 1000 (${secret && secret.nets_a_payer.net_total_reste})`);
 ok(!r.texte.includes("98765"), "rien de l'autre agence");
 const aTenir = droitsAReserver("compta_dus", await contexte(nani).droitsStricts());
@@ -289,15 +298,15 @@ const cpt = (await un("insert into banque_comptes (organisation_id, entite_id, b
 const imp = (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin, statut, demande_le) values ($1, $2, $3, '2026-11', 'xls', repeat('b', 64), 0, 1600, 'garde', '2026-12-01') returning id", [Z, ZTP, cpt])).id;
 await db.query("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, heure, code, description, montant, solde, contrepartie, empreinte, statut) values ($1, $2, $3, $4, 1, '2026-11-22', '10:00', 'NBSDT', 'TR fr QUAD EXEMPLE', 1600, 1600, $5, 'q1', 'a_expliquer')", [imp, cpt, Z, ZTP, { nom: "Quad Exemple", compte: "7000999999" }]);
 r = await outil(chef, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
-const constat = (r.resultat.a_demander_d_abord || []).find((c) => c.montant === 600);
+const constat = (r.resultat.constats || []).find((c) => c.montant === 600);
 ok(!!constat && /resteraient à expliquer/.test(constat.solutions[0].raison || "") && /1.?000/.test(constat.solutions[0].raison), `la commission de 600 se propose sur l'entrée de 1 600 (${constat ? constat.solutions[0].proposition : r.resultat.controles_banque_non_faits || r.texte.slice(0, 300)})`);
 r = await outil(nani, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
-ok(!!r.resultat.controles_banque_non_faits && !r.resultat.a_demander_d_abord, "sans la Banque de toutes les entreprises : aucun constat");
+ok(!!r.resultat.controles_banque_non_faits && !r.resultat.constats, "sans la Banque de toutes les entreprises : aucun constat");
 // Membre de Secret seulement, avec la Banque : le compte de ZTP lui est invisible. « Non vérifiable », jamais « introuvable » (RD-06).
 const secretSeul = await compte("secretseul@essai.local", Z, [SECRET], [...TOUT, "banque.voir"]);
 ok((await sql(secretSeul, "select agent_banque_entiere($1) v", [Z]))[0].v === false && (await sql(chef, "select agent_banque_entiere($1) v", [Z]))[0].v === true && (await sql(agenceB, "select agent_banque_entiere($1) v", [Z]))[0].v === false, "la base répond si TOUTE la Banque est visible");
 r = await outil(secretSeul, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
-ok(/non vérifiable avec vos droits/.test(r.resultat.controles_banque_non_faits || "") && !r.resultat.a_demander_d_abord && !/introuvable|aucun mouvement n'y est rattaché/.test(r.texte), "compte invisible : « non vérifiable avec vos droits »");
+ok(/non vérifiable avec vos droits/.test(r.resultat.controles_banque_non_faits || "") && !r.resultat.constats && !/introuvable|aucun mouvement n'y est rattaché/.test(r.texte), "compte invisible : « non vérifiable avec vos droits »");
 
 // Un nom de salarié sur une ligne qui ne dit pas « salaire » (RD-01) : qui voit les salaires réserve aussi ce droit, avant de lire.
 const paie = await compte("paie@essai.local", Z, [SECRET, ZTP], [...TOUT, "banque.voir", "salaires.voir"]);

@@ -81,6 +81,9 @@ function monde({ droits = {}, voitTout = {}, banque = {} } = {}) {
     journal: async (e, cibles) => structuredClone(m.journal.filter((l) => l.entite_id === e && cibles.includes(l.cible))),
     comptes: async () => structuredClone(m.comptes),
     banqueEntiere: async () => m.banqueEntiere !== false,
+    paiementsDossiers: async (e, ids) => structuredClone(m.paiements.filter((p) => p.entite_id === e && ids.includes(p.dossier_id))),
+    documents: async (e, ids) => structuredClone((m.documents || []).filter((x) => x.entite_id === e && ids.includes(x.dossier_id))),
+    paie: async (e) => (m.paie || {})[e] || null,
     banqueMois: async (c, mois) => structuredClone(m.mois[`${c} ${mois}`] || { imp: null, mouvements: [], rapprochements: [], depenses: [], categories: [] }),
     paiements: async (e, du, au) => structuredClone(m.paiements.filter((p) => p.entite_id === e && p.date >= du && p.date <= au)),
     imports: async (c) => structuredClone(m.imports[c] || []),
@@ -109,13 +112,13 @@ test("dus : commissions partielle, reçue, annulée, payé sur place et net en p
   w.service(SECRET, p, { date_service: "2026-10-05" }, { net_prevu: 100 });
   const r = await outil(w, "compta_dus");
   const s = secretDe(r);
-  assert.equal(s.commissions_a_recevoir.total, 500, "800 prévus moins 300 reçus ; ni le soldé ni l'annulé");
+  assert.equal(s.commissions_a_recevoir.commission_total, 500, "800 prévus moins 300 reçus ; ni le soldé ni l'annulé");
   assert.equal(s.commissions_a_recevoir.par_partenaire[0].versement_partiel_deja_recu, true);
   assert.equal(s.nets_a_payer.net_total_reste, 900);
   assert.deepEqual(s.nets_a_payer.par_partenaire[0].net_par_mois, [{ mois: "2026-10", net_reste: 100 }, { mois: "2026-11", net_reste: 800 }]);
   // Les mêmes calculs que les écrans, sur les mêmes lignes.
   const netDe = (x) => w.m.nets.find((l) => l.reservation_id === x.id);
-  assert.equal(s.commissions_a_recevoir.total, sommeRestes(aRecevoirParPartenaire(w.m.reservations, netDe, { ajd: AJD })));
+  assert.equal(s.commissions_a_recevoir.commission_total, sommeRestes(aRecevoirParPartenaire(w.m.reservations, netDe, { ajd: AJD })));
   assert.equal(s.nets_a_payer.net_total_reste, duParPartenaire(w.m.reservations, netDe).reduce((t, g) => t + g.reste, 0));
   assert.match(s.nets_a_payer.regle, /mois du service/);
   assert.equal(s.nets_a_payer.lien, `#/du?entite=${SECRET}`);
@@ -209,16 +212,16 @@ test("point du mois : banque (virement à deux services, ligne non expliquée), 
   assert.deepEqual([b.entrees, b.sorties, b.reste_a_expliquer.mouvements, b.reste_a_expliquer.montant], [900, 150, 1, 150]);
   assert.deepEqual(b.explique_par_nature, [{ nature: "Commission reçue", montant: 900 }]);
   assert.equal(b.depenses_sans_piece, 1);
-  assert.equal(b.mois_precedent, "relevé non importé");
+  assert.equal(b.mois_precedent_entier, "relevé non importé");
   assert.equal(b.lien, `#/banque?compte=${compte.id}&mois=2026-11&vue=mouvements&entite=${ZTP}`);
   assert.ok(!r.texte.includes("56789") && !r.texte.includes("1234567890"), "numéros masqués");
   assert.ok(!r.texte.includes("IGNORE"), "le libellé d'une ligne ne sort pas du point du mois");
   // Commission d'un service d'octobre reçue en novembre : reçue en novembre, prévue en octobre, la règle de chacune est dite.
   const chiffres = secretDe(r).chiffres[0];
   assert.equal(chiffres.commission_recue.montant, 800);
-  assert.match(chiffres.commission_recue.regle, /réception/);
+  assert.match(chiffres.commission_recue.regle, /à la date du solde/);
   assert.equal(chiffres.commission_prevue_des_services.montant, 0);
-  assert.equal(chiffres.commission_prevue_des_services.mois_precedent, 800);
+  assert.equal(chiffres.commission_prevue_des_services.periode_comparee, 800);
   assert.match(chiffres.commission_prevue_des_services.regle, /date du service/);
 });
 
@@ -239,10 +242,11 @@ test("mois en cours comparé aux mêmes jours, mois vide, mois à venir, mois il
   const base = await w.source.entreprises();
   w.source.entreprises = async () => base.map((e) => ({ ...e, nom: `${e.nom} démo` }));
   const taxi = (await outil(w, "compta_dus", { entreprise: "Taxi démo" })).resultat.entreprises;
-  assert.deepEqual(taxi.map((e) => [e.entreprise, e.commissions_a_recevoir.total]), [["Taxi démo", 0]], "demandée par son nom : elle seule, avec son zéro");
+  assert.deepEqual(taxi.map((e) => [e.entreprise, e.commissions_a_recevoir.commission_total]), [["Taxi démo", 0]], "demandée par son nom : elle seule, avec son zéro");
   assert.deepEqual((await outil(w, "compta_dus", { entreprise: "Secret" })).resultat.entreprises.map((e) => e.entreprise), ["Secret démo"]);
   r = await outil(w, "compta_a_boucler", { mois: "2026-03" });
-  assert.deepEqual(r.resultat.a_faire, []);
+  assert.equal(r.resultat.points_a_regler, 0);
+  assert.equal(r.resultat.etat, "zero_verifie", "rien à régler et tout a été regardé");
 });
 
 test("boucler un mois : relevé, mouvements, commissions, nets, fiduciaire, relevé modifié depuis l'envoi, Taxi sans fiduciaire", async () => {
@@ -261,14 +265,15 @@ test("boucler un mois : relevé, mouvements, commissions, nets, fiduciaire, rele
   w.m.versions[`${SECRET} 2026-11`] = [{ id: id(), partenaire_cle: p.id, version: 1, envoye_le: "2026-12-01", contenu: { partenaire: { nom: "Bateaux Exemple" }, lignes: [ligne] } }];
   const r = await outil(w, "compta_a_boucler", {});
   assert.equal(r.resultat.mois, "2026-11", "sans mois : le mois précédent");
-  const par = (debut) => r.resultat.a_faire.find((x) => x.quoi.startsWith(debut));
-  assert.equal(par("Mouvements à expliquer").nombre, 1);
-  assert.deepEqual([par("Commissions pas encore reçues").commission_reste, par("Services payés sur place sans commission").nombre], [500, 1]);
-  assert.equal(par("Nets pas encore payés").net_reste, 1000);
-  assert.deepEqual(par("Factures ou avoirs à émettre").montants, [{ type: "facture", devise: "THB", montant: 800 }, { type: "avoir", devise: "THB", montant: 100 }]);
-  assert.equal(par("Services déjà facturés à revoir").nombre, 1);
-  assert.equal(par("Factures pas encore envoyées").nombre, 1);
-  assert.equal(par("Relevés modifiés depuis leur envoi").nombre, 1);
+  assert.equal(r.resultat.etat, "a_regler");
+  const de = (nom, quoi) => r.resultat.entreprises.find((e) => e.entreprise === nom).a_regler.find((x) => x.quoi === quoi);
+  assert.ok(r.resultat.entreprises.some((e) => e.a_regler.some((x) => x.quoi === "Mouvements expliqués")));
+  assert.deepEqual(de("Secret", "Commissions").montants, [{ devise: "THB", montant: 500 }]);
+  assert.deepEqual(de("Secret", "Partenaires payés").montants, [{ devise: "THB", montant: 1000 }]);
+  assert.ok(de("Secret", "Factures fiduciaire") && de("Secret", "Envoi des factures"));
+  const savoir = r.resultat.entreprises.find((e) => e.entreprise === "Secret").a_savoir;
+  assert.equal(savoir.find((x) => x.quoi === "Services déjà facturés à revoir").nombre, 1);
+  assert.ok(savoir.some((x) => /modifié depuis son envoi/.test(x.quoi)));
   assert.ok(!r.texte.includes("6543"), "Taxi : sa fiduciaire est éteinte");
   const f = await outil(w, "compta_fiduciaire", { mois: "2026-11" });
   assert.deepEqual(f.resultat.entreprises.map((e) => e.entreprise), ["Secret"]);
@@ -312,7 +317,7 @@ test("net payé en partie : la fiduciaire dit exactement ce que dit le calcul de
   assert.equal(f.releves_par_partenaire.lignes[0].net_pas_encore_paye, ecran.reste_net || undefined);
   assert.equal(f.pas_encore_facturable.par_raison.length, ecran.manque.length, "les mêmes blocages que l'écran, ni plus ni moins");
   const b = (await outil(w, "compta_a_boucler", { mois: "2026-11" })).resultat;
-  assert.equal(b.a_faire.find((y) => y.quoi.startsWith("Nets pas encore payés")).net_reste, 600);
+  assert.deepEqual(b.entreprises.find((e) => e.entreprise === "Secret").a_regler.find((y) => y.quoi === "Partenaires payés").montants, [{ devise: "THB", montant: 600 }]);
 });
 
 // ---- Les règles de la fiduciaire du 03.12 (migration 222) -----------------------------------------------------------------------------------
@@ -356,7 +361,7 @@ test("facture à revoir parce que le client doit encore une partie : encaisser, 
   assert.match(f.a_revoir.lignes[0].que_faire, /pas d'avoir pour l'instant.*Encaisser le reste/);
   assert.deepEqual(f.a_revoir.lignes[0].pourquoi, ["Le client n'a pas encore tout payé"]);
   const b = (await outil(w, "compta_a_boucler", { mois: "2026-11" })).resultat;
-  assert.match(b.a_faire.find((y) => y.quoi === "Services déjà facturés à revoir").cas[0], /pas d'avoir pour l'instant/);
+  assert.match(b.entreprises.find((e) => e.entreprise === "Secret").a_savoir.find((y) => y.quoi === "Services déjà facturés à revoir").cas[0], /pas d'avoir pour l'instant/);
 });
 
 // ---- Noté mais introuvable en banque : le cas du 22.11 (noms fictifs) -----------------------------------------------------------------------
@@ -377,8 +382,9 @@ test("à une question sur le mois, la commission notée et introuvable vient d'a
   const { w, compte } = casDuQuad();
   for (const nom of ["compta_a_boucler", "compta_mois"]) {
     const r = await outil(w, nom, { mois: "2026-11" });
-    assert.equal(Object.keys(r.resultat)[0], "a_demander_d_abord", nom);
-    const c = r.resultat.a_demander_d_abord[0];
+    assert.equal(Object.keys(r.resultat)[0], "etat", `${nom} : la réponse à la question d'abord`);
+    assert.match(r.resultat.comment_en_parler, /Réponds d'abord à la question posée/);
+    const c = r.resultat.constats[0];
     assert.deepEqual([c.entreprise, c.montant, c.devise, c.partenaire], ["Secret", 600, "THB", "Quad Exemple"], nom);
     assert.match(c.constat, /600.*notés reçus par virement le 21\.11\.2026/);
     assert.match(c.verifie, /les relevés importés couvrent la date/);
@@ -388,7 +394,7 @@ test("à une question sur le mois, la commission notée et introuvable vient d'a
     assert.match(c.solutions[0].raison, /semble venir du même partenaire\. .*1.?000.* resteraient à expliquer/);
     assert.equal(c.lien, `#/banque?compte=${compte.id}&mois=2026-11&vue=mouvements&entite=${ZTP}`);
     assert.ok(morceauxLiens(c.lien).some((m) => m.lien));
-    assert.match(r.resultat.comment_en_parler, /UNE seule question courte\. Rien n'est fait/);
+    assert.match(r.resultat.comment_en_parler, /UNE question courte\. Rien n'est fait/);
     assert.doesNotMatch(r.texte, /7000999999|\{[a-z]+\}/, "numéro masqué, aucun champ non rempli");
   }
   // Sans la vue de la Banque dans TOUTES les entreprises : aucun constat (une fausse alerte tue l'écran).
@@ -396,7 +402,7 @@ test("à une question sur le mois, la commission notée et introuvable vient d'a
   const base = await partiel.w.source.entreprises();
   partiel.w.source.entreprises = async () => base.map((e) => (e.slug === "taxi" ? { ...e, banque: false } : e));
   const r = await outil(partiel.w, "compta_a_boucler", { mois: "2026-11" });
-  assert.equal(r.resultat.a_demander_d_abord, undefined);
+  assert.equal(r.resultat.constats, undefined);
   assert.match(r.resultat.controles_banque_non_faits, /toutes les entreprises/);
   // Une réponse « c'est normal » déjà gardée (migration 261) : la question ne revient pas.
   const normal = casDuQuad();
@@ -525,6 +531,8 @@ test("liens : la même destination dans la Comptabilité quand elle est là, les
     assert.equal(adresseEcran(ancienne, false), ancienne);
   }
   assert.equal(adresseEcran(`#/dossier/${D}?entite=${E}`, true), `#/dossier/${D}?entite=${E}`);
+  assert.equal(adresseEcran(`#/analyses?entite=${E}`, true), `#/analyses?entite=${E}`);
+  assert.equal(lireLienEcran(`#/analyses?entite=${E}`).ecran, "analyses");
   const calc = new URL("../src/gestion/js/comptabilite-calc.mjs", import.meta.url);
   assert.equal(ECRAN_COMPTABILITE, existsSync(calc), "l'écran Comptabilité est là : mettre ECRAN_COMPTABILITE à vrai (agent-liens.mjs)");
   if (!existsSync(calc)) return;
@@ -541,4 +549,97 @@ test("suggestions : le vrai mois, seulement pour qui a les droits", () => {
   assert.equal(suggestionsArgent({ aujourdhui: "2026-12-18", entreprises: tout })[0], "Où en est décembre ?");
   assert.deepEqual(suggestionsArgent({ aujourdhui: "2026-12-03", entreprises: [{ permissions: ["dossiers.ecrire"], reglages: {} }] }), []);
   assert.equal(suggestionsArgent({ aujourdhui: "2026-12-03", entreprises: [{ permissions: ["banque.voir"], reglages: {} }] }).length, 2);
+});
+
+// ---- Les cinq questions mal traitées (relecture B du 03.12), « Est-ce que je peux payer Rose ? » en tête ------------------------------------
+const rose = ({ releves = ["2026-10", "2026-11", "2026-12"], sortie = true } = {}) => {
+  const w = monde();
+  const p = w.partenaire(SECRET, "Rose Boats");
+  const passe = w.service(SECRET, p, { date_service: "2026-11-10" }, { net_prevu: 1400 });
+  const futur = w.service(SECRET, p, { date_service: "2026-12-28" }, { net_prevu: 5000 });
+  const compte = { id: id(), organisation_id: "ORG", entite_id: SECRET, libelle: "Compte courant", banque: "Banque exemple", numero: "123-4-56789-0", devise: "THB", actif: true };
+  w.m.comptes.push(compte);
+  w.m.imports[compte.id] = releves.map((periode) => ({ periode, statut: "garde" }));
+  for (const periode of releves) w.m.mois[`${compte.id} ${periode}`] = { imp: { id: id(), periode }, mouvements: [], rapprochements: [], depenses: [], categories: [] };
+  if (sortie && releves.includes("2026-11")) w.m.mois[`${compte.id} 2026-11`].mouvements = [{ id: id(), compte_id: compte.id, date: "2026-11-20", montant: -1400, statut: "a_expliquer", description: "TR to ROSE BOATS", contrepartie: {} }];
+  return { w, p, passe, futur, compte };
+};
+
+test("« Est-ce que je peux payer Rose ? » : une sortie en attente à son nom passe en tête et on ne conseille pas de payer ; passés et à venir séparés", async () => {
+  const { w } = rose();
+  const r = await outil(w, "compta_dus", { vue: "nets", partenaire: "Rose" });
+  assert.equal(Object.keys(r.resultat)[0], "a_verifier_avant_de_payer");
+  assert.match(r.resultat.conseil_paiement, /Ne conseille PAS de payer/);
+  assert.deepEqual([r.resultat.a_verifier_avant_de_payer.etat, r.resultat.a_verifier_avant_de_payer.sorties[0].montant], ["trouve", 1400]);
+  assert.match(r.resultat.a_verifier_avant_de_payer.sorties[0].pourquoi.join(" "), /au nom de Rose Boats.*du même montant/);
+  const n = secretDe(r).nets_a_payer;
+  assert.deepEqual([n.net_total_reste, n.net_reste_services_passes, n.net_reste_services_a_venir], [6400, 1400, 5000]);
+  assert.equal(secretDe(r).services_nets.lignes.length, 2);
+  // Relevé du mois pas importé : « non vérifiable », jamais « rien ».
+  const trou = await outil(rose({ releves: ["2026-10"], sortie: false }).w, "compta_dus", { vue: "nets", partenaire: "Rose" });
+  assert.equal(trou.resultat.a_verifier_avant_de_payer.etat, "pas_verifiable");
+  assert.match(trou.resultat.conseil_paiement, /n'a pas pu être vérifiée/);
+  assert.ok(trou.resultat.a_verifier_avant_de_payer.releves_non_importes.some((x) => x.mois === "2026-11"));
+  // Tout lu et rien en attente : dit comme tel.
+  const propre = await outil(rose({ sortie: false }).w, "compta_dus", { vue: "nets", partenaire: "Rose" });
+  assert.equal(propre.resultat.sorties_verifiees.etat, "zero_verifie");
+});
+
+test("un partenaire inconnu n'est jamais « 0 dû » ; deux noms pour un mot ne s'additionnent pas", async () => {
+  const { w } = rose();
+  const r = await outil(w, "compta_dus", { partenaire: "boat guys" });
+  assert.deepEqual([r.resultat.etat, r.resultat.erreur, r.resultat.totaux_par_devise], ["introuvable", "partenaire_inconnu", undefined]);
+  w.service(SECRET, w.partenaire(SECRET, "Rose Tours"), {}, { net_prevu: 100 });
+  const deux = await outil(w, "compta_dus", { vue: "nets", partenaire: "Rose" });
+  assert.equal(deux.resultat.etat, "plusieurs");
+  assert.deepEqual([deux.resultat.totaux_par_devise, secretDe(deux).nets_a_payer.net_total_reste], [undefined, undefined]);
+});
+
+test("« C'est bon pour novembre ? » : un client parti qui doit encore, et un service sans date, empêchent le oui", async () => {
+  const w = monde();
+  w.dossier(ZTP, { total: 5000, recu: 0, accepte_le: "2026-10-01", date_depart: "2026-11-10" });
+  const r = await outil(w, "compta_a_boucler", { mois: "2026-11" });
+  assert.equal(r.resultat.etat, "a_regler");
+  const clients = r.resultat.entreprises.find((e) => e.entreprise === "Agence sur mesure").a_regler.find((x) => x.quoi === "Clients");
+  assert.deepEqual(clients.montants, [{ devise: "CHF", montant: 5000 }]);
+  const vide = monde();
+  assert.equal((await outil(vide, "compta_a_boucler", { mois: "2026-11" })).resultat.etat, "zero_verifie");
+  vide.service(SECRET, vide.partenaire(SECRET, "Bateaux Exemple"), { date_service: null }, { net_prevu: 100 });
+  assert.ok((await outil(vide, "compta_a_boucler", { mois: "2026-11" })).resultat.entreprises.some((e) => e.a_regler.some((x) => x.quoi === "Montants sans date")));
+});
+
+test("« Combien j'ai gagné ? » : revenu et marge de l'écran Statistiques, au mois et à l'année, avec leur définition", async () => {
+  const w = monde();
+  w.m.faits[SECRET] = { nets: true, devise_defaut: "THB", dossiers: [], paiements: [{ devise: "THB", date: "2026-11-02", montant: 3000 }], reservations: [{ id: "1", devise: "THB", date_service: "2026-11-10", statut: "confirme", paye_sur_place: false, montant_vente: 3000, net_prevu: 1000, net_paye: 1000, paye_le: "2026-11-12", commission_prevue: null, commission_recue: null, commission_recue_le: null }] };
+  const m = secretDe(await outil(w, "compta_mois", { mois: "2026-11" })).chiffres[0];
+  assert.deepEqual([m.revenu.montant, m.marge_des_services.montant], [2000, 2000]);
+  assert.match(m.revenu.regle, /ni les dépenses ni les salaires/);
+  const a = await outil(w, "compta_mois", { mois: "2026" });
+  assert.deepEqual([a.resultat.annee, secretDe(a).chiffres[0].revenu.montant], ["2026", 2000]);
+});
+
+test("« Est-ce que les Martin ont payé ? » et une référence : le bon dossier seul, avec ses versements", async () => {
+  const w = monde();
+  const d = w.dossier(ZTP, { total: 1500, recu: 480, accepte_le: "2026-10-01", date_depart: "2027-01-10" });
+  w.m.clients.at(-1).nom = "Martin";
+  w.m.paiements.push({ id: id(), entite_id: ZTP, dossier_id: d.id, montant: 480, date: "2026-11-03", moyen: "virement" });
+  const r = await outil(w, "compta_dus", { client: "Martin" });
+  assert.deepEqual([r.resultat.etat, r.resultat.dossiers[0].reste_du_client, r.resultat.dossiers[0].versements], ["trouve", 1020, [{ date: "2026-11-03", montant: 480, moyen: "virement" }]]);
+  assert.equal((await outil(w, "compta_dus", { client: "Durand" })).resultat.etat, "introuvable");
+  const detail = await outil(w, "compta_detail", { recherche: d.ref });
+  assert.deepEqual([detail.resultat.dossiers.length, detail.resultat.dossiers[0].versements.length], [1, 1], "même sans service");
+  const facture = await outil(w, "compta_detail", { recherche: "COM-2026-0001" });
+  assert.deepEqual([facture.resultat.etat, facture.resultat.erreur], ["introuvable", "facture_inconnue"], "jamais un dossier à la place d'une facture");
+});
+
+test("tout résultat d'argent dit son état, vide ou pas", async () => {
+  const vide = monde();
+  for (const nom of C.NOMS_OUTILS_COMPTA) {
+    const r = await outil(vide, nom, nom === "compta_detail" ? { recherche: "zz" } : {});
+    assert.ok(C.ETATS.includes(r.resultat.etat), `${nom} : ${JSON.stringify(r.resultat).slice(0, 160)}`);
+  }
+  for (const nom of C.NOMS_OUTILS_COMPTA) {
+    const r = await outil(vide, nom, { entreprise: "Inconnue SA", recherche: "zz" });
+    assert.ok(C.ETATS.includes(r.resultat.etat), `${nom}, entreprise inconnue`);
+  }
 });

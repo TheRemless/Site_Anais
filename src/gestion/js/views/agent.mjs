@@ -207,10 +207,6 @@ const ETAPES = {
   compta_a_boucler: N_("Je cherche ce qui manque"),
   compta_fiduciaire: N_("Je regarde la fiduciaire"),
   compta_detail: N_("Je reprends le calcul"),
-  banque_mouvements: N_("Je lis le relevé"),
-  banque_mouvement: N_("Je lis le mouvement"),
-  banque_fiches_possibles: N_("Je cherche les fiches possibles"),
-  banque_nets_sortis: N_("Je compare les nets au relevé"),
   proposer_dossier: N_("Je prépare le dossier"),
   proposer_reservation: N_("Je prépare le service"),
   proposer_modification: N_("Je prépare la modification"),
@@ -1282,7 +1278,7 @@ export async function vueAgent(idOuvert = "") {
   const avecGras = (t) => morceauxGras(t).map((g) => (g.gras ? h("strong", null, g.texte) : g.texte));
   // Les liens vers les écrans de la comptabilité (agent-liens.mjs, liste blanche) : le mot du lien est celui d'ici, jamais celui du modèle,
   // et l'entreprise est dite quand ce n'est pas celle de l'écran. Toucher le lien passe dans cette entreprise (« ?entite= »).
-  const LIBELLES_ECRAN = { banque: N_("Banque, {mois}"), releves: N_("Relevés, {mois}"), fiduciaire: N_("Fiduciaire"), dossier: N_("Ouvrir le dossier"), encaisser: N_("À encaisser"), du: N_("Dû aux partenaires") };
+  const LIBELLES_ECRAN = { banque: N_("Banque, {mois}"), releves: N_("Relevés, {mois}"), fiduciaire: N_("Fiduciaire"), dossier: N_("Ouvrir le dossier"), encaisser: N_("À encaisser"), du: N_("Dû aux partenaires"), analyses: N_("Statistiques") };
   const libelleEcran = (m) => {
     const dossier = m.dossier ? (etat.brut.dossiers || []).find((d) => d.id === m.dossier) : null;
     const nom = dossier && dossier.ref ? tr("Dossier {ref}", { ref: dossier.ref }) : tr(LIBELLES_ECRAN[m.ecran], m.mois ? { mois: `${moisLong(`${m.mois}-01`)} ${m.mois.slice(0, 4)}` } : {});

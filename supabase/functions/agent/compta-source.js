@@ -124,7 +124,15 @@ export function creerSourceCompta({ sb, organisation, banque }) {
       const vide = { imp: null, mouvements: [], rapprochements: [], depenses: [], categories: [] };
       if (!compte) return vide;
       const imp = (await lire(sb.from("banque_imports").select("id, periode, statut, solde_debut, solde_fin").eq("organisation_id", organisation).eq("compte_id", compteId).eq("periode", periode).eq("statut", "garde").limit(1), "banque_imports"))[0] || null;
-      if (!imp) return vide;
+      if (!imp) {
+        // Sans relevé importé, les dépenses saisies (espèces) se lisent quand même, comme à l'écran Banque.
+        const [an, mo] = periode.split("-").map(Number);
+        const [depenses, categories] = await Promise.all([
+          rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: `${periode}-01`, p_fin: new Date(Date.UTC(an, mo, 0)).toISOString().slice(0, 10) }),
+          lire(sb.from("banque_categories").select("cle, libelle, ordre").eq("organisation_id", organisation).order("ordre"), "banque_categories"),
+        ]);
+        return { ...vide, depenses: depenses || [], categories };
+      }
       const [a, m] = periode.split("-").map(Number);
       const fin = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
       const [mouvements, rapprochements, depenses, categories] = await Promise.all([
@@ -146,6 +154,18 @@ export function creerSourceCompta({ sb, organisation, banque }) {
         throw new Error(`comptabilite_reponses : ${r.error.message}`);
       }
       return r.data || [];
+    },
+    // Les versements des dossiers d'un client, et les documents d'un dossier (la RLS décide).
+    paiementsDossiers: (e, ids) => parLots(ids, (lot) => sb.from("paiements").select("id, dossier_id, montant, date, moyen").eq("entite_id", e).in("dossier_id", lot).limit(1000), "paiements"),
+    documents: (e, ids) => parLots(ids, (lot) => sb.from("documents").select("id, dossier_id, type, date_emission, envoye_le, numero:contenu->>numero").eq("entite_id", e).in("dossier_id", lot).limit(500), "documents"),
+    paie: async (e) => {
+      const [employes, fiches] = await Promise.all([sb.from("paie_employes").select("id, actif, date_entree").eq("entite_id", e).limit(1000), sb.from("paie_fiches").select("periode, statut, employe_id").eq("entite_id", e).order("periode", { ascending: false }).limit(2000)]);
+      const err = employes.error || fiches.error;
+      if (err) {
+        if (absente(err)) return null;
+        throw new Error(`paie : ${err.message}`);
+      }
+      return { employes: employes.data || [], fiches: fiches.data || [] };
     },
     paiements: (e, du, au) => toutes(() => sb.from("paiements").select("*").eq("entite_id", e).gte("date", du).lte("date", au).order("id"), "paiements"),
   };

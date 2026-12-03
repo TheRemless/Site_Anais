@@ -58,7 +58,7 @@ const FICHES = ["dossiers.lire", "clients.lire", "partenaires.lire", "partenaire
 const BANQUE = [...FICHES, "banque.voir", "salaires.voir"];
 const FIDUCIAIRE = ["fiduciaire.preparer", "fiduciaire.gerer"];
 export const DROITS_PAR_OUTIL = Object.freeze({
-  compta_dus: FICHES,
+  compta_dus: BANQUE,
   compta_mois: [...BANQUE, ...FIDUCIAIRE, "analytics.voir"],
   compta_a_boucler: [...BANQUE, ...FIDUCIAIRE],
   compta_fiduciaire: [...FICHES, ...FIDUCIAIRE],
@@ -80,6 +80,12 @@ export function droitsAReserver(nom, entreprises) {
   }
   return out.sort();
 }
+
+// Au-delà, la source ne rend pas tout (banque-source.js) : la coupure se dit. Combinaisons : bornées pour rester lisibles et rapides.
+const FICHES_LUES_MAX = 300;
+const COMBI_FICHES = 20;
+const COMBI_TAILLE = 5;
+const COMBI_MAX = 3;
 
 export const DETAIL_RESERVE = "Détail réservé à qui voit les salaires";
 // Le résultat d'une lecture de la Banque retiré de l'historique au message suivant (retirerLecturesBanque).
@@ -380,6 +386,11 @@ function choisirComptes(comptes, saisie) {
     return (chiffres.length >= 2 && String(c.numero).replace(/\D/g, "").endsWith(chiffres)) || (mots.length > 0 && mots.every((m) => texte.includes(m)));
   });
 }
+// La période demandée dépasse ce qui se lit d'un coup : le résultat doit le dire.
+const periodesTronquees = (du, au) => {
+  const rang = (x) => Number(x.slice(0, 4)) * 12 + Number(x.slice(5, 7));
+  return rang(au) - rang(du) + 1 > IMPORTS_MAX;
+};
 const periodesEntre = (du, au) => {
   const out = [];
   let [a, m] = du.slice(0, 7).split("-").map(Number);
@@ -424,7 +435,12 @@ async function chercherLignes(ctx, f, deja = null) {
   const retenus = await importsVoulus(ctx, voulus, periodes);
   const lignes = [];
   for (const { imp, compte } of retenus.slice(0, IMPORTS_MAX)) lignes.push(...(await lignesDeImport(ctx, imp, compte)));
-  return { droits, comptes, lignes, tronque: retenus.length > IMPORTS_MAX };
+  // Ce qui a été lu et ce qui manque : « aucune ligne » ne veut rien dire d'un mois pas importé.
+  const lus = retenus.slice(0, IMPORTS_MAX);
+  const releves_lus = lus.map(({ imp, compte }) => ({ compte: etiquetteCompte(compte), mois: imp.periode }));
+  const releves_non_importes = periodes ? voulus.flatMap((c) => periodes.filter((m) => !retenus.some((x) => x.compte.id === c.id && x.imp.periode === m)).map((mois) => ({ compte: etiquetteCompte(c), mois }))) : voulus.filter((c) => !retenus.some((x) => x.compte.id === c.id)).map((c) => ({ compte: etiquetteCompte(c), mois: "aucun" }));
+  const periodeCoupee = !!(f.du || f.au) && periodesTronquees(f.du || f.au, f.au || f.du);
+  return { droits, comptes, lignes, releves_lus, releves_non_importes, tronque: retenus.length > IMPORTS_MAX || periodeCoupee, sans_mois: !periodes };
 }
 function correspond({ m, compte, parts }, f, droits) {
   const masque = estMasquee(m, parts, compte, droits);
@@ -480,7 +496,17 @@ async function mouvements(e, ctx) {
   if (err) return err;
   const trouvees = lus.lignes.filter((l) => correspond(l, f, lus.droits)).sort((a, b) => (a.m.date === b.m.date ? (a.m.rang || 0) - (b.m.rang || 0) : a.m.date < b.m.date ? -1 : 1));
   const rendues = trouvees.slice(0, MOUVEMENTS_MAX).map((l) => (estMasquee(l.m, l.parts, l.compte, lus.droits) ? ligneMasquee(l.m, l.compte) : ligneDe(l.m, l.compte, l.parts)));
-  return borner({ total: trouvees.length, lignes: rendues, ...(trouvees.length > rendues.length || lus.tronque ? { tronque: true, conseil: "Précise le mois, le montant, le sens ou des mots pour réduire la liste." } : {}) }, "lignes");
+  const sommes = new Map();
+  for (const l of trouvees) {
+    const devise = String(l.compte.devise || "").toUpperCase();
+    const x = sommes.get(devise) || { devise, entrees: 0, sorties: 0 };
+    if (Number(l.m.montant) > 0) x.entrees = arrondi(x.entrees + Number(l.m.montant));
+    else x.sorties = arrondi(x.sorties - Number(l.m.montant));
+    sommes.set(devise, x);
+  }
+  const coupe = lus.tronque || trouvees.length > rendues.length;
+  const etat = trouvees.length ? "trouve" : lus.tronque || lus.releves_non_importes.length || lus.sans_mois || !lus.releves_lus.length ? "pas_verifiable" : "zero_verifie";
+  return borner({ etat, nombre_de_lignes: trouvees.length, ...(trouvees.length ? { sommes_par_devise: [...sommes.values()] } : {}), releves_lus: lus.releves_lus.slice(0, 12), ...(lus.releves_non_importes.length ? { releves_non_importes: lus.releves_non_importes.slice(0, 12) } : {}), ...(lus.sans_mois ? { attention: "sans mois ni dates : seul le dernier relevé importé de chaque compte a été lu" } : {}), lignes: rendues, ...(coupe ? { tronque: true, conseil: "Précise le mois, le montant, le sens ou des mots pour réduire la liste." } : {}) }, "lignes");
 }
 
 // ---- banque_mouvement -----------------------------------------------------------------------------------------------------------------
@@ -613,8 +639,10 @@ async function fichesPossibles(e, ctx) {
   const vise = c2(montant.valeur);
   const mots = sansAccents(e.recherche).split(/\s+/).filter(Boolean);
   const out = [];
+  let coupee = false;
   for (const s of entites.length ? sortes : []) {
     const lot = await ctx.banque.fiches({ cible: s, min: montant.valeur * 0.9, max: 1e12, entites });
+    if ((lot.nets || []).length >= FICHES_LUES_MAX) coupee = true;
     const ix = indexLot(lot);
     const jMvt = jourNum(date);
     for (const n of ix.nets.values()) {
@@ -636,9 +664,40 @@ async function fichesPossibles(e, ctx) {
       out.push({ fiche: { sorte: s, ...fiche, ...(ecart === 0 ? { montant_exact: true } : {}) }, rang });
     }
   }
+  // Un virement groupé règle souvent plusieurs services d'un même partenaire : les combinaisons qui font exactement le montant.
+  const combinaisons = [];
+  let lectureCoupee = coupee;
+  for (const s of entites.length ? sortes : []) {
+    const lot = await ctx.banque.fiches({ cible: s, min: 0.01, max: montant.valeur, entites });
+    if ((lot.nets || []).length >= FICHES_LUES_MAX) lectureCoupee = true;
+    const ix = indexLot(lot);
+    const parPartenaire = new Map();
+    for (const n of ix.nets.values()) {
+      if (!entites.includes(n.entite_id)) continue;
+      const fiche = ficheDe(s, n, ix, droits, { devise: compteDevise });
+      if (!fiche || fiche.annule || fiche.autre_devise_que_le_compte || !fiche.partenaire) continue;
+      if (mots.length && !mots.every((m) => sansAccents([fiche.dossier, fiche.client, fiche.partenaire, fiche.service].join(" ")).includes(m))) continue;
+      const reste = c2(fiche.net_reste ?? fiche.commission_reste ?? 0);
+      if (reste <= 0 || reste >= vise) continue;
+      if (!parPartenaire.has(fiche.partenaire)) parPartenaire.set(fiche.partenaire, []);
+      parPartenaire.get(fiche.partenaire).push({ fiche, reste });
+    }
+    for (const [partenaire, l] of parPartenaire) {
+      const liste = l.sort((x, y) => String(x.fiche.date_service || "").localeCompare(String(y.fiche.date_service || ""))).slice(-COMBI_FICHES);
+      const chercher = (debut, somme, pris) => {
+        if (combinaisons.length >= COMBI_MAX) return;
+        if (somme === vise && pris.length > 1) return void combinaisons.push({ sorte: s, partenaire, services: pris.map((x) => x.fiche) });
+        if (pris.length >= COMBI_TAILLE) return;
+        for (let i = debut; i < liste.length; i++) if (somme + liste[i].reste <= vise) chercher(i + 1, somme + liste[i].reste, [...pris, liste[i]]);
+      };
+      chercher(0, 0, []);
+    }
+  }
   const fiches = out.sort((a, b) => a.rang - b.rang).slice(0, FICHES_MAX).map((x) => x.fiche);
   const paiements = clientsPayeurs ? { paiements_clients: clientsPayeurs.slice(0, FICHES_MAX), total_paiements_clients: clientsPayeurs.length } : {};
-  return borner({ fiches, total: out.length, ...(out.length > fiches.length ? { tronque: true } : {}), ...paiements, ...(fiches.length || (clientsPayeurs && clientsPayeurs.length) ? {} : { conseil: "Aucune fiche de ce montant autour de cette date : élargis (montant, date) ou cherche avec le nom du partenaire (champ « recherche »)." }) }, "fiches");
+  const quelque = fiches.length || combinaisons.length || (clientsPayeurs && clientsPayeurs.length);
+  const etat = quelque ? (combinaisons.length > 1 ? "plusieurs" : "trouve") : lectureCoupee || !entites.length ? "pas_verifiable" : "zero_verifie";
+  return borner({ etat, fiches, nombre_de_fiches: out.length, ...(combinaisons.length ? { combinaisons, combinaisons_note: "Chaque combinaison fait exactement le montant avec des services d'un même partenaire : possible, pas prouvé." } : {}), ...(lectureCoupee ? { lecture_coupee: "Trop de fiches pour toutes les lire : l'absence d'une fiche ne prouve rien. Nomme le partenaire." } : {}), ...(out.length > fiches.length ? { tronque: true } : {}), ...paiements, ...(quelque ? {} : { conseil: "Aucune fiche de ce montant autour de cette date : élargis (montant, date) ou cherche avec le nom du partenaire (champ « recherche »)." }) }, "fiches");
 }
 
 // ---- banque_nets_sortis -------------------------------------------------------------------------------------------------------------------
@@ -680,7 +739,10 @@ export async function executerBanque(nom, entree, ctx) {
   const droits = (await ctx.banque.droits()) || {};
   if (!Object.keys(droits).some((id) => droitsDe(droits, id).includes(DROIT_BANQUE))) return { resultat: REFUS_DROIT };
   const f = { banque_mouvements: mouvements, banque_mouvement: mouvement, banque_fiches_possibles: fichesPossibles, banque_nets_sortis: netsSortis }[nom];
-  return { resultat: await f(entree, ctx) };
+  const r = await f(entree, ctx);
+  // Toute réponse dit son état : jamais un vide qui se lirait comme « rien ».
+  if (r && !r.etat) r.etat = r.erreur ? (["mouvement_introuvable", "compte_inconnu", "precise", "date_invalide", "montant_invalide", "mois_invalide", "mois_ou_dates", "entree_invalide"].includes(r.erreur) ? "introuvable" : "pas_verifiable") : r.plusieurs ? "plusieurs" : r.mouvement || r.masque ? "trouve" : Array.isArray(r.nets) ? (r.nets.length ? "trouve" : r.tronque ? "pas_verifiable" : "zero_verifie") : "pas_verifiable";
+  return { resultat: r };
 }
 
 // ---- Ce que la base garde ----------------------------------------------------------------------------------------------------------------

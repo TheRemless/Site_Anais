@@ -4,7 +4,7 @@
 // Une règle de dates pour tout le mois : on regarde ce qui est resté en attente jusqu'à sa fin, services des mois d'avant compris (`avant`).
 import { aRecevoirParPartenaire, sommeRestes } from "./encaisser-calc.mjs";
 import { duParPartenaire } from "./operations-calc.mjs";
-import { versementsDe } from "./paiements-partenaire-calc.mjs";
+import { versementsDe, sortisParNet, netAvecBanque } from "./paiements-partenaire-calc.mjs";
 import { compteParStatut } from "./banque-calc.mjs";
 import { dateCommission } from "./fiduciaire-calc.mjs";
 
@@ -141,7 +141,9 @@ export function etapesCompte({ compte, d, mois, ajd }) {
   // « Mois complet » en alerte : le fichier a été demandé avant la fin du mois, il peut manquer des lignes.
   const partiel = importPartiel(imp);
   const pret = !!imp && !partiel;
-  const etapes = [{ cle: "import", compte, etat: pret ? "fait" : fini ? "a_faire" : "attente", n: pret ? 0 : 1, montants: [], partiel, importe: !!imp }];
+  // Rempli par push : le tableau garde le type de toutes les étapes (types Deno de la fonction qui embarque ce calcul).
+  const etapes = [];
+  etapes.push({ cle: "import", compte, etat: pret ? "fait" : fini ? "a_faire" : "attente", n: pret ? 0 : 1, montants: [], partiel, importe: !!imp });
   if (imp) {
     const s = compteParStatut(d.mouvements);
     const n = s.propose + s.a_expliquer;
@@ -152,6 +154,44 @@ export function etapesCompte({ compte, d, mois, ajd }) {
 
 export const resteAFaire = (etapes) => (etapes || []).filter((e) => e.etat === "a_faire" || e.etat === "illisible");
 export const utiles = (etapes) => (etapes || []).filter((e) => e.etat !== "rien");
+
+// ---- La liste de contrôle d'une entreprise -----------------------------------------------------------------------------------------------
+// UNE seule composition, pour l'écran Comptabilité et pour l'Assistant (« c'est bon pour le mois ? »). `a` : { id, onglets } (comptabilite-acces) ;
+// `cx` : l'entreprise (db, devise, netDe, dossiersAnnules, moduleActif, peut, voitNets, modeTaxi, modeExcursions, resumes, nom) ; `d` : les
+// lectures du mois (comptes, preparer, factures, releves, salaires, sortis), chacune { valeur, erreur } : une lecture en échec se dit illisible.
+export const etapeIllisible = (cle, erreur) => ({ cle, etat: "illisible", n: 0, montants: [], erreur });
+export function etapesEntreprise({ a, cx, d, mois, ajd }) {
+  const db = cx.db;
+  const devise = cx.devise();
+  const ecartees = cx.dossiersAnnules();
+  const base = { reservations: db.reservations, netDe: cx.netDe, ecartees, mois, devise, ajd };
+  const a_ = (o) => a.onglets.includes(o);
+  const etapes = [];
+  for (const c of (d.comptes.valeur || []).filter((x) => x.compte.entite_id === a.id)) etapes.push(...etapesCompte({ compte: c.compte, d: c.valeur, mois, ajd }));
+  if (cx.moduleActif("reservations")) etapes.push(etapeServices({ ...base, voitNets: cx.voitNets() }));
+  if (a_("encaisser") && cx.peut("finances.voir") && !cx.modeTaxi()) etapes.push(etapeClients({ resumes: cx.resumes(), mois, devise }));
+  if (a_("encaisser") && cx.voitNets() && cx.modeExcursions()) etapes.push(etapeCommissions(base));
+  if (a_("du")) {
+    const s = d.sortis.get(a.id) || {};
+    const carte = sortisParNet(s.valeur || []);
+    // Sans les sorties de la banque, un partenaire déjà payé paraîtrait encore dû.
+    etapes.push(s.erreur ? etapeIllisible("du", s.erreur) : etapeDu({ ...base, netDe: (r) => netAvecBanque(cx.netDe(r), carte) }));
+  }
+  const sansDate = etapeSansDate({ ...base, resumes: cx.peut("finances.voir") && !cx.modeTaxi() ? cx.resumes() : [], commissions: cx.voitNets() && cx.modeExcursions(), nets: a_("du") });
+  if (sansDate.n) etapes.push(sansDate);
+  const rel = d.releves.get(a.id);
+  if (a_("fiduciaire")) {
+    const responsable = cx.peut("fiduciaire.gerer");
+    etapes.push(d.preparer.erreur ? etapeIllisible("factures", d.preparer.erreur) : etapeFactures({ preparer: d.preparer.valeur, id: a.id, mois, devise, responsable, releves: rel && rel.valeur }));
+    const dates = new Map(db.reservations.map((r) => [r.id, r.date_service]));
+    if (d.factures.erreur) etapes.push(etapeIllisible("envoi", d.factures.erreur));
+    else if (d.factures.valeur) etapes.push(etapeEnvoi({ factures: d.factures.valeur, id: a.id, mois, devise, dateService: (id) => dates.get(id) || null }));
+  }
+  if (rel) etapes.push(rel.erreur || !rel.valeur ? etapeIllisible("releves", rel.erreur) : etapeReleves({ releves: rel.valeur }));
+  const sal = d.salaires.get(a.id);
+  if (sal) etapes.push(sal.erreur || !sal.valeur ? etapeIllisible("salaires", sal.erreur) : etapeSalaires({ ...sal.valeur, mois }));
+  return { id: a.id, nom: cx.nom(), devise, onglets: a.onglets, etapes, reste: resteAFaire(etapes).length, bouge: rel && rel.valeur ? bougeDepuisLEnvoi(rel.valeur) : [] };
+}
 
 // ---- Du service à la banque ---------------------------------------------------------------------------------------------------------------
 // Pourquoi les totaux d'un même mois ne se ressemblent pas d'un écran à l'autre : les relevés et le dû suivent la date du service, les statistiques la
