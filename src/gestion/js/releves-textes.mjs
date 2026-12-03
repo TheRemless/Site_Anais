@@ -22,6 +22,7 @@ export const PDF = {
   suiteSynthese: (periode) => `Monthly summary, ${periode}`,
   nombre: (n) => `${n} partner statement(s)`,
   nomManque: "Partner name missing",
+  selectionPartielle: (n, total) => `Partial selection, ${n} of ${total} partners`,
   titreCondense: "PARTNER STATEMENTS",
   mentionCondense: "These statements are not invoices.",
   envoye: (date) => `sent ${date}`,

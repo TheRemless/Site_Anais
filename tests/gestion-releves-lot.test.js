@@ -83,7 +83,7 @@ async function geste(a, { exclus = new Set(), pendant = null, preparer = null, e
     },
   });
   if (pendant) await pendant();
-  await verifierLot({ lot: prep.lot, relire: a.relire, nomDe });
+  await verifierLot({ ...prep, relire: a.relire, nomDe });
   const octets = await archive(pdfs);
   return { prep, docs, demandes, progres, fichiers: lireZip(octets), octets };
 }
@@ -388,4 +388,57 @@ test("condensé : réglage par appareil, condensé par défaut, et l'archive gar
   const releve = { versions: [] };
   const d = documentPartenaire(MOIS, { releve: { ...releve, nom: "A" }, version: { version: 1 } });
   assert.deepEqual(Object.keys(d.demande), ["releves"], "ni condense ni synthèse");
+});
+
+// ---- Relecture de la PR 468 (03.12.2026) ------------------------------------------------------------------------------
+const sansPrestataire = (d) => d.reservations.push({ id: "sans", entite_id: "e1", dossier_id: "d1", partenaire_id: null, libelle: "No provider", date_service: "2026-11-15", montant_vente: 50, paye_sur_place: false, statut: "confirme" });
+
+test("R468-01 : un partenaire apparu pendant la fabrication d'un mois entier arrête la sortie et se nomme", async () => {
+  const a = agence(["Alpha", "Bravo"]);
+  await assert.rejects(
+    geste(a, {
+      pendant: async () => {
+        a.d.partenaires.push({ id: "p9", entite_id: "e1", nom: "Newcomer", contact: {} });
+        a.d.reservations.push({ id: "r9", entite_id: "e1", dossier_id: "d1", partenaire_id: "p9", libelle: "New", date_service: "2026-11-20", montant_vente: 10, paye_sur_place: true, statut: "confirme" });
+      },
+    }),
+    /Un partenaire est apparu pendant la préparation : Newcomer/
+  );
+});
+
+test("R468-01 : un service sans prestataire modifié ou ajouté pendant la fabrication arrête la sortie, sélection partielle comprise", async () => {
+  for (const exclus of [new Set(), new Set(["p1"])]) {
+    const a = agence(["Alpha", "Bravo"], (d) => {
+      sansPrestataire(d);
+      d.reservations_nets.push({ reservation_id: "sans", net_prevu: 100, net_paye: 100, paye_le: "2026-11-16" });
+    });
+    await assert.rejects(geste(a, { exclus, pendant: async () => (a.d.reservations_nets.at(-1).net_paye = 5000) }), /services sans prestataire ont changé/);
+  }
+});
+
+test("R468-01 et R468-05 : le mois passe par « figer » (vérifier, noter, relire) et le classeur par la lecture vérifiée", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
+  assert.match(vue, /await verifier\(\);\n\s*await noterTelecharges\(prep\.lot[^\n]*\n\s*return verifier\(\);/);
+  assert.equal((vue.match(/await figer\(prep\)/g) || []).length, 2, "PDF du mois et archive");
+  assert.match(vue, /releves: prep\.partiel \? lecture\.filter/);
+});
+
+test("R468-02 : un groupe plus haut qu'une page se pose élément par élément, chaque élément une fois et une seule", () => {
+  const x = (type, h) => ({ type, h });
+  const gros = { groupes: [[x("tete", 2), x("l1", 6), x("l2", 6), x("l3", 6), x("l4", 6), x("total", 2)]], rappel: () => ({ type: "rappel", h: 1, rappel: true }) };
+  const p = pagesFactices(10);
+  enchainer([gros], p);
+  assert.ok(p.pages.every((page) => page.reduce((s, y) => s + y.h, 0) <= 10), "aucune page ne déborde");
+  assert.deepEqual(p.pages.flat().filter((y) => !y.rappel).map((y) => y.type), ["tete", "l1", "l2", "l3", "l4", "total"]);
+  assert.ok(p.pages.slice(1).every((page) => page[0].type === "rappel"));
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves-pdf.mjs", import.meta.url), "utf8");
+  assert.match(vue, /if \(composees\.some\(deborde\)\) throw new Error/);
+});
+
+test("R468-03 : une version copiée sans nom s'imprime avec le nom de l'écran, sans toucher à la version", () => {
+  const version = { version: 1, contenu: { partenaire: { nom: "", adresse: "" }, lignes: [] } };
+  const d = documentPartenaire(MOIS, { releve: { nom: "Named Partner", adresse: "1 Road", versions: [] }, version });
+  assert.deepEqual(d.demande.releves[0].version.contenu.partenaire, { nom: "Named Partner", adresse: "1 Road" });
+  assert.equal(d.nom, "statement-2026-11-Named-Partner-v1");
+  assert.equal(version.contenu.partenaire.nom, "", "la version n'est pas modifiée");
 });

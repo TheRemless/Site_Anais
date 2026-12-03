@@ -11,10 +11,18 @@ export const nomReleve = (mois, nom, version) => `statement-${mois}-${fichierSur
 
 export const precedenteDe = (versions, v) => versions.filter((x) => x.envoye_le && x.version < v.version).sort((a, b) => b.version - a.version)[0] || null;
 
+// Une version dont la première ligne copiée n'avait pas de nom (ancienne facture sans destinataire) s'imprime avec celui de l'écran : l'écran,
+// le fichier et le PDF disent le même nom (R468-03). La version en base ne change pas.
+const nommee = (version, releve) => {
+  const p = (version.contenu || {}).partenaire || {};
+  if (String(p.nom || "").trim() || !releve.nom) return version;
+  return { ...version, contenu: { ...version.contenu, partenaire: { nom: releve.nom, adresse: p.adresse || releve.adresse || "" } } };
+};
+
 // Le même document pour le PDF d'un seul partenaire et pour sa copie dans une archive : mêmes chiffres, même nom.
 export const documentPartenaire = (mois, { releve, version }) => ({
   nom: nomReleve(mois, releve.nom, version.version),
-  demande: { releves: [{ version, precedente: precedenteDe(releve.versions, version) }] },
+  demande: { releves: [{ version: nommee(version, releve), precedente: precedenteDe(releve.versions, version) }] },
 });
 
 // La sélection se retient par ce qu'on a décoché : tout est choisi à l'ouverture, un partenaire apparu ensuite aussi.
@@ -61,21 +69,34 @@ export async function preparerLot({ cles = null, relire, versionAJour, nomDe, pr
       throw new Error(tr("Relevé de {nom} : {erreur} Aucun fichier n'est sorti. Les versions déjà préparées resserviront au prochain essai.", { nom: nomDe(releve), erreur: phrase(err.message) }));
     }
   }
-  return { lot, partiel: ordre.length < avec.length, total: avec.length, sansPartenaire: (frais.find((r) => !r.cle) || {}).brutes || [] };
+  // cles et sansPartenaire : le mois tel qu'il a été lu pour ce lot, comparé avant de remettre quoi que ce soit.
+  return { lot, partiel: ordre.length < avec.length, total: avec.length, cles: avec.map((r) => r.cle), sansPartenaire: sansDe(frais) };
 }
-const phrase = (s) => (/[.!?]$/.test(String(s).trim()) ? String(s).trim() : `${String(s).trim()}.`);
+const sansDe = (releves) => (releves.find((r) => !r.cle) || {}).brutes || [];
+export const phrase = (s) => (/[.!?]$/.test(String(s).trim()) ? String(s).trim() : `${String(s).trim()}.`);
 
-// Après la fabrication, qui dure : chaque version imprimée doit toujours être celle du moment. Un autre onglet ou une autre personne a pu
-// la préparer à nouveau (un brouillon se réécrit sous le même identifiant) ou changer un montant : l'archive mélangerait deux états.
-export async function verifierLot({ lot, relire, nomDe }) {
+// Après la fabrication, qui dure : chaque version imprimée doit toujours être celle du moment, et le mois doit avoir les mêmes partenaires et les
+// mêmes services sans prestataire, sinon la synthèse, le classeur et les PDF ne diraient pas la même chose (R468-01). Un autre onglet ou une
+// autre personne a pu préparer à nouveau (un brouillon se réécrit sous le même identifiant) ou changer un montant.
+// Rend la lecture vérifiée : le classeur se construit sur elle.
+export async function verifierLot({ lot, cles, sansPartenaire, relire, nomDe }) {
   const frais = await relire();
+  const echec = (message) => {
+    throw new Error(message);
+  };
   for (const { releve, version } of lot) {
     const r = frais.find((x) => x.cle === releve.cle);
     const courante = r && (r.etat.code === "envoye" ? r.etat.envoyee : r.etat.pret);
     if (!courante || courante.id !== version.id || stable(courante.contenu) !== stable(version.contenu)) {
-      throw new Error(tr("Les chiffres de {nom} ont changé pendant la préparation. Aucun fichier n'est sorti : recommencez.", { nom: nomDe(releve) }));
+      echec(tr("Les chiffres de {nom} ont changé pendant la préparation. Aucun fichier n'est sorti : recommencez.", { nom: nomDe(releve) }));
     }
   }
+  const avec = frais.filter((r) => r.cle);
+  const apparus = avec.filter((r) => !cles.includes(r.cle));
+  if (apparus.length) echec(tr("Un partenaire est apparu pendant la préparation : {nom}. Aucun fichier n'est sorti : vérifiez la sélection et recommencez.", { nom: apparus.map(nomDe).join(", ") }));
+  if (avec.length !== cles.length) echec(tr("Un partenaire n'a plus rien pour ce mois depuis le début de la préparation. Aucun fichier n'est sorti : recommencez."));
+  if (stable(sansDe(frais)) !== stable(sansPartenaire)) echec(tr("Les services sans prestataire ont changé pendant la préparation. Aucun fichier n'est sorti : recommencez."));
+  return frais;
 }
 
 // Les documents d'un lot de relevés : un par partenaire choisi, puis la synthèse seule. Deux noms qui se confondent reçoivent un suffixe.
