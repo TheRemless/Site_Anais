@@ -102,11 +102,9 @@ function creerSb(userId) {
   return { from: (t) => builder("from", t), rpc: (n, a = {}) => builder("rpc", n, a) };
 }
 
-// Pas encore numérotée : jouée à part ; une fois renommée « migration-<n>-discussions-reservees.sql », le chargeur la joue déjà.
-const fichier = (nom) => (fs.existsSync(W + `a-numeroter-${nom}`) ? `a-numeroter-${nom}` : null);
-const numerotee = (debut) => listeMigrations(W).find((f) => f.endsWith("-discussions-reservees.sql")) && (debut === "retour" ? listeMigrations(W).find((f) => f.endsWith("-discussions-reservees.sql")).replace("migration-", "retour-") : listeMigrations(W).find((f) => f.endsWith("-discussions-reservees.sql")));
-const MIGRATION = fichier("discussions-reservees.sql") || numerotee("migration");
-const RETOUR = fichier("retour-discussions-reservees.sql") || numerotee("retour");
+// Le chargeur l'a déjà jouée avec les autres : on la rejoue deux fois pour vérifier qu'elle est idempotente.
+const MIGRATION = "migration-262-discussions-reservees.sql";
+const RETOUR = "retour-262-discussions-reservees.sql";
 await db.exec(lire(MIGRATION));
 await db.exec(lire(MIGRATION));
 ok(true, `${MIGRATION} passe, deux fois de suite`);

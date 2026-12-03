@@ -1,6 +1,6 @@
 -- Gestion : les discussions de l'Assistant qui parlent d'argent ne se relisent que par qui tient les mêmes droits (03.12.2026).
--- NUMÉRO À DONNER par l'orchestration : renommer en migration-<numéro>-discussions-reservees.sql (et le retour en retour-…) avant la fusion.
--- À exécuter une seule fois, après la migration 145. Idempotente. Ne modifie aucune donnée. Retour : a-numeroter-retour-discussions-reservees.sql.
+-- Migration 262.
+-- À exécuter une seule fois, après la migration 145. Idempotente. Ne modifie aucune donnée. Retour : retour-262-discussions-reservees.sql.
 -- Vérification : verif-agent-discussions-reservees.mjs (Postgres en mémoire). À appliquer AVANT de déployer la fonction « agent » : sans la
 -- colonne, elle ne propose aucun outil de Banque ni de comptabilité.
 --

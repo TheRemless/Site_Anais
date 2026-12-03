@@ -1,4 +1,4 @@
--- Retour arrière de « discussions réservées » (a-numeroter-discussions-reservees.sql). Redéployer D'ABORD la fonction « agent » d'avant :
+-- Retour arrière de « discussions réservées » (migration-262-discussions-reservees.sql). Redéployer D'ABORD la fonction « agent » d'avant :
 -- sans la colonne, la nouvelle ne propose plus ni Banque ni comptabilité.
 -- ATTENTION : les discussions réservées redeviennent lisibles par l'administration de leur entreprise, chiffres compris. Elles sont donc
 -- supprimées ici (messages, cartes et fichiers avec elles) plutôt que rouvertes.
