@@ -3,6 +3,7 @@
 //   (même mise en place que verif-securite.mjs ; GESTION_SRC=file://<repo>/src/gestion/js/)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 import assert from "node:assert/strict";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
@@ -24,14 +25,20 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-// schema.sql s'arrête avant les migrations suivantes : on les applique dans l'ordre (18 : sur place, 19 : paiements, 20 : statistiques, 21 : portée, 29 : date_fin).
-for (const f of ["migration-18-sur-place.sql", "migration-19-paiements.sql", "migration-20-statistiques.sql", "migration-21-analyses-portee.sql", "migration-29-analyses-date-fin.sql", "migration-39-ecart-hors-encaisse.sql"]) await db.exec(fs.readFileSync(W + f, "utf8"));
+// schema.sql s'arrête à la migration 16 : toutes les suivantes du dépôt (chargeur partagé), dans l'ordre. La liste écrite à la main (18, 19,
+// 20, 21, 29, 39) laissait de côté les migrations qui ont redéfini tableau_analytique et analyse_faits depuis (relevé du 02.12.2026).
+for (const f of migrationsDuDepot()) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec("grant all on all tables in schema public to authenticated;");
 
 const E = (await db.query("select id from entites where slug = 'ztp'")).rows[0].id;
 const U = {};
 for (const k of ["admin", "alice", "bob", "lecteur"]) U[k] = (await db.query("insert into auth.users (email) values ($1) returning id", [k + "@test"])).rows[0].id;
 await db.exec(`update profils set nom = 'Alice' where user_id = '${U.alice}'`);
+// Depuis la migration 42, un compte appartient à une organisation : les comptes de l'essai sont ceux de Zwald, comme en production.
+// Et « le tout premier compte créé ne devient plus administrateur automatiquement » (en-tête de la migration 42) : l'administratrice l'est ici
+// explicitement, comme l'éditeur le fait à la création d'une organisation.
+await db.query("update profils set organisation_id = (select organisation_id from entites where id = $1) where organisation_id is null", [E]);
+exige({ ok: (await db.query("update profils set super_admin = true where user_id = $1", [U.admin])).affectedRows === 1 }, "administratrice de l'essai");
 await db.exec(`insert into membres values ('${U.lecteur}', '${E}', (select id from roles where entite_id = '${E}' and nom = 'Éditeur'))`);
 const profils = (await db.query("select user_id, nom, email, super_admin, actif from profils")).rows;
 
@@ -107,7 +114,8 @@ ok(Number(v.activite.dossiers) === 3 && Number(v.activite.clients) === 2, "activ
 
 // 2b. résumé des dossiers tenu à jour par les déclencheurs
 const resume = Object.fromEntries((await db.query("select dossier_id, total, devise, recu from dossiers_resume")).rows.map((r) => [r.dossier_id.slice(-2), r]));
-ok(Number(resume.d1.total) === 360 && Number(resume.d1.recu) === 280 && resume.d1.devise === null, "résumé du dossier 1 : total 360, encaissé 280, devise de l'entreprise");
+// Migration 34 (point 3) : la devise est toujours écrite dans le document, celle de l'entreprise quand il n'en a pas (CHF ici).
+ok(Number(resume.d1.total) === 360 && Number(resume.d1.recu) === 280 && resume.d1.devise === "CHF", "résumé du dossier 1 : total 360, encaissé 280, devise de l'entreprise écrite par la base (migration 34)");
 ok(Number(resume.d3.total) === 12000 && Number(resume.d3.recu) === 12000 && resume.d3.devise === "THB", "résumé du dossier 3 : 12000 bahts encaissés");
 ok(Number(resume.d4.total) === 200 && Number(resume.d4.recu) === 50, "résumé du dossier 4 : devis avec remise, 50 encaissés");
 const dd = Object.fromEntries((await db.query("select id, a_facture, devis_envoye_le from dossiers")).rows.map((r) => [r.id.slice(-2), r]));

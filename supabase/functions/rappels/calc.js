@@ -48,7 +48,7 @@ export const dateBangkok = (d = new Date()) => dateDans(FUSEAU_DEFAUT, d);
 export const decaler = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) + n * 86400000).toISOString().slice(0, 10);
 
 // Textes des notifications dans la langue de la personne (profils.langue, français par défaut), pour les quatre rappels : veille, lendemain,
-// une heure avant et départ de demain. Les rôles « vouchers.seul » (écran thaï) n'en reçoivent pas.
+// une heure avant et départ de demain. Les rôles « vouchers.seul » (écran du voucher seul) n'en reçoivent pas.
 const TEXTES = {
   fr: {
     service: ["service", "services"], demain: "demain", sansHeure: "sans heure de pickup", sansLieu: "sans lieu de pickup", toutVa: "Chaque pickup a une heure et un lieu.",
@@ -64,6 +64,11 @@ const TEXTES = {
   },
 };
 const textes = (langue) => TEXTES[langue] || TEXTES.fr;
+// La langue des textes d'un compte (lot L16), la même règle pour tout compte, membre ou partenaire : profils.langue quand les textes existent
+// dans cette langue ; l'anglais pour une langue choisie sans textes (le thaï d'un membre : comme son interface) ; la première langue des
+// textes pour un compte sans langue (le français des membres, comme avant).
+export const LANGUES_RAPPELS = Object.keys(TEXTES);
+export const langueDesTextes = (langue, disponibles = LANGUES_RAPPELS) => (disponibles.includes(langue) ? langue : langue && disponibles.includes("en") ? "en" : disponibles[0]);
 const remplir = (texte, vars) => texte.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
 const pluriel = (n, [un, plusieurs]) => `${n} ${n > 1 ? plusieurs : un}`;
 

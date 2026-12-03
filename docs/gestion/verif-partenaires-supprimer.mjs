@@ -5,6 +5,7 @@
 //   cp <repo>/docs/gestion/verif-partenaires-supprimer.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-partenaires-supprimer.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { TOUTES_PERMISSIONS } = await import(SRC + "defauts.mjs");
@@ -29,15 +30,16 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
 // 18 et suivantes, 100 et plus compris (R371-12 : la 146 complète le catalogue des droits WhatsApp).
-const migs = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|[12]\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migs.filter((n) => parseInt(n.split("-")[1]) <= 33)) await db.exec(fs.readFileSync(W + f, "utf8"));
+const migs = migrationsDuDepot();
+const M33 = "migration-33-partenaires-supprimer.sql";
+for (const f of [...autour(migs, M33).avant, M33]) await db.exec(fs.readFileSync(W + f, "utf8"));
 // Deux fois : la migration se rejoue sans erreur ni doublon. Puis les migrations suivantes (34 à 39), comme en production.
 await db.exec(fs.readFileSync(W + "migration-33-partenaires-supprimer.sql", "utf8"));
-for (const f of migs.filter((n) => parseInt(n.split("-")[1]) > 33)) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of autour(migs, M33).apres) await db.exec(fs.readFileSync(W + f, "utf8"));
 
 const essaie = async (userId, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role;"); }
 };

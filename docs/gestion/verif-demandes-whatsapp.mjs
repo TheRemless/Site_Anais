@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-demandes-whatsapp.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
 ok(migrations.indexOf("migration-72-demandes-whatsapp.sql") > migrations.indexOf("migration-70-whatsapp-nom.sql"), "la migration 72 passe après la 70, sur une base vide");
 
@@ -196,17 +197,18 @@ r = await relier(u.nani, qMiaTaxi, dMiaTaxi);
 ok(motif(r) === "relie", "la demande Taxi de Mia se relie au dossier Taxi de sa fiche partagée");
 
 console.log("== Le numéro ==");
-// Sonde A : une conversation d'hôtel reliée au dossier de l'invité X ne donne pas son numéro au dossier (la réception réserve pour Y).
+// Sonde A (l'hôtel est typé « partenaire » : « hotel » et « chauffeur » n'existent plus depuis la migration 110, demande de Jérémy du
+// 22.11.2026) : une conversation d'hôtel reliée au dossier de l'invité X ne donne pas son numéro au dossier (la réception réserve pour Y).
 const wHotel = await ranger("+6675111222");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1, type_contact = 'hotel' where id = $2", [ent.secret, wHotel]);
+exige(await essaie(u.nani, "update whatsapp_conversations set entite_id = $1, type_contact = 'partenaire' where id = $2", [ent.secret, wHotel]), "ligne 202 : u.nani, \"update whatsapp_conversations set entite_id = $1, type_contact = 'partenaire' where id", true);
 const cX = await client("secret", "InviteX", "+33 6 00 00 00 01");
 const dX = await dossier("secret", cX);
-await essaie(u.nani, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3", [cX, dX, wHotel]);
+exige(await essaie(u.nani, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3", [cX, dX, wHotel]), "ligne 205 : u.nani, \"update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3\",", true);
 ok((await conv(wHotel)).dossier_id === dX, "sonde A : la conversation de l'hôtel est reliée au dossier de l'invité X");
 const qHotel = await demande("secret", "+6675111222");
 r = await relier(u.nani, qHotel, dX);
 ok(motif(r) === "numero" && (await etatDemande(qHotel)).statut === "nouvelle", "sonde A : la demande de l'hôtel (pour l'invité Y) n'est pas reliée au dossier de X");
-await essaie(u.nani, "update whatsapp_conversations set type_contact = null, reponses = 'jamais' where id = $1", [wHotel]);
+exige(await essaie(u.nani, "update whatsapp_conversations set type_contact = null, reponses = 'jamais' where id = $1", [wHotel]), "ligne 210 : u.nani, \"update whatsapp_conversations set type_contact = null, reponses = 'jamais' where ", true);
 r = await relier(u.nani, qHotel, dX);
 ok(motif(r) === "numero", "un contact personnel relié au dossier ne donne pas son numéro non plus");
 const qAutre = await demande("secret", "+12025550199");
@@ -283,7 +285,7 @@ ok(motif(r) === "relie" && c.entite_id === ent.secret && c.client_id === cLucia 
 ok(c.entite_source === "client", "sonde E : rangée pour le client d'une demande acceptée, la source est « client » (pas « manuel »)");
 const main = await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2 returning entite_source", [ent.taxi, wLucia]);
 ok(main.ok && main.rows[0].entite_source === "manuel", "… un rangement à la main par Nani reste « manuel »");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1, client_id = $2, dossier_id = $3 where id = $4", [ent.secret, cLucia, dLucia, wLucia]);
+exige(await essaie(u.nani, "update whatsapp_conversations set entite_id = $1, client_id = $2, dossier_id = $3 where id = $4", [ent.secret, cLucia, dLucia, wLucia]), "ligne 287 : u.nani, \"update whatsapp_conversations set entite_id = $1, client_id = $2, dossier_id = $3", true);
 ok(r.rows[0].r.conversation && r.rows[0].r.conversation.id === wLucia && !("resume" in r.rows[0].r.conversation), "… la fonction rend seulement la liaison");
 r = await relierWa(u.nani, qLucia);
 ok(motif(r) === "deja_fait" && r.rows[0].r.relie === true, "rejouée, rien ne change (déjà fait)");
@@ -293,8 +295,8 @@ const cTom = await client("taxi", "Tom", "+44 7700 900311");
 const dTom1 = await dossier("taxi", cTom);
 const dTom2 = await dossier("taxi", cTom);
 const wTom = await ranger("+447700900311", "Tom");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, wTom]);
-await essaie(u.nani, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3", [cTom, dTom1, wTom]);
+exige(await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, wTom]), "ligne 297 : u.nani, \"update whatsapp_conversations set entite_id = $1 where id = $2\", [ent.taxi, wTom]", true);
+exige(await essaie(u.nani, "update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3", [cTom, dTom1, wTom]), "ligne 298 : u.nani, \"update whatsapp_conversations set client_id = $1, dossier_id = $2 where id = $3\",", true);
 const avantTom = await conv(wTom);
 ok(avantTom.entite_id === ent.taxi && avantTom.client_id === cTom && avantTom.dossier_id === dTom1, "Nani a relié la conversation de Tom à son premier dossier Taxi");
 const qTom = await demande("taxi", "+447700900311");
@@ -304,8 +306,8 @@ ok(motif(r) === "deja_relie" && JSON.stringify(await conv(wTom)) === JSON.string
 const cAutreTom = await client("taxi", "Thomas", "+44 7700 900311");
 const dAutreTom = await dossier("taxi", cAutreTom);
 const wClient = await ranger("+447700900312", "Client seul");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, wClient]);
-await essaie(u.nani, "update whatsapp_conversations set client_id = $1 where id = $2", [cTom, wClient]);
+exige(await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, wClient]), "ligne 308 : u.nani, \"update whatsapp_conversations set entite_id = $1 where id = $2\", [ent.taxi, wClie", true);
+exige(await essaie(u.nani, "update whatsapp_conversations set client_id = $1 where id = $2", [cTom, wClient]), "ligne 309 : u.nani, \"update whatsapp_conversations set client_id = $1 where id = $2\", [cTom, wClient]", true);
 const cClient = await client("taxi", "Autre", "+44 7700 900312");
 const dClient = await dossier("taxi", cClient);
 const qClient = await demande("taxi", "+447700900312");
@@ -317,7 +319,7 @@ ok(!!dAutreTom, "(dossier d'une autre fiche au même numéro créé pour la suit
 
 console.log("== Contact personnel et autres contacts ==");
 const wSomchai = await ranger("+447700900844", "Driver Somchai");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1, reponses = 'jamais' where id = $2", [ent.taxi, wSomchai]);
+exige(await essaie(u.nani, "update whatsapp_conversations set entite_id = $1, reponses = 'jamais' where id = $2", [ent.taxi, wSomchai]), "ligne 321 : u.nani, \"update whatsapp_conversations set entite_id = $1, reponses = 'jamais' where id = ", true);
 const cSomchai = await client("taxi", "Somchai", "+44 7700 900844");
 const dSomchai = await dossier("taxi", cSomchai);
 const qSomchai = await demande("taxi", "+447700900844");
@@ -326,17 +328,17 @@ r = await relierWa(u.nani, qSomchai);
 c = await conv(wSomchai);
 ok(motif(r) === "personnel" && c.client_id === null && c.dossier_id === null, "un contact personnel n'est pas relié");
 const wChauffeur = await ranger("+447700900845", "Chauffeur");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1, type_contact = 'chauffeur' where id = $2", [ent.taxi, wChauffeur]);
+exige(await essaie(u.nani, "update whatsapp_conversations set entite_id = $1, type_contact = 'partenaire' where id = $2", [ent.taxi, wChauffeur]), "ligne 330 : u.nani, \"update whatsapp_conversations set entite_id = $1, type_contact = 'partenaire' wher", true);
 const qChauffeur = await demande("taxi", "+447700900845");
 const dChauffeur = await dossier("taxi", await client("taxi", "Chauffeur", "+44 7700 900845"));
 await confirmerEcran(u.nani, qChauffeur, dChauffeur);
 r = await relierWa(u.nani, qChauffeur);
-ok(motif(r) === "autre_contact" && (await conv(wChauffeur)).dossier_id === null, "un chauffeur (contact typé autre que client) non plus");
+ok(motif(r) === "autre_contact" && (await conv(wChauffeur)).dossier_id === null, "un chauffeur (typé « partenaire » depuis la migration 110, autre que client) non plus");
 // Sonde G : une conversation reliée à une fiche partenaire, sans type, n'est pas le client non plus.
 const pG = (await un("insert into partenaires (entite_id, nom) values ($1, 'Hotel G') returning id", [ent.taxi])).id;
 const wG = await ranger("+447700900846", "Hotel G");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, wG]);
-await essaie(u.nani, "update whatsapp_conversations set partenaire_id = $1 where id = $2", [pG, wG]);
+exige(await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, wG]), "ligne 339 : u.nani, \"update whatsapp_conversations set entite_id = $1 where id = $2\", [ent.taxi, wG]", true);
+exige(await essaie(u.nani, "update whatsapp_conversations set partenaire_id = $1 where id = $2", [pG, wG]), "ligne 340 : u.nani, \"update whatsapp_conversations set partenaire_id = $1 where id = $2\", [pG, wG]", true);
 ok((await un("select partenaire_id, type_contact from whatsapp_conversations where id = $1", [wG])).partenaire_id === pG, "sonde G : conversation reliée à la fiche d'un hôtel, sans type");
 const dG = await dossier("taxi", await client("taxi", "Gg", null));
 await db.query("update whatsapp_conversations set dossier_id = $1 where id = $2", [dG, wG]);
@@ -349,7 +351,7 @@ r = await relierWa(u.nani, qG);
 ok(motif(r) === "autre_contact", "sonde G : ni la conversation à une demande acceptée");
 // Une conversation rangée chez Taxi n'est jamais reliée à un dossier Secret.
 const wSven = await ranger("+447700900733", "Sven");
-await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, wSven]);
+exige(await essaie(u.nani, "update whatsapp_conversations set entite_id = $1 where id = $2", [ent.taxi, wSven]), "ligne 353 : u.nani, \"update whatsapp_conversations set entite_id = $1 where id = $2\", [ent.taxi, wSven", true);
 const dSven = await dossier("secret", await client("secret", "Sven", "+44 7700 900733"));
 const qSven = await demande("secret", "+447700900733");
 await confirmerEcran(u.nani, qSven, dSven);
@@ -422,6 +424,7 @@ if (ent.ztp) {
 console.log("== Rejeu et retour ==");
 const photo = async () => JSON.stringify([(await db.query("select * from demandes_site order by id")).rows, (await db.query("select * from whatsapp_conversations order by id")).rows]);
 const p1 = await photo();
+horsEtatFinal("retour arrière et rejeu de la migration 72", 8);
 await db.exec(lire("migration-72-demandes-whatsapp.sql"));
 await db.exec(lire("migration-72-demandes-whatsapp.sql"));
 ok((await photo()) === p1, "la migration 72 se rejoue (deux fois) sans toucher aux données");

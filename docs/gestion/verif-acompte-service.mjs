@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-acompte-service.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-128-frais-parc-libelle.sql"), "la migration 131 passe après la 128, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
@@ -40,7 +41,7 @@ async function essaie(userId, sql, params = []) {
 }
 async function anonyme(sql) {
   await db.exec("set role anon; select set_config('request.jwt.claim.sub', '', false);");
-  try { const r = await db.query(sql); return { ok: true, rows: r.rows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
+  try { const r = await db.query(sql); return { ok: true, rows: r.rows, n: r.affectedRows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
 }
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -186,6 +187,7 @@ const ligneDe = async (id) => (await brown()).find((x) => x.id === id);
   rs = await resumeDe(dos);
   ok(Number(part(rs, aller).verse) === 1200 && Number(rs.a_rembourser) === 0, "dossier rétabli : les parts reviennent");
 }
+horsEtatFinal("retour arrière et rejeu de la migration 131", 3);
 {
   // Trop-perçu sans service sur place : visible tout de suite après la migration (requête de recalcul ciblée).
   const cl = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Trop', 'Percu') returning id", [ent.taxi])).id;

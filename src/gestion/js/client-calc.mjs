@@ -1,7 +1,7 @@
 // Fiche client : ce qui se vérifie sans écran (testé avec node --test).
 import { normaliserTelephone, nettoyerTelephone } from "./partenaires-calc.mjs";
 import { tr } from "./i18n.mjs";
-import { separerNom } from "./demande-calc.mjs";
+import { separerNom } from "./demande-base.mjs";
 import { separerChambreLigne } from "./operations-calc.mjs";
 
 // Chambre de la fiche client (Secret) : rangée en fin de première ligne de l'adresse (« Baiyok Hotel, Room 6 »), comme à la création d'un dossier,

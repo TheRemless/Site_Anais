@@ -5,6 +5,7 @@ import { PRODUITS_SITE } from "./site-produits.mjs";
 import { PRODUITS_CARNET, CHEMIN_CARNET, ORIGINES_CARNET, SORTIES_KOH_LANTA, EXTRAS_DU_SITE, guideDeSortie, extrasDuGuide } from "./carnet-produits.mjs";
 import { agesDuMessage, ajusterAgesCarnet, sortieParId, resoudreSortie, nomsDeOption, cleTexte, extrasEnElements } from "./carnet-ages.mjs";
 import { N_ } from "./i18n.mjs";
+import { aTraiter, numeroAffiche } from "./demarrage-calc.mjs";
 
 export const STATUTS_DEMANDE = { nouvelle: N_("À traiter"), confirmee: N_("Confirmée"), refusee: N_("Refusée"), classee: N_("Classée") };
 export const MOTIFS_REFUS = { complet: N_("Complet ce jour-là"), mer: N_("Mer trop agitée"), indisponible: N_("Pas possible ce jour-là"), autre: N_("Sans motif") };
@@ -268,13 +269,7 @@ export function lienWhatsAppClient(d, texte = "") {
   if (!numero) return "";
   return `https://wa.me/${numero.slice(1)}${texte ? `?text=${encodeURIComponent(texte)}` : ""}`;
 }
-// Les groupes de chiffres changent d'un pays à l'autre (« +33 6 39 98 00 02 », « +44 7700 900123 ») : on ne montre à part que l'indicatif,
-// plutôt que de couper faux.
-export function numeroAffiche(e164) {
-  const m = /^\+(1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|\d{3})(\d+)$/.exec(e164 || "");
-  if (!m) return e164 || "";
-  return `+${m[1]} ${m[2]}`;
-}
+export { numeroAffiche };
 
 // Réponse de confirmation (avec les changements s'il y en a), en anglais, pour la conversation WhatsApp du client :
 // « Écrire sur WhatsApp » l'ouvre avec ce texte quand la demande a un numéro, sinon on la copie et la référence aide à retrouver la conversation.
@@ -411,7 +406,7 @@ export function champsCarnet(d) {
 }
 
 // ---- Liste et chiffres -----------------------------------------------------------------------------------------------
-export const aTraiter = (demandes) => demandes.filter((d) => d.statut === "nouvelle");
+export { aTraiter };
 // Plus récentes d'abord ; les demandes à traiter avant les autres.
 export const trierDemandes = (demandes) => [...demandes].sort((a, b) => (b.statut === "nouvelle") - (a.statut === "nouvelle") || String(b.created_at).localeCompare(String(a.created_at)));
 

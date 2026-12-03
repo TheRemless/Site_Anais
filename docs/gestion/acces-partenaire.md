@@ -53,6 +53,8 @@ begin
   update profils set organisation_id = (select organisation_id from entites where id = '00000000-0000-4000-8000-000000000003')
   where user_id = v_user and organisation_id is null;
   insert into partenaires_acces (user_id, partenaire_id) values (v_user, v_fiche);
+  -- Sa langue (lot L16, migration 237) : le thaï. Mettre 'en' ou 'fr' pour un chauffeur qui lit l'anglais ou le français.
+  update profils set langue = 'th' where user_id = v_user;
 end
 $$;
 
@@ -63,11 +65,11 @@ from partenaires_acces a join profils pr on pr.user_id = a.user_id join partenai
 
 La base refuse l'accès si le compte est déjà membre d'une entreprise, administrateur, hors de l'organisation, ou si le partenaire n'est pas dans une entreprise en mode taxi. Elle refuse aussi, ensuite, de donner un rôle à ce compte.
 
-3. Sur le téléphone de Mr. Brown : ouvrir gestion.zwaldtravelplanner.com, se connecter avec l'e-mail et le mot de passe, puis **Partager > Sur l'écran d'accueil** (iPhone) ou **Ajouter à l'écran d'accueil** (Android). L'écran s'ouvre directement en thaï.
+3. Sur le téléphone de Mr. Brown : ouvrir gestion.zwaldtravelplanner.com, se connecter avec l'e-mail et le mot de passe, puis **Partager > Sur l'écran d'accueil** (iPhone) ou **Ajouter à l'écran d'accueil** (Android). L'écran s'ouvre dans la langue de son compte : en thaï avec le réglage de l'étape 2 (un compte sans langue lit aussi le thaï).
 
 ## Notifications sur son téléphone (migration 123)
 
-Trois notifications, en thaï (en anglais si son compte est réglé en « en »), sur les seules courses de son écran (même règle en base : `partenaire_courses_de`, appelée par `partenaire_courses()` et par la fonction d'envoi) :
+Trois notifications, dans la langue de son compte (thaï, anglais ou français ; thaï sans langue), sur les seules courses de son écran (même règle en base : `partenaire_courses_de`, appelée par `partenaire_courses()` et par la fonction d'envoi) :
 
 | Quand | Ce qu'elle dit | Ce qu'elle ne dit jamais |
 |---|---|---|
@@ -81,19 +83,19 @@ Chaque notification est marquée envoyée **avant** l'envoi, dans la même trans
 
 ### Sa langue
 
-Les notifications suivent la langue de son compte, `profils.langue`. Son écran reste en thaï. Un compte a pu passer à « en » par un appui sur « English » à la connexion : **avant** de déployer `rappels`, lire la valeur,
+Depuis la migration 237 (lot L16), son écran **et** ses notifications suivent la langue de son compte, `profils.langue` : « th » (thaï), « en » (anglais) ou « fr » (français). La 237 a mis en « th » tous les comptes de `partenaires_acces` qui existaient. Un nouveau compte reçoit « th » à sa création (étape 2 ci-dessus) ; pour le changer ensuite :
+
+```sql
+update profils set langue = 'th' where email = 'EMAIL_DU_CHAUFFEUR';
+```
+
+Lire la langue des comptes partenaires :
 
 ```sql
 select p.email, p.langue from profils p join partenaires_acces a on a.user_id = p.user_id;
 ```
 
-et, pour un chauffeur qui lit le thaï mais dont le compte dit « en » :
-
-```sql
-update profils set langue = 'fr' where email = 'EMAIL_DE_MR_BROWN';
-```
-
-Toute valeur autre que « en » donne le thaï.
+Un compte sans langue lit le thaï, à l'écran comme dans ses notifications, sauf s'il a choisi « Français » ou « English » sur l'écran de connexion. Le chauffeur ne change pas sa langue lui-même : son écran n'a pas de sélecteur.
 
 ### Mise en route (Jérémy)
 

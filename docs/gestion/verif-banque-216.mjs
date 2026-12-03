@@ -12,6 +12,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-216.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu, autour, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -33,8 +34,7 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const NUM = (n) => parseInt(n.split("-")[1]);
-// La 217 remplace banque_valider_ligne (plafonds, devise) : ce contrôle prouve la 216 seule, la 217 a le sien (verif-banque-217.mjs).
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17 && NUM(n) !== 217).sort((a, b) => NUM(a) - NUM(b));
+const migrations = migrationsDuDepot();
 const M216 = "migration-216-banque-natures.sql";
 const R216 = "retour-216-banque-natures.sql";
 ok(migrations.includes(M216), "la migration 216 est dans la liste");
@@ -42,9 +42,8 @@ ok(migrations.includes(M216), "la migration 216 est dans la liste");
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(M216));
-ok(true, "toutes les migrations passent, la 216 se rejoue");
+for (const f of avecRejeu(migrations, M216)) await db.exec(lire(f));
+ok(true, "toutes les migrations passent, la 216 se rejoue à sa place");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(userId, sql, params = []) {
@@ -77,6 +76,8 @@ const lecteur = await compte("lecteur@essai.local", Z);
 await membre(lecteur, SECRET, await role(SECRET, "Lecture", ["banque.voir"]));
 
 // ---- Compte, relevé, mouvements ----------------------------------------------------------------------------------------------------
+// La devise des entreprises d'essai, comme en production : celle du compte (THB).
+await db.query("insert into reglages (entite_id, valeur) select id, '{\"devise\": \"THB\"}' from entites where organisation_id = $1 on conflict (entite_id) do update set valeur = reglages.valeur || excluded.valeur", [Z]);
 const CPT = (await essaie(admin, "select banque_compte_enregistrer($1) id", [{ entite_id: SECRET, format: "krungthai", banque: "Banque Essai", libelle: "Courant", numero: "111-1-11111-1", devise: "THB", titulaire: "Société Essai" }])).rows[0].id;
 const IMP = (await un(`insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, fichier, empreinte, solde_debut, solde_fin, entrees, montant_entrees, sorties, montant_sorties, importe_par)
   values ($1, $2, $3, '2026-11', 'xls', 'essai.xls', repeat('a', 64), 1000, 1000, 0, 0, 0, 0, $4) returning id`, [Z, SECRET, CPT, admin])).id;
@@ -106,6 +107,8 @@ ok(r.ok, `remboursement reçu d'un partenaire, relié au service, sans plafond $
 ok((await un("select cible_entite_id from banque_rapprochements where mouvement_id = $1 and statut = 'valide'", [REM])).cible_entite_id === AUTRE, "l'entreprise du service est posée");
 
 // ---- Cas réel : commission notée reçue à 200, en réalité 225 (plafond inchangé : relever le reçu) ---------------------------------------
+// Reçue, donc avec sa date, comme l'écran la note : c'est une commission soldée, dont le plafond est le reçu.
+ok((await db.query("update reservations_nets set commission_recue_le = '2026-11-20' where id = $1 and commission_recue = 200", [NET])).affectedRows === 1, "(préparation) la commission de 200 est notée reçue, à sa date");
 r = await essaie(comptable, "select banque_classer($1, $2)", [E1, [{ cible: "commission", cible_id: NET, montant: 200 }]]);
 ok(r.ok, `200 sur la commission ${r.err || ""}`);
 r = await essaie(comptable, "select banque_classer($1, $2)", [E2, [{ cible: "commission", cible_id: NET, montant: 25 }]]);
@@ -136,7 +139,8 @@ ok(r.ok && r2.ok, `virement reçu par erreur puis renvoyé : « erreur » dans l
 // ---- Remboursement fait à un client : plafond, autre organisation -------------------------------------------------------------------
 const PREM = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2026-11-20', -250, 'virement') returning id", [AUTRE, dos])).id;
 r = await essaie(comptable, "select banque_classer($1, $2)", [RCL, [{ cible: "rembourse_client", cible_id: PREM, montant: 300 }]]);
-ok(!r.ok && /tout son montant/.test(r.err), "un remboursement client ne dépasse pas le remboursement noté (250)");
+// Migration 217, point 4 : le message dit ce qui se passe quand rien n'est encore rapproché de la fiche.
+ok(!r.ok && /Ce montant dépasse celui de la fiche/.test(r.err), `un remboursement client ne dépasse pas le remboursement noté (250) ${r.err || ""}`);
 r = await essaie(comptable, "select banque_classer($1, $2)", [RCL, [{ cible: "rembourse_client", cible_id: PREM, montant: 250 }, { cible: "autre", montant: 50 }]]);
 ok(r.ok, `remboursement client de 250 + 50 autre ${r.err || ""}`);
 const PPOS = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2026-11-20', 300, 'virement') returning id", [AUTRE, dos])).id;
@@ -159,6 +163,9 @@ ok((await err(admin)).libelle.includes("Client Essai"), "l'administratrice lit l
 ok((await err(lecteur)).libelle === "", "« banque.voir » seul ne lit pas le libellé tapé d'une nature sans fiche de la 216");
 
 // ---- Retour -------------------------------------------------------------------------------------------------------------------------
+// Règle des retours (exploitation.md) : ceux des migrations suivantes d'abord, dans l'ordre inverse.
+horsEtatFinal("retours des migrations suivantes puis de la 216, avec son refus", 5);
+for (const f of retoursApres(migrations, M216)) await db.exec(lire(f));
 let refus = null;
 try { await db.exec(lire(R216)); } catch (e) { refus = e.message; await db.exec("rollback"); }
 ok(refus && /7 rapprochement/.test(refus), `le retour est refusé tant que des natures nouvelles existent (${refus})`);
@@ -176,6 +183,7 @@ try { await db.query("insert into banque_rapprochements (organisation_id, entite
 ok(!!ancien, "après le retour, « retrait » est refusé par la contrainte d'avant");
 await db.exec(lire(M216));
 await db.exec(lire(M216));
+for (const f of autour(migrations, M216).apres) await db.exec(lire(f));
 const E5 = await mv(40);
 r = await essaie(comptable, "select banque_classer($1, $2)", [E5, [{ cible: "erreur", montant: 40 }]]);
 ok(r.ok, `216 rejouée deux fois après le retour : les natures nouvelles reviennent ${r.err || ""}`);

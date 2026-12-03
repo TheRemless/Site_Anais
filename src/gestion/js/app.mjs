@@ -4,13 +4,12 @@ import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer } from "./ui.mjs";
 import { libelleStatut, formatMontant, formatDate, aujourdhui } from "./calc.mjs";
 import { sousTitreDossier, listeClientsPlateforme } from "./views/commun.mjs";
-import { tableauDeBord } from "./views/dashboard.mjs";
 import { mesTaches } from "./views/taches.mjs";
 import { retirerALaDeconnexion } from "./rappels.mjs";
-import { aTraiter } from "./demandes-site-calc.mjs";
+import { aTraiter } from "./demarrage-calc.mjs";
 import { ecranDeLecture, TABLES_EN_DIRECT, momentDeRecharger, nouvellesDemandes } from "./direct-calc.mjs";
 import { suivreSaisies, champsModifies, curseurDansUnChamp, nouvelEcran, ecranTouche } from "./saisie.mjs";
-import { tr, N_, pluriel, LANGUES, langueActive } from "./i18n.mjs";
+import { tr, N_, pluriel, LANGUES, LANGUES_PERSONNE, langueActive, langueChoisie, enThai } from "./i18n.mjs";
 import { boiteDefile, finDefilement } from "./tableaux-calc.mjs";
 import { reglagesFid } from "./fiduciaire-calc.mjs";
 import { agentActif, quand } from "./agent-calc.mjs";
@@ -33,8 +32,16 @@ const entitesPastille = () => {
   return marqueUnifiee(active) ? entitesAccessibles().filter((x) => x.id === etat.entiteId || (marqueUnifiee(x) && x.organisation_id === active.organisation_id)).map((x) => x.id) : [etat.entiteId];
 };
 
-// Chaque écran se charge à sa première visite : le premier affichage n'attend que l'accueil.
-const vers = (charge, nom) => async (...args) => (await charge())[nom](...args);
+// Chaque écran se charge à sa première visite.
+const vers = (charge, nom) => Object.assign(async (...args) => (await charge())[nom](...args), { charge });
+// L'accueil aussi (02.12.2026) : il pèse près de la moitié du code de l'ouverture, et les données peuvent partir sans lui. Son code arrive pendant
+// la lecture de la base. Le module gardé évite une image de retard quand on y revient.
+let accueil = null;
+// Il arrivait avant avec le code du départ : une coupure au mauvais moment ne doit pas laisser l'ouverture sans lui. Un second essai après une seconde ;
+// s'il échoue aussi (un navigateur peut garder l'échec d'un import), la page se recharge d'elle-même ou le propose (rechargerSiFichierDisparu, afficher).
+const importerAccueil = () => import("./views/dashboard.mjs");
+const chargerAccueil = () => importerAccueil().catch(() => new Promise((f) => setTimeout(f, 1000)).then(importerAccueil)).then((m) => (accueil = m));
+if (/^#?\/?$/.test(location.hash)) chargerAccueil().catch(() => {});
 const ROUTES = [
   [/^#\/reservations(?:\?.*)?$/, "reservations", vers(() => import("./views/reservations.mjs"), "vueReservations")],
   [/^#\/reservation\/([\w-]+)(?:\?.*)?$/, "reservation", vers(() => import("./views/reservation-rappel.mjs"), "vueReservation")],
@@ -56,7 +63,7 @@ const ROUTES = [
   [/^#\/tarifs(?:\?.*)?$/, "tarifs", vers(() => import("./views/tarifs.mjs"), "vueTarifs")],
   [/^#\/trajets(?:\?.*)?$/, "trajets", vers(() => import("./views/trajets.mjs"), "vueTrajets")],
   [/^#\/regles$/, "regles", vers(() => import("./views/regles.mjs"), "vueRegles")],
-  [/^#?\/?$/, "tableau", tableauDeBord],
+  [/^#?\/?$/, "tableau", Object.assign(() => (accueil ? accueil.tableauDeBord() : chargerAccueil().then((m) => m.tableauDeBord())), { charge: chargerAccueil })],
   [/^#\/dossiers(?:\?.*)?$/, "dossiers", vers(() => import("./views/dossiers.mjs"), "listeDossiers")],
   [/^#\/dossiers\/nouveau(?:\?.*)?$/, "dossiers", vers(() => import("./views/dossiers.mjs"), "nouveauDossier")],
   [/^#\/dossier\/([\w-]+)(?:\?.*)?$/, "dossiers", vers(() => import("./views/dossier.mjs"), "ficheDossier")],
@@ -79,26 +86,88 @@ const ROUTES = [
   [/^#\/champs$/, "champs", vers(() => import("./views/champs.mjs"), "vueChamps")],
 ];
 
+// Le code d'un écran pas encore ouvert demande un aller-retour ou plus : au-delà de 150 ms, l'écran passe par un squelette d'au moins 400 ms. Deux
+// avances (02.12.2026), sans rien afficher ni lire dans la base, jamais en mode économie de données ni hors connexion :
+//   1. un lien touché ou survolé charge l'écran qu'il ouvre ;
+//   2. dès l'accueil affiché, les écrans ouverts chaque jour arrivent l'un après l'autre, une fois par
+//      version publiée. Leurs fichiers sont d'abord téléchargés dans le cache, et l'écran n'est importé que s'ils y sont tous : un navigateur peut garder
+//      l'échec d'un import, et une coupure pendant cette avance empêcherait ensuite l'écran de s'ouvrir. La liste est posée dans la page par le build
+//      (regrouper-gestion.cjs) ; sans elle (sources, prévisualisation), il ne se passe rien.
+const lignePermet = () => navigator.onLine !== false && !(navigator.connection && navigator.connection.saveData);
+for (const type of ["pointerdown", "pointerover"]) document.addEventListener(type, (e) => {
+  if (type === "pointerover" && e.pointerType !== "mouse") return;
+  const a = e.target && e.target.closest && e.target.closest('a[href^="#/"]');
+  if (!a || !lignePermet()) return;
+  const route = ROUTES.find(([re]) => re.test(a.getAttribute("href")));
+  if (route && route[2].charge) route[2].charge().catch(() => {});
+}, { capture: true, passive: true });
+let ouvertures = 0;
+function avancerEcransDesOnglets() {
+  if (!lignePermet() || !etat.session || !etat.db || ecranVoucherSeul()) return;
+  let fichiers = {};
+  try {
+    fichiers = JSON.parse(document.querySelector('meta[name="gestion-ecrans"]').content);
+  } catch {
+    return;
+  }
+  // Les plus légers et les plus ouverts d'abord : la liste des dossiers (14 Ko), la fiche, puis les onglets du téléphone dans leur ordre.
+  const ADRESSES = { tableau: "#/", agent: "#/agent", dossier: "#/dossier/x" };
+  const suite = [...new Set(["dossiers", "dossier", "reservations", "clients", ...ongletsMobiles()])].filter((cle) => fichiers[cle]);
+  const lus = new Set();
+  // Télécharger ne coûte rien au processeur : dès l'accueil affiché, quatre fichiers à la fois. Lire le code, si : seulement quand la page est au repos.
+  const repos = () => new Promise((f) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 5000 }) : setTimeout(f, 300)));
+  const libre = async () => {
+    // Un écran demandé passe devant : rien d'autre ne part pendant qu'il s'ouvre.
+    while (ouvertures) await new Promise((f) => setTimeout(f, 200));
+    return document.visibilityState === "visible" && lignePermet();
+  };
+  const suivant = async () => {
+    for (const cle of suite) {
+      const manquants = fichiers[cle].filter((f) => !lus.has(f));
+      while (manquants.length) {
+        if (!(await libre())) return;
+        // Une panne ou un fichier disparu (nouvelle version en ligne) arrête l'avance.
+        const lot = manquants.splice(0, 4);
+        const reponses = await Promise.all(lot.map((f) => fetch(f).then(async (r) => (await r.blob(), r.ok))));
+        if (!reponses.every(Boolean)) return;
+        lot.forEach((f) => lus.add(f));
+      }
+      await repos();
+      if (!(await libre())) return;
+      const route = ROUTES.find(([re]) => re.test(ADRESSES[cle] || `#/${cle}`));
+      await route[2].charge();
+    }
+  };
+  suivant().catch(() => {});
+}
+
 const racine = document.getElementById("app");
 let derniereVue = null;
 
 // Choix de la langue de l'interface : français ou anglais, retenu pour le compte (voir choisirLangue).
+// Une personne connectée choisit aussi le thaï (lot L16, R421-05) ; l'écran de connexion et l'essai gardent le français et l'anglais.
+// Le bouton coché suit la langue choisie (thaï compris), pas la langue des textes.
 function selecteurLangue(apres) {
+  const langues = etat.session && etat.moi ? LANGUES_PERSONNE : LANGUES;
   return h(
     "div",
     { class: "langues", role: "group", "aria-label": "Langue / Language" },
-    LANGUES.map((l) =>
+    langues.map((l) =>
       h(
         "button",
         {
           type: "button",
           lang: l.code,
           class: "langue",
-          "aria-pressed": l.code === langueActive() ? "true" : "false",
+          "aria-pressed": l.code === langueChoisie() ? "true" : "false",
           onclick: async () => {
-            if (l.code === langueActive()) return;
+            if (l.code === langueChoisie()) return;
             if (apres) apres();
-            await choisirLangue(l.code);
+            try {
+              await choisirLangue(l.code);
+            } catch (err) {
+              toast(err.message, true);
+            }
             afficher();
           },
         },
@@ -548,6 +617,8 @@ function ouvrirNouveau() {
 // Assistante de Taxi (droit « vouchers.seul ») : un bandeau avec le logo, le choix d'entreprise (elle garde Secret tel quel) et la
 // déconnexion, puis l'écran « Nouveau voucher ». Ni menu, ni onglets, ni recherche, ni bouton « + ».
 function coqueSimple() {
+  // Lot L16 : la langue suit le compte (profils.langue), plus le droit. Thaï pour une personne en « th », langue de l'interface sinon.
+  const th = enThai();
   return h(
     "div",
     { class: "coque-simple" },
@@ -556,14 +627,14 @@ function coqueSimple() {
       { class: "barre-simple" },
       logoCoque("barre-logo"),
       selecteurEntite("simple"),
-      // Mon compte (mot de passe, appareils), dans la langue de l'interface de la personne : l'outil n'a pas d'interface en thaï.
+      // Mon compte (mot de passe, appareils, langue), dans la langue de l'interface : en anglais pour une personne en thaï (pas de textes thaïs).
       h("button", { class: "bouton-icone secondaire", type: "button", onclick: () => ouvrirMonCompte(), "aria-label": tr("Mon compte"), title: tr("Mon compte") }, icone("clients", 18)),
-      etat.store.mode === "supabase" ? h("button", { class: "secondaire petit", type: "button", lang: "th", onclick: deconnecter }, icone("deconnexion", 18), "ออกจากระบบ") : null
+      etat.store.mode === "supabase" ? h("button", { class: "secondaire petit", type: "button", lang: th ? "th" : langueActive(), onclick: deconnecter }, icone("deconnexion", 18), th ? "ออกจากระบบ" : tr("Se déconnecter")) : null
     ),
     // Les factures pour la fiduciaire sont aussi son travail (Jérémy, 12.11.2026) : deux onglets, le voucher et les factures.
     // Pas d'onglet dans une entreprise qui n'émet pas de factures pour la fiduciaire (Taxi, 17.11.2026).
     peut("fiduciaire.preparer") && reglagesFid(etat.db.reglages).actif
-      ? h("nav", { class: "onglets-simple", lang: "th", "aria-label": "เมนู" }, h("a", { href: "#/", "data-ecran": "voucher" }, "วอยเชอร์"), h("a", { href: "#/fiduciaire", "data-ecran": "fiduciaire" }, "ใบแจ้งหนี้"))
+      ? h("nav", { class: "onglets-simple", lang: th ? "th" : langueActive(), "aria-label": th ? "เมนู" : tr("Écrans") }, h("a", { href: "#/", "data-ecran": "voucher" }, th ? "วอยเชอร์" : tr("Voucher")), h("a", { href: "#/fiduciaire", "data-ecran": "fiduciaire" }, th ? "ใบแจ้งหนี้" : tr("Factures")))
       : null,
     h("div", { class: "contenu-simple" }, etat.store.mode === "demo" ? bandeauDemo() : null, h("main", { id: "principal", tabindex: "-1" }))
   );
@@ -611,7 +682,7 @@ async function afficherVoucherSeul() {
   // Chaque affichage repart de l'entreprise Taxi (logo VIP Taxi Lanta par défaut, 18.11.2026) : un voucher en cours sous le logo de Secret
   // marque l'écran occupé, la relecture automatique ne le redessine pas.
   if (etat.voucherDepuis) travaillerPourVoucher(etat.voucherDepuis);
-  const cle = `simple|${etat.entiteId}|${etat.session.id}`;
+  const cle = `simple|${etat.entiteId}|${etat.session.id}|${langueChoisie()}`;
   const existante = racine.querySelector(".coque-simple");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coqueSimple());
@@ -1061,7 +1132,7 @@ async function afficher() {
   // La décision d'ouvrir un écran lit ce menu (decisionEcran) : la case « Onglet Assistant » et les droits du rôle (même nom, droits
   // changés) en font aussi partie (relecture R403-05).
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueActive()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueChoisie()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());
@@ -1104,6 +1175,7 @@ async function afficher() {
   const { delai, min } = lireDureesSquelette();
   let montreA = null;
   const attente = hash !== derniereVue ? setTimeout(() => moi === rendu && (principal.replaceChildren(squelette(4)), (montreA = performance.now())), delai) : null;
+  ouvertures++;
   try {
     noeud = await vue(...hash.match(re).slice(1));
     // Une navigation plus récente a pris le relais pendant le chargement : on abandonne celle-ci.
@@ -1112,8 +1184,9 @@ async function afficher() {
     if (moi !== rendu) return;
     console.error(err);
     if (rechargerSiFichierDisparu(err && err.message)) return;
-    noeud = h("div", { class: "vide" }, h("h1", null, tr("Cet écran n'a pas pu s'afficher")), h("p", null, err.message), h("a", { href: "#/" }, tr("Retour à l'accueil")));
+    noeud = h("div", { class: "vide" }, h("h1", null, tr("Cet écran n'a pas pu s'afficher")), h("p", null, err.message), FICHIER_DISPARU.test(String(err.message || "")) ? h("p", null, h("button", { class: "principal", type: "button", onclick: () => location.reload() }, tr("Recharger"))) : null, h("a", { href: "#/" }, tr("Retour à l'accueil")));
   } finally {
+    ouvertures--;
     clearTimeout(attente);
   }
   const reste = resteSquelette({ montreA, maintenant: performance.now(), min });
@@ -1658,6 +1731,14 @@ init()
   .then(afficher)
   // Repère de mesure : le premier écran est affiché et utilisable (temps d'ouverture, voir docs/gestion/mise-en-route.md).
   .then(() => performance.mark && performance.mark("gestion-pret"))
+  .then(() => {
+    // L'avance ne doit jamais pouvoir empêcher la suite du démarrage.
+    try {
+      avancerEcransDesOnglets();
+    } catch (err) {
+      console.warn(err);
+    }
+  })
   // Le service worker (rappels, page hors connexion, fichiers regroupés gardés) s'installe pour tout le monde, après le premier écran.
   // Avant le 19.11.2026, seulement en activant les rappels : les autres rechargeaient tout à chaque ouverture.
   .then(() => { if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js", { scope: "./" }).catch(() => {}); })

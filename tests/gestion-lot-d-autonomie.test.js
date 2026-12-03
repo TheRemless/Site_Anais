@@ -118,7 +118,9 @@ test("fonction invitation : la demande est contrôlée avant tout", async () => 
   assert.equal(lireDemande({ action: "inviter", email: "pas-une-adresse", retour: `${ORIGINE}/` }, o).erreur, "email_invalide");
   assert.equal(lireDemande({ action: "inviter", email: "a@b.ch", retour: "https://pirate.example/" }, o).erreur, "retour_refuse");
   assert.equal(lireDemande({ action: "inviter", email: "a@b.ch", retour: `${ORIGINE}/`, acces: [{ entite_id: U(1), role_id: U(2) }, { entite_id: U(1), role_id: U(3) }] }, o).erreur, "acces_invalide");
-  assert.equal(lireDemande({ action: "inviter", email: "a@b.ch", langue: "th", retour: `${ORIGINE}/` }, o).langue, null);
+  // Lot L16 (migration 237) : le thaï est une langue de personne ; une langue inconnue reste refusée (null), une organisation n'est jamais en thaï.
+  assert.equal(lireDemande({ action: "inviter", email: "a@b.ch", langue: "th", retour: `${ORIGINE}/` }, o).langue, "th");
+  assert.equal(lireDemande({ action: "inviter", email: "a@b.ch", langue: "de", retour: `${ORIGINE}/` }, o).langue, null);
   assert.equal(lireDemande({ action: "supprimer", user_id: "x" }, o).erreur, "personne_invalide");
   assert.deepEqual(lireDemande({ action: "supprimer", user_id: U(4) }, o), { ok: true, action: "supprimer", userId: U(4) });
   assert.equal(lireDemande({ action: "lien_mot_de_passe", user_id: U(4), retour: `${ORIGINE}/` }, o).action, "lien_mot_de_passe");
@@ -224,7 +226,7 @@ test("n° 74 : « Texte devant le numéro » remplace « Début de la référenc
 test("n° 3 et 38 : l'onglet Compte quitte Réglages, la garde de sortie est posée", () => {
   const src = source("views/reglages.mjs");
   assert.doesNotMatch(src, /\["compte", tr\("Compte"\)\]/);
-  assert.match(src, /etat\.garde = garde/);
+  assert.match(src, /poserGarde\(garde\)/);
   assert.match(source("app.mjs"), /async function peutQuitter\(\)/);
 });
 

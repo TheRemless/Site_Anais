@@ -6,7 +6,7 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, appliquerLignes, reglagesDe } from "../etat.mjs";
+import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, appliquerLignes, reglagesDe, poserGarde } from "../etat.mjs";
 import { NATURES, naturesDuSens, NOM_CIBLE, ETATS_JUSTIF, justificatif, comptesJustif, parJour } from "../banque-justif.mjs";
 import { MOTIFS_CORRECTION, luCorrection } from "../encaisser-calc.mjs";
 import { planCorrection, versement } from "../banque-correction.mjs";
@@ -129,8 +129,7 @@ export async function vueBanque() {
   garde.message = N_("Une explication commencée n'est pas enregistrée. Quitter sans enregistrer ?");
   // L'adresse tenue à jour par l'écran (mois, compte) : recliquer « Banque » dans le menu demande aussi, et « Rester » garde le mois affiché.
   garde.adresse = () => adresseBanque(ecran);
-  etat.garde = garde;
-  window.addEventListener("beforeunload", (e) => etat.garde === garde && garde() && e.preventDefault());
+  poserGarde(garde);
 
   racine.append(squelette(5));
   try {

@@ -10,7 +10,7 @@ import { variablesMessage } from "../operations-calc.mjs";
 import { telWhatsApp } from "../partenaires-calc.mjs";
 import { ouvrirMessage } from "./messages.mjs";
 import { lienDossier } from "./commun.mjs";
-import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
+import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { tr } from "../i18n.mjs";
 
 const netDe = (r) => etat.db.reservations_nets.find((n) => n.reservation_id === r.id) || null;

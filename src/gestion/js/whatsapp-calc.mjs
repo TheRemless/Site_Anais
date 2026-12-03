@@ -3,7 +3,7 @@
 // la réponse préparée par l'agent, puis à ouvrir la conversation dans WhatsApp. L'envoi depuis Gestion existe mais reste secondaire.
 // Logique pure, testée par tests/gestion-whatsapp-boite.test.js.
 import { N_ } from "./i18n.mjs";
-import { numeroAffiche } from "./demandes-site-calc.mjs";
+import { numeroAffiche } from "./demarrage-calc.mjs";
 import { nomContact, nomSaisi } from "./agent-whatsapp-lecture.mjs";
 import { montantsDuTexte, bloquantsReponse, CONTROLE_IMPOSSIBLE } from "./agent-calc.mjs";
 

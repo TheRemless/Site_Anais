@@ -33,7 +33,7 @@ export async function refDefinitive(ref, propose, regl = reglages()) {
 // ce qui concerne SON service (dates, heures et lieux différents dans un même dossier). Sans lui, `reservation` vaut pour toutes.
 // `statut` : le statut de départ de la réservation (une course Taxi saisie à la main naît « confirme »), sinon celui de la création.
 // `details` : les champs du voucher saisis à la création (chambre, type de tour, remarques…, voir champs-voucher.mjs), posés tels quels s'ils sont remplis.
-// `silencieux` : pas de message de réussite (l'écran « Nouveau voucher », en thaï, dit lui-même ce qui s'est passé).
+// `silencieux` : pas de message de réussite (l'écran « Nouveau voucher » dit lui-même ce qui s'est passé).
 // `personnes` : { adultes, enfants } du dossier (Nouveau dossier de Secret) : les services sans ligne enfant ou sans personnes les reprennent.
 export async function creerDossierExcursions({ client, lignes: brutes, notes = "", ref, reservation = {}, parService = null, silencieux = false, personnes = null }) {
   const regl = reglages();

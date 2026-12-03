@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-notifications.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -26,7 +27,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes("migration-147-whatsapp-notifications.sql"), "la migration 147 passe avec les autres, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 await db.exec(lire("migration-147-whatsapp-notifications.sql"));
@@ -86,10 +87,11 @@ const restent = (await un("select count(*)::int n from notifications_evenements 
 ok(vieux === 0 && restent === avantPurge - 2, "la purge efface les événements de plus de 30 jours, traités ou non, et garde les récents");
 ok((await un("select count(*)::int n from notifications_evenements where organisation_id = $1", [AUTRE])).n === 1, "jamais ceux d'une autre organisation");
 // Le corps repris est celui de la migration 64, plus la seule ligne de la purge.
-const corps = (f) => { const t = lire(f); const i = t.indexOf("create or replace function purger_whatsapp(org uuid)"); return t.slice(i, t.indexOf("$$;", i)); };
+const corps = (f) => { const t = lire(f); const i = t.indexOf("create or replace function purger_whatsapp(org uuid)"); const fin = t.indexOf("$$;", i); return t.slice(i, fin); };
 const sans = corps("migration-147-whatsapp-notifications.sql").split("\n").filter((l) => !/notifications_evenements|R371-06/.test(l)).join("\n");
 ok(sans === corps("migration-64-whatsapp-fiabilite.sql"), "purger_whatsapp de la 147 = celle de la 64 plus la purge des événements");
 ok(corps("retour-147-whatsapp-notifications.sql") === corps("migration-64-whatsapp-fiabilite.sql"), "le retour remet purger_whatsapp de la 64");
+horsEtatFinal("retour arrière et rejeu de la migration 147", 3);
 await db.exec(lire("retour-147-whatsapp-notifications.sql"));
 let apresRetour = null;
 try { await db.query("select * from purger_whatsapp($1)", [ORG]); } catch (x) { apresRetour = x.message; }

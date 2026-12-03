@@ -12,6 +12,9 @@ const FRAIS_OUI = ["Frais d'entrée du parc", "Frais d’entrée du parc nationa
 // Les trois derniers sont des frais nommés autrement : seule la famille « frais » de leur prestation les reconnaît (revue du 24.11.2026).
 const FRAIS_NON = ["Private taxi: Hotel Test → Mu Ko Lanta National Park", "Ko Lanta National Park", "National park tour", "Fill-Feel @ Long Beach Resort → Nang Thong Bay Resort", "4 Islands", "Mangrove tour + fishing park", "Private taxi: Hotel → Tiger Cave Temple (entrance fee not included)", "Private taxi: Hotel → Emerald Pool (park fees paid on site)", "Temple tour incl. entrance fee", "Private taxi with entrance fees", "Tiger Cave tour + entrance fee", "Transfer -> National park fees office", "Private taxi to Emerald Pool and entrance fee", "Taxi Hotel - Tiger Cave Temple, entrance fee", "Koh Rok park fee", "Koh Rok and Koh Ha, park fees", "Koh Rok et Koh Ha, frais de parc"];
 import * as ecran from "../src/gestion/js/courses-partenaire-calc.mjs";
+// Lot L16 : l'écran du chauffeur suit la langue du compte ; ces tests lisent le thaï, celui des comptes de Zwald (migration 237).
+import { forcerLangue } from "../src/gestion/js/i18n.mjs";
+forcerLangue("th");
 
 const SOURCE = fs.readFileSync(new URL("../supabase/functions/rappels/partenaire.js", import.meta.url), "utf8");
 const INDEX = fs.readFileSync(new URL("../supabase/functions/rappels/index.ts", import.meta.url), "utf8");

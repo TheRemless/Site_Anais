@@ -4,6 +4,7 @@
 //   cp <repo>/docs/gestion/{verif-securite.mjs,schema-v1-reference.sql} . && GESTION_SQL=<repo>/docs/gestion/ node verif-securite.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,6 +31,8 @@ async function base(fichiers) {
   for (const f of fichiers) await db.exec(lire(f));
   return db;
 }
+// Toutes les migrations du dépôt jouées sur schema.sql (17 et suivantes, chargeur partagé), dans l'ordre : l'état réel de la base.
+const MIGRATIONS = migrationsDuDepot().map((f) => W + f);
 const accorder = (db) => db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 async function essaie(db, userId, sql) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId}', false);`);
@@ -40,20 +43,25 @@ async function essaie(db, userId, sql) {
 const compte = async (db, userId, sql) => { const r = await essaie(db, userId, sql); return r.ok ? r.rows.length : -1; };
 
 console.log("== Installation neuve ==");
-const db = await base([W + "schema.sql", W + "donnees-ztp-depart.sql"]);
+const db = await base([W + "schema.sql", W + "donnees-ztp-depart.sql", ...MIGRATIONS]);
 await accorder(db);
 const E = Object.fromEntries((await db.query("select slug, id from entites")).rows.map((r) => [r.slug, r.id]));
 const roleId = async (ent, nom) => (await db.query("select id from roles where entite_id = $1 and nom = $2", [E[ent], nom])).rows[0].id;
 const u = {};
 for (const k of ["admin", "assistante", "comptable", "stagiaire", "chauffeur"]) u[k] = (await db.query("insert into auth.users (email) values ($1) returning id", [k + "@test"])).rows[0].id;
+// « Le tout premier compte créé ne devient plus administrateur automatiquement » (en-tête de la migration 42) : l'administratrice générale
+// l'est ici explicitement, comme l'éditeur le fait à la création d'une organisation.
+exige({ ok: (await db.query("update profils set super_admin = true where user_id = $1", [u.admin])).affectedRows === 1 }, "administratrice générale");
 ok((await db.query("select count(*)::int n from roles")).rows[0].n === 9, "trois rôles de départ par entreprise");
 // Langue de l'interface : chacun règle la sienne, sans pouvoir toucher au reste du profil ni à celui des autres.
-await essaie(db, u.assistante, "select definir_ma_langue('en')");
+exige(await essaie(db, u.assistante, "select definir_ma_langue('en')"), "ligne 51 : db, u.assistante, \"select definir_ma_langue('en')\"");
 const langueDe = async (k) => (await db.query("select langue from profils where user_id = $1", [u[k]])).rows[0].langue;
 ok((await langueDe("assistante")) === "en", "une personne enregistre sa propre langue");
-await essaie(db, u.assistante, "select definir_ma_langue('th')");
+exige(await essaie(db, u.assistante, "select definir_ma_langue('th')"), "ligne 54 : db, u.assistante, \"select definir_ma_langue('th')\"");
 ok((await langueDe("assistante")) === "en", "une langue inconnue est ignorée");
-ok((await langueDe("comptable")) === null && (await langueDe("admin")) === null, "la langue des autres n'est pas touchée");
+// Depuis la migration 42, un compte reçoit à sa création la langue de son organisation (creer_profil) : celle des autres reste celle-là.
+const langueOrg = (await db.query("select o.langue from organisations o join profils p on p.organisation_id = o.id where p.user_id = $1", [u.comptable])).rows[0]?.langue;
+ok(!!langueOrg && (await langueDe("comptable")) === langueOrg && (await langueDe("admin")) === langueOrg, `la langue des autres n'est pas touchée (${langueOrg}, celle de l'organisation depuis la migration 42)`);
 const modif = await essaie(db, u.assistante, `update profils set langue = 'fr' where user_id = '${u.assistante}'`);
 ok(!modif.ok || modif.n === 0, "la table des profils reste fermée à la modification directe");
 ok(!(await essaie(db, u.assistante, "select definir_ma_langue('fr')")).err && (await langueDe("assistante")) === "fr", "la fonction change la langue sans passer par la table");
@@ -120,13 +128,13 @@ ok((await compte(db, u.assistante, "select 1 from journal")) === 0, "un éditeur
 const j = await essaie(db, u.admin, "select table_name, action, libelle from journal where user_id is not null order by id");
 ok(j.ok && j.rows.some((r) => r.table_name === "dossiers" && r.action === "insert" && r.libelle === "S-1"), "le journal note la création du dossier S-1");
 ok(j.rows.some((r) => r.table_name === "paiements" && r.action === "delete"), "le journal note la suppression d'un paiement");
-await essaie(db, u.assistante, `update clients set notes = 'une note' where entite_id = '${E.secret}' and nom = 'Nouveau'`);
+exige(await essaie(db, u.assistante, `update clients set notes = 'une note' where entite_id = '${E.secret}' and nom = 'Nouveau'`), "ligne 123 : db, u.assistante, `update clients set notes = 'une note' where entite_id = '${E.secret}' a", true);
 const m = await essaie(db, u.admin, "select details from journal where table_name = 'clients' and action = 'update' order by id desc limit 1");
 ok(m.rows[0] && m.rows[0].details.notes && m.rows[0].details.notes.apres === "une note", "la modification note l'ancien et le nouveau contenu");
 await db.exec(`update reglages set valeur = valeur || '{"x":1}' where entite_id = '${E.ztp}'`);
 const r = await essaie(db, u.admin, "select details from journal where table_name = 'reglages' order by id desc limit 1");
 ok(r.rows[0] && JSON.stringify(r.rows[0].details) === "{}", "le journal ne recopie pas le contenu des réglages (IBAN)");
-await essaie(db, u.assistante, `update clients set notes = 'une note' where entite_id = '${E.secret}' and nom = 'Nouveau'`);
+exige(await essaie(db, u.assistante, `update clients set notes = 'une note' where entite_id = '${E.secret}' and nom = 'Nouveau'`), "ligne 129 : db, u.assistante, `update clients set notes = 'une note' where entite_id = '${E.secret}' a", true);
 ok((await essaie(db, u.admin, "select 1 from journal where table_name = 'clients' and action = 'update'")).rows.length === 1, "une modification sans changement n'est pas journalisée");
 ok((await essaie(db, u.admin, "delete from journal")).n === 0 || (await db.query("select count(*)::int n from journal")).rows[0].n > 0, "personne ne peut vider le journal");
 
@@ -192,7 +200,10 @@ ok((await compte(db, u.stagiaire, "select 1 from reservations")) === 0, "un rôl
 ok((await essaie(db, u.chauffeur, "select 1 from reservations")).rows.length === 0, "un compte sans accès à Secret ne voit rien");
 ok((await essaie(db, u.assistante, `update reservations set statut = 'confirme' where id = '${resa.id}'`)).n === 1, "l'éditeur confirme la réservation");
 ok((await db.query("select count(*)::int n from journal where table_name = 'reservations'")).rows[0].n >= 2, "le journal note les réservations");
-ok((await db.query("select count(*)::int n from journal where table_name = 'reservations_nets'")).rows[0].n === 0, "mais jamais leurs nets");
+// Migration 37 (audit n° 78) : les nets passent par le journal, lisibles seulement avec « journal.voir » et « partenaires.nets ».
+// Exactement l'écriture de nets réussie plus haut (l'administratrice, net prévu 1600) ; celle refusée à l'éditeur ne laisse rien (R420-06).
+const lignesNets = (await db.query("select action, user_id, details->'net_prevu'->>'apres' net from journal where table_name = 'reservations_nets' order by id")).rows;
+ok(lignesNets.length === 1 && lignesNets[0].action === "insert" && lignesNets[0].user_id === u.admin && Number(lignesNets[0].net) === 1600, `et leurs nets aussi depuis la migration 37 : une ligne, l'insertion de l'administratrice (lecture réservée : verif-journal-nets.mjs) ${JSON.stringify(lignesNets)}`);
 
 console.log("Administratrice");
 ok((await compte(db, u.admin, "select 1 from clients")) >= 5, "voit les clients de toutes les entreprises");
@@ -209,11 +220,12 @@ ok(refuse, "le visiteur anonyme est refusé");
 
 console.log("Argent : numéros, remboursements, facturé");
 // Base neuve à part : les contrôles ci-dessus changent les rôles et comptent des lignes, on ne les mélange pas avec ceux-ci.
-const dbA = await base([W + "schema.sql", W + "donnees-ztp-depart.sql"]);
+const dbA = await base([W + "schema.sql", W + "donnees-ztp-depart.sql", ...MIGRATIONS]);
 await accorder(dbA);
 const EA = Object.fromEntries((await dbA.query("select slug, id from entites")).rows.map((r) => [r.slug, r.id]));
 const uA = {};
 for (const k of ["admin", "editeur", "sans_droit", "externe"]) uA[k] = (await dbA.query("insert into auth.users (email) values ($1) returning id", [k + "@test"])).rows[0].id;
+exige({ ok: (await dbA.query("update profils set super_admin = true where user_id = $1", [uA.admin])).affectedRows === 1 }, "administratrice générale (base Argent)");
 await dbA.exec(`insert into roles (entite_id, nom, portee, permissions) values ('${EA.secret}', 'Lecture seule', 'toute', array['clients.lire','dossiers.lire']);`);
 const membreA = (user, ent, role) => dbA.exec(`insert into membres values ('${uA[user]}', '${EA[ent]}', (select id from roles where entite_id = '${EA[ent]}' and nom = '${role}'))`);
 await membreA("editeur", "secret", "Éditeur"); await membreA("editeur", "taxi", "Éditeur"); await membreA("sans_droit", "secret", "Lecture seule");
@@ -252,9 +264,9 @@ console.log("Travail protégé : versions, historique, corbeille");
 const clientA = (await dbA.query(`select id from clients where entite_id = '${EA.secret}' limit 1`)).rows[0].id;
 const majC = async () => (await dbA.query("select updated_at::text u from clients where id = $1", [clientA])).rows[0].u;
 const v0 = await majC();
-await essaie(dbA, uA.editeur, `update clients set nom = 'Un' where id = '${clientA}'`);
+exige(await essaie(dbA, uA.editeur, `update clients set nom = 'Un' where id = '${clientA}'`), "ligne 255 : dbA, uA.editeur, `update clients set nom = 'Un' where id = '${clientA}'`", true);
 const v1 = await majC();
-await essaie(dbA, uA.editeur, `update clients set nom = 'Deux', updated_at = '2000-01-01' where id = '${clientA}'`);
+exige(await essaie(dbA, uA.editeur, `update clients set nom = 'Deux', updated_at = '2000-01-01' where id = '${clientA}'`), "ligne 257 : dbA, uA.editeur, `update clients set nom = 'Deux', updated_at = '2000-01-01' where id = '$", true);
 const v2 = await majC();
 ok(v1 > v0 && v2 > v1, "la base pose elle-même la version de la ligne à chaque modification");
 ok(v2.slice(0, 4) !== "2000", "une version envoyée par le navigateur est ignorée");
@@ -266,18 +278,18 @@ ok(bonneC.ok && bonneC.rows.length === 1, "une modification qui part de la derni
 const dossierA = (await dbA.query(`select id from dossiers where entite_id = '${EA.secret}' and ref = 'R-fact-a'`)).rows[0].id;
 const docA = (await dbA.query(`select id from documents where dossier_id = $1 order by created_at limit 1`, [dossierA])).rows[0].id;
 const nbVersions = async () => (await dbA.query("select count(*)::int n from documents_historique where document_id = $1 and action = 'update'", [docA])).rows[0].n;
-await essaie(dbA, uA.editeur, `update documents set contenu = '{"devise":"THB","lignes":[{"kind":"ligne","montant":111}]}' where id = '${docA}'`);
+exige(await essaie(dbA, uA.editeur, `update documents set contenu = '{"devise":"THB","lignes":[{"kind":"ligne","montant":111}]}' where id = '${docA}'`), "ligne 269 : dbA, uA.editeur, `update documents set contenu = '{\"devise\":\"THB\",\"lignes\":[{\"kind\":\"ligne", true);
 ok((await nbVersions()) === 1, "la première modification archive l'ancienne version du document");
-await essaie(dbA, uA.editeur, `update documents set contenu = '{"devise":"THB","lignes":[{"kind":"ligne","montant":222}]}' where id = '${docA}'`);
+exige(await essaie(dbA, uA.editeur, `update documents set contenu = '{"devise":"THB","lignes":[{"kind":"ligne","montant":222}]}' where id = '${docA}'`), "ligne 271 : dbA, uA.editeur, `update documents set contenu = '{\"devise\":\"THB\",\"lignes\":[{\"kind\":\"ligne", true);
 ok((await nbVersions()) === 1, "les modifications rapprochées (enregistrement automatique) ne multiplient pas les versions");
 await dbA.exec(`update documents_historique set archive_le = now() - interval '10 minutes' where document_id = '${docA}'`);
-await essaie(dbA, uA.editeur, `update documents set contenu = '{"devise":"THB","lignes":[{"kind":"ligne","montant":333}]}' where id = '${docA}'`);
+exige(await essaie(dbA, uA.editeur, `update documents set contenu = '{"devise":"THB","lignes":[{"kind":"ligne","montant":333}]}' where id = '${docA}'`), "ligne 274 : dbA, uA.editeur, `update documents set contenu = '{\"devise\":\"THB\",\"lignes\":[{\"kind\":\"ligne", true);
 ok((await nbVersions()) === 2, "dix minutes plus tard, une nouvelle version est archivée");
 const ancienne = (await dbA.query("select ligne->'contenu'->'lignes'->0->>'montant' m from documents_historique where document_id = $1 and action = 'update' order by archive_le desc, id desc limit 1", [docA])).rows[0].m;
 ok(ancienne === "222", "la version archivée est celle d'avant la modification");
 await dbA.exec(`insert into documents_historique (document_id, entite_id, dossier_id, action, ligne, archive_le) select '${docA}', '${EA.secret}', '${dossierA}', 'update', '{}', now() - (g || ' hours')::interval from generate_series(1, 40) g`);
 await dbA.exec(`update documents_historique set archive_le = now() - interval '10 minutes' where document_id = '${docA}' and archive_le > now() - interval '5 minutes'`);
-await essaie(dbA, uA.editeur, `update documents set contenu = '{"devise":"THB","lignes":[{"kind":"ligne","montant":444}]}' where id = '${docA}'`);
+exige(await essaie(dbA, uA.editeur, `update documents set contenu = '{"devise":"THB","lignes":[{"kind":"ligne","montant":444}]}' where id = '${docA}'`), "ligne 280 : dbA, uA.editeur, `update documents set contenu = '{\"devise\":\"THB\",\"lignes\":[{\"kind\":\"ligne", true);
 ok((await nbVersions()) <= 30, "l'historique garde 30 versions au plus par document");
 ok((await compte(dbA, uA.editeur, `select 1 from documents_historique where document_id = '${docA}'`)) > 0, "un éditeur lit l'historique des documents de son entreprise");
 ok((await compte(dbA, uA.sans_droit, "select 1 from documents_historique")) <= 0, "sans le droit sur les documents, pas d'historique");
@@ -406,6 +418,10 @@ ok((await v.query("select count(*)::int n from clients")).rows[0].n === 1 && (aw
 const droitsMig = await essaie(v, vass, "select 1 from reglages where false");
 ok(droitsMig.ok, "les règles de sécurité fonctionnent après migration");
 ok((await compte(v, vass, "select 1 from clients")) === 1, "l'ancien administrateur de Zwald voit les clients de Zwald");
+// Puis la base migrée reçoit à son tour toutes les migrations du dépôt (17 et suivantes), comme la base neuve plus haut.
+await v.exec("reset role; select set_config('request.jwt.claim.sub', '', false)");
+for (const f of MIGRATIONS) await v.exec(lire(f));
+ok(true, `base migrée : puis les migrations 17 à ${MIGRATIONS.length ? MIGRATIONS.at(-1).split("/").at(-1) : "?"}`);
 const cols = async (d) => (await d.query("select table_name||'.'||column_name||':'||data_type c from information_schema.columns where table_schema='public' order by 1")).rows.map((x) => x.c).join("\n");
 ok((await cols(db)) === (await cols(v)), "la base migrée a la même structure qu'une base neuve");
 const pol = async (d) => (await d.query("select tablename||'.'||policyname||':'||cmd||':'||coalesce(qual,'')||':'||coalesce(with_check,'') c from pg_policies where schemaname='public' order by 1")).rows.map((x) => x.c).join("\n");
