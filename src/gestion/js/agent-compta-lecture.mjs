@@ -200,7 +200,10 @@ function donneesDe(ctx, e, acces) {
       une("nets", async () => {
         if (!acces.netsVus) return () => null;
         // Comme l'écran du dû : ce que la banque a sorti, et les sorties qui attendent une réponse (migration 255).
-        const [par, sortis, enAttente] = await Promise.all([netsNotes(), ctx.compta.sortisBanque(e.id), ctx.compta.sortiesEnAttente(e.id)]);
+        // Une panne d'une de ces lectures rend le dû faux : elle est marquée, la réponse dit « pas vérifiable » (executerCompta).
+        const [par, sortis, enAttente] = await Promise.all([netsNotes(), ctx.compta.sortisBanque(e.id), ctx.compta.sortiesEnAttente(e.id)]).catch((err) => {
+          throw Object.assign(err, { lectureDuDu: true });
+        });
         const carte = sortisParNet(sortis);
         const attentes = enAttente ? attentesParNet(enAttente) : null;
         return (r) => netAvecBanque(par.get(r.id) || null, carte, attentes);
@@ -785,7 +788,8 @@ async function cloturePour(ctx, o, mois) {
   const [lus, parts, cachees, preparer, factures, releves, salaires, sortis] = await Promise.all([
     banque ? essayer(async () => Promise.all(lisibles.map(async (compte) => ({ compte, ...(await essayer(() => ctx.compta.banqueMois(compte.id, mois))) })))) : { valeur: [] },
     banque ? essayer(() => ctx.compta.partsFiches()) : { valeur: [] },
-    banque ? essayer(() => ctx.compta.devisesCachees()) : { valeur: [] },
+    // Sans droit Banque, rien n'est vérifiable (comme l'écran, R477-04).
+    banque ? essayer(() => ctx.compta.devisesCachees()) : { valeur: null },
     avec("fiduciaire").length ? essayer(() => ctx.compta.aPreparer()) : { valeur: [] },
     avec("fiduciaire").length ? essayer(async () => (await Promise.all(avec("fiduciaire").map((x) => ctx.compta.factures(x.id)))).flatMap((l) => l || [])) : { valeur: [] },
     parEntreprise(avec("releves"), async (id) => {
@@ -1267,7 +1271,13 @@ function etatDe(x) {
 export async function executerCompta(nom, entree, ctx) {
   if (!NOMS_OUTILS_COMPTA.includes(nom) || !peutLireCompta(ctx)) return { resultat: { erreur: "outil_non_permis" } };
   const f = { compta_dus: dus, compta_mois: pointDuMois, compta_a_boucler: aBoucler, compta_fiduciaire: fiduciaire, compta_detail: detail }[nom];
-  const r = await f(entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui });
+  let r;
+  try {
+    r = await f(entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui });
+  } catch (err) {
+    if (!err || !err.lectureDuDu) throw err;
+    return { resultat: { etat: "pas_verifiable", erreur: "lecture_du_du_en_panne", conseil: "Ce qui est dû n'a pas pu être lu en entier (les sorties de la banque) : aucun chiffre, dis que ce n'est pas vérifiable et ne conseille PAS de payer. Propose de réessayer." } };
+  }
   // Toute réponse dit son état (ETATS) : jamais un vide qui se lirait comme « rien ».
   const x = r.resultat;
   const resultat = x.etat ? x : { etat: etatDe(x), ...x };

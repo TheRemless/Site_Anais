@@ -710,11 +710,18 @@ test("RF-01, panne des sorties en banque : jamais un dû faux, la lecture échou
   const sb = (erreur) => ({ rpc: async () => ({ data: null, error: erreur }) });
   for (const f of ["sortisBanque", "sortiesEnAttente"]) await assert.rejects(creerSourceCompta({ sb: sb({ message: "délai dépassé" }), organisation: "ORG" })[f](SECRET), /délai dépassé/, f);
   assert.deepEqual(await creerSourceCompta({ sb: sb({ code: "PGRST202", message: "absente" }), organisation: "ORG" }).sortisBanque(SECRET), []);
-  const { w } = rose({ sortie: false });
-  w.source.sortisBanque = async () => { throw new Error("banque_nets_sortis : délai dépassé"); };
-  const r = await executer("compta_dus", { vue: "nets", mois: "", partenaire: "Rose", client: "", entreprise: "" }, ctxFonction(w), memoDepuis([]));
-  assert.equal(r.contenu.erreur, "outil_en_panne");
-  assert.doesNotMatch(JSON.stringify(r.contenu), /1400|6400/);
+  for (const f of ["sortisBanque", "sortiesEnAttente"]) {
+    const { w, passe } = rose({ sortie: false });
+    w.source[f] = async () => { throw new Error(`${f} : délai dépassé`); };
+    for (const [nom, entree] of [["compta_dus", { vue: "nets", partenaire: "Rose" }], ["compta_mois", { mois: "2026-11" }], ["compta_detail", { recherche: passe.d.ref }]]) {
+      const r = await outil(w, nom, entree);
+      assert.deepEqual([r.resultat.etat, r.resultat.erreur], ["pas_verifiable", "lecture_du_du_en_panne"], `${f}, ${nom}`);
+      assert.match(r.resultat.conseil, /ne conseille PAS de payer/);
+      assert.doesNotMatch(r.texte, /1400|6400/, `${f}, ${nom} : aucun chiffre`);
+    }
+    const r = await executer("compta_dus", { vue: "nets", mois: "", partenaire: "Rose", client: "", entreprise: "" }, ctxFonction(w), memoDepuis([]));
+    assert.equal(r.contenu.etat, "pas_verifiable");
+  }
 });
 
 test("RF-03 : un droit Banque absent là où il n'y a aucun compte ne ferme pas la réponse ; la base seule décide", async () => {

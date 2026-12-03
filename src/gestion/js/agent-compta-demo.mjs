@@ -267,6 +267,7 @@ export function phraseCompta(nom, r, question = "") {
   const pourNous = /qui nous doit|nous doivent|who owes us|owed to us/.test(plat(question));
   // Les conseils des résultats parlent au modèle : la démonstration a ses propres phrases.
   if (r.erreur === "partenaire_inconnu") return phraseDus(r);
+  if (r.erreur === "lecture_du_du_en_panne") return L("**Je ne peux pas le vérifier** : ce qui est dû n'a pas pu être lu en entier. Je ne conseille pas de payer, réessayez.", "**I cannot check this**: the amounts due could not be fully read. I would not pay yet, please try again.");
   if (r.erreur === "facture_inconnue") return L("Aucune facture de la fiduciaire visible ne porte ce numéro.", "No fiduciary invoice you can see has that number.");
   if (r.erreur) return r.erreur === "outil_non_permis" ? L("Je ne peux pas lire cela avec cet accès.", "I cannot read this with your access.") : L("Je ne trouve rien sous ce nom, ce mois ou cette référence. Pouvez-vous préciser ?", "I cannot find anything under that name, month or reference. Can you be more precise?");
   const ecrire = /cree|creer|ajoute|enregistre|rattache|create|add the|attach/.test(plat(question));

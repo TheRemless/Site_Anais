@@ -2688,7 +2688,7 @@ var recevoir = (f, centimes, date) => {
   return total2 < f.attendu ? { commission_recue: rond2(total2), commission_partielle_le: date, commission_recue_moyen: "virement" } : { commission_recue: rond2(total2), commission_recue_le: date, commission_recue_moyen: "virement", commission_partielle_le: null };
 };
 var valeursRattachement = (lot, m) => lot.flatMap((f) => {
-  if (!f.centimes) return [{ cle: f.cle, valeurs: recevoir(f, f.manque, m.date) }];
+  if (!f.centimes) return [{ cle: f.cle, valeurs: recevoir(f, (f.rattache || 0) + f.manque, m.date) }];
   if (f.moyen || f.cible === "net") return [];
   return [{ cle: f.cle, valeurs: f.cible === "paiement" ? { moyen: "virement" } : { commission_recue_moyen: "virement" } }];
 });
@@ -3257,7 +3257,9 @@ function donneesDe(ctx, e, acces) {
     // La ligne privée d'un service, complétée de ce que la banque a sorti pour elle, comme l'écran du dû.
     nets: () => une("nets", async () => {
       if (!acces.netsVus) return () => null;
-      const [par, sortis, enAttente] = await Promise.all([netsNotes(), ctx.compta.sortisBanque(e.id), ctx.compta.sortiesEnAttente(e.id)]);
+      const [par, sortis, enAttente] = await Promise.all([netsNotes(), ctx.compta.sortisBanque(e.id), ctx.compta.sortiesEnAttente(e.id)]).catch((err) => {
+        throw Object.assign(err, { lectureDuDu: true });
+      });
       const carte = sortisParNet(sortis);
       const attentes = enAttente ? attentesParNet(enAttente) : null;
       return (r) => netAvecBanque(par.get(r.id) || null, carte, attentes);
@@ -3795,7 +3797,8 @@ async function cloturePour(ctx, o, mois) {
   const [lus, parts, cachees, preparer, factures, releves, salaires, sortis] = await Promise.all([
     banque ? essayer(async () => Promise.all(lisibles.map(async (compte) => ({ compte, ...await essayer(() => ctx.compta.banqueMois(compte.id, mois)) })))) : { valeur: [] },
     banque ? essayer(() => ctx.compta.partsFiches()) : { valeur: [] },
-    banque ? essayer(() => ctx.compta.devisesCachees()) : { valeur: [] },
+    // Sans droit Banque, rien n'est vérifiable (comme l'écran, R477-04).
+    banque ? essayer(() => ctx.compta.devisesCachees()) : { valeur: null },
     avec("fiduciaire").length ? essayer(() => ctx.compta.aPreparer()) : { valeur: [] },
     avec("fiduciaire").length ? essayer(async () => (await Promise.all(avec("fiduciaire").map((x) => ctx.compta.factures(x.id)))).flatMap((l) => l || [])) : { valeur: [] },
     parEntreprise(avec("releves"), async (id) => {
@@ -4252,7 +4255,13 @@ function etatDe(x) {
 async function executerCompta(nom, entree, ctx) {
   if (!NOMS_OUTILS_COMPTA.includes(nom) || !peutLireCompta(ctx)) return { resultat: { erreur: "outil_non_permis" } };
   const f = { compta_dus: dus, compta_mois: pointDuMois, compta_a_boucler: aBoucler, compta_fiduciaire: fiduciaire, compta_detail: detail }[nom];
-  const r = await f(entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui });
+  let r;
+  try {
+    r = await f(entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui });
+  } catch (err) {
+    if (!err || !err.lectureDuDu) throw err;
+    return { resultat: { etat: "pas_verifiable", erreur: "lecture_du_du_en_panne", conseil: "Ce qui est dû n'a pas pu être lu en entier (les sorties de la banque) : aucun chiffre, dis que ce n'est pas vérifiable et ne conseille PAS de payer. Propose de réessayer." } };
+  }
   const x = r.resultat;
   const resultat = x.etat ? x : { etat: etatDe(x), ...x };
   return { resultat: borner(resultat) };

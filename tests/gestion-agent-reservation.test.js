@@ -23,6 +23,11 @@ test("chaque outil d'argent déclare d'avance ses droits ; un outil sans déclar
   for (const nom of NOMS_OUTILS_BANQUE) for (const c of ["banque.voir", "salaires.voir", "finances.voir", "partenaires.lire", "partenaires.nets", "dossiers.lire"]) assert.ok(DROITS_PAR_OUTIL[nom].includes(c), `${nom} : ${c}`);
 });
 
+test("chaque outil comptable déclare les droits des sorties en attente (nets_sorties_en_attente, migration 255)", () => {
+  // La fonction demande « partenaires.nets », « dossiers.lire » et la portée (voit_tout ou ses dossiers), notée par droitsAReserver.
+  for (const nom of NOMS_OUTILS_COMPTA) for (const c of ["partenaires.nets", "dossiers.lire"]) assert.ok(DROITS_PAR_OUTIL[nom].includes(c), `${nom} : ${c}`);
+});
+
 test("la liste : les droits déclarés que la personne tient, entreprise par entreprise, avec sa portée", () => {
   const l = droitsAReserver("banque_mouvements", entreprises);
   assert.ok(l.includes(`${E1}:salaires.voir`) && l.includes(`${E1}:voit_tout`) && !l.includes(`${E1}:portee`));
