@@ -182,7 +182,8 @@ export function creer() {
       data.banque_200 = true;
     }
     // Comptabilité : la clôture d'un mois de la démo va jusqu'aux relevés par partenaire, allumés chez l'entreprise d'excursions.
-    if (data.demo_comptabilite !== 1) {
+    const sansCompta = data.demo_comptabilite !== 1;
+    if (sansCompta) {
       for (const e of data.entites) {
         const r = data.reglages[e.id];
         if (e.organisation_id === ORG_DEMO && r && r.fonctionnement === "excursions" && (r.fiduciaire || {}).releves === undefined) r.fiduciaire = { ...(r.fiduciaire || {}), releves: true };
@@ -315,7 +316,7 @@ export function creer() {
         Object.assign(data, salairesDemo({ entiteId: entP.id, organisationId: entP.organisation_id || null, devise: r.devise, uid, aujourdhui: aujourdhui(), reglages: r }));
       }
     }
-    if (neuve || sansWhatsApp || sansNumero || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires) sauve();
+    if (neuve || sansWhatsApp || sansNumero || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires || sansCompta) sauve();
   };
   // Le partage réciproque Secret et Taxi (migration 63) : posé par la base pour l'organisation de Zwald seulement. La démonstration le pose à la
   // première carte mixte, comme une organisation qui l'a coché dans ses réglages ; l'outil le relit aussitôt.

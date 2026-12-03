@@ -7,9 +7,11 @@
 // La base renvoie tout ce que la personne a le droit de voir, toutes entreprises confondues : le tri se fait ici, sur l'entreprise ouverte.
 // Taxi n'émet pas de factures pour la fiduciaire (Jérémy, 17.11.2026) : chaque entreprise a un réglage « actif », réglable en bas de cet écran,
 // avec la date de départ, les préfixes des numéros, les titres et les mots du libellé (bloc réservé à qui a « gérer » et « réglages »).
-import { etat, peut, reglages, enregistrerReglages, entiteActive } from "../etat.mjs";
+import { etat } from "../etat.mjs";
 import { h, modal, toast, barreAction, confirmer, champ } from "../ui.mjs";
-import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
+import { aujourdhui, formatDate } from "../calc.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
+import { facturesAPreparer } from "../comptabilite-calc.mjs";
 import { filtrerFactures, reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
 import { TH, MANQUE, remplir } from "../fiduciaire-textes.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
@@ -33,7 +35,12 @@ const LIBELLES_REGLAGES = {
 
 const jjmmaaaa = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
 
-export async function vueFiduciaire() {
+// `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par l'écran Comptabilité, qui porte le titre, le mois et les onglets :
+// { mois (null : tout), nomMois, voir, seul(noeud) }. Les identifiants des champs portent alors l'entreprise : deux blocs peuvent être à l'écran.
+export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null } = {}) {
+  const { peut, reglages, enregistrerReglages, formatMontant } = cx;
+  const entiteActive = cx.entite;
+  const id_ = (x) => (integre ? `${x}-${cx.id}` : x);
   // L'écran simple (sans le droit « gérer ») suit les droits ; sa langue suit le compte (lot L16) : thaï pour une personne en « th »,
   // texte de l'interface sinon (le texte français passe déjà par tr). L'écran complet n'a pas de textes thaïs : anglais en « th ».
   const simple = !peut("fiduciaire.gerer");
@@ -42,12 +49,12 @@ export async function vueFiduciaire() {
   const date = (iso) => (simple ? jjmmaaaa(iso) : formatDate(iso));
   const titre = t("titre", tr("Factures pour la fiduciaire"));
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "fiduciaire", lang: thai ? "th" : undefined });
-  const etatEcran = { filtres: { mois: "", envoyee: simple ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: 12, nbEmises: 30, reglagesOuverts: false, m36: null, progres: "" };
+  const etatEcran = { filtres: { mois: "", envoyee: simple || (integre && integre.voir === "envoi") ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: 12, nbEmises: 30, reglagesOuverts: false, m36: null, progres: "" };
 
   async function charger() {
     const liste = await etat.store.fiduciaireListe();
     if (liste === null) return false;
-    const ici = (x) => x.entite_id === etat.entiteId;
+    const ici = (x) => x.entite_id === cx.id;
     etatEcran.liste = liste.filter(ici);
     etatEcran.preparer = (await etat.store.fiduciaireAPreparer()).filter(ici);
     // Les réglages de l'écran n'ont d'effet qu'avec la migration 36 (préfixes, titres, mots, émetteur, entreprise active).
@@ -149,7 +156,7 @@ export async function vueFiduciaire() {
   const plus = (total, montre, suite) => (total > montre ? h("p", { class: "fid-plus" }, h("button", { class: "secondaire", type: "button", onclick: suite }, t("voir_plus", tr("Voir la suite ({n})", { n: total - montre }), { n: total - montre }))) : null);
 
   const carteFacture = (f) => {
-    const coche = h("input", { type: "checkbox", id: `fid-${f.id}`, checked: etatEcran.choisies.has(f.id), onchange: (e) => { e.target.checked ? etatEcran.choisies.add(f.id) : etatEcran.choisies.delete(f.id); rendre(); } });
+    const coche = h("input", { type: "checkbox", id: `fid-${f.id}`, checked: etatEcran.choisies.has(f.id), onchange: (e) => { e.target.checked ? etatEcran.choisies.add(f.id) : etatEcran.choisies.delete(f.id); choisir(); } });
     return h(
       "article",
       { class: `fid-facture${f.type === "avoir" ? " avoir" : ""}` },
@@ -165,6 +172,16 @@ export async function vueFiduciaire() {
     );
   };
 
+  // La barre d'action est unique en bas de l'écran : choisir ici décoche ce qui l'était dans le bloc d'une autre entreprise.
+  const choisir = () => {
+    if (integre && etatEcran.choisies.size) integre.seul(racine);
+    rendre();
+  };
+  racine.decocher = () => {
+    if (!etatEcran.choisies.size) return;
+    etatEcran.choisies.clear();
+    rendre();
+  };
   const facturesChoisies = () => etatEcran.liste.filter((f) => etatEcran.choisies.has(f.id)).sort((a, b) => (a.numero < b.numero ? -1 : 1));
 
   // Un PDF par facture, nommé par son numéro, dans une archive. Rien ne sort si une facture échoue.
@@ -235,7 +252,7 @@ export async function vueFiduciaire() {
     const f = reglagesFid(r);
     const brut = (r.fiduciaire || {});
     const entreprise = (entiteActive() || {}).nom || "";
-    const id = (k) => `fid-reg-${k}`;
+    const id = (k) => id_(`fid-reg-${k}`);
     // Les champs sont gardés ici : l'écran n'est pas encore dans la page au premier affichage (pas de document.getElementById).
     const champs = {};
     const texte = (k, aide) => champ(LIBELLES_REGLAGES[k](), (champs[k] = h("input", { type: "text", id: id(k), value: typeof brut[k] === "string" ? brut[k] : "", placeholder: FID_DEFAUT[k], maxlength: k.startsWith("prefixe") ? 12 : 60, disabled: !etatEcran.m36 })), aide);
@@ -300,7 +317,8 @@ export async function vueFiduciaire() {
     const f = etatEcran.filtres;
     const visibles = filtrerFactures(etatEcran.liste, f);
     // Mook ne voit ni avoirs à émettre ni services à revoir : ce sont des décisions de responsable.
-    const aPreparer = etatEcran.preparer.filter((l) => (l.type === "facture" || !simple) && !(simple && l.a_revoir && !l.type));
+    const duMois = integre ? facturesAPreparer({ preparer: etatEcran.preparer, id: cx.id, mois: integre.mois }) : etatEcran.preparer;
+    const aPreparer = duMois.filter((l) => (l.type === "facture" || !simple) && !(simple && l.a_revoir && !l.type));
     const factures = aPreparer.filter((l) => l.type === "facture" && l.destinataire_nom && l.destinataire_adresse);
     const mois = [...new Set(etatEcran.liste.map((x) => String(x.date_facture).slice(0, 7)))].sort().reverse();
     const nomMois = (m) => { const [a, mm] = m.split("-"); return simple ? `${mm}/${a}` : `${formatDate(`${m}-01`).replace(/^\d+\s/, "")}`; };
@@ -308,29 +326,29 @@ export async function vueFiduciaire() {
     const actif = reglagesFid(reglages()).actif;
     // replaceChildren écrirait « null » : les blocs absents sont retirés.
     racine.replaceChildren(...[
-      h("div", { class: "entete" }, h("div", null, h("h1", null, titre), h("p", { class: "sous" }, thai ? TH.intro.th : tr("Une facture par service, adressée à l'entreprise prestataire, pour la seule part qui revient à l'agence : la commission reçue, ou la marge quand le client a payé chez nous. Jamais ce que le client a payé en tout.")))),
-      simple ? null : ongletsFiduciaire("factures"),
+      integre ? null : h("div", { class: "entete" }, h("div", null, h("h1", null, titre), h("p", { class: "sous" }, thai ? TH.intro.th : tr("Une facture par service, adressée à l'entreprise prestataire, pour la seule part qui revient à l'agence : la commission reçue, ou la marge quand le client a payé chez nous. Jamais ce que le client a payé en tout.")))),
+      simple || integre ? null : ongletsFiduciaire("factures"),
       actif ? null : h("p", { class: "avertissement fid-inactif" }, t("inactif", tr("{entreprise} n'émet pas de factures pour la fiduciaire. Ce qui a déjà été facturé reste ici et se corrige par un avoir.", { entreprise: (entiteActive() || {}).nom || "" }))),
       // Entreprise inactive sans rien à corriger : pas de bloc « À préparer », dont le texte d'aide laisserait croire que des factures viendront.
       !actif && !aPreparer.length ? null : h(
         "section",
-        { class: "fid-bloc", "aria-labelledby": "fid-titre-prep" },
-        h("div", { class: "fid-bloc-tete" }, h("h2", { id: "fid-titre-prep" }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; agir(async () => { let n = 0; try { for (const l of factures) { await etat.store.fiduciaireEmettre(l.reservation_id, null, "facture"); n++; } } catch (err) { throw new Error(n ? `${err.message} (${tr("{n} facture(s) créée(s) avant l'erreur", { n })})` : err.message); } return n; }, (n) => t("creees", tr("{n} facture(s) créée(s).", { n }), { n })); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
+        { class: "fid-bloc", "aria-labelledby": id_("fid-titre-prep") },
+        h("div", { class: "fid-bloc-tete" }, h("h2", { id: id_("fid-titre-prep") }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; agir(async () => { let n = 0; try { for (const l of factures) { await etat.store.fiduciaireEmettre(l.reservation_id, null, "facture"); n++; } } catch (err) { throw new Error(n ? `${err.message} (${tr("{n} facture(s) créée(s) avant l'erreur", { n })})` : err.message); } return n; }, (n) => t("creees", tr("{n} facture(s) créée(s).", { n }), { n })); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
         aPreparer.length ? [h("div", { class: "fid-liste" }, aPreparer.slice(0, etatEcran.nbPrep).map(carteAPreparer)), plus(aPreparer.length, etatEcran.nbPrep, () => { etatEcran.nbPrep += 24; rendre(); })] : vide(t("rien", tr("Rien à préparer pour le moment")), simple ? "" : tr("Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés."))
       ),
       h(
         "section",
-        { class: "fid-bloc", "aria-labelledby": "fid-titre-emises" },
-        h("div", { class: "fid-bloc-tete" }, h("h2", { id: "fid-titre-emises" }, t("emises", tr("Factures émises")))),
+        { class: "fid-bloc", "aria-labelledby": id_("fid-titre-emises") },
+        h("div", { class: "fid-bloc-tete" }, h("h2", { id: id_("fid-titre-emises") }, t("emises", tr("Factures émises")))),
         h(
           "div",
           { class: "fid-filtres" },
-          choix("fid-f-mois", t("mois", tr("Mois")), [["", t("tous_mois", tr("Tous les mois"))], ...mois.map((m) => [m, nomMois(m)])], f.mois, (v) => { f.mois = v; rendre(); }),
-          choix("fid-f-envoi", t("envoi", tr("Envoi")), [["", t("toutes", tr("Toutes"))], ["non", t("non_envoyees", tr("Pas encore envoyées"))], ["oui", t("envoyees", tr("Envoyées"))]], f.envoyee, (v) => { f.envoyee = v; rendre(); })
+          choix(id_("fid-f-mois"), t("mois", tr("Mois")), [["", t("tous_mois", tr("Tous les mois"))], ...mois.map((m) => [m, nomMois(m)])], f.mois, (v) => { f.mois = v; rendre(); }),
+          choix(id_("fid-f-envoi"), t("envoi", tr("Envoi")), [["", t("toutes", tr("Toutes"))], ["non", t("non_envoyees", tr("Pas encore envoyées"))], ["oui", t("envoyees", tr("Envoyées"))]], f.envoyee, (v) => { f.envoyee = v; rendre(); })
         ),
         visibles.length
           ? [
-              h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); rendre(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", tr("{n} facture(s) choisie(s)", { n: etatEcran.choisies.size }), { n: etatEcran.choisies.size })) : null),
+              h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); choisir(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", tr("{n} facture(s) choisie(s)", { n: etatEcran.choisies.size }), { n: etatEcran.choisies.size })) : null),
               h("div", { class: "fid-liste" }, visibles.slice(0, etatEcran.nbEmises).map(carteFacture)),
               plus(visibles.length, etatEcran.nbEmises, () => { etatEcran.nbEmises += 60; rendre(); }),
               !etatEcran.choisies.size ? null : barreAction(

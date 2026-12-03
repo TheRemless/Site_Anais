@@ -1,6 +1,7 @@
 // Écran Comptabilité : ce que la personne peut ouvrir, entreprise par entreprise. Mêmes règles que les écrans d'origine (droits, module,
 // réglage de l'entreprise). Logique pure, courte : le menu la lit à chaque affichage.
 import { moduleAllume, fonctionnementDe } from "./modules.mjs";
+import { estTaxi } from "./taxi-calc.mjs";
 import { reglagesFid } from "./fiduciaire-calc.mjs";
 import { relevesAllumes, peutVoirReleves } from "./releves-calc.mjs";
 
@@ -10,14 +11,13 @@ export const ONGLETS = ["banque", "fiduciaire", "releves", "encaisser", "du", "s
 export function ongletsDe({ permissions = [], reglages = {}, publieSite, options = [], voitTout = false }) {
   const peut = (c) => permissions.includes(c);
   const allume = (m) => moduleAllume(m, { reglages, publieSite, options });
-  const mode = fonctionnementDe(reglages);
   // Une entreprise qui n'émet pas de factures pour la fiduciaire (Taxi) n'a ni cet onglet ni les relevés.
   const fid = allume("fiduciaire") && reglagesFid(reglages).actif;
   const ouvert = {
     banque: peut("banque.voir") && allume("banque"),
     fiduciaire: fid && peut("fiduciaire.preparer"),
     releves: fid && relevesAllumes(reglages) && peutVoirReleves(peut, { voitTout, reglages }),
-    encaisser: (peut("finances.voir") && mode !== "taxi") || (peut("partenaires.nets") && mode !== "sur_mesure"),
+    encaisser: (peut("finances.voir") && !estTaxi(reglages)) || (peut("partenaires.nets") && fonctionnementDe(reglages) !== "sur_mesure"),
     du: peut("partenaires.nets") && allume("du"),
     salaires: peut("salaires.voir") && allume("salaires"),
   };

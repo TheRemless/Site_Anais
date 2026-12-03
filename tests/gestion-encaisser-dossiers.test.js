@@ -203,7 +203,7 @@ test("reçues ces derniers jours : réglées et versements partiels, avec moyen,
 test("l'écran : nets et commissions seulement avec le droit, encaissement seulement avec l'écriture, un seul envoi à la fois", () => {
   const vue = source("views/encaisser.mjs");
   assert.match(vue, /const voitCommissions = voitNets\(\) && modeExcursions\(\);/, "les commissions demandent le droit nets (et Secret ou Taxi, jamais ZTP)");
-  assert.match(vue, /voitCommissions \? sectionCommissions\(\{ rafraichir, ecrit \}\) : null/);
+  assert.match(vue, /voitCommissions \? sectionCommissions\(\{ rafraichir, ecrit, cx, compte: \(r\) => dans\(r\.date_service\), integre \}\) : null/);
   const s = source("views/encaisser-commissions.mjs");
   assert.match(s, /if \(!ecrit\) return h\("li"/, "sans le droit d'écrire, pas de case à cocher");
   assert.match(s, /ecrit \? barre : null/, "ni de barre « Encaisser la sélection »");
@@ -211,7 +211,8 @@ test("l'écran : nets et commissions seulement avec le droit, encaissement seule
   assert.match(s, /if \(envoiEnCours\) return;/, "un second envoi pendant le premier est ignoré");
   assert.match(s, /bouton\.disabled = true;/, "le bouton est bloqué pendant l'envoi");
   assert.match(s, /if \(n && n\.commission_recue_le\) continue;/, "un service réglé entre-temps n'est pas encaissé une seconde fois");
-  assert.match(s, /if \(etat\.entiteId !== entite\) \{/, "une feuille ouverte dans une entreprise n'écrit jamais dans une autre");
+  assert.match(s, /const perimee = \(\) => \(integre \? !cx\.accessible\(\) : etat\.entiteId !== cx\.id\);/);
+  assert.equal(s.match(/if \(perimee\(\)\) \{/g).length, 2, "une feuille ouverte dans une entreprise n'écrit jamais dans une autre");
   assert.match(s, /f\.reste !== b\.d\.reste \|\| f\.dejaRecu !== b\.d\.dejaRecu/, "un dossier qui a bougé depuis l'ouverture n'est pas encaissé sur des chiffres périmés");
   assert.match(s, /if \(ecrites\) faits\+\+;/, "un dossier dont rien n'a été écrit n'est pas annoncé encaissé");
   assert.match(s, /\{ ecartees, ajd \}/, "les dossiers annulés sont écartés");

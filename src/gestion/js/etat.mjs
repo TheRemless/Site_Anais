@@ -30,6 +30,7 @@ import { entreprisesDuNumero } from "./whatsapp-comptes-calc.mjs";
 
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "taches", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "demandes_site", "bandeaux_site"];
 const CLE_ENTITE = "gestion-zwald-entite";
+export const CLE_RETOUR_COMPTA = "gestion-compta-entite";
 
 // `documentsOuverts` : documents en cours d'édition. La synchronisation ne leur retire pas leur copie en mémoire, l'éditeur en a besoin.
 // `retour` : ce qu'a demandé le lien qui a ouvert l'outil (invitation, mot de passe oublié) ou son erreur (lien expiré), voir compte-calc.mjs.
@@ -331,7 +332,9 @@ export function changerEntite(id, { naviguer = true } = {}) {
   etat.entiteId = id;
   // Un changement d'entreprise choisi dans le bandeau quitte le voucher fait sous un autre logo.
   etat.voucherDepuis = null;
+  // L'aller-retour depuis la Comptabilité (app.mjs) ne survit pas à un changement d'entreprise choisi.
   try {
+    sessionStorage.removeItem(CLE_RETOUR_COMPTA);
     localStorage.setItem(CLE_ENTITE, id);
   } catch {
     // sans importance

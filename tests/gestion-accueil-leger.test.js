@@ -15,6 +15,7 @@ test("R438-03 : reservations.mjs prend messageRefus dans refus-paiement.mjs, qui
   assert.ok(!imports("views/reservations.mjs").includes("./paiement-partenaire.mjs"));
   assert.deepEqual(imports("refus-paiement.mjs"), ["./i18n.mjs"]);
   // La fiche d'un dossier montre cette fenêtre : elle ne doit pas tirer l'écran Partenaires pour écrire un prix (même fichier que la PR 438).
-  assert.ok(imports("views/paiement-partenaire.mjs").includes("./prix.mjs"));
+  // Les prix viennent de l'entreprise de la ligne (contexte-entreprise.mjs), depuis l'écran Comptabilité.
+  assert.ok(imports("views/paiement-partenaire.mjs").includes("../contexte-entreprise.mjs"));
   assert.ok(!imports("views/paiement-partenaire.mjs").includes("./partenaires.mjs"));
 });

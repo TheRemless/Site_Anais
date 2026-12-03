@@ -13,7 +13,7 @@ import { vide } from "./commun.mjs";
 const LIGNES_MONTREES = 12;
 const ONGLET = { import: "banque", expliquer: "banque", clients: "encaisser", commissions: "encaisser", du: "du", factures: "fiduciaire", envoi: "fiduciaire", releves: "releves" };
 
-export async function vueMois({ acces, mois, ajd, adresse, sortie, onglets }) {
+export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
   const d = await chargerMois({ acces, mois, ajd });
   const c = cloture(d);
   const nom = moisLong(`${mois}-01`);
@@ -38,8 +38,9 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, onglets }) {
   const destination = (e, x) => {
     if (x.cle === "salaires") return sortie(contexteEntreprise(e.id), "#/salaires");
     const o = ONGLET[x.cle];
-    return adresse({ onglet: o, entite: plusieurs || onglets.entite ? e.id : null, extra: x.compte ? { compte: x.compte.id } : {} });
+    return adresse({ onglet: o, extra: { ...(x.compte ? { compte: x.compte.id } : plusieurs ? { vers: e.id } : {}), ...(x.cle === "envoi" ? { voir: "envoi" } : {}) } });
   };
+  const nomEtEtat = (x) => tr("{etape} : {etat}", { etape: tr(NOMS_ETAPES[x.cle]), etat: texteEtape(x).toLowerCase() });
   const ligneEtape = (e, x) => {
     const cx = contexteEntreprise(e.id);
     const total = x.montants.some((m) => Number(m.montant)) ? cx.formatSommes(x.montants) : "";
@@ -47,7 +48,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, onglets }) {
     if (x.compte) details.unshift([x.compte.libelle || x.compte.banque, x.compte.devise].filter(Boolean).join(" "));
     if (x.erreur) details.push(x.erreur);
     const contenu = [
-      h("strong", { class: "compta-quoi" }, x.etat === "a_faire" ? texteEtape(x) : `${tr(NOMS_ETAPES[x.cle])} : ${texteEtape(x).toLowerCase()}`),
+      h("strong", { class: "compta-quoi" }, x.etat === "a_faire" ? texteEtape(x) : nomEtEtat(x)),
       h("span", { class: "compta-precision" }, details.map((t) => h("span", null, t))),
       h("span", { class: "compta-somme" }, total),
     ];
@@ -68,7 +69,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, onglets }) {
         "div",
         { class: "compta-etapes" },
         ouvertes.length ? h("ul", null, ouvertes.map((x) => ligneEtape(e, x))) : null,
-        faites.length ? h("ul", { class: "compta-faites", "aria-label": tr("Déjà fait") }, faites.map((x) => h("li", null, icone("coche", 16), h("a", { href: x.cle === "services" ? sortie(contexteEntreprise(e.id), "#/reservations") : destination(e, x) }, `${tr(NOMS_ETAPES[x.cle])} : ${texteEtape(x).toLowerCase()}`)))) : null
+        faites.length ? h("ul", { class: "compta-faites", "aria-label": tr("Déjà fait") }, faites.map((x) => h("li", null, icone("coche", 16), h("a", { href: x.cle === "services" ? sortie(contexteEntreprise(e.id), "#/reservations") : destination(e, x) }, nomEtEtat(x))))) : null
       )
     );
   };
@@ -123,7 +124,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, onglets }) {
       "section",
       { class: "compta-bloc", "aria-labelledby": "compta-bouge" },
       h("h2", { id: "compta-bouge" }, tr("Changé depuis l'envoi des relevés")),
-      bouge.flatMap((e) => e.bouge.map((b) => h("details", { class: "compta-bouge", open: bouge.length === 1 && e.bouge.length === 1 }, h("summary", null, h("span", null, h("strong", null, b.nom), " ", h("span", null, [plusieurs ? e.nom : "", tr("envoyé le {date}", { date: formatDate(b.envoye_le) }), pluriel(b.changements.length, N_("{n} ligne changée"), N_("{n} lignes changées"))].filter(Boolean).join(", "))), icone("chevron", 18)), listeChangements(b.changements, contexteEntreprise(e.id).formatMontant), h("p", null, h("a", { href: adresse({ onglet: "releves", detail: b.cle, entite: e.id }) }, tr("Ouvrir le relevé"))))))
+      bouge.flatMap((e) => e.bouge.map((b) => h("details", { class: "compta-bouge", open: bouge.length === 1 && e.bouge.length === 1 }, h("summary", null, h("span", null, h("strong", null, b.nom), " ", h("span", null, [plusieurs ? e.nom : "", tr("envoyé le {date}", { date: formatDate(b.envoye_le) }), pluriel(b.changements.length, N_("{n} ligne changée"), N_("{n} lignes changées"))].filter(Boolean).join(", "))), icone("chevron", 18)), listeChangements(b.changements, contexteEntreprise(e.id).formatMontant), h("p", null, h("a", { href: adresse({ onglet: "releves", detail: b.cle, extra: entite ? {} : { r: e.id } }) }, tr("Ouvrir le relevé"))))))
     );
   }
 

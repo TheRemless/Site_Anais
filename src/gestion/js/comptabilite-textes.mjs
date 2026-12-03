@@ -1,5 +1,5 @@
 // Les mots de la clôture d'un mois : ce que dit chaque étape, et ce qui bloque une facture.
-import { tr, N_, pluriel } from "./i18n.mjs";
+import { tr, N_, pluriel, langueActive } from "./i18n.mjs";
 
 // Le nom court d'une étape (ligne de la feuille de clôture).
 export const NOMS_ETAPES = {
@@ -71,12 +71,17 @@ const CAUSES = {
 const texteCause = (code, n) => tr(CAUSES[code] || N_("{n} au calcul à revoir"), { n });
 // Ce que les factures du mois attendent encore avant de pouvoir exister.
 const ATTENTES = {
-  commission_non_recue: N_("{n} attendent la commission"),
+  commission_non_recue: [N_("{n} attend la commission"), N_("{n} attendent la commission")],
   date_reception: N_("{n} sans date de réception"),
   prix_vente: N_("{n} sans prix"),
-  client_non_solde: N_("{n} attendent le paiement du client"),
-  prestataire_non_paye: N_("{n} attendent le paiement du prestataire"),
+  client_non_solde: [N_("{n} attend le paiement du client"), N_("{n} attendent le paiement du client")],
+  prestataire_non_paye: [N_("{n} attend le paiement du prestataire"), N_("{n} attendent le paiement du prestataire")],
   marge_nulle: N_("{n} sans marge"),
+};
+
+const texteAttente = (code, n) => {
+  const t = ATTENTES[code] || N_("{n} au calcul à revoir");
+  return Array.isArray(t) ? pluriel(n, ...t) : tr(t, { n });
 };
 
 // Le détail d'une étape, en une ou deux courtes phrases : de quoi savoir par où commencer sans ouvrir l'écran. `sommes` : le texte d'une liste de montants.
@@ -89,7 +94,7 @@ export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
     const causes = new Map();
     for (const l of e.lignes) if (l.cause) causes.set(l.cause, (causes.get(l.cause) || 0) + 1);
     if (causes.size) t.push(tr("Bloquées : {causes}", { causes: [...causes].map(([c, n]) => texteCause(c, n)).join(", ") }));
-    if (e.attente.length) t.push(tr("Pas encore possibles : {causes}", { causes: e.attente.map((a) => tr(ATTENTES[a.code] || N_("{n} au calcul à revoir"), { n: a.n })).join(", ") }));
+    if (e.attente.length) t.push(tr("Pas encore possibles : {causes}", { causes: e.attente.map((a) => texteAttente(a.code, a.n)).join(", ") }));
   }
   if (e.cle === "releves") t.push(...["modifies", "envoyer", "preparer"].filter((k) => e[k]).slice(1).map((k) => pluriel(e[k], ...RELEVES[k])));
   if (e.sansMontant) t.push(tr("{n} sans commission prévue", { n: e.sansMontant }));
@@ -98,8 +103,8 @@ export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
   return t;
 }
 
-// « de novembre », « d'octobre » : le mois après une préposition, en français.
-export const deMois = (mois) => (/^[aàâoô]/i.test(mois) ? `d'${mois}` : `de ${mois}`);
+// « de novembre », « d'octobre », « in November » : le mois après sa préposition.
+export const deMois = (mois) => (langueActive() !== "fr" ? `in ${mois}` : /^[aàâoô]/i.test(mois) ? `d'${mois}` : `de ${mois}`);
 
 // Les postes du passage « du service à la banque ».
 export const TEXTES_POSTES = {

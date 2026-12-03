@@ -35,10 +35,11 @@ const voitNetsTarifs = () => voitNets() && !modeTaxi();
 
 // Marge affichée : montant puis pourcentage. Rouge quand nulle ou négative, orange sous le seuil de l'entreprise (`partenaires.seuil_marge`,
 // lot L7, 12 % par défaut).
-export function margeNoeud(vente, net) {
+// `cx` : l'entreprise de la ligne quand ce n'est pas celle du menu (écran Comptabilité) : sa devise et son seuil de marge.
+export function margeNoeud(vente, net, cx = { prix, reglages }) {
   const m = marge(vente, net);
   if (!m) return h("span", { class: "sec" }, "—");
-  return h("span", { class: `marge ${m.montant <= 0 ? "marge-nulle" : m.pct < seuilMarge(reglages()) ? "marge-basse" : ""}` }, prix(m.montant), " ", h("span", { class: "tag" }, `${m.pct} %`));
+  return h("span", { class: `marge ${m.montant <= 0 ? "marge-nulle" : m.pct < seuilMarge(cx.reglages()) ? "marge-basse" : ""}` }, cx.prix(m.montant), " ", h("span", { class: "tag" }, `${m.pct} %`));
 }
 
 // `chiffres` (numéro en format international) est dans partenaires-calc ; ré-exporté pour les écrans qui l'importent d'ici.

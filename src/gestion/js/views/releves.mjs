@@ -1,9 +1,11 @@
 // Relevés mensuels par partenaire (migration 207) : un document par partenaire et par mois de service, pour la fiduciaire, à la place d'une
 // pile de factures. Les factures individuelles continuent d'exister, le relevé les cite. Réservé à « fiduciaire.gerer » et « partenaires.nets ».
 // Un mois : #/fiduciaire/releves/2026-11 ; un partenaire : #/fiduciaire/releves/2026-11/<partenaire>.
-import { etat, peut, reglages, entiteActive, voitToutDans } from "../etat.mjs";
+import { etat } from "../etat.mjs";
 import { h, modal, toast, confirmer } from "../ui.mjs";
-import { formatMontant, formatDate } from "../calc.mjs";
+import { formatDate } from "../calc.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
+import { listeChangements } from "./releves-changements.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { MANQUE } from "../fiduciaire-textes.mjs";
 import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves } from "../releves-calc.mjs";
@@ -37,56 +39,43 @@ const retenirMiseEnPage = (valeur) => {
 };
 
 // Ce qui est décoché, retenu tant qu'on reste dans les relevés de ce mois (ouvrir un partenaire puis revenir ne recoche pas tout).
-let memoire = { cle: "", exclus: new Set() };
-if (typeof addEventListener === "function") addEventListener("hashchange", () => { if (!location.hash.startsWith("#/fiduciaire/releves")) memoire = { cle: "", exclus: new Set() }; });
+// Une mémoire par entreprise et par mois : l'écran Comptabilité montre les relevés de plusieurs entreprises à la fois.
+const memoire = new Map();
+if (typeof addEventListener === "function") addEventListener("hashchange", () => { if (!/^#\/(fiduciaire\/releves|comptabilite\/[\d-]+\/releves)/.test(location.hash)) memoire.clear(); });
 
 const nomMois = (mois) => {
   const t = new Intl.DateTimeFormat(langueActive() === "en" ? "en-GB" : "fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${mois}-01T00:00:00Z`));
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
-const CHAMPS = {
-  date_service: () => tr("Date du service"),
-  dossier: () => tr("Dossier"),
-  libelle: () => tr("Service"),
-  annule: () => tr("Annulé"),
-  sur_place: () => tr("Payé sur place"),
-  vente: () => tr("Vente"),
-  net_prevu: () => tr("Net prévu"),
-  net_paye: () => tr("Net payé"),
-  paiements: () => tr("Versements"),
-  commission_prevue: () => tr("Commission prévue"),
-  commission_recue: () => tr("Commission reçue"),
-  commission_recue_le: () => tr("Commission reçue le"),
-  part: () => tr("Part de l'agence"),
-  factures: () => tr("Factures et avoirs"),
-};
-const MONTANTS = new Set(["vente", "net_prevu", "net_paye", "commission_prevue", "commission_recue", "part"]);
-
-export async function vueReleves(moisUrl, cleUrl) {
+// `cx` : l'entreprise montrée (l'active par défaut) ; `integre` : posé par l'écran Comptabilité, qui porte le titre et le mois : { lien(mois, cle) }.
+export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), integre = null } = {}) {
+  const { peut, reglages, formatMontant } = cx;
+  const id_ = (x) => (integre ? `${x}-${cx.id}` : x);
   const racine = h("div", { "data-titre": tr("Relevés par partenaire"), "data-large": true, class: "fiduciaire releves" });
   const titre = h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Relevés par partenaire")), h("p", { class: "sous" }, tr("Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés. Ce n'est pas une facture."))));
   const bloquer = (t, texte) => {
     racine.replaceChildren(titre, vide(t, texte, h("a", { class: "bouton secondaire", href: "#/fiduciaire" }, tr("Ouvrir l'écran Fiduciaire"))));
     return racine;
   };
-  if (!peutVoirReleves(peut, { voitTout: voitToutDans(etat.entiteId), reglages: reglages() })) return bloquer(tr("Accès réservé"), tr("Les relevés montrent les nets payés : ils demandent les droits de gérer la fiduciaire et de voir les nets, sur tous les dossiers d'une entreprise qui a l'écran Fiduciaire."));
+  if (!peutVoirReleves(peut, { voitTout: cx.voitTout(), reglages: reglages() })) return bloquer(tr("Accès réservé"), tr("Les relevés montrent les nets payés : ils demandent les droits de gérer la fiduciaire et de voir les nets, sur tous les dossiers d'une entreprise qui a l'écran Fiduciaire."));
   if (!relevesAllumes(reglages())) return bloquer(tr("Relevés éteints"), tr("Allumez-les dans les réglages en bas de l'écran Fiduciaire."));
 
-  const entiteId = etat.entiteId;
-  const devise = reglages().devise || (etat.db.reglages || {}).devise || "";
+  const entiteId = cx.id;
+  const devise = reglages().devise || "";
   // Sans mois dans l'adresse : le mois qui vient de finir, celui qu'on envoie à la fiduciaire. Le jour de l'organisation, comme la base
   // (jour_organisation), pas celui de l'appareil (relecture R405-06).
   const courant = jourLocal().slice(0, 7);
   const mois = /^\d{4}-(0[1-9]|1[0-2])$/.test(moisUrl || "") ? moisUrl : moisVoisin(courant, -1);
   const cle = cleUrl ? decodeURIComponent(cleUrl) : null;
-  const lien = (m, c = null) => `#/fiduciaire/releves/${m}${c ? `/${encodeURIComponent(c)}` : ""}`;
+  const lien = (m, c = null) => integre ? integre.lien(m, c) : `#/fiduciaire/releves/${m}${c ? `/${encodeURIComponent(c)}` : ""}`;
   const m = (v) => formatMontant(v, devise);
   // pret : des PDF fabriqués qui attendent un toucher pour partir au partage (le navigateur refuse un partage lancé longtemps après le geste).
   const etatEcran = { releves: [], factures: [], occupe: false, pret: null, condense: condenseRetenu() };
-  const slug = entiteActive().slug;
-  if (memoire.cle !== `${entiteId}|${mois}`) memoire = { cle: `${entiteId}|${mois}`, exclus: new Set() };
-  const exclus = memoire.exclus;
+  const slug = cx.entite().slug;
+  const cleMemoire = `${entiteId}|${mois}`;
+  if (!memoire.has(cleMemoire)) memoire.set(cleMemoire, new Set());
+  const exclus = memoire.get(cleMemoire);
   const progres = h("p", { class: "aide", role: "status" });
   const dire = (texte) => (progres.textContent = texte);
   const nomAffiche = (r) => r.nom || tr("Partenaire sans nom");
@@ -357,7 +346,7 @@ export async function vueReleves(moisUrl, cleUrl) {
     // La case est à côté du lien, pas dedans : la cocher n'ouvre pas le partenaire.
     const caseDe = (r, i) => {
       if (!r.cle) return h("span", { class: "fid-coche", "aria-hidden": "true" });
-      const id = `rel-choix-${i}`;
+      const id = id_(`rel-choix-${i}`);
       return h("label", { class: "fid-coche", for: id }, h("input", { type: "checkbox", id, checked: !exclus.has(r.cle), disabled: etatEcran.occupe, onchange: (e) => choisir(() => (e.target.checked ? exclus.delete(r.cle) : exclus.add(r.cle)), id) }), h("span", { class: "sr-seulement" }, tr("Choisir {nom}", { nom: nomAffiche(r) })));
     };
     const rangee = (r) =>
@@ -397,11 +386,11 @@ export async function vueReleves(moisUrl, cleUrl) {
             { class: "fid-filtres" },
             h(
               "label",
-              { class: "fid-filtre", for: "rel-mise-en-page" },
+              { class: "fid-filtre", for: id_("rel-mise-en-page") },
               h("span", null, tr("Mise en page du PDF du mois")),
               h(
                 "select",
-                { id: "rel-mise-en-page", disabled: etatEcran.occupe, onchange: (e) => { etatEcran.condense = e.target.value === "condense"; retenirMiseEnPage(e.target.value); } },
+                { id: id_("rel-mise-en-page"), disabled: etatEcran.occupe, onchange: (e) => { etatEcran.condense = e.target.value === "condense"; retenirMiseEnPage(e.target.value); } },
                 h("option", { value: "condense", selected: etatEcran.condense }, tr("Condensé, plusieurs partenaires par page")),
                 h("option", { value: "separe", selected: !etatEcran.condense }, tr("Une page par partenaire"))
               )
@@ -422,15 +411,6 @@ export async function vueReleves(moisUrl, cleUrl) {
     ];
   }
 
-  const valeurChangee = (champ, v) => {
-    if (v === null || v === "") return tr("rien");
-    if (typeof v === "boolean") return v ? tr("oui") : tr("non");
-    if (MONTANTS.has(champ)) return m(v);
-    if (champ === "date_service" || champ === "commission_recue_le") return formatDate(v);
-    // Listes écrites par comparer() : « numéro montant » pour les factures, « date montant » pour les versements, séparés par « + ».
-    if (champ === "factures" || champ === "paiements") return v.split(" + ").map((x) => { const [a, montant] = x.split(" "); return `${champ === "paiements" ? formatDate(a) : a} (${m(Number(montant))})`.trim(); }).join(" + ");
-    return String(v);
-  };
   const blocChangements = (r) => {
     const e = r.etat;
     if (!e.changements.length) return null;
@@ -440,18 +420,7 @@ export async function vueReleves(moisUrl, cleUrl) {
       { class: "rel-changements" },
       h("h2", null, envoye ? tr("Ce qui a changé depuis l'envoi du {date}", { date: formatDate(e.envoyee.envoye_le) }) : tr("Ce qui a changé depuis la préparation")),
       h("p", { class: "aide" }, envoye ? tr("La version {n} envoyée reste telle quelle. Téléchargez la nouvelle version, envoyez-la puis marquez-la envoyée.", { n: e.envoyee.version }) : tr("Le PDF se refera avec les chiffres d'aujourd'hui.")),
-      h(
-        "ul",
-        null,
-        e.changements.map((c) =>
-          h(
-            "li",
-            null,
-            h("strong", null, [c.ligne.dossier, c.ligne.libelle].filter(Boolean).join(", ")),
-            c.type === "ajoute" ? h("p", null, tr("Ajouté au relevé")) : c.type === "retire" ? h("p", null, tr("Retiré du relevé")) : h("ul", null, c.champs.map((x) => h("li", null, tr("{champ} :", { champ: CHAMPS[x.champ]() }), " ", h("s", null, valeurChangee(x.champ, x.avant)), " ", h("span", { class: "sr-seulement" }, tr("devient")), h("b", null, valeurChangee(x.champ, x.apres)))))
-          )
-        )
-      )
+      listeChangements(e.changements, m)
     );
   };
 
@@ -516,7 +485,7 @@ export async function vueReleves(moisUrl, cleUrl) {
     const r = cle ? etatEcran.releves.find((x) => x.cle === cle) : null;
     const corps = cle && r ? vuePartenaire(r) : vueMois();
     racine.setAttribute("aria-busy", etatEcran.occupe ? "true" : "false");
-    racine.replaceChildren(...[titre, ongletsFiduciaire("releves"), r ? null : barreMois(), ...corps, r ? null : h("p", { class: "aide rel-note" }, tr("Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service ; un service sans date suit sa première facture, sinon son paiement.", { mois: moisEn(mois) }))].filter(Boolean));
+    racine.replaceChildren(...[integre ? null : titre, integre ? null : ongletsFiduciaire("releves"), r || integre ? null : barreMois(), ...corps, r ? null : h("p", { class: "aide rel-note" }, tr("Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service ; un service sans date suit sa première facture, sinon son paiement.", { mois: moisEn(mois) }))].filter(Boolean));
   }
 
   let pret;

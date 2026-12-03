@@ -3,7 +3,7 @@
 // une ligne de service donne le sien (contexteDeLaLigne). Rien ici ne lit `etat.entiteId` pour décider où écrire : une écriture part toujours
 // avec l'entreprise de sa ligne, la base vérifie les droits de cette entreprise-là.
 import { etat, donneesDe, permissionsDe, voitToutDans, reglagesDe, entitesAccessibles, optionsOrganisation, modifier, inserer, enregistrerReglages } from "./etat.mjs";
-import { moduleAllume } from "./modules.mjs";
+import { moduleAllume, fonctionnementDe } from "./modules.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { resume, arrondi, montantEnDevise } from "./calc.mjs";
 
@@ -30,11 +30,11 @@ const index = (liste, cle = "id") => paresseux(() => new Map(liste().map((x) => 
 
 function creer(id) {
   const entite = () => ((etat.brut && etat.brut.entites) || []).find((e) => e.id === id) || null;
-  // Les données de l'entreprise telles qu'elles sont maintenant : un contexte gardé par une fenêtre ouverte suit les écritures faites depuis.
-  const db = () => (id === etat.entiteId ? etat.db : contexteEntreprise(id) === cx ? donnees() : contexteEntreprise(id).db);
-  const donnees = paresseux(() => donneesDe(id));
-  const reglages = paresseux(() => (id === etat.entiteId ? etat.db.reglages : reglagesDe(id)));
-  const permissions = paresseux(() => new Set(permissionsDe(id)));
+  // Un contexte gardé par un écran ou une fenêtre ouverte suit les écritures faites depuis : données, réglages et droits sont toujours ceux du moment.
+  const vivant = (lire, propre) => () => (contexteEntreprise(id) === cx ? propre() : lire(contexteEntreprise(id)));
+  const db = vivant((x) => x.db, paresseux(() => (id === etat.entiteId ? etat.db : donneesDe(id))));
+  const reglages = vivant((x) => x.reglages(), paresseux(() => (id === etat.entiteId ? etat.db.reglages : reglagesDe(id))));
+  const permissions = vivant((x) => x.permissions(), paresseux(() => new Set(permissionsDe(id))));
   const peut = (code) => permissions().has(code);
   const devise = () => reglages().devise;
   // Le montant dans la devise de l'entreprise (ou celle de la ligne) : formatMontant lit la devise et les droits de l'entreprise active.
@@ -58,11 +58,12 @@ function creer(id) {
     reglages,
     devise,
     peut,
+    permissions,
     voitTout: () => voitToutDans(id),
     voitNets: () => peut("partenaires.nets"),
     moduleActif: (nom) => moduleAllume(nom, { reglages: reglages(), publieSite: (entite() || {}).publie_site, options: optionsOrganisation() }),
     modeTaxi: () => estTaxi(reglages()),
-    modeExcursions: () => reglages().fonctionnement === "excursions" || estTaxi(reglages()),
+    modeExcursions: () => fonctionnementDe(reglages()) !== "sur_mesure",
     // L'entreprise est-elle encore ouverte à la personne ? Une fenêtre gardée ouverte pendant qu'un accès est retiré n'écrit plus.
     accessible: () => entitesAccessibles().some((e) => e.id === id),
     formatMontant,

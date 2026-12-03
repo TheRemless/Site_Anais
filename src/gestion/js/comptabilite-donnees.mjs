@@ -1,17 +1,10 @@
 // Les lectures de l'écran Comptabilité : tout part ensemble, une requête par compte ou par entreprise, jamais par ligne. Une lecture qui échoue
 // ne fait pas tomber les autres : son étape se dit illisible, elle ne se dit jamais faite.
-import { etat, entitesAccessibles, permissionsDe, voitToutDans, optionsOrganisation, organisationActiveId } from "./etat.mjs";
-import { accesComptables } from "./comptabilite-acces.mjs";
+import { etat, organisationActiveId } from "./etat.mjs";
 import { contexteEntreprise } from "./contexte-entreprise.mjs";
 import { sortisParNet, netAvecBanque } from "./paiements-partenaire-calc.mjs";
 import { relevesDuMois } from "./releves-calc.mjs";
 import * as C from "./comptabilite-calc.mjs";
-
-// Les entreprises de l'organisation ouverte où la personne a un droit comptable, dans l'ordre du menu.
-export function accesDeLaPersonne() {
-  const org = organisationActiveId();
-  return accesComptables(entitesAccessibles().filter((e) => !org || !e.organisation_id || e.organisation_id === org).map((e) => ({ id: e.id, permissions: permissionsDe(e.id), reglages: etat.brut.reglages[e.id] || {}, publieSite: e.publie_site, options: optionsOrganisation(), voitTout: voitToutDans(e.id) })));
-}
 
 // Les comptes bancaires de l'organisation que la personne voit, du plus ancien au plus récent. null : module pas encore installé.
 export async function comptesDeLOrganisation() {

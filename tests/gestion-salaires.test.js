@@ -162,6 +162,6 @@ test("R406-04 et R406-05 (démonstration) : mouvement qui n'est pas une sortie d
 
 test("R406-07 : « Créer la fiche de salaire » seulement avec le module Salaires allumé et « salaires.gerer »", () => {
   const vue = lire("src/gestion/js/views/banque.mjs");
-  assert.match(vue, /salaire && moduleActif\("salaires"\) && peut\("salaires\.gerer"\) \? h\("a", \{ class: "bouton secondaire", href: lienSalaire\(/);
-  assert.match(vue, /import \{ etat, peut, naviguer, moduleActif(, [a-zA-Z]+)* \} from "\.\.\/etat\.mjs";/);
+  assert.match(vue, /\.find\(\(x\) => x\.moduleActif\("salaires"\) && x\.peut\("salaires\.gerer"\)\)/);
+  assert.match(vue, /salaire && paie \? h\("a", \{ class: "bouton secondaire", href: \(integre \? integre\.lien : \(_, a\) => a\)\(paie, lienSalaire\(/);
 });

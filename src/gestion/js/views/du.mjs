@@ -1,22 +1,27 @@
 // Dû aux partenaires : par partenaire et par mois, net prévu, net payé, reste et marge. Réservé au droit « prix nets ».
 // Depuis le 01.12.2026 (migration 236) : le détail par client de chaque ligne, un paiement enregistré avec sa date, son moyen et sa référence,
 // et la liste des paiements faits, à pointer contre le relevé bancaire (recherche par montant, client, partenaire ou référence).
-import { etat, peut, naviguer, nomPartenaire, netReservation, dossiersAnnules } from "../etat.mjs";
+import { naviguer } from "../etat.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { h, champ, modal, toast } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
 import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer, payable } from "../paiements-partenaire-calc.mjs";
 import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, boutonPayer } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
-import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
+import { margeNoeud } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
-export function vueDu() {
+// `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par l'écran Comptabilité : { mois (null : tout), lien(adresse) }.
+export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
+  const { peut, voitNets, prix, nomPartenaire, netReservation, dossiersAnnules } = cx;
+  const vers = integre ? integre.lien : (adresse) => adresse;
+  const id_ = (x) => (integre ? `${x}-${cx.id}` : x);
   if (!voitNets()) return h("div", { "data-titre": tr("Dû aux partenaires") }, h("div", { class: "entete" }, h("h1", null, tr("Dû aux partenaires"))), vide(tr("Accès réservé"), tr("Cet écran demande le droit de voir les prix nets des partenaires.")));
   // Le payé montré est le plus grand du net noté payé et de ce que la banque a déjà sorti (migration 217, RB-02), jamais leur somme.
-  const lignes = duParPartenaire(etat.db.reservations, netAvecSortie, dossiersAnnules());
+  const lignes = duParPartenaire(cx.db.reservations, netAvecSortie, dossiersAnnules()).filter((g) => !integre || !integre.mois || (g.mois !== "sans-date" && g.mois <= integre.mois));
   const rafraichir = () => naviguer(location.hash);
-  chargerSortisBanque(rafraichir);
+  chargerSortisBanque(rafraichir, cx);
   const ecrit = peut("dossiers.ecrire");
   const total = lignes.reduce((s, l) => ({ net_prevu: s.net_prevu + l.net_prevu, net_paye: s.net_paye + l.net_paye, reste: s.reste + l.reste, trop: s.trop + (l.trop || 0), payeSansNet: s.payeSansNet + (l.payeSansNet || 0), vente: s.vente + l.vente, venteAvecNet: s.venteAvecNet + l.venteAvecNet }), { net_prevu: 0, net_paye: 0, reste: 0, trop: 0, payeSansNet: 0, vente: 0, venteAvecNet: 0 });
   const arrondir = (x) => Math.round(x * 100) / 100;
@@ -52,7 +57,7 @@ export function vueDu() {
               h(
                 "div",
                 { class: "pp-quoi" },
-                h("strong", null, h("a", { href: `#/dossier/${r.dossier_id}`, onclick: () => fermer() }, client), etiquetteAPayer(l)),
+                h("strong", null, h("a", { href: vers(`#/dossier/${r.dossier_id}`), onclick: () => fermer() }, client), etiquetteAPayer(l)),
                 h("span", null, [refDuService(r), r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle].filter(Boolean).join(" · ")),
                 detailPaiements(l)
               ),
@@ -69,14 +74,14 @@ export function vueDu() {
     );
   };
   // Les paiements faits : ce qui est sorti du compte, le plus récent d'abord. La recherche et les dates redessinent la liste sans recharger l'écran.
-  const faits = paiementsFaits(etat.db.reservations, netReservation, dossiersAnnules());
+  const faits = paiementsFaits(cx.db.reservations, netReservation, dossiersAnnules());
   const clientsDe = (p) => [...new Set(p.lignes.map((l) => clientDuService(l.reservation)).filter(Boolean))];
   // Un dossier une seule fois, même s'il a plusieurs services dans le paiement.
   const dossiersDe = (p) => [...new Map(p.lignes.map((l) => [l.reservation.dossier_id, l.reservation])).values()];
-  const texteDe = (p) => [nomPartenaire(p.partenaire_id), ...clientsDe(p), ...p.lignes.map((l) => `${refDuService(l.reservation)} ${l.reservation.libelle}`), p.note, nomMoyenPaiement(p.moyen), p.date ? formatDate(p.date) : ""].join(" ");
-  const recherche = h("input", { id: "du-recherche", type: "search", placeholder: tr("Montant, client, partenaire, référence"), oninput: () => majFaits() });
-  const dateDu = h("input", { id: "du-du", type: "date", onchange: () => majFaits() });
-  const dateAu = h("input", { id: "du-au", type: "date", onchange: () => majFaits() });
+  const texteDe = (p) => [nomPartenaire(p.partenaire_id), ...clientsDe(p), ...p.lignes.map((l) => `${refDuService(l.reservation)} ${l.reservation.libelle}`), p.note, nomMoyenPaiement(p.moyen, cx), p.date ? formatDate(p.date) : ""].join(" ");
+  const recherche = h("input", { id: id_("du-recherche"), type: "search", placeholder: tr("Montant, client, partenaire, référence"), oninput: () => majFaits() });
+  const dateDu = h("input", { id: id_("du-du"), type: "date", onchange: () => majFaits() });
+  const dateAu = h("input", { id: id_("du-au"), type: "date", onchange: () => majFaits() });
   const zoneFaits = h("div", { class: "du-faits", "aria-live": "polite" });
   const majFaits = () => {
     const liste = chercherPaiements(paiementsDansPeriode(faits, dateDu.value, dateAu.value), recherche.value, texteDe);
@@ -89,8 +94,8 @@ export function vueDu() {
             colonnes: [
               { cle: "date", titre: tr("Date"), rendu: (p) => (p.date ? formatDate(p.date) : tr("Sans date")), tri: (p) => p.date || "", mobile: "sous" },
               { cle: "partenaire", titre: tr("Partenaire"), rendu: (p) => nomPartenaire(p.partenaire_id) || tr("Sans partenaire"), tri: (p) => (nomPartenaire(p.partenaire_id) || "").toLowerCase(), mobile: "titre" },
-              { cle: "clients", titre: tr("Clients"), rendu: (p) => [dossiersDe(p).map((r, i) => [i ? ", " : "", h("a", { href: `#/dossier/${r.dossier_id}` }, clientDuService(r) || refDuService(r) || tr("Dossier"))]), p.aRevoir ? h("span", { class: "tag alerte" }, tr("service annulé ou passé sur place")) : null], rendu_mobile: (p) => clientsDe(p).join(", "), mobile: "sous" },
-              { cle: "moyen", titre: tr("Moyen"), rendu: (p) => nomMoyenPaiement(p.moyen), mobile: "sous" },
+              { cle: "clients", titre: tr("Clients"), rendu: (p) => [dossiersDe(p).map((r, i) => [i ? ", " : "", h("a", { href: vers(`#/dossier/${r.dossier_id}`) }, clientDuService(r) || refDuService(r) || tr("Dossier"))]), p.aRevoir ? h("span", { class: "tag alerte" }, tr("service annulé ou passé sur place")) : null], rendu_mobile: (p) => clientsDe(p).join(", "), mobile: "sous" },
+              { cle: "moyen", titre: tr("Moyen"), rendu: (p) => nomMoyenPaiement(p.moyen, cx), mobile: "sous" },
               { cle: "note", titre: tr("Référence"), rendu: (p) => p.note, mobile: "pied" },
               { cle: "montant", titre: tr("Montant"), num: true, tri: (p) => p.montant, rendu: (p) => h("strong", null, prix(p.montant)), mobile: "droite" },
             ],
@@ -102,11 +107,11 @@ export function vueDu() {
   };
   majFaits();
   const nom = (g) => nomPartenaire(g.partenaire_id) || tr("Sans partenaire");
-  const lien = (g) => `#/reservations?periode=toutes&partenaire=${g.partenaire_id || ""}`;
+  const lien = (g) => vers(`#/reservations?periode=toutes&partenaire=${g.partenaire_id || ""}`);
   return h(
     "div",
     { "data-titre": tr("Dû aux partenaires"), "data-large": true },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Dû aux partenaires")), h("p", { class: "sous" }, tr("Ce qu'on doit à chaque partenaire, par mois du service, pour les services réglés chez nous. Le détail donne les clients."))), faits.length ? h("a", { class: "bouton secondaire", href: "#du-paiements", onclick: (e) => { e.preventDefault(); const c = document.getElementById("du-paiements"); c.scrollIntoView({ behavior: "smooth", block: "start" }); recherche.focus({ preventScroll: true }); } }, tr("Paiements faits")) : null),
+    integre ? null : h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Dû aux partenaires")), h("p", { class: "sous" }, tr("Ce qu'on doit à chaque partenaire, par mois du service, pour les services réglés chez nous. Le détail donne les clients."))), faits.length ? h("a", { class: "bouton secondaire", href: "#du-paiements", onclick: (e) => { e.preventDefault(); const c = document.getElementById("du-paiements"); c.scrollIntoView({ behavior: "smooth", block: "start" }); recherche.focus({ preventScroll: true }); } }, tr("Paiements faits")) : null),
     h(
       "div",
       { class: "chiffres compacts" },
@@ -115,7 +120,7 @@ export function vueDu() {
     // Relecture R404-03 : le reste se compte service par service. Ce qui a été payé en trop, ou sans net prévu, ne réduit plus le reste
     // d'un autre service : il se dit ici, et sur chaque ligne concernée.
     total.trop || total.payeSansNet
-      ? h("p", { class: "aide du-trop-total", role: "note" }, texteTrop(arrondir(total.trop), arrondir(total.payeSansNet)), ". ", tr("Ces montants ne réduisent pas le reste à payer des autres services : ouvrez le détail de la ligne pour les voir."))
+      ? h("p", { class: "aide du-trop-total", role: "note" }, texteTrop(arrondir(total.trop), arrondir(total.payeSansNet), cx), ". ", tr("Ces montants ne réduisent pas le reste à payer des autres services : ouvrez le détail de la ligne pour les voir."))
       : null,
     !lignes.length
       ? vide(tr("Aucune réservation"), tr("Le dû se calcule d'après les réservations et leur net prévu. Les services payés sur place n'y figurent pas : leurs commissions sont dans « À encaisser »."))
@@ -123,13 +128,13 @@ export function vueDu() {
           items: lignes,
           colonnes: [
             { cle: "mois", titre: tr("Mois"), rendu: (g) => nomMoisCourt(g.mois), tri: (g) => g.mois, mobile: "sous" },
-            { cle: "partenaire", titre: tr("Partenaire"), rendu: (g) => (g.partenaire_id ? h("a", { href: `#/partenaire/${g.partenaire_id}` }, nom(g)) : nom(g)), rendu_mobile: (g) => nom(g), tri: (g) => nom(g).toLowerCase(), mobile: "titre" },
+            { cle: "partenaire", titre: tr("Partenaire"), rendu: (g) => (g.partenaire_id ? h("a", { href: vers(`#/partenaire/${g.partenaire_id}`) }, nom(g)) : nom(g)), rendu_mobile: (g) => nom(g), tri: (g) => nom(g).toLowerCase(), mobile: "titre" },
             { cle: "nb", titre: tr("Réservations"), num: true, tri: (g) => g.nb, rendu: (g) => [String(g.nb), g.sansNet ? h("span", { class: "tag" }, tr("{sansNet} sans net", { sansNet: g.sansNet })) : null], rendu_mobile: (g) => tr("{reservations} · net {prevu}, payé {paye}", { reservations: pluriel(g.nb, N_("réservation"), N_("réservations")), prevu: prix(g.net_prevu), paye: prix(g.net_paye) }) + (g.sansNet ? tr(", {n} sans net", { n: g.sansNet }) : ""), mobile: "sous" },
             { cle: "vente", titre: tr("Vendu"), num: true, rendu: (g) => prix(g.vente), mobile: false },
             { cle: "net_prevu", titre: tr("Net prévu"), num: true, rendu: (g) => prix(g.net_prevu), mobile: false },
-            { cle: "net_paye", titre: tr("Payé"), num: true, rendu: (g) => [prix(g.net_paye), g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque)) : null], mobile: false },
-            { cle: "reste", titre: tr("Reste"), num: true, tri: (g) => g.reste, rendu: (g) => [h("strong", null, prix(g.reste)), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet)) : null], rendu_mobile: (g) => h("span", { class: "droite-pile" }, h("strong", null, prix(g.reste)), h("span", null, tr("reste à payer")), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet)) : null, g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque)) : null), mobile: "droite" },
-            { cle: "marge", titre: tr("Marge"), num: true, rendu: (g) => margeNoeud(g.venteAvecNet, g.net_prevu), mobile: "pied" },
+            { cle: "net_paye", titre: tr("Payé"), num: true, rendu: (g) => [prix(g.net_paye), g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque, null, cx)) : null], mobile: false },
+            { cle: "reste", titre: tr("Reste"), num: true, tri: (g) => g.reste, rendu: (g) => [h("strong", null, prix(g.reste)), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet, cx)) : null], rendu_mobile: (g) => h("span", { class: "droite-pile" }, h("strong", null, prix(g.reste)), h("span", null, tr("reste à payer")), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet, cx)) : null, g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque, null, cx)) : null), mobile: "droite" },
+            { cle: "marge", titre: tr("Marge"), num: true, rendu: (g) => margeNoeud(g.venteAvecNet, g.net_prevu, cx), mobile: "pied" },
           ],
           actions: (g) =>
             h(
@@ -144,7 +149,7 @@ export function vueDu() {
         }).noeud,
     h(
       "section",
-      { class: "du-paiements", id: "du-paiements" },
+      { class: "du-paiements", id: id_("du-paiements") },
       h("h2", null, tr("Paiements faits aux partenaires")),
       h("p", { class: "aide" }, tr("Ce qui est sorti du compte, par date de paiement. Pour retrouver une ligne du relevé bancaire, cherchez son montant.")),
       faits.length
