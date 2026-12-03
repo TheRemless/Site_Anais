@@ -522,6 +522,11 @@
    "raison": "répond vrai ou faux pour toute carte, sans contrôle d'organisation.",
    "constat": "\"agent_carte_envoyee\":true"
   },
+  "agent_droits_tenus": {
+   "appel": "select agent_droits_tenus(array['{A.entite}:dossiers.ecrire'])",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
   "agent_envoi_connu": {
    "appel": "select agent_envoi_connu('{A.org}')",
    "attendu": "vide",
@@ -1157,6 +1162,12 @@
    "attendu": "vide",
    "temoin": "agit",
    "avant": "update agent_conversations set reponse_le = now(), reponse_par = '{A.admin}', reponse_jeton = '{A.org}' where id = '{A.agent_conversations}'"
+  },
+  "reserver_agent_conversation": {
+   "appel": "select reserver_agent_conversation('{A.agent_conversations}', array['{A.entite}:dossiers.ecrire'])",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "agent_ma_conversation et agent_droits_tenus (permission dans l'entreprise de la conversation)"
   },
   "restaurer_document": {
    "appel": "select restaurer_document('{A.documents}')",

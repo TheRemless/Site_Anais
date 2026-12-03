@@ -5,7 +5,7 @@
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-discussions-reservees.mjs
 import { PGlite } from "@electric-sql/pglite";
-import { migrations as listeMigrations, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as listeMigrations, horsEtatFinal, autour, retoursApres, empreinte } from "./verif-migrations.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -36,12 +36,17 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const migrations = listeMigrations(W);
+const MIGRATION = "migration-262-discussions-reservees.sql";
+const RETOUR = "retour-262-discussions-reservees.sql";
+const { avant, apres } = autour(migrations, MIGRATION);
 
 // Comme l'API de la base : dates en texte AAAA-MM-JJ, montants en nombres.
 const db = new PGlite({ parsers: { 1082: (v) => v, 1114: (v) => v, 1184: (v) => v, 1700: (v) => Number(v) } });
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations) await db.exec(lire(f));
+for (const f of avant) await db.exec(lire(f));
+const SANS_262 = await empreinte(db, { donnees: false });
+for (const f of [MIGRATION, ...apres]) await db.exec(lire(f));
 ok(true, `toutes les migrations passent (${migrations.length}, jusqu'à ${migrations[migrations.length - 1]})`);
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -102,9 +107,7 @@ function creerSb(userId) {
   return { from: (t) => builder("from", t), rpc: (n, a = {}) => builder("rpc", n, a) };
 }
 
-// Le chargeur l'a déjà jouée avec les autres : on la rejoue deux fois pour vérifier qu'elle est idempotente.
-const MIGRATION = "migration-262-discussions-reservees.sql";
-const RETOUR = "retour-262-discussions-reservees.sql";
+// Rejouée à sa place : elle est idempotente.
 await db.exec(lire(MIGRATION));
 await db.exec(lire(MIGRATION));
 ok(true, `${MIGRATION} passe, deux fois de suite`);
@@ -153,6 +156,17 @@ await service(ENT_B, { jour: "2026-11-07", surPlace: true, nets: { prevue: 98765
 
 // ---- 1. La réservation d'une discussion -------------------------------------------------------------------------------------------------
 console.log("1. discussions réservées");
+// Le verrou d'option greffé par la 162 reste : sans l'option « assistant », la discussion ne s'ouvre pas, même à sa propriétaire.
+const defMienne = (await un("select pg_get_functiondef('public.agent_ma_conversation(uuid)'::regprocedure) d")).d;
+ok(/option_active\(organisation_de\(a\.entite_id\), 'assistant'\)/.test(defMienne) && /agent_droits_tenus\(a\.droits_requis\)/.test(defMienne), "agent_ma_conversation garde le verrou d'option et reçoit la réservation");
+const convB = (await un("insert into agent_conversations (entite_id, user_id, titre) values ($1, $2, 'Option') returning id", [ENT_B, agenceB])).id;
+const mienneB = async () => (await sous(agenceB, async () => (await db.query("select agent_ma_conversation($1) r", [convB])).rows))[0].r;
+await db.query("update organisations set options = '{banque}' where id = $1", [ORG_B]);
+const sansOption = await mienneB();
+await db.query("update organisations set options = '{banque,assistant}' where id = $1", [ORG_B]);
+const avecOption = await mienneB();
+await db.query("update organisations set options = '{banque}' where id = $1", [ORG_B]);
+ok(sansOption === false && avecOption === true, `option « assistant » éteinte : refusé (${sansOption}) ; allumée : permis (${avecOption})`);
 const sql = (userId, texte, p = []) => sous(userId, async () => (await db.query(texte, p)).rows);
 const conv = (await sql(nani, "insert into agent_conversations (entite_id, titre, droits_requis) values ($1, 'Point de novembre', array['x:y']) returning id, droits_requis", [SECRET]))[0];
 ok(conv.droits_requis.length === 0, "la liste ne se pose pas à l'ouverture");
@@ -243,9 +257,13 @@ ok(!!r.resultat.controles_banque_non_faits && !r.resultat.a_demander_d_abord, "s
 
 // ---- 3. Retour arrière --------------------------------------------------------------------------------------------------------------------
 console.log("3. retour");
-horsEtatFinal("retour arrière de la migration 262, puis rejeu", 2);
+horsEtatFinal("retour arrière de la migration 262, puis rejeu", 3);
+for (const f of retoursApres(migrations, MIGRATION, W)) await db.exec(lire(f));
 await db.exec(lire(RETOUR));
 await db.exec(lire(RETOUR));
+const REVENU = await empreinte(db, { donnees: false });
+const ecarts = [...new Set([...Object.keys(SANS_262), ...Object.keys(REVENU)])].filter((k) => SANS_262[k] !== REVENU[k]);
+ok(!ecarts.length, `le retour rend le schéma d'avant la 262${ecarts.length ? ` ; écarts : ${ecarts.slice(0, 8).join(", ")}` : ""}`);
 ok((await un("select count(*)::int n from information_schema.columns where table_name = 'agent_conversations' and column_name = 'droits_requis'")).n === 0, "la colonne est partie");
 ok((await un("select count(*)::int n from agent_conversations where id = $1", [conv.id])).n === 0, "les discussions réservées sont supprimées, jamais rouvertes à l'équipe");
 await db.exec(lire(MIGRATION));

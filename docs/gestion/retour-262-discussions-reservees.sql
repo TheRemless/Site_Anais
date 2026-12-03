@@ -15,16 +15,13 @@ drop function if exists reserver_agent_conversation(uuid, text[]);
 drop trigger if exists figer_agent_droits on agent_conversations;
 drop function if exists figer_agent_droits();
 
-create or replace function agent_ma_conversation(c uuid) returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from agent_conversations a
-    where a.id = c and a_permission(a.entite_id, 'dossiers.ecrire') and (a.user_id = auth.uid() or agent_voit_equipe(a.entite_id))
-  );
-$$;
-
-drop policy if exists "lire les conversations de l'assistant" on agent_conversations;
-create policy "lire les conversations de l'assistant" on agent_conversations for select to authenticated
-  using (a_permission(entite_id, 'dossiers.ecrire') and (user_id = auth.uid() or agent_voit_equipe(entite_id)));
+-- Le texte greffé est retiré, rien d'autre : le verrou d'option de la 162 reste.
+do $do$
+begin
+  execute replace(pg_get_functiondef('public.agent_ma_conversation(uuid)'::regprocedure), ' and agent_droits_tenus(a.droits_requis)', '');
+end
+$do$;
+drop policy if exists "assistant : droits de la discussion" on agent_conversations;
 
 drop function if exists agent_droits_tenus(text[]);
 alter table agent_conversations drop column if exists droits_requis;

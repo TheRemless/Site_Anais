@@ -27,20 +27,25 @@ $$;
 revoke all on function agent_droits_tenus(text[]) from public, anon;
 grant execute on function agent_droits_tenus(text[]) to authenticated;
 
--- Messages, cartes, fichiers et arrêt passent par cette fonction (migrations 52, 55, 133 et 144).
-create or replace function agent_ma_conversation(c uuid) returns boolean language sql stable security definer set search_path = public as $$
-  select exists (
-    select 1 from agent_conversations a
-    where a.id = c and a_permission(a.entite_id, 'dossiers.ecrire') and (a.user_id = auth.uid() or agent_voit_equipe(a.entite_id))
-      and agent_droits_tenus(a.droits_requis)
-  );
-$$;
-revoke all on function agent_ma_conversation(uuid) from public, anon;
-grant execute on function agent_ma_conversation(uuid) to authenticated;
+-- Messages, cartes, fichiers et arrêt passent par agent_ma_conversation (migrations 52 et 133). GREFFE ET NON RECOPIE : la 162 a ajouté en
+-- place le verrou d'option « assistant » à cette fonction. La recopier depuis un ancien texte l'enlèverait. La définition en place reçoit
+-- une condition de plus, rien d'autre ne change, et les ancres de la 162 restent intactes. Une ancre perdue arrête la migration.
+do $do$
+declare
+  def text := pg_get_functiondef('public.agent_ma_conversation(uuid)'::regprocedure);
+  ancre constant text := 'agent_voit_equipe(a.entite_id))';
+begin
+  if position('agent_droits_tenus' in def) = 0 then
+    if position(ancre in def) = 0 then raise exception 'discussions réservées : ancre introuvable dans agent_ma_conversation'; end if;
+    execute replace(def, ancre, ancre || ' and agent_droits_tenus(a.droits_requis)');
+  end if;
+end
+$do$;
 
-drop policy if exists "lire les conversations de l'assistant" on agent_conversations;
-create policy "lire les conversations de l'assistant" on agent_conversations for select to authenticated
-  using (a_permission(entite_id, 'dossiers.ecrire') and (user_id = auth.uid() or agent_voit_equipe(entite_id)) and agent_droits_tenus(droits_requis));
+-- La lecture de la discussion elle-même : une politique restrictive de plus, qui s'ajoute à celles en place sans en réécrire aucune.
+drop policy if exists "assistant : droits de la discussion" on agent_conversations;
+create policy "assistant : droits de la discussion" on agent_conversations as restrictive for select to authenticated
+  using (agent_droits_tenus(droits_requis));
 
 -- La liste ne s'écrit que par reserver_agent_conversation : ni à l'ouverture, ni par une mise à jour de l'écran.
 create or replace function figer_agent_droits() returns trigger language plpgsql set search_path = public as $$

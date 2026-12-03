@@ -16,6 +16,9 @@
   "agent_carte_envoyee(uuid)": [
    "authenticated"
   ],
+  "agent_droits_tenus(text[])": [
+   "authenticated"
+  ],
   "agent_ma_conversation(uuid)": [
    "authenticated"
   ],
@@ -617,6 +620,9 @@
   ],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
+  "reserver_agent_conversation(uuid,text[])": [
+   "authenticated"
+  ],
   "restaurer_document(uuid)": [
    "authenticated"
   ],
