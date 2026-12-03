@@ -170,4 +170,10 @@ export const EN_RELEVES = {
   "Relevé pour la fiduciaire (PDF)": "Statement for the accountant (PDF)",
   "Par partenaire : la date de chaque mouvement bancaire et notre commission. Ce qui n'est pas passé en banque n'y est pas.": "By partner: the date of each bank movement and our commission. Anything that did not go through the bank is left out.",
   "Documents détaillés": "Detailed documents",
+  "{compte} : pas importé": "{compte}: not imported",
+  "{compte} : importé avant la fin du mois": "{compte}: imported before the end of the month",
+  "un compte en {devise} peut échapper à vos droits": "your access may not cover every {devise} account",
+  "Ce relevé serait incomplet. {trous}. Le fabriquer quand même ?": "This statement would be incomplete. {trous}. Create it anyway?",
+  "Fabriquer quand même": "Create anyway",
+  "Aucun fichier n'est sorti.": "No file was created.",
 };

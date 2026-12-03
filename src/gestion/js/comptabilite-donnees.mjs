@@ -18,7 +18,7 @@ export async function comptesDeLOrganisation() {
 // Les devises où un compte de l'organisation échappe à la personne : introuvable « à ses yeux » ne veut pas dire introuvable. Un compte peut être rangé sous une
 // entreprise dont elle n'est pas membre, et la base ne lui en dit même pas l'existence. L'administration de l'organisation voit tout ; pour les autres, seule
 // la base peut répondre (banqueDevisesCachees, quand elle existe). null : on ne sait pas, donc rien n'est vérifiable.
-async function devisesCachees(org) {
+export async function devisesCachees(org) {
   if (estSuperAdmin()) return new Set();
   const lues = typeof etat.store.banqueDevisesCachees === "function" ? await etat.store.banqueDevisesCachees(org) : null;
   return lues && new Set(lues.map((x) => String(x).toUpperCase()));
@@ -43,7 +43,7 @@ export async function chargerMois({ acces, mois, ajd, tous = acces, banque = tou
     banque ? essayer(async () => Promise.all(((await comptesDeLOrganisation()) || []).map(async (compte) => ({ compte, ...(await essayer(() => s.banqueMois(compte.id, mois, []))) })))) : { valeur: [] },
     // Ce que la banque prouve pour chaque fiche, tous relevés confondus : un virement passe d'un mois à l'autre.
     banque ? essayer(() => s.banquePartsFiches(organisationActiveId())) : { valeur: [] },
-    banque ? essayer(() => devisesCachees(organisationActiveId())) : { valeur: new Set() },
+    banque ? essayer(() => devisesCachees(organisationActiveId())) : { valeur: tous.some((a) => contexteEntreprise(a.id).moduleActif("banque")) ? null : new Set() },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireAPreparer()) : { valeur: [] },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireListe()) : { valeur: [] },
     parEntreprise(avec("releves"), async (id) => {

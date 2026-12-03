@@ -8,6 +8,8 @@ import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { listeChangements } from "./releves-changements.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { texteManque, netAZero } from "../fiduciaire-textes.mjs";
+import { importPartiel } from "../comptabilite-calc.mjs";
+import { devisesCachees } from "../comptabilite-donnees.mjs";
 import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves, dateCommission } from "../releves-calc.mjs";
 import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
@@ -220,6 +222,10 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
         dire(tr("Lecture de la banque…"));
         const lus = await Promise.all(etatEcran.comptes.map((c) => etat.store.banqueMois(c.id, mois, [])));
         if (!lus.some((x) => x.imp)) throw new Error(tr("Le relevé bancaire de {mois} n'est pas importé. Importez-le dans la Banque, puis revenez ici.", { mois: nomMois(mois) }));
+        const trous = etatEcran.comptes.flatMap((c, i) => (!lus[i].imp ? [tr("{compte} : pas importé", { compte: c.libelle || c.banque })] : importPartiel(lus[i].imp) ? [tr("{compte} : importé avant la fin du mois", { compte: c.libelle || c.banque })] : []));
+        const cachees = await devisesCachees(organisationActiveId());
+        if (!cachees || cachees.has(String(devise).toUpperCase())) trous.push(tr("un compte en {devise} peut échapper à vos droits", { devise }));
+        if (trous.length && !(await confirmer(tr("Ce relevé serait incomplet. {trous}. Le fabriquer quand même ?", { trous: trous.join(", ") }), tr("Fabriquer quand même")))) return null;
         const lignes = new Map(cx.db.reservations_nets.map((n) => [n.id, n]));
         const services = new Map(cx.db.reservations.map((r) => [r.id, r]));
         const vises = lus.flatMap((x) => x.rapprochements).filter((r) => r.statut === "valide" && ["commission", "net"].includes(r.cible) && lignes.has(r.cible_id));
@@ -228,7 +234,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
           const n = lignes.get(r.cible_id);
           const p = cx.partenaireDe((services.get(n.reservation_id) || {}).partenaire_id) || {};
           if (!nets.has(n.id)) nets.set(n.id, { net_prevu: n.net_prevu, net_paye: n.net_paye, part: 0, partenaire: { id: p.id || "", nom: p.nom || "", adresse: String((p.contact || {}).adresse || "").trim() } });
-          if (r.cible === "net" && !nets.get(n.id).lu) Object.assign(nets.get(n.id), { lu: true, part: partAgence(await etat.store.fiduciaireCalcul(n.reservation_id)) });
+          if (r.cible === "net" && !nets.get(n.id).lu) Object.assign(nets.get(n.id), { lu: true, part: partAgence(await etat.store.fiduciaireCalcul(n.reservation_id), (services.get(n.reservation_id) || {}).statut === "annule") });
         }
         const releve = grouper(lignesBanque({ mois, comptes: lus, nets }));
         if (!releve.mouvements) throw new Error(tr("Aucun mouvement de {mois} n'est rattaché à un partenaire.", { mois: nomMois(mois) }));
@@ -237,7 +243,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
         enregistrer([await fabriquerReleveBanque({ mois, emetteur: e, licence: e.licence_libelle_en || e.licence_libelle || "Licence", devise, releve }, `partner-commissions-${mois}-${slug}`)]);
         return lus.flatMap((x) => x.mouvements).filter((x) => ["a_expliquer", "propose"].includes(x.statut)).length;
       },
-      (n) => (n ? pluriel(n, "Relevé enregistré. {n} mouvement de la banque reste à expliquer et n'y est pas.", "Relevé enregistré. {n} mouvements de la banque restent à expliquer et n'y sont pas.") : tr("Relevé enregistré."))
+      (n) => (n === null ? tr("Aucun fichier n'est sorti.") : n ? pluriel(n, "Relevé enregistré. {n} mouvement de la banque reste à expliquer et n'y est pas.", "Relevé enregistré. {n} mouvements de la banque restent à expliquer et n'y sont pas.") : tr("Relevé enregistré."))
     );
   }
 
@@ -393,7 +399,16 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
     const rien = etatEcran.occupe || !choisis.length;
     const modifies = avec.filter((r) => r.etat.code === "modifie").length;
     const total = totauxDuMois(liste);
-    if (!liste.length) return [vide(tr("Aucun service en {mois}", { mois: nomMois(mois) }), tr("Les relevés suivent la date du service (sans date : la première facture, sinon le paiement). Choisissez un autre mois."))];
+    const blocFiduciaire = etatEcran.comptes && etatEcran.comptes.length
+        ? h(
+            "div",
+            { class: "rel-fiduciaire" },
+            h("button", { class: "principal", type: "button", disabled: etatEcran.occupe, onclick: releveBanque }, tr("Relevé pour la fiduciaire (PDF)")),
+            h("p", { class: "aide" }, tr("Par partenaire : la date de chaque mouvement bancaire et notre commission. Ce qui n'est pas passé en banque n'y est pas.")),
+            h("h2", null, tr("Documents détaillés"))
+          )
+        : null;
+    if (!liste.length) return [etatEcran.occupe ? progres : null, blocFiduciaire, vide(tr("Aucun service en {mois}", { mois: nomMois(mois) }), tr("Les relevés suivent la date du service (sans date : la première facture, sinon le paiement). Choisissez un autre mois."))];
     // La case est à côté du lien, pas dedans : la cocher n'ouvre pas le partenaire.
     const caseDe = (r, i) => {
       if (!r.cle) return h("span", { class: "fid-coche", "aria-hidden": "true" });
@@ -421,15 +436,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
             h("button", { class: "secondaire", type: "button", onclick: () => enregistrer([etatEcran.pret.secours]) }, etatEcran.pret.secours.type === ZIP ? tr("Enregistrer l'archive") : tr("Enregistrer le PDF"))
           )
         : null,
-      etatEcran.comptes && etatEcran.comptes.length
-        ? h(
-            "div",
-            { class: "rel-fiduciaire" },
-            h("button", { class: "principal", type: "button", disabled: etatEcran.occupe, onclick: releveBanque }, tr("Relevé pour la fiduciaire (PDF)")),
-            h("p", { class: "aide" }, tr("Par partenaire : la date de chaque mouvement bancaire et notre commission. Ce qui n'est pas passé en banque n'y est pas.")),
-            h("h2", null, tr("Documents détaillés"))
-          )
-        : null,
+      blocFiduciaire,
       h(
         "div",
         { class: "rel-actions" },

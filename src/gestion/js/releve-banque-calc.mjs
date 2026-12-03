@@ -52,15 +52,17 @@ export function parPartenaire(lignes) {
 }
 
 // La part de l'agence sur un service payé chez nous : ce qui est facturé à la fiduciaire, sinon vente moins remise moins net. `calcul` : fiduciaireCalcul.
-export function partAgence(calcul) {
-  if (!calcul) return 0;
+export function partAgence(calcul, annule = false) {
+  if (!calcul || annule || calcul.dossier_annule) return 0;
+  if (calcul.pret) return Number(calcul.cible) || 0;
   if (c2(calcul.deja_facture)) return Number(calcul.deja_facture);
-  if (calcul.dossier_annule || calcul.montant_vente === null || calcul.montant_vente === undefined) return 0;
+  if (calcul.montant_vente === null || calcul.montant_vente === undefined) return 0;
   return Math.max(0, (c2(calcul.montant_vente) - c2(calcul.remise) - Math.max(c2(calcul.net_prevu), c2(calcul.net_paye))) / 100);
 }
 
 // Découpe en pages sans séparer un partenaire, sauf s'il dépasse une page entière (son nom est alors repris). `hauteurs` : lignes par page.
-export const hauteurGroupe = (g) => Math.max(2, g.lignes.length + (g.lignes.length > 1 ? 1 : 0));
+const hauteurNom = (g) => Math.ceil((14 * Math.ceil((String(g.nom || "").length || 1) / 48) + 11 * Math.ceil(String(g.adresse || "").length / 75) + 5) / 18.6);
+export const hauteurGroupe = (g) => Math.max(2, hauteurNom(g), g.lignes.length + (g.lignes.length > 1 ? 1 : 0));
 export function paginer(groupes, { premiere, suivantes }) {
   const pages = [[]];
   let reste = premiere;
