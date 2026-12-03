@@ -122,7 +122,7 @@
 .compta-delai { margin: var(--espace-5) 0 0; }
 .compta-delai button { min-height: var(--cible); }
 .compta-question-rang { margin: 0; color: var(--texte-2); font-size: var(--texte-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.compta-questions > ul { list-style: none; margin: 0; padding: 0; }
+.compta-questions ul { list-style: none; margin: 0; padding: 0; }
 .compta-question { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--espace-3) var(--espace-6); padding: var(--espace-4) 0; border-top: 1px solid var(--bord); outline: none; }
 .compta-question h3 { margin: 0 0 var(--espace-2); line-height: 1.4; }
 .compta-question-quoi p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--espace-3); margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
@@ -131,6 +131,12 @@
 .compta-question-autres { display: flex; flex-wrap: wrap; gap: var(--espace-2); }
 .compta-questions-suite { min-height: var(--cible); }
 .compta-questions-erreur { color: var(--danger); }
+.compta-questions-notes { margin: 0 0 var(--espace-4); color: var(--texte-2); font-size: var(--texte-s); }
+.compta-questions-notes p { margin: 0 0 var(--espace-1); }
+.compta-questions-notes button { min-height: var(--cible); }
+.compta-question-quoi li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--espace-3); color: var(--texte-2); font-size: var(--texte-s); }
+.compta-question-quoi summary, .compta-questions-replie > summary { display: inline-flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); color: var(--teal-700); cursor: pointer; list-style: none; }
+.compta-question-autres > * { display: inline-flex; align-items: center; min-height: var(--cible); }
 .compta-decoupe { margin: 0 0 var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon-controle); }
 .compta-decoupe > div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: var(--espace-3); padding: var(--espace-3) var(--espace-4); }
 .compta-decoupe > div + div { border-top: 1px solid var(--bord); font-weight: 600; }
@@ -142,7 +148,7 @@
   .compta-question-pas { display: flex; }
   .compta-question:not([data-actuelle]) { display: none; }
   .compta-questions-suite { display: none; }
-  .compta-question-reponses > button { width: 100%; }
+  .compta-question-autres > * { flex: 1 1 100%; justify-content: center; }
   .compta-decoupe > div { grid-template-columns: minmax(0, 1fr); gap: var(--espace-1); }
 }
 /* Dû : ce qui est payé et la liste des paiements, repliés. */

@@ -84,6 +84,7 @@ export function etapeSansDate({ reservations, netDe, ecartees = new Set(), resum
 // Factures pour la fiduciaire. `preparer` : ce que la base propose (toutes entreprises), `factures` : celles déjà créées ; `id` : l'entreprise.
 // Une ligne se rattache au mois de son service ; un service supprimé ou sans date, encore facturé, se montre toujours.
 // `cause` : ce qui empêche de créer la facture, null quand il suffit de la créer.
+export const sansService = (l) => (l.manque || []).includes("service_supprime");
 export function causeFacture(l) {
   if (l.a_revoir && !l.type) return (l.manque || [])[0] || "a_revoir";
   if (!l.destinataire_nom) return "sans_prestataire";

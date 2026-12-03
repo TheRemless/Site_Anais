@@ -63,6 +63,7 @@ import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
 // Import de tableurs et champs propres (29.11.2026) : les règles de la base, rejouées sur les données de la démo.
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
+import { comptaRepondreLocal, partDisparue } from "./compta-local.mjs";
 import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
 import { banqueDemo } from "./banque-demo.mjs";
 import { questionsDemo } from "./demo-questions.mjs";
@@ -452,6 +453,8 @@ export function creer() {
   const voit = (entiteId, dossierId) => voitTout(contexte(), entiteId) || data.dossiers.some((d) => d.id === dossierId && (d.cree_par === utilisateur.user_id || d.responsable_id === utilisateur.user_id));
   const voitFiche = (x) => {
     const [genre, id] = x.cle.split(":");
+    if (genre === "facture") return droit(x.entite_id, "fiduciaire.gerer") && data.fiduciaire_factures.some((y) => y.reservation_id === id && y.entite_id === x.entite_id);
+    if (genre === "part") return data.banque_rapprochements.some((y) => y.id === id && (y.cible_entite_id || y.entite_id) === x.entite_id && droit(y.entite_id, "banque.voir"));
     const fiche = (genre === "paiement" ? data.paiements : data.reservations_nets).find((y) => y.id === id && y.entite_id === x.entite_id);
     return !!fiche && droit(x.entite_id, genre === "paiement" ? "finances.voir" : "partenaires.nets");
   };
@@ -990,12 +993,14 @@ export function creer() {
     async comptaReponses(entiteIds) {
       return structuredClone(data.comptabilite_reponses.filter((x) => entiteIds.includes(x.entite_id) && voitFiche(x)));
     },
-    async comptaRepondre(x) {
-      if (!droit(x.entite_id, "dossiers.ecrire") || !voitFiche(x)) throw new Error(tr("Votre rôle ne permet pas de répondre ici."));
-      const ligne = { id: uid(), motif: "", jusqua: null, ...x, cree_le: new Date().toISOString(), cree_par: utilisateur.user_id };
-      data.comptabilite_reponses = [...data.comptabilite_reponses.filter((y) => !(y.entite_id === x.entite_id && y.cle === x.cle)), ligne];
-      sauve();
-      return structuredClone(ligne);
+    async comptaRepondre(p) {
+      return comptaRepondreLocal(data, { droit, voitFiche, sauve, redecouper: this.redecouper, signer: (x) => ({ id: uid(), ...x, cree_le: new Date().toISOString(), cree_par: utilisateur.user_id }) }, p);
+    },
+    async banquePartsDisparues(organisationId) {
+      return data.banque_rapprochements.filter((x) => x.statut === "valide" && x.organisation_id === organisationId && droit(x.entite_id, "banque.voir") && partDisparue(data, x)).map((x) => x.id);
+    },
+    async banqueContreparties(organisationId) {
+      return structuredClone(data.banque_contreparties.filter((x) => x.organisation_id === organisationId));
     },
     async banquePartsFiches(organisationId) {
       return structuredClone(data.banque_rapprochements.filter((x) => x.statut === "valide" && x.cible_id && x.organisation_id === organisationId && droit(x.entite_id, "banque.voir")).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut })));

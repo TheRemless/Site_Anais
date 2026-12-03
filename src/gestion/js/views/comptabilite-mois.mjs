@@ -16,10 +16,15 @@ import { vide } from "./commun.mjs";
 const LIGNES_MONTREES = 12;
 const ONGLET = { import: "banque", expliquer: "banque", clients: "encaisser", commissions: "encaisser", du: "du", factures: "fiduciaire", envoi: "fiduciaire", releves: "releves" };
 
-export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banque }) {
-  const d = await chargerMois({ acces, mois, ajd, banque });
+export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous = acces }) {
+  const d = await chargerMois({ acces, mois, ajd, tous });
   const questions = await chargerQuestions(d);
-  const c = cloture(d);
+  const c = cloture(d, questions);
+  const nbQuestions = questions.constats.length;
+  // Expliquer la banque fait tomber une bonne part des questions : tant qu'il en reste, elles viennent après et repliées.
+  const aExpliquer = c.entreprises.reduce((s, e) => s + e.etapes.filter((x) => x.cle === "expliquer").reduce((t, x) => t + x.n, 0), 0);
+  // Ce qui empêche de dire « tout est fait » : une question, une recherche en échec, un relevé qui manque pour vérifier.
+  const verifie = !nbQuestions && !questions.erreur && !questions.bloques.length;
   const nom = moisLong(`${mois}-01`);
   const plusieurs = c.entreprises.length > 1;
 
@@ -67,6 +72,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
       replies.length ? h("details", { class: "compta-motifs" }, h("summary", null, tr("Ce qui n'est pas encore à facturer"), icone("chevron", 16)), h("ul", null, replies.map((t) => h("li", null, t)))) : null
     );
   };
+  const siennes = (e) => questions.constats.filter((q) => q.entite_id === e.id).length;
   const blocEntreprise = (e) => {
     const etapes = utiles(e.etapes);
     const ouvertes = etapes.filter((x) => x.etat !== "fait");
@@ -74,7 +80,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
     return h(
       "section",
       { class: "compta-entreprise", "aria-labelledby": `compta-${e.id}` },
-      h("div", { class: "compta-marge" }, h("h2", { id: `compta-${e.id}` }, e.nom), h("p", null, e.reste ? pluriel(e.reste, N_("{n} étape à finir"), N_("{n} étapes à finir")) : ouvertes.length ? tr("Rien à faire avant la fin du mois") : etapes.length ? tr("Tout est fait") : tr("Rien ce mois-ci"))),
+      h("div", { class: "compta-marge" }, h("h2", { id: `compta-${e.id}` }, e.nom), h("p", null, e.reste ? pluriel(e.reste, N_("{n} étape à finir"), N_("{n} étapes à finir")) : ouvertes.length ? tr("Rien à faire avant la fin du mois") : siennes(e) ? pluriel(siennes(e), N_("{n} question"), N_("{n} questions")) : etapes.length ? (questions.erreur || questions.bloques.length ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci"))),
       h(
         "div",
         { class: "compta-etapes" },
@@ -153,13 +159,22 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
     );
   }
 
+  const etatDuMois = () => {
+    if (!c.fini) return tr("Le mois n'est pas fini : les chiffres vont encore bouger.");
+    const etapes = c.reste ? pluriel(c.reste, N_("{n} étape"), N_("{n} étapes")) : "";
+    const qs = nbQuestions ? pluriel(nbQuestions, N_("{n} question"), N_("{n} questions")) : "";
+    if (etapes || qs) return tr("Avant de clôturer {mois}, il reste {quoi}.", { mois: nom, quoi: etapes && qs ? tr("{a} et {b}", { a: etapes, b: qs }) : etapes || qs });
+    return verifie ? tr("Tout est fait pour {mois}.", { mois: nom }) : tr("Les étapes de {mois} sont faites, mais tout n'a pas pu être vérifié en banque.", { mois: nom });
+  };
+  const blocQ = blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs, entier: !entite && mois === moisVoisin(ajd.slice(0, 7), -1), aExpliquer });
   if (!c.entreprises.some((e) => utiles(e.etapes).length) && !passages.length && !questions.constats.length) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
   return h(
     "div",
     { class: "compta-mois-vue" },
-    h("p", { class: "compta-etat", role: "status" }, !c.fini ? tr("Le mois n'est pas fini : les chiffres vont encore bouger.") : c.reste ? pluriel(c.reste, N_("Il reste {n} étape avant de clôturer {mois}."), N_("Il reste {n} étapes avant de clôturer {mois}."), { mois: nom }) : tr("Tout est fait pour {mois}.", { mois: nom })),
-    blocQuestions({ questions, mois, ajd, sortie, plusieurs, entier: !entite && mois === moisVoisin(ajd.slice(0, 7), -1) }),
+    h("p", { class: "compta-etat", role: "status" }, etatDuMois()),
+    aExpliquer ? null : blocQ,
     h("div", { class: "compta-registre" }, c.entreprises.map(blocEntreprise)),
+    aExpliquer ? blocQ : null,
     blocBouge,
     blocPassages,
     (d.comptes.valeur || []).length ? ligneDelai(acces.map((a) => a.id)) : null

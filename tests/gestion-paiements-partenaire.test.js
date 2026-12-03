@@ -800,7 +800,7 @@ test("Fiduciaire : aucune facture tant qu'une sortie en banque attend sa répons
   // Les boutons se redessinent sur place quand les sorties arrivent : `apres` (qui ferme « Revoir le calcul ») ne sert qu'après un geste.
   assert.match(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /if \(nets\) chargerSortisBanque\(remplir, cx\);/);
   assert.doesNotMatch(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /chargerSortisBanque\(apres\)/);
-  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /lecture\.promesse\.then\(\(change\) => \{ if \(change\) apres\(\); \}\);/, "un seul appel en cours, tous les demandeurs prévenus");
+  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /lectures\.get\(entite\)\.then\(\(change\) => \{ if \(change\) apres\(\); \}\);/, "un seul appel en cours, tous les demandeurs prévenus");
   // Relevés : la ligne est calculée par l'écran sur le contenu du relevé, sans les sorties de banque. Le motif s'ajoute à l'affichage.
   const ligne = { reservation_id: "R1", signal: "sans_facture", manque: [] };
   assert.deepEqual(avecMotifSortie(ligne, true).manque, ["sortie_banque_attend"], "ligne prête, une sortie attend : plus de « Créer la facture »");
@@ -810,7 +810,7 @@ test("Fiduciaire : aucune facture tant qu'une sortie en banque attend sa répons
   assert.equal(avecMotifSortie(avecMotifSortie(ligne, true), true).manque.length, 1, "jamais deux fois");
   for (const autre of [{ signal: null }, { signal: "ecart" }, { annule: true }, { sur_place: true }]) assert.deepEqual(avecMotifSortie({ ...ligne, ...autre }, true).manque, [], JSON.stringify(autre));
   assert.equal(ligne.manque.length, 0, "la ligne du relevé n'est pas modifiée : son contenu envoyé ne change pas (R404-28)");
-  assert.match(lire("src/gestion/js/views/releves.mjs"), /const l = avecSortieEnAttente\(brute\);/);
+  assert.match(lire("src/gestion/js/views/releves.mjs"), /const l = avecSortieEnAttente\(brute, cx\);/);
   // Les liens vers la fiche du dossier passent par un paramètre que la route accepte : « #/dossier/<id>#services » ne menait à aucun écran.
   const route = /^#\/dossier\/([\w-]+)(?:\?.*)?$/;
   assert.match(lire("src/gestion/js/app.mjs"), /\[\/\^#\\\/dossier\\\/\(\[\\w-\]\+\)\(\?:\\\?\.\*\)\?\$\/, "dossiers"/, "la route du dossier est toujours celle-ci");

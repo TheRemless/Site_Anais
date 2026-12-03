@@ -12,6 +12,7 @@
 //   * une question par partenaire, pas par service.
 // L'entreprise d'une question est celle de la FICHE. Le compte bancaire peut être rangé sous une autre : ses droits à lui se lisent à part.
 import { versementsDe } from "./paiements-partenaire-calc.mjs";
+import { MEMES_COLONNES } from "./controles-compta-colonnes.mjs";
 
 // Marque un texte à traduire sans le traduire (même convention que i18n.mjs, sans en dépendre : l'Assistant lit ce fichier côté serveur).
 const N_ = (x) => x;
@@ -115,12 +116,10 @@ function fiches({ entreprises, paiements }) {
 export const cleFiche = (f) => `${f.cible}:${f.id}`;
 export const empreinte = (f, rattache = 0) => [f.centimes, f.attendu, f.date || "", f.moyen || "", f.solde ? 1 : 0, f.annule ? 1 : 0, f.versements.length, rattache].join("|");
 // Ce que la fiche disait, colonne par colonne : la base compare avant d'écrire (compta_repondre, migration 261).
-const vuDe = (f) =>
-  f.cible === "paiement"
-    ? { montant: f.paiement.montant, date: f.paiement.date || null, moyen: f.paiement.moyen || "", dossier_id: f.dossier_id }
-    : f.cible === "net"
-      ? { net_prevu: f.net.net_prevu ?? null, net_paye: f.net.net_paye ?? null, paye_le: f.net.paye_le || null, paye_moyen: f.net.paye_moyen || "" }
-      : { commission_prevue: f.net.commission_prevue ?? null, commission_recue: f.net.commission_recue ?? null, commission_recue_le: f.net.commission_recue_le || null, commission_partielle_le: f.net.commission_partielle_le || null, commission_recue_moyen: f.net.commission_recue_moyen || "" };
+const vuDe = (f) => {
+  const x = f.cible === "paiement" ? f.paiement : f.net;
+  return Object.fromEntries(MEMES_COLONNES[f.cible].map((k) => [k, x[k] ?? null]));
+};
 
 // ---- À qui est un mouvement -------------------------------------------------------------------------------------------------------------------------
 // Ce qui peut se redécouper sans défaire une vraie explication : une part « autre », un remboursement ou un virement par erreur, sans fiche derrière.
@@ -222,8 +221,8 @@ export function facons(montants, somme) {
 }
 
 // Les preuves fortes : pour chaque mouvement d'une personne reconnue, l'unique ensemble de fiches à elle qui fait exactement le montant libre. On regarde
-// d'abord ce qui est noté le jour même, puis à quatre jours près, puis ce qui est attendu sans être noté, puis ce qui est noté à une autre date. Deux façons,
-// deux mouvements pareils ou une fiche prise deux fois : plus de preuve.
+// d'abord ce qui est noté à quatre jours près et ce qui est attendu sans être noté, puis ce qui est noté à une autre date. Deux façons, deux mouvements pareils ou
+// une fiche prise deux fois : plus de preuve. (Se contenter du jour même trompait une fois sur cent quand la date notée s'écarte de celle du virement.)
 function preuves(ouvertes, mouvements) {
   const trouvees = [];
   for (const m of mouvements) {
@@ -232,9 +231,7 @@ function preuves(ouvertes, mouvements) {
     for (const cible of m.sens > 0 ? ["commission", "paiement"] : ["net"]) {
       const siennes = ouvertes.filter((f) => f.cible === cible && peutContenir(f, m, f.comptes) && lien(f, m) === "sien");
       const rangs = [
-        (f, d) => f.centimes && f.date === d,
-        (f, d) => f.centimes && ecartJours(f.date, d) <= DELAI_BANQUE,
-        (f, d) => !f.centimes && f.date_service <= d && d <= jours(f.date_service, HORIZON),
+        (f, d) => (f.centimes ? ecartJours(f.date, d) <= DELAI_BANQUE : f.date_service <= d && d <= jours(f.date_service, HORIZON)),
         (f, d) => f.centimes && f.date_service && f.date_service <= d && d <= jours(f.date_service, HORIZON),
       ];
       for (const rang of rangs) {
@@ -308,7 +305,7 @@ export function controler(x) {
     return !!r && r.empreinte === vue && (r.reponse === "normal" || (!!r.jusqua && r.jusqua >= ajd));
   };
   const parEntreprise = new Map(entreprises.map((e) => [e.id, e]));
-  const ctx = { ajd, garde: !!reponses, mouvements, comptes, ouvertes: [] };
+  const ctx = { ajd, garde: !!reponses, mouvements, comptes, ouvertes: [], faites: new Set() };
 
   const ouvertes = ctx.ouvertes;
   for (const f of toutes) {
@@ -330,7 +327,7 @@ export function controler(x) {
   const couverte = (f) => tousCouvrent(f.comptes, f.du, f.au);
 
   const sortie = [];
-  const faites = new Set();
+  const faites = ctx.faites;
   const ajouter = (lot, c) => {
     for (const f of lot) faites.add(f.cle);
     if (c) sortie.push(assembler(lot, c));
@@ -357,13 +354,14 @@ export function controler(x) {
   const prets = restent.filter((f) => {
     f.sorte = sorte(f);
     if (f.sorte === "attendue") return ajd > f.au;
+    if (f.sorte === "pas_note") return true;
     if (f.sorte === "montant") return !f.converti && f.manque !== 0 && !(f.cible === "net" && f.manque < 0);
     return f.manque > 0 || f.converti;
   });
   for (const lot of grouper(prets, (f) => (["montant", "pas_note"].includes(f.sorte) || f.converti ? f.cle : f.cible === "paiement" ? [f.entite_id, f.dossier_id, f.sorte, f.moyen, f.centimes].join("|") : !f.partenaire_id ? f.cle : [f.entite_id, f.cible, f.sorte, f.partenaire_id, f.moyen, f.facture ? 1 : 0].join("|"))).values()) {
     // Un paiement groupé se reconnaît à son lot ou à sa date : s'il colle à un seul mouvement, il fait sa propre question.
     let reste = lot;
-    if (lot.length > 1)
+    if (lot.length > 1 && lot[0].cible !== "paiement")
       for (const groupe of [...grouper(lot.filter((f) => f.lot), (f) => f.lot).values(), ...grouper(lot.filter((f) => !f.lot && f.centimes), (f) => f.date).values()]) {
         if (groupe.length === reste.length || !groupe.every((f) => reste.includes(f))) continue;
         const p = piste(groupe, ctx);
@@ -371,7 +369,7 @@ export function controler(x) {
       }
     if (reste.length) ajouter(reste, question(reste, piste(reste, ctx), ctx));
   }
-  sortie.push(...partsDisparues(x, { ...ctx, mouvements, mois, repondu, parEntreprise }), ...facturesOrphelines(x, { ...ctx, mois, repondu, parEntreprise }));
+  sortie.push(...partsDisparues(x, { ...ctx, mouvements, mois, repondu, parEntreprise, reprises: new Set(sortie.flatMap((c) => c.solutions.flatMap((s) => (s.mouvements || []).flatMap((m) => m.vu.filter((v) => v.prendre > 0).map((v) => v.id))))) }), ...facturesOrphelines(x, { ...ctx, mois, repondu, parEntreprise }));
 
   // Ce qui ne peut pas encore se vérifier se dit, au lieu de passer pour fait.
   const attendent = ouvertes.filter((f) => !faites.has(f.cle) && f.manque > 0 && moisDe(f.jour) === mois && moisDe(f.au) > mois);
@@ -469,7 +467,13 @@ function prouve(lot, m, ctx) {
 }
 
 // Une piste sans preuve complète : montrée à égalité avec les autres réponses, avec le nom lu sur le relevé. null quand rien n'est assez sûr pour être dit.
+// Un mouvement ne se propose qu'à une question à la fois.
 function piste(lot, ctx) {
+  const p = chercherPiste(lot, ctx);
+  if (p) for (const x of p.mouvements) ctx.mouvements.find((m) => m.id === x.mouvement_id).pris = true;
+  return p;
+}
+function chercherPiste(lot, ctx) {
   const f = lot[0];
   if (lot.some((y) => !y.cherchable || !y.ecrit)) return null;
   const somme = lot.reduce((s, y) => s + y.manque, 0);
@@ -482,7 +486,7 @@ function piste(lot, ctx) {
   const plusProche = (liste) => [...liste].sort((a, b) => ecartJours(a.date, f.jour) - ecartJours(b.date, f.jour) || a.id.localeCompare(b.id))[0];
   const simple = (m, genre) => m && { genre, m, mouvements: [rattachement(m, lot.map((y) => partDe(y)))], valeurs: valeursRattachement(lot, m) };
   // Autant de virements du même montant que de fiches pareilles : un chacun, dans l'ordre des dates.
-  const concurrente = (c) => ctx.ouvertes.some((y) => !lot.includes(y) && y.sens === f.sens && y.manque === c && y.cherchable && y.du <= lot.at(-1).au && y.au >= f.du);
+  const concurrente = (c) => ctx.ouvertes.some((y) => !lot.includes(y) && !ctx.faites.has(y.cle) && y.sens === f.sens && y.manque === c && y.cherchable && y.du <= lot.at(-1).au && y.au >= f.du);
   if (lot.length > 1 && lot.every((y) => y.manque === f.manque && y.centimes)) {
     const pareils = possibles.filter((m) => lien(f, m) !== "non" && m.libre === f.manque && proche(m)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     if (pareils.length === lot.length && !concurrente(f.manque)) return { genre: "pareils", m: pareils[0], mouvements: pareils.map((m, i) => rattachement(m, [partDe(lot[i])])), valeurs: pareils.flatMap((m, i) => valeursRattachement([lot[i]], m)) };
@@ -583,16 +587,16 @@ function question(lot, p, ctx) {
 
 // ---- Ce qui a perdu sa fiche --------------------------------------------------------------------------------------------------------------------------
 // Une ligne de banque rapprochée d'un service ou d'un paiement supprimé depuis : on lui cherche une autre fiche, sinon on demande.
-function partsDisparues(x, { mouvements, mois, garde, repondu, parEntreprise }) {
+function partsDisparues(x, { mouvements, mois, garde, repondu, parEntreprise, reprises }) {
   const disparues = new Set(x.disparues || []);
   const sortie = [];
   for (const m of mouvements) for (const p of m.valides) {
     if (!disparues.has(p.id) || moisDe(m.date) !== mois) continue;
-    const e = parEntreprise.get(p.cible_entite_id) || parEntreprise.get(m.compte.entite_id);
+    const e = parEntreprise.get(p.cible_entite_id || m.compte.entite_id);
     const cle = `part:${p.id}`;
     const vue = `${c2(p.montant)}`;
     // La part est déjà proposée à une fiche dans une autre question : une seule suffit.
-    if (!e || repondu(e.id, cle, vue)) continue;
+    if (!e || reprises.has(p.id) || repondu(e.id, cle, vue)) continue;
     const vars = { montant: argent(c2(p.montant), m.compte.devise), date: m.date, nom: (m.contrepartie || {}).nom || "" };
     sortie.push({
       id: `${e.id}:${cle}`, type: "disparue", entite_id: e.id, cible: p.cible, fiche_id: p.id, reservation_id: null, dossier_id: null, partenaire_id: null, date: m.date, empreinte: vue, devise: m.compte.devise, montant: Number(p.montant),

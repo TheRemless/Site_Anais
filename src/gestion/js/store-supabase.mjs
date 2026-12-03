@@ -1658,15 +1658,35 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     // Réponses gardées (migration 261). null : table pas encore là, l'écran ne propose ni « C'est normal » ni « Pas encore ».
     async comptaReponses(entiteIds) {
-      const { data, error } = await sb.from("comptabilite_reponses").select("*").in("entite_id", entiteIds).limit(5000);
-      if (error) {
-        if (error.code === "42P01" || error.code === "PGRST205") return null;
-        throw new Error(error.message);
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const { data, error } = await sb.from("comptabilite_reponses").select("*").in("entite_id", entiteIds).order("id").range(debut, debut + 999);
+        if (error) {
+          if (error.code === "42P01" || error.code === "PGRST205") return null;
+          throw new Error(error.message);
+        }
+        lignes.push(...data);
+        if (data.length < 1000) return lignes;
       }
-      return data;
     },
-    async comptaRepondre({ entite_id, cle, empreinte, reponse, jusqua = null, motif = "" }) {
-      return verifie(await sb.from("comptabilite_reponses").upsert({ entite_id, cle, empreinte, reponse, jusqua, motif }, { onConflict: "entite_id,cle" }).select().single());
+    // Une réponse entière en une transaction (migration 261) : mouvements, fiches et réponses gardées, ou rien. « compta_change » : quelqu'un a changé ce que la
+    // personne regardait.
+    async comptaRepondre(p) {
+      return verifieAvecCode(await sb.rpc("compta_repondre", { p_reponse: p }));
+    },
+    async banquePartsDisparues(organisationId) {
+      const { data, error } = await sb.rpc("banque_parts_disparues", { p_organisation: organisationId });
+      if (error && ["PGRST202", "42883"].includes(error.code)) return [];
+      return (verifie({ data, error }) || []).map((x) => (typeof x === "string" ? x : x.banque_parts_disparues));
+    },
+    // Ce que la Banque a appris d'un compte ou d'un nom (migration 203) : à qui il est.
+    async banqueContreparties(organisationId) {
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const page = verifie(await sb.from("banque_contreparties").select("id, banque, compte, nom_cle, genre, client_id, partenaire_id").eq("organisation_id", organisationId).order("id").range(debut, debut + 999)) || [];
+        lignes.push(...page);
+        if (page.length < 1000) return lignes;
+      }
     },
     // Écrit sur une ligne privée (commission, reçu) seulement si elle est encore telle que l'écran l'a lue : la table n'a pas de version, la
     // condition porte sur les montants et la date de solde. Un encaissement noté entre-temps n'est jamais écrasé. Trace : journal (migration 37).

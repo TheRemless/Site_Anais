@@ -18,9 +18,11 @@ const recue = (m, le, moyen = "virement", x = {}) => ({ commission_prevue: m, co
 const mvt = (id, date, montant, x = {}) => ({ id, date, montant, statut: "a_expliquer", contrepartie: {}, description: "", ...x });
 const part = (mouvement_id, cible, cible_id, montant, libelle = "") => ({ id: `${mouvement_id}-${cible}-${cible_id}-${montant}`, mouvement_id, cible, cible_id, montant, libelle, statut: "valide" });
 const COMPTE = (mouvements = [], x = {}) => ({ id: "B", entite_id: "ZTP", devise: "THB", banque: "Banque", libelle: "Courant", rapproche: true, imports: [{ periode: "2026-10" }, { periode: NOV }], mouvements, ...x });
-const monde = ({ services = [], mouvements = [], parts = [], comptes = null, paiements = [], factures = [], reponses = [], peut = () => true, mois = NOV, ajd = "2026-12-03", reglages = {}, devise = "THB" } = {}) =>
-  C.constats({ mois, ajd, paiements, parts, factures, reponses, comptes: comptes || [COMPTE(mouvements)], entreprises: [{ id: "SECRET", devise, reglages, reservations: services.map((s) => s.r), netDe: (r) => (services.find((s) => s.r.id === r.id) || {}).n || null, ecartees: new Set(), partenaires: [{ id: "P1", nom: "Grottes Exemple" }, { id: "P2", nom: "Lagon Bleu" }], peut }] });
+const monde = ({ services = [], mouvements = [], parts = [], comptes = null, paiements = [], factures = [], reponses = [], peut = () => true, contreparties = [], disparues = [], orphelines = [], mois = NOV, ajd = "2026-12-03", reglages = {}, devise = "THB" } = {}) =>
+  C.constats({ mois, ajd, paiements, parts, factures, reponses, contreparties, disparues, orphelines, comptes: comptes || [COMPTE(mouvements)], entreprises: [{ id: "SECRET", devise, reglages, reservations: services.map((s) => s.r), netDe: (r) => (services.find((s) => s.r.id === r.id) || {}).n || null, ecartees: new Set(), partenaires: [{ id: "P1", nom: "Grottes Exemple" }, { id: "P2", nom: "Lagon Bleu" }], peut }] });
 const codes = (c) => c.solutions.map((s) => s.code);
+const principal = (c) => (c.solutions.find((s) => s.principal) || {}).code || null;
+const relier = (c) => c.solutions.find((s) => s.code === "rattacher");
 
 // ---- Les trois cas d'acceptation ---------------------------------------------------------------------------------------------------------------
 const GROTTES = mvt("M1600", "2026-11-22", 1600, { statut: "rapproche", contrepartie: { nom: "GROTTES EXEMPLE CO" } });
@@ -29,31 +31,30 @@ test("cas 1 : 600 notés par virement et facturés, 1 600 du même partenaire ex
   const [c, ...reste] = monde({ services: [svc("a", {}, recue(600, "2026-11-22"))], mouvements: [GROTTES], parts: [AUTRE], factures: [{ reservation_id: "a", numero: "COM-1", montant: 600 }] });
   assert.equal(reste.length, 0);
   assert.deepEqual([c.type, c.id, c.entite_id, c.montant, c.devise], ["facture_introuvable", "SECRET:commission:N-a", "SECRET", 600, "THB"]);
-  assert.deepEqual(codes(c), ["rattacher", "autrement", "pas_recu", "normal"]);
-  const s = c.solutions[0];
-  assert.deepEqual(s.parts.map((p) => [p.cible, p.cible_id, p.montant, p.libelle]), [["commission", "N-a", 600, ""], ["autre", null, 1000, "remboursement à reverser au client"]]);
-  assert.deepEqual([s.rouvrir, s.mouvement_id, s.compte_entite_id, s.periode], [true, "M1600", "ZTP", NOV], "le compte est rangé sous une autre entreprise que la fiche");
-  assert.match(s.raison.texte, /semble venir.*peut-être/, "jamais affirmé");
-  assert.match(c.solutions[2].raison.texte, /avoir/, "la facture émise se corrige par un avoir");
-  // Sans facture, la même question sans parler de facture.
-  assert.equal(monde({ services: [svc("a", {}, recue(600, "2026-11-22"))], mouvements: [GROTTES], parts: [AUTRE] })[0].type, "introuvable");
-  // Une facture annulée par son avoir ne compte plus.
-  assert.equal(monde({ services: [svc("a", {}, recue(600, "2026-11-22"))], factures: [{ reservation_id: "a", numero: "COM-1", montant: 600 }, { reservation_id: "a", numero: "CN-1", montant: -600 }] })[0].type, "introuvable");
+  assert.deepEqual([codes(c), principal(c)], [["banque", "rattacher", "autrement", "pas_recu", "normal"], null], "une piste, pas une preuve : à égalité avec les autres réponses");
+  const [m] = relier(c).mouvements;
+  assert.deepEqual([m.mouvement_id, m.compte_entite_id, m.periode, m.rouvrir], ["M1600", "ZTP", NOV, true], "le compte est rangé sous une autre entreprise que la fiche");
+  assert.deepEqual([m.vu, m.parts], [[{ id: AUTRE.id, montant: 1600, prendre: 600 }], [{ cible: "commission", cible_id: "N-a", montant: 600 }]], "600 pris sur la part « autre », rien d'autre");
+  assert.deepEqual(m.apres.map((p) => [p.cible, p.montant, p.libelle]), [["commission", 600, ""], ["autre", 1000, "remboursement à reverser au client"]]);
+  assert.match(relier(c).raison.texte, /peut-être/, "jamais affirmé");
+  assert.match(c.solutions.find((s) => s.code === "pas_recu").raison.texte, /avoir/, "la facture émise se corrige par un avoir");
+  assert.equal(monde({ services: [svc("a", {}, recue(600, "2026-11-22"))], mouvements: [GROTTES], parts: [AUTRE] })[0].type, "introuvable", "sans facture, la même question sans parler de facture");
+  assert.equal(monde({ services: [svc("a", {}, recue(600, "2026-11-22"))], factures: [{ reservation_id: "a", numero: "COM-1", montant: 600 }, { reservation_id: "a", numero: "CN-1", montant: -600 }] })[0].type, "introuvable", "une facture annulée par son avoir ne compte plus");
 });
 
 test("cas 1 bis : 600 notés la veille, l'entrée de 1 600 du même partenaire n'est pas expliquée : 600 dedans, 1 000 restent à expliquer", () => {
   const [c, ...reste] = monde({ services: [svc("a", {}, recue(600, "2026-11-21"))], mouvements: [{ ...GROTTES, statut: "a_expliquer" }] });
-  assert.deepEqual([reste.length, c.type, codes(c)[0]], [0, "introuvable", "rattacher"]);
-  const s = c.solutions[0];
-  assert.deepEqual([s.rouvrir, s.parts, s.raison.vars.reste], [false, [{ cible: "commission", cible_id: "N-a", montant: 600, libelle: "" }], { montant: 1000, devise: "THB" }], "rien à rouvrir, et le reste n'est pas inventé");
+  assert.deepEqual([reste.length, c.type, principal(c)], [0, "introuvable", null]);
+  const [m] = relier(c).mouvements;
+  assert.deepEqual([m.rouvrir, m.parts, m.vu, relier(c).raison.vars.reste], [false, [{ cible: "commission", cible_id: "N-a", montant: 600 }], [], { montant: 1000, devise: "THB" }], "rien à redécouper, et le reste n'est pas inventé");
 });
 
-test("cas 2 : 400 attendus pour le service du 23, rien de noté, aucun mouvement : relancer, en espèces, pas encore", () => {
-  const b = svc("b", { date_service: "2026-11-23" }, { commission_prevue: 400 });
-  const [c] = monde({ services: [b], mouvements: [GROTTES], parts: [AUTRE] });
-  assert.deepEqual([c.type, codes(c)], ["attendue", ["relancer", "recu_especes", "attendre"]], "le mouvement du 22 est d'avant le service");
+test("cas 2 : 400 attendus pour le service du 23, rien de noté, aucun mouvement : attendre, écrire, en espèces, aucune en bouton principal", () => {
+  const b = svc("b", { date_service: "2026-11-22" }, { commission_prevue: 400 });
+  const [c] = monde({ services: [b] });
+  assert.deepEqual([c.type, codes(c), principal(c)], ["attendue", ["banque", "recu_especes", "attendre", "relancer", "normal"], null]);
   assert.deepEqual(monde({ services: [b], ajd: "2026-11-29" }), [], "dans le délai : rien à demander");
-  assert.equal(monde({ services: [b], reglages: { comptabilite: { delai_commission: 20 } } }).length, 0, "délai réglé à 20 jours : le relevé ne couvre pas encore");
+  assert.equal(monde({ services: [b], reglages: { comptabilite: { delai_commission: 20 } } }).length, 0, "délai réglé à 20 jours : la question viendra en décembre");
 });
 
 test("cas 3 : 1 000 notés par virement le 1er du mois suivant, relevé arrêté au 30 : aucune question, ni ce mois-ci ni le suivant", () => {
@@ -67,95 +68,182 @@ test("couverture : délai avant et après, relevé demandé avant la fin du mois
   assert.deepEqual([q("2026-11-26"), q("2026-11-27"), q("2026-11-30")], [1, 0, 0], "quatre jours pour arriver");
   assert.equal(q("2026-11-02", [COMPTE([], { imports: [{ periode: NOV }] })]), 0, "octobre manque : le virement a pu partir le 30");
   assert.equal(q("2026-11-02"), 1);
-  assert.deepEqual(["2026-11-25", "2026-11-26"].map((demande_le) => q("2026-11-21", [COMPTE([], { imports: [{ periode: NOV, demande_le }] })])), [0, 1], "un fichier demandé le 25 s'arrête au 24");
+  assert.deepEqual(["2026-11-25", "2026-11-26"].map((demande_le) => q("2026-11-21", [COMPTE([], { imports: [{ periode: "2026-10" }, { periode: NOV, demande_le }] })])), [0, 1], "un fichier demandé le 25 s'arrête au 24");
   assert.equal(q("2026-11-22", [COMPTE(), COMPTE([], { id: "B2", imports: [] })]), 0, "l'argent a pu arriver sur l'autre compte");
   assert.equal(q("2026-11-22", [COMPTE([], { devise: "CHF" })]), 0);
   assert.equal(q("2026-11-22", [COMPTE([], { imports: [{ periode: "2026-10" }, { periode: NOV, statut: "remplace" }] })]), 0, "un relevé remplacé ne couvre rien");
   assert.equal(q("2026-11-22", []) + q("2026-11-22", [COMPTE([], { actif: false })]), 0);
 });
 
-test("espèces : jamais cherchées en banque ; Wise : seulement si un compte Wise est suivi", () => {
-  const q = (moyen, comptes) => monde({ services: [svc("a", {}, recue(600, "2026-11-22", moyen))], comptes }).map((c) => c.type);
+test("fin de mois : ce qui n'est pas encore couvert se dit, puis se demande le mois suivant, jamais dans un mois fermé (RC-B07)", () => {
+  const services = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`).map((d, i) => svc(`r${i}`, { date_service: d, partenaire_id: `X${i}` }, recue(600 + i, d)));
+  const voir = (mois, periodes, ajd) => C.controler({ mois, ajd, paiements: [], parts: [], factures: [], reponses: [], comptes: [COMPTE([], { imports: periodes.map((periode) => ({ periode })) })], entreprises: [{ id: "SECRET", devise: "THB", reglages: {}, reservations: services.map((s) => s.r), netDe: (r) => services.find((s) => s.r.id === r.id).n, ecartees: new Set(), partenaires: [], peut: () => true }] });
+  const nov = voir(NOV, ["2026-10", NOV], "2026-12-03");
+  assert.deepEqual([nov.constats.length, nov.plusTard, nov.bloques], [26, { n: 4, depuis: "2026-11-27" }, []]);
+  assert.equal(voir("2026-12", ["2026-10", NOV, "2026-12"], "2027-01-05").constats.length, 4, "les quatre derniers jours remontent en décembre");
+  assert.equal(voir(NOV, ["2026-10", NOV, "2026-12"], "2027-01-05").constats.length, 26, "novembre ne change pas après coup");
+  assert.deepEqual(voir(NOV, ["2026-10"], "2026-12-03").bloques, [{ compte_id: "B", periode: NOV }], "le relevé du mois manque : il se nomme");
+  assert.deepEqual(voir(NOV, [NOV], "2026-12-03").bloques, [{ compte_id: "B", periode: "2026-10" }]);
+});
+
+test("espèces : jamais cherchées en banque ; Wise : seulement si un compte Wise est suivi, et la phrase nomme Wise", () => {
+  const q = (moyen, comptes) => monde({ services: [svc("a", {}, recue(600, "2026-11-22", moyen))], comptes });
   assert.deepEqual([q("especes"), q("paypal"), q("autre"), q("wise")], [[], [], [], []]);
   const wise = COMPTE([], { id: "W", banque: "Wise" });
-  assert.deepEqual(q("wise", [COMPTE([], { imports: [] }), wise]), ["introuvable"], "le compte Wise couvre, l'autre n'a pas à couvrir");
-  assert.deepEqual(q("virement", [COMPTE(), { ...wise, imports: [] }]), ["introuvable"], "et un virement ne se cherche pas sur Wise");
+  const [c] = q("wise", [COMPTE([], { imports: [] }), wise]);
+  assert.deepEqual([c.type, c.pourquoi.vars.compte, /par virement/.test(c.pourquoi.texte)], ["introuvable", "Wise", false], "le compte Wise couvre, l'autre n'a pas à couvrir");
+  assert.equal(q("virement", [COMPTE(), { ...wise, imports: [] }]).length, 1, "et un virement ne se cherche pas sur Wise");
 });
 
-// ---- Chaque sorte de question ------------------------------------------------------------------------------------------------------------------------
-test("rattaché et au bon montant : rien ; montant différent : le reste à trouver, ou le montant de la banque", () => {
+// ---- La preuve, la piste, rien -------------------------------------------------------------------------------------------------------------------------
+const NOM = { contrepartie: { nom: "GROTTES EXEMPLE CO" } };
+test("preuve : montant exact et nom reconnu, une seule façon d'y arriver ; sinon aucun bouton principal", () => {
   const a = svc("a", {}, recue(600, "2026-11-22"));
-  const m = mvt("M", "2026-11-22", 350, { statut: "rapproche" });
-  assert.deepEqual(monde({ services: [a], mouvements: [{ ...m, montant: 600 }], parts: [part("M", "commission", "N-a", 600)] }), []);
-  const [c] = monde({ services: [a], mouvements: [m], parts: [part("M", "commission", "N-a", 350)] });
-  assert.deepEqual([c.type, c.montant, codes(c)], ["montant", 250, ["corriger_montant", "normal"]]);
-  assert.deepEqual(C.valeursSolution(c.solutions[0], c), { commission_recue: 350 });
-  const [d] = monde({ services: [a], mouvements: [m, mvt("M2", "2026-11-24", 250, { contrepartie: { nom: "Grottes Exemple" } })], parts: [part("M", "commission", "N-a", 350)] });
-  assert.deepEqual([codes(d), d.solutions[0].parts[0].montant], [["rattacher", "corriger_montant", "normal"], 250]);
-  assert.ok(!codes(monde({ services: [a], mouvements: [m], parts: [part("M", "commission", "N-a", 350)], factures: [{ reservation_id: "a", numero: "C", montant: 600 }] })[0]).includes("corriger_montant"), "déjà facturé : le montant ne se corrige pas d'ici");
-  // Rapproché dans un mois qui n'est pas affiché : la preuve compte quand même.
-  assert.deepEqual(monde({ services: [a], parts: [part("M-ancien", "commission", "N-a", 600)] }), []);
+  const voir = (mouvements, x = {}) => monde({ services: [a, ...(x.services || [])], mouvements, parts: x.parts || [], contreparties: x.contreparties });
+  const [c] = voir([mvt("M", "2026-11-23", 600, NOM)]);
+  assert.deepEqual([c.type, principal(c), relier(c).mouvements[0].mouvement_id, c.solutions.slice(1).map((s) => s.code)], ["mouvement", "rattacher", "M", ["banque", "normal"]]);
+  for (const [mouvements, x, pourquoi] of [
+    [[mvt("M", "2026-11-23", 600)], {}, "personne de nommé"],
+    [[mvt("M", "2026-11-23", 900, NOM)], {}, "un autre montant"],
+    [[mvt("M", "2026-11-23", 600, NOM), mvt("M2", "2026-11-23", 600, NOM)], {}, "deux virements pareils"],
+    [[mvt("M", "2026-11-23", 600, NOM)], { services: [svc("b", {}, recue(600, "2026-11-22"))] }, "deux services pareils"],
+    [[mvt("M", "2026-11-22", 600, NOM)], { services: [svc("b", {}, recue(200, "2026-11-22")), svc("c", {}, recue(400, "2026-11-22"))] }, "600 ou 200 et 400"],
+    [[mvt("M", "2026-11-23", 600, { statut: "rapproche", ...NOM })], { parts: [part("M", "autre", null, 600, "divers")] }, "déjà expliqué par quelqu'un"],
+  ]) assert.ok(voir(mouvements, x).every((q) => !principal(q)), pourquoi);
+  // Le compte d'un partenaire se reconnaît aux fiches déjà rapprochées avec lui, ou à ce que la Banque a appris.
+  const deja = { services: [svc("z", {}, recue(50, "2026-11-10"))], parts: [part("M0", "commission", "N-z", 50)] };
+  const connu = (compte) => voir([mvt("M0", "2026-11-10", 50, { contrepartie: { compte: "123" } }), mvt("M", "2026-11-23", 600, { contrepartie: { compte, nom: "MR X" } })], deja)[0];
+  assert.deepEqual([principal(connu("123")), principal(connu("456"))], ["rattacher", null]);
+  const appris = (k) => voir([mvt("M", "2026-11-23", 600, { contrepartie: { compte: "77", nom: "นาย สมชาย" } })], { contreparties: [{ compte: "77", banque: "", nom_cle: "", genre: "partenaire", partenaire_id: "P1", ...k }] })[0];
+  assert.deepEqual([principal(appris({})), codes(appris({ partenaire_id: "P2" })).includes("rattacher"), codes(appris({ genre: "client", client_id: "C" })).includes("rattacher")], ["rattacher", false, false], "un nom thaï se reconnaît par le compte appris, et celui d'un autre n'est jamais proposé");
 });
 
-test("mouvement libre : même montant, ou même partenaire avec un reste ; jamais un mouvement expliqué par une vraie fiche", () => {
+test("jamais proposé : un autre partenaire connu, un mot courant, un mouvement pris par une vraie fiche, masqué, ignoré, du mauvais sens (RC-B03, RC-B04)", () => {
   const a = svc("a", {}, recue(600, "2026-11-22"));
-  const premiere = (mouvements, parts) => monde({ services: [a], mouvements, parts })[0].solutions[0];
-  assert.deepEqual([premiere([mvt("M", "2026-11-23", 600)]).code, premiere([mvt("M", "2026-11-23", 600)]).rouvrir], ["rattacher", false]);
-  assert.equal(premiere([mvt("M", "2026-11-23", 900, { contrepartie: { nom: "GROTTES EXEMPLE" } })]).parts.length, 1, "le reste attend une explication");
   for (const [m, p, pourquoi] of [
+    [mvt("M", "2026-11-23", 600, { contrepartie: { nom: "LAGON BLEU CO LTD" } }), [], "le virement d'un autre partenaire connu"],
     [mvt("M", "2026-11-23", 900), [], "un autre montant de quelqu'un d'inconnu"],
-    [mvt("M", "2026-11-23", -600), [], "une sortie"],
-    [mvt("M", "2026-11-29", 600), [], "trop tard"],
-    [mvt("M", "2026-11-23", 600, { masque: true }), [], "une ligne masquée"],
-    [mvt("M", "2026-11-23", 600, { statut: "ignore" }), [], "une ligne ignorée"],
-    [mvt("M", "2026-11-23", 600, { statut: "rapproche", contrepartie: { nom: "GROTTES EXEMPLE" } }), [part("M", "commission", "N-z", 600)], "déjà une autre commission"],
+    [mvt("M", "2026-11-23", -600, NOM), [], "une sortie"],
+    [mvt("M", "2026-11-29", 600), [], "trop tard, sans nom"],
+    [mvt("M", "2026-11-23", 600, { masque: true, ...NOM }), [], "une ligne masquée"],
+    [mvt("M", "2026-11-23", 600, { statut: "ignore", ...NOM }), [], "une ligne ignorée"],
+    [mvt("M", "2026-11-23", 600, { statut: "rapproche", ...NOM }), [part("M", "commission", "N-z", 600)], "déjà une autre commission"],
     [mvt("M", "2026-11-23", 600, { statut: "rapproche" }), [part("M", "autre", null, 600, "divers")], "« autre » de quelqu'un d'inconnu"],
-    [mvt("M", "2026-11-23", 600, { statut: "rapproche", contrepartie: { nom: "GROTTES EXEMPLE" } }), [part("M", "apport", null, 600)], "un apport de l'associée"],
-  ]) assert.notEqual(premiere([m], p).code, "rattacher", pourquoi);
-  assert.notEqual(premiere([mvt("M", "2026-11-23", 600), mvt("M2", "2026-11-23", 600)]).code, "rattacher", "deux mouvements aussi probables : la personne choisit dans Banque");
-  // Le compte d'un partenaire se reconnaît aux fiches déjà rapprochées avec lui, et écarte celui d'un autre.
-  const deja = svc("z", { partenaire_id: "P1" }, recue(50, "2026-11-10"));
-  const connu = (compteDe) => monde({ services: [a, deja], mouvements: [mvt("M0", "2026-11-10", 50, { contrepartie: { compte: "123" } }), mvt("M", "2026-11-23", 900, { contrepartie: { compte: compteDe } })], parts: [part("M0", "commission", "N-z", 50)] })[0].solutions[0].code;
-  assert.deepEqual([connu("123"), connu("456")], ["rattacher", "autrement"]);
+    [mvt("M", "2026-11-23", 600, { statut: "rapproche", ...NOM }), [part("M", "apport", null, 600)], "un apport de l'associée"],
+    [mvt("M", "2026-11-23", 600, NOM), [{ ...part("M", "commission", "N-z", 600), statut: "propose" }], "la Banque le propose à une autre fiche"],
+  ]) assert.ok(!codes(monde({ services: [a], mouvements: [m], parts: p })[0]).includes("rattacher"), pourquoi);
+  const noms = (nom, banque) => C.constats({ mois: NOV, ajd: "2026-12-03", paiements: [], parts: [], factures: [], reponses: [], comptes: [COMPTE([mvt("M", "2026-11-23", 600, { contrepartie: { nom: banque } })])], entreprises: [{ id: "SECRET", devise: "THB", reglages: {}, reservations: [a.r], netDe: () => a.n, ecartees: new Set(), partenaires: [{ id: "P1", nom }, { id: "P3", nom: "Blue Horizon Resort" }], peut: () => true }] })[0];
+  for (const [nom, banque, vu] of [["JP Boat", "LONGTAIL BOAT PHUKET", false], ["Blue Planet", "BLUE HORIZON RESORT", false], ["Lanta Diving Center", "SIAM DIVING", false], ["Lanta Diving Center", "LANTA DIVING CENTER CO LTD", true], ["JP Boat", "JP BOAT", true], ["Blue Planet", "BLUE PLANET CO", true], ["Siam Pearl Tour", "SIAM PEA", true], ["Koh Lanta Travel", "LANTA TRAVEL AGENCY", false]])
+    assert.equal(principal(noms(nom, banque)) === "rattacher", vu, `${nom} / ${banque}`);
+  // Une fiche que la Banque propose déjà ne se demande pas deux fois.
+  assert.deepEqual(monde({ services: [a], mouvements: [mvt("M", "2026-11-22", 600, { statut: "propose", ...NOM })], parts: [{ ...part("M", "commission", "N-a", 600), statut: "propose" }] }), []);
 });
 
-test("rien de noté mais un mouvement du partenaire : proposer de noter la réception, même avant le délai", () => {
-  const b = svc("b", { date_service: "2026-11-20" }, { commission_prevue: 400 });
-  const m = mvt("M", "2026-11-22", 400, { contrepartie: { nom: "GROTTES EXEMPLE" } });
-  assert.deepEqual(monde({ services: [b], mouvements: [m], ajd: "2026-11-24" }).map((c) => c.type), ["mouvement"]);
-  assert.deepEqual(monde({ services: [b], mouvements: [{ ...m, contrepartie: {} }], ajd: "2026-11-24" }), [], "sans le nom du partenaire, on attend le délai");
-  const [d] = monde({ services: [b], mouvements: [m], ajd: "2026-12-03" });
-  assert.deepEqual([d.type, codes(d)[0], d.solutions[0].valeurs], ["mouvement", "rattacher", { commission_recue: 400, commission_recue_le: "2026-11-22", commission_recue_moyen: "virement", commission_partielle_le: null }]);
+test("payé des semaines plus tard, frais retenus, arrondi, en deux virements (RC-B02, B06, B08)", () => {
+  const tard = monde({ services: [svc("a", { date_service: "2026-11-05" }, { commission_prevue: 600 })], mouvements: [mvt("M", "2026-11-19", 600, NOM)] })[0];
+  assert.deepEqual([tard.type, principal(tard), relier(tard).valeurs], ["mouvement", "rattacher", [{ cle: "commission:N-a", valeurs: { commission_recue: 600, commission_recue_le: "2026-11-19", commission_recue_moyen: "virement", commission_partielle_le: null } }]]);
+  const a = svc("a", {}, recue(600, "2026-11-11"));
+  const [f] = monde({ services: [a], mouvements: [mvt("M", "2026-11-11", 595, NOM)] });
+  assert.deepEqual([principal(f), relier(f).ecart, relier(f).mouvements[0].parts[0].montant], [null, 5, 595], "l'écart se montre");
+  assert.ok(!codes(monde({ services: [a], mouvements: [mvt("M", "2026-11-11", 500, NOM)] })[0]).includes("rattacher"), "100 d'écart ne sont pas des frais");
+  const apres = monde({ services: [a], mouvements: [mvt("M", "2026-11-11", 595, NOM)], parts: [part("M", "commission", "N-a", 595)] })[0];
+  assert.deepEqual([apres.type, codes(apres), apres.empreinte], ["montant", ["banque", "corriger_montant", "normal"], C.empreinteAvecEcart(f, relier(f))], "la réponse gardée vaut pour la fiche telle qu'elle sera");
+  assert.ok(!codes(monde({ services: [a], mouvements: [mvt("M", "2026-11-11", 300, NOM)], parts: [part("M", "commission", "N-a", 300)] })[0]).includes("corriger_montant"), "la moitié ne s'efface pas d'ici");
+  const b = svc("a", { date_service: "2026-11-03" }, recue(600, "2026-11-20"));
+  const deux = [mvt("M1", "2026-11-05", 300, NOM), mvt("M2", "2026-11-20", 300, NOM)];
+  const [d] = monde({ services: [b], mouvements: deux });
+  assert.deepEqual([principal(d), relier(d).mouvements.map((m) => [m.mouvement_id, m.parts[0].montant])], [null, [["M1", 300], ["M2", 300]]]);
+  const [e] = monde({ services: [b], mouvements: deux, parts: [part("M2", "commission", "N-a", 300)] });
+  assert.deepEqual([principal(e), relier(e).mouvements[0].mouvement_id], ["rattacher", "M1"], "le second déjà relié : l'autre complète");
 });
 
-test("moyen vide : une proposition ou « en espèces », jamais une question sans réponse utile", () => {
+test("une question par partenaire, pas par service ; le virement groupé se propose d'un bloc (RC-B05)", () => {
+  const trois = ["a", "b", "c"].map((i) => svc(i, {}, recue(600, "2026-11-11")));
+  const [c, ...reste] = monde({ services: trois, mouvements: [mvt("M", "2026-11-11", 1800, NOM)] });
+  assert.deepEqual([reste.length, principal(c), c.fiches.length, c.montant, relier(c).mouvements[0].parts.length], [0, "rattacher", 3, 1800, 3]);
+  const [inconnu, ...plus] = monde({ services: trois, mouvements: [mvt("M", "2026-11-11", 1800, { contrepartie: { nom: "MR SOMCHAI J" } })] });
+  assert.deepEqual([plus.length, principal(inconnu), relier(inconnu).mouvements[0].parts.length, relier(inconnu).raison.vars.nom], [0, null, 3, "MR SOMCHAI J"]);
+  const nets = ["a", "b", "c"].map((i) => svc(i, { paye_sur_place: false }, { net_prevu: 700, net_paye: 700, paye_le: "2026-11-11", paye_moyen: "virement", paye_lot: "L" }));
+  const [n] = monde({ services: nets, mouvements: [mvt("M", "2026-11-11", -2100)] });
+  assert.deepEqual([codes(n), principal(n)], [["banque", "rattacher", "paye_especes", "normal"], null], "« pas encore payé » n'est pas une réponse pour trois services");
+  const douze = Array.from({ length: 12 }, (_, i) => svc(`s${i}`, { date_service: `2026-11-${String(i + 3).padStart(2, "0")}` }, { commission_prevue: 300 + i }));
+  const r = monde({ services: douze });
+  assert.deepEqual([r.length, r[0].type, r[0].fiches.length, codes(r[0]).filter((x) => x === "relancer").length], [1, "attendue", 12, 1], "une relance, douze services");
+  assert.equal(new Set(monde({ services: [svc("a", {}, recue(600, "2026-11-11")), svc("b", { partenaire_id: "P2" }, recue(600, "2026-11-11"))] }).map((x) => x.id)).size, 2);
+});
+
+// ---- Les autres questions ------------------------------------------------------------------------------------------------------------------------------
+test("rattaché et au bon montant : rien ; en banque sans rien de noté : noter la réception ; déjà facturé : le montant ne se corrige pas d'ici", () => {
+  const a = svc("a", {}, recue(600, "2026-11-22"));
+  const m = mvt("M", "2026-11-22", 600, { statut: "rapproche" });
+  assert.deepEqual(monde({ services: [a], mouvements: [m], parts: [part("M", "commission", "N-a", 600)] }), []);
+  assert.deepEqual(monde({ services: [a], parts: [part("M-ancien", "commission", "N-a", 600)] }), [], "rapproché dans un mois qui n'est pas affiché : la preuve compte quand même");
+  assert.ok(!codes(monde({ services: [a], mouvements: [m], parts: [part("M", "commission", "N-a", 595)], factures: [{ reservation_id: "a", numero: "C", montant: 600 }] })[0]).includes("corriger_montant"));
+  const [p] = monde({ services: [svc("a", {}, { commission_prevue: 600 })], mouvements: [m], parts: [part("M", "commission", "N-a", 600)] });
+  assert.deepEqual([p.type, codes(p), p.solutions[0].valeurs[0].valeurs.commission_recue_le], ["pas_note", ["noter", "normal"], "2026-11-22"]);
+  const [q] = monde({ services: [svc("a", {}, { commission_prevue: 600 })], mouvements: [m], parts: [part("M", "commission", "N-a", 200)] });
+  assert.deepEqual(q.solutions[0].valeurs[0].valeurs, { commission_recue: 200, commission_partielle_le: "2026-11-22", commission_recue_moyen: "virement" }, "200 sur 600 : le reste est encore attendu");
+});
+
+test("moyen vide : « en espèces » ou une piste, jamais une question sans réponse utile", () => {
   const a = svc("a", {}, recue(600, "2026-11-22", ""));
-  assert.deepEqual(monde({ services: [a] }).map((c) => [c.type, codes(c)]), [["moyen", ["moyen_especes", "normal"]]]);
-  assert.deepEqual(codes(monde({ services: [a], mouvements: [mvt("M", "2026-11-22", 600)] })[0]), ["rattacher", "moyen_especes", "normal"]);
+  assert.deepEqual(monde({ services: [a] }).map((c) => [c.type, codes(c)]), [["moyen", ["moyen_especes", "banque", "normal"]]]);
+  const [c] = monde({ services: [a], mouvements: [mvt("M", "2026-11-22", 600)] });
+  assert.deepEqual([codes(c), relier(c).valeurs], [["moyen_especes", "banque", "rattacher", "normal"], [{ cle: "commission:N-a", valeurs: { commission_recue_moyen: "virement" } }]]);
   const net = svc("n", { paye_sur_place: false }, { net_prevu: 700, net_paye: 700, paye_le: "2026-11-22" });
   assert.deepEqual(monde({ services: [net] }), [], "un net sans moyen et sans mouvement : rien d'utile à demander");
-  assert.deepEqual(monde({ services: [net], mouvements: [mvt("M", "2026-11-22", -700)] })[0].solutions[0].parts, [{ cible: "net", cible_id: "N-n", montant: 700, libelle: "" }]);
+  assert.deepEqual(relier(monde({ services: [net], mouvements: [mvt("M", "2026-11-22", -700)] })[0]).mouvements[0].parts, [{ cible: "net", cible_id: "N-n", montant: 700 }]);
 });
 
-test("net payé par virement sans sortie ; versements de moyens différents : pas de question", () => {
+test("net payé par virement sans sortie ; versements de moyens différents ; sortie plus grande que le noté ; déjà un autre net dans le mouvement", () => {
   const net = (x) => svc("n", { paye_sur_place: false }, { net_prevu: 700, net_paye: 700, paye_le: "2026-11-22", paye_moyen: "virement", ...x });
   const [c] = monde({ services: [net()] });
-  assert.deepEqual([c.type, codes(c)], ["introuvable", ["pas_paye", "normal"]]);
+  assert.deepEqual([c.type, codes(c), principal(c)], ["introuvable", ["banque", "paye_especes", "pas_paye", "normal"], null]);
   const v = (montant, moyen) => ({ date: "2026-11-22", montant, moyen, lot: moyen });
   assert.deepEqual(monde({ services: [net({ paye_versements: [v(300, "especes"), v(400, "virement")] })] }), []);
+  assert.deepEqual(monde({ services: [net()], mouvements: [mvt("S", "2026-11-22", -720)], parts: [part("S", "net", "N-n", 720)] }), [], "l'écran Dû pose déjà cette question (migration 255)");
+  const s = mvt("S", "2026-11-22", -1600, NOM);
+  const [d] = monde({ services: [net()], mouvements: [s], parts: [part("S", "autre", null, 1000, "divers"), part("S", "net", "N-autre", 600)] });
+  assert.deepEqual(relier(d).mouvements[0].vu.map((x) => [x.montant, x.prendre]), [[1000, 700], [600, 0]], "la part de l'autre net n'est pas touchée");
 });
 
-test("paiement d'un client : introuvable, dans la devise où il a été payé, noté deux fois", () => {
-  const p = (id, x = {}) => ({ id, entite_id: "SECRET", dossier_id: "D", montant: 500, date: "2026-11-12", moyen: "virement", ...x });
-  const types = (paiements, x = {}) => monde({ paiements, ...x }).map((c) => [c.type, c.fiche_id]);
+test("paiement d'un client : reconnu à son nom ; deux virements du même montant sont deux paiements (RC-B01) ; converti (RC-A09)", () => {
+  const p = (id, x = {}) => ({ id, entite_id: "SECRET", dossier_id: "D", montant: 500, date: "2026-11-12", moyen: "virement", client: "John Smith", ...x });
+  const voir = (paiements, x = {}) => monde({ paiements, ...x });
+  const types = (...a) => voir(...a).map((c) => [c.type, c.fiche_id]);
   assert.deepEqual(types([p("1")]), [["introuvable", "1"]]);
+  assert.equal(principal(voir([p("1")], { mouvements: [mvt("M", "2026-11-12", 500, { contrepartie: { nom: "MR JOHN SMITH" } })] })[0]), "rattacher");
+  assert.ok(!codes(voir([p("1")], { mouvements: [mvt("M", "2026-11-12", 500, { contrepartie: { nom: "LAGON BLEU CO" } })] })[0]).includes("rattacher"), "le virement d'un partenaire n'est pas celui d'un client");
   assert.deepEqual(types([p("1", { montant: -500 })]), [], "un remboursement n'est pas cherché ici");
   assert.deepEqual(types([p("1", { origine_montant: 13, origine_devise: "USD" })]), [], "payé en dollars : aucun compte en dollars");
+  const [k] = voir([p("1", { montant: 100, devise: "CHF", origine_montant: 4000, origine_devise: "THB" })], { mouvements: [mvt("M", "2026-11-12", 4000)] });
+  assert.deepEqual([k.montant, codes(k)], [4000, ["banque", "autrement", "normal"]], "dossier en francs payé en bahts : la Banque refuserait, on ne le propose pas");
   const double = [p("1"), p("2", { date: "2026-11-13" })];
-  assert.deepEqual(types(double), [["doublon", "2"], ["introuvable", "1"]]);
-  assert.deepEqual(types(double, { parts: [part("M", "paiement", "2", 500)] }), [["doublon", "1"]], "la banque prouve le second : c'est le premier qui est en trop");
-  assert.deepEqual(types(double, { parts: [part("M", "paiement", "1", 500), part("M2", "paiement", "2", 500)] }), [], "la banque en prouve deux");
-  assert.deepEqual(types([p("1"), p("2", { date: "2026-11-20" })], {}).map(([t]) => t), ["introuvable", "introuvable"], "huit jours d'écart : deux paiements");
+  const un = [mvt("M", "2026-11-12", 500)];
+  const [d, ...reste] = voir(double, { mouvements: un });
+  assert.deepEqual([reste.length, d.type, d.fiche_id, d.autre.fiche_id, codes(d), principal(d)], [0, "doublon", "2", "1", ["normal", "supprimer_paiement", "banque"], null], "effacer n'est ni le premier geste ni le principal");
+  assert.equal(voir(double, { mouvements: un, parts: [part("M", "paiement", "2", 500)] })[0].fiche_id, "1", "la banque prouve le second : c'est le premier qui est en trop");
+  const deux = [mvt("M", "2026-11-12", 500, { contrepartie: { nom: "MR JOHN SMITH" } }), mvt("M2", "2026-11-13", 500, { contrepartie: { nom: "MRS JANE SMITH" } })];
+  const couple = voir(double, { mouvements: deux });
+  const quoi = (l) => l.map((q) => [q.type, q.fiches.length, relier(q).mouvements.map((m) => [m.mouvement_id, m.parts[0].cible_id])]);
+  assert.deepEqual(quoi(couple), [["introuvable", 2, [["M", "1"], ["M2", "2"]]]], "deux virements pareils, un chacun");
+  assert.deepEqual(types(double, { mouvements: deux, parts: [part("M", "paiement", "1", 500)] }).filter(([t]) => t === "doublon"), []);
+  assert.deepEqual(types(double), [["introuvable", "1"]], "aucun virement : rien ne dit que c'est un doublon");
+  assert.deepEqual(types(double.map((x) => ({ ...x, moyen: "especes" }))), [], "des espèces ne s'accusent pas");
+});
+
+test("une facture dont le dossier est supprimé, une part qui a perdu sa fiche : « rien à faire » se retient", () => {
+  const base = { orphelines: [{ entite_id: "SECRET", reservation_id: "R0", libelle: "Tour", deja_facture: 600, devise: "THB" }], factures: [{ id: "F", entite_id: "SECRET", reservation_id: "R0", numero: "COM-9", montant: 600, date_facture: "2026-11-04" }] };
+  const [c] = monde(base);
+  assert.deepEqual([c.type, c.fiches[0].cle, codes(c), principal(c), c.pourquoi.vars.numeros], ["facture_orpheline", "facture:R0", ["normal", "avoir"], null, "COM-9"]);
+  const rep = { entite_id: "SECRET", cle: "facture:R0", empreinte: c.empreinte, reponse: "normal" };
+  assert.deepEqual([monde({ ...base, reponses: [rep] }).length, monde({ ...base, reponses: [{ ...rep, empreinte: "1" }] }).length, monde({ ...base, mois: "2026-10" }).length], [0, 1, 0]);
+  const perdue = { ...part("M", "commission", "N-partie", 600), cible_entite_id: "SECRET" };
+  const x = { mouvements: [mvt("M", "2026-11-12", 600, { statut: "rapproche", ...NOM })], parts: [perdue], disparues: [perdue.id] };
+  const [d] = monde(x);
+  assert.deepEqual([d.type, d.fiches[0].cle, codes(d)], ["disparue", `part:${perdue.id}`, ["banque", "normal"]]);
+  const avec = monde({ ...x, services: [svc("a", {}, recue(600, "2026-11-12"))] });
+  assert.deepEqual([avec.length, avec[0].type, relier(avec[0]).mouvements[0].vu, principal(avec[0])], [1, "introuvable", [{ id: perdue.id, montant: 600, prendre: 600 }], null], "une autre fiche du même partenaire colle : elle la reprend, une seule question");
 });
 
 // ---- Réponses et droits ---------------------------------------------------------------------------------------------------------------------------------
@@ -170,19 +258,40 @@ test("une réponse tient tant que la fiche dit la même chose ; « pas encore »
   assert.equal(reste(rep(), [a], [part("M", "commission", "N-a", 100)]), 1, "la banque en prouve une partie");
   assert.equal(reste(rep({ entite_id: "ZTP" })), 1, "la réponse d'une autre entreprise ne vaut pas");
   assert.deepEqual(["2026-12-03", "2026-12-02"].map((jusqua) => reste(rep({ reponse: "attendre", jusqua }))), [0, 1]);
-  assert.deepEqual(codes(monde({ services: [a], reponses: null })[0]), ["autrement", "pas_recu"]);
-  assert.equal(C.empreinteAttendue(400), monde({ services: [svc("b", { date_service: "2026-11-23" }, { commission_prevue: 400 })] })[0].empreinte, "« pas encore reçu » garde sa réponse sur la commission redevenue attendue");
+  assert.deepEqual(codes(monde({ services: [a], reponses: null })[0]), ["banque", "autrement", "pas_recu"]);
+  assert.equal(C.empreinteAttendue(400), monde({ services: [svc("b", { date_service: "2026-11-20" }, { commission_prevue: 400 })] })[0].empreinte, "« pas encore reçu » garde sa réponse sur la commission redevenue attendue");
 });
 
-test("droits : on ne propose que ce que la personne peut faire", () => {
-  const x = { services: [svc("a", {}, recue(600, "2026-11-22"))], mouvements: [mvt("M", "2026-11-22", 600)] };
-  assert.deepEqual(codes(monde({ ...x, peut: (c) => c !== "dossiers.ecrire" })[0]), ["rattacher"]);
-  assert.deepEqual(codes(monde({ ...x, comptes: [COMPTE(x.mouvements, { rapproche: false })] })[0]), ["autrement", "pas_recu", "normal"], "sans « banque.rapprocher » dans l'entreprise du compte");
+test("droits : on ne propose que ce que la personne peut faire ; en lecture, le message se copie sans rien enregistrer (RC-B21)", () => {
+  const x = { services: [svc("a", {}, recue(600, "2026-11-22"))], mouvements: [mvt("M", "2026-11-22", 600, NOM)] };
+  assert.deepEqual(codes(monde({ ...x, peut: (c) => c !== "dossiers.ecrire" })[0]), ["banque"]);
+  assert.deepEqual(codes(monde({ ...x, comptes: [COMPTE(x.mouvements, { rapproche: false })] })[0]), ["banque", "autrement", "pas_recu", "normal"], "sans « banque.rapprocher » dans l'entreprise du compte");
+  const lecture = monde({ services: [svc("b", {}, { commission_prevue: 400 })], peut: (c) => c !== "dossiers.ecrire" })[0];
+  assert.deepEqual([codes(lecture), lecture.solutions[1].copie], [["banque", "relancer"], true]);
 });
 
-test("un relevé, un service annulé, un dossier annulé ou un service sans date ne font pas poser de question sur ce qui n'est pas noté", () => {
+test("reçu en espèces : moins que prévu reste à recevoir, ou se solde avec un motif (RC-A07) ; pas encore reçu garde le montant (RC-B20)", () => {
+  const [c] = monde({ services: [svc("b", {}, { commission_prevue: 405 })] });
+  const s = c.solutions.find((x) => x.code === "recu_especes");
+  const v = (saisie) => (C.valeursSolution(s, c, { date: "2026-11-25", ...saisie }) || [{ valeurs: null }])[0].valeurs;
+  assert.deepEqual(v({ montant: 100, suite: "plus_tard" }), { commission_recue: 100, commission_partielle_le: "2026-11-25", commission_recue_moyen: "especes" });
+  assert.equal(v({ montant: 100, suite: "solder" }), null, "solder sans dire pourquoi : refusé");
+  assert.deepEqual([v({ montant: 100, suite: "solder", motif_ecart: "rabais" }).commission_ecart_motif, v({ montant: 405 }).commission_recue_le, v({ montant: 500 })], ["rabais", "2026-11-25", null]);
+  const [d] = monde({ services: [svc("a", {}, { commission_recue: 600, commission_recue_le: "2026-11-11", commission_recue_moyen: "virement" })] });
+  assert.equal(C.valeursSolution(d.solutions.find((x) => x.code === "pas_recu"), d)[0].valeurs.commission_prevue, 600);
+});
+
+test("un service annulé, un dossier annulé ou un service sans date ne font pas poser de question sur ce qui n'est pas noté", () => {
   for (const x of [{ statut: "annule" }, { date_service: null }, { paye_sur_place: false }]) assert.deepEqual(monde({ services: [svc("b", x, { commission_prevue: 400 })] }), []);
   assert.deepEqual(monde({ services: [svc("b", { date_service: "2026-11-10" }, { commission_prevue: 0 })] }), []);
+});
+
+test("commission soldée avec une date antérieure au versement partiel : la plus tardive compte, comme pour la facture", () => {
+  assert.deepEqual([C.recueLe({ commission_recue_le: "2026-11-10", commission_partielle_le: "2026-11-20" }), C.recueLe({ commission_recue_le: "2026-11-21", commission_partielle_le: null }), C.recueLe(null)], ["2026-11-20", "2026-11-21", null]);
+});
+
+test("façons d'arriver à une somme : aucune, une, plusieurs", () => {
+  assert.deepEqual([C.facons([600, 400, 200], 1000), C.facons([600, 400], 700).n, C.facons([600, 400, 200], 600).n, C.facons([], 5).n, C.facons([100, 100], 100).n], [{ n: 1, choisis: [1, 0] }, 0, 2, 0, 2]);
 });
 
 // ---- Sur la démo, avec les vraies fonctions d'écriture --------------------------------------------------------------------------------------------------------
@@ -191,6 +300,7 @@ const { creer } = await import("../src/gestion/js/store-local.mjs");
 const { accesDeLaPersonne } = await import("../src/gestion/js/comptabilite-personne.mjs");
 const { chargerMois, chargerQuestions } = await import("../src/gestion/js/comptabilite-donnees.mjs");
 const { executer } = await import("../src/gestion/js/controles-compta-actions.mjs");
+const { contexteEntreprise } = await import("../src/gestion/js/contexte-entreprise.mjs");
 const CLE = "gestion-zwald-demo-v13";
 const AJD = new Date().toISOString().slice(0, 10);
 const MOIS = new Date(Date.UTC(+AJD.slice(0, 4), +AJD.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
@@ -237,6 +347,9 @@ function variante(brut, graine) {
   libres(1).slice(0, 2).forEach((m, i) => surPlace[i] && Object.assign(surPlace[i], { commission_prevue: m.montant, commission_recue: m.montant, commission_recue_le: m.date, commission_recue_moyen: i ? "" : "virement" }));
   const sortie = libres(-1)[0];
   if (sortie && chezNous[0]) Object.assign(chezNous[0], { net_prevu: -sortie.montant, net_paye: -sortie.montant, paye_le: sortie.date, paye_moyen: "virement", paye_versements: null });
+  // Le versement noté deux fois : la banque n'en montre qu'un.
+  const seul = libres(1)[3];
+  if (seul && p) (Object.assign(seul, { montant: Number(p.montant), date: `${MOIS}-12`, contrepartie: {}, statut: "a_expliquer" }), (d.banque_rapprochements = d.banque_rapprochements.filter((x) => x.mouvement_id !== seul.id)));
   const partiel = libres(1)[2];
   if (partiel && surPlace[2]) {
     Object.assign(surPlace[2], { commission_prevue: partiel.montant + 25, commission_recue: partiel.montant + 25, commission_recue_le: partiel.date, commission_recue_moyen: "virement" });
@@ -259,14 +372,15 @@ test("propriétés : une réponse écrit dans l'entreprise de la fiche, fait dis
     await ouvrir(brut);
     const avant = await questions();
     for (const c of avant) for (const s of c.solutions) {
-      const cle = `${c.type}/${c.cible}/${s.code}${s.rouvrir ? "+" : ""}`;
+      if (["banque", "avoir"].includes(s.code)) continue; // un lien, rien ne s'écrit
+      const cle = `${c.type}/${c.cible}/${s.code}${(s.mouvements || []).some((m) => m.rouvrir) ? "+" : ""}`;
       if ((vues.get(cle) || 0) >= 2) continue;
       vues.set(cle, (vues.get(cle) || 0) + 1);
       await ouvrir(brut);
       const menu = etat.entiteId;
       assert.notEqual(menu, c.entite_id, "le menu est sur l'agence");
       const ici = (await questions()).find((x) => x.id === c.id);
-      await executer(ici, ici.solutions.find((x) => x.code === s.code), { saisie: { ...SAISIE, montant: c.montant }, ajd: AJD });
+      await executer(ici, ici.solutions.find((x) => x.code === s.code), { saisie: { ...SAISIE, montant: c.fiches[0].attendu || c.montant }, ajd: AJD });
       const apres = await questions();
       const d = lire();
       const b = JSON.parse(brut);
@@ -276,8 +390,9 @@ test("propriétés : une réponse écrit dans l'entreprise de la fiche, fait dis
         for (const x of (b[t] || []).filter((y) => !(d[t] || []).some((z) => z.id === y.id))) assert.equal(x.entite_id, c.entite_id, `${cle} : ${t} effacé dans une autre entreprise`);
       }
       assert.equal(etat.entiteId, menu, "le menu n'a pas bougé");
-      assert.ok(!apres.some((x) => x.id === c.id), `${cle} : la question est toujours là`);
-      assert.deepEqual(apres.filter((x) => !avant.some((y) => y.id === x.id)).map((x) => [x.type, x.id]), [], `${cle} : une autre question est apparue`);
+      const demandees = (l) => new Set(l.flatMap((x) => x.fiches.map((f) => f.cle)));
+      assert.ok(!c.fiches.some((f) => demandees(apres).has(f.cle)), `${cle} : la question est toujours là`);
+      assert.deepEqual([...demandees(apres)].filter((x) => !demandees(avant).has(x)), [], `${cle} : une autre question est apparue`);
       // Le relevé reste juste : aucun mouvement n'est expliqué au-delà de son montant.
       for (const m of d.banque_mouvements) assert.ok(d.banque_rapprochements.filter((p) => p.mouvement_id === m.id && p.statut === "valide").reduce((t, p) => t + Math.round(p.montant * 100), 0) <= Math.abs(Math.round(m.montant * 100)));
     }
@@ -291,21 +406,62 @@ test("redécouper un mouvement : tout ou rien, et rien si quelqu'un a bougé ent
   stock.delete(CLE);
   await ouvrir();
   const c = (await questions()).find((x) => x.type === "facture_introuvable");
-  const s = c.solutions[0];
-  const parts = () => lire().banque_rapprochements.filter((p) => p.mouvement_id === s.mouvement_id && p.statut === "valide").map((p) => [p.cible, p.montant, p.libelle]).sort();
+  const s = c.solutions.find((x) => x.code === "rattacher");
+  const M = s.mouvements[0].mouvement_id;
+  const parts = () => lire().banque_rapprochements.filter((p) => p.mouvement_id === M && p.statut === "valide").map((p) => [p.cible, p.montant, p.libelle]).sort();
   const origine = parts();
-  // La base refuse le reclassement : l'ancienne explication revient.
-  const rpc = etat.store.banqueRpc;
-  let refus = 1;
-  etat.store.banqueRpc = (nom, args) => (nom === "banque_classer" && refus-- > 0 ? Promise.reject(new Error("Cette fiche est déjà rapprochée pour tout son montant")) : rpc.call(etat.store, nom, args));
-  await assert.rejects(executer(c, s, { ajd: AJD }), /déjà rapprochée/);
-  assert.deepEqual(parts(), origine);
-  etat.store.banqueRpc = rpc;
+  const net = () => lire().reservations_nets.find((n) => n.id === c.fiche_id);
+  // Une réponse = un seul appel.
+  const vrai = etat.store.comptaRepondre;
+  let appels = 0;
+  etat.store.comptaRepondre = function (p) { appels++; return vrai.call(this, p); };
+  for (const nom of ["banqueRpc", "modifier", "inserer", "supprimer"]) { const f = etat.store[nom]; etat.store[nom] = function (...a) { appels += 100; return f.apply(this, a); }; }
   // Le mouvement ou la fiche a changé depuis l'affichage : rien ne s'écrit.
-  await assert.rejects(executer(c, { ...s, avant: [{ ...s.avant[0], montant: 1500 }] }, { ajd: AJD }), /vient de changer/);
-  await assert.rejects(executer({ ...c, empreinte: c.empreinte.replace(/^\d+/, "1") }, s, { ajd: AJD }), /vient de changer/);
+  const autre = structuredClone(s);
+  autre.mouvements[0].vu[0].montant = 1500;
+  await assert.rejects(executer(c, autre, { ajd: AJD }), /vient de changer/);
+  const fiche = structuredClone(c);
+  fiche.fiches[0].vu.commission_recue = 1;
+  await assert.rejects(executer(fiche, s, { ajd: AJD }), /vient de changer/);
   assert.deepEqual(parts(), origine);
+  // La banque rattache cette commission pendant que « pas encore reçu » est affiché (RC-A08).
+  appels = 0;
   await executer(c, s, { ajd: AJD });
+  assert.equal(appels, 1, "une seule écriture");
   assert.deepEqual(parts(), [["autre", 1000, "remboursement à reverser au client"], ["commission", 600, ""]]);
   await assert.rejects(executer(c, s, { ajd: AJD }), /vient de changer/, "un second clic n'écrit rien");
+  await assert.rejects(executer(c, c.solutions.find((x) => x.code === "pas_recu"), { ajd: AJD }), /vient de changer/);
+  assert.equal(net().commission_recue, 600);
+  // Réseau coupé : la personne sait que la réponse est passée en entier ou pas du tout.
+  etat.store.comptaRepondre = () => Promise.reject(new TypeError("Failed to fetch"));
+  await assert.rejects(executer(c, s, { ajd: AJD }), /en entier, ou pas du tout/);
+});
+
+test("paiement du client : retirer le second seulement si l'autre est encore là, et le total du dossier ne tombe pas à zéro (RC-A01, RC-A06)", async () => {
+  await ouvrir();
+  stock.delete(CLE);
+  await ouvrir();
+  const d = lire();
+  const p = d.paiements.find((x) => Number(x.montant) > 0 && d.documents.some((y) => y.dossier_id === x.dossier_id && y.type === "facture"));
+  const jumeau = { ...p, id: crypto.randomUUID() };
+  d.paiements.push(jumeau);
+  await ouvrir(JSON.stringify(d));
+  const vu = (x) => ({ montant: x.montant, date: x.date, moyen: x.moyen, dossier_id: x.dossier_id });
+  const fiche = (x) => ({ cle: `paiement:${x.id}`, cible: "paiement", fiche_id: x.id, dossier_id: x.dossier_id, empreinte: "x", rattache: 0, vu: vu(x), lots: [null], date: x.date, montant: x.montant, attendu: 0 });
+  const constat = { entite_id: p.entite_id, cible: "paiement", fiches: [fiche(jumeau)], autre: { fiche_id: p.id, vu: vu(p), rattache: 0 } };
+  const resumeDe = () => contexteEntreprise(p.entite_id).resumes().find((r) => r.dossier.id === p.dossier_id);
+  const total = resumeDe().total;
+  await executer({ ...constat, fiches: [fiche(p)] }, { code: "autrement" }, { ajd: AJD, saisie: { moyen: "especes" } });
+  assert.deepEqual([lire().paiements.find((x) => x.id === p.id).moyen, resumeDe().total], ["especes", total]);
+  await assert.rejects(executer(constat, { code: "supprimer_paiement" }, { ajd: AJD }), /vient de changer/, "l'autre paiement a changé");
+  const bon = { ...constat, autre: { fiche_id: p.id, vu: { ...vu(p), moyen: "especes" }, rattache: 0 } };
+  const sans = lire();
+  sans.paiements = sans.paiements.filter((x) => x.id !== p.id);
+  const garde = JSON.stringify(lire());
+  await ouvrir(JSON.stringify(sans));
+  await assert.rejects(executer(bon, { code: "supprimer_paiement" }, { ajd: AJD }), /vient de changer/, "un collègue a déjà retiré l'autre");
+  assert.ok(lire().paiements.some((x) => x.id === jumeau.id));
+  await ouvrir(garde);
+  await executer(bon, { code: "supprimer_paiement" }, { ajd: AJD });
+  assert.deepEqual([lire().paiements.some((x) => x.id === jumeau.id), lire().paiements.some((x) => x.id === p.id), resumeDe().total], [false, true, total]);
 });
