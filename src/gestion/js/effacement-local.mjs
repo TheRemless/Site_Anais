@@ -4,7 +4,7 @@ import { TABLES_JAMAIS_REMISES } from "./export-organisation-calc.mjs";
 import { personneSaisie } from "./effacement-calc.mjs";
 
 const JOUR = 86400e3;
-const DUREES = { journal: [1095, 90, 3650], demandes_site: [365, 30, 3650], documents_historique: [365, 30, 3650], whatsapp_evenements: [30, 7, 30], whatsapp_medias: [90, 7, 90], corbeille: [90, 7, 90], notifications: [90, 7, 90] };
+const DUREES = { journal: [1095, 90, 3650], demandes_site: [365, 30, 3650], documents_historique: [365, 30, 3650], whatsapp_evenements: [30, 7, 30], whatsapp_medias: [90, 7, 90], corbeille: [90, 7, 90], notifications: [90, 7, 90], fichiers_oublies: [365, 30, 3650] };
 const DELAI_FERMETURE = 30;
 const chiffres = (t) => String(t || "").replace(/\D/g, "");
 const memeTel = (a, b) => chiffres(a).length >= 9 && chiffres(a).slice(-9) === chiffres(b).slice(-9);
@@ -44,7 +44,11 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const vs = new Set(conversations.filter((id) => toutesConvs.some((c) => c.id === id)));
     const tels = () => [...data.clients.filter((c) => cs.has(c.id)), ...toutesConvs.filter((c) => vs.has(c.id)), ...(s ? [s] : [])].map((x) => x.telephone).filter((t) => chiffres(t).length >= 7);
     const telsGardes = data.clients.filter((c) => gardes.has(c.id)).map((c) => c.telephone).filter(Boolean);
-    for (const c of toutesConvs) if (!gardes.has(c.id) && !gardes.has(c.client_id) && (cs.has(c.client_id) || tels().some((t) => memeTel(t, c.telephone)))) vs.add(c.id);
+    // Un numéro seul ne suffit pas, il a pu changer de propriétaire : il faut le lien, ou le numéro et le nom.
+    const mots = (t) => simple(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const siens = () => [...data.clients.filter((c) => cs.has(c.id)), ...(s ? [s] : [])].map((c) => mots([c.prenom, c.nom].filter(Boolean).join(" ")));
+    const nomme = (nom) => mots(nom).length > 0 && siens().some((m) => mots(nom).every((x) => m.includes(x)));
+    for (const c of toutesConvs) if (!gardes.has(c.id) && !gardes.has(c.client_id) && (cs.has(c.client_id) || (!c.client_id && nomme(c.nom) && tels().some((t) => memeTel(t, c.telephone))))) vs.add(c.id);
     for (const c of toutesConvs) if (vs.has(c.id) && telsGardes.some((t) => memeTel(t, c.telephone))) vs.delete(c.id);
     if (!cs.size && !vs.size && !s) return { refus: conversations.some((id) => toutesConvs.some((c) => c.id === id)) ? "numero_partage" : "introuvable" };
     const partenaire = toutesConvs.find((c) => vs.has(c.id) && c.partenaire_id);
@@ -61,9 +65,12 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const anciennes = new Set((data.journal || []).filter((j) => j.table_name === "clients" && ents.has(j.entite_id) && !data.clients.some((c) => c.id === j.cible) && noms.some((n) => simple(n) === simple(j.libelle))).map((j) => j.cible));
     const autres = [
       ...data.clients.filter((c) => ents.has(c.entite_id) && !cs.has(c.id)).map((c) => ({ id: c.id, genre: "client", nom: nomDe(c), entreprise: (data.entites.find((e) => e.id === c.entite_id) || {}).nom, raisons: [tels().some((t) => memeTel(t, c.telephone)) && "telephone", mails.includes(simple(c.email)) && "email", toutesConvs.some((v) => vs.has(v.id) && v.client_id === c.id) && "conversation", [...noms, ...attente].some((n) => simple(n) === simple(nomDe(c))) && "nom"].filter(Boolean) })),
-      ...toutesConvs.filter((c) => !vs.has(c.id) && !cs.has(c.client_id) && [...noms, ...attente].some((n) => simple(n) === simple(c.nom))).map((c) => ({ id: c.id, genre: "conversation", nom: c.nom, entreprise: null, raisons: ["nom"] })),
+      ...toutesConvs.filter((c) => !vs.has(c.id) && !cs.has(c.client_id) && !gardes.has(c.client_id) && !c.partenaire_id && !telsGardes.some((t) => memeTel(t, c.telephone))).map((c) => ({ id: c.id, genre: "conversation", nom: c.nom || c.telephone, entreprise: c.telephone, raisons: [tels().some((t) => memeTel(t, c.telephone)) && "telephone", [...noms, ...attente].some((n) => simple(n) === simple(c.nom)) && "nom"].filter(Boolean) })),
     ].filter((x) => x.raisons.length);
     if (autres.some((x) => !gardes.has(x.id))) return { refus: "autres_fiches", fiches: autres.filter((x) => !gardes.has(x.id)) };
+    // Le numéro d'une fiche ou d'une conversation gardée reste celui de l'autre, dans tous les textes.
+    const aUnAutre = (t) => data.clients.some((c) => ents.has(c.entite_id) && !cs.has(c.id) && memeTel(t, c.telephone)) || toutesConvs.some((c) => !vs.has(c.id) && memeTel(t, c.telephone));
+    const telsSeuls = tels().filter((t) => !aUnAutre(t));
     const publics = [...(data.partenaires || []).map((p) => p.nom), ...(data.prestations || []).map((p) => p.libelle), ...(data.trajets || []).flatMap((t) => [t.de, t.vers]), ...data.entites.map((e) => e.nom)].map(simple).join(" | ");
     const equipe = (data.profils || []).map((p) => simple(p.nom)).filter(Boolean);
     const homonymes = autres.filter((x) => x.raisons.includes("nom")).length;
@@ -112,7 +119,8 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     for (const t of ["agent_messages", "agent_cartes", "agent_fichiers"]) retirer(t, (l) => fils.has(l.conversation_id));
     retirer("agent_conversations", (c) => fils.has(c.id));
     retirer("agent_memoire", (m) => cs.has(m.client_id));
-    retirer("demandes_site", (d) => ids.has(d.dossier_id) || (ents.has(d.entite_id) && (tels().some((t) => memeTel(t, d.telephone)) || noms.some((n) => simple(n) === simple(d.nom)))));
+    retirer("demandes_site", (d) => ids.has(d.dossier_id) || (ents.has(d.entite_id) && ((telsSeuls.some((t) => memeTel(t, d.telephone)) && (!d.nom || nomme(d.nom) || !siens().length)) || noms.some((n) => simple(n) === simple(d.nom)))));
+    const reservees = new Set((copie.demandes_site || []).filter((d) => ents.has(d.entite_id) && telsSeuls.some((t) => memeTel(t, d.telephone))).map((d) => `demandes_site:${d.id}`));
     retirer("taches", (t) => ids.has(t.dossier_id) || vs.has(t.whatsapp_conversation_id));
     for (const t of ["notifications"]) retirer(t, (l) => [...cs, ...vs, ...ids].some((id) => JSON.stringify(l).includes(id)));
     // Un dossier supprimé qui touche à l'argent reste, sans ses textes (corbeille_comptable).
@@ -136,7 +144,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     if (gardesD.size) remplace.dossiers = gardesD.size;
 
     // Les textes des autres et le journal : le nom et les coordonnées partent, la ligne reste.
-    const motifs = [...noms.map(motifNom), ...fichesNoms.filter((c) => noms.includes(nomDe(c))).map((c) => motifNom(`${c.nom} ${c.prenom}`)), ...mails.map(echappe), ...tels().map((t) => (chiffres(t).slice(-9).split("").join("[\\s().\\/-]{0,3}"))).map((t) => `(?:\\+|00)?[\\d\\s().-]{0,6}${t}`)];
+    const motifs = [...noms.map(motifNom), ...fichesNoms.filter((c) => noms.includes(nomDe(c))).map((c) => motifNom(`${c.nom} ${c.prenom}`)), ...mails.map(echappe), ...telsSeuls.map((t) => (chiffres(t).slice(-9).split("").join("[\\s().\\/-]{0,3}"))).map((t) => `(?:\\+|00)?[\\d\\s().-]{0,6}${t}`)];
     const motif = motifs.length ? new RegExp(motifs.join("|"), "giu") : null;
     const mot = langue() !== "en" ? "[effacé]" : "[erased]";
     const FIGEES = new Set(["clients", "organisations", "entites", "profils", "partenaires", "membres", "roles", "effacements", "journal", "paie_employes", "paie_fiches", "banque_mouvements"]);
@@ -153,7 +161,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
       copie[t] = copie[t].map((l) => {
         if (t === "documents" && (l.type !== "devis" || (l.contenu || {}).client_fige)) return l;
         const x = textes(l).find((y) => y.normalize("NFD").search(motif) >= 0);
-        if (!x || voyage(t, l) || tenues.has(clef1(t, l))) return l;
+        if (!x || voyage(t, l) || reservees.has(clef1(t, l)) || tenues.has(clef1(t, l))) return l;
         if (extraits.length < 20) extraits.push({ cle: clef1(t, l), table: t, ref: t === "dossiers" ? l.ref : (data.dossiers.find((d) => d.id === l.dossier_id) || {}).ref, extrait: x.replace(/\s+/g, " ").slice(0, 120) });
         remplace[t] = (remplace[t] || 0) + 1;
         return nettoyer(l);
@@ -171,13 +179,14 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     if (payes) garde.push({ quoi: "paiements", n: payes, raison: "comptabilite" });
     const famille = [...new Set([...fichesNoms.map((c) => c.nom), ...noms.filter((n) => oui.includes(n)).map((n) => n.split(/\s+/).pop())])].filter((n) => n && n.length >= 3);
     const reMots = famille.length ? new RegExp(famille.map(motifNom).join("|"), "giu") : null, reColle = fichesNoms.length ? new RegExp(fichesNoms.map((c) => `(?:${motifNom(c.prenom + c.nom)}|${motifNom(c.nom + c.prenom)})`).join("|"), "giu") : null;
-    const citees = motif ? trouver(motif).extraits.map((m) => ({ ...m, avis: m.voyage ? "voyage" : "sur" })) : [];
+    const citees = motif ? trouver(motif).extraits.map((m) => ({ ...m, avis: m.voyage ? "voyage" : reservees.has(m.cle) ? "numero" : "sur" })) : [];
     const collees = reColle ? trouver(reColle).extraits.map((m) => ({ ...m, avis: "proche" })) : [];
     const mentions = [...citees, ...collees, ...(reMots ? trouver(reMots).extraits.map((m) => ({ ...m, avis: "nom_seul" })) : [])].filter((m, i, l) => l.findIndex((x) => x.cle === m.cle) === i).map(({ voyage: _, ...m }) => m);
-    const mentions_n = Object.fromEntries(["sur", "voyage", "proche", "nom_seul"].map((a) => [a, mentions.filter((m) => m.avis === a).length]));
+    const mentions_n = Object.fromEntries(["sur", "voyage", "numero", "proche", "nom_seul"].map((a) => [a, mentions.filter((m) => m.avis === a).length]));
     const clefs = new Set(mentions.filter((m) => cochees.has(m.cle)).map((m) => m.cle));
     const tous = [motif, reColle, reMots, ...fichesNoms.map((c) => new RegExp(motifNom(c.prenom), "giu"))].filter(Boolean);
     const vider = (v) => (typeof v === "string" ? tous.reduce((t, re) => (t.normalize("NFD").search(re) >= 0 ? t.normalize("NFD").replace(re, mot).normalize("NFC") : t), v) : Array.isArray(v) ? v.map(vider) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, vider(x)])) : v);
+    if (copie.demandes_site) copie.demandes_site = copie.demandes_site.filter((d) => !clefs.has(`demandes_site:${d.id}`));
     for (const t of new Set([...clefs].map((k) => k.split(":")[0]))) copie[t] = copie[t].map((l) => (clefs.has(clef1(t, l)) ? vider(l) : l));
     const decisions = { retirees: clefs.size, gardees: mentions.length - clefs.size, laisses: {} };
     const candidats = attente.map((nom) => ({ nom, ...trouver(new RegExp(motifNom(nom), "iu")) }));
@@ -185,7 +194,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const renommer = (o) => Object.fromEntries(Object.entries(o).map(([k, n]) => [{ pieces: "pieces_jointes", corbeille_documents: "documents_historique" }[k] || k, n]));
     const bilan = {
       nom: nomDe(data.clients.find((c) => cs.has(c.id)) || s || {}) || (toutesConvs.find((c) => vs.has(c.id)) || {}).nom || tels()[0] || "", entreprises: [...new Set([...data.clients.filter((c) => cs.has(c.id)), ...dossiers].map((x) => (data.entites.find((e) => e.id === x.entite_id) || {}).nom))].filter(Boolean),
-      dossiers_effaces: dossiers.filter((d) => !gardesD.has(d.id)).map((d) => d.ref), dossiers_gardes: dossiers.filter((d) => gardesD.has(d.id)).map((d) => d.ref), efface: renommer(efface), remplace: renommer(remplace), garde, reste: {}, fichiers, homonymes, ecartes, extraits, argent, orphelins: 0, mentions, mentions_n, candidats, anciennes: anciennes.size, cherches: [...new Set([...noms, ...mails, ...tels()])], conversations_gardees: 0,
+      dossiers_effaces: dossiers.filter((d) => !gardesD.has(d.id)).map((d) => d.ref), dossiers_gardes: dossiers.filter((d) => gardesD.has(d.id)).map((d) => d.ref), efface: renommer(efface), remplace: renommer(remplace), garde, reste: {}, fichiers, homonymes, ecartes, extraits, argent, mentions, mentions_n, candidats, anciennes: anciennes.size, cherches: [...new Set([...noms, ...mails, ...telsSeuls])], conversations_gardees: 0,
     };
     const clef = JSON.stringify(bilan);
     if (essai) return { ...bilan, decisions, essai: true, jeton: clef };
@@ -207,6 +216,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
       documents_historique: 0, whatsapp_evenements: 0,
       whatsapp_medias: n(data.whatsapp_messages, (x) => (data.whatsapp_conversations || []).some((c) => c.id === x.conversation_id && c.organisation_id === org) && x.envoye_le < limite("whatsapp_medias") && (x.medias || []).some((m) => m.statut === "copie")),
       corbeille: n(data.corbeille, (x) => ents.has(x.entite_id) && !((x.liees || {}).paiements || []).length && !((x.liees || {}).reservations_nets || []).length && x.supprime_le < limite("corbeille")),
+      fichiers_oublies: 0, // la démo range ses fichiers avec leur dossier
       notifications: n(data.notifications, (x) => x.organisation_id === org && x.cree_le < limite("notifications")),
     };
   };
@@ -264,6 +274,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     tables() {
       exiger();
       const t = lignesOrg(organisation());
+      if (demande(organisation())) data.fermetures[organisation()].export_debut = maintenant(); // la base retient le début de l'export, par compte
       const o = data.organisations.find((x) => x.id === organisation());
       return { organisation: { id: o.id, nom: o.nom }, tables: Object.entries(t).filter(([n]) => !TABLES_JAMAIS_REMISES.includes(`public.${n}`)).map(([table, l]) => ({ table, lignes: l.length })), fichiers: (data.pieces || []).filter((p) => entites().has(p.entite_id)).map((p) => ({ seau: "pieces", chemin: p.chemin })) };
     },
@@ -273,8 +284,9 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     },
     noterExport(manquants) {
       exiger();
-      if (!demande(organisation())) return false;
-      Object.assign(data.fermetures[organisation()], { exporte_le: maintenant(), exporte_manquants: Number(manquants) || 0 });
+      const debut = demande(organisation()) && data.fermetures[organisation()].export_debut;
+      if (!debut) return false;
+      Object.assign(data.fermetures[organisation()], { exporte_le: debut, export_debut: null, exporte_manquants: Number(manquants) || 0 });
       return true;
     },
     effacerOrganisation({ organisation: org, nom = null, essai = true, jeton = null, sansExport = false }) {

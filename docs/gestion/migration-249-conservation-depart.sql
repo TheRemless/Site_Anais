@@ -61,6 +61,8 @@ language sql immutable set search_path = public, pg_temp as $$
     (5, 'whatsapp_medias', 90, 7, 90, 'whatsapp_messages', 'x.envoye_le < $2 and exists (select 1 from jsonb_array_elements(x.medias) m where m ->> ''statut'' = ''copie'' and m ->> ''chemin'' is not null)'),
     (6, 'corbeille', 90, 7, 90, 'corbeille', 'x.supprime_le < $2 and x.table_name = ''dossiers'' and not corbeille_comptable(x.ligne, x.liees)'),
     (7, 'notifications', 90, 7, 90, 'notifications', 'x.cree_le < $2'),
+    -- Les fichiers d'un dossier supprimé, restés au stockage : ce n'est pas une table (fichiers_oublies).
+    (8, 'fichiers_oublies', 365, 30, 3650, 'dossiers_disparus', null),
     (90, 'fermeture', 30, 14, 365, null, null)
 $$;
 revoke all on function conservation_familles() from public, anon, authenticated;
@@ -70,6 +72,14 @@ create or replace function conservation_jours(p_org uuid, p_famille text) return
   from conservation_familles() f where f.famille = p_famille
 $$;
 revoke all on function conservation_jours(uuid, text) from public, anon, authenticated;
+
+-- Seulement un dossier dont la base a noté la suppression. Un fichier dont le dossier n'est connu nulle part a pu arriver après une sauvegarde restaurée : il reste.
+create or replace function fichiers_oublies(p_org uuid, p_limite timestamptz) returns setof text language sql stable security definer set search_path = public, pg_temp as $$
+  select o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org)
+    and split_part(o.name, '/', 2) in (select x.dossier_id::text from dossiers_disparus x join entites e on e.id = x.entite_id where e.organisation_id = p_org and x.disparu_le < p_limite)
+    and dossier_disparu(split_part(o.name, '/', 2)) and not exists (select 1 from fichiers_a_effacer f where f.seau = o.bucket_id and f.chemin = o.name)
+$$;
+revoke all on function fichiers_oublies(uuid, timestamptz) from public, anon, authenticated;
 
 -- Une organisation, ses familles. À blanc : des comptes. Pour de vrai : au plus p_limite lignes par famille et par passage, les plus anciennes d'abord sont
 -- reprises au passage suivant. Les fichiers des médias entrent dans la file de la migration 248.
@@ -85,6 +95,15 @@ begin
   for f in select * from conservation_familles() where nom_table is not null order by rang loop
     if to_regclass('public.' || quote_ident(f.nom_table)) is null then continue; end if;
     limite := now() - make_interval(days => conservation_jours(p_org, f.famille));
+    if f.famille = 'fichiers_oublies' then
+      if p_essai then select count(*) into n from fichiers_oublies(p_org, limite);
+      else
+        insert into fichiers_a_effacer (organisation_id, seau, chemin) select p_org, 'pieces', y from fichiers_oublies(p_org, limite) y limit p_limite on conflict do nothing;
+        get diagnostics n = row_count;
+      end if;
+      sortie := sortie || jsonb_build_object(f.famille, n);
+      continue;
+    end if;
     ou := format('(%s) and (%s)', filtre_organisation(f.nom_table), f.condition);
     if p_essai then
       execute format('select count(*) from public.%I x where %s', f.nom_table, ou) into n using p_org, limite;
@@ -194,7 +213,8 @@ create table if not exists fermetures_organisation (
   effacable_le timestamptz not null,
   annulee_le timestamptz,
   annulee_par uuid,
-  exporte_le timestamptz,                  -- dernier export complet téléchargé depuis la demande
+  export_debuts jsonb not null default '{}',-- { compte: début de son export en cours }
+  exporte_le timestamptz,                  -- DÉBUT du dernier export complet téléchargé depuis la demande : ce qui a été écrit pendant qu'il tournait peut y manquer
   exporte_manquants integer not null default 0
 );
 alter table fermetures_organisation enable row level security;
@@ -253,7 +273,7 @@ begin
   if org = organisation_editrice() then raise exception 'L''organisation qui édite le logiciel ne se ferme pas' using errcode = '42501'; end if;
   if lower(btrim(coalesce(p_nom, ''))) is distinct from (select lower(btrim(nom)) from organisations where id = org) then raise exception 'Le nom ne correspond pas à celui de votre agence' using errcode = '42501'; end if;
   insert into fermetures_organisation as f (organisation_id, demandee_par, effacable_le) values (org, auth.uid(), now() + make_interval(days => conservation_jours(null, 'fermeture')))
-    on conflict (organisation_id) do update set demandee_le = now(), demandee_par = excluded.demandee_par, effacable_le = excluded.effacable_le, annulee_le = null, annulee_par = null, exporte_le = null, exporte_manquants = 0 where f.annulee_le is not null;
+    on conflict (organisation_id) do update set demandee_le = now(), demandee_par = excluded.demandee_par, effacable_le = excluded.effacable_le, annulee_le = null, annulee_par = null, exporte_le = null, exporte_manquants = 0, export_debuts = '{}' where f.annulee_le is not null;
   if found then
     insert into journal (organisation_id, user_id, table_name, action, cible, libelle, details) values (org, auth.uid(), 'fermetures_organisation', 'insert', org::text, '', '{}');
     perform alerter_fermeture(org, true);
@@ -287,7 +307,7 @@ create or replace function export_exclues() returns text[] language sql immutabl
 $$;
 revoke all on function export_exclues() from public, anon, authenticated;
 
-create or replace function export_tables(p_org uuid default null) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+create or replace function export_tables(p_org uuid default null) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   org uuid := mon_organisation();
   t text;
@@ -296,6 +316,8 @@ declare
   sortie jsonb := '[]';
 begin
   if org is null or not coalesce(est_super_admin(), false) or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
+  -- L'heure de la base, pas celle de l'écran : l'export commence ici (noter_export).
+  update fermetures_organisation set export_debuts = export_debuts || jsonb_build_object(coalesce(auth.uid()::text, ''), now()) where organisation_id = org and annulee_le is null;
   for t in select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relname <> all (export_exclues()) order by 1 loop
     f := filtre_organisation(t);
     if f is null then continue; end if;
@@ -328,7 +350,8 @@ $$;
 revoke all on function export_tables(uuid), export_page(text, integer, integer, uuid) from public, anon;
 grant execute on function export_tables(uuid), export_page(text, integer, integer, uuid) to authenticated;
 
--- L'écran annonce un export mené au bout, avec le nombre de fichiers qu'il n'a pas pu lire. Sans demande de fermeture en cours, rien à noter. Une agence suspendue
+-- L'écran annonce un export mené au bout, avec le nombre de fichiers qu'il n'a pas pu lire. Sans demande de fermeture en cours, ou sans
+-- export commencé par ce compte, rien à noter. La date retenue est celle du début. Une agence suspendue
 -- exporte aussi : son organisation est alors celle de son compte (organisation_du_compte, migration 251).
 create or replace function noter_export(p_manquants integer default 0, p_org uuid default null) returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -336,7 +359,8 @@ declare
 begin
   if to_regprocedure('public.organisation_du_compte()') is null then org := mon_organisation(); else execute 'select organisation_du_compte()' into org; end if;
   if org is null or not coalesce(est_super_admin(), false) or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
-  update fermetures_organisation set exporte_le = now(), exporte_manquants = greatest(coalesce(p_manquants, 0), 0) where organisation_id = org and annulee_le is null;
+  update fermetures_organisation set exporte_le = (export_debuts ->> auth.uid()::text)::timestamptz, exporte_manquants = greatest(coalesce(p_manquants, 0), 0), export_debuts = export_debuts - auth.uid()::text
+    where organisation_id = org and annulee_le is null and export_debuts ? auth.uid()::text;
   return found;
 end
 $$;
@@ -448,6 +472,28 @@ end
 $$;
 revoke all on function effacer_organisation_interne(uuid) from public, anon, authenticated;
 
+-- Ce qui est né dans l'agence depuis une date : le journal, qui qu'en soit l'auteur, puis chaque ligne créée dans une table exportée que le journal ne raconte pas (messages,
+-- demandes du site, fils de l'assistant). Ni les notifications, ni les rappels envoyés, ni les caches d'itinéraires : personne ne les réclame.
+create or replace function travail_depuis(p_org uuid, p_depuis timestamptz) returns integer language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  r record;
+  f text;
+  n integer;
+  total integer := (select count(*) from journal j where (j.organisation_id = p_org or j.entite_id in (select id from entites where organisation_id = p_org)) and j.created_at > p_depuis and j.table_name not in ('fermetures_organisation', 'conservation', 'effacements'));
+begin
+  for r in select c.relname::text t, string_agg(format('x.%I', a.attname), ', ') dates from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.atttypid = 'timestamptz'::regtype
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and a.attname in ('created_at', 'cree_le', 'recu_le', 'envoye_le', 'importe_le') and c.relname <> all (export_exclues())
+        and c.relname !~ '^(journal|notifications|rappels_|partenaires_notifs|temps_trajets|hotels_lieux|assistant_alertes|whatsapp_evenements|whatsapp_messages_nuit)' group by 1 loop
+    f := filtre_organisation(r.t);
+    if f is null then continue; end if;
+    execute format('select count(*) from public.%I x where (%s) and greatest(%s) > $2 and not exists (select 1 from public.journal j where j.table_name = %L and j.created_at > $2 and j.cible = to_jsonb(x) ->> ''id'')', r.t, f, r.dates, r.t) into n using p_org, p_depuis;
+    total := total + n;
+  end loop;
+  return total;
+end
+$$;
+revoke all on function travail_depuis(uuid, timestamptz) from public, anon, authenticated;
+
 create or replace function effacer_organisation(p_org uuid, p_nom text default null, p_essai boolean default true, p_jeton text default null, p_sans_export boolean default false) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp set statement_timeout = '60s' as $$
 declare
@@ -469,11 +515,8 @@ begin
   if quand is null then return jsonb_build_object('refus', 'sans_demande'); end if;
   if not coalesce(p_essai, true) and quand > now() then return jsonb_build_object('refus', 'delai', 'effacable_le', quand); end if;
   if not coalesce(p_essai, true) and lower(btrim(coalesce(p_nom, ''))) <> lower(btrim(v_nom)) then return jsonb_build_object('refus', 'nom'); end if;
-  -- Un export d'avant le dernier jour de travail ne contient pas ce jour : les saisies de ses comptes et les messages arrivés depuis comptent.
-  if exporte is not null then
-    depuis := (select count(*) from journal j where (j.organisation_id = p_org or j.entite_id in (select id from entites where organisation_id = p_org)) and j.created_at > exporte and j.user_id is not null and j.table_name not in ('fermetures_organisation', 'conservation', 'effacements'))
-      + (select count(*) from whatsapp_messages m join whatsapp_conversations c on c.id = m.conversation_id where c.organisation_id = p_org and m.envoye_le > exporte);
-  end if;
+  -- Un export ne contient sûrement que ce qui existait quand il a commencé : tout ce qui est né depuis compte.
+  if exporte is not null then depuis := travail_depuis(p_org, exporte); end if;
   -- Après le départ, l'agence est seule à tenir ses pièces : pas d'effacement sans export, sauf si l'éditeur écrit qu'elle a reçu ses données autrement ou y renonce.
   if not coalesce(p_essai, true) and (exporte is null or depuis > 0) and not coalesce(p_sans_export, false) then return jsonb_build_object('refus', case when exporte is null then 'sans_export' else 'export_perime' end, 'depuis', depuis); end if;
   begin

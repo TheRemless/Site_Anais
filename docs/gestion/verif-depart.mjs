@@ -38,11 +38,11 @@ console.log("== Éteinte par défaut : une agence existante ne perd rien ==");
   const r = (await q(db, "select purger_conservation() r"))[0].r;
   ok(JSON.stringify(r) === "{}" && !memes(avant, await photo(db)).length, "la purge planifiée tourne sans rien allumé : aucune ligne d'aucune table ne change");
   const l = await appel(db, O.A.admin, "conservation_lire()");
-  ok(l.active === false && l.dernier_passage === null && l.familles.length === 7 && !memes(avant, await photo(db)).length, "lire les durées et les comptes n'écrit rien");
+  ok(l.active === false && l.dernier_passage === null && l.familles.length === 8 && !memes(avant, await photo(db)).length, "lire les durées et les comptes n'écrit rien");
   ok(l.familles.every((f) => f.jours === f.defaut && !f.propre && f.jours >= f.mini && f.jours <= f.maxi), `défauts : ${l.familles.map((f) => `${f.famille} ${f.jours}`).join(", ")}`);
   // Les lignes semées datent de mars 2026 : les comptes à blanc les voient.
   const n = Object.fromEntries(l.familles.map((f) => [f.famille, f.a_purger]));
-  ok(n.whatsapp_medias === 2 && Object.keys(n).length === 7, `compte à blanc : ${JSON.stringify(n)}`);
+  ok(n.whatsapp_medias === 2 && Object.keys(n).length === 8, `compte à blanc : ${JSON.stringify(n)}`);
 
   console.log("== Réglage ==");
   for (const [nom, qui] of [["un employé", O.A.employe], ["un visiteur", null]]) ok((await appel(db, qui, "conservation_lire()")).code === "42501" && (await appel(db, qui, "conservation_regler('{}', true)")).code === "42501", `${nom} : ni lecture ni réglage`);
@@ -90,6 +90,22 @@ console.log("== Allumée : la purge fait ce que le compte à blanc disait, dans 
   await e.exec(`update conservation_etat set active = true; alter table notifications add column bloque int; create function casse() returns trigger language plpgsql as $$ begin raise exception 'bloqué'; end $$; create trigger casse before delete on notifications for each row execute function casse(); insert into conservation_etat (organisation_id, active) values ('${O.B.org}', true); update notifications set cree_le = now() - interval '100 days' where organisation_id = '${O.A.org}'; update notifications set cree_le = now() where organisation_id = '${O.B.org}'`);
   const rr = (await q(e, "select purger_conservation() r"))[0].r;
   ok(!(O.A.org in rr) && O.B.org in rr && (await q(e, "select dernier_bilan from conservation_etat where organisation_id = $1", [O.A.org]))[0].dernier_bilan.erreur === "P0001", "l'échec d'une agence n'arrête pas la suivante et se lit à l'écran");
+}
+
+console.log("== Les fichiers d'un dossier supprimé : leur propre famille, jamais un dossier que la base ne connaît pas ==");
+{
+  const db = await copier(origine), vieux = uid("A", 9300), recent = uid("A", 9301), inconnu = uid("A", 9302), revenu = idDe("dossiers", "A", 1);
+  const f = (d, o = "A") => `${O[o].e1}/${d}/${uid("A", 9310)}-passeport.pdf`;
+  await db.exec(`insert into dossiers_disparus (dossier_id, entite_id, disparu_le) values ('${vieux}', '${O.A.e1}', now() - interval '400 days'), ('${recent}', '${O.A.e1}', now() - interval '20 days'), ('${revenu}', '${O.A.e1}', now() - interval '400 days'), ('${uid("B", 9300)}', '${O.B.e1}', now() - interval '400 days');
+    insert into storage.objects (bucket_id, name) values ${[f(vieux), f(recent), f(inconnu), f(revenu), f(uid("B", 9300), "B")].map((x) => `('pieces', '${x}')`).join(", ")}`);
+  const lu = async () => (await appel(db, O.A.admin, "conservation_lire()")).familles.find((x) => x.famille === "fichiers_oublies");
+  ok((await lu()).a_purger === 1 && (await lu()).jours === 365 && (await lu()).mini === 30, "à blanc : un seul fichier, celui du dossier supprimé depuis plus d'un an");
+  await db.exec("select purger_conservation()");
+  ok(!(await q(db, "select 1 from fichiers_a_effacer")).length, "purge éteinte : rien ne part");
+  await appel(db, O.A.admin, "conservation_regler('{}', true)");
+  await db.exec("select purger_conservation()");
+  ok((await q(db, "select chemin from fichiers_a_effacer where seau = 'pieces'")).map((x) => x.chemin).join() === f(vieux), "allumée : lui seul entre dans la file ; ni le dossier récent, ni celui qui est revenu, ni un dossier inconnu de la base, ni une autre agence");
+  ok((await lu()).a_purger === 0, "compté une seule fois");
 }
 
 console.log("== La purge ne touche à rien de ce qui touche à l'argent ==");
@@ -256,11 +272,13 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   const rr = await appel(renonce, O.C.admin, "effacer_organisation($1, $2, $3, $4, $5)", [O.A.org, "agence a", false, pret.jeton, true]);
   ok(rr.recu && (await q(renonce, "select perimetre->>'export' e from effacements where id = $1", [rr.recu]))[0].e === "renonce", "l'éditeur qui écrit que l'agence a reçu ses données ou y renonce peut effacer, et le registre le garde");
   await renonce.close();
+  ok((await appel(db, O.A.admin, "noter_export(0)")) === false && !(await eff(O.C.admin, O.A.org)).exporte_le, "un export jamais commencé ne se note pas");
+  await appel(db, O.A.admin, "export_tables()");
   ok((await appel(db, O.A.admin, "noter_export(0)")) === true && (await eff(O.C.admin, O.A.org)).exporte_le, "l'export téléchargé se note et l'éditeur le voit");
   // Un export d'avant le dernier jour de travail : refusé, et l'aperçu compte ce qui manque.
   const travail = await copier(db);
-  await travail.exec("update fermetures_organisation set exporte_le = now() - interval '31 days', exporte_manquants = 1");
-  await travail.exec("set session_replication_role = replica; update whatsapp_messages set envoye_le = now() - interval '60 days'; delete from journal where created_at > now() - interval '31 days'; set session_replication_role = origin;");
+  const dates = await q(travail, "select table_name t, column_name c from information_schema.columns where table_schema = 'public' and data_type = 'timestamp with time zone' and column_name in ('created_at', 'cree_le', 'recu_le', 'envoye_le', 'importe_le') and table_name in (select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE')");
+  await travail.exec(`set session_replication_role = replica; ${dates.map((x) => `update "${x.t}" set "${x.c}" = "${x.c}" - interval '60 days';`).join(" ")} set session_replication_role = origin; update fermetures_organisation set exporte_le = now() - interval '31 days', exporte_manquants = 1`);
   const avantTravail = await appel(travail, O.C.admin, "effacer_organisation($1)", [O.A.org]);
   ok(avantTravail.travail_depuis === 0 && avantTravail.exporte_le && avantTravail.exporte_manquants === 1, "export ancien, rien saisi depuis : il suffit, sa date et ses fichiers manquants sont rendus");
   await sous(travail, O.A.employe, "insert into clients (entite_id, nom) values ($1, 'Saisie après l''export')", [O.A.e1]);
@@ -270,6 +288,20 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   const malgre = await appel(travail, O.C.admin, "effacer_organisation($1, $2, $3, $4, $5)", [O.A.org, "agence a", false, perime.jeton, true]);
   ok(malgre.recu && (await q(travail, "select perimetre->>'export' e from effacements where id = $1", [malgre.recu]))[0].e === "renonce", "avec la renonciation écrite, l'éditeur peut, et le registre le dit");
   await travail.close();
+  // Une saisie PENDANT l'export : il a lu les clients, la cliente arrive, puis il se note. La date retenue est celle de son début.
+  for (const [quoi, ecrire] of [["une cliente saisie", (t) => sous(t, O.A.employe, "insert into clients (entite_id, nom) values ($1, 'Saisie pendant l''export')", [O.A.e1])],
+    ["un message WhatsApp reçu", (t) => t.exec(`insert into whatsapp_messages (conversation_id, sens, origine, type, texte, envoye_le) select id, 'entrant', 'client', 'text', 'Bonjour', now() from whatsapp_conversations where organisation_id = '${O.A.org}' limit 1`)],
+    ["une demande du site", (t) => t.exec(`set session_replication_role = replica; insert into demandes_site select (jsonb_populate_record(d, jsonb_build_object('id', gen_random_uuid(), 'ref', 'PENDANT', 'created_at', now()))).* from demandes_site d join entites e on e.id = d.entite_id where e.organisation_id = '${O.A.org}' limit 1; set session_replication_role = origin`)]]) {
+    const t = await copier(db);
+    await appel(t, O.A.admin, "export_tables()");
+    await ecrire(t);
+    const note = await appel(t, O.A.admin, "noter_export(0)"), e = await appel(t, O.C.admin, "effacer_organisation($1)", [O.A.org]);
+    const refus = await appel(t, O.C.admin, "effacer_organisation($1, $2, $3, $4)", [O.A.org, "agence a", false, e.jeton]);
+    ok(note === true && e.travail_depuis === 1 && refus.refus === "export_perime", `${quoi} pendant que l'export tourne : comptée, l'effacement attend un nouvel export${refus.refus === "export_perime" ? "" : ` : ${JSON.stringify([note, e.travail_depuis, refus]).slice(0, 200)}`}`);
+    await appel(t, O.A.admin, "export_tables()"); await appel(t, O.A.admin, "noter_export(0)");
+    ok((await appel(t, O.C.admin, "effacer_organisation($1)", [O.A.org])).travail_depuis === 0, "… et un export refait après la lève");
+    await t.close();
+  }
   const lireArchives = (org) => q(db, "select id, journal, archive_le, archive_par, ligne from journaux_archives where organisation_id = $1 order by id", [org]);
   const AUTEUR = ["par", "par_nom", "user_id"], archA = await lireArchives(O.A.org), archB = JSON.stringify(await lireArchives(O.B.org));
   const sansAuteur = (l) => l.map(({ archive_par, ligne, ...x }) => ({ ...x, ligne: Object.fromEntries(Object.entries(ligne).filter(([k]) => !AUTEUR.includes(k))) }));

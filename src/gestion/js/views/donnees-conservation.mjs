@@ -45,11 +45,11 @@ export function zoneEffacer(client) {
 export function ouvrirEffacement({ client = null, conversation = null, saisi = null }) {
   if (!disponible()) return;
   chargerFeuille();
-  const choix = { clients: new Set(client ? [client.id] : conversation && conversation.client_id ? [conversation.client_id] : []), conversations: new Set(conversation ? [conversation.id] : []), distincts: new Set(), noms: new Set(), retirer: new Set(), garder: new Set(), vus: new Set(), argent: false };
+  const choix = { clients: new Set(client ? [client.id] : conversation && conversation.client_id ? [conversation.client_id] : []), conversations: new Set(conversation ? [conversation.id] : []), distincts: new Set(), noms: new Map(), retirer: new Set(), garder: new Set(), vus: new Set(), argent: false };
   const corps = h("div", { class: "modal-corps dc-effacer", "aria-live": "polite" });
   let vivant = true;
   const fermer = modal(tr("Effacer cette personne"), corps, { feuille: true, protege: false, ferme: () => (vivant = false) });
-  const demande = (plus) => etat.store.effacerPersonne({ clients: [...choix.clients], conversations: [...choix.conversations], distincts: [...choix.distincts], noms: [...choix.noms], saisi, choix: { argent: choix.argent, retirer: [...choix.retirer], garder: [...choix.garder] }, ...plus });
+  const demande = (plus) => etat.store.effacerPersonne({ clients: [...choix.clients], conversations: [...choix.conversations], distincts: [...choix.distincts], noms: [...choix.noms.keys()], saisi, choix: { argent: choix.argent, retirer: [...choix.retirer], garder: [...choix.garder] }, ...plus });
 
   async function apercu(message = "") {
     vider(corps).append(charger());
@@ -90,7 +90,7 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
         "fieldset",
         null,
         h("legend", null, f.nom || tr("Sans nom")),
-        h("p", { class: "aide" }, [f.genre === "conversation" ? tr("conversation WhatsApp") : f.entreprise, f.raisons.map((r) => tr(RAISONS_FICHE[r] || r)).join(", ")].filter(Boolean).join(" · ")),
+        h("p", { class: "aide" }, [f.genre === "conversation" ? tr("conversation WhatsApp") : f.entreprise, f.genre === "conversation" && f.entreprise !== f.nom ? f.entreprise : null, f.raisons.map((r) => tr(RAISONS_FICHE[r] || r)).join(", ")].filter(Boolean).join(" · ")),
         radio("meme", tr("C'est la même personne, l'effacer aussi")),
         radio("autre", tr("C'est quelqu'un d'autre, la garder"))
       );
@@ -99,6 +99,7 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
     const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true }, tr("Répondez pour chaque fiche."));
     vider(corps).append(
       h("p", null, fiches.length > 1 ? tr("Ces fiches ressemblent à celle que vous effacez.") : tr("Cette fiche ressemble à celle que vous effacez.")),
+      fiches.some((f) => f.raisons.some((r) => /telephone/.test(r))) ? h("p", { class: "aide" }, tr("Un numéro se corrige ou change de propriétaire : sans votre réponse, rien n'est effacé.")) : "",
       ...groupes.map((g) => g.bloc),
       alerte,
       h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", {
@@ -123,8 +124,9 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
   const GROUPES = [
     ["sur", N_("C'est elle"), N_("Retiré si la ligne reste cochée.")],
     ["proche", N_("C'est sans doute elle"), N_("Son nom collé, coupé ou écrit autrement.")],
+    ["numero", N_("Son numéro, un autre nom"), N_("Ces demandes du site portent son numéro et le nom de quelqu'un d'autre. Cochez pour supprimer la demande.")],
     ["voyage", N_("Dans le voyage en cours d'un autre client"), N_("Son nom y sert encore. Cochez pour le retirer maintenant, ou revenez après le voyage : Données et conservation, « Effacer une personne sans fiche ».")],
-    ["nom_seul", N_("Peut-être un proche"), N_("Ces textes portent son nom de famille. Cochez ceux qui parlent d'elle.")],
+    ["nom_seul", N_("Peut-être un proche"), N_("Ces textes portent son nom de famille, ou un nom composé qui contient le sien. Cochez ceux qui parlent d'elle.")],
   ];
   function mentions(b) {
     const n = b.mentions_n || {}, liste = b.mentions || [];
@@ -141,12 +143,12 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
   }
   // Un nom de profil WhatsApp, une demande du site ou un nom d'un seul tenant : « Bonne Journée » ne doit pas disparaître des dossiers des autres. On lit, puis on coche.
   function aConfirmer(b) {
-    const liste = [...[...choix.noms].map((nom) => ({ nom, coche: true })), ...(b.candidats || []).filter((c) => c.n && !choix.noms.has(c.nom))];
+    const liste = [...[...choix.noms].map(([nom, ancien]) => ({ nom, ancien, coche: true })), ...(b.candidats || []).filter((c) => c.n && !choix.noms.has(c.nom))];
     if (!liste.length) return [];
     return [
-      h("h3", null, tr("Un autre nom à confirmer")),
+      h("h3", null, liste.every((c) => c.ancien) ? tr("Un ancien numéro ou une ancienne adresse à confirmer") : tr("Un autre nom à confirmer")),
       ...liste.map((c, i) => h("div", { class: "dc-candidat" },
-        h("label", { class: "case", for: `dc-nom-${i}` }, h("input", { type: "checkbox", id: `dc-nom-${i}`, checked: !!c.coche, onchange: (e) => { choix.noms[e.target.checked ? "add" : "delete"](c.nom); apercu(); } }), " ", tr("« {nom} » est bien son nom : le retirer aussi des textes des autres", { nom: c.nom })),
+        h("label", { class: "case", for: `dc-nom-${i}` }, h("input", { type: "checkbox", id: `dc-nom-${i}`, checked: !!c.coche, onchange: (e) => { if (e.target.checked) choix.noms.set(c.nom, !!c.ancien); else choix.noms.delete(c.nom); apercu(); } }), " ", c.ancien ? tr("{nom} a bien été à elle, pas à quelqu'un d'autre : le retirer aussi des textes des autres", { nom: c.nom }) : tr("« {nom} » est bien son nom : le retirer aussi des textes des autres", { nom: c.nom })),
         c.extraits && c.extraits.length ? phrases(c.extraits, c.n) : c.n ? h("p", { class: "aide" }, pluriel(c.n, N_("{n} texte le porte."), N_("{n} textes le portent."))) : null)),
     ];
   }
@@ -166,7 +168,6 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
         h("p", { class: "dc-nom" }, h("strong", null, b.nom || tr("Sans nom")), b.entreprises && b.entreprises.length ? h("span", { class: "sous-ligne" }, b.entreprises.join(", ")) : null),
         h("h3", null, tr("Sera effacé")),
         compte([...efface, ...(b.fichiers ? [{ famille: N_("Photos et fichiers"), n: b.fichiers }] : [])]),
-        b.orphelins ? h("p", { class: "aide" }, pluriel(b.orphelins, N_("Dont {n} fichier d'un dossier supprimé depuis longtemps : plus aucun écran ne le montre, rien ne dit à qui il était."), N_("Dont {n} fichiers de dossiers supprimés depuis longtemps : plus aucun écran ne les montre, rien ne dit à qui ils étaient."))) : null,
         b.dossiers_effaces && b.dossiers_effaces.length ? h("p", { class: "aide" }, tr("Dossiers effacés : {refs}", { refs: b.dossiers_effaces.join(", ") })) : null,
         remplace.length ? h("h3", null, tr("Son nom et ses coordonnées seront retirés de")) : null,
         remplace.length ? compte(remplace) : null,

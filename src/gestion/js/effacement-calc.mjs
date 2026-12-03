@@ -55,10 +55,10 @@ export const REFUS = {
   sans_demande: N_("Cette agence n'a pas demandé sa fermeture."),
   delai: N_("Le délai de rétractation n'est pas terminé."),
   sans_export: N_("L'agence n'a pas téléchargé l'export complet depuis sa demande."),
-  export_perime: N_("L'agence a travaillé depuis son dernier export. Elle doit exporter de nouveau, ou y renoncer par écrit."),
+  export_perime: N_("L'agence a travaillé depuis le début de son dernier export. Elle doit exporter de nouveau, ou y renoncer par écrit."),
   nom: N_("Le nom tapé n'est pas celui de l'agence."),
 };
-export const RAISONS_FICHE = { telephone: N_("même téléphone"), email: N_("même e-mail"), nom: N_("même nom"), conversation: N_("reliée à la conversation WhatsApp") };
+export const RAISONS_FICHE = { telephone: N_("même téléphone"), ancien_telephone: N_("téléphone que sa fiche a porté un jour"), email: N_("même e-mail"), nom: N_("même nom"), conversation: N_("reliée à la conversation WhatsApp") };
 
 // Durées de conservation : le nom de chaque famille et ce que « trop vieux » veut dire pour elle.
 export const CONSERVATION = {
@@ -69,6 +69,7 @@ export const CONSERVATION = {
   whatsapp_medias: [N_("Photos et fichiers WhatsApp"), N_("Le message reste, le fichier part. Déjà supprimés à 90 jours.")],
   corbeille: [N_("Corbeille des dossiers"), N_("Passé ce délai, un dossier supprimé ne se restaure plus. Un dossier payé ou facturé attend toujours les 90 jours.")],
   notifications: [N_("Notifications"), N_("Celles du centre de notifications. Déjà supprimées à 90 jours.")],
+  fichiers_oublies: [N_("Fichiers des dossiers supprimés"), N_("Supprimer un dossier laisse ses pièces jointes au stockage, sans écran pour les voir. Passé ce délai, elles partent.")],
 };
 // Les saisies du formulaire → { durees } à envoyer (seulement ce qui change), ou { erreur: famille }.
 export function dureesSaisies(familles, saisies) {

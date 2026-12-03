@@ -31,7 +31,7 @@ test("chaque refus et chaque raison de la base ont leur phrase", async () => {
   for (const m of sql248.matchAll(/then '(numero_partage)' else '(introuvable)'/g)) assert.ok(REFUS[m[1]] && REFUS[m[2]]);
   const gardee = sql248.slice(sql248.indexOf("function carte_gardee()"), sql248.indexOf("revoke all on function carte_gardee()"));
   for (const m of gardee.matchAll(/\('([a-z_]+)', '([a-z_]+)', /g)) assert.ok(texteGarde({ quoi: m[1], raison: m[2], n: 1 }).raison, m[2]);
-  for (const r of ["telephone", "email", "nom", "conversation"]) assert.ok(RAISONS_FICHE[r]);
+  for (const r of ["telephone", "ancien_telephone", "email", "nom", "conversation"]) assert.ok(RAISONS_FICHE[r]);
   const ouverts = sql248.slice(sql248.indexOf("function dossiers_argent_ouvert"), sql248.indexOf("revoke all on function historique_comptable"));
   const { ARGENT } = await js("effacement-calc.mjs");
   for (const q of ["rembourser", "solde", "commission", "net"]) assert.ok(ouverts.includes(`'${q}'`) && ARGENT[q], q);
@@ -84,6 +84,19 @@ test("la démonstration efface comme la base : aperçu sans effet, refus, homony
   assert.deepEqual([m.mentions_n.nom_seul, m.mentions[0].cle, m.decisions.gardees], [1, "taches:t3", 1]);
   assert.ok(outils(profil).effacer({ clients: ["c1"], essai: false, jeton: m.jeton, choix: { retirer: ["taches:t3"] } }).recu);
   assert.deepEqual(profil.taches.map((x) => x.titre), ["Odette, bonne journée", "Mme [effacé]"]);
+  // Le numéro a changé de propriétaire : la conversation est une question, la demande du site à un autre nom reste.
+  const basile = base();
+  basile.whatsapp_conversations.push({ id: "w9", organisation_id: "o", telephone: "07700 900123", nom: "Basile Tournemine" });
+  const bq = outils(basile).effacer({ clients: ["c1"] });
+  assert.deepEqual([bq.refus, bq.fiches.map((f) => [f.id, f.raisons])], ["autres_fiches", [["w9", ["telephone"]]]]);
+  const bg = outils(basile).effacer({ clients: ["c1"], distincts: ["w9"] });
+  assert.ok(outils(basile).effacer({ clients: ["c1"], distincts: ["w9"], essai: false, jeton: bg.jeton }).recu);
+  assert.deepEqual([basile.whatsapp_conversations.map((c) => c.id), basile.taches[0].titre], [["w9"], "Rappeler [effacé] au 07700 900123"]);
+  const site = base(); site.demandes_site = [{ id: "s1", entite_id: "e", nom: "Basile Tournemine", telephone: "07700 900123" }];
+  const sq = outils(site).effacer({ clients: ["c1"] });
+  assert.deepEqual([sq.mentions_n.numero, sq.mentions[0].cle, sq.efface.demandes_site], [1, "demandes_site:s1", undefined]);
+  assert.ok(outils(site).effacer({ clients: ["c1"], essai: false, jeton: sq.jeton }).recu);
+  assert.equal(site.demandes_site[0].telephone, "07700 900123");
   // De l'argent ouvert : dit avec son montant, puis gardé au dossier.
   const du = base(); Object.assign(du.dossiers[0], { accepte_le: "2026-02-01" });
   const caisse = () => effacementLocal({ data: du, utilisateur: () => ({ user_id: "u", super_admin: true }), organisation: () => "o", editrice: null, resumeDe: () => ({ total: 1000, recu: 300, sur_place: 800, a_rembourser: 0, trop_percu: 0, devise: "EUR" }), aujourdhui: () => "2026-12-02", uid: () => "recu" });
@@ -104,7 +117,10 @@ test("rien ne s'allume tout seul : la migration n'insère aucun réglage et la p
   assert.match(sql249, /active boolean not null default false/);
   const hors = sql249.replace(/\$\$[\s\S]*?\$\$/g, "").replace(/^\s*--.*$/gm, "");
   assert.doesNotMatch(hors, /insert into|update |delete from|cron\.schedule/i);
-  assert.doesNotMatch(sql248.replace(/\$\$[\s\S]*?\$\$/g, "").replace(/^\s*--.*$/gm, ""), /insert into|delete from|\bupdate (?!of)\w+ set/i);
+  // Une seule écriture en la jouant : les dossiers déjà supprimés, repris du journal, des identifiants seulement.
+  const reprise = /insert into dossiers_disparus \(dossier_id, entite_id, disparu_le\)\s+select j\.cible::uuid, j\.entite_id, max\(j\.created_at\) from journal j/;
+  assert.match(sql248, reprise);
+  assert.doesNotMatch(sql248.replace(/\$\$[\s\S]*?\$\$/g, "").replace(/^\s*--.*$/gm, "").replace(reprise, ""), /insert into|delete from|\bupdate (?!of)\w+ set/i);
   const cron = lire("docs/gestion/cron-conservation.sql");
   assert.match(cron, /'select purger_conservation\(\)'/);
   assert.match(sql249, /from conservation_etat where active /);

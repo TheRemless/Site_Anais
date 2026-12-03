@@ -462,7 +462,7 @@ const INSTANT = {
   paie_employe_suivre: "horodatage",
   // Effacement d'une personne, conservation et départ (migrations 248 et 249) : dates d'action et de passage, âge des lignes en jours, en UTC.
   eff_avant: "horodatage",
-  effacer_personne: "horodatage", rejouer_effacements: "horodatage", conservation_regler: "horodatage", purger_conservation: "horodatage", demander_fermeture: "horodatage", noter_export: "horodatage",
+  effacer_personne: "horodatage", rejouer_effacements: "horodatage", conservation_regler: "horodatage", purger_conservation: "horodatage", demander_fermeture: "horodatage", export_tables: "horodatage",
   annuler_fermeture: "horodatage", effacer_organisation: "horodatage", conservation_passer: "purge",
   deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage", noter_essai: "purge",
 };
@@ -506,12 +506,15 @@ const DYNAMIQUE = {
   eff_passer: "migration 248 : format() sur les tables et colonnes écrites dans carte_effacement(), le texte cherché passe en paramètre, sans horloge",
   eff_chercher: "migration 248 : les mêmes tables et colonnes de carte_effacement(), en lecture, le motif en paramètre",
   eff_phrases: "migration 248 : table de carte_effacement(), colonnes de eff_colonnes, clé de eff_cle et dossier de eff_dossier (pg_attribute, pg_index), l'organisation et le motif en paramètre",
+  eff_composes: "migration 248 : table et colonnes de carte_effacement(), l'organisation et les motifs en paramètre",
   eff_retirer: "migration 248 : les mêmes, en écriture, ligne par ligne, toujours avec la condition d'organisation",
+  effacer_personne_interne: "migration 248 : format() sur les colonnes de reservations_nets écrites dans carte_effacement(), le motif et les dossiers en paramètre",
   eff_est_lieu: "migration 248 : deux tables écrites dans la fonction (hotels_lieux, lieux_geo), le nom en paramètre",
   eff_balayer: "migration 248 : format() sur les tables et colonnes lues dans pg_class, le texte cherché passe en paramètre, sans horloge",
   conservation_passer: "migration 249 : format() sur les conditions écrites dans conservation_familles(), la date limite passe en paramètre",
   export_tables: "migration 249 : format() sur les tables lues dans pg_class et le filtre de filtre_organisation(), sans horloge",
   export_page: "migration 249 : format() sur une table vérifiée dans pg_class et sa clé primaire, sans horloge",
+  travail_depuis: "migration 249 : format() sur les tables et les dates de création lues dans pg_class et pg_attribute, la date en paramètre, sans horloge",
   references_orphelines: "migration 249 : format() sur les clés étrangères lues dans pg_constraint, sans horloge",
   effacer_organisation_interne: "migration 249 : format() sur les tables lues dans pg_class et les clés étrangères lues dans pg_constraint, sans horloge",
 };

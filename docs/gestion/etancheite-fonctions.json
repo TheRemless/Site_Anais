@@ -1748,7 +1748,7 @@
    "appel": "select noter_export(0, '{A.org}')",
    "attendu": "refus",
    "temoin": "agit",
-   "avant": "update fermetures_organisation set annulee_le = null where organisation_id = '{A.org}'",
+   "avant": "update fermetures_organisation set annulee_le = null, export_debuts = jsonb_build_object('{A.admin}', now()) where organisation_id = '{A.org}'",
    "lu": "administration générale de cette agence (est_super_admin), migration 249"
   }
  },

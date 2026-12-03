@@ -335,7 +335,13 @@ console.log("== Ce qui n'est pas à elle ne bouge pas ==");
     ${tache(7400, `Zélie Quartefeuille de votre agence, 07700 900123, ${P.mail}`)} ${tache(7401, "Ancien numéro +44 7700 900456")}`);
   const b = await effacerVraiment(db, { clients: [C(0)] });
   ok(b.recu && b.ecartes.filter((x) => x.raison === "equipe").length === 3 && (await titre(db, 7400)) === `Zélie Quartefeuille de votre agence, 07700 900123, ${P.mail}`, `une personne de l'équipe qui a sa fiche : son nom, le numéro de l'agence et son e-mail de compte restent chez les autres, et c'est dit${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 300)}`}`);
-  ok((await titre(db, 7401)) === "Ancien numéro [effacé]" && !(await q(db, "select 1 from clients where id = $1", [C(0)])).length, "sa fiche part quand même, et son ancien numéro privé aussi");
+  ok((await titre(db, 7401)) === "Ancien numéro +44 7700 900456" && b.recu && !(await q(db, "select 1 from clients where id = $1", [C(0)])).length, "sa fiche part quand même, son ancien numéro attend un oui");
+  const sec = await copier(origine);
+  await sec.exec(tache(7401, "Ancien numéro +44 7700 900456"));
+  const e2 = await effacer(sec, { clients: [C(0)] }), c2 = e2.candidats.find((x) => x.nom === "+447700900456");
+  ok(c2?.ancien === true && c2.n === 1 && c2.extraits[0].extrait === "Ancien numéro +44 7700 900456", `l'ancien numéro est proposé avec la phrase qu'il toucherait${c2 ? "" : ` : ${JSON.stringify(e2.candidats)}`}`);
+  await effacerVraiment(sec, { clients: [C(0)], noms: ["+447700900456"] });
+  ok((await titre(sec, 7401)) === "Ancien numéro [effacé]" && !/7700/.test((await q(sec, "select to_jsonb(e)::text t from effacements e"))[0].t), "confirmé : retiré, et le registre retient d'où il venait, jamais le numéro");
 }
 {
   // Un nom de profil WhatsApp est ce que son auteur a voulu écrire.
@@ -382,9 +388,10 @@ console.log("== Une fiche déjà supprimée ==");
   ok((await effacer(db, { saisi: { nom: "Passavant" } })).refus === "saisie" && (await effacer(db, { saisi: { telephone: "12" } })).refus === "saisie" && (await effacer(db, { saisi: { prenom: "Ursule", telephone: "07700900667" } })).refus === "saisie", "un nom de famille seul, un prénom seul ou un numéro tronqué : refusé");
   ok((await effacer(db, { saisi: { prenom: "Personne", nom: "Inconnue" } })).refus === "aucune_trace", "un nom dont la base n'a aucune trace : dit clairement");
   ok((await effacer(db, { saisi: { prenom: "Zélie", nom: "Quartefeuille" } })).refus === "autres_fiches", "un nom qui a encore sa fiche : l'écran renvoie à la fiche");
-  for (const [nom, saisi] of [["prénom et nom", { prenom: "ursule", nom: "PASSAVANT" }], ["l'ancien téléphone", { telephone: "07700 900 666" }], ["l'adresse", { email: "Ursule@exemple.test" }]]) {
+  for (const [nom, saisi] of [["prénom et nom", { prenom: "ursule", nom: "PASSAVANT" }], ["son dernier téléphone", { telephone: "07700 900 667" }], ["un téléphone d'avant", { telephone: "07700 900 666" }], ["l'adresse", { email: "Ursule@exemple.test" }]]) {
     const essai = await effacer(db, { saisi });
-    ok(nom === "l'adresse" ? essai.refus === "aucune_trace" : essai.anciennes === 1 && essai.jeton, `retrouvée par ${nom}${nom === "l'adresse" ? " : non, le journal ne l'a jamais eue (elle n'avait pas changé)" : ""}${essai.jeton || essai.refus ? "" : ` : ${JSON.stringify(essai)}`}`);
+    const non = { "l'adresse": " : non, le journal ne l'a jamais eue (elle n'avait pas changé)", "un téléphone d'avant": " : non, il a pu être corrigé ou réattribué, son nom la retrouve" }[nom];
+    ok(non ? (nom === "l'adresse" ? essai.refus === "aucune_trace" : essai.anciennes === 0) : essai.anciennes === 1 && essai.jeton, `retrouvée par ${nom}${non || ""}${essai.jeton || essai.refus ? "" : ` : ${JSON.stringify(essai)}`}`);
   }
   const b = await effacerVraiment(db, { saisi: { prenom: "Ursule", nom: "Passavant" } });
   ok(b.recu && !(await trace()).length, `effacée sans fiche : zéro trace${(await trace()).length ? ` ; RESTE ${(await trace()).join(", ")}` : ""}${b.recu ? "" : ` : ${JSON.stringify(b)}`}`);
@@ -528,7 +535,7 @@ console.log("== Fichiers oubliés, fiches fusionnées, profils sans lettres ==")
   await db.exec(`delete from corbeille where ligne->>'id' = '${D(0)}'; insert into storage.objects (bucket_id, name) values ('pieces', '${O.A.e1}/modeles/conditions.pdf')`);
   const b = await effacerVraiment(db, { clients: [C(0)] });
   const f = (await q(db, "select chemin from fichiers_a_effacer where seau = 'pieces' order by 1")).map((x) => x.chemin);
-  ok(b.recu && b.orphelins === 2 && f.length === 2 && f.every((x) => x.includes(D(0))), `passeport d'un dossier supprimé et sorti de la corbeille : en file, compté à part (${f.length})`);
+  ok(b.recu && f.length === 2 && f.every((x) => x.includes(D(0))), `passeport d'un de ses dossiers, supprimé et sorti de la corbeille : en file (${f.length})`);
   ok(!f.some((x) => /modeles/.test(x)) && (await viderFichiers(db)).bilan.restent === 0, "un fichier qui n'est pas rangé sous un dossier ne bouge pas, la file se vide");
 }
 {
@@ -537,7 +544,9 @@ console.log("== Fichiers oubliés, fiches fusionnées, profils sans lettres ==")
   await sous(db, O.A.admin, `insert into clients (id, entite_id, prenom, nom, telephone, email) values ('${C3}', '${O.A.e1}', 'Zette', 'Q.', '+33611111111', 'zq2@vieux.test')`);
   const fus = await sous(db, O.A.admin, "select fusionner_clients($1::uuid, $2::uuid)", [C(0), C3]);
   await db.exec(`insert into whatsapp_conversations (id, organisation_id, telephone, nom) values ('${V3}', '${O.A.org}', '+33611111111', 'Zette 🌴'); insert into whatsapp_messages (conversation_id, sens, origine, type, texte, envoye_le) values ('${V3}', 'entrant', 'client', 'text', 'Voici mon passeport', now()); ${tache(8503, "Rappeler au 06 11 11 11 11 ou zq2@vieux.test")}`);
-  const b = await effacerVraiment(db, { clients: [C(0)] });
+  const refus = await effacer(db, { clients: [C(0)] });
+  ok(refus.refus === "autres_fiches" && refus.fiches.length === 1 && refus.fiches[0].id === V3 && refus.fiches[0].raisons.join() === "ancien_telephone", "une conversation à son ancien numéro, reliée à personne : la question est posée");
+  const b = await effacerVraiment(db, { clients: [C(0)], conversations: [V3], noms: ["zq2@vieux.test"] });
   ok(fus.ok && b.recu && b.anciennes === 1 && !(await q(db, "select 1 from whatsapp_conversations where id = $1", [V3])).length && (await titre(db, 8503)) === "Rappeler au [effacé] ou [effacé]" && !(await q(db, "select 1 from journal where libelle ilike '%zette%' or details::text ilike '%zq2@%'")).length, `fiche née d'une fusion : second numéro, second e-mail, sa conversation et l'ancien nom au journal partent${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 300)} ${fus.err || ""}`}`);
 }
 {
@@ -680,6 +689,105 @@ const rejouer = async (db, registre) => (await q(db, "select rejouer_effacements
 }
 
 // ---------- 9. Retour arrière ----------
+console.log("== Un effacement ne touche que ce qui est à elle au moment où il se fait ==");
+{
+  // Le numéro de Basile, saisi un jour par erreur sur la fiche de Zélie puis corrigé ; noté à la main ; ou réattribué à Basile depuis.
+  const VB = uid("A", 8700), NB = "+447700900888";
+  const basile = (nom = "'Basile Tournemine'") => `insert into whatsapp_conversations (id, organisation_id, telephone, nom) values ('${VB}', '${O.A.org}', '${NB}', ${nom}); insert into whatsapp_messages (conversation_id, sens, origine, type, texte, envoye_le) values ('${VB}', 'entrant', 'client', 'text', 'Mon passeport, Basile', now());
+    insert into storage.objects (bucket_id, name) values ('whatsapp', '${O.A.org}/${VB}/passeport.jpg'); set session_replication_role = replica; insert into demandes_site select (jsonb_populate_record(d, '${JSON.stringify({ id: uid("A", 8701), nom: "Basile Tournemine", telephone: NB, ref: "REF-BASILE" })}')).* from demandes_site d where id = '${idDe("demandes_site", "A", 1)}'; set session_replication_role = origin; ${tache(8702, "Rappeler Basile au 07700 900 888")}`;
+  const aBasile = async (db) => JSON.stringify([await q(db, "select id, nom, telephone, client_id from whatsapp_conversations where id = $1", [VB]), await q(db, "select texte from whatsapp_messages where conversation_id = $1", [VB]), await q(db, "select * from demandes_site where id = $1", [uid("A", 8701)]), await titre(db, 8702), await q(db, "select 1 from fichiers_a_effacer where chemin like $1", [`%${VB}%`])]);
+  for (const [cas, pose, raison] of [["corrigé sur sa fiche", `update clients set telephone = '${NB}' where id = '${C(0)}'; update clients set telephone = '${P.tel}' where id = '${C(0)}';`, "ancien_telephone"], ["noté « Autre téléphone » à la main", `update clients set notes = 'Autre téléphone : ${NB}' where id = '${C(0)}';`, "ancien_telephone"], ["réattribué depuis", `update clients set telephone = '${NB}' where id = '${C(0)}';`, "telephone"]]) {
+    const db = await copier(origine);
+    await db.exec(pose + basile());
+    const avant = await aBasile(db), e1 = await effacer(db, { clients: [C(0)] });
+    ok(e1.refus === "autres_fiches" && e1.fiches.length === 1 && e1.fiches[0].id === VB && e1.fiches[0].raisons.join() === raison, `numéro ${cas} : la conversation de Basile est une question, jamais prise d'office${e1.refus ? "" : ` : ${JSON.stringify(e1).slice(0, 200)}`}`);
+    const e2 = await effacer(db, { clients: [C(0)], distincts: [VB] }), b = await effacer(db, { clients: [C(0)], distincts: [VB], essai: false, jeton: e2.jeton });
+    ok(b.recu && (await aBasile(db)) === avant && !e2.candidats.some((c) => c.nom === NB) && !(await q(db, "select 1 from clients where id = $1 and prenom is not null", [C(0)])).length, `… « quelqu'un d'autre » : Zélie part, la conversation, le passeport, la demande et le rappel de Basile sont identiques${b.recu ? "" : ` : ${JSON.stringify(e2).slice(0, 300)}`}`);
+    await viderFichiers(db);
+    ok((await q(db, "select 1 from storage.objects where name like $1", [`%/${VB}/%`])).length === 1, "… et son fichier est toujours au stockage");
+    await db.close();
+  }
+  // Sans conversation de Basile, son numéro est dans les textes : un ancien numéro ne s'y retire pas sans un oui, une demande du site à un autre nom non plus.
+  const db = await copier(origine);
+  await db.exec(`update clients set telephone = '${NB}' where id = '${C(0)}'; ${basile()} delete from whatsapp_conversations where id = '${VB}';`);
+  const e = await effacer(db, { clients: [C(0)] }), m = e.mentions?.find((x) => x.avis === "numero"), image = await db.dumpDataDir();
+  ok(m?.cle === `demandes_site:${uid("A", 8701)}` && e.mentions_n.numero === 1, `une demande du site à son numéro et au nom d'un autre : montrée, décochée${m ? "" : ` : ${JSON.stringify(e).slice(0, 300)}`}`);
+  await effacer(db, { clients: [C(0)], essai: false, jeton: e.jeton });
+  ok((await q(db, "select telephone from demandes_site where id = $1", [uid("A", 8701)]))[0]?.telephone === NB, "… gardée telle quelle");
+  const db2 = new PGlite({ loadDataDir: image });
+  const b2 = await effacer(db2, { clients: [C(0)], essai: false, jeton: e.jeton, choix: { retirer: [m?.cle] } });
+  ok(b2.recu && !(await q(db2, "select 1 from demandes_site where id = $1", [uid("A", 8701)])).length, "… cochée : supprimée");
+}
+{
+  // Noms voisins et composés.
+  const db = await copier(origine), moi = uid("A", 8710);
+  await db.exec(`insert into clients (id, entite_id, prenom, nom, telephone) values ('${moi}', '${O.A.e1}', 'Sue', 'Leeman', '+447700900444'); ${["Su Leeman arrive", "Marie-Sue Leeman arrive", "Sue Leeman-Martin arrive", "Sue Leeman arrive", "Süe Leeman arrive", "07700\\n900\\n444 le soir"].map((t, n) => tache(8711 + n, t)).join("")}
+    set session_replication_role = replica; insert into agent_messages (id, conversation_id, role, contenu) overriding system value values (80900, '${idDe("agent_conversations", "A", 1)}', 'user', ${lit([{ type: "text", text: "Tél 0770090\n0\n4\n4\n4 merci" }])}); set session_replication_role = origin;`);
+  const e = await effacer(db, { clients: [moi] }), b = await effacer(db, { clients: [moi], essai: false, jeton: e.jeton });
+  const avis = (n) => e.mentions.find((x) => x.cle === `taches:${uid("A", n)}`)?.avis;
+  ok(b.recu && (await titre(db, 8711)) === "Su Leeman arrive" && avis(8711) === "nom_seul", `« Su Leeman » n'est pas « Sue Leeman » : montrée, décochée${b.recu ? "" : ` : ${JSON.stringify(e).slice(0, 300)}`} (${avis(8711)})`);
+  ok((await titre(db, 8712)) === "Marie-Sue Leeman arrive" && avis(8712) === "nom_seul" && (await titre(db, 8713)) === "Sue Leeman-Martin arrive" && avis(8713) === "nom_seul", `« Marie-Sue Leeman » et « Sue Leeman-Martin » : montrées, décochées (${avis(8712)}, ${avis(8713)})`);
+  ok((await titre(db, 8714)) === "[effacé] arrive", "« Sue Leeman » est retirée");
+  ok(!/4\n4\n4/.test((await q(db, "select contenu #>> '{0,text}' t from agent_messages where id = 80900"))[0].t), "un numéro coupé par des retours à la ligne dans un JSON : retiré");
+}
+{
+  // Les notes de ses propres nets, dossier actif et dossier supprimé (B29).
+  for (const ou of ["actif", "corbeille"]) {
+    const db = await copier(origine);
+    await payer(db);
+    const cols = (await q(db, "select column_name c, data_type t from information_schema.columns where table_name = 'reservations_nets' and (column_name like '%\\_note' or column_name like '%\\_versements')"));
+    await db.exec(`set session_replication_role = replica; update reservations_nets set ${cols.map((x) => `${i(x.c)} = ${x.t === "jsonb" ? `'[{"montant": 10, "note": "Mme Quartefeuille en liquide"}]'` : "'Mme Quartefeuille en liquide'"}`).join(", ")} where id = '${idDe("reservations_nets", "A", 0)}'; set session_replication_role = origin;`);
+    if (ou === "corbeille") await sous(db, O.A.admin, "delete from dossiers where id = $1", [D(0)]);
+    const temoin = (await q(db, ou === "actif" ? "select count(*)::int n from reservations_nets x where x::text ilike '%quartefeuille en%'" : "select count(*)::int n from corbeille x where x::text ilike '%quartefeuille en%'"))[0].n;
+    const b = await effacerVraiment(db, { clients: [C(0)], choix: { argent: true } });
+    const reste = [...(await q(db, "select x::text t from reservations_nets x where x::text ilike '%quartefeuille%' and x::text like '%aaaaaaaa%'")), ...(await q(db, "select x::text t from corbeille x where x::text ilike '%quartefeuille%' and x::text like '%aaaaaaaa%'"))];
+    ok(cols.length > 0 && temoin === 1 && b.recu && !reste.length, `notes de son net, dossier ${ou === "actif" ? "gardé" : "dans la corbeille"} : son nom de famille part, les montants restent (${cols.length} colonnes)${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 300)}`}${reste.length ? ` ; RESTE ${reste[0].t.slice(0, 300)}` : ""}`);
+    await db.close();
+  }
+  // Deux clientes supprimées dans la même requête : les lignes du journal d'Odette ne sont pas à Zélie (B30).
+  const db = await copier(origine);
+  await db.exec(`set session_replication_role = replica; delete from banque_rapprochements; delete from paiements; set session_replication_role = origin;`);
+  await sous(db, O.A.admin, "delete from dossiers where id = any ($1::uuid[])", [tab([D(0), D(1)])]);
+  const lignesOdette = async () => JSON.stringify(await q(db, "select id, libelle, details from journal where action = 'delete' and cible = any (array(select cible from journal where cible = $1 union select x ->> 'id' from corbeille c, jsonb_array_elements(coalesce(c.liees -> 'reservations', '[]')) x where c.ligne ->> 'id' = $1)) order by id", [D(1)]));
+  const avant = await lignesOdette(), b = await effacerVraiment(db, { clients: [C(0)], choix: { argent: true } });
+  ok(avant.length > 20 && b.recu && (await lignesOdette()) === avant, `deux dossiers supprimés ensemble : le journal de l'autre cliente est identique${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 300)}`}`);
+}
+{
+  // Les fichiers : les siens, jamais ceux d'un autre dossier supprimé ni ceux d'un dossier que la base ne connaît pas.
+  const db = await copier(origine), inconnu = uid("A", 8750), vieux = uid("A", 8751);
+  const f = (d, n) => `${O.A.e1}/${d}/${uid("A", 8760)}-${n}`;
+  await sous(db, O.A.admin, "delete from dossiers where id = $1", [D(1)]);
+  await db.exec(`delete from corbeille where ligne ->> 'id' = '${D(1)}'; insert into journal (entite_id, organisation_id, table_name, action, cible, libelle) values ('${O.A.e1}', '${O.A.org}', 'dossiers', 'delete', '${vieux}', 'D-VIEUX');
+    insert into storage.objects (bucket_id, name) values ('pieces', ${lit(f(D(1), "passeport.pdf"))}), ('pieces', ${lit(f(inconnu, "Zelie-Quartefeuille.pdf"))}), ('pieces', ${lit(f(vieux, "Passeport-Zelie-Quartefeuille.pdf"))}), ('pieces', ${lit(f(vieux, "Marie-Zelie Quartefeuille.pdf"))}), ('pieces', ${lit(f(vieux, "billet.pdf"))})`);
+  const b = await effacerVraiment(db, { clients: [C(0)] });
+  const file = (await q(db, "select chemin from fichiers_a_effacer where seau = 'pieces'")).map((x) => x.chemin);
+  ok(b.recu && file.includes(f(vieux, "Passeport-Zelie-Quartefeuille.pdf")) && file.filter((x) => !x.includes(D(0))).length === 1, `seuls ses fichiers : ceux de ses dossiers et un passeport à son nom dans un dossier supprimé d'avant ; ni ceux d'Odette, ni une homonyme composée, ni un dossier inconnu de la base${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 200)}`} (${file.map((x) => x.slice(74)).join(", ")})`);
+}
+{
+  // Sauvegarde restaurée, puis l'agence travaille : nouveaux dossiers, nouvelles conversations, nouveaux fichiers. Le rejeu n'en touche aucun.
+  const vivante = await copier(origine);
+  await vivante.waitReady;
+  const avantNeuf = await vivante.dumpDataDir();
+  const V9 = uid("A", 8790);
+  await vivante.exec(`insert into whatsapp_conversations (id, organisation_id, telephone, nom, client_id) values ('${V9}', '${O.A.org}', '+447700900889', 'Zélie Quartefeuille', '${C(0)}')`);
+  await effacerVraiment(vivante, { clients: [C(0)] });
+  const registre = (await q(vivante, "select registre_effacements() r"))[0].r;
+  const db = new PGlite({ loadDataDir: avantNeuf });
+  // Les fichiers sont au stockage, pas dans la sauvegarde : ceux de dossiers et de conversations d'après elle y sont, sans ligne dans la base.
+  const neufs = [["pieces", `${O.A.e1}/${uid("A", 8780)}/${uid("A", 8781)}-passeport.pdf`], ["pieces", `${O.A.e1}/${uid("A", 8782)}/${uid("A", 8781)}-Zelie Quartefeuille.pdf`], ["whatsapp", `${O.A.org}/${uid("A", 8783)}/photo.jpg`]];
+  const aElle = ["whatsapp", `${O.A.org}/${V9}/photo.jpg`];
+  await db.exec(`insert into storage.objects (bucket_id, name) values ${[...neufs, aElle].map(([x, y]) => `('${x}', ${lit(y)})`).join(", ")}; insert into clients (id, entite_id, prenom, nom, telephone) values ('${uid("A", 8784)}', '${O.A.e1}', 'Basile', 'Tournemine', '${P.tel}'); insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 8780)}', '${O.A.e1}', 'NEUF-9', '${uid("A", 8784)}'); ${tache(8785, `Basile, ${P.tel}`)}`);
+  const blanc = await aBlanc(db, registre), avant = (await q(db, "select bucket_id || '/' || name n from storage.objects")).map((x) => x.n);
+  ok(!(await q(db, "select 1 from fichiers_a_effacer")).length && avant.length > 3, "à blanc : rien n'est mis en file");
+  await q(db, "select rejouer_effacements($1::jsonb, false, $2)", [JSON.stringify(registre), blanc.jeton]);
+  for (let n = 0; n < 2; n++) await viderFichiers(db);
+  const apres = new Set((await q(db, "select bucket_id || '/' || name n from storage.objects")).map((x) => x.n)), partis = avant.filter((x) => !apres.has(x)).sort(), annonces = blanc.liste.flatMap((x) => x.fichiers).sort();
+  ok(partis.length > 0 && JSON.stringify(partis) === JSON.stringify(annonces), `la liste à blanc est la liste réelle, fichier par fichier (${annonces.length} annoncés, ${partis.length} partis)`);
+  ok(neufs.every(([x, y]) => apres.has(`${x}/${y}`)), "les fichiers des dossiers et des conversations nés après la sauvegarde sont tous là");
+  ok(!apres.has(aElle.join("/")), "ceux d'une conversation effacée née après la sauvegarde partent, par son identifiant au registre");
+  ok((await titre(db, 8785)) === `Basile, ${P.tel}` && (await q(db, "select telephone from clients where id = $1", [uid("A", 8784)]))[0].telephone === P.tel, "son numéro, donné depuis à un autre client : il reste à cet autre partout");
+}
+
 console.log("== Retour arrière de la migration ==");
 {
   const db = await copier(origine);

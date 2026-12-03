@@ -1403,6 +1403,13 @@
     "etat_compte",
     "nuit_texte"
    ]
+  },
+  "fermetures_organisation": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "export_debuts"
+   ]
   }
  },
  "a_venir_lire": "Tables et colonnes de PR pas encore fusionnées. Une entrée ne compte que si la colonne existe dans le schéma : elle attend sa migration sans rien faire échouer. À ranger dans « tables » une fois la migration appliquée.",

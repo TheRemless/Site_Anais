@@ -1,5 +1,6 @@
 -- Gestion : migration 248, effacer une personne (client ou contact WhatsApp), file des fichiers à effacer, registre des effacements.
--- Retour en arrière : retour-248-effacer-personne.sql. Idempotente. N'efface et ne modifie aucune ligne quand on la joue.
+-- Retour en arrière : retour-248-effacer-personne.sql. Idempotente. N'efface et ne modifie aucune ligne quand on la joue ; elle note seulement, d'après le journal,
+-- les dossiers déjà supprimés (dossiers_disparus, des identifiants).
 -- Contrôle : verif-effacement.mjs (la carte des données personnelles est dans donnees-personnelles.json, vérifiée contre le schéma réel).
 --
 --   * effacer_personne(clients, conversations, distincts, essai, jeton, noms, saisi, choix) : l'administration générale seule, dans son organisation. Toujours en
@@ -11,8 +12,10 @@
 --   * chez les autres clients : ce qui est sûrement elle se retire, le reste est montré ligne par ligne (« mentions ») et se retire ou se garde. Rien de cela n'empêche
 --     l'effacement, et ce qui reste est compté, jamais tu ;
 --   * le journal garde ses événements, sans nom ni téléphone ;
---   * les fichiers du stockage ne s'effacent pas en SQL (storage.protect_delete) : ils entrent dans fichiers_a_effacer, y compris ceux d'un dossier supprimé depuis
---     longtemps. Dès ce moment aucune session ne les lit ni ne crée de lien (politique restrictive). L'écran les efface par l'API du stockage, puis fichiers_vides() vérifie ;
+--   * un effacement ne touche que ce qui est à la personne au moment où il se fait : ses numéros d'aujourd'hui, les dossiers et les conversations qui lui sont reliés. Un
+--     numéro partagé, réattribué ou corrigé un jour ne désigne personne à lui seul : la conversation est une question, l'ancien numéro attend un oui ;
+--   * les fichiers du stockage ne s'effacent pas en SQL (storage.protect_delete) : les siens, et eux seuls, entrent dans fichiers_a_effacer, y compris ceux d'un de ses
+--     dossiers supprimé depuis longtemps. Dès ce moment aucune session ne les lit ni ne crée de lien (politique restrictive). L'écran les efface par l'API du stockage, puis fichiers_vides() vérifie ;
 --   * effacements : le registre, sans nom, coordonnées ni empreinte (identifiants internes et comptes). rejouer_effacements() refait ces effacements après la
 --     restauration d'une sauvegarde plus ancienne, par identifiant et jamais sur ce qui est arrivé depuis, à blanc d'abord. Fermée aux comptes.
 
@@ -57,6 +60,44 @@ create table if not exists fichiers_a_effacer (
 create index if not exists fichiers_a_effacer_org on fichiers_a_effacer (organisation_id, ajoute_le);
 alter table fichiers_a_effacer enable row level security;
 revoke all on fichiers_a_effacer from public, anon, authenticated;
+
+-- À qui était un dossier qui quitte la corbeille : des identifiants seulement. Le bouton « Supprimer le dossier » laisse ses fichiers au stockage ; sans cette ligne, plus
+-- rien ne dirait, des mois plus tard, lesquels sont ceux de la personne qu'on efface.
+create table if not exists dossiers_disparus (
+  dossier_id uuid primary key,
+  entite_id uuid not null references entites (id) on delete cascade,
+  client_id uuid,
+  disparu_le timestamptz not null default now()
+);
+create index if not exists dossiers_disparus_client on dossiers_disparus (client_id);
+alter table dossiers_disparus enable row level security;
+revoke all on dossiers_disparus from public, anon, authenticated;
+create or replace function noter_dossier_disparu() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  -- L'effacement met lui-même en file les fichiers des dossiers qu'il retire : rien à retenir.
+  if old.table_name = 'dossiers' and coalesce(current_setting('gestion.effacement', true), '') <> 'oui' and old.ligne ->> 'id' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' and exists (select 1 from entites e where e.id = old.entite_id) then
+    insert into dossiers_disparus (dossier_id, entite_id, client_id) values ((old.ligne ->> 'id')::uuid, old.entite_id, (old.ligne ->> 'client_id')::uuid) on conflict (dossier_id) do update set client_id = excluded.client_id, disparu_le = excluded.disparu_le;
+  end if;
+  return null;
+end
+$$;
+revoke all on function noter_dossier_disparu() from public, anon, authenticated;
+drop trigger if exists noter_dossier_disparu on corbeille;
+create trigger noter_dossier_disparu after delete on corbeille for each row execute function noter_dossier_disparu();
+
+-- Ceux d'avant cette migration : le journal sait qu'ils ont été supprimés, plus à qui ils étaient.
+insert into dossiers_disparus (dossier_id, entite_id, disparu_le)
+  select j.cible::uuid, j.entite_id, max(j.created_at) from journal j where j.table_name = 'dossiers' and j.action = 'delete' and j.cible ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' and exists (select 1 from entites e where e.id = j.entite_id)
+    and not exists (select 1 from dossiers d where d.id::text = j.cible) and not exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = j.cible)
+  group by 1, 2 on conflict do nothing;
+
+-- Un dossier est vraiment parti : ni actif, ni dans la corbeille, et la base a elle-même noté sa suppression. Sans cette trace, un fichier dont le dossier manque peut être
+-- celui d'un client arrivé après la sauvegarde qu'on vient de restaurer : on n'y touche pas.
+create or replace function dossier_disparu(p_dossier text, p_avant timestamptz default 'infinity') returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select case when p_dossier ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then not exists (select 1 from dossiers d where d.id = p_dossier::uuid) and not exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = p_dossier)
+    and (exists (select 1 from dossiers_disparus x where x.dossier_id = p_dossier::uuid and x.disparu_le <= p_avant) or exists (select 1 from journal j where j.table_name = 'dossiers' and j.action = 'delete' and j.cible = p_dossier and j.created_at <= p_avant)) else false end
+$$;
+revoke all on function dossier_disparu(text, timestamptz) from public, anon, authenticated;
 
 -- ---- 2. À qui est une ligne ----------------------------------------------------------------------------------------------------------------------------------
 -- La même règle que sauvegarde/organisation-lib.mjs (PARENTS, PLATEFORME, SANS_ENTREPRISE), en SQL : verif-effacement.mjs compare les deux table par table.
@@ -184,13 +225,15 @@ declare
   vu boolean;
 begin
   if length(t) < 1 then return null; end if;
-  t := regexp_replace(regexp_replace(regexp_replace(regexp_replace(t, 'oe|OE|Oe', 'œ', 'g'), 'ae|AE|Ae', 'æ', 'g'), 'ss|SS', 'ß', 'g'), 'ue|UE|Ue', 'ü', 'g');
+  t := regexp_replace(regexp_replace(regexp_replace(regexp_replace(t, 'oe|OE|Oe', 'œ', 'g'), 'ae|AE|Ae', 'æ', 'g'), 'ss|SS', 'ß', 'g'), 'ue|UE|Ue', 'ǖ', 'g');
   foreach c in array string_to_array(t, null) loop
     vu := true;
     case
       when c in ('œ', 'Œ') then sortie := sortie || '(?:[œŒöÖ]|[oO]' || acc || '[eE]' || acc || ')';
       when c in ('æ', 'Æ') then sortie := sortie || '(?:[æÆäÄ]|[aA]' || acc || '[eE]' || acc || ')';
       when c in ('ß', 'ẞ') then sortie := sortie || '(?:[ßẞ]|[sS][sS])';
+      -- « ue » écrit dans le nom : « Sue » ne devient pas « Su ». « ü » écrit dans le nom : « u » et « ue » en sont deux écritures.
+      when c = 'ǖ' then sortie := sortie || '(?:[uU]' || acc || '[eE]' || acc || '|[üÜ])';
       when c in ('ü', 'Ü') then sortie := sortie || '(?:[uüUÜ]' || acc || '[eE]?' || acc || ')';
       when c in ('ö', 'Ö') then sortie := sortie || '(?:[oöOÖ]' || acc || '[eE]?' || acc || ')';
       when c in ('ä', 'Ä') then sortie := sortie || '(?:[aäAÄ]' || acc || '[eE]?' || acc || ')';
@@ -211,9 +254,10 @@ begin
   return replace(sortie, sep || sep, sep);
 end
 $$;
--- Un nom en écriture latine s'arrête aux lettres voisines. En thaï ou en chinois, les mots se touchent : pas de frontière.
-create or replace function eff_borner(p_motif text, p_nom text) returns text language sql immutable set search_path = public, pg_temp as $$
-  select case when p_motif is null then null when p_nom ~ '[A-Za-zÀ-ž]' then '(?<![[:alnum:]À-ž])' || p_motif || '(?![[:alnum:]À-ž̀-ͯ])' else p_motif end
+-- Un nom en écriture latine s'arrête aux lettres voisines et à un trait d'union suivi d'un autre nom : « Marie-Sue Leeman » n'est pas « Sue Leeman »
+-- (p_compose : dans ce qui est à elle, tout part). En thaï ou en chinois, les mots se touchent : pas de frontière.
+create or replace function eff_borner(p_motif text, p_nom text, p_compose boolean default false) returns text language sql immutable set search_path = public, pg_temp as $$
+  select case when p_motif is null then null when p_nom ~ '[A-Za-zÀ-ž]' then '(?<![[:alnum:]À-ž])' || case when p_compose then '' else '(?<![[:upper:]][[:alpha:]]{1,20}[‐‑-])' end || p_motif || '(?![[:alnum:]À-ž̀-ͯ])' || case when p_compose then '' else '(?![‐‑-][[:upper:]][[:alpha:]])' end else p_motif end
 $$;
 -- « Wu Li » pour « Li Wu » : le dernier mot passe devant.
 create or replace function eff_inverse(p text) returns text language sql immutable set search_path = public, pg_temp as $$
@@ -315,6 +359,7 @@ $$;
 -- Une réservation ou un paiement réduit à ce que la comptabilité demande : montants, dates, quantités. La même coupe pour un dossier gardé et pour un dossier en corbeille.
 create or replace function eff_corbeille_reduite(p_liees jsonb, p_motif text, p_mot text) returns jsonb language sql immutable set search_path = public, pg_temp as $$
   select p_liees || jsonb_build_object('taches', '[]'::jsonb,
+    'reservations_nets', coalesce((select jsonb_agg(v || coalesce((select jsonb_object_agg(k, eff_json(d, p_motif, p_mot)) from jsonb_each(v) z(k, d) where k ~ '(_note|_versements)$'), '{}'::jsonb) order by n) from jsonb_array_elements(case jsonb_typeof(p_liees -> 'reservations_nets') when 'array' then p_liees -> 'reservations_nets' else '[]'::jsonb end) with ordinality x(v, n)), '[]'::jsonb),
     'paiements', coalesce((select jsonb_agg(v || '{"note": null}' order by n) from jsonb_array_elements(case jsonb_typeof(p_liees -> 'paiements') when 'array' then p_liees -> 'paiements' else '[]'::jsonb end) with ordinality x(v, n)), '[]'::jsonb),
     'reservations', coalesce((select jsonb_agg(v || jsonb_build_object('lieu_pickup', '', 'notes', '', 'champs', '{}'::jsonb, 'libelle', eff_texte(v ->> 'libelle', p_motif, p_mot), 'reference_partenaire', eff_texte(v ->> 'reference_partenaire', p_motif, p_mot),
       'details', coalesce((select jsonb_object_agg(k, d) from jsonb_each(case jsonb_typeof(v -> 'details') when 'object' then v -> 'details' else '{}'::jsonb end) z(k, d) where k in ('jours', 'lignes_ids', 'options', 'personnes_du_dossier')), '{}'::jsonb)) order by n)
@@ -332,7 +377,8 @@ $$;
 -- Les écritures voisines d'un mot sans accent : « muller » s'écrit aussi « mueller », et l'inverse.
 create or replace function eff_variantes(p text) returns text[] language sql immutable set search_path = public, pg_temp as $$
   select array(select distinct v from unnest(array[replace(eff_mots(p), ' ', ''), replace(eff_mots(replace(replace(replace(replace(replace(replace(normalize(p, NFC), 'ü', 'ue'), 'ö', 'oe'), 'ä', 'ae'), 'Ü', 'ue'), 'Ö', 'oe'), 'Ä', 'ae')), ' ', ''),
-    regexp_replace(replace(eff_mots(p), ' ', ''), '([uoa])e', '\1', 'g')]) v where v <> '')
+    -- « Mueller » s'écrit aussi « Muller », mais « Sue » n'est pas « Su » : jamais un mot de moins de quatre lettres.
+    (select case when length(c) >= 4 then c end from (select regexp_replace(replace(eff_mots(p), ' ', ''), '([uoa])e', '\1', 'g') c) y)]) v where v <> '')
 $$;
 -- Un premier tri, large et rapide : sans lui, les motifs liraient chaque caractère de la base et l'aperçu dépasserait la durée d'un appel. Pour chaque nom ou adresse, le
 -- début de son mot le plus long, où une lettre accentuée vaut n'importe quelle lettre et où deux signes peuvent se glisser ; dans une autre écriture, ses deux premiers
@@ -345,7 +391,7 @@ create or replace function eff_crible(p_mots text[], p_tels text[]) returns text
     || array(select distinct v from unnest(p_mots) x, lateral (values (normalize(x, NFC)), (normalize(x, NFKD))) f(t),
         lateral (select left(w, 2) d from regexp_split_to_table(t, '[^0-9A-Za-zÀ-῿Ⰰ-ⷿぁ-퟿豈-﫿ﹰ-ﻼ]+') w where w <> '' order by length(w) desc, w limit 1) y, lateral (values (d), (upper(d)), (lower(d))) c(v)
       where eff_mots(x) <> '' and eff_mots(x) !~ '[0-9a-z]{2}')
-    || array(select distinct array_to_string(string_to_array(right(d, 4), null), '[^0-9A-Za-z]*') from unnest(p_tels) x, lateral (select regexp_replace(x, '[^0-9]', '', 'g') d) y where length(d) >= 7), '|'), '')
+    || array(select distinct array_to_string(string_to_array(right(d, 4), null), '(?:\\[nrtbf]|[^0-9A-Za-z])*') from unnest(p_tels) x, lateral (select regexp_replace(x, '[^0-9]', '', 'g') d) y where length(d) >= 7), '|'), '')
 $$;
 -- Les trois expressions du contrôle final. Sûres : le nom entier, un numéro, une adresse. Larges : le nom de famille seul, collé, coupé ou voisin, à faire lire par quelqu'un.
 create or replace function eff_regle_sure(p_noms text[], p_tels text[]) returns text language sql immutable set search_path = public, pg_temp as $$
@@ -372,7 +418,7 @@ create or replace function eff_extrait(p text, p_motif text) returns text langua
   select btrim(regexp_replace(replace(case when m is null then left(y.t, 120) else substring(y.t from greatest(1, position(m in y.t) - 40) for length(m) + 80) end, '¤colonne¤', ' '), '[[:space:]    "{}\[\]]+', ' ', 'g'))
   from (select eff_plat(p) t) y, lateral (select (regexp_match(y.t, '(' || p_motif || ')'))[1] m) z
 $$;
-revoke all on function eff_motif_lettres(text), eff_borner(text, text), eff_inverse(text), eff_motif_nom(text), eff_motif_souple(text), eff_motif_telephone(text), eff_telephone_souple(text), eff_motif_exact(text), eff_plat(text), eff_texte(text, text, text),
+revoke all on function eff_motif_lettres(text), eff_borner(text, text, boolean), eff_inverse(text), eff_motif_nom(text), eff_motif_souple(text), eff_motif_telephone(text), eff_telephone_souple(text), eff_motif_exact(text), eff_plat(text), eff_texte(text, text, text),
   eff_json(jsonb, text, text, text, text), eff_json_vide(jsonb, text), eff_liste(text[], text, text), eff_details(jsonb), eff_corbeille_reduite(jsonb, text, text), eff_fondre(text), eff_mots(text), eff_variantes(text), eff_crible(text[], text[]),
   eff_regle_sure(text[], text[]), eff_regle_exacte(text[]), eff_regle_mot(text), eff_regle_collee(text[], text[]), eff_touche(text, text, text), eff_extrait(text, text) from public, anon, authenticated;
 
@@ -599,6 +645,20 @@ end
 $$;
 revoke all on function eff_balayer(uuid, text, text, text, uuid[], timestamptz, text[]) from public, anon, authenticated;
 
+-- Parmi des lignes que le contrôle a vues, celles où il ne reste rien d'elle une fois ôtés les noms composés (« Marie-Sue Leeman », « Sue Leeman-Martin »).
+create or replace function eff_composes(p_org uuid, p_table text, p_cles text[], p_compose text, p_regle text, p_exacte text) returns text[]
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  sortie text[];
+begin
+  if p_compose is null then return '{}'; end if;
+  execute format('select coalesce(array_agg(%L || '':'' || z.cle), ''{}'') from (select %s cle, eff_plat(%s) c from public.%I x where (%s) and %s = any ($2) offset 0) z where z.c ~ $3 and not eff_touche(regexp_replace(z.c, $3, '' ¤ '', ''g''), $4, $5)', p_table, eff_cle(p_table), eff_colonnes(p_table, null), p_table, filtre_organisation(p_table), eff_cle(p_table))
+    into sortie using p_org, p_cles, p_compose, p_regle, p_exacte;
+  return sortie;
+end
+$$;
+revoke all on function eff_composes(uuid, text, text[], text, text, text) from public, anon, authenticated;
+
 -- Retirer la personne de lignes précises, que la passe ne sait pas lire ou que quelqu'un a choisies : d'abord les mots, et si la colonne la nomme encore, la colonne entière.
 -- Rend le nombre de lignes. Une contrainte de la table qui refuse n'arrête pas l'effacement : la ligne reste et le contrôle final la comptera.
 create or replace function eff_retirer(p_org uuid, p_table text, p_cles text[], p_motif text, p_prenoms text, p_noms text, p_mot text, p_regle text, p_exacte text) returns integer
@@ -623,7 +683,7 @@ begin
     begin
       if p_table = 'whatsapp_conversations' then perform set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true); end if;
       -- Une copie sans valeur propre part en entier.
-      if not exists (select 1 from carte_effacement() e where e.nom_table = p_table and e.sort <> 'ligne') then execute format('delete from public.%I x where (%s) and %s = $4', p_table, filtre_organisation(p_table), eff_cle(p_table)) using p_org, p_motif, p_mot, k;
+      if p_table = 'demandes_site' or not exists (select 1 from carte_effacement() e where e.nom_table = p_table and e.sort <> 'ligne') then execute format('delete from public.%I x where (%s) and %s = $4', p_table, filtre_organisation(p_table), eff_cle(p_table)) using p_org, p_motif, p_mot, k;
       else execute format('update public.%I x set %s where (%s) and %s = $4', p_table, array_to_string(affectations, ', '), filtre_organisation(p_table), eff_cle(p_table)) using p_org, p_motif, p_mot, k, p_prenoms, p_noms, p_regle, p_exacte;
       end if;
       get diagnostics fait = row_count;
@@ -713,8 +773,8 @@ create policy "effacement : relire pour effacer" on storage.objects for select t
 drop policy if exists "effacement : effacer" on storage.objects;
 create policy "effacement : effacer" on storage.objects for delete to authenticated using (md5(bucket_id || '/' || name) in (select fichiers_vidables()));
 
--- Les fichiers à effacer maintenant. Ajoute ceux qu'un message reçu pendant un effacement a pu déposer après coup : un fichier du dossier WhatsApp de
--- l'organisation dont la conversation n'existe plus ne peut plus servir à personne.
+-- Les fichiers à effacer maintenant. Ajoute ceux qu'un message reçu pendant un effacement a pu déposer après coup : le dossier WhatsApp d'une conversation que le registre dit
+-- effacée. Une conversation absente sans être au registre est peut-être arrivée après une sauvegarde restaurée : ses fichiers restent.
 create or replace function fichiers_a_vider(p_org uuid default null) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -726,6 +786,7 @@ begin
     select org, o.bucket_id, o.name from storage.objects o
     where o.bucket_id = 'whatsapp' and split_part(o.name, '/', 1) = org::text
       and not exists (select 1 from whatsapp_conversations c where c.id::text = split_part(o.name, '/', 2))
+      and exists (select 1 from effacements e where e.organisation_id = org and split_part(o.name, '/', 2) = any (e.cibles::text[]))
     on conflict do nothing;
   perform set_config('gestion.effacement', '', true);
   return (select coalesce(jsonb_agg(jsonb_build_object('seau', f.seau, 'chemin', f.chemin) order by f.essais, f.id), '[]'::jsonb)
@@ -819,6 +880,7 @@ declare
   noms text[] := '{}'; dits text[] := '{}'; nom_affiche text; seuls text[] := '{}'; tels text[] := '{}'; mails text[] := '{}'; ids_wa text[] := '{}';
   prenoms text[] := '{}'; noms_f text[] := '{}';
   cand text[] := '{}'; cand_de uuid[] := '{}'; noms_de uuid[] := '{}'; attente text[] := '{}';
+  vieux jsonb := '[]'; vieux_de jsonb := '[]'; tous_tels text[]; a_part text[] := '{}';
   familles text[]; tels_partages text[] := '{}'; ecartes jsonb := '[]';
   v2 uuid[];
   crible text; motif text; motif_lie text; motif_ids text; motif_seul text; motif_mots text; m_prenoms text; m_noms text; regle text; exacte text; large text; collee text;
@@ -826,12 +888,13 @@ declare
   r record; r2 record;
   n integer; i integer;
   un_nom text;
+  reserves text[] := '{}';
   vus text[] := '{}';               -- les lignes d'autres tables déjà listées
   liste jsonb; passe jsonb;
   efface jsonb := '{}'; remplace jsonb := '{}'; garde jsonb := '[]'; laisses jsonb := '{}'; candidats jsonb := '[]'; mentions jsonb := '[]'; ouvert jsonb;
-  n_sur integer := 0; n_voyage integer := 0; n_collee integer := 0; n_seul integer := 0; n_retirees integer := 0; n_gardees integer := 0;
+  composes text[]; motif_compose text; avis text; n_numero integer := 0; n_sur integer := 0; n_voyage integer := 0; n_collee integer := 0; n_seul integer := 0; n_retirees integer := 0; n_gardees integer := 0;
   refs_supprimes jsonb; refs_gardes jsonb; entreprises jsonb;
-  homonymes integer := 0; relies integer := 0; fichiers integer := 0; orphelins integer := 0;
+  homonymes integer := 0; relies integer := 0; fichiers integer := 0;
   qui text; jeton_jwt text;
 begin
   if to_regprocedure('public.whatsapp_numero_evenement(text,jsonb)') is null then raise exception 'Effacement indisponible : la migration 233 manque' using errcode = '0A000'; end if;
@@ -865,47 +928,57 @@ begin
     seuls := seuls || array[btrim(r.p), btrim(r.n)];
   end loop;
 
-  -- Ses numéros et ses adresses : la fiche, les anciennes valeurs, et ce qu'une fusion de fiches a rangé dans les notes (« Autre téléphone : … », fusionner_clients).
-  -- Puis les fiches déjà supprimées ou absorbées de la même personne, reconnues au nom complet, au téléphone, à l'adresse ou à la fusion elle-même (même instant au
-  -- journal), qui peuvent à leur tour en apprendre d'autres.
-  for i in 1..3 loop
-    tels := array(select distinct regexp_replace(t, '\s', '', 'g') from (select unnest(tels) t union select telephone from clients where id = any (cs) union select nullif(s_tel, '')
-      union select (regexp_matches(notes, '(?:Autre téléphone|Other phone) : ([^\n]+)', 'g'))[1] from clients where id = any (cs)
-      union select v from journal j, lateral (values (j.details #>> '{telephone,avant}'), (j.details #>> '{telephone,apres}')) y(v) where j.table_name = 'clients' and j.cible = any ((cs || anciens)::text[])) z where eff_motif_telephone(t) is not null);
-    mails := array(select distinct btrim(m) from (select unnest(mails) m union select email from clients where id = any (cs) union select nullif(s_mail, '')
-      union select (regexp_matches(notes, '(?:Autre e-mail|Other email) : ([^\n]+)', 'g'))[1] from clients where id = any (cs)
-      union select v from journal j, lateral (values (j.details #>> '{email,avant}'), (j.details #>> '{email,apres}')) y(v) where j.table_name = 'clients' and j.cible = any ((cs || anciens)::text[])) z where btrim(coalesce(m, '')) <> '');
-    exit when i = 3;
-    if rejeu then anciens := array(select a from unnest((p_rejeu).cibles) a where exists (select 1 from journal j where j.table_name = 'clients' and j.cible = a::text) and not exists (select 1 from clients c where c.id = a));
-    else
+  -- Ses numéros et ses adresses D'AUJOURD'HUI : la fiche et la saisie. Un ancien numéro a pu être une faute de frappe, ou revenir à quelqu'un d'autre : il ne désigne
+  -- personne à lui seul (« vieux », plus bas).
+  tels := array(select distinct regexp_replace(t, '\s', '', 'g') from (select telephone t from clients where id = any (cs) union select nullif(s_tel, '')) z where eff_motif_telephone(t) is not null);
+  mails := array(select distinct btrim(m) from (select email m from clients where id = any (cs) union select nullif(s_mail, '')) z where btrim(coalesce(m, '')) <> '');
+  -- Les fiches déjà supprimées ou absorbées de la même personne : au nom complet, à l'adresse, à la fusion elle-même (même instant au journal), ou au dernier numéro qu'elles
+  -- portaient quand un mot du nom est commun (ou quand on n'a donné qu'un numéro).
+  if rejeu then anciens := array(select a from unnest((p_rejeu).cibles) a where exists (select 1 from journal j where j.table_name = 'clients' and j.cible = a::text) and not exists (select 1 from clients c where c.id = a));
+  else
+    for i in 1..2 loop
       anciens := array(select distinct j.cible::uuid from journal j where j.table_name = 'clients' and (j.organisation_id = p_org or j.entite_id in (select id from entites where organisation_id = p_org)) and j.cible ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
         and not exists (select 1 from clients c where c.id::text = j.cible)
         and (j.cible = any (anciens::text[]) or eff_mots(j.libelle) = any (array(select eff_mots(d) from unnest(dits || cand) d where eff_mots(d) <> ''))
-          or exists (select 1 from unnest(tels) t where meme_telephone(t, j.details #>> '{telephone,avant}') or meme_telephone(t, j.details #>> '{telephone,apres}'))
-          or exists (select 1 from unnest(mails) m where lower(m) in (lower(btrim(j.details #>> '{email,avant}')), lower(btrim(j.details #>> '{email,apres}'))))
+          or ((cardinality(dits || cand) = 0 or string_to_array(eff_mots(j.libelle), ' ') && array(select w from unnest(dits || cand) d, unnest(string_to_array(eff_mots(d), ' ')) w where length(w) > 2))
+            and exists (select 1 from unnest(tels) t where meme_telephone(t, (select k.details #>> '{telephone,apres}' from journal k where k.table_name = 'clients' and k.cible = j.cible and k.details #>> '{telephone,apres}' is not null order by k.created_at desc, k.id desc limit 1))))
+          or exists (select 1 from unnest(mails) m where lower(m) = lower(btrim((select k.details #>> '{email,apres}' from journal k where k.table_name = 'clients' and k.cible = j.cible and k.details #>> '{email,apres}' is not null order by k.created_at desc, k.id desc limit 1))))
           or (j.action = 'delete' and exists (select 1 from journal k where k.created_at = j.created_at and k.user_id is not distinct from j.user_id
             and ((k.table_name = 'clients' and k.action = 'update' and k.cible = any ((cs || anciens)::text[])) or (k.table_name = 'dossiers' and k.details #>> '{client_id,avant}' = j.cible and k.details #>> '{client_id,apres}' = any ((cs || anciens)::text[])))))));
-    end if;
+    end loop;
+  end if;
+  -- Ce qu'elle a porté un jour : anciennes valeurs du journal, « Autre téléphone » et « Autre e-mail » rangés dans les notes par une fusion ou à la main. Chacun avec sa source.
+  for r in select distinct on (regexp_replace(v, '\s', '', 'g')) g, case g when 'telephone' then regexp_replace(v, '\s', '', 'g') else btrim(v) end v, source from (
+      select y.g, y.v, 'journal:' || j.id || ':' || y.k source from journal j, lateral (values ('telephone', j.details #>> '{telephone,avant}', 'avant'), ('telephone', j.details #>> '{telephone,apres}', 'apres'), ('email', j.details #>> '{email,avant}', 'avant'), ('email', j.details #>> '{email,apres}', 'apres')) y(g, v, k)
+        where j.table_name = 'clients' and j.cible = any ((cs || anciens)::text[])
+      union all select 'telephone', m[1], 'notes:' || c.id || ':t' || z.rang from clients c, regexp_matches(c.notes, '(?:Autre téléphone|Other phone) : ([^\n]+)', 'g') with ordinality z(m, rang) where c.id = any (cs)
+      union all select 'email', m[1], 'notes:' || c.id || ':e' || z.rang from clients c, regexp_matches(c.notes, '(?:Autre e-mail|Other email) : ([^\n]+)', 'g') with ordinality z(m, rang) where c.id = any (cs)) x
+    where case g when 'telephone' then eff_motif_telephone(v) is not null else btrim(coalesce(v, '')) ~ '^[^@\s]+@[^@\s]+$' end order by regexp_replace(v, '\s', '', 'g'), source
+  loop
+    continue when case r.g when 'telephone' then exists (select 1 from unnest(tels) t where right(regexp_replace(t, '[^0-9]', '', 'g'), 9) = right(regexp_replace(r.v, '[^0-9]', '', 'g'), 9)) else exists (select 1 from unnest(mails) m where lower(m) = lower(r.v)) end;
+    vieux := vieux || jsonb_build_object('g', r.g, 'v', r.v, 'source', r.source);
   end loop;
   for r in select distinct j.cible::uuid de, btrim(j.libelle) n from journal j where j.table_name = 'clients' and j.cible = any (anciens::text[]) and eff_mots(j.libelle) not in ('', eff_mots(mot)) loop
     cand := cand || r.n; cand_de := cand_de || r.de;
   end loop;
 
   distincts := array(select distinct y from unnest(distincts) y where y <> all (cs) and y <> all (vs));
-  -- Conversations : celles qu'on désigne, celles reliées aux fiches, celles du même numéro, celles que WhatsApp dit être de la même personne.
+  -- Conversations : celles qu'on désigne, celles reliées aux fiches, celles que WhatsApp dit être de la même personne, et celles à son numéro ET à son nom. Un numéro seul
+  -- ne suffit pas : il a pu être réattribué. Les autres conversations à ce numéro, ou à un ancien, sont soumises à une réponse plus bas.
   for i in 1..6 loop
     tels := array(select distinct regexp_replace(t, '\s', '', 'g') from (select unnest(tels) t union select telephone from whatsapp_conversations where id = any (vs)
       union select telephone from demandes_site where id = any (ss) union select telephone_saisi from demandes_site where id = any (ss)) y where eff_motif_telephone(t) is not null);
     exit when rejeu and i > 1;
     v2 := array(select distinct c.id from whatsapp_conversations c where c.organisation_id = p_org and c.id <> all (distincts) and (c.client_id is null or c.client_id <> all (distincts))
-      and (c.id = any (vs) or c.client_id = any (cs) or (not rejeu and (exists (select 1 from unnest(tels) t where meme_telephone(t, c.telephone))
-        or c.meme_client_que = any (vs) or exists (select 1 from whatsapp_conversations o where o.id = any (vs) and o.meme_client_que = c.id))))
+      and (c.id = any (vs) or c.client_id = any (cs) or (not rejeu and (c.meme_client_que = any (vs) or exists (select 1 from whatsapp_conversations o where o.id = any (vs) and o.meme_client_que = c.id)
+        or (c.client_id is null and eff_mots(c.nom) <> '' and exists (select 1 from unnest(tels) t where meme_telephone(t, c.telephone)) and exists (select 1 from unnest(dits || cand) d where string_to_array(eff_mots(d), ' ') @> string_to_array(eff_mots(c.nom), ' '))))))
       and (not rejeu or c.created_at <= avant)
       -- Numéro partagé avec une fiche gardée : la conversation est aussi la sienne.
       and not exists (select 1 from clients k where k.id = any (distincts) and meme_telephone(k.telephone, c.telephone)));
     exit when v2 @> vs and vs @> v2 and not rejeu;
     vs := v2;
   end loop;
+  tous_tels := tels || array(select x ->> 'v' from jsonb_array_elements(vieux) x where x ->> 'g' = 'telephone');
   perform 1 from whatsapp_conversations where id = any (vs) order by id for update;
   perform 1 from clients where id = any (cs) order by id for update;
   vs := array(select id from whatsapp_conversations where id = any (vs));
@@ -952,19 +1025,27 @@ begin
         case when eff_mots(coalesce(c.prenom, '') || ' ' || c.nom) in (select m from siens where m <> '') then 'nom' end], null) raisons
     from clients c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.id <> all (cs) and (not rejeu or c.created_at <= avant)
     union all
-    select w.id, 'conversation', coalesce(w.nom, w.telephone, ''), null, array['nom']
+    select w.id, 'conversation', coalesce(w.nom, w.telephone, ''), w.telephone, array_remove(array[case when exists (select 1 from unnest(tous_tels) t where meme_telephone(t, w.telephone)) then case when exists (select 1 from unnest(tels) t where meme_telephone(t, w.telephone)) then 'telephone' else 'ancien_telephone' end end,
+      case when eff_mots(w.nom) in (select m from siens where m <> '') then 'nom' end], null)
     from whatsapp_conversations w where w.organisation_id = p_org and w.id <> all (vs) and (w.client_id is null or (w.client_id <> all (distincts) and w.client_id <> all (cs))) and (not rejeu or w.created_at <= avant)
-      and not exists (select 1 from clients k where k.id = any (distincts) and meme_telephone(k.telephone, w.telephone))
-      and eff_mots(w.nom) in (select m from siens where m <> ''))
+      and w.partenaire_id is null and not exists (select 1 from clients k where k.id = any (distincts) and meme_telephone(k.telephone, w.telephone)))
   select jsonb_agg(to_jsonb(a) order by a.nom, a.id) filter (where a.id <> all (distincts)), count(*) filter (where (rejeu or a.id = any (distincts)) and 'nom' = any (a.raisons)),
     array_agg(a.id) filter (where (rejeu or a.id = any (distincts)) and 'telephone' = any (a.raisons))
   into liste, homonymes, v2 from autres a where cardinality(a.raisons) > 0;
   if liste is not null and not rejeu then return jsonb_build_object('refus', 'autres_fiches', 'fiches', liste); end if;
-  -- Numéro partagé avec une fiche gardée : il reste le numéro de l'autre.
-  if cardinality(v2) > 0 then
-    tels_partages := array(select t from unnest(tels) t where exists (select 1 from clients c where c.id = any (v2) and meme_telephone(t, c.telephone)));
-    tels := array(select t from unnest(tels) t where t <> all (tels_partages));
-  end if;
+  -- Numéro d'une fiche gardée, ou d'une conversation qui n'est pas la sienne : il reste le numéro de l'autre, dans tous les textes.
+  tels_partages := array(select t from unnest(tous_tels) t where exists (select 1 from clients c where c.id = any (v2) and meme_telephone(t, c.telephone)) or exists (select 1 from clients c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.id <> all (cs) and meme_telephone(t, c.telephone))
+    or exists (select 1 from whatsapp_conversations w where w.organisation_id = p_org and w.id <> all (vs) and meme_telephone(t, w.telephone)));
+  tels := array(select t from unnest(tels) t where t <> all (tels_partages));
+  -- Un ancien numéro ou une ancienne adresse ne se retire des textes des autres qu'après un oui, comme un nom de profil. Le registre retient d'où vient chaque oui.
+  for r in select x ->> 'g' g, x ->> 'v' v, x ->> 'source' source from jsonb_array_elements(vieux) x loop
+    continue when r.v = any (tels_partages) or (r.g = 'telephone' and exists (select 1 from unnest(tels) t where meme_telephone(t, r.v)));
+    if (rejeu and choix -> 'vieux_de' ? r.source) or (not rejeu and r.v = any (coalesce(p_noms, '{}'))) then
+      if r.g = 'telephone' then tels := tels || r.v; else mails := mails || r.v; end if;
+      vieux_de := vieux_de || to_jsonb(r.source);
+    else a_part := a_part || r.v;
+    end if;
+  end loop;
   mails := array(select m from unnest(mails) m where not exists (select 1 from clients c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.id <> all (cs) and lower(btrim(c.email)) = lower(m)));
 
   -- Ce qui ne se retire pas des textes des autres : le nom d'un lieu, d'un service ou d'un partenaire de l'agence, celui d'une personne de l'équipe (elle a aussi sa
@@ -1009,8 +1090,8 @@ begin
   -- Ce qui la désigne sans équivoque, et (motif_lie) tout mot de son nom dans ce qui lui est relié.
   motif := nullif(array_to_string(array(select distinct y from unnest(array(select eff_motif_telephone(t) from unnest(tels) t) || array(select eff_motif_exact(m) from unnest(mails) m)
     || array(select eff_motif_exact(b) from unnest(ids_wa) b) || array(select eff_motif_nom(v) from unnest(noms || dits) d, lateral (values (d), (eff_inverse(d))) z(v)) || array(select eff_motif_nom(noms_f[k] || ' ' || prenoms[k]) from generate_subscripts(noms_f, 1) k)) y where y is not null order by 1), '|'), '');
-  motif_seul := nullif(array_to_string(array(select distinct eff_motif_nom(y) from unnest(seuls) y where eff_motif_nom(y) is not null order by 1), '|'), '');
-  motif_lie := nullif(concat_ws('|', motif, motif_seul), '');
+  motif_seul := nullif(array_to_string(array(select distinct eff_borner(eff_motif_lettres(y), y, true) from unnest(seuls) y where eff_motif_lettres(y) is not null order by 1), '|'), '');
+  motif_lie := nullif(concat_ws('|', motif, motif_seul, (select string_agg(case x ->> 'g' when 'telephone' then eff_motif_telephone(x ->> 'v') else eff_motif_exact(x ->> 'v') end, '|') from jsonb_array_elements(vieux) x)), '');
   m_prenoms := nullif(array_to_string(array(select distinct eff_motif_nom(y) from unnest(prenoms) y order by 1), '|'), '');
   m_noms := nullif(array_to_string(array(select distinct eff_motif_nom(y) from unnest(noms_f) y order by 1), '|'), '');
   crible := eff_crible(dits || noms || mails || ids_wa, tels);
@@ -1025,14 +1106,18 @@ begin
     || array(select eff_borner(eff_motif_lettres(prenoms[k]) || '[ _-]?' || eff_motif_lettres(noms_f[k]), 'a') from generate_subscripts(noms_f, 1) k) || array(select eff_borner(eff_motif_lettres(noms_f[k]) || '[ _-]?' || eff_motif_lettres(prenoms[k]), 'a') from generate_subscripts(noms_f, 1) k)
     || array(select eff_motif_souple(y) from unnest(prenoms || noms_f || noms || array(select w from unnest(noms) z, regexp_split_to_table(z, '\s+') w where length(w) > 0)) y)) y where y is not null order by 1), '|'), '');
 
+  motif_compose := (select string_agg('[[:upper:]][[:alpha:]]{1,20}[‐‑-]' || m || '|' || m || '[‐‑-][[:upper:]][[:alpha:]]+', '|') from (select eff_motif_lettres(v) m from unnest(dits || noms) d, lateral (values (d), (eff_inverse(d))) z(v) where v ~ '[A-Za-z]') y where m is not null);
+
   -- Citée dans le voyage en cours d'un autre client (accompagnante) : son nom y sert encore. Ces lignes ne bougent que si quelqu'un le décide.
   voyages := case when rejeu then '{}'::uuid[] else array(select d.id from dossiers d join entites e on e.id = d.entite_id where e.organisation_id = p_org and d.id <> all (ds) and not d.annule and d.sans_suite_le is null
     and greatest(d.date_retour, d.date_depart, (select max(y.date_service) from reservations y where y.dossier_id = d.id and y.statut <> 'annule')) >= jour) end;
 
   -- Demandes du site : celles de ses dossiers, de son numéro ou à son nom exact.
   ss := array(select s.id from demandes_site s join entites e on e.id = s.entite_id where e.organisation_id = p_org
-    and (s.id = any (ss) or s.dossier_id = any (ds) or (not rejeu and (exists (select 1 from unnest(tels) t where meme_telephone(t, s.telephone) or meme_telephone(t, s.telephone_saisi))
-      or eff_mots(s.nom) in (select eff_mots(d) from unnest(dits || noms) d where eff_mots(d) <> '')))));
+    and (s.id = any (ss) or s.dossier_id = any (ds) or (not rejeu and (eff_mots(s.nom) in (select eff_mots(d) from unnest(dits || noms) d where eff_mots(d) <> '')
+      or (exists (select 1 from unnest(tels) t where meme_telephone(t, s.telephone) or meme_telephone(t, s.telephone_saisi)) and (eff_mots(s.nom) = '' or cardinality(dits || noms) = 0 or exists (select 1 from unnest(dits || noms) d where string_to_array(eff_mots(d), ' ') && string_to_array(eff_mots(s.nom), ' '))))))));
+  -- Une demande à son numéro mais au nom de quelqu'un d'autre : montrée, jamais supprimée sans un choix.
+  reserves := array(select 'demandes_site:' || s.id from demandes_site s join entites e on e.id = s.entite_id where e.organisation_id = p_org and s.id <> all (ss) and exists (select 1 from unnest(tels) t where meme_telephone(t, s.telephone) or meme_telephone(t, s.telephone_saisi)));
 
   -- Dossiers à garder, actifs (dk) ou dans la corbeille (dtk) : la même règle (dossier_comptable, corbeille_comptable).
   dk := array(select d.id from dossiers d where d.id = any (ds) and dossier_comptable(d.id));
@@ -1054,6 +1139,8 @@ begin
     union select document_id::text from documents_historique where dossier_id = any (ds || dt)
     -- Parti avec un de ses dossiers, dans le même geste : ses pièces jointes, ses paiements et ses tâches n'ont plus d'autre trace que le journal.
     union select j.cible from journal k join journal j on j.created_at = k.created_at and j.user_id is not distinct from k.user_id and j.entite_id = k.entite_id where k.table_name = 'dossiers' and k.action = 'delete' and k.cible = any (dt::text[])
+      -- Deux clients supprimés dans la même requête : rien ne dit quelle ligne était à qui.
+      and not exists (select 1 from journal a where a.table_name = 'dossiers' and a.action = 'delete' and a.created_at = k.created_at and a.cible <> all ((ds || dt)::text[]))
       and j.action = 'delete' and j.table_name in ('documents', 'reservations', 'reservations_nets', 'paiements', 'taches', 'pieces_jointes')
     union select y ->> 'id' from corbeille c, lateral jsonb_array_elements(case jsonb_typeof(c.liees -> 'reservations') when 'array' then c.liees -> 'reservations' else '[]'::jsonb end
       || case jsonb_typeof(c.liees -> 'taches') when 'array' then c.liees -> 'taches' else '[]'::jsonb end) y where c.table_name = 'dossiers' and (c.ligne ->> 'id')::uuid = any (dt)) z where x is not null);
@@ -1064,23 +1151,23 @@ begin
   perform set_config('gestion.effacement', 'oui', true);
 
   -- Les fichiers, avant les lignes qui les nomment. Un chemin qui n'est pas celui du dossier n'est jamais suivi.
-  -- Avec eux, les fichiers d'un dossier qui n'existe plus nulle part, corbeille comprise : le bouton « Supprimer le dossier » n'efface pas les fichiers, plus aucun écran ne les
-  -- montre et rien ne dit à qui ils étaient. Le passeport de la personne peut en être.
-  insert into fichiers_a_effacer (organisation_id, seau, chemin)
-    select p_org, o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org) and split_part(o.name, '/', 2) ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-      and not exists (select 1 from dossiers d where d.id::text = split_part(o.name, '/', 2)) and not exists (select 1 from corbeille c where c.ligne ->> 'id' = split_part(o.name, '/', 2)) on conflict do nothing;
-  get diagnostics orphelins = row_count;
+  -- Les siens seulement. Un dossier supprimé depuis longtemps a pu laisser ses fichiers : ils sont à elle si la base a noté que ce dossier était le sien, ou si le nom du fichier
+  -- porte son nom entier. Les fichiers oubliés des autres sont l'affaire de la purge (migration 249), avec son propre compte.
   insert into fichiers_a_effacer (organisation_id, seau, chemin)
     select distinct p_org, x.s, x.c from (
       select 'pieces' s, p.chemin c from pieces_jointes p where p.dossier_id = any (ds) and split_part(p.chemin, '/', 1) = p.entite_id::text and split_part(p.chemin, '/', 2) = p.dossier_id::text
       union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 2) = any ((ds || dt)::text[]) and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org)
-      union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'whatsapp' and split_part(o.name, '/', 1) = p_org::text and split_part(o.name, '/', 2) = any (vs::text[])
+      union select o.bucket_id, o.name from storage.objects o join dossiers_disparus x on x.dossier_id::text = split_part(o.name, '/', 2) where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) = x.entite_id::text and x.entite_id in (select id from entites where organisation_id = p_org)
+        and x.client_id = any (cs || anciens) and (not rejeu or x.disparu_le <= avant) and dossier_disparu(x.dossier_id::text)
+      union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org) and regle is not null and eff_touche(case when motif_compose is null then substr(o.name, 75) else regexp_replace(regexp_replace(substr(o.name, 75), '(passe?ports?|visas?|billets?|tickets?|photos?|scans?|copies?|copy|cartes?|card|contrats?|factures?|vouchers?|devis|permis)[ _‐‑-]+', '', 'gi'), motif_compose, ' ¤ ', 'g') end, regle, null)
+        and dossier_disparu(split_part(o.name, '/', 2), case when rejeu then avant else 'infinity' end)
+      -- Au rejeu, une conversation effacée née après la sauvegarde n'a plus de ligne, mais son numéro interne est au registre.
+      union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'whatsapp' and split_part(o.name, '/', 1) = p_org::text and (split_part(o.name, '/', 2) = any (vs::text[]) or (rejeu and split_part(o.name, '/', 2) = any ((p_rejeu).cibles::text[]) and not exists (select 1 from whatsapp_conversations w where w.id::text = split_part(o.name, '/', 2))))
       union select 'whatsapp', m ->> 'chemin' from whatsapp_messages w, jsonb_array_elements(w.medias) m where w.conversation_id = any (vs) and m ->> 'chemin' like p_org::text || '/' || w.conversation_id::text || '/%'
       union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'whatsapp-sortant' and split_part(o.name, '/', 1) = p_org::text
         and exists (select 1 from whatsapp_messages w where w.conversation_id = any (vs) and w.medias::text like '%' || o.name || '%')
     ) x where x.c is not null on conflict do nothing;
   get diagnostics fichiers = row_count;
-  fichiers := fichiers + orphelins;
 
   -- Numéro partagé : la conversation reste à l'autre fiche. Déclarée par une personne connectée (whatsapp_proteger_classement remet le client sans cela).
   qui := coalesce(current_setting('request.jwt.claim.sub', true), ''); jeton_jwt := coalesce(current_setting('request.jwt.claims', true), '');
@@ -1149,6 +1236,10 @@ begin
       details = coalesce((select jsonb_object_agg(k, v) from jsonb_each(rv.details) x(k, v) where k in ('jours', 'lignes_ids', 'options', 'personnes_du_dossier')), '{}'::jsonb)
       where rv.dossier_id = any (dk);
     get diagnostics n = row_count; remplace := remplace || jsonb_build_object('reservations', n);
+    -- Les notes de ses propres nets : tout mot de son nom, pas seulement le nom entier (colonnes de la carte, certaines arrivent avec la migration 236).
+    for r in select a.attname::text nom, format_type(a.atttypid, null) ty from pg_attribute a join carte_effacement() e on e.nom_table = 'reservations_nets' and a.attname = any (e.colonnes) where a.attrelid = 'public.reservations_nets'::regclass and not a.attisdropped loop
+      execute format('update reservations_nets z set %1$I = %2$s(z.%1$I, $1, $2) from reservations y where y.id = z.reservation_id and y.dossier_id = any ($3) and z.%1$I::text ~ $1', r.nom, case r.ty when 'jsonb' then 'eff_json' else 'eff_texte' end) using motif_lie, mot, dk;
+    end loop;
     update paiements set note = null where dossier_id = any (dk) and note is not null;
     get diagnostics n = row_count; remplace := remplace || jsonb_build_object('paiements', n);
     update dossiers set notes = null, bandeau = null, champs = '{}', sans_suite_motif = null where id = any (dk);
@@ -1191,7 +1282,7 @@ begin
   get diagnostics n = row_count; efface := efface || jsonb_build_object('clients', n);
 
   -- Les textes des autres : seuls son nom complet et ses coordonnées en partent.
-  passe := eff_passer(p_org, crible, motif, m_prenoms, m_noms, mot, cs, avant, voyages, garder);
+  passe := eff_passer(p_org, crible, motif, m_prenoms, m_noms, mot, cs, avant, voyages, garder || reserves);
   remplace := (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from (select k, sum(v::integer) v from (select * from jsonb_each_text(remplace) union all select * from jsonb_each_text(passe -> 'comptes')) z(k, v) group by k) y);
   -- Numéro partagé : son nom de profil était resté sur la conversation de l'autre. Le nom de l'autre fiche le remplace (posé par une personne, migration 70).
   if cardinality(tels_partages) > 0 then
@@ -1221,10 +1312,13 @@ begin
       -- Une copie : elle se nettoie sans question, sauf si la ligne qu'elle raconte a été gardée exprès.
       a_retirer := jsonb_set(a_retirer, '{journal}', (select coalesce(jsonb_agg(j.id::text), '[]'::jsonb) from journal j where j.id = any (r.cles::bigint[]) and not exists (select 1 from unnest(garder) g where g = j.table_name || ':' || j.cible)));
     else
+      -- « Marie-Sue Leeman » contient « Sue Leeman » sans être elle : le contrôle, qui ignore les traits d'union, la voit ; elle se montre, décochée.
+      composes := eff_composes(p_org, r.t, r.cles, motif_compose, regle, exacte);
       for r2 in select m from jsonb_array_elements(eff_phrases(p_org, r.t, r.cles, motif_mots, voyages, 2147483647)) m loop
-        if r2.m ? 'voyage' then n_voyage := n_voyage + 1; else n_sur := n_sur + 1; end if;
-        if jsonb_array_length(mentions) < 100 then mentions := mentions || jsonb_build_array((r2.m - 'voyage') || jsonb_build_object('avis', case when r2.m ? 'voyage' then 'voyage' else 'sur' end)); end if;
-        if (r2.m ? 'voyage' and r2.m ->> 'cle' = any (retirer)) or (not r2.m ? 'voyage' and not r2.m ->> 'cle' = any (garder)) then
+        avis := case when r2.m ? 'voyage' then 'voyage' when r2.m ->> 'cle' = any (reserves) then 'numero' when r2.m ->> 'cle' = any (composes) then 'nom_seul' else 'sur' end;
+        if avis = 'voyage' then n_voyage := n_voyage + 1; elsif avis = 'numero' then n_numero := n_numero + 1; elsif avis = 'nom_seul' then n_seul := n_seul + 1; else n_sur := n_sur + 1; end if;
+        if jsonb_array_length(mentions) < 100 then mentions := mentions || jsonb_build_array((r2.m - 'voyage') || jsonb_build_object('avis', avis)); end if;
+        if (avis <> 'sur' and r2.m ->> 'cle' = any (retirer)) or (avis = 'sur' and not r2.m ->> 'cle' = any (garder)) then
           a_retirer := jsonb_set(a_retirer, array[r.t], coalesce(a_retirer -> r.t, '[]'::jsonb) || to_jsonb(substr(r2.m ->> 'cle', length(r.t) + 2)));
         else n_gardees := n_gardees + 1;
         end if;
@@ -1255,6 +1349,17 @@ begin
     candidats := candidats || jsonb_build_object('nom', un_nom, 'n', n, 'extraits', liste);
   end loop;
 
+  -- Un ancien numéro ou une ancienne adresse : de même.
+  foreach un_nom in array a_part loop
+    liste := '[]'; n := 0;
+    for r in select * from eff_chercher(p_org, eff_crible(case when un_nom ~ '@' then array[un_nom] else '{}' end, case when un_nom ~ '@' then '{}' else array[un_nom] end), case when un_nom ~ '@' then replace(eff_mots(un_nom), ' ', ' ?') else eff_regle_sure('{}', array[un_nom]) end, null, cs || docs_gardes, avant) loop
+      continue when r.t = 'journal';
+      n := n + cardinality(r.cles);
+      liste := liste || eff_phrases(p_org, r.t, r.cles, case when un_nom ~ '@' then eff_motif_exact(un_nom) else eff_telephone_souple(un_nom) end, '{}', case when eff_montrable(r.t) then least(5, 20 - jsonb_array_length(liste)) else 0 end);
+    end loop;
+    candidats := candidats || jsonb_build_object('nom', un_nom, 'ancien', true, 'n', n, 'extraits', liste);
+  end loop;
+
   -- Les décisions, puis une dernière lecture des tables touchées : ce qui résiste est dit.
   if a_retirer <> '{}'::jsonb then
     a_retirer := jsonb_set(a_retirer, '{journal}', (select coalesce(jsonb_agg(distinct y), '[]'::jsonb) from (select jsonb_array_elements_text(coalesce(a_retirer -> 'journal', '[]'::jsonb)) y union select j.id::text from journal j
@@ -1274,12 +1379,12 @@ begin
     'nom', nom_affiche, 'entreprises', coalesce(entreprises, '[]'::jsonb), 'dossiers_effaces', coalesce(refs_supprimes, '[]'::jsonb), 'dossiers_gardes', coalesce(refs_gardes, '[]'::jsonb),
     'efface', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(efface) z(k, v) where v <> '0'::jsonb),
     'remplace', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(remplace) z(k, v) where v <> '0'::jsonb),
-    'garde', garde, 'argent', ouvert, 'fichiers', fichiers, 'orphelins', orphelins, 'homonymes', homonymes, 'ecartes', ecartes, 'extraits', passe -> 'extraits', 'candidats', candidats, 'anciennes', cardinality(anciens),
-    'mentions', mentions, 'mentions_n', jsonb_build_object('sur', n_sur, 'voyage', n_voyage, 'proche', n_collee, 'nom_seul', n_seul),
+    'garde', garde, 'argent', ouvert, 'fichiers', fichiers, 'homonymes', homonymes, 'ecartes', ecartes, 'extraits', passe -> 'extraits', 'candidats', candidats, 'anciennes', cardinality(anciens),
+    'mentions', mentions, 'mentions_n', jsonb_build_object('sur', n_sur, 'voyage', n_voyage, 'numero', n_numero, 'proche', n_collee, 'nom_seul', n_seul),
     -- Ce qui dépend des choix : hors du jeton, pour que cocher une ligne ne périme pas l'aperçu.
     'decisions', jsonb_build_object('retirees', n_retirees, 'gardees', n_gardees, 'laisses', laisses),
     'cherches', to_jsonb(array(select distinct y from unnest(dits || noms || mails || tels) y order by 1)), 'numeros_partages', cardinality(tels_partages), 'conversations_gardees', relies,
-    'cibles', to_jsonb(array(select distinct y from unnest(cs || anciens || vs || ss) y order by 1)), 'distincts', to_jsonb(distincts), 'noms_de', to_jsonb(array(select distinct y from unnest(noms_de) y where y is not null order by 1))));
+    'cibles', to_jsonb(array(select distinct y from unnest(cs || anciens || vs || ss) y order by 1)), 'distincts', to_jsonb(distincts), 'noms_de', to_jsonb(array(select distinct y from unnest(noms_de) y where y is not null order by 1)), 'vieux_de', vieux_de));
 end
 $$;
 revoke all on function effacer_personne_interne(uuid, uuid[], uuid[], uuid[], uuid[], text[], jsonb, jsonb, effacements) from public, anon, authenticated;
@@ -1292,7 +1397,7 @@ declare
 begin
   insert into effacements (organisation_id, genre, fait_par, cibles, distincts, noms_de, choix, perimetre)
     values (p_org, p_genre, auth.uid(), array(select jsonb_array_elements_text(coalesce(p_bilan -> 'cibles', '[]'::jsonb))::uuid), array(select jsonb_array_elements_text(coalesce(p_bilan -> 'distincts', '[]'::jsonb))::uuid),
-      array(select jsonb_array_elements_text(coalesce(p_bilan -> 'noms_de', '[]'::jsonb))::uuid), coalesce(p_choix, '{}'::jsonb),
+      array(select jsonb_array_elements_text(coalesce(p_bilan -> 'noms_de', '[]'::jsonb))::uuid), coalesce(p_choix, '{}'::jsonb) || jsonb_build_object('vieux_de', coalesce(p_bilan -> 'vieux_de', '[]'::jsonb)),
       jsonb_build_object('efface', coalesce(p_bilan -> 'efface', '{}'::jsonb), 'remplace', coalesce(p_bilan -> 'remplace', '{}'::jsonb), 'fichiers', coalesce(p_bilan -> 'fichiers', '0'::jsonb)) || coalesce(p_bilan -> 'decisions', '{}'::jsonb))
     returning id into recu;
   return recu;
@@ -1334,12 +1439,12 @@ begin
     recu := noter_effacement(org, 'personne', b, p_choix);
     insert into journal (organisation_id, user_id, table_name, action, cible, libelle, details) values (org, auth.uid(), 'effacements', 'delete', recu::text, '', jsonb_build_object('lignes', (select coalesce(sum(v::integer), 0) from jsonb_each_text(b -> 'efface') x(k, v)), 'fichiers', b -> 'fichiers'));
   exception
-    when sqlstate 'GE248' then return (b - 'cibles' - 'distincts' - 'noms_de') || jsonb_build_object('essai', true, 'jeton', jeton);
+    when sqlstate 'GE248' then return (b - 'cibles' - 'distincts' - 'noms_de' - 'vieux_de') || jsonb_build_object('essai', true, 'jeton', jeton);
     when sqlstate 'GE249' then return jsonb_build_object('refus', 'perime');
     when sqlstate 'GE250' then return b;
   end;
   perform set_config('gestion.effacement', '', true);
-  return (b - 'cibles' - 'distincts' - 'noms_de' - 'nom' - 'cherches' - 'extraits' - 'mentions' - 'candidats') || jsonb_build_object('essai', false, 'recu', recu, 'fait_le', now());
+  return (b - 'cibles' - 'distincts' - 'noms_de' - 'vieux_de' - 'nom' - 'cherches' - 'extraits' - 'mentions' - 'candidats') || jsonb_build_object('essai', false, 'recu', recu, 'fait_le', now());
 end
 $$;
 revoke all on function effacer_personne(uuid[], uuid[], uuid[], boolean, text, text[], jsonb, jsonb) from public, anon;
@@ -1369,6 +1474,7 @@ $$;
 --   a_refaire : la personne ou l'agence est revenue avec la sauvegarde ;      deja_fait : rien à reprendre ;
 --   a_revoir  : elle a un voyage en cours, un solde, un dossier ou un message d'après l'effacement. Rien n'est touché : à décider depuis l'écran ;
 --   sans_cible: effacement fait sur un nom saisi, sans fiche. Le registre ne garde pas les noms : à refaire depuis l'écran avec la demande reçue.
+-- « fichiers » : chaque fichier que le passage réel mettra en file, un par un. Rien d'autre ne sera supprimé du stockage.
 -- « ok » est faux dès qu'il reste quelque chose à faire à la main.
 create or replace function rejouer_effacements(p_registre jsonb default '[]', p_essai boolean default true, p_jeton text default null) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -1378,12 +1484,14 @@ declare
   etat text;
   jeton text;
   sortie jsonb;
+  derniere bigint;
 begin
   if jsonb_typeof(coalesce(p_registre, '[]'::jsonb)) <> 'array' then raise exception 'Registre attendu : la liste rendue par registre_effacements()' using errcode = '22023'; end if;
   begin
     insert into effacements select * from jsonb_populate_recordset(null::effacements, coalesce(p_registre, '[]'::jsonb)) on conflict (id) do nothing;
     for e in select * from effacements order by fait_le, id loop
       b := '{}';
+      derniere := coalesce((select max(id) from fichiers_a_effacer), 0);
       if not exists (select 1 from organisations where id = e.organisation_id) then etat := 'deja_fait';
       elsif e.genre = 'organisation' then
         if to_regprocedure('public.effacer_organisation_interne(uuid)') is null then raise exception 'migration 249 absente : effacement d''une organisation non rejoué'; end if;
@@ -1393,12 +1501,12 @@ begin
       elsif cardinality(e.cibles) = 0 then etat := 'sans_cible';
       else
         b := effacer_personne_interne(e.organisation_id, '{}', '{}', '{}', '{}', '{}', null, null, e);
-        etat := case when b ->> 'refus' = 'a_revoir' then 'a_revoir' when b ? 'refus' then null when b -> 'efface' = '{}' and b -> 'remplace' = '{}' and b #>> '{decisions,retirees}' = '0' then 'deja_fait' else 'a_refaire' end;
+        etat := case when b ->> 'refus' = 'a_revoir' then 'a_revoir' when b ? 'refus' then null when b -> 'efface' = '{}' and b -> 'remplace' = '{}' and b #>> '{decisions,retirees}' = '0' and b -> 'fichiers' = '0' then 'deja_fait' else 'a_refaire' end;
         if etat is null then raise exception 'effacement % non rejoué : %', e.id, b ->> 'refus'; end if;
       end if;
       if etat = 'a_refaire' then update effacements set rejoue_le = now() where id = e.id; end if;
       liste := liste || jsonb_strip_nulls(jsonb_build_object('id', e.id, 'genre', e.genre, 'organisation_id', e.organisation_id, 'fait_le', e.fait_le, 'etat', etat, 'efface', b -> 'efface', 'remplace', b -> 'remplace', 'dossiers', coalesce(b -> 'dossiers', b -> 'dossiers_effaces'),
-        'reste', nullif(b #> '{decisions,laisses}', '{}'::jsonb), 'fichiers', b -> 'fichiers'));
+        'reste', nullif(b #> '{decisions,laisses}', '{}'::jsonb), 'fichiers', (select coalesce(jsonb_agg(f.seau || '/' || f.chemin order by f.seau, f.chemin), '[]'::jsonb) from fichiers_a_effacer f where f.id > derniere)));
     end loop;
     jeton := md5(liste::text);
     sortie := jsonb_build_object('ok', not exists (select 1 from jsonb_array_elements(liste) l where l ->> 'etat' in ('a_revoir', 'sans_cible') or l ? 'reste'), 'essai', coalesce(p_essai, true), 'registre', jsonb_array_length(liste),

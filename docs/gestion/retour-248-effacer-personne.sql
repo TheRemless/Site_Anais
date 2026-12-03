@@ -7,6 +7,8 @@ begin;
 -- La 249 se sert de la règle d'appartenance, du registre et de la règle de la comptabilité : son retour d'abord. Avec l'abonnement (250 à 253), les retours 253 à 250 avant.
 do $$ begin if to_regprocedure('public.conservation_familles()') is not null then raise exception 'retour 248 : jouer d''abord retour-249-conservation-depart.sql'; end if; end $$;
 
+drop trigger if exists noter_dossier_disparu on corbeille;
+drop function if exists noter_dossier_disparu();
 drop trigger if exists controler_chemin_piece on pieces_jointes;
 drop function if exists controler_chemin_piece();
 -- Définition de la migration 16 (la règle de la comptabilité n'existe plus, la corbeille se vide comme avant).
@@ -31,6 +33,7 @@ drop function if exists effacer_personne(uuid[], uuid[], uuid[], boolean, text, 
 drop function if exists noter_effacement(uuid, text, jsonb, jsonb);
 drop function if exists effacer_personne_interne(uuid, uuid[], uuid[], uuid[], uuid[], text[], jsonb, jsonb, effacements);
 drop function if exists eff_est_lieu(uuid, text, boolean);
+drop function if exists eff_composes(uuid, text, text[], text, text, text);
 drop function if exists eff_retirer(uuid, text, text[], text, text, text, text, text, text);
 drop function if exists eff_balayer(uuid, text, text, text, uuid[], timestamptz, text[]);
 drop function if exists eff_passer(uuid, text, text, text, text, text, uuid[], timestamptz, uuid[], text[]);
@@ -66,13 +69,15 @@ drop function if exists eff_motif_telephone(text);
 drop function if exists eff_motif_souple(text);
 drop function if exists eff_motif_nom(text);
 drop function if exists eff_inverse(text);
-drop function if exists eff_borner(text, text);
+drop function if exists eff_borner(text, text, boolean);
 drop function if exists eff_motif_lettres(text);
 drop function if exists dossiers_argent_ouvert(uuid[]);
 drop function if exists corbeille_comptable(jsonb, jsonb);
 drop function if exists dossier_comptable(uuid);
 drop function if exists journal_comptable(text);
 drop function if exists historique_comptable(jsonb);
+drop function if exists dossier_disparu(text, timestamptz);
+drop table if exists dossiers_disparus;
 drop function if exists filtre_organisation(text, text);
 
 -- Définition de la migration 30.

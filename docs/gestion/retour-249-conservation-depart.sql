@@ -3,6 +3,7 @@
 begin;
 
 drop function if exists effacer_organisation(uuid, text, boolean, text, boolean);
+drop function if exists travail_depuis(uuid, timestamptz);
 drop function if exists noter_export(integer, uuid);
 drop function if exists effacer_organisation_interne(uuid);
 drop function if exists references_orphelines();
@@ -19,6 +20,7 @@ drop function if exists conservation_regler(jsonb, boolean, boolean, uuid);
 drop function if exists conservation_lire(uuid);
 drop function if exists purger_conservation();
 drop function if exists conservation_passer(uuid, boolean, integer);
+drop function if exists fichiers_oublies(uuid, timestamptz);
 drop function if exists conservation_jours(uuid, text);
 drop function if exists conservation_familles();
 -- Les encaissements d'une agence déjà partie sont la comptabilité de l'éditeur : la table ne part que vide.

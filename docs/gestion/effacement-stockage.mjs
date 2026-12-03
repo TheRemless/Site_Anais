@@ -61,6 +61,9 @@ try {
     ok(r.ok, `dépôt d'une pièce par l'administration (${r.status}${r.ok ? "" : " " + (await r.text()).slice(0, 200)})`);
     sql(`insert into pieces_jointes (entite_id, dossier_id, nom, chemin) values ('${E}', '${d}', 'passeport.txt', '${f}')`);
   }
+  // Ce que le rejeu d'une sauvegarde trouve au stockage sans ligne dans la base : le dossier et la conversation d'un client arrivé après elle.
+  const inconnus = [["pieces", `${E}/${crypto.randomUUID()}/passeport.txt`], ["whatsapp", `${O}/${crypto.randomUUID()}/photo.txt`]];
+  for (const [seau, f] of inconnus) ok((await api(`/object/${seau}/${f}`, service, { method: "POST", headers: { "content-type": "text/plain" }, body: "a un autre" })).ok, `témoin : un fichier sans ligne dans la base est au stockage (${seau})`);
   const lire = async (f, j) => (await api(`/object/authenticated/pieces/${f}`, j)).status;
   const signer = async (f, j) => { const r = await api(`/object/sign/pieces/${f}`, j, { method: "POST", body: JSON.stringify({ expiresIn: 60 }) }); return r.ok ? (await r.json()).signedURL : null; };
   const lister = async (j) => { const r = await (await api("/object/list/pieces", j, { method: "POST", body: JSON.stringify({ prefix: `${E}/${D}`, limit: 10 }) })).json(); return Array.isArray(r) ? r.length : -1; };
@@ -83,6 +86,16 @@ try {
   ok(JSON.parse(sql(`begin; ${QUI(U)} select fichiers_vides($l$${liste}$l$::jsonb)::text; commit;`)).restent === 0, "la base constate qu'il n'y est plus, la file est vide");
   ok((await lire(fichier, service)) >= 400 && (await fetch(`http://127.0.0.1:${PORT}${ancien}`)).status >= 400, "plus personne ne le lit, l'ancien lien compris");
   ok((await lire(autre, employe)) === 200, "le fichier de l'autre cliente se lit comme avant");
+  // Le rejeu : sa liste à blanc, fichier par fichier, est ce que l'API efface ensuite.
+  const jamais = `${E}/${D}/revenu.txt`;
+  ok((await api(`/object/pieces/${jamais}`, service, { method: "POST", headers: { "content-type": "text/plain" }, body: "secret" })).ok, "témoin : la sauvegarde restaurée fait revenir un fichier de la personne");
+  sql(`set session_replication_role = replica; insert into clients (id, entite_id, prenom, nom, created_at) values ('${C}', '${E}', 'Zélie', 'Quartefeuille', now() - interval '1 day') on conflict do nothing; insert into dossiers (id, entite_id, ref, client_id, date_retour, created_at) values ('${D}', '${E}', 'A1', '${C}', '2026-03-01', now() - interval '1 day') on conflict do nothing;`);
+  const blanc = JSON.parse(sql("select rejouer_effacements()::text")), annonces = blanc.liste.flatMap((x) => x.fichiers);
+  sql(`select rejouer_effacements('[]', false, '${blanc.jeton}') is not null`);
+  const aVider = JSON.parse(sql(`begin; ${QUI(U)} select fichiers_a_vider()::text; commit;`));
+  ok(annonces.join() === `pieces/${jamais}` && aVider.map((x) => `${x.seau}/${x.chemin}`).join() === annonces.join(), `rejeu : la file est la liste à blanc, un seul fichier (${annonces.length} annoncé, ${aVider.length} en file)`);
+  ok((await retirer(jamais, admin)) === 1, "rejeu : l'API l'efface");
+  for (const [seau, f] of inconnus) ok((await api(`/object/authenticated/${seau}/${f}`, service)).status === 200, `rejeu : le fichier d'un client arrivé après la sauvegarde est toujours là (${seau})`);
 } finally {
   if (demarre) { docker("stop", NOM); console.log(`conteneur ${NOM} arrêté, laissé sur la machine`); }
 }
