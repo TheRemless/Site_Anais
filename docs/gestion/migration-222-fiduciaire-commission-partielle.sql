@@ -16,7 +16,8 @@
 -- montant = commission reçue, écart avec le prévu, complément facturé au solde (aEmettre), date du solde pour le complément.
 --   1. fiduciaire_cible : les règles A et B.
 --   2. fiduciaire_calcul (« Revoir le calcul », instantané figé à l'émission) : la date de réception affichée suit la même règle.
---   3. fiduciaire_releve_lignes (relevés par partenaire, migration 207) : la ligne porte en plus commission_partielle_le, que releves-calc
+--   3. fiduciaire_releve_lignes (relevés par partenaire, migration 207) : la ligne porte en plus commission_partielle_le (seulement quand
+--      elle est remplie : les relevés déjà préparés restent identiques), que releves-calc
 --      passe à cibleAgence. Sans cela, un partiel facturé ressortait « écart » dans le relevé. commission_recue_le reste la date du solde.
 -- Mêmes règles dans le code : fiduciaire-calc.mjs (cibleAgence), paiements-partenaire-calc.mjs (resteNet), releves-local.mjs. Contrôles :
 -- verif-fiduciaire.mjs (cas « partielleDate » et « Net payé en partie »), verif-releves-fiduciaire.mjs.
@@ -182,10 +183,13 @@ begin
              'net_prevu', n.net_prevu, 'net_paye', n.net_paye, 'paye_le', n.paye_le,
              -- Les versements d'un net payé en plusieurs fois (migration 198) : lus s'ils existent, la 207 n'en dépend pas.
              'versements', to_jsonb(n) -> 'paye_versements',
-             'commission_prevue', n.commission_prevue, 'commission_recue', n.commission_recue, 'commission_recue_le', n.commission_recue_le, 'commission_partielle_le', n.commission_partielle_le,
+             'commission_prevue', n.commission_prevue, 'commission_recue', n.commission_recue, 'commission_recue_le', n.commission_recue_le,
              'client_regle', coalesce(rs.total, 0) > 0 and rs.recu >= rs.total,
              'client_regle_le', (select max(pa.date) from paiements pa where pa.dossier_id = s.dossier_id),
-             'factures', coalesce(g.factures, '[]'::jsonb)) as l
+             'factures', coalesce(g.factures, '[]'::jsonb))
+             -- La clé n'existe que si elle a une valeur : un relevé préparé avant la 222 se compare à l'identique (envoyer_releves_fiduciaire),
+             -- une clé vide ajoutée à chaque ligne rendait périmés tous les relevés téléchargés et pas encore notés envoyés (relecture R446-01).
+             || case when n.commission_partielle_le is null then '{}'::jsonb else jsonb_build_object('commission_partielle_le', n.commission_partielle_le) end as l
     from serv s
       left join reservations_nets n on n.reservation_id = s.id
       left join dossiers_resume rs on rs.dossier_id = s.dossier_id

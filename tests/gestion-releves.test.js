@@ -277,3 +277,25 @@ test("net payé en partie : le relevé le dit avec le reste, à l'écran comme d
   const apres = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11" }));
   assert.deepEqual([apres.signal, apres.part, apres.facture], ["ecart", null, 500]);
 });
+
+test("R446-01 : sans versement partiel, la ligne n'a pas la clé commission_partielle_le, un relevé déjà préparé reste le même", () => {
+  const sans = releveLignesLocales(base(), ctx(), "e1", "2026-11");
+  assert.ok(sans.length > 0 && sans.every((l) => !("commission_partielle_le" in l)));
+  const data = base();
+  data.reservations_nets[0] = { ...data.reservations_nets[0], commission_partielle_le: "2026-11-20" };
+  const avec = releveLignesLocales(data, ctx(), "e1", "2026-11").filter((l) => "commission_partielle_le" in l);
+  assert.deepEqual(avec.map((l) => l.commission_partielle_le), ["2026-11-20"]);
+});
+
+test("R446-04 : facture annulée par un avoir sur un net payé en partie, le motif reste écrit", () => {
+  const l = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11", factures: [facture("COM-2", 500), facture("CN-1", -500, "avoir")] }));
+  assert.deepEqual([l.signal, l.part, l.facture, l.manque], ["sans_facture", null, 0, ["prestataire_partiel"]]);
+  // Annulé et ramené à zéro : plus rien à dire.
+  assert.equal(calculerLigne(chezNous({ annule: true, factures: [facture("COM-2", 500), facture("CN-1", -500, "avoir")] })).signal, null);
+});
+
+test("R446-05 : net prévu à 0 sans rien de noté, le relevé dit quoi corriger", () => {
+  const l = calculerLigne(chezNous({ net_prevu: 0, net_paye: null, paye_le: null, factures: [] }));
+  assert.deepEqual(l.manque, ["prestataire_non_paye"]);
+  assert.deepEqual(notesLigne(l), ["No invoice yet: net agreed is 0"]);
+});

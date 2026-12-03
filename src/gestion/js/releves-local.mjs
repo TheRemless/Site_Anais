@@ -60,7 +60,9 @@ export function releveLignesLocales(data, ctx, entiteId, mois) {
         origine: "service", dossier: d.ref || "", client, libelle: r.libelle, date_service: r.date_service,
         annule, sur_place: !!r.paye_sur_place, vente: num(r.montant_vente), remise: r.paye_sur_place || annule ? 0 : remiseDe(data, r),
         net_prevu: num(n.net_prevu), net_paye: num(n.net_paye), paye_le: nul(n.paye_le) ?? null, versements: n.paye_versements ?? null,
-        commission_prevue: num(n.commission_prevue), commission_recue: num(n.commission_recue), commission_recue_le: nul(n.commission_recue_le) ?? null, commission_partielle_le: nul(n.commission_partielle_le) ?? null,
+        commission_prevue: num(n.commission_prevue), commission_recue: num(n.commission_recue), commission_recue_le: nul(n.commission_recue_le) ?? null,
+        // Seulement si elle a une valeur, comme la base : un relevé déjà préparé reste identique (relecture R446-01).
+        ...(nul(n.commission_partielle_le) ? { commission_partielle_le: n.commission_partielle_le } : {}),
         client_regle: !!rs && Number(rs.total) > 0 && Number(rs.recu) >= Number(rs.total),
         client_regle_le: paiements.length ? paiements.map((x) => x.date).sort().at(-1) : null,
         factures: g ? g.factures : [],

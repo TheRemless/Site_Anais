@@ -59,8 +59,13 @@ export const MANQUE = {
 };
 
 // Le motif en clair. Pour un net payé en partie, avec ce qui reste à payer quand l'écran le connaît (`reste` : montant déjà formaté).
-export const texteManque = (code, reste = null) =>
-  code === "prestataire_partiel" && reste ? tr("Le prestataire n'est payé qu'en partie, il reste {montant}", { montant: reste }) : tr(MANQUE[code] || code);
+// `netAZero` : un net prévu à 0 ne se « paie » pas (nets_payer refuse 0), c'est le net qu'il faut corriger (relecture R446-05).
+export const texteManque = (code, reste = null, netAZero = false) =>
+  code === "prestataire_partiel" && reste
+    ? tr("Le prestataire n'est payé qu'en partie, il reste {montant}", { montant: reste })
+    : code === "prestataire_non_paye" && netAZero
+      ? tr("Le net prévu au prestataire est à 0 : saisissez le net du service")
+      : tr(MANQUE[code] || code);
 
 // Remplace {variable} dans un texte thaï.
 export const remplir = (texte, vars = {}) => texte.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));

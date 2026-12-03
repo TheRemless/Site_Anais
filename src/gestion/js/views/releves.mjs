@@ -11,7 +11,7 @@ import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
 import { fabriquerPdfReleves } from "./releves-pdf.mjs";
 import { feuilleFacture } from "./fiduciaire-pdf.mjs";
-import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
+import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { langueActive, tr } from "../i18n.mjs";
@@ -310,7 +310,12 @@ export async function vueReleves(moisUrl, cleUrl) {
     );
   };
 
-  const raisons = (l) => l.manque.map((x) => texteManque(x, m(l.reste_net))).join(" ; ");
+  const raisons = (l) => l.manque.map((x) => texteManque(x, m(l.reste_net), l.net_prevu !== null && l.net_prevu !== undefined && Number(l.net_prevu) === 0)).join(" ; ");
+  // Le motif d'un service bloqué est un lien vers ce service dans son dossier (relecture R446-03).
+  const motif = (l, texte) => {
+    const resa = l.manque.length && l.origine === "service" ? etat.db.reservations.find((x) => x.id === l.reservation_id) : null;
+    return resa ? h("a", { class: "rel-puce manque rel-puce-lien", href: lienService(resa) }, texte) : h("span", { class: "rel-puce manque" }, texte);
+  };
 
   const carteLigne = (l) => {
     const paiements = versementsDe(l);
@@ -318,8 +323,8 @@ export async function vueReleves(moisUrl, cleUrl) {
     if (l.origine === "autre") notes.push(h("span", { class: "rel-puce" }, tr("Prestataire changé : seules ses factures restent ici")));
     if (l.origine === "supprime") notes.push(h("span", { class: "rel-puce" }, tr("Service supprimé : seules ses factures restent ici")));
     if (l.annule) notes.push(h("span", { class: "rel-puce" }, tr("Annulé")));
-    if (l.signal === "sans_facture") notes.push(h("span", { class: "rel-puce manque" }, l.manque.length ? tr("Sans facture : {raison}", { raison: raisons(l) }) : tr("Sans facture")));
-    if (l.signal === "ecart") notes.push(h("span", { class: "rel-puce manque" }, l.part === null ? (l.manque.length ? tr("Facturé, à revoir : {raison}", { raison: raisons(l) }) : tr("Facturé, à revoir")) : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));
+    if (l.signal === "sans_facture") notes.push(motif(l, l.manque.length ? tr("Sans facture : {raison}", { raison: raisons(l) }) : tr("Sans facture")));
+    if (l.signal === "ecart") notes.push(motif(l, l.part === null ? (l.manque.length ? tr("Facturé, à revoir : {raison}", { raison: raisons(l) }) : tr("Facturé, à revoir")) : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));
     const donnee = (libelle, ...valeur) => h("div", null, h("dt", null, libelle), h("dd", null, ...valeur));
     const rien = "–";
     return h(

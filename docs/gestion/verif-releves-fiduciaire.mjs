@@ -175,5 +175,38 @@ await db.exec(lire("retour-207-releves-partenaires.sql"));
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 ok((await un("select to_regclass('public.fiduciaire_releves') t")).t === null, "retour : table retirée, rejouable");
 
+console.log("Un relevé préparé et téléchargé avant la 222 reste identique et son envoi se note (R446-01)");
+{
+  const M222 = "migration-222-fiduciaire-commission-partielle.sql";
+  const a = new PGlite();
+  await a.exec(harnais);
+  await a.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+  for (const f of migrations.filter((n) => n !== M222)) await a.exec(lire(f));
+  const q = async (sql, p = []) => (await a.query(sql, p)).rows[0];
+  const e = (await q("select id from entites where slug = 'secret' and organisation_id = $1", [ZWALD])).id;
+  await a.query("insert into reglages (entite_id, valeur) values ($1, $2) on conflict (entite_id) do update set valeur = excluded.valeur", [e, JSON.stringify({ fonctionnement: "excursions", devise: "EUR", emetteur: { nom: "Example Agency" }, fiduciaire: { disponible: true, actif: true, releves: true } })]);
+  const root = (await q("insert into auth.users (email) values ('root@test') returning id")).id;
+  await a.exec(`insert into profils (user_id, email, nom, super_admin, actif) values ('${root}', 'root@test', 'Root', true, true) on conflict (user_id) do update set super_admin = true, actif = true`);
+  const commeRoot = async (sql, p = []) => { await a.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${root}', false);`); try { return { ok: true, rows: (await a.query(sql, p)).rows }; } catch (err) { return { ok: false, err: err.message }; } finally { await a.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); } };
+  const cl = (await q("insert into clients (entite_id, prenom, nom) values ($1, 'Jane', 'Example') returning id", [e])).id;
+  const dos = (await q("insert into dossiers (entite_id, ref, client_id) values ($1, 'EX-9', $2) returning id", [e, cl])).id;
+  const pa = (await q("insert into partenaires (entite_id, nom, contact) values ($1, 'Example Boats', '{}') returning id", [e])).id;
+  const res = (await q("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Boat tour', '2026-11-10', 3000, true) returning id", [e, dos, pa])).id;
+  await a.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_recue_le) values ($1, $2, 300, 300, '2026-11-12')", [e, res]);
+  const prep = () => commeRoot("select preparer_releve_fiduciaire($1, $2, '2026-11-01') id", [e, pa]);
+  const v = await prep();
+  const id = v.ok ? v.rows[0].id : null;
+  await commeRoot("select noter_telechargement_releve_fiduciaire($1)", [id]);
+  await a.exec(lire(M222));
+  // La comparaison d'envoyer_releves_fiduciaire, lue directement (fonction interne : jouée par le propriétaire, au nom de la personne).
+  await a.exec(`select set_config('request.jwt.claim.sub', '${root}', false)`);
+  const memes = (await q("select (contenu -> 'lignes') = fiduciaire_releve_partenaire(entite_id, partenaire_cle, mois) m from fiduciaire_releves where id = $1", [id])).m;
+  await a.exec("select set_config('request.jwt.claim.sub', '', false)");
+  ok(v.ok && memes === true, "après la 222, les lignes du jour sont exactement celles de la version téléchargée");
+  ok((await prep()).rows?.[0].id === id, "préparer à nouveau ne fait pas de version 2");
+  const envoi = await commeRoot("select envoyer_releves_fiduciaire($1::uuid[], '2026-11-30') n", [[id]]);
+  ok(envoi.ok && envoi.rows[0].n === 1, `et son envoi se note ${envoi.err || ""}`);
+}
+
 console.log(echecs ? `${echecs} échec(s)` : "verif-releves-fiduciaire : tout est bon");
 process.exit(echecs ? 1 : 0);

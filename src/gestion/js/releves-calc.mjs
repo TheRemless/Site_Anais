@@ -51,7 +51,8 @@ export function calculerLigne(l) {
   base.manque = cible.manque;
   if (!l.annule && l.sur_place && !l.commission_recue_le) base.reste_commission = Math.max(0, arrondi((nombre(l.commission_prevue) || 0) - base.entree));
   if (!l.annule && !l.sur_place) base.reste_net = resteNet(l.net_prevu, base.sortie);
-  if (!factures.length) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
+  // Une facture annulée par un avoir sur un service encore bloqué compte comme « sans facture » : le motif reste écrit (R446-04).
+  if (!factures.length || (facture === 0 && base.part === null && base.manque.length)) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
   else if (base.part !== null ? base.part !== facture : facture !== 0) base.signal = "ecart";
   return base;
 }

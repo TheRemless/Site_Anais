@@ -7,14 +7,14 @@
 // La base renvoie tout ce que la personne a le droit de voir, toutes entreprises confondues : le tri se fait ici, sur l'entreprise ouverte.
 // Taxi n'émet pas de factures pour la fiduciaire (Jérémy, 17.11.2026) : chaque entreprise a un réglage « actif », réglable en bas de cet écran,
 // avec la date de départ, les préfixes des numéros, les titres et les mots du libellé (bloc réservé à qui a « gérer » et « réglages »).
-import { etat, peut, reglages, enregistrerReglages, entiteActive } from "../etat.mjs";
+import { etat, peut, reglages, enregistrerReglages, entiteActive, netReservation } from "../etat.mjs";
 import { h, modal, toast, barreAction, confirmer, champ } from "../ui.mjs";
 import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
 import { filtrerFactures, reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
 import { TH, texteManque, remplir } from "../fiduciaire-textes.mjs";
 import { resteNet } from "../paiements-partenaire-calc.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
-import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
+import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
 import { relevesAllumes } from "../releves-calc.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
@@ -117,6 +117,8 @@ export async function vueFiduciaire() {
     const est_avoir = l.type === "avoir";
     const revoir = l.a_revoir && !l.type;
     const ancien = (l.manque || []).includes("partenaire_change");
+    // Le service d'une ligne « à revoir » : la correction se fait dans son dossier, l'avoir passe en second (relecture R446-03).
+    const resa = revoir && !ancien ? etat.db.reservations.find((x) => x.id === l.reservation_id) || null : null;
     const detail = [];
     detail.push(h("p", { class: "ligne-a" }, h("span", { class: "etiquette" }, t("a", tr("À"))), " ", h("strong", null, l.destinataire_nom || "–")));
     if (l.date_cible) detail.push(h("p", { class: "ligne-date" }, h("span", { class: "etiquette" }, t("recu_le", tr("Reçu le"))), " ", date(l.date_cible)));
@@ -128,9 +130,12 @@ export async function vueFiduciaire() {
         // Un versement annulé ou un net remonté après la facture : elle redevient juste dès que le paiement est noté, pas besoin d'avoir.
         const impaye = (l.manque || []).some((x) => x === "prestataire_partiel" || x === "prestataire_non_paye");
         const phrase = impaye
-          ? tr("Déjà facturé, mais le prestataire n'est pas noté payé en entier. Rien ne part tout seul : notez le paiement manquant dans le dossier. N'annulez par un avoir que si la facture elle-même est fausse.")
+          ? tr("Déjà facturé, mais le prestataire n'est pas noté payé en entier. Deux causes possibles : un paiement reste à noter, ou le net prévu du service est à corriger. Corrigez le dossier, l'écran dira ensuite s'il faut un complément ou un avoir.")
           : tr("Déjà facturé, mais le calcul ne permet plus de dire ce qui revient à l'agence. Corrigez la réservation ou ses montants, puis un avoir se proposera.");
-        const motifs = (l.manque || []).map((x) => texteManque(x)).join(" ; ");
+        const net = resa && peut("partenaires.nets") ? netReservation(resa) : null;
+        const reste = net ? resteNet(net.net_prevu, net.net_paye) : 0;
+        const netAZero = !!net && net.net_prevu !== null && net.net_prevu !== undefined && Number(net.net_prevu) === 0;
+        const motifs = (l.manque || []).map((x) => texteManque(x, reste > 0 ? formatMontant(reste, l.devise) : null, netAZero)).join(" ; ");
         detail.push(h("p", { class: "avertissement" }, phrase, motifs ? ` ${motifs}.` : null));
       }
       if (est_avoir) detail.push(h("p", { class: "avertissement" }, tr("Le montant facturé est supérieur à ce qui revient à l'agence : un avoir ramène le total au bon montant.")));
@@ -144,12 +149,18 @@ export async function vueFiduciaire() {
       return etat.store.fiduciaireAnnuler(l.reservation_id, null, l.destinataire_cle || null);
     }, (id) => { const f = id && etatEcran.liste.find((x) => x.id === id); return f ? tr("Avoir {numero} émis.", { numero: f.numero }) : ""; });
     const bouton = revoir
-      ? (!simple ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: annulerTout }, ancien ? tr("Avoir à {nom} ({montant})", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) }) : tr("Annuler par un avoir ({montant})", { montant: formatMontant(l.deja_facture, l.devise) })) : null)
+      ? (!simple
+          ? [
+              resa ? h("a", { class: "bouton principal", href: lienService(resa) }, tr("Ouvrir le service")) : null,
+              h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: annulerTout }, ancien ? tr("Avoir à {nom} ({montant})", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) }) : tr("Annuler par un avoir ({montant})", { montant: formatMontant(l.deja_facture, l.devise) })),
+            ]
+          : null)
       : h("button", { class: est_avoir ? "secondaire" : "principal", type: "button", disabled: !!manqueDest || etatEcran.occupe, onclick: () => agir(() => etat.store.fiduciaireEmettre(l.reservation_id, null, l.type), (id) => { const f = etatEcran.liste.find((x) => x.id === id); return t("cree", tr("Facture {numero} créée.", { numero: f ? f.numero : "" }), { numero: f ? f.numero : "" }); }) }, est_avoir ? tr("Émettre l'avoir") : t("creer", tr("Créer la facture")));
     return h(
       "article",
       { class: `fid-carte${est_avoir ? " avoir" : ""}${revoir ? " a-revoir" : ""}` },
       h("div", { class: "fid-carte-haut" }, h("div", null, h("h3", null, l.libelle), detail), h("div", { class: "fid-montant" }, revoir ? null : h("strong", null, formatMontant(est_avoir ? -l.montant : l.montant, l.devise)), est_avoir ? h("span", { class: "tag" }, tr("Avoir")) : null)),
+      revoir && !simple && !ancien ? h("p", { class: "aide" }, tr("L'avoir est définitif : il annule les {montant} facturés et ne se supprime pas.", { montant: formatMontant(l.deja_facture, l.devise) })) : null,
       h("div", { class: "actions" }, bouton, !simple && peut("partenaires.nets") && !ancien && !(l.manque || []).includes("service_supprime") ? h("button", { class: "lien", type: "button", onclick: () => revoirCalcul(l) }, tr("Revoir le calcul")) : null)
     );
   }

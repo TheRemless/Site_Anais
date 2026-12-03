@@ -52,13 +52,17 @@ const RAISONS = {
   marge_nulle: "no margin",
 };
 
+// Le net prévu à 0 ne se « paie » pas : le dire, plutôt que « pas encore payé » (relecture R446-05).
+const netAZero = (l) => l.net_prevu !== null && l.net_prevu !== undefined && Number(l.net_prevu) === 0;
+const raison = (l, m) => (m === "prestataire_partiel" ? `${RAISONS[m]}, ${montantEn(l.reste_net)} still to pay` : m === "prestataire_non_paye" && netAZero(l) ? "net agreed is 0" : RAISONS[m] || m);
+
 // Ce qu'il faut savoir d'une ligne, en quelques mots.
 export function notesLigne(l) {
   const notes = [];
   if (l.origine === "autre") notes.push("Provider changed on this service: only the documents issued to you are listed");
   if (l.origine === "supprime") notes.push("Service deleted: only the documents issued are listed");
   if (l.annule) notes.push("Cancelled");
-  if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => (m === "prestataire_partiel" ? `${RAISONS[m]}, ${montantEn(l.reste_net)} still to pay` : RAISONS[m] || m)).join(", ")}` : "No invoice yet");
+  if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => raison(l, m)).join(", ")}` : "No invoice yet");
   if (l.signal === "ecart") notes.push(l.part === null ? "Invoiced, to be reviewed" : `Agency share ${montantEn(l.part)}, invoiced ${montantEn(l.facture)}`);
   return notes;
 }

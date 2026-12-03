@@ -1920,6 +1920,9 @@ details > summary { padding-block: 12px; margin: 0; }
 .fid-carte, .fid-facture { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); box-shadow: var(--ombre); padding: 16px 16px; }
 .fid-carte.avoir, .fid-facture.avoir { border-color: #d8b36a; }
 .fid-carte.a-revoir { border-color: var(--danger); background: var(--danger-fond); }
+.rel-puce-lien { display: inline-flex; align-items: center; min-height: var(--cible); text-decoration: underline; color: inherit; }
+/* Doublé : la règle des cibles de focus programmé (tabindex -1) retire leur contour. */
+.service-vise.service-vise, .service-vise.service-vise:focus { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: var(--rayon); }
 .fid-carte-haut { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
 .fid-carte h3 { margin: 0 0 8px; font-size: var(--texte-m); line-height: 1.35; }
 .fid-carte p, .fid-facture p { margin: 2px 0; font-size: var(--texte-s); }
