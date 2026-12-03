@@ -547,9 +547,15 @@ export async function vueReleves(moisUrl, cleUrl) {
   if (pret && enCours) {
     etatEcran.occupe = true;
     enCours.then(async () => {
-      await charger();
-      etatEcran.occupe = false;
-      rendre();
+      // Les boutons se rallument même si la relecture échoue (R468-16).
+      try {
+        await charger();
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        etatEcran.occupe = false;
+        rendre();
+      }
     });
   }
   if (!pret) return bloquer(tr("Cette fonction n'est pas encore prête"), tr("La migration 207 de la base n'est pas appliquée. Voir docs/gestion/migration-207-releves-partenaires.sql."));

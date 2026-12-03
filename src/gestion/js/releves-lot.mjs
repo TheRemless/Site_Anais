@@ -151,10 +151,12 @@ export async function archiveFactures({ factures, slug, fabriquer, progres, date
   return { nom: `invoices-${mois.length === 1 && mois[0] ? mois[0] : "selection"}-${slug}.zip`, octets: await archive(fichiers, date) };
 }
 
-// « Tout créer » : chaque ligne est émise l'une après l'autre ; un refus ne bloque pas les suivantes.
-export async function emettreToutes(lignes, emettre) {
+// « Tout créer » : chaque ligne est émise l'une après l'autre ; un refus ne bloque pas les suivantes. Une réponse perdue en route ne veut pas
+// dire que la facture n'existe pas : avant d'annoncer un service « non facturé », la liste est relue (R468-15).
+// avant : les factures connues avant de commencer. relire() : la liste de la base. verifie : false quand elle n'a pas pu être relue.
+export async function emettreToutes(lignes, emettre, { avant = [], relire = null } = {}) {
   let creees = 0;
-  const refusees = [];
+  let refusees = [];
   for (const ligne of lignes) {
     try {
       await emettre(ligne);
@@ -163,5 +165,15 @@ export async function emettreToutes(lignes, emettre) {
       refusees.push({ ligne, erreur: err.message });
     }
   }
-  return { creees, refusees };
+  if (!refusees.length || !relire) return { creees, refusees, verifie: true };
+  let liste;
+  try {
+    liste = await relire();
+  } catch {
+    return { creees, refusees, verifie: false };
+  }
+  const connues = new Set(avant.map((f) => f.id));
+  const nee = (l) => (liste || []).some((f) => !connues.has(f.id) && f.type === "facture" && f.reservation_id === l.reservation_id && (!f.destinataire_id || !l.destinataire_cle || f.destinataire_id === l.destinataire_cle));
+  const reste = refusees.filter((x) => !nee(x.ligne));
+  return { creees: creees + refusees.length - reste.length, refusees: reste, verifie: true };
 }

@@ -35,6 +35,8 @@ const jjmmaaaa = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/")
 
 // Une archive de factures en cours vaut pour toute l'application : revenir sur l'écran n'en lance pas une seconde (R468-11).
 let archiveEnCours = null;
+// Les refus du dernier « Tout créer », par entreprise : la liste se relit, même après être allé voir un service (R468-14).
+const refusParEntite = new Map();
 
 export async function vueFiduciaire() {
   // L'écran simple (sans le droit « gérer ») suit les droits ; sa langue suit le compte (lot L16) : thaï pour une personne en « th »,
@@ -148,20 +150,37 @@ export async function vueFiduciaire() {
     );
   }
 
-  // Une ligne que la base refuse (commission datée dans le futur…) n'arrête pas les autres : on dit ensuite lesquelles sont passées de côté.
+  // Une ligne que la base refuse (commission datée dans le futur…) n'arrête pas les autres : on garde ensuite la liste de celles passées de côté.
   const creerToutes = (factures) =>
-    agir(async () => {
-      const { emettreToutes } = await import("../releves-lot.mjs");
-      const { creees, refusees } = await emettreToutes(factures, (l) => etat.store.fiduciaireEmettre(l.reservation_id, null, "facture"));
-      if (refusees.length) {
-        // La référence du dossier suffit à retrouver la ligne ; le libellé entier remplirait l'écran d'un téléphone.
-        const nom = (l) => (String(l.libelle).match(/\(booking ([^)]+)\)/) || [])[1] || l.libelle;
-        const liste = refusees.slice(0, 3).map((x) => `${nom(x.ligne)} (${x.erreur})`).join(" ; ") + (refusees.length > 3 ? " …" : "");
-        const fait = t("creees", pluriel(creees, "{n} facture créée.", "{n} factures créées."), { n: creees });
-        throw new Error(`${fait} ${pluriel(refusees.length, "{n} service non facturé : {liste}", "{n} services non facturés : {liste}", { liste })}`);
+    agir(
+      async () => {
+        refusParEntite.delete(etat.entiteId);
+        const { emettreToutes } = await import("../releves-lot.mjs");
+        const r = await emettreToutes(factures, (l) => etat.store.fiduciaireEmettre(l.reservation_id, null, "facture"), { avant: etatEcran.liste.slice(), relire: () => etat.store.fiduciaireListe() });
+        if (r.refusees.length) refusParEntite.set(etat.entiteId, { refusees: r.refusees, verifie: r.verifie });
+        return r;
+      },
+      (r) => {
+        const fait = t("creees", pluriel(r.creees, "{n} facture créée.", "{n} factures créées."), { n: r.creees });
+        return r.refusees.length ? `${fait} ${pluriel(r.refusees.length, "{n} service non facturé, voir la liste.", "{n} services non facturés, voir la liste.")}` : fait;
       }
-      return creees;
-    }, (n) => t("creees", tr("{n} facture(s) créée(s).", { n }), { n }));
+    );
+
+  // La liste des refus : tous, avec leur raison, chacun menant à son service. Un service facturé depuis en sort.
+  const blocRefus = () => {
+    const garde = refusParEntite.get(etat.entiteId);
+    if (!garde) return null;
+    const restent = garde.refusees.filter((x) => etatEcran.preparer.some((p) => p.reservation_id === x.ligne.reservation_id && p.type === "facture"));
+    if (!restent.length) return null;
+    return h(
+      "div",
+      { class: "avertissement fid-refus" },
+      h("p", null, h("strong", null, pluriel(restent.length, "{n} service non facturé", "{n} services non facturés"))),
+      garde.verifie ? null : h("p", null, tr("La liste n'a pas pu être relue : vérifiez dans les factures émises avant de recommencer.")),
+      h("ul", null, restent.map((x) => h("li", null, h("a", { href: `#/reservation/${x.ligne.reservation_id}` }, x.ligne.libelle), h("span", null, x.erreur)))),
+      h("button", { class: "lien", type: "button", onclick: () => { refusParEntite.delete(etat.entiteId); rendre(); } }, tr("Fermer la liste"))
+    );
+  };
 
   // Une longue liste ne cache pas ce qui suit : on en montre une partie, le reste à la demande.
   const plus = (total, montre, suite) => (total > montre ? h("p", { class: "fid-plus" }, h("button", { class: "secondaire", type: "button", onclick: suite }, t("voir_plus", tr("Voir la suite ({n})", { n: total - montre }), { n: total - montre }))) : null);
@@ -344,6 +363,7 @@ export async function vueFiduciaire() {
         "section",
         { class: "fid-bloc", "aria-labelledby": "fid-titre-prep" },
         h("div", { class: "fid-bloc-tete" }, h("h2", { id: "fid-titre-prep" }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; creerToutes(factures); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
+        blocRefus(),
         aPreparer.length ? [h("div", { class: "fid-liste" }, aPreparer.slice(0, etatEcran.nbPrep).map(carteAPreparer)), plus(aPreparer.length, etatEcran.nbPrep, () => { etatEcran.nbPrep += 24; rendre(); })] : vide(t("rien", tr("Rien à préparer pour le moment")), simple ? "" : tr("Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés."))
       ),
       h(

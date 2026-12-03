@@ -69,7 +69,9 @@ export function notesLigne(l) {
   const notes = [];
   if (l.origine === "autre") notes.push("Provider changed on this service: only the documents issued to you are listed");
   if (l.origine === "supprime") notes.push("Service deleted: only the documents issued are listed");
-  if (l.annule) notes.push("Cancelled");
+  // La vente d'un service annulé reste visible, barrée sur le PDF, et la ligne dit qu'elle n'entre pas dans le total (R468-13). Le net et la
+  // commission d'un annulé, eux, comptent : la mention ne parle que de la vente.
+  if (l.annule) notes.push(l.origine === "service" && l.vente !== null && l.vente !== undefined && l.vente !== "" ? "Cancelled, sale not in the total" : "Cancelled");
   if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => RAISONS[m] || m).join(", ")}` : "No invoice yet");
   if (l.signal === "ecart") notes.push(l.part === null ? "Invoiced, to be reviewed" : `Agency share ${montantEn(l.part)}, invoiced ${montantEn(l.facture)}`);
   return notes;

@@ -9,7 +9,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { construireZip, nomsUniques, crc32 } from "../src/gestion/js/zip-simple.mjs";
 import { construirePdf } from "../src/gestion/js/pdf-simple.mjs";
-import { relevesDuMois } from "../src/gestion/js/releves-calc.mjs";
+import { relevesDuMois, calculerLigne } from "../src/gestion/js/releves-calc.mjs";
+import { notesLigne } from "../src/gestion/js/releves-textes.mjs";
 import { releveLignesLocales, relevesListe, preparerReleveLocal, envoyerRelevesLocal, noterTelechargementLocal } from "../src/gestion/js/releves-local.mjs";
 import { feuillesDuMois } from "../src/gestion/js/releves-tableur.mjs";
 import { enchainer, groupesDe } from "../src/gestion/js/releves-pages.mjs";
@@ -441,4 +442,24 @@ test("R468-03 : une version copiée sans nom s'imprime avec le nom de l'écran, 
   assert.deepEqual(d.demande.releves[0].version.contenu.partenaire, { nom: "Named Partner", adresse: "1 Road" });
   assert.equal(d.nom, "statement-2026-11-Named-Partner-v1");
   assert.equal(version.contenu.partenaire.nom, "", "la version n'est pas modifiée");
+});
+
+// ---- Relecture de b187e57b --------------------------------------------------------------------------------------------
+test("R468-15 : une réponse perdue se vérifie en relisant la base avant d'annoncer « non facturé »", async () => {
+  const base = [{ id: "ancienne", type: "facture", reservation_id: "r-c" }];
+  const lignes = ["r-a", "r-b", "r-c"].map((id) => ({ reservation_id: id, libelle: id }));
+  const emettre = async (l) => {
+    if (l.reservation_id === "r-a") base.push({ id: "neuve", type: "facture", reservation_id: "r-a" });
+    throw new Error(l.reservation_id === "r-a" ? "réponse perdue" : "refusé");
+  };
+  const r = await emettreToutes(lignes, emettre, { avant: base.slice(), relire: async () => base });
+  assert.deepEqual([r.creees, r.refusees.map((x) => x.ligne.reservation_id), r.verifie], [1, ["r-b", "r-c"], true], "une ancienne facture du service ne compte pas");
+  const sans = await emettreToutes(lignes, emettre, { relire: async () => { throw new Error("hors ligne"); } });
+  assert.deepEqual([sans.refusees.length, sans.verifie], [3, false]);
+});
+
+test("R468-13 et R468-16 : la vente annulée se dit hors du total, et les boutons se rallument même si la relecture échoue", () => {
+  assert.deepEqual(notesLigne(calculerLigne({ origine: "service", annule: true, vente: 100, factures: [] }))[0], "Cancelled, sale not in the total");
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
+  assert.match(vue, /enCours\.then\(async \(\) => \{[\s\S]*?try \{[\s\S]*?\} finally \{\s*etatEcran\.occupe = false;/);
 });

@@ -25,7 +25,7 @@ function ligneService(l) {
     cellule("pc-ref", l.dossier),
     cellule("pc-service", h("div", null, l.libelle, l.client ? h("span", { class: "rel-client" }, ` (${l.client})`) : null), notes.map((n) => h("div", { class: "rel-pnote" }, n))),
     cellule("pc-factures", l.factures.map((f) => h("div", { class: "rel-pf" }, h("span", null, f.numero), h("span", null, montantEn(f.montant))))),
-    cellule("pc-num", l.vente !== null && l.vente !== undefined && l.origine === "service" ? montantEn(l.vente) : ""),
+    cellule("pc-num", l.vente !== null && l.vente !== undefined && l.origine === "service" ? (l.annule ? h("s", null, montantEn(l.vente)) : montantEn(l.vente)) : ""),
     cellule("pc-num", paiements.map((p) => h("div", null, montantEn(p.montant), p.date ? h("small", null, p.date) : null))),
     cellule("pc-num", l.entree ? h("div", null, montantEn(l.entree), l.commission_recue_le ? h("small", null, dateEn(l.commission_recue_le)) : null) : ""),
     cellule("pc-num", l.origine === "service" && l.part !== null ? montantEn(l.part) : "")

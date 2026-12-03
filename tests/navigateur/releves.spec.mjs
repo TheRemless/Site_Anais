@@ -175,13 +175,19 @@ test("factures : le filtre « Mois » nomme les mois, « Tout créer » passe le
   await gestion.aller("#/fiduciaire");
   const avant = await page.locator(".fid-facture").count();
   await page.getByRole("button", { name: /^Tout créer/ }).click();
-  // La démo porte une commission datée dans le futur : les autres factures se créent et elle est nommée.
-  const refus = /service(s)? non facturé(s)?/;
   await page.getByRole("dialog").getByRole("button", { name: gestion.t("Créer la facture") }).click();
-  const alerte = page.locator("#toasts .erreur");
-  await expect(alerte).toContainText(refus, { timeout: 60_000 });
-  await expect(alerte).toContainText("dans le futur");
+  // La démo porte des commissions datées dans le futur : les autres factures se créent, et chaque refus reste dans une liste, avec sa raison
+  // et un lien vers son service (R468-14).
+  const liste = page.locator(".fid-refus");
+  await expect(liste.locator("li").first()).toBeVisible({ timeout: 60_000 });
+  const refus = await liste.locator("li").count();
+  await expect(liste).toContainText("dans le futur");
+  await expect(liste.locator("li a")).toHaveCount(refus);
   expect(await page.locator(".fid-facture").count()).toBeGreaterThan(avant);
+  await liste.locator("li a").first().click();
+  await expect(page).toHaveURL(/#\/reservation\/[\w-]+$/);
+  await gestion.aller("#/fiduciaire");
+  await expect(page.locator(".fid-refus li")).toHaveCount(refus);
   const mois = await page.locator("#fid-f-mois option").allInnerTexts();
   expect(mois.slice(1).every((m) => /^\p{Lu}\p{L}+ \d{4}$/u.test(m))).toBe(true);
 });
@@ -268,4 +274,74 @@ test("un partenaire apparu pendant la fabrication : aucun fichier, et il est nom
   await gestion.bouton("Un PDF par partenaire").click();
   await expect(page.locator("#toasts .erreur")).toContainText("Nouveau Venu", { timeout: 120_000 });
   expect(sortis).toBe(0);
+});
+
+// R468-12 et R468-13 : aucun montant ne se coupe ni ne sort de sa colonne, même avec un long numéro de facture, et la somme des montants non
+// barrés d'une colonne est son total.
+test("PDF : montants entiers sur une ligne, et chaque colonne s'additionne", async ({ gestion, page }) => {
+  await releves(gestion, page);
+  const r = await page.evaluate(async () => {
+    const { composerPages } = await import("/gestion/js/views/releves-pdf.mjs");
+    const facture = (numero, montant, type = "facture") => ({ numero, type, date: "2026-11-12", montant, devise: "THB" });
+    const ligne = (i, extra) => ({ reservation_id: `r${i}`, origine: "service", dossier: `EX-2026-${1000 + i}`, client: "A.B.", libelle: "Excursion longue avec un libellé qui prend de la place", date_service: "2026-11-10", annule: false, sur_place: false, vente: 8888888.8, net_prevu: 888888.88, net_paye: 888888.88, paye_le: "2026-11-28", commission_recue: null, factures: [], ...extra });
+    const lignes = [
+      ligne(1, { factures: [facture("COM-2026-1234", 100000), facture("MARGE-2026-1234", 22400), facture("ABCDE-2026-12345", -88888.88, "avoir")] }),
+      ligne(2, { annule: true, vente: 99000, net_paye: 300, factures: [facture("COM-2026-123", 100000)] }),
+      ligne(3, { sur_place: true, vente: 152400, net_paye: null, commission_prevue: 888888.88, commission_recue: 888888.88, commission_recue_le: "2026-11-29" }),
+      ligne(4, { vente: 8900.5, net_paye: 4000 }),
+    ];
+    const version = { mois: "2026-11-01", version: 1, contenu: { partenaire: { nom: "Colonnes", adresse: "" }, emetteur: { nom: "Essai" }, devise: "THB", lignes } };
+    const hote = document.createElement("div");
+    hote.className = "hote-releves";
+    document.body.append(hote);
+    const MONTANT = /^-?\d{1,3}(,\d{3})*\.\d{2}$/;
+    const coupes = (feuilles) => {
+      const fautes = [];
+      let vus = 0;
+      for (const f of feuilles) {
+        const marche = document.createTreeWalker(f, NodeFilter.SHOW_TEXT);
+        while (marche.nextNode()) {
+          const n = marche.currentNode;
+          const td = n.parentElement.closest("td");
+          if (!td || !MONTANT.test(n.data.trim())) continue;
+          vus++;
+          const portee = document.createRange();
+          portee.selectNodeContents(n);
+          const rects = portee.getClientRects();
+          const cadre = td.getBoundingClientRect();
+          if (rects.length !== 1 || rects[0].left < cadre.left - 0.5 || rects[0].right > cadre.right + 0.5) fautes.push(n.data);
+        }
+      }
+      return { vus, fautes };
+    };
+    const separe = composerPages(hote, { releves: [{ version }] });
+    const resultatSepare = coupes(separe);
+    const barresSepare = separe.flatMap((f) => [...f.querySelectorAll("td s")].map((x) => x.textContent));
+    hote.replaceChildren();
+    const feuilles = composerPages(hote, { releves: [{ version }], condense: true });
+    const resultat = coupes(feuilles);
+    const nombre = (t) => Math.round(Number(t.replace(/,/g, "")) * 100);
+    // Les montants non barrés d'une cellule, sans les dates ni les numéros de facture.
+    const montants = (td) => {
+      const sortie = [];
+      const marche = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+      while (marche.nextNode()) if (!marche.currentNode.parentElement.closest("s") && MONTANT.test(marche.currentNode.data.trim())) sortie.push(nombre(marche.currentNode.data.trim()));
+      return sortie;
+    };
+    const rangees = feuilles.flatMap((f) => [...f.querySelectorAll(".rel-continu tbody tr:not([class]), .rel-continu tbody tr.rel-grise")]).filter((tr) => tr.children.length === 8);
+    const total = feuilles.flatMap((f) => [...f.querySelectorAll("tr.rel-groupe-total")])[0];
+    // Colonnes des services : factures, vente, net payé, commission, part ; sur la ligne de total, les mêmes à partir de la deuxième cellule.
+    const colonnes = [3, 4, 5, 6, 7].map((c, i) => ({ somme: rangees.flatMap((tr) => montants(tr.children[c])).reduce((a, b) => a + b, 0), total: nombre(total.children[i + 1].textContent) }));
+    const sortie = { separe: resultatSepare, condense: resultat, colonnes, services: rangees.length, barres: feuilles.flatMap((f) => [...f.querySelectorAll("td s")].map((x) => x.textContent)), barresSepare, mention: feuilles.some((f) => f.textContent.includes("Cancelled, sale not in the total")) };
+    hote.remove();
+    return sortie;
+  });
+  expect(r.separe.fautes).toEqual([]);
+  expect(r.condense.fautes).toEqual([]);
+  expect(r.condense.vus).toBeGreaterThan(15);
+  expect(r.services).toBe(4);
+  for (const c of r.colonnes) expect(c.somme).toBe(c.total);
+  expect(r.barres).toEqual(["99,000.00"]);
+  expect(r.barresSepare).toEqual(["99,000.00"]);
+  expect(r.mention).toBe(true);
 });

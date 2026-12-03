@@ -3047,7 +3047,6 @@ export const EN = {
   "{n} facture(s) marquée(s) envoyée(s).": "{n} invoice(s) marked as sent.",
   "Une facture par service, adressée à l'entreprise prestataire, pour la seule part qui revient à l'agence : la commission reçue, ou la marge quand le client a payé chez nous. Jamais ce que le client a payé en tout.": "One invoice per service, addressed to the provider company, for the agency's share only: the commission received, or the margin when the client paid us. Never what the client paid in total.",
   "À préparer": "To prepare",
-  "{n} facture(s) créée(s).": "{n} invoice(s) created.",
   "Tout créer ({n})": "Create all ({n})",
   "Rien à préparer pour le moment": "Nothing to prepare for now",
   "Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés.": "An invoice is prepared once the agency has received money on a service: the provider's commission, or the margin once the client and the provider are paid.",
