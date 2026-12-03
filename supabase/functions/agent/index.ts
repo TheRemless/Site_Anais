@@ -3,7 +3,8 @@
 // lectures et écritures passent par les règles RLS, comme dans l'outil. Seul le journal (compte et coût) s'écrit avec la clé de service.
 //
 // Ce qui part chez Anthropic : les messages de la personne avec leurs pièces jointes (fichiers.js) et ce que les outils rendent (tarifs de vente, horaires, lieux, clients et
-// dossiers de l'entreprise). Jamais un net, une marge ni un nom de prestataire : les outils les retirent (outils.js). Rien n'est écrit dans
+// dossiers de l'entreprise), et, sur demande, la comptabilité et la banque. Les nets, marges, commissions et noms de prestataires ne sont
+// rendus qu'avec le droit correspondant (outils.js) et n'entrent jamais dans une réponse au client. Rien n'est écrit dans
 // les dossiers : les propositions sont des cartes que la personne valide dans l'écran.
 //
 // Espace unifié Secret et Taxi (unifie.js, migration 63) : quand la conversation est rangée chez Secret ou Taxi et que la personne a aussi
@@ -33,6 +34,25 @@
 // le dossier et ce qui manque au voucher. Jamais un prix, un net, une commission ni un prestataire. L'image du voucher se fait dans le
 // navigateur ; l'envoi demande le clic de la personne.
 //
+// Banque (banque-lecture.js, 02.12.2026, décision de Jérémy : « Oui, lecture seule ») : pour qui a « banque.voir » (banque_peut, vérifié avec sa
+// session) dans l'entreprise active, quatre outils de lecture des relevés : banque_mouvements, banque_mouvement, banque_fiches_possibles,
+// banque_nets_sortis. Tout se lit avec `sb`, jamais avec la clé de service : les fonctions de l'écran (banque_mouvements_import,
+// banque_rapprochements_import, banque_nets_sortis, migrations 213 et 217) rendent le montant sans le détail pour une ligne de salaire sans
+// « salaires.voir ». AUCUNE écriture : ni insert, ni update, ni appel de banque_valider, banque_refuser, banque_classer, banque_ignorer,
+// banque_rouvrir (un test lit ce bloc). Le droit de chaque entreprise est relu à chaque appel d'outil. Ce qui part chez Anthropic : la date,
+// le montant, le sens, le statut, le nom de la contrepartie et la description du relevé (numéros de compte, de carte, d'IBAN et de chèque
+// masqués), les parts, leur raison, et pour une fiche le dossier, le client, le partenaire, le service et ses montants de net ou de
+// commission selon les droits. Ces résultats ne repartent pas au message suivant (retirerLecturesBanque).
+//
+// Comptabilité (compta-lecture.js, 03.12.2026) : cinq outils de lecture (ce qu'on nous doit et ce qu'on doit, le point d'un mois, ce qui
+// manque pour le boucler, la fiduciaire, le détail d'un montant) sur TOUTES les entreprises de l'organisation où la personne a le droit,
+// quelle que soit celle de la discussion, ZTP comprise (ENTREPRISES_UNIFIEES ne sert pas ici). Les droits de chaque entreprise sont relus à
+// chaque appel, tout se lit avec `sb` (compta-source.js), rien n'est écrit, et les calculs sont ceux des écrans. Ce qui part chez Anthropic :
+// les montants, dates, références de dossier, noms de clients et de partenaires que l'écran correspondant montre à cette personne, les
+// libellés (numéros masqués), les motifs d'une correction et, du journal, les montants, dates et statuts seulement. Banque et comptabilité
+// ne sont proposées que si la discussion peut être réservée (migration des discussions réservées) et jamais dans une discussion liée à
+// WhatsApp (un message de client y est lu : il ne doit pas pouvoir demander des chiffres).
+//
 // Réponse en flux NDJSON (une ligne JSON par événement) : { t: "conversation" | "etape" | "texte" | "planning" | "vouchers" | "carte" | "fin" | "erreur" }.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -46,6 +66,10 @@ import { lireMemoire, retenirAvec, souvenirsAvec } from "./memoire-lecture.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
 import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
+import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
+import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
+import { creerSourceCompta } from "./compta-source.js";
+import { creerSourceBanque } from "./banque-source.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
 import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAIRE, OSRM_BASE, USER_AGENT, cheminOsrm, cleItineraire, cleZone, corpsItineraire, delaiAvant, lireGeocode, lireItineraire, lireNominatim, lireOsrm, parametresGeocode, parametresNominatim, situerLieu, VALIDITE_JOURS, VALIDITE_GOOGLE_JOURS, GOOGLE_PLACES, GOOGLE_ROUTES, CHAMPS_PLACES, CHAMPS_ROUTES, corpsPlaces, corpsRoutes, lirePlaces, lireRoutes } from "./temps.js";
 import { lireEstimation, parametresEstimation } from "./estimation.js";
@@ -1142,6 +1166,40 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Un contact WhatsApp apporteur (PR D) : sa consigne s'ajoute à chaque échange de la conversation liée.
   // trouver_vouchers proposé ou non : les mêmes droits que l'exécution (outils.js, peutTrouverVouchers).
   const avecVouchers = peutTrouverVouchers({ permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), vouchers });
+  // ---- Banque et comptabilité (banque-lecture.js, compta-lecture.js) : LECTURE SEULE, avec la session de la personne ----------------
+  // Sur toutes les entreprises de l'organisation où la personne a le droit, pas seulement l'entreprise active. Rien n'est écrit : aucun
+  // insert, update ni appel d'une fonction de geste (banque-source.js et compta-source.js, qu'un test lit). Les droits sont relus à chaque
+  // appel d'outil ; une lecture qui échoue donne une panne, jamais un repli.
+  // La discussion doit pouvoir être réservée à qui tient les mêmes droits (colonne droits_requis) : sans elle, aucun de ces outils.
+  // Une discussion liée à WhatsApp n'en a aucun.
+  const orgArgent = ent.data?.organisation_id || null;
+  let banque: Record<string, unknown> | null = null;
+  let compta: Record<string, unknown> | null = null;
+  let droitsStricts: (() => Promise<unknown>) | null = null;
+  let argentLu = false;
+  const lieeWhatsApp = !!(waId || waLiee || waLue || conv!.whatsapp_conversation_id);
+  if (orgArgent && !lieeWhatsApp) {
+    const reservable = await sb.from("agent_conversations").select("droits_requis").eq("entite_id", entiteId).eq("id", conv!.id).maybeSingle();
+    if (!reservable.error) {
+      argentLu = ((reservable.data as { droits_requis?: string[] } | null)?.droits_requis || []).length > 0;
+      const sourceB = creerSourceBanque({ sb, organisation: orgArgent, candidats: paiementsCandidats });
+      droitsStricts = sourceB.droitsStricts;
+      const droitsB = await sourceB.droits().catch(() => ({}));
+      if (Object.values(droitsB as Record<string, string[]>).some((l) => l.includes("banque.voir"))) banque = sourceB;
+      const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB });
+      const acces = await Promise.all([sourceC.entreprises(), sourceC.options()]).then(([entreprises, options]) => aUnAccesCompta(entreprises, options), (err) => {
+        console.error("agent : accès comptable", String((err as Error)?.message || err).slice(0, 200));
+        return false;
+      });
+      if (acces) compta = { ...sourceC, outils: OUTILS_COMPTA, executer: executerCompta, lies: (lignes: unknown[], c: { compta: unknown; aujourdhui: string }) => questionsLiees(lignes, { compta: c.compta, aujourdhui: c.aujourdhui }) };
+    }
+  }
+  // Ce qui a servi à répondre est noté sur la discussion avant que le résultat parte chez Claude (reserver_agent_conversation).
+  const reserver = async (liste: string[]) => {
+    const r = await sb.rpc("reserver_agent_conversation", { p_conversation: conv!.id, p_droits: liste });
+    if (r.error) console.error("agent : réserver la discussion", r.error.message);
+    return !r.error && r.data === true;
+  };
   // Calcul d'itinéraire seulement sur demande (itineraire.js, 22.11.2026) : décidé sur le message de cet échange et les textes déjà gardés de
   // la personne. Le modèle le lit dans le contexte ; l'exécution ne refuse qu'un pickup recalculé (outils.js, executer, bloquerRecalcul).
   // anciens.data va du plus récent au plus ancien : remis dans l'ordre, les deux derniers sont les plus récents.
@@ -1154,7 +1212,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Revue de sécurité de la PR 299 : la conversation WhatsApp liée est passée « Contact personnel » depuis : l'échange joint plus tôt
   // (bloc <conversation>) est retiré, comme les lectures de la boîte (retirerConversationsJointes).
   const gardesBruts = completerOrphelins(historique(debutValide([...(anciens.data || [])].reverse())));
-  const gardes = waLue && waLue.reponses === "jamais" ? retirerConversationsJointes(gardesBruts) : gardesBruts;
+  // Banque (banque-lecture.js) : ce que l'Assistant a lu des relevés lors d'un message précédent ne repart pas, il relit avec l'outil.
+  const gardes = retirerLecturesBanque(waLue && waLue.reponses === "jamais" ? retirerConversationsJointes(gardesBruts) : gardesBruts);
   // La réflexion des tours terminés ne repart pas (prompt.js, sansReflexionPassee) : sinon la réécriture ci-dessus casse sa signature (400).
   const messages = sansReflexionPassee(historiquePourClaude(retirerLecturesWhatsApp(gardes), donnees));
   // Les corrections de l'équipe dans cette entreprise, d'avant l'ouverture de la conversation (le bloc reste le même d'un message à l'autre,
@@ -1176,7 +1235,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const memoireOn = memoireAllumee(reglages);
   const memoireLue = memoireOn ? await lireMemoire(sb, { entites: [entiteId], nets: lusNets }) : { habitudes: [], parClient: new Map(), erreur: false };
   const memoire = blocMemoireEntreprise(memoireLue.habitudes.filter((l) => l.entite_id === entiteId), { qui: ra.responsable || "l'équipe" });
-  const systemeBase = consignes({ entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
+  const systemeBase = consignes({ banque: !!banque, compta: !!compta, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
   const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut(reglages) });
   const lignesAppris = lus.lignes;
   // Chez Secret et Taxi, les réponses corrigées perdent leur signature avant de servir d'exemple (prompt.js, blocApprentissages).
@@ -1193,7 +1252,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const lieuxMaps = lieuxMapsPourCtx();
   const maps = message ? await lieuxMaps(message) : { texte: message, lieux: [] };
   message = maps.texte;
-  const memo = memoDepuis([...messages, { role: "user", content: message ? [{ type: "text", text: message }] : [] }], { signer: signe(reglages), prestataires, entreprise: ent.data?.nom || "", entreprises: unifie ? unifie.entites.filter((e) => e.id !== entiteId).map((e) => e.nom) : [], prenoms: [...new Set([ra.responsable, ...prenomsDe([reglages, reglagesAutre]), ...prenomsOrg, ...prenomsReprise].filter(Boolean))], conversationInterne: CONTACTS_INTERNES.includes(typeLu), conversationClient: clientPourPrixDeNani(waLue, slugsDossier), clientProbable: !clientConfirme(waLue) && clientProbable(waLue, slugsDossier), conversationLiee: waLue ? waLue.id : null, textesPage });
+  const memo = memoDepuis([...messages, { role: "user", content: message ? [{ type: "text", text: message }] : [] }], { argentLu, signer: signe(reglages), prestataires, entreprise: ent.data?.nom || "", entreprises: unifie ? unifie.entites.filter((e) => e.id !== entiteId).map((e) => e.nom) : [], prenoms: [...new Set([ra.responsable, ...prenomsDe([reglages, reglagesAutre]), ...prenomsOrg, ...prenomsReprise].filter(Boolean))], conversationInterne: CONTACTS_INTERNES.includes(typeLu), conversationClient: clientPourPrixDeNani(waLue, slugsDossier), clientProbable: !clientConfirme(waLue) && clientProbable(waLue, slugsDossier), conversationLiee: waLue ? waLue.id : null, textesPage });
   // Relecture n° 2 de la PR 366 : « reprend la conversation de Nani » et les tournures qui citent ces prénoms bloquent la réponse au client.
   (memo as Record<string, unknown>).reprise = prenomsReprise.length ? [...new Set([...prenomsReprise, ra.responsable, ...prenomsDe([reglages, reglagesAutre]), ...prenomsOrg].filter(Boolean))] : [];
   if (prestatairesVersApporteur) (memo as Record<string, unknown>).prestatairesApporteur = prestatairesVersApporteur;
@@ -1245,7 +1304,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle. AS-01 : hors
   // organisation éditrice, les consignes (prompt.js, lot L5) parlent encore des demandes d'amélioration : une ligne dit qu'il n'y en a pas.
   const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? "" : SANS_AMELIORATION);
-  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
+  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
 
   const debut = Date.now();
@@ -1286,6 +1345,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // `envoi` : l'identifiant d'envoi du message de la personne (migration 141, unique par conversation) ; sans la colonne, gardé sans lui.
   const garder = async (role: "user" | "assistant", contenu: unknown, pourClaude: unknown = contenu, envoi: string | null = null) => {
     messages.push({ role, content: pourClaude });
+    // Banque (banque-lecture.js) : la base ne garde pas le résultat brut d'un outil de la Banque (le fil se relit par l'équipe, sans purge).
+    if (role === "user") contenu = contenuSansLecturesBanque(contenu, messages);
     let { error } = await sb.from("agent_messages").insert({ conversation_id: conv!.id, role, contenu, ...(envoi ? { envoi_id: envoi } : {}) });
     if (error && envoi && /envoi_id/.test(error.message || "") && /column|schema cache/i.test(error.message || "")) ({ error } = await sb.from("agent_messages").insert({ conversation_id: conv!.id, role, contenu }));
     if (error) throw new Error(`message non enregistré : ${error.message}`);

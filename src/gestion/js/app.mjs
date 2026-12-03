@@ -688,7 +688,7 @@ async function afficherVoucherSeul() {
   }
   // Deux écrans possibles : le voucher, et les factures pour la fiduciaire avec le droit « fiduciaire.preparer ».
   // Une adresse d'un autre écran (lien, favori) ramène au voucher sans rien ouvrir d'autre.
-  const factures = location.hash === "#/fiduciaire" && peut("fiduciaire.preparer") && reglagesFid(etat.db.reglages).actif;
+  const factures = location.hash.split("?")[0] === "#/fiduciaire" && peut("fiduciaire.preparer") && reglagesFid(etat.db.reglages).actif;
   if (!factures && location.hash && location.hash !== "#/") history.replaceState(null, "", "#/");
   for (const a of racine.querySelectorAll(".onglets-simple a")) a.setAttribute("aria-current", (a.dataset.ecran === "fiduciaire") === factures ? "page" : "false");
   const moi = ++rendu;

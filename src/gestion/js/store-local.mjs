@@ -66,6 +66,11 @@ import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "
 import { comptaRepondreLocal, partDisparue } from "./compta-local.mjs";
 import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
 import { banqueDemo } from "./banque-demo.mjs";
+import { contenuSansLecturesBanque, droitsAReserver } from "./agent-banque-lecture.mjs";
+// Les outils d'argent de la démonstration, importés avec elle : un import à la demande de plus découpait le code du démarrage en morceaux
+// (budget « fichiers annoncés »). Ce fichier n'est chargé qu'en mode démonstration.
+import { questionBanque, sourceBanqueDemo, repondreBanqueDemo } from "./agent-banque-demo.mjs";
+import { questionCompta, sourceComptaDemo, repondreComptaDemo } from "./agent-compta-demo.mjs";
 import { questionsDemo } from "./demo-questions.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
@@ -623,10 +628,43 @@ export function creer() {
     const c = data.agent_cartes.find((x) => x.id === id);
     return c && data.agent_conversations.some((v) => v.id === c.conversation_id && convAgentVisible(v)) ? c : null;
   };
+  // Les outils d'argent de la démonstration : la comptabilité d'abord, la Banque pour un mouvement précis.
+  async function argentDemo(store, entiteId, texte, perms) {
+    const ajd = aujourdhui();
+    const optionBanque = optionDemo("banque");
+    const permissions = (id) => permissionsDans(contexte(), id);
+    const banqueDans = (id) => optionBanque && permissions(id).includes("banque.voir");
+    // Une question sur un virement ou un mouvement précis est de la Banque ; le reste, de la comptabilité.
+    const precise = /\bentr[ée]e de \d|\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|transfer|transaction)\b|net[s]? (?:sorti|pay[ée] alors|non pay)/i.test(texte);
+    if (!precise && questionCompta(texte, ajd)) {
+      const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
+      if (source) {
+        const lue = await repondreComptaDemo(texte, source, ajd);
+        return lue && { ...lue, droits: await droitsDemo(lue.appel.name) };
+      }
+    }
+    if (!questionBanque(texte)) return null;
+    const source = data.entites.some((x) => x.organisation_id === monOrg() && banqueDans(x.id)) ? sourceBanqueDemo({ data, organisation: monOrg(), permissions, optionPrise: optionBanque, mois: (c, p) => store.banqueMois(c, p) }) : null;
+    const lue = source ? await repondreBanqueDemo(texte, source, ajd, perms.includes("banque.voir") ? perms : [...perms, "banque.voir"]) : null;
+    if (!lue) return null;
+    return { ...lue, droits: await droitsDemo(lue.appel.name) };
+  }
+  // La réservation de la discussion, par outil, comme la fonction (banque-lecture.js, droitsAReserver).
+  async function droitsDemo(nom) {
+    return droitsAReserver(nom, data.entites.filter((x) => x.organisation_id === monOrg()).map((x) => ({ id: x.id, permissions: permissionsDans(contexte(), x.id), voit_tout: voitTout(contexte(), x.id) })));
+  }
   const convAgentVisible = (c) => {
     if (!c) return false;
     const p = permissionsDans(contexte(), c.entite_id);
-    return p.includes("dossiers.ecrire") && (c.user_id === utilisateur.user_id || voitEquipe(p, voitTout(contexte(), c.entite_id)));
+    // Discussions réservées (comme la migration 262) : qui parle d'argent ne se relit que par qui tient les mêmes droits. « portee » : la
+    // propriétaire de la discussion, ou qui voit toute l'entreprise.
+    const tenus = (c.droits_requis || []).every((d) => {
+      const [e, code] = d.split(":");
+      if (code === "voit_tout") return voitTout(contexte(), e);
+      if (code === "portee") return voitTout(contexte(), e) || c.user_id === utilisateur.user_id;
+      return permissionsDans(contexte(), e).includes(code);
+    });
+    return tenus && p.includes("dossiers.ecrire") && (c.user_id === utilisateur.user_id || voitEquipe(p, voitTout(contexte(), c.entite_id)));
   };
   // La carte mixte de la démonstration : seulement quand la personne travaille dans les deux entreprises (comme modeUnifie) et que la demande
   // cite une excursion en bateau et un transfert.
@@ -1985,6 +2023,25 @@ export function creer() {
         sauve();
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
         return { ok: true };
+      }
+      // Argent (Banque et comptabilité), en lecture seule : les vrais outils sur les données de la démo, avec ses droits. Rien ne s'écrit que
+      // la réservation de la discussion ; le résultat brut n'est pas gardé. Jamais dans une discussion liée à WhatsApp, comme la fonction.
+      if (!wc && !conv.whatsapp_conversation_id) {
+        const lue = await argentDemo(this, e, texte, perms);
+        if (lue) {
+          surEvenement({ t: "etape", outil: lue.appel.name });
+          await new Promise((ok) => setTimeout(ok, 400));
+          conv.droits_requis = [...new Set([...(conv.droits_requis || []), ...lue.droits])].sort();
+          message("assistant", [lue.appel]);
+          message("user", contenuSansLecturesBanque([{ type: "tool_result", tool_use_id: lue.appel.id, content: JSON.stringify(lue.resultat), ...(lue.resultat.erreur ? { is_error: true } : {}) }], [{ role: "assistant", content: [lue.appel] }]));
+          surEvenement({ t: "texte", delta: lue.phrase });
+          message("assistant", [{ type: "text", text: lue.phrase }]);
+          conv.apercu = lue.phrase.replace(/[*]|#\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 200);
+          conv.maj_le = maintenant();
+          sauve();
+          surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+          return { ok: true };
+        }
       }
       // L'Assistant donne les vouchers (21.11.2026) : le vrai outil (agent-vouchers.mjs) sur les données de la démo, avec ses droits ; les
       // cartes se refont dans l'écran depuis le résultat gardé dans le fil, comme avec la fonction.

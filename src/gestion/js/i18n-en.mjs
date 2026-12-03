@@ -4108,6 +4108,10 @@ export const EN = {
   "Je regarde ce qui attend dans WhatsApp": "Checking what is waiting in WhatsApp",
   // L'Assistant donne les vouchers (21.11.2026)
   "Je cherche les vouchers": "Looking for the vouchers",
+  "Je lis le relevé de la Banque": "Reading the bank statement",
+  "Je regarde ce mouvement de la Banque": "Looking at this bank movement",
+  "Je cherche les fiches que ce montant pourrait régler": "Looking for the records this amount could settle",
+  "Je compare les nets sortis en banque": "Comparing the nets paid out at the bank",
   "Un service de ce résultat n'est pas chargé sur cet appareil : rechargez la page pour voir son voucher.": "A service in this result isn't loaded on this device: reload the page to see its voucher.",
   "voir le message": "see the message",
   "voir le message ({nom})": "see the message ({nom})",
@@ -4159,7 +4163,7 @@ export const EN = {
   "Je regarde les horaires": "Checking the timetables",
   "Je situe les hôtels": "Locating the hotels",
   "L'assistant a pris trop de temps : demandez-lui de continuer.": "The assistant took too long: ask it to continue.",
-  "L'assistant lit le catalogue (prix de vente seulement), les horaires, les clients et les dossiers de l'entreprise. Jamais un net, une marge ni un nom de prestataire. Chaque proposition attend votre clic.": "The assistant reads the company's price list (selling prices only), timetables, clients and files. Never a net price, a margin or a supplier name. Every proposal waits for your click.",
+  "L'assistant lit le catalogue, les horaires, les clients, les dossiers et, sur demande, la comptabilité. Chacun n'obtient que ce que ses droits lui montrent : les nets, les marges, les commissions, la banque et les noms de partenaires seulement avec le droit correspondant. Ces chiffres ne vont jamais dans une réponse au client. Chaque proposition attend votre clic.": "The assistant reads the price list, timetables, clients, files and, on request, the accounts. Each person only gets what their rights show them: net prices, margins, commissions, bank and partner names only with the matching right. Those figures never go into a reply to the client. Every proposal waits for your click.",
   "L'assistant n'est pas allumé pour cette entreprise.": "The assistant is not switched on for this company.",
   "L'assistant réfléchit": "The assistant is thinking",
   "L'onglet Assistant est éteint pour cette entreprise (Réglages).": "The Assistant tab is switched off for this company (Settings).",
@@ -4785,6 +4789,7 @@ import { EN_QUOTA } from "./i18n-en-quota.mjs"; for (const [k, v] of Object.entr
 import { EN_BANQUE } from "./i18n-en-banque.mjs"; for (const [k, v] of Object.entries(EN_BANQUE)) if (!(k in EN)) EN[k] = v; // module Banque (migrations 200 à 206)
 import { EN_COMPTABILITE } from "./i18n-en-comptabilite.mjs"; for (const [k, v] of Object.entries(EN_COMPTABILITE)) if (!(k in EN)) EN[k] = v; // écran Comptabilité
 import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.entries(EN_RELEVES)) if (!(k in EN)) EN[k] = v; // relevés par partenaire (migration 207)
+import { EN_COMPTA } from "./i18n-en-compta.mjs"; for (const [k, v] of Object.entries(EN_COMPTA)) if (!(k in EN)) EN[k] = v; // Assistant comptable (03.12.2026)
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)

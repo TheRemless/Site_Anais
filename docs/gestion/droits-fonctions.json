@@ -16,10 +16,16 @@
   "agent_carte_envoyee(uuid)": [
    "authenticated"
   ],
+  "agent_conversations_fermees()": [
+   "authenticated"
+  ],
   "agent_ma_conversation(uuid)": [
    "authenticated"
   ],
   "agent_membre_de(uuid,uuid)": [
+   "authenticated"
+  ],
+  "agent_mes_droits(uuid,boolean)": [
    "authenticated"
   ],
   "agent_voit_equipe(uuid)": [
@@ -557,6 +563,12 @@
    "authenticated",
    "service_role"
   ],
+  "purger_agent_conversations(integer)": [
+   "authenticated"
+  ],
+  "purger_agent_fichiers(integer)": [
+   "authenticated"
+  ],
   "purger_agent_memoire_journal()": [],
   "purger_assistant_journal()": [
    "anon",
@@ -649,6 +661,9 @@
   ],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
+  "reserver_agent_conversation(uuid,text[])": [
+   "authenticated"
+  ],
   "restaurer_document(uuid)": [
    "authenticated"
   ],

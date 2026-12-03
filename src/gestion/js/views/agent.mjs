@@ -6,7 +6,9 @@
 // Téléphone d'abord : la liste, puis le fil en plein écran avec la zone de saisie en bas. Ordinateur : la liste à gauche, le fil à droite.
 import { etat, reglages, peut, naviguer, exemple, nomPartenaire, modeTaxi, estAdmin, enregistrerReglages, modifier, entitesAccessibles, changerEntite, confirmationPermise, permissionsDe, reglagesDe, voitToutDans } from "../etat.mjs";
 import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "../ui.mjs";
-import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
+import { tr, N_, pluriel, langueActive, moisLong } from "../i18n.mjs";
+import { morceauxLiens, adresseEcran } from "../agent-liens.mjs";
+import { estOutilArgent, suggestionsArgent } from "../agent-argent-ecran.mjs";
 import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier } from "../agent-calc.mjs";
 import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
 // Le même découpage que la recherche de WhatsApp : chaque mot qui commence par un mot cherché est marqué (AS-06).
@@ -200,6 +202,11 @@ const ETAPES = {
   planifier_course: N_("Je calcule les horaires de la course"),
   chercher_clients: N_("Je cherche le client"),
   lire_dossier: N_("Je lis le dossier"),
+  compta_dus: N_("Je regarde ce qui reste dû"),
+  compta_mois: N_("Je fais le point du mois"),
+  compta_a_boucler: N_("Je cherche ce qui manque"),
+  compta_fiduciaire: N_("Je regarde la fiduciaire"),
+  compta_detail: N_("Je reprends le calcul"),
   proposer_dossier: N_("Je prépare le dossier"),
   proposer_reservation: N_("Je prépare le service"),
   proposer_modification: N_("Je prépare la modification"),
@@ -215,6 +222,10 @@ const ETAPES = {
   lire_conversation: N_("Je lis la conversation WhatsApp"),
   a_faire_whatsapp: N_("Je regarde ce qui attend dans WhatsApp"),
   trouver_vouchers: N_("Je cherche les vouchers"),
+  banque_mouvements: N_("Je lis le relevé de la Banque"),
+  banque_mouvement: N_("Je regarde ce mouvement de la Banque"),
+  banque_fiches_possibles: N_("Je cherche les fiches que ce montant pourrait régler"),
+  banque_nets_sortis: N_("Je compare les nets sortis en banque"),
   retenir: N_("Je le note pour les prochaines fois"),
 };
 
@@ -845,7 +856,17 @@ export async function vueAgent(idOuvert = "") {
       tr("Retrouve le dossier de ce client et propose de décaler son pickup."),
     ];
     // D10 : la phrase d'explication en clair la première fois, ensuite en infobulle (même règle que l'écran WhatsApp).
-    return h("div", { class: "agent-vide" }, explication("agent-vide", tr("Une conversation par client. Écrivez la demande comme à une collègue, ou collez le message du client."), { balise: "p", classe: "" }), h("ul", { class: "agent-suggestions" }, s.map((x) => h("li", null, h("button", { class: "secondaire", type: "button", onclick: () => ((champ.value = x), ajuster(), champ.focus()) }, x)))));
+    // L'espace avant « ? » ne se coupe pas : un point d'interrogation seul sur sa ligne se lit mal.
+    const liste = (x) => h("ul", { class: "agent-suggestions" }, x.map((q) => h("li", null, h("button", { class: "secondaire", type: "button", onclick: () => ((champ.value = q), ajuster(), champ.focus()) }, q.replace(/ \?$/, "\u00a0?")))));
+    // Pour qui a les droits quelque part dans l'agence : les questions d'argent, avec le vrai mois.
+    const argent = suggestionsArgent({ aujourdhui: aujourdhui(), entreprises: entitesAccessibles().map((e) => ({ permissions: permissionsDe(e.id), reglages: reglagesDe(e.id) })) });
+    return h(
+      "div",
+      { class: "agent-vide" },
+      argent.length ? [h("p", { class: "agent-vide-titre" }, tr("Argent et comptabilité, toutes les entreprises")), liste(argent)] : null,
+      h("div", { class: "agent-vide-rang" }, argent.length ? h("p", { class: "agent-vide-titre" }, tr("Clients et courses")) : null, explication("agent-vide", tr("Une conversation par client. Écrivez la demande comme à une collègue, ou collez le message du client."), { balise: "p", classe: "" })),
+      liste(s)
+    );
   }
 
   // Les questions rapides sur la conversation WhatsApp (PR B) : un tap envoie la question. Dans une conversation déjà liée, une nouvelle
@@ -893,7 +914,8 @@ export async function vueAgent(idOuvert = "") {
     const p = placementEnAttente;
     placementEnAttente = null;
     if (!zoneFil.isConnected) return;
-    if (p && p.lecture) (suiviFil().observer(), suiviFil().garder(p.lecture));
+    if (p && p.accueil) enHaut();
+    else if (p && p.lecture) (suiviFil().observer(), suiviFil().garder(p.lecture));
     else descendre({ forcer: true });
   };
   // Ce qui, en plus de la base, change l'aspect d'un élément : une carte (sa validation en cours, son motif, le devis, le suivi d'une
@@ -939,7 +961,10 @@ export async function vueAgent(idOuvert = "") {
     majToutValider();
     placerEnfants(colonneFil, [enTete(), zoneFil, barreTout, formulaire]);
     majEtape();
-    if (horsPage) return void (placementEnAttente = lisaitPlusHaut ? { lecture: lisaitPlusHaut } : null);
+    // Une conversation vide se lit depuis le haut : les premières questions proposées, pas les dernières.
+    const accueil = !items.length && !questionWa && !vivant;
+    if (horsPage) return void (placementEnAttente = lisaitPlusHaut ? { lecture: lisaitPlusHaut } : accueil ? { accueil } : null);
+    if (accueil) return enHaut();
     if (!lisaitPlusHaut) return descendre({ forcer: true });
     suiviFil().observer();
     suiviFil().garder(lisaitPlusHaut, { annoncer: !boutonNouveaux.hidden });
@@ -978,6 +1003,11 @@ export async function vueAgent(idOuvert = "") {
       suiviAgent = { zone: zoneFil, ctrl: suivreFil(zoneFil, { bouton: boutonNouveaux }) };
     }
     return suiviAgent.ctrl;
+  };
+  const enHaut = () => {
+    if (suiviAgent) suiviAgent.ctrl.arreter();
+    zoneFil.scrollTop = 0;
+    if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
   };
   const descendre = ({ forcer = false } = {}) => {
     // Le bouton reste le dernier élément du fil (collé en bas de la zone sur bureau).
@@ -1226,7 +1256,11 @@ export async function vueAgent(idOuvert = "") {
   // Le contenu d'une bulle de l'assistant : le texte, puis « Pas bien ». Aussi posé sur la bulle du flux à la fin de son tour (fermerBulle) :
   // la bulle reçue en flux devient la bulle gardée, sans être recréée.
   // Sous chaque réponse (AS-05, AS-12) : « Copier » et le pouce « Pas bien », deux icônes sur une rangée.
-  const contenuAgent = (texte) => [...paragraphes(texte), h("div", { class: "agent-gestes" }, boutonCopier(texte), boutonPasBien({ entiteId: entiteDuFil(), reponse: texte, contexte: "réponse de l'Assistant à l'équipe", masques: nomsDuFil, prix: prixConnus, sansMontants: true }))].filter(Boolean);
+  // Une discussion qui parle d'argent n'est lisible que par qui en a les droits : aucun extrait n'en part dans les apprentissages
+  // (relus par d'autres), donc pas de « Pas bien » sur ses réponses.
+  const parleArgent = () => !!(vivant && vivant.envoi && (vivant.envoi.evenements || []).some((ev) => ev.t === "etape" && estOutilArgent(ev.outil))) || (fil.messages || []).some((m) => m.role === "assistant" && Array.isArray(m.contenu) && m.contenu.some((b) => b.type === "tool_use" && estOutilArgent(b.name)));
+  const gestesReponse = (texte) => (parleArgent() ? h("div", { class: "agent-gestes" }, boutonCopier(texte)) : h("div", { class: "agent-gestes" }, boutonCopier(texte), boutonPasBien({ entiteId: entiteDuFil(), reponse: texte, contexte: "réponse de l'Assistant à l'équipe", masques: nomsDuFil, prix: prixConnus, sansMontants: true })));
+  const contenuAgent = (texte) => [...paragraphes(texte), gestesReponse(texte)].filter(Boolean);
   // « écrit par Jérémy » (migration 133) : sous un message tapé par quelqu'un d'autre que la propriétaire de la conversation, discret.
   function mentionAuteur(auteurId) {
     const a = auteurAffiche(auteurId, conv, optsEquipe);
@@ -1242,7 +1276,17 @@ export async function vueAgent(idOuvert = "") {
   };
   // Le gras Markdown (« **…** ») devient un <strong> ; le texte reste du texte (morceauxGras, jamais de HTML).
   const avecGras = (t) => morceauxGras(t).map((g) => (g.gras ? h("strong", null, g.texte) : g.texte));
-  const avecCitations = (l) => morceauxCitations(l).flatMap((m) => (m.lien ? [h("a", { class: "agent-citation", href: m.lien }, libelleCitation(m))] : avecGras(m.texte)));
+  // Les liens vers les écrans de la comptabilité (agent-liens.mjs, liste blanche) : le mot du lien est celui d'ici, jamais celui du modèle,
+  // et l'entreprise est dite quand ce n'est pas celle de l'écran. Toucher le lien passe dans cette entreprise (« ?entite= »).
+  const LIBELLES_ECRAN = { banque: N_("Banque, {mois}"), releves: N_("Relevés, {mois}"), fiduciaire: N_("Fiduciaire"), dossier: N_("Ouvrir le dossier"), encaisser: N_("À encaisser"), du: N_("Dû aux partenaires"), analyses: N_("Statistiques") };
+  const libelleEcran = (m) => {
+    const dossier = m.dossier ? (etat.brut.dossiers || []).find((d) => d.id === m.dossier) : null;
+    const nom = dossier && dossier.ref ? tr("Dossier {ref}", { ref: dossier.ref }) : tr(LIBELLES_ECRAN[m.ecran], m.mois ? { mois: `${moisLong(`${m.mois}-01`)} ${m.mois.slice(0, 4)}` } : {});
+    const e = entitesAccessibles().find((x) => x.id === m.entite);
+    return e && entitesAccessibles().length > 1 ? `${nom} · ${e.nom}` : nom;
+  };
+  const avecLiens = (t) => morceauxLiens(t, (id) => entitesAccessibles().some((e) => e.id === id)).flatMap((m) => (m.lien ? [h("a", { class: "agent-citation agent-lien-ecran", href: adresseEcran(m.lien) }, libelleEcran(m))] : avecGras(m.texte)));
+  const avecCitations = (l) => morceauxCitations(l).flatMap((m) => (m.lien ? [h("a", { class: "agent-citation", href: m.lien }, libelleCitation(m))] : avecLiens(m.texte)));
   const paragraphes = (t) => String(t).split(/\n{2,}/).map((p) => h("p", null, ...p.split("\n").flatMap((l, i) => (i ? [h("br"), ...avecCitations(l)] : avecCitations(l)))));
   function bulleWhatsApp(echange, { nom = nomWaLiee() || (conv ? titreDe(conv) : "") } = {}) {
     const n = echange.messages.length;

@@ -154,7 +154,9 @@ export function etapesCompte({ compte, d, mois, ajd }) {
   // « Mois complet » en alerte : le fichier a été demandé avant la fin du mois, il peut manquer des lignes.
   const partiel = importPartiel(imp);
   const pret = !!imp && !partiel;
-  const etapes = [{ cle: "import", compte, etat: pret ? "fait" : fini ? "a_faire" : "attente", n: pret ? 0 : 1, montants: [], partiel, importe: !!imp }];
+  // Rempli par push : le tableau garde le type de toutes les étapes (types Deno de la fonction qui embarque ce calcul).
+  const etapes = [];
+  etapes.push({ cle: "import", compte, etat: pret ? "fait" : fini ? "a_faire" : "attente", n: pret ? 0 : 1, montants: [], partiel, importe: !!imp });
   if (imp) {
     const s = compteParStatut(d.mouvements);
     const n = s.propose + s.a_expliquer;
