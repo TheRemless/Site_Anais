@@ -2,6 +2,7 @@
 // données du navigateur. Les règles qui comptent sont reprises (droits, option, somme des parts, catégorie connue, relevé gardé) ; l'IA
 // n'est pas appelée : « Rapprocher avec l'IA » range les propositions de départ de la démo. Un fichier importé en démo est remplacé par le
 // relevé inventé du mois choisi (banque-demo.mjs), lu et contrôlé par le vrai code (banque-releve.mjs).
+import { partDisparue } from "./compta-local.mjs";
 import { tr } from "./i18n.mjs";
 import { lireReleve, controlerReleve, empreinteMouvement, bloquants, masquerCompte, resumeReleve, moisPrecedent } from "./banque-releve.mjs";
 import { grilleDemo } from "./banque-demo.mjs";
@@ -234,6 +235,35 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       recalculer(m.id);
       return lot;
     },
+    // Comme banque_redecouper (migration 261) : ce qui est libre d'abord, puis les parts sans fiche que la personne a vues ; les vraies parts ne bougent pas.
+    banque_redecouper({ p_mouvement, p_vu, p_parts }) {
+      const change = () => new Error("compta_change");
+      const m = d().banque_mouvements.find((x) => x.id === p_mouvement);
+      if (!m) throw new Error(tr("Mouvement introuvable"));
+      exiger(m.entite_id, "banque.rapprocher");
+      exigerLigne(m.id);
+      const siennes = d().banque_rapprochements.filter((r) => r.mouvement_id === m.id && r.statut === "valide");
+      if (m.statut === "ignore" || (d().banque_imports.find((i) => i.id === m.import_id) || {}).statut !== "garde" || siennes.length !== p_vu.length) throw change();
+      const prises = p_vu.map((v) => {
+        const r = siennes.find((x) => x.id === v.id);
+        if (!r || c2(r.montant) !== c2(v.montant)) throw change();
+        const pris = c2(v.prendre);
+        if (pris && !((["autre", "rembourse_recu", "erreur"].includes(r.cible) && !r.cible_id) || partDisparue(d(), r))) throw new Error(tr("Cette part explique déjà une fiche : elle ne se redécoupe pas"));
+        return [r, pris];
+      });
+      const besoin = p_parts.reduce((t, p) => t + c2(p.montant), 0);
+      const libre = Math.abs(c2(m.montant)) - siennes.reduce((t, r) => t + c2(r.montant), 0);
+      if (prises.reduce((t, [, p]) => t + p, 0) !== Math.max(0, besoin - libre)) throw change();
+      for (const [r, pris] of prises) if (pris) pris === c2(r.montant) ? (r.statut = "refuse") : (r.montant = (c2(r.montant) - pris) / 100);
+      const lot = uid();
+      for (const p of p_parts) {
+        const r = { id: uid(), organisation_id: m.organisation_id, entite_id: m.entite_id, mouvement_id: m.id, lot, cible: p.cible, cible_id: p.cible_id, montant: Number(p.montant), categorie: "", libelle: "", apprendre: {}, origine: "personne", statut: "propose", propose_le: maintenant() };
+        d().banque_rapprochements.push(r);
+        validerLigne(r);
+      }
+      recalculer(m.id);
+      return lot;
+    },
     banque_ignorer({ p_mouvement, p_note }) {
       const m = d().banque_mouvements.find((x) => x.id === p_mouvement);
       exiger(m.entite_id, "banque.rapprocher");
@@ -318,6 +348,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
   });
 
   return {
+    redecouper: RPC.banque_redecouper,
     async banqueComptes() {
       return structuredClone(d().banque_comptes.filter((c) => peut(c.entite_id, "banque.voir")));
     },

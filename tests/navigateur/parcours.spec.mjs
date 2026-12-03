@@ -175,7 +175,7 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/du");
       // Chaque ligne qui a un reste ouvre ses services, tous cochés, puis la fenêtre de paiement.
-      const aPayer = page.locator("main button.principal.petit:visible");
+      const aPayer = page.locator(".du-ensemble button.principal:visible"); // dans la Comptabilité, un paiement par partenaire
       const avant = await aPayer.count();
       await aPayer.first().click();
       await gestion.dialogue().locator("button.principal").click();
@@ -185,6 +185,8 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(aPayer).toHaveCount(avant - 1);
       // Le paiement se retrouve par sa référence, comme pour lire un relevé bancaire.
+      // Repliée dans la Comptabilité : seul ce qui reste à payer est ouvert (RC-B15).
+      await page.locator("details.du-paiements > summary").click();
       await page.getByLabel(gestion.t("Rechercher un paiement"), { exact: true }).fill("VIREMENT ESSAI 42");
       await expect(page.locator(".du-faits")).toContainText("VIREMENT ESSAI 42");
     });

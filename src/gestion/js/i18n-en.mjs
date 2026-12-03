@@ -2504,8 +2504,6 @@ export const EN = {
   "dossier à régler": "file to settle",
   "dossiers à régler": "files to settle",
   "Commissions": "Commissions",
-  "partenaire à rapprocher": "partner to reconcile",
-  "partenaires à rapprocher": "partners to reconcile",
   "Rien à encaisser": "Nothing to collect",
   "Les clients ont tout payé et aucune commission n'est en attente.": "Clients have paid everything and no commission is pending.",
   "Les clients doivent": "Clients owe",
@@ -3050,9 +3048,7 @@ export const EN = {
   "Pas encore envoyée": "Not sent yet",
   "Choisissez au moins une facture.": "Choose at least one invoice.",
   "Marquer envoyée à la fiduciaire": "Mark as sent to the accountant",
-  "{n} facture(s) choisie(s)": "{n} invoice(s) chosen",
   "Date d'envoi": "Date sent",
-  "{n} facture(s) marquée(s) envoyée(s).": "{n} invoice(s) marked as sent.",
   "Une facture par service, adressée à l'entreprise prestataire, pour la seule part qui revient à l'agence : la commission reçue, ou la marge quand le client a payé chez nous. Jamais ce que le client a payé en tout.": "One invoice per service, addressed to the provider company, for the agency's share only: the commission received, or the margin when the client paid us. Never what the client paid in total.",
   "À préparer": "To prepare",
   "Tout créer ({n})": "Create all ({n})",
@@ -4787,6 +4783,7 @@ import { EN_SALAIRES } from "./i18n-en-salaires.mjs"; for (const [k, v] of Objec
 import { EN_DOCUMENTS } from "./i18n-en-documents.mjs"; for (const [k, v] of Object.entries(EN_DOCUMENTS)) if (!(k in EN)) EN[k] = v; // documents sans Zwald (lot L7)
 import { EN_QUOTA } from "./i18n-en-quota.mjs"; for (const [k, v] of Object.entries(EN_QUOTA)) if (!(k in EN)) EN[k] = v; // quota IA par organisation (lot L9)
 import { EN_BANQUE } from "./i18n-en-banque.mjs"; for (const [k, v] of Object.entries(EN_BANQUE)) if (!(k in EN)) EN[k] = v; // module Banque (migrations 200 à 206)
+import { EN_COMPTABILITE } from "./i18n-en-comptabilite.mjs"; for (const [k, v] of Object.entries(EN_COMPTABILITE)) if (!(k in EN)) EN[k] = v; // écran Comptabilité
 import { EN_RELEVES } from "./i18n-en-releves.mjs"; for (const [k, v] of Object.entries(EN_RELEVES)) if (!(k in EN)) EN[k] = v; // relevés par partenaire (migration 207)
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)

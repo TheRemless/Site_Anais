@@ -38,16 +38,19 @@ const db = await nouvelleBase();
 // Ordre de la production : 236, 222, 255. La 255 (une sortie en banque attend) s'insère dans la fonction de la 222 et se joue donc après elle.
 const M222 = "migration-222-fiduciaire-commission-partielle.sql";
 const M255 = "migration-255-nets-suivi-banque.sql";
-const AVANT_222 = migrations.filter((f) => f !== M222 && f !== M255);
+// La 261 (réponses de la comptabilité) demande la 255 : elle se joue après elle.
+const M261 = "migration-261-comptabilite-reponses.sql";
+const AVANT_222 = migrations.filter((f) => ![M222, M255, M261].includes(f));
 console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236 et les suivantes");
 {
   const prod = await nouvelleBase(AVANT_222);
   await prod.exec(fs.readFileSync(W + M222, "utf8"));
   await prod.exec(fs.readFileSync(W + M222, "utf8"));
   await prod.exec(fs.readFileSync(W + M255, "utf8"));
+  await prod.exec(fs.readFileSync(W + M261, "utf8"));
   const photo = async (base) => JSON.stringify(Object.entries(await empreinte(base, { donnees: false })).sort());
   const [a, b] = [await photo(prod), await photo(db)];
-  ok(a === b, "236, 222 (deux fois) puis 255 : le même schéma que dans l'ordre des numéros");
+  ok(a === b, "236, 222 (deux fois), 255 puis 261 : le même schéma que dans l'ordre des numéros");
 }
 // Pas de « grant execute on all functions » ici : il masquerait les revoke de la migration 28 (le contrôle des fonctions internes en dépend).
 

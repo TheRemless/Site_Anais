@@ -63,8 +63,10 @@ import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
 // Import de tableurs et champs propres (29.11.2026) : les règles de la base, rejouées sur les données de la démo.
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
+import { comptaRepondreLocal, partDisparue } from "./compta-local.mjs";
 import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
 import { banqueDemo } from "./banque-demo.mjs";
+import { questionsDemo } from "./demo-questions.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
 // v13 (lot D, 17.11.2026) : rôle Administrateur calculé (tous_droits), droit « partenaires.prix », historique des réglages.
@@ -180,6 +182,22 @@ export function creer() {
         }
       }
       data.banque_200 = true;
+    }
+    // Comptabilité : la clôture d'un mois de la démo va jusqu'aux relevés par partenaire, allumés chez l'entreprise d'excursions.
+    const sansCompta = data.demo_comptabilite !== 1;
+    if (sansCompta) {
+      for (const e of data.entites) {
+        const r = data.reglages[e.id];
+        if (e.organisation_id === ORG_DEMO && r && r.fonctionnement === "excursions" && (r.fiduciaire || {}).releves === undefined) r.fiduciaire = { ...(r.fiduciaire || {}), releves: true };
+      }
+      data.demo_comptabilite = 1;
+    }
+    // Questions de la comptabilité (migration 261) : la table des réponses, et trois cas inventés dans le mois du relevé.
+    data.comptabilite_reponses = data.comptabilite_reponses || [];
+    const sansQuestions = data.demo_questions !== 1;
+    if (sansQuestions) {
+      questionsDemo(data, { uid, maintenant: new Date().toISOString() });
+      data.demo_questions = 1;
     }
     data.plateforme_reglages = data.plateforme_reglages || {};
     if (!data.plateforme_reglages.application) data.plateforme_reglages.application = { origine: ORG_DEMO }; // migration 243 ; la démo des prospects est une autre agence
@@ -307,7 +325,7 @@ export function creer() {
         Object.assign(data, salairesDemo({ entiteId: entP.id, organisationId: entP.organisation_id || null, devise: r.devise, uid, aujourdhui: aujourdhui(), reglages: r }));
       }
     }
-    if (neuve || sansWhatsApp || sansNumero || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires) sauve();
+    if (neuve || sansWhatsApp || sansNumero || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires || sansCompta || sansQuestions) sauve();
   };
   // Le partage réciproque Secret et Taxi (migration 63) : posé par la base pour l'organisation de Zwald seulement. La démonstration le pose à la
   // première carte mixte, comme une organisation qui l'a coché dans ses réglages ; l'outil le relit aussitôt.
@@ -433,6 +451,13 @@ export function creer() {
   const resumeDe = (d) => avecResume(d, true);
   // Même périmètre que les dossiers : « toute » voit tout, « mes dossiers » les dossiers créés ou dont la personne est responsable.
   const voit = (entiteId, dossierId) => voitTout(contexte(), entiteId) || data.dossiers.some((d) => d.id === dossierId && (d.cree_par === utilisateur.user_id || d.responsable_id === utilisateur.user_id));
+  const voitFiche = (x) => {
+    const [genre, id] = x.cle.split(":");
+    if (genre === "facture") return droit(x.entite_id, "fiduciaire.gerer") && data.fiduciaire_factures.some((y) => y.reservation_id === id && y.entite_id === x.entite_id);
+    if (genre === "part") return data.banque_rapprochements.some((y) => y.id === id && (y.cible_entite_id || y.entite_id) === x.entite_id && droit(y.entite_id, "banque.voir"));
+    const fiche = (genre === "paiement" ? data.paiements : data.reservations_nets).find((y) => y.id === id && y.entite_id === x.entite_id);
+    return !!fiche && droit(x.entite_id, genre === "paiement" ? "finances.voir" : "partenaires.nets");
+  };
   const contexteReleves = () => ({ droit, voitTout: (entiteId) => voitTout(contexte(), entiteId), resumeDe, utilisateurId: utilisateur.user_id, aujourdhui: aujourdhui(), maintenant: new Date().toISOString() });
   const financesDe = (entiteId) => permissionsDans(contexte(), entiteId).includes("finances.voir");
   // Boîte WhatsApp, comme whatsapp_admin et whatsapp_lit (migration 58) : un administrateur de Secret ou de Taxi lit les conversations de son
@@ -963,6 +988,32 @@ export function creer() {
     },
     async fiduciaireCalcul(reservationId) {
       return calculLocal(data, { droit, resumeDe, voit }, reservationId);
+    },
+    // Réponses aux questions de la comptabilité (migration 261) : lire et écrire demandent de voir la fiche, dans son entreprise.
+    async comptaReponses(entiteIds) {
+      return structuredClone(data.comptabilite_reponses.filter((x) => entiteIds.includes(x.entite_id) && voitFiche(x)));
+    },
+    async comptaRepondre(p) {
+      return comptaRepondreLocal(data, { droit, voitFiche, sauve, redecouper: this.redecouper, signer: (x) => ({ id: uid(), ...x, cree_le: new Date().toISOString(), cree_par: utilisateur.user_id }) }, p);
+    },
+    async banqueDevisesCachees(organisationId) {
+      if (!data.entites.some((e) => e.organisation_id === organisationId && droit(e.id, "banque.voir"))) return null;
+      return [...new Set(data.banque_comptes.filter((c) => c.actif && c.organisation_id === organisationId && !droit(c.entite_id, "banque.voir")).map((c) => String(c.devise).toUpperCase()))].sort();
+    },
+    async comptaRedemander(entiteId, cle) {
+      const x = data.comptabilite_reponses.find((y) => y.entite_id === entiteId && y.cle === cle);
+      if (!x || !droit(entiteId, "dossiers.ecrire") || !voitFiche(x)) throw new Error("compta_change");
+      data.comptabilite_reponses = data.comptabilite_reponses.filter((y) => y !== x);
+      sauve();
+    },
+    async banquePartsDisparues(organisationId) {
+      return data.banque_rapprochements.filter((x) => x.statut === "valide" && x.organisation_id === organisationId && droit(x.entite_id, "banque.voir") && partDisparue(data, x)).map((x) => x.id);
+    },
+    async banqueContreparties(organisationId) {
+      return structuredClone(data.banque_contreparties.filter((x) => x.organisation_id === organisationId));
+    },
+    async banquePartsFiches(organisationId) {
+      return structuredClone(data.banque_rapprochements.filter((x) => x.statut === "valide" && x.cible_id && x.organisation_id === organisationId && droit(x.entite_id, "banque.voir")).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut })));
     },
     // Relevés mensuels par partenaire (migration 207), mêmes règles que la base (releves-local.mjs).
     async relevesListe(entiteId, mois) {
