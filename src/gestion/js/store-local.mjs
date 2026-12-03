@@ -2709,7 +2709,7 @@ export function creer() {
       return data.organisations.map((o) => {
         const q = (data.quotas_organisation || {})[o.id] || (o.id === ORG_DEMO || AGENCE ? {} : null);
         const b = quotaDemo(o.id);
-        return { organisation_id: o.id, nom: o.nom, fuseau: o.fuseau, option: (o.options || []).includes("assistant"), editrice: o.id === ORG_DEMO, regle: !!q, plafond: q ? b.plafond : null, seuil: q ? b.seuil : null, agent_limite_jour: q ? q.agent_limite_jour ?? null : null, assistant_limite_jour: q ? q.assistant_limite_jour ?? null : null, wa_plafond_mois: q ? q.wa_plafond_mois ?? null : null, ameliorations_limite_jour: q ? q.ameliorations_limite_jour ?? null : null, cout: b.cout, demandes: b.demandes, reprise: b.reprise };
+        return { organisation_id: o.id, nom: o.nom, fuseau: o.fuseau, option: (o.options || []).includes("assistant"), editrice: o.id === ORG_DEMO, regle: !!q, plafond: q ? b.plafond : null, seuil: q ? b.seuil : null, agent_limite_jour: q ? q.agent_limite_jour ?? null : null, assistant_limite_jour: q ? q.assistant_limite_jour ?? null : null, wa_plafond_mois: q ? q.wa_plafond_mois ?? null : null, ameliorations_limite_jour: q ? q.ameliorations_limite_jour ?? null : null, wa_reponses_jour: q ? q.wa_reponses_jour ?? null : null, cout: b.cout, demandes: b.demandes, reprise: b.reprise };
       });
     },
     async reglerQuotaOrganisation(organisationId, reglage) {

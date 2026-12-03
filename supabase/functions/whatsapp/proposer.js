@@ -19,7 +19,8 @@ export const FENETRE_MS = 24 * 3600 * 1000;
 // Pas de chercher_clients : un message de client ne doit jamais faire chercher un autre client. lire_dossier ne lit que le dossier relié à la
 // conversation (ou un dossier de son client relié), voir contexteOutils dans reponse.ts.
 export const OUTILS_WHATSAPP = ["chercher_catalogue", "horaires_trajet", "lire_dossier", "temps_de_route", "planifier_course", "proposer_reponse"];
-// Limites de coût (en plus du plafond du mois de l'assistant) : réponses préparées par conversation et pour toute la boîte, sur 24 h, et
+// Limites de coût (en plus du plafond du mois de l'assistant) : réponses préparées par conversation et par organisation (défaut, réglable par
+// l'éditeur : quotas_organisation.wa_reponses_jour), sur 24 h, et
 // sous-plafond du mois pour l'usage « whatsapp » (WHATSAPP_PLAFOND_MOIS_USD), pour que la boîte n'épuise jamais l'onglet Assistant.
 export const LIMITE_CONVERSATION_JOUR = 6;
 export const LIMITE_BOITE_JOUR = 80;

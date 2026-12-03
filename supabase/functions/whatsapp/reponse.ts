@@ -22,6 +22,7 @@ import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } fr
 import { modeUnifieSansDroits, unifieAllume } from "../agent/unifie.js";
 import { debutMois, estCreditEpuise, plafondRetenu } from "../assistant/budget.js";
 import { definirRepliWhatsapp, libererQuota, quotaWhatsapp, secretsRepli } from "../_socle/quota.js";
+import { sousLimitesReponses } from "./limites.js";
 import { dateOrganisation, reglagesAssistant } from "../assistant/calc.js";
 import { contexteDe, lireContexte } from "../_socle/contexte.js";
 import { lireOption } from "../_socle/options.js";
@@ -311,15 +312,9 @@ definirRepliWhatsapp(async (db: SupabaseClient) => {
   return coutBoite < (secretsRepli().wa_plafond_mois || PLAFOND_WHATSAPP_MOIS_USD);
 });
 
-// Les limites avant tout appel à Claude pour une réponse : plafonds, puis réponses du jour par conversation et pour la boîte.
+// Les limites avant tout appel à Claude pour une réponse : plafonds, puis réponses du jour par conversation et par organisation.
 async function budgetOuvert(db: SupabaseClient, conv: Conv) {
-  const jour = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const [parConv, boite] = await Promise.all([
-    db.from("whatsapp_propositions").select("id", { count: "exact", head: true }).eq("conversation_id", conv.id).gte("cree_le", jour),
-    db.from("whatsapp_propositions").select("id", { count: "exact", head: true }).gte("cree_le", jour),
-  ]);
-  if (parConv.error || boite.error) return false;
-  return (parConv.count || 0) < LIMITE_CONVERSATION_JOUR && (boite.count || 0) < LIMITE_BOITE_JOUR && (await quotaWhatsapp(db, conv));
+  return (await sousLimitesReponses(db, conv, { parConversation: LIMITE_CONVERSATION_JOUR, parOrganisation: LIMITE_BOITE_JOUR })) && (await quotaWhatsapp(db, conv));
 }
 
 // Rend true si une réponse est prête à copier (et toujours utile : le client n'a pas réécrit, Nani n'a pas répondu).

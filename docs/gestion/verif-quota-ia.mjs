@@ -10,6 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-quota-ia.mjs        (MATRICE=<fichier.md> écrit la matrice en Markdown)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 const W = process.env.GESTION_SQL || "./";
@@ -37,14 +38,15 @@ alter default privileges in schema public grant execute on functions to anon, au
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const M231 = "migration-231-quota-ia.sql";
 const R231 = "retour-231-quota-ia.sql";
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
+const { avant: AVANT231, apres: APRES231 } = autour(migrations, M231);
 ok(migrations.includes(M231), "la migration 231 est dans la liste");
 
 // ---- Ordre de production : toutes les autres migrations, puis la 231 -------------------------------------------------------------------
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((x) => x !== M231)) await db.exec(lire(f));
+for (const f of AVANT231) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const Z = "00000000-0000-0000-0000-00000000a000";
 // Le plafond et le seuil de Zwald, réglés à des valeurs inventées avant la migration : la 231 doit les lire, pas les écrire.
@@ -65,7 +67,7 @@ ok(avant.fonctions.length === 3, "les trois fonctions d'avant existent (52, 156)
   const sans = new PGlite();
   await sans.exec(harnais);
   await sans.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-  for (const f of migrations.filter((x) => parseInt(x.split("-")[1]) < 162)) await sans.exec(lire(f));
+  for (const f of autour(migrations, "migration-162-option-active.sql").avant) await sans.exec(lire(f));
   let refus = "";
   try { await sans.exec(lire(M231)); } catch (e) { refus = e.message; await sans.exec("rollback").catch(() => {}); }
   ok(/demande la 162/.test(refus), `sans la 162, la 231 refuse (« ${refus.slice(0, 60)} »)`);
@@ -78,7 +80,7 @@ ok(avant.fonctions.length === 3, "les trois fonctions d'avant existent (52, 156)
   const essai = new PGlite();
   await essai.exec(harnais);
   await essai.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-  for (const f of migrations.filter((x) => x !== M231)) await essai.exec(lire(f));
+  for (const f of AVANT231) await essai.exec(lire(f));
   await essai.exec("set gestion.quota_agent_limite_jour = '61'; set gestion.quota_assistant_limite_jour = '41'; set gestion.quota_wa_plafond_mois = '16.5'; set gestion.quota_ameliorations_limite_jour = '4';");
   await essai.exec(lire(M231));
   const q = (await essai.query("select agent_limite_jour a, assistant_limite_jour s, wa_plafond_mois::text w, ameliorations_limite_jour m from quotas_organisation")).rows[0];
@@ -87,7 +89,7 @@ ok(avant.fonctions.length === 3, "les trois fonctions d'avant existent (52, 156)
 }
 
 for (let i = 0; i < 2; i++) await db.exec(lire(M231));
-ok(true, "la 231 passe après toutes les autres et se rejoue sans erreur");
+ok(true, "la 231 passe à sa place et se rejoue sans erreur");
 const repris = await un("select ia_plafond_mois::text p, ia_seuil_alerte_pct s, agent_limite_jour a, assistant_limite_jour b, wa_plafond_mois w, ameliorations_limite_jour m from quotas_organisation where organisation_id = $1", [Z]);
 ok(repris.p === "73.50" && repris.s === 85, `Zwald : plafond et seuil lus dans assistant_budget (${repris.p} $, ${repris.s} %)`);
 ok(repris.a === null && repris.b === null && repris.w === null && repris.m === null, "Zwald : limites vides sans paramètre de session (la fonction garde son secret, puis son défaut)");
@@ -101,6 +103,9 @@ const apresRetour = await photo();
 ok(JSON.stringify(apresRetour) === JSON.stringify(avant), "retour rejoué deux fois : fonctions, politiques, colonnes, droits et déclencheurs du journal identiques à avant");
 await db.exec(lire(M231));
 ok((await un("select ia_plafond_mois::text p from quotas_organisation where organisation_id = $1", [Z])).p === "73.50", "la 231 repasse après son retour");
+// Puis les migrations suivantes du dépôt (chargeur partagé), s'il y en a : la base finit dans son état d'aujourd'hui.
+for (const f of APRES231) await db.exec(lire(f));
+ok(true, `migrations jouées jusqu'à ${migrations.at(-1)}`);
 
 // ---- Horloge simulée ---------------------------------------------------------------------------------------------------------------
 // Toutes les fonctions du quota lisent l'heure par quota_ia_maintenant() (le contrôle le vérifie) ; ici seulement, elle lit verif.maintenant.

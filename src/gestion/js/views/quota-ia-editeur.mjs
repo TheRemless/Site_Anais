@@ -17,7 +17,10 @@ const CHAMPS = [
   ["assistant_limite_jour", N_("Appels de « Coller une demande » par personne et par jour"), "1", "numeric"],
   ["wa_plafond_mois", N_("Plafond WhatsApp du mois ($)"), "0.01", "decimal"],
   ["ameliorations_limite_jour", N_("Demandes d'amélioration par jour"), "1", "numeric"],
+  ["wa_reponses_jour", N_("Réponses WhatsApp préparées en 24 heures"), "1", "numeric"],
 ];
+// Une limite que la base ne connaît pas encore (migration 254 pas jouée) n'a pas de champ : la régler serait refusé.
+const champsConnus = (limites) => CHAMPS.filter(([cle]) => cle !== "wa_reponses_jour" || cle in limites);
 const NOMS_CHAMPS = Object.fromEntries(CHAMPS.map(([cle, libelle]) => [cle, libelle]));
 
 export function blocQuotaEditeur() {
@@ -66,6 +69,7 @@ export function blocQuotaEditeur() {
 
   function formulaire(lignes) {
     if (!lignes.length) return null;
+    const CHAMPS = champsConnus(lignes[0].limites);
     const erreur = h("p", { class: "erreur-form", role: "alert" });
     const choix = h("select", { id: "as-quota-org", onchange: () => remplir() }, lignes.map((l) => h("option", { value: l.id }, l.nom)));
     const champs = Object.fromEntries(CHAMPS.map(([cle, , pas, mode]) => [cle, h("input", { id: `as-quota-${cle}`, type: "number", min: "0", step: pas, inputmode: mode })]));
