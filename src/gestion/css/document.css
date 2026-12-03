@@ -206,6 +206,18 @@
 .rel-page tr.rel-total td { border-top: 1.5px solid #1f2a2a; border-bottom: 0; font-weight: 700; }
 .rel-page .rel-table-changements th.pc-ref { width: 100px; }
 .rel-page .rel-totaux { margin-top: 16px; }
+.rel-condense { padding: 32px 40px 40px; }
+.rel-condense .rel-tete { margin-bottom: 0; align-items: end; padding-bottom: 8px; }
+.rel-condense h1 { font-size: 14px; }
+.rel-condense th { padding-bottom: 4px; }
+.rel-condense td { padding: 2px 4px 4px; }
+.rel-page .rel-bloc-tete { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 12px; padding-top: 4px; border-top: 2px solid #086b6b; }
+.rel-page .rel-bloc-tete strong { margin-right: 8px; font-size: 13px; }
+.rel-page .rel-bloc-totaux p { margin: 2px 0 0; font-size: 10px; }
+.rel-page .rel-bloc-totaux span.rel-alerte { margin: 0; }
+.rel-page .rel-bloc-chiffres { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.rel-page .rel-bloc-chiffres b, .rel-page .rel-bloc-chiffres .fort { font-weight: 700; }
+.rel-page .rel-bloc-suite { margin: 0 0 8px; font-weight: 700; }
 .rel-page .rel-chiffres { display: flex; gap: 8px; margin-bottom: 8px; }
 .rel-page .rel-chiffre { flex: 1; padding: 8px; border: 1px solid #d6e0e0; }
 .rel-page .rel-chiffre span { display: block; font-size: 9px; color: #4d5b5b; }

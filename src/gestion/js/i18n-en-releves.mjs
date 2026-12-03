@@ -143,4 +143,7 @@ export const EN_RELEVES = {
   "{n} PDF prêts à partager.": "{n} PDFs ready to share.",
   "Ouvrir le partage": "Open sharing",
   "Enregistrer l'archive": "Save the archive",
+  "Mise en page du PDF du mois": "Layout of the month PDF",
+  "Condensé, plusieurs partenaires par page": "Condensed, several partners per page",
+  "Une page par partenaire": "One page per partner",
 };

@@ -12,6 +12,7 @@ import { construirePdf } from "../src/gestion/js/pdf-simple.mjs";
 import { relevesDuMois } from "../src/gestion/js/releves-calc.mjs";
 import { releveLignesLocales, relevesListe, preparerReleveLocal, envoyerRelevesLocal, noterTelechargementLocal } from "../src/gestion/js/releves-local.mjs";
 import { feuillesDuMois } from "../src/gestion/js/releves-tableur.mjs";
+import { enchainer, groupesDe } from "../src/gestion/js/releves-pages.mjs";
 import { fichierSur, nomReleve, selection, versionAJour, preparerLot, verifierLot, documentPartenaire, documentsDuLot, syntheseDe, fabriquerDocuments, archive, archiveFactures } from "../src/gestion/js/releves-lot.mjs";
 
 const MOIS = "2026-11";
@@ -316,4 +317,68 @@ test("démonstration : aucun relevé sans nom en novembre ni en octobre", async 
 test("un partenaire nommé sur une seule ligne n'est pas muet pour une ancienne facture sans destinataire", () => {
   const base = { cle: "p1", reservation_id: "r1", origine: "supprime", factures: [], partenaire: "" };
   assert.equal(relevesDuMois([base, { ...base, reservation_id: "r2", partenaire: "Example Boats" }], [])[0].nom, "Example Boats");
+});
+
+// ---- Mise en page condensée : règles de coupe (demande d'Anaïs du 03.12.2026) ---------------------------------------
+// Une page factice de hauteur fixe : chaque élément a une hauteur, les règles sont celles de enchainer().
+function pagesFactices(capacite) {
+  const pages = [[]];
+  const courante = () => pages[pages.length - 1];
+  return {
+    pages,
+    poser: (x) => courante().push(x),
+    deborde: () => courante().reduce((s, x) => s + x.h, 0) > capacite,
+    vide: () => courante().every((x) => x.rappel),
+    nouvelle: () => pages.push([]),
+    supprimer: () => pages.pop(),
+    marque: () => courante().length,
+    revenir: (n) => (courante().length = n),
+  };
+}
+const bloc = (nom, n) => {
+  const x = (type, h = 1) => ({ nom, type, h });
+  return { groupes: groupesDe([x("tete", 2)], Array.from({ length: n }, (_, i) => x(`ligne${i}`)), [x("totaux", 2)]), rappel: () => ({ nom, type: "rappel", h: 1, rappel: true }) };
+};
+const lire = (p) => p.map((page) => page.map((x) => `${x.nom}:${x.type}`));
+
+test("condensé : huit petits partenaires tiennent à plusieurs par page, aucun n'est coupé", () => {
+  const p = pagesFactices(20);
+  enchainer(Array.from({ length: 8 }, (_, i) => bloc(`P${i}`, 1)), p);
+  assert.equal(p.pages.length, 2, "5 unités par partenaire, 4 par page");
+  for (let i = 0; i < 8; i++) assert.equal(p.pages.filter((page) => page.some((x) => x.nom === `P${i}`)).length, 1, `P${i} entier`);
+});
+
+test("condensé : un bloc qui tient sur une page passe entier à la suivante plutôt que d'être coupé", () => {
+  const p = pagesFactices(12);
+  enchainer([bloc("A", 2), bloc("B", 4)], p);
+  assert.deepEqual(p.pages.map((page) => [...new Set(page.map((x) => x.nom))]), [["A"], ["B"]]);
+});
+
+test("condensé : un bloc plus long qu'une page se coupe, en-tête avec la 1re ligne, totaux avec la dernière, rappel en suite", () => {
+  const p = pagesFactices(10);
+  enchainer([bloc("A", 1), bloc("B", 20), bloc("C", 1)], p);
+  const l = lire(p.pages);
+  assert.ok(p.pages.every((page) => page.reduce((s, x) => s + x.h, 0) <= 10), "aucune page ne déborde");
+  const de = (type) => l.findIndex((page) => page.includes(`B:${type}`));
+  for (const x of ["ligne0", "ligne1", "ligne2"]) assert.equal(de(x), de("tete"), "au moins trois lignes avec l'en-tête");
+  for (const x of ["ligne18", "ligne19"]) assert.equal(de(x), de("totaux"), "au moins deux lignes avec les totaux");
+  assert.equal(de("tete"), 0, "il commence là où il reste de la place");
+  for (let i = 1; i <= de("totaux"); i++) assert.equal(l[i][0], "B:rappel", `page ${i + 1} dit de qui sont les lignes`);
+  assert.equal(l.flat().filter((x) => /^B:ligne/.test(x)).length, 20, "aucune ligne perdue ni doublée");
+});
+
+test("condensé : un partenaire sans plus aucune ligne, un seul groupe", () => {
+  assert.deepEqual(groupesDe(["t", "vide"], [], ["tot"]), [["t", "vide", "tot"]]);
+  assert.deepEqual(groupesDe(["t"], ["l"], ["tot"]), [["t", "l", "tot"]]);
+  assert.deepEqual(groupesDe(["t"], [1, 2, 3, 4], ["tot"]), [["t", 1, 2, 3, 4, "tot"]], "trop court pour être coupé proprement");
+  assert.deepEqual(groupesDe(["t"], [1, 2, 3, 4, 5, 6], ["tot"]), [["t", 1, 2, 3], [4], [5, 6, "tot"]]);
+});
+
+test("condensé : réglage par appareil, condensé par défaut, et l'archive garde un relevé par fichier", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
+  assert.match(vue, /localStorage\.getItem\(CLE_MISE_EN_PAGE\) !== "separe"/);
+  assert.match(vue, /fabriquerPdfReleves\(\{ synthese, releves: synthese\.releves, condense \}/);
+  const releve = { versions: [] };
+  const d = documentPartenaire(MOIS, { releve: { ...releve, nom: "A" }, version: { version: 1 } });
+  assert.deepEqual(Object.keys(d.demande), ["releves"], "ni condense ni synthèse");
 });

@@ -19,6 +19,22 @@ import { langueActive, tr, pluriel } from "../i18n.mjs";
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const ZIP = "application/zip";
+// Mise en page du « PDF du mois », retenue sur l'appareil : condensée tant qu'on n'a pas choisi une page par partenaire.
+const CLE_MISE_EN_PAGE = "gestion-releves-mise-en-page";
+const condenseRetenu = () => {
+  try {
+    return localStorage.getItem(CLE_MISE_EN_PAGE) !== "separe";
+  } catch {
+    return true;
+  }
+};
+const retenirMiseEnPage = (valeur) => {
+  try {
+    localStorage.setItem(CLE_MISE_EN_PAGE, valeur);
+  } catch {
+    /* navigation privée : le choix vaut jusqu'à la fermeture */
+  }
+};
 
 // Ce qui est décoché, retenu tant qu'on reste dans les relevés de ce mois (ouvrir un partenaire puis revenir ne recoche pas tout).
 let memoire = { cle: "", exclus: new Set() };
@@ -67,7 +83,7 @@ export async function vueReleves(moisUrl, cleUrl) {
   const lien = (m, c = null) => `#/fiduciaire/releves/${m}${c ? `/${encodeURIComponent(c)}` : ""}`;
   const m = (v) => formatMontant(v, devise);
   // pret : des PDF fabriqués qui attendent un toucher pour partir au partage (le navigateur refuse un partage lancé longtemps après le geste).
-  const etatEcran = { releves: [], factures: [], occupe: false, pret: null };
+  const etatEcran = { releves: [], factures: [], occupe: false, pret: null, condense: condenseRetenu() };
   const slug = entiteActive().slug;
   if (memoire.cle !== `${entiteId}|${mois}`) memoire = { cle: `${entiteId}|${mois}`, exclus: new Set() };
   const exclus = memoire.exclus;
@@ -185,11 +201,12 @@ export async function vueReleves(moisUrl, cleUrl) {
 
   async function pdfDuMois() {
     const cles = clesChoisies();
+    const condense = etatEcran.condense;
     await agir(async () => {
       const prep = await preparer(cles);
       dire(tr("Fabrication du PDF…"));
       const synthese = syntheseDe({ mois, devise, ...prep });
-      const { blob, nom } = await fabriquerPdfReleves({ synthese, releves: synthese.releves }, `statements-${mois}-${slug}${prep.partiel ? "-partial" : ""}`);
+      const { blob, nom } = await fabriquerPdfReleves({ synthese, releves: synthese.releves, condense }, `statements-${mois}-${slug}${prep.partiel ? "-partial" : ""}`);
       await figer(prep.lot);
       enregistrer([new File([blob], nom, { type: "application/pdf" })]);
     });
@@ -374,6 +391,23 @@ export async function vueReleves(moisUrl, cleUrl) {
         h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: () => tableur("csv") }, tr("CSV")),
         prets.length ? h("button", { class: "secondaire rel-fin", type: "button", disabled: etatEcran.occupe, onclick: () => marquer(prets) }, tr("Marquer envoyés ({n})", { n: prets.length })) : null
       ),
+      avec.length
+        ? h(
+            "div",
+            { class: "fid-filtres" },
+            h(
+              "label",
+              { class: "fid-filtre", for: "rel-mise-en-page" },
+              h("span", null, tr("Mise en page du PDF du mois")),
+              h(
+                "select",
+                { id: "rel-mise-en-page", disabled: etatEcran.occupe, onchange: (e) => { etatEcran.condense = e.target.value === "condense"; retenirMiseEnPage(e.target.value); } },
+                h("option", { value: "condense", selected: etatEcran.condense }, tr("Condensé, plusieurs partenaires par page")),
+                h("option", { value: "separe", selected: !etatEcran.condense }, tr("Une page par partenaire"))
+              )
+            )
+          )
+        : null,
       avec.length
         ? h(
             "div",
