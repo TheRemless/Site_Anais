@@ -49,3 +49,37 @@ test("R421-07 : un thaï refusé par la base est dit et l'écran revient à la l
   const store = (await import("node:fs")).readFileSync(new URL("../src/gestion/js/store-supabase.mjs", import.meta.url), "utf8");
   assert.match(store, /if \(code === "th"\) throw Object\.assign\(new Error\(tr\("Le thaï n'est pas encore disponible/);
 });
+
+// Défaut trouvé le 03.12.2026 par les essais navigateur : le thaï d'un partenaire restait dans le navigateur, le compte suivant sans langue le
+// prenait et l'enregistrait sur son compte.
+test("le thaï d'un partenaire ne passe pas au compte suivant ouvert sur le même appareil", () => {
+  const enregistrees = [];
+  const ouvrir = (moi, options = {}) => {
+    E.etat.moi = { user_id: "u-essai", ...moi };
+    E.etat.store = { definirMaLangue: async (l) => void enregistrees.push(l) };
+    E.adopterLangue(options);
+    return i18n.langueChoisie();
+  };
+  for (const stockee of [null, "fr", "en"]) {
+    enregistrees.length = 0;
+    stockee ? localStorage.setItem("gestion-langue", stockee) : localStorage.removeItem("gestion-langue");
+    i18n.forcerLangue(stockee || "fr");
+    assert.equal(ouvrir({ langue: null }, { partenaire: true }), "th");
+    assert.equal(document.documentElement.lang, "en", "la page annonce la langue affichée");
+    assert.equal(localStorage.getItem("gestion-langue"), stockee, "le thaï par défaut n'est pas gardé dans le navigateur");
+    const suivant = ouvrir({ langue: null });
+    assert.notEqual(suivant, "th", `compte suivant sans langue, navigateur ${stockee || "sans langue gardée"}`);
+    if (stockee) assert.equal(suivant, stockee);
+    assert.ok(!enregistrees.includes("th"), "rien en thaï n'est écrit sur un compte");
+  }
+  // Un compte réglé en thaï, ou un navigateur déjà touché par le défaut : le thaï se choisit pour un compte, il ne s'hérite pas.
+  enregistrees.length = 0;
+  assert.equal(ouvrir({ langue: "th" }), "th");
+  assert.notEqual(ouvrir({ langue: null }), "th");
+  localStorage.setItem("gestion-langue", "th");
+  i18n.definirLangue("th");
+  assert.notEqual(ouvrir({ langue: null }), "th");
+  assert.deepEqual(enregistrees, [], "la langue du navigateur n'est pas un choix : rien n'est enregistré");
+  localStorage.removeItem("gestion-langue");
+  i18n.forcerLangue("fr");
+});

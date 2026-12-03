@@ -14,6 +14,10 @@ const RETIREES = {
 
 test.use({ viewport: ORDINATEUR });
 
+// La personne sans sa précision entre parenthèses (« voit tout »), que l'outil traduit : la langue n'est pas l'identité. Une démo où l'on a
+// ouvert le partenaire chauffeur se rouvre en anglais (repli du thaï, migration 237), les menus se comparaient alors à des noms introuvables.
+const personne = (nom) => nom.replace(/\s*\([^)]*\)\s*$/, "");
+
 // { « personne, entreprise » : [adresses du menu] }
 async function menus(gestion) {
   const sortie = {};
@@ -23,7 +27,9 @@ async function menus(gestion) {
     const entreprises = await gestion.entreprises();
     for (const e of entreprises.length ? entreprises : [null]) {
       if (e) await gestion.entreprise(e);
-      sortie[[u.nom, e].filter(Boolean).join(", ")] = (await gestion.menu()).map((x) => x.adresse);
+      const cle = [personne(u.nom), e].filter(Boolean).join(", ");
+      expect(sortie, `deux personnes se confondent : ${cle}`).not.toHaveProperty([cle]);
+      sortie[cle] = (await gestion.menu()).map((x) => x.adresse);
     }
   }
   return sortie;
