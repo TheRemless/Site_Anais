@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 
 const css = readFileSync(new URL("../src/gestion/css/app.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 // Les règles « sélecteurs { déclarations } » du premier niveau (hors @media), dans l'ordre du fichier.
-const regles = [...css.matchAll(/(^|})\s*([^{}@]+?)\s*\{([^{}]*)\}/g)].map((m) => ({ selecteurs: m[2].split(",").map((s) => s.trim()), decl: m[3] }));
+const regles = [...css.matchAll(/((?<=})|^)\s*([^{}@]+?)\s*\{([^{}]*)\}/g)].map((m) => ({ selecteurs: m[2].split(",").map((s) => s.trim()), decl: m[3] }));
 const valeur = (decl, prop) => {
   const m = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`).exec(decl);
   return m ? m[1].trim() : null;

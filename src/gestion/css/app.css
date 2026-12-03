@@ -210,6 +210,8 @@ img { max-width: 100%; }
 .ref { font-variant-numeric: lining-nums tabular-nums; letter-spacing: 0.02em; color: var(--texte-2); }
 .retour { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 2px; padding-right: 12px; font-size: var(--texte-s); }
 .retour::before { content: "← "; }
+/* Ouverte depuis la Comptabilité, une fiche y ramène : son propre retour s'efface. */
+.retour-compta ~ .retour { display: none; }
 section { margin-bottom: 36px; }
 
 /* Boutons */

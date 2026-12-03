@@ -5,7 +5,7 @@ import { test, expect, routes, ORDINATEUR, TELEPHONE } from "./aides.mjs";
 const adresses = (d) => {
   const id = (table) => (d[table][0] ? d[table][0].id : "sans-fiche");
   return [
-    "#/", "#/reservations", "#/reservations?periode=toutes", `#/reservation/${id("reservations")}`, "#/temps-trajets", "#/agent", `#/agent/${id("agent_conversations")}`, "#/messages", "#/fiduciaire", "#/fiduciaire/releves",
+    "#/", "#/reservations", "#/reservations?periode=toutes", `#/reservation/${id("reservations")}`, "#/temps-trajets", "#/agent", `#/agent/${id("agent_conversations")}`, "#/messages", "#/fiduciaire", "#/fiduciaire/releves", "#/comptabilite", "#/comptabilite/2026-11", "#/comptabilite/2026-11/banque", "#/comptabilite/2026-11/fiduciaire", "#/comptabilite/2026-11/releves", "#/comptabilite/2026-11/encaisser", "#/comptabilite/2026-11/du",
     "#/salaires", "#/banque", "#/demandes", "#/whatsapp", "#/bandeau", "#/du", "#/encaisser", "#/a-verifier", "#/partenaires", `#/partenaire/${id("partenaires")}`, "#/tarifs", "#/trajets", "#/regles", "#/dossiers",
     "#/dossiers/nouveau", `#/dossier/${id("dossiers")}`, `#/doc/${id("documents")}`, "#/clients", `#/client/${id("clients")}`, "#/catalogue", "#/reglages", "#/assistant", "#/memoire", "#/admin", "#/journal", "#/analyses",
     "#/groupe", "#/taches", "#/soir", "#/composants", "#/import", "#/champs",

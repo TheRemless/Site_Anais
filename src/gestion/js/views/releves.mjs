@@ -1,9 +1,11 @@
 // Relevés mensuels par partenaire (migration 207) : un document par partenaire et par mois de service, pour la fiduciaire, à la place d'une
 // pile de factures. Les factures individuelles continuent d'exister, le relevé les cite. Réservé à « fiduciaire.gerer » et « partenaires.nets ».
 // Un mois : #/fiduciaire/releves/2026-11 ; un partenaire : #/fiduciaire/releves/2026-11/<partenaire>.
-import { etat, peut, reglages, entiteActive, voitToutDans } from "../etat.mjs";
+import { etat } from "../etat.mjs";
 import { h, modal, toast, confirmer } from "../ui.mjs";
-import { formatMontant, formatDate } from "../calc.mjs";
+import { formatDate } from "../calc.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
+import { listeChangements } from "./releves-changements.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { texteManque, netAZero } from "../fiduciaire-textes.mjs";
 import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves, dateCommission } from "../releves-calc.mjs";
@@ -46,46 +48,33 @@ const nomMois = (mois) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
-const CHAMPS = {
-  date_service: () => tr("Date du service"),
-  dossier: () => tr("Dossier"),
-  libelle: () => tr("Service"),
-  annule: () => tr("Annulé"),
-  sur_place: () => tr("Payé sur place"),
-  vente: () => tr("Vente"),
-  net_prevu: () => tr("Net prévu"),
-  net_paye: () => tr("Net payé"),
-  paiements: () => tr("Versements"),
-  commission_prevue: () => tr("Commission prévue"),
-  commission_recue: () => tr("Commission reçue"),
-  commission_recue_le: () => tr("Commission reçue le"),
-  part: () => tr("Part de l'agence"),
-  factures: () => tr("Factures et avoirs"),
-};
-const MONTANTS = new Set(["vente", "net_prevu", "net_paye", "commission_prevue", "commission_recue", "part"]);
-
-export async function vueReleves(moisUrl, cleUrl) {
+// `cx` : l'entreprise montrée (l'active par défaut) ; `integre` : posé par l'écran Comptabilité, qui porte le titre et le mois : { lien(mois, cle), sortie(adresse) }.
+export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), integre = null } = {}) {
+  const { peut, reglages, formatMontant } = cx;
+  const id_ = (x) => (integre ? `${x}-${cx.id}` : x);
+  // Depuis l'écran Comptabilité, un service s'ouvre dans son entreprise et le retour ramène ici.
+  const sortie = (adresse) => (integre ? integre.sortie(adresse) : adresse);
   const racine = h("div", { "data-titre": tr("Relevés par partenaire"), "data-large": true, class: "fiduciaire releves" });
   const titre = h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Relevés par partenaire")), h("p", { class: "sous" }, tr("Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés. Ce n'est pas une facture."))));
   const bloquer = (t, texte) => {
     racine.replaceChildren(titre, vide(t, texte, h("a", { class: "bouton secondaire", href: "#/fiduciaire" }, tr("Ouvrir l'écran Fiduciaire"))));
     return racine;
   };
-  if (!peutVoirReleves(peut, { voitTout: voitToutDans(etat.entiteId), reglages: reglages() })) return bloquer(tr("Accès réservé"), tr("Les relevés montrent les nets payés : ils demandent les droits de gérer la fiduciaire et de voir les nets, sur tous les dossiers d'une entreprise qui a l'écran Fiduciaire."));
+  if (!peutVoirReleves(peut, { voitTout: cx.voitTout(), reglages: reglages() })) return bloquer(tr("Accès réservé"), tr("Les relevés montrent les nets payés : ils demandent les droits de gérer la fiduciaire et de voir les nets, sur tous les dossiers d'une entreprise qui a l'écran Fiduciaire."));
   if (!relevesAllumes(reglages())) return bloquer(tr("Relevés éteints"), tr("Allumez-les dans les réglages en bas de l'écran Fiduciaire."));
 
-  const entiteId = etat.entiteId;
-  const devise = reglages().devise || (etat.db.reglages || {}).devise || "";
+  const entiteId = cx.id;
+  const devise = reglages().devise || "";
   // Sans mois dans l'adresse : le mois qui vient de finir, celui qu'on envoie à la fiduciaire. Le jour de l'organisation, comme la base
   // (jour_organisation), pas celui de l'appareil (relecture R405-06).
   const courant = jourLocal().slice(0, 7);
   const mois = /^\d{4}-(0[1-9]|1[0-2])$/.test(moisUrl || "") ? moisUrl : moisVoisin(courant, -1);
   const cle = cleUrl ? decodeURIComponent(cleUrl) : null;
-  const lien = (m, c = null) => `#/fiduciaire/releves/${m}${c ? `/${encodeURIComponent(c)}` : ""}`;
+  const lien = (m, c = null) => integre ? integre.lien(m, c) : `#/fiduciaire/releves/${m}${c ? `/${encodeURIComponent(c)}` : ""}`;
   const m = (v) => formatMontant(v, devise);
   // pret : des PDF fabriqués qui attendent un toucher pour partir au partage (le navigateur refuse un partage lancé longtemps après le geste).
   const etatEcran = { releves: [], factures: [], occupe: false, pret: null, condense: condenseRetenu() };
-  const slug = entiteActive().slug;
+  const slug = cx.entite().slug;
   if (!exclusions.has(`${entiteId}|${mois}`)) exclusions.set(`${entiteId}|${mois}`, new Set());
   const exclus = exclusions.get(`${entiteId}|${mois}`);
   const progres = h("p", { class: "aide", role: "status" });
@@ -309,7 +298,7 @@ export async function vueReleves(moisUrl, cleUrl) {
         h("p", { class: "aide" }, tr("Une version envoyée est gardée telle quelle. Un avoir ou un montant corrigé ensuite s'affichera comme une modification.")),
         h("label", { for: "rel-date-envoi" }, tr("Date d'envoi")),
         champDate,
-        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "principal", type: "button", onclick: () => { const jour = champDate.value; if (!jour) return toast(tr("La date d'envoi manque"), true); fermer(); agir(() => etat.store.relevesEnvoyer(liste.map((r) => r.etat.pret.id), jour), (n) => tr("{n} relevé(s) marqué(s) envoyé(s).", { n })); } }, tr("Marquer envoyé")))
+        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "principal", type: "button", onclick: () => { const jour = champDate.value; if (!jour) return toast(tr("La date d'envoi manque"), true); fermer(); agir(() => etat.store.relevesEnvoyer(liste.map((r) => r.etat.pret.id), jour), (n) => pluriel(n, "{n} relevé marqué envoyé.", "{n} relevés marqués envoyés.")); } }, tr("Marquer envoyé")))
       )
     );
   }
@@ -374,20 +363,20 @@ export async function vueReleves(moisUrl, cleUrl) {
     // La case est à côté du lien, pas dedans : la cocher n'ouvre pas le partenaire.
     const caseDe = (r, i) => {
       if (!r.cle) return h("span", { class: "fid-coche", "aria-hidden": "true" });
-      const id = `rel-choix-${i}`;
+      const id = id_(`rel-choix-${i}`);
       return h("label", { class: "fid-coche", for: id }, h("input", { type: "checkbox", id, checked: !exclus.has(r.cle), disabled: etatEcran.occupe, onchange: (e) => choisir(() => (e.target.checked ? exclus.delete(r.cle) : exclus.add(r.cle)), id) }), h("span", { class: "sr-seulement" }, tr("Choisir {nom}", { nom: nomAffiche(r) })));
     };
     const rangee = (r) =>
       h(
         r.cle ? "a" : "div",
         { class: `rel-rangee${r.cle ? "" : " sans"}`, href: r.cle ? lien(mois, r.cle) : null },
-        h("span", { class: "rel-nom" }, h("strong", null, r.cle ? nomAffiche(r) : tr("Sans prestataire")), h("small", null, r.cle ? tr("{n} service(s)", { n: r.totaux.services }) : tr("{n} service(s) sur aucun relevé : ajoutez le prestataire à la réservation", { n: r.totaux.services })), r.cle && !r.nom ? h("small", { class: "rel-manque" }, sansNom(r)) : null, r.totaux.sans_facture && r.cle ? h("small", { class: "rel-manque" }, tr("{n} sans facture", { n: r.totaux.sans_facture })) : null),
+        h("span", { class: "rel-nom" }, h("strong", null, r.cle ? nomAffiche(r) : tr("Sans prestataire")), h("small", null, r.cle ? pluriel(r.totaux.services, "{n} service", "{n} services") : pluriel(r.totaux.services, "{n} service sur aucun relevé : ajoutez le prestataire à la réservation", "{n} services sur aucun relevé : ajoutez le prestataire à leur réservation")), r.cle && !r.nom ? h("small", { class: "rel-manque" }, sansNom(r)) : null, r.totaux.sans_facture && r.cle ? h("small", { class: "rel-manque" }, tr("{n} sans facture", { n: r.totaux.sans_facture })) : null),
         [[tr("Reçu"), r.totaux.entrees], [tr("Payé"), r.totaux.sorties], [tr("Solde"), r.totaux.solde], [tr("Part agence"), r.totaux.part]].map(([libelle, v]) => h("span", { class: "rel-valeur" }, h("small", null, libelle), h("span", null, m(v)))),
         h("span", { class: "rel-colonne-etat" }, badge(r))
       );
     return [
       flux(total),
-      modifies ? h("p", { class: "rel-alerte", role: "status" }, tr("{n} relevé(s) envoyé(s) ont changé depuis l'envoi. Ouvrez-les pour voir quoi.", { n: modifies })) : null,
+      modifies ? h("p", { class: "rel-alerte", role: "status" }, pluriel(modifies, "{n} relevé envoyé a changé depuis. Ouvrez-le pour voir quoi.", "{n} relevés envoyés ont changé depuis. Ouvrez-les pour voir quoi.")) : null,
       etatEcran.occupe ? progres : null,
       etatEcran.pret
         ? h(
@@ -415,11 +404,11 @@ export async function vueReleves(moisUrl, cleUrl) {
             { class: "fid-filtres" },
             h(
               "label",
-              { class: "fid-filtre", for: "rel-mise-en-page" },
+              { class: "fid-filtre", for: id_("rel-mise-en-page") },
               h("span", null, tr("Mise en page du PDF du mois")),
               h(
                 "select",
-                { id: "rel-mise-en-page", disabled: etatEcran.occupe, onchange: (e) => { etatEcran.condense = e.target.value === "condense"; retenirMiseEnPage(e.target.value); } },
+                { id: id_("rel-mise-en-page"), disabled: etatEcran.occupe, onchange: (e) => { etatEcran.condense = e.target.value === "condense"; retenirMiseEnPage(e.target.value); } },
                 h("option", { value: "condense", selected: etatEcran.condense }, tr("Condensé, plusieurs partenaires par page")),
                 h("option", { value: "separe", selected: !etatEcran.condense }, tr("Une page par partenaire"))
               )
@@ -440,15 +429,6 @@ export async function vueReleves(moisUrl, cleUrl) {
     ];
   }
 
-  const valeurChangee = (champ, v) => {
-    if (v === null || v === "") return tr("rien");
-    if (typeof v === "boolean") return v ? tr("oui") : tr("non");
-    if (MONTANTS.has(champ)) return m(v);
-    if (champ === "date_service" || champ === "commission_recue_le") return formatDate(v);
-    // Listes écrites par comparer() : « numéro montant » pour les factures, « date montant » pour les versements, séparés par « + ».
-    if (champ === "factures" || champ === "paiements") return v.split(" + ").map((x) => { const [a, montant] = x.split(" "); return `${champ === "paiements" ? formatDate(a) : a} (${m(Number(montant))})`.trim(); }).join(" + ");
-    return String(v);
-  };
   const blocChangements = (r) => {
     const e = r.etat;
     if (!e.changements.length) return null;
@@ -458,26 +438,15 @@ export async function vueReleves(moisUrl, cleUrl) {
       { class: "rel-changements" },
       h("h2", null, envoye ? tr("Ce qui a changé depuis l'envoi du {date}", { date: formatDate(e.envoyee.envoye_le) }) : tr("Ce qui a changé depuis la préparation")),
       h("p", { class: "aide" }, envoye ? tr("La version {n} envoyée reste telle quelle. Téléchargez la nouvelle version, envoyez-la puis marquez-la envoyée.", { n: e.envoyee.version }) : tr("Le PDF se refera avec les chiffres d'aujourd'hui.")),
-      h(
-        "ul",
-        null,
-        e.changements.map((c) =>
-          h(
-            "li",
-            null,
-            h("strong", null, [c.ligne.dossier, c.ligne.libelle].filter(Boolean).join(", ")),
-            c.type === "ajoute" ? h("p", null, tr("Ajouté au relevé")) : c.type === "retire" ? h("p", null, tr("Retiré du relevé")) : h("ul", null, c.champs.map((x) => h("li", null, tr("{champ} :", { champ: CHAMPS[x.champ]() }), " ", h("s", null, valeurChangee(x.champ, x.avant)), " ", h("span", { class: "sr-seulement" }, tr("devient")), h("b", null, valeurChangee(x.champ, x.apres)))))
-          )
-        )
-      )
+      listeChangements(e.changements, m)
     );
   };
 
   const raisons = (l) => l.manque.map((x) => texteManque(x, m(l.reste_net), netAZero(l))).join(" ; ");
   // Le motif d'un service bloqué est un lien vers ce service dans son dossier (relecture R446-03).
   const motif = (l, texte) => {
-    const resa = l.manque.length && l.origine === "service" ? etat.db.reservations.find((x) => x.id === l.reservation_id) : null;
-    return resa ? h("a", { class: "rel-puce manque rel-puce-lien", href: lienService(resa) }, texte) : h("span", { class: "rel-puce manque" }, texte);
+    const resa = l.manque.length && l.origine === "service" ? cx.db.reservations.find((x) => x.id === l.reservation_id) : null;
+    return resa ? h("a", { class: "rel-puce manque rel-puce-lien", href: sortie(lienService(resa)) }, texte) : h("span", { class: "rel-puce manque" }, texte);
   };
 
   const carteLigne = (l) => {
@@ -541,7 +510,7 @@ export async function vueReleves(moisUrl, cleUrl) {
     const r = cle ? etatEcran.releves.find((x) => x.cle === cle) : null;
     const corps = cle && r ? vuePartenaire(r) : vueMois();
     racine.setAttribute("aria-busy", etatEcran.occupe ? "true" : "false");
-    racine.replaceChildren(...[titre, ongletsFiduciaire("releves"), r ? null : barreMois(), ...corps, r ? null : h("p", { class: "aide rel-note" }, tr("Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service ; un service sans date suit sa première facture, sinon son paiement.", { mois: moisEn(mois) }))].filter(Boolean));
+    racine.replaceChildren(...[integre ? null : titre, integre ? null : ongletsFiduciaire("releves"), r || integre ? null : barreMois(), ...corps, r ? null : h("p", { class: "aide rel-note" }, tr("Les documents remis à la fiduciaire sont en anglais ({mois}). Le mois suit la date du service ; un service sans date suit sa première facture, sinon son paiement.", { mois: moisEn(mois) }))].filter(Boolean));
   }
 
   let pret;

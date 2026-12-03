@@ -3,6 +3,8 @@
 import { etat } from "../etat.mjs";
 import { h } from "../ui.mjs";
 import { renderDocument } from "../document.mjs";
+import { setMasquerMontants } from "../calc.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { contenuDepuisFacture, reglagesFiduciaire } from "../fiduciaire-calc.mjs";
 import { construirePdf, decouperPages, hauteurPage } from "../pdf-simple.mjs";
 import { tr } from "../i18n.mjs";
@@ -23,7 +25,14 @@ export function reglagesEmetteur(facture = null) {
 
 export function feuilleFacture(facture) {
   const { doc, client, dossier } = contenuDepuisFacture(facture);
-  return renderDocument({ type: "facture", doc, dossier, client, reglages: reglagesFiduciaire(reglagesEmetteur(facture), facture), recu: 0 });
+  // Les montants se montrent ou se masquent selon les droits dans l'entreprise de la facture, pas dans celle du menu (écran Comptabilité).
+  const masque = (id) => setMasquerMontants(!contexteEntreprise(id).peut("finances.voir"));
+  if (facture.entite_id) masque(facture.entite_id);
+  try {
+    return renderDocument({ type: "facture", doc, dossier, client, reglages: reglagesFiduciaire(reglagesEmetteur(facture), facture), recu: 0 });
+  } finally {
+    masque(etat.entiteId);
+  }
 }
 
 export const nomFichierFacture = (facture) => `${facture.numero}.pdf`;

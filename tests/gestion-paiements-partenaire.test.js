@@ -172,7 +172,7 @@ test("R404-03 : le payé en trop et le payé sans net prévu se montrent à part
   // Un service hors du dû (annulé) n'est pas « payé en trop » : il est à se faire rendre en entier.
   b.table.m0 = { net_prevu: 700, net_paye: 700, paye_le: "2026-11-20" };
   assert.deepEqual([aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D46"), b.netDe).trop], [0]);
-  assert.match(lire("src/gestion/js/views/du.mjs"), /texteTrop\(g\.trop, g\.payeSansNet\)/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /texteTrop\(g\.trop, g\.payeSansNet, cx\)/);
   assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /Payé en trop \{montant\}/);
 });
 
@@ -376,9 +376,9 @@ test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en
   assert.match(supa, /rpc\("banque_nets_sortis", \{ p_entite: entiteId \}\);\s+if \(error\) \{\s+if \(!fonctionAbsente\(error\)\) console\.warn\("banque_nets_sortis", error\.message\);\s+return \[\];/, "fonction absente ou refus : aucune sortie, pas d'erreur à l'écran");
   assert.match(lire("src/gestion/js/store-local.mjs"), /async banqueNetsSortis\(\) \{\s+return \[\];/);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(vue, /if \(!entite \|\| !voitAPayer\(\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");
+  assert.match(vue, /if \(!entite \|\| !voitAPayer\(cx\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");
   assert.match(vue, /reservation_id: l\.reservation\.id, vu: l\.paye,/, "payer envoie toujours le net NOTÉ, pas le plus grand");
-  assert.match(lire("src/gestion/js/views/du.mjs"), /duParPartenaire\(etat\.db\.reservations, netAvecSortie, dossiersAnnules\(\)\)/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /duParPartenaire\(cx\.db\.reservations, netAvecSortie, dossiersAnnules\(\)\)/);
 });
 
 test("R404-19 : une sortie en banque non notée se note d'abord, puis le solde se paie, et il ne reste rien", () => {

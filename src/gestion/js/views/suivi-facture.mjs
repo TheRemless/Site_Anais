@@ -1,7 +1,8 @@
 // La facture suit la réservation : un seul chemin pour la date, les personnes, le mode de règlement et l'annulation.
 // Le formulaire de réservation, « Changer le jour » du prestataire, l'annulation par le sélecteur et l'alignement sur la facture passent tous par ici :
 // le nouveau total est montré avant d'enregistrer, une facture déjà envoyée demande confirmation, et le prestataire peut être prévenu.
-import { etat, chargerDossier, peut, reglages, nomPartenaire, modifier, inserer, modeExcursions, modeTaxi, netPrestation, netTrajet } from "../etat.mjs";
+import { etat, chargerDossier, peut, reglages, nomPartenaire, modifier, inserer, modeExcursions, modeTaxi } from "../etat.mjs";
+import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
 import { contenuCourse, ligneCourse } from "../taxi-calc.mjs";
 import { uid, CONTENU_DEFAUT } from "../defauts.mjs";
 import { h, modal, confirmer, toast } from "../ui.mjs";
@@ -30,7 +31,9 @@ const listeService = (cles) => {
 // Les options de contenuAvecService tirées de la base en mémoire.
 // Le tarif enfant (prix enfant de la prestation, ou prestation enfant séparée) donne le net des lignes enfant (contrôle du 17.11.2026, D4).
 // `langueDoc` : la langue des documents de l'entreprise (anglais chez Secret et Taxi), pour une option ajoutée sur la facture.
-const optionsService = (personnes) => ({ langueDoc: langueClient(reglages()) === "en" ? "en" : "", prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null, netDe: (p) => { const n = netPrestation(p); return n ? n.net : undefined; }, tarifEnfantDe: (pid) => tarifEnfantCatalogue({ prestation_id: pid }), personnes, nomPartenaire });
+const netPrestationDans = (db, p) => db.prestations_nets.find((n) => n.prestation_id === p.id) || null;
+const netTrajetDans = (db, t) => db.trajets_nets.find((n) => n.trajet_id === t.id) || null;
+const optionsService = (personnes, cx = contexteEntreprise()) => ({ langueDoc: langueClient(cx.reglages()) === "en" ? "en" : "", prestationDe: (id) => cx.db.prestations.find((p) => p.id === id) || null, netDe: (p) => { const n = netPrestationDans(cx.db, p); return n ? n.net : undefined; }, tarifEnfantDe: (pid) => tarifEnfantDans(cx, { prestation_id: pid }), personnes, nomPartenaire: cx.nomPartenaire });
 
 // Les documents du dossier (devis, factures) avec leur contenu une fois ce service retiré. Vide quand le service n'est sur aucun document.
 export function documentsSansService(documents, r) {
@@ -178,26 +181,27 @@ export function texteRaisonEnfant(raison) {
 
 // Tarif enfant d'une ligne de service, pris dans le catalogue : prix enfant de la prestation (champ « Prix enfant »), sinon la prestation enfant
 // séparée du même partenaire (ancienne façon, toujours valable), sinon le prix enfant du trajet. Le net enfant suit quand on le connaît.
-export function tarifEnfantCatalogue(l) {
+export const tarifEnfantCatalogue = (l) => tarifEnfantDans(contexteEntreprise(), l);
+function tarifEnfantDans({ db }, l) {
   const vide = (x) => x === null || x === undefined || x === "";
   if (l.trajet_id) {
-    const t = etat.db.trajets.find((x) => x.id === l.trajet_id);
+    const t = db.trajets.find((x) => x.id === l.trajet_id);
     if (!t || vide(t.prix_enfant)) return null;
-    const n = netTrajet(t);
+    const n = netTrajetDans(db, t);
     return { unite: Number(t.prix_enfant), net: n && !vide(n.net_enfant) ? Number(n.net_enfant) : null };
   }
   if (!l.prestation_id) return null;
-  const p = etat.db.prestations.find((x) => x.id === l.prestation_id);
+  const p = db.prestations.find((x) => x.id === l.prestation_id);
   if (!p) return null;
   // Champ « Prix enfant » du lot A (`details.enfant`, lu par prixEnfantDe) : le net enfant de la même prestation suit. Un frais réglé sur place n'a pas de ligne enfant.
   const prix = p.sur_place ? null : prixEnfantDe(p);
   if (prix !== null) {
-    const n = netPrestation(p);
+    const n = netPrestationDans(db, p);
     return { unite: Number(prix), net: n && !vide(n.net_enfant) ? Number(n.net_enfant) : null };
   }
-  const e = prestationEnfant(p, etat.db.prestations);
+  const e = prestationEnfant(p, db.prestations);
   if (!e || vide(e.prix_vente)) return null;
-  const n = netPrestation(e);
+  const n = netPrestationDans(db, e);
   return { unite: Number(e.prix_vente), net: n && !vide(n.net) ? Number(n.net) : null, prestation_id: e.id };
 }
 
@@ -258,14 +262,16 @@ export function apercuFacture(r, valeurs) {
 //   `changements` : [{ doc, suite }] à écrire ; `restants` : [{ type, raison, lignes, qte }] pour les factures qui gardent l'ancien prix.
 function apercuPrix(r, montant) {
   if (!lieeFacture(r) || !Number.isFinite(montant)) return null;
-  const taxi = modeTaxi();
-  const docs = etat.db.documents.filter((x) => x.dossier_id === r.dossier_id && (taxi ? x.type === "facture" : ["facture", "facture_locale", "devis"].includes(x.type)));
+  // La correction d'une commission se fait aussi depuis la Comptabilité, dans une autre entreprise que celle du menu.
+  const cx = contexteDeLaLigne(r);
+  const taxi = cx.modeTaxi();
+  const docs = cx.db.documents.filter((x) => x.dossier_id === r.dossier_id && (taxi ? x.type === "facture" : ["facture", "facture_locale", "devis"].includes(x.type)));
   if (!docs.length) return null;
-  const options = optionsService(r.personnes);
+  const options = optionsService(r.personnes, cx);
   const suites = docs.map((doc) => ({ doc, ...suitePrixDocument(doc, r, montant, { taxi, options }) }));
   const factures = suites.filter((x) => x.doc.type !== "devis");
   const principale = factures.find((x) => x.contenu) || factures[0] || null;
-  const devise = ((principale && principale.doc.contenu) || {}).devise || reglages().devise;
+  const devise = ((principale && principale.doc.contenu) || {}).devise || cx.devise();
   return {
     avant: principale ? totaux(principale.doc.contenu).net : null,
     apres: principale ? totaux(principale.contenu || principale.doc.contenu).net : null,
@@ -279,7 +285,7 @@ function apercuPrix(r, montant) {
     restants: factures.filter((x) => x.raison).map((x) => ({ type: x.doc.type, raison: x.raison, lignes: x.lignes, qte: x.qte })),
     changements: suites.filter((x) => x.contenu).map((x) => ({ doc: x.doc, suite: x.contenu })),
     taxi,
-    droit: peut("documents.ecrire"),
+    droit: cx.peut("documents.ecrire"),
   };
 }
 
@@ -348,9 +354,8 @@ export function questionAnnulation(r, documents) {
 
 // En mode excursions, les dates du dossier sont celles de ses réservations : première et dernière date de service.
 export async function synchroniserDatesDossier(dossierId) {
-  if (!modeExcursions()) return;
-  const d = etat.db.dossiers.find((x) => x.id === dossierId);
-  if (!d) return;
-  const dates = datesDepuisReservations(etat.db.reservations.filter((r) => r.dossier_id === dossierId));
+  const d = etat.brut.dossiers.find((x) => x.id === dossierId);
+  if (!d || !contexteEntreprise(d.entite_id).modeExcursions()) return;
+  const dates = datesDepuisReservations(etat.brut.reservations.filter((r) => r.dossier_id === dossierId));
   if (dates.date_depart !== (d.date_depart || null) || dates.date_retour !== (d.date_retour || null)) await modifier("dossiers", dossierId, dates);
 }

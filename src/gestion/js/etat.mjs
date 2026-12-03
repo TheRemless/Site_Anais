@@ -30,6 +30,7 @@ import { entreprisesDuNumero } from "./whatsapp-comptes-calc.mjs";
 
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "taches", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "demandes_site", "bandeaux_site"];
 const CLE_ENTITE = "gestion-zwald-entite";
+export const CLE_RETOUR_COMPTA = "gestion-compta-entite";
 
 // `documentsOuverts` : documents en cours d'édition. La synchronisation ne leur retire pas leur copie en mémoire, l'éditeur en a besoin.
 // `retour` : ce qu'a demandé le lien qui a ouvert l'outil (invitation, mot de passe oublié) ou son erreur (lien expiré), voir compte-calc.mjs.
@@ -296,16 +297,20 @@ export const entitesAccessibles = () => [...etat.brut.entites].filter((e) => e.a
 export const entiteActive = () => etat.brut.entites.find((e) => e.id === etat.entiteId) || null;
 
 // Une copie de travail limitée à l'entreprise active : les écrans lisent etat.db sans se soucier des autres.
-function rebatir() {
-  const e = etat.entiteId;
+// `donneesDe` : la même copie pour une autre entreprise accessible (écran Comptabilité, contexte-entreprise.mjs).
+export function donneesDe(e) {
   const db = {};
   // Les tables du site (migration 30) peuvent manquer dans une copie ancienne : liste vide.
   for (const t of TABLES) db[t] = (etat.brut[t] || []).filter((r) => r.entite_id === e);
   // Fiches partagées (migration 46) : une fiche d'une autre entreprise utilisée par un dossier d'ici se lit comme les autres (son nom sur
   // le dossier, le voucher, la feuille du jour). Elle reste la fiche de son entreprise : voir clientEtranger.
   db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
-  db.reglages = resoudreImages(completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() }));
+  db.reglages = reglagesDe(e);
   db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
+  return db;
+}
+function rebatir() {
+  const db = donneesDe(etat.entiteId);
   // Exemples en gris de l'organisation (lot L3) : ceux de l'île si ses réglages le disent (exemples.mjs).
   noterExemples(organisationActiveId(), db.reglages.exemples);
   etat.db = db;
@@ -329,7 +334,9 @@ export function changerEntite(id, { naviguer = true } = {}) {
   etat.entiteId = id;
   // Un changement d'entreprise choisi dans le bandeau quitte le voucher fait sous un autre logo.
   etat.voucherDepuis = null;
+  // L'aller-retour depuis la Comptabilité (app.mjs) ne survit pas à un changement d'entreprise choisi.
   try {
+    sessionStorage.removeItem(CLE_RETOUR_COMPTA);
     localStorage.setItem(CLE_ENTITE, id);
   } catch {
     // sans importance
@@ -644,13 +651,13 @@ export const supprimer = (...a) => ecrire(() => supprimerBrut(...a));
 
 // `versionLue` : la version des réglages au moment où l'écran s'est ouvert. La synchronisation a pu apporter une version plus récente
 // entre-temps : c'est bien celle que la personne a vue qui sert de référence, sinon son enregistrement écraserait l'autre sans le dire.
-async function enregistrerReglagesBrut(valeur, versionLue) {
-  const avant = versionLue ?? (etat.brut.reglages_maj || {})[etat.entiteId];
+async function enregistrerReglagesBrut(valeur, versionLue, id = etat.entiteId) {
+  const avant = versionLue ?? (etat.brut.reglages_maj || {})[id];
   // Images (lot L3) : aucune adresse signée ni de repli n'entre en base, une image inchangée garde sa valeur et sa référence Storage.
-  valeur = deresoudreImages(valeur, etat.brut.reglages[etat.entiteId]);
-  const maj = await etat.store.enregistrerReglages(etat.entiteId, valeur, avant);
-  etat.brut.reglages[etat.entiteId] = valeur;
-  if (maj) (etat.brut.reglages_maj ||= {})[etat.entiteId] = maj;
+  valeur = deresoudreImages(valeur, etat.brut.reglages[id]);
+  const maj = await etat.store.enregistrerReglages(id, valeur, avant);
+  etat.brut.reglages[id] = valeur;
+  if (maj) (etat.brut.reglages_maj ||= {})[id] = maj;
   rebatir();
 }
 export const enregistrerReglages = (...a) => ecrire(() => enregistrerReglagesBrut(...a));
@@ -972,7 +979,10 @@ export async function relireNets(reservationIds) {
   }
 }
 
+// Dans l'entreprise de la fiche, pas dans celle du menu : revenir à la Comptabilité pendant l'enregistrement change le menu entre deux écritures.
 export async function enregistrerLie(table, cle, parentId, valeurs) {
-  const existante = etat.db[table].find((r) => r[cle] === parentId);
-  return existante ? modifier(table, existante.id, valeurs) : inserer(table, { [cle]: parentId, ...valeurs });
+  const existante = etat.brut[table].find((r) => r[cle] === parentId);
+  if (existante) return modifier(table, existante.id, valeurs);
+  const parent = (etat.brut[{ reservation_id: "reservations", partenaire_id: "partenaires", prestation_id: "prestations", trajet_id: "trajets" }[cle]] || []).find((r) => r.id === parentId);
+  return inserer(table, { [cle]: parentId, ...valeurs, ...(parent && parent.entite_id ? { entite_id: parent.entite_id } : {}) });
 }

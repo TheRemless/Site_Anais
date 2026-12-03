@@ -6,14 +6,15 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, appliquerLignes, reglagesDe, poserGarde } from "../etat.mjs";
+import { etat, naviguer, organisationActiveId, permissionsDe, appliquerLignes, reglagesDe, poserGarde } from "../etat.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { NATURES, naturesDuSens, NOM_CIBLE, ETATS_JUSTIF, justificatif, comptesJustif, parJour } from "../banque-justif.mjs";
 import { MOTIFS_CORRECTION, luCorrection } from "../encaisser-calc.mjs";
 import { planCorrection, versement } from "../banque-correction.mjs";
 import { MOYENS_DEFAUT } from "../defauts.mjs";
 import { nomMoyen } from "../reglages-calc.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
+import { formatDate, aujourdhui } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import {
@@ -107,28 +108,31 @@ const fichierEnBase64 = (f) =>
     lecteur.readAsDataURL(f);
   });
 
-export async function vueBanque() {
+// `integre` : posé par l'écran Comptabilité, qui porte le titre et le mois : { entite (filtre, ou null), entites (les entreprises de l'écran), mois,
+// adresse({ mois, compte, vue }), lien(contexte, adresse) }. Tous les comptes de l'organisation sont alors dans le même sélecteur.
+export async function vueBanque({ integre = null } = {}) {
   if (!document.querySelector(`link[data-feuille="banque"]`)) document.head.append(h("link", { rel: "stylesheet", "data-feuille": "banque", href: new URL(CSS, document.baseURI).href }));
   const titre = tr("Banque");
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "banque" });
-  if (!peut("banque.voir")) return h("div", { "data-titre": titre }, h("div", { class: "entete" }, h("h1", null, titre)), vide(tr("Accès réservé"), tr("Cet écran demande le droit de voir les relevés bancaires.")));
+  if (!integre && !permissionsDe(etat.entiteId).includes("banque.voir")) return h("div", { "data-titre": titre }, h("div", { class: "entete" }, h("h1", null, titre)), vide(tr("Accès réservé"), tr("Cet écran demande le droit de voir les relevés bancaires.")));
   // Droits lus sur l'entreprise du compte, qui peut être une autre entreprise de l'organisation (la base les vérifie là) : posés plus
   // bas, une fois le compte choisi (relecture indépendante de la PR 424).
-  let ecrit = peut("banque.rapprocher");
-  let regle = peut("banque.regler");
-  let voitSalaires = peut("salaires.voir");
-  let importe = ecrit && voitSalaires;
+  let ecrit = false;
+  let regle = false;
+  let voitSalaires = false;
+  let importe = false;
   const IMPORT_RESERVE = N_("Importer un relevé demande aussi le droit de voir les salaires : le relevé les montre.");
   const categorieProposee = (c) => voitSalaires || c.cle !== "salaires";
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const moisAvant = moisDecale(aujourdhui().slice(0, 7), -1);
-  const ecran = { ouvert: null, comptes: null, compteId: params.get("compte") || null, periode: /^\d{4}-\d{2}$/.test(params.get("mois") || "") ? params.get("mois") : moisAvant, onglet: params.get("vue") || "mouvements", filtre: "a_traiter", recherche: "", choisis: new Set(), d: null, occupe: false };
+  const ecran = { ouvert: null, comptes: null, compteId: params.get("compte") || null, periode: integre ? integre.mois : /^\d{4}-\d{2}$/.test(params.get("mois") || "") ? params.get("mois") : moisAvant, onglet: params.get("vue") || "mouvements", filtre: "a_traiter", recherche: "", choisis: new Set(), d: null, occupe: false };
 
   // Quitter l'écran avec une explication commencée (menu, recherche, retour) demande d'abord : app.mjs lit cette garde.
   const garde = () => !!ecran.d && saisieEnCours();
   garde.message = N_("Une explication commencée n'est pas enregistrée. Quitter sans enregistrer ?");
   // L'adresse tenue à jour par l'écran (mois, compte) : recliquer « Banque » dans le menu demande aussi, et « Rester » garde le mois affiché.
-  garde.adresse = () => adresseBanque(ecran);
+  const adresse = () => (integre ? integre.adresse({ mois: ecran.periode, compte: ecran.compteId, vue: ecran.onglet === "mouvements" ? null : ecran.onglet }) : adresseBanque(ecran));
+  garde.adresse = () => adresse();
   poserGarde(garde);
 
   racine.append(squelette(5));
@@ -145,18 +149,24 @@ export async function vueBanque() {
   // Les comptes de l'entreprise active ; sans compte ici, ceux des autres entreprises de l'organisation (défaut du 02.12.2026 : le compte
   // ouvert sous une entreprise reçoit les commissions d'une autre, et l'écran ouvert depuis celle-ci disait « Aucun compte bancaire »).
   const orgActive = organisationActiveId();
-  const ici = (() => {
-    const propres = ecran.comptes.filter((c) => c.entite_id === etat.entiteId && c.actif);
+  // Dans la Comptabilité, sans filtre, tous les comptes de l'organisation ; avec un filtre, ceux de l'entreprise, sinon tous.
+  const comptesIci = () => {
+    const propres = integre && !integre.entite ? [] : ecran.comptes.filter((c) => c.entite_id === (integre ? integre.entite : etat.entiteId) && c.actif);
     return propres.length ? propres : ecran.comptes.filter((c) => c.actif && c.organisation_id && c.organisation_id === orgActive);
-  })();
+  };
+  const ici = comptesIci();
   const premierCompte = () => (ici[0] || {}).id || null;
   const nomEntite = (id) => ((etat.brut.entites || []).find((e) => e.id === id) || {}).nom || "";
   if (!ecran.compteId || !ici.some((c) => c.id === ecran.compteId)) ecran.compteId = premierCompte();
   const compte = () => ecran.comptes.find((c) => c.id === ecran.compteId) || null;
   // Relus à chaque changement de compte : deux comptes peuvent être ceux de deux entreprises où la personne n'a pas les mêmes droits.
+  // L'entreprise de ce qui est à l'écran : celle du compte. Sans compte : celle du filtre, ou la première où la personne règle la banque.
+  const reglables = () => (integre ? integre.entites.filter((id) => permissionsDe(id).includes("banque.regler")) : [etat.entiteId]);
+  const entiteIci = () => (compte() || {}).entite_id || (integre ? integre.entite || reglables()[0] || integre.entites[0] : etat.entiteId);
+  const formatMontant = (n, code) => contexteEntreprise(entiteIci()).formatMontant(n, code);
   const lireDroits = () => {
-    const droits = compte() && compte().entite_id !== etat.entiteId ? permissionsDe(compte().entite_id) : null;
-    const a = (code) => (droits ? droits.includes(code) : peut(code));
+    const droits = permissionsDe(entiteIci());
+    const a = (code) => droits.includes(code);
     ecrit = a("banque.rapprocher");
     regle = a("banque.regler");
     voitSalaires = a("salaires.voir");
@@ -200,10 +210,9 @@ export async function vueBanque() {
   const validesDe = (m) => validesParMouvement(ecran.d.rapprochements).get(m.id) || [];
   const enCentiemes = (c) => argent(c / 100);
 
-  const adresse = () => adresseBanque(ecran);
   const changerAdresse = () => history.replaceState(history.state, "", adresse());
   // Compte pris par défaut (adresse sans compte, ou compte disparu) : l'adresse le dit aussitôt.
-  if (ecran.compteId && params.get("compte") !== ecran.compteId && location.hash.startsWith("#/banque")) changerAdresse();
+  if (ecran.compteId && params.get("compte") !== ecran.compteId && (integre || location.hash.startsWith("#/banque"))) changerAdresse();
   const lisible = (texte) => datesLisibles(texte, formatDate);
   // Ce que la base et la fonction savent déjà faire (banqueMois) : l'écran ne montre aucun geste sans effet.
   const capacite = (cle) => !!((ecran.d && ecran.d.capacites) || {})[cle];
@@ -293,12 +302,14 @@ export async function vueBanque() {
   function entete() {
     const c = compte();
     const choixCompte = ici.length > 1
-      ? h("select", { class: "banque-compte-choix", "aria-label": tr("Compte"), onchange: (e) => changerPage({ compteId: e.target.value }) }, ici.map((x) => h("option", { value: x.id, selected: x.id === ecran.compteId }, `${x.libelle || x.banque} …${String(x.numero).replace(/\D/g, "").slice(-4)}`)))
+      ? h("select", { class: "banque-compte-choix", "aria-label": tr("Compte"), onchange: (e) => changerPage({ compteId: e.target.value }) }, ici.map((x) => h("option", { value: x.id, selected: x.id === ecran.compteId }, `${x.libelle || x.banque} …${String(x.numero).replace(/\D/g, "").slice(-4)}${integre ? ` ${x.devise}, ${nomEntite(x.entite_id)}` : ""}`)))
       : null;
+    const sous = c ? [c.banque, c.libelle, `…${String(c.numero).replace(/\D/g, "").slice(-4)}`, c.devise, integre ? nomEntite(c.entite_id) : c.entite_id !== etat.entiteId ? tr("compte de {entreprise}", { entreprise: nomEntite(c.entite_id) }) : ""].filter(Boolean).join(" · ") : "";
+    if (integre) return h("div", { class: "entete banque-entete-integre" }, choixCompte || h("p", { class: "sous" }, sous), h("div", { class: "entete-actions" }, regle ? h("button", { type: "button", class: "secondaire", onclick: fenetreComptes }, tr("Comptes")) : null, c && importe ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, icone("telecharger"), tr("Importer le relevé")) : null));
     return h(
       "div",
       { class: "entete" },
-      h("div", null, h("h1", null, titre), c ? h("p", { class: "sous" }, [c.banque, c.libelle, `…${String(c.numero).replace(/\D/g, "").slice(-4)}`, c.devise, c.entite_id !== etat.entiteId ? tr("compte de {entreprise}", { entreprise: nomEntite(c.entite_id) }) : ""].filter(Boolean).join(" · ")) : null, choixCompte),
+      h("div", null, h("h1", null, titre), c ? h("p", { class: "sous" }, sous) : null, choixCompte),
       h(
         "div",
         { class: "entete-actions" },
@@ -607,12 +618,15 @@ export async function vueBanque() {
 
   function blocValide(m, valides) {
     const salaire = voitSalaires && valides.some((r) => r.cible === "salaire");
+    // L'entreprise où la fiche se crée : celle du compte si elle a le module. Sinon la seule qui l'a, ou un bouton par entreprise : le menu ne décide pas.
+    const avecPaie = [...new Set([entiteIci(), ...(integre ? integre.entites : [etat.entiteId])])].map((id) => contexteEntreprise(id)).filter((x) => x.moduleActif("salaires") && x.peut("salaires.gerer"));
+    const paies = avecPaie.some((x) => x.id === entiteIci()) ? avecPaie.slice(0, 1) : avecPaie;
     return h(
       "div",
       { class: "banque-explique" },
       h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       h("div", { class: "banque-mvt-actions" },
-        salaire && moduleActif("salaires") && peut("salaires.gerer") ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise()) }, tr("Créer la fiche de salaire")) : null,
+        salaire ? paies.map((paie) => h("a", { class: "bouton secondaire", href: (integre ? integre.lien : (_, a) => a)(paie, lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise())) }, paies.length > 1 ? tr("Créer la fiche de salaire, {entreprise}", { entreprise: paie.nom() }) : tr("Créer la fiche de salaire"))) : null,
         ecrit && !m.masque ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer([tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), valides.some((r) => r.cible === "commission") ? tr("La commission et son reçu restent comme ils sont notés dans le dossier : corrigez-les dans À encaisser s'ils sont faux.") : ""].filter(Boolean).join(" "), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
     );
   }
@@ -1325,7 +1339,7 @@ export async function vueBanque() {
           fermer();
           agir(async () => {
             const id = x ? x.id : crypto.randomUUID();
-            const p = { entite_id: (compte() || {}).entite_id || etat.entiteId, date: date.value, montant: Number(montant.value), categorie: categorie.value, libelle: libelle.value, fournisseur: fournisseur.value, moyen: moyen.value };
+            const p = { entite_id: entiteIci(), date: date.value, montant: Number(montant.value), categorie: categorie.value, libelle: libelle.value, fournisseur: fournisseur.value, moyen: moyen.value };
             const enregistre = await etat.store.banqueRpc("banque_depense_enregistrer", { p: x ? { ...p, id } : p });
             const vraiId = typeof enregistre === "string" ? enregistre : id;
             if (fichier) await etat.store.banqueRpc("banque_depense_enregistrer", { p: { ...p, id: vraiId, piece: await etat.store.banqueDeposerPiece(p.entite_id, vraiId, fichier) } });
@@ -1491,10 +1505,10 @@ export async function vueBanque() {
     const liste = h("div", { class: "banque-comptes" });
     const dessiner = () =>
       liste.replaceChildren(
-        ...ecran.comptes.filter((c) => c.entite_id === etat.entiteId).map((c) => {
+        ...ecran.comptes.filter((c) => reglables().includes(c.entite_id)).map((c) => {
           const mdp = h("input", { type: "password", autocomplete: "off", spellcheck: "false", maxlength: 255, "aria-label": tr("Mot de passe des fichiers de {compte}", { compte: c.libelle || c.banque }) });
           return h("article", { class: "carte" },
-            h("p", { class: "carte-titre" }, [c.banque, c.libelle].filter(Boolean).join(" · ") || tr("Compte")),
+            h("p", { class: "carte-titre" }, [c.banque, c.libelle, reglables().length > 1 ? nomEntite(c.entite_id) : ""].filter(Boolean).join(" · ") || tr("Compte")),
             h("p", { class: "carte-sous" }, `…${String(c.numero).replace(/\D/g, "").slice(-4)} · ${c.devise}${c.actif ? "" : ` · ${tr("inactif")}`}`),
             h("p", { class: "aide" }, c.mot_de_passe_pose_le ? tr("Mot de passe des fichiers posé le {date}. Il n'est jamais réaffiché.", { date: formatDate(c.mot_de_passe_pose_le) }) : tr("Aucun mot de passe posé : nécessaire si la banque protège ses exports.")),
             h("form", { class: "banque-mdp", onsubmit: async (e) => {
@@ -1514,13 +1528,18 @@ export async function vueBanque() {
       const banque = h("input", { type: "text", maxlength: 80, required: true });
       const libelle = h("input", { type: "text", maxlength: 80 });
       const numero = h("input", { type: "text", maxlength: 40, required: true, pattern: "[0-9 \\-]{4,40}", inputmode: "numeric" });
-      const deviseC = h("input", { type: "text", maxlength: 3, required: true, pattern: "[A-Za-z]{3}", value: deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === etat.entiteId), ...ecran.comptes], etat.db.reglages) });
+      const deviseC = h("input", { type: "text", maxlength: 3, required: true, pattern: "[A-Za-z]{3}", value: "" });
+      // Plusieurs entreprises : la personne dit à laquelle est le compte, rien n'est choisi à sa place.
+      const choix = reglables();
+      const entreprise = h("select", { required: true, onchange: () => proposer() }, choix.length > 1 ? h("option", { value: "" }, tr("Choisir")) : null, choix.map((id) => h("option", { value: id, selected: choix.length === 1 || id === (integre && integre.entite) }, nomEntite(id))));
+      const proposer = () => entreprise.value && (deviseC.value = deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === entreprise.value), ...ecran.comptes], contexteEntreprise(entreprise.value).reglages()));
+      proposer();
       const titulaire = h("input", { type: "text", maxlength: 120 });
       return h("details", { class: "banque-nouveau-compte" }, h("summary", null, tr("Ajouter un compte")),
         h("form", { class: "banque-form", onsubmit: async (e) => {
           e.preventDefault();
           try {
-            await etat.store.banqueRpc("banque_compte_enregistrer", { p: { entite_id: etat.entiteId, format: "krungthai", banque: banque.value, libelle: libelle.value, numero: numero.value, devise: deviseC.value.toUpperCase(), titulaire: titulaire.value } });
+            await etat.store.banqueRpc("banque_compte_enregistrer", { p: { entite_id: entreprise.value, format: "krungthai", banque: banque.value, libelle: libelle.value, numero: numero.value, devise: deviseC.value.toUpperCase(), titulaire: titulaire.value } });
             ecran.comptes = await etat.store.banqueComptes();
             change = true;
             toast(tr("Compte ajouté"));
@@ -1529,7 +1548,7 @@ export async function vueBanque() {
             toast(err.message, true);
           }
         } },
-        champ(tr("Banque"), banque), champ(tr("Libellé"), libelle), champ(tr("Numéro de compte"), numero, tr("Le numéro du relevé : le fichier d'un autre compte sera refusé.")), champ(tr("Devise"), deviseC), champ(tr("Titulaire"), titulaire),
+        choix.length > 1 ? champ(tr("Entreprise"), entreprise) : null, champ(tr("Banque"), banque), champ(tr("Libellé"), libelle), champ(tr("Numéro de compte"), numero, tr("Le numéro du relevé : le fichier d'un autre compte sera refusé.")), champ(tr("Devise"), deviseC), champ(tr("Titulaire"), titulaire),
         h("p", { class: "aide" }, tr("Format de l'export : Krungthai Business (Excel et PDF).")),
         h("div", { class: "actions" }, h("button", { type: "submit", class: "principal" }, tr("Ajouter le compte")))));
     };

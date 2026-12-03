@@ -1,55 +1,55 @@
 // Payer un partenaire (01.12.2026, migration 236) : la fenêtre d'enregistrement d'un paiement et la section « À payer aux partenaires » du
 // dossier. La même fenêtre sert dans « Dû aux partenaires » (un ou plusieurs services d'un même partenaire).
 // Réservé au droit « partenaires.nets » ; écrire demande aussi « dossiers.ecrire », comme tous les nets. Rien en Taxi (le client paie le chauffeur).
-import { etat, peut, modeTaxi, moduleActif, reglages, netReservation, payerNets, annulerPaiementNets, relireNets, nomPartenaire, nomClient, naviguer } from "../etat.mjs";
+import { etat, payerNets, annulerPaiementNets, relireNets, nomClient, naviguer } from "../etat.mjs";
+import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
 import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
 import { aPayerDuDossier, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, netAvecBanque, payable, dejaNote, noterSortie, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
-import { prix } from "./prix.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 export const TITRE_A_PAYER = N_("À payer aux partenaires");
-export const voitAPayer = () => peut("partenaires.nets") && !modeTaxi();
-export const peutPayer = () => voitAPayer() && peut("dossiers.ecrire");
+// `cx` : l'entreprise (l'active par défaut). Noms, montants, moyens et droits viennent de l'entreprise de chaque ligne (contexteDeLaLigne).
+export const voitAPayer = (cx = contexteEntreprise()) => cx.peut("partenaires.nets") && !cx.modeTaxi();
+export const peutPayer = (cx = contexteEntreprise()) => voitAPayer(cx) && cx.peut("dossiers.ecrire");
 
 // Sorties en banque des nets de l'entreprise (migration 217, RB-02), relues à chaque affichage du dû ou d'un dossier. Tant que la réponse
 // n'est pas là, ou sans module Banque, l'écran montre le net noté payé seul. `apres` : redessiner quand les sorties ont changé.
-let sortis = { entite: null, carte: new Map(), cle: "" };
-export function chargerSortisBanque(apres = () => {}) {
-  const entite = etat.entiteId;
-  if (!entite || !voitAPayer() || typeof etat.store.banqueNetsSortis !== "function") return;
-  if (sortis.entite !== entite) sortis = { entite, carte: new Map(), cle: "" };
+const sortis = new Map();
+export function chargerSortisBanque(apres = () => {}, cx = contexteEntreprise()) {
+  const entite = cx.id;
+  if (!entite || !voitAPayer(cx) || typeof etat.store.banqueNetsSortis !== "function") return;
   etat.store.banqueNetsSortis(entite).then((lignes) => {
     const carte = sortisParNet(lignes);
     const cle = JSON.stringify([...carte].sort());
-    if (etat.entiteId !== entite || cle === sortis.cle) return;
-    sortis = { entite, carte, cle };
+    if (cle === (sortis.get(entite) || { cle: "[]" }).cle) return;
+    sortis.set(entite, { carte, cle });
     apres();
   }, () => {});
 }
 // Le net d'un service, complété de ce que la banque a déjà sorti pour lui.
-export const netAvecSortie = (r) => netAvecBanque(netReservation(r), sortis.entite === etat.entiteId ? sortis.carte : null);
+export const netAvecSortie = (r) => netAvecBanque(contexteDeLaLigne(r).netReservation(r), (sortis.get(r.entite_id) || {}).carte || null);
 
-const dossierDe = (r) => etat.db.dossiers.find((d) => d.id === r.dossier_id) || null;
+const dossierDe = (r) => contexteDeLaLigne(r).dossierDe(r.dossier_id);
 export const clientDuService = (r) => {
   const d = dossierDe(r);
-  const c = d ? etat.db.clients.find((x) => x.id === d.client_id) || null : null;
+  const c = d ? contexteDeLaLigne(r).clientDe(d.client_id) : null;
   return c ? nomClient(c) : "";
 };
 export const refDuService = (r) => (dossierDe(r) || {}).ref || "";
 // Le nom d'un moyen de paiement des réglages (un moyen archivé garde son nom), ou le code tel quel.
-export const nomMoyenPaiement = (id) => {
+export const nomMoyenPaiement = (id, cx = contexteEntreprise()) => {
   if (!id) return "";
   // Une sortie vue en banque puis notée ici (R404-19) : un code réservé, hors de la liste des moyens de l'agence (R462-06).
   if (id === MOYEN_SORTIE_BANQUE) return tr("Banque");
-  const m = ((reglages().listes || {}).moyens || []).find((x) => x.id === id);
+  const m = ((cx.reglages().listes || {}).moyens || []).find((x) => x.id === id);
   return m ? tr(m.label) : id;
 };
 // « Payé le 30.11.2026 · Virement · REF-0001 » : ce qu'on sait d'un paiement fait.
-export const textePaiement = (l) => [l.paye_le ? tr("Payé le {date}", { date: formatDate(l.paye_le) }) : tr("Payé, sans date"), nomMoyenPaiement(l.moyen), l.note].filter(Boolean).join(" · ");
+export const textePaiement = (l) => [l.paye_le ? tr("Payé le {date}", { date: formatDate(l.paye_le) }) : tr("Payé, sans date"), nomMoyenPaiement(l.moyen, contexteDeLaLigne(l.reservation)), l.note].filter(Boolean).join(" · ");
 
 export { messageRefus };
 
@@ -73,6 +73,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
   const dues = (lignes || []).map((l) => (sortieDejaNotee ? dejaNote(l) : l)).filter(payable);
   if (!dues.length) return toast((lignes || []).some((l) => l.aNoter > 0 || l.question) ? ERREURS.sortie() : ERREURS.rien());
   const seul = dues.length === 1;
+  const { prix, reglages, nomPartenaire } = contexteDeLaLigne(dues[0].reservation);
   // Le jour dans le fuseau de l'organisation, pas celui de l'appareil (relecture R404-07) : depuis l'Europe en soirée, la date d'un
   // virement fait le jour même en Thaïlande était refusée comme future. La base contrôle avec le même jour (jour_organisation).
   const ajd = jourLocal();
@@ -178,6 +179,7 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
   const liste = [...new Map((Array.isArray(lignes) ? lignes : [lignes]).map((l) => [l.reservation.id, l])).values()];
   if (!liste.length) return;
   const versement = lot !== undefined;
+  const { prix, nomPartenaire } = contexteDeLaLigne(liste[0].reservation);
   const partenaire = nomPartenaire(liste[0].partenaire_id) || tr("ce partenaire");
   const montant = prix(Math.round(liste.reduce((s, l) => s + (versement ? l.verse : l.paye), 0) * 100) / 100);
   const plusieursFois = !versement && liste.some((l) => l.versements.length > 1);
@@ -228,6 +230,7 @@ export async function annulerPaiementPartenaire(lignes, { apres = () => {}, lot 
 
 // L'état d'une ligne, en une étiquette.
 export function etiquetteAPayer(l) {
+  const { prix } = contexteDeLaLigne(l.reservation);
   if (l.horsDu) return h("span", { class: "tag alerte" }, l.reservation.paye_sur_place && l.reservation.statut !== "annule" ? tr("Payé, service passé sur place") : tr("Payé, service annulé"));
   if (l.etat === "sans_net") return h("span", { class: "tag tag-alerte" }, tr("Net à saisir"));
   if (l.trop) return h("span", { class: "tag tag-alerte" }, tr("Payé en trop {montant}", { montant: prix(l.trop) }));
@@ -240,19 +243,23 @@ export function etiquetteAPayer(l) {
 
 // Ce qu'on sait des paiements d'un service : un versement par ligne quand il y en a plusieurs.
 // « Sorti en banque : 350 le 30.11.2026 » : dit d'où vient le chiffre quand la banque prouve plus que ce qui est noté payé (RB-02).
-export const texteSortiBanque = (montant, le = null) => (le ? tr("Sorti en banque : {montant}, le {date}", { montant: prix(montant), date: formatDate(le) }) : tr("Sorti en banque : {montant}", { montant: prix(montant) }));
+export const texteSortiBanque = (montant, le = null, { prix } = contexteEntreprise()) => (le ? tr("Sorti en banque : {montant}, le {date}", { montant: prix(montant), date: formatDate(le) }) : tr("Sorti en banque : {montant}", { montant: prix(montant) }));
 export function detailPaiements(l) {
+  const { prix } = contexteDeLaLigne(l.reservation);
   // Quand un paiement d'un autre montant est noté à la main, l'écran ne sait pas si la sortie est ce paiement : il le dit.
-  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.sortiBanque, l.sortiLe), l.question ? tr("les {note} déjà notés à la main en font-ils partie ?", { note: prix(l.noteMain) }) : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé")].join(" · "))];
+  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.sortiBanque, l.sortiLe, { prix }), l.question ? tr("les {note} déjà notés à la main en font-ils partie ?", { note: prix(l.noteMain) }) : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé")].join(" · "))];
   return detailPaiementsNotes(l);
 }
 function detailPaiementsNotes(l) {
+  const cx = contexteDeLaLigne(l.reservation);
+  const { prix } = cx;
   if (!l.paye) return null;
-  if (l.versements.length > 1) return l.versements.map((v) => h("span", { class: "pp-fait" }, [v.date ? tr("Payé le {date}", { date: formatDate(v.date) }) : tr("Payé, sans date"), prix(v.montant), nomMoyenPaiement(v.moyen), v.note].filter(Boolean).join(" · ")));
+  if (l.versements.length > 1) return l.versements.map((v) => h("span", { class: "pp-fait" }, [v.date ? tr("Payé le {date}", { date: formatDate(v.date) }) : tr("Payé, sans date"), prix(v.montant), nomMoyenPaiement(v.moyen, cx), v.note].filter(Boolean).join(" · ")));
   return h("span", { class: "pp-fait" }, [textePaiement(l), l.etat === "partiel" ? tr("{paye} sur {prevu}", { paye: prix(l.paye), prevu: prix(l.prevu) }) : ""].filter(Boolean).join(" · "));
 }
 // Le montant mis en avant et son mot : ce qui reste, sinon ce qui a été payé.
 export function montantLigne(l) {
+  const { prix } = contexteDeLaLigne(l.reservation);
   if (l.etat === "sans_net") return h("div", { class: "pp-combien" }, "—");
   if (l.etat === "rien") return h("div", { class: "pp-combien" }, h("strong", null, prix(0)));
   return h("div", { class: "pp-combien" }, h("strong", null, prix(l.reste > 0 ? l.reste : l.montre)), h("span", null, l.reste > 0 ? tr("à payer") : tr("payé")));
@@ -267,6 +274,7 @@ export function montantLigne(l) {
 // sortie ? » vient d'être tranchée (R462-01), pour le texte de la confirmation.
 export async function noterSortieBanque(l, { apres = () => {}, montant = l.aNoter, reponse = null } = {}) {
   if (!(montant > 0)) return;
+  const { prix, nomPartenaire } = contexteDeLaLigne(l.reservation);
   const partenaire = nomPartenaire(l.partenaire_id) || tr("ce partenaire");
   const quand = l.sortiLe ? tr("du {date}", { date: formatDate(l.sortiLe) }) : "";
   const texte =
@@ -304,6 +312,7 @@ export async function noterSortieBanque(l, { apres = () => {}, montant = l.aNote
 //             corriger d'abord le net prévu. Sans ce bouton, « oui » était la seule issue et faisait payer en trop.
 // Relecture R462-01 : proposer « payer le solde » quand la banque prouve plus que le noté faisait payer 950 pour 600.
 export const boutonPayer = (l, { apres, libelle = null, nom = "" }) => {
+  const { prix } = contexteDeLaLigne(l.reservation);
   const reponses = reponsesSortie(l);
   if (reponses) {
     const { oui, non } = reponses;
@@ -325,17 +334,19 @@ export const boutonPayer = (l, { apres, libelle = null, nom = "" }) => {
 };
 
 // « Dont payé en trop 49,50 · payé sans net prévu 300 » : ce qui ne réduit le reste d'aucun autre service (relecture R404-03).
-export const texteTrop = (trop, sansPrevu) => [trop ? tr("Payé en trop : {montant}", { montant: prix(trop) }) : "", sansPrevu ? tr("Payé sans net prévu : {montant}", { montant: prix(sansPrevu) }) : ""].filter(Boolean).join(" · ");
+export const texteTrop = (trop, sansPrevu, { prix } = contexteEntreprise()) => [trop ? tr("Payé en trop : {montant}", { montant: prix(trop) }) : "", sansPrevu ? tr("Payé sans net prévu : {montant}", { montant: prix(sansPrevu) }) : ""].filter(Boolean).join(" · ");
 
 // La section du dossier : un service par ligne, ce qui est dû à son partenaire, et « Payer » sans ouvrir la fiche du service.
 // null quand la personne n'a pas le droit, en Taxi, ou quand aucun service du dossier n'est réglé chez nous à un partenaire.
 export function sectionAPayerDossier(d) {
-  if (!voitAPayer()) return null;
-  const du = aPayerDuDossier(etat.db.reservations.filter((r) => r.dossier_id === d.id), netAvecSortie, { dossierAnnule: !!d.annule });
+  const cx = contexteDeLaLigne(d);
+  const { prix, nomPartenaire, moduleActif } = cx;
+  if (!voitAPayer(cx)) return null;
+  const du = aPayerDuDossier(cx.db.reservations.filter((r) => r.dossier_id === d.id), netAvecSortie, { dossierAnnule: !!d.annule });
   if (!du.lignes.length) return null;
-  const ecrit = peutPayer();
+  const ecrit = peutPayer(cx);
   const rafraichir = () => naviguer(location.hash);
-  chargerSortisBanque(rafraichir);
+  chargerSortisBanque(rafraichir, cx);
   // Un partenaire qui a plusieurs services à payer dans le dossier : un bouton pour tout lui régler d'un coup.
   const parPartenaire = new Map();
   for (const l of du.aPayer) parPartenaire.set(l.partenaire_id, [...(parPartenaire.get(l.partenaire_id) || []), l]);
@@ -346,7 +357,7 @@ export function sectionAPayerDossier(d) {
     { class: "a-payer-partenaires" },
     h("h2", null, tr(TITRE_A_PAYER)),
     h("p", { class: du.reste > 0 ? "pp-resume du" : "pp-resume" }, resume),
-    du.trop || du.sansPrevu ? h("p", { class: "pp-resume pp-trop" }, texteTrop(du.trop, du.sansPrevu)) : null,
+    du.trop || du.sansPrevu ? h("p", { class: "pp-resume pp-trop" }, texteTrop(du.trop, du.sansPrevu, cx)) : null,
     h(
       "ul",
       { class: "pp-lignes" },
