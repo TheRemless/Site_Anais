@@ -103,9 +103,9 @@ export function blocsReleve({ version, precedente = null }) {
       { class: "rel-tete" },
       emetteurBloc(c.emetteur),
       h("div", { class: "rel-titre" }, h("h1", null, PDF.titre), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.version(version.version)), h("p", { class: "rel-mention" }, PDF.mention)),
-      h("div", { class: "rel-partenaire" }, h("span", null, PDF.partenaire), h("strong", null, c.partenaire.nom), c.partenaire.adresse ? h("div", null, c.partenaire.adresse) : null)
+      h("div", { class: "rel-partenaire" }, h("span", null, PDF.partenaire), h("strong", null, c.partenaire.nom || PDF.nomManque), c.partenaire.adresse ? h("div", null, c.partenaire.adresse) : null)
     );
-  const suite = () => h("header", { class: "rel-suite" }, h("strong", null, c.partenaire.nom), h("span", null, PDF.suite(periode, version.version)));
+  const suite = () => h("header", { class: "rel-suite" }, h("strong", null, c.partenaire.nom || PDF.nomManque), h("span", null, PDF.suite(periode, version.version)));
   const blocs = [];
   if (precedente) blocs.push({ noeud: h("p", { class: "rel-revision" }, PDF.revision(precedente.version, dateEn(precedente.envoye_le))) });
   if (!lignes.length) blocs.push({ noeud: h("p", { class: "rel-vide" }, PDF.vide) });
@@ -127,7 +127,9 @@ export function blocsReleve({ version, precedente = null }) {
 }
 
 // releves : [{ version, precedente }] ; sansPartenaire : les services du mois qui ne sont sur aucun relevé.
-export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire = [] }) {
+// partiel : { choisis, total, sansNonInclus } quand la synthèse ne couvre qu'une partie des partenaires du mois. Elle le dit en tête et sur la
+// ligne du total, pour qu'une fiduciaire ne la prenne pas pour le mois entier.
+export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire = [], partiel = null }) {
   const periode = moisEn(mois);
   const rangees = releves.map(({ version }) => {
     const t = totaux(version.contenu.lignes.map(calculerLigne));
@@ -139,11 +141,12 @@ export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire 
     h("header", { class: "rel-tete" }, emetteurBloc(emetteur), h("div", { class: "rel-titre" }, h("h1", null, PDF.titreSynthese), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.nombre(releves.length)), h("p", { class: "rel-mention" }, PDF.mentionSynthese)));
   const suite = () => h("header", { class: "rel-suite" }, h("strong", null, emetteur.nom), h("span", null, PDF.suiteSynthese(periode)));
   const blocs = [
+    ...(partiel ? [{ noeud: h("p", { class: "rel-revision" }, [PDF.partiel(partiel.choisis, partiel.total), partiel.sansNonInclus ? PDF.sansNonInclus(partiel.sansNonInclus) : null].filter(Boolean).join(" ")) }] : []),
     {
       table: true,
       classe: "rel-table rel-synthese",
       entetes: () => PDF.synthese.map(([c, t]) => h("th", { class: c }, c === "pc-num" ? [t, h("small", null, devise)] : t)),
-      rangees: [...rangees.map(({ version, t }) => rangee(version.contenu.partenaire.nom, t, `v${version.version}`)), ...(sans ? [rangee(PDF.rangeeSansPartenaire, sans, PDF.aucunReleve, "rel-grise")] : []), rangee(PDF.total, total, "", "rel-total")],
+      rangees: [...rangees.map(({ version, t }) => rangee(version.contenu.partenaire.nom || PDF.nomManque, t, `v${version.version}`)), ...(sans ? [rangee(PDF.rangeeSansPartenaire, sans, PDF.aucunReleve, "rel-grise")] : []), rangee(partiel ? PDF.totalPartiel : PDF.total, total, "", "rel-total")],
     },
   ];
   // En tableau : une longue liste passe d'une page à l'autre au lieu d'être coupée.

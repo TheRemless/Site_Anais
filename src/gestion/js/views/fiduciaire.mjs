@@ -17,7 +17,7 @@ import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
 import { relevesAllumes } from "../releves-calc.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
-import { tr } from "../i18n.mjs";
+import { tr, pluriel } from "../i18n.mjs";
 
 // Libellés des champs du bloc de réglages (fonctions : la langue de l'interface peut changer après le chargement du module).
 const LIBELLES_REGLAGES = {
@@ -40,7 +40,7 @@ export async function vueFiduciaire() {
   const date = (iso) => (simple ? jjmmaaaa(iso) : formatDate(iso));
   const titre = t("titre", tr("Factures pour la fiduciaire"));
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "fiduciaire", lang: simple ? "th" : undefined });
-  const etatEcran = { filtres: { mois: "", envoyee: simple ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: 12, nbEmises: 30, reglagesOuverts: false, m36: null };
+  const etatEcran = { filtres: { mois: "", envoyee: simple ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: 12, nbEmises: 30, reglagesOuverts: false, m36: null, progres: "" };
 
   async function charger() {
     const liste = await etat.store.fiduciaireListe();
@@ -163,8 +163,37 @@ export async function vueFiduciaire() {
     );
   };
 
+  const facturesChoisies = () => etatEcran.liste.filter((f) => etatEcran.choisies.has(f.id)).sort((a, b) => (a.numero < b.numero ? -1 : 1));
+
+  // Un PDF par facture, nommé par son numéro, dans une archive. Rien ne sort si une facture échoue.
+  async function unParFacture() {
+    const choisies = facturesChoisies();
+    if (!choisies.length) return toast(tr("Choisissez au moins une facture."), true);
+    if (etatEcran.occupe) return;
+    etatEcran.occupe = true;
+    etatEcran.progres = tr("Préparation du PDF…");
+    rendre();
+    try {
+      const { archiveFactures } = await import("../releves-lot.mjs");
+      const progres = (i, n) => {
+        etatEcran.progres = tr("Fabrication des PDF : {i} sur {n}", { i, n });
+        const zone = racine.querySelector(".fid-progres");
+        if (zone) zone.textContent = etatEcran.progres;
+      };
+      const { nom, octets } = await archiveFactures({ factures: choisies, slug: (entiteActive() || {}).slug, fabriquer: (liste) => fabriquerPdfFactures(liste), progres });
+      enregistrer([new File([octets], nom, { type: "application/zip" })]);
+      toast(pluriel(choisies.length, "Archive enregistrée avec {n} facture.", "Archive enregistrée avec {n} factures."));
+    } catch (err) {
+      toast(err.message, true);
+    }
+    etatEcran.occupe = false;
+    etatEcran.progres = "";
+    // Écran quitté pendant la fabrication : le redessiner reposerait la classe de sa barre d'action sur l'écran suivant.
+    if (racine.isConnected) rendre();
+  }
+
   async function telecharger({ partage = false } = {}) {
-    const choisies = etatEcran.liste.filter((f) => etatEcran.choisies.has(f.id)).sort((a, b) => (a.numero < b.numero ? -1 : 1));
+    const choisies = facturesChoisies();
     if (!choisies.length) return toast(t("choisir_une", tr("Choisissez au moins une facture.")), true);
     toast(t("pdf_en_cours", tr("Préparation du PDF…")));
     try {
@@ -303,9 +332,12 @@ export async function vueFiduciaire() {
               h("div", { class: "fid-liste" }, visibles.slice(0, etatEcran.nbEmises).map(carteFacture)),
               plus(visibles.length, etatEcran.nbEmises, () => { etatEcran.nbEmises += 60; rendre(); }),
               !etatEcran.choisies.size ? null : barreAction(
-                h("button", { class: "principal", type: "button", disabled: !etatEcran.choisies.size, onclick: () => telecharger() }, t("telecharger", tr("Télécharger la sélection (PDF)"))),
-                partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size, onclick: () => telecharger({ partage: true }) }, t("partager", tr("Partager le PDF"))) : null,
-                h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size, onclick: marquerEnvoyees }, t("marquer", tr("Marquer envoyée à la fiduciaire")))
+                h("button", { class: "principal", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: () => telecharger() }, t("telecharger", tr("Télécharger la sélection (PDF)"))),
+                // Écran thaï : pas encore de libellé relu, le bouton reste à l'écran complet.
+                // L'avancement s'écrit dans le bouton : la barre reste à l'écran, quelle que soit la longueur de la liste.
+                simple ? null : h("button", { class: "secondaire fid-progres", type: "button", "aria-live": "polite", disabled: etatEcran.occupe, onclick: unParFacture }, etatEcran.progres || tr("Un PDF par facture")),
+                partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: () => telecharger({ partage: true }) }, t("partager", tr("Partager le PDF"))) : null,
+                h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: marquerEnvoyees }, t("marquer", tr("Marquer envoyée à la fiduciaire")))
               ),
             ]
           : vide(t("aucune", tr("Aucune facture pour le moment")), simple ? "" : tr("Les factures créées apparaissent ici, à télécharger et à marquer comme envoyées."))
