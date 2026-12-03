@@ -2420,25 +2420,28 @@ function saisieDe(c) {
     // En-tête de la réponse préparée : badge, langue, entreprise, puis « Marquer traitée » et « Ignorer ».
     if (s.mode === "preparee") {
       const pour = aFaire.entite_id && aFaire.entite_id !== conv.entite_id ? entite(aFaire.entite_id) : null;
-      dessiner(tete, JSON.stringify([langueActive(), aFaire.id, aFaire.texte, aFaire.langue, pour && pour.nom, lecture]), () => {
+      const dessin = JSON.stringify([langueActive(), aFaire.id, aFaire.texte, aFaire.langue, pour && pour.nom, lecture]);
+      if (gestes.dessin !== dessin) {
         const traiteeB = h("button", { class: "lien", type: "button" }, tr("Marquer traitée"));
         const ignorerB = h("button", { class: "lien", type: "button" }, tr("Ignorer"));
         traiteeB.addEventListener("click", () => traiter(aFaire, "traitee", [traiteeB, ignorerB]));
         ignorerB.addEventListener("click", () => ignorer(conv, aFaire, s));
         gestes.replaceChildren(...(lecture ? [] : [traiteeB, ignorerB]));
-        return [
-          h("span", { class: "wa-saisie-badge", ...(pour ? { title: tr("préparée pour {nom}", { nom: pour.nom }) } : {}) }, icone("etincelle", 16), tr("Réponse préparée"), pour ? h("span", { class: "visuellement-cache" }, ` (${tr("préparée pour {nom}", { nom: pour.nom })})`) : null),
-          aFaire.langue ? h("span", { class: "tag" }, aFaire.langue.toUpperCase()) : null,
-          pour ? h("span", { class: "wa-pour", title: tr("préparée pour {nom}", { nom: pour.nom }) }, tr("préparée pour {nom}", { nom: pour.nom })) : null,
-          gestes,
-        ].filter(Boolean);
-      });
+        gestes.dessin = dessin;
+      }
+      dessiner(tete, dessin, () => [
+        h("span", { class: "wa-saisie-badge", ...(pour ? { title: tr("préparée pour {nom}", { nom: pour.nom }) } : {}) }, icone("etincelle", 16), tr("Réponse préparée"), pour ? h("span", { class: "visuellement-cache" }, ` (${tr("préparée pour {nom}", { nom: pour.nom })})`) : null),
+        aFaire.langue ? h("span", { class: "tag" }, aFaire.langue.toUpperCase()) : null,
+        pour ? h("span", { class: "wa-pour", title: tr("préparée pour {nom}", { nom: pour.nom }) }, tr("préparée pour {nom}", { nom: pour.nom })) : null,
+        gestes,
+      ].filter(Boolean));
       const liste = avertissements({ ...aFaire, avertissements: filtre.visibles });
       avs.hidden = !liste.length;
       avs.replaceChildren(...liste.map((a) => h("li", { class: a.niveau }, icone(a.niveau === "alerte" ? "alerte" : "coche", 16), h("span", null, tr(a.texte, a.vars)))));
     } else {
       dessiner(tete, "", () => []);
       gestes.replaceChildren();
+      gestes.dessin = "";
       avs.hidden = true;
       avs.replaceChildren();
     }
