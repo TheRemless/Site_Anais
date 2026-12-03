@@ -31,3 +31,17 @@ for (const recherche of ["?demo", "?demo=agence"]) {
     expect(ecrans).toBeGreaterThan(recherche === "?demo" ? 100 : 25);
   });
 }
+
+test("langue : après le partenaire chauffeur (thaï), les personnes suivantes retrouvent la langue du navigateur", async ({ gestion, page }) => {
+  await gestion.demo("?demo");
+  const langue = () => page.evaluate(() => [localStorage.getItem("gestion-langue"), document.documentElement.lang]);
+  const personnes = await gestion.utilisateurs();
+  const chauffeur = personnes.findIndex((p) => p.nom.startsWith("Partenaire chauffeur"));
+  expect(chauffeur).toBeGreaterThan(-1);
+  await gestion.utilisateur(personnes[chauffeur].id);
+  expect(await langue(), "le chauffeur lit sa langue sans qu'elle reste dans le navigateur").toEqual(["fr", "en"]);
+  for (const p of personnes.slice(chauffeur + 1)) {
+    await gestion.utilisateur(p.id);
+    expect(await langue(), p.nom).toEqual(["fr", "fr"]);
+  }
+});
