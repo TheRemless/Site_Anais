@@ -14,7 +14,7 @@ const argent = (v) => (v === null || v === undefined || v === "" ? "" : { argent
 // releves : ceux de relevesDuMois (releves-calc.mjs) ; etats : texte anglais de l'état d'un relevé.
 export function feuillesDuMois({ releves, devise, mois, etat, partiel = null }) {
   const nom = (r) => r.nom || (r.cle ? "Partner name missing" : "No provider");
-  const synthese = [["Partner", "Services", `Sale (${devise})`, `Money in (${devise})`, `Money out (${devise})`, `Balance (${devise})`, `Agency share (${devise})`, `Invoiced (${devise})`, `Still to pay (${devise})`, `Still to receive (${devise})`, "Services without invoice", "Statement"]];
+  const synthese = [["Partner", "Services", `Sale (${devise})`, `Money in (${devise})`, `Money out (${devise})`, `Balance (${devise})`, `Agency share (${devise})`, `Invoiced (${devise})`, `Not recorded as paid (${devise})`, `Still to receive (${devise})`, "Services without invoice", "Statement"]];
   const rangee = (libelle, t, mention) => [libelle, t.services, argent(t.vente), argent(t.entrees), argent(t.sorties), argent(t.solde), argent(t.part), argent(t.facture), argent(t.reste_net), argent(t.reste_commission), t.sans_facture, mention];
   for (const r of releves) synthese.push(rangee(nom(r), r.totaux, etat(r)));
   synthese.push(rangee(partiel ? `Total ${moisEn(mois)}, selected partners only (${partiel.choisis} of ${partiel.total})` : `Total ${moisEn(mois)}`, totaux(releves.flatMap((r) => r.lignes)), ""));

@@ -1922,7 +1922,8 @@ details > summary { padding-block: 12px; margin: 0; }
 .fid-carte.a-revoir { border-color: var(--danger); background: var(--danger-fond); }
 .rel-puce-lien { display: inline-flex; align-items: center; min-height: var(--cible); text-decoration: underline; color: inherit; }
 /* Doublé : la règle des cibles de focus programmé (tabindex -1) retire leur contour. */
-.service-vise.service-vise, .service-vise.service-vise:focus { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: var(--rayon); }
+/* La marge et le retrait gardent le contour à l'écart du texte voisin (relecture R446-B12). */
+.service-vise.service-vise, .service-vise.service-vise:focus { margin-top: var(--espace-2); padding-inline: var(--espace-2); outline: 3px solid var(--focus); outline-offset: 2px; border-radius: var(--rayon); }
 .fid-carte-haut { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
 .fid-carte h3 { margin: 0 0 8px; font-size: var(--texte-m); line-height: 1.35; }
 .fid-carte p, .fid-facture p { margin: 2px 0; font-size: var(--texte-s); }

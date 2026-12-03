@@ -120,9 +120,15 @@ export function ecrituresEncaissement(dossier, netDe, choix) {
   const note = avecMotif ? String(choix.note || "").trim().slice(0, NOTE_ECART_MAX) || null : null;
   const moyen = choix.moyen || null;
   // La date d'un versement partiel reste la plus tardive, même si celui qu'on saisit est plus ancien : la fiduciaire date par elle.
+  // Sans rien de reçu, une ancienne date ne compte pas (saisie vidée dans la fiche, relecture R446-B09).
   const partielLe = (reservation) => {
-    const avant = (netDe(reservation) || {}).commission_partielle_le || "";
+    const n = netDe(reservation) || {};
+    const avant = dejaRecu(n) ? n.commission_partielle_le || "" : "";
     return avant > choix.date ? avant : choix.date;
+  };
+  const orpheline = (reservation) => {
+    const n = netDe(reservation) || {};
+    return !!n.commission_partielle_le && !dejaRecu(n);
   };
   const ecritures = repartirSurDossier(dossier, netDe, choix.montant).map(({ reservation, part, recu }) => ({
     reservation_id: reservation.id,
@@ -134,12 +140,22 @@ export function ecrituresEncaissement(dossier, netDe, choix) {
             // sinon les statistiques et le dossier y verraient un écart égal à tout le montant.
             ...(nature === "libre" ? { commission_prevue: arrondi(recu + part) } : {}),
             commission_recue: arrondi(recu + part), commission_recue_le: choix.date, commission_recue_moyen: moyen, commission_ecart_motif: motif, commission_ecart_note: note,
+            ...(orpheline(reservation) ? { commission_partielle_le: null } : {}),
           },
   }));
   return { ecritures, erreur: null, ecart, suite };
 }
 
 // Annuler une réception (réglée ou versement partiel) : montant, dates, moyen et motif effacés, la commission prévue ne change pas.
+const dejaRecu = (n) => Number((n || {}).commission_recue) > 0;
+
+// Une saisie qui vide la commission reçue (ou la met à 0), ou qui repart de zéro, efface aussi la date du versement partiel, que la fiche
+// ne montre pas : restée là, elle daterait la facture suivante (relecture R446-B09). `avant` : la ligne de nets ; `ecrit` : les valeurs.
+export function oublierPartiel(avant, ecrit) {
+  if (!(avant || {}).commission_partielle_le || !("commission_recue" in ecrit)) return ecrit;
+  return dejaRecu(avant) && dejaRecu(ecrit) ? ecrit : { ...ecrit, commission_partielle_le: null };
+}
+
 export const VALEURS_ANNULATION = { commission_recue: null, commission_recue_le: null, commission_partielle_le: null, commission_recue_moyen: null, commission_ecart_motif: null, commission_ecart_note: null, commission_soldee_par_correction: false };
 
 // Les dossiers dont une commission a été reçue depuis `depuis` (réglée ou versement partiel), par partenaire, pour les revoir ou annuler une erreur.
