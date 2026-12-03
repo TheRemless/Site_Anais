@@ -87,7 +87,12 @@ function creer(id) {
       return (prive && prive.commission_regle) || null;
     },
     dossiersAnnules: () => new Set(db().dossiers.filter((d) => d.annule).map((d) => d.id)),
-    resumes: () => db().dossiers.map((d) => resume(d, db(), reglages())),
+    // `depart` : la date du dossier, sinon celle de son premier service. Un dossier sans date de départ mais aux services datés n'est pas « sans date ».
+    resumes: () => {
+      const premier = new Map();
+      for (const r of db().reservations) if (r.date_service && r.statut !== "annule" && (!premier.has(r.dossier_id) || r.date_service < premier.get(r.dossier_id))) premier.set(r.dossier_id, r.date_service);
+      return db().dossiers.map((d) => ({ ...resume(d, db(), reglages()), depart: d.date_depart || premier.get(d.id) || null }));
+    },
     // Les écritures : l'entreprise est écrite sur la ligne, jamais déduite du menu.
     modifier,
     inserer: (table, ligne) => inserer(table, { ...ligne, entite_id: id }),
