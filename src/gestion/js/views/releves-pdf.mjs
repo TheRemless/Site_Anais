@@ -3,7 +3,7 @@
 import { h } from "../ui.mjs";
 import { construirePdf, A4_PT } from "../pdf-simple.mjs";
 import { dateEn } from "../fiduciaire-calc.mjs";
-import { calculerLigne, totaux, totauxSynthese, comparer } from "../releves-calc.mjs";
+import { calculerLigne, totaux, totauxSynthese, comparer, dateCommission } from "../releves-calc.mjs";
 import { PDF, moisEn, montantEn, notesLigne, paiementsEn, changementsEn } from "../releves-textes.mjs";
 import { enchainer, groupesDe } from "../releves-pages.mjs";
 import { tr } from "../i18n.mjs";
@@ -27,7 +27,7 @@ function ligneService(l) {
     cellule("pc-factures", l.factures.map((f) => h("div", { class: "rel-pf" }, h("span", null, f.numero), h("span", null, montantEn(f.montant))))),
     cellule("pc-num", l.vente !== null && l.vente !== undefined && l.origine === "service" ? (l.annule ? h("s", null, montantEn(l.vente)) : montantEn(l.vente)) : ""),
     cellule("pc-num", paiements.map((p) => h("div", null, montantEn(p.montant), p.date ? h("small", null, p.date) : null))),
-    cellule("pc-num", l.entree ? h("div", null, montantEn(l.entree), l.commission_recue_le ? h("small", null, dateEn(l.commission_recue_le)) : null) : ""),
+    cellule("pc-num", l.entree ? h("div", null, montantEn(l.entree), dateCommission(l) ? h("small", null, dateEn(dateCommission(l))) : null) : ""),
     cellule("pc-num", l.origine === "service" && l.part !== null ? montantEn(l.part) : "")
   );
 }

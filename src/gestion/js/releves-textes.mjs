@@ -60,9 +60,14 @@ const RAISONS = {
   date_reception: "reception date missing",
   prix_vente: "sale price missing",
   client_non_solde: "client has not paid in full",
-  prestataire_non_paye: "provider not paid yet",
+  prestataire_non_paye: "no payment to the provider recorded",
+  prestataire_partiel: "provider recorded as paid in part",
   marge_nulle: "no margin",
 };
+
+// Le net prévu à 0 ne se « paie » pas : le dire, plutôt que « pas encore payé » (relecture R446-05).
+const netAZero = (l) => l.net_prevu !== null && l.net_prevu !== undefined && Number(l.net_prevu) === 0;
+const raison = (l, m) => (m === "prestataire_partiel" ? `${RAISONS[m]}, ${montantEn(l.reste_net)} not recorded as paid` : m === "prestataire_non_paye" && netAZero(l) ? "net agreed is 0, to be confirmed" : RAISONS[m] || m);
 
 // Ce qu'il faut savoir d'une ligne, en quelques mots.
 export function notesLigne(l) {
@@ -72,7 +77,7 @@ export function notesLigne(l) {
   // La vente d'un service annulé reste visible, barrée sur le PDF, et la ligne dit qu'elle n'entre pas dans le total (R468-13). Le net et la
   // commission d'un annulé, eux, comptent : la mention ne parle que de la vente.
   if (l.annule) notes.push(l.origine === "service" && l.vente !== null && l.vente !== undefined && l.vente !== "" ? "Cancelled, sale not in the total" : "Cancelled");
-  if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => RAISONS[m] || m).join(", ")}` : "No invoice yet");
+  if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => raison(l, m)).join(", ")}` : "No invoice yet");
   if (l.signal === "ecart") notes.push(l.part === null ? "Invoiced, to be reviewed" : `Agency share ${montantEn(l.part)}, invoiced ${montantEn(l.facture)}`);
   return notes;
 }

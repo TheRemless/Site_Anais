@@ -1,7 +1,7 @@
 // Export tableur des relevés d'un mois : un classeur Excel (synthèse, services, factures) et un CSV des services. Sans bibliothèque :
 // un fichier .xlsx est une archive ZIP de quelques fichiers XML (zip-simple.mjs). Fonctions pures.
 import { notesLigne, paiementsEn, moisEn } from "./releves-textes.mjs";
-import { totaux } from "./releves-calc.mjs";
+import { totaux, dateCommission } from "./releves-calc.mjs";
 import { construireZip, crc32 } from "./zip-simple.mjs";
 
 export { crc32 };
@@ -24,7 +24,7 @@ export function feuillesDuMois({ releves, devise, mois, etat, partiel = null }) 
     for (const l of r.lignes) {
       const p = paiementsEn(l);
       const dernier = l.net_paye ? l.paye_le : null;
-      services.push([nom(r), date(l.date_service), l.dossier, l.client || "", l.libelle, l.sur_place ? "Provider" : "Agency", argent(l.origine === "service" ? l.vente : null), argent(l.net_prevu), argent(l.net_paye), p.length > 1 ? p.map((x) => x.date).join(", ") : date(dernier), argent(l.commission_prevue), argent(l.commission_recue), date(l.commission_recue_le), argent(l.origine === "service" ? l.part : null), argent(l.facture), l.factures.map((f) => f.numero).join(", "), devise, notesLigne(l).join(". ")]);
+      services.push([nom(r), date(l.date_service), l.dossier, l.client || "", l.libelle, l.sur_place ? "Provider" : "Agency", argent(l.origine === "service" ? l.vente : null), argent(l.net_prevu), argent(l.net_paye), p.length > 1 ? p.map((x) => x.date).join(", ") : date(dernier), argent(l.commission_prevue), argent(l.commission_recue), date(dateCommission(l)), argent(l.origine === "service" ? l.part : null), argent(l.facture), l.factures.map((f) => f.numero).join(", "), devise, notesLigne(l).join(". ")]);
       for (const f of l.factures) factures.push([nom(r), f.numero, f.type === "avoir" ? "Credit note" : "Invoice", date(f.date), argent(f.montant), f.devise || devise, l.dossier, date(l.date_service), l.libelle]);
     }
   }

@@ -28,6 +28,7 @@ export const EN_RELEVES = {
   "Factures": "Invoices",
   "Facturé, avoirs déduits": "Invoiced, net of credit notes",
   "Facturé, à revoir": "Invoiced, to review",
+  "Facturé, à revoir : {raison}": "Invoiced, to review: {raison}",
   "Fermer": "Close",
   "Fiduciaire": "Accountant",
   "Flux d'argent du mois": "Money flow of the month",

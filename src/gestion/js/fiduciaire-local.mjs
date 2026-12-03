@@ -1,7 +1,7 @@
 // Démonstration : ce que font les fonctions des migrations 28 et 36 (fiduciaire_a_preparer, emettre_facture_fiduciaire, annuler_facture_fiduciaire,
 // marquer_envoyee_fiduciaire, fiduciaire_calcul), sur les données du navigateur. Mêmes règles, mêmes messages d'erreur ; le calcul vient de fiduciaire-calc.mjs.
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
-import { cibleAgence, aEmettre, libelleFacture, formaterNumero, reglagesFid, partRemise, parDestinataire, cleDestinataire, pourPartenaire, prefixeDe } from "./fiduciaire-calc.mjs";
+import { cibleAgence, dateCommission, aEmettre, libelleFacture, formaterNumero, reglagesFid, partRemise, parDestinataire, cleDestinataire, pourPartenaire, prefixeDe } from "./fiduciaire-calc.mjs";
 
 // L'écran existe pour les entreprises qui ont le réglage fiduciaire.disponible (migration 191, comme fiduciaire_concernee) ; les factures ne
 // s'y émettent que si le réglage « actif » est vrai.
@@ -223,7 +223,7 @@ export function calculLocal(data, { droit, resumeDe, voit }, reservationId) {
   const e = entree(data, resumeDe, r);
   const c = cibleAgence(e.reservation, e.net, e.paiement, e.deja);
   const n = e.net;
-  return { cas: c.cas, montant_vente: e.reservation.montant_vente, remise: e.reservation.remise || 0, dossier_annule: e.reservation.dossier_annule, net_prevu: n.net_prevu ?? null, net_paye: n.net_paye ?? null, paye_le: n.paye_le ?? null, commission_prevue: n.commission_prevue ?? null, commission_recue: n.commission_recue ?? null, commission_recue_le: n.commission_recue_le ?? null, cible: c.cible, date: c.date, deja_facture: e.deja, pret: c.pret, manque: c.manque, ecart: c.ecart, a_revoir: c.a_revoir };
+  return { cas: c.cas, montant_vente: e.reservation.montant_vente, remise: e.reservation.remise || 0, dossier_annule: e.reservation.dossier_annule, net_prevu: n.net_prevu ?? null, net_paye: n.net_paye ?? null, paye_le: n.paye_le ?? null, commission_prevue: n.commission_prevue ?? null, commission_recue: n.commission_recue ?? null, commission_recue_le: dateCommission(n), cible: c.cible, date: c.date, deja_facture: e.deja, pret: c.pret, manque: c.manque, ecart: c.ecart, a_revoir: c.a_revoir };
 }
 
 export const facturesVisibles = (data, { droit, voit }) => data.fiduciaire_factures.filter((f) => droit(f.entite_id, "fiduciaire.preparer") && (voit(f.entite_id, (data.reservations.find((r) => r.id === f.reservation_id) || {}).dossier_id))).sort((a, b) => (a.numero < b.numero ? 1 : -1));

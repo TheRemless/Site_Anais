@@ -114,6 +114,8 @@ test("moins que prévu : il faut choisir, puis « le reste viendra plus tard » 
   assert.equal(encore.reste, 200, "le dossier reste dans la liste avec ce qu'il manque");
   assert.equal(encore.dejaRecu, 100);
   assert.equal(encore.partielLe, "2026-11-18");
+  // Un second versement partiel saisi avec une date plus ancienne : la date notée reste la plus tardive (R446-B02).
+  assert.equal(ecrituresEncaissement(encore, b.netDe, { montant: 50, date: "2026-11-10", suite: "plus_tard" }).ecritures[0].valeurs.commission_partielle_le, "2026-11-18");
   // Le résumé du dossier et les statistiques comptent le même reste à recevoir.
   assert.equal(commissionsARecevoir(b.reservations.filter((x) => x.dossier_id === "D2"), b.netDe)[0].reste, 200);
   // Le reste arrive : le dossier se solde, le reçu s'additionne, sans écart.
