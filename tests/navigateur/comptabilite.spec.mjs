@@ -155,6 +155,13 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     expect((await gestion.donnees()).comptabilite_reponses.map((x) => x.reponse)).toEqual(["attendre", "attendre"]); // une réponse, deux services
     // La pastille du menu suit, sans lecture au démarrage.
     if (viewport === ORDINATEUR) await expect(page.locator('.menu-ecrans a[data-cle="comptabilite"] .badge')).toHaveText(String(total - 2));
+    // La réponse se retrouve, et la question se redemande.
+    await page.locator(".compta-repondues > summary").click();
+    await expect(page.locator(".compta-repondues li")).toHaveCount(2);
+    await expect(page.locator(".compta-repondues")).toContainText("Pas encore, la question revient le");
+    await page.locator(".compta-repondues").getByRole("button", { name: "Redemander" }).first().click();
+    await expect.poll(nombre).toBe(total - 1);
+    expect((await gestion.donnees()).comptabilite_reponses).toHaveLength(1);
     // Cas 3 : noté le 1er du mois suivant, le relevé s'arrête avant.
     await expect(page.locator(".compta-questions")).not.toContainText("THB 1'000 notés");
     await gestion.sain();

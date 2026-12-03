@@ -259,10 +259,10 @@ const RECUE = (m, le = "2026-11-22") => ({ commission_prevue: m, commission_recu
   // RD-06 : un compte échappe à la personne. La base dit la devise, jamais le compte ; rien à qui n'a pas la Banque dans l'organisation.
   const secretSeul = await compte("secret-seul@essai.local", Z);
   await membre(secretSeul, SECRET, "Tout, Secret seul", [...TOUT, ...BANQUE]);
-  const cachees = async (qui) => { const r = await essaie(qui, "select banque_devises_cachees($1) d", [Z]); return r.ok ? r.rows[0].d.join() : r.code; };
+  const cachees = async (qui) => { const r = await essaie(qui, "select banque_devises_cachees($1) d", [Z]); return r.ok ? r.rows[0].d.join() : /banque\.voir/.test(r.err) ? "refus" : r.err; };
   ok((await cachees(secretSeul)) === "THB", "membre de Secret seul, compte sous ZTP : la devise se dit cachée");
   ok((await cachees(admin)) === "", "qui lit tous les comptes : rien de caché");
-  ok((await cachees(ailleurs)) === "42501" && (await cachees(deux)) === "42501", "une autre organisation, ou sans la Banque : refusée");
+  ok((await cachees(ailleurs)) === "refus" && (await cachees(deux)) === "refus", `une autre organisation, ou sans la Banque : refusée (${await cachees(ailleurs)}, ${await cachees(deux)})`);
   ok((await essaie(secretSeul, "select * from banque_comptes")).rows.length === 0, "et le compte lui-même reste invisible");
 }
 

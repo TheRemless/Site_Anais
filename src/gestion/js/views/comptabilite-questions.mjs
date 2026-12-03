@@ -42,7 +42,7 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
     ...bloques.map((b) => h("p", null, b.droits ? tr("Non vérifiable avec vos droits : un compte en {devise} peut être rangé sous une entreprise que vous ne voyez pas.", { devise: b.devise }) : b.debut ? tr("{compte} n'a pas de relevé avant ce mois : les virements des tout premiers jours ne sont pas vérifiés.", { compte: nomCompte(b) }) : b.compte && b.compte.illisible ? tr("{compte} n'a pas pu être lu : ses virements ne sont pas vérifiés.", { compte: nomCompte(b) }) : tr("Le relevé de {compte} manque ou s'arrête trop tôt pour {mois} : ses virements ne sont pas vérifiés.", { compte: nomCompte(b), mois: formatMois(b.periode) }))),
     plusTard.length ? h("details", { class: "compta-attente" },
       h("summary", null, h("span", null, pluriel(plusTard.length, N_("{n} montant de la fin du mois se vérifiera plus tard."), N_("{n} montants de la fin du mois se vérifieront plus tard.")), " ", releves.length > 1 ? tr("Les relevés jusqu'à {mois} suffiront.", { mois: formatMois(releves.at(-1)) }) : tr("Le relevé de {mois} suffira.", { mois: formatMois(releves[0]) })), icone("chevron", 16)),
-      h("ul", { class: "compta-lignes" }, plusTard.map((l) => h("li", null, nommer(l), h("em", null, [NATURE[l.cible] && tr(NATURE[l.cible]), l.attendu ? tr("attendue, rien n'est noté") : l.moyen ? nomMoyenDe(contexteEntreprise(l.entite_id), l.moyen) : tr("sans moyen de paiement")].filter(Boolean).join(", ")), h("b", null, contexteEntreprise(l.entite_id).formatMontant(l.montant, l.devise)))))) : null,
+      h("ul", { class: "compta-lignes" }, plusTard.map((l) => h("li", { class: "avec-geste" }, nommer(l), h("em", null, [NATURE[l.cible] && tr(NATURE[l.cible]), l.attendu ? tr("attendue, rien n'est noté") : l.moyen ? nomMoyenDe(contexteEntreprise(l.entite_id), l.moyen) : tr("sans moyen de paiement")].filter(Boolean).join(", ")), h("b", null, contexteEntreprise(l.entite_id).formatMontant(l.montant, l.devise)))))) : null,
   ].filter(Boolean);
   const dire = notes.length ? h("div", { class: "compta-questions-notes", role: "status" }, notes) : null;
   // Les réponses gardées de ce mois : le motif se relit, et la question se redemande.
@@ -157,6 +157,9 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
         },
       }, corps, h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, s.copie ? tr("Fermer") : tr("Annuler")), bouton))
     );
+    // Le message se lit depuis son début, pas depuis le curseur posé à la fin.
+    const message = document.getElementById("cq-message");
+    if (message) requestAnimationFrame(() => (message.setSelectionRange(0, 0), (message.scrollTop = 0)));
   }
 
   // ---- Une question ----------------------------------------------------------------------------------------------------------------------------
