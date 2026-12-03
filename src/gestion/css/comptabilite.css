@@ -112,3 +112,6 @@
 .banque-entete-integre { align-items: center; }
 .banque-entete-integre .banque-compte-choix { margin: 0; max-width: 28rem; }
 .banque-entete-integre .sous { margin: 0; }
+/* Dû : ce qui est payé et la liste des paiements, repliés. */
+.comptabilite .du-payees > summary, .comptabilite details.du-paiements > summary { display: flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); font-weight: 600; color: var(--teal-700); cursor: pointer; }
+.compta-passage .sans-banque a, .compta-passage .sans-banque button { display: inline-flex; align-items: center; min-height: var(--cible); padding: 0; }

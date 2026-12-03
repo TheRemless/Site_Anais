@@ -314,10 +314,10 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       h(
         "div",
         { class: "modal-corps" },
-        h("p", null, t("choisies", tr("{n} facture(s) choisie(s)", { n: choisies.length }), { n: choisies.length })),
+        h("p", null, t("choisies", pluriel(choisies.length, "{n} facture choisie", "{n} factures choisies"), { n: choisies.length })),
         h("label", { for: "fid-date-envoi" }, t("date_envoi", tr("Date d'envoi"))),
         champ,
-        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, simple ? "✕" : tr("Annuler")), h("button", { class: "principal", type: "button", onclick: () => { const jour = champ.value; fermer(); agir(() => etat.store.fiduciaireEnvoyer(choisies.map((f) => f.id), jour), (n) => { etatEcran.choisies.clear(); return t("marquees", tr("{n} facture(s) marquée(s) envoyée(s).", { n }), { n }); }); } }, t("marquer", tr("Marquer envoyée à la fiduciaire"))))
+        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, simple ? "✕" : tr("Annuler")), h("button", { class: "principal", type: "button", onclick: () => { const jour = champ.value; fermer(); agir(() => etat.store.fiduciaireEnvoyer(choisies.map((f) => f.id), jour), (n) => { etatEcran.choisies.clear(); return t("marquees", pluriel(n, "{n} facture marquée envoyée.", "{n} factures marquées envoyées."), { n }); }); } }, t("marquer", tr("Marquer envoyée à la fiduciaire"))))
       )
     );
   }
@@ -429,7 +429,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
         ),
         visibles.length
           ? [
-              h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); choisir(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", tr("{n} facture(s) choisie(s)", { n: etatEcran.choisies.size }), { n: etatEcran.choisies.size })) : null, masquees(visibles)),
+              h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); choisir(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", pluriel(etatEcran.choisies.size, "{n} facture choisie", "{n} factures choisies"), { n: etatEcran.choisies.size })) : null, masquees(visibles)),
               h("div", { class: "fid-liste" }, visibles.slice(0, etatEcran.nbEmises).map(carteFacture)),
               plus(visibles.length, etatEcran.nbEmises, () => { etatEcran.nbEmises += 60; rendre(); }),
               !etatEcran.choisies.size ? null : barreAction(

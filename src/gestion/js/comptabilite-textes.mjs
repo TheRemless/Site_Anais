@@ -7,6 +7,7 @@ export const NOMS_ETAPES = {
   import: N_("Relevé bancaire"),
   expliquer: N_("Mouvements expliqués"),
   services: N_("Services complets"),
+  sans_date: N_("Montants sans date"),
   clients: N_("Clients"),
   commissions: N_("Commissions"),
   du: N_("Partenaires payés"),
@@ -32,6 +33,7 @@ const FAIT = {
 const RESTE = {
   expliquer: [N_("{n} mouvement à expliquer"), N_("{n} mouvements à expliquer")],
   services: [N_("{n} service à compléter"), N_("{n} services à compléter")],
+  sans_date: [N_("{n} montant en attente sans date"), N_("{n} montants en attente sans date")],
   clients: [N_("{n} client à encaisser"), N_("{n} clients à encaisser")],
   commissions: [N_("{n} commission à recevoir"), N_("{n} commissions à recevoir")],
   du: [N_("{n} partenaire à payer"), N_("{n} partenaires à payer")],
@@ -105,6 +107,7 @@ export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
   const t = [];
   if (e.etat !== "a_faire") return t;
   if (e.cle === "services") t.push(Object.keys(MANQUES).map((k) => [k, e.lignes.filter((l) => l.manques.includes(k)).length]).filter(([, n]) => n).map(([k, n]) => tr(MANQUES[k], { n })).join(", "));
+  if (e.cle === "sans_date") t.push(tr("Sans date, aucun mois ne les compte"));
   if (e.cle === "expliquer" && e.proposes) t.push(pluriel(e.proposes, N_("{n} proposé, à relire"), N_("{n} proposés, à relire")));
   if (e.cle === "factures") {
     const bloquees = causesBloquantes(e).slice(0, MOTIFS_VUS);
@@ -132,10 +135,10 @@ export const TEXTES_POSTES = {
     sans_date: N_("Reçues, sans date notée"),
     autres_mois: N_("Reçues en {mois} pour d'autres mois"),
     total: N_("Reçues en {mois}"),
-    banque: N_("Entrées en banque, rapprochées à une commission"),
+    banque: N_("Retrouvées en banque"),
   },
   net: {
-    prevu: N_("Nets des services {demois}"),
+    prevu: N_("À payer pour les services {demois}"),
     pas_encore: N_("Pas encore payés"),
     ecarts: N_("Payé différent du prévu"),
     annules: N_("Payés sur des services annulés"),
@@ -144,10 +147,10 @@ export const TEXTES_POSTES = {
     sans_date: N_("Payés, sans date notée"),
     autres_mois: N_("Payés en {mois} pour d'autres mois"),
     total: N_("Payés en {mois}"),
-    banque: N_("Sorties de banque, rapprochées à un net"),
+    banque: N_("Retrouvés en banque"),
   },
 };
 export const TEXTES_ECARTS = {
-  commission: { pas_vu: N_("Noté reçu, pas rapproché en banque"), pas_note: N_("En banque, pas noté reçu ce mois-ci"), different: N_("Montants différents") },
-  net: { pas_vu: N_("Noté payé, pas rapproché en banque"), pas_note: N_("En banque, pas noté payé ce mois-ci"), different: N_("Montants différents") },
+  commission: { pas_vu: N_("Noté reçu, pas retrouvé en banque"), pas_note: N_("En banque, pas noté reçu ce mois-ci"), different: N_("Montants différents") },
+  net: { pas_vu: N_("Noté payé, pas retrouvé en banque"), pas_note: N_("En banque, pas noté payé ce mois-ci"), different: N_("Montants différents") },
 };

@@ -185,6 +185,8 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(aPayer).toHaveCount(avant - 1);
       // Le paiement se retrouve par sa référence, comme pour lire un relevé bancaire.
+      // Repliée dans la Comptabilité : seul ce qui reste à payer est ouvert (RC-B15).
+      await page.locator("details.du-paiements > summary").click();
       await page.getByLabel(gestion.t("Rechercher un paiement"), { exact: true }).fill("VIREMENT ESSAI 42");
       await expect(page.locator(".du-faits")).toContainText("VIREMENT ESSAI 42");
     });

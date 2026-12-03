@@ -89,7 +89,7 @@ export async function vueComptabilite() {
   try {
     if (!onglet) {
       const { vueMois } = await import("./comptabilite-mois.mjs");
-      corps.replaceChildren(await vueMois({ acces: visibles, mois, ajd, adresse, sortie: lienSortant, entite }));
+      corps.replaceChildren(await vueMois({ acces: visibles, mois, ajd, adresse, sortie: lienSortant, entite, banque: acces.some((x) => x.onglets.includes("banque")) }));
     } else corps.replaceChildren(...(await vueOnglet({ onglet, visibles, acces, mois, entite, tout, adresse, a })));
   } catch (err) {
     console.error(err);

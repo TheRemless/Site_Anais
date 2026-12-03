@@ -298,7 +298,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
         h("p", { class: "aide" }, tr("Une version envoyée est gardée telle quelle. Un avoir ou un montant corrigé ensuite s'affichera comme une modification.")),
         h("label", { for: "rel-date-envoi" }, tr("Date d'envoi")),
         champDate,
-        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "principal", type: "button", onclick: () => { const jour = champDate.value; if (!jour) return toast(tr("La date d'envoi manque"), true); fermer(); agir(() => etat.store.relevesEnvoyer(liste.map((r) => r.etat.pret.id), jour), (n) => tr("{n} relevé(s) marqué(s) envoyé(s).", { n })); } }, tr("Marquer envoyé")))
+        h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", { class: "principal", type: "button", onclick: () => { const jour = champDate.value; if (!jour) return toast(tr("La date d'envoi manque"), true); fermer(); agir(() => etat.store.relevesEnvoyer(liste.map((r) => r.etat.pret.id), jour), (n) => pluriel(n, "{n} relevé marqué envoyé.", "{n} relevés marqués envoyés.")); } }, tr("Marquer envoyé")))
       )
     );
   }
@@ -370,13 +370,13 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
       h(
         r.cle ? "a" : "div",
         { class: `rel-rangee${r.cle ? "" : " sans"}`, href: r.cle ? lien(mois, r.cle) : null },
-        h("span", { class: "rel-nom" }, h("strong", null, r.cle ? nomAffiche(r) : tr("Sans prestataire")), h("small", null, r.cle ? tr("{n} service(s)", { n: r.totaux.services }) : tr("{n} service(s) sur aucun relevé : ajoutez le prestataire à la réservation", { n: r.totaux.services })), r.cle && !r.nom ? h("small", { class: "rel-manque" }, sansNom(r)) : null, r.totaux.sans_facture && r.cle ? h("small", { class: "rel-manque" }, tr("{n} sans facture", { n: r.totaux.sans_facture })) : null),
+        h("span", { class: "rel-nom" }, h("strong", null, r.cle ? nomAffiche(r) : tr("Sans prestataire")), h("small", null, r.cle ? pluriel(r.totaux.services, "{n} service", "{n} services") : pluriel(r.totaux.services, "{n} service sur aucun relevé : ajoutez le prestataire à la réservation", "{n} services sur aucun relevé : ajoutez le prestataire à leur réservation")), r.cle && !r.nom ? h("small", { class: "rel-manque" }, sansNom(r)) : null, r.totaux.sans_facture && r.cle ? h("small", { class: "rel-manque" }, tr("{n} sans facture", { n: r.totaux.sans_facture })) : null),
         [[tr("Reçu"), r.totaux.entrees], [tr("Payé"), r.totaux.sorties], [tr("Solde"), r.totaux.solde], [tr("Part agence"), r.totaux.part]].map(([libelle, v]) => h("span", { class: "rel-valeur" }, h("small", null, libelle), h("span", null, m(v)))),
         h("span", { class: "rel-colonne-etat" }, badge(r))
       );
     return [
       flux(total),
-      modifies ? h("p", { class: "rel-alerte", role: "status" }, tr("{n} relevé(s) envoyé(s) ont changé depuis l'envoi. Ouvrez-les pour voir quoi.", { n: modifies })) : null,
+      modifies ? h("p", { class: "rel-alerte", role: "status" }, pluriel(modifies, "{n} relevé envoyé a changé depuis. Ouvrez-le pour voir quoi.", "{n} relevés envoyés ont changé depuis. Ouvrez-les pour voir quoi.")) : null,
       etatEcran.occupe ? progres : null,
       etatEcran.pret
         ? h(

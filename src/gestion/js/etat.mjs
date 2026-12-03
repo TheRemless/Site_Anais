@@ -983,6 +983,6 @@ export async function relireNets(reservationIds) {
 export async function enregistrerLie(table, cle, parentId, valeurs) {
   const existante = etat.brut[table].find((r) => r[cle] === parentId);
   if (existante) return modifier(table, existante.id, valeurs);
-  const parent = (etat.brut[cle === "reservation_id" ? "reservations" : "partenaires"] || []).find((r) => r.id === parentId);
+  const parent = (etat.brut[{ reservation_id: "reservations", partenaire_id: "partenaires", prestation_id: "prestations", trajet_id: "trajets" }[cle]] || []).find((r) => r.id === parentId);
   return inserer(table, { [cle]: parentId, ...valeurs, ...(parent && parent.entite_id ? { entite_id: parent.entite_id } : {}) });
 }

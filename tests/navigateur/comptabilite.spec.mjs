@@ -50,6 +50,15 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     expect(await gestion.hash()).toBe(MOIS);
     expect(await menu(), "revenu : l'entreprise d'avant").toBe("Agence démo");
 
+    // Partie ailleurs depuis la fiche : l'aller-retour est oublié, revenir à la Comptabilité ne change plus le menu sans le dire.
+    await page.locator(".compta-etape summary").first().click();
+    await gestion.neuf(() => page.locator(".compta-lignes a").first().click());
+    await gestion.aller("#/dossiers");
+    await gestion.aller(MOIS);
+    expect(await menu()).toBe("Excursions démo");
+    await choix.selectOption({ label: "Agence démo" });
+    await gestion.aller(MOIS);
+
     // Banque : le compte d'Excursions, ouvert depuis l'Agence.
     await gestion.aller(`${MOIS}/banque`);
     await geste(() => page.getByRole("button", { name: /^Valider les sûres/ }).click(), { banque_rapprochements: ["excursions"] });
