@@ -1,6 +1,6 @@
 // Agent de Gestion : d'où les outils comptables lisent (ctx.compta de compta-lecture.js). LECTURE SEULE, avec la session de la personne
 // (`sb`, jamais la clé de service) : la RLS et les fonctions de la base décident, comme pour les écrans. Aucun insert, update, upsert ni
-// delete. Les seules fonctions appelées lisent : permissions_dans, voit_tout, banque_peut, banque_nets_sortis, analyse_faits,
+// delete. Les seules fonctions appelées lisent : agent_banque_entiere, permissions_dans, voit_tout, banque_peut, banque_nets_sortis, analyse_faits,
 // fiduciaire_a_preparer, fiduciaire_releve_lignes, fiduciaire_calcul, equipe_de, et les deux lectures de la Banque (via banque-source.js).
 // Un test lit ce fichier pour le vérifier.
 //
@@ -43,15 +43,24 @@ export function creerSourceCompta({ sb, organisation, banque }) {
     organisation,
     // Les entreprises de l'organisation avec les droits de la personne, relus à chaque appel d'outil. Un droit illisible : aucun droit.
     entreprises: async () => {
-      const entites = await lire(sb.from("entites").select("id, slug, nom, publie_site").eq("organisation_id", organisation).limit(50), "entites");
+      const entites = await lire(sb.from("entites").select("id, slug, nom, publie_site").eq("organisation_id", organisation).limit(500), "entites");
       if (!entites.length) return [];
+      if (entites.length >= 500) throw new Error("entites : trop d'entreprises pour un total juste");
       const reglages = new Map((await lire(sb.from("reglages").select("entite_id, valeur").in("entite_id", entites.map((e) => e.id)), "reglages")).map((x) => [x.entite_id, x.valeur]));
       return Promise.all(
         entites.map(async (e) => {
           const [p, v, b] = await Promise.all([sb.rpc("permissions_dans", { e: e.id }), sb.rpc("voit_tout", { e: e.id }), sb.rpc("banque_peut", { e: e.id, p: "banque.voir" })]);
-          return { ...e, reglages: reglages.get(e.id) || {}, permissions: p.error ? [] : p.data || [], voit_tout: !v.error && v.data === true, banque: !b.error && b.data === true };
+          const panne = p.error || v.error || b.error;
+          if (panne) throw new Error(`droits : ${panne.message}`);
+          return { ...e, reglages: reglages.get(e.id) || {}, permissions: p.data || [], voit_tout: v.data === true, banque: b.data === true };
         })
       );
+    },
+    // La personne voit-elle la Banque de TOUS les comptes de son organisation ? La base répond (migration 262) : les comptes d'une entreprise
+    // dont elle n'est pas membre sont invisibles ici. Fonction absente ou en panne : non.
+    banqueEntiere: async () => {
+      const r = await sb.rpc("agent_banque_entiere", { p_organisation: organisation });
+      return !r.error && r.data === true;
     },
     // Les options payantes de l'organisation ne ferment aucun écran lu ici (dû, fiduciaire) ; la Banque se décide par banque_peut.
     options: async () => [],

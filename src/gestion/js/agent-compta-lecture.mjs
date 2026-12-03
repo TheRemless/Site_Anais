@@ -14,8 +14,8 @@
 // fabriquée par « node scripts/regrouper-compta.mjs » (un test vérifie qu'elle est à jour). La démonstration importe ce fichier-ci.
 //
 // Droits : ctx.compta.entreprises() les relit à CHAQUE appel, entreprise par entreprise, avec la session de la personne. Chaque section a la
-// règle de son écran. Ce qui a servi à répondre est noté (`droits`) : la discussion n'est ensuite lisible que par qui tient les mêmes
-// (migration des discussions réservées). Aucune écriture : un test lit ce fichier et sa source de données.
+// règle de son écran. La discussion est réservée AVANT la lecture, par outil, à qui tient les mêmes droits (banque-lecture.js,
+// DROITS_PAR_OUTIL, migration 262). Aucune écriture : un test lit ce fichier et sa source de données.
 import { resume, formatMontant } from "./calc.mjs";
 import { tr, N_ } from "./i18n.mjs";
 import { aRecevoirParPartenaire, sommeRestes, derniereCorrection } from "./encaisser-calc.mjs";
@@ -153,7 +153,7 @@ const CAPACITES = ["clients", "commissions", "nets", "stats", "banque", "prepare
 export const aUnAccesCompta = (entreprises, options) => (entreprises || []).some((e) => CAPACITES.some((c) => accesDe(e, options)[c]));
 
 export const peutLireCompta = (ctx) =>
-  !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "comptes", "banqueMois", "paiements", "imports", "partsFiches", "reponses"].every((f) => typeof ctx.compta[f] === "function"));
+  !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "comptes", "banqueEntiere", "banqueMois", "paiements", "imports", "partsFiches", "reponses"].every((f) => typeof ctx.compta[f] === "function"));
 
 const libelleEntreprise = (e) => propre(e.nom || e.slug, 60);
 function choisirEntreprises(entreprises, saisie) {
@@ -164,21 +164,13 @@ function choisirEntreprises(entreprises, saisie) {
   return exactes.length ? exactes : entreprises.filter((e) => contient(`${e.nom} ${e.slug}`, mots));
 }
 
-// Le contexte d'un appel : les droits relus, et ce qui a servi à répondre.
+// Le contexte d'un appel : les droits relus à chaque appel. La réservation de la discussion ne se fait pas ici : elle est posée AVANT la
+// lecture, par outil (banque-lecture.js, droitsAReserver).
 async function ouvrir(ctx, saisie) {
   const [toutes, options] = await Promise.all([ctx.compta.entreprises(), ctx.compta.options()]);
   const choisies = choisirEntreprises(toutes || [], saisie);
-  const droits = new Set();
   const a = new Map((toutes || []).map((e) => [e.id, accesDe(e, options || [])]));
-  // `exiger` : ce qu'il faudra tenir pour relire la réponse. La portée « toute » compte aussi : un total de tous les dossiers ne se relit
-  // pas avec une portée limitée aux siens.
-  const exiger = (e, ...codes) => {
-    for (const c of codes) droits.add(`${e.id}:${c}`);
-    // Les noms des partenaires sortent avec les chiffres : ils se relisent avec le droit de les voir.
-    if ((e.permissions || []).includes("partenaires.lire")) droits.add(`${e.id}:partenaires.lire`);
-    if (e.voit_tout === true) droits.add(`${e.id}:voit_tout`);
-  };
-  return { toutes: toutes || [], choisies, options: options || [], droits, exiger, acces: (e) => a.get(e.id), erreur: saisie && !choisies.length ? { erreur: "entreprise_inconnue", entreprises: (toutes || []).map(libelleEntreprise) } : null };
+  return { toutes: toutes || [], choisies, options: options || [], acces: (e) => a.get(e.id), erreur: saisie && !choisies.length ? { erreur: "entreprise_inconnue", entreprises: (toutes || []).map(libelleEntreprise) } : null };
 }
 
 // Les lignes d'une entreprise, lues une fois par appel.
@@ -332,15 +324,12 @@ async function dus(entree, ctx) {
     const d = donneesDe(ctx, e, a);
     const bloc = { entreprise: libelleEntreprise(e), devise: d.devise };
     if ((!vue || vue === "clients") && a.clients && !mots.length) {
-      o.exiger(e, "finances.voir", "dossiers.lire");
       bloc.clients_nous_doivent = await dusClients(ctx, e, d);
     }
     if ((!vue || vue === "commissions") && a.commissions) {
-      o.exiger(e, "partenaires.nets", "dossiers.lire");
       bloc.commissions_a_recevoir = await dusCommissions(ctx, e, d, { mois: entree.mois, mots });
     }
     if ((!vue || vue === "nets") && a.nets) {
-      o.exiger(e, "partenaires.nets", "dossiers.lire");
       bloc.nets_a_payer = await dusNets(ctx, e, d, { mois: entree.mois, mots });
     }
     if (Object.keys(bloc).length > 2) out.push(bloc);
@@ -359,7 +348,7 @@ async function dus(entree, ctx) {
     if (b.commissions_a_recevoir) noter(b.devise, "commission_a_recevoir", b.commissions_a_recevoir.total);
     if (b.nets_a_payer) noter(b.devise, "net_a_payer", b.nets_a_payer.net_total_reste);
   }
-  return { resultat: { au: ctx.aujourdhui, ...(entree.mois ? { mois_des_services: entree.mois } : {}), entreprises: out, totaux_par_devise: [...totaux.values()], ...(cache.length ? { acces_limite: cache } : {}), ...(out.length ? {} : { conseil: "Rien de visible avec son accès pour cette demande : dis-le simplement, sans rien deviner." }) }, droits: o.droits };
+  return { resultat: { au: ctx.aujourdhui, ...(entree.mois ? { mois_des_services: entree.mois } : {}), entreprises: out, totaux_par_devise: [...totaux.values()], ...(cache.length ? { acces_limite: cache } : {}), ...(out.length ? {} : { conseil: "Rien de visible avec son accès pour cette demande : dis-le simplement, sans rien deviner." }) } };
 }
 
 // ---- La banque d'un mois -----------------------------------------------------------------------------------------------------------------
@@ -375,7 +364,6 @@ async function banqueDe(ctx, o, mois) {
   const out = [];
   for (const c of comptes) {
     const e = permises.get(c.entite_id);
-    o.exiger(e, "banque.voir");
     const m = await ctx.compta.banqueMois(c.id, mois);
     const base = { entreprise: libelleEntreprise(e), compte: etiquetteCompte(c), devise: String(c.devise || "").toUpperCase(), releve_importe: !!m.imp, lien: lienEcran(adresseBanque({ compteId: c.id, periode: mois, onglet: "mouvements" }), e.id) };
     if (!m.imp) {
@@ -456,17 +444,14 @@ async function pointDuMois(entree, ctx) {
     const d = donneesDe(ctx, e, a);
     const bloc = { entreprise: libelleEntreprise(e), devise: d.devise };
     if (a.stats) {
-      o.exiger(e, "analytics.voir", "finances.voir", ...(a.statsNets ? ["partenaires.nets"] : []));
       const s = await statsDe(ctx, e, periode);
       if (s.length) bloc.chiffres = s;
     }
     if (a.commissions) {
-      o.exiger(e, "partenaires.nets", "dossiers.lire");
       const c = await dusCommissions(ctx, e, d, { mois });
       if (c.total || c.services_sans_commission_notee) bloc.commission_encore_a_recevoir_sur_les_services_du_mois = { commission_reste: c.total, regle: c.regle, lien: c.lien, ...(c.services_sans_commission_notee ? { services_sans_commission_notee: c.services_sans_commission_notee } : {}) };
     }
     if (a.nets) {
-      o.exiger(e, "partenaires.nets", "dossiers.lire");
       const n = await dusNets(ctx, e, d, { mois });
       if (n.net_total_prevu || n.net_total_paye || n.services_sans_net) bloc.net_encore_a_payer_sur_les_services_du_mois = { net_reste: n.net_total_reste, net_prevu: n.net_total_prevu, net_paye: n.net_total_paye, regle: n.regle, lien: n.lien, ...(n.services_sans_net ? { services_sans_net: n.services_sans_net } : {}) };
     }
@@ -489,7 +474,6 @@ async function pointDuMois(entree, ctx) {
       ...(cache.length ? { acces_limite: cache } : {}),
       ...(entreprises.length || comptes.length ? {} : { conseil: "Aucune donnée visible pour ce mois avec son accès : dis-le simplement." }),
     },
-    droits: o.droits,
   };
 }
 
@@ -522,14 +506,15 @@ const VERIFIE = {
 // Les constats d'un mois, comme l'écran les pose (mêmes entrées : mois voisins, parts, paiements à trois jours près, factures, réponses).
 // Il faut voir TOUS les comptes de l'organisation : s'il en manque un, la couverture paraîtrait bonne et l'alerte serait fausse.
 async function constatsDuMois(ctx, o, mois) {
-  if (!o.toutes.length || !o.toutes.every((e) => o.acces(e).banque)) return { indisponible: "les contrôles « noté mais introuvable en banque » demandent de voir la Banque de toutes les entreprises" };
+  // « Introuvable » ne se dit que si TOUS les comptes ont été regardés. La base le confirme (les comptes d'une entreprise dont la personne n'est
+  // pas membre n'apparaissent pas dans sa liste) ; sinon c'est « non vérifiable avec vos droits », jamais « introuvable » (RD-06).
+  if (!o.toutes.length || !o.toutes.every((e) => o.acces(e).banque) || !(await ctx.compta.banqueEntiere())) return { indisponible: "non vérifiable avec vos droits : les contrôles « noté mais pas en banque » demandent de voir la Banque de toutes les entreprises" };
   const comptes = (await ctx.compta.comptes()).filter((c) => c.actif !== false);
   if (!comptes.length) return { liste: [], bruts: [] };
   const voisins = [moisPrecedent(mois), mois, moisSuivant(mois)];
   const lus = await Promise.all(
     comptes.map(async (c) => {
       const e = o.toutes.find((x) => x.id === c.entite_id);
-      o.exiger(e, "banque.voir");
       const imports = (await ctx.compta.imports(c.id)).filter((i) => !i.statut || i.statut === "garde");
       const releves = await Promise.all(voisins.filter((m) => imports.some((i) => i.periode === m)).map((m) => ctx.compta.banqueMois(c.id, m)));
       return { ...c, imports, mouvements: releves.flatMap((x) => x.mouvements), parts: releves.flatMap((x) => (x.rapprochements || []).filter((r) => r.statut === "valide")), rapproche: !!e && (e.permissions || []).includes("banque.rapprocher") };
@@ -545,7 +530,6 @@ async function constatsDuMois(ctx, o, mois) {
     const d = donneesDe(ctx, e, a);
     const b = await d.base();
     const nets = a.netsVus ? new Map((await ctx.compta.nets(e.id)).map((n) => [n.reservation_id, n])) : new Map();
-    o.exiger(e, ...(a.netsVus ? ["partenaires.nets"] : []), ...(a.finances ? ["finances.voir"] : []));
     entreprises.push({ id: e.id, devise: d.devise, reglages: e.reglages || {}, reservations: a.netsVus ? b.reservations : [], netDe: (r) => nets.get(r.id) || null, ecartees: b.ecartees, partenaires: [...b.partenaires.values()], peut: (code) => (e.permissions || []).includes(code) });
     if (a.finances) for (const p of await ctx.compta.paiements(e.id, jourPlus(`${mois}-01`, -3), jourPlus(finDeMois(`${mois}-01`), 3))) paiements.push({ ...p, devise: (b.parDossier.get(p.dossier_id) || {}).devise || "" });
     if (a.preparer) factures.push(...((await ctx.compta.factures(e.id)) || []));
@@ -596,12 +580,12 @@ export async function questionsLiees(lignes, ctx) {
   const liees = [];
   for (const m of mois) {
     const r = await constatsDuMois(ctx, o, m);
-    if (r.indisponible) return { liste: [], droits: [] };
+    if (r.indisponible) return { liste: [] };
     r.bruts.slice(0, CONSTATS_MAX).forEach((c, i) => {
       if (c.solutions.some((s) => s.code === "rattacher" && refs.has(refMouvement(s.mouvement_id)))) liees.push(r.liste[i]);
     });
   }
-  return { liste: liees.slice(0, 3), droits: liees.length ? [...o.droits] : [] };
+  return { liste: liees.slice(0, 3) };
 }
 
 // ---- La fiduciaire -------------------------------------------------------------------------------------------------------------------------
@@ -696,15 +680,14 @@ async function fiduciaire(entree, ctx) {
   if (o.erreur) return { resultat: o.erreur };
   const concernees = o.choisies.filter((e) => o.acces(e).preparer);
   const eteintes = o.choisies.filter((e) => !o.acces(e).fiduciaire).map(libelleEntreprise);
-  if (!concernees.length) return { resultat: { mois, entreprises: [], fiduciaire_eteinte: eteintes, conseil: "Aucune entreprise où la fiduciaire est allumée et visible pour son accès : dis-le simplement." }, droits: o.droits };
+  if (!concernees.length) return { resultat: { mois, entreprises: [], fiduciaire_eteinte: eteintes, conseil: "Aucune entreprise où la fiduciaire est allumée et visible pour son accès : dis-le simplement." } };
   const rows = await ctx.compta.aPreparer();
   const entreprises = [];
   for (const e of concernees) {
     const a = o.acces(e);
-    o.exiger(e, a.gerer ? "fiduciaire.gerer" : "fiduciaire.preparer", ...(a.netsVus ? ["partenaires.nets"] : []));
     entreprises.push({ entreprise: libelleEntreprise(e), ...(await fiduciaireDe(ctx, e, a, donneesDe(ctx, e, a), mois, rows)) });
   }
-  return { resultat: { mois, entreprises, ...(eteintes.length ? { fiduciaire_eteinte: eteintes } : {}) }, droits: o.droits };
+  return { resultat: { mois, entreprises, ...(eteintes.length ? { fiduciaire_eteinte: eteintes } : {}) } };
 }
 
 // ---- Ce qui manque pour boucler un mois ------------------------------------------------------------------------------------------------------
@@ -732,7 +715,6 @@ async function aBoucler(entree, ctx) {
     const a = o.acces(e);
     const d = donneesDe(ctx, e, a);
     if (a.commissions || a.nets) {
-      o.exiger(e, "partenaires.nets", "dossiers.lire");
       const [b, netDe] = await Promise.all([d.base(), d.nets()]);
       const duMois = b.reservations.filter((r) => moisDe(r.date_service) === mois && r.statut !== "annule" && !b.ecartees.has(r.dossier_id));
       const passes = duMois.filter((r) => r.date_service < ctx.aujourdhui);
@@ -754,7 +736,6 @@ async function aBoucler(entree, ctx) {
       }
     } else if (a.mode !== "sur_mesure" && !a.netsVus) cache.push(libelleEntreprise(e));
     if (a.preparer) {
-      o.exiger(e, a.gerer ? "fiduciaire.gerer" : "fiduciaire.preparer", ...(a.netsVus ? ["partenaires.nets"] : []));
       if (!rows) rows = await ctx.compta.aPreparer();
       // Les services du mois et d'avant : une facture datée de décembre pour un service de novembre appartient à novembre ici.
       const siennes = rows.filter((r) => r.entite_id === e.id && (!r.date_service || r.date_service <= finDeMois(`${mois}-01`)));
@@ -779,7 +760,7 @@ async function aBoucler(entree, ctx) {
     }
   }
   const questions = await partieConstats(ctx, o, mois);
-  return { resultat: { ...questions, mois, mois_termine: termine, regle: "banque : date du mouvement ; commissions et nets : date du service (services déjà passés) ; fiduciaire : à ce jour, services jusqu'à la fin du mois", a_faire: points.slice(0, 25), ...(points.length > 25 ? { liste_coupee: `25 points montrés sur ${points.length}.` } : {}), ...(points.length ? {} : { conseil: "Rien ne reste à faire pour ce mois dans ce que son accès montre : dis-le, en précisant les limites d'accès." }), ...(cache.length ? { nets_et_commissions_non_visibles: cache } : {}) }, droits: o.droits };
+  return { resultat: { ...questions, mois, mois_termine: termine, regle: "banque : date du mouvement ; commissions et nets : date du service (services déjà passés) ; fiduciaire : à ce jour, services jusqu'à la fin du mois", a_faire: points.slice(0, 25), ...(points.length > 25 ? { liste_coupee: `25 points montrés sur ${points.length}.` } : {}), ...(points.length ? {} : { conseil: "Rien ne reste à faire pour ce mois dans ce que son accès montre : dis-le, en précisant les limites d'accès." }), ...(cache.length ? { nets_et_commissions_non_visibles: cache } : {}) } };
 }
 
 // ---- Pourquoi ce montant ---------------------------------------------------------------------------------------------------------------------
@@ -827,12 +808,11 @@ async function detail(entree, ctx) {
     }
     for (const r of candidats) trouves.push({ e, a, d, b, r, factures: factures.filter((f) => f.reservation_id === r.id) });
   }
-  if (!trouves.length) return { resultat: { erreur: "introuvable", conseil: "Aucun service visible ne correspond : demande la référence du dossier, le numéro de la facture ou le nom du client." }, droits: o.droits };
+  if (!trouves.length) return { resultat: { erreur: "introuvable", conseil: "Aucun service visible ne correspond : demande la référence du dossier, le numéro de la facture ou le nom du client." } };
   trouves.sort((x, y) => String(y.r.date_service || "").localeCompare(String(x.r.date_service || "")));
   const services = [];
   for (const t of trouves.slice(0, DETAILS_MAX)) {
     const { e, a, d, b, r, factures } = t;
-    o.exiger(e, "dossiers.lire", ...(a.netsVus ? ["partenaires.nets"] : []), ...(a.finances ? ["finances.voir"] : []));
     const netDe = await d.nets();
     const n = netDe(r);
     const dos = b.parDossier.get(r.dossier_id) || {};
@@ -878,39 +858,41 @@ async function detail(entree, ctx) {
     }
     if (factures.length) s.factures_pour_la_fiduciaire = factures.slice(0, 10).map((f) => ({ numero: f.numero, type: f.type, montant: Number(f.montant), devise: String(f.devise || d.devise).toUpperCase(), date: f.date_facture, envoyee_le: f.envoyee_le ? String(f.envoyee_le).slice(0, 10) : null }));
     if (a.journal) {
-      o.exiger(e, "journal.voir");
       const lignes = await ctx.compta.journal(e.id, [r.id], JOURNAL_MAX);
       if (lignes.length) s.historique = lignes.map((l) => ligneJournal(l, l.auteur));
     } else s.historique = "son accès ne montre pas le journal";
     services.push(s);
   }
-  return { resultat: { services, ...(trouves.length > DETAILS_MAX ? { liste_coupee: `${DETAILS_MAX} services montrés sur ${trouves.length} : précise avec la référence du dossier.` } : {}) }, droits: o.droits };
+  return { resultat: { services, ...(trouves.length > DETAILS_MAX ? { liste_coupee: `${DETAILS_MAX} services montrés sur ${trouves.length} : précise avec la référence du dossier.` } : {}) } };
 }
 
 // ---- Exécution ---------------------------------------------------------------------------------------------------------------------------
 // Réduit la plus longue liste jusqu'à ce que le résultat tienne. Les totaux, calculés avant, ne bougent pas.
+// Un résultat trop long : on ne coupe que les listes de détail. Jamais la liste des entreprises ou des comptes, ni les totaux, ni ce que
+// l'accès ne montre pas (RD-05). Les plus profondes d'abord, et la coupure se dit sur l'objet qui la porte (donc par entreprise).
+const GARDEES = new Set(["entreprises", "comptes", "acces_limite", "fiduciaire_eteinte", "totaux", "totaux_par_devise", "factures", "avoirs", "montants", "a_demander_d_abord"]);
 export function borner(resultat, max = REPONSE_MAX) {
-  const listes = (v, out = []) => {
+  const listes = (v, porteur, cle, profondeur, out) => {
     if (Array.isArray(v)) {
-      if (v.length > 2) out.push(v);
-      v.forEach((x) => listes(x, out));
-    } else if (v && typeof v === "object") Object.values(v).forEach((x) => listes(x, out));
+      if (v.length > 1 && porteur && !GARDEES.has(cle)) out.push({ liste: v, porteur, profondeur });
+      v.forEach((x) => listes(x, null, "", profondeur + 1, out));
+    } else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) listes(x, v, k, profondeur + 1, out);
     return out;
   };
-  let tours = 0;
-  while (JSON.stringify(resultat).length > max && tours++ < 200) {
-    const l = listes(resultat).sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0];
-    if (!l) break;
-    l.length = Math.max(2, Math.floor(l.length * 0.7));
-    resultat.liste_coupee = "Des listes ont été raccourcies ; les totaux comptent tout. Précise l'entreprise, le mois ou le partenaire pour le détail.";
+  for (let tours = 0; JSON.stringify(resultat).length > max && tours < 2000; tours++) {
+    const l = listes(resultat, null, "", 0, []).sort((a, b) => b.profondeur - a.profondeur || JSON.stringify(b.liste).length - JSON.stringify(a.liste).length);
+    if (!l.length) break;
+    // La plus longue en texte parmi les listes de détail encore coupables, les plus profondes d'abord.
+    const { liste, porteur } = l[0];
+    liste.length = Math.max(1, Math.floor(liste.length * 0.6));
+    porteur.liste_coupee = "Liste raccourcie ici ; les totaux comptent tout. Précise l'entreprise, le mois ou le partenaire pour le détail.";
   }
   return resultat;
 }
 
-// Rend { resultat, droits } : `droits`, les « entreprise:droit » à tenir pour relire la réponse.
 export async function executerCompta(nom, entree, ctx) {
   if (!NOMS_OUTILS_COMPTA.includes(nom) || !peutLireCompta(ctx)) return { resultat: { erreur: "outil_non_permis" } };
   const f = { compta_dus: dus, compta_mois: pointDuMois, compta_a_boucler: aBoucler, compta_fiduciaire: fiduciaire, compta_detail: detail }[nom];
   const r = await f(entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui });
-  return { resultat: borner(r.resultat), droits: [...(r.droits || [])] };
+  return { resultat: borner(r.resultat) };
 }

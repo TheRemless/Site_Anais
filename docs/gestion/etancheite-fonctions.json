@@ -505,6 +505,11 @@
    "attendu": "vide",
    "temoin": "non-vide"
   },
+  "agent_banque_entiere": {
+   "appel": "select agent_banque_entiere('{A.org}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
   "agent_brouillon_parti": {
    "appel": "select agent_brouillon_parti('{A.agent_conversations}')",
    "attendu": "vide",
@@ -522,10 +527,11 @@
    "raison": "répond vrai ou faux pour toute carte, sans contrôle d'organisation.",
    "constat": "\"agent_carte_envoyee\":true"
   },
-  "agent_droits_tenus": {
-   "appel": "select agent_droits_tenus(array['{A.entite}:dossiers.ecrire'])",
+  "agent_conversations_fermees": {
+   "appel": "select agent_conversations_fermees()",
    "attendu": "vide",
-   "temoin": "non-vide"
+   "temoin": "non-vide",
+   "avant": "select set_config('gestion.agent_reserve', '1', false); update agent_conversations set droits_requis = array['{B.entite}:dossiers.lire'] where id = '{A.agent_conversations}'; select set_config('gestion.agent_reserve', '', false)"
   },
   "agent_envoi_connu": {
    "appel": "select agent_envoi_connu('{A.org}')",
@@ -541,6 +547,11 @@
   },
   "agent_membre_de": {
    "appel": "select agent_membre_de('{A.admin}', '{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "agent_mes_droits": {
+   "appel": "select agent_mes_droits('{A.org}', true)",
    "attendu": "vide",
    "temoin": "non-vide"
   },
@@ -1089,18 +1100,16 @@
    "temoin": "non-vide"
   },
   "purger_agent_conversations": {
-   "appel": "select purger_agent_conversations(7)",
-   "attendu": "libre",
+   "appel": "select purger_agent_conversations(90)",
+   "attendu": "vide",
    "temoin": "agit",
-   "pourquoi": "n'efface que les conversations de l'appelant",
-   "avant": "update agent_conversations set maj_le = '2020-01-01' where user_id = '{A.admin}'"
+   "avant": "update agent_conversations set user_id = '{A.admin}', maj_le = now() - interval '200 days' where id = '{A.agent_conversations}'"
   },
   "purger_agent_fichiers": {
-   "appel": "select purger_agent_fichiers(7)",
-   "attendu": "libre",
+   "appel": "select purger_agent_fichiers(30)",
+   "attendu": "vide",
    "temoin": "agit",
-   "pourquoi": "n'efface que les fichiers de l'appelant",
-   "avant": "update agent_fichiers set cree_le = '2020-01-01'; update agent_conversations set user_id = '{A.admin}' where id = '{A.agent_conversations}'"
+   "avant": "update agent_conversations set user_id = '{A.admin}' where id = '{A.agent_conversations}'; update agent_fichiers set cree_le = now() - interval '200 days' where conversation_id = '{A.agent_conversations}'"
   },
   "purger_champ": {
    "appel": "select purger_champ('{A.champs_definitions}')",

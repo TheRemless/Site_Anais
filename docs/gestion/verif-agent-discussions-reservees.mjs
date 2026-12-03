@@ -15,6 +15,7 @@ const { creerSourceBanque } = await import(`${AGENT}banque-source.js`);
 const { creerSourceCompta } = await import(`${AGENT}compta-source.js`);
 const { OUTILS_COMPTA, executerCompta, paiementsCandidats } = await import(`${AGENT}compta-lecture.js`);
 const { executer, memoDepuis, outilsDuContexte } = await import(`${AGENT}outils.js`);
+const { droitsAReserver } = await import(`${AGENT}banque-lecture.js`);
 
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -156,17 +157,19 @@ await service(ENT_B, { jour: "2026-11-07", surPlace: true, nets: { prevue: 98765
 
 // ---- 1. La réservation d'une discussion -------------------------------------------------------------------------------------------------
 console.log("1. discussions réservées");
-// Le verrou d'option greffé par la 162 reste : sans l'option « assistant », la discussion ne s'ouvre pas, même à sa propriétaire.
+// La 262 n'ajoute que des politiques restrictives : agent_ma_conversation et son verrou d'option (162) restent à l'identique.
+const MA = "fonction agent_ma_conversation(uuid)";
+const AVEC_262 = await empreinte(db, { donnees: false });
 const defMienne = (await un("select pg_get_functiondef('public.agent_ma_conversation(uuid)'::regprocedure) d")).d;
-ok(/option_active\(organisation_de\(a\.entite_id\), 'assistant'\)/.test(defMienne) && /agent_droits_tenus\(a\.droits_requis\)/.test(defMienne), "agent_ma_conversation garde le verrou d'option et reçoit la réservation");
+ok(AVEC_262[MA] === SANS_262[MA] && /option_active/.test(defMienne), "agent_ma_conversation n'est pas réécrite et garde le verrou d'option");
 const convB = (await un("insert into agent_conversations (entite_id, user_id, titre) values ($1, $2, 'Option') returning id", [ENT_B, agenceB])).id;
-const mienneB = async () => (await sous(agenceB, async () => (await db.query("select agent_ma_conversation($1) r", [convB])).rows))[0].r;
+const voitB = async () => (await sous(agenceB, async () => (await db.query("select id from agent_conversations where id = $1", [convB])).rows)).length;
 await db.query("update organisations set options = '{banque}' where id = $1", [ORG_B]);
-const sansOption = await mienneB();
+const sansOption = await voitB();
 await db.query("update organisations set options = '{banque,assistant}' where id = $1", [ORG_B]);
-const avecOption = await mienneB();
+const avecOption = await voitB();
 await db.query("update organisations set options = '{banque}' where id = $1", [ORG_B]);
-ok(sansOption === false && avecOption === true, `option « assistant » éteinte : refusé (${sansOption}) ; allumée : permis (${avecOption})`);
+ok(sansOption === 0 && avecOption === 1, `option « assistant » éteinte : invisible (${sansOption}) ; allumée : lisible (${avecOption})`);
 const sql = (userId, texte, p = []) => sous(userId, async () => (await db.query(texte, p)).rows);
 const conv = (await sql(nani, "insert into agent_conversations (entite_id, titre, droits_requis) values ($1, 'Point de novembre', array['x:y']) returning id, droits_requis", [SECRET]))[0];
 ok(conv.droits_requis.length === 0, "la liste ne se pose pas à l'ouverture");
@@ -181,6 +184,7 @@ const reserver = async (qui, droits) => (await sql(qui, "select reserver_agent_c
 ok((await reserver(adminSansNets, [`${SECRET}:partenaires.nets`])) === false, "on n'exige pas un droit qu'on n'a pas");
 ok((await reserver(agenceB, [`${ENT_B}:partenaires.nets`])) === false, "une autre agence ne réserve rien ici");
 ok((await reserver(nani, ["n'importe quoi"])) === false, "un élément illisible : refus");
+ok((await reserver(nani, [])) === false, "une liste vide ne réserve rien");
 ok((await reserver(nani, [`${SECRET}:partenaires.nets`, `${SECRET}:voit_tout`])) === true, "la propriétaire réserve");
 ok(JSON.stringify(await lit(nani)) === '{"conv":1,"messages":1,"cherche":1}', "elle relit sa discussion");
 ok(JSON.stringify(await lit(adminSansNets)) === '{"conv":0,"messages":0,"cherche":0}', "l'administratrice sans les nets ne lit plus rien : ni la discussion, ni les messages, ni la recherche");
@@ -194,12 +198,46 @@ await db.query("update roles set permissions = array_remove(permissions, 'parten
 ok((await lit(nani)).conv === 0, "droit retiré : la propriétaire ne relit plus les siennes non plus");
 await db.query("update roles set permissions = permissions || '{partenaires.nets}' where id in (select role_id from membres where user_id = $1 and entite_id = $2)", [nani, SECRET]);
 
+// Portée « mes dossiers » (RD-04) : ses réponses ne se relisent que par elle ou par qui voit toute l'entreprise, même rangées dans une autre
+// entreprise qu'administre quelqu'un de portée limitée.
+const portee = "mes_dossiers";
+const equipeZtp = [...BASE, "reglages.ecrire"];
+const roleDe = async (qui, e, permissions, p) => {
+  const r = (await un("insert into roles (entite_id, nom, permissions, portee) values ($1, $2, $3, $4) returning id", [e, `${qui} ${e} ${p}`, permissions, p])).id;
+  await db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [qui, e, r]);
+};
+const limitee = await compte("limitee@essai.local", Z, [], []);
+await roleDe(limitee, SECRET, BASE, portee);
+await roleDe(limitee, ZTP, BASE, "toute");
+const autreLimitee = await compte("autre@essai.local", Z, [], []);
+await roleDe(autreLimitee, SECRET, [...BASE, "partenaires.nets"], portee);
+await roleDe(autreLimitee, ZTP, equipeZtp, "toute");
+const convL = (await sql(limitee, "insert into agent_conversations (entite_id, titre) values ($1, 'Mes dossiers') returning id", [ZTP]))[0].id;
+const voitL = async (qui) => (await sql(qui, "select id from agent_conversations where id = $1", [convL])).length;
+await sql(limitee, "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]'::jsonb)", [convL]);
+ok((await voitL(autreLimitee)) === 1, "avant réservation, l'administratrice de ZTP la lit");
+ok((await sql(limitee, "select reserver_agent_conversation($1, $2) r", [convL, [`${SECRET}:dossiers.lire`, `${SECRET}:portee`]]))[0].r === true, "portée limitée : réservation « portée »");
+ok((await voitL(limitee)) === 1 && (await voitL(autreLimitee)) === 0, "elle la relit, l'autre personne de portée limitée non");
+ok((await sql(autreLimitee, "select id from agent_messages where conversation_id = $1", [convL])).length === 0, "ni ses messages");
+ok((await voitL(nani)) === 1 || !(await sql(nani, "select agent_voit_equipe($1) v", [ZTP]))[0].v, "qui voit toute l'entreprise la relit si elle voit l'équipe");
+
+// La purge des 90 jours efface aussi une discussion devenue illisible à sa propriétaire (RD-10).
+await db.query("update agent_conversations set maj_le = now() - interval '200 days' where id = $1", [convL]);
+await db.query("delete from membres where user_id = $1 and entite_id = $2", [limitee, SECRET]);
+ok((await voitL(limitee)) === 0, "droit retiré : illisible");
+await sql(limitee, "select purger_agent_conversations(90)");
+ok((await un("select count(*)::int n from agent_conversations where id = $1", [convL])).n === 0, "et pourtant purgée");
+
+// Les droits se calculent une fois par requête, pas par ligne (RD-03) : le plan les place en « InitPlan ».
+const plan = JSON.stringify(await sql(nani, "explain select id from agent_messages where conversation_id = $1", [conv.id]));
+ok(/InitPlan/.test(plan), "les messages : la liste des discussions fermées est calculée une fois par requête");
+
 // ---- 2. La source de lecture, avec la session et les règles RLS -----------------------------------------------------------------------------
 console.log("2. outils comptables sur la base");
 function contexte(userId, org = Z) {
   const sb = creerSb(userId);
   const banque = creerSourceBanque({ sb, organisation: org, candidats: paiementsCandidats });
-  return { compta: { ...creerSourceCompta({ sb, organisation: org, banque }), outils: OUTILS_COMPTA, executer: executerCompta }, banque, aujourdhui: "2026-12-03", permissions: [], reglages: {}, charger: async () => [], reserver: async () => true };
+  return { compta: { ...creerSourceCompta({ sb, organisation: org, banque }), outils: OUTILS_COMPTA, executer: executerCompta }, banque, aujourdhui: "2026-12-03", permissions: [], reglages: {}, charger: async () => [], reserver: async () => true, droitsStricts: banque.droitsStricts };
 }
 const outil = async (userId, nom, entree, org) => {
   const r = await executerCompta(nom, entree, contexte(userId, org));
@@ -211,7 +249,8 @@ const secret = r.resultat.entreprises.find((e) => e.commissions_a_recevoir);
 ok(secret && secret.commissions_a_recevoir.total === 500, `commission à recevoir : 500 (${secret && secret.commissions_a_recevoir.total})`);
 ok(secret && secret.nets_a_payer.net_total_reste === 1000, `net à payer : 1000 (${secret && secret.nets_a_payer.net_total_reste})`);
 ok(!r.texte.includes("98765"), "rien de l'autre agence");
-ok(r.droits.includes(`${SECRET}:partenaires.nets`), "la lecture dit quels droits la réponse demandera");
+const aTenir = droitsAReserver("compta_dus", await contexte(nani).droitsStricts());
+ok(aTenir.includes(`${SECRET}:partenaires.nets`) && aTenir.includes(`${SECRET}:voit_tout`) && aTenir.includes(`${ZTP}:finances.voir`), "la déclaration de l'outil dit d'avance les droits à tenir");
 for (const [nom, entree] of [["compta_mois", { mois: "2026-11", entreprise: "" }], ["compta_a_boucler", { mois: "2026-11", entreprise: "" }], ["compta_fiduciaire", { mois: "2026-11", entreprise: "" }], ["compta_detail", { recherche: "Bateaux", entreprise: "" }]]) {
   r = await outil(nani, nom, entree);
   ok(!r.resultat.erreur && !r.texte.includes("98765"), `${nom} lit la base sans erreur ni autre agence (${r.resultat.erreur || r.texte.length + " caractères"})`);
@@ -254,6 +293,20 @@ const constat = (r.resultat.a_demander_d_abord || []).find((c) => c.montant === 
 ok(!!constat && /resteraient à expliquer/.test(constat.solutions[0].raison || "") && /1.?000/.test(constat.solutions[0].raison), `la commission de 600 se propose sur l'entrée de 1 600 (${constat ? constat.solutions[0].proposition : r.resultat.controles_banque_non_faits || r.texte.slice(0, 300)})`);
 r = await outil(nani, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
 ok(!!r.resultat.controles_banque_non_faits && !r.resultat.a_demander_d_abord, "sans la Banque de toutes les entreprises : aucun constat");
+// Membre de Secret seulement, avec la Banque : le compte de ZTP lui est invisible. « Non vérifiable », jamais « introuvable » (RD-06).
+const secretSeul = await compte("secretseul@essai.local", Z, [SECRET], [...TOUT, "banque.voir"]);
+ok((await sql(secretSeul, "select agent_banque_entiere($1) v", [Z]))[0].v === false && (await sql(chef, "select agent_banque_entiere($1) v", [Z]))[0].v === true && (await sql(agenceB, "select agent_banque_entiere($1) v", [Z]))[0].v === false, "la base répond si TOUTE la Banque est visible");
+r = await outil(secretSeul, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
+ok(/non vérifiable avec vos droits/.test(r.resultat.controles_banque_non_faits || "") && !r.resultat.a_demander_d_abord && !/introuvable|aucun mouvement n'y est rattaché/.test(r.texte), "compte invisible : « non vérifiable avec vos droits »");
+
+// Un nom de salarié sur une ligne qui ne dit pas « salaire » (RD-01) : qui voit les salaires réserve aussi ce droit, avant de lire.
+const paie = await compte("paie@essai.local", Z, [SECRET, ZTP], [...TOUT, "banque.voir", "salaires.voir"]);
+const sansPaie = await compte("sanspaie@essai.local", Z, [SECRET, ZTP], [...TOUT, "banque.voir", "reglages.ecrire"]);
+const convP = (await sql(paie, "insert into agent_conversations (entite_id, titre) values ($1, 'Virements') returning id", [SECRET]))[0].id;
+const ctxP = { ...contexte(paie), reserver: async (liste) => (await sql(paie, "select reserver_agent_conversation($1, $2) r", [convP, liste]))[0].r };
+const lue = await executer("banque_mouvements", { mois: "2026-11", compte: "", statut: "", sens: "", montant: "", recherche: "", entreprise: "" }, ctxP, memoDepuis([]));
+ok(!lue.erreur, `la lecture passe après réservation (${lue.contenu.erreur || "ok"})`);
+ok((await sql(sansPaie, "select id from agent_conversations where id = $1", [convP])).length === 0, "sans « salaires.voir », la discussion ne se relit pas, quel que soit le contenu");
 
 // ---- 3. Retour arrière --------------------------------------------------------------------------------------------------------------------
 console.log("3. retour");

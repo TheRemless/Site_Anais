@@ -175,7 +175,7 @@ async function contexte(userId, entite = SECRET, org = Z) {
   const perms = (await sb.rpc("permissions_dans", { e: entite })).data || [];
   let banque = null;
   if (perms.includes("banque.voir")) { const source = creerSourceBanque({ sb, organisation: org }); if (await source.peutBanque(entite)) banque = source; }
-  return { permissions: perms, charger: async () => [], reglages: {}, reserver: async () => true, ...(banque ? { banque } : {}) };
+  return { permissions: perms, charger: async () => [], reglages: {}, reserver: async () => true, droitsStricts: banque ? banque.droitsStricts : async () => [], ...(banque ? { banque } : {}) };
 }
 const appel = async (ctx, nom, entree) => { const r = await executer(nom, entree, ctx, memoDepuis([])); return { ...r, texte: JSON.stringify(r.contenu) }; };
 const vide = { compte: "", mois: "", du: "", au: "", montant: "", sens: "", texte: "" };

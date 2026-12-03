@@ -85,6 +85,7 @@ function banqueDe({ droits = { [SECRET]: AVEC_SALAIRES, [ZTP]: [] }, lignes = [M
       compteurs.droits = (compteurs.droits || 0) + 1;
       return etat.droits;
     },
+    droitsStricts: async () => Object.entries(etat.droits).map(([id, permissions]) => ({ id, permissions, voit_tout: true })),
     comptes: async () => comptes,
     imports: async (ids) => imports.filter((i) => ids.includes(i.compte_id)),
     mouvements: async (importId) => {
@@ -103,7 +104,7 @@ function banqueDe({ droits = { [SECRET]: AVEC_SALAIRES, [ZTP]: [] }, lignes = [M
   };
 }
 // `reserver` : la discussion se réserve avant tout résultat d'argent (sans lui, l'outil est refusé).
-const ctxDe = (banque, permissions = AVEC_SALAIRES) => ({ permissions, charger: async () => [], reglages: {}, reserver: async () => true, ...(banque ? { banque } : {}) });
+const ctxDe = (banque, permissions = AVEC_SALAIRES) => ({ permissions, charger: async () => [], reglages: {}, reserver: async () => true, droitsStricts: banque ? banque.droitsStricts : async () => [], ...(banque ? { banque } : {}) });
 const memoNeuf = () => memoDepuis([], { prestataires: ["Lanta Sunrise Tours", "Somchai Transport"], entreprise: "Secret Travel & Tour" });
 const appeler = async (nom, entree, ctx) => executer(nom, entree, ctx, memoNeuf());
 const vide = { compte: "", mois: "", du: "", au: "", montant: "", sens: "", texte: "" };
@@ -432,7 +433,7 @@ test("fonction : la source de la Banque ne lit qu'avec la session, par des fonct
   assert.doesNotMatch(code, /\badmin\b|SERVICE_ROLE|service_role/, "jamais la clé de service");
   assert.doesNotMatch(src, /^import /m, "les paiements sont classés par la fonction de l'écran, passée par index.ts");
   const rpcs = [...code.matchAll(/(?:sb\.rpc\(|pages\()\s*"([a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(rpcs)].sort(), ["banque_mouvements_import", "banque_nets_sortis", "banque_peut", "banque_rapprochements_import", "permissions_dans"]);
+  assert.deepEqual([...new Set(rpcs)].sort(), ["banque_mouvements_import", "banque_nets_sortis", "banque_peut", "banque_rapprochements_import", "permissions_dans", "voit_tout"]);
   for (const geste of ["banque_valider", "banque_refuser", "banque_classer", "banque_ignorer", "banque_rouvrir", "banque_repondre", "banque_import_", "banque_depense_", "banque_compte_enregistrer", "banque_categorie_enregistrer", "banque_contrepartie_oublier"]) assert.ok(!code.includes(`"${geste}`), geste);
   const tables = [...code.matchAll(/sb\.from\("([a-z_]+)"\)/g)].map((m) => m[1]);
   assert.ok(tables.length >= 8 && !tables.includes("banque_comptes_secrets"), "jamais la table qui garde le mot de passe des fichiers");

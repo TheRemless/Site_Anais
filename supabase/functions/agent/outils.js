@@ -37,7 +37,7 @@ import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
-import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, OUTILS_BANQUE, executerBanque, peutLireBanque } from "./banque-lecture.js";
+import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
 import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus } from "./memoire.js";
 
 // ---- Petits outils de texte -----------------------------------------------------------------------------------------------------------
@@ -2234,30 +2234,34 @@ async function proposerImportBrochure(e, ctx) {
 
 // ---- Exécution -------------------------------------------------------------------------------------------------------------------
 
-// Tous les nombres d'un résultat d'argent (au moins 1).
-function nombresDe(v, set) {
-  if (typeof v === "number" && Math.abs(v) >= 1) set.add(Math.abs(v));
-  else if (v && typeof v === "object") for (const x of Object.values(v)) nombresDe(x, set);
+// Les montants d'un résultat d'argent, qui n'entreront dans aucune réponse au client : tous les nombres, sauf les comptes (de services, de
+// dossiers) et le prix de vente, plus les montants écrits dans les textes des constats (RD-12). Plutôt un de trop qu'un de moins.
+const PAS_UN_MONTANT = /^(nombre|services|dossiers|total|total_[a-z_]*constats|total_paiements_clients|rang|version|ecart_pct|mouvements|changements_depuis|dont_propositions_a_valider|services_sans_[a-z_]+|prix_de_vente|prix_vente)$/;
+const TEXTES_A_MONTANTS = /^(constat|proposition|raison|verifie|suppose|cas|que_faire|pourquoi)$/;
+export function montantsArgent(v, set, cle = "") {
+  if (typeof v === "number") {
+    if (Math.abs(v) >= 1 && !PAS_UN_MONTANT.test(cle)) set.add(Math.abs(v));
+  } else if (typeof v === "string") {
+    if (TEXTES_A_MONTANTS.test(cle)) for (const n of montantsDuTexte(v)) if (n >= 20) set.add(n);
+  } else if (Array.isArray(v)) v.forEach((x) => montantsArgent(x, set, cle));
+  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) montantsArgent(x, set, k);
   return set;
 }
-// Ce qu'il faudra tenir pour relire une réponse tirée de la Banque : « banque.voir » dans chaque entreprise où la personne le tient, plus,
-// selon ce que le résultat porte, les nets, les montants des clients et les salaires. Plutôt un droit de trop qu'un de moins.
-async function droitsBanqueLus(resultat, ctx) {
-  const texte = JSON.stringify(resultat || {});
-  if (!resultat || ["droit_banque_manquant", "aucun_compte"].includes(resultat.erreur)) return [];
-  const droits = (await ctx.banque.droits()) || {};
-  const out = [];
-  for (const [id, l] of Object.entries(droits)) {
-    if (!l.includes("banque.voir")) continue;
-    out.push(`${id}:banque.voir`);
+// La réservation de la discussion, AVANT toute lecture (RD-01, 02, 04) : la liste vient de la déclaration de l'outil et des droits lus
+// strictement, jamais d'un résultat. Une panne à n'importe quelle étape, une liste vide ou un refus de la base ferment l'outil.
+const RESERVATION_MAX = 200;
+async function reserverAvant(nom, ctx) {
+  try {
+    const liste = droitsAReserver(nom, await ctx.droitsStricts());
+    if (!liste.length) return false;
+    for (let i = 0; i < liste.length; i += RESERVATION_MAX) if ((await ctx.reserver(liste.slice(i, i + RESERVATION_MAX))) !== true) return false;
+    return true;
+  } catch {
+    return false;
   }
-  for (const [id, l] of Object.entries(droits)) {
-    if (l.includes("partenaires.nets") && /"(net|commission)_|"fiche"|"fiches"/.test(texte)) out.push(`${id}:partenaires.nets`);
-    if (l.includes("finances.voir") && /"paiements_clients"/.test(texte)) out.push(`${id}:finances.voir`);
-    if (l.includes("salaires.voir") && /salaire/i.test(texte)) out.push(`${id}:salaires.voir`);
-  }
-  return out;
 }
+const NON_VERIFIE = { erreur: "discussion_non_reservee", conseil: "Les droits n'ont pas pu être vérifiés et la discussion n'a pas pu être réservée : rien n'a été lu. Dis-le, et propose de réessayer ou d'ouvrir l'écran." };
+export const APPELS_ARGENT_MAX = 8;
 
 // Exécute un appel d'outil. Rend { contenu (ce qui repart chez Claude, en JSON), carte? (proposition à afficher), memo mis à jour }.
 // Une erreur d'outil n'arrête pas la conversation : elle repart chez Claude marquée comme telle.
@@ -2275,7 +2279,9 @@ export async function executer(nom, entree, ctx, memo) {
   if (banque && !peutLireBanque(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   if (compta && !peutCompter(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Un outil d'argent ne s'exécute que si la discussion peut être réservée à qui tient les mêmes droits.
-  if ((banque || compta) && typeof ctx.reserver !== "function") return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  if ((banque || compta) && (typeof ctx.reserver !== "function" || typeof ctx.droitsStricts !== "function")) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  // Un message de client lu dans cet échange ne doit pas pouvoir faire sortir des chiffres internes à la suite (RD-09).
+  if ((banque || compta) && memo.boiteLue) return { contenu: { erreur: "argent_ferme_apres_whatsapp", conseil: "Une conversation WhatsApp vient d'être lue : la banque et la comptabilité sont fermées jusqu'au message suivant. Dis de reposer la question." }, erreur: true };
   const propre = normaliserEntree(nom, entree, { unifie: estUnifie(ctx), apporteur: !!ctx.apporteur, autres: compta ? ctx.compta.outils : [] });
   if (!propre) return { contenu: { erreur: "entree_invalide", conseil: "Reprends l'appel avec des valeurs au bon format (textes, nombres entiers positifs, valeurs des listes fermées)." }, erreur: true };
   entree = propre;
@@ -2305,24 +2311,22 @@ export async function executer(nom, entree, ctx, memo) {
       for (const p of prix || []) if (["catalogue", "saisi"].includes(p.origine) && Number(p.prix) > 0 && memo.prixCarte.length < 40) memo.prixCarte.push(Number(p.prix));
       return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
     }
-    // Argent (Banque et comptabilité) : la discussion est réservée AVANT que le résultat parte chez Claude ; sinon rien n'est rendu.
+    // Argent (Banque et comptabilité) : la discussion est réservée AVANT la lecture ; sinon rien n'est lu.
     if (banque || compta) {
+      memo.appelsArgent = (memo.appelsArgent || 0) + 1;
+      if (memo.appelsArgent > APPELS_ARGENT_MAX) return { contenu: { erreur: "trop_d_appels", conseil: "Assez de lectures pour ce message : réponds avec ce que tu as, ou demande de préciser." }, erreur: true };
+      if (!(await reserverAvant(nom, ctx))) return { contenu: NON_VERIFIE, erreur: true };
       const r = compta ? await ctx.compta.executer(nom, entree, ctx) : await executerBanque(nom, entree, ctx);
-      const droits = compta ? r.droits || [] : await droitsBanqueLus(r.resultat, ctx);
       // « À quoi correspond cette entrée ? » : une fiche notée sans mouvement que cette ligne pourrait couvrir se dit tout de suite.
       if (nom === "banque_mouvement" && peutCompter(ctx) && typeof ctx.compta.lies === "function" && r.resultat) {
         const lignes = r.resultat.mouvement ? [r.resultat.mouvement] : r.resultat.plusieurs ? r.resultat.lignes : [];
         if (lignes.length && !r.resultat.masque) {
-          const liees = await ctx.compta.lies(lignes, ctx).catch(() => ({ liste: [], droits: [] }));
-          if (liees.liste.length) {
-            r.resultat.fiches_notees_sans_mouvement = liees.liste;
-            droits.push(...liees.droits);
-          }
+          const liees = await ctx.compta.lies(lignes, ctx).catch(() => ({ liste: [] }));
+          if (liees.liste.length) r.resultat.fiches_notees_sans_mouvement = liees.liste;
         }
       }
-      if (droits.length && !(await ctx.reserver(droits))) return { contenu: { erreur: "discussion_non_reservee", conseil: "La discussion n'a pas pu être réservée à ceux qui ont ces droits : rien n'est montré. Dis de réessayer, ou d'ouvrir l'écran." }, erreur: true };
       // Aucun de ces montants n'entre dans une réponse au client.
-      if (memo.internes) nombresDe(r.resultat, memo.internes);
+      if (memo.internes) montantsArgent(r.resultat, memo.internes);
       return { contenu: r.resultat, erreur: !!(r.resultat && r.resultat.erreur) };
     }
     const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers }[nom];
@@ -2340,7 +2344,10 @@ export async function executer(nom, entree, ctx, memo) {
     if (!(memo.prixServices instanceof Set)) memo.prixServices = new Set();
     collecterPrixServices(r.resultat, memo.prixServices);
     // Une conversation de partenaire, de chauffeur ou d'hôtel lue : ses montants deviennent internes, son nom bloqué (revue de la PR 299).
-    if (whatsapp && r.resultat && !r.resultat.erreur) retenirLecture(r.resultat, memo, nom);
+    if (whatsapp && r.resultat && !r.resultat.erreur) {
+      retenirLecture(r.resultat, memo, nom);
+      memo.boiteLue = true;
+    }
     // Les vouchers trouvés : l'écran en fait les cartes (même résultat que celui qui repart chez Claude, rien de plus).
     const vouchers = voucher && r.resultat && Array.isArray(r.resultat.reservations) && r.resultat.reservations.length ? { vouchers: r.resultat } : {};
     // Un souvenir retenu : l'écran l'affiche tout de suite sous la réponse (« Retenu : … », Oublier).
@@ -2361,7 +2368,7 @@ export async function executer(nom, entree, ctx, memo) {
 // dans ses blocs <conversation> sont alors admis comme prix (memo.nani, montantsDeNani). `clientProbable` : ce client n'est que probable
 // (clientProbable, pas encore de fiche) ; ses prix repris sont marqués à vérifier. `conversationLiee` : son id, seule lecture de la
 // boîte qui donne aussi des prix de Nani (retenirLecture).
-export function memoDepuis(messages = [], { signer = false, prestataires = [], entreprise = "", entreprises = [], prenoms = [], conversationInterne = false, conversationClient = false, clientProbable = false, conversationLiee = null, textesPage = [] } = {}) {
+export function memoDepuis(messages = [], { signer = false, prestataires = [], entreprise = "", entreprises = [], prenoms = [], conversationInterne = false, conversationClient = false, clientProbable = false, conversationLiee = null, textesPage = [], argentLu = false } = {}) {
   // refs : les prestations et trajets rendus par les outils ; nets et servicesEnCours : posés par la fonction (netsPourControle, dossier relié).
   const memo = { prix: new Set(), heures: new Set(), tapes: new Set(), durees: new Set(), estimations: new Map(), textes: [], internes: new Set(), refs: new Set(), prixServices: new Set(), ventesDossier: [], nets: [], servicesEnCours: new Set(), controleImpossible: false, nani: new Set(), clientValides: new Set(), prixCarte: [], conversationClient: conversationClient === true, clientProbable: conversationClient === true && clientProbable === true, conversationLiee, textesPage: (textesPage || []).map((t) => String(t || "")), signer, prestataires, entreprise, entreprises, prenoms };
   const parcourir = (v) => {
@@ -2389,6 +2396,17 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
   // écrit « 14:00 » ou « 3000 » ne rend pas ce chiffre « sourcé » pour proposer_reponse.
   const nomsAppels = new Map();
   for (const m of messages) for (const b of Array.isArray(m.content) ? m.content : []) if (m.role === "assistant" && b && b.type === "tool_use") nomsAppels.set(b.id, b.name);
+  // Dès qu'un outil d'argent a servi dans la discussion, les montants des textes de l'Assistant qui suivent restent internes, quel que soit
+  // le message (RD-07) : le résultat brut n'est plus là, mais la phrase « commission 600, net 1 400 » l'est. `argentLu` : la discussion est
+  // réservée (la lecture peut être plus ancienne que les messages chargés).
+  let apresArgent = argentLu === true;
+  for (const m of messages) {
+    if (m.role !== "assistant") continue;
+    for (const b of Array.isArray(m.content) ? m.content : []) {
+      if (b && b.type === "tool_use" && (NOMS_OUTILS_BANQUE.includes(b.name) || NOMS_OUTILS_COMPTA.includes(b.name))) apresArgent = true;
+      else if (b && b.type === "text" && apresArgent) for (const n of montantsDuTexte(b.text)) if (n >= 20) memo.internes.add(n);
+    }
+  }
   for (const m of messages) {
     const tapes = (brut) => {
       const t = sansResume(brut);

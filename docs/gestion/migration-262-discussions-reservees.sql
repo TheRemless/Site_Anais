@@ -1,51 +1,65 @@
 -- Gestion : les discussions de l'Assistant qui parlent d'argent ne se relisent que par qui tient les mêmes droits (03.12.2026).
 -- Migration 262.
--- À exécuter une seule fois, après la migration 145. Idempotente. Ne modifie aucune donnée. Retour : retour-262-discussions-reservees.sql.
+-- À exécuter une seule fois, après la migration 162. Idempotente. Ne modifie aucune donnée. Retour : retour-262-discussions-reservees.sql.
 -- Vérification : verif-agent-discussions-reservees.mjs (Postgres en mémoire). À appliquer AVANT de déployer la fonction « agent » : sans la
 -- colonne, elle ne propose aucun outil de Banque ni de comptabilité.
 --
 -- Une discussion est lisible par sa propriétaire et, pour l'équipe, par qui administre l'entreprise (migration 133). Une administratrice
 -- n'a pas forcément « partenaires.nets », « banque.voir » ni « finances.voir » : elle lisait les chiffres écrits dans la réponse faite à une
--- autre. Désormais la fonction « agent » note sur la discussion, AVANT que le résultat d'un outil d'argent parte chez Claude, ce qu'il faut
--- tenir pour la relire (« <entreprise>:<droit> », « <entreprise>:voit_tout »). La discussion entière (titre, aperçu, messages, réflexion,
--- cartes, fichiers, recherche) n'est alors lisible que par qui tient TOUT cela, propriétaire comprise (un droit retiré referme aussi les
--- siennes). La liste ne fait que s'allonger, seulement par reserver_agent_conversation.
+-- autre. Désormais la fonction « agent » note sur la discussion, AVANT que l'outil d'argent lise quoi que ce soit, ce qu'il faudra tenir pour
+-- la relire, d'après la déclaration de l'outil (banque-lecture.js, droitsAReserver) :
+--   « <entreprise>:<droit> », puis « <entreprise>:voit_tout », ou « <entreprise>:portee » quand la personne ne voit que ses dossiers
+--   (alors lisible par la propriétaire de la discussion et par qui voit toute l'entreprise).
+-- La discussion entière (titre, aperçu, messages, cartes, fichiers, recherche) n'est lisible que par qui tient TOUT cela, propriétaire
+-- comprise (un droit retiré referme aussi les siennes). La liste ne fait que s'allonger, seulement par reserver_agent_conversation.
+--
+-- AUCUNE FONCTION NI POLITIQUE EXISTANTE N'EST RÉÉCRITE : des politiques RESTRICTIVES s'ajoutent. Le verrou d'option de la 162 reste donc en
+-- place. Les droits de la personne se calculent UNE FOIS PAR REQUÊTE, entreprise par entreprise, jamais ligne par ligne (RD-03).
 begin;
 
 alter table agent_conversations add column if not exists droits_requis text[] not null default '{}';
+create index if not exists agent_conversations_reservees on agent_conversations (entite_id) where droits_requis <> '{}';
 
--- Vrai quand la personne connectée tient chaque droit de la liste dans son entreprise (liste vide : vrai). Un élément illisible : faux.
-create or replace function agent_droits_tenus(p_droits text[]) returns boolean language sql stable security definer set search_path = public as $$
-  select coalesce(bool_and(coalesce(
-    case
-      when d !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[a-z_]+(\.[a-z_]+)?$' then false
-      when split_part(d, ':', 2) = 'voit_tout' then voit_tout(split_part(d, ':', 1)::uuid)
-      else a_permission(split_part(d, ':', 1)::uuid, split_part(d, ':', 2))
-    end, false)), true)
-  from unnest(coalesce(p_droits, '{}')) d;
+-- Tout ce que la personne connectée tient dans les entreprises de son organisation, sous la forme des éléments ci-dessus.
+-- `p_proprietaire` : pour ses propres discussions, la portée de chaque entreprise dont elle est membre lui est acquise.
+-- `p_organisation` : la sienne, sinon rien.
+create or replace function agent_mes_droits(p_organisation uuid, p_proprietaire boolean) returns text[] language sql stable security definer set search_path = public, pg_temp as $$
+  with e as (
+    select id, permissions_dans(id) as p, voit_tout(id) as v, est_membre(id) as m from entites where organisation_id = p_organisation and p_organisation = mon_organisation()
+  )
+  select coalesce(array_agg(d), '{}') from (
+    select e.id::text || ':' || c.code as d from e cross join lateral unnest(e.p) c(code)
+    union all select id::text || ':voit_tout' from e where v
+    union all select id::text || ':portee' from e where v or (p_proprietaire and m)
+  ) x;
 $$;
-revoke all on function agent_droits_tenus(text[]) from public, anon;
-grant execute on function agent_droits_tenus(text[]) to authenticated;
+revoke all on function agent_mes_droits(uuid, boolean) from public, anon;
+grant execute on function agent_mes_droits(uuid, boolean) to authenticated;
 
--- Messages, cartes, fichiers et arrêt passent par agent_ma_conversation (migrations 52 et 133). GREFFE ET NON RECOPIE : la 162 a ajouté en
--- place le verrou d'option « assistant » à cette fonction. La recopier depuis un ancien texte l'enlèverait. La définition en place reçoit
--- une condition de plus, rien d'autre ne change, et les ancres de la 162 restent intactes. Une ancre perdue arrête la migration.
-do $do$
-declare
-  def text := pg_get_functiondef('public.agent_ma_conversation(uuid)'::regprocedure);
-  ancre constant text := 'agent_voit_equipe(a.entite_id))';
-begin
-  if position('agent_droits_tenus' in def) = 0 then
-    if position(ancre in def) = 0 then raise exception 'discussions réservées : ancre introuvable dans agent_ma_conversation'; end if;
-    execute replace(def, ancre, ancre || ' and agent_droits_tenus(a.droits_requis)');
-  end if;
-end
-$do$;
+-- Les discussions réservées de l'organisation que la personne ne peut PAS lire. Seules les réservées sont regardées.
+create or replace function agent_conversations_fermees() returns uuid[] language sql stable security definer set search_path = public, pg_temp as $$
+  with moi as materialized (select agent_mes_droits(mon_organisation(), true) as siennes, agent_mes_droits(mon_organisation(), false) as autres)
+  select coalesce(array_agg(a.id), '{}') from agent_conversations a cross join moi
+  where a.droits_requis <> '{}' and a.entite_id in (select id from entites where organisation_id = mon_organisation())
+    and not (a.droits_requis <@ case when a.user_id = auth.uid() then moi.siennes else moi.autres end);
+$$;
+revoke all on function agent_conversations_fermees() from public, anon;
+grant execute on function agent_conversations_fermees() to authenticated;
 
--- La lecture de la discussion elle-même : une politique restrictive de plus, qui s'ajoute à celles en place sans en réécrire aucune.
+-- La discussion elle-même : la ligne porte sa liste, comparée à ce que la personne tient (calculé une fois, « select » sans corrélation).
 drop policy if exists "assistant : droits de la discussion" on agent_conversations;
 create policy "assistant : droits de la discussion" on agent_conversations as restrictive for select to authenticated
-  using (agent_droits_tenus(droits_requis));
+  using (droits_requis = '{}' or droits_requis <@ (case when user_id = (select auth.uid()) then (select agent_mes_droits((select mon_organisation()), true)) else (select agent_mes_droits((select mon_organisation()), false)) end));
+-- Ses messages, cartes et fichiers : lire, écrire et effacer.
+do $do$
+declare t text;
+begin
+  foreach t in array array['agent_messages', 'agent_cartes', 'agent_fichiers'] loop
+    execute format('drop policy if exists "assistant : droits de la discussion" on %I', t);
+    execute format('create policy "assistant : droits de la discussion" on %I as restrictive for all to authenticated using (conversation_id <> all ((select agent_conversations_fermees())::uuid[])) with check (conversation_id <> all ((select agent_conversations_fermees())::uuid[]))', t);
+  end loop;
+end
+$do$;
 
 -- La liste ne s'écrit que par reserver_agent_conversation : ni à l'ouverture, ni par une mise à jour de l'écran.
 create or replace function figer_agent_droits() returns trigger language plpgsql set search_path = public as $$
@@ -63,12 +77,13 @@ $$;
 drop trigger if exists figer_agent_droits on agent_conversations;
 create trigger figer_agent_droits before insert or update on agent_conversations for each row execute function figer_agent_droits();
 
--- Ajoute des droits à la discussion. Il faut la lire et tenir soi-même ce qu'on exige. Rend faux sinon, sans rien écrire.
+-- Ajoute des éléments à la discussion. Il faut la lire et tenir soi-même ce qu'on exige. Rend faux sinon, sans rien écrire.
 create or replace function reserver_agent_conversation(p_conversation uuid, p_droits text[]) returns boolean
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if auth.uid() is null or p_droits is null or coalesce(array_length(p_droits, 1), 0) > 200
-     or not agent_ma_conversation(p_conversation) or not agent_droits_tenus(p_droits) then
+  if auth.uid() is null or p_droits is null or coalesce(array_length(p_droits, 1), 0) not between 1 and 200
+     or not agent_ma_conversation(p_conversation) or p_conversation = any (agent_conversations_fermees())
+     or not (p_droits <@ agent_mes_droits(mon_organisation(), exists (select 1 from agent_conversations where id = p_conversation and user_id = auth.uid()))) then
     return false;
   end if;
   perform set_config('gestion.agent_reserve', '1', true);
@@ -81,5 +96,20 @@ end
 $$;
 revoke all on function reserver_agent_conversation(uuid, text[]) from public, anon;
 grant execute on function reserver_agent_conversation(uuid, text[]) to authenticated;
+
+-- « Voit-elle la Banque de TOUS les comptes de son organisation ? » Oui ou non, rien d'autre : les contrôles « noté mais introuvable en
+-- banque » ne se disent qu'avec oui (un compte d'une entreprise dont elle n'est pas membre lui est invisible, RD-06).
+create or replace function agent_banque_entiere(p_organisation uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(p_organisation = mon_organisation(), false) and not exists (
+    select 1 from banque_comptes c where c.organisation_id = p_organisation and not banque_peut(c.entite_id, 'banque.voir')
+  );
+$$;
+revoke all on function agent_banque_entiere(uuid) from public, anon;
+grant execute on function agent_banque_entiere(uuid) to authenticated;
+
+-- La purge des 90 jours effaçait avec les droits de la personne : une discussion réservée devenue illisible n'était jamais effacée (RD-10).
+-- Les deux fonctions n'effacent que ce qui appartient à la personne connectée : elles passent en « security definer ».
+alter function purger_agent_conversations(integer) security definer set search_path = public, pg_temp;
+alter function purger_agent_fichiers(integer) security definer set search_path = public, pg_temp;
 
 commit;

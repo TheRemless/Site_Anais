@@ -50,6 +50,37 @@ export const SORTIS_MAX = 300;
 export const QUESTIONS_MAX = 5;
 export const REPONSE_MAX = 14000;
 export const TEXTE_MAX = 160;
+// ---- La réservation d'une discussion, PAR OUTIL et AVANT la lecture (relecture droits du 03.12.2026, RD-01, 02 et 04) ------------------------
+// Chaque outil d'argent déclare d'avance tous les droits dont dépend ce qu'il PEUT rendre. La réservation ne se déduit jamais du contenu d'un
+// résultat : on note, pour chaque entreprise, ceux de la liste que la personne tient, et sa portée. Sans confirmation de la base, rien n'est lu.
+// Un outil d'argent sans déclaration fait lever une erreur (et un essai échoue).
+const FICHES = ["dossiers.lire", "clients.lire", "partenaires.lire", "partenaires.nets", "finances.voir"];
+const BANQUE = [...FICHES, "banque.voir", "salaires.voir"];
+const FIDUCIAIRE = ["fiduciaire.preparer", "fiduciaire.gerer"];
+export const DROITS_PAR_OUTIL = Object.freeze({
+  compta_dus: FICHES,
+  compta_mois: [...BANQUE, ...FIDUCIAIRE, "analytics.voir"],
+  compta_a_boucler: [...BANQUE, ...FIDUCIAIRE],
+  compta_fiduciaire: [...FICHES, ...FIDUCIAIRE],
+  compta_detail: [...FICHES, ...FIDUCIAIRE, "journal.voir"],
+  banque_mouvements: BANQUE,
+  banque_mouvement: [...BANQUE, ...FIDUCIAIRE],
+  banque_fiches_possibles: BANQUE,
+  banque_nets_sortis: BANQUE,
+});
+// `entreprises` : [{ id, permissions, voit_tout }] lus strictement (une panne lève avant d'arriver ici). Rend les éléments à tenir pour relire :
+// « <entreprise>:<droit> », puis « :voit_tout » ou « :portee » (la propriétaire de la discussion, ou qui voit toute l'entreprise).
+export function droitsAReserver(nom, entreprises) {
+  const declares = Object.prototype.hasOwnProperty.call(DROITS_PAR_OUTIL, nom) ? DROITS_PAR_OUTIL[nom] : null;
+  if (!declares) throw new Error(`outil d'argent sans déclaration de droits : ${nom}`);
+  const out = [];
+  for (const e of entreprises || []) {
+    const tenus = declares.filter((c) => (e.permissions || []).includes(c));
+    if (tenus.length) out.push(...tenus.map((c) => `${e.id}:${c}`), `${e.id}:${e.voit_tout === true ? "voit_tout" : "portee"}`);
+  }
+  return out.sort();
+}
+
 export const DETAIL_RESERVE = "Détail réservé à qui voit les salaires";
 // Le résultat d'une lecture de la Banque retiré de l'historique au message suivant (retirerLecturesBanque).
 export const RESULTAT_RETIRE = JSON.stringify({ retire: true, raison: "relire avec l'outil" });

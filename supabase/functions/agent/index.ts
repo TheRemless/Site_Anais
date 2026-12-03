@@ -1175,11 +1175,15 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const orgArgent = ent.data?.organisation_id || null;
   let banque: Record<string, unknown> | null = null;
   let compta: Record<string, unknown> | null = null;
+  let droitsStricts: (() => Promise<unknown>) | null = null;
+  let argentLu = false;
   const lieeWhatsApp = !!(waId || waLiee || waLue || conv!.whatsapp_conversation_id);
   if (orgArgent && !lieeWhatsApp) {
     const reservable = await sb.from("agent_conversations").select("droits_requis").eq("entite_id", entiteId).eq("id", conv!.id).maybeSingle();
     if (!reservable.error) {
+      argentLu = ((reservable.data as { droits_requis?: string[] } | null)?.droits_requis || []).length > 0;
       const sourceB = creerSourceBanque({ sb, organisation: orgArgent, candidats: paiementsCandidats });
+      droitsStricts = sourceB.droitsStricts;
       const droitsB = await sourceB.droits().catch(() => ({}));
       if (Object.values(droitsB as Record<string, string[]>).some((l) => l.includes("banque.voir"))) banque = sourceB;
       const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB });
@@ -1248,7 +1252,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const lieuxMaps = lieuxMapsPourCtx();
   const maps = message ? await lieuxMaps(message) : { texte: message, lieux: [] };
   message = maps.texte;
-  const memo = memoDepuis([...messages, { role: "user", content: message ? [{ type: "text", text: message }] : [] }], { signer: signe(reglages), prestataires, entreprise: ent.data?.nom || "", entreprises: unifie ? unifie.entites.filter((e) => e.id !== entiteId).map((e) => e.nom) : [], prenoms: [...new Set([ra.responsable, ...prenomsDe([reglages, reglagesAutre]), ...prenomsOrg, ...prenomsReprise].filter(Boolean))], conversationInterne: CONTACTS_INTERNES.includes(typeLu), conversationClient: clientPourPrixDeNani(waLue, slugsDossier), clientProbable: !clientConfirme(waLue) && clientProbable(waLue, slugsDossier), conversationLiee: waLue ? waLue.id : null, textesPage });
+  const memo = memoDepuis([...messages, { role: "user", content: message ? [{ type: "text", text: message }] : [] }], { argentLu, signer: signe(reglages), prestataires, entreprise: ent.data?.nom || "", entreprises: unifie ? unifie.entites.filter((e) => e.id !== entiteId).map((e) => e.nom) : [], prenoms: [...new Set([ra.responsable, ...prenomsDe([reglages, reglagesAutre]), ...prenomsOrg, ...prenomsReprise].filter(Boolean))], conversationInterne: CONTACTS_INTERNES.includes(typeLu), conversationClient: clientPourPrixDeNani(waLue, slugsDossier), clientProbable: !clientConfirme(waLue) && clientProbable(waLue, slugsDossier), conversationLiee: waLue ? waLue.id : null, textesPage });
   // Relecture n° 2 de la PR 366 : « reprend la conversation de Nani » et les tournures qui citent ces prénoms bloquent la réponse au client.
   (memo as Record<string, unknown>).reprise = prenomsReprise.length ? [...new Set([...prenomsReprise, ra.responsable, ...prenomsDe([reglages, reglagesAutre]), ...prenomsOrg].filter(Boolean))] : [];
   if (prestatairesVersApporteur) (memo as Record<string, unknown>).prestatairesApporteur = prestatairesVersApporteur;
@@ -1300,7 +1304,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle. AS-01 : hors
   // organisation éditrice, les consignes (prompt.js, lot L5) parlent encore des demandes d'amélioration : une ligne dit qu'il n'y en a pas.
   const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? "" : SANS_AMELIORATION);
-  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
+  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
 
   const debut = Date.now();

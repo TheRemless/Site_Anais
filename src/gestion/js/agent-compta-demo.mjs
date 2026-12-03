@@ -34,6 +34,8 @@ export async function sourceComptaDemo({ store, data, organisation, permissions,
     calcul: async (id) => store.fiduciaireCalcul(id),
     journal: async (entiteId, cibles, limite) => (await store.journal({ entiteId, limite: 500 })).filter((l) => cibles.includes(l.cible)).slice(0, limite),
     comptes: async () => (await store.banqueComptes()).filter((c) => c.organisation_id === organisation),
+    // Comme agent_banque_entiere (migration 262) : tous les comptes de l'organisation sont à des entreprises dont la personne a la Banque.
+    banqueEntiere: async () => (data.banque_comptes || []).filter((c) => c.organisation_id === organisation).every((c) => banque(c.entite_id)),
     imports: async (compteId) => structuredClone((data.banque_imports || []).filter((i) => i.compte_id === compteId && i.statut === "garde")),
     partsFiches: async () => structuredClone((data.banque_rapprochements || []).filter((r) => r.organisation_id === organisation && r.statut === "valide" && r.cible_id)),
     // La démonstration ne garde pas les réponses (migration 261) : comme une base sans la table.
@@ -256,14 +258,14 @@ export function phraseCompta(nom, r, question = "") {
   return { compta_dus: (x) => phraseDus(x, { pourNous }), compta_mois: phraseMois, compta_a_boucler: (x) => phraseBoucler(x, { ecrire }), compta_fiduciaire: phraseFiduciaire, compta_detail: phraseDetail }[nom](r);
 }
 
-// Un tour simulé : { appel, resultat, phrase, droits }, ou null quand la question n'est pas de la comptabilité.
+// Un tour simulé : { appel, resultat, phrase }, ou null quand la question n'est pas de la comptabilité.
 export async function repondreComptaDemo(texte, source, aujourdhui) {
   const entreprises = await source.entreprises();
   const partenaires = [];
   for (const e of entreprises) partenaires.push(...(await source.partenaires(e.id)).map((p) => p.nom));
   const choix = entreeComptaDemo(texte, aujourdhui, { entreprises, partenaires });
   if (!choix) return null;
-  const { resultat, droits } = await executerCompta(choix.nom, choix.entree, { compta: source, aujourdhui });
-  return { appel: { type: "tool_use", id: `toolu_demo_${Math.random().toString(36).slice(2, 10)}`, name: choix.nom, input: choix.entree }, resultat, droits, phrase: phraseCompta(choix.nom, resultat, texte) };
+  const { resultat } = await executerCompta(choix.nom, choix.entree, { compta: source, aujourdhui });
+  return { appel: { type: "tool_use", id: `toolu_demo_${Math.random().toString(36).slice(2, 10)}`, name: choix.nom, input: choix.entree }, resultat, phrase: phraseCompta(choix.nom, resultat, texte) };
 }
 export { OUTILS_COMPTA };

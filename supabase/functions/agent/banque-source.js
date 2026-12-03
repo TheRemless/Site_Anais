@@ -2,7 +2,7 @@
 // personne (`sb`, jamais la clé de service) : aucun insert, update, upsert ni delete, aucun appel d'une fonction de geste (banque_valider,
 // banque_refuser, banque_classer, banque_ignorer, banque_rouvrir). Les seules fonctions appelées : permissions_dans, banque_peut,
 // banque_mouvements_import, banque_rapprochements_import (migration 213, qui masque les lignes de salaire sans « salaires.voir ») et
-// banque_nets_sortis (migration 217). Un test lit ce fichier pour le vérifier ; la vérification sur une base Postgres en mémoire
+// banque_nets_sortis (migration 217) et voit_tout (la portée, pour réserver la discussion). Un test lit ce fichier pour le vérifier ; la vérification sur une base Postgres en mémoire
 // (docs/gestion/verif-agent-banque.mjs) le fait tourner contre les vraies migrations, avec les règles RLS.
 //
 // Fichier JS sans dépendance, pour que le même code tourne dans Deno (fonction « agent ») et dans les essais sous Node.
@@ -26,7 +26,8 @@ export function creerSourceBanque({ sb, organisation, candidats = null }) {
   // « banque.voir » : l'option allumée pour l'organisation et le droit tenu dans l'entreprise (banque_peut).
   const peutBanque = async (e) => {
     const r = await sb.rpc("banque_peut", { e, p: "banque.voir" });
-    return !r.error && r.data === true;
+    if (r.error) throw new Error(`banque_peut : ${r.error.message}`);
+    return r.data === true;
   };
   const entitesOrg = async () => (await lire(sb.from("entites").select("id").eq("organisation_id", organisation), "entites")).map((x) => x.id);
   // Les pages de 1000 lignes d'une fonction qui rend un tableau de lignes (l'API coupe à mille).
@@ -41,17 +42,37 @@ export function creerSourceBanque({ sb, organisation, candidats = null }) {
     return out;
   };
   const COL_NET = "id, entite_id, reservation_id, net_prevu, net_paye, commission_prevue, commission_recue, commission_recue_le";
+  const permissionsDe = async (e) => {
+    const r = await sb.rpc("permissions_dans", { e });
+    if (r.error) throw new Error(`permissions_dans : ${r.error.message}`);
+    return r.data || [];
+  };
+  // Au-delà, une liste coupée donnerait une réservation incomplète : on refuse.
+  const toutesLesEntreprises = async () => {
+    const ids = await entitesOrg();
+    if (!ids.length || ids.length >= 500) throw new Error("entites : liste des entreprises inutilisable");
+    return ids;
+  };
   return {
     permis: true,
     organisation,
     peutBanque,
-    // « banque.voir » reste dans la liste d'une entreprise seulement si banque_peut le confirme ; une lecture en échec : aucun droit.
+    // Pour réserver une discussion (droitsAReserver) : les droits et la portée de la personne dans chaque entreprise. Toute panne lève.
+    droitsStricts: async () =>
+      Promise.all(
+        (await toutesLesEntreprises()).map(async (id) => {
+          const [permissions, v] = await Promise.all([permissionsDe(id), sb.rpc("voit_tout", { e: id })]);
+          if (v.error) throw new Error(`voit_tout : ${v.error.message}`);
+          return { id, permissions, voit_tout: v.data === true };
+        })
+      ),
+    // « banque.voir » reste dans la liste d'une entreprise seulement si banque_peut le confirme ; une lecture en échec : une panne.
     droits: async () => {
       const out = {};
       await Promise.all(
         (await entitesOrg()).map(async (id) => {
-          const [p, v] = await Promise.all([sb.rpc("permissions_dans", { e: id }), peutBanque(id)]);
-          if (!p.error) out[id] = (p.data || []).filter((d) => d !== "banque.voir" || v);
+          const [p, v] = await Promise.all([permissionsDe(id), peutBanque(id)]);
+          out[id] = p.filter((d) => d !== "banque.voir" || v);
         })
       );
       return out;

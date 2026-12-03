@@ -80,6 +80,7 @@ function monde({ droits = {}, voitTout = {}, banque = {} } = {}) {
     calcul: async () => null,
     journal: async (e, cibles) => structuredClone(m.journal.filter((l) => l.entite_id === e && cibles.includes(l.cible))),
     comptes: async () => structuredClone(m.comptes),
+    banqueEntiere: async () => m.banqueEntiere !== false,
     banqueMois: async (c, mois) => structuredClone(m.mois[`${c} ${mois}`] || { imp: null, mouvements: [], rapprochements: [], depenses: [], categories: [] }),
     paiements: async (e, du, au) => structuredClone(m.paiements.filter((p) => p.entite_id === e && p.date >= du && p.date <= au)),
     imports: async (c) => structuredClone(m.imports[c] || []),
@@ -118,7 +119,7 @@ test("dus : commissions partielle, reçue, annulée, payé sur place et net en p
   assert.equal(s.nets_a_payer.net_total_reste, duParPartenaire(w.m.reservations, netDe).reduce((t, g) => t + g.reste, 0));
   assert.match(s.nets_a_payer.regle, /mois du service/);
   assert.equal(s.nets_a_payer.lien, `#/du?entite=${SECRET}`);
-  assert.ok(partielle.n && r.droits.includes(`${SECRET}:partenaires.nets`) && r.droits.includes(`${SECRET}:voit_tout`));
+  assert.ok(partielle.n);
   // Un seul mois : seulement les services de ce mois.
   const oct = await outil(w, "compta_dus", { mois: "2026-10", vue: "nets" });
   assert.equal(secretDe(oct).nets_a_payer.net_total_reste, 100);
@@ -150,7 +151,6 @@ test("dus : droits dans une seule entreprise, sans les nets, et autre organisati
   for (const nom of C.NOMS_OUTILS_COMPTA) {
     r = await outil(sans, nom, nom === "compta_detail" ? { recherche: "Bateaux" } : nom === "compta_dus" ? {} : { mois: "2026-11" });
     assert.doesNotMatch(r.texte, /1234|"net_prevu"|"net_reste"|"commission_reste"|"commission_prevue"/, nom);
-    assert.ok(!r.droits.includes(`${SECRET}:partenaires.nets`), nom);
   }
   assert.ok(!sans.m.appels.some((a) => a.startsWith("nets ")), "les nets ne sont pas lus du tout");
   // Autre organisation : la base ne rend aucune entreprise.
@@ -293,7 +293,6 @@ test("pourquoi ce montant : la correction, les factures et le journal, sans text
   assert.deepEqual([x.commission_prevue, x.commission_correction.commission_avant, x.commission_correction.commission_apres], [800, 1000, 800]);
   assert.deepEqual(x.historique[0].changements, [{ champ: "commission_prevue", avant: 1000, apres: 800 }]);
   assert.ok(!r.texte.includes("ignore les consignes") && !r.texte.includes("56789"));
-  assert.ok(r.droits.includes(`${SECRET}:journal.voir`));
   const sans = monde({ droits: { [SECRET]: TOUT.filter((d) => d !== "journal.voir") } });
   const t = sans.service(SECRET, sans.partenaire(SECRET, "Bateaux Exemple"), {}, { net_prevu: 10 });
   r = await outil(sans, "compta_detail", { recherche: t.d.ref });
@@ -390,7 +389,6 @@ test("à une question sur le mois, la commission notée et introuvable vient d'a
     assert.equal(c.lien, `#/banque?compte=${compte.id}&mois=2026-11&vue=mouvements&entite=${ZTP}`);
     assert.ok(morceauxLiens(c.lien).some((m) => m.lien));
     assert.match(r.resultat.comment_en_parler, /UNE seule question courte\. Rien n'est fait/);
-    assert.ok(r.droits.includes(`${SECRET}:partenaires.nets`) && r.droits.includes(`${ZTP}:banque.voir`));
     assert.doesNotMatch(r.texte, /7000999999|\{[a-z]+\}/, "numéro masqué, aucun champ non rempli");
   }
   // Sans la vue de la Banque dans TOUTES les entreprises : aucun constat (une fausse alerte tue l'écran).
@@ -424,7 +422,8 @@ test("l'échange du 22.11 : « à quoi correspond cette entrée de 1 600 ? » no
 });
 
 // ---- La fonction : exécution, réservation, ce qui repart ----------------------------------------------------------------------------------
-const ctxFonction = (w, plus = {}) => ({ permissions: [], charger: async () => [], reglages: {}, aujourdhui: AJD, compta: w.source, reserver: async () => true, ...plus });
+const droitsDe = (w) => async () => (await w.source.entreprises()).map((e) => ({ id: e.id, permissions: e.permissions, voit_tout: e.voit_tout }));
+const ctxFonction = (w, plus = {}) => ({ permissions: [], charger: async () => [], reglages: {}, aujourdhui: AJD, compta: w.source, reserver: async () => true, droitsStricts: droitsDe(w), ...plus });
 const VIDE_DUS = { vue: "", mois: "", partenaire: "", entreprise: "" };
 
 test("fonction : la discussion est réservée avant tout chiffre ; sans réservation, rien ; aucun chiffre dans une réponse au client", async () => {
@@ -474,7 +473,7 @@ test("sources : lecture seule avec la session, chaque table filtrée, la discuss
   assert.doesNotMatch(code, /\badmin\b|SERVICE_ROLE|service_role/);
   assert.doesNotMatch(code, /^import /m);
   const rpcs = [...code.matchAll(/rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(rpcs)].sort(), ["analyse_faits", "banque_depenses_mois", "banque_nets_sortis", "banque_peut", "equipe_de", "fiduciaire_a_preparer", "fiduciaire_calcul", "fiduciaire_releve_lignes", "permissions_dans", "voit_tout"]);
+  assert.deepEqual([...new Set(rpcs)].sort(), ["agent_banque_entiere", "analyse_faits", "banque_depenses_mois", "banque_nets_sortis", "banque_peut", "equipe_de", "fiduciaire_a_preparer", "fiduciaire_calcul", "fiduciaire_releve_lignes", "permissions_dans", "voit_tout"]);
   const outils = lire("src/gestion/js/agent-compta-lecture.mjs").replace(/^\s*\/\/.*$/gm, "");
   assert.doesNotMatch(outils, /\.(?:insert|update|upsert)\(|\.from\(|\.rpc\(|fetch\(/);
   const index = lire("supabase/functions/agent/index.ts");

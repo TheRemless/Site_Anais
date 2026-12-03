@@ -10,19 +10,25 @@
   "admin_de(uuid)": [
    "authenticated"
   ],
+  "agent_banque_entiere(uuid)": [
+   "authenticated"
+  ],
   "agent_brouillon_parti(uuid)": [
    "authenticated"
   ],
   "agent_carte_envoyee(uuid)": [
    "authenticated"
   ],
-  "agent_droits_tenus(text[])": [
+  "agent_conversations_fermees()": [
    "authenticated"
   ],
   "agent_ma_conversation(uuid)": [
    "authenticated"
   ],
   "agent_membre_de(uuid,uuid)": [
+   "authenticated"
+  ],
+  "agent_mes_droits(uuid,boolean)": [
    "authenticated"
   ],
   "agent_voit_equipe(uuid)": [
@@ -527,6 +533,12 @@
    "anon",
    "authenticated",
    "service_role"
+  ],
+  "purger_agent_conversations(integer)": [
+   "authenticated"
+  ],
+  "purger_agent_fichiers(integer)": [
+   "authenticated"
   ],
   "purger_agent_memoire_journal()": [],
   "purger_assistant_journal()": [

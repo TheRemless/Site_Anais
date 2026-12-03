@@ -65,7 +65,11 @@ import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNume
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
 import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
 import { banqueDemo } from "./banque-demo.mjs";
-import { contenuSansLecturesBanque } from "./agent-banque-lecture.mjs";
+import { contenuSansLecturesBanque, droitsAReserver } from "./agent-banque-lecture.mjs";
+// Les outils d'argent de la démonstration, importés avec elle : un import à la demande de plus découpait le code du démarrage en morceaux
+// (budget « fichiers annoncés »). Ce fichier n'est chargé qu'en mode démonstration.
+import { questionBanque, sourceBanqueDemo, repondreBanqueDemo } from "./agent-banque-demo.mjs";
+import { questionCompta, sourceComptaDemo, repondreComptaDemo } from "./agent-compta-demo.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
 // v13 (lot D, 17.11.2026) : rôle Administrateur calculé (tous_droits), droit « partenaires.prix », historique des réglages.
@@ -599,10 +603,8 @@ export function creer() {
     const c = data.agent_cartes.find((x) => x.id === id);
     return c && data.agent_conversations.some((v) => v.id === c.conversation_id && convAgentVisible(v)) ? c : null;
   };
-  // Les outils d'argent de la démonstration : la comptabilité d'abord, la Banque pour un mouvement précis. Chargés à la demande.
+  // Les outils d'argent de la démonstration : la comptabilité d'abord, la Banque pour un mouvement précis.
   async function argentDemo(store, entiteId, texte, perms) {
-    const { questionBanque, sourceBanqueDemo, repondreBanqueDemo } = await import("./agent-banque-demo.mjs");
-    const { questionCompta, sourceComptaDemo, repondreComptaDemo } = await import("./agent-compta-demo.mjs");
     const ajd = aujourdhui();
     const optionBanque = optionDemo("banque");
     const permissions = (id) => permissionsDans(contexte(), id);
@@ -611,22 +613,31 @@ export function creer() {
     const precise = /\bentr[ée]e de \d|\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|transfer|transaction)\b|net[s]? (?:sorti|pay[ée] alors|non pay)/i.test(texte);
     if (!precise && questionCompta(texte, ajd)) {
       const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
-      if (source) return repondreComptaDemo(texte, source, ajd);
+      if (source) {
+        const lue = await repondreComptaDemo(texte, source, ajd);
+        return lue && { ...lue, droits: await droitsDemo(lue.appel.name) };
+      }
     }
     if (!questionBanque(texte)) return null;
     const source = data.entites.some((x) => x.organisation_id === monOrg() && banqueDans(x.id)) ? sourceBanqueDemo({ data, organisation: monOrg(), permissions, optionPrise: optionBanque, mois: (c, p) => store.banqueMois(c, p) }) : null;
     const lue = source ? await repondreBanqueDemo(texte, source, ajd, perms.includes("banque.voir") ? perms : [...perms, "banque.voir"]) : null;
     if (!lue) return null;
-    const droits = data.entites.filter((x) => x.organisation_id === monOrg() && banqueDans(x.id)).flatMap((x) => [`${x.id}:banque.voir`, ...(/"(net|commission)_|"fiche/.test(JSON.stringify(lue.resultat)) && permissions(x.id).includes("partenaires.nets") ? [`${x.id}:partenaires.nets`] : [])]);
-    return { ...lue, droits };
+    return { ...lue, droits: await droitsDemo(lue.appel.name) };
+  }
+  // La réservation de la discussion, par outil, comme la fonction (banque-lecture.js, droitsAReserver).
+  async function droitsDemo(nom) {
+    return droitsAReserver(nom, data.entites.filter((x) => x.organisation_id === monOrg()).map((x) => ({ id: x.id, permissions: permissionsDans(contexte(), x.id), voit_tout: voitTout(contexte(), x.id) })));
   }
   const convAgentVisible = (c) => {
     if (!c) return false;
     const p = permissionsDans(contexte(), c.entite_id);
-    // Discussions réservées (comme agent_droits_tenus) : qui parle d'argent ne se relit que par qui tient les mêmes droits.
+    // Discussions réservées (comme la migration 262) : qui parle d'argent ne se relit que par qui tient les mêmes droits. « portee » : la
+    // propriétaire de la discussion, ou qui voit toute l'entreprise.
     const tenus = (c.droits_requis || []).every((d) => {
       const [e, code] = d.split(":");
-      return code === "voit_tout" ? voitTout(contexte(), e) : permissionsDans(contexte(), e).includes(code);
+      if (code === "voit_tout") return voitTout(contexte(), e);
+      if (code === "portee") return voitTout(contexte(), e) || c.user_id === utilisateur.user_id;
+      return permissionsDans(contexte(), e).includes(code);
     });
     return tenus && p.includes("dossiers.ecrire") && (c.user_id === utilisateur.user_id || voitEquipe(p, voitTout(contexte(), c.entite_id)));
   };

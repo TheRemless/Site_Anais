@@ -11,19 +11,19 @@ begin
   end if;
 end $$;
 
+alter function purger_agent_conversations(integer) security invoker set search_path = public;
+alter function purger_agent_fichiers(integer) security invoker set search_path = public;
+drop function if exists agent_banque_entiere(uuid);
 drop function if exists reserver_agent_conversation(uuid, text[]);
 drop trigger if exists figer_agent_droits on agent_conversations;
 drop function if exists figer_agent_droits();
-
--- Le texte greffé est retiré, rien d'autre : le verrou d'option de la 162 reste.
-do $do$
-begin
-  execute replace(pg_get_functiondef('public.agent_ma_conversation(uuid)'::regprocedure), ' and agent_droits_tenus(a.droits_requis)', '');
-end
-$do$;
 drop policy if exists "assistant : droits de la discussion" on agent_conversations;
-
-drop function if exists agent_droits_tenus(text[]);
+drop policy if exists "assistant : droits de la discussion" on agent_messages;
+drop policy if exists "assistant : droits de la discussion" on agent_cartes;
+drop policy if exists "assistant : droits de la discussion" on agent_fichiers;
+drop function if exists agent_conversations_fermees();
+drop function if exists agent_mes_droits(uuid, boolean);
+drop index if exists agent_conversations_reservees;
 alter table agent_conversations drop column if exists droits_requis;
 
 commit;
