@@ -8,6 +8,7 @@ export const NOMS_ETAPES = {
   expliquer: N_("Mouvements expliqués"),
   services: N_("Services complets"),
   sans_date: N_("Montants sans date"),
+  introuvables: N_("Retrouvé en banque"),
   clients: N_("Clients"),
   commissions: N_("Commissions"),
   du: N_("Partenaires payés"),
@@ -34,6 +35,7 @@ const RESTE = {
   expliquer: [N_("{n} mouvement à expliquer"), N_("{n} mouvements à expliquer")],
   services: [N_("{n} service à compléter"), N_("{n} services à compléter")],
   sans_date: [N_("{n} montant en attente sans date"), N_("{n} montants en attente sans date")],
+  introuvables: [N_("{n} montant noté, introuvable en banque"), N_("{n} montants notés, introuvables en banque")],
   clients: [N_("{n} client à encaisser"), N_("{n} clients à encaisser")],
   commissions: [N_("{n} commission à recevoir"), N_("{n} commissions à recevoir")],
   du: [N_("{n} partenaire à payer"), N_("{n} partenaires à payer")],
@@ -53,7 +55,8 @@ export function texteEtape(e) {
   if (e.etat === "illisible") return tr("Lecture impossible");
   if (e.cle === "import") return e.etat === "fait" ? tr(FAIT.import) : e.partiel ? tr("Importé avant la fin du mois") : e.etat === "attente" ? tr("À importer à la fin du mois") : tr("À importer");
   if (e.etat !== "a_faire") return tr(FAIT[e.cle]);
-  if (e.cle === "factures") return e.pretes ? pluriel(e.pretes, ...CREER) : pluriel(e.bloquees, ...BLOQUEES);
+  // Les bloquées sont le vrai travail : au même niveau que celles qu'un clic suffit à créer (RC-C08).
+  if (e.cle === "factures") return [e.pretes ? pluriel(e.pretes, ...CREER) : "", e.bloquees ? (e.pretes ? pluriel(e.bloquees, N_("{n} bloquée"), N_("{n} bloquées")) : pluriel(e.bloquees, ...BLOQUEES)) : ""].filter(Boolean).join(", ");
   if (e.cle === "releves") return ["modifies", "envoyer", "preparer"].filter((k) => e[k]).map((k) => pluriel(e[k], ...RELEVES[k]))[0];
   return pluriel(e.n, ...RESTE[e.cle]);
 }
@@ -107,6 +110,7 @@ export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
   const t = [];
   if (e.etat !== "a_faire") return t;
   if (e.cle === "services") t.push(Object.keys(MANQUES).map((k) => [k, e.lignes.filter((l) => l.manques.includes(k)).length]).filter(([, n]) => n).map(([k, n]) => tr(MANQUES[k], { n })).join(", "));
+  if (e.cle === "introuvables" && e.sans) t.push(pluriel(e.sans, N_("{n} sans moyen de paiement"), N_("{n} sans moyen de paiement")));
   if (e.cle === "sans_date") t.push(tr("Sans date, aucun mois ne les compte"));
   if (e.cle === "expliquer" && e.proposes) t.push(pluriel(e.proposes, N_("{n} proposé, à relire"), N_("{n} proposés, à relire")));
   if (e.cle === "factures") {
@@ -149,6 +153,11 @@ export const TEXTES_POSTES = {
     total: N_("Payés en {mois}"),
     banque: N_("Retrouvés en banque"),
   },
+};
+// Ce qui ne se cherche pas dans la banque ce mois-ci, dit à part : la différence ne compte que ce qui devrait y être.
+export const TEXTES_APART = {
+  commission: { hors: N_("Reçues hors banque"), sans: N_("Moyen de paiement pas noté"), ailleurs: N_("Passées en banque un autre mois"), plusieurs: N_("Reçues en plusieurs fois, impossible de conclure"), retrouver: N_("À retrouver en banque") },
+  net: { hors: N_("Payés hors banque"), sans: N_("Moyen de paiement pas noté"), ailleurs: N_("Passés en banque un autre mois"), plusieurs: N_("Payés en plusieurs fois, impossible de conclure"), retrouver: N_("À retrouver en banque") },
 };
 export const TEXTES_ECARTS = {
   commission: { pas_vu: N_("Noté reçu, pas retrouvé en banque"), pas_note: N_("En banque, pas noté reçu ce mois-ci"), different: N_("Montants différents") },

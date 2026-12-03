@@ -963,6 +963,9 @@ export function creer() {
     async fiduciaireCalcul(reservationId) {
       return calculLocal(data, { droit, resumeDe, voit }, reservationId);
     },
+    async banquePartsFiches(organisationId) {
+      return structuredClone(data.banque_rapprochements.filter((x) => x.statut === "valide" && x.cible_id && x.organisation_id === organisationId && droit(x.entite_id, "banque.voir")).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut })));
+    },
     // Relevés mensuels par partenaire (migration 207), mêmes règles que la base (releves-local.mjs).
     async relevesListe(entiteId, mois) {
       return relevesListeLocal(data, contexteReleves(), entiteId, mois);

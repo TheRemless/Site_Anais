@@ -115,3 +115,26 @@
 /* Dû : ce qui est payé et la liste des paiements, repliés. */
 .comptabilite .du-payees > summary, .comptabilite details.du-paiements > summary { display: flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); font-weight: 600; color: var(--teal-700); cursor: pointer; }
 .compta-passage .sans-banque a, .compta-passage .sans-banque button { display: inline-flex; align-items: center; min-height: var(--cible); padding: 0; }
+.du-ensemble { list-style: none; margin: 0 0 var(--espace-4); padding: 0 var(--espace-4); background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.du-ensemble li { display: flex; align-items: center; gap: var(--espace-4); min-height: 64px; }
+.du-ensemble li + li { border-top: 1px solid var(--bord); }
+.du-ensemble li > div { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.du-ensemble span { color: var(--texte-2); font-size: var(--texte-s); }
+.du-ensemble-somme { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compta-lignes button.lien { min-height: var(--cible); }
+.compta-etape details > .aide { margin: 0 0 var(--espace-3); }
+.compta-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--espace-5); margin: 0 0 var(--espace-2); }
+.compta-gestes > * { display: inline-flex; align-items: center; min-height: var(--cible); margin: 0; padding: 0; }
+.compta-lignes li.avec-geste { grid-template-columns: minmax(0, 1fr) auto auto; }
+.compta-lignes li.avec-geste > * { grid-column: 1; }
+.compta-lignes li.avec-geste > a { justify-self: start; }
+.compta-lignes li.avec-geste > b { grid-column: 2; grid-row: 1; }
+.compta-lignes li.avec-geste > button { grid-column: 3; grid-row: 1; padding: 0; }
+.compta-passage .compta-lignes li > button { grid-column: 1; justify-self: start; margin: 0; padding: 0; }
+@media (max-width: 720px) {
+  .compta-lignes li.avec-geste { grid-template-columns: minmax(0, 1fr) auto; }
+  .compta-lignes li.avec-geste > button { grid-column: 1; grid-row: auto; justify-self: start; }
+  .du-ensemble li { flex-wrap: wrap; gap: 0 var(--espace-3); padding: var(--espace-3) 0; }
+  .du-ensemble li > div { flex: 1 0 100%; }
+  .du-ensemble-somme { flex: 1; }
+}

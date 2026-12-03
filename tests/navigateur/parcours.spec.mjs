@@ -175,7 +175,7 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/du");
       // Chaque ligne qui a un reste ouvre ses services, tous cochés, puis la fenêtre de paiement.
-      const aPayer = page.locator("main button.principal.petit:visible");
+      const aPayer = page.locator(".du-ensemble button.principal:visible"); // dans la Comptabilité, un paiement par partenaire
       const avant = await aPayer.count();
       await aPayer.first().click();
       await gestion.dialogue().locator("button.principal").click();

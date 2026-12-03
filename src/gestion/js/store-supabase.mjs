@@ -1646,6 +1646,16 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // ni l'autre tant que la capacité n'est pas là : aucun geste sans effet.
       return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
     },
+    // Toutes les parts validées sur des fiches, tous relevés confondus (colonnes lisibles en direct, migration 205) : les questions de la comptabilité
+    // partent de la fiche et demandent si la banque la prouve.
+    async banquePartsFiches(organisationId) {
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const page = verifie(await sb.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").eq("organisation_id", organisationId).eq("statut", "valide").not("cible_id", "is", null).order("id").range(debut, debut + 999)) || [];
+        lignes.push(...page);
+        if (page.length < 1000) return lignes;
+      }
+    },
     // Écrit sur une ligne privée (commission, reçu) seulement si elle est encore telle que l'écran l'a lue : la table n'a pas de version, la
     // condition porte sur les montants et la date de solde. Un encaissement noté entre-temps n'est jamais écrasé. Trace : journal (migration 37).
     async modifierNetSi(id, patch, lu) {

@@ -1146,7 +1146,7 @@ export async function vueBanque({ integre = null } = {}) {
       const type = h("select", { "aria-label": tr("Nature") }, natures.map((t) => h("option", { value: t }, tr(NATURES[t].libelle))));
       const cat = h("select", { "aria-label": tr("Catégorie") }, cats.map((x) => h("option", { value: x.cle }, x.libelle)));
       const somme = h("input", { type: "number", inputmode: "decimal", step: "0.01", min: "0.01", value: montant, "aria-label": tr("Montant"), oninput: () => majReste() });
-      const libelle = h("input", { type: "text", maxlength: 200, "aria-label": tr("Libellé"), placeholder: tr("Libellé (facultatif)") });
+      const libelle = h("input", { type: "text", maxlength: 200, "aria-label": tr("Libellé"), placeholder: tr("Libellé (facultatif)"), oninput: () => majReste() });
       const p = { type, cat, somme, libelle, fiche: null, ficheTexte: "", correction: null, pose: somme.value };
       const choix = choixFiche(p, `banque-fiche-${m.id}-${rang}-${Date.now()}`);
       p.finir = choix.finir;
@@ -1176,7 +1176,9 @@ export async function vueBanque({ integre = null } = {}) {
     };
     function majReste() {
       const r = resteCentiemes();
-      reste.textContent = r === 0 ? tr("Le montant est entièrement expliqué.") : r > 0 ? tr("Reste {n} à expliquer.", { n: argent(r / 100) }) : tr("Les parts dépassent le mouvement de {n}.", { n: argent(-r / 100) });
+      // Un montant posé n'explique rien tant qu'on n'a pas dit de quoi il s'agit (RC-C07).
+      const aChoisir = parts.some((p) => NATURES[p.type.value].fiche && !p.fiche && !(NATURES[p.type.value].cible.startsWith("rembourse_") && p.libelle.value.trim()));
+      reste.textContent = r === 0 && aChoisir ? tr("Il reste à choisir de quoi il s'agit.") : r === 0 ? tr("Le montant est entièrement expliqué.") : r > 0 ? tr("Reste {n} à expliquer.", { n: argent(r / 100) }) : tr("Les parts dépassent le mouvement de {n}.", { n: argent(-r / 100) });
       reste.classList.toggle("erreur", r < 0);
       envoyer.textContent = parts.some((p) => p.correction) ? tr("Corriger et enregistrer") : tr("Enregistrer");
     }

@@ -69,6 +69,18 @@ export function etapeDu({ reservations, netDe, ecartees = new Set(), mois, devis
   return { cle: "du", etat: ETAT(dus.length, groupes.filter((g) => g.mois === mois).length), n: new Set(dus.map((g) => g.partenaire_id || "")).size, total: groupes.filter((g) => g.mois === mois).length, montants: [{ montant: somme(dus), devise }], avant: anciens.length, montantsAvant: [{ montant: somme(anciens), devise }], lignes: dus };
 }
 
+// Noté reçu ou payé par la banque, et introuvable : les lignes du passage que rien ne prouve, quand tous les relevés de la devise sont là et lus.
+// Un montant sans moyen de paiement en fait partie : rien ne dit qu'il est arrivé autrement, la personne le note d'un geste (`sans`).
+// Ce qui est noté dans les quatre derniers jours peut arriver le mois suivant : il se vérifie avec le relevé d'après (`plusTard`).
+export const DELAI_VIREMENT = 4;
+export function etapeIntrouvables({ passages, mois, devise, verifiable }) {
+  const limite = Number(finDe(mois).slice(8)) - DELAI_VIREMENT;
+  const manquent = passages.flatMap((x) => [...x.lignes.filter((l) => l.manque > 0), ...x.apart.filter((p) => p.cle === "sans").flatMap((p) => p.lignes.map((l) => ({ ...l, manque: l.montant, sans: true })))].map((l) => ({ ...l, sens: x.sens })));
+  const tard = (l) => !!l.date && Number(l.date.slice(8)) > limite;
+  const lignes = verifiable ? manquent.filter((l) => !tard(l)) : [];
+  return { cle: "introuvables", etat: ETAT(lignes.length, 0), n: lignes.length, montants: lignes.map((l) => ({ montant: l.manque, devise })), sans: lignes.filter((l) => l.sans).length, lignes, plusTard: verifiable ? manquent.filter(tard).length : 0 };
+}
+
 // De l'argent attendu ou dû sur quelque chose sans date : aucun mois ne le compte, donc chaque mois le rappelle. Un service ou un départ sans date et sans
 // argent en attente (un devis en cours) ne se rappelle pas.
 export function etapeSansDate({ reservations, netDe, ecartees = new Set(), resumes = [], commissions = false, nets = false }) {
@@ -157,9 +169,12 @@ export const utiles = (etapes) => (etapes || []).filter((e) => e.etat !== "rien"
 // Pourquoi les totaux d'un même mois ne se ressemblent pas d'un écran à l'autre : les relevés et le dû suivent la date du service, les statistiques la
 // date de réception, la banque la date du mouvement. Le passage de l'un à l'autre, au centime, dans UNE devise :
 //   prévu des services du mois − pas encore reçu ± écarts − reçu avant le mois − reçu après + reçu ce mois-ci pour d'autres mois = reçu ce mois-ci (Gestion),
-//   puis l'écart avec ce que la banque a rapproché ce mois-ci, ligne par ligne.
+//   − reçu hors banque − moyen pas noté − passé en banque un autre mois − reçu en plusieurs fois = à retrouver en banque,
+//   puis la différence avec ce que la banque a rapproché ce mois-ci, ligne par ligne. Elle peut tomber à zéro, sinon elle ne sert à rien.
 // `sens` : « commission » (entrées) ou « net » (sorties). `services` : [{ reservation, net, annule }] de toutes les entreprises de la devise.
 // `parts` : les parts validées des mouvements du mois { cible, cible_id, montant, mouvement_id } ; null sans relevé importé.
+// `toutes` : ce que la banque prouve pour chaque fiche, tous mois confondus (Map « cible:id » → centimes). Sans elle, le mois seul.
+// `classe(moyen)` : « banque », « hors » ou « sans » (moyens-banque.mjs).
 const versements = {
   // Une commission reçue en plusieurs fois n'a qu'une date, celle du dernier versement.
   commission: (n) => (nombre(n.commission_recue) ? [{ date: dateCommission(n), montant: Number(n.commission_recue), moyen: n.commission_recue_moyen || null }] : []),
@@ -169,7 +184,8 @@ const versements = {
   },
 };
 export const POSTES = ["pas_encore", "ecarts", "annules", "avant", "apres", "sans_date", "autres_mois"];
-export function duServiceALaBanque({ sens, mois, services, parts = null }) {
+export const HORS_DIFFERENCE = ["hors", "sans", "ailleurs", "plusieurs"];
+export function duServiceALaBanque({ sens, mois, services, parts = null, toutes = null, classe = () => "banque" }) {
   const poste = Object.fromEntries(POSTES.map((p) => [p, { cle: p, centimes: 0, lignes: [] }]));
   const ajouter = (p, centimes, x) => {
     if (!centimes) return;
@@ -204,24 +220,55 @@ export function duServiceALaBanque({ sens, mois, services, parts = null }) {
       if (m === mois) {
         recu += c2(v.montant);
         if (!duMois) ajouter("autres_mois", c2(v.montant), { ...ligne, date: v.date });
-        if (s.net) notes.set(s.net.id, { ...ligne, centimes: ((notes.get(s.net.id) || {}).centimes || 0) + c2(v.montant), date: v.date, moyen: v.moyen });
+        if (s.net) {
+          const deja = notes.get(s.net.id) || { centimes: 0, banque: 0, hors: 0, sans: 0 };
+          notes.set(s.net.id, { ...deja, ...ligne, centimes: deja.centimes + c2(v.montant), [classe(v.moyen)]: deja[classe(v.moyen)] + c2(v.montant), date: v.date, moyen: v.moyen });
+        }
       } else if (duMois) ajouter(!m ? "sans_date" : m < mois ? "avant" : "apres", -c2(v.montant), { ...ligne, date: v.date });
     }
   }
-  const sortie = { sens, mois, prevu: rond(prevu), nbPrevus, postes: POSTES.map((p) => ({ ...poste[p], montant: rond(poste[p].centimes) })).filter((p) => p.lignes.length), total: rond(recu), banque: null, ecart: null, lignes: [] };
+  const sortie = { sens, mois, prevu: rond(prevu), nbPrevus, postes: POSTES.map((p) => ({ ...poste[p], montant: rond(poste[p].centimes) })).filter((p) => p.lignes.length), total: rond(recu), banque: null, ecart: null, lignes: [], apart: [], aRetrouver: null };
   if (!parts) return sortie;
   const parFiche = new Map((services || []).filter((s) => s.net).map((s) => [s.net.id, s]));
   const banque = new Map();
   for (const p of parts) if (p.cible === sens && p.cible_id) banque.set(p.cible_id, (banque.get(p.cible_id) || 0) + c2(p.montant));
+  const apart = Object.fromEntries(HORS_DIFFERENCE.map((k) => [k, { cle: k, centimes: 0, lignes: [] }]));
+  const poser = (k, centimes, x) => {
+    if (!centimes) return;
+    apart[k].centimes += centimes;
+    apart[k].lignes.push({ ...x, montant: rond(Math.abs(centimes)), signe: -Math.sign(centimes) });
+  };
   let total = 0;
-  for (const [id, centimes] of banque) {
-    total += centimes;
-    const note = (notes.get(id) || {}).centimes || 0;
-    if (note !== centimes) sortie.lignes.push({ type: note ? "different" : "pas_note", reservation: (parFiche.get(id) || {}).reservation || null, net: (parFiche.get(id) || {}).net || null, note: rond(note), banque: rond(centimes), ecart: rond(centimes - note) });
+  for (const id of new Set([...banque.keys(), ...notes.keys()])) {
+    const vu = banque.get(id) || 0;
+    const note = notes.get(id) || { centimes: 0, banque: 0, hors: 0, sans: 0 };
+    const s = parFiche.get(id) || {};
+    const ligne = { reservation: s.reservation || null, net: s.net || null, date: note.date || null, moyen: note.moyen || null };
+    const prouve = Math.max(vu, (toutes && toutes.get(`${sens}:${id}`)) || 0);
+    total += vu;
+    if (!prouve) {
+      poser("hors", note.hors, ligne);
+      poser("sans", note.sans, ligne);
+      if (note.banque) sortie.lignes.push({ ...ligne, type: "pas_vu", note: rond(note.banque), banque: 0, ecart: rond(-note.banque), manque: rond(note.banque) });
+      continue;
+    }
+    // Ce que la fiche dit en tout, et ce qui doit passer par la banque : si la banque prouve l'un ou l'autre, tout est retrouvé, au plus un autre mois.
+    const vs = versements[sens](s.net || {});
+    const enTout = vs.reduce((t, v) => t + c2(v.montant), 0);
+    const parBanque = vs.filter((v) => classe(v.moyen) !== "hors").reduce((t, v) => t + c2(v.montant), 0);
+    const hors = prouve === parBanque ? note.hors : 0;
+    const reste = note.centimes - hors;
+    poser("hors", hors, ligne);
+    if (prouve === enTout || prouve === parBanque) poser("ailleurs", reste - vu, ligne);
+    // Une commission ne garde que la date de son dernier versement : les autres ne se placent dans aucun mois, on ne conclut pas sur cette ligne.
+    else if (sens === "commission" && s.net && s.net.commission_partielle_le) poser("plusieurs", reste - vu, ligne);
+    else if (reste !== vu) sortie.lignes.push({ ...ligne, type: reste ? "different" : "pas_note", note: rond(reste), banque: rond(vu), ecart: rond(vu - reste), manque: rond(Math.max(0, Math.min(reste, enTout) - prouve)) });
   }
-  for (const [id, x] of notes) if (!banque.has(id)) sortie.lignes.push({ type: "pas_vu", reservation: x.reservation, net: x.net, moyen: x.moyen, date: x.date, note: rond(x.centimes), banque: 0, ecart: rond(-x.centimes) });
+  sortie.apart = HORS_DIFFERENCE.map((k) => ({ ...apart[k], montant: rond(-apart[k].centimes) })).filter((p) => p.lignes.length);
+  const compare = recu - HORS_DIFFERENCE.reduce((t, k) => t + apart[k].centimes, 0);
+  sortie.aRetrouver = rond(compare);
   sortie.banque = rond(total);
-  sortie.ecart = rond(total - recu);
+  sortie.ecart = rond(total - compare);
   sortie.lignes.sort((a, b) => Math.abs(b.ecart) - Math.abs(a.ecart));
   return sortie;
 }

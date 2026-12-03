@@ -126,6 +126,13 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
     );
   }
 
+  // Le libellé d'une facture est en anglais, pour la fiduciaire. À l'écran, la carte parle du service : son nom, le client, le dossier et la date.
+  const titreCarte = (l) => {
+    const r = !simple && cx.db.reservations.find((x) => x.id === l.reservation_id);
+    const d = r && cx.dossierDe(r.dossier_id);
+    const c = d && cx.clientDe(d.client_id);
+    return r ? [h("h3", { title: l.libelle }, r.libelle), h("p", { class: "ligne-service" }, [c && [c.prenom, c.nom].filter(Boolean).join(" "), d && d.ref, r.date_service && formatDate(r.date_service)].filter(Boolean).join(", "))] : h("h3", null, l.libelle);
+  };
   const carteAPreparer = (l) => {
     const manqueDest = !l.destinataire_nom ? t("sans_prestataire", tr("Ce service n'a pas de prestataire : l'ajouter à la réservation.")) : !l.destinataire_adresse ? t("adresse_manque", tr("L'adresse de {nom} manque dans sa fiche partenaire.", { nom: l.destinataire_nom }), { nom: l.destinataire_nom }) : null;
     const est_avoir = l.type === "avoir";
@@ -171,6 +178,12 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       if (!(await confirmer(question, tr("Émettre l'avoir"), true))) return null;
       return etat.store.fiduciaireAnnuler(l.reservation_id, null, l.destinataire_cle || null);
     }, (id) => { const f = id && etatEcran.liste.find((x) => x.id === id); return f ? tr("Avoir {numero} émis.", { numero: f.numero }) : ""; });
+    // Une facture bloquée se débloque ici : l'adresse du partenaire, ou le prestataire du service (RC-C04). En thaï, pas encore de texte relu.
+    const service = cx.db.reservations.find((x) => x.id === l.reservation_id);
+    const idPartenaire = !l.destinataire_nom || String(l.destinataire_cle || "").startsWith("nom:") ? null : l.destinataire_cle || (service && service.partenaire_id);
+    const reparer = !manqueDest || revoir || thai ? null
+      : !l.destinataire_nom ? (service && peut("dossiers.ecrire") ? h("a", { class: "bouton principal", href: sortie(`${lienService(service)}&modifier=prestataire`) }, tr("Choisir le prestataire")) : null)
+      : idPartenaire && cx.partenaireDe(idPartenaire) && peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./comptabilite-gestes.mjs")).completerAdresse(cx.id, idPartenaire, () => charger().then(() => rendre())) }, tr("Ajouter l'adresse")) : null;
     const bouton = revoir
       ? (!simple
           ? [
@@ -178,11 +191,12 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
               h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: annulerTout }, ancien ? tr("Avoir à {nom} ({montant})", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) }) : tr("Annuler par un avoir ({montant})", { montant: formatMontant(l.deja_facture, l.devise) })),
             ]
           : null)
+      : reparer ? reparer
       : h("button", { class: est_avoir ? "secondaire" : "principal", type: "button", disabled: !!manqueDest || etatEcran.occupe, onclick: () => agir(() => etat.store.fiduciaireEmettre(l.reservation_id, null, l.type), (id) => { const f = etatEcran.liste.find((x) => x.id === id); return t("cree", tr("Facture {numero} créée.", { numero: f ? f.numero : "" }), { numero: f ? f.numero : "" }); }) }, est_avoir ? tr("Émettre l'avoir") : t("creer", tr("Créer la facture")));
     return h(
       "article",
       { class: `fid-carte${est_avoir ? " avoir" : ""}${revoir ? " a-revoir" : ""}` },
-      h("div", { class: "fid-carte-haut" }, h("div", null, h("h3", null, l.libelle), detail), h("div", { class: "fid-montant" }, revoir ? null : h("strong", null, formatMontant(est_avoir ? -l.montant : l.montant, l.devise)), est_avoir ? h("span", { class: "tag" }, tr("Avoir")) : null)),
+      h("div", { class: "fid-carte-haut" }, h("div", null, titreCarte(l), detail), h("div", { class: "fid-montant" }, revoir ? null : h("strong", null, formatMontant(est_avoir ? -l.montant : l.montant, l.devise)), est_avoir ? h("span", { class: "tag" }, tr("Avoir")) : null)),
       revoir && !simple && !ancien ? h("p", { class: "aide" }, tr("L'avoir est définitif : il annule les {montant} facturés et ne se supprime pas.", { montant: formatMontant(l.deja_facture, l.devise) })) : null,
       h("div", { class: "actions" }, bouton, !simple && peut("partenaires.nets") && !ancien && !(l.manque || []).includes("service_supprime") ? h("button", { class: "lien", type: "button", onclick: () => revoirCalcul(l) }, tr("Revoir le calcul")) : null)
     );

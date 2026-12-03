@@ -16,6 +16,7 @@ const ECRITURES = {
   "views/taxi-hier.mjs": "oublierPartiel",
   "views/banque.mjs": "planCorrection (banque-correction.mjs) et corriger_commission",
   "views/recalcul-commission.mjs": "commission prévue seulement",
+  "views/comptabilite-gestes.mjs": "le moyen de paiement seulement, jamais un montant ni une date",
   "views/saisie-net.mjs": "net prévu ou commission prévue seulement",
   "banque-local.mjs": "démo : écrit ce que planCorrection a rendu",
 };

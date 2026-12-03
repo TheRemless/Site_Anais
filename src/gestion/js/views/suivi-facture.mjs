@@ -307,12 +307,13 @@ async function suivreCourseTaxi(r, valeurs, retirer, resultat, service = {}) {
 
 // Taxi : une course créée sans ligne (à la main) est ajoutée au prix interne du dossier, qui est créé s'il n'existe pas encore.
 export async function rattacherCourseTaxi(r) {
-  if (!modeTaxi() || !r || !r.id || lieeFacture(r) || r.statut === "annule") return;
+  // L'entreprise de la course, pas celle du menu : la personne a pu revenir à la Comptabilité pendant l'enregistrement (RC-A19).
+  if (!r || !r.id || !contexteDeLaLigne(r).modeTaxi() || lieeFacture(r) || r.statut === "annule") return;
   await chargerDossier(r.dossier_id);
   const id = uid();
-  const doc = etat.db.documents.find((x) => x.dossier_id === r.dossier_id && x.type === "facture");
+  const doc = etat.brut.documents.find((x) => x.dossier_id === r.dossier_id && x.type === "facture");
   if (doc) await modifier("documents", doc.id, { contenu: { ...doc.contenu, lignes: [...(doc.contenu.lignes || []), ligneCourse(r, id)] }, updated_at: new Date().toISOString() });
-  else await inserer("documents", { dossier_id: r.dossier_id, type: "facture", date_emission: r.date_service || new Date().toISOString().slice(0, 10), envoye_le: null, updated_at: new Date().toISOString(), contenu: { ...CONTENU_DEFAUT(), colonnes: "total", langue: "en", lignes: [ligneCourse(r, id)] } });
+  else await inserer("documents", { entite_id: r.entite_id, dossier_id: r.dossier_id, type: "facture", date_emission: r.date_service || new Date().toISOString().slice(0, 10), envoye_le: null, updated_at: new Date().toISOString(), contenu: { ...CONTENU_DEFAUT(), colonnes: "total", langue: "en", lignes: [ligneCourse(r, id)] } });
   await modifier("reservations", r.id, { ligne_id: id, paye_sur_place: true });
 }
 
