@@ -78,7 +78,7 @@ export function creerSourceBanque({ sb, organisation, candidats = null }) {
       return out;
     },
     comptes: () => lire(sb.from("banque_comptes").select("id, organisation_id, entite_id, banque, libelle, numero, devise").eq("organisation_id", organisation).limit(50), "banque_comptes"),
-    imports: (ids) => lire(sb.from("banque_imports").select("id, compte_id, periode, statut").eq("organisation_id", organisation).in("compte_id", ids).eq("statut", "garde").order("periode", { ascending: false }).limit(120), "banque_imports"),
+    imports: (ids) => lire(sb.from("banque_imports").select("id, compte_id, periode, statut, controles").eq("organisation_id", organisation).in("compte_id", ids).eq("statut", "garde").order("periode", { ascending: false }).limit(120), "banque_imports"),
     // Les fonctions de l'écran : le montant sans le détail pour une ligne de salaire sans « salaires.voir » (migration 213).
     mouvements: async (importId) => {
       const r = await sb.rpc("banque_mouvements_import", { p_import: importId });

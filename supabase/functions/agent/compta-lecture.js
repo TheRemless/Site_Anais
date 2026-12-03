@@ -1381,6 +1381,12 @@ var netAvecBanque = (n, sortis, attentes = null) => {
   const avec = s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
   return n && attentes ? { ...avec, sorti_banque: s ? s.montant : 0, sorties_attente: attentes.get(n.id) || [] } : avec;
 };
+var attentesParNet = (lignes2) => {
+  const m = /* @__PURE__ */ new Map();
+  for (const x of lignes2 || []) if (x && x.net_id && Number(x.montant) > 0) m.set(x.net_id, [...m.get(x.net_id) || [], { rapprochement: x.rapprochement, montant: arrondi(Number(x.montant)), date_sortie: x.date_sortie || null }]);
+  return m;
+};
+var payable = (l) => !!l && l.reste > 0 && !(l.aNoter > 0) && !l.question && !l.perime;
 function detailDu(reservations, netDe) {
   return (reservations || []).map((r) => ligneAPayer(r, netDe(r))).sort((a, b) => Number(b.reste > 0) - Number(a.reste > 0) || String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
 }
@@ -3219,7 +3225,7 @@ function accesDe(e, options) {
 }
 var CAPACITES = ["clients", "commissions", "nets", "stats", "banque", "preparer"];
 var aUnAccesCompta = (entreprises, options) => (entreprises || []).some((e) => CAPACITES.some((c) => accesDe(e, options)[c]));
-var peutLireCompta = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "paiementsDossiers", "documents", "paie", "comptes", "devisesCachees", "banqueMois", "paiements", "imports", "partsFiches", "contreparties", "disparues", "reponses"].every((f) => typeof ctx.compta[f] === "function"));
+var peutLireCompta = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "sortiesEnAttente", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "paiementsDossiers", "documents", "paie", "comptes", "devisesCachees", "banqueMois", "paiements", "imports", "partsFiches", "contreparties", "disparues", "reponses"].every((f) => typeof ctx.compta[f] === "function"));
 var libelleEntreprise = (e) => propre(e.nom || e.slug, 60);
 function choisirEntreprises(entreprises, saisie) {
   const mots2 = motsDe2(saisie);
@@ -3251,9 +3257,10 @@ function donneesDe(ctx, e, acces) {
     // La ligne privée d'un service, complétée de ce que la banque a sorti pour elle, comme l'écran du dû.
     nets: () => une("nets", async () => {
       if (!acces.netsVus) return () => null;
-      const [par, sortis] = await Promise.all([netsNotes(), ctx.compta.sortisBanque(e.id)]);
+      const [par, sortis, enAttente] = await Promise.all([netsNotes(), ctx.compta.sortisBanque(e.id), ctx.compta.sortiesEnAttente(e.id)]);
       const carte = sortisParNet(sortis);
-      return (r) => netAvecBanque(par.get(r.id) || null, carte);
+      const attentes = enAttente ? attentesParNet(enAttente) : null;
+      return (r) => netAvecBanque(par.get(r.id) || null, carte, attentes);
     }),
     clients: async (ids) => {
       const lus = await ctx.compta.clients(e.id, [...new Set(ids.filter(Boolean))]);
@@ -3381,19 +3388,23 @@ async function sortiesAVerifier(ctx, o, cibles) {
   const permises = new Map(o.toutes.filter((e) => o.acces(e).banque).map((e) => [e.id, e]));
   if (!permises.size) return { etat: "pas_verifiable", pourquoi: "non vérifiable avec vos droits : la Banque n'est pas visible", sorties: [] };
   const cachees = await ctx.compta.devisesCachees().catch(() => null);
-  const entiere = o.toutes.every((e) => o.acces(e).banque) && !!cachees && ![...cachees].length;
+  const entiere = !!cachees && ![...cachees].length;
   const comptes = (await ctx.compta.comptes()).filter((c) => c.actif !== false && permises.has(c.entite_id));
   const courant = moisDe3(ctx.aujourdhui);
-  const periodes = [...Array(PAYER_MOIS).keys()].map((i) => debutMois(`${courant}-01`, -i).slice(0, 7));
+  const debut = cibles.map((c) => c.depuis || courant).sort()[0];
+  const nb2 = Math.max(PAYER_MOIS, (Number(courant.slice(0, 4)) - Number(debut.slice(0, 4))) * 12 + Number(courant.slice(5)) - Number(debut.slice(5)) + 1);
+  const periodes = [...Array(Math.min(nb2, MOIS_MAX)).keys()].map((i) => debutMois(`${courant}-01`, -i).slice(0, 7));
   const sorties = [];
   const manquants = [];
+  const derniers = [];
   for (const c of comptes) {
-    const imports = (await ctx.compta.imports(c.id)).filter((i) => !i.statut || i.statut === "garde").map((i) => i.periode);
+    const imports = (await ctx.compta.imports(c.id)).filter((i) => !i.statut || i.statut === "garde");
+    const dernier2 = imports.map((i) => i.periode).sort().pop();
+    derniers.push({ compte: etiquetteCompte(c), dernier_releve_importe: dernier2 || "aucun" });
     for (const m of periodes) {
-      if (!imports.includes(m)) {
-        manquants.push({ compte: etiquetteCompte(c), mois: m });
-        continue;
-      }
+      const imp = imports.find((i) => i.periode === m);
+      if (!imp || importPartiel(imp)) manquants.push({ compte: etiquetteCompte(c), mois: m, ...imp ? { importe_avant_la_fin_du_mois: true } : {} });
+      if (!imp) continue;
       const lu = await ctx.compta.banqueMois(c.id, m);
       for (const x of lu.mouvements || []) {
         if (!(Number(x.montant) < 0) || !["a_expliquer", "propose"].includes(x.statut)) continue;
@@ -3410,10 +3421,11 @@ async function sortiesAVerifier(ctx, o, cibles) {
       }
     }
   }
-  const etat = sorties.length ? "trouve" : !entiere || manquants.length || !comptes.length ? "pas_verifiable" : "zero_verifie";
+  const etat = sorties.length ? "trouve" : nb2 > MOIS_MAX || !entiere || manquants.length || !comptes.length ? "pas_verifiable" : "zero_verifie";
   return {
     etat,
     sorties: sorties.slice(0, 10),
+    ...derniers.length ? { banque_lue_jusqu_a: derniers.slice(0, 8) } : {},
     ...sorties.length > 10 ? { liste_coupee: `10 sorties montrées sur ${sorties.length}.` } : {},
     ...manquants.length ? { releves_non_importes: manquants.slice(0, 12) } : {},
     ...!entiere ? { pourquoi: "non vérifiable avec vos droits : tous les comptes ne sont pas visibles" } : !comptes.length ? { pourquoi: "aucun compte bancaire suivi" } : {}
@@ -3494,6 +3506,7 @@ async function dus(entree, ctx) {
   const out = [];
   const cache = [];
   const cibles = /* @__PURE__ */ new Map();
+  const aDepartager = [];
   for (const e of o.choisies) {
     const a = o.acces(e);
     const d = donneesDe(ctx, e, a);
@@ -3509,11 +3522,19 @@ async function dus(entree, ctx) {
       const n = await dusNets(ctx, e, d, { mois: entree.mois, mots: mots2 });
       if (!mots2.length || n.net_total_prevu || n.net_total_paye || n.services_sans_net) {
         bloc2.nets_a_payer = n;
-        for (const l of n.par_partenaire) if (l.net_reste > 0) {
-          const k = `${l.partenaire}|${d.devise}`;
-          const cible = cibles.get(k) || { nom: l.partenaire, devise: d.devise, montants: [] };
-          cible.montants.push(l.net_reste);
+        const [base, netDe] = await Promise.all([d.base(), d.nets()]);
+        const garde = await filtrePartenaire(d, mots2);
+        const siens = base.reservations.filter((r) => (!entree.mois || moisDe3(r.date_service) === entree.mois) && garde(r.partenaire_id) && r.statut !== "annule" && !r.paye_sur_place && !base.ecartees.has(r.dossier_id));
+        for (const l of detailDu(siens, netDe).filter((x) => Number(x.reste) > 0)) {
+          const nom = await d.nomPartenaire(l.reservation.partenaire_id);
+          const k = `${nom}|${d.devise}`;
+          const cible = cibles.get(k) || { nom, devise: d.devise, montants: [0], depuis: "" };
+          cible.montants[0] = total([cible.montants[0], l.reste]);
+          cible.montants.push(Number(l.reste));
+          const m = moisDe3(l.reservation.date_service);
+          if (m && (!cible.depuis || m < cible.depuis)) cible.depuis = m;
           cibles.set(k, cible);
+          if (!payable(l)) aDepartager.push({ entreprise: libelleEntreprise(e), partenaire: nom, dossier: (base.parDossier.get(l.reservation.dossier_id) || {}).ref || "", net_reste: Number(l.reste), devise: d.devise, lien: lienEcran("#/du", e.id) });
         }
       }
     }
@@ -3521,7 +3542,6 @@ async function dus(entree, ctx) {
       const sv = await servicesDus(ctx, d, { mois: entree.mois, mots: mots2 });
       if (sv.commissions.lignes.length) bloc2.services_commissions = sv.commissions;
       if (sv.nets.lignes.length) bloc2.services_nets = sv.nets;
-      for (const cible of cibles.values()) if (cible.devise === d.devise) cible.montants.push(...sv.montants);
     }
     if (Object.keys(bloc2).length > 2) out.push(bloc2);
     const manque = [!a.clients && !a.finances && !a.taxi ? "clients" : "", !a.netsVus && a.mode !== "sur_mesure" ? "commissions et nets" : ""].filter(Boolean);
@@ -3553,7 +3573,8 @@ async function dus(entree, ctx) {
   const avant = verif ? verif.etat === "trouve" ? { a_verifier_avant_de_payer: verif, conseil_paiement: "Commence par ces sorties : elles ont peut-être déjà payé. Ne conseille PAS de payer, fais-les expliquer d'abord." } : verif.etat === "pas_verifiable" ? { a_verifier_avant_de_payer: verif, conseil_paiement: "La banque n'a pas pu être vérifiée : dis-le avant de parler de payer, ne conseille pas de payer." } : { sorties_verifiees: verif } : {};
   const rien = !out.length || [...totaux3.values()].every((t) => !t.clients_nous_doivent && !t.commission_a_recevoir && !t.net_a_payer);
   const etat = plusieurs ? "plusieurs" : !out.length && cache.length ? "pas_verifiable" : rien ? cache.length ? "pas_verifiable" : "zero_verifie" : "trouve";
-  return { resultat: { ...avant, etat, ...noms ? { partenaires_trouves: noms.trouves } : {}, au: ctx.aujourdhui, ...entree.mois ? { mois_des_services: entree.mois } : {}, entreprises: out, ...plusieurs ? {} : { totaux_par_devise: [...totaux3.values()] }, ...cache.length ? { acces_limite: cache } : {}, ...out.length ? {} : { conseil: "Rien de visible pour son accès : dis-le simplement, sans rien deviner." } } };
+  const enAttente = aDepartager.length ? { a_departager_avant_de_payer: aDepartager.slice(0, 10), conseil_paiement: "Une sortie en banque est déjà rattachée à ces services et attend une réponse dans « Dû aux partenaires » : ne conseille PAS de payer avant." } : {};
+  return { resultat: { ...avant, ...enAttente, etat, ...noms ? { partenaires_trouves: noms.trouves } : {}, au: ctx.aujourdhui, ...entree.mois ? { mois_des_services: entree.mois } : {}, entreprises: out, ...plusieurs ? {} : { totaux_par_devise: [...totaux3.values()] }, ...cache.length ? { acces_limite: cache } : {}, ...out.length ? {} : { conseil: "Rien de visible pour son accès : dis-le simplement, sans rien deviner." } } };
 }
 var etiquetteCompte = (c) => {
   const fin = String(c.numero || "").replace(/\D/g, "").slice(-4);
@@ -3798,7 +3819,7 @@ async function cloturePour(ctx, o, mois) {
   const reglee = regleeSelon(questions);
   const bilan = { plusTard: 0, nonVerifiable: null };
   const entreprises = new Map(tous.map((x) => [x.id, etapesEntreprise({ a: x, cx: contexte(x.id), d, mois, ajd: ctx.aujourdhui, questions, reglee, contexte, bilan })]));
-  const r = { d, comptes, tous, contexte, entreprises, questions, bilan, tousLesComptes: banque && o.toutes.every((e) => o.acces(e).banque) && !!devises && devises.size === 0 };
+  const r = { d, comptes, tous, contexte, entreprises, questions, bilan, tousLesComptes: banque && !!devises && devises.size === 0 };
   parMois.set(mois, r);
   return r;
 }
@@ -4091,9 +4112,11 @@ async function detail(entree, ctx) {
   if (o.erreur) return { resultat: o.erreur };
   const mots2 = motsDe2(saisie);
   const trouves = [];
-  const brute = saisie.toUpperCase().replace(/\s+/g, "");
+  const numeroCite = /\b(?:COM|CN|INV)-\d{4}-\d+\b/.exec(saisie.toUpperCase());
+  const brute = numeroCite ? numeroCite[0] : saisie.toUpperCase().replace(/\s+/g, "");
   const memeRef = (x) => String(x || "").toUpperCase().replace(/\s+/g, "") === brute;
   const deFacture = /^(COM|CN)-\d{4}-\d+$/.test(brute);
+  const deClient = /^INV-\d{4}-\d+$/.test(brute);
   const reference = /\b\d{4}-\d{3,5}\b/.exec(brute);
   const lus = [];
   for (const e of o.choisies) {
@@ -4112,6 +4135,7 @@ async function detail(entree, ctx) {
     return { ...x, parFacture, dossiers };
   });
   const exact = exacts.some((x) => x.parFacture.size || x.dossiers.size);
+  if (!exact && deClient && numeroCite) return { resultat: { etat: "introuvable", erreur: "facture_inconnue", conseil: "Aucune facture visible ne porte ce numéro : dis-le, ne montre aucun autre dossier à la place." } };
   if (!exact && deFacture) return { resultat: { etat: "introuvable", erreur: "facture_inconnue", conseil: "Aucune facture de la fiduciaire visible ne porte ce numéro : dis-le, ne montre aucun autre dossier à la place." } };
   const dossiersTrouves = [];
   let approche = false;

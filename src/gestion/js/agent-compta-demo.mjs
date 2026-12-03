@@ -23,6 +23,7 @@ export async function sourceComptaDemo({ store, data, organisation, permissions,
     clients: async (_e, ids) => structuredClone(lues.clients.filter((c) => ids.includes(c.id))),
     partenaires: async (e) => de("partenaires", e),
     sortisBanque: async (e) => store.banqueNetsSortis(e),
+    sortiesEnAttente: async (e) => (typeof store.netsSortiesEnAttente === "function" ? store.netsSortiesEnAttente(e) : null),
     faits: async (entiteId, debut, fin, jour) => store.analyseFaits({ entiteId, debut, fin, jour }),
     aPreparer: async () => store.fiduciaireAPreparer(),
     factures: async (e) => {
@@ -127,6 +128,8 @@ function phraseDus(r, { pourNous = false } = {}) {
   if (r.etat === "pas_verifiable" && r.pourquoi) return L(`Je ne peux pas le vérifier : ${r.pourquoi}.`, "I cannot check this with your access.");
   if (r.dossiers) return [L(r.dossiers.some((x) => x.reste_du_client > 0) ? "**Non, pas tout.**" : "**Oui, tout est réglé** d'après les versements notés.", r.dossiers.some((x) => x.reste_du_client > 0) ? "**Not in full.**" : "**Yes, paid in full** according to the recorded payments."), ...r.dossiers.slice(0, 4).map((x) => `- ${x.client}, ${x.dossier} : ${L("reçu", "received")} ${m(x.paye_par_le_client, x.devise)}, ${L("reste", "left")} ${m(x.reste_du_client, x.devise)}${x.versements.length ? ` (${x.versements.map((v) => `${jj(v.date)} ${m(v.montant)}`).join(", ")})` : ""} ${x.lien}`)].join("\n");
   const out = [];
+  const dep = r.a_departager_avant_de_payer;
+  if (dep) out.push(L("**Pas encore** : une sortie en banque est déjà rattachée à ces services et attend votre réponse dans « Dû aux partenaires ».", "**Not yet**: a bank payment is already attached to these services and waits for your answer in \u201cOwed to partners\u201d."), ...dep.slice(0, 3).map((x) => `- ${x.partenaire}, ${x.dossier} : ${m(x.net_reste, x.devise)} ${x.lien}`), "");
   const v = r.a_verifier_avant_de_payer;
   if (v && v.etat === "trouve") out.push(L("**Pas encore : vérifiez d'abord ces sorties en banque**, elles ont peut-être déjà payé.", "**Not yet: check these bank payments first**, they may already have paid."), ...v.sorties.slice(0, 3).map((x) => `- ${jj(x.date)}, ${m(x.montant, x.devise)}, ${x.qui || x.compte} ${x.lien}`), "");
   else if (v) out.push(L("**La banque n'a pas pu être vérifiée** : je ne conseille pas de payer avant.", "**The bank could not be checked**: I would not pay before it is."), v.releves_non_importes ? `- ${L("Relevés pas importés", "Statements not imported")} : ${v.releves_non_importes.slice(0, 3).map((x) => `${x.compte} ${x.mois}`).join(", ")}` : "", "");

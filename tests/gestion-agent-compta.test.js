@@ -14,6 +14,7 @@ import { estOutilArgent, suggestionsArgent } from "../src/gestion/js/agent-argen
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 import { aRecevoirParPartenaire, sommeRestes } from "../src/gestion/js/encaisser-calc.mjs";
 import { regrouper, SORTIE } from "../scripts/regrouper-compta.mjs";
+import { creerSourceCompta } from "../supabase/functions/agent/compta-source.js";
 import { calculerLigne } from "../src/gestion/js/releves-calc.mjs";
 import { formatMontant } from "../src/gestion/js/calc.mjs";
 
@@ -71,7 +72,8 @@ function monde({ droits = {}, voitTout = {}, banque = {} } = {}) {
     dossiers: async (e) => de("dossiers", e),
     clients: async (_e, ids) => structuredClone(m.clients.filter((c) => ids.includes(c.id))),
     partenaires: async (e) => de("partenaires", e),
-    sortisBanque: async () => [],
+    sortisBanque: async (e) => structuredClone((m.sortis || {})[e] || []),
+    sortiesEnAttente: async () => null,
     faits: async (e) => structuredClone(m.faits[e] || { nets: permissions(e).includes("partenaires.nets"), devise_defaut: REGLAGES[e].devise, dossiers: [], paiements: [], reservations: [] }),
     aPreparer: async () => structuredClone(m.aPreparer),
     factures: async (e) => de("factures", e),
@@ -487,7 +489,7 @@ test("sources : lecture seule avec la session, chaque table filtrée, la discuss
   assert.doesNotMatch(code, /\badmin\b|SERVICE_ROLE|service_role/);
   assert.doesNotMatch(code, /^import /m);
   const rpcs = [...code.matchAll(/rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(rpcs)].sort(), ["analyse_faits", "banque_depenses_mois", "banque_devises_cachees", "banque_nets_sortis", "banque_parts_disparues", "banque_peut", "equipe_de", "est_super_admin", "fiduciaire_a_preparer", "fiduciaire_calcul", "fiduciaire_releve_lignes", "permissions_dans", "voit_tout"]);
+  assert.deepEqual([...new Set(rpcs)].sort(), ["analyse_faits", "banque_depenses_mois", "banque_devises_cachees", "banque_nets_sortis", "banque_parts_disparues", "banque_peut", "equipe_de", "est_super_admin", "fiduciaire_a_preparer", "fiduciaire_calcul", "fiduciaire_releve_lignes", "nets_sorties_en_attente", "permissions_dans", "voit_tout"]);
   const outils = lire("src/gestion/js/agent-compta-lecture.mjs").replace(/^\s*\/\/.*$/gm, "");
   assert.doesNotMatch(outils, /\.(?:insert|update|upsert)\(|\.from\(|\.rpc\(|fetch\(/);
   const index = lire("supabase/functions/agent/index.ts");
@@ -636,6 +638,10 @@ test("« Est-ce que les Martin ont payé ? » et une référence : le bon dossie
   assert.equal((await outil(w, "compta_dus", { client: "Durand" })).resultat.etat, "introuvable");
   const detail = await outil(w, "compta_detail", { recherche: d.ref });
   assert.deepEqual([detail.resultat.dossiers.length, detail.resultat.dossiers[0].versements.length], [1, 1], "même sans service");
+  for (const phrase of ["facture COM-2026-0001", "n° INV-2026-0001"]) {
+    const x = await outil(w, "compta_detail", { recherche: phrase });
+    assert.deepEqual([x.resultat.etat, x.resultat.erreur], ["introuvable", "facture_inconnue"], `${phrase} : jamais le dossier d'un autre`);
+  }
   const facture = await outil(w, "compta_detail", { recherche: "COM-2026-0001" });
   assert.deepEqual([facture.resultat.etat, facture.resultat.erreur], ["introuvable", "facture_inconnue"], "jamais un dossier à la place d'une facture");
 });
@@ -650,4 +656,80 @@ test("tout résultat d'argent dit son état, vide ou pas", async () => {
     const r = await outil(vide, nom, { entreprise: "Inconnue SA", recherche: "zz" });
     assert.ok(C.ETATS.includes(r.resultat.etat), `${nom}, entreprise inconnue`);
   }
+});
+
+// ---- Relecture C (RF-01 à RF-03) : « est-ce que je peux payer X ? » dans les cas qui disaient « vérifié » à tort ----------------------------
+const payerRose = async (w, entree = {}) => (await outil(w, "compta_dus", { vue: "nets", partenaire: "Rose", ...entree })).resultat;
+const ajouterSortie = (w, compte, periode, o) => w.m.mois[`${compte.id} ${periode}`].mouvements.push({ id: id(), compte_id: compte.id, statut: "a_expliquer", contrepartie: {}, ...o });
+const peutPayer = (r) => !r.a_departager_avant_de_payer && !r.a_verifier_avant_de_payer && !!r.sorties_verifiees && r.sorties_verifiees.etat === "zero_verifie";
+
+test("RF-01, sortie déjà rattachée et réponse attendue : on ne conseille pas de payer", async () => {
+  const { w, passe } = rose({ sortie: false });
+  Object.assign(passe.n, { net_prevu: 2000, net_paye: 500, paye_le: "2026-11-12" });
+  w.m.sortis = { [SECRET]: [{ net_id: passe.n.id, montant: 1200, dernier: "2026-11-20" }] };
+  const r = await payerRose(w);
+  assert.equal(r.a_departager_avant_de_payer.length, 1);
+  assert.equal(r.a_departager_avant_de_payer[0].dossier, passe.d.ref);
+  assert.match(r.conseil_paiement, /ne conseille PAS de payer/);
+  assert.ok(!peutPayer(r));
+});
+
+test("RF-01, relevé importé avant la fin du mois : pas vérifiable", async () => {
+  const { w, compte } = rose({ sortie: false });
+  w.m.imports[compte.id].find((i) => i.periode === "2026-12").controles = [{ code: "mois_complet", etat: "alerte" }];
+  const r = await payerRose(w);
+  assert.equal(r.a_verifier_avant_de_payer.etat, "pas_verifiable");
+  assert.ok(r.a_verifier_avant_de_payer.releves_non_importes.some((x) => x.mois === "2026-12" && x.importe_avant_la_fin_du_mois));
+  assert.equal(r.a_verifier_avant_de_payer.banque_lue_jusqu_a[0].dernier_releve_importe, "2026-12", "jusqu'où la banque a été lue (RF-07)");
+  assert.ok(!peutPayer(r));
+});
+
+test("RF-01, dû de plus de trois mois : la sortie de l'époque est regardée ; au-delà de douze mois, pas vérifiable", async () => {
+  const mois = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"];
+  const { w, compte, passe } = rose({ releves: mois, sortie: false });
+  passe.r.date_service = "2026-08-10";
+  ajouterSortie(w, compte, "2026-08", { date: "2026-08-20", montant: -1400, description: "TR to ROSE BOATS" });
+  const r = await payerRose(w);
+  assert.deepEqual([r.a_verifier_avant_de_payer.etat, r.a_verifier_avant_de_payer.sorties[0].date], ["trouve", "2026-08-20"]);
+  const vieux = rose({ sortie: false });
+  vieux.passe.r.date_service = "2025-06-10";
+  const t = await payerRose(vieux.w);
+  assert.equal(t.a_verifier_avant_de_payer.etat, "pas_verifiable");
+});
+
+test("RF-01, question sans nom : chaque service est comparé, pas seulement le total du partenaire", async () => {
+  const { w, compte, p } = rose({ sortie: false });
+  w.service(SECRET, p, { date_service: "2026-11-12" }, { net_prevu: 600 });
+  ajouterSortie(w, compte, "2026-11", { date: "2026-11-20", montant: -1400, description: "TRANSFER" });
+  const r = await payerRose(w, { partenaire: "" });
+  assert.equal(r.a_verifier_avant_de_payer.etat, "trouve");
+  assert.match(r.a_verifier_avant_de_payer.sorties[0].pourquoi.join(" "), /du même montant/);
+});
+
+test("RF-01, panne des sorties en banque : jamais un dû faux, la lecture échoue", async () => {
+  const sb = (erreur) => ({ rpc: async () => ({ data: null, error: erreur }) });
+  for (const f of ["sortisBanque", "sortiesEnAttente"]) await assert.rejects(creerSourceCompta({ sb: sb({ message: "délai dépassé" }), organisation: "ORG" })[f](SECRET), /délai dépassé/, f);
+  assert.deepEqual(await creerSourceCompta({ sb: sb({ code: "PGRST202", message: "absente" }), organisation: "ORG" }).sortisBanque(SECRET), []);
+  const { w } = rose({ sortie: false });
+  w.source.sortisBanque = async () => { throw new Error("banque_nets_sortis : délai dépassé"); };
+  const r = await executer("compta_dus", { vue: "nets", mois: "", partenaire: "Rose", client: "", entreprise: "" }, ctxFonction(w), memoDepuis([]));
+  assert.equal(r.contenu.erreur, "outil_en_panne");
+  assert.doesNotMatch(JSON.stringify(r.contenu), /1400|6400/);
+});
+
+test("RF-03 : un droit Banque absent là où il n'y a aucun compte ne ferme pas la réponse ; la base seule décide", async () => {
+  const w = monde({ droits: { [TAXI]: TOUT.filter((d) => d !== "banque.voir") }, banque: { [TAXI]: false } });
+  const p = w.partenaire(SECRET, "Rose Boats");
+  w.service(SECRET, p, { date_service: "2026-11-10" }, { net_prevu: 1400 });
+  const compte = { id: id(), organisation_id: "ORG", entite_id: SECRET, libelle: "Compte courant", banque: "Banque exemple", numero: "123-4-56789-0", devise: "THB", actif: true };
+  w.m.comptes.push(compte);
+  w.m.imports[compte.id] = ["2026-10", "2026-11", "2026-12"].map((periode) => ({ periode, statut: "garde" }));
+  for (const periode of ["2026-10", "2026-11", "2026-12"]) w.m.mois[`${compte.id} ${periode}`] = { imp: { id: id(), periode }, mouvements: [], rapprochements: [], depenses: [], categories: [] };
+  const base = await w.source.entreprises();
+  w.source.entreprises = async () => base.map((e) => (e.id === TAXI ? { ...e, banque: false } : e));
+  assert.equal((await payerRose(w)).sorties_verifiees.etat, "zero_verifie");
+  assert.equal((await outil(w, "compta_a_boucler", { mois: "2026-11" })).resultat.banque_partielle, undefined);
+  w.m.cachees = ["THB"];
+  assert.equal((await payerRose(w)).a_verifier_avant_de_payer.etat, "pas_verifiable");
+  assert.match((await outil(w, "compta_a_boucler", { mois: "2026-11" })).resultat.banque_partielle, /non vérifiable/);
 });

@@ -1,6 +1,6 @@
 // Agent de Gestion : d'où les outils comptables lisent (ctx.compta de compta-lecture.js). LECTURE SEULE, avec la session de la personne
 // (`sb`, jamais la clé de service) : la RLS et les fonctions de la base décident, comme pour les écrans. Aucun insert, update, upsert ni
-// delete. Les seules fonctions appelées lisent : banque_devises_cachees, banque_parts_disparues, est_super_admin, permissions_dans, voit_tout, banque_peut, banque_nets_sortis, analyse_faits,
+// delete. Les seules fonctions appelées lisent : banque_devises_cachees, banque_parts_disparues, est_super_admin, permissions_dans, voit_tout, banque_peut, banque_nets_sortis, nets_sorties_en_attente, analyse_faits,
 // fiduciaire_a_preparer, fiduciaire_releve_lignes, fiduciaire_calcul, equipe_de, et les deux lectures de la Banque (via banque-source.js).
 // Un test lit ce fichier pour le vérifier.
 //
@@ -101,7 +101,17 @@ export function creerSourceCompta({ sb, organisation, banque }) {
     // Comme l'écran du dû : sans la fonction ou en cas de refus, aucune sortie.
     sortisBanque: async (e) => {
       const r = await sb.rpc("banque_nets_sortis", { p_entite: e });
+      if (r.error && !absente(r.error)) throw new Error(`banque_nets_sortis : ${r.error.message}`);
       return r.error ? [] : r.data || [];
+    },
+    // null : la fonction n'existe pas encore (avant la migration 255). Toute autre panne lève : le dû serait faux.
+    sortiesEnAttente: async (e) => {
+      const r = await sb.rpc("nets_sorties_en_attente", { p_entite: e });
+      if (r.error) {
+        if (absente(r.error)) return null;
+        throw new Error(`nets_sorties_en_attente : ${r.error.message}`);
+      }
+      return r.data || [];
     },
     faits: (e, debut, fin, jour) => rpc("analyse_faits", { e, debut, fin, jour, parties: null }),
     // Toutes entreprises confondues, comme l'écran (le tri se fait ensuite).
@@ -162,7 +172,7 @@ export function creerSourceCompta({ sb, organisation, banque }) {
     },
     // Pour les constats (controles-compta-calc.mjs) : les relevés gardés d'un compte, les parts validées qui visent une fiche et les
     // réponses déjà données (migration 261 ; null tant que la table n'existe pas).
-    imports: (compteId) => lire(sb.from("banque_imports").select("periode, demande_le, statut").eq("organisation_id", organisation).eq("compte_id", compteId).eq("statut", "garde").order("periode", { ascending: false }).limit(120), "banque_imports"),
+    imports: (compteId) => lire(sb.from("banque_imports").select("periode, demande_le, statut, controles").eq("organisation_id", organisation).eq("compte_id", compteId).eq("statut", "garde").order("periode", { ascending: false }).limit(120), "banque_imports"),
     partsFiches: () => toutes(() => sb.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").eq("organisation_id", organisation).eq("statut", "valide").in("cible", ["paiement", "commission", "net", "depense", "rembourse_client"]).order("id"), "banque_rapprochements"),
     reponses: async (ids) => {
       const r = await sb.from("comptabilite_reponses").select("*").in("entite_id", ids).limit(5000);

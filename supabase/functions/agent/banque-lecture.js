@@ -440,7 +440,7 @@ async function chercherLignes(ctx, f, deja = null) {
   const releves_lus = lus.map(({ imp, compte }) => ({ compte: etiquetteCompte(compte), mois: imp.periode }));
   const releves_non_importes = periodes ? voulus.flatMap((c) => periodes.filter((m) => !retenus.some((x) => x.compte.id === c.id && x.imp.periode === m)).map((mois) => ({ compte: etiquetteCompte(c), mois }))) : voulus.filter((c) => !retenus.some((x) => x.compte.id === c.id)).map((c) => ({ compte: etiquetteCompte(c), mois: "aucun" }));
   const periodeCoupee = !!(f.du || f.au) && periodesTronquees(f.du || f.au, f.au || f.du);
-  return { droits, comptes, lignes, releves_lus, releves_non_importes, tronque: retenus.length > IMPORTS_MAX || periodeCoupee, sans_mois: !periodes };
+  return { droits, comptes, lignes, releves_lus, releves_non_importes, tronque: retenus.length > IMPORTS_MAX || periodeCoupee, sans_mois: !periodes, partiel: lus.some(({ imp }) => (imp.controles || []).some((c) => c.code === "mois_complet" && c.etat !== "ok")), masquees: !!f.texte && lignes.some((l) => estMasquee(l.m, l.parts, l.compte, droits)) };
 }
 function correspond({ m, compte, parts }, f, droits) {
   const masque = estMasquee(m, parts, compte, droits);
@@ -505,7 +505,7 @@ async function mouvements(e, ctx) {
     sommes.set(devise, x);
   }
   const coupe = lus.tronque || trouvees.length > rendues.length;
-  const etat = trouvees.length ? "trouve" : lus.tronque || lus.releves_non_importes.length || lus.sans_mois || !lus.releves_lus.length ? "pas_verifiable" : "zero_verifie";
+  const etat = trouvees.length ? "trouve" : lus.tronque || lus.releves_non_importes.length || lus.sans_mois || lus.partiel || lus.masquees || !lus.releves_lus.length ? "pas_verifiable" : "zero_verifie";
   return borner({ etat, nombre_de_lignes: trouvees.length, ...(trouvees.length ? { sommes_par_devise: [...sommes.values()] } : {}), releves_lus: lus.releves_lus.slice(0, 12), ...(lus.releves_non_importes.length ? { releves_non_importes: lus.releves_non_importes.slice(0, 12) } : {}), ...(lus.sans_mois ? { attention: "sans mois ni dates : seul le dernier relevé importé de chaque compte a été lu" } : {}), lignes: rendues, ...(coupe ? { tronque: true, conseil: "Précise le mois, le montant, le sens ou des mots pour réduire la liste." } : {}) }, "lignes");
 }
 

@@ -738,3 +738,17 @@ test("une ligne ignorée n'affiche pas de « reste à expliquer »", async () =>
   const r = await appeler("banque_mouvement", detail({ montant: "80" }), ctxDe(banqueDe({ lignes: [ign], rapprochements: [] })));
   assert.equal(r.contenu.mouvement.reste_a_expliquer, undefined);
 });
+
+test("RF-02 : un relevé importé avant la fin du mois, ou une ligne masquée croisée par une recherche de mots, n'est jamais « rien »", async () => {
+  const partiel = banqueDe({ imports: [{ ...IMPORT, controles: [{ code: "mois_complet", etat: "alerte" }] }] });
+  let r = await appeler("banque_mouvements", liste({ mois: "2026-11", texte: "introuvable-xyz" }), ctxDe(partiel));
+  assert.deepEqual([r.contenu.nombre_de_lignes, r.contenu.etat], [0, "pas_verifiable"]);
+  // Sans « salaires.voir », la ligne de salaire est masquée : la recherche par le nom ne la trouve pas et ne dit pas qu'elle n'existe pas.
+  const sans = banqueDe({ droits: { [SECRET]: LECTEUR, [ZTP]: [] } });
+  r = await appeler("banque_mouvements", liste({ mois: "2026-11", texte: "Nok" }), ctxDe(sans, LECTEUR));
+  assert.deepEqual([r.contenu.nombre_de_lignes, r.contenu.etat], [0, "pas_verifiable"]);
+  assert.doesNotMatch(JSON.stringify(r.contenu), /Nok|NOK|30000/);
+  // Relevé complet, tout lu, rien de masqué : « rien » vérifié.
+  r = await appeler("banque_mouvements", liste({ mois: "2026-11", texte: "introuvable-xyz" }), ctxDe(banqueDe()));
+  assert.deepEqual([r.contenu.nombre_de_lignes, r.contenu.etat], [0, "zero_verifie"]);
+});
