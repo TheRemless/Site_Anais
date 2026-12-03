@@ -103,7 +103,7 @@ export function blocsReleve({ version, precedente = null }) {
       "header",
       { class: "rel-tete" },
       emetteurBloc(c.emetteur),
-      h("div", { class: "rel-titre" }, h("h1", null, PDF.titre), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.version(version.version)), h("p", { class: "rel-mention" }, PDF.mention)),
+      h("div", { class: "rel-titre" }, h("h1", null, PDF.titre), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.version(version.version)), null),
       h("div", { class: "rel-partenaire" }, h("span", null, PDF.partenaire), h("strong", null, c.partenaire.nom || PDF.nomManque), c.partenaire.adresse ? h("div", null, c.partenaire.adresse) : null)
     );
   const suite = () => h("header", { class: "rel-suite" }, h("strong", null, c.partenaire.nom || PDF.nomManque), h("span", null, PDF.suite(periode, version.version)));
@@ -139,7 +139,7 @@ export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire 
   const { sans, total } = totauxSynthese(releves.map((r) => r.version), sansPartenaire);
   const rangee = (nom, t, mention, classe) => h("tr", { class: classe || null }, cellule("pc-service", nom), cellule("pc-num", String(t.services)), montant(t.entrees), montant(t.sorties), cellule("pc-num", montantEn(t.solde)), montant(t.part), montant(t.facture), cellule("pc-num", t.sans_facture ? String(t.sans_facture) : ""), cellule("pc-ref", mention));
   const tete = () =>
-    h("header", { class: "rel-tete" }, emetteurBloc(emetteur), h("div", { class: "rel-titre" }, h("h1", null, PDF.titreSynthese), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.nombre(releves.length)), h("p", { class: "rel-mention" }, PDF.mentionSynthese)));
+    h("header", { class: "rel-tete" }, emetteurBloc(emetteur), h("div", { class: "rel-titre" }, h("h1", null, PDF.titreSynthese), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.nombre(releves.length))));
   const suite = () => h("header", { class: "rel-suite" }, h("strong", null, emetteur.nom), h("span", null, PDF.suiteSynthese(periode)));
   const blocs = [
     ...(partiel ? [{ noeud: h("p", { class: "rel-revision" }, [PDF.partiel(partiel.choisis, partiel.total), partiel.sansNonInclus ? PDF.sansNonInclus(partiel.sansNonInclus) : null].filter(Boolean).join(" ")) }] : []),
@@ -228,7 +228,7 @@ function pagesContinues(hote, tete, depart) {
       const ajoutes = [];
       if (!table) {
         // Sur la page de la synthèse, les relevés s'annoncent : son en-tête ne parle que d'elle.
-        if (ici.partagee && !ici.poses.length) ajoutes.push(h("h2", null, `${PDF.titreCondense}. ${PDF.mentionCondense}`));
+        if (ici.partagee && !ici.poses.length) ajoutes.push(h("h2", null, PDF.titreCondense));
         table = h("table", { class: "rel-table rel-continu" }, h("thead", null, h("tr", null, enTetesContinus(devise))), h("tbody"));
         tables.set(table, devise);
         ajoutes.push(table);
@@ -260,7 +260,7 @@ function composerCondense(hote, releves, synthese, partiel = null) {
       "header",
       { class: "rel-tete" },
       h("div", { class: "rel-emetteur" }, h("strong", null, e.nom), h("div", null, [e.sous_titre, e.adresse, e.telephone, e.licence, e.contact].filter(Boolean).map((x) => String(x).replace(/\s*\n\s*/g, ", ")).join(" · "))),
-      h("div", { class: "rel-titre" }, h("h1", null, `${PDF.titreCondense}, ${periode}`), partiel ? h("p", { class: "rel-partielle" }, PDF.selectionPartielle(partiel.choisis, partiel.total)) : null, h("p", { class: "rel-mention" }, PDF.mentionCondense))
+      h("div", { class: "rel-titre" }, h("h1", null, `${PDF.titreCondense}, ${periode}`), partiel ? h("p", { class: "rel-partielle" }, PDF.selectionPartielle(partiel.choisis, partiel.total)) : null)
     );
   const page = pagesContinues(hote, tete, synthese[synthese.length - 1] || null);
   enchainer(releves.map(blocCondense), page);

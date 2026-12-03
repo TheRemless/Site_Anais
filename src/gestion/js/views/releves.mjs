@@ -1,7 +1,7 @@
 // Relevés mensuels par partenaire (migration 207) : un document par partenaire et par mois de service, pour la fiduciaire, à la place d'une
 // pile de factures. Les factures individuelles continuent d'exister, le relevé les cite. Réservé à « fiduciaire.gerer » et « partenaires.nets ».
 // Un mois : #/fiduciaire/releves/2026-11 ; un partenaire : #/fiduciaire/releves/2026-11/<partenaire>.
-import { etat } from "../etat.mjs";
+import { etat, organisationActiveId } from "../etat.mjs";
 import { h, modal, toast, confirmer } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
@@ -13,6 +13,8 @@ import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
 import { phrase, selection, versionAJour, preparerLot, verifierLot, documentPartenaire, documentsDuLot, syntheseDe, fabriquerDocuments, archive } from "../releves-lot.mjs";
 import { fabriquerPdfReleves } from "./releves-pdf.mjs";
+import { lignesBanque, parPartenaire as grouper, partAgence } from "../releve-banque-calc.mjs";
+import { fabriquerReleveBanque } from "./releve-banque-pdf.mjs";
 import { feuilleFacture } from "./fiduciaire-pdf.mjs";
 import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
 import { boutonsManque, avecSortieEnAttente } from "./fiduciaire-actions.mjs";
@@ -57,7 +59,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
   // Depuis l'écran Comptabilité, un service s'ouvre dans son entreprise et le retour ramène ici.
   const sortie = (adresse) => (integre ? integre.sortie(adresse) : adresse);
   const racine = h("div", { "data-titre": tr("Relevés par partenaire"), "data-large": true, class: "fiduciaire releves" });
-  const titre = h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Relevés par partenaire")), h("p", { class: "sous" }, tr("Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés. Ce n'est pas une facture."))));
+  const titre = h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Relevés par partenaire")), h("p", { class: "sous" }, tr("Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés."))));
   const bloquer = (t, texte) => {
     racine.replaceChildren(titre, vide(t, texte, h("a", { class: "bouton secondaire", href: "#/fiduciaire" }, tr("Ouvrir l'écran Fiduciaire"))));
     return racine;
@@ -86,6 +88,8 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
   async function charger() {
     const versions = await etat.store.relevesListe(entiteId, mois);
     if (versions === null) return false;
+    // Sans la Banque (module, droit ou panne), le relevé de la fiduciaire n'est pas proposé : il ne dit que ce qu'un mouvement explique.
+    if (etatEcran.comptes === undefined) etatEcran.comptes = await Promise.resolve().then(() => etat.store.banqueComptes()).then((l) => (l || []).filter((c) => c.actif && (!organisationActiveId() || !c.organisation_id || c.organisation_id === organisationActiveId())).filter((c) => !devise || String(c.devise).toUpperCase() === String(devise).toUpperCase()), () => null);
     const [lignes, factures] = await Promise.all([etat.store.releveLignes(entiteId, mois), etat.store.fiduciaireListe()]);
     etatEcran.releves = relevesDuMois(lignes, versions);
     etatEcran.factures = (factures || []).filter((f) => f.entite_id === entiteId);
@@ -208,6 +212,34 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
     enregistrer([secours]);
     toast(refus);
   };
+
+  // Le relevé de la fiduciaire : par partenaire, la date de chaque mouvement bancaire et la commission de l'entreprise (Jérémy, 03.12.2026).
+  async function releveBanque() {
+    await agir(
+      async () => {
+        dire(tr("Lecture de la banque…"));
+        const lus = await Promise.all(etatEcran.comptes.map((c) => etat.store.banqueMois(c.id, mois, [])));
+        if (!lus.some((x) => x.imp)) throw new Error(tr("Le relevé bancaire de {mois} n'est pas importé. Importez-le dans la Banque, puis revenez ici.", { mois: nomMois(mois) }));
+        const lignes = new Map(cx.db.reservations_nets.map((n) => [n.id, n]));
+        const services = new Map(cx.db.reservations.map((r) => [r.id, r]));
+        const vises = lus.flatMap((x) => x.rapprochements).filter((r) => r.statut === "valide" && ["commission", "net"].includes(r.cible) && lignes.has(r.cible_id));
+        const nets = new Map();
+        for (const r of vises) {
+          const n = lignes.get(r.cible_id);
+          const p = cx.partenaireDe((services.get(n.reservation_id) || {}).partenaire_id) || {};
+          if (!nets.has(n.id)) nets.set(n.id, { net_prevu: n.net_prevu, net_paye: n.net_paye, part: 0, partenaire: { id: p.id || "", nom: p.nom || "", adresse: String((p.contact || {}).adresse || "").trim() } });
+          if (r.cible === "net" && !nets.get(n.id).lu) Object.assign(nets.get(n.id), { lu: true, part: partAgence(await etat.store.fiduciaireCalcul(n.reservation_id)) });
+        }
+        const releve = grouper(lignesBanque({ mois, comptes: lus, nets }));
+        if (!releve.mouvements) throw new Error(tr("Aucun mouvement de {mois} n'est rattaché à un partenaire.", { mois: nomMois(mois) }));
+        const e = reglages().emetteur || {};
+        dire(tr("Fabrication du PDF…"));
+        enregistrer([await fabriquerReleveBanque({ mois, emetteur: e, licence: e.licence_libelle_en || e.licence_libelle || "Licence", devise, releve }, `partner-commissions-${mois}-${slug}`)]);
+        return lus.flatMap((x) => x.mouvements).filter((x) => ["a_expliquer", "propose"].includes(x.statut)).length;
+      },
+      (n) => (n ? pluriel(n, "Relevé enregistré. {n} mouvement de la banque reste à expliquer et n'y est pas.", "Relevé enregistré. {n} mouvements de la banque restent à expliquer et n'y sont pas.") : tr("Relevé enregistré."))
+    );
+  }
 
   async function pdfDuMois(partage = false) {
     const cles = clesChoisies();
@@ -389,10 +421,19 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
             h("button", { class: "secondaire", type: "button", onclick: () => enregistrer([etatEcran.pret.secours]) }, etatEcran.pret.secours.type === ZIP ? tr("Enregistrer l'archive") : tr("Enregistrer le PDF"))
           )
         : null,
+      etatEcran.comptes && etatEcran.comptes.length
+        ? h(
+            "div",
+            { class: "rel-fiduciaire" },
+            h("button", { class: "principal", type: "button", disabled: etatEcran.occupe, onclick: releveBanque }, tr("Relevé pour la fiduciaire (PDF)")),
+            h("p", { class: "aide" }, tr("Par partenaire : la date de chaque mouvement bancaire et notre commission. Ce qui n'est pas passé en banque n'y est pas.")),
+            h("h2", null, tr("Documents détaillés"))
+          )
+        : null,
       h(
         "div",
         { class: "rel-actions" },
-        h("button", { class: "principal", type: "button", disabled: rien, onclick: () => parPartenaire() }, tr("Un PDF par partenaire")),
+        h("button", { class: etatEcran.comptes && etatEcran.comptes.length ? "secondaire" : "principal", type: "button", disabled: rien, onclick: () => parPartenaire() }, tr("Un PDF par partenaire")),
         h("button", { class: "secondaire", type: "button", disabled: rien, onclick: () => pdfDuMois() }, tr("PDF du mois")),
         partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: rien, onclick: () => pdfDuMois(true) }, tr("Partager le PDF du mois")) : null,
         partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: rien, onclick: () => parPartenaire(true) }, tr("Partager les PDF")) : null,
