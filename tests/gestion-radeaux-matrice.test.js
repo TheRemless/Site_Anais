@@ -302,3 +302,38 @@ test("message libre lu comme l'ancien formulaire, ou option du site non reconnue
     toutAverti(offres, texte);
   }
 });
+
+// Vérification de ebc93ebe : un « no / not » sans rapport remettait la formule avec repas en tête d'une demande « sans ».
+test("message libre : un refus explicite met « sans » en tête, malgré une négation sans rapport", () => {
+  for (const [texte, total] of [
+    ["private fishing without lunch for 4 people on 22 December, no kids", 4500],
+    ["private fishing without lunch for 4 people on 22 December. We do not know our hotel yet.", 4500],
+    ["sunset plankton bioluminescent without dinner for 4 people on 22 December, no problem for the pickup", 4500],
+    ["private fishing fresh seafood sans repas pour 4 personnes dont 1 bébé le 22 décembre", 4500],
+    ["private fishing without lunch for 4 people but not on Monday", 4500],
+    ["private fishing without lunch for 4 people, no seafood either", 4500],
+  ]) {
+    const offres = offresLibres(texte);
+    assert.ok(offres.length, `${texte} : aucune offre`);
+    assert.equal(INFOS.get(offres[0].id).repas, "sans", `${texte} : ${offres[0].source.libelle}`);
+    assert.equal(offres[0].total, total, texte);
+    toutAverti(offres, texte);
+  }
+});
+
+test("message libre : une négation hors de la proposition du repas ne change jamais l'ordre", () => {
+  const bases = [
+    "private fishing without lunch for 4 people on 22 December",
+    "private fishing fresh seafood lunch for 4 people on 22 December",
+    "private fishing fresh seafood on 22 December for 4 people",
+    "sunset plankton bioluminescent for 4 people on 22 December, not with dinner",
+    "sunset plankton bioluminescent without dinner for 4 people on 22 December",
+  ];
+  const ajouts = [", no kids", ". We do not know our hotel yet.", ", no problem for the pickup", ", we have never been to Lanta", ". Nous ne connaissons pas encore notre hôtel.", " pour 4 personnes dont 1 bébé"];
+  const ordre = (t) => offresLibres(t).map((o) => o.id);
+  for (const base of bases) {
+    const attendu = ordre(base);
+    assert.ok(attendu.length, base);
+    for (const ajout of ajouts) assert.deepEqual(ordre(base + ajout), attendu, base + ajout);
+  }
+});

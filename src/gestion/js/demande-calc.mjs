@@ -818,7 +818,7 @@ export function proposerOffresLibres(d, texte, { prestations = [], trajets = [],
   // Radeaux : toujours avertis en message libre (radeaux-calc.mjs) ; le repas se lit dans la phrase du service puis dans le reste du
   // message, les âges dans tout le message.
   const groupe = groupeLibre({ adultes: d.adultes, enfants: d.enfants || 0, lus: d.enfantsLus ?? d.enfants ?? 0, texte: contexte || texte });
-  return reglerRadeaux(triees, { groupe, repas: repasLibre(texte, contexte), libre: true, construire: construireRadeau(pax, { prestations, partenaires, nomPartenaire }) }).slice(0, 6);
+  return reglerRadeaux(triees, { groupe, ...repasLibre(texte, contexte), libre: true, construire: construireRadeau(pax, { prestations, partenaires, nomPartenaire }) }).slice(0, 6);
 }
 
 // ---- Plusieurs services dans un même message ------------------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 // Radeaux privés (grille du 27.11.2026) : un prix pour tout le radeau selon la taille du groupe, avec ou sans repas. Une seule règle pour
 // tous les chemins qui proposent un prix (message du site, page du carnet, message libre, compte corrigé à la main, carte de l'Assistant) :
 // jamais un prix faux sans avertissement. Message libre : la lecture par mots ne peut pas tout comprendre, tout radeau proposé porte donc
-// toujours « vérifiez la taille du groupe et le repas » (seconde relecture de la PR 467), et le repas n'écarte une formule que s'il est
-// dit sans équivoque.
+// toujours « vérifiez la taille du groupe et le repas » (seconde relecture de la PR 467), et le repas n'écarte une formule que si la
+// proposition qui le nomme le dit sans équivoque.
 // Logique pure, testée par tests/gestion-radeaux-matrice.test.js.
 import { PRODUITS_SITE } from "./site-produits.mjs";
 import { cleTexte } from "./carnet-ages.mjs";
@@ -46,27 +46,45 @@ const REFUS = new RegExp(
   "g"
 );
 const VOULU = new RegExp(`\\b(?:with|incl\\w*|avec|plus|and|et)${LIAISONS}\\s+${PLATS}\\b|\\b(?:lunch|dinner|meals?|food|repas|dejeuner|diner) (?:is )?(?:included|compris|inclus)\\b|\\bsea ?food (?:lunch|dinner)\\b`);
-// Toute négation qui reste une fois les refus compris retirés laisse la question ouverte (« not with dinner », « pas avec le dîner »,
-// « dinner? no thanks ») : aucune formule n'est écartée.
-const NEGATION = /\b(?:not|no|non|pas|never|jamais|without|sans|cannot|dont|doesnt|didnt|wont|cant|isnt|(?:don|doesn|didn|won|wouldn|can|couldn|isn|aren|wasn|shouldn|haven) t)\b/;
+// La négation ne se cherche que dans la proposition qui nomme un repas : « no kids » ou « we do not know our hotel » ne disent rien du
+// repas. Une proposition s'arrête à la virgule, au point et au point-virgule ; une question garde sa réponse (« dinner? no thanks »).
+const PROPOSITIONS = /[.!;,\n]+/;
+const REPAS_NOMME = new RegExp(`\\b(?:${PLATS_REFUSES}|sea ?food)\\b`);
+// « dont » n'est une négation anglaise que devant un verbe ; en français il compte (« 4 personnes dont 1 bébé »).
+const NEGATION = /\b(?:not|no|non|pas|never|jamais|without|sans|cannot|dont (?=want|need|wish|think|like|mind)|doesnt|didnt|wont|cant|isnt|(?:don|doesn|didn|won|wouldn|can|couldn|isn|aren|wasn|shouldn|haven) t)\b/;
+// Une proposition : un refus compris (« without lunch ») que rien n'y renverse (négation avant lui, « avec » ailleurs), un « avec » sans
+// négation, ou une question ouverte (« not with dinner », « not without dinner »).
+function lireProposition(p) {
+  const refus = new RegExp(REFUS.source).exec(p);
+  const reste = p.replace(REFUS, " ");
+  if (refus) return NEGATION.test(p.slice(0, refus.index)) || VOULU.test(reste) ? { ouvert: true } : { sans: true };
+  return NEGATION.test(p) ? { ouvert: true } : { avec: VOULU.test(p) };
+}
+// `repas` : la formule qui reste seule ; `tete` : « sans » quand un refus explicite doit passer devant, même si une autre proposition laisse
+// la question ouverte ; `ouvert` : une proposition ne se comprend pas.
 function lireRepas(texte) {
   const t = ` ${sansAcc(texte).replace(/[-'’]/g, " ")} `;
-  const reste = t.replace(REFUS, " ");
-  if (AU_CHOIX.test(t) || NEGATION.test(reste)) return { repas: "", ouvert: true };
-  const sans = reste !== t;
-  const avec = VOULU.test(reste);
-  return { repas: sans === avec ? "" : sans ? "sans" : "avec", ouvert: false };
+  const vide = { repas: "", tete: "", ouvert: true };
+  if (AU_CHOIX.test(t)) return vide;
+  const lues = t.split(PROPOSITIONS).filter((p) => REPAS_NOMME.test(p)).map((p) => lireProposition(` ${p} `));
+  const [sans, avec, ouvert] = ["sans", "avec", "ouvert"].map((cle) => lues.some((x) => x[cle]));
+  if (sans && avec) return vide;
+  if (sans) return { repas: ouvert ? "" : "sans", tete: "sans", ouvert };
+  return { repas: avec && !ouvert ? "avec" : "", tete: "", ouvert };
 }
 export const repasDemande = (texte) => lireRepas(texte).repas;
-// Le repas d'un service d'un message libre : sa phrase d'abord, à défaut le reste du message s'il ne parle que d'une sorte de radeau. Une
-// négation non comprise n'importe où dans le message (la coupe en services peut la séparer de son repas) laisse les deux formules.
+// Le repas d'un service d'un message libre. Un message qui ne parle que d'une sorte de radeau se lit en entier : la coupe en services
+// retire les virgules, qui séparent les propositions. Sinon la phrase du service. Une proposition non comprise ailleurs dans le message
+// laisse les deux formules.
 const SORTES = [/\b(?:fishing|peche)\b/, /\b(?:sunset|coucher)\b/, /\b(?:sunrise|lever)\b/];
 export function repasLibre(phrase, message = "") {
-  if (lireRepas(message || phrase).ouvert) return "";
-  const dit = repasDemande(phrase);
-  if (dit) return dit;
-  const t = sansAcc(message);
-  return SORTES.filter((x) => x.test(t)).length <= 1 ? repasDemande(message) : "";
+  const rien = { repas: "", tete: "" };
+  const tout = lireRepas(message || phrase);
+  const ici = lireRepas(phrase);
+  const seule = SORTES.filter((x) => x.test(sansAcc(message))).length <= 1;
+  const lu = seule && (tout.repas || tout.tete) ? tout : ici.repas || ici.tete || ici.ouvert ? ici : seule ? tout : rien;
+  if (lu.tete === "sans") return { repas: lu.repas, tete: lu.tete };
+  return tout.ouvert && !tout.tete ? rien : { repas: lu.repas, tete: "" };
 }
 
 // ---- Les âges des enfants d'un message libre ----------------------------------------------------------------------------------
@@ -124,12 +142,14 @@ export function avertirTranche(offre, groupe) {
 // (`construire` ajoute celles qui manquent), l'autre formule retirée, la tranche du groupe en tête (au-delà du maximum, la plus grande),
 // et un avertissement sur tout ce qui n'est pas sûr ; `libre` (message libre) : sur chaque radeau, sans exception. Les autres offres ne
 // bougent pas.
-export function reglerRadeaux(offres, { groupe, repas = "", doutes = [], libre = false, construire }) {
+export function reglerRadeaux(offres, { groupe, repas = "", tete = "", doutes = [], libre = false, construire }) {
   const infos = offres.map((o) => (o.genre === "prestation" ? tarifRadeau(o.source) : null));
   const premier = infos.findIndex(Boolean);
   if (premier < 0) return offres;
   const pages = [...new Set(infos.filter(Boolean).map((t) => t.page))];
   const voulue = (t) => !repas || !t.repas || t.repas === repas;
+  // Un refus explicite passe devant même quand les deux formules restent proposées.
+  const rang = (t) => (tete === "sans" && t.repas ? Number(t.repas !== "sans") : t.rang);
   const bloc = pages.flatMap((page) => {
     const presentes = offres.map((o, i) => ({ o, t: infos[i] })).filter((x) => x.t && x.t.page === page);
     const manquantes = TARIFS_RADEAU.filter((t) => t.page === page && voulue(t) && !presentes.some((x) => x.t === t))
@@ -137,7 +157,7 @@ export function reglerRadeaux(offres, { groupe, repas = "", doutes = [], libre =
       .filter((x) => x.o);
     return [...presentes.filter((x) => voulue(x.t)), ...manquantes]
       // La tranche du groupe d'abord, dans chaque formule ; au-delà du maximum, la plus grande de chaque formule : les deux restent en vue.
-      .map((x) => ({ ...x, cle: groupe > MAXIMUM.get(page) ? [1, -x.t.min, x.t.rang] : groupe >= x.t.min && groupe <= x.t.max ? [0, x.t.rang, 0] : [1, x.t.rang, x.t.min] }))
+      .map((x) => ({ ...x, cle: groupe > MAXIMUM.get(page) ? [1, -x.t.min, rang(x.t)] : groupe >= x.t.min && groupe <= x.t.max ? [0, rang(x.t), 0] : [1, rang(x.t), x.t.min] }))
       .sort((a, b) => a.cle[0] - b.cle[0] || a.cle[1] - b.cle[1] || a.cle[2] - b.cle[2])
       .map(({ o, t }) => avertie(o, [hors(groupe, t), ...(libre ? ["radeau_libre"] : [!repas && t.repas ? "radeau_repas" : "", ...doutes])]));
   });
