@@ -416,8 +416,9 @@ export function sectionAPayerDossier(d) {
                 { class: "pp-gestes" },
                 boutonPayer(l, { apres: rafraichir, nom: `${nomPartenaire(l.partenaire_id)}, ${r.libelle}` }),
                 // Ce qui est rapproché en banque ne s'annule pas ici : un lien y mène, pour rouvrir le rapprochement d'abord.
-                l.annulable > 0 ? h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement à {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => annulerPaiementPartenaire(l, { apres: rafraichir }) }, tr("Annuler le paiement")) : null,
-                l.rapproche > 0 ? lienBanque(l.paye_le) : null
+                // Tant qu'une sortie attend la réponse, la base refuse d'annuler : le lien vers la Banque seulement.
+                l.annulable > 0 && !l.question && !l.perime ? h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement à {partenaire}, {libelle}", { partenaire: nomPartenaire(l.partenaire_id), libelle: r.libelle }), onclick: () => annulerPaiementPartenaire(l, { apres: rafraichir }) }, tr("Annuler le paiement")) : null,
+                l.rapproche > 0 || l.question ? lienBanque(l.question ? l.sortieQuestionLe : l.paye_le) : null
               )
             : null
         );

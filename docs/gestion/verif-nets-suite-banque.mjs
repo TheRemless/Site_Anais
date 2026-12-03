@@ -224,6 +224,7 @@ ok(!fautes.length, `la question revient sur ${reposees} services (appariement pa
 // ---- Après la 255 -----------------------------------------------------------------------------------------------------------------------------------------
 let gestes = 0;
 let annulees = 0;
+let coupees = 0;
 async function unGeste(s) {
   gestes++;
   const valides = [...s.sorties].filter(([, x]) => x.valide);
@@ -255,6 +256,18 @@ async function unGeste(s) {
     annulees++;
     const cle = (n) => JSON.stringify([n.net_paye || 0, vers(n).map((v) => [v.date, Number(v.montant), v.moyen || null]), liensDe(n).map((l) => l.rapprochement)]);
     if (cle(a) !== cle(b)) faute(s, `valider, répondre puis rouvrir ne rend pas l'état d'avant : ${cle(a)} devenu ${cle(b)}`);
+  } else if (choix < 0.975) {
+    // Une sortie que le net prévu coupe, « Oui », puis le net prévu remonte : la part tue reparaît (R465-04), le reste proposé la compte.
+    const a = await ligne(s);
+    if (!a.net_paye || a.net_paye > 1200) return;
+    await personne("update reservations_nets set net_prevu = $2 where id = $1", [s.net, c2(a.net_paye + 50)]);
+    const id = await sortie(s, 700);
+    const att = (await q("select rapprochement from nets_sorties_libres($1) where rapprochement = $2", [s.net, id])).length;
+    if (att) await repondre(s, true, id);
+    await regarder(s, "sortie coupée par le net prévu");
+    await personne("update reservations_nets set net_prevu = $2 where id = $1", [s.net, c2(a.net_paye + 1000)]);
+    s.journal.push("prévu relevé");
+    coupees += att;
   } else await prevoir(s);
   const n = await regarder(s, "après le geste");
   // Ce que l'écran propose, la base l'accepte ; ce qu'il ne propose pas, il a une raison.
@@ -309,7 +322,7 @@ for (const passage of [1, 2]) {
   await jouer255(`rejeu ${passage}`, rouvertes);
   ok(!fautes.length, `retour puis rejeu ${passage}, avec des gestes entre les deux : aucun net payé ne bouge, sauf les sorties rouvertes pendant le retour`);
   await tournee(3);
-  ok(!fautes.length, `et les gestes suivants tiennent la propriété (${gestes} en tout, ${annulees} « valider, répondre, rouvrir » revenus à l'état d'avant)`);
+  ok(!fautes.length, `et les gestes suivants tiennent la propriété (${gestes} en tout, ${annulees} « valider, répondre, rouvrir » revenus à l'état d'avant, ${coupees} sorties coupées par le net prévu puis relevé)`);
 }
 if (fautes.length) { console.log(`\n${fautes.length} faute(s), graine ${GRAINE}. Les premières :`); for (const f of fautes.slice(0, Number(process.env.MONTRE || 12))) console.log("   ", f.slice(0, 700)); }
 console.log(echecs ? `\n${echecs} échec(s).` : "\nTout est bon.");

@@ -465,7 +465,7 @@ test("un versement rapproché en banque ne s'annule pas à la main : il n'est ni
   const faits = paiementsFaits([r], () => n);
   assert.deepEqual(faits.map((p) => [p.montant, p.rapproche]), [[350, true], [250, false]]);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(vue, /l\.annulable > 0 \? h\("button"/);
+  assert.match(vue, /l\.annulable > 0 && !l\.question && !l\.perime \? h\("button"/);
   assert.match(vue, /if \(id === MOYEN_SORTIE_BANQUE\) return tr\("Banque"\);/);
   assert.match(lire("src/gestion/js/views/du.mjs"), /p\.rapproche \? h\("span", \{ class: "carte-actions" \}, lienBanque\(p\.date\)\)/);
 });
@@ -870,7 +870,7 @@ test("lot B de la PR 404 : la 236 ne porte rien du suivi de la Banque, la 255 le
   const sansLignes = (t, lignes) => t.split("\n").filter((x) => !lignes.some((re) => re.test(x))).join("\n");
   assert.equal(sansLignes(corps(m255, "nets_payer"), [/Une sortie validée dans Banque attend sur ce service/, /if exists \(select 1 from nets_sorties_a_trancher/, /Une sortie en banque attend sur ce service/, /^    end if;$/, /code des versements que la Banque écrit/, /Moyen de paiement inconnu/]), sansLignes(corps(m236, "nets_payer"), [/^    end if;$/, /Moyen de paiement inconnu/]), "nets_payer de la 255 est celle de la 236, le refus en plus");
   // paye_liens ne s'écrit que par les fonctions de la 255 : chaque écriture ouvre puis referme le passage.
-  assert.match(m255, /create trigger garde_liens before update of paye_liens on reservations_nets/);
+  assert.match(m255, /create trigger garde_liens before insert or update of paye_liens on reservations_nets/);
   assert.equal((m255.match(/set_config\('gestion\.nets_liens', '1', true\)/g) || []).length, 3, "noter, retirer et trancher ouvrent le passage");
   assert.equal((m255.match(/set_config\('gestion\.nets_liens', '', true\)/g) || []).length, 3, "et le referment");
   assert.match(r255, /drop trigger if exists garde_liens on reservations_nets;/);

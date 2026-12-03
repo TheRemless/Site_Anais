@@ -581,6 +581,72 @@ ok(refuse(r, "dont vous ne voyez pas les prix nets") && (await net(D1)).net_paye
 r = await essaie(banquierNets, "select banque_rouvrir($1)", [mvD1]);
 ok(r.ok && (await net(D1)).net_paye === null, `avec la lecture des prix nets : la sortie se rouvre, le versement part (${r.err || "ok"})`);
 
+// ---- Comme en production (relecture B, R465-B03 et B10) : le compte bancaire est chez une entreprise, les services chez une autre, par les vraies
+// fonctions de la Banque -----------------------------------------------------------------------------------------------------------------------------
+const AUTRE = (await un("select id from entites where organisation_id = $1 and slug <> 'secret' and id <> $2 order by ordre limit 1", [Z, SECRET])).id;
+await db.query("update reglages set valeur = valeur || jsonb_build_object('devise', 'THB') where entite_id in ($1, $2)", [AUTRE, SECRET]);
+const CPT2 = (await un("insert into banque_comptes (organisation_id, entite_id, numero, devise) values ($1, $2, '7770001112', 'THB') returning id", [Z, AUTRE])).id;
+const IMP2 = (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin) values ($1, $2, $3, '2026-11', 'pdf', repeat('d', 64), 9000, 0) returning id", [Z, AUTRE, CPT2])).id;
+const lesDeux = await compte("lesdeux@essai.local", Z);
+await membre(lesDeux, AUTRE, await role(AUTRE, "Banque", ["banque.voir", "banque.rapprocher", "dossiers.lire"]));
+await membre(lesDeux, SECRET, await role(SECRET, "Nets", ["dossiers.lire", "dossiers.ecrire", "partenaires.lire", "partenaires.nets"]));
+const compteSeul = await compte("compteseul@essai.local", Z);
+await membre(compteSeul, AUTRE, (await un("select id from roles where entite_id = $1 and nom = 'Banque'", [AUTRE])).id);
+const mvt2 = async (montant, rang, jour = 2) => (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, $5, current_date - $6::int, $7, 0, $8) returning id", [IMP2, CPT2, Z, AUTRE, rang, jour, -montant, `reel-${rang}`])).id;
+const classer = (qui, m, parts) => essaie(qui, "select banque_classer($1, $2)", [m, parts]);
+const E1 = await service("Compte ailleurs essai", 1400);
+const E2 = await service("Compte ailleurs second essai", 700);
+const mE1 = await mvt2(1400, 1);
+r = await classer(compteSeul, mE1, [{ cible: "net", cible_id: await netId(E1), montant: 1400 }]);
+ok(!r.ok && (await net(E1)).net_paye === null, `droit Banque sur l'entreprise du compte seule : valider vers un service de l'autre est refusé (${r.err || "passé"})`);
+r = await classer(lesDeux, mE1, [{ cible: "net", cible_id: await netId(E1), montant: 1400 }]);
+ok(r.ok && (await net(E1)).net_paye === 1400, `droits des deux côtés : la sortie note 1 400 sur le service de l'autre entreprise (${r.err || "ok"})`);
+// Un virement pour deux services, l'un noté en partie à la main.
+await payer(editeur, [{ reservation_id: E2, montant: 100 }], await lot(), { date: "current_date - 9" });
+const E3 = await service("Virement groupé essai", 300);
+const mE2 = await mvt2(900, 2);
+r = await classer(lesDeux, mE2, [{ cible: "net", cible_id: await netId(E2), montant: 600 }, { cible: "net", cible_id: await netId(E3), montant: 300 }]);
+ok(r.ok && (await net(E3)).net_paye === 300 && (await net(E2)).net_paye === 100 && (await attend(E2)).join() === "600", `un virement pour deux services : 300 notés sur l'un, la question se pose sur l'autre (${r.err || "ok"})`);
+r = await essaie(compteSeul, "select banque_rouvrir($1)", [mE1]);
+ok(refuse(r, "dont vous ne voyez pas les prix nets") && (await net(E1)).net_paye === 1400 && (await un("select statut s from banque_mouvements where id = $1", [mE1])).s !== "a_expliquer", "rouvrir sans voir les nets du service : refusé en entier, rien ne change (avant : 1 400 effacés)");
+r = await essaie(compteSeul, "select banque_import_annuler($1)", [IMP2]);
+ok(!r.ok && (await net(E1)).net_paye === 1400 && (await net(E3)).net_paye === 300, `annuler le relevé entier : refusé en entier (${(r.err || "passé").slice(0, 80)})`);
+r = await essaie(lesDeux, "select banque_rouvrir($1)", [mE2]);
+ok(r.ok && (await net(E3)).net_paye === null && (await net(E2)).net_paye === 100 && (await attend(E2)).length === 0, `avec la lecture des nets : le virement groupé se rouvre, chaque service revient à ce qui est noté à la main (${r.err || "ok"})`);
+
+// ---- Relecture B, cas d'avant la 255 et appels directs -------------------------------------------------------------------------------------------
+const B01 = await service("B01 oui sur une grosse sortie essai", 1400);
+await payer(editeur, [{ reservation_id: B01, montant: 400 }], await lot(), { date: "current_date - 9" });
+const B02 = await service("B02 non avant la 255 essai", 1000);
+await payer(editeur, [{ reservation_id: B02, montant: 250 }], await lot(), { date: "current_date - 9" });
+const B04 = await service("B04 total de deux sorties essai", 1000);
+const rB02 = await sansSuivi(async () => {
+  await valider(await proposer(await netId(B01), 1000, 130));
+  const x = await proposer(await netId(B02), 350, 131); await valider(x);
+  await valider(await proposer(await netId(B04), 200, 132)); await valider(await proposer(await netId(B04), 300, 133));
+  return x;
+});
+await gesteAvant(B01, 600, 2); await gesteAvant(B02, 350, 2); await gesteAvant(B04, 500, 2);
+await db.exec(lire(NOTRE));
+ok((await net(B01)).net_paye === 1000 && (await attend(B01)).length === 0, "B01 : 400 notés, 1 000 sortis, « Oui, noter les 600 » avant la 255 : 1 000, rien n'est redemandé (avant : 1 400 au second « oui »)");
+await rouvrir(rB02);
+ok((await net(B02)).net_paye === 250, "B02 : « Non, en plus » avant la 255, sortie rouverte ensuite : 250 (avant : 600)");
+await valider(await proposer(await netId(B04), 100, 134, "current_date - 20"));
+ok((await net(B04)).net_paye === 600 && (await attend(B04)).length === 0, "B04 : 500 notés d'un geste pour 200 et 300, puis une sortie de 100 plus ancienne : 600 pour 600 sortis (avant : 800)");
+const B05 = await service("B05 insertion directe essai", 900);
+const copie = (await un("select to_jsonb(n) - 'id' j from reservations_nets n where reservation_id = $1", [B05])).j;
+await db.query("delete from reservations_nets where reservation_id = $1", [B05]);
+r = await essaie(editeur, "insert into reservations_nets (entite_id, reservation_id, net_prevu, net_paye, paye_le, paye_liens) values ($1, $2, 900, 300, current_date - 3, $3::jsonb)", [copie.entite_id, B05, JSON.stringify([{ rapprochement: "faux", montant: 300, mode: "relie" }])]);
+ok(refuse(r, "ne se modifient pas à la main"), "B05 : insérer une ligne avec un faux lien est refusé");
+const B06 = await service("B06 annuler le versement de la banque essai", 1000);
+const rB06 = await proposer(await netId(B06), 350, 135);
+await valider(rB06);
+await payer(editeur, [{ reservation_id: B06, montant: 350 }], await lot(), { date: "current_date - 1" });
+await annulerVu(editeur, [{ reservation_id: B06, vu: 700, lots: [rB06] }]);
+ok((await net(B06)).net_paye === 700 && (await fiche(B06)).liens.join() === "350:ajoute", "B06 : annuler par appel direct le versement que la banque a écrit ne le retire pas, la sortie est toujours là");
+r = await essaie(editeur, "update reservations_nets set paye_versements = null where reservation_id = $1", [B06]);
+ok(!r.ok && (await net(B06)).paye_versements.length === 2, "B07 : vider les versements sans toucher au net payé est refusé");
+
 // ---- Fiduciaire : aucune facture tant qu'une sortie attend sa réponse (motif « sortie_banque_attend ») ---------------------------------------
 const cible = async (resa) => un("select pret, manque from fiduciaire_cible($1)", [resa]);
 // Le motif compte seul quand rien d'autre ne retient la facture : le net est soldé (la banque a noté 1 000 sur 1 000) et une autre sortie,

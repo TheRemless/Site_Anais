@@ -71,7 +71,9 @@ alter table reservations_nets add constraint reservations_nets_paye_liens_check 
 -- procédé que gestion.agent_verrou, migration 133). Une écriture sans session (restauration d'une sauvegarde, migration) passe.
 create or replace function nets_garde_liens() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
-  if new.paye_liens is not distinct from old.paye_liens then return new; end if;
+  -- Une insertion aussi (relecture R465-B05) : un faux lien ferait noter d'office une sortie sans poser la question.
+  if tg_op = 'INSERT' and new.paye_liens is null then return new; end if;
+  if tg_op = 'UPDATE' and new.paye_liens is not distinct from old.paye_liens then return new; end if;
   if auth.uid() is null or current_setting('gestion.nets_liens', true) = '1' then return new; end if;
   raise exception 'Les sorties de banque rattachées à un paiement ne se modifient pas à la main : répondez dans le dossier, ou rouvrez le mouvement dans Banque' using errcode = '22023';
 end
@@ -79,7 +81,7 @@ $$;
 revoke all on function nets_garde_liens() from public, anon, authenticated;
 
 drop trigger if exists garde_liens on reservations_nets;
-create trigger garde_liens before update of paye_liens on reservations_nets for each row execute function nets_garde_liens();
+create trigger garde_liens before insert or update of paye_liens on reservations_nets for each row execute function nets_garde_liens();
 
 -- ---- Le calcul unique -----------------------------------------------------------------------------------------------------------------
 -- Un lien garde la RÉPONSE, jamais un montant dérivé : { rapprochement, mouvement, montant, date, mode, sur }.

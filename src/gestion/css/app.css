@@ -1571,6 +1571,7 @@ details > summary { padding-block: 12px; margin: 0; }
 /* Lien de dossier dans une ligne de texte (tâches, accueil) : zone de toucher agrandie sans changer la ligne (audit mobile n° 13). Placée
    après les règles du lien, sinon elles l'écrasaient (relecture de la PR 363). */
 @media (pointer: coarse) { .titre-lien, .tache-texte .titre-lien { padding-block: 12px; margin-block: -12px; } }
+.a-payer-partenaires, #services { scroll-margin-top: calc(var(--haut-barre) + 8px); }
 .repli { scroll-margin-top: calc(var(--haut-barre) + 8px); }
 
 /* Résumé en tête de fiche : une carte sur téléphone, deux colonnes sur ordinateur */
