@@ -1,6 +1,6 @@
 -- Gestion : migration 255 (02.12.2026), la Banque note le paiement du partenaire.
--- À exécuter une seule fois, AVANT de publier la version de l'outil qui l'utilise, et APRÈS les migrations 217 (Banque) et 236 (paiements
--- aux partenaires) : contrôlé en tête, sans elles la migration s'arrête sans rien laisser. Idempotente.
+-- À exécuter une seule fois, AVANT de publier la version de l'outil qui l'utilise, et APRÈS les migrations 217 (Banque), 236 (paiements
+-- aux partenaires) et 222 (fiduciaire) : contrôlé en tête, sans l'une d'elles la migration s'arrête sans rien laisser. Idempotente.
 -- Retour en arrière : retour-255-nets-suivi-banque.sql, à jouer AVANT retour-236 (règle des retours, exploitation.md).
 -- Seule écriture de données : la reprise du point 5 (sorties déjà validées dans Banque). Elle n'ajoute un versement qu'à un net où RIEN
 -- n'est noté à la main : un net déjà noté ne change jamais de montant (quatrième relecture de la PR 404, R404-21), sauf si la
@@ -38,12 +38,8 @@
 --      compter une sortie deux fois.
 --   5. Reprise : les versements « @banque » écrits par l'écran avant cette migration sont rattachés à leur sortie quand l'appariement est sûr,
 --      puis les sorties déjà validées passent par la même règle (2). Détail au point « Reprise » plus bas.
---   6. Fiduciaire, deux règles INSÉRÉES dans `fiduciaire_cible` EN PLACE, jamais réécrite depuis la migration 36 (R404-23) : une autre
---      migration qui a changé la même fonction garde sa règle.
---        * « prestataire_partiel » : un net payé en partie ne compte plus comme payé. Sans cela un versement partiel, noté à la main ou
---          par la Banque, faisait facturer une marge trop grande (net de 1 400 payé 700 : 700 de marge en trop) ;
---        * « sortie_banque_attend » : aucune facture tant qu'une sortie validée attend sa réponse sur ce net. Le net payé peut encore
---          changer (« autre paiement »), la marge facturée serait fausse.
+--   6. Fiduciaire, une règle INSÉRÉE dans `fiduciaire_cible` EN PLACE, celle de la 222 (R404-23) : « sortie_banque_attend », aucune facture tant
+--      qu'une sortie validée attend sa réponse sur ce net. Le net payé peut encore changer (« autre paiement »), la marge facturée serait fausse.
 -- Mêmes droits que les nets : lecture avec « partenaires.nets » et « dossiers.lire », réponse avec les droits d'écriture de nets_payer
 -- (`security invoker`). Les fonctions du déclencheur sont internes, fermées aux connectés. Même journal (migration 37, toutes les colonnes).
 
@@ -58,6 +54,10 @@ begin
   if to_regprocedure('public.nets_versements(reservations_nets)') is null or to_regprocedure('public.nets_payer(jsonb, uuid, date, text, text)') is null
      or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'reservations_nets' and column_name = 'paye_versements') then
     raise exception 'migration 255 : jouer d''abord la migration 236 (paiements aux partenaires)';
+  end if;
+  -- La 222 réécrit fiduciaire_cible en entier et refuse de passer après la 255 : sans ce contrôle, un ordre inversé la bloquerait.
+  if position('''prestataire_partiel''' in pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure)) = 0 then
+    raise exception 'migration 255 : jouer d''abord la migration 222 (fiduciaire, net payé en partie)';
   end if;
 end $$;
 
@@ -673,34 +673,21 @@ begin
 end $$;
 alter table reservations_nets enable trigger garde_rapprochement;
 
--- ---- Fiduciaire : payé en partie n'est pas « payé », et rien ne se facture tant qu'une sortie attend ------------------------------------
--- R404-23 : les deux règles sont insérées dans la fonction EN PLACE, au lieu de la réécrire depuis la migration 36. Une migration jouée avant
--- celle-ci qui a changé la même fonction (la 222, PR 446) garde donc ses règles. Elles s'insèrent chacune de leur côté : si « payé en
--- partie » y est déjà, posée par une autre, seule « une sortie attend » s'ajoute. Une migration jouée APRÈS qui réécrit la fonction en entier
--- doit les reprendre : verif-nets-suivi-banque-255 et tests/gestion-paiements-partenaire.test.js le contrôlent. Mêmes droits. Rejouable.
+-- ---- Fiduciaire : rien ne se facture tant qu'une sortie attend ------------------------------------------------------------------------------
+-- R404-23 : la règle est insérée dans la fonction EN PLACE, celle de la 222 (« payé en partie » n'est pas payé), au lieu de la réécrire. Une
+-- migration jouée APRÈS qui réécrit la fonction en entier doit la reprendre : verif-nets-suivi-banque-255 et
+-- tests/gestion-paiements-partenaire.test.js le contrôlent. Mêmes droits. Rejouable.
 do $$
 declare
   v_def text := pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure);
-  v_avant constant text := $l$    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye'); end if;$l$;
-  v_partiel constant text := $l$    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye');
-    elsif n.net_prevu is not null and n.net_paye < n.net_prevu then manque := array_append(manque, 'prestataire_partiel'); -- migration 255
-    end if;$l$;
   v_pret constant text := $l$    if cardinality(manque) = 0 then$l$;
   v_attend constant text := $l$    if nets_sortie_attend(n.id) then manque := array_append(manque, 'sortie_banque_attend'); end if; -- migration 255$l$;
 begin
-  if position('''prestataire_partiel''' in v_def) = 0 then
-    if position(v_avant in v_def) = 0 then
-      raise exception 'migration 255 : fiduciaire_cible ne contient plus la ligne « prestataire_non_paye » attendue, les règles « payé en partie » et « sortie en attente » sont à insérer à la main';
-    end if;
-    v_def := replace(v_def, v_avant, v_partiel);
+  if position('''sortie_banque_attend''' in v_def) > 0 then return; end if;
+  if (length(v_def) - length(replace(v_def, v_pret, ''))) <> length(v_pret) then
+    raise exception 'migration 255 : fiduciaire_cible ne contient plus une seule ligne « cardinality(manque) = 0 », la règle « sortie en attente » est à insérer à la main';
   end if;
-  if position('''sortie_banque_attend''' in v_def) = 0 then
-    if (length(v_def) - length(replace(v_def, v_pret, ''))) <> length(v_pret) then
-      raise exception 'migration 255 : fiduciaire_cible ne contient plus une seule ligne « cardinality(manque) = 0 », la règle « sortie en attente » est à insérer à la main';
-    end if;
-    v_def := replace(v_def, v_pret, v_attend || chr(10) || v_pret);
-  end if;
-  execute v_def;
+  execute replace(v_def, v_pret, v_attend || chr(10) || v_pret);
 end $$;
 
 commit;

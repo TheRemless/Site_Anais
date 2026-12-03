@@ -181,7 +181,9 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   const a = new PGlite();
   await a.exec(harnais);
   await a.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-  for (const f of migrations.filter((n) => n !== M222)) await a.exec(lire(f));
+  // Ordre de la production : 236, 222, 255.
+  const M255 = "migration-255-nets-suivi-banque.sql";
+  for (const f of migrations.filter((n) => n !== M222 && n !== M255)) await a.exec(lire(f));
   const q = async (sql, p = []) => (await a.query(sql, p)).rows[0];
   const e = (await q("select id from entites where slug = 'secret' and organisation_id = $1", [ZWALD])).id;
   await a.query("insert into reglages (entite_id, valeur) values ($1, $2) on conflict (entite_id) do update set valeur = excluded.valeur", [e, JSON.stringify({ fonctionnement: "excursions", devise: "EUR", emetteur: { nom: "Example Agency" }, fiduciaire: { disponible: true, actif: true, releves: true } })]);
@@ -203,11 +205,12 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   const id = v.ok ? v.rows[0].id : null;
   await commeRoot("select noter_telechargement_releve_fiduciaire($1)", [id]);
   await a.exec(lire(M222));
+  await a.exec(lire(M255));
   // La comparaison d'envoyer_releves_fiduciaire, lue directement (fonction interne : jouée par le propriétaire, au nom de la personne).
   await a.exec(`select set_config('request.jwt.claim.sub', '${root}', false)`);
   const memes = (await q("select (contenu -> 'lignes') = fiduciaire_releve_partenaire(entite_id, partenaire_cle, mois) m from fiduciaire_releves where id = $1", [id])).m;
   await a.exec("select set_config('request.jwt.claim.sub', '', false)");
-  ok(v.ok && memes === true, "après la 222, les lignes du jour sont exactement celles de la version téléchargée");
+  ok(v.ok && memes === true, "après la 222 et la 255, les lignes du jour sont exactement celles de la version téléchargée");
   ok((await prep()).rows?.[0].id === id, "préparer à nouveau ne fait pas de version 2");
   const envoi = await commeRoot("select envoyer_releves_fiduciaire($1::uuid[], '2026-11-30') n", [[id]]);
   ok(envoi.ok && envoi.rows[0].n === 1, `et son envoi se note ${envoi.err || ""}`);

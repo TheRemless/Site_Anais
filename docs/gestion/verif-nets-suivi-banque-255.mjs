@@ -6,7 +6,7 @@
 //   * tant qu'une sortie attend : nets_payer refuse, et le Fiduciaire n'autorise aucune facture (motif « sortie_banque_attend ») ;
 //   * la date du paiement est celle du versement le plus récent ; sans net prévu rien n'est noté ; une autre organisation ne note rien ;
 //   * fiduciaire_cible : les règles sont insérées en place, le retour ne retire qu'elles, une réécriture sans elles est vue ;
-//   * ordre : la 255 s'arrête sans la 217 ou sans la 236 et ne laisse rien ; son retour rend la base d'avant elle à l'identique.
+//   * ordre : la 255 s'arrête sans la 217, la 222 ou la 236 et ne laisse rien ; son retour rend la base d'avant elle à l'identique.
 // PGlite n'a qu'une connexion : la concurrence (deux validations, réponse et réouverture en même temps) se prouve sur un vrai Postgres,
 // voir la PR.
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
@@ -49,8 +49,7 @@ const { avant: AVANT, apres: APRES } = autour(migrations, NOTRE);
 for (const f of AVANT) await db.exec(lire(f));
 // La 255 à sa place : jouée, rejouée, retirée (la base redevient celle d'avant elle, à l'identique), puis rejouée. Ensuite les suivantes.
 const fiduciaireAvant = (await db.query("select pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure) d")).rows[0].d;
-// La 222 (PR 446) pose elle-même « payé en partie » : la 255 ne l'ajoute, et son retour ne le retire, que si elle l'a posé.
-const PARTIEL_AVANT = /'prestataire_partiel'/.test(fiduciaireAvant);
+ok(/'prestataire_partiel'/.test(fiduciaireAvant), "la 222 est déjà jouée : « payé en partie » est sa règle");
 const photo = async () => JSON.stringify(Object.entries(await empreinte(db)).sort());
 const avant255 = await photo();
 await db.exec(lire(NOTRE)); await db.exec(lire(NOTRE));
@@ -718,8 +717,8 @@ await db.exec("rollback;");
 ok(sans236 === null, `la 236 retirée sans le retour de la 255 (ordre des retours non tenu) : valider, rouvrir et supprimer dans Banque passent, le suivi se tait (${sans236 || "ok"})`);
 await db.query("delete from banque_rapprochements where id = $1", [rH]);
 
-// ---- Ordre : la 255 s'arrête sans la 217 ou sans la 236, et ne laisse rien -----------------------------------------------------------------
-for (const [manque, motif, quoi] of [[M236, /jouer d'abord la migration 236/, "236"], [M217, /jouer d'abord les migrations de la Banque, jusqu'à la 217/, "217"]]) {
+// ---- Ordre : la 255 s'arrête sans la 217, la 222 ou la 236, et ne laisse rien -----------------------------------------------------------------
+for (const [manque, motif, quoi] of [[M236, /jouer d'abord la migration 236/, "236"], [M217, /jouer d'abord les migrations de la Banque, jusqu'à la 217/, "217"], ["migration-222-fiduciaire-commission-partielle.sql", /jouer d'abord la migration 222/, "222"]]) {
   const vierge = new PGlite();
   await vierge.exec(harnais);
   await vierge.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
@@ -734,31 +733,22 @@ for (const [manque, motif, quoi] of [[M236, /jouer d'abord la migration 236/, "2
 // ---- Retour sur la base d'aujourd'hui, avec des versements notés par la Banque ; fiduciaire_cible changée par une autre migration --------------
 const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s from reservations_nets");
 const enAttenteAvant = (await attend(Q4)).join();
-horsEtatFinal("retour arrière et rejeu de la migration 255 sur la base d'aujourd'hui, fiduciaire_cible changée par une autre migration", 5);
+horsEtatFinal("retour arrière et rejeu de la migration 255 sur la base d'aujourd'hui, fiduciaire_cible changée par une autre migration", 4);
 await db.exec(lire(RETOUR)); await db.exec(lire(RETOUR));
 const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_libre', 'nets_sorties_libres', 'nets_sorties_a_trancher', 'nets_trancher_sorties', 'nets_noter_rapprochement', 'nets_retirer_rapprochement', 'nets_suivre_rapprochement', 'nets_sortie_attend', 'nets_garde_liens', 'nets_calcul', 'nets_liens', 'nets_recalculer', 'nets_libre_service')) f, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f236, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name = 'paye_liens') c, (select count(*)::int from pg_trigger where tgname in ('suivre_net', 'garde_liens', 'zz_recalculer_liens')) t from reservations_nets");
 ok(apresRetour.n === avant.n && apresRetour.s === avant.s && apresRetour.f === 0 && apresRetour.c === 0 && apresRetour.t === 0 && apresRetour.f236 === 5, "retour rejoué deux fois : fonctions, déclencheur et colonne de la 255 retirés, celles de la 236 en place, aucun net payé ne bouge (les versements notés par la Banque restent)");
-ok(/'prestataire_partiel'/.test(await corpsCible()) === PARTIEL_AVANT && !/sortie_banque_attend|nets_sortie_attend/.test(await corpsCible()), "après le retour : fiduciaire_cible n'a plus aucune des règles de la 255");
+ok(/'prestataire_partiel'/.test(await corpsCible()) && !/sortie_banque_attend|nets_sortie_attend/.test(await corpsCible()), "après le retour : fiduciaire_cible n'a plus la règle de la 255 et garde celle de la 222");
 ok((await payer(editeur, [{ reservation_id: Q4, montant: 1 }], await lot())).ok, "après le retour : nets_payer de la 236 paie de nouveau sans le refus « une sortie attend » (400 notés, une sortie de 420 validée)");
 const sommeRetour = (await un("select coalesce(sum(net_paye), 0)::float8 s from reservations_nets")).s;
 // R404-23 : une autre migration a changé fiduciaire_cible entre-temps (la 222 y date la commission partielle). Simulée ici par une ligne
-// de plus dans la fonction : la 255 insère ses règles sans effacer cette ligne, et son retour ne retire que ses règles.
+// de plus dans la fonction : la 255 insère sa règle sans effacer cette ligne, et son retour ne retire qu'elle.
 const marquer = (sens) => db.exec(`do $m$ declare d text := pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure); begin execute replace(d, ${sens ? "'  remise := 0;', '  remise := 0; -- règle d''une autre migration (essai)'" : "'  remise := 0; -- règle d''une autre migration (essai)', '  remise := 0;'"}); end $m$;`);
 await marquer(true);
 await db.exec(lire(NOTRE));
-ok(/autre migration \(essai\)/.test(await corpsCible()) && /prestataire_partiel/.test(await corpsCible()) && /sortie_banque_attend/.test(await corpsCible()), "fonction déjà changée par une autre migration : la 255 y insère ses deux règles et garde l'autre (avant : effacée)");
+ok(/autre migration \(essai\)/.test(await corpsCible()) && /prestataire_partiel/.test(await corpsCible()) && /sortie_banque_attend/.test(await corpsCible()), "fonction déjà changée par une autre migration : la 255 y insère sa règle et garde l'autre (avant : effacée)");
 await db.exec(lire(RETOUR));
-ok(/autre migration \(essai\)/.test(await corpsCible()) && /'prestataire_partiel'/.test(await corpsCible()) === PARTIEL_AVANT && !/sortie_banque_attend/.test(await corpsCible()), "retour de la 255 : ses règles partent, celle de l'autre migration reste (avant : la version de la 36 revenait)");
+ok(/autre migration \(essai\)/.test(await corpsCible()) && /'prestataire_partiel'/.test(await corpsCible()) && !/sortie_banque_attend/.test(await corpsCible()), "retour de la 255 : sa règle part, celle de l'autre migration reste (avant : la version de la 36 revenait)");
 await marquer(false);
-// La 222 (PR 446) peut poser elle-même « payé en partie », écrit autrement : la 255 ne la double pas, ajoute « une sortie attend », et son
-// retour laisse la règle de l'autre.
-const partielAutre = (sens) => db.exec(`do $m$ declare d text := pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure); a text := '    if cardinality(manque) = 0 then'; b text := '    if n.net_paye < n.net_prevu then manque := array_append(manque, ''prestataire_partiel''); end if; -- autre (essai)' || chr(10); begin execute ${sens ? "replace(d, a, b || a)" : "replace(d, b, '')"}; end $m$;`);
-if (!PARTIEL_AVANT) await partielAutre(true);
-await db.exec(lire(NOTRE));
-const avecAutre = await corpsCible();
-await db.exec(lire(RETOUR));
-ok(avecAutre.split("'prestataire_partiel'").length === 2 && /'sortie_banque_attend'/.test(avecAutre) && /'prestataire_partiel'/.test(await corpsCible()) && !/sortie_banque_attend/.test(await corpsCible()), "« payé en partie » déjà posé par une autre migration : pas doublé, « une sortie attend » s'ajoute, le retour laisse la règle de l'autre");
-if (!PARTIEL_AVANT) await partielAutre(false);
 await db.exec(lire(NOTRE)); await db.exec(lire(NOTRE));
 // Rejouée après son retour, la reprise retrouve les versements que la Banque avait notés : même montant, même date, ils sont reliés.
 const apresRejeu = await un("select coalesce(sum(net_paye), 0)::float8 s from reservations_nets");

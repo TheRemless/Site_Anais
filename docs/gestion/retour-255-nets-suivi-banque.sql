@@ -1,21 +1,17 @@
 -- Gestion : retour de la migration 255. À lancer seulement après être revenu à la version de l'outil d'avant, et AVANT retour-236.
 -- Les versements que la Banque a notés RESTENT dans les nets payés (montant, date, moyen « banque ») : seuls les liens vers les sorties
 -- (`paye_liens`) sont perdus, donc ces versements redeviennent des versements ordinaires, que la garde de la 236 protège par leur montant.
--- Remet nets_payer de la migration 236, mot pour mot, et retire de fiduciaire_cible les deux règles de la 255
--- et rien d'autre (R404-23).
+-- Remet nets_payer de la migration 236, mot pour mot, et retire de fiduciaire_cible la règle « une sortie attend »
+-- et rien d'autre (R404-23) : celle de la 222 reste. Le retour de la 222 se joue après celui-ci.
 begin;
 -- fiduciaire_cible d'abord : elle appelle nets_sortie_attend, retirée plus bas.
 do $$
 declare
   v_def text;
-  v_avant constant text := $l$    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye'); end if;$l$;
-  v_partiel constant text := $l$    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye');
-    elsif n.net_prevu is not null and n.net_paye < n.net_prevu then manque := array_append(manque, 'prestataire_partiel'); -- migration 255
-    end if;$l$;
   v_attend constant text := $l$    if nets_sortie_attend(n.id) then manque := array_append(manque, 'sortie_banque_attend'); end if; -- migration 255$l$;
 begin
   if to_regprocedure('public.fiduciaire_cible(uuid)') is null then return; end if;
-  v_def := replace(replace(pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure), v_partiel, v_avant), v_attend || chr(10), '');
+  v_def := replace(pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure), v_attend || chr(10), '');
   if position('nets_sortie_attend' in v_def) > 0 then
     raise exception 'retour 255 : fiduciaire_cible a été réécrite depuis, la règle « sortie en attente » est à retirer à la main avant ce retour';
   end if;

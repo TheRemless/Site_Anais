@@ -438,8 +438,8 @@ test("Fiduciaire : payé en partie n'est pas payé ; le cas trouvé en productio
   assert.equal(cibleAgence(chezNous, { net_prevu: 1400, net_paye: 1500, paye_le: "2026-11-20" }, client).cible, 500);
   assert.equal(cibleAgence(chezNous, { net_paye: 1400, paye_le: "2026-11-20" }, client).pret, true);
   const sql = lire("docs/gestion/migration-255-nets-suivi-banque.sql");
-  assert.match(sql, /elsif n\.net_prevu is not null and n\.net_paye < n\.net_prevu then manque := array_append\(manque, 'prestataire_partiel'\);/);
-  assert.match(lire("docs/gestion/retour-255-nets-suivi-banque.sql"), /replace\(replace\(pg_get_functiondef\([^\n]+v_partiel, v_avant\), v_attend \|\| chr\(10\), ''\)/, "le retour retire les règles et rien d'autre (R404-23)");
+  assert.match(sql, /jouer d''abord la migration 222/);
+  assert.match(lire("docs/gestion/retour-255-nets-suivi-banque.sql"), /replace\(pg_get_functiondef\([^\n]+, v_attend \|\| chr\(10\), ''\)/, "le retour retire la règle et rien d'autre (R404-23)");
   assert.ok(MANQUE.prestataire_partiel);
 });
 
@@ -876,18 +876,15 @@ test("lot B de la PR 404 : la 236 ne porte rien du suivi de la Banque, la 255 le
   assert.match(r255, /drop trigger if exists garde_liens on reservations_nets;/);
   // fiduciaire_cible : jamais réécrite, insérée en place ; le retour ne fait que l'inverse.
   assert.doesNotMatch(m255, /create (or replace )?function fiduciaire_cible/, "fiduciaire_cible n'est pas réécrite depuis la 36 (R404-23)");
-  assert.match(m255, /v_def := replace\(v_def, v_avant, v_partiel\);/);
-  assert.match(m255, /v_def := replace\(v_def, v_pret, v_attend \|\| chr\(10\) \|\| v_pret\);/);
+  assert.match(m255, /execute replace\(v_def, v_pret, v_attend \|\| chr\(10\) \|\| v_pret\);/);
   // Contrôle demandé par l'orchestration : une migration qui définit fiduciaire_cible en entier. Avant la 255 (la 222 de la PR 446), elle
   // doit garder les lignes où la 255 s'insère, sinon la 255 s'arrête ; après la 255, elle doit porter les deux règles.
-  const ancre = "    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye'); end if;";
-  assert.ok(m255.includes(ancre) && r255.includes(ancre));
   for (const f of fs.readdirSync("docs/gestion").filter((x) => /^migration-\d+-.*\.sql$/.test(x))) {
     const num = parseInt(f.split("-")[1], 10);
     const sql = lire(`docs/gestion/${f}`);
     if (num <= 36 || !/create (or replace )?function fiduciaire_cible\(/.test(sql)) continue;
-    // La 255 ajoute « payé en partie » à la ligne « prestataire_non_paye » s'il manque, et « une sortie attend » avant l'unique test de `manque`.
-    if (num < 255) assert.ok((sql.includes(ancre) || sql.includes("'prestataire_partiel'")) && sql.split("    if cardinality(manque) = 0 then").length === 2, `${f} réécrit fiduciaire_cible : la 255 n'y trouverait plus sa place`);
+    // La 255 exige « payé en partie » (la 222) et ajoute « une sortie attend » avant l'unique test de `manque`.
+    if (num < 255) assert.ok(sql.includes("'prestataire_partiel'") && sql.split("    if cardinality(manque) = 0 then").length === 2, `${f} réécrit fiduciaire_cible : la 255 n'y trouverait plus sa place`);
     else assert.ok(sql.includes("'prestataire_partiel'") && sql.includes("'sortie_banque_attend'"), `${f} réécrit fiduciaire_cible après la 255 : elle doit reprendre « prestataire_partiel » et « sortie_banque_attend »`);
   }
   // Le contrôle de la base (toutes migrations jouées) le vérifie aussi sur la fonction réellement en place.
