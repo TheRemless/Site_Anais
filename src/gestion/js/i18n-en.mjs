@@ -672,6 +672,7 @@ export const EN = {
   "Service dupliqué.": "Service duplicated.",
   "Aucune personne supplémentaire : rien à ajouter. Indiquez combien de personnes dépassent les deux premières.": "No extra person: nothing to add. Enter how many people go beyond the first two.",
   "Prix de la personne supplémentaire à définir dans la base : le prix ne compte que la base.": "Extra person price to set in the database: the price only counts the base.",
+  "Message libre : vérifiez la taille du groupe et le repas.": "Free message: check the group size and the meal.",
   "Ce prix de radeau ne couvre pas la taille du groupe : choisissez la bonne tranche.": "This raft price does not cover the group size: choose the right band.",
   "Avec ou sans repas : le message n'est pas clair pour ce radeau, vérifiez avec le client.": "With or without a meal: the message is not clear for this raft, check with the client.",
   "Âges des enfants à vérifier : sur un radeau, un enfant de moins de 3 ans ne compte pas.": "Check the children's ages: on a raft, a child under 3 does not count.",

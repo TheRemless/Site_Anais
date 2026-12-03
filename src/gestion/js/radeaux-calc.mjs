@@ -1,6 +1,8 @@
 // Radeaux privés (grille du 27.11.2026) : un prix pour tout le radeau selon la taille du groupe, avec ou sans repas. Une seule règle pour
 // tous les chemins qui proposent un prix (message du site, page du carnet, message libre, compte corrigé à la main, carte de l'Assistant) :
-// jamais un prix faux sans avertissement, jamais l'autre formule de repas quand le message la précise.
+// jamais un prix faux sans avertissement. Message libre : la lecture par mots ne peut pas tout comprendre, tout radeau proposé porte donc
+// toujours « vérifiez la taille du groupe et le repas » (seconde relecture de la PR 467), et le repas n'écarte une formule que s'il est
+// dit sans équivoque.
 // Logique pure, testée par tests/gestion-radeaux-matrice.test.js.
 import { PRODUITS_SITE } from "./site-produits.mjs";
 import { cleTexte } from "./carnet-ages.mjs";
@@ -44,29 +46,31 @@ const REFUS = new RegExp(
   "g"
 );
 const VOULU = new RegExp(`\\b(?:with|incl\\w*|avec|plus|and|et)${LIAISONS}\\s+${PLATS}\\b|\\b(?:lunch|dinner|meals?|food|repas|dejeuner|diner) (?:is )?(?:included|compris|inclus)\\b|\\bsea ?food (?:lunch|dinner)\\b`);
-export function repasDemande(texte) {
+// Toute négation qui reste une fois les refus compris retirés laisse la question ouverte (« not with dinner », « pas avec le dîner »,
+// « dinner? no thanks ») : aucune formule n'est écartée.
+const NEGATION = /\b(?:not|no|non|pas|never|jamais|without|sans|cannot|dont|doesnt|didnt|wont|cant|isnt|(?:don|doesn|didn|won|wouldn|can|couldn|isn|aren|wasn|shouldn|haven) t)\b/;
+function lireRepas(texte) {
   const t = ` ${sansAcc(texte).replace(/[-'’]/g, " ")} `;
-  if (AU_CHOIX.test(t)) return "";
   const reste = t.replace(REFUS, " ");
+  if (AU_CHOIX.test(t) || NEGATION.test(reste)) return { repas: "", ouvert: true };
   const sans = reste !== t;
   const avec = VOULU.test(reste);
-  return sans === avec ? "" : sans ? "sans" : "avec";
+  return { repas: sans === avec ? "" : sans ? "sans" : "avec", ouvert: false };
 }
-// Le repas d'un service d'un message libre : sa phrase d'abord. À défaut le reste du message, seulement s'il ne parle que d'une sorte de
-// radeau, et c'est signalé (`doute`) : le repas d'un autre service ne passe jamais en silence.
+export const repasDemande = (texte) => lireRepas(texte).repas;
+// Le repas d'un service d'un message libre : sa phrase d'abord, à défaut le reste du message s'il ne parle que d'une sorte de radeau. Une
+// négation non comprise n'importe où dans le message (la coupe en services peut la séparer de son repas) laisse les deux formules.
 const SORTES = [/\b(?:fishing|peche)\b/, /\b(?:sunset|coucher)\b/, /\b(?:sunrise|lever)\b/];
 export function repasLibre(phrase, message = "") {
+  if (lireRepas(message || phrase).ouvert) return "";
   const dit = repasDemande(phrase);
-  if (dit) return { repas: dit, doute: "" };
+  if (dit) return dit;
   const t = sansAcc(message);
-  const repas = SORTES.filter((x) => x.test(t)).length <= 1 ? repasDemande(message) : "";
-  return { repas, doute: repas ? "radeau_repas" : "" };
+  return SORTES.filter((x) => x.test(t)).length <= 1 ? repasDemande(message) : "";
 }
 
 // ---- Les âges des enfants d'un message libre ----------------------------------------------------------------------------------
 const MOT_ENFANT = /\b(?:child(?:ren)?|kids?|enfants?|son|daughter|boy|girl|toddler|fils|fille|teens?|teenagers?|ados?)\b/;
-// Des adolescents ne sont pas comptés par la lecture du message (« 1 child and 2 teenagers ») : toujours à vérifier.
-const MOT_ADO = /\b(?:teens?|teenagers?|ados?|adolescents?)\b/;
 const LISTE = "\\d{1,2}(?:\\s*(?:,|and|et|&|\\/)\\s*\\d{1,2})*";
 const MOTIFS_AGES = [
   [new RegExp(`\\b(?:aged?|ages)(?:\\s+de)?\\s*:?\\s*(${LISTE})(?!\\d|\\s*(?:months?|mois))`, "g"), 1],
@@ -92,32 +96,20 @@ export function agesLibres(texte) {
   return ages;
 }
 
-// Le groupe d'un radeau pour un message libre. `enfants` : le compte affiché (peut-être corrigé à la main) ; `lus` : celui que le message
-// donne. Un compte corrigé fait foi (les bébés ont leur propre case). Sinon les âges du message disent qui compte ; sans eux, tout enfant
-// compte et c'est dit.
-export function groupeLibre({ adultes = 0, enfants = 0, bebes = 0, lus = 0, texte = "" }) {
-  const doutes = [];
-  const t = sansAcc(texte);
-  let comptes = enfants;
-  if (enfants === lus) {
-    if (enfants > 0) {
-      const ages = agesLibres(texte);
-      if (ages.length === enfants) comptes = ages.filter((a) => a >= 3).length;
-      else doutes.push("radeau_ages");
-    } else if (!bebes && MOT_ENFANT.test(t)) doutes.push("radeau_ages");
-    // « 4 people including 1 baby » : le total lu comme adultes compte aussi le bébé. Des adolescents : non comptés.
-    if (!doutes.length && (MOT_ADO.test(t) || (bebes && !/\badult/.test(t)))) doutes.push("radeau_ages");
-  }
-  // Sans adultes lus (« me, my husband and 2 children »), le groupe n'est pas connu.
-  if (!adultes) doutes.push("radeau_personnes");
-  return { groupe: (adultes || (comptes ? 0 : 1)) + comptes, doutes };
+// Le groupe d'un radeau pour un message libre, qui choisit la tranche mise en tête (toujours avertie). `enfants` : le compte affiché
+// (peut-être corrigé à la main) ; `lus` : celui que le message donne. Un compte corrigé fait foi ; sinon les âges du message disent qui
+// compte quand il y en a un par enfant.
+export function groupeLibre({ adultes = 0, enfants = 0, lus = 0, texte = "" }) {
+  const ages = enfants && enfants === lus ? agesLibres(texte) : [];
+  const comptes = enfants && ages.length === enfants ? ages.filter((a) => a >= 3).length : enfants;
+  return (adultes || (comptes ? 0 : 1)) + comptes;
 }
 
 // ---- La règle, appliquée aux propositions -------------------------------------------------------------------------------------
 const hors = (groupe, t) => (groupe > MAXIMUM.get(t.page) ? "groupe_hors_tranche" : groupe < t.min || groupe > t.max ? "radeau_autre_tranche" : "");
 const avertie = (offre, codes) => {
-  if (offre.avertissement === "sur_place") return offre;
-  const [premier = "", ...aussi] = codes.filter(Boolean);
+  const deja = offre.avertissement === "sur_place" ? ["sur_place"] : [];
+  const [premier = "", ...aussi] = [...deja, ...codes].filter(Boolean);
   const { aussi: _, ...reste } = offre;
   return { ...reste, avertissement: premier, ...(aussi.length ? { aussi } : {}) };
 };
@@ -130,8 +122,9 @@ export function avertirTranche(offre, groupe) {
 
 // `offres` : les propositions d'un chemin, avant la coupe. Pour chaque radeau proposé : toutes les tranches de la formule demandée
 // (`construire` ajoute celles qui manquent), l'autre formule retirée, la tranche du groupe en tête (au-delà du maximum, la plus grande),
-// et un avertissement sur tout ce qui n'est pas sûr. Les autres offres ne bougent pas.
-export function reglerRadeaux(offres, { groupe, repas = "", doutes = [], construire }) {
+// et un avertissement sur tout ce qui n'est pas sûr ; `libre` (message libre) : sur chaque radeau, sans exception. Les autres offres ne
+// bougent pas.
+export function reglerRadeaux(offres, { groupe, repas = "", doutes = [], libre = false, construire }) {
   const infos = offres.map((o) => (o.genre === "prestation" ? tarifRadeau(o.source) : null));
   const premier = infos.findIndex(Boolean);
   if (premier < 0) return offres;
@@ -143,9 +136,10 @@ export function reglerRadeaux(offres, { groupe, repas = "", doutes = [], constru
       .map((t) => ({ t, o: construire ? construire(t, presentes[0].o) : null }))
       .filter((x) => x.o);
     return [...presentes.filter((x) => voulue(x.t)), ...manquantes]
-      .map((x) => ({ ...x, cle: [groupe >= x.t.min && groupe <= x.t.max ? 0 : 1, x.t.rang, groupe > MAXIMUM.get(page) ? -x.t.min : x.t.min] }))
+      // La tranche du groupe d'abord, dans chaque formule ; au-delà du maximum, la plus grande de chaque formule : les deux restent en vue.
+      .map((x) => ({ ...x, cle: groupe > MAXIMUM.get(page) ? [1, -x.t.min, x.t.rang] : groupe >= x.t.min && groupe <= x.t.max ? [0, x.t.rang, 0] : [1, x.t.rang, x.t.min] }))
       .sort((a, b) => a.cle[0] - b.cle[0] || a.cle[1] - b.cle[1] || a.cle[2] - b.cle[2])
-      .map(({ o, t }) => avertie(o, [hors(groupe, t), !repas && t.repas ? "radeau_repas" : "", ...doutes]));
+      .map(({ o, t }) => avertie(o, [hors(groupe, t), ...(libre ? ["radeau_libre"] : [!repas && t.repas ? "radeau_repas" : "", ...doutes])]));
   });
   return [...offres.slice(0, premier), ...bloc, ...offres.slice(premier).filter((_, i) => !infos[premier + i])];
 }

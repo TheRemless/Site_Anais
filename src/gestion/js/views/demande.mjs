@@ -54,6 +54,7 @@ const AVERTISSEMENTS = {
   supplement_a_definir: N_("Prix de la personne supplémentaire à définir dans la base : le prix ne compte que la base."),
   groupe_hors_tranche: N_("Le groupe ne tient dans aucune tranche de ce tarif : prix à vérifier avec le prestataire."),
   // Radeaux privés (radeaux-calc.mjs) et compte d'enfants corrigé à la main.
+  radeau_libre: N_("Message libre : vérifiez la taille du groupe et le repas."),
   radeau_autre_tranche: N_("Ce prix de radeau ne couvre pas la taille du groupe : choisissez la bonne tranche."),
   radeau_repas: N_("Avec ou sans repas : le message n'est pas clair pour ce radeau, vérifiez avec le client."),
   radeau_ages: N_("Âges des enfants à vérifier : sur un radeau, un enfant de moins de 3 ans ne compte pas."),

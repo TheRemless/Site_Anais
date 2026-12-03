@@ -1,6 +1,8 @@
 // Radeaux privés (relecture indépendante de la PR 467, 03.12.2026). Une seule propriété, sur tous les chemins qui proposent un prix
 // (message du site, page du carnet, message libre, compte corrigé à la main, carte de l'Assistant) : jamais un prix faux sans
 // avertissement, jamais l'autre formule de repas quand le message la précise.
+// Seconde relecture : un radeau lu d'un texte libre n'est jamais proposé sans avertissement, quelles que soient les tournures, et une
+// négation que la lecture ne comprend pas ne retire jamais une formule.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PRODUITS_SITE } from "../src/gestion/js/site-produits.mjs";
@@ -118,6 +120,25 @@ const libre = (texte) => {
   return { d, services: decouperServices(texte, d, ctx, AJD) };
 };
 const offresLibres = (texte) => libre(texte).services.flatMap((s) => s.offres);
+const codes = (o) => [o.avertissement, ...(o.aussi || [])].filter(Boolean);
+// Tout radeau lu d'un texte libre dit de vérifier le groupe et le repas.
+function toutAverti(offres, texte) {
+  for (const o of offres) if (INFOS.has(o.id)) assert.ok(codes(o).includes("radeau_libre"), `${texte} : ${o.source.libelle} sans « vérifiez la taille du groupe et le repas »`);
+}
+// La bonne ligne en tête (formule dite, tranche du groupe), avertie ; au-delà de 8, la plus grande tranche et l'avertissement de groupe.
+function enTeteLibre(offres, f, groupe, texte) {
+  assert.ok(offres.length, `${texte} : aucune offre`);
+  const i = INFOS.get(offres[0].id);
+  assert.equal(i && i.page, f.page, texte);
+  assert.equal(i.repas, f.repas, `${texte} : formule en tête`);
+  assert.equal(offres[0].total, f.prix[Math.min(3, Math.ceil(groupe / 2) - 1)], texte);
+  assert.equal(codes(offres[0]).includes("groupe_hors_tranche"), groupe > 8, texte);
+  toutAverti(offres, texte);
+}
+// L'autre formule n'est pas proposée quand le message dit son repas sans équivoque.
+function aucuneAutreFormule(offres, repas, texte) {
+  for (const o of offres) if (INFOS.has(o.id) && INFOS.get(o.id).repas) assert.equal(INFOS.get(o.id).repas, repas, `${texte} : ${o.source.libelle}`);
+}
 
 const PHRASES = [
   ["private fishing raft with lunch for {g}", "peche-avec"],
@@ -137,62 +158,93 @@ const GENS = [
   { texte: "2 adults and 2 children", groupe: 4, sur: false }, // âges inconnus : la bonne tranche, mais avertie
 ];
 
-test("matrice : message libre, le repas dit et la taille du groupe donnent le bon tarif en tête, sinon un avertissement", () => {
+test("matrice : message libre, le repas dit et la taille du groupe donnent le bon tarif en tête, toujours averti", () => {
   for (const [phrase, cle] of PHRASES) for (const g of GENS) {
     const f = parCle[cle];
     const texte = phrase.replace("{g}", g.texte);
     const offres = offresLibres(texte);
-    aucunPrixFaux(offres, { groupe: g.groupe, repas: f.repas }, texte);
     // Une phrase que la lecture par mots ne reconnaît pas donne une ligne « À préciser », jamais un prix : c'est permis (comme avant). Mais
     // ces formes doivent proposer, pour que la matrice ne soit pas vide de sens : « … seafood lunch … » toujours, et « N people » jusqu'à 8,
     // sauf les tournures « no lunch » et « no dinner ».
     const doit = /seafood lunch/.test(phrase) || (/^\d+ people$/.test(g.texte) && g.groupe <= 8 && !/\bno (lunch|dinner)\b/.test(phrase));
     if (!offres.length) { assert.ok(!doit, `${texte} : aucune offre`); continue; }
-    if (g.sur) bonneEnTete(offres, f, g.groupe, texte);
-    else {
-      assert.equal(offres[0].total, f.prix[Math.ceil(g.groupe / 2) - 1], texte);
-      assert.ok(offres[0].avertissement, `${texte} : âges inconnus sans avertissement`);
-    }
+    enTeteLibre(offres, f, g.groupe, texte);
+    if (f.repas) aucuneAutreFormule(offres, f.repas, texte);
   }
 });
 
-test("message libre : les phrases de la relecture", () => {
+test("message libre : les phrases de la première relecture", () => {
   const tete = (t) => offresLibres(t)[0];
   assert.equal(tete("private fishing raft with lunch for 4 people").total, 5900);
   assert.equal(tete("sunset plankton raft with dinner for 4 people").total, 5900);
   assert.equal(tete("private fishing with seafood lunch for 2 adults and 1 child (age 3)").total, 5900);
   assert.equal(tete("private fishing with seafood lunch for 2 adults and 2 children").total, 5900);
-  assert.equal(tete("private fishing with seafood lunch for 9 people").avertissement, "groupe_hors_tranche");
+  assert.ok(codes(tete("private fishing with seafood lunch for 9 people")).includes("groupe_hors_tranche"));
 });
 
-test("message libre : sans précision de repas, ou formulations en français, jamais un prix faux sans avertissement", () => {
-  for (const [texte, repas, groupe] of [
-    ["private fishing raft for 4 people", "", 4],
-    ["private raft fishing for 2 adults", "", 2],
-    ["we would like the sunset raft with or without dinner for 4 people", "", 4],
-    ["radeau pêche sans repas pour 4 personnes", "sans", 4],
-    ["radeau coucher de soleil avec dîner pour 6 personnes", "avec", 6],
-    ["private fishing raft for 4, we don't want lunch", "sans", 4],
-    ["private fishing raft for 4 people. No lunch please.", "sans", 4],
-    ["private fishing with seafood lunch for 2 adults and our little daughter", "avec", 3],
-    ["private fishing raft with lunch", "avec", 0],
+test("message libre : les tournures de la seconde relecture, toutes averties", () => {
+  const base = "private fishing fresh seafood lunch on 22 December for ";
+  for (const qui of ["2 adults and a 5 year old", "2 adults and 2 little ones aged 6 and 8", "4 adults and our 2 sons aged 8 and 10", "2 adults and our 2 girls", "8 adults and 2 friends", "8 adults and our 6 year old", "2 grandparents", "2 couples", "3 adults, 2 kids aged 6 and 1 baby", "3 adults, 2 kids aged 6, 1 night in Lanta", "2 adults and 1 child, we stay 1 month"]) {
+    const offres = offresLibres(base + qui);
+    assert.ok(offres.some((o) => INFOS.has(o.id)), `${qui} : aucune offre`);
+    toutAverti(offres, qui);
+  }
+});
+
+test("message libre : une négation que la lecture ne comprend pas ne retire jamais une formule", () => {
+  const base = "sunset plankton bioluminescent for 4 people on 22 December, ";
+  for (const fin of ["not with dinner", "not including dinner", "pas avec le dîner", "not without dinner", "dinner? no thanks", "with dinner? not for us", "we don't want to miss dinner", "dîner non merci", "nous ne voulons pas le repas", "lunch isn't needed", "never with dinner", "sans oublier le dîner, pas d'excuse"]) {
+    const texte = base + fin;
+    const offres = offresLibres(texte);
+    const formules = new Set(offres.filter((o) => INFOS.has(o.id)).map((o) => INFOS.get(o.id).repas));
+    assert.deepEqual([...formules].sort(), ["avec", "sans"], `${texte} : ${[...formules]}`);
+    toutAverti(offres, texte);
+    // Les deux formules à la tranche du groupe en tête.
+    assert.deepEqual(offres.slice(0, 2).map((o) => [INFOS.get(o.id).repas, o.total]), [["avec", 5900], ["sans", 4500]], texte);
+  }
+  // Au-delà de 8 aussi, les deux formules restent visibles.
+  // (la phrase « sunset » à 9 personnes ne donne aucune proposition : la ligne reste « À préciser ».)
+  const neuf = offresLibres("private fishing fresh seafood lunch on 22 December for 9 people, not with lunch");
+  assert.deepEqual(neuf.slice(0, 2).map((o) => [INFOS.get(o.id).repas, o.total]), [["avec", 9900], ["sans", 6500]]);
+});
+
+test("message libre : les refus compris retirent l'autre formule, l'avertissement reste", () => {
+  for (const [texte, repas, total] of [
+    ["private fishing fresh seafood on 22 December for 4 people, without lunch", "sans", 4500],
+    ["private fishing fresh seafood on 22 December for 4 people, no lunch", "sans", 4500],
+    ["private fishing fresh seafood on 22 December for 4 people, we don't want lunch", "sans", 4500],
+    ["private fishing fresh seafood on 22 December for 4 people, we do not need lunch", "sans", 4500],
+    ["private fishing fresh seafood on 22 December for 4 people, lunch not included", "sans", 4500],
+    ["private fishing fresh seafood on 22 December for 4 people, pas de repas", "sans", 4500],
+    ["private fishing fresh seafood lunch on 22 December for 4 people", "avec", 5900],
   ]) {
     const offres = offresLibres(texte);
-    aucunPrixFaux(offres, { groupe: groupe || 1, repas }, texte);
-    if (texte.includes("daughter") || !groupe) for (const o of offres) assert.ok(o.avertissement, `${texte} : ${o.source.libelle} sans avertissement`);
+    assert.equal(offres[0].total, total, texte);
+    aucuneAutreFormule(offres, repas, texte);
+    toutAverti(offres, texte);
   }
-  const sansRepasDit = offresLibres("private fishing raft for 4 people");
-  if (sansRepasDit.length) assert.equal(sansRepasDit[0].avertissement, "radeau_repas");
+});
+
+test("message libre : sans précision de repas, ou formulations en français", () => {
+  for (const texte of ["private fishing raft for 4 people", "private raft fishing for 2 adults", "we would like the sunset raft with or without dinner for 4 people", "radeau pêche sans repas pour 4 personnes", "radeau coucher de soleil avec dîner pour 6 personnes", "private fishing raft with lunch", "private fishing with seafood lunch for 2 adults and our little daughter"]) toutAverti(offresLibres(texte), texte);
 });
 
 test("message libre : compte d'enfants corrigé à la main", () => {
   const texte = "private fishing with seafood lunch for 2 adults and 1 child (age 2)";
   const { d, services } = libre(texte);
+  // « 1 » est le compte lu : l'enfant de 2 ans ne compte pas. Les autres sont des corrections : le compte fait foi.
   for (const [enfants, prix] of [[1, 3900], [0, 3900], [3, 7900]]) {
     const offres = offresDuService(d, texte, { ...services[0], enfants }, ctx);
     assert.equal(offres[0].total, prix, `${enfants} enfants`);
-    // « 1 » est le compte lu : l'enfant de 2 ans ne compte pas. Les autres sont des corrections : le compte fait foi.
-    assert.equal(offres[0].avertissement, "", `${enfants} enfants`);
+    toutAverti(offres, texte);
+  }
+});
+
+test("message du site et collé du carnet : une demande claire reste sans avertissement, « radeau_libre » jamais", () => {
+  for (const f of FORMULES) {
+    const texte = messageSite(f, { adultes: 4, ages: [] });
+    for (const o of proposerOffres(lire(texte), ctx)) assert.ok(!codes(o).includes("radeau_libre"), f.cle);
+    assert.equal(proposerOffres(lire(texte), ctx)[0].avertissement, "", f.cle);
   }
 });
 
@@ -227,34 +279,26 @@ test("bateau privé : compte corrigé suivi, âge de 3 ans ambigu averti, sans c
   assert.equal(offre(0).total, 5900);
 });
 
-test("message libre : tournures pièges, aucun prix sûr à tort", () => {
-  // [message, repas réellement demandé ("" : pas clair), personnes qui comptent, avertissement exigé en tête]
-  for (const [texte, repas, groupe, averti] of [
-    ["private fishing with seafood lunch for 2 adults, no seafood for me please", "avec", 2, false],
-    ["private fishing raft lunch for 2 adults, no food allergies", "", 2, true],
-    ["private fishing raft for 4 people, with lunch or without?", "", 4, true],
-    ["private fishing raft for 4 people, without lunch or with it?", "", 4, true],
-    ["private fishing raft with lunch for 2 adults and our 2 year old son", "avec", 2, true],
-    ["private fishing with seafood lunch, me, my husband and 2 children aged 5 and 7", "avec", 4, true],
-    ["private fishing with seafood lunch for 2 adults and 1 child aged 5 and 2 teenagers", "avec", 5, true],
-    ["private fishing with seafood lunch for 4 people including 1 baby", "avec", 3, true],
-    ["private fishing with seafood lunch for 2 adults (35 years old) and 1 child", "avec", 3, true],
-    ["private fishing with seafood lunch for 2 adults and 2 children (3 and 7)", "avec", 4, false],
-    ["private fishing with seafood lunch for 2 adults and 1 baby of 18 months", "avec", 2, false],
-  ]) {
-    const offres = offresLibres(texte);
-    aucunPrixFaux(offres.filter((o) => !averti || !o.avertissement), { groupe, repas }, texte);
-    if (averti) for (const o of offres) assert.ok(o.avertissement, `${texte} : ${o.source.libelle} sans avertissement`);
-    else if (offres.length) assert.equal(offres[0].total, (repas === "sans" ? SANS : AVEC)[Math.ceil(groupe / 2) - 1], texte);
-  }
+test("message libre : deux radeaux dans un message, le repas de l'un ne retire rien à l'autre", () => {
+  const texte = "Private fishing raft without lunch for 4 people on 20 December. Sunset plankton bioluminescent raft for 4 people on 22 December.";
+  const services = libre(texte).services;
+  const tout = services.flatMap((s) => s.offres);
+  toutAverti(tout, texte);
+  const coucher = new Set(tout.filter((o) => INFOS.get(o.id).page === "sunset-dinner-raft").map((o) => INFOS.get(o.id).repas));
+  assert.deepEqual([...coucher].sort(), ["avec", "sans"]);
+  assert.equal(services[0].offres[0].total, 4500);
 });
 
-test("message libre : le repas d'un service ne passe pas en silence à un autre radeau", () => {
-  const texte = "Private fishing raft without lunch for 4 people on 20 December. Sunset plankton raft for 4 people on 22 December.";
-  const services = libre(texte).services;
-  const coucher = services.flatMap((s) => s.offres).filter((o) => INFOS.get(o.id).page === "sunset-dinner-raft");
-  for (const o of coucher) assert.ok(o.avertissement, `${o.source.libelle} sans avertissement`);
-  const peche = services[0].offres[0];
-  assert.equal(peche.total, 4500);
-  assert.equal(peche.avertissement, "");
+test("message libre lu comme l'ancien formulaire, ou option du site non reconnue : toujours averti", () => {
+  for (const texte of [
+    "Hi Secret!\nWe would like a price for a boat tour: private fishing fresh seafood lunch.\nAdults: 4\nName: Anna",
+    "Hi there\nboat tour: private fishing fresh seafood lunch\nwe are 2 and our 5 year old",
+    "Booking request: Fishing trip – the raft one please\nDate: Sun 20 Dec 2026\nGuests: 4 adults\nName: Anna",
+  ]) {
+    const d = lireMessage(texte, AJD);
+    assert.ok(!d.libre, texte);
+    const offres = service(d, texte);
+    assert.ok(offres.some((o) => INFOS.has(o.id)), `${texte} : aucune offre de radeau`);
+    toutAverti(offres, texte);
+  }
 });

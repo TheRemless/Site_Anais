@@ -815,11 +815,10 @@ export function proposerOffresLibres(d, texte, { prestations = [], trajets = [],
     offres.push({ genre: "prestation", id: p.id, source: p, titre: p.libelle_en || libelleClient(p.libelle), detail: [p.groupe, libelleUnite(p.unite, true), nomPartenaire(p.partenaire_id)].filter(Boolean).join(" · "), total: prixPrestation(p, pax), avertissement: p.sur_place ? "sur_place" : "", score });
   }
   const triees = offres.map((o) => completerSupplement(completerEnfant(o, pax, prestations), pax, prestations)).sort((a, b) => b.score - a.score || (a.total ?? Infinity) - (b.total ?? Infinity));
-  // Radeaux : le repas dit par la phrase du service, à défaut par le reste du message (repasLibre) ; les âges se lisent dans tout le message.
-  const lus = d.enfantsLus ?? d.enfants ?? 0;
-  const radeau = groupeLibre({ adultes: d.adultes, enfants: d.enfants || 0, bebes: d.bebes, lus, texte: contexte || texte });
-  const { repas, doute } = repasLibre(texte, contexte);
-  return reglerRadeaux(triees, { groupe: radeau.groupe, repas, doutes: [doute, ...radeau.doutes], construire: construireRadeau(pax, { prestations, partenaires, nomPartenaire }) }).slice(0, 6);
+  // Radeaux : toujours avertis en message libre (radeaux-calc.mjs) ; le repas se lit dans la phrase du service puis dans le reste du
+  // message, les âges dans tout le message.
+  const groupe = groupeLibre({ adultes: d.adultes, enfants: d.enfants || 0, lus: d.enfantsLus ?? d.enfants ?? 0, texte: contexte || texte });
+  return reglerRadeaux(triees, { groupe, repas: repasLibre(texte, contexte), libre: true, construire: construireRadeau(pax, { prestations, partenaires, nomPartenaire }) }).slice(0, 6);
 }
 
 // ---- Plusieurs services dans un même message ------------------------------------------------------------------------------------
@@ -1430,10 +1429,11 @@ export function proposerOffres(d, { prestations = [], trajets = [], nomPartenair
   const extrasVoulus = extrasDeLaDemande(d);
   const triees = offres.map((o) => ajouterExtras(completerSupplement(completerEnfant(o, pax, prestations), pax, prestations), extrasVoulus, Math.max(1, (d.adultes || 0) + (d.enfants || 0) + (d.bebes || 0)), { prestations, partenaires })).sort((a, b) => b.score - a.score || (a.total ?? Infinity) - (b.total ?? Infinity));
   // Radeaux : la formule de l'option cochée, sinon celle que disent le nom et l'option. `enfants` compte dès 3 ans (les bébés sont à part).
+  // Hors du format du site, ou sans option reconnue, tout radeau est à vérifier comme en message libre.
   const coche = optionDuSite(d);
   const formule = coche ? formuleRadeau(coche.produit.id, coche.option.id) : null;
   const doutes = [d.enfants > 0 && !(d.ages || []).length ? "radeau_ages" : "", !d.adultes && !d.enfants ? "radeau_personnes" : ""].filter(Boolean);
-  return reglerRadeaux(triees, { groupe: pax.adultes + (pax.enfants || 0), repas: formule ?? repasDemande(`${d.prestation || ""} ${d.option || ""}`), doutes, construire: construireRadeau(pax, { prestations, partenaires, nomPartenaire }) }).slice(0, 6);
+  return reglerRadeaux(triees, { groupe: pax.adultes + (pax.enfants || 0), repas: formule ?? repasDemande(`${d.prestation || ""} ${d.option || ""}`), doutes, libre: !d.site || !coche, construire: construireRadeau(pax, { prestations, partenaires, nomPartenaire }) }).slice(0, 6);
 }
 
 // ---- Réponse au client ---------------------------------------------------------------------------------------------
