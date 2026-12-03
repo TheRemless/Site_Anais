@@ -74,12 +74,24 @@ create index if not exists dossiers_disparus_client on dossiers_disparus (client
 create index if not exists dossiers_disparus_entite on dossiers_disparus (entite_id);
 alter table dossiers_disparus enable row level security;
 revoke all on dossiers_disparus from public, anon, authenticated;
+-- Au même moment partent toutes les copies de ses documents, anciennes versions comprises, et ses fichiers joints entrent dans la file : « si on supprime un dossier, il doit
+-- disparaître de partout » (propriétaire, 03.12.2026). Même chemin pour le ménage à 90 jours et pour la purge. Une restauration retire aussi la ligne de la corbeille : le
+-- dossier existe alors de nouveau, rien ne part.
 create or replace function noter_dossier_disparu() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  d uuid;
+  org uuid := (select organisation_id from entites where id = old.entite_id);
+  debut text;
 begin
   -- L'effacement met lui-même en file les fichiers des dossiers qu'il retire : rien à retenir.
-  if old.table_name = 'dossiers' and coalesce(current_setting('gestion.effacement', true), '') <> 'oui' and old.ligne ->> 'id' ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' and exists (select 1 from entites e where e.id = old.entite_id) then
-    insert into dossiers_disparus (dossier_id, entite_id, client_id) values ((old.ligne ->> 'id')::uuid, old.entite_id, (old.ligne ->> 'client_id')::uuid) on conflict (dossier_id) do update set client_id = excluded.client_id, disparu_le = excluded.disparu_le;
-  end if;
+  if old.table_name <> 'dossiers' or org is null or coalesce(current_setting('gestion.effacement', true), '') = 'oui' or coalesce(old.ligne ->> 'id', '') !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then return null; end if;
+  d := (old.ligne ->> 'id')::uuid;
+  insert into dossiers_disparus (dossier_id, entite_id, client_id) values (d, old.entite_id, (old.ligne ->> 'client_id')::uuid) on conflict (dossier_id) do update set client_id = excluded.client_id, disparu_le = excluded.disparu_le;
+  -- Restauré, ou supprimé une seconde fois et encore en corbeille : il n'est pas parti.
+  if exists (select 1 from dossiers where id = d) or exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = d::text) then return null; end if;
+  delete from documents_historique where dossier_id = d;
+  debut := old.entite_id || '/' || d || '/';
+  insert into fichiers_a_effacer (organisation_id, seau, chemin) select org, o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and o.name like debut || '%' on conflict do nothing;
   return null;
 end
 $$;
@@ -181,9 +193,8 @@ create or replace function dossiers_argent_ouvert(p_dossiers uuid[]) returns tab
 $$;
 revoke all on function historique_comptable(uuid, jsonb), journal_comptable(text), dossier_comptable(uuid), dossiers_argent_ouvert(uuid[]) from public, anon, authenticated;
 
--- La corbeille se vide d'elle-même à 90 jours, au premier dossier supprimé (migration 16) : le dossier part avec ses paiements et les copies de ses documents, factures comprises.
--- Deux changements : chaque agence vide la sienne, par index, au lieu de relire celle de toutes les autres ; les copies des documents partent avec leur dossier, pas au prochain
--- document supprimé. Un effacement supprime des dossiers : ce n'est pas à lui de vider la corbeille des autres.
+-- La corbeille se vide d'elle-même à 90 jours, au premier dossier supprimé (migration 16) : le dossier part avec ses paiements, les copies de ses documents et
+-- ses fichiers joints (noter_dossier_disparu). Chaque agence vide la sienne, par index, au lieu de relire celle de toutes les autres. Un effacement supprime des dossiers : ce n'est pas à lui de vider la corbeille des autres.
 create index if not exists corbeille_dossier on corbeille ((ligne ->> 'id')) where table_name = 'dossiers';
 create index if not exists corbeille_client on corbeille ((ligne ->> 'client_id')) where table_name = 'dossiers';
 create index if not exists documents_historique_menage on documents_historique (entite_id, archive_le) where action = 'delete';
@@ -197,8 +208,7 @@ begin
     'documents_nets', coalesce((select jsonb_agg(to_jsonb(n)) from documents_nets n join documents d on d.id = n.document_id where d.dossier_id = old.id), '[]'::jsonb),
     'taches', coalesce((select jsonb_agg(to_jsonb(t)) from taches t where t.dossier_id = old.id), '[]'::jsonb)), auth.uid());
   if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then
-    with partis as (delete from corbeille c where c.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and c.supprime_le < now() - interval '90 days' returning c.table_name t, c.ligne ->> 'id' id)
-    delete from documents_historique h using partis where partis.t = 'dossiers' and h.dossier_id = partis.id::uuid and h.action = 'delete';
+    delete from corbeille c where c.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and c.supprime_le < now() - interval '90 days';
   end if;
   return old;
 end

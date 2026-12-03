@@ -127,15 +127,13 @@ console.log("== La purge ne touche pas à l'argent de ce qui existe ; un dossier
   const r = (await q(db, "select purger_conservation() r"))[0].r[O.A.org];
   const apres = await photo(db);
   const types = (await q(db, "select ligne->>'type' t from documents_historique order by 1")).map((x) => x.t).join();
-  ok(types === "devis,facture,facture,facture_locale" && r.documents_historique === 1, `anciennes versions, durées au minimum : un vieux devis part, les versions de factures qui existent restent (${types})`);
+  ok(types === "facture,facture_locale" && r.documents_historique === 1, `anciennes versions, durées au minimum : un vieux devis part, les versions de factures qui existent restent, les copies des dossiers partis les suivent (${types})`);
   ok((await q(db, "select table_name t from journal where cible = 'argent' order by 1")).map((x) => x.t).join() === "documents,fiduciaire_factures,paiements,reservations_nets", "journal : les changements de paiements, de nets et de factures restent, le reste part");
   ok((await q(db, "select ligne->>'id' i from corbeille order by 1")).map((x) => x.i).join() === "" && r.corbeille === 3, "corbeille : un dossier supprimé part, payé, facturé ou non");
   // Constat 10 : ce qui part est ce qui était annoncé, dans toute la base.
   const perdues = Object.keys(avant).reduce((n, t) => n + Math.max(0, avant[t].length - (apres[t] || []).length), 0) + 1; // +1 : la ligne de bilan ajoutée au journal
   const annonce = Object.entries(prevu).filter(([k]) => k !== "whatsapp_medias").reduce((n, [, v]) => n + v, 0);
-  ok(Object.keys(prevu).every((k) => prevu[k] === r[k]) && perdues === annonce, `lignes parties de toute la base : ${perdues}, annoncées à blanc : ${annonce}`);
-  await db.exec("select purger_conservation()");
-  ok((await q(db, "select ligne->>'type' t from documents_historique order by 1")).map((x) => x.t).join() === "facture,facture_locale", "au passage suivant, les copies des factures et devis des dossiers supprimés partent aussi");
+  ok(Object.keys(prevu).every((k) => prevu[k] === r[k]) && perdues === annonce + 2, `lignes parties de toute la base : ${perdues}, annoncées à blanc : ${annonce}, plus les deux copies de documents des dossiers partis de la corbeille`);
   // Au-delà de la limite d'un passage : les dossiers encore en corbeille gardent de quoi se restaurer.
   const b = await copier(origine);
   await b.exec(`set session_replication_role = replica; delete from documents_historique; delete from corbeille; ${[1, 2, 3, 4, 5, 6].map((n) => corb(n, {}) + hist(n, D(n), "devis", "delete")).join(" ")} set session_replication_role = origin;`);

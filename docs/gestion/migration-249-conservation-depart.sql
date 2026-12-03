@@ -62,7 +62,7 @@ language sql immutable set search_path = public, pg_temp as $$
     (5, 'whatsapp_medias', 90, 7, 90, 'whatsapp_messages', 'x.envoye_le < $2 and exists (select 1 from jsonb_array_elements(x.medias) m where m ->> ''statut'' = ''copie'' and m ->> ''chemin'' is not null)'),
     (6, 'corbeille', 90, 7, 90, 'corbeille', 'x.supprime_le < $2 and x.table_name = ''dossiers'''),
     (7, 'notifications', 90, 7, 90, 'notifications', 'x.cree_le < $2'),
-    -- Les fichiers d'un dossier supprimé, restés au stockage : ce n'est pas une table (fichiers_oublies).
+    -- Les fichiers des dossiers partis avant la 248, restés au stockage (depuis, ils partent avec leur dossier) : ce n'est pas une table (fichiers_oublies).
     (8, 'fichiers_oublies', 365, 30, 3650, 'dossiers_disparus', null),
     (90, 'fermeture', 30, 14, 365, null, null)
 $$;

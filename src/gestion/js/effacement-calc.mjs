@@ -67,9 +67,9 @@ export const CONSERVATION = {
   documents_historique: [N_("Anciennes versions des documents"), N_("Les devis d'avant une correction. Les factures et leurs versions restent.")],
   whatsapp_evenements: [N_("Événements WhatsApp bruts"), N_("Ce que le fournisseur envoie. Les messages restent. Déjà supprimés à 30 jours.")],
   whatsapp_medias: [N_("Photos et fichiers WhatsApp"), N_("Le message reste, le fichier part. Déjà supprimés à 90 jours.")],
-  corbeille: [N_("Corbeille des dossiers"), N_("Passé ce délai, un dossier supprimé part pour de bon, avec ses paiements et ses factures.")],
+  corbeille: [N_("Corbeille des dossiers"), N_("Passé ce délai, un dossier supprimé part pour de bon, avec ses paiements, ses factures et ses fichiers joints.")],
   notifications: [N_("Notifications"), N_("Celles du centre de notifications. Déjà supprimées à 90 jours.")],
-  fichiers_oublies: [N_("Fichiers des dossiers supprimés"), N_("Supprimer un dossier laisse ses pièces jointes au stockage, sans écran pour les voir. Passé ce délai, elles partent.")],
+  fichiers_oublies: [N_("Fichiers des dossiers supprimés"), N_("Ceux que d'anciens dossiers supprimés ont laissés au stockage, sans écran pour les voir. Les autres partent avec leur dossier, à 90 jours.")],
 };
 // Les saisies du formulaire → { durees } à envoyer (seulement ce qui change), ou { erreur: famille }.
 export function dureesSaisies(familles, saisies) {

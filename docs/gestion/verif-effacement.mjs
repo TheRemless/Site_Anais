@@ -272,6 +272,8 @@ console.log("== Les écritures qui échappaient à la recherche ==");
 const chezA = (p) => Object.fromEntries(Object.entries(p).map(([t, l]) => [t, l.filter((x) => !x.includes(PREFIXE.B) && !x.includes(PREFIXE.C))]));
 const HORS = ["fichiers_a_effacer", "storage.objects"];
 const tache = (n, titre) => `insert into taches (id, entite_id, titre) values ('${uid("A", n)}', '${O.A.e1}', ${lit(titre)});`;
+// Un dossier parti de la corbeille avant que ses fichiers partent avec lui : la base sait à qui il était, ses fichiers sont encore au stockage.
+const partiAvant = (id) => `insert into dossiers_disparus (dossier_id, entite_id, client_id) select (ligne ->> 'id')::uuid, entite_id, (ligne ->> 'client_id')::uuid from corbeille where ligne ->> 'id' = '${id}' on conflict do nothing; set session_replication_role = replica; delete from corbeille where ligne ->> 'id' = '${id}'; set session_replication_role = origin;`;
 const titre = async (db, n) => (await q(db, "select titre from taches where id = $1", [uid("A", n)]))[0]?.titre;
 // Une information par ligne, chez quelqu'un d'autre, dans chaque colonne JSON de la carte : le « \n » d'un JSON collait au nom. Une seule trace à la fois : sinon
 // le téléphone ferait trouver la ligne et cacherait un nom manqué.
@@ -470,7 +472,9 @@ console.log("== Aucune pièce d'argent d'un dossier qui existe ne part avec la p
     try { await db.exec(`delete from dossiers where id = '${d}';`); } catch (e) { ok(/rapproché d'une ligne de banque/.test(e.message), `ménage, ${nom} : la base refuse déjà de supprimer ce dossier`); await db.close(); continue; }
     const vieillir = (j) => db.exec(`update corbeille set supprime_le = now() - interval '${j} days'; update documents_historique set archive_le = now() - interval '${j} days'`);
     const menage = (k) => db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 5290 + k)}', '${E}', 'ORDINAIRE${k}', '${C(1)}'); insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${E}', '${uid("A", 5290 + k)}', 'devis', '2026-11-01', '{}'); delete from dossiers where id = '${uid("A", 5290 + k)}';`);
-    const la = async () => [(await q(db, "select 1 from corbeille where ligne->>'id' = $1", [d])).length, (await q(db, "select 1 from documents_historique where dossier_id = $1 and action = 'delete'", [d])).length];
+    const la = async () => [(await q(db, "select 1 from corbeille where ligne->>'id' = $1", [d])).length, (await q(db, "select 1 from documents_historique where dossier_id = $1", [d])).length, (await q(db, "select 1 from fichiers_a_effacer where chemin like $1", [`%/${d}/%`])).length];
+    await db.exec(`insert into documents_historique (document_id, entite_id, dossier_id, action, ligne, archive_le) values (gen_random_uuid(), '${E}', '${d}', 'update', '{"type": "facture", "contenu": {}}', now() - interval '120 days')`);
+    const aLui = (await q(db, "select 1 from storage.objects where name like $1", [`%/${d}/%`])).length, aux = (await q(db, "select 1 from fichiers_a_effacer")).length;
     const depart0 = await la();
     await vieillir(89); await menage(0);
     const a89 = await la();
@@ -481,7 +485,7 @@ console.log("== Aucune pièce d'argent d'un dossier qui existe ne part avec la p
     }
     await vieillir(91); await menage(1);
     const a91 = await la();
-    ok(JSON.stringify(a89) === JSON.stringify(depart0) && a91.join() === "0,0", `ménage, ${nom} : entier à 89 jours, parti à 91, copies de documents comprises${a91.join() === "0,0" ? "" : ` ; ${JSON.stringify([depart0, a89, a91])}`}`);
+    ok(aLui > 0 && JSON.stringify(a89) === JSON.stringify(depart0) && a91.join() === `0,0,${aLui}` && (await q(db, "select 1 from fichiers_a_effacer")).length === aux + aLui, `ménage, ${nom} : entier à 89 jours, parti à 91 avec les anciennes versions de ses documents et ses ${aLui} fichiers, ceux-là seulement${a91.join() === `0,0,${aLui}` ? "" : ` ; ${JSON.stringify([depart0, a89, a91])}`}`);
     await db.close();
   }
   await propre.close();
@@ -559,7 +563,7 @@ console.log("== Fichiers oubliés, fiches fusionnées, profils sans lettres ==")
 {
   const db = await copier(origine);
   await sous(db, O.A.admin, "delete from dossiers where id = $1", [D(0)]);
-  await db.exec(`delete from corbeille where ligne->>'id' = '${D(0)}'; insert into storage.objects (bucket_id, name) values ('pieces', '${O.A.e1}/modeles/conditions.pdf')`);
+  await db.exec(`${partiAvant(D(0))} insert into storage.objects (bucket_id, name) values ('pieces', '${O.A.e1}/modeles/conditions.pdf')`);
   const b = await effacerVraiment(db, { clients: [C(0)] });
   const f = (await q(db, "select chemin from fichiers_a_effacer where seau = 'pieces' order by 1")).map((x) => x.chemin);
   ok(b.recu && f.length === 2 && f.every((x) => x.includes(D(0))), `passeport d'un de ses dossiers, supprimé et sorti de la corbeille : en file (${f.length})`);
@@ -778,7 +782,7 @@ console.log("== Un effacement ne touche que ce qui est à elle au moment où il 
     const x = await copier(origine), M = uid("A", 8830), DM = uid("A", 8831), f = `${O.A.e1}/${DM}/${uid("A", 8832)}-passeport.pdf`;
     await sous(x, O.A.admin, `insert into clients (id, entite_id, prenom, nom, telephone) values ('${M}', '${O.A.e1}', '${p2}', '${n2}', '+447700900652')`);
     await sous(x, O.A.admin, `update clients set telephone = '${N1}', email = 'couple@exemple.test' where id = '${M}'`);
-    await x.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${DM}', '${O.A.e1}', 'MARI', '${M}'); insert into storage.objects (bucket_id, name) values ('pieces', '${f}'); delete from dossiers where id = '${DM}'; delete from corbeille where ligne ->> 'id' = '${DM}';`);
+    await x.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${DM}', '${O.A.e1}', 'MARI', '${M}'); insert into storage.objects (bucket_id, name) values ('pieces', '${f}'); delete from dossiers where id = '${DM}'; ${partiAvant(DM)}`);
     await sous(x, O.A.admin, `delete from clients where id = '${M}'`);
     await x.exec(`insert into clients (id, entite_id, prenom, nom, telephone, email) values ('${U}', '${O.A.e1}', '${p}', '${n}', '${N1}', 'couple@exemple.test')`);
     const e0 = await effacer(x, { clients: [U] });
@@ -868,7 +872,7 @@ console.log("== Un effacement ne touche que ce qui est à elle au moment où il 
   const db = await copier(origine), inconnu = uid("A", 8750), vieux = uid("A", 8751);
   const f = (d, n) => `${O.A.e1}/${d}/${uid("A", 8760)}-${n}`;
   await sous(db, O.A.admin, "delete from dossiers where id = $1", [D(1)]);
-  await db.exec(`delete from corbeille where ligne ->> 'id' = '${D(1)}'; insert into journal (entite_id, organisation_id, table_name, action, cible, libelle) values ('${O.A.e1}', '${O.A.org}', 'dossiers', 'delete', '${vieux}', 'D-VIEUX');
+  await db.exec(`${partiAvant(D(1))} insert into journal (entite_id, organisation_id, table_name, action, cible, libelle) values ('${O.A.e1}', '${O.A.org}', 'dossiers', 'delete', '${vieux}', 'D-VIEUX');
     insert into storage.objects (bucket_id, name) values ('pieces', ${lit(f(D(1), "passeport.pdf"))}), ('pieces', ${lit(f(inconnu, "Zelie-Quartefeuille.pdf"))}), ('pieces', ${lit(f(vieux, "Passeport-Zelie-Quartefeuille.pdf"))}), ('pieces', ${lit(f(vieux, "Marie-Zelie Quartefeuille.pdf"))}), ('pieces', ${lit(f(vieux, "billet.pdf"))}), ('pieces', ${lit(f(vieux, "Zelie Quartefeuille-Passeport.pdf"))})`);
   const image = await db.dumpDataDir(), b = await effacerVraiment(db, { clients: [C(0)] });
   const file = (await q(db, "select chemin from fichiers_a_effacer where seau = 'pieces'")).map((x) => x.chemin);
