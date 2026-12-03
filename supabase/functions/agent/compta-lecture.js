@@ -1972,10 +1972,8 @@ var libelleEntreprise = (e) => propre(e.nom || e.slug, 60);
 function choisirEntreprises(entreprises, saisie) {
   const mots = motsDe2(saisie);
   if (!mots.length) return entreprises;
-  return entreprises.filter((e) => {
-    const texte2 = plat(`${e.nom} ${e.slug}`);
-    return mots.some((m) => m.length >= 3 && texte2.includes(m));
-  });
+  const exactes = entreprises.filter((e) => [plat(e.nom), plat(e.slug)].includes(plat(saisie).trim()));
+  return exactes.length ? exactes : entreprises.filter((e) => contient(`${e.nom} ${e.slug}`, mots));
 }
 async function ouvrir(ctx, saisie) {
   const [toutes, options] = await Promise.all([ctx.compta.entreprises(), ctx.compta.options()]);
@@ -1984,6 +1982,7 @@ async function ouvrir(ctx, saisie) {
   const a = new Map((toutes || []).map((e) => [e.id, accesDe(e, options || [])]));
   const exiger = (e, ...codes) => {
     for (const c of codes) droits.add(`${e.id}:${c}`);
+    if ((e.permissions || []).includes("partenaires.lire")) droits.add(`${e.id}:partenaires.lire`);
     if (e.voit_tout === true) droits.add(`${e.id}:voit_tout`);
   };
   return { toutes: toutes || [], choisies, options: options || [], droits, exiger, acces: (e) => a.get(e.id), erreur: saisie && !choisies.length ? { erreur: "entreprise_inconnue", entreprises: (toutes || []).map(libelleEntreprise) } : null };

@@ -860,14 +860,15 @@ export async function vueAgent(idOuvert = "") {
       tr("Retrouve le dossier de ce client et propose de décaler son pickup."),
     ];
     // D10 : la phrase d'explication en clair la première fois, ensuite en infobulle (même règle que l'écran WhatsApp).
-    const liste = (x) => h("ul", { class: "agent-suggestions" }, x.map((q) => h("li", null, h("button", { class: "secondaire", type: "button", onclick: () => ((champ.value = q), ajuster(), champ.focus()) }, q))));
+    // L'espace avant « ? » ne se coupe pas : un point d'interrogation seul sur sa ligne se lit mal.
+    const liste = (x) => h("ul", { class: "agent-suggestions" }, x.map((q) => h("li", null, h("button", { class: "secondaire", type: "button", onclick: () => ((champ.value = q), ajuster(), champ.focus()) }, q.replace(/ \?$/, "\u00a0?")))));
     // Pour qui a les droits quelque part dans l'agence : les questions d'argent, avec le vrai mois.
     const argent = suggestionsArgent({ aujourdhui: aujourdhui(), entreprises: entitesAccessibles().map((e) => ({ permissions: permissionsDe(e.id), reglages: reglagesDe(e.id) })) });
     return h(
       "div",
       { class: "agent-vide" },
-      argent.length ? [h("p", { class: "agent-vide-titre" }, tr("Argent et comptabilité, toutes les entreprises")), liste(argent), h("p", { class: "agent-vide-titre" }, tr("Clients et courses"))] : null,
-      explication("agent-vide", tr("Une conversation par client. Écrivez la demande comme à une collègue, ou collez le message du client."), { balise: "p", classe: "" }),
+      argent.length ? [h("p", { class: "agent-vide-titre" }, tr("Argent et comptabilité, toutes les entreprises")), liste(argent)] : null,
+      h("div", { class: "agent-vide-rang" }, argent.length ? h("p", { class: "agent-vide-titre" }, tr("Clients et courses")) : null, explication("agent-vide", tr("Une conversation par client. Écrivez la demande comme à une collègue, ou collez le message du client."), { balise: "p", classe: "" })),
       liste(s)
     );
   }
@@ -917,7 +918,8 @@ export async function vueAgent(idOuvert = "") {
     const p = placementEnAttente;
     placementEnAttente = null;
     if (!zoneFil.isConnected) return;
-    if (p && p.lecture) (suiviFil().observer(), suiviFil().garder(p.lecture));
+    if (p && p.accueil) enHaut();
+    else if (p && p.lecture) (suiviFil().observer(), suiviFil().garder(p.lecture));
     else descendre({ forcer: true });
   };
   // Ce qui, en plus de la base, change l'aspect d'un élément : une carte (sa validation en cours, son motif, le devis, le suivi d'une
@@ -963,7 +965,10 @@ export async function vueAgent(idOuvert = "") {
     majToutValider();
     placerEnfants(colonneFil, [enTete(), zoneFil, barreTout, formulaire]);
     majEtape();
-    if (horsPage) return void (placementEnAttente = lisaitPlusHaut ? { lecture: lisaitPlusHaut } : null);
+    // Une conversation vide se lit depuis le haut : les premières questions proposées, pas les dernières.
+    const accueil = !items.length && !questionWa && !vivant;
+    if (horsPage) return void (placementEnAttente = lisaitPlusHaut ? { lecture: lisaitPlusHaut } : accueil ? { accueil } : null);
+    if (accueil) return enHaut();
     if (!lisaitPlusHaut) return descendre({ forcer: true });
     suiviFil().observer();
     suiviFil().garder(lisaitPlusHaut, { annoncer: !boutonNouveaux.hidden });
@@ -1002,6 +1007,11 @@ export async function vueAgent(idOuvert = "") {
       suiviAgent = { zone: zoneFil, ctrl: suivreFil(zoneFil, { bouton: boutonNouveaux }) };
     }
     return suiviAgent.ctrl;
+  };
+  const enHaut = () => {
+    if (suiviAgent) suiviAgent.ctrl.arreter();
+    zoneFil.scrollTop = 0;
+    if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, 0);
   };
   const descendre = ({ forcer = false } = {}) => {
     // Le bouton reste le dernier élément du fil (collé en bas de la zone sur bureau).

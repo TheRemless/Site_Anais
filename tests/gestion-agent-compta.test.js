@@ -229,6 +229,13 @@ test("mois en cours comparé aux mêmes jours, mois vide, mois à venir, mois il
   assert.equal((await outil(w, "compta_mois", { mois: "2027-02" })).resultat.erreur, "mois_a_venir");
   assert.equal((await outil(w, "compta_mois", { mois: "novembre" })).resultat.erreur, "mois_invalide");
   assert.equal((await outil(w, "compta_dus", { entreprise: "Inconnue SA" })).resultat.erreur, "entreprise_inconnue");
+  // Un mot que deux noms partagent ne ramène que l'entreprise nommée en entier.
+  w.service(SECRET, w.partenaire(SECRET, "Bateaux Exemple"), {}, { net_prevu: 10 });
+  const base = await w.source.entreprises();
+  w.source.entreprises = async () => base.map((e) => ({ ...e, nom: `${e.nom} démo` }));
+  const taxi = (await outil(w, "compta_dus", { entreprise: "Taxi démo" })).resultat.entreprises;
+  assert.deepEqual(taxi.map((e) => [e.entreprise, e.commissions_a_recevoir.total]), [["Taxi démo", 0]], "demandée par son nom : elle seule, avec son zéro");
+  assert.deepEqual((await outil(w, "compta_dus", { entreprise: "Secret" })).resultat.entreprises.map((e) => e.entreprise), ["Secret démo"]);
   r = await outil(w, "compta_a_boucler", { mois: "2026-03" });
   assert.deepEqual(r.resultat.a_faire, []);
 });

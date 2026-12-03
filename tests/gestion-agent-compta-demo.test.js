@@ -22,6 +22,11 @@ async function demo() {
 
 test("démonstration : chaque mois, les totaux des outils égalent ceux des écrans", async () => {
   const { store, d, brut, C, D, calc, ops, enc, banque, releves, stats, droits } = await demo();
+  // Les relevés par partenaire allumés dans les entreprises qui ont la fiduciaire, pour les comparer aussi.
+  for (const e of d.entites) {
+    const r = d.reglages[e.id];
+    if (r.fonctionnement === "excursions") await store.enregistrerReglages(e.id, { ...r, fiduciaire: { ...(r.fiduciaire || {}), actif: true, disponible: true, releves: true } });
+  }
   const data = brut();
   const profil = data.profils.find((p) => p.super_admin);
   const contexte = { profil, membres: data.membres, roles: data.roles };
@@ -36,6 +41,7 @@ test("démonstration : chaque mois, les totaux des outils égalent ceux des écr
   const mois = [...new Set([...d.reservations.map((r) => (r.date_service || "").slice(0, 7)), ...(data.banque_imports || []).map((i) => i.periode), aujourdhui.slice(0, 7), "2020-01"].filter(Boolean))].sort();
   assert.ok(mois.length >= 3);
   let compares = 0;
+  let relevesCompares = 0;
   for (const e of entreprises) {
     const acces = C.accesDe(e, options);
     // Les lignes de l'écran : celles de l'entreprise active (etat.db).
@@ -88,6 +94,7 @@ test("démonstration : chaque mois, les totaux des outils égalent ceux des écr
         assert.equal(bloc.lignes.length, Math.min(ecran.length, C.LIGNES_MAX), `relevés ${nom} ${m}`);
         for (const [i, x] of bloc.lignes.entries()) assert.deepEqual([x.commission_recue, x.net_paye, x.net_solde_du_releve], [ecran[i].totaux.entrees, ecran[i].totaux.sorties, ecran[i].totaux.solde], `relevé ${x.partenaire} ${m}`);
         compares++;
+        relevesCompares += bloc.lignes.length;
       }
     }
     if (acces.preparer) {
@@ -112,6 +119,7 @@ test("démonstration : chaque mois, les totaux des outils égalent ceux des écr
     }
   }
   assert.ok(compares > 40, `${compares} comparaisons`);
+  assert.ok(relevesCompares > 5, `${relevesCompares} relevés comparés`);
 });
 
 const QUESTIONS = [

@@ -99,25 +99,26 @@ const jj = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0
 const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
 const LECTURE_SEULE = () => L("Je lis seulement : les gestes se font dans l'écran du lien.", "I only read: the actions are done in the linked screen.");
 
-function phraseDus(r) {
+// `pourNous` : la question « qui nous doit » ne parle pas de ce qu'on doit.
+function phraseDus(r, { pourNous = false } = {}) {
   const out = [];
   if (r.totaux_par_devise.length) {
     out.push(L("**En tout**, toutes entreprises, au " + jj(r.au) + (r.mois_des_services ? `, services de ${nomMois(r.mois_des_services)}` : "") + " :", `**In total**, all businesses, as of ${jj(r.au)}${r.mois_des_services ? `, services of ${nomMois(r.mois_des_services)}` : ""}:`));
-    for (const t of r.totaux_par_devise) out.push([`- ${t.devise}`, t.clients_nous_doivent !== undefined ? `${L("clients nous doivent", "clients owe us")} ${m(t.clients_nous_doivent, t.devise)}` : "", t.commission_a_recevoir !== undefined ? `${L("commissions à recevoir", "commissions to receive")} ${m(t.commission_a_recevoir, t.devise)}` : "", t.net_a_payer !== undefined ? `${L("nets à payer", "net prices to pay")} ${m(t.net_a_payer, t.devise)}` : ""].filter(Boolean).join(", "));
+    for (const t of r.totaux_par_devise) out.push([`- ${t.devise}`, t.clients_nous_doivent !== undefined ? `${L("clients nous doivent", "clients owe us")} ${m(t.clients_nous_doivent, t.devise)}` : "", t.commission_a_recevoir !== undefined ? `${L("commissions à recevoir", "commissions to receive")} ${m(t.commission_a_recevoir, t.devise)}` : "", !pourNous && t.net_a_payer !== undefined ? `${L("nets à payer", "net prices to pay")} ${m(t.net_a_payer, t.devise)}` : ""].filter(Boolean).join(", "));
   }
   for (const b of r.entreprises) {
     const l = [`**${b.entreprise}**`];
     const c = b.clients_nous_doivent;
     if (c && c.lignes.length) l.push(...c.lignes.slice(0, 4).map((x) => `- ${x.client || x.dossier} (${x.dossier}) : ${m(x.reste, x.devise)} ${x.lien}`), c.lignes.length > 4 || c.liste_coupee ? `- ${L("et d'autres", "and more")} : ${c.lien}` : "");
     const k = b.commissions_a_recevoir;
-    if (k && k.par_partenaire.length) l.push(`${L("Commissions à recevoir", "Commissions to receive")} : ${m(k.total, k.devise)} ${k.lien}`, ...k.par_partenaire.slice(0, 4).map((x) => `- ${x.partenaire} : ${m(x.reste, x.devise)}${x.par_mois ? ` (${x.par_mois.map((y) => `${y.mois} ${m(y.reste)}`).join(", ")})` : ""}`));
+    if (k && (k.total || k.services_sans_commission_notee)) l.push(`${L("Commissions à recevoir", "Commissions to receive")} : ${m(k.total, k.devise)} ${k.lien}`, k.services_sans_commission_notee ? `- ${pluriel(k.services_sans_commission_notee, L("service payé sur place sans commission notée", "service paid on the spot with no commission noted"), L("services payés sur place sans commission notée", "services paid on the spot with no commission noted"))}` : "", ...k.par_partenaire.filter((x) => x.reste).slice(0, 4).map((x) => `- ${x.partenaire} : ${m(x.reste, x.devise)}${x.par_mois ? ` (${x.par_mois.map((y) => `${y.mois} ${m(y.reste)}`).join(", ")})` : ""}`));
     const n = b.nets_a_payer;
-    if (n && n.par_partenaire.length) l.push(`${L("Nets à payer", "Net prices to pay")} : ${m(n.net_total_reste, n.devise)} ${n.lien}`, ...n.par_partenaire.slice(0, 4).map((x) => `- ${x.partenaire} : ${m(x.net_reste, x.devise)} (${x.net_par_mois.map((y) => `${y.mois} ${m(y.net_reste)}`).join(", ")})`));
+    if (!pourNous && n && n.par_partenaire.length) l.push(`${L("Nets à payer", "Net prices to pay")} : ${m(n.net_total_reste, n.devise)} ${n.lien}`, ...n.par_partenaire.slice(0, 4).map((x) => `- ${x.partenaire} : ${m(x.net_reste, x.devise)} (${x.net_par_mois.map((y) => `${y.mois} ${m(y.net_reste)}`).join(", ")})`));
     if (l.length > 1) out.push("", ...l.filter(Boolean));
   }
   if (r.acces_limite) out.push("", L("Votre accès ne montre pas tout : ", "Your access does not show everything: ") + r.acces_limite.map((x) => `${x.entreprise} (${x.non_visible_pour_son_acces.join(", ")})`).join(", ") + ".");
   if (!out.length) return r.conseil || L("Rien à signaler avec votre accès.", "Nothing to report with your access.");
-  out.push("", L("Commissions et nets se rattachent au mois du service ; les clients sont comptés à ce jour.", "Commissions and net prices belong to the month of the service; clients are counted as of today."));
+  out.push("", pourNous ? L("Les commissions se rattachent au mois du service ; les clients sont comptés à ce jour.", "Commissions belong to the month of the service; clients are counted as of today.") : L("Commissions et nets se rattachent au mois du service ; les clients sont comptés à ce jour.", "Commissions and net prices belong to the month of the service; clients are counted as of today."));
   return out.join("\n");
 }
 function phraseMois(r) {
@@ -171,9 +172,16 @@ const quoi = (t) => {
 function phraseBoucler(r) {
   if (!r.a_faire.length) return L(`Rien ne reste à faire pour ${nomMois(r.mois)} dans ce que votre accès montre.`, `Nothing is left to do for ${nomMois(r.mois)} in what your access shows.`);
   const out = [L(`Pour boucler **${nomMois(r.mois)}**${r.mois_termine ? "" : " (mois en cours)"} :`, `To close **${nomMois(r.mois)}**${r.mois_termine ? "" : " (month in progress)"}:`)];
+  const UNITES = { dossiers: L("dossiers", "files"), services: L("services", "services") };
+  let entreprise = "";
   for (const p of r.a_faire) {
+    if (p.entreprise !== entreprise) {
+      entreprise = p.entreprise;
+      out.push("", `**${entreprise}**`);
+    }
     const montant = p.montant !== undefined ? m(p.montant, p.devise) : p.commission_reste !== undefined ? m(p.commission_reste, p.devise) : p.net_reste !== undefined ? m(p.net_reste, p.devise) : p.montants ? p.montants.map((x) => m(x.montant, x.devise)).join(", ") : "";
-    out.push(`- ${p.entreprise}, ${quoi(p.quoi)} : ${[p.nombre, montant].filter(Boolean).join(", ")} ${p.lien}`);
+    const nombre = p.nombre ? `${p.nombre}${p.unite ? ` ${UNITES[p.unite]}` : ""}` : "";
+    out.push(`- ${quoi(p.quoi)}${nombre || montant ? ` : ${[nombre, montant].filter(Boolean).join(", ")}` : ""} ${p.lien}`);
   }
   out.push("", LECTURE_SEULE());
   return out.join("\n");
@@ -181,7 +189,7 @@ function phraseBoucler(r) {
 function phraseFiduciaire(r) {
   const out = [];
   for (const b of r.entreprises) {
-    out.push(`**${b.entreprise}**, ${nomMois(r.mois)}`);
+    out.push(`**${b.entreprise}** (${L(`relevés de ${nomMois(r.mois)} ; à émettre, à ce jour`, `statements of ${nomMois(r.mois)}; to issue, as of today`)})`);
     const a = b.a_emettre;
     const sommes = [...a.factures.map((x) => `${pluriel(x.nombre, L("facture", "invoice"), L("factures", "invoices"))} ${m(x.montant, x.devise)}`), ...a.avoirs.map((x) => `${pluriel(x.nombre, L("avoir", "credit note"), L("avoirs", "credit notes"))} ${m(x.montant, x.devise)}`)];
     out.push(`- ${L("À émettre", "To issue")} : ${sommes.join(", ") || L("rien", "nothing")} ${a.lien}`);
@@ -205,16 +213,18 @@ function phraseDetail(r) {
     if (s.net_prevu !== undefined) out.push(`- ${L("Prix de vente", "Sale price")} ${v(s.prix_de_vente)}, ${L("net prévu", "net price")} ${v(s.net_prevu)}, ${L("payé", "paid")} ${v(s.net_paye)}`);
     if (s.commission_correction) out.push(`- ${L("Corrigée le", "Corrected on")} ${jj(s.commission_correction.le)} : ${v(s.commission_correction.commission_avant)} → ${v(s.commission_correction.commission_apres)}`);
     const c = s.calcul_de_la_facture;
-    if (c) out.push(`- ${L("Revient à l'agence", "Due to the agency")} ${v(c.montant_qui_revient_a_l_agence)}, ${L("déjà facturé", "already invoiced")} ${v(c.deja_facture)}${c.ce_qui_manque ? ` : ${c.ce_qui_manque.join(", ")}` : ""}`);
+    if (c && c.ce_qui_manque) out.push(`- ${L("Pas encore facturable", "Not billable yet")} : ${c.ce_qui_manque.map((x) => x.toLowerCase()).join(", ")} (${L("déjà facturé", "already invoiced")} ${v(c.deja_facture)})`);
+    else if (c) out.push(`- ${L("Revient à l'agence", "Due to the agency")} ${v(c.montant_qui_revient_a_l_agence)}, ${L("déjà facturé", "already invoiced")} ${v(c.deja_facture)}`);
     for (const f of s.factures_pour_la_fiduciaire || []) out.push(`- ${f.numero} : ${m(f.montant, f.devise)}, ${jj(f.date)}, ${f.envoyee_le ? `${L("envoyée le", "sent on")} ${jj(f.envoyee_le)}` : L("pas envoyée", "not sent")}`);
     if (Array.isArray(s.historique)) for (const h of s.historique.slice(0, 3)) out.push(`- ${jj(h.le.slice(0, 10))}, ${h.qui} : ${h.changements.map((x) => `${x.champ} ${x.avant ?? "–"} → ${x.apres ?? "–"}`).join(", ")}`);
     out.push("");
   }
   return out.join("\n").trim();
 }
-export function phraseCompta(nom, r) {
+export function phraseCompta(nom, r, question = "") {
+  const pourNous = /qui nous doit|nous doivent|who owes us|owed to us/.test(plat(question));
   if (r.erreur) return r.conseil || L("Je ne peux pas lire cela avec cet accès.", "I cannot read this with your access.");
-  return { compta_dus: phraseDus, compta_mois: phraseMois, compta_a_boucler: phraseBoucler, compta_fiduciaire: phraseFiduciaire, compta_detail: phraseDetail }[nom](r);
+  return { compta_dus: (x) => phraseDus(x, { pourNous }), compta_mois: phraseMois, compta_a_boucler: phraseBoucler, compta_fiduciaire: phraseFiduciaire, compta_detail: phraseDetail }[nom](r);
 }
 
 // Un tour simulé : { appel, resultat, phrase, droits }, ou null quand la question n'est pas de la comptabilité.
@@ -225,6 +235,6 @@ export async function repondreComptaDemo(texte, source, aujourdhui) {
   const choix = entreeComptaDemo(texte, aujourdhui, { entreprises, partenaires });
   if (!choix) return null;
   const { resultat, droits } = await executerCompta(choix.nom, choix.entree, { compta: source, aujourdhui });
-  return { appel: { type: "tool_use", id: `toolu_demo_${Math.random().toString(36).slice(2, 10)}`, name: choix.nom, input: choix.entree }, resultat, droits, phrase: phraseCompta(choix.nom, resultat) };
+  return { appel: { type: "tool_use", id: `toolu_demo_${Math.random().toString(36).slice(2, 10)}`, name: choix.nom, input: choix.entree }, resultat, droits, phrase: phraseCompta(choix.nom, resultat, texte) };
 }
 export { OUTILS_COMPTA };

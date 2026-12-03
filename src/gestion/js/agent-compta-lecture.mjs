@@ -156,10 +156,9 @@ const libelleEntreprise = (e) => propre(e.nom || e.slug, 60);
 function choisirEntreprises(entreprises, saisie) {
   const mots = motsDe(saisie);
   if (!mots.length) return entreprises;
-  return entreprises.filter((e) => {
-    const texte = plat(`${e.nom} ${e.slug}`);
-    return mots.some((m) => m.length >= 3 && texte.includes(m));
-  });
+  // Le nom exact d'abord ; sinon les entreprises dont le nom porte TOUS les mots (« Taxi » ne ramène pas celles qui partagent un autre mot).
+  const exactes = entreprises.filter((e) => [plat(e.nom), plat(e.slug)].includes(plat(saisie).trim()));
+  return exactes.length ? exactes : entreprises.filter((e) => contient(`${e.nom} ${e.slug}`, mots));
 }
 
 // Le contexte d'un appel : les droits relus, et ce qui a servi à répondre.
@@ -172,6 +171,8 @@ async function ouvrir(ctx, saisie) {
   // pas avec une portée limitée aux siens.
   const exiger = (e, ...codes) => {
     for (const c of codes) droits.add(`${e.id}:${c}`);
+    // Les noms des partenaires sortent avec les chiffres : ils se relisent avec le droit de les voir.
+    if ((e.permissions || []).includes("partenaires.lire")) droits.add(`${e.id}:partenaires.lire`);
     if (e.voit_tout === true) droits.add(`${e.id}:voit_tout`);
   };
   return { toutes: toutes || [], choisies, options: options || [], droits, exiger, acces: (e) => a.get(e.id), erreur: saisie && !choisies.length ? { erreur: "entreprise_inconnue", entreprises: (toutes || []).map(libelleEntreprise) } : null };

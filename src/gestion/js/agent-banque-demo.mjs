@@ -127,7 +127,7 @@ export function phraseBanque(nom, r) {
   if (r.erreur) return r.conseil || "Je ne peux pas lire la Banque avec cet accès.";
   if (nom === "banque_mouvements") {
     if (!r.lignes.length) return "Je ne trouve aucune ligne dans le relevé lu. Précisez le mois, le montant ou le sens.";
-    return [`${r.total} ligne${r.total > 1 ? "s" : ""}${r.tronque ? ` (j'en montre ${r.lignes.length})` : ""} :`, ...r.lignes.slice(0, 8).map((l) => `- ${ligneCourte(l)}`), "Les gestes (valider, refuser, expliquer, ignorer) se font dans l'écran Banque : je ne modifie rien d'ici."].join("\n");
+    return [`${r.total} ligne${r.total > 1 ? "s" : ""}${r.tronque ? ` (j'en montre ${r.lignes.length})` : ""} :`, ...r.lignes.slice(0, 8).map((l) => `- ${ligneCourte(l)}`), r.lignes[0].lien || "", "Les gestes (valider, refuser, expliquer, ignorer) se font dans l'écran Banque : je ne modifie rien d'ici."].join("\n");
   }
   if (nom === "banque_nets_sortis") {
     if (!r.nets.length) return "Aucun net rapproché en banque ne diffère de ce que les dossiers notent payé.";
@@ -138,7 +138,7 @@ export function phraseBanque(nom, r) {
     return [`${r.fiches.length} fiche${r.fiches.length > 1 ? "s" : ""} possible${r.fiches.length > 1 ? "s" : ""}, les plus proches d'abord :`, ...r.fiches.slice(0, 5).map((x) => `- ${x.sorte === "net" ? "Net" : "Commission"} du dossier ${x.dossier}${x.partenaire ? `, ${x.partenaire}` : ""}, ${x.service} : reste ${f(x.net_reste ?? x.commission_reste ?? 0, x.devise)}${x.pleine ? " (fiche pleine)" : ""}${x.montant_exact ? ", montant exact" : ""}.`), "Pour choisir une fiche, utilisez « Expliquer » sur la ligne dans l'écran Banque."].join("\n");
   }
   // banque_mouvement
-  if (r.plusieurs) return [`${r.total} lignes correspondent, laquelle ?`, ...r.lignes.map((l) => `- ${ligneCourte(l)}`)].join("\n");
+  if (r.plusieurs) return [`${r.total} lignes correspondent, laquelle ?`, ...r.lignes.map((l) => `- ${ligneCourte(l)}`), r.lignes[0].lien || ""].join("\n");
   if (r.masque) return `${ligneCourte(r)} Cette ligne est de salaire : je n'en vois que le montant.`;
   const m = r.mouvement;
   const tete = `${m.sens === "entree" ? "Virement reçu" : "Paiement"} de ${f(m.montant, m.devise)} le ${jjmm(m.date)}${m.qui ? `, ${m.qui}` : ""}. Statut : ${STATUT[m.statut] || m.statut}${m.reste_a_expliquer ? `, ${f(m.reste_a_expliquer, m.devise)} restent à expliquer` : ""}.`;
@@ -149,7 +149,7 @@ export function phraseBanque(nom, r) {
     return `Proposé : ${p.sorte} de ${f(p.montant, m.devise)}${p.origine ? `, ${ORIGINES[p.origine] || p.origine}` : ""}${p.confiance !== undefined ? `, confiance ${p.confiance} %` : ""}.${p.raison ? ` Raison : ${p.raison}` : ""}${fiche}${p.blocage_probable ? ` La base refuserait probablement ce clic : « ${p.blocage_probable} » (un calcul, pas un refus enregistré).` : ""}`;
   });
   const questions = (r.questions_de_la_banque || []).map((q) => `Question de la Banque : ${q.question}`);
-  return [tete, ...parts, ...questions, `Pour agir : ${r.ecran}. Je lis seulement, je ne modifie rien dans la Banque.`].join("\n\n");
+  return [tete, ...parts, ...questions, `Pour agir : ${r.ecran}. Je lis seulement, je ne modifie rien dans la Banque.`, m.lien || ""].join("\n\n");
 }
 
 // Un tour simulé : l'appel d'outil (à garder dans le fil comme la fonction), son résultat et la phrase de l'agent. `banque` : sourceBanqueDemo.
