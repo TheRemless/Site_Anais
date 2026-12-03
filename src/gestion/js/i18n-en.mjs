@@ -4161,7 +4161,7 @@ export const EN = {
   "Je regarde les horaires": "Checking the timetables",
   "Je situe les hôtels": "Locating the hotels",
   "L'assistant a pris trop de temps : demandez-lui de continuer.": "The assistant took too long: ask it to continue.",
-  "L'assistant lit le catalogue (prix de vente seulement), les horaires, les clients et les dossiers de l'entreprise. Jamais un net, une marge ni un nom de prestataire. Chaque proposition attend votre clic.": "The assistant reads the company's price list (selling prices only), timetables, clients and files. Never a net price, a margin or a supplier name. Every proposal waits for your click.",
+  "L'assistant lit le catalogue, les horaires, les clients, les dossiers et, sur demande, la comptabilité. Chacun n'obtient que ce que ses droits lui montrent : les nets, les marges, les commissions, la banque et les noms de partenaires seulement avec le droit correspondant. Ces chiffres ne vont jamais dans une réponse au client. Chaque proposition attend votre clic.": "The assistant reads the price list, timetables, clients, files and, on request, the accounts. Each person only gets what their rights show them: net prices, margins, commissions, bank and partner names only with the matching right. Those figures never go into a reply to the client. Every proposal waits for your click.",
   "L'assistant n'est pas allumé pour cette entreprise.": "The assistant is not switched on for this company.",
   "L'assistant réfléchit": "The assistant is thinking",
   "L'onglet Assistant est éteint pour cette entreprise (Réglages).": "The Assistant tab is switched off for this company (Settings).",

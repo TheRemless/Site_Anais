@@ -3,7 +3,8 @@
 // lectures et écritures passent par les règles RLS, comme dans l'outil. Seul le journal (compte et coût) s'écrit avec la clé de service.
 //
 // Ce qui part chez Anthropic : les messages de la personne avec leurs pièces jointes (fichiers.js) et ce que les outils rendent (tarifs de vente, horaires, lieux, clients et
-// dossiers de l'entreprise). Jamais un net, une marge ni un nom de prestataire : les outils les retirent (outils.js). Rien n'est écrit dans
+// dossiers de l'entreprise), et, sur demande, la comptabilité et la banque. Les nets, marges, commissions et noms de prestataires ne sont
+// rendus qu'avec le droit correspondant (outils.js) et n'entrent jamais dans une réponse au client. Rien n'est écrit dans
 // les dossiers : les propositions sont des cartes que la personne valide dans l'écran.
 //
 // Espace unifié Secret et Taxi (unifie.js, migration 63) : quand la conversation est rangée chez Secret ou Taxi et que la personne a aussi

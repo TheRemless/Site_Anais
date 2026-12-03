@@ -5,7 +5,7 @@
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-discussions-reservees.mjs
 import { PGlite } from "@electric-sql/pglite";
-import { migrations as listeMigrations } from "./verif-migrations.mjs";
+import { migrations as listeMigrations, horsEtatFinal } from "./verif-migrations.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -243,6 +243,7 @@ ok(!!r.resultat.controles_banque_non_faits && !r.resultat.a_demander_d_abord, "s
 
 // ---- 3. Retour arrière --------------------------------------------------------------------------------------------------------------------
 console.log("3. retour");
+horsEtatFinal("retour arrière de la migration 262, puis rejeu", 2);
 await db.exec(lire(RETOUR));
 await db.exec(lire(RETOUR));
 ok((await un("select count(*)::int n from information_schema.columns where table_name = 'agent_conversations' and column_name = 'droits_requis'")).n === 0, "la colonne est partie");
