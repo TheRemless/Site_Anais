@@ -32,6 +32,39 @@ test("R421-02 : chauffeur sans langue en thaï, sa langue réglée sinon ; un me
   i18n.forcerLangue("fr");
 });
 
+test("appareil partagé : le thaï d'un compte ne passe jamais au compte sans langue qui se connecte ensuite", () => {
+  const ecrites = [];
+  const gardee = () => localStorage.getItem("gestion-langue");
+  const connecter = (langue, partenaire = false) => {
+    E.etat.moi = { user_id: "u-essai", langue };
+    E.etat.store = { definirMaLangue: async (l) => void ecrites.push(l) };
+    E.adopterLangue({ partenaire });
+    return i18n.langueChoisie();
+  };
+  localStorage.removeItem("gestion-langue");
+  E.connexion.langueChoisie = false;
+  assert.equal(connecter(null, true), "th");
+  assert.equal(gardee(), null, "le thaï d'un partenaire sans langue s'affiche sans se garder");
+  assert.notEqual(connecter(null), "th", "partenaire sans langue puis membre sans langue");
+
+  assert.equal(connecter("th"), "th");
+  assert.notEqual(connecter(null), "th", "compte réglé en thaï puis membre sans langue");
+  assert.deepEqual(ecrites, [], "rien n'est écrit dans le compte suivant");
+  assert.equal(connecter(null, true), "th", "un second partenaire lit toujours le thaï");
+
+  assert.equal(connecter("fr"), "fr");
+  assert.equal(connecter(null), "fr", "français ou anglais : repris du navigateur, comme avant");
+
+  localStorage.setItem("gestion-langue", "th");
+  E.connexion.langueChoisie = true;
+  ecrites.length = 0;
+  assert.equal(connecter(null), "th", "le thaï choisi à la connexion reste le choix de la personne");
+  assert.deepEqual(ecrites, ["th"]);
+  assert.equal(E.connexion.langueChoisie, false);
+  localStorage.removeItem("gestion-langue");
+  i18n.forcerLangue("fr");
+});
+
 test("R421-07 : un thaï refusé par la base est dit et l'écran revient à la langue d'avant", async () => {
   E.etat.session = { id: "u-essai", email: "essai@exemple.test" };
   E.etat.moi = { user_id: "u-essai", langue: "fr" };

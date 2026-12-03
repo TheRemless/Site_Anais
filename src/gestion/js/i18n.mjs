@@ -62,11 +62,12 @@ export function definirLangue(code) {
   return true;
 }
 
-// Pour les tests et la première ouverture : change la langue sans toucher au stockage.
+// Change la langue affichée sans la garder dans ce navigateur (compte partenaire sans langue, tests).
 export function forcerLangue(code) {
   if (!estLangue(code)) return;
   langue = code;
   if (langueActive() === "en") chargerAnglais();
+  if (typeof document !== "undefined" && document.documentElement) document.documentElement.lang = langueActive();
 }
 
 // La première langue préférée du navigateur que l'outil propose en entier (« fr-BE » vaut « fr »), sinon l'anglais. Le thaï ne se

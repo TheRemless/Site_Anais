@@ -14,7 +14,7 @@ import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
 import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
-import { tr, definirLangue, langueStockee, estLangue, pretLangue, langueChoisie } from "./i18n.mjs";
+import { tr, definirLangue, langueStockee, estLangue, pretLangue, langueChoisie, forcerLangue, langueDuNavigateur } from "./i18n.mjs";
 import { exempleDe, noterExemples } from "./exemples.mjs";
 import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
@@ -256,8 +256,11 @@ export function adopterLangue({ partenaire = false } = {}) {
   const locale = langueStockee();
   if (estLangue(compte) && !connexion.langueChoisie) return void definirLangue(compte);
   // Un choix fait sur l'écran de connexion reste prioritaire (il s'enregistre plus bas, comme pour tout compte).
-  if (partenaire && !estLangue(compte) && !connexion.langueChoisie) return void definirLangue("th");
+  if (partenaire && !estLangue(compte) && !connexion.langueChoisie) return void forcerLangue("th");
+  const choisie = connexion.langueChoisie;
   connexion.langueChoisie = false;
+  // Le thaï du compte d'avant (gardé sur cet appareil, ou encore affiché) ne passe jamais à un compte sans langue : seul un choix fait à la connexion compte.
+  if (!choisie && (locale === "th" || (!locale && langueChoisie() === "th"))) return void forcerLangue(langueDuNavigateur(navigator.languages || [navigator.language]));
   if (locale) {
     definirLangue(locale);
     if (locale !== compte) enregistrerLangue(locale);
