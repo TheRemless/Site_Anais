@@ -611,8 +611,16 @@ r = await essaie(compteSeul, "select banque_rouvrir($1)", [mE1]);
 ok(refuse(r, "dont vous ne voyez pas les prix nets") && (await net(E1)).net_paye === 1400 && (await un("select statut s from banque_mouvements where id = $1", [mE1])).s !== "a_expliquer", "rouvrir sans voir les nets du service : refusé en entier, rien ne change (avant : 1 400 effacés)");
 r = await essaie(compteSeul, "select banque_import_annuler($1)", [IMP2]);
 ok(!r.ok && (await net(E1)).net_paye === 1400 && (await net(E3)).net_paye === 300, `annuler le relevé entier : refusé en entier (${(r.err || "passé").slice(0, 80)})`);
+// Remplacer le relevé (la fonction « banque » a écrit le nouveau à l'écart) : même règle, refusé en entier.
+const IMP3 = (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin, statut) values ($1, $2, $3, '2026-11', 'pdf', repeat('e', 64), 9000, 0, 'annule') returning id", [Z, AUTRE, CPT2])).id;
+const statuts = async () => (await un("select string_agg(statut, ',' order by empreinte) s from banque_imports where id in ($1, $2)", [IMP2, IMP3])).s;
+r = await essaie(compteSeul, "select banque_import_remplacer($1, $2)", [IMP2, IMP3]);
+ok(refuse(r, "dont vous ne voyez pas les prix nets") && (await net(E1)).net_paye === 1400 && (await net(E3)).net_paye === 300 && (await statuts()) === "garde,annule", `remplacer le relevé sans voir les nets : refusé en entier, l'ancien relevé reste (${(r.err || "passé").slice(0, 80)})`);
 r = await essaie(lesDeux, "select banque_rouvrir($1)", [mE2]);
 ok(r.ok && (await net(E3)).net_paye === null && (await net(E2)).net_paye === 100 && (await attend(E2)).length === 0, `avec la lecture des nets : le virement groupé se rouvre, chaque service revient à ce qui est noté à la main (${r.err || "ok"})`);
+
+r = await essaie(lesDeux, "select banque_import_remplacer($1, $2)", [IMP2, IMP3]);
+ok(r.ok && (await net(E1)).net_paye === null && (await statuts()) === "remplace,garde", `avec la lecture des nets : le relevé se remplace, le versement de l'ancien part (${r.err || "ok"})`);
 
 // ---- Relecture B, cas d'avant la 255 et appels directs -------------------------------------------------------------------------------------------
 const B01 = await service("B01 oui sur une grosse sortie essai", 1400);
@@ -669,6 +677,28 @@ ok(!(await cible(B1)).manque.includes("sortie_banque_attend") && !(await cible(F
 const sp = (await un("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, statut, montant_vente, paye_sur_place) values ($1, $2, $3, 'Sur place fiduciaire essai', current_date - 5, 'confirme', 1000, true) returning id", [SECRET, D, P])).id;
 ok(!(await cible(sp)).manque.includes("sortie_banque_attend"), "service payé sur place (commission) : la règle ne s'applique pas");
 ok((await un("select has_function_privilege('authenticated', 'nets_sortie_attend(uuid)', 'execute') a, has_function_privilege('anon', 'nets_sortie_attend(uuid)', 'execute') b")).a === false, "nets_sortie_attend est fermée aux connectés : seule fiduciaire_cible l'appelle");
+// Jusqu'à la facture, client soldé (constat R446-06) : mêmes résultats avec la 222 (PR 446) jouée avant la 255, ou sans elle.
+const factureDe = async (titre, gestes) => {
+  const d = (await un("insert into dossiers (entite_id, ref, client_id) select entite_id, $2, client_id from dossiers where id = $1 returning id", [D, `ESSAI-255-F${gestes.rang}`])).id;
+  await db.query("insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ($1, $2, 'facture', current_date - 30, $3::jsonb)", [SECRET, d, JSON.stringify({ devise: "THB", lignes: [{ id: "l1", kind: "ligne", libelle: "x", unite: 3000, qte: 1 }] })]);
+  await db.query("insert into paiements (entite_id, dossier_id, date, montant) values ($1, $2, current_date - 20, 3000)", [SECRET, d]);
+  const s = await service(titre, 2500, { dossier: d });
+  await db.query("update reservations set montant_vente = 3000 where id = $1", [s]);
+  await payer(editeur, [{ reservation_id: s, montant: 1000 }], await lot(), { date: "current_date - 9" });
+  const rap = await proposer(await netId(s), 1500, gestes.rang, "current_date - 4");
+  await valider(rap);
+  return { s, rap, lire: async () => { const x = await un("select pret, manque, cible::float8 cible, date_cible::text le from fiduciaire_cible($1)", [s]); return `${x.pret}|${x.cible}|${x.le || ""}|${[...x.manque].sort().join()}`; } };
+};
+const H1 = await factureDe("Facture en plus essai", { rang: 140 });
+ok((await H1.lire()) === "false|0||prestataire_partiel,sortie_banque_attend", `1 000 notés sur 2 500, 1 500 sortis, sans réponse : aucune facture (${await H1.lire()})`);
+await trancher(editeur, H1.s, false);
+ok((await H1.lire()) === `true|500|${await jourMoins(4)}|`, `« en plus » : 500 à facturer, datés du jour de la sortie (${await H1.lire()})`);
+await rouvrir(H1.rap);
+ok((await H1.lire()) === "false|0||prestataire_partiel", `sortie rouverte : plus de facture (${await H1.lire()})`);
+const H2 = await factureDe("Facture même argent essai", { rang: 141 });
+await trancher(editeur, H2.s, true);
+ok((await net(H2.s)).net_paye === 1500 && (await H2.lire()) === "false|0||prestataire_partiel", `« le même argent » : 1 500 payés sur 2 500, le service reste payé en partie, aucune facture (${await H2.lire()})`);
+
 // Le contrôle demandé par l'orchestration : sur la base d'aujourd'hui, toutes migrations jouées, fiduciaire_cible porte les deux règles.
 // Une migration suivante qui la réécrit en entier sans elles fait échouer ici.
 const corpsCible = async () => (await un("select prosrc from pg_proc where proname = 'fiduciaire_cible'")).prosrc;

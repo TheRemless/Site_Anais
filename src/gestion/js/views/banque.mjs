@@ -26,6 +26,7 @@ const CSS = "css/banque.css";
 const ERREURS = {
   compte_introuvable: N_("Ce compte n'est plus accessible."),
   droit: N_("Vos droits ne permettent pas ce geste."),
+  nets_invisibles: N_("Le relevé déjà importé note le paiement d'un service dont vous ne voyez pas les prix nets. Rien n'a été remplacé. Une personne qui les voit peut le faire."),
   mot_de_passe_manquant: N_("Le fichier est protégé par un mot de passe : posez-le d'abord dans Comptes."),
   mot_de_passe: N_("Le mot de passe enregistré pour ce compte n'ouvre pas ce fichier. Corrigez-le dans Comptes."),
   format: N_("Ce fichier n'est pas un export Excel de la banque (.xls) ni un PDF."),

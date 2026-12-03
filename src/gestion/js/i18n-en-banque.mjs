@@ -5,6 +5,7 @@ export const EN_BANQUE = {
   "Détail réservé à qui voit les salaires": "Detail reserved for people who can see salaries",
   "Ce compte n'est plus accessible.": "This account is no longer available.",
   "Vos droits ne permettent pas ce geste.": "Your access rights do not allow this.",
+  "Le relevé déjà importé note le paiement d'un service dont vous ne voyez pas les prix nets. Rien n'a été remplacé. Une personne qui les voit peut le faire.": "The statement already imported records a payment for a service whose net price you cannot see. Nothing was replaced. Someone who can see it may do it.",
   "Le fichier est protégé par un mot de passe : posez-le d'abord dans Comptes.": "The file is password-protected: set the password in Accounts first.",
   "Le mot de passe enregistré pour ce compte n'ouvre pas ce fichier. Corrigez-le dans Comptes.": "The password saved for this account does not open this file. Correct it in Accounts.",
   "Ce fichier n'est pas un export Excel de la banque (.xls) ni un PDF.": "This file is neither the bank's Excel export (.xls) nor a PDF.",
