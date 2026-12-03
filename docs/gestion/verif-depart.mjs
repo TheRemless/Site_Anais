@@ -277,7 +277,7 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   ok((await appel(db, O.A.admin, "noter_export(0)")) === true && (await eff(O.C.admin, O.A.org)).exporte_le, "l'export téléchargé se note et l'éditeur le voit");
   // Un export d'avant le dernier jour de travail : refusé, et l'aperçu compte ce qui manque.
   const travail = await copier(db);
-  const dates = await q(travail, "select table_name t, column_name c from information_schema.columns where table_schema = 'public' and data_type = 'timestamp with time zone' and column_name in ('created_at', 'cree_le', 'recu_le', 'envoye_le', 'importe_le') and table_name in (select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE')");
+  const dates = await q(travail, "select table_name t, column_name c from information_schema.columns where table_schema = 'public' and data_type = 'timestamp with time zone' and column_name in ('created_at', 'cree_le', 'recu_le', 'envoye_le', 'importe_le', 'updated_at', 'maj_le', 'modifie_le', 'annule_le') and table_name in (select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE')");
   await travail.exec(`set session_replication_role = replica; ${dates.map((x) => `update "${x.t}" set "${x.c}" = "${x.c}" - interval '60 days';`).join(" ")} set session_replication_role = origin; update fermetures_organisation set exporte_le = now() - interval '31 days', exporte_manquants = 1`);
   const avantTravail = await appel(travail, O.C.admin, "effacer_organisation($1)", [O.A.org]);
   ok(avantTravail.travail_depuis === 0 && avantTravail.exporte_le && avantTravail.exporte_manquants === 1, "export ancien, rien saisi depuis : il suffit, sa date et ses fichiers manquants sont rendus");
@@ -300,6 +300,19 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
     ok(note === true && e.travail_depuis === 1 && refus.refus === "export_perime", `${quoi} pendant que l'export tourne : comptée, l'effacement attend un nouvel export${refus.refus === "export_perime" ? "" : ` : ${JSON.stringify([note, e.travail_depuis, refus]).slice(0, 200)}`}`);
     await appel(t, O.A.admin, "export_tables()"); await appel(t, O.A.admin, "noter_export(0)");
     ok((await appel(t, O.C.admin, "effacer_organisation($1)", [O.A.org])).travail_depuis === 0, "… et un export refait après la lève");
+    await t.close();
+  }
+  {
+    // Deux exports du même compte : le premier fini ne prend pas le début du second (R451-B34). Une dépense ancienne corrigée compte (R451-B35).
+    const t = await copier(db);
+    await appel(t, O.A.admin, "export_tables()");
+    await sous(t, O.A.employe, "insert into clients (entite_id, nom) values ($1, 'Entre deux exports')", [O.A.e1]);
+    await appel(t, O.A.admin, "export_tables()"); await appel(t, O.A.admin, "noter_export(0)");
+    ok((await appel(t, O.C.admin, "effacer_organisation($1)", [O.A.org])).travail_depuis === 1, "une saisie entre deux exports lancés ensemble est comptée");
+    await appel(t, O.A.admin, "export_tables()"); await appel(t, O.A.admin, "noter_export(0)");
+    const avantD = (await appel(t, O.C.admin, "effacer_organisation($1)", [O.A.org])).travail_depuis;
+    await t.exec(`set session_replication_role = replica; update banque_depenses set note = 'corrigée', maj_le = now() where id = '${idDe("banque_depenses", "A", 1)}'; set session_replication_role = origin;`);
+    ok(avantD === 0 && (await appel(t, O.C.admin, "effacer_organisation($1)", [O.A.org])).travail_depuis === 1, "une dépense ancienne corrigée après l'export est comptée");
     await t.close();
   }
   const lireArchives = (org) => q(db, "select id, journal, archive_le, archive_par, ligne from journaux_archives where organisation_id = $1 order by id", [org]);

@@ -317,7 +317,8 @@ declare
 begin
   if org is null or not coalesce(est_super_admin(), false) or coalesce(p_org, org) <> org then raise exception 'Réservé à l''administration générale' using errcode = '42501'; end if;
   -- L'heure de la base, pas celle de l'écran : l'export commence ici (noter_export).
-  update fermetures_organisation set export_debuts = export_debuts || jsonb_build_object(coalesce(auth.uid()::text, ''), now()) where organisation_id = org and annulee_le is null;
+  -- Deux exports du même compte en même temps : le premier début compte, rien de ce qui est né entre les deux ne manque. Un export abandonné s'oublie après six heures.
+  update fermetures_organisation set export_debuts = export_debuts || jsonb_build_object(coalesce(auth.uid()::text, ''), case when (export_debuts ->> auth.uid()::text)::timestamptz > now() - interval '6 hours' then export_debuts -> auth.uid()::text else to_jsonb(now()) end) where organisation_id = org and annulee_le is null;
   for t in select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and relname <> all (export_exclues()) order by 1 loop
     f := filtre_organisation(t);
     if f is null then continue; end if;
@@ -472,8 +473,9 @@ end
 $$;
 revoke all on function effacer_organisation_interne(uuid) from public, anon, authenticated;
 
--- Ce qui est né dans l'agence depuis une date : le journal, qui qu'en soit l'auteur, puis chaque ligne créée dans une table exportée que le journal ne raconte pas (messages,
--- demandes du site, fils de l'assistant). Ni les notifications, ni les rappels envoyés, ni les caches d'itinéraires : personne ne les réclame.
+-- Ce qui est né ou a changé dans l'agence depuis une date : le journal, qui qu'en soit l'auteur, puis chaque ligne créée ou modifiée dans une table exportée que le journal ne
+-- raconte pas (messages, demandes du site, dépenses, fils de l'assistant). Ni les notifications, ni les rappels envoyés, ni les caches d'itinéraires, ni les brouillons et
+-- l'état des conversations, qui bougent sans travail. Limite : la correction d'une ligne ancienne dans une table sans date de modification (mouvement bancaire, note WhatsApp).
 create or replace function travail_depuis(p_org uuid, p_depuis timestamptz) returns integer language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   r record;
@@ -482,8 +484,8 @@ declare
   total integer := (select count(*) from journal j where (j.organisation_id = p_org or j.entite_id in (select id from entites where organisation_id = p_org)) and j.created_at > p_depuis and j.table_name not in ('fermetures_organisation', 'conservation', 'effacements'));
 begin
   for r in select c.relname::text t, string_agg(format('x.%I', a.attname), ', ') dates from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.atttypid = 'timestamptz'::regtype
-      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and a.attname in ('created_at', 'cree_le', 'recu_le', 'envoye_le', 'importe_le') and c.relname <> all (export_exclues())
-        and c.relname !~ '^(journal|notifications|rappels_|partenaires_notifs|temps_trajets|hotels_lieux|assistant_alertes|whatsapp_evenements|whatsapp_messages_nuit)' group by 1 loop
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and a.attname in ('created_at', 'cree_le', 'recu_le', 'envoye_le', 'importe_le', 'updated_at', 'maj_le', 'modifie_le', 'annule_le') and not (c.relname = 'whatsapp_conversations' and a.attname = 'updated_at') and c.relname <> all (export_exclues())
+        and c.relname !~ '^(journal|notifications|rappels_|partenaires_notifs|temps_trajets|hotels_lieux|lieux_geo|trajets_ors|liaisons_ferry|agent_brouillons|whatsapp_brouillons|whatsapp_comptes|whatsapp_reglages|quotas_|assistant_alertes|whatsapp_evenements|whatsapp_messages_nuit)' group by 1 loop
     f := filtre_organisation(r.t);
     if f is null then continue; end if;
     execute format('select count(*) from public.%I x where (%s) and greatest(%s) > $2 and not exists (select 1 from public.journal j where j.table_name = %L and j.created_at > $2 and j.cible = to_jsonb(x) ->> ''id'')', r.t, f, r.dates, r.t) into n using p_org, p_depuis;

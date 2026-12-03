@@ -25,6 +25,19 @@ begin
   return old;
 end
 $$;
+drop index if exists corbeille_dossier;
+drop index if exists corbeille_client;
+drop index if exists documents_historique_menage;
+-- Définition de la migration 22.
+create or replace function proteger_client_corbeille() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  -- Seulement les dossiers encore restaurables (90 jours) : une ligne plus ancienne n'est plus une raison de garder le client.
+  if exists (select 1 from corbeille where table_name = 'dossiers' and supprime_le > now() - interval '90 days' and ligne->>'client_id' = old.id::text) then
+    raise exception 'Ce client a un dossier dans la corbeille : restaurez ce dossier avant de supprimer le client' using errcode = '23503';
+  end if;
+  return old;
+end
+$$;
 -- Définition de la migration 15.
 create or replace function archiver_document() returns trigger language plpgsql security definer set search_path = public as $$
 begin

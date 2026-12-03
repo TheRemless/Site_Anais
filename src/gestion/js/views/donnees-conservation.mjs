@@ -90,7 +90,7 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
         "fieldset",
         null,
         h("legend", null, f.nom || tr("Sans nom")),
-        h("p", { class: "aide" }, [f.genre === "conversation" ? tr("conversation WhatsApp") : f.entreprise, f.genre === "conversation" && f.entreprise !== f.nom ? f.entreprise : null, f.raisons.map((r) => tr(RAISONS_FICHE[r] || r)).join(", ")].filter(Boolean).join(" · ")),
+        h("p", { class: "aide" }, [f.genre === "conversation" ? tr("conversation WhatsApp") : f.genre === "supprimee" ? tr("fiche déjà supprimée, des traces restent") : null, f.genre === "conversation" ? null : f.entreprise, f.genre === "conversation" && f.entreprise !== f.nom ? f.entreprise : null, f.raisons.map((r) => tr(RAISONS_FICHE[r] || r)).join(", ")].filter(Boolean).join(" · ")),
         radio("meme", tr("C'est la même personne, l'effacer aussi")),
         radio("autre", tr("C'est quelqu'un d'autre, la garder"))
       );
@@ -126,6 +126,7 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
     ["proche", N_("C'est sans doute elle"), N_("Son nom collé, coupé ou écrit autrement.")],
     ["numero", N_("Son numéro, un autre nom"), N_("Ces demandes du site portent son numéro et le nom de quelqu'un d'autre. Cochez pour supprimer la demande.")],
     ["voyage", N_("Dans le voyage en cours d'un autre client"), N_("Son nom y sert encore. Cochez pour le retirer maintenant, ou revenez après le voyage : Données et conservation, « Effacer une personne sans fiche ».")],
+    ["fichier", N_("Fichiers à son nom, dans un dossier supprimé"), N_("On ne sait plus à qui était le dossier. Cochez les fichiers qui sont à elle.")],
     ["nom_seul", N_("Peut-être un proche"), N_("Ces textes portent son nom de famille, ou un nom composé qui contient le sien. Cochez ceux qui parlent d'elle.")],
   ];
   function mentions(b) {
@@ -207,7 +208,7 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
     }
     if (b.refus === "perime") return apercu(tr(REFUS.perime));
     if (b.refus) return refuser(b);
-    const f = b.fichiers ? await etat.store.viderFichiers().catch(() => ({ restent: -1 })) : { restent: 0 };
+    const f = b.fichiers || (b.decisions || {}).fichiers_choisis ? await etat.store.viderFichiers().catch(() => ({ restent: -1 })) : { restent: 0 };
     const gardees = (b.decisions || {}).gardees || 0;
     toast(f.restent ? tr("Personne effacée. Des fichiers restent à supprimer : Administration, Données et conservation.") : gardees ? pluriel(gardees, N_("Personne effacée. {n} texte d'un autre client garde son nom, comme choisi."), N_("Personne effacée. {n} textes d'autres clients gardent son nom, comme choisi.")) : tr("Personne effacée."), !!f.restent);
     fermer();

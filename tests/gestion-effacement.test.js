@@ -109,9 +109,11 @@ test("la démonstration efface comme la base : aperçu sans effet, refus, homony
   const parti = base(); parti.clients.shift(); parti.dossiers = []; parti.whatsapp_conversations = []; parti.journal[0].entite_id = "e";
   assert.equal(outils(parti).effacer({ saisi: { nom: "Quartefeuille" } }).refus, "saisie");
   assert.equal(outils(parti).effacer({ saisi: { prenom: "Ana", nom: "Inconnue" } }).refus, "aucune_trace");
-  const sp = outils(parti).effacer({ saisi: { prenom: "zelie", nom: "QUARTEFEUILLE", telephone: "07700 900123" } });
+  const saisie = { saisi: { prenom: "zelie", nom: "QUARTEFEUILLE", telephone: "07700 900123" } };
+  assert.deepEqual(outils(parti).effacer(saisie).fiches.map((f) => [f.id, f.genre]), [["c1", "supprimee"]]);
+  const sp = outils(parti).effacer({ ...saisie, clients: ["c1"] });
   assert.deepEqual([sp.anciennes, sp.remplace.journal, sp.remplace.taches], [1, 1, 1]);
-  assert.ok(outils(parti).effacer({ saisi: { prenom: "zelie", nom: "QUARTEFEUILLE", telephone: "07700 900123" }, essai: false, jeton: sp.jeton }).recu);
+  assert.ok(outils(parti).effacer({ ...saisie, clients: ["c1"], essai: false, jeton: sp.jeton }).recu);
   assert.ok(!/Quartefeuille|900123|900 123/i.test(JSON.stringify(parti)), JSON.stringify(parti));
   assert.throws(() => outils(base(), { user_id: "u", super_admin: false }).effacer({ clients: ["c1"] }), /administration générale/);
 });

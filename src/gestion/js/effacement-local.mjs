@@ -50,7 +50,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     // Tous les mots du nom trouvé sont dans le sien, prénom compris : « Paul Passavant » et « Passavant » ne sont pas « Ursule Passavant » (eff_est_elle).
     const nomme = (nom) => mots(nom).length > 0 && siens().some((c) => mots(nom).every((x) => mots([c.prenom, c.nom].filter(Boolean).join(" ")).includes(x)) && (!c.prenom || mots(c.prenom).some((x) => mots(nom).includes(x))));
     const aSonNumero = (c) => tels().some((t) => memeTel(t, c.telephone));
-    for (const c of toutesConvs) if (!gardes.has(c.id) && !gardes.has(c.client_id) && ((cs.has(c.client_id) && (nomme(c.nom) || (!mots(c.nom).length && aSonNumero(c)))) || (!c.client_id && nomme(c.nom) && aSonNumero(c)))) vs.add(c.id);
+    for (const c of toutesConvs) if (!gardes.has(c.id) && !gardes.has(c.client_id) && ((cs.has(c.client_id) && (nomme(c.nom) || !mots(c.nom).length) && (mots(c.nom).length > 1 || aSonNumero(c))) || (!c.client_id && mots(c.nom).length > 1 && nomme(c.nom) && aSonNumero(c)))) vs.add(c.id);
     for (const c of toutesConvs) if (vs.has(c.id) && telsGardes.some((t) => memeTel(t, c.telephone))) vs.delete(c.id);
     if (!cs.size && !vs.size && !s) return { refus: conversations.some((id) => toutesConvs.some((c) => c.id === id)) ? "numero_partage" : "introuvable" };
     const partenaire = toutesConvs.find((c) => vs.has(c.id) && c.partenaire_id);
@@ -64,9 +64,12 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     noms = [...noms, ...attente.filter((n) => oui.includes(n))];
     attente = attente.filter((n) => !oui.includes(n));
     const mails = [...data.clients.filter((c) => cs.has(c.id)), ...(s ? [s] : [])].map((c) => simple(c.email)).filter(Boolean);
-    const anciennes = new Set((data.journal || []).filter((j) => j.table_name === "clients" && ents.has(j.entite_id) && !data.clients.some((c) => c.id === j.cible) && noms.some((n) => simple(n) === simple(j.libelle))).map((j) => j.cible));
+    // Une fiche déjà supprimée à son nom est peut-être une homonyme : la base et la démo demandent.
+    const parties = new Map((data.journal || []).filter((j) => j.table_name === "clients" && ents.has(j.entite_id) && !data.clients.some((c) => c.id === j.cible)).map((j) => [j.cible, j]));
+    const anciennes = new Set(clients.filter((id) => parties.has(id)));
     const autres = [
       ...data.clients.filter((c) => ents.has(c.entite_id) && !cs.has(c.id)).map((c) => ({ id: c.id, genre: "client", nom: nomDe(c), entreprise: (data.entites.find((e) => e.id === c.entite_id) || {}).nom, raisons: [tels().some((t) => memeTel(t, c.telephone)) && "telephone", mails.includes(simple(c.email)) && "email", toutesConvs.some((v) => vs.has(v.id) && v.client_id === c.id) && "conversation", [...noms, ...attente].some((n) => simple(n) === simple(nomDe(c))) && "nom"].filter(Boolean) })),
+      ...[...parties.values()].filter((j) => !anciennes.has(j.cible) && noms.some((n) => simple(n) === simple(j.libelle))).map((j) => ({ id: j.cible, genre: "supprimee", nom: j.libelle, entreprise: (data.entites.find((e) => e.id === j.entite_id) || {}).nom, raisons: ["nom"] })),
       ...toutesConvs.filter((c) => !vs.has(c.id) && !gardes.has(c.client_id) && !c.partenaire_id && !telsGardes.some((t) => memeTel(t, c.telephone))).map((c) => ({ id: c.id, genre: "conversation", nom: c.nom || c.telephone, entreprise: c.telephone, raisons: [cs.has(c.client_id) && "reliee", aSonNumero(c) && "telephone", [...noms, ...attente].some((n) => simple(n) === simple(c.nom)) && "nom"].filter(Boolean) })),
     ].filter((x) => x.raisons.length);
     if (autres.some((x) => !gardes.has(x.id))) return { refus: "autres_fiches", fiches: autres.filter((x) => !gardes.has(x.id)) };
@@ -121,7 +124,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     for (const t of ["agent_messages", "agent_cartes", "agent_fichiers"]) retirer(t, (l) => fils.has(l.conversation_id));
     retirer("agent_conversations", (c) => fils.has(c.id));
     retirer("agent_memoire", (m) => cs.has(m.client_id));
-    retirer("demandes_site", (d) => ids.has(d.dossier_id) || (ents.has(d.entite_id) && ((telsSeuls.some((t) => memeTel(t, d.telephone)) && (!d.nom || nomme(d.nom) || !siens().length)) || noms.some((n) => simple(n) === simple(d.nom)))));
+    retirer("demandes_site", (d) => ids.has(d.dossier_id) || (ents.has(d.entite_id) && ((telsSeuls.some((t) => memeTel(t, d.telephone)) && mots(d.nom).length > 1 && nomme(d.nom)) || noms.some((n) => simple(n) === simple(d.nom)))));
     const reservees = new Set((copie.demandes_site || []).filter((d) => ents.has(d.entite_id) && telsSeuls.some((t) => memeTel(t, d.telephone))).map((d) => `demandes_site:${d.id}`));
     retirer("taches", (t) => ids.has(t.dossier_id) || vs.has(t.whatsapp_conversation_id));
     for (const t of ["notifications"]) retirer(t, (l) => [...cs, ...vs, ...ids].some((id) => JSON.stringify(l).includes(id)));

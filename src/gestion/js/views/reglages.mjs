@@ -208,7 +208,7 @@ function sectionCorbeille() {
                       class: "secondaire petit",
                       type: "button",
                       onclick: async () => {
-                        if (!(await confirmer(tr("Restaurer le dossier « {ref} » avec ses documents, paiements et réservations ?", { ref: x.ligne.ref }), tr("Restaurer")))) return;
+                        if (!(await confirmer(tr("Restaurer le dossier « {ref} » avec ses documents, paiements et réservations ? Les fichiers joints ne reviennent pas.", { ref: x.ligne.ref }), tr("Restaurer")))) return;
                         try {
                           const id = await restaurerDossier(x.id);
                           toast(tr("Dossier restauré."));
