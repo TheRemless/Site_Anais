@@ -62,6 +62,7 @@ const RAISONS = {
   client_non_solde: "client has not paid in full",
   prestataire_non_paye: "no payment to the provider recorded",
   prestataire_partiel: "provider recorded as paid in part",
+  sortie_banque_attend: "bank payment awaiting an answer",
   marge_nulle: "no margin",
 };
 

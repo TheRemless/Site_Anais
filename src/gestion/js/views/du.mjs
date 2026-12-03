@@ -6,7 +6,7 @@ import { h, champ, modal, toast } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
 import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer, payable } from "../paiements-partenaire-calc.mjs";
-import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, boutonPayer } from "./paiement-partenaire.mjs";
+import { payerApresRelecture, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, lienBanque, boutonPayer } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -20,6 +20,16 @@ export function vueDu() {
   const ecrit = peut("dossiers.ecrire");
   const total = lignes.reduce((s, l) => ({ net_prevu: s.net_prevu + l.net_prevu, net_paye: s.net_paye + l.net_paye, reste: s.reste + l.reste, trop: s.trop + (l.trop || 0), payeSansNet: s.payeSansNet + (l.payeSansNet || 0), vente: s.vente + l.vente, venteAvecNet: s.venteAvecNet + l.venteAvecNet }), { net_prevu: 0, net_paye: 0, reste: 0, trop: 0, payeSansNet: 0, vente: 0, venteAvecNet: 0 });
   const arrondir = (x) => Math.round(x * 100) / 100;
+  // Le bouton d'un groupe dit ce qui s'y fait : « Payer » s'il reste un service payable, « Répondre » s'il ne reste qu'une question sur une sortie
+  // en banque (rien ne se paie avant la réponse), sinon « Détail ».
+  const boutonGroupe = (g) => {
+    const services = ecrit ? detailDu(g.reservations, netAvecSortie) : [];
+    const payer = services.some(payable);
+    const repondre = !payer && services.some((l) => l.question);
+    const qui = { partenaire: nom(g), mois: nomMoisCourt(g.mois) };
+    const aria = payer ? tr("Détail et paiement, {partenaire}, {mois}", qui) : repondre ? `${tr("Répondre pour la sortie en banque")}, ${qui.partenaire}, ${qui.mois}` : tr("Détail, {partenaire}, {mois}", qui);
+    return h("button", { class: payer || repondre ? "principal petit" : "secondaire petit", type: "button", "aria-label": aria, onclick: () => detail(g) }, payer ? tr("Payer") : repondre ? tr("Répondre") : tr("Détail"));
+  };
   // Le détail d'une ligne : chaque service avec son client, ce qui est payé et ce qui reste. Les services à payer sont cochés ;
   // « Payer la sélection » ouvre la fenêtre du paiement (date, moyen, référence) pour ceux qui restent cochés.
   const detail = (g) => {
@@ -27,7 +37,7 @@ export function vueDu() {
     // Un service dont une sortie en banque attend d'être notée n'entre pas dans la sélection (R404-19) : il a son propre bouton.
     const coches = new Set(lignes.filter(payable).map((l) => l.reservation.id));
     const choisies = () => lignes.filter((l) => coches.has(l.reservation.id));
-    const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); fermer(); ouvrirPaiementPartenaire(a, { apres: rafraichir }); } });
+    const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); fermer(); payerApresRelecture(a, { apres: rafraichir }); } });
     const majBouton = () => {
       const a = choisies();
       bouton.textContent = a.length ? tr("Payer la sélection ({montant})", { montant: prix(totalAPayer(a)) }) : tr("Payer la sélection");
@@ -94,7 +104,8 @@ export function vueDu() {
               { cle: "note", titre: tr("Référence"), rendu: (p) => p.note, mobile: "pied" },
               { cle: "montant", titre: tr("Montant"), num: true, tri: (p) => p.montant, rendu: (p) => h("strong", null, prix(p.montant)), mobile: "droite" },
             ],
-            actions: (p) => (ecrit ? h("span", { class: "carte-actions" }, h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement de {montant} à {partenaire}", { montant: prix(p.montant), partenaire: nomPartenaire(p.partenaire_id) || tr("ce partenaire") }), onclick: () => annulerPaiementPartenaire(p.lignes, { apres: rafraichir, lot: p.lot }) }, tr("Annuler le paiement"))) : null),
+            // Un paiement rapproché en banque ne s'annule pas ici : le lien mène à la Banque, où le rapprochement se rouvre.
+            actions: (p) => (p.rapproche ? h("span", { class: "carte-actions" }, lienBanque(p.date)) : ecrit ? h("span", { class: "carte-actions" }, h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement de {montant} à {partenaire}", { montant: prix(p.montant), partenaire: nomPartenaire(p.partenaire_id) || tr("ce partenaire") }), onclick: () => annulerPaiementPartenaire(p.lignes, { apres: rafraichir, lot: p.lot }) }, tr("Annuler le paiement"))) : null),
             tri: { cle: "date", decroissant: true },
           }).noeud
         : null
@@ -137,7 +148,7 @@ export function vueDu() {
               { class: "carte-actions" },
               // Libellé court (relecture R404-08 : « Détail et paiement » faisait déborder le tableau de 17 px à 1440) ; le nom complet, avec le
               // partenaire et le mois, est pour le lecteur d'écran (R404-09 : cinq boutons portaient le même nom).
-              h("button", { class: g.reste > 0 ? "principal petit" : "secondaire petit", type: "button", "aria-label": ecrit && g.reste > 0 ? tr("Détail et paiement, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) : tr("Détail, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }), onclick: () => detail(g) }, ecrit && g.reste > 0 ? tr("Payer") : tr("Détail")),
+              boutonGroupe(g),
               h("a", { class: "bouton secondaire petit", href: lien(g), "aria-label": tr("Services, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) }, tr("Services"))
             ),
           tri: { cle: "mois", decroissant: true },

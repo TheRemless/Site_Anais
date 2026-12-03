@@ -13,6 +13,8 @@ import { phrase, selection, versionAJour, preparerLot, verifierLot, documentPart
 import { fabriquerPdfReleves } from "./releves-pdf.mjs";
 import { feuilleFacture } from "./fiduciaire-pdf.mjs";
 import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
+import { boutonsManque, avecSortieEnAttente } from "./fiduciaire-actions.mjs";
+import { chargerSortisBanque } from "./paiement-partenaire.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { langueActive, tr, pluriel } from "../i18n.mjs";
@@ -480,7 +482,9 @@ export async function vueReleves(moisUrl, cleUrl) {
     return resa ? h("a", { class: "rel-puce manque rel-puce-lien", href: lienService(resa) }, texte) : h("span", { class: "rel-puce manque" }, texte);
   };
 
-  const carteLigne = (l) => {
+  const carteLigne = (brute) => {
+    // À l'affichage seulement : le contenu du relevé (PDF, tableur, versions) ne porte pas les sorties de banque.
+    const l = avecSortieEnAttente(brute);
     const paiements = versementsDe(l);
     const notes = [];
     if (l.origine === "autre") notes.push(h("span", { class: "rel-puce" }, tr("Prestataire changé : seules ses factures restent ici")));
@@ -498,7 +502,10 @@ export async function vueReleves(moisUrl, cleUrl) {
         { class: "rel-service-haut" },
         h("p", { class: "rel-service-meta" }, [l.date_service ? formatDate(l.date_service) : null, l.dossier || null, l.client || null].filter(Boolean).join("  ")),
         h("h3", null, l.libelle),
-        notes.length ? h("div", { class: "rel-puces" }, notes) : null
+        notes.length ? h("div", { class: "rel-puces" }, notes) : null,
+        // Chaque motif « sans facture » a son action (retour du 02.12.2026) : noter le paiement du prestataire ici même, ou aller à
+        // l'écran qui règle le manque. Après un paiement noté, le relevé se relit.
+        l.signal ? boutonsManque(l, { apres: () => charger().then(() => rendre()) }) : null
       ),
       h(
         "dl",
@@ -538,6 +545,8 @@ export async function vueReleves(moisUrl, cleUrl) {
   }
 
   function rendre() {
+    // Le motif « une sortie en banque attend » dépend des sorties, lues à part : l'écran se redessine une fois quand elles arrivent.
+    chargerSortisBanque(rendre);
     const r = cle ? etatEcran.releves.find((x) => x.cle === cle) : null;
     const corps = cle && r ? vuePartenaire(r) : vueMois();
     racine.setAttribute("aria-busy", etatEcran.occupe ? "true" : "false");

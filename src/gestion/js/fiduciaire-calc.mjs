@@ -78,7 +78,7 @@ function dernierVersement(n) {
 // paiement    : { regle, date } pour le client : tout payé, et date du dernier paiement
 // deja        : montant déjà facturé pour ce service au prestataire actuel (factures moins avoirs)
 // Renvoie { cas, cible, date, pret, manque, ecart, a_revoir } : `cible` est le montant total qui doit avoir été facturé pour ce service.
-// `manque` : codes de ce qui empêche de facturer (commission_non_recue, date_reception, prix_vente, client_non_solde, prestataire_non_paye, prestataire_partiel, marge_nulle), traduits par l'écran.
+// `manque` : codes de ce qui empêche de facturer (commission_non_recue, date_reception, prix_vente, client_non_solde, prestataire_non_paye, prestataire_partiel, sortie_banque_attend, marge_nulle), traduits par l'écran.
 export function cibleAgence(reservation, net, paiement, deja = 0) {
   const r = reservation || {};
   const n = net || {};
@@ -114,6 +114,9 @@ export function cibleAgence(reservation, net, paiement, deja = 0) {
     const reste = resteNet(n.net_prevu, netPaye);
     if (netPaye > 0 && reste > 0) sortie.manque.push("prestataire_partiel");
     else if (netPaye === null || !n.paye_le || reste > 0) sortie.manque.push("prestataire_non_paye");
+    // Comme la base (migration 255, nets_sortie_attend) : une sortie validée dans Banque attend sa réponse sur ce net (`sortie_attend`).
+    // Le net payé peut encore changer (« autre paiement ») : rien ne se facture avant la réponse.
+    if (n.sortie_attend) sortie.manque.push("sortie_banque_attend");
     if (!sortie.manque.length) {
       const marge = arrondi(vente - netPaye);
       if (marge <= 0) sortie.manque.push("marge_nulle");
