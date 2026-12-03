@@ -61,11 +61,13 @@ export const MANQUE = {
 // Le motif en clair. Pour un net payé en partie, avec ce qui reste à payer quand l'écran le connaît (`reste` : montant déjà formaté).
 // « Noté » payé : l'écran Dû peut montrer « payé » pour une sortie vue en banque et pas encore notée, la fiduciaire ne compte que ce qui
 // est noté (relecture R446-B05).
-// `netAZero` : un net prévu à 0 ne se « paie » pas (nets_payer refuse 0), il se confirme dans la fiche (relectures R446-05 et B06).
-export const texteManque = (code, reste = null, netAZero = false) =>
+// `netAZero` : un net prévu à 0 ne se « paie » pas (nets_payer refuse 0), il se corrige dans la fiche (relectures R446-05 et B06). Un montant
+// déjà noté payé n'attend que sa date : ce n'est plus ce cas (relecture R446-B14).
+export const netAZero = (n) => !!n && n.net_prevu !== null && n.net_prevu !== undefined && Number(n.net_prevu) === 0 && !(Number(n.net_paye) > 0);
+export const texteManque = (code, reste = null, aZero = false) =>
   code === "prestataire_partiel" && reste
     ? tr("Le prestataire n'est noté payé qu'en partie, il manque {montant}", { montant: reste })
-    : code === "prestataire_non_paye" && netAZero
+    : code === "prestataire_non_paye" && aZero
       ? tr("Le net prévu est à 0 : saisissez le net réel dans la fiche du service")
       : tr(MANQUE[code] || code);
 

@@ -314,3 +314,20 @@ test("R446-B01 et B02 : partiel puis soldé, la clé reste absente ; solde daté
   assert.equal(dateCommission({ commission_recue_le: "2026-11-12" }), "2026-11-12");
   assert.equal(dateCommission({ commission_partielle_le: "2026-11-20" }), "2026-11-20");
 });
+
+test("relevé révisé : la liste des changements dit la même date de commission que la ligne (R446-B16)", () => {
+  const base = { reservation_id: "r1", origine: "service", sur_place: true, commission_prevue: 400, commission_recue: 200, commission_recue_le: null, commission_partielle_le: "2026-11-20", factures: [], manque: [] };
+  const solde = { ...base, commission_recue: 400, commission_recue_le: "2026-11-10" };
+  const dates = (a, b) => comparer([a], [b]).flatMap((x) => x.champs).filter((c) => c.champ === "commission_recue_le");
+  assert.deepEqual(dates(base, solde), [], "la date montrée est restée le 20.11");
+  assert.deepEqual(dates({ ...solde, commission_partielle_le: undefined }, solde), [{ champ: "commission_recue_le", avant: "2026-11-10", apres: "2026-11-20" }]);
+});
+
+test("net prévu à 0 : le motif demande le net seulement si rien n'est noté payé (R446-B14)", async () => {
+  const { netAZero } = await import("../src/gestion/js/fiduciaire-textes.mjs");
+  assert.equal(netAZero({ net_prevu: 0, net_paye: null }), true);
+  assert.equal(netAZero({ net_prevu: "0", net_paye: 0 }), true);
+  assert.equal(netAZero({ net_prevu: 0, net_paye: 300 }), false);
+  assert.equal(netAZero({ net_prevu: null }), false);
+  assert.equal(netAZero(null), false);
+});

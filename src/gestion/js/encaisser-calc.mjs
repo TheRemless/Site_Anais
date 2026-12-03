@@ -151,8 +151,12 @@ const dejaRecu = (n) => Number((n || {}).commission_recue) > 0;
 
 // Une saisie qui vide la commission reçue (ou la met à 0), ou qui repart de zéro, efface aussi la date du versement partiel, que la fiche
 // ne montre pas : restée là, elle daterait la facture suivante (relecture R446-B09). `avant` : la ligne de nets ; `ecrit` : les valeurs.
+// Une nouvelle date de réception sans changer le montant parle du même argent : elle remplace l'ancienne (relecture R446-B15).
 export function oublierPartiel(avant, ecrit) {
-  if (!(avant || {}).commission_partielle_le || !("commission_recue" in ecrit)) return ecrit;
+  if (!(avant || {}).commission_partielle_le) return ecrit;
+  const memeMontant = !("commission_recue" in ecrit) || Number(ecrit.commission_recue) === Number(avant.commission_recue);
+  if (dejaRecu(avant) && memeMontant && ecrit.commission_recue_le && ecrit.commission_recue_le !== avant.commission_recue_le) return { ...ecrit, commission_partielle_le: null };
+  if (!("commission_recue" in ecrit)) return ecrit;
   return dejaRecu(avant) && dejaRecu(ecrit) ? ecrit : { ...ecrit, commission_partielle_le: null };
 }
 

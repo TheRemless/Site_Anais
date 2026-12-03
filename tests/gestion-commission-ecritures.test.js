@@ -96,3 +96,13 @@ test("correction depuis Banque : la date partielle ne recule pas, et une date re
   assert.equal(o.erreur, null, o.erreur);
   assert.deepEqual([o.recu.commission_recue, o.recu.commission_recue_le, o.recu.commission_partielle_le], [300, "2026-11-10", null]);
 });
+
+test("corriger seulement la date d'un partiel dans la fiche : la facture prend la date corrigée (R446-B15)", () => {
+  const partiel = { commission_prevue: 400, commission_recue: 200, commission_recue_le: null, commission_partielle_le: "2026-12-01" };
+  for (const ecrit of [{ commission_recue_le: "2026-11-10" }, { commission_recue: 200, commission_recue_le: "2026-11-10" }]) {
+    assert.equal(dateFacture(appliquer(partiel, oublierPartiel(partiel, ecrit))), "2026-11-10");
+  }
+  // Un vrai second versement garde la plus tardive des deux dates.
+  const solde = { commission_recue: 400, commission_recue_le: "2026-11-10" };
+  assert.equal(dateFacture(appliquer(partiel, oublierPartiel(partiel, solde))), "2026-12-01");
+});
