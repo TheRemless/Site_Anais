@@ -3,7 +3,8 @@
 import { etat, organisationActiveId } from "./etat.mjs";
 import { contexteEntreprise } from "./contexte-entreprise.mjs";
 import { sortisParNet, netAvecBanque } from "./paiements-partenaire-calc.mjs";
-import { relevesDuMois } from "./releves-calc.mjs";
+import { relevesDuMois, moisVoisin } from "./releves-calc.mjs";
+import { constats } from "./controles-compta-calc.mjs";
 import * as C from "./comptabilite-calc.mjs";
 
 // Les comptes bancaires de l'organisation que la personne voit, du plus ancien au plus récent. null : module pas encore installé.
@@ -110,4 +111,38 @@ export function recoupements(d, ids) {
       net: C.duServiceALaBanque({ sens: "net", mois: d.mois, services: g.services, parts }),
     };
   }).filter((g) => g.commission.prevu || g.commission.total || g.commission.banque || g.net.prevu || g.net.total || g.net.banque);
+}
+
+// Les questions du mois (controles-compta-calc.mjs) : de la fiche vers le mouvement. Le mois d'avant et celui d'après sont lus quand leur relevé existe, un
+// virement passe d'un mois à l'autre. Sans compte lisible, il n'y a rien à comparer. Une lecture en échec ne fait poser aucune question.
+export async function chargerQuestions(d) {
+  const s = etat.store;
+  const lus = (d.comptes.valeur || []).filter((c) => c.valeur);
+  const acces = d.acces.filter((a) => a.onglets.includes("encaisser") || a.onglets.includes("du"));
+  if (!lus.length || !acces.length || typeof s.banquePartsFiches !== "function") return { constats: [], garde: false, erreur: null };
+  const voisins = [moisVoisin(d.mois, -1), moisVoisin(d.mois, 1)];
+  const jour = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  try {
+    const [comptes, parts, reponses, paiements, factures] = await Promise.all([
+      Promise.all(lus.map(async ({ compte, valeur }) => {
+        const gardes = valeur.imports.filter((i) => i.statut === "garde");
+        const autres = await Promise.all(voisins.filter((m) => gardes.some((i) => i.periode === m)).map((m) => s.banqueMois(compte.id, m, [])));
+        const mois = [valeur, ...autres];
+        return { ...compte, imports: gardes, mouvements: mois.flatMap((x) => x.mouvements), parts: mois.flatMap((x) => x.rapprochements.filter((r) => r.statut === "valide")), rapproche: contexteEntreprise(compte.entite_id).peut("banque.rapprocher") };
+      })),
+      s.banquePartsFiches(lus[0].compte.organisation_id),
+      s.comptaReponses(acces.map((a) => a.id)),
+      Promise.all(acces.filter((a) => contexteEntreprise(a.id).peut("finances.voir")).map((a) => s.paiementsPeriode({ entiteId: a.id, du: jour(`${d.mois}-01`, -3), au: jour(C.finDe(d.mois), 3) }))),
+      d.factures.valeur || [],
+    ]);
+    const lues = new Map([...parts, ...comptes.flatMap((c) => c.parts)].map((p) => [p.id, p]));
+    const entreprises = acces.map((a) => {
+      const cx = contexteEntreprise(a.id);
+      return { id: a.id, devise: cx.devise(), reglages: cx.reglages(), reservations: cx.voitNets() ? cx.db.reservations : [], netDe: cx.netDe, ecartees: cx.dossiersAnnules(), partenaires: cx.db.partenaires, peut: cx.peut };
+    });
+    const avecDevise = paiements.flat().map((p) => ({ ...p, devise: (contexteEntreprise(p.entite_id).dossierDe(p.dossier_id) || {}).devise || "" }));
+    return { constats: constats({ mois: d.mois, ajd: d.ajd, entreprises, paiements: avecDevise, comptes, parts: [...lues.values()], factures, reponses }), garde: reponses !== null, erreur: null, paiements: avecDevise };
+  } catch (err) {
+    return { constats: [], garde: false, erreur: err.message || String(err) };
+  }
 }

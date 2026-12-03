@@ -12,7 +12,7 @@ import { suivreSaisies, champsModifies, curseurDansUnChamp, nouvelEcran, ecranTo
 import { tr, N_, pluriel, LANGUES, LANGUES_PERSONNE, langueActive, langueChoisie, enThai } from "./i18n.mjs";
 import { boiteDefile, finDefilement } from "./tableaux-calc.mjs";
 import { reglagesFid } from "./fiduciaire-calc.mjs";
-import { accesDeLaPersonne } from "./comptabilite-personne.mjs";
+import { accesDeLaPersonne, questionsConnues } from "./comptabilite-personne.mjs";
 import { agentActif, quand } from "./agent-calc.mjs";
 import { bandeauCredit } from "./views/bandeau-credit.mjs";
 import { bandeauSauvegarde } from "./views/bandeau-sauvegarde.mjs";
@@ -326,7 +326,7 @@ function ecrans() {
         : [],
     },
     // Finances : la Comptabilité de toutes les entreprises (banque, fiduciaire, relevés, à encaisser, dû), et le module Salaires, éteint par défaut.
-    { titre: tr("Finances"), items: [...si(comptaAuMenu(), { href: "#/comptabilite", libelle: tr("Comptabilité"), cle: "comptabilite", icone: "billet" }), ...si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" })] },
+    { titre: tr("Finances"), items: [...si(comptaAuMenu(), { href: "#/comptabilite", libelle: tr("Comptabilité"), cle: "comptabilite", icone: "billet", badge: questionsConnues(), badgeLibelle: tr("{badge} à traiter", { badge: questionsConnues() }) }), ...si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" })] },
     {
       // « Pilotage » : l'entrée « Administration » (administratrice générale) ne répète plus le titre de son groupe (FI-10).
       titre: tr("Pilotage"),

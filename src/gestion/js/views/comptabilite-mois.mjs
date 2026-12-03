@@ -4,10 +4,12 @@ import { h, icone } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
-import { chargerMois, cloture, recoupements } from "../comptabilite-donnees.mjs";
+import { chargerMois, chargerQuestions, cloture, recoupements } from "../comptabilite-donnees.mjs";
+import { moisVoisin } from "../releves-calc.mjs";
 import { utiles } from "../comptabilite-calc.mjs";
 import { NOMS_ETAPES, texteEtape, precisions, deMois, TEXTES_POSTES, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
 import { nomMoyenDe } from "./comptabilite-noms.mjs";
+import { blocQuestions, ligneDelai } from "./comptabilite-questions.mjs";
 import { vide } from "./commun.mjs";
 
 const LIGNES_MONTREES = 12;
@@ -15,6 +17,7 @@ const ONGLET = { import: "banque", expliquer: "banque", clients: "encaisser", co
 
 export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
   const d = await chargerMois({ acces, mois, ajd });
+  const questions = await chargerQuestions(d);
   const c = cloture(d);
   const nom = moisLong(`${mois}-01`);
   const plusieurs = c.entreprises.length > 1;
@@ -128,13 +131,15 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
     );
   }
 
-  if (!c.entreprises.some((e) => utiles(e.etapes).length) && !passages.length) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
+  if (!c.entreprises.some((e) => utiles(e.etapes).length) && !passages.length && !questions.constats.length) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
   return h(
     "div",
     { class: "compta-mois-vue" },
     h("p", { class: "compta-etat", role: "status" }, !c.fini ? tr("Le mois n'est pas fini : les chiffres vont encore bouger.") : c.reste ? pluriel(c.reste, N_("Il reste {n} étape avant de clôturer {mois}."), N_("Il reste {n} étapes avant de clôturer {mois}."), { mois: nom }) : tr("Tout est fait pour {mois}.", { mois: nom })),
+    blocQuestions({ questions, mois, ajd, sortie, plusieurs, entier: !entite && mois === moisVoisin(ajd.slice(0, 7), -1) }),
     h("div", { class: "compta-registre" }, c.entreprises.map(blocEntreprise)),
     blocBouge,
-    blocPassages
+    blocPassages,
+    (d.comptes.valeur || []).length ? ligneDelai(acces.map((a) => a.id)) : null
   );
 }
