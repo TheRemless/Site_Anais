@@ -439,7 +439,7 @@ test("Fiduciaire : payé en partie n'est pas payé ; le cas trouvé en productio
   assert.equal(cibleAgence(chezNous, { net_paye: 1400, paye_le: "2026-11-20" }, client).pret, true);
   const sql = lire("docs/gestion/migration-255-nets-suivi-banque.sql");
   assert.match(sql, /elsif n\.net_prevu is not null and n\.net_paye < n\.net_prevu then manque := array_append\(manque, 'prestataire_partiel'\);/);
-  assert.match(lire("docs/gestion/retour-255-nets-suivi-banque.sql"), /execute replace\(v_def, v_apres, v_avant\)/, "le retour retire les règles et rien d'autre (R404-23)");
+  assert.match(lire("docs/gestion/retour-255-nets-suivi-banque.sql"), /replace\(replace\(pg_get_functiondef\([^\n]+v_partiel, v_avant\), v_attend \|\| chr\(10\), ''\)/, "le retour retire les règles et rien d'autre (R404-23)");
   assert.ok(MANQUE.prestataire_partiel);
 });
 
@@ -575,8 +575,8 @@ test("quatrième relecture (R404-21, R404-22) : un paiement noté à la main et 
   assert.match(vue, /tr\("Oui, c'est le même argent"\)/);
   assert.match(vue, /return l\.depasse \? null : h\("button"/);
   const sql = lire("docs/gestion/migration-255-nets-suivi-banque.sql");
-  assert.match(sql, /if v_libre > 0 or n\.net_prevu is null or coalesce\(n\.net_paye, 0\) \+ p_montant > n\.net_prevu/, "la base n'ajoute rien tant qu'un versement à la main n'est pas prouvé");
-  assert.match(sql, /paye_le = greatest\(paye_le, v_date\)/);
+  assert.match(sql, /if nets_libre\(n\) > 0 or n\.net_prevu is null or coalesce\(n\.net_paye, 0\) \+ p_montant > n\.net_prevu/, "la base n'ajoute rien tant qu'un versement à la main n'est pas prouvé");
+  assert.match(sql, /order by \(t\.x ->> .date.\)::date desc nulls last, t\.o desc limit 1/, "payé le jour du versement le plus récent (R404-24)");
   assert.match(sql, /jouer d''abord les migrations de la Banque, jusqu''à la 217/);
   assert.match(sql, /jouer d''abord la migration 236/);
   assert.doesNotMatch(sql, /create or replace function fiduciaire_cible/, "fiduciaire_cible n'est plus réécrite depuis la 36 (R404-23)");
@@ -854,38 +854,40 @@ test("deux onglets : une réponse restée sans effet n'est pas annoncée comme n
 test("lot B de la PR 404 : la 236 ne porte rien du suivi de la Banque, la 255 le porte et se garde", () => {
   const m236 = lire("docs/gestion/migration-236-paiements-partenaires.sql");
   const r236 = lire("docs/gestion/retour-236-paiements-partenaires.sql");
-  for (const mot of ["paye_liens", "nets_trancher_sorties", "nets_sorties_a_trancher", "nets_suivre_rapprochement", "nets_suivi_banque", "prestataire_partiel", "fiduciaire_cible"]) {
+  for (const mot of ["paye_liens", "nets_trancher_sorties", "nets_sorties_a_trancher", "nets_suivre_rapprochement", "nets_recalculer", "prestataire_partiel", "fiduciaire_cible"]) {
     assert.equal(m236.includes(mot), false, `la migration 236 ne contient pas « ${mot} »`);
     assert.equal(r236.includes(mot), false, `son retour non plus (« ${mot} »)`);
   }
   const m255 = lire("docs/gestion/migration-255-nets-suivi-banque.sql");
   const r255 = lire("docs/gestion/retour-255-nets-suivi-banque.sql");
-  // nets_payer et la garde de la 236 sont redéfinies en entier dans la 255, et remises mot pour mot par son retour.
+  // nets_payer de la 236 est redéfinie en entier dans la 255, et remise mot pour mot par son retour. La garde de la 236 n'est pas touchée.
   const corps = (sql, nom) => { const i = sql.indexOf(`create or replace function ${nom}(`); return sql.slice(i, sql.indexOf("\n$$", i)); };
-  for (const f of ["nets_payer", "nets_garde_rapprochement"]) {
-    assert.ok(corps(r255, f) === corps(m236, f) && corps(m236, f).length > 500, `retour-255 remet ${f} de la 236, mot pour mot`);
-    assert.notEqual(corps(m255, f), corps(m236, f));
-  }
+  assert.ok(corps(r255, "nets_payer") === corps(m236, "nets_payer") && corps(m236, "nets_payer").length > 500, "retour-255 remet nets_payer de la 236, mot pour mot");
+  assert.notEqual(corps(m255, "nets_payer"), corps(m236, "nets_payer"));
+  for (const x of [m255, r255]) assert.doesNotMatch(x, /create or replace function nets_garde_rapprochement/);
+  // Elle n'est levée que pour la reprise, dans la même transaction.
+  assert.ok(m255.indexOf("disable trigger garde_rapprochement") > 0 && m255.indexOf("enable trigger garde_rapprochement") > m255.indexOf("disable trigger garde_rapprochement") && m255.lastIndexOf("commit;") > m255.indexOf("enable trigger garde_rapprochement"));
   const sansLignes = (t, lignes) => t.split("\n").filter((x) => !lignes.some((re) => re.test(x))).join("\n");
-  assert.equal(sansLignes(corps(m255, "nets_garde_rapprochement"), [/Migration 255 : le suivi de la Banque/, /gestion\.nets_suivi_banque/]), corps(m236, "nets_garde_rapprochement"), "la garde de la 255 est celle de la 236, deux lignes en plus");
-  assert.equal(sansLignes(corps(m255, "nets_payer"), [/Une sortie validée dans Banque attend sur ce service/, /if exists \(select 1 from nets_sorties_a_trancher/, /Une sortie en banque attend sur ce service/, /^    end if;$/]), sansLignes(corps(m236, "nets_payer"), [/^    end if;$/]), "nets_payer de la 255 est celle de la 236, le refus en plus");
+  assert.equal(sansLignes(corps(m255, "nets_payer"), [/Une sortie validée dans Banque attend sur ce service/, /if exists \(select 1 from nets_sorties_a_trancher/, /Une sortie en banque attend sur ce service/, /^    end if;$/, /code des versements que la Banque écrit/, /Moyen de paiement inconnu/]), sansLignes(corps(m236, "nets_payer"), [/^    end if;$/, /Moyen de paiement inconnu/]), "nets_payer de la 255 est celle de la 236, le refus en plus");
   // paye_liens ne s'écrit que par les fonctions de la 255 : chaque écriture ouvre puis referme le passage.
   assert.match(m255, /create trigger garde_liens before update of paye_liens on reservations_nets/);
   assert.equal((m255.match(/set_config\('gestion\.nets_liens', '1', true\)/g) || []).length, 3, "noter, retirer et trancher ouvrent le passage");
-  assert.equal((m255.match(/set_config\('gestion\.nets_liens', '', true\)/g) || []).length, 4, "et le referment sur chaque sortie");
+  assert.equal((m255.match(/set_config\('gestion\.nets_liens', '', true\)/g) || []).length, 3, "et le referment");
   assert.match(r255, /drop trigger if exists garde_liens on reservations_nets;/);
   // fiduciaire_cible : jamais réécrite, insérée en place ; le retour ne fait que l'inverse.
   assert.doesNotMatch(m255, /create (or replace )?function fiduciaire_cible/, "fiduciaire_cible n'est pas réécrite depuis la 36 (R404-23)");
-  assert.match(m255, /execute replace\(v_def, v_avant, v_apres\);/);
+  assert.match(m255, /v_def := replace\(v_def, v_avant, v_partiel\);/);
+  assert.match(m255, /v_def := replace\(v_def, v_pret, v_attend \|\| chr\(10\) \|\| v_pret\);/);
   // Contrôle demandé par l'orchestration : une migration qui définit fiduciaire_cible en entier. Avant la 255 (la 222 de la PR 446), elle
-  // doit garder mot pour mot la ligne où la 255 s'insère, sinon la 255 s'arrête ; après la 255, elle doit porter les deux règles.
+  // doit garder les lignes où la 255 s'insère, sinon la 255 s'arrête ; après la 255, elle doit porter les deux règles.
   const ancre = "    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye'); end if;";
   assert.ok(m255.includes(ancre) && r255.includes(ancre));
   for (const f of fs.readdirSync("docs/gestion").filter((x) => /^migration-\d+-.*\.sql$/.test(x))) {
     const num = parseInt(f.split("-")[1], 10);
     const sql = lire(`docs/gestion/${f}`);
     if (num <= 36 || !/create (or replace )?function fiduciaire_cible\(/.test(sql)) continue;
-    if (num < 255) assert.ok(sql.includes(ancre), `${f} réécrit fiduciaire_cible : la ligne « prestataire_non_paye » doit rester mot pour mot, la 255 s'y insère`);
+    // La 255 ajoute « payé en partie » à la ligne « prestataire_non_paye » s'il manque, et « une sortie attend » avant l'unique test de `manque`.
+    if (num < 255) assert.ok((sql.includes(ancre) || sql.includes("'prestataire_partiel'")) && sql.split("    if cardinality(manque) = 0 then").length === 2, `${f} réécrit fiduciaire_cible : la 255 n'y trouverait plus sa place`);
     else assert.ok(sql.includes("'prestataire_partiel'") && sql.includes("'sortie_banque_attend'"), `${f} réécrit fiduciaire_cible après la 255 : elle doit reprendre « prestataire_partiel » et « sortie_banque_attend »`);
   }
   // Le contrôle de la base (toutes migrations jouées) le vérifie aussi sur la fonction réellement en place.
@@ -904,7 +906,7 @@ test("R462-09 : la question se pose sortie par sortie quand la base les donne un
   assert.deepEqual(reponsesSortie(l), { oui: { geste: "payer", montant: l.reste }, non: { geste: "noter", montant: 350 } }, "pour les 350 : « oui » n'ajoute rien, « non » les ajouterait");
   assert.deepEqual(reponseSortie(l, true), { reservation_id: "R1", vu: 600, meme: true, rapprochement: "X1" }, "la réponse désigne la sortie");
   // « Oui » pour les 350 : reliée. La base ne rend plus que la seconde.
-  const apres = { ...net, paye_liens: [{ rapprochement: "X1", mouvement: "M1", montant: 350, date: "2026-11-12", mode: "relie" }] };
+  const apres = { ...net, paye_liens: [{ rapprochement: "X1", mouvement: "M1", montant: 350, date: "2026-11-12", mode: "relie", sur: ["B", "A"] }] };
   l = ligneAPayer(r, netAvecBanque(apres, sortis, attentesParNet([{ net_id: "n", rapprochement: "X2", montant: 400, date_sortie: "2026-11-20" }])));
   assert.deepEqual([l.question, l.sortieQuestion, l.sortieRapprochement, l.sortiesApres, l.noteMain], [true, 400, "X2", 0, 250], "il reste 250 notés que rien ne prouve, face à 400");
   assert.deepEqual(reponsesSortie(l).non, { geste: "noter", montant: 400 }, "« non, en plus » est offert pour les 400 : 600 + 400 = 1 000, sous le net prévu (avant : refusé)");
@@ -922,17 +924,17 @@ test("R462-09 : la question se pose sortie par sortie quand la base les donne un
 
 test("relecture indépendante du lot B : la différence d'un « oui » compte une fois, un service soldé vu en banque ne s'annule pas à la main", () => {
   const r = { id: "R1", partenaire_id: "p", statut: "confirme" };
-  // 400 notés, 420 sortis, « oui » : lien « relie » de 420 qui prouve 400, et 20 écrits par la banque. Puis 300 payés à la main, vus en
+  // 400 notés, 420 sortis, « oui » : lien « relie » de 420 sur les 400, et 20 écrits par la banque. Puis 300 payés à la main, vus en
   // banque : il reste 300 à prouver, pas 280 (avant : les 20 étaient retirés deux fois, « oui » notait 20 de trop).
-  const net = { id: "n", net_prevu: 1000, net_paye: 720, paye_le: "2026-11-25", paye_lot: "C", paye_versements: [{ date: "2026-11-10", montant: 400, lot: "A" }, { date: "2026-11-11", montant: 20, moyen: "@banque", note: null, lot: "X1" }, { date: "2026-11-25", montant: 300, lot: "C" }], paye_liens: [{ rapprochement: "X1", mouvement: "M1", montant: 420, date: "2026-11-11", mode: "relie", prouve: 400 }] };
+  const net = { id: "n", net_prevu: 1000, net_paye: 720, paye_le: "2026-11-25", paye_lot: "C", paye_versements: [{ date: "2026-11-10", montant: 400, lot: "A" }, { date: "2026-11-11", montant: 20, moyen: "@banque", note: null, lot: "X1" }, { date: "2026-11-25", montant: 300, lot: "C" }], paye_liens: [{ rapprochement: "X1", mouvement: "M1", montant: 420, date: "2026-11-11", mode: "relie", sur: ["A"] }] };
   let l = ligneAPayer(r, netAvecBanque(net, sortisParNet([{ net_id: "n", montant: 720, dernier: "2026-11-25" }]), attentesParNet([{ net_id: "n", rapprochement: "X2", montant: 300, date_sortie: "2026-11-25" }])));
   assert.deepEqual([l.question, l.noteMain, l.sortieQuestion, l.ouiNote, reponsesSortie(l).oui.geste], [true, 300, 300, 0, "payer"], "300 à prouver face à 300 sortis : « oui » n'ajoute rien");
-  // La démonstration écrit `prouve` comme la base.
+  // La démonstration écrit la réponse comme la base : ce que la sortie peut prouver, jamais un montant dérivé.
   const b = jeu();
   b.table.m1 = { id: "net-m1", net_prevu: 1000, net_paye: 400, paye_le: "2026-11-10", paye_lot: "A", paye_versements: [{ date: "2026-11-10", montant: 400, lot: "A" }] };
   const sortis = sortisParNet([{ net_id: "net-m1", montant: 420, dernier: "2026-11-11" }]);
   repondre(b, sortis, ligneAPayer(b.reservations.find((x) => x.id === "m1"), netAvecBanque(b.netDe(b.reservations.find((x) => x.id === "m1")), sortis)), true);
-  assert.deepEqual(b.table.m1.paye_liens.map((k) => [k.montant, k.mode, k.prouve]), [[420, "relie", 400]]);
+  assert.deepEqual(b.table.m1.paye_liens.map((k) => [k.montant, k.mode, k.sur]), [[420, "relie", ["A"]]]);
   // Service soldé, paiement simplement vu en banque : aucun lien, mais la garde de la base tient le versement. « Annuler » n'est plus proposé.
   l = ligneAPayer(r, netAvecBanque({ id: "n", net_prevu: 600, net_paye: 600, paye_le: "2026-11-20", paye_lot: "A", paye_versements: [{ date: "2026-11-20", montant: 600, lot: "A" }] }, sortisParNet([{ net_id: "n", montant: 600, dernier: "2026-11-21" }]), new Map()));
   assert.deepEqual([l.question, l.annulable, l.rapproche], [false, 0, 600]);
@@ -940,7 +942,34 @@ test("relecture indépendante du lot B : la différence d'un « oui » compte un
   l = ligneAPayer(r, netAvecBanque({ id: "n", net_prevu: null }, sortisParNet([{ net_id: "n", montant: 300, dernier: "2026-11-21" }])));
   assert.equal(l.sansPrevuSortie, true);
   const sql = lire("docs/gestion/migration-255-nets-suivi-banque.sql");
-  assert.match(sql, /'mode', 'relie', 'prouve', v_prouve\)/);
-  assert.match(sql, /coalesce\(\(l ->> 'prouve'\)::numeric, \(l ->> 'montant'\)::numeric\)/);
-  assert.match(sql, /if not exists \(select 1 from nets_sorties_libres\(n\.id\) t where t\.rapprochement = p_rapprochement\) then return; end if;/);
+});
+
+test("R465-02 : juste après une validation dans Banque, une ligne de nets d'avant ne propose jamais « Payer »", () => {
+  const r = { id: "R1", partenaire_id: "p", statut: "confirme" };
+  const sortis = sortisParNet([{ net_id: "n", montant: 3200, dernier: "2026-12-02" }]);
+  // La Banque a noté 3 200 en base. L'écran a la liste des sorties en attente, vide et à jour, mais le net d'avant (avant : « Reste 3 200 », « Payer »).
+  const vieux = { id: "n", net_prevu: 3200, net_paye: null };
+  let l = ligneAPayer(r, netAvecBanque(vieux, sortis, new Map()));
+  assert.deepEqual([l.perime, l.relire, l.reste, payable(l), l.question, l.aNoter], [true, true, 0, false, false, 0]);
+  // Service payé en deux fois : la première sortie est connue, la seconde vient d'être notée.
+  l = ligneAPayer(r, netAvecBanque({ ...vieux, net_prevu: 5000, net_paye: 1000, paye_versements: [{ date: "2026-11-30", montant: 1000, moyen: "@banque", lot: "X" }], paye_liens: [{ rapprochement: "X", montant: 1000, date: "2026-11-30", mode: "ajoute" }] }, sortis, new Map()));
+  assert.deepEqual([l.perime, payable(l)], [true, false]);
+  // Une fois relue : plus rien à relire, soldé.
+  const neuf = { id: "n", net_prevu: 3200, net_paye: 3200, paye_le: "2026-12-02", paye_versements: [{ date: "2026-12-02", montant: 3200, moyen: "@banque", lot: "X" }], paye_liens: [{ rapprochement: "X", montant: 3200, date: "2026-12-02", mode: "ajoute" }] };
+  l = ligneAPayer(r, netAvecBanque(neuf, sortis, new Map()));
+  assert.deepEqual([l.perime, l.relire, l.reste, l.etat], [false, false, 0, "paye"]);
+  // Dans l'autre sens, la sortie vient d'être rouverte : la ligne est à relire, sans proposer de repayer.
+  l = ligneAPayer(r, netAvecBanque(neuf, new Map(), new Map()));
+  assert.deepEqual([l.perime, l.relire, payable(l)], [false, true, false]);
+  // Un service soldé à la main et vu en banque n'est pas périmé, une sortie en attente non plus.
+  l = ligneAPayer(r, netAvecBanque({ id: "n", net_prevu: 3200, net_paye: 3200, paye_le: "2026-12-01", paye_versements: [{ date: "2026-12-01", montant: 3200, lot: "A" }] }, sortis, new Map()));
+  assert.deepEqual([l.perime, l.relire, l.question], [false, false, false]);
+  l = ligneAPayer(r, netAvecBanque({ id: "n", net_prevu: 5000, net_paye: 400, paye_versements: [{ date: "2026-12-01", montant: 400, lot: "A" }] }, sortis, attentesParNet([{ net_id: "n", rapprochement: "X", montant: 3200, date_sortie: "2026-12-02" }])));
+  assert.deepEqual([l.perime, l.relire, l.question], [false, false, true]);
+  // L'écran relit ces nets avant d'afficher, après chaque geste dans Banque, et le service avant d'ouvrir la fenêtre « Payer ».
+  const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  assert.match(vue, /return relirePerimes\(\)\.then\(\(\) => true\);/);
+  assert.match(vue, /if \(l\.perime\) return null;/);
+  for (const f of ["views/paiement-partenaire.mjs", "views/du.mjs"]) assert.doesNotMatch(lire(`src/gestion/js/${f}`), /onclick: \(\) => (\{[^}]*)?ouvrirPaiementPartenaire\(/, f);
+  assert.match(lire("src/gestion/js/views/banque.mjs"), /if \(changes\.size\) await relireNets\(/);
 });

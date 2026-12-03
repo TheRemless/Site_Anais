@@ -418,7 +418,11 @@
   "nets_garde_rapprochement()": [],
   "nets_garde_liens()": [],
   "nets_garde_suppression()": [],
+  "nets_libre_service(uuid)": [
+   "authenticated"
+  ],
   "nets_noter_rapprochement(uuid,uuid,uuid,numeric)": [],
+  "nets_recalculer()": [],
   "nets_retirer_rapprochement(uuid,uuid)": [],
   "nets_sortie_attend(uuid)": [],
   "nets_sorties_libres(uuid)": [],

@@ -6,7 +6,7 @@ import { h, champ, modal, toast } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
 import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer, payable } from "../paiements-partenaire-calc.mjs";
-import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, lienBanque, boutonPayer } from "./paiement-partenaire.mjs";
+import { payerApresRelecture, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, lienBanque, boutonPayer } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -27,7 +27,7 @@ export function vueDu() {
     // Un service dont une sortie en banque attend d'être notée n'entre pas dans la sélection (R404-19) : il a son propre bouton.
     const coches = new Set(lignes.filter(payable).map((l) => l.reservation.id));
     const choisies = () => lignes.filter((l) => coches.has(l.reservation.id));
-    const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); fermer(); ouvrirPaiementPartenaire(a, { apres: rafraichir }); } });
+    const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); fermer(); payerApresRelecture(a, { apres: rafraichir }); } });
     const majBouton = () => {
       const a = choisies();
       bouton.textContent = a.length ? tr("Payer la sélection ({montant})", { montant: prix(totalAPayer(a)) }) : tr("Payer la sélection");

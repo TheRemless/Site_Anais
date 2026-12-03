@@ -8,9 +8,9 @@
 -- Avant : une sortie rapprochée d'un net (« net partenaire ») et validée dans Banque ne notait rien. Net payé vide, le module Fiduciaire
 -- répondait « Le prestataire n'est pas encore payé » et il fallait saisir le paiement une seconde fois (demande de Jérémy du 02.12.2026).
 -- Maintenant :
---   1. `reservations_nets.paye_liens` : les sorties de banque rattachées à ce net, [{ rapprochement, mouvement, montant, date, mode }].
---      mode « ajoute » : la sortie a écrit un versement (moyen « @banque », lot = l'identifiant du rapprochement) ; « relie » : elle prouve
---      un paiement déjà noté à la main. Les liens vivent ici, PAS dans `paye_versements` : le contenu des relevés envoyés aux partenaires
+--   1. `reservations_nets.paye_liens` : les sorties de banque rattachées à ce net, [{ rapprochement, mouvement, montant, date, mode, sur }].
+--      mode « ajoute » : la sortie est un versement de plus (moyen « @banque », lot = l'identifiant du rapprochement) ; « relie » : elle prouve
+--      ce qui était noté à la main (`sur`). Les versements « @banque » se recalculent toujours depuis ces liens (nets_calcul, nets_recalculer). Les liens vivent ici, PAS dans `paye_versements` : le contenu des relevés envoyés aux partenaires
 --      (migration 207) ne change pas quand un lien se pose (R404-28).
 --   2. Le suivi (déclencheur `suivre_net` sur `banque_rapprochements`). Pour chaque rapprochement validé de cible « net » (montant M,
 --      date du mouvement D) :
@@ -32,12 +32,11 @@
 --      quotidien.
 --   4. `nets_payer` (migration 236) est redéfinie en entier, avec un seul refus de plus : tant qu'une sortie attend sur le service, on ne
 --      paie pas encore à la main (R404-19, R404-22). Le retour remet le texte de la 236.
---      `nets_garde_rapprochement` (migration 236) est redéfinie aussi, avec une seule ligne de plus : elle laisse passer le retrait que le
---      suivi fait lui-même (`gestion.nets_suivi_banque`, posé pour la durée de l'écriture). Sans elle, rouvrir une sortie notée par la
---      banque était refusé dès qu'une autre sortie validée, d'un montant sans versement, pointait sur le même net (règle 3 de la garde).
+--      Elle refuse aussi le moyen réservé « @banque » : une sortie se note par `nets_trancher_sorties`, qui la rattache.
 --      `paye_liens` ne s'écrit que par les fonctions de cette migration (déclencheur `garde_liens`) : un lien effacé à la main ferait
 --      compter une sortie deux fois.
---   5. Reprise : les sorties déjà validées avant cette migration passent par la même règle (2).
+--   5. Reprise : les versements « @banque » écrits par l'écran avant cette migration sont rattachés à leur sortie quand l'appariement est sûr,
+--      puis les sorties déjà validées passent par la même règle (2). Détail au point « Reprise » plus bas.
 --   6. Fiduciaire, deux règles INSÉRÉES dans `fiduciaire_cible` EN PLACE, jamais réécrite depuis la migration 36 (R404-23) : une autre
 --      migration qui a changé la même fonction garde sa règle.
 --        * « prestataire_partiel » : un net payé en partie ne compte plus comme payé. Sans cela un versement partiel, noté à la main ou
@@ -82,111 +81,183 @@ revoke all on function nets_garde_liens() from public, anon, authenticated;
 drop trigger if exists garde_liens on reservations_nets;
 create trigger garde_liens before update of paye_liens on reservations_nets for each row execute function nets_garde_liens();
 
--- ---- La garde de la 236, avec le passage du suivi (texte de la 236, une ligne et son commentaire en plus) -------------------------------
-create or replace function nets_garde_rapprochement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+-- ---- Le calcul unique -----------------------------------------------------------------------------------------------------------------
+-- Un lien garde la RÉPONSE, jamais un montant dérivé : { rapprochement, mouvement, montant, date, mode, sur }.
+--   mode « ajoute » : la sortie est un paiement de plus, elle s'écrit en entier ;
+--   mode « relie »  : elle est le même argent que ce qui était noté à la main. `sur` : les lots de ces versements-là, ceux qu'elle peut
+--                     prouver. Un paiement noté plus tard n'en fait pas partie. Ce qui dépasse s'écrit, plafonné au net prévu.
+-- Les versements « @banque » (lot = le rapprochement) se RECALCULENT toujours depuis les liens, jamais par petites touches (relecture
+-- R465-01, 03, 04 et 06, quatre défauts de la même forme). D'où la propriété, jouée sur des suites d'actions au hasard par
+-- verif-nets-suite-banque : les versements d'une sortie ne dépassent jamais son montant, et la rouvrir retire exactement ce qu'elle avait noté.
+-- Le plafond ne retire jamais ce qui est déjà écrit : baisser le net prévu ne cache pas un paiement, le relever laisse paraître la part tue.
+-- Même calcul à l'écran : calculerNets (sortie-banque-calc.mjs).
+-- Rend { versements, total, libre } ; `libre` : ce qui est noté à la main et qu'aucune sortie reliée ne prouve.
+create or replace function nets_calcul(p_vers jsonb, p_liens jsonb, p_prevu numeric) returns jsonb language plpgsql immutable set search_path = public, pg_temp as $$
 declare
-  v_deja numeric;
-  v_montant numeric;
+  v jsonb;
+  l jsonb;
+  k text;
+  v_main jsonb := '{}'::jsonb;     -- lot → ce qu'il reste à prouver de ce versement noté à la main
+  v_deja jsonb := '{}'::jsonb;     -- rapprochement → ce qui est déjà écrit pour lui
+  v_veut jsonb := '{}'::jsonb;     -- rapprochement → ce que la sortie doit écrire
+  v_ecrit jsonb := '{}'::jsonb;    -- rapprochement → ce qui s'écrit, plafond compris
+  v_sortie jsonb := '[]'::jsonb;
+  v_base numeric := 0;
+  v_place numeric;
+  v_reste numeric;
+  v_pris numeric;
+  v_total numeric := 0;
+  v_libre numeric;
 begin
-  -- Module Banque retiré (retour de la migration 205 joué sans celui de la 236) : rien à garder, les nets s'écrivent comme avant.
-  if to_regclass('public.banque_rapprochements') is null then return new; end if;
-  -- Migration 255 : le suivi de la Banque (nets_retirer_rapprochement) retire le versement qu'il avait lui-même noté : il sait ce qu'il fait.
-  if current_setting('gestion.nets_suivi_banque', true) = '1' then return new; end if;
-  -- Rien de rapproché : la garde ne dit rien (le cas de presque toutes les écritures).
-  select coalesce(sum(x.montant), 0) into v_deja from banque_rapprochements x where x.cible = 'net' and x.cible_id = old.id and x.statut = 'valide';
-  if v_deja = 0 then return new; end if;
-  -- 1. Le total : ce qui reste payé ne passe pas sous ce que la banque a rapproché.
-  if coalesce(new.net_paye, 0) < coalesce(old.net_paye, 0) and v_deja > coalesce(new.net_paye, 0) then
-    raise exception 'Ce paiement est rapproché d''une ligne de banque : rouvrez d''abord le mouvement dans Banque' using errcode = '22023';
-  end if;
-  -- 2. Le versement que la banque prouve (rencontre avec la Banque, RB-03). Le rapprochement ne porte pas le lot du versement (tables de
-  --    la Banque, non touchées ici) : il est reconnu par son montant. Pour chaque montant rapproché qui avait un versement du même
-  --    montant, il doit en rester au moins autant après l'écriture. Net de 600 payé 250 puis 350, les 250 rapprochés : annuler les 250 est
-  --    refusé (350 restent, mais la banque prouve justement les 250), annuler les 350 passe.
-  -- 3. Un rapprochement dont le montant ne correspond à aucun versement (200 rapprochés sur un versement de 250, relecture R404-18) : on
-  --    ne sait pas quel versement la banque prouve. Dans le doute, rien ne se retire de ce net : toute baisse est refusée.
-  for v_montant in
-    select m.montant from (
-      select x.montant, count(*) as rapproches,
-             (select count(*) from jsonb_array_elements(nets_versements(old)) v where (v ->> 'montant')::numeric = x.montant) as avant,
-             (select count(*) from jsonb_array_elements(nets_versements(new)) v where (v ->> 'montant')::numeric = x.montant) as apres
-      from banque_rapprochements x where x.cible = 'net' and x.cible_id = old.id and x.statut = 'valide' group by x.montant
-    ) m where m.apres < least(m.rapproches, m.avant) or (m.avant = 0 and coalesce(new.net_paye, 0) < coalesce(old.net_paye, 0))
-  loop
-    raise exception 'Ce paiement est rapproché d''une ligne de banque : rouvrez d''abord le mouvement dans Banque' using errcode = '22023';
+  for v in select x from jsonb_array_elements(coalesce(p_vers, '[]'::jsonb)) x loop
+    k := coalesce(v ->> 'lot', '');
+    if v ->> 'moyen' = '@banque' and exists (select 1 from jsonb_array_elements(p_liens) x where x ->> 'rapprochement' = k) then
+      v_deja := v_deja || jsonb_build_object(k, coalesce((v_deja ->> k)::numeric, 0) + (v ->> 'montant')::numeric);
+    else
+      v_main := v_main || jsonb_build_object(k, coalesce((v_main ->> k)::numeric, 0) + (v ->> 'montant')::numeric);
+      v_base := v_base + (v ->> 'montant')::numeric;
+    end if;
   end loop;
-  return new;
+  for l in select x from jsonb_array_elements(p_liens) with ordinality t(x, o) order by t.o loop
+    v_reste := (l ->> 'montant')::numeric;
+    if l ->> 'mode' = 'relie' then
+      for k in select x from jsonb_array_elements_text(coalesce(l -> 'sur', '[]'::jsonb)) with ordinality t(x, o) order by t.o loop
+        v_pris := least(v_reste, coalesce((v_main ->> k)::numeric, 0));
+        if v_pris > 0 then
+          v_main := v_main || jsonb_build_object(k, (v_main ->> k)::numeric - v_pris);
+          v_reste := v_reste - v_pris;
+        end if;
+      end loop;
+    else
+      v_base := v_base + v_reste;
+    end if;
+    v_veut := v_veut || jsonb_build_object(l ->> 'rapprochement', v_reste);
+    v_ecrit := v_ecrit || jsonb_build_object(l ->> 'rapprochement', case when l ->> 'mode' = 'relie' then least(v_reste, coalesce((v_deja ->> (l ->> 'rapprochement'))::numeric, 0)) else v_reste end);
+  end loop;
+  -- La place qui reste sous le net prévu, pour les sorties reliées que le plafond avait coupées.
+  v_place := case when p_prevu is null then 0 else p_prevu - v_base - (
+    select coalesce(sum((v_ecrit ->> (x ->> 'rapprochement'))::numeric), 0) from jsonb_array_elements(p_liens) x where x ->> 'mode' = 'relie') end;
+  for l in select x from jsonb_array_elements(p_liens) with ordinality t(x, o) where x ->> 'mode' = 'relie' order by t.o loop
+    k := l ->> 'rapprochement';
+    v_pris := greatest(0, least(v_place, (v_veut ->> k)::numeric - (v_ecrit ->> k)::numeric));
+    v_ecrit := v_ecrit || jsonb_build_object(k, (v_ecrit ->> k)::numeric + v_pris);
+    v_place := v_place - v_pris;
+  end loop;
+  -- Les versements notés à la main gardent leur place et leur contenu, ceux de la Banque sont récrits à la leur, les nouveaux suivent.
+  for v in select x from jsonb_array_elements(coalesce(p_vers, '[]'::jsonb)) with ordinality t(x, o) order by t.o loop
+    k := coalesce(v ->> 'lot', '');
+    if v ->> 'moyen' = '@banque' and v_ecrit ? k then
+      if (v_ecrit ->> k)::numeric > 0 then
+        v_sortie := v_sortie || (v || jsonb_build_object('montant', (v_ecrit ->> k)::numeric));
+        v_total := v_total + (v_ecrit ->> k)::numeric;
+        v_ecrit := v_ecrit || jsonb_build_object(k, 0);
+      end if;
+    else
+      v_sortie := v_sortie || v;
+      v_total := v_total + (v ->> 'montant')::numeric;
+    end if;
+  end loop;
+  for l in select x from jsonb_array_elements(p_liens) with ordinality t(x, o) order by t.o loop
+    k := l ->> 'rapprochement';
+    if (v_ecrit ->> k)::numeric > 0 then
+      v_sortie := v_sortie || jsonb_build_object('date', l -> 'date', 'montant', (v_ecrit ->> k)::numeric, 'moyen', '@banque', 'note', null, 'lot', k);
+      v_total := v_total + (v_ecrit ->> k)::numeric;
+      v_ecrit := v_ecrit || jsonb_build_object(k, 0);
+    end if;
+  end loop;
+  select coalesce(sum(x.value::numeric), 0) into v_libre from jsonb_each_text(v_main) x;
+  return jsonb_build_object('versements', v_sortie, 'total', v_total, 'libre', v_libre);
 end
 $$;
-revoke all on function nets_garde_rapprochement() from public, anon, authenticated;
+revoke all on function nets_calcul(jsonb, jsonb, numeric) from public, anon, authenticated;
 
--- ---- Les sorties en attente ---------------------------------------------------------------------------------------------------------
--- Ce qui est noté à la main sur un net et qu'aucune sortie reliée ne prouve encore.
---   * noté à la main : tout versement dont le moyen n'est pas « @banque ». Ce code est réservé aux versements que la Banque écrit (cette
---     migration) et aux sorties notées d'un geste depuis l'écran avant elle ; une agence peut nommer un de ses moyens « banque » (R462-06) ;
---   * prouvé : chaque lien « relie » retient ce qu'il prouve de ce qui est noté (`prouve`), jamais plus que la sortie ni que ce qui restait
---     à prouver. La part de la sortie qui dépassait est un versement « @banque », hors de ce compte : elle n'est donc pas retirée deux fois.
--- Interne : appelée par les fonctions du suivi (nets_trancher_sorties, avec les droits de la personne, refait le calcul sur sa ligne).
+create or replace function nets_liens(n reservations_nets) returns jsonb language sql immutable set search_path = public, pg_temp as $$
+  select case when jsonb_typeof(n.paye_liens) = 'array' then n.paye_liens else '[]'::jsonb end
+$$;
+revoke all on function nets_liens(reservations_nets) from public, anon, authenticated;
+
+-- Ce qui est noté à la main et qu'aucune sortie reliée ne prouve encore. Un versement « @banque » sans lien compte comme noté à la main :
+-- la reprise a relié ceux qu'elle reconnaît à coup sûr, pour les autres la personne répond.
 create or replace function nets_libre(n reservations_nets) returns numeric language sql volatile set search_path = public, pg_temp as $$
-  select greatest(0,
-    (select coalesce(sum((v ->> 'montant')::numeric), 0) from jsonb_array_elements(nets_versements(n)) v
-      where v ->> 'moyen' is distinct from '@banque')
-    - (select coalesce(sum(coalesce((l ->> 'prouve')::numeric, (l ->> 'montant')::numeric)), 0)
-         from jsonb_array_elements(case when jsonb_typeof(n.paye_liens) = 'array' then n.paye_liens else '[]'::jsonb end) l where l ->> 'mode' = 'relie'))
+  select (nets_calcul(nets_versements(n), nets_liens(n), n.net_prevu) ->> 'libre')::numeric
 $$;
 revoke all on function nets_libre(reservations_nets) from public, anon, authenticated;
 
--- Les sorties validées dans Banque pour ce net qui attendent : ni rattachées par un lien, ni déjà expliquées. Sans regarder qui demande.
--- Interne. Même lecture que l'écran (sortie-banque-calc.mjs) :
---   * un versement « @banque » sans lien (sortie notée d'un geste avant cette migration, ou liens perdus par un retour) explique autant
---     des sorties, les plus anciennes d'abord : elles n'attendent pas et ne sont pas notées une seconde fois ;
---   * un service soldé dont le paiement est simplement vu en banque (600 notés, 600 sortis) ne demande rien : aucune réponse ne
---     changerait ce qui est payé ni ce qui reste. La question ne se pose que s'il reste à payer une fois la sortie comptée, ou s'il
---     manque une part de la sortie à ce qui est noté ;
---   * sans net prévu, quand quelque chose est noté à la main : rien n'attend non plus, aucune réponse ne peut rien écrire.
--- `volatile` exprès : appelée par le déclencheur du suivi, elle doit voir le rapprochement que l'instruction en cours vient de valider
--- (une fonction `stable` lirait l'état d'avant cette instruction).
+-- Dernier déclencheur « avant écriture » de la ligne (d'où son nom), après les gardes de la 236, qui jugent le geste de la personne.
+-- Ne fait rien tant qu'aucune sortie n'est rattachée : les nets sans Banque s'écrivent comme avant.
+create or replace function nets_recalculer() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_avant jsonb := nets_liens(old);
+  v_liens jsonb := nets_liens(new);
+  v_vers jsonb;
+  v_dernier jsonb;
+begin
+  if v_avant = '[]'::jsonb and v_liens = '[]'::jsonb then return new; end if;
+  if new.net_prevu is not distinct from old.net_prevu and new.net_paye is not distinct from old.net_paye
+     and new.paye_versements is not distinct from old.paye_versements and v_liens = v_avant then
+    return new;
+  end if;
+  -- Un net payé réécrit sans ses versements : on ne saurait plus ce que chaque sortie prouve.
+  if v_avant <> '[]'::jsonb and coalesce(new.net_paye, 0) <> (
+       select coalesce(sum((x ->> 'montant')::numeric), 0) from jsonb_array_elements(case when jsonb_typeof(new.paye_versements) = 'array' then new.paye_versements else '[]'::jsonb end) x) then
+    raise exception 'Ce paiement est rapproché d''une ligne de banque : rouvrez d''abord le mouvement dans Banque' using errcode = '22023';
+  end if;
+  -- Les versements des liens retirés partent.
+  select coalesce(jsonb_agg(t.x order by t.o), '[]'::jsonb) into v_vers from jsonb_array_elements(nets_versements(new)) with ordinality t(x, o)
+   where not (t.x ->> 'moyen' = '@banque' and exists (select 1 from jsonb_array_elements(v_avant) l where l ->> 'rapprochement' = t.x ->> 'lot')
+              and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = t.x ->> 'lot'));
+  v_vers := nets_calcul(v_vers, v_liens, new.net_prevu) -> 'versements';
+  new.paye_liens := nullif(v_liens, '[]'::jsonb);
+  if v_vers = '[]'::jsonb then
+    new.net_paye := null; new.paye_le := null; new.paye_moyen := null; new.paye_note := null; new.paye_lot := null; new.paye_versements := null;
+    return new;
+  end if;
+  if jsonb_array_length(v_vers) > 50 then raise exception '50 versements au plus pour un service' using errcode = '22023'; end if;
+  -- Le versement le plus récent donne la date, le moyen et la référence affichés (à date égale, le dernier noté ; R404-24).
+  select t.x into v_dernier from jsonb_array_elements(v_vers) with ordinality t(x, o) order by (t.x ->> 'date')::date desc nulls last, t.o desc limit 1;
+  select sum((x ->> 'montant')::numeric) into new.net_paye from jsonb_array_elements(v_vers) x;
+  new.paye_versements := v_vers;
+  new.paye_le := (v_dernier ->> 'date')::date; new.paye_moyen := v_dernier ->> 'moyen'; new.paye_note := v_dernier ->> 'note'; new.paye_lot := (v_dernier ->> 'lot')::uuid;
+  return new;
+end
+$$;
+revoke all on function nets_recalculer() from public, anon, authenticated;
+
+drop trigger if exists zz_recalculer_liens on reservations_nets;
+create trigger zz_recalculer_liens before update on reservations_nets for each row execute function nets_recalculer();
+
+-- ---- Les sorties en attente ---------------------------------------------------------------------------------------------------------
+-- Les sorties validées dans Banque pour ce net qui ne sont rattachées à rien et demandent une réponse. Interne, sans regarder qui demande.
+--   * un service soldé dont le paiement est simplement vu en banque (600 notés, 600 sortis) ne demande rien : aucune réponse ne changerait
+--     ce qui est payé ni ce qui reste. La question ne se pose que s'il reste à payer une fois la sortie comptée, ou s'il manque une part
+--     de la sortie à ce qui est noté (même règle que l'écran, ligneAPayer) ;
+--   * sans net prévu, quand quelque chose est noté à la main : rien n'attend, aucune réponse ne peut rien écrire.
 create or replace function nets_sorties_libres(p_net uuid) returns table (rapprochement uuid, mouvement uuid, montant numeric, date_sortie date)
 language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
   n reservations_nets;
   v_liens jsonb;
+  v_libre numeric;
+  v_sorti numeric;
+  v_autres numeric;
 begin
   if p_net is null or to_regclass('public.banque_rapprochements') is null then return; end if;
   select * into n from reservations_nets where id = p_net;
   if not found then return; end if;
-  v_liens := case when jsonb_typeof(n.paye_liens) = 'array' then n.paye_liens else '[]'::jsonb end;
-  -- Les sorties sans lien, et les versements « @banque » sans lien. Un versement du même montant qu'une sortie l'explique (la plus
-  -- ancienne de ce montant) ; ce qui reste de ces versements explique autant des sorties restantes, les plus anciennes d'abord.
+  v_liens := nets_liens(n);
+  select coalesce(sum(x.montant), 0) into v_sorti from banque_rapprochements x
+   where x.cible = 'net' and x.statut = 'valide' and x.cible_id = n.id and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = x.id::text);
+  if v_sorti = 0 then return; end if;
+  v_libre := nets_libre(n);
+  v_autres := coalesce(n.net_paye, 0) - v_libre;
+  if v_libre > 0 and (n.net_prevu is null
+       or (n.net_prevu - (v_autres + greatest(v_libre, v_sorti)) <= 0 and least(v_sorti, n.net_prevu - v_autres) - v_libre <= 0)) then
+    return;
+  end if;
   return query
-    with sorties as (
-      select x.id, x.mouvement_id, x.montant, m.date as jour, row_number() over (partition by x.montant order by m.date, x.id) as rang
-        from banque_rapprochements x
-        join banque_mouvements m on m.id = x.mouvement_id
-       where x.cible = 'net' and x.statut = 'valide' and x.cible_id = n.id
-         and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = x.id::text)
-    ), deja as (
-      select (v ->> 'montant')::numeric as montant, row_number() over (partition by (v ->> 'montant')::numeric order by o) as rang
-        from jsonb_array_elements(nets_versements(n)) with ordinality t(v, o)
-       where v ->> 'moyen' = '@banque' and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = v ->> 'lot')
-    ), restent as (
-      select s.* from sorties s where not exists (select 1 from deja d where d.montant = s.montant and d.rang = s.rang)
-    ), pot as (
-      select coalesce(sum(d.montant), 0) as montant from deja d where not exists (select 1 from sorties s where s.montant = d.montant and s.rang = d.rang)
-    ), ranges as (
-      select r.*, sum(r.montant) over (order by r.jour, r.montant, r.id) as cumul from restent r
-    ), attendent as (
-      select g.* from ranges g, pot p where g.cumul > p.montant
-    ), total as (
-      select coalesce(sum(a.montant), 0) as montant, nets_libre(n) as libre from attendent a
-    )
-    select a.id, a.mouvement_id, a.montant, a.jour
-      from attendent a, total t
-     -- Service soldé dont le paiement est simplement vu en banque, ou sans net prévu avec quelque chose de noté : rien n'attend.
-     where not (t.libre > 0 and (n.net_prevu is null or (
-             n.net_prevu - ((coalesce(n.net_paye, 0) - t.libre) + greatest(t.libre, t.montant)) <= 0
-             and least(t.montant, n.net_prevu - (coalesce(n.net_paye, 0) - t.libre)) - t.libre <= 0)))
-     order by a.jour, a.montant, a.id;
+    select x.id, x.mouvement_id, x.montant, m.date from banque_rapprochements x join banque_mouvements m on m.id = x.mouvement_id
+     where x.cible = 'net' and x.statut = 'valide' and x.cible_id = n.id and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = x.id::text)
+     order by m.date, x.montant, x.id;
 end
 $$;
 revoke all on function nets_sorties_libres(uuid) from public, anon, authenticated;
@@ -264,7 +335,8 @@ begin
     raise exception 'Choix vide ou trop long' using errcode = '22023';
   end if;
   if char_length(coalesce(v_note, '')) > 200 then raise exception 'Référence trop longue' using errcode = '22023'; end if;
-  if char_length(coalesce(v_moyen, '')) > 60 then raise exception 'Moyen de paiement inconnu' using errcode = '22023'; end if;
+  -- « @banque » est le code des versements que la Banque écrit : une sortie se note par nets_trancher_sorties, qui la rattache.
+  if char_length(coalesce(v_moyen, '')) > 60 or v_moyen = '@banque' then raise exception 'Moyen de paiement inconnu' using errcode = '22023'; end if;
   -- Tous les verrous d'abord, dans l'ordre de l'identifiant de la ligne de nets (reservations_nets.id) : deux lots qui se croisent ne
   -- s'interbloquent pas. C'est l'ordre à tenir aussi par toute autre fonction qui verrouille plusieurs lignes de nets (validation en lot de
   -- la Banque, migration 217) : sans ordre commun, la base peut annuler l'un des deux gestes (40P01), que l'écran propose de rejouer.
@@ -323,6 +395,7 @@ grant execute on function nets_payer(jsonb, uuid, date, text, text) to authentic
 -- module Fiduciaire répondait « Le prestataire n'est pas encore payé » et il fallait le saisir une seconde fois.
 -- La règle est dans l'en-tête de cette migration (point 2) : rien de noté à la main sans preuve, la sortie s'ajoute ; sinon elle attend
 -- la réponse de la personne. Aucune liaison d'office, même à montant égal.
+-- Rouvrir une sortie demande de voir les prix nets de l'entreprise du service (R465-05) ; la valider garde sa règle (migration 217).
 -- Les fonctions du déclencheur sont internes (fermées aux connectés) et s'exécutent dans la transaction de la Banque, après le verrou que
 -- banque_valider_ligne pose sur la ligne de nets (migration 217).
 -- Paramètres simples, pas la ligne de banque_rapprochements : ces fonctions ne dépendent pas du type de la table de la Banque, dont le
@@ -333,10 +406,7 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   n reservations_nets;
   v_date date;
-  v_vers jsonb;
   v_liens jsonb;
-  v_libre numeric;
-  v_lien jsonb;
 begin
   if p_net is null or p_rapprochement is null or p_montant is null then return; end if;
   select * into n from reservations_nets where id = p_net for update;
@@ -349,80 +419,44 @@ begin
    where m.id = p_mouvement and em.organisation_id is not distinct from en.organisation_id;
   -- La date du versement est celle du mouvement de banque, jamais le jour courant : sans mouvement daté, rien n'est noté.
   if v_date is null then return; end if;
-  v_liens := case when jsonb_typeof(n.paye_liens) = 'array' then n.paye_liens else '[]'::jsonb end;
+  v_liens := nets_liens(n);
   -- Déjà rattaché (migration rejouée, statut réécrit) : rien à refaire.
   if exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = p_rapprochement::text) then return; end if;
-  v_vers := nets_versements(n);
-  -- Ce qui est noté à la main et qu'aucune sortie reliée ne prouve encore.
-  v_libre := nets_libre(n);
-  v_lien := jsonb_build_object('rapprochement', p_rapprochement, 'mouvement', p_mouvement, 'montant', p_montant, 'date', v_date);
   -- (a) quelque chose est noté à la main que rien ne prouve : la personne dira si c'est le même argent. Même à montant égal : 250 en
   --     espèces puis 250 par virement sont deux paiements (R462-01).
   -- (c) net prévu inconnu, sortie qui dépasserait le net prévu, 50 versements ou 200 liens déjà : rien non plus, la sortie attend.
-  if v_libre > 0 or n.net_prevu is null or coalesce(n.net_paye, 0) + p_montant > n.net_prevu
-     or jsonb_array_length(v_vers) >= 50 or jsonb_array_length(v_liens) >= 200 then
+  if nets_libre(n) > 0 or n.net_prevu is null or coalesce(n.net_paye, 0) + p_montant > n.net_prevu
+     or jsonb_array_length(nets_versements(n)) >= 50 or jsonb_array_length(v_liens) >= 200 then
     return;
   end if;
-  -- Une sortie déjà expliquée par un versement « @banque » sans lien ne se note pas une seconde fois.
-  if not exists (select 1 from nets_sorties_libres(n.id) t where t.rapprochement = p_rapprochement) then return; end if;
+  -- (b) rien n'est noté à la main, ou tout ce qui l'est est déjà prouvé : la sortie est un paiement. nets_recalculer écrit le versement.
   perform set_config('gestion.nets_liens', '1', true);
-  -- (b) rien n'est noté à la main, ou tout ce qui l'est est déjà prouvé : la banque note le versement.
-  update reservations_nets set
-    net_paye = coalesce(net_paye, 0) + p_montant,
-    paye_le = greatest(paye_le, v_date),
-    paye_moyen = case when paye_le is null or v_date >= paye_le then '@banque' else paye_moyen end,
-    paye_note = case when paye_le is null or v_date >= paye_le then null else paye_note end,
-    paye_lot = case when paye_le is null or v_date >= paye_le then p_rapprochement else paye_lot end,
-    paye_versements = v_vers || jsonb_build_object('date', v_date, 'montant', p_montant, 'moyen', '@banque', 'note', null, 'lot', p_rapprochement),
-    paye_liens = v_liens || (v_lien || jsonb_build_object('mode', 'ajoute'))
-  where id = n.id;
+  update reservations_nets set paye_liens = v_liens || jsonb_build_object('rapprochement', p_rapprochement, 'mouvement', p_mouvement, 'montant', p_montant, 'date', v_date, 'mode', 'ajoute') where id = n.id;
   perform set_config('gestion.nets_liens', '', true);
 end
 $$;
 revoke all on function nets_noter_rapprochement(uuid, uuid, uuid, numeric) from public, anon, authenticated;
 
+-- Une sortie rouverte, refusée, supprimée ou portée ailleurs : son lien part, nets_recalculer retire ce qu'elle avait noté et remet
+-- d'aplomb ce que les autres sorties écrivent. Ce qui est noté à la main ne bouge pas.
 create or replace function nets_retirer_rapprochement(p_rapprochement uuid, p_net uuid) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   n reservations_nets;
   v_liens jsonb;
-  v_lien jsonb;
-  v_restants jsonb;
-  v_dernier jsonb;
 begin
   if p_net is null or p_rapprochement is null then return; end if;
   select * into n from reservations_nets where id = p_net for update;
-  if not found or n.paye_liens is null or jsonb_typeof(n.paye_liens) <> 'array' then return; end if;
-  select l into v_lien from jsonb_array_elements(n.paye_liens) l where l ->> 'rapprochement' = p_rapprochement::text limit 1;
-  if v_lien is null then return; end if;
-  select nullif(coalesce(jsonb_agg(t.l order by t.o), '[]'::jsonb), '[]'::jsonb) into v_liens
-    from jsonb_array_elements(n.paye_liens) with ordinality t(l, o) where t.l ->> 'rapprochement' <> p_rapprochement::text;
-  -- Aucun versement « banque » ne porte ce rapprochement (sortie reliée sans différence, ou versement disparu depuis) : ce qui est noté
-  -- à la main reste, seul le lien part. Sinon ce versement part avec le lien : la sortie entière (« ajoute »), ou la différence qu'une
-  -- réponse « c'est le même argent » avait écrite.
+  if not found then return; end if;
+  -- R465-05 (orchestration, 03.12.2026) : rouvrir une sortie change le net payé du service. La personne doit pouvoir lire les nets de
+  -- l'entreprise de ce service, comme pour la valider. Sans session (tâche, migration), rien n'est demandé.
+  if auth.uid() is not null and not coalesce(a_permission(n.entite_id, 'partenaires.nets') and a_permission(n.entite_id, 'dossiers.lire'), false) then
+    raise exception 'Cette sortie note le paiement d''un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir' using errcode = '42501';
+  end if;
+  if not exists (select 1 from jsonb_array_elements(nets_liens(n)) l where l ->> 'rapprochement' = p_rapprochement::text) then return; end if;
+  select coalesce(jsonb_agg(t.l order by t.o), '[]'::jsonb) into v_liens from jsonb_array_elements(n.paye_liens) with ordinality t(l, o) where t.l ->> 'rapprochement' <> p_rapprochement::text;
   perform set_config('gestion.nets_liens', '1', true);
-  if jsonb_typeof(n.paye_versements) is distinct from 'array'
-     or not exists (select 1 from jsonb_array_elements(n.paye_versements) v where v ->> 'lot' = p_rapprochement::text and v ->> 'moyen' = '@banque') then
-    update reservations_nets set paye_liens = v_liens where id = n.id;
-    perform set_config('gestion.nets_liens', '', true);
-    return;
-  end if;
-  select coalesce(jsonb_agg(t.v order by t.o), '[]'::jsonb) into v_restants
-    from jsonb_array_elements(n.paye_versements) with ordinality t(v, o)
-   where not (t.v ->> 'lot' = p_rapprochement::text and t.v ->> 'moyen' = '@banque');
-  perform set_config('gestion.nets_suivi_banque', '1', true);
-  if jsonb_array_length(v_restants) = 0 then
-    update reservations_nets set net_paye = null, paye_le = null, paye_moyen = null, paye_note = null, paye_lot = null, paye_versements = null, paye_liens = v_liens where id = n.id;
-  else
-    -- Le versement le plus récent donne la date, le moyen et la référence affichés (à date égale, le dernier noté).
-    select t.v into v_dernier from jsonb_array_elements(v_restants) with ordinality t(v, o) order by (t.v ->> 'date')::date desc nulls last, t.o desc limit 1;
-    update reservations_nets set
-      net_paye = (select sum((v ->> 'montant')::numeric) from jsonb_array_elements(v_restants) v),
-      paye_le = (v_dernier ->> 'date')::date, paye_moyen = v_dernier ->> 'moyen', paye_note = v_dernier ->> 'note', paye_lot = (v_dernier ->> 'lot')::uuid,
-      paye_versements = v_restants, paye_liens = v_liens
-    where id = n.id;
-  end if;
-  perform set_config('gestion.nets_suivi_banque', '', true);
+  update reservations_nets set paye_liens = v_liens where id = n.id;
   perform set_config('gestion.nets_liens', '', true);
 end
 $$;
@@ -443,6 +477,16 @@ revoke all on function nets_retirer_rapprochement(uuid, uuid) from public, anon,
 -- Un service annulé ou passé « payé sur place » reçoit la réponse comme les autres, à la différence de nets_payer : l'argent est sorti du
 -- compte, le suivi le note déjà de lui-même sur un tel service, et l'écran le montre pour qu'il soit rendu.
 -- `p_rapprochement` : la sortie à laquelle la personne répond (R462-09). Absent : toutes celles qui attendent sur le service.
+-- Ce qui reste à prouver sur ce service, pour nets_trancher_sorties (qui tourne avec les droits de la personne). Mêmes conditions de
+-- lecture que nets_sorties_a_trancher ; 0 sinon.
+create or replace function nets_libre_service(p_reservation uuid) returns numeric language sql volatile security definer set search_path = public, pg_temp as $$
+  select coalesce((select nets_libre(rn) from reservations_nets rn join reservations s on s.id = rn.reservation_id join dossiers d on d.id = s.dossier_id
+    where rn.reservation_id = p_reservation
+      and coalesce(a_permission(rn.entite_id, 'partenaires.nets') and a_permission(rn.entite_id, 'dossiers.lire'), false)
+      and (coalesce(voit_tout(rn.entite_id), false) or d.responsable_id = auth.uid() or d.cree_par = auth.uid())), 0)
+$$;
+revoke all on function nets_libre_service(uuid) from public, anon;
+grant execute on function nets_libre_service(uuid) to authenticated;
 drop function if exists nets_trancher_sorties(uuid, numeric, boolean);
 create or replace function nets_trancher_sorties(p_reservation uuid, p_vu numeric, p_meme boolean, p_rapprochement uuid default null)
 returns setof reservations_nets language plpgsql security invoker set search_path = public, pg_temp as $$
@@ -451,14 +495,9 @@ declare
   s record;
   v_vers jsonb;
   v_liens jsonb;
-  v_libre numeric;
-  v_prouve numeric;
-  v_ajout numeric;
-  v_paye numeric;
+  v_sur jsonb;
   v_total numeric := 0;
   v_nb int := 0;
-  v_date date;
-  v_dernier uuid;
 begin
   if p_reservation is null or p_vu is null or p_meme is null then raise exception 'Réponse incomplète' using errcode = '22023'; end if;
   select * into n from reservations_nets where reservation_id = p_reservation for update;
@@ -466,53 +505,30 @@ begin
   if round(p_vu, 2) <> coalesce(n.net_paye, 0) then
     raise exception 'Ce service a changé depuis son affichage : vérifiez ce qui est déjà payé' using errcode = '22023';
   end if;
-  v_paye := coalesce(n.net_paye, 0);
   v_vers := nets_versements(n);
   v_liens := case when jsonb_typeof(n.paye_liens) = 'array' then n.paye_liens else '[]'::jsonb end;
-  -- Ce qui est noté à la main et qu'aucune sortie reliée ne prouve encore : même calcul que nets_libre, fermée aux connectés.
-  v_libre := greatest(0, (select coalesce(sum((v ->> 'montant')::numeric), 0) from jsonb_array_elements(v_vers) v where v ->> 'moyen' is distinct from '@banque')
-                       - (select coalesce(sum(coalesce((l ->> 'prouve')::numeric, (l ->> 'montant')::numeric)), 0) from jsonb_array_elements(v_liens) l where l ->> 'mode' = 'relie'));
-  if p_meme and v_libre <= 0 then
+  if p_meme and nets_libre_service(n.reservation_id) <= 0 then
     raise exception 'Aucun paiement n''est noté à la main sur ce service' using errcode = '22023';
   end if;
-  -- Sortie par sortie, la plus ancienne d'abord. Chaque lien « relie » retient ce qu'il prouve de ce qui est noté (`prouve`), et la part
-  -- de SA sortie qui dépasse s'écrit avec SON lot : rouvrir une sortie ne retire que ce qu'elle avait elle-même écrit.
+  -- Ce que « le même argent » peut prouver : tout ce qui est noté à la main à cet instant.
+  select coalesce(jsonb_agg(coalesce(t.x ->> 'lot', '') order by t.o), '[]'::jsonb) into v_sur from jsonb_array_elements(v_vers) with ordinality t(x, o)
+   where not (t.x ->> 'moyen' = '@banque' and exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = t.x ->> 'lot'));
   for s in select * from nets_sorties_a_trancher(n.reservation_id) t where p_rapprochement is null or t.rapprochement = p_rapprochement loop
     v_nb := v_nb + 1;
-    if p_meme then
-      v_prouve := least(s.montant, v_libre);
-      v_ajout := case when n.net_prevu is null then 0 else greatest(0, least(s.montant, n.net_prevu - (v_paye - v_libre)) - v_libre) end;
-      v_libre := v_libre - v_prouve;
-      v_liens := v_liens || jsonb_build_object('rapprochement', s.rapprochement, 'mouvement', s.mouvement, 'montant', s.montant, 'date', s.date_sortie, 'mode', 'relie', 'prouve', v_prouve);
-    else
-      v_ajout := s.montant;
-      v_liens := v_liens || jsonb_build_object('rapprochement', s.rapprochement, 'mouvement', s.mouvement, 'montant', s.montant, 'date', s.date_sortie, 'mode', 'ajoute');
-    end if;
-    if v_ajout > 0 then
-      v_vers := v_vers || jsonb_build_object('date', s.date_sortie, 'montant', v_ajout, 'moyen', '@banque', 'note', null, 'lot', s.rapprochement);
-      v_total := v_total + v_ajout;
-      v_paye := v_paye + v_ajout;
-      if v_date is null or s.date_sortie >= v_date then v_date := s.date_sortie; v_dernier := s.rapprochement; end if;
-    end if;
+    v_total := v_total + s.montant;
+    v_liens := v_liens || (jsonb_build_object('rapprochement', s.rapprochement, 'mouvement', s.mouvement, 'montant', s.montant, 'date', s.date_sortie, 'mode', case when p_meme then 'relie' else 'ajoute' end)
+                           || case when p_meme then jsonb_build_object('sur', v_sur) else '{}'::jsonb end);
   end loop;
   if v_nb = 0 then return next n; return; end if;
   if jsonb_array_length(v_liens) > 200 then raise exception 'Trop de sorties rattachées à ce service' using errcode = '22023'; end if;
-  perform set_config('gestion.nets_liens', '1', true);
-  if v_total <= 0 then
-    update reservations_nets set paye_liens = v_liens where id = n.id returning * into n;
-  else
+  if jsonb_array_length(v_vers) + v_nb > 50 then raise exception '50 versements au plus pour un service' using errcode = '22023'; end if;
+  if not p_meme then
     if n.net_prevu is null then raise exception 'Net à saisir avant de payer ce service' using errcode = '22023'; end if;
     if coalesce(n.net_paye, 0) + v_total > n.net_prevu then raise exception 'Le montant dépasse ce qui reste à payer' using errcode = '22023'; end if;
-    if jsonb_array_length(v_vers) > 50 then raise exception '50 versements au plus pour un service' using errcode = '22023'; end if;
-    update reservations_nets set
-      net_paye = coalesce(net_paye, 0) + v_total,
-      paye_moyen = case when paye_le is null or v_date >= paye_le then '@banque' else paye_moyen end,
-      paye_note = case when paye_le is null or v_date >= paye_le then null else paye_note end,
-      paye_lot = case when paye_le is null or v_date >= paye_le then v_dernier else paye_lot end,
-      paye_le = greatest(paye_le, v_date),
-      paye_versements = v_vers, paye_liens = v_liens
-    where id = n.id returning * into n;
   end if;
+  perform set_config('gestion.nets_liens', '1', true);
+  -- Les versements sont écrits avec les liens : un ancien net payé sans versement noté reçoit ainsi le lot que `sur` désigne.
+  update reservations_nets set paye_versements = nullif(v_vers, '[]'::jsonb), paye_liens = v_liens where id = n.id returning * into n;
   perform set_config('gestion.nets_liens', '', true);
   return next n;
 end
@@ -547,37 +563,141 @@ drop trigger if exists suivre_net on banque_rapprochements;
 create trigger suivre_net after insert or delete or update of statut, cible, cible_id, montant on banque_rapprochements
   for each row execute function nets_suivre_rapprochement();
 
--- Reprise : les sorties déjà validées avant cette migration, par la même règle (rejouable : un rapprochement déjà rattaché est sauté).
--- Un net où quelque chose est noté à la main ne reçoit RIEN : la sortie attend la réponse de la personne à l'écran (R404-21). Une sortie
--- déjà notée d'un geste depuis l'écran (versement « @banque » sans lien) n'est pas notée une seconde fois.
+-- ---- Reprise --------------------------------------------------------------------------------------------------------------------------
+-- 1. Les versements « @banque » sans lien : ceux que l'écran écrivait par nets_payer avant cette migration (« Noter la sortie en banque »),
+--    et ceux que le retour de la 255 a laissés sans leurs liens. Chacun est rattaché à sa sortie quand l'appariement est sûr (R465-01, 06) :
+--      a. son lot est une sortie de ce net qui n'est plus validée : elle a été rouverte pendant le retour, le versement part ;
+--      b. son lot est une sortie validée du même montant, ou une seule sortie (du même jour d'abord) a son montant : « ajoute » ;
+--      c. il égale la somme des sorties restantes : « ajoute » pour chacune, le versement se découpe ;
+--      d. « le même argent » pour les sorties restantes redonne EXACTEMENT le net payé : « relie ».
+--    (c) et (d) s'essaient sur toutes les sorties restantes, puis sur celles du jour du versement ou d'avant.
+--    Aucun rattachement ne change un net payé, sauf (a). Sans appariement sûr rien n'est deviné : le versement compte comme noté à la main
+--    et la personne répond, sans pouvoir rien compter deux fois.
+-- 2. Les autres sorties déjà validées, par la règle ordinaire : elles ne s'ajoutent qu'à un net où rien n'est noté à la main (R404-21).
+-- La garde de la 236 juge un geste de personne, versement par versement et par montant : elle refuserait un découpage qui ne change aucun total,
+-- et arrêterait la migration. Elle est levée pour la reprise seule, dans la même transaction.
+alter table reservations_nets disable trigger garde_rapprochement;
 do $$
 declare
+  n reservations_nets;
   r record;
+  v_vers jsonb;
+  v_liens jsonb;
+  v_orph jsonb;
+  v_main jsonb;
+  v_essai jsonb;
+  v_els jsonb;
+  v_nv jsonb;
+  v_somme numeric;
+  v_date date;
+  v_id text;
+  v_n int;
 begin
+  for n in select * from reservations_nets x where jsonb_path_exists(nets_versements(x), '$[*] ? (@.moyen == "@banque")') order by x.id for update loop
+    -- a. Sorties rouvertes pendant le retour : posées en lien puis retirées, pour passer par le calcul ordinaire.
+    select coalesce(jsonb_agg(jsonb_build_object('rapprochement', x.id, 'mouvement', x.mouvement_id, 'montant', (v ->> 'montant')::numeric, 'date', v -> 'date', 'mode', 'ajoute')), '[]'::jsonb) into v_els
+      from jsonb_array_elements(nets_versements(n)) v join banque_rapprochements x on x.id::text = v ->> 'lot'
+     where v ->> 'moyen' = '@banque' and not (x.statut = 'valide' and x.cible = 'net' and x.cible_id = n.id)
+       and not exists (select 1 from jsonb_array_elements(nets_liens(n)) l where l ->> 'rapprochement' = v ->> 'lot');
+    if v_els <> '[]'::jsonb then
+      update reservations_nets set paye_versements = nets_versements(n), paye_liens = nets_liens(n) || v_els where id = n.id;
+      update reservations_nets set paye_liens = nets_liens(n) where id = n.id returning * into n;
+    end if;
+    v_vers := nets_versements(n);
+    v_liens := nets_liens(n);
+    -- b. Un versement, une sortie du même montant.
+    for r in select t.v, t.o from jsonb_array_elements(v_vers) with ordinality t(v, o)
+              where t.v ->> 'moyen' = '@banque' and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = t.v ->> 'lot') order by t.o loop
+      v_id := null;
+      select case when count(*) filter (where s.id::text = r.v ->> 'lot') = 1 then max(s.id::text) filter (where s.id::text = r.v ->> 'lot')
+                  when count(*) filter (where m.date = (r.v ->> 'date')::date) = 1 then max(s.id::text) filter (where m.date = (r.v ->> 'date')::date)
+                  when count(*) = 1 then max(s.id::text) end into v_id
+        from banque_rapprochements s join banque_mouvements m on m.id = s.mouvement_id
+       where s.cible = 'net' and s.statut = 'valide' and s.cible_id = n.id and s.montant = (r.v ->> 'montant')::numeric
+         and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = s.id::text)
+         -- La sortie qui porte déjà le lot d'un autre versement lui revient.
+         and not exists (select 1 from jsonb_array_elements(v_vers) with ordinality a(x, p) where a.p <> r.o and a.x ->> 'moyen' = '@banque' and a.x ->> 'lot' = s.id::text);
+      if v_id is not null then
+        v_vers := jsonb_set(v_vers, array[(r.o - 1)::text, 'lot'], to_jsonb(v_id));
+        select v_liens || jsonb_build_object('rapprochement', s.id, 'mouvement', s.mouvement_id, 'montant', s.montant, 'date', m.date, 'mode', 'ajoute') into v_liens
+          from banque_rapprochements s join banque_mouvements m on m.id = s.mouvement_id where s.id::text = v_id;
+      end if;
+    end loop;
+    -- c et d. Les versements restants face aux sorties restantes.
+    select coalesce(jsonb_agg(t.v order by t.o), '[]'::jsonb), coalesce(sum((t.v ->> 'montant')::numeric), 0), max((t.v ->> 'date')::date) into v_orph, v_somme, v_date
+      from jsonb_array_elements(v_vers) with ordinality t(v, o) where t.v ->> 'moyen' = '@banque' and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = t.v ->> 'lot');
+    if v_orph <> '[]'::jsonb then
+      select coalesce(jsonb_agg(t.v order by t.o), '[]'::jsonb) into v_main
+        from jsonb_array_elements(v_vers) with ordinality t(v, o) where not exists (select 1 from jsonb_array_elements(v_orph) z where z = t.v);
+      for v_n in 1..5 loop
+        -- 1 et 2 : « ajoute » ; 3, 4 et 5 : « relie ». 1 et 3 : toutes les sorties restantes ; 2 et 4 : celles du jour du versement ou d'avant ;
+        -- 5 : celles dont un versement porte le lot.
+        select coalesce(jsonb_agg(jsonb_build_object('rapprochement', s.id, 'mouvement', s.mouvement_id, 'montant', s.montant, 'date', m.date, 'mode', case when v_n <= 2 then 'ajoute' else 'relie' end)
+                 || case when v_n <= 2 then '{}'::jsonb else jsonb_build_object('sur', (select coalesce(jsonb_agg(coalesce(z ->> 'lot', '')), '[]'::jsonb) from jsonb_array_elements(v_main) z
+                      where not exists (select 1 from jsonb_array_elements(v_liens) l where z ->> 'moyen' = '@banque' and l ->> 'rapprochement' = z ->> 'lot'))) end order by m.date, s.montant, s.id), '[]'::jsonb) into v_els
+          from banque_rapprochements s join banque_mouvements m on m.id = s.mouvement_id
+         where s.cible = 'net' and s.statut = 'valide' and s.cible_id = n.id and case when v_n in (1, 3) then true when v_n = 5 then exists (select 1 from jsonb_array_elements(v_orph) z where z ->> 'lot' = s.id::text) else m.date <= v_date end
+           and not exists (select 1 from jsonb_array_elements(v_liens) l where l ->> 'rapprochement' = s.id::text);
+        continue when v_els = '[]'::jsonb;
+        v_nv := v_main;
+        -- « Relie » : ce qui est déjà écrit l'est au nom de la dernière sortie, le plafond ne le retire pas.
+        if v_n > 2 then v_nv := v_main || ((v_orph -> -1) || jsonb_build_object('montant', v_somme, 'lot', v_els -> -1 ->> 'rapprochement')); end if;
+        v_essai := nets_calcul(v_nv, v_liens || v_els, n.net_prevu);
+        if (v_essai ->> 'total')::numeric = coalesce(n.net_paye, 0)
+           and (v_n > 2 or v_somme = (select sum((e ->> 'montant')::numeric) from jsonb_array_elements(v_els) e)) then
+          v_vers := v_essai -> 'versements';
+          v_liens := v_liens || v_els;
+          v_orph := '[]'::jsonb;
+          exit;
+        end if;
+      end loop;
+      -- Sans appariement sûr, un versement ne garde pas le lot d'une sortie : il compte comme noté à la main, quoi que la personne réponde.
+      if exists (select 1 from jsonb_array_elements(v_orph) z join banque_rapprochements s on s.id::text = z ->> 'lot') then
+        select jsonb_agg(case when v_orph @> jsonb_build_array(t.x) and exists (select 1 from banque_rapprochements s where s.id::text = t.x ->> 'lot')
+                              then t.x || jsonb_build_object('lot', gen_random_uuid()) else t.x end order by t.o) into v_vers from jsonb_array_elements(v_vers) with ordinality t(x, o);
+        if v_liens = nets_liens(n) then
+          update reservations_nets set paye_versements = v_vers, paye_lot = (select (z.x ->> 'lot')::uuid from jsonb_array_elements(v_vers) with ordinality z(x, o) order by (z.x ->> 'date')::date desc nulls last, z.o desc limit 1) where id = n.id returning * into n;
+        end if;
+      end if;
+    end if;
+    if v_liens <> nets_liens(n) and jsonb_array_length(v_liens) <= 200 and jsonb_array_length(v_vers) <= 50 then
+      update reservations_nets set paye_versements = v_vers, paye_liens = v_liens where id = n.id;
+    end if;
+  end loop;
   for r in select id, cible_id, mouvement_id, montant from banque_rapprochements where cible = 'net' and statut = 'valide' order by (select m.date from banque_mouvements m where m.id = mouvement_id) nulls last, decide_le nulls last, id loop
     perform nets_noter_rapprochement(r.id, r.cible_id, r.mouvement_id, r.montant);
   end loop;
 end $$;
+alter table reservations_nets enable trigger garde_rapprochement;
 
 -- ---- Fiduciaire : payé en partie n'est pas « payé », et rien ne se facture tant qu'une sortie attend ------------------------------------
--- R404-23 : les deux règles sont insérées dans la fonction EN PLACE, à la suite de la ligne « prestataire_non_paye », au lieu de réécrire
--- la fonction depuis la migration 36. Une migration jouée avant celle-ci qui a changé la même fonction (la 222, commission partielle)
--- garde donc sa règle. Une migration jouée APRÈS qui la réécrit en entier doit reprendre ces deux règles : verif-nets-suivi-banque-255 et
--- tests/gestion-paiements-partenaire.test.js le contrôlent. Même signature, mêmes attributs, mêmes droits. Rejouable.
+-- R404-23 : les deux règles sont insérées dans la fonction EN PLACE, au lieu de la réécrire depuis la migration 36. Une migration jouée avant
+-- celle-ci qui a changé la même fonction (la 222, PR 446) garde donc ses règles. Elles s'insèrent chacune de leur côté : si « payé en
+-- partie » y est déjà, posée par une autre, seule « une sortie attend » s'ajoute. Une migration jouée APRÈS qui réécrit la fonction en entier
+-- doit les reprendre : verif-nets-suivi-banque-255 et tests/gestion-paiements-partenaire.test.js le contrôlent. Mêmes droits. Rejouable.
 do $$
 declare
   v_def text := pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure);
   v_avant constant text := $l$    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye'); end if;$l$;
-  v_apres constant text := $l$    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye');
+  v_partiel constant text := $l$    if n.net_paye is null or n.paye_le is null then manque := array_append(manque, 'prestataire_non_paye');
     elsif n.net_prevu is not null and n.net_paye < n.net_prevu then manque := array_append(manque, 'prestataire_partiel'); -- migration 255
-    end if;
-    if nets_sortie_attend(n.id) then manque := array_append(manque, 'sortie_banque_attend'); end if; -- migration 255$l$;
+    end if;$l$;
+  v_pret constant text := $l$    if cardinality(manque) = 0 then$l$;
+  v_attend constant text := $l$    if nets_sortie_attend(n.id) then manque := array_append(manque, 'sortie_banque_attend'); end if; -- migration 255$l$;
 begin
-  if position(v_apres in v_def) > 0 then return; end if;
-  if position('prestataire_partiel' in v_def) > 0 or position('sortie_banque_attend' in v_def) > 0 or position(v_avant in v_def) = 0 then
-    raise exception 'migration 255 : fiduciaire_cible ne contient plus la ligne « prestataire_non_paye » attendue, les règles « payé en partie » et « sortie en attente » sont à insérer à la main';
+  if position('''prestataire_partiel''' in v_def) = 0 then
+    if position(v_avant in v_def) = 0 then
+      raise exception 'migration 255 : fiduciaire_cible ne contient plus la ligne « prestataire_non_paye » attendue, les règles « payé en partie » et « sortie en attente » sont à insérer à la main';
+    end if;
+    v_def := replace(v_def, v_avant, v_partiel);
   end if;
-  execute replace(v_def, v_avant, v_apres);
+  if position('''sortie_banque_attend''' in v_def) = 0 then
+    if (length(v_def) - length(replace(v_def, v_pret, ''))) <> length(v_pret) then
+      raise exception 'migration 255 : fiduciaire_cible ne contient plus une seule ligne « cardinality(manque) = 0 », la règle « sortie en attente » est à insérer à la main';
+    end if;
+    v_def := replace(v_def, v_pret, v_attend || chr(10) || v_pret);
+  end if;
+  execute v_def;
 end $$;
 
 commit;

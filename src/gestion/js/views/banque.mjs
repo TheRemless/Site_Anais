@@ -6,7 +6,7 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, appliquerLignes, reglagesDe, poserGarde } from "../etat.mjs";
+import { etat, peut, naviguer, moduleActif, organisationActiveId, permissionsDe, appliquerLignes, reglagesDe, poserGarde, relireNets } from "../etat.mjs";
 import { NATURES, naturesDuSens, NOM_CIBLE, ETATS_JUSTIF, justificatif, comptesJustif, parJour } from "../banque-justif.mjs";
 import { MOTIFS_CORRECTION, luCorrection } from "../encaisser-calc.mjs";
 import { planCorrection, versement } from "../banque-correction.mjs";
@@ -60,6 +60,7 @@ const erreurTexte = (code) => (ERREURS[code] ? tr(ERREURS[code]) : String(code |
 // Refus de la base (migrations 206 et 213) qu'un geste de cet écran peut rencontrer : marqués ici pour leur traduction, l'écran les
 // passe par tr() (agir). Défaut du 02.12.2026 : « Cette fiche est déjà rapprochée… » s'affichait en français sur l'interface anglaise.
 export const REFUS_BASE = [
+  N_("Cette sortie note le paiement d'un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir"),
   N_("Cette fiche est déjà rapprochée pour tout son montant"),
   N_("Ce montant dépasse celui de la fiche"),
   N_("Cette fiche est dans une autre devise que le compte"),
@@ -266,11 +267,18 @@ export async function vueBanque() {
     const rang = lignes.findIndex((l) => l.contains(document.activeElement));
     const dansPanneau = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest(".banque-panneau"));
     let fait = false;
+    const netsVus = () => new Map(((ecran.d && ecran.d.rapprochements) || []).filter((r) => r.cible === "net").map((r) => [r.id, `${r.cible_id}|${r.statut === "valide"}|${r.montant}`]));
+    const avant = netsVus();
     try {
       const r = await travail();
       fait = true;
       if (succes) toast(typeof succes === "function" ? succes(r) : succes);
       await charger();
+      // Valider ou rouvrir une sortie change le net payé du service en base (migration 255) : ces nets se relisent tout de suite, sinon le
+      // dossier proposerait encore « Payer » pour un service que la Banque vient de noter payé (R465-02).
+      const apres = netsVus();
+      const changes = new Set([...new Set([...avant.keys(), ...apres.keys()])].filter((id) => avant.get(id) !== apres.get(id)).flatMap((id) => [avant.get(id), apres.get(id)]).filter(Boolean).map((x) => x.split("|")[0]));
+      if (changes.size) await relireNets(((etat.brut && etat.brut.reservations_nets) || []).filter((n) => changes.has(n.id)).map((n) => n.reservation_id));
     } catch (err) {
       // Les refus de la base arrivent en français (migration 206) : traduits s'ils sont connus du dictionnaire (REFUS_BASE).
       // Une erreur technique de Postgres (contrainte, relation) n'arrive jamais brute (refusLisible, défaut du 02.12.2026).

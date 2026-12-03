@@ -6,7 +6,7 @@ import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, attentesParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, ligneAPayer, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, attentesParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { prix } from "./prix.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -33,12 +33,33 @@ export function chargerSortisBanque(apres = () => {}) {
       const cle = JSON.stringify([[...carte].sort(), attentes ? [...attentes].sort() : null]);
       if (etat.entiteId !== entite || cle === sortis.cle) return false;
       sortis = { entite, carte, attentes, cle };
-      return true;
+      return relirePerimes().then(() => true);
     }, () => false);
     lecture = { entite, promesse };
     promesse.then(() => { if (lecture && lecture.promesse === promesse) lecture = null; });
   }
   lecture.promesse.then((change) => { if (change) apres(); });
+}
+// La Banque écrit le net payé en base (migration 255). Une ligne lue avant ce changement proposait « Payer » pour un service que la banque
+// venait de payer (R465-02) : ces nets se relisent avant tout affichage. Une fois par état de la Banque, pour ne pas tourner en rond.
+let relusPour = "";
+async function relirePerimes() {
+  if (relusPour === sortis.cle) return;
+  relusPour = sortis.cle;
+  const ids = (etat.db.reservations || []).filter((r) => r.partenaire_id && (sortis.carte.has((netReservation(r) || {}).id) || ((netReservation(r) || {}).paye_liens || []).length) && ligneAPayer(r, netAvecSortie(r)).relire).map((r) => r.id);
+  if (ids.length) await relireNets(ids);
+}
+// Avant d'ouvrir la fenêtre « Payer », le service est relu : un collègue ou la Banque a pu le payer depuis l'affichage, et la personne ferait le
+// virement avant que la base ne refuse de l'enregistrer. Hors ligne, la fenêtre s'ouvre sur ce qu'on sait, la base tranchera.
+export async function payerApresRelecture(lignes, options = {}) {
+  const avant = JSON.stringify(lignes.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste]));
+  await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), new Promise((fin) => { chargerSortisBanque(); lecture ? lecture.promesse.then(fin) : fin(); })]);
+  const neuves = lignes.map((l) => ligneAPayer(l.reservation, netAvecSortie(l.reservation), { horsDu: l.horsDu }));
+  if (JSON.stringify(neuves.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste])) !== avant || !neuves.every(payable)) {
+    toast(tr("Ce service vient de changer : un paiement y a été noté, ici ou par la Banque. Vérifiez avant de payer."), true);
+    return (options.apres || (() => {}))();
+  }
+  ouvrirPaiementPartenaire(neuves, options);
 }
 // Le net d'un service, complété de ce que la banque a déjà sorti pour lui.
 export const netAvecSortie = (r) => netAvecBanque(netReservation(r), sortis.entite === etat.entiteId ? sortis.carte : null, sortis.entite === etat.entiteId ? sortis.attentes : null);
@@ -254,7 +275,7 @@ export function etiquetteAPayer(l) {
 export const texteSortiBanque = (montant, le = null) => (le ? tr("Sorti en banque : {montant}, le {date}", { montant: prix(montant), date: formatDate(le) }) : tr("Sorti en banque : {montant}", { montant: prix(montant) }));
 export function detailPaiements(l) {
   // Quand un paiement d'un autre montant est noté à la main, l'écran ne sait pas si la sortie est ce paiement : il le dit.
-  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.question ? l.sortieQuestion : l.sortiBanque, l.question ? l.sortieQuestionLe : l.sortiLe), l.question && l.sortiesApres > 0 ? tr("{n} autre(s) sortie(s) ensuite", { n: l.sortiesApres }) : null, l.question ? tr("les {note} déjà notés à la main en font-ils partie ?", { note: prix(l.noteMain) }) : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé"), l.depasse ? tr("Noter cette sortie dépasserait le net prévu : corrigez d'abord le net prévu du service.") : null, l.sansPrevuSortie ? tr("Saisissez le net prévu du service pour noter cette sortie.") : null].filter(Boolean).join(" · "))];
+  if (l.sortiBanque) return [l.paye ? detailPaiementsNotes(l) : null, h("span", { class: "pp-fait pp-banque" }, [texteSortiBanque(l.question ? l.sortieQuestion : l.sortiBanque, l.question ? l.sortieQuestionLe : l.sortiLe), l.question && l.sortiesApres > 0 ? tr("{n} autre(s) sortie(s) ensuite", { n: l.sortiesApres }) : null, l.question ? tr("les {note} déjà notés à la main en font-ils partie ?", { note: prix(l.noteMain) }) : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé"), l.depasse ? tr("Noter cette sortie dépasserait le net prévu : corrigez d'abord le net prévu du service.") : null, l.sansPrevuSortie ? tr("Saisissez le net prévu du service pour noter cette sortie.") : null, l.question && moduleActif("fiduciaire") ? tr("pas de facture avant votre réponse") : null, l.perime ? tr("la Banque vient de noter ce paiement : rechargez avant de payer") : null].filter(Boolean).join(" · "))];
   return detailPaiementsNotes(l);
 }
 function detailPaiementsNotes(l) {
@@ -338,8 +359,9 @@ export const boutonPayer = (l, { apres, libelle = null, nom = "" }) => {
       ),
     ];
   }
+  if (l.perime) return null;
   if (l.sortiBanque > 0 && l.prevu !== null) return l.depasse ? null : h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Noter la sortie en banque, {nom}", { nom }) : null, onclick: () => repondreSortieBanque(l, false, { apres }) }, tr("Noter la sortie en banque"));
-  if (l.reste > 0) return h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => ouvrirPaiementPartenaire([l], { apres }) }, libelle || tr("Payer"));
+  if (l.reste > 0) return h("button", { class: "principal petit", type: "button", "aria-label": nom ? tr("Payer {nom}", { nom }) : null, onclick: () => payerApresRelecture([l], { apres }) }, libelle || tr("Payer"));
   return null;
 };
 
@@ -406,7 +428,7 @@ export function sectionAPayerDossier(d) {
           "div",
           { class: "pp-groupes" },
           groupes.map((g) =>
-            h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPaiementPartenaire(g, { apres: rafraichir }) }, tr("Tout payer à {partenaire} ({services}, {montant})", { partenaire: nomPartenaire(g[0].partenaire_id), services: pluriel(g.length, N_("service"), N_("services")), montant: prix(totalAPayer(g)) }))
+            h("button", { class: "secondaire petit", type: "button", onclick: () => payerApresRelecture(g, { apres: rafraichir }) }, tr("Tout payer à {partenaire} ({services}, {montant})", { partenaire: nomPartenaire(g[0].partenaire_id), services: pluriel(g.length, N_("service"), N_("services")), montant: prix(totalAPayer(g)) }))
           )
         )
       : null,

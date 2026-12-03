@@ -221,6 +221,7 @@ export const EN_BANQUE = {
   // Refus de la base passés par tr() dans l'écran Banque (REFUS_BASE, 02.12.2026).
   "Cette sorte de rapprochement ne va pas dans le sens du mouvement": "This kind of match does not fit the direction of the transaction",
   "Cette sorte de rapprochement ne prend pas de fiche": "This kind of match does not take a record",
+  "Cette sortie note le paiement d'un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir": "This payment records what a service cost and you cannot see its net price: someone who can see it may reopen it",
   "Choix vide ou trop long": "Nothing chosen, or too many at once",
   "Droit « banque.rapprocher » manquant": "Missing right “banque.rapprocher”",
   "Montant manquant": "Amount missing",
