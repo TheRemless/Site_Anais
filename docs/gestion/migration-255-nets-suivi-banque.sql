@@ -3,7 +3,8 @@
 -- aux partenaires) : contrôlé en tête, sans elles la migration s'arrête sans rien laisser. Idempotente.
 -- Retour en arrière : retour-255-nets-suivi-banque.sql, à jouer AVANT retour-236 (règle des retours, exploitation.md).
 -- Seule écriture de données : la reprise du point 5 (sorties déjà validées dans Banque). Elle n'ajoute un versement qu'à un net où RIEN
--- n'est noté à la main : un net déjà noté ne change jamais de montant (quatrième relecture de la PR 404, R404-21).
+-- n'est noté à la main : un net déjà noté ne change jamais de montant (quatrième relecture de la PR 404, R404-21), sauf si la
+-- sortie qui l'avait noté a été rouverte entre un retour de la 255 et son rejeu : son versement part.
 --
 -- Avant : une sortie rapprochée d'un net (« net partenaire ») et validée dans Banque ne notait rien. Net payé vide, le module Fiduciaire
 -- répondait « Le prestataire n'est pas encore payé » et il fallait saisir le paiement une seconde fois (demande de Jérémy du 02.12.2026).

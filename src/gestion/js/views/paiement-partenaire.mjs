@@ -51,7 +51,18 @@ async function relirePerimes() {
 }
 // Avant d'ouvrir la fenêtre « Payer », le service est relu : un collègue ou la Banque a pu le payer depuis l'affichage, et la personne ferait le
 // virement avant que la base ne refuse de l'enregistrer. Hors ligne, la fenêtre s'ouvre sur ce qu'on sait, la base tranchera.
+// Un second appui pendant la relecture ne fait rien : sur un réseau lent il ouvrirait deux fenêtres.
+let ouverture = false;
 export async function payerApresRelecture(lignes, options = {}) {
+  if (ouverture) return;
+  ouverture = true;
+  try {
+    await relirePuisPayer(lignes, options);
+  } finally {
+    ouverture = false;
+  }
+}
+async function relirePuisPayer(lignes, options) {
   const avant = JSON.stringify(lignes.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste]));
   await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), new Promise((fin) => { chargerSortisBanque(); lecture ? lecture.promesse.then(fin) : fin(); })]);
   const neuves = lignes.map((l) => ligneAPayer(l.reservation, netAvecSortie(l.reservation), { horsDu: l.horsDu }));

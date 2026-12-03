@@ -28,9 +28,10 @@ export function boutonsManque(l, { apres = () => {} } = {}) {
       { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? Math.max(ligne.reste, ligne.aNoter) : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null, aNoter: ligne ? ligne.aNoter : 0 }
     );
     // Sortie en banque qui dépasserait le net prévu : aucun geste de paiement possible ici, le net prévu se corrige dans le dossier.
+    // Ligne d'avant un paiement que la Banque vient de noter : rien à corriger, le dossier la relit.
     // Ce repli ne double pas le lien « Corriger le net prévu » que le motif « payé en partie » apporte déjà.
     const corriger = r ? `#/dossier/${r.dossier_id}?services=1` : null;
-    const repli = () => (corriger && !actions.some((x) => x.href === corriger) ? h("a", { class: "bouton secondaire petit", href: corriger }, tr("Corriger le net prévu")) : null);
+    const repli = () => (ligne && ligne.perime ? h("a", { class: "bouton secondaire petit", href: `#/dossier/${r.dossier_id}?apayer=1` }, tr("Voir le service dans le dossier")) : corriger && !actions.some((x) => x.href === corriger) ? h("a", { class: "bouton secondaire petit", href: corriger }, tr("Corriger le net prévu")) : null);
     return actions.map((a) => (a.type === "payer" ? boutonPayer(ligne, { apres, libelle: tr(a.libelle) }) || repli() : h("a", { class: "bouton secondaire petit", href: a.href }, tr(a.libelle)))).flat().filter(Boolean);
   };
   const boite = h("div", { class: "fid-actions" });
