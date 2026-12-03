@@ -226,7 +226,7 @@ test("R405-02 : une version téléchargée n'est plus réécrite ; préparer à 
   assert.equal(relevesListe(d, ctx(), "e1", "2026-11").find((x) => x.id === v1).contenu.lignes[0].commission_recue, 300);
   assert.throws(() => L.noterTelechargementLocal(d, ctx(false), v2), /Droit insuffisant/);
   const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
-  assert.equal((vue.match(/await noterTelecharges\(/g) || []).length, 2, "le PDF d'un partenaire et le PDF du mois notent le téléchargement");
+  assert.equal((vue.match(/await noterTelecharges\(/g) || []).length, 2, "le PDF d'un partenaire, et le mois (PDF ou archive) par « figer »");
 });
 
 test("R405-05 : l'onglet et l'écran demandent aussi la vue de tous les dossiers et l'écran Fiduciaire disponible", async () => {

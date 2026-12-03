@@ -21,6 +21,19 @@ export const PDF = {
   suite: (periode, n) => `Partner statement, ${periode}, version ${n}`,
   suiteSynthese: (periode) => `Monthly summary, ${periode}`,
   nombre: (n) => `${n} partner statement(s)`,
+  nomManque: "Partner name missing",
+  selectionPartielle: (n, total) => `Partial selection, ${n} of ${total} partners`,
+  titreCondense: "PARTNER STATEMENTS",
+  mentionCondense: "These statements are not invoices.",
+  envoye: (date) => `sent ${date}`,
+  continue: (nom, n) => `${nom}, version ${n} (continued)`,
+  resteNet: (montant, devise) => `Still to pay to the partner: ${montant} ${devise}`,
+  resteCommission: (montant, devise) => `Still to receive from the partner: ${montant} ${devise}`,
+  totalReleve: (n, sans) => `Total, ${n} ${n === 1 ? "service" : "services"}${sans ? `, ${sans} without invoice` : ""}`,
+  regle: "Balance is money in minus money out. Amounts still to pay or to receive are not part of it.",
+  partiel: (n, total) => `Partial summary: it covers only ${n} of the ${total} partner statements of the month.`,
+  totalPartiel: "Total of selected partners",
+  sansNonInclus: (n) => `${n} ${n === 1 ? "service" : "services"} of the month without a provider ${n === 1 ? "is" : "are"} not included.`,
   revision: (n, date) => `Revised statement. It replaces version ${n} sent on ${date}. The changes are listed after the totals.`,
   vide: "No service remains on this statement.",
   colonnes: [["pc-date", "Service date"], ["pc-ref", "Booking"], ["pc-service", "Service"], ["pc-factures", "Invoice / credit note"], ["pc-num", "Sale"], ["pc-num", "Net paid"], ["pc-num", "Commission received"], ["pc-num", "Agency share"]],
@@ -56,7 +69,9 @@ export function notesLigne(l) {
   const notes = [];
   if (l.origine === "autre") notes.push("Provider changed on this service: only the documents issued to you are listed");
   if (l.origine === "supprime") notes.push("Service deleted: only the documents issued are listed");
-  if (l.annule) notes.push("Cancelled");
+  // La vente d'un service annulé reste visible, barrée sur le PDF, et la ligne dit qu'elle n'entre pas dans le total (R468-13). Le net et la
+  // commission d'un annulé, eux, comptent : la mention ne parle que de la vente.
+  if (l.annule) notes.push(l.origine === "service" && l.vente !== null && l.vente !== undefined && l.vente !== "" ? "Cancelled, sale not in the total" : "Cancelled");
   if (l.signal === "sans_facture") notes.push(l.manque.length ? `No invoice yet: ${l.manque.map((m) => RAISONS[m] || m).join(", ")}` : "No invoice yet");
   if (l.signal === "ecart") notes.push(l.part === null ? "Invoiced, to be reviewed" : `Agency share ${montantEn(l.part)}, invoiced ${montantEn(l.facture)}`);
   return notes;
