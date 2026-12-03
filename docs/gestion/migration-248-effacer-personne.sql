@@ -89,6 +89,7 @@ begin
   insert into dossiers_disparus (dossier_id, entite_id, client_id) values (d, old.entite_id, (old.ligne ->> 'client_id')::uuid) on conflict (dossier_id) do update set client_id = excluded.client_id, disparu_le = excluded.disparu_le;
   -- Restauré, ou supprimé une seconde fois et encore en corbeille : il n'est pas parti.
   if exists (select 1 from dossiers where id = d) or exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = d::text) then return null; end if;
+  delete from documents_nets_corbeille where document_id in (select h.document_id from documents_historique h where h.dossier_id = d);
   delete from documents_historique where dossier_id = d;
   debut := old.entite_id || '/' || d || '/';
   insert into fichiers_a_effacer (organisation_id, seau, chemin) select org, o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and o.name like debut || '%' on conflict do nothing;
@@ -233,29 +234,35 @@ begin
   if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then
     with partis as (delete from documents_historique h where h.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and h.action = 'delete' and h.archive_le < now() - interval '90 days'
       and not exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = h.dossier_id::text) returning h.document_id)
-    -- Ses versions d'avant partent avec la dernière copie. Remis, ou supprimé de nouveau depuis moins de 90 jours : il se restaure encore, elles restent.
-    delete from documents_historique h using (select distinct document_id from partis) p where h.document_id = p.document_id and h.action = 'update' and not exists (select 1 from documents d where d.id = h.document_id)
-      and not exists (select 1 from documents_historique r where r.document_id = h.document_id and r.action = 'delete' and r.archive_le >= now() - interval '90 days');
+    -- Ses versions d'avant et ses nets partent avec la dernière copie. Remis, ou supprimé de nouveau depuis moins de 90 jours : il se restaure encore, elles restent.
+    , finis as (select distinct p.document_id from partis p where not exists (select 1 from documents d where d.id = p.document_id) and not exists (select 1 from documents_historique r where r.document_id = p.document_id and r.action = 'delete' and r.archive_le >= now() - interval '90 days'))
+    , nets as (delete from documents_nets_corbeille n using finis where n.document_id = finis.document_id)
+    delete from documents_historique h using finis where h.document_id = finis.document_id and h.action = 'update';
   end if;
   return old;
 end
 $$;
 
--- Ce qui restera pour la fiduciaire quand on supprime ce dossier : ses factures et ses avoirs (figés par la migration 28), les relevés envoyés ou téléchargés qui le comptent.
--- Pour la confirmation : des numéros et des mois, aucun montant. À qui peut supprimer ce dossier.
-create or replace function dossier_fiduciaire(p_dossier uuid) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+-- Ce que la confirmation « Supprimer le dossier » doit savoir. « jours » : combien de temps il attend en corbeille, moins de 90 quand l'agence a allumé la purge avec une durée plus
+-- courte (migration 249). Ce qui restera pour la fiduciaire : ses factures et ses avoirs (figés par la migration 28), les relevés envoyés ou téléchargés qui le comptent ; des
+-- numéros et des mois, aucun montant. À qui peut supprimer ce dossier.
+create or replace function dossier_suppression(p_dossier uuid) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   ent uuid := (select entite_id from dossiers where id = p_dossier);
+  jours integer := 90;
 begin
   if ent is null or not coalesce(a_permission(ent, 'dossiers.supprimer') and fiduciaire_voit(ent, p_dossier), false) then raise exception 'Dossier introuvable' using errcode = '42501'; end if;
-  return jsonb_build_object(
+  if to_regclass('public.conservation_etat') is not null then
+    execute 'select least(90, conservation_jours(c.organisation_id, ''corbeille'')) from conservation_etat c join entites e on e.organisation_id = c.organisation_id where e.id = $1 and c.active' into jours using ent;
+  end if;
+  return jsonb_build_object('jours', coalesce(jours, 90),
     'factures', (select coalesce(jsonb_agg(f.numero order by f.numero), '[]'::jsonb) from fiduciaire_factures f join reservations r on r.id = f.reservation_id where r.dossier_id = p_dossier),
     'releves', (select coalesce(jsonb_agg(distinct to_char(x.mois, 'YYYY-MM')), '[]'::jsonb) from fiduciaire_releves x where x.entite_id = ent and (x.envoye_le is not null or x.telecharge_le is not null)
       and exists (select 1 from jsonb_array_elements(case jsonb_typeof(x.contenu -> 'lignes') when 'array' then x.contenu -> 'lignes' else '[]'::jsonb end) l join reservations r on r.id::text = l ->> 'reservation_id' where r.dossier_id = p_dossier)));
 end
 $$;
-revoke all on function dossier_fiduciaire(uuid) from public, anon;
-grant execute on function dossier_fiduciaire(uuid) to authenticated;
+revoke all on function dossier_suppression(uuid) from public, anon;
+grant execute on function dossier_suppression(uuid) to authenticated;
 
 -- ---- 4. Reconnaître une personne dans un texte ---------------------------------------------------------------------------------------------------------------
 -- Les motifs sont construits à partir des valeurs de la fiche, caractère par caractère : rien de saisi n'est interprété comme une expression. Chaque lettre porte ses deux
@@ -922,7 +929,7 @@ declare
   s_nom text := btrim(coalesce(p_saisi ->> 'nom', ''));
   s_tel text := regexp_replace(coalesce(p_saisi ->> 'telephone', ''), '\s', '', 'g');
   s_mail text := btrim(coalesce(p_saisi ->> 'email', ''));
-  ds uuid[]; dk uuid[]; dt uuid[]; supprimes jsonb; voyages uuid[]; docs_gardes uuid[]; rs uuid[]; fils uuid[]; liees text[];
+  ds uuid[]; dk uuid[]; dt uuid[]; supprimes jsonb; seules jsonb; voyages uuid[]; docs_gardes uuid[]; rs uuid[]; fils uuid[]; liees text[];
   noms text[] := '{}'; dits text[] := '{}'; nom_affiche text; seuls text[] := '{}'; tels text[] := '{}'; mails text[] := '{}'; ids_wa text[] := '{}';
   prenoms text[] := '{}'; noms_f text[] := '{}';
   cand text[] := '{}'; cand_de uuid[] := '{}'; noms_de uuid[] := '{}'; attente text[] := '{}';
@@ -1177,12 +1184,15 @@ begin
   dk := array(select d.id from dossiers d where d.id = any (ds) and dossier_comptable(d.id));
   dt := array(select (c.ligne ->> 'id')::uuid from corbeille c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.table_name = 'dossiers' and c.ligne ->> 'client_id' = any ((cs || anciens)::text[]) and (not rejeu or c.supprime_le <= avant)
     union select x.dossier_id from dossiers_disparus x join entites e on e.id = x.entite_id where e.organisation_id = p_org and x.client_id = any (cs || anciens) and (not rejeu or x.disparu_le <= avant) and not exists (select 1 from dossiers d where d.id = x.dossier_id));
-  supprimes := (select coalesce(jsonb_agg(jsonb_build_object('ref', c.ligne ->> 'ref', 'recu', (select coalesce(sum((v ->> 'montant')::numeric), 0) from jsonb_array_elements(case jsonb_typeof(c.liees -> 'paiements') when 'array' then c.liees -> 'paiements' else '[]'::jsonb end) v), 'devise', (select g.valeur ->> 'devise' from reglages g where g.entite_id = c.entite_id limit 1),
+  supprimes := (select coalesce(jsonb_agg(jsonb_build_object('ref', c.ligne ->> 'ref', 'recu', (select coalesce(sum((v ->> 'montant')::numeric), 0) from jsonb_array_elements(case jsonb_typeof(c.liees -> 'paiements') when 'array' then c.liees -> 'paiements' else '[]'::jsonb end) v), 'devise', coalesce((select h.ligne #>> '{contenu,devise}' from documents_historique h where h.dossier_id = (c.ligne ->> 'id')::uuid and h.ligne #>> '{contenu,devise}' <> '' order by h.ligne ->> 'type' = 'devis', h.archive_le desc, h.id desc limit 1), (select g.valeur ->> 'devise' from reglages g where g.entite_id = c.entite_id limit 1)),
       'factures', (select count(distinct h.document_id) from documents_historique h where h.dossier_id = (c.ligne ->> 'id')::uuid and h.ligne ->> 'type' <> 'devis')) order by c.ligne ->> 'ref', c.id), '[]'::jsonb) from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = any (dt::text[]));
   -- La pièce qui justifie un dossier payé : ses factures ou, sans facture, son dernier devis.
   docs_gardes := array(select id from documents where dossier_id = any (dk) and type in ('facture', 'facture_locale'))
     || array(select distinct on (x.dossier_id) x.id from documents x where x.dossier_id = any (dk) and x.type = 'devis'
       and not exists (select 1 from documents y where y.dossier_id = x.dossier_id and y.type in ('facture', 'facture_locale')) order by x.dossier_id, x.date_emission desc, x.created_at desc);
+  -- Une facture ou un devis que quelqu'un a supprimé dans un dossier qui reste : sa copie part avec la personne, l'aperçu le dit.
+  seules := (select coalesce(jsonb_agg(jsonb_build_object('ref', d.ref, 'type', z.t, 'n', z.n) order by d.ref, z.t), '[]'::jsonb) from (select h.dossier_id, h.ligne ->> 'type' t, count(distinct h.document_id) n from documents_historique h
+      where h.dossier_id = any (dk) and not exists (select 1 from documents y where y.id = h.document_id) group by 1, 2) z join dossiers d on d.id = z.dossier_id);
   rs := array(select id from reservations where dossier_id = any (ds));
   fils := array(select a.id from agent_conversations a join entites e on e.id = a.entite_id where e.organisation_id = p_org and (a.dossier_id = any (ds) or a.whatsapp_conversation_id = any (vs)));
   select jsonb_agg(ref order by ref) into refs_supprimes from dossiers where id = any (ds) and id <> all (dk);
@@ -1443,7 +1453,7 @@ begin
     'nom', nom_affiche, 'entreprises', coalesce(entreprises, '[]'::jsonb), 'dossiers_effaces', coalesce(refs_supprimes, '[]'::jsonb), 'dossiers_gardes', coalesce(refs_gardes, '[]'::jsonb),
     'efface', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(efface) z(k, v) where v <> '0'::jsonb),
     'remplace', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(remplace) z(k, v) where v <> '0'::jsonb),
-    'garde', garde, 'argent', ouvert, 'dossiers_supprimes', supprimes, 'fichiers', fichiers, 'homonymes', homonymes, 'ecartes', ecartes, 'extraits', passe -> 'extraits', 'candidats', candidats, 'anciennes', cardinality(anciens), 'conversations', qui_wa,
+    'garde', garde, 'argent', ouvert, 'dossiers_supprimes', supprimes, 'documents_supprimes', seules, 'fichiers', fichiers, 'homonymes', homonymes, 'ecartes', ecartes, 'extraits', passe -> 'extraits', 'candidats', candidats, 'anciennes', cardinality(anciens), 'conversations', qui_wa,
     'mentions', mentions, 'mentions_n', jsonb_build_object('sur', n_sur, 'voyage', n_voyage, 'numero', n_numero, 'proche', n_collee, 'nom_seul', n_seul, 'fichier', n_fichier),
     -- Ce qui dépend des choix : hors du jeton, pour que cocher une ligne ne périme pas l'aperçu.
     'decisions', jsonb_build_object('retirees', n_retirees, 'gardees', n_gardees, 'laisses', laisses, 'fichiers_choisis', fichiers_choisis),

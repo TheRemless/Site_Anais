@@ -26,7 +26,7 @@ const liberer = async () => { for (const x of ouvertes) if (!gardees.has(x)) { a
 // Une fonction par bloc : les variables d'un bloc écrit au premier niveau du fichier resteraient en vie jusqu'à la fin.
 // Les blocs se jouent en plusieurs processus, l'un après l'autre : chacun remonte la base et rend toute sa mémoire en sortant. Un processus tué se voit dans la sortie, avec
 // la partie qu'il jouait (la machine de la CI est morte deux fois sans un mot, 03.12.2026). Une seule partie : PARTIE=3 node verif-effacement.mjs
-const DEBUTS = [1, 5, 15, 16, 24, 26, 34], PARTIE = Number(process.env.PARTIE) || 0;
+const DEBUTS = [1, 5, 15, 16, 24, 26, 36], PARTIE = Number(process.env.PARTIE) || 0;
 if (!PARTIE) {
   let rouges = 0;
   for (let k = 1; k <= DEBUTS.length; k++) {
@@ -866,17 +866,46 @@ await bloc(async () => {
   await db.exec(`update corbeille set supprime_le = now() - interval '91 days' where ligne ->> 'ref' like 'G%'; insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 8851)}', '${O.A.e1}', 'ORDINAIRE', '${C(1)}'); delete from dossiers where id = '${uid("A", 8851)}';`);
   ok((await n(O.A.e1)) === 0 && (await n(O.B.e1)) === 2000, "à 91 jours ils partent au ménage suivant de leur agence, pas à celui d'une autre");
 });
+const netsCopies = (ids) => `insert into documents_nets_corbeille (document_id, entite_id, nets) select x, '${O.A.e1}', '[{"net": 60}]' from unnest(array[${ids.map((x) => `'${x}'`).join(", ")}]::uuid[]) x on conflict do nothing;`;
+await bloc(async () => {
+  // Une restauration retire la ligne de la corbeille : rien ne part pour autant (R451-B41). À 91 jours, les nets des documents partent aussi (R451-B38).
+  const db = await copier(origine), E = O.A.e1, DR = uid("A", 8870), FR = uid("A", 8871), f = `${E}/${DR}/${uid("A", 8872)}-passeport.pdf`;
+  await db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${DR}', '${E}', 'REVIENT', '${C(1)}'); insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) values ('${FR}', '${E}', '${DR}', 'facture', '2026-11-01', '{"v": 1, "devise": "THB"}'); insert into storage.objects (bucket_id, name) values ('pieces', '${f}');
+    set session_replication_role = replica; insert into documents_historique (document_id, entite_id, dossier_id, action, ligne, archive_le) values ('${FR}', '${E}', '${DR}', 'update', '{"type": "facture", "contenu": {"v": 0}}', now() - interval '200 days'); set session_replication_role = origin;`);
+  const etat = async () => [(await q(db, "select 1 from documents_historique where dossier_id = $1 and action = 'update'", [DR])).length, (await q(db, "select 1 from fichiers_a_effacer where chemin = $1", [f])).length, (await q(db, "select 1 from documents_nets_corbeille where document_id = $1", [FR])).length];
+  await sous(db, O.A.admin, "delete from dossiers where id = $1", [DR]);
+  const r = await sous(db, O.A.admin, "select restaurer_dossier(id) from corbeille where ligne ->> 'id' = $1", [DR]);
+  ok(r.ok && (await etat()).slice(0, 2).join() === "1,0" && (await q(db, "select 1 from documents where id = $1", [FR])).length === 1, `restauré : sa facture est là, sa version d'avant aussi, aucun fichier en file${r.ok ? "" : ` : ${r.err}`}`);
+  // Deux fois en corbeille : une ligne vidée ne suffit pas tant que l'autre est là.
+  await sous(db, O.A.admin, "delete from dossiers where id = $1", [DR]);
+  await db.exec(`insert into corbeille (entite_id, table_name, ligne, liees, supprime_le) select entite_id, table_name, ligne, liees, now() - interval '95 days' from corbeille where ligne ->> 'id' = '${DR}'; delete from corbeille where ligne ->> 'id' = '${DR}' and supprime_le < now() - interval '90 days'; ${netsCopies([FR])}`);
+  ok((await etat()).join() === "1,0,1", "encore en corbeille par une autre ligne : rien ne part");
+  await db.exec(`delete from corbeille where ligne ->> 'id' = '${DR}'`);
+  ok((await etat()).join() === "0,1,0", "parti : ses versions et ses nets avec lui, son fichier en file");
+});
+await bloc(async () => {
+  // L'aperçu d'un dossier supprimé parle dans la devise du dossier (R451-B37), et cite les documents déjà supprimés d'un dossier qui reste (R451-B40).
+  const db = await copier(origine), E = O.A.e1, U = uid("A", 8880), D1 = uid("A", 8881), D2 = uid("A", 8882);
+  await db.exec(`insert into clients (id, entite_id, prenom, nom, telephone) values ('${U}', '${E}', 'Ursule', 'Passavant', '+447700900650'); ${[[D1, "BAHT"], [D2, "RESTE"]].map(([d, ref]) => `insert into dossiers (id, entite_id, ref, client_id, date_retour) values ('${d}', '${E}', '${ref}', '${U}', '2026-03-01'); insert into paiements (entite_id, dossier_id, date, montant) values ('${E}', '${d}', '2026-02-02', 30000);
+    insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${E}', '${d}', 'facture', '2026-02-01', '{"devise": "THB", "lignes": [{"id": "l", "qte": 1, "prix": 30000}]}'), ('${E}', '${d}', 'devis', '2026-01-01', '{"devise": "EUR", "lignes": []}');`).join("")}`);
+  await sous(db, O.A.admin, "delete from dossiers where id = $1", [D1]);
+  await db.exec(`delete from documents where dossier_id = '${D2}' and type = 'facture'`);
+  const b = await effacerVraiment(db, { clients: [U], choix: { argent: true } });
+  ok(b.recu && JSON.stringify(b.dossiers_supprimes) === JSON.stringify([{ ref: "BAHT", recu: 30000, devise: "THB", factures: 1 }]), `dossier en bahts dans une agence en euros : 30 000 THB${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 200)}`} ${JSON.stringify(b.dossiers_supprimes)}`);
+  ok(JSON.stringify(b.documents_supprimes) === JSON.stringify([{ n: 1, ref: "RESTE", type: "facture" }]) && b.dossiers_gardes.join() === "RESTE", `la facture supprimée seule du dossier qui reste est citée (${JSON.stringify(b.documents_supprimes)})`);
+});
 await bloc(async () => {
   // Une facture supprimée seule : à 90 jours, ses versions d'avant partent avec elle (R451-35). Remise, ou supprimée de nouveau depuis peu, elles restent.
   const db = await copier(origine), E = O.A.e1, F = uid("A", 8860), G = uid("A", 8861), H = uid("A", 8862), X = uid("A", 8863), DF = uid("A", 8864);
   await db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${DF}', '${E}', 'SEULE', '${C(1)}'); ${[F, G, H, X].map((x) => `insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) values ('${x}', '${E}', '${DF}', '${x === X ? "devis" : "facture"}', '2026-11-01', '{"v": 1}');`).join(" ")}
     set session_replication_role = replica; insert into documents_historique (document_id, entite_id, dossier_id, action, ligne, archive_le) select x, '${E}', '${DF}', 'update', '{"type": "facture", "contenu": {"v": 0}}', now() - interval '200 days' from unnest(array['${F}', '${G}', '${H}', '${X}']::uuid[]) x, generate_series(1, 2); set session_replication_role = origin;
-    delete from documents where id in ('${F}', '${G}', '${H}'); update documents_historique set archive_le = now() - interval '91 days' where action = 'delete' and document_id in ('${F}', '${G}', '${H}');
+    delete from documents where id in ('${F}', '${G}', '${H}'); ${netsCopies([F, H])} update documents_historique set archive_le = now() - interval '91 days' where action = 'delete' and document_id in ('${F}', '${G}', '${H}');
     insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) select id, '${E}', '${DF}', 'facture', '2026-11-01', '{"v": 1}' from unnest(array['${G}', '${H}']::uuid[]) id;`);
   await db.exec(`delete from documents where id = '${H}'`); // supprimée une seconde fois, aujourd'hui
   await db.exec(`delete from documents where id = '${X}'`); // un document ordinaire : le ménage passe
   const n = async (x, a) => (await q(db, "select 1 from documents_historique where document_id = $1 and action = $2", [x, a])).length;
-  ok((await n(F, "delete")) === 0 && (await n(F, "update")) === 0, "facture supprimée seule depuis 91 jours : la dernière copie et les deux versions d'avant partent");
+  const nets = async (x) => (await q(db, "select 1 from documents_nets_corbeille where document_id = $1", [x])).length;
+  ok((await n(F, "delete")) === 0 && (await n(F, "update")) === 0 && (await nets(F)) === 0 && (await nets(H)) === 1, "facture supprimée seule depuis 91 jours : la dernière copie, les deux versions d'avant et ses nets partent ; les nets de celle d'aujourd'hui restent");
   ok((await n(G, "update")) === 2, "facture supprimée puis remise : ses versions restent");
   ok((await n(H, "delete")) === 1 && (await n(H, "update")) === 2 && (await n(X, "update")) === 2, "facture supprimée de nouveau aujourd'hui, devis supprimé aujourd'hui : ils se restaurent encore, rien ne part");
   // Ce qui restera pour la fiduciaire, dit avant de supprimer (R451-33).
@@ -884,9 +913,14 @@ await bloc(async () => {
   await db.exec(`insert into reservations (id, entite_id, dossier_id, libelle, date_service, montant_vente) values ('${R1}', '${E}', '${DF}', 'Excursion', '2026-11-05', 100); set session_replication_role = replica;
     insert into fiduciaire_factures (entite_id, entite_slug, reservation_id, type, annee, seq, numero, date_facture, montant, devise, libelle, cas, destinataire, emetteur, organisation_id) values ('${E}', 'secret', '${R1}', 'facture', 2026, 9001, 'COM-2026-9001', '2026-11-30', 10, 'EUR', 'x', 'chez_nous', '{}', '{}', '${O.A.org}');
     insert into fiduciaire_releves (entite_id, partenaire_cle, mois, version, contenu, envoye_le) values ('${E}', 'nom:x', '2026-11-01', 1, '{"lignes": [{"reservation_id": "${R1}"}]}', '2026-12-01'), ('${E}', 'nom:x', '2026-10-01', 1, '{"lignes": [{"reservation_id": "${R1}"}]}', null); set session_replication_role = origin;`);
-  const f = await sous(db, O.A.admin, "select dossier_fiduciaire($1) r", [DF]);
-  ok(f.ok && JSON.stringify(f.rows[0].r) === JSON.stringify({ releves: ["2026-11"], factures: ["COM-2026-9001"] }), `avant de supprimer un dossier : les numéros de ses factures pour la fiduciaire et le mois du relevé envoyé, pas celui qui n'est que préparé${f.ok ? "" : ` : ${f.err}`}`);
-  ok(!(await sous(db, O.B.admin, "select dossier_fiduciaire($1) r", [DF])).ok && !(await sous(db, null, "select dossier_fiduciaire($1) r", [DF])).ok, "une autre agence, un visiteur : refusés");
+  const f = await sous(db, O.A.admin, "select dossier_suppression($1) r", [DF]);
+  ok(f.ok && JSON.stringify(f.rows[0].r) === JSON.stringify({ jours: 90, releves: ["2026-11"], factures: ["COM-2026-9001"] }), `avant de supprimer un dossier : les numéros de ses factures pour la fiduciaire et le mois du relevé envoyé, pas celui qui n'est que préparé${f.ok ? "" : ` : ${f.err}`}`);
+  ok(!(await sous(db, O.B.admin, "select dossier_suppression($1) r", [DF])).ok && !(await sous(db, null, "select dossier_suppression($1) r", [DF])).ok, "une autre agence, un visiteur : refusés");
+  await db.exec(`insert into conservation_etat (organisation_id, active) values ('${O.A.org}', true) on conflict (organisation_id) do update set active = true; insert into conservation_durees (organisation_id, famille, jours) values ('${O.A.org}', 'corbeille', 7) on conflict do nothing`);
+  const court = async () => (await sous(db, O.A.admin, "select dossier_suppression($1) r", [DF])).rows[0].r.jours;
+  ok((await court()) === 7, "purge allumée et corbeille réglée à 7 jours : la confirmation dit 7, pas 90 (R451-B41)");
+  await db.exec("update conservation_etat set active = false");
+  ok((await court()) === 90, "purge éteinte : 90");
   await sous(db, O.A.admin, "delete from dossiers where id = $1", [DF]);
   ok((await q(db, "select 1 from fiduciaire_factures where numero = 'COM-2026-9001'")).length === 1, "et la facture pour la fiduciaire est toujours là après la suppression");
 });

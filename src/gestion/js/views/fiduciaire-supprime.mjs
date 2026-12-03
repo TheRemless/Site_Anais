@@ -5,18 +5,17 @@ import { h, confirmer } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
-// La phrase de la confirmation, vide s'il n'y a rien. Une lecture qui échoue ne tait pas la règle.
-export async function resteFiduciaire(dossierId) {
-  if (!etat.store.dossierFiduciaire) return "";
+// Combien de jours en corbeille, et la phrase sur la fiduciaire, vide s'il n'y a rien. Une lecture qui échoue ne tait pas la règle.
+export async function annonceSuppression(dossierId) {
+  if (!etat.store.dossierSuppression) return { jours: 90, reste: "" };
   let x;
   try {
-    x = await etat.store.dossierFiduciaire(dossierId);
+    x = await etat.store.dossierSuppression(dossierId);
   } catch {
-    return tr("Ce qui a déjà été émis pour la fiduciaire reste, avec son numéro.");
+    return { jours: 90, reste: tr("Ce qui a déjà été émis pour la fiduciaire reste, avec son numéro.") };
   }
   const liste = x ? [...x.factures, ...x.releves.map((m) => tr("relevé {mois}", { mois: `${m.slice(5)}.${m.slice(0, 4)}` }))] : [];
-  if (!liste.length) return "";
-  return pluriel(liste.length, N_("Reste {n} pièce déjà émise pour la fiduciaire, rien ne l'efface : {liste}."), N_("Restent {n} pièces déjà émises pour la fiduciaire, rien ne les efface : {liste}."), { liste: liste.join(", ") });
+  return { jours: (x && x.jours) || 90, reste: liste.length ? pluriel(liste.length, N_("Reste {n} pièce déjà émise pour la fiduciaire, rien ne l'efface : {liste}."), N_("Restent {n} pièces déjà émises pour la fiduciaire, rien ne les efface : {liste}."), { liste: liste.join(", ") }) : "" };
 }
 
 export const serviceSupprime = (l) => !!l.a_revoir && !l.type && (l.manque || []).includes("service_supprime");

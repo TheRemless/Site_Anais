@@ -144,16 +144,17 @@ test("une facture d'une personne effacée garde le nom qui y était imprimé", (
 
 test("supprimer un dossier : la confirmation cite ce qui reste pour la fiduciaire, la carte d'un service disparu a son texte", async () => {
   const { etat } = await js("etat.mjs");
-  const { resteFiduciaire, serviceSupprime } = await js("views/fiduciaire-supprime.mjs");
+  const { annonceSuppression, serviceSupprime } = await js("views/fiduciaire-supprime.mjs");
   const avant = etat.store;
   try {
-    etat.store = { dossierFiduciaire: async () => ({ factures: ["COM-2026-0012"], releves: ["2026-11"] }) };
-    assert.equal(await resteFiduciaire("d"), "Restent 2 pièces déjà émises pour la fiduciaire, rien ne les efface : COM-2026-0012, relevé 11.2026.");
-    etat.store = { dossierFiduciaire: async () => ({ factures: ["COM-2026-0012"], releves: [] }) };
-    assert.equal(await resteFiduciaire("d"), "Reste 1 pièce déjà émise pour la fiduciaire, rien ne l'efface : COM-2026-0012.");
-    for (const vide of [{ factures: [], releves: [] }, null]) { etat.store = { dossierFiduciaire: async () => vide }; assert.equal(await resteFiduciaire("d"), ""); }
-    etat.store = { dossierFiduciaire: async () => { throw new Error("réseau"); } };
-    assert.match(await resteFiduciaire("d"), /reste, avec son numéro/);
+    etat.store = { dossierSuppression: async () => ({ jours: 8, factures: ["COM-2026-0012"], releves: ["2026-11"] }) };
+    assert.equal((await annonceSuppression("d")).reste, "Restent 2 pièces déjà émises pour la fiduciaire, rien ne les efface : COM-2026-0012, relevé 11.2026.");
+    assert.equal((await annonceSuppression("d")).jours, 8);
+    etat.store = { dossierSuppression: async () => ({ factures: ["COM-2026-0012"], releves: [] }) };
+    assert.equal((await annonceSuppression("d")).reste, "Reste 1 pièce déjà émise pour la fiduciaire, rien ne l'efface : COM-2026-0012.");
+    for (const vide of [{ factures: [], releves: [] }, null]) { etat.store = { dossierSuppression: async () => vide }; assert.equal((await annonceSuppression("d")).reste, ""); }
+    etat.store = { dossierSuppression: async () => { throw new Error("réseau"); } };
+    assert.match((await annonceSuppression("d")).reste, /reste, avec son numéro/);
   } finally { etat.store = avant; }
   assert.ok(serviceSupprime({ a_revoir: true, type: null, manque: ["service_supprime"] }));
   assert.ok(!serviceSupprime({ a_revoir: true, type: null, manque: ["partenaire_change"] }) && !serviceSupprime({ a_revoir: false, type: "avoir", manque: ["service_supprime"] }));

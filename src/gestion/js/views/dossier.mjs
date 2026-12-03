@@ -943,9 +943,9 @@ function ficheDossierVue(id) {
               // La base garde le dossier 90 jours dans la corbeille (Réglages, onglet Sauvegarde) : le message le dit (17.11.2026).
               const factures = r.documents.filter((x) => x.type !== "devis").length;
               const argent = r.recu || factures ? " " + tr("Ce dossier porte {montant} encaissés et {factures}.", { montant: fm(r.recu), factures: pluriel(factures, N_("{n} facture"), N_("{n} factures")) }) : "";
-              const reste = await (await import("./fiduciaire-supprime.mjs")).resteFiduciaire(d.id).catch(() => "");
+              const { jours, reste } = await (await import("./fiduciaire-supprime.mjs")).annonceSuppression(d.id).catch(() => ({ jours: 90, reste: "" }));
               const fiduciaire = reste ? " " + reste : "";
-              if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste 90 jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.") + argent + fiduciaire : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré."), tr("Supprimer le dossier"), true)) {
+              if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste {jours} jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.", { jours }) + argent + fiduciaire : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré."), tr("Supprimer le dossier"), true)) {
                 // La base refuse quand un net du dossier est rapproché d'une ligne de banque (migration 236, relecture R404-10) : le refus se
                 // dit dans la langue de l'écran, le dossier reste ouvert.
                 try {

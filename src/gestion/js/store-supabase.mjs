@@ -2128,9 +2128,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.rpc("effacer_personne", { p_clients: clients, p_conversations: conversations, p_distincts: distincts, p_essai: essai, p_jeton: jeton, p_noms: noms, p_saisi: saisi, p_choix: choix });
       return fonctionAbsente(error) ? null : avecCode({ data, error });
     },
-    // Ce qui restera pour la fiduciaire si ce dossier est supprimé : { factures: [numéro], releves: [AAAA-MM] }. null avant la migration 248.
-    async dossierFiduciaire(dossierId) {
-      const { data, error } = await sb.rpc("dossier_fiduciaire", { p_dossier: dossierId });
+    // Pour la confirmation de suppression : { jours en corbeille, factures: [numéro], releves: [AAAA-MM] } déjà émis pour la fiduciaire. null avant la migration 248.
+    async dossierSuppression(dossierId) {
+      const { data, error } = await sb.rpc("dossier_suppression", { p_dossier: dossierId });
       return fonctionAbsente(error) ? null : avecCode({ data, error });
     },
     async effacementsFaits() {

@@ -144,6 +144,7 @@ export const EN_EFFACEMENT = {
   "Corbeille des dossiers": "Deleted client files",
   "Ce qui a déjà été émis pour la fiduciaire reste, avec son numéro.": "What has already been issued for the accountant stays, with its number.",
   "relevé {mois}": "statement {mois}",
+  "Documents déjà supprimés d'un dossier qui reste, leur copie part aussi : {liste}.": "Documents already deleted from a client file that stays, their copy goes too: {liste}.",
   "Service du": "Service date",
   "Reste {n} pièce déjà émise pour la fiduciaire, rien ne l'efface : {liste}.": "{n} document already issued for the accountant stays and nothing erases it: {liste}.",
   "Restent {n} pièces déjà émises pour la fiduciaire, rien ne les efface : {liste}.": "{n} documents already issued for the accountant stay and nothing erases them: {liste}.",

@@ -229,7 +229,7 @@ function sectionCorbeille() {
     );
   };
   dessiner();
-  return h("section", null, h("h2", null, tr("Dossiers supprimés")), h("p", { class: "aide" }, tr("Un dossier supprimé reste récupérable pendant 90 jours, avec ses documents, ses paiements, ses réservations et ses tâches. Ensuite il disparaît pour de bon, paiements, factures et fichiers joints compris. Les fichiers joints ne reviennent pas à la restauration.")), liste);
+  return h("section", null, h("h2", null, tr("Dossiers supprimés")), h("p", { class: "aide" }, tr("Un dossier supprimé reste récupérable pendant 90 jours, ou moins si vos durées de conservation le disent, avec ses documents, ses paiements, ses réservations et ses tâches. Ensuite il disparaît pour de bon, paiements, factures et fichiers joints compris. Les fichiers joints ne reviennent pas à la restauration.")), liste);
 }
 
 // ---- Page de réglages ---------------------------------------------------------------------------------------
