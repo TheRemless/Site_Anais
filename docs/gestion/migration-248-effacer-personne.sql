@@ -195,7 +195,11 @@ create or replace function dossiers_argent_ouvert(p_dossiers uuid[]) returns tab
 $$;
 revoke all on function historique_comptable(jsonb), journal_comptable(text), dossier_comptable(uuid), corbeille_comptable(jsonb, jsonb), dossiers_argent_ouvert(uuid[]) from public, anon, authenticated;
 
--- La corbeille se vide d'elle-même à 90 jours, au premier dossier supprimé (migration 16). Un effacement supprime des dossiers : ce n'est pas à lui de vider celle des autres.
+-- La corbeille se vide d'elle-même à 90 jours, au premier dossier supprimé (migration 16). CHANGEMENT POUR TOUTES LES AGENCES : un dossier qui porte de l'argent n'en part
+-- plus, avec les documents qu'il faudrait pour le restaurer, et une facture supprimée seule reste dans l'historique. La même règle que l'effacement et la purge : sinon un
+-- dossier payé, supprimé par erreur, perdait ses paiements au premier dossier supprimé trois mois après. Combien de temps les garder reste à valider par un juriste. Le ménage
+-- reste ici et pas dans la purge (249) : elle est éteinte par défaut, plus rien ne viderait la corbeille.
+-- Un effacement supprime des dossiers : ce n'est pas à lui de vider la corbeille des autres.
 create or replace function archiver_dossier() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into corbeille (entite_id, table_name, ligne, liees, supprime_par)
@@ -205,7 +209,31 @@ begin
     'reservations_nets', coalesce((select jsonb_agg(to_jsonb(n)) from reservations_nets n join reservations r on r.id = n.reservation_id where r.dossier_id = old.id), '[]'::jsonb),
     'documents_nets', coalesce((select jsonb_agg(to_jsonb(n)) from documents_nets n join documents d on d.id = n.document_id where d.dossier_id = old.id), '[]'::jsonb),
     'taches', coalesce((select jsonb_agg(to_jsonb(t)) from taches t where t.dossier_id = old.id), '[]'::jsonb)), auth.uid());
-  if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then delete from corbeille where supprime_le < now() - interval '90 days'; end if;
+  if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then delete from corbeille c where c.supprime_le < now() - interval '90 days' and not corbeille_comptable(c.ligne, c.liees); end if;
+  return old;
+end
+$$;
+
+-- La copie d'un document supprimé (migration 15) : 90 jours, sauf une facture et sauf les documents d'un dossier encore dans la corbeille.
+create or replace function archiver_document() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' then
+    if old.contenu is not distinct from new.contenu and old.date_emission = new.date_emission and old.envoye_le is not distinct from new.envoye_le then
+      return new;
+    end if;
+    if exists (select 1 from documents_historique h where h.document_id = old.id and h.action = 'update' and h.archive_le > now() - interval '5 minutes') then
+      return new;
+    end if;
+    insert into documents_historique (document_id, entite_id, dossier_id, action, ligne) values (old.id, old.entite_id, old.dossier_id, 'update', to_jsonb(old));
+    delete from documents_historique where document_id = old.id and action = 'update'
+      and id not in (select h.id from documents_historique h where h.document_id = old.id and h.action = 'update' order by h.archive_le desc, h.id desc limit 30);
+    return new;
+  end if;
+  insert into documents_historique (document_id, entite_id, dossier_id, action, ligne) values (old.id, old.entite_id, old.dossier_id, 'delete', to_jsonb(old));
+  if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then
+    delete from documents_historique h where h.action = 'delete' and h.archive_le < now() - interval '90 days' and not historique_comptable(h.ligne)
+      and not exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = h.dossier_id::text);
+  end if;
   return old;
 end
 $$;

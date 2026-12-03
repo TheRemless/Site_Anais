@@ -457,6 +457,24 @@ console.log("== Aucune pièce d'argent ne part avec la personne ==");
     ok(bon, `${nom}, ${lieu} : ${comptable ? "mêmes sommes, gardé et dit" : "part en entier"}, plus son nom nulle part ailleurs que sur une pièce émise${bon ? "" : ` ; annonce ${JSON.stringify([essai.refus, dit])} ; avant ${JSON.stringify(avant)} ; après ${JSON.stringify(apres)} ; garde ${JSON.stringify(garde)} ; reste ${dire(reste)} ; ${JSON.stringify(b).slice(0, 200)}`}`);
     await db.close();
   }
+  // Le ménage de la corbeille, sans aucun effacement : un dossier ordinaire supprimé trois mois après ne doit plus emporter l'argent des autres.
+  const fin = (x, t) => q(x, `select 1 from ${t} where ${t === "corbeille" ? "ligne->>'id'" : "dossier_id::text"} = $1`, [d]);
+  for (const [nom, sql, , comptable] of ETATS) {
+    const db = await copier(propre);
+    await db.exec(sql + `select recalculer_dossier('${d}');`);
+    try { await db.exec(`delete from dossiers where id = '${d}';`); } catch (e) { ok(/rapproché d'une ligne de banque/.test(e.message), `ménage, ${nom} : la base refuse déjà de supprimer ce dossier`); await db.close(); continue; }
+    await db.exec("update corbeille set supprime_le = now() - interval '120 days'; update documents_historique set archive_le = now() - interval '120 days'");
+    const avant = await comptes(db), docs = (await fin(db, "documents_historique")).length;
+    await db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 5290)}', '${E}', 'ORDINAIRE', '${C(1)}'); insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${E}', '${uid("A", 5290)}', 'devis', '2026-11-01', '{}'); delete from dossiers where id = '${uid("A", 5290)}';`);
+    const la = (await fin(db, "corbeille")).length === 1, ici = JSON.stringify(await comptes(db)) === JSON.stringify(avant), docsLa = (await fin(db, "documents_historique")).length === docs;
+    // Un dossier sans argent part au premier ménage, ses documents au suivant.
+    ok(comptable ? la && ici && docsLa : !la, `ménage à 90 jours, ${nom} : ${comptable ? "le dossier, ses sommes et ses documents restent" : "il part comme avant"}${(comptable ? la && ici && docsLa : !la) ? "" : ` ; corbeille ${la}, sommes ${ici}, documents ${docsLa}`}`);
+    if (nom === "facture émise et soldée") {
+      const r = await sous(db, O.A.admin, "select restaurer_dossier(id) from corbeille where ligne->>'id' = $1", [d]);
+      ok(r.ok && (await q(db, "select 1 from documents where dossier_id = $1 and type = 'facture'", [d])).length === 1 && (await q(db, "select 1 from paiements where dossier_id = $1", [d])).length === 1, `… et il se restaure encore, avec sa facture et son paiement${r.ok ? "" : ` : ${r.err}`}`);
+    }
+    await db.close();
+  }
   await propre.close();
 }
 

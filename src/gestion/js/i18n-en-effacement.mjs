@@ -185,7 +185,7 @@ export const EN_EFFACEMENT = {
   "Aucune trace de cette personne dans l'agence. Vérifiez l'orthographe, ou essayez avec son téléphone ou son e-mail.": "No trace of this person in the agency. Check the spelling, or try their phone number or email.",
   "Qui a créé, modifié ou supprimé quoi. Les changements de paiements et de factures restent.": "Who created, changed or deleted what. Changes to payments and invoices stay.",
   "Les devis d'avant une correction. Les factures et leurs versions restent.": "Quotes from before a correction. Invoices and their versions stay.",
-  "Passé ce délai, un dossier supprimé ne se restaure plus. Un dossier payé ou facturé attend toujours les 90 jours.": "After this period, a deleted client file cannot be restored. A paid or invoiced file always waits the full 90 days.",
+  "Passé ce délai, un dossier supprimé ne se restaure plus. Un dossier payé ou facturé y reste.": "After this period, a deleted client file cannot be restored. A paid or invoiced file stays there.",
   "{famille} : texte d'un collègue, non montré": "{famille}: a colleague's text, not shown",
   "C'est elle": "This is them",
   "Retiré si la ligne reste cochée.": "Removed if the line stays ticked.",

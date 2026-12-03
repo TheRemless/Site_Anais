@@ -25,6 +25,26 @@ begin
   return old;
 end
 $$;
+-- Définition de la migration 15.
+create or replace function archiver_document() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' then
+    if old.contenu is not distinct from new.contenu and old.date_emission = new.date_emission and old.envoye_le is not distinct from new.envoye_le then
+      return new;
+    end if;
+    if exists (select 1 from documents_historique h where h.document_id = old.id and h.action = 'update' and h.archive_le > now() - interval '5 minutes') then
+      return new;
+    end if;
+    insert into documents_historique (document_id, entite_id, dossier_id, action, ligne) values (old.id, old.entite_id, old.dossier_id, 'update', to_jsonb(old));
+    delete from documents_historique where document_id = old.id and action = 'update'
+      and id not in (select h.id from documents_historique h where h.document_id = old.id and h.action = 'update' order by h.archive_le desc, h.id desc limit 30);
+    return new;
+  end if;
+  insert into documents_historique (document_id, entite_id, dossier_id, action, ligne) values (old.id, old.entite_id, old.dossier_id, 'delete', to_jsonb(old));
+  delete from documents_historique where action = 'delete' and archive_le < now() - interval '90 days';
+  return old;
+end
+$$;
 
 drop function if exists rejouer_effacements(jsonb, boolean, text);
 drop function if exists registre_effacements();
