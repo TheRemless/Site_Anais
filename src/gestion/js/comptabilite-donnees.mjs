@@ -26,7 +26,7 @@ export async function chargerMois({ acces, mois, ajd }) {
   const avec = (onglet) => acces.filter((a) => a.onglets.includes(onglet));
   const parEntreprise = (liste, f) => Promise.all(liste.map(async (a) => [a.id, await essayer(() => f(a.id))])).then((l) => new Map(l));
   const [comptes, preparer, factures, releves, salaires, sortis] = await Promise.all([
-    avec("banque").length ? essayer(async () => Promise.all(((await comptesDeLOrganisation()) || []).map(async (compte) => ({ compte, ...(await essayer(() => s.banqueMois(compte.id, mois))) })))) : { valeur: [] },
+    avec("banque").length ? essayer(async () => Promise.all(((await comptesDeLOrganisation()) || []).map(async (compte) => ({ compte, ...(await essayer(() => s.banqueMois(compte.id, mois, []))) })))) : { valeur: [] },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireAPreparer()) : { valeur: [] },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireListe()) : { valeur: [] },
     parEntreprise(avec("releves"), async (id) => {
@@ -42,6 +42,7 @@ export async function chargerMois({ acces, mois, ajd }) {
   return { mois, ajd, acces, comptes, preparer, factures, releves, salaires, sortis };
 }
 
+// `[]` à banqueMois : les parts des autres relevés ne servent qu'à valider une proposition, le mois ne les lit pas.
 // La clôture calculée : les comptes bancaires, puis chaque entreprise avec ses étapes.
 export function cloture(d) {
   const { mois, ajd } = d;
