@@ -983,6 +983,19 @@ function ficheDossierVue(id) {
     barre.classList.add("seulement-mobile", "barre-dossier");
     racine.append(barre);
   }
+  // « Ouvrir le service » depuis la fiduciaire : « #/dossier/<id>?service=<réservation> » amène à sa ligne « À payer aux partenaires »
+  // (là où le paiement se note), sinon à sa carte, et la met en évidence. Relecture R446-03.
+  const vise = /[?&]service=([\w-]+)(&|$)/.exec(location.hash);
+  if (vise)
+    setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const cible = racine.querySelector(`.pp-ligne[data-reservation="${vise[1]}"]`) || racine.querySelector(`[data-reservation="${vise[1]}"]`);
+      if (!cible || !cible.isConnected) return;
+      ouvrirSection(cible);
+      cible.classList.add("service-vise");
+      cible.setAttribute("tabindex", "-1");
+      cible.focus({ preventScroll: true });
+      cible.scrollIntoView({ block: "center" });
+    })), 0);
   // « Noter un paiement » depuis l'écran WhatsApp (preuve de paiement envoyée par le client) : « #/dossier/<id>?paiement=1 » ouvre la section
   // des paiements et met le curseur sur le montant, déjà prérempli avec ce qui reste à payer. Après le placement du défilement par app.mjs.
   if (/[?&]paiement=1(&|$)/.test(location.hash) && droit.paiements)

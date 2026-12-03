@@ -47,6 +47,14 @@ export function versementsMarques(n) {
     return { ...x, rapprochement: true };
   });
 }
+
+// Ce qui reste à payer pour un net : prévu moins payé, jamais sous zéro. Sans net prévu, rien ne reste à réclamer. C'est la règle de
+// nets_payer (migration 236), de l'écran Dû et de la fiduciaire (migration 222, fiduciaire_cible) : ne pas en écrire une seconde.
+export function resteNet(prevu, paye) {
+  const p = nombre(prevu);
+  return p === null ? 0 : Math.max(0, arrondi(p - (nombre(paye) || 0)));
+}
+
 // L'état d'un service envers son prestataire. `n` : sa ligne de nets ou null.
 //   sans_net : le net n'est pas connu, rien ne peut être payé ; rien : net de 0, rien à payer ; a_payer : rien de payé ;
 //   partiel : payé en partie ; paye : soldé.
@@ -66,7 +74,7 @@ export function ligneAPayer(r, n, { horsDu = false } = {}) {
   const paye = nombre(n && n.net_paye);
   const s = sortieBanque(n);
   const montre = s.montre;
-  const reste = prevu === null || horsDu ? 0 : Math.max(0, arrondi(prevu - montre));
+  const reste = horsDu ? 0 : resteNet(prevu, montre);
   const doute = !horsDu && prevu !== null && s.question;
   // Sans rien de noté à la main : la sortie se note d'un geste, plafonnée au net prévu.
   const aNoter = horsDu || prevu === null || !s.attend || s.question || s.perime ? 0 : Math.max(0, arrondi(Math.min(s.attend, prevu - (paye || 0))));

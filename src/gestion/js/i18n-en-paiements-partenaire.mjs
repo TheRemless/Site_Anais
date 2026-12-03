@@ -69,7 +69,6 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "rapproché en banque": "matched in Bank",
   "Rapproché en banque": "Matched in Bank",
   "Voir dans la Banque": "View in Bank",
-  "Le prestataire n'est payé qu'en partie : notez le solde, ou corrigez le net prévu s'il a coûté moins": "The supplier is only partly paid: record the balance, or correct the expected net price if it cost less",
   "Noter le solde du prestataire": "Record the balance paid to the supplier",
   "Un autre enregistrement touchait ce service au même moment. Rien n'a été noté.": "Another save was touching this service at the same moment. Nothing was recorded.",
   "Oui, c'est le même argent": "Yes, it is the same money",

@@ -5,13 +5,13 @@ import { etat, peut, reglages, entiteActive, voitToutDans } from "../etat.mjs";
 import { h, modal, toast, confirmer } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
-import { MANQUE } from "../fiduciaire-textes.mjs";
-import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves } from "../releves-calc.mjs";
+import { texteManque } from "../fiduciaire-textes.mjs";
+import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves, dateCommission } from "../releves-calc.mjs";
 import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
 import { fabriquerPdfReleves } from "./releves-pdf.mjs";
 import { feuilleFacture } from "./fiduciaire-pdf.mjs";
-import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
+import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
 import { boutonsManque, avecSortieEnAttente } from "./fiduciaire-actions.mjs";
 import { chargerSortisBanque } from "./paiement-partenaire.mjs";
 import { apercuA4, vide } from "./commun.mjs";
@@ -312,6 +312,13 @@ export async function vueReleves(moisUrl, cleUrl) {
     );
   };
 
+  const raisons = (l) => l.manque.map((x) => texteManque(x, m(l.reste_net), l.net_prevu !== null && l.net_prevu !== undefined && Number(l.net_prevu) === 0)).join(" ; ");
+  // Le motif d'un service bloqué est un lien vers ce service dans son dossier (relecture R446-03).
+  const motif = (l, texte) => {
+    const resa = l.manque.length && l.origine === "service" ? etat.db.reservations.find((x) => x.id === l.reservation_id) : null;
+    return resa ? h("a", { class: "rel-puce manque rel-puce-lien", href: lienService(resa) }, texte) : h("span", { class: "rel-puce manque" }, texte);
+  };
+
   const carteLigne = (brute) => {
     // À l'affichage seulement : le contenu du relevé (PDF, tableur, versions) ne porte pas les sorties de banque.
     const l = avecSortieEnAttente(brute);
@@ -320,8 +327,8 @@ export async function vueReleves(moisUrl, cleUrl) {
     if (l.origine === "autre") notes.push(h("span", { class: "rel-puce" }, tr("Prestataire changé : seules ses factures restent ici")));
     if (l.origine === "supprime") notes.push(h("span", { class: "rel-puce" }, tr("Service supprimé : seules ses factures restent ici")));
     if (l.annule) notes.push(h("span", { class: "rel-puce" }, tr("Annulé")));
-    if (l.signal === "sans_facture") notes.push(h("span", { class: "rel-puce manque" }, l.manque.length ? tr("Sans facture : {raison}", { raison: l.manque.map((x) => tr(MANQUE[x] || x)).join(" ; ") }) : tr("Sans facture")));
-    if (l.signal === "ecart") notes.push(h("span", { class: "rel-puce manque" }, l.part === null ? tr("Facturé, à revoir") : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));
+    if (l.signal === "sans_facture") notes.push(motif(l, l.manque.length ? tr("Sans facture : {raison}", { raison: raisons(l) }) : tr("Sans facture")));
+    if (l.signal === "ecart") notes.push(motif(l, l.part === null ? (l.manque.length ? tr("Facturé, à revoir : {raison}", { raison: raisons(l) }) : tr("Facturé, à revoir")) : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));
     const donnee = (libelle, ...valeur) => h("div", null, h("dt", null, libelle), h("dd", null, ...valeur));
     const rien = "–";
     return h(
@@ -342,7 +349,7 @@ export async function vueReleves(moisUrl, cleUrl) {
         { class: "rel-donnees" },
         donnee(tr("Vente"), l.origine === "service" && l.vente !== null && l.vente !== undefined ? m(l.vente) : rien),
         // Le montant attendu selon le mode de paiement, et l'autre s'il existe : tout ce que les totaux comptent se voit.
-        l.sur_place || l.entree ? donnee(tr("Commission reçue"), l.entree ? m(l.entree) : rien, l.commission_recue_le ? h("small", null, formatDate(l.commission_recue_le)) : null) : null,
+        l.sur_place || l.entree ? donnee(tr("Commission reçue"), l.entree ? m(l.entree) : rien, dateCommission(l) ? h("small", null, formatDate(dateCommission(l))) : null) : null,
         !l.sur_place || paiements.length ? donnee(tr("Net payé"), paiements.length ? paiements.map((p) => h("span", { class: "rel-versement" }, m(p.montant), p.date ? h("small", null, formatDate(p.date)) : null)) : rien) : null,
         donnee(tr("Part agence"), l.origine === "service" && l.part !== null ? m(l.part) : rien),
         donnee(tr("Factures"), l.factures.length ? l.factures.map((f) => h("button", { class: "lien rel-facture", type: "button", onclick: () => voirFacture(f.numero) }, h("span", null, f.numero), h("small", null, m(f.montant)))) : rien)

@@ -119,11 +119,16 @@ export function ecrituresEncaissement(dossier, netDe, choix) {
   if (avecMotif && !MOTIFS_ECART.some(([k]) => k === motif)) return { ecritures: [], erreur: "motif" };
   const note = avecMotif ? String(choix.note || "").trim().slice(0, NOTE_ECART_MAX) || null : null;
   const moyen = choix.moyen || null;
+  // La date d'un versement partiel reste la plus tardive, même si celui qu'on saisit est plus ancien : la fiduciaire date par elle.
+  const partielLe = (reservation) => {
+    const avant = (netDe(reservation) || {}).commission_partielle_le || "";
+    return avant > choix.date ? avant : choix.date;
+  };
   const ecritures = repartirSurDossier(dossier, netDe, choix.montant).map(({ reservation, part, recu }) => ({
     reservation_id: reservation.id,
     valeurs:
       suite === "plus_tard"
-        ? { commission_recue: arrondi(recu + part), commission_partielle_le: choix.date, commission_recue_moyen: moyen }
+        ? { commission_recue: arrondi(recu + part), commission_partielle_le: partielLe(reservation), commission_recue_moyen: moyen }
         : {
             // Aucune commission prévue sur le dossier : le montant reçu devient la commission du service (comme la commission saisie de Taxi),
             // sinon les statistiques et le dossier y verraient un écart égal à tout le montant.

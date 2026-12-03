@@ -19,6 +19,17 @@ test("un acompte noté ne devient jamais « tout reçu »", async () => {
   const p = planCorrection(r, { commission_prevue: 200, commission_recue: 100 }, { ...base, juste: 225, dejaBanque: 100, partMouvement: 25 });
   assert.deepEqual(p.recu, { commission_recue: 125, commission_partielle_le: "2026-11-19" });
 });
+test("mouvement classé dans le désordre : la date d'une commission partielle reste la plus tardive, comme à la saisie", async () => {
+  const { planCorrection } = await MOD();
+  // 100 notés le 25.11, puis la banque montre 25 du 19.11.
+  const p = planCorrection(r, { commission_prevue: 200, commission_recue: 100, commission_partielle_le: "2026-11-25" }, { ...base, juste: 225, dejaBanque: 100, partMouvement: 25 });
+  assert.deepEqual(p.recu, { commission_recue: 125, commission_partielle_le: "2026-11-25" });
+  // Plus ancienne que le mouvement : la date avance.
+  assert.equal(planCorrection(r, { commission_prevue: 200, commission_recue: 100, commission_partielle_le: "2026-11-05" }, { ...base, juste: 225, dejaBanque: 100, partMouvement: 25 }).recu.commission_partielle_le, "2026-11-19");
+  // Soldé le 25.11 puis rouvert par une commission plus haute : les 200 reçus ce jour-là datent toujours la commission.
+  const s = planCorrection(r, { commission_prevue: 200, commission_recue: 200, commission_recue_le: "2026-11-25", commission_partielle_le: "2026-11-05" }, { ...base, juste: 300, dejaBanque: 200, partMouvement: 50 });
+  assert.deepEqual([s.solde.commission_recue_le, s.solde.commission_partielle_le, s.retour.commission_partielle_le], [null, "2026-11-25", "2026-11-05"]);
+});
 test("service soldé (cas fait à la main en production) : reçu et prévu passent de 100 à 125, motif et note gardés", async () => {
   const { planCorrection } = await MOD();
   const n = { commission_prevue: 100, commission_recue: 100, commission_recue_le: "2026-11-18", commission_ecart_motif: "rabais" };

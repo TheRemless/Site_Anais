@@ -1,7 +1,7 @@
 // Textes de l'écran « Factures pour la fiduciaire ». L'écran complet (Anaïs, Jérémy) suit la langue de l'interface (tr).
 // L'écran simple (Mook, sans le droit « gérer ») est en thaï. Les textes thaïs sont des propositions à faire relire par une personne qui lit le thaï :
 // chaque ligne porte sa traduction française pour la relecture (`fr`).
-import { N_ } from "./i18n.mjs";
+import { N_, tr } from "./i18n.mjs";
 
 export const TH = {
   titre: { th: "ใบแจ้งหนี้สำหรับผู้ทำบัญชี", fr: "Factures pour la fiduciaire" },
@@ -52,12 +52,23 @@ export const MANQUE = {
   prix_vente: N_("Le prix de vente du service manque"),
   client_non_solde: N_("Le client n'a pas encore tout payé"),
   prestataire_non_paye: N_("Le prestataire n'est pas encore payé (net payé et date)"),
-  prestataire_partiel: N_("Le prestataire n'est payé qu'en partie : notez le solde, ou corrigez le net prévu s'il a coûté moins"),
+  prestataire_partiel: N_("Le prestataire n'est noté payé qu'en partie"),
   sortie_banque_attend: N_("Une sortie en banque attend votre réponse sur ce service : aucune facture avant"),
   marge_nulle: N_("La marge est nulle ou négative"),
   service_supprime: N_("Le service a été supprimé alors qu'il était déjà facturé"),
   partenaire_change: N_("Le prestataire du service a changé : l'ancien garde une facture pour ce service"),
 };
+
+// Le motif en clair. Pour un net payé en partie, avec ce qui reste à payer quand l'écran le connaît (`reste` : montant déjà formaté).
+// « Noté » payé : l'écran Dû peut montrer « payé » pour une sortie vue en banque et pas encore notée, la fiduciaire ne compte que ce qui
+// est noté (relecture R446-B05).
+// `netAZero` : un net prévu à 0 ne se « paie » pas (nets_payer refuse 0), il se confirme dans la fiche (relectures R446-05 et B06).
+export const texteManque = (code, reste = null, netAZero = false) =>
+  code === "prestataire_partiel" && reste
+    ? tr("Le prestataire n'est noté payé qu'en partie, il manque {montant}", { montant: reste })
+    : code === "prestataire_non_paye" && netAZero
+      ? tr("Le net prévu est à 0 : à confirmer dans la fiche du service (saisissez le net ou notez 0 payé avec sa date)")
+      : tr(MANQUE[code] || code);
 
 // Remplace {variable} dans un texte thaï.
 export const remplir = (texte, vars = {}) => texte.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
