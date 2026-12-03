@@ -1,4 +1,4 @@
-import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient } from "../etat.mjs";
+import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur } from "../ui.mjs";
 import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
@@ -945,7 +945,11 @@ function ficheDossierVue(id) {
             type: "button",
             onclick: async () => {
               // La base garde le dossier 90 jours dans la corbeille (Réglages, onglet Sauvegarde) : le message le dit (17.11.2026).
-              if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste 90 jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps.") : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré."), tr("Supprimer le dossier"), true)) {
+              const factures = r.documents.filter((x) => x.type !== "devis").length;
+              const argent = r.recu || factures ? " " + tr("Ce dossier porte {montant} encaissés et {factures}.", { montant: fm(r.recu), factures: pluriel(factures, N_("{n} facture"), N_("{n} factures")) }) : "";
+              const { jours, reste } = await (await import("./fiduciaire-supprime.mjs")).annonceSuppression(d.id).catch(() => ({ jours: 90, reste: "" }));
+              const fiduciaire = reste ? " " + reste : "";
+              if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste {jours} jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.", { jours }) + argent + fiduciaire : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré."), tr("Supprimer le dossier"), true)) {
                 // La base refuse quand un net du dossier est rapproché d'une ligne de banque (migration 236, relecture R404-10) : le refus se
                 // dit dans la langue de l'écran, le dossier reste ouvert.
                 try {
@@ -953,6 +957,8 @@ function ficheDossierVue(id) {
                 } catch (err) {
                   return toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
                 }
+                // Le ménage de la corbeille vient peut-être de mettre en file les fichiers d'anciens dossiers : l'administration générale les efface aussitôt.
+                if (estSuperAdmin() && etat.store.viderFichiers) etat.store.viderFichiers().catch(() => {});
                 naviguer("#/dossiers");
                 toast(tr("Dossier supprimé."));
               }

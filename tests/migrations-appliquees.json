@@ -155,6 +155,8 @@
   242,
   243,
   244,
+  248,
+  249,
   255,
   256,
   261,
@@ -414,6 +416,10 @@
   "migration-261-comptabilite-reponses.sql": "87949fc9ec1884a41abb4b79a562ae54c5ea8bacc5ba8c61f5b73d90fc9fef81",
   "retour-261-comptabilite-reponses.sql": "335ef2c05ba49dcb36980b7fab43ee57dcb72e25d14225f572b79a6faa6b66b9",
   "migration-262-discussions-reservees.sql": "53492d4069ac01869af2c25c259404c59cdfa7477c1e0c5ca612f072eb4dd314",
-  "retour-262-discussions-reservees.sql": "a9a4e13ded2fcd0ce5d9fadcf189a116c30b652cb8c7b2094ba8166174397881"
+  "retour-262-discussions-reservees.sql": "a9a4e13ded2fcd0ce5d9fadcf189a116c30b652cb8c7b2094ba8166174397881",
+  "migration-248-effacer-personne.sql": "9d45d1648e2a9a360fa024510d495e69aabd5d2b2afba8bf93c9772e03b937b5",
+  "migration-249-conservation-depart.sql": "12ec0179edf33199822d8b830be22707cb43790d63efade8baff1cd5abfe4da3",
+  "retour-248-effacer-personne.sql": "9e6b8f403a7458dcfeb776b1e00fc08d22e228f8f611648c9529308fb93550c9",
+  "retour-249-conservation-depart.sql": "5ec5c719b7819b6d660c65b67d630ad5c553a7816292f8e0f2d11b4efa9184cf"
  }
 }

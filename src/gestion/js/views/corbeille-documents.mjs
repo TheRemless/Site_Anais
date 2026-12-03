@@ -4,13 +4,17 @@ import { etat, nomClient, naviguer, chargerDossier } from "../etat.mjs";
 import { h, toast, confirmer } from "../ui.mjs";
 import { formatDate, formatMontant, totaux } from "../calc.mjs";
 import { tr, N_ } from "../i18n.mjs";
+import { delaisCorbeille } from "../delais-corbeille.mjs";
 
 const NOMS = { devis: N_("Devis"), facture: N_("Facture"), facture_locale: N_("Facture locale") };
 
 export function sectionCorbeilleDocuments() {
   const liste = h("div", null, h("p", { class: "aide" }, tr("Chargement…")));
+  const aide = h("p", { class: "aide" });
   const dessiner = async () => {
     let lignes;
+    const jours = (await delaisCorbeille()).documents;
+    aide.textContent = tr("Un devis ou une facture supprimé seul reste ici {jours} jours. « Restaurer » le remet dans son dossier, tel qu'il était. Ensuite il disparaît pour de bon, facture comprise.", { jours });
     try {
       lignes = await etat.store.documentsSupprimes(etat.entiteId);
     } catch (err) {
@@ -18,7 +22,7 @@ export function sectionCorbeilleDocuments() {
       liste.replaceChildren(h("p", { class: "aide" }, tr("Corbeille des documents indisponible : {message}", { message: err.message })));
       return;
     }
-    if (!lignes.length) return liste.replaceChildren(h("p", { class: "vide-court" }, tr("Aucun devis ni aucune facture supprimé ces 90 derniers jours.")));
+    if (!lignes.length) return liste.replaceChildren(h("p", { class: "vide-court" }, tr("Aucun devis ni aucune facture supprimé ces {jours} derniers jours.", { jours })));
     liste.replaceChildren(
       h(
         "ul",
@@ -72,5 +76,5 @@ export function sectionCorbeilleDocuments() {
     );
   };
   dessiner();
-  return h("section", null, h("h2", null, tr("Devis et factures supprimés")), h("p", { class: "aide" }, tr("Un devis ou une facture supprimé seul reste ici 90 jours. « Restaurer » le remet dans son dossier, tel qu'il était.")), liste);
+  return h("section", null, h("h2", null, tr("Devis et factures supprimés")), aide, liste);
 }

@@ -1,4 +1,5 @@
 import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive } from "../etat.mjs";
+import { zoneEffacer } from "./effacer-fiche.mjs";
 import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { pastille, vide, listeAdaptative, barreFiltres, introuvable } from "./commun.mjs";
@@ -312,7 +313,8 @@ export function ficheClient(id) {
             },
             tr("Supprimer le client")
           )
-    )
+    ),
+    zoneEffacer(client)
   );
 }
 

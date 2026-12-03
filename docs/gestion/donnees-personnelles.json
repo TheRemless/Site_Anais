@@ -1,0 +1,1529 @@
+{
+ "lire": "Carte des données personnelles de Gestion, tirée du schéma réel et vérifiée contre lui (verif-effacement.mjs) : chaque colonne texte ou JSON de chaque table est soit dans « colonnes », soit dans « neutres ». Une table ou une colonne nouvelle fait échouer le contrôle tant qu'elle n'est pas classée ici et, si elle porte une personne, traitée par la migration 248 ou une suivante.",
+ "sorts": {
+  "efface": "la ligne reliée à la personne part, ou la colonne est vidée quand le dossier doit rester pour la comptabilité",
+  "ligne": "efface, et la ligne de quelqu'un d'autre qui la cite part aussi (copie sans valeur propre)",
+  "mots": "efface, et dans la ligne de quelqu'un d'autre qui la cite seuls le nom complet et les coordonnées sont remplacés",
+  "garde": "gardé, avec sa raison dite à l'écran",
+  "equipe": "compte, salarié ou agence : ce n'est pas la donnée d'un client, part avec l'organisation",
+  "partenaire": "fiche d'un partenaire ou d'un chauffeur : se supprime dans Partenaires, part avec l'organisation",
+  "reglage": "réglage de l'agence, part avec l'organisation",
+  "prospect": "demande reçue par l'éditeur, hors des organisations",
+  "registre": "gardé exprès, sans nom, coordonnées ni empreinte",
+  "file": "gardé jusqu'à l'effacement du fichier, illisible entre-temps",
+  "editeur": "comptabilité de l'éditeur : gardée après le départ de l'agence, lisible par lui seul"
+ },
+ "seaux": {
+  "pieces": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "chemin": "entreprise/dossier/fichier",
+   "rattachement": "le dossier, aussi un dossier de la corbeille",
+   "sort": "efface"
+  },
+  "whatsapp": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "chemin": "organisation/conversation/message",
+   "rattachement": "la conversation",
+   "sort": "efface"
+  },
+  "whatsapp-sortant": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "chemin": "organisation/fichier, une heure au plus",
+   "rattachement": "medias du message envoyé",
+   "sort": "efface"
+  },
+  "banque-pieces": {
+   "personnes": [
+    "fournisseur"
+   ],
+   "chemin": "entreprise/fichier",
+   "rattachement": "banque_depenses.piece",
+   "sort": "garde:banque"
+  },
+  "images-entreprises": {
+   "personnes": [],
+   "chemin": "entreprise/image",
+   "rattachement": "logo et photos de l'agence",
+   "sort": "reglage"
+  }
+ },
+ "hors_base": {
+  "sauvegardes": "une sauvegarde plus ancienne contient encore la personne : rejouer_effacements() après toute restauration",
+  "github": "le texte d'une demande d'amélioration déjà envoyée (table ameliorations) est dans une issue",
+  "telnyx_meta": "le fournisseur WhatsApp et Meta gardent leurs propres journaux",
+  "telephone_des_employes": "l'application WhatsApp de l'agence, les notifications déjà reçues et les fichiers déjà téléchargés",
+  "exports": "un export ou un PDF déjà téléchargé"
+ },
+ "auth": {
+  "auth.users": "compte de connexion d'un employé ou d'un chauffeur : équipe",
+  "auth.identities": "identité du compte : équipe"
+ },
+ "tables": {
+  "abonnements_push": {
+   "personnes": [
+    "employé",
+    "chauffeur"
+   ],
+   "rattachement": "user_id",
+   "colonnes": {
+    "endpoint": "equipe",
+    "p256dh": "equipe",
+    "auth": "equipe"
+   },
+   "neutres": []
+  },
+  "agent_apprentissages": {
+   "personnes": [
+    "client",
+    "contact WhatsApp"
+   ],
+   "rattachement": "whatsapp_conversation_id ou carte_id, sinon citée",
+   "colonnes": {
+    "contexte": "ligne",
+    "avant": "ligne",
+    "apres": "ligne"
+   },
+   "neutres": [
+    "genre",
+    "source"
+   ]
+  },
+  "agent_brouillons": {
+   "personnes": [
+    "client",
+    "contact WhatsApp"
+   ],
+   "rattachement": "conversation_id du fil, sinon citée",
+   "colonnes": {
+    "texte": "ligne"
+   },
+   "neutres": []
+  },
+  "agent_cartes": {
+   "personnes": [
+    "client",
+    "contact WhatsApp",
+    "voyageur"
+   ],
+   "rattachement": "conversation_id du fil, sinon citée",
+   "colonnes": {
+    "titre": "ligne",
+    "donnees": "ligne",
+    "avertissements": "ligne"
+   },
+   "neutres": [
+    "genre",
+    "statut"
+   ]
+  },
+  "agent_conversations": {
+   "personnes": [
+    "client",
+    "contact WhatsApp"
+   ],
+   "rattachement": "dossier_id ou whatsapp_conversation_id, sinon citée",
+   "colonnes": {
+    "titre": "mots",
+    "apercu": "mots"
+   },
+   "neutres": [
+    "statut",
+    "reponse_etape",
+    "droits_requis"
+   ]
+  },
+  "agent_fichiers": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "conversation_id du fil ; aussi les fichiers d'un fil qui la cite",
+   "colonnes": {
+    "nom": "mots",
+    "data": "efface (contenu du fichier en base64)"
+   },
+   "neutres": [
+    "media_type"
+   ]
+  },
+  "agent_memoire": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "client_id, sinon citée",
+   "colonnes": {
+    "texte": "ligne"
+   },
+   "neutres": [
+    "source"
+   ]
+  },
+  "agent_memoire_journal": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "client_id, sinon citée",
+   "copie_de": "agent_memoire",
+   "colonnes": {
+    "avant": "ligne",
+    "apres": "ligne"
+   },
+   "neutres": [
+    "action"
+   ]
+  },
+  "agent_messages": {
+   "personnes": [
+    "client",
+    "contact WhatsApp",
+    "voyageur"
+   ],
+   "rattachement": "conversation_id du fil, sinon citée",
+   "colonnes": {
+    "contenu": "mots"
+   },
+   "neutres": [
+    "role"
+   ]
+  },
+  "agent_reponses_non_vues": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "resultat"
+   ]
+  },
+  "ameliorations": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "citée ; le texte est aussi parti sur GitHub, hors de la base",
+   "colonnes": {
+    "titre": "mots",
+    "texte": "mots"
+   },
+   "neutres": [
+    "statut",
+    "issue_url",
+    "pr_url"
+   ]
+  },
+  "assistant_alertes": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "cle"
+   ]
+  },
+  "assistant_journal": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "usage",
+    "statut",
+    "modele"
+   ]
+  },
+  "assistant_retouches": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "usage"
+   ]
+  },
+  "bandeaux_site": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "citée dans un texte publié",
+   "colonnes": {
+    "texte": "mots",
+    "valeurs": "mots"
+   },
+   "neutres": [
+    "marques",
+    "type",
+    "modele",
+    "lien",
+    "lien_page",
+    "cible",
+    "sections",
+    "produits"
+   ]
+  },
+  "banque_categories": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "cle",
+    "libelle",
+    "libelle_en"
+   ]
+  },
+  "banque_comptes": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "titulaire du compte de l'agence",
+   "colonnes": {
+    "titulaire": "equipe",
+    "numero": "equipe",
+    "libelle": "equipe"
+   },
+   "neutres": [
+    "format",
+    "banque",
+    "devise"
+   ]
+  },
+  "banque_comptes_secrets": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "chiffre"
+   ]
+  },
+  "banque_contreparties": {
+   "personnes": [
+    "client",
+    "fournisseur"
+   ],
+   "rattachement": "client_id, sinon citée",
+   "copie_de": "banque_mouvements",
+   "colonnes": {
+    "nom": "ligne",
+    "nom_cle": "ligne",
+    "libelle": "ligne",
+    "compte": "efface avec la ligne"
+   },
+   "neutres": [
+    "banque",
+    "genre",
+    "categorie"
+   ]
+  },
+  "banque_depenses": {
+   "personnes": [
+    "fournisseur"
+   ],
+   "rattachement": "registre des dépenses ; justificatif au stockage (seau banque-pieces)",
+   "colonnes": {
+    "libelle": "garde:banque",
+    "fournisseur": "garde:banque",
+    "note": "garde:banque",
+    "piece": "garde:banque"
+   },
+   "neutres": [
+    "devise",
+    "categorie",
+    "moyen"
+   ]
+  },
+  "banque_imports": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "periode",
+    "source",
+    "fichier",
+    "empreinte",
+    "controles",
+    "statut"
+   ]
+  },
+  "banque_mouvements": {
+   "personnes": [
+    "client",
+    "fournisseur",
+    "employé"
+   ],
+   "rattachement": "relevé bancaire",
+   "colonnes": {
+    "description": "garde:banque",
+    "contrepartie": "garde:banque",
+    "note": "garde:banque",
+    "cheque": "garde:banque"
+   },
+   "neutres": [
+    "heure",
+    "code",
+    "canal",
+    "empreinte",
+    "statut"
+   ]
+  },
+  "banque_questions": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "citée",
+   "colonnes": {
+    "question": "mots",
+    "choix": "mots",
+    "reponse": "mots"
+   },
+   "neutres": [
+    "statut"
+   ]
+  },
+  "banque_rapprochements": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "cible_id, sinon citée",
+   "colonnes": {
+    "libelle": "mots",
+    "raison": "mots",
+    "apprendre": "mots"
+   },
+   "neutres": [
+    "cible",
+    "categorie",
+    "origine",
+    "statut"
+   ]
+  },
+  "catalogue": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "kind",
+    "libelle",
+    "intro",
+    "puces"
+   ]
+  },
+  "champs_definitions": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "objet",
+    "cle",
+    "libelle",
+    "type",
+    "choix"
+   ]
+  },
+  "clients": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "la fiche elle-même (id)",
+   "colonnes": {
+    "civilite": "efface",
+    "prenom": "efface",
+    "nom": "efface",
+    "adresse": "efface",
+    "telephone": "efface",
+    "email": "efface",
+    "notes": "efface",
+    "champs": "efface"
+   },
+   "neutres": []
+  },
+  "conservation_durees": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "famille"
+   ]
+  },
+  "conservation_etat": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "dernier_bilan"
+   ]
+  },
+  "corbeille": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "ligne->>client_id, sinon citée",
+   "copie_de": "dossiers, paiements, reservations, taches",
+   "colonnes": {
+    "ligne": "mots",
+    "liees": "mots"
+   },
+   "neutres": [
+    "table_name"
+   ]
+  },
+  "demandes_essai": {
+   "personnes": [
+    "prospect"
+   ],
+   "rattachement": "la demande elle-même ; purge à part (migration 194)",
+   "colonnes": {
+    "nom": "prospect",
+    "agence": "prospect",
+    "email": "prospect",
+    "telephone": "prospect",
+    "message": "prospect",
+    "note": "prospect",
+    "ip_empreinte": "prospect",
+    "activite": "prospect"
+   },
+   "neutres": [
+    "pays",
+    "langue",
+    "etat"
+   ]
+  },
+  "demandes_site": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "dossier_id, sinon téléphone ou nom exact",
+   "colonnes": {
+    "nom": "ligne",
+    "telephone": "ligne",
+    "telephone_saisi": "ligne",
+    "message": "mots",
+    "pickup": "mots",
+    "page_url": "mots",
+    "decision": "mots",
+    "ip_empreinte": "efface"
+   },
+   "neutres": [
+    "marque",
+    "statut",
+    "ref",
+    "produit_id",
+    "produit",
+    "option_id",
+    "option_titre",
+    "heure",
+    "devise",
+    "page_privee"
+   ]
+  },
+  "documents": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "dossier_id, puis le client du dossier",
+   "colonnes": {
+    "contenu": "efface, gardé sur une facture émise (client_fige : civilité, prénom, nom, adresse)"
+   },
+   "neutres": [
+    "type"
+   ]
+  },
+  "documents_historique": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "dossier_id, sinon citée",
+   "copie_de": "documents",
+   "colonnes": {
+    "ligne": "mots"
+   },
+   "neutres": [
+    "action"
+   ]
+  },
+  "documents_nets": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "document_id ; montants par ligne",
+   "colonnes": {
+    "nets": "garde:facture"
+   },
+   "neutres": []
+  },
+  "documents_nets_corbeille": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "document_id (part avec le document)",
+   "copie_de": "documents_nets",
+   "colonnes": {
+    "nets": "efface"
+   },
+   "neutres": []
+  },
+  "dossiers": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "client_id",
+   "colonnes": {
+    "bandeau": "efface",
+    "notes": "efface",
+    "sans_suite_motif": "efface",
+    "champs": "efface"
+   },
+   "neutres": [
+    "ref",
+    "pays"
+   ]
+  },
+  "dossiers_resume": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "devise",
+    "parts"
+   ]
+  },
+  "effacements": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "identifiants internes et comptes : sert à rejouer l'effacement après une restauration",
+   "colonnes": {},
+   "neutres": [
+    "genre",
+    "perimetre",
+    "choix"
+   ]
+  },
+  "encaissements_gardes": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "agence partie ; ce qu'elle a payé à l'éditeur, et qui l'a noté",
+   "copie_de": "abonnements_encaissements",
+   "colonnes": {
+    "agence_nom": "editeur",
+    "ligne": "editeur"
+   },
+   "neutres": []
+  },
+  "entites": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "nom de l'entreprise, parfois celui d'une personne",
+   "colonnes": {
+    "nom": "reglage"
+   },
+   "neutres": [
+    "slug"
+   ]
+  },
+  "essai_reglages": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "turnstile_cle_site"
+   ]
+  },
+  "fichiers_a_effacer": {
+   "personnes": [
+    "client",
+    "contact WhatsApp"
+   ],
+   "rattachement": "le nom d'un fichier peut nommer la personne ; la ligne part quand le fichier est effacé",
+   "colonnes": {
+    "chemin": "file"
+   },
+   "neutres": [
+    "seau"
+   ]
+  },
+  "fiduciaire_compteurs": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "type",
+    "prefixe"
+   ]
+  },
+  "fiduciaire_factures": {
+   "personnes": [
+    "client",
+    "partenaire"
+   ],
+   "rattachement": "reservation_id ; seulement les initiales du client",
+   "colonnes": {
+    "libelle": "garde:facture",
+    "destinataire": "garde:facture",
+    "emetteur": "garde:facture"
+   },
+   "neutres": [
+    "entite_slug",
+    "type",
+    "numero",
+    "devise",
+    "cas",
+    "avoir_de_numero"
+   ]
+  },
+  "fiduciaire_releves": {
+   "personnes": [
+    "client",
+    "partenaire"
+   ],
+   "rattachement": "contenu : initiales du client, référence du dossier",
+   "colonnes": {
+    "contenu": "garde:releve"
+   },
+   "neutres": [
+    "partenaire_cle"
+   ]
+  },
+  "hotels_lieux": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "citée dans le nom d'un lieu de prise en charge",
+   "colonnes": {
+    "cle": "ligne",
+    "nom": "ligne",
+    "lieu": "ligne"
+   },
+   "neutres": [
+    "zone",
+    "localite",
+    "source_url",
+    "source_titre",
+    "certitude"
+   ]
+  },
+  "imports": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "citée dans le nom du fichier",
+   "colonnes": {
+    "fichier": "mots"
+   },
+   "neutres": [
+    "objet",
+    "empreinte",
+    "statut"
+   ]
+  },
+  "imports_correspondances": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "objet",
+    "correspondance"
+   ]
+  },
+  "imports_lignes": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "cible_id",
+   "copie_de": "clients",
+   "colonnes": {
+    "valeurs": "efface pour sa fiche, mots ailleurs",
+    "raison": "mots",
+    "cle": "efface (empreinte du nom)"
+   },
+   "neutres": [
+    "objet",
+    "statut"
+   ]
+  },
+  "journal": {
+   "personnes": [
+    "client",
+    "contact WhatsApp",
+    "employé"
+   ],
+   "rattachement": "cible (id de la ligne touchée), sinon citée ; user_id : qui a agi",
+   "copie_de": "anciennes et nouvelles valeurs de toutes les tables suivies",
+   "colonnes": {
+    "libelle": "mots",
+    "details": "mots"
+   },
+   "neutres": [
+    "table_name",
+    "action",
+    "cible"
+   ]
+  },
+  "journaux_archives": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "ligne->>par, ligne->>user_id",
+   "copie_de": "options_journal, assistant_journal",
+   "colonnes": {
+    "ligne": "equipe"
+   },
+   "neutres": [
+    "journal",
+    "role_bd"
+   ]
+  },
+  "liaisons_ferry": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "nom",
+    "cote_ile",
+    "port_ile",
+    "port_continent",
+    "port_ile_coord",
+    "port_continent_coord",
+    "source"
+   ]
+  },
+  "lieux_geo": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "citée dans le nom d'un lieu de prise en charge",
+   "colonnes": {
+    "cle": "ligne",
+    "nom": "ligne",
+    "label": "ligne"
+   },
+   "neutres": [
+    "origine"
+   ]
+  },
+  "mise_en_route_etapes": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "etape"
+   ]
+  },
+  "notifications": {
+   "personnes": [
+    "client",
+    "contact WhatsApp"
+   ],
+   "rattachement": "identifiants dans donnees, lien et cle_unique, sinon citée",
+   "copie_de": "dossiers, whatsapp_conversations, reservations",
+   "colonnes": {
+    "titre": "ligne",
+    "corps": "ligne",
+    "lien": "ligne",
+    "donnees": "ligne",
+    "cle_unique": "ligne",
+    "cle_groupe": "ligne",
+    "titre_push": "ligne",
+    "corps_push": "ligne"
+   },
+   "neutres": [
+    "type",
+    "urgence",
+    "raison",
+    "langue"
+   ]
+  },
+  "notifications_envois": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "rattachement": "notification_id (part avec la notification)",
+   "colonnes": {
+    "cle_groupe": "efface",
+    "erreur": "neutre : code d'envoi"
+   },
+   "neutres": [
+    "canal",
+    "etat"
+   ]
+  },
+  "notifications_evenements": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "rattachement": "conversation_id, sinon identifiants dans details",
+   "colonnes": {
+    "details": "ligne"
+   },
+   "neutres": [
+    "type"
+   ]
+  },
+  "notifications_types": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "type",
+    "categorie",
+    "urgence",
+    "gabarits"
+   ]
+  },
+  "options_journal": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "par",
+   "colonnes": {
+    "par_nom": "equipe"
+   },
+   "neutres": [
+    "option"
+   ]
+  },
+  "organisations": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "nom de l'agence",
+   "colonnes": {
+    "nom": "reglage",
+    "libelle_admin": "reglage"
+   },
+   "neutres": [
+    "fuseau",
+    "langue",
+    "statut",
+    "options",
+    "pays",
+    "indicatif",
+    "locale",
+    "devise"
+   ]
+  },
+  "paie_employes": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "la fiche du salarié",
+   "colonnes": {
+    "nom": "equipe",
+    "adresse": "equipe",
+    "numero_fiscal": "equipe",
+    "numero_securite_sociale": "equipe",
+    "matricule": "equipe",
+    "poste": "equipe",
+    "banque": "equipe",
+    "compte": "equipe",
+    "titulaire": "equipe"
+   },
+   "neutres": []
+  },
+  "paie_fiches": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "employe_id",
+   "colonnes": {
+    "salarie": "equipe",
+    "employeur": "equipe",
+    "reference": "equipe",
+    "note": "equipe",
+    "motif_annulation": "equipe"
+   },
+   "neutres": [
+    "numero",
+    "devise",
+    "moyen",
+    "modele",
+    "statut"
+   ]
+  },
+  "paiements": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "dossier_id",
+   "colonnes": {
+    "note": "efface"
+   },
+   "neutres": [
+    "type",
+    "moyen",
+    "origine_devise"
+   ]
+  },
+  "partenaires": {
+   "personnes": [
+    "partenaire",
+    "chauffeur"
+   ],
+   "rattachement": "la fiche du partenaire",
+   "colonnes": {
+    "nom": "partenaire",
+    "nom_thai": "partenaire",
+    "contact": "partenaire",
+    "contrat": "partenaire",
+    "notes": "partenaire"
+   },
+   "neutres": [
+    "categorie",
+    "groupe",
+    "role",
+    "regles",
+    "payer_avant_veille_sauf",
+    "checkin_passeport"
+   ]
+  },
+  "partenaires_notifs_courses": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "reservation_id",
+   "copie_de": "reservations",
+   "colonnes": {
+    "apercu": "mots",
+    "apercu_envoye": "mots"
+   },
+   "neutres": [
+    "empreinte_vue",
+    "empreinte_envoyee"
+   ]
+  },
+  "partenaires_notifs_envois": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "cle"
+   ]
+  },
+  "partenaires_prives": {
+   "personnes": [
+    "partenaire",
+    "chauffeur"
+   ],
+   "rattachement": "partenaire_id",
+   "colonnes": {
+    "banque": "partenaire",
+    "paiement": "partenaire"
+   },
+   "neutres": [
+    "commissions",
+    "commission_regle"
+   ]
+  },
+  "pieces_jointes": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "dossier_id ; le fichier est au stockage (seau pieces)",
+   "colonnes": {
+    "nom": "efface",
+    "chemin": "efface"
+   },
+   "neutres": [
+    "type"
+   ]
+  },
+  "plateforme_reglages": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "cle",
+    "valeur"
+   ]
+  },
+  "preferences_notifications": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "portee",
+    "type",
+    "categorie",
+    "canal"
+   ]
+  },
+  "prestations": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "famille",
+    "groupe",
+    "libelle",
+    "libelle_en",
+    "details",
+    "unite"
+   ]
+  },
+  "prestations_nets": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "note",
+    "details"
+   ]
+  },
+  "profils": {
+   "personnes": [
+    "employé",
+    "chauffeur"
+   ],
+   "rattachement": "user_id",
+   "colonnes": {
+    "email": "equipe",
+    "nom": "equipe"
+   },
+   "neutres": [
+    "langue"
+   ]
+  },
+  "quotas_journal": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "avant",
+    "apres"
+   ]
+  },
+  "quotas_reservations": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "famille"
+   ]
+  },
+  "rappels_suivi": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "type",
+    "erreur"
+   ]
+  },
+  "reglages": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "coordonnées et signature de l'entreprise",
+   "colonnes": {
+    "valeur": "reglage"
+   },
+   "neutres": []
+  },
+  "reglages_historique": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "coordonnées et signature de l'entreprise",
+   "copie_de": "reglages",
+   "colonnes": {
+    "valeur": "reglage"
+   },
+   "neutres": []
+  },
+  "reservations": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "dossier_id",
+   "colonnes": {
+    "libelle": "efface",
+    "lieu_pickup": "efface",
+    "notes": "efface",
+    "details": "efface",
+    "champs": "efface",
+    "reference_partenaire": "efface"
+   },
+   "neutres": [
+    "ligne_id",
+    "heure_pickup",
+    "personnes",
+    "statut"
+   ]
+  },
+  "reservations_nets": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "reservation_id",
+   "colonnes": {
+    "commission_ecart_note": "mots",
+    "commission_corrigee_note": "mots"
+   },
+   "neutres": [
+    "commission_recue_moyen",
+    "commission_ecart_motif",
+    "commission_corrigee_motif"
+   ]
+  },
+  "roles": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "nom",
+    "description",
+    "portee",
+    "permissions"
+   ]
+  },
+  "sauvegarde_suivi": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "fichier",
+    "message"
+   ]
+  },
+  "sites": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "nom",
+    "origines",
+    "marques",
+    "sections",
+    "pages_privees"
+   ]
+  },
+  "taches": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "dossier_id ou whatsapp_conversation_id, sinon citée dans le texte",
+   "colonnes": {
+    "titre": "efface",
+    "description": "efface"
+   },
+   "neutres": []
+  },
+  "temps_trajets": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "citée dans le nom d'un lieu de prise en charge",
+   "colonnes": {
+    "de": "ligne",
+    "vers": "ligne",
+    "cle": "ligne"
+   },
+   "neutres": [
+    "mode",
+    "source",
+    "origine"
+   ]
+  },
+  "trajets": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "de",
+    "vers",
+    "mode",
+    "depart",
+    "arrivee",
+    "duree",
+    "bebe",
+    "periode",
+    "fenetres",
+    "imprime"
+   ]
+  },
+  "trajets_ors": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "citée dans le nom d'un lieu de prise en charge",
+   "colonnes": {
+    "cle": "ligne",
+    "de_trouve": "ligne",
+    "vers_trouve": "ligne"
+   },
+   "neutres": [
+    "moteur"
+   ]
+  },
+  "whatsapp_brouillons": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "rattachement": "conversation_id",
+   "colonnes": {
+    "texte": "ligne"
+   },
+   "neutres": []
+  },
+  "whatsapp_compte_entites": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "libelle"
+   ]
+  },
+  "whatsapp_comptes": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "numéro de l'agence",
+   "colonnes": {
+    "numero_e164": "reglage"
+   },
+   "neutres": [
+    "fournisseur",
+    "profil_messagerie",
+    "waba_id",
+    "mode",
+    "statut"
+   ]
+  },
+  "whatsapp_conversations": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "rattachement": "téléphone, client_id, meme_client_que",
+   "colonnes": {
+    "telephone": "efface",
+    "nom": "efface",
+    "bsuid": "efface",
+    "tri": "mots",
+    "resume": "mots",
+    "paiement_signale": "mots",
+    "dernier_texte": "mots",
+    "pret_reserver": "mots",
+    "avancee": "mots",
+    "type_avis": "mots",
+    "type_signaux": "mots"
+   },
+   "neutres": [
+    "entite_source",
+    "dernier_sens",
+    "reponses",
+    "dernier_type",
+    "type_contact",
+    "nom_source",
+    "type_source",
+    "etape_manuelle"
+   ]
+  },
+  "whatsapp_evenements": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "rattachement": "numéro d'envoi ou de réception dans brut, evenement_id des messages",
+   "copie_de": "whatsapp_messages, whatsapp_conversations",
+   "colonnes": {
+    "brut": "ligne",
+    "erreur": "ligne",
+    "id": "efface"
+   },
+   "neutres": [
+    "type"
+   ]
+  },
+  "whatsapp_evenements_ignores": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "rattachement": "citée dans brut",
+   "colonnes": {
+    "brut": "ligne",
+    "numero_fin": "gardé (trois derniers chiffres du numéro de l'agence)"
+   },
+   "neutres": [
+    "id",
+    "type",
+    "raison"
+   ]
+  },
+  "whatsapp_fonctions_vues": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "fonction",
+    "version"
+   ]
+  },
+  "whatsapp_messages": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "rattachement": "conversation_id ; médias au stockage (seau whatsapp)",
+   "colonnes": {
+    "texte": "mots",
+    "medias": "mots",
+    "meta_id": "efface (l'identifiant de Meta contient le numéro, encodé)",
+    "repond_a": "efface",
+    "telnyx_id": "efface",
+    "evenement_id": "efface"
+   },
+   "neutres": [
+    "sens",
+    "origine",
+    "type",
+    "statut_envoi",
+    "erreur_envoi",
+    "repere",
+    "automatique"
+   ]
+  },
+  "whatsapp_messages_nuit": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "statut",
+    "erreur"
+   ]
+  },
+  "whatsapp_notes": {
+   "personnes": [
+    "contact WhatsApp",
+    "employé"
+   ],
+   "rattachement": "conversation_id",
+   "colonnes": {
+    "texte": "mots",
+    "auteur_nom": "equipe"
+   },
+   "neutres": []
+  },
+  "whatsapp_propositions": {
+   "personnes": [
+    "contact WhatsApp"
+   ],
+   "rattachement": "conversation_id",
+   "colonnes": {
+    "texte": "mots",
+    "avertissements": "mots",
+    "erreur": "mots"
+   },
+   "neutres": [
+    "statut",
+    "langue",
+    "entreprise_proposee",
+    "traitee_par_quoi"
+   ]
+  },
+  "whatsapp_reglages": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "numéro de l'agence",
+   "colonnes": {
+    "numero": "reglage"
+   },
+   "neutres": [
+    "etat_compte",
+    "nuit_texte"
+   ]
+  },
+  "fermetures_organisation": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "export_debuts"
+   ]
+  },
+  "comptabilite_reponses": {
+   "personnes": [
+    "client",
+    "employé"
+   ],
+   "rattachement": "cle (la fiche : paiement, net, commission, facture d'un service supprimé ou part de la banque), sinon citée dans le motif ; cree_par : qui a répondu",
+   "colonnes": {
+    "motif": "mots"
+   },
+   "neutres": [
+    "cle",
+    "empreinte",
+    "reponse"
+   ]
+  }
+ },
+ "a_venir_lire": "Tables et colonnes de PR pas encore fusionnées. Une entrée ne compte que si la colonne existe dans le schéma : elle attend sa migration sans rien faire échouer. À ranger dans « tables » une fois la migration appliquée.",
+ "a_venir": {
+  "236 (PR 404)": {
+   "reservations_nets": {
+    "colonnes": {
+     "paye_note": "mots",
+     "paye_versements": "mots"
+    },
+    "neutres": [
+     "paye_moyen",
+     "paye_liens"
+    ]
+   }
+  },
+  "237 (PR 421, dans gestion-groupe-2)": {
+   "langues_avant_237": {
+    "personnes": [],
+    "colonnes": {},
+    "neutres": [
+     "langue",
+     "regle"
+    ]
+   }
+  },
+  "247 (PR 453)": {
+   "second_facteur_codes": {
+    "personnes": [
+     "employé"
+    ],
+    "rattachement": "user_id ; codes hachés, jamais remis",
+    "colonnes": {
+     "empreinte": "equipe"
+    },
+    "neutres": []
+   }
+  },
+  "250 à 253 (PR 452)": {
+   "abonnements_encaissements": {
+    "personnes": [
+     "employé"
+    ],
+    "rattachement": "cree_par",
+    "colonnes": {
+     "reference": "equipe",
+     "cree_par_nom": "equipe",
+     "annule_par_nom": "equipe",
+     "annule_motif": "equipe"
+    },
+    "neutres": [
+     "devise",
+     "moyen"
+    ]
+   },
+   "abonnements_historique": {
+    "personnes": [
+     "employé"
+    ],
+    "rattachement": "par",
+    "colonnes": {
+     "par_nom": "equipe",
+     "motif": "equipe"
+    },
+    "neutres": [
+     "genre",
+     "avant",
+     "apres",
+     "details"
+    ]
+   },
+   "abonnements_organisation": {
+    "personnes": [],
+    "colonnes": {},
+    "neutres": [
+     "formule",
+     "devise",
+     "periode",
+     "statut_avant"
+    ]
+   },
+   "profils": {
+    "colonnes": {},
+    "neutres": [
+     "acces"
+    ]
+   }
+  },
+  "221 (PR 454)": {
+   "banque_commissions_notees": {
+    "personnes": [],
+    "rattachement": "net_id",
+    "colonnes": {},
+    "neutres": [
+     "avant",
+     "ecrit"
+    ]
+   }
+  }
+ }
+}

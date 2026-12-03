@@ -462,6 +462,20 @@
   },
   "whatsapp_fonctions_vues": {
    "_globale": true
+  },
+  "conservation_durees": {
+   "famille": "journal",
+   "jours": 1000
+  },
+  "conservation_etat": {
+   "active": false
+  },
+  "effacements": {
+   "genre": "personne"
+  },
+  "fichiers_a_effacer": {
+   "seau": "pieces",
+   "chemin": "{org}/{marque}.pdf"
   }
  },
  "lignes_globales": {
@@ -1660,6 +1674,131 @@
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'; insert into whatsapp_comptes (organisation_id) select '{A.org}' where not exists (select 1 from whatsapp_comptes where organisation_id = '{A.org}' and statut <> 'retire'); insert into whatsapp_compte_entites (compte_id, entite_id) select c.id, '{A.entite}' from whatsapp_comptes c where c.organisation_id = '{A.org}' and c.statut <> 'retire' on conflict do nothing",
    "lu": "réservé à l'éditeur (est_plateforme) : une agence ne renomme pas les entreprises de son numéro (migration 233)"
+  },
+  "fichier_en_effacement": {
+   "appel": "select fichier_en_effacement('pieces', '{A.org}/ZZA.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "file de son organisation (migration 248)"
+  },
+  "fichiers_caches": {
+   "appel": "select f from fichiers_caches() f where f = md5('pieces/{A.org}/ZZA.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "file de son organisation (migration 248)"
+  },
+  "fichiers_vidables": {
+   "appel": "select f from fichiers_vidables() f where f = md5('pieces/{A.org}/ZZA.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "delais_corbeille": {
+   "appel": "select delais_corbeille('{A.entite}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "qui lit les dossiers de cette entreprise (dossiers.lire), migration 248"
+  },
+  "dossier_suppression": {
+   "appel": "select dossier_suppression('{A.dossiers}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "qui peut supprimer ce dossier (dossiers.supprimer et fiduciaire_voit), migration 248"
+  },
+  "peut_vider_fichier": {
+   "appel": "select peut_vider_fichier('pieces', '{A.org}/ZZA.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "fichiers_a_vider": {
+   "appel": "select fichiers_a_vider('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "fichiers_vides": {
+   "appel": "select fichiers_vides('[{\"seau\": \"pieces\", \"chemin\": \"{A.org}/ZZA.pdf\"}]', '{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "effacer_personne": {
+   "appel": "select effacer_personne(array['{A.clients}']::uuid[])",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248 ; une fiche d'une autre agence est introuvable"
+  },
+  "effacements_faits": {
+   "appel": "select effacements_faits('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "conservation_lire": {
+   "appel": "select conservation_lire('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "conservation_regler": {
+   "appel": "select conservation_regler('{\"journal\": 400}', null, false, '{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249 ; le défaut de la plateforme est à l'éditeur"
+  },
+  "fermeture_en_cours": {
+   "appel": "select fermeture_en_cours('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update fermetures_organisation set annulee_le = null where organisation_id = '{A.org}'",
+   "lu": "l'éditeur, ou l'administration générale de cette agence (migration 249)"
+  },
+  "fermeture_etat": {
+   "appel": "select fermeture_etat('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "demander_fermeture": {
+   "appel": "select demander_fermeture('ZZA organisation')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "delete from fermetures_organisation; update profils set plateforme = true where user_id = '{B.admin}'",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249 ; le nom tapé doit être celui de l'agence de l'appelant"
+  },
+  "annuler_fermeture": {
+   "appel": "select annuler_fermeture('{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update fermetures_organisation set annulee_le = null where organisation_id = '{A.org}'",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "export_tables": {
+   "appel": "select export_tables('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "export_page": {
+   "appel": "select export_page('clients', 0, 10, '{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "effacer_organisation": {
+   "appel": "select effacer_organisation('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme), migration 249"
+  },
+  "noter_export": {
+   "appel": "select noter_export(0, '{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update fermetures_organisation set annulee_le = null, export_debuts = jsonb_build_object('{A.admin}', now()) where organisation_id = '{A.org}'",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
   }
  },
  "hors_base": [

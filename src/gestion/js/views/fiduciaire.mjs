@@ -20,6 +20,7 @@ import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
 import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
 import { relevesAllumes } from "../releves-calc.mjs";
 import { apercuA4, vide } from "./commun.mjs";
+import { serviceSupprime, carteServiceSupprime } from "./fiduciaire-supprime.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { tr, pluriel, enThai, langueActive } from "../i18n.mjs";
 
@@ -138,6 +139,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
     return r ? [h("h3", { title: l.libelle }, r.libelle), h("p", { class: "ligne-service" }, [c && [c.prenom, c.nom].filter(Boolean).join(" "), d && d.ref, r.date_service && formatDate(r.date_service)].filter(Boolean).join(", "))] : h("h3", null, l.libelle);
   };
   const carteAPreparer = (l) => {
+    if (serviceSupprime(l)) return carteServiceSupprime(l, { agir, occupe: etatEcran.occupe, numeroDe: (id) => (etatEcran.liste.find((x) => x.id === id) || {}).numero });
     const manqueDest = !l.destinataire_nom ? t("sans_prestataire", tr("Ce service n'a pas de prestataire : l'ajouter à la réservation.")) : !l.destinataire_adresse ? t("adresse_manque", tr("L'adresse de {nom} manque dans sa fiche partenaire.", { nom: l.destinataire_nom }), { nom: l.destinataire_nom }) : null;
     const est_avoir = l.type === "avoir";
     const revoir = l.a_revoir && !l.type;

@@ -2171,12 +2171,12 @@ export const EN = {
   "Versions": "Versions",
   "Sauvegarde téléchargée. Gardez ce fichier en lieu sûr : il contient les données clients. Les fichiers joints n'y sont pas.": "Backup downloaded. Keep this file somewhere safe: it contains client data. Attached files are not included.",
   "Corbeille indisponible : {message}": "Trash unavailable: {message}",
-  "Aucun dossier supprimé ces 90 derniers jours.": "No file deleted in the last 90 days.",
+  "Aucun dossier supprimé ces {jours} derniers jours.": "No file deleted in the last {jours} days.",
   "Supprimé le {date}": "Deleted on {date}",
-  "Restaurer le dossier « {ref} » avec ses documents, paiements et réservations ?": "Restore the file \"{ref}\" with its documents, payments and reservations?",
+  "Restaurer le dossier « {ref} » avec ses documents, paiements et réservations ? Les fichiers joints ne reviennent pas.": "Restore the file \"{ref}\" with its documents, payments and reservations? Attached files do not come back.",
   "Dossier restauré.": "File restored.",
   "Dossiers supprimés": "Deleted files",
-  "Un dossier supprimé reste récupérable pendant 90 jours, avec ses documents, ses paiements, ses réservations et ses tâches. Les fichiers joints ne sont pas conservés.": "A deleted file can be recovered for 90 days, with its documents, payments, reservations and tasks. Attached files are not kept.",
+  "Un dossier supprimé reste récupérable pendant {jours} jours, avec ses documents, ses paiements, ses réservations et ses tâches. Ensuite il disparaît pour de bon, paiements, factures et fichiers joints compris. Les fichiers joints ne reviennent pas à la restauration.": "A deleted file can be recovered for {jours} days, with its documents, payments, reservations and tasks. After that it is gone for good, payments, invoices and attached files included. Attached files do not come back when you restore it.",
   "Si le fichier contient les réglages, les restaurer aussi (remplace les textes des documents, les coordonnées de paiement et la numérotation actuels)": "If the file contains the settings, restore them too (replaces the current document texts, payment details and numbering)",
   "Quelqu'un d'autre a enregistré les réglages pendant que vous les modifiiez. Rechargez la page pour voir sa version, puis refaites vos changements.": "Someone else saved the settings while you were editing them. Reload the page to see their version, then redo your changes.",
   "Envoyer le voucher": "Send the voucher",
@@ -2331,17 +2331,17 @@ export const EN = {
   "Voir cette version": "View this version",
   "Restaurer cette version": "Restore this version",
   // Lot C1, devis et factures (17.11.2026)
-  "Document introuvable dans la corbeille (plus de 90 jours, ou déjà restauré).": "Document not found in the trash (older than 90 days, or already restored).",
+  "Document introuvable dans la corbeille (délai passé, ou déjà restauré).": "Document not found in the trash (too old, or already restored).",
   "Le dossier de ce document a été supprimé : restaurez d'abord le dossier.": "This document's file was deleted: restore the file first.",
   "Le numéro {pris} est déjà donné cette année : choisissez {minimum} ou plus.": "Number {pris} is already used this year: choose {minimum} or higher.",
   "Corbeille des documents indisponible : {message}": "Document trash unavailable: {message}",
-  "Aucun devis ni aucune facture supprimé ces 90 derniers jours.": "No quote or invoice deleted in the last 90 days.",
+  "Aucun devis ni aucune facture supprimé ces {jours} derniers jours.": "No quote or invoice deleted in the last {jours} days.",
   "émis le {date}": "issued {date}",
   "envoyé le {date}": "sent {date}",
   "Remettre « {nom} {numero} » dans son dossier ? Les paiements du dossier n'ont pas bougé : vérifiez ensuite le reste à payer.": "Put “{nom} {numero}” back into its file? The file's payments have not changed: check the balance due afterwards.",
   "Document restauré.": "Document restored.",
   "Devis et factures supprimés": "Deleted quotes and invoices",
-  "Un devis ou une facture supprimé seul reste ici 90 jours. « Restaurer » le remet dans son dossier, tel qu'il était.": "A quote or invoice deleted on its own stays here for 90 days. “Restore” puts it back into its file, as it was.",
+  "Un devis ou une facture supprimé seul reste ici {jours} jours. « Restaurer » le remet dans son dossier, tel qu'il était. Ensuite il disparaît pour de bon, facture comprise.": "A quote or invoice deleted on its own stays here for {jours} days. “Restore” puts it back into its file, as it was. After that it is gone for good, invoices included.",
   "Noms et symboles des devises, une par ligne : code | nom | symbole": "Currency names and symbols, one per line: code | name | symbol",
   "Le nom remplace {devise_nom} dans les conditions de paiement, le symbole s'affiche dans les équivalents. Vide : les valeurs grisées.": "The name replaces {devise_nom} in the payment terms, the symbol shows in the equivalents. Empty: the greyed-out values.",
   "Facture pas encore prête à partir": "Invoice not ready to send yet",
@@ -2349,7 +2349,7 @@ export const EN = {
   "Ligne sans intitulé": "Untitled line",
   "Renvoyer le devis corrigé": "Send the corrected quote again",
   "Renvoyer la facture corrigée": "Send the corrected invoice again",
-  "Le document reste 90 jours dans la corbeille des devis et factures (Réglages, onglet Sauvegarde) et peut être restauré.": "The document stays in the quotes and invoices trash for 90 days (Settings, Backup tab) and can be restored.",
+  "Le document reste {jours} jours dans la corbeille des devis et factures (Réglages, onglet Sauvegarde) et peut être restauré. Ensuite il disparaît pour de bon.": "The document stays in the quotes and invoices trash for {jours} days (Settings, Backup tab) and can be restored. After that it is gone for good.",
   "Acompte non figé sur le dossier : {message}": "Deposit not locked on the file: {message}",
   "Acceptation non enregistrée : {message}": "Acceptance not saved: {message}",
   "Un document est déjà parti chez le client avec le numéro {ref}. Le changer renumérote le devis, la facture et les vouchers de ce dossier : le client aura deux numéros pour le même dossier. Le changer quand même ?": "A document has already gone to the client with number {ref}. Changing it renumbers this file's quote, invoice and vouchers: the client will have two numbers for the same file. Change it anyway?",
@@ -2360,7 +2360,8 @@ export const EN = {
   "Mettre à jour le montant reçu": "Update the amount received",
   "modifié depuis l'envoi": "changed since sent",
   "facture modifiée depuis": "invoice changed since",
-  "Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste 90 jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps.": "Delete this file with its documents, payments and bookings? It stays in the trash for 90 days (Settings, Backup tab) and can be restored during that time.",
+  "Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste {jours} jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.": "Delete this file with its documents, payments and bookings? It stays in the trash for {jours} days (Settings, Backup tab) and can be restored during that time. After that everything is gone for good, payments, invoices and attached files included.",
+  "Ce dossier porte {montant} encaissés et {factures}.": "This file holds {montant} received and {factures}.",
   "Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré.": "Delete this file with its documents and payments? In demo mode it cannot be restored.",
   "Version envoyée au client le {date}": "Version sent to the client on {date}",
   "Ce document est déjà parti chez le client avec le numéro {numero}. Changer le numéro donne au client deux documents différents pour le même service. Le changer quand même ?": "This document has already gone to the client with number {numero}. Changing the number gives the client two different documents for the same service. Change it anyway?",
@@ -4793,6 +4794,7 @@ import { EN_COMPTA } from "./i18n-en-compta.mjs"; for (const [k, v] of Object.en
 import { EN_WHATSAPP_COMPTES } from "./i18n-en-whatsapp-comptes.mjs"; for (const [k, v] of Object.entries(EN_WHATSAPP_COMPTES)) if (!(k in EN)) EN[k] = v; // comptes WhatsApp (lot L10)
 import { EN_ADMIN } from "./i18n-en-admin.mjs"; for (const [k, v] of Object.entries(EN_ADMIN)) if (!(k in EN)) EN[k] = v; // administration (MR-13, MR-16)
 import { EN_COQUE, EN_COQUE_CORRIGE } from "./i18n-en-coque.mjs"; for (const [k, v] of Object.entries(EN_COQUE)) if (!(k in EN)) EN[k] = v; Object.assign(EN, EN_COQUE_CORRIGE); // lot « Coque » (30.11.2026)
+import { EN_EFFACEMENT } from "./i18n-en-effacement.mjs"; for (const [k, v] of Object.entries(EN_EFFACEMENT)) if (!(k in EN)) EN[k] = v; // effacement, conservation, départ (migrations 248 et 249)
 import { EN_THAI } from "./i18n-en-thai.mjs"; for (const [k, v] of Object.entries(EN_THAI)) if (!(k in EN)) EN[k] = v; // écrans thaïs dans la langue du compte (lot L16)
 import { EN_PAIEMENTS_PARTENAIRE } from "./i18n-en-paiements-partenaire.mjs"; for (const [k, v] of Object.entries(EN_PAIEMENTS_PARTENAIRE)) if (!(k in EN)) EN[k] = v; // payer les partenaires (migration 236)
 import { EN_V3 } from "./i18n-en-v3.mjs"; for (const [k, v] of Object.entries(EN_V3)) if (!(k in EN)) EN[k] = v; // langue des vouchers (V3, 02.12.2026)

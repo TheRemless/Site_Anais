@@ -237,7 +237,7 @@ test("points 13 et 50 : la facture d'un devis l'accepte, la facture recréée su
 test("points 9 et 85 : corbeille des documents et suppression d'un dossier restaurable", () => {
   const dossier = source("views/dossier.mjs");
   assert.doesNotMatch(dossier, /irréversible/);
-  assert.match(dossier, /Il reste 90 jours dans la corbeille/);
+  assert.match(dossier, /Il reste \{jours\} jours dans la corbeille/);
   assert.match(source("views/reglages.mjs"), /sectionCorbeilleDocuments\(\)/);
   assert.match(source("store-supabase.mjs"), /sb\.rpc\("restaurer_document", \{ p_document: documentId \}\)/);
   const sql = fs.readFileSync(path.join(__dirname, "..", "docs", "gestion", "migration-34-documents.sql"), "utf8");

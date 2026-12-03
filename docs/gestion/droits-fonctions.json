@@ -37,10 +37,14 @@
   "alerter_compte(uuid,text,uuid[],uuid)": [
    "service_role"
   ],
+  "alerter_fermeture(uuid,boolean)": [],
   "analyse_faits(uuid,date,date,date,text[])": [
    "authenticated"
   ],
   "annuler_facture_fiduciaire(uuid,date,text)": [
+   "authenticated"
+  ],
+  "annuler_fermeture(uuid)": [
    "authenticated"
   ],
   "annuler_import(uuid,boolean)": [
@@ -211,6 +215,14 @@
    "authenticated"
   ],
   "comptabilite_reponses_nettoyer()": [],
+  "conservation_jours(uuid,text)": [],
+  "conservation_lire(uuid)": [
+   "authenticated"
+  ],
+  "conservation_passer(uuid,boolean,integer)": [],
+  "conservation_regler(jsonb,boolean,boolean,uuid)": [
+   "authenticated"
+  ],
   "controler_apporteur_dossier()": [
    "authenticated"
   ],
@@ -258,11 +270,17 @@
   "definir_rappel_h1(boolean)": [
    "authenticated"
   ],
+  "delais_corbeille(uuid)": [
+   "authenticated"
+  ],
   "demande_essai_suivre()": [],
   "demande_site_delier(uuid)": [
    "authenticated"
   ],
   "demande_site_relier(uuid,uuid)": [
+   "authenticated"
+  ],
+  "demander_fermeture(text)": [
    "authenticated"
   ],
   "demandes_site_une_fois()": [],
@@ -272,10 +290,35 @@
   "documents_supprimes(uuid)": [
    "authenticated"
   ],
+  "dossier_comptable(uuid)": [],
+  "dossier_disparu(text,timestamp with time zone)": [],
+  "dossier_suppression(uuid)": [
+   "authenticated"
+  ],
+  "dossiers_argent_ouvert(uuid[])": [],
   "doublons_clients_partages()": [
    "authenticated"
   ],
   "ecrire_devise_document()": [],
+  "eff_administre()": [],
+  "eff_balayer(uuid,text,text,text,uuid[],timestamp with time zone,text[])": [],
+  "eff_chercher(uuid,text,text,text,uuid[],timestamp with time zone)": [],
+  "eff_composes(uuid,text,text[],text,text,text)": [],
+  "eff_est_lieu(uuid,text,boolean)": [],
+  "eff_passer(uuid,text,text,text,text,text,uuid[],timestamp with time zone,uuid[],text[])": [],
+  "eff_phrases(uuid,text,text[],text,uuid[],integer)": [],
+  "eff_retirer(uuid,text,text[],text,text,text,text,text,text)": [],
+  "effacements_faits(uuid)": [
+   "authenticated"
+  ],
+  "effacer_organisation(uuid,text,boolean,text,boolean)": [
+   "authenticated"
+  ],
+  "effacer_organisation_interne(uuid)": [],
+  "effacer_personne(uuid[],uuid[],uuid[],boolean,text,text[],jsonb,jsonb)": [
+   "authenticated"
+  ],
+  "effacer_personne_interne(uuid,uuid[],uuid[],uuid[],uuid[],text[],jsonb,jsonb,effacements)": [],
   "emettre_facture_fiduciaire(uuid,date,text)": [
    "authenticated"
   ],
@@ -316,7 +359,36 @@
    "authenticated"
   ],
   "exiger_droit_import(uuid,text,text)": [],
+  "export_page(text,integer,integer,uuid)": [
+   "authenticated"
+  ],
+  "export_tables(uuid)": [
+   "authenticated"
+  ],
+  "fermeture_en_cours(uuid)": [
+   "authenticated"
+  ],
+  "fermeture_etat(uuid)": [
+   "authenticated"
+  ],
   "fiche_liee(regclass,uuid,regclass[])": [],
+  "fichier_en_effacement(text,text)": [
+   "authenticated"
+  ],
+  "fichiers_a_vider(uuid)": [
+   "authenticated"
+  ],
+  "fichiers_caches()": [
+   "anon",
+   "authenticated"
+  ],
+  "fichiers_oublies(uuid,timestamp with time zone)": [],
+  "fichiers_vidables()": [
+   "authenticated"
+  ],
+  "fichiers_vides(jsonb,uuid)": [
+   "authenticated"
+  ],
   "fiduciaire_a_preparer()": [
    "authenticated"
   ],
@@ -361,6 +433,7 @@
    "service_role"
   ],
   "garder_une_administration()": [],
+  "historique_comptable(uuid,jsonb)": [],
   "importer_clients(uuid,uuid,jsonb)": [
    "authenticated"
   ],
@@ -456,8 +529,13 @@
   "nets_sorties_libres(uuid)": [],
   "nets_suivre_rapprochement()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
+  "noter_dossier_disparu()": [],
+  "noter_effacement(uuid,text,jsonb,jsonb)": [],
   "noter_essai(text)": [
    "service_role"
+  ],
+  "noter_export(integer,uuid)": [
+   "authenticated"
   ],
   "noter_telechargement_releve_fiduciaire(uuid)": [
    "authenticated"
@@ -533,6 +611,9 @@
    "authenticated"
   ],
   "permissions_sensibles(text)": [],
+  "peut_vider_fichier(text,text)": [
+   "authenticated"
+  ],
   "plus_grand_numero_ref(uuid,integer)": [],
   "preparer_releve_fiduciaire(uuid,text,date)": [
    "authenticated"
@@ -582,6 +663,9 @@
   ],
   "purger_champ(uuid)": [
    "authenticated"
+  ],
+  "purger_conservation()": [
+   "service_role"
   ],
   "purger_demandes_essai()": [
    "service_role"
@@ -643,7 +727,11 @@
   "reessayer_agent_reponse(uuid,uuid)": [
    "authenticated"
   ],
+  "references_orphelines()": [],
   "refuser_membre_partenaire()": [],
+  "registre_effacements()": [
+   "service_role"
+  ],
   "regler_contexte_client(uuid,text,text,text,text)": [
    "authenticated"
   ],
@@ -658,6 +746,9 @@
   ],
   "regler_quota_organisation(uuid,jsonb)": [
    "authenticated"
+  ],
+  "rejouer_effacements(jsonb,boolean,text)": [
+   "service_role"
   ],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
@@ -709,6 +800,7 @@
   "terminer_import(uuid)": [
    "authenticated"
   ],
+  "travail_depuis(uuid,timestamp with time zone)": [],
   "valider_cartes_ameliorations_envoyees()": [],
   "verifier_acces_partenaire()": [],
   "verifier_droits_role()": [],

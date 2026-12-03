@@ -9,7 +9,7 @@ import { HEURES_LIEN } from "./compte-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
-import { tr } from "./i18n.mjs";
+import { tr, langueActive } from "./i18n.mjs";
 import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles } from "./fiduciaire-local.mjs";
 import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, noterTelechargementLocal } from "./releves-local.mjs";
 import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
@@ -22,6 +22,7 @@ import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { memoireLocale, souvenirDemande, souvenirsDemo } from "./memoire-local.mjs";
 import { salairesLocaux, salairesDemo } from "./salaires-local.mjs";
+import { effacementLocal } from "./effacement-local.mjs";
 import { memoireAllumee } from "./agent-memoire.mjs";
 import { whatsappDemo, conversationJade, numeroDemo } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
@@ -621,6 +622,8 @@ export function creer() {
   const memoire = () => memoireLocale({ data, permsDe: (e) => permissionsDans(contexte(), e), userId: () => utilisateur.user_id, uid });
   // Salaires (migrations 211 et 212) : mêmes règles que la base (salaires-local.mjs).
   const salaires = () => salairesLocaux({ data, permsDe: (e) => permissionsDans(contexte(), e), reglagesDe: (e) => data.reglages[e], organisationDe: (e) => (data.entites.find((x) => x.id === e) || {}).organisation_id || null, userId: () => utilisateur.user_id, uid, aujourdhui: () => aujourdhui() });
+  // Effacement, conservation et départ (migrations 248 et 249) : mêmes refus que la base (effacement-local.mjs).
+  const effacement = () => effacementLocal({ data, utilisateur: () => utilisateur, organisation: () => monOrg(), editrice: AGENCE ? null : ORG_DEMO, resumeDe, aujourdhui, uid, langue: langueActive });
   // Une conversation de l'Assistant lisible, comme la base (migration 133, agent_ma_conversation) : la mienne, ou celle de l'équipe pour
   // l'administration de son entreprise, toujours dans une entreprise où j'écris des dossiers.
   const priseRecente = (c) => !!c.prise_le && Date.now() - Date.parse(c.prise_le) < 2 * 60 * 1000;
@@ -955,6 +958,11 @@ export function creer() {
     // Factures pour la fiduciaire (migration 28) : mêmes règles que les fonctions de la base, sur les données du navigateur.
     async fiduciaireListe() {
       return structuredClone(facturesVisibles(data, { droit, voit }));
+    },
+    async delaisCorbeille() { const c = effacement().conservation; const r = (() => { try { return c(); } catch { return null; } })(), j = (f) => (r && r.active ? Math.min(90, r.familles.find((x) => x.famille === f).jours) : 90); return { dossiers: j("corbeille"), documents: j("documents_historique") }; },
+    async dossierSuppression(dossierId) {
+      const rs = new Set(data.reservations.filter((r) => r.dossier_id === dossierId).map((r) => r.id));
+      return { jours: (await this.delaisCorbeille()).dossiers, factures: data.fiduciaire_factures.filter((f) => rs.has(f.reservation_id)).map((f) => f.numero).sort(), releves: [...new Set(data.fiduciaire_releves.filter((x) => (x.envoye_le || x.telecharge_le) && ((x.contenu || {}).lignes || []).some((l) => rs.has(l.reservation_id))).map((x) => String(x.mois).slice(0, 7)))].sort() };
     },
     async fiduciaireMigration36() {
       return true;
@@ -2453,7 +2461,7 @@ export function creer() {
     },
     async restaurerDocument(documentId) {
       const x = data.corbeille_documents.find((c) => c.ligne.id === documentId);
-      if (!x) throw new Error(tr("Document introuvable dans la corbeille (plus de 90 jours, ou déjà restauré)."));
+      if (!x) throw new Error(tr("Document introuvable dans la corbeille (délai passé, ou déjà restauré)."));
       if (!data.dossiers.some((d) => d.id === x.ligne.dossier_id)) throw new Error(tr("Le dossier de ce document a été supprimé : restaurez d'abord le dossier."));
       data.documents.push(structuredClone(x.ligne));
       data.corbeille_documents = data.corbeille_documents.filter((c) => c !== x);
@@ -2885,6 +2893,20 @@ export function creer() {
       if (!utilisateur.plateforme) return [];
       return structuredClone((data.quotas_journal || []).slice(0, limite));
     },
+    // ---- Effacer une personne, conservation, départ (migrations 248 et 249, effacement-local.mjs) ----
+    async effacerPersonne(choix) { const r = effacement().effacer(choix); if (r.recu) sauve(); return r; },
+    async effacementsFaits() { return structuredClone(effacement().faits()); },
+    async viderFichiers() { return { effaces: 0, restent: 0 }; },
+    async conservationLire() { return effacement().conservation(); },
+    async conservationRegler(x) { const r = effacement().regler(x); sauve(); return r; },
+    async fermetureEtat() { return effacement().fermeture(); },
+    async demanderFermeture(nom) { const r = effacement().demander(nom); sauve(); return r; },
+    async annulerFermeture() { const r = effacement().annuler(); sauve(); return r; },
+    async exportTables() { return effacement().tables(); },
+    async exportPage(table, depuis, lignes) { return effacement().page(table, depuis, lignes); },
+    async exportFichier(seau, chemin) { const c = (data.fichiers || {})[chemin]; if (!c) throw new Error("fichier absent"); return (await fetch(c)).blob(); },
+    async noterExport(n) { const r = effacement().noterExport(n); sauve(); return r; },
+    async effacerOrganisation(x) { const r = effacement().effacerOrganisation(x); if (r.recu) sauve(); return r; },
   };
 
   // Le quota d'une organisation de démonstration et sa dépense du mois, comptée dans le fuseau de l'organisation.
