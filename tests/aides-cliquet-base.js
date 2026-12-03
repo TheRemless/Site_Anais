@@ -13,6 +13,7 @@ const FICHIERS = {
   secrets: "supabase/functions/secrets-classes.json",
   dispenses: "tests/ci-dispenses.json",
   migrations: "tests/migrations-appliquees.json",
+  deno: "tests/deno/plafonds.json",
 };
 
 // Plafonds : { G1: { fichier: { règle: n } }, …, marqueurs: { G1: … } }. Un contrôle absent de la base est un contrôle neuf : son relevé passe.
@@ -99,7 +100,19 @@ function haussesMigrations(base, tete, sortie) {
   for (const [nom, e] of Object.entries(base.empreintes || {})) if (tete.empreintes?.[nom] !== e) sortie.push(`${FICHIERS.migrations} : empreinte de ${nom} changée ou retirée (migration appliquée en production : créer une nouvelle migration)`);
 }
 
-const COMPARER = { plafonds: haussesPlafonds, etancheite: haussesEtancheite, secrets: haussesSecrets, dispenses: haussesDispenses, migrations: haussesMigrations };
+// Erreurs de types des fonctions edge (tests/deno/verifier.mjs), une par une : aucune ne s'ajoute à la liste, même quand une autre en sort.
+function haussesDeno(base, tete, sortie) {
+  for (const [fichier, erreurs] of Object.entries(tete.erreurs || {})) {
+    const reste = [...((base.erreurs || {})[fichier] || [])];
+    for (const e of erreurs) {
+      const i = reste.indexOf(e);
+      if (i < 0) sortie.push(`${FICHIERS.deno} : ${fichier}, erreur ajoutée « ${e.slice(0, 160)} »`);
+      else reste.splice(i, 1);
+    }
+  }
+}
+
+const COMPARER = { plafonds: haussesPlafonds, etancheite: haussesEtancheite, secrets: haussesSecrets, dispenses: haussesDispenses, migrations: haussesMigrations, deno: haussesDeno };
 // Un fichier absent de la base n'a rien à comparer (premier jour du contrôle).
 function hausses(base, tete) {
   const sortie = [];

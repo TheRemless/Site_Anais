@@ -24,7 +24,8 @@ export function permissionsDans(ctx, entiteId) {
 }
 
 // Ce qu'un rôle perd entre deux listes de droits, dans l'ordre de l'écran : la confirmation le nomme (audit n° 40).
-// « vouchers.seul » est un droit d'interface : le perdre fait passer la personne de l'écran simple en thaï à l'outil complet.
+// « vouchers.seul » est un droit d'interface : le perdre fait passer la personne de l'écran simple à l'outil complet
+// (sa langue suit son compte, lot L16).
 export const droitsRetires = (avant, apres) => PERMISSIONS.filter((p) => (avant || []).includes(p.code) && !(apres || []).includes(p.code));
 
 export function voitTout(ctx, entiteId) {

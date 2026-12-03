@@ -247,7 +247,7 @@ test("2 et 3. fenêtre dans l'autre entreprise : retour synchrone à la fermetur
   // Migration 133 : la carte se rend aussi à la fermeture (rendreSiRien), puis le retour, toujours dans le rappel de fermeture.
   assert.match(agent, /\}\), \{ ferme: \(\) => \(rendreSiRien\(c\)\(\), revenir\(\)\) \}\);/, "réservation et modification reviennent dans le rappel de fermeture");
   const envoi = source("views/voucher-envoi.mjs");
-  assert.ok(envoi.indexOf("if (avantNavigation) avantNavigation();") < envoi.indexOf("if (note) naviguer(location.hash);\n      },"), "le retour passe avant la navigation");
+  assert.ok(envoi.indexOf("if (avantNavigation) avantNavigation();") < envoi.indexOf("if (note || langueChangee) naviguer(location.hash);\n      },"), "le retour passe avant la navigation");
 });
 
 test("3. réservation d'un dossier Taxi : écrite avec entite_id = Taxi même si l'import du formulaire est lent", async () => {

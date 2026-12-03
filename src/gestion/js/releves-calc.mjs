@@ -24,7 +24,7 @@ export function moisVoisin(mois, pas) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-// Les versements d'un net payé en plusieurs fois (migration 198) ; sans eux, le net payé et sa date.
+// Les versements d'un net payé en plusieurs fois (migration 236) ; sans eux, le net payé et sa date.
 export function versementsDe(l) {
   const v = Array.isArray(l.versements) ? l.versements.filter((x) => x && nombre(x.montant)) : [];
   if (v.length > 1) return v.map((x) => ({ date: x.date || null, montant: Number(x.montant) }));

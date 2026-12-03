@@ -1,16 +1,18 @@
 // Demande d'un client reçue par WhatsApp : lecture du message que rédigent les formulaires des sites Secret et Taxi, propositions de prix
 // d'après la base partenaires, et réponse prête à envoyer. Logique pure, testée avec node --test.
 // Rien n'est inventé : un prix vient d'une ligne de la base, et sans correspondance on propose seulement de chercher à la main.
-import { sansAccents, trajetDisponible, libelleUnite, libelleClient, personnesSupplementaires, prefixeProgramme, proposable, quantiteParDefaut, nettoyerTelephone } from "./partenaires-calc.mjs";
+import { sansAccents, trajetDisponible, libelleUnite, libelleClient, personnesSupplementaires, prefixeProgramme, proposable, nettoyerTelephone } from "./partenaires-calc.mjs";
 import { dateTexte, personnesTexte, notePasseport } from "./operations-calc.mjs";
 import { nombreTexte } from "./calc.mjs";
-import { LIGNE_SITE, dureeSite, lireRetourDepartLibre, phraseProgramme, reglerIleBase } from "./trajet-calc.mjs";
+import { LIGNE_SITE, dureeSite, lireRetourDepartLibre, phraseProgramme } from "./trajet-calc.mjs";
 import { PRODUITS_SITE } from "./site-produits.mjs";
 import { PRODUITS_CARNET, EXTRAS_DU_SITE, guideDeSortie, extrasDuGuide } from "./carnet-produits.mjs";
 import { carnetDuMessage, refDeLaPage } from "./carnet-colle.mjs";
 import { estCarnet } from "./demandes-site-calc.mjs";
 import { lireInvites, ajusterAgesCarnet, baremeEnfant, resoudreSortie, sortieParId, cleTexte, extrasEnElements, estLExtra, LIGNE_ENFANT } from "./carnet-ages.mjs";
 import { sansLien } from "./agent-calc.mjs";
+import { sansAcc, SYNONYMES, mots, MAISON, nomCourt, reglerLieuBase, prixEnfantDe, prestationEnfant } from "./demande-base.mjs";
+export { reglerLieuBase, indexClientsParTelephone, clientParTelephone, fichesParNumero, clientsProches, prixEnfantDe, prestationEnfant, prestationEnfantSeparee, venteDuTarif, separerNom } from "./demande-base.mjs";
 
 const MOIS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const iso = (a, m, j) => `${a}-${String(m).padStart(2, "0")}-${String(j).padStart(2, "0")}`;
@@ -242,7 +244,7 @@ export function lireDemande(texte, aujourdhui) {
 const MOIS_TXT = "janvier|january|jan|fevrier|february|feb|fev|mars|march|mar|avril|april|apr|avr|mai|may|juin|june|jun|juillet|july|jul|juil|aout|august|aug|septembre|september|sept|sep|octobre|october|oct|novembre|november|nov|decembre|december|dec";
 const NUM_MOIS = { jan: 1, fev: 2, feb: 2, mar: 3, avr: 4, apr: 4, mai: 5, may: 5, jui: 6, aou: 8, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const numeroMois = (t) => (t === "juin" || t === "june" || t === "jun" ? 6 : t === "juillet" || t === "july" || t === "jul" || t === "juil" ? 7 : NUM_MOIS[t.slice(0, 3)]);
-const sansAcc = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
 const TELEPHONE = /(?:\+|00)?\d[\d\s().-]{7,}\d/g;
 
 const dateValide = (annee, mois, jour) => {
@@ -672,15 +674,6 @@ export function lireTrajetsLibres(texte) {
   return un.pickup || un.dropoff ? [un] : [];
 }
 
-// Le lieu de base de l'entreprise (réglage assistant_voix.lieu, lot L7, GE-1) est le point de départ implicite d'un transfert (« un taxi vers
-// l'aéroport ») : ses mots ne sont pas exigés dans la phrase. Posé par etat.mjs à chaque changement d'entreprise (reglerLieuBase) ; sans
-// lieu réglé, aucun bout n'est sous-entendu. « Koh » et « Ko » s'écrivent l'un pour l'autre.
-let MAISON = new Set();
-export function reglerLieuBase(lieu) {
-  const m = mots(String(lieu || "").replace(/\s*\([^)]*\)\s*$/, ""));
-  MAISON = new Set(m.some((w) => w === "koh" || w === "ko") ? [...m, "koh", "ko"] : m);
-  reglerIleBase(lieu);
-}
 const motDeBase = (w) => MAISON.has(w);
 const estMaison = (lieu) => mots(lieu).length > 0 && mots(lieu).every((w) => MAISON.has(w));
 const recouvrementSansMaison = (lib, texte) => {
@@ -1015,53 +1008,7 @@ export function varsReponse({ d, services, devise = "", langue = "en", entrepris
 // Les offres d'une lecture, quelle que soit son origine : formulaire du site ou message libre.
 export const offresPour = (d, texte, contexte) => (d.libre ? proposerOffresLibres(d, texte, contexte) : proposerOffres(d, contexte));
 
-// Clients déjà connus qui ressemblent à celui du message : même téléphone d'abord, puis même nom. Évite les doublons.
-const cleTelephone = (t) => {
-  const n = String(t || "").replace(/\D/g, "");
-  return n.length >= 8 ? n.slice(-9) : "";
-};
-const cleNom = (c) => sansAcc(`${c.prenom || ""} ${c.nom || ""}`).split(/\s+/).filter(Boolean).sort().join(" ");
-// Les clients indexés par numéro (une seule fois pour une liste de demandes) : la clé est celle de clientsProches (les 9 derniers chiffres). Un numéro partagé
-// par deux fiches garde la première.
-export function indexClientsParTelephone(clients) {
-  const index = new Map();
-  for (const c of clients) {
-    const cle = cleTelephone(c.telephone);
-    if (cle && !index.has(cle)) index.set(cle, c);
-  }
-  return index;
-}
-export const clientParTelephone = (index, telephone) => index.get(cleTelephone(telephone)) || null;
-// La recherche d'une fiche par numéro, dont l'index n'est construit qu'au premier appel (`clients` : une fonction qui rend les fiches) : une liste sans demande du
-// carnet n'index rien, une liste avec plusieurs ne l'index qu'une fois.
-export function fichesParNumero(clients) {
-  let index = null;
-  return (telephone) => {
-    if (!index) index = indexClientsParTelephone(clients());
-    return clientParTelephone(index, telephone);
-  };
-}
-export function clientsProches(d, clients) {
-  const tel = cleTelephone(d.telephone);
-  const nom = cleNom({ prenom: "", nom: d.nom || "" });
-  const trouves = [];
-  for (const c of clients) {
-    if (tel && cleTelephone(c.telephone) === tel) trouves.push({ client: c, raison: "telephone", rang: 0 });
-    else if (nom && cleNom(c) === nom) trouves.push({ client: c, raison: "nom", rang: 1 });
-  }
-  return trouves.sort((a, b) => a.rang - b.rang).map(({ client, raison }) => ({ client, raison }));
-}
-
 // ---- Propositions de prix --------------------------------------------------------------------------------------------
-const MOTS_VIDES = new Set(["the", "a", "an", "and", "to", "from", "of", "with", "in", "at", "by", "for", "on", "per", "or", "into", "par", "pour", "sur", "aeroport", "aeroports", "de", "du", "la", "le", "les", "et", "en", "tour", "trip", "airport", "pier"]);
-// Passage de l'anglais du formulaire au français de la base, pour les mots qui reviennent le plus.
-const SYNONYMES = { islands: "iles", island: "ile", boat: "bateau", sunset: "coucher", mangroves: "mangrove", diving: "plongee", scuba: "plongee", cooking: "cuisine", elephant: "elephant", rental: "location", scooter: "scooter" };
-const mots = (texte) =>
-  sansAccents(texte)
-    .replace(/[^a-z0-9]+/g, " ")
-    .split(" ")
-    .filter((m) => m && !MOTS_VIDES.has(m))
-    .map((m) => SYNONYMES[m] || m);
 const recouvrement = (cherche, texte) => {
   const a = mots(cherche);
   if (!a.length) return 0;
@@ -1093,54 +1040,6 @@ export function prixTrajet(t, { adultes, enfants }) {
 // Le groupe d'une prestation dit si l'excursion est en groupe (join) ou privée, en français (anciennes données) comme en anglais. `groupe` est sans accents, en minuscules.
 export const groupeJoin = (groupe) => /join|collectif|partag|shared/.test(groupe);
 export const groupePrive = (groupe) => /priv/.test(groupe);
-
-// Tarif enfant d'une excursion (décision de Jérémy du 17.11.2026) :
-// 1. le champ « Prix enfant » de la prestation (`details.enfant`), qui donne un tarif enfant « virtuel » : même prestation (même id, donc même réservation
-//    et même net, dont le net enfant est lu par `netDeLigne`), unité « par enfant », marqué `enfant_de` ;
-// 2. sinon, comme avant, la prestation « enfant » séparée du même partenaire et du même groupe, au même nom avant la virgule (les anciennes continuent de marcher).
-// Un frais réglé sur place n'a pas de ligne enfant à part : sa note dit déjà le prix enfant.
-const nomCourt = (l) => sansAccents(l).split(",")[0].trim();
-export const prixEnfantDe = (p) => {
-  const v = p && p.details ? p.details.enfant : null;
-  return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
-};
-export function prestationEnfant(p, prestations = []) {
-  if (!["pp", "ad"].includes(p.unite)) return null;
-  const prix = prixEnfantDe(p);
-  if (prix !== null && !p.sur_place) return { ...p, unite: "ch", prix_vente: prix, enfant_de: p.id };
-  return prestationEnfantSeparee(p, prestations);
-}
-export function prestationEnfantSeparee(p, prestations = []) {
-  if (!["pp", "ad"].includes(p.unite)) return null;
-  return prestations.find((q) => q.id !== p.id && q.actif !== false && q.unite === "ch" && q.partenaire_id === p.partenaire_id && q.famille === p.famille && (q.groupe || "") === (p.groupe || "") && nomCourt(q.libelle) === nomCourt(p.libelle)) || null;
-}
-
-// Prix vendu d'un service d'après son tarif du catalogue et ses personnes (revue de la PR 217) : sert au « Vendu au client » figé de Mook, qui
-// ne peut pas le corriger à la main. Prestation : par jour × jours, par personne ou par adulte avec le prix enfant quand il existe (prix enfant
-// de la prestation ou prestation enfant séparée), sinon la quantité du formulaire (quantiteParDefaut). Trajet : adultes au prix adulte, enfants
-// au prix enfant, ou au prix adulte quand le trajet n'en a pas. null quand le tarif n'a pas de prix.
-export function venteDuTarif({ prestation = null, trajet = null, adultes = 0, enfants = 0, jours = null, prestations = [] } = {}) {
-  const a = Math.max(0, Number(adultes) || 0);
-  const e = Math.max(0, Number(enfants) || 0);
-  const prix = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-  const arr = (x) => Math.round(x * 100) / 100;
-  if (trajet) {
-    const pa = prix(trajet.prix_adulte);
-    if (pa === null) return null;
-    const pe = prix(trajet.prix_enfant);
-    return arr(a * pa + e * (pe ?? pa));
-  }
-  if (!prestation) return null;
-  const pv = prix(prestation.prix_vente);
-  if (pv === null) return null;
-  if (prestation.unite === "day") return arr(pv * Math.max(1, Number(jours) || 1));
-  if (["pp", "ad"].includes(prestation.unite) && e > 0) {
-    const enf = prestationEnfant(prestation, prestations);
-    const pe = enf ? prix(enf.prix_vente) : null;
-    if (pe !== null) return arr(a * pv + e * pe);
-  }
-  return arr(pv * quantiteParDefaut(prestation.unite, { adultes: a, enfants: e }));
-}
 
 // Prix d'une prestation avec ses enfants : adultes au tarif adulte, enfants au tarif enfant s'il existe. Sans tarif enfant, les enfants
 // sont comptés au tarif adulte (par personne) et l'avertissement le dit.
@@ -1569,8 +1468,3 @@ export function notesDemande(d, { surLeVoucher = false } = {}) {
     .join(". ");
 }
 
-// Prénom et nom d'un nom saisi sur le site (« Anna Keller ») : le premier mot est le prénom, le reste le nom.
-export function separerNom(nom) {
-  const m = (nom || "").trim().split(/\s+/).filter(Boolean);
-  return m.length <= 1 ? { prenom: "", nom: m[0] || "" } : { prenom: m[0], nom: m.slice(1).join(" ") };
-}

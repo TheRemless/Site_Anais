@@ -6,6 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-comptes.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
@@ -16,7 +17,7 @@ let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const harnais = fs.readFileSync(W + "verif-whatsapp-droits.mjs", "utf8").match(/const harnais = `([\s\S]*?)`;/)[1];
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 async function base(sauf = []) {
   const db = new PGlite();
   await db.exec(harnais);
@@ -229,7 +230,7 @@ async function photo(x) {
   const sortie = {};
   for (const id of us) {
     await x.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${id}', false);`);
-    sortie[id.slice(0, 0) + us.indexOf(id)] = (await q(`select whatsapp_lit(null, $1) l, whatsapp_ecrit(null, $1) e, whatsapp_regle(null, $1) g, whatsapp_admin($2) a, whatsapp_admin($3) t, whatsapp_admin($4) z`, [Z, ent.secret, ent.taxi, ent.ztp]))[0];
+    sortie[String(us.indexOf(id))] = (await q(`select whatsapp_lit(null, $1) l, whatsapp_ecrit(null, $1) e, whatsapp_regle(null, $1) g, whatsapp_admin($2) a, whatsapp_admin($3) t, whatsapp_admin($4) z`, [Z, ent.secret, ent.taxi, ent.ztp]))[0];
     await x.exec("reset role");
   }
   sortie.pour = (await q("select whatsapp_lit_pour(user_id, $1) v from profils where organisation_id = $1 order by email", [Z])).map((r) => r.v);
@@ -317,6 +318,7 @@ r = await essaie("authenticated", u.editeur, "select whatsapp_regler_compte($1, 
 ok(!r.ok, "R400-03 : une entreprise d'un autre compte (ou d'une autre organisation) est refusée, jamais avalée");
 
 // ---- 7. Retours rejoués deux fois -------------------------------------------------------------------------------------------------
+horsEtatFinal("retours 234 puis 233 rejoués deux fois, et garde de la 234", 2);
 for (const f of ["retour-234-whatsapp-sans-slug.sql", "retour-234-whatsapp-sans-slug.sql", "retour-233-whatsapp-comptes.sql", "retour-233-whatsapp-comptes.sql"]) await db.exec(lire(f));
 ok((await un("select to_regclass('whatsapp_comptes') c, to_regprocedure('entites_whatsapp(uuid)') f")).c === null, "retours 234 puis 233, chacun deux fois : tables et fonctions retirées");
 await db.exec(lire("migration-233-whatsapp-comptes.sql"));

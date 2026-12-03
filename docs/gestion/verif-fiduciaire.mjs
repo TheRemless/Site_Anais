@@ -4,6 +4,7 @@
 //   cp <repo>/docs/gestion/verif-fiduciaire.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { cibleAgence, aEmettre, libelleFacture, formaterNumero, parDestinataire, partRemise } = await import(SRC + "fiduciaire-calc.mjs");
@@ -22,13 +23,14 @@ grant usage on schema public, auth to authenticated, anon;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
-// Une base neuve avec les migrations 18 à `jusqua` (toutes par défaut).
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-async function nouvelleBase(jusqua = Infinity) {
+// Une base neuve avec les migrations du chargeur partagé (toutes par défaut, ou celles d'une liste : la base « ancienne » plus bas).
+const migrations = migrationsDuDepot();
+const M36 = migrations.find((n) => n.startsWith("migration-36-"));
+async function nouvelleBase(liste = migrations) {
   const base = new PGlite();
   await base.exec(harnais);
   await base.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-  for (const f of migrations.filter((n) => parseInt(n.split("-")[1]) <= jusqua)) await base.exec(fs.readFileSync(W + f, "utf8"));
+  for (const f of liste) await base.exec(fs.readFileSync(W + f, "utf8"));
   return base;
 }
 const db = await nouvelleBase();
@@ -36,7 +38,7 @@ const db = await nouvelleBase();
 
 const essaie = async (userId, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role;"); }
 };
@@ -44,9 +46,11 @@ const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ent = {};
 for (const s of ["ztp", "secret", "taxi"]) ent[s] = (await un("select id from entites where slug = $1", [s])).id;
 
-// Réglages de Secret : de faux coordonnées bancaires, jamais les vraies.
-await db.exec(`update reglages set valeur = valeur || '{"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour","sous_titre":"by Zwald Travel Planner Co., Ltd.","adresse":"292 Moo 2, 81150, Koh Lanta, Krabi","telephone":"+66 00 000 0000","licence":"34/04000"},"paiement":{"texte":"**Account Name:** Zwald Travel Planner Co., Ltd.\\n**Account Number:** 000-0-00000-0"}}'::jsonb where entite_id = '${ent.secret}'`);
-await db.exec(`update reglages set valeur = valeur || '{"devise":"THB","fonctionnement":"taxi","emetteur":{"nom":"VIP Taxi Lanta","adresse":"Koh Lanta"}}'::jsonb where entite_id = '${ent.taxi}'`);
+// Réglages de Secret : de faux coordonnées bancaires, jamais les vraies. Le bloc « fiduciaire » est celui que la reprise de la migration 191
+// a écrit en production (disponible si excursions ou taxi, actif si excursions) : ici les réglages arrivent après les migrations, la reprise
+// a donc vu des entreprises sans mode et les a laissées indisponibles.
+await db.exec(`update reglages set valeur = valeur || '{"fiduciaire":{"disponible":true,"actif":true},"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour","sous_titre":"by Zwald Travel Planner Co., Ltd.","adresse":"292 Moo 2, 81150, Koh Lanta, Krabi","telephone":"+66 00 000 0000","licence":"34/04000"},"paiement":{"texte":"**Account Name:** Zwald Travel Planner Co., Ltd.\\n**Account Number:** 000-0-00000-0"}}'::jsonb where entite_id = '${ent.secret}'`);
+await db.exec(`update reglages set valeur = valeur || '{"fiduciaire":{"disponible":true,"actif":false},"devise":"THB","fonctionnement":"taxi","emetteur":{"nom":"VIP Taxi Lanta","adresse":"Koh Lanta"}}'::jsonb where entite_id = '${ent.taxi}'`);
 
 // Personnes : Mook (prépare, ne voit pas les nets), Anaïs (gère, voit les nets), un lecteur sans droit, une personne limitée à Taxi.
 const U = {};
@@ -317,7 +321,7 @@ ok((await essaie(U.anais, `select annuler_facture_fiduciaire('${R.reprise}')`)).
 
 // Service supprimé alors qu'il était facturé.
 R.supprime = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Service supprimé", { surPlace: true, comPrevue: 80, comRecue: 80, comLe: await J(-2) });
-await essaie(U.mook, `select emettre_facture_fiduciaire('${R.supprime}')`);
+exige(await essaie(U.mook, `select emettre_facture_fiduciaire('${R.supprime}')`), "ligne 324 : U.mook, `select emettre_facture_fiduciaire('${R.supprime}')`");
 await db.exec(`delete from reservations where id = '${R.supprime}'`);
 const orphelin = (await essaie(U.anais, "select * from fiduciaire_a_preparer()")).rows.find((x) => x.reservation_id === R.supprime);
 ok(orphelin && orphelin.a_revoir && orphelin.manque.includes("service_supprime") && Number(orphelin.deja_facture) === 80, "un service supprimé encore facturé est listé pour les responsables");
@@ -386,7 +390,8 @@ ok(Object.prototype.hasOwnProperty.call(fSq.emetteur.paiement, "texte"), "le tex
 
 console.log("Migration 36 sur une base qui a déjà des factures (comme la production)");
 {
-  const ancienne = await nouvelleBase(35);
+  // La base d'avant la 36 (comme la production le 16.11.2026), puis la 36, puis toutes les suivantes du dépôt.
+  const ancienne = await nouvelleBase(autour(migrations, M36).avant);
   const q1 = async (sql, p = []) => (await ancienne.query(sql, p)).rows[0];
   const sec = (await q1("select id from entites where slug = 'secret'")).id;
   await ancienne.exec(`update reglages set valeur = valeur || '{"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour"},"paiement":{"texte":"x"}}'::jsonb where entite_id = '${sec}'`);
@@ -400,7 +405,7 @@ console.log("Migration 36 sur une base qui a déjà des factures (comme la produ
   await ancienne.exec(`insert into profils (user_id, email, nom, super_admin, actif) values ('${root}', 'root@test', 'Root', true, true) on conflict (user_id) do update set super_admin = true, actif = true`);
   const commeRoot = async (sql) => { await ancienne.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${root}', false);`); try { return (await ancienne.query(sql)).rows[0]; } finally { await ancienne.exec("reset role;"); } };
   const f0 = (await commeRoot(`select emettre_facture_fiduciaire('${r0}') id`)).id;
-  await ancienne.exec(fs.readFileSync(W + migrations.find((n) => n.startsWith("migration-36-")), "utf8"));
+  await ancienne.exec(fs.readFileSync(W + M36, "utf8"));
   const apres = await q1("select destinataire_id, numero, emetteur from fiduciaire_factures where id = $1", [f0]);
   ok(apres.destinataire_id === p0 && apres.numero === "COM-2026-001", "la facture existante reçoit son destinataire, sans changer de numéro");
   ok((await q1("select prefixe from fiduciaire_compteurs where type = 'facture'")).prefixe === "COM", "le compteur existant devient la série COM");
@@ -408,6 +413,12 @@ console.log("Migration 36 sur une base qui a déjà des factures (comme la produ
   const f1b = (await commeRoot(`select emettre_facture_fiduciaire('${r0}') id`)).id;
   const comp = await q1("select numero, montant from fiduciaire_factures where id = $1", [f1b]);
   ok(comp.numero === "COM-2026-002" && Number(comp.montant) === 50, "la série continue (COM-2026-002) et le complément tient compte de l'ancienne facture");
+  const suite = autour(migrations, M36).apres;
+  // Les migrations se jouent comme dans l'éditeur SQL, sans personne connectée (commeRoot a laissé son identifiant dans la session).
+  await ancienne.exec("select set_config('request.jwt.claim.sub', '', false)");
+  for (const f of suite) await ancienne.exec(fs.readFileSync(W + f, "utf8"));
+  const numeros = (await ancienne.query("select numero from fiduciaire_factures order by numero")).rows.map((r) => r.numero).join(",");
+  ok(numeros === "COM-2026-001,COM-2026-002", `puis les ${suite.length} migrations suivantes, jusqu'à ${suite.at(-1)} : les deux factures gardent leur numéro (${numeros})`);
 }
 
 console.log(echecs ? `${echecs} échec(s)` : "tout est ok");

@@ -25,9 +25,12 @@ test("3 : le lien wa.me reprend le texte corrigé ; le texte refusé ne part jam
   assert.equal(lienDuTexte({ texte: "Hello Ana, Sea Fictif picks you up.", telephone: tel, refuse, noms: ["Sea Fictif"] }), null, "nom de partenaire : lien éteint");
   assert.equal(lienDuTexte({ texte: "", telephone: tel, refuse }), null);
   const vue = lire("src/gestion/js/views/point-soir.mjs");
-  assert.match(vue, /if \(code === "fenetre_fermee"\) return remplirGestes\(zone, \{ r, texte: envoye, conversation: null, [^\n]*fen: null, refuse \}\);/);
-  assert.match(vue, /lienCourant = lienDuTexte\(\{ texte: edition \? edition\.value\.trim\(\) : texte, telephone, refuse, noms: noms\(\) \}\);/);
-  assert.match(vue, /if \(!lienCourant\) return void e\.preventDefault\(\);/);
+  // V12 : un texte refusé par le serveur reste « pas parti » (jamais envoyé par le lien wa.me, qui ne passe par aucun contrôle) ; seule la file guidée
+  // reçoit ce que la fenêtre de 24 h refuse, et un texte refusé est modifiable ici avant un nouvel essai avec la même clé d'envoi.
+  assert.match(vue, /else if \(res\.fenetre\) etatDe\.set\(x\.envoi\.cle, \{ etat: "guide" \}\);/);
+  assert.match(vue, /editable: code === "contenu_interne" \|\| code === "montant_a_confirmer"/);
+  assert.match(vue, /const echecs = choisis\.filter\(\(x\) => etatDe\.get\(x\.envoi\.cle\)\.etat === "echec"\);/);
+  assert.doesNotMatch(vue, /lienWhatsApp\([^)]*refuse/);
 });
 
 test("4 : « Créer le dossier » masqué pour un Contact personnel (carte Prêt et actions du dossier)", () => {

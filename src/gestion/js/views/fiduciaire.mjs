@@ -17,7 +17,7 @@ import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
 import { relevesAllumes } from "../releves-calc.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
-import { tr, pluriel } from "../i18n.mjs";
+import { tr, pluriel, enThai } from "../i18n.mjs";
 
 // Libellés des champs du bloc de réglages (fonctions : la langue de l'interface peut changer après le chargement du module).
 const LIBELLES_REGLAGES = {
@@ -34,12 +34,14 @@ const LIBELLES_REGLAGES = {
 const jjmmaaaa = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
 
 export async function vueFiduciaire() {
+  // L'écran simple (sans le droit « gérer ») suit les droits ; sa langue suit le compte (lot L16) : thaï pour une personne en « th »,
+  // texte de l'interface sinon (le texte français passe déjà par tr). L'écran complet n'a pas de textes thaïs : anglais en « th ».
   const simple = !peut("fiduciaire.gerer");
-  // Texte thaï en écran simple, texte de l'interface sinon (le texte français passe déjà par tr).
-  const t = (cle, traduit, vars) => (simple ? remplir(TH[cle].th, vars) : traduit);
+  const thai = simple && enThai();
+  const t = (cle, traduit, vars) => (thai ? remplir(TH[cle].th, vars) : traduit);
   const date = (iso) => (simple ? jjmmaaaa(iso) : formatDate(iso));
   const titre = t("titre", tr("Factures pour la fiduciaire"));
-  const racine = h("div", { "data-titre": titre, "data-large": true, class: "fiduciaire", lang: simple ? "th" : undefined });
+  const racine = h("div", { "data-titre": titre, "data-large": true, class: "fiduciaire", lang: thai ? "th" : undefined });
   const etatEcran = { filtres: { mois: "", envoyee: simple ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: 12, nbEmises: 30, reglagesOuverts: false, m36: null, progres: "" };
 
   async function charger() {
@@ -71,9 +73,9 @@ export async function vueFiduciaire() {
     } catch (err) {
       rechargement = err;
     }
-    if (erreur) toast(simple ? remplir(TH.echec.th, { erreur: erreur.message }) : erreur.message, true);
+    if (erreur) toast(thai ? remplir(TH.echec.th, { erreur: erreur.message }) : erreur.message, true);
     else if (succes) toast(succes(retour));
-    if (rechargement) toast(simple ? remplir(TH.echec.th, { erreur: rechargement.message }) : tr("L'action est faite, mais la liste n'a pas pu être rechargée : {erreur}", { erreur: rechargement.message }), true);
+    if (rechargement) toast(thai ? remplir(TH.echec.th, { erreur: rechargement.message }) : tr("L'action est faite, mais la liste n'a pas pu être rechargée : {erreur}", { erreur: rechargement.message }), true);
     etatEcran.occupe = false;
     rendre();
   }
@@ -306,7 +308,7 @@ export async function vueFiduciaire() {
     const actif = reglagesFid(reglages()).actif;
     // replaceChildren écrirait « null » : les blocs absents sont retirés.
     racine.replaceChildren(...[
-      h("div", { class: "entete" }, h("div", null, h("h1", null, titre), h("p", { class: "sous" }, simple ? TH.intro.th : tr("Une facture par service, adressée à l'entreprise prestataire, pour la seule part qui revient à l'agence : la commission reçue, ou la marge quand le client a payé chez nous. Jamais ce que le client a payé en tout.")))),
+      h("div", { class: "entete" }, h("div", null, h("h1", null, titre), h("p", { class: "sous" }, thai ? TH.intro.th : tr("Une facture par service, adressée à l'entreprise prestataire, pour la seule part qui revient à l'agence : la commission reçue, ou la marge quand le client a payé chez nous. Jamais ce que le client a payé en tout.")))),
       simple ? null : ongletsFiduciaire("factures"),
       actif ? null : h("p", { class: "avertissement fid-inactif" }, t("inactif", tr("{entreprise} n'émet pas de factures pour la fiduciaire. Ce qui a déjà été facturé reste ici et se corrige par un avoir.", { entreprise: (entiteActive() || {}).nom || "" }))),
       // Entreprise inactive sans rien à corriger : pas de bloc « À préparer », dont le texte d'aide laisserait croire que des factures viendront.
@@ -333,9 +335,9 @@ export async function vueFiduciaire() {
               plus(visibles.length, etatEcran.nbEmises, () => { etatEcran.nbEmises += 60; rendre(); }),
               !etatEcran.choisies.size ? null : barreAction(
                 h("button", { class: "principal", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: () => telecharger() }, t("telecharger", tr("Télécharger la sélection (PDF)"))),
-                // Écran thaï : pas encore de libellé relu, le bouton reste à l'écran complet.
+                // En thaï : pas encore de libellé relu, le bouton n'est pas montré.
                 // L'avancement s'écrit dans le bouton : la barre reste à l'écran, quelle que soit la longueur de la liste.
-                simple ? null : h("button", { class: "secondaire fid-progres", type: "button", "aria-live": "polite", disabled: etatEcran.occupe, onclick: unParFacture }, etatEcran.progres || tr("Un PDF par facture")),
+                thai ? null : h("button", { class: "secondaire fid-progres", type: "button", "aria-live": "polite", disabled: etatEcran.occupe, onclick: unParFacture }, etatEcran.progres || tr("Un PDF par facture")),
                 partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: () => telecharger({ partage: true }) }, t("partager", tr("Partager le PDF"))) : null,
                 h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: marquerEnvoyees }, t("marquer", tr("Marquer envoyée à la fiduciaire")))
               ),

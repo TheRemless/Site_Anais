@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-encaisser-commissions.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -26,9 +27,9 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
-ok(migrations.at(-1) === "migration-57-encaisser-commissions.sql" || migrations.includes("migration-57-encaisser-commissions.sql"), "la migration 57 passe après les autres");
+ok(migrations.at(-1) === "migration-57-encaisser-commissions.sql" || migrations.includes("migration-57-encaisser-commissions.sql"), "la migration 57 passe avec les autres, dans l'ordre des numéros");
 await db.exec(lire("migration-57-encaisser-commissions.sql"));
 ok(true, "la migration 57 se rejoue sans erreur (idempotente)");
 
