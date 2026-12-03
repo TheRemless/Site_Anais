@@ -8,13 +8,16 @@ export const RELEVE_OCCUPE = N_("Quelqu'un modifie ce relevé au même instant :
 
 // Joue `geste`. Sur un conflit passager : relit (`relire` rend vrai si le relevé affiché est toujours celui en place), puis rejoue UNE fois.
 // Second conflit ou reprise sans effet (`vide`) : l'erreur dit de recommencer ; relevé parti entre-temps : de recharger. Toute autre erreur passe telle quelle.
-export async function avecReprise(geste, { relire = async () => true, vide = () => false } = {}) {
+// `rejouer: false` (rouvrir) : le geste vise un mouvement, pas ce que la personne a vu. Un collègue a pu le classer autrement pendant le conflit, le
+// rejeu déferait son travail (R465-E03). L'erreur porte `relu` : l'écran se relit et la personne refait le geste si elle le veut encore.
+export async function avecReprise(geste, { relire = async () => true, vide = () => false, rejouer = true } = {}) {
   try {
     return await geste();
   } catch (err) {
     if (!conflitPassager(err)) throw err;
   }
   const occupe = () => Object.assign(new Error(RELEVE_OCCUPE), { code: "40P01" });
+  if (!rejouer) throw Object.assign(occupe(), { relu: true });
   if (!(await relire())) throw new Error(RELEVE_PARTI);
   let r;
   try {

@@ -377,7 +377,7 @@ test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en
   assert.deepEqual([sortisParNet(null).size, sortisParNet(undefined).size, netAvecBanque(null, sortis)], [0, 0, null]);
   const supa = lire("src/gestion/js/store-supabase.mjs");
   // Fonction absente : aucune sortie. Lecture ratée : une erreur, exécutée dans gestion-payer-lecture-ratee.test.js (R465-D02).
-  assert.match(supa, /rpc\("banque_nets_sortis", \{ p_entite: entiteId \}\);\s+if \(error\) \{\s+if \(fonctionAbsente\(error\)\) return \[\];\s+throw /);
+  assert.match(supa, /rpc\("banque_nets_sortis", \{ p_entite: entiteId \}\);\s+if \(error\) \{\s+if \(fonctionInexistante\(error\)\) return \[\];\s+throw /);
   assert.match(lire("src/gestion/js/store-local.mjs"), /async banqueNetsSortis\(\) \{\s+return \[\];/);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.match(vue, /if \(!entite \|\| !voitAPayer\(\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");

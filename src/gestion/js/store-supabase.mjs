@@ -75,6 +75,8 @@ const CATALOGUE_AGE_MAX = 15 * 60 * 1000;
 export const COLONNES_ORGANISATION = "id, nom, fuseau, langue, statut, options, created_at";
 // Une fonction SQL pas encore créée (migration pas appliquée) : PostgREST rend PGRST202, Postgres 42883.
 export const fonctionAbsente = (error) => !!error && (error.code === "PGRST202" || error.code === "42883" || /does not exist|Could not find the function/i.test(error.message || ""));
+// Le code seul, sans lire le message : une table ou une colonne manquante dit aussi « does not exist » et reste une erreur (R465-E02).
+export const fonctionInexistante = (error) => !!error && ["PGRST202", "42883"].includes(error.code);
 export const colonneAbsente = (error, colonne) => !!error && (error.code === "42703" || error.code === "PGRST204" || new RegExp(`column [^ ]*${colonne}[^ ]* does not exist|Could not find the '${colonne}' column`, "i").test(error.message || ""));
 
 export function creer(config, { client, maintenant = () => Date.now() } = {}) {
@@ -1727,7 +1729,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async netsSortiesEnAttente(entiteId) {
       const { data, error } = await sb.rpc("nets_sorties_en_attente", { p_entite: entiteId });
       if (error) {
-        if (fonctionAbsente(error)) return null;
+        if (fonctionInexistante(error)) return null;
         throw Object.assign(new Error(error.message), { code: error.code || "" });
       }
       return data || [];
@@ -1738,7 +1740,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async banqueNetsSortis(entiteId) {
       const { data, error } = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });
       if (error) {
-        if (fonctionAbsente(error)) return [];
+        if (fonctionInexistante(error)) return [];
         throw Object.assign(new Error(error.message), { code: error.code || "" });
       }
       return data || [];

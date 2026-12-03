@@ -56,6 +56,16 @@ for (const [quoi, nom] of [["les nets", "netsReservations"], ["le total des sort
     await payer();
     assert.equal(fenetres(), 1);
   });
+test("la relecture réussit sans rendre la ligne du service : on ne sait pas, la fenêtre ne s'ouvre pas (R465-E01)", async () => {
+  const autre = etat.db.reservations.find((r) => r.id !== resa.id && nets().some((n) => n.reservation_id === r.id));
+  for (const rendu of [[], null, nets().filter((n) => n.reservation_id === autre.id)]) {
+    document.body.replaceChildren();
+    etat.store.netsReservations = async () => structuredClone(rendu);
+    await payer();
+    assert.equal(fenetres(), 0);
+    assert.match(textes(), /Impossible de vérifier si ce service est déjà payé/);
+  }
+});
 test("une sortie attend sur ce service depuis l'affichage : pas de fenêtre, l'écran se redessine", async () => {
   const ligne = ligneAPayer(resa, P.netAvecSortie(resa));
   etat.store.banqueNetsSortis = async () => [{ net_id: net().id, montant: 300, dernier: "2026-12-02" }];
@@ -70,13 +80,15 @@ test("une sortie attend sur ce service depuis l'affichage : pas de fenêtre, l'�
 const requete = { select: () => requete, eq: () => requete, order: () => requete, then: (f) => Promise.resolve({ data: [], error: null }).then(f) };
 const stockage = (error) => creer({ SUPABASE_URL: "https://essai.invalid", SUPABASE_ANON_KEY: "x" }, { client: { auth: { onAuthStateChange() {}, getSession: async () => ({ data: {} }) }, from: () => requete, rpc: async () => ({ data: null, error }) } });
 test("stockage : une lecture ratée des sorties est une erreur, une fonction absente est une liste vide", async () => {
-  for (const error of [{ message: "TypeError: Failed to fetch", code: "" }, { message: "canceling statement due to statement timeout", code: "57014" }, { message: "permission denied", code: "42501" }]) {
+  for (const error of [{ message: "TypeError: Failed to fetch", code: "" }, { message: "canceling statement due to statement timeout", code: "57014" }, { message: "permission denied", code: "42501" }, { message: 'relation "banque_rapprochements" does not exist', code: "42P01" }, { message: "column x.montant does not exist", code: "42703" }, { message: "JWT expired", code: "PGRST301" }, { message: "Could not query the database for the schema cache", code: "PGRST002" }]) {
     await assert.rejects(stockage(error).banqueNetsSortis("e"), { message: error.message });
     await assert.rejects(stockage(error).netsSortiesEnAttente("e"), { message: error.message });
   }
-  const absente = { message: "Could not find the function", code: "PGRST202" };
-  assert.deepEqual(await stockage(absente).banqueNetsSortis("e"), []);
-  assert.equal(await stockage(absente).netsSortiesEnAttente("e"), null);
+  for (const code of ["PGRST202", "42883"]) {
+    const absente = { message: "Could not find the function", code };
+    assert.deepEqual(await stockage(absente).banqueNetsSortis("e"), []);
+    assert.equal(await stockage(absente).netsSortiesEnAttente("e"), null);
+  }
 });
 test("stockage : un geste de la Banque garde le code de l'erreur, qui dit s'il peut se rejouer", async () => {
   await assert.rejects(stockage({ message: "deadlock detected", code: "40P01" }).banqueRpc("banque_valider", {}), { code: "40P01" });
@@ -99,6 +111,11 @@ test("second interblocage, reprise sans effet, relevé parti : un message clair,
   const parti = suite(interbloque(), 3);
   await assert.rejects(avecReprise(parti, { relire: async () => false }), { message: RELEVE_PARTI });
   assert.equal(parti.n, 1, "relevé remplacé : rien n'est rejoué");
+});
+test("« Rouvrir » ne se rejoue jamais : l'écran se relit et la personne refait le geste (R465-E03)", async () => {
+  const g = suite(interbloque(), 1);
+  await assert.rejects(avecReprise(g, { rejouer: false }), (e) => e.message === RELEVE_OCCUPE && e.relu === true);
+  assert.equal(g.n, 1);
 });
 test("toute autre erreur passe telle quelle, sans reprise", async () => {
   for (const err of [new Error("Failed to fetch"), Object.assign(new Error("Ce montant dépasse celui de la fiche"), { code: "22023" })]) {

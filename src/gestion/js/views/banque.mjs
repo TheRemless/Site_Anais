@@ -268,6 +268,7 @@ export async function vueBanque() {
   // Un geste sur le relevé affiché : interbloqué avec un autre, il se rejoue une fois tout seul, après relecture (R465-D01).
   const rpcReleve = (nom, args) =>
     avecReprise(() => etat.store.banqueRpc(nom, args), {
+      rejouer: nom !== "banque_rouvrir",
       vide: nom === "banque_valider" ? (n) => n === 0 : () => false,
       relire: async () => {
         const d = await etat.store.banqueMois(ecran.compteId, ecran.periode, []);
@@ -300,6 +301,8 @@ export async function vueBanque() {
       toast(tr(refusLisible(err.message || String(err))), true);
       // Ce que l'écran croyait des fiches était peut-être périmé (rapprochées ailleurs entre-temps) : relu à la prochaine lecture.
       if (!fait) autres = null;
+      // Rouvrir, interbloqué : rien n'est rejoué, l'écran montre ce que le mouvement est devenu (R465-E03).
+      if (err.relu) fait = await charger().then(() => true, () => false);
     } finally {
       ecran.occupe = false;
       // Un geste refusé n'a rien changé : l'écran n'est pas redessiné, la saisie en cours reste.
