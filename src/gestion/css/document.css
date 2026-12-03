@@ -182,6 +182,7 @@
 .rel-page .rel-emetteur strong { display: block; font-size: 14px; }
 .rel-page .rel-titre { text-align: right; }
 .rel-page .rel-periode { font-size: 14px; font-weight: 700; }
+.rel-page .rel-partielle { font-weight: 700; color: #6b4600; }
 .rel-page .rel-mention { color: #4d5b5b; }
 .rel-page .rel-partenaire { grid-column: 1 / -1; padding: 8px 12px; border-left: 4px solid #086b6b; background: #f5f8f8; }
 .rel-page .rel-partenaire span { font-size: 9px; color: #4d5b5b; }

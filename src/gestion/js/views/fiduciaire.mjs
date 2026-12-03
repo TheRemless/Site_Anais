@@ -33,6 +33,9 @@ const LIBELLES_REGLAGES = {
 
 const jjmmaaaa = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
 
+// Une archive de factures en cours vaut pour toute l'application : revenir sur l'écran n'en lance pas une seconde (R468-11).
+let archiveEnCours = null;
+
 export async function vueFiduciaire() {
   // L'écran simple (sans le droit « gérer ») suit les droits ; sa langue suit le compte (lot L16) : thaï pour une personne en « th »,
   // texte de l'interface sinon (le texte français passe déjà par tr). L'écran complet n'a pas de textes thaïs : anglais en « th ».
@@ -167,11 +170,19 @@ export async function vueFiduciaire() {
 
   const facturesChoisies = () => etatEcran.liste.filter((f) => etatEcran.choisies.has(f.id)).sort((a, b) => (a.numero < b.numero ? -1 : 1));
 
+  // Une facture cochée puis masquée par un filtre part quand même : l'écran le dit (R468-10).
+  const masquees = (visibles) => {
+    const n = etatEcran.choisies.size - visibles.filter((f) => etatEcran.choisies.has(f.id)).length;
+    return n && !thai ? h("span", { class: "avertissement", role: "status" }, pluriel(n, "dont {n} masquée par le filtre, qui partira aussi", "dont {n} masquées par le filtre, qui partiront aussi")) : null;
+  };
+
   // Un PDF par facture, nommé par son numéro, dans une archive. Rien ne sort si une facture échoue.
   async function unParFacture() {
     const choisies = facturesChoisies();
     if (!choisies.length) return toast(tr("Choisissez au moins une facture."), true);
-    if (etatEcran.occupe) return;
+    if (etatEcran.occupe || archiveEnCours) return;
+    let fini;
+    archiveEnCours = new Promise((ok) => (fini = ok));
     etatEcran.occupe = true;
     etatEcran.progres = tr("Préparation du PDF…");
     rendre();
@@ -190,6 +201,8 @@ export async function vueFiduciaire() {
     }
     etatEcran.occupe = false;
     etatEcran.progres = "";
+    archiveEnCours = null;
+    fini();
     // Écran quitté pendant la fabrication : le redessiner reposerait la classe de sa barre d'action sur l'écran suivant.
     if (racine.isConnected) rendre();
   }
@@ -330,7 +343,7 @@ export async function vueFiduciaire() {
         ),
         visibles.length
           ? [
-              h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); rendre(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", tr("{n} facture(s) choisie(s)", { n: etatEcran.choisies.size }), { n: etatEcran.choisies.size })) : null),
+              h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); rendre(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", tr("{n} facture(s) choisie(s)", { n: etatEcran.choisies.size }), { n: etatEcran.choisies.size })) : null, masquees(visibles)),
               h("div", { class: "fid-liste" }, visibles.slice(0, etatEcran.nbEmises).map(carteFacture)),
               plus(visibles.length, etatEcran.nbEmises, () => { etatEcran.nbEmises += 60; rendre(); }),
               !etatEcran.choisies.size ? null : barreAction(
@@ -358,6 +371,14 @@ export async function vueFiduciaire() {
   if (!pret) {
     racine.append(h("div", { class: "entete" }, h("h1", null, titre)), vide(t("pas_prete", tr("Cette fonction n'est pas encore prête")), simple ? "" : tr("La migration 28 de la base n'est pas appliquée. Voir docs/gestion/migration-28-fiduciaire.sql.")));
     return racine;
+  }
+  if (archiveEnCours) {
+    etatEcran.occupe = true;
+    archiveEnCours.then(() => {
+      etatEcran.occupe = false;
+      // Un écran quitté entre-temps n'est pas redessiné : il reposerait la classe de sa barre d'action sur le suivant.
+      if (racine.isConnected) rendre();
+    });
   }
   rendre();
   return racine;

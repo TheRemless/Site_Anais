@@ -244,7 +244,7 @@ function pagesCondensees(hote, tete) {
   };
 }
 
-export function composerCondense(hote, releves) {
+export function composerCondense(hote, releves, partiel = null) {
   const premier = releves[0].version;
   const periode = moisEn(premier.mois);
   // L'émetteur une fois par page, sur deux lignes : la place va aux relevés.
@@ -254,7 +254,7 @@ export function composerCondense(hote, releves) {
       "header",
       { class: "rel-tete" },
       h("div", { class: "rel-emetteur" }, h("strong", null, e.nom), h("div", null, [e.sous_titre, e.adresse, e.telephone, e.licence, e.contact].filter(Boolean).map((x) => String(x).replace(/\s*\n\s*/g, ", ")).join(" · "))),
-      h("div", { class: "rel-titre" }, h("h1", null, `${PDF.titreCondense}, ${periode}`), h("p", { class: "rel-mention" }, PDF.mentionCondense))
+      h("div", { class: "rel-titre" }, h("h1", null, `${PDF.titreCondense}, ${periode}`), partiel ? h("p", { class: "rel-partielle" }, PDF.selectionPartielle(partiel.choisis, partiel.total)) : null, h("p", { class: "rel-mention" }, PDF.mentionCondense))
     );
   const page = pagesCondensees(hote, tete);
   enchainer(releves.map(blocCondense), page);
@@ -268,11 +268,19 @@ export function composerPages(hote, { synthese = null, releves, condense = false
     liste.forEach((page, i) => (page.querySelector(".rel-pied").textContent = PDF.page(i + 1, liste.length)));
     return liste;
   };
-  const ensemble = condense && releves.length > 0;
-  const parties = [...(synthese ? [blocsSynthese(synthese)] : []), ...(ensemble ? [] : releves.map(blocsReleve))];
-  const pages = parties.flatMap((p) => numeroter(paginer(hote, p)));
-  return ensemble ? [...pages, ...numeroter(composerCondense(hote, releves))] : pages;
+  if (condense && releves.length) {
+    // Un document condensé se numérote d'un bout à l'autre, synthèse comprise : une feuille détachée se voit (R468-06).
+    const debut = synthese ? paginer(hote, blocsSynthese(synthese)) : [];
+    return numeroter([...debut, ...composerCondense(hote, releves, (synthese && synthese.partiel) || null)]);
+  }
+  const parties = [...(synthese ? [blocsSynthese(synthese)] : []), ...releves.map(blocsReleve)];
+  return parties.flatMap((p) => numeroter(paginer(hote, p)));
 }
+
+export const deborde = (page) => {
+  const corps = page.querySelector(".rel-corps");
+  return corps.scrollHeight > corps.clientHeight + 1;
+};
 
 export async function fabriquerPdfReleves(demande, nom) {
   const { default: html2canvas } = await import("../../vendor/html2canvas.mjs");
@@ -281,7 +289,10 @@ export async function fabriquerPdfReleves(demande, nom) {
   try {
     if (document.fonts && document.fonts.load) await Promise.all(["400", "600", "700"].map((p) => document.fonts.load(`${p} 12px Montserrat`).catch(() => {})));
     const pages = [];
-    for (const page of composerPages(hote, demande)) {
+    const composees = composerPages(hote, demande);
+    // Une page coupe sans le dire ce qui dépasse : plutôt aucun fichier qu'une ligne perdue (R468-02).
+    if (composees.some(deborde)) throw new Error(tr("Une page déborde et couperait une ligne. Aucun fichier n'est sorti : signalez-le."));
+    for (const page of composees) {
       const toile = await html2canvas(page, { scale: ECHELLE, backgroundColor: "#ffffff", logging: false, width: LARGEUR, height: HAUTEUR, windowWidth: LARGEUR });
       const blob = await new Promise((ok, ko) => toile.toBlob((b) => (b ? ok(b) : ko(new Error(tr("Le PDF n'a pas pu être fabriqué.")))), "image/jpeg", 0.92));
       pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), largeur: toile.width, hauteur: toile.height, format: { largeur: A4_PT.hauteur, hauteur: A4_PT.largeur } });

@@ -8,34 +8,49 @@
 // est posé ; revenir(repere) ; supprimer() : retire la dernière page ouverte et revient à la précédente }.
 export function enchainer(blocs, page) {
   for (const bloc of blocs) {
-    const tout = bloc.groupes.flat();
-    const essayer = () => {
+    const essayer = (elements) => {
       const repere = page.marque();
-      for (const x of tout) page.poser(x);
+      for (const x of elements) page.poser(x);
       if (!page.deborde()) return true;
       page.revenir(repere);
       return false;
     };
+    const tout = bloc.groupes.flat();
     // À la suite sur la page en cours, sinon entier sur une page neuve.
-    if (essayer()) continue;
+    if (essayer(tout)) continue;
     if (!page.vide()) {
       page.nouvelle();
-      if (essayer()) continue;
+      if (essayer(tout)) continue;
       page.supprimer();
     }
     // Plus long qu'une page : il commence là où il reste de la place et continue, avec un rappel du partenaire sur chaque page suivante.
-    bloc.groupes.forEach((groupe, i) => {
-      const repere = page.marque();
-      for (const x of groupe) page.poser(x);
-      // Un groupe plus haut qu'une page vide reste où il est : il ne tiendrait pas mieux ailleurs.
-      if (!page.deborde()) return;
-      page.revenir(repere);
-      if (!page.vide()) {
-        page.nouvelle();
-        if (i > 0 && bloc.rappel) page.poser(bloc.rappel());
+    let commence = false;
+    const suite = () => {
+      page.nouvelle();
+      if (commence && bloc.rappel) page.poser(bloc.rappel());
+    };
+    for (const groupe of bloc.groupes) {
+      if (essayer(groupe)) {
+        commence = true;
+        continue;
       }
-      for (const x of groupe) page.poser(x);
-    });
+      if (!page.vide()) {
+        suite();
+        if (essayer(groupe)) {
+          commence = true;
+          continue;
+        }
+      }
+      // Un groupe plus haut qu'une page vide se pose élément par élément : rien n'est coupé sans qu'on le voie (R468-02). Un seul élément
+      // trop haut reste posé, et la page qui déborde empêche le PDF de sortir.
+      for (const x of groupe) {
+        if (!essayer([x])) {
+          if (!page.vide()) suite();
+          page.poser(x);
+        }
+        commence = true;
+      }
+    }
   }
 }
 
