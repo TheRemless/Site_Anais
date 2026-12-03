@@ -49,12 +49,13 @@ export function langueStockee() {
   }
 }
 
-export function definirLangue(code) {
+// `garder` faux : la langue vaut pour cette visite, sans rester dans le navigateur (seul un choix, ou la langue d'un compte, y est gardé).
+export function definirLangue(code, { garder = true } = {}) {
   if (!estLangue(code)) return false;
   langue = code;
   if (langueActive() === "en") chargerAnglais();
   try {
-    localStorage.setItem(CLE_STOCKAGE, code);
+    if (garder) localStorage.setItem(CLE_STOCKAGE, code);
   } catch {
     // stockage refusé : la langue vaut pour cette visite seulement
   }
@@ -83,8 +84,10 @@ export function langueDuNavigateur(preferences = []) {
 // seul un choix de la personne est gardé.
 // Dans un navigateur seulement : sous Node (logique pure, tests, même avec une page simulée), la langue reste le français.
 const dansUnNavigateur = typeof document !== "undefined" && typeof navigator !== "undefined" && !String(navigator.userAgent || "Node.js").startsWith("Node.js");
+// La langue de quelqu'un qui n'a rien choisi.
+export const langueSansChoix = () => (dansUnNavigateur ? langueDuNavigateur(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) : "fr");
 if (dansUnNavigateur) {
-  langue = langueStockee() || langueDuNavigateur(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+  langue = langueStockee() || langueSansChoix();
   if (document.documentElement) document.documentElement.lang = langueActive();
 }
 
