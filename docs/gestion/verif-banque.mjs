@@ -8,6 +8,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, lot, avecRejeu, autour, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,8 +30,8 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const NUM = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
-const NOTRES = migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206);
+const migrations = migrationsDuDepot();
+const NOTRES = lot(migrations, "migration-200-banque-option-droits.sql", "migration-206-banque-fonctions.sql");
 // La 213 (masquage des salaires, contrôle verif-banque-salaires.mjs) se défait avant les sept et se rejoue après.
 const MASQUE = "migration-213-banque-masque-salaires.sql";
 const ENTREPRISE = "migration-214-banque-entreprise-des-propositions.sql";
@@ -40,14 +41,15 @@ ok(NOTRES.length === 7, `sept migrations Banque (${NOTRES.join(", ")})`);
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations) await db.exec(lire(f));
-for (const f of [...NOTRES, MASQUE]) await db.exec(lire(f));
-ok(true, "toutes les migrations passent, et les 200 à 206 se rejouent sans erreur");
+// Les 200 à 206 et la 213 rejouées à leur place : rejouées après la 216, la 206 et la 213 remettraient leurs fonctions d'avant elle
+// (banque_cible_visible, banque_valider_ligne, banque_rapprochements_import) et tout le contrôle porterait sur une base sans la 216.
+for (const f of avecRejeu(migrations, ...NOTRES, MASQUE)) await db.exec(lire(f));
+ok(true, "toutes les migrations passent, et les 200 à 206 se rejouent sans erreur, à leur place");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 async function essaie(userId, sql, params = []) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
 }
@@ -80,6 +82,8 @@ const adminA = await compte("admin-a@essai.local", A, true);
 ok((await un("select 'banque.regler' = any (toutes_permissions()) b")).b, "toutes_permissions() porte les droits banque");
 
 // ---- Compte bancaire --------------------------------------------------------------------------------------------------------------
+// La devise des entreprises d'essai, comme en production : celle du compte (THB).
+await db.query("insert into reglages (entite_id, valeur) select id, '{\"devise\": \"THB\"}' from entites where organisation_id = $1 on conflict (entite_id) do update set valeur = reglages.valeur || excluded.valeur", [Z]);
 const pCompte = { entite_id: SECRET, format: "krungthai", banque: "Banque Essai", libelle: "Épargne", numero: "111-1-11111-1", devise: "THB", titulaire: "Société Essai" };
 let r = await essaie(comptable, "select banque_compte_enregistrer($1) id", [pCompte]);
 ok(!r.ok && /banque.regler/.test(r.err), "sans « banque.regler », pas de compte");
@@ -229,7 +233,7 @@ ok((await essaie(lecteur, "select id, montant from banque_rapprochements limit 1
 // ---- Relecture de la PR 407 (01.12.2026) ---------------------------------------------------------------------------------------------
 // R407-01 : un mouvement ignoré ne se classe pas, et le dépassement se contrôle même sur un mouvement ignoré.
 const IGN = await mv(6, 400, 2245, "IORSDT", { banque: "014", compte: "9990006666" });
-await essaie(comptable, "select banque_ignorer($1, 'essai')", [IGN]);
+exige(await essaie(comptable, "select banque_ignorer($1, 'essai')", [IGN]), "ligne 233 : comptable, \"select banque_ignorer($1, 'essai')\", [IGN]");
 r = await essaie(comptable, "select banque_classer($1, $2)", [IGN, [{ cible: "apport", montant: 400 }, { cible: "autre", montant: 9999 }]]);
 ok(!r.ok && (await un("select coalesce(sum(montant), 0)::numeric n from banque_rapprochements where mouvement_id = $1 and statut = 'valide'", [IGN])).n == 0, `R407-01 : un mouvement ignoré ne se classe pas (400 + 9999 sur un dépôt de 400) ${r.err || ""}`);
 await db.query("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'autre', 9999, 'personne', 'valide')", [Z, SECRET, IGN]);
@@ -298,14 +302,14 @@ r = await essaie(comptable, "select banque_classer($1, $2)", [FRA_A, [{ cible: "
 ok(r.ok, `frais de décembre en dépense ${r.err || ""}`);
 // R409-04 : une dépense qui a reçu une note (ou une pièce) depuis sa création.
 const FRA_P = await mvDec(ANCIEN, "dec-avec-note", 2);
-await essaie(comptable, "select banque_classer($1, $2)", [FRA_P, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais annotés" }]]);
+exige(await essaie(comptable, "select banque_classer($1, $2)", [FRA_P, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais annotés" }]]), "ligne 302 : comptable, \"select banque_classer($1, $2)\", [FRA_P, [{ cible: \"depense\", categorie: \"frais");
 const DEP_NOTE = (await un("select id from banque_depenses where libelle = 'Frais annotés'")).id;
 r = await essaie(comptable, "select banque_depense_enregistrer($1) id", [{ id: DEP_NOTE, date: "2026-12-02", montant: 20, categorie: "frais_bancaires", libelle: "Frais annotés", note: "Facture demandée à la banque" }]);
 ok(r.ok, `note posée sur la dépense ${r.err || ""}`);
 // R409-05 : une dépense dont le rapprochement a été défait (mouvement rouvert) reste au registre ; le relevé annulé l'emporte quand même.
 const FRA_R = await mvDec(ANCIEN, "dec-rouvert", 3);
-await essaie(comptable, "select banque_classer($1, $2)", [FRA_R, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais rouverts" }]]);
-await essaie(comptable, "select banque_rouvrir($1)", [FRA_R]);
+exige(await essaie(comptable, "select banque_classer($1, $2)", [FRA_R, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Frais rouverts" }]]), "ligne 308 : comptable, \"select banque_classer($1, $2)\", [FRA_R, [{ cible: \"depense\", categorie: \"frais");
+exige(await essaie(comptable, "select banque_rouvrir($1)", [FRA_R]), "ligne 309 : comptable, \"select banque_rouvrir($1)\", [FRA_R]");
 const NOUVEAU = await impDec("annule", "d");
 const FRA_N = await mvDec(NOUVEAU, "dec-nouveau");
 const FRA_PN = await mvDec(NOUVEAU, "dec-avec-note", 2);
@@ -340,11 +344,14 @@ try { await db.query("insert into assistant_journal (user_id, usage, statut) val
 ok(!journal, `usages « banque » et « agent » permis dans le journal ${journal || ""}`);
 
 // ---- Retour arrière ---------------------------------------------------------------------------------------------------------------
-for (let i = 0; i < 2; i++) for (const f of RETOURS) await db.exec(lire(f));
+// Règle des retours : tous ceux des migrations suivantes d'abord, dans l'ordre inverse, puis les sept. Ceux de la Banque une seconde fois.
+horsEtatFinal("retours de toutes les migrations suivantes puis des sept migrations Banque", 3);
+for (const f of [...retoursApres(migrations, NOTRES[0]), NOTRES[0].replace("migration-", "retour-")]) await db.exec(lire(f));
+for (const f of RETOURS) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t === null, "les retours suppriment les tables et se rejouent");
 ok(!(await un("select 'banque.voir' = any (toutes_permissions()) b")).b, "toutes_permissions() revient à la liste d'avant");
 ok(!/banque/.test((await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'assistant_journal_usage_check'")).d), "le journal revient à ses usages");
-for (const f of [...NOTRES, MASQUE, ENTREPRISE]) await db.exec(lire(f));
+for (const f of [NOTRES[0], ...autour(migrations, NOTRES[0]).apres]) await db.exec(lire(f));
 ok((await un("select to_regclass('public.banque_mouvements') t")).t !== null, "les migrations repassent après le retour");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");

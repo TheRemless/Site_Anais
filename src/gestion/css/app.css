@@ -3766,3 +3766,31 @@ input.paie-gros { font-size: var(--texte-xl); font-weight: 700; font-variant-num
 #principal .titre-ecran:focus { outline: none; }
 /* Fiduciaire éteinte, rouverte depuis les Réglages (D10) : une note sobre, plus un bandeau d'erreur (FI-16). */
 #principal .fid-inactif { background: var(--surface-2); border: 1px solid var(--bord); color: var(--texte); font-weight: 500; }
+/* Payer les partenaires (migration 236) : section du dossier, détail d'une ligne du dû, fenêtre du paiement. */
+.pp-resume { margin: 0; font-size: var(--texte-s); color: var(--texte-2); }
+.pp-resume.du { font-weight: 600; color: var(--texte); }
+.pp-lignes, .pp-services { list-style: none; margin: 0 0 var(--espace-3); padding: 0; }
+.pp-ligne, .pp-services li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2) var(--espace-4); padding: var(--espace-3) 0; border-bottom: 1px solid var(--bord); }
+.pp-ligne:last-child, .pp-services li:last-child { border-bottom: 0; }
+.pp-quoi { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
+.pp-quoi > span { font-size: var(--texte-s); color: var(--texte-2); overflow-wrap: anywhere; }
+.pp-quoi .tag:first-child { margin-left: 0; }
+.pp-combien { display: grid; justify-items: end; text-align: right; font-variant-numeric: tabular-nums; }
+.pp-combien > span { font-size: var(--texte-xs); color: var(--texte-2); }
+.pp-ligne.paye .pp-combien strong { font-weight: 500; color: var(--texte-2); }
+.pp-gestes { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--espace-2); }
+.pp-gestes button, .pp-groupes button { min-height: var(--cible); }
+.pp-groupes { display: flex; flex-wrap: wrap; gap: var(--espace-2); margin-bottom: var(--espace-3); }
+.pp-detail input[type="checkbox"], .pp-sans-coche { flex: 0 0 22px; width: 22px; height: 22px; margin: 0; }
+.pp-choix { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2) var(--espace-4); min-height: var(--cible); margin: 0; font-weight: inherit; cursor: pointer; }
+.pp-total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--espace-4); margin: 0 0 var(--espace-4); padding: var(--espace-3) var(--espace-4); border-radius: var(--rayon-carte); background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.du-trop, .pp-trop { display: block; font-size: var(--texte-xs); font-weight: 600; color: #5a4300; }
+.du-trop-total { margin: 0 0 var(--espace-4); }
+.etiquette-lue { display: block; margin-bottom: 4px; font-size: var(--texte-s); font-weight: 600; }
+.valeur-lue { margin: 0; min-height: 44px; display: flex; align-items: center; font-variant-numeric: tabular-nums; }
+.pp-conflit { margin: 0 0 var(--espace-4); padding: var(--espace-3) var(--espace-4); border-radius: var(--rayon-carte); background: var(--danger-fond); color: var(--danger); font-size: var(--texte-s); font-weight: 600; }
+.du-banque, .pp-banque { display: block; font-size: var(--texte-xs); color: var(--texte-2); }
+.du-paiements { margin-top: var(--espace-6); }
+.du-filtres { display: grid; gap: 0 var(--espace-4); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 720px) { .du-filtres { grid-template-columns: minmax(240px, 2fr) repeat(2, minmax(150px, 1fr)); } }
+@media (max-width: 719px) { .pp-gestes { flex-basis: 100%; justify-content: flex-start; } }

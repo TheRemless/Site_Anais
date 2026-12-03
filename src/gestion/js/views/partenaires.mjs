@@ -4,10 +4,10 @@ import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
 import { h, champ, modal, confirmer, toast, icone, num } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
+import { formatDate, aujourdhui } from "../calc.mjs";
 import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operations-calc.mjs";
 import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, correspond, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
-import { prestationEnfantSeparee } from "../demande-calc.mjs";
+import { prestationEnfantSeparee } from "../demande-base.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
 import { vide, cartes, introuvable } from "./commun.mjs";
 import { listeTaches } from "./taches.mjs";
@@ -17,6 +17,7 @@ import { apporteursActifs, blocsFicheApporteur } from "./apporteurs.mjs";
 
 // Une fiche apporteur (migration 68) : sa catégorie technique « apporteur » se lit « Apporteur d'affaires ».
 const libelleCategorie = (p) => (estApporteur(p) ? tr("Apporteur d'affaires") : p.categorie);
+import { prix, voitNets } from "./prix.mjs";
 import { ouvrirRecalculCommissions } from "./recalcul-commission.mjs";
 
 export const GROUPES = [
@@ -27,8 +28,7 @@ export const GROUPES = [
   ["autre", N_("Autres")],
 ];
 
-export const prix = (n) => (n === null || n === undefined || n === "" ? "—" : formatMontant(n));
-export const voitNets = () => peut("partenaires.nets");
+export { prix, voitNets };
 // Nets et marges des tarifs : jamais en Taxi, où le chauffeur n'est pas payé par l'agence et aucun tarif n'a de net.
 // `voitNets` reste le droit seul : il ouvre aussi les commissions de Taxi (À encaisser, Commission calculée).
 const voitNetsTarifs = () => voitNets() && !modeTaxi();
@@ -513,6 +513,9 @@ export function formulairePartenaire(p, apres) {
   // Consigne de check-in imprimée sur le voucher, en anglais (lue par le voucher, lot B) : la règle « Check-in » ci-dessus reste une note interne en français.
   const checkinVoucher = h("textarea", { id: "p-checkin-voucher", rows: 2, lang: "en", placeholder: "Check-in opens 45 minutes before departure." });
   checkinVoucher.value = r.checkin_voucher || "";
+  // La même consigne en français, pour les vouchers français (V3) : sans elle, le voucher français imprime celle-ci telle quelle.
+  const checkinVoucherFr = h("textarea", { id: "p-checkin-voucher-fr", rows: 2, lang: "fr" });
+  checkinVoucherFr.value = r.checkin_voucher_fr || "";
   const statut = h("input", { id: "p-statut", value: ct.statut || "", placeholder: tr("Tarifs nets confirmés, contrat à signer…") });
   const saison = h("input", { id: "p-saison", value: ct.saison || "" });
   const validite = h("input", { id: "p-validite", value: ct.validite || "", placeholder: tr("Tarifs valables jusqu'au 30 avril 2027…") });
@@ -528,6 +531,8 @@ export function formulairePartenaire(p, apres) {
   const avanceSauf = h("input", { id: "p-avance-sauf", value: p.payer_avant_veille_sauf || "", placeholder: tr("Lieux séparés par des virgules") });
   const checkinPasseport = h("textarea", { id: "p-checkin-passeport", rows: 2, lang: "en", placeholder: "Check-in 90 minutes before departure. Passport of each passenger required." });
   checkinPasseport.value = p.checkin_passeport || "";
+  const checkinPasseportFr = h("textarea", { id: "p-checkin-passeport-fr", rows: 2, lang: "fr" });
+  checkinPasseportFr.value = r.checkin_passeport_fr || "";
   const tarifZone = h("input", { id: "p-tarif-zone", type: "checkbox", checked: !!p.tarif_zone });
   const taxiDefaut = h("input", { id: "p-taxi-defaut", type: "checkbox", checked: !!p.taxi_defaut });
   const taxi = modeTaxi();
@@ -552,7 +557,7 @@ export function formulairePartenaire(p, apres) {
           role: role.value.trim(),
           contact: { ...c, personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
           // Taxi : le client paie toujours le chauffeur, le menu n'y est pas montré et le mode enregistré ne change pas (audit n° 55).
-          regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim() },
+          regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim(), checkin_voucher_fr: taxi ? r.checkin_voucher_fr : checkinVoucherFr.value.trim() || undefined, checkin_passeport_fr: taxi ? r.checkin_passeport_fr : checkinPasseportFr.value.trim() || undefined },
           contrat: { ...ct, statut: statut.value.trim(), saison: saison.value.trim(), validite: validite.value.trim(), etat: etatC.value || undefined, fin: fin.value || null, documents: documents.value.split(",").map((x) => x.trim()).filter(Boolean) },
           notes: notes.value.trim(),
           actif: actif.checked,
@@ -582,13 +587,14 @@ export function formulairePartenaire(p, apres) {
     h("div", { class: "grille-form" }, champ(tr("Adresse"), adresse), taxi ? null : champ(tr("Embarcadère ou point de départ"), embarcadere), champ(tr("Licence"), licence)),
     h("h3", null, tr("Règles")),
     taxi ? null : champ(tr("Règlement par les clients"), mode, tr("Les nouveaux services de ce partenaire prennent ce mode. Chaque service peut ensuite être changé d'un tap.")),
-    h("div", { class: "grille-form" }, champ(tr("Annulation"), annulation), champ(tr("Enfants, une règle par ligne"), enfants), taxi ? null : champ(tr("Check-in, une règle par ligne"), checkin), taxi ? null : champ(tr("Consigne de check-in sur le voucher (anglais)"), checkinVoucher, tr("Imprimée telle quelle sur le voucher du client. Quelques lignes au plus."))),
+    h("div", { class: "grille-form" }, champ(tr("Annulation"), annulation), champ(tr("Enfants, une règle par ligne"), enfants), taxi ? null : champ(tr("Check-in, une règle par ligne"), checkin), taxi ? null : champ(tr("Consigne de check-in sur le voucher (anglais)"), checkinVoucher, tr("Imprimée telle quelle sur le voucher du client. Quelques lignes au plus.")), taxi ? null : champ(tr("Consigne de check-in sur le voucher (français)"), checkinVoucherFr, tr("Pour les vouchers français. Vide : le voucher français imprime la consigne anglaise telle quelle."))),
     h(
       "div",
       { class: "regles-partenaire" },
       taxi ? null : h("label", { class: "case", for: "p-avance" }, avance, tr("À payer au prestataire avant la veille du départ")),
       taxi ? null : champ(tr("Sauf départ de"), avanceSauf, tr("Pas d'alerte pour un départ de ces lieux. Vide : tous les départs.")),
       taxi ? null : champ(tr("Consigne de check-in avec passeport (anglais)"), checkinPasseport, tr("Pour un trajet vers ou depuis une destination à passeport (Réglages). Vide : la consigne générale de l'immigration.")),
+      taxi ? null : champ(tr("Consigne de check-in avec passeport (français)"), checkinPasseportFr, tr("Pour les vouchers français. Vide : la consigne anglaise telle quelle, sinon la consigne générale.")),
       h("label", { class: "case", for: "p-tarif-zone" }, tarifZone, tr("Tarifs par zone, sans départ fixe")),
       h("p", { class: "aide" }, tr("Le voucher laisse le pickup et le drop-off à remplir pour un tarif sans « A → B ».")),
       taxi ? h("label", { class: "case", for: "p-taxi-defaut" }, taxiDefaut, tr("Partenaire taxi par défaut")) : null,
@@ -732,6 +738,7 @@ export function formulairePrestation(x, apres, options = {}) {
   const groupe = h("input", { id: "x-groupe", value: x.groupe || "", list: "x-groupes", placeholder: tr("Excursions en groupe, Minivan privé…") });
   const groupes = h("datalist", { id: "x-groupes" }, [...new Set(etat.db.prestations.map((p) => p.groupe).filter(Boolean))].map((g) => h("option", { value: g })));
   const libelle = h("input", { id: "x-lib", value: x.libelle || "", required: true });
+  const libelleFr = h("input", { id: "x-lib-fr", value: d.libelle_fr || "", placeholder: tr("Pour les vouchers français, si le catalogue n'est pas en français") });
   const libelleEn = h("input", { id: "x-lib-en", value: x.libelle_en || "", placeholder: taxi ? tr("Pour les vouchers") : modeExcursions() ? tr("Pour les factures et les vouchers") : tr("Pour les devis en anglais") });
   const nombre = (id, v) => h("input", { id, type: "number", step: "1", min: "0", value: v ?? "", inputmode: "numeric" });
   const prixVente = nombre("x-prix", x.prix_vente);
@@ -820,6 +827,9 @@ export function formulairePrestation(x, apres, options = {}) {
     // Les nombres vides disparaissent des détails (un « 0 » reste : prix enfant gratuit). Les textes vides absents au départ ne s'ajoutent pas.
     for (const [k, v] of Object.entries(nombres)) if (v === null) delete details[k]; else details[k] = v;
     for (const k of ["duree", "qui", "bateau", "parc", "moteur", "montant_thai"]) if (details[k] === "" && !(k in d)) delete details[k];
+    // Libellé français (V3) : seulement quand il est rempli.
+    if (libelleFr.value.trim()) details.libelle_fr = libelleFr.value.trim();
+    else delete details.libelle_fr;
     return { partenaire_id: partenaire.value === AUCUN ? null : partenaire.value, famille: famille.value, groupe: groupe.value.trim(), libelle: libelle.value.trim(), libelle_en: libelleEn.value.trim(), prix_vente: num(prixVente.value), unite: unite.value, sur_place: surPlacePossible(famille.value) && surPlace.checked, actif: actif.checked, details };
   };
   const ecrit = peut("partenaires.ecrire");
@@ -860,6 +870,7 @@ export function formulairePrestation(x, apres, options = {}) {
     aidePartenaire,
     champ(tr("Libellé"), libelle),
     champ(tr("Libellé en anglais"), libelleEn),
+    champ(tr("Libellé en français (vouchers français)"), libelleFr),
     h("div", { class: "grille-form compacte" }, champ(tr("Prix de vente"), prixVente, prixFige ? tr("Prix, prix enfant et unité : réservés à qui a le droit « Modifier les prix de vente ».") : tr("Vide : « prix à saisir » à chaque client. 0 : offert, la ligne s'imprime « Offert » sur la facture.")), champ(tr("Unité"), unite), champ(tr("Prix enfant"), prixEnfant), nets ? champ(tr("Prix net"), net, tr("Ce que le partenaire facture.")) : null, nets ? champ(tr("Net enfant"), netEnfant, tr("Pris pour la ligne enfant.")) : null),
     aideEnfant,
     h("div", { class: "grille-form" }, champ(tr("Horaires"), horaires), champ(tr("Durée"), duree, tr("Imprimée sur le voucher.")), champ(tr("Capacité"), capacite), champ(tr("Pour qui"), qui)),

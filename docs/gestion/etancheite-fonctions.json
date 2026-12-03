@@ -1,6 +1,7 @@
 {
  "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » et « constat » (motif du problème toléré) : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. La migration 156 (PR 374) ferme IS-1, IS-2, IS-4 et IS-7 à IS-9 ; le budget par organisation (IS-3, table assistant_budget) reste au lot L9.",
  "tables_sans_cle": {
+  "langues_avant_237": {"cle": "user_id", "ref": "L16", "raison": "langue d'avant des comptes repris par la migration 237, lue par le retour seul : RLS sans politique, droits retirés à anon et authenticated"},
   "abonnements_push": {
    "cle": "user_id",
    "ref": "IS-13"
@@ -100,6 +101,7 @@
   }
  },
  "semis": {
+  "langues_avant_237": {"regle": "voucher_seul", "langue": "fr"},
   "journaux_archives": {
    "journal": "options_journal",
    "ligne": {
@@ -661,6 +663,12 @@
    "temoin": "aucun",
    "pourquoi": "réservée à l'éditeur du logiciel : un administrateur d'organisation est refusé"
   },
+  "choisir_ma_langue": {
+   "appel": "select choisir_ma_langue('en')",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "ne change que le profil de l'appelant (migration 237)"
+  },
   "definir_ma_langue": {
    "appel": "select definir_ma_langue('en')",
    "attendu": "libre",
@@ -1168,6 +1176,9 @@
    "temoin": "agit",
    "avant": "update fiduciaire_releves set envoye_le = '2026-11-20' where id = '{A.fiduciaire_releves}'"
   },
+  "nets_annuler_paiement": {"depuis": "migration-236-paiements-partenaires.sql", "appel": "select nets_annuler_paiement('[{\"reservation_id\": \"{A.reservations}\", \"vu\": 40, \"lots\": [null]}]'::jsonb)", "attendu": "refus", "temoin": "agit", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = 100, net_paye = 40, paye_le = current_date - 1, paye_versements = null, paye_lot = null where reservation_id = '{A.reservations}'", "lu": "security invoker : les politiques de reservations_nets décident, la ligne d'une autre organisation n'est pas trouvée (migration 236)"},
+  "nets_payer": {"depuis": "migration-236-paiements-partenaires.sql", "appel": "select nets_payer('[{\"reservation_id\": \"{A.reservations}\", \"vu\": 0, \"montant\": 10}]'::jsonb, gen_random_uuid(), current_date - 1)", "attendu": "refus", "temoin": "agit", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = 100, net_paye = null, paye_le = null, paye_versements = null, paye_lot = null where reservation_id = '{A.reservations}'", "lu": "security invoker : les politiques de reservations_nets décident, la ligne d'une autre organisation n'est pas trouvée (migration 236)"},
+  "nets_versements": {"depuis": "migration-236-paiements-partenaires.sql", "appel": "select nets_versements(n) from reservations_nets n where n.reservation_id = '{A.reservations}'", "attendu": "vide", "temoin": "non-vide", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = 100, net_paye = 40, paye_le = current_date - 1, paye_versements = null, paye_lot = null where reservation_id = '{A.reservations}'", "lu": "calcul sur une ligne passée par l'appelant : il ne lit que ce que les politiques de reservations_nets lui rendent (migration 236)"},
   "sauvegarde_etat": {
    "appel": "select sauvegarde_etat()",
    "attendu": "vide",

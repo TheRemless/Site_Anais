@@ -4,7 +4,7 @@
 //   cp <repo>/docs/gestion/verif-{migrations,profils-alertes}.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-profils-alertes.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations, HARNAIS_SUPABASE, empreinte } from "./verif-migrations.mjs";
+import { migrations, HARNAIS_SUPABASE, empreinte, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -24,6 +24,7 @@ for (const f of migrations(W)) {
   const apres = await empreinte(db);
   await db.exec(lire(f));
   ok(tri(await empreinte(db)) === tri(apres), "la migration se rejoue sans rien changer");
+  horsEtatFinal("retour de la 244 essayé à sa place, avant les migrations suivantes", 1);
   await db.exec(lire(R244));
   ok(tri(await empreinte(db)) === tri(avant), "le retour rend le schéma d'avant");
   await db.exec(lire(f));

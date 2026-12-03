@@ -11,7 +11,7 @@
 import { PRODUITS_SITE } from "./site-produits.mjs";
 import { resteBloque } from "./agent-calc.mjs";
 import { libelleClient } from "./partenaires-calc.mjs";
-import { prestationEnfant } from "./demande-calc.mjs";
+import { prestationEnfant } from "./demande-base.mjs";
 import { nomsInterdits as nomsCommuns, nomCourt } from "./noms-interdits-calc.mjs";
 
 // ---- Familles ------------------------------------------------------------------------------------------------------------------------

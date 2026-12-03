@@ -262,7 +262,9 @@ const TEXTES = {
   },
 };
 export const LANGUES_NOTIFICATION = Object.keys(TEXTES);
-export const langueNotification = (langue) => (TEXTES[langue] ? langue : "fr");
+// La règle de tous les comptes (langueDesTextes, rappels/calc.js ; lot L16, R421-04) : la langue du compte si les textes existent, l'anglais
+// pour une langue choisie sans textes (le thaï), le français pour un compte sans langue.
+export const langueNotification = (langue) => (TEXTES[langue] ? langue : langue && TEXTES.en ? "en" : "fr");
 const pluriel = (n, [un, plusieurs]) => `${n} ${n > 1 ? plusieurs : un}`;
 
 // Notification envoyée à l'équipe : la sortie, les personnes, le jour. Jamais le nom ni l'hôtel du client (elle passe par Apple et Google).

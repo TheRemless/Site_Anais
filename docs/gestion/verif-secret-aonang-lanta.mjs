@@ -8,6 +8,7 @@
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17 && cp <repo>/docs/gestion/verif-secret-aonang-lanta.mjs .
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ GESTION_SQL_PRIVE=<dossier privé> node verif-secret-aonang-lanta.mjs [--exiger]
 import fs from "node:fs";
+import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -47,7 +48,7 @@ const md5uuid = (s) => { const h = createHash("md5").update(s).digest("hex"); re
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const tous = async (sql, p = []) => (await db.query(sql, p)).rows;

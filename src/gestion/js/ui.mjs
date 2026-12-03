@@ -525,6 +525,31 @@ export function focusPremiereErreur(racine) {
   return c;
 }
 
+// ---- Suivre la largeur de la fenêtre ------------------------------------------------------------------------------
+// Un morceau d'écran à redessiner quand la largeur passe un seuil (rotation, fenêtre élargie). Une seule écoute par seuil pour tout l'outil, et une
+// référence faible vers le morceau : écouté un par un, chaque écran quitté restait en mémoire jusqu'à la rotation suivante (Réglages et
+// Administration gardaient 4 000 éléments par visite, mesuré le 02.12.2026). Un morceau sorti de la page n'est plus suivi.
+const seuils = new Map();
+const suites = new WeakMap();
+export function suivreLargeur(requete, noeud, maj) {
+  let suivis = seuils.get(requete);
+  if (!suivis) {
+    seuils.set(requete, (suivis = new Set()));
+    const deCeSeuil = suivis;
+    window.matchMedia(requete).addEventListener("change", () => {
+      for (const ref of [...deCeSeuil]) {
+        const n = ref.deref();
+        if (n && n.isConnected) (suites.get(n) || []).forEach((x) => x.requete === requete && x.maj());
+        else deCeSeuil.delete(ref);
+      }
+    });
+  }
+  for (const ref of suivis) if (!ref.deref()) suivis.delete(ref);
+  const deja = suites.get(noeud) || [];
+  if (!deja.some((x) => x.requete === requete)) suivis.add(new WeakRef(noeud));
+  suites.set(noeud, [...deja, { requete, maj }]);
+}
+
 // ---- Barre d'action collante ------------------------------------------------------------------------------------
 // Enregistrer, Annuler : toujours visible en bas d'un écran de saisie. Au téléphone elle est fixée au-dessus de la barre d'onglets,
 // et quand le clavier s'ouvre elle monte juste au-dessus de lui (la barre d'onglets se cache). Un espace est réservé à la fin
@@ -539,8 +564,7 @@ export function barreAction(...enfants) {
     const groupe = h("div", { class: "barre-action-groupe seulement-mobile" }, h("div", { class: "barre-action", role: "group", "aria-label": tr("Actions") }, enfants), h("div", { class: "barre-action-espace", "aria-hidden": "true" }));
     const poser = () => document.documentElement.classList.toggle("a-barre-action", etroit.matches);
     // Écran quitté (app.mjs retire déjà la classe à la navigation) : on cesse d'écouter sans toucher à la classe.
-    const surChangement = () => (groupe.isConnected ? poser() : etroit.removeEventListener("change", surChangement));
-    etroit.addEventListener("change", surChangement);
+    suivreLargeur("(max-width: 719px)", groupe, poser);
     poser();
     return groupe;
   }

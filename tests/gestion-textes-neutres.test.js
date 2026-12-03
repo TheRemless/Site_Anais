@@ -19,12 +19,15 @@ async function instantane() {
   await i18n.pretLangue();
 
   // Écran du partenaire chauffeur (thaï), avec le nom que la migration 166 pose chez Zwald (le code le portait avant le lot).
+  // Lot L16 : l'écran suit la langue du compte ; le chauffeur de Zwald est en « th » (migration 237).
+  i18n.forcerLangue("th");
   ecran.reglerDestinataire?.("Nani");
   const course = (o = {}) => ({ id: "c1", date_service: "2026-11-25", heure: "09:30", pickup: "Hotel Test A", dropoff: "Airport Test", retour: false, programme: "", adultes: 2, enfants: 1, bebes: 0, client: "Test Client", telephone: "+44 7700 900111", vol: "XX123", prix: 1800, commission: null, commission_payee: null, reglee: false, par_moi: false, libelle: "Private minivan: Hotel Test A → Airport Test", service: "Private Taxi", ref: "T-001", reference_partenaire: "P-9", vehicules: 1, paiement: "acompte_partage", a_encaisser: null, details: { hotel: "Hotel Test A", chambre: "12", bagages: "3", sieges: 1, remarques: "Remarque test" }, ...o });
   note("ecran.TH", Object.entries(ecran.TH).map(([k, v]) => `${k} = ${v}`).join("\n"));
   note("ecran.lignesCourse", ecran.lignesCourse(course()));
   for (const p of ["sur_place", "paye", "acompte", "acompte_partage", "en_attente"]) note(`ecran.paiement.${p}`, ecran.paiementTh(course({ paiement: p, a_encaisser: 500 })));
   note("ecran.erreur_equipe", ecran.erreurMontant(course({ commission: 100, par_moi: false }), 200));
+  i18n.forcerLangue("fr");
 
   // Notifications du partenaire (thaï).
   for (const genre of ["nouvelle", "modifiee", "annulee", "retiree", "sans_date"]) note(`partenaire.${genre}`, partenaire.messageChangement({ reservation_id: "r1", genre, apercu: course(), apercu_avant: course({ heure: "08:00", pickup: "Hotel Test B" }) }, { langue: undefined }));
@@ -131,10 +134,14 @@ test("rappels d'une heure avant et départ de demain : dans la langue du compte"
   assert.equal(calc.messageH1({ reservation: resa, minutes: 60 }, {}).titre, "Dans 1 h : Test tour");
 });
 
-test("notifications du partenaire : anglais pour un compte réglé en anglais, thaï sinon (dont les comptes « fr » qui existent)", async () => {
+test("notifications du partenaire : la langue du compte décide (lot L16), thaï pour un compte sans langue", async () => {
   const p = await fn("rappels/partenaire.js");
-  assert.deepEqual([{ langue: "en" }, { langue: "fr" }, { langue: null }, {}, undefined].map(p.languePartenaire), ["en", "th", "th", "th", "th"]);
+  assert.deepEqual([{ langue: "en" }, { langue: "fr" }, { langue: "th" }, { langue: null }, {}, undefined].map(p.languePartenaire), ["en", "fr", "th", "th", "th", "th"]);
   assert.deepEqual(Object.keys(p.EN_NOTIF), Object.keys(p.TH_NOTIF));
+  assert.deepEqual(Object.keys(p.FR_NOTIF), Object.keys(p.TH_NOTIF));
+  const fr = p.messageChangement({ genre: "nouvelle", apercu: { id: "c1", date_service: "2026-11-25", heure: "08:00", pickup: "Hotel Test", dropoff: "Airport Test", adultes: 2 } }, { langue: "fr" });
+  assert.equal(fr.titre, "Nouvelle course · mer. 25 nov. 08:00");
+  assert.doesNotMatch(`${fr.titre}\n${fr.corps}`, /[฀-๿]/);
   const c = { id: "c1", date_service: "2026-11-25", heure: "", pickup: "", dropoff: "Airport Test", adultes: 2, enfants: 1, bebes: 1, client: "Test Client" };
   const avant = { ...c, heure: "08:00", pickup: "Hotel Test", date_service: "2026-11-24", dropoff: "Pier Test", adultes: 1 };
   const messages = [
@@ -193,6 +200,7 @@ test("carnet : la phrase d'accueil de n'importe quelle agence est reconnue, jama
 
 test("écran du partenaire : le nom vient de l'entreprise ; vide, les textes disent « l'équipe » en thaï, sans prénom de Zwald", async () => {
   const ecran = await js("courses-partenaire-calc.mjs");
+  (await js("i18n.mjs")).forcerLangue("th"); // le compte du chauffeur est en « th » (lot L16)
   const cites = () => [ecran.TH.total, ecran.TH.commission, ecran.TH.posee_equipe, ecran.TH.p_acompte_partage, ecran.TH.p_en_attente];
   try {
     for (const vide of ["", "   ", undefined, null]) {
@@ -209,6 +217,7 @@ test("écran du partenaire : le nom vient de l'entreprise ; vide, les textes dis
     assert.equal(ecran.TH.p_en_attente, "ยังไม่ได้จ่าย ถาม Alex ก่อน");
     assert.equal(ecran.paiementTh({ paiement: "en_attente" }), ecran.TH.p_en_attente);
   } finally {
+    (await js("i18n.mjs")).forcerLangue("fr");
     ecran.reglerDestinataire("");
   }
   const vue = fs.readFileSync(path.join(racine, "src/gestion/js/views/courses-partenaire.mjs"), "utf8");

@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-pret.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
 // Toutes les migrations, dans l'ordre (plus seulement 18 à 99) : le contrôle suit la base telle qu'elle est.
 ok(migrations.indexOf("migration-85-whatsapp-pret.sql") > migrations.indexOf("migration-68-contacts-apporteurs.sql"), "la migration 85 passe après la 68, sur une base vide");
@@ -163,6 +164,7 @@ ok((await lien(sam)).dossier_id === dS, "la clé de service relie un client à u
 // ---- Se rejoue sans effet -----------------------------------------------------------------------------------------------------------
 const photo = async () => JSON.stringify((await db.query("select id, pret_reserver, pret_retire_le, updated_at from whatsapp_conversations order by id")).rows);
 const p1 = await photo();
+horsEtatFinal("retour-85 refusé tant que la 105 est là, puis retours 105 et 85 et rejeu", 9);
 await db.exec(lire("migration-85-whatsapp-pret.sql"));
 ok((await photo()) === p1, "la migration 85 se rejoue sans effet (aucune ligne touchée)");
 
