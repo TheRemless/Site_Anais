@@ -819,7 +819,7 @@ await bloc(async () => {
   await db.exec(`set session_replication_role = replica; delete from clients where id = '${H}'; set session_replication_role = origin;`);
   const etat = async (x) => JSON.stringify([await q(x, "select ligne, liees from corbeille where ligne ->> 'id' = $1", [DH]), await q(x, "select 1 from fichiers_a_effacer where chemin = $1", [f]), await q(x, "select libelle, details from journal where cible = any ($1) order by id", [[H, DH]])]);
   const avant = await etat(db), e = await effacer(db, { clients: [U] }), image = await db.dumpDataDir();
-  ok(e.refus === "autres_fiches" && e.fiches.length === 1 && e.fiches[0].id === H && e.fiches[0].genre === "supprimee" && e.fiches[0].raisons.join() === "nom", `homonyme déjà supprimée, autre numéro : c'est une question${e.refus ? "" : ` : ${JSON.stringify(e).slice(0, 200)}`}`);
+  ok(e.refus === "autres_fiches" && e.fiches.length === 1 && e.fiches[0].id === H && e.fiches[0].genre === "supprimee" && e.fiches[0].telephone === "+447700900771" && !!e.fiches[0].supprimee_le && e.fiches[0].raisons.join() === "nom", `homonyme déjà supprimée, autre numéro : c'est une question, avec son dernier numéro et sa date${e.refus ? "" : ` : ${JSON.stringify(e).slice(0, 200)}`}`);
   const b = await effacerVraiment(db, { clients: [U], distincts: [H] });
   ok(b.recu && (await etat(db)) === avant && b.homonymes === 1, `… « quelqu'un d'autre » : son dossier en corbeille, ses notes, son passeport et son journal sont identiques${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 200)}`}`);
   const db2 = new PGlite({ loadDataDir: image }), m = await effacerVraiment(db2, { clients: [U, H] });

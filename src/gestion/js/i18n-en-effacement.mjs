@@ -142,6 +142,7 @@ export const EN_EFFACEMENT = {
   "Photos et fichiers WhatsApp": "WhatsApp photos and files",
   "Le message reste, le fichier part. Déjà supprimés à 90 jours.": "The message stays, the file goes. Already deleted after 90 days.",
   "Corbeille des dossiers": "Deleted client files",
+  "supprimée le {date}": "deleted on {date}",
   "fiche déjà supprimée, des traces restent": "record already deleted, traces remain",
   "Fichiers à son nom, dans un dossier supprimé": "Files in their name, in a deleted client file",
   "On ne sait plus à qui était le dossier. Cochez les fichiers qui sont à elle.": "Whose client file it was is no longer known. Tick the files that are theirs.",

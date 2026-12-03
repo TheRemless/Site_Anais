@@ -1051,17 +1051,17 @@ begin
         case when exists (select 1 from unnest(tels) t where meme_telephone(t, c.telephone)) then 'telephone' end,
         case when exists (select 1 from unnest(mails) m where lower(m) = lower(btrim(c.email))) then 'email' end,
         case when exists (select 1 from whatsapp_conversations w where w.id = any (vs) and w.client_id = c.id) then 'conversation' end,
-        case when eff_mots(coalesce(c.prenom, '') || ' ' || c.nom) in (select m from siens where m <> '') then 'nom' end], null) raisons
+        case when eff_mots(coalesce(c.prenom, '') || ' ' || c.nom) in (select m from siens where m <> '') then 'nom' end], null) raisons, null::text telephone, null::timestamptz supprimee_le
     from clients c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.id <> all (cs) and (not rejeu or c.created_at <= avant)
     union all
     select w.id, 'conversation', coalesce(w.nom, w.telephone, ''), w.telephone, array_remove(array[case when w.client_id = any (cs) then 'reliee' end, case when exists (select 1 from unnest(tous_tels) t where meme_telephone(t, w.telephone)) then case when exists (select 1 from unnest(tels) t where meme_telephone(t, w.telephone)) then 'telephone' else 'ancien_telephone' end end,
-      case when eff_mots(w.nom) in (select m from siens where m <> '') then 'nom' end], null)
+      case when eff_mots(w.nom) in (select m from siens where m <> '') then 'nom' end], null), null, null
     from whatsapp_conversations w where w.organisation_id = p_org and w.id <> all (vs) and (w.client_id is null or w.client_id <> all (distincts)) and (not rejeu or w.created_at <= avant)
       and w.partenaire_id is null and not exists (select 1 from clients k where k.id = any (distincts) and meme_telephone(k.telephone, w.telephone))
     union all
     select x.id, 'supprimee', coalesce(x.nom, ''), (select e.nom from entites e where e.id = x.entite_id), array_remove(array[case when exists (select 1 from unnest(tels) t where meme_telephone(t, x.tel)) then 'telephone' end, case when exists (select 1 from unnest(mails) m where lower(m) = lower(x.mail)) then 'email' end,
-      case when eff_mots(x.nom) in (select m from siens where m <> '') or (eff_mots(x.nom) ~ ' ' and eff_est_elle(x.nom, dits || cand, prenoms, true)) then 'nom' end], null)
-    from jsonb_to_recordset(parties) x(id uuid, nom text, entite_id uuid, ne timestamptz, tel text, mail text) where x.id <> all (anciens) and (not rejeu or x.ne <= avant))
+      case when eff_mots(x.nom) in (select m from siens where m <> '') or (eff_mots(x.nom) ~ ' ' and eff_est_elle(x.nom, dits || cand, prenoms, true)) then 'nom' end], null), x.tel, x.le
+    from jsonb_to_recordset(parties) x(id uuid, nom text, entite_id uuid, ne timestamptz, le timestamptz, tel text, mail text) where x.id <> all (anciens) and (not rejeu or x.ne <= avant))
   select jsonb_agg(to_jsonb(a) order by a.nom, a.id) filter (where a.id <> all (distincts)), count(*) filter (where (rejeu or a.id = any (distincts)) and 'nom' = any (a.raisons)),
     array_agg(a.id) filter (where (rejeu or a.id = any (distincts)) and 'telephone' = any (a.raisons))
   into liste, homonymes, v2 from autres a where cardinality(a.raisons) > 0;

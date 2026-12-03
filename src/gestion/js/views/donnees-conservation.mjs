@@ -90,7 +90,7 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
         "fieldset",
         null,
         h("legend", null, f.nom || tr("Sans nom")),
-        h("p", { class: "aide" }, [f.genre === "conversation" ? tr("conversation WhatsApp") : f.genre === "supprimee" ? tr("fiche déjà supprimée, des traces restent") : null, f.genre === "conversation" ? null : f.entreprise, f.genre === "conversation" && f.entreprise !== f.nom ? f.entreprise : null, f.raisons.map((r) => tr(RAISONS_FICHE[r] || r)).join(", ")].filter(Boolean).join(" · ")),
+        h("p", { class: "aide" }, [f.genre === "conversation" ? tr("conversation WhatsApp") : f.genre === "supprimee" ? tr("fiche déjà supprimée, des traces restent") : null, f.genre === "conversation" ? null : f.entreprise, f.genre === "conversation" && f.entreprise !== f.nom ? f.entreprise : null, f.telephone || null, f.supprimee_le ? tr("supprimée le {date}", { date: jour(f.supprimee_le) }) : null, f.raisons.map((r) => tr(RAISONS_FICHE[r] || r)).join(", ")].filter(Boolean).join(" · ")),
         radio("meme", tr("C'est la même personne, l'effacer aussi")),
         radio("autre", tr("C'est quelqu'un d'autre, la garder"))
       );
