@@ -7,6 +7,7 @@
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-banque.mjs
 import { PGlite } from "@electric-sql/pglite";
+import { migrations as listeMigrations } from "./verif-migrations.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -37,8 +38,7 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const NUM = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
+const migrations = listeMigrations(W);
 
 const db = new PGlite();
 await db.exec(harnais);
@@ -175,7 +175,7 @@ async function contexte(userId, entite = SECRET, org = Z) {
   const perms = (await sb.rpc("permissions_dans", { e: entite })).data || [];
   let banque = null;
   if (perms.includes("banque.voir")) { const source = creerSourceBanque({ sb, organisation: org }); if (await source.peutBanque(entite)) banque = source; }
-  return { permissions: perms, charger: async () => [], reglages: {}, ...(banque ? { banque } : {}) };
+  return { permissions: perms, charger: async () => [], reglages: {}, reserver: async () => true, ...(banque ? { banque } : {}) };
 }
 const appel = async (ctx, nom, entree) => { const r = await executer(nom, entree, ctx, memoDepuis([])); return { ...r, texte: JSON.stringify(r.contenu) }; };
 const vide = { compte: "", mois: "", du: "", au: "", montant: "", sens: "", texte: "" };
@@ -213,7 +213,7 @@ console.log("2. salaires");
   const l = await appel(ctx, "banque_mouvements", liste({ mois: "2026-11" }));
   const salaires = l.contenu.lignes.filter((x) => x.detail);
   ok(salaires.length === 2, `sans salaires.voir : les deux lignes de salaire sont réduites à leur montant (${salaires.length})`);
-  ok(salaires.every((x) => Object.keys(x).sort().join() === "compte,date,detail,devise,montant,ref,sens,statut"), "elles n'ont que date, montant, sens, statut et la mention de détail réservé");
+  ok(salaires.every((x) => Object.keys(x).sort().join() === "compte,date,detail,devise,lien,montant,ref,sens,statut"), "elles n'ont que date, montant, sens, statut et la mention de détail réservé");
   ok(!SALARIE.test(l.texte), "ni nom, ni compte, ni libellé de salarié dans la liste");
   const d = await appel(ctx, "banque_mouvement", detail({ montant: "30000", du: "2026-11-25", au: "2026-11-25" }));
   ok(d.contenu.masque === true && !SALARIE.test(d.texte) && !d.contenu.parts, "détail d'une ligne de salaire : montant seul, aucune part, aucune contrepartie");
@@ -239,7 +239,8 @@ console.log("3. numéros");
   const ctx = await contexte(avec);
   const rendus = [await appel(ctx, "banque_mouvements", liste({ mois: "2026-11" })), await appel(ctx, "banque_mouvement", detail({ montant: "500" })), await appel(ctx, "banque_mouvement", detail({ mouvement: "M-" + M_200.replace(/-/g, "").slice(0, 8) })), await appel(ctx, "banque_fiches_possibles", { mouvement: "M-" + M_200.replace(/-/g, "").slice(0, 8), sorte: "", montant: "", date: "", recherche: "" }), await appel(ctx, "banque_nets_sortis", { tout: true, recherche: "" })];
   const t = rendus.map((r) => r.texte).join("\n");
-  ok(!/\d{7,}/.test(t.replace(/\d{4}-\d{2}-\d{2}/g, "").replace(/M-[0-9a-f]{8}/g, "")), "aucune suite de 7 chiffres ou plus dans aucun résultat");
+  // Les liens vers l'écran portent des identifiants de la base (compte, dossier, entreprise), jamais un numéro du relevé.
+  ok(!/\d{7,}/.test(t.replace(/"lien":"#\/[^"]*"/g, "").replace(/\d{4}-\d{2}-\d{2}/g, "").replace(/M-[0-9a-f]{8}/g, "")), "aucune suite de 7 chiffres ou plus dans aucun résultat");
   for (const x of ["111-1-11111-1", "11111", "7777777777", "9876543210", "1234567890", "9998887776665", "4111 1111 1111 1111", "00123456", "TH22 1234", "5551112223", "202611210001"]) ok(!t.includes(x), `« ${x} » n'apparaît jamais en entier`);
   ok(/Courant Secret …1111/.test(t) || /Courant Secret …\d+/.test(t), "le compte de l'entreprise se lit par sa fin");
   const iban = await appel(ctx, "banque_mouvement", detail({ montant: "500" }));

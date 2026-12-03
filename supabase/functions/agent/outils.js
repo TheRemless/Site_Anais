@@ -37,7 +37,7 @@ import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
-import { NOMS_OUTILS_BANQUE, OUTILS_BANQUE, executerBanque, peutLireBanque } from "./banque-lecture.js";
+import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, OUTILS_BANQUE, executerBanque, peutLireBanque } from "./banque-lecture.js";
 import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus } from "./memoire.js";
 
 // ---- Petits outils de texte -----------------------------------------------------------------------------------------------------------
@@ -562,16 +562,20 @@ const AJOUTS = {
 // `apporteur` : la conversation est liée à un contact apporteur (ctx.apporteur) ; proposer_reponse reçoit alors le champ « destinataire ».
 // `vouchers` : la personne lit les réservations de l'entreprise active, Secret ou Taxi (peutTrouverVouchers) ; trouver_vouchers s'ajoute
 // avant les outils WhatsApp. Sinon il n'existe pas pour le modèle.
-export function outilsPour(permissions = [], { unifie = false, whatsapp = false, apporteur = false, vouchers = false, memoire = false, banque = false } = {}) {
+// `compta` : les outils comptables (compta-lecture.js), passés par la fonction avec leur exécuteur : ce fichier ne les importe pas, les
+// autres fonctions qui l'embarquent (boîte WhatsApp) ne les portent pas.
+export function outilsPour(permissions = [], { unifie = false, whatsapp = false, apporteur = false, vouchers = false, memoire = false, banque = false, compta = null } = {}) {
   const base = avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur);
   const ctx = { permissions };
   const outilVouchers = vouchers === true ? [unifie ? { ...OUTIL_VOUCHERS, description: OUTIL_VOUCHERS.description + UNIFIE_VOUCHERS } : OUTIL_VOUCHERS] : [];
-  const avecWa = (liste) => [...liste, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(memoire === true ? [OUTIL_RETENIR] : [])];
+  const avecWa = (liste) => [...liste, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(Array.isArray(compta) ? compta : []), ...(memoire === true ? [OUTIL_RETENIR] : [])];
   if (!voitPartenaires(ctx)) return avecWa(base);
   return avecWa(base.map((o) => (AJOUTS[o.name] ? { ...o, description: o.description + AJOUTS[o.name].partenaires + (voitNets(ctx) ? AJOUTS[o.name].nets : "") } : o)));
 }
 // Les outils d'un échange, d'après le contexte (droits, mode unifié, boîte WhatsApp). Utilisé par la boucle (boucle.js).
-export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx) });
+export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null });
+// Les outils comptables : proposés quand la fonction les a posés (droits lus avec la session, discussion réservable).
+export const peutCompter = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && Array.isArray(ctx.compta.outils) && typeof ctx.compta.executer === "function");
 export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course"];
 
 // La confirmation de course dont parle l'agent : le message de la personne qui commence par `debut` (espaces et casse ignorés), sinon le seul
@@ -619,8 +623,8 @@ function normaliser(schema, v, oublie = false) {
   if (schema.type === "boolean") return typeof v === "boolean" ? v : VIDE;
   return VIDE;
 }
-export function normaliserEntree(nom, e, { unifie = false, apporteur = false } = {}) {
-  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, OUTIL_RETENIR].find((o) => o.name === nom);
+export function normaliserEntree(nom, e, { unifie = false, apporteur = false, autres = [] } = {}) {
+  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR].find((o) => o.name === nom);
   if (!def || !e || typeof e !== "object" || Array.isArray(e)) return null;
   const r = normaliser(def.input_schema, e);
   return r === VIDE ? null : r;
@@ -2230,20 +2234,49 @@ async function proposerImportBrochure(e, ctx) {
 
 // ---- Exécution -------------------------------------------------------------------------------------------------------------------
 
+// Tous les nombres d'un résultat d'argent (au moins 1).
+function nombresDe(v, set) {
+  if (typeof v === "number" && Math.abs(v) >= 1) set.add(Math.abs(v));
+  else if (v && typeof v === "object") for (const x of Object.values(v)) nombresDe(x, set);
+  return set;
+}
+// Ce qu'il faudra tenir pour relire une réponse tirée de la Banque : « banque.voir » dans chaque entreprise où la personne le tient, plus,
+// selon ce que le résultat porte, les nets, les montants des clients et les salaires. Plutôt un droit de trop qu'un de moins.
+async function droitsBanqueLus(resultat, ctx) {
+  const texte = JSON.stringify(resultat || {});
+  if (!resultat || ["droit_banque_manquant", "aucun_compte"].includes(resultat.erreur)) return [];
+  const droits = (await ctx.banque.droits()) || {};
+  const out = [];
+  for (const [id, l] of Object.entries(droits)) {
+    if (!l.includes("banque.voir")) continue;
+    out.push(`${id}:banque.voir`);
+  }
+  for (const [id, l] of Object.entries(droits)) {
+    if (l.includes("partenaires.nets") && /"(net|commission)_|"fiche"|"fiches"/.test(texte)) out.push(`${id}:partenaires.nets`);
+    if (l.includes("finances.voir") && /"paiements_clients"/.test(texte)) out.push(`${id}:finances.voir`);
+    if (l.includes("salaires.voir") && /salaire/i.test(texte)) out.push(`${id}:salaires.voir`);
+  }
+  return out;
+}
+
 // Exécute un appel d'outil. Rend { contenu (ce qui repart chez Claude, en JSON), carte? (proposition à afficher), memo mis à jour }.
 // Une erreur d'outil n'arrête pas la conversation : elle repart chez Claude marquée comme telle.
 export async function executer(nom, entree, ctx, memo) {
   const whatsapp = NOMS_OUTILS_WHATSAPP.includes(nom);
   const voucher = nom === NOM_OUTIL_VOUCHERS;
   const banque = NOMS_OUTILS_BANQUE.includes(nom);
-  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && !whatsapp && !voucher && !banque) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
+  const compta = NOMS_OUTILS_COMPTA.includes(nom);
+  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && !whatsapp && !voucher && !banque && !compta) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
   // Boîte WhatsApp : refusée à l'exécution aussi pour qui ne la lit pas, ou hors de Secret et Taxi (ZTP, Mook, boîte de préparation).
   if (whatsapp && !peutLireWhatsApp(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Vouchers : refusés à l'exécution aussi hors de Secret et Taxi, sans le droit de lire les réservations, ou avec « vouchers.seul ».
   if (voucher && !peutTrouverVouchers(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Banque (banque-lecture.js) : lecture seule, refusée à l'exécution aussi sans le droit « banque.voir » (relu à chaque appel).
   if (banque && !peutLireBanque(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
-  const propre = normaliserEntree(nom, entree, { unifie: estUnifie(ctx), apporteur: !!ctx.apporteur });
+  if (compta && !peutCompter(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  // Un outil d'argent ne s'exécute que si la discussion peut être réservée à qui tient les mêmes droits.
+  if ((banque || compta) && typeof ctx.reserver !== "function") return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  const propre = normaliserEntree(nom, entree, { unifie: estUnifie(ctx), apporteur: !!ctx.apporteur, autres: compta ? ctx.compta.outils : [] });
   if (!propre) return { contenu: { erreur: "entree_invalide", conseil: "Reprends l'appel avec des valeurs au bon format (textes, nombres entiers positifs, valeurs des listes fermées)." }, erreur: true };
   entree = propre;
   // Itinéraire sur demande (itineraire.js) : le seul refus, planifier_course qui recalculerait un pickup déjà donné pour ce service pendant
@@ -2272,7 +2305,16 @@ export async function executer(nom, entree, ctx, memo) {
       for (const p of prix || []) if (["catalogue", "saisi"].includes(p.origine) && Number(p.prix) > 0 && memo.prixCarte.length < 40) memo.prixCarte.push(Number(p.prix));
       return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
     }
-    const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers, ...Object.fromEntries(NOMS_OUTILS_BANQUE.map((n) => [n, (e, c) => executerBanque(n, e, c)])) }[nom];
+    // Argent (Banque et comptabilité) : la discussion est réservée AVANT que le résultat parte chez Claude ; sinon rien n'est rendu.
+    if (banque || compta) {
+      const r = compta ? await ctx.compta.executer(nom, entree, ctx) : await executerBanque(nom, entree, ctx);
+      const droits = compta ? r.droits || [] : await droitsBanqueLus(r.resultat, ctx);
+      if (droits.length && !(await ctx.reserver(droits))) return { contenu: { erreur: "discussion_non_reservee", conseil: "La discussion n'a pas pu être réservée à ceux qui ont ces droits : rien n'est montré. Dis de réessayer, ou d'ouvrir l'écran." }, erreur: true };
+      // Aucun de ces montants n'entre dans une réponse au client.
+      if (memo.internes) nombresDe(r.resultat, memo.internes);
+      return { contenu: r.resultat, erreur: !!(r.resultat && r.resultat.erreur) };
+    }
+    const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers }[nom];
     const r = await f(entree, ctx, memo);
     ajouter(r);
     // Les vols déjà notés sur les réservations du dossier lu : une source pour une carte (« même vol que l'aller »).

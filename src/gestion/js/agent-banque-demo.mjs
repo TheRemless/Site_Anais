@@ -3,6 +3,7 @@
 // (store-local.mjs, banque-local.mjs) ; un agent simulé lit la demande en quelques mots (montant, jour, sens), appelle l'outil, puis
 // décrit ce qu'il a lu et renvoie vers l'écran Banque pour le geste. Il ne valide, ne refuse, n'ignore et ne modifie rien.
 import { DROIT_BANQUE, executerBanque, peutLireBanque } from "./agent-banque-lecture.mjs";
+import { paiementsCandidats } from "./banque-fiches.mjs";
 
 // « à quoi correspond ce virement de 200 du 20.11 ? », « pourquoi ce net est noté non payé alors que le virement est sur le relevé ? ».
 export const questionBanque = (texte) => /\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|relev[ée]|banque|bancaire|rapproch\w*)\b|net[s]? (?:sorti|pay[ée]|non pay)|commission (?:re[çc]ue|pleine)/i.test(String(texte || ""));
@@ -50,6 +51,16 @@ export function sourceBanqueDemo({ data, organisation, permissions, optionPrise,
       return imp ? { import_id: imp.id, periode: imp.periode } : null;
     },
     fiches: async (c) => lot(c),
+    // Les paiements des clients, classés comme à l'écran « Expliquer ».
+    paiements: async ({ entites: ids, date, montant, recherche, devise }) => {
+      const paiements = (data.paiements || []).filter((p) => ids.includes(p.entite_id));
+      const dossiers = (data.dossiers || []).filter((d) => paiements.some((p) => p.dossier_id === d.id));
+      const deja = new Map();
+      for (const r of data.banque_rapprochements) if (r.statut === "valide" && r.cible === "paiement" && r.cible_id) deja.set(`paiement:${r.cible_id}`, (deja.get(`paiement:${r.cible_id}`) || 0) + c2(r.montant));
+      const jour = date ? Date.parse(`${date}T00:00:00Z`) / 86400000 : null;
+      const proches = paiements.filter((p) => jour === null || Math.abs(Date.parse(`${p.date}T00:00:00Z`) / 86400000 - jour) <= 45);
+      return paiementsCandidats({ dossiers, clients: data.clients || [] }, proches, { montant, date, recherche, deja, devise, deviseDe: (e) => ((data.reglages || {})[e] || {}).devise || "", autresDevises: true });
+    },
     netsSortis: async (entiteId) => {
       const par = new Map();
       for (const r of data.banque_rapprochements) {

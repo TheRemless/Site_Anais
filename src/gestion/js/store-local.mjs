@@ -65,6 +65,7 @@ import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNume
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
 import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
 import { banqueDemo } from "./banque-demo.mjs";
+import { contenuSansLecturesBanque } from "./agent-banque-lecture.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
 // v13 (lot D, 17.11.2026) : rôle Administrateur calculé (tous_droits), droit « partenaires.prix », historique des réglages.
@@ -598,10 +599,36 @@ export function creer() {
     const c = data.agent_cartes.find((x) => x.id === id);
     return c && data.agent_conversations.some((v) => v.id === c.conversation_id && convAgentVisible(v)) ? c : null;
   };
+  // Les outils d'argent de la démonstration : la comptabilité d'abord, la Banque pour un mouvement précis. Chargés à la demande.
+  async function argentDemo(store, entiteId, texte, perms) {
+    const { questionBanque, sourceBanqueDemo, repondreBanqueDemo } = await import("./agent-banque-demo.mjs");
+    const { questionCompta, sourceComptaDemo, repondreComptaDemo } = await import("./agent-compta-demo.mjs");
+    const ajd = aujourdhui();
+    const optionBanque = optionDemo("banque");
+    const permissions = (id) => permissionsDans(contexte(), id);
+    const banqueDans = (id) => optionBanque && permissions(id).includes("banque.voir");
+    // Une question sur un virement ou un mouvement précis est de la Banque ; le reste, de la comptabilité.
+    const precise = /\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|transfer|transaction)\b|net[s]? (?:sorti|pay[ée] alors|non pay)/i.test(texte);
+    if (!precise && questionCompta(texte, ajd)) {
+      const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
+      if (source) return repondreComptaDemo(texte, source, ajd);
+    }
+    if (!questionBanque(texte)) return null;
+    const source = data.entites.some((x) => x.organisation_id === monOrg() && banqueDans(x.id)) ? sourceBanqueDemo({ data, organisation: monOrg(), permissions, optionPrise: optionBanque, mois: (c, p) => store.banqueMois(c, p) }) : null;
+    const lue = source ? await repondreBanqueDemo(texte, source, ajd, perms.includes("banque.voir") ? perms : [...perms, "banque.voir"]) : null;
+    if (!lue) return null;
+    const droits = data.entites.filter((x) => x.organisation_id === monOrg() && banqueDans(x.id)).flatMap((x) => [`${x.id}:banque.voir`, ...(/"(net|commission)_|"fiche/.test(JSON.stringify(lue.resultat)) && permissions(x.id).includes("partenaires.nets") ? [`${x.id}:partenaires.nets`] : [])]);
+    return { ...lue, droits };
+  }
   const convAgentVisible = (c) => {
     if (!c) return false;
     const p = permissionsDans(contexte(), c.entite_id);
-    return p.includes("dossiers.ecrire") && (c.user_id === utilisateur.user_id || voitEquipe(p, voitTout(contexte(), c.entite_id)));
+    // Discussions réservées (comme agent_droits_tenus) : qui parle d'argent ne se relit que par qui tient les mêmes droits.
+    const tenus = (c.droits_requis || []).every((d) => {
+      const [e, code] = d.split(":");
+      return code === "voit_tout" ? voitTout(contexte(), e) : permissionsDans(contexte(), e).includes(code);
+    });
+    return tenus && p.includes("dossiers.ecrire") && (c.user_id === utilisateur.user_id || voitEquipe(p, voitTout(contexte(), c.entite_id)));
   };
   // La carte mixte de la démonstration : seulement quand la personne travaille dans les deux entreprises (comme modeUnifie) et que la demande
   // cite une excursion en bateau et un transfert.
@@ -1925,24 +1952,24 @@ export function creer() {
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
         return { ok: true };
       }
-      // L'Assistant lit la Banque (02.12.2026), en lecture seule : les vrais outils (agent-banque-lecture.mjs, le même fichier que la fonction)
-      // sur les données de la démo, avec ses droits. Rien ne s'écrit : les gestes restent dans l'écran Banque.
-      const { questionBanque, sourceBanqueDemo, repondreBanqueDemo } = await import("./agent-banque-demo.mjs");
-      const optionBanque = ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque");
-      const sourceB = !wc && perms.includes("banque.voir") && questionBanque(texte) ? sourceBanqueDemo({ data, organisation: monOrg(), permissions: (id) => permissionsDans(contexte(), id), optionPrise: optionBanque, mois: (c, p) => this.banqueMois(c, p) }) : null;
-      const lueB = sourceB ? await repondreBanqueDemo(texte, sourceB, aujourdhui(), perms) : null;
-      if (lueB) {
-        surEvenement({ t: "etape", outil: lueB.appel.name });
-        await new Promise((ok) => setTimeout(ok, 400));
-        message("assistant", [lueB.appel]);
-        message("user", [{ type: "tool_result", tool_use_id: lueB.appel.id, content: JSON.stringify(lueB.resultat), ...(lueB.resultat.erreur ? { is_error: true } : {}) }]);
-        surEvenement({ t: "texte", delta: lueB.phrase });
-        message("assistant", [{ type: "text", text: lueB.phrase }]);
-        conv.apercu = lueB.phrase.replace(/\s+/g, " ").slice(0, 200);
-        conv.maj_le = maintenant();
-        sauve();
-        surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
-        return { ok: true };
+      // Argent (Banque et comptabilité), en lecture seule : les vrais outils sur les données de la démo, avec ses droits. Rien ne s'écrit que
+      // la réservation de la discussion ; le résultat brut n'est pas gardé. Jamais dans une discussion liée à WhatsApp, comme la fonction.
+      if (!wc && !conv.whatsapp_conversation_id) {
+        const lue = await argentDemo(this, e, texte, perms);
+        if (lue) {
+          surEvenement({ t: "etape", outil: lue.appel.name });
+          await new Promise((ok) => setTimeout(ok, 400));
+          conv.droits_requis = [...new Set([...(conv.droits_requis || []), ...lue.droits])].sort();
+          message("assistant", [lue.appel]);
+          message("user", contenuSansLecturesBanque([{ type: "tool_result", tool_use_id: lue.appel.id, content: JSON.stringify(lue.resultat), ...(lue.resultat.erreur ? { is_error: true } : {}) }], [{ role: "assistant", content: [lue.appel] }]));
+          surEvenement({ t: "texte", delta: lue.phrase });
+          message("assistant", [{ type: "text", text: lue.phrase }]);
+          conv.apercu = lue.phrase.replace(/[*]|#\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 200);
+          conv.maj_le = maintenant();
+          sauve();
+          surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+          return { ok: true };
+        }
       }
       // L'Assistant donne les vouchers (21.11.2026) : le vrai outil (agent-vouchers.mjs) sur les données de la démo, avec ses droits ; les
       // cartes se refont dans l'écran depuis le résultat gardé dans le fil, comme avec la fonction.

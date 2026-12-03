@@ -43,6 +43,15 @@
 // masqués), les parts, leur raison, et pour une fiche le dossier, le client, le partenaire, le service et ses montants de net ou de
 // commission selon les droits. Ces résultats ne repartent pas au message suivant (retirerLecturesBanque).
 //
+// Comptabilité (compta-lecture.js, 03.12.2026) : cinq outils de lecture (ce qu'on nous doit et ce qu'on doit, le point d'un mois, ce qui
+// manque pour le boucler, la fiduciaire, le détail d'un montant) sur TOUTES les entreprises de l'organisation où la personne a le droit,
+// quelle que soit celle de la discussion, ZTP comprise (ENTREPRISES_UNIFIEES ne sert pas ici). Les droits de chaque entreprise sont relus à
+// chaque appel, tout se lit avec `sb` (compta-source.js), rien n'est écrit, et les calculs sont ceux des écrans. Ce qui part chez Anthropic :
+// les montants, dates, références de dossier, noms de clients et de partenaires que l'écran correspondant montre à cette personne, les
+// libellés (numéros masqués), les motifs d'une correction et, du journal, les montants, dates et statuts seulement. Banque et comptabilité
+// ne sont proposées que si la discussion peut être réservée (migration des discussions réservées) et jamais dans une discussion liée à
+// WhatsApp (un message de client y est lu : il ne doit pas pouvoir demander des chiffres).
+//
 // Réponse en flux NDJSON (une ligne JSON par événement) : { t: "conversation" | "etape" | "texte" | "planning" | "vouchers" | "carte" | "fin" | "erreur" }.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -57,6 +66,8 @@ import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, mo
 import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
+import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, paiementsCandidats } from "./compta-lecture.js";
+import { creerSourceCompta } from "./compta-source.js";
 import { creerSourceBanque } from "./banque-source.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
 import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAIRE, OSRM_BASE, USER_AGENT, cheminOsrm, cleItineraire, cleZone, corpsItineraire, delaiAvant, lireGeocode, lireItineraire, lireNominatim, lireOsrm, parametresGeocode, parametresNominatim, situerLieu, VALIDITE_JOURS, VALIDITE_GOOGLE_JOURS, GOOGLE_PLACES, GOOGLE_ROUTES, CHAMPS_PLACES, CHAMPS_ROUTES, corpsPlaces, corpsRoutes, lirePlaces, lireRoutes } from "./temps.js";
@@ -1154,17 +1165,36 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // Un contact WhatsApp apporteur (PR D) : sa consigne s'ajoute à chaque échange de la conversation liée.
   // trouver_vouchers proposé ou non : les mêmes droits que l'exécution (outils.js, peutTrouverVouchers).
   const avecVouchers = peutTrouverVouchers({ permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), vouchers });
-  // ---- Banque (banque-lecture.js, 02.12.2026) : LECTURE SEULE, avec la session de la personne ---------------------------------------
-  // Proposée seulement si l'entreprise active (ou l'une des deux en espace unifié) donne « banque.voir » ET que la Banque est allumée pour
-  // l'organisation (banque_peut). Rien n'est écrit : aucun insert, update ni appel d'une fonction de geste (banque-source.js, qu'un test lit).
-  // Les droits de chaque entreprise de l'organisation sont relus à chaque appel d'outil ; une lecture qui échoue donne une panne, jamais un
-  // repli sur les tables.
-  const orgBanque = ent.data?.organisation_id || null;
+  // ---- Banque et comptabilité (banque-lecture.js, compta-lecture.js) : LECTURE SEULE, avec la session de la personne ----------------
+  // Sur toutes les entreprises de l'organisation où la personne a le droit, pas seulement l'entreprise active. Rien n'est écrit : aucun
+  // insert, update ni appel d'une fonction de geste (banque-source.js et compta-source.js, qu'un test lit). Les droits sont relus à chaque
+  // appel d'outil ; une lecture qui échoue donne une panne, jamais un repli.
+  // La discussion doit pouvoir être réservée à qui tient les mêmes droits (colonne droits_requis) : sans elle, aucun de ces outils.
+  // Une discussion liée à WhatsApp n'en a aucun.
+  const orgArgent = ent.data?.organisation_id || null;
   let banque: Record<string, unknown> | null = null;
-  if (orgBanque && droits.includes("banque.voir")) {
-    const source = creerSourceBanque({ sb, organisation: orgBanque });
-    if ((await Promise.all(idsEntites.map(source.peutBanque))).some(Boolean)) banque = source;
+  let compta: Record<string, unknown> | null = null;
+  const lieeWhatsApp = !!(waId || waLiee || waLue || conv!.whatsapp_conversation_id);
+  if (orgArgent && !lieeWhatsApp) {
+    const reservable = await sb.from("agent_conversations").select("droits_requis").eq("entite_id", entiteId).eq("id", conv!.id).maybeSingle();
+    if (!reservable.error) {
+      const sourceB = creerSourceBanque({ sb, organisation: orgArgent, candidats: paiementsCandidats });
+      const droitsB = await sourceB.droits().catch(() => ({}));
+      if (Object.values(droitsB as Record<string, string[]>).some((l) => l.includes("banque.voir"))) banque = sourceB;
+      const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB });
+      const acces = await Promise.all([sourceC.entreprises(), sourceC.options()]).then(([entreprises, options]) => aUnAccesCompta(entreprises, options), (err) => {
+        console.error("agent : accès comptable", String((err as Error)?.message || err).slice(0, 200));
+        return false;
+      });
+      if (acces) compta = { ...sourceC, outils: OUTILS_COMPTA, executer: executerCompta };
+    }
   }
+  // Ce qui a servi à répondre est noté sur la discussion avant que le résultat parte chez Claude (reserver_agent_conversation).
+  const reserver = async (liste: string[]) => {
+    const r = await sb.rpc("reserver_agent_conversation", { p_conversation: conv!.id, p_droits: liste });
+    if (r.error) console.error("agent : réserver la discussion", r.error.message);
+    return !r.error && r.data === true;
+  };
   // Calcul d'itinéraire seulement sur demande (itineraire.js, 22.11.2026) : décidé sur le message de cet échange et les textes déjà gardés de
   // la personne. Le modèle le lit dans le contexte ; l'exécution ne refuse qu'un pickup recalculé (outils.js, executer, bloquerRecalcul).
   // anciens.data va du plus récent au plus ancien : remis dans l'ordre, les deux derniers sont les plus récents.
@@ -1200,7 +1230,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const memoireOn = memoireAllumee(reglages);
   const memoireLue = memoireOn ? await lireMemoire(sb, { entites: [entiteId], nets: lusNets }) : { habitudes: [], parClient: new Map(), erreur: false };
   const memoire = blocMemoireEntreprise(memoireLue.habitudes.filter((l) => l.entite_id === entiteId), { qui: ra.responsable || "l'équipe" });
-  const systemeBase = consignes({ banque: !!banque, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
+  const systemeBase = consignes({ banque: !!banque, compta: !!compta, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
   const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut(reglages) });
   const lignesAppris = lus.lignes;
   // Chez Secret et Taxi, les réponses corrigées perdent leur signature avant de servir d'exemple (prompt.js, blocApprentissages).
@@ -1269,7 +1299,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle. AS-01 : hors
   // organisation éditrice, les consignes (prompt.js, lot L5) parlent encore des demandes d'amélioration : une ligne dit qu'il n'y en a pas.
   const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? "" : SANS_AMELIORATION);
-  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
+  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
 
   const debut = Date.now();

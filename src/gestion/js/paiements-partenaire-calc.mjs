@@ -303,5 +303,5 @@ export function chercherPaiements(liste, recherche, texteDe = () => "") {
 export function detailDu(reservations, netDe) {
   return (reservations || [])
     .map((r) => ligneAPayer(r, netDe(r)))
-    .sort((a, b) => (b.reste > 0) - (a.reste > 0) || String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
+    .sort((a, b) => Number(b.reste > 0) - Number(a.reste > 0) || String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
 }

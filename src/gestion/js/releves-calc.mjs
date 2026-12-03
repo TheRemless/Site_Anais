@@ -138,7 +138,7 @@ export function relevesDuMois(lignes, versions) {
     const calculees = g.brutes.map(calculerLigne);
     return { cle: g.cle, nom: qui.nom || "", adresse: qui.adresse || "", brutes: g.brutes, lignes: calculees, totaux: totaux(calculees), versions: tri, etat: g.cle ? etatReleve(g.brutes, g.versions) : { code: "sans_partenaire", changements: [], pret: null, envoyee: null, brouillon: null } };
   });
-  return releves.sort((x, y) => (!x.cle) - (!y.cle) || x.nom.localeCompare(y.nom, "en", { sensitivity: "base" }));
+  return releves.sort((x, y) => Number(!x.cle) - Number(!y.cle) || x.nom.localeCompare(y.nom, "en", { sensitivity: "base" }));
 }
 
 export const totauxDuMois = (releves) => totaux(releves.flatMap((r) => r.lignes));

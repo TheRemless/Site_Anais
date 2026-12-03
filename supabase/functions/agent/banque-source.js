@@ -16,7 +16,8 @@ async function parLots(ids, lire) {
   return out;
 }
 
-export function creerSourceBanque({ sb, organisation }) {
+// `candidats` : paiementsCandidats de l'écran « Expliquer » (compta-lecture.js, regroupé depuis banque-fiches.mjs), passé par la fonction.
+export function creerSourceBanque({ sb, organisation, candidats = null }) {
   const lire = async (requete, table) => {
     const { data, error } = await requete;
     if (error) throw new Error(`${table} : ${error.message}`);
@@ -92,6 +93,31 @@ export function creerSourceBanque({ sb, organisation }) {
       ]);
       return { nets, reservations, dossiers, clients, partenaires, valides, devises: Object.fromEntries(reglages.map((g) => [g.entite_id, g.devise || ""])) };
     },
+    // Les paiements des clients autour d'une date, par entreprise (la base les réserve à « finances.voir »), classés comme à l'écran.
+    paiements: candidats
+      ? async ({ entites, date, montant, recherche, devise }) => {
+          const org = await entitesOrg();
+          const ids = (entites || []).filter((x) => org.includes(x));
+          if (!ids.length) return [];
+          const jour = date ? Date.parse(`${date}T00:00:00Z`) : null;
+          const borne = (n) => new Date(jour + n * 86400000).toISOString().slice(0, 10);
+          let q = sb.from("paiements").select("id, entite_id, dossier_id, montant, date, moyen").in("entite_id", ids);
+          if (jour !== null) q = q.gte("date", borne(-45)).lte("date", borne(45));
+          const paiements = await lire(q.order("date", { ascending: false }).limit(1000), "paiements");
+          const dossiers = await parLots(paiements.map((p) => p.dossier_id), (lot) => lire(sb.from("dossiers").select("id, ref, client_id").in("entite_id", ids).in("id", lot).limit(100), "dossiers"));
+          const [clients, resumes, valides, reglages] = await Promise.all([
+            parLots(dossiers.map((d) => d.client_id), (lot) => lire(sb.from("clients").select("id, prenom, nom").in("entite_id", org).in("id", lot).limit(100), "clients")),
+            parLots(dossiers.map((d) => d.id), (lot) => lire(sb.from("dossiers_resume").select("dossier_id, devise").in("entite_id", ids).in("dossier_id", lot).limit(100), "dossiers_resume")),
+            parLots(paiements.map((p) => p.id), (lot) => lire(sb.from("banque_rapprochements").select("cible_id, montant").eq("organisation_id", organisation).eq("statut", "valide").eq("cible", "paiement").in("cible_id", lot).limit(1000), "banque_rapprochements")),
+            lire(sb.from("reglages").select("entite_id, devise:valeur->>devise").in("entite_id", ids), "reglages"),
+          ]);
+          const devises = new Map(resumes.map((r) => [r.dossier_id, r.devise]));
+          const deja = new Map();
+          for (const v of valides) deja.set(`paiement:${v.cible_id}`, (deja.get(`paiement:${v.cible_id}`) || 0) + Math.round(Number(v.montant) * 100));
+          const parEntite = Object.fromEntries(reglages.map((g) => [g.entite_id, g.devise || ""]));
+          return candidats({ dossiers: dossiers.map((d) => ({ ...d, devise: devises.get(d.id) || "" })), clients }, paiements, { montant, date, recherche, deja, devise, deviseDe: (e) => parEntite[e] || "", autresDevises: true, limite: 40 });
+        }
+      : undefined,
     // La fonction de la migration 217 revérifie « partenaires.nets » et « dossiers.lire ».
     netsSortis: async (entiteId) => {
       const r = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });

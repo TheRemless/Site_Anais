@@ -3,7 +3,8 @@
 //   - banque_mouvements : les lignes d'un relevé (mois, compte, statut, sens, montant, mots) ;
 //   - banque_mouvement : un mouvement en détail (parts validées, propositions en attente avec leur raison et leur confiance, la fiche visée,
 //     ce que la base refuserait probablement, questions de l'IA de la Banque) ;
-//   - banque_fiches_possibles : les commissions et les nets d'un montant et d'une date proches, avec ce qui reste à rapprocher ;
+//   - banque_fiches_possibles : les commissions, les nets et les paiements des clients d'un montant et d'une date proches, avec ce qui reste
+//     à rapprocher (les paiements : paiementsCandidats de l'écran « Expliquer », fourni par la source) ;
 //   - banque_nets_sortis : les nets sortis en banque et leur écart avec ce que le dossier note payé (migration 217).
 // L'Assistant ne valide, ne refuse, n'ignore, n'explique et ne modifie rien dans la Banque : aucun outil d'écriture, aucun appel à
 // banque_valider, banque_refuser, banque_classer, banque_ignorer ni banque_rouvrir, aucun insert ni update (un test lit ce fichier et
@@ -18,8 +19,8 @@
 //     salaires ». Jamais de repli sur une lecture directe des tables : une fonction en panne rend une panne, jamais une ligne non masquée ;
 //   - numéros de compte, de carte, d'IBAN et de chèque : jamais en entier (masquerNumeros, même règle que l'écran et que le prompt de la
 //     fonction « banque ») : on ne garde que la fin, « …5018 ». Valable pour tout texte libre (description, nom, note, libellé, raison) ;
-//   - aucune adresse de page ni lien dans un résultat : une ligne se désigne par sa référence « M-… » (huit premiers caractères), jamais par
-//     une adresse ; le geste se décrit en mots (compte, date, montant) ;
+//   - une ligne se désigne par sa référence « M-… » (huit premiers caractères) ; le seul lien rendu est celui de l'écran Banque de son compte
+//     et de son mois (« #/banque?… », liste blanche à l'écran, agent-liens.mjs), jamais une adresse externe ; le geste se décrit aussi en mots ;
 //   - les mouvements d'une autre organisation ne sont jamais lisibles (comptes filtrés sur ctx.banque.organisation, lignes revérifiées) ;
 //   - bornes : 25 lignes, 12 parts, 8 fiches, 20 nets par appel, 14 000 caractères par résultat ; au-delà, « tronque » le dit ;
 //   - les montants de net et de commission des fiches portent des clés « net_… » et « commission_… » : collecterInternes (outils.js) les
@@ -30,6 +31,10 @@
 // Deno et dans le navigateur.
 
 export const NOMS_OUTILS_BANQUE = ["banque_mouvements", "banque_mouvement", "banque_fiches_possibles", "banque_nets_sortis"];
+// Les outils comptables (compta-lecture.js, 03.12.2026). Ceux-là et ceux de la Banque parlent d'argent : leur résultat brut n'est jamais
+// gardé en base, et la discussion n'est ensuite lisible que par qui tient les mêmes droits.
+export const NOMS_OUTILS_COMPTA = ["compta_dus", "compta_mois", "compta_a_boucler", "compta_fiduciaire", "compta_detail"];
+export const NOMS_OUTILS_ARGENT = [...NOMS_OUTILS_BANQUE, ...NOMS_OUTILS_COMPTA];
 export const DROIT_BANQUE = "banque.voir";
 export const DROIT_SALAIRES = "salaires.voir";
 export const DROIT_NETS = "partenaires.nets";
@@ -52,7 +57,7 @@ export const RESULTAT_RETIRE = JSON.stringify({ retire: true, raison: "relire av
 const S = (description) => ({ type: "string", description });
 const B = (description) => ({ type: "boolean", description });
 const obj = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
-const GESTES = " L'Assistant ne modifie rien dans la Banque : les gestes (valider, refuser, expliquer, ignorer, rouvrir) se font dans l'écran Banque, dont tu dis le compte, la date, le montant et le geste (champ « ecran »). Aucun lien : une ligne se désigne par sa référence « M-… ». Numéros de compte, de carte et d'IBAN masqués : jamais en entier.";
+const GESTES = " L'Assistant ne modifie rien dans la Banque : les gestes (valider, refuser, expliquer, ignorer, rouvrir) se font dans l'écran Banque, dont tu dis le compte, la date, le montant et le geste (champ « ecran »). Une ligne se désigne par sa référence « M-… » ; le champ « lien » ouvre l'écran Banque, recopie-le tel quel. Numéros de compte, de carte et d'IBAN masqués : jamais en entier.";
 const CHAMPS_RECHERCHE = {
   compte: S("Le compte : mot de son libellé ou de sa banque, ou les derniers chiffres de son numéro (« 5018 »). \"\" pour tous les comptes que la personne voit."),
   mois: S("Le mois du relevé, AAAA-MM, ou \"\" pour le dernier relevé importé de chaque compte."),
@@ -81,10 +86,10 @@ export const OUTILS_BANQUE = [
   {
     name: "banque_fiches_possibles",
     description:
-      "Cherche les commissions (virement reçu d'un partenaire) et les nets (virement payé à un partenaire) qu'un montant pourrait régler, autour d'une date (lecture seule) : dossier, client, partenaire, service, montant attendu, déjà rapproché en banque, reste, fiche « pleine » (reste nul), devise. Donne la référence « M-… » d'une ligne (montant, date et sens en viennent), ou un montant et une date. Rend 8 fiches au plus, les plus proches d'abord. Sans le droit « partenaires.nets », aucune fiche." + GESTES,
+      "Cherche les commissions (virement reçu d'un partenaire), les paiements des clients (dépôt reçu) et les nets (virement payé à un partenaire) qu'un montant pourrait régler, autour d'une date (lecture seule) : dossier, client, partenaire, service, montant attendu, déjà rapproché en banque, reste, fiche « pleine » (reste nul), devise. Donne la référence « M-… » d'une ligne (montant, date et sens en viennent), ou un montant et une date. Rend 8 fiches au plus de chaque sorte, les plus proches d'abord. Les commissions et les nets demandent le droit « partenaires.nets », les paiements « finances.voir »." + GESTES,
     input_schema: obj({
       mouvement: S("Référence « M-… » d'une ligne de la Banque, ou \"\"."),
-      sorte: { type: "string", enum: ["", "commission", "net"], description: "« commission » (entrée d'argent) ou « net » (sortie) ; \"\" pour la déduire du sens de la ligne." },
+      sorte: { type: "string", enum: ["", "commission", "paiement", "net"], description: "« commission » ou « paiement » d'un client (entrée d'argent) ou « net » (sortie) ; \"\" pour la déduire du sens de la ligne (une entrée cherche commissions et paiements)." },
       montant: S("Montant cherché (« 200 »), ou \"\" avec une ligne."),
       date: S("AAAA-MM-JJ autour de laquelle chercher, ou \"\"."),
       recherche: S("Mots du partenaire, du dossier (« 2026-0142 »), du client ou du service, ou \"\"."),
@@ -294,7 +299,7 @@ const sensDe = (m) => (Number(m.montant) >= 0 ? "entree" : "sortie");
 const voitSalaires = (droits, entiteId) => droitsDe(droits, entiteId).includes(DROIT_SALAIRES);
 // Une ligne de salaire sans le droit : date, montant, sens, statut. Jamais la description, la contrepartie, la note ni les parts.
 function ligneMasquee(m, compte) {
-  return { ref: refMouvement(m.id), compte: etiquetteCompte(compte), date: m.date, montant: arrondi(m.montant), devise: compte.devise || "", sens: sensDe(m), statut: m.statut, detail: DETAIL_RESERVE };
+  return { ref: refMouvement(m.id), compte: etiquetteCompte(compte), date: m.date, montant: arrondi(m.montant), devise: compte.devise || "", sens: sensDe(m), statut: m.statut, detail: DETAIL_RESERVE, lien: lienBanque(compte, m.date) };
 }
 function ligneDe(m, compte, parts = []) {
   const validees = parts.filter((p) => p.statut === "valide");
@@ -317,8 +322,11 @@ function ligneDe(m, compte, parts = []) {
     explique: arrondi(explique),
     ...(m.statut === "ignore" ? {} : { reste_a_expliquer: arrondi(Math.max(0, c2(Math.abs(Number(m.montant))) - c2(explique)) / 100) }),
     ...(proposees.length ? { propositions_en_attente: proposees.length } : {}),
+    lien: lienBanque(compte, m.date),
   };
 }
+// Le seul lien d'un résultat : l'écran Banque du compte et du mois de la ligne, dans l'entreprise du compte.
+export const lienBanque = (compte, periode, onglet = "mouvements") => `#/banque?compte=${compte.id}&mois=${String(periode).slice(0, 7)}&vue=${onglet}&entite=${compte.entite_id}`;
 const ecranDe = (m, compte) => `Écran Banque, compte ${etiquetteCompte(compte)}, mois ${String(m.date).slice(0, 7)}, ligne du ${jourJJMM(m.date)} de ${arrondi(Math.abs(m.montant))} ${compte.devise || ""}`.replace(/\s+$/, "");
 
 // ---- Lecture des comptes et des lignes -----------------------------------------------------------------------------------------------
@@ -521,6 +529,25 @@ async function mouvement(e, ctx) {
 
 // ---- banque_fiches_possibles ----------------------------------------------------------------------------------------------------------
 const jourNum = (iso) => (iso ? Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) / 86400000 : null);
+// Les paiements des clients qu'un dépôt peut régler : le classement de l'écran « Expliquer » (paiementsCandidats, banque-fiches.mjs),
+// rendu par la source avec les paiements des entreprises où la personne a « finances.voir », 45 jours avant et après la date.
+async function paiementsPossibles(ctx, entites, { montant, date, recherche, devise }) {
+  const lus = (await ctx.banque.paiements({ entites, date, montant, recherche: String(recherche || ""), devise })) || [];
+  return lus.map((p) => ({
+    sorte: "paiement",
+    dossier: p.ref || "",
+    client: propre(p.client, 60),
+    date_du_paiement: p.date || null,
+    montant: arrondi(p.montant),
+    deja_en_banque: arrondi(p.deja || 0),
+    reste: arrondi(p.reste),
+    devise: String(p.devise || "").toUpperCase(),
+    ...(p.autreDevise ? { autre_devise_que_le_compte: true } : {}),
+    ...(p.exact ? { montant_exact: true } : {}),
+    ...(p.reste === 0 ? { pleine: true } : {}),
+    lien: `#/dossier/${p.dossier_id}?entite=${p.entite_id}`,
+  }));
+}
 async function fichesPossibles(e, ctx) {
   let montant = montantTape(e.montant);
   let date = dateTapee(e.date);
@@ -544,14 +571,18 @@ async function fichesPossibles(e, ctx) {
     if (!c.comptes.length) return SANS_COMPTE;
     droits = c.droits;
   }
-  const sortes = sorte ? [sorte] : ["commission", "net"];
+  const sortes = sorte === "paiement" ? [] : sorte === "commission" && String(e.sorte || "") === "" ? ["commission"] : sorte ? [sorte] : ["commission", "net"];
+  // Les paiements des clients : un dépôt peut en régler un. Sorte demandée, ou déduite d'une entrée d'argent.
+  const avecPaiements = sorte === "paiement" || (String(e.sorte || "") === "" && sorte !== "net");
   // Seules les entreprises où la personne a « partenaires.nets » ET « banque.voir » (les montants des fiches sont des chiffres internes).
   const entites = Object.keys(droits).filter((id) => voitNets(droits, id));
-  if (!entites.length) return { erreur: "droit_nets_manquant", conseil: "Son accès ne montre pas les nets ni les commissions (droits « partenaires.lire » et « partenaires.nets ») : aucune fiche à proposer." };
+  const payeurs = avecPaiements && typeof ctx.banque.paiements === "function" ? Object.keys(droits).filter((id) => droitsDe(droits, id).includes("finances.voir")) : [];
+  const clientsPayeurs = payeurs.length ? await paiementsPossibles(ctx, payeurs, { montant: montant.valeur, date, recherche: e.recherche, devise: compteDevise }) : null;
+  if (!entites.length && !clientsPayeurs) return { erreur: "droit_nets_manquant", conseil: "Son accès ne montre pas les nets ni les commissions (droits « partenaires.lire » et « partenaires.nets ») : aucune fiche à proposer." };
   const vise = c2(montant.valeur);
   const mots = sansAccents(e.recherche).split(/\s+/).filter(Boolean);
   const out = [];
-  for (const s of sortes) {
+  for (const s of entites.length ? sortes : []) {
     const lot = await ctx.banque.fiches({ cible: s, min: montant.valeur * 0.9, max: 1e12, entites });
     const ix = indexLot(lot);
     const jMvt = jourNum(date);
@@ -575,7 +606,8 @@ async function fichesPossibles(e, ctx) {
     }
   }
   const fiches = out.sort((a, b) => a.rang - b.rang).slice(0, FICHES_MAX).map((x) => x.fiche);
-  return borner({ fiches, total: out.length, ...(out.length > fiches.length ? { tronque: true } : {}), ...(fiches.length ? {} : { conseil: "Aucune fiche de ce montant autour de cette date : élargis (montant, date) ou cherche avec le nom du partenaire (champ « recherche »)." }) }, "fiches");
+  const paiements = clientsPayeurs ? { paiements_clients: clientsPayeurs.slice(0, FICHES_MAX), total_paiements_clients: clientsPayeurs.length } : {};
+  return borner({ fiches, total: out.length, ...(out.length > fiches.length ? { tronque: true } : {}), ...paiements, ...(fiches.length || (clientsPayeurs && clientsPayeurs.length) ? {} : { conseil: "Aucune fiche de ce montant autour de cette date : élargis (montant, date) ou cherche avec le nom du partenaire (champ « recherche »)." }) }, "fiches");
 }
 
 // ---- banque_nets_sortis -------------------------------------------------------------------------------------------------------------------
@@ -629,7 +661,7 @@ export function contenuSansLecturesBanque(contenu, messages = []) {
   if (!Array.isArray(contenu) || !contenu.some((b) => b && b.type === "tool_result")) return contenu;
   const noms = new Map();
   for (const m of messages || []) for (const b of m && m.role === "assistant" && Array.isArray(m.content) ? m.content : []) if (b && b.type === "tool_use") noms.set(b.id, b.name);
-  return contenu.map((b) => (b && b.type === "tool_result" && NOMS_OUTILS_BANQUE.includes(noms.get(b.tool_use_id)) ? { ...b, content: RESULTAT_RETIRE } : b));
+  return contenu.map((b) => (b && b.type === "tool_result" && NOMS_OUTILS_ARGENT.includes(noms.get(b.tool_use_id)) ? { ...b, content: RESULTAT_RETIRE } : b));
 }
 
 // ---- Historique -------------------------------------------------------------------------------------------------------------------------
@@ -638,7 +670,7 @@ export function contenuSansLecturesBanque(contenu, messages = []) {
 export function retirerLecturesBanque(messages = []) {
   const noms = new Map();
   for (const m of messages || []) for (const b of m && m.role === "assistant" && Array.isArray(m.content) ? m.content : []) if (b && b.type === "tool_use") noms.set(b.id, b.name);
-  const banque = (b) => b && b.type === "tool_result" && NOMS_OUTILS_BANQUE.includes(noms.get(b.tool_use_id));
+  const banque = (b) => b && b.type === "tool_result" && NOMS_OUTILS_ARGENT.includes(noms.get(b.tool_use_id));
   return (messages || []).map((m) => {
     if (!m || m.role !== "user" || !Array.isArray(m.content) || !m.content.some(banque)) return m;
     return { ...m, content: m.content.map((b) => (banque(b) ? { ...b, content: RESULTAT_RETIRE } : b)) };

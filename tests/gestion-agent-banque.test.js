@@ -102,7 +102,8 @@ function banqueDe({ droits = { [SECRET]: AVEC_SALAIRES, [ZTP]: [] }, lignes = [M
     netsSortis: async () => [{ net_id: N2.id, montant: 1400, dernier: "2026-11-21" }],
   };
 }
-const ctxDe = (banque, permissions = AVEC_SALAIRES) => ({ permissions, charger: async () => [], reglages: {}, ...(banque ? { banque } : {}) });
+// `reserver` : la discussion se réserve avant tout résultat d'argent (sans lui, l'outil est refusé).
+const ctxDe = (banque, permissions = AVEC_SALAIRES) => ({ permissions, charger: async () => [], reglages: {}, reserver: async () => true, ...(banque ? { banque } : {}) });
 const memoNeuf = () => memoDepuis([], { prestataires: ["Lanta Sunrise Tours", "Somchai Transport"], entreprise: "Secret Travel & Tour" });
 const appeler = async (nom, entree, ctx) => executer(nom, entree, ctx, memoNeuf());
 const vide = { compte: "", mois: "", du: "", au: "", montant: "", sens: "", texte: "" };
@@ -232,7 +233,7 @@ test("sans salaires.voir : une ligne de salaire n'a que sa date, son montant, so
   const ctx = ctxDe(banqueDe({ droits }), LECTEUR);
   const l = await appeler("banque_mouvements", liste({ mois: "2026-11" }), ctx);
   const salaire = l.contenu.lignes.find((x) => x.date === "2026-11-25");
-  assert.deepEqual(Object.keys(salaire).sort(), ["compte", "date", "detail", "devise", "montant", "ref", "sens", "statut"]);
+  assert.deepEqual(Object.keys(salaire).sort(), ["compte", "date", "detail", "devise", "lien", "montant", "ref", "sens", "statut"]);
   assert.equal(salaire.montant, -30000);
   assert.equal(salaire.detail, "Détail réservé à qui voit les salaires");
   const d = await appeler("banque_mouvement", detail({ mouvement: salaire.ref }), ctx);
@@ -280,7 +281,8 @@ test("numéros de compte, de carte, d'IBAN et de chèque : jamais en entier, dan
   const ctx = ctxDe(banqueDe({ lignes: [sale], rapprochements: [] }));
   const rendus = [(await appeler("banque_mouvements", liste({ mois: "2026-11" }), ctx)).contenu, (await appeler("banque_mouvement", detail({ montant: "500" }), ctx)).contenu];
   for (const r of rendus) {
-    const t = JSON.stringify(r);
+    // Les liens vers l'écran portent des identifiants de la base (compte, entreprise), jamais un numéro du relevé : mis de côté ici.
+    const t = JSON.stringify(r, (k, v) => (k === "lien" ? undefined : v));
     assert.ok(!/\d{7,}/.test(t.replace(/\d{4}-\d{2}-\d{2}/g, "").replace(/M-[0-9a-f]{8}/g, "")), `un numéro long en clair : ${t}`);
     for (const x of ["4111 1111 1111 1111", "4111111111111111", "1234567890", "7972295018", "123456789", "00123456", "9998887776665", "TH22 1234"]) assert.ok(!t.includes(x), `fuite de « ${x} »`);
     assert.ok(t.includes("…1111") && t.includes("…5018"), "la fin reste lisible");
@@ -428,7 +430,7 @@ test("fonction : la source de la Banque ne lit qu'avec la session, par des fonct
   const code = src.replace(/^\s*\/\/.*$/gm, "");
   assert.doesNotMatch(code, /\.(?:insert|update|upsert|delete)\(/);
   assert.doesNotMatch(code, /\badmin\b|SERVICE_ROLE|service_role/, "jamais la clé de service");
-  assert.doesNotMatch(src, /^import /m);
+  assert.doesNotMatch(src, /^import /m, "les paiements sont classés par la fonction de l'écran, passée par index.ts");
   const rpcs = [...code.matchAll(/(?:sb\.rpc\(|pages\()\s*"([a-z_]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(rpcs)].sort(), ["banque_mouvements_import", "banque_nets_sortis", "banque_peut", "banque_rapprochements_import", "permissions_dans"]);
   for (const geste of ["banque_valider", "banque_refuser", "banque_classer", "banque_ignorer", "banque_rouvrir", "banque_repondre", "banque_import_", "banque_depense_", "banque_compte_enregistrer", "banque_categorie_enregistrer", "banque_contrepartie_oublier"]) assert.ok(!code.includes(`"${geste}`), geste);
@@ -437,21 +439,25 @@ test("fonction : la source de la Banque ne lit qu'avec la session, par des fonct
   // Chaque lecture de table nomme l'organisation ou ses entreprises.
   for (const m of code.matchAll(/sb\.from\("([a-z_]+)"\)([^;]*?)(?:, "\1"\)|\);)/g)) assert.match(m[2], /organisation_id|entite_id|"organisation"/, `lecture de ${m[1]} sans filtre d'organisation`);
   // index.ts : bloc court, la source, le droit de départ, aucune écriture.
-  const debut = f.indexOf("// ---- Banque (banque-lecture.js, 02.12.2026)");
+  const debut = f.indexOf("// ---- Banque et comptabilité (banque-lecture.js, compta-lecture.js)");
   const bloc = f.slice(debut, f.indexOf("// Calcul d'itinéraire seulement sur demande"));
-  assert.ok(debut > 0 && bloc.length < 2000);
+  assert.ok(debut > 0 && bloc.length < 3500);
   assert.doesNotMatch(bloc, /\.(?:insert|update|upsert|delete)\(|\badmin\b/);
-  assert.match(bloc, /creerSourceBanque\(\{ sb, organisation: orgBanque \}\)/);
-  assert.match(bloc, /droits\.includes\("banque\.voir"\)/);
-  assert.match(bloc, /source\.peutBanque/);
+  assert.match(bloc, /creerSourceBanque\(\{ sb, organisation: orgArgent, candidats: paiementsCandidats \}\)/);
+  // Le droit se lit sur toutes les entreprises de l'organisation (source.droits), pas seulement l'entreprise active.
+  assert.match(bloc, /sourceB\.droits\(\)/);
+  assert.match(bloc, /l\.includes\("banque\.voir"\)/);
+  // Jamais dans une discussion liée à WhatsApp, ni sans la réservation des discussions.
+  assert.match(bloc, /orgArgent && !lieeWhatsApp/);
+  assert.match(bloc, /!reservable\.error/);
   // Les résultats de la Banque ne repartent pas au message suivant, et la consigne dit que l'Assistant lit sans écrire.
   assert.match(f, /const gardes = retirerLecturesBanque\(/);
-  assert.match(f, /consignes\(\{ banque: !!banque, entreprise:/);
+  assert.match(f, /consignes\(\{ banque: !!banque, compta: !!compta, entreprise:/);
   assert.match(f, /\.\.\.\(banque \? \{ banque \} : \{\}\)/);
 });
 
 // ---- Pas d'adresse, pas de lien ---------------------------------------------------------------------------------------------------------
-test("aucune adresse de page, aucun lien ni identifiant de ligne dans un résultat : une ligne se désigne par sa référence courte", async () => {
+test("aucune adresse externe ni identifiant de mouvement dans un résultat : seul le lien interne vers l'écran Banque", async () => {
   const ctx = ctxDe(banqueDe());
   const rendus = [
     (await appeler("banque_mouvements", liste({ mois: "2026-11" }), ctx)).contenu,
@@ -461,8 +467,10 @@ test("aucune adresse de page, aucun lien ni identifiant de ligne dans un résult
   ];
   for (const r of rendus) {
     const t = JSON.stringify(r);
-    assert.doesNotMatch(t, /#\/|https?:|\?m=|\?c=|"lien"/);
-    for (const m of [M0, M1, M2, M3, M4, N1, N2, N3, COMPTE, IMPORT]) assert.ok(!t.includes(m.id), `identifiant complet en clair : ${m.id}`);
+    assert.doesNotMatch(t, /https?:|\?m=|\?c=/);
+    // Chaque « #/ » est le lien de l'écran Banque d'un compte et d'un mois, dans l'entreprise du compte.
+    for (const lien of t.match(/#\/[^"]*/g) || []) assert.equal(lien, `#/banque?compte=${COMPTE.id}&mois=2026-11&vue=mouvements&entite=${SECRET}`);
+    for (const m of [M0, M1, M2, M3, M4, N1, N2, N3, IMPORT]) assert.ok(!t.includes(m.id), `identifiant complet en clair : ${m.id}`);
   }
 });
 
@@ -610,7 +618,8 @@ test("démonstration : les vrais outils lisent la démo, décrivent la ligne et 
   const fiches = await D.repondreBanqueDemo(`quelles commissions possibles pour ${ref}`, source, "2026-11-02", droits);
   assert.equal(fiches.appel.name, "banque_fiches_possibles");
   assert.equal(JSON.stringify(data), avant, "la démo n'a rien changé");
-  assert.ok(!/#\/|https?:/.test(JSON.stringify([plusieurs, ligne, fiches])));
+  assert.ok(!/https?:/.test(JSON.stringify([plusieurs, ligne, fiches])));
+  for (const lien of JSON.stringify([plusieurs, ligne, fiches]).match(/#\/[a-z]+/g) || []) assert.ok(["#/banque", "#/dossier"].includes(lien), lien);
 });
 
 test("démonstration : sans banque.voir, pas de source ; sans salaires.voir, la ligne de salaire n'a que son montant", async () => {
@@ -627,8 +636,9 @@ test("démonstration : sans banque.voir, pas de source ; sans salaires.voir, la 
 
 test("démonstration : l'écran de la démo branche l'outil, avec les droits de la personne et seulement hors conversation WhatsApp", () => {
   const store = lire("src/gestion/js/store-local.mjs");
-  assert.match(store, /const sourceB = !wc && perms\.includes\("banque\.voir"\) && questionBanque\(texte\)/);
-  assert.match(store, /mois: \(c, p\) => this\.banqueMois\(c, p\)/);
+  assert.match(store, /if \(!wc && !conv\.whatsapp_conversation_id\) \{\s*const lue = await argentDemo\(/, "jamais dans une discussion liée à WhatsApp");
+  assert.match(store, /const banqueDans = \(id\) => optionBanque && permissions\(id\)\.includes\("banque\.voir"\)/);
+  assert.match(store, /mois: \(c, p\) => store\.banqueMois\(c, p\)/);
   assert.doesNotMatch(lire("src/gestion/js/agent-banque-demo.mjs"), /banqueRpc|banqueFonction|modifier\(|\.push\(|sauve\(/, "la démo ne touche à aucune écriture");
 });
 
