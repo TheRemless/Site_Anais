@@ -116,17 +116,31 @@ $$;
 revoke all on function banque_parts_disparues(uuid) from public, anon;
 grant execute on function banque_parts_disparues(uuid) to authenticated;
 
--- Ce que la banque a déjà rattaché à une fiche, pour qui voit cette fiche (null sinon).
-create or replace function banque_rattache(p_cible text, p_id uuid) returns numeric language plpgsql stable security definer set search_path = public, pg_temp as $$
+-- La personne a-t-elle le droit de voir CETTE fiche : le droit dans l'entreprise, et la portée de son rôle (« mes dossiers » : ceux qu'elle suit ou a créés).
+-- Les fonctions de la Banque ne regardent que le droit dans l'entreprise ; ici la portée compte aussi, même en les appelant directement.
+create or replace function banque_fiche_visible(p_cible text, p_id uuid) returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   e uuid;
+  d dossiers;
 begin
-  if p_cible = 'paiement' then select entite_id into e from paiements where id = p_id;
-  elsif p_cible in ('net', 'commission') then select entite_id into e from reservations_nets where id = p_id;
+  if p_cible = 'paiement' then
+    select x.entite_id into e from paiements x where x.id = p_id;
+    select y.* into d from paiements x join dossiers y on y.id = x.dossier_id where x.id = p_id;
+  elsif p_cible in ('net', 'commission') then
+    select x.entite_id into e from reservations_nets x where x.id = p_id;
+    select y.* into d from reservations_nets x join reservations s on s.id = x.reservation_id join dossiers y on y.id = s.dossier_id where x.id = p_id;
   end if;
-  if e is null or not coalesce(a_permission(e, case when p_cible = 'paiement' then 'finances.voir' else 'partenaires.nets' end), false) then return null; end if;
-  return (select coalesce(sum(montant), 0) from banque_rapprochements where cible = p_cible and cible_id = p_id and statut = 'valide');
+  if e is null or d.id is null then return false; end if;
+  return coalesce(a_permission(e, case when p_cible = 'paiement' then 'finances.voir' else 'partenaires.nets' end), false)
+     and coalesce(a_permission(e, 'dossiers.lire'), false)
+     and (coalesce(voit_tout(e), false) or coalesce(d.responsable_id = auth.uid(), false) or coalesce(d.cree_par = auth.uid(), false));
 end
+$$;
+revoke all on function banque_fiche_visible(text, uuid) from public, anon, authenticated;
+
+-- Ce que la banque a déjà rattaché à une fiche, pour qui voit cette fiche (null sinon).
+create or replace function banque_rattache(p_cible text, p_id uuid) returns numeric language sql stable security definer set search_path = public, pg_temp as $$
+  select case when banque_fiche_visible(p_cible, p_id) then (select coalesce(sum(montant), 0) from banque_rapprochements where cible = p_cible and cible_id = p_id and statut = 'valide') end
 $$;
 revoke all on function banque_rattache(text, uuid) from public, anon;
 grant execute on function banque_rattache(text, uuid) to authenticated;
@@ -175,6 +189,7 @@ begin
     if x ->> 'cible' is null or x ->> 'cible' not in ('commission', 'net', 'paiement') or nullif(x ->> 'cible_id', '') is null or coalesce(round((x ->> 'montant')::numeric, 2), 0) <= 0 then
       raise exception 'Parts invalides' using errcode = '22023';
     end if;
+    if not banque_fiche_visible(x ->> 'cible', (x ->> 'cible_id')::uuid) then raise exception 'Fiche introuvable' using errcode = '42501'; end if;
     v_besoin := v_besoin + round((x ->> 'montant')::numeric, 2);
   end loop;
   -- Ce qui est libre sert d'abord ; on ne prend aux explications que ce qui manque, au centime.

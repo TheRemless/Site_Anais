@@ -113,6 +113,7 @@
    "authenticated"
   ],
   "banque_devise_fiche(text,uuid)": [],
+  "banque_fiche_visible(text,uuid)": [],
   "banque_ignorer(uuid,text)": [
    "authenticated"
   ],
@@ -138,6 +139,10 @@
   "banque_nets_sortis(uuid)": [
    "authenticated"
   ],
+  "banque_part_disparue(text,uuid)": [],
+  "banque_parts_disparues(uuid)": [
+   "authenticated"
+  ],
   "banque_peut(uuid,text)": [
    "authenticated",
    "service_role"
@@ -146,6 +151,12 @@
    "authenticated"
   ],
   "banque_rapprochements_import(uuid)": [
+   "authenticated"
+  ],
+  "banque_rattache(text,uuid)": [
+   "authenticated"
+  ],
+  "banque_redecouper(uuid,jsonb,jsonb)": [
    "authenticated"
   ],
   "banque_refuser(uuid[])": [
@@ -190,6 +201,7 @@
   "commencer_import(uuid,text,text,text,integer)": [
    "authenticated"
   ],
+  "comptabilite_reponses_nettoyer()": [],
   "controler_apporteur_dossier()": [
    "authenticated"
   ],
@@ -415,8 +427,8 @@
   ],
   "net_catalogue_ligne(uuid,text,text,boolean)": [],
   "net_reservation_calcule(reservations)": [],
-  "nets_garde_rapprochement()": [],
   "nets_garde_liens()": [],
+  "nets_garde_rapprochement()": [],
   "nets_garde_suppression()": [],
   "nets_libre_service(uuid)": [
    "authenticated"
@@ -425,13 +437,13 @@
   "nets_recalculer()": [],
   "nets_retirer_rapprochement(uuid,uuid)": [],
   "nets_sortie_attend(uuid)": [],
-  "nets_sorties_libres(uuid)": [],
   "nets_sorties_a_trancher(uuid)": [
    "authenticated"
   ],
   "nets_sorties_en_attente(uuid)": [
    "authenticated"
   ],
+  "nets_sorties_libres(uuid)": [],
   "nets_suivre_rapprochement()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
   "noter_essai(text)": [

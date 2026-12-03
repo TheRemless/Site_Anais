@@ -255,6 +255,25 @@ const RECUE = (m, le = "2026-11-22") => ({ commission_prevue: m, commission_recu
   ok(z.ok && (await dire(m)) === "commission 777", `elle passe à une autre fiche en un geste (${z.err || ""})`);
 }
 
+{
+  // La portée du rôle : « mes dossiers » ne touche que les siens, dans la réponse entière comme en appelant la redécoupe directement.
+  const mien = await compte("portee@essai.local", Z);
+  await membre(mien, SECRET, "Ses dossiers et la banque", TOUT, "mes_dossiers");
+  await membre(mien, ZTP, "Banque", BANQUE);
+  const m = await mouvement(600);
+  const n = await service(RECUE(600));
+  const p = (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, current_date - 3, 321, 'virement') returning id", [SECRET, D])).id;
+  const directe = (c, id, montant) => essaie(mien, "select banque_redecouper($1, '[]', $2)", [m, JSON.stringify([{ cible: c, cible_id: id, montant }])]);
+  const entiere = async () => repondreCompta(mien, { mouvements: [await dans(m, [{ cible: "commission", cible_id: n, montant: 600 }])], fiches: [await fiche("commission", n)] });
+  ok(!(await entiere()).ok && !(await directe("commission", n, 600)).ok && !(await directe("paiement", p, 321)).ok && (await dire(m)) === "", "rôle « mes dossiers » sur le dossier d'une autre personne : refusé, même en appelant la redécoupe directement");
+  ok((await essaie(mien, "select banque_rattache('commission', $1) v", [n])).rows[0].v === null, "et ce que la banque y rattache ne se lit pas");
+  ok(!(await repondreCompta(mien, { fiches: [await fiche("paiement", p, { moyen: "especes" })] })).ok && (await un("select moyen from paiements where id = $1", [p])).moyen === "virement" && !(await repondreCompta(mien, { fiches: [await fiche("commission", n, { commission_recue: 1 })] })).ok, "ni un paiement ni une commission ne s'y écrit");
+  await db.query("update dossiers set responsable_id = $2 where id = $1", [D, mien]);
+  const x = await entiere();
+  ok(x.ok && (await dire(m)) === "commission 600", `le dossier devient le sien : la même réponse passe (${x.err || ""})`);
+  await db.query("update dossiers set responsable_id = null where id = $1", [D]);
+}
+
 // ---- Suites au hasard, avec quelqu'un d'autre qui travaille ------------------------------------------------------------------------------------------
 {
   let g = 20261203;

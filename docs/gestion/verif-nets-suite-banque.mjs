@@ -37,7 +37,9 @@ const RETOUR = "retour-255-nets-suivi-banque.sql";
 const db = new PGlite();
 await db.exec(HARNAIS_SUPABASE);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrationsDuDepot().filter((x) => x !== NOTRE)) await db.exec(lire(f));
+// La 261 (réponses de la comptabilité) demande la 255 : elle se joue après elle.
+const APRES = ["migration-261-comptabilite-reponses.sql"];
+for (const f of migrationsDuDepot().filter((x) => x !== NOTRE && !APRES.includes(x))) await db.exec(lire(f));
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const un = async (sql, p) => (await q(sql, p))[0];
 const Z = (await un("select organisation_editrice() id")).id;
@@ -187,6 +189,7 @@ async function jouer255(quand, rouvertes = new Map()) {
   const avant = new Map();
   for (const s of services) avant.set(s.n, await ligne(s));
   await db.exec(lire(NOTRE));
+  for (const f of APRES) await db.exec(lire(f));
   for (const s of services) {
     const n = await regarder(s, quand);
     const a = avant.get(s.n);
