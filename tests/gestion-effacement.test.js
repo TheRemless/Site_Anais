@@ -31,7 +31,7 @@ test("chaque refus et chaque raison de la base ont leur phrase", async () => {
   for (const m of sql248.matchAll(/then '(numero_partage)' else '(introuvable)'/g)) assert.ok(REFUS[m[1]] && REFUS[m[2]]);
   const gardee = sql248.slice(sql248.indexOf("function carte_gardee()"), sql248.indexOf("revoke all on function carte_gardee()"));
   for (const m of gardee.matchAll(/\('([a-z_]+)', '([a-z_]+)', /g)) assert.ok(texteGarde({ quoi: m[1], raison: m[2], n: 1 }).raison, m[2]);
-  for (const r of ["telephone", "ancien_telephone", "email", "nom", "conversation"]) assert.ok(RAISONS_FICHE[r]);
+  for (const r of ["telephone", "ancien_telephone", "reliee", "email", "nom", "conversation"]) assert.ok(RAISONS_FICHE[r]);
   const ouverts = sql248.slice(sql248.indexOf("function dossiers_argent_ouvert"), sql248.indexOf("revoke all on function historique_comptable"));
   const { ARGENT } = await js("effacement-calc.mjs");
   for (const q of ["rembourser", "solde", "commission", "net"]) assert.ok(ouverts.includes(`'${q}'`) && ARGENT[q], q);
@@ -89,9 +89,12 @@ test("la démonstration efface comme la base : aperçu sans effet, refus, homony
   basile.whatsapp_conversations.push({ id: "w9", organisation_id: "o", telephone: "07700 900123", nom: "Basile Tournemine" });
   const bq = outils(basile).effacer({ clients: ["c1"] });
   assert.deepEqual([bq.refus, bq.fiches.map((f) => [f.id, f.raisons])], ["autres_fiches", [["w9", ["telephone"]]]]);
+  basile.whatsapp_conversations[1].client_id = "c1"; // reliée d'office par le numéro : toujours une question
+  assert.deepEqual(outils(basile).effacer({ clients: ["c1"] }).fiches.map((f) => [f.id, f.raisons]), [["w9", ["reliee", "telephone"]]]);
   const bg = outils(basile).effacer({ clients: ["c1"], distincts: ["w9"] });
   assert.ok(outils(basile).effacer({ clients: ["c1"], distincts: ["w9"], essai: false, jeton: bg.jeton }).recu);
   assert.deepEqual([basile.whatsapp_conversations.map((c) => c.id), basile.taches[0].titre], [["w9"], "Rappeler [effacé] au 07700 900123"]);
+  assert.equal(basile.whatsapp_conversations[0].client_id, null);
   const site = base(); site.demandes_site = [{ id: "s1", entite_id: "e", nom: "Basile Tournemine", telephone: "07700 900123" }];
   const sq = outils(site).effacer({ clients: ["c1"] });
   assert.deepEqual([sq.mentions_n.numero, sq.mentions[0].cle, sq.mentions[0].extrait, sq.efface.demandes_site], [1, "demandes_site:s1", "Basile Tournemine 07700 900123", undefined]);

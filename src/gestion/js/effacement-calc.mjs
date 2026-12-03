@@ -58,7 +58,7 @@ export const REFUS = {
   export_perime: N_("L'agence a travaillé depuis le début de son dernier export. Elle doit exporter de nouveau, ou y renoncer par écrit."),
   nom: N_("Le nom tapé n'est pas celui de l'agence."),
 };
-export const RAISONS_FICHE = { telephone: N_("même téléphone"), ancien_telephone: N_("téléphone que sa fiche a porté un jour"), email: N_("même e-mail"), nom: N_("même nom"), conversation: N_("reliée à la conversation WhatsApp") };
+export const RAISONS_FICHE = { telephone: N_("même téléphone"), ancien_telephone: N_("téléphone que sa fiche a porté un jour"), email: N_("même e-mail"), nom: N_("même nom"), conversation: N_("reliée à la conversation WhatsApp"), reliee: N_("reliée à sa fiche par son numéro") };
 
 // Durées de conservation : le nom de chaque famille et ce que « trop vieux » veut dire pour elle.
 export const CONSERVATION = {

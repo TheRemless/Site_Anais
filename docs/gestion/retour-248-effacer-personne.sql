@@ -74,6 +74,7 @@ drop function if exists eff_regle_exacte(text[]);
 drop function if exists eff_regle_sure(text[], text[]);
 drop function if exists eff_crible(text[], text[]);
 drop function if exists eff_variantes(text);
+drop function if exists eff_est_elle(text, text[], text[], boolean);
 drop function if exists eff_mots(text);
 drop function if exists eff_fondre(text);
 drop function if exists eff_corbeille_reduite(jsonb, text, text);

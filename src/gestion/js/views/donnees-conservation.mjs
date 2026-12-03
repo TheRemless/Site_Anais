@@ -99,7 +99,7 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
     const alerte = h("p", { class: "erreur-form", role: "alert", hidden: true }, tr("Répondez pour chaque fiche."));
     vider(corps).append(
       h("p", null, fiches.length > 1 ? tr("Ces fiches ressemblent à celle que vous effacez.") : tr("Cette fiche ressemble à celle que vous effacez.")),
-      fiches.some((f) => f.raisons.some((r) => /telephone/.test(r))) ? h("p", { class: "aide" }, tr("Un numéro se corrige ou change de propriétaire : sans votre réponse, rien n'est effacé.")) : "",
+      fiches.some((f) => f.raisons.some((r) => /telephone|reliee/.test(r))) ? h("p", { class: "aide" }, tr("Un numéro se corrige ou change de propriétaire : sans votre réponse, rien n'est effacé.")) : "",
       ...groupes.map((g) => g.bloc),
       alerte,
       h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), h("button", {
@@ -168,6 +168,7 @@ export function ouvrirEffacement({ client = null, conversation = null, saisi = n
         h("p", { class: "dc-nom" }, h("strong", null, b.nom || tr("Sans nom")), b.entreprises && b.entreprises.length ? h("span", { class: "sous-ligne" }, b.entreprises.join(", ")) : null),
         h("h3", null, tr("Sera effacé")),
         compte([...efface, ...(b.fichiers ? [{ famille: N_("Photos et fichiers"), n: b.fichiers }] : [])]),
+        b.conversations && b.conversations.length ? h("p", { class: "aide" }, tr("Conversations WhatsApp effacées : {liste}. Un nom qui n'est pas le sien ? Annulez et corrigez le client de la conversation.", { liste: b.conversations.map((c) => [c.nom, c.telephone].filter(Boolean).join(" ")).join(", ") })) : null,
         b.dossiers_effaces && b.dossiers_effaces.length ? h("p", { class: "aide" }, tr("Dossiers effacés : {refs}", { refs: b.dossiers_effaces.join(", ") })) : null,
         remplace.length ? h("h3", null, tr("Son nom et ses coordonnées seront retirés de")) : null,
         remplace.length ? compte(remplace) : null,

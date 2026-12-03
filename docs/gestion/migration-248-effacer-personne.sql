@@ -250,6 +250,7 @@ declare
   sep constant text := '[[:space:]    ''’.,;/_‐‑‒–—―−-]+';
   acc constant text := '[̀-ͯ]*';
   classes constant text[] := array['aàáâãäåāăąAÀÁÂÃÄÅĀĂĄ', 'cçćčCÇĆČ', 'dďđDĎĐ', 'eèéêëēėęěEÈÉÊËĒĖĘĚ', 'gğGĞ', 'iìíîïīįıIÌÍÎÏĪĮİ', 'lłLŁ', 'nñńňNÑŃŇ', 'oòóôõöøōőOÒÓÔÕÖØŌŐ', 'rřRŘ', 'sśšşșSŚŠŞȘ', 'tťţțTŤŢȚ', 'uùúûüūůűUÙÚÛÜŪŮŰ', 'yýÿYÝŸ', 'zźżžZŹŻŽ'];
+  e constant text := '[' || classes[4] || ']';
   k text;
   vu boolean;
 begin
@@ -258,11 +259,11 @@ begin
   foreach c in array string_to_array(t, null) loop
     vu := true;
     case
-      when c in ('œ', 'Œ') then sortie := sortie || '(?:[œŒöÖ]|[oO]' || acc || '[eE]' || acc || ')';
-      when c in ('æ', 'Æ') then sortie := sortie || '(?:[æÆäÄ]|[aA]' || acc || '[eE]' || acc || ')';
+      when c in ('œ', 'Œ') then sortie := sortie || '(?:[œŒöÖ]|[' || classes[9] || ']' || acc || e || acc || ')';
+      when c in ('æ', 'Æ') then sortie := sortie || '(?:[æÆäÄ]|[' || classes[1] || ']' || acc || e || acc || ')';
       when c in ('ß', 'ẞ') then sortie := sortie || '(?:[ßẞ]|[sS][sS])';
       -- « ue » écrit dans le nom : « Sue » ne devient pas « Su ». « ü » écrit dans le nom : « u » et « ue » en sont deux écritures.
-      when c = 'ǖ' then sortie := sortie || '(?:[uU]' || acc || '[eE]' || acc || '|[üÜ])';
+      when c = 'ǖ' then sortie := sortie || '(?:[' || classes[13] || ']' || acc || e || acc || '|[üÜ])';
       when c in ('ü', 'Ü') then sortie := sortie || '(?:[uüUÜ]' || acc || '[eE]?' || acc || ')';
       when c in ('ö', 'Ö') then sortie := sortie || '(?:[oöOÖ]' || acc || '[eE]?' || acc || ')';
       when c in ('ä', 'Ä') then sortie := sortie || '(?:[aäAÄ]' || acc || '[eE]?' || acc || ')';
@@ -403,6 +404,12 @@ $$;
 create or replace function eff_mots(p text) returns text language sql immutable set search_path = public, pg_temp as $$
   select btrim(regexp_replace(eff_fondre(p), '[^0-9a-zÀ-῿Ⰰ-ⷿぁ-퟿豈-﫿ﹰ-ﻼ]+', ' ', 'g'))
 $$;
+-- Un nom trouvé à côté d'un numéro ou d'un lien (profil WhatsApp, demande du site, fiche supprimée) est-il le sien ? Tous ses mots sont dans un de ses noms, et pas seulement
+-- le nom de famille : « Paul Passavant » et « Passavant » ne sont pas « Ursule Passavant ». p_large : il peut aussi en dire plus (« Ursule Passavant Martin »), jamais deux personnes.
+create or replace function eff_est_elle(p_nom text, p_noms text[], p_prenoms text[], p_large boolean default false) returns boolean language sql immutable set search_path = public, pg_temp as $$
+  select m <> '{}' and exists (select 1 from unnest(p_noms) d, lateral (select string_to_array(eff_mots(d), ' ') w) y where w <> '{}' and (w @> m or (p_large and m @> w and not m && array['et', 'and', 'und', 'avec', 'with'] and p_nom !~ '[&+/]')))
+    and (cardinality(p_prenoms) = 0 or m && array(select w from unnest(p_prenoms) d, unnest(string_to_array(eff_mots(d), ' ')) w)) from (select string_to_array(eff_mots(p_nom), ' ') m) x
+$$;
 -- Les écritures voisines d'un mot sans accent : « muller » s'écrit aussi « mueller », et l'inverse.
 create or replace function eff_variantes(p text) returns text[] language sql immutable set search_path = public, pg_temp as $$
   select array(select distinct v from unnest(array[replace(eff_mots(p), ' ', ''), replace(eff_mots(replace(replace(replace(replace(replace(replace(normalize(p, NFC), 'ü', 'ue'), 'ö', 'oe'), 'ä', 'ae'), 'Ü', 'ue'), 'Ö', 'oe'), 'Ä', 'ae')), ' ', ''),
@@ -448,7 +455,7 @@ create or replace function eff_extrait(p text, p_motif text) returns text langua
   from (select eff_plat(p) t) y, lateral (select (regexp_match(y.t, '(' || p_motif || ')'))[1] m) z
 $$;
 revoke all on function eff_motif_lettres(text), eff_borner(text, text, boolean), eff_inverse(text), eff_motif_nom(text), eff_motif_souple(text), eff_motif_telephone(text), eff_telephone_souple(text), eff_motif_exact(text), eff_plat(text), eff_texte(text, text, text),
-  eff_json(jsonb, text, text, text, text), eff_json_vide(jsonb, text), eff_liste(text[], text, text), eff_details(jsonb), eff_corbeille_reduite(jsonb, text, text), eff_fondre(text), eff_mots(text), eff_variantes(text), eff_crible(text[], text[]),
+  eff_json(jsonb, text, text, text, text), eff_json_vide(jsonb, text), eff_liste(text[], text, text), eff_details(jsonb), eff_corbeille_reduite(jsonb, text, text), eff_fondre(text), eff_mots(text), eff_est_elle(text, text[], text[], boolean), eff_variantes(text), eff_crible(text[], text[]),
   eff_regle_sure(text[], text[]), eff_regle_exacte(text[]), eff_regle_mot(text), eff_regle_collee(text[], text[]), eff_touche(text, text, text), eff_extrait(text, text) from public, anon, authenticated;
 
 -- ---- 5. Où un texte libre peut citer la personne -------------------------------------------------------------------------------------------------------------
@@ -910,6 +917,7 @@ declare
   prenoms text[] := '{}'; noms_f text[] := '{}';
   cand text[] := '{}'; cand_de uuid[] := '{}'; noms_de uuid[] := '{}'; attente text[] := '{}';
   vieux jsonb := '[]'; vieux_de jsonb := '[]'; tous_tels text[]; a_part text[] := '{}';
+  qui_wa jsonb; ses_noms text[]; ses_prenoms text[];
   familles text[]; tels_partages text[] := '{}'; ecartes jsonb := '[]';
   v2 uuid[];
   crible text; motif text; motif_lie text; motif_ids text; motif_seul text; motif_mots text; m_prenoms text; m_noms text; regle text; exacte text; large text; collee text;
@@ -961,17 +969,17 @@ begin
   -- personne à lui seul (« vieux », plus bas).
   tels := array(select distinct regexp_replace(t, '\s', '', 'g') from (select telephone t from clients where id = any (cs) union select nullif(s_tel, '')) z where eff_motif_telephone(t) is not null);
   mails := array(select distinct btrim(m) from (select email m from clients where id = any (cs) union select nullif(s_mail, '')) z where btrim(coalesce(m, '')) <> '');
-  -- Les fiches déjà supprimées ou absorbées de la même personne : au nom complet, à l'adresse, à la fusion elle-même (même instant au journal), ou au dernier numéro qu'elles
-  -- portaient quand un mot du nom est commun (ou quand on n'a donné qu'un numéro).
+  -- Les fiches déjà supprimées ou absorbées de la même personne : au nom complet, à la fusion elle-même (même instant au journal), ou au dernier numéro ou à la dernière adresse
+  -- qu'elles portaient quand le nom est le sien (ou quand on n'a donné que cela).
   if rejeu then anciens := array(select a from unnest((p_rejeu).cibles) a where exists (select 1 from journal j where j.table_name = 'clients' and j.cible = a::text) and not exists (select 1 from clients c where c.id = a));
   else
     for i in 1..2 loop
       anciens := array(select distinct j.cible::uuid from journal j where j.table_name = 'clients' and (j.organisation_id = p_org or j.entite_id in (select id from entites where organisation_id = p_org)) and j.cible ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
         and not exists (select 1 from clients c where c.id::text = j.cible)
         and (j.cible = any (anciens::text[]) or eff_mots(j.libelle) = any (array(select eff_mots(d) from unnest(dits || cand) d where eff_mots(d) <> ''))
-          or ((cardinality(dits || cand) = 0 or string_to_array(eff_mots(j.libelle), ' ') && array(select w from unnest(dits || cand) d, unnest(string_to_array(eff_mots(d), ' ')) w where length(w) > 2))
-            and exists (select 1 from unnest(tels) t where meme_telephone(t, (select k.details #>> '{telephone,apres}' from journal k where k.table_name = 'clients' and k.cible = j.cible and k.details #>> '{telephone,apres}' is not null order by k.created_at desc, k.id desc limit 1))))
-          or exists (select 1 from unnest(mails) m where lower(m) = lower(btrim((select k.details #>> '{email,apres}' from journal k where k.table_name = 'clients' and k.cible = j.cible and k.details #>> '{email,apres}' is not null order by k.created_at desc, k.id desc limit 1))))
+          or ((cardinality(dits || cand) = 0 or eff_est_elle(j.libelle, dits || cand, prenoms, true))
+            and (exists (select 1 from unnest(tels) t where meme_telephone(t, (select k.details #>> '{telephone,apres}' from journal k where k.table_name = 'clients' and k.cible = j.cible and k.details #>> '{telephone,apres}' is not null order by k.created_at desc, k.id desc limit 1)))
+              or exists (select 1 from unnest(mails) m where lower(m) = lower(btrim((select k.details #>> '{email,apres}' from journal k where k.table_name = 'clients' and k.cible = j.cible and k.details #>> '{email,apres}' is not null order by k.created_at desc, k.id desc limit 1))))))
           or (j.action = 'delete' and exists (select 1 from journal k where k.created_at = j.created_at and k.user_id is not distinct from j.user_id
             and ((k.table_name = 'clients' and k.action = 'update' and k.cible = any ((cs || anciens)::text[])) or (k.table_name = 'dossiers' and k.details #>> '{client_id,avant}' = j.cible and k.details #>> '{client_id,apres}' = any ((cs || anciens)::text[])))))));
     end loop;
@@ -992,15 +1000,16 @@ begin
   end loop;
 
   distincts := array(select distinct y from unnest(distincts) y where y <> all (cs) and y <> all (vs));
-  -- Conversations : celles qu'on désigne, celles reliées aux fiches, celles que WhatsApp dit être de la même personne, et celles à son numéro ET à son nom. Un numéro seul
-  -- ne suffit pas : il a pu être réattribué. Les autres conversations à ce numéro, ou à un ancien, sont soumises à une réponse plus bas.
+  -- Conversations : celles qu'on désigne, celles que WhatsApp dit être de la même personne, celles reliées à ses fiches ou à son numéro ET à son nom. Ni le numéro ni le lien ne
+  -- suffisent : whatsapp_ranger relie d'office un inconnu à la fiche qui porte son numéro, par erreur ou depuis avant. Sans nom de profil, il faut le lien et le numéro d'aujourd'hui.
+  -- Les autres sont soumises à une réponse plus bas.
   for i in 1..6 loop
     tels := array(select distinct regexp_replace(t, '\s', '', 'g') from (select unnest(tels) t union select telephone from whatsapp_conversations where id = any (vs)
       union select telephone from demandes_site where id = any (ss) union select telephone_saisi from demandes_site where id = any (ss)) y where eff_motif_telephone(t) is not null);
     exit when rejeu and i > 1;
     v2 := array(select distinct c.id from whatsapp_conversations c where c.organisation_id = p_org and c.id <> all (distincts) and (c.client_id is null or c.client_id <> all (distincts))
-      and (c.id = any (vs) or c.client_id = any (cs) or (not rejeu and (c.meme_client_que = any (vs) or exists (select 1 from whatsapp_conversations o where o.id = any (vs) and o.meme_client_que = c.id)
-        or (c.client_id is null and eff_mots(c.nom) <> '' and exists (select 1 from unnest(tels) t where meme_telephone(t, c.telephone)) and exists (select 1 from unnest(dits || cand) d where string_to_array(eff_mots(d), ' ') @> string_to_array(eff_mots(c.nom), ' '))))))
+      and (c.id = any (vs) or (c.client_id = any (cs) and (cardinality(dits || cand) = 0 or eff_est_elle(c.nom, dits || cand, prenoms) or (eff_mots(c.nom) = '' and exists (select 1 from unnest(tels) t where meme_telephone(t, c.telephone))))) or (not rejeu and (c.meme_client_que = any (vs) or exists (select 1 from whatsapp_conversations o where o.id = any (vs) and o.meme_client_que = c.id)
+        or (c.client_id is null and exists (select 1 from unnest(tels) t where meme_telephone(t, c.telephone)) and eff_est_elle(c.nom, dits || cand, prenoms)))))
       and (not rejeu or c.created_at <= avant)
       -- Numéro partagé avec une fiche gardée : la conversation est aussi la sienne.
       and not exists (select 1 from clients k where k.id = any (distincts) and meme_telephone(k.telephone, c.telephone)));
@@ -1015,6 +1024,7 @@ begin
   if cardinality(cs) = 0 and cardinality(vs) = 0 and cardinality(ss) = 0 and p_saisi is null and not rejeu then
     return jsonb_build_object('refus', case when exists (select 1 from whatsapp_conversations where id = any (p_conversations) and organisation_id = p_org) then 'numero_partage' else 'introuvable' end);
   end if;
+  qui_wa := (select coalesce(jsonb_agg(jsonb_build_object('nom', w.nom, 'telephone', w.telephone, 'n', (select count(*) from whatsapp_messages m where m.conversation_id = w.id)) order by w.id), '[]'::jsonb) from whatsapp_conversations w where w.id = any (vs));
   ids_wa := array(select distinct bsuid from whatsapp_conversations where id = any (vs) and bsuid is not null);
 
   nom_affiche := coalesce((select btrim(coalesce(prenom, '') || ' ' || nom) from clients where id = any (cs) order by array_position(p_clients, id) limit 1), nullif(btrim(s_prenom || ' ' || s_nom), ''),
@@ -1054,9 +1064,9 @@ begin
         case when eff_mots(coalesce(c.prenom, '') || ' ' || c.nom) in (select m from siens where m <> '') then 'nom' end], null) raisons
     from clients c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.id <> all (cs) and (not rejeu or c.created_at <= avant)
     union all
-    select w.id, 'conversation', coalesce(w.nom, w.telephone, ''), w.telephone, array_remove(array[case when exists (select 1 from unnest(tous_tels) t where meme_telephone(t, w.telephone)) then case when exists (select 1 from unnest(tels) t where meme_telephone(t, w.telephone)) then 'telephone' else 'ancien_telephone' end end,
+    select w.id, 'conversation', coalesce(w.nom, w.telephone, ''), w.telephone, array_remove(array[case when w.client_id = any (cs) then 'reliee' end, case when exists (select 1 from unnest(tous_tels) t where meme_telephone(t, w.telephone)) then case when exists (select 1 from unnest(tels) t where meme_telephone(t, w.telephone)) then 'telephone' else 'ancien_telephone' end end,
       case when eff_mots(w.nom) in (select m from siens where m <> '') then 'nom' end], null)
-    from whatsapp_conversations w where w.organisation_id = p_org and w.id <> all (vs) and (w.client_id is null or (w.client_id <> all (distincts) and w.client_id <> all (cs))) and (not rejeu or w.created_at <= avant)
+    from whatsapp_conversations w where w.organisation_id = p_org and w.id <> all (vs) and (w.client_id is null or w.client_id <> all (distincts)) and (not rejeu or w.created_at <= avant)
       and w.partenaire_id is null and not exists (select 1 from clients k where k.id = any (distincts) and meme_telephone(k.telephone, w.telephone)))
   select jsonb_agg(to_jsonb(a) order by a.nom, a.id) filter (where a.id <> all (distincts)), count(*) filter (where (rejeu or a.id = any (distincts)) and 'nom' = any (a.raisons)),
     array_agg(a.id) filter (where (rejeu or a.id = any (distincts)) and 'telephone' = any (a.raisons))
@@ -1079,6 +1089,7 @@ begin
 
   -- Ce qui ne se retire pas des textes des autres : le nom d'un lieu, d'un service ou d'un partenaire de l'agence, celui d'une personne de l'équipe (elle a aussi sa
   -- fiche, pour un essai ou un voyage privé), les numéros et les adresses de l'agence et de ses comptes. Un homonyme gardé : son nom est aussi celui d'un autre.
+  ses_noms := dits || cand || noms; ses_prenoms := prenoms;
   if homonymes > 0 then dits := '{}'; prenoms := '{}'; noms_f := '{}'; noms := '{}'; attente := '{}'; end if;
   foreach un_nom in array dits || noms || attente loop
     if exists (select 1 from (select nom v from profils where organisation_id = p_org union all select p.nom from paie_employes p join entites e on e.id = p.entite_id where e.organisation_id = p_org) y
@@ -1144,7 +1155,7 @@ begin
   -- Demandes du site : celles de ses dossiers, de son numéro ou à son nom exact.
   ss := array(select s.id from demandes_site s join entites e on e.id = s.entite_id where e.organisation_id = p_org
     and (s.id = any (ss) or s.dossier_id = any (ds) or (not rejeu and (eff_mots(s.nom) in (select eff_mots(d) from unnest(dits || noms) d where eff_mots(d) <> '')
-      or (exists (select 1 from unnest(tels) t where meme_telephone(t, s.telephone) or meme_telephone(t, s.telephone_saisi)) and (eff_mots(s.nom) = '' or cardinality(dits || noms) = 0 or exists (select 1 from unnest(dits || noms) d where string_to_array(eff_mots(d), ' ') && string_to_array(eff_mots(s.nom), ' '))))))));
+      or (exists (select 1 from unnest(tels) t where meme_telephone(t, s.telephone) or meme_telephone(t, s.telephone_saisi)) and (eff_mots(s.nom) = '' or cardinality(ses_noms) = 0 or eff_est_elle(s.nom, ses_noms, ses_prenoms)))))));
   -- Une demande à son numéro mais au nom de quelqu'un d'autre : montrée, jamais supprimée sans un choix.
   reserves := array(select 'demandes_site:' || s.id from demandes_site s join entites e on e.id = s.entite_id where e.organisation_id = p_org and s.id <> all (ss) and exists (select 1 from unnest(tels) t where meme_telephone(t, s.telephone) or meme_telephone(t, s.telephone_saisi)));
 
@@ -1188,7 +1199,7 @@ begin
       union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 2) = any ((ds || dt)::text[]) and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org)
       union select o.bucket_id, o.name from storage.objects o join dossiers_disparus x on x.dossier_id::text = split_part(o.name, '/', 2) where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) = x.entite_id::text and x.entite_id in (select id from entites where organisation_id = p_org)
         and x.client_id = any (cs || anciens) and (not rejeu or x.disparu_le <= avant) and dossier_disparu(x.dossier_id::text)
-      union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org) and regle is not null and eff_touche(case when motif_compose is null then substr(o.name, 75) else regexp_replace(regexp_replace(substr(o.name, 75), '(passe?ports?|visas?|billets?|tickets?|photos?|scans?|copies?|copy|cartes?|card|contrats?|factures?|vouchers?|devis|permis)[ _‐‑-]+', '', 'gi'), motif_compose, ' ¤ ', 'g') end, regle, null)
+      union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org) and regle is not null and eff_touche(case when motif_compose is null then substr(o.name, 75) else regexp_replace(regexp_replace(regexp_replace(substr(o.name, 75), '(passe?ports?|visas?|billets?|tickets?|photos?|scans?|copies?|copy|cartes?|card|contrats?|factures?|vouchers?|devis|permis)[ _‐‑-]+', '', 'gi'), '[ _‐‑-]+(passe?ports?|visas?|billets?|tickets?|photos?|scans?|copies?|copy|cartes?|card|contrats?|factures?|vouchers?|devis|permis)(?![[:alpha:]])', '', 'gi'), motif_compose, ' ¤ ', 'g') end, regle, null)
         and dossier_disparu(split_part(o.name, '/', 2), case when rejeu then avant else 'infinity' end)
       -- Au rejeu, une conversation effacée née après la sauvegarde n'a plus de ligne, mais son numéro interne est au registre.
       union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'whatsapp' and split_part(o.name, '/', 1) = p_org::text and (split_part(o.name, '/', 2) = any (vs::text[]) or (rejeu and split_part(o.name, '/', 2) = any ((p_rejeu).cibles::text[]) and not exists (select 1 from whatsapp_conversations w where w.id::text = split_part(o.name, '/', 2))))
@@ -1410,7 +1421,7 @@ begin
     'nom', nom_affiche, 'entreprises', coalesce(entreprises, '[]'::jsonb), 'dossiers_effaces', coalesce(refs_supprimes, '[]'::jsonb), 'dossiers_gardes', coalesce(refs_gardes, '[]'::jsonb),
     'efface', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(efface) z(k, v) where v <> '0'::jsonb),
     'remplace', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(remplace) z(k, v) where v <> '0'::jsonb),
-    'garde', garde, 'argent', ouvert, 'fichiers', fichiers, 'homonymes', homonymes, 'ecartes', ecartes, 'extraits', passe -> 'extraits', 'candidats', candidats, 'anciennes', cardinality(anciens),
+    'garde', garde, 'argent', ouvert, 'fichiers', fichiers, 'homonymes', homonymes, 'ecartes', ecartes, 'extraits', passe -> 'extraits', 'candidats', candidats, 'anciennes', cardinality(anciens), 'conversations', qui_wa,
     'mentions', mentions, 'mentions_n', jsonb_build_object('sur', n_sur, 'voyage', n_voyage, 'numero', n_numero, 'proche', n_collee, 'nom_seul', n_seul),
     -- Ce qui dépend des choix : hors du jeton, pour que cocher une ligne ne périme pas l'aperçu.
     'decisions', jsonb_build_object('retirees', n_retirees, 'gardees', n_gardees, 'laisses', laisses),
@@ -1475,7 +1486,7 @@ begin
     when sqlstate 'GE250' then return b;
   end;
   perform set_config('gestion.effacement', '', true);
-  return (b - 'cibles' - 'distincts' - 'noms_de' - 'vieux_de' - 'nom' - 'cherches' - 'extraits' - 'mentions' - 'candidats') || jsonb_build_object('essai', false, 'recu', recu, 'fait_le', now());
+  return (b - 'cibles' - 'distincts' - 'noms_de' - 'vieux_de' - 'nom' - 'cherches' - 'extraits' - 'mentions' - 'candidats' - 'conversations') || jsonb_build_object('essai', false, 'recu', recu, 'fait_le', now());
 end
 $$;
 revoke all on function effacer_personne(uuid[], uuid[], uuid[], boolean, text, text[], jsonb, jsonb) from public, anon;

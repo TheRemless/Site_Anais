@@ -46,9 +46,11 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const telsGardes = data.clients.filter((c) => gardes.has(c.id)).map((c) => c.telephone).filter(Boolean);
     // Un numéro seul ne suffit pas, il a pu changer de propriétaire : il faut le lien, ou le numéro et le nom.
     const mots = (t) => simple(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    const siens = () => [...data.clients.filter((c) => cs.has(c.id)), ...(s ? [s] : [])].map((c) => mots([c.prenom, c.nom].filter(Boolean).join(" ")));
-    const nomme = (nom) => mots(nom).length > 0 && siens().some((m) => mots(nom).every((x) => m.includes(x)));
-    for (const c of toutesConvs) if (!gardes.has(c.id) && !gardes.has(c.client_id) && (cs.has(c.client_id) || (!c.client_id && nomme(c.nom) && tels().some((t) => memeTel(t, c.telephone))))) vs.add(c.id);
+    const siens = () => [...data.clients.filter((c) => cs.has(c.id)), ...(s ? [s] : [])];
+    // Tous les mots du nom trouvé sont dans le sien, prénom compris : « Paul Passavant » et « Passavant » ne sont pas « Ursule Passavant » (eff_est_elle).
+    const nomme = (nom) => mots(nom).length > 0 && siens().some((c) => mots(nom).every((x) => mots([c.prenom, c.nom].filter(Boolean).join(" ")).includes(x)) && (!c.prenom || mots(c.prenom).some((x) => mots(nom).includes(x))));
+    const aSonNumero = (c) => tels().some((t) => memeTel(t, c.telephone));
+    for (const c of toutesConvs) if (!gardes.has(c.id) && !gardes.has(c.client_id) && ((cs.has(c.client_id) && (nomme(c.nom) || (!mots(c.nom).length && aSonNumero(c)))) || (!c.client_id && nomme(c.nom) && aSonNumero(c)))) vs.add(c.id);
     for (const c of toutesConvs) if (vs.has(c.id) && telsGardes.some((t) => memeTel(t, c.telephone))) vs.delete(c.id);
     if (!cs.size && !vs.size && !s) return { refus: conversations.some((id) => toutesConvs.some((c) => c.id === id)) ? "numero_partage" : "introuvable" };
     const partenaire = toutesConvs.find((c) => vs.has(c.id) && c.partenaire_id);
@@ -65,7 +67,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const anciennes = new Set((data.journal || []).filter((j) => j.table_name === "clients" && ents.has(j.entite_id) && !data.clients.some((c) => c.id === j.cible) && noms.some((n) => simple(n) === simple(j.libelle))).map((j) => j.cible));
     const autres = [
       ...data.clients.filter((c) => ents.has(c.entite_id) && !cs.has(c.id)).map((c) => ({ id: c.id, genre: "client", nom: nomDe(c), entreprise: (data.entites.find((e) => e.id === c.entite_id) || {}).nom, raisons: [tels().some((t) => memeTel(t, c.telephone)) && "telephone", mails.includes(simple(c.email)) && "email", toutesConvs.some((v) => vs.has(v.id) && v.client_id === c.id) && "conversation", [...noms, ...attente].some((n) => simple(n) === simple(nomDe(c))) && "nom"].filter(Boolean) })),
-      ...toutesConvs.filter((c) => !vs.has(c.id) && !cs.has(c.client_id) && !gardes.has(c.client_id) && !c.partenaire_id && !telsGardes.some((t) => memeTel(t, c.telephone))).map((c) => ({ id: c.id, genre: "conversation", nom: c.nom || c.telephone, entreprise: c.telephone, raisons: [tels().some((t) => memeTel(t, c.telephone)) && "telephone", [...noms, ...attente].some((n) => simple(n) === simple(c.nom)) && "nom"].filter(Boolean) })),
+      ...toutesConvs.filter((c) => !vs.has(c.id) && !gardes.has(c.client_id) && !c.partenaire_id && !telsGardes.some((t) => memeTel(t, c.telephone))).map((c) => ({ id: c.id, genre: "conversation", nom: c.nom || c.telephone, entreprise: c.telephone, raisons: [cs.has(c.client_id) && "reliee", aSonNumero(c) && "telephone", [...noms, ...attente].some((n) => simple(n) === simple(c.nom)) && "nom"].filter(Boolean) })),
     ].filter((x) => x.raisons.length);
     if (autres.some((x) => !gardes.has(x.id))) return { refus: "autres_fiches", fiches: autres.filter((x) => !gardes.has(x.id)) };
     // Le numéro d'une fiche ou d'une conversation gardée reste celui de l'autre, dans tous les textes.
@@ -194,7 +196,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     const renommer = (o) => Object.fromEntries(Object.entries(o).map(([k, n]) => [{ pieces: "pieces_jointes", corbeille_documents: "documents_historique" }[k] || k, n]));
     const bilan = {
       nom: nomDe(data.clients.find((c) => cs.has(c.id)) || s || {}) || (toutesConvs.find((c) => vs.has(c.id)) || {}).nom || tels()[0] || "", entreprises: [...new Set([...data.clients.filter((c) => cs.has(c.id)), ...dossiers].map((x) => (data.entites.find((e) => e.id === x.entite_id) || {}).nom))].filter(Boolean),
-      dossiers_effaces: dossiers.filter((d) => !gardesD.has(d.id)).map((d) => d.ref), dossiers_gardes: dossiers.filter((d) => gardesD.has(d.id)).map((d) => d.ref), efface: renommer(efface), remplace: renommer(remplace), garde, reste: {}, fichiers, homonymes, ecartes, extraits, argent, mentions, mentions_n, candidats, anciennes: anciennes.size, cherches: [...new Set([...noms, ...mails, ...telsSeuls])], conversations_gardees: 0,
+      dossiers_effaces: dossiers.filter((d) => !gardesD.has(d.id)).map((d) => d.ref), dossiers_gardes: dossiers.filter((d) => gardesD.has(d.id)).map((d) => d.ref), efface: renommer(efface), remplace: renommer(remplace), garde, reste: {}, fichiers, homonymes, ecartes, extraits, argent, mentions, mentions_n, candidats, anciennes: anciennes.size, conversations: toutesConvs.filter((c) => vs.has(c.id)).map((c) => ({ nom: c.nom, telephone: c.telephone, n: (data.whatsapp_messages || []).filter((m) => m.conversation_id === c.id).length })), cherches: [...new Set([...noms, ...mails, ...telsSeuls])], conversations_gardees: 0,
     };
     const clef = JSON.stringify(bilan);
     if (essai) return { ...bilan, decisions, essai: true, jeton: clef };
