@@ -258,6 +258,13 @@ export async function vueBanque() {
     }
   }
 
+  // La validation note la commission reçue dans le dossier (migration 221) : les lignes des commissions de ce relevé sont relues, pour que l'écran
+  // et le reste de Gestion disent la même chose. Un échec n'annule pas le geste, qui est passé.
+  async function relireCommissions() {
+    const vises = new Set(ecran.d.rapprochements.filter((r) => r.cible === "commission" && r.cible_id).map((r) => r.cible_id));
+    const ids = (etat.brut.reservations_nets || []).filter((n) => vises.has(n.id)).map((n) => n.reservation_id);
+    if (ids.length) await appliquerLignes(async () => ({ lignes: { reservations_nets: await etat.store.netsReservations(ids) } })).catch(() => {});
+  }
   const ligneEcran = (id) => racine.querySelector(`.banque-ligne[data-id="${id}"] .banque-ligne-ouvrir`);
   async function agir(travail, succes) {
     if (ecran.occupe) return;
@@ -270,6 +277,7 @@ export async function vueBanque() {
     try {
       const r = await travail();
       fait = true;
+      await relireCommissions();
       if (succes) toast(typeof succes === "function" ? succes(r) : succes);
       await charger();
     } catch (err) {
@@ -614,7 +622,7 @@ export async function vueBanque() {
       h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       h("div", { class: "banque-mvt-actions" },
         salaire && moduleActif("salaires") && peut("salaires.gerer") ? h("a", { class: "bouton secondaire", href: lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise()) }, tr("Créer la fiche de salaire")) : null,
-        ecrit && !m.masque ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer([tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), valides.some((r) => r.cible === "commission") ? tr("La commission et son reçu restent comme ils sont notés dans le dossier : corrigez-les dans À encaisser s'ils sont faux.") : ""].filter(Boolean).join(" "), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
+        ecrit && !m.masque ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer([tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), valides.some((r) => r.cible === "commission") ? tr("Le reçu que la banque avait noté sur la commission est retiré. Un montant saisi à la main reste : corrigez-le dans À encaisser s'il est faux.") : ""].filter(Boolean).join(" "), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
     );
   }
 
@@ -836,7 +844,13 @@ export async function vueBanque() {
     oublierReprises(m);
     incertains.delete(m.id);
     let recuManque = false;
-    for (const x of aNoter) await ecrireNet(x.ligne.id, x.recu, x.ligne).catch(() => (recuManque = true));
+    for (const x of aNoter) {
+      await ecrireNet(x.ligne.id, x.recu, x.ligne).catch(async () => {
+        // Migration 221 : la base note elle-même le reçu au classement. La ligne a donc changé, et c'est juste si elle dit au moins ce qu'on allait écrire.
+        const reel = ((await etat.store.netsReservations([x.ligne.reservation_id]).catch(() => [])) || []).find((n) => n.id === x.ligne.id);
+        if (!reel || !(nombre(reel.commission_recue) >= x.recu.commission_recue)) recuManque = true;
+      });
+    }
     return { corrigees: corrections.length, recuManque };
   }
   async function enregistrer(m, parts, corrections = []) {
