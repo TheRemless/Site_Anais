@@ -66,6 +66,13 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
+# Gestion : les polices. Sans cela, elles étaient revalidées à chaque ouverture (un aller-retour avant d'afficher la bonne police). Leur nom ne
+# porte pas d'empreinte : une police changée change de nom (tests/gestion-budget-vitesse.test.js le vérifie).
+[[headers]]
+  for = "/gestion/assets/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
 # Gestion : ce qui désigne la version en ligne est relu à chaque ouverture.
 [[headers]]
   for = "/gestion/"

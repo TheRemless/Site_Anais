@@ -6,12 +6,15 @@
 import { RETOUR_DEPART } from "./trajet-calc.mjs";
 import { separerChambreLigne, imputationDossier } from "./operations-calc.mjs";
 import { siegesLus } from "./sieges-calc.mjs";
+import { tr, N_, enThai, localeActive } from "./i18n.mjs";
+import { commissionDuPartenaire } from "./demarrage-calc.mjs";
 
 // La personne ou l'équipe à qui la commission est due, telle que le partenaire la lit : réglage de l'entreprise (migration 166,
 // reglages.valeur.responsable.nom_partenaire), rendu par partenaire_mon_acces(). Vide : « l'équipe ».
 export const DESTINATAIRE_NEUTRE = "ทีมงาน"; // l'équipe
 let destinataire = DESTINATAIRE_NEUTRE;
-export const reglerDestinataire = (nom) => void (destinataire = String(nom || "").trim() || DESTINATAIRE_NEUTRE);
+let nomDestinataire = "";
+export const reglerDestinataire = (nom) => void ((nomDestinataire = String(nom || "").trim()), (destinataire = nomDestinataire || DESTINATAIRE_NEUTRE));
 // Le thaï ne met pas d'espace entre deux mots : un nom écrit en thaï se colle à la phrase, un nom en lettres latines en est séparé.
 const espace = () => (/^[\u0e00-\u0e7f]/.test(destinataire) ? "" : " ");
 const avant = (debut) => `${debut}${espace()}${destinataire}`;
@@ -104,6 +107,48 @@ export const TH = {
   notif_essai: "จะแจ้งเตือนงานของคุณที่นี่", // (notification d'essai) Vos courses seront annoncées ici
 };
 
+// Les mêmes textes en français (lot L16) : l'écran suit la langue du compte (profils.langue). En « th » les textes thaïs ci-dessus, sinon
+// ce français passé par tr (anglais dans i18n-en-thai.mjs). {destinataire} : le nom réglé, sinon « l'équipe ».
+export const FR = {
+  titre: N_("Courses"), total: N_("Commission à payer à {destinataire}"), total_aide: N_("Total de toutes les courses pas encore payées"),
+  aujourdhui: N_("Aujourd'hui"), demain: N_("Demain"), passees: N_("Courses passées, commission pas encore payée"), aucune: N_("Pas encore de course"),
+  aucune_jour: N_("Pas de course"), heure: N_("Heure de prise en charge"), pickup: N_("Lieu de prise en charge"), dropoff: N_("Destination"),
+  retour: N_("Aller puis retour au lieu de prise en charge"), personnes: N_("Personnes"), adultes: N_("Adultes"), enfants: N_("Enfants"), bebes: N_("Bébés"),
+  client: N_("Client"), telephone: N_("Téléphone"), vol: N_("Vol"), prix: N_("Le client paie"), commission: N_("Commission pour {destinataire}"),
+  enregistrer: N_("Enregistrer"), enregistre: N_("Enregistré"), en_cours: N_("Enregistrement…"), payee: N_("Payée"), payee_partie: N_("Payée en partie"), reste: N_("Reste"),
+  erreur_montant: N_("Seulement un nombre, par exemple 300"), erreur_trop: N_("La commission est plus élevée que le prix payé par le client"),
+  erreur_payee: N_("Déjà payée, ne se modifie plus"), erreur_zero: N_("Mettre un nombre plus grand que 0"),
+  posee_equipe: N_("{destinataire} a déjà mis cette commission, elle ne se modifie pas"), erreur_reseau: N_("Pas enregistré, réessayer"),
+  chargement: N_("Chargement…"), erreur_chargement: N_("Chargement impossible"), reessayer: N_("Réessayer"), deconnexion: N_("Se déconnecter"),
+  vehicule: N_("Véhicule"), cnt_vehicules: N_("véhicule(s)"), v_taxi: N_("Taxi"), v_minivan: N_("Minivan"), v_partage: N_("Minivan partagé"), paiement: N_("Paiement de la course"),
+  p_sur_place: N_("Le chauffeur encaisse {montant} en espèces"), p_paye: N_("Le client a déjà payé, rien à encaisser"),
+  p_acompte: N_("Le client a payé une partie, le chauffeur encaisse {montant}"), p_acompte_partage: N_("Acompte versé, demander à {destinataire} le montant à encaisser"),
+  p_en_attente: N_("Pas encore payé, demander à {destinataire} avant"), hotel: N_("Hôtel"), chambre: N_("Chambre"), bagages: N_("Bagages"), cnt_bagages: N_("bagage(s)"),
+  oui: N_("Oui"), sieges: N_("Sièges enfant"), sieges_bebe: N_("Sièges bébé"), sans_siege: N_("Aucun siège enfant ni bébé"), rendez_vous: N_("Point de rendez-vous"),
+  zone: N_("Zone de prise en charge"), duree: N_("Durée"), heures: N_("h"), retour_date: N_("Date du retour"), retour_heure: N_("Heure du retour"),
+  retour_lieu: N_("Lieu de prise en charge du retour"), remarques: N_("Remarques"), service: N_("Service"), ref: N_("Référence de la réservation"),
+  ref_partenaire: N_("Votre référence"), reglages: N_("Réglages"), notif_activer: N_("Activer les notifications"),
+  notif_aide: N_("Prévenir d'une course nouvelle ou modifiée, résumé des courses de demain le soir, et 1 h avant la prise en charge"),
+  notif_actives: N_("Notifications activées"), notif_couper: N_("Couper les notifications"),
+  notif_confirmer: N_("Couper les notifications sur ce téléphone ? Vous ne saurez plus quand une course arrive ou change"),
+  notif_oui_couper: N_("Couper"), notif_garder: N_("Ne pas couper"), notif_en_cours: N_("Activation…"), notif_erreur: N_("Activation impossible, réessayer"),
+  notif_iphone: N_("Sur iPhone, ajouter d'abord l'app à l'écran d'accueil : bouton Partager, « Sur l'écran d'accueil », puis ouvrir l'app depuis l'écran d'accueil"),
+  notif_refusees: N_("Le téléphone a bloqué les notifications de cette app : les rouvrir dans les réglages du téléphone"),
+  notif_indisponible: N_("Ce téléphone ne peut pas recevoir de notifications"), notif_demo: N_("Démonstration : aucune vraie notification"),
+  notif_essai: N_("Vos courses seront annoncées ici"),
+};
+// Le texte d'une clé dans la langue du compte. Une clé inconnue rend undefined (aucun texte thaï ne s'échappe vers un autre écran).
+export const T = new Proxy(
+  {},
+  {
+    get: (_, cle) => {
+      if (typeof cle !== "string" || !(cle in FR)) return undefined;
+      if (enThai()) return TH[cle];
+      return tr(FR[cle]).replace("{destinataire}", nomDestinataire || tr("l'équipe"));
+    },
+  }
+);
+
 // Ce que montre le bloc des notifications pour une situation du téléphone (rappels.mjs, situation()) : le texte, et s'il y a un bouton
 // pour activer (« inactif »), pour couper (« actif ») ou aucun (iPhone sans l'app sur l'écran d'accueil, refus, téléphone sans notifications).
 // Le bloc reste en haut de l'écran seulement tant qu'il y a quelque chose à faire : activer, ou ajouter l'app à l'écran d'accueil (iPhone).
@@ -111,11 +156,11 @@ export const TH = {
 export const blocNotifEnHaut = (situation) => situation === "inactif" || situation === "installer" || !situation;
 
 export function blocNotifTh(situation) {
-  if (situation === "actif") return { etat: "actif", texte: TH.notif_actives, bouton: TH.notif_couper };
-  if (situation === "installer") return { etat: "installer", texte: TH.notif_iphone, bouton: null };
-  if (situation === "refuse") return { etat: "refuse", texte: TH.notif_refusees, bouton: null };
-  if (situation === "indisponible") return { etat: "indisponible", texte: TH.notif_indisponible, bouton: null };
-  return { etat: "inactif", texte: TH.notif_aide, bouton: TH.notif_activer };
+  if (situation === "actif") return { etat: "actif", texte: T.notif_actives, bouton: T.notif_couper };
+  if (situation === "installer") return { etat: "installer", texte: T.notif_iphone, bouton: null };
+  if (situation === "refuse") return { etat: "refuse", texte: T.notif_refusees, bouton: null };
+  if (situation === "indisponible") return { etat: "indisponible", texte: T.notif_indisponible, bouton: null };
+  return { etat: "inactif", texte: T.notif_aide, bouton: T.notif_activer };
 }
 
 // ---- Détail de la course (migration 116) ------------------------------------------------------------------------------------------------
@@ -135,7 +180,8 @@ export const nomZone = (v) => (v && typeof v === "object" ? (typeof v.zone === "
 // Le formulaire de Mook (voucher-rapide-calc.mjs, CHAMPS) : la note interne ne sort pas.
 export const CHAMPS_MOOK_INTERNES = ["notes"];
 
-const TYPES_VEHICULE = { taxi: TH.v_taxi, minivan: TH.v_minivan, partage: TH.v_partage };
+// Les clés des textes de chaque type, lues à l'affichage (la langue peut changer après le chargement du module).
+const TYPES_VEHICULE = { taxi: "v_taxi", minivan: "v_minivan", partage: "v_partage" };
 // Le type de véhicule : celui posé sur la course, sinon déduit du libellé de la course, puis du groupe du tarif (règle de typeTransfert,
 // operations-calc.mjs, qui lit le libellé en premier pour un minivan).
 export function typeVehicule(c = {}) {
@@ -148,31 +194,31 @@ export function typeVehicule(c = {}) {
   if (/taxi|berline|voiture|car\b/i.test(t)) return "taxi";
   return "minivan";
 }
-export const vehiculeTh = (c = {}) => `${TYPES_VEHICULE[typeVehicule(c)]} ${Math.max(1, Number(c.vehicules) || 1)} ${TH.cnt_vehicules}`;
+export const vehiculeTh = (c = {}) => `${T[TYPES_VEHICULE[typeVehicule(c)]]} ${Math.max(1, Number(c.vehicules) || 1)} ${T.cnt_vehicules}`;
 
 // « 3 ใบ », « มี » pour un oui sans nombre, le texte saisi sinon ; rien quand il n'y a pas de bagages (comme bagagesBooking).
 export function bagagesTh(b) {
   const t = String(b ?? "").trim();
   if (!t || /^(0|no|non|none|aucun|-|—)$/i.test(t)) return "";
-  if (/^\d+$/.test(t)) return `${Number(t)} ${TH.cnt_bagages}`;
-  return /^(oui|yes|y|x|true)$/i.test(t) ? TH.oui : t;
+  if (/^\d+$/.test(t)) return `${Number(t)} ${T.cnt_bagages}`;
+  return /^(oui|yes|y|x|true)$/i.test(t) ? T.oui : t;
 }
 
 // Les sièges par type (sieges-calc.mjs) : « คาร์ซีทเด็ก 1 · คาร์ซีทเด็กเล็ก 1 », ou « ไม่ต้องใช้คาร์ซีท » quand il n'en faut aucun.
 export function siegesTh(dt = {}) {
   const s = siegesLus(dt);
-  const liste = [s.enfant ? `${TH.sieges} ${s.enfant}` : "", s.bebe ? `${TH.sieges_bebe} ${s.bebe}` : ""].filter(Boolean).join(" · ");
-  return liste || (s.aucun ? TH.sans_siege : "");
+  const liste = [s.enfant ? `${T.sieges} ${s.enfant}` : "", s.bebe ? `${T.sieges_bebe} ${s.bebe}` : ""].filter(Boolean).join(" · ");
+  return liste || (s.aucun ? T.sans_siege : "");
 }
 
 // Le paiement, pour le chauffeur : ce qu'il encaisse en espèces, ou rien.
 export function paiementTh(c = {}, devise = "THB") {
   const m = montantTh(c.a_encaisser ?? c.prix, devise);
-  if (c.paiement === "paye") return TH.p_paye;
-  if (c.paiement === "acompte_partage" || (c.paiement === "acompte" && (c.a_encaisser === null || c.a_encaisser === undefined))) return TH.p_acompte_partage;
-  if (c.paiement === "acompte") return TH.p_acompte.replace("{montant}", m);
-  if (c.paiement === "en_attente") return TH.p_en_attente;
-  return TH.p_sur_place.replace("{montant}", m);
+  if (c.paiement === "paye") return T.p_paye;
+  if (c.paiement === "acompte_partage" || (c.paiement === "acompte" && (c.a_encaisser === null || c.a_encaisser === undefined))) return T.p_acompte_partage;
+  if (c.paiement === "acompte") return T.p_acompte.replace("{montant}", m);
+  if (c.paiement === "en_attente") return T.p_en_attente;
+  return T.p_sur_place.replace("{montant}", m);
 }
 
 // Hôtel et chambre : ceux de la course, sinon l'hôtel de la fiche du client (première ligne de son adresse, « Hotel X, Room 12 »).
@@ -192,30 +238,30 @@ export function lignesCourse(c = {}, devise = "THB") {
   const l = (cle, libelle, valeur) => ({ cle, libelle, valeur: valeur === null || valeur === undefined ? "" : String(valeur).trim() });
   const { hotel, chambre } = hebergementTh(c);
   const pers = [personnesTh(c), siegesTh(dt)].filter(Boolean).join(" · ");
-  const duree = Number(dt.duree_h) > 0 ? `${Number(dt.duree_h)} ${TH.heures}` : String(dt.duree_h || "").trim();
+  const duree = Number(dt.duree_h) > 0 ? `${Number(dt.duree_h)} ${T.heures}` : String(dt.duree_h || "").trim();
   const essentiel = [
-    l("pickup", TH.pickup, [c.pickup, chambre && !hotel ? `${TH.chambre} ${chambre}` : ""].filter(Boolean).join(" · ")),
-    l("dropoff", TH.dropoff, destinationTh(c)),
-    c.retour ? l("duree", TH.duree, duree) : null,
-    l("vol", TH.vol, c.vol),
-    l("personnes", TH.personnes, pers),
-    l("bagages", TH.bagages, bagagesTh(dt.bagages)),
-    l("vehicule", TH.vehicule, vehiculeTh(c)),
-    l("paiement", TH.paiement, paiementTh(c, devise)),
-    l("prix", TH.prix, montantTh(c.prix, devise)),
+    l("pickup", T.pickup, [c.pickup, chambre && !hotel ? `${T.chambre} ${chambre}` : ""].filter(Boolean).join(" · ")),
+    l("dropoff", T.dropoff, destinationTh(c)),
+    c.retour ? l("duree", T.duree, duree) : null,
+    l("vol", T.vol, c.vol),
+    l("personnes", T.personnes, pers),
+    l("bagages", T.bagages, bagagesTh(dt.bagages)),
+    l("vehicule", T.vehicule, vehiculeTh(c)),
+    l("paiement", T.paiement, paiementTh(c, devise)),
+    l("prix", T.prix, montantTh(c.prix, devise)),
   ];
   const details = [
-    l("hotel", TH.hotel, [hotel, chambre ? `${TH.chambre} ${chambre}` : ""].filter(Boolean).join(" · ")),
-    l("rendez_vous", TH.rendez_vous, dt.embarquement),
-    l("zone", TH.zone, nomZone(dt.pickup_zone)),
-    l("retour_date", TH.retour_date, dt.retour_date ? dateTh(dt.retour_date) : ""),
-    l("retour_heure", TH.retour_heure, heureOu(dt.retour_heure)),
-    l("retour_lieu", TH.retour_lieu, dt.retour_lieu),
-    c.retour ? null : l("duree", TH.duree, duree),
-    l("remarques", TH.remarques, dt.remarques),
-    l("service", TH.service, c.libelle),
-    l("ref", TH.ref, c.ref),
-    l("ref_partenaire", TH.ref_partenaire, c.reference_partenaire),
+    l("hotel", T.hotel, [hotel, chambre ? `${T.chambre} ${chambre}` : ""].filter(Boolean).join(" · ")),
+    l("rendez_vous", T.rendez_vous, dt.embarquement),
+    l("zone", T.zone, nomZone(dt.pickup_zone)),
+    l("retour_date", T.retour_date, dt.retour_date ? dateTh(dt.retour_date) : ""),
+    l("retour_heure", T.retour_heure, heureOu(dt.retour_heure)),
+    l("retour_lieu", T.retour_lieu, dt.retour_lieu),
+    c.retour ? null : l("duree", T.duree, duree),
+    l("remarques", T.remarques, dt.remarques),
+    l("service", T.service, c.libelle),
+    l("ref", T.ref, c.ref),
+    l("ref_partenaire", T.ref_partenaire, c.reference_partenaire),
   ];
   const garder = (x) => x && x.valeur;
   return { essentiel: essentiel.filter(garder), details: details.filter(garder) };
@@ -237,27 +283,36 @@ export const jourSuivant = (iso, n = 1) => {
 // « พุธ 25 พ.ย. » : le jour de la semaine, le jour et le mois abrégé (sans année : la liste ne montre que des jours proches).
 export function dateTh(iso) {
   const d = lireDate(iso);
-  return d ? `${JOURS_TH[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS_TH[d.getUTCMonth()]}` : "";
+  if (!d) return "";
+  // Hors thaï : « mer. 25 nov. » ou « Wed 25 Nov », dans la langue de l'interface.
+  if (!enThai()) return d.toLocaleDateString(localeActive(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  return `${JOURS_TH[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS_TH[d.getUTCMonth()]}`;
 }
 // Titre d'un jour : « วันนี้ · พุธ 25 พ.ย. », « พรุ่งนี้ · … », sinon la date seule.
 export function titreJour(iso, aujourdhui) {
   const date = dateTh(iso);
-  if (iso === aujourdhui) return `${TH.aujourdhui} · ${date}`;
-  if (iso === jourSuivant(aujourdhui)) return `${TH.demain} · ${date}`;
+  if (iso === aujourdhui) return `${T.aujourdhui} · ${date}`;
+  if (iso === jourSuivant(aujourdhui)) return `${T.demain} · ${date}`;
   return date;
 }
 
+// L'unité de la monnaie : « บาท » en thaï pour le baht, sinon le code de la devise (« THB », « EUR »).
+export const uniteMonnaie = (devise) => {
+  const baht = "THB";
+  const d = devise || baht;
+  return enThai() && d === baht ? "บาท" : d;
+};
 // « 1,800 บาท » en bahts, « 1,800 EUR » sinon. Entiers sans décimales.
 export function montantTh(n, devise = "THB") {
   if (n === null || n === undefined || n === "" || !Number.isFinite(Number(n))) return "";
   const v = Math.round(Number(n) * 100) / 100;
-  const texte = v.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
-  return `${texte} ${!devise || devise === "THB" ? "บาท" : devise}`;
+  const texte = v.toLocaleString(enThai() ? "en-US" : localeActive(), { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+  return `${texte} ${uniteMonnaie(devise)}`;
 }
 
 // « ผู้ใหญ่ 2 · เด็ก 1 » : les personnes de la course, sans les zéros.
 export function personnesTh(c = {}) {
-  return [[c.adultes, TH.adultes], [c.enfants, TH.enfants], [c.bebes, TH.bebes]]
+  return [[c.adultes, T.adultes], [c.enfants, T.enfants], [c.bebes, T.bebes]]
     .filter(([n]) => Number(n) > 0)
     .map(([n, l]) => `${l} ${Number(n)}`)
     .join(" · ");
@@ -265,7 +320,7 @@ export function personnesTh(c = {}) {
 
 // La destination à afficher : la dépose, ou « aller-retour » avec le programme pour un retour au point de départ.
 export function destinationTh(c = {}) {
-  if (c.retour) return [TH.retour, String(c.programme || "").trim()].filter(Boolean).join(" · ");
+  if (c.retour) return [T.retour, String(c.programme || "").trim()].filter(Boolean).join(" · ");
   return String(c.dropoff || "").trim();
 }
 
@@ -290,11 +345,11 @@ export const verrouillee = (c) => !!c.reglee || Number(c.commission_payee || 0) 
 
 // Contrôle avant l'envoi, comme la base : un nombre, pas plus que le prix payé par le client. Rend le texte d'erreur ou null.
 export function erreurMontant(c, montant) {
-  if (!!c.reglee || Number(c.commission_payee || 0) !== 0) return TH.erreur_payee;
-  if (verrouillee(c)) return TH.posee_equipe;
-  if (montant === undefined || (montant !== null && !(montant >= 0))) return TH.erreur_montant;
-  if (montant === 0) return TH.erreur_zero;
-  if (montant !== null && montant > plafond(c)) return TH.erreur_trop;
+  if (!!c.reglee || Number(c.commission_payee || 0) !== 0) return T.erreur_payee;
+  if (verrouillee(c)) return T.posee_equipe;
+  if (montant === undefined || (montant !== null && !(montant >= 0))) return T.erreur_montant;
+  if (montant === 0) return T.erreur_zero;
+  if (montant !== null && montant > plafond(c)) return T.erreur_trop;
   return null;
 }
 
@@ -402,10 +457,7 @@ export function saisieLocale(data, userId, aujourdhui, reservationId, montant) {
   return { commission_prevue: montant, commission_partenaire: montant, commission_partenaire_le: montant === null ? null : new Date().toISOString() };
 }
 
-// La commission prévue est celle du partenaire tant qu'elle égale le montant qu'il a saisi (migration 115). Sert aussi aux écrans de Nani.
-export function commissionDuPartenaire(n) {
-  return !!n && n.commission_prevue !== null && n.commission_prevue !== undefined && n.commission_partenaire !== null && n.commission_partenaire !== undefined && Number(n.commission_prevue) === Number(n.commission_partenaire);
-}
+export { commissionDuPartenaire };
 
 // Relire les courses quand on revient sur l'application. Rend la fonction qui retire l'écouteur, appelée quand on quitte l'écran.
 export function suivreRetour(doc, relire, { saisieEnCours = () => false } = {}) {

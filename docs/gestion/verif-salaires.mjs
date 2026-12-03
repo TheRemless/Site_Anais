@@ -6,6 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-salaires.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour, retoursApres, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -31,16 +32,21 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const MIGS = ["migration-211-salaires.sql", "migration-212-salaires-emettre.sql"];
 // La 213 (module Banque) lit les fiches de salaire : elle ne passe qu'après les 211 et 212 (contrôle verif-banque-salaires.mjs). La 216
-// remplace des fonctions de la 213 et refuse de passer sans elle, la 217 remplace celle de la 216 : écartées ici avec elle (contrôles verif-banque-216.mjs et verif-banque-217.mjs).
-const APRES = ["migration-213-banque-masque-salaires.sql", "migration-216-banque-natures.sql", "migration-217-banque-plafonds.sql"];
+// remplace des fonctions de la 213 et refuse de passer sans elle (contrôle verif-banque-216.mjs). Les deux sont jouées ici, à leur place.
+const APRES = ["migration-213-banque-masque-salaires.sql", "migration-216-banque-natures.sql"];
 const num = (n) => parseInt(n.split("-")[1], 10);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n) && !MIGS.includes(n) && !APRES.includes(n)).sort((a, b) => num(a) - num(b));
-for (const f of migrations) await db.exec(lire(f));
+// Toutes les migrations du dépôt dans l'ordre des numéros : celles d'avant la 211, la 211 et la 212 (deux fois), puis les suivantes (la 213
+// comprise, jamais jouée ici avant le 02.12.2026).
+const migrations = migrationsDuDepot();
+for (const f of autour(migrations, MIGS[0]).avant) await db.exec(lire(f));
 const catalogueAvant = (await db.query("select toutes_permissions() t")).rows[0].t;
 for (const f of MIGS) await db.exec(lire(f));
-ok(true, "les migrations 211 et 212 passent après les autres, sur une base vide");
+ok(true, "les migrations 211 et 212 passent à leur place, sur une base vide");
 for (const f of MIGS) await db.exec(lire(f));
 ok(true, "elles se rejouent sans erreur");
+const SUIVANTES = autour(migrations, MIGS.at(-1)).apres;
+for (const f of SUIVANTES) await db.exec(lire(f));
+ok(APRES.every((m) => SUIVANTES.includes(m)) && SUIVANTES.at(-1) === migrations.at(-1), `puis les suivantes, la 213 et la 216 comprises, jusqu'à ${migrations.at(-1)}`);
 await db.exec("alter role service_role bypassrls; grant all on all tables in schema public to service_role;");
 
 async function essaie(role, userId, sql, params = []) {
@@ -269,6 +275,12 @@ r = await regler("patronne", { ...reglages, devise: "THB", salaires: { ...reglag
 ok(r.ok && r.n === 1, `« salaires.gerer » change les réglages des salaires ${r.err || ""}`);
 await db.query("update reglages set valeur = $2 where entite_id = $1", [ent.ztp, reglages]);
 
+// Les retours des migrations suivantes passent d'abord, du plus grand numéro au plus petit (règle des retours, exploitation.md ; en-tête de
+// retour-213 : « À jouer AVANT les retours 212, 211 et 206 à 200 » ; retour-216 remet une fonction de la 213, donc avant elle).
+const RETOURS = retoursApres(migrations, MIGS.at(-1));
+ok(APRES.every((m) => RETOURS.includes(m.replace("migration-", "retour-"))), "les retours de la 216 et de la 213 sont dans la liste");
+horsEtatFinal("retours des migrations suivantes, puis de la 212 et de la 211, avec leurs refus", 5);
+for (const f of RETOURS) await db.exec(lire(f));
 // R406-01 : le retour 211 refuse tant que la 212 est en place (ses fonctions resteraient, exécutables).
 let avant212 = null;
 try { await db.exec("delete from paie_fiches where false"); await db.exec(lire("retour-211-salaires.sql")); } catch (e) { avant212 = e.message; await db.exec("rollback"); }
@@ -281,8 +293,8 @@ await db.exec("begin; set local gestion.paie_effacer = 'oui'; delete from paie_f
 await db.exec(lire("retour-211-salaires.sql"));
 ok((await un("select count(*)::int n from pg_proc where proname in ('paie_emettre', 'paie_annuler', 'paie_texte', 'paie_figer_fiche', 'paie_garder_fiche', 'paie_reglages_garder')")).n === 0, "R406-01 : plus aucune fonction de paie après les deux retours");
 ok((await un("select to_regclass('public.paie_employes') t")).t === null && !(await un("select toutes_permissions() t")).t.some((p) => p.startsWith("salaires.")), "les retours effacent tables et droits");
-for (const f of MIGS) await db.exec(lire(f));
-ok(true, "et les migrations se repassent ensuite");
+for (const f of [...MIGS, ...SUIVANTES]) await db.exec(lire(f));
+ok((await un("select to_regprocedure('public.banque_mouvements_masques()') f")).f !== null, `et les migrations se repassent ensuite dans l'ordre, jusqu'à ${migrations.at(-1)}`);
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout passe.");
 process.exit(echecs ? 1 : 0);

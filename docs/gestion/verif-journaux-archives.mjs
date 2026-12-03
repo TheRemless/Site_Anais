@@ -6,6 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-journaux-archives.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,10 +28,12 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const NUM = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-\d+-.*\.sql$/.test(n) && NUM(n) >= 17).sort((a, b) => NUM(a) - NUM(b));
+const migrations = migrationsDuDepot();
 const ARCHIVES = "migration-215-journaux-archives.sql";
-// Les retours Banque dans l'ordre de leurs en-têtes : 214 s'il existe, 213, puis 206 à 200.
-const RETOURS = fs.readdirSync(W).filter((n) => /^retour-(20[0-6]|21[34])-.*\.sql$/.test(n)).sort((a, b) => NUM(b) - NUM(a));
+// Les migrations du module Banque, tirées du dépôt par leur nom (200 à 206, 213, 214, 216 et les suivantes) : la 215 est le sujet, elle
+// n'en est pas. Leurs retours, du plus grand numéro au plus petit.
+const BANQUE = migrations.filter((n) => n.includes("-banque-"));
+const RETOURS = BANQUE.map((n) => n.replace("migration-", "retour-")).reverse();
 ok(RETOURS.some((n) => NUM(n) === 205) && RETOURS.some((n) => NUM(n) === 200), `retours Banque trouvés (${RETOURS.join(", ")})`);
 
 async function base({ sans215 = false } = {}) {
@@ -49,6 +52,7 @@ async function remplir(db) {
   await db.query("insert into options_journal (organisation_id, option, avant, apres, par_nom) values ($1, 'banque', false, true, 'Éditeur essai'), ($1, 'whatsapp', false, true, 'Éditeur essai')", [org]);
   return { org, ent, u };
 }
+horsEtatFinal("effet des retours Banque sur les journaux, sans puis avec la 215 : c'est le sujet du contrôle", 8);
 const retourBanque = async (db) => { for (const f of RETOURS) await db.exec(lire(f)); };
 
 // ---- Rouge : sans la 215, les retours effacent la trace ------------------------------------------------------------------------
@@ -109,7 +113,7 @@ await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false)
 ok(lu === "refus" || lu === 0, `une session connectée ne lit pas l'archive (${lu})`);
 
 // Les migrations Banque rejouées après le retour, puis le retour 215 : l'archive reste.
-for (const f of migrations.filter((n) => NUM(n) >= 200 && NUM(n) <= 206)) await db.exec(lire(f));
+for (const f of BANQUE) await db.exec(lire(f));
 for (let i = 0; i < 2; i++) await db.exec(lire("retour-215-journaux-archives.sql"));
 ok((await un(db, "select count(*)::int n from pg_trigger where tgname = 'journaux_archiver'")).n === 0, "retour-215 retire les déclencheurs, rejoué sans erreur");
 ok((await un(db, "select count(*)::int n from journaux_archives")).n === 3, "retour-215 garde l'archive");

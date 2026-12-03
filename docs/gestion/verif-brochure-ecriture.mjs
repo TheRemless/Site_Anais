@@ -6,6 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-brochure-ecriture.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,13 +31,13 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-123-notifications-partenaire.sql"), "la migration 124 passe après la 123, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
 async function essaie(userId, sql, params = []) {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
 }
@@ -114,6 +115,7 @@ ok(long.ok && long.ligne.imprime.length === 400, "migration 127 : la ligne impri
 ok((await compte("select count(*)::int n from trajets where imprime is null")) === 0, "migration 127 : les trajets existants ont une ligne imprimée vide, jamais nulle");
 
 // ---- Retour de la 127 : la fonction de la 124 revient, la colonne part ; puis la 127 se repose ----------------------------------------------
+horsEtatFinal("retours arrière et rejeux des migrations 127 et 124", 5);
 await db.exec(lire("retour-127-trajet-imprime.sql"));
 ok((await compte("select count(*)::int n from information_schema.columns where table_name = 'trajets' and column_name = 'imprime'")) === 0, "retour 127 : colonne imprime retirée");
 const apresRetour = await ecrireLigne("admin", { table: "trajets", action: "creer", valeurs: trajet({ depart: "22:00", imprime: "ignoré" }) });

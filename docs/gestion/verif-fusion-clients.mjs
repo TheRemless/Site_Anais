@@ -2,6 +2,7 @@
 //   (même mise en place que verif-securite.mjs : GESTION_SQL=<repo>/docs/gestion/ node verif-fusion-clients.mjs)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -23,15 +24,15 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql")); await db.exec(lire("donnees-ztp-depart.sql"));
-for (const f of fs.readdirSync(W).filter((n) => /^migration-(1[89]|2\d|3[0-4])-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]))) await db.exec(lire(f));
-await db.exec(lire("migration-35-fusion-clients.sql"));
-await db.exec(lire("migration-35-fusion-clients.sql"));
-ok(true, "la migration 35 s'applique deux fois sans erreur");
+// Toutes les migrations dans l'ordre des numéros, la 35 deux fois à sa place : rejouée après les suivantes, elle remettrait
+// toutes_permissions() et fusionner_clients() de son époque (relevé du 02.12.2026).
+for (const f of avecRejeu(migrationsDuDepot(), "migration-35-fusion-clients.sql")) await db.exec(lire(f));
+ok(true, "la migration 35 s'applique deux fois sans erreur, à sa place");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const essaie = async (userId, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role;"); }
 };

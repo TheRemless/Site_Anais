@@ -5,7 +5,7 @@ import { peut, naviguer, nomClient, resumes, reglages, modeExcursions, modeTaxi 
 import { h } from "../ui.mjs";
 import { formatMontant, formatSommes, formatDate } from "../calc.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
-import { voitNets, prix } from "./partenaires.mjs";
+import { voitNets, prix } from "./prix.mjs";
 import { sectionCommissions } from "./encaisser-commissions.mjs";
 import { bandeauRecalcul } from "./recalcul-commission.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";

@@ -11,7 +11,7 @@ import { estTaxi } from "../taxi-calc.mjs";
 import { prixVenteFige } from "../partenaires-calc.mjs";
 import { creerDossierExcursions, langueDocuments, refProposee as refPropose, refExiste, refDefinitive } from "./creation-excursions.mjs";
 import { lireBrouillon, viderBrouillon } from "./demande.mjs";
-import { clientsProches } from "../demande-calc.mjs";
+import { clientsProches } from "../demande-base.mjs";
 import { tr } from "../i18n.mjs";
 import { identiteDepuisSaisie, verifierTelephoneClient } from "../client-calc.mjs";
 import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreation, blocOuvert, libelleCourseSuivi, boutsDuTrajet, avecSiegesRequis } from "../creation-voucher-calc.mjs";

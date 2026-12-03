@@ -1,7 +1,7 @@
 import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
-import { h, champ, modal, confirmer, toast, num, icone, barreAction } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
+import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur } from "../ui.mjs";
+import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
 import { uid, modesPaiement, CONTENU_DEFAUT } from "../defauts.mjs";
 import { patchEnvoi, etatEnvoi, numeroVerrouille, localeEnRetard, ecartRecu } from "../documents-calc.mjs";
 import { contenuLocale } from "./facture-locale.mjs";
@@ -38,6 +38,7 @@ import { champApporteur, patchApporteur, blocResumeApporteur } from "./apporteur
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { retourEncaisser, CLE_RETOUR } from "../encaisser-calc.mjs";
 import { alertesPaiementsDossier } from "./paiement-service.mjs";
+import { sectionAPayerDossier, TITRE_A_PAYER, messageRefus } from "./paiement-partenaire.mjs";
 
 // Paiement d'une course de taxi (MR-03) : un moyen accepté à l'avance et ses frais viennent des réglages (paiement_chauffeur), vides au départ.
 const avanceChauffeur = (regl) => {
@@ -521,8 +522,7 @@ function ficheDossierVue(id) {
     fermerFormPaiement.hidden = large;
   }
   // Rotation ou fenêtre élargie : le formulaire suit la largeur ; l'écoute s'arrête une fois la fiche quittée.
-  const surLargeurPaiement = () => (formPaiement.isConnected ? majPaiement() : largePaiement.removeEventListener("change", surLargeurPaiement));
-  largePaiement.addEventListener("change", surLargeurPaiement);
+  suivreLargeur("(min-width: 720px)", formPaiement, majPaiement);
   majPaiement();
   const ouvrirPaiement = ({ defiler = true } = {}) => {
     paiementOuvert = true;
@@ -747,7 +747,7 @@ function ficheDossierVue(id) {
   // (à 375 px, le bouton principal tient environ 15 caractères ; le libellé complet reste dans le title).
   // Voucher : le libellé court dit lequel, par sa date (« Envoyer le voucher du 27/11 », relecture de la PR #360).
   const voucherCourt = (jour) => {
-    const date = jour ? formatDate(jour).slice(0, 5) : "";
+    const date = jour ? formatJourMois(jour) : "";
     if (taxi) return date ? tr("Envoyer la confirmation du {date}", { date }) : tr("Envoyer la confirmation");
     return date ? tr("Envoyer le voucher du {date}", { date }) : tr("Envoyer le voucher");
   };
@@ -899,6 +899,8 @@ function ficheDossierVue(id) {
       facture && !locale && droit.docs && !excursions ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: creerLocale }, tr("Créer la facture locale"))) : null
     ),
     droit.finances && !taxi ? h("section", null, h("h2", null, tr("Paiements reçus")), alertesPaiementsDossier(d, r), tableauPaiements, solderEcart, droit.paiements ? [ouvrirFormPaiement, zonePaiement] : null) : null,
+    // Ce qu'on doit aux partenaires pour ce dossier, et « Payer » sans ouvrir la fiche d'un service (Jérémy, 01.12.2026). Droit « nets ».
+    moduleActif("reservations") ? sectionAPayerDossier(d) : null,
     // Taxi n'a pas de section des paiements : ses alertes (acompte réparti, à rembourser, trop-perçu) se montrent quand même. Relecture de la PR #360 : remontées juste après les services (voir plus bas).
     alertesTaxi,
     moduleActif("reservations") ? sectionReservationsDossier(d, facture || devis || null) : null,
@@ -940,7 +942,13 @@ function ficheDossierVue(id) {
             onclick: async () => {
               // La base garde le dossier 90 jours dans la corbeille (Réglages, onglet Sauvegarde) : le message le dit (17.11.2026).
               if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste 90 jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps.") : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré."), tr("Supprimer le dossier"), true)) {
-                await supprimer("dossiers", d.id);
+                // La base refuse quand un net du dossier est rapproché d'une ligne de banque (migration 236, relecture R404-10) : le refus se
+                // dit dans la langue de l'écran, le dossier reste ouvert.
+                try {
+                  await supprimer("dossiers", d.id);
+                } catch (err) {
+                  return toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
+                }
                 naviguer("#/dossiers");
                 toast(tr("Dossier supprimé."));
               }
@@ -963,7 +971,7 @@ function ficheDossierVue(id) {
   if (alertesTaxi && services) services.after(alertesTaxi);
   const etapes = racine.querySelector(".etapes");
   if (etapes) resumerEtapes(etapes);
-  plierSections(racine, { cle: d.id, ouverts: new Set([tr("Avancement"), TITRE_SERVICES, tr("Vouchers"), tr("Booking confirmation"), tr("Documents"), tr("Paiements reçus")]) });
+  plierSections(racine, { cle: d.id, ouverts: new Set([tr("Avancement"), TITRE_SERVICES, tr("Vouchers"), tr("Booking confirmation"), tr("Documents"), tr("Paiements reçus"), tr(TITRE_A_PAYER)]) });
 
   const gestes = [
     gesteSuivant ? h("button", { class: "principal", type: "button", title: gesteSuivant.long, onclick: gesteSuivant.faire }, gesteSuivant.court) : null,

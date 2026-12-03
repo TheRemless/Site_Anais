@@ -4,15 +4,17 @@ import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./mod
 import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
-import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
+import { thaiUtile, lineUtile } from "./pays.mjs";
+import { suivreIdentite } from "./identite.mjs";
+import { resume, setDevise, setMasquerMontants, aujourdhui, finDuMois, reglerFormat } from "./calc.mjs";
 import { contexteDe } from "./defauts-organisation.mjs";
-import { reglerLieuBase } from "./demande-calc.mjs";
+import { reglerLieuBase } from "./demande-base.mjs";
 import { construireCopie, CLE_HORS_LIGNE } from "./feuille-hors-ligne-calc.mjs";
 import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
 import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
-import { tr, definirLangue, langueStockee, estLangue, pretLangue } from "./i18n.mjs";
+import { tr, definirLangue, langueStockee, estLangue, pretLangue, langueChoisie } from "./i18n.mjs";
 import { exempleDe, noterExemples } from "./exemples.mjs";
 import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
@@ -36,6 +38,16 @@ const CLE_ENTITE = "gestion-zwald-entite";
 // 18.11.2026) ; l'entreprise active est alors celle du logo. Null partout ailleurs. Jamais gardé dans ce navigateur : un rechargement revient à Taxi.
 export const etat = { store: null, brut: null, db: null, session: null, moi: null, entiteId: null, voucherDepuis: null, documentsOuverts: new Set(), retour: { type: null, erreur: null }, garde: null };
 
+// Un écran qui a quelque chose à perdre pose sa garde : quitter par le menu demande d'abord (app.mjs), fermer l'onglet aussi. Une seule écoute pour
+// tout l'outil : une par visite gardait en mémoire chaque écran quitté (4 000 éléments par visite de Réglages, 550 de Banque).
+let ecouteFermeture = false;
+export function poserGarde(garde) {
+  etat.garde = garde;
+  if (ecouteFermeture) return;
+  ecouteFermeture = true;
+  window.addEventListener("beforeunload", (e) => etat.garde && etat.garde() && e.preventDefault());
+}
+
 export async function init() {
   // La langue de ce navigateur sert dès l'écran de connexion ; celle du compte la remplace après la connexion.
   const stockee = langueStockee();
@@ -44,6 +56,7 @@ export async function init() {
   if (etat.store.retourLien) etat.retour = etat.store.retourLien();
   etat.session = await etat.store.session();
   if (!etat.session) return void (await pretLangue());
+  avancerPaiements();
   try {
     await recharger();
   } catch (err) {
@@ -95,12 +108,31 @@ async function signerImages() {
 // Sans ce signal, le logo restait sur le repli jusqu'au changement d'entreprise (défaut du 02.12.2026).
 const apresSignature = (signees) => signees && etat.entiteId && (rebatir(), typeof window !== "undefined" && window.dispatchEvent(new Event("gestion:images")));
 
+// L'accueil attend les paiements du mois de l'entreprise ouverte : à l'ouverture de l'outil, ils partent avec le reste, pour l'entreprise gardée
+// dans ce navigateur, au lieu d'attendre la fin de la lecture (un aller-retour de moins avant l'accueil). Servis une fois, dans la minute,
+// à la même demande exactement ; une erreur ou une autre entreprise, et la lecture se refait comme avant.
+let avance = null;
+// La clé porte la personne : une déconnexion ou un autre compte n'hérite de rien.
+const cleAvance = (entiteId, du, au) => `${(etat.session || {}).id}|${entiteId}|${du}|${au}`;
+function avancerPaiements() {
+  avance = null;
+  if (etat.store.mode !== "supabase" || !/^#?\/?$/.test(location.hash)) return;
+  let entiteId = null;
+  try {
+    entiteId = localStorage.getItem(CLE_ENTITE);
+  } catch {
+    // stockage refusé : pas d'avance
+  }
+  if (!entiteId) return;
+  const ajd = aujourdhui();
+  const [du, au] = [`${ajd.slice(0, 7)}-01`, finDuMois(ajd)];
+  avance = { cle: cleAvance(entiteId, du, au), le: Date.now(), lecture: etat.store.paiementsPeriode({ entiteId, du, au }).catch(() => null) };
+}
+
 export async function recharger() {
   etat.brut = await etat.store.charger();
   signerImages().then(apresSignature);
   etat.moi = etat.brut.profils.find((p) => p.user_id === etat.session.id) || { user_id: etat.session.id, email: etat.session.email, super_admin: false, actif: true };
-  adopterLangue();
-  await pretLangue();
   let choisi = null;
   try {
     choisi = localStorage.getItem(CLE_ENTITE);
@@ -119,6 +151,9 @@ export async function recharger() {
       etat.partenaire = null;
     }
   }
+  // Après la lecture de l'accès partenaire : un compte de chauffeur sans langue lit le thaï, comme ses notifications (lot L16, R421-02).
+  adopterLangue({ partenaire: !!etat.partenaire });
+  await pretLangue();
   rebatir();
   copierPourHorsLigne();
   signature = signer(etat.brut);
@@ -215,10 +250,13 @@ export function appliquerWhatsApp(neuf) {
 // Langue de l'interface : celle du compte (elle suit la personne d'un appareil à l'autre). Un compte qui n'en a pas encore
 // reprend celle de ce navigateur, y compris un choix fait sur l'écran de connexion, et l'enregistre.
 export const connexion = { langueChoisie: false };
-function adopterLangue() {
+// Un compte de partenaire chauffeur sans langue lit le thaï (règle de languePartenaire, rappels/partenaire.js), sans rien enregistrer.
+export function adopterLangue({ partenaire = false } = {}) {
   const compte = etat.moi.langue;
   const locale = langueStockee();
   if (estLangue(compte) && !connexion.langueChoisie) return void definirLangue(compte);
+  // Un choix fait sur l'écran de connexion reste prioritaire (il s'enregistre plus bas, comme pour tout compte).
+  if (partenaire && !estLangue(compte) && !connexion.langueChoisie) return void definirLangue("th");
   connexion.langueChoisie = false;
   if (locale) {
     definirLangue(locale);
@@ -229,15 +267,27 @@ async function enregistrerLangue(code) {
   etat.moi.langue = code;
   try {
     await etat.store.definirMaLangue(code);
-  } catch {
+  } catch (err) {
+    // Langue refusée par la base (R421-07 : thaï sans la migration 237, valeur hors liste) : remontée, l'écran revient en arrière.
+    if (err && err.code === "langue_indisponible") throw err;
     // migration 13 pas encore appliquée ou hors ligne : la langue reste mémorisée dans ce navigateur
   }
 }
 export async function choisirLangue(code) {
+  const avant = langueChoisie();
+  const enregistree = etat.moi ? etat.moi.langue : null;
   if (!definirLangue(code)) return;
   await pretLangue();
-  if (etat.session && etat.moi) await enregistrerLangue(code);
-  else connexion.langueChoisie = true;
+  if (etat.session && etat.moi) {
+    try {
+      await enregistrerLangue(code);
+    } catch (err) {
+      definirLangue(avant);
+      etat.moi.langue = enregistree;
+      await pretLangue();
+      throw err;
+    }
+  } else connexion.langueChoisie = true;
 }
 
 export const entitesAccessibles = () => [...etat.brut.entites].filter((e) => e.actif).sort((a, b) => a.ordre - b.ordre || a.nom.localeCompare(b.nom));
@@ -266,6 +316,7 @@ function rebatir() {
   setDevise(db.reglages.devise);
   // Lot L7 : les montants dans la locale de l'organisation (un seul format, calc.mjs formatNombre).
   reglerFormat(contexteDe(organisation()));
+  suivreIdentite(etat.store, (organisation() || {}).id);
   // Lot L7 (GE-1) : le lieu de base de l'entreprise, point de départ sous-entendu d'un transfert dans la lecture des demandes.
   reglerLieuBase((db.reglages.assistant_voix || {}).lieu);
   setMasquerMontants(!peut("finances.voir"));
@@ -465,7 +516,13 @@ export async function restaurerDossier(id) {
   return dossierId;
 }
 
-export const paiementsPeriode = (du, au) => (peut("finances.voir") ? etat.store.paiementsPeriode({ entiteId: etat.entiteId, du, au }) : Promise.resolve([]));
+export async function paiementsPeriode(du, au) {
+  const prise = avance;
+  avance = null;
+  if (!peut("finances.voir")) return [];
+  const lus = prise && prise.cle === cleAvance(etat.entiteId, du, au) && Date.now() - prise.le < 60_000 ? await prise.lecture : null;
+  return lus || etat.store.paiementsPeriode({ entiteId: etat.entiteId, du, au });
+}
 export const piecesDossier = (id) => etat.store.piecesDossier(id);
 export const lienPiece = (p) => etat.store.lienPiece(p);
 export async function ajouterPiece(dossierId, fichier) {
@@ -602,7 +659,7 @@ export async function creerEntite(nom, slug, { modele = null, devise = "", cle =
   // Lot L7 : les textes de départ dans la langue de l'organisation (français ou anglais).
   const depart = modele ? departModele(modele, { nom, devise, langue: (organisation() || {}).langue }) : null;
   // Réglages vides : la devise choisie à la création est gardée (sans elle, l'entreprise affichait tous ses montants dans une autre devise).
-  const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
+  const base = depart ? depart.reglages : completerReglages({ emetteur: { nom }, documents: { langue: langueOrganisation() === "en" ? "en" : "fr", civilite: true, numero_fiscal: true }, ...(devise ? { devise, listes: { devises: [...new Set([devise, "EUR", "USD"])] } } : {}) }, { langue: langueOrganisation() });
   // Migration 230 : un seul geste en base, dans une transaction, idempotent par sa clé (double clic, renvoi après coupure). Sans la
   // fonction (migration pas encore appliquée), l'ancien chemin ligne par ligne ci-dessous.
   if (etat.store.creerEntreprise) {
@@ -636,6 +693,9 @@ export async function installerClient(organisationId, { nom, modele, devise }) {
   return etat.store.installerEntreprise({ organisation: organisationId, nom, slug: codeCourt(nom), ...depart });
 }
 
+// Le pays choisi pour un client neuf, avec l'indicatif, le format et la devise qu'il propose (migration 243). false : la base ne peut pas encore.
+export const reglerContexteClient = (organisationId, champs) => (etat.store.reglerContexteClient ? etat.store.reglerContexteClient(organisationId, champs) : Promise.resolve(false));
+
 async function modifierEntiteBrut(id, patch) {
   const r = await etat.store.modifier("entites", id, patch);
   const i = etat.brut.entites.findIndex((x) => x.id === id);
@@ -665,6 +725,11 @@ async function modifierOrganisationBrut(patch) {
   rebatir();
 }
 export const modifierOrganisation = (...a) => ecrire(() => modifierOrganisationBrut(...a));
+
+// Cette organisation a-t-elle l'usage du thaï (V-11, pays.mjs) ? Sinon aucun texte, champ ni réglage thaï ne s'affiche.
+const usages = () => ({ pays: contexteDe(organisation()).pays, profils: [etat.moi, ...((etat.brut && etat.brut.profils) || [])] });
+export const thaiPresent = () => thaiUtile(usages());
+export const linePresent = () => lineUtile(usages());
 
 // Organisation de l'entreprise ouverte (celle de la personne connectée à défaut) : choisit les exemples de Lanta ou neutres (exemples.mjs).
 export const organisationActiveId = () => (etat.brut && (entiteActive() || {}).organisation_id) || (organisation() || {}).id || null;
@@ -877,6 +942,32 @@ export async function ecrireLigneBrochure(op) {
     rebatir();
     return r;
   });
+}
+
+// Payer un partenaire et annuler un paiement (migration 236) : la base fait tout d'un bloc et rend les lignes de nets écrites, posées ici.
+const poserNets = (lus) => {
+  const set = new Set((lus || []).map((x) => x.reservation_id));
+  if (!set.size) return;
+  etat.brut.reservations_nets = [...etat.brut.reservations_nets.filter((x) => !set.has(x.reservation_id)), ...lus];
+  rebatir();
+};
+export async function payerNets(paiement) {
+  poserNets(await etat.store.netsPayer(paiement));
+}
+// Rend les lignes de nets après l'appel : l'écran compare au montant vu pour dire si quelque chose a vraiment été annulé (R404-20).
+export async function annulerPaiementNets(vus) {
+  const lus = await etat.store.netsAnnulerPaiement(vus);
+  poserNets(lus);
+  return lus || [];
+}
+// Relit les nets de ces services en base : après un refus « ce service a changé », ou une réponse perdue, l'écran montre ce qui est vrai.
+export async function relireNets(reservationIds) {
+  if (typeof etat.store.netsReservations !== "function") return;
+  try {
+    poserNets(await etat.store.netsReservations([].concat(reservationIds).filter(Boolean)));
+  } catch {
+    // Hors ligne : la prochaine synchronisation relira.
+  }
 }
 
 export async function enregistrerLie(table, cle, parentId, valeurs) {

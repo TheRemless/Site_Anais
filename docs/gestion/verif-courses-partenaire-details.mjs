@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-courses-partenaire-details.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,7 +30,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-115-acces-partenaire.sql"), "la migration 116 passe après la 115, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
@@ -41,7 +42,7 @@ async function essaie(userId, sql, params = []) {
 }
 async function anonyme(sql) {
   await db.exec("set role anon; select set_config('request.jwt.claim.sub', '', false);");
-  try { const r = await db.query(sql); return { ok: true, rows: r.rows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
+  try { const r = await db.query(sql); return { ok: true, rows: r.rows, n: r.affectedRows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
 }
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -184,6 +185,7 @@ ok(!Object.keys(c).some((k) => /net|note|marge/.test(k)), "aucune colonne de net
 // ---- Se rejoue, retour en arrière ----------------------------------------------------------------------------------------------------------
 // Migration 118 (sièges par type) : rejouer la 116 rend l'ancienne liste, la 118 se relance ensuite (comme elle le dit).
 ok(rows.some((x) => (x.details || {}).sieges_bebe === 1), "118 : les sièges bébé sortent pour le chauffeur");
+horsEtatFinal("rejeux et retours de la 118 puis de la 116", 7);
 await db.exec(lire(MIG));
 ok(rows.length && (await brown()).every((x) => !("sieges_bebe" in (x.details || {}))), "116 rejouée seule : l'ancienne liste, sans les sièges bébé");
 await db.exec(lire("migration-118-sieges-par-type.sql"));

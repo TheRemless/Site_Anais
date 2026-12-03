@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-releves-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,15 +31,10 @@ const B = "00000000-0000-0000-0000-00000000b000";
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(M207));
-await db.exec(lire(M207));
-ok(true, "la migration 207 passe après les autres, et se rejoue");
-// Migration 222 (date d'un versement partiel) : le filtre ci-dessus ne lit pas les migrations 2xx.
-await db.exec(lire("migration-222-fiduciaire-commission-partielle.sql"));
-await db.exec(lire("migration-222-fiduciaire-commission-partielle.sql"));
-ok(true, "la migration 222 passe après la 207, et se rejoue");
+const migrations = migrationsDuDepot();
+// La 207 et la 222 se rejouent à leur place : rejouée après les suivantes, la 207 remettrait l'ancienne ligne de relevé et déferait la 222.
+for (const f of avecRejeu(migrations, M207, "migration-222-fiduciaire-commission-partielle.sql")) await db.exec(lire(f));
+ok(true, "les migrations 207 et 222 passent à leur place, dans l'ordre des numéros, et se rejouent");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const comme = async (userId, sql, params = []) => {
@@ -174,6 +170,7 @@ let refuse = false;
 try { await db.exec(lire("retour-207-releves-partenaires.sql")); } catch (e) { refuse = /marqués envoyés/.test(e.message); await db.exec("rollback"); }
 ok(refuse, "retour refusé avec un relevé envoyé");
 await db.exec("alter table fiduciaire_releves disable trigger figer; update fiduciaire_releves set envoye_le = null; alter table fiduciaire_releves enable trigger figer;");
+horsEtatFinal("retour arrière et rejeu de la migration 207", 1);
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 ok((await un("select to_regclass('public.fiduciaire_releves') t")).t === null, "retour : table retirée, rejouable");

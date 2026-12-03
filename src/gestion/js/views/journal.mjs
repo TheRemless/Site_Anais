@@ -12,13 +12,16 @@ const VERBES = { insert: N_("a créé"), update: N_("a modifié"), delete: N_("a
 const CHAMPS = { bandeau: N_("le titre"), accepte_le: N_("la date d'acceptation"), annule: N_("l'annulation"), date_depart: N_("la date de début"), date_retour: N_("la date de fin"), client_id: N_("le client"), responsable_id: N_("le responsable"), notes: N_("les notes"), contenu: N_("le contenu"), date_emission: N_("la date d'émission"), envoye_le: N_("la date d'envoi"), montant: N_("le montant"), date: N_("la date"), moyen: N_("le moyen de paiement"), nom: N_("le nom"), prenom: N_("le prénom"), adresse: N_("l'adresse"), telephone: N_("le téléphone"), email: N_("l'e-mail"), prix: N_("le prix"), libelle: N_("le libellé"), actif: N_("l'état actif"), permissions: N_("les droits"), portee: N_("la portée"), role_id: N_("le rôle"), titre: N_("le titre"), echeance: N_("l'échéance"), assignee_id: N_("la personne en charge"), fait: N_("l'état de la tâche"),
   // Réservations, partenaires, prestations, trajets, nets et commissions (17.11.2026, audit n° 78).
   date_service: N_("la date du service"), heure_pickup: N_("l'heure de pickup"), lieu_pickup: N_("le lieu de pickup"), personnes: N_("les personnes"), statut: N_("le statut"), montant_vente: N_("le prix de vente"), reference_partenaire: N_("la référence du partenaire"), details: N_("les détails du voucher"), partenaire_id: N_("le partenaire"), prestation_id: N_("la prestation"), trajet_id: N_("le trajet"), paye_sur_place: N_("le paiement sur place"),
-  net_prevu: N_("le net prévu"), net_paye: N_("le net payé"), paye_le: N_("la date de paiement"), commission_prevue: N_("la commission prévue"), commission_recue: N_("la commission reçue"), commission_recue_le: N_("la date de la commission"),
+  net_prevu: N_("le net prévu"), net_paye: N_("le net payé"), paye_le: N_("la date de paiement"), paye_moyen: N_("le moyen du paiement au partenaire"), paye_note: N_("la référence du paiement au partenaire"), paye_lot: N_("le lot du paiement au partenaire"), paye_versements: N_("les versements au partenaire"), commission_prevue: N_("la commission prévue"), commission_recue: N_("la commission reçue"), commission_recue_le: N_("la date de la commission"),
   commission_avant_correction: N_("la commission avant correction"), commission_apres_correction: N_("la commission posée par la correction"), commission_soldee_par_correction: N_("le solde par correction"), prix_avant_correction: N_("le prix avant correction"), commission_corrigee_le: N_("la date de correction"), commission_corrigee_motif: N_("le motif de correction"), commission_corrigee_note: N_("la note de correction"), commission_prevue_auto: N_("la commission calculée"), commission_partenaire: N_("la commission annoncée par le partenaire"), commission_partenaire_le: N_("la date d'annonce du partenaire"),
   prix_vente: N_("le prix de vente"), prix_adulte: N_("le prix adulte"), prix_enfant: N_("le prix enfant"), famille: N_("la famille"), groupe: N_("le groupe"), unite: N_("l'unité"), sur_place: N_("le frais réglé sur place"), de: N_("le départ"), vers: N_("l'arrivée"), depart: N_("l'heure de départ"), arrivee: N_("l'heure d'arrivée"), duree: N_("la durée"), mode: N_("le mode"), contact: N_("les coordonnées"), contrat: N_("le contrat"), regles: N_("les règles"), categorie: N_("la catégorie"), role: N_("le rôle du partenaire"), description: N_("la description"), apporteur_id: N_("l'apporteur") };
 
 // Les valeurs en mots : noms des prestations, partenaires, trajets, clients et personnes, jamais un identifiant brut (contrôle du 17.11.2026, D13).
 const PERSONNES = new Map();
 const valeur = (v, cle) => (cle === "portee" && porteeJournal(v)) || (cle === "permissions" && droitsJournal(v)) || valeurJournal(cle, v, { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, clients: etat.db.clients, personnes: PERSONNES });
+
+// Un accès sans nom au journal (migration 244 : jamais l'adresse) : la personne se retrouve dans l'équipe d'aujourd'hui, tant qu'elle en fait partie.
+const nomLigne = (l) => (l.libelle ? libelleJournal(l.table_name, l.libelle) : l.table_name === "membres" ? PERSONNES.get(String(l.cible || "").split(":")[1]) || "" : "");
 
 function detail(l) {
   const entrees = Object.entries(l.details || {});
@@ -61,7 +64,7 @@ export function vueJournal() {
           "div",
           { class: "journal-ligne" },
           h("time", { datetime: l.created_at }, new Date(l.created_at).toLocaleString(localeActive(), { dateStyle: "short", timeStyle: "short" })),
-          h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, l.libelle ? h("strong", null, ` ${libelleJournal(l.table_name, l.libelle)}`) : null), detail(l))
+          h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, nomLigne(l) ? h("strong", null, ` ${nomLigne(l)}`) : null), detail(l))
         )
       );
       derniere = l.created_at;

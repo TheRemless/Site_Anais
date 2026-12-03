@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-agent-etape.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,7 +31,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-133-assistant-equipe.sql"), "la migration 140 passe après la 133, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
@@ -116,6 +117,7 @@ ok(n1.ok && !n2.ok && /unique|duplicate/i.test(n2.err || ""), "un renvoi avant q
 ok((await comme("nani", "select agent_envoi_connu($1) c", [ENVOI2])).rows[0].c === n1.rows[0].id, "… et agent_envoi_connu la retrouve");
 
 console.log("== Rejeu et retour en arrière ==");
+horsEtatFinal("rejeux et retours de la 141 puis de la 140", 9);
 await db.exec(lire("migration-141-agent-envoi-unique.sql"));
 ok((await un("select count(*)::int n from pg_proc where proname = 'prendre_agent_conversation_envoi'")).n === 1, "la migration 141 se rejoue sans effet");
 await db.exec(lire("retour-141-agent-envoi-unique.sql"));

@@ -3,7 +3,7 @@ import { etat, nomPartenaire, privePartenaire, peut, modeExcursions, modeTaxi } 
 import { commissionsPartenaire, paiementPartenaire } from "../partenaires-calc.mjs";
 import { h } from "../ui.mjs";
 import { vide } from "./commun.mjs";
-import { prix } from "./partenaires.mjs";
+import { prix } from "./prix.mjs";
 import { tr, N_ } from "../i18n.mjs";
 
 export function vueRegles() {

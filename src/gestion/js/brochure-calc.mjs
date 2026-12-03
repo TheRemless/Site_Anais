@@ -9,7 +9,7 @@
 // pas : un net caché la laisse lisible (« net à saisir »), et une ligne illisible se complète à la main dans l'écran avant de s'enregistrer.
 // Un nom de lieu incertain est signalé « à vérifier », jamais inventé.
 import { sansAccents, PERIODE_TOUTE } from "./partenaires-calc.mjs";
-import { prestationEnfantSeparee, prixEnfantDe } from "./demande-calc.mjs";
+import { prestationEnfantSeparee, prixEnfantDe } from "./demande-base.mjs";
 import { assistantActif } from "./assistant-calc.mjs";
 import { modeTrajet } from "./operations-calc.mjs";
 import { brochureDemoTransport } from "./brochure-demo.mjs";
