@@ -399,7 +399,7 @@ grant execute on function nets_payer(jsonb, uuid, date, text, text) to authentic
 -- module Fiduciaire répondait « Le prestataire n'est pas encore payé » et il fallait le saisir une seconde fois.
 -- La règle est dans l'en-tête de cette migration (point 2) : rien de noté à la main sans preuve, la sortie s'ajoute ; sinon elle attend
 -- la réponse de la personne. Aucune liaison d'office, même à montant égal.
--- Rouvrir une sortie demande de voir les prix nets de l'entreprise du service (R465-05) ; la valider garde sa règle (migration 217).
+-- Valider une sortie et la rouvrir demandent de lire les nets du service, portée du rôle comprise (nets_lisible, R465-05 et C01).
 -- Les fonctions du déclencheur sont internes (fermées aux connectés) et s'exécutent dans la transaction de la Banque, après le verrou que
 -- banque_valider_ligne pose sur la ligne de nets (migration 217).
 -- Paramètres simples, pas la ligne de banque_rapprochements : ces fonctions ne dépendent pas du type de la table de la Banque, dont le
@@ -560,6 +560,12 @@ begin
     if exists (select 1 from banque_imports i where i.id = (select m.import_id from banque_mouvements m where m.id = new.mouvement_id) and i.statut <> 'garde') then
       raise exception 'Ce relevé vient d''être remplacé ou annulé : rechargez la Banque' using errcode = '22023';
     end if;
+  end if;
+  -- Valider écrit un paiement : même règle que le retirer, droits et portée du rôle (orchestration, 03.12.2026). Personne ne note ce qu'il ne
+  -- peut ni lire ni défaire. Sans session (tâche, migration), rien n'est demandé. La 217 refuse déjà qui n'a pas « prix nets » dans l'entreprise.
+  if new.statut = 'valide' and new.cible = 'net' and auth.uid() is not null and (tg_op = 'INSERT' or old.statut <> 'valide' or new.cible is distinct from old.cible or new.cible_id is distinct from old.cible_id)
+     and exists (select 1 from reservations_nets n where n.id = new.cible_id and not nets_lisible(n)) then
+    raise exception 'Ce service n''est pas dans vos dossiers : demandez à une personne qui voit toute l''entreprise' using errcode = '42501';
   end if;
   if new.statut = 'valide' and new.cible = 'net' and (tg_op = 'INSERT' or old.statut <> 'valide' or new.cible is distinct from old.cible or new.cible_id is distinct from old.cible_id or new.montant is distinct from old.montant) then
     perform nets_noter_rapprochement(new.id, new.cible_id, new.mouvement_id, new.montant);

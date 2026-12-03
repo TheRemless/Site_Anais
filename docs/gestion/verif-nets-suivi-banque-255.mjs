@@ -635,6 +635,11 @@ const deBanque = async (nom, permissions, portee) => {
 };
 const LES_DEUX_DROITS = ["dossiers.lire", "partenaires.nets"];
 const responsable = async (u, colonne) => { await db.query("update dossiers set responsable_id = $2, cree_par = $3 where id = $1", [D_AUTRE, colonne === "responsable" ? u : editeur, colonne === "createur" ? u : editeur]); };
+// Valider : deux propositions, une sur ce service et une sur un service que tout le monde peut noter (dossier de la personne).
+const mPP2 = (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte, statut) values ($1, $2, $3, $4, 2, current_date - 2, -900, 0, 'portee-2', 'propose') returning id", [IMP4, CPT2, Z, AUTRE])).id;
+const PV = await service("Portée, à valider essai", 900, { dossier: D_AUTRE });
+const propose = async (m, resa) => (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, cible_entite_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'net', $4, $5, 900, 'regle', 'propose') returning lot", [Z, AUTRE, m, await netId(resa), SECRET])).lot;
+const lotPV = await propose(mPP2, PV);
 const MATRICE = [
   ["aucun rôle", await deBanque("p-aucun", null), null, false],
   ["toute l'entreprise, sans les nets", await deBanque("p-sansnets", ["dossiers.lire"], "toute"), null, false],
@@ -660,9 +665,30 @@ for (const [qui, u, lien, passe] of MATRICE) {
     vus.push(passe ? !err && paye === null : /dont vous ne voyez pas les prix nets/.test(err || "") && paye === 900);
     if (!vus.at(-1)) console.log(`    ${qui}, ${geste} : ${err || "passé"}, ${paye} payés`);
   }
-  ok(vus.every(Boolean) && (passe ? lit : !lit || qui.includes("sans lire les dossiers")), `${qui} : rouvrir, annuler, remplacer ${passe ? "acceptés" : "refusés, 900 restent payés"}`);
+  // Valider la proposition, ou classer la ligne à la main : même règle, la 217 refusant d'abord qui n'a pas « prix nets ».
+  for (const [geste, sql, args] of [["valider", "select banque_valider($1)", [[lotPV]]], ["classer", "select banque_classer($1, $2)", [mPP2, [{ cible: "net", cible_id: await netId(PV), montant: 900 }]]]]) {
+    await db.exec(`begin; set local role authenticated; select set_config('request.jwt.claim.sub', '${u}', true);`);
+    let err = null;
+    try { await db.query(sql, args); } catch (e) { err = e.message; }
+    if (err) await db.exec("rollback; begin;"); else await db.exec("reset role;");
+    const paye = (await net(PV)).net_paye;
+    await db.exec("rollback;");
+    vus.push(passe ? !err && paye === 900 : /n'est pas dans vos dossiers|Service introuvable/.test(err || "") && paye === null);
+    if (!vus.at(-1)) console.log(`    ${qui}, ${geste} : ${err || "passé"}, ${paye} payés`);
+  }
+  ok(vus.every(Boolean) && (passe ? lit : !lit || qui.includes("sans lire les dossiers")), `${qui} : rouvrir, annuler, remplacer, valider et classer ${passe ? "acceptés" : "refusés, aucun paiement ne change"}`);
 }
 await responsable(editeur, null);
+// Validation en lot : la base fait tout ou rien (règle de la 206, inchangée), l'écran reprend alors chaque proposition seule (validerLots).
+const limite = MATRICE.find((x) => x[0].includes("dossier d'un autre"))[1];
+const D_SIEN = (await un("insert into dossiers (entite_id, ref, client_id, responsable_id) values ($1, 'ESSAI-255-S', $2, $3) returning id", [SECRET, C, limite])).id;
+const PS = await service("Portée, le sien essai", 900, { dossier: D_SIEN });
+const mPS = (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte, statut) values ($1, $2, $3, $4, 3, current_date - 2, -900, 0, 'portee-3', 'propose') returning id", [IMP4, CPT2, Z, AUTRE])).id;
+const lotPS = await propose(mPS, PS);
+r = await essaie(limite, "select banque_valider($1)", [[lotPV, lotPS]]);
+ok(refuse(r, "n'est pas dans vos dossiers") && (await net(PS)).net_paye === null && (await net(PV)).net_paye === null, "deux propositions validées ensemble, une hors de ses dossiers : la base refuse le lot entier, rien n'est noté");
+r = await essaie(limite, "select banque_valider($1)", [[lotPS]]);
+ok(r.ok && (await net(PS)).net_paye === 900, `reprise seule, comme le fait l'écran : celle de ses dossiers passe (${r.err || "ok"})`);
 r = await essaie(lesDeux, "select banque_import_remplacer($1, $2)", [IMP2, IMP3]);
 ok(r.ok && (await net(E1)).net_paye === null && (await statuts()) === "remplace,garde", `avec la lecture des nets : le relevé se remplace, le versement de l'ancien part (${r.err || "ok"})`);
 

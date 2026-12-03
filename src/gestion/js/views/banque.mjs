@@ -61,6 +61,7 @@ const erreurTexte = (code) => (ERREURS[code] ? tr(ERREURS[code]) : String(code |
 // Refus de la base (migrations 206 et 213) qu'un geste de cet écran peut rencontrer : marqués ici pour leur traduction, l'écran les
 // passe par tr() (agir). Défaut du 02.12.2026 : « Cette fiche est déjà rapprochée… » s'affichait en français sur l'interface anglaise.
 export const REFUS_BASE = [
+  N_("Ce service n'est pas dans vos dossiers : demandez à une personne qui voit toute l'entreprise"),
   N_("Ce relevé vient d'être remplacé ou annulé : rechargez la Banque"),
   N_("Cette sortie concerne un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir"),
   N_("Cette fiche est déjà rapprochée pour tout son montant"),
