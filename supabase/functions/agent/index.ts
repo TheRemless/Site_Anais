@@ -66,7 +66,7 @@ import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, mo
 import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
-import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, paiementsCandidats } from "./compta-lecture.js";
+import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
 import { creerSourceCompta } from "./compta-source.js";
 import { creerSourceBanque } from "./banque-source.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
@@ -1186,7 +1186,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
         console.error("agent : accès comptable", String((err as Error)?.message || err).slice(0, 200));
         return false;
       });
-      if (acces) compta = { ...sourceC, outils: OUTILS_COMPTA, executer: executerCompta };
+      if (acces) compta = { ...sourceC, outils: OUTILS_COMPTA, executer: executerCompta, lies: (lignes: unknown[], c: { compta: unknown; aujourdhui: string }) => questionsLiees(lignes, { compta: c.compta, aujourdhui: c.aujourdhui }) };
     }
   }
   // Ce qui a servi à répondre est noté sur la discussion avant que le résultat parte chez Claude (reserver_agent_conversation).

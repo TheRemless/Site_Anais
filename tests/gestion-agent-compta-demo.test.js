@@ -174,6 +174,12 @@ test("démonstration : l'Assistant répond en français et en anglais, avec des 
   assert.ok(conv.droits_requis.some((x) => x.endsWith(":partenaires.nets")));
   const lues = await store.agentConversations(secret.id);
   assert.ok(lues.some((c) => c.id === q.id), "sa propriétaire la relit");
+  // « Crée les commissions » : rien n'est écrit, l'Assistant montre d'abord ce qui reste à regarder, sans jamais dire que c'est fait.
+  const avantNets = JSON.stringify(brut().reservations_nets);
+  const c = await demander("Une commission du partenaire ATV, crée les commissions");
+  assert.deepEqual(c.outils, ["compta_a_boucler"]);
+  assert.doesNotMatch(c.texte, /c'est fait|j'ai (créé|rattaché|enregistré)/i);
+  assert.equal(JSON.stringify(brut().reservations_nets), avantNets);
   // Une question ordinaire ne réserve rien.
   const o = await demander("Course samedi : pickup à Hotel Sunset, rendez-vous à Koh Lanta Hospital à 16:00");
   assert.ok(!(brut().agent_conversations.find((c) => c.id === o.id).droits_requis || []).length);

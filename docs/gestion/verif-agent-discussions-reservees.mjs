@@ -94,7 +94,7 @@ function creerSb(userId) {
           let data = r.rows;
           if (kind === "rpc" && r.fields.length === 1 && r.fields[0].name === cible) data = r.rows[0][cible];
           return { data, error: null };
-        } catch (e) { return { data: null, error: { message: e.message } }; }
+        } catch (e) { return { data: null, error: { message: e.message, code: e.code } }; }
       }).then(res, rej),
     };
     return b;
@@ -224,6 +224,24 @@ const sansReserve = { ...contexte(nani), reserver: async () => false };
 const refusee = await executer("compta_dus", VIDE, sansReserve, memoDepuis([]));
 ok(refusee.contenu.erreur === "discussion_non_reservee" && !JSON.stringify(refusee.contenu).includes("500"), "discussion non réservée : aucun chiffre");
 ok(outilsDuContexte(contexte(nani)).filter((o) => o.name.startsWith("compta_")).length === 5, "les cinq outils sont proposés");
+
+// Noté mais introuvable en banque, avec les vraies lectures (relevés gardés, parts, paiements, réponses) : le cas du 22.11, noms fictifs.
+console.log("2 bis. noté mais introuvable en banque");
+const chef = await compte("chef@essai.local", Z, [SECRET], TOUT);
+await db.query("update profils set super_admin = true where user_id = $1", [chef]);
+await db.query("update organisations set options = options || '{banque}' where id = $1 and not ('banque' = any (options))", [Z]);
+const quad = (await un("insert into partenaires (entite_id, nom, contact) values ($1, 'Quad Exemple', '{}'::jsonb) returning id", [SECRET])).id;
+const fiche = await service(SECRET, { jour: "2026-11-20", surPlace: true, nets: { prevue: 600, recue: 600, recue_le: "2026-11-21" } });
+await db.query("update reservations set partenaire_id = $2 where id = $1", [fiche.r, quad]);
+await db.query("update reservations_nets set commission_recue_moyen = 'virement' where reservation_id = $1", [fiche.r]);
+const cpt = (await un("insert into banque_comptes (organisation_id, entite_id, banque, libelle, numero, devise) values ($1, $2, 'Banque Essai', 'Courant', '111-1-11111-1', 'THB') returning id", [Z, ZTP])).id;
+const imp = (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin, statut, demande_le) values ($1, $2, $3, '2026-11', 'xls', repeat('b', 64), 0, 1600, 'garde', '2026-12-01') returning id", [Z, ZTP, cpt])).id;
+await db.query("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, heure, code, description, montant, solde, contrepartie, empreinte, statut) values ($1, $2, $3, $4, 1, '2026-11-22', '10:00', 'NBSDT', 'TR fr QUAD EXEMPLE', 1600, 1600, $5, 'q1', 'a_expliquer')", [imp, cpt, Z, ZTP, { nom: "Quad Exemple", compte: "7000999999" }]);
+r = await outil(chef, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
+const constat = (r.resultat.a_demander_d_abord || []).find((c) => c.montant === 600);
+ok(!!constat && /resteraient à expliquer/.test(constat.solutions[0].raison || "") && /1000/.test(constat.solutions[0].raison), `la commission de 600 se propose sur l'entrée de 1 600 (${constat ? constat.solutions[0].proposition : r.resultat.controles_banque_non_faits || r.texte.slice(0, 300)})`);
+r = await outil(nani, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
+ok(!!r.resultat.controles_banque_non_faits && !r.resultat.a_demander_d_abord, "sans la Banque de toutes les entreprises : aucun constat");
 
 // ---- 3. Retour arrière --------------------------------------------------------------------------------------------------------------------
 console.log("3. retour");

@@ -6,7 +6,7 @@ import { DROIT_BANQUE, executerBanque, peutLireBanque } from "./agent-banque-lec
 import { paiementsCandidats } from "./banque-fiches.mjs";
 
 // « à quoi correspond ce virement de 200 du 20.11 ? », « pourquoi ce net est noté non payé alors que le virement est sur le relevé ? ».
-export const questionBanque = (texte) => /\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|relev[ée]|banque|bancaire|rapproch\w*)\b|net[s]? (?:sorti|pay[ée]|non pay)|commission (?:re[çc]ue|pleine)/i.test(String(texte || ""));
+export const questionBanque = (texte) => /\bentr[ée]e de \d|\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|relev[ée]|banque|bancaire|rapproch\w*)\b|net[s]? (?:sorti|pay[ée]|non pay)|commission (?:re[çc]ue|pleine)/i.test(String(texte || ""));
 
 // La source de la démo : les mêmes fonctions que ctx.banque de la fonction, sur les données du navigateur. `mois(compteId, periode)` rend ce
 // que l'écran lit (banqueMois : lignes de salaire masquées sans « salaires.voir »).

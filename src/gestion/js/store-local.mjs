@@ -608,7 +608,7 @@ export function creer() {
     const permissions = (id) => permissionsDans(contexte(), id);
     const banqueDans = (id) => optionBanque && permissions(id).includes("banque.voir");
     // Une question sur un virement ou un mouvement précis est de la Banque ; le reste, de la comptabilité.
-    const precise = /\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|transfer|transaction)\b|net[s]? (?:sorti|pay[ée] alors|non pay)/i.test(texte);
+    const precise = /\bentr[ée]e de \d|\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|transfer|transaction)\b|net[s]? (?:sorti|pay[ée] alors|non pay)/i.test(texte);
     if (!precise && questionCompta(texte, ajd)) {
       const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
       if (source) return repondreComptaDemo(texte, source, ajd);

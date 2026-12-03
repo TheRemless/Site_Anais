@@ -108,7 +108,7 @@ export function creerSourceCompta({ sb, organisation, banque }) {
       const noms = new Map((equipe.error ? [] : equipe.data || []).map((p) => [p.user_id, p.nom || ""]));
       return lignes.map((l) => ({ ...l, auteur: noms.get(l.user_id) || (l.user_id ? "une personne de l'équipe" : "") }));
     },
-    comptes: async () => (await lire(sb.from("banque_comptes").select("id, organisation_id, entite_id, banque, libelle, numero, devise").eq("organisation_id", organisation).limit(50), "banque_comptes")).filter((c) => c.organisation_id === organisation),
+    comptes: async () => (await lire(sb.from("banque_comptes").select("id, organisation_id, entite_id, banque, libelle, numero, devise, actif").eq("organisation_id", organisation).limit(50), "banque_comptes")).filter((c) => c.organisation_id === organisation),
     // Un relevé du mois, comme l'écran Banque (banqueMois), par les fonctions qui masquent les salaires (migration 213).
     banqueMois: async (compteId, periode) => {
       const compte = (await lire(sb.from("banque_comptes").select("id, entite_id").eq("organisation_id", organisation).eq("id", compteId).limit(1), "banque_comptes"))[0];
@@ -126,6 +126,18 @@ export function creerSourceCompta({ sb, organisation, banque }) {
       ]);
       return { imp, mouvements: mouvements.filter((x) => x.compte_id === compteId), rapprochements, depenses: depenses || [], categories };
     },
-    paiements: (e, du, au) => toutes(() => sb.from("paiements").select("id, entite_id, dossier_id, montant, date").eq("entite_id", e).gte("date", du).lte("date", au).order("id"), "paiements"),
+    // Pour les constats (controles-compta-calc.mjs) : les relevés gardés d'un compte, les parts validées qui visent une fiche et les
+    // réponses déjà données (migration 261 ; null tant que la table n'existe pas).
+    imports: (compteId) => lire(sb.from("banque_imports").select("periode, demande_le, statut").eq("organisation_id", organisation).eq("compte_id", compteId).eq("statut", "garde").order("periode", { ascending: false }).limit(120), "banque_imports"),
+    partsFiches: () => toutes(() => sb.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").eq("organisation_id", organisation).eq("statut", "valide").in("cible", ["paiement", "commission", "net", "depense", "rembourse_client"]).order("id"), "banque_rapprochements"),
+    reponses: async (ids) => {
+      const r = await sb.from("comptabilite_reponses").select("*").in("entite_id", ids).limit(5000);
+      if (r.error) {
+        if (absente(r.error)) return null;
+        throw new Error(`comptabilite_reponses : ${r.error.message}`);
+      }
+      return r.data || [];
+    },
+    paiements: (e, du, au) => toutes(() => sb.from("paiements").select("*").eq("entite_id", e).gte("date", du).lte("date", au).order("id"), "paiements"),
   };
 }

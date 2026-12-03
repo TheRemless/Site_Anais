@@ -34,6 +34,10 @@ export async function sourceComptaDemo({ store, data, organisation, permissions,
     calcul: async (id) => store.fiduciaireCalcul(id),
     journal: async (entiteId, cibles, limite) => (await store.journal({ entiteId, limite: 500 })).filter((l) => cibles.includes(l.cible)).slice(0, limite),
     comptes: async () => (await store.banqueComptes()).filter((c) => c.organisation_id === organisation),
+    imports: async (compteId) => structuredClone((data.banque_imports || []).filter((i) => i.compte_id === compteId && i.statut === "garde")),
+    partsFiches: async () => structuredClone((data.banque_rapprochements || []).filter((r) => r.organisation_id === organisation && r.statut === "valide" && r.cible_id)),
+    // La démonstration ne garde pas les réponses (migration 261) : comme une base sans la table.
+    reponses: async () => null,
     banqueMois: async (compteId, periode) => store.banqueMois(compteId, periode),
     paiements: async (entiteId, du, au) => store.paiementsPeriode({ entiteId, du, au }),
   };
@@ -72,6 +76,8 @@ export function entreeComptaDemo(texte, aujourdhui, { entreprises = [], partenai
   const partenaire = (partenaires.find((p) => p && plat(p).length >= 4 && t.includes(plat(p))) || "");
   const numero = (/\b(com|cn)-\d{4}-\d+\b/.exec(t) || [])[0];
   const ref = (/\b(?:inv-)?20\d{2}-\d{3,5}\b/.exec(t) || [])[0];
+  // « C'est une commission de … », « crée les commissions » : on regarde d'abord ce qui est noté sans mouvement. Rien n'est écrit.
+  if (/(cree|creer|ajoute|enregistre|note)r? (les|la|une|des) commissions?|c'est une commission|une commission du partenaire|create (the )?commissions?|it'?s a commission/.test(t)) return { nom: "compta_a_boucler", entree: { mois: mois || "", entreprise } };
   if (numero || (ref && /pourquoi|why|detail|calcul|montant|amount|commission|qui a|who changed|change/.test(t))) return { nom: "compta_detail", entree: { recherche: (numero || ref).toUpperCase(), entreprise: "" } };
   if (/pourquoi (ce|cette|le|la) |why (is|this|the) |qui a (change|modifie)|who (changed|edited)/.test(t) && partenaire) return { nom: "compta_detail", entree: { recherche: partenaire, entreprise } };
   if (/fiduciaire|comptable|accountant|fiduciary|releves? (par|des) partenaire|partner statement|a facturer|to invoice/.test(t)) return { nom: "compta_fiduciaire", entree: { mois, entreprise } };
@@ -122,7 +128,7 @@ function phraseDus(r, { pourNous = false } = {}) {
   return out.join("\n");
 }
 function phraseMois(r) {
-  const out = [`**${nomMois(r.mois)}**, ${r.periode}, ${L("comparé", "compared")} ${r.comparee_a}.`];
+  const out = [...phraseConstats(r).slice(0, -2), `**${nomMois(r.mois)}**, ${r.periode}, ${L("comparé", "compared")} ${r.comparee_a}.`];
   for (const c of (r.banque || { comptes: [] }).comptes) {
     out.push("", `**${L("Banque", "Bank")}, ${c.compte}** (${c.entreprise}) ${c.lien}`);
     if (!c.releve_importe) out.push(`- ${L("Relevé pas encore importé.", "Statement not imported yet.")}`);
@@ -169,7 +175,24 @@ const quoi = (t) => {
   const k = Object.keys(QUOI).find((x) => t.startsWith(x));
   return k ? QUOI[k] + (/\(.*…\d+\)$/.test(t) ? ` ${/\(.*\)$/.exec(t)[0]}` : "") : t;
 };
+// Les constats d'abord : ce qui est vérifié, supposé, les solutions dans l'ordre, une question.
+function phraseConstats(r) {
+  const out = [];
+  for (const c of (r.a_demander_d_abord || []).slice(0, 3)) {
+    out.push(`**${c.entreprise}**${c.partenaire ? `, ${c.partenaire}` : ""}${c.dossier ? `, ${c.dossier}` : ""} : ${c.constat}`, `- ${L("Vérifié", "Checked")} : ${c.verifie}`, `- ${L("Supposé", "Assumed")} : ${c.suppose}`);
+    for (const s of c.solutions) out.push(`- ${s.rang}. ${s.proposition} ${s.lien || ""}`.trim());
+    if (!c.solutions.some((s) => s.lien)) out.push(`- ${c.lien}`);
+    out.push("");
+  }
+  if (out.length) {
+    if (r.total_constats > 3) out.push(L(`${r.total_constats - 3} autres constats ensuite.`, `${r.total_constats - 3} more findings after these.`));
+    out.push(L("Je n'ai rien enregistré. Laquelle de ces solutions est la bonne pour le premier ?", "I have not saved anything. Which of these is right for the first one?"), "");
+  }
+  return out;
+}
 function phraseBoucler(r) {
+  const questions = phraseConstats(r);
+  if (questions.length) return questions.join("\n").trim();
   if (!r.a_faire.length) return L(`Rien ne reste à faire pour ${nomMois(r.mois)} dans ce que votre accès montre.`, `Nothing is left to do for ${nomMois(r.mois)} in what your access shows.`);
   const out = [L(`Pour boucler **${nomMois(r.mois)}**${r.mois_termine ? "" : " (mois en cours)"} :`, `To close **${nomMois(r.mois)}**${r.mois_termine ? "" : " (month in progress)"}:`)];
   const UNITES = { dossiers: L("dossiers", "files"), services: L("services", "services") };

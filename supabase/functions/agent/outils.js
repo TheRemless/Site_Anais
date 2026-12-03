@@ -2309,6 +2309,17 @@ export async function executer(nom, entree, ctx, memo) {
     if (banque || compta) {
       const r = compta ? await ctx.compta.executer(nom, entree, ctx) : await executerBanque(nom, entree, ctx);
       const droits = compta ? r.droits || [] : await droitsBanqueLus(r.resultat, ctx);
+      // « À quoi correspond cette entrée ? » : une fiche notée sans mouvement que cette ligne pourrait couvrir se dit tout de suite.
+      if (nom === "banque_mouvement" && peutCompter(ctx) && typeof ctx.compta.lies === "function" && r.resultat) {
+        const lignes = r.resultat.mouvement ? [r.resultat.mouvement] : r.resultat.plusieurs ? r.resultat.lignes : [];
+        if (lignes.length && !r.resultat.masque) {
+          const liees = await ctx.compta.lies(lignes, ctx).catch(() => ({ liste: [], droits: [] }));
+          if (liees.liste.length) {
+            r.resultat.fiches_notees_sans_mouvement = liees.liste;
+            droits.push(...liees.droits);
+          }
+        }
+      }
       if (droits.length && !(await ctx.reserver(droits))) return { contenu: { erreur: "discussion_non_reservee", conseil: "La discussion n'a pas pu être réservée à ceux qui ont ces droits : rien n'est montré. Dis de réessayer, ou d'ouvrir l'écran." }, erreur: true };
       // Aucun de ces montants n'entre dans une réponse au client.
       if (memo.internes) nombresDe(r.resultat, memo.internes);

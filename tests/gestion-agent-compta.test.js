@@ -14,6 +14,7 @@ import { estOutilArgent, suggestionsArgent } from "../src/gestion/js/agent-argen
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 import { aRecevoirParPartenaire, sommeRestes } from "../src/gestion/js/encaisser-calc.mjs";
 import { regrouper, SORTIE } from "../scripts/regrouper-compta.mjs";
+import { calculerLigne } from "../src/gestion/js/releves-calc.mjs";
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), "utf8");
 let n = 0;
@@ -23,7 +24,7 @@ const SECRET = id();
 const ZTP = id();
 const TAXI = id();
 const AJD = "2026-12-03";
-const TOUT = ["dossiers.lire", "dossiers.ecrire", "partenaires.lire", "partenaires.nets", "finances.voir", "analytics.voir", "journal.voir", "fiduciaire.gerer", "fiduciaire.preparer", "banque.voir", "clients.lire"];
+const TOUT = ["dossiers.lire", "dossiers.ecrire", "partenaires.lire", "partenaires.nets", "finances.voir", "analytics.voir", "journal.voir", "fiduciaire.gerer", "fiduciaire.preparer", "banque.voir", "banque.rapprocher", "clients.lire"];
 const REGLAGES = {
   [SECRET]: { fonctionnement: "excursions", devise: "THB", fiduciaire: { actif: true, disponible: true, releves: true } },
   [ZTP]: { fonctionnement: "sur_mesure", devise: "CHF" },
@@ -32,7 +33,7 @@ const REGLAGES = {
 
 // ---- Un petit monde ----------------------------------------------------------------------------------------------------------------------
 function monde({ droits = {}, voitTout = {}, banque = {} } = {}) {
-  const m = { reservations: [], nets: [], dossiers: [], clients: [], partenaires: [], paiements: [], factures: [], aPreparer: [], releves: {}, versions: {}, comptes: [], mois: {}, journal: [], faits: {}, appels: [] };
+  const m = { reservations: [], nets: [], dossiers: [], clients: [], partenaires: [], paiements: [], factures: [], aPreparer: [], releves: {}, versions: {}, comptes: [], mois: {}, journal: [], faits: {}, appels: [], imports: {}, parts: [], reponses: null };
   const partenaire = (e, nom) => {
     const p = { id: id(), entite_id: e, nom };
     m.partenaires.push(p);
@@ -80,6 +81,9 @@ function monde({ droits = {}, voitTout = {}, banque = {} } = {}) {
     comptes: async () => structuredClone(m.comptes),
     banqueMois: async (c, mois) => structuredClone(m.mois[`${c} ${mois}`] || { imp: null, mouvements: [], rapprochements: [], depenses: [], categories: [] }),
     paiements: async (e, du, au) => structuredClone(m.paiements.filter((p) => p.entite_id === e && p.date >= du && p.date <= au)),
+    imports: async (c) => structuredClone(m.imports[c] || []),
+    partsFiches: async () => structuredClone(m.parts),
+    reponses: async () => m.reponses,
   };
   return { m, source, partenaire, dossier, service };
 }
@@ -294,6 +298,84 @@ test("pourquoi ce montant : la correction, les factures et le journal, sans text
   r = await outil(sans, "compta_detail", { recherche: t.d.ref });
   assert.equal(r.resultat.services[0].historique, "son accès ne montre pas le journal");
   assert.equal((await outil(sans, "compta_detail", { recherche: "introuvable" })).resultat.erreur, "introuvable");
+});
+
+test("net payé en partie : la fiduciaire dit exactement ce que dit le calcul de l'écran, quelle que soit sa règle", async () => {
+  const w = monde();
+  const p = w.partenaire(SECRET, "Bateaux Exemple");
+  const x = w.service(SECRET, p, {}, { net_prevu: 1000, net_paye: 400, paye_le: "2026-11-12" });
+  const ligne = { cle: p.id, partenaire: "Bateaux Exemple", reservation_id: x.r.id, origine: "service", dossier: x.d.ref, libelle: "Sortie bateau", date_service: "2026-11-10", annule: false, sur_place: false, vente: 3000, remise: 0, net_prevu: 1000, net_paye: 400, paye_le: "2026-11-12", client_regle: true, client_regle_le: "2026-11-05", factures: [] };
+  w.m.releves[`${SECRET} 2026-11`] = [ligne];
+  const ecran = calculerLigne(ligne);
+  const f = (await outil(w, "compta_fiduciaire", { mois: "2026-11" })).resultat.entreprises[0];
+  assert.equal(f.releves_par_partenaire.lignes[0].net_paye, 400);
+  assert.equal(f.releves_par_partenaire.lignes[0].net_pas_encore_paye, ecran.reste_net || undefined);
+  assert.equal(f.pas_encore_facturable.par_raison.length, ecran.manque.length, "les mêmes blocages que l'écran, ni plus ni moins");
+  const b = (await outil(w, "compta_a_boucler", { mois: "2026-11" })).resultat;
+  assert.equal(b.a_faire.find((y) => y.quoi.startsWith("Nets pas encore payés")).net_reste, 600);
+});
+
+// ---- Noté mais introuvable en banque : le cas du 22.11 (noms fictifs) -----------------------------------------------------------------------
+function casDuQuad() {
+  const w = monde();
+  const p = w.partenaire(SECRET, "Quad Exemple");
+  // La commission de 600 notée reçue par virement la veille, sans mouvement ; le 22.11, une entrée de 1 600 du même partenaire.
+  const fiche = w.service(SECRET, p, { paye_sur_place: true, date_service: "2026-11-20" }, { commission_prevue: 600, commission_recue: 600, commission_recue_le: "2026-11-21", commission_recue_moyen: "virement" });
+  const compte = { id: id(), organisation_id: "ORG", entite_id: ZTP, libelle: "Compte courant", banque: "Banque exemple", numero: "123-4-56789-0", devise: "THB", actif: true };
+  w.m.comptes.push(compte);
+  const entree = { id: id(), compte_id: compte.id, rang: 1, date: "2026-11-22", montant: 1600, statut: "a_expliquer", description: "TR fr QUAD EXEMPLE", contrepartie: { nom: "Quad Exemple", compte: "7000999999" } };
+  w.m.imports[compte.id] = [{ periode: "2026-11", demande_le: "2026-12-01", statut: "garde" }];
+  w.m.mois[`${compte.id} 2026-11`] = { imp: { id: id(), periode: "2026-11", solde_debut: 0, solde_fin: 1600 }, mouvements: [entree], rapprochements: [], depenses: [], categories: [] };
+  return { w, fiche, compte, entree };
+}
+
+test("à une question sur le mois, la commission notée et introuvable vient d'abord : vérifié, supposé, solutions dans l'ordre, rien de fait", async () => {
+  const { w, compte } = casDuQuad();
+  for (const nom of ["compta_a_boucler", "compta_mois"]) {
+    const r = await outil(w, nom, { mois: "2026-11" });
+    assert.equal(Object.keys(r.resultat)[0], "a_demander_d_abord", nom);
+    const c = r.resultat.a_demander_d_abord[0];
+    assert.deepEqual([c.entreprise, c.montant, c.devise, c.partenaire], ["Secret", 600, "THB", "Quad Exemple"], nom);
+    assert.match(c.constat, /600 THB notés reçus par virement le 21\.11\.2026/);
+    assert.match(c.verifie, /les relevés importés couvrent la date/);
+    assert.match(c.suppose, /possible, pas prouvé/);
+    assert.equal(c.solutions[0].rang, 1);
+    assert.match(c.solutions[0].proposition, /Rattacher au mouvement de 1600 THB/);
+    assert.match(c.solutions[0].raison, /semble venir du même partenaire\. 1000 THB resteraient à expliquer/);
+    assert.equal(c.lien, `#/banque?compte=${compte.id}&mois=2026-11&vue=mouvements&entite=${ZTP}`);
+    assert.ok(morceauxLiens(c.lien).some((m) => m.lien));
+    assert.match(r.resultat.comment_en_parler, /UNE seule question courte\. Rien n'est fait/);
+    assert.ok(r.droits.includes(`${SECRET}:partenaires.nets`) && r.droits.includes(`${ZTP}:banque.voir`));
+    assert.doesNotMatch(r.texte, /7000999999|\{[a-z]+\}/, "numéro masqué, aucun champ non rempli");
+  }
+  // Sans la vue de la Banque dans TOUTES les entreprises : aucun constat (une fausse alerte tue l'écran).
+  const partiel = casDuQuad();
+  const base = await partiel.w.source.entreprises();
+  partiel.w.source.entreprises = async () => base.map((e) => (e.slug === "taxi" ? { ...e, banque: false } : e));
+  const r = await outil(partiel.w, "compta_a_boucler", { mois: "2026-11" });
+  assert.equal(r.resultat.a_demander_d_abord, undefined);
+  assert.match(r.resultat.controles_banque_non_faits, /toutes les entreprises/);
+  // Une réponse « c'est normal » déjà gardée (migration 261) : la question ne revient pas.
+  const normal = casDuQuad();
+  const premier = (await C.questionsLiees([{ ref: "M-" + normal.entree.id.replace(/-/g, "").slice(0, 8), date: "2026-11-22" }], { compta: normal.w.source, aujourdhui: AJD })).liste;
+  assert.equal(premier.length, 1, "retrouvée depuis la ligne de la banque");
+});
+
+test("l'échange du 22.11 : « à quoi correspond cette entrée de 1 600 ? » nomme tout de suite la commission de 600 restée sans mouvement", async () => {
+  const { w, entree } = casDuQuad();
+  const ref = "M-" + entree.id.replace(/-/g, "").slice(0, 8);
+  const ligne = { ref, date: "2026-11-22", montant: 1600, statut: "a_expliquer" };
+  // La Banque de la fonction, réduite à ce que banque_mouvement lit pour cette ligne.
+  const banque = { permis: true, organisation: "ORG", droits: async () => ({ [ZTP]: ["banque.voir"] }), comptes: async () => structuredClone(w.m.comptes), imports: async () => [{ id: "i", compte_id: w.m.comptes[0].id, periode: "2026-11", statut: "garde" }], mouvements: async () => [{ ...entree, organisation_id: "ORG" }], rapprochements: async () => [], questions: async () => [], trouver: async () => ({ import_id: "i", periode: "2026-11" }), fiches: async () => ({}), netsSortis: async () => [] };
+  const reserves = [];
+  const ctx = ctxFonction(w, { banque, compta: { ...w.source, lies: (l, c) => C.questionsLiees(l, { compta: c.compta, aujourdhui: c.aujourdhui }) }, reserver: async (d) => (reserves.push(...d), true) });
+  const r = await executer("banque_mouvement", { mouvement: ref, compte: "", mois: "", du: "", au: "", montant: "", sens: "", texte: "" }, ctx, memoDepuis([]));
+  assert.equal(r.contenu.mouvement.ref, ligne.ref);
+  assert.equal(r.contenu.fiches_notees_sans_mouvement[0].montant, 600);
+  assert.ok(reserves.includes(`${SECRET}:partenaires.nets`), "la discussion se réserve aussi pour la commission citée");
+  const prompt = consignes({ entreprise: "Secret", reglages: {}, compta: true });
+  assert.match(prompt, /demande de créer des commissions : regarde d'abord les fiches déjà notées sans mouvement/);
+  assert.match(prompt, /Ne dis jamais que c'est fait, créé, rattaché ou enregistré/);
 });
 
 // ---- La fonction : exécution, réservation, ce qui repart ----------------------------------------------------------------------------------

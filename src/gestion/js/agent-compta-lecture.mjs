@@ -29,7 +29,9 @@ import { moduleAllume, fonctionnementDe } from "./modules.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 import { MANQUE } from "./fiduciaire-textes.mjs";
-import { propre, NOMS_OUTILS_COMPTA } from "./agent-banque-lecture.mjs";
+import { propre, refMouvement, NOMS_OUTILS_COMPTA } from "./agent-banque-lecture.mjs";
+// Le moteur des questions de la comptabilité (écran Comptabilité, PR 475) : « noté mais introuvable en banque ». Une seule règle pour les deux.
+import { constats } from "./controles-compta-calc.mjs";
 
 // La banque_fiches_possibles de la Banque classe les paiements des clients avec la même fonction que l'écran « Expliquer ».
 export { paiementsCandidats };
@@ -150,7 +152,7 @@ const CAPACITES = ["clients", "commissions", "nets", "stats", "banque", "prepare
 export const aUnAccesCompta = (entreprises, options) => (entreprises || []).some((e) => CAPACITES.some((c) => accesDe(e, options)[c]));
 
 export const peutLireCompta = (ctx) =>
-  !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "comptes", "banqueMois", "paiements"].every((f) => typeof ctx.compta[f] === "function"));
+  !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "comptes", "banqueMois", "paiements", "imports", "partsFiches", "reponses"].every((f) => typeof ctx.compta[f] === "function"));
 
 const libelleEntreprise = (e) => propre(e.nom || e.slug, 60);
 function choisirEntreprises(entreprises, saisie) {
@@ -472,8 +474,10 @@ async function pointDuMois(entree, ctx) {
     const p = banqueAvant.find((x) => x.entite === c.entite && x.compte === c.compte);
     return sansEntite({ ...c, ...(p && p.releve_importe ? { mois_precedent: { entrees: p.entrees, sorties: p.sorties, mouvements_a_expliquer: p.reste_a_expliquer.mouvements } } : { mois_precedent: "relevé non importé" }) });
   });
+  const questions = await partieConstats(ctx, o, mois);
   return {
     resultat: {
+      ...questions,
       mois,
       periode: `du ${jjmmaaaa(periode.du)} au ${jjmmaaaa(periode.au)}${periode.en_cours ? " (mois en cours)" : ""}`,
       comparee_a: `du ${jjmmaaaa(periode.comparaison[0])} au ${jjmmaaaa(periode.comparaison[1])}`,
@@ -484,6 +488,114 @@ async function pointDuMois(entree, ctx) {
     },
     droits: o.droits,
   };
+}
+
+// ---- Noté mais introuvable en banque (controles-compta-calc.mjs) --------------------------------------------------------------------------
+export const CONSTATS_MAX = 8;
+const jourPlus = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const moisSuivant = (mois) => debutMois(`${mois}-01`, 1).slice(0, 7);
+// Les textes du moteur : { texte, vars } ; un montant est { montant, devise }, une date AAAA-MM-JJ. Un texte libre du relevé reste masqué.
+export function remplirConstat(t) {
+  const valeurDe = (v) => {
+    if (v && typeof v === "object" && "montant" in v) return `${v.montant} ${String(v.devise || "").toUpperCase()}`.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? ""))) return jjmmaaaa(v);
+    return propre(String(v ?? ""), 120);
+  };
+  return String((t && t.texte) || "").replace(/\{(\w+)\}/g, (x, k) => (t.vars && k in t.vars ? valeurDe(t.vars[k]) : x));
+}
+const VERIFIE = {
+  introuvable: "les relevés importés couvrent la date et aucun mouvement n'est rattaché à cette fiche",
+  facture_introuvable: "les relevés importés couvrent la date, aucun mouvement n'est rattaché à cette fiche et une facture existe déjà",
+  montant: "la somme rattachée en banque diffère du montant noté",
+  attendue: "rien n'est noté sur la fiche et les relevés importés couvrent la période",
+  mouvement: "rien n'est noté sur la fiche et les relevés importés couvrent la période",
+  moyen: "aucun moyen de paiement n'est noté sur la fiche",
+  doublon: "deux saisies identiques dans le dossier",
+};
+
+// Les constats d'un mois, comme l'écran les pose (mêmes entrées : mois voisins, parts, paiements à trois jours près, factures, réponses).
+// Il faut voir TOUS les comptes de l'organisation : s'il en manque un, la couverture paraîtrait bonne et l'alerte serait fausse.
+async function constatsDuMois(ctx, o, mois) {
+  if (!o.toutes.length || !o.toutes.every((e) => o.acces(e).banque)) return { indisponible: "les contrôles « noté mais introuvable en banque » demandent de voir la Banque de toutes les entreprises" };
+  const comptes = (await ctx.compta.comptes()).filter((c) => c.actif !== false);
+  if (!comptes.length) return { liste: [], bruts: [] };
+  const voisins = [moisPrecedent(mois), mois, moisSuivant(mois)];
+  const lus = await Promise.all(
+    comptes.map(async (c) => {
+      const e = o.toutes.find((x) => x.id === c.entite_id);
+      o.exiger(e, "banque.voir");
+      const imports = (await ctx.compta.imports(c.id)).filter((i) => !i.statut || i.statut === "garde");
+      const releves = await Promise.all(voisins.filter((m) => imports.some((i) => i.periode === m)).map((m) => ctx.compta.banqueMois(c.id, m)));
+      return { ...c, imports, mouvements: releves.flatMap((x) => x.mouvements), parts: releves.flatMap((x) => (x.rapprochements || []).filter((r) => r.statut === "valide")), rapproche: !!e && (e.permissions || []).includes("banque.rapprocher") };
+    })
+  );
+  const concernees = o.toutes.filter((e) => o.acces(e).netsVus || o.acces(e).finances);
+  const entreprises = [];
+  const paiements = [];
+  const factures = [];
+  const par = new Map();
+  for (const e of concernees) {
+    const a = o.acces(e);
+    const d = donneesDe(ctx, e, a);
+    const b = await d.base();
+    const nets = a.netsVus ? new Map((await ctx.compta.nets(e.id)).map((n) => [n.reservation_id, n])) : new Map();
+    o.exiger(e, ...(a.netsVus ? ["partenaires.nets"] : []), ...(a.finances ? ["finances.voir"] : []));
+    entreprises.push({ id: e.id, devise: d.devise, reglages: e.reglages || {}, reservations: a.netsVus ? b.reservations : [], netDe: (r) => nets.get(r.id) || null, ecartees: b.ecartees, partenaires: [...b.partenaires.values()], peut: (code) => (e.permissions || []).includes(code) });
+    if (a.finances) for (const p of await ctx.compta.paiements(e.id, jourPlus(`${mois}-01`, -3), jourPlus(finDeMois(`${mois}-01`), 3))) paiements.push({ ...p, devise: (b.parDossier.get(p.dossier_id) || {}).devise || "" });
+    if (a.preparer) factures.push(...((await ctx.compta.factures(e.id)) || []));
+    par.set(e.id, { e, a, d, b });
+  }
+  const [fiches, reponses] = await Promise.all([ctx.compta.partsFiches(), ctx.compta.reponses(entreprises.map((e) => e.id))]);
+  const parts = new Map([...fiches, ...lus.flatMap((c) => c.parts)].map((p) => [p.id, p]));
+  const visees = new Set(o.choisies.map((e) => e.id));
+  const bruts = constats({ mois, ajd: ctx.aujourdhui, entreprises, paiements, comptes: lus, parts: [...parts.values()], factures, reponses }).filter((c) => visees.has(c.entite_id));
+  const liste = [];
+  for (const c of bruts.slice(0, CONSTATS_MAX)) {
+    const { e, a, d, b } = par.get(c.entite_id);
+    const dos = b.parDossier.get(c.dossier_id) || {};
+    const service = b.reservations.find((r) => r.id === c.reservation_id);
+    const premiere = c.solutions[0] || {};
+    const lienDe = (s) => (s.code === "rattacher" ? lienEcran(adresseBanque({ compteId: s.compte_id, periode: s.periode, onglet: "mouvements" }), s.compte_entite_id) : null);
+    liste.push({
+      entreprise: libelleEntreprise(e),
+      montant: c.montant,
+      devise: String(c.devise || d.devise).toUpperCase(),
+      ...(dos.ref ? { dossier: dos.ref } : {}),
+      ...(service && a.partenaires && service.partenaire_id ? { partenaire: await d.nomPartenaire(service.partenaire_id) } : {}),
+      constat: remplirConstat(c.pourquoi),
+      verifie: VERIFIE[c.type] || "",
+      suppose: premiere.code === "rattacher" ? "que le mouvement proposé est bien celui de cette fiche : possible, pas prouvé" : "rien : aucun mouvement ne correspond",
+      solutions: c.solutions.map((s, i) => ({ rang: i + 1, proposition: remplirConstat(s.titre), ...(s.raison ? { raison: remplirConstat(s.raison) } : {}), ...(lienDe(s) ? { lien: lienDe(s) } : {}) })),
+      lien: lienDe(premiere) || (c.dossier_id ? lienEcran(`#/dossier/${c.dossier_id}`, e.id) : lienEcran("#/encaisser", e.id)),
+    });
+  }
+  return { liste, bruts };
+}
+// Ce qui part dans un résultat : les constats d'abord, dans l'ordre du moteur, et ce que la personne doit en faire.
+async function partieConstats(ctx, o, mois) {
+  const r = await constatsDuMois(ctx, o, mois);
+  if (r.indisponible) return { controles_banque_non_faits: r.indisponible };
+  if (!r.liste.length) return {};
+  return {
+    a_demander_d_abord: r.liste,
+    total_constats: r.bruts.length,
+    comment_en_parler: "Cite ces constats d'abord, un par un : ce qui est vérifié, ce qui est supposé, les solutions dans l'ordre. Puis UNE seule question courte. Rien n'est fait : les gestes se font dans l'écran du lien.",
+  };
+}
+// Les constats dont une solution vise ces mouvements (« à quoi correspond cette entrée ? ») : le mois de la ligne et celui d'avant.
+export async function questionsLiees(lignes, ctx) {
+  const o = await ouvrir(ctx, "");
+  const refs = new Set(lignes.map((l) => l.ref));
+  const mois = [...new Set(lignes.flatMap((l) => (l.date ? [moisDe(l.date), moisPrecedent(moisDe(l.date))] : [])))].slice(0, 3);
+  const liees = [];
+  for (const m of mois) {
+    const r = await constatsDuMois(ctx, o, m);
+    if (r.indisponible) return { liste: [], droits: [] };
+    r.bruts.slice(0, CONSTATS_MAX).forEach((c, i) => {
+      if (c.solutions.some((s) => s.code === "rattacher" && refs.has(refMouvement(s.mouvement_id)))) liees.push(r.liste[i]);
+    });
+  }
+  return { liste: liees.slice(0, 3), droits: liees.length ? [...o.droits] : [] };
 }
 
 // ---- La fiduciaire -------------------------------------------------------------------------------------------------------------------------
@@ -645,7 +757,8 @@ async function aBoucler(entree, ctx) {
       }
     }
   }
-  return { resultat: { mois, mois_termine: termine, regle: "banque : date du mouvement ; commissions et nets : date du service (services déjà passés) ; fiduciaire : à ce jour, services jusqu'à la fin du mois", a_faire: points.slice(0, 25), ...(points.length > 25 ? { liste_coupee: `25 points montrés sur ${points.length}.` } : {}), ...(points.length ? {} : { conseil: "Rien ne reste à faire pour ce mois dans ce que son accès montre : dis-le, en précisant les limites d'accès." }), ...(cache.length ? { nets_et_commissions_non_visibles: cache } : {}) }, droits: o.droits };
+  const questions = await partieConstats(ctx, o, mois);
+  return { resultat: { ...questions, mois, mois_termine: termine, regle: "banque : date du mouvement ; commissions et nets : date du service (services déjà passés) ; fiduciaire : à ce jour, services jusqu'à la fin du mois", a_faire: points.slice(0, 25), ...(points.length > 25 ? { liste_coupee: `25 points montrés sur ${points.length}.` } : {}), ...(points.length ? {} : { conseil: "Rien ne reste à faire pour ce mois dans ce que son accès montre : dis-le, en précisant les limites d'accès." }), ...(cache.length ? { nets_et_commissions_non_visibles: cache } : {}) }, droits: o.droits };
 }
 
 // ---- Pourquoi ce montant ---------------------------------------------------------------------------------------------------------------------
