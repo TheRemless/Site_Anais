@@ -99,7 +99,7 @@ export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
   if (e.cle === "releves") t.push(...["modifies", "envoyer", "preparer"].filter((k) => e[k]).slice(1).map((k) => pluriel(e[k], ...RELEVES[k])));
   if (e.sansMontant) t.push(tr("{n} sans commission prévue", { n: e.sansMontant }));
   if (e.avant && e.avant === e.lignes.length && e.cle !== "du" && e.cle !== "commissions") t.push(tr("Tout date d'avant {mois}", { mois: nomMois }));
-  else if (e.avant) t.push(e.montantsAvant ? tr("Dont {montant} d'avant {mois}", { montant: sommes(e.montantsAvant), mois: nomMois }) : tr("Dont {n} d'avant {mois}", { n: e.avant, mois: nomMois }));
+  else if (e.avant && !(e.montantsAvant && !e.montantsAvant.some((m) => Number(m.montant)))) t.push(e.montantsAvant ? tr("Dont {montant} d'avant {mois}", { montant: sommes(e.montantsAvant), mois: nomMois }) : tr("Dont {n} d'avant {mois}", { n: e.avant, mois: nomMois }));
   return t;
 }
 

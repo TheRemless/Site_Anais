@@ -64,7 +64,8 @@
 .compta-passage li.egal > div { color: var(--teal-700); font-weight: 600; }
 .compta-passage .sans-banque p { margin: 0; padding: var(--espace-3) 0; color: var(--texte-2); font-size: var(--texte-s); }
 .compta-ecarts { border-bottom: 1px solid var(--bord); padding-left: var(--espace-4); }
-.compta-passage > .aide { margin: var(--espace-3) 0 0; }
+.compta-passage > .aide { margin: 0; }
+.compta-passage > .aide a { display: inline-flex; align-items: center; min-height: var(--cible); }
 .compta-passage .compta-lignes li { grid-template-columns: minmax(0, 1fr) auto; }
 .compta-passage .compta-lignes li > span { grid-column: 1; }
 .compta-passage .compta-lignes li > em { grid-column: 1; }

@@ -66,10 +66,10 @@ export function cloture(d) {
     const rel = d.releves.get(a.id);
     if (a_("fiduciaire")) {
       const responsable = cx.peut("fiduciaire.gerer");
-      etapes.push(d.preparer.erreur ? illisible("factures", d.preparer.erreur) : C.etapeFactures({ preparer: d.preparer.valeur, id: a.id, mois, responsable, releves: rel && rel.valeur }));
+      etapes.push(d.preparer.erreur ? illisible("factures", d.preparer.erreur) : C.etapeFactures({ preparer: d.preparer.valeur, id: a.id, mois, devise, responsable, releves: rel && rel.valeur }));
       const dates = new Map(db.reservations.map((r) => [r.id, r.date_service]));
       if (d.factures.erreur) etapes.push(illisible("envoi", d.factures.erreur));
-      else if (d.factures.valeur) etapes.push(C.etapeEnvoi({ factures: d.factures.valeur, id: a.id, mois, dateService: (id) => dates.get(id) || null }));
+      else if (d.factures.valeur) etapes.push(C.etapeEnvoi({ factures: d.factures.valeur, id: a.id, mois, devise, dateService: (id) => dates.get(id) || null }));
     }
     if (rel) etapes.push(rel.erreur || !rel.valeur ? illisible("releves", rel.erreur) : C.etapeReleves({ releves: rel.valeur }));
     const sal = d.salaires.get(a.id);

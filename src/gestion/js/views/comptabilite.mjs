@@ -4,7 +4,7 @@
 // Adresses : #/comptabilite, #/comptabilite/2026-11, #/comptabilite/2026-11/banque?e=<entreprise>. Les anciennes (#/banque, #/fiduciaire,
 // #/fiduciaire/releves, #/encaisser, #/du) ouvrent le même écran, sur leur onglet et sur l'entreprise active.
 import { etat, naviguer } from "../etat.mjs";
-import { h, puces, squelette, icone } from "../ui.mjs";
+import { h, puces, icone } from "../ui.mjs";
 import { tr, N_, moisLong } from "../i18n.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { moisVoisin, peutVoirReleves } from "../releves-calc.mjs";
@@ -31,6 +31,8 @@ const lienSortant = (cx, adresse) => {
   const a = cx.lien(adresse);
   return `${a}${a.includes("?") ? "&" : "?"}retour=compta`;
 };
+
+let visee = null;
 
 export async function vueComptabilite() {
   if (!document.querySelector('link[data-feuille="comptabilite"]')) document.head.append(h("link", { rel: "stylesheet", "data-feuille": "comptabilite", href: new URL("css/comptabilite.css", document.baseURI).href }));
@@ -67,7 +69,7 @@ export async function vueComptabilite() {
     const dessin = icone(n < 0 ? "chevron-gauche" : "chevron-droite", 20);
     return m > courant ? h("span", { class: "compta-pas inactif", "aria-hidden": "true" }, dessin) : h("a", { class: "compta-pas", href: adresse({ mois: m }), "aria-label": `${libelle}, ${nomMois(m)}`, title: majuscule(nomMois(m)) }, dessin);
   };
-  const corps = h("div", { class: "compta-corps" }, squelette(5));
+  const corps = h("div", { class: "compta-corps" });
   const racine = h(
     "div",
     { "data-titre": `${onglet ? tr(NOMS[onglet]) : titre}, ${nomMois(mois)}`, "data-large": true, class: "comptabilite" },
@@ -95,11 +97,12 @@ export async function vueComptabilite() {
   }
   // Un chiffre du mois mène à son bloc, pas en haut de l'onglet.
   racine.apresInsertion = () => {
-    // Téléphone : l'onglet ouvert se voit dans la rangée, même le dernier.
-    const ouvert = racine.querySelector(".compta-onglets [aria-current]");
-    if (ouvert) ouvert.parentElement.scrollLeft = ouvert.offsetLeft - ouvert.parentElement.offsetLeft - 32;
+    // Téléphone : l'onglet ouvert et l'entreprise choisie se voient dans leur rangée, même les derniers.
+    for (const choisi of racine.querySelectorAll('.compta-onglets [aria-current], .compta-tete .puce[aria-pressed="true"]')) choisi.parentElement.scrollLeft = choisi.offsetLeft - choisi.parentElement.offsetLeft - 32;
     const cible = racine.querySelector('[data-vise="1"]');
-    if (cible) cible.scrollIntoView({ block: "start" });
+    if (cible && visee !== location.hash) cible.scrollIntoView({ block: "start" });
+    // Une seule fois par clic : un encaissement redessine l'écran, la hauteur de lecture reste.
+    visee = cible ? location.hash : null;
   };
   return racine;
 }

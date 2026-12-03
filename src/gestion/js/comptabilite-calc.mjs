@@ -79,22 +79,22 @@ export function causeFacture(l) {
 }
 export const facturesAPreparer = ({ preparer, id, mois = null, responsable = true }) =>
   (preparer || []).filter((l) => l.entite_id === id && (!mois || !l.date_service || moisDe(l.date_service) <= mois) && (responsable || (l.type === "facture" && !l.a_revoir)));
-export function etapeFactures({ preparer, id, mois, responsable = true, releves = null }) {
+export function etapeFactures({ preparer, id, mois, devise = "", responsable = true, releves = null }) {
   const lignes = facturesAPreparer({ preparer, id, mois, responsable }).map((l) => ({ ...l, cause: causeFacture(l) }));
   const pretes = lignes.filter((l) => !l.cause);
   // Les services du mois qu'on ne peut pas encore facturer, avec ce qu'il faut attendre (commission, paiement du client ou du prestataire) : lus sur
   // les relevés, qui portent le même calcul que les factures.
   const attente = new Map();
   for (const r of releves || []) for (const l of r.lignes) if (l.signal === "sans_facture" && l.manque.length) for (const m of l.manque) attente.set(m, (attente.get(m) || 0) + 1);
-  const montants = pretes.map((l) => ({ montant: l.montant, devise: l.devise }));
+  const montants = pretes.map((l) => ({ montant: l.montant, devise: l.devise || devise }));
   return { cle: "factures", etat: ETAT(lignes.length, lignes.length), n: lignes.length, pretes: pretes.length, bloquees: lignes.length - pretes.length, montants, avant: lignes.filter((l) => l.date_service && moisDe(l.date_service) < mois).length, lignes, attente: [...attente].map(([code, n]) => ({ code, n })) };
 }
 // Créées, pas encore envoyées. La facture d'un service de novembre créée en décembre compte pour novembre.
-export function etapeEnvoi({ factures, id, mois, dateService = () => null }) {
+export function etapeEnvoi({ factures, id, mois, devise = "", dateService = () => null }) {
   const siennes = (factures || []).filter((f) => f.entite_id === id && moisDe(dateService(f.reservation_id) || f.date_facture) <= mois);
   const lignes = siennes.filter((f) => !f.envoyee_le);
   const duMois = siennes.filter((f) => moisDe(dateService(f.reservation_id) || f.date_facture) === mois).length;
-  return { cle: "envoi", etat: ETAT(lignes.length, duMois), n: lignes.length, total: duMois, montants: lignes.map((f) => ({ montant: Number(f.montant), devise: f.devise })), lignes };
+  return { cle: "envoi", etat: ETAT(lignes.length, duMois), n: lignes.length, total: duMois, montants: lignes.map((f) => ({ montant: Number(f.montant), devise: f.devise || devise })), lignes };
 }
 
 // Relevés par partenaire : `releves` vient de relevesDuMois. Tout est fait quand chaque relevé est parti et dit encore la même chose.
@@ -221,7 +221,7 @@ const ANCIENNES = [[/^#\/banque$/, "banque"], [/^#\/fiduciaire$/, "fiduciaire"],
 export function lireAdresse(hash) {
   const [chemin, requete = ""] = String(hash || "").split("?");
   const params = new URLSearchParams(requete);
-  const m = /^#\/comptabilite(?:\/(\d{4}-(?:0[1-9]|1[0-2])))?(?:\/([a-z]+))?(?:\/([^/]+))?$/.exec(chemin);
+  const m = /^#\/comptabilite(?:\/(\d{4}-(?:0[1-9]|1[0-2])))?(?:\/([a-z]+)(?:\/([^/]+))?)?$/.exec(chemin);
   if (m) return { ancienne: false, mois: m[1] || null, onglet: m[2] || null, detail: m[3] ? decodeURIComponent(m[3]) : null, entite: params.get("e") || null, params };
   for (const [re, onglet] of ANCIENNES) {
     const x = re.exec(chemin);

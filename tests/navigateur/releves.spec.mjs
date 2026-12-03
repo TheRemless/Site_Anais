@@ -23,7 +23,7 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     await gestion.entreprise("Excursions démo");
     await gestion.aller("#/fiduciaire");
     await page.locator("details.fid-reglages > summary").click();
-    await page.locator("#fid-reg-releves").check();
+    await page.locator('[id^="fid-reg-releves"]').check();
     await page.locator("details.fid-reglages button[type=submit]").click();
     await gestion.aller("#/fiduciaire/releves/2026-11");
 
@@ -47,7 +47,7 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     expect(noms(partiel.octets).filter((n) => n.startsWith("statement-"))).toHaveLength(total - 1);
     await page.locator(".rel-ligne input[type=checkbox]").first().check();
 
-    const choix = page.locator("#rel-mise-en-page");
+    const choix = page.locator('[id^="rel-mise-en-page"]');
     await expect(choix).toHaveValue("condense");
     const condense = await sortir("PDF du mois");
     await choix.selectOption("separe");
@@ -57,6 +57,6 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     // Retenu sur l'appareil.
     await gestion.aller("#/fiduciaire");
     await gestion.aller("#/fiduciaire/releves/2026-11");
-    await expect(page.locator("#rel-mise-en-page")).toHaveValue("separe");
+    await expect(page.locator('[id^="rel-mise-en-page"]')).toHaveValue("separe");
   });
 }

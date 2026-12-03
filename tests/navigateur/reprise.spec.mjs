@@ -5,7 +5,12 @@ import { test, expect, ORDINATEUR } from "./aides.mjs";
 import { versionsAvant } from "./construire.mjs";
 
 // Entrées de menu retirées exprès, « adresse : raison ». Une entrée se vide une fois la version d'avant dépassée.
-const RETIREES = {};
+const RETIREES = {
+  "#/banque": "onglet de la Comptabilité, une entrée pour toutes les entreprises",
+  "#/fiduciaire": "onglet de la Comptabilité",
+  "#/encaisser": "onglet de la Comptabilité",
+  "#/du": "onglet de la Comptabilité",
+};
 
 test.use({ viewport: ORDINATEUR });
 
