@@ -7,6 +7,20 @@ var LANGUES = [
 ];
 var THAI = { code: "th", nom: "ไทย", repli: "en" };
 var LANGUES_PERSONNE = [...LANGUES, THAI];
+var EN = {};
+var langue = "fr";
+var absents = /* @__PURE__ */ new Set();
+var langueActive = () => langue === THAI.code ? THAI.repli : langue;
+var remplacer = (texte2, vars) => vars ? texte2.replace(/\{(\w+)\}/g, (m, k) => k in vars ? vars[k] : m) : texte2;
+function tr(fr, vars) {
+  if (langueActive() === "fr") return remplacer(fr, vars);
+  const en = EN[fr];
+  if (en === void 0) {
+    absents.add(fr);
+    return remplacer(fr, vars);
+  }
+  return remplacer(en, vars);
+}
 var N_ = (fr) => fr;
 
 // src/gestion/js/defauts-organisation.mjs
@@ -258,9 +272,9 @@ var DEPART_LANGUE = {
     messages: (m) => m.langue === "en"
   }
 };
-var langueDepart = (langue) => langue === "en" ? "en" : "fr";
-function reglagesNeutre(langue = "fr") {
-  const t = DEPART_LANGUE[langueDepart(langue)];
+var langueDepart = (langue2) => langue2 === "en" ? "en" : "fr";
+function reglagesNeutre(langue2 = "fr") {
+  const t = DEPART_LANGUE[langueDepart(langue2)];
   return {
     messages: MESSAGES_DEFAUT.filter(t.messages),
     // Écrans propres à l'entreprise : null = automatique (Partenaires dès qu'il y a un partenaire, Réservations et Messages
@@ -409,6 +423,31 @@ var LOCALES = {
 var PAYS2 = Object.freeze(Object.fromEntries(Object.entries(PAYS).map(([code, numero]) => {
   return [code, Object.freeze({ ...numero, devise: DEVISES_PAYS[code] || "", locales: Object.freeze(LOCALES[code] || []) })];
 })));
+var suisse = (locale) => /-CH$/.test(locale);
+var SIGNES = /* @__PURE__ */ new Set(["EUR", "GBP"]);
+var insecable = (t) => t.replace(/\u202f/g, " ");
+var sansPoint = (parts) => insecable(parts.map((p) => p.type === "group" && p.value === "." ? " " : p.value).join(""));
+var formateurs = /* @__PURE__ */ new Map();
+var formateur = (locale, decimales, devise2 = "") => {
+  const cle = `${locale}|${decimales}|${devise2}`;
+  if (!formateurs.has(cle)) formateurs.set(cle, new Intl.NumberFormat(locale, { minimumFractionDigits: decimales, maximumFractionDigits: decimales, ...devise2 ? { style: "currency", currency: devise2, currencyDisplay: SIGNES.has(devise2) ? "narrowSymbol" : "code" } : {} }));
+  return formateurs.get(cle);
+};
+function nombreDuContexte(n, ctx) {
+  if (n === null || n === void 0 || n === "" || !Number.isFinite(Number(n))) return "";
+  const v = Math.round(Number(n) * 100) / 100;
+  const f = formateur(ctx.locale, Number.isInteger(v) ? 0 : 2);
+  if (!suisse(ctx.locale)) return sansPoint(f.formatToParts(v));
+  return f.formatToParts(v).map((p) => p.type === "group" ? "'" : p.type === "decimal" ? "." : p.value).join("");
+}
+var SANS_CENTIMES = /* @__PURE__ */ new Set(["JPY", "VND", "IDR", "KHR", "KRW", "CLP", "ISK", "XPF", "XOF", "XAF", "LAK", "MMK", "HUF", "TWD"]);
+function montantDuContexte(n, devise2, ctx, { apres = false, centimes = false } = {}) {
+  const v = Math.round(Number(n) * 100) / 100;
+  const code = String(devise2 || "").trim().toUpperCase();
+  if (suisse(ctx.locale)) return apres ? `${nombreDuContexte(v, ctx)} ${devise2 || ""}`.trim() : `${devise2 || ""} ${nombreDuContexte(v, ctx)}`;
+  if (!/^[A-Z]{3}$/.test(code)) return [devise2, nombreDuContexte(v, ctx)].filter(Boolean).join(" ");
+  return sansPoint(formateur(ctx.locale, Number.isInteger(v) && !(centimes && !SANS_CENTIMES.has(code)) ? 0 : 2, code).formatToParts(v));
+}
 var LOCALE_DES_EMIS = contexteHistorique().locale;
 var LOCALES_PROPOSEES = Object.freeze([...new Set(Object.values(PAYS2).flatMap((p) => p.locales))].sort());
 
@@ -449,6 +488,14 @@ function arrondi(n) {
 }
 var contexteFormat = contexteHistorique();
 var NOMBRE_TEXTE = { en: new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }), fr: new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }) };
+var devise = "CHF";
+var masquer = false;
+function formatMontant(n, code) {
+  if (masquer) return "—";
+  const v = arrondi(n);
+  return `${v < 0 ? "- " : ""}${montantEnDevise(v, code || devise, { centimes: false })}`;
+}
+var montantEnDevise = (n, code, options) => montantDuContexte(Math.abs(arrondi(n)), code, contexteFormat, { centimes: true, ...options });
 var enMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
 function joursEntre(debutIso, finIso) {
   return Math.round((enMs(finIso) - enMs(debutIso)) / 864e5);
@@ -1469,7 +1516,7 @@ var c22 = (x) => Math.round(Number(x) * 100);
 var sansAccents2 = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 var score = (ecart, vise, jours2) => (ecart === 0 ? 0 : 1e6) + (vise ? ecart / vise * 30 : 0) + Math.min(jours2, 999);
 var memeDevise = (fiche, compte) => !compte || !!fiche && String(fiche).toUpperCase() === String(compte).toUpperCase();
-function paiementsCandidats(brut, paiements, { montant, date, recherche = "", deja = /* @__PURE__ */ new Map(), devise = "", deviseDe = () => "", autresDevises = false, limite = 40 }) {
+function paiementsCandidats(brut, paiements, { montant, date, recherche = "", deja = /* @__PURE__ */ new Map(), devise: devise2 = "", deviseDe = () => "", autresDevises = false, limite = 40 }) {
   const b = brut || {};
   const dossiers = new Map((b.dossiers || []).map((d) => [d.id, d]));
   const clients = new Map((b.clients || []).map((c) => [c.id, c]));
@@ -1483,7 +1530,7 @@ function paiementsCandidats(brut, paiements, { montant, date, recherche = "", de
     const dejaP = (deja.get(`paiement:${p.id}`) || 0) / 100;
     const dev = d.devise || deviseDe(p.entite_id) || "";
     const origine = p.origine_montant && p.origine_devise ? { montant: Number(p.origine_montant), devise: p.origine_devise } : null;
-    return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "", deja: dejaP, reste: Math.max(0, c22(p.montant) - c22(dejaP)) / 100, devise: dev, origine, autreDevise: !memeDevise(dev, devise) };
+    return { id: p.id, entite_id: p.entite_id, dossier_id: p.dossier_id, ref: d.ref || "", client: c ? [c.prenom, c.nom].filter(Boolean).join(" ") : "", date: p.date, montant: Number(p.montant), moyen: p.moyen || "", deja: dejaP, reste: Math.max(0, c22(p.montant) - c22(dejaP)) / 100, devise: dev, origine, autreDevise: !memeDevise(dev, devise2) };
   }).filter((p) => autresDevises || !p.autreDevise).filter((p) => !mots2.length || mots2.every((m) => sansAccents2([p.ref, p.client, String(p.montant), String(p.montant).replace(".", ",")].join(" ")).includes(m))).map((p) => ({ ...p, exact: c22(p.deja ? p.reste : p.montant) === vise })).map((p) => ({ p, rang: score(Math.abs(c22(p.deja ? p.reste : p.montant) - vise), vise, jMvt !== null && p.date ? Math.abs(jour(p.date) - jMvt) : 365) + (p.autreDevise ? 1e7 : 0) })).sort((a, b2) => a.rang - b2.rang).slice(0, limite).map((x) => x.p);
 }
 var MANQUE_FICHE = {
@@ -1886,8 +1933,8 @@ var delaiCommission = (reglages) => {
 };
 var PAR_VIREMENT = ["virement", "@banque"];
 var compteWise = (c) => /\bwise\b/i.test(`${c.banque || ""} ${c.libelle || ""}`);
-function comptesDuMoyen(moyen, devise, comptes) {
-  const memes = (comptes || []).filter((c) => c.actif !== false && plat(c.devise) === plat(devise));
+function comptesDuMoyen(moyen, devise2, comptes) {
+  const memes = (comptes || []).filter((c) => c.actif !== false && plat(c.devise) === plat(devise2));
   if (!moyen || PAR_VIREMENT.includes(moyen)) return memes.filter((c) => !compteWise(c));
   return ["especes", "autre"].includes(moyen) ? [] : memes.filter((c) => plat(`${c.banque || ""} ${c.libelle || ""}`).split(/[^a-z0-9]+/).includes(plat(moyen)));
 }
@@ -1998,7 +2045,7 @@ function partsDuRattachement(m, f, centimes, rouvrir) {
 }
 var partsVues = (valides) => (valides || []).map((p) => ({ cible: p.cible, cible_id: p.cible_id || null, montant: Number(p.montant), libelle: p.libelle || "", categorie: p.categorie || "" }));
 var TYPES = ["doublon", "facture_introuvable", "introuvable", "montant", "attendue", "mouvement", "moyen"];
-var argent = (centimes, devise) => ({ montant: rond(centimes), devise });
+var argent = (centimes, devise2) => ({ montant: rond(centimes), devise: devise2 });
 function constats(x) {
   const { mois, ajd, entreprises = [], comptes = [] } = x;
   const toutes = fiches(x);
@@ -2288,7 +2335,7 @@ async function dusClients(ctx, e, d) {
   const ligne = (r, montant) => ({ client: noms.get(r.dossier.client_id) || "", dossier: r.dossier.ref || "", ...r.dossier.date_depart ? { depart: r.dossier.date_depart } : {}, ...montant, devise: String(r.devise || d.devise).toUpperCase(), lien: lienEcran(`#/dossier/${r.dossier.id}`, e.id) });
   return {
     regle: REGLE_CLIENTS,
-    totaux: [...parDevise].map(([devise, l]) => ({ devise, reste: total(l, (r) => r.reste), dossiers: l.length })),
+    totaux: [...parDevise].map(([devise2, l]) => ({ devise: devise2, reste: total(l, (r) => r.reste), dossiers: l.length })),
     lignes: dus2.slice(0, LIGNES_MAX).map((r) => ligne(r, { reste: r.reste })),
     ...dus2.length > LIGNES_MAX ? { liste_coupee: `${LIGNES_MAX} dossiers montrés sur ${dus2.length} ; les totaux comptent tout.` } : {},
     ...rembourser.length ? { a_rembourser_aux_clients: rembourser.slice(0, LIGNES_MAX).map((r) => ligne(r, { a_rembourser: Number(r.dossier.a_rembourser) })) } : {},
@@ -2390,10 +2437,10 @@ async function dus(entree, ctx) {
     if (manque.length) cache.push({ entreprise: libelleEntreprise(e), non_visible_pour_son_acces: manque });
   }
   const totaux3 = /* @__PURE__ */ new Map();
-  const noter = (devise, cle, montant) => {
-    const t = totaux3.get(devise) || { devise };
+  const noter = (devise2, cle, montant) => {
+    const t = totaux3.get(devise2) || { devise: devise2 };
     t[cle] = total([t[cle] || 0, montant]);
-    totaux3.set(devise, t);
+    totaux3.set(devise2, t);
   };
   for (const b of out) {
     for (const t of (b.clients_nous_doivent || {}).totaux || []) noter(t.devise, "clients_nous_doivent", t.reste);
@@ -2530,20 +2577,21 @@ var jourPlus = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).
 var moisSuivant = (mois) => debutMois(`${mois}-01`, 1).slice(0, 7);
 function remplirConstat(t) {
   const valeurDe = (v) => {
-    if (v && typeof v === "object" && "montant" in v) return `${v.montant} ${String(v.devise || "").toUpperCase()}`.trim();
+    if (v && typeof v === "object" && "montant" in v) return formatMontant(v.montant, String(v.devise || "").toUpperCase());
     if (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? ""))) return jjmmaaaa(v);
     return propre(String(v ?? ""), 120);
   };
-  return String(t && t.texte || "").replace(/\{(\w+)\}/g, (x, k) => t.vars && k in t.vars ? valeurDe(t.vars[k]) : x);
+  const vars = Object.fromEntries(Object.entries(t && t.vars || {}).map(([k, v]) => [k, valeurDe(v)]));
+  return t && t.texte ? tr(t.texte, vars) : "";
 }
 var VERIFIE = {
-  introuvable: "les relevés importés couvrent la date et aucun mouvement n'est rattaché à cette fiche",
-  facture_introuvable: "les relevés importés couvrent la date, aucun mouvement n'est rattaché à cette fiche et une facture existe déjà",
-  montant: "la somme rattachée en banque diffère du montant noté",
-  attendue: "rien n'est noté sur la fiche et les relevés importés couvrent la période",
-  mouvement: "rien n'est noté sur la fiche et les relevés importés couvrent la période",
-  moyen: "aucun moyen de paiement n'est noté sur la fiche",
-  doublon: "deux saisies identiques dans le dossier"
+  introuvable: N_("les relevés importés couvrent la date et aucun mouvement n'est rattaché à cette fiche"),
+  facture_introuvable: N_("les relevés importés couvrent la date, aucun mouvement n'est rattaché à cette fiche et une facture existe déjà"),
+  montant: N_("la somme rattachée en banque diffère du montant noté"),
+  attendue: N_("rien n'est noté sur la fiche et les relevés importés couvrent la période"),
+  mouvement: N_("rien n'est noté sur la fiche et les relevés importés couvrent la période"),
+  moyen: N_("aucun moyen de paiement n'est noté sur la fiche"),
+  doublon: N_("deux saisies identiques dans le dossier")
 };
 async function constatsDuMois(ctx, o, mois) {
   if (!o.toutes.length || !o.toutes.every((e) => o.acces(e).banque)) return { indisponible: "les contrôles « noté mais introuvable en banque » demandent de voir la Banque de toutes les entreprises" };
@@ -2593,8 +2641,8 @@ async function constatsDuMois(ctx, o, mois) {
       ...dos.ref ? { dossier: dos.ref } : {},
       ...service && a.partenaires && service.partenaire_id ? { partenaire: await d.nomPartenaire(service.partenaire_id) } : {},
       constat: remplirConstat(c.pourquoi),
-      verifie: VERIFIE[c.type] || "",
-      suppose: premiere.code === "rattacher" ? "que le mouvement proposé est bien celui de cette fiche : possible, pas prouvé" : "rien : aucun mouvement ne correspond",
+      verifie: VERIFIE[c.type] ? tr(VERIFIE[c.type]) : "",
+      suppose: premiere.code === "rattacher" ? tr("que le mouvement proposé est bien celui de cette fiche : possible, pas prouvé") : tr("aucun mouvement proposé"),
       solutions: c.solutions.map((s, i) => ({ rang: i + 1, proposition: remplirConstat(s.titre), ...s.raison ? { raison: remplirConstat(s.raison) } : {}, ...lienDe(s) ? { lien: lienDe(s) } : {} })),
       lien: lienDe(premiere) || (c.dossier_id ? lienEcran(`#/dossier/${c.dossier_id}`, e.id) : lienEcran("#/encaisser", e.id))
     });
@@ -2640,7 +2688,7 @@ async function fiduciaireDe(ctx, e, a, d, mois, rows) {
     ...r.date_cible ? { recu_le: r.date_cible } : {},
     ...(r.manque || []).length ? { pourquoi: manqueTexte(r.manque) } : {}
   });
-  const sommeType = (type) => [...groupes(emettre.filter((r) => r.type === type), (r) => String(r.devise || dev).toUpperCase())].map(([devise, l]) => ({ devise, nombre: l.length, montant: total(l, (r) => r.montant) }));
+  const sommeType = (type) => [...groupes(emettre.filter((r) => r.type === type), (r) => String(r.devise || dev).toUpperCase())].map(([devise2, l]) => ({ devise: devise2, nombre: l.length, montant: total(l, (r) => r.montant) }));
   const bloc2 = {
     a_emettre: {
       regle: "à ce jour, tous mois confondus (écran « Fiduciaire ») : dès qu'une commission est reçue, ou qu'un service chez nous est payé par le client et au partenaire",
@@ -2655,7 +2703,7 @@ async function fiduciaireDe(ctx, e, a, d, mois, rows) {
   if (factures) {
     const duMois = factures.filter((f) => moisDe2(f.date_facture) === mois);
     const pasEnvoyees = factures.filter((f) => !f.envoyee_le);
-    const somme3 = (l) => [...groupes(l, (f) => String(f.devise || dev).toUpperCase())].map(([devise, x]) => ({ devise, nombre: x.length, montant: total(x, (f) => f.montant) }));
+    const somme3 = (l) => [...groupes(l, (f) => String(f.devise || dev).toUpperCase())].map(([devise2, x]) => ({ devise: devise2, nombre: x.length, montant: total(x, (f) => f.montant) }));
     bloc2.factures_emises_dans_le_mois = { regle: "date de la facture (un service d'un mois peut être facturé un autre mois)", totaux: somme3(duMois) };
     bloc2.factures_pas_encore_envoyees = { totaux: somme3(pasEnvoyees), ...couper(pasEnvoyees.map((f) => ({ numero: f.numero, montant: Number(f.montant), devise: String(f.devise || dev).toUpperCase(), date: f.date_facture, a: propre((f.destinataire || {}).nom, 60) })), LIGNES_MAX) };
   }

@@ -16,7 +16,8 @@
 // Droits : ctx.compta.entreprises() les relit à CHAQUE appel, entreprise par entreprise, avec la session de la personne. Chaque section a la
 // règle de son écran. Ce qui a servi à répondre est noté (`droits`) : la discussion n'est ensuite lisible que par qui tient les mêmes
 // (migration des discussions réservées). Aucune écriture : un test lit ce fichier et sa source de données.
-import { resume } from "./calc.mjs";
+import { resume, formatMontant } from "./calc.mjs";
+import { tr, N_ } from "./i18n.mjs";
 import { aRecevoirParPartenaire, sommeRestes, derniereCorrection } from "./encaisser-calc.mjs";
 import { duParPartenaire } from "./operations-calc.mjs";
 import { detailDu, netAvecBanque, sortisParNet } from "./paiements-partenaire-calc.mjs";
@@ -495,22 +496,25 @@ export const CONSTATS_MAX = 8;
 const jourPlus = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const moisSuivant = (mois) => debutMois(`${mois}-01`, 1).slice(0, 7);
 // Les textes du moteur : { texte, vars } ; un montant est { montant, devise }, une date AAAA-MM-JJ. Un texte libre du relevé reste masqué.
+// `tr` : dans la fonction, le français ; dans la démonstration, la langue de l'écran.
 export function remplirConstat(t) {
   const valeurDe = (v) => {
-    if (v && typeof v === "object" && "montant" in v) return `${v.montant} ${String(v.devise || "").toUpperCase()}`.trim();
+    // Les montants comme à l'écran.
+    if (v && typeof v === "object" && "montant" in v) return formatMontant(v.montant, String(v.devise || "").toUpperCase());
     if (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? ""))) return jjmmaaaa(v);
     return propre(String(v ?? ""), 120);
   };
-  return String((t && t.texte) || "").replace(/\{(\w+)\}/g, (x, k) => (t.vars && k in t.vars ? valeurDe(t.vars[k]) : x));
+  const vars = Object.fromEntries(Object.entries((t && t.vars) || {}).map(([k, v]) => [k, valeurDe(v)]));
+  return t && t.texte ? tr(t.texte, vars) : "";
 }
 const VERIFIE = {
-  introuvable: "les relevés importés couvrent la date et aucun mouvement n'est rattaché à cette fiche",
-  facture_introuvable: "les relevés importés couvrent la date, aucun mouvement n'est rattaché à cette fiche et une facture existe déjà",
-  montant: "la somme rattachée en banque diffère du montant noté",
-  attendue: "rien n'est noté sur la fiche et les relevés importés couvrent la période",
-  mouvement: "rien n'est noté sur la fiche et les relevés importés couvrent la période",
-  moyen: "aucun moyen de paiement n'est noté sur la fiche",
-  doublon: "deux saisies identiques dans le dossier",
+  introuvable: N_("les relevés importés couvrent la date et aucun mouvement n'est rattaché à cette fiche"),
+  facture_introuvable: N_("les relevés importés couvrent la date, aucun mouvement n'est rattaché à cette fiche et une facture existe déjà"),
+  montant: N_("la somme rattachée en banque diffère du montant noté"),
+  attendue: N_("rien n'est noté sur la fiche et les relevés importés couvrent la période"),
+  mouvement: N_("rien n'est noté sur la fiche et les relevés importés couvrent la période"),
+  moyen: N_("aucun moyen de paiement n'est noté sur la fiche"),
+  doublon: N_("deux saisies identiques dans le dossier"),
 };
 
 // Les constats d'un mois, comme l'écran les pose (mêmes entrées : mois voisins, parts, paiements à trois jours près, factures, réponses).
@@ -563,8 +567,8 @@ async function constatsDuMois(ctx, o, mois) {
       ...(dos.ref ? { dossier: dos.ref } : {}),
       ...(service && a.partenaires && service.partenaire_id ? { partenaire: await d.nomPartenaire(service.partenaire_id) } : {}),
       constat: remplirConstat(c.pourquoi),
-      verifie: VERIFIE[c.type] || "",
-      suppose: premiere.code === "rattacher" ? "que le mouvement proposé est bien celui de cette fiche : possible, pas prouvé" : "rien : aucun mouvement ne correspond",
+      verifie: VERIFIE[c.type] ? tr(VERIFIE[c.type]) : "",
+      suppose: premiere.code === "rattacher" ? tr("que le mouvement proposé est bien celui de cette fiche : possible, pas prouvé") : tr("aucun mouvement proposé"),
       solutions: c.solutions.map((s, i) => ({ rang: i + 1, proposition: remplirConstat(s.titre), ...(s.raison ? { raison: remplirConstat(s.raison) } : {}), ...(lienDe(s) ? { lien: lienDe(s) } : {}) })),
       lien: lienDe(premiere) || (c.dossier_id ? lienEcran(`#/dossier/${c.dossier_id}`, e.id) : lienEcran("#/encaisser", e.id)),
     });

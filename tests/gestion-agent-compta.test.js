@@ -336,12 +336,12 @@ test("à une question sur le mois, la commission notée et introuvable vient d'a
     assert.equal(Object.keys(r.resultat)[0], "a_demander_d_abord", nom);
     const c = r.resultat.a_demander_d_abord[0];
     assert.deepEqual([c.entreprise, c.montant, c.devise, c.partenaire], ["Secret", 600, "THB", "Quad Exemple"], nom);
-    assert.match(c.constat, /600 THB notés reçus par virement le 21\.11\.2026/);
+    assert.match(c.constat, /600.*notés reçus par virement le 21\.11\.2026/);
     assert.match(c.verifie, /les relevés importés couvrent la date/);
     assert.match(c.suppose, /possible, pas prouvé/);
     assert.equal(c.solutions[0].rang, 1);
-    assert.match(c.solutions[0].proposition, /Rattacher au mouvement de 1600 THB/);
-    assert.match(c.solutions[0].raison, /semble venir du même partenaire\. 1000 THB resteraient à expliquer/);
+    assert.match(c.solutions[0].proposition, /Rattacher au mouvement de .*1.?600/);
+    assert.match(c.solutions[0].raison, /semble venir du même partenaire\. .*1.?000.* resteraient à expliquer/);
     assert.equal(c.lien, `#/banque?compte=${compte.id}&mois=2026-11&vue=mouvements&entite=${ZTP}`);
     assert.ok(morceauxLiens(c.lien).some((m) => m.lien));
     assert.match(r.resultat.comment_en_parler, /UNE seule question courte\. Rien n'est fait/);

@@ -239,7 +239,7 @@ const imp = (await un("insert into banque_imports (organisation_id, entite_id, c
 await db.query("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, heure, code, description, montant, solde, contrepartie, empreinte, statut) values ($1, $2, $3, $4, 1, '2026-11-22', '10:00', 'NBSDT', 'TR fr QUAD EXEMPLE', 1600, 1600, $5, 'q1', 'a_expliquer')", [imp, cpt, Z, ZTP, { nom: "Quad Exemple", compte: "7000999999" }]);
 r = await outil(chef, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
 const constat = (r.resultat.a_demander_d_abord || []).find((c) => c.montant === 600);
-ok(!!constat && /resteraient à expliquer/.test(constat.solutions[0].raison || "") && /1000/.test(constat.solutions[0].raison), `la commission de 600 se propose sur l'entrée de 1 600 (${constat ? constat.solutions[0].proposition : r.resultat.controles_banque_non_faits || r.texte.slice(0, 300)})`);
+ok(!!constat && /resteraient à expliquer/.test(constat.solutions[0].raison || "") && /1.?000/.test(constat.solutions[0].raison), `la commission de 600 se propose sur l'entrée de 1 600 (${constat ? constat.solutions[0].proposition : r.resultat.controles_banque_non_faits || r.texte.slice(0, 300)})`);
 r = await outil(nani, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
 ok(!!r.resultat.controles_banque_non_faits && !r.resultat.a_demander_d_abord, "sans la Banque de toutes les entreprises : aucun constat");
 

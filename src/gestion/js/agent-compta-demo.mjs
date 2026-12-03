@@ -190,9 +190,14 @@ function phraseConstats(r) {
   }
   return out;
 }
-function phraseBoucler(r) {
+// `ecrire` : la personne demande de créer ou de rattacher. La réponse dit d'abord que rien ne s'écrit d'ici.
+function phraseBoucler(r, { ecrire = false } = {}) {
   const questions = phraseConstats(r);
-  if (questions.length) return questions.join("\n").trim();
+  if (questions.length) {
+    const tete = ecrire ? [L("Je ne crée et ne rattache rien d'ici. Avant d'ajouter une commission, regardez ce qui est déjà noté sans mouvement en banque.", "I cannot create or attach anything from here. Before adding a commission, check what is already noted with no bank transaction."), ""] : [];
+    const suite = r.a_faire.length ? [L(`Ensuite, ${r.a_faire.length} autres points pour boucler le mois : demandez-les-moi.`, `Then ${r.a_faire.length} other items to close the month: just ask.`), ""] : [];
+    return [...tete, ...questions.slice(0, -2), ...suite, ...questions.slice(-2)].join("\n").trim();
+  }
   if (!r.a_faire.length) return L(`Rien ne reste à faire pour ${nomMois(r.mois)} dans ce que votre accès montre.`, `Nothing is left to do for ${nomMois(r.mois)} in what your access shows.`);
   const out = [L(`Pour boucler **${nomMois(r.mois)}**${r.mois_termine ? "" : " (mois en cours)"} :`, `To close **${nomMois(r.mois)}**${r.mois_termine ? "" : " (month in progress)"}:`)];
   const UNITES = { dossiers: L("dossiers", "files"), services: L("services", "services") };
@@ -247,7 +252,8 @@ function phraseDetail(r) {
 export function phraseCompta(nom, r, question = "") {
   const pourNous = /qui nous doit|nous doivent|who owes us|owed to us/.test(plat(question));
   if (r.erreur) return r.conseil || L("Je ne peux pas lire cela avec cet accès.", "I cannot read this with your access.");
-  return { compta_dus: (x) => phraseDus(x, { pourNous }), compta_mois: phraseMois, compta_a_boucler: phraseBoucler, compta_fiduciaire: phraseFiduciaire, compta_detail: phraseDetail }[nom](r);
+  const ecrire = /cree|creer|ajoute|enregistre|rattache|create|add the|attach/.test(plat(question));
+  return { compta_dus: (x) => phraseDus(x, { pourNous }), compta_mois: phraseMois, compta_a_boucler: (x) => phraseBoucler(x, { ecrire }), compta_fiduciaire: phraseFiduciaire, compta_detail: phraseDetail }[nom](r);
 }
 
 // Un tour simulé : { appel, resultat, phrase, droits }, ou null quand la question n'est pas de la comptabilité.
