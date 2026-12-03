@@ -165,6 +165,7 @@ await bloc(async () => {
     fichiers_vides: `fichiers_vides('[${JSON.stringify(file)}, {"seau":"pieces","chemin":"parti.pdf"}]', '${O.B.org}')`, fichier_en_effacement: `fichier_en_effacement('${file.seau}', '${file.chemin}')`, peut_vider_fichier: `peut_vider_fichier('${file.seau}', '${file.chemin}')`,
     fichiers_caches: `md5('${file.seau}/${file.chemin}') in (select fichiers_caches())`, fichiers_vidables: `md5('${file.seau}/${file.chemin}') in (select fichiers_vidables())`,
     conservation_lire: `conservation_lire('${O.B.org}')`, conservation_regler: `conservation_regler('{"journal": 400}', true, false, '${O.B.org}')`, fermeture_en_cours: `fermeture_en_cours('${O.B.org}')`, fermeture_etat: `fermeture_etat('${O.B.org}')`,
+    dossier_fiduciaire: `dossier_fiduciaire('${idDe("dossiers", "B", 0)}')`,
     demander_fermeture: "demander_fermeture('Agence B')", annuler_fermeture: `annuler_fermeture('${O.B.org}')`, export_tables: `export_tables('${O.B.org}')`, export_page: `export_page('clients', 0, 10, '${O.B.org}')`,
     noter_export: `noter_export(0, '${O.B.org}')`, effacer_organisation: `effacer_organisation('${O.B.org}', 'Agence B', false, 'x', true)`,
   };

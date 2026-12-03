@@ -5,6 +5,7 @@
 // Le balayage (balayer) lit chaque colonne de chaque table depuis JavaScript, sans la fonction de la base qu'il contrôle : une table nouvelle y passe toute seule.
 import { PGlite as PGliteNu } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { pathToFileURL } from "node:url";
@@ -23,7 +24,29 @@ class PGlite extends PGliteNu {
 }
 const liberer = async () => { for (const x of ouvertes) if (!gardees.has(x)) { await x.waitReady.catch(() => {}); await x.close().catch(() => ouvertes.delete(x)); } ramasser(); await new Promise((r) => setTimeout(r, 50)); ramasser(); };
 // Une fonction par bloc : les variables d'un bloc écrit au premier niveau du fichier resteraient en vie jusqu'à la fin.
-const bloc = async (f) => { await f(); await liberer(); };
+// Les blocs se jouent en plusieurs processus, l'un après l'autre : chacun remonte la base et rend toute sa mémoire en sortant. Un processus tué se voit dans la sortie, avec
+// la partie qu'il jouait (la machine de la CI est morte deux fois sans un mot, 03.12.2026). Une seule partie : PARTIE=3 node verif-effacement.mjs
+const DEBUTS = [1, 5, 15, 16, 24, 26, 34], PARTIE = Number(process.env.PARTIE) || 0;
+if (!PARTIE) {
+  let rouges = 0;
+  for (let k = 1; k <= DEBUTS.length; k++) {
+    const r = spawnSync(process.execPath, [...process.execArgv, process.argv[1]], { stdio: "inherit", env: { ...process.env, PARTIE: String(k) } });
+    if (r.status !== 0) { rouges++; console.log(`  ECHEC: partie ${k} sur ${DEBUTS.length}${r.signal ? `, processus tué (${r.signal})` : `, code ${r.status}`}`); }
+  }
+  console.log(rouges ? `\n${rouges} PARTIE(S) EN ÉCHEC` : "\nTOUT EST BON");
+  process.exit(rouges ? 1 : 0);
+}
+let rang = 0, enAttente = null, joues = 0;
+const ecrire = console.log.bind(console);
+// Un titre ne s'écrit que si son bloc est de cette partie.
+console.log = (...a) => { if (/^== /.test(a[0])) enAttente = a; else ecrire(...a); };
+const bloc = async (f) => {
+  rang++;
+  if (rang < DEBUTS[PARTIE - 1] || rang >= (DEBUTS[PARTIE] || Infinity)) return;
+  if (enAttente) ecrire(...enAttente);
+  enAttente = null; joues++;
+  await f(); await liberer();
+};
 const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
 const { q, i, lit, base, copier, P, A, traces, photo, balayer, dire, PREFIXE, uid, O, sub, semer, sous, tab, effacer, effacerVraiment, viderFichiers, CARTE, empreinte } = await preparer(PGlite, W);
 let echecs = 0;
@@ -36,7 +59,7 @@ const s0 = await semer(origine);
 const { idDe } = s0;
 const depart = await photo(origine);
 const marquees = Object.keys(depart).filter((t) => depart[t].some((l) => traces(l).length));
-console.log(`  ${marquees.length} tables portent la personne`);
+if (PARTIE === 1) console.log(`  ${marquees.length} tables portent la personne`);
 
 const C = (n, o = "A") => idDe("clients", o, n), V = (n, o = "A") => idDe("whatsapp_conversations", o, n), D = (n, o = "A") => idDe("dossiers", o, n);
 
@@ -293,6 +316,7 @@ const partiAvant = (id) => `insert into dossiers_disparus (dossier_id, entite_id
 const titre = async (db, n) => (await q(db, "select titre from taches where id = $1", [uid("A", n)]))[0]?.titre;
 // Une information par ligne, chez quelqu'un d'autre, dans chaque colonne JSON de la carte : le « \n » d'un JSON collait au nom. Une seule trace à la fois : sinon
 // le téléphone ferait trouver la ligne et cacherait un nom manqué.
+await bloc(async () => {
 for (const [nom, valeur] of [["son nom en début de ligne", "Passagers :\nZélie Quartefeuille\nmerci"], ["son e-mail en début de ligne", "Écrire à\nzelie.quartefeuille@exemple.test\nmerci"], ["son numéro en début de ligne", "Appeler\n07700 900123\nmerci"],
   ["son nom entre guillemets et tabulations", 'Dit "Zélie\tQuartefeuille" ici'], ["prénom et nom dans deux champs", { prenom: "Zélie", ville: "Lausanne", nom: "Quartefeuille" }]]) {
   const db = await copier(origine), posees = [];
@@ -310,6 +334,7 @@ for (const [nom, valeur] of [["son nom en début de ligne", "Passagers :\nZélie
   ok(posees.length >= 20 && b.recu && !Object.keys(reste).length, `${nom}, dans ${posees.length} colonnes JSON d'une autre cliente : zéro trace${Object.keys(reste).length ? ` ; RESTE ${dire(reste)}` : ""}${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 300)}`}`);
   await db.close();
 }
+});
 await bloc(async () => {
   const db = await copier(origine);
   const ecrits = ["passeport_Zelie_Quartefeuille.pdf", "Zélie".normalize("NFD") + " Quartefeuille", "QUARTEFEUILLE/ZELIE MRS", "Quartefeuille, Zélie", "Tél. +44‑7700–900‑123", "Tél. 0044 (0)7700 900123", "wa.me/447700900123", "Zélie Quartefeuille"];
@@ -1029,5 +1054,7 @@ await bloc(async () => {
   ok(!aveugles.length, `${vues.length} tables retirées une à une, ${vues.length} oublis vus${aveugles.length ? ` ; AVEUGLE sur ${aveugles.join(", ")}` : ""}`);
 });
 
-console.log(echecs ? `\n${echecs} ÉCHEC(S)` : "\nTOUT EST BON");
+// Des blocs ajoutés ou retirés sans revoir DEBUTS ne laissent pas une partie vide.
+if (!joues) { echecs++; console.log(`  ECHEC: la partie ${PARTIE} ne joue aucun bloc`); }
+console.log(`  partie ${PARTIE} sur ${DEBUTS.length} : ${joues} blocs, ${echecs} échec(s), mémoire au plus haut ${Math.round(process.resourceUsage().maxRSS / 1024)} Mo`);
 process.exit(echecs ? 1 : 0);
