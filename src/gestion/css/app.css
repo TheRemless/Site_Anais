@@ -190,7 +190,11 @@ img { max-width: 100%; }
   .recherche-bouton kbd { margin-left: auto; }
   .menu-bas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--bord); }
   .menu-bas .langues { flex: 1 0 100%; margin-bottom: 4px; }
-  .menu-bas .compte { flex: 1; }
+  /* Le nom et le rôle ont leur ligne : à côté des boutons il leur restait une soixantaine de pixels et le rôle passait dessous (03.12.2026). */
+  .menu-bas { flex: none; }
+  .menu-bas .compte { flex: 1 0 100%; min-width: 0; }
+  .menu-bas .compte-texte { flex: 1; }
+  .menu-bas .compte-texte span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .contenu { padding: 32px 40px 48px; }
 } }
 
@@ -210,6 +214,8 @@ img { max-width: 100%; }
 .ref { font-variant-numeric: lining-nums tabular-nums; letter-spacing: 0.02em; color: var(--texte-2); }
 .retour { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 2px; padding-right: 12px; font-size: var(--texte-s); }
 .retour::before { content: "← "; }
+/* Ouverte depuis la Comptabilité, une fiche y ramène : son propre retour s'efface. */
+.retour-compta ~ .retour { display: none; }
 section { margin-bottom: 36px; }
 
 /* Boutons */
