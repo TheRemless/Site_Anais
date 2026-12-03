@@ -220,17 +220,17 @@ console.log("2. salaires");
   const p = await appel(ctx, "banque_mouvement", detail({ montant: "12000" }));
   ok(p.contenu.masque === true && !SALARIE.test(p.texte), "salaire seulement proposé : masqué aussi (la raison nommait la personne)");
   const c = await appel(ctx, "banque_mouvements", liste({ texte: "Nok" }));
-  ok(c.contenu.total === 0 && !SALARIE.test(c.texte), "chercher le nom d'un salarié ne trouve rien (aucun oracle par le texte)");
+  ok(c.contenu.nombre_de_lignes === 0 && !SALARIE.test(c.texte), "chercher le nom d'un salarié ne trouve rien (aucun oracle par le texte)");
   const t = await appel(ctx, "banque_mouvements", liste({ texte: "salaire" }));
-  ok(t.contenu.total === 0, "chercher « salaire » non plus");
+  ok(t.contenu.nombre_de_lignes === 0, "chercher « salaire » non plus");
   const f = await appel(ctx, "banque_fiches_possibles", { mouvement: salaires[0].ref, sorte: "", montant: "", date: "", recherche: "" });
   ok(f.contenu.erreur === "ligne_masquee", "chercher des fiches pour une ligne de salaire : refusé");
   const net = await appel(ctx, "banque_nets_sortis", { tout: true, recherche: "" });
   ok(!SALARIE.test(net.texte), "nets sortis : aucun salaire");
   // Ce qui reste visible par choix de la décision de Jérémy du 01.12.2026 (migration 213) : le montant, pour que l'équation du mois reste juste.
-  ok(l.contenu.total === 7, `le nombre de lignes du mois reste celui de l'écran (${l.contenu.total}) : même chose que ce que montre l'écran Banque à cette personne`);
+  ok(l.contenu.nombre_de_lignes === 7, `le nombre de lignes du mois reste celui de l'écran (${l.contenu.nombre_de_lignes}) : même chose que ce que montre l'écran Banque à cette personne`);
   const complet = await appel(await contexte(avec), "banque_mouvements", liste({ texte: "Nok" }));
-  ok(complet.contenu.total === 1 && complet.contenu.lignes[0].qui === "Nok Exemple" && !/5551112223/.test(complet.texte), "avec salaires.voir : la ligne se lit, numéro masqué quand même");
+  ok(complet.contenu.nombre_de_lignes === 1 && complet.contenu.lignes[0].qui === "Nok Exemple" && !/5551112223/.test(complet.texte), "avec salaires.voir : la ligne se lit, numéro masqué quand même");
 }
 
 // ---- 3. Numéros masqués ------------------------------------------------------------------------------------------------------------------
@@ -262,7 +262,7 @@ console.log("4. cloisonnement");
   const parCompte = await appel(ctxA, "banque_mouvements", liste({ compte: "autre" }));
   ok(parCompte.contenu.erreur === "compte_inconnu" && !/222|333|autre agence|autre entreprise/i.test(JSON.stringify(parCompte.contenu.comptes || [])), "chercher le compte d'une autre entreprise ou agence : inconnu, jamais nommé");
   const lB = await appel(ctxB, "banque_mouvements", liste({ mois: "2026-11" }));
-  ok(lB.contenu.total === 1 && /AUTRE AGENCE/.test(lB.texte) && !/LANTA|SOMCHAI|SALAIRE|NOK/.test(lB.texte), "l'autre agence ne lit que ses lignes");
+  ok(lB.contenu.nombre_de_lignes === 1 && /AUTRE AGENCE/.test(lB.texte) && !/LANTA|SOMCHAI|SALAIRE|NOK/.test(lB.texte), "l'autre agence ne lit que ses lignes");
   for (const m of [M_200, M_SAL, M_NET]) { const r = await appel(ctxB, "banque_mouvement", detail({ mouvement: ref(m) })); ok(r.contenu.erreur === "mouvement_introuvable", `référence ${ref(m)} : introuvable pour l'agence B`); }
   const nB = await appel(ctxB, "banque_nets_sortis", { tout: true, recherche: "" });
   ok(!/Somchai|Minivan/.test(nB.texte), "nets sortis de l'agence A : rien pour l'agence B");

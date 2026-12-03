@@ -98,7 +98,8 @@ function creerSb(userId) {
           else if (q.lim) sql += ` limit ${q.lim}`;
           let r = await db.query(sql, p);
           let data = r.rows;
-          if (kind === "rpc" && r.fields.length === 1 && r.fields[0].name === cible) data = r.rows[0][cible];
+          // Une fonction qui rend un ensemble (setof) donne un tableau, vide compris, comme l'API de la base ; les autres, leur valeur.
+          if (kind === "rpc" && r.fields.length === 1 && r.fields[0].name === cible && cible !== "banque_parts_disparues") data = r.rows[0][cible];
           return { data, error: null };
         } catch (e) { return { data: null, error: { message: e.message, code: e.code } }; }
       }).then(res, rej),
