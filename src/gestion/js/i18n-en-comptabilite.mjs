@@ -1,6 +1,7 @@
 // Traductions anglaises de l'écran Comptabilité, à part pour ne pas toucher i18n-en.mjs que d'autres travaux modifient. Ajoutées à EN sans remplacer une clé
 // déjà là.
 export const EN_COMPTABILITE = {
+  "{compte} n'a pas de relevé avant ce mois : les virements des tout premiers jours ne sont pas vérifiés.": "{compte} has no statement before this month: transfers of the very first days are not checked.",
   "Cette part explique déjà une fiche : elle ne se redécoupe pas": "This part already explains a record: it cannot be split",
   "Cette fiche ou ce virement vient de changer : rien n'a été enregistré. Les questions se relisent.": "This record or transfer has just changed: nothing was saved. The questions are being reloaded.",
   "Un autre enregistrement touchait cette fiche au même moment. Rien n'a été enregistré : recommencez.": "Another save touched this record at the same moment. Nothing was saved: try again.",

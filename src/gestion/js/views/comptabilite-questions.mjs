@@ -26,7 +26,7 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
   const nomCompte = (b) => [(b.compte || {}).libelle || (b.compte || {}).banque, (b.compte || {}).devise].filter(Boolean).join(" ");
   const notes = [
     erreur ? h("p", { class: "compta-questions-erreur" }, tr("La recherche en banque n'a pas pu se faire : {message}", { message: erreur }), " ", h("button", { class: "lien", type: "button", onclick: () => naviguer(location.hash) }, tr("Réessayer"))) : null,
-    ...bloques.map((b) => h("p", null, b.compte && b.compte.illisible ? tr("{compte} n'a pas pu être lu : ses virements ne sont pas vérifiés.", { compte: nomCompte(b) }) : tr("Le relevé de {compte} manque ou s'arrête trop tôt pour {mois} : ses virements ne sont pas vérifiés.", { compte: nomCompte(b), mois: formatMois(b.periode) }))),
+    ...bloques.map((b) => h("p", null, b.debut ? tr("{compte} n'a pas de relevé avant ce mois : les virements des tout premiers jours ne sont pas vérifiés.", { compte: nomCompte(b) }) : b.compte && b.compte.illisible ? tr("{compte} n'a pas pu être lu : ses virements ne sont pas vérifiés.", { compte: nomCompte(b) }) : tr("Le relevé de {compte} manque ou s'arrête trop tôt pour {mois} : ses virements ne sont pas vérifiés.", { compte: nomCompte(b), mois: formatMois(b.periode) }))),
     plusTard.n ? h("p", null, pluriel(plusTard.n, N_("{n} montant de la fin du mois, à partir du {date}, sera vérifié avec le relevé suivant."), N_("{n} montants de la fin du mois, à partir du {date}, seront vérifiés avec le relevé suivant."), { date: formatDate(plusTard.depuis) })) : null,
   ].filter(Boolean);
   const dire = notes.length ? h("div", { class: "compta-questions-notes", role: "status" }, notes) : null;

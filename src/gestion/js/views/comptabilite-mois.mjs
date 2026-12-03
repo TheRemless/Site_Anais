@@ -24,7 +24,8 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   // Expliquer la banque fait tomber une bonne part des questions : tant qu'il en reste, elles viennent après et repliées.
   const aExpliquer = c.entreprises.reduce((s, e) => s + e.etapes.filter((x) => x.cle === "expliquer").reduce((t, x) => t + x.n, 0), 0);
   // Ce qui empêche de dire « tout est fait » : une question, une recherche en échec, un relevé qui manque pour vérifier.
-  const verifie = !nbQuestions && !questions.erreur && !questions.bloques.length;
+  const manque = questions.bloques.some((b) => !b.debut);
+  const verifie = !nbQuestions && !questions.erreur && !manque;
   const nom = moisLong(`${mois}-01`);
   const plusieurs = c.entreprises.length > 1;
 
@@ -80,7 +81,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
     return h(
       "section",
       { class: "compta-entreprise", "aria-labelledby": `compta-${e.id}` },
-      h("div", { class: "compta-marge" }, h("h2", { id: `compta-${e.id}` }, e.nom), h("p", null, e.reste ? pluriel(e.reste, N_("{n} étape à finir"), N_("{n} étapes à finir")) : ouvertes.length ? tr("Rien à faire avant la fin du mois") : siennes(e) ? pluriel(siennes(e), N_("{n} question"), N_("{n} questions")) : etapes.length ? (questions.erreur || questions.bloques.length ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci"))),
+      h("div", { class: "compta-marge" }, h("h2", { id: `compta-${e.id}` }, e.nom), h("p", null, e.reste ? pluriel(e.reste, N_("{n} étape à finir"), N_("{n} étapes à finir")) : ouvertes.length ? tr("Rien à faire avant la fin du mois") : siennes(e) ? pluriel(siennes(e), N_("{n} question"), N_("{n} questions")) : etapes.length ? (questions.erreur || manque ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci"))),
       h(
         "div",
         { class: "compta-etapes" },

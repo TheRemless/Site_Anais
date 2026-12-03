@@ -286,7 +286,7 @@ const argent = (centimes, devise) => ({ montant: rond(centimes), devise });
 export const constats = (x) => controler(x).constats;
 
 // `plusTard` : { n, depuis } pour les fiches du mois que les relevés ne couvrent pas encore (leurs questions viendront le mois suivant) ; `bloques` :
-// [{ compte_id, periode }], les relevés qui manquent pour vérifier ce mois-ci.
+// [{ compte_id, periode, debut }], les relevés qui manquent pour vérifier ce mois-ci. `debut` : le compte n'a aucun relevé aussi ancien, ce n'est pas un oubli.
 export function controler(x) {
   const { mois, ajd, entreprises = [], comptes = [] } = x;
   const toutes = fiches(x);
@@ -374,7 +374,7 @@ export function controler(x) {
   // Ce qui ne peut pas encore se vérifier se dit, au lieu de passer pour fait.
   const attendent = ouvertes.filter((f) => !faites.has(f.cle) && f.manque > 0 && moisDe(f.jour) === mois && moisDe(f.au) > mois);
   const bloques = new Map();
-  for (const f of ouvertes) if (ici(f) && f.manque > 0 && !couverte(f)) for (const c of f.comptes) if (!couvre(c, f.du, f.au)) for (const p of new Set([moisDe(f.du), mois])) if (!couvre(c, p === mois ? `${p}-01` : f.du, p === mois ? f.au : finDuMois(p))) bloques.set(`${c.id}|${p}`, { compte_id: c.id, periode: p });
+  for (const f of ouvertes) if (ici(f) && f.manque > 0 && !couverte(f)) for (const c of f.comptes) if (!couvre(c, f.du, f.au)) for (const p of new Set([moisDe(f.du), mois])) if (!couvre(c, p === mois ? `${p}-01` : f.du, p === mois ? f.au : finDuMois(p))) bloques.set(`${c.id}|${p}`, { compte_id: c.id, periode: p, ...(p < mois && !(c.imports || []).some((i) => i.periode <= p) ? { debut: true } : {}) });
   const trouve = (c) => (c.solutions[0] && c.solutions[0].principal ? 0 : 1);
   return {
     constats: sortie.sort((a, b) => trouve(a) - trouve(b) || TYPES.indexOf(a.type) - TYPES.indexOf(b.type) || c2(b.montant) - c2(a.montant) || a.id.localeCompare(b.id)),

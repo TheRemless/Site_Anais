@@ -111,6 +111,12 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     const titre = page.locator(".compta-questions h2");
     const nombre = () => titre.evaluate((n) => parseInt(n.textContent, 10));
     const total = await nombre();
+    // Des mouvements restent à expliquer : les questions viennent après les étapes, repliées, et l'écran dit pourquoi.
+    await expect(page.locator(".compta-questions")).toContainText("Expliquez d'abord");
+    await expect(questions.first()).toBeHidden();
+    expect(await page.evaluate(() => !!(document.querySelector(".compta-registre").compareDocumentPosition(document.querySelector(".compta-questions")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    await page.locator(".compta-questions-replie > summary").click();
+    await expect(page.locator(".compta-question .principal"), "une piste n'est pas une preuve : aucun bouton mis en avant").toHaveCount(0);
     const premiere = questions.first();
     // Cas 1 : 600 notés et facturés, 1 600 du même partenaire expliqués « remboursement à reverser au client ».
     await expect(premiere).toHaveAttribute("data-type", "facture_introuvable");
@@ -124,24 +130,26 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     }
     const avant = await gestion.donnees();
     const id = await page.locator(".compta-question[data-type=facture_introuvable]").getAttribute("data-constat");
-    await page.locator(".compta-question[data-type=facture_introuvable] .principal").click();
+    await page.locator(".compta-question[data-type=facture_introuvable]").getByRole("button", { name: /^Une partie du virement/ }).click();
     await expect(gestion.dialogue()).toContainText("THB 1'000, remboursement à reverser au client");
     expect(await touchees(gestion, avant), "rien ne s'écrit avant la confirmation").toEqual({});
     await gestion.dialogue().locator("button[type=submit]").click();
     await expect.poll(nombre).toBe(total - 1);
     await expect(page.locator(`[data-constat="${id}"]`)).toHaveCount(0);
+    // L'écran s'est refait : la question suivante a le clavier, le bloc est resté ouvert.
+    await expect.poll(() => page.evaluate(() => document.activeElement.className)).toContain("compta-question");
     const d = await gestion.donnees();
     const m = d.banque_mouvements.find((x) => Number(x.montant) === 1600);
     expect(d.banque_rapprochements.filter((p) => p.mouvement_id === m.id && p.statut === "valide").map((p) => [p.cible, p.montant]).sort()).toEqual([["autre", 1000], ["commission", 600]]);
     // Cas 2 : 400 attendus pour le service du 23, « pas encore » : la réponse se garde.
-    const second = page.locator('.compta-question[data-type="attendue"]', { hasText: "THB 400" });
+    const second = page.locator('.compta-question[data-type="attendue"]', { hasText: "Lagon au coucher du soleil" });
     await page.locator(".compta-questions-suite").locator("visible=true").click({ timeout: 1000 }).catch(() => {});
     while (viewport === TELEPHONE && !(await second.isVisible())) await page.getByRole("button", { name: "Question suivante" }).click();
-    for (const nom of ["Relancer le partenaire", "Reçu en espèces", "Pas encore"]) await expect(second.getByRole("button", { name: nom, exact: true })).toBeVisible();
+    for (const nom of ["Écrire au partenaire", "Pas encore", "Ne plus demander"]) await expect(second.getByRole("button", { name: nom, exact: true })).toBeVisible();
     await second.getByRole("button", { name: "Pas encore", exact: true }).click();
     await gestion.dialogue().locator("button[type=submit]").click();
     await expect.poll(nombre).toBe(total - 2);
-    expect((await gestion.donnees()).comptabilite_reponses.map((x) => x.reponse)).toEqual(["attendre"]);
+    expect((await gestion.donnees()).comptabilite_reponses.map((x) => x.reponse)).toEqual(["attendre", "attendre"]); // une réponse, deux services
     // La pastille du menu suit, sans lecture au démarrage.
     if (viewport === ORDINATEUR) await expect(page.locator('.menu-ecrans a[data-cle="comptabilite"] .badge')).toHaveText(String(total - 2));
     // Cas 3 : noté le 1er du mois suivant, le relevé s'arrête avant.

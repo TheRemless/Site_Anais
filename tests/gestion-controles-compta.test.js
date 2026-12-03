@@ -83,7 +83,8 @@ test("fin de mois : ce qui n'est pas encore couvert se dit, puis se demande le m
   assert.equal(voir("2026-12", ["2026-10", NOV, "2026-12"], "2027-01-05").constats.length, 4, "les quatre derniers jours remontent en décembre");
   assert.equal(voir(NOV, ["2026-10", NOV, "2026-12"], "2027-01-05").constats.length, 26, "novembre ne change pas après coup");
   assert.deepEqual(voir(NOV, ["2026-10"], "2026-12-03").bloques, [{ compte_id: "B", periode: NOV }], "le relevé du mois manque : il se nomme");
-  assert.deepEqual(voir(NOV, [NOV], "2026-12-03").bloques, [{ compte_id: "B", periode: "2026-10" }]);
+  assert.deepEqual(voir(NOV, [NOV], "2026-12-03").bloques, [{ compte_id: "B", periode: "2026-10", debut: true }], "le compte commence en novembre : ce n'est pas un oubli");
+  assert.deepEqual(voir(NOV, ["2026-09", NOV], "2026-12-03").bloques, [{ compte_id: "B", periode: "2026-10" }], "un trou, lui, se comble");
 });
 
 test("espèces : jamais cherchées en banque ; Wise : seulement si un compte Wise est suivi, et la phrase nomme Wise", () => {
