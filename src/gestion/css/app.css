@@ -2013,6 +2013,7 @@ a.rel-rangee:hover { background: var(--surface-2); }
 .rel-puce.manque { background: #fff4d6; color: #5a4300; }
 /* Un bouton par motif « sans facture » (relevés, « Revoir le calcul ») : cibles de 44 px. */
 .fid-actions { display: flex; flex-wrap: wrap; gap: var(--espace-2); margin-top: var(--espace-3); }
+.fid-question { flex: 1 0 100%; margin: 0; font-size: var(--texte-s); }
 .fid-actions > .principal, .fid-actions > .bouton { min-height: var(--cible); display: inline-flex; align-items: center; }
 .rel-donnees { display: grid; grid-template-columns: 1fr 1fr 1fr minmax(130px, 1.4fr); gap: 12px; margin: 0; }
 .rel-donnees dt { font-size: var(--texte-xs); color: var(--texte-2); }

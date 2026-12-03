@@ -791,6 +791,8 @@ test("Fiduciaire : aucune facture tant qu'une sortie en banque attend sa répons
   const une = (c, manque = ["sortie_banque_attend"]) => actionsManque({ reservation_id: "R1", manque, date_service: "2026-11-20" }, c).map((a) => [a.type, a.href || "", a.libelle]);
   assert.deepEqual(une(ctx), [["payer", "", "Répondre pour la sortie en banque"], ["lien", "#/banque?mois=2026-11", "Voir la sortie dans la Banque"]], "avec les droits : les boutons de réponse, et la Banque au mois de la sortie");
   assert.deepEqual(une({ ...ctx, nets: false, banque: false }), [["lien", "#/dossier/D1?apayer=1", "Voir la sortie en attente dans le dossier"]], "sans le droit sur les nets : le dossier, à la section « À payer aux partenaires »");
+  assert.deepEqual(une({ ...ctx, aNoter: 0, question: true, banque: false }).map((x) => x[0]), ["payer"], "question ouverte : les deux réponses ici, sans lien en double vers le dossier");
+  assert.match(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /fid-question[^\n]*texteSortieEnAttente\(ligne\)/, "et la question s'écrit au-dessus des réponses");
   assert.deepEqual(une({ ...ctx, aNoter: 0, banque: false }), [["lien", "#/dossier/D1?apayer=1", "Voir la sortie en attente dans le dossier"]], "net prévu inconnu : rien à répondre ici, le dossier");
   assert.deepEqual(une({ ...ctx, dossierId: null, nets: false, banque: false }), [], "service non chargé : pas de lien inventé");
   assert.equal(une(ctx, ["prestataire_non_paye", "sortie_banque_attend"]).filter((a) => a[0] === "payer").length, 1, "avec « pas encore payé » : un seul geste de paiement");

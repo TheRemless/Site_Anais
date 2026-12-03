@@ -33,7 +33,8 @@ export function avecMotifSortie(l, attend) {
 // Les actions d'une ligne. `l` : { reservation_id, manque: [codes], date_service, signal (relevés : « sans_facture », « ecart ») }.
 // `ctx` : { dossierId (du service, ou null s'il n'est pas chargé), nets (droit « prix nets »), ecrit (droit d'écrire les dossiers),
 //   reste (ce qui reste à payer au prestataire, null si inconnu), banque (l'écran Banque est visible), sortiBanque (montant déjà sorti
-//   en banque pour ce net), sortiLe (date de cette sortie), aNoter (sortie en attente à laquelle on peut répondre ici) }.
+//   en banque pour ce net), sortiLe (date de cette sortie), aNoter (sortie en attente à laquelle on peut répondre ici),
+//   question (ce qui est noté à la main en fait-il partie ? les deux réponses se donnent ici aussi) }.
 // Renvoie [{ code, type, libelle, href?, secondaire? }], sans doublon : deux motifs qui mènent au même écran font un seul bouton.
 export function actionsManque(l, ctx = {}) {
   const sortie = [];
@@ -56,7 +57,7 @@ export function actionsManque(l, ctx = {}) {
     if (code === "sortie_banque_attend") {
       // La réponse se donne ici quand la personne a les droits et que le net prévu est connu ; sinon dans le dossier, qui dit quoi faire
       // (net prévu à saisir ou à corriger).
-      if (ctx.nets && ctx.ecrit && ctx.aNoter > 0) ajouter({ code, type: "payer", libelle: regle.libelle });
+      if (ctx.nets && ctx.ecrit && (ctx.aNoter > 0 || ctx.question)) ajouter({ code, type: "payer", libelle: regle.libelle });
       else if (dossier) ajouter({ code, type: "lien", href: `${dossier}?apayer=1`, libelle: N_("Voir la sortie en attente dans le dossier") });
       if (ctx.banque) {
         const m = mois(ctx.sortiLe) || mois(l.date_service);

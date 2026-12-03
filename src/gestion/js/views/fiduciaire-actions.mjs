@@ -5,7 +5,7 @@ import { etat, peut, moduleActif } from "../etat.mjs";
 import { h } from "../ui.mjs";
 import { ligneAPayer } from "../paiements-partenaire-calc.mjs";
 import { actionsManque, avecMotifSortie } from "../fiduciaire-actions-calc.mjs";
-import { boutonPayer, voitAPayer, peutPayer, netAvecSortie, chargerSortisBanque } from "./paiement-partenaire.mjs";
+import { boutonPayer, voitAPayer, peutPayer, netAvecSortie, chargerSortisBanque, texteSortieEnAttente } from "./paiement-partenaire.mjs";
 import { tr } from "../i18n.mjs";
 
 // Une ligne de relevé, complétée du motif « une sortie en banque attend » quand l'écran en voit une sur le net de ce service.
@@ -25,14 +25,16 @@ export function boutonsManque(l, { apres = () => {} } = {}) {
     const ligne = r && nets ? ligneAPayer(r, netAvecSortie(r)) : null;
     const actions = actionsManque(
       { reservation_id: l.reservation_id, manque: l.manque || [], signal: l.signal || null, date_service: l.date_service || (r && r.date_service) || "" },
-      { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? Math.max(ligne.reste, ligne.aNoter) : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null, aNoter: ligne ? ligne.aNoter : 0 }
+      { dossierId: r ? r.dossier_id : null, nets, ecrit: peutPayer(), reste: ligne ? Math.max(ligne.reste, ligne.aNoter) : null, banque: peut("banque.voir") && moduleActif("banque"), sortiBanque: ligne ? ligne.sortiBanque : 0, sortiLe: ligne ? ligne.sortiLe : null, aNoter: ligne ? ligne.aNoter : 0, question: !!(ligne && ligne.question) }
     );
     // Sortie en banque qui dépasserait le net prévu : aucun geste de paiement possible ici, le net prévu se corrige dans le dossier.
     // Ligne d'avant un paiement que la Banque vient de noter : rien à corriger, le dossier la relit.
     // Ce repli ne double pas le lien « Corriger le net prévu » que le motif « payé en partie » apporte déjà.
     const corriger = r ? `#/dossier/${r.dossier_id}?services=1` : null;
     const repli = () => (ligne && ligne.perime ? h("a", { class: "bouton secondaire petit", href: `#/dossier/${r.dossier_id}?apayer=1` }, tr("Voir le service dans le dossier")) : corriger && !actions.some((x) => x.href === corriger) ? h("a", { class: "bouton secondaire petit", href: corriger }, tr("Corriger le net prévu")) : null);
-    return actions.map((a) => (a.type === "payer" ? boutonPayer(ligne, { apres, libelle: tr(a.libelle) }) || repli() : h("a", { class: "bouton secondaire petit", href: a.href }, tr(a.libelle)))).flat().filter(Boolean);
+    // Les réponses « Oui » et « Non » ne se lisent pas sans leur question.
+    const question = ligne && ligne.question ? h("p", { class: "fid-question" }, texteSortieEnAttente(ligne)) : null;
+    return actions.map((a) => (a.type === "payer" ? [question, boutonPayer(ligne, { apres, libelle: tr(a.libelle) }) || repli()] : h("a", { class: "bouton secondaire petit", href: a.href }, tr(a.libelle)))).flat(2).filter(Boolean);
   };
   const boite = h("div", { class: "fid-actions" });
   const remplir = () => {
