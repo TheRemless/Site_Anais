@@ -3,18 +3,19 @@
 // La base réelle (règles RLS, réservation des discussions) : docs/gestion/verif-agent-discussions-reservees.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import * as C from "../src/gestion/js/agent-compta-lecture.mjs";
 import * as F from "../supabase/functions/agent/compta-lecture.js";
 import { executer, memoDepuis, outilsDuContexte, controlerReponse } from "../supabase/functions/agent/outils.js";
 import { consignes } from "../supabase/functions/agent/prompt.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque, NOMS_OUTILS_ARGENT, NOMS_OUTILS_BANQUE } from "../supabase/functions/agent/banque-lecture.js";
-import { morceauxLiens, lireLienEcran } from "../src/gestion/js/agent-liens.mjs";
+import { morceauxLiens, lireLienEcran, adresseEcran, ECRAN_COMPTABILITE } from "../src/gestion/js/agent-liens.mjs";
 import { estOutilArgent, suggestionsArgent } from "../src/gestion/js/agent-argent-ecran.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 import { aRecevoirParPartenaire, sommeRestes } from "../src/gestion/js/encaisser-calc.mjs";
 import { regrouper, SORTIE } from "../scripts/regrouper-compta.mjs";
 import { calculerLigne } from "../src/gestion/js/releves-calc.mjs";
+import { formatMontant } from "../src/gestion/js/calc.mjs";
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), "utf8");
 let n = 0;
@@ -315,6 +316,50 @@ test("net payé en partie : la fiduciaire dit exactement ce que dit le calcul de
   assert.equal(b.a_faire.find((y) => y.quoi.startsWith("Nets pas encore payés")).net_reste, 600);
 });
 
+// ---- Les règles de la fiduciaire du 03.12 (migration 222) -----------------------------------------------------------------------------------
+const ligneReleve = (p, x, o = {}) => ({ cle: p.id, partenaire: "Bateaux Exemple", reservation_id: x.r.id, origine: "service", dossier: x.d.ref, libelle: "Sortie bateau", date_service: "2026-11-10", annule: false, sur_place: false, vente: 3000, remise: 0, net_prevu: null, net_paye: null, paye_le: null, commission_prevue: null, commission_recue: null, commission_recue_le: null, client_regle: true, client_date: "2026-11-09", factures: [], ...o });
+
+test("payé en partie : non facturable, avec le motif et le reste comme à l'écran", async () => {
+  const w = monde();
+  const p = w.partenaire(SECRET, "Bateaux Exemple");
+  const x = w.service(SECRET, p, {}, { net_prevu: 1000, net_paye: 400, paye_le: "2026-11-12" });
+  w.m.releves[`${SECRET} 2026-11`] = [ligneReleve(p, x, { net_prevu: 1000, net_paye: 400, paye_le: "2026-11-12" })];
+  const f = (await outil(w, "compta_fiduciaire", { mois: "2026-11" })).resultat.entreprises[0];
+  assert.deepEqual(f.pas_encore_facturable.lignes[0].pourquoi, [`Le prestataire n'est noté payé qu'en partie, il manque ${formatMontant(600, "THB")}`]);
+  assert.deepEqual(f.pas_encore_facturable.par_raison, [{ raison: "Le prestataire n'est noté payé qu'en partie", services: 1 }]);
+});
+
+test("net prévu à 0 : le motif dit de saisir le net réel, jamais de le payer", async () => {
+  const w = monde();
+  const p = w.partenaire(SECRET, "Bateaux Exemple");
+  const x = w.service(SECRET, p, {}, { net_prevu: 0 });
+  w.m.releves[`${SECRET} 2026-11`] = [ligneReleve(p, x, { net_prevu: 0 })];
+  const f = (await outil(w, "compta_fiduciaire", { mois: "2026-11" })).resultat.entreprises[0];
+  assert.deepEqual(f.pas_encore_facturable.lignes[0].pourquoi, ["Le net prévu est à 0 : saisissez le net réel dans la fiche du service"]);
+});
+
+test("commission en plusieurs versements : la facture est datée du plus tardif, même si le solde porte une date plus ancienne", async () => {
+  const w = monde({ droits: { [SECRET]: TOUT.filter((d) => d !== "fiduciaire.gerer") } });
+  const p = w.partenaire(SECRET, "Bateaux Exemple");
+  const x = w.service(SECRET, p, { paye_sur_place: true }, { commission_prevue: 800, commission_recue: 800, commission_recue_le: "2026-11-05", commission_partielle_le: "2026-11-20" });
+  const s = (await outil(w, "compta_detail", { recherche: x.d.ref })).resultat.services[0];
+  assert.deepEqual([s.commission_recue_le, s.commission_versement_partiel_le, s.commission_datee_du], ["2026-11-05", "2026-11-20", "2026-11-20"]);
+  assert.equal(s.calcul_de_la_facture.date_de_la_facture, "2026-11-20");
+});
+
+test("facture à revoir parce que le client doit encore une partie : encaisser, pas d'avoir", async () => {
+  const w = monde();
+  const p = w.partenaire(SECRET, "Bateaux Exemple");
+  const x = w.service(SECRET, p, {}, { net_prevu: 1000, net_paye: 1000, paye_le: "2026-11-12" });
+  w.m.aPreparer = [{ reservation_id: x.r.id, entite_id: SECRET, libelle: "Margin on Sortie bateau", destinataire_nom: "Bateaux Exemple", devise: "THB", type: null, a_revoir: true, deja_facture: 2000, manque: ["client_non_solde"], date_service: "2026-11-10" }];
+  const f = (await outil(w, "compta_fiduciaire", { mois: "2026-11" })).resultat.entreprises[0];
+  assert.deepEqual(f.a_emettre.avoirs, []);
+  assert.match(f.a_revoir.lignes[0].que_faire, /pas d'avoir pour l'instant.*Encaisser le reste/);
+  assert.deepEqual(f.a_revoir.lignes[0].pourquoi, ["Le client n'a pas encore tout payé"]);
+  const b = (await outil(w, "compta_a_boucler", { mois: "2026-11" })).resultat;
+  assert.match(b.a_faire.find((y) => y.quoi === "Services déjà facturés à revoir").cas[0], /pas d'avoir pour l'instant/);
+});
+
 // ---- Noté mais introuvable en banque : le cas du 22.11 (noms fictifs) -----------------------------------------------------------------------
 function casDuQuad() {
   const w = monde();
@@ -465,6 +510,30 @@ test("liens : liste blanche d'adresses internes, jamais un lien externe ni une a
   for (const t of mauvais) assert.ok(!morceauxLiens(t).some((m) => m.lien), t);
   assert.ok(!morceauxLiens(`#/du?entite=${E}`, () => false).some((m) => m.lien), "entreprise que la personne n'a pas : du texte");
   assert.equal(morceauxLiens("rien").map((m) => m.texte).join(""), "rien");
+});
+
+test("liens : la même destination dans la Comptabilité quand elle est là, les anciennes adresses sinon", async () => {
+  const cas = [
+    [`#/banque?compte=${D}&mois=2026-11&vue=mouvements&entite=${E}`, `#/comptabilite/2026-11/banque?e=${E}&compte=${D}&vue=mouvements`, "banque", "2026-11", null],
+    [`#/fiduciaire?entite=${E}`, `#/comptabilite/fiduciaire?e=${E}&tout=1`, "fiduciaire", null, null],
+    [`#/fiduciaire/releves/2026-11?entite=${E}`, `#/comptabilite/2026-11/releves?e=${E}`, "releves", "2026-11", null],
+    [`#/fiduciaire/releves/2026-11/${D}?entite=${E}`, `#/comptabilite/2026-11/releves/${D}?e=${E}`, "releves", "2026-11", D],
+    [`#/encaisser?entite=${E}`, `#/comptabilite/encaisser?e=${E}&tout=1`, "encaisser", null, null],
+    [`#/du?entite=${E}`, `#/comptabilite/du?e=${E}&tout=1`, "du", null, null],
+  ];
+  for (const [ancienne, nouvelle] of cas) {
+    assert.equal(adresseEcran(ancienne, true), nouvelle);
+    assert.equal(adresseEcran(ancienne, false), ancienne);
+  }
+  assert.equal(adresseEcran(`#/dossier/${D}?entite=${E}`, true), `#/dossier/${D}?entite=${E}`);
+  const calc = new URL("../src/gestion/js/comptabilite-calc.mjs", import.meta.url);
+  assert.equal(ECRAN_COMPTABILITE, existsSync(calc), "l'écran Comptabilité est là : mettre ECRAN_COMPTABILITE à vrai (agent-liens.mjs)");
+  if (!existsSync(calc)) return;
+  const { lireAdresse } = await import(calc.href);
+  for (const [, nouvelle, onglet, mois, detail] of cas) {
+    const a = lireAdresse(nouvelle);
+    assert.deepEqual([a.ancienne, a.onglet, a.mois, a.detail, a.entite], [false, onglet, mois, detail, E]);
+  }
 });
 
 test("suggestions : le vrai mois, seulement pour qui a les droits", () => {

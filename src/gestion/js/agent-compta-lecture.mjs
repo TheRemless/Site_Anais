@@ -20,8 +20,8 @@ import { resume, formatMontant } from "./calc.mjs";
 import { tr, N_ } from "./i18n.mjs";
 import { aRecevoirParPartenaire, sommeRestes, derniereCorrection } from "./encaisser-calc.mjs";
 import { duParPartenaire } from "./operations-calc.mjs";
-import { detailDu, netAvecBanque, sortisParNet } from "./paiements-partenaire-calc.mjs";
-import { cibleAgence, aEmettre, reglagesFid } from "./fiduciaire-calc.mjs";
+import { detailDu, netAvecBanque, sortisParNet, resteNet } from "./paiements-partenaire-calc.mjs";
+import { cibleAgence, aEmettre, reglagesFid, dateCommission } from "./fiduciaire-calc.mjs";
 import { relevesDuMois, relevesAllumes } from "./releves-calc.mjs";
 import { syntheseMois, adresseBanque, TYPES_PART } from "./banque-calc.mjs";
 import { paiementsCandidats } from "./banque-fiches.mjs";
@@ -29,7 +29,7 @@ import { valeur, variation, periodeComparee, debutMois, finDeMois } from "./stat
 import { moduleAllume, fonctionnementDe } from "./modules.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
-import { MANQUE } from "./fiduciaire-textes.mjs";
+import { texteManque, netAZero } from "./fiduciaire-textes.mjs";
 import { propre, refMouvement, NOMS_OUTILS_COMPTA } from "./agent-banque-lecture.mjs";
 // Le moteur des questions de la comptabilité (écran Comptabilité, PR 475) : « noté mais introuvable en banque ». Une seule règle pour les deux.
 import { constats } from "./controles-compta-calc.mjs";
@@ -193,14 +193,16 @@ function donneesDe(ctx, e, acces) {
       const [reservations, dossiers, partenaires] = await Promise.all([ctx.compta.reservations(e.id), ctx.compta.dossiers(e.id), acces.partenaires ? ctx.compta.partenaires(e.id) : []]);
       return { reservations, dossiers, parDossier: parCle(dossiers), ecartees: new Set(dossiers.filter((d) => d.annule).map((d) => d.id)), partenaires: parCle(partenaires) };
     });
+  // La ligne privée telle que notée, sans la banque : la fiduciaire ne compte que ce qui est noté (comme son écran).
+  const netsNotes = () => une("netsNotes", async () => (acces.netsVus ? parCle(await ctx.compta.nets(e.id), "reservation_id") : new Map()));
   return {
     base,
+    netsNotes,
     // La ligne privée d'un service, complétée de ce que la banque a sorti pour elle, comme l'écran du dû.
     nets: () =>
       une("nets", async () => {
         if (!acces.netsVus) return () => null;
-        const [lignes, sortis] = await Promise.all([ctx.compta.nets(e.id), ctx.compta.sortisBanque(e.id)]);
-        const par = parCle(lignes, "reservation_id");
+        const [par, sortis] = await Promise.all([netsNotes(), ctx.compta.sortisBanque(e.id)]);
         const carte = sortisParNet(sortis);
         return (r) => netAvecBanque(par.get(r.id) || null, carte);
       }),
@@ -603,7 +605,19 @@ export async function questionsLiees(lignes, ctx) {
 }
 
 // ---- La fiduciaire -------------------------------------------------------------------------------------------------------------------------
-const manqueTexte = (codes) => (codes || []).map((c) => MANQUE[c] || c);
+// Les motifs avec les mots des écrans (fiduciaire-textes) : le reste d'un net payé en partie et le net prévu à 0. `net` : la ligne qui
+// porte net_prevu et net_paye ; null si la personne ne voit pas les nets (le motif reste sans montant).
+const manqueTexte = (codes, net = null, devise = "", reste = null) => {
+  const r = reste ?? (net ? resteNet(net.net_prevu, net.net_paye) : 0);
+  return (codes || []).map((c) => texteManque(c, r > 0 ? formatMontant(r, devise) : null, netAZero(net)));
+};
+// Un service déjà facturé que le calcul remet en cause : ce qu'il faut faire, avec les trois cas de l'écran Fiduciaire.
+const queFaireARevoir = (codes) => {
+  const m = codes || [];
+  if (m.length === 1 && m[0] === "client_non_solde") return "Déjà facturé et le client n'a pas tout payé dans ce dossier : pas d'avoir pour l'instant. Encaisser le reste, l'écran dira ensuite s'il faut un complément ou un avoir.";
+  if (m.some((x) => x === "prestataire_partiel" || x === "prestataire_non_paye")) return "Déjà facturé mais le prestataire n'est pas noté payé en entier : noter le paiement ou corriger le net prévu dans le dossier. L'écran dira ensuite s'il faut un complément ou un avoir.";
+  return "Déjà facturé mais le calcul ne dit plus ce qui revient à l'agence : corriger la réservation ou ses montants, un avoir se proposera ensuite.";
+};
 const ETATS_RELEVE = { a_preparer: "à préparer", prepare: "préparé, pas envoyé", perime: "préparé mais les données ont changé : à préparer de nouveau", envoye: "envoyé", modifie: "modifié depuis l'envoi", sans_partenaire: "services sans prestataire" };
 
 // Ce que la fiduciaire attend d'une entreprise pour un mois. `rows` : fiduciaire_a_preparer, déjà lue pour toutes les entreprises.
@@ -612,13 +626,15 @@ async function fiduciaireDe(ctx, e, a, d, mois, rows) {
   const siennes = rows.filter((r) => r.entite_id === e.id);
   const emettre = siennes.filter((r) => r.type);
   const revoir = siennes.filter((r) => r.a_revoir && !r.type);
+  const notes = await d.netsNotes();
   const ligne = (r) => ({
     service: propre(r.libelle, 160),
     ...(r.type ? { a_emettre: r.type === "avoir" ? "avoir" : "facture", montant: Number(r.montant), devise: String(r.devise || dev).toUpperCase() } : { montant_deja_facture: Number(r.deja_facture), devise: String(r.devise || dev).toUpperCase() }),
     a: propre(r.destinataire_nom, 60),
     ...(r.date_service ? { date_service: r.date_service } : {}),
     ...(r.date_cible ? { recu_le: r.date_cible } : {}),
-    ...((r.manque || []).length ? { pourquoi: manqueTexte(r.manque) } : {}),
+    ...((r.manque || []).length ? { pourquoi: manqueTexte(r.manque, notes.get(r.reservation_id) || null, String(r.devise || dev).toUpperCase()) } : {}),
+    ...(r.a_revoir && !r.type ? { que_faire: queFaireARevoir(r.manque) } : {}),
   });
   const sommeType = (type) => [...groupes(emettre.filter((r) => r.type === type), (r) => String(r.devise || dev).toUpperCase())].map(([devise, l]) => ({ devise, nombre: l.length, montant: total(l, (r) => r.montant) }));
   const bloc = {
@@ -664,8 +680,9 @@ async function fiduciaireDe(ctx, e, a, d, mois, rows) {
         ),
       };
       // Ce qui empêche de facturer, service par service : le « manque » du calcul de la facture, sur les lignes des relevés du mois.
-      const bloques = releves.flatMap((r) => r.lignes.filter((l) => l.origine === "service" && l.manque && l.manque.length && !l.annule).map((l) => ({ service: propre(l.libelle, 100), dossier: l.dossier, partenaire: propre(r.nom, 60), ...(l.date_service ? { date_service: l.date_service } : {}), pourquoi: manqueTexte(l.manque) })));
-      const parRaison = [...groupes(bloques.flatMap((x) => x.pourquoi), (x) => x)].map(([raison, l]) => ({ raison, services: l.length }));
+      const bloques = releves.flatMap((r) => r.lignes.filter((l) => l.origine === "service" && l.manque && l.manque.length && !l.annule).map((l) => ({ service: propre(l.libelle, 100), dossier: l.dossier, partenaire: propre(r.nom, 60), ...(l.date_service ? { date_service: l.date_service } : {}), pourquoi: manqueTexte(l.manque, l, dev, l.reste_net) })));
+      // Le compte par motif ignore le montant propre à chaque service.
+      const parRaison = [...groupes(releves.flatMap((r) => r.lignes.filter((l) => l.origine === "service" && !l.annule).flatMap((l) => l.manque || [])), (x) => x)].map(([code, l]) => ({ raison: texteManque(code), services: l.length }));
       bloc.pas_encore_facturable = { regle: "services du mois (date du service) dont le calcul de la facture manque de quelque chose", par_raison: parRaison, ...couper(bloques, LIGNES_MAX) };
     }
   }
@@ -744,7 +761,7 @@ async function aBoucler(entree, ctx) {
       const emettre = siennes.filter((r) => r.type);
       const revoir = siennes.filter((r) => r.a_revoir && !r.type);
       if (emettre.length) point(e, "Factures ou avoirs à émettre pour la fiduciaire (services jusqu'à la fin du mois)", "Les créer dans l'écran Fiduciaire", lienEcran("#/fiduciaire", e.id), { nombre: emettre.length, montants: [...groupes(emettre, (r) => `${r.type}|${String(r.devise || d.devise).toUpperCase()}`)].map(([k, l]) => ({ type: k.split("|")[0], devise: k.split("|")[1], montant: total(l, (r) => r.montant) })) });
-      if (revoir.length) point(e, "Services déjà facturés à revoir", "Ouvrir l'écran Fiduciaire", lienEcran("#/fiduciaire", e.id), { nombre: revoir.length });
+      if (revoir.length) point(e, "Services déjà facturés à revoir", "Ouvrir l'écran Fiduciaire", lienEcran("#/fiduciaire", e.id), { nombre: revoir.length, cas: [...new Set(revoir.map((r) => queFaireARevoir(r.manque)))] });
       const factures = (await ctx.compta.factures(e.id)) || [];
       const pasEnvoyees = factures.filter((f) => !f.envoyee_le && moisDe(f.date_facture) <= mois);
       if (pasEnvoyees.length) point(e, "Factures pas encore envoyées à la fiduciaire", "Les envoyer puis les marquer envoyées", lienEcran("#/fiduciaire", e.id), { nombre: pasEnvoyees.length });
@@ -834,7 +851,7 @@ async function detail(entree, ctx) {
       lien: lienEcran(`#/dossier/${r.dossier_id}`, e.id),
     };
     if (a.netsVus && n) {
-      Object.assign(s, r.paye_sur_place ? { commission_prevue: nombre(n.commission_prevue), commission_recue: nombre(n.commission_recue), commission_recue_le: n.commission_recue_le || null, ...(n.commission_partielle_le ? { commission_versement_partiel_le: n.commission_partielle_le } : {}) } : { net_prevu: nombre(n.net_prevu), net_paye: nombre(n.net_paye), net_paye_le: n.paye_le || null });
+      Object.assign(s, r.paye_sur_place ? { commission_prevue: nombre(n.commission_prevue), commission_recue: nombre(n.commission_recue), commission_recue_le: n.commission_recue_le || null, ...(n.commission_partielle_le ? { commission_versement_partiel_le: n.commission_partielle_le } : {}), ...(dateCommission(n) ? { commission_datee_du: dateCommission(n), regle_de_la_date: "la facture prend la plus tardive du solde et du dernier versement partiel" } : {}) } : { net_prevu: nombre(n.net_prevu), net_paye: nombre(n.net_paye), net_paye_le: n.paye_le || null });
       const c = derniereCorrection(n);
       if (c) s.commission_correction = { le: c.le, commission_avant: c.avant, commission_apres: c.apres, motif: c.motif, ...(c.note ? { note: propre(c.note, 160) } : {}), ...(c.modifieeDepuis ? { commission_modifiee_depuis: c.actuelle } : {}) };
       if (Array.isArray(n.paye_versements) && n.paye_versements.length > 1) s.net_versements = n.paye_versements.slice(0, 10).map((v) => ({ date: v.date || null, net_montant: nombre(v.montant) }));
@@ -850,14 +867,14 @@ async function detail(entree, ctx) {
           ...(nombre(c.remise) ? { remise_au_client: nombre(c.remise) } : {}),
           ...(c.date ? { date_de_la_facture: c.date } : {}),
           ...(c.ecart ? { commission_ecart_avec_le_prevu: nombre(c.ecart) } : {}),
-          ...((c.manque || []).length ? { ce_qui_manque: manqueTexte(c.manque) } : {}),
-          ...(c.a_revoir ? { a_revoir: true } : {}),
+          ...((c.manque || []).length ? { ce_qui_manque: manqueTexte(c.manque, c, d.devise) } : {}),
+          ...(c.a_revoir ? { a_revoir: true, que_faire: queFaireARevoir(c.manque) } : {}),
         };
       }
     } else if (a.preparer && a.netsVus && r.paye_sur_place) {
       const deja = total(factures, (f) => f.montant);
       const cible = cibleAgence({ statut: r.statut, paye_sur_place: true, montant_vente: r.montant_vente, dossier_annule: !!dos.annule }, n, null, deja);
-      s.calcul_de_la_facture = { montant_qui_revient_a_l_agence: cible.cible, deja_facture: deja, a_emettre: aEmettre(cible, deja).montant, ...(cible.manque.length ? { ce_qui_manque: manqueTexte(cible.manque) } : {}) };
+      s.calcul_de_la_facture = { montant_qui_revient_a_l_agence: cible.cible, deja_facture: deja, a_emettre: aEmettre(cible, deja).montant, ...(cible.date ? { date_de_la_facture: cible.date } : {}), ...(cible.manque.length ? { ce_qui_manque: manqueTexte(cible.manque) } : {}) };
     }
     if (factures.length) s.factures_pour_la_fiduciaire = factures.slice(0, 10).map((f) => ({ numero: f.numero, type: f.type, montant: Number(f.montant), devise: String(f.devise || d.devise).toUpperCase(), date: f.date_facture, envoyee_le: f.envoyee_le ? String(f.envoyee_le).slice(0, 10) : null }));
     if (a.journal) {

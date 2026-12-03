@@ -7,7 +7,7 @@
 import { etat, reglages, peut, naviguer, exemple, nomPartenaire, modeTaxi, estAdmin, enregistrerReglages, modifier, entitesAccessibles, changerEntite, confirmationPermise, permissionsDe, reglagesDe, voitToutDans } from "../etat.mjs";
 import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "../ui.mjs";
 import { tr, N_, pluriel, langueActive, moisLong } from "../i18n.mjs";
-import { morceauxLiens } from "../agent-liens.mjs";
+import { morceauxLiens, adresseEcran } from "../agent-liens.mjs";
 import { estOutilArgent, suggestionsArgent } from "../agent-argent-ecran.mjs";
 import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier } from "../agent-calc.mjs";
 import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
@@ -1289,7 +1289,7 @@ export async function vueAgent(idOuvert = "") {
     const e = entitesAccessibles().find((x) => x.id === m.entite);
     return e && entitesAccessibles().length > 1 ? `${nom} · ${e.nom}` : nom;
   };
-  const avecLiens = (t) => morceauxLiens(t, (id) => entitesAccessibles().some((e) => e.id === id)).flatMap((m) => (m.lien ? [h("a", { class: "agent-citation agent-lien-ecran", href: m.lien }, libelleEcran(m))] : avecGras(m.texte)));
+  const avecLiens = (t) => morceauxLiens(t, (id) => entitesAccessibles().some((e) => e.id === id)).flatMap((m) => (m.lien ? [h("a", { class: "agent-citation agent-lien-ecran", href: adresseEcran(m.lien) }, libelleEcran(m))] : avecGras(m.texte)));
   const avecCitations = (l) => morceauxCitations(l).flatMap((m) => (m.lien ? [h("a", { class: "agent-citation", href: m.lien }, libelleCitation(m))] : avecLiens(m.texte)));
   const paragraphes = (t) => String(t).split(/\n{2,}/).map((p) => h("p", null, ...p.split("\n").flatMap((l, i) => (i ? [h("br"), ...avecCitations(l)] : avecCitations(l)))));
   function bulleWhatsApp(echange, { nom = nomWaLiee() || (conv ? titreDe(conv) : "") } = {}) {

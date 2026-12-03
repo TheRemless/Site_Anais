@@ -17,6 +17,22 @@ const UNE = FORMES.map((f) => f.re.replace(/\((?!\?)/g, "(?:")).join("|");
 // habillages que le modèle ajoute parfois (« [mot](adresse) », « `adresse` ») sont retirés avec elle : le mot affiché est celui d'ici.
 const LIEN = new RegExp(`(?:\\[[^\\]\\n]{0,80}\\]\\((${UNE})\\)|\`(${UNE})\`|(?<![\\w/.:=&?#%@)-])(${UNE})(?![0-9a-z&=/_%#-]|\\?\\w))`, "gi");
 
+// L'écran Comptabilité commun (PR 472) devient l'endroit où mener. Les outils et les messages gardent les adresses ci-dessus, qui continuent
+// de marcher : seul le clic change de destination. À METTRE À VRAI quand « comptabilite-calc.mjs » arrive (un essai rougit sinon).
+export const ECRAN_COMPTABILITE = false;
+
+// La même destination dans la Comptabilité : #/comptabilite/AAAA-MM/<onglet>?e=<entreprise>. Les listes « à ce jour » gardent tous les mois,
+// comme leurs anciennes adresses (tout=1). Un dossier n'est pas dans la Comptabilité : son adresse ne change pas.
+export function adresseEcran(adresse, comptabilite = ECRAN_COMPTABILITE) {
+  const lu = comptabilite ? lireLienEcran(adresse) : null;
+  if (!lu || lu.ecran === "dossier") return adresse;
+  const q = new URLSearchParams(String(adresse).split("?")[1] || "");
+  const releve = /^#\/fiduciaire\/releves\/[^/?]+\/([^/?]+)/i.exec(adresse);
+  const extra = lu.ecran === "banque" ? { compte: q.get("compte"), vue: q.get("vue") } : ["fiduciaire", "encaisser", "du"].includes(lu.ecran) ? { tout: "1" } : {};
+  const chemin = ["#/comptabilite", lu.mois, lu.ecran, releve && releve[1]].filter(Boolean).join("/");
+  return `${chemin}?${new URLSearchParams({ e: lu.entite, ...extra })}`;
+}
+
 export function lireLienEcran(adresse) {
   for (const f of FORMES) {
     const m = new RegExp(`^${f.re}$`, "i").exec(adresse);
