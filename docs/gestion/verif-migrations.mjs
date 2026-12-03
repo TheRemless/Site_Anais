@@ -72,6 +72,12 @@ export function lot(liste, premiere, derniere) {
   return liste.slice(i, j + 1);
 }
 
+// La 245 réécrit les politiques de lecture de presque toutes les tables. Un contrôle qui rejoue ou défait une migration plus ancienne qu'elle
+// sur la base finale la défait d'abord (SANS_LISTES), puis la repose (AVEC_LISTES) : sinon l'ancienne politique reviendrait par-dessus la
+// nouvelle, et la garde de la 245 refuserait. Quand c'est possible, rejouer à sa place avec avecRejeu plutôt.
+export const SANS_LISTES = Object.freeze(["retour-246-chemins-chauds.sql", "retour-245-droits-une-fois.sql"]);
+export const AVEC_LISTES = Object.freeze(["migration-245-droits-une-fois.sql", "migration-246-chemins-chauds.sql"]);
+
 // Les retours à jouer avant celui de « nom » : ceux des migrations suivantes, du plus grand numéro au plus petit (règle des retours,
 // exploitation.md). Tirés du dépôt : une liste écrite à la main se trompe d'ordre à la migration d'après (verif-salaires, 02.12.2026 :
 // la 216 ajoutée en fin de liste, son retour joué après celui de la 213 dont il dépend).

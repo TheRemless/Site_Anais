@@ -718,6 +718,36 @@
    "temoin": "agit",
    "avant": "update dossiers_resume set total = 100, recu = 100, sur_place = 0 where dossier_id = '{A.dossiers}'; update reservations_nets set commission_recue = null, commission_recue_le = null, net_prevu = 10, net_paye = 10, paye_le = '2026-11-20' where reservation_id = '{A.reservations}'; update reservations set partenaire_id = '{A.partenaires}', paye_sur_place = false where id = '{A.reservations}'; update partenaires set contact = jsonb_build_object('adresse', '1 rue') where id = '{A.partenaires}'; delete from fiduciaire_factures where reservation_id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('fiduciaire', jsonb_build_object('actif', true)) where entite_id = '{A.entite}'"
   },
+  "entites_administrees": {
+   "appel": "select e from unnest(entites_administrees()) e where e = '{A.entite}'",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "entites_avec": {
+   "appel": "select e from unnest(entites_avec('clients.lire')) e where e = '{A.entite}'",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "entites_banque": {
+   "appel": "select e from unnest(entites_banque('banque.voir')) e where e = '{A.entite}'",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "entites_membre": {
+   "appel": "select e from unnest(entites_membre()) e where e = '{A.entite}'",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "entites_organisation": {
+   "appel": "select e from unnest(entites_organisation()) e where e = '{A.entite}'",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "entites_voit_tout": {
+   "appel": "select e from unnest(entites_voit_tout()) e where e = '{A.entite}'",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
   "envoyer_releves_fiduciaire": {
    "depuis": "migration-207-releves-partenaires.sql",
    "appel": "select envoyer_releves_fiduciaire(array['{A.fiduciaire_releves}']::uuid[], '2026-11-20')",
@@ -1306,6 +1336,11 @@
    "attendu": "libre",
    "temoin": "aucun",
    "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
+  },
+  "whatsapp_organisation_lue": {
+   "appel": "select o from whatsapp_organisation_lue() o where o = '{A.org}'",
+   "attendu": "vide",
+   "temoin": "non-vide"
   },
   "whatsapp_partenaires_parmi": {
    "appel": "select whatsapp_partenaires_parmi(array['+15550000099'])",

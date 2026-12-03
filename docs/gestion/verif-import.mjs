@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-import.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -319,16 +319,17 @@ ok(JSON.stringify(zwaldAvant) === JSON.stringify(zwaldApres), `Zwald inchangé :
 
 // ---- Rejeu et retour ----------------------------------------------------------------------------------------------------------
 console.log("Rejeu, retour deux fois, reprise :");
-for (const f of ["migration-188-imports.sql", "migration-189-importer.sql"]) await db.exec(lire(f));
+for (const f of [...SANS_LISTES, "migration-188-imports.sql", "migration-189-importer.sql", ...AVEC_LISTES]) await db.exec(lire(f));
 ok((await un("select count(*)::int n from imports")).n >= 8, "188 et 189 se rejouent sans rien perdre");
 horsEtatFinal("retours 189 puis 188", 2);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 for (let i = 0; i < 2; i++) {
   await db.exec(lire("retour-189-importer.sql"));
   await db.exec(lire("retour-188-imports.sql"));
 }
 ok(!(await un("select count(*)::int n from pg_proc where proname in ('importer_clients', 'annuler_import', 'commencer_import')")).n && !(await un("select to_regclass('public.imports') t")).t, "retours 189 puis 188 passés deux fois : fonctions et tables retirées");
 ok((await un("select count(*)::int n from clients where entite_id = $1", [A1])).n > DIX, "les fiches importées restent après le retour");
-for (const f of ["migration-188-imports.sql", "migration-189-importer.sql"]) await db.exec(lire(f));
+for (const f of ["migration-188-imports.sql", "migration-189-importer.sql", ...AVEC_LISTES]) await db.exec(lire(f));
 const impR = (await appel(VENTES, "commencer_import", A1, "clients", "r.csv", empreinte("88"), 1)).r;
 ok((await appel(VENTES, "importer_clients", A1, impR, lot([{ nom: "Après retour" }]))).r[0].statut === "cree", "188 et 189 se reposent après le retour");
 

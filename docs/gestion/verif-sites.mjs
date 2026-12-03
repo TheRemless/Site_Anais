@@ -4,7 +4,7 @@
 //   cp <repo>/docs/gestion/verif-sites.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-sites.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -47,8 +47,7 @@ const dCarnet = (await demande("https://www.zwaldtravelplanner.com/carnet/koh-sa
 const dSite = (await demande("https://secrettravelandtour.com/tours/4-islands/")).id;
 // Secret n'a pas encore de ligne de réglages : la reprise la crée pour y écrire site_url.
 await db.exec(`delete from reglages where entite_id = '${ent.secret}'`);
-for (const f of [M159, ...autour(migrations, M159).apres]) await db.exec(fs.readFileSync(W + f, "utf8"));
-await db.exec(fs.readFileSync(W + M159, "utf8"));
+for (const f of [M159, M159, ...autour(migrations, M159).apres]) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok(true, "la migration 159 se rejoue sans erreur");
 // Droits des tables comme sur Supabase, puis les « revoke » et « grant » de la 159 rejoués (la migration referme elle-même sa table).
 await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
@@ -69,7 +68,9 @@ ok((await un("select page_privee from demandes_site where id = $1", [dSite])).pa
 ok((await un("select valeur->>'site_url' u from reglages where entite_id = $1", [ent.secret])).u === "https://secrettravelandtour.com", "le réglage site_url de Secret reprend l'adresse des liens d'excursion");
 ok((await un("select valeur ? 'site_url' x from reglages where entite_id = $1", [ent.taxi]))?.x !== true, "Taxi ne reçoit pas de site_url");
 await db.exec(`update reglages set valeur = valeur || '{"site_url":"https://autre.example"}' where entite_id = '${ent.secret}'`);
+for (const f of SANS_LISTES) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec(m159);
+for (const f of AVEC_LISTES) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok((await un("select valeur->>'site_url' u from reglages where entite_id = $1", [ent.secret])).u === "https://autre.example", "rejouer la reprise n'écrase pas un site_url réglé depuis");
 
 // R378-13 : une restauration ou un écran qui réécrit toute la valeur sans site_url ne le perd pas ; un site_url vide est un vrai réglage.
@@ -193,6 +194,7 @@ ok((await bandeau(eC, "c", ["islands"])) && !(await bandeau(eC, "c", ["tours"]))
 console.log("== Retour arrière ==");
 await db.exec(`update bandeaux_site set cible = 'sections', sections = '{tours}' where entite_id = '${entB}'`);
 horsEtatFinal("retour arrière et rejeu de la migration 159", 5);
+for (const f of SANS_LISTES) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec(fs.readFileSync(W + "retour-159-sites.sql", "utf8"));
 ok((await un("select to_regclass('public.sites') t")).t === null, "la table sites est retirée");
 ok((await un("select count(*)::int n from pg_trigger where tgname = 'reglages_garder_site_url'")).n === 0, "le déclencheur de site_url est retiré");
@@ -200,6 +202,7 @@ ok((await un("select count(*)::int n from information_schema.columns where table
 ok(!(await bandeau(entB, "agence", ["tours"])) && (await bandeau(ent.secret, "secret", ["islands"])), "la liste fixe des sections est revenue");
 ok((await un("select cible from bandeaux_site where entite_id = $1 limit 1", [entB])).cible === "tout", "un bandeau à section inconnue est ramené à tout le site");
 await db.exec(m159);
+for (const f of AVEC_LISTES) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok((await un("select count(*)::int n from sites where organisation_id = $1", [ZWALD])).n === 1, "la 159 se rejoue après le retour (Zwald repris)");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");

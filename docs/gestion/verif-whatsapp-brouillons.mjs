@@ -4,7 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-whatsapp-brouillons.mjs   (depuis un dossier où @electric-sql/pglite est installé)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal, avecRejeu, SANS_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -30,8 +30,7 @@ await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
 ok(migrations.includes("migration-136-whatsapp-brouillons.sql"), "la migration 136 passe avec les autres, sur une base vide");
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire("migration-136-whatsapp-brouillons.sql"));
+for (const f of avecRejeu(migrations, "migration-136-whatsapp-brouillons.sql")) await db.exec(lire(f));
 ok(true, "la migration 136 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -176,6 +175,7 @@ ok((await un("select count(*)::int n from whatsapp_brouillons where proposition_
 
 // Retour en arrière
 horsEtatFinal("retour arrière et rejeu de la migration 136", 1);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire("retour-136-whatsapp-brouillons.sql"));
 const t = await un("select count(*)::int n from information_schema.tables where table_name = 'whatsapp_brouillons'");
 const fn = await un("select count(*)::int n from pg_proc where proname in ('whatsapp_garder_brouillon', 'whatsapp_brouillons_suivre_proposition')");

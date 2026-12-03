@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-releves-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal, avecRejeu, SANS_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -32,9 +32,7 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 const migrations = migrationsDuDepot();
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(M207));
-await db.exec(lire(M207));
+for (const f of avecRejeu(migrations, M207)) await db.exec(lire(f));
 ok(true, "la migration 207 passe avec les autres, dans l'ordre des numéros, et se rejoue");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -167,6 +165,7 @@ try { await db.exec(lire("retour-207-releves-partenaires.sql")); } catch (e) { r
 ok(refuse, "retour refusé avec un relevé envoyé");
 await db.exec("alter table fiduciaire_releves disable trigger figer; update fiduciaire_releves set envoye_le = null; alter table fiduciaire_releves enable trigger figer;");
 horsEtatFinal("retour arrière et rejeu de la migration 207", 1);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 ok((await un("select to_regclass('public.fiduciaire_releves') t")).t === null, "retour : table retirée, rejouable");
