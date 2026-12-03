@@ -400,7 +400,7 @@ console.log("== Une fiche déjà supprimée ==");
 }
 
 // ---------- 5 ter. Argent : état du dossier × corbeille × ancienneté ----------
-console.log("== Aucune pièce d'argent ne part avec la personne ==");
+console.log("== Aucune pièce d'argent d'un dossier qui existe ne part avec la personne ; un dossier supprimé part en entier ==");
 {
   const E = O.A.e1, d = D(0), r = idDe("reservations", "A", 0), n = idDe("reservations_nets", "A", 0), doc = idDe("documents", "A", 0);
   const DEVIS = (lignes) => `update documents set contenu = '${JSON.stringify({ devise: "EUR", voyageurs: ["Zélie Quartefeuille"], lignes })}' where id = '${doc}';`;
@@ -451,28 +451,37 @@ console.log("== Aucune pièce d'argent ne part avec la personne ==");
     const apres = await comptes(db), garde = b.garde || [];
     const reste = balayer(chezA(await photo(db)), HORS);
     const ailleurs = Object.keys(reste).filter((t) => !["documents", "documents_historique"].includes(t));
-    const argentPareil = JSON.stringify(avant) === JSON.stringify(apres);
-    const gardeDit = garde.some((g) => g.quoi === (lieu === "actif" ? "dossiers" : "corbeille") && g.raison === "comptabilite");
-    const bon = annonce && b.recu && !ailleurs.length && (comptable ? argentPareil && gardeDit : !gardeDit && !(await q(db, "select 1 from dossiers where id = $1", [d])).length && !(await q(db, "select 1 from corbeille where ligne->>'id' = $1", [d])).length);
-    ok(bon, `${nom}, ${lieu} : ${comptable ? "mêmes sommes, gardé et dit" : "part en entier"}, plus son nom nulle part ailleurs que sur une pièce émise${bon ? "" : ` ; annonce ${JSON.stringify([essai.refus, dit])} ; avant ${JSON.stringify(avant)} ; après ${JSON.stringify(apres)} ; garde ${JSON.stringify(garde)} ; reste ${dire(reste)} ; ${JSON.stringify(b).slice(0, 200)}`}`);
+    // Une facture que quelqu'un a supprimée seule n'est plus gardée : le reste du dossier, si.
+    const sansFactures = ({ factures, ...x }) => x, seule = nom.startsWith("facture supprimée seule");
+    const argentPareil = JSON.stringify(seule ? sansFactures(avant) : avant) === JSON.stringify(seule ? sansFactures(apres) : apres) && (!seule || !(await q(db, "select 1 from documents_historique where dossier_id = $1 and ligne->>'type' = 'facture'", [d])).length);
+    const reste_la = comptable && lieu === "actif";
+    const gardeDit = garde.some((g) => g.quoi === "dossiers" && g.raison === "comptabilite");
+    const parti = async () => !(await q(db, "select 1 from dossiers where id = $1", [d])).length && !(await q(db, "select 1 from corbeille where ligne->>'id' = $1", [d])).length && !(await q(db, "select 1 from documents_historique where dossier_id = $1", [d])).length && !(await q(db, "select 1 from paiements where dossier_id = $1", [d])).length;
+    // L'aperçu dit l'argent d'un dossier déjà supprimé, qui part avec elle.
+    const encaisse = Number(avant.paiements) - Number(apres.paiements), ditSupprime = lieu === "actif" ? !essai.dossiers_supprimes?.length : essai.dossiers_supprimes?.length === 1 && Number(essai.dossiers_supprimes[0].recu) === encaisse && essai.dossiers_supprimes[0].factures === (/facture/.test(nom) ? 1 : 0);
+    const bon = annonce && b.recu && !ailleurs.length && ditSupprime && (reste_la ? argentPareil && gardeDit : !gardeDit && (await parti()));
+    ok(bon, `${nom}, ${lieu} : ${reste_la ? "mêmes sommes, gardé et dit" : "part en entier"}, plus son nom nulle part ailleurs que sur une pièce émise${bon ? "" : ` ; annonce ${JSON.stringify([essai.refus, dit, essai.dossiers_supprimes])} ; avant ${JSON.stringify(avant)} ; après ${JSON.stringify(apres)} ; garde ${JSON.stringify(garde)} ; reste ${dire(reste)} ; ${JSON.stringify(b).slice(0, 200)}`}`);
     await db.close();
   }
-  // Le ménage de la corbeille, sans aucun effacement : un dossier ordinaire supprimé trois mois après ne doit plus emporter l'argent des autres.
-  const fin = (x, t) => q(x, `select 1 from ${t} where ${t === "corbeille" ? "ligne->>'id'" : "dossier_id::text"} = $1`, [d]);
-  for (const [nom, sql, , comptable] of ETATS) {
+  // Le ménage de la corbeille, sans aucun effacement : quelqu'un a supprimé ce dossier, il part à 90 jours, payé ou non, avec ses paiements et ses factures.
+  for (const [nom, sql] of ETATS) {
     const db = await copier(propre);
     await db.exec(sql + `select recalculer_dossier('${d}');`);
     try { await db.exec(`delete from dossiers where id = '${d}';`); } catch (e) { ok(/rapproché d'une ligne de banque/.test(e.message), `ménage, ${nom} : la base refuse déjà de supprimer ce dossier`); await db.close(); continue; }
-    await db.exec("update corbeille set supprime_le = now() - interval '120 days'; update documents_historique set archive_le = now() - interval '120 days'");
-    const avant = await comptes(db), docs = (await fin(db, "documents_historique")).length;
-    await db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 5290)}', '${E}', 'ORDINAIRE', '${C(1)}'); insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${E}', '${uid("A", 5290)}', 'devis', '2026-11-01', '{}'); delete from dossiers where id = '${uid("A", 5290)}';`);
-    const la = (await fin(db, "corbeille")).length === 1, ici = JSON.stringify(await comptes(db)) === JSON.stringify(avant), docsLa = (await fin(db, "documents_historique")).length === docs;
-    // Un dossier sans argent part au premier ménage, ses documents au suivant.
-    ok(comptable ? la && ici && docsLa : !la, `ménage à 90 jours, ${nom} : ${comptable ? "le dossier, ses sommes et ses documents restent" : "il part comme avant"}${(comptable ? la && ici && docsLa : !la) ? "" : ` ; corbeille ${la}, sommes ${ici}, documents ${docsLa}`}`);
+    const vieillir = (j) => db.exec(`update corbeille set supprime_le = now() - interval '${j} days'; update documents_historique set archive_le = now() - interval '${j} days'`);
+    const menage = (k) => db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 5290 + k)}', '${E}', 'ORDINAIRE${k}', '${C(1)}'); insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${E}', '${uid("A", 5290 + k)}', 'devis', '2026-11-01', '{}'); delete from dossiers where id = '${uid("A", 5290 + k)}';`);
+    const la = async () => [(await q(db, "select 1 from corbeille where ligne->>'id' = $1", [d])).length, (await q(db, "select 1 from documents_historique where dossier_id = $1 and action = 'delete'", [d])).length];
+    const depart0 = await la();
+    await vieillir(89); await menage(0);
+    const a89 = await la();
     if (nom === "facture émise et soldée") {
-      const r = await sous(db, O.A.admin, "select restaurer_dossier(id) from corbeille where ligne->>'id' = $1", [d]);
-      ok(r.ok && (await q(db, "select 1 from documents where dossier_id = $1 and type = 'facture'", [d])).length === 1 && (await q(db, "select 1 from paiements where dossier_id = $1", [d])).length === 1, `… et il se restaure encore, avec sa facture et son paiement${r.ok ? "" : ` : ${r.err}`}`);
+      const x = await copier(db), r = await sous(x, O.A.admin, "select restaurer_dossier(id) from corbeille where ligne->>'id' = $1", [d]);
+      ok(r.ok && (await q(x, "select 1 from documents where dossier_id = $1 and type = 'facture'", [d])).length === 1 && (await q(x, "select 1 from paiements where dossier_id = $1", [d])).length === 1, `à 89 jours il se restaure, avec sa facture et son paiement${r.ok ? "" : ` : ${r.err}`}`);
+      await x.close();
     }
+    await vieillir(91); await menage(1);
+    const a91 = await la();
+    ok(JSON.stringify(a89) === JSON.stringify(depart0) && a91.join() === "0,0", `ménage, ${nom} : entier à 89 jours, parti à 91, copies de documents comprises${a91.join() === "0,0" ? "" : ` ; ${JSON.stringify([depart0, a89, a91])}`}`);
     await db.close();
   }
   await propre.close();
@@ -786,14 +795,7 @@ console.log("== Un effacement ne touche que ce qui est à elle au moment où il 
     insert into dossiers (id, entite_id, ref, client_id, notes) values ('${DH}', '${O.A.e1}', 'HOMO', '${H}', 'Allergique aux arachides'); insert into paiements (entite_id, dossier_id, date, montant) values ('${O.A.e1}', '${DH}', '2026-03-01', 2500); insert into storage.objects (bucket_id, name) values ('pieces', '${f}');`);
   await sous(db, O.A.admin, "update clients set telephone = '+447700900771' where id = $1", [H]);
   await db.exec(`delete from dossiers where id = '${DH}'; update corbeille set supprime_le = now() - interval '120 days' where ligne ->> 'id' = '${DH}';`);
-  // R451-B31 : la base garde la fiche tant que le dossier payé se restaure.
-  const refus = await sous(db, O.A.admin, "delete from clients where id = $1", [H]);
-  ok(!refus.ok && /corbeille/.test(refus.err || "") && (await q(db, "select 1 from clients where id = $1", [H])).length === 1, `dossier payé en corbeille depuis 120 jours : la base refuse de supprimer la fiche de son client${refus.ok ? "" : ` (${refus.err})`}`);
-  const image0 = await db.dumpDataDir(), rest = new PGlite({ loadDataDir: image0 });
-  const r0 = await sous(rest, O.A.admin, "select restaurer_dossier(id) from corbeille where ligne ->> 'id' = $1", [DH]);
-  ok(r0.ok && (await q(rest, "select 1 from paiements where dossier_id = $1 and montant = 2500", [DH])).length === 1, `… et le dossier se restaure avec son paiement${r0.ok ? "" : ` : ${r0.err}`}`);
-  await rest.close();
-  // La fiche a pu être supprimée avant cette migration.
+  // Passé 90 jours, la fiche de son client peut être supprimée (migration 22).
   await db.exec(`set session_replication_role = replica; delete from clients where id = '${H}'; set session_replication_role = origin;`);
   const etat = async (x) => JSON.stringify([await q(x, "select ligne, liees from corbeille where ligne ->> 'id' = $1", [DH]), await q(x, "select 1 from fichiers_a_effacer where chemin = $1", [f]), await q(x, "select libelle, details from journal where cible = any ($1) order by id", [[H, DH]])]);
   const avant = await etat(db), e = await effacer(db, { clients: [U] }), image = await db.dumpDataDir();
@@ -801,7 +803,7 @@ console.log("== Un effacement ne touche que ce qui est à elle au moment où il 
   const b = await effacerVraiment(db, { clients: [U], distincts: [H] });
   ok(b.recu && (await etat(db)) === avant && b.homonymes === 1, `… « quelqu'un d'autre » : son dossier en corbeille, ses notes, son passeport et son journal sont identiques${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 200)}`}`);
   const db2 = new PGlite({ loadDataDir: image }), m = await effacerVraiment(db2, { clients: [U, H] });
-  ok(m.recu && m.anciennes === 1 && (await q(db2, "select 1 from fichiers_a_effacer where chemin = $1", [f])).length === 1 && !/arachides/.test(await etat(db2)) && /2500/.test(await etat(db2)), `… « la même personne » : ses notes et son passeport partent, le paiement reste${m.recu ? "" : ` : ${JSON.stringify(m).slice(0, 200)}`}`);
+  ok(m.recu && m.anciennes === 1 && (await q(db2, "select 1 from fichiers_a_effacer where chemin = $1", [f])).length === 1 && !/arachides/.test(await etat(db2)) && !/2500/.test(await etat(db2)) && m.efface.corbeille === 1, `… « la même personne » : son dossier supprimé part en entier avec son passeport${m.recu ? "" : ` : ${JSON.stringify(m).slice(0, 200)}`}`);
   // Le rejeu suit la même réponse.
   const db3 = new PGlite({ loadDataDir: image });
   await rejouer(db3, (await q(db, "select registre_effacements() r"))[0].r);
@@ -810,14 +812,14 @@ console.log("== Un effacement ne touche que ce qui est à elle au moment où il 
 {
   // Le ménage de la corbeille ne relit que celle de l'agence, et par index (R451-B32).
   const db = await copier(origine);
-  await db.exec(`set session_replication_role = replica; insert into corbeille (entite_id, table_name, ligne, liees, supprime_le) select e, 'dossiers', jsonb_build_object('id', gen_random_uuid(), 'ref', 'G' || g, 'client_id', gen_random_uuid()), jsonb_build_object('paiements', case when g % 2 = 0 then '[{"montant": 10}]' else '[]' end::jsonb), now() - interval '120 days' from generate_series(1, 2000) g, (values ('${O.A.e1}'::uuid), ('${O.B.e1}'::uuid)) v(e);
-    insert into documents_historique (document_id, entite_id, dossier_id, action, ligne, archive_le) select gen_random_uuid(), c.entite_id, (c.ligne ->> 'id')::uuid, 'delete', '{"type": "facture", "contenu": {"lignes": []}}', now() - interval '120 days' from corbeille c, generate_series(1, 3) where c.ligne ->> 'ref' like 'G%' and c.liees -> 'paiements' = '[]'; set session_replication_role = origin; analyze;`);
+  await db.exec(`set session_replication_role = replica; insert into corbeille (entite_id, table_name, ligne, liees, supprime_le) select e, 'dossiers', jsonb_build_object('id', gen_random_uuid(), 'ref', 'G' || g, 'client_id', gen_random_uuid()), jsonb_build_object('paiements', case when g % 2 = 0 then '[{"montant": 10}]' else '[]' end::jsonb), now() - interval '60 days' from generate_series(1, 2000) g, (values ('${O.A.e1}'::uuid), ('${O.B.e1}'::uuid)) v(e);
+    insert into documents_historique (document_id, entite_id, dossier_id, action, ligne, archive_le) select gen_random_uuid(), c.entite_id, (c.ligne ->> 'id')::uuid, 'delete', '{"type": "facture", "contenu": {"lignes": []}}', now() - interval '60 days' from corbeille c, generate_series(1, 3) where c.ligne ->> 'ref' like 'G%' and c.liees -> 'paiements' = '[]'; set session_replication_role = origin; analyze;`);
   const n = async (e) => (await q(db, "select count(*)::int n from corbeille where entite_id = $1 and ligne ->> 'ref' like 'G%'", [e]))[0].n;
   await db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 8850)}', '${O.A.e1}', 'ORDINAIRE', '${C(1)}')`);
   const t = Date.now(); await db.exec(`delete from dossiers where id = '${uid("A", 8850)}'`); const ms = Date.now() - t;
-  ok((await n(O.A.e1)) === 2000 && ms < 900, `2 000 dossiers gardés par agence et 12 000 copies de factures : supprimer un dossier prend ${ms} ms`);
-  await db.exec(`update corbeille set liees = '{}' where ligne ->> 'ref' like 'G%'; delete from documents_historique where ligne ->> 'type' = 'facture' and dossier_id in (select (ligne ->> 'id')::uuid from corbeille where ligne ->> 'ref' like 'G%'); insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 8851)}', '${O.A.e1}', 'ORDINAIRE', '${C(1)}'); delete from dossiers where id = '${uid("A", 8851)}';`);
-  ok((await n(O.A.e1)) === 0 && (await n(O.B.e1)) === 2000, "sans argent, ils partent au ménage suivant de leur agence, pas à celui d'une autre");
+  ok((await n(O.A.e1)) === 2000 && ms < 900, `2 000 dossiers en corbeille par agence et 12 000 copies de factures : supprimer un dossier prend ${ms} ms`);
+  await db.exec(`update corbeille set supprime_le = now() - interval '91 days' where ligne ->> 'ref' like 'G%'; insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 8851)}', '${O.A.e1}', 'ORDINAIRE', '${C(1)}'); delete from dossiers where id = '${uid("A", 8851)}';`);
+  ok((await n(O.A.e1)) === 0 && (await n(O.B.e1)) === 2000, "à 91 jours ils partent au ménage suivant de leur agence, pas à celui d'une autre");
 }
 {
   // Noms voisins et composés.

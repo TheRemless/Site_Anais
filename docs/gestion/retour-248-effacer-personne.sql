@@ -11,7 +11,7 @@ drop trigger if exists noter_dossier_disparu on corbeille;
 drop function if exists noter_dossier_disparu();
 drop trigger if exists controler_chemin_piece on pieces_jointes;
 drop function if exists controler_chemin_piece();
--- Définition de la migration 16 (la règle de la comptabilité n'existe plus, la corbeille se vide comme avant).
+-- Définition de la migration 16 (la corbeille de toutes les agences se vide ensemble).
 create or replace function archiver_dossier() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into corbeille (entite_id, table_name, ligne, liees, supprime_par)
@@ -28,16 +28,6 @@ $$;
 drop index if exists corbeille_dossier;
 drop index if exists corbeille_client;
 drop index if exists documents_historique_menage;
--- Définition de la migration 22.
-create or replace function proteger_client_corbeille() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-begin
-  -- Seulement les dossiers encore restaurables (90 jours) : une ligne plus ancienne n'est plus une raison de garder le client.
-  if exists (select 1 from corbeille where table_name = 'dossiers' and supprime_le > now() - interval '90 days' and ligne->>'client_id' = old.id::text) then
-    raise exception 'Ce client a un dossier dans la corbeille : restaurez ce dossier avant de supprimer le client' using errcode = '23503';
-  end if;
-  return old;
-end
-$$;
 -- Définition de la migration 15.
 create or replace function archiver_document() returns trigger language plpgsql security definer set search_path = public as $$
 begin
@@ -90,7 +80,7 @@ drop function if exists eff_variantes(text);
 drop function if exists eff_est_elle(text, text[], text[], boolean);
 drop function if exists eff_mots(text);
 drop function if exists eff_fondre(text);
-drop function if exists eff_corbeille_reduite(jsonb, text, text);
+
 drop function if exists eff_details(jsonb);
 drop function if exists eff_liste(text[], text, text);
 drop function if exists eff_json_vide(jsonb, text);
@@ -106,10 +96,10 @@ drop function if exists eff_inverse(text);
 drop function if exists eff_borner(text, text, boolean);
 drop function if exists eff_motif_lettres(text);
 drop function if exists dossiers_argent_ouvert(uuid[]);
-drop function if exists corbeille_comptable(jsonb, jsonb);
+
 drop function if exists dossier_comptable(uuid);
 drop function if exists journal_comptable(text);
-drop function if exists historique_comptable(jsonb);
+drop function if exists historique_comptable(uuid, jsonb);
 drop function if exists dossier_disparu(text, timestamptz);
 drop table if exists dossiers_disparus;
 drop function if exists filtre_organisation(text, text);

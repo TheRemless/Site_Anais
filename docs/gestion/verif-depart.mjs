@@ -108,13 +108,14 @@ console.log("== Les fichiers d'un dossier supprimé : leur propre famille, jamai
   ok((await lu()).a_purger === 0, "compté une seule fois");
 }
 
-console.log("== La purge ne touche à rien de ce qui touche à l'argent ==");
+console.log("== La purge ne touche pas à l'argent de ce qui existe ; un dossier supprimé part en entier ==");
 {
   const db = await copier(origine);
   const E = O.A.e1, D = (n) => uid("A", 8100 + n), vieux = "now() - interval '3000 days'";
   const hist = (n, dossier, type, action = "update") => `insert into documents_historique (document_id, dossier_id, entite_id, action, ligne, archive_le) values ('${uid("A", 8150 + n)}', '${dossier}', '${E}', '${action}', '{"type":"${type}","contenu":{}}', ${vieux});`;
   const corb = (n, liees) => `insert into corbeille (entite_id, table_name, ligne, liees, supprime_le) values ('${E}', 'dossiers', '{"id":"${D(n)}"}', '${JSON.stringify(liees)}', ${vieux});`;
   await db.exec(`set session_replication_role = replica; delete from documents_historique; delete from corbeille;
+    insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) select x, '${E}', '${idDe("dossiers", "A", 1)}', t, '2016-01-01', '{}' from (values ('${uid("A", 8152)}'::uuid, 'facture'), ('${uid("A", 8153)}'::uuid, 'facture_locale')) v(x, t);
     ${hist(1, D(1), "devis")} ${hist(2, D(1), "facture")} ${hist(3, D(1), "facture_locale")}
     ${corb(2, { paiements: [] })} ${hist(4, D(2), "devis", "delete")}
     ${corb(3, { paiements: [{ id: uid("A", 8190), montant: 10 }] })} ${corb(4, {})} ${hist(5, D(4), "facture", "delete")}
@@ -126,13 +127,15 @@ console.log("== La purge ne touche à rien de ce qui touche à l'argent ==");
   const r = (await q(db, "select purger_conservation() r"))[0].r[O.A.org];
   const apres = await photo(db);
   const types = (await q(db, "select ligne->>'type' t from documents_historique order by 1")).map((x) => x.t).join();
-  ok(types === "devis,facture,facture,facture_locale" && r.documents_historique === 1, `anciennes versions, durées au minimum : un vieux devis part, les versions de factures restent (${types})`);
+  ok(types === "devis,facture,facture,facture_locale" && r.documents_historique === 1, `anciennes versions, durées au minimum : un vieux devis part, les versions de factures qui existent restent (${types})`);
   ok((await q(db, "select table_name t from journal where cible = 'argent' order by 1")).map((x) => x.t).join() === "documents,fiduciaire_factures,paiements,reservations_nets", "journal : les changements de paiements, de nets et de factures restent, le reste part");
-  ok((await q(db, "select ligne->>'id' i from corbeille order by 1")).map((x) => x.i).join() === [D(3), D(4)].join() && r.corbeille === 1, "corbeille : un dossier supprimé qui avait un paiement ou une facture reste");
+  ok((await q(db, "select ligne->>'id' i from corbeille order by 1")).map((x) => x.i).join() === "" && r.corbeille === 3, "corbeille : un dossier supprimé part, payé, facturé ou non");
   // Constat 10 : ce qui part est ce qui était annoncé, dans toute la base.
   const perdues = Object.keys(avant).reduce((n, t) => n + Math.max(0, avant[t].length - (apres[t] || []).length), 0) + 1; // +1 : la ligne de bilan ajoutée au journal
   const annonce = Object.entries(prevu).filter(([k]) => k !== "whatsapp_medias").reduce((n, [, v]) => n + v, 0);
   ok(Object.keys(prevu).every((k) => prevu[k] === r[k]) && perdues === annonce, `lignes parties de toute la base : ${perdues}, annoncées à blanc : ${annonce}`);
+  await db.exec("select purger_conservation()");
+  ok((await q(db, "select ligne->>'type' t from documents_historique order by 1")).map((x) => x.t).join() === "facture,facture_locale", "au passage suivant, les copies des factures et devis des dossiers supprimés partent aussi");
   // Au-delà de la limite d'un passage : les dossiers encore en corbeille gardent de quoi se restaurer.
   const b = await copier(origine);
   await b.exec(`set session_replication_role = replica; delete from documents_historique; delete from corbeille; ${[1, 2, 3, 4, 5, 6].map((n) => corb(n, {}) + hist(n, D(n), "devis", "delete")).join(" ")} set session_replication_role = origin;`);

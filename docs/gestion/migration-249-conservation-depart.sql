@@ -52,14 +52,15 @@ revoke all on conservation_etat from public, anon, authenticated;
 create or replace function conservation_familles() returns table (rang integer, famille text, defaut integer, mini integer, maxi integer, nom_table text, condition text)
 language sql immutable set search_path = public, pg_temp as $$
   values
-    -- Ce qui touche à l'argent reste hors de toute purge tant qu'un juriste n'a pas tranché : la même règle que l'effacement d'une personne (migration 248, section 3).
+    -- L'argent de ce qui existe reste hors de toute purge tant qu'un juriste n'a pas tranché : la même règle que l'effacement d'une personne (migration 248, section 3). Un dossier
+    -- que quelqu'un a supprimé n'est pas protégé, payé ou non.
     (1, 'journal', 1095, 90, 3650, 'journal', 'x.created_at < $2 and not journal_comptable(x.table_name)'),
     (2, 'demandes_site', 365, 30, 3650, 'demandes_site', 'x.dossier_id is null and x.statut <> ''confirmee'' and coalesce(x.traitee_le, x.created_at) < $2'),
     -- Une version encore utile à la restauration d'un dossier de la corbeille reste.
-    (3, 'documents_historique', 365, 30, 3650, 'documents_historique', 'x.archive_le < $2 and not historique_comptable(x.ligne) and not exists (select 1 from public.corbeille c where c.table_name = ''dossiers'' and c.ligne ->> ''id'' = x.dossier_id::text)'),
+    (3, 'documents_historique', 365, 30, 3650, 'documents_historique', 'x.archive_le < $2 and not historique_comptable(x.document_id, x.ligne) and not exists (select 1 from public.corbeille c where c.table_name = ''dossiers'' and c.ligne ->> ''id'' = x.dossier_id::text)'),
     (4, 'whatsapp_evenements', 30, 7, 30, 'whatsapp_evenements', 'x.traite_le is not null and x.recu_le < $2'),
     (5, 'whatsapp_medias', 90, 7, 90, 'whatsapp_messages', 'x.envoye_le < $2 and exists (select 1 from jsonb_array_elements(x.medias) m where m ->> ''statut'' = ''copie'' and m ->> ''chemin'' is not null)'),
-    (6, 'corbeille', 90, 7, 90, 'corbeille', 'x.supprime_le < $2 and x.table_name = ''dossiers'' and not corbeille_comptable(x.ligne, x.liees)'),
+    (6, 'corbeille', 90, 7, 90, 'corbeille', 'x.supprime_le < $2 and x.table_name = ''dossiers'''),
     (7, 'notifications', 90, 7, 90, 'notifications', 'x.cree_le < $2'),
     -- Les fichiers d'un dossier supprimé, restés au stockage : ce n'est pas une table (fichiers_oublies).
     (8, 'fichiers_oublies', 365, 30, 3650, 'dossiers_disparus', null),

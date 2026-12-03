@@ -72,5 +72,5 @@ export function sectionCorbeilleDocuments() {
     );
   };
   dessiner();
-  return h("section", null, h("h2", null, tr("Devis et factures supprimés")), h("p", { class: "aide" }, tr("Un devis ou une facture supprimé seul reste ici 90 jours. « Restaurer » le remet dans son dossier, tel qu'il était. Passé ce délai, la copie d'une facture reste gardée pour la comptabilité, sans bouton pour la remettre.")), liste);
+  return h("section", null, h("h2", null, tr("Devis et factures supprimés")), h("p", { class: "aide" }, tr("Un devis ou une facture supprimé seul reste ici 90 jours. « Restaurer » le remet dans son dossier, tel qu'il était. Ensuite il disparaît pour de bon, facture comprise.")), liste);
 }

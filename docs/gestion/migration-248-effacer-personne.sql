@@ -6,8 +6,9 @@
 --   * effacer_personne(clients, conversations, distincts, essai, jeton, noms, saisi, choix) : l'administration générale seule, dans son organisation. Toujours en
 --     deux temps. « essai » fait TOUT l'effacement puis l'annule et rend le compte exact avec un jeton ; l'exécution refait le même compte et s'annule d'elle-même si le
 --     jeton ne correspond plus (un message vient d'arriver, une fiche a changé) ;
---   * effacer quelqu'un retire son identité, JAMAIS une pièce d'argent : facture émise et ses versions, paiement, net, commission due ou reçue, ligne de banque, dossier
---     actif ou dans la corbeille. La même règle sert à la purge (section 3). L'argent encore ouvert est dit avec ses montants avant de confirmer ;
+--   * effacer quelqu'un retire son identité, JAMAIS une pièce d'argent d'un dossier qui existe : facture émise et ses versions, paiement, net, commission due ou reçue,
+--     ligne de banque. La même règle sert à la purge (section 3). L'argent encore ouvert est dit avec ses montants avant de confirmer. Un dossier que quelqu'un a SUPPRIMÉ n'est
+--     plus protégé : il part en entier, paiements et factures compris (décision du propriétaire, 03.12.2026) ;
 --   * la fiche devient « Personne effacée » quand une pièce la désigne encore, la facture garde ce qui y était imprimé (contenu.client_fige) ;
 --   * chez les autres clients : ce qui est sûrement elle se retire, le reste est montré ligne par ligne (« mentions ») et se retire ou se garde. Rien de cela n'empêche
 --     l'effacement, et ce qui reste est compté, jamais tu ;
@@ -142,19 +143,19 @@ $$;
 revoke all on function filtre_organisation(text, text) from public, anon, authenticated;
 
 -- ---- 3. Ce que la comptabilité garde -------------------------------------------------------------------------------------------------------------------------
--- UNE seule règle, lue par l'effacement d'une personne et par la purge (migration 249) : effacer quelqu'un retire son identité, jamais une pièce d'argent.
--- Une facture émise ne vit parfois plus que dans l'historique (corrigée, ou supprimée avec son dossier).
-create or replace function historique_comptable(p_ligne jsonb) returns boolean language sql immutable set search_path = public, pg_temp as $$
-  select coalesce(p_ligne ->> 'type' in ('facture', 'facture_locale'), false)
+-- UNE seule règle, lue par l'effacement d'une personne et par la purge (migration 249) : effacer quelqu'un retire son identité, jamais une pièce d'argent qui existe.
+-- Ce que quelqu'un a supprimé, un dossier ou une facture, n'est plus protégé : « si on supprime un dossier, ce n'est pas pour rien » (propriétaire, 03.12.2026).
+-- Une version d'une facture est gardée tant que la facture existe.
+create or replace function historique_comptable(p_document uuid, p_ligne jsonb) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(p_ligne ->> 'type' in ('facture', 'facture_locale'), false) and exists (select 1 from documents d where d.id = p_document)
 $$;
 create or replace function journal_comptable(p_table text) returns boolean language sql immutable set search_path = public, pg_temp as $$
   select coalesce(p_table in ('paiements', 'documents', 'reservations_nets', 'fiduciaire_factures', 'fiduciaire_releves', 'paie_fiches'), false)
 $$;
--- Un dossier : une facture (même seulement dans l'historique), un paiement, un net payé, une commission reçue, une pièce de la fiduciaire ou une ligne de banque. Et, dès
+-- Un dossier : une facture, un paiement, un net payé, une commission reçue, une pièce de la fiduciaire ou une ligne de banque. Et, dès
 -- qu'il a été accepté ou confirmé, ce qui reste à recevoir ou à payer : un service payé au prestataire n'a ni facture ni paiement chez nous, seulement sa commission due.
 create or replace function dossier_comptable(p_dossier uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from documents y where y.dossier_id = p_dossier and y.type in ('facture', 'facture_locale'))
-    or exists (select 1 from documents_historique y where y.dossier_id = p_dossier and historique_comptable(y.ligne))
     or exists (select 1 from paiements y where y.dossier_id = p_dossier)
     or exists (select 1 from reservations y join reservations_nets z on z.reservation_id = y.id where y.dossier_id = p_dossier and (coalesce(z.net_paye, 0) <> 0 or coalesce(z.commission_recue, 0) <> 0))
     or exists (select 1 from reservations y join fiduciaire_factures z on z.reservation_id = y.id where y.dossier_id = p_dossier)
@@ -165,21 +166,6 @@ create or replace function dossier_comptable(p_dossier uuid) returns boolean lan
         or exists (select 1 from reservations y where y.dossier_id = d.id and y.statut <> 'annule' and coalesce(y.montant_vente, 0) <> 0)))
       or exists (select 1 from reservations y left join reservations_nets z on z.reservation_id = y.id where y.dossier_id = d.id and y.statut <> 'annule' and (d.accepte_le is not null or d.a_facture or y.statut = 'confirme')
         and (coalesce(z.net_prevu, 0) <> 0 or coalesce(z.commission_prevue, 0) <> 0 or (y.paye_sur_place and coalesce(y.montant_vente, 0) <> 0)))))
-$$;
--- Le même dossier, dans la corbeille : ses lignes sont dans « liees », ses documents dans l'historique.
-create or replace function corbeille_comptable(p_ligne jsonb, p_liees jsonb) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  with l as (select k, v from jsonb_each(case jsonb_typeof(p_liees) when 'object' then p_liees else '{}'::jsonb end) e(k, t), lateral jsonb_array_elements(case jsonb_typeof(t) when 'array' then t else '[]'::jsonb end) v),
-    ids as (select p_ligne ->> 'id' i union select v ->> 'id' from l where k in ('paiements', 'reservations', 'reservations_nets'))
-  select exists (select 1 from l where k = 'paiements')
-    or exists (select 1 from documents_historique h where h.dossier_id = (p_ligne ->> 'id')::uuid and historique_comptable(h.ligne))
-    or exists (select 1 from l where k = 'reservations_nets' and (coalesce((v ->> 'net_paye')::numeric, 0) <> 0 or coalesce((v ->> 'commission_recue')::numeric, 0) <> 0))
-    or exists (select 1 from banque_rapprochements b join ids on ids.i = b.cible_id::text where b.statut <> 'refuse')
-    or exists (select 1 from fiduciaire_factures f join ids on ids.i = f.reservation_id::text)
-    or (p_ligne ->> 'annule' is distinct from 'true' and p_ligne ->> 'sans_suite_le' is null and (p_ligne ->> 'accepte_le' is not null or p_ligne ->> 'a_facture' = 'true') and (exists (select 1 from l where k = 'reservations' and v ->> 'statut' is distinct from 'annule' and coalesce((v ->> 'montant_vente')::numeric, 0) <> 0)
-      or exists (select 1 from documents_historique h where h.dossier_id = (p_ligne ->> 'id')::uuid and coalesce(total_document(h.ligne -> 'contenu'), 0) <> 0)))
-    or (p_ligne ->> 'annule' is distinct from 'true' and p_ligne ->> 'sans_suite_le' is null and exists (select 1 from l r left join l n on n.k = 'reservations_nets' and n.v ->> 'reservation_id' = r.v ->> 'id'
-      where r.k = 'reservations' and r.v ->> 'statut' is distinct from 'annule' and (p_ligne ->> 'accepte_le' is not null or p_ligne ->> 'a_facture' = 'true' or r.v ->> 'statut' = 'confirme')
-        and (coalesce((n.v ->> 'net_prevu')::numeric, 0) <> 0 or coalesce((n.v ->> 'commission_prevue')::numeric, 0) <> 0 or (r.v ->> 'paye_sur_place' = 'true' and coalesce((r.v ->> 'montant_vente')::numeric, 0) <> 0))))
 $$;
 -- L'argent encore ouvert de ces dossiers, dans les deux sens. « total » ne compte déjà pas ce qui se paie au prestataire (recalculer_dossier, migration 131).
 create or replace function dossiers_argent_ouvert(p_dossiers uuid[]) returns table (ref text, quoi text, montant numeric, devise text) language sql stable security definer set search_path = public, pg_temp as $$
@@ -193,17 +179,14 @@ create or replace function dossiers_argent_ouvert(p_dossiers uuid[]) returns tab
   union all select n.ref, 'net', round(sum(n.net_prevu - coalesce(n.net_paye, 0)), 2), n.devise_entite from n where not n.paye_sur_place and n.paye_le is null and n.net_prevu - coalesce(n.net_paye, 0) > 0.005 group by 1, 4
   order by 1, 2
 $$;
-revoke all on function historique_comptable(jsonb), journal_comptable(text), dossier_comptable(uuid), corbeille_comptable(jsonb, jsonb), dossiers_argent_ouvert(uuid[]) from public, anon, authenticated;
+revoke all on function historique_comptable(uuid, jsonb), journal_comptable(text), dossier_comptable(uuid), dossiers_argent_ouvert(uuid[]) from public, anon, authenticated;
 
--- La corbeille se vide d'elle-même à 90 jours, au premier dossier supprimé (migration 16). CHANGEMENT POUR TOUTES LES AGENCES : un dossier qui porte de l'argent n'en part
--- plus, avec les documents qu'il faudrait pour le restaurer, et une facture supprimée seule reste dans l'historique. La même règle que l'effacement et la purge : sinon un
--- dossier payé, supprimé par erreur, perdait ses paiements au premier dossier supprimé trois mois après. Combien de temps les garder reste à valider par un juriste. Le ménage
--- reste ici et pas dans la purge (249) : elle est éteinte par défaut, plus rien ne viderait la corbeille.
--- Chaque agence vide la sienne : supprimer un dossier ne relit plus la corbeille de toutes les autres.
--- Un effacement supprime des dossiers : ce n'est pas à lui de vider la corbeille des autres.
+-- La corbeille se vide d'elle-même à 90 jours, au premier dossier supprimé (migration 16) : le dossier part avec ses paiements et les copies de ses documents, factures comprises.
+-- Deux changements : chaque agence vide la sienne, par index, au lieu de relire celle de toutes les autres ; les copies des documents partent avec leur dossier, pas au prochain
+-- document supprimé. Un effacement supprime des dossiers : ce n'est pas à lui de vider la corbeille des autres.
 create index if not exists corbeille_dossier on corbeille ((ligne ->> 'id')) where table_name = 'dossiers';
 create index if not exists corbeille_client on corbeille ((ligne ->> 'client_id')) where table_name = 'dossiers';
-create index if not exists documents_historique_menage on documents_historique (entite_id, archive_le) where action = 'delete' and ligne ->> 'type' = 'devis';
+create index if not exists documents_historique_menage on documents_historique (entite_id, archive_le) where action = 'delete';
 create or replace function archiver_dossier() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into corbeille (entite_id, table_name, ligne, liees, supprime_par)
@@ -214,13 +197,14 @@ begin
     'documents_nets', coalesce((select jsonb_agg(to_jsonb(n)) from documents_nets n join documents d on d.id = n.document_id where d.dossier_id = old.id), '[]'::jsonb),
     'taches', coalesce((select jsonb_agg(to_jsonb(t)) from taches t where t.dossier_id = old.id), '[]'::jsonb)), auth.uid());
   if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then
-    delete from corbeille c where c.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and c.supprime_le < now() - interval '90 days' and not corbeille_comptable(c.ligne, c.liees);
+    with partis as (delete from corbeille c where c.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and c.supprime_le < now() - interval '90 days' returning c.table_name t, c.ligne ->> 'id' id)
+    delete from documents_historique h using partis where partis.t = 'dossiers' and h.dossier_id = partis.id::uuid and h.action = 'delete';
   end if;
   return old;
 end
 $$;
 
--- La copie d'un document supprimé (migration 15) : 90 jours, sauf une facture et sauf les documents d'un dossier encore dans la corbeille.
+-- La copie d'un document supprimé seul (migration 15) : 90 jours, facture comprise. Ceux d'un dossier encore dans la corbeille l'attendent, sinon il reviendrait sans eux.
 create or replace function archiver_document() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'UPDATE' then
@@ -237,19 +221,8 @@ begin
   end if;
   insert into documents_historique (document_id, entite_id, dossier_id, action, ligne) values (old.id, old.entite_id, old.dossier_id, 'delete', to_jsonb(old));
   if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then
-    delete from documents_historique h where h.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and h.action = 'delete' and h.ligne ->> 'type' = 'devis' and h.archive_le < now() - interval '90 days'
+    delete from documents_historique h where h.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and h.action = 'delete' and h.archive_le < now() - interval '90 days'
       and not exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = h.dossier_id::text);
-  end if;
-  return old;
-end
-$$;
-
--- Un client dont un dossier est encore restaurable ne se supprime pas (migration 22) : 90 jours, et sans limite quand le dossier porte de l'argent. Une fiche recréée aurait un
--- autre identifiant, le dossier ne reviendrait jamais.
-create or replace function proteger_client_corbeille() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
-begin
-  if exists (select 1 from corbeille where table_name = 'dossiers' and ligne->>'client_id' = old.id::text and (supprime_le > now() - interval '90 days' or corbeille_comptable(ligne, liees))) then
-    raise exception 'Ce client a un dossier dans la corbeille : restaurez ce dossier avant de supprimer le client' using errcode = '23503';
   end if;
   return old;
 end
@@ -403,16 +376,6 @@ create or replace function eff_details(p jsonb) returns jsonb language sql immut
       then v else to_jsonb('modifié'::text) end) from jsonb_each(p) x(k, v)), '{}'::jsonb) end
 $$;
 
--- Une réservation ou un paiement réduit à ce que la comptabilité demande : montants, dates, quantités. La même coupe pour un dossier gardé et pour un dossier en corbeille.
-create or replace function eff_corbeille_reduite(p_liees jsonb, p_motif text, p_mot text) returns jsonb language sql immutable set search_path = public, pg_temp as $$
-  select p_liees || jsonb_build_object('taches', '[]'::jsonb,
-    'reservations_nets', coalesce((select jsonb_agg(v || coalesce((select jsonb_object_agg(k, eff_json(d, p_motif, p_mot)) from jsonb_each(v) z(k, d) where k ~ '(_note|_versements)$'), '{}'::jsonb) order by n) from jsonb_array_elements(case jsonb_typeof(p_liees -> 'reservations_nets') when 'array' then p_liees -> 'reservations_nets' else '[]'::jsonb end) with ordinality x(v, n)), '[]'::jsonb),
-    'paiements', coalesce((select jsonb_agg(v || '{"note": null}' order by n) from jsonb_array_elements(case jsonb_typeof(p_liees -> 'paiements') when 'array' then p_liees -> 'paiements' else '[]'::jsonb end) with ordinality x(v, n)), '[]'::jsonb),
-    'reservations', coalesce((select jsonb_agg(v || jsonb_build_object('lieu_pickup', '', 'notes', '', 'champs', '{}'::jsonb, 'libelle', eff_texte(v ->> 'libelle', p_motif, p_mot), 'reference_partenaire', eff_texte(v ->> 'reference_partenaire', p_motif, p_mot),
-      'details', coalesce((select jsonb_object_agg(k, d) from jsonb_each(case jsonb_typeof(v -> 'details') when 'object' then v -> 'details' else '{}'::jsonb end) z(k, d) where k in ('jours', 'lignes_ids', 'options', 'personnes_du_dossier')), '{}'::jsonb)) order by n)
-      from jsonb_array_elements(case jsonb_typeof(p_liees -> 'reservations') when 'array' then p_liees -> 'reservations' else '[]'::jsonb end) with ordinality x(v, n)), '[]'::jsonb))
-$$;
-
 -- Le même travail que les motifs, autrement, pour le contrôle final : accents, casse, échappements (sans eff_plat) et séparateurs disparaissent avant la comparaison.
 create or replace function eff_fondre(p text) returns text language sql immutable set search_path = public, pg_temp as $$
   select replace(replace(replace(lower(translate(regexp_replace(normalize(regexp_replace(coalesce(p, ''), '\\(?:u[0-9a-fA-F]{4}|.)', ' ', 'g'), NFKD), '[̀-ͯ]+', '', 'g'), 'ØøŁłĐđı', 'OoLlDdi')), 'œ', 'oe'), 'æ', 'ae'), 'ß', 'ss')
@@ -472,7 +435,7 @@ create or replace function eff_extrait(p text, p_motif text) returns text langua
   from (select eff_plat(p) t) y, lateral (select (regexp_match(y.t, '(' || p_motif || ')'))[1] m) z
 $$;
 revoke all on function eff_motif_lettres(text), eff_borner(text, text, boolean), eff_inverse(text), eff_motif_nom(text), eff_motif_souple(text), eff_motif_telephone(text), eff_telephone_souple(text), eff_motif_exact(text), eff_plat(text), eff_texte(text, text, text),
-  eff_json(jsonb, text, text, text, text), eff_json_vide(jsonb, text), eff_liste(text[], text, text), eff_details(jsonb), eff_corbeille_reduite(jsonb, text, text), eff_fondre(text), eff_mots(text), eff_est_elle(text, text[], text[], boolean), eff_variantes(text), eff_crible(text[], text[]),
+  eff_json(jsonb, text, text, text, text), eff_json_vide(jsonb, text), eff_liste(text[], text, text), eff_details(jsonb), eff_fondre(text), eff_mots(text), eff_est_elle(text, text[], text[], boolean), eff_variantes(text), eff_crible(text[], text[]),
   eff_regle_sure(text[], text[]), eff_regle_exacte(text[]), eff_regle_mot(text), eff_regle_collee(text[], text[]), eff_touche(text, text, text), eff_extrait(text, text) from public, anon, authenticated;
 
 -- ---- 5. Où un texte libre peut citer la personne -------------------------------------------------------------------------------------------------------------
@@ -522,7 +485,7 @@ language sql immutable set search_path = public, pg_temp as $$
     (42, 'partenaires_notifs_courses', array['apercu', 'apercu_envoye'], 'mots', null),
     (60, 'notifications', array['titre', 'corps', 'donnees', 'lien', 'titre_push', 'corps_push', 'cle_unique', 'cle_groupe'], 'ligne', null),
     (61, 'notifications_evenements', array['details'], 'ligne', null),
-    (62, 'documents_historique', array['ligne'], 'mots', 'not historique_comptable(x.ligne)'),
+    (62, 'documents_historique', array['ligne'], 'mots', 'not historique_comptable(x.document_id, x.ligne)'),
     (63, 'corbeille', array['ligne', 'liees'], 'mots', null),
     (64, 'journal', array['libelle', 'details'], 'mots', null)
 $$;
@@ -530,7 +493,7 @@ revoke all on function carte_effacement() from public, anon, authenticated;
 
 -- Ce qui reste volontairement, avec la raison dite à l'écran. « colonnes » : seulement elles. « condition » : seulement ces lignes ; les autres se nettoient.
 create or replace function carte_gardee() returns table (nom_table text, raison text, colonnes text[], condition text) language sql immutable set search_path = public, pg_temp as $$
-  values ('documents', 'facture', null::text[], 'x.type <> ''devis'' or x.contenu ? ''client_fige'''), ('documents_historique', 'facture', null, 'historique_comptable(x.ligne)'),
+  values ('documents', 'facture', null::text[], 'x.type <> ''devis'' or x.contenu ? ''client_fige'''), ('documents_historique', 'facture', null, 'historique_comptable(x.document_id, x.ligne)'),
     ('documents_nets', 'facture', null, null), ('fiduciaire_factures', 'facture', null, null), ('fiduciaire_releves', 'releve', null, null), ('banque_mouvements', 'banque', null, null), ('banque_depenses', 'banque', null, null),
     ('partenaires', 'partenaire', null, null), ('partenaires_prives', 'partenaire', null, null), ('profils', 'equipe', null, null), ('paie_employes', 'equipe', null, null), ('paie_fiches', 'equipe', null, null),
     ('membres', 'equipe', null, null), ('options_journal', 'equipe', null, null), ('journaux_archives', 'equipe', null, null), ('reglages', 'reglage', null, null), ('reglages_historique', 'reglage', null, null),
@@ -929,7 +892,7 @@ declare
   s_nom text := btrim(coalesce(p_saisi ->> 'nom', ''));
   s_tel text := regexp_replace(coalesce(p_saisi ->> 'telephone', ''), '\s', '', 'g');
   s_mail text := btrim(coalesce(p_saisi ->> 'email', ''));
-  ds uuid[]; dk uuid[]; dt uuid[]; dtk uuid[]; voyages uuid[]; docs_gardes uuid[]; rs uuid[]; fils uuid[]; liees text[];
+  ds uuid[]; dk uuid[]; dt uuid[]; supprimes jsonb; voyages uuid[]; docs_gardes uuid[]; rs uuid[]; fils uuid[]; liees text[];
   noms text[] := '{}'; dits text[] := '{}'; nom_affiche text; seuls text[] := '{}'; tels text[] := '{}'; mails text[] := '{}'; ids_wa text[] := '{}';
   prenoms text[] := '{}'; noms_f text[] := '{}';
   cand text[] := '{}'; cand_de uuid[] := '{}'; noms_de uuid[] := '{}'; attente text[] := '{}';
@@ -1180,10 +1143,12 @@ begin
   -- Une demande à son numéro mais au nom de quelqu'un d'autre, ou d'un seul mot : montrée, jamais supprimée sans un choix.
   reserves := array(select 'demandes_site:' || s.id from demandes_site s join entites e on e.id = s.entite_id where e.organisation_id = p_org and s.id <> all (ss) and exists (select 1 from unnest(tels) t where meme_telephone(t, s.telephone) or meme_telephone(t, s.telephone_saisi)));
 
-  -- Dossiers à garder, actifs (dk) ou dans la corbeille (dtk) : la même règle (dossier_comptable, corbeille_comptable).
+  -- Dossiers à garder (dk) : dossier_comptable. Ceux que quelqu'un a supprimés (dt) partent en entier, qu'ils soient en corbeille ou qu'il n'en reste que des copies.
   dk := array(select d.id from dossiers d where d.id = any (ds) and dossier_comptable(d.id));
-  dt := array(select distinct (c.ligne ->> 'id')::uuid from corbeille c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.table_name = 'dossiers' and c.ligne ->> 'client_id' = any ((cs || anciens)::text[]) and (not rejeu or c.supprime_le <= avant));
-  dtk := array(select distinct (c.ligne ->> 'id')::uuid from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = any (dt::text[]) and corbeille_comptable(c.ligne, c.liees));
+  dt := array(select (c.ligne ->> 'id')::uuid from corbeille c join entites e on e.id = c.entite_id where e.organisation_id = p_org and c.table_name = 'dossiers' and c.ligne ->> 'client_id' = any ((cs || anciens)::text[]) and (not rejeu or c.supprime_le <= avant)
+    union select x.dossier_id from dossiers_disparus x join entites e on e.id = x.entite_id where e.organisation_id = p_org and x.client_id = any (cs || anciens) and (not rejeu or x.disparu_le <= avant) and not exists (select 1 from dossiers d where d.id = x.dossier_id));
+  supprimes := (select coalesce(jsonb_agg(jsonb_build_object('ref', c.ligne ->> 'ref', 'recu', (select coalesce(sum((v ->> 'montant')::numeric), 0) from jsonb_array_elements(case jsonb_typeof(c.liees -> 'paiements') when 'array' then c.liees -> 'paiements' else '[]'::jsonb end) v), 'devise', (select g.valeur ->> 'devise' from reglages g where g.entite_id = c.entite_id limit 1),
+      'factures', (select count(distinct h.document_id) from documents_historique h where h.dossier_id = (c.ligne ->> 'id')::uuid and h.ligne ->> 'type' <> 'devis')) order by c.ligne ->> 'ref', c.id), '[]'::jsonb) from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = any (dt::text[]));
   -- La pièce qui justifie un dossier payé : ses factures ou, sans facture, son dernier devis.
   docs_gardes := array(select id from documents where dossier_id = any (dk) and type in ('facture', 'facture_locale'))
     || array(select distinct on (x.dossier_id) x.id from documents x where x.dossier_id = any (dk) and x.type = 'devis'
@@ -1311,22 +1276,16 @@ begin
 
   -- Les copies : corbeille, historique des documents, imports, coordonnées bancaires apprises. Une version de facture émise reste telle quelle, avec le nom qui y était imprimé.
   update documents_historique h set ligne = jsonb_set(h.ligne, '{contenu}', coalesce(h.ligne -> 'contenu', '{}'::jsonb) || jsonb_build_object('client_fige', y.c))
-    from (select distinct on (z.d) z.d, jsonb_build_object('civilite', c.civilite, 'prenom', c.prenom, 'nom', c.nom, 'adresse', c.adresse) c from (select id d, client_id k from dossiers where id = any (ds) union all select (ligne ->> 'id')::uuid, (ligne ->> 'client_id')::uuid from corbeille where table_name = 'dossiers' and ligne ->> 'id' = any (dt::text[])) z join clients c on c.id = z.k) y
-    where h.dossier_id = y.d and historique_comptable(h.ligne) and jsonb_typeof(coalesce(h.ligne -> 'contenu', '{}'::jsonb)) = 'object' and not coalesce(h.ligne -> 'contenu', '{}'::jsonb) ? 'client_fige';
+    from (select distinct on (z.d) z.d, jsonb_build_object('civilite', c.civilite, 'prenom', c.prenom, 'nom', c.nom, 'adresse', c.adresse) c from (select id d, client_id k from dossiers where id = any (ds)) z join clients c on c.id = z.k) y
+    where h.dossier_id = y.d and historique_comptable(h.document_id, h.ligne) and jsonb_typeof(coalesce(h.ligne -> 'contenu', '{}'::jsonb)) = 'object' and not coalesce(h.ligne -> 'contenu', '{}'::jsonb) ? 'client_fige';
   -- Figer le nom sur une facture gardée vient d'en archiver une copie à l'instant même : elle n'apprend rien, elle ne compte pas.
   delete from documents_historique where dossier_id = any (dk) and archive_le = now() and document_id = any (docs_gardes);
-  select count(*) into n from documents_historique where dossier_id = any (ds || dt) and historique_comptable(ligne);
+  select count(*) into n from documents_historique where dossier_id = any (ds) and historique_comptable(document_id, ligne);
   if n > 0 then garde := garde || jsonb_build_object('quoi', 'documents_historique', 'n', n, 'raison', 'facture'); end if;
-  delete from documents_historique where dossier_id = any (ds || dt) and not historique_comptable(ligne);
+  delete from documents_historique where dossier_id = any (ds || dt) and not historique_comptable(document_id, ligne);
   get diagnostics n = row_count; efface := efface || jsonb_build_object('documents_historique', n);
   delete from documents_nets_corbeille where document_id::text = any (liees);
-  -- Un dossier supprimé qui touche à l'argent reste dans la corbeille, réduit comme un dossier actif : ses montants, ses dates, rien d'elle.
-  update corbeille c set ligne = c.ligne || '{"notes": null, "bandeau": null, "champs": {}, "sans_suite_motif": null}', liees = eff_corbeille_reduite(c.liees, motif_lie, mot)
-    where c.table_name = 'dossiers' and c.entite_id in (select id from entites where organisation_id = p_org) and c.ligne ->> 'id' = any (dtk::text[])
-      and (c.ligne, c.liees) is distinct from (c.ligne || '{"notes": null, "bandeau": null, "champs": {}, "sans_suite_motif": null}', eff_corbeille_reduite(c.liees, motif_lie, mot));
-  get diagnostics n = row_count; remplace := remplace || jsonb_build_object('corbeille', n);
-  if cardinality(dtk) > 0 then garde := garde || jsonb_build_object('quoi', 'corbeille', 'n', cardinality(dtk), 'raison', 'comptabilite'); end if;
-  delete from corbeille where table_name = 'dossiers' and entite_id in (select id from entites where organisation_id = p_org) and ligne ->> 'id' <> all (dtk::text[]) and ligne ->> 'id' = any ((ds || dt)::text[]);
+  delete from corbeille where table_name = 'dossiers' and entite_id in (select id from entites where organisation_id = p_org) and ligne ->> 'id' = any ((ds || dt)::text[]);
   get diagnostics n = row_count; efface := efface || jsonb_build_object('corbeille', n);
   delete from banque_contreparties where organisation_id = p_org and client_id = any (cs || anciens);
   get diagnostics n = row_count; efface := efface || jsonb_build_object('banque_contreparties', n);
@@ -1454,7 +1413,7 @@ begin
     'nom', nom_affiche, 'entreprises', coalesce(entreprises, '[]'::jsonb), 'dossiers_effaces', coalesce(refs_supprimes, '[]'::jsonb), 'dossiers_gardes', coalesce(refs_gardes, '[]'::jsonb),
     'efface', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(efface) z(k, v) where v <> '0'::jsonb),
     'remplace', (select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) from jsonb_each(remplace) z(k, v) where v <> '0'::jsonb),
-    'garde', garde, 'argent', ouvert, 'fichiers', fichiers, 'homonymes', homonymes, 'ecartes', ecartes, 'extraits', passe -> 'extraits', 'candidats', candidats, 'anciennes', cardinality(anciens), 'conversations', qui_wa,
+    'garde', garde, 'argent', ouvert, 'dossiers_supprimes', supprimes, 'fichiers', fichiers, 'homonymes', homonymes, 'ecartes', ecartes, 'extraits', passe -> 'extraits', 'candidats', candidats, 'anciennes', cardinality(anciens), 'conversations', qui_wa,
     'mentions', mentions, 'mentions_n', jsonb_build_object('sur', n_sur, 'voyage', n_voyage, 'numero', n_numero, 'proche', n_collee, 'nom_seul', n_seul, 'fichier', n_fichier),
     -- Ce qui dépend des choix : hors du jeton, pour que cocher une ligne ne périme pas l'aperçu.
     'decisions', jsonb_build_object('retirees', n_retirees, 'gardees', n_gardees, 'laisses', laisses, 'fichiers_choisis', fichiers_choisis),
