@@ -94,7 +94,7 @@ test("la démonstration efface comme la base : aperçu sans effet, refus, homony
   assert.deepEqual([basile.whatsapp_conversations.map((c) => c.id), basile.taches[0].titre], [["w9"], "Rappeler [effacé] au 07700 900123"]);
   const site = base(); site.demandes_site = [{ id: "s1", entite_id: "e", nom: "Basile Tournemine", telephone: "07700 900123" }];
   const sq = outils(site).effacer({ clients: ["c1"] });
-  assert.deepEqual([sq.mentions_n.numero, sq.mentions[0].cle, sq.efface.demandes_site], [1, "demandes_site:s1", undefined]);
+  assert.deepEqual([sq.mentions_n.numero, sq.mentions[0].cle, sq.mentions[0].extrait, sq.efface.demandes_site], [1, "demandes_site:s1", "Basile Tournemine 07700 900123", undefined]);
   assert.ok(outils(site).effacer({ clients: ["c1"], essai: false, jeton: sq.jeton }).recu);
   assert.equal(site.demandes_site[0].telephone, "07700 900123");
   // De l'argent ouvert : dit avec son montant, puis gardé au dossier.

@@ -711,7 +711,7 @@ console.log("== Un effacement ne touche que ce qui est à elle au moment où il 
   const db = await copier(origine);
   await db.exec(`update clients set telephone = '${NB}' where id = '${C(0)}'; ${basile()} delete from whatsapp_conversations where id = '${VB}';`);
   const e = await effacer(db, { clients: [C(0)] }), m = e.mentions?.find((x) => x.avis === "numero"), image = await db.dumpDataDir();
-  ok(m?.cle === `demandes_site:${uid("A", 8701)}` && e.mentions_n.numero === 1, `une demande du site à son numéro et au nom d'un autre : montrée, décochée${m ? "" : ` : ${JSON.stringify(e).slice(0, 300)}`}`);
+  ok(m?.cle === `demandes_site:${uid("A", 8701)}` && e.mentions_n.numero === 1 && /Basile Tournemine/.test(m.extrait), `une demande du site à son numéro et au nom d'un autre : montrée avec ce nom, décochée${m ? "" : ` : ${JSON.stringify(e).slice(0, 300)}`}`);
   await effacer(db, { clients: [C(0)], essai: false, jeton: e.jeton });
   ok((await q(db, "select telephone from demandes_site where id = $1", [uid("A", 8701)]))[0]?.telephone === NB, "… gardée telle quelle");
   const db2 = new PGlite({ loadDataDir: image });

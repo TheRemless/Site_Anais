@@ -70,6 +70,7 @@ create table if not exists dossiers_disparus (
   disparu_le timestamptz not null default now()
 );
 create index if not exists dossiers_disparus_client on dossiers_disparus (client_id);
+create index if not exists dossiers_disparus_entite on dossiers_disparus (entite_id);
 alter table dossiers_disparus enable row level security;
 revoke all on dossiers_disparus from public, anon, authenticated;
 create or replace function noter_dossier_disparu() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
@@ -1317,7 +1318,9 @@ begin
       for r2 in select m from jsonb_array_elements(eff_phrases(p_org, r.t, r.cles, motif_mots, voyages, 2147483647)) m loop
         avis := case when r2.m ? 'voyage' then 'voyage' when r2.m ->> 'cle' = any (reserves) then 'numero' when r2.m ->> 'cle' = any (composes) then 'nom_seul' else 'sur' end;
         if avis = 'voyage' then n_voyage := n_voyage + 1; elsif avis = 'numero' then n_numero := n_numero + 1; elsif avis = 'nom_seul' then n_seul := n_seul + 1; else n_sur := n_sur + 1; end if;
-        if jsonb_array_length(mentions) < 100 then mentions := mentions || jsonb_build_array((r2.m - 'voyage') || jsonb_build_object('avis', avis)); end if;
+        if jsonb_array_length(mentions) < 100 then mentions := mentions || jsonb_build_array((r2.m - 'voyage') || jsonb_build_object('avis', avis)
+          -- À qui est la demande : sans ce nom, personne ne peut trancher.
+          || case when avis = 'numero' then (select jsonb_build_object('extrait', btrim(concat_ws(' ', d.nom, d.telephone))) from demandes_site d where 'demandes_site:' || d.id = r2.m ->> 'cle') else '{}'::jsonb end); end if;
         if (avis <> 'sur' and r2.m ->> 'cle' = any (retirer)) or (avis = 'sur' and not r2.m ->> 'cle' = any (garder)) then
           a_retirer := jsonb_set(a_retirer, array[r.t], coalesce(a_retirer -> r.t, '[]'::jsonb) || to_jsonb(substr(r2.m ->> 'cle', length(r.t) + 2)));
         else n_gardees := n_gardees + 1;
