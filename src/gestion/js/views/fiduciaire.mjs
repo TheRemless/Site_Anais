@@ -17,7 +17,7 @@ import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
 import { relevesAllumes } from "../releves-calc.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
-import { tr, pluriel, enThai } from "../i18n.mjs";
+import { tr, pluriel, enThai, langueActive } from "../i18n.mjs";
 
 // Libellés des champs du bloc de réglages (fonctions : la langue de l'interface peut changer après le chargement du module).
 const LIBELLES_REGLAGES = {
@@ -144,6 +144,21 @@ export async function vueFiduciaire() {
       h("div", { class: "actions" }, bouton, !simple && peut("partenaires.nets") && !ancien && !(l.manque || []).includes("service_supprime") ? h("button", { class: "lien", type: "button", onclick: () => revoirCalcul(l) }, tr("Revoir le calcul")) : null)
     );
   }
+
+  // Une ligne que la base refuse (commission datée dans le futur…) n'arrête pas les autres : on dit ensuite lesquelles sont passées de côté.
+  const creerToutes = (factures) =>
+    agir(async () => {
+      const { emettreToutes } = await import("../releves-lot.mjs");
+      const { creees, refusees } = await emettreToutes(factures, (l) => etat.store.fiduciaireEmettre(l.reservation_id, null, "facture"));
+      if (refusees.length) {
+        // La référence du dossier suffit à retrouver la ligne ; le libellé entier remplirait l'écran d'un téléphone.
+        const nom = (l) => (String(l.libelle).match(/\(booking ([^)]+)\)/) || [])[1] || l.libelle;
+        const liste = refusees.slice(0, 3).map((x) => `${nom(x.ligne)} (${x.erreur})`).join(" ; ") + (refusees.length > 3 ? " …" : "");
+        const fait = t("creees", pluriel(creees, "{n} facture créée.", "{n} factures créées."), { n: creees });
+        throw new Error(`${fait} ${pluriel(refusees.length, "{n} service non facturé : {liste}", "{n} services non facturés : {liste}", { liste })}`);
+      }
+      return creees;
+    }, (n) => t("creees", tr("{n} facture(s) créée(s).", { n }), { n }));
 
   // Une longue liste ne cache pas ce qui suit : on en montre une partie, le reste à la demande.
   const plus = (total, montre, suite) => (total > montre ? h("p", { class: "fid-plus" }, h("button", { class: "secondaire", type: "button", onclick: suite }, t("voir_plus", tr("Voir la suite ({n})", { n: total - montre }), { n: total - montre }))) : null);
@@ -303,7 +318,7 @@ export async function vueFiduciaire() {
     const aPreparer = etatEcran.preparer.filter((l) => (l.type === "facture" || !simple) && !(simple && l.a_revoir && !l.type));
     const factures = aPreparer.filter((l) => l.type === "facture" && l.destinataire_nom && l.destinataire_adresse);
     const mois = [...new Set(etatEcran.liste.map((x) => String(x.date_facture).slice(0, 7)))].sort().reverse();
-    const nomMois = (m) => { const [a, mm] = m.split("-"); return simple ? `${mm}/${a}` : `${formatDate(`${m}-01`).replace(/^\d+\s/, "")}`; };
+    const nomMois = (m) => { const [a, mm] = m.split("-"); if (simple) return `${mm}/${a}`; const x = new Intl.DateTimeFormat(langueActive() === "en" ? "en-GB" : "fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`)); return x.charAt(0).toUpperCase() + x.slice(1); };
     const choix = (id, libelle, options, valeur, onchange) => h("label", { class: "fid-filtre", for: id }, h("span", null, libelle), h("select", { id, onchange: (e) => onchange(e.target.value) }, options.map(([v, l]) => h("option", { value: v, selected: v === valeur }, l))));
     const actif = reglagesFid(reglages()).actif;
     // replaceChildren écrirait « null » : les blocs absents sont retirés.
@@ -315,7 +330,7 @@ export async function vueFiduciaire() {
       !actif && !aPreparer.length ? null : h(
         "section",
         { class: "fid-bloc", "aria-labelledby": "fid-titre-prep" },
-        h("div", { class: "fid-bloc-tete" }, h("h2", { id: "fid-titre-prep" }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; agir(async () => { let n = 0; try { for (const l of factures) { await etat.store.fiduciaireEmettre(l.reservation_id, null, "facture"); n++; } } catch (err) { throw new Error(n ? `${err.message} (${tr("{n} facture(s) créée(s) avant l'erreur", { n })})` : err.message); } return n; }, (n) => t("creees", tr("{n} facture(s) créée(s).", { n }), { n })); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
+        h("div", { class: "fid-bloc-tete" }, h("h2", { id: "fid-titre-prep" }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; creerToutes(factures); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
         aPreparer.length ? [h("div", { class: "fid-liste" }, aPreparer.slice(0, etatEcran.nbPrep).map(carteAPreparer)), plus(aPreparer.length, etatEcran.nbPrep, () => { etatEcran.nbPrep += 24; rendre(); })] : vide(t("rien", tr("Rien à préparer pour le moment")), simple ? "" : tr("Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés."))
       ),
       h(

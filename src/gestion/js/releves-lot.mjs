@@ -129,3 +129,18 @@ export async function archiveFactures({ factures, slug, fabriquer, progres, date
   const fichiers = sortis.map((x, i) => ({ nom: noms[i], blob: x.blob }));
   return { nom: `invoices-${mois.length === 1 && mois[0] ? mois[0] : "selection"}-${slug}.zip`, octets: await archive(fichiers, date) };
 }
+
+// « Tout créer » : chaque ligne est émise l'une après l'autre ; un refus ne bloque pas les suivantes.
+export async function emettreToutes(lignes, emettre) {
+  let creees = 0;
+  const refusees = [];
+  for (const ligne of lignes) {
+    try {
+      await emettre(ligne);
+      creees++;
+    } catch (err) {
+      refusees.push({ ligne, erreur: err.message });
+    }
+  }
+  return { creees, refusees };
+}

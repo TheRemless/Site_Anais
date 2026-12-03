@@ -3068,7 +3068,6 @@ export const EN = {
   "Annuler par un avoir les {montant} déjà facturés pour ce service ? L'avoir est définitif.": "Cancel the {montant} already invoiced for this service with a credit note? The credit note is final.",
   "Avoir {numero} émis.": "Credit note {numero} issued.",
   "Annuler par un avoir ({montant})": "Cancel with a credit note ({montant})",
-  "{n} facture(s) créée(s) avant l'erreur": "{n} invoice(s) created before the error",
   "Le service a été supprimé alors qu'il était déjà facturé": "The service was deleted although it had already been invoiced",
   // Fiduciaire, lot H (17.11.2026)
   "Ces réglages ne s'appliquent pas encore, la base attend sa mise à jour (migration 36).": "These settings do not apply yet, the database is waiting for its update (migration 36).",

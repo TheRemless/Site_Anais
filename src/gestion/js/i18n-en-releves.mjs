@@ -144,6 +144,10 @@ export const EN_RELEVES = {
   "Ouvrir le partage": "Open sharing",
   "Enregistrer l'archive": "Save the archive",
   "Mise en page du PDF du mois": "Layout of the month PDF",
+  "{n} facture créée.": "{n} invoice created.",
+  "{n} factures créées.": "{n} invoices created.",
+  "{n} service non facturé : {liste}": "{n} service not invoiced: {liste}",
+  "{n} services non facturés : {liste}": "{n} services not invoiced: {liste}",
   "Condensé, plusieurs partenaires par page": "Condensed, several partners per page",
   "Une page par partenaire": "One page per partner",
 };

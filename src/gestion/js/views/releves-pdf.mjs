@@ -158,84 +158,88 @@ export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire 
   return { tete, suite, blocs };
 }
 
-// ---- Mise en page condensée : les relevés s'enchaînent, l'émetteur une fois par page ---------------------------------------------------
-// Un élément à poser : un nœud, ou une rangée d'un tableau (`table` : le même objet pour toutes les rangées d'un même tableau).
-const libre = (noeud, rappel = false) => ({ noeud, rappel });
-const rangeeDe = (table, noeud) => ({ noeud, table });
+// ---- Mise en page condensée : un seul tableau continu, le partenaire est une ligne de groupe, son total aligné sous les colonnes -------
+// Un élément à poser : une rangée du tableau de la page. `devise` : les titres de colonnes la nomment, une autre devise ouvre son tableau.
+const pleine = (classe, ...contenu) => h("tr", { class: classe }, h("td", { colspan: 8 }, ...contenu));
 
-function blocCondense({ version, precedente = null }) {
+export function blocCondense({ version, precedente = null }) {
   const c = version.contenu;
   const lignes = c.lignes.map(calculerLigne);
   const t = totaux(lignes);
   const nom = c.partenaire.nom || PDF.nomManque;
+  const rangee = (noeud, rappel = false) => ({ noeud, devise: c.devise, rappel });
   const mentions = [PDF.version(version.version), version.envoye_le ? PDF.envoye(dateEn(version.envoye_le)) : null].filter(Boolean).join(", ");
-  const tete = [libre(h("div", { class: "rel-bloc-tete" }, h("div", null, h("strong", null, nom), c.partenaire.adresse ? h("span", null, c.partenaire.adresse) : null), h("span", null, mentions)))];
-  if (precedente) tete.push(libre(h("p", { class: "rel-revision" }, PDF.revision(precedente.version, dateEn(precedente.envoye_le)))));
-  if (!lignes.length) tete.push(libre(h("p", { class: "rel-vide" }, PDF.vide)));
-  const table = { classe: "rel-table", entetes: () => enTetes(c.devise) };
-  const chiffreCourt = (titre, valeur, fort) => h("span", { class: fort ? "fort" : null }, `${titre}: `, h("b", null, montantEn(valeur)));
-  const pied = [
-    libre(
-      h(
-        "div",
-        { class: "rel-bloc-totaux" },
-        h("p", { class: "rel-bloc-chiffres" }, chiffreCourt(PDF.entrees, t.entrees), chiffreCourt(PDF.sorties, t.sorties), chiffreCourt(PDF.solde, t.solde, true), chiffreCourt(PDF.part, t.part), chiffreCourt(PDF.facture, t.facture)),
-        h("p", null, PDF.resume(t.services, montantEn(t.vente), montantEn(t.reste_net), montantEn(t.reste_commission), c.devise), t.sans_facture ? h("span", { class: "rel-alerte" }, ` ${PDF.sansFacture(t.sans_facture)}`) : null)
+  // Seuls les montants restants non nuls, une fois, sur la ligne du partenaire.
+  const restes = [t.reste_net ? PDF.resteNet(montantEn(t.reste_net), c.devise) : null, t.reste_commission ? PDF.resteCommission(montantEn(t.reste_commission), c.devise) : null].filter(Boolean);
+  const tete = [
+    rangee(
+      pleine(
+        "rel-groupe",
+        h("div", { class: "rel-groupe-haut" }, h("span", null, h("strong", null, nom), c.partenaire.adresse ? ` ${c.partenaire.adresse}` : null), h("span", null, [...restes, mentions].join(" · "))),
+        precedente ? h("div", { class: "rel-pnote" }, PDF.revision(precedente.version, dateEn(precedente.envoye_le))) : null
       )
     ),
   ];
-  const groupes = groupesDe(tete, lignes.map((l) => rangeeDe(table, ligneService(l))), pied);
+  if (!lignes.length) tete.push(rangee(pleine("rel-grise", PDF.vide)));
+  const total = h(
+    "tr",
+    { class: "rel-groupe-total" },
+    h("td", { colspan: 3 }, `${PDF.totalReleve(t.services, t.sans_facture)}. ${PDF.solde}: ${montantEn(t.solde)}`),
+    cellule("pc-factures pc-num", montantEn(t.facture)),
+    cellule("pc-num", montantEn(t.vente)),
+    cellule("pc-num", montantEn(t.sorties)),
+    cellule("pc-num", montantEn(t.entrees)),
+    cellule("pc-num", montantEn(t.part))
+  );
+  const groupes = groupesDe(tete, lignes.map((l) => rangee(ligneService(l))), [rangee(total)]);
   const changements = precedente ? changementsEn(comparer(precedente.contenu.lignes, c.lignes)) : [];
   if (changements.length) {
-    const suivi = { classe: "rel-table rel-table-changements", entetes: () => PDF.colonnesChangements.map((x, i) => h("th", { class: i ? null : "pc-ref" }, x)) };
-    const rangees = changements.map((x) => rangeeDe(suivi, h("tr", null, cellule("pc-ref", x.dossier), cellule("", x.libelle), cellule("", x.texte))));
-    groupes.push(...groupesDe([libre(h("h2", null, PDF.changements(precedente.version)))], rangees, []));
+    const titre = rangee(pleine("rel-suivi", PDF.changements(precedente.version)));
+    const rangees = changements.map((x) => rangee(h("tr", { class: "rel-suivi-ligne" }, h("td", null), cellule("pc-ref", x.dossier), cellule("", x.libelle), h("td", { colspan: 5 }, x.texte))));
+    groupes.push(...groupesDe([titre], rangees, [], { debut: 1, fin: 1 }));
   }
-  return { groupes, rappel: () => libre(h("p", { class: "rel-bloc-suite" }, PDF.continue(nom, version.version)), true) };
+  return { groupes, rappel: () => rangee(pleine("rel-groupe", h("strong", null, PDF.continue(nom, version.version))), true) };
 }
 
-// Les pages, avec ce qu'il faut pour essayer de poser puis revenir en arrière.
-function pagesCondensees(hote, tete) {
+// Les colonnes du tableau continu : « Net paid » et « Commission received » plus larges, pour que la date tienne à côté du montant.
+const enTetesContinus = (devise) => PDF.colonnes.map(([c, t], i) => h("th", { class: i === 5 || i === 6 ? `${c} pc-date-montant` : c }, c.startsWith("pc-num") ? [t, h("small", null, devise)] : t));
+
+// Les pages du tableau continu, avec ce qu'il faut pour essayer de poser puis revenir en arrière. `depart` : la dernière page de la synthèse,
+// dont la place restante accueille les premiers relevés.
+function pagesContinues(hote, tete, depart) {
   const pages = [];
-  const poses = [];
-  let corps;
+  const tables = new WeakMap();
   const nouvelle = () => {
-    corps = h("div", { class: "rel-corps" }, tete());
+    const corps = h("div", { class: "rel-corps" }, tete());
     const page = h("div", { class: "rel-page rel-condense" }, corps, h("div", { class: "rel-pied" }));
     hote.append(page);
-    pages.push({ page, corps, poses: [] });
+    pages.push({ page, corps, poses: [], partagee: false });
   };
-  nouvelle();
+  if (depart) pages.push({ page: depart, corps: depart.querySelector(".rel-corps"), poses: [], partagee: true });
+  else nouvelle();
   const courante = () => pages[pages.length - 1];
   return {
     pages,
     nouvelle,
-    supprimer() {
-      pages.pop().page.remove();
-      corps = courante().corps;
-    },
-    poser({ noeud, table, rappel }) {
+    poser({ noeud, devise, rappel }) {
       const ici = courante();
+      const dernier = ici.corps.lastElementChild;
+      let table = dernier && tables.get(dernier) === devise ? dernier : null;
+      const ajoutes = [];
       if (!table) {
-        corps.append(noeud);
-        ici.poses.push({ rappel, retirer: () => noeud.remove() });
-        return;
+        // Sur la page de la synthèse, les relevés s'annoncent : son en-tête ne parle que d'elle.
+        if (ici.partagee && !ici.poses.length) ajoutes.push(h("h2", null, `${PDF.titreCondense}. ${PDF.mentionCondense}`));
+        table = h("table", { class: "rel-table rel-continu" }, h("thead", null, h("tr", null, enTetesContinus(devise))), h("tbody"));
+        tables.set(table, devise);
+        ajoutes.push(table);
+        ici.corps.append(...ajoutes);
       }
-      const dernier = corps.lastElementChild;
-      let el = dernier && dernier.tagName === "TABLE" && poses.find((x) => x.el === dernier && x.table === table);
-      let neuf = false;
-      if (!el) {
-        const tbody = h("tbody");
-        el = { table, tbody, el: h("table", { class: table.classe }, h("thead", null, h("tr", null, table.entetes())), tbody) };
-        poses.push(el);
-        corps.append(el.el);
-        neuf = true;
-      }
-      el.tbody.append(noeud);
-      ici.poses.push({ retirer: () => (noeud.remove(), neuf && el.el.remove()) });
+      table.querySelector("tbody").append(noeud);
+      ici.poses.push({ rappel, retirer: () => (noeud.remove(), ajoutes.forEach((x) => x.remove())) });
     },
-    deborde: () => corps.scrollHeight > corps.clientHeight + 1,
-    vide: () => courante().poses.every((x) => x.rappel),
+    deborde: () => courante().corps.scrollHeight > courante().corps.clientHeight + 1,
+    // La page de la synthèse n'est jamais « vide » : ce qui n'y tient pas va sur la suivante.
+    vide: () => !courante().partagee && courante().poses.every((x) => x.rappel),
     marque: () => courante().poses.length,
     revenir(repere) {
       const ici = courante();
@@ -244,7 +248,8 @@ function pagesCondensees(hote, tete) {
   };
 }
 
-export function composerCondense(hote, releves) {
+// Rend les pages ajoutées après `synthese` (les pages de la synthèse, dont la dernière est complétée).
+function composerCondense(hote, releves, synthese) {
   const premier = releves[0].version;
   const periode = moisEn(premier.mois);
   // L'émetteur une fois par page, sur deux lignes : la place va aux relevés.
@@ -256,22 +261,27 @@ export function composerCondense(hote, releves) {
       h("div", { class: "rel-emetteur" }, h("strong", null, e.nom), h("div", null, [e.sous_titre, e.adresse, e.telephone, e.licence, e.contact].filter(Boolean).map((x) => String(x).replace(/\s*\n\s*/g, ", ")).join(" · "))),
       h("div", { class: "rel-titre" }, h("h1", null, `${PDF.titreCondense}, ${periode}`), h("p", { class: "rel-mention" }, PDF.mentionCondense))
     );
-  const page = pagesCondensees(hote, tete);
+  const page = pagesContinues(hote, tete, synthese[synthese.length - 1] || null);
   enchainer(releves.map(blocCondense), page);
-  return page.pages.map((x) => x.page);
+  // La règle du solde une fois par page qui porte des relevés.
+  for (const x of page.pages) if (x.poses.length) x.page.append(h("div", { class: "rel-regle" }, PDF.regle));
+  return page.pages.filter((x) => !x.partagee).map((x) => x.page);
 }
 
 // Pages HTML d'un document (synthèse facultative puis relevés), posées hors écran le temps de les mesurer.
-// condense : les relevés à la suite ; sans lui, chacun commence sa page (PDF d'un partenaire, archive).
+// condense : les relevés dans un tableau continu ; sans lui, chacun commence sa page (PDF d'un partenaire, archive).
 export function composerPages(hote, { synthese = null, releves, condense = false }) {
   const numeroter = (liste) => {
     liste.forEach((page, i) => (page.querySelector(".rel-pied").textContent = PDF.page(i + 1, liste.length)));
     return liste;
   };
-  const ensemble = condense && releves.length > 0;
-  const parties = [...(synthese ? [blocsSynthese(synthese)] : []), ...(ensemble ? [] : releves.map(blocsReleve))];
-  const pages = parties.flatMap((p) => numeroter(paginer(hote, p)));
-  return ensemble ? [...pages, ...numeroter(composerCondense(hote, releves))] : pages;
+  if (condense && releves.length) {
+    // Un seul document continu, numéroté d'un bout à l'autre : les relevés commencent sous la synthèse s'il reste de la place.
+    const debut = synthese ? paginer(hote, blocsSynthese(synthese)) : [];
+    return numeroter([...debut, ...composerCondense(hote, releves, debut)]);
+  }
+  const parties = [...(synthese ? [blocsSynthese(synthese)] : []), ...releves.map(blocsReleve)];
+  return parties.flatMap((p) => numeroter(paginer(hote, p)));
 }
 
 export async function fabriquerPdfReleves(demande, nom) {
