@@ -43,7 +43,7 @@ export async function chargerMois({ acces, mois, ajd, tous = acces, banque = tou
     banque ? essayer(async () => Promise.all(((await comptesDeLOrganisation()) || []).map(async (compte) => ({ compte, ...(await essayer(() => s.banqueMois(compte.id, mois, []))) })))) : { valeur: [] },
     // Ce que la banque prouve pour chaque fiche, tous relevés confondus : un virement passe d'un mois à l'autre.
     banque ? essayer(() => s.banquePartsFiches(organisationActiveId())) : { valeur: [] },
-    banque ? essayer(() => devisesCachees(organisationActiveId())) : { valeur: new Set() },
+    banque ? essayer(() => devisesCachees(organisationActiveId())) : { valeur: tous.some((a) => contexteEntreprise(a.id).moduleActif("banque")) ? null : new Set() },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireAPreparer()) : { valeur: [] },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireListe()) : { valeur: [] },
     parEntreprise(avec("releves"), async (id) => {

@@ -161,13 +161,4 @@ export const EN_RELEVES = {
   "{n} services non facturés": "{n} services not invoiced",
   "La liste n'a pas pu être relue : vérifiez dans les factures émises avant de recommencer.": "The list could not be read again: check the issued invoices before trying again.",
   "Fermer la liste": "Close the list",
-  "Lecture de la banque…": "Reading the bank…",
-  "Le relevé bancaire de {mois} n'est pas importé. Importez-le dans la Banque, puis revenez ici.": "The bank statement for {mois} is not imported. Import it in Bank, then come back here.",
-  "Aucun mouvement de {mois} n'est rattaché à un partenaire.": "No bank movement of {mois} is linked to a partner.",
-  "Relevé enregistré. {n} mouvement de la banque reste à expliquer et n'y est pas.": "Statement saved. {n} bank movement is still unexplained and is not in it.",
-  "Relevé enregistré. {n} mouvements de la banque restent à expliquer et n'y sont pas.": "Statement saved. {n} bank movements are still unexplained and are not in it.",
-  "Relevé enregistré.": "Statement saved.",
-  "Relevé pour la fiduciaire (PDF)": "Statement for the accountant (PDF)",
-  "Par partenaire : la date de chaque mouvement bancaire et notre commission. Ce qui n'est pas passé en banque n'y est pas.": "By partner: the date of each bank movement and our commission. Anything that did not go through the bank is left out.",
-  "Documents détaillés": "Detailed documents",
 };

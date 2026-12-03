@@ -169,22 +169,6 @@
 .paie-filigrane { position: absolute; left: 0; right: 0; top: 130mm; text-align: center; transform: rotate(-24deg); color: rgba(162, 47, 47, 0.28); font-size: 64pt; font-weight: 700; letter-spacing: 0.12em; pointer-events: none; z-index: 2; }
 
 /* Pages du PDF, composées hors écran : A4 en paysage à 96 dpi (releves-pdf.mjs). Montserrat a des chiffres alignés, lisibles dans l'image. */
-/* Relevé de la fiduciaire : A4 en portrait, un partenaire par bloc (releve-banque-pdf.mjs). */
-.rb-page { position: relative; width: 794px; height: 1123px; padding: 44px 52px 36px; overflow: hidden; background: #fff; color: #111; font-family: "Montserrat", sans-serif; font-size: 11.5px; line-height: 1.2; }
-.rb-page header { display: flex; justify-content: space-between; margin-bottom: 14px; }
-.rb-page header strong { font-size: 15px; }
-.rb-page h1 { margin: 0 0 4px; font-size: 17px; }
-.rb-page .rb-droite { text-align: right; }
-.rb-page table { width: 100%; border-collapse: collapse; }
-.rb-page th { padding: 4px 2px; text-align: left; border-bottom: 2px solid #111; }
-.rb-page td { padding: 2.4px 2px; vertical-align: top; border: 0; }
-.rb-page tbody { border-bottom: 1px solid #999; }
-.rb-page .rb-partenaire { width: 58%; }
-.rb-page .rb-partenaire small { display: block; font-size: 9px; color: #444; }
-.rb-page .rb-num { text-align: right; font-variant-numeric: tabular-nums; }
-.rb-page .rb-fort td { font-weight: 700; }
-.rb-page .rb-total td { padding-top: 7px; font-size: 14px; font-weight: 700; border-top: 2px solid #111; }
-.rb-page .rb-pied { position: absolute; right: 52px; bottom: 14px; font-size: 9px; color: #444; }
 .hote-releves { position: absolute; left: -10000px; top: 0; width: 1123px; }
 .rel-page { position: relative; width: 1123px; height: 794px; padding: 40px 40px 48px; overflow: hidden; background: #fff; color: #1f2a2a; font-family: "Montserrat", sans-serif; font-size: 11px; line-height: 1.35; }
 .rel-page .rel-corps { height: 100%; overflow: hidden; }

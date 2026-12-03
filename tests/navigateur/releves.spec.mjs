@@ -1,7 +1,7 @@
 // Les relevés du mois dans un vrai navigateur, sur la démo : une archive d'un PDF par partenaire, la sélection, et le « PDF du mois »
 // condensé qui prend moins de pages qu'une page par partenaire.
 import fs from "node:fs";
-import { test, expect, CLES, ORDINATEUR, TELEPHONE } from "./aides.mjs";
+import { test, expect, ORDINATEUR, TELEPHONE } from "./aides.mjs";
 
 // Les noms des fichiers d'une archive, lus dans son index (zip-simple.mjs : sans compression, noms en UTF-8).
 function noms(zip) {
@@ -344,36 +344,4 @@ test("PDF : montants entiers sur une ligne, et chaque colonne s'additionne", asy
   expect(r.barres).toEqual(["99,000.00"]);
   expect(r.barresSepare).toEqual(["99,000.00"]);
   expect(r.mention).toBe(true);
-});
-
-test("relevé pour la fiduciaire : un PDF par partenaire et date de banque, sans rien d'autre", async ({ gestion, page }) => {
-  await page.setViewportSize(ORDINATEUR);
-  await gestion.demo();
-  await gestion.entreprise("Excursions démo");
-  await gestion.aller("#/fiduciaire");
-  await page.locator("details.fid-reglages > summary").click();
-  await page.locator('[id^="fid-reg-releves"]').check();
-  await page.locator("details.fid-reglages button[type=submit]").click();
-  // La démo n'a rien de validé : une commission et un net rattachés à deux mouvements du mois.
-  await page.evaluate((cle) => {
-    const d = JSON.parse(localStorage.getItem(cle));
-    const ent = d.entites.find((e) => e.nom === "Excursions démo").id;
-    const mois = d.banque_mouvements.filter((m) => m.date.startsWith("2026-11"));
-    const nets = d.reservations_nets.filter((n) => (d.reservations.find((r) => r.id === n.reservation_id) || {}).entite_id === ent);
-    const commission = nets.find((n) => Number(n.commission_recue) > 0);
-    const net = nets.find((n) => Number(n.net_paye) > 0);
-    const entree = mois.find((m) => m.montant > 0);
-    const sortie = mois.find((m) => m.montant < 0);
-    d.banque_rapprochements = d.banque_rapprochements.filter((r) => ![entree.id, sortie.id].includes(r.mouvement_id));
-    for (const [m, cible, n, montant] of [[entree, "commission", commission, 270], [sortie, "net", net, Number(net.net_paye)]])
-      d.banque_rapprochements.push({ id: crypto.randomUUID(), mouvement_id: m.id, organisation_id: m.organisation_id, entite_id: m.entite_id, cible, cible_id: n.id, cible_entite_id: ent, montant, statut: "valide", lot: crypto.randomUUID(), libelle: "", categorie: "", raison: "", confiance: null, origine: "personne" });
-    localStorage.setItem(cle, JSON.stringify(d));
-  }, CLES["?demo"]);
-  await page.reload();
-  await gestion.aller("#/fiduciaire/releves/2026-11");
-  const [d] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), gestion.bouton("Relevé pour la fiduciaire (PDF)").click()]);
-  expect(d.suggestedFilename()).toBe("partner-commissions-2026-11-excursions.pdf");
-  const chemin = process.env.RELEVE_BANQUE_PDF;
-  if (chemin) fs.copyFileSync(await d.path(), chemin);
-  expect(pages(fs.readFileSync(await d.path()))).toBe(1);
 });
