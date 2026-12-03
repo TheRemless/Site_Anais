@@ -521,3 +521,14 @@ test("paiement du client : retirer le second seulement si l'autre est encore là
   await executer(bon, { code: "supprimer_paiement" }, { ajd: AJD });
   assert.deepEqual([lire().paiements.some((x) => x.id === jumeau.id), lire().paiements.some((x) => x.id === p.id), resumeDe().total], [false, true, total]);
 });
+
+test("RC-A21 : 200 déjà rattachés sans être notés, 400 arrivent sur 600 attendus : la réponse note 600 et solde", () => {
+  const b = svc("b", { date_service: "2026-11-21" }, { commission_prevue: 600 });
+  const questions = monde({ services: [b], mouvements: [mvt("M200", "2026-11-22", 200, { statut: "rapproche" }), mvt("M400", "2026-11-23", 400, { contrepartie: { nom: "GROTTES EXEMPLE CO" } })], parts: [part("M200", "commission", "N-b", 200)] });
+  const c = questions.find((q) => relier(q) && JSON.stringify(relier(q)).includes("M400"));
+  assert.ok(c, "le virement de 400 est proposé");
+  const texte = JSON.stringify(relier(c));
+  assert.match(texte, /"commission_recue":600/);
+  assert.doesNotMatch(texte, /"commission_recue":400/);
+  assert.match(texte, /"commission_recue_le":"2026-11-23"/);
+});

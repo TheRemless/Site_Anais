@@ -457,7 +457,8 @@ const recevoir = (f, centimes, date) => {
 };
 const valeursRattachement = (lot, m) =>
   lot.flatMap((f) => {
-    if (!f.centimes) return [{ cle: f.cle, valeurs: recevoir(f, f.manque, m.date) }];
+    // Rien de noté mais une part déjà rattachée : la banque prouve les deux, on note les deux (RC-A21).
+    if (!f.centimes) return [{ cle: f.cle, valeurs: recevoir(f, (f.rattache || 0) + f.manque, m.date) }];
     if (f.moyen || f.cible === "net") return [];
     return [{ cle: f.cle, valeurs: f.cible === "paiement" ? { moyen: "virement" } : { commission_recue_moyen: "virement" } }];
   });
