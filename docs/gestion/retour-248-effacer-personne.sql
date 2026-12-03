@@ -100,6 +100,7 @@ drop function if exists dossiers_argent_ouvert(uuid[]);
 drop function if exists dossier_comptable(uuid);
 drop function if exists journal_comptable(text);
 drop function if exists dossier_suppression(uuid);
+drop function if exists delais_corbeille(uuid);
 drop function if exists historique_comptable(uuid, jsonb);
 drop function if exists dossier_disparu(text, timestamptz);
 drop table if exists dossiers_disparus;

@@ -249,6 +249,9 @@
   "definir_rappel_h1(boolean)": [
    "authenticated"
   ],
+  "delais_corbeille(uuid)": [
+   "authenticated"
+  ],
   "demande_essai_suivre()": [],
   "demande_site_delier(uuid)": [
    "authenticated"
@@ -268,7 +271,7 @@
   ],
   "dossier_comptable(uuid)": [],
   "dossier_disparu(text,timestamp with time zone)": [],
-  "dossier_fiduciaire(uuid)": [
+  "dossier_suppression(uuid)": [
    "authenticated"
   ],
   "dossiers_argent_ouvert(uuid[])": [],
@@ -485,8 +488,8 @@
   ],
   "net_catalogue_ligne(uuid,text,text,boolean)": [],
   "net_reservation_calcule(reservations)": [],
-  "nets_garde_rapprochement()": [],
   "nets_garde_liens()": [],
+  "nets_garde_rapprochement()": [],
   "nets_garde_suppression()": [],
   "nets_libre_service(uuid)": [
    "authenticated"
@@ -496,13 +499,13 @@
   "nets_recalculer()": [],
   "nets_retirer_rapprochement(uuid,uuid)": [],
   "nets_sortie_attend(uuid)": [],
-  "nets_sorties_libres(uuid)": [],
   "nets_sorties_a_trancher(uuid)": [
    "authenticated"
   ],
   "nets_sorties_en_attente(uuid)": [
    "authenticated"
   ],
+  "nets_sorties_libres(uuid)": [],
   "nets_suivre_rapprochement()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
   "noter_dossier_disparu()": [],

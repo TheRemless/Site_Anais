@@ -12,6 +12,7 @@ import { aujourdhui, formatDate, STATUTS } from "../calc.mjs";
 import { LIBELLES_FR, LIBELLES_EN, CGV_FACTURE, CONTENU_DEFAUT, nouvelleLigne } from "../defauts.mjs";
 import { CONSIGNES_AGENCE, LIBELLES_ACCORDS_APPORTEUR, LIBELLES_LANGUES_REPONSE, METIERS_LIVRES, VOIX_LIVREES, signerDe } from "../agent-reglages.mjs";
 // Lot C1 (devis et factures) : corbeille des documents, prochain numéro, noms des devises.
+import { delaisCorbeille } from "../delais-corbeille.mjs";
 import { sectionCorbeilleDocuments } from "./corbeille-documents.mjs";
 import { blocProchainNumero } from "./prochain-numero.mjs";
 import { champDevisesNoms } from "./devises-reglages.mjs";
@@ -171,16 +172,19 @@ function blocDestinations(r, marque, uid) {
 }
 
 function sectionCorbeille() {
+  const aideCorbeille = h("p", { class: "aide" });
   const liste = h("div", null, h("p", { class: "aide" }, tr("Chargement…")));
   const dessiner = async () => {
     let lignes;
+    const jours = (await delaisCorbeille()).dossiers;
+    aideCorbeille.textContent = tr("Un dossier supprimé reste récupérable pendant {jours} jours, avec ses documents, ses paiements, ses réservations et ses tâches. Ensuite il disparaît pour de bon, paiements, factures et fichiers joints compris. Les fichiers joints ne reviennent pas à la restauration.", { jours });
     try {
       lignes = await corbeilleDossiers();
     } catch (err) {
       liste.replaceChildren(h("p", { class: "aide" }, tr("Corbeille indisponible : {message}", { message: err.message })));
       return;
     }
-    if (!lignes.length) return liste.replaceChildren(h("p", { class: "vide-court" }, tr("Aucun dossier supprimé ces 90 derniers jours.")));
+    if (!lignes.length) return liste.replaceChildren(h("p", { class: "vide-court" }, tr("Aucun dossier supprimé ces {jours} derniers jours.", { jours })));
     liste.replaceChildren(
       h(
         "ul",
@@ -229,7 +233,7 @@ function sectionCorbeille() {
     );
   };
   dessiner();
-  return h("section", null, h("h2", null, tr("Dossiers supprimés")), h("p", { class: "aide" }, tr("Un dossier supprimé reste récupérable pendant 90 jours, ou moins si vos durées de conservation le disent, avec ses documents, ses paiements, ses réservations et ses tâches. Ensuite il disparaît pour de bon, paiements, factures et fichiers joints compris. Les fichiers joints ne reviennent pas à la restauration.")), liste);
+  return h("section", null, h("h2", null, tr("Dossiers supprimés")), aideCorbeille, liste);
 }
 
 // ---- Page de réglages ---------------------------------------------------------------------------------------

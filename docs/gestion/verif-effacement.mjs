@@ -13,39 +13,37 @@ const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
 // horsEtatFinal : la garde d'ordre qui arrive avec le lot en préparation (une vérification sur une base où une migration est défaite se déclare).
 const { autour, retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
-// Chaque base en mémoire pèse plus de cent mégaoctets : celles d'un bloc se ferment avant le suivant, sinon la machine de la CI meurt sans dire pourquoi (03.12.2026).
-// V8 ne compte pas cette mémoire : sans ramassage demandé, elle s'accumule même après close().
+// V8 compte mal la mémoire d'une base fermée et tarde à la rendre : on le lui demande.
 v8.setFlagsFromString("--expose_gc");
-const ramasser = vm.runInNewContext("gc"), ouvertes = new Set(), gardees = new Set();
-let fermees = 0;
-class PGlite extends PGliteNu {
-  constructor(...a) { super(...a); ouvertes.add(this); }
-  async close() { ouvertes.delete(this); await super.close(); if (++fermees % 4 === 0) ramasser(); }
-}
-const liberer = async () => { for (const x of ouvertes) if (!gardees.has(x)) { await x.waitReady.catch(() => {}); await x.close().catch(() => ouvertes.delete(x)); } ramasser(); await new Promise((r) => setTimeout(r, 50)); ramasser(); };
-// Une fonction par bloc : les variables d'un bloc écrit au premier niveau du fichier resteraient en vie jusqu'à la fin.
-// Les blocs se jouent en plusieurs processus, l'un après l'autre : chacun remonte la base et rend toute sa mémoire en sortant. Un processus tué se voit dans la sortie, avec
-// la partie qu'il jouait (la machine de la CI est morte deux fois sans un mot, 03.12.2026). Une seule partie : PARTIE=3 node verif-effacement.mjs
-const DEBUTS = [1, 5, 15, 16, 24, 26, 36], PARTIE = Number(process.env.PARTIE) || 0;
-if (!PARTIE) {
-  let rouges = 0;
-  for (let k = 1; k <= DEBUTS.length; k++) {
-    const r = spawnSync(process.execPath, [...process.execArgv, process.argv[1]], { stdio: "inherit", env: { ...process.env, PARTIE: String(k) } });
-    if (r.status !== 0) { rouges++; console.log(`  ECHEC: partie ${k} sur ${DEBUTS.length}${r.signal ? `, processus tué (${r.signal})` : `, code ${r.status}`}`); }
+const ramasser = vm.runInNewContext("gc");
+class PGlite extends PGliteNu { async close() { await super.close(); ramasser(); } }
+// Un processus par bloc, l'un après l'autre : chacun remonte la base (quelques secondes) et rend toute sa mémoire en sortant. Dans un seul processus, la machine de la CI est
+// morte deux fois sans un mot (R451-B42, 03.12.2026) : le chargeur commun retenait chaque base, même fermée. Un bloc tué, trop long ou trop gourmand est un échec dit clairement.
+// Un seul bloc : BLOC=24 node verif-effacement.mjs
+const BLOC = Number(process.env.BLOC) || 0, MEMOIRE_MAX = 4000, DUREE_MAX = 10 * 60e3, PLUS_RIEN = 99;
+if (!BLOC) {
+  let rouges = 0, k = 0;
+  for (;;) {
+    const r = spawnSync(process.execPath, [...process.execArgv, process.argv[1]], { stdio: "inherit", timeout: DUREE_MAX, env: { ...process.env, BLOC: String(k + 1) } });
+    if (r.status === PLUS_RIEN) break;
+    k++;
+    if (r.status !== 0) { rouges++; console.log(`  ECHEC: bloc ${k} : ${r.error?.code === "ETIMEDOUT" ? `arrêté après ${DUREE_MAX / 60e3} minutes` : r.signal ? `processus tué (${r.signal}), sans doute par manque de mémoire` : `code ${r.status}`}`); }
   }
-  console.log(rouges ? `\n${rouges} PARTIE(S) EN ÉCHEC` : "\nTOUT EST BON");
+  if (k < 30) { rouges++; console.log(`  ECHEC: ${k} blocs joués, au moins 30 attendus`); }
+  console.log(rouges ? `\n${rouges} BLOC(S) EN ÉCHEC sur ${k}` : `\n${k} blocs. TOUT EST BON`);
   process.exit(rouges ? 1 : 0);
 }
-let rang = 0, enAttente = null, joues = 0;
+let rang = 0, enAttente = null;
 const ecrire = console.log.bind(console);
-// Un titre ne s'écrit que si son bloc est de cette partie.
+// Un titre ne s'écrit qu'avec le bloc qui le suit.
 console.log = (...a) => { if (/^== /.test(a[0])) enAttente = a; else ecrire(...a); };
 const bloc = async (f) => {
-  rang++;
-  if (rang < DEBUTS[PARTIE - 1] || rang >= (DEBUTS[PARTIE] || Infinity)) return;
+  if (++rang !== BLOC) return;
   if (enAttente) ecrire(...enAttente);
-  enAttente = null; joues++;
-  await f(); await liberer();
+  await f();
+  const haut = Math.round(process.resourceUsage().maxRSS / 1024);
+  ok(haut <= MEMOIRE_MAX, `bloc ${BLOC} : mémoire au plus haut ${haut} Mo, ${MEMOIRE_MAX} permis`);
+  process.exit(echecs ? 1 : 0);
 };
 const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
 const { q, i, lit, base, copier, P, A, traces, photo, balayer, dire, PREFIXE, uid, O, sub, semer, sous, tab, effacer, effacerVraiment, viderFichiers, CARTE, empreinte } = await preparer(PGlite, W);
@@ -54,12 +52,11 @@ const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } els
 
 console.log("== Base de trois agences, une personne dans chaque table de la carte ==");
 const { db: origine, avant248 } = await base();
-gardees.add(origine);
 const s0 = await semer(origine);
 const { idDe } = s0;
 const depart = await photo(origine);
 const marquees = Object.keys(depart).filter((t) => depart[t].some((l) => traces(l).length));
-if (PARTIE === 1) console.log(`  ${marquees.length} tables portent la personne`);
+if (BLOC === 1) console.log(`  ${marquees.length} tables portent la personne`);
 
 const C = (n, o = "A") => idDe("clients", o, n), V = (n, o = "A") => idDe("whatsapp_conversations", o, n), D = (n, o = "A") => idDe("dossiers", o, n);
 
@@ -124,7 +121,6 @@ const relieeA = (l) => traces(l).length || [...deZelie].some((x) => l.includes(x
 const autres = (p) => Object.fromEntries(Object.entries(p).map(([t, ls]) => [t, ls.filter((l) => l.includes(PREFIXE.B) || l.includes(PREFIXE.C) || (!relieeA(l) && !["effacements", "fichiers_a_effacer"].includes(t)))]));
 const differences = (a, b) => Object.keys(a).filter((t) => JSON.stringify(a[t]) !== JSON.stringify((b[t] || []).filter((l) => new Set(a[t]).has(l))));
 const s3 = await copier(origine);
-gardees.add(s3);
 await bloc(async () => {
   const avant = await photo(s3);
   const essai = await effacer(s3, { clients: [C(0)] });
@@ -683,6 +679,7 @@ await bloc(async () => {
   ok((await rejouer(restauree, registre)).rejoues === 0, "rejouer deux fois ne change plus rien");
   await viderFichiers(restauree);
   ok((await q(restauree, "select 1 from storage.objects where name like $1", [`%/${D(0)}/%`])).length === 0, "ses fichiers revenus sont remis dans la file et effacés");
+  await restauree.close();
 
   // Une fiche fusionnée avant l'effacement : le journal garde son identifiant, le registre aussi.
   const ancienne = uid("A", 7100);
@@ -696,6 +693,7 @@ await bloc(async () => {
   const vieille = new PGlite({ loadDataDir: avantFusion });
   const r2 = await rejouer(vieille, registre2);
   ok(r2.ok && r2.rejoues === 1 && !(await q(vieille, "select 1 from clients where id = any ($1::uuid[])", [tab([ancienne, C(0)])])).length, "sauvegarde d'avant la fusion : les deux fiches repartent, par leur identifiant");
+  await fusion.close(); await vieille.close();
 
   // La personne revient : nouvelle fiche, nouveau voyage, même nom et même numéro. La sauvegarde est d'après l'effacement.
   const revenue = async (db, jours = 3) => { await db.exec(`set session_replication_role = replica;
@@ -713,6 +711,7 @@ await bloc(async () => {
   ok(blanc.essai && blanc.rejoues === 0 && blanc.liste.length === 1 && JSON.stringify(await photo(retour)) === JSON.stringify(photoRetour), `cliente revenue cinq mois après : à blanc, rien à refaire et rien d'écrit${blanc.rejoues ? ` : ${JSON.stringify(blanc.liste)}` : ""}`);
   const fin = await rejouer(retour, registreVieux);
   ok(fin.ok && fin.liste[0].etat === "deja_fait" && JSON.stringify(await photo(retour)) === JSON.stringify(photoRetour), "cliente revenue : sa nouvelle fiche, son voyage, sa conversation et ses textes sont identiques après le rejeu");
+  await retour.close(); await vivante.close();
 
   // La sauvegarde est d'avant l'effacement et elle est revenue avant le rejeu : l'ancienne part, la nouvelle reste.
   const melange = new PGlite({ loadDataDir: sauvegarde });
@@ -726,6 +725,7 @@ await bloc(async () => {
   const rm = await rejouer(melange, registreVieux);
   ok(rm.rejoues === 1 && avantNeuf.length > 500 && (await neuf()) === avantNeuf && !(await q(melange, "select 1 from clients where id = $1 and prenom is not null", [C(0)])).length, `ancienne fiche revenue avec la sauvegarde, nouvelle fiche créée depuis : la première part, la seconde est intacte${rm.rejoues === 1 ? "" : ` : ${JSON.stringify(rm.liste).slice(0, 400)}`}`);
 
+  await melange.close();
   // Un nouveau dossier sur l'ancienne fiche restaurée : quelqu'un doit regarder.
   const doute = new PGlite({ loadDataDir: sauvegarde });
   await doute.exec(`set session_replication_role = replica; insert into dossiers (entite_id, ref, client_id, date_depart, date_retour, created_at) values ('${O.A.e1}', 'NEUF-1', '${C(0)}', current_date, current_date + 4, now()); set session_replication_role = origin;`);
@@ -733,6 +733,7 @@ await bloc(async () => {
   const rd = await rejouer(doute, registre);
   ok(rd.ok === false && rd.liste[0].etat === "a_revoir" && rd.liste[0].dossiers.some((x) => x.ref === "NEUF-1") && JSON.stringify((await photo(doute)).clients) === avantDoute, "un voyage en cours sur l'ancienne fiche : « à revoir » avec sa référence, rien n'est effacé");
 
+  await doute.close();
   // Numéro partagé par un couple, l'autre déclaré distinct, puis une seconde fiche à l'autre dans l'autre entreprise.
   const couple = await copier(origine);
   await couple.exec(`update clients set telephone = '${P.tel}' where id = '${C(1)}'`);
@@ -742,6 +743,7 @@ await bloc(async () => {
   await rejouer(couple, (await q(couple, "select registre_effacements() r"))[0].r);
   ok(JSON.stringify((await photo(couple)).clients) === photoCouple, "numéro partagé : la seconde fiche de l'autre personne reste au rejeu");
 
+  await couple.close();
   // La personne est partie en entier et rien n'a été restauré : le rejeu le dit, au lieu de récrire son journal à chaque passage.
   const partie = await copier(origine);
   await effacerVraiment(partie, { clients: [C(0)] });
@@ -749,6 +751,7 @@ await bloc(async () => {
   const rp = await rejouer(partie, (await q(partie, "select registre_effacements() r"))[0].r);
   ok(rp.ok && rp.liste[0].etat === "deja_fait" && JSON.stringify(await photo(partie)) === photoPartie, `effacée en entier, rien de restauré : « déjà fait », rien ne bouge${rp.liste[0].etat === "deja_fait" ? "" : ` : ${JSON.stringify(rp.liste[0]).slice(0, 200)}`}`);
 
+  await partie.close();
   // Sans jeton, avec un vieux jeton : rien.
   const nu = new PGlite({ loadDataDir: sauvegarde });
   const avantNu = JSON.stringify(await photo(nu));
@@ -882,6 +885,18 @@ await bloc(async () => {
   ok((await etat()).join() === "1,0,1", "encore en corbeille par une autre ligne : rien ne part");
   await db.exec(`delete from corbeille where ligne ->> 'id' = '${DR}'`);
   ok((await etat()).join() === "0,1,0", "parti : ses versions et ses nets avec lui, son fichier en file");
+});
+await bloc(async () => {
+  // Un fichier rangé sous un dossier mais cité par une ancienne pièce jointe d'un autre, vivant : il n'est supprimé par aucun chemin (R451-B43).
+  const E = O.A.e1, DA = uid("A", 8890), DB = D(1), f = `${E}/${DA}/${uid("A", 8891)}-commun.pdf`, g = `${E}/${DA}/${uid("A", 8892)}-a-lui.pdf`, U = uid("A", 8893);
+  const poser = async () => { const db = await copier(origine); await db.exec(`insert into clients (id, entite_id, prenom, nom, telephone) values ('${U}', '${E}', 'Ursule', 'Passavant', '+447700900650'); insert into dossiers (id, entite_id, ref, client_id, date_retour) values ('${DA}', '${E}', 'COMMUN', '${U}', '2026-03-01'); insert into storage.objects (bucket_id, name) values ('pieces', '${f}'), ('pieces', '${g}');
+    insert into pieces_jointes (entite_id, dossier_id, nom, chemin) values ('${E}', '${DA}', 'a-lui.pdf', '${g}'); set session_replication_role = replica; insert into pieces_jointes (entite_id, dossier_id, nom, chemin) values ('${E}', '${DB}', 'commun.pdf', '${f}'); set session_replication_role = origin;`); return db; };
+  const file = async (db) => (await q(db, "select chemin from fichiers_a_effacer where chemin in ($1, $2)", [f, g])).map((x) => x.chemin).join();
+  const a = await poser();
+  await a.exec(`delete from dossiers where id = '${DA}'; delete from corbeille where ligne ->> 'id' = '${DA}';`);
+  ok((await file(a)) === g, "dossier parti de la corbeille : son fichier à lui part, celui qu'un autre dossier cite reste");
+  const b = await poser(), fait = await effacerVraiment(b, { clients: [U] });
+  ok(fait.recu && (await file(b)) === g, `personne effacée : de même${fait.recu ? "" : ` : ${JSON.stringify(fait).slice(0, 200)}`}`);
 });
 await bloc(async () => {
   // L'aperçu d'un dossier supprimé parle dans la devise du dossier (R451-B37), et cite les documents déjà supprimés d'un dossier qui reste (R451-B40).
@@ -1088,7 +1103,4 @@ await bloc(async () => {
   ok(!aveugles.length, `${vues.length} tables retirées une à une, ${vues.length} oublis vus${aveugles.length ? ` ; AVEUGLE sur ${aveugles.join(", ")}` : ""}`);
 });
 
-// Des blocs ajoutés ou retirés sans revoir DEBUTS ne laissent pas une partie vide.
-if (!joues) { echecs++; console.log(`  ECHEC: la partie ${PARTIE} ne joue aucun bloc`); }
-console.log(`  partie ${PARTIE} sur ${DEBUTS.length} : ${joues} blocs, ${echecs} échec(s), mémoire au plus haut ${Math.round(process.resourceUsage().maxRSS / 1024)} Mo`);
-process.exit(echecs ? 1 : 0);
+process.exit(PLUS_RIEN);

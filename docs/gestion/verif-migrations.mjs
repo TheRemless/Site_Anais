@@ -202,8 +202,11 @@ if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !proces
       if (t.length < 400) return [];
       return [...textes].map(([x, n]) => [t.indexOf(x), n]).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]).map(([, n]) => n);
     };
-    const { exec, query } = PGlite.prototype;
+    const { exec, query, close } = PGlite.prototype;
     const bases = new Map();
+    // Une base fermée sort de la liste, sinon sa mémoire (plus de cent mégaoctets) n'est jamais rendue : un contrôle qui en ouvre une centaine a tué la machine de la CI
+    // (R451-B42, 03.12.2026). Son état reste jusqu'à la vérification suivante, qui peut encore parler d'elle.
+    const fermees = new Set();
     const etat = (db) => { if (!bases.has(db)) bases.set(db, { enPlace: new Set(), vues: new Set(), reference: null, douteuse: false, defaite: false, cause: "", touchee: false }); return bases.get(db); };
     const photo = async (db) => JSON.stringify(Object.entries(await empreinte({ query: (...a) => query.apply(db, a) }, { donnees: false })).sort());
     // La base est-elle redevenue celle d'avant le retour ou le rejeu ? Regardé au premier usage suivant, une seule fois par série.
@@ -241,13 +244,20 @@ if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !proces
       e.touchee = true;
       return query.apply(this, a);
     };
+    PGlite.prototype.close = async function (...a) {
+      const e = bases.get(this);
+      bases.delete(this);
+      if (e && e.touchee && e.defaite) fermees.add(e);
+      return close.apply(this, a);
+    };
     const horsSection = [];
     const ecrire = console.log;
     console.log = (...a) => {
       ecrire(...a);
       if (typeof a[0] !== "string" || !/^\s*(ok|ECHEC)\b/.test(a[0])) return;
-      const fautive = [...bases.values()].find((e) => e.touchee && e.defaite);
+      const fautive = [...bases.values(), ...fermees].find((e) => e.touchee && e.defaite);
       for (const e of bases.values()) e.touchee = false;
+      fermees.clear();
       if (!fautive) return;
       const s = sections.at(-1);
       if (s) s.faites++; else horsSection.push(`« ${a.join(" ").replace(/^\s*(ok|ECHEC)\s*:?\s*/, "").slice(0, 90)} » (${fautive.cause})`);

@@ -91,8 +91,10 @@ begin
   if exists (select 1 from dossiers where id = d) or exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = d::text) then return null; end if;
   delete from documents_nets_corbeille where document_id in (select h.document_id from documents_historique h where h.dossier_id = d);
   delete from documents_historique where dossier_id = d;
+  -- Un fichier qu'une pièce jointe d'un dossier vivant désigne encore (d'anciennes lignes, controler_chemin_piece n'en laisse plus créer) reste.
   debut := old.entite_id || '/' || d || '/';
-  insert into fichiers_a_effacer (organisation_id, seau, chemin) select org, o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and o.name like debut || '%' on conflict do nothing;
+  insert into fichiers_a_effacer (organisation_id, seau, chemin) select org, o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and o.name like debut || '%'
+    and not exists (select 1 from pieces_jointes p where p.chemin = o.name) on conflict do nothing;
   return null;
 end
 $$;
@@ -243,19 +245,29 @@ begin
 end
 $$;
 
--- Ce que la confirmation « Supprimer le dossier » doit savoir. « jours » : combien de temps il attend en corbeille, moins de 90 quand l'agence a allumé la purge avec une durée plus
--- courte (migration 249). Ce qui restera pour la fiduciaire : ses factures et ses avoirs (figés par la migration 28), les relevés envoyés ou téléchargés qui le comptent ; des
+-- Combien de jours un dossier ou un document supprimé se restaure vraiment : 90, ou moins quand l'agence a allumé la purge avec une durée plus courte (migration 249). L'écran le dit
+-- partout où il parle de la corbeille (R451-B41).
+create or replace function delais_corbeille(p_entite uuid) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  j jsonb;
+begin
+  if not coalesce(a_permission(p_entite, 'dossiers.lire'), false) then raise exception 'Entreprise introuvable' using errcode = '42501'; end if;
+  if to_regclass('public.conservation_etat') is not null then
+    execute 'select jsonb_build_object(''dossiers'', least(90, conservation_jours(c.organisation_id, ''corbeille'')), ''documents'', least(90, conservation_jours(c.organisation_id, ''documents_historique''))) from conservation_etat c join entites e on e.organisation_id = c.organisation_id where e.id = $1 and c.active' into j using p_entite;
+  end if;
+  return coalesce(j, '{"dossiers": 90, "documents": 90}'::jsonb);
+end
+$$;
+revoke all on function delais_corbeille(uuid) from public, anon;
+grant execute on function delais_corbeille(uuid) to authenticated;
+-- Ce que la confirmation « Supprimer le dossier » doit savoir. « jours » : combien de temps il attend en corbeille. Ce qui restera pour la fiduciaire : ses factures et ses avoirs (figés par la migration 28), les relevés envoyés ou téléchargés qui le comptent ; des
 -- numéros et des mois, aucun montant. À qui peut supprimer ce dossier.
 create or replace function dossier_suppression(p_dossier uuid) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   ent uuid := (select entite_id from dossiers where id = p_dossier);
-  jours integer := 90;
 begin
   if ent is null or not coalesce(a_permission(ent, 'dossiers.supprimer') and fiduciaire_voit(ent, p_dossier), false) then raise exception 'Dossier introuvable' using errcode = '42501'; end if;
-  if to_regclass('public.conservation_etat') is not null then
-    execute 'select least(90, conservation_jours(c.organisation_id, ''corbeille'')) from conservation_etat c join entites e on e.organisation_id = c.organisation_id where e.id = $1 and c.active' into jours using ent;
-  end if;
-  return jsonb_build_object('jours', coalesce(jours, 90),
+  return jsonb_build_object('jours', delais_corbeille(ent) -> 'dossiers',
     'factures', (select coalesce(jsonb_agg(f.numero order by f.numero), '[]'::jsonb) from fiduciaire_factures f join reservations r on r.id = f.reservation_id where r.dossier_id = p_dossier),
     'releves', (select coalesce(jsonb_agg(distinct to_char(x.mois, 'YYYY-MM')), '[]'::jsonb) from fiduciaire_releves x where x.entite_id = ent and (x.envoye_le is not null or x.telecharge_le is not null)
       and exists (select 1 from jsonb_array_elements(case jsonb_typeof(x.contenu -> 'lignes') when 'array' then x.contenu -> 'lignes' else '[]'::jsonb end) l join reservations r on r.id::text = l ->> 'reservation_id' where r.dossier_id = p_dossier)));
@@ -1222,9 +1234,11 @@ begin
   insert into fichiers_a_effacer (organisation_id, seau, chemin)
     select distinct p_org, x.s, x.c from (
       select 'pieces' s, p.chemin c from pieces_jointes p where p.dossier_id = any (ds) and split_part(p.chemin, '/', 1) = p.entite_id::text and split_part(p.chemin, '/', 2) = p.dossier_id::text
+        and not exists (select 1 from pieces_jointes a where a.chemin = p.chemin and a.dossier_id <> all (ds))
       union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 2) = any ((ds || dt)::text[]) and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org)
+        and not exists (select 1 from pieces_jointes p where p.chemin = o.name and p.dossier_id <> all (ds))
       union select o.bucket_id, o.name from storage.objects o join dossiers_disparus x on x.dossier_id::text = split_part(o.name, '/', 2) where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) = x.entite_id::text and x.entite_id in (select id from entites where organisation_id = p_org)
-        and x.client_id = any (cs || anciens) and (not rejeu or x.disparu_le <= avant) and dossier_disparu(x.dossier_id::text)
+        and x.client_id = any (cs || anciens) and (not rejeu or x.disparu_le <= avant) and dossier_disparu(x.dossier_id::text) and not exists (select 1 from pieces_jointes p where p.chemin = o.name)
       -- Au rejeu, une conversation effacée née après la sauvegarde n'a plus de ligne, mais son numéro interne est au registre.
       union select o.bucket_id, o.name from storage.objects o where o.bucket_id = 'whatsapp' and split_part(o.name, '/', 1) = p_org::text and (split_part(o.name, '/', 2) = any (vs::text[]) or (rejeu and split_part(o.name, '/', 2) = any ((p_rejeu).cibles::text[]) and not exists (select 1 from whatsapp_conversations w where w.id::text = split_part(o.name, '/', 2))))
       union select 'whatsapp', m ->> 'chemin' from whatsapp_messages w, jsonb_array_elements(w.medias) m where w.conversation_id = any (vs) and m ->> 'chemin' like p_org::text || '/' || w.conversation_id::text || '/%'

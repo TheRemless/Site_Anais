@@ -11,18 +11,13 @@ const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure, exporterOrganisation, copiePourLeClient, TABLES_JAMAIS_REMISES } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
 // horsEtatFinal : la garde d'ordre qui arrive avec le lot en préparation (une vérification sur une base où une migration est défaite se déclare).
 const { autour, retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
-// Chaque base en mémoire pèse plus de cent mégaoctets : celles d'un bloc se ferment avant le suivant, sinon la machine de la CI meurt sans dire pourquoi (03.12.2026).
-// V8 ne compte pas cette mémoire : sans ramassage demandé, elle s'accumule même après close().
+// Chaque base en mémoire pèse plus de cent mégaoctets : celles d'un bloc se ferment à sa fin. Une fonction par bloc, sinon ses variables restent en vie jusqu'à la fin du fichier.
+// V8 compte mal la mémoire d'une base fermée et tarde à la rendre : on le lui demande.
 v8.setFlagsFromString("--expose_gc");
-const ramasser = vm.runInNewContext("gc"), ouvertes = new Set(), gardees = new Set();
-let fermees = 0;
-class PGlite extends PGliteNu {
-  constructor(...a) { super(...a); ouvertes.add(this); }
-  async close() { ouvertes.delete(this); await super.close(); if (++fermees % 4 === 0) ramasser(); }
-}
-const liberer = async () => { for (const x of ouvertes) if (!gardees.has(x)) { await x.waitReady.catch(() => {}); await x.close().catch(() => ouvertes.delete(x)); } ramasser(); await new Promise((r) => setTimeout(r, 50)); ramasser(); };
-// Une fonction par bloc : les variables d'un bloc écrit au premier niveau du fichier resteraient en vie jusqu'à la fin.
-const bloc = async (f) => { await f(); await liberer(); };
+const ramasser = vm.runInNewContext("gc");
+const ouvertes = new Set();
+class PGlite extends PGliteNu { constructor(...a) { super(...a); ouvertes.add(this); } async close() { ouvertes.delete(this); await super.close(); ramasser(); } }
+const bloc = async (f) => { const avant = new Set(ouvertes); await f(); for (const x of ouvertes) if (!avant.has(x)) { await x.waitReady; await x.close(); } };
 const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
 const { q, base, copier, effacerVraiment, photo, PREFIXE, uid, O, semer, sous, viderFichiers, empreinte } = await preparer(PGlite, W);
 let echecs = 0;
@@ -31,7 +26,6 @@ const appel = async (db, qui, sql, p = []) => { const r = await sous(db, qui, `s
 const memes = (a, b, sauf = []) => Object.keys(a).filter((t) => !sauf.includes(t) && JSON.stringify(a[t]) !== JSON.stringify(b[t] || []));
 
 const { db: origine } = await base();
-gardees.add(origine);
 const { idDe } = await semer(origine);
 await origine.exec(`set session_replication_role = replica; update profils set plateforme = true where user_id = '${O.C.admin}'; update organisations set created_at = '2020-01-01' where id = '${O.C.org}'; set session_replication_role = origin;`);
 
@@ -165,7 +159,7 @@ await bloc(async () => {
     fichiers_vides: `fichiers_vides('[${JSON.stringify(file)}, {"seau":"pieces","chemin":"parti.pdf"}]', '${O.B.org}')`, fichier_en_effacement: `fichier_en_effacement('${file.seau}', '${file.chemin}')`, peut_vider_fichier: `peut_vider_fichier('${file.seau}', '${file.chemin}')`,
     fichiers_caches: `md5('${file.seau}/${file.chemin}') in (select fichiers_caches())`, fichiers_vidables: `md5('${file.seau}/${file.chemin}') in (select fichiers_vidables())`,
     conservation_lire: `conservation_lire('${O.B.org}')`, conservation_regler: `conservation_regler('{"journal": 400}', true, false, '${O.B.org}')`, fermeture_en_cours: `fermeture_en_cours('${O.B.org}')`, fermeture_etat: `fermeture_etat('${O.B.org}')`,
-    dossier_suppression: `dossier_suppression('${idDe("dossiers", "B", 0)}')`,
+    delais_corbeille: `delais_corbeille('${O.B.e1}')`, dossier_suppression: `dossier_suppression('${idDe("dossiers", "B", 0)}')`,
     demander_fermeture: "demander_fermeture('Agence B')", annuler_fermeture: `annuler_fermeture('${O.B.org}')`, export_tables: `export_tables('${O.B.org}')`, export_page: `export_page('clients', 0, 10, '${O.B.org}')`,
     noter_export: `noter_export(0, '${O.B.org}')`, effacer_organisation: `effacer_organisation('${O.B.org}', 'Agence B', false, 'x', true)`,
   };
@@ -196,7 +190,6 @@ await bloc(async () => {
 
 console.log("== Demander la fermeture, l'annuler ==");
 const depart = await copier(origine);
-gardees.add(depart);
 await bloc(async () => {
   ok((await appel(depart, O.A.employe, "demander_fermeture('Agence A')")).code === "42501" && (await appel(depart, O.A.admin, "demander_fermeture('Agence')")).code === "42501", "un employé, ou un nom mal tapé : refusé");
   ok(/ne se ferme pas/.test((await appel(depart, O.C.admin, "demander_fermeture('Agence C')")).erreur), "l'organisation éditrice ne se ferme pas");
@@ -454,5 +447,7 @@ await bloc(async () => {
   const seule = await empreinte(db);
   ok(!Object.keys(avec).some((k) => avec[k] !== seule[k]) && (await tables()) === avantSeule, "rejouée seule, après tout le reste : même schéma, mêmes tables exportées");
 });
+const haut = Math.round(process.resourceUsage().maxRSS / 1024);
+ok(haut <= 4000, `mémoire au plus haut ${haut} Mo, 4000 permis`);
 console.log(echecs ? `\n${echecs} ÉCHEC(S)` : "\nTOUT EST BON");
 process.exit(echecs ? 1 : 0);

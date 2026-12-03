@@ -78,7 +78,7 @@ revoke all on function conservation_jours(uuid, text) from public, anon, authent
 create or replace function fichiers_oublies(p_org uuid, p_limite timestamptz) returns setof text language sql stable security definer set search_path = public, pg_temp as $$
   select o.name from storage.objects o where o.bucket_id = 'pieces' and split_part(o.name, '/', 1) in (select id::text from entites where organisation_id = p_org)
     and split_part(o.name, '/', 2) in (select x.dossier_id::text from dossiers_disparus x join entites e on e.id = x.entite_id where e.organisation_id = p_org and x.disparu_le < p_limite)
-    and dossier_disparu(split_part(o.name, '/', 2)) and not exists (select 1 from fichiers_a_effacer f where f.seau = o.bucket_id and f.chemin = o.name)
+    and dossier_disparu(split_part(o.name, '/', 2)) and not exists (select 1 from pieces_jointes p where p.chemin = o.name) and not exists (select 1 from fichiers_a_effacer f where f.seau = o.bucket_id and f.chemin = o.name)
 $$;
 revoke all on function fichiers_oublies(uuid, timestamptz) from public, anon, authenticated;
 

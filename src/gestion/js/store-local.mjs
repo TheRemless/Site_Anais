@@ -896,9 +896,10 @@ export function creer() {
     async fiduciaireListe() {
       return structuredClone(facturesVisibles(data, { droit, voit }));
     },
+    async delaisCorbeille() { const c = effacement().conservation; const r = (() => { try { return c(); } catch { return null; } })(), j = (f) => (r && r.active ? Math.min(90, r.familles.find((x) => x.famille === f).jours) : 90); return { dossiers: j("corbeille"), documents: j("documents_historique") }; },
     async dossierSuppression(dossierId) {
       const rs = new Set(data.reservations.filter((r) => r.dossier_id === dossierId).map((r) => r.id));
-      return { jours: 90, factures: data.fiduciaire_factures.filter((f) => rs.has(f.reservation_id)).map((f) => f.numero).sort(), releves: [...new Set(data.fiduciaire_releves.filter((x) => (x.envoye_le || x.telecharge_le) && ((x.contenu || {}).lignes || []).some((l) => rs.has(l.reservation_id))).map((x) => String(x.mois).slice(0, 7)))].sort() };
+      return { jours: (await this.delaisCorbeille()).dossiers, factures: data.fiduciaire_factures.filter((f) => rs.has(f.reservation_id)).map((f) => f.numero).sort(), releves: [...new Set(data.fiduciaire_releves.filter((x) => (x.envoye_le || x.telecharge_le) && ((x.contenu || {}).lignes || []).some((l) => rs.has(l.reservation_id))).map((x) => String(x.mois).slice(0, 7)))].sort() };
     },
     async fiduciaireMigration36() {
       return true;
@@ -2352,7 +2353,7 @@ export function creer() {
     },
     async restaurerDocument(documentId) {
       const x = data.corbeille_documents.find((c) => c.ligne.id === documentId);
-      if (!x) throw new Error(tr("Document introuvable dans la corbeille (plus de 90 jours, ou déjà restauré)."));
+      if (!x) throw new Error(tr("Document introuvable dans la corbeille (délai passé, ou déjà restauré)."));
       if (!data.dossiers.some((d) => d.id === x.ligne.dossier_id)) throw new Error(tr("Le dossier de ce document a été supprimé : restaurez d'abord le dossier."));
       data.documents.push(structuredClone(x.ligne));
       data.corbeille_documents = data.corbeille_documents.filter((c) => c !== x);

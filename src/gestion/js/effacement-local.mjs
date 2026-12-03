@@ -130,7 +130,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     for (const t of ["notifications"]) retirer(t, (l) => [...cs, ...vs, ...ids].some((id) => JSON.stringify(l).includes(id)));
     // Un dossier que quelqu'un a supprimé part en entier, payé ou non : l'aperçu dit son argent.
     const sienne = (c) => cs.has((c.ligne || {}).client_id) || anciennes.has((c.ligne || {}).client_id);
-    const supprimes = (copie.corbeille || []).filter(sienne).map((c) => ({ ref: c.ligne.ref, recu: ((c.liees || {}).paiements || []).reduce((t, x) => t + Number(x.montant || 0), 0), devise: c.ligne.devise || "EUR", factures: ((c.liees || {}).documents || []).filter((x) => x.type !== "devis").length }));
+    const supprimes = (copie.corbeille || []).filter(sienne).map((c) => ({ ref: c.ligne.ref, recu: ((c.liees || {}).paiements || []).reduce((t, x) => t + Number(x.montant || 0), 0), devise: (((c.liees || {}).documents || []).slice().sort((a, b) => (a.type === "devis") - (b.type === "devis")).map((x) => (x.contenu || {}).devise).find(Boolean)) || (((data.reglages || {})[c.entite_id] || {}).devise) || "EUR", factures: ((c.liees || {}).documents || []).filter((x) => x.type !== "devis").length }));
     retirer("corbeille", sienne);
     retirer("corbeille_documents", (c) => ids.has((c.ligne || {}).dossier_id));
     retirer("whatsapp_conversations", (c) => vs.has(c.id));
