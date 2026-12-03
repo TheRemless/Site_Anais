@@ -842,6 +842,30 @@ await bloc(async () => {
   ok((await n(O.A.e1)) === 0 && (await n(O.B.e1)) === 2000, "à 91 jours ils partent au ménage suivant de leur agence, pas à celui d'une autre");
 });
 await bloc(async () => {
+  // Une facture supprimée seule : à 90 jours, ses versions d'avant partent avec elle (R451-35). Remise, ou supprimée de nouveau depuis peu, elles restent.
+  const db = await copier(origine), E = O.A.e1, F = uid("A", 8860), G = uid("A", 8861), H = uid("A", 8862), X = uid("A", 8863), DF = uid("A", 8864);
+  await db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${DF}', '${E}', 'SEULE', '${C(1)}'); ${[F, G, H, X].map((x) => `insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) values ('${x}', '${E}', '${DF}', '${x === X ? "devis" : "facture"}', '2026-11-01', '{"v": 1}');`).join(" ")}
+    set session_replication_role = replica; insert into documents_historique (document_id, entite_id, dossier_id, action, ligne, archive_le) select x, '${E}', '${DF}', 'update', '{"type": "facture", "contenu": {"v": 0}}', now() - interval '200 days' from unnest(array['${F}', '${G}', '${H}', '${X}']::uuid[]) x, generate_series(1, 2); set session_replication_role = origin;
+    delete from documents where id in ('${F}', '${G}', '${H}'); update documents_historique set archive_le = now() - interval '91 days' where action = 'delete' and document_id in ('${F}', '${G}', '${H}');
+    insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) select id, '${E}', '${DF}', 'facture', '2026-11-01', '{"v": 1}' from unnest(array['${G}', '${H}']::uuid[]) id;`);
+  await db.exec(`delete from documents where id = '${H}'`); // supprimée une seconde fois, aujourd'hui
+  await db.exec(`delete from documents where id = '${X}'`); // un document ordinaire : le ménage passe
+  const n = async (x, a) => (await q(db, "select 1 from documents_historique where document_id = $1 and action = $2", [x, a])).length;
+  ok((await n(F, "delete")) === 0 && (await n(F, "update")) === 0, "facture supprimée seule depuis 91 jours : la dernière copie et les deux versions d'avant partent");
+  ok((await n(G, "update")) === 2, "facture supprimée puis remise : ses versions restent");
+  ok((await n(H, "delete")) === 1 && (await n(H, "update")) === 2 && (await n(X, "update")) === 2, "facture supprimée de nouveau aujourd'hui, devis supprimé aujourd'hui : ils se restaurent encore, rien ne part");
+  // Ce qui restera pour la fiduciaire, dit avant de supprimer (R451-33).
+  const R1 = uid("A", 8865);
+  await db.exec(`insert into reservations (id, entite_id, dossier_id, libelle, date_service, montant_vente) values ('${R1}', '${E}', '${DF}', 'Excursion', '2026-11-05', 100); set session_replication_role = replica;
+    insert into fiduciaire_factures (entite_id, entite_slug, reservation_id, type, annee, seq, numero, date_facture, montant, devise, libelle, cas, destinataire, emetteur, organisation_id) values ('${E}', 'secret', '${R1}', 'facture', 2026, 9001, 'COM-2026-9001', '2026-11-30', 10, 'EUR', 'x', 'chez_nous', '{}', '{}', '${O.A.org}');
+    insert into fiduciaire_releves (entite_id, partenaire_cle, mois, version, contenu, envoye_le) values ('${E}', 'nom:x', '2026-11-01', 1, '{"lignes": [{"reservation_id": "${R1}"}]}', '2026-12-01'), ('${E}', 'nom:x', '2026-10-01', 1, '{"lignes": [{"reservation_id": "${R1}"}]}', null); set session_replication_role = origin;`);
+  const f = await sous(db, O.A.admin, "select dossier_fiduciaire($1) r", [DF]);
+  ok(f.ok && JSON.stringify(f.rows[0].r) === JSON.stringify({ releves: ["2026-11"], factures: ["COM-2026-9001"] }), `avant de supprimer un dossier : les numéros de ses factures pour la fiduciaire et le mois du relevé envoyé, pas celui qui n'est que préparé${f.ok ? "" : ` : ${f.err}`}`);
+  ok(!(await sous(db, O.B.admin, "select dossier_fiduciaire($1) r", [DF])).ok && !(await sous(db, null, "select dossier_fiduciaire($1) r", [DF])).ok, "une autre agence, un visiteur : refusés");
+  await sous(db, O.A.admin, "delete from dossiers where id = $1", [DF]);
+  ok((await q(db, "select 1 from fiduciaire_factures where numero = 'COM-2026-9001'")).length === 1, "et la facture pour la fiduciaire est toujours là après la suppression");
+});
+await bloc(async () => {
   // Noms voisins et composés.
   const db = await copier(origine), moi = uid("A", 8710);
   await db.exec(`insert into clients (id, entite_id, prenom, nom, telephone) values ('${moi}', '${O.A.e1}', 'Sue', 'Leeman', '+447700900444'); ${["Su Leeman arrive", "Marie-Sue Leeman arrive", "Sue Leeman-Martin arrive", "Sue Leeman arrive", "Süe Leeman arrive", "07700\\n900\\n444 le soir"].map((t, n) => tache(8711 + n, t)).join("")}

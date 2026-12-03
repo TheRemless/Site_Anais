@@ -141,3 +141,22 @@ test("les fonctions qui effacent sont fermées aux comptes, l'écran passe par c
 test("une facture d'une personne effacée garde le nom qui y était imprimé", () => {
   assert.match(lire("src/gestion/js/document.mjs"), /const client = \(doc && doc\.contenu && doc\.contenu\.client_fige\) \|\| clientDuJour;/);
 });
+
+test("supprimer un dossier : la confirmation cite ce qui reste pour la fiduciaire, la carte d'un service disparu a son texte", async () => {
+  const { etat } = await js("etat.mjs");
+  const { resteFiduciaire, serviceSupprime } = await js("views/fiduciaire-supprime.mjs");
+  const avant = etat.store;
+  try {
+    etat.store = { dossierFiduciaire: async () => ({ factures: ["COM-2026-0012"], releves: ["2026-11"] }) };
+    assert.equal(await resteFiduciaire("d"), "Restent 2 pièces déjà émises pour la fiduciaire, rien ne les efface : COM-2026-0012, relevé 11.2026.");
+    etat.store = { dossierFiduciaire: async () => ({ factures: ["COM-2026-0012"], releves: [] }) };
+    assert.equal(await resteFiduciaire("d"), "Reste 1 pièce déjà émise pour la fiduciaire, rien ne l'efface : COM-2026-0012.");
+    for (const vide of [{ factures: [], releves: [] }, null]) { etat.store = { dossierFiduciaire: async () => vide }; assert.equal(await resteFiduciaire("d"), ""); }
+    etat.store = { dossierFiduciaire: async () => { throw new Error("réseau"); } };
+    assert.match(await resteFiduciaire("d"), /reste, avec son numéro/);
+  } finally { etat.store = avant; }
+  assert.ok(serviceSupprime({ a_revoir: true, type: null, manque: ["service_supprime"] }));
+  assert.ok(!serviceSupprime({ a_revoir: true, type: null, manque: ["partenaire_change"] }) && !serviceSupprime({ a_revoir: false, type: "avoir", manque: ["service_supprime"] }));
+  const ecran = lire("src/gestion/js/views/fiduciaire.mjs");
+  assert.match(ecran, /const carteAPreparer = \(l\) => \{\n    if \(serviceSupprime\(l\)\) return carteServiceSupprime\(/);
+});

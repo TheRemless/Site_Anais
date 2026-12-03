@@ -896,6 +896,10 @@ export function creer() {
     async fiduciaireListe() {
       return structuredClone(facturesVisibles(data, { droit, voit }));
     },
+    async dossierFiduciaire(dossierId) {
+      const rs = new Set(data.reservations.filter((r) => r.dossier_id === dossierId).map((r) => r.id));
+      return { factures: data.fiduciaire_factures.filter((f) => rs.has(f.reservation_id)).map((f) => f.numero).sort(), releves: [...new Set(data.fiduciaire_releves.filter((x) => (x.envoye_le || x.telecharge_le) && ((x.contenu || {}).lignes || []).some((l) => rs.has(l.reservation_id))).map((x) => String(x.mois).slice(0, 7)))].sort() };
+    },
     async fiduciaireMigration36() {
       return true;
     },

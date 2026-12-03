@@ -214,7 +214,7 @@ begin
 end
 $$;
 
--- La copie d'un document supprimé seul (migration 15) : 90 jours, facture comprise. Ceux d'un dossier encore dans la corbeille l'attendent, sinon il reviendrait sans eux.
+-- La copie d'un document supprimé seul (migration 15) : 90 jours, facture et anciennes versions comprises. Ceux d'un dossier encore dans la corbeille l'attendent, sinon il reviendrait sans eux.
 create or replace function archiver_document() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'UPDATE' then
@@ -231,12 +231,31 @@ begin
   end if;
   insert into documents_historique (document_id, entite_id, dossier_id, action, ligne) values (old.id, old.entite_id, old.dossier_id, 'delete', to_jsonb(old));
   if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then
-    delete from documents_historique h where h.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and h.action = 'delete' and h.archive_le < now() - interval '90 days'
-      and not exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = h.dossier_id::text);
+    with partis as (delete from documents_historique h where h.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and h.action = 'delete' and h.archive_le < now() - interval '90 days'
+      and not exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = h.dossier_id::text) returning h.document_id)
+    -- Ses versions d'avant partent avec la dernière copie. Remis, ou supprimé de nouveau depuis moins de 90 jours : il se restaure encore, elles restent.
+    delete from documents_historique h using (select distinct document_id from partis) p where h.document_id = p.document_id and h.action = 'update' and not exists (select 1 from documents d where d.id = h.document_id)
+      and not exists (select 1 from documents_historique r where r.document_id = h.document_id and r.action = 'delete' and r.archive_le >= now() - interval '90 days');
   end if;
   return old;
 end
 $$;
+
+-- Ce qui restera pour la fiduciaire quand on supprime ce dossier : ses factures et ses avoirs (figés par la migration 28), les relevés envoyés ou téléchargés qui le comptent.
+-- Pour la confirmation : des numéros et des mois, aucun montant. À qui peut supprimer ce dossier.
+create or replace function dossier_fiduciaire(p_dossier uuid) returns jsonb language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  ent uuid := (select entite_id from dossiers where id = p_dossier);
+begin
+  if ent is null or not coalesce(a_permission(ent, 'dossiers.supprimer') and fiduciaire_voit(ent, p_dossier), false) then raise exception 'Dossier introuvable' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'factures', (select coalesce(jsonb_agg(f.numero order by f.numero), '[]'::jsonb) from fiduciaire_factures f join reservations r on r.id = f.reservation_id where r.dossier_id = p_dossier),
+    'releves', (select coalesce(jsonb_agg(distinct to_char(x.mois, 'YYYY-MM')), '[]'::jsonb) from fiduciaire_releves x where x.entite_id = ent and (x.envoye_le is not null or x.telecharge_le is not null)
+      and exists (select 1 from jsonb_array_elements(case jsonb_typeof(x.contenu -> 'lignes') when 'array' then x.contenu -> 'lignes' else '[]'::jsonb end) l join reservations r on r.id::text = l ->> 'reservation_id' where r.dossier_id = p_dossier)));
+end
+$$;
+revoke all on function dossier_fiduciaire(uuid) from public, anon;
+grant execute on function dossier_fiduciaire(uuid) to authenticated;
 
 -- ---- 4. Reconnaître une personne dans un texte ---------------------------------------------------------------------------------------------------------------
 -- Les motifs sont construits à partir des valeurs de la fiche, caractère par caractère : rien de saisi n'est interprété comme une expression. Chaque lettre porte ses deux
