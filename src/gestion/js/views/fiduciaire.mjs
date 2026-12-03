@@ -7,18 +7,20 @@
 // La base renvoie tout ce que la personne a le droit de voir, toutes entreprises confondues : le tri se fait ici, sur l'entreprise ouverte.
 // Taxi n'émet pas de factures pour la fiduciaire (Jérémy, 17.11.2026) : chaque entreprise a un réglage « actif », réglable en bas de cet écran,
 // avec la date de départ, les préfixes des numéros, les titres et les mots du libellé (bloc réservé à qui a « gérer » et « réglages »).
-import { etat, peut, reglages, enregistrerReglages, entiteActive } from "../etat.mjs";
+import { boutonsManque } from "./fiduciaire-actions.mjs";
+import { etat, peut, reglages, enregistrerReglages, entiteActive, netReservation } from "../etat.mjs";
 import { h, modal, toast, barreAction, confirmer, champ } from "../ui.mjs";
 import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
 import { filtrerFactures, reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
-import { TH, MANQUE, remplir } from "../fiduciaire-textes.mjs";
+import { TH, texteManque, netAZero, remplir } from "../fiduciaire-textes.mjs";
+import { resteNet } from "../paiements-partenaire-calc.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
-import { ongletsFiduciaire } from "./fiduciaire-onglets.mjs";
+import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
 import { relevesAllumes } from "../releves-calc.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { serviceSupprime, carteServiceSupprime } from "./fiduciaire-supprime.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
-import { tr, enThai } from "../i18n.mjs";
+import { tr, pluriel, enThai, langueActive } from "../i18n.mjs";
 
 // Libellés des champs du bloc de réglages (fonctions : la langue de l'interface peut changer après le chargement du module).
 const LIBELLES_REGLAGES = {
@@ -34,6 +36,11 @@ const LIBELLES_REGLAGES = {
 
 const jjmmaaaa = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
 
+// Une archive de factures en cours vaut pour toute l'application : revenir sur l'écran n'en lance pas une seconde (R468-11).
+let archiveEnCours = null;
+// Les refus du dernier « Tout créer », par entreprise : la liste se relit, même après être allé voir un service (R468-14).
+const refusParEntite = new Map();
+
 export async function vueFiduciaire() {
   // L'écran simple (sans le droit « gérer ») suit les droits ; sa langue suit le compte (lot L16) : thaï pour une personne en « th »,
   // texte de l'interface sinon (le texte français passe déjà par tr). L'écran complet n'a pas de textes thaïs : anglais en « th ».
@@ -43,7 +50,7 @@ export async function vueFiduciaire() {
   const date = (iso) => (simple ? jjmmaaaa(iso) : formatDate(iso));
   const titre = t("titre", tr("Factures pour la fiduciaire"));
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "fiduciaire", lang: thai ? "th" : undefined });
-  const etatEcran = { filtres: { mois: "", envoyee: simple ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: 12, nbEmises: 30, reglagesOuverts: false, m36: null };
+  const etatEcran = { filtres: { mois: "", envoyee: simple ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: 12, nbEmises: 30, reglagesOuverts: false, m36: null, progres: "" };
 
   async function charger() {
     const liste = await etat.store.fiduciaireListe();
@@ -97,10 +104,13 @@ export async function vueFiduciaire() {
     if (c.cas !== "sur_place" && Number(c.remise) > 0) lignes.splice(2, 0, [tr("Part de la remise de la facture du client"), `− ${m(c.remise)}`]);
     if (c.dossier_annule && c.cas !== "sur_place") lignes.push([tr("Dossier"), tr("annulé : aucune marge, le déjà facturé s'annule par un avoir")]);
     lignes.push([tr("Montant qui revient à l'agence"), m(c.cible)], [tr("Déjà facturé"), m(c.deja_facture)], [tr("Date de la facture"), d(c.date)]);
-    if (c.manque && c.manque.length) lignes.push([tr("Ce qui manque"), c.manque.map((x) => tr(MANQUE[x] || x)).join(" ; ")]);
+    if (c.manque && c.manque.length) lignes.push([tr("Ce qui manque"), c.manque.map((x) => texteManque(x, m(resteNet(c.net_prevu, c.net_paye)), netAZero(c))).join(" ; ")]);
     const fermer = modal(
       tr("Calcul de la facture"),
-      h("div", { class: "modal-corps" }, h("p", { class: "aide" }, ligne.libelle), h("dl", { class: "calcul-fiduciaire" }, lignes.map(([a, b]) => [h("dt", null, a), h("dd", null, b)])), h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))))
+      h("div", { class: "modal-corps" }, h("p", { class: "aide" }, ligne.libelle), h("dl", { class: "calcul-fiduciaire" }, lignes.map(([a, b]) => [h("dt", null, a), h("dd", null, b)])),
+        // Chaque manque a son action (retour du 02.12.2026) : la fenêtre se ferme, l'action s'ouvre, puis la liste se relit.
+        c.manque && c.manque.length ? boutonsManque({ reservation_id: ligne.reservation_id, manque: c.manque, date_service: ligne.date_service }, { apres: () => { fermer(); charger().then(() => rendre()); } }) : null,
+        h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))))
     );
   }
 
@@ -118,14 +128,36 @@ export async function vueFiduciaire() {
     const est_avoir = l.type === "avoir";
     const revoir = l.a_revoir && !l.type;
     const ancien = (l.manque || []).includes("partenaire_change");
+    // Le service d'une ligne « à revoir » : la correction se fait dans son dossier, l'avoir passe en second (relecture R446-03).
+    const resa = revoir && !ancien ? etat.db.reservations.find((x) => x.id === l.reservation_id) || null : null;
     const detail = [];
     detail.push(h("p", { class: "ligne-a" }, h("span", { class: "etiquette" }, t("a", tr("À"))), " ", h("strong", null, l.destinataire_nom || "–")));
     if (l.date_cible) detail.push(h("p", { class: "ligne-date" }, h("span", { class: "etiquette" }, t("recu_le", tr("Reçu le"))), " ", date(l.date_cible)));
     if (!simple) {
       detail.push(h("p", { class: "ligne-cas" }, l.cas === "sur_place" ? tr("Commission reçue du prestataire") : tr("Marge : prix de vente moins net payé")));
-      if (l.ecart !== null && l.ecart !== undefined && Number(l.ecart) !== 0) detail.push(h("p", { class: "ligne-ecart" }, tr("Écart avec la commission prévue : {ecart}", { ecart: formatMontant(l.ecart, l.devise) })));
+      if (l.ecart !== null && l.ecart !== undefined && Number(l.ecart) !== 0) {
+        // Reçue en partie et pas soldée : le reste est attendu, ce n'est pas un écart (relecture R446-B07).
+        const service = etat.db.reservations.find((x) => x.id === l.reservation_id);
+        const recu = service ? netReservation(service) : null;
+        const enPartie = Number(l.ecart) < 0 && !!recu && !recu.commission_recue_le && !!recu.commission_partielle_le;
+        detail.push(h("p", { class: "ligne-ecart" }, enPartie ? tr("Commission reçue en partie, il reste {montant} à recevoir", { montant: formatMontant(-l.ecart, l.devise) }) : tr("Écart avec la commission prévue : {ecart}", { ecart: formatMontant(l.ecart, l.devise) })));
+      }
       if (ancien) detail.push(h("p", { class: "avertissement" }, tr("Le prestataire de ce service a changé. {nom} a déjà reçu une facture de {montant} pour ce service : annulez-la par un avoir. La facture au nouveau prestataire se prépare à part, pour le montant entier.", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) })));
-      else if (revoir) detail.push(h("p", { class: "avertissement" }, tr("Déjà facturé, mais le calcul ne permet plus de dire ce qui revient à l'agence. Corrigez la réservation ou ses montants, puis un avoir se proposera."), " ", (l.manque || []).map((x) => tr(MANQUE[x] || x)).join(" ; ")));
+      else if (revoir) {
+        // Un versement annulé ou un net remonté après la facture : elle redevient juste dès que le paiement est noté, pas besoin d'avoir.
+        const impaye = (l.manque || []).some((x) => x === "prestataire_partiel" || x === "prestataire_non_paye");
+        // Seul le client n'a pas tout payé (un service ajouté à un dossier déjà soldé et facturé) : il faut d'abord encaisser (relectures R446-07 et B13).
+        const aEncaisser = (l.manque || []).length === 1 && l.manque[0] === "client_non_solde";
+        const phrase = aEncaisser
+          ? tr("Déjà facturé. Le client n'a pas tout payé dans ce dossier, par exemple après l'ajout d'un service. Pas d'avoir à faire pour l'instant : encaissez le reste, l'écran dira ensuite s'il faut un complément ou un avoir.")
+          : impaye
+          ? tr("Déjà facturé, mais le prestataire n'est pas noté payé en entier. Deux causes possibles : un paiement reste à noter, ou le net prévu du service est à corriger. Corrigez le dossier, l'écran dira ensuite s'il faut un complément ou un avoir.")
+          : tr("Déjà facturé, mais le calcul ne permet plus de dire ce qui revient à l'agence. Corrigez la réservation ou ses montants, puis un avoir se proposera.");
+        const net = resa && peut("partenaires.nets") ? netReservation(resa) : null;
+        const reste = net ? resteNet(net.net_prevu, net.net_paye) : 0;
+        const motifs = (l.manque || []).map((x) => texteManque(x, reste > 0 ? formatMontant(reste, l.devise) : null, netAZero(net))).join(" ; ");
+        detail.push(h("p", { class: "avertissement" }, phrase, motifs && !aEncaisser ? ` ${motifs}.` : null));
+      }
       if (est_avoir) detail.push(h("p", { class: "avertissement" }, tr("Le montant facturé est supérieur à ce qui revient à l'agence : un avoir ramène le total au bon montant.")));
     }
     if (manqueDest && !revoir) detail.push(h("p", { class: "avertissement" }, manqueDest));
@@ -137,15 +169,53 @@ export async function vueFiduciaire() {
       return etat.store.fiduciaireAnnuler(l.reservation_id, null, l.destinataire_cle || null);
     }, (id) => { const f = id && etatEcran.liste.find((x) => x.id === id); return f ? tr("Avoir {numero} émis.", { numero: f.numero }) : ""; });
     const bouton = revoir
-      ? (!simple ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: annulerTout }, ancien ? tr("Avoir à {nom} ({montant})", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) }) : tr("Annuler par un avoir ({montant})", { montant: formatMontant(l.deja_facture, l.devise) })) : null)
+      ? (!simple
+          ? [
+              resa ? h("a", { class: "bouton principal", href: lienService(resa) }, tr("Ouvrir le service")) : null,
+              h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: annulerTout }, ancien ? tr("Avoir à {nom} ({montant})", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) }) : tr("Annuler par un avoir ({montant})", { montant: formatMontant(l.deja_facture, l.devise) })),
+            ]
+          : null)
       : h("button", { class: est_avoir ? "secondaire" : "principal", type: "button", disabled: !!manqueDest || etatEcran.occupe, onclick: () => agir(() => etat.store.fiduciaireEmettre(l.reservation_id, null, l.type), (id) => { const f = etatEcran.liste.find((x) => x.id === id); return t("cree", tr("Facture {numero} créée.", { numero: f ? f.numero : "" }), { numero: f ? f.numero : "" }); }) }, est_avoir ? tr("Émettre l'avoir") : t("creer", tr("Créer la facture")));
     return h(
       "article",
       { class: `fid-carte${est_avoir ? " avoir" : ""}${revoir ? " a-revoir" : ""}` },
       h("div", { class: "fid-carte-haut" }, h("div", null, h("h3", null, l.libelle), detail), h("div", { class: "fid-montant" }, revoir ? null : h("strong", null, formatMontant(est_avoir ? -l.montant : l.montant, l.devise)), est_avoir ? h("span", { class: "tag" }, tr("Avoir")) : null)),
+      revoir && !simple && !ancien ? h("p", { class: "aide" }, tr("L'avoir est définitif : il annule les {montant} facturés et ne se supprime pas.", { montant: formatMontant(l.deja_facture, l.devise) })) : null,
       h("div", { class: "actions" }, bouton, !simple && peut("partenaires.nets") && !ancien && !(l.manque || []).includes("service_supprime") ? h("button", { class: "lien", type: "button", onclick: () => revoirCalcul(l) }, tr("Revoir le calcul")) : null)
     );
   }
+
+  // Une ligne que la base refuse (commission datée dans le futur…) n'arrête pas les autres : on garde ensuite la liste de celles passées de côté.
+  const creerToutes = (factures) =>
+    agir(
+      async () => {
+        refusParEntite.delete(etat.entiteId);
+        const { emettreToutes } = await import("../releves-lot.mjs");
+        const r = await emettreToutes(factures, (l) => etat.store.fiduciaireEmettre(l.reservation_id, null, "facture"), { avant: etatEcran.liste.slice(), relire: () => etat.store.fiduciaireListe() });
+        if (r.refusees.length) refusParEntite.set(etat.entiteId, { refusees: r.refusees, verifie: r.verifie });
+        return r;
+      },
+      (r) => {
+        const fait = t("creees", pluriel(r.creees, "{n} facture créée.", "{n} factures créées."), { n: r.creees });
+        return r.refusees.length ? `${fait} ${pluriel(r.refusees.length, "{n} service non facturé, voir la liste.", "{n} services non facturés, voir la liste.")}` : fait;
+      }
+    );
+
+  // La liste des refus : tous, avec leur raison, chacun menant à son service. Un service facturé depuis en sort.
+  const blocRefus = () => {
+    const garde = refusParEntite.get(etat.entiteId);
+    if (!garde) return null;
+    const restent = garde.refusees.filter((x) => etatEcran.preparer.some((p) => p.reservation_id === x.ligne.reservation_id && p.type === "facture"));
+    if (!restent.length) return null;
+    return h(
+      "div",
+      { class: "avertissement fid-refus" },
+      h("p", null, h("strong", null, pluriel(restent.length, "{n} service non facturé", "{n} services non facturés"))),
+      garde.verifie ? null : h("p", null, tr("La liste n'a pas pu être relue : vérifiez dans les factures émises avant de recommencer.")),
+      h("ul", null, restent.map((x) => h("li", null, h("a", { href: `#/reservation/${x.ligne.reservation_id}` }, x.ligne.libelle), h("span", null, x.erreur)))),
+      h("button", { class: "lien", type: "button", onclick: () => { refusParEntite.delete(etat.entiteId); rendre(); } }, tr("Fermer la liste"))
+    );
+  };
 
   // Une longue liste ne cache pas ce qui suit : on en montre une partie, le reste à la demande.
   const plus = (total, montre, suite) => (total > montre ? h("p", { class: "fid-plus" }, h("button", { class: "secondaire", type: "button", onclick: suite }, t("voir_plus", tr("Voir la suite ({n})", { n: total - montre }), { n: total - montre }))) : null);
@@ -167,8 +237,47 @@ export async function vueFiduciaire() {
     );
   };
 
+  const facturesChoisies = () => etatEcran.liste.filter((f) => etatEcran.choisies.has(f.id)).sort((a, b) => (a.numero < b.numero ? -1 : 1));
+
+  // Une facture cochée puis masquée par un filtre part quand même : l'écran le dit (R468-10).
+  const masquees = (visibles) => {
+    const n = etatEcran.choisies.size - visibles.filter((f) => etatEcran.choisies.has(f.id)).length;
+    return n && !thai ? h("span", { class: "avertissement", role: "status" }, pluriel(n, "dont {n} masquée par le filtre, qui partira aussi", "dont {n} masquées par le filtre, qui partiront aussi")) : null;
+  };
+
+  // Un PDF par facture, nommé par son numéro, dans une archive. Rien ne sort si une facture échoue.
+  async function unParFacture() {
+    const choisies = facturesChoisies();
+    if (!choisies.length) return toast(tr("Choisissez au moins une facture."), true);
+    if (etatEcran.occupe || archiveEnCours) return;
+    let fini;
+    archiveEnCours = new Promise((ok) => (fini = ok));
+    etatEcran.occupe = true;
+    etatEcran.progres = tr("Préparation du PDF…");
+    rendre();
+    try {
+      const { archiveFactures } = await import("../releves-lot.mjs");
+      const progres = (i, n) => {
+        etatEcran.progres = tr("Fabrication des PDF : {i} sur {n}", { i, n });
+        const zone = racine.querySelector(".fid-progres");
+        if (zone) zone.textContent = etatEcran.progres;
+      };
+      const { nom, octets } = await archiveFactures({ factures: choisies, slug: (entiteActive() || {}).slug, fabriquer: (liste) => fabriquerPdfFactures(liste), progres });
+      enregistrer([new File([octets], nom, { type: "application/zip" })]);
+      toast(pluriel(choisies.length, "Archive enregistrée avec {n} facture.", "Archive enregistrée avec {n} factures."));
+    } catch (err) {
+      toast(err.message, true);
+    }
+    etatEcran.occupe = false;
+    etatEcran.progres = "";
+    archiveEnCours = null;
+    fini();
+    // Écran quitté pendant la fabrication : le redessiner reposerait la classe de sa barre d'action sur l'écran suivant.
+    if (racine.isConnected) rendre();
+  }
+
   async function telecharger({ partage = false } = {}) {
-    const choisies = etatEcran.liste.filter((f) => etatEcran.choisies.has(f.id)).sort((a, b) => (a.numero < b.numero ? -1 : 1));
+    const choisies = facturesChoisies();
     if (!choisies.length) return toast(t("choisir_une", tr("Choisissez au moins une facture.")), true);
     toast(t("pdf_en_cours", tr("Préparation du PDF…")));
     try {
@@ -276,7 +385,7 @@ export async function vueFiduciaire() {
     const aPreparer = etatEcran.preparer.filter((l) => (l.type === "facture" || !simple) && !(simple && l.a_revoir && !l.type));
     const factures = aPreparer.filter((l) => l.type === "facture" && l.destinataire_nom && l.destinataire_adresse);
     const mois = [...new Set(etatEcran.liste.map((x) => String(x.date_facture).slice(0, 7)))].sort().reverse();
-    const nomMois = (m) => { const [a, mm] = m.split("-"); return simple ? `${mm}/${a}` : `${formatDate(`${m}-01`).replace(/^\d+\s/, "")}`; };
+    const nomMois = (m) => { const [a, mm] = m.split("-"); if (simple) return `${mm}/${a}`; const x = new Intl.DateTimeFormat(langueActive() === "en" ? "en-GB" : "fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`)); return x.charAt(0).toUpperCase() + x.slice(1); };
     const choix = (id, libelle, options, valeur, onchange) => h("label", { class: "fid-filtre", for: id }, h("span", null, libelle), h("select", { id, onchange: (e) => onchange(e.target.value) }, options.map(([v, l]) => h("option", { value: v, selected: v === valeur }, l))));
     const actif = reglagesFid(reglages()).actif;
     // replaceChildren écrirait « null » : les blocs absents sont retirés.
@@ -288,7 +397,8 @@ export async function vueFiduciaire() {
       !actif && !aPreparer.length ? null : h(
         "section",
         { class: "fid-bloc", "aria-labelledby": "fid-titre-prep" },
-        h("div", { class: "fid-bloc-tete" }, h("h2", { id: "fid-titre-prep" }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; agir(async () => { let n = 0; try { for (const l of factures) { await etat.store.fiduciaireEmettre(l.reservation_id, null, "facture"); n++; } } catch (err) { throw new Error(n ? `${err.message} (${tr("{n} facture(s) créée(s) avant l'erreur", { n })})` : err.message); } return n; }, (n) => t("creees", tr("{n} facture(s) créée(s).", { n }), { n })); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
+        h("div", { class: "fid-bloc-tete" }, h("h2", { id: "fid-titre-prep" }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; creerToutes(factures); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
+        blocRefus(),
         aPreparer.length ? [h("div", { class: "fid-liste" }, aPreparer.slice(0, etatEcran.nbPrep).map(carteAPreparer)), plus(aPreparer.length, etatEcran.nbPrep, () => { etatEcran.nbPrep += 24; rendre(); })] : vide(t("rien", tr("Rien à préparer pour le moment")), simple ? "" : tr("Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés."))
       ),
       h(
@@ -303,13 +413,16 @@ export async function vueFiduciaire() {
         ),
         visibles.length
           ? [
-              h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); rendre(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", tr("{n} facture(s) choisie(s)", { n: etatEcran.choisies.size }), { n: etatEcran.choisies.size })) : null),
+              h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); rendre(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", tr("{n} facture(s) choisie(s)", { n: etatEcran.choisies.size }), { n: etatEcran.choisies.size })) : null, masquees(visibles)),
               h("div", { class: "fid-liste" }, visibles.slice(0, etatEcran.nbEmises).map(carteFacture)),
               plus(visibles.length, etatEcran.nbEmises, () => { etatEcran.nbEmises += 60; rendre(); }),
               !etatEcran.choisies.size ? null : barreAction(
-                h("button", { class: "principal", type: "button", disabled: !etatEcran.choisies.size, onclick: () => telecharger() }, t("telecharger", tr("Télécharger la sélection (PDF)"))),
-                partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size, onclick: () => telecharger({ partage: true }) }, t("partager", tr("Partager le PDF"))) : null,
-                h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size, onclick: marquerEnvoyees }, t("marquer", tr("Marquer envoyée à la fiduciaire")))
+                h("button", { class: "principal", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: () => telecharger() }, t("telecharger", tr("Télécharger la sélection (PDF)"))),
+                // En thaï : pas encore de libellé relu, le bouton n'est pas montré.
+                // L'avancement s'écrit dans le bouton : la barre reste à l'écran, quelle que soit la longueur de la liste.
+                thai ? null : h("button", { class: "secondaire fid-progres", type: "button", "aria-live": "polite", disabled: etatEcran.occupe, onclick: unParFacture }, etatEcran.progres || tr("Un PDF par facture")),
+                partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: () => telecharger({ partage: true }) }, t("partager", tr("Partager le PDF"))) : null,
+                h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: marquerEnvoyees }, t("marquer", tr("Marquer envoyée à la fiduciaire")))
               ),
             ]
           : vide(t("aucune", tr("Aucune facture pour le moment")), simple ? "" : tr("Les factures créées apparaissent ici, à télécharger et à marquer comme envoyées."))
@@ -328,6 +441,14 @@ export async function vueFiduciaire() {
   if (!pret) {
     racine.append(h("div", { class: "entete" }, h("h1", null, titre)), vide(t("pas_prete", tr("Cette fonction n'est pas encore prête")), simple ? "" : tr("La migration 28 de la base n'est pas appliquée. Voir docs/gestion/migration-28-fiduciaire.sql.")));
     return racine;
+  }
+  if (archiveEnCours) {
+    etatEcran.occupe = true;
+    archiveEnCours.then(() => {
+      etatEcran.occupe = false;
+      // Un écran quitté entre-temps n'est pas redessiné : il reposerait la classe de sa barre d'action sur le suivant.
+      if (racine.isConnected) rendre();
+    });
   }
   rendre();
   return racine;

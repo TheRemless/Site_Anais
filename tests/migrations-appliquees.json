@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456). Puis 03.12.2026, master 09ce0ecd : 236 et 237 (sixième mise en ligne, PR 423).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456). Puis 03.12.2026, master 09ce0ecd : 236 et 237 (sixième mise en ligne, PR 423). Puis 03.12.2026 : 222 et 255 (septième et huitième mises en ligne, PR 476 et 465).",
  "numeros": [
   2,
   3,
@@ -143,6 +143,7 @@
   215,
   216,
   217,
+  222,
   230,
   231,
   233,
@@ -154,6 +155,7 @@
   242,
   243,
   244,
+  255,
   256
  ],
  "empreintes": {
@@ -402,6 +404,10 @@
   "migration-244-profils-alertes.sql": "e8edd51be6aac0dca1d8e73eaf4a452da1f2887f7ec0e6de59d1ace083e58658",
   "retour-244-profils-alertes.sql": "55d41fc031fc5dcc0d47f509573ade83a802a38e50bf3b5d1bd4531eac997555",
   "migration-256-droits-sensibles.sql": "f9d17611bcfe2e87bd3a110ec3551157faa6d75f89f55b636e726e0583fc0cad",
-  "retour-256-droits-sensibles.sql": "990a296667b8822df126ecb728c0ab2c901b63eba1c2f3776693af28affdfea6"
+  "retour-256-droits-sensibles.sql": "990a296667b8822df126ecb728c0ab2c901b63eba1c2f3776693af28affdfea6",
+  "migration-222-fiduciaire-commission-partielle.sql": "8dbd4ad0cc794e0234cce9fee68ef45fb7d02328883ca39ccd190289325d7f3d",
+  "migration-255-nets-suivi-banque.sql": "857d8d383dbf7600cff95dcc9be31b29677b867befa253ea4be1a0c156f4c14f",
+  "retour-222-fiduciaire-commission-partielle.sql": "ffe4d52c37bcbbf70e8b2c0302dce0adec4b92993201c12c524edb6a3c2c2b95",
+  "retour-255-nets-suivi-banque.sql": "04ced8bc56bba3b09d2013ceb617ab7ac0a9dc1190af49583995dba6029ea978"
  }
 }

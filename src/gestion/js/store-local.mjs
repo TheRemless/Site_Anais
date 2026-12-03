@@ -1,7 +1,7 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
 import { contexteDe, jourLocal as jourLocalDe } from "./defauts-organisation.mjs";
-import { ecrituresPaiement, ecrituresAnnulation } from "./paiements-partenaire-calc.mjs";
+import { ecrituresPaiement, ecrituresAnnulation, ecrituresReponseSortie } from "./paiements-partenaire-calc.mjs";
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { uid, completerReglages } from "./defauts.mjs";
 import { nettoyerSaisie } from "./essai-calc.mjs";
@@ -929,6 +929,16 @@ export function creer() {
     // Démonstration : pas de sortie en banque à lire (comme une base sans la migration 217).
     async banqueNetsSortis() {
       return [];
+    },
+    // Démonstration : pas de liste de sorties en attente, l'écran calcule sur le total.
+    async netsSortiesEnAttente() {
+      return null;
+    },
+    // Comme nets_trancher_sorties. La démonstration n'a pas de sortie en banque : sans rien en attente, la réponse est sans effet.
+    async netsTrancherSorties(reponse) {
+      const sortis = new Map((await this.banqueNetsSortis()).map((x) => [x.net_id, x]));
+      const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null, sortieDe: (n) => sortis.get(n.id) || null, identifiant: uid };
+      return ecrireNetsLocal(ecrituresReponseSortie(reponse, outils), [reponse.reservation_id]);
     },
     async netsAnnulerPaiement(vus) {
       const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null };

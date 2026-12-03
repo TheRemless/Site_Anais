@@ -17,7 +17,7 @@
 // ce que la banque prouve. Jusqu'à la migration 255, c'est l'écran seul qui porte cette règle.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ligneAPayer, payable, dejaNote, noterSortie, reponsesSortie, MOYEN_SORTIE_BANQUE, sortisParNet, netAvecBanque, ecrituresPaiement, erreurPaiement, totalAPayer } from "../src/gestion/js/paiements-partenaire-calc.mjs";
+import { ligneAPayer, payable, dejaNote, noterSortie, reponsesSortie, reponseSortie, ecrituresReponseSortie, MOYEN_SORTIE_BANQUE, sortisParNet, netAvecBanque, ecrituresPaiement, erreurPaiement, totalAPayer } from "../src/gestion/js/paiements-partenaire-calc.mjs";
 import { duParPartenaire } from "../src/gestion/js/operations-calc.mjs";
 
 const AJD = "2026-12-01";
@@ -35,12 +35,13 @@ const REPONSES = ["aucune", "oui", "non"];
 const MOYENS = ["especes", "virement", "banque"];
 const AUTRE = 400; // le second service d'un groupe, sans histoire : net de 400, rien de payé.
 
-function monde({ prevu, main, sorti, deja, moyen, groupe }) {
+// `liens` (migration 255) : la sortie déjà notée porte son lien « ajoute », comme la base l'écrit.
+function monde({ prevu, main, sorti, deja, moyen, groupe, liens = false }) {
   const versements = [...(deja ? [{ date: "2026-11-05", montant: deja, moyen: MOYEN_SORTIE_BANQUE, note: null, lot: "DEJA" }] : []), ...main.map((montant, i) => ({ date: "2026-11-10", montant, moyen, note: null, lot: `M${i}` }))];
   const paye = somme(versements.map((v) => v.montant));
   const dernier = versements[versements.length - 1];
   const table = {
-    m1: { id: "net-m1", net_prevu: prevu, ...(paye ? { net_paye: paye, paye_le: dernier.date, paye_moyen: dernier.moyen, paye_lot: dernier.lot, paye_versements: versements } : {}) },
+    m1: { id: "net-m1", net_prevu: prevu, ...(paye ? { net_paye: paye, paye_le: dernier.date, paye_moyen: dernier.moyen, paye_lot: dernier.lot, paye_versements: versements } : {}), ...(liens && deja ? { paye_liens: [{ rapprochement: "DEJA", mouvement: null, montant: deja, date: "2026-11-05", mode: "ajoute" }] } : {}) },
     ...(groupe ? { g1: { id: "net-g1", net_prevu: AUTRE } } : {}),
   };
   const reservations = [resa("m1"), ...(groupe ? [resa("g1")] : [])];
@@ -54,6 +55,8 @@ function monde({ prevu, main, sorti, deja, moyen, groupe }) {
     table, reservations, netDe,
     ligne: (id = "m1") => ligneAPayer(reservations.find((r) => r.id === id), netDe(reservations.find((r) => r.id === id))),
     note: (id = "m1") => c2(Number((table[id] || {}).net_paye || 0)),
+    // Migration 255 : la réponse s'enregistre (nets_trancher_sorties), la sortie est reliée ou ajoutée avec son lien.
+    repondre: (l, meme) => ecrituresReponseSortie(reponseSortie(l, meme), { ...outils, sortieDe: (n) => sortis.get(n.id) || null, identifiant: () => `R${++cle}` }).forEach((x) => (table[x.reservation_id] = { ...table[x.reservation_id], ...x.valeurs })),
     // « Noter la sortie en banque » : un versement de moyen « banque », par nets_payer.
     noterBanque: (l, montant) => ecrire(noterSortie(l, `B${++cle}`, AJD, montant)),
     // La fenêtre « Payer » : les lignes qu'elle garde, son total, et ce que la base enregistre.
@@ -147,6 +150,71 @@ test("matrice : dans chaque case, l'écran ne fait jamais payer au-delà du net 
     if (m.note() < noteAvant) faute(`net noté baissé de ${noteAvant} à ${m.note()}`);
     if (groupe && payeAutre > AUTRE) faute(`l'autre service du groupe payé ${payeAutre} pour ${AUTRE}`);
     // Le tableau du dû ne promet jamais un reste plus grand que celui de la ligne.
+    const g = duParPartenaire(m.reservations, m.netDe)[0];
+    const resteLignes = somme(m.reservations.map((r) => m.ligne(r.id).reste));
+    if (c2(g.reste) !== resteLignes) faute(`tableau du dû : reste ${g.reste}, lignes ${resteLignes}`);
+  }
+  assert.equal(cases, 2 * 5 * 6 * 2 * 3 * 3 * 2);
+  assert.deepEqual(fautes.slice(0, 12), [], `${fautes.length} case(s) fausse(s) sur ${cases}`);
+});
+
+// L'axe « relié » réel (migration 255, lot B de la PR 404) : la réponse ne passe plus par un versement noté d'un geste, elle s'enregistre
+// en base. « Oui » relie la sortie et écrit ce qui manque au noté ; « non » l'ajoute en entier ; rien de noté, elle se note d'un geste.
+// Mêmes cases, mêmes propriétés, plus une : une réponse donnée ne revient pas.
+test("matrice, réponse enregistrée (migration 255) : mêmes cases, la sortie est reliée ou ajoutée, jamais au-delà du net prévu, et la question ne revient pas", () => {
+  let cases = 0;
+  const fautes = [];
+  for (const prevu of PREVUS) for (const main of MAINS) for (const [nomSortie, sorti] of SORTIES) for (const deja of DEJA_BANQUE) for (const reponse of REPONSES) for (const moyen of MOYENS) for (const groupe of [false, true]) {
+    cases++;
+    const ou = `prévu ${prevu ?? "absent"}, noté [${main.join(" + ") || "rien"}] (${moyen}), sortie ${nomSortie}, déjà notée ${deja}, réponse ${reponse}, ${groupe ? "groupe" : "seul"}`;
+    const faute = (quoi) => fautes.push(`${ou} : ${quoi}`);
+    const m = monde({ prevu, main, sorti, deja, moyen, groupe, liens: true });
+    const H = somme(main);
+    const vrai = c2(deja + (reponse === "non" ? H + sorti : Math.max(H, sorti)));
+    const noteAvant = m.note();
+    const question = m.ligne().question;
+    const sortieSansNote = !H && sorti > 0;
+    let paye = 0;
+    let payeAutre = 0;
+    let repondu = false;
+    const payerTout = () => {
+      const lignes = groupe ? [m.ligne("m1"), m.ligne("g1")] : [m.ligne("m1")];
+      const avantM1 = m.note("m1");
+      const { fenetre, enregistre } = m.payer(lignes);
+      if (fenetre !== enregistre) faute(`la fenêtre dit ${fenetre}, la base enregistre ${enregistre}`);
+      paye = c2(paye + m.note("m1") - avantM1);
+      if (groupe) payeAutre = m.note("g1");
+    };
+    if (reponse === "aucune" && (question || sortieSansNote)) {
+      const l = m.ligne();
+      if (payable(l)) faute("payable sans réponse");
+      payerTout();
+      if (m.note() !== noteAvant) faute(`net noté passé de ${noteAvant} à ${m.note()} sans réponse`);
+    } else {
+      try {
+        for (let tour = 0; tour < 6; tour++) {
+          const l = m.ligne();
+          if (l.question) {
+            if (repondu) { faute("la question revient après la réponse"); break; }
+            if (reponse === "oui") m.repondre(l, true);
+            else if (l.nonNote > 0) m.repondre(l, false);
+            else break; // « en plus » dépasserait le net prévu : pas de geste, le net prévu se corrige d'abord
+            repondu = true;
+          } else if (l.sortiBanque > 0 && l.prevu !== null && !l.depasse) m.repondre(l, false);
+          else if (payable(l)) payerTout();
+          else break;
+        }
+      } catch (e) {
+        faute(`un geste proposé par l'écran est refusé : ${e.message}`);
+      }
+      if (groupe && payable(m.ligne("g1"))) payerTout();
+      if (prevu !== null && vrai <= prevu && c2(vrai + paye) !== prevu) faute(`sorti ${vrai}, payé en plus ${paye} : le net prévu de ${prevu} n'est pas soldé`);
+      // Ce qui est noté après la réponse est ce qui est réellement sorti, plafonné au net prévu, plus ce que l'écran a fait payer.
+      if (repondu && prevu !== null && vrai <= prevu && m.note() !== c2(vrai + paye)) faute(`net noté ${m.note()} pour ${c2(vrai + paye)} réellement sortis`);
+    }
+    if (prevu === null ? paye !== 0 : c2(vrai + paye) > Math.max(prevu, vrai)) faute(`sorti ${vrai}, payé en plus ${paye} pour un net prévu de ${prevu ?? "absent"}`);
+    if (m.note() < noteAvant) faute(`net noté baissé de ${noteAvant} à ${m.note()}`);
+    if (groupe && payeAutre > AUTRE) faute(`l'autre service du groupe payé ${payeAutre} pour ${AUTRE}`);
     const g = duParPartenaire(m.reservations, m.netDe)[0];
     const resteLignes = somme(m.reservations.map((r) => m.ligne(r.id).reste));
     if (c2(g.reste) !== resteLignes) faute(`tableau du dû : reste ${g.reste}, lignes ${resteLignes}`);

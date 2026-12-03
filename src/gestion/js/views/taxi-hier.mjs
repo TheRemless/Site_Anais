@@ -6,6 +6,7 @@ import { etat, modifier, enregistrerLie, nomClient, partenaireDe, dossiersAnnule
 import { h, icone, toast, confirmer, modal } from "../ui.mjs";
 import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
 import { commissionsADemander, commissionsParChauffeur, valeursCommission, varsCommissions, joursCommission } from "../taxi-calc.mjs";
+import { oublierPartiel } from "../encaisser-calc.mjs";
 import { variablesMessage } from "../operations-calc.mjs";
 import { telWhatsApp } from "../partenaires-calc.mjs";
 import { ouvrirMessage } from "./messages.mjs";
@@ -80,7 +81,7 @@ export function sectionCommissionsHier(rafraichir) {
       if (!recue.checked) Object.assign(valeurs, { commission_recue: null, commission_recue_le: null });
       else if (edition && x.recue && valeurs.commission_prevue === x.montant) delete valeurs.commission_recue;
       try {
-        await enregistrerLie("reservations_nets", "reservation_id", r.id, valeurs);
+        await enregistrerLie("reservations_nets", "reservation_id", r.id, oublierPartiel(netDe(r), valeurs));
         saisiesRecentes.add(r.id);
         toast(edition ? tr("Commission modifiée.") : tr("Commission enregistrée."));
         apres();

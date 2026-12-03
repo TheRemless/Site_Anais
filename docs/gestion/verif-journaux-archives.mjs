@@ -114,6 +114,9 @@ ok(lu === "refus" || lu === 0, `une session connectée ne lit pas l'archive (${l
 
 // Les migrations Banque rejouées après le retour, puis le retour 215 : l'archive reste.
 for (const f of BANQUE) await db.exec(lire(f));
+// Le retour 205 emporte le déclencheur que la 255 pose sur les rapprochements (suivi des nets payés) : après un retour puis un rejeu de la
+// Banque, la 255 se rejoue aussi (mise-en-route.md). Sans cela la base ne redevient pas celle d'aujourd'hui.
+for (const f of migrations.filter((n) => NUM(n) === 255)) await db.exec(lire(f));
 for (let i = 0; i < 2; i++) await db.exec(lire("retour-215-journaux-archives.sql"));
 ok((await un(db, "select count(*)::int n from pg_trigger where tgname = 'journaux_archiver'")).n === 0, "retour-215 retire les déclencheurs, rejoué sans erreur");
 ok((await un(db, "select count(*)::int n from journaux_archives")).n === 3, "retour-215 garde l'archive");
