@@ -436,6 +436,7 @@
   "nets_libre_service(uuid)": [
    "authenticated"
   ],
+  "nets_lisible(reservations_nets)": [],
   "nets_noter_rapprochement(uuid,uuid,uuid,numeric)": [],
   "nets_recalculer()": [],
   "nets_retirer_rapprochement(uuid,uuid)": [],

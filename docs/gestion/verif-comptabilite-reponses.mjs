@@ -256,6 +256,17 @@ const RECUE = (m, le = "2026-11-22") => ({ commission_prevue: m, commission_recu
 }
 
 {
+  // RD-06 : un compte échappe à la personne. La base dit la devise, jamais le compte ; rien à qui n'a pas la Banque dans l'organisation.
+  const secretSeul = await compte("secret-seul@essai.local", Z);
+  await membre(secretSeul, SECRET, "Tout, Secret seul", [...TOUT, ...BANQUE]);
+  const cachees = async (qui) => { const r = await essaie(qui, "select banque_devises_cachees($1) d", [Z]); return r.ok ? r.rows[0].d.join() : r.code; };
+  ok((await cachees(secretSeul)) === "THB", "membre de Secret seul, compte sous ZTP : la devise se dit cachée");
+  ok((await cachees(admin)) === "", "qui lit tous les comptes : rien de caché");
+  ok((await cachees(ailleurs)) === "42501" && (await cachees(deux)) === "42501", "une autre organisation, ou sans la Banque : refusée");
+  ok((await essaie(secretSeul, "select * from banque_comptes")).rows.length === 0, "et le compte lui-même reste invisible");
+}
+
+{
   // La portée du rôle : « mes dossiers » ne touche que les siens, dans la réponse entière comme en appelant la redécoupe directement.
   const mien = await compte("portee@essai.local", Z);
   await membre(mien, SECRET, "Ses dossiers et la banque", TOUT, "mes_dossiers");

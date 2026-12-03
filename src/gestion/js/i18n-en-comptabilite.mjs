@@ -137,7 +137,6 @@ export const EN_COMPTABILITE = {
   "{n} services au plus dans un paiement.": "{n} services at most in one payment.",
   "Mois par mois": "Month by month",
   "{du} à {au}": "{du} to {au}",
-  "Détail, {partenaire}": "Detail, {partenaire}",
   "Il reste à choisir de quoi il s'agit.": "You still need to choose what it is.",
   "partenaire doit une commission": "partner owes a commission",
   "partenaires doivent une commission": "partners owe a commission",

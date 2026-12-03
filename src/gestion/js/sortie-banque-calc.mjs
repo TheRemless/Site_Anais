@@ -107,7 +107,7 @@ export function sortieBanque(n) {
   const connu = liste255 ? somme(liste255) : 0;
   const inconnu = Math.max(0, arrondi(sorti - somme(liens) - sansLien - connu));
   // Comme nets_sorties_libres : un service soldé dont le paiement est simplement vu en banque ne demande rien.
-  const muette = main > 0 && (prevu === null || (prevu - (banque + Math.max(main, inconnu)) <= 0 && Math.min(inconnu, prevu - banque) - main <= 0));
+  const muette = main > 0 && (prevu === null || (arrondi(prevu - banque - Math.max(main, inconnu)) <= 0 && arrondi(Math.min(inconnu, prevu - banque) - main) <= 0));
   const perime = !!liste255 && !connu && inconnu > 0 && !muette;
   const relire = perime || (!!liste255 && (calcul.total !== arrondi(paye) || (liens.length > 0 && somme(liens) > sorti)));
   const attend = liste255 && !perime ? connu : arrondi(inconnu + connu);

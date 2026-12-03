@@ -28,7 +28,7 @@ begin;
 
 do $$
 begin
-  if to_regprocedure('public.nets_trancher_sorties(uuid, numeric, boolean, uuid)') is null or to_regprocedure('public.nets_sorties_a_trancher(uuid)') is null then
+  if to_regprocedure('public.nets_lisible(reservations_nets)') is null or to_regprocedure('public.nets_trancher_sorties(uuid, numeric, boolean, uuid)') is null or to_regprocedure('public.nets_sorties_a_trancher(uuid)') is null then
     raise exception 'migration 261 : jouer d''abord la migration 255';
   end if;
 end $$;
@@ -133,23 +133,14 @@ grant execute on function banque_devises_cachees(uuid) to authenticated;
 
 -- La personne a-t-elle le droit de voir CETTE fiche : le droit dans l'entreprise, et la portée de son rôle (« mes dossiers » : ceux qu'elle suit ou a créés).
 -- Les fonctions de la Banque ne regardent que le droit dans l'entreprise ; ici la portée compte aussi, même en les appelant directement.
-create or replace function banque_fiche_visible(p_cible text, p_id uuid) returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $$
-declare
-  e uuid;
-  d dossiers;
-begin
-  if p_cible = 'paiement' then
-    select x.entite_id into e from paiements x where x.id = p_id;
-    select y.* into d from paiements x join dossiers y on y.id = x.dossier_id where x.id = p_id;
-  elsif p_cible in ('net', 'commission') then
-    select x.entite_id into e from reservations_nets x where x.id = p_id;
-    select y.* into d from reservations_nets x join reservations s on s.id = x.reservation_id join dossiers y on y.id = s.dossier_id where x.id = p_id;
-  end if;
-  if e is null or d.id is null then return false; end if;
-  return coalesce(a_permission(e, case when p_cible = 'paiement' then 'finances.voir' else 'partenaires.nets' end), false)
-     and coalesce(a_permission(e, 'dossiers.lire'), false)
-     and (coalesce(voit_tout(e), false) or coalesce(d.responsable_id = auth.uid(), false) or coalesce(d.cree_par = auth.uid(), false));
-end
+-- Pour un net ou une commission, la règle est celle de la 255 (nets_lisible), écrite une seule fois.
+create or replace function banque_fiche_visible(p_cible text, p_id uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select case
+    when p_cible in ('net', 'commission') then exists (select 1 from reservations_nets n where n.id = p_id and nets_lisible(n))
+    when p_cible = 'paiement' then exists (select 1 from paiements x join dossiers d on d.id = x.dossier_id where x.id = p_id
+      and coalesce(a_permission(x.entite_id, 'finances.voir') and a_permission(x.entite_id, 'dossiers.lire'), false)
+      and (coalesce(voit_tout(x.entite_id), false) or d.responsable_id = auth.uid() or d.cree_par = auth.uid()))
+    else false end
 $$;
 revoke all on function banque_fiche_visible(text, uuid) from public, anon, authenticated;
 

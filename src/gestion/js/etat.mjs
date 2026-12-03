@@ -977,12 +977,18 @@ export async function annulerPaiementNets(vus) {
   return lus || [];
 }
 // Relit les nets de ces services en base : après un refus « ce service a changé », ou une réponse perdue, l'écran montre ce qui est vrai.
+// Rend faux quand la lecture a échoué, ou quand une ligne demandée n'est pas revenue : avant un paiement, l'écran ne s'appuie pas sur ce qu'il
+// avait (R465-C07, E01).
 export async function relireNets(reservationIds) {
-  if (typeof etat.store.netsReservations !== "function") return;
+  if (typeof etat.store.netsReservations !== "function") return true;
   try {
-    poserNets(await etat.store.netsReservations([].concat(reservationIds).filter(Boolean)));
+    const ids = [].concat(reservationIds).filter(Boolean);
+    const lus = (await etat.store.netsReservations(ids)) || [];
+    poserNets(lus);
+    return ids.every((id) => lus.some((n) => n.reservation_id === id));
   } catch {
     // Hors ligne : la prochaine synchronisation relira.
+    return false;
   }
 }
 

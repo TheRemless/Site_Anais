@@ -76,6 +76,7 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "La sortie en banque de {montant} {quand} fait partie des {paye} déjà notés pour {partenaire} ? Rien ne sera ajouté.": "Is the bank payment of {montant} {quand} part of the {paye} already recorded for {partenaire}? Nothing will be added.",
   "{n} autre(s) sortie(s) ensuite": "{n} more bank payment(s) after this one",
   "Saisissez le net prévu du service pour noter cette sortie.": "Enter the expected net price of the service to record this bank payment.",
+  "Impossible de vérifier si ce service est déjà payé. Attendez le retour du réseau avant de payer.": "Cannot check whether this service is already paid. Wait until you are back online before you pay.",
   "Ce service vient de changer : un paiement y a été noté, ici ou par la Banque. Vérifiez avant de payer.": "This service has just changed: a payment was recorded, here or by Bank. Check before you pay.",
   "pas de facture avant votre réponse": "no invoice until you answer",
   "la Banque vient de noter ce paiement : rechargez avant de payer": "Bank has just recorded this payment: reload before you pay",

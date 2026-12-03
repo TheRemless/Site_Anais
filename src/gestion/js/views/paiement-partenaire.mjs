@@ -28,19 +28,22 @@ export function chargerSortisBanque(apres = () => {}, cx = contexteEntreprise())
   const entite = cx.id;
   if (!entite || !voitAPayer(cx) || typeof etat.store.banqueNetsSortis !== "function") return;
   if (!lectures.has(entite)) {
-    const attente = typeof etat.store.netsSortiesEnAttente === "function" ? etat.store.netsSortiesEnAttente(entite).catch(() => null) : Promise.resolve(null);
+    const attente = typeof etat.store.netsSortiesEnAttente === "function" ? etat.store.netsSortiesEnAttente(entite) : Promise.resolve(null);
     const promesse = Promise.all([etat.store.banqueNetsSortis(entite), attente]).then(([lignes, enAttente]) => {
       const carte = sortisParNet(lignes);
       const attentes = enAttente ? attentesParNet(enAttente) : null;
       const cle = JSON.stringify([[...carte].sort(), attentes ? [...attentes].sort() : null]);
-      if (cle === (sortis.get(entite) || RIEN).cle) return false;
+      if (cle === (sortis.get(entite) || RIEN).cle) return { lu: true, change: false };
       sortis.set(entite, { carte, attentes, cle });
-      return relirePerimes(entite).then(() => true);
-    }, () => false);
+      return relirePerimes(entite).then(() => ({ lu: true, change: true }));
+      // Lecture ratée : l'écran garde ce qu'il avait et « Payer » ne s'ouvre pas (R465-D02).
+    }, () => ({ lu: false, change: false }));
     lectures.set(entite, promesse);
     promesse.then(() => lectures.get(entite) === promesse && lectures.delete(entite));
   }
-  lectures.get(entite).then((change) => { if (change) apres(); });
+  const promesse = lectures.get(entite);
+  promesse.then(({ change }) => { if (change) apres(); });
+  return promesse;
 }
 // La Banque écrit le net payé en base (migration 255). Une ligne lue avant ce changement proposait « Payer » pour un service que la banque
 // venait de payer (R465-02) : ces nets se relisent avant tout affichage. Une fois par état de la Banque, pour ne pas tourner en rond.
@@ -55,7 +58,8 @@ async function relirePerimes(entite) {
   if (ids.length) await relireNets(ids);
 }
 // Avant d'ouvrir la fenêtre « Payer », le service est relu : un collègue ou la Banque a pu le payer depuis l'affichage, et la personne ferait le
-// virement avant que la base ne refuse de l'enregistrer. Hors ligne, la fenêtre s'ouvre sur ce qu'on sait, la base tranchera.
+// virement avant que la base ne refuse de l'enregistrer. Un onglet resté ouvert est couvert aussi (R465-C07). Si la lecture échoue, la fenêtre ne
+// s'ouvre pas : sans réseau rien ne s'enregistrerait, et l'argent partirait peut-être deux fois.
 // Un second appui pendant la relecture ne fait rien : sur un réseau lent il ouvrirait deux fenêtres.
 let ouverture = false;
 export async function payerApresRelecture(lignes, options = {}) {
@@ -69,7 +73,15 @@ export async function payerApresRelecture(lignes, options = {}) {
 }
 async function relirePuisPayer(lignes, options) {
   const avant = JSON.stringify(lignes.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste]));
-  await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), new Promise((fin) => { const cx = contexteDeLaLigne(lignes[0].reservation); chargerSortisBanque(() => {}, cx); const l = lectures.get(cx.id); l ? l.then(fin) : fin(); })]);
+  // Une lecture des sorties déjà en route date d'avant l'appui : on la laisse finir, puis on relit.
+  const sorties = async () => {
+    const cx = contexteDeLaLigne(lignes[0].reservation);
+    if (lectures.has(cx.id)) await lectures.get(cx.id);
+    const r = await chargerSortisBanque(() => {}, cx);
+    return r ? r.lu : true;
+  };
+  const [netsLus, sortiesLues] = await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), sorties()]);
+  if (!netsLus || !sortiesLues) return toast(tr("Impossible de vérifier si ce service est déjà payé. Attendez le retour du réseau avant de payer."), true);
   const neuves = lignes.map((l) => ligneAPayer(l.reservation, netAvecSortie(l.reservation), { horsDu: l.horsDu }));
   if (JSON.stringify(neuves.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste])) !== avant || !neuves.every(payable)) {
     toast(tr("Ce service vient de changer : un paiement y a été noté, ici ou par la Banque. Vérifiez avant de payer."), true);
