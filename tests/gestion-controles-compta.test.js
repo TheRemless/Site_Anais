@@ -41,6 +41,13 @@ test("cas 1 : 600 notés par virement et facturés, 1 600 du même partenaire ex
   assert.equal(monde({ services: [svc("a", {}, recue(600, "2026-11-22"))], factures: [{ reservation_id: "a", numero: "COM-1", montant: 600 }, { reservation_id: "a", numero: "CN-1", montant: -600 }] })[0].type, "introuvable");
 });
 
+test("cas 1 bis : 600 notés la veille, l'entrée de 1 600 du même partenaire n'est pas expliquée : 600 dedans, 1 000 restent à expliquer", () => {
+  const [c, ...reste] = monde({ services: [svc("a", {}, recue(600, "2026-11-21"))], mouvements: [{ ...GROTTES, statut: "a_expliquer" }] });
+  assert.deepEqual([reste.length, c.type, codes(c)[0]], [0, "introuvable", "rattacher"]);
+  const s = c.solutions[0];
+  assert.deepEqual([s.rouvrir, s.parts, s.raison.vars.reste], [false, [{ cible: "commission", cible_id: "N-a", montant: 600, libelle: "" }], { montant: 1000, devise: "THB" }], "rien à rouvrir, et le reste n'est pas inventé");
+});
+
 test("cas 2 : 400 attendus pour le service du 23, rien de noté, aucun mouvement : relancer, en espèces, pas encore", () => {
   const b = svc("b", { date_service: "2026-11-23" }, { commission_prevue: 400 });
   const [c] = monde({ services: [b], mouvements: [GROTTES], parts: [AUTRE] });
