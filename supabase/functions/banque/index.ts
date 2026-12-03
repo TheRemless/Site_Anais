@@ -296,6 +296,8 @@ Deno.serve(async (req) => {
       const an = await sb.rpc("banque_import_remplacer", { p_ancien: r.dejaImporte.id, p_nouveau: imp.data.id });
       if (an.error) {
         await retirerNouveau();
+        // Migration 255 : l'ancien relevé note le paiement d'un service dont la personne ne voit pas les prix nets. Rien n'a été écrit.
+        if (an.error.code === "42501") return json({ erreur: /prix nets/.test(an.error.message || "") ? "nets_invisibles" : "droit" }, 403);
         return json({ erreur: "base" }, 500);
       }
     }

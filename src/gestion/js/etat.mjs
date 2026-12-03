@@ -963,6 +963,13 @@ const poserNets = (lus) => {
 export async function payerNets(paiement) {
   poserNets(await etat.store.netsPayer(paiement));
 }
+// La réponse à une sortie en banque en attente sur un service : { reservation_id, vu, meme } (nets_trancher_sorties, migration 255).
+// Rend les lignes de nets après l'appel : l'écran les compare à ce qu'il affichait pour dire si la réponse a écrit quelque chose.
+export async function trancherSortiesNets(reponse) {
+  const lus = await etat.store.netsTrancherSorties(reponse);
+  poserNets(lus);
+  return lus || [];
+}
 // Rend les lignes de nets après l'appel : l'écran compare au montant vu pour dire si quelque chose a vraiment été annulé (R404-20).
 export async function annulerPaiementNets(vus) {
   const lus = await etat.store.netsAnnulerPaiement(vus);

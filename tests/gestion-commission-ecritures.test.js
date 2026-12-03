@@ -15,11 +15,12 @@ const ECRITURES = {
   "views/reservations.mjs": "fiche du service : oublierPartiel ; duplication et création : service neuf, sans reçu ni date partielle",
   "views/taxi-hier.mjs": "oublierPartiel",
   "views/banque.mjs": "planCorrection (banque-correction.mjs) et corriger_commission",
+  "etat.mjs": "paiements au prestataire par les fonctions de la base (nets_payer, nets_annuler_paiement de la 236, nets_trancher_sorties de la 255) : net payé, versements et liens de la Banque seulement",
   "views/recalcul-commission.mjs": "commission prévue seulement",
   "views/saisie-net.mjs": "net prévu ou commission prévue seulement",
   "banque-local.mjs": "démo : écrit ce que planCorrection a rendu",
 };
-const ECRIT = /(enregistrerLie|inserer|modifier|modifierNetSi|ecrireNet)\(\s*("reservations_nets"|n\.id)|etat\.store\.corrigerCommission\(/;
+const ECRIT = /(enregistrerLie|inserer|modifier|modifierNetSi|ecrireNet)\(\s*("reservations_nets"|n\.id)|etat\.store\.(corrigerCommission|netsPayer|netsAnnulerPaiement|netsTrancherSorties)\(/;
 
 test("chaque endroit qui écrit dans les nets est connu et dit ce qu'il fait de la date partielle", () => {
   const racine = new URL("../src/gestion/js/", import.meta.url);
@@ -27,6 +28,9 @@ test("chaque endroit qui écrit dans les nets est connu et dit ce qu'il fait de 
   const trouves = fichiers.filter((f) => ECRIT.test(fs.readFileSync(new URL(f, racine), "utf8"))).sort();
   assert.deepEqual(trouves, Object.keys(ECRITURES).sort(), "un nouvel endroit écrit dans les nets : dites ici ce qu'il fait de commission_partielle_le (oublierPartiel quand le reçu est vidé ou repart de zéro)");
   for (const f of ["views/reservations.mjs", "views/taxi-hier.mjs"]) assert.match(fs.readFileSync(new URL(f, racine), "utf8"), /oublierPartiel\(/, f);
+  // La base écrit aussi dans les nets quand une sortie est validée, répondue ou rouverte (migration 255) : jamais une commission.
+  const m255 = fs.readFileSync(new URL("../docs/gestion/migration-255-nets-suivi-banque.sql", import.meta.url), "utf8");
+  assert.doesNotMatch(m255, /commission_(recue|partielle|prevue)/, "la 255 ne touche à aucune commission");
   // Les fonctions du serveur ne font que lire les nets : aucune n'y écrit.
   const edge = new URL("../supabase/functions/", import.meta.url);
   const sources = fs.readdirSync(edge, { recursive: true }).filter((f) => /\.(ts|js|mjs)$/.test(f));

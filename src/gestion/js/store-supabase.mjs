@@ -1738,6 +1738,21 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
       return verifieAvecCode(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
     },
+    // La réponse à une sortie en banque en attente sur un service (migration 255) : « même paiement » ou « autre paiement ».
+    // `rapprochement` : la sortie à laquelle la personne répond (R462-09) ; absent, toutes celles qui attendent sur le service.
+    async netsTrancherSorties({ reservation_id, vu, meme, rapprochement = null }) {
+      return verifieAvecCode(await sb.rpc("nets_trancher_sorties", { p_reservation: reservation_id, p_vu: vu, p_meme: !!meme, p_rapprochement: rapprochement })) || [];
+    },
+    // Les sorties en attente des nets de l'entreprise, une par une (migration 255) : [{ net_id, rapprochement, montant, date_sortie }].
+    // null quand la base ne les donne pas (fonction absente, refus) : l'écran retombe sur le total de banque_nets_sortis.
+    async netsSortiesEnAttente(entiteId) {
+      const { data, error } = await sb.rpc("nets_sorties_en_attente", { p_entite: entiteId });
+      if (error) {
+        if (!fonctionAbsente(error)) console.warn("nets_sorties_en_attente", error.message);
+        return null;
+      }
+      return data || [];
+    },
     // Ce que la banque a déjà sorti pour les nets de l'entreprise (migration 217, banque_nets_sortis) : [{ net_id, montant, dernier }].
     // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) ou refus : aucune sortie, l'écran du
     // dû s'affiche comme sans la Banque.

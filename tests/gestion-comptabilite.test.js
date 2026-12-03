@@ -373,7 +373,7 @@ test("aucune lecture de l'entreprise du menu dans les vues de la Comptabilité",
   const GLOBAUX = ["peut", "reglages", "enregistrerReglages", "entiteActive", "netReservation", "nomPartenaire", "partenaireDe", "dossierDe", "clientDe", "modeExcursions", "modeTaxi", "voitNets", "moduleActif", "dossiersAnnules", "enregistrerLie", "resumes", "netDe"];
   // Ce qui reste permis, et pourquoi.
   const PERMIS = { "encaisser-commissions": ["etat.entiteId"] }; // hors de la Comptabilité, l'écran seul se sait périmé quand le menu change
-  for (const nom of ["fiduciaire", "releves", "encaisser", "encaisser-commissions", "du", "paiement-partenaire", "recalcul-commission", "releves-changements", "comptabilite-mois", "comptabilite-noms"]) {
+  for (const nom of ["fiduciaire", "fiduciaire-actions", "releves", "encaisser", "encaisser-commissions", "du", "paiement-partenaire", "recalcul-commission", "releves-changements", "comptabilite-mois", "comptabilite-noms"]) {
     const code = readFileSync(new URL(`../src/gestion/js/views/${nom}.mjs`, import.meta.url), "utf8");
     const lus = [...new Set(code.match(/\betat\.(db|entiteId)\b/g) || [])].filter((x) => !(PERMIS[nom] || []).includes(x));
     assert.deepEqual(lus, [], `${nom}.mjs lit l'entreprise du menu : passer par cx ou contexteDeLaLigne`);
