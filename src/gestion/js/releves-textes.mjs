@@ -14,8 +14,6 @@ export const montantEn = (v) => (v === null || v === undefined ? "" : nombres.fo
 export const PDF = {
   titre: "PARTNER STATEMENT",
   titreSynthese: "MONTHLY SUMMARY",
-  mention: "This statement is not an invoice.",
-  mentionSynthese: "This summary is not an invoice.",
   partenaire: "Partner",
   version: (n) => `Version ${n}`,
   suite: (periode, n) => `Partner statement, ${periode}, version ${n}`,
@@ -24,7 +22,6 @@ export const PDF = {
   nomManque: "Partner name missing",
   selectionPartielle: (n, total) => `Partial selection, ${n} of ${total} partners`,
   titreCondense: "PARTNER STATEMENTS",
-  mentionCondense: "These statements are not invoices.",
   envoye: (date) => `sent ${date}`,
   continue: (nom, n) => `${nom}, version ${n} (continued)`,
   resteNet: (montant, devise) => `Not recorded as paid to the partner: ${montant} ${devise}`,

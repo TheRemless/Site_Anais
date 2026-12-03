@@ -90,6 +90,10 @@ begin
   -- Restauré, ou supprimé une seconde fois et encore en corbeille : il n'est pas parti.
   if exists (select 1 from dossiers where id = d) or exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.ligne ->> 'id' = d::text) then return null; end if;
   delete from documents_nets_corbeille where document_id in (select h.document_id from documents_historique h where h.dossier_id = d);
+  -- La réponse « rien à faire » sur une facture de la fiduciaire reste avec la facture (migration 261, si elle est là), plus son motif, un texte libre.
+  if to_regclass('public.comptabilite_reponses') is not null then
+    execute 'update public.comptabilite_reponses set motif = '''' where motif <> '''' and entite_id = $1 and cle in (select ''facture:'' || (r ->> ''id'') from jsonb_array_elements($2) r)' using old.entite_id, case jsonb_typeof(old.liees -> 'reservations') when 'array' then old.liees -> 'reservations' else '[]'::jsonb end;
+  end if;
   delete from documents_historique where dossier_id = d;
   -- Un fichier qu'une pièce jointe d'un dossier vivant désigne encore (d'anciennes lignes, controler_chemin_piece n'en laisse plus créer) reste.
   debut := old.entite_id || '/' || d || '/';
@@ -530,6 +534,7 @@ language sql immutable set search_path = public, pg_temp as $$
     (38, 'bandeaux_site', array['texte', 'valeurs'], 'mots', null),
     (39, 'banque_contreparties', array['nom', 'nom_cle', 'libelle'], 'ligne', null),
     (40, 'banque_questions', array['question', 'choix', 'reponse'], 'mots', null),
+    (44, 'comptabilite_reponses', array['motif'], 'mots', null),
     (41, 'banque_rapprochements', array['libelle', 'raison', 'apprendre'], 'mots', null),
     (42, 'partenaires_notifs_courses', array['apercu', 'apercu_envoye'], 'mots', null),
     (60, 'notifications', array['titre', 'corps', 'donnees', 'lien', 'titre_push', 'corps_push', 'cle_unique', 'cle_groupe'], 'ligne', null),
@@ -561,7 +566,7 @@ $$;
 -- Ce que l'administration générale lit déjà à l'écran. Les fils de l'assistant et les brouillons d'un collègue n'en font pas partie : un compte, jamais un extrait.
 create or replace function eff_montrable(p_table text) returns boolean language sql immutable set search_path = public, pg_temp as $$
   select p_table in ('clients', 'dossiers', 'reservations', 'documents', 'documents_historique', 'taches', 'pieces_jointes', 'demandes_site', 'whatsapp_messages', 'whatsapp_notes', 'whatsapp_conversations', 'paiements', 'reservations_nets',
-    'imports_lignes', 'hotels_lieux', 'lieux_geo', 'bandeaux_site', 'corbeille', 'journal', 'banque_rapprochements', 'banque_questions')
+    'imports_lignes', 'hotels_lieux', 'lieux_geo', 'bandeaux_site', 'corbeille', 'journal', 'banque_rapprochements', 'banque_questions', 'comptabilite_reponses')
 $$;
 revoke all on function eff_avant(text, text), eff_montrable(text) from public, anon, authenticated;
 
@@ -1294,6 +1299,14 @@ begin
   get diagnostics n = row_count; efface := efface || jsonb_build_object('whatsapp_conversations', n);
   delete from demandes_site where id = any (ss);
   get diagnostics n = row_count; efface := efface || jsonb_build_object('demandes_site', n);
+
+  -- Les réponses aux questions de la comptabilité (migration 261, si elle est là) sur ses fiches : la réponse reste avec sa pièce, sinon la question reviendrait ; le motif est un
+  -- texte libre, il part. La base resigne la ligne : elle porte alors le nom de qui efface.
+  if to_regclass('public.comptabilite_reponses') is not null then
+    execute 'update public.comptabilite_reponses set motif = '''' where motif <> '''' and entite_id in (select id from public.entites where organisation_id = $1) and split_part(cle, '':'', 2) in (select unnest($2)
+      union all select n.id::text from public.reservations_nets n where n.reservation_id::text = any ($2) union all select b.id::text from public.banque_rapprochements b where b.organisation_id = $1 and (b.cible_id::text = any ($2) or b.cible_id in (select n.id from public.reservations_nets n where n.reservation_id::text = any ($2))))' using p_org, liees;
+    get diagnostics n = row_count; remplace := remplace || jsonb_build_object('comptabilite_reponses', n);
+  end if;
 
   -- Les dossiers sans pièce comptable partent en entier (documents, réservations et pièces jointes avec eux).
   delete from pieces_jointes where dossier_id = any (ds);

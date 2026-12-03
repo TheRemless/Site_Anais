@@ -16,10 +16,16 @@
   "agent_carte_envoyee(uuid)": [
    "authenticated"
   ],
+  "agent_conversations_fermees()": [
+   "authenticated"
+  ],
   "agent_ma_conversation(uuid)": [
    "authenticated"
   ],
   "agent_membre_de(uuid,uuid)": [
+   "authenticated"
+  ],
+  "agent_mes_droits(uuid,boolean)": [
    "authenticated"
   ],
   "agent_voit_equipe(uuid)": [
@@ -117,6 +123,10 @@
    "authenticated"
   ],
   "banque_devise_fiche(text,uuid)": [],
+  "banque_devises_cachees(uuid)": [
+   "authenticated"
+  ],
+  "banque_fiche_visible(text,uuid)": [],
   "banque_ignorer(uuid,text)": [
    "authenticated"
   ],
@@ -142,6 +152,10 @@
   "banque_nets_sortis(uuid)": [
    "authenticated"
   ],
+  "banque_part_disparue(text,uuid)": [],
+  "banque_parts_disparues(uuid)": [
+   "authenticated"
+  ],
   "banque_peut(uuid,text)": [
    "authenticated",
    "service_role"
@@ -150,6 +164,12 @@
    "authenticated"
   ],
   "banque_rapprochements_import(uuid)": [
+   "authenticated"
+  ],
+  "banque_rattache(text,uuid)": [
+   "authenticated"
+  ],
+  "banque_redecouper(uuid,jsonb,jsonb)": [
    "authenticated"
   ],
   "banque_refuser(uuid[])": [
@@ -194,6 +214,7 @@
   "commencer_import(uuid,text,text,text,integer)": [
    "authenticated"
   ],
+  "comptabilite_reponses_nettoyer()": [],
   "conservation_jours(uuid,text)": [],
   "conservation_lire(uuid)": [
    "authenticated"
@@ -623,6 +644,12 @@
    "authenticated",
    "service_role"
   ],
+  "purger_agent_conversations(integer)": [
+   "authenticated"
+  ],
+  "purger_agent_fichiers(integer)": [
+   "authenticated"
+  ],
   "purger_agent_memoire_journal()": [],
   "purger_assistant_journal()": [
    "anon",
@@ -725,6 +752,9 @@
   ],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
+  "reserver_agent_conversation(uuid,text[])": [
+   "authenticated"
+  ],
   "restaurer_document(uuid)": [
    "authenticated"
   ],

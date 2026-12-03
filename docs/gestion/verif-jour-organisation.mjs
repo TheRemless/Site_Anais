@@ -426,6 +426,8 @@ const INSTANT = {
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
+  comptabilite_reponse_signer: "horodatage",
+  banque_redecouper: "horodatage",
   banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   // Migration 215 : la même borne de 365 jours que la purge de l'assistant, pour ne pas archiver ce que la purge supprime.
   journaux_archiver: "purge",
@@ -509,6 +511,7 @@ const DYNAMIQUE = {
   eff_passer: "migration 248 : format() sur les tables et colonnes écrites dans carte_effacement(), le texte cherché passe en paramètre, sans horloge",
   eff_chercher: "migration 248 : les mêmes tables et colonnes de carte_effacement(), en lecture, le motif en paramètre",
   eff_phrases: "migration 248 : table de carte_effacement(), colonnes de eff_colonnes, clé de eff_cle et dossier de eff_dossier (pg_attribute, pg_index), l'organisation et le motif en paramètre",
+  noter_dossier_disparu: "migration 248 : une mise à jour écrite en entier sur comptabilite_reponses, construite seulement parce que la table arrive avec la 261, sans horloge",
   eff_composes: "migration 248 : table et colonnes de carte_effacement(), l'organisation et les motifs en paramètre",
   eff_retirer: "migration 248 : les mêmes, en écriture, ligne par ligne, toujours avec la condition d'organisation",
   effacer_personne_interne: "migration 248 : format() sur les colonnes de reservations_nets écrites dans carte_effacement(), le motif et les dossiers en paramètre",

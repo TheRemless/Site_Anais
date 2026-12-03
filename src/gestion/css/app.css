@@ -190,7 +190,11 @@ img { max-width: 100%; }
   .recherche-bouton kbd { margin-left: auto; }
   .menu-bas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--bord); }
   .menu-bas .langues { flex: 1 0 100%; margin-bottom: 4px; }
-  .menu-bas .compte { flex: 1; }
+  /* Le nom et le rôle ont leur ligne : à côté des boutons il leur restait une soixantaine de pixels et le rôle passait dessous (03.12.2026). */
+  .menu-bas { flex: none; }
+  .menu-bas .compte { flex: 1 0 100%; min-width: 0; }
+  .menu-bas .compte-texte { flex: 1; }
+  .menu-bas .compte-texte span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .contenu { padding: 32px 40px 48px; }
 } }
 
@@ -210,6 +214,8 @@ img { max-width: 100%; }
 .ref { font-variant-numeric: lining-nums tabular-nums; letter-spacing: 0.02em; color: var(--texte-2); }
 .retour { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 2px; padding-right: 12px; font-size: var(--texte-s); }
 .retour::before { content: "← "; }
+/* Ouverte depuis la Comptabilité, une fiche y ramène : son propre retour s'efface. */
+.retour-compta ~ .retour { display: none; }
 section { margin-bottom: 36px; }
 
 /* Boutons */
@@ -2448,6 +2454,13 @@ h1 .etiquette-partage { font-size: var(--texte-xs); vertical-align: 4px; }
 .agent-suggestions { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 /* AS-07 : 10 px au-dessus et au-dessous du texte des exemples (0 avant, le texte touchait le bord). */
 .agent-suggestions button { width: 100%; min-height: var(--cible); padding: 12px 16px; line-height: 1.35; text-align: left; font-weight: 400; white-space: normal; }
+.agent-vide-titre { margin: 16px 0 0; font-weight: 600; color: var(--texte); }
+.agent-vide-titre:first-child { margin-top: 0; }
+/* Le titre des suggestions de clients et son explication (une phrase la première fois, puis un bouton « i ») sur la même ligne. */
+.agent-vide-rang { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; margin-top: 16px; }
+.agent-vide-rang .agent-vide-titre { margin: 0; }
+/* Un lien vers un écran de la comptabilité : 44 px à toucher sans écarter les lignes, et il passe à la ligne sans déborder. */
+.agent-lien-ecran { display: inline-block; padding: 12px 0; margin: -12px 0; max-width: 100%; overflow-wrap: anywhere; }
 .agent-menu { display: grid; gap: 8px; }
 .agent-menu button { min-height: 44px; }
 .agent-choix-dossier { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }

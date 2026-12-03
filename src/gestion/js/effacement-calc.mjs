@@ -13,7 +13,7 @@ const FAMILLES = [
   [N_("Pièces jointes"), ["pieces_jointes"]],
   [N_("Corbeille et anciennes versions"), ["corbeille", "documents_historique"]],
   [N_("Journal d'activité"), ["journal"]],
-  [N_("Banque : noms appris"), ["banque_contreparties", "banque_questions", "banque_rapprochements"]],
+  [N_("Banque et comptabilité : noms et motifs"), ["banque_contreparties", "banque_questions", "banque_rapprochements", "comptabilite_reponses"]],
   [N_("Imports"), ["imports", "imports_lignes"]],
   [N_("Lieux calculés par l'outil"), ["hotels_lieux", "lieux_geo", "temps_trajets", "trajets_ors"]],
   [N_("Bandeau du site"), ["bandeaux_site"]],

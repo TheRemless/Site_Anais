@@ -104,7 +104,7 @@ export const EN_EFFACEMENT = {
   "Assistant : conversations et mémoire": "Assistant: conversations and memory",
   "Tâches et notifications": "Tasks and notifications",
   "Corbeille et anciennes versions": "Trash and earlier versions",
-  "Banque : noms appris": "Bank: learned names",
+  "Banque et comptabilité : noms et motifs": "Bank and accounting: names and reasons",
   "Imports": "Imports",
   "Lieux calculés par l'outil": "Places worked out by the tool",
   "Autres données": "Other data",

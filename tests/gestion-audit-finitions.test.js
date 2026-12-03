@@ -62,7 +62,7 @@ test("n° 35 : À encaisser sur téléphone, un bouton « … » de 44 px par li
   // Le lien du nom garde une cible de 44 px sans agrandir la ligne.
   assert.match(css, /\.enc-texte a\.enc-client-lien \{ display: inline-flex; align-items: center; align-self: center; min-height: 44px; margin: -12px 0; \}/); // -12 px depuis le pas de 4 px du lot L12 (44 - 20 = 24, la moitié de chaque côté)
   const vue = lire("js/views/encaisser-commissions.mjs");
-  assert.match(vue, /geste\(tr\("Ouvrir le dossier"\), \(\) => \(ouvrir\(\), naviguer\(`#\/dossier\/\$\{d\.dossier_id\}`\)\)\)/);
+  assert.match(vue, /geste\(tr\("Ouvrir le dossier"\), \(\) => \(ouvrir\(\), naviguer\(lien\(`#\/dossier\/\$\{d\.dossier_id\}`\)\)\)\)/);
   assert.match(lire("js/i18n-en.mjs"), /"Plus d'actions : \{client\}": "More actions: \{client\}"/);
   // Un iPhone en paysage (720 à 960 px) garde la variante du doigt, malgré .seulement-mobile qui s'arrête à 720 px.
   assert.match(css, new RegExp(`@media ${echapper(P)} \\{\\s*\\.enc-dossier \\.seulement-bureau \\{ display: none !important; \\}`));

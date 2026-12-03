@@ -156,7 +156,9 @@
   243,
   244,
   255,
-  256
+  256,
+  261,
+  262
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -408,6 +410,10 @@
   "migration-222-fiduciaire-commission-partielle.sql": "8dbd4ad0cc794e0234cce9fee68ef45fb7d02328883ca39ccd190289325d7f3d",
   "migration-255-nets-suivi-banque.sql": "857d8d383dbf7600cff95dcc9be31b29677b867befa253ea4be1a0c156f4c14f",
   "retour-222-fiduciaire-commission-partielle.sql": "ffe4d52c37bcbbf70e8b2c0302dce0adec4b92993201c12c524edb6a3c2c2b95",
-  "retour-255-nets-suivi-banque.sql": "04ced8bc56bba3b09d2013ceb617ab7ac0a9dc1190af49583995dba6029ea978"
+  "retour-255-nets-suivi-banque.sql": "04ced8bc56bba3b09d2013ceb617ab7ac0a9dc1190af49583995dba6029ea978",
+  "migration-261-comptabilite-reponses.sql": "87949fc9ec1884a41abb4b79a562ae54c5ea8bacc5ba8c61f5b73d90fc9fef81",
+  "retour-261-comptabilite-reponses.sql": "335ef2c05ba49dcb36980b7fab43ee57dcb72e25d14225f572b79a6faa6b66b9",
+  "migration-262-discussions-reservees.sql": "53492d4069ac01869af2c25c259404c59cdfa7477c1e0c5ca612f072eb4dd314",
+  "retour-262-discussions-reservees.sql": "a9a4e13ded2fcd0ce5d9fadcf189a116c30b652cb8c7b2094ba8166174397881"
  }
 }

@@ -50,7 +50,7 @@ test("défaut 8a : la devise proposée pour un nouveau compte vient des comptes 
   assert.equal(deviseCompteProposee([{ devise: "usd", actif: true }], reglages), "USD");
   assert.equal(deviseCompteProposee([], { devise: "CHF" }), "", "rien de sûr : à choisir");
   assert.ok(!/value: \(etat\.db\.reglages \|\| \{\}\)\.devise/.test(VUE));
-  assert.ok(VUE.includes("deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === etat.entiteId), ...ecran.comptes]"), "l'entreprise courante d'abord");
+  assert.ok(VUE.includes("deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === entreprise.value), ...ecran.comptes]"), "l'entreprise choisie d'abord");
 });
 
 test("défaut 8b : la fiche de salaire créée depuis une ligne du relevé prend la devise du compte", async () => {
@@ -62,5 +62,5 @@ test("défaut 8b : la fiche de salaire créée depuis une ligne du relevé prend
   assert.deepEqual(lireParametres("#/salaires/nouveau?devise=xx1").ignores, ["devise"]);
   const salaires = fs.readFileSync(require.resolve("../src/gestion/js/views/salaires.mjs"), "utf8");
   assert.match(salaires, /devise: params\.devise \|\| modele\?\.devise \|\| regl\.devise/);
-  assert.ok(VUE.includes(".reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise()) }"), "le lien porte la devise du compte");
+  assert.ok(VUE.includes(".reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise())) }"), "le lien porte la devise du compte");
 });

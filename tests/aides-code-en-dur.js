@@ -39,6 +39,9 @@ const THAI = `${FRONT}/textes-thai.mjs`; // textes thaïs de départ (G1, G1b)
 const EXEMPLES_GRIS = `${FRONT}/exemples.mjs`; // paires d'exemples (G1, G1b) ; plus d'exception G2 depuis le lot L3
 const TARIFS = `${FONCTIONS}/_socle/tarifs-ia.js`; // noms de modèles (fournisseurs seulement)
 const CLASSEMENT_SECRETS = `${FONCTIONS}/secrets-classes.json`; // nomme les secrets, lu par G5
+// Fabriqué par scripts/regrouper-compta.mjs à partir de src/gestion/js (chaque source est lue ci-dessus, avec ses propres plafonds) ; un test
+// vérifie qu'il est exactement ce que le script produit : rien ne peut y être écrit à la main.
+const FABRIQUE = `${FONCTIONS}/agent/compta-lecture.js`;
 // Dictionnaires anglais : leurs paires « texte français → traduction » recopient les clés de tr() ; tout le reste du fichier est lu.
 const DICTIONNAIRE = /^src\/gestion\/js\/i18n-en(?:-[a-z0-9-]+)?\.mjs$/;
 
@@ -416,7 +419,7 @@ function releverTout(racine = RACINE) {
     catch (e) { throw new Error(`${f} : ${e.message}`); }
   };
   const appli = lister(APPLI, (n) => CODE.test(n) || TEXTE.test(n), racine);
-  const fonctions = lister(FONCTIONS, (n) => CODE.test(n) || TEXTE.test(n), racine).filter((f) => f !== CLASSEMENT_SECRETS);
+  const fonctions = lister(FONCTIONS, (n) => CODE.test(n) || TEXTE.test(n), racine).filter((f) => f !== CLASSEMENT_SECRETS && f !== FABRIQUE);
   const migrations = lister(SQL, (n) => Number(/^migration-(\d+)-.*\.sql$/.exec(n)?.[1] ?? 0) >= PREMIERE_MIGRATION, racine);
   // Un fichier à syntaxe propre (tsx, jsx) ne se découpe pas : il se lit comme un texte.
   const lisible = (f) => CODE.test(f) && !/\.[tj]sx$/.test(f);

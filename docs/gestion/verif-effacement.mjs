@@ -26,6 +26,8 @@ if (!BLOC) {
   for (;;) {
     const r = spawnSync(process.execPath, [...process.execArgv, process.argv[1]], { stdio: "inherit", timeout: DUREE_MAX, env: { ...process.env, BLOC: String(k + 1) } });
     if (r.status === PLUS_RIEN) break;
+    // Un fichier cassé échoue à chaque numéro, sans jamais dire « plus rien » : on s'arrête.
+    if (k >= 80 || (k === 2 && rouges === 2)) { rouges++; console.log("  ECHEC: arrêt, les blocs échouent dès le départ ou la liste ne finit pas"); break; }
     k++;
     if (r.status !== 0) { rouges++; console.log(`  ECHEC: bloc ${k} : ${r.error?.code === "ETIMEDOUT" ? `arrêté après ${DUREE_MAX / 60e3} minutes` : r.signal ? `processus tué (${r.signal}), sans doute par manque de mémoire` : `code ${r.status}`}`); }
   }
@@ -627,6 +629,30 @@ await bloc(async () => {
 // ---------- 6. Droits ----------
 console.log("== Droits ==");
 await bloc(async () => {
+  // Sans identifiant d'agence : « la mienne », jamais « toutes ». Les trois comptes qui ont le droit, dont une agence suspendue, qui doit pouvoir répondre à qui demande son effacement.
+  const db = await copier(origine);
+  await db.exec(`insert into fichiers_a_effacer (organisation_id, seau, chemin) values ${["A", "B", "C"].map((o) => `('${O[o].org}', 'pieces', '${O[o].e1}/f-${o}.pdf')`).join(", ")}; insert into effacements (organisation_id, genre) values ${["A", "B", "C"].map((o) => `('${O[o].org}', 'personne')`).join(", ")};
+    create or replace function organisation_du_compte() returns uuid language sql stable security definer set search_path = public as $$ select organisation_id from profils where user_id = auth.uid() and actif $$;
+    create or replace function administre_son_compte() returns boolean language sql stable security definer set search_path = public as $$ select coalesce((select super_admin from profils where user_id = auth.uid() and actif), false) $$;`);
+  const appel = async (qui, f) => { const r = await sous(db, qui, `select ${f} r`, [], { garder: false }); return r.ok ? r.rows[0].r : r.code; };
+  const seul = async (qui, o) => {
+    const l = await appel(qui, "fichiers_a_vider(null)"), v = await appel(qui, "fichiers_vides('[]'::jsonb, null)"), e = await appel(qui, "effacements_faits(null)"), autre = O[o === "A" ? "B" : "A"].org;
+    const refuse = await Promise.resolve([await appel(qui, `fichiers_a_vider('${autre}')`), await appel(qui, `fichiers_vides('[]'::jsonb, '${autre}')`), await appel(qui, `effacements_faits('${autre}')`)]);
+    return { l: Array.isArray(l) && l.map((x) => x.chemin).join(), restent: v?.restent, n: e?.effacements?.length, attente: e?.fichiers_en_attente, refuse: refuse.join() };
+  };
+  const attendu = (o) => JSON.stringify({ l: `${O[o].e1}/f-${o}.pdf`, restent: 1, n: 1, attente: 1, refuse: "42501,42501,42501" });
+  for (const o of ["A", "B"]) { const r = await seul(O[o].admin, o); ok(JSON.stringify(r) === attendu(o), `identifiant nul, administration de ${o} : son agence seule, une autre refusée${JSON.stringify(r) === attendu(o) ? "" : ` : ${JSON.stringify(r)}`}`); }
+  // L'éditeur peut viser une agence nommée, mais un identifiant nul reste la sienne.
+  const ed = await appel(O.C.admin, "fichiers_a_vider(null)");
+  ok(Array.isArray(ed) && ed.map((x) => x.chemin).join() === `${O.C.e1}/f-C.pdf`, "identifiant nul, éditeur : son agence, pas toutes");
+  for (const [nom, qui] of [["un employé", O.B.employe], ["un visiteur", null]]) ok((await Promise.resolve([await appel(qui, "fichiers_a_vider(null)"), await appel(qui, "fichiers_vides('[]'::jsonb, null)"), await appel(qui, "effacements_faits(null)")])).every((x) => x === "42501"), `identifiant nul, ${nom} : refusé`);
+  // Suspendue (migration 251) : mon_organisation() est vide, le compte dit son agence.
+  await db.exec("create or replace function mon_organisation() returns uuid language sql stable security definer set search_path = public as $$ select null::uuid $$");
+  const s = await seul(O.B.admin, "B");
+  ok(JSON.stringify(s) === attendu("B"), `identifiant nul, administration d'une agence suspendue : son agence seule, une autre refusée${JSON.stringify(s) === attendu("B") ? "" : ` : ${JSON.stringify(s)}`}`);
+  ok((await appel(O.B.employe, "fichiers_a_vider(null)")) === "42501", "identifiant nul, employé d'une agence suspendue : refusé");
+});
+await bloc(async () => {
   const avant = JSON.stringify(await photo(origine));
   for (const [nom, qui] of [["un employé (tous les droits sur les clients)", O.A.employe], ["un compte sans accès", O.A.chauffeur], ["un visiteur", null]]) {
     const r = await effacer(origine, { clients: [C(0)], qui });
@@ -885,6 +911,24 @@ await bloc(async () => {
   ok((await etat()).join() === "1,0,1", "encore en corbeille par une autre ligne : rien ne part");
   await db.exec(`delete from corbeille where ligne ->> 'id' = '${DR}'`);
   ok((await etat()).join() === "0,1,0", "parti : ses versions et ses nets avec lui, son fichier en file");
+});
+await bloc(async () => {
+  // Les réponses aux questions de la comptabilité (migration 261) : le motif est un texte libre, la réponse tient à la pièce.
+  const E = O.A.e1, U = uid("A", 8900), D1 = uid("A", 8901), R1 = uid("A", 8902), N1 = uid("A", 8903), PA = uid("A", 8904), DX = uid("A", 8905), RX = uid("A", 8906);
+  const poser = async () => { const db = await copier(origine); await db.exec(`insert into clients (id, entite_id, prenom, nom, telephone) values ('${U}', '${E}', 'Ursule', 'Passavant', '+447700900650');
+    ${[[D1, R1, "GARDE"], [DX, RX, "PARTI"]].map(([d, r, ref]) => `insert into dossiers (id, entite_id, ref, client_id, date_retour) values ('${d}', '${E}', '${ref}', '${U}', '2026-03-01'); insert into reservations (id, entite_id, dossier_id, libelle, date_service, montant_vente) values ('${r}', '${E}', '${d}', 'Transfert', '2026-02-20', 100);`).join("")}
+    insert into paiements (id, entite_id, dossier_id, date, montant) values ('${PA}', '${E}', '${D1}', '2026-02-02', 100); set session_replication_role = replica; delete from reservations_nets where reservation_id in ('${R1}', '${RX}'); insert into reservations_nets (id, entite_id, reservation_id, net_prevu) values ('${N1}', '${E}', '${R1}', 60);
+    insert into comptabilite_reponses (entite_id, cle, empreinte, reponse, motif) values ${[`paiement:${PA}`, `net:${N1}`, `facture:${RX}`].map((c) => `('${E}', '${c}', 'e', 'normal', 'Payé par son beau-frère')`).join(", ")}, ('${E}', 'paiement:${uid("A", 8907)}', 'e', 'normal', 'Réglé avec Ursule Passavant sur place'), ('${E}', 'paiement:${uid("A", 8908)}', 'e', 'normal', 'Arrondi de change'); set session_replication_role = origin;`); return db; };
+  const lire = async (db) => Object.fromEntries((await q(db, "select cle, motif from comptabilite_reponses where entite_id = $1", [E])).map((x) => [x.cle, x.motif]));
+  const a = await poser();
+  await a.exec(`delete from dossiers where id = '${DX}'`);
+  const avant = await lire(a), b = await effacerVraiment(a, { clients: [U], choix: { argent: true } }), l = await lire(a);
+  ok(b.recu && avant[`facture:${RX}`] === "Payé par son beau-frère" && [`paiement:${PA}`, `net:${N1}`, `facture:${RX}`].every((c) => l[c] === ""), `ses fiches : la réponse reste, le motif part, facture d'un dossier supprimé comprise${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 200)}`} ${JSON.stringify(l).slice(0, 300)}`);
+  ok(l[`paiement:${uid("A", 8907)}`] === "Réglé avec [effacé] sur place" && l[`paiement:${uid("A", 8908)}`] === "Arrondi de change", "chez un autre client : seul son nom part, les autres motifs ne bougent pas");
+  const c = await poser();
+  await c.exec(`delete from dossiers where id = '${DX}'; update corbeille set supprime_le = now() - interval '91 days' where ligne ->> 'id' = '${DX}'; insert into dossiers (id, entite_id, ref, client_id) values ('${uid("A", 8909)}', '${E}', 'ORDINAIRE', '${C(1)}'); delete from dossiers where id = '${uid("A", 8909)}';`);
+  const m = await lire(c);
+  ok(m[`facture:${RX}`] === "" && m[`paiement:${PA}`] === "Payé par son beau-frère", "dossier parti à 91 jours : la réponse sur sa facture reste sans motif, celles d'un dossier qui existe sont intactes");
 });
 await bloc(async () => {
   // Un fichier rangé sous un dossier mais cité par une ancienne pièce jointe d'un autre, vivant : il n'est supprimé par aucun chemin (R451-B43).

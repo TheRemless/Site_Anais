@@ -17,6 +17,7 @@ const ECRITURES = {
   "views/banque.mjs": "planCorrection (banque-correction.mjs) et corriger_commission",
   "etat.mjs": "paiements au prestataire par les fonctions de la base (nets_payer, nets_annuler_paiement de la 236, nets_trancher_sorties de la 255) : net payé, versements et liens de la Banque seulement",
   "views/recalcul-commission.mjs": "commission prévue seulement",
+  "views/comptabilite-gestes.mjs": "le moyen de paiement seulement, jamais un montant ni une date",
   "views/saisie-net.mjs": "net prévu ou commission prévue seulement",
   "banque-local.mjs": "démo : écrit ce que planCorrection a rendu",
 };

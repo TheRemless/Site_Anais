@@ -118,8 +118,16 @@ function choisirStatut(r, apres) {
 }
 
 // Fenêtre de modification complète de la réservation.
-function ouvrirModification(r, apres) {
+// `champ` : ce qui manque au service, demandé par un autre écran. Le curseur s'y pose.
+const CHAMPS_VISES = { prix: "r-vente", prestataire: "r-part", net: "r-net", date: "r-date" };
+export function ouvrirModification(r, apres, champ = null) {
   const fermer = modal(tr("Réservation"), formulaireReservation(r, () => (fermer(), apres())), { brouillon: `reservation:${r.id}` });
+  const vise = champ && document.getElementById(CHAMPS_VISES[champ]);
+  if (!vise) return;
+  const replie = vise.closest("details");
+  if (replie) replie.open = true;
+  vise.focus();
+  vise.scrollIntoView({ block: "center" });
 }
 
 // Menu « … » d'une carte : les gestes qui ne sont pas le geste principal.

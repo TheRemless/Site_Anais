@@ -135,7 +135,8 @@
    },
    "neutres": [
     "statut",
-    "reponse_etape"
+    "reponse_etape",
+    "droits_requis"
    ]
   },
   "agent_fichiers": {
@@ -1409,6 +1410,21 @@
    "colonnes": {},
    "neutres": [
     "export_debuts"
+   ]
+  },
+  "comptabilite_reponses": {
+   "personnes": [
+    "client",
+    "employé"
+   ],
+   "rattachement": "cle (la fiche : paiement, net, commission, facture d'un service supprimé ou part de la banque), sinon citée dans le motif ; cree_par : qui a répondu",
+   "colonnes": {
+    "motif": "mots"
+   },
+   "neutres": [
+    "cle",
+    "empreinte",
+    "reponse"
    ]
   }
  },

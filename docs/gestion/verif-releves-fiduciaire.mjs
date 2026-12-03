@@ -181,9 +181,10 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   const a = new PGlite();
   await a.exec(harnais);
   await a.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-  // Ordre de la production : 236, 222, 255.
+  // Ordre de la production : 236, 222, 255, puis la 261 qui demande la 255.
+  const M261 = "migration-261-comptabilite-reponses.sql";
   const M255 = "migration-255-nets-suivi-banque.sql";
-  for (const f of migrations.filter((n) => n !== M222 && n !== M255)) await a.exec(lire(f));
+  for (const f of migrations.filter((n) => ![M222, M255, M261].includes(n))) await a.exec(lire(f));
   const q = async (sql, p = []) => (await a.query(sql, p)).rows[0];
   const e = (await q("select id from entites where slug = 'secret' and organisation_id = $1", [ZWALD])).id;
   await a.query("insert into reglages (entite_id, valeur) values ($1, $2) on conflict (entite_id) do update set valeur = excluded.valeur", [e, JSON.stringify({ fonctionnement: "excursions", devise: "EUR", emetteur: { nom: "Example Agency" }, fiduciaire: { disponible: true, actif: true, releves: true } })]);
@@ -206,6 +207,7 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   await commeRoot("select noter_telechargement_releve_fiduciaire($1)", [id]);
   await a.exec(lire(M222));
   await a.exec(lire(M255));
+  await a.exec(lire(M261));
   // La comparaison d'envoyer_releves_fiduciaire, lue directement (fonction interne : jouée par le propriétaire, au nom de la personne).
   await a.exec(`select set_config('request.jwt.claim.sub', '${root}', false)`);
   const memes = (await q("select (contenu -> 'lignes') = fiduciaire_releve_partenaire(entite_id, partenaire_cle, mois) m from fiduciaire_releves where id = $1", [id])).m;

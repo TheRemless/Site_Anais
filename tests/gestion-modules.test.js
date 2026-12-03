@@ -103,6 +103,8 @@ test("agence cliente (19.11.2026) : Trajets et règles masqués au départ, fidu
   assert.equal(reglagesFid(r).actif, false);
   assert.equal(reglagesFid({ fonctionnement: "excursions" }).actif, true, "Secret (aucun réglage fiduciaire) garde ses factures");
   const app = fs.readFileSync("src/gestion/js/app.mjs", "utf8");
-  assert.match(app, /const fiduciaireAuMenu = \(\) => peut\("fiduciaire\.preparer"\) && moduleActif\("fiduciaire"\) && reglagesFid\(etat\.db\.reglages\)\.actif;/);
+  assert.match(app, /const comptaAuMenu = \(\) => accesDeLaPersonne\(\)\.length > 0;/);
+  const { ongletsDe } = await import("../src/gestion/js/comptabilite-acces.mjs");
+  assert.ok(!ongletsDe({ permissions: ["fiduciaire.preparer", "fiduciaire.gerer"], reglages: r }).includes("fiduciaire"), "pas d'onglet tant qu'elle est éteinte");
   assert.match(fs.readFileSync("src/gestion/js/views/reglages.mjs", "utf8"), /moduleActif\("fiduciaire"\) && peut\("fiduciaire\.gerer"\) && peut\("reglages\.ecrire"\) && !reglagesFid/, "l'écran se rouvre depuis Réglages");
 });

@@ -175,7 +175,7 @@ test("R404-03 : le payé en trop et le payé sans net prévu se montrent à part
   // Un service hors du dû (annulé) n'est pas « payé en trop » : il est à se faire rendre en entier.
   b.table.m0 = { net_prevu: 700, net_paye: 700, paye_le: "2026-11-20" };
   assert.deepEqual([aPayerDuDossier(b.reservations.filter((r) => r.dossier_id === "D46"), b.netDe).trop], [0]);
-  assert.match(lire("src/gestion/js/views/du.mjs"), /texteTrop\(g\.trop, g\.payeSansNet\)/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /texteTrop\(g\.trop, g\.payeSansNet, cx\)/);
   assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /Payé en trop \{montant\}/);
 });
 
@@ -380,9 +380,9 @@ test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en
   assert.match(supa, /rpc\("banque_nets_sortis", \{ p_entite: entiteId \}\);\s+if \(error\) \{\s+if \(fonctionInexistante\(error\)\) return \[\];\s+throw /);
   assert.match(lire("src/gestion/js/store-local.mjs"), /async banqueNetsSortis\(\) \{\s+return \[\];/);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(vue, /if \(!entite \|\| !voitAPayer\(\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");
+  assert.match(vue, /if \(!entite \|\| !voitAPayer\(cx\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");
   assert.match(vue, /reservation_id: l\.reservation\.id, vu: l\.paye,/, "payer envoie toujours le net NOTÉ, pas le plus grand");
-  assert.match(lire("src/gestion/js/views/du.mjs"), /duParPartenaire\(etat\.db\.reservations, netAvecSortie, dossiersAnnules\(\)\)/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /duParPartenaire\(cx\.db\.reservations, netAvecSortie, dossiersAnnules\(\)\)/);
 });
 
 test("Fiduciaire : chaque motif « sans facture » a son action, aucun n'en est dépourvu", () => {
@@ -513,7 +513,7 @@ test("R404-19 : une sortie en banque non notée se note d'abord, puis le solde s
   // Date de la sortie dans le futur (fuseau) ou absente : le jour de l'organisation.
   assert.equal(noterSortie({ reservation: { id: "x" }, paye: 0, aNoter: 10, sortiLe: null }, "L", AJD).date, AJD);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(lire("src/gestion/js/views/du.mjs"), /new Set\(lignes\.filter\(payable\)\.map/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /new Set\(lignes\.filter\(payable\)\.slice\(0, LOT_MAX\)\.map/);
   assert.match(lire("src/gestion/js/store-supabase.mjs"), /rpc\("nets_trancher_sorties", \{ p_reservation: reservation_id, p_vu: vu, p_meme: !!meme, p_rapprochement: rapprochement \}\)/);
 });
 
@@ -799,7 +799,7 @@ test("Fiduciaire : aucune facture tant qu'une sortie en banque attend sa répons
   assert.equal(une(ctx, ["prestataire_non_paye", "sortie_banque_attend"]).filter((a) => a[0] === "payer").length, 1, "avec « pas encore payé » : un seul geste de paiement");
   assert.match(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /aNoter: ligne \? ligne\.aNoter : 0/);
   // Les boutons se redessinent sur place quand les sorties arrivent : `apres` (qui ferme « Revoir le calcul ») ne sert qu'après un geste.
-  assert.match(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /if \(nets\) chargerSortisBanque\(remplir\);/);
+  assert.match(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /if \(nets\) chargerSortisBanque\(remplir, cx\);/);
   assert.doesNotMatch(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /chargerSortisBanque\(apres\)/);
   assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /promesse\.then\(\(\{ change \}\) => \{ if \(change\) apres\(\); \}\);/, "un seul appel en cours, tous les demandeurs prévenus");
   // Relevés : la ligne est calculée par l'écran sur le contenu du relevé, sans les sorties de banque. Le motif s'ajoute à l'affichage.
@@ -811,7 +811,7 @@ test("Fiduciaire : aucune facture tant qu'une sortie en banque attend sa répons
   assert.equal(avecMotifSortie(avecMotifSortie(ligne, true), true).manque.length, 1, "jamais deux fois");
   for (const autre of [{ signal: null }, { signal: "ecart" }, { annule: true }, { sur_place: true }]) assert.deepEqual(avecMotifSortie({ ...ligne, ...autre }, true).manque, [], JSON.stringify(autre));
   assert.equal(ligne.manque.length, 0, "la ligne du relevé n'est pas modifiée : son contenu envoyé ne change pas (R404-28)");
-  assert.match(lire("src/gestion/js/views/releves.mjs"), /const l = avecSortieEnAttente\(brute\);/);
+  assert.match(lire("src/gestion/js/views/releves.mjs"), /const l = avecSortieEnAttente\(brute, cx\);/);
   // Les liens vers la fiche du dossier passent par un paramètre que la route accepte : « #/dossier/<id>#services » ne menait à aucun écran.
   const route = /^#\/dossier\/([\w-]+)(?:\?.*)?$/;
   assert.match(lire("src/gestion/js/app.mjs"), /\[\/\^#\\\/dossier\\\/\(\[\\w-\]\+\)\(\?:\\\?\.\*\)\?\$\/, "dossiers"/, "la route du dossier est toujours celle-ci");
@@ -919,7 +919,7 @@ test("R462-09 : la question se pose sortie par sortie quand la base les donne un
   const sql = lire("docs/gestion/migration-255-nets-suivi-banque.sql");
   assert.match(sql, /create or replace function nets_sorties_en_attente\(p_entite uuid\)/);
   assert.match(sql, /where p_rapprochement is null or t\.rapprochement = p_rapprochement loop/);
-  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /sortis\.entite === etat\.entiteId \? sortis\.attentes : null\)/);
+  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /const s = sortis\.get\(r\.entite_id\);\s*return netAvecBanque\(contexteDeLaLigne\(r\)\.netReservation\(r\), s \? s\.carte : null, s \? s\.attentes : null\)/);
 });
 
 test("relecture indépendante du lot B : la différence d'un « oui » compte une fois, un service soldé vu en banque ne s'annule pas à la main", () => {
@@ -968,7 +968,7 @@ test("R465-02 : juste après une validation dans Banque, une ligne de nets d'ava
   assert.deepEqual([l.perime, l.relire, l.question], [false, false, true]);
   // L'écran relit ces nets avant d'afficher, après chaque geste dans Banque, et le service avant d'ouvrir la fenêtre « Payer ».
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(vue, /return relirePerimes\(\)\.then\(\(\) => \(\{ lu: true, change: true \}\)\);/);
+  assert.match(vue, /return relirePerimes\(entite\)\.then\(\(\) => \(\{ lu: true, change: true \}\)\);/);
   assert.match(vue, /if \(l\.perime\) return null;/);
   for (const f of ["views/paiement-partenaire.mjs", "views/du.mjs"]) assert.doesNotMatch(lire(`src/gestion/js/${f}`), /onclick: \(\) => (\{[^}]*)?ouvrirPaiementPartenaire\(/, f);
   assert.match(lire("src/gestion/js/views/banque.mjs"), /if \(changes\.size\) await relireNets\(/);

@@ -311,7 +311,7 @@ test("point 9 : conversation WhatsApp liée passée « jamais » : l'échange jo
   assert.doesNotMatch(JSON.stringify(r), /secret de famille|Maman/);
   assert.match(hist[0].content[1].text, /secret de famille/, "l'entrée n'est pas modifiée");
   const ts = lire("supabase/functions/agent/index.ts");
-  assert.match(ts, /const gardes = waLue && waLue\.reponses === "jamais" \? retirerConversationsJointes\(gardesBruts\) : gardesBruts;/);
+  assert.match(ts, /const gardes = retirerLecturesBanque\(waLue && waLue\.reponses === "jamais" \? retirerConversationsJointes\(gardesBruts\) : gardesBruts\);/);
   assert.match(ts, /if \(!w\.error\) waLue = w\.data \|\| null;/, "la conversation liée est relue même sans droit d'écrire");
   assert.ok(ts.indexOf("const gardes = waLue") < ts.indexOf("const messages = sansReflexionPassee(historiquePourClaude(retirerLecturesWhatsApp(gardes)"), "avant tout envoi");
   assert.ok(ts.indexOf("const gardes = waLue") < ts.indexOf("const premierTexte"), "avant les apprentissages");

@@ -2,14 +2,14 @@
 // Anaïs coche les dossiers que le partenaire lui a payés, voit le total coché et encaisse la sélection d'un geste : un enregistrement par dossier,
 // avec la date et le moyen. Un montant différent du prévu se règle dans la feuille : le reste viendra plus tard, ou le dossier est soldé avec un motif.
 // Le calcul vit dans encaisser-calc.mjs : chaque total affiché est la somme des montants de sa liste.
-import { etat, nomPartenaire, nomClient, netReservation, enregistrerLie, dossiersAnnules, reglages, modeTaxi, chargerDossier, appliquerLignes, naviguer } from "../etat.mjs";
+import { etat, nomClient, chargerDossier, appliquerLignes, naviguer } from "../etat.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { h, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone } from "../ui.mjs";
 import { aujourdhui, formatDate, ajouterJours, arrondi } from "../calc.mjs";
 import { aRecevoirParPartenaire, recuesParPartenaire, sommeRestes, sommeMontants, natureMontant, ecrituresEncaissement, VALEURS_ANNULATION, MOTIFS_ECART, NOTE_ECART_MAX, correctionCommission, derniereCorrection, texteCorrection, luCorrection, retourEncaisser, CLE_RETOUR, MOTIFS_CORRECTION, NOTE_CORRECTION_MAX } from "../encaisser-calc.mjs";
 import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
 import { apercuFacture } from "./suivi-facture.mjs";
 import { separerNets } from "../nets-documents.mjs";
-import { prix, voitNets } from "./prix.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 // Un seul encaissement à la fois, même si l'écran est redessiné pendant l'envoi : pas de double clic, pas de double encaissement.
@@ -32,9 +32,6 @@ const garderMoyen = (v) => {
   }
 };
 
-const dossierDe = (id) => etat.db.dossiers.find((x) => x.id === id) || null;
-const clientDuDossier = (d) => (d ? nomClient(etat.db.clients.find((c) => c.id === d.client_id)) : "");
-const nomDe = (id) => nomPartenaire(id) || tr("Sans partenaire");
 const libelleMotif = (k) => {
   const m = MOTIFS_ECART.find(([cle]) => cle === k);
   return m ? tr(m[1]) : "";
@@ -46,25 +43,25 @@ const servicesTexte = (rs) => rs.map((r) => [r.libelle, r.date_service ? formatD
 // Ouvrir le dossier depuis la liste (bouton « Dossier ») : la liste note sa hauteur, les dossiers cochés et le dossier ouvert, avec l'heure
 // (retourEncaisser). La fiche de ce dossier propose « À encaisser » pendant quelques minutes, même après un passage par un de ses documents ;
 // la liste retrouve sa hauteur et sa sélection à son retour, une seule fois.
-const noterRetour = (dossierId, coches) => {
+const noterRetour = (dossierId, coches, entite) => {
   try {
-    sessionStorage.setItem(CLE_RETOUR, JSON.stringify({ t: Date.now(), y: Math.round(window.scrollY), coches: [...coches], dossierId }));
+    sessionStorage.setItem(CLE_RETOUR, JSON.stringify({ t: Date.now(), y: Math.round(window.scrollY), coches: [...coches], dossierId, entite }));
   } catch {
     // sans stockage : la liste repartira en haut, sans la sélection
   }
 };
-const lireRetour = () => {
+// La note d'une autre entreprise reste pour sa section (la Comptabilité en montre plusieurs).
+const lireRetour = (entite) => {
   try {
     const v = sessionStorage.getItem(CLE_RETOUR);
+    const note = v && JSON.parse(v).entite;
+    if (note && note !== entite) return null;
     sessionStorage.removeItem(CLE_RETOUR);
     return retourEncaisser(v);
   } catch {
     return null;
   }
 };
-// La trace d'une correction, aux montants de l'écran.
-const correctionTexte = (n) => texteCorrection(n, prix);
-
 // Les refus de corriger_commission (migration 119), en mots.
 const REFUS_CORRECTION = {
   change: N_("Ce service a changé depuis l'ouverture (encaissement, saisie ou prix) : rien n'a été corrigé. Vérifiez la liste."),
@@ -75,17 +72,27 @@ const REFUS_CORRECTION = {
   lecture_manquante: N_("Ce service a changé depuis l'ouverture (encaissement, saisie ou prix) : rien n'a été corrigé. Vérifiez la liste."),
 };
 
-export function sectionCommissions({ rafraichir, ecrit }) {
+// `cx` : l'entreprise de la section (l'active par défaut). Tout ce qui s'écrit ici part avec elle, même si le menu en montre une autre.
+// `compte(r)` : les services montrés (tous par défaut, ceux jusqu'à la fin du mois dans la Comptabilité). `integre` : posé par la Comptabilité,
+// { seul(section), lien(adresse) } ; la sélection vit dans une section à la fois, la barre du bas est unique.
+export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(), compte = () => true, integre = null }) {
+  const { prix, voitNets, reglages, modeTaxi, netReservation, enregistrerLie, dossiersAnnules, dossierDe } = cx;
+  const clientDuDossier = (d) => (d ? nomClient(cx.clientDe(d.client_id)) : "");
+  const nomDe = (id) => cx.nomPartenaire(id) || tr("Sans partenaire");
+  // La trace d'une correction, aux montants de l'écran.
+  const correctionTexte = (n) => texteCorrection(n, prix);
+  const lien = integre ? integre.lien : (adresse) => adresse;
+  // L'écran d'origine suit l'entreprise du menu ; la Comptabilité garde celle de la section, tant que la personne y a accès.
+  const perimee = () => (integre ? !cx.accessible() : etat.entiteId !== cx.id);
   const ajd = aujourdhui();
   const ecartees = dossiersAnnules();
   // Un index des nets par réservation, construit une fois par rendu : les deux listes le parcourent sans recherche linéaire.
-  const index = new Map(etat.db.reservations_nets.map((n) => [n.reservation_id, n]));
-  const netDe = (r) => index.get(r.id) || null;
-  const partenaires = aRecevoirParPartenaire(etat.db.reservations, netDe, { ecartees, ajd });
+  const netDe = cx.netDe;
+  const partenaires = aRecevoirParPartenaire(cx.db.reservations.filter(compte), netDe, { ecartees, ajd });
   // Corriger une commission (ou le prix et la commission) : la personne voit les nets et écrit dans les dossiers. Jamais Mook, jamais le partenaire.
   const corrige = ecrit && voitNets();
-  const retour = lireRetour();
-  const recues = recuesParPartenaire(etat.db.reservations, netDe, { ecartees, depuis: ajouterJours(ajd, -JOURS_RECUES) });
+  const retour = lireRetour(cx.id);
+  const recues = recuesParPartenaire(cx.db.reservations, netDe, { ecartees, depuis: ajouterJours(ajd, -JOURS_RECUES) });
   const total = sommeRestes(partenaires.flatMap((p) => p.dossiers));
   const moyens = (reglages().listes.moyens || []).filter((m) => !m.archive);
   const nomMoyen = (id) => {
@@ -103,6 +110,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
   const barre = h("div", { class: "barre-fixe enc-barre", hidden: true }, barreTexte, barreBouton);
   const maj = () => {
     const choisis = [...coches].map((c) => parCle.get(c)).filter(Boolean);
+    if (choisis.length && integre) integre.seul(noeud);
     barre.hidden = !choisis.length;
     barreTexte.textContent = choisis.length ? pluriel(choisis.length, N_("{n} dossier coché, {total}"), N_("{n} dossiers cochés, {total}"), { total: prix(sommeRestes(choisis)) }) : "";
     for (const p of partenaires) {
@@ -127,12 +135,12 @@ export function sectionCommissions({ rafraichir, ecrit }) {
     // Ordinateur : le nom reste le texte de la case, un clic coche le dossier ; le dossier s'ouvre par son propre bouton.
     // Téléphone (audit mobile n° 35) : le nom est le lien vers le dossier, « Corriger » passe dans le menu « … » de la ligne,
     // et la ligne perd ses deux boutons (page de 6 écrans à 390 px). Un lien dans une étiquette ne coche pas la case.
-    const ouvrir = () => noterRetour(d.dossier_id, coches);
+    const ouvrir = () => noterRetour(d.dossier_id, coches, cx.id);
     const texte = h(
       "span",
       { class: "enc-texte" },
       h("span", { class: "enc-client seulement-bureau" }, nom),
-      h("a", { class: "enc-client enc-client-lien seulement-mobile", href: `#/dossier/${d.dossier_id}`, "aria-label": tr("Ouvrir le dossier : {client}", { client: nom }), onclick: ouvrir }, nom),
+      h("a", { class: "enc-client enc-client-lien seulement-mobile", href: lien(`#/dossier/${d.dossier_id}`), "aria-label": tr("Ouvrir le dossier : {client}", { client: nom }), onclick: ouvrir }, nom),
       h("span", { class: "enc-detail" }, [dossier && dossier.ref, servicesTexte(d.reservations)].filter(Boolean).join(" · ")),
       tags.length ? h("span", { class: "enc-tags" }, tags) : null,
       corrections.length ? h("span", { class: "enc-detail enc-correction" }, corrections.join(" ; ")) : null
@@ -141,7 +149,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
     const actions = h(
       "span",
       { class: "enc-actions" },
-      h("a", { class: "bouton secondaire petit enc-ouvrir seulement-bureau", href: `#/dossier/${d.dossier_id}`, "aria-label": tr("Ouvrir le dossier : {client}", { client: nom }), onclick: ouvrir }, tr("Dossier")),
+      h("a", { class: "bouton secondaire petit enc-ouvrir seulement-bureau", href: lien(`#/dossier/${d.dossier_id}`), "aria-label": tr("Ouvrir le dossier : {client}", { client: nom }), onclick: ouvrir }, tr("Dossier")),
       corrige ? h("button", { class: "secondaire petit enc-corriger seulement-bureau", type: "button", "aria-label": tr("Corriger la commission : {client}", { client: nom }), onclick: () => ouvrirCorrection(d) }, tr("Corriger")) : null,
       // Téléphone : un seul bouton de 44 px par ligne, seulement s'il y a une commission à corriger (le dossier s'ouvre par le nom).
       corrige
@@ -155,7 +163,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
               title: tr("Plus d'actions"),
               onclick: () => {
                 const geste = (libelle, faire) => h("button", { class: "secondaire menu-geste", type: "button", onclick: () => (fermer(), faire()) }, libelle);
-                const fermer = modal(nom, h("div", { class: "modal-corps menu-gestes" }, geste(tr("Corriger la commission"), () => ouvrirCorrection(d)), geste(tr("Ouvrir le dossier"), () => (ouvrir(), naviguer(`#/dossier/${d.dossier_id}`)))), { feuille: true, protege: false });
+                const fermer = modal(nom, h("div", { class: "modal-corps menu-gestes" }, geste(tr("Corriger la commission"), () => ouvrirCorrection(d)), geste(tr("Ouvrir le dossier"), () => (ouvrir(), naviguer(lien(`#/dossier/${d.dossier_id}`))))), { feuille: true, protege: false });
               },
             },
             icone("ellipsis", 22)
@@ -187,7 +195,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
       h(
         "div",
         { class: "enc-tete" },
-        h("h3", null, p.partenaire_id ? h("a", { href: `#/partenaire/${p.partenaire_id}` }, nomDe(p.partenaire_id)) : nomDe(p.partenaire_id)),
+        h("h3", null, p.partenaire_id ? h("a", { href: lien(`#/partenaire/${p.partenaire_id}`) }, nomDe(p.partenaire_id)) : nomDe(p.partenaire_id)),
         h("span", { class: "droite-pile" }, h("strong", null, prix(p.reste)), h("span", null, pluriel(p.dossiers.length, N_("{n} dossier à recevoir"), N_("{n} dossiers à recevoir"))), sous)
       ),
       h("ul", { class: "enc-liste" }, p.dossiers.map(ligneDossier)),
@@ -206,8 +214,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
   // ---- La feuille d'encaissement : date, moyen, un montant par dossier (le prévu d'avance) -----------------------------------------
   const ouvrirFeuille = (dossiers) => {
     if (!dossiers.length || envoiEnCours) return;
-    // La feuille appartient à l'entreprise où elle a été ouverte : rien ne s'écrit si l'entreprise active a changé entre-temps.
-    const entite = etat.entiteId;
+    // La feuille appartient à l'entreprise où elle a été ouverte : rien ne s'écrit si elle n'est plus là (perimee).
     const date = saisie(h("input", { id: "enc-date", type: "date", value: ajd, max: ajd, required: true }), "date");
     const memo = lireMoyen();
     const moyen = h("select", { id: "enc-moyen" }, moyens.map((m) => h("option", { value: m.id, selected: m.id === memo }, tr(m.label))));
@@ -282,13 +289,13 @@ export function sectionCommissions({ rafraichir, ecrit }) {
           onsubmit: async (e) => {
             e.preventDefault();
             if (envoiEnCours) return;
-            if (etat.entiteId !== entite) {
+            if (perimee()) {
               fermer();
               toast(tr("L'entreprise a changé : rien n'a été encaissé. Rouvrez la liste."), true);
               return;
             }
             // Un dossier qui a bougé depuis l'ouverture (versement noté sur un autre appareil, synchronisation) : on n'écrit rien, la liste se relit.
-            const frais = new Map(aRecevoirParPartenaire(etat.db.reservations, netReservation, { ecartees: dossiersAnnules(), ajd }).flatMap((p) => p.dossiers.map((d) => [d.cle, d])));
+            const frais = new Map(aRecevoirParPartenaire(cx.db.reservations.filter(compte), netReservation, { ecartees: dossiersAnnules(), ajd }).flatMap((p) => p.dossiers.map((d) => [d.cle, d])));
             if (blocs.some((b) => { const f = frais.get(b.d.cle); return !f || f.reste !== b.d.reste || f.dejaRecu !== b.d.dejaRecu || f.reservations.length !== b.d.reservations.length; })) {
               fermer();
               toast(tr("Un dossier a changé depuis l'ouverture : rien n'a été encaissé. Vérifiez la liste."), true);
@@ -352,7 +359,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
   // Ce qui a déjà été reçu ne bouge pas ; un prix changé passe par le chemin commun de la facture (total montré, confirmation si elle est partie).
   const ouvrirCorrection = (d) => {
     if (envoiEnCours || !d.reservations.length) return;
-    const entite = etat.entiteId;
+    const entite = cx.id;
     const dossier = dossierDe(d.dossier_id);
     const taxi = modeTaxi();
     let r = d.reservations[0];
@@ -457,12 +464,12 @@ export function sectionCommissions({ rafraichir, ecrit }) {
           onsubmit: async (e) => {
             e.preventDefault();
             if (envoiEnCours) return;
-            if (etat.entiteId !== entite) {
+            if (perimee()) {
               fermer();
               toast(tr("L'entreprise a changé : rien n'a été corrigé. Rouvrez la liste."), true);
               return;
             }
-            const frais = etat.db.reservations.find((x) => x.id === r.id);
+            const frais = cx.db.reservations.find((x) => x.id === r.id);
             if (!frais) return void fermer();
             Object.values(champDe).forEach((c) => erreurChamp(c, null));
             const choix = { mode: mode(), commission: num(commission.value), prix: num(prixChamp.value), motif: motif(), note: note.value };
@@ -499,7 +506,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
             } finally {
               envoiEnCours = false;
               // La liste se redessine avec les nouveaux montants : les dossiers cochés et la hauteur restent.
-              noterRetour(null, coches);
+              noterRetour(null, coches, cx.id);
               rafraichir();
             }
           },
@@ -520,7 +527,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
     // Changer d'écran, d'entreprise ou de compte ferme la feuille : elle ne reste pas ouverte sur un autre écran (l'enregistrement le refusait déjà).
     const ecranOuverture = location.hash;
     const quitter = () => {
-      if (location.hash !== ecranOuverture || etat.entiteId !== entite) fermer();
+      if (location.hash !== ecranOuverture || perimee()) fermer();
     };
     window.addEventListener("hashchange", quitter);
     remplir();
@@ -561,7 +568,7 @@ export function sectionCommissions({ rafraichir, ecrit }) {
       h(
         "div",
         { class: "enc-case" },
-        h("span", { class: "enc-texte" }, h("a", { class: "enc-client", href: `#/dossier/${d.dossier_id}`, onclick: () => noterRetour(d.dossier_id, coches) }, nom), h("span", { class: "enc-detail" }, [dossier && dossier.ref, servicesTexte(d.reservations)].filter(Boolean).join(" · ")), h("span", { class: "enc-detail" }, quoi.join(", "))),
+        h("span", { class: "enc-texte" }, h("a", { class: "enc-client", href: lien(`#/dossier/${d.dossier_id}`), onclick: () => noterRetour(d.dossier_id, coches, cx.id) }, nom), h("span", { class: "enc-detail" }, [dossier && dossier.ref, servicesTexte(d.reservations)].filter(Boolean).join(" · ")), h("span", { class: "enc-detail" }, quoi.join(", "))),
         h("strong", { class: "enc-montant" }, prix(d.recu))
       ),
       ecrit ? h("button", { class: "lien", type: "button", onclick: () => annuler(d) }, tr("Annuler")) : null
@@ -592,6 +599,13 @@ export function sectionCommissions({ rafraichir, ecrit }) {
         )
       : null
   );
+  // La Comptabilité : choisir dans une autre entreprise décoche ici.
+  noeud.decocher = () => {
+    if (!coches.size) return;
+    coches.clear();
+    for (const i of noeud.querySelectorAll(".enc-case input:checked")) (i.checked = false), i.closest(".enc-case").classList.remove("coche");
+    maj();
+  };
   // Revenu d'un dossier : la sélection d'avant (barre et sous-totaux), puis la même hauteur.
   if (coches.size) maj();
   // Après la mise en haut d'un écran neuf (app.mjs, restaurerDefilement) : une fois l'écran posé, puis une seconde pour une mise en page tardive.

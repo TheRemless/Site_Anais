@@ -1,4 +1,4 @@
-import { init, etat, optionPrise, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
+import { init, etat, CLE_RETOUR_COMPTA, optionPrise, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
 import { MODULES, moduleDeLEcran, moduleDeLAdresse } from "./modules.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer } from "./ui.mjs";
@@ -12,6 +12,7 @@ import { suivreSaisies, champsModifies, curseurDansUnChamp, nouvelEcran, ecranTo
 import { tr, N_, pluriel, LANGUES, LANGUES_PERSONNE, langueActive, langueChoisie, enThai } from "./i18n.mjs";
 import { boiteDefile, finDefilement } from "./tableaux-calc.mjs";
 import { reglagesFid } from "./fiduciaire-calc.mjs";
+import { accesDeLaPersonne, questionsConnues } from "./comptabilite-personne.mjs";
 import { agentActif, quand } from "./agent-calc.mjs";
 import { bandeauCredit } from "./views/bandeau-credit.mjs";
 import { bandeauSauvegarde } from "./views/bandeau-sauvegarde.mjs";
@@ -48,15 +49,13 @@ const ROUTES = [
   [/^#\/temps-trajets$/, "temps-trajets", vers(() => import("./views/temps-trajets.mjs"), "vueTempsTrajets")],
   [/^#\/agent(?:\/([\w-]+))?$/, "agent", vers(() => import("./views/agent.mjs"), "vueAgent")],
   [/^#\/messages$/, "messages", vers(() => import("./views/messages.mjs"), "vueMessages")],
-  [/^#\/fiduciaire$/, "fiduciaire", vers(() => import("./views/fiduciaire.mjs"), "vueFiduciaire")],
+  // Comptabilité : un écran pour toutes les entreprises ; les anciennes adresses de ses onglets l'ouvrent aussi.
+  [/^#\/comptabilite(?:[/?].*)?$/, "comptabilite", vers(() => import("./views/comptabilite.mjs"), "vueComptabilite")],
+  [/^#\/(?:banque|encaisser|du|fiduciaire(?:\/releves(?:\/\d{4}-\d{2}(?:\/[^/?]+)?)?)?)(?:\?.*)?$/, "comptabilite", vers(() => import("./views/comptabilite.mjs"), "vueComptabilite")],
   [/^#\/salaires(?:\/([\w-]+))?(?:\/([\w-]+))?(?:\?.*)?$/, "salaires", vers(() => import("./views/salaires.mjs"), "vueSalaires")],
-  [/^#\/banque(?:\?.*)?$/, "banque", vers(() => import("./views/banque.mjs"), "vueBanque")],
-  [/^#\/fiduciaire\/releves(?:\/(\d{4}-\d{2})(?:\/([^/?]+))?)?$/, "fiduciaire", vers(() => import("./views/releves.mjs"), "vueReleves")],
   [/^#\/demandes(?:\?.*)?$/, "demandes", vers(() => import("./views/demandes-site.mjs"), "vueDemandesSite")],
   [/^#\/whatsapp(?:\?.*)?$/, "whatsapp", vers(() => import("./views/whatsapp.mjs"), "vueWhatsApp")],
   [/^#\/bandeau$/, "bandeau", vers(() => import("./views/bandeau-site.mjs"), "vueBandeauSite")],
-  [/^#\/du$/, "du", vers(() => import("./views/du.mjs"), "vueDu")],
-  [/^#\/encaisser$/, "encaisser", vers(() => import("./views/encaisser.mjs"), "vueEncaisser")],
   [/^#\/a-verifier$/, "a-verifier", vers(() => import("./views/a-verifier.mjs"), "vueAVerifier")],
   [/^#\/partenaires$/, "partenaires", vers(() => import("./views/partenaires.mjs"), "listePartenaires")],
   [/^#\/partenaire\/([\w-]+)(?:\?.*)?$/, "partenaires", vers(() => import("./views/partenaires.mjs"), "fichePartenaire")],
@@ -310,7 +309,7 @@ function ecrans() {
   return [
     { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "soleil" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages types"), cle: "messages", icone: "messages" })] },
     { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" })] },
-    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si((peut("finances.voir") && !modeTaxi()) || (peut("partenaires.nets") && modeExcursions()), { href: "#/encaisser", libelle: tr("À encaisser"), cle: "encaisser", icone: "du" }), ...si(fiduciaireAuMenu(), { href: "#/fiduciaire", libelle: tr("Fiduciaire"), cle: "fiduciaire", icone: "reservations" }), ...si(peut("banque.voir") && moduleActif("banque"), { href: "#/banque", libelle: tr("Banque"), cle: "banque", icone: "billet" }), ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
+    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
     {
       // « Prestataires » : le groupe ne porte plus le nom de sa première entrée (FI-10, « Partners » deux fois).
       titre: tr("Prestataires"),
@@ -323,12 +322,11 @@ function ecrans() {
             ...si(moduleActif("trajets"), { href: "#/regles", libelle: tr("Règles"), cle: "regles", icone: "regles" }),
             // Temps de trajet de référence : ce que l'assistant lit d'abord pour calculer un pickup (Taxi compris, qui n'a pas le module Trajets).
             ...si(agentVisible(), { href: "#/temps-trajets", libelle: tr("Temps de trajet"), cle: "temps-trajets", icone: "horloge" }),
-            ...si(peut("partenaires.nets") && moduleActif("du"), { href: "#/du", libelle: tr("Dû aux partenaires"), cle: "du", icone: "du" }),
           ]
         : [],
     },
-    // Comptabilité : le module Salaires (01.12.2026), éteint par défaut, pour qui a « salaires.voir ».
-    { titre: tr("Comptabilité"), items: si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" }) },
+    // Finances : la Comptabilité de toutes les entreprises (banque, fiduciaire, relevés, à encaisser, dû), et le module Salaires, éteint par défaut.
+    { titre: tr("Finances"), items: [...si(comptaAuMenu(), { href: "#/comptabilite", libelle: tr("Comptabilité"), cle: "comptabilite", icone: "billet", badge: questionsConnues(), badgeLibelle: tr("{badge} à traiter", { badge: questionsConnues() }) }), ...si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" })] },
     {
       // « Pilotage » : l'entrée « Administration » (administratrice générale) ne répète plus le titre de son groupe (FI-10).
       titre: tr("Pilotage"),
@@ -377,7 +375,7 @@ const ouvrirMonCompte = async (apres) => {
 function blocCompte(apres) {
   const nom = etat.moi.nom || etat.session.email;
   const initiales = nom.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((s) => s.charAt(0).toUpperCase()).join("");
-  return h("button", { class: "compte", type: "button", title: tr("Mon compte"), "aria-label": tr("Mon compte : {nom}", { nom }), onclick: () => ouvrirMonCompte(apres) }, h("span", { class: "avatar", "aria-hidden": "true" }, initiales), h("span", { class: "compte-texte" }, h("strong", null, nom), roleActif() ? h("span", null, roleActif()) : null));
+  return h("button", { class: "compte", type: "button", title: [nom, roleActif()].filter(Boolean).join(", "), "aria-label": tr("Mon compte : {nom}", { nom }), onclick: () => ouvrirMonCompte(apres) }, h("span", { class: "avatar", "aria-hidden": "true" }, initiales), h("span", { class: "compte-texte" }, h("strong", null, nom), roleActif() ? h("span", null, roleActif()) : null));
 }
 // Dans la feuille « Plus » (téléphone), les outils portent leur libellé en clair à côté de l'icône (audit mobile n° 26).
 const outil = (apres, ic, libelle, onclick, classe = "", titre = libelle) => h("button", { class: [apres ? "secondaire outil-libelle" : "bouton-icone secondaire", classe].filter(Boolean).join(" "), type: "button", onclick, "aria-label": apres ? null : libelle, title: titre }, icone(ic), apres ? h("span", null, libelle) : null);
@@ -640,9 +638,9 @@ function coqueSimple() {
   );
 }
 
-// Fiduciaire au menu : seulement dans une entreprise qui émet ces factures (Secret). Taxi (décision 5, 17.11.2026) et une agence cliente du logiciel
-// (propre à la Thaïlande, éteinte au départ, Jérémy 19.11.2026) ne l'ont pas au menu : l'écran se rouvre depuis les Réglages pour l'allumer (D10).
-const fiduciaireAuMenu = () => peut("fiduciaire.preparer") && moduleActif("fiduciaire") && reglagesFid(etat.db.reglages).actif;
+// La même entrée quelle que soit l'entreprise active : un droit comptable dans une seule entreprise suffit. Une agence sans fiduciaire (propre à la
+// Thaïlande) n'a pas cet onglet : l'écran se rouvre depuis les Réglages pour l'allumer (D10).
+const comptaAuMenu = () => accesDeLaPersonne().length > 0;
 
 // Les salaires sont des données personnelles : le module doit être allumé et la personne avoir le droit de les voir.
 const salairesAuMenu = () => moduleActif("salaires") && peut("salaires.voir");
@@ -690,7 +688,7 @@ async function afficherVoucherSeul() {
   }
   // Deux écrans possibles : le voucher, et les factures pour la fiduciaire avec le droit « fiduciaire.preparer ».
   // Une adresse d'un autre écran (lien, favori) ramène au voucher sans rien ouvrir d'autre.
-  const factures = location.hash === "#/fiduciaire" && peut("fiduciaire.preparer") && reglagesFid(etat.db.reglages).actif;
+  const factures = location.hash.split("?")[0] === "#/fiduciaire" && peut("fiduciaire.preparer") && reglagesFid(etat.db.reglages).actif;
   if (!factures && location.hash && location.hash !== "#/") history.replaceState(null, "", "#/");
   for (const a of racine.querySelectorAll(".onglets-simple a")) a.setAttribute("aria-current", (a.dataset.ecran === "fiduciaire") === factures ? "page" : "false");
   const moi = ++rendu;
@@ -984,6 +982,21 @@ function placerFocus(principal, mode, hash, premier) {
   }, 1000);
 }
 
+const oublierRetourCompta = () => {
+  try {
+    sessionStorage.removeItem(CLE_RETOUR_COMPTA);
+  } catch {
+    // stockage refusé
+  }
+};
+const lireSession = (cle) => {
+  try {
+    return sessionStorage.getItem(cle);
+  } catch {
+    return null;
+  }
+};
+
 // Durées du squelette (MV-06), lues une fois dans les jetons de la feuille (--squelette-delai, --squelette-min).
 let dureesSquelette = null;
 function lireDureesSquelette() {
@@ -1026,7 +1039,7 @@ function decisionEcran(cleRoute, hash) {
     auMenu: [...document.querySelectorAll(".menu .lien-ecran")].map((a) => a.dataset.cle),
     // Deux écrans hors menu qui expliquent eux-mêmes comment les allumer : Fiduciaire éteinte (D10) et l'Assistant éteint dans les
     // Réglages (« Ouvrir les réglages »), quand l'option est prise.
-    exception: (cleRoute === "fiduciaire" && fiduciaireRouvrable(hash)) || (cleRoute === "agent" && moduleActif("assistant")),
+    exception: (/^#\/fiduciaire/.test(hash) && fiduciaireRouvrable(hash)) || (cleRoute === "agent" && moduleActif("assistant")),
     adresseAModule: !!moduleDeLAdresse(hash),
   });
 }
@@ -1117,8 +1130,21 @@ async function afficher() {
     }
   }
   if (choixEntite.adresse) history.replaceState(history.state, "", choixEntite.adresse);
+  // La Comptabilité ouvre la fiche d'une autre entreprise (« entite=…&retour=compta ») : en y revenant, l'entreprise du menu redevient celle d'avant.
+  const avantCompta = etat.entiteId;
+  const retourCompta = /^#\/comptabilite/.test(location.hash) && lireSession(CLE_RETOUR_COMPTA);
+  if (retourCompta && retourCompta !== etat.entiteId && entitesAccessibles().some((e) => e.id === retourCompta)) changerEntite(retourCompta, { naviguer: false });
+  // Parti ailleurs que sur une fiche : l'aller-retour est fini, revenir plus tard à la Comptabilité ne change plus l'entreprise du menu.
+  else if (!retourCompta && !/[?&]retour=compta/.test(location.hash) && !/^#\/(dossier|reservation|partenaire|client|document|facture)\/[^/?]+/.test(location.hash)) oublierRetourCompta();
   if (choixEntite.entite) {
     changerEntite(choixEntite.entite, { naviguer: false });
+    if (/[?&]retour=compta/.test(location.hash)) {
+      try {
+        sessionStorage.setItem(CLE_RETOUR_COMPTA, avantCompta);
+      } catch {
+        // stockage refusé : le menu reste sur l'entreprise de la fiche
+      }
+    }
     if (choixEntite.adresse) toast(tr("De retour dans {nom}.", { nom: entiteActive().nom }));
   }
   // Une notification WhatsApp d'une conversation à trier n'a pas d'entreprise : depuis ZTP, on passe dans la première entreprise du numéro
@@ -1132,7 +1158,7 @@ async function afficher() {
   // La décision d'ouvrir un écran lit ce menu (decisionEcran) : la case « Onglet Assistant » et les droits du rôle (même nom, droits
   // changés) en font aussi partie (relecture R403-05).
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueChoisie()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${fiduciaireAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueChoisie()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${comptaAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());
@@ -1202,6 +1228,7 @@ async function afficher() {
     return void fermerAdresse(messageIntrouvable(titre ? titre.textContent : tr("Fiche introuvable")));
   }
   titreAvaitLeFocus = !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("titre-ecran"));
+  if (/[?&]retour=compta/.test(hash)) noeud.prepend(h("a", { class: "retour retour-compta", href: lireSession("gestion-compta-adresse") || "#/comptabilite" }, tr("Comptabilité")));
   principal.replaceChildren(noeud);
   // La route de l'écran monté : un changement d'adresse sur la même route peut lui être confié (naviguer, plus haut).
   if (noeud.dataset) noeud.dataset.route = cleRoute;
