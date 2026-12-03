@@ -67,7 +67,7 @@ export const texteManque = (code, reste = null, netAZero = false) =>
   code === "prestataire_partiel" && reste
     ? tr("Le prestataire n'est noté payé qu'en partie, il manque {montant}", { montant: reste })
     : code === "prestataire_non_paye" && netAZero
-      ? tr("Le net prévu est à 0 : à confirmer dans la fiche du service (saisissez le net ou notez 0 payé avec sa date)")
+      ? tr("Le net prévu est à 0 : saisissez le net réel dans la fiche du service")
       : tr(MANQUE[code] || code);
 
 // Remplace {variable} dans un texte thaï.

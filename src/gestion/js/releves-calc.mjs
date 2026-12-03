@@ -139,9 +139,11 @@ export function relevesDuMois(lignes, versions) {
   // Un partenaire sans plus aucun service ne reste que si un relevé est parti : un brouillon vidé n'a plus rien à dire.
   const releves = [...groupes.values()].filter((g) => g.brutes.length || g.versions.some((v) => v.envoye_le)).map((g) => {
     const tri = [...g.versions].sort((x, y) => y.version - x.version);
-    const qui = g.brutes[0] ? { nom: g.brutes[0].partenaire, adresse: g.brutes[0].adresse } : (tri[0] && tri[0].contenu.partenaire) || { nom: "", adresse: "" };
+    // La première ligne qui porte le nom : une facture ancienne sans destinataire ne rend pas muet un partenaire nommé ailleurs.
+    const ligne = g.brutes.find((l) => String(l.partenaire || "").trim()) || g.brutes[0];
+    const qui = ligne ? { nom: ligne.partenaire, adresse: ligne.adresse } : (tri[0] && tri[0].contenu.partenaire) || { nom: "", adresse: "" };
     const calculees = g.brutes.map(calculerLigne);
-    return { cle: g.cle, nom: qui.nom || "", adresse: qui.adresse || "", brutes: g.brutes, lignes: calculees, totaux: totaux(calculees), versions: tri, etat: g.cle ? etatReleve(g.brutes, g.versions) : { code: "sans_partenaire", changements: [], pret: null, envoyee: null, brouillon: null } };
+    return { cle: g.cle, nom: String(qui.nom || "").trim(), adresse: qui.adresse || "", brutes: g.brutes, lignes: calculees, totaux: totaux(calculees), versions: tri, etat: g.cle ? etatReleve(g.brutes, g.versions) : { code: "sans_partenaire", changements: [], pret: null, envoyee: null, brouillon: null } };
   });
   return releves.sort((x, y) => (!x.cle) - (!y.cle) || x.nom.localeCompare(y.nom, "en", { sensitivity: "base" }));
 }

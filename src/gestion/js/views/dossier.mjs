@@ -141,6 +141,9 @@ export async function ficheDossier(id) {
   return ficheDossierVue(id);
 }
 
+// La visite « Ouvrir le service » déjà ancrée : l'entrée d'historique et l'adresse.
+let derniereVisiteVisee = "";
+
 // Ouvre la section repliée qui contient `el` avant d'y aller. plierSections crée des `.repli-section`, pas des `<details>`
 // (relecture de la PR #360 : « Noter un paiement » laissait « Paiements reçus » fermée).
 function ouvrirSection(el) {
@@ -988,8 +991,13 @@ function ficheDossierVue(id) {
   const vise = /[?&]service=([\w-]+)(&|$)/.exec(location.hash);
   if (vise)
     setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      // Une seule fois par visite (relecture R446-B10) : un écran redessiné (synchronisation, paiement noté) ne ramène pas au service.
+      // L'adresse reste telle quelle : la changer ferait prendre le redessin pour une autre page, qui remonterait en haut.
+      const visite = `${(history.state || {}).gestionEntree || 0} ${location.hash}`;
+      if (visite === derniereVisiteVisee) return;
       const cible = racine.querySelector(`.pp-ligne[data-reservation="${vise[1]}"]`) || racine.querySelector(`[data-reservation="${vise[1]}"]`);
       if (!cible || !cible.isConnected) return;
+      derniereVisiteVisee = visite;
       ouvrirSection(cible);
       cible.classList.add("service-vise");
       cible.setAttribute("tabindex", "-1");

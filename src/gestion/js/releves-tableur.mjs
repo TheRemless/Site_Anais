@@ -1,7 +1,10 @@
 // Export tableur des relevés d'un mois : un classeur Excel (synthèse, services, factures) et un CSV des services. Sans bibliothèque :
-// un fichier .xlsx est une archive ZIP de quelques fichiers XML, écrite ici sans compression. Fonctions pures.
+// un fichier .xlsx est une archive ZIP de quelques fichiers XML (zip-simple.mjs). Fonctions pures.
 import { notesLigne, paiementsEn, moisEn } from "./releves-textes.mjs";
 import { totaux, dateCommission } from "./releves-calc.mjs";
+import { construireZip, crc32 } from "./zip-simple.mjs";
+
+export { crc32 };
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 // Cellules typées : une date et un montant restent des nombres pour le tableur.
@@ -9,12 +12,12 @@ const date = (iso) => (iso ? { date: iso.slice(0, 10) } : "");
 const argent = (v) => (v === null || v === undefined || v === "" ? "" : { argent: arrondi(v) });
 
 // releves : ceux de relevesDuMois (releves-calc.mjs) ; etats : texte anglais de l'état d'un relevé.
-export function feuillesDuMois({ releves, devise, mois, etat }) {
-  const nom = (r) => r.nom || "No provider";
-  const synthese = [["Partner", "Services", `Sale (${devise})`, `Money in (${devise})`, `Money out (${devise})`, `Balance (${devise})`, `Agency share (${devise})`, `Invoiced (${devise})`, `Still to pay (${devise})`, `Still to receive (${devise})`, "Services without invoice", "Statement"]];
+export function feuillesDuMois({ releves, devise, mois, etat, partiel = null }) {
+  const nom = (r) => r.nom || (r.cle ? "Partner name missing" : "No provider");
+  const synthese = [["Partner", "Services", `Sale (${devise})`, `Money in (${devise})`, `Money out (${devise})`, `Balance (${devise})`, `Agency share (${devise})`, `Invoiced (${devise})`, `Not recorded as paid (${devise})`, `Still to receive (${devise})`, "Services without invoice", "Statement"]];
   const rangee = (libelle, t, mention) => [libelle, t.services, argent(t.vente), argent(t.entrees), argent(t.sorties), argent(t.solde), argent(t.part), argent(t.facture), argent(t.reste_net), argent(t.reste_commission), t.sans_facture, mention];
   for (const r of releves) synthese.push(rangee(nom(r), r.totaux, etat(r)));
-  synthese.push(rangee(`Total ${moisEn(mois)}`, totaux(releves.flatMap((r) => r.lignes)), ""));
+  synthese.push(rangee(partiel ? `Total ${moisEn(mois)}, selected partners only (${partiel.choisis} of ${partiel.total})` : `Total ${moisEn(mois)}`, totaux(releves.flatMap((r) => r.lignes)), ""));
   const services = [["Partner", "Service date", "Booking", "Guest", "Service", "Paid to", "Sale", "Net agreed", "Net paid", "Net paid on", "Commission expected", "Commission received", "Commission received on", "Agency share", "Invoiced", "Invoice numbers", "Currency", "Notes"]];
   const factures = [["Partner", "Number", "Type", "Date", "Amount", "Currency", "Booking", "Service date", "Service"]];
   for (const r of releves) {
@@ -70,50 +73,5 @@ export function classeur(feuilles) {
     ["xl/styles.xml", `${ENTETE}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
     ...feuilles.map((f, i) => [`xl/worksheets/sheet${i + 1}.xml`, feuilleXml(f)]),
   ];
-  return zip(fichiers);
-}
-
-const TABLE_CRC = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-export const crc32 = (octets) => {
-  let c = 0xffffffff;
-  for (const o of octets) c = TABLE_CRC[(c ^ o) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-};
-
-function zip(fichiers) {
-  const encodeur = new TextEncoder();
-  const bloc = (champs) => {
-    const b = new Uint8Array(champs.reduce((s, [t]) => s + t, 0));
-    const v = new DataView(b.buffer);
-    let p = 0;
-    for (const [t, x] of champs) {
-      if (t === 2) v.setUint16(p, x, true);
-      else v.setUint32(p, x, true);
-      p += t;
-    }
-    return b;
-  };
-  const corps = [];
-  const index = [];
-  let position = 0;
-  for (const [nom, texte] of fichiers) {
-    const n = encodeur.encode(nom);
-    const d = encodeur.encode(texte);
-    const commun = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 0x21], [4, crc32(d)], [4, d.length], [4, d.length], [2, n.length], [2, 0]];
-    const locale = bloc([[4, 0x04034b50], ...commun]);
-    index.push(bloc([[4, 0x02014b50], [2, 20], ...commun, [2, 0], [2, 0], [2, 0], [4, 0], [4, position]]), n);
-    corps.push(locale, n, d);
-    position += locale.length + n.length + d.length;
-  }
-  const tailleIndex = index.reduce((s, x) => s + x.length, 0);
-  const fin = bloc([[4, 0x06054b50], [2, 0], [2, 0], [2, fichiers.length], [2, fichiers.length], [4, tailleIndex], [4, position], [2, 0]]);
-  const tout = [...corps, ...index, fin];
-  const sortie = new Uint8Array(tout.reduce((s, x) => s + x.length, 0));
-  let p = 0;
-  for (const x of tout) (sortie.set(x, p), (p += x.length));
-  return sortie;
+  return construireZip(fichiers);
 }
