@@ -140,14 +140,18 @@ export async function vueFiduciaire() {
       else if (revoir) {
         // Un versement annulé ou un net remonté après la facture : elle redevient juste dès que le paiement est noté, pas besoin d'avoir.
         const impaye = (l.manque || []).some((x) => x === "prestataire_partiel" || x === "prestataire_non_paye");
-        const phrase = impaye
+        // Seul le client n'a pas tout payé (un service ajouté à un dossier déjà soldé et facturé) : il n'y a qu'à encaisser (relecture R446-07).
+        const aEncaisser = (l.manque || []).length === 1 && l.manque[0] === "client_non_solde";
+        const phrase = aEncaisser
+          ? tr("Déjà facturé. Le client n'a pas tout payé dans ce dossier, par exemple après l'ajout d'un service. Rien à corriger et pas d'avoir à faire pour l'instant : la ligne disparaît dès que le reste est encaissé.")
+          : impaye
           ? tr("Déjà facturé, mais le prestataire n'est pas noté payé en entier. Deux causes possibles : un paiement reste à noter, ou le net prévu du service est à corriger. Corrigez le dossier, l'écran dira ensuite s'il faut un complément ou un avoir.")
           : tr("Déjà facturé, mais le calcul ne permet plus de dire ce qui revient à l'agence. Corrigez la réservation ou ses montants, puis un avoir se proposera.");
         const net = resa && peut("partenaires.nets") ? netReservation(resa) : null;
         const reste = net ? resteNet(net.net_prevu, net.net_paye) : 0;
         const netAZero = !!net && net.net_prevu !== null && net.net_prevu !== undefined && Number(net.net_prevu) === 0;
         const motifs = (l.manque || []).map((x) => texteManque(x, reste > 0 ? formatMontant(reste, l.devise) : null, netAZero)).join(" ; ");
-        detail.push(h("p", { class: "avertissement" }, phrase, motifs ? ` ${motifs}.` : null));
+        detail.push(h("p", { class: "avertissement" }, phrase, motifs && !aEncaisser ? ` ${motifs}.` : null));
       }
       if (est_avoir) detail.push(h("p", { class: "avertissement" }, tr("Le montant facturé est supérieur à ce qui revient à l'agence : un avoir ramène le total au bon montant.")));
     }
