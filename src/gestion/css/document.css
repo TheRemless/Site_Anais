@@ -221,6 +221,9 @@
 .rel-page .rel-continu .pc-num.pc-date-montant { width: 124px; }
 .rel-page .rel-continu td small, .rel-page .rel-continu td.pc-service > div, .rel-page .rel-continu td.pc-service .rel-pnote { display: inline; }
 .rel-page .rel-continu td small, .rel-page .rel-continu td.pc-service .rel-pnote { margin-left: 8px; }
+/* « Net paid » et « Commission received » : la date avant le montant, les montants alignés à droite sous le total du partenaire. */
+.rel-page .rel-continu td:nth-child(6) > div, .rel-page .rel-continu td:nth-child(7) > div { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 8px; }
+.rel-page .rel-continu td:nth-child(6) small, .rel-page .rel-continu td:nth-child(7) small { margin-left: 0; }
 .rel-page .rel-continu tr.rel-groupe td { padding-top: 6px; border-top: 2px solid #086b6b; font-size: 10px; }
 .rel-page .rel-continu .rel-groupe-haut { display: flex; justify-content: space-between; gap: 16px; }
 .rel-page .rel-continu .rel-groupe strong { font-size: 12px; }

@@ -136,14 +136,35 @@ test("PDF condensé : mêmes chiffres que les relevés séparés, six pages au p
       coupes.push(surLaPage);
     }
     const debordent = feuilles.filter((f) => f.querySelector(".rel-corps").scrollHeight > f.querySelector(".rel-corps").clientHeight + 1).length;
+    // « Net paid » et « Commission received » : le bord droit de chaque montant tombe sous celui du total, la date passe avant.
+    const bord = (noeud) => {
+      const r = document.createRange();
+      r.selectNodeContents(noeud);
+      return r.getBoundingClientRect();
+    };
+    const total = [...feuilles[0].querySelectorAll("tr.rel-groupe-total")][0];
+    const colonnes = { 6: bord(total.children[3]).right, 7: bord(total.children[4]).right };
+    const alignement = { ecart: 0, montants: 0, dateApres: 0 };
+    for (const [n, droite] of Object.entries(colonnes)) {
+      for (const bloc of feuilles[0].querySelectorAll(`.rel-continu tbody tr:not([class]) td:nth-child(${n}) > div`)) {
+        const montant = bord(bloc.firstChild);
+        alignement.montants++;
+        alignement.ecart = Math.max(alignement.ecart, Math.abs(montant.right - droite));
+        const date = bloc.querySelector("small");
+        if (date && date.getBoundingClientRect().right > montant.left) alignement.dateApres++;
+      }
+    }
     hote.remove();
     const morceaux = Object.keys(condenses).map((n) => coupes.filter((c) => n in c).map((c) => c[n]));
-    return { separes, condenses, morceaux, debordent };
+    return { separes, condenses, morceaux, debordent, alignement };
   });
   expect(Object.keys(r.condenses)).toHaveLength(12);
   expect(r.condenses).toEqual(r.separes);
   expect(Object.values(r.condenses).reduce((s, x) => s + x.lignes.length, 0)).toBe(74);
   expect(r.debordent).toBe(0);
+  expect(r.alignement.montants).toBeGreaterThan(0);
+  expect(r.alignement.ecart).toBeLessThan(1);
+  expect(r.alignement.dateApres).toBe(0);
   for (const m of r.morceaux) if (m.length > 1) expect(Math.min(...m)).toBeGreaterThanOrEqual(2);
 });
 
