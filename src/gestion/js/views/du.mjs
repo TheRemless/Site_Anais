@@ -20,6 +20,16 @@ export function vueDu() {
   const ecrit = peut("dossiers.ecrire");
   const total = lignes.reduce((s, l) => ({ net_prevu: s.net_prevu + l.net_prevu, net_paye: s.net_paye + l.net_paye, reste: s.reste + l.reste, trop: s.trop + (l.trop || 0), payeSansNet: s.payeSansNet + (l.payeSansNet || 0), vente: s.vente + l.vente, venteAvecNet: s.venteAvecNet + l.venteAvecNet }), { net_prevu: 0, net_paye: 0, reste: 0, trop: 0, payeSansNet: 0, vente: 0, venteAvecNet: 0 });
   const arrondir = (x) => Math.round(x * 100) / 100;
+  // Le bouton d'un groupe dit ce qui s'y fait : « Payer » s'il reste un service payable, « Répondre » s'il ne reste qu'une question sur une sortie
+  // en banque (rien ne se paie avant la réponse), sinon « Détail ».
+  const boutonGroupe = (g) => {
+    const services = ecrit ? detailDu(g.reservations, netAvecSortie) : [];
+    const payer = services.some(payable);
+    const repondre = !payer && services.some((l) => l.question);
+    const qui = { partenaire: nom(g), mois: nomMoisCourt(g.mois) };
+    const aria = payer ? tr("Détail et paiement, {partenaire}, {mois}", qui) : repondre ? `${tr("Répondre pour la sortie en banque")}, ${qui.partenaire}, ${qui.mois}` : tr("Détail, {partenaire}, {mois}", qui);
+    return h("button", { class: payer || repondre ? "principal petit" : "secondaire petit", type: "button", "aria-label": aria, onclick: () => detail(g) }, payer ? tr("Payer") : repondre ? tr("Répondre") : tr("Détail"));
+  };
   // Le détail d'une ligne : chaque service avec son client, ce qui est payé et ce qui reste. Les services à payer sont cochés ;
   // « Payer la sélection » ouvre la fenêtre du paiement (date, moyen, référence) pour ceux qui restent cochés.
   const detail = (g) => {
@@ -138,7 +148,7 @@ export function vueDu() {
               { class: "carte-actions" },
               // Libellé court (relecture R404-08 : « Détail et paiement » faisait déborder le tableau de 17 px à 1440) ; le nom complet, avec le
               // partenaire et le mois, est pour le lecteur d'écran (R404-09 : cinq boutons portaient le même nom).
-              h("button", { class: g.reste > 0 ? "principal petit" : "secondaire petit", type: "button", "aria-label": ecrit && g.reste > 0 ? tr("Détail et paiement, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) : tr("Détail, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }), onclick: () => detail(g) }, ecrit && g.reste > 0 ? tr("Payer") : tr("Détail")),
+              boutonGroupe(g),
               h("a", { class: "bouton secondaire petit", href: lien(g), "aria-label": tr("Services, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) }, tr("Services"))
             ),
           tri: { cle: "mois", decroissant: true },
