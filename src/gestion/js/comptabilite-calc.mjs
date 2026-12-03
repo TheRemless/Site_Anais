@@ -43,11 +43,12 @@ export function etapeServices({ reservations, netDe, ecartees = new Set(), mois,
 
 // Les clients qui doivent encore, pour un départ passé ou du mois. `resumes` : ceux de calc.mjs (mêmes lignes que « Les clients doivent »).
 export const clientsQuiDoivent = (resumes) => (resumes || []).filter((r) => (r.statut === "accepte" || r.statut === "acompte") && r.reste > 0);
+export const departDe = (r) => r.depart || r.dossier.date_depart || null;
 export function etapeClients({ resumes, mois, devise }) {
   const dans = jusquA(mois);
-  const lignes = clientsQuiDoivent(resumes).filter((r) => dans(r.dossier.date_depart));
-  const total = (resumes || []).filter((r) => r.total > 0 && moisDe(r.dossier.date_depart) === mois).length;
-  return { cle: "clients", etat: ETAT(lignes.length, total), n: lignes.length, total, montants: lignes.map((r) => ({ montant: r.reste, devise: r.devise || devise })), avant: lignes.filter((r) => moisDe(r.dossier.date_depart) < mois).length, montantsAvant: lignes.filter((r) => moisDe(r.dossier.date_depart) < mois).map((r) => ({ montant: r.reste, devise: r.devise || devise })), lignes };
+  const lignes = clientsQuiDoivent(resumes).filter((r) => dans(departDe(r)));
+  const total = (resumes || []).filter((r) => r.total > 0 && moisDe(departDe(r)) === mois).length;
+  return { cle: "clients", etat: ETAT(lignes.length, total), n: lignes.length, total, montants: lignes.map((r) => ({ montant: r.reste, devise: r.devise || devise })), avant: lignes.filter((r) => moisDe(departDe(r)) < mois).length, montantsAvant: lignes.filter((r) => moisDe(departDe(r)) < mois).map((r) => ({ montant: r.reste, devise: r.devise || devise })), lignes };
 }
 
 export function etapeCommissions({ reservations, netDe, ecartees = new Set(), mois, devise, ajd = "" }) {
@@ -76,7 +77,7 @@ export function etapeSansDate({ reservations, netDe, ecartees = new Set(), resum
     const n = netDe(r) || {};
     return r.paye_sur_place ? commissions && !n.commission_recue_le && c2(n.commission_prevue) > c2(n.commission_recue) : nets && c2(n.net_prevu) > c2(n.net_paye);
   });
-  const dossiers = clientsQuiDoivent(resumes).filter((r) => !r.dossier.date_depart);
+  const dossiers = clientsQuiDoivent(resumes).filter((r) => !departDe(r));
   const lignes = [...services.map((r) => ({ reservation: r })), ...dossiers.map((r) => ({ dossier: r.dossier }))];
   return { cle: "sans_date", etat: ETAT(lignes.length, 0), n: lignes.length, total: lignes.length, montants: [], services: services.length, dossiers: dossiers.length, lignes };
 }

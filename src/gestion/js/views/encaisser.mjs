@@ -3,7 +3,7 @@
 // Les commissions se rapprochent dossier par dossier : Anaïs coche ce que le partenaire a payé et encaisse la sélection (encaisser-commissions.mjs).
 import { naviguer, nomClient } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
-import { clientsQuiDoivent } from "../comptabilite-calc.mjs";
+import { clientsQuiDoivent, departDe } from "../comptabilite-calc.mjs";
 import { h } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
@@ -24,7 +24,7 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
   const ecrit = peut("dossiers.ecrire");
 
   // ---- Les clients ----
-  const dus = voitClients ? clientsQuiDoivent(resumes()).filter((r) => dans(r.dossier.date_depart)).sort((a, b) => (a.dossier.date_depart || "9999").localeCompare(b.dossier.date_depart || "9999") || b.reste - a.reste) : [];
+  const dus = voitClients ? clientsQuiDoivent(resumes()).filter((r) => dans(departDe(r))).sort((a, b) => (departDe(a) || "9999").localeCompare(departDe(b) || "9999") || b.reste - a.reste) : [];
   const devise = reglages().devise;
   // Remboursements à traiter (migration 131) : ce que la base a compté au-delà de ce qui reste dû après une annulation
   // (dossiers_resume.a_rembourser), pour tous les dossiers, ouverts ou non. Chacun dans la devise de son dossier.
@@ -41,7 +41,7 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
       colonnes: [
         { cle: "client", titre: tr("Client"), rendu: (r) => nomClient(r.client), tri: (r) => nomClient(r.client).toLowerCase(), mobile: "titre" },
         { cle: "ref", titre: tr("Référence"), rendu: (r) => r.dossier.ref, tri: (r) => r.dossier.ref, mobile: "sous" },
-        { cle: "depart", titre: tr("Départ"), rendu: (r) => (r.dossier.date_depart ? formatDate(r.dossier.date_depart) : "—"), rendu_mobile: (r) => (r.dossier.date_depart ? tr("départ le {date}", { date: formatDate(r.dossier.date_depart) }) : null), tri: (r) => r.dossier.date_depart || "9999", mobile: "sous" },
+        { cle: "depart", titre: tr("Départ"), rendu: (r) => (departDe(r) ? formatDate(departDe(r)) : "—"), rendu_mobile: (r) => (departDe(r) ? tr("départ le {date}", { date: formatDate(departDe(r)) }) : null), tri: (r) => departDe(r) || "9999", mobile: "sous" },
         { cle: "total", titre: tr("Total"), num: true, rendu: (r) => formatMontant(r.total, r.devise), mobile: false },
         { cle: "recu", titre: tr("Reçu"), num: true, rendu: (r) => formatMontant(r.recu, r.devise), mobile: false },
         { cle: "reste", titre: tr("Reste"), num: true, tri: (r) => r.reste, rendu: (r) => h("strong", null, formatMontant(r.reste, r.devise)), rendu_mobile: (r) => pile(formatMontant(r.reste, r.devise), tr("à régler")), mobile: "droite" },

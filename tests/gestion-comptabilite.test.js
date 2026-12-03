@@ -346,9 +346,10 @@ test("sorties de la banque illisibles : l'étape Dû le dit, au lieu de montrer 
 test("sans date : ce qui attend de l'argent se rappelle chaque mois, un devis en cours non", () => {
   const reservations = [r("a", { date_service: null }), r("b", { date_service: null }), r("c", { date_service: null, paye_sur_place: false }), r("d", { date_service: null, paye_sur_place: false }), r("e", { date_service: null, statut: "annule" }), r("f")];
   const nets = [n("a", { commission_prevue: 400 }), n("b", { commission_prevue: 400, commission_recue: 400, commission_recue_le: "2026-11-02" }), n("c", { net_prevu: 900, net_paye: 300 }), n("d"), n("e", { commission_prevue: 400 }), n("f", { commission_prevue: 400 })];
-  const resumes = [{ statut: "accepte", reste: 500, dossier: { id: "X", date_depart: null } }, { statut: "brouillon", reste: 500, dossier: { id: "Y", date_depart: null } }, { statut: "acompte", reste: 500, dossier: { id: "Z", date_depart: "2026-12-01" } }];
+  const resumes = [{ statut: "accepte", reste: 500, dossier: { id: "X", date_depart: null } }, { statut: "brouillon", reste: 500, dossier: { id: "Y", date_depart: null } }, { statut: "acompte", reste: 500, dossier: { id: "Z", date_depart: "2026-12-01" } }, { statut: "acompte", reste: 500, depart: "2026-11-05", dossier: { id: "W", date_depart: null } }];
   const e = C.etapeSansDate({ reservations, netDe: par(nets), resumes, commissions: true, nets: true });
   assert.deepEqual([e.etat, e.lignes.map((l) => (l.reservation || l.dossier).id)], ["a_faire", ["a", "c", "X"]]);
+  assert.deepEqual(C.etapeClients({ resumes, mois: MOIS, devise: "THB" }).lignes.map((l) => l.dossier.id), ["W"], "pas de date de départ mais un premier service en novembre : il compte en novembre");
   assert.equal(C.etapeSansDate({ reservations, netDe: par(nets) }).n, 0, "sans les droits sur ces montants, rien");
 });
 
