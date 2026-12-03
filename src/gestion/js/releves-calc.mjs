@@ -4,13 +4,16 @@
 //   entrées : commissions reçues du partenaire ; sorties : nets payés au partenaire ; solde : entrées moins sorties (Jérémy, 01.12.2026) ;
 //   part de l'agence : commission reçue ou marge, calculée comme pour les factures (cibleAgence) ;
 //   reste dû : net prévu non payé et commission prévue non reçue, montrés à part, hors du solde.
-import { cibleAgence } from "./fiduciaire-calc.mjs";
+import { cibleAgence, dateCommission } from "./fiduciaire-calc.mjs";
 import { resteNet } from "./paiements-partenaire-calc.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nombre = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const somme = (liste, f) => arrondi(liste.reduce((s, x) => s + (nombre(f(x)) || 0), 0));
+
+// La date montrée sur la ligne est celle que prend la facture (relecture R446-B02).
+export { dateCommission };
 
 export const relevesAllumes = (reglages) => ((reglages || {}).fiduciaire || {}).releves === true;
 // Comme la base (fiduciaire_releve_voit, preparer_releve_fiduciaire) : les deux droits, la vue de tous les dossiers de l'entreprise et

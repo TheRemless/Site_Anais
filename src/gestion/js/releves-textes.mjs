@@ -47,14 +47,14 @@ const RAISONS = {
   date_reception: "reception date missing",
   prix_vente: "sale price missing",
   client_non_solde: "client has not paid in full",
-  prestataire_non_paye: "provider not paid yet",
-  prestataire_partiel: "provider paid in part",
+  prestataire_non_paye: "no payment to the provider recorded",
+  prestataire_partiel: "provider recorded as paid in part",
   marge_nulle: "no margin",
 };
 
 // Le net prévu à 0 ne se « paie » pas : le dire, plutôt que « pas encore payé » (relecture R446-05).
 const netAZero = (l) => l.net_prevu !== null && l.net_prevu !== undefined && Number(l.net_prevu) === 0;
-const raison = (l, m) => (m === "prestataire_partiel" ? `${RAISONS[m]}, ${montantEn(l.reste_net)} still to pay` : m === "prestataire_non_paye" && netAZero(l) ? "net agreed is 0" : RAISONS[m] || m);
+const raison = (l, m) => (m === "prestataire_partiel" ? `${RAISONS[m]}, ${montantEn(l.reste_net)} not recorded as paid` : m === "prestataire_non_paye" && netAZero(l) ? "net agreed is 0, to be confirmed" : RAISONS[m] || m);
 
 // Ce qu'il faut savoir d'une ligne, en quelques mots.
 export function notesLigne(l) {

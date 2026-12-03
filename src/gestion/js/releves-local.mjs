@@ -33,7 +33,7 @@ export function releveLignesLocales(data, ctx, entiteId, mois) {
   // Le jour qui range un service : sa date ; sans date, sa première facture, sinon son net payé, sinon sa commission reçue (R405-01).
   const facturesDe = (id) => (data.fiduciaire_factures || []).filter((x) => x.entite_id === entiteId && x.reservation_id === id).map((x) => x.date_facture).filter(Boolean).sort();
   const netDe = (id) => data.reservations_nets.find((x) => x.reservation_id === id) || {};
-  const jourDe = (r) => r.date_service || facturesDe(r.id)[0] || nul(netDe(r.id).paye_le) || nul(netDe(r.id).commission_recue_le) || null;
+  const jourDe = (r) => r.date_service || facturesDe(r.id)[0] || nul(netDe(r.id).paye_le) || nul(netDe(r.id).commission_recue_le) || nul(netDe(r.id).commission_partielle_le) || null;
   for (const s of services.values()) s.jour = jourDe(s.r);
   const groupes = new Map();
   for (const f of (data.fiduciaire_factures || []).filter((x) => x.entite_id === entiteId).sort((a, b) => String(a.date_facture).localeCompare(String(b.date_facture)) || String(a.created_at).localeCompare(String(b.created_at)) || String(a.numero).localeCompare(String(b.numero)))) {
@@ -61,8 +61,8 @@ export function releveLignesLocales(data, ctx, entiteId, mois) {
         annule, sur_place: !!r.paye_sur_place, vente: num(r.montant_vente), remise: r.paye_sur_place || annule ? 0 : remiseDe(data, r),
         net_prevu: num(n.net_prevu), net_paye: num(n.net_paye), paye_le: nul(n.paye_le) ?? null, versements: n.paye_versements ?? null,
         commission_prevue: num(n.commission_prevue), commission_recue: num(n.commission_recue), commission_recue_le: nul(n.commission_recue_le) ?? null,
-        // Seulement si elle a une valeur, comme la base : un relevé déjà préparé reste identique (relecture R446-01).
-        ...(nul(n.commission_partielle_le) ? { commission_partielle_le: n.commission_partielle_le } : {}),
+        // Seulement quand elle change la date, comme la base : un relevé déjà préparé reste identique (relectures R446-01 et B01).
+        ...(nul(n.commission_partielle_le) && (!nul(n.commission_recue_le) || n.commission_partielle_le > n.commission_recue_le) ? { commission_partielle_le: n.commission_partielle_le } : {}),
         client_regle: !!rs && Number(rs.total) > 0 && Number(rs.recu) >= Number(rs.total),
         client_regle_le: paiements.length ? paiements.map((x) => x.date).sort().at(-1) : null,
         factures: g ? g.factures : [],

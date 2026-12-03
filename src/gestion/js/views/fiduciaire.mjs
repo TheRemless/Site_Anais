@@ -124,7 +124,13 @@ export async function vueFiduciaire() {
     if (l.date_cible) detail.push(h("p", { class: "ligne-date" }, h("span", { class: "etiquette" }, t("recu_le", tr("Reçu le"))), " ", date(l.date_cible)));
     if (!simple) {
       detail.push(h("p", { class: "ligne-cas" }, l.cas === "sur_place" ? tr("Commission reçue du prestataire") : tr("Marge : prix de vente moins net payé")));
-      if (l.ecart !== null && l.ecart !== undefined && Number(l.ecart) !== 0) detail.push(h("p", { class: "ligne-ecart" }, tr("Écart avec la commission prévue : {ecart}", { ecart: formatMontant(l.ecart, l.devise) })));
+      if (l.ecart !== null && l.ecart !== undefined && Number(l.ecart) !== 0) {
+        // Reçue en partie et pas soldée : le reste est attendu, ce n'est pas un écart (relecture R446-B07).
+        const service = etat.db.reservations.find((x) => x.id === l.reservation_id);
+        const recu = service ? netReservation(service) : null;
+        const enPartie = Number(l.ecart) < 0 && !!recu && !recu.commission_recue_le && !!recu.commission_partielle_le;
+        detail.push(h("p", { class: "ligne-ecart" }, enPartie ? tr("Commission reçue en partie, il reste {montant} à recevoir", { montant: formatMontant(-l.ecart, l.devise) }) : tr("Écart avec la commission prévue : {ecart}", { ecart: formatMontant(l.ecart, l.devise) })));
+      }
       if (ancien) detail.push(h("p", { class: "avertissement" }, tr("Le prestataire de ce service a changé. {nom} a déjà reçu une facture de {montant} pour ce service : annulez-la par un avoir. La facture au nouveau prestataire se prépare à part, pour le montant entier.", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) })));
       else if (revoir) {
         // Un versement annulé ou un net remonté après la facture : elle redevient juste dès que le paiement est noté, pas besoin d'avoir.

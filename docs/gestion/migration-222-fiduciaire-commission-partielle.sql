@@ -12,22 +12,29 @@
 -- règle de Jérémy du 12.11.2026 dit qu'une commission partielle se facture pour ce qui est reçu, le complément plus tard. Aujourd'hui seul
 -- l'écran « À encaisser » écrit un partiel ; la validation d'un virement dans Banque n'écrit pas encore la commission (migration 221 de la Banque) :
 -- quand elle le fera, ses partiels porteront eux aussi commission_partielle_le.
--- Règle A : date de réception = commission_recue_le (solde), sinon commission_partielle_le (dernier versement). Le reste est inchangé :
+-- Règle A : date de réception = la plus tardive de commission_recue_le (solde) et commission_partielle_le (dernier versement). Le reste :
 -- montant = commission reçue, écart avec le prévu, complément facturé au solde (aEmettre), date du solde pour le complément.
 --   1. fiduciaire_cible : les règles A et B.
 --   2. fiduciaire_calcul (« Revoir le calcul », instantané figé à l'émission) : la date de réception affichée suit la même règle.
 --   3. fiduciaire_releve_lignes (relevés par partenaire, migration 207) : la ligne porte en plus commission_partielle_le (seulement quand
---      elle est remplie : les relevés déjà préparés restent identiques), que releves-calc
+--      elle change la date : les relevés déjà préparés restent identiques) ; un service sans date se range aussi au mois de ce versement, que releves-calc
 --      passe à cibleAgence. Sans cela, un partiel facturé ressortait « écart » dans le relevé. commission_recue_le reste la date du solde.
 -- Mêmes règles dans le code : fiduciaire-calc.mjs (cibleAgence), paiements-partenaire-calc.mjs (resteNet), releves-local.mjs. Contrôles :
 -- verif-fiduciaire.mjs (cas « partielleDate » et « Net payé en partie »), verif-releves-fiduciaire.mjs.
 -- À jouer après la 207 et la 236 (déjà en production). Rejouer ensuite la 28, la 36 ou la 207 remettrait l'ancienne version de la fonction concernée : rejouer alors la 222.
--- Rejouable. Retour : retour-222-fiduciaire-commission-partielle.sql.
+-- Rejouable, sauf après la 255 : la 222 et son retour refusent alors de passer. Retour : retour-222-fiduciaire-commission-partielle.sql.
 begin;
+
+-- La migration 255 ajoute à fiduciaire_cible la règle « une sortie attend » : passer par-dessus l'effacerait sans rien dire (relecture R446-B03).
+do $$ begin
+  if to_regprocedure('public.fiduciaire_cible(uuid)') is not null and pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure) like '%sortie_banque_attend%' then
+    raise exception 'La migration 222 ne se joue plus : fiduciaire_cible porte déjà la règle de la migration 255 (une sortie en banque attend), la rejouer l''effacerait';
+  end if;
+end $$;
 
 create or replace function fiduciaire_cible(p_res uuid)
 returns table(cas text, cible numeric, date_cible date, pret boolean, manque text[], ecart numeric, a_revoir boolean, deja numeric, remise numeric, dossier_annule boolean, destinataire_id uuid)
-language plpgsql stable security definer set search_path = public as $$
+language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   r reservations;
   n reservations_nets;
@@ -59,8 +66,9 @@ begin
   ecart := null;
   if r.paye_sur_place then
     -- Ce que le prestataire a reversé fait foi, même si le service ou le dossier a été annulé ensuite.
-    -- Date de réception : celle du solde, sinon celle du dernier versement partiel (migration 222).
-    recue_le := coalesce(n.commission_recue_le, n.commission_partielle_le);
+    -- Date de réception : la plus tardive entre le solde et le dernier versement partiel (migration 222, comme pour le net) : un solde
+    -- saisi avec une date antérieure ne date pas le complément avant la facture précédente. greatest ignore les valeurs vides.
+    recue_le := greatest(n.commission_recue_le, n.commission_partielle_le);
     if coalesce(n.commission_recue, 0) <= 0 then
       manque := array['commission_non_recue'];
     elsif recue_le is null then
@@ -115,7 +123,7 @@ CREATE OR REPLACE FUNCTION public.fiduciaire_calcul(p_res uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 declare
   r reservations;
@@ -128,7 +136,7 @@ begin
   select * into n from reservations_nets where reservation_id = p_res;
   select * into c from fiduciaire_cible(p_res);
   return jsonb_build_object('cas', c.cas, 'montant_vente', r.montant_vente, 'remise', coalesce(c.remise, 0), 'dossier_annule', c.dossier_annule, 'net_prevu', n.net_prevu, 'net_paye', n.net_paye, 'paye_le', n.paye_le,
-    'commission_prevue', n.commission_prevue, 'commission_recue', n.commission_recue, 'commission_recue_le', coalesce(n.commission_recue_le, n.commission_partielle_le),
+    'commission_prevue', n.commission_prevue, 'commission_recue', n.commission_recue, 'commission_recue_le', greatest(n.commission_recue_le, n.commission_partielle_le),
     'cible', c.cible, 'date', c.date_cible, 'deja_facture', c.deja, 'pret', c.pret, 'manque', c.manque, 'ecart', c.ecart, 'a_revoir', c.a_revoir);
 end
 $function$;
@@ -137,7 +145,7 @@ CREATE OR REPLACE FUNCTION public.fiduciaire_releve_lignes(p_entite uuid, p_mois
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 declare
   -- Le premier jour du mois demandé (le jour courant n'est jamais lu ici).
@@ -154,7 +162,7 @@ begin
            -- Le jour qui range le service dans un mois (relecture R405-01).
            coalesce(r.date_service,
                     (select min(f.date_facture) from fiduciaire_factures f where f.reservation_id = r.id and f.entite_id = p_entite),
-                    n0.paye_le, n0.commission_recue_le) as jour
+                    n0.paye_le, n0.commission_recue_le, n0.commission_partielle_le) as jour
     from reservations r
       left join partenaires p on p.id = r.partenaire_id and p.entite_id = r.entite_id
       left join dossiers d on d.id = r.dossier_id
@@ -187,9 +195,10 @@ begin
              'client_regle', coalesce(rs.total, 0) > 0 and rs.recu >= rs.total,
              'client_regle_le', (select max(pa.date) from paiements pa where pa.dossier_id = s.dossier_id),
              'factures', coalesce(g.factures, '[]'::jsonb))
-             -- La clé n'existe que si elle a une valeur : un relevé préparé avant la 222 se compare à l'identique (envoyer_releves_fiduciaire),
-             -- une clé vide ajoutée à chaque ligne rendait périmés tous les relevés téléchargés et pas encore notés envoyés (relecture R446-01).
-             || case when n.commission_partielle_le is null then '{}'::jsonb else jsonb_build_object('commission_partielle_le', n.commission_partielle_le) end as l
+             -- La clé n'existe que si elle change la date : partiel sans solde, ou solde daté avant le partiel. Un relevé préparé avant la 222 se
+             -- compare à l'identique (envoyer_releves_fiduciaire) : une clé ajoutée sans besoin le rendait périmé (relectures R446-01 et B01).
+             || case when n.commission_partielle_le is not null and (n.commission_recue_le is null or n.commission_partielle_le > n.commission_recue_le)
+                     then jsonb_build_object('commission_partielle_le', n.commission_partielle_le) else '{}'::jsonb end as l
     from serv s
       left join reservations_nets n on n.reservation_id = s.id
       left join dossiers_resume rs on rs.dossier_id = s.dossier_id

@@ -310,6 +310,8 @@ test("commission partielle sans date de solde : la date du dernier versement ser
   assert.deepEqual(aEmettre(solde, 200), { type: "facture", montant: 200 });
   // Sans aucune des deux dates, rien ne se date.
   assert.deepEqual(cibleAgence(surPlace(), { commission_recue: 200 }).manque, ["date_reception"]);
+  // Solde daté avant le versement partiel (saisi dans le désordre) : la plus tardive des deux, comme pour le net (R446-B02).
+  assert.equal(cibleAgence(surPlace(), { commission_recue: 400, commission_recue_le: "2026-11-15", commission_partielle_le: "2026-11-20" }).date, "2026-11-20");
   // La date du solde l'emporte sur celle d'un ancien versement partiel.
   assert.equal(cibleAgence(surPlace(), { commission_recue: 400, commission_recue_le: "2026-11-25", commission_partielle_le: "2026-11-20" }).date, "2026-11-25");
 });

@@ -63,6 +63,9 @@ export function partRemise(contenu, ids, vente) {
   return Math.min(v, arrondi((v * remises) / sousTotal));
 }
 
+// La date de réception d'une commission : la plus tardive entre le solde et le dernier versement partiel.
+export const dateCommission = (n) => plusTard(n.commission_recue_le || null, n.commission_partielle_le || null);
+
 // La date du dernier versement au prestataire : la plus tardive quand le net a été payé en plusieurs fois (migration 236), même saisie
 // dans le désordre ; sinon la date notée. Le relevé passe les versements sous « versements ».
 function dernierVersement(n) {
@@ -87,8 +90,9 @@ export function cibleAgence(reservation, net, paiement, deja = 0) {
     const recue = nombre(n.commission_recue);
     const prevue = nombre(n.commission_prevue);
     // Un versement partiel (encaissement, Banque) note sa date dans commission_partielle_le : « commission_recue_le » ne se remplit qu'au solde.
-    // La date de réception est celle du solde, sinon celle du dernier versement (migration 222, même règle dans fiduciaire_cible).
-    const recueLe = n.commission_recue_le || n.commission_partielle_le || null;
+    // La date de réception est la plus tardive des deux, comme pour le net : un solde saisi avec une date antérieure ne date pas le
+    // complément avant la facture précédente (migration 222, même règle dans fiduciaire_cible).
+    const recueLe = dateCommission(n);
     if (!(recue > 0)) sortie.manque.push("commission_non_recue");
     else if (!recueLe) sortie.manque.push("date_reception");
     else {

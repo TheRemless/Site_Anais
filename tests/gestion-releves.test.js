@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { calculerLigne, totaux, comparer, etatReleve, relevesDuMois, moisVoisin, relevesAllumes, totauxSynthese } from "../src/gestion/js/releves-calc.mjs";
+import { calculerLigne, totaux, comparer, etatReleve, relevesDuMois, moisVoisin, relevesAllumes, totauxSynthese, dateCommission } from "../src/gestion/js/releves-calc.mjs";
 import { releveLignesLocales, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, relevesListe } from "../src/gestion/js/releves-local.mjs";
 import { feuillesDuMois, classeur, csv, crc32 } from "../src/gestion/js/releves-tableur.mjs";
 import { changementsEn, notesLigne, moisEn, montantEn } from "../src/gestion/js/releves-textes.mjs";
@@ -272,7 +272,7 @@ test("commission partielle datée par son dernier versement : le relevé la comp
 test("net payé en partie : le relevé le dit avec le reste, à l'écran comme dans le PDF, sans part de l'agence", () => {
   const l = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11", factures: [] }));
   assert.deepEqual([l.signal, l.part, l.manque, l.reste_net, l.sortie], ["sans_facture", null, ["prestataire_partiel"], 1500, 1000]);
-  assert.deepEqual(notesLigne(l), ["No invoice yet: provider paid in part, 1,500.00 still to pay"]);
+  assert.deepEqual(notesLigne(l), ["No invoice yet: provider recorded as paid in part, 1,500.00 not recorded as paid"]);
   // Versement annulé après la facture : la ligne est à revoir, jamais une part inventée.
   const apres = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11" }));
   assert.deepEqual([apres.signal, apres.part, apres.facture], ["ecart", null, 500]);
@@ -297,5 +297,20 @@ test("R446-04 : facture annulée par un avoir sur un net payé en partie, le mot
 test("R446-05 : net prévu à 0 sans rien de noté, le relevé dit quoi corriger", () => {
   const l = calculerLigne(chezNous({ net_prevu: 0, net_paye: null, paye_le: null, factures: [] }));
   assert.deepEqual(l.manque, ["prestataire_non_paye"]);
-  assert.deepEqual(notesLigne(l), ["No invoice yet: net agreed is 0"]);
+  assert.deepEqual(notesLigne(l), ["No invoice yet: net agreed is 0, to be confirmed"]);
+});
+
+test("R446-B01 et B02 : partiel puis soldé, la clé reste absente ; solde daté avant le partiel, elle est là et la date est la plus tardive", () => {
+  const ligne = (extra) => {
+    const data = base();
+    data.reservations_nets[0] = { ...data.reservations_nets[0], commission_recue_le: "2026-11-12", ...extra };
+    return releveLignesLocales(data, ctx(), "e1", "2026-11").find((l) => l.reservation_id === data.reservations_nets[0].reservation_id);
+  };
+  assert.ok(!("commission_partielle_le" in ligne({ commission_partielle_le: "2026-11-05" })));
+  assert.ok(!("commission_partielle_le" in ligne({ commission_partielle_le: "2026-11-12" })));
+  const desordre = ligne({ commission_partielle_le: "2026-11-20" });
+  assert.equal(desordre.commission_partielle_le, "2026-11-20");
+  assert.equal(dateCommission(desordre), "2026-11-20");
+  assert.equal(dateCommission({ commission_recue_le: "2026-11-12" }), "2026-11-12");
+  assert.equal(dateCommission({ commission_partielle_le: "2026-11-20" }), "2026-11-20");
 });

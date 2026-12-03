@@ -6,7 +6,7 @@ import { h, modal, toast, confirmer } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { texteManque } from "../fiduciaire-textes.mjs";
-import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves } from "../releves-calc.mjs";
+import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves, dateCommission } from "../releves-calc.mjs";
 import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
 import { fabriquerPdfReleves } from "./releves-pdf.mjs";
@@ -342,7 +342,7 @@ export async function vueReleves(moisUrl, cleUrl) {
         { class: "rel-donnees" },
         donnee(tr("Vente"), l.origine === "service" && l.vente !== null && l.vente !== undefined ? m(l.vente) : rien),
         // Le montant attendu selon le mode de paiement, et l'autre s'il existe : tout ce que les totaux comptent se voit.
-        l.sur_place || l.entree ? donnee(tr("Commission reçue"), l.entree ? m(l.entree) : rien, l.commission_recue_le ? h("small", null, formatDate(l.commission_recue_le)) : null) : null,
+        l.sur_place || l.entree ? donnee(tr("Commission reçue"), l.entree ? m(l.entree) : rien, dateCommission(l) ? h("small", null, formatDate(dateCommission(l))) : null) : null,
         !l.sur_place || paiements.length ? donnee(tr("Net payé"), paiements.length ? paiements.map((p) => h("span", { class: "rel-versement" }, m(p.montant), p.date ? h("small", null, formatDate(p.date)) : null)) : rien) : null,
         donnee(tr("Part agence"), l.origine === "service" && l.part !== null ? m(l.part) : rien),
         donnee(tr("Factures"), l.factures.length ? l.factures.map((f) => h("button", { class: "lien rel-facture", type: "button", onclick: () => voirFacture(f.numero) }, h("span", null, f.numero), h("small", null, m(f.montant)))) : rien)

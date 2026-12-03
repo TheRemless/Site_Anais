@@ -193,6 +193,11 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   const pa = (await q("insert into partenaires (entite_id, nom, contact) values ($1, 'Example Boats', '{}') returning id", [e])).id;
   const res = (await q("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Boat tour', '2026-11-10', 3000, true) returning id", [e, dos, pa])).id;
   await a.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_recue_le) values ($1, $2, 300, 300, '2026-11-12')", [e, res]);
+  // Un service reçu en partie puis soldé AVANT la 222 : les deux dates sont notées, le relevé ne doit pas bouger non plus (R446-B01).
+  const res2 = (await q("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Sunset', '2026-11-14', 3000, true) returning id", [e, dos, pa])).id;
+  await a.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_recue_le, commission_partielle_le) values ($1, $2, 300, 300, '2026-11-15', '2026-11-05')", [e, res2]);
+  // Sans date de service et reçu en partie : hors de tout relevé avant la 222, sur celui de son versement après (R446-B04).
+  const res3 = (await q("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Undated', null, 3000, true) returning id", [e, dos, pa])).id;
   const prep = () => commeRoot("select preparer_releve_fiduciaire($1, $2, '2026-11-01') id", [e, pa]);
   const v = await prep();
   const id = v.ok ? v.rows[0].id : null;
@@ -206,6 +211,17 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   ok((await prep()).rows?.[0].id === id, "préparer à nouveau ne fait pas de version 2");
   const envoi = await commeRoot("select envoyer_releves_fiduciaire($1::uuid[], '2026-11-30') n", [[id]]);
   ok(envoi.ok && envoi.rows[0].n === 1, `et son envoi se note ${envoi.err || ""}`);
+  await a.query("insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_partielle_le) values ($1, $2, 400, 200, '2026-11-18')", [e, res3]);
+  // Solde daté avant le versement partiel : la ligne porte les deux dates, la facture et le relevé prennent la plus tardive (R446-B02).
+  await a.query("update reservations_nets set commission_partielle_le = '2026-11-20' where reservation_id = $1", [res2]);
+  await a.exec(`select set_config('request.jwt.claim.sub', '${root}', false)`);
+  const lignesApres = (await q("select fiduciaire_releve_lignes($1, '2026-11-01') l", [e])).l;
+  await a.exec("select set_config('request.jwt.claim.sub', '', false)");
+  ok(lignesApres.some((x) => x.reservation_id === res3), "R446-B04 : sans date de service, le versement partiel range le service dans son mois");
+  const l2 = lignesApres.find((x) => x.reservation_id === res2);
+  ok(l2?.commission_partielle_le === "2026-11-20" && l2?.commission_recue_le === "2026-11-15", "R446-B02 : solde daté avant le partiel, la ligne porte les deux dates");
+  const c2 = (await q("select date_cible::text d from fiduciaire_cible($1)", [res2])).d;
+  ok(c2 === "2026-11-20", `R446-B02 : la facture prend la plus tardive (${c2})`);
 }
 
 console.log(echecs ? `${echecs} échec(s)` : "verif-releves-fiduciaire : tout est bon");

@@ -4,6 +4,13 @@
 -- (la facture proposée est alors trop haute : ne rien facturer sur un tel service tant que la 222 est retirée). Aucune donnée touchée. Rejouable.
 begin;
 
+-- La migration 255 ajoute à fiduciaire_cible la règle « une sortie attend » : passer par-dessus l'effacerait sans rien dire (relecture R446-B03).
+do $$ begin
+  if to_regprocedure('public.fiduciaire_cible(uuid)') is not null and pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure) like '%sortie_banque_attend%' then
+    raise exception 'Le retour de la migration 222 ne se joue pas par-dessus la migration 255 : jouer d''abord le retour de la 255';
+  end if;
+end $$;
+
 create or replace function fiduciaire_cible(p_res uuid)
 returns table(cas text, cible numeric, date_cible date, pret boolean, manque text[], ecart numeric, a_revoir boolean, deja numeric, remise numeric, dossier_annule boolean, destinataire_id uuid)
 language plpgsql stable security definer set search_path = public as $$

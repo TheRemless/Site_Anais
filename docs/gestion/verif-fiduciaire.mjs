@@ -469,6 +469,31 @@ console.log("Net payé en partie : rien à facturer tant qu'il reste à payer (r
   await attend("annulePartiel", 0, false, [], null, "service annulé sans facture : rien, sans motif");
 }
 
+console.log("Commission soldée dans le désordre : la facture n'est jamais datée avant le versement partiel (R446-B02)");
+{
+  R.desordreCom = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Koh Kradan", { surPlace: true, comPrevue: 400, comRecue: 200 });
+  await db.exec(`update reservations_nets set commission_partielle_le = '2026-12-01' where reservation_id = '${R.desordreCom}'`);
+  exige(await essaie(U.mook, `select emettre_facture_fiduciaire('${R.desordreCom}')`), "première facture de 200");
+  await db.exec(`update reservations_nets set commission_recue = 400, commission_recue_le = '2026-11-28' where reservation_id = '${R.desordreCom}'`);
+  const { b } = await compare("desordreCom");
+  ok(new Date(b.date_cible).toISOString().slice(0, 10) === "2026-12-01", "solde daté du 28.11 après un partiel du 01.12 : daté du 01.12");
+  exige(await essaie(U.mook, `select emettre_facture_fiduciaire('${R.desordreCom}')`), "complément");
+  const dates = (await db.query("select date_facture::text d from fiduciaire_factures where reservation_id = $1 order by numero", [R.desordreCom])).rows.map((x) => x.d);
+  ok(dates.join() === "2026-12-01,2026-12-01", `le complément n'est pas daté avant la première facture (${dates.join()})`);
+}
+
+console.log("La 222 et son retour refusent de passer par-dessus la règle de la 255 (R446-B03)");
+{
+  const b = await nouvelleBase();
+  await b.exec("create or replace function fiduciaire_cible(p_res uuid) returns table(cas text, cible numeric, date_cible date, pret boolean, manque text[], ecart numeric, a_revoir boolean, deja numeric, remise numeric, dossier_annule boolean, destinataire_id uuid) language sql stable security definer set search_path = public as $$ select null::text, 0::numeric, null::date, false, array['sortie_banque_attend'], null::numeric, false, 0::numeric, 0::numeric, false, null::uuid $$");
+  for (const f of ["migration-222-fiduciaire-commission-partielle.sql", "retour-222-fiduciaire-commission-partielle.sql"]) {
+    let message = "";
+    try { await b.exec(fs.readFileSync(W + f, "utf8")); } catch (e) { message = e.message; await b.exec("rollback"); }
+    const garde = (await b.query("select pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure) d")).rows[0].d.includes("sortie_banque_attend");
+    ok(/255/.test(message) && garde, `${f} : refus clair, la fonction en place reste (${message.slice(0, 60)})`);
+  }
+}
+
 console.log("Quatre factures déjà émises (nets payés égaux au prévu) : ni avoir ni complément après la 222");
 {
   const M222 = "migration-222-fiduciaire-commission-partielle.sql";
