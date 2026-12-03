@@ -224,6 +224,7 @@ export const EN_BANQUE = {
   "Cette sorte de rapprochement ne prend pas de fiche": "This kind of match does not take a record",
   "Cette sortie concerne un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir": "This payment concerns a service whose net price you cannot see: someone who can see it may reopen it",
   "Ce service n'est pas dans vos dossiers : demandez à une personne qui voit toute l'entreprise": "This service is not in your files: ask someone who can see the whole company",
+  "Quelqu'un modifie ce relevé au même instant : rien n'a été enregistré, recommencez.": "Someone is changing this statement right now: nothing was saved, please try again.",
   "Ce relevé vient d'être remplacé ou annulé : rechargez la Banque": "This statement has just been replaced or cancelled: reload Bank",
   "Choix vide ou trop long": "Nothing chosen, or too many at once",
   "Droit « banque.rapprocher » manquant": "Missing right “banque.rapprocher”",

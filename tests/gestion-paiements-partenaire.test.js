@@ -376,7 +376,8 @@ test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en
   assert.deepEqual([sans.net_paye, sans.reste, sans.sorti_banque], [850, 950, 0]);
   assert.deepEqual([sortisParNet(null).size, sortisParNet(undefined).size, netAvecBanque(null, sortis)], [0, 0, null]);
   const supa = lire("src/gestion/js/store-supabase.mjs");
-  assert.match(supa, /rpc\("banque_nets_sortis", \{ p_entite: entiteId \}\);\s+if \(error\) \{\s+if \(!fonctionAbsente\(error\)\) console\.warn\("banque_nets_sortis", error\.message\);\s+return \[\];/, "fonction absente ou refus : aucune sortie, pas d'erreur à l'écran");
+  // Fonction absente : aucune sortie. Lecture ratée : une erreur, exécutée dans gestion-payer-lecture-ratee.test.js (R465-D02).
+  assert.match(supa, /rpc\("banque_nets_sortis", \{ p_entite: entiteId \}\);\s+if \(error\) \{\s+if \(fonctionAbsente\(error\)\) return \[\];\s+throw /);
   assert.match(lire("src/gestion/js/store-local.mjs"), /async banqueNetsSortis\(\) \{\s+return \[\];/);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.match(vue, /if \(!entite \|\| !voitAPayer\(\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");
@@ -800,7 +801,7 @@ test("Fiduciaire : aucune facture tant qu'une sortie en banque attend sa répons
   // Les boutons se redessinent sur place quand les sorties arrivent : `apres` (qui ferme « Revoir le calcul ») ne sert qu'après un geste.
   assert.match(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /if \(nets\) chargerSortisBanque\(remplir\);/);
   assert.doesNotMatch(lire("src/gestion/js/views/fiduciaire-actions.mjs"), /chargerSortisBanque\(apres\)/);
-  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /lecture\.promesse\.then\(\(change\) => \{ if \(change\) apres\(\); \}\);/, "un seul appel en cours, tous les demandeurs prévenus");
+  assert.match(lire("src/gestion/js/views/paiement-partenaire.mjs"), /promesse\.then\(\(\{ change \}\) => \{ if \(change\) apres\(\); \}\);/, "un seul appel en cours, tous les demandeurs prévenus");
   // Relevés : la ligne est calculée par l'écran sur le contenu du relevé, sans les sorties de banque. Le motif s'ajoute à l'affichage.
   const ligne = { reservation_id: "R1", signal: "sans_facture", manque: [] };
   assert.deepEqual(avecMotifSortie(ligne, true).manque, ["sortie_banque_attend"], "ligne prête, une sortie attend : plus de « Créer la facture »");
@@ -967,7 +968,7 @@ test("R465-02 : juste après une validation dans Banque, une ligne de nets d'ava
   assert.deepEqual([l.perime, l.relire, l.question], [false, false, true]);
   // L'écran relit ces nets avant d'afficher, après chaque geste dans Banque, et le service avant d'ouvrir la fenêtre « Payer ».
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(vue, /return relirePerimes\(\)\.then\(\(\) => true\);/);
+  assert.match(vue, /return relirePerimes\(\)\.then\(\(\) => \(\{ lu: true, change: true \}\)\);/);
   assert.match(vue, /if \(l\.perime\) return null;/);
   for (const f of ["views/paiement-partenaire.mjs", "views/du.mjs"]) assert.doesNotMatch(lire(`src/gestion/js/${f}`), /onclick: \(\) => (\{[^}]*)?ouvrirPaiementPartenaire\(/, f);
   assert.match(lire("src/gestion/js/views/banque.mjs"), /if \(changes\.size\) await relireNets\(/);
@@ -991,11 +992,3 @@ test("R465-C02 : un service soldé en montants à centimes n'est jamais dit pér
   }
 });
 const c2r = (x) => Math.round(x * 100) / 100;
-
-test("R465-C07 : « Payer » ouvre sa fenêtre seulement après avoir relu le service et les sorties, jamais sur une lecture ratée", () => {
-  const src = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  const corps = src.slice(src.indexOf("async function relirePuisPayer"), src.indexOf("// Le net d'un service, complété"));
-  assert.ok(corps.indexOf("relireNets(") < corps.indexOf("if (!lu) return") && corps.indexOf("if (!lu) return") < corps.indexOf("ouvrirPaiementPartenaire("), "relire, refuser si la lecture a raté, puis ouvrir");
-  assert.equal(src.split("ouvrirPaiementPartenaire(").length, 3, "la fenêtre ne s'ouvre que par là (sa définition et cet appel)");
-  for (const f of ["du", "fiduciaire-actions", "dossier", "releves"]) assert.doesNotMatch(lire(`src/gestion/js/views/${f}.mjs`), /ouvrirPaiementPartenaire\(/, f);
-});

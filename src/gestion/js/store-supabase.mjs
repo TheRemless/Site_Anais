@@ -1657,7 +1657,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async banqueRpc(nom, args) {
       if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");
-      return verifie(await sb.rpc(nom, args));
+      return verifieAvecCode(await sb.rpc(nom, args));
     },
     // La fonction « banque » : { action, compte_id, ... }. Rend { statut, corps } sans lever pour un refus attendu (contrôles, alertes).
     async banqueFonction(corps) {
@@ -1722,23 +1722,24 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifieAvecCode(await sb.rpc("nets_trancher_sorties", { p_reservation: reservation_id, p_vu: vu, p_meme: !!meme, p_rapprochement: rapprochement })) || [];
     },
     // Les sorties en attente des nets de l'entreprise, une par une (migration 255) : [{ net_id, rapprochement, montant, date_sortie }].
-    // null quand la base ne les donne pas (fonction absente, refus) : l'écran retombe sur le total de banque_nets_sortis.
+    // null seulement quand la fonction n'existe pas : l'écran retombe sur le total de banque_nets_sortis. Une lecture ratée est une erreur, jamais
+    // « rien n'attend » : « Payer » s'ouvrirait alors qu'une sortie attend (R465-D02).
     async netsSortiesEnAttente(entiteId) {
       const { data, error } = await sb.rpc("nets_sorties_en_attente", { p_entite: entiteId });
       if (error) {
-        if (!fonctionAbsente(error)) console.warn("nets_sorties_en_attente", error.message);
-        return null;
+        if (fonctionAbsente(error)) return null;
+        throw Object.assign(new Error(error.message), { code: error.code || "" });
       }
       return data || [];
     },
     // Ce que la banque a déjà sorti pour les nets de l'entreprise (migration 217, banque_nets_sortis) : [{ net_id, montant, dernier }].
-    // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) ou refus : aucune sortie, l'écran du
-    // dû s'affiche comme sans la Banque.
+    // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) : aucune sortie, l'écran du dû s'affiche comme
+    // sans la Banque. Toute autre erreur remonte : une lecture ratée ne veut pas dire « rien n'est sorti » (R465-D02).
     async banqueNetsSortis(entiteId) {
       const { data, error } = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });
       if (error) {
-        if (!fonctionAbsente(error)) console.warn("banque_nets_sortis", error.message);
-        return [];
+        if (fonctionAbsente(error)) return [];
+        throw Object.assign(new Error(error.message), { code: error.code || "" });
       }
       return data || [];
     },

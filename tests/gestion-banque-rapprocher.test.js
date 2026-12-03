@@ -293,6 +293,9 @@ test("R407-09 et R407-10 : la fonction « banque » remplace un relevé en une t
   // R465-B03 : remplacer un relevé qui note le paiement d'un service dont la personne ne voit pas les nets est refusé, avec sa raison.
   assert.match(src, /an\.error\.code === "42501"[^\n]*"nets_invisibles"/);
   assert.match(require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../src/gestion/js/views/banque.mjs"), "utf8"), /nets_invisibles: N_\(/);
+  // R465-D01 : deux gestes au même instant sur le relevé, la personne apprend qu'elle peut recommencer.
+  assert.match(src, /\["40P01", "40001"\]\.includes\(an\.error\.code\)\) return json\(\{ erreur: "occupe" \}, 409\)/);
+  assert.match(require("node:fs").readFileSync(require("node:path").resolve(__dirname, "../src/gestion/js/views/banque.mjs"), "utf8"), /occupe: RELEVE_OCCUPE/);
   assert.doesNotMatch(src, /update\(\{ statut: "remplace"/, "plus de bascule en plusieurs écritures");
   assert.match(src, /toutLire\(\(\) => sb\.from\("paiements"\)/);
   assert.match(src, /toutLire\(\(\) => sb\.from\("reservations_nets"\)/);

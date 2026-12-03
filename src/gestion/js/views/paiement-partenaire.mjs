@@ -26,19 +26,22 @@ export function chargerSortisBanque(apres = () => {}) {
   if (!entite || !voitAPayer() || typeof etat.store.banqueNetsSortis !== "function") return;
   if (sortis.entite !== entite) sortis = { entite, carte: new Map(), attentes: null, cle: "" };
   if (!lecture || lecture.entite !== entite) {
-    const attente = typeof etat.store.netsSortiesEnAttente === "function" ? etat.store.netsSortiesEnAttente(entite).catch(() => null) : Promise.resolve(null);
+    const attente = typeof etat.store.netsSortiesEnAttente === "function" ? etat.store.netsSortiesEnAttente(entite) : Promise.resolve(null);
     const promesse = Promise.all([etat.store.banqueNetsSortis(entite), attente]).then(([lignes, enAttente]) => {
       const carte = sortisParNet(lignes);
       const attentes = enAttente ? attentesParNet(enAttente) : null;
       const cle = JSON.stringify([[...carte].sort(), attentes ? [...attentes].sort() : null]);
-      if (etat.entiteId !== entite || cle === sortis.cle) return false;
+      if (etat.entiteId !== entite || cle === sortis.cle) return { lu: true, change: false };
       sortis = { entite, carte, attentes, cle };
-      return relirePerimes().then(() => true);
-    }, () => false);
+      return relirePerimes().then(() => ({ lu: true, change: true }));
+      // Lecture ratée : l'écran garde ce qu'il avait et « Payer » ne s'ouvre pas (R465-D02).
+    }, () => ({ lu: false, change: false }));
     lecture = { entite, promesse };
     promesse.then(() => { if (lecture && lecture.promesse === promesse) lecture = null; });
   }
-  lecture.promesse.then((change) => { if (change) apres(); });
+  const { promesse } = lecture;
+  promesse.then(({ change }) => { if (change) apres(); });
+  return promesse;
 }
 // La Banque écrit le net payé en base (migration 255). Une ligne lue avant ce changement proposait « Payer » pour un service que la banque
 // venait de payer (R465-02) : ces nets se relisent avant tout affichage. Une fois par état de la Banque, pour ne pas tourner en rond.
@@ -68,11 +71,11 @@ async function relirePuisPayer(lignes, options) {
   // Une lecture des sorties déjà en route date d'avant l'appui : on la laisse finir, puis on relit.
   const sorties = async () => {
     if (lecture) await lecture.promesse;
-    chargerSortisBanque();
-    if (lecture) await lecture.promesse;
+    const r = await chargerSortisBanque();
+    return r ? r.lu : true;
   };
-  const [lu] = await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), sorties()]);
-  if (!lu) return toast(tr("Impossible de vérifier si ce service est déjà payé. Attendez le retour du réseau avant de payer."), true);
+  const [netsLus, sortiesLues] = await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), sorties()]);
+  if (!netsLus || !sortiesLues) return toast(tr("Impossible de vérifier si ce service est déjà payé. Attendez le retour du réseau avant de payer."), true);
   const neuves = lignes.map((l) => ligneAPayer(l.reservation, netAvecSortie(l.reservation), { horsDu: l.horsDu }));
   if (JSON.stringify(neuves.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste])) !== avant || !neuves.every(payable)) {
     toast(tr("Ce service vient de changer : un paiement y a été noté, ici ou par la Banque. Vérifiez avant de payer."), true);
