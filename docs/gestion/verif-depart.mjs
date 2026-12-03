@@ -2,13 +2,27 @@
 // sur Postgres en mémoire (PGlite), jamais sur une vraie base. Trois agences inventées (semis-organisations.mjs) ; l'agence C est celle de l'éditeur.
 //   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
 //   cp <repo>/docs/gestion/verif-depart.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-depart.mjs
-import { PGlite } from "@electric-sql/pglite";
+import { PGlite as PGliteNu } from "@electric-sql/pglite";
 import fs from "node:fs";
+import v8 from "node:v8";
+import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure, exporterOrganisation, copiePourLeClient, TABLES_JAMAIS_REMISES } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
 // horsEtatFinal : la garde d'ordre qui arrive avec le lot en préparation (une vérification sur une base où une migration est défaite se déclare).
 const { retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
+// Chaque base en mémoire pèse plus de cent mégaoctets : celles d'un bloc se ferment avant le suivant, sinon la machine de la CI meurt sans dire pourquoi (03.12.2026).
+// V8 ne compte pas cette mémoire : sans ramassage demandé, elle s'accumule même après close().
+v8.setFlagsFromString("--expose_gc");
+const ramasser = vm.runInNewContext("gc"), ouvertes = new Set(), gardees = new Set();
+let fermees = 0;
+class PGlite extends PGliteNu {
+  constructor(...a) { super(...a); ouvertes.add(this); }
+  async close() { ouvertes.delete(this); await super.close(); if (++fermees % 4 === 0) ramasser(); }
+}
+const liberer = async () => { for (const x of ouvertes) if (!gardees.has(x)) { await x.waitReady.catch(() => {}); await x.close().catch(() => ouvertes.delete(x)); } ramasser(); await new Promise((r) => setTimeout(r, 50)); ramasser(); };
+// Une fonction par bloc : les variables d'un bloc écrit au premier niveau du fichier resteraient en vie jusqu'à la fin.
+const bloc = async (f) => { await f(); await liberer(); };
 const { preparer } = await import(pathToFileURL(W + "semis-organisations.mjs"));
 const { q, base, copier, effacerVraiment, photo, PREFIXE, uid, O, semer, sous, viderFichiers, empreinte } = await preparer(PGlite, W);
 let echecs = 0;
@@ -17,6 +31,7 @@ const appel = async (db, qui, sql, p = []) => { const r = await sous(db, qui, `s
 const memes = (a, b, sauf = []) => Object.keys(a).filter((t) => !sauf.includes(t) && JSON.stringify(a[t]) !== JSON.stringify(b[t] || []));
 
 const { db: origine } = await base();
+gardees.add(origine);
 const { idDe } = await semer(origine);
 await origine.exec(`set session_replication_role = replica; update profils set plateforme = true where user_id = '${O.C.admin}'; update organisations set created_at = '2020-01-01' where id = '${O.C.org}'; set session_replication_role = origin;`);
 
@@ -32,7 +47,7 @@ await origine.exec(`set session_replication_role = replica;
   set session_replication_role = origin;`);
 
 console.log("== Éteinte par défaut : une agence existante ne perd rien ==");
-{
+await bloc(async () => {
   const db = await copier(origine);
   const avant = await photo(db);
   const r = (await q(db, "select purger_conservation() r"))[0].r;
@@ -54,10 +69,10 @@ console.log("== Éteinte par défaut : une agence existante ne perd rien ==");
   ok((await appel(db, O.B.admin, "conservation_lire()")).familles.find((f) => f.famille === "journal").jours === 800 && (await appel(db, O.A.admin, "conservation_lire()")).familles.find((f) => f.famille === "journal").jours === 400, "le défaut de la plateforme vaut pour qui n'a rien réglé, pas pour les autres");
   ok((await appel(db, O.A.admin, `conservation_regler('{"journal": null}')`)).familles.find((f) => f.famille === "journal").jours === 800, "rendre le défaut");
   ok((await q(db, "select 1 from journal where table_name = 'conservation' and organisation_id = $1", [O.A.org])).length === 2, "chaque réglage est au journal de l'organisation");
-}
+});
 
 console.log("== Allumée : la purge fait ce que le compte à blanc disait, dans cette agence seule ==");
-{
+await bloc(async () => {
   const db = await copier(origine);
   // Une demande ancienne convertie, une récente, un événement encore à traiter, un journal vieux de quatre ans.
   await db.exec(`set session_replication_role = replica;
@@ -90,10 +105,10 @@ console.log("== Allumée : la purge fait ce que le compte à blanc disait, dans 
   await e.exec(`update conservation_etat set active = true; alter table notifications add column bloque int; create function casse() returns trigger language plpgsql as $$ begin raise exception 'bloqué'; end $$; create trigger casse before delete on notifications for each row execute function casse(); insert into conservation_etat (organisation_id, active) values ('${O.B.org}', true); update notifications set cree_le = now() - interval '100 days' where organisation_id = '${O.A.org}'; update notifications set cree_le = now() where organisation_id = '${O.B.org}'`);
   const rr = (await q(e, "select purger_conservation() r"))[0].r;
   ok(!(O.A.org in rr) && O.B.org in rr && (await q(e, "select dernier_bilan from conservation_etat where organisation_id = $1", [O.A.org]))[0].dernier_bilan.erreur === "P0001", "l'échec d'une agence n'arrête pas la suivante et se lit à l'écran");
-}
+});
 
 console.log("== Les fichiers d'un dossier supprimé : leur propre famille, jamais un dossier que la base ne connaît pas ==");
-{
+await bloc(async () => {
   const db = await copier(origine), vieux = uid("A", 9300), recent = uid("A", 9301), inconnu = uid("A", 9302), revenu = idDe("dossiers", "A", 1);
   const f = (d, o = "A") => `${O[o].e1}/${d}/${uid("A", 9310)}-passeport.pdf`;
   await db.exec(`insert into dossiers_disparus (dossier_id, entite_id, disparu_le) values ('${vieux}', '${O.A.e1}', now() - interval '400 days'), ('${recent}', '${O.A.e1}', now() - interval '20 days'), ('${revenu}', '${O.A.e1}', now() - interval '400 days'), ('${uid("B", 9300)}', '${O.B.e1}', now() - interval '400 days');
@@ -106,10 +121,10 @@ console.log("== Les fichiers d'un dossier supprimé : leur propre famille, jamai
   await db.exec("select purger_conservation()");
   ok((await q(db, "select chemin from fichiers_a_effacer where seau = 'pieces'")).map((x) => x.chemin).join() === f(vieux), "allumée : lui seul entre dans la file ; ni le dossier récent, ni celui qui est revenu, ni un dossier inconnu de la base, ni une autre agence");
   ok((await lu()).a_purger === 0, "compté une seule fois");
-}
+});
 
 console.log("== La purge ne touche pas à l'argent de ce qui existe ; un dossier supprimé part en entier ==");
-{
+await bloc(async () => {
   const db = await copier(origine);
   const E = O.A.e1, D = (n) => uid("A", 8100 + n), vieux = "now() - interval '3000 days'";
   const hist = (n, dossier, type, action = "update") => `insert into documents_historique (document_id, dossier_id, entite_id, action, ligne, archive_le) values ('${uid("A", 8150 + n)}', '${dossier}', '${E}', '${action}', '{"type":"${type}","contenu":{}}', ${vieux});`;
@@ -139,10 +154,10 @@ console.log("== La purge ne touche pas à l'argent de ce qui existe ; un dossier
   await b.exec(`set session_replication_role = replica; delete from documents_historique; delete from corbeille; ${[1, 2, 3, 4, 5, 6].map((n) => corb(n, {}) + hist(n, D(n), "devis", "delete")).join(" ")} set session_replication_role = origin;`);
   await b.query("select conservation_passer($1, false, 2)", [O.A.org]);
   ok((await q(b, "select count(*)::int n from corbeille"))[0].n === 4 && (await q(b, "select count(*)::int n from documents_historique h where exists (select 1 from corbeille c where c.ligne->>'id' = h.dossier_id::text)"))[0].n === 4, "passage limité à deux lignes : deux dossiers partent, les quatre autres gardent leurs versions");
-}
+});
 
 console.log("== Un compte sans organisation, désactivé ou d'une agence suspendue ne passe aucune garde ==");
-{
+await bloc(async () => {
   // Chaque fonction des migrations 248 et 249 ouverte aux comptes, appelée contre l'agence B. La liste vient du catalogue : une fonction sans essai fait échouer.
   const b1 = idDe("clients", "B", 0), file = { seau: "pieces", chemin: `${O.B.e1}/${idDe("dossiers", "B", 0)}/passeport-quartefeuille.pdf` };
   const APPELS = {
@@ -176,11 +191,12 @@ console.log("== Un compte sans organisation, désactivé ou d'une agence suspend
   }
   ok((await appel(suspendue, O.A.admin, `fichier_en_effacement('pieces', '${O.A.e1}/${idDe("dossiers", "A", 0)}/passeport-quartefeuille.pdf')`)) === true, "une agence suspendue ne relit pas, par son export, un fichier de la file");
   ok((await appel(base1, O.B.admin, "fichiers_a_vider()")).length >= 2, "témoin : l'administration de B, elle, lit sa file");
-}
+});
 
 console.log("== Demander la fermeture, l'annuler ==");
 const depart = await copier(origine);
-{
+gardees.add(depart);
+await bloc(async () => {
   ok((await appel(depart, O.A.employe, "demander_fermeture('Agence A')")).code === "42501" && (await appel(depart, O.A.admin, "demander_fermeture('Agence')")).code === "42501", "un employé, ou un nom mal tapé : refusé");
   ok(/ne se ferme pas/.test((await appel(depart, O.C.admin, "demander_fermeture('Agence C')")).erreur), "l'organisation éditrice ne se ferme pas");
   const f = await appel(depart, O.A.admin, "demander_fermeture(' agence a ')");
@@ -194,10 +210,10 @@ const depart = await copier(origine);
   ok((await appel(depart, O.C.admin, "fermeture_etat()")).demandes[0].nom === "Agence A" && (await appel(depart, O.A.admin, "fermeture_etat()")).demandes.length === 0, "l'éditeur voit la liste des demandes, l'agence seulement la sienne");
   ok((await appel(depart, O.B.admin, "annuler_fermeture($1)", [O.A.org])).code === "42501" && (await appel(depart, O.A.admin2, "annuler_fermeture()")).demande === null && (await appel(depart, O.A.admin, "fermeture_en_cours($1)", [O.A.org])) === null, "une autre agence ne peut pas l'annuler, une administratrice de l'agence si");
   ok((await appel(depart, O.A.admin, "demander_fermeture('Agence A')")).demande !== null, "elle peut être redemandée");
-}
+});
 
 console.log("== L'export dans le navigateur est celui de la ligne de commande ==");
-{
+await bloc(async () => {
   const t = await appel(origine, O.A.admin, "export_tables()");
   const cli = copiePourLeClient(await exporterOrganisation((sql) => q(origine, sql), O.A.org));
   const attendues = Object.entries(cli.tables).filter(([n]) => n.startsWith("public.")).map(([n, l]) => [n.slice(7), l]);
@@ -230,10 +246,10 @@ console.log("== L'export dans le navigateur est celui de la ligne de commande ==
   await longue.close();
   for (const [nom, qui] of [["un employé", O.A.employe], ["une autre agence", O.B.admin], ["un visiteur", null]]) ok((await appel(origine, qui, "export_page('clients', 0, 10, $1)", [O.A.org])).code === "42501" && (await appel(origine, qui, "export_tables($1)", [O.A.org])).code === "42501", `${nom} : refusé`);
   ok((await appel(origine, O.A.admin, "export_page('assistant_journal')")).code === "42501" && (await appel(origine, O.A.admin, "export_page('sauvegarde_suivi')")).code === "42501" && (await appel(origine, O.A.admin, `export_page('clients x; drop table clients; --')`)).code === "42501", "table exclue, table de la plateforme ou texte piégé : refusés");
-}
+});
 
 console.log("== Effacer l'organisation : l'éditeur seul, après la rétractation, à blanc d'abord ==");
-{
+await bloc(async () => {
   const db = depart;
   const avant = await photo(db);
   const eff = (qui, org, nom = null, essai = true, jeton = null, sansExport = false) => appel(db, qui, "effacer_organisation($1, $2, $3, $4, $5)", [org, nom, essai, jeton, sansExport]);
@@ -384,7 +400,7 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   await dure.exec(`set session_replication_role = replica; update dossiers set client_id = '${idDe("clients", "A", 0)}' where id = '${idDe("dossiers", "B", 0)}'; set session_replication_role = origin;`);
   const pd = await photo(dure); let err = ""; try { await dure.query("select effacer_organisation_interne($1)", [O.A.org]); } catch (e) { err = e.message; }
   ok(/Effacement arrêté/.test(err) && !memes(pd, await photo(dure)).length, "une référence obligatoire venue d'une autre agence arrête tout, rien n'est effacé");
-}
+});
 
 // Avec l'abonnement (migrations 250 à 253) : lecture seule et suspension n'empêchent ni de partir, ni d'exporter, ni d'effacer une personne qui le demande.
 if ((await q(origine, "select to_regprocedure('public.verrou_abonnement()') f"))[0].f) {
@@ -417,7 +433,7 @@ if ((await q(origine, "select to_regprocedure('public.verrou_abonnement()') f"))
 }
 
 console.log("== Retour arrière ==");
-{
+await bloc(async () => {
   const db = await copier(origine);
   let garde = ""; try { await db.exec(fs.readFileSync(W + "retour-248-effacer-personne.sql", "utf8")); } catch (e) { garde = e.message; await db.exec("rollback"); }
   ok(/jouer d'abord retour-249/.test(garde) && (await q(db, "select to_regprocedure('public.filtre_organisation(text,text)') f"))[0].f, "le retour de la 248 se refuse tant que la 249 est là, et ne défait rien");
@@ -436,6 +452,6 @@ console.log("== Retour arrière ==");
   await db.exec(fs.readFileSync(W + R249, "utf8"));
   const seule = await empreinte(db);
   ok(!Object.keys(avec).some((k) => avec[k] !== seule[k]) && (await tables()) === avantSeule, "rejouée seule, après tout le reste : même schéma, mêmes tables exportées");
-}
+});
 console.log(echecs ? `\n${echecs} ÉCHEC(S)` : "\nTOUT EST BON");
 process.exit(echecs ? 1 : 0);
