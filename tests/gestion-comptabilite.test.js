@@ -288,3 +288,12 @@ test("propriété : une écriture porte l'entreprise de sa ligne, même quand le
   assert.equal(etat.entiteId, menu, "le menu n'a pas changé");
   assert.equal(etat.db.reglages.devise, "CHF");
 });
+
+test("factures : deux motifs au plus à l'écran, le reste se déplie, et un service déjà facturé ne se lit pas comme une attente", async () => {
+  const { precisions, motifsReplies } = await import("../src/gestion/js/comptabilite-textes.mjs");
+  const causes = [...Array(3).fill("sans_adresse"), "sans_prestataire", "sans_prestataire", "client_non_solde", null];
+  const e = { cle: "factures", etat: "a_faire", lignes: causes.map((cause) => ({ cause })), attente: [{ code: "prestataire_partiel", n: 1 }, { code: "client_non_solde", n: 2 }] };
+  assert.deepEqual(precisions(e), ["Bloquées : 3 sans l'adresse du prestataire, 2 sans prestataire"]);
+  assert.deepEqual(motifsReplies(e), ["1 déjà facturé, à revoir (le client n'a pas encore tout payé)", "2 attendent le paiement du client", "1 avec un prestataire payé en partie"]);
+  assert.deepEqual([motifsReplies({ ...e, etat: "fait" }), motifsReplies({ ...e, cle: "envoi" })], [[], []]);
+});

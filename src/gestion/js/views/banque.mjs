@@ -618,14 +618,15 @@ export async function vueBanque({ integre = null } = {}) {
 
   function blocValide(m, valides) {
     const salaire = voitSalaires && valides.some((r) => r.cible === "salaire");
-    // L'entreprise où la fiche se crée : celle du compte si elle a le module, sinon celle du menu, sinon la première de l'écran qui l'a.
-    const paie = [...new Set([entiteIci(), etat.entiteId, ...(integre ? integre.entites : [])])].map((id) => contexteEntreprise(id)).find((x) => x.moduleActif("salaires") && x.peut("salaires.gerer"));
+    // L'entreprise où la fiche se crée : celle du compte si elle a le module. Sinon la seule qui l'a, ou un bouton par entreprise : le menu ne décide pas.
+    const avecPaie = [...new Set([entiteIci(), ...(integre ? integre.entites : [etat.entiteId])])].map((id) => contexteEntreprise(id)).filter((x) => x.moduleActif("salaires") && x.peut("salaires.gerer"));
+    const paies = avecPaie.some((x) => x.id === entiteIci()) ? avecPaie.slice(0, 1) : avecPaie;
     return h(
       "div",
       { class: "banque-explique" },
       h("ul", null, valides.map((r) => h("li", null, h("span", { class: "banque-part-type" }, tr(TYPES_PART[r.cible])), h("span", { class: `banque-part-libelle${m.masque || r.libelle_masque ? " masque" : ""}` }, libellePartVue(m, r)), h("span", { class: "banque-part-montant" }, argent(Number(r.montant)))))),
       h("div", { class: "banque-mvt-actions" },
-        salaire && paie ? h("a", { class: "bouton secondaire", href: (integre ? integre.lien : (_, a) => a)(paie, lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise())) }, tr("Créer la fiche de salaire")) : null,
+        salaire ? paies.map((paie) => h("a", { class: "bouton secondaire", href: (integre ? integre.lien : (_, a) => a)(paie, lienSalaire(m, ecran.d.mouvements.filter((x) => x.frais_de === m.id).reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise())) }, paies.length > 1 ? tr("Créer la fiche de salaire, {entreprise}", { entreprise: paie.nom() }) : tr("Créer la fiche de salaire"))) : null,
         ecrit && !m.masque ? h("button", { type: "button", class: "lien", onclick: async () => (await confirmer([tr("Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre."), valides.some((r) => r.cible === "commission") ? tr("La commission et son reçu restent comme ils sont notés dans le dossier : corrigez-les dans À encaisser s'ils sont faux.") : ""].filter(Boolean).join(" "), tr("Rouvrir"))) && agir(() => etat.store.banqueRpc("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)
     );
   }

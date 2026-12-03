@@ -69,7 +69,7 @@ test("PDF condensé : mêmes chiffres que les relevés séparés, six pages au p
   await gestion.entreprise("Excursions démo");
   await gestion.aller("#/fiduciaire");
   await page.locator("details.fid-reglages > summary").click();
-  await page.locator("#fid-reg-releves").check();
+  await page.locator('[id^="fid-reg-releves"]').check();
   await page.locator("details.fid-reglages button[type=submit]").click();
   await page.evaluate(() => {
     const cle = "gestion-zwald-demo-v13";
@@ -185,10 +185,10 @@ test("factures : le filtre « Mois » nomme les mois, « Tout créer » passe le
   await expect(liste.locator("li a")).toHaveCount(refus);
   expect(await page.locator(".fid-facture").count()).toBeGreaterThan(avant);
   await liste.locator("li a").first().click();
-  await expect(page).toHaveURL(/#\/reservation\/[\w-]+$/);
+  await expect(page).toHaveURL(/#\/reservation\/[\w-]+(\?|$)/);
   await gestion.aller("#/fiduciaire");
   await expect(page.locator(".fid-refus li")).toHaveCount(refus);
-  const mois = await page.locator("#fid-f-mois option").allInnerTexts();
+  const mois = await page.locator('[id^="fid-f-mois"] option').allInnerTexts();
   expect(mois.slice(1).every((m) => /^\p{Lu}\p{L}+ \d{4}$/u.test(m))).toBe(true);
 });
 
@@ -198,7 +198,7 @@ async function releves(gestion, page) {
   await gestion.entreprise("Excursions démo");
   await gestion.aller("#/fiduciaire");
   await page.locator("details.fid-reglages > summary").click();
-  await page.locator("#fid-reg-releves").check();
+  await page.locator('[id^="fid-reg-releves"]').check();
   await page.locator("details.fid-reglages button[type=submit]").click();
   await gestion.aller("#/fiduciaire/releves/2026-11");
 }

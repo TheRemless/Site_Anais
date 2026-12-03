@@ -95,7 +95,8 @@ function creer(id) {
       const existante = db()[table].find((r) => r[cle] === parentId);
       return existante ? modifier(table, existante.id, valeurs) : inserer(table, { [cle]: parentId, ...valeurs, entite_id: id });
     },
-    enregistrerReglages: (valeur) => enregistrerReglages(valeur, undefined, id),
+    enregistrerReglages: (valeur, versionLue) => enregistrerReglages(valeur, versionLue, id),
+    versionReglages: () => (etat.brut.reglages_maj || {})[id],
     // Un lien vers une fiche de cette entreprise : l'outil y passe en l'ouvrant, et la coque propose de revenir à la Comptabilité.
     lien: (adresse) => (id === etat.entiteId ? adresse : `${adresse}${adresse.includes("?") ? "&" : "?"}entite=${id}`),
   };

@@ -57,7 +57,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
   const date = (iso) => (simple ? jjmmaaaa(iso) : formatDate(iso));
   const titre = t("titre", tr("Factures pour la fiduciaire"));
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "fiduciaire", lang: thai ? "th" : undefined });
-  const etatEcran = { filtres: { mois: "", envoyee: simple || (integre && integre.voir === "envoi") ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: 12, nbEmises: 30, reglagesOuverts: false, m36: null, progres: "" };
+  const etatEcran = { filtres: { mois: "", envoyee: simple || (integre && integre.voir === "envoi") ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: integre ? 6 : 12, nbEmises: integre ? 6 : 30, reglagesOuverts: false, m36: null, progres: "" };
 
   async function charger() {
     const liste = await etat.store.fiduciaireListe();
@@ -343,6 +343,8 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       const annee = aujourdhui().slice(0, 4);
       exemple.textContent = tr("Exemple de numéros, {facture} pour une facture et {avoir} pour un avoir.", { facture: formaterNumero("facture", annee, 1, val("prefixe_facture").trim()), avoir: formaterNumero("avoir", annee, 1, val("prefixe_avoir").trim()) });
     };
+    // La version montrée : un réglage changé ailleurs entre-temps se refuse au lieu d'être écrasé.
+    const versionLue = cx.versionReglages();
     const enregistrer = async (e) => {
       e.preventDefault();
       const lu = (k) => ((champs[k] && champs[k].value) || "").trim();
@@ -356,7 +358,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       if (f.actif && !nouveau.actif && !(await confirmer(tr("Arrêter les factures pour la fiduciaire dans {entreprise} ? Plus aucune facture ne sera proposée ; celles déjà émises restent et se corrigent par un avoir.", { entreprise }), tr("Arrêter"), true))) return;
       if ((pf !== f.prefixe_facture || pa !== f.prefixe_avoir) && etatEcran.liste.length && !(await confirmer(tr("Changer de préfixe démarre une nouvelle série de numéros, à partir de 1. Les factures déjà émises gardent leur numéro. Continuer ?"), tr("Changer")))) return;
       try {
-        await enregistrerReglages({ ...structuredClone(r), fiduciaire: nouveau });
+        await enregistrerReglages({ ...structuredClone(r), fiduciaire: nouveau }, versionLue);
         toast(tr("Réglages de la fiduciaire enregistrés."));
         etatEcran.reglagesOuverts = true;
         await agir(async () => null, null);

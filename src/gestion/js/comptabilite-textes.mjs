@@ -71,7 +71,9 @@ const CAUSES = {
 };
 // Un motif que cet écran ne connaît pas (le calcul de la fiduciaire peut en ajouter) se dit avec les mots de l'écran Fiduciaire.
 const autreMotif = (code, n) => (MANQUE[code] ? tr("{n} : {motif}", { n, motif: tr(MANQUE[code]) }) : tr("{n} au calcul à revoir", { n }));
-const texteCause = (code, n) => (CAUSES[code] ? tr(CAUSES[code], { n }) : autreMotif(code, n));
+// Une cause hors de cette liste est toujours un service déjà facturé que le calcul ne confirme plus : le dire, sinon elle se lit comme une attente.
+const minuscule = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+const texteCause = (code, n) => (CAUSES[code] ? tr(CAUSES[code], { n }) : MANQUE[code] ? tr("{n} déjà facturé, à revoir ({motif})", { n, motif: minuscule(tr(MANQUE[code])) }) : autreMotif(code, n));
 // Ce que les factures du mois attendent encore avant de pouvoir exister.
 const ATTENTES = {
   commission_non_recue: [N_("{n} attend la commission"), N_("{n} attendent la commission")],
@@ -79,6 +81,7 @@ const ATTENTES = {
   prix_vente: N_("{n} sans prix"),
   client_non_solde: [N_("{n} attend le paiement du client"), N_("{n} attendent le paiement du client")],
   prestataire_non_paye: [N_("{n} attend le paiement du prestataire"), N_("{n} attendent le paiement du prestataire")],
+  prestataire_partiel: [N_("{n} avec un prestataire payé en partie"), N_("{n} avec un prestataire payé en partie")],
   marge_nulle: N_("{n} sans marge"),
 };
 
@@ -88,6 +91,15 @@ const texteAttente = (code, n) => {
   return Array.isArray(t) ? pluriel(n, ...t) : tr(t, { n });
 };
 
+// Une facture à créer peut avoir beaucoup de raisons d'attendre. À l'écran : les deux qui bloquent le plus de factures. Le reste se déplie.
+const MOTIFS_VUS = 2;
+const causesBloquantes = (e) => {
+  const n = new Map();
+  for (const l of e.lignes) if (l.cause) n.set(l.cause, (n.get(l.cause) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).map(([c, x]) => texteCause(c, x));
+};
+export const motifsReplies = (e) => (e.cle !== "factures" || e.etat !== "a_faire" ? [] : [...causesBloquantes(e).slice(MOTIFS_VUS), ...[...e.attente].sort((a, b) => b.n - a.n).map((a) => texteAttente(a.code, a.n))]);
+
 // Le détail d'une étape, en une ou deux courtes phrases : de quoi savoir par où commencer sans ouvrir l'écran. `sommes` : le texte d'une liste de montants.
 export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
   const t = [];
@@ -95,10 +107,8 @@ export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
   if (e.cle === "services") t.push(Object.keys(MANQUES).map((k) => [k, e.lignes.filter((l) => l.manques.includes(k)).length]).filter(([, n]) => n).map(([k, n]) => tr(MANQUES[k], { n })).join(", "));
   if (e.cle === "expliquer" && e.proposes) t.push(pluriel(e.proposes, N_("{n} proposé, à relire"), N_("{n} proposés, à relire")));
   if (e.cle === "factures") {
-    const causes = new Map();
-    for (const l of e.lignes) if (l.cause) causes.set(l.cause, (causes.get(l.cause) || 0) + 1);
-    if (causes.size) t.push(tr("Bloquées : {causes}", { causes: [...causes].map(([c, n]) => texteCause(c, n)).join(", ") }));
-    if (e.attente.length) t.push(tr("Pas encore possibles : {causes}", { causes: e.attente.map((a) => texteAttente(a.code, a.n)).join(", ") }));
+    const bloquees = causesBloquantes(e).slice(0, MOTIFS_VUS);
+    if (bloquees.length) t.push(tr("Bloquées : {causes}", { causes: bloquees.join(", ") }));
   }
   if (e.cle === "releves") t.push(...["modifies", "envoyer", "preparer"].filter((k) => e[k]).slice(1).map((k) => pluriel(e[k], ...RELEVES[k])));
   if (e.sansMontant) t.push(tr("{n} sans commission prévue", { n: e.sansMontant }));

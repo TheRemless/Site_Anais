@@ -6,7 +6,7 @@ import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
 import { chargerMois, cloture, recoupements } from "../comptabilite-donnees.mjs";
 import { utiles } from "../comptabilite-calc.mjs";
-import { NOMS_ETAPES, texteEtape, precisions, deMois, TEXTES_POSTES, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
+import { NOMS_ETAPES, texteEtape, precisions, motifsReplies, deMois, TEXTES_POSTES, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
 import { nomMoyenDe } from "./comptabilite-noms.mjs";
 import { vide } from "./commun.mjs";
 
@@ -55,7 +55,13 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
     // Des services à compléter sont à plusieurs endroits : la liste s'ouvre ici, chaque ligne mène à son dossier.
     if (x.cle === "services" && x.etat === "a_faire")
       return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)), listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation), h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", "))))));
-    return h("li", { class: `compta-etape ${x.etat}` }, h("a", { class: "compta-ligne", href: destination(e, x) }, contenu, icone("chevron-droite", 18)));
+    const replies = motifsReplies(x);
+    return h(
+      "li",
+      { class: `compta-etape ${x.etat}` },
+      h("a", { class: "compta-ligne", href: destination(e, x) }, contenu, icone("chevron-droite", 18)),
+      replies.length ? h("details", { class: "compta-motifs" }, h("summary", null, tr("Ce qui n'est pas encore à facturer"), icone("chevron", 16)), h("ul", null, replies.map((t) => h("li", null, t)))) : null
+    );
   };
   const blocEntreprise = (e) => {
     const etapes = utiles(e.etapes);
