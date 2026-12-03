@@ -154,6 +154,9 @@ export function horsEtatFinal(raison, nombre) {
 }
 
 const lance = path.basename(process.argv[1] || "");
+// La lecture d'origine, pour ce que le chargeur lit lui-même : passées par la lecture surveillée, toutes les migrations paraîtraient lues par le contrôle, et un contrôle
+// qui en saute une sortait vert (RG-01, 03.12.2026).
+const lireSansNoter = fs.readFileSync;
 if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !process.env.GESTION_MAX) {
   const lues = new Map();
   const lire = fs.readFileSync;
@@ -194,7 +197,7 @@ if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !proces
     const W = process.env.GESTION_SQL || "./";
     const nettoyer = (t) => t.replace("create extension if not exists pgcrypto;", "").trim();
     const textes = new Map();
-    for (const n of fs.existsSync(W) ? fs.readdirSync(W) : []) if (/^(migration|retour)-\d+-.*\.sql$/.test(n)) textes.set(nettoyer(fs.readFileSync(W + n, "utf8")), n);
+    for (const n of fs.existsSync(W) ? fs.readdirSync(W) : []) if (/^(migration|retour)-\d+-.*\.sql$/.test(n)) textes.set(nettoyer(lireSansNoter(W + n, "utf8")), n);
     // Les fichiers joués par une instruction : un fichier entier, ou plusieurs mis bout à bout.
     const fichiersDe = (sql) => {
       const t = nettoyer(String(sql));

@@ -150,6 +150,7 @@ export const EN_EFFACEMENT = {
   "Restent {n} pièces déjà émises pour la fiduciaire, rien ne les efface : {liste}.": "{n} documents already issued for the accountant stay and nothing erases them: {liste}.",
   "Le dossier ou le service a été supprimé, {montant} étaient déjà facturés. Si cette part a bien été reçue, rien à faire. Sinon, annulez la facture par un avoir.": "The client file or the service was deleted, {montant} had already been invoiced. If this share was received, there is nothing to do. Otherwise, cancel the invoice with a credit note.",
   "supprimée le {date}": "deleted on {date}",
+  "{n} devis": "{n} quotes",
   "fiche déjà supprimée, des traces restent": "record already deleted, traces remain",
   "Fichiers à son nom, dans un dossier supprimé": "Files in their name, in a deleted client file",
   "On ne sait plus à qui était le dossier. Cochez les fichiers qui sont à elle.": "Whose client file it was is no longer known. Tick the files that are theirs.",
