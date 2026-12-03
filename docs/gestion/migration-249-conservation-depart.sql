@@ -14,8 +14,8 @@
 --   * effacer_organisation : l'éditeur seul, à blanc d'abord, après la rétractation et après un export téléchargé par l'agence (ou sa renonciation, notée par
 --     l'éditeur). Jamais l'organisation éditrice ni la dernière. Ce qu'elle efface : la base, les comptes et les fichiers du projet. PAS les sauvegardes déjà
 --     faites, qui gardent l'agence jusqu'à leur propre suppression : l'écran le dit, et rien ici ne promet autre chose ;
---   * journaux_archives reste (migration 215 : ses lignes survivent exprès à une organisation supprimée). Elles portent des coûts d'IA de la Banque, des choix
---     d'option et le nom de leur auteur. L'aperçu les annonce. Les effacer aussi serait un changement de décision, à prendre à part.
+--   * journaux_archives reste (migration 215 : ses lignes survivent exprès à une organisation supprimée), sans son auteur : les coûts d'IA et les choix d'option se lisent
+--     encore, plus le nom ni l'identifiant de qui les a faits (décision du propriétaire, 03.12.2026). L'aperçu les compte.
 
 begin;
 
@@ -393,9 +393,6 @@ declare
   comptes uuid[];
   coffres uuid[];
   orphelines jsonb;
-  -- En attente d'une décision du propriétaire. Éteint : les archives du journal (options choisies, coûts de l'IA) restent telles quelles, avec le nom de leur auteur. Allumé :
-  -- leurs lignes restent, sans auteur.
-  anonymiser_archives constant boolean := false;
   -- Les tables mères en dernier : les filtres des autres les lisent.
   meres constant text[] := array['agent_conversations', 'notifications', 'partenaires_acces', 'prestations', 'reservations', 'dossiers', 'whatsapp_conversations', 'whatsapp_comptes', 'profils', 'entites', 'organisations'];
 begin
@@ -425,9 +422,8 @@ begin
     get diagnostics n = row_count;
     if n > 0 and r.t <> 'abonnements_encaissements' then efface := efface || jsonb_build_object(r.t, n); end if;
   end loop;
-  if anonymiser_archives then
-    update journaux_archives a set archive_par = null, ligne = coalesce((select jsonb_object_agg(k, case when k in ('par', 'par_nom', 'user_id', 'user_email', 'email') then 'null'::jsonb else v end) from jsonb_each(a.ligne) x(k, v)), '{}'::jsonb) where a.organisation_id = p_org;
-  end if;
+  -- Les archives du journal gardent leurs montants et leurs dates, plus leur auteur.
+  update journaux_archives a set archive_par = null, ligne = coalesce((select jsonb_object_agg(k, case when k in ('par', 'par_nom', 'user_id', 'user_email', 'email') then 'null'::jsonb else v end) from jsonb_each(a.ligne) x(k, v)), '{}'::jsonb) where a.organisation_id = p_org;
   execute 'set local session_replication_role = origin';
   if current_setting('session_replication_role') <> 'origin' then raise exception 'Effacement arrêté : les déclencheurs n''ont pas été remis' using errcode = '55000'; end if;
 

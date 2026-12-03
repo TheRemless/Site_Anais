@@ -270,20 +270,16 @@ console.log("== Effacer l'organisation : l'éditeur seul, après la rétractatio
   const malgre = await appel(travail, O.C.admin, "effacer_organisation($1, $2, $3, $4, $5)", [O.A.org, "agence a", false, perime.jeton, true]);
   ok(malgre.recu && (await q(travail, "select perimetre->>'export' e from effacements where id = $1", [malgre.recu]))[0].e === "renonce", "avec la renonciation écrite, l'éditeur peut, et le registre le dit");
   await travail.close();
-  // Le choix préparé pour les archives du journal, éteint dans la migration : les lignes restent, sans auteur.
-  const anonyme = await copier(db);
-  const corps = (await q(anonyme, "select pg_get_functiondef('effacer_organisation_interne(uuid)'::regprocedure) d"))[0].d;
-  ok(/anonymiser_archives constant boolean := false/.test(corps), "l'option « archives sans auteur » est éteinte");
-  await anonyme.exec(corps.replace("anonymiser_archives constant boolean := false", "anonymiser_archives constant boolean := true"));
-  const avantA = await q(anonyme, "select id, journal, organisation_id from journaux_archives order by id");
-  await anonyme.query("select effacer_organisation_interne($1)", [O.A.org]);
-  const deA2 = await q(anonyme, "select archive_par, ligne from journaux_archives where organisation_id = $1", [O.A.org]);
-  ok(deA2.length === archives.A && deA2.every((x) => x.archive_par === null && [x.ligne.par, x.ligne.par_nom, x.ligne.user_id].every((v) => v === null || v === undefined)) && JSON.stringify(await q(anonyme, "select id, journal, organisation_id from journaux_archives order by id")) === JSON.stringify(avantA), "allumée, elle garde chaque ligne et en retire l'auteur ; les autres agences ne bougent pas");
-  await anonyme.close();
+  const lireArchives = (org) => q(db, "select id, journal, archive_le, archive_par, ligne from journaux_archives where organisation_id = $1 order by id", [org]);
+  const AUTEUR = ["par", "par_nom", "user_id"], archA = await lireArchives(O.A.org), archB = JSON.stringify(await lireArchives(O.B.org));
+  const sansAuteur = (l) => l.map(({ archive_par, ligne, ...x }) => ({ ...x, ligne: Object.fromEntries(Object.entries(ligne).filter(([k]) => !AUTEUR.includes(k))) }));
+  ok(archA.some((x) => AUTEUR.some((k) => x.ligne[k])), "témoin : avant l'effacement, les archives de l'agence nomment leur auteur");
   const fait = await eff(O.C.admin, O.A.org, "agence a", false, pret.jeton);
   ok((await Promise.all(PIECES.map((t) => combien(t, O.A.org)))).every((n) => n === 0) && (await Promise.all(PIECES.map((t) => combien(t, O.B.org)))).every((n) => n > 0), "ces tables sont vides pour l'agence partie, compteurs compris, et intactes pour une autre");
   ok(JSON.stringify(await q(db, "select cle, n from references_orphelines() order by 1")) === orphelines, "aucune ligne orpheline de plus dans la base");
-  ok(fait.archives_gardees === archives.A && (await combien("journaux_archives", O.A.org)) === archives.A && archives.A > 0 && (await combien("journaux_archives", O.B.org)) === archives.B, `journaux_archives reste tel quel (migration 215) et ne se remplit pas pendant l'effacement (${archives.A} ligne(s) annoncée(s))`);
+  const archApres = await lireArchives(O.A.org);
+  ok(fait.archives_gardees === archives.A && archives.A > 0 && JSON.stringify(sansAuteur(archApres)) === JSON.stringify(sansAuteur(archA)) && archApres.every((x) => x.archive_par === null && AUTEUR.every((k) => x.ligne[k] === null || x.ligne[k] === undefined)), `journaux_archives garde ses ${archives.A} ligne(s), montants et dates compris, sans leur auteur, et ne se remplit pas pendant l'effacement`);
+  ok(JSON.stringify(await lireArchives(O.B.org)) === archB, "les archives d'une autre agence gardent le leur");
   ok(fait.recu && JSON.stringify(fait.efface) === JSON.stringify(pret.efface), `effacée, exactement comme annoncé${fait.recu ? "" : ` : ${JSON.stringify(fait)}`}`);
   ok((await q(db, "select secret from vault.secrets")).map((x) => x.secret).join() === "cle-b", "la clé de l'agence quitte le coffre, celle de l'autre y reste");
   const apres = await photo(db);
