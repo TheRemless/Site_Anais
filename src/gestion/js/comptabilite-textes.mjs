@@ -1,5 +1,6 @@
 // Les mots de la clôture d'un mois : ce que dit chaque étape, et ce qui bloque une facture.
 import { tr, N_, pluriel, langueActive } from "./i18n.mjs";
+import { MANQUE } from "./fiduciaire-textes.mjs";
 
 // Le nom court d'une étape (ligne de la feuille de clôture).
 export const NOMS_ETAPES = {
@@ -68,7 +69,9 @@ const CAUSES = {
   service_supprime: N_("{n} dont le service est supprimé"),
   avoir: N_("{n} à corriger par un avoir"),
 };
-const texteCause = (code, n) => tr(CAUSES[code] || N_("{n} au calcul à revoir"), { n });
+// Un motif que cet écran ne connaît pas (le calcul de la fiduciaire peut en ajouter) se dit avec les mots de l'écran Fiduciaire.
+const autreMotif = (code, n) => (MANQUE[code] ? tr("{n} : {motif}", { n, motif: tr(MANQUE[code]) }) : tr("{n} au calcul à revoir", { n }));
+const texteCause = (code, n) => (CAUSES[code] ? tr(CAUSES[code], { n }) : autreMotif(code, n));
 // Ce que les factures du mois attendent encore avant de pouvoir exister.
 const ATTENTES = {
   commission_non_recue: [N_("{n} attend la commission"), N_("{n} attendent la commission")],
@@ -80,7 +83,8 @@ const ATTENTES = {
 };
 
 const texteAttente = (code, n) => {
-  const t = ATTENTES[code] || N_("{n} au calcul à revoir");
+  const t = ATTENTES[code];
+  if (!t) return autreMotif(code, n);
   return Array.isArray(t) ? pluriel(n, ...t) : tr(t, { n });
 };
 

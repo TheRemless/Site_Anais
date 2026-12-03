@@ -1,6 +1,7 @@
 // Traductions anglaises de l'écran Comptabilité, à part pour ne pas toucher i18n-en.mjs que d'autres travaux modifient. Ajoutées à EN sans remplacer une clé
 // déjà là.
 export const EN_COMPTABILITE = {
+  "{n} : {motif}": "{n}: {motif}",
   "{etape} : {etat}": "{etape}: {etat}",
   "Aucun service, aucun paiement et aucun relevé ne concernent ce mois.": "No service, payment or statement belongs to this month.",
   "Aucun écart": "No difference",
