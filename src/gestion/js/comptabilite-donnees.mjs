@@ -20,7 +20,7 @@ export async function comptesDeLOrganisation() {
 // la base peut répondre (banqueDevisesCachees, quand elle existe). null : on ne sait pas, donc rien n'est vérifiable.
 async function devisesCachees(org) {
   if (estSuperAdmin()) return new Set();
-  const lues = typeof etat.store.banqueDevisesCachees === "function" ? await etat.store.banqueDevisesCachees(org).catch(() => null) : null;
+  const lues = typeof etat.store.banqueDevisesCachees === "function" ? await etat.store.banqueDevisesCachees(org) : null;
   return lues && new Set(lues.map((x) => String(x).toUpperCase()));
 }
 
@@ -39,11 +39,11 @@ export async function chargerMois({ acces, mois, ajd, tous = acces, banque = tou
   const s = etat.store;
   const avec = (onglet) => acces.filter((a) => a.onglets.includes(onglet));
   const parEntreprise = (liste, f) => Promise.all(liste.map(async (a) => [a.id, await essayer(() => f(a.id))])).then((l) => new Map(l));
-  const [comptes, parts, cachees, preparer, factures, releves, salaires, sortis] = await Promise.all([
+  const [comptes, parts, droits, preparer, factures, releves, salaires, sortis] = await Promise.all([
     banque ? essayer(async () => Promise.all(((await comptesDeLOrganisation()) || []).map(async (compte) => ({ compte, ...(await essayer(() => s.banqueMois(compte.id, mois, []))) })))) : { valeur: [] },
     // Ce que la banque prouve pour chaque fiche, tous relevés confondus : un virement passe d'un mois à l'autre.
     banque ? essayer(() => s.banquePartsFiches(organisationActiveId())) : { valeur: [] },
-    banque ? devisesCachees(organisationActiveId()) : new Set(),
+    banque ? essayer(() => devisesCachees(organisationActiveId())) : { valeur: new Set() },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireAPreparer()) : { valeur: [] },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireListe()) : { valeur: [] },
     parEntreprise(avec("releves"), async (id) => {
@@ -56,7 +56,7 @@ export async function chargerMois({ acces, mois, ajd, tous = acces, banque = tou
     }),
     parEntreprise(avec("du"), (id) => (typeof s.banqueNetsSortis === "function" ? s.banqueNetsSortis(id) : [])),
   ]);
-  return { mois, ajd, acces, tous, banque, comptes, parts, cachees, preparer, factures, releves, salaires, sortis };
+  return { mois, ajd, acces, tous, banque, comptes, parts: parts.erreur ? parts : { ...parts, erreur: droits.erreur || null }, cachees: droits.valeur, preparer, factures, releves, salaires, sortis };
 }
 
 // `[]` à banqueMois : les parts des autres relevés ne servent qu'à valider une proposition, le mois ne les lit pas.
@@ -174,7 +174,7 @@ export async function chargerQuestions(d) {
   const voisins = [moisVoisin(d.mois, -1), moisVoisin(d.mois, 1), moisVoisin(d.mois, 2)];
   const jour = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
   try {
-    if (d.comptes.erreur) throw new Error(d.comptes.erreur);
+    if (d.comptes.erreur || d.parts.erreur) throw new Error(d.comptes.erreur || d.parts.erreur);
     const [comptes, parts, contreparties, disparues, reponses, paiements] = await Promise.all([
       Promise.all(tous.map(async ({ compte, valeur }) => {
         if (!valeur) return { ...compte, imports: [], mouvements: [], parts: [], rapproche: false, illisible: true };

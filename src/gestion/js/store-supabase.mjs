@@ -1676,10 +1676,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async comptaRepondre(p) {
       return verifieAvecCode(await sb.rpc("compta_repondre", { p_reponse: p }));
     },
-    // Refusé ou pas encore installé : null, on ne sait pas, donc rien n'est « introuvable » (comptabilite-donnees.mjs).
+    // Refusé ou pas encore installé : null, on ne sait pas, donc rien n'est « introuvable ». Une lecture ratée est une erreur, pas un manque de droits.
     async banqueDevisesCachees(organisationId) {
       const { data, error } = await sb.rpc("banque_devises_cachees", { p_organisation: organisationId });
-      return error ? null : data || [];
+      if (fonctionInexistante(error) || (error && error.code === "42501")) return null;
+      return verifie({ data, error }) || [];
     },
     // Redemander : la réponse gardée s'efface, la question revient. Une ligne que le rôle ne peut pas effacer ne disparaît pas en silence.
     async comptaRedemander(entiteId, cle) {
@@ -1688,7 +1689,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async banquePartsDisparues(organisationId) {
       const { data, error } = await sb.rpc("banque_parts_disparues", { p_organisation: organisationId });
-      if (error && ["PGRST202", "42883"].includes(error.code)) return [];
+      if (fonctionInexistante(error)) return [];
       return (verifie({ data, error }) || []).map((x) => (typeof x === "string" ? x : x.banque_parts_disparues));
     },
     // Ce que la Banque a appris d'un compte ou d'un nom (migration 203) : à qui il est.

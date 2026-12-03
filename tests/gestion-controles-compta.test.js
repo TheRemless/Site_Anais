@@ -470,6 +470,24 @@ test("redécouper un mouvement : tout ou rien, et rien si quelqu'un a bougé ent
   await assert.rejects(executer(c, s, { ajd: AJD }), /vient de changer/, "un second clic n'écrit rien");
   await assert.rejects(executer(c, c.solutions.find((x) => x.code === "pas_recu"), { ajd: AJD }), /vient de changer/);
   assert.equal(net().commission_recue, 600);
+  // Interbloquée avec un geste de la Banque : une réponse qui touche un mouvement ne se rejoue pas, les questions se relisent ; « espèces » se rejoue une fois.
+  const interbloque = () => Object.assign(new Error("deadlock detected"), { code: "40P01" });
+  appels = 0;
+  etat.store.comptaRepondre = async () => { appels++; throw interbloque(); };
+  await assert.rejects(executer(c, s, { ajd: AJD }), (e) => e.perime === true && /rien n'a été enregistré/.test(e.message));
+  assert.equal(appels, 1);
+  appels = 0;
+  await assert.rejects(executer(c, { code: "moyen_especes" }, { ajd: AJD }), (e) => !e.perime && /recommencez/.test(e.message));
+  assert.equal(appels, 2);
+  appels = 0;
+  etat.store.comptaRepondre = async () => { if (!appels++) throw interbloque(); return { nets: [] }; };
+  await executer(c, { code: "moyen_especes" }, { ajd: AJD });
+  assert.equal(appels, 2);
+  // Le service ne se relit pas : le paiement ne s'annule pas sur ce que l'écran avait.
+  const nets = etat.store.netsReservations;
+  etat.store.netsReservations = async () => [];
+  await assert.rejects(executer({ ...c, cible: "net" }, { code: "pas_paye" }, { ajd: AJD }), /pas pu être relu/);
+  etat.store.netsReservations = nets;
   // Réseau coupé : la personne sait que la réponse est passée en entier ou pas du tout.
   etat.store.comptaRepondre = () => Promise.reject(new TypeError("Failed to fetch"));
   await assert.rejects(executer(c, s, { ajd: AJD }), /en entier, ou pas du tout/);

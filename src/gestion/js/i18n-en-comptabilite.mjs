@@ -1,6 +1,7 @@
 // Traductions anglaises de l'écran Comptabilité, à part pour ne pas toucher i18n-en.mjs que d'autres travaux modifient. Ajoutées à EN sans remplacer une clé
 // déjà là.
 export const EN_COMPTABILITE = {
+  "Ce service n'a pas pu être relu : rien n'a été enregistré. Réessayez.": "This service could not be re-read: nothing was saved. Try again.",
   "La question est de nouveau posée.": "The question is asked again.",
   "Cette réponse a changé depuis. Les questions se relisent.": "This answer has changed since. The questions are being reloaded.",
   "{n} montant de la fin du mois se vérifiera plus tard.": "{n} amount from the end of the month will be checked later.",

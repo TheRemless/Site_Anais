@@ -507,6 +507,10 @@ test("« Tout est fait » jamais au-dessus d'un montant introuvable ; non vérif
   assert.deepEqual([...(await lire())], ["THB"]);
   etat.store.banqueDevisesCachees = async () => null;
   assert.equal(await lire(), null);
+  etat.store.banqueDevisesCachees = async () => { throw new Error("Failed to fetch"); };
+  const coupee = await D.chargerMois({ acces: acces.filter((a) => a.id === excursions), mois: MOIS, ajd: AJD, banque: true });
+  assert.equal(coupee.parts.erreur, "Failed to fetch", "une lecture ratée se dit, ce n'est pas un manque de droits");
+  assert.equal((await D.chargerQuestions(coupee)).erreur, "Failed to fetch");
   etat.store.banqueDevisesCachees = vraie;
   etat.moi.super_admin = admin;
 });

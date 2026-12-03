@@ -45,7 +45,7 @@ export function noterMoyen(lignes, apres) {
     vise: choix, bouton: tr("Enregistrer"), fait: tr("Moyen de paiement noté."), apres,
     faire: async (moyen) => {
       // Relues juste avant : un versement noté par quelqu'un d'autre depuis l'affichage ne s'écrase pas.
-      await relireNets(lignes.map((x) => x.reservation.id));
+      if (!(await relireNets(lignes.map((x) => x.reservation.id)))) throw new Error(tr("Ce service n'a pas pu être relu : rien n'a été enregistré. Réessayez."));
       for (const x of lignes) {
         // La ligne telle qu'elle est maintenant : ce qui a reçu un moyen depuis l'affichage le garde.
         const n = cx.netReservation(x.reservation) || x.net;

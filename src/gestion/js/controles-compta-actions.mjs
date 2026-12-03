@@ -7,6 +7,7 @@ import { contexteEntreprise } from "./contexte-entreprise.mjs";
 import { conflitPassager, reponsePerdue } from "./paiements-partenaire-calc.mjs";
 import { valeursSolution, empreinteAttendue, empreinteAvecEcart, ATTENTE } from "./controles-compta-calc.mjs";
 import { refusLisible } from "./banque-fiches.mjs";
+import { avecReprise, RELEVE_OCCUPE } from "./banque-reprise.mjs";
 import { tr } from "./i18n.mjs";
 
 const change = () => Object.assign(new Error(tr("Cette fiche ou ce virement vient de changer : rien n'a été enregistré. Les questions se relisent.")), { perime: true });
@@ -22,12 +23,15 @@ export async function executer(constat, solution, { saisie = {}, ajd, garde = tr
   const dossiers = constat.cible === "paiement" ? [...new Set(constat.fiches.map((f) => f.dossier_id))] : [];
   try {
     await appliquerLignes(async () => {
-      const r = await etat.store.comptaRepondre(envoi);
+      // Interbloquée avec un autre geste : une réponse qui ne touche que des fiches se rejoue une fois (la base compare encore tout ce qui a été vu). Celle
+      // qui touche un mouvement ne se rejoue jamais : les questions se relisent.
+      const r = await avecReprise(() => etat.store.comptaRepondre(envoi), { rejouer: !envoi.mouvements.length });
       return { resultat: r, lignes: { reservations_nets: (r && r.nets) || [] } };
     });
   } catch (err) {
     const message = err.message || String(err);
     if (message.includes("compta_change")) throw change();
+    if (err.relu) throw Object.assign(new Error(tr(RELEVE_OCCUPE)), { perime: true });
     if (conflitPassager(err)) throw new Error(tr("Un autre enregistrement touchait cette fiche au même moment. Rien n'a été enregistré : recommencez."));
     // La réponse s'est perdue en route : elle est passée en entier ou pas du tout. Les questions relues le diront.
     if (reponsePerdue(err)) throw Object.assign(new Error(tr("La connexion a coupé : la réponse est passée en entier, ou pas du tout. Les questions se relisent.")), { perime: true });
@@ -76,7 +80,7 @@ export function preparer(constat, solution, { saisie = {}, ajd, garde = true }) 
 // Le paiement d'un partenaire s'annule tel qu'il a été vu : montant, versements et moyen. 600 annulés puis ressaisis en espèces ne partent pas (RC-A15).
 async function annuler(constat) {
   const f = constat.fiches[0];
-  await relireNets([f.reservation_id]);
+  if (!(await relireNets([f.reservation_id]))) throw new Error(tr("Ce service n'a pas pu être relu : rien n'a été enregistré. Réessayez."));
   const n = contexteEntreprise(constat.entite_id).db.reservations_nets.find((x) => x.id === f.fiche_id);
   if (!n || Number(n.net_paye) !== Number(f.vu.net_paye) || (n.paye_moyen || "") !== (f.vu.paye_moyen || "") || (n.paye_le || null) !== (f.vu.paye_le || null)) throw change();
   try {
