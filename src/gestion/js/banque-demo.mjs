@@ -151,7 +151,7 @@ function casDemo(data, { periode, uid, maintenant }) {
   // Une facture de commission pour le premier service : le justificatif que Gestion relie seul.
   data.fiduciaire_factures = data.fiduciaire_factures || [];
   if (!data.fiduciaire_factures.some((f) => f.reservation_id === r1.r.id)) {
-    data.fiduciaire_factures.push({ id: uid(), created_at: maintenant, entite_id: r1.r.entite_id, entite_slug: "", reservation_id: r1.r.id, type: "facture", annee: Number(periode.slice(0, 4)), seq: 901, numero: `COM-${periode.slice(0, 4)}-901`, date_facture: jour, montant: 200, devise: "", libelle: r1.libelle, cas: "sur_place", destinataire: {}, emetteur: {} });
+    data.fiduciaire_factures.push({ id: uid(), created_at: maintenant, entite_id: r1.r.entite_id, entite_slug: "", reservation_id: r1.r.id, type: "facture", annee: Number(periode.slice(0, 4)), seq: 901, numero: `COM-${periode.slice(0, 4)}-901`, date_facture: jour, montant: 200, devise: "", libelle: r1.libelle, cas: "sur_place", destinataire: { nom: nom(p1[0]), adresse: "" }, destinataire_id: p1[0], emetteur: {} });
   }
   const majuscules = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 30) || "PARTENAIRE";
   return { noms: [majuscules(nom(p1[0])), majuscules(nom(p2[0]))], r1, r2, r3 };

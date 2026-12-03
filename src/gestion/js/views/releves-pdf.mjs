@@ -5,6 +5,7 @@ import { construirePdf, A4_PT } from "../pdf-simple.mjs";
 import { dateEn } from "../fiduciaire-calc.mjs";
 import { calculerLigne, totaux, totauxSynthese, comparer } from "../releves-calc.mjs";
 import { PDF, moisEn, montantEn, notesLigne, paiementsEn, changementsEn } from "../releves-textes.mjs";
+import { enchainer, groupesDe } from "../releves-pages.mjs";
 import { tr } from "../i18n.mjs";
 
 export const LARGEUR = 1123; // A4 paysage à 96 dpi
@@ -103,9 +104,9 @@ export function blocsReleve({ version, precedente = null }) {
       { class: "rel-tete" },
       emetteurBloc(c.emetteur),
       h("div", { class: "rel-titre" }, h("h1", null, PDF.titre), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.version(version.version)), h("p", { class: "rel-mention" }, PDF.mention)),
-      h("div", { class: "rel-partenaire" }, h("span", null, PDF.partenaire), h("strong", null, c.partenaire.nom), c.partenaire.adresse ? h("div", null, c.partenaire.adresse) : null)
+      h("div", { class: "rel-partenaire" }, h("span", null, PDF.partenaire), h("strong", null, c.partenaire.nom || PDF.nomManque), c.partenaire.adresse ? h("div", null, c.partenaire.adresse) : null)
     );
-  const suite = () => h("header", { class: "rel-suite" }, h("strong", null, c.partenaire.nom), h("span", null, PDF.suite(periode, version.version)));
+  const suite = () => h("header", { class: "rel-suite" }, h("strong", null, c.partenaire.nom || PDF.nomManque), h("span", null, PDF.suite(periode, version.version)));
   const blocs = [];
   if (precedente) blocs.push({ noeud: h("p", { class: "rel-revision" }, PDF.revision(precedente.version, dateEn(precedente.envoye_le))) });
   if (!lignes.length) blocs.push({ noeud: h("p", { class: "rel-vide" }, PDF.vide) });
@@ -127,7 +128,9 @@ export function blocsReleve({ version, precedente = null }) {
 }
 
 // releves : [{ version, precedente }] ; sansPartenaire : les services du mois qui ne sont sur aucun relevé.
-export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire = [] }) {
+// partiel : { choisis, total, sansNonInclus } quand la synthèse ne couvre qu'une partie des partenaires du mois. Elle le dit en tête et sur la
+// ligne du total, pour qu'une fiduciaire ne la prenne pas pour le mois entier.
+export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire = [], partiel = null }) {
   const periode = moisEn(mois);
   const rangees = releves.map(({ version }) => {
     const t = totaux(version.contenu.lignes.map(calculerLigne));
@@ -139,11 +142,12 @@ export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire 
     h("header", { class: "rel-tete" }, emetteurBloc(emetteur), h("div", { class: "rel-titre" }, h("h1", null, PDF.titreSynthese), h("p", { class: "rel-periode" }, periode), h("p", null, PDF.nombre(releves.length)), h("p", { class: "rel-mention" }, PDF.mentionSynthese)));
   const suite = () => h("header", { class: "rel-suite" }, h("strong", null, emetteur.nom), h("span", null, PDF.suiteSynthese(periode)));
   const blocs = [
+    ...(partiel ? [{ noeud: h("p", { class: "rel-revision" }, [PDF.partiel(partiel.choisis, partiel.total), partiel.sansNonInclus ? PDF.sansNonInclus(partiel.sansNonInclus) : null].filter(Boolean).join(" ")) }] : []),
     {
       table: true,
       classe: "rel-table rel-synthese",
       entetes: () => PDF.synthese.map(([c, t]) => h("th", { class: c }, c === "pc-num" ? [t, h("small", null, devise)] : t)),
-      rangees: [...rangees.map(({ version, t }) => rangee(version.contenu.partenaire.nom, t, `v${version.version}`)), ...(sans ? [rangee(PDF.rangeeSansPartenaire, sans, PDF.aucunReleve, "rel-grise")] : []), rangee(PDF.total, total, "", "rel-total")],
+      rangees: [...rangees.map(({ version, t }) => rangee(version.contenu.partenaire.nom || PDF.nomManque, t, `v${version.version}`)), ...(sans ? [rangee(PDF.rangeeSansPartenaire, sans, PDF.aucunReleve, "rel-grise")] : []), rangee(partiel ? PDF.totalPartiel : PDF.total, total, "", "rel-total")],
     },
   ];
   // En tableau : une longue liste passe d'une page à l'autre au lieu d'être coupée.
@@ -154,15 +158,120 @@ export function blocsSynthese({ mois, emetteur, devise, releves, sansPartenaire 
   return { tete, suite, blocs };
 }
 
+// ---- Mise en page condensée : les relevés s'enchaînent, l'émetteur une fois par page ---------------------------------------------------
+// Un élément à poser : un nœud, ou une rangée d'un tableau (`table` : le même objet pour toutes les rangées d'un même tableau).
+const libre = (noeud, rappel = false) => ({ noeud, rappel });
+const rangeeDe = (table, noeud) => ({ noeud, table });
+
+function blocCondense({ version, precedente = null }) {
+  const c = version.contenu;
+  const lignes = c.lignes.map(calculerLigne);
+  const t = totaux(lignes);
+  const nom = c.partenaire.nom || PDF.nomManque;
+  const mentions = [PDF.version(version.version), version.envoye_le ? PDF.envoye(dateEn(version.envoye_le)) : null].filter(Boolean).join(", ");
+  const tete = [libre(h("div", { class: "rel-bloc-tete" }, h("div", null, h("strong", null, nom), c.partenaire.adresse ? h("span", null, c.partenaire.adresse) : null), h("span", null, mentions)))];
+  if (precedente) tete.push(libre(h("p", { class: "rel-revision" }, PDF.revision(precedente.version, dateEn(precedente.envoye_le)))));
+  if (!lignes.length) tete.push(libre(h("p", { class: "rel-vide" }, PDF.vide)));
+  const table = { classe: "rel-table", entetes: () => enTetes(c.devise) };
+  const chiffreCourt = (titre, valeur, fort) => h("span", { class: fort ? "fort" : null }, `${titre}: `, h("b", null, montantEn(valeur)));
+  const pied = [
+    libre(
+      h(
+        "div",
+        { class: "rel-bloc-totaux" },
+        h("p", { class: "rel-bloc-chiffres" }, chiffreCourt(PDF.entrees, t.entrees), chiffreCourt(PDF.sorties, t.sorties), chiffreCourt(PDF.solde, t.solde, true), chiffreCourt(PDF.part, t.part), chiffreCourt(PDF.facture, t.facture)),
+        h("p", null, PDF.resume(t.services, montantEn(t.vente), montantEn(t.reste_net), montantEn(t.reste_commission), c.devise), t.sans_facture ? h("span", { class: "rel-alerte" }, ` ${PDF.sansFacture(t.sans_facture)}`) : null)
+      )
+    ),
+  ];
+  const groupes = groupesDe(tete, lignes.map((l) => rangeeDe(table, ligneService(l))), pied);
+  const changements = precedente ? changementsEn(comparer(precedente.contenu.lignes, c.lignes)) : [];
+  if (changements.length) {
+    const suivi = { classe: "rel-table rel-table-changements", entetes: () => PDF.colonnesChangements.map((x, i) => h("th", { class: i ? null : "pc-ref" }, x)) };
+    const rangees = changements.map((x) => rangeeDe(suivi, h("tr", null, cellule("pc-ref", x.dossier), cellule("", x.libelle), cellule("", x.texte))));
+    groupes.push(...groupesDe([libre(h("h2", null, PDF.changements(precedente.version)))], rangees, []));
+  }
+  return { groupes, rappel: () => libre(h("p", { class: "rel-bloc-suite" }, PDF.continue(nom, version.version)), true) };
+}
+
+// Les pages, avec ce qu'il faut pour essayer de poser puis revenir en arrière.
+function pagesCondensees(hote, tete) {
+  const pages = [];
+  const poses = [];
+  let corps;
+  const nouvelle = () => {
+    corps = h("div", { class: "rel-corps" }, tete());
+    const page = h("div", { class: "rel-page rel-condense" }, corps, h("div", { class: "rel-pied" }));
+    hote.append(page);
+    pages.push({ page, corps, poses: [] });
+  };
+  nouvelle();
+  const courante = () => pages[pages.length - 1];
+  return {
+    pages,
+    nouvelle,
+    supprimer() {
+      pages.pop().page.remove();
+      corps = courante().corps;
+    },
+    poser({ noeud, table, rappel }) {
+      const ici = courante();
+      if (!table) {
+        corps.append(noeud);
+        ici.poses.push({ rappel, retirer: () => noeud.remove() });
+        return;
+      }
+      const dernier = corps.lastElementChild;
+      let el = dernier && dernier.tagName === "TABLE" && poses.find((x) => x.el === dernier && x.table === table);
+      let neuf = false;
+      if (!el) {
+        const tbody = h("tbody");
+        el = { table, tbody, el: h("table", { class: table.classe }, h("thead", null, h("tr", null, table.entetes())), tbody) };
+        poses.push(el);
+        corps.append(el.el);
+        neuf = true;
+      }
+      el.tbody.append(noeud);
+      ici.poses.push({ retirer: () => (noeud.remove(), neuf && el.el.remove()) });
+    },
+    deborde: () => corps.scrollHeight > corps.clientHeight + 1,
+    vide: () => courante().poses.every((x) => x.rappel),
+    marque: () => courante().poses.length,
+    revenir(repere) {
+      const ici = courante();
+      while (ici.poses.length > repere) ici.poses.pop().retirer();
+    },
+  };
+}
+
+export function composerCondense(hote, releves) {
+  const premier = releves[0].version;
+  const periode = moisEn(premier.mois);
+  // L'émetteur une fois par page, sur deux lignes : la place va aux relevés.
+  const e = premier.contenu.emetteur;
+  const tete = () =>
+    h(
+      "header",
+      { class: "rel-tete" },
+      h("div", { class: "rel-emetteur" }, h("strong", null, e.nom), h("div", null, [e.sous_titre, e.adresse, e.telephone, e.licence, e.contact].filter(Boolean).map((x) => String(x).replace(/\s*\n\s*/g, ", ")).join(" · "))),
+      h("div", { class: "rel-titre" }, h("h1", null, `${PDF.titreCondense}, ${periode}`), h("p", { class: "rel-mention" }, PDF.mentionCondense))
+    );
+  const page = pagesCondensees(hote, tete);
+  enchainer(releves.map(blocCondense), page);
+  return page.pages.map((x) => x.page);
+}
+
 // Pages HTML d'un document (synthèse facultative puis relevés), posées hors écran le temps de les mesurer.
-export function composerPages(hote, { synthese = null, releves }) {
-  const parties = [...(synthese ? [blocsSynthese(synthese)] : []), ...releves.map(blocsReleve)];
-  const pages = parties.flatMap((p) => {
-    const liste = paginer(hote, p);
+// condense : les relevés à la suite ; sans lui, chacun commence sa page (PDF d'un partenaire, archive).
+export function composerPages(hote, { synthese = null, releves, condense = false }) {
+  const numeroter = (liste) => {
     liste.forEach((page, i) => (page.querySelector(".rel-pied").textContent = PDF.page(i + 1, liste.length)));
     return liste;
-  });
-  return pages;
+  };
+  const ensemble = condense && releves.length > 0;
+  const parties = [...(synthese ? [blocsSynthese(synthese)] : []), ...(ensemble ? [] : releves.map(blocsReleve))];
+  const pages = parties.flatMap((p) => numeroter(paginer(hote, p)));
+  return ensemble ? [...pages, ...numeroter(composerCondense(hote, releves))] : pages;
 }
 
 export async function fabriquerPdfReleves(demande, nom) {
