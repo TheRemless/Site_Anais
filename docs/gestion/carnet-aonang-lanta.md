@@ -41,6 +41,8 @@ Le guide envoie les identifiants du **site Secret** (`product_id` = identifiant 
 
 Radeaux privés (`fishing-trip`, `sunrise-raft`, `sunset-dinner-raft`) : un prix pour tout le radeau, tranches 1 à 2, 3 à 4, 5 à 6, 7 à 8 personnes, sans tarif enfant. Un enfant de moins de 3 ans ne compte pas, dès 3 ans il compte pour une personne (`groupeDes` de l'option). Au-delà de 8, la page envoie « Price: on request » et Gestion signale le groupe hors tranche.
 
+Tous les chemins qui proposent un prix de radeau passent par `radeaux-calc.mjs` (matrice : `tests/gestion-radeaux-matrice.test.js`) : la tranche du groupe en tête, l'autre formule retirée quand le message dit le repas, un avertissement sur toute autre tranche, sur un repas non dit, des âges inconnus ou un nombre de personnes non lu. Un compte d'enfants corrigé à la main passe avant les âges du message. La carte de l'Assistant garde le tarif choisi et signale seulement une tranche qui ne couvre pas le groupe, sans juger la formule de repas.
+
 | `product_id` | Options (barème d'âge des enfants quand l'option le dit) |
 |---|---|
 | `4-islands` | `join-in-longtail` (4 à 11 ans), `join-in-speedboat` (4 à 11 ans), `private-longtail`, `private-speedboat` |
