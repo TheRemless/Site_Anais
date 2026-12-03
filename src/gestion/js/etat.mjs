@@ -979,7 +979,10 @@ export async function relireNets(reservationIds) {
   }
 }
 
+// Dans l'entreprise de la fiche, pas dans celle du menu : revenir à la Comptabilité pendant l'enregistrement change le menu entre deux écritures.
 export async function enregistrerLie(table, cle, parentId, valeurs) {
-  const existante = etat.db[table].find((r) => r[cle] === parentId);
-  return existante ? modifier(table, existante.id, valeurs) : inserer(table, { [cle]: parentId, ...valeurs });
+  const existante = etat.brut[table].find((r) => r[cle] === parentId);
+  if (existante) return modifier(table, existante.id, valeurs);
+  const parent = (etat.brut[{ reservation_id: "reservations", partenaire_id: "partenaires", prestation_id: "prestations", trajet_id: "trajets" }[cle]] || []).find((r) => r.id === parentId);
+  return inserer(table, { [cle]: parentId, ...valeurs, ...(parent && parent.entite_id ? { entite_id: parent.entite_id } : {}) });
 }

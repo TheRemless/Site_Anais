@@ -288,3 +288,96 @@ test("propriété : une écriture porte l'entreprise de sa ligne, même quand le
   assert.equal(etat.entiteId, menu, "le menu n'a pas changé");
   assert.equal(etat.db.reglages.devise, "CHF");
 });
+
+test("factures : deux motifs au plus à l'écran, le reste se déplie, et un service déjà facturé ne se lit pas comme une attente", async () => {
+  const { precisions, motifsReplies } = await import("../src/gestion/js/comptabilite-textes.mjs");
+  const causes = [...Array(3).fill("sans_adresse"), "sans_prestataire", "sans_prestataire", "client_non_solde", null];
+  const e = { cle: "factures", etat: "a_faire", lignes: causes.map((cause) => ({ cause })), attente: [{ code: "prestataire_partiel", n: 1 }, { code: "client_non_solde", n: 2 }] };
+  assert.deepEqual(precisions(e), ["Bloquées : 3 sans l'adresse du prestataire, 2 sans prestataire"]);
+  assert.deepEqual(motifsReplies(e), ["1 déjà facturé, à revoir (le client n'a pas encore tout payé)", "2 attendent le paiement du client", "1 avec un prestataire payé en partie"]);
+  assert.deepEqual([motifsReplies({ ...e, etat: "fait" }), motifsReplies({ ...e, cle: "envoi" })], [[], []]);
+});
+
+// ---- Relectures de la PR 472 (03.12.2026) ------------------------------------------------------------------------------------------------------------
+test("banque : une lecture en échec n'est jamais « pas importé », un compte qui manque rend la différence provisoire, sans Banque rien ne se dit", async () => {
+  await demo();
+  const acces = accesDeLaPersonne();
+  const ids = acces.map((a) => a.id);
+  const excursions = etat.brut.entites.find((e) => e.slug === "excursions").id;
+  const base = await D.chargerMois({ acces, mois: MOIS, ajd: AJD });
+  const compte = (id, x, devise = "THB") => ({ compte: { id, entite_id: ids[0], devise, libelle: id }, valeur: { imp: { controles: [] }, mouvements: [], rapprochements: [] }, erreur: null, ...x });
+  const lu = (comptes, x = {}) => {
+    const g = D.recoupements({ ...base, banque: true, comptes: { valeur: comptes }, ...x }, ids).find((y) => y.devise === "THB");
+    return [g.banque, g.manquants.map((m) => `${m.compte.id} ${m.pourquoi}`), g.commission.banque === null];
+  };
+  const echec = { valeur: null, erreur: "Failed to fetch" };
+  const absent = { valeur: { imp: null, mouvements: [], rapprochements: [] } };
+  assert.deepEqual(lu([compte("A", echec)]), ["illisible", ["A illisible"], true]);
+  assert.deepEqual(lu([compte("A", absent)]), ["absente", ["A absent"], true]);
+  assert.deepEqual(lu([compte("A", absent), compte("B", echec)]), ["illisible", ["A absent", "B illisible"], true], "on ne sait pas tout : on ne dit pas « pas importé »");
+  assert.deepEqual(lu([compte("A", {}), compte("B", absent)]), ["lue", ["B absent"], false]);
+  assert.deepEqual(lu([compte("A", {}), compte("B", echec)]), ["lue", ["B illisible"], false]);
+  assert.deepEqual(lu([compte("A", { valeur: { imp: { controles: [{ code: "mois_complet", etat: "alerte" }] }, mouvements: [], rapprochements: [] } })]), ["lue", ["A partiel"], false]);
+  assert.deepEqual(lu([compte("A", {}), compte("F", absent, "CHF")]), ["lue", [], false], "un compte d'une autre devise ne manque pas");
+  assert.deepEqual(lu([compte("F", {}, "CHF")]), ["sans_compte", [], true]);
+  assert.deepEqual(lu([], { comptes: { valeur: null, erreur: "Failed to fetch" } }), ["illisible", [], true]);
+  assert.deepEqual(lu([], { banque: false }), ["sans", [], true]);
+  // L'entreprise filtrée n'a pas la Banque, la personne l'a ailleurs : les comptes se lisent quand même.
+  const seule = acces.filter((a) => a.id === excursions).map((a) => ({ ...a, onglets: a.onglets.filter((o) => o !== "banque") }));
+  assert.ok((await D.chargerMois({ acces: seule, mois: MOIS, ajd: AJD, banque: true })).comptes.valeur.length, "lus selon la personne");
+  assert.deepEqual((await D.chargerMois({ acces: seule, mois: MOIS, ajd: AJD })).comptes.valeur, []);
+  // Une part validée sur un service supprimé depuis reste comptée, et se montre à part ; celle d'une entreprise qu'on ne regarde pas, non.
+  const part = (id, entite, montant) => ({ id, mouvement_id: id, statut: "valide", cible: "commission", cible_id: `disparue-${id}`, cible_entite_id: entite, montant });
+  const g = D.recoupements({ ...base, banque: true, comptes: { valeur: [compte("A", { valeur: { imp: { controles: [] }, mouvements: [], rapprochements: [part("1", excursions, 1200), part("2", "ailleurs", 70)] } })] } }, ids).find((y) => y.devise === "THB");
+  assert.equal(g.commission.banque, 1200);
+  assert.deepEqual(g.commission.lignes.filter((l) => !l.reservation).map((l) => [l.type, l.banque]), [["pas_note", 1200]]);
+});
+
+test("sorties de la banque illisibles : l'étape Dû le dit, au lieu de montrer un partenaire déjà payé", async () => {
+  await demo();
+  const acces = accesDeLaPersonne();
+  const base = await D.chargerMois({ acces, mois: MOIS, ajd: AJD });
+  const excursions = etat.brut.entites.find((e) => e.slug === "excursions").id;
+  const du = (d) => D.cloture(d).entreprises.find((e) => e.id === excursions).etapes.find((x) => x.cle === "du");
+  assert.notEqual(du(base).etat, "illisible");
+  assert.equal(du({ ...base, sortis: new Map([[excursions, { valeur: null, erreur: "coupure" }]]) }).etat, "illisible");
+});
+
+test("sans date : ce qui attend de l'argent se rappelle chaque mois, un devis en cours non", () => {
+  const reservations = [r("a", { date_service: null }), r("b", { date_service: null }), r("c", { date_service: null, paye_sur_place: false }), r("d", { date_service: null, paye_sur_place: false }), r("e", { date_service: null, statut: "annule" }), r("f")];
+  const nets = [n("a", { commission_prevue: 400 }), n("b", { commission_prevue: 400, commission_recue: 400, commission_recue_le: "2026-11-02" }), n("c", { net_prevu: 900, net_paye: 300 }), n("d"), n("e", { commission_prevue: 400 }), n("f", { commission_prevue: 400 })];
+  const resumes = [{ statut: "accepte", reste: 500, dossier: { id: "X", date_depart: null } }, { statut: "brouillon", reste: 500, dossier: { id: "Y", date_depart: null } }, { statut: "acompte", reste: 500, dossier: { id: "Z", date_depart: "2026-12-01" } }];
+  const e = C.etapeSansDate({ reservations, netDe: par(nets), resumes, commissions: true, nets: true });
+  assert.deepEqual([e.etat, e.lignes.map((l) => (l.reservation || l.dossier).id)], ["a_faire", ["a", "c", "X"]]);
+  assert.equal(C.etapeSansDate({ reservations, netDe: par(nets) }).n, 0, "sans les droits sur ces montants, rien");
+});
+
+test("les nets d'un service se rangent dans l'entreprise du service, même si le menu a changé pendant l'enregistrement", async () => {
+  await demo();
+  const { enregistrerLie } = await import("../src/gestion/js/etat.mjs");
+  const excursions = etat.brut.entites.find((e) => e.slug === "excursions").id;
+  assert.notEqual(etat.entiteId, excursions);
+  const avec = etat.brut.reservations.find((x) => x.entite_id === excursions && etat.brut.reservations_nets.some((y) => y.reservation_id === x.id));
+  const nb = etat.brut.reservations_nets.length;
+  const ligne = await enregistrerLie("reservations_nets", "reservation_id", avec.id, { net_prevu: 123 });
+  assert.deepEqual([ligne.entite_id, etat.brut.reservations_nets.length], [excursions, nb], "la ligne existante, pas une seconde");
+  const neuve = await etat.store.inserer("reservations", { ...avec, id: undefined, entite_id: excursions, libelle: "Service neuf" });
+  etat.brut.reservations.push(neuve);
+  assert.equal((await enregistrerLie("reservations_nets", "reservation_id", neuve.id, { net_prevu: 5 })).entite_id, excursions);
+});
+
+// Les écrans montrés pour plusieurs entreprises à la fois ne lisent jamais « l'entreprise du menu ». Une autre PR peut en rajouter sans conflit Git : le bouton
+// « Ouvrir le service » disparaissait ainsi pour une entreprise quand le menu était sur une autre.
+test("aucune lecture de l'entreprise du menu dans les vues de la Comptabilité", async () => {
+  const { readFileSync } = await import("node:fs");
+  const GLOBAUX = ["peut", "reglages", "enregistrerReglages", "entiteActive", "netReservation", "nomPartenaire", "partenaireDe", "dossierDe", "clientDe", "modeExcursions", "modeTaxi", "voitNets", "moduleActif", "dossiersAnnules", "enregistrerLie", "resumes", "netDe"];
+  // Ce qui reste permis, et pourquoi.
+  const PERMIS = { "encaisser-commissions": ["etat.entiteId"] }; // hors de la Comptabilité, l'écran seul se sait périmé quand le menu change
+  for (const nom of ["fiduciaire", "releves", "encaisser", "encaisser-commissions", "du", "paiement-partenaire", "recalcul-commission", "releves-changements", "comptabilite-mois", "comptabilite-noms"]) {
+    const code = readFileSync(new URL(`../src/gestion/js/views/${nom}.mjs`, import.meta.url), "utf8");
+    const lus = [...new Set(code.match(/\betat\.(db|entiteId)\b/g) || [])].filter((x) => !(PERMIS[nom] || []).includes(x));
+    assert.deepEqual(lus, [], `${nom}.mjs lit l'entreprise du menu : passer par cx ou contexteDeLaLigne`);
+    const importes = [...code.matchAll(/import \{([^}]*)\} from "\.\.\/etat\.mjs"/g)].flatMap((m) => m[1].split(",").map((x) => x.trim().split(" as ")[0]));
+    assert.deepEqual(importes.filter((x) => GLOBAUX.includes(x)), [], `${nom}.mjs prend des fonctions de l'entreprise du menu`);
+  }
+});

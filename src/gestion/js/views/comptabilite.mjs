@@ -89,7 +89,7 @@ export async function vueComptabilite() {
   try {
     if (!onglet) {
       const { vueMois } = await import("./comptabilite-mois.mjs");
-      corps.replaceChildren(await vueMois({ acces: visibles, mois, ajd, adresse, sortie: lienSortant, entite }));
+      corps.replaceChildren(await vueMois({ acces: visibles, mois, ajd, adresse, sortie: lienSortant, entite, banque: acces.some((x) => x.onglets.includes("banque")) }));
     } else corps.replaceChildren(...(await vueOnglet({ onglet, visibles, acces, mois, entite, tout, adresse, a })));
   } catch (err) {
     console.error(err);
@@ -134,7 +134,7 @@ async function vueOnglet({ onglet, visibles, acces, mois, entite, tout, adresse,
   const commun = (cx) => ({ seul, lien: (adr) => lienSortant(cx, adr) });
   const fabriquer = {
     fiduciaire: async (cx) => (await import("./fiduciaire.mjs")).vueFiduciaire({ cx, integre: { ...commun(cx), mois: tout ? null : mois, voir: a.params.get("voir") } }),
-    releves: async (cx) => (await import("./releves.mjs")).vueReleves(mois, detail ? encodeURIComponent(detail) : null, { cx, integre: { ...commun(cx), lien: (m, cle) => adresse({ mois: m, detail: cle || null, extra: cle && !entite ? { r: cx.id } : {} }) } }),
+    releves: async (cx) => (await import("./releves.mjs")).vueReleves(mois, detail ? encodeURIComponent(detail) : null, { cx, integre: { ...commun(cx), sortie: (adr) => lienSortant(cx, adr), lien: (m, cle) => adresse({ mois: m, detail: cle || null, extra: cle && !entite ? { r: cx.id } : {} }) } }),
     encaisser: async (cx) => (await import("./encaisser.mjs")).vueEncaisser({ cx, integre: { ...commun(cx), compte: tout ? null : jusquA(mois) } }),
     du: async (cx) => (await import("./du.mjs")).vueDu({ cx, integre: { ...commun(cx), mois: tout ? null : mois } }),
   }[onglet];

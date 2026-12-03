@@ -182,6 +182,7 @@
 .rel-page .rel-emetteur strong { display: block; font-size: 14px; }
 .rel-page .rel-titre { text-align: right; }
 .rel-page .rel-periode { font-size: 14px; font-weight: 700; }
+.rel-page .rel-partielle { font-weight: 700; color: #6b4600; }
 .rel-page .rel-mention { color: #4d5b5b; }
 .rel-page .rel-partenaire { grid-column: 1 / -1; padding: 8px 12px; border-left: 4px solid #086b6b; background: #f5f8f8; }
 .rel-page .rel-partenaire span { font-size: 9px; color: #4d5b5b; }
@@ -196,7 +197,10 @@
 .rel-page .pc-num.pc-court { width: 64px; }
 .rel-page .pc-ref { width: 90px; }
 .rel-page .pc-factures { width: 170px; }
-.rel-page .rel-pf { display: flex; justify-content: space-between; gap: 8px; }
+.rel-page .rel-pf { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+/* Un montant ne se coupe jamais (R468-12) : à côté d'un long numéro, il passe entier à la ligne suivante, à droite. */
+.rel-page td.pc-num, .rel-page td.pc-num *, .rel-page .rel-pf span { white-space: nowrap; overflow-wrap: normal; }
+.rel-page .rel-pf span + span { margin-left: auto; }
 .rel-page .rel-pf span:first-child { font-weight: 600; white-space: nowrap; }
 .rel-page .rel-client { color: #4d5b5b; }
 .rel-page .rel-pnote { margin: 2px 0 0; font-size: 8.5px; color: #6b4600; font-weight: 600; }
@@ -211,13 +215,23 @@
 .rel-condense h1 { font-size: 14px; }
 .rel-condense th { padding-bottom: 4px; }
 .rel-condense td { padding: 2px 4px 4px; }
-.rel-page .rel-bloc-tete { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 12px; padding-top: 4px; border-top: 2px solid #086b6b; }
-.rel-page .rel-bloc-tete strong { margin-right: 8px; font-size: 13px; }
-.rel-page .rel-bloc-totaux p { margin: 2px 0 0; font-size: 10px; }
-.rel-page .rel-bloc-totaux span.rel-alerte { margin: 0; }
-.rel-page .rel-bloc-chiffres { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.rel-page .rel-bloc-chiffres b, .rel-page .rel-bloc-chiffres .fort { font-weight: 700; }
-.rel-page .rel-bloc-suite { margin: 0 0 8px; font-weight: 700; }
+.rel-page .rel-regle { position: absolute; left: 40px; bottom: 20px; font-size: 9px; color: #4d5b5b; }
+.rel-page .rel-continu td { padding: 2px 4px 3px; }
+.rel-page .rel-continu .pc-date { width: 78px; white-space: nowrap; }
+.rel-page .rel-continu .pc-ref { width: 84px; }
+.rel-page .rel-continu .pc-factures { width: 170px; }
+.rel-page .rel-continu .pc-num { width: 86px; }
+.rel-page .rel-continu .pc-num.pc-date-montant { width: 124px; }
+.rel-page .rel-continu td small, .rel-page .rel-continu td.pc-service > div, .rel-page .rel-continu td.pc-service .rel-pnote { display: inline; }
+.rel-page .rel-continu td small, .rel-page .rel-continu td.pc-service .rel-pnote { margin-left: 8px; }
+/* « Net paid » et « Commission received » : la date avant le montant, les montants alignés à droite sous le total du partenaire. */
+.rel-page .rel-continu td:nth-child(6) > div, .rel-page .rel-continu td:nth-child(7) > div { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: 0 8px; }
+.rel-page .rel-continu td:nth-child(6) small, .rel-page .rel-continu td:nth-child(7) small { margin-left: 0; }
+.rel-page .rel-continu tr.rel-groupe td { padding-top: 6px; border-top: 2px solid #086b6b; font-size: 10px; }
+.rel-page .rel-continu .rel-groupe-haut { display: flex; justify-content: space-between; gap: 16px; }
+.rel-page .rel-continu .rel-groupe strong { font-size: 12px; }
+.rel-page .rel-continu tr.rel-groupe-total td { border-bottom: 0; font-weight: 700; }
+.rel-page .rel-continu tr.rel-suivi td { font-weight: 700; }
 .rel-page .rel-chiffres { display: flex; gap: 8px; margin-bottom: 8px; }
 .rel-page .rel-chiffre { flex: 1; padding: 8px; border: 1px solid #d6e0e0; }
 .rel-page .rel-chiffre span { display: block; font-size: 9px; color: #4d5b5b; }

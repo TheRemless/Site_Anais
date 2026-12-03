@@ -3,11 +3,12 @@
 import { h, icone } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
+import { naviguer } from "../etat.mjs";
 import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
 import { chargerMois, chargerQuestions, cloture, recoupements } from "../comptabilite-donnees.mjs";
 import { moisVoisin } from "../releves-calc.mjs";
 import { utiles } from "../comptabilite-calc.mjs";
-import { NOMS_ETAPES, texteEtape, precisions, deMois, TEXTES_POSTES, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
+import { NOMS_ETAPES, texteEtape, precisions, motifsReplies, deMois, TEXTES_POSTES, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
 import { nomMoyenDe } from "./comptabilite-noms.mjs";
 import { blocQuestions, ligneDelai } from "./comptabilite-questions.mjs";
 import { vide } from "./commun.mjs";
@@ -15,8 +16,8 @@ import { vide } from "./commun.mjs";
 const LIGNES_MONTREES = 12;
 const ONGLET = { import: "banque", expliquer: "banque", clients: "encaisser", commissions: "encaisser", du: "du", factures: "fiduciaire", envoi: "fiduciaire", releves: "releves" };
 
-export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
-  const d = await chargerMois({ acces, mois, ajd });
+export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banque }) {
+  const d = await chargerMois({ acces, mois, ajd, banque });
   const questions = await chargerQuestions(d);
   const c = cloture(d);
   const nom = moisLong(`${mois}-01`);
@@ -25,10 +26,10 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
   // Un service en une ligne, avec son dossier : on l'ouvre dans son entreprise et la coque ramène ici.
   const lienService = (r) => {
     const cx = contexteDeLaLigne(r);
-    const dossier = cx.dossierDe(r.dossier_id);
+    const dossier = cx.dossierDe(r.dossier_id || r.id);
     const client = dossier && cx.clientDe(dossier.client_id);
     const qui = (client && [client.prenom, client.nom].filter(Boolean).join(" ")) || (dossier && dossier.ref) || tr("Dossier");
-    return [h("a", { href: sortie(cx, `#/dossier/${r.dossier_id}`) }, qui), h("span", null, [r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle, cx.nomPartenaire(r.partenaire_id)].filter(Boolean).join(", "))];
+    return [h("a", { href: sortie(cx, `#/dossier/${r.dossier_id || r.id}`) }, qui), h("span", null, [r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle, cx.nomPartenaire(r.partenaire_id)].filter(Boolean).join(", "))];
   };
   const listeCourte = (lignes, rendre) => {
     const ul = h("ul", { class: "compta-lignes" }, lignes.slice(0, LIGNES_MONTREES).map(rendre));
@@ -56,9 +57,15 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
       h("span", { class: "compta-somme" }, total),
     ];
     // Des services à compléter sont à plusieurs endroits : la liste s'ouvre ici, chaque ligne mène à son dossier.
-    if (x.cle === "services" && x.etat === "a_faire")
-      return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)), listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation), h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", "))))));
-    return h("li", { class: `compta-etape ${x.etat}` }, h("a", { class: "compta-ligne", href: destination(e, x) }, contenu, icone("chevron-droite", 18)));
+    if (["services", "sans_date"].includes(x.cle) && x.etat === "a_faire")
+      return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)), listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation || l.dossier), l.manques ? h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", ")) : null))));
+    const replies = motifsReplies(x);
+    return h(
+      "li",
+      { class: `compta-etape ${x.etat}` },
+      h("a", { class: "compta-ligne", href: destination(e, x) }, contenu, icone("chevron-droite", 18)),
+      replies.length ? h("details", { class: "compta-motifs" }, h("summary", null, tr("Ce qui n'est pas encore à facturer"), icone("chevron", 16)), h("ul", null, replies.map((t) => h("li", null, t)))) : null
+    );
   };
   const blocEntreprise = (e) => {
     const etapes = utiles(e.etapes);
@@ -79,6 +86,17 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
 
   // ---- Du service à la banque -----------------------------------------------------------------------------------------------------------------
   const vars = { mois: nom, demois: deMois(nom) };
+  const nomCompte = (c) => [c.libelle || c.banque, c.devise].filter(Boolean).join(" ");
+  const versBanque = (c, texte) => h("a", { href: adresse({ onglet: "banque", extra: c ? { compte: c.id } : {} }) }, texte);
+  const manquant = ({ compte, pourquoi }) =>
+    pourquoi === "illisible" ? tr("Sans {compte}, qui n'a pas pu être lu.", { compte: nomCompte(compte) })
+    : pourquoi === "absent" ? [tr("Sans {compte}, pas encore importé.", { compte: nomCompte(compte) }), " ", versBanque(compte, tr("Importer le relevé"))]
+    : tr("{compte} a été importé avant la fin du mois : il peut manquer des lignes.", { compte: nomCompte(compte) });
+  // Une lecture en échec n'est jamais « pas de relevé » : la personne irait réimporter un relevé déjà là.
+  const sansBanque = (g) =>
+    g.banque === "illisible" ? [tr("La banque n'a pas pu être lue : rien n'est comparé."), " ", h("button", { class: "lien", type: "button", onclick: () => naviguer(location.hash) }, tr("Réessayer"))]
+    : g.banque === "sans_compte" ? tr("Aucun compte bancaire en {devise} dans Gestion : rien à comparer.", { devise: g.devise })
+    : [tr("Pas de relevé importé en {devise} pour {mois} : rien à comparer.", { devise: g.devise, mois: nom }), " ", versBanque(g.manquants[0] && g.manquants[0].compte, tr("Importer le relevé"))];
   const tableau = (g, x) => {
     const textes = TEXTES_POSTES[x.sens];
     const argent = (n) => contexteEntreprise(g.ids[0]).formatMontant(n, g.devise);
@@ -87,21 +105,25 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
       h("li", { class: classe }, liste && liste.length ? h("details", null, h("summary", null, h("span", null, libelle, icone("chevron", 16)), h("strong", null, valeur)), listeCourte(liste, (l) => h("li", null, l.reservation ? lienService(l.reservation) : h("span", null, tr("Service supprimé ou hors de vos droits")), h("b", null, l.texte || argent(l.montant))))) : h("div", null, h("span", null, libelle), h("strong", null, valeur)));
     const ecarts = x.lignes.map((l) => ({ ...l, texte: signe(l.ecart), quoi: tr(TEXTES_ECARTS[x.sens][l.type]) }));
     const restants = x.sens === "commission" ? g.aExpliquer.entrees : g.aExpliquer.sorties;
+    const provisoire = g.manquants.length > 0;
     return h(
       "section",
       { class: "compta-passage" },
-      h("h3", null, x.sens === "commission" ? tr("Commissions") : tr("Nets payés aux partenaires")),
+      h("h3", null, x.sens === "commission" ? tr("Commissions") : tr("Payé aux partenaires")),
       h(
         "ul",
         null,
         ligne(tr(textes.prevu, vars), argent(x.prevu), { classe: "depart" }),
         x.postes.map((p) => ligne(tr(textes[p.cle], vars), signe(p.montant), { liste: p.lignes.map((l) => ({ ...l, texte: argent(l.montant) })) })),
         ligne(tr(textes.total, vars), argent(x.total), { classe: "total" }),
-        x.banque === null
-          ? h("li", { class: "sans-banque" }, h("p", null, tr("Pas de relevé importé en {devise} pour {mois} : rien à comparer.", { devise: g.devise, mois: nom })))
+        g.banque === "sans"
+          ? null
+          : x.banque === null
+          ? h("li", { class: "sans-banque" }, h("p", null, sansBanque(g)))
           : [
               ligne(tr(textes.banque, vars), argent(x.banque), { classe: "banque" }),
-              ligne(x.ecart ? tr("Écart à expliquer") : x.lignes.length ? tr("Aucun écart au total, mais des lignes diffèrent") : tr("Aucun écart"), x.ecart ? signe(x.ecart) : argent(0), { classe: x.ecart || x.lignes.length ? "ecart" : "egal", liste: null }),
+              ligne(x.ecart ? provisoire ? tr("Différence provisoire") : tr("Différence") : provisoire ? tr("Aucune différence pour l'instant") : x.lignes.length ? tr("Aucune différence au total, mais des lignes diffèrent") : tr("Aucune différence"), x.ecart ? signe(x.ecart) : argent(0), { classe: x.ecart || x.lignes.length ? "ecart" : "egal", liste: null }),
+              provisoire ? h("li", { class: "sans-banque" }, g.manquants.map((m) => h("p", null, manquant(m)))) : null,
             ]
       ),
       ecarts.length
@@ -115,7 +137,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite }) {
   };
   const passages = recoupements(d, acces.map((a) => a.id));
   const blocPassages = passages.length
-    ? h("section", { class: "compta-bloc", "aria-labelledby": "compta-passages" }, h("h2", { id: "compta-passages" }, tr("Du service à la banque")), h("p", { class: "aide" }, tr("Les relevés et le dû suivent la date du service, les statistiques la date de réception, la banque la date du mouvement. Voici le passage de l'un à l'autre.")), passages.map((g) => h("div", { class: "compta-devise" }, passages.length > 1 ? h("p", { class: "compta-devise-nom" }, g.devise) : null, h("div", { class: "compta-passages" }, tableau(g, g.commission), tableau(g, g.net)))))
+    ? h("section", { class: "compta-bloc", "aria-labelledby": "compta-passages" }, h("h2", { id: "compta-passages" }, tr("Le mois comparé à la banque")), h("p", { class: "aide" }, tr("Les relevés et le dû suivent la date du service, les statistiques la date de réception, la banque la date du mouvement. Voici le passage de l'un à l'autre.")), passages.map((g) => h("div", { class: "compta-devise" }, passages.length > 1 ? h("p", { class: "compta-devise-nom" }, g.devise) : null, h("div", { class: "compta-passages" }, tableau(g, g.commission), tableau(g, g.net)))))
     : null;
 
   // ---- Ce qui a bougé depuis l'envoi -----------------------------------------------------------------------------------------------------------

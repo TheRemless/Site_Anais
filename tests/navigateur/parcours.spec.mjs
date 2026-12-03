@@ -1,5 +1,5 @@
 // Dix gestes de tous les jours, de bout en bout, sur téléphone et sur ordinateur, en français et en anglais.
-import { test, expect, ORDINATEUR, TELEPHONE } from "./aides.mjs";
+import { test, expect, CLES, ORDINATEUR, TELEPHONE } from "./aides.mjs";
 
 const CLIENT = "Zoé Essai";
 
@@ -25,6 +25,28 @@ async function dossierAvecService(gestion, page) {
   await gestion.neuf(() => gestion.bouton("Créer la facture").click());
   await expect(page).toHaveURL(/#\/dossier\/[\w-]+$/);
   return gestion.hash();
+}
+// Un message du client arrive pendant que le bouton est enfoncé : l'écran se met à jour sous le doigt, le clic compte quand même.
+// L'arrivée est écrite comme par un autre onglet de la démo ; l'essai attend de la voir dans le fil avant de relâcher.
+async function clicPendantUneArrivee(page, bouton, texte) {
+  await bouton.hover();
+  await page.mouse.down();
+  await page.evaluate(
+    ([cle, texte]) => {
+      const d = JSON.parse(localStorage.getItem(cle));
+      const id = new URLSearchParams(location.hash.split("?")[1]).get("c");
+      const c = d.whatsapp_conversations.find((x) => x.id === id);
+      const modele = d.whatsapp_messages.filter((m) => m.conversation_id === id && m.sens === "entrant").pop();
+      const le = new Date().toISOString();
+      d.whatsapp_messages.push({ ...modele, id: crypto.randomUUID(), texte, envoye_le: le, recu_le: le });
+      Object.assign(c, { dernier_message_le: le, dernier_sens: "entrant" });
+      localStorage.setItem(cle, JSON.stringify(d));
+      window.dispatchEvent(new StorageEvent("storage", { key: cle }));
+    },
+    [CLES["?demo"], texte]
+  );
+  await expect(page.getByRole("region", { name: "Conversation" }).getByText(texte, { exact: true })).toBeVisible();
+  await page.mouse.up();
 }
 
 for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEPHONE, "fr"], [TELEPHONE, "en"]]) {
@@ -106,6 +128,17 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await expect(page.getByLabel(gestion.t("Réponse préparée"), { exact: true })).toHaveValue(/\S{2,}/);
     });
 
+    test("un message qui arrive pendant l'appui ne fait pas perdre le clic", async ({ gestion, page }) => {
+      await gestion.entreprise("Excursions démo");
+      await gestion.aller("#/whatsapp");
+      await page.locator("a.wa-conv:visible", { hasText: "Lea Moreau" }).first().click();
+      const champ = page.getByLabel(gestion.t("Réponse préparée"), { exact: true });
+      await clicPendantUneArrivee(page, gestion.bouton("Préparer une réponse"), "Are you still there?");
+      await expect(champ).toHaveValue(/\S{2,}/);
+      await clicPendantUneArrivee(page, gestion.bouton("Ignorer"), "One more thing");
+      await expect(champ).toHaveCount(0);
+    });
+
     test("poser une question à l'Assistant de démo", async ({ gestion, page }) => {
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/agent");
@@ -152,6 +185,8 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(aPayer).toHaveCount(avant - 1);
       // Le paiement se retrouve par sa référence, comme pour lire un relevé bancaire.
+      // Repliée dans la Comptabilité : seul ce qui reste à payer est ouvert (RC-B15).
+      await page.locator("details.du-paiements > summary").click();
       await page.getByLabel(gestion.t("Rechercher un paiement"), { exact: true }).fill("VIREMENT ESSAI 42");
       await expect(page.locator(".du-faits")).toContainText("VIREMENT ESSAI 42");
     });

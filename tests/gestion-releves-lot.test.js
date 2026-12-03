@@ -9,11 +9,12 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { construireZip, nomsUniques, crc32 } from "../src/gestion/js/zip-simple.mjs";
 import { construirePdf } from "../src/gestion/js/pdf-simple.mjs";
-import { relevesDuMois } from "../src/gestion/js/releves-calc.mjs";
+import { relevesDuMois, calculerLigne } from "../src/gestion/js/releves-calc.mjs";
+import { notesLigne } from "../src/gestion/js/releves-textes.mjs";
 import { releveLignesLocales, relevesListe, preparerReleveLocal, envoyerRelevesLocal, noterTelechargementLocal } from "../src/gestion/js/releves-local.mjs";
 import { feuillesDuMois } from "../src/gestion/js/releves-tableur.mjs";
 import { enchainer, groupesDe } from "../src/gestion/js/releves-pages.mjs";
-import { fichierSur, nomReleve, selection, versionAJour, preparerLot, verifierLot, documentPartenaire, documentsDuLot, syntheseDe, fabriquerDocuments, archive, archiveFactures } from "../src/gestion/js/releves-lot.mjs";
+import { emettreToutes, fichierSur, nomReleve, selection, versionAJour, preparerLot, verifierLot, documentPartenaire, documentsDuLot, syntheseDe, fabriquerDocuments, archive, archiveFactures } from "../src/gestion/js/releves-lot.mjs";
 
 const MOIS = "2026-11";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
@@ -83,7 +84,7 @@ async function geste(a, { exclus = new Set(), pendant = null, preparer = null, e
     },
   });
   if (pendant) await pendant();
-  await verifierLot({ lot: prep.lot, relire: a.relire, nomDe });
+  await verifierLot({ ...prep, relire: a.relire, nomDe });
   const octets = await archive(pdfs);
   return { prep, docs, demandes, progres, fichiers: lireZip(octets), octets };
 }
@@ -321,8 +322,8 @@ test("un partenaire nommé sur une seule ligne n'est pas muet pour une ancienne 
 
 // ---- Mise en page condensée : règles de coupe (demande d'Anaïs du 03.12.2026) ---------------------------------------
 // Une page factice de hauteur fixe : chaque élément a une hauteur, les règles sont celles de enchainer().
-function pagesFactices(capacite) {
-  const pages = [[]];
+function pagesFactices(capacite, depart = null) {
+  const pages = [depart ? [{ nom: "synthese", type: "synthese", h: depart }] : []];
   const courante = () => pages[pages.length - 1];
   return {
     pages,
@@ -330,48 +331,55 @@ function pagesFactices(capacite) {
     deborde: () => courante().reduce((s, x) => s + x.h, 0) > capacite,
     vide: () => courante().every((x) => x.rappel),
     nouvelle: () => pages.push([]),
-    supprimer: () => pages.pop(),
     marque: () => courante().length,
     revenir: (n) => (courante().length = n),
   };
 }
 const bloc = (nom, n) => {
   const x = (type, h = 1) => ({ nom, type, h });
-  return { groupes: groupesDe([x("tete", 2)], Array.from({ length: n }, (_, i) => x(`ligne${i}`)), [x("totaux", 2)]), rappel: () => ({ nom, type: "rappel", h: 1, rappel: true }) };
+  return { groupes: groupesDe([x("tete")], Array.from({ length: n }, (_, i) => x(`ligne${i}`)), [x("total")]), rappel: () => ({ nom, type: "rappel", h: 1, rappel: true }) };
 };
-const lire = (p) => p.map((page) => page.map((x) => `${x.nom}:${x.type}`));
 
-test("condensé : huit petits partenaires tiennent à plusieurs par page, aucun n'est coupé", () => {
-  const p = pagesFactices(20);
-  enchainer(Array.from({ length: 8 }, (_, i) => bloc(`P${i}`, 1)), p);
-  assert.equal(p.pages.length, 2, "5 unités par partenaire, 4 par page");
-  for (let i = 0; i < 8; i++) assert.equal(p.pages.filter((page) => page.some((x) => x.nom === `P${i}`)).length, 1, `P${i} entier`);
+test("condensé : les pages se remplissent, et chaque coupe laisse deux services de chaque côté avec le total", () => {
+  for (const capacite of [7, 9, 10, 13]) {
+    const p = pagesFactices(capacite);
+    const tailles = [1, 4, 9, 2, 40, 5, 3];
+    enchainer(tailles.map((n, i) => bloc(`P${i}`, n)), p);
+    assert.ok(p.pages.every((page) => page.reduce((s, x) => s + x.h, 0) <= capacite), "aucune page ne déborde");
+    tailles.forEach((n, i) => {
+      const morceaux = p.pages.map((page) => page.filter((x) => x.nom === `P${i}`)).filter((m) => m.length);
+      const services = morceaux.map((m) => m.filter((x) => x.type.startsWith("ligne")).length);
+      assert.equal(services.reduce((a, b) => a + b, 0), n, `P${i} : aucune ligne perdue ni doublée`);
+      if (morceaux.length > 1) assert.ok(services.every((k) => k >= 2), `P${i} (capacité ${capacite}) : ${services}`);
+      assert.ok(morceaux.at(-1).some((x) => x.type === "total") && morceaux.at(-1).some((x) => x.type.startsWith("ligne")), "le total ne part jamais seul");
+      morceaux.slice(1).forEach((m) => assert.equal(m[0].type, "rappel", "la suite dit de qui sont les lignes"));
+      assert.equal(morceaux[0][0].type, "tete");
+    });
+  }
 });
 
-test("condensé : un bloc qui tient sur une page passe entier à la suivante plutôt que d'être coupé", () => {
-  const p = pagesFactices(12);
-  enchainer([bloc("A", 2), bloc("B", 4)], p);
-  assert.deepEqual(p.pages.map((page) => [...new Set(page.map((x) => x.nom))]), [["A"], ["B"]]);
+test("condensé : les relevés commencent sous la synthèse s'il reste de la place, sinon page neuve sans rappel", () => {
+  const p = pagesFactices(10, 5);
+  enchainer([bloc("A", 1)], p);
+  assert.equal(p.pages.length, 1);
+  const q = pagesFactices(10, 9);
+  enchainer([bloc("A", 1)], q);
+  assert.deepEqual(q.pages.map((page) => page.map((x) => x.type)), [["synthese"], ["tete", "ligne0", "total"]]);
 });
 
-test("condensé : un bloc plus long qu'une page se coupe, en-tête avec la 1re ligne, totaux avec la dernière, rappel en suite", () => {
-  const p = pagesFactices(10);
-  enchainer([bloc("A", 1), bloc("B", 20), bloc("C", 1)], p);
-  const l = lire(p.pages);
-  assert.ok(p.pages.every((page) => page.reduce((s, x) => s + x.h, 0) <= 10), "aucune page ne déborde");
-  const de = (type) => l.findIndex((page) => page.includes(`B:${type}`));
-  for (const x of ["ligne0", "ligne1", "ligne2"]) assert.equal(de(x), de("tete"), "au moins trois lignes avec l'en-tête");
-  for (const x of ["ligne18", "ligne19"]) assert.equal(de(x), de("totaux"), "au moins deux lignes avec les totaux");
-  assert.equal(de("tete"), 0, "il commence là où il reste de la place");
-  for (let i = 1; i <= de("totaux"); i++) assert.equal(l[i][0], "B:rappel", `page ${i + 1} dit de qui sont les lignes`);
-  assert.equal(l.flat().filter((x) => /^B:ligne/.test(x)).length, 20, "aucune ligne perdue ni doublée");
-});
-
-test("condensé : un partenaire sans plus aucune ligne, un seul groupe", () => {
+test("condensé : les groupes d'un partenaire", () => {
   assert.deepEqual(groupesDe(["t", "vide"], [], ["tot"]), [["t", "vide", "tot"]]);
-  assert.deepEqual(groupesDe(["t"], ["l"], ["tot"]), [["t", "l", "tot"]]);
-  assert.deepEqual(groupesDe(["t"], [1, 2, 3, 4], ["tot"]), [["t", 1, 2, 3, 4, "tot"]], "trop court pour être coupé proprement");
-  assert.deepEqual(groupesDe(["t"], [1, 2, 3, 4, 5, 6], ["tot"]), [["t", 1, 2, 3], [4], [5, 6, "tot"]]);
+  assert.deepEqual(groupesDe(["t"], [1, 2, 3], ["tot"]), [["t", 1, 2, 3, "tot"]], "trois services : jamais coupés");
+  assert.deepEqual(groupesDe(["t"], [1, 2, 3, 4, 5], ["tot"]), [["t", 1, 2], [3], [4, 5, "tot"]]);
+});
+
+test("« Tout créer » : une ligne refusée n'arrête pas les autres et se nomme", async () => {
+  const vues = [];
+  const r = await emettreToutes([{ libelle: "A" }, { libelle: "B" }, { libelle: "C" }], async (l) => {
+    vues.push(l.libelle);
+    if (l.libelle === "B") throw new Error("date dans le futur");
+  });
+  assert.deepEqual([vues, r.creees, r.refusees.map((x) => [x.ligne.libelle, x.erreur])], [["A", "B", "C"], 2, [["B", "date dans le futur"]]]);
 });
 
 test("condensé : réglage par appareil, condensé par défaut, et l'archive garde un relevé par fichier", () => {
@@ -381,4 +389,77 @@ test("condensé : réglage par appareil, condensé par défaut, et l'archive gar
   const releve = { versions: [] };
   const d = documentPartenaire(MOIS, { releve: { ...releve, nom: "A" }, version: { version: 1 } });
   assert.deepEqual(Object.keys(d.demande), ["releves"], "ni condense ni synthèse");
+});
+
+// ---- Relecture de la PR 468 (03.12.2026) ------------------------------------------------------------------------------
+const sansPrestataire = (d) => d.reservations.push({ id: "sans", entite_id: "e1", dossier_id: "d1", partenaire_id: null, libelle: "No provider", date_service: "2026-11-15", montant_vente: 50, paye_sur_place: false, statut: "confirme" });
+
+test("R468-01 : un partenaire apparu pendant la fabrication d'un mois entier arrête la sortie et se nomme", async () => {
+  const a = agence(["Alpha", "Bravo"]);
+  await assert.rejects(
+    geste(a, {
+      pendant: async () => {
+        a.d.partenaires.push({ id: "p9", entite_id: "e1", nom: "Newcomer", contact: {} });
+        a.d.reservations.push({ id: "r9", entite_id: "e1", dossier_id: "d1", partenaire_id: "p9", libelle: "New", date_service: "2026-11-20", montant_vente: 10, paye_sur_place: true, statut: "confirme" });
+      },
+    }),
+    /Un partenaire est apparu pendant la préparation : Newcomer/
+  );
+});
+
+test("R468-01 : un service sans prestataire modifié ou ajouté pendant la fabrication arrête la sortie, sélection partielle comprise", async () => {
+  for (const exclus of [new Set(), new Set(["p1"])]) {
+    const a = agence(["Alpha", "Bravo"], (d) => {
+      sansPrestataire(d);
+      d.reservations_nets.push({ reservation_id: "sans", net_prevu: 100, net_paye: 100, paye_le: "2026-11-16" });
+    });
+    await assert.rejects(geste(a, { exclus, pendant: async () => (a.d.reservations_nets.at(-1).net_paye = 5000) }), /services sans prestataire ont changé/);
+  }
+});
+
+test("R468-01 et R468-05 : le mois passe par « figer » (vérifier, noter, relire) et le classeur par la lecture vérifiée", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
+  assert.match(vue, /await verifier\(\);\n\s*await noterTelecharges\(prep\.lot[^\n]*\n\s*return verifier\(\);/);
+  assert.equal((vue.match(/await figer\(prep\)/g) || []).length, 2, "PDF du mois et archive");
+  assert.match(vue, /releves: prep\.partiel \? lecture\.filter/);
+});
+
+test("R468-02 : un groupe plus haut qu'une page se pose élément par élément, chaque élément une fois et une seule", () => {
+  const x = (type, h) => ({ type, h });
+  const gros = { groupes: [[x("tete", 2), x("l1", 6), x("l2", 6), x("l3", 6), x("l4", 6), x("total", 2)]], rappel: () => ({ type: "rappel", h: 1, rappel: true }) };
+  const p = pagesFactices(10);
+  enchainer([gros], p);
+  assert.ok(p.pages.every((page) => page.reduce((s, y) => s + y.h, 0) <= 10), "aucune page ne déborde");
+  assert.deepEqual(p.pages.flat().filter((y) => !y.rappel).map((y) => y.type), ["tete", "l1", "l2", "l3", "l4", "total"]);
+  assert.ok(p.pages.slice(1).every((page) => page[0].type === "rappel"));
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves-pdf.mjs", import.meta.url), "utf8");
+  assert.match(vue, /if \(composees\.some\(deborde\)\) throw new Error/);
+});
+
+test("R468-03 : une version copiée sans nom s'imprime avec le nom de l'écran, sans toucher à la version", () => {
+  const version = { version: 1, contenu: { partenaire: { nom: "", adresse: "" }, lignes: [] } };
+  const d = documentPartenaire(MOIS, { releve: { nom: "Named Partner", adresse: "1 Road", versions: [] }, version });
+  assert.deepEqual(d.demande.releves[0].version.contenu.partenaire, { nom: "Named Partner", adresse: "1 Road" });
+  assert.equal(d.nom, "statement-2026-11-Named-Partner-v1");
+  assert.equal(version.contenu.partenaire.nom, "", "la version n'est pas modifiée");
+});
+
+// ---- Relecture de b187e57b --------------------------------------------------------------------------------------------
+test("R468-15 : une réponse perdue se vérifie en relisant la base avant d'annoncer « non facturé »", async () => {
+  const base = [{ id: "ancienne", type: "facture", reservation_id: "r-c" }];
+  const lignes = ["r-a", "r-b", "r-c"].map((id) => ({ reservation_id: id, libelle: id }));
+  const emettre = async (l) => {
+    if (l.reservation_id === "r-a") base.push({ id: "neuve", type: "facture", reservation_id: "r-a" });
+    throw new Error(l.reservation_id === "r-a" ? "réponse perdue" : "refusé");
+  };
+  const r = await emettreToutes(lignes, emettre, { avant: base.slice(), relire: async () => base });
+  assert.deepEqual([r.creees, r.refusees.map((x) => x.ligne.reservation_id), r.verifie], [1, ["r-b", "r-c"], true], "une ancienne facture du service ne compte pas");
+  const sans = await emettreToutes(lignes, emettre, { relire: async () => { throw new Error("hors ligne"); } });
+  assert.deepEqual([sans.refusees.length, sans.verifie], [3, false]);
+});
+
+test("R468-13 et R468-16 : la vente annulée se dit hors du total, et les boutons se rallument même si la relecture échoue", () => {
+  assert.deepEqual(notesLigne(calculerLigne({ origine: "service", annule: true, vente: 100, factures: [] }))[0], "Cancelled, sale not in the total");
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
+  assert.match(vue, /enCours\.then\(async \(\) => \{[\s\S]*?try \{[\s\S]*?\} finally \{\s*etatEcran\.occupe = false;/);
 });

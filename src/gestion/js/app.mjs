@@ -982,6 +982,13 @@ function placerFocus(principal, mode, hash, premier) {
   }, 1000);
 }
 
+const oublierRetourCompta = () => {
+  try {
+    sessionStorage.removeItem(CLE_RETOUR_COMPTA);
+  } catch {
+    // stockage refusé
+  }
+};
 const lireSession = (cle) => {
   try {
     return sessionStorage.getItem(cle);
@@ -1127,6 +1134,8 @@ async function afficher() {
   const avantCompta = etat.entiteId;
   const retourCompta = /^#\/comptabilite/.test(location.hash) && lireSession(CLE_RETOUR_COMPTA);
   if (retourCompta && retourCompta !== etat.entiteId && entitesAccessibles().some((e) => e.id === retourCompta)) changerEntite(retourCompta, { naviguer: false });
+  // Parti ailleurs que sur une fiche : l'aller-retour est fini, revenir plus tard à la Comptabilité ne change plus l'entreprise du menu.
+  else if (!retourCompta && !/[?&]retour=compta/.test(location.hash) && !/^#\/(dossier|reservation|partenaire|client|document|facture)\/[^/?]+/.test(location.hash)) oublierRetourCompta();
   if (choixEntite.entite) {
     changerEntite(choixEntite.entite, { naviguer: false });
     if (/[?&]retour=compta/.test(location.hash)) {

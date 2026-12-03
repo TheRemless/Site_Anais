@@ -22,12 +22,14 @@ const essayer = async (f) => {
   }
 };
 
-export async function chargerMois({ acces, mois, ajd }) {
+// `banque` : la personne voit la Banque dans une entreprise au moins. Le filtre de l'écran ne compte pas : un compte rangé sous l'Agence reçoit les commissions
+// d'Excursions.
+export async function chargerMois({ acces, mois, ajd, banque = acces.some((a) => a.onglets.includes("banque")) }) {
   const s = etat.store;
   const avec = (onglet) => acces.filter((a) => a.onglets.includes(onglet));
   const parEntreprise = (liste, f) => Promise.all(liste.map(async (a) => [a.id, await essayer(() => f(a.id))])).then((l) => new Map(l));
   const [comptes, preparer, factures, releves, salaires, sortis] = await Promise.all([
-    avec("banque").length ? essayer(async () => Promise.all(((await comptesDeLOrganisation()) || []).map(async (compte) => ({ compte, ...(await essayer(() => s.banqueMois(compte.id, mois, []))) })))) : { valeur: [] },
+    banque ? essayer(async () => Promise.all(((await comptesDeLOrganisation()) || []).map(async (compte) => ({ compte, ...(await essayer(() => s.banqueMois(compte.id, mois, []))) })))) : { valeur: [] },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireAPreparer()) : { valeur: [] },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireListe()) : { valeur: [] },
     parEntreprise(avec("releves"), async (id) => {
@@ -40,7 +42,7 @@ export async function chargerMois({ acces, mois, ajd }) {
     }),
     parEntreprise(avec("du"), (id) => (typeof s.banqueNetsSortis === "function" ? s.banqueNetsSortis(id) : [])),
   ]);
-  return { mois, ajd, acces, comptes, preparer, factures, releves, salaires, sortis };
+  return { mois, ajd, acces, banque, comptes, preparer, factures, releves, salaires, sortis };
 }
 
 // `[]` à banqueMois : les parts des autres relevés ne servent qu'à valider une proposition, le mois ne les lit pas.
@@ -63,8 +65,11 @@ export function cloture(d) {
     if (a_("du")) {
       const s = d.sortis.get(a.id) || {};
       const carte = sortisParNet(s.valeur || []);
-      etapes.push(C.etapeDu({ ...base, netDe: (r) => netAvecBanque(cx.netDe(r), carte) }));
+      // Sans les sorties de la banque, un partenaire déjà payé paraîtrait encore dû.
+      etapes.push(s.erreur ? illisible("du", s.erreur) : C.etapeDu({ ...base, netDe: (r) => netAvecBanque(cx.netDe(r), carte) }));
     }
+    const sansDate = C.etapeSansDate({ ...base, resumes: cx.peut("finances.voir") && !cx.modeTaxi() ? cx.resumes() : [], commissions: cx.voitNets() && cx.modeExcursions(), nets: a_("du") });
+    if (sansDate.n) etapes.push(sansDate);
     const rel = d.releves.get(a.id);
     if (a_("fiduciaire")) {
       const responsable = cx.peut("fiduciaire.gerer");
@@ -98,14 +103,21 @@ export function recoupements(d, ids) {
     parDevise.set(g.devise, g);
   }
   return [...parDevise.values()].map((g) => {
-    const comptes = (d.comptes.valeur || []).filter((c) => c.valeur && c.valeur.imp && String(c.compte.devise || "").toUpperCase() === String(g.devise).toUpperCase());
+    const tous = (d.comptes.valeur || []).filter((c) => String(c.compte.devise || "").toUpperCase() === String(g.devise).toUpperCase());
+    const comptes = tous.filter((c) => c.valeur && c.valeur.imp);
+    // Ce qui empêche de conclure, compte par compte : pas lu, pas importé, importé avant la fin du mois.
+    const manquants = tous.map((c) => ({ compte: c.compte, pourquoi: c.erreur || !c.valeur ? "illisible" : !c.valeur.imp ? "absent" : C.importPartiel(c.valeur.imp) ? "partiel" : null })).filter((x) => x.pourquoi);
     const fiches = new Set(g.services.map((s) => s.net && s.net.id));
-    const parts = comptes.length ? comptes.flatMap((c) => c.valeur.rapprochements.filter((r) => r.statut === "valide" && fiches.has(r.cible_id))) : null;
+    // Une part de ces entreprises dont la fiche n'existe plus, ou que la personne ne voit pas, compte aussi : l'argent est passé par la banque.
+    const parts = comptes.length ? comptes.flatMap((c) => c.valeur.rapprochements.filter((r) => r.statut === "valide" && (fiches.has(r.cible_id) || (r.cible_id && g.ids.includes(r.cible_entite_id))))) : null;
     const restants = comptes.flatMap((c) => c.valeur.mouvements.filter((m) => m.statut === "propose" || m.statut === "a_expliquer"));
     return {
       devise: g.devise,
       ids: g.ids,
       comptes: comptes.map((c) => c.compte),
+      // « sans » : pas de Banque pour cette personne, il n'y a rien à comparer ni à réclamer.
+      banque: !d.banque ? "sans" : d.comptes.erreur ? "illisible" : comptes.length ? "lue" : manquants.some((x) => x.pourquoi === "illisible") ? "illisible" : tous.length ? "absente" : "sans_compte",
+      manquants,
       aExpliquer: { entrees: restants.filter((m) => m.montant > 0).length, sorties: restants.filter((m) => m.montant < 0).length },
       commission: C.duServiceALaBanque({ sens: "commission", mois: d.mois, services: g.services, parts }),
       net: C.duServiceALaBanque({ sens: "net", mois: d.mois, services: g.services, parts }),

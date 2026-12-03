@@ -354,9 +354,8 @@ export function questionAnnulation(r, documents) {
 
 // En mode excursions, les dates du dossier sont celles de ses réservations : première et dernière date de service.
 export async function synchroniserDatesDossier(dossierId) {
-  if (!modeExcursions()) return;
-  const d = etat.db.dossiers.find((x) => x.id === dossierId);
-  if (!d) return;
-  const dates = datesDepuisReservations(etat.db.reservations.filter((r) => r.dossier_id === dossierId));
+  const d = etat.brut.dossiers.find((x) => x.id === dossierId);
+  if (!d || !contexteEntreprise(d.entite_id).modeExcursions()) return;
+  const dates = datesDepuisReservations(etat.brut.reservations.filter((r) => r.dossier_id === dossierId));
   if (dates.date_depart !== (d.date_depart || null) || dates.date_retour !== (d.date_retour || null)) await modifier("dossiers", dossierId, dates);
 }

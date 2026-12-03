@@ -1,7 +1,7 @@
 // Export tableur des relevés d'un mois : un classeur Excel (synthèse, services, factures) et un CSV des services. Sans bibliothèque :
 // un fichier .xlsx est une archive ZIP de quelques fichiers XML (zip-simple.mjs). Fonctions pures.
 import { notesLigne, paiementsEn, moisEn } from "./releves-textes.mjs";
-import { totaux } from "./releves-calc.mjs";
+import { totaux, dateCommission } from "./releves-calc.mjs";
 import { construireZip, crc32 } from "./zip-simple.mjs";
 
 export { crc32 };
@@ -14,7 +14,7 @@ const argent = (v) => (v === null || v === undefined || v === "" ? "" : { argent
 // releves : ceux de relevesDuMois (releves-calc.mjs) ; etats : texte anglais de l'état d'un relevé.
 export function feuillesDuMois({ releves, devise, mois, etat, partiel = null }) {
   const nom = (r) => r.nom || (r.cle ? "Partner name missing" : "No provider");
-  const synthese = [["Partner", "Services", `Sale (${devise})`, `Money in (${devise})`, `Money out (${devise})`, `Balance (${devise})`, `Agency share (${devise})`, `Invoiced (${devise})`, `Still to pay (${devise})`, `Still to receive (${devise})`, "Services without invoice", "Statement"]];
+  const synthese = [["Partner", "Services", `Sale (${devise})`, `Money in (${devise})`, `Money out (${devise})`, `Balance (${devise})`, `Agency share (${devise})`, `Invoiced (${devise})`, `Not recorded as paid (${devise})`, `Still to receive (${devise})`, "Services without invoice", "Statement"]];
   const rangee = (libelle, t, mention) => [libelle, t.services, argent(t.vente), argent(t.entrees), argent(t.sorties), argent(t.solde), argent(t.part), argent(t.facture), argent(t.reste_net), argent(t.reste_commission), t.sans_facture, mention];
   for (const r of releves) synthese.push(rangee(nom(r), r.totaux, etat(r)));
   synthese.push(rangee(partiel ? `Total ${moisEn(mois)}, selected partners only (${partiel.choisis} of ${partiel.total})` : `Total ${moisEn(mois)}`, totaux(releves.flatMap((r) => r.lignes)), ""));
@@ -24,7 +24,7 @@ export function feuillesDuMois({ releves, devise, mois, etat, partiel = null }) 
     for (const l of r.lignes) {
       const p = paiementsEn(l);
       const dernier = l.net_paye ? l.paye_le : null;
-      services.push([nom(r), date(l.date_service), l.dossier, l.client || "", l.libelle, l.sur_place ? "Provider" : "Agency", argent(l.origine === "service" ? l.vente : null), argent(l.net_prevu), argent(l.net_paye), p.length > 1 ? p.map((x) => x.date).join(", ") : date(dernier), argent(l.commission_prevue), argent(l.commission_recue), date(l.commission_recue_le), argent(l.origine === "service" ? l.part : null), argent(l.facture), l.factures.map((f) => f.numero).join(", "), devise, notesLigne(l).join(". ")]);
+      services.push([nom(r), date(l.date_service), l.dossier, l.client || "", l.libelle, l.sur_place ? "Provider" : "Agency", argent(l.origine === "service" ? l.vente : null), argent(l.net_prevu), argent(l.net_paye), p.length > 1 ? p.map((x) => x.date).join(", ") : date(dernier), argent(l.commission_prevue), argent(l.commission_recue), date(dateCommission(l)), argent(l.origine === "service" ? l.part : null), argent(l.facture), l.factures.map((f) => f.numero).join(", "), devise, notesLigne(l).join(". ")]);
       for (const f of l.factures) factures.push([nom(r), f.numero, f.type === "avoir" ? "Credit note" : "Invoice", date(f.date), argent(f.montant), f.devise || devise, l.dossier, date(l.date_service), l.libelle]);
     }
   }

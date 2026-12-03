@@ -6,6 +6,7 @@ import { aRecevoirParPartenaire, sommeRestes } from "./encaisser-calc.mjs";
 import { duParPartenaire } from "./operations-calc.mjs";
 import { versementsDe } from "./paiements-partenaire-calc.mjs";
 import { compteParStatut } from "./banque-calc.mjs";
+import { dateCommission } from "./fiduciaire-calc.mjs";
 
 const c2 = (x) => Math.round((Number(x) || 0) * 100);
 const rond = (c) => c / 100;
@@ -67,6 +68,19 @@ export function etapeDu({ reservations, netDe, ecartees = new Set(), mois, devis
   return { cle: "du", etat: ETAT(dus.length, groupes.filter((g) => g.mois === mois).length), n: new Set(dus.map((g) => g.partenaire_id || "")).size, total: groupes.filter((g) => g.mois === mois).length, montants: [{ montant: somme(dus), devise }], avant: anciens.length, montantsAvant: [{ montant: somme(anciens), devise }], lignes: dus };
 }
 
+// De l'argent attendu ou dû sur quelque chose sans date : aucun mois ne le compte, donc chaque mois le rappelle. Un service ou un départ sans date et sans
+// argent en attente (un devis en cours) ne se rappelle pas.
+export function etapeSansDate({ reservations, netDe, ecartees = new Set(), resumes = [], commissions = false, nets = false }) {
+  const services = actives(reservations, ecartees).filter((r) => {
+    if (r.date_service) return false;
+    const n = netDe(r) || {};
+    return r.paye_sur_place ? commissions && !n.commission_recue_le && c2(n.commission_prevue) > c2(n.commission_recue) : nets && c2(n.net_prevu) > c2(n.net_paye);
+  });
+  const dossiers = clientsQuiDoivent(resumes).filter((r) => !r.dossier.date_depart);
+  const lignes = [...services.map((r) => ({ reservation: r })), ...dossiers.map((r) => ({ dossier: r.dossier }))];
+  return { cle: "sans_date", etat: ETAT(lignes.length, 0), n: lignes.length, total: lignes.length, montants: [], services: services.length, dossiers: dossiers.length, lignes };
+}
+
 // Factures pour la fiduciaire. `preparer` : ce que la base propose (toutes entreprises), `factures` : celles déjà créées ; `id` : l'entreprise.
 // Une ligne se rattache au mois de son service ; un service supprimé ou sans date, encore facturé, se montre toujours.
 // `cause` : ce qui empêche de créer la facture, null quand il suffit de la créer.
@@ -117,13 +131,14 @@ export function etapeSalaires({ employes, fiches, mois }) {
   return { cle: "salaires", etat: ETAT(lignes.length, enPoste.length), n: lignes.length, total: enPoste.length, montants: [], lignes };
 }
 
+export const importPartiel = (imp) => !!imp && (imp.controles || []).some((c) => c.code === "mois_complet" && c.etat !== "ok");
 // La banque, compte par compte : le relevé est-il là jusqu'à la fin du mois, et que reste-t-il à expliquer ? `d` : banqueMois.
 export function etapesCompte({ compte, d, mois, ajd }) {
   if (!d) return [{ cle: "import", compte, etat: "illisible", n: 0, montants: [] }];
   const fini = ajd > finDe(mois);
   const imp = d.imp;
   // « Mois complet » en alerte : le fichier a été demandé avant la fin du mois, il peut manquer des lignes.
-  const partiel = !!imp && (imp.controles || []).some((c) => c.code === "mois_complet" && c.etat !== "ok");
+  const partiel = importPartiel(imp);
   const pret = !!imp && !partiel;
   const etapes = [{ cle: "import", compte, etat: pret ? "fait" : fini ? "a_faire" : "attente", n: pret ? 0 : 1, montants: [], partiel, importe: !!imp }];
   if (imp) {
@@ -146,7 +161,7 @@ export const utiles = (etapes) => (etapes || []).filter((e) => e.etat !== "rien"
 // `parts` : les parts validées des mouvements du mois { cible, cible_id, montant, mouvement_id } ; null sans relevé importé.
 const versements = {
   // Une commission reçue en plusieurs fois n'a qu'une date, celle du dernier versement.
-  commission: (n) => (nombre(n.commission_recue) ? [{ date: n.commission_recue_le || n.commission_partielle_le || null, montant: Number(n.commission_recue), moyen: n.commission_recue_moyen || null }] : []),
+  commission: (n) => (nombre(n.commission_recue) ? [{ date: dateCommission(n), montant: Number(n.commission_recue), moyen: n.commission_recue_moyen || null }] : []),
   net: (n) => {
     const v = versementsDe(n);
     return v.length ? v.map((x) => ({ date: x.date || null, montant: Number(x.montant), moyen: x.moyen || null })) : nombre(n.net_paye) ? [{ date: n.paye_le || null, montant: Number(n.net_paye), moyen: n.paye_moyen || null }] : [];

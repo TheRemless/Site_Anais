@@ -10,6 +10,8 @@
 import { correctionCommission } from "./encaisser-calc.mjs";
 
 const nombre = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
+// La date du versement partiel est la plus tardive connue : la fiduciaire date par elle (relectures R446-B02 et B09).
+const plusTardive = (...dates) => dates.filter(Boolean).sort().at(-1) || null;
 const c2 = (x) => Math.round(Number(x) * 100);
 
 // Ce mouvement s'ajoute-t-il à ce qui est déjà noté reçu, ou en fait-il partie ? La banque ne le dit pas quand une partie du reçu noté n'y
@@ -61,7 +63,7 @@ export function planCorrection(r, n, { juste, motif, note = "", dejaBanque = 0, 
       commission_ecart_motif: null,
       commission_ecart_note: null,
       // La banque ne montre pas encore tout : le service redevient à encaisser, le reste n'est pas inventé.
-      ...(vu < cible ? { commission_recue_le: null, commission_partielle_le: date } : {}),
+      ...(vu < cible ? { commission_recue_le: null, commission_partielle_le: plusTardive(net.commission_partielle_le, net.commission_recue_le, date) } : {}),
     };
     return { ...rien, solde, retour: Object.fromEntries(Object.keys(solde).map((k) => [k, net[k] ?? (k === "commission_soldee_par_correction" ? false : null)])) };
   }
@@ -73,6 +75,10 @@ export function planCorrection(r, n, { juste, motif, note = "", dejaBanque = 0, 
     prevue = { commission: res.commission, note: res.note };
   }
   // Sans reçu noté, rien à relever : la base compte alors le prévu.
-  const ecrit = recu !== null && vu > c2(recu) ? { commission_recue: vu / 100, ...(vu === cible ? { commission_recue_le: date } : { commission_partielle_le: date }) } : null;
+  // Sans rien de reçu, une ancienne date partielle ne compte plus : elle est remplacée, ou effacée au solde.
+  const partielAvant = Number(recu) > 0 ? net.commission_partielle_le : null;
+  const ecrit = recu !== null && vu > c2(recu)
+    ? { commission_recue: vu / 100, ...(vu === cible ? { commission_recue_le: date, ...(net.commission_partielle_le && !partielAvant ? { commission_partielle_le: null } : {}) } : { commission_partielle_le: plusTardive(partielAvant, date) }) }
+    : null;
   return prevue || ecrit ? { ...rien, prevue, recu: ecrit } : { erreur: "inchange" };
 }

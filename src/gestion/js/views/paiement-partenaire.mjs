@@ -365,7 +365,7 @@ export function sectionAPayerDossier(d) {
         const r = l.reservation;
         return h(
           "li",
-          { class: `pp-ligne ${l.etat}` },
+          { class: `pp-ligne ${l.etat}`, "data-reservation": r.id },
           h(
             "div",
             { class: "pp-quoi" },
