@@ -236,6 +236,7 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
 .banque-expliquer .banque-part > .bouton-icone { grid-column: 2; justify-self: end; }
 .banque-expliquer-pied { display: flex; justify-content: space-between; align-items: center; gap: var(--espace-3); margin-top: var(--espace-3); }
 .banque-ignorer { margin-top: var(--espace-3); color: var(--texte-2); }
+.banque-panneau-bloc > h3:focus { outline: none; }
 .banque-correction:empty { display: none; }
 .banque-correction-ligne { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: baseline; margin: 0; font-size: var(--texte-s); }
 .banque-correction-form { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0 var(--espace-3); align-items: end; padding: var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface-2); }

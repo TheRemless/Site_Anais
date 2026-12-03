@@ -12,7 +12,7 @@ import { MOTIFS_CORRECTION, luCorrection } from "../encaisser-calc.mjs";
 import { planCorrection, versement } from "../banque-correction.mjs";
 import { MOYENS_DEFAUT } from "../defauts.mjs";
 import { nomMoyen } from "../reglages-calc.mjs";
-import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
+import { h, modal, toast as afficherMessage, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
@@ -23,6 +23,18 @@ import {
 import { attenduFiche, masquerNumeros, entitesOrganisation, fichesCandidates, paiementsCandidats, AVEC_FICHE, MANQUE_FICHE, refusLisible } from "../banque-fiches.mjs";
 
 const CSS = "css/banque.css";
+// Les erreurs restent affichées jusqu'à leur fermeture (ui.mjs). Celles de cet écran, et elles seules, sont retirées quand un geste suivant a réussi.
+// Une erreur qui laisse quelque chose à vérifier ou à reprendre porte son mouvement : elle reste jusqu'à ce que CE mouvement soit enregistré.
+let avertissements = [];
+function toast(message, erreur = false, mouvement = null) {
+  afficherMessage(message, erreur);
+  if (erreur) avertissements.push({ t: document.getElementById("toasts").lastElementChild, mouvement });
+}
+function retirerAvertissements(mouvement = null) {
+  const partent = avertissements.filter((x) => !x.mouvement || x.mouvement === mouvement);
+  avertissements = avertissements.filter((x) => !partent.includes(x) && x.t.isConnected);
+  partent.forEach((x) => x.t.dispatchEvent(new Event("toast-partir")));
+}
 const ERREURS = {
   compte_introuvable: N_("Ce compte n'est plus accessible."),
   droit: N_("Vos droits ne permettent pas ce geste."),
@@ -270,12 +282,14 @@ export async function vueBanque() {
     try {
       const r = await travail();
       fait = true;
+      // Un geste passé : les avertissements d'avant ne valent plus, ils ne restent pas à côté de la réussite.
+      retirerAvertissements();
       if (succes) toast(typeof succes === "function" ? succes(r) : succes);
       await charger();
     } catch (err) {
       // Les refus de la base arrivent en français (migration 206) : traduits s'ils sont connus du dictionnaire (REFUS_BASE).
       // Une erreur technique de Postgres (contrainte, relation) n'arrive jamais brute (refusLisible, défaut du 02.12.2026).
-      toast(tr(refusLisible(err.message || String(err))), true);
+      toast(tr(refusLisible(err.message || String(err))), true, err.aReprendre || null);
       // Ce que l'écran croyait des fiches était peut-être périmé (rapprochées ailleurs entre-temps) : relu à la prochaine lecture.
       if (!fait) autres = null;
     } finally {
@@ -623,6 +637,8 @@ export async function vueBanque() {
     const agit = ecrit && !m.masque;
     // Ce qui empêche de la valider (fiche déjà réglée, autre devise, service annulé) : ni coche ni « Valider », la proposition dit pourquoi et quoi faire.
     const bloque = blocage(p);
+    // Sur la première proposition, et seulement si aucune ne peut être validée : ces deux gestes portent sur le mouvement, pas sur la proposition.
+    const issue = bloque && m.bloque && !rang;
     const coche = agit && !bloque ? h("input", { type: "checkbox", class: "banque-choix", "data-lot": p.lot, "aria-label": tr("Choisir cette proposition pour la valider en lot"), checked: ecran.choisis.has(p.lot), onchange: (e) => cocher(m, p, e.target.checked) }) : null;
     return h(
       "div",
@@ -634,9 +650,26 @@ export async function vueBanque() {
       agit
         ? h("div", { class: "banque-mvt-actions" },
           bloque ? null : h("button", { type: "button", class: "principal", onclick: () => agir(() => etat.store.banqueRpc("banque_valider", { p_lots: [p.lot] }), tr("Rapprochement validé")) }, tr("Valider")),
-          h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [p.lot] }), tr("Proposition refusée")) }, tr("Refuser")))
+          h("button", { type: "button", class: "secondaire", onclick: () => agir(() => etat.store.banqueRpc("banque_refuser", { p_lots: [p.lot] }), tr("Proposition refusée")) }, tr("Refuser")),
+          // Une proposition impossible ne laisse jamais sans issue visible (demande de Jérémy du 02.12.2026) : les deux autres gestes sont ici aussi, pas
+          // seulement sous le formulaire, hors de vue. Un mouvement expliqué en partie ne s'ignore pas (la base le refuse).
+          !issue ? null : h("button", { type: "button", class: "secondaire", onclick: (e) => allerExpliquer(e.currentTarget) }, tr("Expliquer")),
+          !issue || validesDe(m).length ? null : h("button", { type: "button", class: "secondaire", onclick: () => ignorer(m) }, tr("Ignorer")))
         : null
     );
+  }
+
+  // Du bouton « Expliquer » d'une proposition au formulaire du même panneau (ou de la feuille du téléphone). Seul le panneau défile, pas la page.
+  function allerExpliquer(bouton) {
+    const bloc = bouton.closest(".banque-panneau-corps")?.querySelector(".banque-expliquer")?.closest(".banque-panneau-bloc");
+    const cadre = bouton.closest(".banque-panneau, .modal-defile");
+    if (!bloc || !cadre) return;
+    const tete = cadre.querySelector(".banque-panneau-tete");
+    cadre.scrollTop += bloc.getBoundingClientRect().top - cadre.getBoundingClientRect().top - (tete ? tete.offsetHeight : 0);
+    // Au doigt, le focus va au titre : sur un champ, il ouvrirait la liste ou le clavier.
+    const titreBloc = bloc.querySelector("h3");
+    titreBloc.tabIndex = -1;
+    (window.matchMedia("(pointer: coarse)").matches ? titreBloc : bloc.querySelector("select")).focus({ preventScroll: true });
   }
 
   async function ignorer(m) {
@@ -835,6 +868,7 @@ export async function vueBanque() {
   async function finirEnregistrement(m, corrections, aNoter) {
     oublierReprises(m);
     incertains.delete(m.id);
+    retirerAvertissements(m.id);
     let recuManque = false;
     for (const x of aNoter) await ecrireNet(x.ligne.id, x.recu, x.ligne).catch(() => (recuManque = true));
     return { corrigees: corrections.length, recuManque };
@@ -902,7 +936,7 @@ export async function vueBanque() {
         if (refusConnu(err.message)) throw err;
         const d = await etat.store.banqueMois(ecran.compteId, ecran.periode, []).catch(() => null);
         if (!d) incertains.set(m.id, aNoter);
-        if (!d) throw Object.assign(new Error([tr("La connexion a coupé pendant l'enregistrement : vérifiez le réseau, puis recommencez ici même."), defaire.length || faites.length ? tr("La commission est peut-être déjà corrigée.") : ""].filter(Boolean).join(" ")), { incertain: true });
+        if (!d) throw Object.assign(new Error([tr("La connexion a coupé pendant l'enregistrement : vérifiez le réseau, puis recommencez ici même."), defaire.length || faites.length ? tr("La commission est peut-être déjà corrigée.") : ""].filter(Boolean).join(" ")), { incertain: true, aReprendre: m.id });
         if (!dejaClasse(d, m)) throw err;
       });
     } catch (err) {
@@ -911,8 +945,8 @@ export async function vueBanque() {
       for (const f of defaire) await f().catch(() => (remis = false));
       if (remis) oublierReprises(m);
       const raison = tr(refusLisible(motifRefus(err).message || String(err))).replace(/[^.!?]$/, "$&.");
-      if (!remis) throw new Error(tr("{raison} La commission corrigée n'a pas pu être remise comme avant : vérifiez-la dans le dossier.", { raison }));
-      if (faites.length) throw new Error(tr("{raison} La commission est corrigée, mais le mouvement reste à expliquer.", { raison }));
+      if (!remis) throw Object.assign(new Error(tr("{raison} La commission corrigée n'a pas pu être remise comme avant : vérifiez-la dans le dossier.", { raison })), { aReprendre: m.id });
+      if (faites.length) throw Object.assign(new Error(tr("{raison} La commission est corrigée, mais le mouvement reste à expliquer.", { raison })), { aReprendre: m.id });
       throw new Error(raison);
     }
     return finirEnregistrement(m, corrections, aNoter);
@@ -961,7 +995,7 @@ export async function vueBanque() {
     const partenaireConnu = nomCp ? (etat.brut.partenaires || []).find((x) => plat(x.nom).length >= 4 && nomCp.includes(plat(x.nom))) : null;
 
     function choixFiche(part, nomGroupe) {
-      const recherche = h("input", { type: "search", class: "banque-fiche-recherche", "aria-label": tr("Chercher une fiche"), placeholder: tr("Partenaire, dossier, client ou montant") });
+      const recherche = h("input", { type: "search", class: "banque-fiche-recherche", "aria-label": tr("Chercher une fiche"), placeholder: tr("Partenaire, dossier, montant…") });
       const liste = h("div", { class: "banque-fiches", role: "radiogroup", "aria-label": tr("Fiches") });
       const correction = h("div", { class: "banque-correction" });
       const caseDevises = h("input", { type: "checkbox", onchange: (e) => ((autresDevises = e.target.checked), dessiner()) });
@@ -1245,7 +1279,7 @@ export async function vueBanque() {
       const r = await etat.store.banqueFonction({ action: "rapprocher", compte_id: ecran.compteId, import_id: ecran.d.imp.id });
       if (r.statut !== 200) toast(erreurTexte(r.corps.erreur), true);
       else if (r.corps.statut_ia && !["ok", "demo", "sans_ia"].includes(r.corps.statut_ia)) toast(tr("L'IA n'a pas répondu ({statut}) : les règles du code sont posées, réessayez plus tard.", { statut: r.corps.statut_ia }), true);
-      else toast(tr("{p} propositions, {q} questions.", { p: r.corps.propositions || 0, q: r.corps.questions || 0 }));
+      else retirerAvertissements(), toast(tr("{p} propositions, {q} questions.", { p: r.corps.propositions || 0, q: r.corps.questions || 0 }));
       await charger({ tout: true });
     } catch (err) {
       toast(err.message, true);
@@ -1478,6 +1512,7 @@ export async function vueBanque() {
         ecran.onglet = "mouvements";
         ecran.filtre = "a_traiter";
         changerAdresse();
+        retirerAvertissements();
         toast(tr("Relevé importé : {n} mouvements.", { n: r.corps.mouvements.length }));
         await charger({ tout: true });
         rendre();
@@ -1504,6 +1539,7 @@ export async function vueBanque() {
               const r = await etat.store.banqueFonction({ action: "mot_de_passe", compte_id: c.id, mot_de_passe: mdp.value });
               mdp.value = "";
               if (r.statut !== 200) return toast(erreurTexte(r.corps.erreur), true);
+              retirerAvertissements();
               toast(tr("Mot de passe enregistré"));
               ecran.comptes = await etat.store.banqueComptes();
               dessiner();
@@ -1524,6 +1560,7 @@ export async function vueBanque() {
             await etat.store.banqueRpc("banque_compte_enregistrer", { p: { entite_id: etat.entiteId, format: "krungthai", banque: banque.value, libelle: libelle.value, numero: numero.value, devise: deviseC.value.toUpperCase(), titulaire: titulaire.value } });
             ecran.comptes = await etat.store.banqueComptes();
             change = true;
+            retirerAvertissements();
             toast(tr("Compte ajouté"));
             dessiner();
           } catch (err) {
