@@ -794,17 +794,17 @@ await bloc(async () => {
   const b = await effacerVraiment(db, { clients: [U] }), restent = (await q(db, "select nom from demandes_site where ref like 'SZ%' order by ref")).map((x) => x.nom);
   ok(b.recu && JSON.stringify(restent) === JSON.stringify(noms.filter((x) => x[1] === "reste").map((x) => x[0])) && b.mentions_n.numero === 5, `demandes du site à son numéro : seules celles à son nom partent (restent ${restent.join(", ")})${b.recu ? "" : ` : ${JSON.stringify(b).slice(0, 200)}`}`);
   // Une fiche déjà supprimée au même numéro : le mari, une particule commune, et la sienne (R451-29).
-  for (const [p, n, p2, n2, sienne] of [["Ursule", "Passavant", "Paul", "Passavant", false], ["Marie", "van der Berg", "Paul", "van Dijk", false], ["Ursule", "Passavant", "Ursule", "Passavant Martin", true], ["Ursule", "Passavant", "Paul et Ursule", "Passavant", false]]) {
+  for (const [p, n, p2, n2, sienne] of [["Ursule", "Passavant", "Paul", "Passavant", false], ["Marie", "van der Berg", "Paul", "van Dijk", false], ["Ursule", "Passavant", "Ursule", "Passavant Martin", true], [null, "Passavant", "Paul", "Passavant", false], [null, "de Souza", "Paul", "de Souza", false], ["Ursule", "Passavant", "Paul et Ursule", "Passavant", false]]) {
     const x = await copier(origine), M = uid("A", 8830), DM = uid("A", 8831), f = `${O.A.e1}/${DM}/${uid("A", 8832)}-passeport.pdf`;
     await sous(x, O.A.admin, `insert into clients (id, entite_id, prenom, nom, telephone) values ('${M}', '${O.A.e1}', '${p2}', '${n2}', '+447700900652')`);
     await sous(x, O.A.admin, `update clients set telephone = '${N1}', email = 'couple@exemple.test' where id = '${M}'`);
     await x.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${DM}', '${O.A.e1}', 'MARI', '${M}'); insert into storage.objects (bucket_id, name) values ('pieces', '${f}'); delete from dossiers where id = '${DM}'; ${partiAvant(DM)}`);
     await sous(x, O.A.admin, `delete from clients where id = '${M}'`);
-    await x.exec(`insert into clients (id, entite_id, prenom, nom, telephone, email) values ('${U}', '${O.A.e1}', '${p}', '${n}', '${N1}', 'couple@exemple.test')`);
+    await x.exec(`insert into clients (id, entite_id, prenom, nom, telephone, email) values ('${U}', '${O.A.e1}', ${p ? lit(p) : "null"}, '${n}', '${N1}', 'couple@exemple.test')`);
     const e0 = await effacer(x, { clients: [U] });
     ok(sienne ? !!e0.jeton : e0.refus === "autres_fiches" && e0.fiches.length === 1 && e0.fiches[0].genre === "supprimee" && e0.fiches[0].nom === `${p2} ${n2}`, `… ${sienne ? "même nom et même numéro : sans question" : "c'est une question, avec son nom"}`);
     const y = await effacerVraiment(x, { clients: [U], distincts: sienne ? [] : [M] });
-    ok(y.recu && y.anciennes === (sienne ? 1 : 0) && ((await q(x, "select 1 from fichiers_a_effacer where chemin = $1", [f])).length === 1) === sienne, `fiche supprimée au même numéro et à la même adresse, « ${p2} ${n2} » pour « ${p} ${n} » : ${sienne ? "la sienne, son passeport part" : "pas elle, le passeport reste"}${y.recu ? "" : ` : ${JSON.stringify(y).slice(0, 200)}`}`);
+    ok(y.recu && y.anciennes === (sienne ? 1 : 0) && ((await q(x, "select 1 from fichiers_a_effacer where chemin = $1", [f])).length === 1) === sienne, `fiche supprimée au même numéro et à la même adresse, « ${p2} ${n2} » pour « ${[p, n].filter(Boolean).join(" ")} » : ${sienne ? "la sienne, son passeport part" : "pas elle, le passeport reste"}${y.recu ? "" : ` : ${JSON.stringify(y).slice(0, 200)}`}`);
     await x.close();
   }
 });

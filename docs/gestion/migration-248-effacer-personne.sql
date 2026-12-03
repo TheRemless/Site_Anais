@@ -395,9 +395,10 @@ create or replace function eff_mots(p text) returns text language sql immutable 
   select btrim(regexp_replace(eff_fondre(p), '[^0-9a-zÀ-῿Ⰰ-ⷿぁ-퟿豈-﫿ﹰ-ﻼ]+', ' ', 'g'))
 $$;
 -- Un nom trouvé à côté d'un numéro ou d'un lien (profil WhatsApp, demande du site, fiche supprimée) est-il le sien ? Tous ses mots sont dans un de ses noms, et pas seulement
--- le nom de famille : « Paul Passavant » et « Passavant » ne sont pas « Ursule Passavant ». p_large : il peut aussi en dire plus (« Ursule Passavant Martin »), jamais deux personnes.
+-- le nom de famille : « Paul Passavant » et « Passavant » ne sont pas « Ursule Passavant ». p_large : il peut aussi en dire plus (« Ursule Passavant Martin »), jamais deux personnes,
+-- et jamais pour une fiche sans prénom : « Passavant » n'est pas « Paul Passavant ».
 create or replace function eff_est_elle(p_nom text, p_noms text[], p_prenoms text[], p_large boolean default false) returns boolean language sql immutable set search_path = public, pg_temp as $$
-  select m <> '{}' and exists (select 1 from unnest(p_noms) d, lateral (select string_to_array(eff_mots(d), ' ') w) y where w <> '{}' and (w @> m or (p_large and m @> w and not m && array['et', 'and', 'und', 'avec', 'with'] and p_nom !~ '[&+/]')))
+  select m <> '{}' and exists (select 1 from unnest(p_noms) d, lateral (select string_to_array(eff_mots(d), ' ') w) y where w <> '{}' and (w @> m or (p_large and cardinality(p_prenoms) > 0 and m @> w and not m && array['et', 'and', 'und', 'avec', 'with'] and p_nom !~ '[&+/]')))
     and (cardinality(p_prenoms) = 0 or m && array(select w from unnest(p_prenoms) d, unnest(string_to_array(eff_mots(d), ' ')) w)) from (select string_to_array(eff_mots(p_nom), ' ') m) x
 $$;
 -- Les écritures voisines d'un mot sans accent : « muller » s'écrit aussi « mueller », et l'inverse.
