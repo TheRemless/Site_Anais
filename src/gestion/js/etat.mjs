@@ -14,7 +14,7 @@ import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
 import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
-import { tr, definirLangue, langueStockee, estLangue, pretLangue, langueChoisie } from "./i18n.mjs";
+import { tr, definirLangue, langueSansChoix, enThai, langueStockee, estLangue, pretLangue, langueChoisie } from "./i18n.mjs";
 import { exempleDe, noterExemples } from "./exemples.mjs";
 import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
@@ -249,19 +249,21 @@ export function appliquerWhatsApp(neuf) {
 
 // Langue de l'interface : celle du compte (elle suit la personne d'un appareil à l'autre). Un compte qui n'en a pas encore
 // reprend celle de ce navigateur, y compris un choix fait sur l'écran de connexion, et l'enregistre.
+// Sauf le thaï : il se choisit pour un compte et ne s'hérite pas de la personne d'avant sur le même appareil.
 export const connexion = { langueChoisie: false };
 // Un compte de partenaire chauffeur sans langue lit le thaï (règle de languePartenaire, rappels/partenaire.js), sans rien enregistrer.
 export function adopterLangue({ partenaire = false } = {}) {
   const compte = etat.moi.langue;
-  const locale = langueStockee();
+  const stockee = langueStockee();
+  const locale = stockee === "th" ? null : stockee;
   if (estLangue(compte) && !connexion.langueChoisie) return void definirLangue(compte);
   // Un choix fait sur l'écran de connexion reste prioritaire (il s'enregistre plus bas, comme pour tout compte).
-  if (partenaire && !estLangue(compte) && !connexion.langueChoisie) return void definirLangue("th");
+  if (partenaire && !estLangue(compte) && !connexion.langueChoisie) return void definirLangue("th", { garder: false });
   connexion.langueChoisie = false;
   if (locale) {
     definirLangue(locale);
     if (locale !== compte) enregistrerLangue(locale);
-  }
+  } else if (enThai()) definirLangue(langueSansChoix(), { garder: false });
 }
 async function enregistrerLangue(code) {
   etat.moi.langue = code;
