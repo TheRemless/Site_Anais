@@ -13,10 +13,12 @@ export const SITE = path.join(RACINE, "tests/navigateur/.site");
 const { empreinteGestion, versionPubliee } = require("../../scripts/empreinte-gestion.cjs");
 const { regrouperGestion } = require("../../scripts/regrouper-gestion.cjs");
 
-async function construire(source, sortie) {
+// `outils` : les scripts de regroupement et d'empreinte à employer. Une version d'avant se construit avec les SIENS, comme elle l'a été en ligne :
+// le regroupement d'aujourd'hui peut exiger une forme que l'ancien code n'a pas (accueil chargé à la demande, par exemple).
+async function construire(source, sortie, outils = { regrouperGestion, empreinteGestion, versionPubliee }) {
   fs.cpSync(source, sortie, { recursive: true });
-  const r = await regrouperGestion({ source, sortie });
-  fs.writeFileSync(path.join(sortie, "version.json"), JSON.stringify({ version: versionPubliee(empreinteGestion(source).version, r && r.versionSw) }) + "\n");
+  const r = await outils.regrouperGestion({ source, sortie });
+  fs.writeFileSync(path.join(sortie, "version.json"), JSON.stringify({ version: outils.versionPubliee(outils.empreinteGestion(source).version, r && r.versionSw) }) + "\n");
 }
 
 // Les versions dont une démo enregistrée doit se rouvrir : la branche visée (ce qui est en ligne), et celle de l'instantané de forme.
@@ -36,8 +38,9 @@ export async function toutConstruire() {
   for (const [i, commit] of avant.entries()) {
     const source = path.join(SITE, `source-${i}`);
     fs.mkdirSync(source, { recursive: true });
-    execFileSync("tar", ["-x", "-C", source], { input: execFileSync("git", ["archive", commit, "src/gestion"], { cwd: RACINE, maxBuffer: 1 << 29 }) });
-    await construire(path.join(source, "src/gestion"), path.join(SITE, `avant-${i}`, "gestion"));
+    execFileSync("tar", ["-x", "-C", source], { input: execFileSync("git", ["archive", commit, "src/gestion", "scripts/regrouper-gestion.cjs", "scripts/empreinte-gestion.cjs"], { cwd: RACINE, maxBuffer: 1 << 29 }) });
+    const outils = { ...require(path.join(source, "scripts/regrouper-gestion.cjs")), ...require(path.join(source, "scripts/empreinte-gestion.cjs")) };
+    await construire(path.join(source, "src/gestion"), path.join(SITE, `avant-${i}`, "gestion"), outils);
     fs.rmSync(source, { recursive: true, force: true });
   }
   fs.writeFileSync(path.join(SITE, "avant.json"), JSON.stringify(avant));

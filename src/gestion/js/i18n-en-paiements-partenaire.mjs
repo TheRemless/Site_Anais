@@ -91,7 +91,6 @@ export const EN_PAIEMENTS_PARTENAIRE = {
   "Oui, noter les {montant} qui manquent": "Yes, record the missing {montant}",
   "Non, noter {montant} en plus": "No, record {montant} on top",
   "{paye} déjà notés et {sorti} sortis en banque font {total} : c'est plus que le net prévu de {prevu}. Corrigez d'abord le net prévu du service.": "{paye} already recorded and {sorti} out of the bank make {total}: that is more than the expected net price of {prevu}. Correct the expected net price of the service first.",
-  "Un autre enregistrement touchait ce service au même moment. Rien n'a été noté.": "Another save was touching this service at the same time. Nothing was recorded.",
   "La réponse n'est pas arrivée : la sortie est peut-être notée. Le service vient d'être relu.": "The reply did not arrive: the bank payment may be recorded. The service has just been read again.",
   "Noter la sortie en banque de {montant} {quand} comme payée à {partenaire} ?": "Record the bank payment of {montant} {quand} as paid to {partenaire}?",
   "Noter la sortie": "Record the payment",
