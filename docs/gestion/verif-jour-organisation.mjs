@@ -425,6 +425,8 @@ const INSTANT = {
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
+  comptabilite_reponse_signer: "horodatage",
+  banque_redecouper: "horodatage",
   banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   // Migration 215 : la même borne de 365 jours que la purge de l'assistant, pour ne pas archiver ce que la purge supprime.
   journaux_archiver: "purge",

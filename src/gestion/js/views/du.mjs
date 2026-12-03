@@ -7,10 +7,13 @@ import { h, champ, modal, toast, icone } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
 import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer, payable } from "../paiements-partenaire-calc.mjs";
-import { ouvrirPaiementPartenaire, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, boutonPayer } from "./paiement-partenaire.mjs";
+import { payerApresRelecture, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, lienBanque, boutonPayer } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
 import { margeNoeud } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+
+// Ce que la base accepte dans un seul paiement (nets_payer, migration 236).
+const LOT_MAX = 200;
 
 // `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par l'écran Comptabilité : { mois (null : tout), lien(adresse) }.
 export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
@@ -25,14 +28,27 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
   const ecrit = peut("dossiers.ecrire");
   const total = lignes.reduce((s, l) => ({ net_prevu: s.net_prevu + l.net_prevu, net_paye: s.net_paye + l.net_paye, reste: s.reste + l.reste, trop: s.trop + (l.trop || 0), payeSansNet: s.payeSansNet + (l.payeSansNet || 0), vente: s.vente + l.vente, venteAvecNet: s.venteAvecNet + l.venteAvecNet }), { net_prevu: 0, net_paye: 0, reste: 0, trop: 0, payeSansNet: 0, vente: 0, venteAvecNet: 0 });
   const arrondir = (x) => Math.round(x * 100) / 100;
+  // Plusieurs mois d'un partenaire : du premier au dernier.
+  const nomMois = (g) => (g.mois.length > 1 ? tr("{du} à {au}", { du: nomMoisCourt(g.mois[0]), au: nomMoisCourt(g.mois.at(-1)) }) : nomMoisCourt(g.mois[0]));
+  // Le bouton d'un groupe dit ce qui s'y fait : « Payer » s'il reste un service payable, « Répondre » s'il ne reste qu'une question sur une sortie
+  // en banque (rien ne se paie avant la réponse), sinon « Détail ».
+  const boutonGroupe = (g) => {
+    const services = ecrit ? detailDu(g.reservations, netAvecSortie) : [];
+    const payer = services.some(payable);
+    const repondre = !payer && services.some((l) => l.question);
+    const qui = { partenaire: nom(g), mois: g.ensemble ? nomMois(g) : nomMoisCourt(g.mois) };
+    const aria = payer ? tr("Détail et paiement, {partenaire}, {mois}", qui) : repondre ? `${tr("Répondre pour la sortie en banque")}, ${qui.partenaire}, ${qui.mois}` : tr("Détail, {partenaire}, {mois}", qui);
+    return h("button", { class: `${payer || repondre ? "principal" : "secondaire"}${g.ensemble ? "" : " petit"}`, type: "button", "aria-label": aria, onclick: () => detail(g) }, payer ? tr("Payer") : repondre ? tr("Répondre") : tr("Détail"));
+  };
   // Le détail d'une ligne : chaque service avec son client, ce qui est payé et ce qui reste. Les services à payer sont cochés ;
   // « Payer la sélection » ouvre la fenêtre du paiement (date, moyen, référence) pour ceux qui restent cochés.
   const detail = (g) => {
-    const lignes = detailDu(g.reservations, netAvecSortie);
+    // Un partenaire sur plusieurs mois : seulement ce qui reste à régler, du plus ancien au plus récent.
+    const lignes = detailDu(g.reservations, netAvecSortie).filter((l) => !g.ensemble || l.reste > 0 || l.question || l.aNoter > 0);
     // Un service dont une sortie en banque attend d'être notée n'entre pas dans la sélection (R404-19) : il a son propre bouton.
-    const coches = new Set(lignes.filter(payable).map((l) => l.reservation.id));
+    const coches = new Set(lignes.filter(payable).slice(0, LOT_MAX).map((l) => l.reservation.id));
     const choisies = () => lignes.filter((l) => coches.has(l.reservation.id));
-    const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); fermer(); ouvrirPaiementPartenaire(a, { apres: rafraichir }); } });
+    const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); if (a.length > LOT_MAX) return toast(tr("{n} services au plus dans un paiement.", { n: LOT_MAX }), true); fermer(); payerApresRelecture(a, { apres: rafraichir }); } });
     const majBouton = () => {
       const a = choisies();
       bouton.textContent = a.length ? tr("Payer la sélection ({montant})", { montant: prix(totalAPayer(a)) }) : tr("Payer la sélection");
@@ -40,7 +56,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
     };
     majBouton();
     const fermer = modal(
-      tr("{partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }),
+      g.ensemble ? tr("Payer {partenaire}", { partenaire: nom(g) }) : tr("{partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }),
       h(
         "div",
         { class: "modal-corps" },
@@ -99,7 +115,8 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
               { cle: "note", titre: tr("Référence"), rendu: (p) => p.note, mobile: "pied" },
               { cle: "montant", titre: tr("Montant"), num: true, tri: (p) => p.montant, rendu: (p) => h("strong", null, prix(p.montant)), mobile: "droite" },
             ],
-            actions: (p) => (ecrit ? h("span", { class: "carte-actions" }, h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement de {montant} à {partenaire}", { montant: prix(p.montant), partenaire: nomPartenaire(p.partenaire_id) || tr("ce partenaire") }), onclick: () => annulerPaiementPartenaire(p.lignes, { apres: rafraichir, lot: p.lot }) }, tr("Annuler le paiement"))) : null),
+            // Un paiement rapproché en banque ne s'annule pas ici : le lien mène à la Banque, où le rapprochement se rouvre.
+            actions: (p) => (p.rapproche ? h("span", { class: "carte-actions" }, lienBanque(p.date)) : ecrit ? h("span", { class: "carte-actions" }, h("button", { class: "lien", type: "button", "aria-label": tr("Annuler le paiement de {montant} à {partenaire}", { montant: prix(p.montant), partenaire: nomPartenaire(p.partenaire_id) || tr("ce partenaire") }), onclick: () => annulerPaiementPartenaire(p.lignes, { apres: rafraichir, lot: p.lot }) }, tr("Annuler le paiement"))) : null),
             tri: { cle: "date", decroissant: true },
           }).noeud
         : null
@@ -116,7 +133,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
       { cle: "partenaire", titre: tr("Partenaire"), rendu: (g) => (g.partenaire_id ? h("a", { href: vers(`#/partenaire/${g.partenaire_id}`) }, nom(g)) : nom(g)), rendu_mobile: (g) => nom(g), tri: (g) => nom(g).toLowerCase(), mobile: "titre" },
       { cle: "nb", titre: tr("Réservations"), num: true, tri: (g) => g.nb, rendu: (g) => [String(g.nb), g.sansNet ? h("span", { class: "tag" }, tr("{sansNet} sans net", { sansNet: g.sansNet })) : null], rendu_mobile: (g) => tr("{reservations} · net {prevu}, payé {paye}", { reservations: pluriel(g.nb, N_("réservation"), N_("réservations")), prevu: prix(g.net_prevu), paye: prix(g.net_paye) }) + (g.sansNet ? tr(", {n} sans net", { n: g.sansNet }) : ""), mobile: "sous" },
       { cle: "vente", titre: tr("Vendu"), num: true, rendu: (g) => prix(g.vente), mobile: false },
-      { cle: "net_prevu", titre: tr("Net prévu"), num: true, rendu: (g) => prix(g.net_prevu), mobile: false },
+      { cle: "net_prevu", titre: tr("Prévu"), num: true, rendu: (g) => prix(g.net_prevu), mobile: false },
       { cle: "net_paye", titre: tr("Payé"), num: true, rendu: (g) => [prix(g.net_paye), g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque, null, cx)) : null], mobile: false },
       { cle: "reste", titre: tr("Reste"), num: true, tri: (g) => g.reste, rendu: (g) => [h("strong", null, prix(g.reste)), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet, cx)) : null], rendu_mobile: (g) => h("span", { class: "droite-pile" }, h("strong", null, prix(g.reste)), h("span", null, tr("reste à payer")), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet, cx)) : null, g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque, null, cx)) : null), mobile: "droite" },
       { cle: "marge", titre: tr("Marge"), num: true, rendu: (g) => margeNoeud(g.venteAvecNet, g.net_prevu, cx), mobile: "pied" },
@@ -127,15 +144,27 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
         { class: "carte-actions" },
         // Libellé court (relecture R404-08 : « Détail et paiement » faisait déborder le tableau de 17 px à 1440) ; le nom complet, avec le
         // partenaire et le mois, est pour le lecteur d'écran (R404-09 : cinq boutons portaient le même nom).
-        h("button", { class: g.reste > 0 ? "principal petit" : "secondaire petit", type: "button", "aria-label": ecrit && g.reste > 0 ? tr("Détail et paiement, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) : tr("Détail, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }), onclick: () => detail(g) }, ecrit && g.reste > 0 ? tr("Payer") : tr("Détail")),
+        boutonGroupe(g),
         h("a", { class: "bouton secondaire petit", href: lien(g), "aria-label": tr("Services, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) }, tr("Services"))
       ),
     tri: { cle: "mois", decroissant: true },
   }).noeud;
   // Dans la Comptabilité, seul ce qui demande un geste est ouvert : le reste est replié, il faisait quinze écrans de téléphone.
-  const demande = (g) => g.reste > 0 || g.trop || g.payeSansNet || g.sansNet;
+  // Une sortie en banque qui attend une réponse compte aussi, même quand rien ne reste à payer.
+  const attend = new Set(lignes.filter((g) => g.reste > 0 || (ecrit && detailDu(g.reservations, netAvecSortie).some((l) => l.question || l.aNoter > 0))));
+  const demande = (g) => attend.has(g) || g.trop || g.payeSansNet || g.sansNet;
   const ouvertes = lignes.filter(demande);
   const payees = lignes.filter((g) => !demande(g));
+  // Un virement règle souvent plusieurs mois : un seul paiement par partenaire, pour tout ce qu'on lui doit jusqu'à la fin du mois (RC-C06).
+  const parPartenaire = !integre ? [] : [...new Map(ouvertes.filter((g) => attend.has(g)).map((g) => [g.partenaire_id || "", null])).keys()].map((id) => {
+    const siens = ouvertes.filter((g) => (g.partenaire_id || "") === id && attend.has(g));
+    return { ensemble: true, partenaire_id: id || null, mois: siens.map((g) => g.mois).sort(), reservations: siens.flatMap((g) => g.reservations), reste: arrondir(siens.reduce((s, g) => s + g.reste, 0)) };
+  }).sort((a, b) => b.reste - a.reste);
+  const ensemble = h("ul", { class: "du-ensemble" }, parPartenaire.map((g) =>
+    h("li", null,
+      h("div", null, h("strong", null, nom(g)), h("span", null, nomMois(g))),
+      h("strong", { class: "du-ensemble-somme" }, prix(g.reste)),
+      boutonGroupe(g))));
   return h(
     "div",
     { "data-titre": tr("Dû aux partenaires"), "data-large": true },
@@ -143,7 +172,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
     h(
       "div",
       { class: "chiffres compacts" },
-      [[tr("Net prévu"), prix(total.net_prevu)], [tr("Déjà payé"), prix(total.net_paye)], [tr("Reste à payer"), prix(total.reste)], [tr("Marge sur les ventes"), prix(total.venteAvecNet - total.net_prevu)]].map(([l, v]) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, l), h("p", { class: "chiffre-valeur" }, v)))
+      [[tr("Prévu"), prix(total.net_prevu)], [tr("Déjà payé"), prix(total.net_paye)], [tr("Reste à payer"), prix(total.reste)], [tr("Marge sur les ventes"), prix(total.venteAvecNet - total.net_prevu)]].map(([l, v]) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, l), h("p", { class: "chiffre-valeur" }, v)))
     ),
     // Relecture R404-03 : le reste se compte service par service. Ce qui a été payé en trop, ou sans net prévu, ne réduit plus le reste
     // d'un autre service : il se dit ici, et sur chaque ligne concernée.
@@ -152,7 +181,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
       : null,
     !lignes.length
       ? vide(tr("Aucune réservation"), tr("Le dû se calcule d'après les réservations et leur net prévu. Les services payés sur place n'y figurent pas : leurs commissions sont dans « À encaisser »."))
-      : integre ? [ouvertes.length ? tableau(ouvertes) : h("p", { class: "aide" }, tr("Tout est payé.")), payees.length ? h("details", { class: "du-payees" }, h("summary", null, pluriel(payees.length, N_("Déjà payé, {n} ligne"), N_("Déjà payé, {n} lignes")), icone("chevron", 16)), tableau(payees)) : null] : tableau(lignes),
+      : integre ? [parPartenaire.length ? ensemble : null, ouvertes.length ? h("details", { class: "du-payees", open: !parPartenaire.length }, h("summary", null, tr("Mois par mois"), icone("chevron", 16)), tableau(ouvertes)) : h("p", { class: "aide" }, tr("Tout est payé.")), payees.length ? h("details", { class: "du-payees" }, h("summary", null, pluriel(payees.length, N_("Déjà payé, {n} ligne"), N_("Déjà payé, {n} lignes")), icone("chevron", 16)), tableau(payees)) : null] : tableau(lignes),
     h(
       integre ? "details" : "section",
       { class: "du-paiements", id: id_("du-paiements") },

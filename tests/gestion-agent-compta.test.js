@@ -80,11 +80,13 @@ function monde({ droits = {}, voitTout = {}, banque = {} } = {}) {
     calcul: async () => null,
     journal: async (e, cibles) => structuredClone(m.journal.filter((l) => l.entite_id === e && cibles.includes(l.cible))),
     comptes: async () => structuredClone(m.comptes),
-    banqueEntiere: async () => m.banqueEntiere !== false,
+    devisesCachees: async () => (m.cachees === undefined ? [] : m.cachees),
+    contreparties: async () => m.contreparties || [],
+    disparues: async () => [],
     paiementsDossiers: async (e, ids) => structuredClone(m.paiements.filter((p) => p.entite_id === e && ids.includes(p.dossier_id))),
     documents: async (e, ids) => structuredClone((m.documents || []).filter((x) => x.entite_id === e && ids.includes(x.dossier_id))),
     paie: async (e) => (m.paie || {})[e] || null,
-    banqueMois: async (c, mois) => structuredClone(m.mois[`${c} ${mois}`] || { imp: null, mouvements: [], rapprochements: [], depenses: [], categories: [] }),
+    banqueMois: async (c, mois) => structuredClone({ imports: m.imports[c] || [], ...(m.mois[`${c} ${mois}`] || { imp: null, mouvements: [], rapprochements: [], depenses: [], categories: [] }) }),
     paiements: async (e, du, au) => structuredClone(m.paiements.filter((p) => p.entite_id === e && p.date >= du && p.date <= au)),
     imports: async (c) => structuredClone(m.imports[c] || []),
     partsFiches: async () => structuredClone(m.parts),
@@ -390,20 +392,26 @@ test("à une question sur le mois, la commission notée et introuvable vient d'a
     assert.match(c.verifie, /les relevés importés couvrent la date/);
     assert.match(c.suppose, /possible, pas prouvé/);
     assert.equal(c.solutions[0].rang, 1);
-    assert.match(c.solutions[0].proposition, /Rattacher au mouvement de .*1.?600/);
-    assert.match(c.solutions[0].raison, /semble venir du même partenaire\. .*1.?000.* resteraient à expliquer/);
+    assert.match(c.solutions[0].proposition, /virement de .*1.?600/);
+    assert.match(c.solutions[0].raison, /vient du même partenaire\. .*1.?000.* resteraient à expliquer/);
+    assert.ok(!c.solutions.some((x) => x.preuve_complete), "montant différent : une piste, pas une preuve");
     assert.equal(c.lien, `#/banque?compte=${compte.id}&mois=2026-11&vue=mouvements&entite=${ZTP}`);
     assert.ok(morceauxLiens(c.lien).some((m) => m.lien));
     assert.match(r.resultat.comment_en_parler, /UNE question courte\. Rien n'est fait/);
     assert.doesNotMatch(r.texte, /7000999999|\{[a-z]+\}/, "numéro masqué, aucun champ non rempli");
   }
-  // Sans la vue de la Banque dans TOUTES les entreprises : aucun constat (une fausse alerte tue l'écran).
+  // Un compte de cette devise peut échapper à la personne (réponse de la base) : aucun constat d'argent, et les mots de l'écran.
   const partiel = casDuQuad();
-  const base = await partiel.w.source.entreprises();
-  partiel.w.source.entreprises = async () => base.map((e) => (e.slug === "taxi" ? { ...e, banque: false } : e));
+  partiel.w.m.cachees = ["THB"];
   const r = await outil(partiel.w, "compta_a_boucler", { mois: "2026-11" });
   assert.equal(r.resultat.constats, undefined);
-  assert.match(r.resultat.controles_banque_non_faits, /toutes les entreprises/);
+  assert.ok(r.resultat.controles_banque_non_faits.some((x) => /Non vérifiable avec vos droits : un compte en THB/.test(x)));
+  // Base sans la migration 261 : on ne sait pas, rien n'est affirmé.
+  const sans261 = casDuQuad();
+  sans261.w.m.cachees = null;
+  const s261 = await outil(sans261.w, "compta_a_boucler", { mois: "2026-11" });
+  assert.equal(s261.resultat.constats, undefined);
+  assert.ok(s261.resultat.controles_banque_non_faits.some((x) => /Non vérifiable avec vos droits/.test(x)));
   // Une réponse « c'est normal » déjà gardée (migration 261) : la question ne revient pas.
   const normal = casDuQuad();
   const premier = (await C.questionsLiees([{ ref: "M-" + normal.entree.id.replace(/-/g, "").slice(0, 8), date: "2026-11-22" }], { compta: normal.w.source, aujourdhui: AJD })).liste;
@@ -479,7 +487,7 @@ test("sources : lecture seule avec la session, chaque table filtrée, la discuss
   assert.doesNotMatch(code, /\badmin\b|SERVICE_ROLE|service_role/);
   assert.doesNotMatch(code, /^import /m);
   const rpcs = [...code.matchAll(/rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(rpcs)].sort(), ["agent_banque_entiere", "analyse_faits", "banque_depenses_mois", "banque_nets_sortis", "banque_peut", "equipe_de", "fiduciaire_a_preparer", "fiduciaire_calcul", "fiduciaire_releve_lignes", "permissions_dans", "voit_tout"]);
+  assert.deepEqual([...new Set(rpcs)].sort(), ["analyse_faits", "banque_depenses_mois", "banque_devises_cachees", "banque_nets_sortis", "banque_parts_disparues", "banque_peut", "equipe_de", "est_super_admin", "fiduciaire_a_preparer", "fiduciaire_calcul", "fiduciaire_releve_lignes", "permissions_dans", "voit_tout"]);
   const outils = lire("src/gestion/js/agent-compta-lecture.mjs").replace(/^\s*\/\/.*$/gm, "");
   assert.doesNotMatch(outils, /\.(?:insert|update|upsert)\(|\.from\(|\.rpc\(|fetch\(/);
   const index = lire("supabase/functions/agent/index.ts");

@@ -35,15 +35,22 @@ async function nouvelleBase(liste = migrations) {
 }
 const db = await nouvelleBase();
 
-console.log("Migration 222 dans l'ordre de la production : après la 236 et les suivantes");
+// Ordre de la production : 236, 222, 255. La 255 (une sortie en banque attend) s'insère dans la fonction de la 222 et se joue donc après elle.
+const M222 = "migration-222-fiduciaire-commission-partielle.sql";
+const M255 = "migration-255-nets-suivi-banque.sql";
+// La 261 (réponses de la comptabilité) demande la 255 : elle se joue après elle.
+const M261 = "migration-261-comptabilite-reponses.sql";
+const AVANT_222 = migrations.filter((f) => ![M222, M255, M261].includes(f));
+console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236 et les suivantes");
 {
-  const M222 = "migration-222-fiduciaire-commission-partielle.sql";
-  const prod = await nouvelleBase(migrations.filter((f) => f !== M222));
+  const prod = await nouvelleBase(AVANT_222);
   await prod.exec(fs.readFileSync(W + M222, "utf8"));
   await prod.exec(fs.readFileSync(W + M222, "utf8"));
+  await prod.exec(fs.readFileSync(W + M255, "utf8"));
+  await prod.exec(fs.readFileSync(W + M261, "utf8"));
   const photo = async (base) => JSON.stringify(Object.entries(await empreinte(base, { donnees: false })).sort());
   const [a, b] = [await photo(prod), await photo(db)];
-  ok(a === b, "jouée en dernier (deux fois), la 222 donne le même schéma que dans l'ordre des numéros");
+  ok(a === b, "236, 222 (deux fois), 255 puis 261 : le même schéma que dans l'ordre des numéros");
 }
 // Pas de « grant execute on all functions » ici : il masquerait les revoke de la migration 28 (le contrôle des fonctions internes en dépend).
 
@@ -485,7 +492,6 @@ console.log("Commission soldée dans le désordre : la facture n'est jamais dat�
 console.log("La 222 et son retour refusent de passer par-dessus la règle de la 255 (R446-B03)");
 {
   const b = await nouvelleBase();
-  await b.exec("create or replace function fiduciaire_cible(p_res uuid) returns table(cas text, cible numeric, date_cible date, pret boolean, manque text[], ecart numeric, a_revoir boolean, deja numeric, remise numeric, dossier_annule boolean, destinataire_id uuid) language sql stable security definer set search_path = public as $$ select null::text, 0::numeric, null::date, false, array['sortie_banque_attend'], null::numeric, false, 0::numeric, 0::numeric, false, null::uuid $$");
   for (const f of ["migration-222-fiduciaire-commission-partielle.sql", "retour-222-fiduciaire-commission-partielle.sql"]) {
     let message = "";
     try { await b.exec(fs.readFileSync(W + f, "utf8")); } catch (e) { message = e.message; await b.exec("rollback"); }
@@ -494,10 +500,9 @@ console.log("La 222 et son retour refusent de passer par-dessus la règle de la 
   }
 }
 
-console.log("Quatre factures déjà émises (nets payés égaux au prévu) : ni avoir ni complément après la 222");
+console.log("Quatre factures déjà émises (nets payés égaux au prévu) : ni avoir ni complément après la 222 puis la 255");
 {
-  const M222 = "migration-222-fiduciaire-commission-partielle.sql";
-  const b = await nouvelleBase(migrations.filter((f) => f !== M222));
+  const b = await nouvelleBase(AVANT_222);
   const q1 = async (sql, p = []) => (await b.query(sql, p)).rows[0];
   const sec = (await q1("select id from entites where slug = 'secret'")).id;
   await b.exec(`update reglages set valeur = valeur || '{"fiduciaire":{"disponible":true,"actif":true},"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour"},"paiement":{"texte":"x"}}'::jsonb where entite_id = '${sec}'`);
@@ -523,8 +528,9 @@ console.log("Quatre factures déjà émises (nets payés égaux au prévu) : ni 
   ok(avant.n === 4 && (await commeRoot("select * from fiduciaire_a_preparer()")).length === 0, `avant la 222 : quatre factures, rien à préparer (${avant.s})`);
   await b.exec("select set_config('request.jwt.claim.sub', '', false)");
   await b.exec(fs.readFileSync(W + M222, "utf8"));
+  await b.exec(fs.readFileSync(W + M255, "utf8"));
   const apres = await commeRoot("select * from fiduciaire_a_preparer()");
-  ok(apres.length === 0, `après la 222 : ni avoir ni complément (${apres.length} ligne)`);
+  ok(apres.length === 0, `après la 222 et la 255 : ni avoir ni complément (${apres.length} ligne)`);
   let justes = 0;
   for (const r of ids) { const x = await q1("select * from fiduciaire_cible($1)", [r]); if (x.pret && !x.a_revoir && Number(x.cible) === Number(x.deja)) justes++; }
   ok(justes === 4, "les quatre sont prêtes et exactement au montant déjà facturé");

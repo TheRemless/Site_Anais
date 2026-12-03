@@ -1,6 +1,6 @@
 // Agent de Gestion : d'où les outils comptables lisent (ctx.compta de compta-lecture.js). LECTURE SEULE, avec la session de la personne
 // (`sb`, jamais la clé de service) : la RLS et les fonctions de la base décident, comme pour les écrans. Aucun insert, update, upsert ni
-// delete. Les seules fonctions appelées lisent : agent_banque_entiere, permissions_dans, voit_tout, banque_peut, banque_nets_sortis, analyse_faits,
+// delete. Les seules fonctions appelées lisent : banque_devises_cachees, banque_parts_disparues, est_super_admin, permissions_dans, voit_tout, banque_peut, banque_nets_sortis, analyse_faits,
 // fiduciaire_a_preparer, fiduciaire_releve_lignes, fiduciaire_calcul, equipe_de, et les deux lectures de la Banque (via banque-source.js).
 // Un test lit ce fichier pour le vérifier.
 //
@@ -56,11 +56,27 @@ export function creerSourceCompta({ sb, organisation, banque }) {
         })
       );
     },
-    // La personne voit-elle la Banque de TOUS les comptes de son organisation ? La base répond (migration 262) : les comptes d'une entreprise
-    // dont elle n'est pas membre sont invisibles ici. Fonction absente ou en panne : non.
-    banqueEntiere: async () => {
-      const r = await sb.rpc("agent_banque_entiere", { p_organisation: organisation });
-      return !r.error && r.data === true;
+    // Les devises où un compte de l'organisation lui échappe (migration 261), comme l'écran : l'administration de l'organisation voit tout ;
+    // fonction absente ou refusée : on ne sait pas (null), rien n'est vérifiable. Toute autre panne lève.
+    devisesCachees: async () => {
+      const s = await sb.rpc("est_super_admin");
+      if (!s.error && s.data === true) return [];
+      const r = await sb.rpc("banque_devises_cachees", { p_organisation: organisation });
+      if (r.error) {
+        if (absente(r.error) || r.error.code === "42501") return null;
+        throw new Error(`banque_devises_cachees : ${r.error.message}`);
+      }
+      return r.data || [];
+    },
+    // Ce que la Banque a appris d'un compte ou d'un nom, et les parts dont la fiche a disparu : comme l'écran.
+    contreparties: () => toutes(() => sb.from("banque_contreparties").select("id, banque, compte, nom_cle, genre, client_id, partenaire_id").eq("organisation_id", organisation).order("id"), "banque_contreparties"),
+    disparues: async () => {
+      const r = await sb.rpc("banque_parts_disparues", { p_organisation: organisation });
+      if (r.error) {
+        if (absente(r.error)) return [];
+        throw new Error(`banque_parts_disparues : ${r.error.message}`);
+      }
+      return (r.data || []).map((x) => (typeof x === "string" ? x : x.banque_parts_disparues));
     },
     // Les options payantes de l'organisation ne ferment aucun écran lu ici (dû, fiduciaire) ; la Banque se décide par banque_peut.
     options: async () => [],
@@ -121,9 +137,10 @@ export function creerSourceCompta({ sb, organisation, banque }) {
     // Un relevé du mois, comme l'écran Banque (banqueMois), par les fonctions qui masquent les salaires (migration 213).
     banqueMois: async (compteId, periode) => {
       const compte = (await lire(sb.from("banque_comptes").select("id, entite_id").eq("organisation_id", organisation).eq("id", compteId).limit(1), "banque_comptes"))[0];
-      const vide = { imp: null, mouvements: [], rapprochements: [], depenses: [], categories: [] };
+      const vide = { imp: null, imports: [], mouvements: [], rapprochements: [], depenses: [], categories: [] };
       if (!compte) return vide;
-      const imp = (await lire(sb.from("banque_imports").select("id, periode, statut, solde_debut, solde_fin").eq("organisation_id", organisation).eq("compte_id", compteId).eq("periode", periode).eq("statut", "garde").limit(1), "banque_imports"))[0] || null;
+      const imports = await lire(sb.from("banque_imports").select("id, periode, statut, demande_le, solde_debut, solde_fin, controles").eq("organisation_id", organisation).eq("compte_id", compteId).order("periode", { ascending: false }).limit(240), "banque_imports");
+      const imp = imports.find((i) => i.periode === periode && i.statut === "garde") || null;
       if (!imp) {
         // Sans relevé importé, les dépenses saisies (espèces) se lisent quand même, comme à l'écran Banque.
         const [an, mo] = periode.split("-").map(Number);
@@ -131,7 +148,7 @@ export function creerSourceCompta({ sb, organisation, banque }) {
           rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: `${periode}-01`, p_fin: new Date(Date.UTC(an, mo, 0)).toISOString().slice(0, 10) }),
           lire(sb.from("banque_categories").select("cle, libelle, ordre").eq("organisation_id", organisation).order("ordre"), "banque_categories"),
         ]);
-        return { ...vide, depenses: depenses || [], categories };
+        return { ...vide, imports, depenses: depenses || [], categories };
       }
       const [a, m] = periode.split("-").map(Number);
       const fin = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
@@ -141,7 +158,7 @@ export function creerSourceCompta({ sb, organisation, banque }) {
         rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: `${periode}-01`, p_fin: fin }),
         lire(sb.from("banque_categories").select("cle, libelle, ordre").eq("organisation_id", organisation).order("ordre"), "banque_categories"),
       ]);
-      return { imp, mouvements: mouvements.filter((x) => x.compte_id === compteId), rapprochements, depenses: depenses || [], categories };
+      return { imp, imports, mouvements: mouvements.filter((x) => x.compte_id === compteId), rapprochements, depenses: depenses || [], categories };
     },
     // Pour les constats (controles-compta-calc.mjs) : les relevés gardés d'un compte, les parts validées qui visent une fiche et les
     // réponses déjà données (migration 261 ; null tant que la table n'existe pas).

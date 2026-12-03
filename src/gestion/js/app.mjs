@@ -12,7 +12,7 @@ import { suivreSaisies, champsModifies, curseurDansUnChamp, nouvelEcran, ecranTo
 import { tr, N_, pluriel, LANGUES, LANGUES_PERSONNE, langueActive, langueChoisie, enThai } from "./i18n.mjs";
 import { boiteDefile, finDefilement } from "./tableaux-calc.mjs";
 import { reglagesFid } from "./fiduciaire-calc.mjs";
-import { accesDeLaPersonne } from "./comptabilite-personne.mjs";
+import { accesDeLaPersonne, questionsConnues } from "./comptabilite-personne.mjs";
 import { agentActif, quand } from "./agent-calc.mjs";
 import { bandeauCredit } from "./views/bandeau-credit.mjs";
 import { bandeauSauvegarde } from "./views/bandeau-sauvegarde.mjs";
@@ -326,7 +326,7 @@ function ecrans() {
         : [],
     },
     // Finances : la Comptabilité de toutes les entreprises (banque, fiduciaire, relevés, à encaisser, dû), et le module Salaires, éteint par défaut.
-    { titre: tr("Finances"), items: [...si(comptaAuMenu(), { href: "#/comptabilite", libelle: tr("Comptabilité"), cle: "comptabilite", icone: "billet" }), ...si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" })] },
+    { titre: tr("Finances"), items: [...si(comptaAuMenu(), { href: "#/comptabilite", libelle: tr("Comptabilité"), cle: "comptabilite", icone: "billet", badge: questionsConnues(), badgeLibelle: tr("{badge} à traiter", { badge: questionsConnues() }) }), ...si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" })] },
     {
       // « Pilotage » : l'entrée « Administration » (administratrice générale) ne répète plus le titre de son groupe (FI-10).
       titre: tr("Pilotage"),
@@ -375,7 +375,7 @@ const ouvrirMonCompte = async (apres) => {
 function blocCompte(apres) {
   const nom = etat.moi.nom || etat.session.email;
   const initiales = nom.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((s) => s.charAt(0).toUpperCase()).join("");
-  return h("button", { class: "compte", type: "button", title: tr("Mon compte"), "aria-label": tr("Mon compte : {nom}", { nom }), onclick: () => ouvrirMonCompte(apres) }, h("span", { class: "avatar", "aria-hidden": "true" }, initiales), h("span", { class: "compte-texte" }, h("strong", null, nom), roleActif() ? h("span", null, roleActif()) : null));
+  return h("button", { class: "compte", type: "button", title: [nom, roleActif()].filter(Boolean).join(", "), "aria-label": tr("Mon compte : {nom}", { nom }), onclick: () => ouvrirMonCompte(apres) }, h("span", { class: "avatar", "aria-hidden": "true" }, initiales), h("span", { class: "compte-texte" }, h("strong", null, nom), roleActif() ? h("span", null, roleActif()) : null));
 }
 // Dans la feuille « Plus » (téléphone), les outils portent leur libellé en clair à côté de l'icône (audit mobile n° 26).
 const outil = (apres, ic, libelle, onclick, classe = "", titre = libelle) => h("button", { class: [apres ? "secondaire outil-libelle" : "bouton-icone secondaire", classe].filter(Boolean).join(" "), type: "button", onclick, "aria-label": apres ? null : libelle, title: titre }, icone(ic), apres ? h("span", null, libelle) : null);

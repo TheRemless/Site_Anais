@@ -14,7 +14,7 @@ import { sectionPieces } from "./pieces.mjs";
 import { pastille, vide, sousTitreDossier, plierSections, resumerEtapes, introuvable } from "./commun.mjs";
 import { margeDocument, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { supprimerDocument } from "./document-suppression.mjs";
-import { sectionReservationsDossier, formulaireReservation, ajouterServices } from "./reservations.mjs";
+import { ouvrirModification, sectionReservationsDossier, formulaireReservation, ajouterServices } from "./reservations.mjs";
 import { etatsServices, datesResume, personnesDossier, commissionDossier, actionSuivante, varianteFacture } from "../dossier-resume-calc.mjs";
 import { MOTIFS_ECART } from "../encaisser-calc.mjs";
 import { vouchersDuDossier, imprimerTousLesVouchers } from "./voucher.mjs";
@@ -37,6 +37,7 @@ import { typePaiement, paiementEnDouble, ecartASolder, TYPES_PAIEMENT, reservati
 import { champApporteur, patchApporteur, blocResumeApporteur } from "./apporteurs.mjs";
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { retourEncaisser, CLE_RETOUR } from "../encaisser-calc.mjs";
+import { revenirALaCompta } from "../retour-compta.mjs";
 import { alertesPaiementsDossier } from "./paiement-service.mjs";
 import { sectionAPayerDossier, TITRE_A_PAYER, messageRefus } from "./paiement-partenaire.mjs";
 
@@ -336,7 +337,7 @@ function ficheDossierVue(id) {
             const cl = clientParId(sel.valeur);
             try {
               const ref = nouvelleRef({ numerotation: regl.numerotation, prenom: cl.prenom, nom: cl.nom, dateIso: ajd, pays: d.pays || "", refsExistantes: etat.db.dossiers.map((x) => x.ref) });
-              const nd = await inserer("dossiers", { ref, client_id: cl.id, pays: d.pays, bandeau: d.bandeau, date_depart: null, date_retour: null, accepte_le: null, annule: false, notes: "" });
+              const nd = await inserer("dossiers", { ref, client_id: cl.id, pays: d.pays, bandeau: d.bandeau, date_depart: null, date_retour: null, accepte_le: null, annule: false, notes: "", entite_id: d.entite_id });
               const contenu = structuredClone(modele.contenu);
               // Une option suit le double de la ligne de son service (relecture de la PR 359).
               const ids = new Map(contenu.lignes.map((l) => [l.id, uid()]));
@@ -347,7 +348,7 @@ function ficheDossierVue(id) {
               delete contenu.envois;
               delete contenu.source;
               delete contenu.numero;
-              const nouveau = await inserer("documents", { dossier_id: nd.id, type: "devis", date_emission: ajd, envoye_le: null, updated_at: new Date().toISOString(), contenu });
+              const nouveau = await inserer("documents", { dossier_id: nd.id, entite_id: d.entite_id, type: "devis", date_emission: ajd, envoye_le: null, updated_at: new Date().toISOString(), contenu });
               fermer();
               toast(tr("Dossier dupliqué. Adaptez maintenant le devis."));
               naviguer(`#/doc/${nouveau.id}`);
@@ -499,7 +500,7 @@ function ficheDossierVue(id) {
           const acceptation = acceptationAuPaiement(d, dateP.value, rembourse);
           if (acceptation) await modifier("dossiers", d.id, { accepte_le: acceptation });
           toast(rembourse ? tr("Remboursement enregistré.") : tr("Paiement enregistré."));
-          rafraichir();
+          if (!revenirALaCompta()) rafraichir();
         } catch (err) {
           boutonPaiement.disabled = false;
           // Sans la migration 14, la base refuse un montant négatif.
@@ -1003,6 +1004,10 @@ function ficheDossierVue(id) {
       cible.setAttribute("tabindex", "-1");
       cible.focus({ preventScroll: true });
       cible.scrollIntoView({ block: "center" });
+      // « Il manque un prix » : la fiche du service s'ouvre sur le champ à remplir, et l'écran Comptabilité revient une fois enregistré (RC-C05).
+      const champ = (/[?&]modifier=(prix|prestataire|net|date)(&|$)/.exec(location.hash) || [])[1];
+      const service = champ && peut("dossiers.ecrire") && etat.db.reservations.find((x) => x.id === vise[1]);
+      if (service) ouvrirModification(service, () => revenirALaCompta() || rafraichir(), champ);
     })), 0);
   // « Noter un paiement » depuis l'écran WhatsApp (preuve de paiement envoyée par le client) : « #/dossier/<id>?paiement=1 » ouvre la section
   // des paiements et met le curseur sur le montant, déjà prérempli avec ce qui reste à payer. Après le placement du défilement par app.mjs.
@@ -1011,6 +1016,15 @@ function ficheDossierVue(id) {
       if (!formPaiement.isConnected) return;
       ouvrirPaiement({ defiler: false });
       formPaiement.scrollIntoView({ block: "center" });
+    })), 0);
+  // Depuis le module Fiduciaire : « ?services=1 » mène aux services (corriger le net prévu) et « ?apayer=1 » à « À payer aux partenaires »
+  // (répondre pour une sortie en banque). Une ancre collée à l'adresse (« #/dossier/<id>#services ») ne mène à aucun écran.
+  const viser = /[?&]services=1(&|$)/.test(location.hash) ? services : /[?&]apayer=1(&|$)/.test(location.hash) ? racine.querySelector(".a-payer-partenaires") : null;
+  if (viser)
+    setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!viser.isConnected) return;
+      ouvrirSection(viser);
+      viser.scrollIntoView({ block: "start" });
     })), 0);
   return racine;
 }

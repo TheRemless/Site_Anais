@@ -1057,20 +1057,84 @@ var PIED_BOOKING = Object.fromEntries(["intro", "paiement", "paiement_wise", "at
 // src/gestion/js/sortie-banque-calc.mjs
 var MOYEN_SORTIE_BANQUE = "@banque";
 var nombre = (v) => v === null || v === void 0 || v === "" || Number.isNaN(Number(v)) ? 0 : Number(v);
+var somme = (t, f = (x) => x.montant) => arrondi(t.reduce((s, x) => s + Number(f(x) || 0), 0));
+function calculerNets(versements2, liens, prevu) {
+  const lies = new Set(liens.map((l) => l.rapprochement));
+  const main = /* @__PURE__ */ new Map();
+  const deja = /* @__PURE__ */ new Map();
+  let base = 0;
+  const ajouter = (m, k, x) => m.set(k, arrondi((m.get(k) || 0) + x));
+  for (const v of versements2) {
+    const k = v.lot || "";
+    if (v.moyen === MOYEN_SORTIE_BANQUE && lies.has(k)) ajouter(deja, k, Number(v.montant));
+    else {
+      ajouter(main, k, Number(v.montant));
+      base = arrondi(base + Number(v.montant));
+    }
+  }
+  const veut = /* @__PURE__ */ new Map();
+  const ecrit = /* @__PURE__ */ new Map();
+  for (const l of liens) {
+    let reste = Number(l.montant);
+    if (l.mode === "relie") {
+      for (const k of l.sur || []) {
+        const pris = Math.min(reste, main.get(k) || 0);
+        if (pris > 0) {
+          ajouter(main, k, -pris);
+          reste = arrondi(reste - pris);
+        }
+      }
+    } else base = arrondi(base + reste);
+    veut.set(l.rapprochement, reste);
+    ecrit.set(l.rapprochement, l.mode === "relie" ? Math.min(reste, deja.get(l.rapprochement) || 0) : reste);
+  }
+  const relies = liens.filter((l) => l.mode === "relie");
+  let place = prevu === null || prevu === void 0 ? 0 : arrondi(prevu - base - somme(relies, (l) => ecrit.get(l.rapprochement)));
+  for (const l of relies) {
+    const pris = Math.max(0, Math.min(place, arrondi(veut.get(l.rapprochement) - ecrit.get(l.rapprochement))));
+    ajouter(ecrit, l.rapprochement, pris);
+    place = arrondi(place - pris);
+  }
+  const sortie = [];
+  for (const v of versements2) {
+    const k = v.lot || "";
+    if (v.moyen !== MOYEN_SORTIE_BANQUE || !ecrit.has(k)) sortie.push(v);
+    else if (ecrit.get(k) > 0) {
+      sortie.push({ ...v, montant: ecrit.get(k) });
+      ecrit.set(k, 0);
+    }
+  }
+  for (const l of liens) if (ecrit.get(l.rapprochement) > 0) {
+    sortie.push({ date: l.date || null, montant: ecrit.get(l.rapprochement), moyen: MOYEN_SORTIE_BANQUE, note: null, lot: l.rapprochement });
+    ecrit.set(l.rapprochement, 0);
+  }
+  return { versements: sortie, total: somme(sortie), libre: arrondi([...main.values()].reduce((s, x) => s + x, 0)) };
+}
 function sortieBanque(n) {
   const paye = nombre(n && n.net_paye);
+  const prevu = n && n.net_prevu !== null && n.net_prevu !== void 0 && n.net_prevu !== "" ? Number(n.net_prevu) : null;
   const sorti = nombre(n && n.sorti_banque);
   const liste = Array.isArray(n && n.paye_versements) ? n.paye_versements.filter((v) => v && Number(v.montant) > 0) : [];
-  const versements = liste.length && arrondi(liste.reduce((s, v) => s + Number(v.montant), 0)) === arrondi(paye) ? liste : paye > 0 ? [{ montant: paye, moyen: n.paye_moyen || null }] : [];
-  const banque = arrondi(versements.filter((v) => v.moyen === MOYEN_SORTIE_BANQUE).reduce((s, v) => s + Number(v.montant), 0));
-  const main = versements.filter((v) => v.moyen !== MOYEN_SORTIE_BANQUE).map((v) => arrondi(Number(v.montant)));
-  const totalMain = arrondi(main.reduce((s, m) => s + m, 0));
-  const attend = Math.max(0, arrondi(sorti - banque));
-  const le = attend ? n && n.sorti_banque_le || null : null;
-  const base = { main: totalMain, banque };
+  const versements2 = liste.length && somme(liste) === arrondi(paye) ? liste : paye > 0 ? [{ montant: paye, moyen: n.paye_moyen || null, lot: n.paye_lot || null }] : [];
+  const liens = Array.isArray(n && n.paye_liens) ? n.paye_liens.filter((l) => l && Number(l.montant) > 0) : [];
+  const lies = new Set(liens.map((l) => l.rapprochement));
+  const calcul = calculerNets(versements2, liens, prevu);
+  const liste255 = Array.isArray(n && n.sorties_attente) ? n.sorties_attente.filter((x) => x && Number(x.montant) > 0) : null;
+  const sansLien = liste255 ? 0 : somme(versements2.filter((v) => v.moyen === MOYEN_SORTIE_BANQUE && !lies.has(v.lot)));
+  const main = Math.max(0, arrondi(calcul.libre - sansLien));
+  const banque = arrondi(paye - main);
+  const connu = liste255 ? somme(liste255) : 0;
+  const inconnu = Math.max(0, arrondi(sorti - somme(liens) - sansLien - connu));
+  const muette = main > 0 && (prevu === null || arrondi(prevu - banque - Math.max(main, inconnu)) <= 0 && arrondi(Math.min(inconnu, prevu - banque) - main) <= 0);
+  const perime = !!liste255 && !connu && inconnu > 0 && !muette;
+  const relire = perime || !!liste255 && (calcul.total !== arrondi(paye) || liens.length > 0 && somme(liens) > sorti);
+  const attend = liste255 && !perime ? connu : arrondi(inconnu + connu);
+  const une = liste255 && liste255.length ? { rapprochement: liste255[0].rapprochement, montant: arrondi(Number(liste255[0].montant)), date: liste255[0].date_sortie || null, autres: liste255.length - 1 } : null;
+  const le = attend ? (une ? liste255[liste255.length - 1].date_sortie : n && n.sorti_banque_le) || null : null;
+  const base = { main, banque, une, perime, relire };
   if (!attend) return { ...base, montre: arrondi(paye), attend: 0, question: false, le: null };
-  if (!main.length) return { ...base, montre: arrondi(paye + attend), attend, question: false, le };
-  return { ...base, montre: arrondi(banque + Math.max(totalMain, attend)), attend, question: true, le };
+  if (!main) return { ...base, montre: arrondi(paye + attend), attend, question: false, le };
+  return { ...base, montre: arrondi(banque + Math.max(main, attend)), attend, question: !perime, le };
 }
 
 // src/gestion/js/trajet-calc.mjs
@@ -1208,7 +1272,10 @@ var REFUS_BASE = {
   long: N_("Référence trop longue"),
   rapproche: N_("Ce paiement est rapproché d'une ligne de banque : rouvrez d'abord le mouvement dans Banque"),
   change: N_("Ce service a changé depuis son affichage : vérifiez ce qui est déjà payé"),
-  autre: N_("Ce paiement est déjà enregistré avec un autre montant ou une autre date : fermez la fenêtre et vérifiez le service")
+  autre: N_("Ce paiement est déjà enregistré avec un autre montant ou une autre date : fermez la fenêtre et vérifiez le service"),
+  // Migration 255 : une sortie validée dans Banque attend sa réponse sur ce service.
+  attend: N_("Une sortie en banque attend sur ce service : dites d'abord si elle est déjà notée"),
+  sans_main: N_("Aucun paiement n'est noté à la main sur ce service")
 };
 
 // src/gestion/js/paiements-partenaire-calc.mjs
@@ -1217,6 +1284,26 @@ function versementsDe(n) {
   const liste = Array.isArray(n && n.paye_versements) ? n.paye_versements.filter((v) => v && Number(v.montant) > 0) : [];
   const paye = nombre3(n && n.net_paye);
   return liste.length && paye !== null && arrondi(liste.reduce((s, v) => s + Number(v.montant), 0)) === arrondi(paye) ? liste : [];
+}
+var liensDe = (n) => Array.isArray(n && n.paye_liens) ? n.paye_liens.filter((l) => l && Number(l.montant) > 0) : [];
+var ecritParBanque = (v, liens) => v.moyen === MOYEN_SORTIE_BANQUE && liens.some((l) => l.rapprochement === v.lot);
+var vuEnBanque = (n) => Number(n && n.sorti_banque || 0) > 0 && !liensDe(n).length;
+function versementsMarques(n) {
+  const v = versementsDe(n);
+  const liens = liensDe(n);
+  if (!liens.length) return v;
+  const relies = liens.filter((l) => l.mode === "relie");
+  const main = v.filter((x) => !ecritParBanque(x, liens));
+  const tout = relies.some((l) => !main.some((x) => arrondi(Number(x.montant)) === arrondi(Number(l.montant))));
+  const parMontant = /* @__PURE__ */ new Map();
+  for (const l of relies) parMontant.set(arrondi(Number(l.montant)), (parMontant.get(arrondi(Number(l.montant))) || 0) + 1);
+  return v.map((x) => {
+    if (ecritParBanque(x, liens) || tout) return { ...x, rapprochement: true };
+    const m = arrondi(Number(x.montant));
+    if (!(parMontant.get(m) > 0)) return x;
+    parMontant.set(m, parMontant.get(m) - 1);
+    return { ...x, rapprochement: true };
+  });
 }
 function resteNet(prevu, paye) {
   const p = nombre3(prevu);
@@ -1229,10 +1316,12 @@ function ligneAPayer(r, n, { horsDu = false } = {}) {
   const montre = s.montre;
   const reste = horsDu ? 0 : resteNet(prevu, montre);
   const doute = !horsDu && prevu !== null && s.question;
-  const aNoter = horsDu || prevu === null || !s.attend || s.question ? 0 : Math.max(0, arrondi(Math.min(s.attend, prevu - (paye || 0))));
-  const ouiNote = doute ? Math.max(0, arrondi(Math.min(s.attend, prevu - s.banque) - s.main)) : 0;
-  const nonNote = doute && arrondi((paye || 0) + s.attend) <= prevu ? s.attend : 0;
-  const question = doute && (reste > 0 || ouiNote > 0);
+  const aNoter = horsDu || prevu === null || !s.attend || s.question || s.perime ? 0 : Math.max(0, arrondi(Math.min(s.attend, prevu - (paye || 0))));
+  const enQuestion = s.une ? s.une.montant : s.attend;
+  const ouiNote = doute ? Math.max(0, arrondi(Math.min(enQuestion, prevu - s.banque) - s.main)) : 0;
+  const nonNote = doute && arrondi((paye || 0) + enQuestion) <= prevu ? enQuestion : 0;
+  const question2 = doute && (!!s.une || reste > 0 || ouiNote > 0);
+  const depasse = !horsDu && prevu !== null && !s.question && !s.perime && s.attend > 0 && arrondi((paye || 0) + s.attend) > prevu;
   const etat = horsDu ? "paye" : prevu === null ? montre ? "paye" : "sans_net" : reste === 0 ? montre || prevu > 0 ? "paye" : "rien" : montre ? "partiel" : "a_payer";
   const trop = !horsDu && prevu !== null && paye && paye > prevu ? arrondi(paye - prevu) : 0;
   const sansPrevu = !horsDu && prevu === null && paye ? arrondi(paye) : 0;
@@ -1247,27 +1336,50 @@ function ligneAPayer(r, n, { horsDu = false } = {}) {
     horsDu,
     trop,
     sansPrevu,
-    sortiBanque: horsDu || s.question && !question ? 0 : s.attend,
-    sortiLe: horsDu || s.question && !question ? null : s.le,
+    sortiBanque: horsDu || s.question && !question2 ? 0 : s.attend,
+    sortiLe: horsDu || s.question && !question2 ? null : s.le,
     // Relecture R404-19 : une sortie que rien de noté n'explique se NOTE d'abord (`aNoter`), puis le solde se paie. Sans cela l'écran
     // déduisait la sortie du reste affiché, la base ne recevait que le montant payé, et une fois le solde payé l'écran réclamait encore
     // la part déjà sortie : le partenaire pouvait être payé deux fois.
+    // La Banque vient de noter un paiement et cette ligne date d'avant (R465-02) : aucun geste avant de l'avoir relue.
+    perime: !horsDu && s.perime,
+    relire: s.relire,
     aNoter,
-    question,
+    question: question2,
     ouiNote,
     nonNote,
-    noteMain: question ? s.main : 0,
+    noteMain: question2 ? s.main : 0,
+    depasse,
+    // La sortie en question : son montant, sa date, son rapprochement (null sans la liste de la base) et combien d'autres attendent.
+    sortieQuestion: question2 ? enQuestion : 0,
+    sortieQuestionLe: question2 ? s.une ? s.une.date : s.le : null,
+    sortieRapprochement: s.une ? s.une.rapprochement : null,
+    sortiesApres: s.une ? s.une.autres : 0,
+    // Le nombre de sorties déjà reliées à un paiement noté à la main : sert à dire si une réponse « c'est le même argent » a écrit quelque chose.
+    relies: liensDe(n).filter((x) => x.mode === "relie").length,
     paye_le: n && n.paye_le || null,
     moyen: n && n.paye_moyen || null,
     note: n && n.paye_note || "",
     lot: n && n.paye_lot || null,
-    versements: versementsDe(n)
+    versements: versementsMarques(n),
+    // Un versement que la banque tient (elle l'a écrit, ou une sortie reliée le prouve) ne s'annule pas à la main : la base le
+    // refuserait. `annulable` : ce que la personne peut annuler ici ; `rapproche` : ce que la banque tient.
+    ...!horsDu && vuEnBanque(n) && !(s.attend > 0 && !s.question) && !question2 ? { annulable: 0, rapproche: arrondi(paye || 0) } : partsRapprochees(n, paye || 0),
+    // Sans net prévu, une sortie vue en banque ne peut pas être notée : l'écran le dit.
+    sansPrevuSortie: !horsDu && prevu === null && !(paye > 0) && s.attend > 0
   };
 }
+function partsRapprochees(n, paye) {
+  const v = versementsMarques(n);
+  if (!v.length) return liensDe(n).some((l) => l.mode === "relie") ? { annulable: 0, rapproche: arrondi(paye) } : { annulable: arrondi(paye), rapproche: 0 };
+  const tenu = arrondi(v.filter((x) => x.rapprochement).reduce((t, x) => t + Number(x.montant), 0));
+  return { annulable: arrondi(paye - tenu), rapproche: tenu };
+}
 var sortisParNet = (lignes2) => new Map((lignes2 || []).filter((x) => x && x.net_id && Number(x.montant) > 0).map((x) => [x.net_id, { montant: arrondi(Number(x.montant)), dernier: x.dernier || null }]));
-var netAvecBanque = (n, sortis) => {
+var netAvecBanque = (n, sortis, attentes = null) => {
   const s = n && sortis && sortis.get(n.id);
-  return s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
+  const avec = s ? { ...n, sorti_banque: s.montant, sorti_banque_le: s.dernier } : n;
+  return n && attentes ? { ...avec, sorti_banque: s ? s.montant : 0, sorties_attente: attentes.get(n.id) || [] } : avec;
 };
 function detailDu(reservations, netDe) {
   return (reservations || []).map((r) => ligneAPayer(r, netDe(r))).sort((a, b) => Number(b.reste > 0) - Number(a.reste > 0) || String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
@@ -1313,12 +1425,12 @@ function cibleAgence(reservation, net, paiement, deja = 0) {
   if (r.paye_sur_place) {
     const recue = nombre4(n.commission_recue);
     const prevue = nombre4(n.commission_prevue);
-    const recueLe = dateCommission(n);
+    const recueLe2 = dateCommission(n);
     if (!(recue > 0)) sortie.manque.push("commission_non_recue");
-    else if (!recueLe) sortie.manque.push("date_reception");
+    else if (!recueLe2) sortie.manque.push("date_reception");
     else {
       sortie.cible = arrondi2(recue);
-      sortie.date = recueLe;
+      sortie.date = recueLe2;
       sortie.pret = true;
       if (prevue !== null) sortie.ecart = arrondi2(recue - prevue);
     }
@@ -1333,6 +1445,7 @@ function cibleAgence(reservation, net, paiement, deja = 0) {
     const reste = resteNet(n.net_prevu, netPaye);
     if (netPaye > 0 && reste > 0) sortie.manque.push("prestataire_partiel");
     else if (netPaye === null || !n.paye_le || reste > 0) sortie.manque.push("prestataire_non_paye");
+    if (n.sortie_attend) sortie.manque.push("sortie_banque_attend");
     if (!sortie.manque.length) {
       const marge = arrondi2(vente2 - netPaye);
       if (marge <= 0) sortie.manque.push("marge_nulle");
@@ -1358,9 +1471,14 @@ var PREFIXES = { facture: FID_DEFAUT.prefixe_facture, avoir: FID_DEFAUT.prefixe_
 // src/gestion/js/releves-calc.mjs
 var arrondi3 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 var nombre5 = (x) => x === null || x === void 0 || x === "" || !Number.isFinite(Number(x)) ? null : Number(x);
-var somme = (liste, f) => arrondi3(liste.reduce((s, x) => s + (nombre5(f(x)) || 0), 0));
+var somme2 = (liste, f) => arrondi3(liste.reduce((s, x) => s + (nombre5(f(x)) || 0), 0));
 var relevesAllumes = (reglages) => ((reglages || {}).fiduciaire || {}).releves === true;
 var peutVoirReleves = (peut, { voitTout = false, reglages = null } = {}) => !!(peut("fiduciaire.gerer") && peut("partenaires.nets") && voitTout === true && fiduciaireDisponible(reglages || {}));
+function moisVoisin(mois, pas) {
+  const [a, m] = mois.split("-").map(Number);
+  const d = new Date(Date.UTC(a, m - 1 + pas, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
 function versementsDe2(l) {
   const v = Array.isArray(l.versements) ? l.versements.filter((x) => x && nombre5(x.montant)) : [];
   if (v.length > 1) return v.map((x) => ({ date: x.date || null, montant: Number(x.montant) }));
@@ -1368,7 +1486,7 @@ function versementsDe2(l) {
 }
 function calculerLigne(l) {
   const factures = l.factures || [];
-  const facture = somme(factures, (f) => f.montant);
+  const facture = somme2(factures, (f) => f.montant);
   const base = { ...l, factures, facture, entree: 0, sortie: 0, part: null, reste_net: 0, reste_commission: 0, manque: [], signal: null };
   if (l.origine !== "service") return { ...base, part: 0, signal: facture !== 0 ? "ecart" : null };
   const cible = cibleAgence(
@@ -1388,18 +1506,18 @@ function calculerLigne(l) {
   return base;
 }
 function totaux2(lignes2) {
-  const entrees = somme(lignes2, (l) => l.entree);
-  const sorties = somme(lignes2, (l) => l.sortie);
+  const entrees = somme2(lignes2, (l) => l.entree);
+  const sorties = somme2(lignes2, (l) => l.sortie);
   return {
     services: lignes2.length,
-    vente: somme(lignes2, (l) => l.annule ? 0 : l.vente),
+    vente: somme2(lignes2, (l) => l.annule ? 0 : l.vente),
     entrees,
     sorties,
     solde: arrondi3(entrees - sorties),
-    part: somme(lignes2, (l) => l.part),
-    facture: somme(lignes2, (l) => l.facture),
-    reste_net: somme(lignes2, (l) => l.reste_net),
-    reste_commission: somme(lignes2, (l) => l.reste_commission),
+    part: somme2(lignes2, (l) => l.part),
+    facture: somme2(lignes2, (l) => l.facture),
+    reste_net: somme2(lignes2, (l) => l.reste_net),
+    reste_commission: somme2(lignes2, (l) => l.reste_commission),
     sans_facture: lignes2.filter((l) => l.signal === "sans_facture").length,
     ecarts: lignes2.filter((l) => l.signal === "ecart").length
   };
@@ -1763,10 +1881,10 @@ function lignes(id, faits, ctx) {
   }
   return out;
 }
-function somme2(rows) {
+function somme3(rows) {
   return { montant: arrondi(rows.reduce((s, l) => s + l.montant, 0)), nombre: rows.length };
 }
-var valeur = (id, faits, ctx) => somme2(lignes(id, faits, ctx));
+var valeur = (id, faits, ctx) => somme3(lignes(id, faits, ctx));
 function variation(actuel, precedent) {
   const delta = arrondi(actuel - precedent);
   if (precedent === 0) return { delta, pct: null, sens: actuel === 0 ? "stable" : actuel > 0 ? "nouveau" : "baisse" };
@@ -1859,6 +1977,7 @@ var MANQUE = {
   client_non_solde: N_("Le client n'a pas encore tout payé"),
   prestataire_non_paye: N_("Le prestataire n'est pas encore payé (net payé et date)"),
   prestataire_partiel: N_("Le prestataire n'est noté payé qu'en partie"),
+  sortie_banque_attend: N_("Une sortie en banque attend votre réponse sur ce service : aucune facture avant"),
   marge_nulle: N_("La marge est nulle ou négative"),
   service_supprime: N_("Le service a été supprimé alors qu'il était déjà facturé"),
   partenaire_change: N_("Le prestataire du service a changé : l'ancien garde une facture pour ce service")
@@ -1956,270 +2075,16 @@ var masquerNumeros = (texte2) => enChiffresAscii(String(texte2 ?? "").normalize(
 }).replace(/(?<![\d…])\d+(?:[ ./]\d+)+(?!\d)/g, (x) => chiffresDe(x).length >= 9 && !DATE_SEULE.test(x) && !MONTANT_A_GROUPES.test(x) ? finMasquee(x) : x);
 var propre = (t, n = TEXTE_MAX) => court(masquerNumeros(String(t ?? "").replace(/\u0000/g, "")).replace(/[\[\]<>]/g, (c) => ({ "[": "(", "]": ")", "<": "‹", ">": "›" })[c]), n);
 
-// src/gestion/js/controles-compta-calc.mjs
-var N_2 = (x) => x;
+// src/gestion/js/comptabilite-calc.mjs
 var c23 = (x) => Math.round((Number(x) || 0) * 100);
 var rond = (c) => c / 100;
-var JOUR = 864e5;
-var jours = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * JOUR).toISOString().slice(0, 10);
-var ecartJours = (a, b) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / JOUR;
-var moisDe = (iso) => String(iso || "").slice(0, 7);
-var finDuMois = (mois) => new Date(Date.UTC(+mois.slice(0, 4), +mois.slice(5, 7), 0)).toISOString().slice(0, 10);
-var plat = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-var DELAI_BANQUE = 4;
-var DELAI_COMMISSION = 7;
-var ATTENTE = 7;
-var delaiCommission = (reglages) => {
-  const v = Number(((reglages || {}).comptabilite || {}).delai_commission);
-  return Number.isInteger(v) && v >= 1 && v <= 90 ? v : DELAI_COMMISSION;
-};
-var PAR_VIREMENT = ["virement", "@banque"];
-var compteWise = (c) => /\bwise\b/i.test(`${c.banque || ""} ${c.libelle || ""}`);
-function comptesDuMoyen(moyen, devise2, comptes) {
-  const memes = (comptes || []).filter((c) => c.actif !== false && plat(c.devise) === plat(devise2));
-  if (!moyen || PAR_VIREMENT.includes(moyen)) return memes.filter((c) => !compteWise(c));
-  return ["especes", "autre"].includes(moyen) ? [] : memes.filter((c) => plat(`${c.banque || ""} ${c.libelle || ""}`).split(/[^a-z0-9]+/).includes(plat(moyen)));
-}
-var finCouverte = (imp) => imp.demande_le && imp.demande_le <= finDuMois(imp.periode) ? jours(imp.demande_le, -1) : finDuMois(imp.periode);
-function couvre(compte, du, au) {
-  const imports = new Map((compte.imports || []).filter((i) => !i.statut || i.statut === "garde").map((i) => [i.periode, i]));
-  for (let m = moisDe(du); m <= moisDe(au); m = moisDe(jours(finDuMois(m), 1))) {
-    const i = imports.get(m);
-    if (!i || finCouverte(i) < (m === moisDe(au) ? au : finDuMois(m))) return false;
-  }
-  return true;
-}
-var tousCouvrent = (comptes, du, au) => comptes.length > 0 && comptes.every((c) => couvre(c, du, au));
-function fiches({ entreprises, paiements }) {
-  const liste = [];
-  for (const e of entreprises || []) {
-    const base = { entite_id: e.id, devise: e.devise };
-    for (const r of e.reservations || []) {
-      const n = e.netDe(r);
-      const annule = r.statut === "annule" || !!(e.ecartees && e.ecartees.has(r.dossier_id));
-      const commun = { ...base, reservation: r, net: n, annule, dossier_id: r.dossier_id, partenaire_id: r.partenaire_id || null, libelle: r.libelle || "", date_service: r.date_service || null };
-      if (r.paye_sur_place) {
-        const recu = c23(n && n.commission_recue);
-        const le = n && (n.commission_recue_le || n.commission_partielle_le) || null;
-        if (recu > 0) liste.push({ ...commun, cible: "commission", id: n.id, sens: 1, centimes: recu, attendu: c23(n.commission_prevue), date: le, moyen: n.commission_recue_moyen || "", solde: !!n.commission_recue_le, versements: [{ date: le, centimes: recu }] });
-        else if (!annule && !(n && n.commission_recue_le) && c23(n && n.commission_prevue) > 0) liste.push({ ...commun, cible: "commission", id: n.id, sens: 1, centimes: 0, attendu: c23(n.commission_prevue), date: null, moyen: "", versements: [] });
-      } else if (c23(n && n.net_paye) > 0) {
-        const vs = versementsDe(n);
-        const v = (vs.length ? vs : [{ date: n.paye_le, montant: n.net_paye, moyen: n.paye_moyen, lot: n.paye_lot }]).map((x) => ({ date: x.date || null, centimes: c23(x.montant), moyen: x.moyen || "", lot: x.lot || null }));
-        const moyens = [...new Set(v.map((x) => x.moyen))];
-        liste.push({ ...commun, cible: "net", id: n.id, sens: -1, centimes: c23(n.net_paye), attendu: c23(n.net_prevu), date: v[v.length - 1].date, moyen: moyens.length === 1 ? moyens[0] : "@mixte", versements: v });
-      }
-    }
-  }
-  const parId = new Map((entreprises || []).map((e) => [e.id, e]));
-  for (const p of paiements || []) {
-    const e = parId.get(p.entite_id);
-    if (!e || !(c23(p.montant) > 0)) continue;
-    const origine = p.origine_montant && p.origine_devise;
-    liste.push({ entite_id: e.id, devise: (origine ? p.origine_devise : p.devise) || e.devise, cible: "paiement", id: p.id, paiement: p, dossier_id: p.dossier_id, partenaire_id: null, libelle: "", date_service: null, annule: false, sens: 1, centimes: c23(origine ? p.origine_montant : p.montant), attendu: 0, date: p.date || null, moyen: p.moyen || "", converti: !!origine, versements: [{ date: p.date || null, centimes: c23(p.montant) }] });
-  }
-  return liste;
-}
-var cleFiche = (f) => `${f.cible}:${f.id}`;
-var empreinte = (f, rattache = 0) => [f.centimes, f.attendu, f.date || "", f.moyen || "", f.solde ? 1 : 0, f.annule ? 1 : 0, f.versements.length, rattache].join("|");
-var VAGUES = ["autre", "rembourse_recu", "erreur"];
-var mots = (s) => plat(s).split(/[^a-z0-9]+/).filter((m) => m.length >= 4 && !/^\d+$/.test(m));
-var MOTS_VIDES = /* @__PURE__ */ new Set(["transfer", "transferts", "travel", "tour", "tours", "company", "from", "koh", "lanta", "thailand", "bank", "demo", "partner", "promptpay"]);
-var compteDe = (m) => String((m.contrepartie || {}).compte || "").replace(/\D/g, "");
-function preparerMouvements({ comptes, parts, partenaireDeFiche, entreprises }) {
-  const parMvt = /* @__PURE__ */ new Map();
-  for (const p of parts || []) if (p.statut === "valide") parMvt.set(p.mouvement_id, [...parMvt.get(p.mouvement_id) || [], p]);
-  const noms = /* @__PURE__ */ new Map();
-  for (const e of entreprises) for (const p of e.partenaires || []) noms.set(p.id, mots(p.nom));
-  const liste = [];
-  for (const compte of comptes || []) for (const m of compte.mouvements || []) {
-    if (m.masque || m.statut === "ignore" || m.frais_de) continue;
-    const valides = parMvt.get(m.id) || [];
-    const explique = valides.reduce((s, p) => s + c23(p.montant), 0);
-    const vagues = valides.filter((p) => VAGUES.includes(p.cible) && !p.cible_id);
-    liste.push({ ...m, compte, valides, vagues, centimes: Math.abs(c23(m.montant)), sens: c23(m.montant) < 0 ? -1 : 1, libre: Math.abs(c23(m.montant)) - explique, vague: vagues.reduce((s, p) => s + c23(p.montant), 0) });
-  }
-  const comptesConnus = /* @__PURE__ */ new Map();
-  for (const m of liste) for (const p of m.valides) {
-    const part = partenaireDeFiche.get(p.cible_id);
-    if (part && compteDe(m)) comptesConnus.set(compteDe(m), (comptesConnus.get(compteDe(m)) || /* @__PURE__ */ new Set()).add(part));
-  }
-  const duPartenaire = (m, partenaireId, parLeNom = false) => {
-    if (!partenaireId) return false;
-    const connus = comptesConnus.get(compteDe(m));
-    if (connus && !connus.has(partenaireId)) return false;
-    if (connus && !parLeNom) return true;
-    const texte2 = new Set(mots([(m.contrepartie || {}).nom, m.description, m.note, ...m.vagues.map((p) => p.libelle)].join(" ")));
-    const tous = noms.get(partenaireId) || [];
-    const siens = tous.filter((x) => !MOTS_VIDES.has(x));
-    return siens.length ? siens.filter((x) => texte2.has(x)).length >= Math.ceil(siens.length / 2) : tous.length > 0 && tous.every((x) => texte2.has(x));
-  };
-  return { liste, duPartenaire };
-}
-function candidat(f, centimes, { mouvements, comptes, du, au, parLeNom = false }) {
-  const possibles = [];
-  for (const m of mouvements.liste) {
-    if (m.sens !== f.sens || !comptes.includes(m.compte) || m.date < du || m.date > au) continue;
-    const sien = mouvements.duPartenaire(m, f.partenaire_id, parLeNom);
-    const exact = m.libre === centimes || !m.libre && m.vague === centimes;
-    const dansLibre = m.libre >= centimes;
-    const dansVague = !dansLibre && m.vague >= centimes;
-    if (!(dansLibre || dansVague) || !(sien || exact && dansLibre && !parLeNom)) continue;
-    if (m.valides.some((p) => p.cible === f.cible && p.cible_id === f.id)) continue;
-    possibles.push({ m, sien, exact, rouvrir: dansVague, rang: (sien ? 0 : 100) + (exact ? 0 : 50) + (dansVague ? 10 : 0) + ecartJours(m.date, f.date || f.date_service || m.date) });
-  }
-  possibles.sort((a, b) => a.rang - b.rang);
-  if (possibles.length > 1 && !possibles[0].sien && possibles[1].rang - possibles[0].rang < 1) return null;
-  return possibles[0] || null;
-}
-function partsDuRattachement(m, f, centimes, rouvrir) {
-  const neuve = { cible: f.cible, cible_id: f.id, montant: rond(centimes), libelle: "" };
-  if (!rouvrir) return { rouvrir: false, parts: [neuve], avant: partsVues(m.valides) };
-  let aPrendre = centimes;
-  const parts = [neuve];
-  for (const p of m.valides) {
-    const pris = VAGUES.includes(p.cible) && !p.cible_id ? Math.min(aPrendre, c23(p.montant)) : 0;
-    aPrendre -= pris;
-    const reste = c23(p.montant) - pris;
-    if (reste > 0) parts.push({ cible: p.cible, cible_id: p.cible_id || null, montant: rond(reste), libelle: p.libelle || "", categorie: p.categorie || "" });
-  }
-  return { rouvrir: true, parts, avant: partsVues(m.valides) };
-}
-var partsVues = (valides) => (valides || []).map((p) => ({ cible: p.cible, cible_id: p.cible_id || null, montant: Number(p.montant), libelle: p.libelle || "", categorie: p.categorie || "" }));
-var TYPES = ["doublon", "facture_introuvable", "introuvable", "montant", "attendue", "mouvement", "moyen"];
-var argent = (centimes, devise2) => ({ montant: rond(centimes), devise: devise2 });
-function constats(x) {
-  const { mois, ajd, entreprises = [], comptes = [] } = x;
-  const toutes = fiches(x);
-  const rattaches = /* @__PURE__ */ new Map();
-  for (const p of x.parts || []) if (p.statut === "valide" && p.cible_id) rattaches.set(`${p.cible}:${p.cible_id}`, (rattaches.get(`${p.cible}:${p.cible_id}`) || 0) + c23(p.montant));
-  const partenaireDeFiche = new Map(toutes.filter((f) => f.partenaire_id).map((f) => [f.id, f.partenaire_id]));
-  const mouvements = preparerMouvements({ comptes, parts: x.parts, partenaireDeFiche, entreprises });
-  const facture = /* @__PURE__ */ new Map();
-  for (const f of x.factures || []) facture.set(f.reservation_id, { centimes: ((facture.get(f.reservation_id) || {}).centimes || 0) + c23(f.montant), numeros: [...(facture.get(f.reservation_id) || {}).numeros || [], f.numero] });
-  const reponses = x.reponses && new Map(x.reponses.map((r) => [`${r.entite_id}|${r.cle}`, r]));
-  const parEntreprise = new Map(entreprises.map((e) => [e.id, e]));
-  const doubles = doublons(toutes.filter((f) => f.cible === "paiement"), rattaches);
-  const sortie = [];
-  for (const f of toutes) {
-    const e = parEntreprise.get(f.entite_id);
-    const jour = f.date || (f.centimes ? null : f.date_service);
-    if (!jour || moisDe(jour) !== mois) continue;
-    const rattache = rattaches.get(cleFiche(f)) || 0;
-    const vue = empreinte(f, rattache);
-    const r = reponses && reponses.get(`${f.entite_id}|${cleFiche(f)}`);
-    if (r && r.empreinte === vue && (r.reponse === "normal" || r.jusqua && r.jusqua >= ajd)) continue;
-    const c = constatDe(f, { e, rattache, mouvements, comptes, ajd, facture: f.reservation && facture.get(f.reservation.id), double: doubles.get(f.id), garde: !!reponses });
-    if (c) sortie.push({ id: `${f.entite_id}:${cleFiche(f)}`, entite_id: f.entite_id, cible: f.cible, fiche_id: f.id, reservation_id: f.reservation ? f.reservation.id : null, dossier_id: f.dossier_id || null, partenaire_id: f.partenaire_id, date: jour, empreinte: vue, devise: f.devise, ...c });
-  }
-  const trouve = (c) => c.solutions[0] && c.solutions[0].code === "rattacher" ? 0 : 1;
-  return sortie.sort((a, b) => trouve(a) - trouve(b) || TYPES.indexOf(a.type) - TYPES.indexOf(b.type) || c23(b.montant) - c23(a.montant) || a.id.localeCompare(b.id));
-}
-function doublons(paiements, rattaches) {
-  const sortie = /* @__PURE__ */ new Map();
-  const tri = [...paiements].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.paiement.created_at || "").localeCompare(String(b.paiement.created_at || "")) || a.id.localeCompare(b.id));
-  const pris = /* @__PURE__ */ new Set();
-  tri.forEach((a, i) => {
-    if (pris.has(a.id) || !a.date) return;
-    for (const b of tri.slice(i + 1)) {
-      if (pris.has(b.id) || !b.date || b.dossier_id !== a.dossier_id || b.centimes !== a.centimes || b.devise !== a.devise || b.moyen !== a.moyen || ecartJours(a.date, b.date) > 2) continue;
-      const prouves = [a, b].filter((f) => (rattaches.get(cleFiche(f)) || 0) > 0);
-      if (prouves.length === 2) continue;
-      const enTrop = prouves[0] === b ? a : b;
-      sortie.set(enTrop.id, enTrop === b ? a : b);
-      pris.add(a.id).add(b.id);
-      return;
-    }
-  });
-  return sortie;
-}
-function constatDe(f, { e, rattache, mouvements, comptes, facture, double, garde, ajd }) {
-  const ecrit = e.peut("dossiers.ecrire") && (f.cible === "paiement" ? e.peut("paiements.ecrire") : e.peut("partenaires.nets"));
-  const cherche = comptesDuMoyen(f.moyen, f.devise, comptes);
-  const normal = garde && e.peut("dossiers.ecrire") ? [{ code: "normal", titre: { texte: N_2("C'est normal") }, raison: { texte: N_2("Avec un motif. La question revient seulement si la fiche change.") } }] : [];
-  const attendre = (texte2) => garde && e.peut("dossiers.ecrire") ? [{ code: "attendre", titre: { texte: N_2("Pas encore") }, raison: { texte: texte2, vars: { n: ATTENTE } }, jours: ATTENTE }] : [];
-  const factures = facture && facture.centimes > 0 ? { numeros: facture.numeros.join(", "), montant: argent(facture.centimes, f.devise) } : null;
-  const rattacher = (centimes, du2, au2, valeurs = null, parLeNom = false) => {
-    if (!ecrit && valeurs) return null;
-    const k = candidat(f, centimes, { mouvements, comptes: cherche, du: du2, au: au2, parLeNom });
-    if (!k || !k.m.compte.rapproche) return null;
-    const autres = k.rouvrir ? k.m.vague - centimes : k.m.libre - centimes;
-    const vague = k.m.vagues[0];
-    const vars2 = { montant: argent(centimes, f.devise), mouvement: argent(k.m.centimes, f.devise), date: k.m.date, reste: argent(autres, f.devise), explication: vague && vague.libelle || "" };
-    const raison = k.rouvrir ? autres ? { texte: N_2("Ce mouvement du {date} semble venir du même partenaire. Il est expliqué « {explication} » : {montant} en font peut-être partie, {reste} garderaient cette explication."), vars: vars2 } : { texte: N_2("Ce mouvement du {date} a ce montant et semble venir du même partenaire. Il est expliqué « {explication} »."), vars: vars2 } : k.exact ? { texte: k.sien ? N_2("Même montant le {date}, et il semble venir du même partenaire. Il attend une explication.") : N_2("Même montant le {date}. Le mouvement attend une explication."), vars: vars2 } : { texte: N_2("Ce mouvement du {date} semble venir du même partenaire. {reste} resteraient à expliquer."), vars: vars2 };
-    return { code: "rattacher", titre: { texte: N_2("Rattacher au mouvement de {mouvement}"), vars: vars2 }, raison, mouvement_id: k.m.id, compte_id: k.m.compte.id, compte_entite_id: k.m.compte.entite_id, periode: moisDe(k.m.date), date: k.m.date, ...partsDuRattachement(k.m, f, centimes, k.rouvrir), valeurs: valeurs && valeurs(k.m) };
-  };
-  if (double) {
-    if (f.versements[0].centimes <= 0) return null;
-    return {
-      type: "doublon",
-      montant: rond(f.centimes),
-      pourquoi: { texte: N_2("{montant} notés deux fois dans ce dossier, à deux jours près au plus, avec le même moyen."), vars: { montant: argent(f.centimes, f.devise) } },
-      solutions: [...e.peut("paiements.ecrire") && !rattache ? [{ code: "supprimer_paiement", titre: { texte: N_2("Retirer le second") }, raison: { texte: N_2("Le paiement du {date} sort du dossier. L'autre reste."), vars: { date: f.date } } }] : [], ...normal]
-    };
-  }
-  if (!f.centimes) {
-    const au2 = jours(f.date_service, Math.max(delaiCommission(e.reglages), DELAI_BANQUE));
-    const couvert = tousCouvrent(cherche, f.date_service, au2);
-    const noter = (m) => ({ commission_recue: rond(f.attendu), commission_recue_le: m.date, commission_recue_moyen: "virement", commission_partielle_le: null });
-    if (!couvert || rattache) return null;
-    const retard = ajd > au2;
-    const trouve2 = rattacher(f.attendu, f.date_service, au2, noter, !retard);
-    if (!trouve2 && !retard) return null;
-    const vars2 = { montant: argent(f.attendu, f.devise), date: f.date_service };
-    return {
-      type: trouve2 ? "mouvement" : "attendue",
-      montant: rond(f.attendu),
-      pourquoi: trouve2 ? { texte: N_2("{montant} de commission attendus pour le service du {date}, rien n'est noté. Un mouvement de la banque pourrait les contenir."), vars: vars2 } : { texte: N_2("{montant} de commission attendus pour le service du {date}. Rien n'est noté et aucun mouvement ne correspond."), vars: vars2 },
-      solutions: [trouve2, retard ? { code: "relancer", titre: { texte: N_2("Relancer le partenaire") }, raison: { texte: N_2("Un message prêt à copier, avec le service et le montant.") } } : null, ecrit ? { code: "recu_especes", titre: { texte: N_2("Reçu en espèces") }, raison: { texte: N_2("La commission se note reçue, sans passer par la banque.") } } : null, ...attendre(N_2("La question revient dans {n} jours."))].filter(Boolean).slice(0, 4)
-    };
-  }
-  const du = jours(f.date, -DELAI_BANQUE);
-  const au = jours(f.date, DELAI_BANQUE);
-  if (!tousCouvrent(cherche, du, au)) return null;
-  const manque = f.centimes - rattache;
-  const vars = { montant: argent(f.centimes, f.devise), date: f.date, banque: argent(rattache, f.devise), manque: argent(Math.abs(manque), f.devise), ...factures || {} };
-  if (rattache) {
-    if (!manque || f.converti) return null;
-    const reste = manque > 0 ? rattacher(manque, du, au) : null;
-    const corriger = f.cible === "commission" && ecrit && !facture ? [{ code: "corriger_montant", titre: { texte: N_2("Noter {banque}, le montant de la banque"), vars }, raison: { texte: N_2("Le reçu noté passe de {montant} à {banque}."), vars }, centimes: rattache }] : [];
-    return {
-      type: "montant",
-      montant: rond(Math.abs(manque)),
-      pourquoi: { texte: N_2("{montant} notés, {banque} en banque : {manque} d'écart."), vars },
-      solutions: [reste, ...corriger, ...normal].filter(Boolean).slice(0, 4)
-    };
-  }
-  if (!f.moyen) {
-    const moyen = f.cible === "commission" ? () => ({ commission_recue_moyen: "virement" }) : f.cible === "paiement" ? () => ({ moyen: "virement" }) : null;
-    const trouve2 = rattacher(f.centimes, du, au, moyen);
-    const poser = f.cible !== "net" && ecrit ? [{ code: "moyen_especes", titre: { texte: N_2("C'était en espèces") }, raison: { texte: N_2("Le moyen se note sur la fiche.") } }] : [];
-    const solutions = [trouve2, ...poser, ...normal].filter(Boolean);
-    return trouve2 || poser.length ? { type: "moyen", montant: rond(f.centimes), pourquoi: { texte: N_2("{montant} notés le {date} sans moyen de paiement : impossible de savoir s'il faut les chercher en banque."), vars }, solutions } : null;
-  }
-  const trouve = rattacher(f.centimes, du, au);
-  const autrement = f.cible !== "net" && ecrit ? [{ code: "autrement", titre: { texte: N_2("Reçu autrement") }, raison: { texte: N_2("En espèces ou sur un autre compte : le moyen se corrige, rien d'autre ne change.") } }] : [];
-  const annuler = !ecrit || f.cible === "paiement" ? [] : [
-    f.cible === "commission" ? { code: "pas_recu", titre: { texte: N_2("Pas encore reçu") }, raison: factures ? { texte: N_2("La réception s'annule et la commission redevient attendue. La facture {numeros} est déjà créée : elle se corrige par un avoir dans Fiduciaire."), vars } : { texte: N_2("La réception s'annule et la commission redevient attendue.") }, jours: ATTENTE } : { code: "pas_paye", titre: { texte: N_2("Pas encore payé") }, raison: { texte: N_2("Le paiement s'annule et le service repasse « à payer ».") } }
-  ];
-  return {
-    type: factures && f.cible === "commission" ? "facture_introuvable" : "introuvable",
-    montant: rond(f.centimes),
-    pourquoi: f.sens < 0 ? { texte: N_2("{montant} notés payés par virement le {date}, mais aucune sortie de la banque n'y est rattachée."), vars } : factures && f.cible === "commission" ? { texte: N_2("{montant} notés reçus par virement le {date} et déjà facturés ({numeros}), mais aucun mouvement de la banque n'y est rattaché."), vars } : { texte: N_2("{montant} notés reçus par virement le {date}, mais aucun mouvement de la banque n'y est rattaché."), vars },
-    solutions: [trouve, ...autrement, ...annuler, ...normal].filter(Boolean).slice(0, 4)
-  };
-}
-
-// src/gestion/js/comptabilite-calc.mjs
-var c24 = (x) => Math.round((Number(x) || 0) * 100);
-var rond2 = (c) => c / 100;
 var nombre6 = (x) => x === null || x === void 0 || x === "" ? null : Number(x);
 var finDe = (mois) => {
   const [a, m] = mois.split("-").map(Number);
   return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
 };
-var moisDe2 = (iso) => String(iso || "").slice(0, 7);
-var jusquA = (mois) => (iso) => !!iso && moisDe2(iso) <= mois;
+var moisDe = (iso) => String(iso || "").slice(0, 7);
+var jusquA = (mois) => (iso) => !!iso && moisDe(iso) <= mois;
 var ETAT = (n, total2) => n ? "a_faire" : total2 ? "fait" : "rien";
 var actives = (reservations, ecartees) => (reservations || []).filter((r) => r.statut !== "annule" && !ecartees.has(r.dossier_id));
 function manquesDuService(r, n, { voitNets = false, avecPrix = true } = {}) {
@@ -2230,7 +2095,7 @@ function manquesDuService(r, n, { voitNets = false, avecPrix = true } = {}) {
   return m;
 }
 function etapeServices({ reservations, netDe, ecartees = /* @__PURE__ */ new Set(), mois, voitNets = false }) {
-  const duMois = actives(reservations, ecartees).filter((r) => moisDe2(r.date_service) === mois);
+  const duMois = actives(reservations, ecartees).filter((r) => moisDe(r.date_service) === mois);
   const lignes2 = duMois.map((r) => ({ reservation: r, manques: manquesDuService(r, netDe(r), { voitNets }) })).filter((x) => x.manques.length);
   return { cle: "services", etat: ETAT(lignes2.length, duMois.length), n: lignes2.length, total: duMois.length, montants: [], lignes: lignes2 };
 }
@@ -2239,35 +2104,44 @@ var departDe = (r) => r.depart || r.dossier.date_depart || null;
 function etapeClients({ resumes, mois, devise: devise2 }) {
   const dans2 = jusquA(mois);
   const lignes2 = clientsQuiDoivent(resumes).filter((r) => dans2(departDe(r)));
-  const total2 = (resumes || []).filter((r) => r.total > 0 && moisDe2(departDe(r)) === mois).length;
-  return { cle: "clients", etat: ETAT(lignes2.length, total2), n: lignes2.length, total: total2, montants: lignes2.map((r) => ({ montant: r.reste, devise: r.devise || devise2 })), avant: lignes2.filter((r) => moisDe2(departDe(r)) < mois).length, montantsAvant: lignes2.filter((r) => moisDe2(departDe(r)) < mois).map((r) => ({ montant: r.reste, devise: r.devise || devise2 })), lignes: lignes2 };
+  const total2 = (resumes || []).filter((r) => r.total > 0 && moisDe(departDe(r)) === mois).length;
+  return { cle: "clients", etat: ETAT(lignes2.length, total2), n: lignes2.length, total: total2, montants: lignes2.map((r) => ({ montant: r.reste, devise: r.devise || devise2 })), avant: lignes2.filter((r) => moisDe(departDe(r)) < mois).length, montantsAvant: lignes2.filter((r) => moisDe(departDe(r)) < mois).map((r) => ({ montant: r.reste, devise: r.devise || devise2 })), lignes: lignes2 };
 }
 function etapeCommissions({ reservations, netDe, ecartees = /* @__PURE__ */ new Set(), mois, devise: devise2, ajd = "" }) {
   const dans2 = jusquA(mois);
   const sur = (reservations || []).filter((r) => r.paye_sur_place && dans2(r.date_service));
   const partenaires = aRecevoirParPartenaire(sur, netDe, { ecartees, ajd });
   const dossiers = partenaires.flatMap((p) => p.dossiers);
-  const anciens = dossiers.filter((d) => d.date && moisDe2(d.date) < mois);
-  const total2 = actives(sur, ecartees).filter((r) => moisDe2(r.date_service) === mois).length;
+  const anciens = dossiers.filter((d) => d.date && moisDe(d.date) < mois);
+  const total2 = actives(sur, ecartees).filter((r) => moisDe(r.date_service) === mois).length;
   return { cle: "commissions", etat: ETAT(dossiers.length, total2), n: dossiers.length, total: total2, partenaires: partenaires.length, sansMontant: dossiers.filter((d) => d.sansCommission === d.reservations.length).length, montants: [{ montant: sommeRestes(dossiers), devise: devise2 }], avant: anciens.length, montantsAvant: [{ montant: sommeRestes(anciens), devise: devise2 }], lignes: partenaires };
 }
 function etapeDu({ reservations, netDe, ecartees = /* @__PURE__ */ new Set(), mois, devise: devise2 }) {
   const groupes2 = duParPartenaire(reservations || [], netDe, ecartees).filter((g) => g.mois !== "sans-date" && g.mois <= mois);
   const dus2 = groupes2.filter((g) => g.reste > 0);
   const anciens = dus2.filter((g) => g.mois < mois);
-  const somme3 = (liste) => rond2(liste.reduce((s, g) => s + c24(g.reste), 0));
-  return { cle: "du", etat: ETAT(dus2.length, groupes2.filter((g) => g.mois === mois).length), n: new Set(dus2.map((g) => g.partenaire_id || "")).size, total: groupes2.filter((g) => g.mois === mois).length, montants: [{ montant: somme3(dus2), devise: devise2 }], avant: anciens.length, montantsAvant: [{ montant: somme3(anciens), devise: devise2 }], lignes: dus2 };
+  const somme4 = (liste) => rond(liste.reduce((s, g) => s + c23(g.reste), 0));
+  return { cle: "du", etat: ETAT(dus2.length, groupes2.filter((g) => g.mois === mois).length), n: new Set(dus2.map((g) => g.partenaire_id || "")).size, total: groupes2.filter((g) => g.mois === mois).length, montants: [{ montant: somme4(dus2), devise: devise2 }], avant: anciens.length, montantsAvant: [{ montant: somme4(anciens), devise: devise2 }], lignes: dus2 };
+}
+var DELAI_VIREMENT = 4;
+function etapeIntrouvables({ passages, mois, devise: devise2, verifiable }) {
+  const limite = Number(finDe(mois).slice(8)) - DELAI_VIREMENT;
+  const manquent = passages.flatMap((x) => [...x.lignes.filter((l) => l.manque > 0), ...x.apart.filter((p) => p.cle === "sans").flatMap((p) => p.lignes.map((l) => ({ ...l, manque: l.montant, sans: true })))].map((l) => ({ ...l, sens: x.sens })));
+  const tard = (l) => !!l.date && Number(l.date.slice(8)) > limite;
+  const lignes2 = verifiable ? manquent.filter((l) => !tard(l)) : [];
+  return { cle: "introuvables", etat: ETAT(lignes2.length, 0), n: lignes2.length, montants: lignes2.map((l) => ({ montant: l.manque, devise: devise2 })), sans: lignes2.filter((l) => l.sans).length, lignes: lignes2, plusTard: verifiable ? manquent.filter(tard).length : 0 };
 }
 function etapeSansDate({ reservations, netDe, ecartees = /* @__PURE__ */ new Set(), resumes = [], commissions = false, nets = false }) {
   const services = actives(reservations, ecartees).filter((r) => {
     if (r.date_service) return false;
     const n = netDe(r) || {};
-    return r.paye_sur_place ? commissions && !n.commission_recue_le && c24(n.commission_prevue) > c24(n.commission_recue) : nets && c24(n.net_prevu) > c24(n.net_paye);
+    return r.paye_sur_place ? commissions && !n.commission_recue_le && c23(n.commission_prevue) > c23(n.commission_recue) : nets && c23(n.net_prevu) > c23(n.net_paye);
   });
   const dossiers = clientsQuiDoivent(resumes).filter((r) => !departDe(r));
   const lignes2 = [...services.map((r) => ({ reservation: r })), ...dossiers.map((r) => ({ dossier: r.dossier }))];
   return { cle: "sans_date", etat: ETAT(lignes2.length, 0), n: lignes2.length, total: lignes2.length, montants: [], services: services.length, dossiers: dossiers.length, lignes: lignes2 };
 }
+var sansService = (l) => (l.manque || []).includes("service_supprime");
 function causeFacture(l) {
   if (l.a_revoir && !l.type) return (l.manque || [])[0] || "a_revoir";
   if (!l.destinataire_nom) return "sans_prestataire";
@@ -2275,19 +2149,19 @@ function causeFacture(l) {
   if (l.type === "avoir") return "avoir";
   return null;
 }
-var facturesAPreparer = ({ preparer, id, mois = null, responsable = true }) => (preparer || []).filter((l) => l.entite_id === id && (!mois || !l.date_service || moisDe2(l.date_service) <= mois) && (responsable || l.type === "facture" && !l.a_revoir));
+var facturesAPreparer = ({ preparer, id, mois = null, responsable = true }) => (preparer || []).filter((l) => l.entite_id === id && (!mois || !l.date_service || moisDe(l.date_service) <= mois) && (responsable || l.type === "facture" && !l.a_revoir));
 function etapeFactures({ preparer, id, mois, devise: devise2 = "", responsable = true, releves = null }) {
   const lignes2 = facturesAPreparer({ preparer, id, mois, responsable }).map((l) => ({ ...l, cause: causeFacture(l) }));
   const pretes = lignes2.filter((l) => !l.cause);
   const attente = /* @__PURE__ */ new Map();
   for (const r of releves || []) for (const l of r.lignes) if (l.signal === "sans_facture" && l.manque.length) for (const m of l.manque) attente.set(m, (attente.get(m) || 0) + 1);
   const montants = pretes.map((l) => ({ montant: l.montant, devise: l.devise || devise2 }));
-  return { cle: "factures", etat: ETAT(lignes2.length, lignes2.length), n: lignes2.length, pretes: pretes.length, bloquees: lignes2.length - pretes.length, montants, avant: lignes2.filter((l) => l.date_service && moisDe2(l.date_service) < mois).length, lignes: lignes2, attente: [...attente].map(([code, n]) => ({ code, n })) };
+  return { cle: "factures", etat: ETAT(lignes2.length, lignes2.length), n: lignes2.length, pretes: pretes.length, bloquees: lignes2.length - pretes.length, montants, avant: lignes2.filter((l) => l.date_service && moisDe(l.date_service) < mois).length, lignes: lignes2, attente: [...attente].map(([code, n]) => ({ code, n })) };
 }
 function etapeEnvoi({ factures, id, mois, devise: devise2 = "", dateService = () => null }) {
-  const siennes = (factures || []).filter((f) => f.entite_id === id && moisDe2(dateService(f.reservation_id) || f.date_facture) <= mois);
+  const siennes = (factures || []).filter((f) => f.entite_id === id && moisDe(dateService(f.reservation_id) || f.date_facture) <= mois);
   const lignes2 = siennes.filter((f) => !f.envoyee_le);
-  const duMois = siennes.filter((f) => moisDe2(dateService(f.reservation_id) || f.date_facture) === mois).length;
+  const duMois = siennes.filter((f) => moisDe(dateService(f.reservation_id) || f.date_facture) === mois).length;
   return { cle: "envoi", etat: ETAT(lignes2.length, duMois), n: lignes2.length, total: duMois, montants: lignes2.map((f) => ({ montant: Number(f.montant), devise: f.devise || devise2 })), lignes: lignes2 };
 }
 function etapeReleves({ releves }) {
@@ -2302,7 +2176,7 @@ function etapeReleves({ releves }) {
 function etapeSalaires({ employes, fiches: fiches2, mois }) {
   const fin = finDe(mois);
   const enPoste = (employes || []).filter((e) => e.actif !== false && (!e.date_entree || e.date_entree <= fin));
-  const payes = new Set((fiches2 || []).filter((f) => moisDe2(f.periode) === mois && f.statut === "emise").map((f) => f.employe_id));
+  const payes = new Set((fiches2 || []).filter((f) => moisDe(f.periode) === mois && f.statut === "emise").map((f) => f.employe_id));
   const lignes2 = enPoste.filter((e) => !payes.has(e.id));
   return { cle: "salaires", etat: ETAT(lignes2.length, enPoste.length), n: lignes2.length, total: enPoste.length, montants: [], lignes: lignes2 };
 }
@@ -2324,8 +2198,680 @@ function etapesCompte({ compte, d, mois, ajd }) {
 }
 var resteAFaire = (etapes) => (etapes || []).filter((e) => e.etat === "a_faire" || e.etat === "illisible");
 var utiles = (etapes) => (etapes || []).filter((e) => e.etat !== "rien");
-var etapeIllisible = (cle, erreur) => ({ cle, etat: "illisible", n: 0, montants: [], erreur });
-function etapesEntreprise({ a, cx, d, mois, ajd }) {
+var versements = {
+  // Une commission reçue en plusieurs fois n'a qu'une date, celle du dernier versement.
+  commission: (n) => nombre6(n.commission_recue) ? [{ date: dateCommission(n), montant: Number(n.commission_recue), moyen: n.commission_recue_moyen || null }] : [],
+  net: (n) => {
+    const v = versementsDe(n);
+    return v.length ? v.map((x) => ({ date: x.date || null, montant: Number(x.montant), moyen: x.moyen || null })) : nombre6(n.net_paye) ? [{ date: n.paye_le || null, montant: Number(n.net_paye), moyen: n.paye_moyen || null }] : [];
+  }
+};
+var POSTES = ["pas_encore", "ecarts", "annules", "avant", "apres", "sans_date", "autres_mois"];
+var HORS_DIFFERENCE = ["hors", "sans", "ailleurs", "plusieurs"];
+function duServiceALaBanque({ sens, mois, services, parts = null, toutes = null, classe = () => "banque" }) {
+  const poste = Object.fromEntries(POSTES.map((p) => [p, { cle: p, centimes: 0, lignes: [] }]));
+  const ajouter = (p, centimes, x) => {
+    if (!centimes) return;
+    poste[p].centimes += centimes;
+    poste[p].lignes.push({ ...x, montant: rond(Math.abs(centimes)), signe: Math.sign(centimes) });
+  };
+  let prevu = 0;
+  let nbPrevus = 0;
+  let recu = 0;
+  const notes = /* @__PURE__ */ new Map();
+  for (const s of services || []) {
+    const n = s.net || {};
+    const concerne = sens === "commission" ? !!s.reservation.paye_sur_place : !s.reservation.paye_sur_place;
+    const vs = versements[sens](n);
+    if (!concerne && !vs.length) continue;
+    const annule = s.annule || !concerne;
+    const regle = vs.reduce((t, v) => t + c23(v.montant), 0);
+    const duMois = moisDe(s.reservation.date_service) === mois;
+    const ligne = { reservation: s.reservation, net: s.net };
+    if (duMois) {
+      const p = annule ? 0 : c23(sens === "commission" ? n.commission_prevue : n.net_prevu);
+      if (p) nbPrevus++;
+      prevu += p;
+      const solde = sens === "commission" ? !!n.commission_recue_le : nombre6(n.net_prevu) === null;
+      if (annule) ajouter("annules", regle, ligne);
+      else if (!solde && regle < p) ajouter("pas_encore", regle - p, ligne);
+      else ajouter("ecarts", regle - p, ligne);
+    }
+    for (const v of vs) {
+      const m = moisDe(v.date);
+      if (m === mois) {
+        recu += c23(v.montant);
+        if (!duMois) ajouter("autres_mois", c23(v.montant), { ...ligne, date: v.date });
+        if (s.net) {
+          const deja = notes.get(s.net.id) || { centimes: 0, banque: 0, hors: 0, sans: 0 };
+          notes.set(s.net.id, { ...deja, ...ligne, centimes: deja.centimes + c23(v.montant), [classe(v.moyen)]: deja[classe(v.moyen)] + c23(v.montant), date: v.date, moyen: v.moyen });
+        }
+      } else if (duMois) ajouter(!m ? "sans_date" : m < mois ? "avant" : "apres", -c23(v.montant), { ...ligne, date: v.date });
+    }
+  }
+  const sortie = { sens, mois, prevu: rond(prevu), nbPrevus, postes: POSTES.map((p) => ({ ...poste[p], montant: rond(poste[p].centimes) })).filter((p) => p.lignes.length), total: rond(recu), banque: null, ecart: null, lignes: [], apart: [], aRetrouver: null };
+  if (!parts) return sortie;
+  const parFiche = new Map((services || []).filter((s) => s.net).map((s) => [s.net.id, s]));
+  const banque = /* @__PURE__ */ new Map();
+  for (const p of parts) if (p.cible === sens && p.cible_id) banque.set(p.cible_id, (banque.get(p.cible_id) || 0) + c23(p.montant));
+  const apart = Object.fromEntries(HORS_DIFFERENCE.map((k) => [k, { cle: k, centimes: 0, lignes: [] }]));
+  const poser = (k, centimes, x) => {
+    if (!centimes) return;
+    apart[k].centimes += centimes;
+    apart[k].lignes.push({ ...x, montant: rond(Math.abs(centimes)), signe: -Math.sign(centimes) });
+  };
+  let total2 = 0;
+  for (const id of /* @__PURE__ */ new Set([...banque.keys(), ...notes.keys()])) {
+    const vu = banque.get(id) || 0;
+    const note = notes.get(id) || { centimes: 0, banque: 0, hors: 0, sans: 0 };
+    const s = parFiche.get(id) || {};
+    const ligne = { reservation: s.reservation || null, net: s.net || null, date: note.date || null, moyen: note.moyen || null };
+    const prouve2 = Math.max(vu, toutes && toutes.get(`${sens}:${id}`) || 0);
+    total2 += vu;
+    if (!prouve2) {
+      poser("hors", note.hors, ligne);
+      poser("sans", note.sans, ligne);
+      if (note.banque) sortie.lignes.push({ ...ligne, type: "pas_vu", note: rond(note.banque), banque: 0, ecart: rond(-note.banque), manque: rond(note.banque) });
+      continue;
+    }
+    const vs = versements[sens](s.net || {});
+    const enTout = vs.reduce((t, v) => t + c23(v.montant), 0);
+    const parBanque = vs.filter((v) => classe(v.moyen) !== "hors").reduce((t, v) => t + c23(v.montant), 0);
+    const hors = prouve2 === parBanque ? note.hors : 0;
+    const reste = note.centimes - hors;
+    poser("hors", hors, ligne);
+    if (prouve2 === enTout || prouve2 === parBanque) poser("ailleurs", reste - vu, ligne);
+    else if (sens === "commission" && s.net && s.net.commission_partielle_le) poser("plusieurs", reste - vu, ligne);
+    else if (reste !== vu) sortie.lignes.push({ ...ligne, type: reste ? "different" : "pas_note", note: rond(reste), banque: rond(vu), ecart: rond(vu - reste), manque: rond(Math.max(0, Math.min(reste, enTout) - prouve2)) });
+  }
+  sortie.apart = HORS_DIFFERENCE.map((k) => ({ ...apart[k], montant: rond(-apart[k].centimes) })).filter((p) => p.lignes.length);
+  const compare = recu - HORS_DIFFERENCE.reduce((t, k) => t + apart[k].centimes, 0);
+  sortie.aRetrouver = rond(compare);
+  sortie.banque = rond(total2);
+  sortie.ecart = rond(total2 - compare);
+  sortie.lignes.sort((a, b) => Math.abs(b.ecart) - Math.abs(a.ecart));
+  return sortie;
+}
+var bougeDepuisLEnvoi = (releves) => (releves || []).filter((r) => r.etat.code === "modifie").map((r) => ({ cle: r.cle, nom: r.nom, envoye_le: r.etat.envoyee.envoye_le, version: r.etat.envoyee.version, changements: r.etat.changements }));
+
+// src/gestion/js/moyens-banque.mjs
+var PAR_VIREMENT = ["virement", "@banque"];
+var plat = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+var compteWise = (c) => /\bwise\b/i.test(`${c.banque || ""} ${c.libelle || ""}`);
+function comptesDuMoyen(moyen, devise2, comptes) {
+  const memes = (comptes || []).filter((c) => c.actif !== false && plat(c.devise) === plat(devise2));
+  if (!moyen || PAR_VIREMENT.includes(moyen)) return memes.filter((c) => !compteWise(c));
+  return ["especes", "autre"].includes(moyen) ? [] : memes.filter((c) => plat(`${c.banque || ""} ${c.libelle || ""}`).split(/[^a-z0-9]+/).includes(plat(moyen)));
+}
+var classeMoyen = (moyen, devise2, comptes) => !moyen ? "sans" : PAR_VIREMENT.includes(moyen) || comptesDuMoyen(moyen, devise2, comptes).length ? "banque" : "hors";
+
+// src/gestion/js/controles-compta-colonnes.mjs
+var MEMES_COLONNES = {
+  paiement: ["montant", "date", "moyen", "dossier_id"],
+  net: ["net_prevu", "net_paye", "paye_le", "paye_moyen"],
+  commission: ["commission_prevue", "commission_recue", "commission_recue_le", "commission_partielle_le", "commission_recue_moyen"]
+};
+
+// src/gestion/js/controles-compta-calc.mjs
+var N_2 = (x) => x;
+var c24 = (x) => Math.round((Number(x) || 0) * 100);
+var rond2 = (c) => c / 100;
+var JOUR = 864e5;
+var jours = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * JOUR).toISOString().slice(0, 10);
+var ecartJours = (a, b) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / JOUR;
+var moisDe2 = (iso) => String(iso || "").slice(0, 7);
+var finDuMois = (mois) => {
+  const [a, m] = mois.split("-").map(Number);
+  return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+};
+var plat2 = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+var grouper = (liste, cle) => {
+  const m = /* @__PURE__ */ new Map();
+  for (const x of liste) m.set(cle(x), [...m.get(cle(x)) || [], x]);
+  return m;
+};
+var DELAI_BANQUE = 4;
+var DELAI_COMMISSION = 7;
+var HORIZON = 45;
+var ATTENTE = 7;
+var delaiCommission = (reglages) => {
+  const v = Number(((reglages || {}).comptabilite || {}).delai_commission);
+  return Number.isInteger(v) && v >= 1 && v <= 90 ? v : DELAI_COMMISSION;
+};
+var petitEcart = (centimes) => Math.min(Math.round(centimes * 0.02), 5e3);
+var finCouverte = (imp) => imp.demande_le && imp.demande_le <= finDuMois(imp.periode) ? jours(imp.demande_le, -1) : finDuMois(imp.periode);
+function couvre(compte, du, au) {
+  const imports = new Map((compte.imports || []).filter((i) => !i.statut || i.statut === "garde").map((i) => [i.periode, i]));
+  for (let m = moisDe2(du); m <= moisDe2(au); m = moisDe2(jours(finDuMois(m), 1))) {
+    const i = imports.get(m);
+    if (!i || finCouverte(i) < (m === moisDe2(au) ? au : finDuMois(m))) return false;
+  }
+  return true;
+}
+var tousCouvrent = (comptes, du, au) => comptes.length > 0 && comptes.every((c) => couvre(c, du, au));
+var recueLe = (n) => [n && n.commission_recue_le, n && n.commission_partielle_le].filter(Boolean).sort().pop() || null;
+function fiches({ entreprises, paiements }) {
+  const liste = [];
+  for (const e of entreprises || []) {
+    const base = { entite_id: e.id, devise: e.devise };
+    for (const r of e.reservations || []) {
+      const n = e.netDe(r);
+      const annule = r.statut === "annule" || !!(e.ecartees && e.ecartees.has(r.dossier_id));
+      const commun = { ...base, reservation: r, net: n, annule, dossier_id: r.dossier_id, partenaire_id: r.partenaire_id || null, libelle: r.libelle || "", date_service: r.date_service || null };
+      if (r.paye_sur_place) {
+        const recu = c24(n && n.commission_recue);
+        const le = recueLe(n);
+        if (recu > 0) liste.push({ ...commun, cible: "commission", id: n.id, sens: 1, centimes: recu, attendu: c24(n.commission_prevue), date: le, moyen: n.commission_recue_moyen || "", solde: !!n.commission_recue_le, versements: [{ date: le, centimes: recu }] });
+        else if (!annule && !(n && n.commission_recue_le) && c24(n && n.commission_prevue) > 0) liste.push({ ...commun, cible: "commission", id: n.id, sens: 1, centimes: 0, attendu: c24(n.commission_prevue), date: null, moyen: "", versements: [] });
+      } else if (c24(n && n.net_paye) > 0) {
+        const vs = versementsDe(n);
+        const v = (vs.length ? vs : [{ date: n.paye_le, montant: n.net_paye, moyen: n.paye_moyen, lot: n.paye_lot }]).map((x) => ({ date: x.date || null, centimes: c24(x.montant), moyen: x.moyen || "", lot: x.lot || null }));
+        const moyens = [...new Set(v.map((x) => x.moyen))];
+        liste.push({ ...commun, cible: "net", id: n.id, sens: -1, centimes: c24(n.net_paye), attendu: c24(n.net_prevu), date: v[v.length - 1].date, moyen: moyens.length === 1 ? moyens[0] : "@mixte", lot: v.length === 1 ? v[0].lot : null, versements: v });
+      }
+    }
+  }
+  const parId = new Map((entreprises || []).map((e) => [e.id, e]));
+  for (const p of paiements || []) {
+    const e = parId.get(p.entite_id);
+    if (!e || !(c24(p.montant) > 0)) continue;
+    const origine = p.origine_montant && p.origine_devise;
+    liste.push({ entite_id: e.id, devise: (origine ? p.origine_devise : p.devise) || e.devise, cible: "paiement", id: p.id, paiement: p, client: p.client || "", client_id: p.client_id || null, dossier_id: p.dossier_id, partenaire_id: null, libelle: "", date_service: null, annule: false, sens: 1, centimes: c24(origine ? p.origine_montant : p.montant), attendu: 0, date: p.date || null, moyen: p.moyen || "", converti: !!origine || !!p.devise && plat2(p.devise) !== plat2(origine && p.origine_devise || p.devise), versements: [{ date: p.date || null, centimes: c24(p.montant) }] });
+  }
+  for (const f of liste) {
+    f.cle = cleFiche(f);
+    const jour = f.centimes ? f.date : f.date_service;
+    if (!jour) continue;
+    f.jour = jour;
+    f.du = f.centimes ? jours(jour, -DELAI_BANQUE) : jour;
+    f.au = jours(jour, f.centimes ? DELAI_BANQUE : Math.max(delaiCommission((parId.get(f.entite_id) || {}).reglages), DELAI_BANQUE));
+  }
+  return liste;
+}
+var cleFiche = (f) => `${f.cible}:${f.id}`;
+var empreinte = (f, rattache = 0) => [f.centimes, f.attendu, f.date || "", f.moyen || "", f.solde ? 1 : 0, f.annule ? 1 : 0, f.versements.length, rattache].join("|");
+var vuDe = (f) => {
+  const x = f.cible === "paiement" ? f.paiement : f.net;
+  return Object.fromEntries(MEMES_COLONNES[f.cible].map((k) => [k, x[k] ?? null]));
+};
+var VAGUES = ["autre", "rembourse_recu", "erreur"];
+var mots = (s) => plat2(s).split(/[^a-z0-9]+/).filter((m) => m.length >= 2 && !/^\d+$/.test(m));
+var COURANTS = new Set("transfer transfers transfert transferts travel tour tours trip trips company co ltd limited part partnership from to the and by of koh ko lanta krabi phuket phi railay nang ao andaman thailand thai bank demo partner promptpay boat boats speedboat speedboats longtail long tail ferry diving dive divers center centre resort hotel bungalow bungalows house island islands beach bay sea snorkeling snorkelling kayak kayaking taxi taxis van minivan car rental rent service services group shop restaurant bar spa massage cave caves mr mrs ms miss khun nai nang nangsao".split(" "));
+var compteDe = (m) => String((m.contrepartie || {}).compte || "").replace(/\D/g, "");
+function reconnaissance({ entreprises, contreparties, parts, mouvements, partenaireDeFiche }) {
+  const parNom = /* @__PURE__ */ new Map();
+  for (const e of entreprises || []) for (const p of e.partenaires || []) parNom.set(mots(p.nom).join(" "), [...parNom.get(mots(p.nom).join(" ")) || [], p.id]);
+  parNom.delete("");
+  const porteurs = /* @__PURE__ */ new Map();
+  for (const nom of parNom.keys()) for (const m of new Set(nom.split(" "))) porteurs.set(m, (porteurs.get(m) || 0) + 1);
+  const noms = [...parNom].map(([nom, ids]) => ({ ids, nom, propres: [...new Set(nom.split(" "))].filter((m) => !COURANTS.has(m) && porteurs.get(m) === 1) }));
+  const memes = new Map(noms.flatMap((x) => x.ids.map((id) => [id, x.ids])));
+  const parMouvement = new Map(mouvements.map((m) => [m.id, m]));
+  const comptes = /* @__PURE__ */ new Map();
+  for (const p of parts || []) {
+    const qui = partenaireDeFiche.get(p.cible_id);
+    const c = parMouvement.has(p.mouvement_id) && compteDe(parMouvement.get(p.mouvement_id));
+    if (qui && c) comptes.set(c, (comptes.get(c) || /* @__PURE__ */ new Set()).add((memes.get(qui) || [qui])[0]));
+  }
+  const appris = (m) => {
+    const cp = m.contrepartie || {};
+    const c = compteDe(m);
+    return (contreparties || []).find((k) => c ? k.compte === c && (!k.banque || !cp.banque || k.banque === cp.banque) : !k.compte && k.nom_cle && k.nom_cle === String(cp.nom || "").trim().toUpperCase().slice(0, 120));
+  };
+  const contient2 = (texte2, mot) => texte2.includes(mot) || mot.length > 3 && texte2.length > 1 && texte2.at(-1).length >= 3 && mot.startsWith(texte2.at(-1));
+  return (m) => {
+    const k = appris(m);
+    if (k && k.genre === "partenaire" && k.partenaire_id) return { partenaires: memes.get(k.partenaire_id) || [k.partenaire_id] };
+    if (k && k.genre === "client") return { client_id: k.client_id || "?" };
+    if (k && k.genre !== "autre" && k.genre !== "partenaire") return { autre: true };
+    const connus = comptes.get(compteDe(m));
+    if (connus) return connus.size === 1 ? { partenaires: memes.get([...connus][0]) || [...connus] } : { autre: true };
+    const texte2 = mots([(m.contrepartie || {}).nom, m.description].join(" "));
+    const trouves = noms.filter((x) => x.propres.length ? x.propres.every((mot) => contient2(texte2, mot)) : mots((m.contrepartie || {}).nom).filter((y) => !["co", "ltd", "limited"].includes(y)).join(" ") === x.nom);
+    return trouves.length === 1 ? { partenaires: trouves[0].ids } : trouves.length ? { autre: true } : null;
+  };
+}
+var nomDuClient = (f, m) => {
+  const siens = mots(f.client).filter((x) => !COURANTS.has(x));
+  const texte2 = mots([(m.contrepartie || {}).nom, m.description].join(" "));
+  return siens.length > 0 && (siens.length > 1 || siens[0].length >= 4) && siens.every((x) => texte2.includes(x));
+};
+function lien(f, m) {
+  const a = m.a;
+  if (f.cible === "paiement") {
+    if (a && a.client_id) return a.client_id === f.client_id ? "sien" : "non";
+    return a ? "non" : nomDuClient(f, m) ? "sien" : "inconnu";
+  }
+  if (!a) return "inconnu";
+  return f.partenaire_id && a.partenaires && a.partenaires.includes(f.partenaire_id) ? "sien" : "non";
+}
+function preparerMouvements(x, partenaireDeFiche) {
+  const bruts = (x.comptes || []).flatMap((compte) => (compte.mouvements || []).filter((m) => !m.masque && m.statut !== "ignore" && !m.frais_de).map((m) => ({ ...m, compte })));
+  const valides = (x.parts || []).filter((p) => p.statut === "valide");
+  const parMvt = grouper(valides, (p) => p.mouvement_id);
+  const proposees = grouper((x.parts || []).filter((p) => p.statut === "propose"), (p) => p.mouvement_id);
+  const disparues = new Set(x.disparues || []);
+  const aQui = reconnaissance({ ...x, parts: valides, mouvements: bruts, partenaireDeFiche });
+  return bruts.map((m) => {
+    const siennes = parMvt.get(m.id) || [];
+    const explique = siennes.reduce((s, p) => s + c24(p.montant), 0);
+    const vagues = siennes.filter((p) => disparues.has(p.id) || VAGUES.includes(p.cible) && !p.cible_id);
+    return { ...m, a: aQui(m), valides: siennes, vagues, propose: proposees.has(m.id), centimes: Math.abs(c24(m.montant)), sens: c24(m.montant) < 0 ? -1 : 1, libre: Math.abs(c24(m.montant)) - explique, vague: vagues.reduce((s, p) => s + c24(p.montant), 0) };
+  });
+}
+var peutContenir = (f, m, comptes) => m.sens === f.sens && comptes.includes(m.compte) && !m.propose && !m.valides.some((p) => p.cible === f.cible && p.cible_id === f.id);
+function facons(montants, somme4) {
+  let sommes = /* @__PURE__ */ new Map([[0, { n: 1, dernier: -1, avant: null }]]);
+  for (let i = 0; i < montants.length; i++) {
+    const suite = new Map(sommes);
+    for (const [s, v2] of sommes) {
+      const t = s + montants[i];
+      if (t > somme4) continue;
+      const deja = suite.get(t);
+      suite.set(t, deja ? { ...deja, n: 2 } : { n: v2.n, dernier: i, avant: v2 });
+    }
+    if (suite.size > 2e4) return { n: 2, choisis: [] };
+    sommes = suite;
+  }
+  const v = somme4 > 0 && sommes.get(somme4);
+  const choisis = [];
+  if (v && v.n === 1) for (let y = v; y && y.dernier >= 0; y = y.avant) choisis.push(y.dernier);
+  return { n: v ? v.n : 0, choisis };
+}
+function preuves(ouvertes, mouvements) {
+  const trouvees = [];
+  for (const m of mouvements) {
+    if (!m.a && !ouvertes.some((f) => f.cible === "paiement")) continue;
+    if (m.libre <= 0 || m.propose) continue;
+    for (const cible of m.sens > 0 ? ["commission", "paiement"] : ["net"]) {
+      const siennes = ouvertes.filter((f) => f.cible === cible && peutContenir(f, m, f.comptes) && lien(f, m) === "sien");
+      const rangs = [
+        (f, d) => f.centimes ? ecartJours(f.date, d) <= DELAI_BANQUE : f.date_service <= d && d <= jours(f.date_service, HORIZON),
+        (f, d) => f.centimes && f.date_service && f.date_service <= d && d <= jours(f.date_service, HORIZON)
+      ];
+      for (const rang of rangs) {
+        const possibles = siennes.filter((f) => rang(f, m.date));
+        const { n, choisis } = facons(possibles.map((f) => f.manque), m.libre);
+        if (!n) continue;
+        const lot = choisis.map((i) => possibles[i]);
+        const pareil = mouvements.some((y) => y !== m && y.sens === m.sens && y.libre === m.libre && lot.some((f) => peutContenir(f, y, f.comptes) && lien(f, y) !== "non" && rang(f, y.date)));
+        if (n === 1 && !pareil && new Set(lot.map((f) => f.entite_id)).size === 1) trouvees.push({ m, lot });
+        break;
+      }
+    }
+  }
+  const prises = /* @__PURE__ */ new Map();
+  for (const t of trouvees) for (const f of t.lot) prises.set(f.cle, (prises.get(f.cle) || 0) + 1);
+  const mvts = grouper(trouvees, (t) => t.m.id);
+  return trouvees.filter((t) => mvts.get(t.m.id).length === 1 && t.lot.every((f) => prises.get(f.cle) === 1));
+}
+function rattachement(m, parts) {
+  let aPrendre = Math.max(0, parts.reduce((s, p) => s + c24(p.montant), 0) - m.libre);
+  const vu = m.valides.map((p) => {
+    const pris = m.vagues.includes(p) ? Math.min(aPrendre, c24(p.montant)) : 0;
+    aPrendre -= pris;
+    return { id: p.id, montant: Number(p.montant), prendre: rond2(pris) };
+  });
+  const montre = (p, montant) => ({ cible: p.cible, cible_id: p.cible_id || null, libelle: p.libelle || "", montant });
+  const apres = [...parts.map((p) => montre(p, p.montant)), ...m.valides.map((p, i) => montre(p, rond2(c24(p.montant) - c24(vu[i].prendre)))).filter((p) => p.montant > 0)];
+  return { mouvement_id: m.id, compte_id: m.compte.id, compte_entite_id: m.compte.entite_id, periode: moisDe2(m.date), date: m.date, montant: rond2(m.centimes), nom: (m.contrepartie || {}).nom || "", vu, parts, avant: m.valides.map((p) => montre(p, Number(p.montant))), apres, rouvrir: vu.some((v) => v.prendre > 0) };
+}
+var partDe = (f, centimes = f.manque) => ({ cible: f.cible, cible_id: f.id, montant: rond2(centimes) });
+var TYPES = ["doublon", "facture_introuvable", "introuvable", "montant", "mouvement", "pas_note", "attendue", "moyen", "disparue", "facture_orpheline"];
+var argent = (centimes, devise2) => ({ montant: rond2(centimes), devise: devise2 });
+function controler(x) {
+  const { mois, ajd, entreprises = [], comptes = [] } = x;
+  const toutes = fiches(x);
+  const valides = (x.parts || []).filter((p) => p.statut === "valide");
+  const rattaches = /* @__PURE__ */ new Map();
+  for (const p of valides) if (p.cible_id) rattaches.set(`${p.cible}:${p.cible_id}`, (rattaches.get(`${p.cible}:${p.cible_id}`) || 0) + c24(p.montant));
+  const dejaProposees = new Set((x.parts || []).filter((p) => p.statut === "propose" && p.cible_id).map((p) => `${p.cible}:${p.cible_id}`));
+  const partenaireDeFiche = new Map(toutes.filter((f) => f.partenaire_id).map((f) => [f.id, f.partenaire_id]));
+  const mouvements = preparerMouvements(x, partenaireDeFiche);
+  const facture = /* @__PURE__ */ new Map();
+  for (const f of x.factures || []) facture.set(f.reservation_id, { centimes: ((facture.get(f.reservation_id) || {}).centimes || 0) + c24(f.montant), numeros: [...(facture.get(f.reservation_id) || {}).numeros || [], f.numero] });
+  const reponses = x.reponses && new Map(x.reponses.map((r) => [`${r.entite_id}|${r.cle}`, r]));
+  const repondues = [];
+  const repondu = (entite_id, cle, vue, quoi = null) => {
+    const r = reponses && reponses.get(`${entite_id}|${cle}`);
+    const tient = !!r && r.empreinte === vue && (r.reponse === "normal" || !!r.jusqua && r.jusqua >= ajd);
+    if (tient && quoi) repondues.push({ ...quoi, entite_id, cle, reponse: r.reponse, jusqua: r.jusqua || null, motif: r.motif || "", cree_le: r.cree_le || null });
+    return tient;
+  };
+  const cachees = x.cachees && new Set([...x.cachees].map(plat2));
+  const cachee = (devise2) => !cachees || cachees.has(plat2(devise2));
+  const sansDroits = /* @__PURE__ */ new Set();
+  const parEntreprise = new Map(entreprises.map((e) => [e.id, e]));
+  const ctx = { ajd, garde: !!reponses, mouvements, comptes, ouvertes: [], faites: /* @__PURE__ */ new Set() };
+  const ouvertes = ctx.ouvertes;
+  const ici = (f) => moisDe2(f.au) === mois;
+  for (const f of toutes) {
+    if (!f.jour) continue;
+    f.e = parEntreprise.get(f.entite_id);
+    f.rattache = rattaches.get(f.cle) || 0;
+    f.empreinte = empreinte(f, f.rattache);
+    f.comptes = comptesDuMoyen(f.moyen, f.devise, comptes);
+    f.manque = (f.centimes || f.attendu) - f.rattache;
+    f.facture = f.reservation && facture.get(f.reservation.id) || null;
+    if (f.facture && f.facture.centimes <= 0) f.facture = null;
+    f.ecrit = f.e.peut("dossiers.ecrire") && (f.cible === "paiement" ? f.e.peut("paiements.ecrire") : f.e.peut("partenaires.nets"));
+    if (repondu(f.entite_id, f.cle, f.empreinte, ici(f) ? ligneDe2(f) : null) || dejaProposees.has(f.cle)) continue;
+    if (cachee(f.devise) && !(!f.centimes && f.rattache)) {
+      if (ici(f) && f.manque > 0 && classeMoyen(f.moyen, f.devise, comptes) !== "hors") sansDroits.add(f.devise);
+      continue;
+    }
+    if (!f.comptes.length) continue;
+    f.cherchable = f.manque > 0 && !f.converti;
+    ouvertes.push(f);
+  }
+  const couverte = (f) => tousCouvrent(f.comptes, f.du, f.au);
+  const sortie = [];
+  const faites = ctx.faites;
+  const ajouter = (lot, c) => {
+    for (const f of lot) faites.add(f.cle);
+    if (c) sortie.push(assembler(lot, c));
+  };
+  for (const [enTrop, autre] of doublons(ouvertes.filter((f) => f.cible === "paiement"), toutes, mouvements)) {
+    if (couverte(enTrop) && ici(enTrop)) ajouter([enTrop], doublon(enTrop, autre, ctx));
+    else faites.add(enTrop.cle);
+    faites.add(autre.cle);
+  }
+  const libres = () => ouvertes.filter((f) => !faites.has(f.cle));
+  for (const { m, lot } of preuves(libres().filter((f) => f.cherchable), mouvements)) {
+    if (!m.compte.rapproche || lot.some((f) => !f.ecrit)) continue;
+    const quand = lot.map((f) => moisDe2(f.au)).sort().pop();
+    if (quand === mois) ajouter(lot, prouve(lot, m, ctx));
+    else for (const f of lot) faites.add(f.cle);
+    m.pris = true;
+  }
+  const restent = libres().filter((f) => ici(f) && couverte(f));
+  const sorte = (f) => !f.centimes ? f.rattache ? "pas_note" : "attendue" : f.rattache ? "montant" : !f.moyen ? "moyen" : "introuvable";
+  const prets = restent.filter((f) => {
+    f.sorte = sorte(f);
+    if (f.sorte === "attendue") return ajd > f.au;
+    if (f.sorte === "pas_note") return true;
+    if (f.sorte === "montant") return !f.converti && f.manque !== 0 && !(f.cible === "net" && f.manque < 0);
+    return f.manque > 0 || f.converti;
+  });
+  for (const lot of grouper(prets, (f) => ["montant", "pas_note"].includes(f.sorte) || f.converti ? f.cle : f.cible === "paiement" ? [f.entite_id, f.dossier_id, f.sorte, f.moyen, f.centimes].join("|") : !f.partenaire_id ? f.cle : [f.entite_id, f.cible, f.sorte, f.partenaire_id, f.moyen, f.facture ? 1 : 0].join("|")).values()) {
+    let reste = lot;
+    if (lot.length > 1 && lot[0].cible !== "paiement")
+      for (const groupe of [...grouper(lot.filter((f) => f.lot), (f) => f.lot).values(), ...grouper(lot.filter((f) => !f.lot && f.centimes), (f) => f.date).values()]) {
+        if (groupe.length === reste.length || !groupe.every((f) => reste.includes(f))) continue;
+        const p = piste(groupe, ctx);
+        if (p) ajouter(groupe, question(groupe, p, ctx)), reste = reste.filter((f) => !groupe.includes(f));
+      }
+    if (reste.length) ajouter(reste, question(reste, piste(reste, ctx), ctx));
+  }
+  sortie.push(...partsDisparues(x, { ...ctx, mouvements, mois, repondu, parEntreprise, reprises: new Set(sortie.flatMap((c) => c.solutions.flatMap((s) => (s.mouvements || []).flatMap((m) => m.vu.filter((v) => v.prendre > 0).map((v) => v.id))))) }), ...facturesOrphelines(x, { ...ctx, mois, repondu, parEntreprise }));
+  const attendent = ouvertes.filter((f) => !faites.has(f.cle) && f.manque > 0 && moisDe2(f.jour) === mois && moisDe2(f.au) > mois);
+  const bloques = /* @__PURE__ */ new Map();
+  for (const f of ouvertes) if (ici(f) && f.manque > 0 && !couverte(f)) {
+    for (const c of f.comptes) if (!couvre(c, f.du, f.au)) {
+      for (const p of /* @__PURE__ */ new Set([moisDe2(f.du), mois])) if (!couvre(c, p === mois ? `${p}-01` : f.du, p === mois ? f.au : finDuMois(p))) bloques.set(`${c.id}|${p}`, { compte_id: c.id, periode: p, ...p < mois && !(c.imports || []).some((i) => i.periode <= p) ? { debut: true } : {} });
+    }
+  }
+  const trouve = (c) => c.solutions[0] && c.solutions[0].principal ? 0 : 1;
+  return {
+    constats: sortie.sort((a, b) => trouve(a) - trouve(b) || TYPES.indexOf(a.type) - TYPES.indexOf(b.type) || c24(b.montant) - c24(a.montant) || a.id.localeCompare(b.id)),
+    plusTard: attendent.map((f) => ({ ...ligneDe2(f), releve: moisDe2(f.au) })).sort((a, b) => a.date.localeCompare(b.date) || a.cle.localeCompare(b.cle)),
+    bloques: [...bloques.values(), ...[...sansDroits].map((devise2) => ({ devise: devise2, droits: true }))],
+    repondues: repondues.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.cle.localeCompare(b.cle))
+  };
+}
+var ligneDe2 = (f) => ({ entite_id: f.entite_id, cle: f.cle, cible: f.cible, fiche_id: f.id, reservation_id: f.reservation ? f.reservation.id : null, dossier_id: f.dossier_id || null, partenaire_id: f.partenaire_id, libelle: f.libelle, date: f.jour, montant: rond2(f.centimes || f.attendu), devise: f.devise, moyen: f.moyen, attendu: !f.centimes });
+function assembler(lot, c) {
+  const tri = [...lot].sort((a, b) => String(a.date_service || a.date).localeCompare(String(b.date_service || b.date)) || a.id.localeCompare(b.id));
+  const f = tri[0];
+  return {
+    id: tri.length === 1 ? `${f.entite_id}:${f.cle}` : `${f.entite_id}:${c.type}:${f.cle}+${tri.length}`,
+    entite_id: f.entite_id,
+    cible: f.cible,
+    fiche_id: f.id,
+    reservation_id: f.reservation ? f.reservation.id : null,
+    dossier_id: f.dossier_id || null,
+    partenaire_id: f.partenaire_id,
+    date: f.jour,
+    empreinte: f.empreinte,
+    devise: f.devise,
+    fiches: tri.map((y) => ({ cle: y.cle, cible: y.cible, fiche_id: y.id, reservation_id: y.reservation ? y.reservation.id : null, dossier_id: y.dossier_id || null, libelle: y.libelle, date: y.jour, montant: rond2(y.centimes || y.attendu), attendu: rond2(y.attendu), empreinte: y.empreinte, rattache: rond2(y.rattache), moyen: y.moyen, lots: y.versements.map((v) => v.lot ?? null), vu: vuDe(y) })),
+    ...c
+  };
+}
+function doublons(paiements, toutes, mouvements) {
+  const sortie = [];
+  const tri = [...toutes.filter((f) => f.cible === "paiement" && f.jour && !f.converti)].sort((a, b) => a.date.localeCompare(b.date) || String(a.paiement.created_at || "").localeCompare(String(b.paiement.created_at || "")) || a.id.localeCompare(b.id));
+  const pris = /* @__PURE__ */ new Set();
+  tri.forEach((a, i) => {
+    if (pris.has(a.id)) return;
+    for (const b of tri.slice(i + 1)) {
+      if (pris.has(b.id) || b.dossier_id !== a.dossier_id || b.centimes !== a.centimes || b.devise !== a.devise || b.moyen !== a.moyen || ecartJours(a.date, b.date) > 2) continue;
+      const prouves = [a, b].filter((f) => f.rattache > 0);
+      const comptes = a.comptes || [];
+      const possibles = mouvements.filter((m) => m.sens > 0 && comptes.includes(m.compte) && m.libre >= a.centimes && (m.libre === a.centimes || lien(a, m) === "sien") && m.date >= jours(a.date, -DELAI_BANQUE) && m.date <= jours(b.date, DELAI_BANQUE));
+      if (prouves.length + possibles.length !== 1) continue;
+      const enTrop = prouves[0] === b ? a : b;
+      const autre = enTrop === b ? a : b;
+      if (!paiements.includes(enTrop)) continue;
+      sortie.push([enTrop, autre]);
+      pris.add(a.id).add(b.id);
+      return;
+    }
+  });
+  return sortie;
+}
+var gardees = (f, ctx) => ctx.garde && f.e.peut("dossiers.ecrire");
+var normal = (f, ctx) => gardees(f, ctx) ? [{ code: "normal", titre: { texte: N_2("Ne plus demander") }, raison: { texte: N_2("C'est en ordre. Le motif se garde et la question ne revient que si la fiche change, ou si vous la redemandez.") } }] : [];
+var attendre = (f, ctx) => gardees(f, ctx) ? [{ code: "attendre", titre: { texte: N_2("Pas encore") }, raison: { texte: N_2("La question revient dans {n} jours."), vars: { n: ATTENTE } }, jours: ATTENTE }] : [];
+var voirBanque = (f, m) => ({ code: "banque", titre: { texte: N_2("Chercher dans la Banque") }, raison: { texte: N_2("Ouvre les mouvements, pour choisir vous-même.") }, compte_id: (m ? m.compte : f.comptes[0] || {}).id || null });
+function doublon(f, autre, ctx) {
+  return {
+    type: "doublon",
+    montant: rond2(f.centimes),
+    autre: { fiche_id: autre.id, date: autre.date, montant: rond2(autre.centimes), vu: vuDe(autre), rattache: rond2(autre.rattache) },
+    pourquoi: { texte: N_2("{montant} notés deux fois dans ce dossier, le {date} et le {autre}. La banque ne montre qu'un seul versement de ce montant."), vars: { montant: argent(f.centimes, f.devise), date: autre.date, autre: f.date } },
+    solutions: [
+      ...gardees(f, ctx) ? [{ code: "normal", titre: { texte: N_2("Ce sont deux paiements") }, raison: { texte: N_2("Les deux restent. La question ne revient que si la fiche change.") }, motif: N_2("Deux paiements distincts") }] : [],
+      ...f.e.peut("paiements.ecrire") && !f.rattache ? [{ code: "supprimer_paiement", titre: { texte: N_2("Retirer le second") }, raison: { texte: N_2("Le paiement du {date} sort du dossier. L'autre reste."), vars: { date: f.date } } }] : [],
+      voirBanque(f)
+    ]
+  };
+}
+var recevoir = (f, centimes, date) => {
+  const total2 = f.centimes + centimes;
+  return total2 < f.attendu ? { commission_recue: rond2(total2), commission_partielle_le: date, commission_recue_moyen: "virement" } : { commission_recue: rond2(total2), commission_recue_le: date, commission_recue_moyen: "virement", commission_partielle_le: null };
+};
+var valeursRattachement = (lot, m) => lot.flatMap((f) => {
+  if (!f.centimes) return [{ cle: f.cle, valeurs: recevoir(f, f.manque, m.date) }];
+  if (f.moyen || f.cible === "net") return [];
+  return [{ cle: f.cle, valeurs: f.cible === "paiement" ? { moyen: "virement" } : { commission_recue_moyen: "virement" } }];
+});
+function prouve(lot, m, ctx) {
+  const f = lot[0];
+  const somme4 = lot.reduce((s, y) => s + y.manque, 0);
+  const vars = { montant: argent(somme4, f.devise), n: lot.length, date: m.date, nom: (m.contrepartie || {}).nom || "" };
+  const rien = !f.centimes;
+  const pourquoi = lot.length > 1 ? rien ? { texte: N_2("{montant} de commission attendus pour {n} services, rien n'est noté. Un virement du {date} fait exactement cette somme."), vars } : { texte: N_2("{montant} notés pour {n} services. Un virement du {date} fait exactement cette somme."), vars } : rien ? { texte: N_2("{montant} de commission attendus, rien n'est noté. Un virement du {date} a exactement ce montant."), vars } : { texte: N_2("{montant} notés. Un virement du {date} a exactement ce montant et attend une explication."), vars };
+  return {
+    type: "mouvement",
+    montant: rond2(somme4),
+    pourquoi,
+    solutions: [
+      { code: "rattacher", principal: true, titre: { texte: N_2("C'est ce virement") }, raison: vars.nom ? { texte: N_2("Même montant, au nom de {nom}."), vars } : { texte: N_2("Même montant, depuis un compte déjà reconnu."), vars }, mouvements: [rattachement(m, lot.map((y) => partDe(y)))], valeurs: valeursRattachement(lot, m) },
+      voirBanque(f, m),
+      ...normal(f, ctx)
+    ]
+  };
+}
+function piste(lot, ctx) {
+  const p = chercherPiste(lot, ctx);
+  if (p) for (const x of p.mouvements) ctx.mouvements.find((m) => m.id === x.mouvement_id).pris = true;
+  return p;
+}
+function chercherPiste(lot, ctx) {
+  const f = lot[0];
+  if (lot.some((y) => !y.cherchable || !y.ecrit)) return null;
+  const somme4 = lot.reduce((s, y) => s + y.manque, 0);
+  const proche = (m) => lot.every((y) => m.date >= y.du && m.date <= y.au);
+  const large = (m) => lot.every((y) => y.date_service ? m.date >= (y.date_service < y.du ? y.date_service : y.du) && m.date <= jours(y.date_service > y.jour ? y.date_service : y.jour, HORIZON) : proche(m));
+  const possibles = ctx.mouvements.filter((m) => !m.pris && m.compte.rapproche && lot.every((y) => peutContenir(y, m, y.comptes)));
+  const siens = possibles.filter((m) => lien(f, m) === "sien" && large(m));
+  const unique = (liste) => liste.length === 1 ? liste[0] : null;
+  const plusProche = (liste) => [...liste].sort((a, b) => ecartJours(a.date, f.jour) - ecartJours(b.date, f.jour) || a.id.localeCompare(b.id))[0];
+  const simple = (m, genre) => m && { genre, m, mouvements: [rattachement(m, lot.map((y) => partDe(y)))], valeurs: valeursRattachement(lot, m) };
+  const concurrente = (c) => ctx.ouvertes.some((y) => !lot.includes(y) && !ctx.faites.has(y.cle) && y.sens === f.sens && y.manque === c && y.cherchable && y.du <= lot.at(-1).au && y.au >= f.du);
+  if (lot.length > 1 && lot.every((y) => y.manque === f.manque && y.centimes)) {
+    const pareils = possibles.filter((m) => lien(f, m) !== "non" && m.libre === f.manque && proche(m)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    if (pareils.length === lot.length && !concurrente(f.manque)) return { genre: "pareils", m: pareils[0], mouvements: pareils.map((m, i) => rattachement(m, [partDe(lot[i])])), valeurs: pareils.flatMap((m, i) => valeursRattachement([lot[i]], m)) };
+  }
+  const exact = siens.filter((m) => m.libre === somme4);
+  if (exact.length) return simple(plusProche(exact), "exact");
+  if (lot.length === 1 && f.centimes) {
+    const paires = siens.flatMap((a, i) => siens.slice(i + 1).filter((b) => a.libre > 0 && b.libre > 0 && a.libre + b.libre === somme4).map((b) => [a, b]));
+    if (paires.length === 1) return { genre: "deux", m: paires[0][0], mouvements: paires[0].map((m) => rattachement(m, [partDe(f, m.libre)])), valeurs: [] };
+  }
+  const court2 = lot.length === 1 && f.sens > 0 ? unique(siens.filter((m) => m.libre > 0 && m.libre < somme4 && somme4 - m.libre <= petitEcart(somme4))) : null;
+  if (court2) return { genre: "frais", m: court2, ecart: somme4 - court2.libre, mouvements: [rattachement(court2, [partDe(f, court2.libre)])], valeurs: f.centimes ? valeursRattachement(lot, court2) : [{ cle: f.cle, valeurs: { commission_recue: rond2(f.attendu), commission_recue_le: court2.date, commission_recue_moyen: "virement", commission_partielle_le: null } }] };
+  const dedans = siens.filter((m) => m.libre > somme4 && proche(m));
+  if (dedans.length) return simple(plusProche(dedans), "dedans");
+  const vague = siens.filter((m) => m.libre < somme4 && m.libre + m.vague >= somme4 && proche(m));
+  if (vague.length) return simple(plusProche(vague), "vague");
+  const anonymes = possibles.filter((m) => proche(m) && lien(f, m) === "inconnu" && m.libre === somme4);
+  return anonymes.length === 1 && !siens.length && !concurrente(somme4) ? simple(anonymes[0], "anonyme") : null;
+}
+function solutionPiste(p, f) {
+  const m = p.m;
+  const r = p.mouvements[0];
+  const vague = m.vagues[0];
+  const somme4 = p.mouvements.reduce((s, y) => s + y.parts.reduce((t, z) => t + c24(z.montant), 0), 0);
+  const vars = { n: p.mouvements.length, montant: argent(somme4, f.devise), mouvement: argent(m.centimes, f.devise), date: m.date, nom: r.nom || "", reste: argent(Math.max(0, p.genre === "vague" ? m.libre + m.vague - somme4 : m.libre - somme4), f.devise), explication: vague && vague.libelle || "", ecart: argent(p.ecart || 0, f.devise), autre: p.mouvements[1] ? p.mouvements[1].date : "" };
+  const raison = {
+    exact: N_2("Même montant le {date}, au nom de {nom}. D'autres virements ou services ont aussi ce montant : vérifiez."),
+    pareils: N_2("{n} virements de ce montant à ces dates, un pour chacun."),
+    deux: N_2("Deux virements du même partenaire, le {date} et le {autre}, font ensemble ce montant."),
+    frais: N_2("Un virement de {mouvement} du même partenaire le {date} : il manque {ecart}, des frais ou un arrondi. L'écart se garde avec ce motif."),
+    dedans: N_2("Ce virement du {date} vient du même partenaire. {reste} resteraient à expliquer."),
+    vague: N_2("Ce virement du {date} vient du même partenaire. Il est expliqué « {explication} » : {montant} en font peut-être partie, {reste} garderaient cette explication."),
+    anonyme: r.nom ? N_2("Le seul virement de ce montant à ces dates, au nom de {nom}. Ce nom n'est pas celui du partenaire.") : N_2("Le seul virement de ce montant à ces dates. Le relevé ne dit pas de qui il vient.")
+  }[p.genre];
+  const titre = p.genre === "pareils" ? N_2("Ce sont ces {n} virements") : p.genre === "deux" ? N_2("Ce sont ces deux virements") : ["dedans", "vague"].includes(p.genre) ? N_2("Une partie du virement de {mouvement}") : N_2("Peut-être le virement du {date}");
+  return { code: "rattacher", genre: p.genre, titre: { texte: titre, vars }, raison: { texte: raison, vars }, mouvements: p.mouvements, valeurs: p.valeurs, ecart: p.ecart ? rond2(p.ecart) : null };
+}
+function question(lot, p, ctx) {
+  const f = lot[0];
+  const seule = lot.length === 1;
+  const somme4 = lot.reduce((s, y) => s + (y.centimes || y.attendu), 0);
+  const numeros = [...new Set(lot.flatMap((y) => y.facture ? y.facture.numeros : []))].join(", ");
+  const dates = lot.map((y) => y.jour).sort();
+  const vars = { montant: argent(somme4, f.devise), n: lot.length, date: dates[0], au: dates.at(-1), banque: argent(f.rattache, f.devise), manque: argent(Math.abs(f.manque), f.devise), numeros, compte: [(f.comptes[0] || {}).banque, (f.comptes[0] || {}).libelle].filter(Boolean)[0] || "" };
+  const ecrit = lot.every((y) => y.ecrit);
+  const trouve = p ? [solutionPiste(p, f)] : [];
+  const banque = voirBanque(f, p && p.m);
+  const virement = PAR_VIREMENT.includes(f.moyen);
+  if (f.sorte === "attendue") {
+    const relancer = { code: "relancer", titre: { texte: N_2("Écrire au partenaire") }, raison: { texte: N_2("Un message prêt à copier, avec les services et les montants.") }, copie: !gardees(f, ctx) };
+    return {
+      type: "attendue",
+      montant: rond2(somme4),
+      pourquoi: seule ? { texte: N_2("{montant} de commission attendus pour le service du {date}. Rien n'est noté."), vars } : { texte: N_2("{montant} de commission attendus pour {n} services, du {date} au {au}. Rien n'est noté."), vars },
+      solutions: [...trouve, banque, ...ecrit && seule ? [{ code: "recu_especes", titre: { texte: N_2("Reçu en espèces") }, raison: { texte: N_2("La commission se note reçue, sans passer par la banque.") } }] : [], ...attendre(f, ctx), relancer, ...normal(f, ctx)]
+    };
+  }
+  if (f.sorte === "pas_note") {
+    const part = ctx.mouvements.filter((m) => m.valides.some((y) => y.cible === f.cible && y.cible_id === f.id)).sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (!part || !ecrit) return null;
+    return { type: "pas_note", montant: rond2(f.rattache), pourquoi: { texte: N_2("{banque} de commission sont en banque, rattachés à ce service, mais rien n'est noté comme reçu."), vars }, solutions: [{ code: "noter", titre: { texte: N_2("Noter la réception") }, raison: { texte: N_2("{banque}, par virement, le {jour}."), vars: { ...vars, jour: part.date } }, valeurs: [{ cle: f.cle, valeurs: recevoir(f, f.rattache, part.date) }] }, ...normal(f, ctx)] };
+  }
+  if (f.sorte === "montant") {
+    const corriger = f.cible === "commission" && ecrit && !f.facture && Math.abs(f.manque) <= petitEcart(f.centimes) ? [{ code: "corriger_montant", titre: { texte: N_2("Noter {banque}, le montant de la banque"), vars }, raison: { texte: N_2("Le reçu noté passe de {montant} à {banque}. L'écart se garde comme des frais."), vars }, valeurs: [{ cle: f.cle, valeurs: { commission_recue: rond2(f.rattache), commission_ecart_motif: "autre", commission_ecart_note: "Frais ou arrondi de la banque" } }] }] : [];
+    return { type: "montant", montant: rond2(Math.abs(f.manque)), pourquoi: { texte: N_2("{montant} notés, {banque} en banque : {manque} d'écart."), vars }, solutions: [...trouve, banque, ...corriger, ...normal(f, ctx)] };
+  }
+  if (f.sorte === "moyen") {
+    const poser = ecrit && f.cible !== "net" ? [{ code: "moyen_especes", titre: { texte: N_2("C'était en espèces") }, raison: { texte: N_2("Le moyen de paiement se note, rien d'autre ne change.") } }] : [];
+    if (!trouve.length && !poser.length) return null;
+    return { type: "moyen", montant: rond2(somme4), pourquoi: seule ? { texte: N_2("{montant} notés le {date} sans moyen de paiement : impossible de savoir s'il faut les chercher en banque."), vars } : { texte: N_2("{montant} notés en {n} fois sans moyen de paiement : impossible de savoir s'il faut les chercher en banque."), vars }, solutions: [...trouve, ...poser, banque, ...normal(f, ctx)] };
+  }
+  const autrement = ecrit ? [f.cible === "net" ? { code: "paye_especes", titre: { texte: N_2("Payé en espèces") }, raison: { texte: N_2("Le moyen de paiement se corrige, le montant payé ne change pas.") } } : { code: "autrement", titre: { texte: N_2("Reçu autrement") }, raison: { texte: N_2("En espèces ou sur un autre compte : le moyen se corrige, rien d'autre ne change.") } }].filter((s) => s.code !== "paye_especes" || lot.every((y) => y.versements.length === 1)) : [];
+  const annuler = !ecrit || f.cible === "paiement" || !seule ? [] : [
+    f.cible === "commission" ? { code: "pas_recu", titre: { texte: N_2("Pas encore reçu") }, raison: f.facture ? { texte: N_2("La réception s'annule et la commission redevient attendue. La facture {numeros} est déjà créée : elle se corrige par un avoir dans Fiduciaire."), vars } : { texte: N_2("La réception s'annule et la commission redevient attendue.") }, jours: ATTENTE, prevue: rond2(f.attendu || f.centimes) } : { code: "pas_paye", titre: { texte: N_2("Pas encore payé") }, raison: { texte: N_2("Le paiement s'annule et le service repasse « à payer ».") } }
+  ];
+  const pourquoi = f.cible === "paiement" && !seule ? { texte: N_2("{montant} notés reçus par virement en {n} paiements, mais aucun mouvement de la banque n'y est rattaché."), vars } : f.converti ? { texte: N_2("{montant} notés reçus le {date} pour un dossier dans une autre devise. Gestion ne sait pas rattacher un virement à un dossier d'une autre devise : vérifiez-le dans la Banque."), vars } : f.sens < 0 ? seule ? { texte: N_2("{montant} notés payés par virement le {date}, mais aucune sortie de la banque n'y est rattachée."), vars } : { texte: N_2("{montant} notés payés par virement pour {n} services, mais aucune sortie de la banque n'y est rattachée."), vars } : !virement ? { texte: N_2("{montant} notés reçus sur {compte} le {date}, mais aucun mouvement de ce compte n'y est rattaché."), vars } : numeros ? seule ? { texte: N_2("{montant} notés reçus par virement le {date} et déjà facturés ({numeros}), mais aucun mouvement de la banque n'y est rattaché."), vars } : { texte: N_2("{montant} notés reçus par virement pour {n} services et déjà facturés, mais aucun mouvement de la banque n'y est rattaché."), vars } : seule ? { texte: N_2("{montant} notés reçus par virement le {date}, mais aucun mouvement de la banque n'y est rattaché."), vars } : { texte: N_2("{montant} notés reçus par virement pour {n} services, mais aucun mouvement de la banque n'y est rattaché."), vars };
+  return { type: f.facture && f.cible === "commission" ? "facture_introuvable" : "introuvable", montant: rond2(somme4), pourquoi, solutions: [...trouve, banque, ...autrement, ...annuler, ...normal(f, ctx)] };
+}
+function partsDisparues(x, { mouvements, mois, garde, repondu, parEntreprise, reprises }) {
+  const disparues = new Set(x.disparues || []);
+  const sortie = [];
+  for (const m of mouvements) for (const p of m.valides) {
+    if (!disparues.has(p.id) || moisDe2(m.date) !== mois) continue;
+    const e = parEntreprise.get(p.cible_entite_id || m.compte.entite_id);
+    const cle = `part:${p.id}`;
+    const vue = `${c24(p.montant)}`;
+    if (!e || reprises.has(p.id) || repondu(e.id, cle, vue, { cible: "part", date: m.date, montant: Number(p.montant), devise: m.compte.devise, libelle: "" })) continue;
+    const vars = { montant: argent(c24(p.montant), m.compte.devise), date: m.date, nom: (m.contrepartie || {}).nom || "" };
+    sortie.push({
+      id: `${e.id}:${cle}`,
+      type: "disparue",
+      entite_id: e.id,
+      cible: p.cible,
+      fiche_id: p.id,
+      reservation_id: null,
+      dossier_id: null,
+      partenaire_id: null,
+      date: m.date,
+      empreinte: vue,
+      devise: m.compte.devise,
+      montant: Number(p.montant),
+      fiches: [{ cle, cible: "part", fiche_id: p.id, reservation_id: null, dossier_id: null, libelle: "", date: m.date, montant: Number(p.montant), attendu: 0, empreinte: vue, rattache: 0, moyen: "", lots: [], vu: {} }],
+      pourquoi: { texte: N_2("{montant} en banque le {date} sont rattachés à un service ou un paiement supprimé depuis."), vars },
+      solutions: [
+        { code: "banque", titre: { texte: N_2("Choisir une autre fiche") }, raison: { texte: N_2("Ouvre ce mouvement dans la Banque : rouvrez-le, puis expliquez-le.") }, compte_id: m.compte.id, mouvement_id: m.id },
+        ...garde && e.peut("dossiers.ecrire") ? [{ code: "normal", titre: { texte: N_2("Laisser ainsi") }, raison: { texte: N_2("Le motif se garde et la question ne revient plus.") } }] : []
+      ]
+    });
+  }
+  return sortie;
+}
+var cleOrpheline = (l) => `facture:${l.reservation_id}`;
+var empreinteOrpheline = (l) => String(c24(l.deja_facture));
+function facturesOrphelines(x, { mois, garde, repondu, parEntreprise }) {
+  return (x.orphelines || []).flatMap((l) => {
+    const e = parEntreprise.get(l.entite_id);
+    const siennes = (x.factures || []).filter((f) => f.reservation_id === l.reservation_id);
+    const vue = empreinteOrpheline(l);
+    const quand = siennes.map((f) => String(f.date_facture || "")).sort().pop() || "";
+    if (!e || !c24(l.deja_facture) || moisDe2(quand) > mois || repondu(e.id, cleOrpheline(l), vue, { cible: "facture", date: quand.slice(0, 10), montant: Number(l.deja_facture), devise: l.devise || e.devise, libelle: siennes.map((f) => f.numero).join(", ") })) return [];
+    const vars = { montant: argent(c24(l.deja_facture), l.devise || e.devise), numeros: siennes.map((f) => f.numero).join(", ") };
+    return [{
+      id: `${e.id}:${cleOrpheline(l)}`,
+      type: "facture_orpheline",
+      entite_id: e.id,
+      cible: "facture",
+      fiche_id: l.reservation_id,
+      reservation_id: null,
+      dossier_id: null,
+      partenaire_id: null,
+      date: quand.slice(0, 10),
+      empreinte: vue,
+      devise: l.devise || e.devise,
+      montant: Number(l.deja_facture),
+      fiches: [{ cle: cleOrpheline(l), cible: "facture", fiche_id: l.reservation_id, reservation_id: null, dossier_id: null, libelle: l.libelle || "", date: quand.slice(0, 10), montant: Number(l.deja_facture), attendu: 0, empreinte: vue, rattache: 0, moyen: "", lots: [], vu: {} }],
+      pourquoi: { texte: N_2("La facture {numeros} de {montant} a été créée pour un dossier supprimé depuis."), vars },
+      solutions: [
+        ...garde && e.peut("dossiers.ecrire") ? [{ code: "normal", titre: { texte: N_2("Rien à faire") }, raison: { texte: N_2("La facture reste telle quelle et la question ne revient plus.") }, motif: N_2("Rien à faire") }] : [],
+        { code: "avoir", titre: { texte: N_2("Voir dans Fiduciaire") }, raison: { texte: N_2("Pour l'annuler par un avoir, si elle n'aurait pas dû exister.") } }
+      ]
+    }];
+  });
+}
+
+// src/gestion/js/comptabilite-lectures.mjs
+function regleeSelon(questions) {
+  const reponses = new Map((questions && questions.reponses || []).map((r) => [`${r.entite_id}|${r.cle}`, r]));
+  const demandees = new Set((questions && questions.constats || []).filter((c) => c.type === "facture_orpheline").map((c) => `${c.entite_id}|${c.fiches[0].cle}`));
+  return (l) => sansService(l) && (demandees.has(`${l.entite_id}|${cleOrpheline(l)}`) || (reponses.get(`${l.entite_id}|${cleOrpheline(l)}`) || {}).empreinte === empreinteOrpheline(l));
+}
+function etapesEntreprise({ a, cx, d, mois, ajd, questions = null, reglee = () => false, contexte, bilan = { plusTard: 0, nonVerifiable: null } }) {
+  const illisible = (cle, erreur) => ({ cle, etat: "illisible", n: 0, montants: [], erreur });
   const db = cx.db;
   const devise2 = cx.devise();
   const ecartees = cx.dossiersAnnules();
@@ -2339,24 +2885,111 @@ function etapesEntreprise({ a, cx, d, mois, ajd }) {
   if (a_("du")) {
     const s = d.sortis.get(a.id) || {};
     const carte = sortisParNet(s.valeur || []);
-    etapes.push(s.erreur ? etapeIllisible("du", s.erreur) : etapeDu({ ...base, netDe: (r) => netAvecBanque(cx.netDe(r), carte) }));
+    etapes.push(s.erreur ? illisible("du", s.erreur) : etapeDu({ ...base, netDe: (r) => netAvecBanque(cx.netDe(r), carte) }));
+  }
+  const g = passagesDe(d, [a.id], contexte).find((x) => x.devise === devise2);
+  if (g) {
+    const verifiable = g.banque === "lue" && !g.manquants.length && !g.aExpliquer.entrees && !g.aExpliquer.sorties;
+    const manque = questions && !questions.erreur ? { n: 0 } : etapeIntrouvables({ passages: [g.commission, g.net], mois, devise: devise2, verifiable });
+    if (manque.n) etapes.push(manque);
+    if (manque.plusTard) bilan.plusTard += manque.plusTard;
+    if (!verifiable && !["sans", "sans_compte"].includes(g.banque)) bilan.nonVerifiable ||= g.banque;
   }
   const sansDate = etapeSansDate({ ...base, resumes: cx.peut("finances.voir") && !cx.modeTaxi() ? cx.resumes() : [], commissions: cx.voitNets() && cx.modeExcursions(), nets: a_("du") });
   if (sansDate.n) etapes.push(sansDate);
   const rel = d.releves.get(a.id);
   if (a_("fiduciaire")) {
     const responsable = cx.peut("fiduciaire.gerer");
-    etapes.push(d.preparer.erreur ? etapeIllisible("factures", d.preparer.erreur) : etapeFactures({ preparer: d.preparer.valeur, id: a.id, mois, devise: devise2, responsable, releves: rel && rel.valeur }));
+    etapes.push(d.preparer.erreur ? illisible("factures", d.preparer.erreur) : etapeFactures({ preparer: (d.preparer.valeur || []).filter((l) => !reglee(l)), id: a.id, mois, devise: devise2, responsable, releves: rel && rel.valeur }));
     const dates = new Map(db.reservations.map((r) => [r.id, r.date_service]));
-    if (d.factures.erreur) etapes.push(etapeIllisible("envoi", d.factures.erreur));
+    if (d.factures.erreur) etapes.push(illisible("envoi", d.factures.erreur));
     else if (d.factures.valeur) etapes.push(etapeEnvoi({ factures: d.factures.valeur, id: a.id, mois, devise: devise2, dateService: (id) => dates.get(id) || null }));
   }
-  if (rel) etapes.push(rel.erreur || !rel.valeur ? etapeIllisible("releves", rel.erreur) : etapeReleves({ releves: rel.valeur }));
+  if (rel) etapes.push(rel.erreur || !rel.valeur ? illisible("releves", rel.erreur) : etapeReleves({ releves: rel.valeur }));
   const sal = d.salaires.get(a.id);
-  if (sal) etapes.push(sal.erreur || !sal.valeur ? etapeIllisible("salaires", sal.erreur) : etapeSalaires({ ...sal.valeur, mois }));
+  if (sal) etapes.push(sal.erreur || !sal.valeur ? illisible("salaires", sal.erreur) : etapeSalaires({ ...sal.valeur, mois }));
   return { id: a.id, nom: cx.nom(), devise: devise2, onglets: a.onglets, etapes, reste: resteAFaire(etapes).length, bouge: rel && rel.valeur ? bougeDepuisLEnvoi(rel.valeur) : [] };
 }
-var bougeDepuisLEnvoi = (releves) => (releves || []).filter((r) => r.etat.code === "modifie").map((r) => ({ cle: r.cle, nom: r.nom, envoye_le: r.etat.envoyee.envoye_le, version: r.etat.envoyee.version, changements: r.etat.changements }));
+function passagesDe(d, ids, contexte) {
+  const parDevise = /* @__PURE__ */ new Map();
+  for (const a of d.acces.filter((x) => ids.includes(x.id))) {
+    const cx = contexte(a.id);
+    if (!cx.voitNets() || !cx.modeExcursions()) continue;
+    const ecartees = cx.dossiersAnnules();
+    const services = cx.db.reservations.map((r) => ({ reservation: r, net: cx.netDe(r), annule: r.statut === "annule" || ecartees.has(r.dossier_id) }));
+    const g = parDevise.get(cx.devise()) || { devise: cx.devise(), ids: [], services: [] };
+    g.ids.push(a.id);
+    g.services.push(...services);
+    parDevise.set(g.devise, g);
+  }
+  return [...parDevise.values()].map((g) => {
+    const tous = (d.comptes.valeur || []).filter((c) => String(c.compte.devise || "").toUpperCase() === String(g.devise).toUpperCase());
+    const comptes = tous.filter((c) => c.valeur && c.valeur.imp);
+    const manquants = tous.map((c) => ({ compte: c.compte, pourquoi: c.erreur || !c.valeur ? "illisible" : !c.valeur.imp ? "absent" : importPartiel(c.valeur.imp) ? "partiel" : null })).filter((x) => x.pourquoi);
+    const fiches2 = new Set(g.services.map((s) => s.net && s.net.id));
+    const parts = comptes.length ? comptes.flatMap((c) => c.valeur.rapprochements.filter((r) => r.statut === "valide" && (fiches2.has(r.cible_id) || r.cible_id && g.ids.includes(r.cible_entite_id)))) : null;
+    const lisible = !d.parts.erreur && d.cachees && !d.cachees.has(String(g.devise).toUpperCase());
+    const toutes = /* @__PURE__ */ new Map();
+    for (const p of d.parts.valeur || []) toutes.set(`${p.cible}:${p.cible_id}`, (toutes.get(`${p.cible}:${p.cible_id}`) || 0) + Math.round(Number(p.montant) * 100));
+    const classe = (moyen) => classeMoyen(moyen, g.devise, tous.map((c) => c.compte));
+    const restants = comptes.flatMap((c) => c.valeur.mouvements.filter((m) => m.statut === "propose" || m.statut === "a_expliquer"));
+    return {
+      devise: g.devise,
+      ids: g.ids,
+      comptes: comptes.map((c) => c.compte),
+      // « sans » : pas de Banque pour cette personne, il n'y a rien à comparer ni à réclamer.
+      // « droits » : un compte de cette devise peut exister sous une entreprise que la personne ne voit pas. Ni écart ni « introuvable ».
+      banque: !d.banque ? "sans" : d.comptes.erreur || d.parts.erreur ? "illisible" : !d.cachees || d.cachees.has(String(g.devise).toUpperCase()) ? "droits" : comptes.length ? "lue" : manquants.some((x) => x.pourquoi === "illisible") ? "illisible" : tous.length ? "absente" : "sans_compte",
+      manquants,
+      aExpliquer: { entrees: restants.filter((m) => m.montant > 0).length, sorties: restants.filter((m) => m.montant < 0).length },
+      commission: duServiceALaBanque({ sens: "commission", mois: d.mois, services: g.services, parts: lisible ? parts : null, toutes, classe }),
+      net: duServiceALaBanque({ sens: "net", mois: d.mois, services: g.services, parts: lisible ? parts : null, toutes, classe })
+    };
+  });
+}
+var AUCUNE = { constats: [], plusTard: [], bloques: [], repondues: [], garde: false, erreur: null, reponses: null };
+async function lireQuestions(d, s, contexte) {
+  if (!d.tous.length || typeof s.comptaReponses !== "function") return AUCUNE;
+  const tous = d.comptes.valeur || [];
+  const org = (tous[0] || { compte: {} }).compte.organisation_id;
+  const voisins = [moisVoisin(d.mois, -1), moisVoisin(d.mois, 1), moisVoisin(d.mois, 2)];
+  const jour = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  try {
+    if (d.comptes.erreur || d.parts.erreur) throw new Error(d.comptes.erreur || d.parts.erreur);
+    const [comptes, parts, contreparties, disparues, reponses, paiements] = await Promise.all([
+      Promise.all(tous.map(async ({ compte, valeur: valeur2 }) => {
+        if (!valeur2) return { ...compte, imports: [], mouvements: [], parts: [], rapproche: false, illisible: true };
+        const gardes = valeur2.imports.filter((i) => i.statut === "garde");
+        const autres = await Promise.all(voisins.filter((m) => gardes.some((i) => i.periode === m)).map((m) => s.banqueMois(compte.id, m, [])));
+        const mois = [valeur2, ...autres];
+        return { ...compte, imports: gardes, mouvements: mois.flatMap((x) => x.mouvements), parts: mois.flatMap((x) => x.rapprochements.filter((r2) => r2.statut !== "refuse")), rapproche: contexte(compte.entite_id).peut("banque.rapprocher") };
+      })),
+      org ? s.banquePartsFiches(org) : [],
+      org ? s.banqueContreparties(org) : [],
+      org ? s.banquePartsDisparues(org) : [],
+      s.comptaReponses(d.tous.map((a) => a.id)),
+      Promise.all(d.tous.filter((a) => tous.length && contexte(a.id).peut("finances.voir")).map((a) => s.paiementsPeriode({ entiteId: a.id, du: jour(`${d.mois}-01`, -14), au: jour(finDe(d.mois), 14) })))
+    ]);
+    const lues = new Map([...parts, ...comptes.flatMap((c) => c.parts)].map((p) => [p.id, p]));
+    const entreprises = d.tous.map((a) => {
+      const cx = contexte(a.id);
+      return { id: a.id, devise: cx.devise(), reglages: cx.reglages(), reservations: cx.voitNets() ? cx.db.reservations : [], netDe: cx.netDe, ecartees: cx.dossiersAnnules(), partenaires: cx.db.partenaires, peut: cx.peut };
+    });
+    const complets = paiements.flat().map((p) => {
+      const cx = contexte(p.entite_id);
+      const dossier = cx.dossierDe(p.dossier_id) || {};
+      const client = cx.clientDe(dossier.client_id);
+      return { ...p, devise: dossier.devise || "", client: client ? [client.prenom, client.nom].filter(Boolean).join(" ") : "", client_id: dossier.client_id || null };
+    });
+    const orphelines = (d.preparer.valeur || []).filter(sansService);
+    const r = controler({ mois: d.mois, ajd: d.ajd, entreprises, paiements: complets, comptes, parts: [...lues.values()], disparues, contreparties, factures: d.factures.valeur || [], orphelines, reponses, cachees: d.cachees });
+    const nom = new Map(comptes.map((c) => [c.id, c]));
+    const montrees = (liste) => liste.filter((c) => d.acces.some((a) => a.id === c.entite_id));
+    return { constats: montrees(r.constats), plusTard: montrees(r.plusTard), repondues: montrees(r.repondues), bloques: r.bloques.map((b) => ({ ...b, compte: nom.get(b.compte_id) })), garde: reponses !== null, erreur: null, reponses };
+  } catch (err) {
+    return { ...AUCUNE, erreur: err.message || String(err) };
+  }
+}
 
 // src/gestion/js/comptabilite-acces.mjs
 var ONGLETS = ["banque", "fiduciaire", "releves", "encaisser", "du", "salaires"];
@@ -2381,6 +3014,7 @@ var NOMS_ETAPES = {
   expliquer: N_("Mouvements expliqués"),
   services: N_("Services complets"),
   sans_date: N_("Montants sans date"),
+  introuvables: N_("Retrouvé en banque"),
   clients: N_("Clients"),
   commissions: N_("Commissions"),
   du: N_("Partenaires payés"),
@@ -2405,6 +3039,7 @@ var RESTE = {
   expliquer: [N_("{n} mouvement à expliquer"), N_("{n} mouvements à expliquer")],
   services: [N_("{n} service à compléter"), N_("{n} services à compléter")],
   sans_date: [N_("{n} montant en attente sans date"), N_("{n} montants en attente sans date")],
+  introuvables: [N_("{n} montant noté, introuvable en banque"), N_("{n} montants notés, introuvables en banque")],
   clients: [N_("{n} client à encaisser"), N_("{n} clients à encaisser")],
   commissions: [N_("{n} commission à recevoir"), N_("{n} commissions à recevoir")],
   du: [N_("{n} partenaire à payer"), N_("{n} partenaires à payer")],
@@ -2422,7 +3057,7 @@ function texteEtape(e) {
   if (e.etat === "illisible") return tr("Lecture impossible");
   if (e.cle === "import") return e.etat === "fait" ? tr(FAIT.import) : e.partiel ? tr("Importé avant la fin du mois") : e.etat === "attente" ? tr("À importer à la fin du mois") : tr("À importer");
   if (e.etat !== "a_faire") return tr(FAIT[e.cle]);
-  if (e.cle === "factures") return e.pretes ? pluriel(e.pretes, ...CREER) : pluriel(e.bloquees, ...BLOQUEES);
+  if (e.cle === "factures") return [e.pretes ? pluriel(e.pretes, ...CREER) : "", e.bloquees ? e.pretes ? pluriel(e.bloquees, N_("{n} bloquée"), N_("{n} bloquées")) : pluriel(e.bloquees, ...BLOQUEES) : ""].filter(Boolean).join(", ");
   if (e.cle === "releves") return ["modifies", "envoyer", "preparer"].filter((k) => e[k]).map((k) => pluriel(e[k], ...RELEVES[k]))[0];
   return pluriel(e.n, ...RESTE[e.cle]);
 }
@@ -2472,6 +3107,10 @@ var TEXTES_POSTES = {
     total: N_("Payés en {mois}"),
     banque: N_("Retrouvés en banque")
   }
+};
+var TEXTES_APART = {
+  commission: { hors: N_("Reçues hors banque"), sans: N_("Moyen de paiement pas noté"), ailleurs: N_("Passées en banque un autre mois"), plusieurs: N_("Reçues en plusieurs fois, impossible de conclure"), retrouver: N_("À retrouver en banque") },
+  net: { hors: N_("Payés hors banque"), sans: N_("Moyen de paiement pas noté"), ailleurs: N_("Passés en banque un autre mois"), plusieurs: N_("Payés en plusieurs fois, impossible de conclure"), retrouver: N_("À retrouver en banque") }
 };
 var TEXTES_ECARTS = {
   commission: { pas_vu: N_("Noté reçu, pas retrouvé en banque"), pas_note: N_("En banque, pas noté reçu ce mois-ci"), different: N_("Montants différents") },
@@ -2527,10 +3166,10 @@ var OUTILS_COMPTA = [
 var nombre7 = (x) => x === null || x === void 0 || x === "" || !Number.isFinite(Number(x)) ? null : Number(x);
 var c25 = (x) => Math.round(Number(x || 0) * 100);
 var total = (liste, f = (x) => x) => liste.reduce((s, x) => s + c25(f(x)), 0) / 100;
-var plat2 = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-var motsDe2 = (s) => plat2(s).split(/[^a-z0-9]+/).filter(Boolean);
+var plat3 = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+var motsDe2 = (s) => plat3(s).split(/[^a-z0-9]+/).filter(Boolean);
 var contient = (texte2, mots2) => {
-  const t = plat2(texte2);
+  const t = plat3(texte2);
   return mots2.every((m) => t.includes(m));
 };
 var moisValide = (s) => typeof s === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
@@ -2580,12 +3219,12 @@ function accesDe(e, options) {
 }
 var CAPACITES = ["clients", "commissions", "nets", "stats", "banque", "preparer"];
 var aUnAccesCompta = (entreprises, options) => (entreprises || []).some((e) => CAPACITES.some((c) => accesDe(e, options)[c]));
-var peutLireCompta = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "paiementsDossiers", "documents", "paie", "comptes", "banqueEntiere", "banqueMois", "paiements", "imports", "partsFiches", "reponses"].every((f) => typeof ctx.compta[f] === "function"));
+var peutLireCompta = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "paiementsDossiers", "documents", "paie", "comptes", "devisesCachees", "banqueMois", "paiements", "imports", "partsFiches", "contreparties", "disparues", "reponses"].every((f) => typeof ctx.compta[f] === "function"));
 var libelleEntreprise = (e) => propre(e.nom || e.slug, 60);
 function choisirEntreprises(entreprises, saisie) {
   const mots2 = motsDe2(saisie);
   if (!mots2.length) return entreprises;
-  const exactes = entreprises.filter((e) => [plat2(e.nom), plat2(e.slug)].includes(plat2(saisie).trim()));
+  const exactes = entreprises.filter((e) => [plat3(e.nom), plat3(e.slug)].includes(plat3(saisie).trim()));
   return exactes.length ? exactes : entreprises.filter((e) => contient(`${e.nom} ${e.slug}`, mots2));
 }
 async function ouvrir(ctx, saisie) {
@@ -2728,7 +3367,7 @@ async function partenairesNommes(ctx, o, mots2) {
     const a = o.acces(e);
     if (!a.partenaires) continue;
     visible = true;
-    for (const p of await ctx.compta.partenaires(e.id)) if (p.nom) noms.set(plat2(p.nom), propre(p.nom, 60));
+    for (const p of await ctx.compta.partenaires(e.id)) if (p.nom) noms.set(plat3(p.nom), propre(p.nom, 60));
   }
   const tous = [...noms.values()];
   const trouves = tous.filter((n) => contient(n, mots2));
@@ -2741,7 +3380,8 @@ var MOTS_COMMUNS = /* @__PURE__ */ new Set(["tour", "tours", "travel", "boat", "
 async function sortiesAVerifier(ctx, o, cibles) {
   const permises = new Map(o.toutes.filter((e) => o.acces(e).banque).map((e) => [e.id, e]));
   if (!permises.size) return { etat: "pas_verifiable", pourquoi: "non vérifiable avec vos droits : la Banque n'est pas visible", sorties: [] };
-  const entiere = o.toutes.every((e) => o.acces(e).banque) && await ctx.compta.banqueEntiere();
+  const cachees = await ctx.compta.devisesCachees().catch(() => null);
+  const entiere = o.toutes.every((e) => o.acces(e).banque) && !!cachees && ![...cachees].length;
   const comptes = (await ctx.compta.comptes()).filter((c) => c.actif !== false && permises.has(c.entite_id));
   const courant = moisDe3(ctx.aujourdhui);
   const periodes = [...Array(PAYER_MOIS).keys()].map((i) => debutMois(`${courant}-01`, -i).slice(0, 7));
@@ -2759,7 +3399,7 @@ async function sortiesAVerifier(ctx, o, cibles) {
         if (!(Number(x.montant) < 0) || !["a_expliquer", "propose"].includes(x.statut)) continue;
         const devise2 = String(c.devise || "").toUpperCase();
         const qui = [(x.contrepartie || {}).nom, x.description].filter(Boolean).join(" ");
-        const texte2 = plat2(qui);
+        const texte2 = plat3(qui);
         const raisons = [];
         for (const cible of cibles) {
           const distinctifs = motsDe2(cible.nom).filter((w) => w.length >= 4 && !MOTS_COMMUNS.has(w));
@@ -3074,8 +3714,106 @@ async function pointDuMois(entree, ctx) {
   };
 }
 var CONSTATS_MAX = 8;
-var jourPlus = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-var moisSuivant = (mois) => debutMois(`${mois}-01`, 1).slice(0, 7);
+var essayer = async (f) => {
+  try {
+    return { valeur: await f(), erreur: null };
+  } catch (err) {
+    return { valeur: null, erreur: String(err && err.message || err).slice(0, 120) };
+  }
+};
+async function ongletsEt(ctx, o, e) {
+  const a = o.acces(e);
+  const onglets = ongletsDe({ permissions: e.permissions || [], reglages: e.reglages || {}, publieSite: e.publie_site, options: o.options, voitTout: e.voit_tout === true }).filter((x) => x !== "banque");
+  if (a.banque) onglets.unshift("banque");
+  return onglets;
+}
+async function contexteDe2(ctx, o, e) {
+  const a = o.acces(e);
+  const d = donneesDe(ctx, e, a);
+  const b = await d.base();
+  const notes = await d.netsNotes();
+  const perms = new Set(e.permissions || []);
+  const reglages = e.reglages || {};
+  const contexte = { reglages, publieSite: e.publie_site, options: o.options };
+  const ids = [...new Set(b.dossiers.map((x) => x.client_id).filter(Boolean))];
+  const clients = new Map((a.finances ? await ctx.compta.clients(e.id, ids) : []).map((c) => [c.id, c]));
+  const premier = /* @__PURE__ */ new Map();
+  for (const r of b.reservations) if (r.date_service && r.statut !== "annule" && (!premier.has(r.dossier_id) || r.date_service < premier.get(r.dossier_id))) premier.set(r.dossier_id, r.date_service);
+  const resumes = () => b.dossiers.map((x) => ({ ...resume(x, { documents: [], paiements: [], clients: [] }, reglages), depart: x.date_depart || premier.get(x.id) || null }));
+  return {
+    id: e.id,
+    nom: () => libelleEntreprise(e),
+    db: { reservations: b.reservations, partenaires: [...b.partenaires.values()] },
+    devise: () => d.devise,
+    reglages: () => reglages,
+    netDe: (r) => notes.get(r.id) || null,
+    dossiersAnnules: () => b.ecartees,
+    dossierDe: (id) => b.parDossier.get(id) || null,
+    clientDe: (id) => clients.get(id) || null,
+    moduleActif: (n) => moduleAllume(n, contexte),
+    peut: (c) => perms.has(c),
+    voitNets: () => perms.has("partenaires.nets"),
+    modeTaxi: () => estTaxi(reglages),
+    modeExcursions: () => fonctionnementDe(reglages) !== "sur_mesure",
+    resumes
+  };
+}
+var MOIS_DE_CLOTURE = /* @__PURE__ */ new WeakMap();
+async function cloturePour(ctx, o, mois) {
+  let parMois = MOIS_DE_CLOTURE.get(o);
+  if (!parMois) MOIS_DE_CLOTURE.set(o, parMois = /* @__PURE__ */ new Map());
+  if (parMois.has(mois)) return parMois.get(mois);
+  const comptes = (await ctx.compta.comptes()).filter((c) => c.actif !== false);
+  const tous = await Promise.all(o.toutes.map(async (e) => ({ id: e.id, onglets: await ongletsEt(ctx, o, e) })));
+  const contextes = new Map(await Promise.all(o.toutes.map(async (e) => [e.id, await contexteDe2(ctx, o, e)])));
+  const contexte = (id) => contextes.get(id);
+  const avec = (onglet) => tous.filter((x) => x.onglets.includes(onglet));
+  const parEntreprise = async (liste, f) => new Map(await Promise.all(liste.map(async (x) => [x.id, await essayer(() => f(x.id))])));
+  const banque = avec("banque").length > 0;
+  const lisibles = comptes.filter((c) => o.toutes.some((e) => e.id === c.entite_id && o.acces(e).banque));
+  const [lus, parts, cachees, preparer, factures, releves, salaires, sortis] = await Promise.all([
+    banque ? essayer(async () => Promise.all(lisibles.map(async (compte) => ({ compte, ...await essayer(() => ctx.compta.banqueMois(compte.id, mois)) })))) : { valeur: [] },
+    banque ? essayer(() => ctx.compta.partsFiches()) : { valeur: [] },
+    banque ? essayer(() => ctx.compta.devisesCachees()) : { valeur: [] },
+    avec("fiduciaire").length ? essayer(() => ctx.compta.aPreparer()) : { valeur: [] },
+    avec("fiduciaire").length ? essayer(async () => (await Promise.all(avec("fiduciaire").map((x) => ctx.compta.factures(x.id)))).flatMap((l) => l || [])) : { valeur: [] },
+    parEntreprise(avec("releves"), async (id) => {
+      const [lignes2, versions] = await Promise.all([ctx.compta.releveLignes(id, mois), ctx.compta.releveVersions(id, mois)]);
+      return versions === null ? null : relevesDuMois(lignes2, versions);
+    }),
+    parEntreprise(avec("salaires"), (id) => ctx.compta.paie(id)),
+    parEntreprise(avec("du"), (id) => ctx.compta.sortisBanque(id))
+  ]);
+  const devises = cachees.valeur ? new Set([...cachees.valeur].map((x) => String(x).toUpperCase())) : null;
+  const d = { mois, ajd: ctx.aujourdhui, acces: tous, tous, banque, comptes: lus, parts: parts.erreur ? parts : { ...parts, erreur: cachees.erreur || null }, cachees: devises, preparer, factures, releves, salaires, sortis };
+  const lecteurs = {
+    banqueMois: (id, m) => ctx.compta.banqueMois(id, m),
+    banquePartsFiches: () => ctx.compta.partsFiches(),
+    banqueContreparties: () => ctx.compta.contreparties(),
+    banquePartsDisparues: () => ctx.compta.disparues(),
+    comptaReponses: (ids) => ctx.compta.reponses(ids),
+    paiementsPeriode: ({ entiteId, du, au }) => ctx.compta.paiements(entiteId, du, au)
+  };
+  const questions = banque ? await lireQuestions(d, lecteurs, contexte) : null;
+  const reglee = regleeSelon(questions);
+  const bilan = { plusTard: 0, nonVerifiable: null };
+  const entreprises = new Map(tous.map((x) => [x.id, etapesEntreprise({ a: x, cx: contexte(x.id), d, mois, ajd: ctx.aujourdhui, questions, reglee, contexte, bilan })]));
+  const r = { d, comptes, tous, contexte, entreprises, questions, bilan, tousLesComptes: banque && o.toutes.every((e) => o.acces(e).banque) && !!devises && devises.size === 0 };
+  parMois.set(mois, r);
+  return r;
+}
+var VERIFIE = {
+  introuvable: N_("les relevés importés couvrent la date et aucun mouvement n'est rattaché à cette fiche"),
+  facture_introuvable: N_("les relevés importés couvrent la date, aucun mouvement n'est rattaché à cette fiche et une facture existe déjà"),
+  montant: N_("la somme rattachée en banque diffère du montant noté"),
+  attendue: N_("rien n'est noté sur la fiche et les relevés importés couvrent la période"),
+  mouvement: N_("rien n'est noté sur la fiche et les relevés importés couvrent la période"),
+  pas_note: N_("la banque montre de l'argent rattaché à ce service et rien n'est noté sur la fiche"),
+  moyen: N_("aucun moyen de paiement n'est noté sur la fiche"),
+  doublon: N_("deux saisies identiques dans le dossier"),
+  disparue: N_("le mouvement est rattaché à un service ou un paiement supprimé"),
+  facture_orpheline: N_("la facture existe et son dossier a été supprimé")
+};
 function remplirConstat(t) {
   const valeurDe = (v) => {
     if (v && typeof v === "object" && "montant" in v) return formatMontant(v.montant, String(v.devise || "").toUpperCase());
@@ -3085,77 +3823,52 @@ function remplirConstat(t) {
   const vars = Object.fromEntries(Object.entries(t && t.vars || {}).map(([k, v]) => [k, valeurDe(v)]));
   return t && t.texte ? tr(t.texte, vars) : "";
 }
-var VERIFIE = {
-  introuvable: N_("les relevés importés couvrent la date et aucun mouvement n'est rattaché à cette fiche"),
-  facture_introuvable: N_("les relevés importés couvrent la date, aucun mouvement n'est rattaché à cette fiche et une facture existe déjà"),
-  montant: N_("la somme rattachée en banque diffère du montant noté"),
-  attendue: N_("rien n'est noté sur la fiche et les relevés importés couvrent la période"),
-  mouvement: N_("rien n'est noté sur la fiche et les relevés importés couvrent la période"),
-  moyen: N_("aucun moyen de paiement n'est noté sur la fiche"),
-  doublon: N_("deux saisies identiques dans le dossier")
-};
+var lienMouvement = (m) => lienEcran(adresseBanque({ compteId: m.compte_id, periode: m.periode, onglet: "mouvements" }), m.compte_entite_id);
+async function unConstat(ctx, o, r, c) {
+  const e = o.toutes.find((x) => x.id === c.entite_id);
+  const a = o.acces(e);
+  const cx = r.contexte(c.entite_id);
+  const dossiers = [...new Set((c.fiches || []).map((f) => (cx.dossierDe(f.dossier_id) || {}).ref).filter(Boolean))];
+  const partenaire = c.partenaire_id && a.partenaires ? propre((cx.db.partenaires.find((p) => p.id === c.partenaire_id) || {}).nom, 60) : "";
+  const lienDe = (s) => s.code === "rattacher" && (s.mouvements || []).length ? lienMouvement(s.mouvements[0]) : "";
+  const preuve = (c.solutions || []).some((s) => s.principal);
+  const piste2 = (c.solutions || []).some((s) => s.code === "rattacher");
+  const premier = (c.solutions || []).map(lienDe).find(Boolean);
+  return {
+    entreprise: libelleEntreprise(e),
+    montant: c.montant,
+    devise: String(c.devise || cx.devise()).toUpperCase(),
+    ...dossiers.length ? { dossier: dossiers.slice(0, 5).join(", ") } : {},
+    ...partenaire ? { partenaire } : {},
+    constat: remplirConstat(c.pourquoi),
+    verifie: VERIFIE[c.type] ? tr(VERIFIE[c.type]) : "",
+    ...preuve ? { suppose: tr("rien : la preuve est complète, il reste à la valider") } : piste2 ? { suppose: tr("que le mouvement proposé est bien celui de cette fiche : possible, pas prouvé") } : {},
+    solutions: (c.solutions || []).slice(0, 5).map((s, i) => ({ rang: i + 1, proposition: remplirConstat(s.titre), ...s.raison ? { raison: remplirConstat(s.raison) } : {}, ...s.principal ? { preuve_complete: true } : {}, ...lienDe(s) ? { lien: lienDe(s) } : {} })),
+    lien: premier || ((c.fiches || [])[0] && c.fiches[0].dossier_id ? lienEcran(`#/dossier/${c.fiches[0].dossier_id}`, c.entite_id) : lienEcran("#/encaisser", c.entite_id))
+  };
+}
+function nonVerifiables(r, o) {
+  const q = r.questions;
+  if (!o.toutes.some((e) => o.acces(e).banque)) return [tr("Non vérifiable avec vos droits.")];
+  if (!q || q.erreur) return ["La recherche des montants introuvables en banque a échoué : rien n'est affirmé."];
+  const out = (q.bloques || []).map((b) => b.droits ? tr("Non vérifiable avec vos droits : un compte en {devise} peut être rangé sous une entreprise que vous ne voyez pas.", { devise: b.devise }) : `${b.compte ? etiquetteCompte(b.compte) : "Un compte"} : relevé pas importé, pas lu ou incomplet, rien n'est affirmé à son sujet.`);
+  if (!r.d.cachees && !out.length) out.push(tr("Non vérifiable avec vos droits."));
+  return [...new Set(out)];
+}
 async function constatsDuMois(ctx, o, mois) {
-  if (!o.toutes.length || !o.toutes.every((e) => o.acces(e).banque) || !await ctx.compta.banqueEntiere()) return { indisponible: "non vérifiable avec vos droits : les contrôles « noté mais pas en banque » demandent de voir la Banque de toutes les entreprises" };
-  const comptes = (await ctx.compta.comptes()).filter((c) => c.actif !== false);
-  if (!comptes.length) return { liste: [], bruts: [] };
-  const voisins = [moisPrecedent(mois), mois, moisSuivant(mois)];
-  const lus = await Promise.all(
-    comptes.map(async (c) => {
-      const e = o.toutes.find((x) => x.id === c.entite_id);
-      const imports = (await ctx.compta.imports(c.id)).filter((i) => !i.statut || i.statut === "garde");
-      const releves = await Promise.all(voisins.filter((m) => imports.some((i) => i.periode === m)).map((m) => ctx.compta.banqueMois(c.id, m)));
-      return { ...c, imports, mouvements: releves.flatMap((x) => x.mouvements), parts: releves.flatMap((x) => (x.rapprochements || []).filter((r) => r.statut === "valide")), rapproche: !!e && (e.permissions || []).includes("banque.rapprocher") };
-    })
-  );
-  const concernees = o.toutes.filter((e) => o.acces(e).netsVus || o.acces(e).finances);
-  const entreprises = [];
-  const paiements = [];
-  const factures = [];
-  const par = /* @__PURE__ */ new Map();
-  for (const e of concernees) {
-    const a = o.acces(e);
-    const d = donneesDe(ctx, e, a);
-    const b = await d.base();
-    const nets = a.netsVus ? new Map((await ctx.compta.nets(e.id)).map((n) => [n.reservation_id, n])) : /* @__PURE__ */ new Map();
-    entreprises.push({ id: e.id, devise: d.devise, reglages: e.reglages || {}, reservations: a.netsVus ? b.reservations : [], netDe: (r) => nets.get(r.id) || null, ecartees: b.ecartees, partenaires: [...b.partenaires.values()], peut: (code) => (e.permissions || []).includes(code) });
-    if (a.finances) for (const p of await ctx.compta.paiements(e.id, jourPlus(`${mois}-01`, -3), jourPlus(finDeMois(`${mois}-01`), 3))) paiements.push({ ...p, devise: (b.parDossier.get(p.dossier_id) || {}).devise || "" });
-    if (a.preparer) factures.push(...await ctx.compta.factures(e.id) || []);
-    par.set(e.id, { e, a, d, b });
-  }
-  const [fiches2, reponses] = await Promise.all([ctx.compta.partsFiches(), ctx.compta.reponses(entreprises.map((e) => e.id))]);
-  const parts = new Map([...fiches2, ...lus.flatMap((c) => c.parts)].map((p) => [p.id, p]));
+  const r = await cloturePour(ctx, o, mois);
   const visees = new Set(o.choisies.map((e) => e.id));
-  const bruts = constats({ mois, ajd: ctx.aujourdhui, entreprises, paiements, comptes: lus, parts: [...parts.values()], factures, reponses }).filter((c) => visees.has(c.entite_id));
+  const bruts = (r.questions && r.questions.constats || []).filter((c) => visees.has(c.entite_id));
   const liste = [];
-  for (const c of bruts.slice(0, CONSTATS_MAX)) {
-    const { e, a, d, b } = par.get(c.entite_id);
-    const dos = b.parDossier.get(c.dossier_id) || {};
-    const service = b.reservations.find((r) => r.id === c.reservation_id);
-    const premiere = c.solutions[0] || {};
-    const lienDe = (s) => s.code === "rattacher" ? lienEcran(adresseBanque({ compteId: s.compte_id, periode: s.periode, onglet: "mouvements" }), s.compte_entite_id) : null;
-    liste.push({
-      entreprise: libelleEntreprise(e),
-      montant: c.montant,
-      devise: String(c.devise || d.devise).toUpperCase(),
-      ...dos.ref ? { dossier: dos.ref } : {},
-      ...service && a.partenaires && service.partenaire_id ? { partenaire: await d.nomPartenaire(service.partenaire_id) } : {},
-      constat: remplirConstat(c.pourquoi),
-      verifie: VERIFIE[c.type] ? tr(VERIFIE[c.type]) : "",
-      suppose: premiere.code === "rattacher" ? tr("que le mouvement proposé est bien celui de cette fiche : possible, pas prouvé") : tr("aucun mouvement proposé"),
-      solutions: c.solutions.map((s, i) => ({ rang: i + 1, proposition: remplirConstat(s.titre), ...s.raison ? { raison: remplirConstat(s.raison) } : {}, ...lienDe(s) ? { lien: lienDe(s) } : {} })),
-      lien: lienDe(premiere) || (c.dossier_id ? lienEcran(`#/dossier/${c.dossier_id}`, e.id) : lienEcran("#/encaisser", e.id))
-    });
-  }
-  return { liste, bruts };
+  for (const c of bruts.slice(0, CONSTATS_MAX)) liste.push(await unConstat(ctx, o, r, c));
+  return { liste, bruts, non_verifiable: nonVerifiables(r, o), plus_tard: (r.questions && r.questions.plusTard || []).filter((l) => visees.has(l.entite_id)).length };
 }
 async function partieConstats(ctx, o, mois) {
   const r = await constatsDuMois(ctx, o, mois);
-  if (r.indisponible) return { controles_banque_non_faits: r.indisponible };
-  if (!r.liste.length) return {};
   return {
-    constats: r.liste,
-    total_constats: r.bruts.length,
-    comment_en_parler: "Réponds d'abord à la question posée. Ces constats ne viennent ensuite que si elle demande où en est le mois, si c'est bon ou ce qui manque : un seul, ce qui est vérifié, ce qui est supposé, les solutions dans l'ordre, puis UNE question courte. Rien n'est fait : les gestes se font dans l'écran du lien."
+    ...r.liste.length ? { constats: r.liste, total_constats: r.bruts.length, comment_en_parler: "Réponds d'abord à la question posée. Ces constats ne viennent ensuite que si elle demande où en est le mois, si c'est bon ou ce qui manque : un seul, ce qui est vérifié, ce qui est supposé, les solutions dans l'ordre, puis UNE question courte. Rien n'est fait : les gestes se font dans l'écran du lien." } : {},
+    ...r.non_verifiable.length ? { controles_banque_non_faits: r.non_verifiable } : {},
+    ...r.plus_tard ? { montants_a_verifier_plus_tard: r.plus_tard } : {}
   };
 }
 async function questionsLiees(lignes2, ctx) {
@@ -3163,12 +3876,16 @@ async function questionsLiees(lignes2, ctx) {
   const refs = new Set(lignes2.map((l) => l.ref));
   const mois = [...new Set(lignes2.flatMap((l) => l.date ? [moisDe3(l.date), moisPrecedent(moisDe3(l.date))] : []))].slice(0, 3);
   const liees = [];
+  const vus = /* @__PURE__ */ new Set();
   for (const m of mois) {
     const r = await constatsDuMois(ctx, o, m);
-    if (r.indisponible) return { liste: [] };
-    r.bruts.slice(0, CONSTATS_MAX).forEach((c, i) => {
-      if (c.solutions.some((s) => s.code === "rattacher" && refs.has(refMouvement(s.mouvement_id)))) liees.push(r.liste[i]);
-    });
+    for (let i = 0; i < r.liste.length; i++) {
+      const c = r.bruts[i];
+      if (!vus.has(c.id) && (c.solutions || []).some((x) => (x.mouvements || []).some((y) => refs.has(refMouvement(y.mouvement_id))))) {
+        vus.add(c.id);
+        liees.push(r.liste[i]);
+      }
+    }
   }
   return { liste: liees.slice(0, 3) };
 }
@@ -3213,9 +3930,9 @@ async function fiduciaireDe(ctx, e, a, d, mois, rows) {
   if (factures) {
     const duMois = factures.filter((f) => moisDe3(f.date_facture) === mois);
     const pasEnvoyees = factures.filter((f) => !f.envoyee_le);
-    const somme3 = (l) => [...groupes(l, (f) => String(f.devise || dev).toUpperCase())].map(([devise2, x]) => ({ devise: devise2, nombre: x.length, montant: total(x, (f) => f.montant) }));
-    bloc2.factures_emises_dans_le_mois = { regle: "date de la facture (un service d'un mois peut être facturé un autre mois)", totaux: somme3(duMois) };
-    bloc2.factures_pas_encore_envoyees = { totaux: somme3(pasEnvoyees), ...couper(pasEnvoyees.map((f) => ({ numero: f.numero, montant: Number(f.montant), devise: String(f.devise || dev).toUpperCase(), date: f.date_facture, a: propre((f.destinataire || {}).nom, 60) })), LIGNES_MAX) };
+    const somme4 = (l) => [...groupes(l, (f) => String(f.devise || dev).toUpperCase())].map(([devise2, x]) => ({ devise: devise2, nombre: x.length, montant: total(x, (f) => f.montant) }));
+    bloc2.factures_emises_dans_le_mois = { regle: "date de la facture (un service d'un mois peut être facturé un autre mois)", totaux: somme4(duMois) };
+    bloc2.factures_pas_encore_envoyees = { totaux: somme4(pasEnvoyees), ...couper(pasEnvoyees.map((f) => ({ numero: f.numero, montant: Number(f.montant), devise: String(f.devise || dev).toUpperCase(), date: f.date_facture, a: propre((f.destinataire || {}).nom, 60) })), LIGNES_MAX) };
   }
   if (!a.releves) bloc2.releves_eteints = "relevés par partenaire éteints ou non visibles : les services pas encore facturables ne sont pas listés";
   if (a.releves) {
@@ -3266,44 +3983,8 @@ async function fiduciaire(entree, ctx) {
   }
   return { resultat: { mois, entreprises, ...eteintes.length ? { fiduciaire_eteinte: eteintes } : {}, ...cachees.length ? { non_visible: cachees.map((e) => `${e} : non vérifiable avec vos droits`) } : {} } };
 }
-var essayer = async (f) => {
-  try {
-    return { valeur: await f(), erreur: null };
-  } catch (err) {
-    return { valeur: null, erreur: String(err && err.message || err).slice(0, 120) };
-  }
-};
 var ONGLET_ETAPE = { clients: "#/encaisser", commissions: "#/encaisser", du: "#/du", factures: "#/fiduciaire", envoi: "#/fiduciaire" };
-async function etapesDe(ctx, o, e, mois, comptes) {
-  const a = o.acces(e);
-  const d = donneesDe(ctx, e, a);
-  const b = await d.base();
-  const notes = await d.netsNotes();
-  const perms = new Set(e.permissions || []);
-  const reglages = e.reglages || {};
-  const contexte = { reglages, publieSite: e.publie_site, options: o.options };
-  const onglets = ongletsDe({ permissions: e.permissions || [], reglages, publieSite: e.publie_site, options: o.options, voitTout: e.voit_tout === true }).filter((x) => x !== "banque");
-  if (a.banque) onglets.unshift("banque");
-  const premier = /* @__PURE__ */ new Map();
-  for (const r of b.reservations) if (r.date_service && r.statut !== "annule" && (!premier.has(r.dossier_id) || r.date_service < premier.get(r.dossier_id))) premier.set(r.dossier_id, r.date_service);
-  const resumes = () => b.dossiers.map((x) => ({ ...resume(x, { documents: [], paiements: [], clients: [] }, reglages), depart: x.date_depart || premier.get(x.id) || null }));
-  const cx = { db: { reservations: b.reservations }, devise: () => d.devise, netDe: (r) => notes.get(r.id) || null, dossiersAnnules: () => b.ecartees, moduleActif: (n) => moduleAllume(n, contexte), peut: (c) => perms.has(c), voitNets: () => perms.has("partenaires.nets"), modeTaxi: () => estTaxi(reglages), modeExcursions: () => fonctionnementDe(reglages) !== "sur_mesure", resumes, nom: () => libelleEntreprise(e) };
-  const a_ = (x) => onglets.includes(x);
-  const siens = comptes.filter((c) => c.entite_id === e.id && a.banque);
-  const lectures = {
-    comptes: { valeur: await Promise.all(siens.map(async (c) => ({ compte: c, ...await essayer(() => ctx.compta.banqueMois(c.id, mois)) }))), erreur: null },
-    preparer: a_("fiduciaire") ? await essayer(() => ctx.compta.aPreparer()) : { valeur: [], erreur: null },
-    factures: a_("fiduciaire") ? await essayer(() => ctx.compta.factures(e.id)) : { valeur: [], erreur: null },
-    releves: new Map(a_("releves") ? [[e.id, await essayer(async () => {
-      const [lignes2, versions] = await Promise.all([ctx.compta.releveLignes(e.id, mois), ctx.compta.releveVersions(e.id, mois)]);
-      return versions === null ? null : relevesDuMois(lignes2, versions);
-    })]] : []),
-    salaires: new Map(a_("salaires") ? [[e.id, await essayer(() => ctx.compta.paie(e.id))]] : []),
-    sortis: new Map(a_("du") ? [[e.id, await essayer(() => ctx.compta.sortisBanque(e.id))]] : [])
-  };
-  return { a, d, b, cx, onglets, preparer: lectures.preparer.valeur || [], liste: etapesEntreprise({ a: { id: e.id, onglets }, cx, d: lectures, mois, ajd: ctx.aujourdhui }), resumes };
-}
-function lienEtape(x, e, mois, b) {
+function lienEtape(x, e, mois) {
   if (x.compte) return lienEcran(adresseBanque({ compteId: x.compte.id, periode: mois, onglet: "mouvements" }), e.id);
   if (x.cle === "releves") return lienEcran(`#/fiduciaire/releves/${mois}`, e.id);
   if (x.cle === "services" || x.cle === "sans_date") {
@@ -3320,15 +4001,20 @@ async function aBoucler(entree, ctx) {
   const o = await ouvrir(ctx, entree.entreprise);
   if (o.erreur) return { resultat: { etat: "introuvable", ...o.erreur } };
   if (`${mois}-01` > ctx.aujourdhui) return { resultat: { etat: "introuvable", erreur: "mois_a_venir", conseil: "Ce mois n'a pas commencé." } };
-  const comptes = (await ctx.compta.comptes()).filter((c) => c.actif !== false);
-  const tousLesComptes = o.toutes.every((e) => o.acces(e).banque) && await ctx.compta.banqueEntiere();
+  const vue = await cloturePour(ctx, o, mois);
+  const tousLesComptes = vue.tousLesComptes;
   const banque = await banqueDe(ctx, o, mois);
   const entreprises = [];
   for (const e of o.choisies) {
-    const { a, b, onglets, preparer, liste, resumes } = await etapesDe(ctx, o, e, mois, comptes);
+    const a = o.acces(e);
+    const cx = vue.contexte(e.id);
+    const liste = vue.entreprises.get(e.id);
+    const onglets = liste.onglets;
+    const preparer = vue.d.preparer.valeur || [];
+    const resumes = cx.resumes;
     const revoir = preparer.filter((r) => r.entite_id === e.id && r.a_revoir && !r.type && (!r.date_service || r.date_service <= finDeMois(`${mois}-01`)));
     const montrees = utiles(liste.etapes);
-    const ligne = (x) => ({ quoi: tr(NOMS_ETAPES[x.cle]), dit: texteEtape(x), ...x.compte ? { compte: etiquetteCompte(x.compte) } : {}, ...parDeviseMontants(x.montants).length ? { montants: parDeviseMontants(x.montants) } : {}, ...x.avant ? { dont_des_mois_avant: x.avant } : {}, ...lienEtape(x, e, mois, b) ? { lien: lienEtape(x, e, mois, b) } : {} });
+    const ligne = (x) => ({ quoi: tr(NOMS_ETAPES[x.cle]), dit: texteEtape(x), ...x.compte ? { compte: etiquetteCompte(x.compte) } : {}, ...parDeviseMontants(x.montants).length ? { montants: parDeviseMontants(x.montants) } : {}, ...x.avant ? { dont_des_mois_avant: x.avant } : {}, ...lienEtape(x, e, mois) ? { lien: lienEtape(x, e, mois) } : {} });
     const aRegler = resteAFaire(montrees).filter((x) => x.etat === "a_faire").map(ligne);
     const nonVerifiable = montrees.filter((x) => x.etat === "illisible").map((x) => `${tr(NOMS_ETAPES[x.cle])} : lecture impossible`);
     if (!a.netsVus && a.mode !== "sur_mesure") nonVerifiable.push("commissions et partenaires : non vérifiable avec vos droits");
@@ -3513,7 +4199,7 @@ async function detail(entree, ctx) {
   }
   return { resultat: { etat: approche || new Set(dossiersTrouves.map((x) => x.y.id)).size > 1 ? "plusieurs" : "trouve", ...approche ? { recherche_approchee: "aucune référence exacte : ce qui suit ne fait que contenir ces chiffres, dis-le" } : {}, ...blocs.length ? { dossiers: blocs } : {}, services, ...trouves.length > DETAILS_MAX ? { liste_coupee: `${DETAILS_MAX} services montrés sur ${trouves.length} : précise avec la référence du dossier.` } : {}, ...dossiersTrouves.length > DETAILS_MAX ? { dossiers_coupes: `${DETAILS_MAX} dossiers montrés sur ${dossiersTrouves.length}.` } : {} } };
 }
-var GARDEES = /* @__PURE__ */ new Set(["entreprises", "comptes", "acces_limite", "fiduciaire_eteinte", "totaux", "totaux_par_devise", "factures", "avoirs", "montants", "constats", "partenaires_trouves", "non_verifiable", "releves_non_importes", "sorties"]);
+var GARDEES = /* @__PURE__ */ new Set(["entreprises", "comptes", "acces_limite", "fiduciaire_eteinte", "totaux", "totaux_par_devise", "factures", "avoirs", "montants", "constats", "partenaires_trouves", "non_verifiable", "releves_non_importes", "sorties", "controles_banque_non_faits"]);
 function borner(resultat, max = REPONSE_MAX) {
   const listes = (v, porteur, cle, profondeur, out) => {
     if (Array.isArray(v)) {

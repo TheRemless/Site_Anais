@@ -25,7 +25,6 @@ create or replace function purger_agent_fichiers(jours integer default 30) retur
   )
   select count(*)::integer from s;
 $$;
-drop function if exists agent_banque_entiere(uuid);
 drop function if exists reserver_agent_conversation(uuid, text[]);
 drop trigger if exists figer_agent_droits on agent_conversations;
 drop function if exists figer_agent_droits();

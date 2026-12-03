@@ -2504,8 +2504,6 @@ export const EN = {
   "dossier à régler": "file to settle",
   "dossiers à régler": "files to settle",
   "Commissions": "Commissions",
-  "partenaire à rapprocher": "partner to reconcile",
-  "partenaires à rapprocher": "partners to reconcile",
   "Rien à encaisser": "Nothing to collect",
   "Les clients ont tout payé et aucune commission n'est en attente.": "Clients have paid everything and no commission is pending.",
   "Les clients doivent": "Clients owe",

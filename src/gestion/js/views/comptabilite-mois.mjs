@@ -5,28 +5,38 @@ import { formatDate } from "../calc.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import { naviguer } from "../etat.mjs";
 import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
-import { chargerMois, cloture, recoupements } from "../comptabilite-donnees.mjs";
+import { chargerMois, chargerQuestions, cloture, recoupements } from "../comptabilite-donnees.mjs";
+import { moisVoisin } from "../releves-calc.mjs";
 import { utiles } from "../comptabilite-calc.mjs";
-import { NOMS_ETAPES, texteEtape, precisions, motifsReplies, deMois, TEXTES_POSTES, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
+import { NOMS_ETAPES, texteEtape, precisions, motifsReplies, deMois, TEXTES_POSTES, TEXTES_APART, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
 import { nomMoyenDe } from "./comptabilite-noms.mjs";
+import { blocQuestions, ligneDelai } from "./comptabilite-questions.mjs";
 import { vide } from "./commun.mjs";
 
 const LIGNES_MONTREES = 12;
 const ONGLET = { import: "banque", expliquer: "banque", clients: "encaisser", commissions: "encaisser", du: "du", factures: "fiduciaire", envoi: "fiduciaire", releves: "releves" };
 
-export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banque }) {
-  const d = await chargerMois({ acces, mois, ajd, banque });
-  const c = cloture(d);
+export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous = acces }) {
+  const d = await chargerMois({ acces, mois, ajd, tous });
+  const questions = await chargerQuestions(d);
+  const c = cloture(d, questions);
+  const nbQuestions = questions.constats.length;
+  // Expliquer la banque fait tomber une bonne part des questions : tant qu'il en reste, elles viennent après et repliées.
+  const aExpliquer = c.entreprises.reduce((s, e) => s + e.etapes.filter((x) => x.cle === "expliquer").reduce((t, x) => t + x.n, 0), 0);
+  // Ce qui empêche de dire « tout est fait » : une question, une recherche en échec, un relevé qui manque pour vérifier.
+  const manque = questions.bloques.some((b) => !b.debut);
+  const verifie = !nbQuestions && !questions.erreur && !manque && !c.nonVerifiable;
   const nom = moisLong(`${mois}-01`);
   const plusieurs = c.entreprises.length > 1;
 
   // Un service en une ligne, avec son dossier : on l'ouvre dans son entreprise et la coque ramène ici.
-  const lienService = (r) => {
+  // `champ` : ce qui manque au service. La fiche s'ouvre dessus et l'écran revient une fois enregistré.
+  const lienService = (r, champ = null) => {
     const cx = contexteDeLaLigne(r);
     const dossier = cx.dossierDe(r.dossier_id || r.id);
     const client = dossier && cx.clientDe(dossier.client_id);
     const qui = (client && [client.prenom, client.nom].filter(Boolean).join(" ")) || (dossier && dossier.ref) || tr("Dossier");
-    return [h("a", { href: sortie(cx, `#/dossier/${r.dossier_id || r.id}`) }, qui), h("span", null, [r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle, cx.nomPartenaire(r.partenaire_id)].filter(Boolean).join(", "))];
+    return [h("a", { href: sortie(cx, `#/dossier/${r.dossier_id || r.id}${r.dossier_id ? `?service=${r.id}${champ && cx.peut("dossiers.ecrire") ? `&modifier=${champ}` : ""}` : ""}`) }, qui), h("span", null, [r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle, cx.nomPartenaire(r.partenaire_id)].filter(Boolean).join(", "))];
   };
   const listeCourte = (lignes, rendre) => {
     const ul = h("ul", { class: "compta-lignes" }, lignes.slice(0, LIGNES_MONTREES).map(rendre));
@@ -54,8 +64,17 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
       h("span", { class: "compta-somme" }, total),
     ];
     // Des services à compléter sont à plusieurs endroits : la liste s'ouvre ici, chaque ligne mène à son dossier.
+    if (x.cle === "introuvables" && x.etat === "a_faire") {
+      const ecrit = cx.peut("dossiers.ecrire");
+      const sans = x.lignes.filter((l) => l.sans);
+      const noter = (lignes) => async () => (await import("./comptabilite-gestes.mjs")).noterMoyen(lignes, () => naviguer(location.hash));
+      return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)),
+        h("p", { class: "aide" }, tr("Notés reçus ou payés, mais aucun mouvement de la banque ne leur est relié. Cherchez le mouvement, ou corrigez le moyen de paiement.")),
+        h("div", { class: "compta-gestes" }, h("a", { href: adresse({ onglet: "banque", extra: {} }) }, tr("Ouvrir la Banque")), ecrit && sans.length > 1 ? h("button", { class: "lien", type: "button", onclick: noter(sans) }, tr("Noter le moyen des {n} qui n'en ont pas", { n: sans.length })) : null),
+        listeCourte(x.lignes, (l) => h("li", { class: "avec-geste" }, lienService(l.reservation), h("em", null, [l.sens === "commission" ? tr("commission") : tr("payé au partenaire"), l.sans ? tr("sans moyen de paiement") : nomMoyenDe(cx, l.moyen), l.date ? formatDate(l.date) : ""].filter(Boolean).join(", ")), ecrit ? h("button", { class: "lien", type: "button", onclick: noter([l]) }, l.sans ? tr("Noter le moyen") : tr("Changer le moyen")) : null, h("b", null, cx.prix(l.manque))))));
+    }
     if (["services", "sans_date"].includes(x.cle) && x.etat === "a_faire")
-      return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)), listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation || l.dossier), l.manques ? h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", ")) : null))));
+      return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)), listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation || l.dossier, l.manques ? l.manques[0] : l.reservation ? "date" : null), l.manques ? h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", ")) : null))));
     const replies = motifsReplies(x);
     return h(
       "li",
@@ -64,6 +83,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
       replies.length ? h("details", { class: "compta-motifs" }, h("summary", null, tr("Ce qui n'est pas encore à facturer"), icone("chevron", 16)), h("ul", null, replies.map((t) => h("li", null, t)))) : null
     );
   };
+  const siennes = (e) => questions.constats.filter((q) => q.entite_id === e.id).length;
   const blocEntreprise = (e) => {
     const etapes = utiles(e.etapes);
     const ouvertes = etapes.filter((x) => x.etat !== "fait");
@@ -71,7 +91,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
     return h(
       "section",
       { class: "compta-entreprise", "aria-labelledby": `compta-${e.id}` },
-      h("div", { class: "compta-marge" }, h("h2", { id: `compta-${e.id}` }, e.nom), h("p", null, e.reste ? pluriel(e.reste, N_("{n} étape à finir"), N_("{n} étapes à finir")) : ouvertes.length ? tr("Rien à faire avant la fin du mois") : etapes.length ? tr("Tout est fait") : tr("Rien ce mois-ci"))),
+      h("div", { class: "compta-marge" }, h("h2", { id: `compta-${e.id}` }, e.nom), h("p", null, e.reste ? pluriel(e.reste, N_("{n} étape à finir"), N_("{n} étapes à finir")) : ouvertes.length ? tr("Rien à faire avant la fin du mois") : siennes(e) ? pluriel(siennes(e), N_("{n} question"), N_("{n} questions")) : etapes.length ? (questions.erreur || manque || c.nonVerifiable ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci"))),
       h(
         "div",
         { class: "compta-etapes" },
@@ -91,7 +111,8 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
     : tr("{compte} a été importé avant la fin du mois : il peut manquer des lignes.", { compte: nomCompte(compte) });
   // Une lecture en échec n'est jamais « pas de relevé » : la personne irait réimporter un relevé déjà là.
   const sansBanque = (g) =>
-    g.banque === "illisible" ? [tr("La banque n'a pas pu être lue : rien n'est comparé."), " ", h("button", { class: "lien", type: "button", onclick: () => naviguer(location.hash) }, tr("Réessayer"))]
+    g.banque === "droits" ? tr("Non vérifiable avec vos droits : un compte en {devise} peut être rangé sous une entreprise que vous ne voyez pas.", { devise: g.devise })
+    : g.banque === "illisible" ? [tr("La banque n'a pas pu être lue : rien n'est comparé."), " ", h("button", { class: "lien", type: "button", onclick: () => naviguer(location.hash) }, tr("Réessayer"))]
     : g.banque === "sans_compte" ? tr("Aucun compte bancaire en {devise} dans Gestion : rien à comparer.", { devise: g.devise })
     : [tr("Pas de relevé importé en {devise} pour {mois} : rien à comparer.", { devise: g.devise, mois: nom }), " ", versBanque(g.manquants[0] && g.manquants[0].compte, tr("Importer le relevé"))];
   const tableau = (g, x) => {
@@ -99,7 +120,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
     const argent = (n) => contexteEntreprise(g.ids[0]).formatMontant(n, g.devise);
     const signe = (n) => (n < 0 ? `− ${argent(-n)}` : `+ ${argent(n)}`);
     const ligne = (libelle, valeur, { classe = "", liste = null } = {}) =>
-      h("li", { class: classe }, liste && liste.length ? h("details", null, h("summary", null, h("span", null, libelle, icone("chevron", 16)), h("strong", null, valeur)), listeCourte(liste, (l) => h("li", null, l.reservation ? lienService(l.reservation) : h("span", null, tr("Service supprimé ou hors de vos droits")), h("b", null, l.texte || argent(l.montant))))) : h("div", null, h("span", null, libelle), h("strong", null, valeur)));
+      h("li", { class: classe }, liste && liste.length ? h("details", null, h("summary", null, h("span", null, libelle, icone("chevron", 16)), h("strong", null, valeur)), listeCourte(liste, (l) => h("li", null, l.reservation ? lienService(l.reservation) : h("span", null, tr("Service supprimé ou hors de vos droits")), l.geste && l.reservation && contexteDeLaLigne(l.reservation).peut("dossiers.ecrire") ? h("button", { class: "lien", type: "button", onclick: async () => (await import("./comptabilite-gestes.mjs")).noterMoyen([{ ...l, sens: x.sens, sans: true }], () => naviguer(location.hash)) }, tr("Noter le moyen")) : null, h("b", null, l.texte || argent(l.montant))))) : h("div", null, h("span", null, libelle), h("strong", null, valeur)));
     const ecarts = x.lignes.map((l) => ({ ...l, texte: signe(l.ecart), quoi: tr(TEXTES_ECARTS[x.sens][l.type]) }));
     const restants = x.sens === "commission" ? g.aExpliquer.entrees : g.aExpliquer.sorties;
     const provisoire = g.manquants.length > 0;
@@ -118,8 +139,10 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
           : x.banque === null
           ? h("li", { class: "sans-banque" }, h("p", null, sansBanque(g)))
           : [
+              x.apart.map((p) => ligne(tr(TEXTES_APART[x.sens][p.cle], vars), signe(p.montant), { liste: p.lignes.map((l) => ({ ...l, texte: argent(l.montant), geste: p.cle === "sans" })) })),
+              x.apart.length ? ligne(tr(TEXTES_APART[x.sens].retrouver), argent(x.aRetrouver), { classe: "total" }) : null,
               ligne(tr(textes.banque, vars), argent(x.banque), { classe: "banque" }),
-              ligne(x.ecart ? provisoire ? tr("Différence provisoire") : tr("Différence") : provisoire ? tr("Aucune différence pour l'instant") : x.lignes.length ? tr("Aucune différence au total, mais des lignes diffèrent") : tr("Aucune différence"), x.ecart ? signe(x.ecart) : argent(0), { classe: x.ecart || x.lignes.length ? "ecart" : "egal", liste: null }),
+              ligne(x.ecart ? provisoire ? tr("Différence provisoire") : tr("Différence") : provisoire ? tr("Aucune différence pour l'instant") : x.apart.some((p) => p.cle === "sans" || p.cle === "plusieurs") ? tr("Aucune différence sur le reste") : x.lignes.length ? tr("Aucune différence au total, mais des lignes diffèrent") : tr("Aucune différence"), x.ecart ? signe(x.ecart) : argent(0), { classe: x.ecart || x.lignes.length ? "ecart" : "egal", liste: null }),
               provisoire ? h("li", { class: "sans-banque" }, g.manquants.map((m) => h("p", null, manquant(m)))) : null,
             ]
       ),
@@ -150,13 +173,25 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, banqu
     );
   }
 
-  if (!c.entreprises.some((e) => utiles(e.etapes).length) && !passages.length) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
+  const etatDuMois = () => {
+    if (!c.fini) return tr("Le mois n'est pas fini : les chiffres vont encore bouger.");
+    const etapes = c.reste ? pluriel(c.reste, N_("{n} étape"), N_("{n} étapes")) : "";
+    const qs = nbQuestions ? pluriel(nbQuestions, N_("{n} question"), N_("{n} questions")) : "";
+    if (etapes || qs) return tr("Avant de clôturer {mois}, il reste {quoi}.", { mois: nom, quoi: etapes && qs ? tr("{a} et {b}", { a: etapes, b: qs }) : etapes || qs });
+    return verifie ? tr("Tout est fait pour {mois}.", { mois: nom }) : tr("Les étapes de {mois} sont faites, mais tout n'a pas pu être vérifié en banque.", { mois: nom });
+  };
+  const blocQ = blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs, entier: !entite && mois === moisVoisin(ajd.slice(0, 7), -1), aExpliquer });
+  if (!c.entreprises.some((e) => utiles(e.etapes).length) && !passages.length && !questions.constats.length) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
   return h(
     "div",
     { class: "compta-mois-vue" },
-    h("p", { class: "compta-etat", role: "status" }, !c.fini ? tr("Le mois n'est pas fini : les chiffres vont encore bouger.") : c.reste ? pluriel(c.reste, N_("Il reste {n} étape avant de clôturer {mois}."), N_("Il reste {n} étapes avant de clôturer {mois}."), { mois: nom }) : tr("Tout est fait pour {mois}.", { mois: nom })),
+    h("p", { class: "compta-etat", role: "status" }, etatDuMois()),
+    aExpliquer ? null : blocQ,
+    c.plusTard ? h("p", { class: "aide" }, pluriel(c.plusTard, N_("{n} montant noté dans les derniers jours du mois se vérifiera avec le relevé suivant."), N_("{n} montants notés dans les derniers jours du mois se vérifieront avec le relevé suivant."))) : null,
     h("div", { class: "compta-registre" }, c.entreprises.map(blocEntreprise)),
+    aExpliquer ? blocQ : null,
     blocBouge,
-    blocPassages
+    blocPassages,
+    (d.comptes.valeur || []).length ? ligneDelai(acces.map((a) => a.id)) : null
   );
 }

@@ -112,6 +112,71 @@
 .banque-entete-integre { align-items: center; }
 .banque-entete-integre .banque-compte-choix { margin: 0; max-width: 28rem; }
 .banque-entete-integre .sous { margin: 0; }
+
+/* Les questions : ce que l'outil n'a pas trouvé, et la réponse qu'il propose. */
+.compta-questions { margin-bottom: var(--espace-6) !important; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-carte); padding: var(--espace-4) var(--espace-5); }
+.compta-questions-tete { display: flex; align-items: center; justify-content: space-between; min-height: var(--cible); }
+.compta-questions-tete h2 { margin: 0; }
+.compta-question-pas { display: none; align-items: center; }
+.compta-question-pas button { background: none; color: var(--teal-700); }
+.compta-delai { margin: var(--espace-5) 0 0; }
+.compta-delai button { min-height: var(--cible); }
+.compta-question-rang { margin: 0; color: var(--texte-2); font-size: var(--texte-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compta-questions ul { list-style: none; margin: 0; padding: 0; }
+.compta-question { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--espace-3) var(--espace-6); padding: var(--espace-4) 0; border-top: 1px solid var(--bord); outline: none; }
+.compta-question h3 { margin: 0 0 var(--espace-2); line-height: 1.4; }
+.compta-question-quoi p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--espace-3); margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
+.compta-question-quoi a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
+.compta-question-reponses > p { margin: var(--espace-2) 0 var(--espace-3); color: var(--texte-2); font-size: var(--texte-s); }
+.compta-question-autres { display: flex; flex-wrap: wrap; gap: var(--espace-2); }
+.compta-questions-suite { min-height: var(--cible); }
+.compta-questions-erreur { color: var(--danger); }
+.compta-questions-notes { margin: 0 0 var(--espace-4); color: var(--texte-2); font-size: var(--texte-s); }
+.compta-questions-notes p { margin: 0 0 var(--espace-1); }
+.compta-questions-notes button { min-height: var(--cible); }
+.compta-question-quoi li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--espace-3); color: var(--texte-2); font-size: var(--texte-s); }
+.compta-question-quoi summary, .compta-questions-replie > summary { display: inline-flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); color: var(--teal-700); cursor: pointer; list-style: none; }
+.compta-question-autres > * { display: inline-flex; align-items: center; min-height: var(--cible); }
+.compta-decoupe { margin: 0 0 var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon-controle); }
+.compta-decoupe > div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: var(--espace-3); padding: var(--espace-3) var(--espace-4); }
+.compta-decoupe > div + div { border-top: 1px solid var(--bord); font-weight: 600; }
+.compta-decoupe dt { color: var(--texte-2); font-weight: 400; }
+.compta-decoupe dd { margin: 0; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+@media (max-width: 1080px) { .compta-question { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) {
+  .compta-questions { margin: 0 -16px var(--espace-5) !important; padding: var(--espace-2) 16px var(--espace-4); border-width: 1px 0; border-radius: 0; }
+  .compta-question-pas { display: flex; }
+  .compta-question:not([data-actuelle]) { display: none; }
+  .compta-questions-suite { display: none; }
+  .compta-question-autres > * { flex: 1 1 100%; justify-content: center; }
+  .compta-decoupe > div { grid-template-columns: minmax(0, 1fr); gap: var(--espace-1); }
+}
 /* Dû : ce qui est payé et la liste des paiements, repliés. */
 .comptabilite .du-payees > summary, .comptabilite details.du-paiements > summary { display: flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); font-weight: 600; color: var(--teal-700); cursor: pointer; }
 .compta-passage .sans-banque a, .compta-passage .sans-banque button { display: inline-flex; align-items: center; min-height: var(--cible); padding: 0; }
+.du-ensemble { list-style: none; margin: 0 0 var(--espace-4); padding: 0 var(--espace-4); background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.du-ensemble li { display: flex; align-items: center; gap: var(--espace-4); min-height: 64px; }
+.du-ensemble li + li { border-top: 1px solid var(--bord); }
+.du-ensemble li > div { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.du-ensemble span { color: var(--texte-2); font-size: var(--texte-s); }
+.du-ensemble-somme { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compta-lignes button.lien { min-height: var(--cible); }
+.compta-etape details > .aide { margin: 0 0 var(--espace-3); }
+.compta-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--espace-5); margin: 0 0 var(--espace-2); }
+.compta-gestes > * { display: inline-flex; align-items: center; min-height: var(--cible); margin: 0; padding: 0; }
+.compta-lignes li.avec-geste { grid-template-columns: minmax(0, 1fr) auto auto; }
+.compta-lignes li.avec-geste > * { grid-column: 1; }
+.compta-lignes li.avec-geste > a { justify-self: start; }
+.compta-lignes li.avec-geste > b { grid-column: 2; grid-row: 1; }
+.compta-lignes li.avec-geste > button { grid-column: 3; grid-row: 1; padding: 0; }
+.compta-passage .compta-lignes li > button { grid-column: 1; justify-self: start; margin: 0; padding: 0; }
+@media (max-width: 720px) {
+  .compta-lignes li.avec-geste { grid-template-columns: minmax(0, 1fr) auto; }
+  .compta-lignes li.avec-geste > button { grid-column: 1; grid-row: auto; justify-self: start; }
+  .du-ensemble li { flex-wrap: wrap; gap: 0 var(--espace-3); padding: var(--espace-3) 0; }
+  .du-ensemble li > div { flex: 1 0 100%; }
+  .du-ensemble-somme { flex: 1; }
+}
+.compta-attente > summary, .compta-repondues > summary { display: inline-flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); color: var(--teal-700); cursor: pointer; list-style: none; }
+.compta-attente > summary::-webkit-details-marker, .compta-repondues > summary::-webkit-details-marker { display: none; }
+.compta-attente[open] > summary svg, .compta-repondues[open] > summary svg { transform: rotate(180deg); }

@@ -53,6 +53,7 @@ export const MANQUE = {
   client_non_solde: N_("Le client n'a pas encore tout payé"),
   prestataire_non_paye: N_("Le prestataire n'est pas encore payé (net payé et date)"),
   prestataire_partiel: N_("Le prestataire n'est noté payé qu'en partie"),
+  sortie_banque_attend: N_("Une sortie en banque attend votre réponse sur ce service : aucune facture avant"),
   marge_nulle: N_("La marge est nulle ou négative"),
   service_supprime: N_("Le service a été supprimé alors qu'il était déjà facturé"),
   partenaire_change: N_("Le prestataire du service a changé : l'ancien garde une facture pour ce service"),

@@ -18,6 +18,9 @@ export const REFUS_BASE = {
   rapproche: N_("Ce paiement est rapproché d'une ligne de banque : rouvrez d'abord le mouvement dans Banque"),
   change: N_("Ce service a changé depuis son affichage : vérifiez ce qui est déjà payé"),
   autre: N_("Ce paiement est déjà enregistré avec un autre montant ou une autre date : fermez la fenêtre et vérifiez le service"),
+  // Migration 255 : une sortie validée dans Banque attend sa réponse sur ce service.
+  attend: N_("Une sortie en banque attend sur ce service : dites d'abord si elle est déjà notée"),
+  sans_main: N_("Aucun paiement n'est noté à la main sur ce service"),
 };
 
 // Le refus de la base contenu dans un message d'erreur, ou null : la vue le traduit, sinon elle montre le message tel quel.

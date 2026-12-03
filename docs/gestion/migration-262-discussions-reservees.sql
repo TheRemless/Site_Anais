@@ -97,16 +97,6 @@ $$;
 revoke all on function reserver_agent_conversation(uuid, text[]) from public, anon;
 grant execute on function reserver_agent_conversation(uuid, text[]) to authenticated;
 
--- « Voit-elle la Banque de TOUS les comptes de son organisation ? » Oui ou non, rien d'autre : les contrôles « noté mais introuvable en
--- banque » ne se disent qu'avec oui (un compte d'une entreprise dont elle n'est pas membre lui est invisible, RD-06).
-create or replace function agent_banque_entiere(p_organisation uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce(p_organisation = mon_organisation(), false) and not exists (
-    select 1 from banque_comptes c where c.organisation_id = p_organisation and not banque_peut(c.entite_id, 'banque.voir')
-  );
-$$;
-revoke all on function agent_banque_entiere(uuid) from public, anon;
-grant execute on function agent_banque_entiere(uuid) to authenticated;
-
 -- La purge des 90 jours effaçait avec les droits de la personne : une discussion réservée devenue illisible n'était jamais effacée (RD-10).
 -- Les deux fonctions n'effacent que ce qui appartient à la personne connectée, passées en « security definer ». Elles exigent un profil
 -- actif et gardent un plancher de 90 jours (30 pour les fichiers) : un compte désactivé n'efface pas ses traces (RD-16).

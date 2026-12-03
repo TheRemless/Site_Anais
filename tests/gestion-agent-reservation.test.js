@@ -83,7 +83,8 @@ test("sources : une panne des droits lève, elle ne rend jamais « aucun droit �
   for (const panne of ["entites", "permissions_dans", "voit_tout"]) await assert.rejects(creerSourceBanque({ sb: sbEnPanne(panne), organisation: "ORG" }).droitsStricts(), new RegExp("panne"), panne);
   for (const panne of ["permissions_dans", "banque_peut"]) await assert.rejects(creerSourceBanque({ sb: sbEnPanne(panne), organisation: "ORG" }).droits(), /panne/, panne);
   for (const panne of ["entites", "permissions_dans", "voit_tout", "banque_peut"]) await assert.rejects(creerSourceCompta({ sb: sbEnPanne(panne), organisation: "ORG" }).entreprises(), /panne/, panne);
-  assert.equal(await creerSourceCompta({ sb: sbEnPanne("agent_banque_entiere"), organisation: "ORG" }).banqueEntiere(), false);
+  for (const panne of ["banque_devises_cachees"]) await assert.rejects(creerSourceCompta({ sb: { rpc: async (n) => (n === "est_super_admin" ? { data: false, error: null } : { data: null, error: { message: "panne" } }) }, organisation: "ORG" }).devisesCachees(), /panne/, panne);
+  assert.equal(await creerSourceCompta({ sb: { rpc: async (n) => (n === "est_super_admin" ? { data: false, error: null } : { data: null, error: { code: "PGRST202", message: "absente" } }) }, organisation: "ORG" }).devisesCachees(), null, "migration 261 pas appliquée : rien n'est vérifiable");
 });
 
 test("un résultat long ne perd jamais une entreprise ni un total ; la coupure se dit dans l'entreprise coupée", () => {

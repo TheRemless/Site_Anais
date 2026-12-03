@@ -301,12 +301,13 @@ r = await outil(chef, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
 const constat = (r.resultat.constats || []).find((c) => c.montant === 600);
 ok(!!constat && /resteraient à expliquer/.test(constat.solutions[0].raison || "") && /1.?000/.test(constat.solutions[0].raison), `la commission de 600 se propose sur l'entrée de 1 600 (${constat ? constat.solutions[0].proposition : r.resultat.controles_banque_non_faits || r.texte.slice(0, 300)})`);
 r = await outil(nani, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
-ok(!!r.resultat.controles_banque_non_faits && !r.resultat.constats, "sans la Banque de toutes les entreprises : aucun constat");
-// Membre de Secret seulement, avec la Banque : le compte de ZTP lui est invisible. « Non vérifiable », jamais « introuvable » (RD-06).
+ok(!!r.resultat.controles_banque_non_faits, "sans la Banque de toutes les entreprises : ce qui n'est pas vérifié se dit");
+// Membre de Secret seulement, avec la Banque : le compte de ZTP lui est invisible. « Non vérifiable », jamais « introuvable » (RD-06). La
+// réponse vient de la fonction de la migration 261, comme à l'écran.
 const secretSeul = await compte("secretseul@essai.local", Z, [SECRET], [...TOUT, "banque.voir"]);
-ok((await sql(secretSeul, "select agent_banque_entiere($1) v", [Z]))[0].v === false && (await sql(chef, "select agent_banque_entiere($1) v", [Z]))[0].v === true && (await sql(agenceB, "select agent_banque_entiere($1) v", [Z]))[0].v === false, "la base répond si TOUTE la Banque est visible");
+ok(JSON.stringify((await sql(secretSeul, "select banque_devises_cachees($1) v", [Z]))[0].v) === '["THB"]', "la base dit qu'un compte en THB lui échappe");
 r = await outil(secretSeul, "compta_a_boucler", { mois: "2026-11", entreprise: "" });
-ok(/non vérifiable avec vos droits/.test(r.resultat.controles_banque_non_faits || "") && !r.resultat.constats && !/introuvable|aucun mouvement n'y est rattaché/.test(r.texte), "compte invisible : « non vérifiable avec vos droits »");
+ok((r.resultat.controles_banque_non_faits || []).some((x) => /Non vérifiable avec vos droits/.test(x)) && !(r.resultat.constats || []).some((c) => /introuvable|n'est rattaché/.test(c.constat + c.verifie)), `compte invisible : « non vérifiable avec vos droits » (${JSON.stringify(r.resultat.controles_banque_non_faits || "")})`);
 
 // Un nom de salarié sur une ligne qui ne dit pas « salaire » (RD-01) : qui voit les salaires réserve aussi ce droit, avant de lire.
 const paie = await compte("paie@essai.local", Z, [SECRET, ZTP], [...TOUT, "banque.voir", "salaires.voir"]);

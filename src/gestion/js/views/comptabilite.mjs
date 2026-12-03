@@ -4,6 +4,7 @@
 // Adresses : #/comptabilite, #/comptabilite/2026-11, #/comptabilite/2026-11/banque?e=<entreprise>. Les anciennes (#/banque, #/fiduciaire,
 // #/fiduciaire/releves, #/encaisser, #/du) ouvrent le même écran, sur leur onglet et sur l'entreprise active.
 import { etat, naviguer } from "../etat.mjs";
+import { CLE_ADRESSE_COMPTA } from "../retour-compta.mjs";
 import { h, puces, icone } from "../ui.mjs";
 import { tr, N_, moisLong } from "../i18n.mjs";
 import { jourLocal } from "../contexte-org.mjs";
@@ -89,7 +90,7 @@ export async function vueComptabilite() {
   try {
     if (!onglet) {
       const { vueMois } = await import("./comptabilite-mois.mjs");
-      corps.replaceChildren(await vueMois({ acces: visibles, mois, ajd, adresse, sortie: lienSortant, entite, banque: acces.some((x) => x.onglets.includes("banque")) }));
+      corps.replaceChildren(await vueMois({ acces: visibles, mois, ajd, adresse, sortie: lienSortant, entite, tous: acces }));
     } else corps.replaceChildren(...(await vueOnglet({ onglet, visibles, acces, mois, entite, tout, adresse, a })));
   } catch (err) {
     console.error(err);
@@ -108,10 +109,9 @@ export async function vueComptabilite() {
 }
 
 // L'adresse où revenir depuis une fiche, gardée pour cette session.
-const CLE_ADRESSE = "gestion-compta-adresse";
 const garderAdresse = (hash) => {
   try {
-    sessionStorage.setItem(CLE_ADRESSE, hash);
+    sessionStorage.setItem(CLE_ADRESSE_COMPTA, hash);
   } catch {
     // sans stockage : le retour mène au mois à clôturer
   }

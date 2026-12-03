@@ -362,23 +362,175 @@ test("les nets d'un service se rangent dans l'entreprise du service, même si le
   const nb = etat.brut.reservations_nets.length;
   const ligne = await enregistrerLie("reservations_nets", "reservation_id", avec.id, { net_prevu: 123 });
   assert.deepEqual([ligne.entite_id, etat.brut.reservations_nets.length], [excursions, nb], "la ligne existante, pas une seconde");
-  const neuve = await etat.store.inserer("reservations", { ...avec, id: undefined, entite_id: excursions, libelle: "Service neuf" });
+  const neuve = await etat.store.inserer("reservations", { ...avec, id: crypto.randomUUID(), entite_id: excursions, libelle: "Service neuf" });
   etat.brut.reservations.push(neuve);
   assert.equal((await enregistrerLie("reservations_nets", "reservation_id", neuve.id, { net_prevu: 5 })).entite_id, excursions);
 });
 
 // Les écrans montrés pour plusieurs entreprises à la fois ne lisent jamais « l'entreprise du menu ». Une autre PR peut en rajouter sans conflit Git : le bouton
-// « Ouvrir le service » disparaissait ainsi pour une entreprise quand le menu était sur une autre.
+// « Ouvrir le service » disparaissait ainsi pour une entreprise quand le menu était sur une autre. Règles durcies après RC-A20 (treize détournements passaient).
+const DU_MENU = new Set(["peut", "reglages", "enregistrerReglages", "entiteActive", "netReservation", "nomPartenaire", "partenaireDe", "privePartenaire", "dossierDe", "clientDe", "modeExcursions", "modeTaxi", "voitNets", "moduleActif", "dossiersAnnules", "resumes", "resumeDossier", "netDe", "inserer", "enregistrerLie", "equipe"]);
+function lecturesDuMenu(code) {
+  const sans = code.replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "").replace(/"(?:[^"\\\n]|\\.)*"(?=\s*[,)\]])/g, '""');
+  const vues = [];
+  const noter = (quoi) => vues.push(quoi);
+  for (const m of code.matchAll(/^import\s+([\s\S]*?)\s+from\s+"([^"]+)";/gm)) {
+    const module = m[2].split("/").pop();
+    if (!["etat.mjs", "prix.mjs", "mode-reglement.mjs", "calc.mjs"].includes(module)) continue;
+    if (m[1].startsWith("*")) { noter(`import * de ${module}`); continue; }
+    for (const x of m[1].replace(/[{}]/g, "").split(",").map((y) => y.trim().split(" as ")[0]).filter(Boolean)) if ((module === "etat.mjs" && DU_MENU.has(x)) || ["prix.mjs", "mode-reglement.mjs"].includes(module) || (module === "calc.mjs" && x === "formatMontant")) noter(`${x} de ${module}`);
+  }
+  const corps = sans.replace(/^import[\s\S]*?;$/gm, "");
+  for (const m of corps.matchAll(/\betat\s*\??\.\s*(db|entiteId)\b/g)) noter(`etat.${m[1]}`);
+  // « etat » passé ou défait en entier : ({ db }) => db)(etat), const { db } = etat, etat["db"].
+  for (const _ of corps.matchAll(/(?<![.\w"'`-])etat\b(?!\s*(\??\.|:|["'`=-]|\w))/g)) noter("etat en entier");
+  // L'entreprise active n'est permise que comme valeur par défaut d'un paramètre.
+  for (const m of corps.matchAll(/(.{0,40})\bcontexteEntreprise\(\s*\)(.?)/g)) if (!/(\bcx|\}) = $/.test(m[1]) || !/[,)} ]/.test(m[2])) noter("contexteEntreprise()");
+  return vues;
+}
+// Ce qui reste permis, compté, et pourquoi. Une lecture de plus fait échouer l'essai.
+const PERMIS = {
+  "encaisser-commissions": ["etat.entiteId"], // hors de la Comptabilité, l'écran seul se sait périmé quand le menu change
+  banque: Array(6).fill("etat.entiteId"), // toutes derrière « integre ? … : » ou « !integre && » : l'écran Banque ouvert seul, sous l'entreprise du menu
+  comptabilite: Array(3).fill("etat.entiteId").concat("contexteEntreprise()"), // une ancienne adresse (#/banque…) s'ouvre sur l'entreprise du menu
+  "fiduciaire-pdf": ["etat.db", "etat.entiteId"], // ouvrir l'aperçu d'une facture sans émetteur figé : repli sur les réglages de l'organisation, puis le masque du numéro
+  // L'aperçu du prix, le rattachement d'une course et les dates du dossier passent par l'entreprise de la ligne ; le reste ne s'ouvre que depuis la fiche du service.
+  "suivi-facture": ["contexteEntreprise()", "etat.db", "etat.db", "etat.db", "formatMontant de calc.mjs", "inserer de etat.mjs", "modeExcursions de etat.mjs", "modeTaxi de etat.mjs", "nomPartenaire de etat.mjs", "peut de etat.mjs", "reglages de etat.mjs"],
+};
+const SURVEILLEES = ["fiduciaire", "fiduciaire-actions", "comptabilite-questions", "releves", "encaisser", "encaisser-commissions", "du", "paiement-partenaire", "recalcul-commission", "releves-changements", "comptabilite-mois", "comptabilite-noms", "comptabilite-gestes", "banque", "comptabilite", "fiduciaire-pdf", "suivi-facture"];
 test("aucune lecture de l'entreprise du menu dans les vues de la Comptabilité", async () => {
   const { readFileSync } = await import("node:fs");
-  const GLOBAUX = ["peut", "reglages", "enregistrerReglages", "entiteActive", "netReservation", "nomPartenaire", "partenaireDe", "dossierDe", "clientDe", "modeExcursions", "modeTaxi", "voitNets", "moduleActif", "dossiersAnnules", "enregistrerLie", "resumes", "netDe"];
-  // Ce qui reste permis, et pourquoi.
-  const PERMIS = { "encaisser-commissions": ["etat.entiteId"] }; // hors de la Comptabilité, l'écran seul se sait périmé quand le menu change
-  for (const nom of ["fiduciaire", "releves", "encaisser", "encaisser-commissions", "du", "paiement-partenaire", "recalcul-commission", "releves-changements", "comptabilite-mois", "comptabilite-noms"]) {
+  for (const nom of SURVEILLEES) {
     const code = readFileSync(new URL(`../src/gestion/js/views/${nom}.mjs`, import.meta.url), "utf8");
-    const lus = [...new Set(code.match(/\betat\.(db|entiteId)\b/g) || [])].filter((x) => !(PERMIS[nom] || []).includes(x));
-    assert.deepEqual(lus, [], `${nom}.mjs lit l'entreprise du menu : passer par cx ou contexteDeLaLigne`);
-    const importes = [...code.matchAll(/import \{([^}]*)\} from "\.\.\/etat\.mjs"/g)].flatMap((m) => m[1].split(",").map((x) => x.trim().split(" as ")[0]));
-    assert.deepEqual(importes.filter((x) => GLOBAUX.includes(x)), [], `${nom}.mjs prend des fonctions de l'entreprise du menu`);
+    assert.deepEqual(lecturesDuMenu(code).sort(), [...(PERMIS[nom] || [])].sort(), `${nom}.mjs lit l'entreprise du menu : passer par cx ou contexteDeLaLigne`);
   }
+  // L'essai lui-même : les quinze détournements de la relecture.
+  for (const faute of ["const x = etat.db.a;", "const x = etat?.db;", "const x = (({ db }) => db)(etat);", "const { db } = etat;", "const cx = contexteEntreprise();", "vue(contexteEntreprise());", "const e = etat.entiteId;", 'import * as E from "../etat.mjs";', 'import { netReservation as n } from "../etat.mjs";', 'import { inserer } from "../etat.mjs";', 'import { prix } from "./prix.mjs";', 'import { voitNets } from "./prix.mjs";', 'import { formatMontant } from "../calc.mjs";', 'import { regleCommissionDe } from "../mode-reglement.mjs";', "f({ cx: contexteEntreprise() });"]) assert.ok(lecturesDuMenu(faute).length, faute);
+  for (const bon of ["export function v({ cx = contexteEntreprise(), integre = null } = {}) {}", "const p = (m, { prix } = contexteEntreprise()) => prix(m);", "etat.store.lire();", "const e = libelleEtat(r); // etat", "etatEcran.db = 1;", "const r = { etat: 1 }; if (l.etat === 2) x();"]) assert.deepEqual(lecturesDuMenu(bon), [], bon);
+});
+
+// ---- Seconde relecture de la PR 472 (RC-C01 à C08, RD-06, RC-A19) --------------------------------------------------------------------------------------
+const { classeMoyen } = await import("../src/gestion/js/moyens-banque.mjs");
+const COMPTES = [{ id: "B", devise: "THB", banque: "Krungthai", libelle: "Courant" }, { id: "W", devise: "THB", banque: "Wise" }];
+const passage = (nets, parts, toutes = parts, sens = "commission") => {
+  const rs = nets.map((x) => r(x.reservation_id, { paye_sur_place: sens === "commission" }));
+  return C.duServiceALaBanque({ sens, mois: MOIS, services: services(rs, nets), parts: parts.map(([id, montant]) => ({ cible: sens, cible_id: `N-${id}`, montant })), toutes: new Map(toutes.map(([id, montant]) => [`${sens}:N-${id}`, montant * 100])), classe: (m) => classeMoyen(m, "THB", COMPTES) });
+};
+const recue = (id, montant, le, moyen = "virement", x = {}) => n(id, { commission_prevue: montant, commission_recue: montant, commission_recue_le: le, commission_recue_moyen: moyen, ...x });
+const aPart = (x) => Object.fromEntries(x.apart.map((p) => [p.cle, p.montant]));
+const tombeJuste = (x) => Math.round(x.total * 100) + x.apart.reduce((t, p) => t + Math.round(p.montant * 100), 0) === Math.round(x.aRetrouver * 100) && Math.round((x.banque - x.aRetrouver) * 100) === Math.round(x.ecart * 100);
+
+test("passage à la banque : les espèces et le moyen vide sont à part, la différence peut tomber à zéro (RC-C01)", () => {
+  assert.deepEqual(["especes", "carte", "autre", "virement", "@banque", "wise", "", null].map((m) => classeMoyen(m, "THB", COMPTES)), ["hors", "hors", "hors", "banque", "banque", "banque", "sans", "sans"]);
+  assert.equal(classeMoyen("wise", "THB", COMPTES.slice(0, 1)), "hors", "pas de compte Wise suivi : rien à y chercher");
+  const x = passage([recue("cash", 500, "2026-11-04", "especes"), recue("vide", 70, "2026-11-05", ""), recue("ok", 600, "2026-11-06")], [["ok", 600]]);
+  assert.deepEqual([x.total, aPart(x), x.aRetrouver, x.banque, x.ecart, x.lignes], [1170, { hors: -500, sans: -70 }, 600, 600, 0, []]);
+  const y = passage([recue("cash", 500, "2026-11-04", "especes")], [["cash", 500]]);
+  assert.deepEqual([y.ecart, aPart(y)], [0, {}], "noté en espèces mais la banque le prouve : retrouvé");
+});
+
+test("passage à la banque : un virement du mois suivant, une commission en deux virements, un montant faux (RC-C02)", () => {
+  const apres = passage([recue("a", 600, "2026-11-29")], [], [["a", 600]]);
+  assert.deepEqual([apres.ecart, aPart(apres)], [0, { ailleurs: -600 }], "noté en novembre, passé en décembre");
+  // 300 le 5 novembre, 300 le 2 décembre, une seule date gardée. Vu des deux mois.
+  const deux = { commission_partielle_le: "2026-11-05" };
+  const nov = passage([recue("d", 600, "2026-12-02", "virement", deux)], [["d", 300]], [["d", 600]]);
+  assert.deepEqual([nov.total, nov.ecart, nov.lignes, aPart(nov)], [0, 0, [], { ailleurs: 300 }], "les deux versements sont en banque : rien à dire");
+  const pasTout = passage([recue("d", 600, "2026-12-02", "virement", deux)], [["d", 300]], [["d", 300]]);
+  assert.deepEqual([pasTout.ecart, pasTout.lignes, aPart(pasTout)], [0, [], { plusieurs: 300 }], "décembre pas importé : on ne conclut pas, et jamais « pas noté reçu »");
+  const faux = passage([recue("f", 600, "2026-11-10")], [["f", 350]]);
+  assert.deepEqual([faux.ecart, faux.lignes.map((l) => [l.type, l.manque])], [-250, [["different", 250]]]);
+  assert.ok([apres, nov, pasTout, faux].every(tombeJuste));
+  // Un net garde chaque versement : espèces d'un côté, virement de l'autre.
+  const v = (date, montant, moyen) => ({ date, montant, moyen, lot: moyen });
+  const net = passage([n("n", { net_prevu: 600, net_paye: 600, paye_le: "2026-11-20", paye_versements: [v("2026-11-10", 250, "especes"), v("2026-11-20", 350, "virement")] })], [["n", 350]], [["n", 350]], "net");
+  assert.deepEqual([net.ecart, aPart(net), net.lignes], [0, { hors: -250 }, []]);
+});
+
+test("au hasard : total, lignes à part, banque et différence tombent juste au centime", () => {
+  let g = 11;
+  const h = (k) => { g = (g + 0x6d2b79f5) | 0; let t = Math.imul(g ^ (g >>> 15), 1 | g); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % k; };
+  const jour = () => [null, "2026-10-31", "2026-11-01", "2026-11-28", "2026-12-02"][h(5)];
+  const argent = () => [0.1, 33.33, 100, 250.05, 600][h(5)];
+  for (let k = 0; k < 400; k++) for (const sens of ["commission", "net"]) {
+    const nets = Array.from({ length: 8 }, (_, i) => {
+      const m = argent();
+      const moyen = ["virement", "especes", "", "wise"][h(4)];
+      return sens === "commission" ? recue(`x${i}`, m, jour(), moyen, h(3) ? {} : { commission_partielle_le: jour() }) : n(`x${i}`, { net_prevu: m, net_paye: m, paye_le: jour(), paye_moyen: moyen });
+    });
+    const parts = nets.filter(() => h(2)).map((x) => [x.reservation_id, h(2) ? Number(x.commission_recue || x.net_paye) : argent()]);
+    const toutes = parts.map(([id, m]) => [id, h(2) ? m : Math.round((m + argent()) * 100) / 100]);
+    const x = passage(nets, parts, toutes, sens);
+    assert.ok(tombeJuste(x), JSON.stringify([nets, parts, toutes, x]));
+    assert.equal(Math.round(x.lignes.reduce((t, l) => t + l.ecart * 100, 0)), Math.round(x.ecart * 100));
+  }
+});
+
+test("« Tout est fait » jamais au-dessus d'un montant introuvable ; non vérifiable quand un compte peut échapper à la personne (RC-C03, RD-06)", async () => {
+  await demo();
+  const acces = accesDeLaPersonne();
+  const excursions = etat.brut.entites.find((e) => e.slug === "excursions").id;
+  const base = await D.chargerMois({ acces, mois: MOIS, ajd: AJD });
+  const compte = { compte: { id: "B", entite_id: acces[0].id, devise: "THB", libelle: "B" }, valeur: { imp: { controles: [] }, mouvements: [], rapprochements: [] }, erreur: null };
+  const net = etat.brut.reservations_nets.find((x) => x.entite_id === excursions && Number(x.commission_recue) > 0 && etat.brut.reservations.some((y) => y.id === x.reservation_id && y.paye_sur_place));
+  const garde = { ...net };
+  const poser = (le, moyen = "virement") => Object.assign(net, { commission_recue_le: le, commission_partielle_le: null, commission_recue_moyen: moyen });
+  const voir = (x = {}) => { const c = D.cloture({ ...base, banque: true, cachees: new Set(), parts: { valeur: [] }, comptes: { valeur: [compte] }, ...x }); const e = c.entreprises.find((y) => y.id === excursions); const i = e.etapes.find((y) => y.cle === "introuvables"); return { lignes: ((i || {}).lignes || []).map((l) => l.net.id), tard: c.plusTard, non: c.nonVerifiable }; };
+  poser("2026-11-10");
+  assert.ok(voir().lignes.includes(net.id));
+  assert.ok(!voir({ parts: { valeur: [{ cible: "commission", cible_id: net.id, montant: net.commission_recue }] } }).lignes.includes(net.id), "prouvé par un autre relevé");
+  poser("2026-11-10", "especes");
+  assert.ok(!voir().lignes.includes(net.id), "des espèces ne se cherchent pas");
+  poser("2026-11-10", "");
+  assert.ok(voir().lignes.includes(net.id), "sans moyen de paiement : la personne doit dire lequel");
+  poser("2026-11-28");
+  assert.ok(!voir().lignes.includes(net.id) && voir().tard >= 1, "les quatre derniers jours attendent le relevé suivant");
+  poser("2026-11-10");
+  const aExpliquer = { ...compte, valeur: { ...compte.valeur, mouvements: [{ id: "m", montant: 5, statut: "a_expliquer" }] } };
+  for (const [x, non, pourquoi] of [[{ cachees: null }, "droits", "on ne sait pas s'il existe un autre compte"], [{ cachees: new Set(["THB"]) }, "droits", "un compte en THB lui échappe"], [{ comptes: { valeur: [{ ...compte, valeur: null, erreur: "coupure" }] } }, "illisible", "lecture en échec"], [{ comptes: { valeur: [aExpliquer] } }, "lue", "des mouvements restent à expliquer"], [{ parts: { valeur: null, erreur: "coupure" } }, "illisible", "preuves illisibles"]])
+    assert.deepEqual([voir(x).lignes, voir(x).non], [[], non], pourquoi);
+  const g = D.recoupements({ ...base, banque: true, cachees: new Set(["THB"]), comptes: { valeur: [compte] } }, acces.map((a) => a.id)).find((y) => y.devise === "THB");
+  assert.deepEqual([g.banque, g.commission.banque, g.commission.lignes], ["droits", null, []], "ni écart ni « introuvable »");
+  Object.assign(net, garde);
+  // Les questions ont été cherchées : elles remplacent l'étape. Leur recherche a échoué : l'étape revient, « Tout est fait » ne s'affiche pas au-dessus d'un trou.
+  poser("2026-11-10");
+  const etape = (questions) => D.cloture({ ...base, banque: true, cachees: new Set(), parts: { valeur: [] }, comptes: { valeur: [compte] } }, questions).entreprises.find((y) => y.id === excursions).etapes.some((y) => y.cle === "introuvables");
+  assert.deepEqual([etape({ constats: [], reponses: [], erreur: null }), etape({ constats: [], reponses: null, erreur: "coupure" })], [false, true]);
+  Object.assign(net, garde);
+  // Membre de Secret seul, compte rangé sous ZTP : la base dit la devise, jamais le compte. Sans réponse de la base, on ne sait pas.
+  const admin = etat.moi.super_admin;
+  etat.moi.super_admin = false;
+  const lire = async () => (await D.chargerMois({ acces: acces.filter((a) => a.id === excursions), mois: MOIS, ajd: AJD, banque: true })).cachees;
+  const vraie = etat.store.banqueDevisesCachees;
+  assert.deepEqual([...(await lire())], [], "elle lit tous les comptes");
+  etat.store.banqueDevisesCachees = async () => ["THB"];
+  assert.deepEqual([...(await lire())], ["THB"]);
+  etat.store.banqueDevisesCachees = async () => null;
+  assert.equal(await lire(), null);
+  etat.store.banqueDevisesCachees = async () => { throw new Error("Failed to fetch"); };
+  const coupee = await D.chargerMois({ acces: acces.filter((a) => a.id === excursions), mois: MOIS, ajd: AJD, banque: true });
+  assert.equal(coupee.parts.erreur, "Failed to fetch", "une lecture ratée se dit, ce n'est pas un manque de droits");
+  assert.equal((await D.chargerQuestions(coupee)).erreur, "Failed to fetch");
+  etat.store.banqueDevisesCachees = vraie;
+  etat.moi.super_admin = admin;
+});
+
+test("une course Taxi créée pendant le retour à la Comptabilité garde son prix interne (RC-A19)", async () => {
+  await demo();
+  const { rattacherCourseTaxi } = await import("../src/gestion/js/views/suivi-facture.mjs");
+  const taxi = etat.brut.entites.find((e) => e.slug === "taxi").id;
+  assert.notEqual(etat.entiteId, taxi);
+  const modele = etat.brut.reservations.find((x) => x.entite_id === taxi);
+  const course = await etat.store.inserer("reservations", { ...modele, id: crypto.randomUUID(), ligne_id: "", details: {}, libelle: "Course neuve", statut: "confirme" });
+  etat.brut.reservations.push(course);
+  await rattacherCourseTaxi(course);
+  const apres = etat.brut.reservations.find((x) => x.id === course.id);
+  const doc = etat.brut.documents.find((x) => x.dossier_id === course.dossier_id && x.type === "facture");
+  assert.ok(apres.ligne_id && doc.entite_id === taxi && doc.contenu.lignes.some((l) => l.id === apres.ligne_id));
+});
+
+test("factures : les bloquées se disent au même niveau que celles à créer (RC-C08)", async () => {
+  const { texteEtape } = await import("../src/gestion/js/comptabilite-textes.mjs");
+  const t = (pretes, bloquees) => texteEtape({ cle: "factures", etat: "a_faire", pretes, bloquees });
+  assert.deepEqual([t(2, 15), t(2, 0), t(0, 1), t(0, 3)], ["2 factures à créer, 15 bloquées", "2 factures à créer", "1 facture bloquée", "3 factures bloquées"]);
 });

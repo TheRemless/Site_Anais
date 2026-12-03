@@ -46,6 +46,8 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     await page.locator(".compta-etape summary").first().click();
     await gestion.neuf(() => page.locator(".compta-lignes a").first().click());
     expect(await menu()).toBe("Excursions démo");
+    // La fiche du service s'ouvre sur ce qui lui manque ; on la ferme sans rien écrire.
+    await fenetre().getByRole("button", { name: "Fermer" }).click();
     await gestion.neuf(() => page.locator(".retour-compta").click());
     expect(await gestion.hash()).toBe(MOIS);
     expect(await menu(), "revenu : l'entreprise d'avant").toBe("Agence démo");
@@ -53,6 +55,7 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     // Partie ailleurs depuis la fiche : l'aller-retour est oublié, revenir à la Comptabilité ne change plus le menu sans le dire.
     await page.locator(".compta-etape summary").first().click();
     await gestion.neuf(() => page.locator(".compta-lignes a").first().click());
+    await fenetre().getByRole("button", { name: "Fermer" }).click();
     await gestion.aller("#/dossiers");
     await gestion.aller(MOIS);
     expect(await menu()).toBe("Excursions démo");
@@ -82,7 +85,7 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     // Dû : un paiement à un partenaire d'Excursions.
     await gestion.aller(`${MOIS}/du`);
     await geste(async () => {
-      await page.getByRole("button", { name: /^Détail et paiement/ }).first().click();
+      await page.locator(".du-ensemble button").first().click();
       await fenetre().getByRole("button", { name: /^Payer la sélection/ }).click();
       await fenetre().getByRole("button", { name: "Enregistrer le paiement" }).click();
     }, { reservations_nets: ["excursions"] });
@@ -98,6 +101,69 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     // Le mois a suivi : l'étape du relevé préparé se dit « à envoyer ».
     await gestion.aller(MOIS);
     await expect(page.locator(".compta-mois-vue")).toContainText("1 relevé à envoyer");
+    await gestion.sain();
+  });
+}
+
+for (const viewport of [ORDINATEUR, TELEPHONE]) {
+  test(`les questions du mois : la proposition, ce qui s'écrit, la question disparaît, ${viewport.width} px`, async ({ gestion, page }) => {
+    await page.setViewportSize(viewport);
+    await gestion.demo();
+    await gestion.aller(MOIS);
+    const questions = page.locator(".compta-question");
+    const titre = page.locator(".compta-questions h2");
+    const nombre = () => titre.evaluate((n) => parseInt(n.textContent, 10));
+    const total = await nombre();
+    // Des mouvements restent à expliquer : les questions viennent après les étapes, repliées, et l'écran dit pourquoi.
+    await expect(page.locator(".compta-questions")).toContainText("Expliquez d'abord");
+    await expect(questions.first()).toBeHidden();
+    expect(await page.evaluate(() => !!(document.querySelector(".compta-registre").compareDocumentPosition(document.querySelector(".compta-questions")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    await page.locator(".compta-questions-replie > summary").click();
+    await expect(page.locator(".compta-question .principal"), "une piste n'est pas une preuve : aucun bouton mis en avant").toHaveCount(0);
+    const premiere = questions.first();
+    // Cas 1 : 600 notés et facturés, 1 600 du même partenaire expliqués « remboursement à reverser au client ».
+    await expect(premiere).toHaveAttribute("data-type", "facture_introuvable");
+    await expect(premiere).toContainText("COM-2026-902");
+    await expect(premiere).toContainText("peut-être");
+    if (viewport === TELEPHONE) {
+      await expect(questions.locator("visible=true")).toHaveCount(1);
+      await page.getByRole("button", { name: "Question suivante" }).click();
+      await expect(questions.locator("visible=true")).not.toContainText("COM-2026-902");
+      await page.getByRole("button", { name: "Question précédente" }).click();
+    }
+    const avant = await gestion.donnees();
+    const id = await page.locator(".compta-question[data-type=facture_introuvable]").getAttribute("data-constat");
+    await page.locator(".compta-question[data-type=facture_introuvable]").getByRole("button", { name: /^Une partie du virement/ }).click();
+    await expect(gestion.dialogue()).toContainText("THB 1'000, remboursement à reverser au client");
+    expect(await touchees(gestion, avant), "rien ne s'écrit avant la confirmation").toEqual({});
+    await gestion.dialogue().locator("button[type=submit]").click();
+    await expect.poll(nombre).toBe(total - 1);
+    await expect(page.locator(`[data-constat="${id}"]`)).toHaveCount(0);
+    // L'écran s'est refait : la question suivante a le clavier, le bloc est resté ouvert.
+    await expect.poll(() => page.evaluate(() => document.activeElement.className)).toContain("compta-question");
+    const d = await gestion.donnees();
+    const m = d.banque_mouvements.find((x) => Number(x.montant) === 1600);
+    expect(d.banque_rapprochements.filter((p) => p.mouvement_id === m.id && p.statut === "valide").map((p) => [p.cible, p.montant]).sort()).toEqual([["autre", 1000], ["commission", 600]]);
+    // Cas 2 : 400 attendus pour le service du 23, « pas encore » : la réponse se garde.
+    const second = page.locator('.compta-question[data-type="attendue"]', { hasText: "Lagon au coucher du soleil" });
+    await page.locator(".compta-questions-suite").locator("visible=true").click({ timeout: 1000 }).catch(() => {});
+    while (viewport === TELEPHONE && !(await second.isVisible())) await page.getByRole("button", { name: "Question suivante" }).click();
+    for (const nom of ["Écrire au partenaire", "Pas encore", "Ne plus demander"]) await expect(second.getByRole("button", { name: nom, exact: true })).toBeVisible();
+    await second.getByRole("button", { name: "Pas encore", exact: true }).click();
+    await gestion.dialogue().locator("button[type=submit]").click();
+    await expect.poll(nombre).toBe(total - 2);
+    expect((await gestion.donnees()).comptabilite_reponses.map((x) => x.reponse)).toEqual(["attendre", "attendre"]); // une réponse, deux services
+    // La pastille du menu suit, sans lecture au démarrage.
+    if (viewport === ORDINATEUR) await expect(page.locator('.menu-ecrans a[data-cle="comptabilite"] .badge')).toHaveText(String(total - 2));
+    // La réponse se retrouve, et la question se redemande.
+    await page.locator(".compta-repondues > summary").click();
+    await expect(page.locator(".compta-repondues li")).toHaveCount(2);
+    await expect(page.locator(".compta-repondues")).toContainText("Pas encore, la question revient le");
+    await page.locator(".compta-repondues").getByRole("button", { name: "Redemander" }).first().click();
+    await expect.poll(nombre).toBe(total - 1);
+    expect((await gestion.donnees()).comptabilite_reponses).toHaveLength(1);
+    // Cas 3 : noté le 1er du mois suivant, le relevé s'arrête avant.
+    await expect(page.locator(".compta-questions")).not.toContainText("THB 1'000 notés");
     await gestion.sain();
   });
 }
@@ -132,3 +198,50 @@ test("cibles tactiles de 44 px sur téléphone, en anglais", async ({ gestion, p
     expect(petites).toEqual([]);
   }
 });
+
+// Ce qui bloque se règle sans chercher où, et l'écran revient tout seul (relecture de la PR 472, RC-C04 à C06).
+for (const viewport of [ORDINATEUR, TELEPHONE]) {
+  test(`débloquer la clôture sur place, ${viewport.width} px`, async ({ gestion, page }) => {
+    await page.setViewportSize(viewport);
+    await gestion.demo();
+    await gestion.aller(MOIS);
+    const menu = () => page.locator("#entite-menu, #entite-haut").locator("visible=true").evaluate((s) => s.selectedOptions[0].textContent);
+    // Un service sans prix : sa fiche s'ouvre sur le champ, l'écran revient une fois enregistré.
+    const services = page.locator(".compta-etape", { hasText: "à compléter" });
+    const nombre = async () => Number(/(\d+) service/.exec(await page.locator(".compta-registre").innerText())?.[1] || 0);
+    const avant = await nombre();
+    await services.locator("summary").first().click();
+    await services.locator("a", { hasText: /./ }).first().click();
+    const vise = page.locator("#r-vente:focus, #r-part:focus, #r-net:focus");
+    await expect(vise).toHaveCount(1);
+    if (!(await page.locator("#r-part").inputValue())) await page.locator("#r-part").selectOption({ index: 1 });
+    for (const id of ["#r-vente", "#r-net"]) if ((await page.locator(id).isVisible()) && !(await page.locator(id).inputValue())) await page.locator(id).fill("500");
+    await gestion.bouton("Enregistrer", gestion.dialogue()).click();
+    await expect.poll(() => gestion.hash()).toBe(MOIS);
+    await expect.poll(nombre).toBe(avant - 1);
+    expect(await menu()).toBe("Agence démo");
+    // L'adresse d'un partenaire : un champ dans la carte, toutes ses factures se débloquent.
+    await gestion.aller(`${MOIS}/fiduciaire`);
+    for (const b of await page.getByRole("button", { name: /^Voir la suite/ }).all()) await b.click();
+    while (!(await page.getByRole("button", { name: "Ajouter l'adresse" }).count())) await page.getByRole("button", { name: /^Voir la suite/ }).first().click();
+    await page.getByRole("button", { name: "Ajouter l'adresse" }).first().click();
+    const donnees = await gestion.donnees();
+    await gestion.dialogue().locator("textarea").fill("1 Demo Road, Koh Lanta");
+    await gestion.bouton("Enregistrer", gestion.dialogue()).click();
+    await expect.poll(() => touchees(gestion, donnees)).toEqual({});
+    await expect.poll(async () => (await gestion.donnees()).partenaires.filter((p) => (p.contact || {}).adresse === "1 Demo Road, Koh Lanta").length).toBe(1);
+    // Un seul paiement pour un partenaire, sur tous les mois qu'on lui doit.
+    await gestion.aller(`${MOIS}/du`);
+    const aPayer = page.locator(".du-ensemble li");
+    const partenaires = await aPayer.count();
+    await aPayer.first().getByRole("button").click();
+    const services2 = await gestion.dialogue().locator(".pp-ligne input:checked").count();
+    expect(services2).toBeGreaterThan(2);
+    await gestion.dialogue().getByRole("button", { name: /^Payer la sélection/ }).click();
+    await gestion.dialogue().getByRole("button", { name: "Enregistrer le paiement" }).click();
+    await expect(aPayer).toHaveCount(partenaires - 1);
+    const lots = (await gestion.donnees()).reservations_nets.filter((n) => n.paye_le && !donnees.reservations_nets.some((a) => a.id === n.id && a.paye_lot === n.paye_lot)).map((n) => n.paye_lot);
+    expect([lots.length, new Set(lots).size]).toEqual([services2, 1]);
+    await gestion.sain();
+  });
+}

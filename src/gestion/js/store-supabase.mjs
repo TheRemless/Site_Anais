@@ -75,6 +75,8 @@ const CATALOGUE_AGE_MAX = 15 * 60 * 1000;
 export const COLONNES_ORGANISATION = "id, nom, fuseau, langue, statut, options, created_at";
 // Une fonction SQL pas encore créée (migration pas appliquée) : PostgREST rend PGRST202, Postgres 42883.
 export const fonctionAbsente = (error) => !!error && (error.code === "PGRST202" || error.code === "42883" || /does not exist|Could not find the function/i.test(error.message || ""));
+// Le code seul, sans lire le message : une table ou une colonne manquante dit aussi « does not exist » et reste une erreur (R465-E02).
+export const fonctionInexistante = (error) => !!error && ["PGRST202", "42883"].includes(error.code);
 export const colonneAbsente = (error, colonne) => !!error && (error.code === "42703" || error.code === "PGRST204" || new RegExp(`column [^ ]*${colonne}[^ ]* does not exist|Could not find the '${colonne}' column`, "i").test(error.message || ""));
 
 export function creer(config, { client, maintenant = () => Date.now() } = {}) {
@@ -1646,6 +1648,59 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // ni l'autre tant que la capacité n'est pas là : aucun geste sans effet.
       return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
     },
+    // Toutes les parts validées sur des fiches, tous relevés confondus (colonnes lisibles en direct, migration 205) : les questions de la comptabilité
+    // partent de la fiche et demandent si la banque la prouve.
+    async banquePartsFiches(organisationId) {
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const page = verifie(await sb.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").eq("organisation_id", organisationId).eq("statut", "valide").not("cible_id", "is", null).order("id").range(debut, debut + 999)) || [];
+        lignes.push(...page);
+        if (page.length < 1000) return lignes;
+      }
+    },
+    // Réponses gardées (migration 261). null : table pas encore là, l'écran ne propose ni « C'est normal » ni « Pas encore ».
+    async comptaReponses(entiteIds) {
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const { data, error } = await sb.from("comptabilite_reponses").select("*").in("entite_id", entiteIds).order("id").range(debut, debut + 999);
+        if (error) {
+          if (error.code === "42P01" || error.code === "PGRST205") return null;
+          throw new Error(error.message);
+        }
+        lignes.push(...data);
+        if (data.length < 1000) return lignes;
+      }
+    },
+    // Une réponse entière en une transaction (migration 261) : mouvements, fiches et réponses gardées, ou rien. « compta_change » : quelqu'un a changé ce que la
+    // personne regardait.
+    async comptaRepondre(p) {
+      return verifieAvecCode(await sb.rpc("compta_repondre", { p_reponse: p }));
+    },
+    // Refusé ou pas encore installé : null, on ne sait pas, donc rien n'est « introuvable ». Une lecture ratée est une erreur, pas un manque de droits.
+    async banqueDevisesCachees(organisationId) {
+      const { data, error } = await sb.rpc("banque_devises_cachees", { p_organisation: organisationId });
+      if (fonctionInexistante(error) || (error && error.code === "42501")) return null;
+      return verifie({ data, error }) || [];
+    },
+    // Redemander : la réponse gardée s'efface, la question revient. Une ligne que le rôle ne peut pas effacer ne disparaît pas en silence.
+    async comptaRedemander(entiteId, cle) {
+      const lignes = verifie(await sb.from("comptabilite_reponses").delete().eq("entite_id", entiteId).eq("cle", cle).select("id"));
+      if (!lignes.length) throw new Error("compta_change");
+    },
+    async banquePartsDisparues(organisationId) {
+      const { data, error } = await sb.rpc("banque_parts_disparues", { p_organisation: organisationId });
+      if (fonctionInexistante(error)) return [];
+      return (verifie({ data, error }) || []).map((x) => (typeof x === "string" ? x : x.banque_parts_disparues));
+    },
+    // Ce que la Banque a appris d'un compte ou d'un nom (migration 203) : à qui il est.
+    async banqueContreparties(organisationId) {
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const page = verifie(await sb.from("banque_contreparties").select("id, banque, compte, nom_cle, genre, client_id, partenaire_id").eq("organisation_id", organisationId).order("id").range(debut, debut + 999)) || [];
+        lignes.push(...page);
+        if (page.length < 1000) return lignes;
+      }
+    },
     // Écrit sur une ligne privée (commission, reçu) seulement si elle est encore telle que l'écran l'a lue : la table n'a pas de version, la
     // condition porte sur les montants et la date de solde. Un encaissement noté entre-temps n'est jamais écrasé. Trace : journal (migration 37).
     async modifierNetSi(id, patch, lu) {
@@ -1657,7 +1712,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async banqueRpc(nom, args) {
       if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");
-      return verifie(await sb.rpc(nom, args));
+      return verifieAvecCode(await sb.rpc(nom, args));
     },
     // La fonction « banque » : { action, compte_id, ... }. Rend { statut, corps } sans lever pour un refus attendu (contrôles, alertes).
     async banqueFonction(corps) {
@@ -1716,14 +1771,30 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
       return verifieAvecCode(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
     },
+    // La réponse à une sortie en banque en attente sur un service (migration 255) : « même paiement » ou « autre paiement ».
+    // `rapprochement` : la sortie à laquelle la personne répond (R462-09) ; absent, toutes celles qui attendent sur le service.
+    async netsTrancherSorties({ reservation_id, vu, meme, rapprochement = null }) {
+      return verifieAvecCode(await sb.rpc("nets_trancher_sorties", { p_reservation: reservation_id, p_vu: vu, p_meme: !!meme, p_rapprochement: rapprochement })) || [];
+    },
+    // Les sorties en attente des nets de l'entreprise, une par une (migration 255) : [{ net_id, rapprochement, montant, date_sortie }].
+    // null seulement quand la fonction n'existe pas : l'écran retombe sur le total de banque_nets_sortis. Une lecture ratée est une erreur, jamais
+    // « rien n'attend » : « Payer » s'ouvrirait alors qu'une sortie attend (R465-D02).
+    async netsSortiesEnAttente(entiteId) {
+      const { data, error } = await sb.rpc("nets_sorties_en_attente", { p_entite: entiteId });
+      if (error) {
+        if (fonctionInexistante(error)) return null;
+        throw Object.assign(new Error(error.message), { code: error.code || "" });
+      }
+      return data || [];
+    },
     // Ce que la banque a déjà sorti pour les nets de l'entreprise (migration 217, banque_nets_sortis) : [{ net_id, montant, dernier }].
-    // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) ou refus : aucune sortie, l'écran du
-    // dû s'affiche comme sans la Banque.
+    // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) : aucune sortie, l'écran du dû s'affiche comme
+    // sans la Banque. Toute autre erreur remonte : une lecture ratée ne veut pas dire « rien n'est sorti » (R465-D02).
     async banqueNetsSortis(entiteId) {
       const { data, error } = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });
       if (error) {
-        if (!fonctionAbsente(error)) console.warn("banque_nets_sortis", error.message);
-        return [];
+        if (fonctionInexistante(error)) return [];
+        throw Object.assign(new Error(error.message), { code: error.code || "" });
       }
       return data || [];
     },

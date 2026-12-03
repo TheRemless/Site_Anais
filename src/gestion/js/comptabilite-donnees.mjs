@@ -1,8 +1,9 @@
 // Les lectures de l'écran Comptabilité : tout part ensemble, une requête par compte ou par entreprise, jamais par ligne. Une lecture qui échoue
 // ne fait pas tomber les autres : son étape se dit illisible, elle ne se dit jamais faite.
-import { etat, organisationActiveId } from "./etat.mjs";
+import { etat, organisationActiveId, estSuperAdmin } from "./etat.mjs";
 import { contexteEntreprise } from "./contexte-entreprise.mjs";
 import { relevesDuMois } from "./releves-calc.mjs";
+import { etapesEntreprise, passagesDe, regleeSelon, lireQuestions } from "./comptabilite-lectures.mjs";
 import * as C from "./comptabilite-calc.mjs";
 
 // Les comptes bancaires de l'organisation que la personne voit, du plus ancien au plus récent. null : module pas encore installé.
@@ -10,6 +11,15 @@ export async function comptesDeLOrganisation() {
   const comptes = await etat.store.banqueComptes();
   const org = organisationActiveId();
   return comptes && comptes.filter((c) => c.actif && (!org || !c.organisation_id || c.organisation_id === org));
+}
+
+// Les devises où un compte de l'organisation échappe à la personne : introuvable « à ses yeux » ne veut pas dire introuvable. Un compte peut être rangé sous une
+// entreprise dont elle n'est pas membre, et la base ne lui en dit même pas l'existence. L'administration de l'organisation voit tout ; pour les autres, seule
+// la base peut répondre (banqueDevisesCachees, quand elle existe). null : on ne sait pas, donc rien n'est vérifiable.
+async function devisesCachees(org) {
+  if (estSuperAdmin()) return new Set();
+  const lues = typeof etat.store.banqueDevisesCachees === "function" ? await etat.store.banqueDevisesCachees(org) : null;
+  return lues && new Set(lues.map((x) => String(x).toUpperCase()));
 }
 
 const essayer = async (f) => {
@@ -22,12 +32,16 @@ const essayer = async (f) => {
 
 // `banque` : la personne voit la Banque dans une entreprise au moins. Le filtre de l'écran ne compte pas : un compte rangé sous l'Agence reçoit les commissions
 // d'Excursions.
-export async function chargerMois({ acces, mois, ajd, banque = acces.some((a) => a.onglets.includes("banque")) }) {
+// `tous` : toutes les entreprises de la personne, quel que soit le filtre. Les questions les lisent toutes : un virement qui est à une autre ne se propose pas ici.
+export async function chargerMois({ acces, mois, ajd, tous = acces, banque = tous.some((a) => a.onglets.includes("banque")) }) {
   const s = etat.store;
   const avec = (onglet) => acces.filter((a) => a.onglets.includes(onglet));
   const parEntreprise = (liste, f) => Promise.all(liste.map(async (a) => [a.id, await essayer(() => f(a.id))])).then((l) => new Map(l));
-  const [comptes, preparer, factures, releves, salaires, sortis] = await Promise.all([
+  const [comptes, parts, droits, preparer, factures, releves, salaires, sortis] = await Promise.all([
     banque ? essayer(async () => Promise.all(((await comptesDeLOrganisation()) || []).map(async (compte) => ({ compte, ...(await essayer(() => s.banqueMois(compte.id, mois, []))) })))) : { valeur: [] },
+    // Ce que la banque prouve pour chaque fiche, tous relevés confondus : un virement passe d'un mois à l'autre.
+    banque ? essayer(() => s.banquePartsFiches(organisationActiveId())) : { valeur: [] },
+    banque ? essayer(() => devisesCachees(organisationActiveId())) : { valeur: new Set() },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireAPreparer()) : { valeur: [] },
     avec("fiduciaire").length ? essayer(() => s.fiduciaireListe()) : { valeur: [] },
     parEntreprise(avec("releves"), async (id) => {
@@ -40,52 +54,26 @@ export async function chargerMois({ acces, mois, ajd, banque = acces.some((a) =>
     }),
     parEntreprise(avec("du"), (id) => (typeof s.banqueNetsSortis === "function" ? s.banqueNetsSortis(id) : [])),
   ]);
-  return { mois, ajd, acces, banque, comptes, preparer, factures, releves, salaires, sortis };
+  return { mois, ajd, acces, tous, banque, comptes, parts: parts.erreur ? parts : { ...parts, erreur: droits.erreur || null }, cachees: droits.valeur, preparer, factures, releves, salaires, sortis };
 }
 
 // `[]` à banqueMois : les parts des autres relevés ne servent qu'à valider une proposition, le mois ne les lit pas.
 // La clôture calculée : les comptes bancaires, puis chaque entreprise avec ses étapes.
-export function cloture(d) {
+// `questions` : une facture dont le dossier a été supprimé est une question (ou a déjà sa réponse « rien à faire ») : elle n'est plus aussi une étape.
+export function cloture(d, questions = null) {
+  const reglee = regleeSelon(questions);
   const { mois, ajd } = d;
-  const entreprises = d.acces.map((a) => C.etapesEntreprise({ a, cx: contexteEntreprise(a.id), d, mois, ajd }));
+  const bilan = { plusTard: 0, nonVerifiable: null };
+  const entreprises = d.acces.map((a) => etapesEntreprise({ a, cx: contexteEntreprise(a.id), d, mois, ajd, questions, reglee, contexte: contexteEntreprise, bilan }));
   // Une lecture des comptes qui échoue se dit sur les entreprises qui ont la Banque.
-  if (d.comptes.erreur) for (const e of entreprises) if (e.onglets.includes("banque")) e.etapes.unshift(C.etapeIllisible("import", d.comptes.erreur)), e.reste++;
-  return { mois, ajd, fini: ajd > C.finDe(mois), entreprises, reste: entreprises.reduce((s, e) => s + e.reste, 0) };
+  const illisible = (cle, erreur) => ({ cle, etat: "illisible", n: 0, montants: [], erreur });
+  if (d.comptes.erreur) for (const e of entreprises) if (e.onglets.includes("banque")) e.etapes.unshift(illisible("import", d.comptes.erreur)), e.reste++;
+  // `plusTard` : des montants de la fin du mois que seul le relevé suivant peut prouver ; `nonVerifiable` : la banque ne peut pas être comparée, et pourquoi.
+  return { mois, ajd, fini: ajd > C.finDe(mois), plusTard: bilan.plusTard, nonVerifiable: bilan.nonVerifiable, entreprises, reste: entreprises.reduce((s, e) => s + e.reste, 0) };
 }
 
 // « Du service à la banque », devise par devise, pour les entreprises choisies où la personne voit les nets. Les parts de la banque sont celles de
 // tous les comptes de la devise : un compte ouvert sous une entreprise reçoit les commissions d'une autre.
-export function recoupements(d, ids) {
-  const parDevise = new Map();
-  for (const a of d.acces.filter((x) => ids.includes(x.id))) {
-    const cx = contexteEntreprise(a.id);
-    if (!cx.voitNets() || !cx.modeExcursions()) continue;
-    const ecartees = cx.dossiersAnnules();
-    const services = cx.db.reservations.map((r) => ({ reservation: r, net: cx.netDe(r), annule: r.statut === "annule" || ecartees.has(r.dossier_id) }));
-    const g = parDevise.get(cx.devise()) || { devise: cx.devise(), ids: [], services: [] };
-    g.ids.push(a.id);
-    g.services.push(...services);
-    parDevise.set(g.devise, g);
-  }
-  return [...parDevise.values()].map((g) => {
-    const tous = (d.comptes.valeur || []).filter((c) => String(c.compte.devise || "").toUpperCase() === String(g.devise).toUpperCase());
-    const comptes = tous.filter((c) => c.valeur && c.valeur.imp);
-    // Ce qui empêche de conclure, compte par compte : pas lu, pas importé, importé avant la fin du mois.
-    const manquants = tous.map((c) => ({ compte: c.compte, pourquoi: c.erreur || !c.valeur ? "illisible" : !c.valeur.imp ? "absent" : C.importPartiel(c.valeur.imp) ? "partiel" : null })).filter((x) => x.pourquoi);
-    const fiches = new Set(g.services.map((s) => s.net && s.net.id));
-    // Une part de ces entreprises dont la fiche n'existe plus, ou que la personne ne voit pas, compte aussi : l'argent est passé par la banque.
-    const parts = comptes.length ? comptes.flatMap((c) => c.valeur.rapprochements.filter((r) => r.statut === "valide" && (fiches.has(r.cible_id) || (r.cible_id && g.ids.includes(r.cible_entite_id))))) : null;
-    const restants = comptes.flatMap((c) => c.valeur.mouvements.filter((m) => m.statut === "propose" || m.statut === "a_expliquer"));
-    return {
-      devise: g.devise,
-      ids: g.ids,
-      comptes: comptes.map((c) => c.compte),
-      // « sans » : pas de Banque pour cette personne, il n'y a rien à comparer ni à réclamer.
-      banque: !d.banque ? "sans" : d.comptes.erreur ? "illisible" : comptes.length ? "lue" : manquants.some((x) => x.pourquoi === "illisible") ? "illisible" : tous.length ? "absente" : "sans_compte",
-      manquants,
-      aExpliquer: { entrees: restants.filter((m) => m.montant > 0).length, sorties: restants.filter((m) => m.montant < 0).length },
-      commission: C.duServiceALaBanque({ sens: "commission", mois: d.mois, services: g.services, parts }),
-      net: C.duServiceALaBanque({ sens: "net", mois: d.mois, services: g.services, parts }),
-    };
-  }).filter((g) => g.commission.prevu || g.commission.total || g.commission.banque || g.net.prevu || g.net.total || g.net.banque);
-}
+export const recoupements = (d, ids) => passagesDe(d, ids, contexteEntreprise).filter((g) => g.commission.prevu || g.commission.total || g.commission.banque || g.net.prevu || g.net.total || g.net.banque);
+// Les questions du mois (controles-compta-calc.mjs) : de la fiche vers le mouvement (comptabilite-lectures.mjs, lireQuestions).
+export const chargerQuestions = (d) => lireQuestions(d, etat.store, contexteEntreprise);
