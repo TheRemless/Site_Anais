@@ -47,7 +47,7 @@ test("durées saisies : seules celles qui changent partent, un champ vidé rend 
 });
 
 test("une fiche réduite est reconnue dans les deux langues, un vrai nom ne l'est pas", async () => {
-  const { dejaEffacee } = await js("effacement-calc.mjs");
+  const { dejaEffacee } = await js("views/effacer-fiche.mjs");
   const id = "0a1b2c3d-0000-4000-8000-000000000001";
   assert.ok(dejaEffacee({ id, nom: "Personne effacée 0a1b2c3d" }) && dejaEffacee({ id, nom: "Erased person 0a1b2c3d", telephone: null }));
   assert.ok(!dejaEffacee({ id, nom: "Personne effacée 0a1b2c3d", telephone: "+447700900123" }) && !dejaEffacee({ id, nom: "Martin" }) && !dejaEffacee(null));

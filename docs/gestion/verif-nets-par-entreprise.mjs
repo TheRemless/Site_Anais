@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-nets-par-entreprise.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations, autour, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+import { migrations, autour, HARNAIS_SUPABASE, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const MIG = "migration-241-nets-par-entreprise.sql";
 const RETOUR = "retour-241-nets-par-entreprise.sql";
@@ -137,6 +137,7 @@ ok((await q("select has_function_privilege('authenticated', 'analyse_faits(uuid,
 console.log("== Rejeu et retour ==");
 await db.exec(lire(MIG));
 compare(a, await releve(), "rejouée");
+horsEtatFinal("retour arrière et rejeu de la migration 241", 1);
 await db.exec(lire(RETOUR));
 compare(a, await releve(), "retour");
 await db.exec(lire(MIG));

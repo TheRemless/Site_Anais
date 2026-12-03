@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
 // horsEtatFinal : la garde d'ordre qui arrive avec le lot en préparation (une vérification sur une base où une migration est défaite se déclare).
-const { retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
+const { autour, retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
 // Chaque base en mémoire pèse plus de cent mégaoctets : celles d'un bloc se ferment avant le suivant, sinon la machine de la CI meurt sans dire pourquoi (03.12.2026).
 // V8 ne compte pas cette mémoire : sans ramassage demandé, elle s'accumule même après close().
 v8.setFlagsFromString("--expose_gc");
@@ -934,7 +934,7 @@ await bloc(async () => {
   horsEtatFinal("retour de la 248, comparé au schéma d'avant elle, puis rejeu", 4);
   const ecarts = [...new Set([...Object.keys(avant248), ...Object.keys(retour)])].filter((k) => avant248[k] !== retour[k] && !/^données /.test(k));
   ok(!ecarts.length, `le retour rend le schéma d'avant, registre et file vides compris${ecarts.length ? ` ; écarts : ${ecarts.slice(0, 8).join(", ")}` : ""}`);
-  for (const f of migrations(W).slice(migrations(W).indexOf(R248))) await db.exec(fs.readFileSync(W + f, "utf8"));
+  for (const f of [R248, ...autour(migrations(W), R248).apres]) await db.exec(fs.readFileSync(W + f, "utf8"));
   // Avec un effacement au registre et un fichier en file, le retour les garde : une sauvegarde restaurée plus tard ferait sinon revenir la personne.
   const plein = await copier(origine);
   await effacerVraiment(plein, { clients: [C(0)] });

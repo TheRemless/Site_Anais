@@ -31,6 +31,7 @@ export const PARENTS = {
   "public.agent_cartes": ["conversation_id", "public.agent_conversations", "id"],
   "public.agent_fichiers": ["conversation_id", "public.agent_conversations", "id"],
   "public.agent_messages": ["conversation_id", "public.agent_conversations", "id"],
+  "public.langues_avant_237": ["user_id", "public.profils", "user_id"], // migration 237 (langue d'avant, pour le retour)
   "public.notifications_envois": ["notification_id", "public.notifications", "id"], // migration 177
   "public.notifications_presence": ["user_id", "public.profils", "user_id"], // migration 177
   "public.partenaires_acces": ["user_id", "public.profils", "user_id"],

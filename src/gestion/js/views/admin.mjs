@@ -4,7 +4,7 @@ import { libelleAdmin, LIBELLE_ADMIN_NEUTRE } from "../noms-calc.mjs";
 import { etat, nomRole, descriptionRole, estSuperAdmin, creerEntite, modifierEntite, organisation, modifierOrganisation, definirAcces, modifierProfil, naviguer, inserer, modifier, supprimer, invitation, installerClient, reglerContexteClient, partagerClients, changerEntite } from "../etat.mjs";
 import { DEPENDANCES, completerReglages, PERMISSIONS } from "../defauts.mjs";
 import { droitsProposes, droitsDuRole, droitsRetires } from "../droits.mjs";
-import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien, HEURES_LIEN } from "../compte-calc.mjs";
+import { accesChoisis, messageInvitation as messageInvitationDe, messageLien, objetLien, HEURES_LIEN, languesDuCompte, patchLangue } from "../compte-calc.mjs";
 import { h, champ, modal, toast, confirmer, icone, saisie, erreurChamp, focusPremiereErreur } from "../ui.mjs";
 import { vide, plierSections, listeClientsPlateforme } from "./commun.mjs";
 import { tr, N_, LANGUES, pluriel } from "../i18n.mjs";
@@ -609,9 +609,10 @@ function lienModal({ titre, intro, lien, email, nom, langue, type, erreur, pourC
   );
 }
 
-// Choix de la langue de l'outil d'une personne : français, anglais, ou celle de son navigateur (vide).
+// Choix de la langue de l'outil d'une personne : français, anglais, thaï (lot L16), ou celle de son navigateur (vide). Les sélecteurs
+// d'organisation gardent LANGUES (français, anglais).
 const selectLangue = (id, valeur) => {
-  const sel = h("select", { id }, h("option", { value: "" }, tr("Celle de son navigateur")), LANGUES.map((l) => h("option", { value: l.code }, l.nom)));
+  const sel = h("select", { id }, h("option", { value: "" }, tr("Celle de son navigateur")), languesDuCompte(valeur).map((l) => h("option", { value: l.code, lang: l.code }, l.nom)));
   sel.value = valeur || "";
   return sel;
 };
@@ -756,7 +757,7 @@ function inviterModal(apres, attente = []) {
       },
       champ(tr("Adresse e-mail"), email, tr("Elle sert d'identifiant pour se connecter.")),
       champ(tr("Nom affiché"), nom, tr("Facultatif. Sinon, l'adresse est affichée.")),
-      champ(tr("Langue de l'outil"), langue, tr("Français ou anglais. La personne peut la changer ensuite.")),
+      champ(tr("Langue de l'outil"), langue, tr("Les écrans qui n'ont pas de textes dans cette langue s'affichent en anglais. La personne peut la changer ensuite dans « Mon compte ».")),
       actives.length ? acces : h("p", { class: "aide" }, tr("L'agence n'a encore aucune entreprise active : la personne n'aura accès à rien.")),
       h("p", { class: "aide" }, tr("L'outil n'envoie pas d'e-mail : il vous donne un message avec un lien, à envoyer vous-même. Le lien ne sert qu'une fois et reste valable {n} heures.", { n: HEURES_LIEN })),
       bandeau,
@@ -787,7 +788,7 @@ function accesModal(profil, apres) {
         onsubmit: async (ev) => {
           ev.preventDefault();
           try {
-            await modifierProfil(profil.user_id, { nom: nom.value.trim() || null, actif: moi ? true : actif.checked, super_admin: moi ? true : superAdmin.checked, ...((langue.value || null) !== (profil.langue || null) ? { langue: langue.value || null } : {}) });
+            await modifierProfil(profil.user_id, { nom: nom.value.trim() || null, actif: moi ? true : actif.checked, super_admin: moi ? true : superAdmin.checked, ...patchLangue(langue.value, profil.langue) });
             for (const [e, sel] of selects) {
               const avant = etat.brut.membres.find((x) => x.user_id === profil.user_id && x.entite_id === e.id);
               if ((avant ? avant.role_id : "") !== sel.value) await definirAcces(profil.user_id, e.id, sel.value || null);
@@ -802,7 +803,7 @@ function accesModal(profil, apres) {
         },
       },
       champ(tr("Nom affiché"), nom),
-      champ(tr("Langue de l'outil"), langue, tr("Français ou anglais. La personne peut la changer ensuite dans « Mon compte ».")),
+      champ(tr("Langue de l'outil"), langue, tr("Les écrans qui n'ont pas de textes dans cette langue s'affichent en anglais. La personne peut la changer ensuite dans « Mon compte ».")),
       h("label", { class: "case", for: "ua-actif" }, actif, tr("Compte actif (décochez pour couper tout accès sans supprimer le compte)")),
       h("label", { class: "case", for: "ua-super" }, superAdmin, tr("{role} : voit toutes les entreprises et gère les accès", { role: tr(libelleAdmin(organisation())) })),
       moi ? h("p", { class: "aide" }, tr("Vous ne pouvez pas modifier votre propre statut.")) : null,

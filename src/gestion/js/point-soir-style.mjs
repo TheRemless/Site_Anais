@@ -1,0 +1,98 @@
+// Feuille de style du Point du soir (V12), posée une seule fois avec l'écran : un fichier à part, sans toucher à css/app.css ni ajouter de feuille
+// au site (la page l'autorise : style-src 'unsafe-inline'). Tout passe par les jetons de app.css.
+export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à part : chargée par views/point-soir.mjs. Tout passe par les jetons de app.css (couleurs, rayons,
+   tailles de texte, cible de 44 px), donc le thème sombre, s'il existe, suit. Pas de nouvelle couleur : le teal de la marque pour « prêt »,
+   le fond d'alerte existant pour ce qui demande un geste. */
+.soir { --soir-espace: 12px; }
+.soir-intro { margin: 0 0 var(--soir-espace); color: var(--texte-2); font-size: var(--texte-m); }
+.soir-clients, .soir-services, .soir-liste-simple, .soir-relecture-liste { list-style: none; margin: 0; padding: 0; }
+.soir-clients { display: grid; gap: var(--soir-espace); }
+
+/* Une carte par client : le nom en tête, ses services dessous, chaque service avec ses deux envois. */
+.soir-client { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); padding: 14px 14px 6px; box-shadow: var(--ombre); }
+.soir-client-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.soir-nom { font-size: var(--texte-l); font-weight: 700; color: var(--texte); text-decoration: none; min-height: var(--cible); display: inline-flex; align-items: center; }
+.soir-nom:hover { text-decoration: underline; }
+.soir-numero { font-size: var(--texte-s); color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.soir-service { padding: 10px 0 14px; border-top: 1px solid var(--bord); }
+.soir-service:first-child { border-top: 0; }
+.soir-service-titre { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.soir-heure-texte { font-variant-numeric: tabular-nums; font-size: var(--texte-l); min-width: 3.4em; }
+.soir-service-sous { margin: 2px 0 8px; color: var(--texte-2); font-size: var(--texte-s); overflow-wrap: anywhere; }
+
+/* Les deux envois d'un service : deux grandes cases à cocher côte à côte sur téléphone, 44 px au moins. */
+.soir-envois { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.soir-envoi { display: flex; flex-direction: column; gap: 2px; }
+.soir-puce { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; text-align: left; font-weight: 400; background: var(--surface-2); color: var(--texte); border: 1px solid var(--bord-fort); border-radius: var(--rayon); }
+.soir-puce.cochee { background: var(--teal-100); border-color: var(--teal); }
+.soir-puce.partie { background: transparent; border-style: dashed; color: var(--texte-2); }
+.soir-puce:disabled { opacity: 1; cursor: default; }
+.soir-puce:disabled:not(.partie) { opacity: 0.6; }
+.soir-case { flex: 0 0 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--bord-fort); border-radius: 6px; background: var(--surface); color: #fff; }
+.soir-puce.cochee .soir-case { background: var(--teal-700); border-color: var(--teal-700); }
+.soir-puce-texte { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.soir-puce-texte strong { font-size: var(--texte-m); }
+.soir-puce-texte span { font-size: var(--texte-s); color: var(--texte-2); overflow-wrap: anywhere; }
+.soir-renvoyer { min-height: var(--cible); align-self: flex-start; padding: 0 4px; }
+
+/* Une alerte dans la ligne : ce qui bloque, et le geste qui le règle juste dessous. */
+.soir-alerte { margin: 8px 0 4px; padding: 10px 12px; background: #fff4d6; border: 1px solid #e8d49a; border-radius: var(--rayon); color: #5a4300; font-size: var(--texte-s); }
+.soir-alerte p { margin: 0 0 8px; }
+.soir-alerte p:last-child { margin-bottom: 0; }
+.soir-alerte-gestes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.soir-saisie { display: inline-flex; gap: 8px; align-items: center; }
+.soir-heure { min-height: var(--cible); font: inherit; padding: 0 8px; }
+.soir .petit { min-height: var(--cible); white-space: nowrap; }
+.soir-saisie { flex-wrap: wrap; }
+
+/* La barre d'envoi reste sous le pouce, au-dessus de la barre d'onglets du téléphone. */
+.soir-barre { position: sticky; bottom: calc(var(--barre-basse, 0px) + env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-carte); box-shadow: var(--ombre-forte); }
+.soir-barre-texte { margin: 0; font-weight: 600; flex: 1 1 140px; }
+.soir-relire { flex: 1 1 200px; min-height: 52px; font-size: var(--texte-m); }
+
+/* Fin de journée : quatre chiffres, chacun ouvre sa liste. */
+.soir-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.soir-chiffre { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: 10px 12px; text-align: left; background: var(--surface); color: var(--texte); border: 1px solid var(--bord-fort); border-radius: var(--rayon); }
+.soir-chiffre strong { font-size: var(--texte-l); font-variant-numeric: tabular-nums; }
+.soir-chiffre span { font-size: var(--texte-s); font-weight: 400; color: var(--texte-2); }
+.soir-detail { margin-top: 10px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--rayon); }
+.soir-detail h4 { margin: 0 0 6px; }
+.soir-liste-simple li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--bord); font-size: var(--texte-s); }
+.soir-liste-simple li:first-child { border-top: 0; }
+.soir-liste-simple li strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.soir-acompleter .soir-liste-simple li { display: block; }
+
+/* Écran de relecture et d'envoi. */
+.soir-relecture-resume { margin: 0 0 10px; font-weight: 600; }
+.soir-relecture-ligne { padding: 10px 0; border-top: 1px solid var(--bord); }
+.soir-relecture-ligne:first-child { border-top: 0; }
+.soir-relecture-tete { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.soir-relecture-sous { margin: 2px 0; font-size: var(--texte-s); color: var(--texte-2); overflow-wrap: anywhere; }
+.soir-texte summary { min-height: var(--cible); display: flex; align-items: center; cursor: pointer; font-size: var(--texte-s); color: var(--teal-700); font-weight: 600; }
+.soir-texte-corps { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid var(--teal); background: var(--surface-2); border-radius: var(--rayon); font-size: var(--texte-s); white-space: pre-line; overflow-wrap: anywhere; }
+.soir-edition { width: 100%; margin-top: 6px; font: inherit; font-size: var(--texte-s); }
+.soir-motif { margin: 4px 0 0; }
+.tag-ok { display: inline-flex; align-items: center; gap: 4px; background: var(--teal-100); color: var(--teal-700); }
+.soir-envoyer, .soir-gros { min-height: 52px; font-size: var(--texte-m); }
+.soir-pas h3 { margin: 4px 0; font-size: var(--texte-xl); }
+.soir-pas-compteur { margin: 0; font-weight: 600; color: var(--texte-2); }
+.soir-pas-envoi { display: grid; gap: 8px; margin: 12px 0; }
+.soir-pas .soir-gros { display: flex; justify-content: center; align-items: center; gap: 8px; text-decoration: none; }
+.soir-fin { font-size: var(--texte-l); font-weight: 600; }
+
+@media (min-width: 720px) {
+  .soir-clients { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-items: start; }
+  .soir-barre { bottom: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .soir * { transition: none !important; animation: none !important; } }
+
+.soir-vignette { margin: 6px 0; }
+.soir-vignette-img { display: block; width: min(100%, 420px); height: auto; border: 1px solid var(--bord); border-radius: var(--rayon); background: #fff; }
+.soir-guider { margin-left: 8px; }
+.soir-question { margin: 8px 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--bord-fort); border-radius: var(--rayon); }
+.soir-question p { margin: 0 0 8px; }
+.soir-plus-tard { margin-top: 16px; }
+.soir-plus-tard summary { min-height: var(--cible); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.soir-vignette-bouton { display: block; padding: 0; min-height: var(--cible); background: transparent; border: 0; cursor: zoom-in; }
+.soir-image-grande { display: block; width: 100%; height: auto; }
+`;

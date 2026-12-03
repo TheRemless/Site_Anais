@@ -3,6 +3,7 @@
 //   cp <repo>/docs/gestion/verif-organisations.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-organisations.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -26,15 +27,14 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
 // Toutes les migrations depuis la 17 (les précédentes sont dans schema.sql) : les plus récentes se vérifient aussi entre organisations.
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 // Une base qui a déjà servi : des numéros de fiduciaire et un suivi de rappels existent avant la migration 42.
-const avant41 = migrations.filter((f) => parseInt(f.split("-")[1]) < 41);
+const { avant: avant41, apres: apres41 } = autour(migrations, "migration-41-demande-whatsapp.sql");
 for (const f of avant41) await db.exec(fs.readFileSync(W + f, "utf8"));
 await db.exec("insert into fiduciaire_compteurs (prefixe, annee, type, dernier) values ('COM', 2026, 'facture', 7); insert into rappels_suivi (type) values ('veille');");
-for (const f of migrations.filter((f) => !avant41.includes(f))) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of avecRejeu(["migration-41-demande-whatsapp.sql", ...apres41], "migration-42-organisations.sql")) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok(migrations.includes("migration-42-organisations.sql"), "la migration 42 est appliquée (les suivantes après elle)");
-await db.exec(fs.readFileSync(W + "migration-42-organisations.sql", "utf8"));
-ok(true, "la migration 42 se rejoue sans erreur");
+ok(true, "la migration 42 se rejoue sans erreur, à sa place");
 // Droits des tables comme sur Supabase, puis les « revoke » et « grant » de la migration 42 rejoués.
 await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
 for (const l of fs.readFileSync(W + "migration-42-organisations.sql", "utf8").split("\n").filter((x) => /^(revoke|grant) .* on organisations /.test(x))) await db.exec(l);

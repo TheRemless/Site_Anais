@@ -32,10 +32,19 @@ export function dependances(racine, fonction) {
   return [...vus].map((f) => path.relative(racine, f).split(path.sep).join("/")).sort();
 }
 
-// Les fonctions : chaque dossier de supabase/functions qui a un index.ts.
+// Les fonctions : chaque dossier de supabase/functions qui a un index.ts. Un nom part dans des commandes et dans un commentaire de PR : tout autre
+// caractère que a-z, 0-9 et le tiret est refusé (R433-01), comme chez Supabase.
+export const NOM_FONCTION = /^[a-z0-9][a-z0-9-]*$/;
 export function fonctions(racine) {
   const dossier = path.join(racine, "supabase", "functions");
-  return fs.readdirSync(dossier, { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(dossier, d.name, "index.ts"))).map((d) => d.name).sort();
+  const dossiers = fs.readdirSync(dossier, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith("_")).map((d) => d.name);
+  // Angles morts refusés (R433-14) : une fonction sans index.ts ne serait ni vérifiée ni listée. Seuls les dossiers « _… » sont du code partagé.
+  const sansEntree = dossiers.filter((n) => !fs.existsSync(path.join(dossier, n, "index.ts")));
+  if (sansEntree.length) throw new Error(`dossier de fonction sans index.ts : ${sansEntree.map((n) => JSON.stringify(n)).join(", ")}. Du code partagé va dans un dossier « _… »`);
+  const noms = dossiers.sort();
+  const refuses = noms.filter((n) => !NOM_FONCTION.test(n));
+  if (refuses.length) throw new Error(`nom de fonction refusé (a-z, 0-9 et tiret seulement) : ${refuses.map((n) => JSON.stringify(n)).join(", ")}`);
+  return noms;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

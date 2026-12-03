@@ -1,7 +1,7 @@
 // Réglages de l'entreprise active : tout ce qui apparaît sur les documents et le fonctionnement des dossiers.
 import { modulesReglables, moduleAllume, moduleDe, choixModule } from "../modules.mjs";
 import { rappelAvantActif, modeRappel } from "../rappel-h1-calc.mjs";
-import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe, thaiPresent } from "../etat.mjs";
+import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe, thaiPresent, poserGarde } from "../etat.mjs";
 import { voucherExemple } from "./voucher.mjs";
 import { sectionVouchers } from "./reglages-vouchers.mjs";
 import { blocReglagesWhatsApp } from "./whatsapp-reglages.mjs";
@@ -292,8 +292,7 @@ export function vueReglages() {
   };
   // Quitter avec des modifications non enregistrées (menu, recherche, autre entreprise, retour) demande d'abord : app.mjs lit cette garde (audit n° 38).
   const garde = () => modifie;
-  etat.garde = garde;
-  window.addEventListener("beforeunload", (e) => etat.garde === garde && modifie && e.preventDefault());
+  poserGarde(garde);
 
   // Champs liés à un chemin des réglages
   let compteur = 0;

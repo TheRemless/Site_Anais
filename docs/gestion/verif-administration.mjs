@@ -6,6 +6,7 @@
 //   cp <repo>/docs/gestion/verif-administration.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-administration.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,13 +30,11 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[789]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(lire(f));
-ok(migrations.includes("migration-230-administration.sql"), "la migration 230 est appliquée après les autres");
-// Droits des tables comme sur Supabase, puis les « grant » et « revoke » des migrations rejoués par-dessus.
-await db.exec("grant all on all tables in schema public to authenticated; grant usage, select on all sequences in schema public to authenticated; revoke insert, update, delete on journal from authenticated;");
-for (const l of lire("migration-42-organisations.sql").split("\n").filter((x) => /^(revoke|grant) .* on organisations /.test(x))) await db.exec(l);
-await db.exec(lire("migration-230-administration.sql"));
+const migrations = migrationsDuDepot();
+// La 230 deux fois, à sa place : rejouée après la 242, elle remettrait garder_une_administration() d'avant elle. Les droits des tables viennent
+// des droits par défaut du harnais, comme sur Supabase : un « grant all » posé après coup rouvrirait les colonnes de profils fermées par la 242.
+for (const f of avecRejeu(migrations, "migration-230-administration.sql")) await db.exec(lire(f));
+ok(migrations.includes("migration-230-administration.sql"), "la migration 230 est appliquée avec les autres, dans l'ordre des numéros");
 ok(true, "la migration 230 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -279,6 +278,7 @@ console.log("== Index du journal (R398-06) ==");
 }
 
 console.log("== Retour en arrière ==");
+horsEtatFinal("retour arrière et rejeu de la migration 230", 4);
 {
   await db.exec(lire("retour-230-administration.sql"));
   const n = await un("select count(*)::int n from pg_proc where proname in ('creer_entreprise', 'garder_une_administration', 'invitations_en_attente')");

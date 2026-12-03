@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-contexte-organisation.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -29,7 +30,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG), "la migration 157 est dans la liste");
 for (const f of migrations) await db.exec(lire(f));
 
@@ -129,18 +130,31 @@ ok(!(await essaie(editeur, "select creer_organisation('Agence Bali', 'personne-b
 await db.exec(`alter table organisations disable trigger user; update organisations set fuseau = 'Asia/Bali' where id = '${B}'; alter table organisations enable trigger user;`);
 ok((await essaie(adminB, "update organisations set nom = 'Agence Test' where id = $1", [B])).ok, "un fuseau inconnu déjà en base ne bloque pas les autres réglages");
 ok((await essaie(adminB, "update organisations set nom = 'Agence Test', fuseau = 'Asia/Bali' where id = $1", [B])).ok, "ni le formulaire qui renvoie le même fuseau");
-await db.exec(lire(MIG));
-const apres = await un("select fuseau from organisations where id = $1", [B]);
-ok(apres.fuseau === "UTC" && (await un("select fuseau from organisations where id = $1", [ZWALD])).fuseau === "Asia/Bangkok", "rejouée, la migration passe le fuseau inconnu à UTC et laisse Zwald");
+// La reprise de la 157, sur une base à part et à sa place : rejouée ici, la 157 remettrait ses formats d'avant la 161.
+{
+  const reprise = new PGlite();
+  await reprise.exec(harnais);
+  await reprise.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+  const { avant, apres } = autour(migrations, MIG);
+  for (const f of avant) await reprise.exec(lire(f));
+  const bali = (await reprise.query("insert into organisations (nom, fuseau) values ('Agence Bali', 'Asia/Bali') returning id")).rows[0].id;
+  const de = async (id) => (await reprise.query("select fuseau, locale from organisations where id = $1", [id])).rows[0];
+  await reprise.exec(lire(MIG));
+  ok((await de(bali)).fuseau === "UTC" && (await de(ZWALD)).fuseau === "Asia/Bangkok", "la migration passe le fuseau inconnu à UTC et laisse Zwald");
+  await reprise.query("update organisations set locale = 'de-CH' where id = $1", [ZWALD]);
+  await reprise.exec(lire(MIG));
+  ok((await de(ZWALD)).locale === "de-CH", "la migration se rejoue, à sa place, sans écraser un réglage fait depuis");
+  for (const f of apres) await reprise.exec(lire(f));
+  ok((await de(bali)).fuseau === "UTC" && (await de(ZWALD)).locale === "de-CH", `puis les suivantes, jusqu'à ${migrations.at(-1)} : reprise et réglage intacts`);
+  await reprise.close();
+}
 await db.exec(`update organisations set fuseau = 'Europe/Lisbon' where id = '${B}'`);
 const fn = await un("select provolatile v, prosecdef d from pg_proc where proname = 'jour_organisation'");
 ok(fn.v === "s" && fn.d === true, "stable et security definer");
 
 console.log("== Rejeu, retour, rejeu ==");
-await db.exec(`update organisations set locale = 'de-CH' where id = '${ZWALD}'`);
-await db.exec(lire(MIG));
-ok((await un("select locale from organisations where id = $1", [ZWALD])).locale === "de-CH", "la migration se rejoue sans écraser un réglage fait depuis");
 // Ordre des retours : retour-174 (L13), puis retour-160, puis retour-157. La 174 pose une garde qui fait refuser retour-157 tant qu'elle est en place.
+horsEtatFinal("retours 174, 160 et 157 dans leur ordre, puis gardes, rejeu et retour de la 161 sur la base d'avant elle", 26);
 if (fs.existsSync(W + "retour-174-jour-organisation.sql")) {
   let refuse = "";
   try { await db.exec(lire(RETOUR)); } catch (e) { refuse = e.message; await db.exec("rollback"); }

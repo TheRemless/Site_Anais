@@ -98,6 +98,12 @@ export function listeConversations(conversations = [], { enAttente = new Map(), 
     .sort((a, b) => String(b.maj_le).localeCompare(String(a.maj_le)));
 }
 
+// Créer un formateur de date coûte plus que l'utiliser mille fois : un par langue, gardé (la liste WhatsApp en demandait un par ligne).
+const JOUR_MOIS = new Map();
+const jourMois = (locale) => {
+  if (!JOUR_MOIS.has(locale)) JOUR_MOIS.set(locale, new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "Asia/Bangkok" }));
+  return JOUR_MOIS.get(locale);
+};
 // « 14:05 » aujourd'hui, « hier », sinon la date courte. `maintenant` : pour les tests.
 export function quand(iso, { maintenant = new Date(), langue = "fr" } = {}) {
   const d = new Date(iso);
@@ -105,7 +111,7 @@ export function quand(iso, { maintenant = new Date(), langue = "fr" } = {}) {
   const jour = (x) => new Date(x.getTime() + 7 * 3600000).toISOString().slice(0, 10);
   if (jour(d) === jour(maintenant)) return new Date(d.getTime() + 7 * 3600000).toISOString().slice(11, 16);
   if (jour(new Date(maintenant.getTime() - 86400000)) === jour(d)) return langue === "en" ? "yesterday" : "hier";
-  return d.toLocaleDateString(langue === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short", timeZone: "Asia/Bangkok" });
+  return jourMois(langue === "en" ? "en-GB" : "fr-FR").format(d);
 }
 
 // ---- Cartes ---------------------------------------------------------------------------------------------------------------------

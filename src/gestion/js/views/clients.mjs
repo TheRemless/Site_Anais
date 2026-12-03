@@ -1,12 +1,12 @@
 import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive } from "../etat.mjs";
-import { zoneEffacer } from "./donnees-conservation.mjs";
+import { zoneEffacer } from "./effacer-fiche.mjs";
 import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { pastille, vide, listeAdaptative, barreFiltres, introuvable } from "./commun.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { correspond } from "../mobile-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { clientsProches } from "../demande-calc.mjs";
+import { clientsProches } from "../demande-base.mjs";
 import { verifierTelephoneClient, numerosClient, chambreDeLAdresse, adresseAvecChambre, peutFusionnerClients, messageTelephone } from "../client-calc.mjs";
 import { servicesSuivantAdresse, fusionClients } from "../dossier-gestes-calc.mjs";
 import { aujourdhui } from "../calc.mjs";

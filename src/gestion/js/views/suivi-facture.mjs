@@ -7,7 +7,7 @@ import { uid, CONTENU_DEFAUT } from "../defauts.mjs";
 import { h, modal, confirmer, toast } from "../ui.mjs";
 import { formatMontant, formatDate, totaux, montantSurPlace } from "../calc.mjs";
 import { langueClient, contenuAvecSurPlace, contenuAvecReservation, contenuAvecService, contenuSansReservation, attenduDepuisFacture, ecartReservation, personnesTexte, datesDepuisReservations, descriptionService } from "../operations-calc.mjs";
-import { prestationEnfant, prixEnfantDe } from "../demande-calc.mjs";
+import { prestationEnfant, prixEnfantDe } from "../demande-base.mjs";
 import { contenuAvecEnfants, lignesIdsAvec } from "../dossier-gestes-calc.mjs";
 import { tr, langueActive } from "../i18n.mjs";
 import { suitePrixDocument } from "../encaisser-calc.mjs";

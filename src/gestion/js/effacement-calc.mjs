@@ -91,6 +91,3 @@ export function personneSaisie({ prenom = "", nom = "", telephone = "", email = 
   return entier || (s.telephone || "").replace(/\D/g, "").length >= 7 || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email || "") ? s : null;
 }
 export const aPurger = (familles) => familles.reduce((s, f) => s + (Number(f.a_purger) || 0), 0);
-
-// Une fiche réduite par un effacement n'a plus rien à effacer : l'entrée disparaît de sa fiche.
-export const dejaEffacee = (c) => !!c && !c.telephone && !c.email && !c.prenom && new RegExp(`^(Personne effacée|Erased person) ${String(c.id).slice(0, 8)}$`).test(c.nom || "");

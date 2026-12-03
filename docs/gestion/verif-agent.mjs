@@ -6,6 +6,7 @@
 //   cp <repo>/docs/gestion/verif-agent.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-agent.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,12 +28,10 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(fs.readFileSync(W + f, "utf8"));
-ok(migrations.includes("migration-52-agent-conversations.sql"), "la migration 52 est appliquée, après les autres");
-await db.exec(fs.readFileSync(W + "migration-52-agent-conversations.sql", "utf8"));
+const migrations = migrationsDuDepot();
+for (const f of avecRejeu(migrations, "migration-52-agent-conversations.sql", "migration-53-agent-google.sql")) await db.exec(fs.readFileSync(W + f, "utf8"));
+ok(migrations.includes("migration-52-agent-conversations.sql"), "la migration 52 est appliquée avec les autres, dans l'ordre des numéros");
 ok(true, "la migration 52 se rejoue sans erreur");
-await db.exec(fs.readFileSync(W + "migration-53-agent-google.sql", "utf8"));
 ok(true, "la migration 53 se rejoue sans erreur");
 ok(/google/.test((await db.query("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'trajets_ors_moteur_check'")).rows[0].d), "trajets_ors accepte le moteur google");
 ok(/google/.test((await db.query("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'lieux_geo_origine_check'")).rows[0].d), "lieux_geo accepte l'origine google");
@@ -68,16 +67,24 @@ ok(c1.ok && c1.rows[0].user_id === U.anais, "Anaïs ouvre une conversation chez 
 ok(!(await conv("lecteur", "secret")).ok, "un lecteur (sans « dossiers.ecrire ») ne peut pas en ouvrir");
 ok(!(await conv("anais", "ztp")).ok, "Anaïs n'en ouvre pas dans une entreprise dont elle n'est pas membre");
 const usurpe = await comme("anais", `insert into agent_conversations (entite_id, titre, user_id) values ('${ent.secret}', 'x', '${U.lecteur}') returning user_id`);
-ok(!usurpe.ok || usurpe.rows[0].user_id === U.anais, "la personne d'une conversation est celle de la session, jamais celle envoyée");
+// Migration 133 (point 3) : l'administration d'une entreprise peut ouvrir une conversation au nom d'une personne de cette entreprise (la
+// discussion qui remplace une discussion pleine garde sa propriétaire) ; personne d'autre ne choisit la propriétaire (contrôlé plus bas).
+ok(usurpe.ok && usurpe.rows[0].user_id === U.lecteur, "l'administratrice de Secret ouvre une conversation au nom d'une personne de Secret (migration 133)");
 const id = c1.rows[0].id;
 const c2 = await conv("stagiaire", "secret");
 ok(!c2.ok, "un rôle sans la base de prix n'ouvre pas de conversation (« partenaires.lire » exigé)");
 await membre("ztp", "secret", "Éditeur");
 const c3 = await conv("ztp", "secret");
 ok(c3.ok, "une autre personne avec les droits ouvre la sienne");
+const usurpe2 = await comme("ztp", `insert into agent_conversations (entite_id, titre, user_id) values ('${ent.secret}', 'x', '${U.anais}') returning user_id`);
+ok(!usurpe2.ok || usurpe2.rows[0].user_id === U.ztp, "hors de l'administration, la personne d'une conversation est celle de la session, jamais celle envoyée");
+if (usurpe2.ok) await essaie("postgres", null, "delete from agent_conversations where titre = 'x'");
 const voitConv = async (u) => ((await comme(u, "select id from agent_conversations")).rows || []).map((r) => r.id);
 const siennes = ((await essaie("postgres", null, `select id from agent_conversations where user_id = '${U.anais}' order by id`)).rows || []).map((r) => r.id);
-ok(JSON.stringify((await voitConv("anais")).sort()) === JSON.stringify(siennes) && siennes.includes(id), "Anaïs ne voit que ses conversations");
+// Migration 133 (demande de Jérémy du 27.11.2026, « je dois pouvoir voir aussi les conversations qu'Anaïs fait de son côté ») : l'administration
+// d'une entreprise voit toutes les conversations de CETTE entreprise ; les autres rôles ne voient que les leurs.
+const deSecret = ((await essaie("postgres", null, `select id from agent_conversations where entite_id = '${ent.secret}' order by id`)).rows || []).map((r) => r.id);
+ok(JSON.stringify((await voitConv("anais")).sort()) === JSON.stringify(deSecret) && deSecret.includes(id) && deSecret.includes(c3.rows[0].id), "Anaïs, administratrice de Secret, voit les conversations de Secret, celles de l'équipe comprises (migration 133), rien d'autre");
 ok(!(await voitConv("ztp")).includes(id), "une autre personne de la même entreprise ne voit pas celle d'Anaïs");
 
 console.log("== Messages : ajoutés, jamais modifiés ==");
@@ -95,7 +102,7 @@ ok(d.ok && d.rows[0].statut === "validee" && d.rows[0].donnees.prix === null && 
 ok(((await comme("ztp", `update agent_cartes set statut = 'ecartee' where id = '${k.rows[0].id}' returning id`)).rows || []).length === 0, "une autre personne ne décide pas des cartes d'Anaïs");
 
 console.log("== Conservation ==");
-await essaie("postgres", null, `update agent_conversations set maj_le = now() - interval '120 days'`);
+exige(await essaie("postgres", null, `update agent_conversations set maj_le = now() - interval '120 days'`), "ligne 102 : \"postgres\", null, `update agent_conversations set maj_le = now() - interval '120 days'`", true);
 const p = await comme("ztp", "select purger_agent_conversations(90) as n");
 ok(p.ok && p.rows[0].n === 1, "la conservation ne supprime que les conversations de la personne qui la lance");
 ok(((await essaie("postgres", null, `select id from agent_conversations where id = '${id}'`)).rows || []).length === 1, "celle d'Anaïs reste");

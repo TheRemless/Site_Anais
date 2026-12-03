@@ -11,13 +11,13 @@ import { vouchersDuDossier, figerVoucher } from "./voucher.mjs";
 import { tr } from "../i18n.mjs";
 
 // `cible` : « client » (« prestataire » reste lisible dans les anciennes traces). Renvoie true si c'est noté.
-export async function noterEnvoi(r, cible, date = aujourdhui()) {
+export async function noterEnvoi(r, cible, date = aujourdhui(), options = {}) {
   try {
     const courante = etat.db.reservations.find((x) => x.id === r.id) || r;
     let details = detailsAvecEnvoi(courante.details, cible, date);
     if (cible === "client") {
       const x = vouchersDuDossier(courante.dossier_id).find((y) => y.reservation.id === courante.id);
-      if (x) details = { ...details, voucher_fige: figerVoucher(x, date) };
+      if (x) details = { ...details, voucher_fige: figerVoucher(x, date, { textesAJour: !!options.textesAJour }) };
     }
     await modifier("reservations", r.id, { details });
     return true;

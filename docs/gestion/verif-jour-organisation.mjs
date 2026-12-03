@@ -11,6 +11,7 @@
 // définitions sont recopiées dans le schéma « ancien » avec current_date lu sur la même horloge, en UTC comme le serveur Supabase.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0, oks = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else { oks++; console.log("  ok:", msg); } };
@@ -34,12 +35,12 @@ const MIG = "migration-174-jour-organisation.sql";
 const RETOUR = "retour-174-jour-organisation.sql";
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const num = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => num(a) - num(b) || a.localeCompare(b));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG), "la migration 174 est dans la liste");
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((n) => num(n) < 174)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).avant) await db.exec(lire(f));
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -105,6 +106,7 @@ ok(/depend/i.test(err157) && apres157["jour_organisation(uuid)"] && REDEFINIES.e
   `retour-157 passé avant retour-174 : refusé (« ${err157.slice(0, 80)}… »), jour_organisation et les sept fonctions intactes`);
 ok((await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name = 'devise'")).n === 1, "ce refus laisse aussi les colonnes de la 157 en place");
 
+horsEtatFinal("retour de la 174, puis retours 160 et 157 essayés et annulés", 2);
 await db.exec(lire(RETOUR));
 const retour = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => retour[s].def === avant[s].def && retour[s].acl === avant[s].acl) && retour["jour_organisation(uuid)"].def === avant["jour_organisation(uuid)"].def, "retour-174 : les sept définitions d'avant, mot pour mot, mêmes droits ; jour_organisation intacte");
@@ -121,7 +123,7 @@ ok(ok157 === "retiree" && sansEspaces(await photo())["jour_organisation(uuid)"],
 await db.exec(lire(MIG)); await db.exec(lire(MIG));
 const rejeu = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => rejeu[s].def === apres[s].def && rejeu[s].acl === apres[s].acl), "174 rejouée deux fois après le retour : mêmes définitions, mêmes droits");
-for (const f of migrations.filter((n) => num(n) > 174)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).apres) await db.exec(lire(f));
 
 // ---------------------------------------------------------------- 2. Horloge simulée et anciennes définitions
 const defJO = (await un("select pg_get_functiondef('jour_organisation(uuid)'::regprocedure) d")).d;
@@ -151,7 +153,7 @@ const comme = async (qui, sql, params = []) => {
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [sub]);
   if (enTransaction) await db.exec("savepoint appel");
   if (role) await db.exec(`set role ${role}`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { if (enTransaction) await db.exec("rollback to savepoint appel"); return { ok: false, err: e.message, code: e.code }; }
   finally { await db.exec("reset role"); await db.query("select set_config('request.jwt.claim.sub', '', false)"); }
 };
@@ -409,6 +411,7 @@ const JOUR_ORG = {
   paie_annuler: "migration 212 : jour d'annulation imprimé, plus l'horodatage",
   envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
   effacer_personne_interne: "migration 248 : un voyage est en cours ou à venir au jour de l'agence",
+  nets_payer: "migration 236 : borne « dans le futur » de la date d'un paiement au partenaire",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
 };
 const INSTANT_RAISONS = {

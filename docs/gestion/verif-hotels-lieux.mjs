@@ -4,6 +4,7 @@
 //   cp <repo>/docs/gestion/verif-hotels-lieux.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-hotels-lieux.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -25,10 +26,9 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-for (const f of migrations) await db.exec(fs.readFileSync(W + f, "utf8"));
+const migrations = migrationsDuDepot();
+for (const f of avecRejeu(migrations, "migration-48-hotels-lieux.sql")) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok(migrations.includes("migration-27-assistant.sql") && migrations.includes("migration-48-hotels-lieux.sql"), "les migrations 27 et 48 sont appliquées, dans l'ordre");
-await db.exec(fs.readFileSync(W + "migration-48-hotels-lieux.sql", "utf8"));
 ok(true, "la migration 48 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];

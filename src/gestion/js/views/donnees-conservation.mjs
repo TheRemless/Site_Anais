@@ -1,5 +1,5 @@
 // Données et conservation (migrations 248 et 249) : une section d'Administration, pour l'administration générale seule.
-//   * ouvrirEffacement : effacer une personne, depuis sa fiche ou sa conversation WhatsApp. Aperçu exact d'abord (la base fait tout puis l'annule), ensuite
+//   * ouvrirEffacement : effacer une personne, depuis sa fiche (effacer-fiche.mjs) ou sa conversation WhatsApp. Aperçu exact d'abord (la base fait tout puis l'annule), ensuite
 //     l'effacement, puis les fichiers du stockage ;
 //   * durées de conservation : la purge est éteinte tant que personne ne l'allume ici ;
 //   * export complet préparé dans le navigateur (aucun serveur entre l'agence et ses données) ;
@@ -9,7 +9,7 @@ import { h, vider, modal, toast, confirmer, champ } from "../ui.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
 import { formatMontant } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { parFamille, texteGarde, REFUS, RAISONS_FICHE, CONSERVATION, dureesSaisies, aPurger, dejaEffacee, personneSaisie, ARGENT } from "../effacement-calc.mjs";
+import { parFamille, texteGarde, REFUS, RAISONS_FICHE, CONSERVATION, dureesSaisies, aPurger, personneSaisie, ARGENT } from "../effacement-calc.mjs";
 import { entreesTables, morceauxZip, nomArchive, LOT_OCTETS, LOT_FICHIERS } from "../export-organisation-calc.mjs";
 
 const jour = (iso) => formatDate(String(iso || "").slice(0, 10));
@@ -28,19 +28,6 @@ function chargerFeuille() {
 }
 
 // ---- Effacer une personne ------------------------------------------------------------------------------------------------------------------------------------
-// La ligne de la fiche client. Rien pour qui n'administre pas l'agence, ni pour une fiche déjà réduite.
-export function zoneEffacer(client) {
-  if (!disponible() || !client || dejaEffacee(client)) return null;
-  return h(
-    "section",
-    { class: "zone-danger" },
-    h("h2", null, tr("Effacer cette personne")),
-    h("p", { class: "aide" }, tr("Sa fiche, ses conversations, ses fichiers et toutes les copies, dans toutes les entreprises de l'agence. Ce que la comptabilité oblige à garder reste. Vous voyez le détail avant.")),
-    // Un aperçu n'est pas encore un geste dangereux : le bouton rouge est dans la fenêtre.
-    h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => ouvrirEffacement({ client }) }, tr("Voir ce qui serait effacé")))
-  );
-}
-
 // `saisi` : { prenom, nom, telephone, email } quand la fiche n'existe plus.
 export function ouvrirEffacement({ client = null, conversation = null, saisi = null }) {
   if (!disponible()) return;

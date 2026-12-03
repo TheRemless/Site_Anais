@@ -11,7 +11,162 @@ on:
 permissions:
   contents: read
 
+# Des jobs en parallèle. Ce qu'ils vérifient et ce qu'ils ne vérifient pas : docs/gestion/ci.md.
 jobs:
+  # Quelques secondes : ce que la PR touche (les jobs « fonctions » et « navigateur » ne tournent que si c'est utile) et la liste des
+  # fonctions Supabase à redéployer. Ce job joue du code de la PR : il n'a qu'un droit de lecture (R433-06).
+  perimetre:
+    name: Périmètre et fonctions à redéployer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      liste: ${{ steps.liste.outputs.liste }}
+      gestion: ${{ steps.lire.outputs.gestion }}
+      fonctions: ${{ steps.lire.outputs.fonctions }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: lire
+        name: Ce qui change
+        env:
+          # Sur master : la pointe d'avant la poussée. Dans une PR, la copie est la fusion : son premier parent est la branche visée.
+          AVANT: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] || ! git cat-file -e "$AVANT^{commit}" 2>/dev/null; then AVANT="$(git rev-parse HEAD^1)"; fi
+          echo "base=$AVANT" >> "$GITHUB_OUTPUT"
+          touche() { git diff --quiet "$AVANT" HEAD -- "$@" && echo false || echo true; }
+          gestion="$(touche src/gestion src/images/gestion-reprise tests/navigateur tests/forme-demo-mise-en-ligne.json scripts/regrouper-gestion.cjs scripts/empreinte-gestion.cjs netlify.toml package-lock.json .github/workflows/ci.yml)"
+          fonctions="$(touche supabase tests/deno scripts/deployer-gestion-dependances.mjs .github/workflows/ci.yml)"
+          echo "gestion=$gestion" >> "$GITHUB_OUTPUT"
+          echo "fonctions=$fonctions" >> "$GITHUB_OUTPUT"
+          echo "Gestion touchée : $gestion ; fonctions touchées : $fonctions"
+
+      - id: liste
+        name: Calculer la liste
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ steps.lire.outputs.base }}
+        run: |
+          set -o pipefail
+          # Sans les fichiers de commande du job. Un script modifié pourrait encore les retrouver (R433-10) : le job « commentaire » ne fait donc pas
+          # confiance à ce qu'il reçoit et en vérifie la forme avant de publier.
+          env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STEP_SUMMARY node scripts/fonctions-a-redeployer.mjs "$BASE" HEAD --markdown > "$RUNNER_TEMP/liste.md"
+          cat "$RUNNER_TEMP/liste.md" >> "$GITHUB_STEP_SUMMARY"
+          # En base64 : le texte tient sur une ligne.
+          echo "liste=$(base64 -w0 < "$RUNNER_TEMP/liste.md")" >> "$GITHUB_OUTPUT"
+
+  # Le seul job qui peut écrire sur la PR : il ne lit ni n'exécute aucun fichier de la PR, seulement la liste calculée plus haut. Un seul commentaire,
+  # retrouvé par sa marque et réécrit ; un à la fois par PR, le plus récent gagne (R433-09). Rien depuis un fork : son jeton ne peut pas commenter.
+  commentaire:
+    name: Commentaire des fonctions à redéployer
+    needs: perimetre
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: commentaire-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Tenir le commentaire
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          LISTE: ${{ needs.perimetre.outputs.liste }}
+          FORME: >-
+            ^(<!-- fonctions-a-redeployer -->|### Fonctions à redéployer|\| Fonction \| Ce qui a changé dans ce qu'elle embarque \||\|---\|---\||```(bash)?|\| `[a-z0-9][a-z0-9-]*` \| (nouvelle fonction|retirée du dépôt : à supprimer aussi chez Supabase|`([A-Za-z0-9_./-]+|nom inhabituel, voir la PR)`( \((embarqué en plus|plus embarqué)\))?(, `([A-Za-z0-9_./-]+|nom inhabituel, voir la PR)`( \((embarqué en plus|plus embarqué)\))?)*( et [0-9]+ autre\(s\))?) \||scripts/deployer-gestion\.sh( '[a-z0-9][a-z0-9-]*')+|Aucune : cette PR ne change aucun fichier embarqué par une fonction\.|Calculé par `scripts/fonctions-a-redeployer\.mjs` entre `[0-9a-f]{8,40}` et `[0-9a-f]{8,40}`\. Commentaire tenu à jour à chaque poussée\. La référence est la branche visée, pas la production : si un déploiement antérieur est en retard, `scripts/deployer-gestion\.sh --essai` fait foi\.)$
+        run: |
+          printf '%s' "$LISTE" | base64 -d > "$RUNNER_TEMP/liste.md"
+          # Chaque ligne doit être l'une de celles du script (enMarkdown) : ni lien, ni mention, ni autre commande sous le nom du robot.
+          code=0
+          refuse="$(grep -v '^$' "$RUNNER_TEMP/liste.md" | LC_ALL=C.UTF-8 grep -vE "$FORME")" || code=$?
+          # grep rend 1 quand rien n'est refusé ; 2 est une erreur, jamais un feu vert.
+          if [ "$code" -ne 1 ] || [ -n "$refuse" ] || [ "$(head -n 1 "$RUNNER_TEMP/liste.md")" != "<!-- fonctions-a-redeployer -->" ] || [ "$(wc -c < "$RUNNER_TEMP/liste.md")" -gt 30000 ]; then
+            echo "::error::La liste reçue n'a pas la forme attendue, rien n'est publié."; printf '%s\n' "$refuse" | head -n 5 | cut -c1-200; exit 1
+          fi
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- fonctions-a-redeployer -->"))) | .id' | head -n 1)"
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/liste.md" --silent
+          elif grep -q '^| `' "$RUNNER_TEMP/liste.md"; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$RUNNER_TEMP/liste.md" --silent
+          else
+            echo "Aucune fonction à redéployer, aucun commentaire à tenir."
+          fi
+
+  # Fonctions edge lues par le Deno du runtime Supabase : syntaxe, imports, types sous plafond, lint (tests/deno/verifier.mjs).
+  fonctions:
+    name: Fonctions edge (Deno)
+    needs: perimetre
+    if: needs.perimetre.outputs.fonctions == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
+        with:
+          deno-version: '2.1.4'
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: node_modules/.cache/deno-gestion
+          key: deno-${{ hashFiles('tests/deno/deno.lock') }}
+
+      - run: node tests/deno/verifier.mjs
+
+  # La démo dans un vrai Chromium (tests/navigateur) : menus, adresses, dix parcours, reprise d'une démo enregistrée par la version en ligne.
+  navigateur:
+    name: Essais navigateur (démo)
+    needs: perimetre
+    if: needs.perimetre.outputs.gestion == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            tests/navigateur/package-lock.json
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('tests/navigateur/package-lock.json') }}
+
+      # esbuild (racine) regroupe l'outil comme au build ; Playwright a son propre verrou, hors du build de Netlify.
+      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts
+        working-directory: tests/navigateur
+      - run: npx playwright install chromium-headless-shell
+        working-directory: tests/navigateur
+
+      - run: npx playwright test
+        working-directory: tests/navigateur
+        env:
+          # Sur master, la version d'avant est la pointe d'avant la poussée ; dans une PR, celle de origin/master.
+          AVANT: ${{ github.event_name == 'push' && github.event.before || '' }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: traces-navigateur
+          path: tests/navigateur/traces
+          retention-days: 7
+          if-no-files-found: ignore
+
   test:
     runs-on: ubuntu-latest
     steps:

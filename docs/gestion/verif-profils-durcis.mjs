@@ -4,7 +4,7 @@
 //   cp <repo>/docs/gestion/verif-{migrations,profils-durcis}.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-profils-durcis.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations, HARNAIS_SUPABASE, empreinte } from "./verif-migrations.mjs";
+import { migrations, HARNAIS_SUPABASE, empreinte, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -15,6 +15,7 @@ const RETOURS = { [M240]: "retour-240-profils-adresse.sql", [M242]: "retour-242-
 const db = new PGlite();
 await db.exec(HARNAIS_SUPABASE);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+horsEtatFinal("retours 240 et 242 : le schéma et les droits d'avant reviennent", 4);
 for (const f of migrations(W)) {
   if (!RETOURS[f]) { await db.exec(lire(f)); continue; }
   const num = f.split("-")[1];

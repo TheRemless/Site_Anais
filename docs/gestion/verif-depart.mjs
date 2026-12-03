@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const { filtres, lireStructure, exporterOrganisation, copiePourLeClient, TABLES_JAMAIS_REMISES } = await import(pathToFileURL(W + "sauvegarde/organisation-lib.mjs"));
 // horsEtatFinal : la garde d'ordre qui arrive avec le lot en préparation (une vérification sur une base où une migration est défaite se déclare).
-const { retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
+const { autour, retoursApres, migrations, horsEtatFinal = () => {} } = await import(pathToFileURL(W + "verif-migrations.mjs"));
 // Chaque base en mémoire pèse plus de cent mégaoctets : celles d'un bloc se ferment avant le suivant, sinon la machine de la CI meurt sans dire pourquoi (03.12.2026).
 // V8 ne compte pas cette mémoire : sans ramassage demandé, elle s'accumule même après close().
 v8.setFlagsFromString("--expose_gc");
@@ -443,7 +443,7 @@ await bloc(async () => {
   const sans = await empreinte(db);
   horsEtatFinal("retour de la 249, comparé au schéma d'avant elle, puis rejeu", 1);
   ok(!Object.keys(sans).some((k) => /conservation|fermeture|export_(tables|page)|effacer_organisation/.test(k)), "le retour retire tout ce que la 249 a posé");
-  for (const f of liste.slice(liste.indexOf(R249))) await db.exec(fs.readFileSync(W + f, "utf8"));
+  for (const f of [R249, ...autour(liste, R249).apres]) await db.exec(fs.readFileSync(W + f, "utf8"));
   const encore = await empreinte(db);
   ok(!Object.keys(avec).some((k) => avec[k] !== encore[k]), "rejouée, elle redonne le même schéma");
   // Constat 12 : la 249 seule, rejouée sur une base complète (l'abonnement compris quand il est là), ne change rien, l'export non plus.

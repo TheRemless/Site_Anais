@@ -5,6 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-import.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 const i187 = migrations.indexOf("migration-187-champs-propres.sql");
 ok(i187 >= 0 && migrations.indexOf("migration-188-imports.sql") === i187 + 1 && migrations.indexOf("migration-189-importer.sql") === i187 + 2, "187, 188 et 189 passent dans l'ordre, après les précédentes");
 for (const f of migrations) await db.exec(lire(f));
@@ -70,7 +71,7 @@ await membre(SUPPR, A1, await role(A1, "Ventes et suppression", ["clients.lire",
 
 const comme = async (u, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${u}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message, code: e.code }; }
   finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
 };
@@ -236,7 +237,7 @@ ok((await comme(TARIFS, "select valeurs from imports_lignes where objet = 'tarif
 console.log("Annuler un import :");
 ok(!(await appel(VENTES, "annuler_import", imp1)).ok, "sans le droit de supprimer les clients, l'annulation est refusée");
 const [martin, dupont] = [await un("select id from clients where nom = 'Martin' and entite_id = $1", [A1]), await un("select id from clients where nom = 'Dupont' and entite_id = $1", [A1])];
-await comme(VENTES, "update clients set notes = 'appelé' where id = $1", [martin.id]);
+exige(await comme(VENTES, "update clients set notes = 'appelé' where id = $1", [martin.id]), "ligne 240 : VENTES, \"update clients set notes = 'appelé' where id = $1\", [martin.id]", true);
 await db.query("insert into dossiers (entite_id, ref, client_id) values ($1, 'A-0001', $2)", [A1, dupont.id]);
 // Migration 186 : un client importé à qui l'assistant a attaché un souvenir. Le supprimer effacerait le souvenir (on delete cascade).
 const ana2 = await un("select id from clients where nom = 'Ng' and entite_id = $1", [A1]);
@@ -320,6 +321,7 @@ ok(JSON.stringify(zwaldAvant) === JSON.stringify(zwaldApres), `Zwald inchangé :
 console.log("Rejeu, retour deux fois, reprise :");
 for (const f of ["migration-188-imports.sql", "migration-189-importer.sql"]) await db.exec(lire(f));
 ok((await un("select count(*)::int n from imports")).n >= 8, "188 et 189 se rejouent sans rien perdre");
+horsEtatFinal("retours 189 puis 188", 2);
 for (let i = 0; i < 2; i++) {
   await db.exec(lire("retour-189-importer.sql"));
   await db.exec(lire("retour-188-imports.sql"));

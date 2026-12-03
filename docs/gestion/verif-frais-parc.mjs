@@ -3,6 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-frais-parc.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,7 +28,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-125-notifications-partenaire-mineurs.sql"), "la migration 128 passe après la 125");
 for (const f of migrations) await db.exec(lire(f));
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -45,6 +46,7 @@ ok((await est(null)) === false && (await est("")) === false, "un libellé vide n
 const corps = (await un("select prosrc from pg_proc where proname = 'partenaire_notif_courses'")).prosrc;
 ok(/frais_de_parc_libelle\(r\.libelle\)/.test(corps) && /coalesce\(p\.famille, ''\) <> 'frais'/.test(corps), "partenaire_notif_courses utilise la règle et garde la famille « frais »");
 
+horsEtatFinal("retour arrière et rejeu de la migration 128", 3);
 await db.exec(lire(MIG));
 ok((await est("Park fee Koh Rok")) === true && (await est("Koh Rok park fee")) === false, "la migration 128 se rejoue sans effet");
 await db.exec(lire("retour-128-frais-parc-libelle.sql"));

@@ -9,8 +9,7 @@ import { etat, modifier, peut, modeTaxi, naviguer, recharger, moduleActif, entit
 import { h, modal, toast, champ, puces, confirmer, icone } from "../ui.mjs";
 import { aujourdhui, formatMontant } from "../calc.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
-import { ouvrirDemande } from "./demande.mjs";
-import { fichesParNumero } from "../demande-calc.mjs";
+import { fichesParNumero } from "../demande-base.mjs";
 import { copierTexte } from "./partage.mjs";
 import { vide } from "./commun.mjs";
 import {
@@ -110,6 +109,8 @@ async function dejaTraiteeEnBase(d) {
 async function confirmer_(d, modifs = {}) {
   const ref = d.ref || titreDemande(d);
   if (dejaTraitee(d) || (await dejaTraiteeEnBase(d))) return void (toast(tr("Cette demande a déjà été traitée."), true), rafraichir());
+  // La fenêtre de création et la lecture des messages se chargent au moment de confirmer : l'accueil, qui montre ces demandes, n'en a pas besoin.
+  const { ouvrirDemande } = await import("./demande.mjs");
   ouvrirDemande({
     titre: Object.keys(modifs).length ? tr("Confirmer {ref} avec les changements", { ref }) : tr("Confirmer {ref}", { ref }),
     texte: texteDemande(d, modifs),
