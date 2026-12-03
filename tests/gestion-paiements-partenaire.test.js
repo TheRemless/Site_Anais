@@ -972,3 +972,30 @@ test("R465-02 : juste après une validation dans Banque, une ligne de nets d'ava
   for (const f of ["views/paiement-partenaire.mjs", "views/du.mjs"]) assert.doesNotMatch(lire(`src/gestion/js/${f}`), /onclick: \(\) => (\{[^}]*)?ouvrirPaiementPartenaire\(/, f);
   assert.match(lire("src/gestion/js/views/banque.mjs"), /if \(changes\.size\) await relireNets\(/);
 });
+
+test("R465-C02 : un service soldé en montants à centimes n'est jamais dit périmé", () => {
+  // 250 et 33,33 écrits par la Banque, 300 notés à la main et vus en banque : soldé à 583,33, la base n'attend rien.
+  const n = {
+    id: "N", net_prevu: 583.33, net_paye: 583.33, paye_le: "2026-11-20",
+    paye_versements: [{ date: "2026-11-01", montant: 300, moyen: "especes", lot: "M" }, { date: "2026-11-10", montant: 250, moyen: "@banque", lot: "A" }, { date: "2026-11-20", montant: 33.33, moyen: "@banque", lot: "B" }],
+    paye_liens: [{ rapprochement: "A", montant: 250, date: "2026-11-10", mode: "ajoute" }, { rapprochement: "B", montant: 33.33, date: "2026-11-20", mode: "ajoute" }],
+    sorti_banque: 583.33, sorties_attente: [],
+  };
+  const l = ligneAPayer({ id: "R", partenaire_id: "P", statut: "confirme" }, n);
+  assert.deepEqual([l.perime, l.relire, l.question, l.reste, l.etat], [false, false, false, 0, "paye"]);
+  // Toutes les coupes à centimes de cette forme.
+  for (let c = 1; c < 4000; c += 7) {
+    const total = c2r(c / 100 + 550);
+    const x = { ...n, net_prevu: total, net_paye: total, sorti_banque: total, paye_versements: [n.paye_versements[0], n.paye_versements[1], { ...n.paye_versements[2], montant: c / 100 }], paye_liens: [n.paye_liens[0], { ...n.paye_liens[1], montant: c / 100 }] };
+    assert.equal(ligneAPayer({ id: "R", partenaire_id: "P", statut: "confirme" }, x).perime, false, `${total}`);
+  }
+});
+const c2r = (x) => Math.round(x * 100) / 100;
+
+test("R465-C07 : « Payer » ouvre sa fenêtre seulement après avoir relu le service et les sorties, jamais sur une lecture ratée", () => {
+  const src = lire("src/gestion/js/views/paiement-partenaire.mjs");
+  const corps = src.slice(src.indexOf("async function relirePuisPayer"), src.indexOf("// Le net d'un service, complété"));
+  assert.ok(corps.indexOf("relireNets(") < corps.indexOf("if (!lu) return") && corps.indexOf("if (!lu) return") < corps.indexOf("ouvrirPaiementPartenaire("), "relire, refuser si la lecture a raté, puis ouvrir");
+  assert.equal(src.split("ouvrirPaiementPartenaire(").length, 3, "la fenêtre ne s'ouvre que par là (sa définition et cet appel)");
+  for (const f of ["du", "fiduciaire-actions", "dossier", "releves"]) assert.doesNotMatch(lire(`src/gestion/js/views/${f}.mjs`), /ouvrirPaiementPartenaire\(/, f);
+});

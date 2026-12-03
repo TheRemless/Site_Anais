@@ -105,10 +105,12 @@ async function ecran(s, avec255) {
 }
 
 // ---- Les gestes --------------------------------------------------------------------------------------------------------------------------------------
+// Un service sur trois est en montants à centimes (les mêmes, divisés par 1,2) : 250 devient 208.33, 1 000 devient 833.33 (R465-C02).
+const sous = (s, x) => (s.n % 3 || x === null ? x : c2(x / 1.2));
 const MONTANTS = [20, 50, 100, 200, 250, 300, 350, 400, 420, 500, 700];
 async function payer(s, avec255) {
   const n = await ligne(s);
-  const m = tire(MONTANTS);
+  const m = sous(s, tire(MONTANTS));
   const r = await personne("select * from nets_payer($1::jsonb, gen_random_uuid(), current_date - $2::int, $3, null)", [JSON.stringify([{ reservation_id: s.resa, vu: n.net_paye || 0, montant: m }]), Math.floor(hasard() * 12) + 1, tire(["especes", "virement", "banque"])]);
   s.journal.push(`payer ${m}${r ? "" : " refusé"}`);
   return r;
@@ -121,7 +123,7 @@ async function annuler(s) {
   const r = await personne("select * from nets_annuler_paiement($1::jsonb)", [JSON.stringify([{ reservation_id: s.resa, vu: n.net_paye || 0, lots: [v.lot || null] }])]);
   s.journal.push(`annuler ${v.montant}${r ? "" : " refusé"}`);
 }
-async function sortie(s, montant = tire(MONTANTS), mouvement = null) {
+async function sortie(s, montant = sous(s, tire(MONTANTS)), mouvement = null) {
   if (rang >= 1800 || !IMP) await importer();
   const jours = Math.floor(hasard() * 12) + 1;
   const m = mouvement || (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, $5, current_date - $6::int, $7, 0, $8) returning id", [IMP, CPT, Z, ENT, ++rang, jours, -montant, `suite-${Math.random()}`])).id;
@@ -147,7 +149,7 @@ async function repondre(s, meme, id = null) {
   return r;
 }
 async function prevoir(s) {
-  const p = tire([null, 300, 500, 600, 700, 1000, 1400]);
+  const p = sous(s, tire([null, 300, 500, 600, 700, 1000, 1400]));
   await personne("update reservations_nets set net_prevu = $2 where id = $1", [s.net, p]);
   s.journal.push(`prévu ${p}`);
 }
@@ -169,12 +171,12 @@ async function gesteLotA(s) {
 await importer();
 for (let i = 0; i < NB; i++) {
   const resa = (await un("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, statut, montant_vente) values ($1, $2, $3, $4, current_date - 5, 'confirme', 5000) returning id", [ENT, DOS, PART, `Suite ${i}`])).id;
-  await q("insert into reservations_nets (entite_id, reservation_id, net_prevu) values ($1, $2, $3) on conflict (reservation_id) do update set net_prevu = excluded.net_prevu", [ENT, resa, tire([null, 600, 700, 1000, 1000, 1400])]);
+  await q("insert into reservations_nets (entite_id, reservation_id, net_prevu) values ($1, $2, $3) on conflict (reservation_id) do update set net_prevu = excluded.net_prevu", [ENT, resa, sous({ n: i }, tire([null, 600, 700, 1000, 1000, 1400]))]);
   const net = (await un("select id from reservations_nets where reservation_id = $1", [resa])).id;
   services.push({ n: i, resa, net, sorties: new Map(), journal: [] });
   const s = services[i];
   // Un ancien net payé : un cumul et une date, sans versement.
-  if (hasard() < 0.15) { await q("update reservations_nets set net_paye = $2, paye_le = current_date - 20 where id = $1", [net, tire([250, 400, 600])]); s.journal.push("ancien net payé"); }
+  if (hasard() < 0.15) { await q("update reservations_nets set net_paye = $2, paye_le = current_date - 20 where id = $1", [net, sous({ n: i }, tire([250, 400, 600]))]); s.journal.push("ancien net payé"); }
   // Le parcours d'alors : payé en partie (ou pas), sortie vue en banque, notée d'un geste. Puis n'importe quoi.
   if (hasard() < 0.6) { if (hasard() < 0.6) await payer(s); await sortie(s); if (hasard() < 0.2) await sortie(s); await gesteLotA(s); }
   for (let k = 0; k < Math.floor(hasard() * 5); k++) await tire([() => payer(s), () => sortie(s), () => sortie(s), () => gesteLotA(s), () => gesteLotA(s), () => annuler(s), () => prevoir(s)])();

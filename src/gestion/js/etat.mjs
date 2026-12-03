@@ -970,12 +970,15 @@ export async function annulerPaiementNets(vus) {
   return lus || [];
 }
 // Relit les nets de ces services en base : après un refus « ce service a changé », ou une réponse perdue, l'écran montre ce qui est vrai.
+// Rend faux quand la lecture a échoué : avant un paiement, l'écran ne s'appuie pas sur ce qu'il avait (R465-C07).
 export async function relireNets(reservationIds) {
-  if (typeof etat.store.netsReservations !== "function") return;
+  if (typeof etat.store.netsReservations !== "function") return true;
   try {
     poserNets(await etat.store.netsReservations([].concat(reservationIds).filter(Boolean)));
+    return true;
   } catch {
     // Hors ligne : la prochaine synchronisation relira.
+    return false;
   }
 }
 

@@ -116,6 +116,7 @@ $$
   drop function if exists nets_sorties_a_trancher(uuid);
 end $r$;
 
+drop function if exists nets_lisible(reservations_nets);
 alter table reservations_nets drop constraint if exists reservations_nets_paye_liens_check;
 alter table reservations_nets drop column if exists paye_liens;
 commit;

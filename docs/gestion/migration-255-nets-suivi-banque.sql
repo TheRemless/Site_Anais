@@ -265,6 +265,15 @@ end
 $$;
 revoke all on function nets_sorties_libres(uuid) from public, anon, authenticated;
 
+-- La personne connectée lit-elle ce net ? Les droits dans l'entreprise du service ET la portée de son rôle : toute l'entreprise, sinon les
+-- dossiers dont elle est responsable ou qu'elle a créés. Une seule écriture de cette règle pour toute la migration (R465-C01). Interne.
+create or replace function nets_lisible(n reservations_nets) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(a_permission(n.entite_id, 'partenaires.nets') and a_permission(n.entite_id, 'dossiers.lire'), false)
+     and (coalesce(voit_tout(n.entite_id), false)
+          or exists (select 1 from reservations s join dossiers d on d.id = s.dossier_id where s.id = n.reservation_id and (d.responsable_id = auth.uid() or d.cree_par = auth.uid())))
+$$;
+revoke all on function nets_lisible(reservations_nets) from public, anon, authenticated;
+
 -- Les sorties en attente pour le net de ce service, rendues à qui lit déjà ce net (mêmes conditions que banque_nets_sortis, migration
 -- 217), même sans droit Banque : identifiant, montant et date, rien d'autre du relevé. Vide quand le module Banque est retiré.
 create or replace function nets_sorties_a_trancher(p_reservation uuid) returns table (rapprochement uuid, mouvement uuid, montant numeric, date_sortie date)
@@ -272,13 +281,7 @@ language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   v_net uuid;
 begin
-  select rn.id into v_net
-    from reservations_nets rn
-    join reservations s on s.id = rn.reservation_id
-    join dossiers d on d.id = s.dossier_id
-   where rn.reservation_id = p_reservation
-     and coalesce(a_permission(rn.entite_id, 'partenaires.nets') and a_permission(rn.entite_id, 'dossiers.lire'), false)
-     and (coalesce(voit_tout(rn.entite_id), false) or d.responsable_id = auth.uid() or d.cree_par = auth.uid());
+  select rn.id into v_net from reservations_nets rn where rn.reservation_id = p_reservation and nets_lisible(rn);
   if v_net is null then return; end if;
   return query select * from nets_sorties_libres(v_net);
 end
@@ -299,12 +302,10 @@ begin
   return query
     select rn.id, l.rapprochement, l.mouvement, l.montant, l.date_sortie
       from reservations_nets rn
-      join reservations s on s.id = rn.reservation_id
-      join dossiers d on d.id = s.dossier_id
       cross join lateral nets_sorties_libres(rn.id) l
      where rn.entite_id = p_entite
        and exists (select 1 from banque_rapprochements x where x.cible = 'net' and x.statut = 'valide' and x.cible_id = rn.id)
-       and (coalesce(voit_tout(rn.entite_id), false) or d.responsable_id = auth.uid() or d.cree_par = auth.uid())
+       and nets_lisible(rn)
      order by rn.id, l.date_sortie, l.montant, l.rapprochement;
 end
 $$;
@@ -452,9 +453,10 @@ begin
   select * into n from reservations_nets where id = p_net for update;
   if not found then return; end if;
   -- R465-05 (orchestration, 03.12.2026) : rouvrir une sortie change le net payé du service. La personne doit pouvoir lire les nets de
-  -- l'entreprise de ce service, comme pour la valider. Sans session (tâche, migration), rien n'est demandé.
-  if auth.uid() is not null and not coalesce(a_permission(n.entite_id, 'partenaires.nets') and a_permission(n.entite_id, 'dossiers.lire'), false) then
-    raise exception 'Cette sortie note le paiement d''un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir' using errcode = '42501';
+  -- l'entreprise de ce service et, si son rôle se limite à ses dossiers, que ce service en soit (R465-C01) : mêmes conditions que les
+  -- fonctions de lecture plus haut. Sans session (tâche, migration), rien n'est demandé.
+  if auth.uid() is not null and not nets_lisible(n) then
+    raise exception 'Cette sortie concerne un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir' using errcode = '42501';
   end if;
   if not exists (select 1 from jsonb_array_elements(nets_liens(n)) l where l ->> 'rapprochement' = p_rapprochement::text) then return; end if;
   select coalesce(jsonb_agg(t.l order by t.o), '[]'::jsonb) into v_liens from jsonb_array_elements(n.paye_liens) with ordinality t(l, o) where t.l ->> 'rapprochement' <> p_rapprochement::text;
@@ -483,10 +485,7 @@ revoke all on function nets_retirer_rapprochement(uuid, uuid) from public, anon,
 -- Ce qui reste à prouver sur ce service, pour nets_trancher_sorties (qui tourne avec les droits de la personne). Mêmes conditions de
 -- lecture que nets_sorties_a_trancher ; 0 sinon.
 create or replace function nets_libre_service(p_reservation uuid) returns numeric language sql volatile security definer set search_path = public, pg_temp as $$
-  select coalesce((select nets_libre(rn) from reservations_nets rn join reservations s on s.id = rn.reservation_id join dossiers d on d.id = s.dossier_id
-    where rn.reservation_id = p_reservation
-      and coalesce(a_permission(rn.entite_id, 'partenaires.nets') and a_permission(rn.entite_id, 'dossiers.lire'), false)
-      and (coalesce(voit_tout(rn.entite_id), false) or d.responsable_id = auth.uid() or d.cree_par = auth.uid())), 0)
+  select coalesce((select nets_libre(rn) from reservations_nets rn where rn.reservation_id = p_reservation and nets_lisible(rn)), 0)
 $$;
 revoke all on function nets_libre_service(uuid) from public, anon;
 grant execute on function nets_libre_service(uuid) to authenticated;
@@ -553,6 +552,14 @@ begin
   if tg_op = 'UPDATE' and old.statut = 'valide' and old.cible = 'net'
      and (new.statut <> 'valide' or new.cible is distinct from old.cible or new.cible_id is distinct from old.cible_id or new.montant is distinct from old.montant) then
     perform nets_retirer_rapprochement(old.id, old.cible_id);
+  end if;
+  -- Classer une ligne pendant que son relevé se remplace (R465-C06) : la ligne de l'import départage. Celui qui remplace la tient déjà, le
+  -- classement attend puis se refuse ; sinon c'est le remplacement qui attend, voit le rapprochement et le défait.
+  if new.statut = 'valide' and new.cible = 'net' and (tg_op = 'INSERT' or old.statut <> 'valide') then
+    perform 1 from banque_imports i where i.id = (select m.import_id from banque_mouvements m where m.id = new.mouvement_id) for share;
+    if exists (select 1 from banque_imports i where i.id = (select m.import_id from banque_mouvements m where m.id = new.mouvement_id) and i.statut <> 'garde') then
+      raise exception 'Ce relevé vient d''être remplacé ou annulé : rechargez la Banque' using errcode = '22023';
+    end if;
   end if;
   if new.statut = 'valide' and new.cible = 'net' and (tg_op = 'INSERT' or old.statut <> 'valide' or new.cible is distinct from old.cible or new.cible_id is distinct from old.cible_id or new.montant is distinct from old.montant) then
     perform nets_noter_rapprochement(new.id, new.cible_id, new.mouvement_id, new.montant);

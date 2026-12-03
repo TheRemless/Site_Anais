@@ -26,7 +26,7 @@ const CSS = "css/banque.css";
 const ERREURS = {
   compte_introuvable: N_("Ce compte n'est plus accessible."),
   droit: N_("Vos droits ne permettent pas ce geste."),
-  nets_invisibles: N_("Le relevé déjà importé note le paiement d'un service dont vous ne voyez pas les prix nets. Rien n'a été remplacé. Une personne qui les voit peut le faire."),
+  nets_invisibles: N_("Le relevé déjà importé concerne un service dont vous ne voyez pas les prix nets. Rien n'a été remplacé. Une personne qui les voit peut le faire."),
   mot_de_passe_manquant: N_("Le fichier est protégé par un mot de passe : posez-le d'abord dans Comptes."),
   mot_de_passe: N_("Le mot de passe enregistré pour ce compte n'ouvre pas ce fichier. Corrigez-le dans Comptes."),
   format: N_("Ce fichier n'est pas un export Excel de la banque (.xls) ni un PDF."),
@@ -61,7 +61,8 @@ const erreurTexte = (code) => (ERREURS[code] ? tr(ERREURS[code]) : String(code |
 // Refus de la base (migrations 206 et 213) qu'un geste de cet écran peut rencontrer : marqués ici pour leur traduction, l'écran les
 // passe par tr() (agir). Défaut du 02.12.2026 : « Cette fiche est déjà rapprochée… » s'affichait en français sur l'interface anglaise.
 export const REFUS_BASE = [
-  N_("Cette sortie note le paiement d'un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir"),
+  N_("Ce relevé vient d'être remplacé ou annulé : rechargez la Banque"),
+  N_("Cette sortie concerne un service dont vous ne voyez pas les prix nets : une personne qui les voit peut la rouvrir"),
   N_("Cette fiche est déjà rapprochée pour tout son montant"),
   N_("Ce montant dépasse celui de la fiche"),
   N_("Cette fiche est dans une autre devise que le compte"),

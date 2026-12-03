@@ -11,7 +11,8 @@ import { tr } from "../i18n.mjs";
 // Une ligne de relevé, complétée du motif « une sortie en banque attend » quand l'écran en voit une sur le net de ce service.
 export function avecSortieEnAttente(l) {
   const r = l && voitAPayer() ? (etat.db.reservations || []).find((x) => x.id === l.reservation_id) || null : null;
-  return r ? avecMotifSortie(l, ligneAPayer(r, netAvecSortie(r)).sortiBanque > 0) : l;
+  const ligne = r ? ligneAPayer(r, netAvecSortie(r)) : null;
+  return ligne ? avecMotifSortie(l, ligne.sortiBanque > 0 && !ligne.perime) : l;
 }
 
 // `l` : une ligne du module Fiduciaire ({ reservation_id, manque, date_service }). `apres` : relire l'écran après un paiement noté.

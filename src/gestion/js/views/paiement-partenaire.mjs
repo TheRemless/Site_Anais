@@ -50,7 +50,8 @@ async function relirePerimes() {
   if (ids.length) await relireNets(ids);
 }
 // Avant d'ouvrir la fenêtre « Payer », le service est relu : un collègue ou la Banque a pu le payer depuis l'affichage, et la personne ferait le
-// virement avant que la base ne refuse de l'enregistrer. Hors ligne, la fenêtre s'ouvre sur ce qu'on sait, la base tranchera.
+// virement avant que la base ne refuse de l'enregistrer. Un onglet resté ouvert est couvert aussi (R465-C07). Si la lecture échoue, la fenêtre ne
+// s'ouvre pas : sans réseau rien ne s'enregistrerait, et l'argent partirait peut-être deux fois.
 // Un second appui pendant la relecture ne fait rien : sur un réseau lent il ouvrirait deux fenêtres.
 let ouverture = false;
 export async function payerApresRelecture(lignes, options = {}) {
@@ -64,7 +65,14 @@ export async function payerApresRelecture(lignes, options = {}) {
 }
 async function relirePuisPayer(lignes, options) {
   const avant = JSON.stringify(lignes.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste]));
-  await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), new Promise((fin) => { chargerSortisBanque(); lecture ? lecture.promesse.then(fin) : fin(); })]);
+  // Une lecture des sorties déjà en route date d'avant l'appui : on la laisse finir, puis on relit.
+  const sorties = async () => {
+    if (lecture) await lecture.promesse;
+    chargerSortisBanque();
+    if (lecture) await lecture.promesse;
+  };
+  const [lu] = await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), sorties()]);
+  if (!lu) return toast(tr("Impossible de vérifier si ce service est déjà payé. Attendez le retour du réseau avant de payer."), true);
   const neuves = lignes.map((l) => ligneAPayer(l.reservation, netAvecSortie(l.reservation), { horsDu: l.horsDu }));
   if (JSON.stringify(neuves.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste])) !== avant || !neuves.every(payable)) {
     toast(tr("Ce service vient de changer : un paiement y a été noté, ici ou par la Banque. Vérifiez avant de payer."), true);

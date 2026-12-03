@@ -13,7 +13,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-nets-suivi-banque-255.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, autour, empreinte, horsEtatFinal } from "./verif-migrations.mjs";
+import { exige, migrations as migrationsDuDepot, autour, empreinte, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -618,8 +618,59 @@ ok(refuse(r, "dont vous ne voyez pas les prix nets") && (await net(E1)).net_paye
 r = await essaie(lesDeux, "select banque_rouvrir($1)", [mE2]);
 ok(r.ok && (await net(E3)).net_paye === null && (await net(E2)).net_paye === 100 && (await attend(E2)).length === 0, `avec la lecture des nets : le virement groupé se rouvre, chaque service revient à ce qui est noté à la main (${r.err || "ok"})`);
 
+// R465-C01 : les droits ET la portée du rôle chez l'entreprise du service, sur les trois gestes, jouée et défaite pour chaque personne.
+const D_AUTRE = (await un("insert into dossiers (entite_id, ref, client_id, responsable_id) values ($1, 'ESSAI-255-P', $2, $3) returning id", [SECRET, C, editeur])).id;
+const PP = await service("Portée du rôle essai", 900, { dossier: D_AUTRE });
+// Un relevé à lui, sans le service d'un autre dossier : un seul service illisible fait refuser le relevé entier (cas plus haut).
+const releve = async (statut, x) => (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin, statut) values ($1, $2, $3, '2026-10', 'pdf', repeat($5, 64), 9000, 0, $4) returning id", [Z, AUTRE, CPT2, statut, x])).id;
+const IMP4 = await releve("garde", "1");
+const IMP5 = await releve("annule", "2");
+const mPP = (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, 1, current_date - 2, -900, 0, 'portee-1') returning id", [IMP4, CPT2, Z, AUTRE])).id;
+exige(await classer(lesDeux, mPP, [{ cible: "net", cible_id: await netId(PP), montant: 900 }]), "sortie de 900 pour la matrice des portées");
+const deBanque = async (nom, permissions, portee) => {
+  const u = await compte(`${nom}@essai.local`, Z);
+  await membre(u, AUTRE, (await un("select id from roles where entite_id = $1 and nom = 'Banque'", [AUTRE])).id);
+  if (permissions) await membre(u, SECRET, (await un("insert into roles (entite_id, nom, portee, permissions) values ($1, $2, $3, $4) returning id", [SECRET, nom, portee, permissions])).id);
+  return u;
+};
+const LES_DEUX_DROITS = ["dossiers.lire", "partenaires.nets"];
+const responsable = async (u, colonne) => { await db.query("update dossiers set responsable_id = $2, cree_par = $3 where id = $1", [D_AUTRE, colonne === "responsable" ? u : editeur, colonne === "createur" ? u : editeur]); };
+const MATRICE = [
+  ["aucun rôle", await deBanque("p-aucun", null), null, false],
+  ["toute l'entreprise, sans les nets", await deBanque("p-sansnets", ["dossiers.lire"], "toute"), null, false],
+  ["toute l'entreprise, sans lire les dossiers", await deBanque("p-sansdossiers", ["partenaires.nets"], "toute"), null, false],
+  ["« mes dossiers », dossier d'un autre", await deBanque("p-mes", LES_DEUX_DROITS, "mes_dossiers"), null, false],
+  ["« mes dossiers », responsable du dossier", await deBanque("p-resp", LES_DEUX_DROITS, "mes_dossiers"), "responsable", true],
+  ["« mes dossiers », créateur du dossier", await deBanque("p-cree", LES_DEUX_DROITS, "mes_dossiers"), "createur", true],
+  ["toute l'entreprise, les deux droits", await deBanque("p-tout", LES_DEUX_DROITS, "toute"), null, true],
+];
+const GESTES = [["rouvrir", "select banque_rouvrir($1)", () => [mPP]], ["annuler le relevé", "select banque_import_annuler($1)", () => [IMP4]], ["remplacer le relevé", "select banque_import_remplacer($1, $2)", () => [IMP4, IMP5]]];
+for (const [qui, u, lien, passe] of MATRICE) {
+  await responsable(u, lien);
+  // Ce que la personne lit elle-même de ce net, par les politiques de la table : la règle des gestes est la même.
+  const lit = (await essaie(u, "select id from reservations_nets where reservation_id = $1", [PP])).rows?.length === 1;
+  const vus = [];
+  for (const [geste, sql, args] of GESTES) {
+    await db.exec(`begin; set local role authenticated; select set_config('request.jwt.claim.sub', '${u}', true);`);
+    let err = null;
+    try { await db.query(sql, args()); } catch (e) { err = e.message; }
+    if (err) await db.exec("rollback; begin;"); else await db.exec("reset role;");
+    const paye = (await net(PP)).net_paye;
+    await db.exec("rollback;");
+    vus.push(passe ? !err && paye === null : /dont vous ne voyez pas les prix nets/.test(err || "") && paye === 900);
+    if (!vus.at(-1)) console.log(`    ${qui}, ${geste} : ${err || "passé"}, ${paye} payés`);
+  }
+  ok(vus.every(Boolean) && (passe ? lit : !lit || qui.includes("sans lire les dossiers")), `${qui} : rouvrir, annuler, remplacer ${passe ? "acceptés" : "refusés, 900 restent payés"}`);
+}
+await responsable(editeur, null);
 r = await essaie(lesDeux, "select banque_import_remplacer($1, $2)", [IMP2, IMP3]);
 ok(r.ok && (await net(E1)).net_paye === null && (await statuts()) === "remplace,garde", `avec la lecture des nets : le relevé se remplace, le versement de l'ancien part (${r.err || "ok"})`);
+
+// R465-C06 : une ligne classée sur un relevé qui vient d'être remplacé ne note pas de paiement. L'attente elle-même se prouve à deux connexions.
+exige(await essaie(lesDeux, "select banque_import_remplacer($1, $2)", [IMP4, IMP5]), "remplacer le relevé de la matrice");
+r = await classer(lesDeux, mPP, [{ cible: "net", cible_id: await netId(PP), montant: 900 }]);
+const directe = await db.query("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'net', $4, 900, 'personne', 'valide')", [Z, AUTRE, mPP, await netId(PP)]).then(() => null, (e) => e.message);
+ok(!r.ok && /vient d'être remplacé ou annulé/.test(directe || "") && (await net(PP)).net_paye === null, `relevé remplacé : ni classement ni paiement noté (${directe || "passé"})`);
 
 // ---- Relecture B, cas d'avant la 255 et appels directs -------------------------------------------------------------------------------------------
 const B01 = await service("B01 oui sur une grosse sortie essai", 1400);
