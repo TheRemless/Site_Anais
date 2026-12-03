@@ -3040,7 +3040,7 @@ export const EN = {
   "Commission reçue du prestataire": "Commission received from the provider",
   "Marge : prix de vente moins net payé": "Margin: sale price minus net paid",
   "Écart avec la commission prévue : {ecart}": "Difference from the planned commission: {ecart}",
-  "Déjà facturé. Le client n'a pas tout payé dans ce dossier, par exemple après l'ajout d'un service. Rien à corriger et pas d'avoir à faire pour l'instant : la ligne disparaît dès que le reste est encaissé.": "Already invoiced. The client has not paid everything in this file, for example after a service was added. Nothing to fix and no credit note needed for now: this line disappears as soon as the rest is collected.",
+  "Déjà facturé. Le client n'a pas tout payé dans ce dossier, par exemple après l'ajout d'un service. Pas d'avoir à faire pour l'instant : encaissez le reste, l'écran dira ensuite s'il faut un complément ou un avoir.": "Already invoiced. The client has not paid everything in this file, for example after a service was added. No credit note needed for now: collect the rest, this screen will then say whether an additional invoice or a credit note is needed.",
   "Déjà facturé, mais le calcul ne permet plus de dire ce qui revient à l'agence. Corrigez la réservation ou ses montants, puis un avoir se proposera.": "Already invoiced, but the calculation can no longer say what comes back to the agency. Fix the reservation or its amounts, then a credit note will be proposed.",
   "Le montant facturé est supérieur à ce qui revient à l'agence : un avoir ramène le total au bon montant.": "The invoiced amount is higher than what comes back to the agency: a credit note brings the total back to the right amount.",
   "Facture {numero} créée.": "Invoice {numero} created.",

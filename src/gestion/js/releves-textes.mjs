@@ -67,7 +67,8 @@ const RAISONS = {
 };
 
 // Le net prévu à 0 ne se « paie » pas : le dire, plutôt que « pas encore payé » (relecture R446-05).
-const netAZero = (l) => l.net_prevu !== null && l.net_prevu !== undefined && Number(l.net_prevu) === 0;
+// Même règle que fiduciaire-textes.mjs (netAZero).
+const netAZero = (l) => l.net_prevu !== null && l.net_prevu !== undefined && Number(l.net_prevu) === 0 && !(Number(l.net_paye) > 0);
 const raison = (l, m) => (m === "prestataire_partiel" ? `${RAISONS[m]}, ${montantEn(l.reste_net)} not recorded as paid` : m === "prestataire_non_paye" && netAZero(l) ? "net agreed is 0, to be confirmed" : RAISONS[m] || m);
 
 // Ce qu'il faut savoir d'une ligne, en quelques mots.

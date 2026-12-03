@@ -84,7 +84,8 @@ const valeurSuivie = (l, champ) => {
   if (champ === "paiements") return versementsDe(l).map((v) => `${v.date || ""} ${v.montant}`).join(" + ");
   if (champ === "factures") return (l.factures || []).map((f) => `${f.numero} ${Number(f.montant)}`).join(" + ");
   if (champ === "annule" || champ === "sur_place") return !!l[champ];
-  if (champ === "date_service" || champ === "dossier" || champ === "libelle" || champ === "commission_recue_le") return l[champ] || "";
+  if (champ === "commission_recue_le") return dateCommission(l) || ""; // la date que la ligne montre (relecture R446-B16)
+  if (champ === "date_service" || champ === "dossier" || champ === "libelle") return l[champ] || "";
   return nombre(l[champ]);
 };
 const cleLigne = (l) => `${l.reservation_id}`;

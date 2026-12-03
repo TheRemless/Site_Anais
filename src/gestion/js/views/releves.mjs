@@ -5,7 +5,7 @@ import { etat, peut, reglages, entiteActive, voitToutDans } from "../etat.mjs";
 import { h, modal, toast, confirmer } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
-import { texteManque } from "../fiduciaire-textes.mjs";
+import { texteManque, netAZero } from "../fiduciaire-textes.mjs";
 import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves, dateCommission } from "../releves-calc.mjs";
 import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
@@ -475,7 +475,7 @@ export async function vueReleves(moisUrl, cleUrl) {
     );
   };
 
-  const raisons = (l) => l.manque.map((x) => texteManque(x, m(l.reste_net), l.net_prevu !== null && l.net_prevu !== undefined && Number(l.net_prevu) === 0)).join(" ; ");
+  const raisons = (l) => l.manque.map((x) => texteManque(x, m(l.reste_net), netAZero(l))).join(" ; ");
   // Le motif d'un service bloqué est un lien vers ce service dans son dossier (relecture R446-03).
   const motif = (l, texte) => {
     const resa = l.manque.length && l.origine === "service" ? etat.db.reservations.find((x) => x.id === l.reservation_id) : null;

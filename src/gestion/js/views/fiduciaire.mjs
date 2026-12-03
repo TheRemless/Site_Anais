@@ -12,7 +12,7 @@ import { etat, peut, reglages, enregistrerReglages, entiteActive, netReservation
 import { h, modal, toast, barreAction, confirmer, champ } from "../ui.mjs";
 import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
 import { filtrerFactures, reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
-import { TH, texteManque, remplir } from "../fiduciaire-textes.mjs";
+import { TH, texteManque, netAZero, remplir } from "../fiduciaire-textes.mjs";
 import { resteNet } from "../paiements-partenaire-calc.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
 import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
@@ -103,7 +103,7 @@ export async function vueFiduciaire() {
     if (c.cas !== "sur_place" && Number(c.remise) > 0) lignes.splice(2, 0, [tr("Part de la remise de la facture du client"), `− ${m(c.remise)}`]);
     if (c.dossier_annule && c.cas !== "sur_place") lignes.push([tr("Dossier"), tr("annulé : aucune marge, le déjà facturé s'annule par un avoir")]);
     lignes.push([tr("Montant qui revient à l'agence"), m(c.cible)], [tr("Déjà facturé"), m(c.deja_facture)], [tr("Date de la facture"), d(c.date)]);
-    if (c.manque && c.manque.length) lignes.push([tr("Ce qui manque"), c.manque.map((x) => texteManque(x, m(resteNet(c.net_prevu, c.net_paye)))).join(" ; ")]);
+    if (c.manque && c.manque.length) lignes.push([tr("Ce qui manque"), c.manque.map((x) => texteManque(x, m(resteNet(c.net_prevu, c.net_paye)), netAZero(c))).join(" ; ")]);
     const fermer = modal(
       tr("Calcul de la facture"),
       h("div", { class: "modal-corps" }, h("p", { class: "aide" }, ligne.libelle), h("dl", { class: "calcul-fiduciaire" }, lignes.map(([a, b]) => [h("dt", null, a), h("dd", null, b)])),
@@ -144,17 +144,16 @@ export async function vueFiduciaire() {
       else if (revoir) {
         // Un versement annulé ou un net remonté après la facture : elle redevient juste dès que le paiement est noté, pas besoin d'avoir.
         const impaye = (l.manque || []).some((x) => x === "prestataire_partiel" || x === "prestataire_non_paye");
-        // Seul le client n'a pas tout payé (un service ajouté à un dossier déjà soldé et facturé) : il n'y a qu'à encaisser (relecture R446-07).
+        // Seul le client n'a pas tout payé (un service ajouté à un dossier déjà soldé et facturé) : il faut d'abord encaisser (relectures R446-07 et B13).
         const aEncaisser = (l.manque || []).length === 1 && l.manque[0] === "client_non_solde";
         const phrase = aEncaisser
-          ? tr("Déjà facturé. Le client n'a pas tout payé dans ce dossier, par exemple après l'ajout d'un service. Rien à corriger et pas d'avoir à faire pour l'instant : la ligne disparaît dès que le reste est encaissé.")
+          ? tr("Déjà facturé. Le client n'a pas tout payé dans ce dossier, par exemple après l'ajout d'un service. Pas d'avoir à faire pour l'instant : encaissez le reste, l'écran dira ensuite s'il faut un complément ou un avoir.")
           : impaye
           ? tr("Déjà facturé, mais le prestataire n'est pas noté payé en entier. Deux causes possibles : un paiement reste à noter, ou le net prévu du service est à corriger. Corrigez le dossier, l'écran dira ensuite s'il faut un complément ou un avoir.")
           : tr("Déjà facturé, mais le calcul ne permet plus de dire ce qui revient à l'agence. Corrigez la réservation ou ses montants, puis un avoir se proposera.");
         const net = resa && peut("partenaires.nets") ? netReservation(resa) : null;
         const reste = net ? resteNet(net.net_prevu, net.net_paye) : 0;
-        const netAZero = !!net && net.net_prevu !== null && net.net_prevu !== undefined && Number(net.net_prevu) === 0;
-        const motifs = (l.manque || []).map((x) => texteManque(x, reste > 0 ? formatMontant(reste, l.devise) : null, netAZero)).join(" ; ");
+        const motifs = (l.manque || []).map((x) => texteManque(x, reste > 0 ? formatMontant(reste, l.devise) : null, netAZero(net))).join(" ; ");
         detail.push(h("p", { class: "avertissement" }, phrase, motifs && !aEncaisser ? ` ${motifs}.` : null));
       }
       if (est_avoir) detail.push(h("p", { class: "avertissement" }, tr("Le montant facturé est supérieur à ce qui revient à l'agence : un avoir ramène le total au bon montant.")));
