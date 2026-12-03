@@ -39,15 +39,17 @@ Options à cocher sur une sortie (envoyées dans la ligne `Extras:` du message ;
 
 Le guide envoie les identifiants du **site Secret** (`product_id` = identifiant de la page produit, `option` = identifiant de l'option, `option_label` = son titre sur le site). Gestion les résout comme une demande du site (`site-produits.mjs`, `cles-options-site.json`), avec l'âge des enfants jugé d'après l'âge déclaré par la ligne enfant de l'option (« Child, 4 to 11 »). Une option sans ligne enfant (bateau privé), ou dont les lignes enfant ne disent pas le même âge (quad : conducteur et passager), n'a pas de barème : rien n'est ajusté ni inventé. Un bateau privé prend le palier qui contient le nombre de personnes : 4 Islands privé 1 à 2, 3 à 4, 5 à 6 personnes ; Koh Rok privé 1 à 3, 4 à 6, 7 à 8, 9 à 10 personnes.
 
+Radeaux privés (`fishing-trip`, `sunrise-raft`, `sunset-dinner-raft`) : un prix pour tout le radeau, tranches 1 à 2, 3 à 4, 5 à 6, 7 à 8 personnes, sans tarif enfant. Un enfant de moins de 3 ans ne compte pas, dès 3 ans il compte pour une personne (`groupeDes` de l'option). Au-delà de 8, la page envoie « Price: on request » et Gestion signale le groupe hors tranche.
+
 | `product_id` | Options (barème d'âge des enfants quand l'option le dit) |
 |---|---|
 | `4-islands` | `join-in-longtail` (4 à 11 ans), `join-in-speedboat` (4 à 11 ans), `private-longtail`, `private-speedboat` |
 | `koh-rok-koh-haa` | `join-in-speedboat` (4 à 11 ans), `sunset` (4 à 11 ans), `private-longtail`, `private-speedboat` |
 | `koh-phi-phi` | `join-in-speedboat` (4 à 11 ans), `sunset` (4 à 11 ans), `private-longtail`, `private-speedboat` |
 | `mangroves` | `longtail-half-day` (4 à 11 ans), `longtail-old-town-viewpoint` (4 à 11 ans), `fishing-park` (4 à 11 ans) |
-| `fishing-trip` | `private-raft` (3 à 9 ans) |
-| `sunrise-raft` | `raft-sunrise` (3 à 9 ans) |
-| `sunset-dinner-raft` | `raft-sunset-dinner` (3 à 9 ans) |
+| `fishing-trip` | `private-raft`, `private-raft-no-lunch` |
+| `sunrise-raft` | `raft-sunrise` |
+| `sunset-dinner-raft` | `raft-sunset-dinner`, `raft-sunset-no-dinner` |
 | `atv` | `track-30-min`, `forest-1-hr`, `beach-bridge-2-hr`, `atv-kayak-2-hr` |
 | `batik` | `morning-or-afternoon` (3 à 10 ans), `kayak-and-painting` (3 à 10 ans), `private-course` |
 | `cooking-class` | `single-chef`, `partner-chef`, `carving` |

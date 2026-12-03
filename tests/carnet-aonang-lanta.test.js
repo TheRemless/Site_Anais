@@ -142,12 +142,12 @@ const LANTA_PRODUITS = {
   kayak: ["sea-cave-island-hopping-1-day", "love-kayak-1-day", "sea-cave-mangrove-half-day"],
   "cooking-class": ["single-chef", "partner-chef", "carving"],
   "4-islands": ["join-in-longtail", "join-in-speedboat", "private-longtail", "private-speedboat"],
-  "fishing-trip": ["private-raft"],
+  "fishing-trip": ["private-raft", "private-raft-no-lunch"],
   "koh-phi-phi": ["join-in-speedboat", "sunset", "private-longtail", "private-speedboat"],
   "koh-rok-koh-haa": ["join-in-speedboat", "sunset", "private-longtail", "private-speedboat"],
   mangroves: ["longtail-half-day", "longtail-old-town-viewpoint", "fishing-park"],
   "sunrise-raft": ["raft-sunrise"],
-  "sunset-dinner-raft": ["raft-sunset-dinner"],
+  "sunset-dinner-raft": ["raft-sunset-dinner", "raft-sunset-no-dinner"],
   rental: ["cars-and-pick-ups", "big-bikes", "scooters-and-small-bikes"],
   "speedboat-ferry": [""]
 };
@@ -195,13 +195,81 @@ test("Koh Lanta : bateaux privés par palier, supplément Koh Kradan 700 par bat
   assert.equal(B.parkFee(cfgLa.offres["atv--track-30-min"], { ...BASE, adults: 2, ages: [] }), null);
 });
 
-test("Koh Lanta : radeaux, prix du radeau pour 2 puis supplément par adulte et par enfant de 3 à 9 ans", () => {
-  const e = (id, adults, ages) => B.estimate(cfgLa.offres[id], { ...BASE, adults, ages });
-  assert.equal(e("fishing-trip--private-raft", 2, []).total, 3900);
-  assert.equal(e("fishing-trip--private-raft", 3, ["5"]).total, 3900 + 1800 + 1500);
-  assert.equal(e("sunrise-raft--raft-sunrise", 1, []).total, 3500);
-  assert.equal(e("sunrise-raft--raft-sunrise", 4, ["9"]).total, 3500 + 2 * 1500 + 1200);
-  assert.equal(e("sunset-dinner-raft--raft-sunset-dinner", 2, ["4"]).total, 3900 + 1500);
+// Grille du 27.11.2026 et affiches du 03.12.2026 : un prix par radeau selon le groupe (1 à 2, 3 à 4, 5 à 6, 7 à 8).
+const AVEC_REPAS = [3900, 5900, 7900, 9900];
+const SANS_REPAS = [3500, 4500, 5500, 6500];
+const RADEAUX = {
+  "fishing-trip--private-raft": AVEC_REPAS,
+  "fishing-trip--private-raft-no-lunch": SANS_REPAS,
+  "sunrise-raft--raft-sunrise": SANS_REPAS,
+  "sunset-dinner-raft--raft-sunset-dinner": AVEC_REPAS,
+  "sunset-dinner-raft--raft-sunset-no-dinner": SANS_REPAS
+};
+
+test("Koh Lanta : radeaux, un prix pour tout le radeau selon le groupe, avec et sans repas", () => {
+  assert.deepEqual(Object.values(cfgLa.offres).filter((o) => o.type === "radeau").map((o) => o.id).sort(), Object.keys(RADEAUX).sort());
+  for (const [id, prix] of Object.entries(RADEAUX)) {
+    for (let n = 1; n <= 8; n++) {
+      const e = B.estimate(cfgLa.offres[id], { ...BASE, adults: n, ages: [] });
+      assert.equal(e.total, prix[Math.ceil(n / 2) - 1], `${id}, ${n} personnes`);
+      assert.equal(e.lines.length, 1, `${id} : une seule ligne, jamais de supplément`);
+      assert.equal(e.partial, 0);
+    }
+  }
+});
+
+test("Koh Lanta : radeaux, moins de 3 ans gratuits et hors groupe, dès 3 ans une personne", () => {
+  const o = cfgLa.offres["fishing-trip--private-raft"];
+  const e = (adults, ages) => B.estimate(o, { ...BASE, adults, ages });
+  assert.equal(e(2, ["2"]).total, 3900);
+  assert.equal(e(2, ["0"]).total, 3900);
+  assert.match(e(2, ["2"]).notes.join(" "), /moins de 3 ans sont gratuits .* du radeau/);
+  assert.equal(e(2, ["3"]).total, 5900);
+  assert.equal(e(2, ["15"]).total, 5900, "un grand enfant compte comme une personne, sans autre tarif");
+  assert.equal(e(2, ["3"]).notes.length, 0);
+  assert.equal(e(8, ["1"]).total, 9900);
+  // Âge pas encore choisi : l'enfant compte (comme sur le site) ; l'envoi exige l'âge.
+  assert.equal(e(2, [""]).total, 5900);
+  assert.ok(B.validate(o, { ...BASE, adults: 2, ages: [""] }, "2026-11-23")["age-0"]);
+  assert.equal(e(0, []).ok, false, "personne : pas d'estimation");
+});
+
+test("Koh Lanta : radeaux, au-delà de 8 personnes la demande part « sur demande »", () => {
+  const o = cfgLa.offres["sunset-dinner-raft--raft-sunset-no-dinner"];
+  const e = B.estimate(o, { ...BASE, adults: 9, ages: [] });
+  assert.equal(e.onRequest, true);
+  assert.equal(e.total, null);
+  assert.equal(B.estimate(o, { ...BASE, adults: 7, ages: ["3", "4"] }).onRequest, true);
+  assert.deepEqual(B.validate(o, { ...BASE, adults: 9, ages: [] }, "2026-11-23"), {});
+  const f = fakeFetch();
+  const res = B.submitRequest(cfgLa, o.id, { ...BASE, adults: 9, ages: [] }, { fetch: f, now: NOW, pageUrl: "https://zwaldtravelplanner.com/carnet/x-abc123/", rand: () => 0 });
+  assert.equal(res.ok, true);
+  assert.match(res.recap, /Prix : sur demande/);
+  assert.equal(res.body.estimated_total, null);
+  assert.match(res.body.message, /^Price: on request$/m);
+});
+
+test("Koh Lanta : radeaux sans repas, la demande envoie l'option du site que Gestion reconnaît", () => {
+  const attendu = {
+    "fishing-trip--private-raft-no-lunch": ["fishing-trip", "private-raft-no-lunch", "Booking request: Fishing trip – Private raft, fishing without lunch"],
+    "sunset-dinner-raft--raft-sunset-no-dinner": ["sunset-dinner-raft", "raft-sunset-no-dinner", "Booking request: Sunset dinner raft – Private raft, sunset without dinner"]
+  };
+  for (const [id, [produit, option, entete]] of Object.entries(attendu)) {
+    const f = fakeFetch();
+    const res = B.submitRequest(cfgLa, id, { ...BASE, adults: 4, ages: ["2"] }, { fetch: f, now: NOW, pageUrl: "https://zwaldtravelplanner.com/carnet/x-abc123/", rand: () => 0 });
+    assert.equal(res.body.product_id, produit);
+    assert.equal(res.body.option, option);
+    assert.equal(res.body.estimated_total, 4500);
+    assert.ok(res.body.message.startsWith(entete), res.body.message);
+    assert.match(res.recap, /Estimation : 4’500/);
+  }
+});
+
+test("Koh Lanta : la page des radeaux dit la grille, les horaires du 03.12.2026 et rien sur des chandelles", (t) => {
+  const html = texteVisible(read(PAGE_LA)).replace(/\s+/g, " ");
+  assert.doesNotMatch(html, /chandelle|4h40|Adulte en plus|, en plus 1’/i);
+  for (const attendu of ["Prise en charge à 5h, transfert retour à 7h30", "Départ du radeau à 5h50, lever du soleil vers 6h", "Baignade possible à 13h15", "Avec dîner de fruits de mer", "Avec déjeuner de fruits de mer", "Radeau au coucher du soleil", "Moins de 3 ans : gratuit. Dès 3 ans, un enfant compte pour une personne. Au-delà de 8 personnes, prix sur demande."]) assert.ok(html.includes(attendu), attendu);
+  for (const prix of ["3’900", "5’900", "7’900", "9’900", "3’500", "4’500", "5’500", "6’500"]) assert.ok(html.includes(prix), prix);
 });
 
 test("Koh Lanta : quad et go-kart au nombre de pilotes, passagers, karts", () => {
@@ -567,7 +635,7 @@ test("« dès » d'un groupe replié = le plus petit prix ADULTE (ou par bateau)
   const { prixMinimum } = require("../src/carnet/guide-commun.js");
   const offres = la.eleventyComputed.offres();
   const html = texteVisible(read(PAGE_LA)).replace(/\s+/g, " ");
-  const attendu = { "Les 4 Islands": 1000, "Koh Rok et Koh Haa": 2000, "Koh Phi Phi": 2000, "La mangrove": 1000, "Pêche sur un radeau privé": 3900, "Radeau au lever du soleil": 3500, "Radeau et dîner au coucher du soleil": 3900,
+  const attendu = { "Les 4 Islands": 1000, "Koh Rok et Koh Haa": 2000, "Koh Phi Phi": 2000, "La mangrove": 1000, "Pêche sur un radeau privé": 3500, "Radeau au lever du soleil": 3500, "Radeau au coucher du soleil": 3500,
     "Quad (ATV)": 900, "Sanctuaire d’éléphants": 1800, "Cours de cuisine thaïe": 1650, "Peinture sur batik": 1500, "Go-kart électrique": 399, "Kayak": 1000, "Plongée": 1800 };
   const vus = [];
   for (const sec of la.guide.sections) for (const g of sec.groupes || []) {

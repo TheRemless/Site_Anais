@@ -85,7 +85,7 @@ test("correspondance : chaque offre à feuille des deux guides a un titre franç
     }
   }
   assert.equal(CORRESPONDANCE_CARNET.filter((x) => x.guide === "aonang").length, 5);
-  assert.equal(CORRESPONDANCE_CARNET.filter((x) => x.guide === "koh-lanta").length, 48);
+  assert.equal(CORRESPONDANCE_CARNET.filter((x) => x.guide === "koh-lanta").length, 50);
   assert.equal(offreDeLaPage("aonang", "Une offre qui n'existe pas", []), null);
   assert.equal(offreDeLaPage("aonang", "Ao Nang, long tail boat privé, option VIP", ["x", "Destination : Ailleurs"]), null, "formule inconnue : rien n'est deviné");
 });

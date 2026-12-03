@@ -1248,9 +1248,9 @@ export function tarifsDuSite(d, { prestations = [], partenaires = [], nomPartena
   if (!trouve || !(trouve.option.tarifs || []).length) return [];
   const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants || 0 };
   // Le barème d'âge de la sortie (demande du carnet) : son âge minimum dit à partir de quel âge un enfant compte dans le groupe d'un tarif par tranche (radeaux : 3 ans) ;
-  // sans barème, comme sur le site : à partir de 4 ans.
+  // sans barème, comme sur le site : à partir de 4 ans. Une option qui le dit elle-même (`groupeDes`, radeaux : 3 ans) passe avant.
   const bareme = d.carnet ? baremeEnfant(trouve.produit, trouve.option) : null;
-  const seuil = bareme ? bareme.min : 4;
+  const seuil = trouve.option.groupeDes ?? (bareme ? bareme.min : 4);
   const groupe = pax.adultes + (d.ages && d.ages.length ? d.ages.filter((a) => a >= seuil).length : pax.enfants);
   const cite = ` ${cleTexte([...(d.lignesService || []), d.vehiculeNom || ""].join(" "))} `;
   const lignes = trouve.option.tarifs;

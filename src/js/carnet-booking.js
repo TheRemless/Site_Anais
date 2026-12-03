@@ -189,6 +189,7 @@
     return n;
   }
   var GROUPE_NOTE = "Les enfants de moins de {n} ans ne comptent pas dans le nombre de personnes du bateau privé.";
+  var RADEAU_NOTE = "Les enfants de moins de {n} ans sont gratuits et ne comptent pas dans le nombre de personnes du radeau.";
   function extrasOf(offer, state) {
     var ids = state.extras || [], out = [];
     (offer.extras || []).forEach(function (x) { if (ids.indexOf(x.id) > -1) out.push(x); });
@@ -225,23 +226,14 @@
         total += tier.prix;
       }
     } else if (offer.type === "radeau") {
-      // Radeau privé : le prix du radeau couvre base.max personnes (les adultes d'abord), puis chaque personne en plus paie son supplément.
-      var rule = offer.supplement.enfant;
-      var adultsAll = adults, childN = 0, tooYoung = 0;
-      kids.forEach(function (a) {
-        if (a === null) return;
-        if (a < rule.min) tooYoung++;
-        else if (a <= rule.max) childN++;
-        else adultsAll++;
-      });
-      var slots = Math.max(0, offer.base.max - adultsAll);
-      var extraA = Math.max(0, adultsAll - offer.base.max), extraC = Math.max(0, childN - slots);
-      lines.push({ label: "Radeau privé, " + plural(offer.base.max, "personne", "personnes") + " comprises", amount: offer.base.prix });
-      if (extraA) lines.push({ label: plural(extraA, "adulte", "adultes") + " en plus × " + thb(offer.supplement.adulte), amount: extraA * offer.supplement.adulte });
-      if (extraC) lines.push({ label: plural(extraC, "enfant", "enfants") + " en plus × " + thb(rule.prix), amount: extraC * rule.prix });
-      total += offer.base.prix + extraA * offer.supplement.adulte + extraC * rule.prix;
-      partial = tooYoung;
-      if (tooYoung) notes.push(plural(tooYoung, "enfant de moins de " + rule.min + " ans", "enfants de moins de " + rule.min + " ans") + " : pas de tarif écrit, non compté dans le total.");
+      // Radeau privé : un seul prix pour tout le radeau selon la taille du groupe ; au-delà de la capacité, la demande part « sur demande ».
+      var onRaft = groupSize(offer, state);
+      if (offer.capacite && onRaft > offer.capacite) return { ok: true, onRequest: true, total: null, lines: [], notes: [], partial: 0, error: "" };
+      var palier = tierFor(offer, onRaft);
+      if (!palier) return none();
+      if (P.ages.some(function (a) { return a !== null && a < offer.seuilGroupe; })) notes.push(RADEAU_NOTE.replace("{n}", String(offer.seuilGroupe)));
+      lines.push({ label: "Radeau privé, " + palier.min + " à " + palier.max + " personnes", amount: palier.prix });
+      total += palier.prix;
     } else {
       var p = personPrices(offer, state.variante);
       if (offer.variantes && !variantOf(offer, state.variante)) return none();
@@ -679,6 +671,7 @@
       if (offer.adulteRegle) rules.push(offer.adulteRegle + ".");
       if (offer.enfant && offer.enfant.regle) rules.push(offer.enfant.regle + ".");
       if (offer.bebe) rules.push(offer.bebe.regle + " : gratuit.");
+      if (offer.type === "radeau") rules.push("Moins de " + offer.seuilGroupe + " ans : gratuit. Dès " + offer.seuilGroupe + " ans, un enfant compte pour une personne.");
       var parc0 = parkOf(offer, { variante: offer.variantes ? offer.variantes[0].id : "" });
       if (parc0 && parc0.regle) rules.push("Entrée du parc : enfant " + parc0.regle + ", gratuit avant " + parc0.enfantMin + " ans.");
       $("age-rule").textContent = rules.join(" ");
