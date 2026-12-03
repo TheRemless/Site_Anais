@@ -57,7 +57,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
   // Depuis l'écran Comptabilité, un service s'ouvre dans son entreprise et le retour ramène ici.
   const sortie = (adresse) => (integre ? integre.sortie(adresse) : adresse);
   const racine = h("div", { "data-titre": tr("Relevés par partenaire"), "data-large": true, class: "fiduciaire releves" });
-  const titre = h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Relevés par partenaire")), h("p", { class: "sous" }, tr("Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés. Ce n'est pas une facture."))));
+  const titre = h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Relevés par partenaire")), h("p", { class: "sous" }, tr("Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés."))));
   const bloquer = (t, texte) => {
     racine.replaceChildren(titre, vide(t, texte, h("a", { class: "bouton secondaire", href: "#/fiduciaire" }, tr("Ouvrir l'écran Fiduciaire"))));
     return racine;

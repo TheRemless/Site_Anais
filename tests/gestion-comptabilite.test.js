@@ -326,6 +326,8 @@ test("banque : une lecture en échec n'est jamais « pas importé », un compte 
   const seule = acces.filter((a) => a.id === excursions).map((a) => ({ ...a, onglets: a.onglets.filter((o) => o !== "banque") }));
   assert.ok((await D.chargerMois({ acces: seule, mois: MOIS, ajd: AJD, banque: true })).comptes.valeur.length, "lus selon la personne");
   assert.deepEqual((await D.chargerMois({ acces: seule, mois: MOIS, ajd: AJD })).comptes.valeur, []);
+  // Sans aucun droit Banque alors que le module est allumé, rien n'est vérifiable : jamais « aucun compte caché » (R477-04).
+  assert.equal((await D.chargerMois({ acces: seule, mois: MOIS, ajd: AJD })).cachees, null);
   // Une part validée sur un service supprimé depuis reste comptée, et se montre à part ; celle d'une entreprise qu'on ne regarde pas, non.
   const part = (id, entite, montant) => ({ id, mouvement_id: id, statut: "valide", cible: "commission", cible_id: `disparue-${id}`, cible_entite_id: entite, montant });
   const g = D.recoupements({ ...base, banque: true, comptes: { valeur: [compte("A", { valeur: { imp: { controles: [] }, mouvements: [], rapprochements: [part("1", excursions, 1200), part("2", "ailleurs", 70)] } })] } }, ids).find((y) => y.devise === "THB");

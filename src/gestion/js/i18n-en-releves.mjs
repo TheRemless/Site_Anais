@@ -87,7 +87,7 @@ export const EN_RELEVES = {
   "Service": "Service",
   "Solde": "Balance",
   "Télécharger": "Download",
-  "Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés. Ce n'est pas une facture.": "One document per partner and service month: services, invoices issued, commissions received and net amounts paid. It is not an invoice.",
+  "Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés.": "One document per partner and service month: services, invoices issued, commissions received and net amounts paid.",
   "Une version envoyée est gardée telle quelle. Un avoir ou un montant corrigé ensuite s'affichera comme une modification.": "A sent version is kept as it is. A credit note or a corrected amount will show up as a change.",
   "Vente": "Sale",
   "Versements": "Payments",
