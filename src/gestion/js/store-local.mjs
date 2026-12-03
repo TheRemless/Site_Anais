@@ -181,6 +181,14 @@ export function creer() {
       }
       data.banque_200 = true;
     }
+    // Comptabilité : la clôture d'un mois de la démo va jusqu'aux relevés par partenaire, allumés chez l'entreprise d'excursions.
+    if (data.demo_comptabilite !== 1) {
+      for (const e of data.entites) {
+        const r = data.reglages[e.id];
+        if (e.organisation_id === ORG_DEMO && r && r.fonctionnement === "excursions" && (r.fiduciaire || {}).releves === undefined) r.fiduciaire = { ...(r.fiduciaire || {}), releves: true };
+      }
+      data.demo_comptabilite = 1;
+    }
     data.plateforme_reglages = data.plateforme_reglages || {};
     if (!data.plateforme_reglages.application) data.plateforme_reglages.application = { origine: ORG_DEMO }; // migration 243 ; la démo des prospects est une autre agence
     // Dernière connexion (auth.users.last_sign_in_at) : l'équipe de démo travaille déjà ; un client neuf n'a encore personne de connecté.

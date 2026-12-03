@@ -1,0 +1,139 @@
+// Comptabilité, le mois d'un coup d'œil : pour chaque entreprise, ce qu'il reste à faire avant de clôturer, calculé et jamais coché à la main ; puis le
+// passage « du service à la banque », et ce qui a changé depuis l'envoi des relevés.
+import { h, icone } from "../ui.mjs";
+import { formatDate } from "../calc.mjs";
+import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
+import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
+import { chargerMois, cloture, recoupements } from "../comptabilite-donnees.mjs";
+import { utiles } from "../comptabilite-calc.mjs";
+import { NOMS_ETAPES, texteEtape, precisions, deMois, TEXTES_POSTES, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
+import { nomMoyenDe } from "./comptabilite-noms.mjs";
+import { vide } from "./commun.mjs";
+
+const LIGNES_MONTREES = 12;
+const ONGLET = { import: "banque", expliquer: "banque", clients: "encaisser", commissions: "encaisser", du: "du", factures: "fiduciaire", envoi: "fiduciaire", releves: "releves" };
+
+export async function vueMois({ acces, mois, ajd, adresse, sortie, onglets }) {
+  const d = await chargerMois({ acces, mois, ajd });
+  const c = cloture(d);
+  const nom = moisLong(`${mois}-01`);
+  const plusieurs = c.entreprises.length > 1;
+
+  // Un service en une ligne, avec son dossier : on l'ouvre dans son entreprise et la coque ramène ici.
+  const lienService = (r) => {
+    const cx = contexteDeLaLigne(r);
+    const dossier = cx.dossierDe(r.dossier_id);
+    const client = dossier && cx.clientDe(dossier.client_id);
+    const qui = (client && [client.prenom, client.nom].filter(Boolean).join(" ")) || (dossier && dossier.ref) || tr("Dossier");
+    return [h("a", { href: sortie(cx, `#/dossier/${r.dossier_id}`) }, qui), h("span", null, [r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle, cx.nomPartenaire(r.partenaire_id)].filter(Boolean).join(", "))];
+  };
+  const listeCourte = (lignes, rendre) => {
+    const ul = h("ul", { class: "compta-lignes" }, lignes.slice(0, LIGNES_MONTREES).map(rendre));
+    if (lignes.length <= LIGNES_MONTREES) return ul;
+    const reste = h("button", { class: "lien", type: "button", onclick: () => (ul.append(...lignes.slice(LIGNES_MONTREES).map(rendre)), reste.remove()) }, tr("Voir la suite ({n})", { n: lignes.length - LIGNES_MONTREES }));
+    return [ul, reste];
+  };
+
+  // ---- La clôture --------------------------------------------------------------------------------------------------------------------------
+  const destination = (e, x) => {
+    if (x.cle === "salaires") return sortie(contexteEntreprise(e.id), "#/salaires");
+    const o = ONGLET[x.cle];
+    return adresse({ onglet: o, entite: plusieurs || onglets.entite ? e.id : null, extra: x.compte ? { compte: x.compte.id } : {} });
+  };
+  const ligneEtape = (e, x) => {
+    const cx = contexteEntreprise(e.id);
+    const total = x.montants.some((m) => Number(m.montant)) ? cx.formatSommes(x.montants) : "";
+    const details = precisions(x, { nomMois: nom, sommes: (m) => cx.formatSommes(m) });
+    if (x.compte) details.unshift([x.compte.libelle || x.compte.banque, x.compte.devise].filter(Boolean).join(" "));
+    if (x.erreur) details.push(x.erreur);
+    const contenu = [
+      h("strong", { class: "compta-quoi" }, x.etat === "a_faire" ? texteEtape(x) : `${tr(NOMS_ETAPES[x.cle])} : ${texteEtape(x).toLowerCase()}`),
+      h("span", { class: "compta-precision" }, details.map((t) => h("span", null, t))),
+      h("span", { class: "compta-somme" }, total),
+    ];
+    // Des services à compléter sont à plusieurs endroits : la liste s'ouvre ici, chaque ligne mène à son dossier.
+    if (x.cle === "services" && x.etat === "a_faire")
+      return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)), listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation), h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", "))))));
+    return h("li", { class: `compta-etape ${x.etat}` }, h("a", { class: "compta-ligne", href: destination(e, x) }, contenu, icone("chevron-droite", 18)));
+  };
+  const blocEntreprise = (e) => {
+    const etapes = utiles(e.etapes);
+    const ouvertes = etapes.filter((x) => x.etat !== "fait");
+    const faites = etapes.filter((x) => x.etat === "fait");
+    return h(
+      "section",
+      { class: "compta-entreprise", "aria-labelledby": `compta-${e.id}` },
+      h("div", { class: "compta-marge" }, h("h2", { id: `compta-${e.id}` }, e.nom), h("p", null, e.reste ? pluriel(e.reste, N_("{n} étape à finir"), N_("{n} étapes à finir")) : ouvertes.length ? tr("Rien à faire avant la fin du mois") : etapes.length ? tr("Tout est fait") : tr("Rien ce mois-ci"))),
+      h(
+        "div",
+        { class: "compta-etapes" },
+        ouvertes.length ? h("ul", null, ouvertes.map((x) => ligneEtape(e, x))) : null,
+        faites.length ? h("ul", { class: "compta-faites", "aria-label": tr("Déjà fait") }, faites.map((x) => h("li", null, icone("coche", 16), h("a", { href: x.cle === "services" ? sortie(contexteEntreprise(e.id), "#/reservations") : destination(e, x) }, `${tr(NOMS_ETAPES[x.cle])} : ${texteEtape(x).toLowerCase()}`)))) : null
+      )
+    );
+  };
+
+  // ---- Du service à la banque -----------------------------------------------------------------------------------------------------------------
+  const vars = { mois: nom, demois: deMois(nom) };
+  const tableau = (g, x) => {
+    const textes = TEXTES_POSTES[x.sens];
+    const argent = (n) => contexteEntreprise(g.ids[0]).formatMontant(n, g.devise);
+    const signe = (n) => (n < 0 ? `− ${argent(-n)}` : `+ ${argent(n)}`);
+    const ligne = (libelle, valeur, { classe = "", liste = null } = {}) =>
+      h("li", { class: classe }, liste && liste.length ? h("details", null, h("summary", null, h("span", null, libelle, icone("chevron", 16)), h("strong", null, valeur)), listeCourte(liste, (l) => h("li", null, l.reservation ? lienService(l.reservation) : h("span", null, tr("Service supprimé ou hors de vos droits")), h("b", null, l.texte || argent(l.montant))))) : h("div", null, h("span", null, libelle), h("strong", null, valeur)));
+    const ecarts = x.lignes.map((l) => ({ ...l, texte: signe(l.ecart), quoi: tr(TEXTES_ECARTS[x.sens][l.type]) }));
+    const restants = x.sens === "commission" ? g.aExpliquer.entrees : g.aExpliquer.sorties;
+    return h(
+      "section",
+      { class: "compta-passage" },
+      h("h3", null, x.sens === "commission" ? tr("Commissions") : tr("Nets payés aux partenaires")),
+      h(
+        "ul",
+        null,
+        ligne(tr(textes.prevu, vars), argent(x.prevu), { classe: "depart" }),
+        x.postes.map((p) => ligne(tr(textes[p.cle], vars), signe(p.montant), { liste: p.lignes.map((l) => ({ ...l, texte: argent(l.montant) })) })),
+        ligne(tr(textes.total, vars), argent(x.total), { classe: "total" }),
+        x.banque === null
+          ? h("li", { class: "sans-banque" }, h("p", null, tr("Pas de relevé importé en {devise} pour {mois} : rien à comparer.", { devise: g.devise, mois: nom })))
+          : [
+              ligne(tr(textes.banque, vars), argent(x.banque), { classe: "banque" }),
+              ligne(x.ecart ? tr("Écart à expliquer") : x.lignes.length ? tr("Aucun écart au total, mais des lignes diffèrent") : tr("Aucun écart"), x.ecart ? signe(x.ecart) : argent(0), { classe: x.ecart || x.lignes.length ? "ecart" : "egal", liste: null }),
+            ]
+      ),
+      ecarts.length
+        ? ["pas_vu", "pas_note", "different"].filter((t) => ecarts.some((l) => l.type === t)).map((t) => {
+            const liste = ecarts.filter((l) => l.type === t);
+            return h("details", { class: "compta-ecarts" }, h("summary", null, h("span", null, `${tr(TEXTES_ECARTS[x.sens][t])} (${liste.length})`, icone("chevron", 16)), h("strong", null, signe(Math.round(liste.reduce((s, l) => s + l.ecart * 100, 0)) / 100))), listeCourte(liste, (l) => h("li", null, l.reservation ? lienService(l.reservation) : h("span", null, tr("Service supprimé ou hors de vos droits")), l.moyen ? h("em", null, nomMoyenDe(contexteDeLaLigne(l.reservation), l.moyen)) : null, h("b", null, l.texte))));
+          })
+        : null,
+      x.banque !== null && restants ? h("p", { class: "aide" }, h("a", { href: adresse({ onglet: "banque", extra: { compte: g.comptes[0].id } }) }, x.sens === "commission" ? pluriel(restants, N_("{n} entrée de banque reste à expliquer"), N_("{n} entrées de banque restent à expliquer")) : pluriel(restants, N_("{n} sortie de banque reste à expliquer"), N_("{n} sorties de banque restent à expliquer"))), ".") : null
+    );
+  };
+  const passages = recoupements(d, acces.map((a) => a.id));
+  const blocPassages = passages.length
+    ? h("section", { class: "compta-bloc", "aria-labelledby": "compta-passages" }, h("h2", { id: "compta-passages" }, tr("Du service à la banque")), h("p", { class: "aide" }, tr("Les relevés et le dû suivent la date du service, les statistiques la date de réception, la banque la date du mouvement. Voici le passage de l'un à l'autre.")), passages.map((g) => h("div", { class: "compta-devise" }, passages.length > 1 ? h("p", { class: "compta-devise-nom" }, g.devise) : null, h("div", { class: "compta-passages" }, tableau(g, g.commission), tableau(g, g.net)))))
+    : null;
+
+  // ---- Ce qui a bougé depuis l'envoi -----------------------------------------------------------------------------------------------------------
+  const bouge = c.entreprises.filter((e) => e.bouge.length);
+  let blocBouge = null;
+  if (bouge.length) {
+    const { listeChangements } = await import("./releves-changements.mjs");
+    blocBouge = h(
+      "section",
+      { class: "compta-bloc", "aria-labelledby": "compta-bouge" },
+      h("h2", { id: "compta-bouge" }, tr("Changé depuis l'envoi des relevés")),
+      bouge.flatMap((e) => e.bouge.map((b) => h("details", { class: "compta-bouge", open: bouge.length === 1 && e.bouge.length === 1 }, h("summary", null, h("span", null, h("strong", null, b.nom), " ", h("span", null, [plusieurs ? e.nom : "", tr("envoyé le {date}", { date: formatDate(b.envoye_le) }), pluriel(b.changements.length, N_("{n} ligne changée"), N_("{n} lignes changées"))].filter(Boolean).join(", "))), icone("chevron", 18)), listeChangements(b.changements, contexteEntreprise(e.id).formatMontant), h("p", null, h("a", { href: adresse({ onglet: "releves", detail: b.cle, entite: e.id }) }, tr("Ouvrir le relevé"))))))
+    );
+  }
+
+  if (!c.entreprises.some((e) => utiles(e.etapes).length) && !passages.length) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
+  return h(
+    "div",
+    { class: "compta-mois-vue" },
+    h("p", { class: "compta-etat", role: "status" }, !c.fini ? tr("Le mois n'est pas fini : les chiffres vont encore bouger.") : c.reste ? pluriel(c.reste, N_("Il reste {n} étape avant de clôturer {mois}."), N_("Il reste {n} étapes avant de clôturer {mois}."), { mois: nom }) : tr("Tout est fait pour {mois}.", { mois: nom })),
+    h("div", { class: "compta-registre" }, c.entreprises.map(blocEntreprise)),
+    blocBouge,
+    blocPassages
+  );
+}

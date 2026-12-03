@@ -49,6 +49,7 @@ const ROUTES = [
   [/^#\/agent(?:\/([\w-]+))?$/, "agent", vers(() => import("./views/agent.mjs"), "vueAgent")],
   [/^#\/messages$/, "messages", vers(() => import("./views/messages.mjs"), "vueMessages")],
   [/^#\/fiduciaire$/, "fiduciaire", vers(() => import("./views/fiduciaire.mjs"), "vueFiduciaire")],
+  [/^#\/comptabilite(?:[/?].*)?$/, "comptabilite", vers(() => import("./views/comptabilite.mjs"), "vueComptabilite")],
   [/^#\/salaires(?:\/([\w-]+))?(?:\/([\w-]+))?(?:\?.*)?$/, "salaires", vers(() => import("./views/salaires.mjs"), "vueSalaires")],
   [/^#\/banque(?:\?.*)?$/, "banque", vers(() => import("./views/banque.mjs"), "vueBanque")],
   [/^#\/fiduciaire\/releves(?:\/(\d{4}-\d{2})(?:\/([^/?]+))?)?$/, "fiduciaire", vers(() => import("./views/releves.mjs"), "vueReleves")],
@@ -328,7 +329,7 @@ function ecrans() {
         : [],
     },
     // Comptabilité : le module Salaires (01.12.2026), éteint par défaut, pour qui a « salaires.voir ».
-    { titre: tr("Comptabilité"), items: si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" }) },
+    { titre: tr("Finances"), items: [{ href: "#/comptabilite", libelle: tr("Comptabilité"), cle: "comptabilite", icone: "billet" }, ...si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" })] },
     {
       // « Pilotage » : l'entrée « Administration » (administratrice générale) ne répète plus le titre de son groupe (FI-10).
       titre: tr("Pilotage"),

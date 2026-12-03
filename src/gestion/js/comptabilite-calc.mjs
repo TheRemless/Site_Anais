@@ -1,0 +1,235 @@
+// Écran Comptabilité : la clôture d'un mois, entreprise par entreprise, et le passage « du service à la banque ». Logique pure, sans navigateur
+// ni base ; les totaux viennent des mêmes fonctions que les écrans d'origine (À encaisser, Dû, Fiduciaire, Relevés, Banque), pour que les chiffres
+// se recoupent d'un écran à l'autre. Testée par tests/gestion-comptabilite.test.js.
+// Une règle de dates pour tout le mois : on regarde ce qui est resté en attente jusqu'à sa fin, services des mois d'avant compris (`avant`).
+import { aRecevoirParPartenaire, sommeRestes } from "./encaisser-calc.mjs";
+import { duParPartenaire } from "./operations-calc.mjs";
+import { versementsDe } from "./paiements-partenaire-calc.mjs";
+import { compteParStatut } from "./banque-calc.mjs";
+
+const c2 = (x) => Math.round((Number(x) || 0) * 100);
+const rond = (c) => c / 100;
+const nombre = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
+export const finDe = (mois) => {
+  const [a, m] = mois.split("-").map(Number);
+  return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+};
+export const moisDe = (iso) => String(iso || "").slice(0, 7);
+// Le service compte-t-il pour la clôture de ce mois : rendu ce mois-ci ou avant. Sans date, il n'est d'aucun mois.
+export const jusquA = (mois) => (iso) => !!iso && moisDe(iso) <= mois;
+
+const ETAT = (n, total) => (n ? "a_faire" : total ? "fait" : "rien");
+const actives = (reservations, ecartees) => (reservations || []).filter((r) => r.statut !== "annule" && !ecartees.has(r.dossier_id));
+
+// ---- Les étapes -----------------------------------------------------------------------------------------------------------------------
+// Une étape : { cle, etat: "a_faire" | "fait" | "rien" | "attente" | "illisible", n, montants: [{ montant, devise }], avant, ... }. « rien » : aucune
+// ligne ne la concerne ce mois-ci ; « attente » : le mois n'est pas fini ; « illisible » : la lecture a échoué, on ne dit pas « fait ».
+
+// Ce qui manque à un service pour que le mois se calcule. Le net ne manque qu'à qui a le droit de le voir. Une commission sans montant prévu se règle dans
+// À encaisser, au moment où elle est reçue : elle est comptée là, pas deux fois.
+export function manquesDuService(r, n, { voitNets = false, avecPrix = true } = {}) {
+  const m = [];
+  if (!r.partenaire_id) m.push("prestataire");
+  if (avecPrix && nombre(r.montant_vente) === null) m.push("prix");
+  if (voitNets && !r.paye_sur_place && nombre(n && n.net_prevu) === null && nombre(n && n.net_paye) === null) m.push("net");
+  return m;
+}
+export function etapeServices({ reservations, netDe, ecartees = new Set(), mois, voitNets = false }) {
+  const duMois = actives(reservations, ecartees).filter((r) => moisDe(r.date_service) === mois);
+  const lignes = duMois.map((r) => ({ reservation: r, manques: manquesDuService(r, netDe(r), { voitNets }) })).filter((x) => x.manques.length);
+  return { cle: "services", etat: ETAT(lignes.length, duMois.length), n: lignes.length, total: duMois.length, montants: [], lignes };
+}
+
+// Les clients qui doivent encore, pour un départ passé ou du mois. `resumes` : ceux de calc.mjs (mêmes lignes que « Les clients doivent »).
+export const clientsQuiDoivent = (resumes) => (resumes || []).filter((r) => (r.statut === "accepte" || r.statut === "acompte") && r.reste > 0);
+export function etapeClients({ resumes, mois, devise }) {
+  const dans = jusquA(mois);
+  const lignes = clientsQuiDoivent(resumes).filter((r) => dans(r.dossier.date_depart));
+  const total = (resumes || []).filter((r) => r.total > 0 && moisDe(r.dossier.date_depart) === mois).length;
+  return { cle: "clients", etat: ETAT(lignes.length, total), n: lignes.length, total, montants: lignes.map((r) => ({ montant: r.reste, devise: r.devise || devise })), avant: lignes.filter((r) => moisDe(r.dossier.date_depart) < mois).length, montantsAvant: lignes.filter((r) => moisDe(r.dossier.date_depart) < mois).map((r) => ({ montant: r.reste, devise: r.devise || devise })), lignes };
+}
+
+export function etapeCommissions({ reservations, netDe, ecartees = new Set(), mois, devise, ajd = "" }) {
+  const dans = jusquA(mois);
+  const sur = (reservations || []).filter((r) => r.paye_sur_place && dans(r.date_service));
+  const partenaires = aRecevoirParPartenaire(sur, netDe, { ecartees, ajd });
+  const dossiers = partenaires.flatMap((p) => p.dossiers);
+  const anciens = dossiers.filter((d) => d.date && moisDe(d.date) < mois);
+  const total = actives(sur, ecartees).filter((r) => moisDe(r.date_service) === mois).length;
+  return { cle: "commissions", etat: ETAT(dossiers.length, total), n: dossiers.length, total, partenaires: partenaires.length, sansMontant: dossiers.filter((d) => d.sansCommission === d.reservations.length).length, montants: [{ montant: sommeRestes(dossiers), devise }], avant: anciens.length, montantsAvant: [{ montant: sommeRestes(anciens), devise }], lignes: partenaires };
+}
+
+export function etapeDu({ reservations, netDe, ecartees = new Set(), mois, devise }) {
+  const groupes = duParPartenaire(reservations || [], netDe, ecartees).filter((g) => g.mois !== "sans-date" && g.mois <= mois);
+  const dus = groupes.filter((g) => g.reste > 0);
+  const anciens = dus.filter((g) => g.mois < mois);
+  const somme = (liste) => rond(liste.reduce((s, g) => s + c2(g.reste), 0));
+  return { cle: "du", etat: ETAT(dus.length, groupes.filter((g) => g.mois === mois).length), n: new Set(dus.map((g) => g.partenaire_id || "")).size, total: groupes.filter((g) => g.mois === mois).length, montants: [{ montant: somme(dus), devise }], avant: anciens.length, montantsAvant: [{ montant: somme(anciens), devise }], lignes: dus };
+}
+
+// Factures pour la fiduciaire. `preparer` : ce que la base propose (toutes entreprises), `factures` : celles déjà créées ; `id` : l'entreprise.
+// Une ligne se rattache au mois de son service ; un service supprimé ou sans date, encore facturé, se montre toujours.
+// `cause` : ce qui empêche de créer la facture, null quand il suffit de la créer.
+export function causeFacture(l) {
+  if (l.a_revoir && !l.type) return (l.manque || [])[0] || "a_revoir";
+  if (!l.destinataire_nom) return "sans_prestataire";
+  if (!l.destinataire_adresse) return "sans_adresse";
+  if (l.type === "avoir") return "avoir";
+  return null;
+}
+export const facturesAPreparer = ({ preparer, id, mois = null, responsable = true }) =>
+  (preparer || []).filter((l) => l.entite_id === id && (!mois || !l.date_service || moisDe(l.date_service) <= mois) && (responsable || (l.type === "facture" && !l.a_revoir)));
+export function etapeFactures({ preparer, id, mois, responsable = true, releves = null }) {
+  const lignes = facturesAPreparer({ preparer, id, mois, responsable }).map((l) => ({ ...l, cause: causeFacture(l) }));
+  const pretes = lignes.filter((l) => !l.cause);
+  // Les services du mois qu'on ne peut pas encore facturer, avec ce qu'il faut attendre (commission, paiement du client ou du prestataire) : lus sur
+  // les relevés, qui portent le même calcul que les factures.
+  const attente = new Map();
+  for (const r of releves || []) for (const l of r.lignes) if (l.signal === "sans_facture" && l.manque.length) for (const m of l.manque) attente.set(m, (attente.get(m) || 0) + 1);
+  const montants = pretes.map((l) => ({ montant: l.montant, devise: l.devise }));
+  return { cle: "factures", etat: ETAT(lignes.length, lignes.length), n: lignes.length, pretes: pretes.length, bloquees: lignes.length - pretes.length, montants, avant: lignes.filter((l) => l.date_service && moisDe(l.date_service) < mois).length, lignes, attente: [...attente].map(([code, n]) => ({ code, n })) };
+}
+// Créées, pas encore envoyées. La facture d'un service de novembre créée en décembre compte pour novembre.
+export function etapeEnvoi({ factures, id, mois, dateService = () => null }) {
+  const siennes = (factures || []).filter((f) => f.entite_id === id && moisDe(dateService(f.reservation_id) || f.date_facture) <= mois);
+  const lignes = siennes.filter((f) => !f.envoyee_le);
+  const duMois = siennes.filter((f) => moisDe(dateService(f.reservation_id) || f.date_facture) === mois).length;
+  return { cle: "envoi", etat: ETAT(lignes.length, duMois), n: lignes.length, total: duMois, montants: lignes.map((f) => ({ montant: Number(f.montant), devise: f.devise })), lignes };
+}
+
+// Relevés par partenaire : `releves` vient de relevesDuMois. Tout est fait quand chaque relevé est parti et dit encore la même chose.
+export function etapeReleves({ releves }) {
+  const siens = (releves || []).filter((r) => r.cle);
+  const de = (...codes) => siens.filter((r) => codes.includes(r.etat.code));
+  const preparer = de("a_preparer", "perime");
+  const envoyer = de("prepare");
+  const modifies = de("modifie");
+  const n = preparer.length + envoyer.length + modifies.length;
+  return { cle: "releves", etat: ETAT(n, siens.length), n, total: siens.length, montants: [], preparer: preparer.length, envoyer: envoyer.length, modifies: modifies.length, lignes: [...modifies, ...envoyer, ...preparer] };
+}
+
+// Salaires : un salarié en poste à la fin du mois attend une fiche émise pour ce mois. `fiches` : { periode, statut, employe_id }.
+export function etapeSalaires({ employes, fiches, mois }) {
+  const fin = finDe(mois);
+  const enPoste = (employes || []).filter((e) => e.actif !== false && (!e.date_entree || e.date_entree <= fin));
+  const payes = new Set((fiches || []).filter((f) => moisDe(f.periode) === mois && f.statut === "emise").map((f) => f.employe_id));
+  const lignes = enPoste.filter((e) => !payes.has(e.id));
+  return { cle: "salaires", etat: ETAT(lignes.length, enPoste.length), n: lignes.length, total: enPoste.length, montants: [], lignes };
+}
+
+// La banque, compte par compte : le relevé est-il là jusqu'à la fin du mois, et que reste-t-il à expliquer ? `d` : banqueMois.
+export function etapesCompte({ compte, d, mois, ajd }) {
+  if (!d) return [{ cle: "import", compte, etat: "illisible", n: 0, montants: [] }];
+  const fini = ajd > finDe(mois);
+  const imp = d.imp;
+  // « Mois complet » en alerte : le fichier a été demandé avant la fin du mois, il peut manquer des lignes.
+  const partiel = !!imp && (imp.controles || []).some((c) => c.code === "mois_complet" && c.etat !== "ok");
+  const pret = !!imp && !partiel;
+  const etapes = [{ cle: "import", compte, etat: pret ? "fait" : fini ? "a_faire" : "attente", n: pret ? 0 : 1, montants: [], partiel, importe: !!imp }];
+  if (imp) {
+    const s = compteParStatut(d.mouvements);
+    const n = s.propose + s.a_expliquer;
+    etapes.push({ cle: "expliquer", compte, etat: ETAT(n, d.mouvements.length), n, total: d.mouvements.length, proposes: s.propose, montants: [] });
+  }
+  return etapes;
+}
+
+export const resteAFaire = (etapes) => (etapes || []).filter((e) => e.etat === "a_faire" || e.etat === "illisible");
+export const utiles = (etapes) => (etapes || []).filter((e) => e.etat !== "rien");
+
+// ---- Du service à la banque ---------------------------------------------------------------------------------------------------------------
+// Pourquoi les totaux d'un même mois ne se ressemblent pas d'un écran à l'autre : les relevés et le dû suivent la date du service, les statistiques la
+// date de réception, la banque la date du mouvement. Le passage de l'un à l'autre, au centime, dans UNE devise :
+//   prévu des services du mois − pas encore reçu ± écarts − reçu avant le mois − reçu après + reçu ce mois-ci pour d'autres mois = reçu ce mois-ci (Gestion),
+//   puis l'écart avec ce que la banque a rapproché ce mois-ci, ligne par ligne.
+// `sens` : « commission » (entrées) ou « net » (sorties). `services` : [{ reservation, net, annule }] de toutes les entreprises de la devise.
+// `parts` : les parts validées des mouvements du mois { cible, cible_id, montant, mouvement_id } ; null sans relevé importé.
+const versements = {
+  // Une commission reçue en plusieurs fois n'a qu'une date, celle du dernier versement.
+  commission: (n) => (nombre(n.commission_recue) ? [{ date: n.commission_recue_le || n.commission_partielle_le || null, montant: Number(n.commission_recue), moyen: n.commission_recue_moyen || null }] : []),
+  net: (n) => {
+    const v = versementsDe(n);
+    return v.length ? v.map((x) => ({ date: x.date || null, montant: Number(x.montant), moyen: x.moyen || null })) : nombre(n.net_paye) ? [{ date: n.paye_le || null, montant: Number(n.net_paye), moyen: n.paye_moyen || null }] : [];
+  },
+};
+export const POSTES = ["pas_encore", "ecarts", "annules", "avant", "apres", "sans_date", "autres_mois"];
+export function duServiceALaBanque({ sens, mois, services, parts = null }) {
+  const poste = Object.fromEntries(POSTES.map((p) => [p, { cle: p, centimes: 0, lignes: [] }]));
+  const ajouter = (p, centimes, x) => {
+    if (!centimes) return;
+    poste[p].centimes += centimes;
+    poste[p].lignes.push({ ...x, montant: rond(Math.abs(centimes)), signe: Math.sign(centimes) });
+  };
+  let prevu = 0;
+  let nbPrevus = 0;
+  let recu = 0;
+  const notes = new Map();
+  for (const s of services || []) {
+    const n = s.net || {};
+    const concerne = sens === "commission" ? !!s.reservation.paye_sur_place : !s.reservation.paye_sur_place;
+    const vs = versements[sens](n);
+    // Un service passé de « sur place » à « chez nous » garde ce qui a été versé : l'argent a bougé, il se montre.
+    if (!concerne && !vs.length) continue;
+    const annule = s.annule || !concerne;
+    const regle = vs.reduce((t, v) => t + c2(v.montant), 0);
+    const duMois = moisDe(s.reservation.date_service) === mois;
+    const ligne = { reservation: s.reservation, net: s.net };
+    if (duMois) {
+      const p = annule ? 0 : c2(sens === "commission" ? n.commission_prevue : n.net_prevu);
+      if (p) nbPrevus++;
+      prevu += p;
+      const solde = sens === "commission" ? !!n.commission_recue_le : nombre(n.net_prevu) === null;
+      if (annule) ajouter("annules", regle, ligne);
+      else if (!solde && regle < p) ajouter("pas_encore", regle - p, ligne);
+      else ajouter("ecarts", regle - p, ligne);
+    }
+    for (const v of vs) {
+      const m = moisDe(v.date);
+      if (m === mois) {
+        recu += c2(v.montant);
+        if (!duMois) ajouter("autres_mois", c2(v.montant), { ...ligne, date: v.date });
+        if (s.net) notes.set(s.net.id, { ...ligne, centimes: ((notes.get(s.net.id) || {}).centimes || 0) + c2(v.montant), date: v.date, moyen: v.moyen });
+      } else if (duMois) ajouter(!m ? "sans_date" : m < mois ? "avant" : "apres", -c2(v.montant), { ...ligne, date: v.date });
+    }
+  }
+  const sortie = { sens, mois, prevu: rond(prevu), nbPrevus, postes: POSTES.map((p) => ({ ...poste[p], montant: rond(poste[p].centimes) })).filter((p) => p.lignes.length), total: rond(recu), banque: null, ecart: null, lignes: [] };
+  if (!parts) return sortie;
+  const parFiche = new Map((services || []).filter((s) => s.net).map((s) => [s.net.id, s]));
+  const banque = new Map();
+  for (const p of parts) if (p.cible === sens && p.cible_id) banque.set(p.cible_id, (banque.get(p.cible_id) || 0) + c2(p.montant));
+  let total = 0;
+  for (const [id, centimes] of banque) {
+    total += centimes;
+    const note = (notes.get(id) || {}).centimes || 0;
+    if (note !== centimes) sortie.lignes.push({ type: note ? "different" : "pas_note", reservation: (parFiche.get(id) || {}).reservation || null, net: (parFiche.get(id) || {}).net || null, note: rond(note), banque: rond(centimes), ecart: rond(centimes - note) });
+  }
+  for (const [id, x] of notes) if (!banque.has(id)) sortie.lignes.push({ type: "pas_vu", reservation: x.reservation, net: x.net, moyen: x.moyen, date: x.date, note: rond(x.centimes), banque: 0, ecart: rond(-x.centimes) });
+  sortie.banque = rond(total);
+  sortie.ecart = rond(total - recu);
+  sortie.lignes.sort((a, b) => Math.abs(b.ecart) - Math.abs(a.ecart));
+  return sortie;
+}
+
+// ---- Ce qui a bougé depuis l'envoi ----------------------------------------------------------------------------------------------------------
+// Un mois passé peut encore changer : dossier supprimé, prix ou commission corrigés. Comparé au dernier relevé envoyé, ligne par ligne.
+export const bougeDepuisLEnvoi = (releves) => (releves || []).filter((r) => r.etat.code === "modifie").map((r) => ({ cle: r.cle, nom: r.nom, envoye_le: r.etat.envoyee.envoye_le, version: r.etat.envoyee.version, changements: r.etat.changements }));
+
+// ---- Adresses -----------------------------------------------------------------------------------------------------------------------------------
+// #/comptabilite/2026-11, #/comptabilite/2026-11/encaisser?e=<entreprise>&tout=1. Les anciennes adresses (#/banque, #/fiduciaire, #/fiduciaire/releves,
+// #/encaisser, #/du) ouvrent le même écran, sur leur onglet et sur l'entreprise active.
+const ANCIENNES = [[/^#\/banque$/, "banque"], [/^#\/fiduciaire$/, "fiduciaire"], [/^#\/fiduciaire\/releves(?:\/(\d{4}-\d{2})(?:\/([^/]+))?)?$/, "releves"], [/^#\/encaisser$/, "encaisser"], [/^#\/du$/, "du"]];
+export function lireAdresse(hash) {
+  const [chemin, requete = ""] = String(hash || "").split("?");
+  const params = new URLSearchParams(requete);
+  const m = /^#\/comptabilite(?:\/(\d{4}-(?:0[1-9]|1[0-2])))?(?:\/([a-z]+))?(?:\/([^/]+))?$/.exec(chemin);
+  if (m) return { ancienne: false, mois: m[1] || null, onglet: m[2] || null, detail: m[3] ? decodeURIComponent(m[3]) : null, entite: params.get("e") || null, params };
+  for (const [re, onglet] of ANCIENNES) {
+    const x = re.exec(chemin);
+    if (x) return { ancienne: true, mois: x[1] || (/^\d{4}-\d{2}$/.test(params.get("mois") || "") ? params.get("mois") : null), onglet, detail: x[2] ? decodeURIComponent(x[2]) : null, entite: null, params };
+  }
+  return { ancienne: false, mois: null, onglet: null, detail: null, entite: null, params };
+}
+export function adresseCompta({ mois, onglet = null, detail = null, entite = null, extra = {} }) {
+  const q = new URLSearchParams({ ...(entite ? { e: entite } : {}), ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== null && v !== undefined && v !== "")) }).toString();
+  return `#/comptabilite/${mois}${onglet ? `/${onglet}` : ""}${detail ? `/${encodeURIComponent(detail)}` : ""}${q ? `?${q}` : ""}`;
+}

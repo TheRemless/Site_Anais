@@ -1,0 +1,134 @@
+// Les mots de la clôture d'un mois : ce que dit chaque étape, et ce qui bloque une facture.
+import { tr, N_, pluriel } from "./i18n.mjs";
+
+// Le nom court d'une étape (ligne de la feuille de clôture).
+export const NOMS_ETAPES = {
+  import: N_("Relevé bancaire"),
+  expliquer: N_("Mouvements expliqués"),
+  services: N_("Services complets"),
+  clients: N_("Clients"),
+  commissions: N_("Commissions"),
+  du: N_("Partenaires payés"),
+  factures: N_("Factures fiduciaire"),
+  envoi: N_("Envoi des factures"),
+  releves: N_("Relevés par partenaire"),
+  salaires: N_("Salaires"),
+};
+// Ce qui se dit quand l'étape est faite.
+const FAIT = {
+  import: N_("Importé"),
+  expliquer: N_("Tous expliqués"),
+  services: N_("Rien ne manque"),
+  clients: N_("Tous à jour"),
+  commissions: N_("Toutes reçues"),
+  du: N_("Tout est payé"),
+  factures: N_("Toutes créées"),
+  envoi: N_("Toutes envoyées"),
+  releves: N_("Tous envoyés"),
+  salaires: N_("Toutes les fiches émises"),
+};
+// Ce qui reste, avec son nombre. Le montant s'affiche à part.
+const RESTE = {
+  expliquer: [N_("{n} mouvement à expliquer"), N_("{n} mouvements à expliquer")],
+  services: [N_("{n} service à compléter"), N_("{n} services à compléter")],
+  clients: [N_("{n} client à encaisser"), N_("{n} clients à encaisser")],
+  commissions: [N_("{n} commission à recevoir"), N_("{n} commissions à recevoir")],
+  du: [N_("{n} partenaire à payer"), N_("{n} partenaires à payer")],
+  envoi: [N_("{n} facture à envoyer"), N_("{n} factures à envoyer")],
+  salaires: [N_("{n} fiche de salaire à émettre"), N_("{n} fiches de salaire à émettre")],
+};
+const CREER = [N_("{n} facture à créer"), N_("{n} factures à créer")];
+const BLOQUEES = [N_("{n} facture bloquée"), N_("{n} factures bloquées")];
+const RELEVES = {
+  preparer: [N_("{n} relevé à préparer"), N_("{n} relevés à préparer")],
+  envoyer: [N_("{n} relevé à envoyer"), N_("{n} relevés à envoyer")],
+  modifies: [N_("{n} relevé modifié depuis l'envoi"), N_("{n} relevés modifiés depuis l'envoi")],
+};
+
+// La phrase d'une étape.
+export function texteEtape(e) {
+  if (e.etat === "illisible") return tr("Lecture impossible");
+  if (e.cle === "import") return e.etat === "fait" ? tr(FAIT.import) : e.partiel ? tr("Importé avant la fin du mois") : e.etat === "attente" ? tr("À importer à la fin du mois") : tr("À importer");
+  if (e.etat !== "a_faire") return tr(FAIT[e.cle]);
+  if (e.cle === "factures") return e.pretes ? pluriel(e.pretes, ...CREER) : pluriel(e.bloquees, ...BLOQUEES);
+  if (e.cle === "releves") return ["modifies", "envoyer", "preparer"].filter((k) => e[k]).map((k) => pluriel(e[k], ...RELEVES[k]))[0];
+  return pluriel(e.n, ...RESTE[e.cle]);
+}
+
+export const MANQUES = {
+  prestataire: N_("{n} sans prestataire"),
+  prix: N_("{n} sans prix"),
+  net: N_("{n} sans prix net"),
+};
+// Ce qui bloque une facture, en peu de mots (l'écran Fiduciaire dit le reste, ligne par ligne).
+const CAUSES = {
+  sans_prestataire: N_("{n} sans prestataire"),
+  sans_adresse: N_("{n} sans l'adresse du prestataire"),
+  partenaire_change: N_("{n} dont le prestataire a changé"),
+  service_supprime: N_("{n} dont le service est supprimé"),
+  avoir: N_("{n} à corriger par un avoir"),
+};
+const texteCause = (code, n) => tr(CAUSES[code] || N_("{n} au calcul à revoir"), { n });
+// Ce que les factures du mois attendent encore avant de pouvoir exister.
+const ATTENTES = {
+  commission_non_recue: N_("{n} attendent la commission"),
+  date_reception: N_("{n} sans date de réception"),
+  prix_vente: N_("{n} sans prix"),
+  client_non_solde: N_("{n} attendent le paiement du client"),
+  prestataire_non_paye: N_("{n} attendent le paiement du prestataire"),
+  marge_nulle: N_("{n} sans marge"),
+};
+
+// Le détail d'une étape, en une ou deux courtes phrases : de quoi savoir par où commencer sans ouvrir l'écran. `sommes` : le texte d'une liste de montants.
+export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
+  const t = [];
+  if (e.etat !== "a_faire") return t;
+  if (e.cle === "services") t.push(Object.keys(MANQUES).map((k) => [k, e.lignes.filter((l) => l.manques.includes(k)).length]).filter(([, n]) => n).map(([k, n]) => tr(MANQUES[k], { n })).join(", "));
+  if (e.cle === "expliquer" && e.proposes) t.push(pluriel(e.proposes, N_("{n} proposé, à relire"), N_("{n} proposés, à relire")));
+  if (e.cle === "factures") {
+    const causes = new Map();
+    for (const l of e.lignes) if (l.cause) causes.set(l.cause, (causes.get(l.cause) || 0) + 1);
+    if (causes.size) t.push(tr("Bloquées : {causes}", { causes: [...causes].map(([c, n]) => texteCause(c, n)).join(", ") }));
+    if (e.attente.length) t.push(tr("Pas encore possibles : {causes}", { causes: e.attente.map((a) => tr(ATTENTES[a.code] || N_("{n} au calcul à revoir"), { n: a.n })).join(", ") }));
+  }
+  if (e.cle === "releves") t.push(...["modifies", "envoyer", "preparer"].filter((k) => e[k]).slice(1).map((k) => pluriel(e[k], ...RELEVES[k])));
+  if (e.sansMontant) t.push(tr("{n} sans commission prévue", { n: e.sansMontant }));
+  if (e.avant && e.avant === e.lignes.length && e.cle !== "du" && e.cle !== "commissions") t.push(tr("Tout date d'avant {mois}", { mois: nomMois }));
+  else if (e.avant) t.push(e.montantsAvant ? tr("Dont {montant} d'avant {mois}", { montant: sommes(e.montantsAvant), mois: nomMois }) : tr("Dont {n} d'avant {mois}", { n: e.avant, mois: nomMois }));
+  return t;
+}
+
+// « de novembre », « d'octobre » : le mois après une préposition, en français.
+export const deMois = (mois) => (/^[aàâoô]/i.test(mois) ? `d'${mois}` : `de ${mois}`);
+
+// Les postes du passage « du service à la banque ».
+export const TEXTES_POSTES = {
+  commission: {
+    prevu: N_("Commissions des services {demois}"),
+    pas_encore: N_("Pas encore reçues"),
+    ecarts: N_("Reçu différent du prévu"),
+    annules: N_("Reçues sur des services annulés"),
+    avant: N_("Reçues avant {mois}"),
+    apres: N_("Reçues après {mois}"),
+    sans_date: N_("Reçues, sans date notée"),
+    autres_mois: N_("Reçues en {mois} pour d'autres mois"),
+    total: N_("Reçues en {mois}"),
+    banque: N_("Entrées en banque, rapprochées à une commission"),
+  },
+  net: {
+    prevu: N_("Nets des services {demois}"),
+    pas_encore: N_("Pas encore payés"),
+    ecarts: N_("Payé différent du prévu"),
+    annules: N_("Payés sur des services annulés"),
+    avant: N_("Payés avant {mois}"),
+    apres: N_("Payés après {mois}"),
+    sans_date: N_("Payés, sans date notée"),
+    autres_mois: N_("Payés en {mois} pour d'autres mois"),
+    total: N_("Payés en {mois}"),
+    banque: N_("Sorties de banque, rapprochées à un net"),
+  },
+};
+export const TEXTES_ECARTS = {
+  commission: { pas_vu: N_("Noté reçu, pas rapproché en banque"), pas_note: N_("En banque, pas noté reçu ce mois-ci"), different: N_("Montants différents") },
+  net: { pas_vu: N_("Noté payé, pas rapproché en banque"), pas_note: N_("En banque, pas noté payé ce mois-ci"), different: N_("Montants différents") },
+};
