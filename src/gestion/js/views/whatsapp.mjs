@@ -2075,6 +2075,13 @@ function saisieDe(c) {
   // État courant, posé par maj.
   const s = { id, noeud, zone, mode: "libre", propId: null, ctx: null, envoiEnCours: false, piece: null };
 
+  // Le champ se redessine à chaque événement, parfois entre l'appui et le relâchement : un bouton remplacé à ce moment ne reçoit aucun clic.
+  // Les boutons ne sont donc refaits que si ce qu'ils montrent ou font a changé (`dessin`).
+  const dessiner = (bloc, dessin, enfants) => {
+    if (bloc.dessin === dessin) return;
+    bloc.dessin = dessin;
+    bloc.replaceChildren(...enfants());
+  };
   const texte = () => zone.value;
   const ajuster = () => {
     if (!zone.isConnected) return;
@@ -2134,12 +2141,13 @@ function saisieDe(c) {
     else if (!issue && ouvrirLien.parentNode !== outils) outils.insertBefore(ouvrirLien, morceaux);
     const m = s.mode === "preparee" ? morceauxReponse(texte()) : [];
     morceaux.hidden = m.length < 2;
-    morceaux.replaceChildren(...(m.length < 2 ? [] : [h("span", { class: "wa-note" }, tr("{n} messages courts", { n: m.length })), ...m.map((x, i) => h("button", { class: "lien", type: "button", onclick: (e) => copierFait(e.currentTarget, x) }, tr("Copier le {n}", { n: i + 1 })))]));
+    dessiner(morceaux, JSON.stringify([langueActive(), m]), () => (m.length < 2 ? [] : [h("span", { class: "wa-note" }, tr("{n} messages courts", { n: m.length })), ...m.map((x, i) => h("button", { class: "lien", type: "button", onclick: (e) => copierFait(e.currentTarget, x) }, tr("Copier le {n}", { n: i + 1 })))]));
     // « Préparer une réponse » : champ vide, client qui attend, IA permise pour ce contact, aucune réponse en route.
     preparerBouton.hidden = !ctx.preparable || s.mode !== "libre" || !vide;
     const enRoute = preparationsDemandees.has(id) || (ctx.p && ctx.p.statut === "en_cours");
     preparerBouton.disabled = enRoute;
-    preparerBouton.replaceChildren(...(enRoute ? [h("span", { class: "agent-point", "aria-hidden": "true" }), h("span", null, tr("Préparation…"))] : [icone("etincelle", 18), h("span", null, tr("Préparer une réponse"))]));
+    const libelle = enRoute ? tr("Préparation…") : tr("Préparer une réponse");
+    dessiner(preparerBouton, libelle, () => [enRoute ? h("span", { class: "agent-point", "aria-hidden": "true" }) : icone("etincelle", 18), h("span", null, libelle)]);
     gestes.hidden = !gestes.childElementCount;
     outils.hidden = [preparerBouton, copierBouton, ouvrirLien, morceaux].every((b) => b.hidden);
     // Rechargement retenu seulement pour une réponse préparée retouchée (son texte ne vit qu'en mémoire) ; le brouillon libre est gardé dans
@@ -2404,30 +2412,32 @@ function saisieDe(c) {
     // Réponse arrivée pendant que la personne écrit autre chose : proposée, jamais imposée.
     prete.hidden = !choix.prete;
     if (choix.prete)
-      prete.replaceChildren(
+      dessiner(prete, `${langueActive()} ${aFaire.id}`, () => [
         icone("etincelle", 16),
         h("span", null, tr("Une réponse préparée est prête.")),
-        h("button", { class: "lien", type: "button", onclick: () => (choisies.set(id, aFaire.id), rafraichir()) }, tr("La mettre dans le champ"))
-      );
+        h("button", { class: "lien", type: "button", onclick: () => (choisies.set(id, aFaire.id), rafraichir()) }, tr("La mettre dans le champ")),
+      ]);
     // En-tête de la réponse préparée : badge, langue, entreprise, puis « Marquer traitée » et « Ignorer ».
     if (s.mode === "preparee") {
       const pour = aFaire.entite_id && aFaire.entite_id !== conv.entite_id ? entite(aFaire.entite_id) : null;
-      const traiteeB = h("button", { class: "lien", type: "button" }, tr("Marquer traitée"));
-      const ignorerB = h("button", { class: "lien", type: "button" }, tr("Ignorer"));
-      traiteeB.addEventListener("click", () => traiter(aFaire, "traitee", [traiteeB, ignorerB]));
-      ignorerB.addEventListener("click", () => ignorer(conv, aFaire, s));
-      tete.replaceChildren(...[
-        h("span", { class: "wa-saisie-badge", ...(pour ? { title: tr("préparée pour {nom}", { nom: pour.nom }) } : {}) }, icone("etincelle", 16), tr("Réponse préparée"), pour ? h("span", { class: "visuellement-cache" }, ` (${tr("préparée pour {nom}", { nom: pour.nom })})`) : null),
-        aFaire.langue ? h("span", { class: "tag" }, aFaire.langue.toUpperCase()) : null,
-        pour ? h("span", { class: "wa-pour", title: tr("préparée pour {nom}", { nom: pour.nom }) }, tr("préparée pour {nom}", { nom: pour.nom })) : null,
-        gestes,
-      ].filter(Boolean));
-      gestes.replaceChildren(...(lecture ? [] : [traiteeB, ignorerB]));
+      dessiner(tete, JSON.stringify([langueActive(), aFaire.id, aFaire.texte, aFaire.langue, pour && pour.nom, lecture]), () => {
+        const traiteeB = h("button", { class: "lien", type: "button" }, tr("Marquer traitée"));
+        const ignorerB = h("button", { class: "lien", type: "button" }, tr("Ignorer"));
+        traiteeB.addEventListener("click", () => traiter(aFaire, "traitee", [traiteeB, ignorerB]));
+        ignorerB.addEventListener("click", () => ignorer(conv, aFaire, s));
+        gestes.replaceChildren(...(lecture ? [] : [traiteeB, ignorerB]));
+        return [
+          h("span", { class: "wa-saisie-badge", ...(pour ? { title: tr("préparée pour {nom}", { nom: pour.nom }) } : {}) }, icone("etincelle", 16), tr("Réponse préparée"), pour ? h("span", { class: "visuellement-cache" }, ` (${tr("préparée pour {nom}", { nom: pour.nom })})`) : null),
+          aFaire.langue ? h("span", { class: "tag" }, aFaire.langue.toUpperCase()) : null,
+          pour ? h("span", { class: "wa-pour", title: tr("préparée pour {nom}", { nom: pour.nom }) }, tr("préparée pour {nom}", { nom: pour.nom })) : null,
+          gestes,
+        ].filter(Boolean);
+      });
       const liste = avertissements({ ...aFaire, avertissements: filtre.visibles });
       avs.hidden = !liste.length;
       avs.replaceChildren(...liste.map((a) => h("li", { class: a.niveau }, icone(a.niveau === "alerte" ? "alerte" : "coche", 16), h("span", null, tr(a.texte, a.vars)))));
     } else {
-      tete.replaceChildren();
+      dessiner(tete, "", () => []);
       gestes.replaceChildren();
       avs.hidden = true;
       avs.replaceChildren();
