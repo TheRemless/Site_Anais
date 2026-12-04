@@ -32,7 +32,7 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
       // La carte se refait quand la réponse se termine : on la mesure une fois posée.
       await expect(async () => c.evaluate((n) => n.scrollIntoView({ block: "center" }), null, { timeout: 2000 })).toPass();
       // Rien ne déborde, et chaque cible visible de la carte fait au moins 44 px.
-      const mesures = await c.evaluate((n) => ({ large: document.documentElement.scrollWidth - document.documentElement.clientWidth, dedans: n.scrollWidth - n.clientWidth, cibles: [...n.querySelectorAll("button, input:not([type=checkbox]), select, label.case, a.bouton")].filter((x) => x.getClientRects().length).map((x) => [x.textContent.trim().slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter(([, t]) => t < 44) }));
+      const mesures = await c.evaluate((n) => ({ large: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth), dedans: Math.max(0, n.scrollWidth - n.clientWidth), cibles: [...n.querySelectorAll("button, input:not([type=checkbox]), select, label.case, a.bouton")].filter((x) => x.getClientRects().length).map((x) => [x.textContent.trim().slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter(([, t]) => t < 44) }));
       expect(mesures, quoi).toEqual({ large: 0, dedans: 0, cibles: [] });
       if (process.env.CAPTURES) await page.screenshot({ path: path.join(process.env.CAPTURES, `${nom.replace(/\W+/g, "-")}-${quoi}.png`) });
     };
