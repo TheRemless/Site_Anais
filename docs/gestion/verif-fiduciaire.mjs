@@ -40,7 +40,9 @@ const M222 = "migration-222-fiduciaire-commission-partielle.sql";
 const M255 = "migration-255-nets-suivi-banque.sql";
 // La 261 (réponses de la comptabilité) demande la 255 : elle se joue après elle.
 const M261 = "migration-261-comptabilite-reponses.sql";
-const AVANT_222 = migrations.filter((f) => ![M222, M255, M261].includes(f));
+// La 263 (cartes d'argent de l'Assistant) demande la 255 et la 261 : après elles.
+const M263 = "migration-263-cartes-argent.sql";
+const AVANT_222 = migrations.filter((f) => ![M222, M255, M261, M263].includes(f));
 console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236 et les suivantes");
 {
   const prod = await nouvelleBase(AVANT_222);
@@ -48,6 +50,7 @@ console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236
   await prod.exec(fs.readFileSync(W + M222, "utf8"));
   await prod.exec(fs.readFileSync(W + M255, "utf8"));
   await prod.exec(fs.readFileSync(W + M261, "utf8"));
+  await prod.exec(fs.readFileSync(W + M263, "utf8"));
   const photo = async (base) => JSON.stringify(Object.entries(await empreinte(base, { donnees: false })).sort());
   const [a, b] = [await photo(prod), await photo(db)];
   ok(a === b, "236, 222 (deux fois), 255 puis 261 : le même schéma que dans l'ordre des numéros");

@@ -2116,7 +2116,8 @@ const remarquesCarte = (s) => {
     noeuds.set(cle, n);
     corpsCourant = corpsCourant.map((x) => (x === ancien ? n : x));
     if (vivant) vivant.noeuds = vivant.noeuds.map((x) => (x === ancien ? n : x));
-    if (ancien && ancien.isConnected) ancien.replaceWith(n);
+    // `parentNode` et non `isConnected` : une carte peut se refaire avant que l'écran soit posé dans la page (code de la carte arrivé entre-temps).
+    if (ancien && ancien.parentNode) ancien.replaceWith(n);
     majToutValider();
   }
   // ---- Prise d'une carte en équipe (migration 133, relecture de la PR 366) -------------------------------------------------------

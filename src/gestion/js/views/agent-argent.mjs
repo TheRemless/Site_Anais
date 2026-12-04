@@ -24,6 +24,9 @@ const saisies = new Map();
 // Les cartes dont la fiche a bougé depuis : elles ne s'écriront plus, la personne en demande une autre.
 const perimees = new Set();
 const CHANGE = () => tr("La fiche a changé depuis cette carte : rien n'a été enregistré. Demandez-la de nouveau à l'Assistant.");
+// Le second appui d'un double appui tombe là où « Annuler l'écriture » vient d'apparaître : il ne compte pas.
+const DOUBLE_APPUI = 1000;
+const faites = new Map();
 const QUESTION_CHANGEE = () => tr("Cette question a changé ou a déjà sa réponse : rien n'a été enregistré.");
 const ERREURS = {
   date: N_("Indiquez la date."),
@@ -201,11 +204,12 @@ export async function ecrireArgent(c) {
   // Les identifiants se posent une fois : une réponse perdue se redemande à l'identique, la base répond « déjà fait ».
   const { geste, defaire } = poserIdentifiants(plan, c.id, uid);
   const r = await appeler(() => etat.store.agentArgent(c.id, geste, defaire));
-  if (r.ok) (saisies.delete(c.id), await rafraichir(c, r));
+  if (r.ok) (saisies.delete(c.id), await rafraichir(c, r), faites.set(c.id, performance.now()));
   return r.perime ? perime(c) : r;
 }
 const perime = (c) => (perimees.add(c.id), { ok: false, motif: c.donnees.question ? QUESTION_CHANGEE() : CHANGE() });
 export async function defaireArgent(c) {
+  if (performance.now() - (faites.get(c.id) ?? -DOUBLE_APPUI) < DOUBLE_APPUI) return null;
   if (!(await confirmer(tr("Annuler ce que cette carte a enregistré ? La fiche redevient comme avant."), tr("Annuler l'écriture"), true, tr("Garder")))) return null;
   const r = await appeler(() => etat.store.agentArgent(c.id));
   if (r.ok) await rafraichir(c, r);

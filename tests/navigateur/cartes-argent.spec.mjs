@@ -29,7 +29,8 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
     const derniere = (page) => page.locator(".agent-carte").last();
     const capture = async (page, quoi) => {
       const c = derniere(page);
-      await c.scrollIntoViewIfNeeded();
+      // La carte se refait quand la réponse se termine : on la mesure une fois posée.
+      await expect(async () => c.evaluate((n) => n.scrollIntoView({ block: "center" }), null, { timeout: 2000 })).toPass();
       // Rien ne déborde, et chaque cible visible de la carte fait au moins 44 px.
       const mesures = await c.evaluate((n) => ({ large: document.documentElement.scrollWidth - document.documentElement.clientWidth, dedans: n.scrollWidth - n.clientWidth, cibles: [...n.querySelectorAll("button, input:not([type=checkbox]), select, label.case, a.bouton")].filter((x) => x.getClientRects().length).map((x) => [x.textContent.trim().slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter(([, t]) => t < 44) }));
       expect(mesures, quoi).toEqual({ large: 0, dedans: 0, cibles: [] });
@@ -48,6 +49,15 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
     };
     const net = async (gestion, r) => (await gestion.donnees()).reservations_nets.find((x) => x.reservation_id === r.id);
     const passe = (r) => r.date_service && r.date_service < "2026-12-02";
+    const annuler = async (gestion, page) => {
+      const bouton = derniere(page).getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true });
+      const oui = gestion.dialogue().getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true });
+      await expect(async () => {
+        if (!(await oui.isVisible())) await bouton.click({ timeout: 1000 });
+        await expect(oui).toBeVisible({ timeout: 500 });
+      }).toPass();
+      await oui.click();
+    };
     const noter = (page) => derniere(page).locator("button.principal");
 
     test("une commission reçue en partie : notée, corrigée, annulée", async ({ gestion, page }) => {
@@ -66,6 +76,8 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
       await derniere(page).locator("select").nth(1).selectOption("plus_tard");
       await noter(page).dblclick();
       await expect(derniere(page)).toContainText(gestion.t("Enregistrée"));
+      // Le second appui tombe sur « Annuler l'écriture », qui vient d'apparaître : rien ne s'ouvre.
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       let n = await net(gestion, s.r);
       expect([n.commission_recue, n.commission_recue_le ?? null, n.commission_partielle_le]).toEqual([200, null, "2026-12-02"]);
       await capture(page, "commission-notee");
@@ -74,8 +86,7 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
       await noter(page).click();
       await expect(derniere(page)).toContainText(gestion.t("Enregistrée"));
       expect((await net(gestion, s.r)).commission_recue).toBe(250);
-      await derniere(page).getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true }).click();
-      await gestion.dialogue().getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true }).click();
+      await annuler(gestion, page);
       await expect(derniere(page)).toContainText(gestion.t("Annulée"));
       n = await net(gestion, s.r);
       expect(n.commission_recue).toBe(200);
@@ -98,8 +109,7 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
       expect([n.net_paye, n.paye_le, n.paye_moyen, n.paye_versements.length]).toEqual([700, "2026-12-01", "especes", 1]);
       // Rechargée, la carte garde son « Annuler », et l'annulation ne retire que ce versement.
       await page.reload();
-      await derniere(page).getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true }).click();
-      await gestion.dialogue().getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true }).click();
+      await annuler(gestion, page);
       await expect(derniere(page)).toContainText(gestion.t("Annulée"));
       n = await net(gestion, s.r);
       expect(n.net_paye ?? null).toBe(null);
@@ -141,8 +151,7 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
       await expect(derniere(page)).toContainText(gestion.t("Enregistrée"));
       const gardees = (await gestion.donnees()).comptabilite_reponses;
       expect(gardees.length).toBeGreaterThan(avant);
-      await derniere(page).getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true }).click();
-      await gestion.dialogue().getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true }).click();
+      await annuler(gestion, page);
       await expect(derniere(page)).toContainText(gestion.t("Annulée"));
       expect((await gestion.donnees()).comptabilite_reponses.length).toBe(avant);
       await gestion.sain();
@@ -175,8 +184,7 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
       await expect(derniere(page)).toContainText(gestion.t("Enregistrée"));
       let n = await net(gestion, s.r);
       expect([n.commission_recue, n.commission_recue_le, (await parts()).map((x) => [x.cible, x.cible_id === n.id])]).toEqual([s.n.commission_prevue, "2026-11-21", [["commission", true]]]);
-      await derniere(page).getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true }).click();
-      await gestion.dialogue().getByRole("button", { name: gestion.t("Annuler l'écriture"), exact: true }).click();
+      await annuler(gestion, page);
       await expect(derniere(page)).toContainText(gestion.t("Annulée"));
       n = await net(gestion, s.r);
       expect([n.commission_recue ?? null, (await parts()).length]).toEqual([null, 0]);
