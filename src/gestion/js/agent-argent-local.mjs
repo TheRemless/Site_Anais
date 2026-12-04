@@ -27,6 +27,12 @@ export async function agentArgentLocal(data, { carte: c, utilisateur, droit, ajd
       const d = r && data.dossiers.find((x) => x.id === r.dossier_id);
       if (!r || !d || r.statut === "annule" || !r.paye_sur_place || d.annule) throw change();
     }
+    for (const x of g.nets_creer || []) {
+      const r = data.reservations.find((y) => y.id === x.reservation_id);
+      if (!r || netDe(r.id)) throw change();
+      if (!droit(r.entite_id, "partenaires.nets") || !droit(r.entite_id, "dossiers.ecrire")) throw new Error("Droit « partenaires.nets » manquant");
+      data.reservations_nets.push({ id: x.id, entite_id: r.entite_id, reservation_id: r.id, net_prevu: null, net_paye: null, paye_le: null, commission_prevue: null, commission_recue: null, commission_recue_le: null, net_prevu_auto: null, commission_prevue_auto: null });
+    }
     for (const id of g.rouvrir || []) {
       const siennes = data.banque_rapprochements.filter((r) => r.mouvement_id === id && r.statut === "valide");
       if (siennes.some((r) => !((c.resultat || {}).fiches || []).includes(r.cible_id))) throw change();

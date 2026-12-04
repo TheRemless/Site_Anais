@@ -117,7 +117,10 @@ const lu = async (choix) => {
   const nets = new Map((await tous("select * from reservations_nets where reservation_id = any($1)", [choix.reservations])).map(propre).map((n) => [n.reservation_id, n]));
   return { reservations, netDe: (r) => nets.get(r.id) || null, ecartees: new Set((await tous("select id from dossiers where annule")).map((d) => d.id)), ajd: AJD };
 };
-const jouer = (qui, id, plan) => essaie(qui, "select agent_argent($1, $2, $3) r", [id, JSON.stringify(poserIdentifiants(plan.geste, id, randomUUID)), plan.defaire ? JSON.stringify(poserIdentifiants(plan.defaire, id, randomUUID)) : null]);
+const jouer = (qui, id, plan) => {
+  const x = poserIdentifiants(plan, id, randomUUID);
+  return essaie(qui, "select agent_argent($1, $2, $3) r", [id, JSON.stringify(x.geste), x.defaire ? JSON.stringify(x.defaire) : null]);
+};
 const defaire = (qui, id) => essaie(qui, "select agent_argent($1) r", [id]);
 const fait = (r) => r.ok && r.rows[0].r.ok === true && !r.rows[0].r.deja;
 const deja = (r) => r.ok && r.rows[0].r.ok === true && r.rows[0].r.deja === true;
@@ -168,6 +171,25 @@ for (const [nom, depart, c] of COMMISSIONS) {
   const apres = await net(a);
   ok(fait(x) && memes(apres, avant), `commission ${nom} : annulée, la fiche dit ce qu'elle disait (${x.err || ecart(apres, avant)})`);
   ok(deja(await defaire(rose, id)) && memes(await net(a), avant), `commission ${nom} : annulée une seule fois`);
+}
+{
+  // Un service sans ligne de nets (une course) : créée avec l'écriture, comme l'écran qui l'insère.
+  const [a, b] = [await service({ net_prevu: null }), await service({ net_prevu: null })];
+  await db.query("delete from reservations_nets where reservation_id = any($1)", [[a, b]]);
+  const choix = { sorte: "commission", action: "noter", reservations: [a], montant: 150, date: AJD, moyen: "especes", suite: "", motif: "" };
+  const plan = planArgent(choix, await lu(choix));
+  const id = await carte(nani, choix);
+  const r = await jouer(nani, id, plan);
+  const i = await essaie(nani, "insert into reservations_nets (entite_id, reservation_id, commission_prevue, commission_recue, commission_recue_le, commission_recue_moyen) values ($1, $2, 150, 150, $3, 'especes')", [SECRET, b, AJD]);
+  ok(fait(r) && i.ok && memes(await net(a), await net(b)), `commission sans ligne de nets : créée comme l'écran (${r.err || i.err || ecart(await net(a), await net(b))})`);
+  ok(deja(await jouer(nani, id, plan)) && fait(await defaire(nani, id)) && !(await net(a)).commission_recue, "rejouée sans effet, puis annulée");
+  // Quelqu'un l'a créée entre-temps : rien n'est écrit.
+  const c = await service({ net_prevu: null });
+  await db.query("delete from reservations_nets where reservation_id = $1", [c]);
+  const cc = { ...choix, reservations: [c] };
+  const pc = planArgent(cc, await lu(cc));
+  await essaie(rose, "insert into reservations_nets (entite_id, reservation_id, commission_prevue) values ($1, $2, 90)", [SECRET, c]);
+  ok(change(await jouer(nani, await carte(nani, cc), pc)) && !(await net(c)).commission_recue, "ligne créée entre-temps par une autre : rien n'est écrit");
 }
 {
   // Deux services du même dossier : réparti comme l'écran.

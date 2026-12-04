@@ -310,3 +310,17 @@ Mise en production : sauvegarde forcée, migration 54, puis déploiement de `age
   avait été éteint (R372-14) ; il se rééteint dans Réglages et ne se rallume plus.
 - **Coupure à 135 s** (`AGENT_LIMITE_MUR_MS`) : comptée depuis le début de l'échange, pas de la requête.
 
+
+## Cartes d'argent (04.12.2026, migration 263)
+
+Noter, corriger ou annuler une commission reçue, un paiement de partenaire ou un paiement de client, et répondre à une question de la comptabilité, en parlant. L'Assistant prépare une carte, la personne valide.
+
+| Étape | Où | Règle |
+|---|---|---|
+| Préparer | `src/gestion/js/agent-argent.mjs` (outils `compta_noter` et `compta_repondre`, embarqués dans `compta-lecture.js`) | Lit avec la session de la personne, n'écrit rien. Montant de la fiche, ou tapé dans ses quatre derniers messages. Plusieurs fiches : une question |
+| Calculer | `src/gestion/js/agent-argent-calc.mjs` (`planArgent`) | Un seul calcul pour la fonction et l'écran, avec les fonctions des écrans. Une règle d'argent ne s'écrit jamais ici |
+| Valider | `src/gestion/js/views/agent-argent.mjs` | Relit les fiches, compare à ce que la carte montrait, refait le plan, puis un seul appel |
+| Écrire | `agent_argent` (migration 263, security invoker) | L'argent et la carte dans la même transaction. Rejouée, elle répond « déjà fait ». Fiche changée : rien n'est écrit |
+| Annuler | `agent_cartes.resultat` | Remet la fiche comme avant, une fois, seulement si elle dit encore ce que la carte a écrit |
+
+« Tout valider » ne prend jamais une carte d'argent. Ce qui reste dans les écrans : classer librement un mouvement, importer un relevé, un remboursement de client, les autres réponses aux questions (annuler une réception, corriger un moyen).

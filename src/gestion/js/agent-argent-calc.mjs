@@ -80,7 +80,11 @@ function defaireCommission(lignes, banque) {
     compta: { mouvements: [], reponses: [], fiches: lignes.map(({ n, valeurs }) => ficheCommission(n, { ...choisir(n, ECRITES), commission_ecart_note: null }, { ...vuCommission(n), ...choisir({ ...n, ...valeurs }, COLONNES) })) },
   };
 }
-function planCommission(c, lu) {
+// Un service sans ligne de nets (une course de Taxi dont la commission ne se connaît qu'à la réception) : la base la crée avec l'écriture, vide, puis
+// compare et écrit comme sur une ligne existante. « @net:… » : son identifiant, posé au clic.
+const ligneVide = (r) => ({ id: `@net:${r.id}`, reservation_id: r.id, neuve: true });
+function planCommission(c, brut) {
+  const lu = c.action === "noter" ? { ...brut, netDe: (r) => brut.netDe(r) || ligneVide(r) } : brut;
   const siens = lu.reservations.filter((r) => c.reservations.includes(r.id));
   if (siens.length !== c.reservations.length || siens.some((r) => !r.paye_sur_place || r.statut === "annule" || lu.ecartees.has(r.dossier_id))) return refus("plus_concerne");
   if (siens.some((r) => !lu.netDe(r))) return refus("a_la_main");
@@ -130,7 +134,7 @@ function planCommission(c, lu) {
     montant, nature, suite, demande: { suite: nature === "moins", motif: ecart }, manque: manque ? "motif" : null,
     avant: { recu: avant, prevu: sansPrevu ? null : prevu }, apres: { recu: recuApres, prevu: prevuApres, reste: suite === "plus_tard" ? arrondi(prevuApres - recuApres) : 0, ecart: libre || suite === "plus_tard" ? 0 : arrondi(recuApres - prevu) },
     ...(manque ? {} : {
-      geste: { actifs: c.reservations, compta: { mouvements: c.banque ? [{ id: c.banque.mouvement_id, vu: [], parts }] : [], reponses: [], fiches: lignes.map((l) => ficheCommission(l.n, l.valeurs)) } },
+      geste: { actifs: c.reservations, ...(lignes.some((l) => l.n.neuve) ? { nets_creer: lignes.filter((l) => l.n.neuve).map((l) => ({ id: l.n.id, reservation_id: l.r.id })) } : {}), compta: { mouvements: c.banque ? [{ id: c.banque.mouvement_id, vu: [], parts }] : [], reponses: [], fiches: lignes.map((l) => ficheCommission(l.n, l.valeurs)) } },
       defaire: defaireCommission(lignes, c.banque),
     }),
   };
@@ -256,7 +260,7 @@ function planPaiement(c, lu) {
 }
 
 // Rend { erreur } ou { montant, avant, apres, demande?, manque?, geste, defaire }. `manque` : la carte attend un choix avant de pouvoir s'écrire.
-// `defaire` null : l'annulation se fait dans l'écran. « @carte » et « @ancien » : des identifiants posés au clic (poserIdentifiants).
+// `defaire` null : l'annulation se fait dans l'écran. « @carte », « @ancien » et « @net:… » : des identifiants posés au clic (poserIdentifiants).
 export function planArgent(choix, lu) {
   const f = { commission: planCommission, net: planNet, paiement: planPaiement }[choix && choix.sorte];
   return f ? f(choix, lu) : refus("sorte");
@@ -294,10 +298,10 @@ export function empreinteArgent(choix, lu) {
 
 // Les identifiants d'un geste, posés une fois au clic : la carte donne le sien au versement ou au paiement qu'elle crée. Rejoué après une
 // réponse perdue, il retombe sur la même ligne.
-export function poserIdentifiants(geste, carteId, neuf) {
-  if (!geste) return null;
-  const ancien = JSON.stringify(geste).includes("@ancien") ? neuf() : "";
-  return JSON.parse(JSON.stringify(geste).replaceAll("@carte", carteId).replaceAll("@ancien", ancien));
+export function poserIdentifiants({ geste, defaire = null }, carteId, neuf) {
+  const poses = new Map();
+  const texte = JSON.stringify({ geste, defaire }).replaceAll("@carte", carteId).replace(/@ancien|@net:[0-9a-f-]{36}/g, (x) => poses.get(x) || (poses.set(x, neuf()), poses.get(x)));
+  return JSON.parse(texte);
 }
 
 // ---- Choisir la bonne fiche ----------------------------------------------------------------------------------------------------------------

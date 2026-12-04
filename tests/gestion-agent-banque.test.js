@@ -453,7 +453,7 @@ test("fonction : la source de la Banque ne lit qu'avec la session, par des fonct
   assert.match(bloc, /!reservable\.error/);
   // Les résultats de la Banque ne repartent pas au message suivant, et la consigne dit que l'Assistant lit sans écrire.
   assert.match(f, /const gardes = retirerLecturesBanque\(/);
-  assert.match(f, /consignes\(\{ banque: !!banque, compta: !!compta, entreprise:/);
+  assert.match(f, /consignes\(\{ banque: !!banque, compta: !!compta, ecritArgent, entreprise:/);
   assert.match(f, /\.\.\.\(banque \? \{ banque \} : \{\}\)/);
 });
 

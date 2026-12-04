@@ -72,6 +72,8 @@ import { contenuSansLecturesBanque, droitsAReserver } from "./agent-banque-lectu
 // (budget « fichiers annoncés »). Ce fichier n'est chargé qu'en mode démonstration.
 import { questionBanque, sourceBanqueDemo, repondreBanqueDemo } from "./agent-banque-demo.mjs";
 import { questionCompta, sourceComptaDemo, repondreComptaDemo } from "./agent-compta-demo.mjs";
+import { repondreArgentDemo } from "./agent-argent-demo.mjs";
+import { agentArgentLocal } from "./agent-argent-local.mjs";
 import { questionsDemo } from "./demo-questions.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
@@ -638,7 +640,6 @@ export function creer() {
     const permissions = (id) => permissionsDans(contexte(), id);
     const banqueDans = (id) => optionBanque && permissions(id).includes("banque.voir");
     // « J'ai payé… », « … m'a viré 600 », « non, c'était 500 » : les vrais outils des cartes d'argent (agent-argent.mjs), sur la démonstration.
-    const { repondreArgentDemo } = await import("./agent-argent-demo.mjs");
     if (conv) {
       const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
       const textes = data.agent_messages.filter((x) => x.conversation_id === conv.id && x.role === "user" && Array.isArray(x.contenu)).flatMap((x) => x.contenu.filter((b) => b.type === "text").map((b) => b.text));
@@ -1752,7 +1753,6 @@ export function creer() {
     },
     // Une carte d'argent, comme agent_argent (migration 263) : l'argent et la carte ensemble, ou rien.
     async agentArgent(id, geste = null, defaire = null) {
-      const { agentArgentLocal } = await import("./agent-argent-local.mjs");
       return agentArgentLocal(data, { carte: carteVisible(id), utilisateur, droit, ajd: aujourdhui(), sauve, store: this }, geste, defaire);
     },
     async agentCarte(id, statut) {

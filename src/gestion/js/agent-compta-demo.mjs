@@ -1,7 +1,7 @@
 // Démonstration de l'Assistant comptable (03.12.2026). Rien ne part chez Anthropic. Les VRAIS outils (agent-compta-lecture.mjs, les mêmes
 // que la fonction « agent ») tournent sur ce que les écrans de la démo lisent, avec ses droits ; un agent simulé lit la question en quelques
 // mots (le mois, l'entreprise, le partenaire, la référence), appelle un outil puis met son résultat en phrases, en français ou en anglais.
-// Il n'additionne rien : chaque chiffre vient du résultat. Il ne modifie rien.
+// Il n'additionne rien : chaque chiffre vient du résultat. Il ne modifie rien ; noter de l'argent passe par une carte (agent-argent-demo.mjs).
 import { OUTILS_COMPTA, executerCompta, aUnAccesCompta } from "./agent-compta-lecture.mjs";
 import { langueActive, moisLong, localeActive } from "./i18n.mjs";
 
@@ -121,7 +121,7 @@ const m = (n, devise = "") => `${new Intl.NumberFormat(localeActive(), { maximum
 const nomMois = (mois) => `${moisLong(`${mois}-01`)} ${mois.slice(0, 4)}`;
 const jj = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "");
 const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
-const LECTURE_SEULE = () => L("Je lis seulement : les gestes se font dans l'écran du lien.", "I only read: the actions are done in the linked screen.");
+const LECTURE_SEULE = () => L("Rien n'est enregistré sans votre clic : dites-moi ce qui est payé ou reçu, je prépare la carte.", "Nothing is saved without your click: tell me what was paid or received and I prepare the card.");
 
 // `pourNous` : la question « qui nous doit » ne parle pas de ce qu'on doit.
 function phraseDus(r, { pourNous = false } = {}) {
@@ -217,7 +217,7 @@ function phraseBoucler(r, { ecrire = false } = {}) {
     : r.etat === "zero_verifie"
       ? L(`**Oui**, rien ne reste à régler pour ${mois} dans ce qui a été vérifié.`, `**Yes**, nothing is left to do for ${mois} in what was checked.`)
       : L(`**Je ne peux pas le confirmer** pour ${mois}${r.mois_termine ? "" : " (le mois n'est pas fini)"}.`, `**I cannot confirm it** for ${mois}${r.mois_termine ? "" : " (the month is not over)"}.`);
-  const out = [ecrire ? L("Je ne crée et ne rattache rien d'ici. Avant d'ajouter une commission, regardez ce qui est déjà noté sans mouvement en banque.", "I cannot create or attach anything from here. Before adding a commission, check what is already noted with no bank transaction.") : tete];
+  const out = [ecrire ? L("Je n'enregistre rien sans votre clic. Avant d'ajouter une commission, regardez ce qui est déjà noté sans mouvement en banque.", "I save nothing without your click. Before adding a commission, check what is already noted with no bank transaction.") : tete];
   if (!ecrire) {
     if (trous.length) out.push("", L("Non vérifié : ", "Not checked: ") + trous.slice(0, 3).join(" ; ") + ".");
     const points = r.entreprises.flatMap((e) => e.a_regler.map((x) => ({ e: e.entreprise, ...x })));

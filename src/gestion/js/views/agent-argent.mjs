@@ -53,7 +53,15 @@ async function relire(c) {
   const choix = c.donnees.choix;
   if (choix.sorte === "paiement") return void (await chargerDossier(choix.dossier_id));
   const rate = () => Object.assign(new Error(tr("Impossible de vérifier si ce service est déjà payé. Attendez le retour du réseau avant de payer.")), { lisible: true });
-  if (!(await relireNets(choix.reservations))) throw rate();
+  // Un service sans ligne de nets (une course) n'en rend aucune : il se relit à part, pour ne pas prendre son silence pour une panne.
+  const cx = contexteEntreprise(c.donnees.entite_id);
+  const avec = choix.reservations.filter((id) => cx.netReservation({ id }));
+  const sans = choix.reservations.filter((id) => !avec.includes(id));
+  if (avec.length && !(await relireNets(avec))) throw rate();
+  if (sans.length) {
+    const neuves = await etat.store.netsReservations(sans).catch(() => null);
+    if (!neuves || (neuves.length && !(await relireNets(neuves.map((n) => n.reservation_id))))) throw rate();
+  }
   if (choix.sorte === "net") {
     const r = await chargerSortisBanque(() => {}, contexteEntreprise(c.donnees.entite_id));
     if (r && !r.lu) throw rate();
@@ -191,8 +199,7 @@ export async function ecrireArgent(c) {
   }
   if (plan.motif) return plan.perime ? perime(c) : { ok: false, motif: plan.motif };
   // Les identifiants se posent une fois : une réponse perdue se redemande à l'identique, la base répond « déjà fait ».
-  const geste = poserIdentifiants(plan.geste, c.id, uid);
-  const defaire = poserIdentifiants(plan.defaire, c.id, uid);
+  const { geste, defaire } = poserIdentifiants(plan, c.id, uid);
   const r = await appeler(() => etat.store.agentArgent(c.id, geste, defaire));
   if (r.ok) (saisies.delete(c.id), await rafraichir(c, r));
   return r.perime ? perime(c) : r;
@@ -244,9 +251,9 @@ async function planEcriture(c) {
 // Une question : les questions du mois se relisent comme dans la Comptabilité, et la réponse se prépare par le même code (preparer).
 async function planQuestion(c) {
   const { mois, id, rang, motif } = c.donnees.question;
-  const [{ accesDeLaPersonne }, { chargerMois, chargerQuestions }, { preparer }] = await Promise.all([import("../comptabilite-personne.mjs"), import("../comptabilite-donnees.mjs"), import("../controles-compta-actions.mjs")]);
+  const { questionsDuMois, preparer } = await import("../agent-argent-relire.mjs");
   const ajd = jourLocal();
-  const questions = await chargerQuestions(await chargerMois({ acces: accesDeLaPersonne(), mois, ajd }));
+  const questions = await questionsDuMois(mois, ajd);
   if (questions.erreur) throw new Error(questions.erreur);
   const constat = questions.constats.find((x) => x.id === id);
   const s = constat && constat.solutions[rang - 1];

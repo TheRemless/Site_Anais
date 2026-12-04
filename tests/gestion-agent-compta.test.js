@@ -466,7 +466,8 @@ test("les résultats comptables ne sont ni gardés en base ni renvoyés au messa
   const messages = [{ role: "assistant", content: [{ type: "tool_use", id: "a", name: "compta_dus" }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content: "{\"net\":1234}" }] }];
   assert.ok(!JSON.stringify(contenuSansLecturesBanque(messages[1].content, messages)).includes("1234"));
   assert.ok(!JSON.stringify(retirerLecturesBanque(messages)).includes("1234"));
-  assert.deepEqual(NOMS_OUTILS_ARGENT, [...NOMS_OUTILS_BANQUE, ...C.NOMS_OUTILS_COMPTA]);
+  assert.deepEqual(NOMS_OUTILS_ARGENT, [...NOMS_OUTILS_BANQUE, ...C.NOMS_OUTILS_COMPTA, ...C.NOMS_OUTILS_ECRITURE]);
+  assert.deepEqual(C.OUTILS_ECRITURE.map((o) => o.name), C.NOMS_OUTILS_ECRITURE);
   assert.deepEqual(C.OUTILS_COMPTA.map((o) => o.name), C.NOMS_OUTILS_COMPTA);
   for (const nom of NOMS_OUTILS_ARGENT) assert.ok(estOutilArgent(nom), nom);
   assert.ok(!estOutilArgent("lire_dossier"));

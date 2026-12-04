@@ -53,6 +53,10 @@
 // ne sont proposées que si la discussion peut être réservée (migration des discussions réservées) et jamais dans une discussion liée à
 // WhatsApp (un message de client y est lu : il ne doit pas pouvoir demander des chiffres).
 //
+// Cartes d'argent (agent-argent.mjs, dans compta-lecture.js, 04.12.2026) : compta_noter et compta_repondre, seulement pour qui a les droits d'écriture et si
+// la migration 263 est là. La fonction lit comme ci-dessus et garde une carte ; l'argent s'écrit au clic, depuis l'écran, par agent_argent avec la session
+// de la personne. Le montant vient de la fiche ou des derniers messages que la personne a tapés, jamais du modèle ni d'un message de client.
+//
 // Réponse en flux NDJSON (une ligne JSON par événement) : { t: "conversation" | "etape" | "texte" | "planning" | "vouchers" | "carte" | "fin" | "erreur" }.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -1187,13 +1191,13 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       droitsStricts = sourceB.droitsStricts;
       const droitsB = await sourceB.droits().catch(() => ({}));
       if (Object.values(droitsB as Record<string, string[]>).some((l) => l.includes("banque.voir"))) banque = sourceB;
-      const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB, conversation: conv!.id });
+      const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB, conversation: conv!.id, entite: entiteId });
       // Les cartes d'argent (compta_noter, compta_repondre) seulement avec les droits d'écriture, et la colonne « resultat » (migration 263) :
       // sans elle, la base refuserait la carte. Elles n'écrivent rien ici : l'écran écrit au clic, avec la session de la personne.
-      const ecrit = await sb.from("agent_cartes").select("resultat").limit(1);
+      const ecrit = await sourceC.cartes().then(() => true, () => false);
       let outilsArgent: unknown[] = [];
       const acces = await Promise.all([sourceC.entreprises(), sourceC.options()]).then(([entreprises, options]) => {
-        if (!ecrit.error) outilsArgent = outilsEcriture(entreprises, options);
+        if (ecrit) outilsArgent = outilsEcriture(entreprises, options);
         return aUnAccesCompta(entreprises, options);
       }, (err) => {
         console.error("agent : accès comptable", String((err as Error)?.message || err).slice(0, 200));

@@ -58,6 +58,7 @@ create trigger figer_agent_resultat before insert or update on agent_cartes for 
 -- ---- 3. Écrire, ou défaire ---------------------------------------------------------------------------------------------------------------------------
 -- p_geste (agent-argent-calc.mjs, planArgent), chaque clé facultative, jouées dans cet ordre :
 --   actifs       : [réservation]                                           des services encore payés sur place, ni annulés ni d'un dossier annulé ;
+--   nets_creer   : [{ id, reservation_id }]                                la ligne de nets d'un service qui n'en a pas, vide ;
 --   rouvrir      : [mouvement]                                             banque_rouvrir (défaire un rattachement) ;
 --   nets_annuler : [{ reservation_id, vu, lots }]                          nets_annuler_paiement ;
 --   nets_payer   : { lignes, lot, date, moyen }                            nets_payer ;
@@ -104,12 +105,19 @@ begin
   end if;
   if jsonb_typeof(g) is distinct from 'object' or g = '{}'::jsonb or octet_length(g::text) > 60000 then raise exception 'Réponse invalide' using errcode = '22023'; end if;
   for k in select jsonb_object_keys(g) loop
-    if k not in ('actifs', 'rouvrir', 'nets_annuler', 'nets_payer', 'trancher', 'net_banque', 'paiement', 'compta', 'redemander') then raise exception 'Réponse invalide' using errcode = '22023'; end if;
+    if k not in ('actifs', 'nets_creer', 'rouvrir', 'nets_annuler', 'nets_payer', 'trancher', 'net_banque', 'paiement', 'compta', 'redemander') then raise exception 'Réponse invalide' using errcode = '22023'; end if;
   end loop;
 
   -- Une commission ne se note pas sur un service annulé, supprimé ou passé « chez nous » depuis l'affichage (nets_payer le vérifie déjà pour un net).
   for x in select y from jsonb_array_elements(coalesce(g -> 'actifs', '[]')) y loop
     perform 1 from reservations r join dossiers do2 on do2.id = r.dossier_id where r.id = (x #>> '{}')::uuid and r.statut <> 'annule' and r.paye_sur_place and not do2.annule for share of r, do2;
+    if not found then raise exception '%', v_change using errcode = 'P0001'; end if;
+  end loop;
+
+  for x in select y from jsonb_array_elements(coalesce(g -> 'nets_creer', '[]')) y loop
+    if exists (select 1 from reservations_nets where reservation_id = (x ->> 'reservation_id')::uuid) then raise exception '%', v_change using errcode = 'P0001'; end if;
+    insert into reservations_nets (id, entite_id, reservation_id) select (x ->> 'id')::uuid, r.entite_id, r.id from reservations r where r.id = (x ->> 'reservation_id')::uuid;
+    perform 1 from reservations_nets where id = (x ->> 'id')::uuid and reservation_id = (x ->> 'reservation_id')::uuid;
     if not found then raise exception '%', v_change using errcode = 'P0001'; end if;
   end loop;
 

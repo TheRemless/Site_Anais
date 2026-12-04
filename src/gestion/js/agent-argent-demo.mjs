@@ -10,6 +10,7 @@ const m = (n, devise = "") => `${new Intl.NumberFormat(localeActive(), { maximum
 const jj = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "");
 const decale = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const VIDE = { sorte: "commission", action: "noter", qui: "", dossier: "", service_du: "", fiches: [], montant: "", part: "", devise: "", montant_origine: "", devise_origine: "", date: "", moyen: "", suite: "", motif: "", sortie: "", entreprise: "" };
+const COMMUNS = new Set("tour tours boat lanta travel demo client transfer".split(" "));
 const MOIS = ["janvier|january", "fevrier|february", "mars|march", "avril|april", "mai|may", "juin|june", "juillet|july", "aout|august", "septembre|september", "octobre|october", "novembre|november", "decembre|december"];
 
 // « du 21 », « le 21 novembre » : le dernier jour passé qui y répond.
@@ -24,12 +25,12 @@ function jourDit(t, mot, ajd) {
   return "";
 }
 
-function lirePhrase(texte, ajd, { partenaires, clients, cartes, memoire }) {
+function lirePhrase(texte, ajd, { partenaires, clients, cartes, memoire, devises }) {
   const t = plat(texte);
   const [montant] = montantsDits([texte]);
   const commun = {
     montant: montant ? String(montant) : "",
-    devise: (/\b(thb|chf|eur|usd|baht|bahts)\b/.exec(t) || [""])[0].replace(/bahts?/, "thb").toUpperCase(),
+    devise: (devises.find((d) => new RegExp(`\\b${plat(d)}\\b`).test(t)) || "").toUpperCase(),
     date: /\bhier\b|\byesterday\b/.test(t) ? decale(ajd, -1) : jourDit(t, "le|on|on the", ajd),
     moyen: /liquide|especes|cash/.test(t) ? "espèces" : /vire|virement|transfer/.test(t) ? "virement" : "",
     dossier: (/\b(?:[a-z]{2,6}-)?20\d{2}-\d{3,5}\b/.exec(t) || [""])[0].toUpperCase(),
@@ -47,7 +48,7 @@ function lirePhrase(texte, ajd, { partenaires, clients, cartes, memoire }) {
     if (cartes[0].statut === "proposee" && !faux && montant) return { ...memoire.entree, montant: String(montant) };
     return { ...VIDE, sorte: derniere.sorte, action: faux ? "annuler" : "corriger", montant: faux ? "" : commun.montant, date: commun.date, moyen: commun.moyen };
   }
-  const nomDans = (liste) => liste.filter((n) => plat(n).split(/[^a-z0-9]+/).some((w) => w.length >= 4 && new RegExp(`\\b${w}\\b`).test(t) && !["tour", "tours", "boat", "taxi", "lanta", "travel", "demo", "client", "transfer"].includes(w)));
+  const nomDans = (liste) => liste.filter((n) => plat(n).split(/[^a-z0-9]+/).some((w) => w.length >= 4 && new RegExp(`\\b${w}\\b`).test(t) && !COMMUNS.has(w)));
   const dit = (liste) => { const entier = liste.find((x) => t.includes(plat(x))); if (entier) return entier; const n = nomDans(liste); return !n.length ? "" : n.length === 1 ? n[0] : plat(n[0]).split(/[^a-z0-9]+/).find((w) => w.length >= 4 && t.includes(w)) || ""; };
   const partenaire = dit(partenaires);
   const client = dit(clients);
@@ -98,6 +99,7 @@ export async function repondreArgentDemo(texte, source, aujourdhui, { textes, ca
   const permis = outilsEcriture(entreprises, await source.options()).map((o) => o.name);
   if (!permis.length) return null;
   const partenaires = [];
+  const devises = [...new Set(entreprises.flatMap((e) => [e.reglages.devise, ...((e.reglages.listes || {}).devises || [])]).filter(Boolean))];
   const clients = new Set();
   for (const e of entreprises) {
     partenaires.push(...(await source.partenaires(e.id)).map((p) => p.nom));
@@ -105,7 +107,7 @@ export async function repondreArgentDemo(texte, source, aujourdhui, { textes, ca
     for (const c of await source.clients(e.id, ids)) clients.add([c.prenom, c.nom].filter(Boolean).join(" "));
   }
   const reponse = permis.includes("compta_repondre") ? lireReponse(texte, memoire.constat) : null;
-  const entree = reponse || (permis.includes("compta_noter") ? lirePhrase(texte, aujourdhui, { partenaires, clients: [...clients], cartes, memoire }) : null);
+  const entree = reponse || (permis.includes("compta_noter") ? lirePhrase(texte, aujourdhui, { partenaires, clients: [...clients], cartes, memoire, devises }) : null);
   if (!entree) return null;
   const nom = reponse ? "compta_repondre" : "compta_noter";
   const { resultat, carte } = await executerCompta(nom, entree, { compta: source, aujourdhui, textes, cartes });
