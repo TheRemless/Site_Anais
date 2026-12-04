@@ -11,7 +11,7 @@
 const PAGE = 1000;
 const LECTURE_MAX = 100000;
 
-export function creerSourceCompta({ sb, organisation, banque }) {
+export function creerSourceCompta({ sb, organisation, banque, conversation = null }) {
   const lire = async (requete, table) => {
     const { data, error } = await requete;
     if (error) throw new Error(`${table} : ${error.message}`);
@@ -183,8 +183,15 @@ export function creerSourceCompta({ sb, organisation, banque }) {
       return r.data || [];
     },
     // Les versements des dossiers d'un client, et les documents d'un dossier (la RLS décide).
-    paiementsDossiers: (e, ids) => parLots(ids, (lot) => sb.from("paiements").select("id, dossier_id, montant, date, moyen").eq("entite_id", e).in("dossier_id", lot).limit(1000), "paiements"),
+    paiementsDossiers: (e, ids) => parLots(ids, (lot) => sb.from("paiements").select("id, dossier_id, montant, date, moyen, type, note, origine_montant, origine_devise").eq("entite_id", e).in("dossier_id", lot).limit(1000), "paiements"),
     documents: (e, ids) => parLots(ids, (lot) => sb.from("documents").select("id, dossier_id, type, date_emission, envoye_le, numero:contenu->>numero").eq("entite_id", e).in("dossier_id", lot).limit(500), "documents"),
+    // Les cartes d'argent de cette discussion, la dernière d'abord : « non, c'était 500 » corrige ce que la carte vient de noter.
+    cartes: async () => {
+      if (!conversation) return [];
+      const r = await sb.from("agent_cartes").select("id, statut, donnees, resultat").eq("conversation_id", conversation).eq("genre", "argent").neq("statut", "ecartee").order("cree_le", { ascending: false }).limit(10);
+      if (r.error) throw new Error(`agent_cartes : ${r.error.message}`);
+      return r.data || [];
+    },
     paie: async (e) => {
       const [employes, fiches] = await Promise.all([sb.from("paie_employes").select("id, actif, date_entree").eq("entite_id", e).limit(1000), sb.from("paie_fiches").select("periode, statut, employe_id").eq("entite_id", e).order("periode", { ascending: false }).limit(2000)]);
       const err = employes.error || fiches.error;

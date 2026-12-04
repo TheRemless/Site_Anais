@@ -632,17 +632,28 @@ export function creer() {
     return c && data.agent_conversations.some((v) => v.id === c.conversation_id && convAgentVisible(v)) ? c : null;
   };
   // Les outils d'argent de la démonstration : la comptabilité d'abord, la Banque pour un mouvement précis.
-  async function argentDemo(store, entiteId, texte, perms) {
+  async function argentDemo(store, entiteId, texte, perms, conv = null) {
     const ajd = aujourdhui();
     const optionBanque = optionDemo("banque");
     const permissions = (id) => permissionsDans(contexte(), id);
     const banqueDans = (id) => optionBanque && permissions(id).includes("banque.voir");
+    // « J'ai payé… », « … m'a viré 600 », « non, c'était 500 » : les vrais outils des cartes d'argent (agent-argent.mjs), sur la démonstration.
+    const { repondreArgentDemo } = await import("./agent-argent-demo.mjs");
+    if (conv) {
+      const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
+      const textes = data.agent_messages.filter((x) => x.conversation_id === conv.id && x.role === "user" && Array.isArray(x.contenu)).flatMap((x) => x.contenu.filter((b) => b.type === "text").map((b) => b.text));
+      const cartes = data.agent_cartes.filter((c) => c.conversation_id === conv.id && c.genre === "argent" && c.statut !== "ecartee").reverse();
+      const lue = source && (await repondreArgentDemo(texte, source, ajd, { textes, cartes: structuredClone(cartes), memoire: (conv.demo_argent = conv.demo_argent || {}) }));
+      if (lue) return { ...lue, droits: await droitsDemo(lue.appel.name) };
+    }
     // Une question sur un virement ou un mouvement précis est de la Banque ; le reste, de la comptabilité.
     const precise = /\bentr[ée]e de \d|\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|transfer|transaction)\b|net[s]? (?:sorti|pay[ée] alors|non pay)/i.test(texte);
     if (!precise && questionCompta(texte, ajd)) {
       const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
       if (source) {
         const lue = await repondreComptaDemo(texte, source, ajd);
+        // Le constat dit : « pas encore » ou « c'est ce virement » y répondra.
+        if (conv && lue) conv.demo_argent = { ...(conv.demo_argent || {}), constat: ((lue.resultat || {}).constats || [])[0] || null };
         return lue && { ...lue, droits: await droitsDemo(lue.appel.name) };
       }
     }
@@ -1739,6 +1750,11 @@ export function creer() {
       const c = data.agent_cartes.find((x) => x.id === id);
       if (c && c.statut === "proposee" && c.prise_le && (!c.prise_par || c.prise_par === utilisateur.user_id)) (c.prise_le = null), (c.prise_par = null), sauve();
     },
+    // Une carte d'argent, comme agent_argent (migration 263) : l'argent et la carte ensemble, ou rien.
+    async agentArgent(id, geste = null, defaire = null) {
+      const { agentArgentLocal } = await import("./agent-argent-local.mjs");
+      return agentArgentLocal(data, { carte: carteVisible(id), utilisateur, droit, ajd: aujourdhui(), sauve, store: this }, geste, defaire);
+    },
     async agentCarte(id, statut) {
       const c = data.agent_cartes.find((x) => x.id === id);
       if (!c || !data.agent_conversations.some((v) => v.id === c.conversation_id && convAgentVisible(v))) throw new Error("Carte introuvable");
@@ -2035,13 +2051,18 @@ export function creer() {
       // Argent (Banque et comptabilité), en lecture seule : les vrais outils sur les données de la démo, avec ses droits. Rien ne s'écrit que
       // la réservation de la discussion ; le résultat brut n'est pas gardé. Jamais dans une discussion liée à WhatsApp, comme la fonction.
       if (!wc && !conv.whatsapp_conversation_id) {
-        const lue = await argentDemo(this, e, texte, perms);
+        const lue = await argentDemo(this, e, texte, perms, conv);
         if (lue) {
           surEvenement({ t: "etape", outil: lue.appel.name });
           await new Promise((ok) => setTimeout(ok, 400));
           conv.droits_requis = [...new Set([...(conv.droits_requis || []), ...lue.droits])].sort();
           message("assistant", [lue.appel]);
           message("user", contenuSansLecturesBanque([{ type: "tool_result", tool_use_id: lue.appel.id, content: JSON.stringify(lue.resultat), ...(lue.resultat.erreur ? { is_error: true } : {}) }], [{ role: "assistant", content: [lue.appel] }]));
+          if (lue.carte) {
+            const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, avertissements: [], ...lue.carte };
+            data.agent_cartes.push(carte);
+            surEvenement({ t: "carte", carte: structuredClone(carte) });
+          }
           surEvenement({ t: "texte", delta: lue.phrase });
           message("assistant", [{ type: "text", text: lue.phrase }]);
           conv.apercu = lue.phrase.replace(/[*]|#\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 200);

@@ -120,7 +120,8 @@
    },
    "neutres": [
     "genre",
-    "statut"
+    "statut",
+    "resultat"
    ]
   },
   "agent_conversations": {

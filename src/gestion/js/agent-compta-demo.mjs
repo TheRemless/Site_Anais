@@ -43,8 +43,9 @@ export async function sourceComptaDemo({ store, data, organisation, permissions,
     // La démonstration ne garde pas les réponses (migration 261) : comme une base sans la table.
     reponses: async (ids) => (typeof store.comptaReponses === "function" ? store.comptaReponses(ids) : null),
     banqueMois: async (compteId, periode) => store.banqueMois(compteId, periode),
-    paiementsDossiers: async (e, ids) => de("paiements", e).filter((p) => ids.includes(p.dossier_id)),
-    documents: async (e, ids) => de("documents", e).filter((x) => ids.includes(x.dossier_id)).map((x) => ({ ...x, numero: (x.contenu || {}).numero || "" })),
+    // Comme à l'écran, les paiements et les documents d'un dossier se lisent en l'ouvrant : la liste des dossiers ne les porte pas.
+    paiementsDossiers: async (_e, ids) => (await Promise.all(ids.map((id) => store.dossierComplet(id)))).flatMap((x) => structuredClone((x && x.paiements) || [])),
+    documents: async (_e, ids) => (await Promise.all(ids.map((id) => store.dossierComplet(id)))).flatMap((x) => structuredClone((x && x.documents) || [])).map((x) => ({ ...x, numero: (x.contenu || {}).numero || "" })),
     paie: async (e) => {
       const [employes, fiches] = await Promise.all([store.paieEmployes(e), store.paieFiches(e)]);
       return employes && fiches ? { employes, fiches } : null;

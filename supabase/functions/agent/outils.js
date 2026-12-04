@@ -37,7 +37,7 @@ import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
-import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
+import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
 import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus } from "./memoire.js";
 
 // ---- Petits outils de texte -----------------------------------------------------------------------------------------------------------
@@ -2272,7 +2272,10 @@ export async function executer(nom, entree, ctx, memo) {
   const whatsapp = NOMS_OUTILS_WHATSAPP.includes(nom);
   const voucher = nom === NOM_OUTIL_VOUCHERS;
   const banque = NOMS_OUTILS_BANQUE.includes(nom);
-  const compta = NOMS_OUTILS_COMPTA.includes(nom);
+  // Les cartes d'argent (compta_noter, compta_repondre) suivent les mêmes portes que les lectures comptables ; elles n'existent que pour qui a
+  // les droits d'écriture (ctx.compta.outils).
+  const ecriture = NOMS_OUTILS_ECRITURE.includes(nom);
+  const compta = ecriture || NOMS_OUTILS_COMPTA.includes(nom);
   if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && !whatsapp && !voucher && !banque && !compta) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
   // Boîte WhatsApp : refusée à l'exécution aussi pour qui ne la lit pas, ou hors de Secret et Taxi (ZTP, Mook, boîte de préparation).
   if (whatsapp && !peutLireWhatsApp(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
@@ -2280,7 +2283,7 @@ export async function executer(nom, entree, ctx, memo) {
   if (voucher && !peutTrouverVouchers(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Banque (banque-lecture.js) : lecture seule, refusée à l'exécution aussi sans le droit « banque.voir » (relu à chaque appel).
   if (banque && !peutLireBanque(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
-  if (compta && !peutCompter(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  if (compta && (!peutCompter(ctx) || (ecriture && !ctx.compta.outils.some((o) => o.name === nom)))) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Un outil d'argent ne s'exécute que si la discussion peut être réservée à qui tient les mêmes droits.
   if ((banque || compta) && (typeof ctx.reserver !== "function" || typeof ctx.droitsStricts !== "function")) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Un message de client lu dans cet échange ne doit pas pouvoir faire sortir des chiffres internes à la suite (RD-09).
@@ -2319,7 +2322,9 @@ export async function executer(nom, entree, ctx, memo) {
       memo.appelsArgent = (memo.appelsArgent || 0) + 1;
       if (memo.appelsArgent > APPELS_ARGENT_MAX) return { contenu: { erreur: "trop_d_appels", conseil: "Assez de lectures pour ce message : réponds avec ce que tu as, ou demande de préciser." }, erreur: true };
       if (!(await reserverAvant(nom, ctx))) return { contenu: NON_VERIFIE, erreur: true };
-      const r = compta ? await ctx.compta.executer(nom, entree, ctx) : await executerBanque(nom, entree, ctx);
+      const r = ecriture
+        ? await ctx.compta.executer(nom, entree, { ...ctx, textes: memo.paroles || [], cartes: typeof ctx.compta.cartes === "function" ? await ctx.compta.cartes() : [] })
+        : compta ? await ctx.compta.executer(nom, entree, ctx) : await executerBanque(nom, entree, ctx);
       // « À quoi correspond cette entrée ? » : une fiche notée sans mouvement que cette ligne pourrait couvrir se dit tout de suite.
       if (nom === "banque_mouvement" && peutCompter(ctx) && typeof ctx.compta.lies === "function" && r.resultat) {
         const lignes = r.resultat.mouvement ? [r.resultat.mouvement] : r.resultat.plusieurs ? r.resultat.lignes : [];
@@ -2332,7 +2337,7 @@ export async function executer(nom, entree, ctx, memo) {
       if (JSON.stringify(r.resultat || {}).length > RESULTAT_ARGENT_MAX) return { contenu: { etat: "pas_verifiable", erreur: "resultat_trop_long", conseil: "Trop de lignes : demande une entreprise, un mois ou un montant, et dis que rien n'a été montré." }, erreur: true };
       // Aucun de ces montants n'entre dans une réponse au client.
       if (memo.internes) montantsArgent(r.resultat, memo.internes);
-      return { contenu: r.resultat, erreur: !!(r.resultat && r.resultat.erreur) };
+      return { contenu: r.resultat, ...(r.carte ? { carte: r.carte } : {}), erreur: !!(r.resultat && r.resultat.erreur) };
     }
     const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers }[nom];
     const r = await f(entree, ctx, memo);
@@ -2409,7 +2414,7 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
   for (const m of messages) {
     if (m.role !== "assistant") continue;
     for (const b of Array.isArray(m.content) ? m.content : []) {
-      if (b && b.type === "tool_use" && (NOMS_OUTILS_BANQUE.includes(b.name) || NOMS_OUTILS_COMPTA.includes(b.name))) apresArgent = true;
+      if (b && b.type === "tool_use" && (NOMS_OUTILS_BANQUE.includes(b.name) || NOMS_OUTILS_COMPTA.includes(b.name) || NOMS_OUTILS_ECRITURE.includes(b.name))) apresArgent = true;
       else if (b && b.type === "text" && apresArgent) for (const n of montantsDuTexte(b.text)) if (n >= 20) ditsParLAssistant.add(n);
     }
   }
@@ -2449,6 +2454,8 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
     for (const x of t.matchAll(/\b([01]?\d|2[0-3])[:h]([0-5]\d)\b/g)) memo.heures.add(`${x[1].padStart(2, "0")}:${x[2]}`);
     for (const d of dureesTapees([t])) memo.durees.add(d);
     if (t.trim()) memo.textes.push(t);
+    // Ce que la personne a écrit elle-même, sans échange joint : la seule source des montants d'une carte d'argent (agent-argent-calc.mjs).
+    if (sansConversation(t).trim()) (memo.paroles || (memo.paroles = [])).push(t === sansConversation(t) ? t : "");
     // Sources du numéro de vol : une conversation jointe de partenaire, de chauffeur ou d'hôtel n'en est pas une (revue de sécurité).
     if (t.trim()) (memo.textesVol || (memo.textesVol = [])).push(conversationInterne ? sansConversation(t) : t);
   }

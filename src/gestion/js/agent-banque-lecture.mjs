@@ -34,7 +34,9 @@ export const NOMS_OUTILS_BANQUE = ["banque_mouvements", "banque_mouvement", "ban
 // Les outils comptables (compta-lecture.js, 03.12.2026). Ceux-là et ceux de la Banque parlent d'argent : leur résultat brut n'est jamais
 // gardé en base, et la discussion n'est ensuite lisible que par qui tient les mêmes droits.
 export const NOMS_OUTILS_COMPTA = ["compta_dus", "compta_mois", "compta_a_boucler", "compta_fiduciaire", "compta_detail"];
-export const NOMS_OUTILS_ARGENT = [...NOMS_OUTILS_BANQUE, ...NOMS_OUTILS_COMPTA];
+// Les cartes d'argent (agent-argent.mjs, 04.12.2026) : elles lisent comme les outils comptables et proposent, sans rien écrire.
+export const NOMS_OUTILS_ECRITURE = ["compta_noter", "compta_repondre"];
+export const NOMS_OUTILS_ARGENT = [...NOMS_OUTILS_BANQUE, ...NOMS_OUTILS_COMPTA, ...NOMS_OUTILS_ECRITURE];
 export const DROIT_BANQUE = "banque.voir";
 export const DROIT_SALAIRES = "salaires.voir";
 export const DROIT_NETS = "partenaires.nets";
@@ -63,6 +65,8 @@ export const DROITS_PAR_OUTIL = Object.freeze({
   compta_a_boucler: [...BANQUE, ...FIDUCIAIRE],
   compta_fiduciaire: [...FICHES, ...FIDUCIAIRE],
   compta_detail: [...FICHES, ...FIDUCIAIRE, "journal.voir"],
+  compta_noter: BANQUE,
+  compta_repondre: [...BANQUE, ...FIDUCIAIRE],
   banque_mouvements: BANQUE,
   banque_mouvement: [...BANQUE, ...FIDUCIAIRE],
   banque_fiches_possibles: BANQUE,

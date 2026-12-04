@@ -4798,3 +4798,4 @@ import { EN_EFFACEMENT } from "./i18n-en-effacement.mjs"; for (const [k, v] of O
 import { EN_THAI } from "./i18n-en-thai.mjs"; for (const [k, v] of Object.entries(EN_THAI)) if (!(k in EN)) EN[k] = v; // écrans thaïs dans la langue du compte (lot L16)
 import { EN_PAIEMENTS_PARTENAIRE } from "./i18n-en-paiements-partenaire.mjs"; for (const [k, v] of Object.entries(EN_PAIEMENTS_PARTENAIRE)) if (!(k in EN)) EN[k] = v; // payer les partenaires (migration 236)
 import { EN_V3 } from "./i18n-en-v3.mjs"; for (const [k, v] of Object.entries(EN_V3)) if (!(k in EN)) EN[k] = v; // langue des vouchers (V3, 02.12.2026)
+import { EN_CARTES_ARGENT } from "./i18n-en-cartes-argent.mjs"; for (const [k, v] of Object.entries(EN_CARTES_ARGENT)) if (!(k in EN)) EN[k] = v; // cartes d'argent de l'Assistant (04.12.2026)

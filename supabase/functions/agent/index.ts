@@ -67,7 +67,7 @@ import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, mo
 import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
-import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
+import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, outilsEcriture, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
 import { creerSourceCompta } from "./compta-source.js";
 import { creerSourceBanque } from "./banque-source.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
@@ -1177,6 +1177,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   let compta: Record<string, unknown> | null = null;
   let droitsStricts: (() => Promise<unknown>) | null = null;
   let argentLu = false;
+  let ecritArgent = false;
   const lieeWhatsApp = !!(waId || waLiee || waLue || conv!.whatsapp_conversation_id);
   if (orgArgent && !lieeWhatsApp) {
     const reservable = await sb.from("agent_conversations").select("droits_requis").eq("entite_id", entiteId).eq("id", conv!.id).maybeSingle();
@@ -1186,12 +1187,20 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       droitsStricts = sourceB.droitsStricts;
       const droitsB = await sourceB.droits().catch(() => ({}));
       if (Object.values(droitsB as Record<string, string[]>).some((l) => l.includes("banque.voir"))) banque = sourceB;
-      const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB });
-      const acces = await Promise.all([sourceC.entreprises(), sourceC.options()]).then(([entreprises, options]) => aUnAccesCompta(entreprises, options), (err) => {
+      const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB, conversation: conv!.id });
+      // Les cartes d'argent (compta_noter, compta_repondre) seulement avec les droits d'écriture, et la colonne « resultat » (migration 263) :
+      // sans elle, la base refuserait la carte. Elles n'écrivent rien ici : l'écran écrit au clic, avec la session de la personne.
+      const ecrit = await sb.from("agent_cartes").select("resultat").limit(1);
+      let outilsArgent: unknown[] = [];
+      const acces = await Promise.all([sourceC.entreprises(), sourceC.options()]).then(([entreprises, options]) => {
+        if (!ecrit.error) outilsArgent = outilsEcriture(entreprises, options);
+        return aUnAccesCompta(entreprises, options);
+      }, (err) => {
         console.error("agent : accès comptable", String((err as Error)?.message || err).slice(0, 200));
         return false;
       });
-      if (acces) compta = { ...sourceC, outils: OUTILS_COMPTA, executer: executerCompta, lies: (lignes: unknown[], c: { compta: unknown; aujourdhui: string }) => questionsLiees(lignes, { compta: c.compta, aujourdhui: c.aujourdhui }) };
+      ecritArgent = acces && outilsArgent.length > 0;
+      if (acces) compta = { ...sourceC, outils: [...OUTILS_COMPTA, ...outilsArgent], executer: executerCompta, lies: (lignes: unknown[], c: { compta: unknown; aujourdhui: string }) => questionsLiees(lignes, { compta: c.compta, aujourdhui: c.aujourdhui }) };
     }
   }
   // Ce qui a servi à répondre est noté sur la discussion avant que le résultat parte chez Claude (reserver_agent_conversation).
@@ -1235,7 +1244,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const memoireOn = memoireAllumee(reglages);
   const memoireLue = memoireOn ? await lireMemoire(sb, { entites: [entiteId], nets: lusNets }) : { habitudes: [], parClient: new Map(), erreur: false };
   const memoire = blocMemoireEntreprise(memoireLue.habitudes.filter((l) => l.entite_id === entiteId), { qui: ra.responsable || "l'équipe" });
-  const systemeBase = consignes({ banque: !!banque, compta: !!compta, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
+  const systemeBase = consignes({ banque: !!banque, compta: !!compta, ecritArgent, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
   const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut(reglages) });
   const lignesAppris = lus.lignes;
   // Chez Secret et Taxi, les réponses corrigées perdent leur signature avant de servir d'exemple (prompt.js, blocApprentissages).

@@ -2524,6 +2524,24 @@ h1 .etiquette-partage { font-size: var(--texte-xs); vertical-align: 4px; }
 .agent-modif del { color: var(--texte-2); }
 .agent-modif ins { text-decoration: none; font-weight: 700; }
 .agent-reponse { width: 100%; margin-bottom: 12px; font-size: var(--texte-m); line-height: 1.45; }
+/* Cartes d'argent (04.12.2026) : le montant d'abord, puis avant et après, et des champs de 44 px. */
+.agent-carte .argent-montant { margin: 0 0 8px; font-size: var(--texte-xl); line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+.argent-etat { margin: 0 0 12px; display: grid; gap: 4px; }
+.argent-etat > div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.argent-etat dt { color: var(--texte-2); font-size: var(--texte-s); }
+.argent-etat dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.argent-etat del { color: var(--texte-2); }
+.argent-etat ins { text-decoration: none; font-weight: 700; }
+.argent-etat svg { vertical-align: -3px; }
+.argent-etat small { display: block; color: var(--texte-2); }
+.argent-champs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 8px 12px; margin-bottom: 12px; }
+.argent-champs .champ { margin: 0; min-width: 0; }
+.argent-champs input, .argent-champs select { width: 100%; min-height: var(--cible); box-sizing: border-box; }
+.argent-banque { min-height: var(--cible); margin-bottom: 8px; }
+.agent-carte .argent-alerte { padding: 8px 12px; border-radius: var(--rayon-controle); background: #fff4d6; color: #5a4300; font-size: var(--texte-s); }
+.argent-alerte a { display: inline-block; padding: 12px 0; margin: -12px 0; }
+.agent-carte .argent-defait { margin: 0; flex-basis: 100%; color: var(--texte-2); font-size: var(--texte-s); }
+
 /* Faire évoluer l'outil (20.11.2026) : réglage sans code et demande d'amélioration. */
 .agent-texte-long { white-space: pre-wrap; padding: 8px 12px; background: var(--fond); border-radius: var(--rayon-carte); font-size: var(--texte-m); line-height: 1.45; }
 .agent-avant summary { color: var(--texte-2); font-size: var(--texte-s); cursor: pointer; margin-bottom: 8px; }
