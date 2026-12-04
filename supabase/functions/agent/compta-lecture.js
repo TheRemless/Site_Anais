@@ -3661,7 +3661,7 @@ async function enBanque(ctx, o, { sens, devise: devise2, montant, date, noms }) 
         return propres.length > 0 && propres.every((w) => mots2.includes(w));
       });
       const peut = (o.toutes.find((e) => e.id === c.entite_id).permissions || []).includes("banque.rapprocher");
-      trouves.push({ mouvement_id: x.id, date: x.date, montant, devise: devise2, qui: propre(qui, 80), compte: etiquetteCompte(c), lien: lienEcran(adresseBanque({ compteId: c.id, periode: m, onglet: "mouvements" }), c.entite_id), sur: reconnu && peut && !parts.length && x.statut === "a_expliquer" });
+      trouves.push({ mouvement_id: x.id, date: x.date, montant, devise: devise2, qui: propre((x.contrepartie || {}).nom || x.description, 60), compte: etiquetteCompte(c), lien: lienEcran(adresseBanque({ compteId: c.id, periode: m, onglet: "mouvements" }), c.entite_id), sur: reconnu && peut && !parts.length && x.statut === "a_expliquer" });
     }
   }
   return { exact: trouves.length === 1 && trouves[0].sur ? trouves[0] : null, proches: trouves.slice(0, 3) };
