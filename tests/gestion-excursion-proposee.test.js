@@ -232,30 +232,31 @@ test("question 7 : chez Taxi, le bouton n'apparaît qu'une fois le voucher du tr
   assert.match(vue, /const MAX_TAXI = 3;/);
 });
 
-test("question 3 : radeaux proposés, prix du radeau, de la personne en plus et de l'enfant lus dans le catalogue", async () => {
-  const { possibilites, prixTexte, messageExcursions, MODELES } = await load();
+test("question 3 : radeaux proposés, un prix pour tout le radeau par tranche, lu dans le catalogue", async () => {
+  const { possibilites, prixTexte, messageExcursions, nomService, MODELES } = await load();
   const { PRODUITS_SITE } = await import("../src/gestion/js/site-produits.mjs");
   const page = PRODUITS_SITE.find((p) => p.id === "sunset-dinner-raft");
-  const [base, extra, enfant] = page.options[0].tarifs;
-  const P = [
-    presta(base.prestation, { libelle: base.libelle, prix_vente: 3900, unite: "grp" }),
-    presta(extra.prestation, { libelle: extra.libelle, prix_vente: 1800, unite: "pp" }),
-    presta(enfant.prestation, { libelle: enfant.libelle, prix_vente: 1500, unite: "ch" }),
-  ];
-  const liste = possibilites(P, { enfants: 1 });
-  assert.equal(liste.length, 1, "seule la ligne du radeau se propose");
+  const lignes = (i, prix) => page.options[i].tarifs.map((t, j) => presta(t.prestation, { libelle: t.libelle, prix_vente: prix[j], unite: "grp", ordre: 1 }));
+  const avec = lignes(0, [3900, 5900, 7900, 9900]);
+  const sans = lignes(1, [3500, 4500, 5500, 6500]);
+  const liste = possibilites([...sans, ...avec], { enfants: 1 });
+  assert.equal(liste.length, 2, "seule la tranche 1 à 2 de chaque formule se propose");
   assert.equal(liste[0].famille, "radeau");
-  assert.equal(prixTexte(liste[0]), "3,900 THB for 1 or 2 people, 1,800 THB for each extra person, 1,500 THB per child aged 3 to 9");
-  // Sans enfant dans le groupe : pas de prix enfant.
-  assert.equal(prixTexte(possibilites(P)[0]), "3,900 THB for 1 or 2 people, 1,800 THB for each extra person");
-  // Ligne en plus sans prix au catalogue : on ne l'écrit pas.
-  assert.equal(prixTexte(possibilites([P[0], { ...P[1], prix_vente: null }])[0]), "3,900 THB for 1 or 2 people");
-  assert.match(messageExcursions(liste, { prenom: "Lea" }), new RegExp(MODELES.familles.radeau.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.equal(nomService(liste[0].prestation, liste[0].page), "Sunset dinner raft: Private raft, sunset dinner", "la formule avec repas d'abord, même plus chère");
+  assert.equal(prixTexte(liste[0]), "3,900 THB for 1 or 2 people, 5,900 THB for 3 or 4, 7,900 THB for 5 or 6, 9,900 THB for 7 or 8, one price for the whole raft. Children under 3 are free, from age 3 each child counts as one person");
+  assert.match(prixTexte(liste[1]), /^3,500 THB for 1 or 2 people, 4,500 THB for 3 or 4, 5,500 THB for 5 or 6, 6,500 THB for 7 or 8, /);
+  // Sans enfant dans le groupe : pas de phrase sur les enfants.
+  assert.equal(prixTexte(possibilites(avec)[0]), "3,900 THB for 1 or 2 people, 5,900 THB for 3 or 4, 7,900 THB for 5 or 6, 9,900 THB for 7 or 8, one price for the whole raft");
+  // Une tranche sans prix ou masquée au catalogue : on ne l'écrit pas.
+  assert.equal(prixTexte(possibilites([avec[0], { ...avec[1], prix_vente: null }, { ...avec[2], actif: false }, avec[3]])[0]), "3,900 THB for 1 or 2 people, 9,900 THB for 7 or 8, one price for the whole raft");
+  assert.match(messageExcursions(liste.slice(0, 1), { prenom: "Lea" }), new RegExp(MODELES.familles.radeau.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  // La formule sans repas n'a pas encore ses tarifs en base : elle n'est pas proposée, l'autre si.
+  assert.equal(possibilites(avec).length, 1);
   // Un radeau sans page du site n'est pas proposé (lignes illisibles).
   assert.deepEqual(possibilites([presta("Private raft at sunrise, for 1 to 2 people", { unite: "grp" })]), []);
 });
 
-test("question 8 : radeau pour 3 personnes, 3 900 pour le radeau puis 1 800 par personne en plus, soit 5 700 (lecture du site)", async () => {
+test("question 8 : supplément par personne en plus d'une excursion au groupe, 3 900 puis 1 800, soit 5 700", async () => {
   const { completerSupplement } = await import("../src/gestion/js/demande-calc.mjs");
   const base = { id: "raft-base", partenaire_id: "p-raft", famille: "excursion", groupe: "Rafts", libelle: "Program C: Sunset dinner raft, for 1 to 2 people", unite: "grp", prix_vente: 3900, actif: true };
   const plus = { id: "raft-plus", partenaire_id: "p-raft", famille: "excursion", groupe: "Rafts", libelle: "Program C: Sunset dinner raft, extra person", unite: "sup", prix_vente: 1800, actif: true };
@@ -264,9 +265,8 @@ test("question 8 : radeau pour 3 personnes, 3 900 pour le radeau puis 1 800 par 
   assert.deepEqual(offre({ adultes: 3, enfants: 0 }).supplement.qte, 1);
   assert.equal(offre({ adultes: 2, enfants: 0 }).total, 3900);
   assert.equal(offre({ adultes: 4, enfants: 0 }).total, 7500);
-  // Le message garde la lecture du site.
-  const { prixTexte } = await load();
-  assert.equal(prixTexte({ prestation: base, radeau: { extra: plus, enfant: null }, enfant: null }), "3,900 THB for 1 or 2 people, 1,800 THB for each extra person");
+  // La ligne « extra person » masquée (radeaux depuis le 27.11.2026) : plus aucun supplément ajouté.
+  assert.equal(completerSupplement({ genre: "prestation", source: base, total: 3900 }, { adultes: 4, enfants: 0 }, [base, { ...plus, actif: false }]).total, 3900);
 });
 
 test("question 4 : le cours de cuisine dit ses jours et ses heures (registre)", async () => {

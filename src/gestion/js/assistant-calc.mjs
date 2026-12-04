@@ -6,6 +6,7 @@ import { libelleClient, libelleUnite, proposable, optionsDe } from "./partenaire
 import { horairesTexte, dureeTexte, fraisDeParc } from "./operations-calc.mjs";
 import { sansLien, optionAssistantPrise } from "./agent-calc.mjs";
 import { cleTexte, resoudreSortie } from "./carnet-ages.mjs";
+import { avertirTranche } from "./radeaux-calc.mjs";
 import { blocDeLaPage } from "./page-carnet.mjs";
 
 // L'assistant est éteint tant que l'entreprise ne l'a pas allumé dans Réglages (case « Assistant IA »).
@@ -26,7 +27,7 @@ export function offreDepuisBase(ref, pax, { prestations = [], trajets = [], nomP
   const p = prestations.find((x) => x.id === ref.id && proposable(x, partenaires));
   if (!p) return null;
   const offre = { genre: "prestation", id: p.id, source: p, titre: p.libelle_en || libelleClient(p.libelle), detail: [p.groupe, libelleUnite(p.unite, true), nomPartenaire(p.partenaire_id)].filter(Boolean).join(" · "), total: prixPrestation(p, pax), avertissement: p.sur_place ? "sur_place" : "", score: 1 };
-  return completerSupplement(completerEnfant(offre, pax, prestations), pax, prestations);
+  return avertirTranche(completerSupplement(completerEnfant(offre, pax, prestations), pax, prestations), (pax.adultes || 0) + (pax.enfants || 0));
 }
 
 // Les offres retenues par l'assistant, recalculées pour les personnes actuelles : une correction du nombre d'adultes refait le prix comme

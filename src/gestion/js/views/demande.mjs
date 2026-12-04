@@ -53,6 +53,13 @@ const AVERTISSEMENTS = {
   enfant_non_compte: N_("Tarif par adulte sans prix enfant : les enfants ne sont pas comptés."),
   supplement_a_definir: N_("Prix de la personne supplémentaire à définir dans la base : le prix ne compte que la base."),
   groupe_hors_tranche: N_("Le groupe ne tient dans aucune tranche de ce tarif : prix à vérifier avec le prestataire."),
+  // Radeaux privés (radeaux-calc.mjs) et compte d'enfants corrigé à la main.
+  radeau_libre: N_("Message libre : vérifiez la taille du groupe et le repas."),
+  radeau_autre_tranche: N_("Ce prix de radeau ne couvre pas la taille du groupe : choisissez la bonne tranche."),
+  radeau_repas: N_("Avec ou sans repas : le message n'est pas clair pour ce radeau, vérifiez avec le client."),
+  radeau_ages: N_("Âges des enfants à vérifier : sur un radeau, un enfant de moins de 3 ans ne compte pas."),
+  radeau_personnes: N_("Nombre de personnes inconnu : le prix d'un radeau dépend de la taille du groupe."),
+  compte_modifie: N_("Nombre d'enfants corrigé : les âges du message ne comptent plus, vérifiez la tranche."),
   // Revue de la PR 307 : le prix de la carte valait pour d'autres personnes.
   extra_sans_tarif: N_("Extra demandé mais aucune ligne créée (tarif absent de la base ou extra impossible pour cette sortie). Vérifiez, puis ajoutez-le à la main avec « Ajouter un service » si besoin."),
   prix_carte_personnes: N_("Le nombre de personnes a changé : le prix repart du catalogue. Vérifiez le prix convenu dans la conversation."),
@@ -315,6 +322,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     else if (offre && offre.avertissement === "age_enfant_sans_tarif" && offre.bareme) alertes.push(tr("Cette sortie n'a pas de tarif enfant : un enfant de moins de {min} ans n'a aucun tarif propre. Vérifiez avec le partenaire.", { min: offre.bareme.min }));
     else if (offre && offre.avertissement === "age_enfant" && offre.bareme) alertes.push(tr("Âge d'un enfant hors du barème de cette sortie ({min} à {max} ans) : vérifiez le tarif avec le partenaire.", { min: offre.bareme.min, max: offre.bareme.max }));
     else if (offre && offre.avertissement && AVERTISSEMENTS[offre.avertissement]) alertes.push(tr(AVERTISSEMENTS[offre.avertissement]));
+    for (const code of (offre && offre.aussi) || []) if (AVERTISSEMENTS[code]) alertes.push(tr(AVERTISSEMENTS[code]));
     // Un extra demandé qui ne crée aucune ligne (sans tarif en base, ou impossible pour la sortie) : dit EN PLUS de l'avertissement ci-dessus (un groupe hors tranche ne le cache pas).
     if (offre && offre.extrasManquants && offre.extrasManquants.length) alertes.push(tr(AVERTISSEMENTS.extra_sans_tarif));
     if (sv.copie) alertes.push(tr("Même service, autre date."));

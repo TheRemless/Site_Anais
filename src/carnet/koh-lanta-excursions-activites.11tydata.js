@@ -28,7 +28,18 @@ const g = (produit, produitNom, option, optionTitre) => ({ produit, produitNom, 
 const pers = (adulte, e, b) => ({ type: "personne", adulte, ...(e ? { enfant: e } : {}), ...(b ? { bebe: b } : {}) });
 // seuilGroupe : un enfant de moins de 4 ans ne compte pas dans le groupe qui fixe la tranche (comme chez Gestion).
 const tiers = (liste, capacite) => ({ type: "bateau", paliers: liste.map(([min, max, prix]) => ({ min, max, prix })), capacite, seuilGroupe: 4 });
-const radeau = (base, adulte, e) => ({ type: "radeau", base: { max: 2, prix: base }, supplement: { adulte, enfant: e } });
+// Radeaux privés de la mangrove (grille du 27.11.2026, affiches du 03.12.2026) : un seul prix pour tout le radeau selon la taille du groupe.
+// Un enfant de moins de 3 ans est gratuit et ne compte pas, dès 3 ans il compte pour une personne ; au-delà de 8, prix sur demande.
+const radeau = (liste) => ({ type: "radeau", paliers: liste.map(([min, max, prix]) => ({ min, max, prix })), capacite: 8, seuilGroupe: 3 });
+const RADEAU_AVEC_REPAS = [[1, 2, 3900], [3, 4, 5900], [5, 6, 7900], [7, 8, 9900]];
+const RADEAU_SANS_REPAS = [[1, 2, 3500], [3, 4, 4500], [5, 6, 5500], [7, 8, 6500]];
+const TRANSFERT_RADEAU = "Transfert aller-retour depuis votre hôtel, dans la zone de Koh Lanta";
+const PECHE_FAITS = "Radeau de 9h30 à 14h à Ao Lanta, enregistrement à 10h au ponton de Thung Yee Peng";
+const peche = (repas) => [["9h30", "Prise en charge à votre hôtel"], ["10h00", "Enregistrement au ponton de Thung Yee Peng"], ["10h15", "Départ du radeau à travers la mangrove"], ["10h45", "Pêche le long du canal de Thung Yee Peng et dans Ao Lanta"], ["11h45", "Temps libre sur le radeau"], ["12h15", repas ? "Déjeuner de fruits de mer sur le radeau" : "Pause sur le radeau, sans repas"], ["13h15", "Reprise de la pêche, photos et baignade possible"], ["13h45", "Retour à travers la mangrove"], ["14h00", "Arrivée au ponton et transfert à votre hôtel"]];
+const PECHE_INCLUS = [TRANSFERT_RADEAU, "Radeau en bois privé", "Matériel de pêche et appâts", "Guide local, gilets de sauvetage et assurance"];
+const COUCHER_FAITS = "Prise en charge à 16h30, transfert retour à 20h";
+const coucher = (repas) => [["16h30", "Prise en charge à votre hôtel"], ["16h50", "Enregistrement au ponton de Thung Yee Peng"], ["17h00", "Balade dans la mangrove à la recherche des animaux"], ["17h30", "Coucher du soleil sur la mangrove"], ["18h15", repas ? "Dîner de fruits de mer sur le radeau" : "Temps libre sur le radeau, sans repas"], ["19h15", "Sortie à la recherche du plancton luminescent"], ["19h30", "Retour au ponton"], ["20h00", "Transfert à votre hôtel"]];
+const COUCHER_INCLUS = [TRANSFERT_RADEAU, "Le radeau rien que pour votre groupe", "Kayak", "Matériel de pêche à bord", "Guide local et gilets de sauvetage"];
 const demande = { type: "surDemande" };
 const matinApresMidi = (label = "Horaire") => ({ id: "slot", label, en: "Time", valeurs: [
   { id: "morning", label: "Matin, de 9h30 à 12h30", en: "Morning, 09:30–12:30", heure: "09:30" },
@@ -134,22 +145,39 @@ const offres = {
   },
   // ---------- Pêche et radeaux ----------
   "fishing-trip--private-raft": {
-    produit: "Pêche sur un radeau privé et déjeuner de fruits de mer", titre: "Radeau privé, pêche et déjeuner de fruits de mer", ...radeau(3900, 1800, enfant(3, 9, 1500)), pickupLabel: PICKUP,
-    faits: ["Demi-journée, radeau de 9h30 à 14h à Ao Lanta", "Embarquement au ponton de Thung Yee Peng, enregistrement à 10h"],
-    inclus: ["Transfert aller-retour depuis votre hôtel, dans la zone de Koh Lanta", "Matériel de pêche", "Appâts, guide local, gilets de sauvetage et assurance", "Déjeuner de fruits de mer, eau, soft drinks et fruits de saison"],
+    produit: "Pêche sur un radeau privé et déjeuner de fruits de mer", titre: "Avec déjeuner de fruits de mer", ...radeau(RADEAU_AVEC_REPAS), pickupLabel: PICKUP,
+    faits: [PECHE_FAITS, "Déjeuner de fruits de mer sur le radeau à 12h15", "Baignade possible à 13h15"],
+    programme: peche(true),
+    inclus: [...PECHE_INCLUS, "Déjeuner de fruits de mer, eau, soft drinks et fruits de saison"],
     gestion: g("fishing-trip", "Fishing trip", "private-raft", "Private raft, fishing and seafood lunch")
   },
+  "fishing-trip--private-raft-no-lunch": {
+    produit: "Pêche sur un radeau privé, sans repas", titre: "Sans repas", ...radeau(RADEAU_SANS_REPAS), pickupLabel: PICKUP,
+    faits: [PECHE_FAITS, "Aucun repas, eau potable à bord", "Baignade possible à 13h15"],
+    programme: peche(false),
+    inclus: [...PECHE_INCLUS, "Eau potable"],
+    gestion: g("fishing-trip", "Fishing trip", "private-raft-no-lunch", "Private raft, fishing without lunch")
+  },
   "sunrise-raft--raft-sunrise": {
-    produit: "Radeau privé au lever du soleil", titre: "Radeau privé au lever du soleil", ...radeau(3500, 1500, enfant(3, 9, 1200)), pickupLabel: PICKUP,
-    faits: ["Prise en charge vers 4h40", "Retour au ponton à 7h30", "Petit déjeuner léger, café et thé à bord"],
-    inclus: ["Transfert aller-retour depuis votre hôtel", "Petit déjeuner léger, café, thé et snacks sur le radeau", "Le radeau rien que pour votre groupe"],
+    produit: "Radeau privé au lever du soleil", titre: "Radeau privé au lever du soleil", ...radeau(RADEAU_SANS_REPAS), pickupLabel: PICKUP,
+    faits: ["Prise en charge à 5h, transfert retour à 7h30", "Départ du radeau à 5h50, lever du soleil vers 6h", "Petit déjeuner léger, café et thé à bord à 6h30"],
+    programme: [["5h00", "Prise en charge à votre hôtel"], ["5h30", "Enregistrement au ponton de Thung Yee Peng"], ["5h50", "Départ du radeau dans la mangrove"], ["6h00", "Lever du soleil"], ["6h30", "Petit déjeuner léger sur le radeau"], ["7h30", "Transfert à votre hôtel"]],
+    inclus: [TRANSFERT_RADEAU, "Petit déjeuner léger, café, thé et snacks sur le radeau", "Le radeau rien que pour votre groupe"],
     gestion: g("sunrise-raft", "Sunrise raft", "raft-sunrise", "Private raft at sunrise")
   },
   "sunset-dinner-raft--raft-sunset-dinner": {
-    produit: "Radeau privé, dîner au coucher du soleil", titre: "Radeau privé, dîner au coucher du soleil", ...radeau(3900, 1800, enfant(3, 9, 1500)), pickupLabel: PICKUP,
-    faits: ["Prise en charge à 16h30", "Retour à 20h depuis le ponton de Thung Yee Peng", "Dîner de fruits de mer aux chandelles"],
-    inclus: ["Transfert aller-retour depuis votre hôtel, dans la zone de Koh Lanta", "Dîner de fruits de mer, eau potable et fruits de saison", "Matériel de pêche à bord", "Guide local et gilets de sauvetage", "Le radeau rien que pour votre groupe"],
+    produit: "Radeau privé, dîner au coucher du soleil", titre: "Avec dîner de fruits de mer", ...radeau(RADEAU_AVEC_REPAS), pickupLabel: PICKUP,
+    faits: [COUCHER_FAITS, "Dîner de fruits de mer sur le radeau à 18h15", "Kayak compris"],
+    programme: coucher(true),
+    inclus: [...COUCHER_INCLUS, "Dîner de fruits de mer, eau potable et fruits de saison"],
     gestion: g("sunset-dinner-raft", "Sunset dinner raft", "raft-sunset-dinner", "Private raft, sunset dinner")
+  },
+  "sunset-dinner-raft--raft-sunset-no-dinner": {
+    produit: "Radeau privé au coucher du soleil, sans repas", titre: "Sans repas", ...radeau(RADEAU_SANS_REPAS), pickupLabel: PICKUP,
+    faits: [COUCHER_FAITS, "Aucun repas, eau potable à bord", "Kayak compris"],
+    programme: coucher(false),
+    inclus: [...COUCHER_INCLUS, "Eau potable"],
+    gestion: g("sunset-dinner-raft", "Sunset dinner raft", "raft-sunset-no-dinner", "Private raft, sunset without dinner")
   },
   "speedboat-ferry": {
     produit: "Speedboat et ferry depuis Koh Lanta", titre: "Speedboat et ferry", ...demande, messageObligatoire: true, messageAide: "votre trajet, avec le départ, l’arrivée et le jour", pickupLabel: PICKUP,
@@ -339,9 +367,9 @@ const guide = {
         { id: "ll-koh-rok", titre: "Koh Rok et Koh Haa", repliable: true, texte: "Deux îles du parc national de Mu Ko Lanta, ouvertes de la mi-octobre à la mi-mai, avec des arrêts snorkeling et le déjeuner sur la plage de Koh Rok. Environ 1h30 de trajet en longtail.", offres: MIN("koh-rok-koh-haa", ["join-in-speedboat", "sunset", "private-longtail", "private-speedboat"]) },
         { id: "ll-phi-phi", titre: "Koh Phi Phi", repliable: true, texte: "Maya Bay, Pileh Lagoon, Viking Cave et Monkey Beach le matin, puis le déjeuner sur Phi Phi Don, Bamboo Island et du temps libre. En speedboat partagé ou en bateau privé.", offres: MIN("koh-phi-phi", ["join-in-speedboat", "sunset", "private-longtail", "private-speedboat"]) },
         { id: "ll-mangroves", titre: "La mangrove", repliable: true, texte: "Une demi-journée dans la mangrove de la côte est de Koh Lanta, en longtail dans des canaux étroits où vivent des singes et des oiseaux, avec le déjeuner.", offres: MIN("mangroves", ["longtail-half-day", "longtail-old-town-viewpoint", "fishing-park"]) },
-        { id: "ll-peche", titre: "Pêche sur un radeau privé", repliable: true, texte: "Une demi-journée de pêche sur un radeau en bois dans le calme d’Ao Lanta, avec un déjeuner de fruits de mer frais sur le radeau.", offres: ["fishing-trip--private-raft"] },
+        { id: "ll-peche", titre: "Pêche sur un radeau privé", repliable: true, texte: "Une demi-journée de pêche sur un radeau en bois dans le calme d’Ao Lanta, avec ou sans déjeuner de fruits de mer à bord.", offres: ["fishing-trip--private-raft", "fishing-trip--private-raft-no-lunch"] },
         { id: "ll-lever", solo: true, titre: "Radeau au lever du soleil", repliable: true, texte: "Un radeau en bois rien que pour votre groupe, dans la mangrove de Thung Yee Peng avant le lever du soleil, avec le petit déjeuner à bord.", offres: ["sunrise-raft--raft-sunrise"] },
-        { id: "ll-diner", solo: true, titre: "Radeau et dîner au coucher du soleil", repliable: true, texte: "La mangrove en fin de journée, un dîner de fruits de mer aux chandelles sur votre radeau, puis le plancton qui brille dans l’eau noire.", offres: ["sunset-dinner-raft--raft-sunset-dinner"] },
+        { id: "ll-diner", titre: "Radeau au coucher du soleil", repliable: true, texte: "La mangrove en fin de journée sur votre radeau, du kayak, puis le plancton qui brille dans l’eau noire. Avec ou sans dîner de fruits de mer.", offres: ["sunset-dinner-raft--raft-sunset-dinner", "sunset-dinner-raft--raft-sunset-no-dinner"] },
         { id: "ll-speedboat", solo: true, titre: "Speedboat et ferry", repliable: true, texte: "Un trajet en speedboat ou en ferry depuis Koh Lanta vers Phi Phi, Phuket, les autres îles ou Langkawi.", offres: ["speedboat-ferry"] }
       ]
     },
