@@ -184,3 +184,20 @@ test("onglet Trajets : « Ajouter » deux fois reprend les personnes affichées,
   await cliquer(termine());
   assert.ok(!ouverte());
 });
+
+test("un ajout refusé n'abandonne pas le tarif seulement ouvert", async () => {
+  const a = tarif();
+  const option = await E.inserer("prestations", { partenaire_id: a.partenaire_id, famille: a.famille, groupe: a.groupe, libelle: "Option Exemple", libelle_en: "Option Exemple", prix_vente: 5, unite: "pp", actif: true, option_de: [a.id] });
+  await ouvrir();
+  const b = E.etat.db.prestations.find((p) => p.libelle.startsWith("Island hopping, child"));
+  await cliquer(rangee(a.libelle));
+  dom.saisir(dom.parId(`cp-o-${a.id}-${option.id}`), "");
+  await cliquer(rangee(b.libelle));
+  await cliquer(termine());
+  await cliquer(bouton(tr("Tout ajouter et fermer"), question()));
+  assert.ok(ouverte(), "l'option sans prix est refusée");
+  await cliquer(termine());
+  assert.match(question().textContent, new RegExp(a.libelle));
+  assert.match(question().textContent, new RegExp(b.libelle), "le tarif ouvert avant le refus est encore demandé");
+  await E.supprimer("prestations", option.id);
+});

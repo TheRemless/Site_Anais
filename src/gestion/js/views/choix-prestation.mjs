@@ -272,7 +272,8 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
       "li",
       { class: "choix deplie" },
       tete,
-      h("div", { class: "choix-detail" }, sansUnite, champQte, blocOptions, h("button", { class: "principal", type: "button", onclick: () => void ajouterTarif(x) }, x.sur_place ? tr("Ajouter la note") : tr("Ajouter")))
+      // Safari ne tient pas compte du bouton collé quand il passe au champ suivant : le champ est ramené au-dessus (marge dans app.css).
+      h("div", { class: "choix-detail", onfocusin: (e) => e.target.tagName === "INPUT" && e.target.scrollIntoView({ block: "nearest" }) }, sansUnite, champQte, blocOptions, h("button", { class: "principal", type: "button", onclick: () => void ajouterTarif(x) }, x.sur_place ? tr("Ajouter la note") : tr("Ajouter")))
     );
   }
 
@@ -322,7 +323,13 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
     if (!liste.children.length) liste.append(h("li", { class: "choix-vide" }, tr("Rien ne correspond. Essayez un autre mot, une autre date ou l'autre onglet.")));
   }
   // La rangée dépliée vient dans la zone qui défile ; plus haute qu'elle, son début se cale en haut et « Ajouter » reste collé en bas (app.css).
-  const montrerRangee = (li = liste.querySelector("li.deplie")) => li && li.scrollIntoView({ block: "nearest" });
+  // Zone très basse : le titre de la rangée la remplit presque seul, on avance encore jusqu'au bouton.
+  const montrerRangee = (li = liste.querySelector("li.deplie")) => {
+    if (!li) return;
+    li.scrollIntoView({ block: "nearest" });
+    const bouton = li.querySelector(".choix-detail > .principal");
+    if (bouton) bouton.scrollIntoView({ block: "nearest" });
+  };
   const choisirOnglet = (code) => {
     onglet = code;
     ongletsDispo.forEach(([c], i) => onglets.children[i].setAttribute("aria-pressed", c === code ? "true" : "false"));
@@ -380,7 +387,9 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
       )
     );
     if (reponse !== "ajouter") return reponse === "sans";
-    // Au premier refus on s'arrête : la fenêtre reste, sur l'élément à corriger.
+    // Au premier refus on s'arrête : la fenêtre reste, sur l'élément à corriger. La rangée seulement ouverte est notée d'abord : montrer un
+    // autre tarif la refermerait, et un refus l'abandonnerait.
+    if (deplie) touches.add(deplie);
     return attente.every((a) => (a.montrer(), a.ajouter()));
   };
   const terminer = async () => {

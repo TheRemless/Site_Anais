@@ -353,8 +353,13 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     if (!modifie()) return fermer();
     confirmation = true;
     if (retient()) {
-      const libre = await retenue.demander();
-      confirmation = false;
+      let libre = false;
+      try {
+        libre = await retenue.demander();
+      } finally {
+        // Même si la réponse échoue, la croix doit rester utilisable.
+        confirmation = false;
+      }
       if (libre) fermer();
       return;
     }
