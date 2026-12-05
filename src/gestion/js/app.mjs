@@ -20,7 +20,7 @@ import { lecteurWhatsApp, badgeWhatsApp, TABLES_WHATSAPP } from "./whatsapp-calc
 import { CLE_RETOUR_ENTITE, entrepriseAAfficher } from "./whatsapp-relie-calc.mjs";
 import { ATTENTE_WHATSAPP_MS, intervalleRepli, signatureWhatsApp, directCoupe } from "./direct-reprise-calc.mjs";
 import { lireEvenement, planMessages } from "./whatsapp-direct-calc.mjs";
-import { etatBoutonPlus } from "./mobile-calc.mjs";
+import { etatBoutonPlus, leveePlus } from "./mobile-calc.mjs";
 import { peutVoirReleves } from "./releves-calc.mjs";
 // Coque (lot du 30.11.2026) : squelette, menu, écrans ouverts par leur adresse, focus au retour.
 import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus } from "./coque-calc.mjs";
@@ -472,6 +472,25 @@ if (typeof window !== "undefined") {
     racine.classList.toggle("plus-replie", e.replie);
   }, { passive: true });
 }
+// Le « + » ne passe jamais par-dessus une barre collée en bas (attribut data-barre-bas) : il remonte au-dessus d'elle tant qu'elle occupe
+// sa place, puis redescend (05.12.2026 : il couvrait « Relire et envoyer » du Point du soir). La barre bouge avec la page : on relit au
+// défilement, au changement de taille et quand l'écran change. La barre d'action fixe (barreAction), elle, retire le « + ».
+function placerPlus() {
+  const plus = document.querySelector(".bouton-plus");
+  const r = plus && plus.getBoundingClientRect();
+  if (!r || !r.height) return;
+  const actuelle = parseFloat(plus.style.marginBottom) || 0;
+  const barres = [...document.querySelectorAll("[data-barre-bas]")].map((b) => b.getBoundingClientRect()).filter((b) => b.height);
+  const levee = leveePlus({ place: { top: r.top + actuelle, bottom: r.bottom + actuelle, left: r.left, right: r.right }, barres });
+  if (levee !== actuelle) plus.style.marginBottom = levee ? `${levee}px` : "";
+}
+if (typeof window !== "undefined" && typeof ResizeObserver !== "undefined") {
+  window.addEventListener("scroll", placerPlus, { passive: true });
+  window.addEventListener("resize", placerPlus);
+  // Hauteur de la page (section repliée, données arrivées) et classes de la racine (bandeau de synchronisation, « + » replié, clavier).
+  new ResizeObserver(placerPlus).observe(document.body);
+  new MutationObserver(placerPlus).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+}
 // Rangées qui défilent de côté (puces, onglets, graphique) : une classe dit s'il reste à voir à droite ou à gauche, le CSS estompe ce bord
 // (audit mobile n° 16 : « Sans su… », « Encaissements » coupés sans indice). Posé une fois par élément, remis à jour au défilement.
 const RANGEES = ".puces, .st-puces, .st-nav, .sous-onglets, .st-graphe-defile";
@@ -500,6 +519,7 @@ if (typeof window !== "undefined") window.addEventListener("resize", () => docum
 // indices de défilement des rangées, actions grisées hors connexion, format des dates vides (relecture de la PR 363). Seuls les ajouts de
 // nœuds comptent : la frappe dans un champ ne déclenche rien.
 function apresChangement() {
+  placerPlus();
   indicesDefilement(document.body);
   marquerHorsLigne();
   for (const champ of document.querySelectorAll('input[type="date"]')) marquerDateVide(champ);

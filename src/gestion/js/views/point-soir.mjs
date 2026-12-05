@@ -919,7 +919,8 @@ export function sectionPointSoir({ titre = true } = {}) {
     const nbPartis = lignes.flatMap((l) => l.services.flatMap((s) => [s.rappel, s.voucher])).filter((e) => e && (e.etat === "deja" || e.etat === "envoye")).length;
     const barre = h(
       "div",
-      { class: "soir-barre" },
+      // data-barre-bas : le « + » de l'accueil passe au-dessus de cette barre (placerPlus de app.mjs).
+      { class: "soir-barre", "data-barre-bas": "" },
       h("p", { class: "soir-barre-texte", "aria-live": "polite" }, choisis.length ? pluriel(choisis.length, N_("{n} envoi coché pour {c}"), N_("{n} envois cochés pour {c}"), { c: nbClients(rel.clients) }) : tr("Rien de coché")),
       h("button", { class: "principal soir-relire", type: "button", disabled: !choisis.length || S.occupe, onclick: () => relecture(lignes, dessiner) }, icone("whatsapp", 18), tr("Relire et envoyer"))
     );
