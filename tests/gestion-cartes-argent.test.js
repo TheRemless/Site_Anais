@@ -476,11 +476,11 @@ test("annuler une réponse ou un rattachement ne défait jamais le travail d'une
 
 test("de l'argent déjà passé n'est pas un prix de vente ; un vrai prix annoncé le reste", () => {
   const annonces = (t) => [...O.montantsAnnonces(t).annonces];
-  for (const t of ["J'ai payé Rattana 3000", "versé 1500 d'avance", "viré 2000 hier", "on a réglé 1200 au bateau", "I paid the boat 1800", "sent 900 to the captain", "J'ai payé à Rattana, 3000"]) assert.deepEqual(annonces(t), [], t);
-  for (const [t, n] of [["Excursion 4 personnes, prix 4500", 4500], ["4500, j'ai payé Rattana 3000", 4500], ["le client a payé 3500", 3500], ["3500 payé sur place", 3500], ["3500 à payer sur place", 3500], ["the client already paid 2800", 2800], ["prix de vente 4000", 4000]]) assert.deepEqual(annonces(t), [n], t);
-  assert.ok(O.montantsAnnonces("J'ai payé Rattana 3000").couts.has(3000));
+  for (const t of ["J'ai payé Longtail 3000", "versé 1500 d'avance", "viré 2000 hier", "on a réglé 1200 au bateau", "I paid the boat 1800", "sent 900 to the captain", "J'ai payé à Longtail, 3000"]) assert.deepEqual(annonces(t), [], t);
+  for (const [t, n] of [["Excursion 4 personnes, prix 4500", 4500], ["4500, j'ai payé Longtail 3000", 4500], ["le client a payé 3500", 3500], ["3500 payé sur place", 3500], ["3500 à payer sur place", 3500], ["the client already paid 2800", 2800], ["prix de vente 4000", 4000]]) assert.deepEqual(annonces(t), [n], t);
+  assert.ok(O.montantsAnnonces("J'ai payé Longtail 3000").couts.has(3000));
   // Côté carte d'argent, ces phrases donnent toujours leur montant.
-  for (const [t, n] of [["le client a payé 3500", 3500], ["J'ai payé Rattana 3000", 3000]]) assert.deepEqual([...A.montantsDits([t])], [n]);
+  for (const [t, n] of [["le client a payé 3500", 3500], ["J'ai payé Longtail 3000", 3000]]) assert.deepEqual([...A.montantsDits([t])], [n]);
 });
 
 test("consignes : l'exception de la Banque et le montant à réécrire, seulement avec les cartes d'argent", () => {

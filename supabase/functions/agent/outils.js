@@ -1382,11 +1382,11 @@ export function totauxDeVente(montants = [], elements = []) {
 // lignes recopiées d'un échange (« [10:12] … », « > … ») ne comptent jamais.
 const COUT_DIT = /(?<![a-z])(?:nets?|nett|netto|costs?|couts?|coutant|commissions?|comm|marges?|margins?|b2b|wholesale|revendeurs?|achat|achete[a-z]*|agen(?:t|cy) (?:rates?|prices?)|price for agen(?:t|cy)|buying price|we pay|contract rates?|tarifs? agences?|prix agences?|we charge|charges? (?:us|you)|price for you|เน็ต)(?![a-z])/;
 const PRIX_CLIENT_DIT = /(?<![a-z])(?:prix (?:client|de vente)|(?:sale|selling|client) price)(?![a-z])/;
-// « J'ai payé Rattana 3000 », « versé 1500 d'avance » : de l'argent déjà passé, pas un prix de vente. « Le client a payé 3000 », « payé sur place » et
+// « J'ai payé Longtail 3000 », « versé 1500 d'avance » : de l'argent déjà passé, pas un prix de vente. « Le client a payé 3000 », « payé sur place » et
 // « à payer » restent des prix.
 const PAYE_DIT = /(?<![a-z])(?:payee?s?|versee?s?|viree?s?|reglee?s?|paid|sent)(?![a-z])(?!\s+(?:sur place|au chauffeur|au guide|on site|on the spot|on arrival))/;
 const CLIENT_PAIE = /(?<![a-z])(?:clients?|clientes?|customers?|guests?|il|elle|ils|elles|he|she|they)\s+(?:(?:m'|nous |l'|y )?(?:a|ont|has|have|avait|avaient|had)\s+)?(?:deja |tout |already )?(?:paye|paid|verse|vire|regle|sent)/;
-// Les montants d'une phrase qui disent un paiement : ceux du même morceau, sinon du morceau d'à côté (« j'ai payé à Rattana, 3000 »).
+// Les montants d'une phrase qui disent un paiement : ceux du même morceau, sinon du morceau d'à côté (« j'ai payé à Longtail, 3000 »).
 function montantsPayes(texte) {
   const out = new Set();
   for (const phrase of String(texte || "").split(/\n|[;.!?]\s+/)) {
@@ -1524,7 +1524,7 @@ export function montantsDeNani(blocs = []) {
 }
 // Dans un texte tapé ou collé par la personne (ou une ligne d'un échange joint, voir memoDepuis), tout montant de la phrase ou de la ligne
 // qui parle de « net », « nett », « cost », « coût », « commission », « marge », « margin », « prix d'achat », « agent rate », « contract
-// rate », « B2B », « tarif agence » ou « prix agence » est interne : « Rattana net 1,000/pax », « Rattana tour 1,000 THB (net rate) »
+// rate », « B2B », « tarif agence » ou « prix agence » est interne : « Longtail net 1,000/pax », « Longtail tour 1,000 THB (net rate) »
 // (revue de sécurité de la PR 306).
 // Le mot s'arrête devant un chiffre (relecture de la PR 327) : « net1200 », « NET900THB », « marge300 » sont des nets collés à leur mot.
 const MOT_COUT = /(?<![a-z])(?:nets?|nett|netto|costs?|couts?|commissions?|comm|marges?|margins?|b2b|agent rates?|contract rates?|tarifs? agences?|prix agences?|prix d'?achat|เน็ต)(?![a-z])/;
