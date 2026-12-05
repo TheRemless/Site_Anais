@@ -305,7 +305,7 @@ const CHAMPS = "input:not([type=hidden]):not([type=button]):not([type=submit]):n
 // `cache` : la fenêtre travaille sans se montrer (une carte de l'agent validée d'un geste passe par la fiche de création sans l'afficher).
 // `plein` (26.11.2026) : sur téléphone, une feuille plein écran au-dessus du clavier ; le contenu gère lui-même ce qui défile (une liste
 // longue qui défile seule sous une recherche fixe, comme l'ajout d'un service). Sur ordinateur, une grande fenêtre de hauteur fixe.
-export function modal(titre, contenu, { large = false, feuille = false, plein = false, protege = true, brouillon = null, ferme: apres = null, cache = false } = {}) {
+export function modal(titre, contenu, { large = false, feuille = false, plein = false, protege = true, brouillon = null, ferme: apres = null, cache = false, retenue = null } = {}) {
   const precedent = document.activeElement;
   let close = false;
   let touche = false;
@@ -328,7 +328,10 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     if (precedent && precedent.focus && document.contains(precedent)) precedent.focus();
     if (apres) apres();
   };
-  const modifie = () => protege && touche && aChange(depart, champs().map(valeurDe));
+  // `retenue` : la fenêtre sait elle-même qu'elle a quelque chose à perdre. `attend()` le dit, `demander()` pose sa question et rend vrai
+  // quand la fermeture peut se faire.
+  const retient = () => !!retenue && retenue.attend();
+  const modifie = () => retient() || (protege && touche && aChange(depart, champs().map(valeurDe)));
   const effacer = () => {
     try {
       sessionStorage.removeItem(clesBrouillon(brouillon));
@@ -349,6 +352,12 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     if (close || confirmation) return;
     if (!modifie()) return fermer();
     confirmation = true;
+    if (retient()) {
+      const libre = await retenue.demander();
+      confirmation = false;
+      if (libre) fermer();
+      return;
+    }
     const ok = await confirmer(tr("Vous avez commencé à remplir cette fenêtre. Fermer sans enregistrer ?"), tr("Fermer sans enregistrer"), true, tr("Continuer la saisie"));
     confirmation = false;
     if (!ok) return;

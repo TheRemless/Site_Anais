@@ -3,6 +3,7 @@
 import { etat, nomPartenaire, partenaireDe, netPrestation, netTrajet, modeTaxi, modeExcursions, peut } from "../etat.mjs";
 import { lignesSurPlace } from "../taxi-calc.mjs";
 import { h, champ, modal, toast } from "../ui.mjs";
+import { confirmation } from "../confirmation.mjs";
 import { formatMontant, SUR_PLACE } from "../calc.mjs";
 import { FAMILLES, nomFamille, libelleUnite, correspond, filtrerTrajets, ligneDepuisPrestation, lignesDepuisTrajet, ligneLibre, quantiteParDefaut, uniteManquante, periodeSpecifique, proposable, estPrestationOption, optionsDe, ligneOption } from "../partenaires-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
@@ -38,7 +39,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
   const sansPrix = (n) => n === null || n === undefined || n === "";
   // Sans prix de vente : la ligne entre au document sans montant ; elle est marquée pour qu'on pense à le saisir (audit n° 21).
   const prix = (n) => (sansPrix(n) ? h("span", { class: "tag attention" }, tr("prix à saisir")) : formatMontant(n, devise));
-  const termine = h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Terminé"));
+  const termine = h("button", { class: "principal", type: "button", onclick: () => void terminer() }, tr("Terminé"));
   // Un tarif par personne avec des enfants au dossier : les adultes au tarif adulte, les enfants au tarif enfant de la base (une ligne chacun, comme
   // « Coller une demande »). Quantité changée à la main : une seule ligne, comme saisie. Sans tarif enfant, les enfants restent au tarif adulte.
   // Les participants du dossier suivent les lignes d'un tarif (18.11.2026) : le libellé dit « 2 adults, 2 children » plutôt que la quantité facturée.
@@ -127,6 +128,35 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
   const surPlaceDuPartenaire = () => modeParDefaut(partenaireDe(partenaireLibre.value || null)) === SUR_PLACE;
   partenaireLibre.addEventListener("change", () => (surPlaceLibre.checked = surPlaceDuPartenaire()));
   const erreurLibre = h("p", { class: "erreur-form", role: "alert" });
+  // Rend vrai quand la prestation est partie au document ; sinon le message est sous le formulaire et le focus sur le champ en cause.
+  const ajouterLibre = () => {
+    erreurLibre.textContent = "";
+    const refus = (message, champEnCause) => ((erreurLibre.textContent = message), champEnCause.focus(), false);
+    if (!libelleLibre.value.trim()) return refus(tr("Indiquez le nom de la prestation."), libelleLibre);
+    if (prixLibre.value === "" || !(Number(prixLibre.value) >= 0)) return refus(tr("Indiquez le prix de vente, 0 si la prestation est offerte."), prixLibre);
+    if (avecNetLibre && netLibre.value !== "" && !(Number(netLibre.value) >= 0)) return refus(tr("Le net est un nombre positif, ou vide s'il n'est pas connu."), netLibre);
+    if (parPersonne.checked && !(Number(qteLibre.value) >= 1)) return refus(tr("Indiquez la quantité, au moins 1."), qteLibre);
+    const personnes = { adultes: nbLibre(adultesLibre.value), enfants: nbLibre(enfantsLibre.value) };
+    const l = ligneLibre({ libelle: libelleLibre.value, prix: prixLibre.value, qte: qteLibre.value, partenaire_id: partenaireLibre.value, date: date.value, par: parPersonne.checked ? "pp" : "grp", personnes });
+    if (avecNetLibre && netLibre.value !== "") l.net = Number(netLibre.value);
+    if (avecModeleLibre && modeleLibre.value) l.modele_voucher = modeleLibre.value;
+    // Taxi : tout est payé au chauffeur (lignesSurPlace). Ailleurs, la case l'emporte sur le mode du partenaire.
+    if (!modeTaxi()) {
+      if (surPlaceLibre.checked) l.paye_sur_place = true;
+      else if (surPlaceDuPartenaire()) l.paye_sur_place = false;
+    }
+    ajoute([l], l.libelle);
+    libelleLibre.value = "";
+    prixLibre.value = "";
+    qteLibreTouchee = false;
+    majQteLibre();
+    netLibre.value = "";
+    surPlaceLibre.checked = surPlaceDuPartenaire();
+    modeleLibre.value = "";
+    majModeleLibre();
+    libelleLibre.focus();
+    return true;
+  };
   const formulaireLibre = h(
     "form",
     {
@@ -134,30 +164,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
       novalidate: true,
       onsubmit: (e) => {
         e.preventDefault();
-        erreurLibre.textContent = "";
-        if (!libelleLibre.value.trim()) return (erreurLibre.textContent = tr("Indiquez le nom de la prestation.")), libelleLibre.focus();
-        if (prixLibre.value === "" || !(Number(prixLibre.value) >= 0)) return (erreurLibre.textContent = tr("Indiquez le prix de vente, 0 si la prestation est offerte.")), prixLibre.focus();
-        if (avecNetLibre && netLibre.value !== "" && !(Number(netLibre.value) >= 0)) return (erreurLibre.textContent = tr("Le net est un nombre positif, ou vide s'il n'est pas connu.")), netLibre.focus();
-        if (parPersonne.checked && !(Number(qteLibre.value) >= 1)) return (erreurLibre.textContent = tr("Indiquez la quantité, au moins 1.")), qteLibre.focus();
-        const personnes = { adultes: nbLibre(adultesLibre.value), enfants: nbLibre(enfantsLibre.value) };
-        const l = ligneLibre({ libelle: libelleLibre.value, prix: prixLibre.value, qte: qteLibre.value, partenaire_id: partenaireLibre.value, date: date.value, par: parPersonne.checked ? "pp" : "grp", personnes });
-        if (avecNetLibre && netLibre.value !== "") l.net = Number(netLibre.value);
-        if (avecModeleLibre && modeleLibre.value) l.modele_voucher = modeleLibre.value;
-        // Taxi : tout est payé au chauffeur (lignesSurPlace). Ailleurs, la case l'emporte sur le mode du partenaire.
-        if (!modeTaxi()) {
-          if (surPlaceLibre.checked) l.paye_sur_place = true;
-          else if (surPlaceDuPartenaire()) l.paye_sur_place = false;
-        }
-        ajoute([l], l.libelle);
-        libelleLibre.value = "";
-        prixLibre.value = "";
-        qteLibreTouchee = false;
-        majQteLibre();
-        netLibre.value = "";
-        surPlaceLibre.checked = surPlaceDuPartenaire();
-        modeleLibre.value = "";
-        majModeleLibre();
-        libelleLibre.focus();
+        ajouterLibre();
       },
     },
     h("p", { class: "aide" }, tr("Pour une prestation qui n'est pas dans la base. Elle va sur la facture avec sa réservation et son voucher. Pour la retrouver à chaque fois, créez-la plutôt dans la fiche du partenaire.")),
@@ -173,7 +180,15 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
     h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Ajouter")))
   );
   majModePrix();
-  const qte = (id, valeur, libelle) => h("label", { class: "choix-qte" }, h("span", null, libelle), h("input", { id, type: "number", min: "0", step: "1", value: valeur, inputmode: "numeric" }));
+  const qte = (id, valeur, libelle, noter) => h("label", { class: "choix-qte" }, h("span", null, libelle), h("input", { id, type: "number", min: "0", step: "1", value: valeur, inputmode: "numeric", oninput: (e) => noter(e.target.value) }));
+  // Ce qui est choisi et pas encore ajouté (05.12.2026 : « Terminé » le jetait sans prévenir). Les quantités tapées vivent ici, pas dans
+  // les champs : la liste se redessine à chaque recherche, date ou onglet.
+  const qteTarif = new Map(); // prestation → quantité tapée
+  const touches = new Set(); // prestations modifiées (quantité, option) et pas encore ajoutées
+  const qteTrajet = new Map(); // trajet → { adultes, enfants } tapés ; gardés après l'ajout, les champs les montrent encore
+  const trajetsTouches = new Set(); // trajets modifiés et pas encore ajoutés
+  const quantiteTarif = (x) => (x.sur_place ? 1 : Number(qteTarif.get(x.id) ?? qteDefaut(x)));
+  const personnesTrajet = (t) => qteTrajet.get(t.id) || { adultes: ctx.adultes || 1, enfants: ctx.enfants };
 
   // Une rangée de tarif : touchée, elle se déplie (quantité, options, « Ajouter ») ; une seule à la fois, l'état gardé en redessinant.
   let deplie = null;
@@ -184,20 +199,61 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
     if (!m.has(o.id)) m.set(o.id, { coche: false, prix: o.prix_vente === null || o.prix_vente === undefined ? "" : String(o.prix_vente) });
     return m.get(o.id);
   };
+  const ajouterTarif = (x) => {
+    const quantite = quantiteTarif(x);
+    if (x.unite === "sup" && !x.sur_place && !(quantite > 0)) return toast(tr("Aucune personne supplémentaire : rien à ajouter. Indiquez combien de personnes dépassent les deux premières."), true), false;
+    const lignes = lignesPrestation(x, quantite);
+    const parent = lignes.find((l) => l.kind === "ligne") || null;
+    const choisies = optionsDu(x).filter((o) => etatOption(x, o).coche);
+    for (const o of choisies) {
+      const v = etatOption(x, o).prix;
+      if (v === "" || !(Number(v) >= 0)) return toast(tr("Indiquez le prix de l'option « {nom} », 0 si elle est offerte.", { nom: o.libelle }), true), false;
+    }
+    const lignesOptions = parent ? choisies.map((o) => ligneOption(o, parent, netPrestation(o), { langue, unitaire: Number(etatOption(x, o).prix) })) : [];
+    ajoute([...lignes, ...lignesOptions], x.sur_place ? tr("Note sur les frais de parc") : choisies.length ? `${x.libelle} + ${choisies.map((o) => o.libelle).join(" + ")}` : x.libelle);
+    choixOptions.delete(x.id);
+    qteTarif.delete(x.id);
+    touches.delete(x.id);
+    if (deplie === x.id) deplie = null;
+    dessiner();
+    return true;
+  };
+  const ajouterTrajet = (t) => {
+    const p = personnesTrajet(t);
+    const adultes = Number(p.adultes) || 0;
+    const enfants = Number(p.enfants) || 0;
+    if (enfants > 0 && (t.prix_enfant === null || t.prix_enfant === undefined)) return toast(tr("Ce trajet n'a pas de tarif enfant : les enfants ne seraient pas facturés. Ajoutez le tarif enfant au partenaire ou mettez-les en adultes."), true), false;
+    const l = lignesDepuisTrajet(t, netTrajet(t), { langue, date: date.value, adultes, enfants, compagnie: sansCompagnie ? "" : nomPartenaire(t.partenaire_id) });
+    if (!l.length) return toast(tr("Indiquez au moins un adulte ou un enfant."), true), false;
+    ajoute(l.map((x) => ({ ...x, personnes: { adultes, enfants } })), `${t.de} → ${t.vers}`);
+    trajetsTouches.delete(t.id);
+    return true;
+  };
   function rangeeTarif(x) {
     const d = x.details || {};
     const options = optionsDu(x);
     const ouvert = deplie === x.id;
     const tete = h(
       "button",
-      { class: "choix-tete", type: "button", "aria-expanded": ouvert ? "true" : "false", onclick: () => ((deplie = ouvert ? null : x.id), dessiner()) },
+      {
+        class: "choix-tete",
+        type: "button",
+        "aria-expanded": ouvert ? "true" : "false",
+        onclick: () => {
+          deplie = ouvert ? null : x.id;
+          // Refermer une rangée, c'est y renoncer.
+          if (ouvert) (touches.delete(x.id), qteTarif.delete(x.id));
+          dessiner();
+          if (!ouvert) montrerRangee();
+        },
+      },
       h("span", { class: "choix-texte" }, h("strong", null, x.libelle), h("span", null, [nomPartenaire(x.partenaire_id), x.groupe, d.horaires || d.capacite || d.duree].filter(Boolean).join(" · ")), options.length ? h("span", { class: "choix-options-nb" }, pluriel(options.length, N_("{n} option"), N_("{n} options"))) : null),
       h("span", { class: "choix-prix" }, h("strong", null, prix(x.prix_vente)), h("span", null, x.sur_place ? tr("à payer sur place") : libelleUnite(x.unite)))
     );
     if (!ouvert) return h("li", { class: "choix" }, tete);
     const nb = (Number(ctx.adultes) || 0) + (Number(ctx.enfants) || 0);
     const sansUnite = uniteManquante(x) ? h("div", { class: "choix-sans-unite", role: "note" }, h("p", { class: "aide" }, nb > 1 ? tr("Ce tarif n'a pas d'unité : son prix compte une seule fois pour {n} personnes. Choisissez son unité.", { n: nb }) : tr("Ce tarif n'a pas d'unité : son prix compte une seule fois. Choisissez son unité.")), boutonsUnite(x, dessiner)) : null;
-    const champQte = x.sur_place ? null : qte(`cp-q-${x.id}`, qteDefaut(x), tr("Quantité"));
+    const champQte = x.sur_place ? null : qte(`cp-q-${x.id}`, qteTarif.get(x.id) ?? qteDefaut(x), tr("Quantité"), (v) => (qteTarif.set(x.id, v), touches.add(x.id)));
     const blocOptions = options.length
       ? h(
           "fieldset",
@@ -205,34 +261,18 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
           h("legend", null, tr("Options")),
           options.map((o) => {
             const st = etatOption(x, o);
-            const coche = h("input", { type: "checkbox", id: `cp-oc-${x.id}-${o.id}`, checked: st.coche, "aria-label": tr("Option {nom}", { nom: o.libelle }), onchange: (e) => (st.coche = e.target.checked) });
+            const coche = h("input", { type: "checkbox", id: `cp-oc-${x.id}-${o.id}`, checked: st.coche, "aria-label": tr("Option {nom}", { nom: o.libelle }), onchange: (e) => ((st.coche = e.target.checked), touches.add(x.id)) });
             // Un prix changé à la main coche l'option : on ne tape pas un prix pour une option qu'on ne prend pas.
-            const prixO = h("input", { class: "cp-option-prix", id: `cp-o-${x.id}-${o.id}`, type: "number", min: "0", step: "any", inputmode: "decimal", value: st.prix, "aria-label": tr("Prix de l'option {nom}", { nom: o.libelle }), oninput: (e) => ((st.prix = e.target.value), (st.coche = true), (coche.checked = true)) });
+            const prixO = h("input", { class: "cp-option-prix", id: `cp-o-${x.id}-${o.id}`, type: "number", min: "0", step: "any", inputmode: "decimal", value: st.prix, "aria-label": tr("Prix de l'option {nom}", { nom: o.libelle }), oninput: (e) => ((st.prix = e.target.value), (st.coche = true), (coche.checked = true), touches.add(x.id)) });
             return h("label", { class: "cp-option", for: `cp-oc-${x.id}-${o.id}` }, coche, h("span", { class: "cp-option-nom" }, h("strong", null, o.libelle)), h("span", { class: "cp-option-prix-bloc" }, "+", prixO, h("span", null, libelleUnite(o.unite))));
           })
         )
       : null;
-    const ajouter = () => {
-      const quantite = champQte ? Number(champQte.querySelector("input").value) : 1;
-      if (x.unite === "sup" && champQte && !(quantite > 0)) return toast(tr("Aucune personne supplémentaire : rien à ajouter. Indiquez combien de personnes dépassent les deux premières."), true);
-      const lignes = lignesPrestation(x, quantite);
-      const parent = lignes.find((l) => l.kind === "ligne") || null;
-      const choisies = options.filter((o) => etatOption(x, o).coche);
-      for (const o of choisies) {
-        const v = etatOption(x, o).prix;
-        if (v === "" || !(Number(v) >= 0)) return toast(tr("Indiquez le prix de l'option « {nom} », 0 si elle est offerte.", { nom: o.libelle }), true);
-      }
-      const lignesOptions = parent ? choisies.map((o) => ligneOption(o, parent, netPrestation(o), { langue, unitaire: Number(etatOption(x, o).prix) })) : [];
-      ajoute([...lignes, ...lignesOptions], x.sur_place ? tr("Note sur les frais de parc") : choisies.length ? `${x.libelle} + ${choisies.map((o) => o.libelle).join(" + ")}` : x.libelle);
-      choixOptions.delete(x.id);
-      deplie = null;
-      dessiner();
-    };
     return h(
       "li",
       { class: "choix deplie" },
       tete,
-      h("div", { class: "choix-detail" }, sansUnite, champQte, blocOptions, h("button", { class: "principal", type: "button", onclick: ajouter }, x.sur_place ? tr("Ajouter la note") : tr("Ajouter")))
+      h("div", { class: "choix-detail" }, sansUnite, champQte, blocOptions, h("button", { class: "principal", type: "button", onclick: () => void ajouterTarif(x) }, x.sur_place ? tr("Ajouter la note") : tr("Ajouter")))
     );
   }
 
@@ -266,21 +306,86 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
       const ordreT = frequentsT.length ? [...frequentsT, ...lignes.filter((t) => !frequentsT.includes(t))] : lignes;
       if (frequentsT.length) liste.append(h("li", { class: "choix-groupe" }, tr("Récemment demandés")));
       for (const t of ordreT) {
-        const ad = qte(`cp-a-${t.id}`, ctx.adultes || 1, tr("Adultes"));
-        const ch = qte(`cp-c-${t.id}`, ctx.enfants, tr("Enfants"));
+        const p = personnesTrajet(t);
+        const noter = (cle) => (v) => (qteTrajet.set(t.id, { ...personnesTrajet(t), [cle]: v }), trajetsTouches.add(t.id));
         liste.append(
           h(
             "li",
-            { class: "choix" },
+            { class: "choix", "data-trajet": t.id },
             h("div", { class: "choix-texte" }, h("strong", null, `${t.de} → ${t.vers}, ${t.depart}`), h("span", null, [nomPartenaire(t.partenaire_id), t.mode, t.duree, periodeSpecifique(t.periode)].filter(Boolean).join(" · "))),
             h("div", { class: "choix-prix" }, h("strong", null, prix(t.prix_adulte)), h("span", null, t.prix_enfant !== null && t.prix_enfant !== undefined ? tr("enfant {prix}", { prix: prix(t.prix_enfant) }) : tr("par adulte"))),
-            h("div", { class: "choix-actions" }, ad, ch, h("button", { class: "principal petit", type: "button", onclick: () => { const nbEnfants = Number(ch.querySelector("input").value) || 0; if (nbEnfants > 0 && (t.prix_enfant === null || t.prix_enfant === undefined)) return toast(tr("Ce trajet n'a pas de tarif enfant : les enfants ne seraient pas facturés. Ajoutez le tarif enfant au partenaire ou mettez-les en adultes."), true); const l = lignesDepuisTrajet(t, netTrajet(t), { langue, date: date.value, adultes: Number(ad.querySelector("input").value) || 0, enfants: Number(ch.querySelector("input").value) || 0, compagnie: sansCompagnie ? "" : nomPartenaire(t.partenaire_id) }); if (!l.length) return toast(tr("Indiquez au moins un adulte ou un enfant."), true); const p = { adultes: Number(ad.querySelector("input").value) || 0, enfants: nbEnfants }; ajoute(l.map((x) => ({ ...x, personnes: p })), `${t.de} → ${t.vers}`); } }, tr("Ajouter")))
+            h("div", { class: "choix-actions" }, qte(`cp-a-${t.id}`, p.adultes, tr("Adultes"), noter("adultes")), qte(`cp-c-${t.id}`, p.enfants, tr("Enfants"), noter("enfants")), h("button", { class: "principal petit", type: "button", onclick: () => void ajouterTrajet(t) }, tr("Ajouter")))
           )
         );
       }
     }
     if (!liste.children.length) liste.append(h("li", { class: "choix-vide" }, tr("Rien ne correspond. Essayez un autre mot, une autre date ou l'autre onglet.")));
   }
+  // La rangée dépliée vient dans la zone qui défile ; plus haute qu'elle, son début se cale en haut et « Ajouter » reste collé en bas (app.css).
+  const montrerRangee = (li = liste.querySelector("li.deplie")) => li && li.scrollIntoView({ block: "nearest" });
+  const choisirOnglet = (code) => {
+    onglet = code;
+    ongletsDispo.forEach(([c], i) => onglets.children[i].setAttribute("aria-pressed", c === code ? "true" : "false"));
+    dessiner();
+  };
+  // Un élément en attente : son nom, comment le ramener sous les yeux, comment l'ajouter (faux : refusé, le message est à l'écran). Celui du
+  // formulaire est sous ses derniers champs, souvent hors de vue : il part aussi en bandeau.
+  const enAttente = () => {
+    const tarifs = proposables()
+      .filter((x) => (x.id === deplie || touches.has(x.id)) && !(x.unite === "sup" && !x.sur_place && !(quantiteTarif(x) > 0)))
+      .map((x) => ({
+        nom: x.libelle,
+        montrer: () => {
+          deplie = x.id;
+          choisirOnglet("tarifs");
+          if (!liste.querySelector("li.deplie")) (q.value = ""), dessiner();
+          montrerRangee();
+        },
+        ajouter: () => ajouterTarif(x),
+      }));
+    const departs = filtrerTrajets(etat.db.trajets, { date: date.value, q: "", nomPartenaire, partenaires: etat.db.partenaires })
+      .filter((t) => trajetsTouches.has(t.id) && Number(personnesTrajet(t).adultes) + Number(personnesTrajet(t).enfants) > 0)
+      .map((t) => ({
+        nom: `${t.de} → ${t.vers}, ${t.depart}`,
+        montrer: () => {
+          choisirOnglet("trajets");
+          const li = () => liste.querySelector(`li[data-trajet="${t.id}"]`);
+          if (!li()) (q.value = ""), dessiner();
+          montrerRangee(li());
+        },
+        ajouter: () => ajouterTrajet(t),
+      }));
+    const libre = libelleLibre.value.trim() || prixLibre.value !== "" || netLibre.value !== "" ? [{ nom: libelleLibre.value.trim() || tr("Autre prestation"), montrer: () => choisirOnglet("libre"), ajouter: () => ajouterLibre() || (toast(erreurLibre.textContent, true), false) }] : [];
+    return [...tarifs, ...departs, ...libre];
+  };
+  // Pose la question et fait ce qui est répondu. Vrai : la fenêtre peut se fermer.
+  const reglerAttente = async () => {
+    const attente = enAttente();
+    const un = attente.length === 1;
+    const reponse = await confirmation(({ fin, annuler }) =>
+      modal(
+        tr("Pas encore ajouté"),
+        h(
+          "div",
+          { class: "modal-corps cp-question" },
+          h("p", null, un ? tr("« {nom} » n'est pas encore ajouté.", { nom: attente[0].nom }) : tr("Pas encore ajoutés : {noms}.", { noms: attente.map((a) => a.nom).join(" · ") })),
+          h(
+            "div",
+            { class: "actions" },
+            h("button", { type: "button", class: "secondaire", onclick: () => fin("sans") }, tr("Fermer sans ajouter")),
+            h("button", { type: "button", class: "principal", onclick: () => fin("ajouter") }, un ? tr("Ajouter et fermer") : tr("Tout ajouter et fermer"))
+          )
+        ),
+        { protege: false, ferme: annuler }
+      )
+    );
+    if (reponse !== "ajouter") return reponse === "sans";
+    // Au premier refus on s'arrête : la fenêtre reste, sur l'élément à corriger.
+    return attente.every((a) => (a.montrer(), a.ajouter()));
+  };
+  const terminer = async () => {
+    if (!enAttente().length || (await reglerAttente())) fermer();
+  };
   dessiner();
   const fermer = modal(
     tr("Prestation d'un partenaire"),
@@ -292,7 +397,8 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
       h("div", { class: "cp-corps" }, formulaireLibre, compte, liste, noteBas),
       h("div", { class: "barre-modal" }, termine)
     ),
-    { large: true, plein: true, protege: false }
+    // La croix, Échap, le fond et le retour arrière posent la même question que « Terminé ».
+    { large: true, plein: true, protege: false, retenue: { attend: () => enAttente().length > 0, demander: reglerAttente } }
   );
   // Au doigt, le clavier ne s'ouvre pas tout seul : la liste se parcourt d'abord, la recherche se touche quand on veut.
   if (!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) setTimeout(() => q.focus(), 50);
