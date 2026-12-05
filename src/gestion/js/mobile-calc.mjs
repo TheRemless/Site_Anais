@@ -145,6 +145,20 @@ export function etatBoutonPlus({ y, yAvant, replie = false, geste = false }) {
   return { replie: y > yAvant, yAvant: y };
 }
 
+// Bouton « + » face à une barre collée en bas de l'écran (Point du soir à l'accueil) : de combien de pixels le remonter pour qu'il passe
+// au-dessus au lieu de couvrir son bouton. `place` : le rectangle du « + » à sa place habituelle ; `barres` : ceux des barres. Une barre qui
+// n'atteint pas cette place (plus bas dans la page, ou déjà remontée avec la fin de sa section) ne déplace rien.
+export const MARGE_PLUS = 8;
+export function leveePlus({ place, barres }) {
+  let levee = 0;
+  // De la plus basse à la plus haute : une barre rencontrée après une première levée compte aussi.
+  for (const b of [...barres].sort((x, y) => y.bottom - x.bottom)) {
+    const atteinte = b.bottom > place.top - levee - MARGE_PLUS && b.top < place.bottom - levee + MARGE_PLUS && b.right > place.left && b.left < place.right;
+    if (atteinte) levee = Math.ceil(place.bottom - b.top + MARGE_PLUS);
+  }
+  return levee;
+}
+
 // Réglages d'un champ de saisie selon son sens : le bon clavier sur téléphone, la bonne saisie automatique.
 export const SAISIES = {
   texte: { type: "text", autocomplete: "off", enterkeyhint: "next" },

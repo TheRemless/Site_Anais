@@ -219,3 +219,19 @@ test("etatBoutonPlus : seul un défilement de la personne efface le « + », une
   // En haut de page, toujours visible.
   assert.deepEqual(etatBoutonPlus({ y: 40, yAvant: 1200, replie: true, geste: false }), { replie: false, yAvant: 40 });
 });
+
+test("le « + » remonte au-dessus d'une barre collée qui occupe sa place, et seulement alors", async () => {
+  const { leveePlus, MARGE_PLUS } = await load();
+  const place = { top: 676, bottom: 732, left: 303, right: 359 };
+  const barre = (top, bottom) => ({ top, bottom, left: 16, right: 359 });
+  assert.equal(leveePlus({ place, barres: [] }), 0);
+  // Barre collée en bas : le bas du « + » finit juste au-dessus d'elle.
+  assert.equal(leveePlus({ place, barres: [barre(633, 748)] }), 732 - 633 + MARGE_PLUS);
+  // Barre plus bas dans la page, ou déjà remontée avec la fin de sa section : le « + » reste à sa place.
+  assert.equal(leveePlus({ place, barres: [barre(900, 1015)] }), 0);
+  assert.equal(leveePlus({ place, barres: [barre(300, 415)] }), 0);
+  // Barre à côté du « + » (colonne étroite à gauche) : rien à faire.
+  assert.equal(leveePlus({ place, barres: [{ top: 633, bottom: 748, left: 16, right: 200 }] }), 0);
+  // Deux barres empilées, dans l'ordre inverse : le « + » passe au-dessus des deux.
+  assert.equal(leveePlus({ place, barres: [barre(560, 640), barre(650, 748)] }), 732 - 560 + MARGE_PLUS);
+});
