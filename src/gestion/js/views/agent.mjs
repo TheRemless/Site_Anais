@@ -9,7 +9,7 @@ import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "..
 import { tr, N_, pluriel, langueActive, moisLong } from "../i18n.mjs";
 import { morceauxLiens, adresseEcran } from "../agent-liens.mjs";
 import { estOutilArgent, suggestionsArgent } from "../agent-argent-ecran.mjs";
-import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier } from "../agent-calc.mjs";
+import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier, prixRefuse, prixAConfirmer } from "../agent-calc.mjs";
 import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
 // Le même découpage que la recherche de WhatsApp : chaque mot qui commence par un mot cherché est marqué (AS-06).
 import { morceauxSurlignes } from "../whatsapp-relie-calc.mjs";
@@ -138,6 +138,7 @@ const STATUTS_AMELIORATION = {
   echec: N_("En attente de l'éditeur"),
 };
 
+const PRIX_A_REDONNER = N_("Un prix a été refusé : redonnez-le à l'Assistant (« prix 3500 »).");
 const AVERTISSEMENTS = {
   signature_retiree: N_("La signature en bas a été retirée : la réponse ne signe pas."),
   nom_prestataire: N_("Le message cite un partenaire : à retirer avant d'envoyer."),
@@ -148,6 +149,11 @@ const AVERTISSEMENTS = {
   // 22.11.2026 : le prix écrit par Nani à un nouveau client, sans fiche encore (clientProbable). Repère seulement, rien n'est bloqué.
   prix_nani_a_verifier: N_("Un prix vient d'un message de l'équipe à un contact pas encore relié à une fiche client : vérifiez-le avant de valider."),
   prix_egal_net: N_("Un prix proposé est égal à un net interne : il a été laissé vide."),
+  // 04.12.2026 : le prix écrit par la personne est repris même s'il égale un net, et signalé seulement à qui voit les nets.
+  prix_egal_net_tape: N_("Le prix que vous avez écrit est égal à un net du catalogue : il est repris tel quel, confirmez-le sur le bouton."),
+  // 04.12.2026 : plusieurs lignes de même libellé ne diffèrent que par leur capacité (nombre de personnes).
+  ligne_changee_capacite: N_("La ligne demandée ne convenait pas au nombre de personnes : la carte a pris la ligne de même libellé et de même formule dont la capacité convient."),
+  capacite_a_verifier: N_("Le nombre de personnes ne tient dans aucune ligne de capacité de ce tarif : vérifiez la ligne choisie."),
   prix_client_sans_net: N_("Le prix écrit par le client n'a pas pu être comparé au net : il a été laissé vide."),
   prix_sous_net: N_("Le prix écrit par le client est au niveau du net ou en dessous : il a été laissé vide. Fixez-le avec « Vérifier avant »."),
   reference_inconnue: N_("Un service proposé n'existe pas au catalogue : choisissez-le à la main."),
@@ -1663,6 +1669,11 @@ export async function vueAgent(idOuvert = "") {
   const devise = () => reglages().devise || "THB";
   const jourCourt = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString(langueActive() === "en" ? "en-GB" : "fr-FR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "");
   // Les prix comme partout dans Gestion (formatMontant, design n° 15) : « THB 2'300 ».
+  // Un prix égal à un net : le bouton nomme le montant, la personne le confirme en créant.
+  const avecConfirmation = (action, donnees, libelle) => {
+    const montants = prixAConfirmer(donnees);
+    return montants.length && !action.bloque ? { ...action, libelle: tr(libelle, { montant: montants.map((m) => formatMontant(Number(m), devise())).join(", ") }) } : action;
+  };
   const prixTexte = (s) => (s.prix === null || s.prix === undefined ? h("span", { class: "agent-prix vide" }, tr("Prix à fixer")) : h("span", { class: "agent-prix" }, formatMontant(Number(s.prix), devise()), h("small", null, s.origine_prix === "saisi" ? tr("donné par vous") : s.origine_prix === "devis" ? tr("devis calculé") : s.origine_prix === "client_non_corrige" ? [tr("prix du client, non corrigé par Nani"), s.prix_catalogue !== undefined && s.prix_catalogue !== null ? ` · ${tr("catalogue : {prix}", { prix: formatMontant(Number(s.prix_catalogue), devise()) })}` : ""].join("") : tr("catalogue"))));
   // L'heure de pickup manque : dit sur la carte, comme « Prix à fixer », avant de créer le dossier (design n° 5).
   // Les sièges enfant ou bébé lus par l'Assistant (22.11.2026), dits sur la carte avant de créer.
@@ -1839,7 +1850,7 @@ const remarquesCarte = (s) => {
     // Une carte à compléter (AS-08) ne se valide pas d'un geste : elle ne compte pas.
     return toutes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre) && !aCompleter(c));
   };
-  const aCompleter = (c) => c.genre === "dossier" && !estCourse(c) && !carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0;
+  const aCompleter = (c) => (c.genre === "dossier" && prixAConfirmer(donneesCarte(c)).length > 0) || (c.genre === "reservation" && (prixRefuse(donneesReservation(c).service) || prixAConfirmer(donneesReservation(c)).length > 0)) || (c.genre === "modification" && (!!(c.donnees.option && c.donnees.option.refuse) || prixAConfirmer(c.donnees).length > 0)) || (c.genre === "dossier" && !estCourse(c) && ((donneesCarte(c).services || []).some(prixRefuse) || (!carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0)));
   // « nom du client, prix de Krabi → Lanta »
   const texteManques = (manques, d) =>
     manques
@@ -1929,6 +1940,12 @@ const remarquesCarte = (s) => {
         corps.push(h("p", { class: "agent-carte-manque" }, tr("À compléter : {liste}.", { liste: texteManques(manques, du) })));
         action = { libelle: tr("Compléter"), faire: () => ouvrirDossier(c, { champ: manques[0] }), puis: null };
       }
+      // Un prix refusé (04.12.2026) : sur une carte sans fiche à ouvrir (deux entreprises, autre entreprise), rien ne se crée au tarif du
+      // catalogue ; la personne redonne le prix à l'Assistant.
+      if (c.statut === "proposee" && (mixte || ailleurs || aChoisir) && (du.services || []).some(prixRefuse)) action = { ...action, bloque: true, motifBloque: tr(PRIX_A_REDONNER) };
+      else if (c.statut === "proposee" && (du.services || []).some(prixRefuse)) corps.push(h("p", { class: "aide" }, tr("Pour garder votre prix, redonnez-le à l'Assistant. « Compléter » crée au tarif du catalogue, affiché dans la fiche.")));
+      // Seulement quand le bouton crée : « Compléter » ouvre la fiche, son libellé reste.
+      if (!manques.length) action = avecConfirmation(action, du, N_("Confirmer {montant} et créer"));
       // Envoyé par un apporteur (PR D) : son nom, et chaque entreprise de la carte où il n'a pas de fiche (le dossier s'y crée sans lui).
       if (d.apporteur && d.apporteur.nom) corps.push(...blocApporteurCarte(d.apporteur, u ? ids : [etat.entiteId]));
       // « Calculer le devis » (devis-carte.mjs) : lancé par Nani, seulement quand trajet, personnes et date sont connus.
@@ -1938,10 +1955,13 @@ const remarquesCarte = (s) => {
       corps.push(h("p", null, tr("Dossier {ref}", { ref: d.dossier_ref || "" })), avecChampsLieux(c, h("ul", { class: "agent-services" }, h("li", null, h("span", null, h("strong", null, s.libelle || s.texte), h("small", null, ...[jourCourt(s.date), s.heure_pickup && tr("pickup {h}", { h: s.heure_pickup }), s.vol && tr("vol {v}", { v: s.vol }), siegesTexte(s), bagagesTexte(s)].filter(Boolean).flatMap((x, j) => (j ? [", ", x] : [x]))), optionsCarte_(s, champQteOption(c, 0)), remarquesCarte(s)), prixTexte(s)))));
       // Une option sans prix bloque l'ajout, comme sur la carte « modification » (relecture de la PR 359, N3) : « Vérifier avant » reste là.
       const optionSansPrix = (s.options || []).some((o) => o.prix === null || o.prix === undefined);
-      action = { libelle: tr("Ajouter au dossier"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirReservation(c) }, bloque: lieuxCarte(c).length > 0 || optionSansPrix, ...(optionSansPrix ? { motifBloque: tr("Le prix d'une option est à saisir : ouvrez « Vérifier avant ».") } : {}) };
+      const refuse = prixRefuse(s);
+      action = { libelle: tr("Ajouter au dossier"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirReservation(c) }, bloque: lieuxCarte(c).length > 0 || optionSansPrix || refuse, ...(optionSansPrix ? { motifBloque: tr("Le prix d'une option est à saisir : ouvrez « Vérifier avant ».") } : refuse ? { motifBloque: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") } : {}) };
+      action = avecConfirmation(action, { service: s }, N_("Confirmer {montant} et ajouter"));
     } else if (c.genre === "modification") {
       corps.push(h("p", null, h("strong", null, d.libelle)), h("p", { class: "agent-modif" }, LIBELLES_MODIF[d.champ] ? h("span", null, tr(LIBELLES_MODIF[d.champ]), " ") : null, h("del", null, d.avant || tr("vide")), " ", icone("fleche", 16), " ", h("ins", null, d.valeur)), d.raison ? h("p", { class: "aide" }, d.raison) : null);
-      action = { libelle: tr("Appliquer"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirModification(c) } };
+      action = { libelle: tr("Appliquer"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirModification(c) }, ...(d.option && d.option.refuse ? { bloque: true, motifBloque: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") } : {}) };
+      action = avecConfirmation(action, d, N_("Confirmer {montant} et appliquer"));
     } else if (c.genre === "temps") {
       corps.push(h("p", { class: "agent-modif" }, h("strong", null, d.de), " ", icone("inverser", 16), " ", h("strong", null, d.vers), " ", h("span", null, texteDuree(d.duree_min))), h("p", { class: "aide" }, [d.ferry ? tr("ferry") : "", d.marge_min ? tr("marge {m} min", { m: d.marge_min }) : "", d.source].filter(Boolean).join(", ")));
       action = { libelle: tr("Ajouter à la table"), faire: () => valider(c) };
@@ -2409,6 +2429,10 @@ const remarquesCarte = (s) => {
         if (!r.ok && !r.motif) r = { ...r, motif: motifCarte(r.refus) };
       }
       else if (volAVerifier) r = { ok: false, motif: tr("Numéro de vol lu sur une pièce jointe : vérifiez-le avec « Vérifier avant ».") };
+      // Un prix refusé ne se valide jamais d'un geste, quel que soit le bouton : le tarif du catalogue ne le remplace pas en silence.
+      else if (c.genre === "dossier" && !estCourse(c) && (donneesCarte(c).services || []).some(prixRefuse)) r = { ok: false, motif: tr(PRIX_A_REDONNER) };
+      else if (c.genre === "reservation" && prixRefuse(donneesReservation(c).service)) r = { ok: false, motif: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") };
+      else if (c.genre === "modification" && c.donnees && c.donnees.option && c.donnees.option.refuse) r = { ok: false, motif: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") };
       // Plus de sièges que d'enfants et de bébés (relecture de la PR 315) : jamais validé d'un geste, Nani confirme dans la fiche.
       else if (siegesAVerifier(c)) r = { ok: false, motif: tr("Plus de sièges enfant ou bébé que d'enfants et de bébés : vérifiez avec « Vérifier avant ».") };
       // Un enfant ou un bébé sans choix des sièges (Jérémy, 22.11.2026) : jamais validé d'un geste ; la fiche, elle, exige le choix.

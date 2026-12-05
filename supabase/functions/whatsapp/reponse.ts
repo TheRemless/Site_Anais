@@ -525,7 +525,7 @@ function contexteOutils(db: SupabaseClient, entiteId: string, reglages: any, { c
   // Seules tables chargées entières : le catalogue, les horaires, les durées et les hôtels. Pas de dossiers, réservations ni clients.
   const COLONNES: Record<string, string> = {
     // entite_id : l'entreprise de chaque ligne (espace unifié), jamais renvoyé tel quel par les outils.
-    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id",
+    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, capacite:details->>capacite, formule:details->>formule, parc:details->>parc",
     trajets: "id, de, vers, mode, depart, arrivee, duree, prix_adulte, prix_enfant, bebe, periode, fenetres, actif, partenaire_id, entite_id",
     partenaires: "id, nom, actif, regles, entite_id",
     // Aucune table de nets : charger les rend vides (aucun drapeau « recommande » tiré d'un net sans droit). Le contrôle de la réponse les

@@ -510,7 +510,7 @@ test("paramètres : Opus 5.5 réflexion adaptative, effort explicite, repli, cac
   const p = parametres({ systeme: "S", contexte: "C", messages: [{ role: "user", content: "x" }] });
   assert.equal(p.model, "claude-opus-5-5");
   assert.deepEqual(p.thinking, { type: "adaptive" });
-  assert.equal(p.output_config.effort, "medium");
+  assert.equal(p.output_config.effort, "high");
   assert.equal(p.fallbacks, "default");
   assert.deepEqual(p.tool_choice, { type: "auto" });
   assert.equal(p.system[0].cache_control.type, "ephemeral");

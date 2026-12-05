@@ -424,7 +424,7 @@ test("AS-11 : la langue de l'écran part avec la demande et devient une ligne du
   const { ligneLangue } = await import("../supabase/functions/agent/reprise.js");
   assert.equal(ligneLangue("fr"), "");
   assert.equal(ligneLangue(undefined), "");
-  assert.match(ligneLangue("en"), /Réponds-lui en anglais, titres des cartes compris ; un message au client garde sa règle de langue\./);
+  assert.match(ligneLangue("en"), /Réponds dans la langue de son dernier message .*Titres des cartes compris ; un message au client garde sa règle de langue\./);
   assert.match(lire("src/gestion/js/views/agent.mjs"), /if \(langueActive\(\) === "en"\) corps\.langue = "en";/);
   assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\) \+ \(editrice \? "" : SANS_AMELIORATION\);[\s\S]*contexte: contexteEcran,/);
 });

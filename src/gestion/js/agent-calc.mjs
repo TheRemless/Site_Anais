@@ -149,9 +149,13 @@ export function lieuxExiges(s = {}, { prestations = [], taxi = false } = {}) {
   const p = o && o.genre === "prestation" ? prestations.find((x) => x.id === o.id) || null : null;
   // Espace unifié : l'entreprise du service décide (un tour de Secret dans une carte mixte n'est pas une course).
   const course = s && s.entreprise ? s.entreprise === "taxi" : taxi;
-  const transfert = !o || o.genre === "trajet" || !!(p && p.famille === "transfert");
-  if (transfert || (course && !(p && p.famille === "excursion"))) return { pickup: true, dropoff: true };
-  return course ? { pickup: true, dropoff: false } : { pickup: false, dropoff: false };
+  // Une activité (excursion, bateau, tour) : la dépose est le pickup, jamais à remplir (Jérémy, 04.12.2026). La fonction pose `activite`.
+  // Jamais un trajet ni un transfert du catalogue, ni un service hors catalogue d'une entreprise de courses (outils.js, estActivite).
+  const transfertSur = !!o && (o.genre === "trajet" || !!(p && p.famille === "transfert"));
+  const activite = !transfertSur && (!!(p && p.famille === "excursion") || (!!(s && s.activite === true) && !(course && !o)));
+  const transfert = transfertSur || (!o && !activite);
+  if (transfert || (course && !activite)) return { pickup: true, dropoff: true };
+  return { pickup: course || !o, dropoff: false };
 }
 // Les lieux qui manquent, service par service : [{ index, pickup, dropoff }] (vrai : à remplir). Une carte décidée ou une course : rien.
 export function lieuxManquants(carte, options = {}) {
@@ -198,6 +202,7 @@ export function propositionDepuisCarte(donnees = {}) {
   return {
     client: { nom: c.nom || "", telephone: c.telephone || "", hotel: c.hotel || "", langue: c.langue || "", adultes: donnees.adultes || 0, enfants: donnees.enfants || 0, ages_enfants: [], bebes: donnees.bebes || 0 },
     services: (donnees.services || []).map((s) => ({
+      activite: s.activite === true,
       texte: s.texte || s.libelle || "",
       date: s.date || "",
       heure: s.heure_pickup || "",
@@ -664,13 +669,24 @@ export function dossiersDeLaCarte(carte, { conv = null, dossiers = [], cartes = 
 // Ce qui manque à une carte « dossier » pour se créer d'un geste (audit produit AS-08, 29.11.2026) : la fiche refuse un nouveau client sans
 // nom et un service hors catalogue sans prix (demande.mjs, « Indiquez le nom du client », « Indiquez le prix du transfert privé »). La carte
 // le dit avant le clic, ouvre la fiche sur le champ et ne compte pas dans « Tout valider ». Rend [{ champ: "nom" } | { champ: "prix", i }].
+// Un prix refusé par la fonction sur un service du catalogue : à la validation, le dossier prenait le prix du catalogue sans le dire
+// (04.12.2026). La carte est « à compléter » : la fiche montre le prix avant de créer.
+const PRIX_REFUSES = ["prix_non_tape", "prix_egal_net", "prix_sous_net", "prix_client_sans_net"];
+export const prixRefuse = (s) =>
+  !!s && ((s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "") && (s.avertissements || []).some((a) => PRIX_REFUSES.includes(a))) || (s.options || []).some((o) => o && o.refuse === true));
+// Les prix égaux à un net qu'une carte porte : le bouton les nomme, « Tout valider » ne la prend pas.
+export const prixAConfirmer = (donnees) => {
+  const d = donnees || {};
+  const services = Array.isArray(d.services) ? d.services : d.service ? [d.service] : [];
+  return [...services.flatMap((s) => [s && s.confirmer ? s.prix : null, ...((s && s.options) || []).map((o) => (o && o.confirmer ? o.prix : null))]), d.option && d.option.confirmer ? d.option.prix : null].filter((x) => x !== null && x !== undefined);
+};
 export function manquesDossier(donnees) {
   const d = donnees || {};
   const manques = [];
   const client = d.client || {};
   if (!d.client_id && !client.id && !String(client.nom || "").trim()) manques.push({ champ: "nom" });
   (d.services || []).forEach((s, i) => {
-    if (s && !s.offre && s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "")) manques.push({ champ: "prix", i });
+    if (prixRefuse(s) || (s && !s.offre && s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === ""))) manques.push({ champ: "prix", i });
   });
   return manques;
 }
