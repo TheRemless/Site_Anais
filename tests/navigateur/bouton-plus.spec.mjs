@@ -1,6 +1,7 @@
 // Le bouton « + » flottant ne passe jamais par-dessus une barre d'action (05.12.2026 : à l'accueil, il couvrait la droite de « Relire et
 // envoyer » du Point du soir, et un toucher à cet endroit ouvrait la création au lieu d'envoyer). Sur téléphone, en français et en anglais.
 import { test, expect } from "./aides.mjs";
+import { collerLaBarre, defiler, LIBRE, pose, touches } from "./barres.mjs";
 
 // Les deux démos : celle d'Anaïs (ses excursions, en français puis en anglais) et celle des agences, en anglais seulement. Le Point du soir
 // n'est à l'accueil qu'à partir de 17 h à l'heure de l'organisation : Bangkok pour la première, UTC pour la seconde.
@@ -24,24 +25,6 @@ const recouvrements = (page) =>
       })
       .map((n) => `${n.className} (${Math.round(n.getBoundingClientRect().top)} à ${Math.round(n.getBoundingClientRect().bottom)}, « + » ${Math.round(p.top)} à ${Math.round(p.bottom)})`);
   });
-// Deux images : la page a défilé et ce qui en dépend s'est replacé.
-const pose = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-// Défiler comme la page le vit : on attend l'événement de défilement (WebKit chargé le livre après plusieurs images), puis une image.
-const defiler = (page, y) =>
-  page.evaluate(
-    (y) =>
-      new Promise((fin) => {
-        const avant = window.scrollY;
-        const suite = () => requestAnimationFrame(() => fin());
-        addEventListener("scroll", suite, { once: true });
-        window.scrollTo(0, y);
-        // Rien n'a bougé (déjà là, ou au bout de la page) : aucun événement ne viendra.
-        if (window.scrollY === avant) (removeEventListener("scroll", suite), suite());
-      }),
-    y
-  );
-// La barre du Point du soir collée en bas : sa section commence en haut de l'écran.
-const collerLaBarre = async (page) => defiler(page, await page.evaluate(() => document.getElementById("point-soir").getBoundingClientRect().top + window.scrollY - 60));
 // Toute la hauteur de la page, par petits pas : la barre collée, puis la barre qui remonte avec la fin de sa section, puis plus de barre.
 async function toutLeLong(page) {
   const vus = [];
@@ -78,14 +61,7 @@ for (const [largeur, hauteur] of [[320, 568], [375, 812], [430, 932]]) {
         await pose(page);
         // La barre collée en bas : chaque bord du bouton d'envoi répond bien au bouton d'envoi.
         await collerLaBarre(page);
-        const touches = await envoyer.evaluate((b) => {
-          const r = b.getBoundingClientRect();
-          return [r.left + 4, r.left + r.width / 2, r.right - 4].map((x) => {
-            const touche = document.elementFromPoint(x, r.top + r.height / 2);
-            return b.contains(touche) ? "envoi" : `${touche && touche.getAttribute("class")} en ${Math.round(x)}, ${Math.round(r.top + r.height / 2)}`;
-          });
-        });
-        expect(touches, "un toucher à gauche, au milieu et à droite de « Relire et envoyer »").toEqual(["envoi", "envoi", "envoi"]);
+        expect(await touches(envoyer), "un toucher aux coins et au milieu de « Relire et envoyer »").toEqual(LIBRE);
         expect(await recouvrements(page)).toEqual([]);
         // Le « + » reste offert : la création ne disparaît pas de l'accueil le soir.
         await plusDisponible(page);
