@@ -23,12 +23,18 @@ export function resumeWhatsApp(texte) {
 // Ce que le site reçoit d'un bandeau : jamais l'entreprise, l'auteur ni les valeurs internes.
 export function bandeauPublic(b) {
   const v = b.valeurs || {};
+  // Libellé : celui qu'Anaïs a écrit (valeurs.lien_libelle, 40 caractères au plus), sinon le libellé de départ de chaque sorte de lien.
+  const libelle = (defaut) => (typeof v.lien_libelle === "string" && v.lien_libelle.trim() ? v.lien_libelle.trim().slice(0, 40) : defaut);
+  // Lien libre : une adresse https:// seulement, sans espace ni guillemet (le site la revérifie).
+  const urlLibre = typeof v.lien_url === "string" && /^https:\/\/[^\s"'<>\\]{3,300}$/.test(v.lien_url) ? v.lien_url : null;
   const lien =
     b.lien === "page" && b.lien_page
-      ? { kind: "page", href: b.lien_page, label: v.lien_libelle || "See the page" }
+      ? { kind: "page", href: b.lien_page, label: libelle("See the page") }
       : b.lien === "whatsapp"
-        ? { kind: "whatsapp", label: "Ask on WhatsApp", text: `Hi, I have a question about this: ${resumeWhatsApp(b.texte)}` }
-        : null;
+        ? { kind: "whatsapp", label: libelle("Ask on WhatsApp"), text: typeof v.lien_texte === "string" && v.lien_texte.trim() ? v.lien_texte.trim().slice(0, 300) : `Hi, I have a question about this: ${resumeWhatsApp(b.texte)}` }
+        : b.lien === "url" && urlLibre
+          ? { kind: "url", href: urlLibre, label: libelle("Open the link") }
+          : null;
   const cible = b.cible === "sections" ? { kind: "sections", sections: b.sections || [] } : b.cible === "produits" ? { kind: "products", products: b.produits || [] } : { kind: "all" };
   return {
     id: b.id,
