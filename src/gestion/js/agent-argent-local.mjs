@@ -35,7 +35,8 @@ export async function agentArgentLocal(data, { carte: c, utilisateur, droit, ajd
     }
     for (const id of g.rouvrir || []) {
       const siennes = data.banque_rapprochements.filter((r) => r.mouvement_id === id && r.statut === "valide");
-      if (siennes.some((r) => !((c.resultat || {}).fiches || []).includes(r.cible_id))) throw change();
+      const posees = ((c.resultat || {}).parts || []).filter((p) => p.mouvement === id).map((p) => p.cible_id);
+      if (!posees.length || [...new Set(siennes.map((r) => r.cible_id))].sort().join() !== posees.sort().join()) throw change();
       // La démonstration ne suit pas la migration 255 : le versement écrit par la carte se retire ici.
       for (const r of siennes.filter((x) => x.cible === "net")) {
         const n = data.reservations_nets.find((x) => x.id === r.cible_id);
@@ -79,7 +80,7 @@ export async function agentArgentLocal(data, { carte: c, utilisateur, droit, ajd
         if (x.action === "corriger") Object.assign(p, { date: v.date, montant: v.montant, moyen: v.moyen || "" });
         else {
           data.paiements = data.paiements.filter((y) => y !== p);
-          if (x.accepte && d.accepte_le === x.accepte && !data.paiements.some((y) => y.dossier_id === d.id)) d.accepte_le = null;
+          if (x.accepte && d.accepte_le === x.accepte && !data.paiements.some((y) => y.dossier_id === d.id && y.created_at > p.created_at)) d.accepte_le = null;
         }
       }
       dossiers.push(d.id);
@@ -94,12 +95,13 @@ export async function agentArgentLocal(data, { carte: c, utilisateur, droit, ajd
       for (const n of r.nets) if (fiches.some((f) => f.cle === `commission:${n.id}` && "commission_recue" in (f.valeurs || {})) && (Number(n.commission_recue) || 0) < rattache("commission", n.id)) throw new Error(REFUS_BASE.rapproche);
       nets.push(...r.nets);
     }
+    for (const x of g.redemander || []) if (!(data.comptabilite_reponses || []).some((y) => y.entite_id === x.entite_id && y.cle === x.cle && y.reponse === x.reponse && y.empreinte === x.empreinte && (y.jusqua || null) === (x.jusqua || null) && y.cree_par === c.decide_par)) throw change();
     for (const x of g.redemander || []) await store.comptaRedemander(x.entite_id, x.cle);
     const carte = data.agent_cartes.find((x) => x.id === c.id);
     const maintenant = new Date().toISOString();
     if (p_geste) {
-      const parts = [...((g.net_banque || { mouvement: { parts: [] } }).mouvement.parts), ...((g.compta || {}).mouvements || []).flatMap((m) => m.parts)];
-      Object.assign(carte, { statut: "validee", decide_le: maintenant, decide_par: utilisateur.user_id, resultat: { fait_le: maintenant, defaire: p_defaire, fiches: [...new Set(parts.map((p) => p.cible_id))] } });
+      const parts = [...(g.net_banque ? [g.net_banque.mouvement] : []), ...((g.compta || {}).mouvements || [])].flatMap((m) => [...new Set(m.parts.map((p) => p.cible_id))].map((cible_id) => ({ mouvement: m.id, cible_id })));
+      Object.assign(carte, { statut: "validee", decide_le: maintenant, decide_par: utilisateur.user_id, resultat: { fait_le: maintenant, defaire: p_defaire, parts } });
     } else carte.resultat = { ...carte.resultat, defait_le: maintenant, defait_par: utilisateur.user_id };
     sauve();
     return { ok: true, ...(p_geste ? {} : { defait: true }), resultat: structuredClone(carte.resultat), nets: structuredClone(nets), dossiers };

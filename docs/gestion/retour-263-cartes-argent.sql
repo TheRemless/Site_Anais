@@ -2,6 +2,7 @@
 -- Les cartes d'argent disparaissent des discussions : l'argent qu'elles ont noté reste dans les fiches, il se corrige ensuite dans les écrans.
 begin;
 drop function if exists agent_argent(uuid, jsonb, jsonb);
+drop function if exists banque_rouvrir_parts(uuid, uuid[]);
 delete from agent_cartes where genre = 'argent';
 drop trigger if exists figer_agent_resultat on agent_cartes;
 drop function if exists figer_agent_resultat();

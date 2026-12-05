@@ -181,6 +181,9 @@
   "banque_rouvrir(uuid)": [
    "authenticated"
   ],
+  "banque_rouvrir_parts(uuid,uuid[])": [
+   "authenticated"
+  ],
   "banque_salaire_directs(uuid)": [],
   "banque_salaire_mouvements(uuid)": [],
   "banque_salaires_garde_contrepartie()": [],

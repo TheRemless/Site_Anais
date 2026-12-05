@@ -157,6 +157,63 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
       await gestion.sain();
     });
 
+    test("deux corrections de suite, puis « il n'a pas payé » : le dernier montant remplace, le versement d'avant reste", async ({ gestion, page }) => {
+      await ouvrir(gestion, page);
+      const s = await service(gestion, ({ r, n, partenaire }) => partenaire.nom.startsWith("Kayak") && r.paye_sur_place && passe(r) && n.commission_prevue >= 400 && !n.commission_recue && !n.commission_recue_le);
+      const valide = async (attendu) => {
+        await noter(page).click();
+        await expect(derniere(page)).toContainText(gestion.t("Enregistrée"));
+        expect((await net(gestion, s.r)).commission_recue ?? null).toBe(attendu);
+      };
+      for (const [montant, attendu] of [[100, 100], [90, 190]]) {
+        await dire(gestion, page, L(`Kayak m'a viré ${montant} de commission, dossier ${s.dossier.ref}`, `Kayak paid me ${montant} of commission, booking ${s.dossier.ref}`));
+        await valide(attendu);
+      }
+      await dire(gestion, page, L("Non, 80", "No, 80"));
+      await valide(180);
+      await dire(gestion, page, L("Non pardon, c'était 70", "No sorry, it was 70"));
+      await capture(page, "deuxieme-correction");
+      await valide(170);
+      await dire(gestion, page, L("Je me suis trompée, il n'a pas payé", "My mistake, they did not pay"));
+      await expect(derniere(page).locator(".argent-montant")).toContainText("70");
+      await expect(derniere(page)).toContainText(L("facture pour la fiduciaire", "accountant"));
+      await capture(page, "annuler-une-carte");
+      await valide(100);
+      await gestion.sain();
+    });
+
+    test("une autre devise tapée n'est jamais prise pour celle du dossier ; la date changée refait l'alerte de doublon", async ({ gestion, page }) => {
+      await ouvrir(gestion, page, "Agence démo");
+      const d = await gestion.donnees();
+      const e = d.entites.find((x) => x.nom === "Agence démo").id;
+      const dossier = d.dossiers.find((x) => x.entite_id === e && !x.annule && d.documents.some((y) => y.dossier_id === x.id && y.contenu.lignes.length) && !d.paiements.some((y) => y.dossier_id === x.id) && d.clients.some((c) => c.id === x.client_id));
+      const client = d.clients.find((c) => c.id === dossier.client_id);
+      const paye = (quoi) => L(`Le client ${client.nom} a payé ${quoi}, dossier ${dossier.ref}`, `Client ${client.nom} paid ${quoi}, booking ${dossier.ref}`);
+      await dire(gestion, page, paye("1000 bahts"), "texte");
+      await expect(page.locator(".agent-carte")).toHaveCount(0);
+      await expect(page.locator(".agent-fil")).toContainText(L("Cette fiche est en CHF", "This record is in CHF"));
+      for (const i of [0, 1]) {
+        await dire(gestion, page, paye("120 CHF"));
+        const date = derniere(page).locator("input[type=date]");
+        if (i) {
+          // Le même montant le même jour : la carte prévient. Un mois plus tôt, plus rien ; revenu à la veille, elle prévient de nouveau.
+          await expect(noter(page)).toHaveText(gestion.t("Noter un second paiement"));
+          await date.fill("2026-11-02");
+          await date.blur();
+          await expect(noter(page)).not.toHaveText(gestion.t("Noter un second paiement"));
+          await derniere(page).locator("input[type=date]").fill("2026-12-01");
+          await derniere(page).locator("input[type=date]").blur();
+          await expect(noter(page)).toHaveText(gestion.t("Noter un second paiement"));
+          await capture(page, "doublon-date-changee");
+        } else {
+          await noter(page).click();
+          await expect(derniere(page)).toContainText(gestion.t("Enregistrée"));
+        }
+      }
+      expect((await gestion.donnees()).paiements.filter((x) => x.dossier_id === dossier.id).length).toBe(1);
+      await gestion.sain();
+    });
+
     // Une ligne de plus sur le relevé de novembre de la démo.
     const enBanque = async (page, m) => {
       await page.evaluate((x) => {

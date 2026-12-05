@@ -38,7 +38,7 @@ import { ongletsDe } from "./comptabilite-acces.mjs";
 import { NOMS_ETAPES, texteEtape } from "./comptabilite-textes.mjs";
 import { refQuestion } from "./agent-argent-questions.mjs";
 import { executerEcriture } from "./agent-argent.mjs";
-import { montantsDits, parolesRecentes } from "./agent-argent-calc.mjs";
+import { montantsDits, devisesDites, parolesRecentes } from "./agent-argent-calc.mjs";
 // Les cartes d'argent (agent-argent.mjs) : mêmes lectures, mêmes droits. Elles préparent une carte et n'écrivent rien ici.
 export { OUTILS_ECRITURE, outilsEcriture } from "./agent-argent.mjs";
 
@@ -102,9 +102,10 @@ const c2 = (x) => Math.round(Number(x || 0) * 100);
 const total = (liste, f = (x) => x) => liste.reduce((s, x) => s + c2(f(x)), 0) / 100;
 const plat = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 export const motsDe = (s) => plat(s).split(/[^a-z0-9]+/).filter(Boolean);
+// Chaque mot cherché commence un mot du texte (« err » ne trouve pas « Perrin ») ; un numéro se dit aussi sans ses zéros (« 142 » pour « 2026-0142 »).
 export const contient = (texte, mots) => {
-  const t = plat(texte);
-  return mots.every((m) => t.includes(m));
+  const t = motsDe(texte);
+  return mots.every((m) => t.some((w) => w.startsWith(m) || (/^\d+$/.test(m) && w.replace(/^0+/, "").startsWith(m))));
 };
 const moisValide = (s) => typeof s === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 const moisDe = (iso) => String(iso || "").slice(0, 7);
@@ -1280,7 +1281,7 @@ export async function executerCompta(nom, entree, ctx) {
   const f = { compta_dus: dus, compta_mois: pointDuMois, compta_a_boucler: aBoucler, compta_fiduciaire: fiduciaire, compta_detail: detail }[nom];
   let r;
   try {
-    if (ecriture) return await executerEcriture(nom, entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui, dits: montantsDits(parolesRecentes(ctx.textes || [])), cartes: ctx.cartes || [] });
+    if (ecriture) return await executerEcriture(nom, entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui, dits: montantsDits(parolesRecentes(ctx.textes || [])), devises: devisesDites(parolesRecentes(ctx.textes || [])), cartes: ctx.cartes || [] });
     r = await f(entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui });
   } catch (err) {
     if (!err || !err.lectureDuDu) throw err;

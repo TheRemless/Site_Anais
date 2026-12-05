@@ -223,12 +223,34 @@ for (const [nom, depart, c] of COMMISSIONS) {
   const r3 = await defaire(lea, id2);
   n = await net(a);
   ok(fait(r3) && n.commission_recue === 550, `la correction annulée rend le montant d'avant elle (${r3.err || n.commission_recue})`);
-  const c3 = { sorte: "commission", action: "annuler", reservations: [a], montant: null };
-  const p3 = planArgent(c3, await lu(c3));
+  const c3 = { sorte: "commission", action: "annuler", reservations: [a], montant: null, base: c2.base };
   const b = await service(PARTIELLE);
-  await ecrire(lea, b, VALEURS_ANNULATION);
-  const r4 = await jouer(lea, await carte(lea, c3), p3);
-  ok(fait(r4) && memes(await net(a), await net(b)), `annuler la réception : comme l'écran (${r4.err || ecart(await net(a), await net(b))})`);
+  const r4 = await jouer(lea, await carte(lea, c3), planArgent(c3, await lu(c3)));
+  ok(fait(r4) && memes(await net(a), await net(b)), `annuler après la correction : l'état d'avant la première carte, les 250 déjà reçus restent (${r4.err || ecart(await net(a), await net(b))})`);
+  const c4 = { ...c3, base: undefined };
+  ok(planArgent(c4, await lu(c4)).erreur === "plusieurs_versements", "sans carte, une réception partielle renvoie à l'écran");
+  const [x, y] = [await service({ ...PREVUE, commission_recue: 600, commission_recue_le: plus(-2), commission_recue_moyen: "virement" }), await service({ ...PREVUE, commission_recue: 600, commission_recue_le: plus(-2), commission_recue_moyen: "virement" })];
+  await ecrire(lea, y, VALEURS_ANNULATION);
+  const c5 = { ...c4, reservations: [x] };
+  const r5 = await jouer(lea, await carte(lea, c5), planArgent(c5, await lu(c5)));
+  ok(fait(r5) && memes(await net(x), await net(y)), `annuler la seule réception, sans carte : comme l'écran (${r5.err || ecart(await net(x), await net(y))})`);
+}
+// Une, deux, trois corrections, puis l'annulation par la phrase : l'état d'avant plus le dernier montant, puis l'état d'avant, en base.
+for (const [nom, depart, suite] of [["partielle", PREVUE, [200, 150, 120, 180]], ["soldée", PREVUE, [600, 500, 450, 600]], ["après un versement", PARTIELLE, [90, 80, 60, 70]], ["libre", { commission_prevue: null }, [150, 120, 130, 90]]]) {
+  const a = await service(depart);
+  const avant = await net(a);
+  let base = null;
+  let bon = true;
+  for (const [i, montant] of suite.entries()) {
+    const c = { sorte: "commission", action: i ? "corriger" : "noter", reservations: [a], montant, date: AJD, moyen: "virement", suite: "plus_tard", motif: "", ...(i ? { base } : {}) };
+    const id = await carte(lea, c);
+    bon = bon && fait(await jouer(lea, id, planArgent(c, await lu(c)))) && (await net(a)).commission_recue === (depart.commission_recue || 0) + montant && (await net(a)).commission_prevue === (depart.commission_prevue ?? montant);
+    if (!i) base = { [a]: (await un("select resultat from agent_cartes where id = $1", [id])).resultat.defaire.compta.fiches[0].valeurs };
+    const x = { sorte: "commission", action: "annuler", reservations: [a], montant: null, base };
+    const ix = await carte(lea, x);
+    bon = bon && fait(await jouer(lea, ix, planArgent(x, await lu(x)))) && memes(await net(a), avant) && fait(await defaire(lea, ix));
+  }
+  ok(bon, `commission ${nom} : zéro à trois corrections, chacune puis l'annulation exactes`);
 }
 
 // ---- Net d'un partenaire -----------------------------------------------------------------------------------------------------------------------------
@@ -402,10 +424,33 @@ const enBanque = (m) => ({ mouvement_id: m, date: plus(-2) });
   // Répondre à une question : la réponse gardée, puis redemandée.
   const a = await service({ commission_prevue: 600, commission_recue: 600, commission_recue_le: plus(-2), commission_recue_moyen: "virement" });
   const cle = `commission:${(await net(a)).id}`;
-  const plan = { geste: { compta: { mouvements: [], fiches: [], reponses: [{ entite_id: SECRET, cle, empreinte: "e1", reponse: "normal", jusqua: null, motif: "Compensé" }] } }, defaire: { redemander: [{ entite_id: SECRET, cle }] } };
+  const plan = { geste: { compta: { mouvements: [], fiches: [], reponses: [{ entite_id: SECRET, cle, empreinte: "e1", reponse: "normal", jusqua: null, motif: "Compensé" }] } }, defaire: { redemander: [{ entite_id: SECRET, cle, reponse: "normal", empreinte: "e1", jusqua: null }] } };
   const id3 = await carte(lea, { sorte: "question" });
   ok(fait(await jouer(lea, id3, plan)) && (await un("select count(*)::int n from comptabilite_reponses where cle = $1", [cle])).n === 1, "« ne plus demander » : gardé");
   ok(fait(await defaire(lea, id3)) && (await un("select count(*)::int n from comptabilite_reponses where cle = $1", [cle])).n === 0, "annulé : la question revient");
+  // Une collègue a répondu depuis dans l'écran, même avec les mêmes mots : sa réponse reste.
+  for (const rep of ["normal", "attendre"]) {
+    const i4 = await carte(lea, { sorte: "question" });
+    await jouer(lea, i4, plan);
+    const ecran = await essaie(rose, "select compta_repondre($1)", [JSON.stringify({ mouvements: [], fiches: [], reponses: [{ entite_id: SECRET, cle, empreinte: "e1", reponse: rep, jusqua: rep === "attendre" ? plus(7) : null, motif: "" }] })]);
+    const x4 = await defaire(lea, i4);
+    ok(ecran.ok && change(x4) && (await un("select reponse from comptabilite_reponses where cle = $1", [cle])).reponse === rep, `une collègue a répondu « ${rep} » depuis : annuler la carte ne l'efface pas (${ecran.err || x4.err || ""})`);
+    await db.query("delete from comptabilite_reponses where cle = $1", [cle]);
+  }
+  // Le mouvement a été rouvert, puis ignoré avec une note, ou laissé à expliquer, ou expliqué autrement : annuler la carte ne le remet pas à zéro.
+  for (const [quoi, geste] of [["ignoré avec une note", (m3) => essaie(rose, "select banque_ignorer($1, 'Virement interne')", [m3])], ["rouvert", async () => ({ ok: true })], ["rattaché à une autre fiche", async (m3) => essaie(rose, "select banque_classer($1, $2)", [m3, JSON.stringify([{ cible: "commission", cible_id: (await net(await service(PREVUE))).id, montant: 600 }])])]]) {
+    const f = await service(PREVUE);
+    const m3 = await mouvement(600);
+    const c3 = { sorte: "commission", action: "noter", reservations: [f], montant: 600, date: plus(-2), moyen: "virement", suite: "", motif: "", banque: enBanque(m3) };
+    const i3 = await carte(lea, c3);
+    await jouer(lea, i3, planArgent(c3, await lu(c3)));
+    const o = await essaie(rose, "select banque_rouvrir($1)", [m3]);
+    const g3 = await geste(m3);
+    const etatM = async () => JSON.stringify([await un("select statut, note from banque_mouvements where id = $1", [m3]), await parts(m3)]);
+    const avantM = await etatM();
+    const x3 = await defaire(lea, i3);
+    ok(o.ok && g3.ok && change(x3) && (await etatM()) === avantM && (await net(f)).commission_recue === 600, `mouvement ${quoi} par une collègue : annuler la carte est refusé, rien ne bouge (${g3.err || x3.err || JSON.stringify(x3.rows)})`);
+  }
 }
 
 // ---- La carte, les droits, les dates -----------------------------------------------------------------------------------------------------------------

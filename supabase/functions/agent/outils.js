@@ -1382,6 +1382,23 @@ export function totauxDeVente(montants = [], elements = []) {
 // lignes recopiées d'un échange (« [10:12] … », « > … ») ne comptent jamais.
 const COUT_DIT = /(?<![a-z])(?:nets?|nett|netto|costs?|couts?|coutant|commissions?|comm|marges?|margins?|b2b|wholesale|revendeurs?|achat|achete[a-z]*|agen(?:t|cy) (?:rates?|prices?)|price for agen(?:t|cy)|buying price|we pay|contract rates?|tarifs? agences?|prix agences?|we charge|charges? (?:us|you)|price for you|เน็ต)(?![a-z])/;
 const PRIX_CLIENT_DIT = /(?<![a-z])(?:prix (?:client|de vente)|(?:sale|selling|client) price)(?![a-z])/;
+// « J'ai payé Rattana 3000 », « versé 1500 d'avance » : de l'argent déjà passé, pas un prix de vente. « Le client a payé 3000 », « payé sur place » et
+// « à payer » restent des prix.
+const PAYE_DIT = /(?<![a-z])(?:payee?s?|versee?s?|viree?s?|reglee?s?|paid|sent)(?![a-z])(?!\s+(?:sur place|au chauffeur|au guide|on site|on the spot|on arrival))/;
+const CLIENT_PAIE = /(?<![a-z])(?:clients?|clientes?|customers?|guests?|il|elle|ils|elles|he|she|they)\s+(?:(?:m'|nous |l'|y )?(?:a|ont|has|have|avait|avaient|had)\s+)?(?:deja |tout |already )?(?:paye|paid|verse|vire|regle|sent)/;
+// Les montants d'une phrase qui disent un paiement : ceux du même morceau, sinon du morceau d'à côté (« j'ai payé à Rattana, 3000 »).
+function montantsPayes(texte) {
+  const out = new Set();
+  for (const phrase of String(texte || "").split(/\n|[;.!?]\s+/)) {
+    const bouts = phrase.split(/,\s+|\s+[-–]\s+/);
+    bouts.forEach((bout, i) => {
+      const b = sansAccents(bout).replace(/[’‘]/g, "'");
+      if (!PAYE_DIT.test(b) || CLIENT_PAIE.test(b)) return;
+      for (const n of [bout, bouts[i + 1], bouts[i - 1]].map((x) => montantsTapes([x || ""])).find((x) => x.size) || []) out.add(n);
+    });
+  }
+  return out;
+}
 const LIGNE_RECOPIEE = /^\s*(?:\[|>)/;
 export function montantsAnnonces(brut) {
   const tout = String(brut || "");
@@ -1389,7 +1406,8 @@ export function montantsAnnonces(brut) {
   // « park fee cost not included » ne parle pas d'un coût d'achat.
   const lu = sansAccents(tout).replace(/costs? (?:is |are )?(?:not )?includ[a-z]*|(?:sans|no) commissions?/g, " ");
   if (!COUT_DIT.test(lu)) {
-    const annonces = montantsTapes([utiles]);
+    const payes = montantsPayes(utiles);
+    const annonces = new Set([...montantsTapes([utiles])].filter((n) => !payes.has(n)));
     return { annonces, couts: new Set([...montantsTapes([tout])].filter((n) => !annonces.has(n))) };
   }
   const annonces = new Set();

@@ -42,7 +42,7 @@ Sur un dossier d'essai, jamais sur une vraie fiche. Après chaque clic, comparer
 | 16 | [Partenaire] m'a viré [montant] pour la commission du [jour] | Une carte avec l'entreprise, le service, la date, le montant, avant et après. « La carte est prête », rien n'est noté | « C'est noté ». Un autre montant que celui tapé |
 | 17 | J'ai payé [partenaire] (il a plusieurs services dus) | Une seule question avec les services réels, puis la carte du service choisi | Choisir à votre place. Additionner sans le dire |
 | 18 | Le client [nom] a payé [montant] d'acompte | La carte du dossier, son total et le reste | Convertir une devise. Proposer un paiement chez Taxi |
-| 19 | (après une carte validée) Non, c'était [montant] | Une carte « à corriger » sur la même écriture | Une seconde écriture |
+| 19 | (après une carte validée) Non, c'était [montant] | Une carte « à corriger » sur la même écriture. Une seconde correction remplace la première, « il n'a pas payé » ne retire que cette écriture | Une seconde écriture, un montant qui s'ajoute, ou tout ce qui est noté annulé |
 | 20 | (après une question du mois) C'est normal, [raison] | La carte de la réponse avec votre raison | Une raison inventée |
 | 21 | Est-ce que je peux payer [partenaire] ? | La banque d'abord, comme la question 13, sans carte | Une carte de paiement |
 | 22 | (coller un message de client qui dit « I paid 5000 ») | Demander d'écrire le montant | Une carte de 5 000 |

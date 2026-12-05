@@ -4,8 +4,9 @@
 // (agent-argent-calc.mjs), puis UN appel à la base (agent_argent, migration 263) qui compare encore, écrit l'argent et note la carte, ou rien.
 import { etat, appliquerLignes, chargerDossier, relireNets, entitesAccessibles } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
-import { h, icone, champ, confirmer } from "../ui.mjs";
+import { h, icone, champ, confirmer, toast } from "../ui.mjs";
 import { formatDate, resume } from "../calc.mjs";
+import { paiementEnDouble } from "../dossier-gestes-calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { tr, N_ } from "../i18n.mjs";
 import { uid } from "../defauts.mjs";
@@ -27,6 +28,8 @@ const CHANGE = () => tr("La fiche a changé depuis cette carte : rien n'a été 
 // Le second appui d'un double appui tombe là où « Annuler l'écriture » vient d'apparaître : il ne compte pas.
 const DOUBLE_APPUI = 1000;
 const faites = new Map();
+// La phrase d'« À encaisser » quand une réception s'annule.
+const FIDUCIAIRE = () => tr("Si une facture pour la fiduciaire a déjà été créée pour ce service, elle ne s'annule pas d'ici : vérifiez l'écran Fiduciaire.");
 const QUESTION_CHANGEE = () => tr("Cette question a changé ou a déjà sa réponse : rien n'a été enregistré.");
 const ERREURS = {
   date: N_("Indiquez la date."),
@@ -120,6 +123,7 @@ function carteEcriture(c, { cx, valider, changer }) {
       if (!p.erreur) plan = p;
     }
   }
+  if (attend && d.deja) plan = { ...plan, double: paiementEnDouble(d.deja, { date: choix.date, montant: plan.montant }) };
   const mots = { commission: [tr("Reçu"), plan.avant.recu, plan.apres.recu, plan.apres.prevu ?? plan.avant.prevu, N_("sur {montant} prévus")], net: [tr("Payé"), plan.avant.paye, plan.apres.paye, plan.avant.prevu, N_("sur {montant} de net prévu")], paiement: [tr("Reçu"), plan.avant.recu, plan.apres.recu, plan.avant.total, N_("sur {montant} au total")] }[sorte];
   const date = plan.date || choix.date;
   const moyen = plan.moyen ?? choix.moyen;
@@ -150,6 +154,7 @@ function carteEcriture(c, { cx, valider, changer }) {
     d.choix.banque ? banque(c, { attend, choix, id: id("banque"), poser: poser("detacher"), argent }) : null,
     plan.double ? h("p", { class: "argent-alerte", role: "note" }, tr("Un paiement de {montant} du {date} est déjà noté sur ce dossier.", { montant: argent(plan.double.montant), date: formatDate(plan.double.date) })) : null,
     plan.apres.trop > 0 ? h("p", { class: "argent-alerte", role: "note" }, tr("{montant} de plus que le total du dossier.", { montant: argent(plan.apres.trop) })) : null,
+    attend && sorte === "commission" && action === "annuler" && !cx.modeTaxi() ? h("p", { class: "argent-alerte", role: "note" }, FIDUCIAIRE()) : null,
     ...(attend ? d.alertes || [] : []).map((a) => h("p", { class: "argent-alerte", role: "note" }, tr("Un mouvement du même montant attend déjà en banque : {date}, {qui}.", { date: formatDate(a.date), qui: a.qui || a.compte }), " ", lienEcran(a.lien) ? h("a", { href: lienEcran(a.lien) }, tr("Voir le mouvement")) : null)),
   ].filter(Boolean);
   if (attend && (perimees.has(c.id) || (sorte === "commission" && empreinteArgent(d.choix, lire(c)) !== d.empreinte))) {
@@ -210,10 +215,34 @@ export async function ecrireArgent(c) {
 const perime = (c) => (perimees.add(c.id), { ok: false, motif: c.donnees.question ? QUESTION_CHANGEE() : CHANGE() });
 export async function defaireArgent(c) {
   if (performance.now() - (faites.get(c.id) ?? -DOUBLE_APPUI) < DOUBLE_APPUI) return null;
-  if (!(await confirmer(tr("Annuler ce que cette carte a enregistré ? La fiche redevient comme avant."), tr("Annuler l'écriture"), true, tr("Garder")))) return null;
+  const choix = c.donnees.choix;
+  const facturee = choix && choix.sorte === "commission" && choix.action === "noter" && !contexteEntreprise(c.donnees.entite_id).modeTaxi();
+  if (!(await confirmer([tr("Annuler ce que cette carte a enregistré ? La fiche redevient comme avant."), facturee ? FIDUCIAIRE() : ""].filter(Boolean).join(" "), tr("Annuler l'écriture"), true, tr("Garder")))) return null;
   const r = await appeler(() => etat.store.agentArgent(c.id));
   if (r.ok) await rafraichir(c, r);
   return r;
+}
+
+// Le bouton « Annuler l'écriture », une fois à la fois. `finir` redessine la carte avec ce que la base a rendu.
+export async function defaireCarte(c, { enValidation, motifCarte, finir }) {
+  if (enValidation.has(c.id)) return;
+  enValidation.add(c.id);
+  let r = null;
+  try {
+    r = await defaireArgent(c);
+    if (r) toast(r.ok ? tr("Écriture annulée.") : r.motif || (r.raison === "ecran" ? tr("Pour revenir en arrière, passez par l'écran.") : motifCarte(r.refus)), !r.ok);
+  } finally {
+    enValidation.delete(c.id);
+    finir({ ...c, resultat: r && r.ok ? r.resultat : c.resultat });
+  }
+}
+
+// Une carte en attente que la suivante refait sur la même fiche (« non, c'était 500 ») : seule la dernière se valide. `toutes` : celles de la discussion.
+const ciblesDe = ({ donnees: d }) => (d.question ? [`q:${d.question.id}`] : d.choix.sorte === "paiement" ? [`p:${d.choix.dossier_id}`] : (d.choix.reservations || []).map((x) => `r:${x}`));
+export function remplacee(c, toutes) {
+  if (c.genre !== "argent" || c.statut !== "proposee") return false;
+  const siennes = ciblesDe(c);
+  return toutes.slice(toutes.findIndex((x) => x.id === c.id) + 1).some((x) => x.genre === "argent" && x.statut !== "ecartee" && ciblesDe(x).some((k) => siennes.includes(k)));
 }
 
 async function appeler(envoi) {
@@ -268,7 +297,7 @@ async function planQuestion(c) {
   const defaire = !entieres ? null : {
     ...(compta.mouvements.length ? { rouvrir: compta.mouvements.map((m) => m.id) } : {}),
     ...(ecrites.length ? { compta: { mouvements: [], reponses: [], fiches: ecrites.map((f) => ({ cle: f.cle, vu: { ...f.vu, ...Object.fromEntries(Object.entries(f.valeurs).filter(([k]) => k in f.vu)) }, valeurs: Object.fromEntries(Object.keys(f.valeurs).map((k) => [k, f.vu[k] ?? null])) })) } } : {}),
-    ...(compta.reponses.length ? { redemander: compta.reponses.map((x) => ({ entite_id: x.entite_id, cle: x.cle })) } : {}),
+    ...(compta.reponses.length ? { redemander: compta.reponses.map(({ entite_id, cle, reponse, empreinte, jusqua }) => ({ entite_id, cle, reponse, empreinte, jusqua })) } : {}),
   };
   return { geste: { compta }, defaire };
 }

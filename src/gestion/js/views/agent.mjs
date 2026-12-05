@@ -1870,39 +1870,17 @@ const remarquesCarte = (s) => {
     const p = c.decide_par && c.decide_par !== moi ? prenomEquipe(equipe, c.decide_par) : "";
     return p ? h("span", { class: "agent-carte-par" }, ` ${tr("par {prenom}", { prenom: p })}`) : null;
   };
-  // Une carte d'argent en attente que la suivante refait sur la même fiche (« non, c'était 500 ») : seule la dernière se valide.
   const toutesLesCartes = () => [...fil.cartes, ...(vivant ? vivant.items.filter((it) => it.genre === "carte").map((it) => it.carte).filter((v) => !fil.cartes.some((c) => c.id === v.id)) : [])];
-  const ciblesArgent = ({ donnees: d }) => (d.question ? [`q:${d.question.id}`] : d.choix.sorte === "paiement" ? [`p:${d.choix.dossier_id}`] : (d.choix.reservations || []).map((x) => `r:${x}`));
-  function remplacee(c) {
-    if (c.genre !== "argent" || c.statut !== "proposee") return false;
-    const siennes = ciblesArgent(c);
-    const toutes = toutesLesCartes();
-    return toutes.slice(toutes.findIndex((x) => x.id === c.id) + 1).some((x) => x.genre === "argent" && x.statut !== "ecartee" && ciblesArgent(x).some((k) => siennes.includes(k)));
-  }
+  const remplacee = (c) => !!moduleArgent && moduleArgent.remplacee(c, toutesLesCartes());
   function carteArgentIci(c) {
     if (moduleArgent) return moduleArgent.carteArgent(c, { valider: () => valider(c), changer: (id) => { redessiner(c); const champ = document.getElementById(id); if (champ) champ.focus({ preventScroll: true }); } });
     import("./agent-argent.mjs").then((m) => { moduleArgent = m; for (const x of toutesLesCartes()) if (x.genre === "argent") redessiner(x); }).catch((err) => console.error("agent : carte d'argent", err));
     return { corps: [h("p", { class: "aide" }, tr("Chargement…"))], action: null };
   }
-  async function defaireCarte(c) {
-    if (enValidation.has(c.id)) return;
-    enValidation.add(c.id);
-    try {
-      const r = await moduleArgent.defaireArgent(c);
-      if (!r) return;
-      if (!r.ok) {
-        toast(r.motif || (r.raison === "ecran" ? tr("Pour revenir en arrière, passez par l'écran.") : motifCarte(r.refus)), true);
-        return;
-      }
-      fil.cartes = fil.cartes.map((x) => (x.id === c.id ? { ...x, resultat: r.resultat } : x));
-      if (vivant) vivant.items = vivant.items.map((it) => (it.genre === "carte" && it.carte.id === c.id ? { ...it, carte: { ...it.carte, resultat: r.resultat } } : it));
-      toast(tr("Écriture annulée."));
-    } finally {
-      enValidation.delete(c.id);
-      const maj = toutesLesCartes().find((x) => x.id === c.id);
-      if (maj) redessiner(maj);
-    }
-  }
+  const defaireCarte = (c) => moduleArgent.defaireCarte(c, { enValidation, motifCarte, finir: (x) => {
+    const maj = toutesLesCartes().find((y) => y.id === x.id);
+    if (maj) redessiner(Object.assign(maj, { resultat: x.resultat }));
+  } });
   function carte(c) {
     const d = c.donnees || {};
     const corps = [];

@@ -9,9 +9,9 @@
 --   * la fiche a bougé depuis l'affichage : « compta_change », rien n'est écrit, la carte reste à décider.
 -- AUCUNE règle d'argent nouvelle : nets_payer et nets_annuler_paiement (236), nets_trancher_sorties (255), compta_repondre et banque_redecouper (261),
 -- banque_rouvrir (206). Les paiements des clients n'avaient pas de fonction : l'écran insère, modifie et supprime la ligne ; ici aussi, sous verrou.
--- SECURITY INVOKER : les politiques des tables décident, comme à l'écran. La fonction n'ouvre aucun droit.
+-- SECURITY INVOKER : les politiques des tables décident, comme à l'écran. La fonction n'ouvre aucun droit (banque_rouvrir_parts redemande celui de banque_rouvrir).
 --
--- agent_cartes.resultat : ce qu'il faut pour annuler ({ fait_le, defaire, defait_le }) : des identifiants, des montants, des dates et des moyens, jamais
+-- agent_cartes.resultat : ce qu'il faut pour annuler ({ fait_le, defaire, parts, defait_le }) : des identifiants, des montants, des dates et des moyens, jamais
 -- un nom ni une note libre. Écrit seulement par agent_argent. Lisible et effaçable comme la carte (262, 248 : la ligne entière part).
 begin;
 
@@ -55,18 +55,40 @@ revoke all on function figer_agent_resultat() from public, anon, authenticated;
 drop trigger if exists figer_agent_resultat on agent_cartes;
 create trigger figer_agent_resultat before insert or update on agent_cartes for each row execute function figer_agent_resultat();
 
--- ---- 3. Écrire, ou défaire ---------------------------------------------------------------------------------------------------------------------------
+-- ---- 3. Rouvrir un mouvement, seulement s'il dit encore ce que la carte y a posé ---------------------------------------------------------------------
+-- Sous le verrou du mouvement : une collègue qui l'a rouvert (et peut-être ignoré avec une note) ou expliqué autrement garde son travail. SECURITY DEFINER
+-- comme banque_rouvrir, qu'elle appelle et qui vérifie aussi le droit : une personne ne verrouille pas ces lignes elle-même.
+create or replace function banque_rouvrir_parts(p_mouvement uuid, p_cibles uuid[]) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  m banque_mouvements;
+begin
+  select * into m from banque_mouvements where id = p_mouvement for update;
+  if not found then raise exception 'compta_change' using errcode = 'P0001'; end if;
+  if not coalesce(banque_peut(m.entite_id, 'banque.rapprocher'), false) then raise exception 'Droit « banque.rapprocher » manquant' using errcode = '42501'; end if;
+  if coalesce(cardinality(p_cibles), 0) = 0
+     or (select array_agg(distinct r.cible_id order by r.cible_id) from banque_rapprochements r where r.mouvement_id = m.id and r.statut = 'valide')
+        is distinct from (select array_agg(distinct y order by y) from unnest(p_cibles) y) then
+    raise exception 'compta_change' using errcode = 'P0001';
+  end if;
+  perform banque_rouvrir(m.id);
+end
+$$;
+revoke all on function banque_rouvrir_parts(uuid, uuid[]) from public, anon;
+grant execute on function banque_rouvrir_parts(uuid, uuid[]) to authenticated;
+
+-- ---- 4. Écrire, ou défaire ---------------------------------------------------------------------------------------------------------------------------
 -- p_geste (agent-argent-calc.mjs, planArgent), chaque clé facultative, jouées dans cet ordre :
 --   actifs       : [réservation]                                           des services encore payés sur place, ni annulés ni d'un dossier annulé ;
 --   nets_creer   : [{ id, reservation_id }]                                la ligne de nets d'un service qui n'en a pas, vide ;
---   rouvrir      : [mouvement]                                             banque_rouvrir (défaire un rattachement) ;
+--   rouvrir      : [mouvement]                                             banque_rouvrir_parts (défaire un rattachement) ;
 --   nets_annuler : [{ reservation_id, vu, lots }]                          nets_annuler_paiement ;
 --   nets_payer   : { lignes, lot, date, moyen }                            nets_payer ;
 --   trancher     : { reservation_id, vu, meme, rapprochement }             nets_trancher_sorties ;
 --   net_banque   : { mouvement: { id, vu, parts }, nets: [{ reservation_id, vu, montant }] }   rattacher une sortie à un net pas encore noté ;
 --   paiement     : { action: noter | corriger | retirer, id, dossier_id, vu, valeurs, accepte } ;
 --   compta       : l'argument de compta_repondre ; une fiche sans « rattache » prend ce que la banque y rattache maintenant ;
---   redemander   : [{ entite_id, cle }]                                    retirer une réponse gardée.
+--   redemander   : [{ entite_id, cle, reponse, empreinte, jusqua }]        retirer la réponse que cette carte a gardée, pas une autre.
 -- p_defaire : le même format, gardé pour l'annulation ; null, elle se fait dans l'écran.
 -- Sans p_geste, sur une carte validée : joue ce qui a été gardé, une fois.
 -- Rend { ok: true, deja?, defait?, resultat, nets, dossiers } ou { ok: false, raison, statut?, par? } comme controler_agent_carte.
@@ -122,12 +144,7 @@ begin
   end loop;
 
   for x in select y from jsonb_array_elements(coalesce(g -> 'rouvrir', '[]')) y loop
-    -- Le mouvement n'explique encore que ce que la carte y a mis : sinon rouvrir déferait le travail de quelqu'un.
-    if exists (select 1 from banque_rapprochements r where r.mouvement_id = (x #>> '{}')::uuid and r.statut = 'valide'
-         and not coalesce(r.cible_id in (select (z #>> '{}')::uuid from jsonb_array_elements(coalesce(c.resultat -> 'fiches', '[]')) z), false)) then
-      raise exception '%', v_change using errcode = 'P0001';
-    end if;
-    perform banque_rouvrir((x #>> '{}')::uuid);
+    perform banque_rouvrir_parts((x #>> '{}')::uuid, array(select (z ->> 'cible_id')::uuid from jsonb_array_elements(coalesce(c.resultat -> 'parts', '[]')) z where z ->> 'mouvement' = x #>> '{}'));
   end loop;
 
   if g ? 'nets_annuler' then
@@ -205,7 +222,8 @@ begin
         update paiements set date = (f ->> 'date')::date, montant = round((f ->> 'montant')::numeric, 2), moyen = coalesce(f ->> 'moyen', '') where id = p.id;
       elsif x ->> 'action' = 'retirer' then
         delete from paiements where id = p.id;
-        if found and x ->> 'accepte' is not null and not exists (select 1 from paiements where dossier_id = d.id) then update dossiers set accepte_le = null where id = d.id and accepte_le = (x ->> 'accepte')::date; end if;
+        -- L'acceptation que ce paiement a posée part avec lui, sauf si un autre paiement est venu depuis.
+        if found and x ->> 'accepte' is not null and not exists (select 1 from paiements where dossier_id = d.id and created_at > p.created_at) then update dossiers set accepte_le = null where id = d.id and accepte_le = (x ->> 'accepte')::date; end if;
       else
         raise exception 'Réponse invalide' using errcode = '22023';
       end if;
@@ -235,7 +253,9 @@ begin
   end if;
 
   for x in select y from jsonb_array_elements(coalesce(g -> 'redemander', '[]')) y loop
-    delete from comptabilite_reponses where entite_id = (x ->> 'entite_id')::uuid and cle = x ->> 'cle';
+    -- Seulement la réponse de cette carte : celle qu'une collègue a donnée depuis dans l'écran reste.
+    delete from comptabilite_reponses where entite_id = (x ->> 'entite_id')::uuid and cle = x ->> 'cle' and reponse = x ->> 'reponse' and empreinte = x ->> 'empreinte'
+      and jusqua is not distinct from (x ->> 'jusqua')::date and cree_par is not distinct from c.decide_par;
     if not found then raise exception '%', v_change using errcode = 'P0001'; end if;
   end loop;
 
@@ -243,10 +263,11 @@ begin
   if p_geste is null then
     update agent_cartes set resultat = resultat || jsonb_build_object('defait_le', now(), 'defait_par', auth.uid()) where id = c.id returning resultat into v_res;
   else
-    -- Les fiches visées : ce que le mouvement rattaché a le droit d'expliquer au moment d'annuler.
-    select coalesce(jsonb_agg(distinct y ->> 'cible_id'), '[]'::jsonb) into v_fiches
-      from jsonb_array_elements(coalesce(g -> 'net_banque' -> 'mouvement' -> 'parts', '[]') || coalesce((select jsonb_agg(q) from jsonb_array_elements(coalesce(g -> 'compta' -> 'mouvements', '[]')) m cross join jsonb_array_elements(m -> 'parts') q), '[]')) y;
-    update agent_cartes set statut = 'validee', resultat = jsonb_build_object('fait_le', now(), 'defaire', p_defaire, 'fiches', v_fiches) where id = c.id returning resultat into v_res;
+    -- Ce que la carte a posé sur chaque mouvement : annuler ne défait que cela.
+    select coalesce(jsonb_agg(distinct jsonb_build_object('mouvement', m ->> 'id', 'cible_id', q ->> 'cible_id')), '[]'::jsonb) into v_fiches
+      from jsonb_array_elements(case when g ? 'net_banque' then jsonb_build_array(g -> 'net_banque' -> 'mouvement') else '[]'::jsonb end || coalesce(g -> 'compta' -> 'mouvements', '[]')) m
+      cross join jsonb_array_elements(m -> 'parts') q;
+    update agent_cartes set statut = 'validee', resultat = jsonb_build_object('fait_le', now(), 'defaire', p_defaire, 'parts', v_fiches) where id = c.id returning resultat into v_res;
   end if;
   perform set_config('gestion.agent_argent', '', true);
   return jsonb_build_object('ok', true, 'resultat', v_res, 'nets', v_nets, 'dossiers', v_dossiers) || case when p_geste is null then '{"defait": true}'::jsonb else '{}'::jsonb end;

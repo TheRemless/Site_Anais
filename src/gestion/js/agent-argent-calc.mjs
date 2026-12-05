@@ -7,7 +7,8 @@
 // `choix` : ce que la personne a demandé, tel que la carte le garde :
 //   { sorte: "commission" | "net" | "paiement", action: "noter" | "corriger" | "annuler", reservations: [ids] (commission, net),
 //     dossier_id et paiement_id (paiement), montant (null : celui de la fiche), date, moyen, suite, motif, origine: { montant, devise } | null,
-//     versement (net : le lot visé), base (commission : les colonnes d'avant la carte qu'on corrige), banque (le mouvement à rattacher) }
+//     versement (net : le lot visé), base (commission : les colonnes d'avant la première carte de cet argent, par service ; {} : une saisie à la main),
+//     accepte (paiement : l'acceptation du devis que la première carte a posée), suite_de (la carte reprise), banque (le mouvement à rattacher) }
 // `lu` : les lignes du moment : { reservations, netDe(r), ecartees, ajd, dossier, resume, paiements }. `netDe` est complété de la banque
 //   (netAvecBanque) pour un net.
 import { arrondi, acceptationAuPaiement } from "./calc.mjs";
@@ -39,33 +40,58 @@ export function parolesRecentes(textes = []) {
     .filter((t) => String(t).length <= 600 && !/^\s*\[?\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?,? +\d{1,2}[:.]\d{2}[^\n]{0,12}\]? ?(?:- )?[^:\n]{1,40}:/m.test(t))
     .map((t) => String(t).replace(/^\s*>.*$/gm, " ").replace(/«[^»]*»|“[^”]*”|"[^"]*"/g, " "));
 }
-// Les nombres d'un message de la personne qui peuvent être un montant : « 600 », « 3 000 », « 1'200 », « 258.50 ». Jamais un jour (« du 21 »,
-// « 21.11 »), une heure, une année seule, une référence ni un numéro de téléphone.
-export function montantsDits(textes = []) {
-  const out = new Set();
-  for (const brut of textes) {
-    const t = String(brut || "")
-      .replace(/[\u00a0\u202f]/g, " ")
-      .replace(/(\d)\.(\d{3})(?![\d.])/g, "$1$2")
-      .replace(/(?<![\p{L}\d])(\d+)(?:[.,](\d))? ?k\b/giu, (_, a, b) => String(Number(`${a}.${b || 0}`) * 1000))
-      .replace(/\+?\d[\d ]{8,}\d/g, " ")
-      .replace(/\b\d{4}-\d{2}(?:-\d{2})?\b/g, " ")
-      .replace(/\b\d{1,2}[/.]\d{1,2}(?:[/.](?:\d{4}|\d{2}))\b/g, " ")
-      .replace(/\b(le|du|au|the|of|on)\s+\d{1,2}(?:er|st|nd|rd|th)?(?:[/.]\d{1,2})?\b(?!['’ ]\d{3})/gi, " ")
-      .replace(/\b\d{1,2}\s*[:h]\s*\d{2}\b/g, " ");
-    for (const m of t.matchAll(/(?<![\p{L}\d\-./])(\d{1,3}(?:[ '’,]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d\-/]|[.,]\d)(?!\p{L}{4,})/gu)) {
-      const n = Number(`${m[1].replace(/\D/g, "")}.${m[2] || 0}`);
-      if (n > 0 && !(/^20[2-3]\d$/.test(m[1]) && !m[2])) out.add(arrondi(n));
+// Les devises telles qu'on les tape, collées ou non au montant. « $ » : n'importe quel dollar.
+const DEVISES = { THB: "thb|bahts?|baths?|bht|฿|บาท", CHF: "chf|sfr|frs?|francs?", EUR: "eur|euros?|€", USD: "usd", GBP: "gbp|livres?|pounds?|£", $: "dollars?|\\$", AUD: "aud", CAD: "cad", SGD: "sgd", MYR: "myr|ringgits?", JPY: "jpy|yens?|¥", CNY: "cny|yuans?", HKD: "hkd", NZD: "nzd", SEK: "sek", NOK: "nok", DKK: "dkk", IDR: "idr", VND: "vnd", INR: "inr" }; // code-en-dur[THB,CHF]: les mots d'une devise tels qu'on les tape, une donnée et non un défaut
+const DEVISE = Object.values(DEVISES).join("|");
+const codeDevise = (mot) => Object.keys(DEVISES).find((k) => new RegExp(`^(?:${DEVISES[k]})$`, "iu").test(mot)) || null;
+export const memeDevise = (dite, fiche) => !dite || !fiche || dite === fiche || (dite === "$" && /^(USD|AUD|CAD|SGD|HKD|NZD)$/.test(fiche));
+const COLLEE = [new RegExp(`(\\d)(${DEVISE})(?!\\p{L})`, "giu"), new RegExp(`(?<!\\p{L})(${DEVISE})(?=\\d)`, "giu")];
+const APRES = new RegExp(`^(?:[.,]-)?\\s*(${DEVISE})(?!\\p{L})`, "iu");
+const AVANT = new RegExp(`(?<!\\p{L})(${DEVISE})\\s*$`, "iu");
+// « 2030 » est une année dans « novembre 2030 », un montant dans « 2030 baht », « j'ai payé 2030 », « non, c'était 2030 » ou tapé seul.
+const ANNEE_AVANT = /(?:^|[^\p{L}])(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december|janv|jan|fev|feb|avr|apr|juil|jul|aug|sept|sep|oct|nov|dec|en|in|of|pour|for|depuis|since|annee|year|ete|hiver|saison|season|fin|debut)\.?\s*$/iu;
+const PARLE_D_ARGENT = /(?:^|[^\p{L}])(?:pay\p{L}*|paid|vers\p{L}*|vir\p{L}*|regl\p{L}*|sent|recu\p{L}*|received|encaiss\p{L}*|donn\p{L}*|gave|commissions?|montant|amount|acompte|deposit|solde|balance|c'etait|it was|corrig\p{L}*)(?!\p{L})/iu;
+const sansAccents = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[’‘]/g, "'");
+// Les nombres d'un message de la personne qui peuvent être un montant : « 600 », « 3 000 », « 1'200 », « 258.50 », « 2100baht ». Jamais un jour
+// (« du 21 », « 21.11 »), une heure, une année, une référence ni un numéro de téléphone. Rend [{ montant, devise }], la devise écrite à côté.
+export function montantsLus(brut, { sur = false } = {}) {
+  const t = COLLEE.reduce((x, r) => x.replace(r, (_, a, b) => (typeof b === "string" ? `${a} ${b}` : `${a} `)), String(brut || "").replace(/[  ]/g, " "))
+    .replace(/(\d)\.(\d{3})(?![\d.])/g, "$1$2")
+    .replace(/(?<![\p{L}\d])(\d+)(?:[.,](\d))? ?k\b/giu, (_, a, b) => String(Number(`${a}.${b || 0}`) * 1000))
+    .replace(/\+?\d[\d ]{8,}\d/g, " ")
+    .replace(/\b\d{4}-\d{2}(?:-\d{2})?\b/g, " ")
+    .replace(/\b\d{1,2}[/.]\d{1,2}(?:[/.](?:\d{4}|\d{2}))\b/g, " ")
+    .replace(/\b(le|du|au|the|of|on)\s+\d{1,2}(?:er|st|nd|rd|th)?(?:[/.]\d{1,2})?\b(?!['’ ]\d{3})/gi, " ")
+    .replace(/\b\d{1,2}\s*[:h]\s*\d{2}\b/g, " ");
+  const out = [];
+  let lu = 0; // une devise déjà donnée au montant d'avant ne sert pas au suivant : « CHF 100 EUR 105 », « 100 CHF 105 EUR »
+  for (const m of t.matchAll(/(?<![\p{L}\d\-./])(\d{1,3}(?:[ '’,]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\d\-/]|[.,]\d)(?!\p{L}{4,})/gu)) {
+    const n = Number(`${m[1].replace(/\D/g, "")}.${m[2] || 0}`);
+    if (!(n > 0)) continue;
+    const fin = m.index + m[0].length;
+    const avant = t.slice(lu, m.index);
+    const devant = AVANT.exec(avant);
+    const suit = devant ? null : APRES.exec(t.slice(fin));
+    lu = fin + (suit ? suit[0].length : 0);
+    const devise = devant || suit ? codeDevise((devant || suit)[1]) : null;
+    if (!sur && !devise && /^20[2-3]\d$/.test(m[1]) && !m[2]) {
+      const plat = sansAccents(t);
+      const seul = !/[\p{L}\d]/u.test(t.slice(0, m.index) + t.slice(fin));
+      if (!seul && (ANNEE_AVANT.test(sansAccents(t.slice(0, m.index))) || !PARLE_D_ARGENT.test(plat))) continue;
     }
+    out.push({ montant: arrondi(n), devise });
   }
   return out;
 }
+export const montantsDits = (textes = []) => new Set(textes.flatMap((t) => montantsLus(t)).map((x) => x.montant));
+// La devise que la personne a écrite à côté de chaque montant, la dernière fois qu'elle en a écrit une.
+export const devisesDites = (textes = []) => new Map(textes.flatMap((t) => montantsLus(t)).filter((x) => x.devise).map((x) => [x.montant, x.devise]));
 // Le montant écrit par le modèle, seulement s'il est parmi ceux que la personne a tapés. null : aucun montant donné ; NaN : pas tapé.
 export function montantPermis(saisi, dits) {
   const s = String(saisi ?? "").trim();
   if (!s) return null;
-  const [n] = montantsDits([s]);
-  return n && dits.has(n) ? n : NaN;
+  const [n] = montantsLus(s, { sur: true });
+  return n && dits.has(n.montant) ? n.montant : NaN;
 }
 
 // ---- Commission ----------------------------------------------------------------------------------------------------------------------------
@@ -96,22 +122,25 @@ function planCommission(c, brut) {
     if (recues.reduce((s, d) => s + d.reservations.length, 0) !== siens.length) return refus("rien_de_note");
     if (recues.some((d) => d.parCorrection)) return refus("a_la_main");
   }
+  // Ce que la fiche disait avant la carte reprise (`base`). Sans carte, une seule réception peut se défaire : la base ne garde que leur somme.
+  const base = (r) => ({ ...ANNULER, ...((c.base || {})[r.id] || {}) });
+  if (c.action !== "noter" && siens.some((r) => !(c.base || {})[r.id] && lu.netDe(r).commission_partielle_le)) return refus("plusieurs_versements");
   if (c.action === "annuler") {
-    const lignes = siens.map((r) => ({ r, n: lu.netDe(r), valeurs: ANNULER }));
-    return { montant: avant, avant: { recu: avant, prevu }, apres: { recu: 0, prevu, reste: sansPrevu ? 0 : prevu }, geste: { compta: { mouvements: [], reponses: [], fiches: lignes.map((l) => ficheCommission(l.n, l.valeurs)) } }, defaire: defaireCommission(lignes, null) };
+    const lignes = siens.map((r) => ({ r, n: lu.netDe(r), valeurs: base(r) }));
+    const reste = { recu: somme(lignes, (l) => l.valeurs.commission_recue), prevu: somme(lignes, (l) => ({ ...l.n, ...l.valeurs }).commission_prevue) };
+    return { montant: arrondi(avant - reste.recu), avant: { recu: avant, prevu }, apres: { ...reste, reste: Math.max(0, arrondi(reste.prevu - reste.recu)) }, geste: { compta: { mouvements: [], reponses: [], fiches: lignes.map((l) => ficheCommission(l.n, l.valeurs)) } }, defaire: defaireCommission(lignes, null) };
   }
   // Corriger : repartir de ce que la fiche disait avant la carte corrigée (`base`), sinon d'une fiche sans réception, puis noter le bon montant.
-  const depart = (r) => {
-    const n = lu.netDe(r);
-    return c.action === "corriger" ? { ...n, ...ANNULER, ...((c.base || {})[r.id] || {}) } : n;
-  };
+  const depart = (r) => (c.action === "corriger" ? { ...lu.netDe(r), ...base(r) } : lu.netDe(r));
+  const recuDepart = somme(siens, (r) => depart(r).commission_recue);
   const dossiers = aRecevoirParPartenaire(siens, depart, { ecartees: lu.ecartees, ajd: lu.ajd }).flatMap((p) => p.dossiers);
   if (!dossiers.length || dossiers.reduce((s, d) => s + d.reservations.length, 0) !== siens.length) return refus("deja_note", { recu: avant, le: siens.map((r) => lu.netDe(r).commission_recue_le).filter(Boolean).sort().pop() || null });
   const reste = somme(dossiers, (d) => d.reste);
-  if (dossiers.length > 1 && (dossiers.some((d) => d.sansCommission) || (c.montant !== null && arrondi(c.montant) !== reste))) return refus("montant_groupe", { total: reste });
+  if (dossiers.length > 1 && (dossiers.some((d) => d.sansCommission) || (c.montant !== null && arrondi(c.montant) !== reste) || c.action === "corriger")) return refus("montant_groupe", { total: reste });
   const errDate = dateValide(c.date, lu.ajd);
   if (errDate) return refus(errDate);
-  const montant = c.montant === null ? reste : arrondi(c.montant);
+  // Corriger sans montant (la date, le moyen) : le montant de la carte reste.
+  const montant = c.montant !== null ? arrondi(c.montant) : c.action === "corriger" ? arrondi(avant - recuDepart) : reste;
   if (!(montant > 0)) return refus("montant");
   const nature = dossiers.length === 1 ? natureMontant(dossiers[0], montant) : "egal";
   const suite = nature === "moins" ? c.suite || "plus_tard" : "solder";
@@ -124,8 +153,9 @@ function planCommission(c, brut) {
     ecritures.push(...(e.erreur ? [] : e.ecritures));
   }
   const manque = ecart && !c.motif;
-  const lignes = siens.map((r) => ({ r, n: lu.netDe(r), valeurs: { ...(c.action === "corriger" ? { ...ANNULER, ...choisir((c.base || {})[r.id] || {}, Object.keys((c.base || {})[r.id] || {})) } : {}), ...((ecritures.find((e) => e.reservation_id === r.id) || {}).valeurs || {}) } }));
-  const recuDepart = somme(siens, (r) => depart(r).commission_recue);
+  const lignes = siens.map((r) => ({ r, n: lu.netDe(r), valeurs: { ...(c.action === "corriger" ? base(r) : {}), ...((ecritures.find((e) => e.reservation_id === r.id) || {}).valeurs || {}) } }));
+  const pareil = (a, b) => String(a ?? "") === String(b ?? "") || (nombre(a) !== null && nombre(a) === nombre(b));
+  if (c.action === "corriger" && !manque && lignes.every((l) => Object.entries(l.valeurs).every(([k, v]) => pareil(v, l.n[k])))) return refus("inchange");
   const recuApres = arrondi(recuDepart + montant);
   const libre = nature === "libre";
   const prevuApres = libre ? recuApres : prevu;
@@ -180,12 +210,13 @@ function planNet(c, lu) {
       defaire: { nets_annuler: lignes.map((l) => ({ reservation_id: l.reservation.id, vu: arrondi(l.paye + part(l)), lots: ["@carte"] })) },
     };
   }
-  // Corriger ou annuler : UN versement, désigné par son lot (le dernier par défaut), jamais « tout ce qui est payé ».
+  // Corriger ou annuler : UN versement, désigné par son lot, jamais « tout ce qui est payé ». Sans carte et avec plusieurs, l'écran les montre.
   if (lignes.some((l) => !(l.paye > 0))) return refus("rien_de_note");
   const cibles = lignes.map((l) => {
     const v = l.versements.length ? l.versements : [{ montant: l.paye, date: l.paye_le, moyen: l.moyen, note: l.note, lot: l.lot || null, rapprochement: l.rapproche > 0 }];
-    return { l, v: c.versement !== undefined && c.versement !== null ? v.find((x) => x.lot === c.versement) : v[v.length - 1] };
+    return { l, plusieurs: !c.versement && v.length > 1, v: c.versement ? v.find((x) => x.lot === c.versement) : v[0] };
   });
+  if (cibles.some((x) => x.plusieurs)) return refus("plusieurs_versements");
   if (cibles.some((x) => !x.v)) return refus("rien_de_note");
   if (cibles.some((x) => x.v.rapprochement)) return refus("prouve_en_banque");
   const verse = somme(cibles, (x) => x.v.montant);
@@ -246,7 +277,7 @@ function planPaiement(c, lu) {
   // Un remboursement ou un écart soldé a ses propres règles d'écran.
   if (!(Number(p.montant) > 0) || p.type === "ecart") return refus("a_la_main");
   const sans = arrondi(vu.recu - Number(p.montant));
-  if (c.action === "annuler") return { montant: arrondi(p.montant), date: p.date, moyen: p.moyen || "", avant, apres: apresDe(sans), geste: { paiement: { action: "retirer", id: p.id, dossier_id: d.id, vu: vuPaiement(p) } }, defaire: p.note ? null : { paiement: { action: "noter", id: p.id, dossier_id: d.id, vu: { recu: sans, nombre: vu.nombre - 1, total: vu.total }, valeurs: choisir(p, COLONNES_PAIEMENT), accepte: null } } };
+  if (c.action === "annuler") return { montant: arrondi(p.montant), date: p.date, moyen: p.moyen || "", avant, apres: apresDe(sans), geste: { paiement: { action: "retirer", id: p.id, dossier_id: d.id, vu: vuPaiement(p), ...(c.accepte ? { accepte: c.accepte } : {}) } }, defaire: p.note ? null : { paiement: { action: "noter", id: p.id, dossier_id: d.id, vu: { recu: sans, nombre: vu.nombre - 1, total: vu.total }, valeurs: choisir(p, COLONNES_PAIEMENT), accepte: c.accepte || null } } };
   const errDate = dateValide(c.date, lu.ajd);
   if (errDate) return refus(errDate);
   const montant = c.montant === null ? arrondi(p.montant) : arrondi(c.montant);
@@ -275,7 +306,7 @@ export function ecritureActuelle(choix, lu) {
   const r = lu.reservations.find((x) => choix.reservations.includes(x.id));
   const n = r && lu.netDe(r);
   if (!n) return null;
-  if (choix.sorte === "commission") return { montant: Number(n.commission_recue) || 0, date: n.commission_recue_le || n.commission_partielle_le || "", moyen: n.commission_recue_moyen || "" };
+  if (choix.sorte === "commission") return { ...(n.commission_recue_le && n.commission_ecart_motif ? { suite: "solder", motif: n.commission_ecart_motif } : {}), montant: Number(n.commission_recue) || 0, date: n.commission_recue_le || n.commission_partielle_le || "", moyen: n.commission_recue_moyen || "" };
   const l = ligneAPayer(r, n);
   const v = l.versements.find((x) => choix.versement && x.lot === choix.versement) || l.versements[l.versements.length - 1];
   return v ? { montant: arrondi(v.montant), date: v.date || "", moyen: v.moyen || "" } : { montant: l.paye, date: l.paye_le || "", moyen: l.moyen || "" };
@@ -319,3 +350,10 @@ export function candidatsNet(reservations, lu, { action, jour = "" }) {
     .filter((l) => (action === "noter" ? l.reste > 0 || l.aNoter > 0 || l.question : l.paye > 0))
     .map((l) => ({ reservations: [l.reservation], dossier_id: l.reservation.dossier_id, partenaire_id: l.partenaire_id, montant: action === "noter" ? l.reste : l.paye, date: l.reservation.date_service || "", aVenir: !l.reservation.date_service || l.reservation.date_service > lu.ajd, le: l.paye_le }));
 }
+// Les services dont le net prévu n'est pas saisi : rien ne peut s'y noter, et le dire vaut mieux que « introuvable ».
+export const servicesSansNet = (reservations, lu, { jour = "" }) =>
+  reservations
+    .filter((r) => r.partenaire_id && compteDansDu(r, lu.ecartees) && (!jour || r.date_service === jour))
+    .map((r) => ligneAPayer(r, lu.netDe(r)))
+    .filter((l) => l.prevu === null && !(l.paye > 0))
+    .map((l) => ({ reservations: [l.reservation], dossier_id: l.reservation.dossier_id, partenaire_id: l.partenaire_id, montant: 0, date: l.reservation.date_service || "" }));

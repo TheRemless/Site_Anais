@@ -856,6 +856,10 @@
   "G1b": {
    "src/gestion/js/defauts-organisation.mjs": {
     "+66": 1
+   },
+   "src/gestion/js/agent-argent-calc.mjs": {
+    "CHF": 1,
+    "THB": 1
    }
   },
   "G2": {
