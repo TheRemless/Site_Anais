@@ -160,7 +160,8 @@
   255,
   256,
   261,
-  262
+  262,
+  263
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -420,6 +421,8 @@
   "migration-248-effacer-personne.sql": "9d45d1648e2a9a360fa024510d495e69aabd5d2b2afba8bf93c9772e03b937b5",
   "migration-249-conservation-depart.sql": "12ec0179edf33199822d8b830be22707cb43790d63efade8baff1cd5abfe4da3",
   "retour-248-effacer-personne.sql": "9e6b8f403a7458dcfeb776b1e00fc08d22e228f8f611648c9529308fb93550c9",
-  "retour-249-conservation-depart.sql": "5ec5c719b7819b6d660c65b67d630ad5c553a7816292f8e0f2d11b4efa9184cf"
+  "retour-249-conservation-depart.sql": "5ec5c719b7819b6d660c65b67d630ad5c553a7816292f8e0f2d11b4efa9184cf",
+  "migration-263-cartes-argent.sql": "1e8c9771419ffe586a75229b62e08ed34d0687543e757e2c0dc48741cf2c09ee",
+  "retour-263-cartes-argent.sql": "3582c160b6928ea1f93f2c73d64f7963fc78267914b533326d5377f6b928d02b"
  }
 }
