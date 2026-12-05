@@ -504,6 +504,24 @@ const enBanque = (m) => ({ mouvement_id: m, date: plus(-2) });
   await essaie(lea, "update agent_cartes set resultat = '{\"defaire\": {}}' where id = $1", [v.id]);
   ok(JSON.stringify((await un("select resultat from agent_cartes where id = $1", [v.id])).resultat) === JSON.stringify(v.resultat), "ce qui sert à annuler ne se réécrit pas depuis l'écran");
   ok(!(await jouer(lea, await carte(lea, cb), { geste: { autre: 1 }, defaire: null })).ok, "un geste inconnu est refusé");
+  // Une annulation envoyée par l'écran qui viserait une autre fiche que la carte : refusée dès l'écriture, rien n'est écrit.
+  {
+    const [cible, autre] = [await service(PREVUE), await service({ ...PREVUE, commission_recue: 600, commission_recue_le: plus(-2) })];
+    const cc = { ...c, reservations: [cible] };
+    const pc = planArgent(cc, await lu(cc));
+    const ide = await carte(lea, cc);
+    const cleAutre = `commission:${(await net(autre)).id}`;
+    const pieges = [
+      { compta: { mouvements: [], reponses: [], fiches: [{ cle: cleAutre, vu: {}, valeurs: { commission_recue: null } }] } },
+      { nets_annuler: [{ reservation_id: autre, vu: 0, lots: [null] }] },
+      { redemander: [{ entite_id: SECRET, cle: cleAutre, reponse: "normal", empreinte: "e", jusqua: null }] },
+      { paiement: { action: "retirer", id: randomUUID(), dossier_id: randomUUID(), vu: {} } },
+    ];
+    let refuses = 0;
+    for (const p of pieges) { const r = await essaie(lea, "select agent_argent($1, $2, $3) r", [ide, JSON.stringify(pc.geste), JSON.stringify(p)]); if (!r.ok && /Réponse invalide/.test(r.err)) refuses++; }
+    ok(refuses === pieges.length && (await statut(ide)) === "proposee" && !(await net(cible)).commission_recue && (await net(autre)).commission_recue === 600, `une annulation qui vise une autre fiche est refusée à l'écriture (${refuses}/${pieges.length})`);
+    ok(fait(await jouer(lea, ide, pc)), "la même carte, avec sa vraie annulation, s'écrit");
+  }
   const textes = (await tous("select resultat::text t from agent_cartes where resultat is not null")).map((x) => x.t).join(" ");
   ok(!/Client Essai|Grottes/.test(textes), "aucun nom dans ce qui est gardé pour annuler");
 }

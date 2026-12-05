@@ -3698,6 +3698,7 @@ async function enBanque(ctx, o, { sens, devise: devise2, montant, date, noms }) 
 }
 var cartesDe = (cartes, sorte) => (cartes || []).filter((x) => x.donnees && x.donnees.choix && x.donnees.choix.sorte === sorte);
 var ciblesDe = (c) => c.donnees.choix.sorte === "paiement" ? [c.donnees.choix.dossier_id] : c.donnees.choix.reservations || [];
+var depuisEcran = (action, avant) => action !== "noter" && (!avant || !!avant.donnees.choix.depuis_ecran);
 var enBanqueParCarte = (c) => ((c.resultat || {}).parts || []).length > 0;
 function carteVive(cartes, cible) {
   const reprises = /* @__PURE__ */ new Set();
@@ -3825,7 +3826,7 @@ async function noterService({ entree, ctx, o, candidats, avant, refs, mots: mots
   if (autreDevise(entree, ctx, montant, x.d.devise)) return refuser("devise", { devise_de_la_fiche: x.d.devise });
   if (sorte === "commission" && action === "corriger" && !avant && x.a.taxi) return refuser("a_la_main", { lien: lien2 });
   if (sorte === "commission" && action === "corriger" && !avant && !x.c.reservations.some((r) => (x.lu.netDe(r) || {}).commission_partielle_le)) base = Object.fromEntries(x.c.reservations.map((r) => [r.id, {}]));
-  const choix = { sorte, action, reservations: choisis.flatMap((y) => y.c.reservations.map((r) => r.id)), montant, date: "", moyen: "", suite: entree.suite || "", motif: entree.motif || "", ...entree.sortie ? { sortie: entree.sortie } : {}, ...avant ? { suite_de: avant.id, ...sorte === "net" ? { versement: avant.id } : {} } : {}, ...base ? { base } : {} };
+  const choix = { sorte, action, reservations: choisis.flatMap((y) => y.c.reservations.map((r) => r.id)), montant, date: "", moyen: "", suite: entree.suite || "", motif: entree.motif || "", ...entree.sortie ? { sortie: entree.sortie } : {}, ...avant ? { suite_de: avant.id, ...sorte === "net" ? { versement: avant.id } : {} } : {}, ...base ? { base } : {}, ...depuisEcran(action, avant) ? { depuis_ecran: true } : {} };
   const moyens = ((x.e.reglages || {}).listes || {}).moyens || [];
   const actuelle = action === "noter" ? null : ecritureActuelle(choix, x.lu);
   choix.date = jour(entree.date) ? entree.date : actuelle && actuelle.date || ctx.aujourdhui;
@@ -3875,6 +3876,7 @@ async function noterPaiement({ entree, ctx, o, candidats, avant, leJour }) {
       const accepte = avant.donnees.choix.accepte || (((avant.resultat || {}).defaire || {}).paiement || {}).accepte;
       Object.assign(choix, { suite_de: avant.id }, accepte ? { accepte } : {});
     }
+    if (depuisEcran(action, choix.suite_de ? avant : null)) choix.depuis_ecran = true;
   }
   const origineDite = String(entree.devise_origine || "").toUpperCase();
   const montant = action === "annuler" ? null : montantPermis(entree.montant, ctx.dits);
@@ -3953,6 +3955,7 @@ function carte({ x, choix, plan, lien: lien2, alertes, partenaire, client, dossi
       ...choix.banque ? { rattachee_au_mouvement: { date: choix.banque.date, qui: choix.banque.qui } } : {},
       ...alertes.length ? { deja_en_banque_peut_etre: alertes, dis_le: "Préviens qu'un mouvement du même montant attend déjà dans la Banque, avec son lien." } : {},
       ...plan.double ? { deja_note_un_paiement_identique: plan.double } : {},
+      ...choix.depuis_ecran && choix.action === "annuler" ? { annule_l_ecriture_entiere: choix.suite_de ? "Notée dans l'écran puis corrigée ici : la carte annule toute l'écriture, pas seulement la correction. Dis-le." : "Notée dans l'écran : la carte annule toute l'écriture. Dis-le." } : {},
       ...plan.manque ? { a_choisir_sur_la_carte: plan.manque } : {}
     }
   };

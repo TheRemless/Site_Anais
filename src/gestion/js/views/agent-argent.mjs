@@ -154,6 +154,7 @@ function carteEcriture(c, { cx, valider, changer }) {
     d.choix.banque ? banque(c, { attend, choix, id: id("banque"), poser: poser("detacher"), argent }) : null,
     plan.double ? h("p", { class: "argent-alerte", role: "note" }, tr("Un paiement de {montant} du {date} est déjà noté sur ce dossier.", { montant: argent(plan.double.montant), date: formatDate(plan.double.date) })) : null,
     plan.apres.trop > 0 ? h("p", { class: "argent-alerte", role: "note" }, tr("{montant} de plus que le total du dossier.", { montant: argent(plan.apres.trop) })) : null,
+    attend && action === "annuler" && d.choix.depuis_ecran ? h("p", { class: "argent-alerte", role: "note" }, d.choix.suite_de ? tr("Cette écriture a été notée dans l'écran puis corrigée ici : la carte l'annule en entier, pas seulement la correction.") : tr("Cette écriture a été notée dans l'écran : la carte l'annule en entier.")) : null,
     attend && sorte === "commission" && action === "annuler" && !cx.modeTaxi() ? h("p", { class: "argent-alerte", role: "note" }, FIDUCIAIRE()) : null,
     ...(attend ? d.alertes || [] : []).map((a) => h("p", { class: "argent-alerte", role: "note" }, tr("Un mouvement du même montant attend déjà en banque : {date}, {qui}.", { date: formatDate(a.date), qui: a.qui || a.compte }), " ", lienEcran(a.lien) ? h("a", { href: lienEcran(a.lien) }, tr("Voir le mouvement")) : null)),
   ].filter(Boolean);
@@ -216,7 +217,7 @@ const perime = (c) => (perimees.add(c.id), { ok: false, motif: c.donnees.questio
 export async function defaireArgent(c) {
   if (performance.now() - (faites.get(c.id) ?? -DOUBLE_APPUI) < DOUBLE_APPUI) return null;
   const choix = c.donnees.choix;
-  const facturee = choix && choix.sorte === "commission" && choix.action === "noter" && !contexteEntreprise(c.donnees.entite_id).modeTaxi();
+  const facturee = choix && choix.sorte === "commission" && ["noter", "corriger"].includes(choix.action) && !contexteEntreprise(c.donnees.entite_id).modeTaxi();
   if (!(await confirmer([tr("Annuler ce que cette carte a enregistré ? La fiche redevient comme avant."), facturee ? FIDUCIAIRE() : ""].filter(Boolean).join(" "), tr("Annuler l'écriture"), true, tr("Garder")))) return null;
   const r = await appeler(() => etat.store.agentArgent(c.id));
   if (r.ok) await rafraichir(c, r);

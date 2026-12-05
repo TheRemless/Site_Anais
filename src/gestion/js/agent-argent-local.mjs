@@ -7,6 +7,16 @@ const TABLES = ["agent_cartes", "banque_mouvements", "banque_rapprochements", "b
 const change = () => new Error("compta_change");
 const egal = (a, b) => String(a ?? "") === String(b ?? "") || (a !== null && b !== null && a !== "" && b !== "" && Number(a) === Number(b));
 
+function cibles(g) {
+  const r = (x) => `r:${x.reservation_id}`;
+  return new Set([
+    ...[...(g.nets_annuler || []), ...((g.nets_payer || {}).lignes || []), ...(g.nets_creer || []), ...((g.net_banque || {}).nets || []), ...(g.trancher ? [g.trancher] : [])].map(r),
+    ...(g.actifs || []).map((x) => `r:${x}`), ...(g.rouvrir || []).map((x) => `m:${x}`), ...((g.compta || {}).mouvements || []).map((x) => `m:${x.id}`),
+    ...(g.net_banque ? [`m:${g.net_banque.mouvement.id}`] : []), ...((g.compta || {}).fiches || []).map((x) => `f:${x.cle}`),
+    ...[...((g.compta || {}).reponses || []), ...(g.redemander || [])].map((x) => `q:${x.entite_id}:${x.cle}`), ...(g.paiement ? [`p:${g.paiement.id}:${g.paiement.dossier_id}`] : []),
+  ]);
+}
+
 export async function agentArgentLocal(data, { carte: c, utilisateur, droit, ajd, sauve, store }, p_geste, p_defaire) {
   if (!c || c.genre !== "argent") return { ok: false, raison: "introuvable" };
   if (p_geste ? c.statut === "validee" && c.resultat : c.resultat && c.resultat.defait_le) return { ok: true, deja: true, resultat: structuredClone(c.resultat), nets: [], dossiers: [] };
@@ -14,6 +24,8 @@ export async function agentArgentLocal(data, { carte: c, utilisateur, droit, ajd
     if (c.statut !== "proposee") return { ok: false, raison: "decidee", statut: c.statut, par: c.decide_par || null };
     if (!c.prise_le || c.prise_par !== utilisateur.user_id) return { ok: false, raison: c.prise_le ? "reprise" : "libre", par: c.prise_par || null };
   } else if (c.statut !== "validee" || !c.resultat) return { ok: false, raison: "decidee", statut: c.statut, par: c.decide_par || null };
+  // Ce qui servira à annuler ne vise que ce que la carte écrit (agent_argent_cibles, migration 263).
+  if (p_geste && p_defaire && [...cibles(p_defaire)].some((x) => !cibles(p_geste).has(x))) throw new Error("Réponse invalide");
   const g = p_geste || c.resultat.defaire;
   if (!g) return { ok: false, raison: "ecran" };
   const avant = TABLES.map((t) => [t, structuredClone(data[t] || [])]);

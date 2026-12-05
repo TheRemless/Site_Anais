@@ -3,6 +3,7 @@
 begin;
 drop function if exists agent_argent(uuid, jsonb, jsonb);
 drop function if exists banque_rouvrir_parts(uuid, uuid[]);
+drop function if exists agent_argent_cibles(jsonb);
 delete from agent_cartes where genre = 'argent';
 drop trigger if exists figer_agent_resultat on agent_cartes;
 drop function if exists figer_agent_resultat();

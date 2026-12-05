@@ -1382,19 +1382,26 @@ export function totauxDeVente(montants = [], elements = []) {
 // lignes recopiées d'un échange (« [10:12] … », « > … ») ne comptent jamais.
 const COUT_DIT = /(?<![a-z])(?:nets?|nett|netto|costs?|couts?|coutant|commissions?|comm|marges?|margins?|b2b|wholesale|revendeurs?|achat|achete[a-z]*|agen(?:t|cy) (?:rates?|prices?)|price for agen(?:t|cy)|buying price|we pay|contract rates?|tarifs? agences?|prix agences?|we charge|charges? (?:us|you)|price for you|เน็ต)(?![a-z])/;
 const PRIX_CLIENT_DIT = /(?<![a-z])(?:prix (?:client|de vente)|(?:sale|selling|client) price)(?![a-z])/;
-// « J'ai payé Longtail 3000 », « versé 1500 d'avance » : de l'argent déjà passé, pas un prix de vente. « Le client a payé 3000 », « payé sur place » et
-// « à payer » restent des prix.
-const PAYE_DIT = /(?<![a-z])(?:payee?s?|versee?s?|viree?s?|reglee?s?|paid|sent)(?![a-z])(?!\s+(?:sur place|au chauffeur|au guide|on site|on the spot|on arrival))/;
-const CLIENT_PAIE = /(?<![a-z])(?:clients?|clientes?|customers?|guests?|il|elle|ils|elles|he|she|they)\s+(?:(?:m'|nous |l'|y )?(?:a|ont|has|have|avait|avaient|had)\s+)?(?:deja |tout |already )?(?:paye|paid|verse|vire|regle|sent)/;
-// Les montants d'une phrase qui disent un paiement : ceux du même morceau, sinon du morceau d'à côté (« j'ai payé à Longtail, 3000 »).
+// « J'ai payé Longtail 3000 », « on a viré 2000 », « versé 1500 d'avance » : de l'argent que l'agence a déjà sorti, pas un prix de vente. C'est le cas
+// quand l'agence parle à la première personne, ou quand le verbe ouvre le morceau avec la suite (« versé 1500 », « sent 900 to the captain »).
+// « Le client a payé 3500 », « Mme Durand a payé 3500 », « 3500 déjà payé par le client », « Phi Phi 4500, payé », « payé sur place » restent des prix.
+const PAYE = "(?:payee?s?|versee?s?|viree?s?|reglee?s?|paid|sent|transferred)";
+const NOUS_PAYONS = new RegExp(`(?<![a-z])(?:j'ai|j ai|on a|nous avons|je|on|nous|i|we|i've|we've|i have|we have)\\s+(?:deja\\s+|already\\s+|tout\\s+|aussi\\s+)?${PAYE}(?![a-z])`);
+const VERBE_EN_TETE = new RegExp(`^\\s*(?:deja\\s+|already\\s+)?${PAYE}\\s+(?!sur place|au chauffeur|au guide|on site|on the spot|on arrival|par |by )\\S`);
+// Un morceau qui parle de la vente : son montant n'est jamais pris pour celui d'un paiement voisin.
+const MOT_DE_VENTE = /(?<![a-z])(?:clients?|clientes?|customers?|guests?|prix|price|vente|vendu|sold|sell|tarif|rate|pax|personnes?|persons?|people|adultes?|adults?|enfants?|kids?|children|par personne|per person)(?![a-z])/;
+// Les montants d'une phrase qui disent un paiement de l'agence : ceux du même morceau, sinon du morceau suivant ou précédent s'il ne parle pas de vente
+// (« j'ai payé à Longtail, 3000 »). Une phrase se coupe aussi sur « et », « puis », « mais », « and », « then », « but ».
 function montantsPayes(texte) {
   const out = new Set();
   for (const phrase of String(texte || "").split(/\n|[;.!?]\s+/)) {
-    const bouts = phrase.split(/,\s+|\s+[-–]\s+/);
-    bouts.forEach((bout, i) => {
-      const b = sansAccents(bout).replace(/[’‘]/g, "'");
-      if (!PAYE_DIT.test(b) || CLIENT_PAIE.test(b)) return;
-      for (const n of [bout, bouts[i + 1], bouts[i - 1]].map((x) => montantsTapes([x || ""])).find((x) => x.size) || []) out.add(n);
+    const bouts = phrase.split(/,\s+|\s+[-–]\s+|\s+(?:et|puis|mais|and|then|but)\s+/i);
+    const plats = bouts.map((b) => sansAccents(b).replace(/[’‘]/g, "'"));
+    plats.forEach((b, i) => {
+      if (!NOUS_PAYONS.test(b) && !VERBE_EN_TETE.test(b)) return;
+      const ici = montantsTapes([bouts[i]]);
+      const voisin = [i + 1, i - 1].find((k) => bouts[k] !== undefined && !MOT_DE_VENTE.test(plats[k]) && montantsTapes([bouts[k]]).size);
+      for (const n of ici.size ? ici : voisin === undefined ? [] : montantsTapes([bouts[voisin]])) out.add(n);
     });
   }
   return out;

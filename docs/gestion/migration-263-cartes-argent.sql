@@ -77,7 +77,27 @@ $$;
 revoke all on function banque_rouvrir_parts(uuid, uuid[]) from public, anon;
 grant execute on function banque_rouvrir_parts(uuid, uuid[]) to authenticated;
 
--- ---- 4. Écrire, ou défaire ---------------------------------------------------------------------------------------------------------------------------
+-- ---- 4. Ce qu'un geste touche --------------------------------------------------------------------------------------------------------------------
+-- Les services, mouvements, fiches, paiements et réponses qu'un geste vise. Ce qui servira à annuler (p_defaire, venu de l'écran) ne vise jamais
+-- autre chose que ce que la carte écrit : sinon une annulation pourrait écrire sur une fiche que la carte n'a pas touchée.
+create or replace function agent_argent_cibles(g jsonb) returns text[] language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(array_agg(distinct x), '{}') from (
+    select 'r:' || (y ->> 'reservation_id') x from jsonb_array_elements(coalesce(g -> 'nets_annuler', '[]') || coalesce(g -> 'nets_payer' -> 'lignes', '[]')
+      || coalesce(g -> 'nets_creer', '[]') || coalesce(g -> 'net_banque' -> 'nets', '[]') || case when g ? 'trancher' then jsonb_build_array(g -> 'trancher') else '[]' end) y
+    union all select 'r:' || (y #>> '{}') from jsonb_array_elements(coalesce(g -> 'actifs', '[]')) y
+    union all select 'm:' || (y #>> '{}') from jsonb_array_elements(coalesce(g -> 'rouvrir', '[]')) y
+    union all select 'm:' || (y ->> 'id') from jsonb_array_elements(coalesce(g -> 'compta' -> 'mouvements', '[]')) y
+    union all select 'm:' || (g -> 'net_banque' -> 'mouvement' ->> 'id') where g ? 'net_banque'
+    union all select 'f:' || (y ->> 'cle') from jsonb_array_elements(coalesce(g -> 'compta' -> 'fiches', '[]')) y
+    union all select 'q:' || (y ->> 'entite_id') || ':' || (y ->> 'cle') from jsonb_array_elements(coalesce(g -> 'compta' -> 'reponses', '[]') || coalesce(g -> 'redemander', '[]')) y
+    union all select 'p:' || (g -> 'paiement' ->> 'id') || ':' || (g -> 'paiement' ->> 'dossier_id') where g ? 'paiement'
+  ) z where x is not null
+$$;
+-- Pure, sans lecture : agent_argent (security invoker) l'appelle avec les droits de la personne.
+revoke all on function agent_argent_cibles(jsonb) from public, anon;
+grant execute on function agent_argent_cibles(jsonb) to authenticated;
+
+-- ---- 5. Écrire, ou défaire ---------------------------------------------------------------------------------------------------------------------------
 -- p_geste (agent-argent-calc.mjs, planArgent), chaque clé facultative, jouées dans cet ordre :
 --   actifs       : [réservation]                                           des services encore payés sur place, ni annulés ni d'un dossier annulé ;
 --   nets_creer   : [{ id, reservation_id }]                                la ligne de nets d'un service qui n'en a pas, vide ;
@@ -124,6 +144,9 @@ begin
       return jsonb_build_object('ok', false, 'raison', case when c.prise_le is null then 'libre' else 'reprise' end, 'par', c.prise_par);
     end if;
     g := p_geste;
+    if p_defaire is not null and (jsonb_typeof(p_defaire) <> 'object' or exists (select unnest(agent_argent_cibles(p_defaire)) except select unnest(agent_argent_cibles(p_geste)))) then
+      raise exception 'Réponse invalide' using errcode = '22023';
+    end if;
   end if;
   if jsonb_typeof(g) is distinct from 'object' or g = '{}'::jsonb or octet_length(g::text) > 60000 then raise exception 'Réponse invalide' using errcode = '22023'; end if;
   for k in select jsonb_object_keys(g) loop

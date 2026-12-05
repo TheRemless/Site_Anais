@@ -14,14 +14,14 @@ import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCart
 // Le même découpage que la recherche de WhatsApp : chaque mot qui commence par un mot cherché est marqué (AS-06).
 import { morceauxSurlignes } from "../whatsapp-relie-calc.mjs";
 import { texteDuree } from "../agent-planifier.mjs";
-import { clePaire, detailMorceaux } from "../agent-temps.mjs";
+// detailMorceaux d'agent-temps.mjs, recopié : ce fichier (jumeau de la fonction) ne se charge qu'à l'ajout d'une durée (ajouterTemps).
+const detailMorceaux = (morceaux = []) => morceaux.map((m) => (m.genre === "ferry" ? `ferry : ${texteDuree(m.duree_min)}` : `${m.de} → ${m.vers} : ${texteDuree(m.duree_min)}`)).join(", ");
 import { lireMessage } from "../demande-calc.mjs";
 import { numeroAffiche } from "../demandes-site-calc.mjs";
 import { libelleUnite } from "../partenaires-calc.mjs";
 import { lireConfirmation, ressembleAConfirmation } from "../confirmation-calc.mjs";
 import { demandeDeTaxi, entrepriseTaxi } from "../taxi-calc.mjs";
 import { aujourdhui, formatMontant } from "../calc.mjs";
-import { correctionsDepuisCarte, dossierDeLaCarte } from "../agent-apprendre.mjs";
 import { phraseInterne } from "../agent-apprendre-texte.mjs";
 import { rafraichirBandeauCredit } from "./bandeau-credit.mjs";
 import { messageQuotaAtteint } from "../quota-ia-calc.mjs";
@@ -1650,7 +1650,7 @@ export async function vueAgent(idOuvert = "") {
               i === 0 ? h("span", null, tr("Pickup")) : null,
               p.rendezVous ? h("span", null, p.fourchette ? tr("Rendez-vous, arrivée prévue vers {h}", { h: p.fourchette[0] }) : tr("Rendez-vous")) : p.fourchette ? h("span", null, tr("Arrivée entre {a} et {b}", { a: p.fourchette[0], b: p.fourchette[1] })) : null,
               p.attente ? h("span", null, tr("{m} min sur place, départ à {h}", { m: p.attente, h: p.depart })) : null,
-              p.trajet ? h("span", { class: "agent-trajet" }, p.trajet.morceaux ? detailMorceaux(p.trajet.morceaux, texteDuree) : sousTrajet(p.trajet)) : null,
+              p.trajet ? h("span", { class: "agent-trajet" }, p.trajet.morceaux ? detailMorceaux(p.trajet.morceaux) : sousTrajet(p.trajet)) : null,
               p.trajet && p.trajet.morceaux ? h("span", { class: "agent-trajet" }, tr("{m} min de marge", { m: p.trajet.marge_min })) : null,
               p.trajet && p.trajet.source_url ? h("a", { class: "agent-trajet", href: p.trajet.source_url, target: "_blank", rel: "noopener noreferrer" }, tr("Source de l'estimation")) : null
             )
@@ -2287,6 +2287,8 @@ const remarquesCarte = (s) => {
   }
   async function apresValidation(c, { dossierId = null, enregistre = null, entiteId = etat.entiteId, typeLie = null, ecran = null } = {}) {
     try {
+      // Chargé après la validation seulement : ce code n'a rien à faire dans le premier affichage de l'écran.
+      const { correctionsDepuisCarte, dossierDeLaCarte } = await import("../agent-apprendre.mjs");
       const id = dossierDeLaCarte(c, { dossierId });
       if (id && conv && !conv.dossier_id && lierDossierConversation(c, typeLie)) {
         const maj = await etat.store.agentMajConversation(conv.id, { dossier_id: id });
@@ -2658,6 +2660,8 @@ const remarquesCarte = (s) => {
       // Migration 133 : la carte revérifiée juste avant d'écrire.
       const arret = avantCreer ? await avantCreer() : null;
       if (arret) return { ok: false, motif: arret };
+      // La table des temps (agent-temps.mjs) ne se charge qu'à cet ajout : elle n'a rien à faire dans le premier affichage de l'écran.
+      const { clePaire } = await import("../agent-temps.mjs");
       await etat.store.enregistrerTempsTrajets(etat.entiteId, [{ de: d.de, vers: d.vers, cle: clePaire(d.de, d.vers), mode: "route", duree_min: d.duree_min, ferry: !!d.ferry, marge_min: d.marge_min || 0, source: d.source || "", source_date: new Date().toISOString().slice(0, 10), a_verifier: false, origine: "agent" }]);
       toast(tr("Durée ajoutée à la table des temps de trajet."));
       return { ok: true };

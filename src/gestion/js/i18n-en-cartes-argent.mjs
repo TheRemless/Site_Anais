@@ -43,6 +43,8 @@ export const EN_CARTES_ARGENT = {
   "Écriture annulée.": "Entry cancelled.",
   "Remplacée par une carte plus récente.": "Replaced by a more recent card.",
   "Argent": "Money",
+  "Cette écriture a été notée dans l'écran puis corrigée ici : la carte l'annule en entier, pas seulement la correction.": "This entry was recorded in the screen, then corrected here: the card cancels all of it, not just the correction.",
+  "Cette écriture a été notée dans l'écran : la carte l'annule en entier.": "This entry was recorded in the screen: the card cancels all of it.",
   "Enregistrée": "Saved",
   "Cette carte se valide une par une, sur elle-même.": "This card is confirmed on its own.",
 };

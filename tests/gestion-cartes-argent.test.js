@@ -382,6 +382,36 @@ test("la fiche a bougé depuis la carte : « non, 80 » renvoie à l'écran, jam
   assert.equal((await noter({ action: "corriger", dossier: a.dossier.ref, montant: "80" }, { textes: ["80"], cartes: cartesDuFil() })).resultat.etat, "carte_affichee");
 });
 
+test("soldée à l'écran, corrigée par une carte, puis « annule » : toute l'écriture part, et la carte le dit", async () => {
+  let x;
+  await monde({ data: (d) => { x = service(d, DUE); Object.assign(x.n, { commission_prevue: 600, commission_recue: 600, commission_recue_le: "2026-01-05", commission_partielle_le: null }); } });
+  const ref = { dossier: x.dossier.ref, qui: x.partenaire.nom, service_du: x.r.date_service };
+  const c1 = await noter({ ...ref, action: "corriger", montant: "500", suite: "solder", motif: "rabais" }, { textes: ["non, c'était 500"] });
+  assert.equal(c1.carte.donnees.choix.depuis_ecran, true);
+  assert.equal((await valider(c1.carte)).ok, true);
+  assert.equal(netDe(x.r).commission_recue, 500);
+  const c2 = await noter({ action: "annuler" }, { cartes: cartesDuFil() });
+  assert.deepEqual([c2.carte.donnees.choix.depuis_ecran, c2.carte.donnees.plan.montant, typeof c2.resultat.annule_l_ecriture_entiere], [true, 500, "string"]);
+  const texte = (c) => V.carteArgent({ id: "x", genre: "argent", statut: "proposee", ...c }, { valider() {}, changer() {} }).corps.map((y) => y.textContent).join(" ");
+  assert.match(texte(c2.carte), /notée dans l'écran puis corrigée ici : la carte l'annule en entier, pas seulement la correction/);
+  assert.equal((await valider(c2.carte)).ok, true);
+  assert.equal(netDe(x.r).commission_recue ?? null, null);
+  // Une carte qui annule ce qu'une carte a noté ne dit rien de tel.
+  const c3 = await noter({ ...ref, montant: "300", suite: "plus_tard" }, { textes: ["300"] });
+  assert.equal((await valider(c3.carte)).ok, true);
+  const c4 = await noter({ action: "annuler" }, { cartes: cartesDuFil() });
+  assert.equal(c4.carte.donnees.choix.depuis_ecran, undefined);
+  assert.doesNotMatch(texte(c4.carte), /notée dans l'écran/);
+});
+
+test("la copie de detailMorceaux dans l'écran de l'Assistant rend ce qu'agent-temps rend", async () => {
+  const { detailMorceaux } = await import("../src/gestion/js/agent-temps.mjs");
+  const { texteDuree } = await import("../src/gestion/js/agent-planifier.mjs");
+  const copie = /const detailMorceaux = (.+);\n/.exec(source("src/gestion/js/views/agent.mjs"))[1];
+  const morceaux = [{ de: "Hôtel A", vers: "Port B", duree_min: 45 }, { genre: "ferry", duree_min: 90 }, { de: "Port C", vers: "Aéroport D", duree_min: 130 }];
+  assert.equal(new Function("texteDuree", `return ${copie}`)(texteDuree)(morceaux), detailMorceaux(morceaux, texteDuree));
+});
+
 // ---- Ce que la relecture du 05.12.2026 a trouvé --------------------------------------------------------------------------------------------------------
 test("montants : la devise collée, une année, un montant qui ressemble à une année", () => {
   const lus = (t) => A.montantsLus(t).map((x) => [x.montant, x.devise]);
@@ -475,12 +505,34 @@ test("annuler une réponse ou un rattachement ne défait jamais le travail d'une
 });
 
 test("de l'argent déjà passé n'est pas un prix de vente ; un vrai prix annoncé le reste", () => {
-  const annonces = (t) => [...O.montantsAnnonces(t).annonces];
-  for (const t of ["J'ai payé Longtail 3000", "versé 1500 d'avance", "viré 2000 hier", "on a réglé 1200 au bateau", "I paid the boat 1800", "sent 900 to the captain", "J'ai payé à Longtail, 3000"]) assert.deepEqual(annonces(t), [], t);
-  for (const [t, n] of [["Excursion 4 personnes, prix 4500", 4500], ["4500, j'ai payé Longtail 3000", 4500], ["le client a payé 3500", 3500], ["3500 payé sur place", 3500], ["3500 à payer sur place", 3500], ["the client already paid 2800", 2800], ["prix de vente 4000", 4000]]) assert.deepEqual(annonces(t), [n], t);
-  assert.ok(O.montantsAnnonces("J'ai payé Longtail 3000").couts.has(3000));
+  const lu = (t) => { const x = O.montantsAnnonces(t); return [[...x.annonces].sort((a, b) => a - b), [...x.couts].sort((a, b) => a - b)]; };
+  // [phrase, prix annoncés, coûts]
+  for (const [t, prix, couts] of [
+    ["J'ai payé Longtail 3000", [], [3000]],
+    ["versé 1500 d'avance", [], [1500]],
+    ["viré 2000 hier", [], [2000]],
+    ["on a réglé 1200 au bateau", [], [1200]],
+    ["I paid the boat 1800", [], [1800]],
+    ["sent 900 to the captain", [], [900]],
+    ["J'ai payé à Longtail, 3000", [], [3000]],
+    ["Le client a payé 3500 et j'ai payé le bateau 2000", [3500], [2000]],
+    ["J'ai payé le bateau 2000 et le client a payé 3500", [3500], [2000]],
+    ["The client paid 3500 and we paid the boat 2000", [3500], [2000]],
+    ["Mme Durand a payé 3500", [3500], []],
+    ["3500 déjà payé par le client", [3500], []],
+    ["Phi Phi 4500, payé", [4500], []],
+    ["4500 pour le client, j'ai payé Longtail", [4500], []],
+    ["4500, j'ai payé Longtail 3000", [4500], [3000]],
+    ["Excursion 4 personnes, prix 4500", [4500], []],
+    ["le client a payé 3500", [3500], []],
+    ["3500 payé sur place", [3500], []],
+    ["3500 à payer sur place", [3500], []],
+    ["the client already paid 2800", [2800], []],
+    ["prix de vente 4000", [4000], []],
+    ["2 adultes 4500, j'ai déjà payé le bateau", [4500], []],
+  ]) assert.deepEqual(lu(t), [prix, couts], t);
   // Côté carte d'argent, ces phrases donnent toujours leur montant.
-  for (const [t, n] of [["le client a payé 3500", 3500], ["J'ai payé Longtail 3000", 3000]]) assert.deepEqual([...A.montantsDits([t])], [n]);
+  for (const [t, n] of [["le client a payé 3500", 3500], ["J'ai payé Longtail 3000", 3000], ["Mme Durand a payé 3500", 3500]]) assert.deepEqual([...A.montantsDits([t])], [n], t);
 });
 
 test("consignes : l'exception de la Banque et le montant à réécrire, seulement avec les cartes d'argent", () => {
