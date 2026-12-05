@@ -650,10 +650,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     // entite_id : l'entreprise de chaque ligne, pour l'espace unifié (outils.js : entreprise du service, droits de la ligne). Les outils
     // ne le renvoient jamais tel quel.
     // option_de (migration 130) : les services qu'une option complète. Sans la migration, repli sur les colonnes d'avant (PRESTATIONS_AVANT_130).
-    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de",
+    // capacite, formule, parc : trois clés de details seulement (le reste, long, ne part pas) ; elles distinguent deux lignes de même libellé.
+    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de, capacite:details->>capacite, formule:details->>formule, parc:details->>parc",
     trajets: "id, de, vers, mode, depart, arrivee, duree, prix_adulte, prix_enfant, bebe, periode, fenetres, actif, partenaire_id, entite_id",
     // regles : le mode de règlement du partenaire (« sur place » ou chez nous), lu par les outils, jamais renvoyé tel quel.
-    partenaires: "id, nom, actif, regles, entite_id",
+    partenaires: "id, nom, actif, regles, entite_id, categorie",
     // Les nets et la règle de commission : vides pour qui n'a pas le droit « partenaires.nets » (RLS), et les outils ne les lisent qu'avec ce
     // droit (outils.js, voitNets). Avec lui, ils partent chez Claude (décision de Jérémy du 20.11.2026), jamais vers un client.
     prestations_nets: "prestation_id, net, net_enfant",

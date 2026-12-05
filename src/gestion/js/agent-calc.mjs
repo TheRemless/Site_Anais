@@ -149,8 +149,10 @@ export function lieuxExiges(s = {}, { prestations = [], taxi = false } = {}) {
   const p = o && o.genre === "prestation" ? prestations.find((x) => x.id === o.id) || null : null;
   // Espace unifié : l'entreprise du service décide (un tour de Secret dans une carte mixte n'est pas une course).
   const course = s && s.entreprise ? s.entreprise === "taxi" : taxi;
-  const transfert = !o || o.genre === "trajet" || !!(p && p.famille === "transfert");
-  if (transfert || (course && !(p && p.famille === "excursion"))) return { pickup: true, dropoff: true };
+  // Une activité (excursion, bateau, tour) : la dépose est le pickup, jamais à remplir (Jérémy, 04.12.2026). La fonction pose `activite`.
+  const activite = !!(s && s.activite === true) || !!(p && p.famille === "excursion");
+  const transfert = !activite && (!o || o.genre === "trajet" || !!(p && p.famille === "transfert"));
+  if (transfert || (course && !activite)) return { pickup: true, dropoff: true };
   return course ? { pickup: true, dropoff: false } : { pickup: false, dropoff: false };
 }
 // Les lieux qui manquent, service par service : [{ index, pickup, dropoff }] (vrai : à remplir). Une carte décidée ou une course : rien.
@@ -664,13 +666,17 @@ export function dossiersDeLaCarte(carte, { conv = null, dossiers = [], cartes = 
 // Ce qui manque à une carte « dossier » pour se créer d'un geste (audit produit AS-08, 29.11.2026) : la fiche refuse un nouveau client sans
 // nom et un service hors catalogue sans prix (demande.mjs, « Indiquez le nom du client », « Indiquez le prix du transfert privé »). La carte
 // le dit avant le clic, ouvre la fiche sur le champ et ne compte pas dans « Tout valider ». Rend [{ champ: "nom" } | { champ: "prix", i }].
+// Un prix refusé par la fonction sur un service du catalogue : à la validation, le dossier prenait le prix du catalogue sans le dire
+// (04.12.2026). La carte est « à compléter » : la fiche montre le prix avant de créer.
+const PRIX_REFUSES = ["prix_non_tape", "prix_egal_net", "prix_sous_net", "prix_client_sans_net"];
+export const prixRefuse = (s) => !!s && !!s.offre && s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "") && (s.avertissements || []).some((a) => PRIX_REFUSES.includes(a));
 export function manquesDossier(donnees) {
   const d = donnees || {};
   const manques = [];
   const client = d.client || {};
   if (!d.client_id && !client.id && !String(client.nom || "").trim()) manques.push({ champ: "nom" });
   (d.services || []).forEach((s, i) => {
-    if (s && !s.offre && s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "")) manques.push({ champ: "prix", i });
+    if (prixRefuse(s) || (s && !s.offre && s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === ""))) manques.push({ champ: "prix", i });
   });
   return manques;
 }

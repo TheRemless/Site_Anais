@@ -9,7 +9,7 @@ import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "..
 import { tr, N_, pluriel, langueActive, moisLong } from "../i18n.mjs";
 import { morceauxLiens, adresseEcran } from "../agent-liens.mjs";
 import { estOutilArgent, suggestionsArgent } from "../agent-argent-ecran.mjs";
-import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier } from "../agent-calc.mjs";
+import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier, prixRefuse } from "../agent-calc.mjs";
 import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
 // Le même découpage que la recherche de WhatsApp : chaque mot qui commence par un mot cherché est marqué (AS-06).
 import { morceauxSurlignes } from "../whatsapp-relie-calc.mjs";
@@ -148,6 +148,11 @@ const AVERTISSEMENTS = {
   // 22.11.2026 : le prix écrit par Nani à un nouveau client, sans fiche encore (clientProbable). Repère seulement, rien n'est bloqué.
   prix_nani_a_verifier: N_("Un prix vient d'un message de l'équipe à un contact pas encore relié à une fiche client : vérifiez-le avant de valider."),
   prix_egal_net: N_("Un prix proposé est égal à un net interne : il a été laissé vide."),
+  // 04.12.2026 : le prix écrit par la personne est repris même s'il égale un net, et signalé seulement à qui voit les nets.
+  prix_egal_net_tape: N_("Le prix que vous avez écrit est égal à un net du catalogue : il est repris tel quel, vérifiez qu'il ne s'agit pas d'une confusion."),
+  // 04.12.2026 : plusieurs lignes de même libellé ne diffèrent que par leur capacité (nombre de personnes).
+  ligne_changee_capacite: N_("La ligne demandée ne convenait pas au nombre de personnes : la carte a pris la ligne de même tarif dont la capacité convient."),
+  capacite_a_verifier: N_("Le nombre de personnes ne tient dans aucune ligne de capacité de ce tarif : vérifiez la ligne choisie."),
   prix_client_sans_net: N_("Le prix écrit par le client n'a pas pu être comparé au net : il a été laissé vide."),
   prix_sous_net: N_("Le prix écrit par le client est au niveau du net ou en dessous : il a été laissé vide. Fixez-le avec « Vérifier avant »."),
   reference_inconnue: N_("Un service proposé n'existe pas au catalogue : choisissez-le à la main."),
@@ -1835,7 +1840,7 @@ const remarquesCarte = (s) => {
     // Une carte à compléter (AS-08) ne se valide pas d'un geste : elle ne compte pas.
     return toutes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre) && !aCompleter(c));
   };
-  const aCompleter = (c) => c.genre === "dossier" && !estCourse(c) && !carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0;
+  const aCompleter = (c) => c.genre === "dossier" && !estCourse(c) && ((donneesCarte(c).services || []).some(prixRefuse) || (!carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0));
   // « nom du client, prix de Krabi → Lanta »
   const texteManques = (manques, d) =>
     manques

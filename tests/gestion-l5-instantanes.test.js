@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { generer, AVANT, MESSAGES } from "./instantanes/generer-zwald.mjs";
 import { outilsTexte } from "./instantanes/outils-zwald.mjs";
-import { consignes } from "../supabase/functions/agent/prompt.js";
+import { consignes, consignesRaisonnement } from "../supabase/functions/agent/prompt.js";
 import { blocApporteur } from "../supabase/functions/agent/apporteur.js";
 import { demandeTri, lireDecision, promptPreparation } from "../supabase/functions/whatsapp/proposer.js";
 import { descriptionAgence, parametresPromesse, parametresResume } from "../supabase/functions/whatsapp/suivi.js";
@@ -61,10 +61,16 @@ const ecartsDe = (nom) => (nom.startsWith("prompt-") || nom.startsWith("whatsapp
 
 // Relecture R377-06 : le bloc « Règles de la plateforme » s'ajoute à la fin des consignes (prompt de l'agent et préparation WhatsApp).
 const QUI_PROMPT = { "prompt-ztp": "Anaïs", "prompt-ztp-sans-nets": "Anaïs" };
+// Écart voulu du 05.12.2026 : les consignes de raisonnement, après la règle du ton des réponses.
+const FIN_TON = "pas de titre, quelques lignes, une liste si c'est plus lisible.\n";
 function avecPlateforme(nom, t, quiPrompt = (n) => QUI_PROMPT[n] || "Nani") {
-  if (nom.startsWith("prompt-")) return `${t}\n\n${reglesPlateforme(quiPrompt(nom))}`;
+  if (nom.startsWith("prompt-")) {
+    assert.ok(t.includes(FIN_TON), `${nom} : écart voulu présent sur master`);
+    return `${t.replace(FIN_TON, `${FIN_TON}${consignesRaisonnement(quiPrompt(nom))}\n`)}\n\n${reglesPlateforme(quiPrompt(nom))}`;
+  }
   if (!nom.startsWith("whatsapp-preparation-")) return t;
   const p = t.split("\n\n=====\n\n");
+  if (p[1].includes(FIN_TON)) p[1] = p[1].replace(FIN_TON, `${FIN_TON}${consignesRaisonnement(p[0])}\n`);
   p[1] = `${p[1]}\n\n${reglesPlateforme(p[0])}`;
   return p.join("\n\n=====\n\n");
 }
@@ -135,6 +141,28 @@ function avecSiegesSansPersonne(v) {
   return v;
 }
 
+// Écart voulu du 05.12.2026 : le champ « activite » des services (la dépose d'une activité est le pickup) et la description de « prix_saisi ».
+function avecActivite(v) {
+  const marcher = (x) => {
+    if (!x || typeof x !== "object") return;
+    const p = x.properties;
+    if (p && p.prix_saisi && p.sieges_bebe) {
+      const neuf = {};
+      for (const [k, val] of Object.entries(p)) {
+        if (k === "prix_saisi") {
+          neuf.activite = { type: "boolean", description: "true pour une excursion, un bateau, un tour ou toute activité (pas un transfert) : la dépose est alors l'hôtel ou le lieu de pickup, jamais demandée. false pour un transfert ou une course." };
+          neuf[k] = { ...val, description: "Le montant que la personne a écrit dans son message pour ce service (« 3500 », « Price 6500 »), recopié tel quel : un prix écrit par la personne y va TOUJOURS, même hors catalogue, même s'il ressemble à un net. Sinon \"\". Jamais un prix que tu estimes. Sans les options : leur prix va dans « options »." };
+        } else neuf[k] = val;
+      }
+      x.properties = neuf;
+      x.required = x.required.flatMap((k) => (k === "prix_saisi" ? ["activite", k] : [k]));
+    }
+    Object.values(x).forEach(marcher);
+  };
+  marcher(v);
+  return v;
+}
+
 test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", async () => {
   let attendu = fs.readFileSync(path.join(ICI, "zwald-outils.json"), "utf8");
   for (const [a, b] of JSON.parse(fs.readFileSync(path.join(ICI, "ecarts-outils.json"), "utf8"))) {
@@ -146,7 +174,7 @@ test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", a
   // seulement quand l'entreprise a la mémoire allumée et que l'écran sait montrer « Retenu » : sans cela, les listes sont celles d'avant.
   const listes = JSON.parse(apres);
   for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "retenir"), `${nom} sans retenir`);
-  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecSiegesSansPersonne(JSON.parse(attendu)), null, 1));
+  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecActivite(avecSiegesSansPersonne(JSON.parse(attendu))), null, 1));
   assert.doesNotMatch(apres, /Nani|Ana[iï]s|J[ée]r[ée]my|Zwald|Secret Travel|VIP Taxi|Krabi|Phuket|Phi Phi|Jai Tiki|Mr\. Brown/);
 });
 

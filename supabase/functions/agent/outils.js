@@ -234,7 +234,8 @@ const SERVICE = obj({
   sieges_bebe: I("Sièges BÉBÉ demandés pour ce service (« baby seat », siège coque, « infant seat »), 0 si rien n'est dit."),
   sans_siege: B("true seulement si le client (ou la personne) a dit qu'il ne faut AUCUN siège enfant ni bébé, sinon false. Jamais true par défaut."),
   bagages: I("Nombre de bagages écrit dans la conversation (« 2 valises », « 3 bags »), 0 si rien n'est dit. Imprimé sur le voucher, jamais dans une remarque."),
-  prix_saisi: S("Seulement un montant que la personne a tapé dans la conversation pour ce service (« 3500 »), sinon \"\". Jamais un prix que tu estimes. Sans les options : leur prix va dans « options »."),
+  activite: B("true pour une excursion, un bateau, un tour ou toute activité (pas un transfert) : la dépose est alors l'hôtel ou le lieu de pickup, jamais demandée. false pour un transfert ou une course."),
+  prix_saisi: S("Le montant que la personne a écrit dans son message pour ce service (« 3500 », « Price 6500 »), recopié tel quel : un prix écrit par la personne y va TOUJOURS, même hors catalogue, même s'il ressemble à un net. Sinon \"\". Jamais un prix que tu estimes. Sans les options : leur prix va dans « options »."),
   // Les options du service (26.11.2026 : une extension devenait un second service).
   options: {
     type: "array",
@@ -684,6 +685,26 @@ function recommandes(options, margeDe) {
   return new Set(connues.filter((x) => x.m === top).map((x) => x.o.id));
 }
 
+// Ce qui distingue deux lignes de même libellé et de même partenaire : la capacité (« 1 to 2 people »), la formule, le droit d'entrée du parc.
+// Sans cela, des lignes de même libellé à des prix différents se ressemblaient et le choix se faisait au hasard (04.12.2026).
+export function capaciteDe(p) {
+  const m = /(\d+)\s*(?:to|à|a|-|–)\s*(\d+)/i.exec(String((p && p.capacite) || ""));
+  return m ? { min: Number(m[1]), max: Number(m[2]) } : null;
+}
+const precisionsDe = (p, noms) => Object.fromEntries(["capacite", "formule", "parc"].map((k) => [k, sansNoms(texte(p && p[k], k === "parc" ? 160 : 40), noms)]).filter(([, v]) => v));
+// Les partenaires dont un mot de la recherche est un mot du nom, même sans aucun tarif :
+// avant, un partenaire sans tarif était invisible et l'Assistant disait « pas au catalogue ». Seulement pour qui voit les partenaires.
+function partenairesTrouves(partenaires, prestations, trajets, mots, ctx) {
+  const utiles = mots.filter((m) => m.length >= 4);
+  if (!utiles.length) return [];
+  return (partenaires || [])
+    .filter((x) => x && x.actif !== false && voitPartenaires(ctx, x.entite_id) && motsEntiers(x.nom).some((m) => utiles.includes(m)))
+    .slice(0, 5)
+    .map((x) => {
+      const n = (prestations || []).filter((q) => q.partenaire_id === x.id && q.actif !== false).length + (trajets || []).filter((q) => q.partenaire_id === x.id && q.actif !== false).length;
+      return { partenaire: texte(x.nom, 80), ...(x.categorie ? { categorie: texte(x.categorie, 40) } : {}), tarifs_actifs: n, ...(n === 0 ? { sans_tarif: true } : {}) };
+    });
+}
 export async function chercherCatalogue(e, ctx) {
   const [prestations, trajets, partenaires, netsP, netsT, fiches] = await Promise.all([ctx.charger("prestations"), ctx.charger("trajets"), ctx.charger("partenaires"), ctx.charger("prestations_nets"), ctx.charger("trajets_nets"), fichesPartenaires(ctx)]);
   const masques = masquesDe(partenaires);
@@ -729,6 +750,7 @@ export async function chercherCatalogue(e, ctx) {
           famille: p.famille,
           prix_vente: nombre(p.prix_vente),
           unite: texte(p.unite, 20),
+          ...precisionsDe(p, noms),
           ...(reco.has(p.id) ? { recommande: true } : {}),
           ...(ligneDeZoneLanta(p) ? { depuis_koh_lanta: true } : {}),
           // Les options de ce service : à proposer dans « options » du service, jamais comme un service à part.
@@ -752,8 +774,18 @@ export async function chercherCatalogue(e, ctx) {
   // Recommandés d'abord, puis par libellé : le même catalogue donne toujours le même résultat.
   lignes.sort((a, b) => (b.recommande ? 1 : 0) - (a.recommande ? 1 : 0) || String(a.libelle || a.trajet).localeCompare(String(b.libelle || b.trajet)));
   const prixVus = lignes.flatMap((l) => [l.prix_vente, l.prix_adulte, l.prix_enfant, ...(l.options || []).map((o) => o.prix_vente)]).filter((x) => x !== null && x !== undefined);
-  const conseil = !lignes.length ? "Aucun tarif ne correspond : essaie d'autres mots, ou dis que ce n'est pas au catalogue." : lignes.some((l) => l.depuis_koh_lanta) ? CONSEIL_ZONE_LANTA : "";
-  return { resultat: { nombre: lignes.length, lignes: lignes.slice(0, 30), ...(lignes.length > 30 ? { tronque: true } : {}), ...(conseil ? { conseil } : {}) }, prix: prixVus };
+  const trouves = partenairesTrouves(partenaires, prestations, trajets, mots, ctx);
+  // Plusieurs lignes de même libellé et de même groupe qui ne diffèrent que par la capacité : le nombre de personnes choisit la ligne.
+  const memeLibelle = new Map();
+  for (const l of lignes) if (l.capacite) memeLibelle.set(`${l.entreprise || ""}|${l.libelle}|${l.groupe}`, (memeLibelle.get(`${l.entreprise || ""}|${l.libelle}|${l.groupe}`) || 0) + 1);
+  const parCapacite = [...memeLibelle.values()].some((n) => n > 1);
+  const conseil = [
+    !lignes.length ? (trouves.some((x) => x.sans_tarif) ? "Le partenaire cherché existe mais n'a aucun tarif au catalogue : ne dis pas « pas au catalogue »." : "Aucun tarif ne correspond : essaie d'autres mots, ou dis que ce n'est pas au catalogue.") : "",
+    lignes.some((l) => l.depuis_koh_lanta) ? CONSEIL_ZONE_LANTA : "",
+    parCapacite ? "Des lignes de même libellé ne diffèrent que par leur capacité : prends celle dont « capacite » contient le nombre de personnes (adultes + enfants) et dis laquelle tu prends." : "",
+    trouves.some((x) => x.sans_tarif) ? "Un partenaire nommé n'a aucun tarif : dis-le, propose la ligne la plus proche d'un autre partenaire, garde le partenaire voulu dans note_interne et propose d'importer sa grille de prix." : "",
+  ].filter(Boolean).join(" ");
+  return { resultat: { nombre: lignes.length, lignes: lignes.slice(0, 30), ...(lignes.length > 30 ? { tronque: true } : {}), ...(trouves.length ? { partenaires: trouves } : {}), ...(conseil ? { conseil } : {}) }, prix: prixVus };
 }
 
 // ---- Horaires des trajets --------------------------------------------------------------------------------------------------------
@@ -1532,12 +1564,23 @@ function entrepriseDuService(s, ctx, ligne, entiteDossier, avert) {
 async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   const [prestations, trajets] = await Promise.all([ctx.charger("prestations"), ctx.charger("trajets")]);
   const ref = texte(s.ref, 12);
-  const p = /^P-/i.test(ref) ? trouverRef(ref, prestations) : null;
+  let p = /^P-/i.test(ref) ? trouverRef(ref, prestations) : null;
   const t = /^T-/i.test(ref) ? trouverRef(ref, trajets) : null;
   const adultes = entier(s.adultes);
   const enfants = entier(s.enfants);
   const avert = [];
   if (ref && !p && !t) avert.push("reference_inconnue");
+  // La capacité de la ligne (« 1 to 2 people ») contre les personnes du service : si elle ne convient pas et qu'UNE seule ligne sœur (même
+  // partenaire, même libellé, même groupe) convient, c'est elle (04.12.2026 : 2 adultes posés sur la ligne de 3 à 4 personnes). Sinon, la carte le dit.
+  const pers = adultes + enfants;
+  if (p && pers > 0) {
+    const cap = capaciteDe(p);
+    if (cap && (pers < cap.min || pers > cap.max)) {
+      const soeurs = (prestations || []).filter((q) => q.id !== p.id && q.actif !== false && q.entite_id === p.entite_id && q.partenaire_id === p.partenaire_id && q.libelle === p.libelle && (q.groupe || "") === (p.groupe || "") && (capaciteDe(q) ? pers >= capaciteDe(q).min && pers <= capaciteDe(q).max : false));
+      if (soeurs.length === 1) (p = soeurs[0]), avert.push("ligne_changee_capacite");
+      else avert.push("capacite_a_verifier");
+    }
+  }
   let prix = null;
   let origine = "a_fixer";
   const saisi = nombre(String(s.prix_saisi || "").replace(/[ ,']/g, ""));
@@ -1565,7 +1608,12 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     const duClient = !tapes.has(saisi) && memo.clientValides instanceof Set && memo.clientValides.has(saisi);
     // Le montant vient seulement d'un message de Nani (pas tapé par la personne dans l'Assistant).
     const nani = !(memo.tapes instanceof Set && memo.tapes.has(saisi)) && memo.nani instanceof Set && memo.nani.has(saisi);
-    if ((tapes.has(saisi) || duClient) && interdit) avert.push("prix_egal_net");
+    // Le prix que la personne a écrit elle-même n'est JAMAIS refusé parce qu'il ressemble à un net (04.12.2026 : un prix tapé était refusé parce
+    // qu'une autre ligne, vue dans une recherche, avait ce montant pour net). Seul un prix venu du client ou d'un message lu l'est. Un prix égal à un
+    // net est repris et signalé, seulement à qui voit les nets.
+    // Écrit par la personne dans l'Assistant et pas près d'un mot de coût (« net », « commission »…) : c'est son prix de vente.
+    const parLaPersonne = memo.tapes instanceof Set && memo.tapes.has(saisi) && !(memo.coutsTapes instanceof Set && memo.coutsTapes.has(saisi));
+    if ((tapes.has(saisi) || duClient) && interdit && !parLaPersonne) avert.push("prix_egal_net");
     // Un prix écrit par Nani à un client seulement probable (relecture de la PR 318) : jamais sous le net du service ni à son niveau, jamais
     // quand les nets sont illisibles. Un service sans net connu (course de Taxi) passe.
     else if (tapes.has(saisi) && nani && memo.clientProbable === true && memo.controleImpossible === true) avert.push("prix_client_sans_net");
@@ -1594,6 +1642,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     } else avert.push("prix_non_tape");
     // Un prix écrit par Nani à un client probable (pas encore de fiche) : repris, mais à vérifier sur la carte.
     if (origine === "saisi" && memo.clientProbable === true && nani) avert.push("prix_nani_a_verifier");
+    if (origine === "saisi" && interdit && parLaPersonne && voitTousLesNets(ctx)) avert.push("prix_egal_net_tape");
   } else if (prixCatalogue !== null) {
     prix = prixCatalogue;
     origine = "catalogue";
@@ -1610,7 +1659,11 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   const lieux = lieuxDuService(s, memo, avert);
   // Un lieu exigé qui manque (relecture de la PR 332) : rien n'est deviné. La carte le dit, montre un champ à remplir, ne se valide pas tant
   // qu'il manque, et l'Assistant pose la question.
-  const exiges = lieuxExigesService({ p, t, fonctionnement: fonctionnementDuService(ctx, entreprise) });
+  // Une activité (excursion, bateau, tour) : la dépose est le lieu de pickup, toujours (règle de Jérémy du 04.12.2026), jamais demandée.
+  const activite = (!t && p && p.famille === "excursion") || s.activite === true;
+  const exiges = lieuxExigesService({ p, t, fonctionnement: fonctionnementDuService(ctx, entreprise), activite });
+  // Pas quand le pickup est exigé : c'est une course (une excursion en course aller-retour garde la dépose vide, relecture de la PR 332).
+  if (activite && !exiges.pickup && !lieux.vers && lieux.lieu_pickup) lieux.vers = lieux.lieu_pickup;
   if (exiges.pickup && !lieux.lieu_pickup) avert.push("pickup_a_verifier");
   if (exiges.dropoff && !lieux.vers) avert.push("dropoff_a_verifier");
   // Une option prise comme service à part (26.11.2026) : la carte le dit, l'option se met dans le service qu'elle complète.
@@ -1642,6 +1695,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     vol: p && p.famille !== "transfert" ? "" : t ? "" : volSource(s.vol, ctx, memo, avert),
     // La remarque du voucher (details.remarques, vue par le client et le chauffeur) et la note interne (notes, jamais imprimée).
     ...remarquesDuService(s, memo, avert),
+    ...(activite ? { activite: true } : {}),
     ...entreprise,
     avertissements: avert,
   };
@@ -1665,9 +1719,10 @@ export function optionsDeCarte(s, p, prestations, { adultes = 0, enfants = 0, ta
     const catalogue = nombre(x.prix_vente) !== null ? Math.round(Number(x.prix_vente) * qte * 100) / 100 : null;
     const saisi = nombre(String((o && o.prix_saisi) || "").replace(/[ ,']/g, ""));
     const interdit = saisi !== null && ((memo.internes instanceof Set && memo.internes.has(saisi)) || netsDuControle(memo).bloquants.has(saisi));
+    const parLaPersonne = saisi !== null && memo.tapes instanceof Set && memo.tapes.has(saisi) && !(memo.coutsTapes instanceof Set && memo.coutsTapes.has(saisi));
     let prix = catalogue;
     let origine = catalogue !== null ? "catalogue" : "a_fixer";
-    if (saisi !== null && saisi >= 0 && tapes.has(saisi) && !interdit) (prix = saisi), (origine = "saisi");
+    if (saisi !== null && saisi >= 0 && tapes.has(saisi) && (!interdit || parLaPersonne)) (prix = saisi), (origine = "saisi");
     else if (saisi !== null && saisi !== catalogue) avert.push(interdit ? "prix_egal_net" : "prix_non_tape");
     out.push({ offre: { genre: "prestation", id: x.id }, libelle: texte(x.libelle_en || x.libelle, 160), prix, origine_prix: origine, qte, unite: texte(x.unite, 20) });
   }
@@ -1731,10 +1786,10 @@ export function partenairesCitesParMot(t, noms = []) {
 // Les lieux qu'un service doit avoir (même règle que l'écran, agent-calc.mjs lieuxExiges) : un transfert (hors catalogue, un trajet, une
 // prestation de la famille « transfert ») a son pickup et son drop-off ; chez Taxi, toute course aussi, sauf une excursion (famille
 // « excursion », un aller-retour), qui n'exige que le pickup. Rend { pickup, dropoff }.
-export function lieuxExigesService({ p = null, t = null, fonctionnement = "" } = {}) {
-  const transfert = !!t || !p || p.famille === "transfert";
+export function lieuxExigesService({ p = null, t = null, fonctionnement = "", activite = false } = {}) {
+  const transfert = !!t || (!p && !activite) || (!!p && p.famille === "transfert");
   const course = fonctionnement === "taxi";
-  if (transfert || (course && p.famille !== "excursion")) return { pickup: true, dropoff: true };
+  if (transfert || (course && !activite && p.famille !== "excursion")) return { pickup: true, dropoff: true };
   return { pickup: course, dropoff: false };
 }
 export function lieuxDuService(s = {}, memo = {}, avert = []) {
@@ -2050,8 +2105,17 @@ export function partenairesCites(t, noms = []) {
 // Les avertissements d'entreprise des services (mode unifié), remontés sur la carte pour que l'écran les montre et que le modèle les lise.
 // Avec le prix du client non corrigé par Nani et le prix refusé parce qu'égal à un net (22.11.2026) : la carte les montre, rien n'est bloqué.
 // Et une remarque de voucher passée en note interne parce qu'elle citait un net ou un partenaire (22.11.2026).
-const AVERT_ENTREPRISE = ["entreprise_a_choisir", "catalogue_autre_entreprise", "vol_illisible", "vol_piece_jointe", "vol_sans_source", "prix_client_non_corrige", "prix_nani_a_verifier", "prix_egal_net", "prix_sous_net", "prix_client_sans_net", "remarque_voucher_interne", "lieu_a_verifier", "pickup_a_verifier", "dropoff_a_verifier"];
+const AVERT_ENTREPRISE = ["entreprise_a_choisir", "catalogue_autre_entreprise", "vol_illisible", "vol_piece_jointe", "vol_sans_source", "prix_client_non_corrige", "prix_nani_a_verifier", "prix_egal_net", "prix_sous_net", "prix_client_sans_net", "remarque_voucher_interne", "lieu_a_verifier", "pickup_a_verifier", "dropoff_a_verifier", "ligne_changee_capacite", "capacite_a_verifier", "prix_egal_net_tape"];
 const avertissementsEntreprise = (services) => [...new Set(services.flatMap((s) => s.avertissements || []).filter((a) => AVERT_ENTREPRISE.includes(a)))];
+
+// Ce que le modèle doit dire de certains avertissements : la carte les montre déjà, mais il les expliquait mal (04.12.2026).
+const NOTES_CARTE = {
+  ligne_changee_capacite: "La ligne demandée ne convenait pas au nombre de personnes : la carte a pris la ligne sœur dont la capacité convient (libellé et prix de la carte). Dis-le en une phrase.",
+  capacite_a_verifier: "Aucune ligne sœur ne convient exactement au nombre de personnes : dis laquelle tu as prise et pourquoi, et propose l'alternative.",
+  prix_egal_net_tape: "Le prix écrit par la personne est égal à un net : il est repris tel quel (c'est son prix). Dis-le en une phrase, sans citer le net.",
+  prix_non_tape: "Le prix proposé n'est pas repris : la carte reste à fixer. Dis pourquoi et propose la correction.",
+};
+const avertissementsDeCarte = (carte) => [...(carte.avertissements || []), ...((carte.donnees && carte.donnees.services) || []).flatMap((s) => s.avertissements || []), ...((carte.donnees && carte.donnees.service && carte.donnees.service.avertissements) || [])];
 
 // Construit la carte d'une proposition. `memo` : ce que la conversation a déjà établi (prix et heures rendus par les outils, montants tapés).
 export async function proposer(nom, e, ctx, memo) {
@@ -2312,7 +2376,8 @@ export async function executer(nom, entree, ctx, memo) {
       // client du même échange (controlerReponse). memo.prixCarte n'est pas relu de l'historique : il ne vaut que pour cet échange.
       if (!Array.isArray(memo.prixCarte)) memo.prixCarte = [];
       for (const p of prix || []) if (["catalogue", "saisi"].includes(p.origine) && Number(p.prix) > 0 && memo.prixCarte.length < 40) memo.prixCarte.push(Number(p.prix));
-      return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
+      const notes = [...new Set(avertissementsDeCarte(carte))].map((a) => NOTES_CARTE[a]).filter(Boolean);
+      return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(notes.length ? { notes } : {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
     }
     // Argent (Banque et comptabilité) : la discussion est réservée AVANT la lecture ; sinon rien n'est lu.
     if (banque || compta) {
@@ -2375,7 +2440,7 @@ export async function executer(nom, entree, ctx, memo) {
 // boîte qui donne aussi des prix de Nani (retenirLecture).
 export function memoDepuis(messages = [], { signer = false, prestataires = [], entreprise = "", entreprises = [], prenoms = [], conversationInterne = false, conversationClient = false, clientProbable = false, conversationLiee = null, textesPage = [], argentLu = false } = {}) {
   // refs : les prestations et trajets rendus par les outils ; nets et servicesEnCours : posés par la fonction (netsPourControle, dossier relié).
-  const memo = { prix: new Set(), heures: new Set(), tapes: new Set(), durees: new Set(), estimations: new Map(), textes: [], internes: new Set(), refs: new Set(), prixServices: new Set(), ventesDossier: [], nets: [], servicesEnCours: new Set(), controleImpossible: false, nani: new Set(), clientValides: new Set(), prixCarte: [], conversationClient: conversationClient === true, clientProbable: conversationClient === true && clientProbable === true, conversationLiee, textesPage: (textesPage || []).map((t) => String(t || "")), signer, prestataires, entreprise, entreprises, prenoms };
+  const memo = { prix: new Set(), heures: new Set(), tapes: new Set(), coutsTapes: new Set(), durees: new Set(), estimations: new Map(), textes: [], internes: new Set(), refs: new Set(), prixServices: new Set(), ventesDossier: [], nets: [], servicesEnCours: new Set(), controleImpossible: false, nani: new Set(), clientValides: new Set(), prixCarte: [], conversationClient: conversationClient === true, clientProbable: conversationClient === true && clientProbable === true, conversationLiee, textesPage: (textesPage || []).map((t) => String(t || "")), signer, prestataires, entreprise, entreprises, prenoms };
   const parcourir = (v) => {
     if (Array.isArray(v)) return v.forEach(parcourir);
     if (!v || typeof v !== "object") return;
@@ -2422,6 +2487,8 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
       // Un client seulement probable (relecture de la PR 318) : toutes les lignes, le contact compris. Un net écrit par lui reste interne.
       const jointes = conversationClient && !memo.clientProbable ? lignesDeNani(conversationsJointes(t)) : lignesJointes(conversationsJointes(t));
       for (const x of [sansConversation(t), ...jointes]) for (const n of montantsPresDuNet(x)) memo.internes.add(n);
+      // Ceux de la personne seule, pour reconnaître son prix de vente d'un net qu'elle a écrit (serviceDepuis, parLaPersonne).
+      for (const n of montantsPresDuNet(sansConversation(t))) memo.coutsTapes.add(n);
       if (conversationInterne) for (const n of montantsInternesDe(conversationsJointes(t))) memo.internes.add(n);
       // Le prix du client non corrigé ne vient jamais du bloc joint (revue de la PR 307) : la fonction le calcule sur la base à chaque échange.
       else if (conversationClient) for (const n of montantsDeNani(conversationsJointes(t))) memo.nani.add(n);
