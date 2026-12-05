@@ -1,0 +1,47 @@
+[
+ {
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "nom": "Lagon Essai Tours",
+  "devise": "THB",
+  "fonctionnement": "excursions",
+  "responsable": {
+   "prenom": "Maya"
+  },
+  "voix": {
+   "lieu": "Koh Lanta, Thaïlande",
+   "regles_reponse": "Pour un trajet en ferry ou en speedboat d'un lieu à un autre : la réservation n'est confirmée qu'après paiement, à l'avance, par Wise, par virement international (international bank transfer) ou en cash à l'office. Ne donne aucune coordonnée bancaire.",
+   "fr": "Chaleureux, phrases courtes, vouvoiement.",
+   "en": "Warm, short sentences, plain words.",
+   "description_tri": "excursions en bateau, activités et billets de ferry"
+  }
+ },
+ {
+  "entite_id": "00000000-0000-4000-8000-000000000003",
+  "nom": "Van Essai Transferts",
+  "devise": "THB",
+  "fonctionnement": "taxi",
+  "responsable": {
+   "prenom": "Maya"
+  },
+  "voix": {
+   "lieu": "Koh Lanta, Thaïlande",
+   "fr": "Direct et poli, vouvoiement.",
+   "en": "Friendly and direct.",
+   "description_tri": "transferts privés et partagés en minivan"
+  }
+ },
+ {
+  "entite_id": "00000000-0000-4000-8000-000000000001",
+  "nom": "Atelier Voyages Essai",
+  "devise": "CHF",
+  "fonctionnement": "sur_mesure",
+  "responsable": {
+   "prenom": "Clara"
+  },
+  "voix": {
+   "lieu": "Koh Lanta, Thaïlande",
+   "fr": "Élégant, vouvoiement, signe Clara.",
+   "en": "Elegant, signs Clara."
+  }
+ }
+]

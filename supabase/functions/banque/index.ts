@@ -19,7 +19,7 @@ import { debutMois } from "../assistant/budget.js";
 import { depasseLimiteDuJour, libererQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { ErreurXls, lireXls } from "./xls.js";
 import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
-import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
+import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, ligneJournal, messagePartiel, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
 import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide, sceller } from "./secret.js";
 
@@ -63,6 +63,7 @@ const chiffresDe = (v: unknown): string => {
 };
 
 Deno.serve(async (req) => {
+  const debutRequete = Date.now();
   const h = entetes(req);
   const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status, headers: h });
   if (req.method === "OPTIONS") return new Response("ok", { headers: h });
@@ -131,6 +132,7 @@ Deno.serve(async (req) => {
 
   // La limite d'appels par personne et par jour (banque_budget, migration 205), puis le quota IA de l'organisation (lot L9) : la place
   // n'est réservée qu'une fois la limite du jour passée, pour qu'un refus ne laisse aucune réservation.
+  let placeBanque: string | null = null;
   async function controlerBudget(): Promise<Response | null> {
     const lu = await admin.rpc("banque_budget", { p_user: userId, p_debut: debutMois() });
     if (lu.error) return json({ erreur: "base" }, 500);
@@ -144,26 +146,38 @@ Deno.serve(async (req) => {
       await libererQuota(admin, place.reservation);
       return json({ erreur: "limite_jour", limite: LIMITE_JOUR }, 429);
     }
+    placeBanque = place.reservation || null;
     return null;
   }
 
   async function appelerClaude(usage: "banque" | "banque_pdf", parametres: Record<string, unknown>) {
-    const anthropic = new Anthropic({ apiKey: anthropicCle!, timeout: 140_000, maxRetries: 0 });
+    // Deux rappels après une surcharge ou une coupure ; le signal borne le tout (rappels compris) à 130 s du début de la requête, pour que le journal s'écrive et que
+    // la place du quota soit rendue avant la fin de la fonction (150 s).
+    const anthropic = new Anthropic({ apiKey: anthropicCle!, timeout: 130_000, maxRetries: 2 });
     const debut = Date.now();
     let message: any = null;
     let statut = "ok";
+    let flux: any = null;
     try {
-      const flux = anthropic.beta.messages.stream(parametres as any);
+      flux = anthropic.beta.messages.stream(parametres as any, { signal: AbortSignal.timeout(Math.max(1, debutRequete + 130_000 - Date.now())) });
       message = await flux.finalMessage();
       const l = lireReponse(message);
       if (!l.ok) statut = l.statut;
       return { message, lu: l };
     } catch (err) {
       statut = "erreur_api";
+      // Un flux coupé en route est facturé : ce qu'il a déjà consommé va au journal, donc au quota (R431-03). L'appelant, lui, ne reçoit rien.
+      message = messagePartiel(flux?.currentMessage);
       console.error("banque : appel à Claude", (err as any)?.status || "", String((err as any)?.message || "").slice(0, 200));
       return { message: null, lu: { ok: false, statut } };
     } finally {
-      await admin.from("assistant_journal").insert(ligneJournal({ userId, entiteId: compte.entite_id, usage, statut, message, dureeMs: Date.now() - debut, modeleDemande: MODELE }));
+      // La ligne rend déjà la place ; si la base l'a refusée, la place part quand même.
+      try {
+        const { error } = await admin.from("assistant_journal").insert(ligneJournal({ userId, entiteId: compte.entite_id, usage, statut, message, dureeMs: Date.now() - debut, modeleDemande: MODELE }));
+        if (error) console.error("banque : journal non écrit", error.message);
+      } finally {
+        await libererQuota(admin, placeBanque);
+      }
     }
   }
 
