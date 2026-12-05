@@ -687,6 +687,11 @@ input.couleur { width: 72px; padding: 2px; }
 .cp-option input.cp-option-prix { width: 120px; min-height: 44px; text-align: right; }
 @media (min-width: 720px) { .cp-option { grid-template-columns: auto minmax(0, 1fr) auto; } .cp-option .cp-option-prix-bloc { grid-column: auto; } .cp-option .cp-option-prix-bloc > span { min-width: 92px; } }
 .choix-detail .principal, .modal.plein .choix-actions .principal { min-height: 44px; }
+/* Une rangée plus haute que la zone (options, petit écran) : « Ajouter » reste en bas de la zone tant qu'elle est à l'écran. */
+/* Les ombres sont des bandes de la couleur de la rangée dépliée : rien ne dépasse autour du bouton quand le détail défile dessous. */
+.modal.plein .choix-detail > .principal { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 -8px 0 var(--surface-2), 0 12px 0 var(--surface-2); }
+/* Un champ atteint au clavier se place au-dessus du bouton collé, pas dessous. */
+.modal.plein .choix-detail input { scroll-margin-bottom: 72px; }
 /* Options d'une réservation (26.11.2026) : nom, prix modifiable, « Retirer » ; « Ajouter l'option » en dessous. Cibles de 44 px. */
 .options-resa-liste { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
 .options-resa-liste li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
