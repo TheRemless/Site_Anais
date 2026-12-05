@@ -674,6 +674,12 @@ export function dossiersDeLaCarte(carte, { conv = null, dossiers = [], cartes = 
 const PRIX_REFUSES = ["prix_non_tape", "prix_egal_net", "prix_sous_net", "prix_client_sans_net"];
 export const prixRefuse = (s) =>
   !!s && ((s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "") && (s.avertissements || []).some((a) => PRIX_REFUSES.includes(a))) || (s.options || []).some((o) => o && o.refuse === true));
+// Les prix égaux à un net qu'une carte porte : le bouton les nomme, « Tout valider » ne la prend pas.
+export const prixAConfirmer = (donnees) => {
+  const d = donnees || {};
+  const services = Array.isArray(d.services) ? d.services : d.service ? [d.service] : [];
+  return [...services.flatMap((s) => [s && s.confirmer ? s.prix : null, ...((s && s.options) || []).map((o) => (o && o.confirmer ? o.prix : null))]), d.option && d.option.confirmer ? d.option.prix : null].filter((x) => x !== null && x !== undefined);
+};
 export function manquesDossier(donnees) {
   const d = donnees || {};
   const manques = [];

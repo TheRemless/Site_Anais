@@ -826,10 +826,6 @@
  },
  "marqueurs": {
   "G1": {
-   "supabase/functions/agent/outils.js": {
-    "THB": 2,
-    "CHF": 1
-   },
    "supabase/functions/_socle/contexte.js": {
     "+66": 1
    },

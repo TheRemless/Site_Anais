@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { executer, memoDepuis, montantsAnnonces, estActivite, capaciteDe } from "../supabase/functions/agent/outils.js";
 import { ligneTransfertPrive } from "../src/gestion/js/creation-voucher-calc.mjs";
-import { manquesDossier, prixRefuse, lieuxAVerifier } from "../src/gestion/js/agent-calc.mjs";
+import { manquesDossier, prixRefuse, prixAConfirmer, lieuxAVerifier } from "../src/gestion/js/agent-calc.mjs";
 
 const ENT = "11111111-1111-4111-8111-111111111111";
 const PA = "a0000000-0000-4000-8000-000000000001";
@@ -103,11 +103,36 @@ test("un prix refusé sur une ligne du catalogue bloque la validation en un gest
 });
 
 // ---- Relecture du 05.12.2026 ----------------------------------------------------------------------------------------------------
-test("prix annoncé ou coût recopié : seul un prix de vente annoncé passe quand il égale un net", () => {
-  const oui = ["Price 2500 THB not including park fees", "Fais le voucher\nPrivate boat with captain Dee\nprix : 2 500", "Price 2500, park fee cost not included", "2500", "total 2500"];
+test("prix écrit ou coût recopié : un message qui parle d'achat ne donne aucun prix", () => {
+  const oui = ["Price 2500 THB not including park fees", "Fais le voucher\nPrivate boat with captain Dee\nprix : 2 500", "Price 2500, park fee cost not included", "2500", "mets 2500", "prix 2500 à payer au capitaine", "Net 2000 pour nous, prix client 2500", "prix 2500 sans commission"];
   for (const t of oui) assert.ok(montantsAnnonces(t).annonces.has(2500), t);
-  const non = ["Net rates\nPrivate tour 2000", "[10:12] Captain Dee: we charge you 2000 for the boat", "On l'achète 2000 au capitaine", "Tarifs nets :\nPrice 2000", "net 2000", "Boat 2000", "> price 2000"];
+  const non = ["agency price 2000", "buying price 2000", "price for agent 2000", "Net rates\nPrivate tour 2000", "Net rates:\n\nHalf day price 2000", "Net rate for half day, price 2000", "Our net rates - half day price 2000", "Agent rate. Half day price 2000", "Agent price half day 2000", "our price for you 2000", "[10:12] Captain Dee: we charge you 2000 for the boat", "On l'achète 2000 au capitaine", "Tarifs nets :\nPrice 2000", "net 2000", "> price 2000"];
   for (const t of non) assert.ok(!montantsAnnonces(t).annonces.has(2000), t);
+});
+
+test("le dernier message qui parle du montant l'emporte", () => {
+  const m = memoDepuis([{ role: "user", content: "the net is 2500" }, { role: "assistant", content: [] }, { role: "user", content: "prix 2500" }]);
+  assert.ok(m.annonces.has(2500) && !m.coutsTapes.has(2500));
+});
+
+test("un prix égal à un net se confirme sur le bouton, un prix ordinaire non", async () => {
+  const egal = (await proposer()).s;
+  assert.equal(egal.confirmer, true);
+  assert.deepEqual(prixAConfirmer({ services: [egal] }), [2500]);
+  const autre = (await proposer({ prix_saisi: "2600" }, { message: "Test Client, price 2600" })).s;
+  assert.equal(autre.confirmer, undefined);
+  assert.deepEqual(prixAConfirmer({ services: [autre] }), []);
+});
+
+test("un transfert hors catalogue marqué « activité » garde sa dépose à remplir", async () => {
+  const { s } = await proposer({ ref: "", activite: true, texte: "Private transfer to the airport" });
+  assert.equal(s.vers, "");
+  assert.ok(s.avertissements.includes("dropoff_a_verifier"));
+});
+
+test("le tarif recopié par le modèle sans que personne l'ait écrit ne fige pas la mauvaise ligne", async () => {
+  const { s } = await proposer({ prix_saisi: "2400" }, { message: "Boat for Test Client, 2 adults" });
+  assert.equal(s.offre.id, id("b1"));
 });
 
 test("un coût recopié égal à un net reste refusé, sans le droit nets aussi", async () => {

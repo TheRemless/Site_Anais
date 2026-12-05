@@ -1376,39 +1376,28 @@ export function totauxDeVente(montants = [], elements = []) {
 
 // ---- Propositions (cartes) -------------------------------------------------------------------------------------------------------
 
-// Les montants que la personne ANNONCE comme prix de vente (« Price 6500 », « prix : 6 500 », « total 6500 », ou un message qui n'est que le
-// montant), et ceux qu'elle donne comme coût. Seul un prix annoncé passe quand il égale un net : un net recopié (« Net rates » puis des
-// lignes, « we charge you 2000 », « on l'achète 2000 ») n'est jamais pris pour un prix de vente (relecture du 05.12.2026).
-const MOT_VENTE = /(?<![a-z])(?:prices?|prix|total|tarifs?|vente|vendus?|selling|sale|a payer|to pay)(?![a-z])/;
-const MOT_ACHAT = /(?<![a-z])(?:achat|achete[a-z]*|buy[a-z]*|paie|paye[sz]? au|we charge|charges? (?:us|you)|capitaine|captain|partenaire|supplier|fournisseur)(?![a-z])/;
-const SEUL_MONTANT = /^\s*(?:thb|฿)?\s*\d[\d\s,.'’]*(?:thb|฿|baht|chf|eur)?\s*[.!]?\s*$/i; // code-en-dur[THB,CHF]: devises reconnues autour d'un montant tapé seul
-const LIGNE_RECOPIEE = /^\s*(?:\[|>|\d{1,2}[:h]\d{2}(?!\s*(?:am|pm)?\s*pick))/;
+// Les montants que la personne écrit comme prix, et ceux qu'elle donne comme coût. La sûreté ne repose pas sur cette lecture : un prix égal à
+// un net se confirme sur le bouton de la carte (« confirmer »). Elle écarte seulement ce qui est manifestement un coût : dès qu'un message
+// parle de net, de commission, d'achat ou de tarif d'agence, aucun de ses montants ne passe, sauf « prix client » ou « prix de vente ». Les
+// lignes recopiées d'un échange (« [10:12] … », « > … ») ne comptent jamais.
+const COUT_DIT = /(?<![a-z])(?:nets?|nett|netto|costs?|couts?|coutant|commissions?|comm|marges?|margins?|b2b|wholesale|revendeurs?|achat|achete[a-z]*|agen(?:t|cy) (?:rates?|prices?)|price for agen(?:t|cy)|buying price|we pay|contract rates?|tarifs? agences?|prix agences?|we charge|charges? (?:us|you)|price for you|เน็ต)(?![a-z])/;
+const PRIX_CLIENT_DIT = /(?<![a-z])(?:prix (?:client|de vente)|(?:sale|selling|client) price)(?![a-z])/;
+const LIGNE_RECOPIEE = /^\s*(?:\[|>)/;
 export function montantsAnnonces(brut) {
-  const annonces = new Set();
-  const couts = new Set();
   const tout = String(brut || "");
-  if (SEUL_MONTANT.test(tout)) return { annonces: montantsTapes([tout]), couts };
-  let enTeteCout = false;
-  for (const ligne of tout.split("\n")) {
-    if (!ligne.trim()) {
-      enTeteCout = false;
-      continue;
-    }
-    const plate = sansAccents(ligne);
-    // Un en-tête de grille de coûts (« Net rates », « Tarifs nets : ») : les lignes qui suivent sont des coûts. Une phrase ordinaire non.
-    if (MOT_COUT.test(plate) && /(?:rates?|tarifs?|prices?|prix)|:\s*$/.test(plate) && !montantsTapes([ligne]).size) {
-      enTeteCout = true;
-      continue;
-    }
-    for (const bout of ligne.split(/(?<=[.!?;])\s+|,\s+|\s+[-–]\s+/)) {
-      const montants = montantsTapes([bout]);
-      if (!montants.size) continue;
-      const b = sansAccents(bout);
-      if (enTeteCout || MOT_COUT.test(b) || MOT_ACHAT.test(b)) for (const n of montants) couts.add(n);
-      else if (MOT_VENTE.test(b) && !LIGNE_RECOPIEE.test(ligne)) for (const n of montants) annonces.add(n);
-    }
+  const utiles = tout.split("\n").filter((l) => !LIGNE_RECOPIEE.test(l)).join("\n");
+  // « park fee cost not included » ne parle pas d'un coût d'achat.
+  const lu = sansAccents(tout).replace(/costs? (?:is |are )?(?:not )?includ[a-z]*|(?:sans|no) commissions?/g, " ");
+  if (!COUT_DIT.test(lu)) {
+    const annonces = montantsTapes([utiles]);
+    return { annonces, couts: new Set([...montantsTapes([tout])].filter((n) => !annonces.has(n))) };
   }
-  return { annonces, couts };
+  const annonces = new Set();
+  for (const bout of utiles.split(/\n|[,;.!?]\s+|\s+[-–]\s+/)) {
+    const b = sansAccents(bout);
+    if (PRIX_CLIENT_DIT.test(b) && !COUT_DIT.test(b)) for (const n of montantsTapes([bout])) annonces.add(n);
+  }
+  return { annonces, couts: new Set([...montantsTapes([tout]), ...montantsDuTexte(tout)].filter((n) => !annonces.has(n))) };
 }
 // Un montant annoncé par la personne comme prix de vente, et jamais donné comme coût.
 export const annonceParLaPersonne = (memo, n) => !!memo && memo.annonces instanceof Set && memo.annonces.has(n) && !(memo.coutsTapes instanceof Set && memo.coutsTapes.has(n));
@@ -1620,7 +1609,8 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
       const pareil = (q) => ["entite_id", "partenaire_id", "libelle", "groupe", "formule", "parc", "unite"].every((k) => (q[k] || "") === (p[k] || ""));
       const soeurs = (prestations || []).filter((q) => q.id !== p.id && q.actif !== false && pareil(q) && !!capaciteDe(q) && pers >= capaciteDe(q).min && pers <= capaciteDe(q).max);
       // Le prix tapé est exactement celui de la ligne demandée : la personne l'a choisie (un bateau plus grand), elle reste.
-      const choisie = nombre(String(s.prix_saisi || "").replace(/[ ,']/g, "")) === nombre(p.prix_vente);
+      const dit = nombre(String(s.prix_saisi || "").replace(/[ ,']/g, ""));
+      const choisie = dit !== null && dit === nombre(p.prix_vente) && memo.tapes instanceof Set && memo.tapes.has(dit);
       if (soeurs.length === 1 && !choisie) (p = soeurs[0]), avert.push("ligne_changee_capacite");
       else avert.push("capacite_a_verifier");
     }
@@ -1645,6 +1635,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   };
   const netService = p && netDe(p.id, "adulte") !== null ? netDe(p.id, "adulte") * qte : t && netDe(t.id, "adulte") !== null ? netDe(t.id, "adulte") * Math.max(1, adultes) + (enfants && netDe(t.id, "enfant") !== null ? netDe(t.id, "enfant") * enfants : 0) : null;
   let catalogueAffiche = null;
+  let aConfirmer = false;
   if (saisi !== null && saisi > 0) {
     // Un prix saisi égal à un net interne ou d'un service de la demande en cours est refusé (revue de sécurité de la PR 306).
     const interdit = (memo.internes instanceof Set && memo.internes.has(saisi)) || netsDuControle(memo).bloquants.has(saisi);
@@ -1686,7 +1677,9 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     } else avert.push("prix_non_tape");
     // Un prix écrit par Nani à un client probable (pas encore de fiche) : repris, mais à vérifier sur la carte.
     if (origine === "saisi" && memo.clientProbable === true && nani) avert.push("prix_nani_a_verifier");
-    if (origine === "saisi" && interdit && parLaPersonne && voitTousLesNets(ctx)) avert.push("prix_egal_net_tape");
+    // Égal à un net : repris, mais la carte ne se crée que par un bouton qui nomme le montant.
+    if (origine === "saisi" && interdit) aConfirmer = true;
+    if (origine === "saisi" && interdit && voitTousLesNets(ctx)) avert.push("prix_egal_net_tape");
   } else if (prixCatalogue !== null) {
     prix = prixCatalogue;
     origine = "catalogue";
@@ -1705,7 +1698,9 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   // qu'il manque, et l'Assistant pose la question.
   // Une activité (excursion, bateau, tour) : la dépose est le lieu de pickup, toujours (règle de Jérémy du 04.12.2026), jamais demandée.
   const fonctionnement = fonctionnementDuService(ctx, entreprise);
-  const activite = estActivite({ p, t, fonctionnement, demandee: s.activite === true });
+  // Hors catalogue, un libellé de transfert ne devient pas une activité même si le modèle le dit.
+  const unTrajetDit = !p && !t && /transfer|transfert|airport|aeroport|minivan/.test(sansAccents(String(s.texte || "")));
+  const activite = estActivite({ p, t, fonctionnement, demandee: s.activite === true && !unTrajetDit });
   const exiges = lieuxExigesService({ p, t, fonctionnement, activite });
   // Hors catalogue, ou sans pickup exigé : la dépose est le pickup. Une excursion du catalogue en course aller-retour garde la dépose vide
   // (relecture de la PR 332).
@@ -1742,6 +1737,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     // La remarque du voucher (details.remarques, vue par le client et le chauffeur) et la note interne (notes, jamais imprimée).
     ...remarquesDuService(s, memo, avert),
     ...(activite ? { activite: true } : {}),
+    ...(aConfirmer ? { confirmer: true } : {}),
     ...entreprise,
     avertissements: avert,
   };
@@ -1770,11 +1766,13 @@ export function optionsDeCarte(s, p, prestations, { adultes = 0, enfants = 0, ta
     let origine = catalogue !== null ? "catalogue" : "a_fixer";
     // Un prix d'option refusé bloque aussi la validation en un geste (« refuse ») : le tarif du catalogue ne le remplace jamais en silence.
     let refuse = false;
+    let confirmer = false;
     if (saisi !== null && saisi >= 0 && tapes.has(saisi) && (!interdit || parLaPersonne)) {
       (prix = saisi), (origine = "saisi");
+      confirmer = interdit;
       if (interdit && voitNetsTous) avert.push("prix_egal_net_tape");
     } else if (saisi !== null && saisi !== catalogue) (refuse = true), avert.push(interdit ? "prix_egal_net" : "prix_non_tape");
-    out.push({ offre: { genre: "prestation", id: x.id }, libelle: texte(x.libelle_en || x.libelle, 160), prix, origine_prix: origine, qte, unite: texte(x.unite, 20), ...(refuse ? { refuse: true } : {}) });
+    out.push({ offre: { genre: "prestation", id: x.id }, libelle: texte(x.libelle_en || x.libelle, 160), prix, origine_prix: origine, qte, unite: texte(x.unite, 20), ...(refuse ? { refuse: true } : {}), ...(confirmer ? { confirmer: true } : {}) });
   }
   return out;
 }
@@ -2204,7 +2202,10 @@ export async function proposer(nom, e, ctx, memo) {
       const parent = services.find((y) => y !== x && y.offre && o && o.option_de.includes(y.offre.id));
       if (!parent) return { erreur: "option_sans_son_service", conseil: "Une option ne se propose jamais seule : mets-la dans « options » du service qu'elle complète (le même dossier), ou propose ce service." };
       const qte = ["pp", "ad"].includes(o.unite) ? Math.max(1, (parent.adultes || 0) + (parent.enfants || 0)) : 1;
-      parent.options = [...(parent.options || []), { offre: x.offre, libelle: texte(o.libelle_en || o.libelle, 160), prix: x.prix, origine_prix: x.origine_prix, qte }];
+      // Le refus de son prix la suit sous son service, sinon la validation prenait le tarif du catalogue en silence.
+      const refusee = x.prix === null && (x.avertissements || []).some((a) => ["prix_non_tape", "prix_egal_net", "prix_sous_net", "prix_client_sans_net"].includes(a));
+      parent.options = [...(parent.options || []), { offre: x.offre, libelle: texte(o.libelle_en || o.libelle, 160), prix: x.prix, origine_prix: x.origine_prix, qte, unite: texte(o.unite, 20), ...(refusee ? { refuse: true } : {}), ...(x.confirmer ? { confirmer: true } : {}) }];
+      parent.avertissements = [...new Set([...(parent.avertissements || []), ...(x.avertissements || []).filter((a) => a.startsWith("prix_"))])];
       services.splice(services.indexOf(x), 1);
     }
     // Mode unifié : les entreprises de la demande (deux pour une demande mixte, qui donnera deux dossiers liés).
@@ -2300,7 +2301,7 @@ export async function proposer(nom, e, ctx, memo) {
     // Les nets du catalogue : ceux des services de la demande en cours bloquent, les autres avertissent (netsDuControle). Les totaux se
     // calculent sur les prix sourcés présents dans le texte, les lignes de la carte de dossier du même échange et les montants de Nani.
     const nets = netsDuControle(memo);
-    const c = controlerReponse(e.message, { signer: memo.signer, permisPrix: new Set([...(memo.prix || []), ...tapes]), permisHeures: memo.heures || new Set(), prestataires, entreprise: memo.entreprise || "", entreprises: memo.entreprises || [], prenoms: memo.prenoms || [], reprise: memo.reprise || [], internes: new Set([...(memo.internes || []), ...nets.bloquants]), ventes: memo.prix || new Set(), netsAutres: nets.autres, elementsVente: [...(memo.prix || []), ...tapes], composants: [...(memo.prixCarte || []), ...(memo.nani || [])], masquerNets: !voitTousLesNets(ctx), controleImpossible: memo.controleImpossible === true, leveInternes: new Set([...(memo.prixServices || []), ...(memo.ventesDossier || []), ...[...(memo.annonces || [])].filter((n) => annonceParLaPersonne(memo, n))]) });
+    const c = controlerReponse(e.message, { signer: memo.signer, permisPrix: new Set([...(memo.prix || []), ...tapes]), permisHeures: memo.heures || new Set(), prestataires, entreprise: memo.entreprise || "", entreprises: memo.entreprises || [], prenoms: memo.prenoms || [], reprise: memo.reprise || [], internes: new Set([...(memo.internes || []), ...nets.bloquants]), ventes: memo.prix || new Set(), netsAutres: nets.autres, elementsVente: [...(memo.prix || []), ...tapes], composants: [...(memo.prixCarte || []), ...(memo.nani || [])], masquerNets: !voitTousLesNets(ctx), controleImpossible: memo.controleImpossible === true, leveInternes: new Set([...(memo.prixServices || []), ...(memo.ventesDossier || [])]) });
     if (!c.ok) return { erreur: "message_vide" };
     const pour = ctx.apporteur ? { destinataire: versApporteur ? "apporteur" : "client", ...(versApporteur && ctx.apporteur.nom ? { apporteur_nom: texte(ctx.apporteur.nom, 80) } : {}) } : {};
     return { genre: "reponse", titre: texte(e.titre, 120), donnees: { langue: e.langue, message: c.message, ...pour }, avertissements: c.avertissements };
@@ -2548,8 +2549,9 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
       for (const x of [sansConversation(t), ...jointes]) for (const n of montantsPresDuNet(x)) memo.internes.add(n);
       // Les prix de vente que la personne annonce elle-même, et les coûts qu'elle écrit (serviceDepuis, annonceParLaPersonne).
       const dits = montantsAnnonces(sansConversation(t));
-      for (const n of dits.annonces) memo.annonces.add(n);
-      for (const n of dits.couts) memo.coutsTapes.add(n);
+      // Le dernier message qui parle d'un montant l'emporte : un prix redonné après « net 2000 » redevient un prix.
+      for (const n of dits.annonces) memo.annonces.add(n), memo.coutsTapes.delete(n);
+      for (const n of dits.couts) memo.coutsTapes.add(n), memo.annonces.delete(n);
       if (conversationInterne) for (const n of montantsInternesDe(conversationsJointes(t))) memo.internes.add(n);
       // Le prix du client non corrigé ne vient jamais du bloc joint (revue de la PR 307) : la fonction le calcule sur la base à chaque échange.
       else if (conversationClient) for (const n of montantsDeNani(conversationsJointes(t))) memo.nani.add(n);
