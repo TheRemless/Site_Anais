@@ -347,7 +347,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     // Retour au point de départ à prix tapé : le titre garde le champ du prix (les lignes prises dans la base, elles, ont le cas général).
     if (sv.retourDepart && (!sv.lignesCustom || sv.ligneRetour)) n.titre.append(h("strong", null, tr("Retour au point de départ")), h("span", { class: "dsv-detail" }, texteRetour(sv)), prixRetour(sv), h("button", { class: "lien", type: "button", onclick: () => choisirDansBase(sv) }, tr("Choisir dans la base")));
     // Transfert privé hors catalogue lu par l'assistant : départ et arrivée déjà posés, le prix convenu se tape ici.
-    else if (sv.transfertLibre && (!sv.lignesCustom || sv.ligneLibre)) n.titre.append(h("strong", null, tr("Transfert privé hors catalogue")), h("span", { class: "dsv-detail" }, texteLibre(sv)), prixLibre(sv), h("button", { class: "lien", type: "button", onclick: () => choisirDansBase(sv) }, tr("Choisir dans la base")));
+    else if (sv.transfertLibre && (!sv.lignesCustom || sv.ligneLibre)) n.titre.append(h("strong", null, sv.transfertLibre.activite ? tr("Activité hors catalogue") : tr("Transfert privé hors catalogue")), h("span", { class: "dsv-detail" }, texteLibre(sv)), prixLibre(sv), h("button", { class: "lien", type: "button", onclick: () => choisirDansBase(sv) }, tr("Choisir dans la base")));
     else if (sv.lignesCustom) n.titre.append(h("strong", null, offre.titre), h("button", { class: "lien", type: "button", onclick: () => choisirDansBase(sv) }, tr("Ajouter une ligne")));
     else if (!offres.length) n.titre.append(h("strong", { class: "a-preciser" }, tr("À préciser")), h("span", { class: "dsv-phrase" }, `« ${sv.phrase.length > 90 ? `${sv.phrase.slice(0, 90)}…` : sv.phrase} »`), h("button", { class: "secondaire petit", type: "button", onclick: () => choisirDansBase(sv) }, tr("Choisir dans la base")));
     else if (offres.length === 1) n.titre.append(h("strong", null, offres[0].titre), h("span", { class: "dsv-detail" }, offres[0].detail));
@@ -490,7 +490,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   const deVersLibre = (sv) => ({ de: ((sv.saisie && sv.saisie.lieu) || sv.transfertLibre.de || "").trim(), vers: (((sv.saisie && sv.saisie.details) || {}).drop_off || sv.transfertLibre.vers || "").trim() });
   const texteLibre = (sv) => {
     const { de, vers } = deVersLibre(sv);
-    return [`${de || tr("Départ à préciser")} → ${vers || tr("Arrivée à préciser")}`, sv.prixLibre === null || sv.prixLibre === undefined ? tr("Hors catalogue : indiquez le prix convenu.") : ""].filter(Boolean).join(" · ");
+    return [sv.transfertLibre.libelle || `${de || tr("Départ à préciser")} → ${vers || tr("Arrivée à préciser")}`, sv.prixLibre === null || sv.prixLibre === undefined ? tr("Hors catalogue : indiquez le prix convenu.") : ""].filter(Boolean).join(" · ");
   };
   const majTitreLibre = (sv) => {
     const n = sv.noeuds && sv.noeuds.titre && sv.noeuds.titre.querySelector(".dsv-detail");
@@ -513,7 +513,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       return;
     }
     const p = modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null;
-    sv.ligneLibre = ligneTransfertPrive({ ...deVersLibre(sv), prix: sv.prixLibre, date: sv.date, partenaireId: p ? p.id : null }, sv.ligneLibre);
+    sv.ligneLibre = ligneTransfertPrive({ ...deVersLibre(sv), prix: sv.prixLibre, date: sv.date, partenaireId: p ? p.id : null, libelle: sv.transfertLibre.libelle || "" }, sv.ligneLibre);
     sv.lignesCustom = [sv.ligneLibre];
   }
 

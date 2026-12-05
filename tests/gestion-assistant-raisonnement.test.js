@@ -3,7 +3,8 @@
 // un prix refusé ne devient jamais en silence le prix du catalogue à la validation. Aucun appel réseau.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { executer, memoDepuis } from "../supabase/functions/agent/outils.js";
+import { executer, memoDepuis, montantsAnnonces, estActivite, capaciteDe } from "../supabase/functions/agent/outils.js";
+import { ligneTransfertPrive } from "../src/gestion/js/creation-voucher-calc.mjs";
 import { manquesDossier, prixRefuse, lieuxAVerifier } from "../src/gestion/js/agent-calc.mjs";
 
 const ENT = "11111111-1111-4111-8111-111111111111";
@@ -99,4 +100,59 @@ test("un prix refusé sur une ligne du catalogue bloque la validation en un gest
   assert.equal(prixRefuse(refuse), true);
   assert.deepEqual(manquesDossier({ client: { nom: "Test" }, services: [refuse] }), [{ champ: "prix", i: 0 }]);
   assert.deepEqual(manquesDossier({ client: { nom: "Test" }, services: [{ ...refuse, avertissements: [] }] }), [], "une offre sans refus se chiffre d'elle-même");
+});
+
+// ---- Relecture du 05.12.2026 ----------------------------------------------------------------------------------------------------
+test("prix annoncé ou coût recopié : seul un prix de vente annoncé passe quand il égale un net", () => {
+  const oui = ["Price 2500 THB not including park fees", "Fais le voucher\nPrivate boat with captain Dee\nprix : 2 500", "Price 2500, park fee cost not included", "2500", "total 2500"];
+  for (const t of oui) assert.ok(montantsAnnonces(t).annonces.has(2500), t);
+  const non = ["Net rates\nPrivate tour 2000", "[10:12] Captain Dee: we charge you 2000 for the boat", "On l'achète 2000 au capitaine", "Tarifs nets :\nPrice 2000", "net 2000", "Boat 2000", "> price 2000"];
+  for (const t of non) assert.ok(!montantsAnnonces(t).annonces.has(2000), t);
+});
+
+test("un coût recopié égal à un net reste refusé, sans le droit nets aussi", async () => {
+  for (const permissions of [DROITS, ["partenaires.lire"]]) {
+    const { s } = await proposer({}, { message: "Net rates\nPrivate boat 2500", permissions });
+    assert.deepEqual([s.prix, s.origine_prix], [null, "a_fixer"]);
+    assert.equal(prixRefuse(s), true);
+  }
+});
+
+test("« activite » ne lève jamais le contrôle des lieux d'un transfert", () => {
+  const prestations = [{ id: "t1", famille: "transfert" }];
+  const carte = { genre: "dossier", statut: "proposee", donnees: { services: [{ offre: { genre: "prestation", id: "t1" }, activite: true }] } };
+  assert.deepEqual(lieuxAVerifier(carte, { prestations }), ["pickup_a_verifier", "dropoff_a_verifier"]);
+  assert.equal(estActivite({ p: prestations[0], demandee: true }), false);
+  assert.equal(estActivite({ t: { id: "x" }, demandee: true }), false);
+});
+
+test("une activité hors catalogue exige son pickup et garde son nom", async () => {
+  const { s } = await proposer({ ref: "", activite: true, lieu_pickup: "", texte: "Sunset boat" });
+  assert.ok(s.avertissements.includes("pickup_a_verifier"));
+  assert.equal(ligneTransfertPrive({ de: "A", vers: "A", prix: 1, libelle: "Sunset boat" }).libelle, "Sunset boat");
+});
+
+test("capacité : seulement une taille de groupe, jamais un tarif par personne ni un âge", () => {
+  assert.equal(capaciteDe({ unite: "pp", capacite: "25 to 45 people" }), null);
+  assert.equal(capaciteDe({ unite: "ch", capacite: "Per child (3-9)" }), null);
+  assert.equal(capaciteDe({ unite: "grp", capacite: "Per child (3-9)" }), null);
+  assert.deepEqual(capaciteDe({ unite: "grp", capacite: "1 to 5 people (from age 4)" }), { min: 1, max: 5 });
+});
+
+test("le prix de la ligne demandée, tapé tel quel, garde la ligne choisie", async () => {
+  const { s } = await proposer({ prix_saisi: "2400" }, { message: "Test Client, price 2400" });
+  assert.equal(s.offre.id, id("b2"));
+  assert.ok(s.avertissements.includes("capacite_a_verifier"));
+});
+
+test("un partenaire n'est pas trouvé sur un mot courant, ni une fiche d'apporteur", async () => {
+  base.partenaires.push({ id: "a0000000-0000-4000-8000-000000000003", entite_id: ENT, nom: "Lanta Boat Hotel", actif: true, categorie: "apporteur" });
+  const r = await executer("chercher_catalogue", { famille: "tout", recherche: "lanta boat hotel" }, ctxAvec(DROITS), memoAvec(MESSAGE));
+  assert.equal(r.contenu.partenaires, undefined);
+  base.partenaires.pop();
+});
+
+test("une option au prix refusé bloque aussi la validation", () => {
+  assert.equal(prixRefuse({ prix: 100, origine_prix: "catalogue", options: [{ prix: 50, refuse: true }] }), true);
+  assert.equal(prixRefuse({ prix: 100, origine_prix: "catalogue", options: [{ prix: 50 }] }), false);
 });
