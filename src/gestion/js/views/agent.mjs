@@ -9,19 +9,19 @@ import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "..
 import { tr, N_, pluriel, langueActive, moisLong } from "../i18n.mjs";
 import { morceauxLiens, adresseEcran } from "../agent-liens.mjs";
 import { estOutilArgent, suggestionsArgent } from "../agent-argent-ecran.mjs";
-import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier } from "../agent-calc.mjs";
+import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier, prixRefuse, prixAConfirmer } from "../agent-calc.mjs";
 import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
 // Le même découpage que la recherche de WhatsApp : chaque mot qui commence par un mot cherché est marqué (AS-06).
 import { morceauxSurlignes } from "../whatsapp-relie-calc.mjs";
 import { texteDuree } from "../agent-planifier.mjs";
-import { clePaire, detailMorceaux } from "../agent-temps.mjs";
+// detailMorceaux d'agent-temps.mjs, recopié : ce fichier (jumeau de la fonction) ne se charge qu'à l'ajout d'une durée (ajouterTemps).
+const detailMorceaux = (morceaux = []) => morceaux.map((m) => (m.genre === "ferry" ? `ferry : ${texteDuree(m.duree_min)}` : `${m.de} → ${m.vers} : ${texteDuree(m.duree_min)}`)).join(", ");
 import { lireMessage } from "../demande-calc.mjs";
 import { numeroAffiche } from "../demandes-site-calc.mjs";
 import { libelleUnite } from "../partenaires-calc.mjs";
 import { lireConfirmation, ressembleAConfirmation } from "../confirmation-calc.mjs";
 import { demandeDeTaxi, entrepriseTaxi } from "../taxi-calc.mjs";
 import { aujourdhui, formatMontant } from "../calc.mjs";
-import { correctionsDepuisCarte, dossierDeLaCarte } from "../agent-apprendre.mjs";
 import { phraseInterne } from "../agent-apprendre-texte.mjs";
 import { rafraichirBandeauCredit } from "./bandeau-credit.mjs";
 import { messageQuotaAtteint } from "../quota-ia-calc.mjs";
@@ -138,6 +138,7 @@ const STATUTS_AMELIORATION = {
   echec: N_("En attente de l'éditeur"),
 };
 
+const PRIX_A_REDONNER = N_("Un prix a été refusé : redonnez-le à l'Assistant (« prix 3500 »).");
 const AVERTISSEMENTS = {
   signature_retiree: N_("La signature en bas a été retirée : la réponse ne signe pas."),
   nom_prestataire: N_("Le message cite un partenaire : à retirer avant d'envoyer."),
@@ -148,6 +149,11 @@ const AVERTISSEMENTS = {
   // 22.11.2026 : le prix écrit par Nani à un nouveau client, sans fiche encore (clientProbable). Repère seulement, rien n'est bloqué.
   prix_nani_a_verifier: N_("Un prix vient d'un message de l'équipe à un contact pas encore relié à une fiche client : vérifiez-le avant de valider."),
   prix_egal_net: N_("Un prix proposé est égal à un net interne : il a été laissé vide."),
+  // 04.12.2026 : le prix écrit par la personne est repris même s'il égale un net, et signalé seulement à qui voit les nets.
+  prix_egal_net_tape: N_("Le prix que vous avez écrit est égal à un net du catalogue : il est repris tel quel, confirmez-le sur le bouton."),
+  // 04.12.2026 : plusieurs lignes de même libellé ne diffèrent que par leur capacité (nombre de personnes).
+  ligne_changee_capacite: N_("La ligne demandée ne convenait pas au nombre de personnes : la carte a pris la ligne de même libellé et de même formule dont la capacité convient."),
+  capacite_a_verifier: N_("Le nombre de personnes ne tient dans aucune ligne de capacité de ce tarif : vérifiez la ligne choisie."),
   prix_client_sans_net: N_("Le prix écrit par le client n'a pas pu être comparé au net : il a été laissé vide."),
   prix_sous_net: N_("Le prix écrit par le client est au niveau du net ou en dessous : il a été laissé vide. Fixez-le avec « Vérifier avant »."),
   reference_inconnue: N_("Un service proposé n'existe pas au catalogue : choisissez-le à la main."),
@@ -207,6 +213,8 @@ const ETAPES = {
   compta_a_boucler: N_("Je cherche ce qui manque"),
   compta_fiduciaire: N_("Je regarde la fiduciaire"),
   compta_detail: N_("Je reprends le calcul"),
+  compta_noter: N_("Je prépare la carte"),
+  compta_repondre: N_("Je prépare la réponse à cette question"),
   proposer_dossier: N_("Je prépare le dossier"),
   proposer_reservation: N_("Je prépare le service"),
   proposer_modification: N_("Je prépare la modification"),
@@ -248,6 +256,8 @@ const motifs = new Map();
 // dossier). Un second geste sur la même carte ne relance rien, même depuis un écran refait ; la base, elle, ne laisse prendre une carte
 // qu'une fois (migration 120).
 const enValidation = new Set();
+// Les cartes d'argent (agent-argent.mjs) : chargées à la première carte de la discussion, jamais pour les autres.
+let moduleArgent = null;
 // Cartes qui ont déjà enregistré quelque chose (relecture de la PR 337) : notées dès la création, dans l'écran et dans l'onglet
 // (sessionStorage), avant même que la base les dise validées. Un nouveau tap ne refait jamais rien : il ne fait que noter la carte validée.
 const cartesFaites = new Set();
@@ -925,7 +935,7 @@ export async function vueAgent(idOuvert = "") {
       const c = it.carte;
       const r = c.statut === "validee" ? resultats.get(c.id) || dossiersDeLaCarte(c, { conv, dossiers: etat.brut.dossiers || [], cartes: fil.cartes }) : null;
       const m = motifs.get(c.id);
-      return [signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? marqueFil() : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
+      return [c.genre === "argent" ? `${JSON.stringify(c.resultat || null)}${!!moduleArgent}${remplacee(c)}` : "", signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? marqueFil() : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
     }
     if (it.genre === "personne") return [i === 0 && conv && conv.whatsapp_conversation_id ? `wa:${conv ? titreDe(conv) : ""}` : "", it.auteur || "", nomWaLiee()].join("|");
     if (it.genre === "pieces") return it.auteur || "";
@@ -1640,7 +1650,7 @@ export async function vueAgent(idOuvert = "") {
               i === 0 ? h("span", null, tr("Pickup")) : null,
               p.rendezVous ? h("span", null, p.fourchette ? tr("Rendez-vous, arrivée prévue vers {h}", { h: p.fourchette[0] }) : tr("Rendez-vous")) : p.fourchette ? h("span", null, tr("Arrivée entre {a} et {b}", { a: p.fourchette[0], b: p.fourchette[1] })) : null,
               p.attente ? h("span", null, tr("{m} min sur place, départ à {h}", { m: p.attente, h: p.depart })) : null,
-              p.trajet ? h("span", { class: "agent-trajet" }, p.trajet.morceaux ? detailMorceaux(p.trajet.morceaux, texteDuree) : sousTrajet(p.trajet)) : null,
+              p.trajet ? h("span", { class: "agent-trajet" }, p.trajet.morceaux ? detailMorceaux(p.trajet.morceaux) : sousTrajet(p.trajet)) : null,
               p.trajet && p.trajet.morceaux ? h("span", { class: "agent-trajet" }, tr("{m} min de marge", { m: p.trajet.marge_min })) : null,
               p.trajet && p.trajet.source_url ? h("a", { class: "agent-trajet", href: p.trajet.source_url, target: "_blank", rel: "noopener noreferrer" }, tr("Source de l'estimation")) : null
             )
@@ -1659,6 +1669,11 @@ export async function vueAgent(idOuvert = "") {
   const devise = () => reglages().devise || "THB";
   const jourCourt = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString(langueActive() === "en" ? "en-GB" : "fr-FR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "");
   // Les prix comme partout dans Gestion (formatMontant, design n° 15) : « THB 2'300 ».
+  // Un prix égal à un net : le bouton nomme le montant, la personne le confirme en créant.
+  const avecConfirmation = (action, donnees, libelle) => {
+    const montants = prixAConfirmer(donnees);
+    return montants.length && !action.bloque ? { ...action, libelle: tr(libelle, { montant: montants.map((m) => formatMontant(Number(m), devise())).join(", ") }) } : action;
+  };
   const prixTexte = (s) => (s.prix === null || s.prix === undefined ? h("span", { class: "agent-prix vide" }, tr("Prix à fixer")) : h("span", { class: "agent-prix" }, formatMontant(Number(s.prix), devise()), h("small", null, s.origine_prix === "saisi" ? tr("donné par vous") : s.origine_prix === "devis" ? tr("devis calculé") : s.origine_prix === "client_non_corrige" ? [tr("prix du client, non corrigé par Nani"), s.prix_catalogue !== undefined && s.prix_catalogue !== null ? ` · ${tr("catalogue : {prix}", { prix: formatMontant(Number(s.prix_catalogue), devise()) })}` : ""].join("") : tr("catalogue"))));
   // L'heure de pickup manque : dit sur la carte, comme « Prix à fixer », avant de créer le dossier (design n° 5).
   // Les sièges enfant ou bébé lus par l'Assistant (22.11.2026), dits sur la carte avant de créer.
@@ -1835,7 +1850,7 @@ const remarquesCarte = (s) => {
     // Une carte à compléter (AS-08) ne se valide pas d'un geste : elle ne compte pas.
     return toutes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre) && !aCompleter(c));
   };
-  const aCompleter = (c) => c.genre === "dossier" && !estCourse(c) && !carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0;
+  const aCompleter = (c) => (c.genre === "dossier" && prixAConfirmer(donneesCarte(c)).length > 0) || (c.genre === "reservation" && (prixRefuse(donneesReservation(c).service) || prixAConfirmer(donneesReservation(c)).length > 0)) || (c.genre === "modification" && (!!(c.donnees.option && c.donnees.option.refuse) || prixAConfirmer(c.donnees).length > 0)) || (c.genre === "dossier" && !estCourse(c) && ((donneesCarte(c).services || []).some(prixRefuse) || (!carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0)));
   // « nom du client, prix de Krabi → Lanta »
   const texteManques = (manques, d) =>
     manques
@@ -1855,11 +1870,28 @@ const remarquesCarte = (s) => {
     const p = c.decide_par && c.decide_par !== moi ? prenomEquipe(equipe, c.decide_par) : "";
     return p ? h("span", { class: "agent-carte-par" }, ` ${tr("par {prenom}", { prenom: p })}`) : null;
   };
+  const toutesLesCartes = () => [...fil.cartes, ...(vivant ? vivant.items.filter((it) => it.genre === "carte").map((it) => it.carte).filter((v) => !fil.cartes.some((c) => c.id === v.id)) : [])];
+  const remplacee = (c) => !!moduleArgent && moduleArgent.remplacee(c, toutesLesCartes());
+  function carteArgentIci(c) {
+    if (moduleArgent) return moduleArgent.carteArgent(c, { valider: () => valider(c), changer: (id) => { redessiner(c); const champ = document.getElementById(id); if (champ) champ.focus({ preventScroll: true }); } });
+    import("./agent-argent.mjs").then((m) => { moduleArgent = m; for (const x of toutesLesCartes()) if (x.genre === "argent") redessiner(x); }).catch((err) => console.error("agent : carte d'argent", err));
+    return { corps: [h("p", { class: "aide" }, tr("Chargement…"))], action: null };
+  }
+  const defaireCarte = (c) => moduleArgent.defaireCarte(c, { enValidation, motifCarte, finir: (x) => {
+    const maj = toutesLesCartes().find((y) => y.id === x.id);
+    if (maj) redessiner(Object.assign(maj, { resultat: x.resultat }));
+  } });
   function carte(c) {
     const d = c.donnees || {};
     const corps = [];
     let action = null;
-    if (estCourse(c)) {
+    if (c.genre === "argent") {
+      const a = carteArgentIci(c);
+      corps.push(...a.corps);
+      const depassee = remplacee(c);
+      if (depassee) corps.push(h("p", { class: "agent-carte-manque" }, tr("Remplacée par une carte plus récente.")));
+      action = a.action && !depassee ? { ...a.action, ...(a.action.ecran ? { puis: { libelle: tr("Ouvrir l'écran"), faire: () => naviguer(a.action.ecran) } } : {}) } : null;
+    } else if (estCourse(c)) {
       // Course de taxi : ce que la lecture habituelle des confirmations a compris, avant de créer le dossier et la Booking confirmation.
       const lu = lireConfirmation(d.course.texte || "", { aujourdhui: aujourdhui() }).valeurs || {};
       corps.push(h("p", { class: "agent-carte-client" }, [lu.nom, lu.telephone].filter(Boolean).join(", ")), h("ul", { class: "agent-services" }, h("li", null, h("span", null, h("strong", null, [lu.pickup, lu.dropoff].filter(Boolean).join(" → ") || lu.programme || tr("Course")), h("small", null, [jourCourt(lu.date), lu.heure && tr("pickup {h}", { h: lu.heure }), lu.adultes ? pluriel(Number(lu.adultes) || 0, N_("{n} adulte"), N_("{n} adultes")) : ""].filter(Boolean).join(", "))), lu.prix ? h("span", { class: "agent-prix" }, `${lu.prix} ${devise()}`) : h("span", { class: "agent-prix vide" }, tr("Prix à fixer")))));
@@ -1886,6 +1918,12 @@ const remarquesCarte = (s) => {
         corps.push(h("p", { class: "agent-carte-manque" }, tr("À compléter : {liste}.", { liste: texteManques(manques, du) })));
         action = { libelle: tr("Compléter"), faire: () => ouvrirDossier(c, { champ: manques[0] }), puis: null };
       }
+      // Un prix refusé (04.12.2026) : sur une carte sans fiche à ouvrir (deux entreprises, autre entreprise), rien ne se crée au tarif du
+      // catalogue ; la personne redonne le prix à l'Assistant.
+      if (c.statut === "proposee" && (mixte || ailleurs || aChoisir) && (du.services || []).some(prixRefuse)) action = { ...action, bloque: true, motifBloque: tr(PRIX_A_REDONNER) };
+      else if (c.statut === "proposee" && (du.services || []).some(prixRefuse)) corps.push(h("p", { class: "aide" }, tr("Pour garder votre prix, redonnez-le à l'Assistant. « Compléter » crée au tarif du catalogue, affiché dans la fiche.")));
+      // Seulement quand le bouton crée : « Compléter » ouvre la fiche, son libellé reste.
+      if (!manques.length) action = avecConfirmation(action, du, N_("Confirmer {montant} et créer"));
       // Envoyé par un apporteur (PR D) : son nom, et chaque entreprise de la carte où il n'a pas de fiche (le dossier s'y crée sans lui).
       if (d.apporteur && d.apporteur.nom) corps.push(...blocApporteurCarte(d.apporteur, u ? ids : [etat.entiteId]));
       // « Calculer le devis » (devis-carte.mjs) : lancé par Nani, seulement quand trajet, personnes et date sont connus.
@@ -1895,10 +1933,13 @@ const remarquesCarte = (s) => {
       corps.push(h("p", null, tr("Dossier {ref}", { ref: d.dossier_ref || "" })), avecChampsLieux(c, h("ul", { class: "agent-services" }, h("li", null, h("span", null, h("strong", null, s.libelle || s.texte), h("small", null, ...[jourCourt(s.date), s.heure_pickup && tr("pickup {h}", { h: s.heure_pickup }), s.vol && tr("vol {v}", { v: s.vol }), siegesTexte(s), bagagesTexte(s)].filter(Boolean).flatMap((x, j) => (j ? [", ", x] : [x]))), optionsCarte_(s, champQteOption(c, 0)), remarquesCarte(s)), prixTexte(s)))));
       // Une option sans prix bloque l'ajout, comme sur la carte « modification » (relecture de la PR 359, N3) : « Vérifier avant » reste là.
       const optionSansPrix = (s.options || []).some((o) => o.prix === null || o.prix === undefined);
-      action = { libelle: tr("Ajouter au dossier"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirReservation(c) }, bloque: lieuxCarte(c).length > 0 || optionSansPrix, ...(optionSansPrix ? { motifBloque: tr("Le prix d'une option est à saisir : ouvrez « Vérifier avant ».") } : {}) };
+      const refuse = prixRefuse(s);
+      action = { libelle: tr("Ajouter au dossier"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirReservation(c) }, bloque: lieuxCarte(c).length > 0 || optionSansPrix || refuse, ...(optionSansPrix ? { motifBloque: tr("Le prix d'une option est à saisir : ouvrez « Vérifier avant ».") } : refuse ? { motifBloque: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") } : {}) };
+      action = avecConfirmation(action, { service: s }, N_("Confirmer {montant} et ajouter"));
     } else if (c.genre === "modification") {
       corps.push(h("p", null, h("strong", null, d.libelle)), h("p", { class: "agent-modif" }, LIBELLES_MODIF[d.champ] ? h("span", null, tr(LIBELLES_MODIF[d.champ]), " ") : null, h("del", null, d.avant || tr("vide")), " ", icone("fleche", 16), " ", h("ins", null, d.valeur)), d.raison ? h("p", { class: "aide" }, d.raison) : null);
-      action = { libelle: tr("Appliquer"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirModification(c) } };
+      action = { libelle: tr("Appliquer"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirModification(c) }, ...(d.option && d.option.refuse ? { bloque: true, motifBloque: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") } : {}) };
+      action = avecConfirmation(action, d, N_("Confirmer {montant} et appliquer"));
     } else if (c.genre === "temps") {
       corps.push(h("p", { class: "agent-modif" }, h("strong", null, d.de), " ", icone("inverser", 16), " ", h("strong", null, d.vers), " ", h("span", null, texteDuree(d.duree_min))), h("p", { class: "aide" }, [d.ferry ? tr("ferry") : "", d.marge_min ? tr("marge {m} min", { m: d.marge_min }) : "", d.source].filter(Boolean).join(", ")));
       action = { libelle: tr("Ajouter à la table"), faire: () => valider(c) };
@@ -1968,26 +2009,28 @@ const remarquesCarte = (s) => {
     const lieuxManquants = lieuxCarte(c).filter((a) => !(c.avertissements || []).includes(a));
     const avertissements = [...(c.avertissements || []).filter((a) => !(resolu && a === "entreprise_a_choisir") && !((a === "pickup_a_verifier" || a === "dropoff_a_verifier") && !lieuxCarte(c).includes(a))), ...lieuxManquants, ...(c.statut === "proposee" && siegesAVerifier(c) ? ["sieges_a_verifier"] : []), ...(c.statut === "proposee" && siegesAChoisir(c) && !(c.avertissements || []).includes("sieges_a_choisir") ? ["sieges_a_choisir"] : [])];
     const avert = avertissements.length && c.genre !== "amelioration" ? h("ul", { class: "assistant-avertissements" }, avertissements.map((a) => h("li", null, texteAvertissement(a)))) : null;
-    const libelles = { dossier: estCourse(c) ? N_("Course") : N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: c.genre === "reponse" && d.destinataire === "apporteur" ? N_("Réponse à l'apporteur") : N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer") };
+    const libelles = { dossier: estCourse(c) ? N_("Course") : N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: c.genre === "reponse" && d.destinataire === "apporteur" ? N_("Réponse à l'apporteur") : N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: c.genre === "argent" && moduleArgent ? moduleArgent.genreArgent(c) : N_("Argent") };
     // Une demande envoyée montre son suivi (envoyée, PR prête, en ligne, refusée).
     const suivi = c.genre === "amelioration" && c.statut === "validee" ? (ameliorations || []).find((a) => a.carte_id === c.id) : null;
     const decidee = c.statut !== "proposee";
     const motif = motifs.get(c.id);
+    // Une carte d'argent dit déjà son geste au-dessus : son titre est la personne.
+    const titreCarte = c.genre === "argent" ? d.partenaire || d.client || "" : c.titre;
     return h(
       "article",
       { class: `agent-carte ${c.statut}`, "data-carte": c.id },
-      h("header", null, h("span", { class: "agent-carte-genre" }, tr(libelles[c.genre] || N_("Proposition"))), c.titre && c.titre !== tr(libelles[c.genre] || "") ? h("h3", null, c.titre) : null),
+      h("header", null, h("span", { class: "agent-carte-genre" }, tr(libelles[c.genre] || N_("Proposition"))), titreCarte && titreCarte !== tr(libelles[c.genre] || "") ? h("h3", null, titreCarte) : null),
       ...corps,
       avert,
       decidee
-        ? h("div", { class: "agent-carte-fin" }, h("p", { class: "agent-carte-sort" }, icone(c.statut === "validee" ? "coche" : "fermer", 16), suivi ? tr(STATUTS_AMELIORATION[suivi.statut] || N_("Envoyée, en préparation")) : c.statut === "validee" ? (c.genre === "amelioration" ? tr("Envoyée") : c.genre === "reglage" ? tr("Appliqué") : tr("Validée")) : tr("Écartée"), decidePar(c)), c.statut === "validee" ? suite(c) : null)
+        ? h("div", { class: "agent-carte-fin" }, h("p", { class: "agent-carte-sort" }, icone(c.statut === "validee" ? "coche" : "fermer", 16), suivi ? tr(STATUTS_AMELIORATION[suivi.statut] || N_("Envoyée, en préparation")) : c.statut === "validee" ? (c.genre === "amelioration" ? tr("Envoyée") : c.genre === "reglage" ? tr("Appliqué") : c.genre === "argent" ? (c.resultat && c.resultat.defait_le ? tr("Annulée") : tr("Enregistrée")) : tr("Validée")) : tr("Écartée"), decidePar(c)), c.statut === "validee" ? suite(c) : null)
         : h(
             "div",
             { class: "actions gauche" },
             motif ? h("p", { class: "erreur-form pleine-largeur", role: "alert" }, motif.motif) : null,
             motif && motif.entreprise ? h("button", { class: "principal", type: "button", onclick: () => passerA(motif.entreprise, d.course ? d.course.texte : "") }, tr("Passer à {nom}", { nom: motif.entreprise.nom })) : null,
             action && action.bloque ? h("p", { class: "aide pleine-largeur" }, action.motifBloque || tr("Remplissez le pickup ou le drop-off ci-dessus pour valider.")) : null,
-            action ? lierBouton(h("button", { class: motif && motif.entreprise ? "secondaire" : "principal", type: "button", disabled: !!action.bloque || enValidation.has(c.id), "aria-busy": enValidation.has(c.id) ? "true" : null, onclick: (e) => agir(e.currentTarget, action) }, enValidation.has(c.id) ? tr("Création…") : action.libelle), action) : null,
+            action ? lierBouton(h("button", { class: motif && motif.entreprise ? "secondaire" : "principal", type: "button", disabled: !!action.bloque || enValidation.has(c.id), "aria-busy": enValidation.has(c.id) ? "true" : null, onclick: (e) => agir(e.currentTarget, action) }, enValidation.has(c.id) ? (c.genre === "argent" ? tr("Enregistrement…") : tr("Création…")) : action.libelle), action) : null,
             action && action.puis ? h("button", { class: "secondaire", type: "button", disabled: enValidation.has(c.id), onclick: () => !enValidation.has(c.id) && action.puis.faire() }, action.puis.libelle) : null,
             h("button", { class: "secondaire", type: "button", disabled: enValidation.has(c.id), onclick: () => !enValidation.has(c.id) && ecarter(c) }, tr("Écarter"))
           )
@@ -2018,6 +2061,7 @@ const remarquesCarte = (s) => {
   // rechargement ou un retour, la suite se retrouve par les dossiers réellement créés (dossier relié, dossier lié), pas par la mémoire de
   // la visite (design n° 5). Un bouton principal par document, « Ouvrir le dossier » en lien.
   function suite(c) {
+    if (c.genre === "argent") return moduleArgent ? moduleArgent.suiteArgent(c, { defaire: (bouton) => agir(bouton, { faire: () => defaireCarte(c) }) }) : null;
     const r = resultats.get(c.id) || dossiersDeLaCarte(c, { conv, dossiers: etat.brut.dossiers || [], cartes: fil.cartes });
     if (!r || !r.dossier) return null;
     const dossier = r.dossier;
@@ -2070,7 +2114,8 @@ const remarquesCarte = (s) => {
     noeuds.set(cle, n);
     corpsCourant = corpsCourant.map((x) => (x === ancien ? n : x));
     if (vivant) vivant.noeuds = vivant.noeuds.map((x) => (x === ancien ? n : x));
-    if (ancien && ancien.isConnected) ancien.replaceWith(n);
+    // `parentNode` et non `isConnected` : une carte peut se refaire avant que l'écran soit posé dans la page (code de la carte arrivé entre-temps).
+    if (ancien && ancien.parentNode) ancien.replaceWith(n);
     majToutValider();
   }
   // ---- Prise d'une carte en équipe (migration 133, relecture de la PR 366) -------------------------------------------------------
@@ -2242,6 +2287,8 @@ const remarquesCarte = (s) => {
   }
   async function apresValidation(c, { dossierId = null, enregistre = null, entiteId = etat.entiteId, typeLie = null, ecran = null } = {}) {
     try {
+      // Chargé après la validation seulement : ce code n'a rien à faire dans le premier affichage de l'écran.
+      const { correctionsDepuisCarte, dossierDeLaCarte } = await import("../agent-apprendre.mjs");
       const id = dossierDeLaCarte(c, { dossierId });
       if (id && conv && !conv.dossier_id && lierDossierConversation(c, typeLie)) {
         const maj = await etat.store.agentMajConversation(conv.id, { dossier_id: id });
@@ -2356,7 +2403,16 @@ const remarquesCarte = (s) => {
     try {
       const arret = await avantCreer();
       if (arret) r = { ok: false, motif: arret, perdue: true };
+      else if (c.genre === "argent") {
+        // L'argent et la carte s'écrivent ensemble dans la base (agent_argent, migration 263) ; jamais par « Tout valider » (VALIDABLES).
+        r = !seule || remplacee(c) ? { ok: false, motif: tr("Cette carte se valide une par une, sur elle-même.") } : await (moduleArgent || (moduleArgent = await import("./agent-argent.mjs"))).ecrireArgent(c);
+        if (!r.ok && !r.motif) r = { ...r, motif: motifCarte(r.refus) };
+      }
       else if (volAVerifier) r = { ok: false, motif: tr("Numéro de vol lu sur une pièce jointe : vérifiez-le avec « Vérifier avant ».") };
+      // Un prix refusé ne se valide jamais d'un geste, quel que soit le bouton : le tarif du catalogue ne le remplace pas en silence.
+      else if (c.genre === "dossier" && !estCourse(c) && (donneesCarte(c).services || []).some(prixRefuse)) r = { ok: false, motif: tr(PRIX_A_REDONNER) };
+      else if (c.genre === "reservation" && prixRefuse(donneesReservation(c).service)) r = { ok: false, motif: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") };
+      else if (c.genre === "modification" && c.donnees && c.donnees.option && c.donnees.option.refuse) r = { ok: false, motif: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") };
       // Plus de sièges que d'enfants et de bébés (relecture de la PR 315) : jamais validé d'un geste, Nani confirme dans la fiche.
       else if (siegesAVerifier(c)) r = { ok: false, motif: tr("Plus de sièges enfant ou bébé que d'enfants et de bébés : vérifiez avec « Vérifier avant ».") };
       // Un enfant ou un bébé sans choix des sièges (Jérémy, 22.11.2026) : jamais validé d'un geste ; la fiche, elle, exige le choix.
@@ -2392,7 +2448,8 @@ const remarquesCarte = (s) => {
       if (seule) toast((r && r.motif) || tr("Rien n'a été enregistré."), true);
       return false;
     }
-    await noterReussite(c, r);
+    if (c.genre === "argent") await marquerValidee(c);
+    else await noterReussite(c, r);
     return true;
   }
   // Une carte enregistrée : la conversation se relie au dossier et les corrections sont gardées (apresValidation), puis la carte est validée.
@@ -2603,6 +2660,8 @@ const remarquesCarte = (s) => {
       // Migration 133 : la carte revérifiée juste avant d'écrire.
       const arret = avantCreer ? await avantCreer() : null;
       if (arret) return { ok: false, motif: arret };
+      // La table des temps (agent-temps.mjs) ne se charge qu'à cet ajout : elle n'a rien à faire dans le premier affichage de l'écran.
+      const { clePaire } = await import("../agent-temps.mjs");
       await etat.store.enregistrerTempsTrajets(etat.entiteId, [{ de: d.de, vers: d.vers, cle: clePaire(d.de, d.vers), mode: "route", duree_min: d.duree_min, ferry: !!d.ferry, marge_min: d.marge_min || 0, source: d.source || "", source_date: new Date().toISOString().slice(0, 10), a_verifier: false, origine: "agent" }]);
       toast(tr("Durée ajoutée à la table des temps de trajet."));
       return { ok: true };

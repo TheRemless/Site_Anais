@@ -411,6 +411,7 @@ const JOUR_ORG = {
   paie_annuler: "migration 212 : jour d'annulation imprimé, plus l'horodatage",
   envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
   effacer_personne_interne: "migration 248 : un voyage est en cours ou à venir au jour de l'agence",
+  agent_argent: "migration 263 : borne « dans le futur » d'une commission ou d'un paiement de client, plus l'horodatage de la carte",
   nets_payer: "migration 236 : borne « dans le futur » de la date d'un paiement au partenaire",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
 };

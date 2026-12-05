@@ -30,17 +30,22 @@ import { moduleAllume, fonctionnementDe } from "./modules.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 import { texteManque, netAZero } from "./fiduciaire-textes.mjs";
-import { propre, refMouvement, NOMS_OUTILS_COMPTA } from "./agent-banque-lecture.mjs";
+import { propre, refMouvement, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE } from "./agent-banque-lecture.mjs";
 // Le moteur des questions de la comptabilité (écran Comptabilité, PR 475) : « noté mais introuvable en banque ». Une seule règle pour les deux.
 import { resteAFaire, utiles, importPartiel } from "./comptabilite-calc.mjs";
 import { etapesEntreprise, regleeSelon, lireQuestions } from "./comptabilite-lectures.mjs";
 import { ongletsDe } from "./comptabilite-acces.mjs";
 import { NOMS_ETAPES, texteEtape } from "./comptabilite-textes.mjs";
+import { refQuestion } from "./agent-argent-questions.mjs";
+import { executerEcriture } from "./agent-argent.mjs";
+import { montantsDits, devisesDites, parolesRecentes } from "./agent-argent-calc.mjs";
+// Les cartes d'argent (agent-argent.mjs) : mêmes lectures, mêmes droits. Elles préparent une carte et n'écrivent rien ici.
+export { OUTILS_ECRITURE, outilsEcriture } from "./agent-argent.mjs";
 
 // La banque_fiches_possibles de la Banque classe les paiements des clients avec la même fonction que l'écran « Expliquer ».
 export { paiementsCandidats };
 
-export { NOMS_OUTILS_COMPTA };
+export { NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE };
 export const LIGNES_MAX = 15;
 export const PARTENAIRES_MAX = 15;
 export const MOIS_MAX = 12;
@@ -96,10 +101,11 @@ const c2 = (x) => Math.round(Number(x || 0) * 100);
 // Une somme au centime de montants déjà calculés par les écrans, dans une même devise.
 const total = (liste, f = (x) => x) => liste.reduce((s, x) => s + c2(f(x)), 0) / 100;
 const plat = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const motsDe = (s) => plat(s).split(/[^a-z0-9]+/).filter(Boolean);
-const contient = (texte, mots) => {
-  const t = plat(texte);
-  return mots.every((m) => t.includes(m));
+export const motsDe = (s) => plat(s).split(/[^a-z0-9]+/).filter(Boolean);
+// Chaque mot cherché commence un mot du texte (« err » ne trouve pas « Perrin ») ; un numéro se dit aussi sans ses zéros (« 142 » pour « 2026-0142 »).
+export const contient = (texte, mots) => {
+  const t = motsDe(texte);
+  return mots.every((m) => t.some((w) => w.startsWith(m) || (/^\d+$/.test(m) && w.replace(/^0+/, "").startsWith(m))));
 };
 const moisValide = (s) => typeof s === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 const moisDe = (iso) => String(iso || "").slice(0, 7);
@@ -159,7 +165,7 @@ export const aUnAccesCompta = (entreprises, options) => (entreprises || []).some
 export const peutLireCompta = (ctx) =>
   !!(ctx && ctx.compta && ctx.compta.permis === true && ["entreprises", "options", "reservations", "nets", "dossiers", "clients", "partenaires", "sortisBanque", "sortiesEnAttente", "faits", "aPreparer", "factures", "releveLignes", "releveVersions", "calcul", "journal", "paiementsDossiers", "documents", "paie", "comptes", "devisesCachees", "banqueMois", "paiements", "imports", "partsFiches", "contreparties", "disparues", "reponses"].every((f) => typeof ctx.compta[f] === "function"));
 
-const libelleEntreprise = (e) => propre(e.nom || e.slug, 60);
+export const libelleEntreprise = (e) => propre(e.nom || e.slug, 60);
 function choisirEntreprises(entreprises, saisie) {
   const mots = motsDe(saisie);
   if (!mots.length) return entreprises;
@@ -170,7 +176,7 @@ function choisirEntreprises(entreprises, saisie) {
 
 // Le contexte d'un appel : les droits relus à chaque appel. La réservation de la discussion ne se fait pas ici : elle est posée AVANT la
 // lecture, par outil (banque-lecture.js, droitsAReserver).
-async function ouvrir(ctx, saisie) {
+export async function ouvrir(ctx, saisie) {
   const [toutes, options] = await Promise.all([ctx.compta.entreprises(), ctx.compta.options()]);
   const choisies = choisirEntreprises(toutes || [], saisie);
   const a = new Map((toutes || []).map((e) => [e.id, accesDe(e, options || [])]));
@@ -178,7 +184,7 @@ async function ouvrir(ctx, saisie) {
 }
 
 // Les lignes d'une entreprise, lues une fois par appel.
-function donneesDe(ctx, e, acces) {
+export function donneesDe(ctx, e, acces) {
   const memo = new Map();
   const une = (cle, f) => {
     if (!memo.has(cle)) memo.set(cle, f());
@@ -552,7 +558,7 @@ async function dus(entree, ctx) {
 }
 
 // ---- La banque d'un mois -----------------------------------------------------------------------------------------------------------------
-const etiquetteCompte = (c) => {
+export const etiquetteCompte = (c) => {
   const fin = String(c.numero || "").replace(/\D/g, "").slice(-4);
   return `${propre(c.libelle || c.banque || "Compte", 40)}${fin ? ` …${fin}` : ""}`;
 };
@@ -723,7 +729,7 @@ async function pointDuMois(entree, ctx) {
 
 // ---- Noté mais introuvable en banque (controles-compta-calc.mjs) --------------------------------------------------------------------------
 export const CONSTATS_MAX = 8;
-const jourPlus = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+export const jourPlus = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const moisSuivant = (mois) => debutMois(`${mois}-01`, 1).slice(0, 7);
 // Le mois vu comme l'écran Comptabilité le voit : les mêmes lectures (avec les droits de la personne), la même composition de la liste et des
 // questions (comptabilite-lectures.mjs). Une seule fois par appel.
@@ -773,7 +779,7 @@ async function contexteDe(ctx, o, e) {
   };
 }
 const MOIS_DE_CLOTURE = new WeakMap();
-async function cloturePour(ctx, o, mois) {
+export async function cloturePour(ctx, o, mois) {
   let parMois = MOIS_DE_CLOTURE.get(o);
   if (!parMois) MOIS_DE_CLOTURE.set(o, (parMois = new Map()));
   if (parMois.has(mois)) return parMois.get(mois);
@@ -855,6 +861,7 @@ async function unConstat(ctx, o, r, c) {
   const piste = (c.solutions || []).some((s) => s.code === "rattacher");
   const premier = (c.solutions || []).map(lienDe).find(Boolean);
   return {
+    ref: refQuestion(r.d.mois, c.id),
     entreprise: libelleEntreprise(e),
     montant: c.montant,
     devise: String(c.devise || cx.devise()).toUpperCase(),
@@ -888,7 +895,7 @@ async function constatsDuMois(ctx, o, mois) {
 async function partieConstats(ctx, o, mois) {
   const r = await constatsDuMois(ctx, o, mois);
   return {
-    ...(r.liste.length ? { constats: r.liste, total_constats: r.bruts.length, comment_en_parler: "Réponds d'abord à la question posée. Ces constats ne viennent ensuite que si elle demande où en est le mois, si c'est bon ou ce qui manque : un seul, ce qui est vérifié, ce qui est supposé, les solutions dans l'ordre, puis UNE question courte. Rien n'est fait : les gestes se font dans l'écran du lien." } : {}),
+    ...(r.liste.length ? { constats: r.liste, total_constats: r.bruts.length, comment_en_parler: "Réponds d'abord à la question posée. Ces constats ne viennent ensuite que si elle demande où en est le mois, si c'est bon ou ce qui manque : un seul, ce qui est vérifié, ce qui est supposé, les solutions dans l'ordre, puis UNE question courte. Rien n'est fait." } : {}),
     ...(r.non_verifiable.length ? { controles_banque_non_faits: r.non_verifiable } : {}),
     ...(r.plus_tard ? { montants_a_verifier_plus_tard: r.plus_tard } : {}),
   };
@@ -1269,10 +1276,12 @@ function etatDe(x) {
 }
 
 export async function executerCompta(nom, entree, ctx) {
-  if (!NOMS_OUTILS_COMPTA.includes(nom) || !peutLireCompta(ctx)) return { resultat: { erreur: "outil_non_permis" } };
+  const ecriture = NOMS_OUTILS_ECRITURE.includes(nom);
+  if (!(ecriture || NOMS_OUTILS_COMPTA.includes(nom)) || !peutLireCompta(ctx)) return { resultat: { erreur: "outil_non_permis" } };
   const f = { compta_dus: dus, compta_mois: pointDuMois, compta_a_boucler: aBoucler, compta_fiduciaire: fiduciaire, compta_detail: detail }[nom];
   let r;
   try {
+    if (ecriture) return await executerEcriture(nom, entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui, dits: montantsDits(parolesRecentes(ctx.textes || [])), devises: devisesDites(parolesRecentes(ctx.textes || [])), cartes: ctx.cartes || [] });
     r = await f(entree, { compta: ctx.compta, aujourdhui: ctx.aujourdhui });
   } catch (err) {
     if (!err || !err.lectureDuDu) throw err;

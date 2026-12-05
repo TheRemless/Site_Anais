@@ -2,11 +2,11 @@
 // Toute panne ferme, aucune n'ouvre. Données inventées. La base réelle : docs/gestion/verif-agent-discussions-reservees.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DROITS_PAR_OUTIL, droitsAReserver, NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ARGENT } from "../supabase/functions/agent/banque-lecture.js";
+import { DROITS_PAR_OUTIL, droitsAReserver, NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, NOMS_OUTILS_ARGENT } from "../supabase/functions/agent/banque-lecture.js";
 import { executer, memoDepuis, controlerReponse, montantsArgent, APPELS_ARGENT_MAX } from "../supabase/functions/agent/outils.js";
 import { creerSourceBanque } from "../supabase/functions/agent/banque-source.js";
 import { creerSourceCompta } from "../supabase/functions/agent/compta-source.js";
-import { OUTILS_COMPTA, borner } from "../supabase/functions/agent/compta-lecture.js";
+import { OUTILS_COMPTA, OUTILS_ECRITURE, borner } from "../supabase/functions/agent/compta-lecture.js";
 
 const E1 = "aaaaaaaa-0000-4000-8000-000000000001";
 const E2 = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -14,7 +14,7 @@ const TOUS = [...new Set(Object.values(DROITS_PAR_OUTIL).flat())];
 const entreprises = [{ id: E1, permissions: TOUS, voit_tout: true }, { id: E2, permissions: ["banque.voir", "dossiers.lire"], voit_tout: false }];
 
 test("chaque outil d'argent déclare d'avance ses droits ; un outil sans déclaration fait échouer", () => {
-  const outils = [...NOMS_OUTILS_BANQUE, ...NOMS_OUTILS_COMPTA];
+  const outils = [...NOMS_OUTILS_BANQUE, ...NOMS_OUTILS_COMPTA, ...NOMS_OUTILS_ECRITURE];
   assert.deepEqual([...NOMS_OUTILS_ARGENT].sort(), [...outils].sort());
   assert.deepEqual(Object.keys(DROITS_PAR_OUTIL).sort(), [...outils].sort(), "une déclaration par outil, ni plus ni moins");
   assert.deepEqual(OUTILS_COMPTA.map((o) => o.name).sort(), [...NOMS_OUTILS_COMPTA].sort());
@@ -42,10 +42,11 @@ function espions() {
   const lire = (nom) => async () => (lus.push(nom), { resultat: { total: 987654 } });
   const banque = { permis: true, organisation: "ORG" };
   for (const f of ["droits", "comptes", "imports", "mouvements", "rapprochements", "questions", "trouver", "fiches", "netsSortis", "peutBanque"]) banque[f] = lire(f);
-  const compta = { permis: true, outils: OUTILS_COMPTA, executer: lire("executer"), lies: lire("lies") };
+  const compta = { permis: true, outils: [...OUTILS_COMPTA, ...OUTILS_ECRITURE], executer: lire("executer"), lies: lire("lies"), cartes: lire("cartes") };
   return { lus, banque, compta };
 }
-const ENTREE = { vue: "", mois: "2026-11", partenaire: "", entreprise: "", recherche: "Bateaux", mouvement: "M-00000000", compte: "", du: "", au: "", montant: "200", sens: "", texte: "", statut: "", date: "", sorte: "", tous: false };
+const ENTREE = { action: "noter", question: "Q-202611-aaaaaaa", rang: 1, vue: "", mois: "2026-11", partenaire: "", entreprise: "", recherche: "Bateaux", mouvement: "M-00000000", compte: "", du: "", au: "", montant: "200", sens: "", texte: "", statut: "", date: "", sorte: "", tous: false };
+const entreeDe = (nom) => (nom === "compta_noter" ? { ...ENTREE, sorte: "net" } : ENTREE);
 const pannes = {
   "lecture des droits en panne": { droitsStricts: async () => { throw new Error("permissions_dans : panne"); } },
   "aucun droit lu": { droitsStricts: async () => [] },
@@ -61,7 +62,7 @@ test("pour chaque outil d'argent, une panne à chaque étape ne lit rien et ne l
     for (const [quoi, panne] of Object.entries(pannes)) {
       const { lus, banque, compta } = espions();
       const memo = memoDepuis([]);
-      const r = await executer(nom, ENTREE, { permissions: [], banque, compta, droitsStricts: async () => entreprises, reserver: async () => true, ...panne }, memo);
+      const r = await executer(nom, entreeDe(nom), { permissions: [], banque, compta, droitsStricts: async () => entreprises, reserver: async () => true, ...panne }, memo);
       assert.equal(r.contenu.erreur, "discussion_non_reservee", `${nom}, ${quoi}`);
       assert.deepEqual(lus, [], `${nom}, ${quoi} : rien n'est lu`);
       assert.doesNotMatch(JSON.stringify(r.contenu), /\d{3}/, `${nom}, ${quoi}`);
@@ -69,7 +70,7 @@ test("pour chaque outil d'argent, une panne à chaque étape ne lit rien et ne l
     }
     // Et sans panne, la réservation précède la lecture.
     const { lus, banque, compta } = espions();
-    await executer(nom, ENTREE, { permissions: [], banque, compta, droitsStricts: async () => entreprises, reserver: async () => (lus.push("reserver"), true) }, memoDepuis([]));
+    await executer(nom, entreeDe(nom), { permissions: [], banque, compta, droitsStricts: async () => entreprises, reserver: async () => (lus.push("reserver"), true) }, memoDepuis([]));
     assert.equal(lus[0], "reserver", `${nom} : réservé avant toute lecture (${lus.slice(0, 3)})`);
   }
 });

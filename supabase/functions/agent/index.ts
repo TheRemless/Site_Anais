@@ -53,6 +53,10 @@
 // ne sont proposées que si la discussion peut être réservée (migration des discussions réservées) et jamais dans une discussion liée à
 // WhatsApp (un message de client y est lu : il ne doit pas pouvoir demander des chiffres).
 //
+// Cartes d'argent (agent-argent.mjs, dans compta-lecture.js, 04.12.2026) : compta_noter et compta_repondre, seulement pour qui a les droits d'écriture et si
+// la migration 263 est là. La fonction lit comme ci-dessus et garde une carte ; l'argent s'écrit au clic, depuis l'écran, par agent_argent avec la session
+// de la personne. Le montant vient de la fiche ou des derniers messages que la personne a tapés, jamais du modèle ni d'un message de client.
+//
 // Réponse en flux NDJSON (une ligne JSON par événement) : { t: "conversation" | "etape" | "texte" | "planning" | "vouchers" | "carte" | "fin" | "erreur" }.
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -67,7 +71,7 @@ import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, mo
 import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
-import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
+import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, outilsEcriture, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
 import { creerSourceCompta } from "./compta-source.js";
 import { creerSourceBanque } from "./banque-source.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
@@ -650,10 +654,11 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     // entite_id : l'entreprise de chaque ligne, pour l'espace unifié (outils.js : entreprise du service, droits de la ligne). Les outils
     // ne le renvoient jamais tel quel.
     // option_de (migration 130) : les services qu'une option complète. Sans la migration, repli sur les colonnes d'avant (PRESTATIONS_AVANT_130).
-    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de",
+    // capacite, formule, parc : trois clés de details seulement (le reste, long, ne part pas) ; elles distinguent deux lignes de même libellé.
+    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de, capacite:details->>capacite, formule:details->>formule, parc:details->>parc",
     trajets: "id, de, vers, mode, depart, arrivee, duree, prix_adulte, prix_enfant, bebe, periode, fenetres, actif, partenaire_id, entite_id",
     // regles : le mode de règlement du partenaire (« sur place » ou chez nous), lu par les outils, jamais renvoyé tel quel.
-    partenaires: "id, nom, actif, regles, entite_id",
+    partenaires: "id, nom, actif, regles, entite_id, categorie",
     // Les nets et la règle de commission : vides pour qui n'a pas le droit « partenaires.nets » (RLS), et les outils ne les lisent qu'avec ce
     // droit (outils.js, voitNets). Avec lui, ils partent chez Claude (décision de Jérémy du 20.11.2026), jamais vers un client.
     prestations_nets: "prestation_id, net, net_enfant",
@@ -1177,6 +1182,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   let compta: Record<string, unknown> | null = null;
   let droitsStricts: (() => Promise<unknown>) | null = null;
   let argentLu = false;
+  let ecritArgent = false;
   const lieeWhatsApp = !!(waId || waLiee || waLue || conv!.whatsapp_conversation_id);
   if (orgArgent && !lieeWhatsApp) {
     const reservable = await sb.from("agent_conversations").select("droits_requis").eq("entite_id", entiteId).eq("id", conv!.id).maybeSingle();
@@ -1186,12 +1192,20 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       droitsStricts = sourceB.droitsStricts;
       const droitsB = await sourceB.droits().catch(() => ({}));
       if (Object.values(droitsB as Record<string, string[]>).some((l) => l.includes("banque.voir"))) banque = sourceB;
-      const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB });
-      const acces = await Promise.all([sourceC.entreprises(), sourceC.options()]).then(([entreprises, options]) => aUnAccesCompta(entreprises, options), (err) => {
+      const sourceC = creerSourceCompta({ sb, organisation: orgArgent, banque: sourceB, conversation: conv!.id, entite: entiteId });
+      // Les cartes d'argent (compta_noter, compta_repondre) seulement avec les droits d'écriture, et la colonne « resultat » (migration 263) :
+      // sans elle, la base refuserait la carte. Elles n'écrivent rien ici : l'écran écrit au clic, avec la session de la personne.
+      const ecrit = await sourceC.cartes().then(() => true, () => false);
+      let outilsArgent: unknown[] = [];
+      const acces = await Promise.all([sourceC.entreprises(), sourceC.options()]).then(([entreprises, options]) => {
+        if (ecrit) outilsArgent = outilsEcriture(entreprises, options);
+        return aUnAccesCompta(entreprises, options);
+      }, (err) => {
         console.error("agent : accès comptable", String((err as Error)?.message || err).slice(0, 200));
         return false;
       });
-      if (acces) compta = { ...sourceC, outils: OUTILS_COMPTA, executer: executerCompta, lies: (lignes: unknown[], c: { compta: unknown; aujourdhui: string }) => questionsLiees(lignes, { compta: c.compta, aujourdhui: c.aujourdhui }) };
+      ecritArgent = acces && outilsArgent.length > 0;
+      if (acces) compta = { ...sourceC, outils: [...OUTILS_COMPTA, ...outilsArgent], executer: executerCompta, lies: (lignes: unknown[], c: { compta: unknown; aujourdhui: string }) => questionsLiees(lignes, { compta: c.compta, aujourdhui: c.aujourdhui }) };
     }
   }
   // Ce qui a servi à répondre est noté sur la discussion avant que le résultat parte chez Claude (reserver_agent_conversation).
@@ -1235,7 +1249,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const memoireOn = memoireAllumee(reglages);
   const memoireLue = memoireOn ? await lireMemoire(sb, { entites: [entiteId], nets: lusNets }) : { habitudes: [], parClient: new Map(), erreur: false };
   const memoire = blocMemoireEntreprise(memoireLue.habitudes.filter((l) => l.entite_id === entiteId), { qui: ra.responsable || "l'équipe" });
-  const systemeBase = consignes({ banque: !!banque, compta: !!compta, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
+  const systemeBase = consignes({ banque: !!banque, compta: !!compta, ecritArgent, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
   const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut(reglages) });
   const lignesAppris = lus.lignes;
   // Chez Secret et Taxi, les réponses corrigées perdent leur signature avant de servir d'exemple (prompt.js, blocApprentissages).

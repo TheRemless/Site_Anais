@@ -37,7 +37,7 @@ import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
-import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
+import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
 import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus } from "./memoire.js";
 
 // ---- Petits outils de texte -----------------------------------------------------------------------------------------------------------
@@ -234,7 +234,8 @@ const SERVICE = obj({
   sieges_bebe: I("Sièges BÉBÉ demandés pour ce service (« baby seat », siège coque, « infant seat »), 0 si rien n'est dit."),
   sans_siege: B("true seulement si le client (ou la personne) a dit qu'il ne faut AUCUN siège enfant ni bébé, sinon false. Jamais true par défaut."),
   bagages: I("Nombre de bagages écrit dans la conversation (« 2 valises », « 3 bags »), 0 si rien n'est dit. Imprimé sur le voucher, jamais dans une remarque."),
-  prix_saisi: S("Seulement un montant que la personne a tapé dans la conversation pour ce service (« 3500 »), sinon \"\". Jamais un prix que tu estimes. Sans les options : leur prix va dans « options »."),
+  activite: B("true pour une excursion, un bateau, un tour ou toute activité (pas un transfert) : la dépose est alors l'hôtel ou le lieu de pickup, jamais demandée. false pour un transfert ou une course."),
+  prix_saisi: S("Le montant que la personne a écrit dans son message pour ce service (« 3500 », « Price 6500 »), recopié tel quel : un prix écrit par la personne y va TOUJOURS, même hors catalogue, même s'il ressemble à un net. Sinon \"\". Jamais un prix que tu estimes. Sans les options : leur prix va dans « options »."),
   // Les options du service (26.11.2026 : une extension devenait un second service).
   options: {
     type: "array",
@@ -684,6 +685,30 @@ function recommandes(options, margeDe) {
   return new Set(connues.filter((x) => x.m === top).map((x) => x.o.id));
 }
 
+// Ce qui distingue deux lignes de même libellé et de même partenaire : la capacité (« 1 to 2 people »), la formule, le droit d'entrée du parc.
+// Sans cela, des lignes de même libellé à des prix différents se ressemblaient et le choix se faisait au hasard (04.12.2026).
+// Seulement une taille de groupe (« 1 to 2 people ») sur un tarif de groupe ou de bateau : pas un tarif par personne (« 25 to 45 people » d'une
+// sortie partagée) ni un âge (« Per child (3-9) »).
+export function capaciteDe(p) {
+  if (!p || ["pp", "ad", "ch"].includes(p.unite)) return null;
+  const m = /(\d+)\s*(?:to|à|-|–)\s*(\d+)\s*(?:people|persons?|passengers?|pax|personnes?)/i.exec(String(p.capacite || ""));
+  return m ? { min: Number(m[1]), max: Number(m[2]) } : null;
+}
+const precisionsDe = (p, noms) => Object.fromEntries(["capacite", "formule", "parc"].map((k) => [k, sansNoms(texte(p && p[k], k === "parc" ? 160 : 40), noms)]).filter(([, v]) => v));
+// Les partenaires dont un mot de la recherche est un mot du nom, même sans aucun tarif :
+// avant, un partenaire sans tarif était invisible et l'Assistant disait « pas au catalogue ». Seulement pour qui voit les partenaires.
+function partenairesTrouves(partenaires, prestations, trajets, mots, ctx) {
+  // Jamais sur un mot courant (« boat », « lanta ») ; jamais une fiche d'apporteur, qui n'a pas de tarif à avoir.
+  const utiles = mots.filter((m) => m.length >= 4 && !MOTS_COMMUNS_NOM.has(m));
+  if (!utiles.length) return [];
+  return (partenaires || [])
+    .filter((x) => x && x.actif !== false && x.categorie !== "apporteur" && voitPartenaires(ctx, x.entite_id) && motsEntiers(x.nom).some((m) => utiles.includes(m)))
+    .slice(0, 5)
+    .map((x) => {
+      const n = (prestations || []).filter((q) => q.partenaire_id === x.id && q.actif !== false).length + (trajets || []).filter((q) => q.partenaire_id === x.id && q.actif !== false).length;
+      return { partenaire: texte(x.nom, 80), ...(x.categorie ? { categorie: texte(x.categorie, 40) } : {}), tarifs_actifs: n, ...(n === 0 ? { sans_tarif: true } : {}) };
+    });
+}
 export async function chercherCatalogue(e, ctx) {
   const [prestations, trajets, partenaires, netsP, netsT, fiches] = await Promise.all([ctx.charger("prestations"), ctx.charger("trajets"), ctx.charger("partenaires"), ctx.charger("prestations_nets"), ctx.charger("trajets_nets"), fichesPartenaires(ctx)]);
   const masques = masquesDe(partenaires);
@@ -729,6 +754,7 @@ export async function chercherCatalogue(e, ctx) {
           famille: p.famille,
           prix_vente: nombre(p.prix_vente),
           unite: texte(p.unite, 20),
+          ...precisionsDe(p, noms),
           ...(reco.has(p.id) ? { recommande: true } : {}),
           ...(ligneDeZoneLanta(p) ? { depuis_koh_lanta: true } : {}),
           // Les options de ce service : à proposer dans « options » du service, jamais comme un service à part.
@@ -752,8 +778,18 @@ export async function chercherCatalogue(e, ctx) {
   // Recommandés d'abord, puis par libellé : le même catalogue donne toujours le même résultat.
   lignes.sort((a, b) => (b.recommande ? 1 : 0) - (a.recommande ? 1 : 0) || String(a.libelle || a.trajet).localeCompare(String(b.libelle || b.trajet)));
   const prixVus = lignes.flatMap((l) => [l.prix_vente, l.prix_adulte, l.prix_enfant, ...(l.options || []).map((o) => o.prix_vente)]).filter((x) => x !== null && x !== undefined);
-  const conseil = !lignes.length ? "Aucun tarif ne correspond : essaie d'autres mots, ou dis que ce n'est pas au catalogue." : lignes.some((l) => l.depuis_koh_lanta) ? CONSEIL_ZONE_LANTA : "";
-  return { resultat: { nombre: lignes.length, lignes: lignes.slice(0, 30), ...(lignes.length > 30 ? { tronque: true } : {}), ...(conseil ? { conseil } : {}) }, prix: prixVus };
+  const trouves = partenairesTrouves(partenaires, prestations, trajets, mots, ctx);
+  // Plusieurs lignes de même libellé et de même groupe qui ne diffèrent que par la capacité : le nombre de personnes choisit la ligne.
+  const memeLibelle = new Map();
+  for (const l of lignes) if (capaciteDe(l)) memeLibelle.set(`${l.entreprise || ""}|${l.libelle}|${l.groupe}`, (memeLibelle.get(`${l.entreprise || ""}|${l.libelle}|${l.groupe}`) || 0) + 1);
+  const parCapacite = [...memeLibelle.values()].some((n) => n > 1);
+  const conseil = [
+    !lignes.length ? (trouves.some((x) => x.sans_tarif) ? "Le partenaire cherché existe mais n'a aucun tarif au catalogue : ne dis pas « pas au catalogue »." : "Aucun tarif ne correspond : essaie d'autres mots, ou dis que ce n'est pas au catalogue.") : "",
+    lignes.some((l) => l.depuis_koh_lanta) ? CONSEIL_ZONE_LANTA : "",
+    parCapacite ? "Des lignes de même libellé ne diffèrent que par leur capacité : prends celle dont « capacite » contient le nombre de personnes (adultes + enfants) et dis laquelle tu prends." : "",
+    trouves.some((x) => x.sans_tarif) ? "Un partenaire nommé n'a aucun tarif : dis-le, propose la ligne la plus proche d'un autre partenaire, garde le partenaire voulu dans note_interne et propose d'importer sa grille de prix." : "",
+  ].filter(Boolean).join(" ");
+  return { resultat: { nombre: lignes.length, lignes: lignes.slice(0, 30), ...(lignes.length > 30 ? { tronque: true } : {}), ...(trouves.length ? { partenaires: trouves } : {}), ...(conseil ? { conseil } : {}) }, prix: prixVus };
 }
 
 // ---- Horaires des trajets --------------------------------------------------------------------------------------------------------
@@ -1340,6 +1376,57 @@ export function totauxDeVente(montants = [], elements = []) {
 
 // ---- Propositions (cartes) -------------------------------------------------------------------------------------------------------
 
+// Les montants que la personne écrit comme prix, et ceux qu'elle donne comme coût. La sûreté ne repose pas sur cette lecture : un prix égal à
+// un net se confirme sur le bouton de la carte (« confirmer »). Elle écarte seulement ce qui est manifestement un coût : dès qu'un message
+// parle de net, de commission, d'achat ou de tarif d'agence, aucun de ses montants ne passe, sauf « prix client » ou « prix de vente ». Les
+// lignes recopiées d'un échange (« [10:12] … », « > … ») ne comptent jamais.
+const COUT_DIT = /(?<![a-z])(?:nets?|nett|netto|costs?|couts?|coutant|commissions?|comm|marges?|margins?|b2b|wholesale|revendeurs?|achat|achete[a-z]*|agen(?:t|cy) (?:rates?|prices?)|price for agen(?:t|cy)|buying price|we pay|contract rates?|tarifs? agences?|prix agences?|we charge|charges? (?:us|you)|price for you|เน็ต)(?![a-z])/;
+const PRIX_CLIENT_DIT = /(?<![a-z])(?:prix (?:client|de vente)|(?:sale|selling|client) price)(?![a-z])/;
+// « J'ai payé Longtail 3000 », « on a viré 2000 », « versé 1500 d'avance » : de l'argent que l'agence a déjà sorti, pas un prix de vente. C'est le cas
+// quand l'agence parle à la première personne, ou quand le verbe ouvre le morceau avec la suite (« versé 1500 », « sent 900 to the captain »).
+// « Le client a payé 3500 », « Mme Durand a payé 3500 », « 3500 déjà payé par le client », « Phi Phi 4500, payé », « payé sur place » restent des prix.
+const PAYE = "(?:payee?s?|versee?s?|viree?s?|reglee?s?|paid|sent|transferred)";
+const NOUS_PAYONS = new RegExp(`(?<![a-z])(?:j'ai|j ai|on a|nous avons|je|on|nous|i|we|i've|we've|i have|we have)\\s+(?:deja\\s+|already\\s+|tout\\s+|aussi\\s+)?${PAYE}(?![a-z])`);
+const VERBE_EN_TETE = new RegExp(`^\\s*(?:deja\\s+|already\\s+)?${PAYE}\\s+(?!sur place|au chauffeur|au guide|on site|on the spot|on arrival|par |by )\\S`);
+// Un morceau qui parle de la vente : son montant n'est jamais pris pour celui d'un paiement voisin.
+const MOT_DE_VENTE = /(?<![a-z])(?:clients?|clientes?|customers?|guests?|prix|price|vente|vendu|sold|sell|tarif|rate|pax|personnes?|persons?|people|adultes?|adults?|enfants?|kids?|children|par personne|per person)(?![a-z])/;
+// Les montants d'une phrase qui disent un paiement de l'agence : ceux du même morceau, sinon du morceau suivant ou précédent s'il ne parle pas de vente
+// (« j'ai payé à Longtail, 3000 »). Une phrase se coupe aussi sur « et », « puis », « mais », « and », « then », « but ».
+function montantsPayes(texte) {
+  const out = new Set();
+  for (const phrase of String(texte || "").split(/\n|[;.!?]\s+/)) {
+    const bouts = phrase.split(/,\s+|\s+[-–]\s+|\s+(?:et|puis|mais|and|then|but)\s+/i);
+    const plats = bouts.map((b) => sansAccents(b).replace(/[’‘]/g, "'"));
+    plats.forEach((b, i) => {
+      if (!NOUS_PAYONS.test(b) && !VERBE_EN_TETE.test(b)) return;
+      const ici = montantsTapes([bouts[i]]);
+      const voisin = [i + 1, i - 1].find((k) => bouts[k] !== undefined && !MOT_DE_VENTE.test(plats[k]) && montantsTapes([bouts[k]]).size);
+      for (const n of ici.size ? ici : voisin === undefined ? [] : montantsTapes([bouts[voisin]])) out.add(n);
+    });
+  }
+  return out;
+}
+const LIGNE_RECOPIEE = /^\s*(?:\[|>)/;
+export function montantsAnnonces(brut) {
+  const tout = String(brut || "");
+  const utiles = tout.split("\n").filter((l) => !LIGNE_RECOPIEE.test(l)).join("\n");
+  // « park fee cost not included » ne parle pas d'un coût d'achat.
+  const lu = sansAccents(tout).replace(/costs? (?:is |are )?(?:not )?includ[a-z]*|(?:sans|no) commissions?/g, " ");
+  if (!COUT_DIT.test(lu)) {
+    const payes = montantsPayes(utiles);
+    const annonces = new Set([...montantsTapes([utiles])].filter((n) => !payes.has(n)));
+    return { annonces, couts: new Set([...montantsTapes([tout])].filter((n) => !annonces.has(n))) };
+  }
+  const annonces = new Set();
+  for (const bout of utiles.split(/\n|[,;.!?]\s+|\s+[-–]\s+/)) {
+    const b = sansAccents(bout);
+    if (PRIX_CLIENT_DIT.test(b) && !COUT_DIT.test(b)) for (const n of montantsTapes([bout])) annonces.add(n);
+  }
+  return { annonces, couts: new Set([...montantsTapes([tout]), ...montantsDuTexte(tout)].filter((n) => !annonces.has(n))) };
+}
+// Un montant annoncé par la personne comme prix de vente, et jamais donné comme coût.
+export const annonceParLaPersonne = (memo, n) => !!memo && memo.annonces instanceof Set && memo.annonces.has(n) && !(memo.coutsTapes instanceof Set && memo.coutsTapes.has(n));
+
 // Les montants que la personne a tapés dans la conversation : seuls montants admis en plus de ceux des outils.
 export function montantsTapes(messagesPersonne = []) {
   const out = new Set();
@@ -1444,7 +1531,7 @@ export function montantsDeNani(blocs = []) {
 }
 // Dans un texte tapé ou collé par la personne (ou une ligne d'un échange joint, voir memoDepuis), tout montant de la phrase ou de la ligne
 // qui parle de « net », « nett », « cost », « coût », « commission », « marge », « margin », « prix d'achat », « agent rate », « contract
-// rate », « B2B », « tarif agence » ou « prix agence » est interne : « Rattana net 1,000/pax », « Rattana tour 1,000 THB (net rate) »
+// rate », « B2B », « tarif agence » ou « prix agence » est interne : « Longtail net 1,000/pax », « Longtail tour 1,000 THB (net rate) »
 // (revue de sécurité de la PR 306).
 // Le mot s'arrête devant un chiffre (relecture de la PR 327) : « net1200 », « NET900THB », « marge300 » sont des nets collés à leur mot.
 const MOT_COUT = /(?<![a-z])(?:nets?|nett|netto|costs?|couts?|commissions?|comm|marges?|margins?|b2b|agent rates?|contract rates?|tarifs? agences?|prix agences?|prix d'?achat|เน็ต)(?![a-z])/;
@@ -1532,12 +1619,27 @@ function entrepriseDuService(s, ctx, ligne, entiteDossier, avert) {
 async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   const [prestations, trajets] = await Promise.all([ctx.charger("prestations"), ctx.charger("trajets")]);
   const ref = texte(s.ref, 12);
-  const p = /^P-/i.test(ref) ? trouverRef(ref, prestations) : null;
+  let p = /^P-/i.test(ref) ? trouverRef(ref, prestations) : null;
   const t = /^T-/i.test(ref) ? trouverRef(ref, trajets) : null;
   const adultes = entier(s.adultes);
   const enfants = entier(s.enfants);
   const avert = [];
   if (ref && !p && !t) avert.push("reference_inconnue");
+  // La capacité de la ligne (« 1 to 2 people ») contre les personnes du service : si elle ne convient pas et qu'UNE seule ligne sœur (même
+  // partenaire, même libellé, même groupe) convient, c'est elle (04.12.2026 : 2 adultes posés sur la ligne de 3 à 4 personnes). Sinon, la carte le dit.
+  const pers = adultes + enfants;
+  if (p && pers > 0) {
+    const cap = capaciteDe(p);
+    if (cap && (pers < cap.min || pers > cap.max)) {
+      const pareil = (q) => ["entite_id", "partenaire_id", "libelle", "groupe", "formule", "parc", "unite"].every((k) => (q[k] || "") === (p[k] || ""));
+      const soeurs = (prestations || []).filter((q) => q.id !== p.id && q.actif !== false && pareil(q) && !!capaciteDe(q) && pers >= capaciteDe(q).min && pers <= capaciteDe(q).max);
+      // Le prix tapé est exactement celui de la ligne demandée : la personne l'a choisie (un bateau plus grand), elle reste.
+      const dit = nombre(String(s.prix_saisi || "").replace(/[ ,']/g, ""));
+      const choisie = dit !== null && dit === nombre(p.prix_vente) && memo.tapes instanceof Set && memo.tapes.has(dit);
+      if (soeurs.length === 1 && !choisie) (p = soeurs[0]), avert.push("ligne_changee_capacite");
+      else avert.push("capacite_a_verifier");
+    }
+  }
   let prix = null;
   let origine = "a_fixer";
   const saisi = nombre(String(s.prix_saisi || "").replace(/[ ,']/g, ""));
@@ -1558,6 +1660,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   };
   const netService = p && netDe(p.id, "adulte") !== null ? netDe(p.id, "adulte") * qte : t && netDe(t.id, "adulte") !== null ? netDe(t.id, "adulte") * Math.max(1, adultes) + (enfants && netDe(t.id, "enfant") !== null ? netDe(t.id, "enfant") * enfants : 0) : null;
   let catalogueAffiche = null;
+  let aConfirmer = false;
   if (saisi !== null && saisi > 0) {
     // Un prix saisi égal à un net interne ou d'un service de la demande en cours est refusé (revue de sécurité de la PR 306).
     const interdit = (memo.internes instanceof Set && memo.internes.has(saisi)) || netsDuControle(memo).bloquants.has(saisi);
@@ -1565,7 +1668,12 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     const duClient = !tapes.has(saisi) && memo.clientValides instanceof Set && memo.clientValides.has(saisi);
     // Le montant vient seulement d'un message de Nani (pas tapé par la personne dans l'Assistant).
     const nani = !(memo.tapes instanceof Set && memo.tapes.has(saisi)) && memo.nani instanceof Set && memo.nani.has(saisi);
-    if ((tapes.has(saisi) || duClient) && interdit) avert.push("prix_egal_net");
+    // Le prix que la personne a écrit elle-même n'est JAMAIS refusé parce qu'il ressemble à un net (04.12.2026 : un prix tapé était refusé parce
+    // qu'une autre ligne, vue dans une recherche, avait ce montant pour net). Seul un prix venu du client ou d'un message lu l'est. Un prix égal à un
+    // net est repris et signalé, seulement à qui voit les nets.
+    // Annoncé par la personne comme prix de vente (montantsAnnonces) : il l'emporte sur la ressemblance avec un net.
+    const parLaPersonne = annonceParLaPersonne(memo, saisi);
+    if ((tapes.has(saisi) || duClient) && interdit && !parLaPersonne) avert.push("prix_egal_net");
     // Un prix écrit par Nani à un client seulement probable (relecture de la PR 318) : jamais sous le net du service ni à son niveau, jamais
     // quand les nets sont illisibles. Un service sans net connu (course de Taxi) passe.
     else if (tapes.has(saisi) && nani && memo.clientProbable === true && memo.controleImpossible === true) avert.push("prix_client_sans_net");
@@ -1594,6 +1702,9 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     } else avert.push("prix_non_tape");
     // Un prix écrit par Nani à un client probable (pas encore de fiche) : repris, mais à vérifier sur la carte.
     if (origine === "saisi" && memo.clientProbable === true && nani) avert.push("prix_nani_a_verifier");
+    // Égal à un net : repris, mais la carte ne se crée que par un bouton qui nomme le montant.
+    if (origine === "saisi" && interdit) aConfirmer = true;
+    if (origine === "saisi" && interdit && voitTousLesNets(ctx)) avert.push("prix_egal_net_tape");
   } else if (prixCatalogue !== null) {
     prix = prixCatalogue;
     origine = "catalogue";
@@ -1610,12 +1721,20 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   const lieux = lieuxDuService(s, memo, avert);
   // Un lieu exigé qui manque (relecture de la PR 332) : rien n'est deviné. La carte le dit, montre un champ à remplir, ne se valide pas tant
   // qu'il manque, et l'Assistant pose la question.
-  const exiges = lieuxExigesService({ p, t, fonctionnement: fonctionnementDuService(ctx, entreprise) });
+  // Une activité (excursion, bateau, tour) : la dépose est le lieu de pickup, toujours (règle de Jérémy du 04.12.2026), jamais demandée.
+  const fonctionnement = fonctionnementDuService(ctx, entreprise);
+  // Hors catalogue, un libellé de transfert ne devient pas une activité même si le modèle le dit.
+  const unTrajetDit = !p && !t && /transfer|transfert|airport|aeroport|minivan/.test(sansAccents(String(s.texte || "")));
+  const activite = estActivite({ p, t, fonctionnement, demandee: s.activite === true && !unTrajetDit });
+  const exiges = lieuxExigesService({ p, t, fonctionnement, activite });
+  // Hors catalogue, ou sans pickup exigé : la dépose est le pickup. Une excursion du catalogue en course aller-retour garde la dépose vide
+  // (relecture de la PR 332).
+  if (activite && (!p || !exiges.pickup) && !lieux.vers && lieux.lieu_pickup) lieux.vers = lieux.lieu_pickup;
   if (exiges.pickup && !lieux.lieu_pickup) avert.push("pickup_a_verifier");
   if (exiges.dropoff && !lieux.vers) avert.push("dropoff_a_verifier");
   // Une option prise comme service à part (26.11.2026) : la carte le dit, l'option se met dans le service qu'elle complète.
   if (p && estOptionCatalogue(p)) avert.push("option_seule");
-  const options = p ? optionsDeCarte(s, p, prestations, { adultes, enfants, tapes, memo, avert }) : [];
+  const options = p ? optionsDeCarte(s, p, prestations, { adultes, enfants, tapes, memo, avert, voitNetsTous: voitTousLesNets(ctx) }) : [];
   return {
     texte: texte(s.texte, 160),
     offre: p ? { genre: "prestation", id: p.id } : t ? { genre: "trajet", id: t.id } : null,
@@ -1642,6 +1761,8 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     vol: p && p.famille !== "transfert" ? "" : t ? "" : volSource(s.vol, ctx, memo, avert),
     // La remarque du voucher (details.remarques, vue par le client et le chauffeur) et la note interne (notes, jamais imprimée).
     ...remarquesDuService(s, memo, avert),
+    ...(activite ? { activite: true } : {}),
+    ...(aConfirmer ? { confirmer: true } : {}),
     ...entreprise,
     avertissements: avert,
   };
@@ -1650,7 +1771,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
 // Les options demandées pour un service du catalogue (26.11.2026). Seules les options de CE tarif sont gardées (une autre référence :
 // « option_inconnue »). Le prix : celui tapé dans la conversation (mêmes sources que le prix du service : tapé par la personne, jamais un net),
 // sinon celui du catalogue pour les personnes du service (par personne : adultes + enfants, sinon une fois).
-export function optionsDeCarte(s, p, prestations, { adultes = 0, enfants = 0, tapes = new Set(), memo = {}, avert = [] } = {}) {
+export function optionsDeCarte(s, p, prestations, { adultes = 0, enfants = 0, tapes = new Set(), memo = {}, avert = [], voitNetsTous = false } = {}) {
   const demandees = Array.isArray(s.options) ? s.options.slice(0, 10) : [];
   const out = [];
   for (const o of demandees) {
@@ -1665,11 +1786,18 @@ export function optionsDeCarte(s, p, prestations, { adultes = 0, enfants = 0, ta
     const catalogue = nombre(x.prix_vente) !== null ? Math.round(Number(x.prix_vente) * qte * 100) / 100 : null;
     const saisi = nombre(String((o && o.prix_saisi) || "").replace(/[ ,']/g, ""));
     const interdit = saisi !== null && ((memo.internes instanceof Set && memo.internes.has(saisi)) || netsDuControle(memo).bloquants.has(saisi));
+    const parLaPersonne = saisi !== null && annonceParLaPersonne(memo, saisi);
     let prix = catalogue;
     let origine = catalogue !== null ? "catalogue" : "a_fixer";
-    if (saisi !== null && saisi >= 0 && tapes.has(saisi) && !interdit) (prix = saisi), (origine = "saisi");
-    else if (saisi !== null && saisi !== catalogue) avert.push(interdit ? "prix_egal_net" : "prix_non_tape");
-    out.push({ offre: { genre: "prestation", id: x.id }, libelle: texte(x.libelle_en || x.libelle, 160), prix, origine_prix: origine, qte, unite: texte(x.unite, 20) });
+    // Un prix d'option refusé bloque aussi la validation en un geste (« refuse ») : le tarif du catalogue ne le remplace jamais en silence.
+    let refuse = false;
+    let confirmer = false;
+    if (saisi !== null && saisi >= 0 && tapes.has(saisi) && (!interdit || parLaPersonne)) {
+      (prix = saisi), (origine = "saisi");
+      confirmer = interdit;
+      if (interdit && voitNetsTous) avert.push("prix_egal_net_tape");
+    } else if (saisi !== null && saisi !== catalogue) (refuse = true), avert.push(interdit ? "prix_egal_net" : "prix_non_tape");
+    out.push({ offre: { genre: "prestation", id: x.id }, libelle: texte(x.libelle_en || x.libelle, 160), prix, origine_prix: origine, qte, unite: texte(x.unite, 20), ...(refuse ? { refuse: true } : {}), ...(confirmer ? { confirmer: true } : {}) });
   }
   return out;
 }
@@ -1719,7 +1847,7 @@ export function remarqueInterne(t, memo = {}) {
 // Un mot qui ne peut être qu'interne, même collé à un chiffre (« net1200 », « commission300 », « comm 300 », « Netto 900 », « เน็ต 900 »).
 const MOT_INTERNE = /(?<![a-z])(?:nets?|nett|netto|commissions?|comm|marges?|margins?|b2b|agent rates?|contract rates?|tarifs? agences?|prix agences?|prix d'?achat|เน็ต)(?![a-z])/;
 // Les mots d'un nom de partenaire qui ne le désignent pas seuls : titres, formes de société, métiers et lieux courants.
-const MOTS_COMMUNS_NOM = new Set(["mr", "mrs", "ms", "miss", "mister", "khun", "co", "ltd", "limited", "company", "group", "the", "and", "of", "by", "tour", "tours", "travel", "trip", "trips", "taxi", "taxis", "van", "vans", "minivan", "car", "cars", "rent", "rental", "boat", "boats", "speedboat", "ferry", "transfer", "transfers", "service", "services", "private", "express", "shop", "pier", "airport", "hotel", "resort", "island", "islands", "beach", "koh", "lanta", "krabi", "phuket", "thailand", "dive", "diving"]);
+const MOTS_COMMUNS_NOM = new Set(["mr", "mrs", "ms", "miss", "mister", "khun", "co", "ltd", "limited", "company", "group", "the", "and", "of", "by", "tour", "tours", "travel", "trip", "trips", "taxi", "taxis", "van", "vans", "minivan", "car", "cars", "rent", "rental", "boat", "boats", "speedboat", "ferry", "transfer", "transfers", "service", "services", "private", "express", "shop", "pier", "airport", "hotel", "resort", "island", "islands", "beach", "koh", "lanta", "krabi", "phuket", "thailand", "dive", "diving", "long", "tail", "longtail"]);
 // Un nom de partenaire cité par l'un de ses mots distinctifs, en mot entier, casse et accents ignorés : « Brown's van » cite « Mr Brown ».
 export function partenairesCitesParMot(t, noms = []) {
   const plat = ` ${sansAccents(t).replace(/[^a-z0-9\u0e00-\u0e7f]+/g, " ")} `;
@@ -1731,11 +1859,20 @@ export function partenairesCitesParMot(t, noms = []) {
 // Les lieux qu'un service doit avoir (même règle que l'écran, agent-calc.mjs lieuxExiges) : un transfert (hors catalogue, un trajet, une
 // prestation de la famille « transfert ») a son pickup et son drop-off ; chez Taxi, toute course aussi, sauf une excursion (famille
 // « excursion », un aller-retour), qui n'exige que le pickup. Rend { pickup, dropoff }.
-export function lieuxExigesService({ p = null, t = null, fonctionnement = "" } = {}) {
-  const transfert = !!t || !p || p.famille === "transfert";
-  const course = fonctionnement === "taxi";
-  if (transfert || (course && p.famille !== "excursion")) return { pickup: true, dropoff: true };
-  return { pickup: course, dropoff: false };
+const estCourse = (fonctionnement) => fonctionnement === "taxi";
+// Une activité (excursion, bateau, tour). Jamais un trajet ni un transfert du catalogue, même si le modèle le dit (le contrôle des lieux ne
+// se lève pas), ni un service hors catalogue d'une entreprise de courses.
+export function estActivite({ p = null, t = null, fonctionnement = "", demandee = false } = {}) {
+  if (t || (p && p.famille === "transfert")) return false;
+  if (p && p.famille === "excursion") return true;
+  return demandee && !(estCourse(fonctionnement) && !p);
+}
+export function lieuxExigesService({ p = null, t = null, fonctionnement = "", activite = false } = {}) {
+  const transfert = !!t || (!p && !activite) || (!!p && p.famille === "transfert");
+  const course = estCourse(fonctionnement);
+  if (transfert || (course && !activite && p.famille !== "excursion")) return { pickup: true, dropoff: true };
+  // Une activité hors catalogue a au moins son pickup : sans lui, rien ne dit où prendre le client.
+  return { pickup: course || (!p && !t), dropoff: false };
 }
 export function lieuxDuService(s = {}, memo = {}, avert = []) {
   const lieux = Array.isArray(memo.lieuxMaps) ? memo.lieuxMaps : [];
@@ -2050,8 +2187,17 @@ export function partenairesCites(t, noms = []) {
 // Les avertissements d'entreprise des services (mode unifié), remontés sur la carte pour que l'écran les montre et que le modèle les lise.
 // Avec le prix du client non corrigé par Nani et le prix refusé parce qu'égal à un net (22.11.2026) : la carte les montre, rien n'est bloqué.
 // Et une remarque de voucher passée en note interne parce qu'elle citait un net ou un partenaire (22.11.2026).
-const AVERT_ENTREPRISE = ["entreprise_a_choisir", "catalogue_autre_entreprise", "vol_illisible", "vol_piece_jointe", "vol_sans_source", "prix_client_non_corrige", "prix_nani_a_verifier", "prix_egal_net", "prix_sous_net", "prix_client_sans_net", "remarque_voucher_interne", "lieu_a_verifier", "pickup_a_verifier", "dropoff_a_verifier"];
+const AVERT_ENTREPRISE = ["entreprise_a_choisir", "catalogue_autre_entreprise", "vol_illisible", "vol_piece_jointe", "vol_sans_source", "prix_client_non_corrige", "prix_nani_a_verifier", "prix_egal_net", "prix_sous_net", "prix_client_sans_net", "remarque_voucher_interne", "lieu_a_verifier", "pickup_a_verifier", "dropoff_a_verifier", "ligne_changee_capacite", "capacite_a_verifier", "prix_egal_net_tape"];
 const avertissementsEntreprise = (services) => [...new Set(services.flatMap((s) => s.avertissements || []).filter((a) => AVERT_ENTREPRISE.includes(a)))];
+
+// Ce que le modèle doit dire de certains avertissements : la carte les montre déjà, mais il les expliquait mal (04.12.2026).
+const NOTES_CARTE = {
+  ligne_changee_capacite: "La ligne demandée ne convenait pas au nombre de personnes : la carte a pris la ligne sœur dont la capacité convient (libellé et prix de la carte). Dis-le en une phrase.",
+  capacite_a_verifier: "Aucune ligne sœur ne convient exactement au nombre de personnes : dis laquelle tu as prise et pourquoi, et propose l'alternative.",
+  prix_egal_net_tape: "Le prix écrit par la personne est égal à un net : il est repris tel quel (c'est son prix). Dis-le en une phrase, sans citer le net.",
+  prix_non_tape: "Le prix proposé n'est pas repris : la carte reste à fixer. Dis pourquoi et propose la correction.",
+};
+const avertissementsDeCarte = (carte) => [...(carte.avertissements || []), ...((carte.donnees && carte.donnees.services) || []).flatMap((s) => s.avertissements || []), ...((carte.donnees && carte.donnees.service && carte.donnees.service.avertissements) || [])];
 
 // Construit la carte d'une proposition. `memo` : ce que la conversation a déjà établi (prix et heures rendus par les outils, montants tapés).
 export async function proposer(nom, e, ctx, memo) {
@@ -2081,7 +2227,10 @@ export async function proposer(nom, e, ctx, memo) {
       const parent = services.find((y) => y !== x && y.offre && o && o.option_de.includes(y.offre.id));
       if (!parent) return { erreur: "option_sans_son_service", conseil: "Une option ne se propose jamais seule : mets-la dans « options » du service qu'elle complète (le même dossier), ou propose ce service." };
       const qte = ["pp", "ad"].includes(o.unite) ? Math.max(1, (parent.adultes || 0) + (parent.enfants || 0)) : 1;
-      parent.options = [...(parent.options || []), { offre: x.offre, libelle: texte(o.libelle_en || o.libelle, 160), prix: x.prix, origine_prix: x.origine_prix, qte }];
+      // Le refus de son prix la suit sous son service, sinon la validation prenait le tarif du catalogue en silence.
+      const refusee = x.prix === null && (x.avertissements || []).some((a) => ["prix_non_tape", "prix_egal_net", "prix_sous_net", "prix_client_sans_net"].includes(a));
+      parent.options = [...(parent.options || []), { offre: x.offre, libelle: texte(o.libelle_en || o.libelle, 160), prix: x.prix, origine_prix: x.origine_prix, qte, unite: texte(o.unite, 20), ...(refusee ? { refuse: true } : {}), ...(x.confirmer ? { confirmer: true } : {}) }];
+      parent.avertissements = [...new Set([...(parent.avertissements || []), ...(x.avertissements || []).filter((a) => a.startsWith("prix_"))])];
       services.splice(services.indexOf(x), 1);
     }
     // Mode unifié : les entreprises de la demande (deux pour une demande mixte, qui donnera deux dossiers liés).
@@ -2272,7 +2421,10 @@ export async function executer(nom, entree, ctx, memo) {
   const whatsapp = NOMS_OUTILS_WHATSAPP.includes(nom);
   const voucher = nom === NOM_OUTIL_VOUCHERS;
   const banque = NOMS_OUTILS_BANQUE.includes(nom);
-  const compta = NOMS_OUTILS_COMPTA.includes(nom);
+  // Les cartes d'argent (compta_noter, compta_repondre) suivent les mêmes portes que les lectures comptables ; elles n'existent que pour qui a
+  // les droits d'écriture (ctx.compta.outils).
+  const ecriture = NOMS_OUTILS_ECRITURE.includes(nom);
+  const compta = ecriture || NOMS_OUTILS_COMPTA.includes(nom);
   if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && !whatsapp && !voucher && !banque && !compta) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
   // Boîte WhatsApp : refusée à l'exécution aussi pour qui ne la lit pas, ou hors de Secret et Taxi (ZTP, Mook, boîte de préparation).
   if (whatsapp && !peutLireWhatsApp(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
@@ -2280,7 +2432,7 @@ export async function executer(nom, entree, ctx, memo) {
   if (voucher && !peutTrouverVouchers(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Banque (banque-lecture.js) : lecture seule, refusée à l'exécution aussi sans le droit « banque.voir » (relu à chaque appel).
   if (banque && !peutLireBanque(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
-  if (compta && !peutCompter(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  if (compta && (!peutCompter(ctx) || (ecriture && !ctx.compta.outils.some((o) => o.name === nom)))) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Un outil d'argent ne s'exécute que si la discussion peut être réservée à qui tient les mêmes droits.
   if ((banque || compta) && (typeof ctx.reserver !== "function" || typeof ctx.droitsStricts !== "function")) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Un message de client lu dans cet échange ne doit pas pouvoir faire sortir des chiffres internes à la suite (RD-09).
@@ -2312,14 +2464,17 @@ export async function executer(nom, entree, ctx, memo) {
       // client du même échange (controlerReponse). memo.prixCarte n'est pas relu de l'historique : il ne vaut que pour cet échange.
       if (!Array.isArray(memo.prixCarte)) memo.prixCarte = [];
       for (const p of prix || []) if (["catalogue", "saisi"].includes(p.origine) && Number(p.prix) > 0 && memo.prixCarte.length < 40) memo.prixCarte.push(Number(p.prix));
-      return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
+      const notes = [...new Set(avertissementsDeCarte(carte))].map((a) => NOTES_CARTE[a]).filter(Boolean);
+      return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(notes.length ? { notes } : {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
     }
     // Argent (Banque et comptabilité) : la discussion est réservée AVANT la lecture ; sinon rien n'est lu.
     if (banque || compta) {
       memo.appelsArgent = (memo.appelsArgent || 0) + 1;
       if (memo.appelsArgent > APPELS_ARGENT_MAX) return { contenu: { erreur: "trop_d_appels", conseil: "Assez de lectures pour ce message : réponds avec ce que tu as, ou demande de préciser." }, erreur: true };
       if (!(await reserverAvant(nom, ctx))) return { contenu: NON_VERIFIE, erreur: true };
-      const r = compta ? await ctx.compta.executer(nom, entree, ctx) : await executerBanque(nom, entree, ctx);
+      const r = ecriture
+        ? await ctx.compta.executer(nom, entree, { ...ctx, textes: memo.paroles || [], cartes: typeof ctx.compta.cartes === "function" ? await ctx.compta.cartes() : [] })
+        : compta ? await ctx.compta.executer(nom, entree, ctx) : await executerBanque(nom, entree, ctx);
       // « À quoi correspond cette entrée ? » : une fiche notée sans mouvement que cette ligne pourrait couvrir se dit tout de suite.
       if (nom === "banque_mouvement" && peutCompter(ctx) && typeof ctx.compta.lies === "function" && r.resultat) {
         const lignes = r.resultat.mouvement ? [r.resultat.mouvement] : r.resultat.plusieurs ? r.resultat.lignes : [];
@@ -2332,7 +2487,7 @@ export async function executer(nom, entree, ctx, memo) {
       if (JSON.stringify(r.resultat || {}).length > RESULTAT_ARGENT_MAX) return { contenu: { etat: "pas_verifiable", erreur: "resultat_trop_long", conseil: "Trop de lignes : demande une entreprise, un mois ou un montant, et dis que rien n'a été montré." }, erreur: true };
       // Aucun de ces montants n'entre dans une réponse au client.
       if (memo.internes) montantsArgent(r.resultat, memo.internes);
-      return { contenu: r.resultat, erreur: !!(r.resultat && r.resultat.erreur) };
+      return { contenu: r.resultat, ...(r.carte ? { carte: r.carte } : {}), erreur: !!(r.resultat && r.resultat.erreur) };
     }
     const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers }[nom];
     const r = await f(entree, ctx, memo);
@@ -2375,7 +2530,7 @@ export async function executer(nom, entree, ctx, memo) {
 // boîte qui donne aussi des prix de Nani (retenirLecture).
 export function memoDepuis(messages = [], { signer = false, prestataires = [], entreprise = "", entreprises = [], prenoms = [], conversationInterne = false, conversationClient = false, clientProbable = false, conversationLiee = null, textesPage = [], argentLu = false } = {}) {
   // refs : les prestations et trajets rendus par les outils ; nets et servicesEnCours : posés par la fonction (netsPourControle, dossier relié).
-  const memo = { prix: new Set(), heures: new Set(), tapes: new Set(), durees: new Set(), estimations: new Map(), textes: [], internes: new Set(), refs: new Set(), prixServices: new Set(), ventesDossier: [], nets: [], servicesEnCours: new Set(), controleImpossible: false, nani: new Set(), clientValides: new Set(), prixCarte: [], conversationClient: conversationClient === true, clientProbable: conversationClient === true && clientProbable === true, conversationLiee, textesPage: (textesPage || []).map((t) => String(t || "")), signer, prestataires, entreprise, entreprises, prenoms };
+  const memo = { prix: new Set(), heures: new Set(), tapes: new Set(), coutsTapes: new Set(), annonces: new Set(), durees: new Set(), estimations: new Map(), textes: [], internes: new Set(), refs: new Set(), prixServices: new Set(), ventesDossier: [], nets: [], servicesEnCours: new Set(), controleImpossible: false, nani: new Set(), clientValides: new Set(), prixCarte: [], conversationClient: conversationClient === true, clientProbable: conversationClient === true && clientProbable === true, conversationLiee, textesPage: (textesPage || []).map((t) => String(t || "")), signer, prestataires, entreprise, entreprises, prenoms };
   const parcourir = (v) => {
     if (Array.isArray(v)) return v.forEach(parcourir);
     if (!v || typeof v !== "object") return;
@@ -2409,7 +2564,7 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
   for (const m of messages) {
     if (m.role !== "assistant") continue;
     for (const b of Array.isArray(m.content) ? m.content : []) {
-      if (b && b.type === "tool_use" && (NOMS_OUTILS_BANQUE.includes(b.name) || NOMS_OUTILS_COMPTA.includes(b.name))) apresArgent = true;
+      if (b && b.type === "tool_use" && (NOMS_OUTILS_BANQUE.includes(b.name) || NOMS_OUTILS_COMPTA.includes(b.name) || NOMS_OUTILS_ECRITURE.includes(b.name))) apresArgent = true;
       else if (b && b.type === "text" && apresArgent) for (const n of montantsDuTexte(b.text)) if (n >= 20) ditsParLAssistant.add(n);
     }
   }
@@ -2422,6 +2577,11 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
       // Un client seulement probable (relecture de la PR 318) : toutes les lignes, le contact compris. Un net écrit par lui reste interne.
       const jointes = conversationClient && !memo.clientProbable ? lignesDeNani(conversationsJointes(t)) : lignesJointes(conversationsJointes(t));
       for (const x of [sansConversation(t), ...jointes]) for (const n of montantsPresDuNet(x)) memo.internes.add(n);
+      // Les prix de vente que la personne annonce elle-même, et les coûts qu'elle écrit (serviceDepuis, annonceParLaPersonne).
+      const dits = montantsAnnonces(sansConversation(t));
+      // Le dernier message qui parle d'un montant l'emporte : un prix redonné après « net 2000 » redevient un prix.
+      for (const n of dits.annonces) memo.annonces.add(n), memo.coutsTapes.delete(n);
+      for (const n of dits.couts) memo.coutsTapes.add(n), memo.annonces.delete(n);
       if (conversationInterne) for (const n of montantsInternesDe(conversationsJointes(t))) memo.internes.add(n);
       // Le prix du client non corrigé ne vient jamais du bloc joint (revue de la PR 307) : la fonction le calcule sur la base à chaque échange.
       else if (conversationClient) for (const n of montantsDeNani(conversationsJointes(t))) memo.nani.add(n);
@@ -2449,6 +2609,8 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
     for (const x of t.matchAll(/\b([01]?\d|2[0-3])[:h]([0-5]\d)\b/g)) memo.heures.add(`${x[1].padStart(2, "0")}:${x[2]}`);
     for (const d of dureesTapees([t])) memo.durees.add(d);
     if (t.trim()) memo.textes.push(t);
+    // Ce que la personne a écrit elle-même, sans échange joint : la seule source des montants d'une carte d'argent (agent-argent-calc.mjs).
+    if (sansConversation(t).trim()) (memo.paroles || (memo.paroles = [])).push(t === sansConversation(t) ? t : "");
     // Sources du numéro de vol : une conversation jointe de partenaire, de chauffeur ou d'hôtel n'en est pas une (revue de sécurité).
     if (t.trim()) (memo.textesVol || (memo.textesVol = [])).push(conversationInterne ? sansConversation(t) : t);
   }
