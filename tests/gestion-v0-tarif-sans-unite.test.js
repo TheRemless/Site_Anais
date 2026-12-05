@@ -53,7 +53,8 @@ test("V-12 : clients et partenaires ne reçoivent pas d'unité", () => {
 
 // ---- Relecture de la PR 445 (R445-03, R445-04, R445-08) ----
 test("R445-04 : l'en-tête du prix dit l'unité, et « Prix par groupe » est un prix, pas la colonne Groupe", () => {
-  const cas = { "Price per boat": ["boat", 3500], "Prix par groupe": ["grp", 3500], "Price per vehicle": ["veh", 3500], "Adult price": ["pp", 7000], "Prix par personne": ["pp", 7000], "Price": ["", 7000] };
+  const cas = { "Price per boat": ["boat", 3500], "Prix par groupe": ["grp", 3500], "Price per vehicle": ["veh", 3500], "Adult price": ["pp", 7000], "Prix par personne": ["pp", 7000], "Price": ["", 7000], "Price per day": ["day", 3500],
+    "Day tour price": ["", 7000], "Full day price": ["", 7000], "Boat trip price": ["", 7000], "Prix pour 2 personnes": ["", 7000] };
   for (const [entete, [unite, total]] of Object.entries(cas)) {
     const entetes = ["Partner", "Tour", entete, "Child price", "Net price"];
     const choix = devinerCorrespondance(entetes, "tarifs");
@@ -67,13 +68,14 @@ test("R445-04 : l'en-tête du prix dit l'unité, et « Prix par groupe » est un
 
 test("R445-04 : un nom qui annonce un groupe ou un privé a sa propre réponse, par groupe d'office", () => {
   const unite = (libelle, o) => prepare(o, ENTETES, [["Rio Boats", libelle, "3500", "", ""]])[0];
-  for (const l of ["Private boat, 1 to 8 people", "Boat 1-8 pax", "Bateau jusqu'à 8 personnes", "Visite privée de Porto", "Charter day", "Van up to 6"]) {
+  for (const l of ["Private boat, 1 to 8 people", "Boat 1-8 pax", "Bateau jusqu'à 8 personnes", "Visite privée de Porto", "Charter day", "Van up to 6", "Speedboat (1-8)", "Boat up to 12 guests"]) {
     assert.equal(unite(l).valeurs.unite, "grp", l);
     assert.equal(unite(l).uniteSupposee, "groupe", l);
     assert.equal(facture(unite(l).valeurs), 3500, l);
     assert.equal(facture(unite(l, { uniteGroupe: "pp", uniteDefaut: "boat" }).valeurs), 7000, `${l} : la réponse donnée l'emporte`);
   }
-  for (const l of ["Douro cruise, 6 bridges", "Boat trip to the island", "Small group walking tour, max 8", "Day 1 city tour"]) assert.equal(unite(l).valeurs.unite, "pp", l);
+  for (const l of ["Douro cruise, 6 bridges", "Boat trip to the island", "Small group walking tour, max 8", "Day 1 city tour",
+    "Snorkelling, 1 to 2 hours", "Kayak 1-2 h", "Trek 1 à 3 jours", "Boat trip, 1 to 3 islands", "Longtail 1-2h", "Up to 6 hours on the river", "Boat tour up to 5 km"]) assert.equal(unite(l).valeurs.unite, "pp", l);
 });
 
 test("R445-08 : les façons courantes d'écrire « par personne » sont lues", () => {
@@ -90,4 +92,16 @@ test("R445-03 : « À vérifier » montre les tarifs sans unité déjà là, sau
   const { uniteManquante } = await import("../src/gestion/js/partenaires-calc.mjs");
   assert.deepEqual(prestations.filter((x) => x.actif && uniteManquante(x)).map((x) => x.id), ["a", "b"], "« Ajouter un service » suit la même règle");
   assert.equal(aVerifier({ prestations }, { droits: { partenaires: true }, reglage: { desactives: ["prestations_sans_unite"] } }).some((x) => x.cle === "prestations_sans_unite"), false, "se coupe comme les autres");
+});
+
+test("R445-12 : dans un fichier mêlé, une location, un transfert ou un frais ne suit pas la réponse des excursions", () => {
+  const entetes = ["Partner", "Tour", "Family", "Adult price"];
+  const lignes = (o) => preparerLignes([["Rio", "Douro cruise", "excursion", "18.50"], ["Rio", "GoPro", "rental", "500"], ["Rio", "Airport to hotel", "transfer", "45"], ["Rio", "Private airport van", "transfer", "60"], ["Rio", "Bike", "rental", "10"]], devinerCorrespondance(entetes, "tarifs"), "tarifs", { uniteDefaut: "pp", ...o });
+  const sans = lignes({});
+  assert.deepEqual(sans.map((l) => !!l.uniteADemander), [false, true, true, false, true], "leur question attend une réponse, « Adult price » ne la donne pas");
+  assert.deepEqual(sans.map((l) => facture(l.valeurs)), [37, 500, 45, 60, 10], "et sans réponse leur prix ne se multiplie jamais");
+  const une = lignes({ uniteAutres: "une_fois" });
+  assert.equal(une.some((l) => l.uniteADemander), false);
+  assert.deepEqual(une.map((l) => l.valeurs.unite), ["pp", "", "", "grp", ""], "compté une fois : sans unité, comme les tarifs saisis à la main");
+  assert.deepEqual(lignes({ uniteAutres: "day" }).map((l) => l.valeurs.unite), ["pp", "day", "day", "grp", "day"]);
 });

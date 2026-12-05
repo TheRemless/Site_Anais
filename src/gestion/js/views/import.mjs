@@ -12,7 +12,7 @@ import { vide, telecharger } from "./commun.mjs";
 import { chargerChamps, chargerFeuilleImport } from "./champs.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { libelleUnite } from "../partenaires-calc.mjs";
-import { PLAFONDS, OBJETS_IMPORT, droitImport, lireFichier, ciblesImport, devinerCorrespondance, correspondanceARetenir, obligatoiresManquants, preparerLignes, UNITES_IMPORT, uniteDeLEntete, doublonsDansLeFichier, raisonLisible, versCsv, modeleImport, compteRendu, empreinteFichier, lots, estCoupureReseau, ordreDates } from "../import-calc.mjs";
+import { PLAFONDS, OBJETS_IMPORT, droitImport, lireFichier, ciblesImport, devinerCorrespondance, correspondanceARetenir, obligatoiresManquants, preparerLignes, UNITES_IMPORT, UNE_FOIS, uniteDeLEntete, doublonsDansLeFichier, raisonLisible, versCsv, modeleImport, compteRendu, empreinteFichier, lots, estCoupureReseau, ordreDates } from "../import-calc.mjs";
 
 const pause = () => new Promise((r) => setTimeout(r, 0));
 const nombre = (n) => Number(n).toLocaleString(langueActive() === "en" ? "en-GB" : "fr-CH");
@@ -48,6 +48,7 @@ export async function vueImport() {
     indicatif: contexteOrg().indicatif || "",
     uniteDefaut: "", // vide : celle que dit l'en-tête du prix, sinon par personne
     uniteGroupe: "",
+    uniteAutres: "",
     ordres: {},
     defs: [],
     prepares: [],
@@ -305,7 +306,7 @@ export async function vueImport() {
       // Préparation par tranches : l'écran reste réactif sur 10 000 lignes.
       const prepares = [];
       for (let i = 0; i < s.donnees.length; i += 1000) {
-        prepares.push(...preparerLignes(s.donnees.slice(i, i + 1000), s.choix, s.objet, { indicatif: s.indicatif, defs: s.defs, ordres: s.ordres, decalage: i, uniteDefaut: s.uniteDefaut || uniteDeLEntete(s.entetes[s.choix.indexOf("prix_vente")]), uniteGroupe: s.uniteGroupe }));
+        prepares.push(...preparerLignes(s.donnees.slice(i, i + 1000), s.choix, s.objet, { indicatif: s.indicatif, defs: s.defs, ordres: s.ordres, decalage: i, ...unitesDuFichier() }));
         b.poser(i, s.donnees.length * 2, tr("Lecture des lignes : {fait} sur {total}", { fait: nombre(Math.min(i + 1000, s.donnees.length)), total: nombre(s.donnees.length) }));
         await pause();
         if (!section.isConnected) return;
@@ -380,19 +381,26 @@ export async function vueImport() {
     telecharger(`compte-rendu-${s.objet}-${(s.fichier.nom || "import").replace(/\.[^.]+$/, "")}.csv`, versCsv(compteRendu(s.entetes, s.donnees, [...s.resultats.values()], { libelleStatut, raison: (r) => texteRaison(r.raison), colonnes: [tr("Ligne"), tr("Statut"), tr("Raison")] }), { sep: sepCsv() }), "text/csv;charset=utf-8");
 
   // V-12 : un prix sans unité n'est jamais compté une seule fois en silence. Les lignes sans unité sont dites, avec la réponse prise.
-  // Deux questions quand il le faut : un tarif dont le nom annonce un groupe (« Private boat, 1 to 8 people ») ne prend pas l'unité des autres.
+  // Une à trois questions, selon le fichier : un tarif dont le nom annonce un groupe (« Private boat, 1 to 8 people ») ne prend pas l'unité des autres.
+  // Ce que dit l'en-tête du prix vaut pour les excursions. Un « Adult price » ne dit rien d'une location ni d'un transfert du même fichier (R445-12).
+  function unitesDuFichier() {
+    const dite = s.objet === "tarifs" ? uniteDeLEntete(s.entetes[s.choix.indexOf("prix_vente")]) : "";
+    return { uniteDefaut: s.uniteDefaut || dite, uniteGroupe: s.uniteGroupe, uniteAutres: s.uniteAutres || (dite === "pp" ? "" : dite) };
+  }
   function uniteDesPrix() {
     const question = (genre, id, reponse, aide) => {
       const lignes = s.prepares.filter((p) => p.uniteSupposee === genre && !p.erreurs.length);
       if (!lignes.length) return null;
-      const choix = h("select", { id, onchange: (e) => ((s[reponse] = e.target.value), aller(3)) }, lignes[0].uniteADemander ? h("option", { value: "" }, tr("Choisir")) : null, UNITES_IMPORT.map((u) => h("option", { value: u }, libelleUnite(u))));
-      choix.value = lignes[0].uniteADemander ? "" : lignes[0].valeurs.unite;
+      const choix = h("select", { id, onchange: (e) => ((s[reponse] = e.target.value), aller(3)) }, lignes[0].uniteADemander ? h("option", { value: "" }, tr("Choisir")) : null, genre === UNE_FOIS ? h("option", { value: UNE_FOIS }, tr("compté une fois")) : null, UNITES_IMPORT.map((u) => h("option", { value: u }, libelleUnite(u))));
+      choix.value = lignes[0].uniteADemander ? "" : lignes[0].valeurs.unite || UNE_FOIS;
       if (lignes[0].uniteADemander) choix.setAttribute("aria-required", "true");
       const n = lignes.length;
+      if (genre === UNE_FOIS) return champ(pluriel(n, N_("{n} location, transfert ou frais n'a pas d'unité ({exemple}). Son prix est"), N_("{n} locations, transferts ou frais n'ont pas d'unité ({exemple}…). Leur prix est"), { exemple: lignes[0].valeurs.libelle }), choix, aide);
       return champ(genre === "groupe" ? pluriel(n, N_("{n} tarif sans unité porte le nom d'un groupe ou d'un privé ({exemple}). Son prix est"), N_("{n} tarifs sans unité portent le nom d'un groupe ou d'un privé ({exemple}…). Leur prix est"), { exemple: lignes[0].valeurs.libelle }) : pluriel(n, N_("{n} tarif du fichier n'a pas d'unité. Son prix est"), N_("{n} tarifs du fichier n'ont pas d'unité. Leur prix est")), choix, aide);
     };
     return [
       question("personne", "import-unite", "uniteDefaut", tr("Par personne, deux adultes paient deux fois. Pour mélanger les unités, ajoutez une colonne « Unité » au fichier.")),
+      question(UNE_FOIS, "import-unite-autres", "uniteAutres", tr("Compté une fois : le même prix pour une ou quatre personnes, comme une caméra louée ou un trajet privé.")),
       question("groupe", "import-unite-groupe", "uniteGroupe", tr("Par groupe, le prix compte une seule fois. Regardez ces lignes dans le tableau avant d'importer.")),
     ];
   }
@@ -407,7 +415,7 @@ export async function vueImport() {
       c.nouvelle ? null : h("p", { class: "aide", role: "note" }, tr("Rien de nouveau à importer. Corrigez les erreurs dans le fichier, puis déposez-le de nouveau.")),
       uniteDesPrix(),
       tableauLignes(["nouvelle", "doublon", "erreur"]),
-      aDemander ? h("p", { class: "erreur-form", id: "import-unite-manque", role: "status" }, tr("Choisissez d'abord si le prix est par personne, par groupe ou autre : rien n'est supposé.")) : null,
+      aDemander ? h("p", { class: "erreur-form", id: "import-unite-manque", role: "status" }, tr("Répondez d'abord aux questions sur l'unité des prix : rien n'est supposé.")) : null,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => aller(2) }, tr("Revoir les colonnes")), h("button", { type: "button", class: "secondaire", onclick: telechargerCompteRendu }, tr("Télécharger le compte rendu")), h("button", { type: "button", class: "principal", disabled: !c.nouvelle || aDemander, "aria-describedby": aDemander ? "import-unite-manque" : null, onclick: () => aller(4) }, pluriel(c.nouvelle, N_("Importer {n} ligne"), N_("Importer {n} lignes"))))
     );
   }
@@ -428,7 +436,7 @@ export async function vueImport() {
           await etat.store.importMemoriser(etat.entiteId, s.objet, correspondanceARetenir(s.entetes, s.choix)).catch(() => {});
           // L'empreinte couvre le fichier ET ses réglages : le même fichier remis avec d'autres colonnes ou un autre indicatif est un nouvel import,
           // pas la reprise de l'ancien (dont les lignes déjà reçues garderaient leur premier résultat).
-          const reglages = new TextEncoder().encode(JSON.stringify([s.fichier.empreinte, s.objet, s.choix, s.indicatif, s.ordres, ...(s.objet === "tarifs" ? [s.uniteDefaut, s.uniteGroupe] : [])]));
+          const reglages = new TextEncoder().encode(JSON.stringify([s.fichier.empreinte, s.objet, s.choix, s.indicatif, s.ordres, ...(s.objet === "tarifs" ? [s.uniteDefaut, s.uniteGroupe, s.uniteAutres] : [])]));
           s.importId = await etat.store.importCommencer({ entiteId: etat.entiteId, objet: s.objet, fichier: s.fichier.nom, empreinte: await empreinteFichier(reglages), lignes: s.donnees.length });
           s.lotSuivant = 0;
         }
