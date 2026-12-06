@@ -160,3 +160,20 @@ test("un nombre prérempli par le code n'est jamais relu mille fois trop grand",
   assert.equal(entreeMontant({ value: 0.1 + 0.2 }).value, "0.3");
   assert.equal(entreeMontant({ value: "" }).value, "");
 });
+
+test("Comptabilité, « reçu en espèces » : montant relu sous le champ, illisible refusé avec sa raison", async () => {
+  const { blocQuestions } = await import("../src/gestion/js/views/comptabilite-questions.mjs");
+  const c = { id: "q-exemple", type: "attendue", entite_id: secret.id, devise: "THB", date: jourLocal(), partenaire_id: null, pourquoi: { texte: "Question Exemple", vars: {} }, fiches: [{ fiche_id: "f-exemple", attendu: 1800.5, dossier_id: null, reservation_id: null, libelle: "Sortie Exemple" }], solutions: [{ code: "recu_especes", titre: { texte: "Reçu en espèces" }, raison: { texte: "Raison Exemple" } }] };
+  const [bloc] = [blocQuestions({ questions: { constats: [c], garde: null, erreur: null, plusTard: [], bloques: [], repondues: [] }, mois: jourLocal().slice(0, 7), ajd: jourLocal(), sortie: () => "#/", adresse: () => "#/", plusieurs: false, entier: false })].flat();
+  document.body.append(bloc);
+  [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Reçu en espèces").click();
+  await attendre();
+  const montant = $("#cq-montant");
+  assert.equal(montant.getAttribute("type"), "text");
+  assert.equal(montant.value, "1800.5");
+  taper(montant, "1,750");
+  assert.match(montant.closest(".champ").textContent, /Compris : .*1.?750/);
+  taper(montant, "1.80.5");
+  await envoyer(montant);
+  assert.match(erreurs().join(" "), /Montant ambigu/);
+});
