@@ -113,7 +113,11 @@ test("Dossiers de 900 à 1 000 px : la colonne Intitulé se masque, statut, tota
   assert.match(vue, /h\("td", \{ "data-label": tr\("Intitulé"\), class: "col-intitule" \}/);
 });
 
-test("accueil Agence de 720 à 1 100 px : le statut passe à la ligne, « Reste à payer » visible sans défiler", () => {
-  assert.match(lire("css/app.css"), /@media screen and \(min-width: 720px\) and \(max-width: 1100px\) \{ \.tableau-accueil \.statut \{ white-space: normal; \} \}/);
-  assert.match(lire("js/views/dashboard.mjs"), /class: "tableau simple seulement-bureau tableau-accueil"/);
+test("accueil Agence : des lignes de voyage sans tableau (aucun défilement horizontal), le reste à payer et « Encaisser » sur la ligne", () => {
+  // Refonte d'Aujourd'hui (06.12.2026) : le tableau « Départs dans les 60 prochains jours » est remplacé par des lignes qui passent à la ligne d'elles-mêmes.
+  const vue = lire("js/views/dashboard.mjs");
+  assert.doesNotMatch(vue, /tableau-accueil|class: "tableau simple/);
+  assert.match(vue, /function voyages\(cx\)/);
+  assert.match(vue, /tr\("Encaisser"\)[\s\S]*tr\("Reste"\)/);
+  assert.match(lire("css/aujourdhui.css"), /\.aj-ligne \{ display: grid;/);
 });

@@ -88,14 +88,18 @@ async function regrouperGestion({ source, sortie }) {
   // L'accueil se charge pendant la lecture de la base (import() de app.mjs) : pas annoncé, il passerait devant le code du démarrage sur une ligne
   // lente, mais gardé d'avance par le service worker comme le reste du premier écran.
   const accueil = sortieDe("js/views/dashboard.mjs");
-  const duAccueil = [accueil, ...statiques(accueil)].map(nom).filter((f) => f !== nom(entree) && !premiers.includes(f));
+  // La colonne de droite d'Aujourd'hui (aujourdhui-cote.mjs) s'importe après l'affichage de la journée : son code est gardé d'avance avec celui de l'accueil.
+  const cote = sortieDe("js/views/aujourdhui-cote.mjs");
+  const duAccueil = [...new Set([accueil, ...statiques(accueil), cote, ...statiques(cote)].map(nom))].filter((f) => f !== nom(entree) && !premiers.includes(f));
 
   // index.html : la feuille de style empreintée, le point d'entrée regroupé et ses morceaux annoncés.
   const fichierIndex = path.join(sortie, "index.html");
   let index = fs.readFileSync(fichierIndex, "utf8");
   index = index.replace(/^<!-- Les modules du premier écran[^\n]*\n/m, "").replace(/^<link rel="modulepreload" href="[^"]+">\n/gm, "");
-  const feuillesDeLaPage = ["app.css", "document.css"].map((f) => css[f]);
-  for (const f of ["app.css", "document.css"]) if (!index.includes(`href="css/${f}"`)) throw new Error(`regrouper-gestion : css/${f} introuvable dans index.html`);
+  // Les feuilles annoncées par index.html (app.css, document.css, et celle de chaque lot de la refonte : aujourdhui.css, fiche.css…), dans l'ordre de la page.
+  const nomsFeuilles = [...index.matchAll(/<link rel="stylesheet" href="css\/([\w-]+\.css)">/g)].map((m) => m[1]);
+  for (const f of ["app.css", "document.css"]) if (!nomsFeuilles.includes(f)) throw new Error(`regrouper-gestion : css/${f} introuvable dans index.html`);
+  const feuillesDeLaPage = nomsFeuilles.map((f) => css[f]);
   for (const [f, cible] of Object.entries(css)) index = index.replace(`href="css/${f}"`, `href="${cible}"`);
   const precharges = premiers.map((p) => `<link rel="modulepreload" href="${p}">\n`).join("");
   index = index.replace('<script type="module" src="js/app.mjs"></script>', `${precharges}<script type="module" src="${nom(entree)}"></script>`);

@@ -82,7 +82,7 @@ test("plus de test de mode pour afficher un écran du menu ou du site ; « Colle
   assert.doesNotMatch(app, /const siteVisible = \(\) => modeExcursions/);
   for (const f of ["views/dashboard.mjs", "views/dossiers.mjs"]) assert.doesNotMatch(fs.readFileSync(`src/gestion/js/${f}`, "utf8"), /demande_collee|ouvrirDemande/, f);
   assert.ok(!MODULES.some((m) => m.id === "demande_collee"));
-  assert.match(fs.readFileSync("src/gestion/js/views/dashboard.mjs", "utf8"), /moduleActif\("commissions"\) \? sectionCommissionsHier/);
+  assert.match(fs.readFileSync("src/gestion/js/views/aujourdhui-cote.mjs", "utf8"), /moduleActif\("commissions"\)\) corps\.push\(sectionCommissionsHier/);
   assert.doesNotMatch(fs.readFileSync("src/gestion/js/views/bandeau-site.mjs", "utf8"), /modeTaxi|caseMarque\("secret"\)/);
   assert.doesNotMatch(fs.readFileSync("src/gestion/js/views/demandes-site.mjs", "utf8"), /d\.marque === "taxi" \? "taxi" : "secret"|secrettravelandtour\.com/);
 });
