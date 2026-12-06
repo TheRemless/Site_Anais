@@ -4772,3 +4772,4 @@ import { EN_MONTANT } from "./i18n-en-montant.mjs"; for (const [k, v] of Object.
 import { EN_AUJOURDHUI } from "./i18n-en-aujourdhui.mjs"; for (const [k, v] of Object.entries(EN_AUJOURDHUI)) if (!(k in EN)) EN[k] = v; // écran Aujourd'hui refait (06.12.2026)
 import { EN_FICHE } from "./i18n-en-fiche.mjs"; for (const [k, v] of Object.entries(EN_FICHE)) if (!(k in EN)) EN[k] = v; // fiche dossier : annulation en une fenêtre, argent (06.12.2026)
 import { EN_ASSISTANT_REFONTE } from "./i18n-en-assistant-refonte.mjs"; for (const [k, v] of Object.entries(EN_ASSISTANT_REFONTE)) if (!(k in EN)) EN[k] = v; // Assistant : annulation groupée, rappels de demain, avis de météo, défaire (refonte du 06.12.2026)
+import { EN_RETOURS } from "./i18n-en-retours.mjs"; for (const [k, v] of Object.entries(EN_RETOURS)) if (!(k in EN)) EN[k] = v; // Signaler, retours et journal d'usage (06.12.2026)

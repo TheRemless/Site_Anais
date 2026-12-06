@@ -1301,6 +1301,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         return { erreur: "hors_ligne" };
       }
     },
+    // Signaler, retours et journal d'usage (lot du 06.12.2026, migrations 275 à 277) : l'accès se charge à la demande, avec le client de la session.
+    retoursAcces: async () => (await import("./retours-acces.mjs")).creerAcces({ sb, config }),
     // Table des temps de trajet de référence (migration 52). null tant que la table manque.
     async tempsTrajets(entiteId) {
       const { data, error } = await sb.from("temps_trajets").select("id, entite_id, de, vers, cle, mode, duree_min, ferry, marge_min, source, source_date, a_verifier, origine, maj_le").eq("entite_id", entiteId).order("de").limit(2000);

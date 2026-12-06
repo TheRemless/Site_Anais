@@ -49,7 +49,7 @@ export function defautsMenu(sections) {
 // ---- Écrans ouverts par leur adresse (FI-16) ---------------------------------------------------------------------
 // Clés de route qui ont une entrée au menu : leur adresse ne s'ouvre que si la personne a cette entrée (rôle, modèle métier, options).
 // Les autres (fiche d'un dossier, d'un client, d'un document, nouveau dossier, composants) suivent leur propre règle.
-export const CLES_DU_MENU = ["tableau", "reservations", "soir", "taches", "whatsapp", "messages", "demandes", "bandeau", "agent", "dossiers", "clients", "catalogue", "partenaires", "tarifs", "trajets", "regles", "temps-trajets", "analyses", "groupe", "a-verifier", "journal", "reglages", "import", "champs", "admin", "salaires", "comptabilite", "agent-historique"];
+export const CLES_DU_MENU = ["tableau", "reservations", "soir", "taches", "whatsapp", "messages", "demandes", "bandeau", "agent", "dossiers", "clients", "catalogue", "partenaires", "tarifs", "trajets", "regles", "temps-trajets", "analyses", "groupe", "a-verifier", "journal", "reglages", "import", "champs", "admin", "salaires", "comptabilite", "agent-historique", "retours", "retours-notes"];
 
 // Décision pour une adresse : { ouvrir: true } ou { ouvrir: false, raison } (« inconnue », « option », « entreprise », « compte »).
 // `route` : la clé de route trouvée (null : aucune route). `moduleFerme` : le module de l'écran n'existe pas ou est éteint ici.

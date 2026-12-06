@@ -1,6 +1,7 @@
 {
  "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » et « constat » (motif du problème toléré) : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. La migration 156 (PR 374) ferme IS-1, IS-2, IS-4 et IS-7 à IS-9 ; le budget par organisation (IS-3, table assistant_budget) reste au lot L9.",
  "tables_sans_cle": {
+  "usage_codes": {"plateforme": true, "raison": "liste des écrans, gestes et tâches que le journal d'usage accepte (migration 276), sans donnée d'un client : lue par tous les connectés, écrite par personne"},
   "langues_avant_237": {"cle": "user_id", "ref": "L16", "raison": "langue d'avant des comptes repris par la migration 237, lue par le retour seul : RLS sans politique, droits retirés à anon et authenticated"},
   "abonnements_push": {
    "cle": "user_id",
@@ -101,6 +102,15 @@
   }
  },
  "semis": {
+  "usage_pauses": {"du": "2026-11-20 09:00:00+00", "au": "2026-11-20 09:30:00+00"},
+  "retours_actes": {"genre": "envoi"},
+  "usage_codes": {"_globale": true, "_catalogue": true},
+  "retours": {"mots": ["ZZ{marque} mot"], "lu_par_auteur": false, "etat": "fait", "gravite": "genant"},
+  "retours_fil": {"de": "auteur"},
+  "usage_accords": {"accepte_le": "2026-11-20 10:00:00+00"},
+  "usage_evenements": {"ecran": "tableau", "genre": "ecran", "appareil": "tel"},
+  "usage_taches": {"type": "nouveau", "issue": "fini", "secondes": 30},
+  "usage_assistant": {"issue": "telle"},
   "langues_avant_237": {"regle": "voucher_seul", "langue": "fr"},
   "journaux_archives": {
    "journal": "options_journal",
@@ -501,6 +511,22 @@
   ]
  },
  "fonctions": {
+  "retour_supprimer": {"appel": "select retour_supprimer('{A.retours}')", "avant": "update profils set plateforme = true where user_id = '{A.admin}'", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "touche": ["retours", "retours_fil", "notifications"]},
+  "usage_retirer": {"appel": "select usage_retirer()", "attendu": "libre", "pourquoi": "n'efface et ne retire que l'accord et les lignes de l'appelant (user_id = auth.uid())", "temoin": "agit", "touche": ["usage_accords", "usage_evenements", "usage_taches", "usage_assistant", "usage_pauses"]},
+  "peut_voir_retours": {"appel": "select peut_voir_retours()", "attendu": "vide", "temoin": "non-vide", "lu": "vrai seulement pour l'administration (ou le compte plateforme) de l'organisation éditrice", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "retour_envoyer": {"appel": "select retour_envoyer(jsonb_build_object('id', gen_random_uuid(), 'entite_id', '{A.entite}', 'titre', 't', 'passe', 'p', 'mots', jsonb_build_array('m')))", "attendu": "non", "temoin": "agit", "lu": "membre de l'entreprise, dans l'organisation de l'appelant", "touche": ["retours", "notifications"]},
+  "retour_preciser": {"appel": "select retour_preciser('{A.retours}', 'une précision', false)", "attendu": "non", "temoin": "agit", "lu": "un retour de l'appelant seulement", "touche": ["retours", "retours_fil", "notifications"]},
+  "retour_regle": {"appel": "select retour_regle('{A.retours}')", "attendu": "non", "temoin": "agit", "lu": "un retour de l'appelant seulement", "touche": ["retours", "retours_fil"]},
+  "retour_retirer": {"appel": "select retour_retirer('{A.retours}')", "avant": "update retours set etat = 'nouveau'", "attendu": "non", "temoin": "agit", "lu": "un retour de l'appelant seulement, encore nouveau et sans réponse", "touche": ["retours"]},
+  "retours_lus": {"appel": "select retours_lus(array['{A.retours}']::uuid[])", "attendu": "vide", "temoin": "agit", "lu": "les retours de l'appelant seulement", "touche": ["retours"]},
+  "retour_etat": {"appel": "select retour_etat('{A.retours}', 'encours')", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "touche": ["retours"], "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "retour_repondre": {"appel": "select retour_repondre('{A.retours}', 'Une réponse', null)", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "touche": ["retours", "retours_fil", "notifications"], "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "usage_etat": {"appel": "select usage_etat()", "attendu": "libre", "temoin": "non-vide", "pourquoi": "ne rend que l'état et les lignes de l'appelant (user_id = auth.uid()), jamais celles d'une autre personne"},
+  "usage_accepter": {"appel": "select usage_accepter()", "attendu": "libre", "pourquoi": "n'écrit que la ligne de l'appelant (user_id = auth.uid())", "temoin": "agit", "touche": ["usage_accords"]},
+  "usage_pause": {"appel": "select usage_pause(true)", "attendu": "libre", "temoin": "agit", "touche": ["usage_accords"], "pourquoi": "ne change que l'accord de l'appelant (user_id = auth.uid())"},
+  "usage_effacer": {"appel": "select usage_effacer()", "attendu": "libre", "temoin": "agit", "touche": ["usage_evenements", "usage_taches", "usage_assistant", "usage_paquets", "usage_accords"], "pourquoi": "n'efface que les lignes de l'appelant (user_id = auth.uid())"},
+  "usage_envoyer": {"appel": "select usage_envoyer(gen_random_uuid(), jsonb_build_array(jsonb_build_object('entite_id', '{A.entite}', 'cree_le', now()::text, 'ecran', 'tableau', 'genre', 'ecran', 'appareil', 'tel')), '[]'::jsonb, '[]'::jsonb)", "attendu": "non", "temoin": "agit", "lu": "accord de l'appelant, puis entreprises dont il est membre", "touche": ["usage_evenements", "usage_paquets"]},
+  "usage_synthese": {"appel": "select usage_synthese(null, now() - interval '28 days')", "attendu": "refus", "temoin": "non-vide", "lu": "peut_voir_retours() : l'éditeur seul", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
   "a_permission": {
    "appel": "select a_permission('{A.entite}', 'clients.lire')",
    "attendu": "vide",

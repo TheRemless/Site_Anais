@@ -65,6 +65,7 @@ export const PLATEFORME = {
   "public.essai_reglages": "une seule ligne : réglages du formulaire « Demander un essai » (migration 194)",
   "public.plateforme_reglages": "réglages de l'éditeur (contact pour une option), migration 162",
   "public.whatsapp_fonctions_vues": "témoin de version des fonctions edge WhatsApp, migration 233",
+  "public.usage_codes": "liste des écrans, gestes et tâches du journal d'usage, posée par la migration 276, sans donnée d'un client",
 };
 
 // Tables de la plateforme dont certaines lignes sont à un client : leur clé commence par son identifiant (« <uuid>:… », migration 156).

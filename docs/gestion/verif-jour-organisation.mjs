@@ -432,6 +432,10 @@ const INSTANT = {
   comptabilite_reponse_signer: "horodatage",
   // Fiche dossier (migrations 265 à 267) : l'instant exact d'un retrait, d'une décision, d'une annulation, d'un message au client ou d'un « Défaire ».
   paiement_retablir: "horodatage", paiements_retires_signer: "horodatage", dossiers_gardes_signer: "horodatage", services_annuler: "horodatage", annulation_defaire: "horodatage", annulation_prevenue: "horodatage", dossier_annulations_signer: "horodatage",
+  // Signaler (migrations 275 à 277) : horodatage d'un retour, d'une réponse, d'un accord ou d'un paquet du journal ; limites par heure ou par jour glissants ; purge à 90 jours.
+  retour_envoyer: "horodatage", retour_etat: "horodatage", retour_notifier: "horodatage", retour_preciser: "horodatage", retour_regle: "horodatage", retour_repondre: "horodatage",
+  retour_ticket: "horodatage", usage_accepter: "horodatage", usage_effacer: "horodatage", usage_envoyer: "horodatage", usage_pause: "horodatage", usage_retirer: "horodatage",
+  usage_synthese: "purge", purger_usage: "purge",
   banque_redecouper: "horodatage",
   banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   // Migration 215 : la même borne de 365 jours que la purge de l'assistant, pour ne pas archiver ce que la purge supprime.
