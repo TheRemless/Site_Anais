@@ -75,6 +75,7 @@ import { questionBanque, sourceBanqueDemo, repondreBanqueDemo } from "./agent-ba
 import { questionCompta, sourceComptaDemo, repondreComptaDemo } from "./agent-compta-demo.mjs";
 import { repondreArgentDemo } from "./agent-argent-demo.mjs";
 import { agentArgentLocal } from "./agent-argent-local.mjs";
+import { agentAnnulationLocal, agentAnnulationMessageLocal, agentNoterDefaireLocal, agentMarquerDefaitLocal } from "./agent-annulation-local.mjs";
 import { questionsDemo } from "./demo-questions.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
@@ -1757,6 +1758,28 @@ export function creer() {
     async agentArgent(id, geste = null, defaire = null) {
       return agentArgentLocal(data, { carte: carteVisible(id), utilisateur, droit, ajd: aujourdhui(), sauve, store: this }, geste, defaire);
     },
+    // Une carte d'annulation, comme agent_annulation (migration 270) : services, facture et dossier ensemble, ou rien.
+    async agentAnnulation(id, geste = null) {
+      return agentAnnulationLocal(data, { carte: carteVisible(id), utilisateur, droit, sauve, store: this }, geste);
+    },
+    async reservationsDuDossier(dossierId) {
+      return structuredClone(data.reservations.filter((r) => r.dossier_id === dossierId));
+    },
+    // Défaire une carte hors argent, comme agent_noter_defaire et agent_marquer_defait (migration 271).
+    async agentNoterDefaire(id, defaire) {
+      return agentNoterDefaireLocal({ carte: carteVisible(id), utilisateur, sauve }, defaire);
+    },
+    async agentMarquerDefait(id) {
+      return agentMarquerDefaitLocal({ carte: carteVisible(id), sauve });
+    },
+    // « Ce que l'Assistant a fait » : les cartes validées des conversations lisibles, les plus récentes d'abord (comme agentHistorique de la base).
+    async agentHistorique(entiteId, limite = 100) {
+      const vues = new Set(data.agent_conversations.filter((c) => c.entite_id === entiteId && convAgentVisible(c)).map((c) => c.id));
+      return structuredClone(data.agent_cartes.filter((c) => vues.has(c.conversation_id) && c.statut === "validee")).sort((a, b) => String(b.decide_le || b.cree_le).localeCompare(String(a.decide_le || a.cree_le))).slice(0, limite);
+    },
+    async agentAnnulationMessage(id) {
+      return agentAnnulationMessageLocal(data, { carte: carteVisible(id), sauve, store: this });
+    },
     async agentCarte(id, statut) {
       const c = data.agent_cartes.find((x) => x.id === id);
       if (!c || !data.agent_conversations.some((v) => v.id === c.conversation_id && convAgentVisible(v))) throw new Error("Carte introuvable");
@@ -2153,6 +2176,29 @@ export function creer() {
           surEvenement(ev);
         }
         conv.apercu = (dernierWa || texte).replace(/\s+/g, " ").slice(0, 200);
+        conv.maj_le = maintenant();
+        sauve();
+        surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "simulation" });
+        return { ok: true };
+      }
+      // Annulation d'un dossier, avis de météo, « qui part demain » (refonte du 06.12.2026) : les cartes se fabriquent d'après les données de la démo.
+      const evsGroupes = (await import("./agent-groupes-demo.mjs")).repondreGroupesDemo(texte, { data, entiteId: e, aujourdhui: aujourdhui() });
+      if (evsGroupes) {
+        let dernierG = "";
+        for (const ev of evsGroupes) {
+          await new Promise((ok) => setTimeout(ok, ev.t === "etape" ? 400 : 150));
+          if (ev.t === "texte") {
+            message("assistant", [{ type: "text", text: ev.delta }]);
+            dernierG = ev.delta;
+          }
+          if (ev.t === "carte") {
+            const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, ...ev.carte };
+            data.agent_cartes.push(carte);
+            ev.carte = structuredClone(carte);
+          }
+          surEvenement(ev);
+        }
+        conv.apercu = (dernierG || texte).replace(/\s+/g, " ").slice(0, 200);
         conv.maj_le = maintenant();
         sauve();
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "simulation" });

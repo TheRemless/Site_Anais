@@ -1121,6 +1121,35 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async agentArgent(id, geste = null, defaire = null) {
       return verifieAvecCode(await sb.rpc("agent_argent", { p_carte: id, p_geste: geste, p_defaire: defaire }));
     },
+    // Une carte d'annulation (migration 270, au-dessus de services_annuler de la 267) : les services, la facture et le dossier s'écrivent ensemble ou pas du tout.
+    // `geste` : { motif, services: [{ id, vu, lignes }], documents: [{ id, vu, contenu }] } ; les contenus partent SANS prix nets (comme tout document). Sans `geste` : défaire.
+    async agentAnnulation(id, geste = null) {
+      const sans = geste && Array.isArray(geste.documents) ? { ...geste, documents: geste.documents.map((x) => ({ ...x, contenu: separerNets(x.contenu).contenu })) } : geste;
+      return verifieAvecCode(await sb.rpc("agent_annulation", { p_carte: id, p_geste: sans }));
+    },
+    // Les services d'un dossier tels qu'ils sont en base maintenant (statut, version) : la carte d'annulation les relit avant d'écrire.
+    async reservationsDuDossier(dossierId) {
+      return verifie(await sb.from("reservations").select("*").eq("dossier_id", dossierId));
+    },
+    // Défaire une carte hors argent (migration 271) : garder de quoi revenir en arrière à la validation, puis marquer la carte défaite.
+    async agentNoterDefaire(id, defaire) {
+      return verifieAvecCode(await sb.rpc("agent_noter_defaire", { p_carte: id, p_defaire: defaire }));
+    },
+    async agentMarquerDefait(id) {
+      return verifieAvecCode(await sb.rpc("agent_marquer_defait", { p_carte: id }));
+    },
+    // « Ce que l'Assistant a fait » (#/agent/historique) : les cartes validées de l'entreprise que la base laisse voir (les miennes, ou celles de l'équipe pour l'administration),
+    // les plus récentes d'abord. Aucune migration : agent_cartes garde déjà qui a décidé, quand, et ce qui a été écrit (resultat).
+    async agentHistorique(entiteId, limite = 100) {
+      const cols = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le, decide_par, resultat, agent_conversations!inner(entite_id)";
+      let r = await sb.from("agent_cartes").select(cols).eq("statut", "validee").eq("agent_conversations.entite_id", entiteId).order("decide_le", { ascending: false, nullsFirst: false }).limit(limite);
+      if (colonneAbsente(r.error, "resultat")) r = await sb.from("agent_cartes").select(cols.replace(", resultat", "")).eq("statut", "validee").eq("agent_conversations.entite_id", entiteId).order("decide_le", { ascending: false, nullsFirst: false }).limit(limite);
+      return (verifie(r) || []).map(({ agent_conversations: _, ...carte }) => carte);
+    },
+    // Le message au client est ouvert : l'annulation ne se défait plus d'un clic.
+    async agentAnnulationMessage(id) {
+      return verifieAvecCode(await sb.rpc("agent_annulation_message", { p_carte: id }));
+    },
     async agentCarte(id, statut) {
       const COL_CARTE = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le";
       let r = await sb.from("agent_cartes").update({ statut }).eq("id", id).select(`${COL_CARTE}, decide_par, resultat`).single();

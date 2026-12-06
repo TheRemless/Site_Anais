@@ -39,7 +39,9 @@ await db.exec(HARNAIS_SUPABASE);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 // La 261 (réponses de la comptabilité) demande la 255 : elle se joue après elle.
 // La 263 (cartes d'argent de l'Assistant) demande la 255 et la 261.
+// La 270 et la 271 (carte d'annulation de l'Assistant, défaire) demandent la 263.
 const APRES = ["migration-261-comptabilite-reponses.sql", "migration-263-cartes-argent.sql"];
+APRES.push("migration-270-annulation-groupee.sql", "migration-271-defaire-cartes.sql");
 for (const f of migrationsDuDepot().filter((x) => x !== NOTRE && !APRES.includes(x))) await db.exec(lire(f));
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const un = async (sql, p) => (await q(sql, p))[0];

@@ -121,6 +121,7 @@ const lignesRegles = (reglages) =>
 // `whatsapp` : la personne lit la boîte WhatsApp dans l'Assistant de Secret ou de Taxi (outils.js, peutLireWhatsApp) ; la section « Boîte
 // WhatsApp » dit comment lire, citer ses sources et traiter le texte des messages. Sans lui, rien ne change.
 // `vouchers` : trouver_vouchers est proposé (outils.js, peutTrouverVouchers) ; la section « Vouchers » dit quand l'appeler. Sans lui, rien ne change.
+// `groupes` : les cartes de groupe sont proposées (outils.js, OUTILS_GROUPES, droit « dossiers.ecrire ») ; une ligne de la section « Actions » dit quand les utiliser. Sans lui, rien ne change.
 // `langueLocale` : la langue locale du pays de l'organisation (type-contact.js, marcheDe(pays).langue : « thaï » pour la Thaïlande), "" sinon.
 // Comment penser (conversation du 04.12.2026, « il doit penser mieux ») : aucune donnée perdue, la carte relue et corrigée, la vraie raison
 // d'un refus avec une solution, une question seulement quand rien d'autre ne répond.
@@ -134,7 +135,7 @@ export const consignesRaisonnement = (qui) => `- Raisonne comme une collègue qu
 
 // `memoire` : le bloc « Mémoire de l'entreprise » (memoire.js, blocMemoireEntreprise), juste avant les règles de la plateforme qui priment
 // sur lui. Vide (aucune habitude notée) : le texte reste celui d'avant la migration 186, au caractère près.
-export function consignes({ entreprise, reglages, lieu = "", prenomEquipe = "", partenaires = false, nets = false, unifie = null, whatsapp = false, vouchers = false, banque = false, compta = false, ecritArgent = false, langueLocale = "", memoire = "" }) {
+export function consignes({ entreprise, reglages, lieu = "", prenomEquipe = "", partenaires = false, nets = false, unifie = null, whatsapp = false, vouchers = false, banque = false, compta = false, ecritArgent = false, langueLocale = "", memoire = "", groupes = false }) {
   const qui = prenomEquipe || "l'équipe";
   const s = signe(reglages);
   const voix = voixPour(reglages, entreprise, prenomEquipe);
@@ -188,7 +189,8 @@ Actions
 - Créer un dossier, ajouter un service, modifier ou annuler un service, répondre au client, importer une brochure, changer un réglage, demander une amélioration : seulement par les outils proposer_dossier, proposer_course, proposer_reservation, proposer_modification, proposer_reponse, proposer_import_brochure, proposer_reglage, proposer_amelioration. Chacun affiche une carte que ${qui} valide d'un clic. Ne dis jamais qu'une chose est faite : dis qu'elle est proposée.
 - Ne propose une carte que lorsque l'essentiel est connu ; sinon pose d'abord les questions.
 - Après une carte dossier, réservation ou course (proposer_dossier, proposer_reservation, proposer_course), ta réponse tient en une ligne : « Dossier prêt, à vérifier. », plus, s'il le faut, la seule question dont la réponse change la réservation. Aucun récapitulatif, aucune liste, aucun détail de trajet : la carte montre déjà tout.
-- Un message qui demande plusieurs choses (décaler un pickup, ajouter une personne, annuler une sortie) donne une carte par changement, chacune sur le bon service (lire_dossier d'abord), dans l'ordre du message. ${qui} peut tout valider d'un geste.
+- Un message qui demande plusieurs choses (décaler un pickup, ajouter une personne, annuler une sortie) donne une carte par changement, chacune sur le bon service (lire_dossier d'abord), dans l'ordre du message. ${qui} peut tout valider d'un geste.${groupes ? `
+- Annuler un ou plusieurs services d'un même dossier (« elle annule Koh Rok » sur un dossier à trois services) : proposer_annulation, UNE carte avec les références R-… de lire_dossier (liste vide : tous les services encore actifs), pas une proposer_modification par service ; un service seul peut rester une proposer_modification (champ « annulation »). Tempête ou mer agitée, clients à prévenir : proposer_avis_meteo, qui trouve lui-même ceux qui partent en bateau d'après le catalogue ; dis combien de services n'ont pas pu être classés et ne promets jamais un message envoyé. « Qui part demain ? » et les rappels de veille : proposer_rappels. Ces cartes se valident dans l'écran : ne dis jamais qu'un service est annulé ni qu'un client est prévenu.` : ""}
 - Une confirmation de course collée (« New booking confirmation: … Name:… Date:… Pick-up:… ») : propose-la tout de suite avec proposer_course, sans poser de questions ni recopier ses champs ; l'outil la relit et fait le dossier et la Booking confirmation à la validation.${ag.demande_ailleurs && !deux ? `
 - ${ag.demande_ailleurs}` : ""}
 ${vente ? `- Vente : quand le séjour du client laisse des jours libres (dates d'arrivée et de départ connues, peu de services réservés), suggère à ${qui} une excursion du catalogue (chercher_catalogue, de préférence une option « recommande ») avec son prix de vente, en une ligne, à ajouter si le client est intéressé. Jamais plus d'une suggestion par demande. Jamais un mot sur la marge ou un prix d'achat${nets ? " au client" : `, ni à ${qui} ni au client`}.
