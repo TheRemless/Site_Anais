@@ -168,7 +168,7 @@ Deno.serve(async (req) => {
   if (!cle) return json({ erreur: "non_configure" }, 503);
   // L'option « assistant » de l'entreprise (lue avec la session : une entreprise hors de ses accès n'existe pas pour elle).
   const verrou = await verifierOptions(sb, { entiteId: demande.entiteId }, ["assistant"]);
-  if (!verrou.ok) return json(verrou.corps.erreur === "option_inactive" ? { erreur: "agent_eteint" } : verrou.corps, verrou.statut);
+  if (!verrou.ok) return json(verrou.corps?.erreur === "option_inactive" ? { erreur: "agent_eteint" } : verrou.corps, verrou.statut);
   const membre = await sb.rpc("est_membre", { e: demande.entiteId });
   if (membre.error) return json({ erreur: "base" }, 500);
   if (membre.data !== true) return json({ erreur: "droit_manquant" }, 403);
