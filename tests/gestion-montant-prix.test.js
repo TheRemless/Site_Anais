@@ -62,13 +62,13 @@ test("un montant signé : « -1.800 » vaut moins mille huit cents, seulement l�
 test("à l'envoi : la valeur, null pour un champ vide, undefined et la raison pour un texte illisible", () => {
   const c = entreeMontant({ id: "essai-m" });
   document.body.append(h("div", { class: "champ" }, c));
-  montrerCompris(c);
-  assert.equal(montantDuChamp(c), null);
+  montrerCompris(c, "", lireMontant);
+  assert.equal(montantDuChamp(c, lireMontant), null);
   taper(c, "1.800");
-  assert.equal(montantDuChamp(c), 1800);
+  assert.equal(montantDuChamp(c, lireMontant), 1800);
   assert.equal(raisons(), "");
   taper(c, "1.80.5");
-  assert.equal(montantDuChamp(c), undefined);
+  assert.equal(montantDuChamp(c, lireMontant), undefined);
   assert.match(raisons(), /Montant ambigu/);
   assert.equal(document.body.querySelectorAll(".montant-compris.refus").filter((p) => !p.hidden).length, 0, "une seule phrase sous le champ");
 });
