@@ -21,6 +21,8 @@ import { CLE_RETOUR_ENTITE, entrepriseAAfficher } from "./whatsapp-relie-calc.mj
 import { ATTENTE_WHATSAPP_MS, intervalleRepli, signatureWhatsApp, directCoupe } from "./direct-reprise-calc.mjs";
 import { lireEvenement, planMessages } from "./whatsapp-direct-calc.mjs";
 import { peutVoirReleves } from "./releves-calc.mjs";
+// Signaler (lot du 06.12.2026) : pose window.G_SIGNALER, la feuille et les écrans se chargent à la demande (retours-porte.mjs).
+import { demarrerRetours, arreterRetours } from "./retours-porte.mjs";
 // Coque (lot du 30.11.2026) : squelette, menu, écrans ouverts par leur adresse, focus au retour.
 import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus, ongletsBarre } from "./coque-calc.mjs";
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
@@ -61,6 +63,8 @@ const ROUTES = [
   [/^#\/tarifs(?:\?.*)?$/, "tarifs", vers(() => import("./views/tarifs.mjs"), "vueTarifs")],
   [/^#\/trajets(?:\?.*)?$/, "trajets", vers(() => import("./views/trajets.mjs"), "vueTrajets")],
   [/^#\/regles$/, "regles", vers(() => import("./views/regles.mjs"), "vueRegles")],
+  // Retours (lot Signaler) : Mes retours, Ce que l'outil note, et pour l'éditeur seul Boîte et Usage.
+  [/^#\/retours(?:\/([\w-]+))?(?:\?.*)?$/, "retours", vers(() => import("./views/retours.mjs"), "vueRetours")],
   [/^#?\/?$/, "tableau", Object.assign(() => (accueil ? accueil.tableauDeBord() : chargerAccueil().then((m) => m.tableauDeBord())), { charge: chargerAccueil })],
   [/^#\/dossiers(?:\?.*)?$/, "dossiers", vers(() => import("./views/dossiers.mjs"), "listeDossiers")],
   [/^#\/dossiers\/nouveau(?:\?.*)?$/, "dossiers", vers(() => import("./views/dossiers.mjs"), "nouveauDossier")],
@@ -344,6 +348,8 @@ function ecrans() {
         ...si(entitesAnalysables().length > 1, { href: "#/groupe", libelle: tr("Vue d'ensemble"), cle: "groupe", icone: "groupe" }),
         ...si(peut("partenaires.ecrire") || peut("dossiers.ecrire") || peut("clients.ecrire"), { href: "#/a-verifier", libelle: tr("À vérifier"), cle: "a-verifier", icone: "regles" }),
         ...si(peut("journal.voir"), { href: "#/journal", libelle: tr("Journal"), cle: "journal", icone: "journal" }),
+        { href: "#/retours", libelle: tr("Mes retours"), cle: "retours", icone: "drapeau" },
+        { href: "#/retours/notes", libelle: tr("Ce que l'outil note"), cle: "retours-notes", icone: "journal" },
         ...si(estAdmin(), { href: "#/reglages", libelle: tr("Réglages"), cle: "reglages", icone: "reglages" }),
         ...si(peut("clients.ecrire") || (peut("partenaires.ecrire") && moduleActif("partenaires")), { href: "#/import", libelle: tr("Importer"), cle: "import", icone: "telecharger" }),
         ...si(estSuperAdmin(), { href: "#/champs", libelle: tr("Champs de l'agence"), cle: "champs", icone: "crayon" }),
@@ -369,6 +375,7 @@ const sections = (liste, apres) => liste.map((s) => h("div", { class: "menu-sect
 
 async function deconnecter() {
   purgerBrouillons();
+  arreterRetours();
   await retirerALaDeconnexion(etat.store);
   await etat.store.deconnecter();
   etat.session = null;
@@ -1292,6 +1299,7 @@ function brancherPastille() {
   pastilleBranchee = true;
   ecouterPastille(() => document.querySelector(".coque") && majBadges());
   chargerPastille(etat.store);
+  demarrerRetours();
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && chargerPastille(etat.store));
 }
 function majBadges() {

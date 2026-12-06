@@ -617,6 +617,9 @@
   "peut_vider_fichier(text,text)": [
    "authenticated"
   ],
+  "peut_voir_retours()": [
+   "authenticated"
+  ],
   "plus_grand_numero_ref(uuid,integer)": [],
   "preparer_releve_fiduciaire(uuid,text,date)": [
    "authenticated"
@@ -685,6 +688,9 @@
   "purger_rappels_suivi()": [
    "anon",
    "authenticated",
+   "service_role"
+  ],
+  "purger_usage(integer)": [
    "service_role"
   ],
   "purger_whatsapp(uuid)": [
@@ -769,6 +775,36 @@
    "authenticated"
   ],
   "retirer_option_supprimee()": [],
+  "retour_en_json(uuid)": [],
+  "retour_envoyer(jsonb)": [
+   "authenticated"
+  ],
+  "retour_etat(uuid,text)": [
+   "authenticated"
+  ],
+  "retour_notifier(retours,text,text,uuid)": [],
+  "retour_preciser(uuid,text,boolean)": [
+   "authenticated"
+  ],
+  "retour_prenom(uuid)": [],
+  "retour_regle(uuid)": [
+   "authenticated"
+  ],
+  "retour_repondre(uuid,text,text)": [
+   "authenticated"
+  ],
+  "retour_retirer(uuid)": [
+   "authenticated"
+  ],
+  "retour_supprimer(uuid)": [
+   "authenticated"
+  ],
+  "retour_ticket(uuid,integer,text)": [
+   "service_role"
+  ],
+  "retours_lus(uuid[])": [
+   "authenticated"
+  ],
   "sauvegarde_etat()": [
    "authenticated"
   ],
@@ -804,6 +840,27 @@
    "authenticated"
   ],
   "travail_depuis(uuid,timestamp with time zone)": [],
+  "usage_accepter()": [
+   "authenticated"
+  ],
+  "usage_effacer()": [
+   "authenticated"
+  ],
+  "usage_envoyer(uuid,jsonb,jsonb,jsonb)": [
+   "authenticated"
+  ],
+  "usage_etat()": [
+   "authenticated"
+  ],
+  "usage_pause(boolean)": [
+   "authenticated"
+  ],
+  "usage_retirer()": [
+   "authenticated"
+  ],
+  "usage_synthese(uuid,timestamp with time zone)": [
+   "authenticated"
+  ],
   "valider_cartes_ameliorations_envoyees()": [],
   "verifier_acces_partenaire()": [],
   "verifier_droits_role()": [],

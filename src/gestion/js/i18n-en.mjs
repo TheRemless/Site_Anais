@@ -4813,3 +4813,4 @@ import { EN_PAIEMENTS_PARTENAIRE } from "./i18n-en-paiements-partenaire.mjs"; fo
 import { EN_V3 } from "./i18n-en-v3.mjs"; for (const [k, v] of Object.entries(EN_V3)) if (!(k in EN)) EN[k] = v; // langue des vouchers (V3, 02.12.2026)
 import { EN_CARTES_ARGENT } from "./i18n-en-cartes-argent.mjs"; for (const [k, v] of Object.entries(EN_CARTES_ARGENT)) if (!(k in EN)) EN[k] = v; // cartes d'argent de l'Assistant (04.12.2026)
 import { EN_MONTANT } from "./i18n-en-montant.mjs"; for (const [k, v] of Object.entries(EN_MONTANT)) if (!(k in EN)) EN[k] = v; // champs de montant (06.12.2026)
+import { EN_RETOURS } from "./i18n-en-retours.mjs"; for (const [k, v] of Object.entries(EN_RETOURS)) if (!(k in EN)) EN[k] = v; // Signaler, retours et journal d'usage (06.12.2026)

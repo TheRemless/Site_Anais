@@ -47,6 +47,14 @@
    "rattachement": "banque_depenses.piece",
    "sort": "garde:banque"
   },
+  "retours-images": {
+   "personnes": [
+    "employé"
+   ],
+   "chemin": "utilisateur/retour.jpg, png ou webp",
+   "rattachement": "retours.image_chemin ; image de l'écran ou photo jointe par la personne de l'équipe, lisible par elle et par l'éditeur seul",
+   "sort": "equipe"
+  },
   "images-entreprises": {
    "personnes": [],
    "chemin": "entreprise/image",
@@ -66,6 +74,116 @@
   "auth.identities": "identité du compte : équipe"
  },
  "tables": {
+  "usage_pauses": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "user_id ; des dates seulement",
+   "colonnes": {},
+   "neutres": []
+  },
+  "retours_actes": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "user_id ; compte des envois et précisions, purgé au bout de 2 heures",
+   "colonnes": {},
+   "neutres": [
+    "genre"
+   ]
+  },
+  "retours": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "user_id, l'auteur ; organisation_id et entite_id",
+   "colonnes": {
+    "auteur": "equipe",
+    "titre": "equipe",
+    "passe": "equipe",
+    "attendu": "equipe",
+    "ou": "equipe",
+    "mots": "equipe",
+    "contexte": "equipe",
+    "etapes": "equipe"
+   },
+   "neutres": [
+    "etat",
+    "gravite",
+    "image_chemin",
+    "ticket_url"
+   ]
+  },
+  "retours_fil": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "retour_id ; organisation_id et entite_id",
+   "colonnes": {
+    "texte": "equipe"
+   },
+   "neutres": [
+    "de"
+   ]
+  },
+  "usage_codes": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "genre",
+    "code"
+   ]
+  },
+  "usage_accords": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "user_id",
+   "colonnes": {},
+   "neutres": []
+  },
+  "usage_paquets": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": []
+  },
+  "usage_evenements": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "user_id ; des codes seulement, aucun texte libre",
+   "colonnes": {},
+   "neutres": [
+    "ecran",
+    "genre",
+    "code",
+    "appareil",
+    "g_ecran",
+    "g_geste"
+   ]
+  },
+  "usage_taches": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "user_id ; des codes seulement",
+   "colonnes": {},
+   "neutres": [
+    "type",
+    "issue",
+    "g_tache"
+   ]
+  },
+  "usage_assistant": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "user_id ; des codes seulement",
+   "colonnes": {},
+   "neutres": [
+    "issue"
+   ]
+  },
   "abonnements_push": {
    "personnes": [
     "employé",

@@ -72,8 +72,8 @@ for (const { nom: ecran, viewport, telephone, couche } of ECRANS) {
           const sugg = await feuille.locator(".dire-sugg button").allTextContents();
           expect(sugg).toEqual([...(soir ? [gestion.t("Qui part demain ?")] : []), gestion.t("Qui doit encore payer ?"), gestion.t("Les départs d'aujourd'hui")]);
           await expect(feuille.getByRole("button", { name: gestion.t(entreprise === "Taxi démo" ? "Nouvelle course" : "Nouveau dossier") })).toBeVisible();
-          // Le lot Signaler n'a pas posé son contrat : pas de « Ce truc ne va pas ».
-          await expect(feuille.getByRole("button", { name: gestion.t("Ce truc ne va pas") })).toHaveCount(0);
+          // Le lot Signaler pose window.G_SIGNALER (retours-porte.mjs) : « Ce truc ne va pas » est là, et ouvre sa feuille (tests/navigateur/signaler.spec.mjs).
+          await expect(feuille.getByRole("button", { name: gestion.t("Ce truc ne va pas") })).toHaveCount(1);
           if (assistant) {
             // Champ ouvert, « Coller » et « Envoyer » touchables entiers.
             await expect(page.locator("#dire-champ")).toBeFocused();

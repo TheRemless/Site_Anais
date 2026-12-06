@@ -851,6 +851,13 @@
    },
    "src/gestion/js/views/quota-ia-editeur.mjs": {
     "Anthropic": 1
+   },
+   "supabase/functions/retours/calc.js": {
+    "THB": 1,
+    "CHF": 1
+   },
+   "supabase/functions/retours/index.ts": {
+    "GitHub": 3
    }
   },
   "G1b": {
