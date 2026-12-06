@@ -445,13 +445,16 @@ export function travaillerPourVoucher(id) {
 // ---- Chargement à la demande ---------------------------------------------------------------------------------
 // Documents et paiements ne sont pas chargés avec les listes : on les charge à l'ouverture d'un dossier.
 // Les paiements retirés (gardés barrés, migration 265) et la trace des annulations (migration 267), par dossier : lus avec le dossier, jamais avec la liste.
-const annexesDe = { retires: new Map(), annulations: new Map() };
+const annexesDe = { retires: new Map(), annulations: new Map(), garde: new Map() };
 export const paiementsRetiresDe = (dossierId) => annexesDe.retires.get(dossierId) || [];
 export const annulationsDe = (dossierId) => annexesDe.annulations.get(dossierId) || [];
-function fusionnerDossier({ dossier, documents, paiements, retires = [], annulations = [] }) {
+// La décision « Garder le reste » du dossier ({ montant, motif, garde_le }), lue avec le droit « finances » ; null sans décision.
+export const gardeDe = (dossierId) => annexesDe.garde.get(dossierId) || null;
+function fusionnerDossier({ dossier, documents, paiements, retires = [], annulations = [], garde = null }) {
   if (!dossier) return null;
   annexesDe.retires.set(dossier.id, retires);
   annexesDe.annulations.set(dossier.id, annulations);
+  annexesDe.garde.set(dossier.id, garde);
   const i = etat.brut.dossiers.findIndex((x) => x.id === dossier.id);
   if (i >= 0) etat.brut.dossiers[i] = dossier;
   else etat.brut.dossiers.push(dossier);

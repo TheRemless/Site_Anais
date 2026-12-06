@@ -564,7 +564,6 @@
     "bandeau": "efface",
     "notes": "efface",
     "sans_suite_motif": "efface",
-    "reste_garde_motif": "mots",
     "champs": "efface"
    },
    "neutres": [
@@ -1420,8 +1419,8 @@
    ],
    "rattachement": "dossier_id ; retire_par : qui l'a retiré",
    "colonnes": {
-    "note": "mots",
-    "motif": "mots"
+    "note": "efface",
+    "motif": "efface"
    },
    "neutres": [
     "type",
@@ -1429,15 +1428,36 @@
     "origine_devise"
    ]
   },
+  "dossiers_gardes": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "dossier_id ; garde_par : qui a décidé",
+   "colonnes": {
+    "motif": "efface"
+   },
+   "neutres": []
+  },
+  "dossier_annulations_documents": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "dossier_id, par l'annulation ; copie du contenu d'un document d'avant l'annulation",
+   "colonnes": {
+    "contenu": "efface"
+   },
+   "neutres": []
+  },
   "dossier_annulations": {
    "personnes": [
     "client"
    ],
    "rattachement": "dossier_id ; fait_par : qui a annulé",
    "colonnes": {
-    "motif": "mots",
-    "avant": "mots",
-    "apres": "mots"
+    "motif": "efface",
+    "avant": "efface",
+    "apres": "efface"
    },
    "neutres": []
   },

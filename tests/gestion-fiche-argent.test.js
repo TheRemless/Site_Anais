@@ -64,6 +64,18 @@ test("matrice d'aperçu : nouveau total, reste à payer et somme à rembourser, 
   }
 });
 
+test("dossier annulé : plus rien à payer, même quand la facture est restée telle quelle ; dossier sans service : l'annulation du dossier seul", () => {
+  const tout = ap(["r1", "r2", "r3"], { retirer: false, recu: 2000 });
+  assert.equal(tout.dossierAnnule, true);
+  assert.equal(tout.reste, 0, "annulé : sort de « À encaisser »");
+  assert.equal(tout.total, 6000, "la facture n'a pas bougé");
+  assert.equal(tout.aRembourser, 0, "comme la base : ce qui dépasse le total de la facture seulement");
+  const seul = apercuAnnulation({ dossier: { id: "d9" }, documents: [{ id: "f", dossier_id: "d9", type: "devis", contenu: { lignes: [{ id: "x", kind: "ligne", qte: 1, unite: 1500 }] } }], reservations: [], ids: [], retirer: false, recu: 600, annulerDossier: true });
+  assert.deepEqual([seul.dossierAnnule, seul.reste, seul.aRembourser, seul.total], [true, 0, 0, 1500]);
+  const dejaAnnule = apercuAnnulation({ dossier: { id: "d1", annule: true }, documents: [facture()], reservations: reservations(), ids: ["r2"], retirer: true, recu: 0 });
+  assert.equal(dejaAnnule.reste, 0);
+});
+
 test("sans retrait de la facture : le total ne bouge pas, rien à rendre tant que le reçu ne dépasse pas", () => {
   const a = ap(["r2"], { retirer: false, recu: 2500 });
   assert.equal(a.total, 6000);
@@ -105,13 +117,19 @@ test("retrait de la facture : les lignes retirées gardent leur place et perdent
   assert.equal(r.changements.length, 1, "seule la facture change (le devis garde ce que le client a accepté)");
   assert.equal(r.changements[0].doc.id, "f1");
   assert.deepEqual(r.changements[0].suite.lignes.map((l) => l.id), ["L2", "L3"]);
-  const l1 = r.lignes.r1[0];
+  const l1 = r.lignes.r1.f1[0];
   assert.equal(l1.id, "L1");
   assert.equal("net" in l1, false, "le net ne part jamais avec la ligne gardée dans la réservation");
   assert.equal(l1._rang, 0);
   assert.equal(l1._apres, null);
   const r3 = retraitFacture([facture()], reservations().slice(2));
-  assert.equal(r3.lignes.r3[0]._apres, "L2");
+  assert.equal(r3.lignes.r3.f1[0]._apres, "L2");
+  // Un document par document : la facture et sa copie locale gardent chacune leurs lignes.
+  const locale = { ...facture(), id: "fl1", type: "facture_locale" };
+  const deux = retraitFacture([facture(), locale], reservations().slice(0, 1));
+  assert.deepEqual(Object.keys(deux.lignes.r1).sort(), ["f1", "fl1"]);
+  assert.equal(deux.changements.length, 2);
+  assert.equal("net" in retraitFacture([facture()], reservations().slice(0, 1), { garderNets: true }).lignes.r1.f1[0], true, "la démo garde le net avec la ligne");
   assert.equal(retraitFacture([facture()], [{ id: "x", ligne_id: "ABSENTE", details: {} }]).changements.length, 0, "un service sans ligne sur la facture : rien à retirer");
 });
 
@@ -119,18 +137,26 @@ test("rétablir : les lignes reviennent à leur place, sans doublon, sans les ma
   const rs = reservations();
   const r = retraitFacture([facture()], [rs[0], rs[2]]);
   const apres = r.changements[0].suite;
-  const gardees = [{ id: "r1", lignes: r.lignes.r1 }, { id: "r3", lignes: r.lignes.r3 }];
+  const gardees = [{ id: "r1", lignes: r.lignes.r1.f1 }, { id: "r3", lignes: r.lignes.r3.f1 }];
   const t = lignesRemises(apres, gardees);
   assert.deepEqual(t.contenu.lignes.map((l) => l.id), ["L1", "L2", "L3"], "l'ordre d'origine est retrouvé");
   assert.equal(t.ajoutees, 2);
-  assert.ok(t.contenu.lignes.every((l) => !("_rang" in l) && !("_apres" in l)), "aucune marque de place sur la facture");
+  assert.ok(t.contenu.lignes.every((l) => !("_rang" in l) && !("_apres" in l) && !("_avant" in l)), "aucune marque de place sur la facture");
   assert.deepEqual(t.contenu.lignes.map((l) => l.unite), [1000, 2000, 3000]);
   // Une seule ligne remise, l'autre service reste annulé.
   assert.deepEqual(lignesRemises(apres, [gardees[1]]).contenu.lignes.map((l) => l.id), ["L2", "L3"]);
   // Rétablir deux fois : rien n'est doublé.
   assert.equal(lignesRemises(t.contenu, gardees).ajoutees, 0);
   // La ligne qui la précédait a été retirée à son tour : la ligne revient à son rang.
-  assert.deepEqual(lignesRemises({ lignes: [{ id: "Z" }] }, [{ id: "r", lignes: [{ id: "L9", _rang: 0, _apres: "ABSENTE" }] }]).contenu.lignes.map((l) => l.id), ["Z", "L9"], "précédente introuvable : à la fin");
+  assert.deepEqual(lignesRemises({ lignes: [{ id: "Z" }] }, [{ id: "r", lignes: [{ id: "L9", _rang: 0, _apres: "ABSENTE" }] }]).contenu.lignes.map((l) => l.id), ["L9", "Z"], "précédente introuvable : à son rang d'origine, pas à la fin");
+  // Facture [A, S1, S2, T] : S1 et S2 annulés ensemble, S2 rétabli seul puis S1 : chacun retrouve sa place.
+  const quatre = { lignes: ["A", "S1", "S2", "T"].map((id) => ({ id, kind: "ligne", qte: 1, unite: 1 })) };
+  const rs4 = ["S1", "S2"].map((id) => ({ id: `r-${id}`, ligne_id: id, details: { lignes_ids: [id] } }));
+  const retire = retraitFacture([{ id: "f", type: "facture", contenu: quatre }], rs4);
+  const sans = retire.changements[0].suite;
+  assert.deepEqual(lignesRemises(sans, [{ id: "r-S2", lignes: retire.lignes["r-S2"].f }]).contenu.lignes.map((l) => l.id), ["A", "S2", "T"], "S2 seul : devant T, pas à la fin");
+  const apresS2 = lignesRemises(sans, [{ id: "r-S2", lignes: retire.lignes["r-S2"].f }]).contenu;
+  assert.deepEqual(lignesRemises(apresS2, [{ id: "r-S1", lignes: retire.lignes["r-S1"].f }]).contenu.lignes.map((l) => l.id), ["A", "S1", "S2", "T"], "puis S1 : l'ordre d'origine");
   assert.deepEqual(lignesRemises({ lignes: [{ id: "Z" }] }, [{ id: "r", lignes: [{ id: "L9", _rang: 0, _apres: null }] }]).contenu.lignes.map((l) => l.id), ["L9", "Z"], "première ligne : en tête");
   assert.equal(lignesRemises({ lignes: [] }, []).ajoutees, 0);
 });
@@ -140,13 +166,16 @@ test("message au client : anglais sans signature en excursions et en taxi, fran�
   assert.match(en, /^Hello Alex,/);
   assert.match(en, /Longtail tour on 8 Dec and Transfer on 10 Dec has been cancelled/);
   assert.match(en, /We will refund THB 500\./);
-  assert.match(en, /updated invoice is attached: it replaces the previous one/);
-  assert.doesNotMatch(en, /Secret Travel|Travel & Tour/, "pas de signature, pas de nom d'entreprise");
+  assert.match(en, /updated invoice will follow: it replaces the previous one/, "aucune pièce jointe promise : le texte part seul par WhatsApp");
+  assert.match(en, /Secret Travel & Tour$/, "ici l'entreprise est donnée : l'agence signe dans sa langue");
+  const enSans = messageAnnulation({ langue: "en", prenom: "Alex", services: [{ libelle: "Transfer" }] });
+  assert.doesNotMatch(enSans, /Secret Travel|Travel & Tour/, "excursions et taxi : pas de signature (l'écran ne donne pas l'entreprise)");
   assert.doesNotMatch(en, /\p{Emoji_Presentation}/u, "pas d'emoji");
   const fr = messageAnnulation({ langue: "fr", prenom: "Claire", services: [{ libelle: "Séjour Krabi" }], aRembourser: 0, entreprise: "Zwald Travel Planner" });
   assert.match(fr, /^Bonjour Claire,/);
   assert.match(fr, /Je vous confirme l'annulation de Séjour Krabi\./);
   assert.doesNotMatch(fr, /rembours/, "rien à rendre : pas de phrase de remboursement");
+  assert.match(messageAnnulation({ langue: "fr", services: [{ libelle: "A" }], aRembourser: 1500, montant: "THB 1 500" }), /Je vous rembourse THB 1 500\./, "le montant à rendre, pas celui déjà versé");
   assert.match(fr, /Zwald Travel Planner$/);
   assert.doesNotMatch(fr, / — | – |, et /, "règles d'écriture : ni tiret d'incise ni virgule avant « et »");
   assert.match(messageAnnulation({ langue: "fr", services: [{ libelle: "A" }, { libelle: "B" }, { libelle: "C" }] }), /A, B et C/);
@@ -190,8 +219,8 @@ test("À faire : « à rembourser » et « facture à renvoyer » seulement pour
   const types = aFaire([r("solde", { dossier: {} })], AJD, regl, { fiche: true, facturesARenvoyer: [f] }).map((i) => i.type);
   assert.ok(types.includes("facture_a_renvoyer"));
   assert.equal(aFaire([r("solde")], AJD, regl, { facturesARenvoyer: [f] }).some((i) => i.type === "facture_a_renvoyer"), false, "éteint par défaut");
-  assert.equal(aFaire([r("solde", { dossier: { reste_garde_montant: 2000 } })], AJD, regl).some((i) => i.type === "trop_percu"), false, "trop-perçu entièrement gardé : plus d'alerte");
-  assert.equal(aFaire([r("solde", { dossier: { reste_garde_montant: 500 } })], AJD, regl).some((i) => i.type === "trop_percu"), true, "gardé en partie : l'alerte reste");
+  assert.equal(aFaire([r("solde", { dossier: { garde: 2000 } })], AJD, regl).some((i) => i.type === "trop_percu"), false, "trop-perçu entièrement gardé : plus d'alerte");
+  assert.equal(aFaire([r("solde", { dossier: { garde: 500 } })], AJD, regl).some((i) => i.type === "trop_percu"), true, "gardé en partie : l'alerte reste");
 });
 
 test("paiement en autre devise : rien de prérempli, montant d'origine et équivalent obligatoires", () => {

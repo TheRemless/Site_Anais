@@ -2,9 +2,10 @@
 // portent au démarrage. Ce que la personne choisit : les services (un service passé n'est jamais coché d'office), le motif, et si leurs lignes quittent la facture.
 // Avant de valider, elle voit le nouveau total et ce qui restera à payer ou à rembourser. La base écrit tout en une transaction (migration 267) ou rien du tout.
 // Annulable d'un geste (« Défaire ») tant que le client n'est pas prévenu et que personne n'a touché ces services ; ensuite, « Rétablir ».
-import { etat, chargerDossier, resumeDossier, peut, nomClient, appliquerLignes, reglages, modeExcursions, modeTaxi, netReservation, annulationsDe, naviguer, nomPartenaire } from "../etat.mjs";
+import { etat, chargerDossier, resumeDossier, peut, nomClient, appliquerLignes, reglages, modeExcursions, modeTaxi, netReservation, annulationsDe, naviguer, nomPartenaire, synchroniser } from "../etat.mjs";
 import { h, champ, modal, toast, erreurChamp, icone } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
+import { formatMontant, formatDate, totalDossier } from "../calc.mjs";
+import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { langueClient, dateTexte } from "../operations-calc.mjs";
 import { chiffres as numeroDe } from "../partenaires-calc.mjs";
@@ -15,8 +16,11 @@ import { synchroniserDatesDossier } from "./suivi-facture.mjs";
 
 const MOTIFS = [N_("Annulé par le client"), N_("Météo"), N_("Plus de place chez le prestataire"), N_("Erreur de saisie")];
 const devisePartenaire = () => reglages().devise || "";
-const heureMaintenant = () => new Date().toTimeString().slice(0, 5);
+// Le jour et l'heure de l'organisation (Koh Lanta), jamais ceux de l'appareil : un service de 14 h est passé à 16 h là-bas même si Jérémy est en Suisse à 10 h.
+const heureMaintenant = () => heureMinuteLocale();
 const dossierDe = (id) => etat.db.dossiers.find((d) => d.id === id) || null;
+// La démo garde les nets dans le contenu des documents (rien n'y est confidentiel) : ils suivent la ligne retirée. En ligne, ils restent dans documents_nets.
+const enDemo = () => etat.store.mode !== "supabase";
 // L'écran de la fiche se redessine d'après l'état (comme partout : naviguer vers l'adresse courante).
 const rafraichirEcran = () => naviguer(location.hash);
 
@@ -25,8 +29,15 @@ async function reprendre(dossierId, reponse) {
   if (reponse && reponse.lignes) await appliquerLignes(async () => ({ lignes: reponse.lignes }));
   await chargerDossier(dossierId);
 }
-const ligneService = (r, { ids, coches, surChange, aujourdhuiJour, heure }) => {
-  const passe = estPasse(r, { aujourdhui: aujourdhuiJour, heure });
+// Après un refus de la base : ce que la personne voyait est périmé (un collègue a travaillé entre-temps). On relit les services et le dossier, on dit pourquoi, on ferme.
+async function relire(dossierId) {
+  try {
+    await synchroniser();
+  } catch { /* la synchronisation suivante l'apportera */ }
+  await chargerDossier(dossierId);
+}
+const ligneService = (r, { coches, surChange, jourOrg, heure }) => {
+  const passe = estPasse(r, { aujourdhui: jourOrg, heure });
   const c = h("input", { type: "checkbox", id: `annul-${r.id}`, checked: coches.has(r.id), onchange: () => { if (c.checked) coches.add(r.id); else coches.delete(r.id); surChange(); } });
   const n = peut("partenaires.nets") ? netReservation(r) : null;
   const verse = n && Number(n.net_paye) > 0 ? Number(n.net_paye) : 0;
@@ -37,7 +48,7 @@ const ligneService = (r, { ids, coches, surChange, aujourdhuiJour, heure }) => {
 };
 
 // ---- Annuler ---------------------------------------------------------------------------------------------------------------------------------------------
-// `cible` : le service d'où l'on vient (coché d'office, même passé). `apres` : rappelé une fois la fiche à jour. Rend une promesse (true : annulé).
+// `cible` : le service d'où l'on vient (coché d'office, même passé). `apres` : rappelé une fois la fiche à jour. Rend une promesse (true : la fenêtre s'ouvre).
 export async function ouvrirAnnulation({ dossierId, cible = null, apres = () => {} }) {
   if (!peut("dossiers.ecrire")) return toast(tr("Votre rôle ne permet pas ce geste."), true);
   await Promise.all([chargerDossier(dossierId), feuilleFiche()]);
@@ -48,20 +59,20 @@ export async function ouvrirAnnulation({ dossierId, cible = null, apres = () => 
   const services = servicesActifs(etat.db.reservations, dossierId);
   const documents = etat.db.documents.filter((x) => x.dossier_id === dossierId);
   const client = etat.db.clients.find((c) => c.id === dossier.client_id) || {};
-  const jour = aujourdhui();
+  const jourOrg = jourLocal();
   const heure = heureMaintenant();
-  const coches = casesParDefaut({ services, cible, aujourdhui: jour, heure });
+  const coches = casesParDefaut({ services, cible, aujourdhui: jourOrg, heure });
   const sansService = services.length === 0;
   const peutRetirer = peut("documents.ecrire") && documents.some((x) => DOCUMENTS_REECRITS.includes(x.type));
   const retirer = h("input", { type: "checkbox", id: "annul-retirer", checked: true, disabled: !peutRetirer, onchange: () => majApercu() });
   const motifSaisie = h("input", { id: "annul-motif", type: "text", maxlength: "300", autocomplete: "off", oninput: () => erreurChamp(motifSaisie, null) });
   const apercu = h("div", { class: "annul-apercu", role: "status", "aria-live": "polite" });
   const valider = h("button", { type: "submit", class: "danger" }, tr("Annuler"));
-  const lignes = services.map((r) => ligneService(r, { coches, surChange: () => majApercu(), aujourdhuiJour: jour, heure }));
-  const toutCocher = services.length > 1 ? h("button", { type: "button", class: "lien", onclick: () => { services.forEach((s) => coches.add(s.id)); lignes.forEach((l, i) => { l.noeud.querySelector("input").checked = true; void i; }); majApercu(); } }, tr("Tout cocher")) : null;
+  const lignes = services.map((r) => ligneService(r, { coches, surChange: () => majApercu(), jourOrg, heure }));
+  const toutCocher = services.length > 1 ? h("button", { type: "button", class: "lien", onclick: () => { services.forEach((s) => coches.add(s.id)); lignes.forEach((l) => { l.noeud.querySelector("input").checked = true; }); majApercu(); } }, tr("Tout cocher")) : null;
   function majApercu() {
     const ids = [...coches];
-    const a = apercuAnnulation({ dossier, documents, reservations: etat.db.reservations.filter((r) => r.dossier_id === dossierId), ids, retirer: retirer.checked && peutRetirer && !!ids.length, recu: resume ? resume.recu : 0, garde: Number(dossier.reste_garde_montant) || 0, nomPartenaire });
+    const a = apercuAnnulation({ dossier, documents, reservations: etat.db.reservations.filter((r) => r.dossier_id === dossierId), ids, retirer: retirer.checked && peutRetirer && !!ids.length, recu: resume ? resume.recu : 0, garde: Number(dossier.garde) || 0, annulerDossier: sansService, nomPartenaire });
     const tout = a.dossierAnnule || sansService;
     valider.disabled = !ids.length && !sansService;
     valider.textContent = taxi ? tr("Annuler la course") : sansService ? tr("Annuler le dossier") : !ids.length ? tr("Cochez ce qui est annulé") : tout ? tr("Annuler le dossier") : pluriel(ids.length, N_("Annuler {n} service"), N_("Annuler {n} services"));
@@ -70,7 +81,8 @@ export async function ouvrirAnnulation({ dossierId, cible = null, apres = () => 
     const verse = lignes.filter((l, i) => coches.has(services[i].id)).reduce((s, l) => s + l.verse, 0);
     const phrases = [];
     if (verse > 0) phrases.push(h("p", { class: "annul-alerte" }, tr("Déjà payé au partenaire : {montant}. À récupérer auprès de lui ou à lui laisser.", { montant: formatMontant(verse, devisePartenaire()) })));
-    if (resume && (ids.length || sansService)) {
+    // Taxi n'a ni facture ni paiement à rendre (le prix interne suit la course en silence) : aucun chiffre à montrer.
+    if (resume && !taxi && (ids.length || sansService)) {
       phrases.push(h("p", null, a.total !== a.totalAvant ? tr("Nouveau total : {total} (avant {avant}).", { total: m(a.total), avant: m(a.totalAvant) }) : tr("Total : {total}.", { total: m(a.total) })));
       if (a.aRembourser > 0) phrases.push(h("p", { class: "annul-alerte" }, tr("À rembourser au client : {montant}.", { montant: m(a.aRembourser) })));
       else if (a.reste > 0) phrases.push(h("p", null, tr("Reste à payer : {montant}.", { montant: m(a.reste) })));
@@ -93,10 +105,11 @@ export async function ouvrirAnnulation({ dossierId, cible = null, apres = () => 
           if (!ids.length && !sansService) return;
           valider.disabled = true;
           try {
-            if (await annuler({ dossier, ids, motif, retirerLignes: retirer.checked && peutRetirer, client, resume })) {
-              fermer();
-              apres();
-            } else majApercu();
+            const fait = await annuler({ dossier, ids, motif, retirerLignes: retirer.checked && peutRetirer, client, resume });
+            // Refus de la base : la fenêtre montrait des services périmés. On la ferme, la fiche est relue, la personne rouvre sur l'état d'aujourd'hui.
+            fermer();
+            if (!fait) rafraichirEcran();
+            else apres();
           } catch (err) {
             toast(messageErreurFiche(err), true);
             majApercu();
@@ -118,22 +131,23 @@ export async function ouvrirAnnulation({ dossierId, cible = null, apres = () => 
   return true;
 }
 
-// L'écriture, puis ce qui suit : « Défaire » et, si le client est à prévenir, le message prêt.
+// L'écriture, puis ce qui suit : « Défaire » et, si le client est à prévenir, le message prêt. Rend false quand la base a refusé (rien n'est écrit, la fiche est relue).
 async function annuler({ dossier, ids, motif, retirerLignes, client, resume }) {
   const reservations = etat.db.reservations.filter((r) => r.dossier_id === dossier.id);
   const choisis = reservations.filter((r) => ids.includes(r.id));
   const documents = etat.db.documents.filter((x) => x.dossier_id === dossier.id);
-  const retrait = retirerLignes ? retraitFacture(documents, choisis, { nomPartenaire }) : { changements: [], lignes: {} };
-  const apercu = apercuAnnulation({ dossier, documents, reservations, ids, retirer: retirerLignes, recu: resume ? resume.recu : 0, garde: Number(dossier.reste_garde_montant) || 0, nomPartenaire });
+  const retrait = retirerLignes ? retraitFacture(documents, choisis, { nomPartenaire, garderNets: enDemo() }) : { changements: [], lignes: {} };
+  const apercu = apercuAnnulation({ dossier, documents, reservations, ids, retirer: retirerLignes, recu: resume ? resume.recu : 0, garde: Number(dossier.garde) || 0, annulerDossier: !choisis.length, nomPartenaire });
   const r = await etat.store.servicesAnnuler({
     dossierId: dossier.id,
-    services: choisis.map((x) => ({ id: x.id, vu: x.updated_at || null, lignes: retrait.lignes[x.id] || [] })),
+    services: choisis.map((x) => ({ id: x.id, vu: x.updated_at || null, lignes: retrait.lignes[x.id] || {} })),
     motif,
     documents: retrait.changements.map((c) => ({ id: c.doc.id, vu: c.doc.updated_at || null, contenu: c.suite })),
-    annulerDossier: apercu.dossierAnnule || (!choisis.length && !dossier.annule),
+    // Seulement pour un dossier sans service : sinon la base décide, sous verrou, d'après ce qui reste actif.
+    annulerDossier: !choisis.length,
   });
   if (!r.ok) {
-    await chargerDossier(dossier.id);
+    await relire(dossier.id);
     toast(refusFiche(r), true);
     return false;
   }
@@ -142,10 +156,11 @@ async function annuler({ dossier, ids, motif, retirerLignes, client, resume }) {
     await synchroniserDatesDossier(dossier.id);
   } catch { /* les dates se mettent à jour à la prochaine ouverture */ }
   const n = choisis.length;
-  toast(apercu.dossierAnnule ? tr("Dossier annulé.") : pluriel(n, N_("{n} service annulé."), N_("{n} services annulés.")), false, { action: tr("Défaire"), faire: () => defaire(r.annulation, dossier.id) });
+  const dossierAnnule = !!(r.annulation && r.annulation.dossier_annule);
+  toast(dossierAnnule || !n ? tr("Dossier annulé.") : pluriel(n, N_("{n} service annulé."), N_("{n} services annulés.")), false, { action: tr("Défaire"), faire: () => defaire(r.annulation, dossier.id) });
   rafraichirEcran();
   // Le client est à prévenir quand l'un des services annulés n'a pas encore eu lieu.
-  const aPrevenir = choisis.filter((x) => !estPasse(x, { aujourdhui: aujourdhui(), heure: heureMaintenant() }));
+  const aPrevenir = choisis.filter((x) => !estPasse(x, { aujourdhui: jourLocal(), heure: heureMaintenant() }));
   if (aPrevenir.length && (client.telephone || client.email)) proposerMessage({ client, services: aPrevenir, annulation: r.annulation, facture: apercu.facture.renvoyer, aRembourser: apercu.aRembourser, devise: resume ? resume.devise : "" });
   return true;
 }
@@ -154,7 +169,7 @@ export async function defaire(annulation, dossierId) {
   try {
     const r = await etat.store.annulationDefaire(annulation.id);
     if (!r.ok) {
-      await chargerDossier(dossierId);
+      await relire(dossierId);
       toast(r.raison === "change" ? tr("Quelqu'un a travaillé sur ces services depuis : utilisez « Rétablir » sur la fiche.") : refusFiche(r), true);
     } else {
       await reprendre(dossierId, r);
@@ -182,11 +197,19 @@ function proposerMessage({ client, services, annulation, facture, aRembourser, d
     facture,
     aRembourser,
     montant: formatMontant(aRembourser, devise),
-    // Excursions et taxi : aucune signature (Jérémy, 19.11.2026). L'agence signe de son nom.
+    // Excursions et taxi : aucune signature (Jérémy, 19.11.2026). L'agence signe de son nom, dans la langue de ses clients.
     entreprise: modeExcursions() || modeTaxi() ? "" : (regl.emetteur && regl.emetteur.nom) || "",
   });
   const tel = numeroDe(client.telephone);
-  const noter = () => etat.store.annulationPrevenue(annulation.id).catch(() => {});
+  // Le message est noté « parti » : « Défaire » ne se propose plus. Si la note échoue, la personne le sait (sinon « Défaire » resterait offert alors que le client est prévenu).
+  const noter = async () => {
+    try {
+      const r = await etat.store.annulationPrevenue(annulation.id);
+      if (r && r.ok === false) throw new Error(refusFiche(r));
+    } catch (err) {
+      toast(tr("Le message est parti mais l'outil ne l'a pas noté : {message}", { message: err.message }), true);
+    }
+  };
   const fermer = modal(
     tr("Prévenir le client"),
     h(
@@ -207,7 +230,8 @@ function proposerMessage({ client, services, annulation, facture, aRembourser, d
 }
 
 // ---- Rétablir --------------------------------------------------------------------------------------------------------------------------------------------
-// Les services annulés redeviennent confirmés ; leurs lignes, gardées dans leur réservation, reviennent sur la facture à leur place. Un dossier annulé reprend avec eux.
+// Les services annulés redeviennent confirmés ; leurs lignes, gardées dans leur réservation (par document), reviennent à leur place sur la facture ET sur sa copie locale.
+// Un dossier annulé reprend avec eux. Si leurs lignes ne peuvent pas revenir (rôle sans le droit des documents, document supprimé), elles restent dans la réservation.
 export async function ouvrirRetablissement({ dossierId, cible = null, apres = () => {} }) {
   if (!peut("dossiers.ecrire")) return toast(tr("Votre rôle ne permet pas ce geste."), true);
   await Promise.all([chargerDossier(dossierId), feuilleFiche()]);
@@ -219,22 +243,42 @@ export async function ouvrirRetablissement({ dossierId, cible = null, apres = ()
   // Cochés : ceux de la dernière annulation (ou annulés avec le dossier) ; les annulés plus tôt restent annulés tant qu'on ne les coche pas.
   const coches = cible && annules.some((r) => r.id === cible) ? new Set([cible]) : new Set(annules.filter((r) => (derniere ? (derniere.services || []).includes(r.id) : false) || (dossier.annule && (r.details || {}).annule_avec_dossier) || annules.length === 1).map((r) => r.id));
   const documents = etat.db.documents.filter((x) => x.dossier_id === dossierId);
-  const facture = documents.filter((x) => x.type === "facture").pop() || null;
-  const peutRemettre = !!facture && peut("documents.ecrire");
+  const reecrits = documents.filter((x) => DOCUMENTS_REECRITS.includes(x.type));
+  const peutRemettre = reecrits.length > 0 && peut("documents.ecrire");
   const valider = h("button", { type: "submit", class: "principal" }, tr("Rétablir"));
+  const apercu = h("p", { class: "annul-apercu", role: "status", "aria-live": "polite" });
   const lignes = annules.map((r) => {
     const c = h("input", { type: "checkbox", id: `retab-${r.id}`, checked: coches.has(r.id), onchange: () => { if (c.checked) coches.add(r.id); else coches.delete(r.id); maj(); } });
-    const gardees = ((r.details || {}).lignes_retirees || []).length;
+    const gardees = Object.values((r.details || {}).lignes_retirees || {}).flat().length;
     const motif = (r.details || {}).annule_motif;
     return h("label", { class: "case annul-service", for: c.id }, c, h("span", { class: "annul-texte" }, h("strong", null, r.libelle), h("small", null, [r.date_service ? formatDate(r.date_service) : tr("date à fixer"), motif ? tr("annulé : {motif}", { motif }) : ""].filter(Boolean).join(" · ")), gardees && peutRemettre ? h("small", null, tr("Ses lignes reviennent sur la facture.")) : gardees ? h("small", { class: "annul-info" }, tr("Ses lignes sont sorties de la facture : votre rôle ne permet pas de les remettre.")) : null));
   });
   const aide = h("p", { class: "aide" });
+  // Ce que chaque document devient une fois les lignes des services choisis remises (même calcul pour l'aperçu et pour l'écriture).
+  const remises = () => {
+    const choisis = annules.filter((r) => coches.has(r.id));
+    const docs = [];
+    if (peutRemettre) {
+      for (const doc of reecrits) {
+        const gardees = choisis.map((r) => ({ id: r.id, lignes: ((r.details || {}).lignes_retirees || {})[doc.id] || [] })).filter((g) => g.lignes.length);
+        const remise = gardees.length ? lignesRemises(doc.contenu, gardees) : null;
+        if (remise && remise.ajoutees) docs.push({ doc, contenu: remise.contenu });
+      }
+    }
+    return { choisis, docs };
+  };
   function maj() {
-    const n = coches.size;
-    valider.textContent = dossier.annule ? tr("Rétablir le dossier") : pluriel(n || 1, N_("Rétablir {n} service"), N_("Rétablir {n} services"));
-    valider.disabled = !n && !dossier.annule;
-    const envoyes = annules.filter((r) => coches.has(r.id) && ((r.details || {}).envois || {}).client);
+    const { choisis, docs } = remises();
+    valider.textContent = dossier.annule ? tr("Rétablir le dossier") : pluriel(choisis.length || 1, N_("Rétablir {n} service"), N_("Rétablir {n} services"));
+    valider.disabled = !choisis.length && !dossier.annule;
+    const envoyes = choisis.filter((r) => ((r.details || {}).envois || {}).client);
     aide.textContent = envoyes.length ? tr("Des vouchers étaient déjà partis chez le client : pensez à les renvoyer.") : "";
+    // Le nouveau total, comme pour l'annulation (avec le droit « finances » : sans lui, les documents ne sont pas lus).
+    if (peut("finances.voir") && docs.length) {
+      const apres = documents.map((x) => { const d = docs.find((y) => y.doc.id === x.id); return d ? { ...x, contenu: d.contenu } : x; });
+      const devise = (resumeDossier(dossierId) || {}).devise || "";
+      apercu.textContent = tr("Nouveau total : {total} (avant {avant}).", { total: formatMontant(totalDossier(apres), devise), avant: formatMontant(totalDossier(documents), devise) });
+    } else apercu.textContent = "";
   }
   const fermer = modal(
     dossier.annule ? tr("Rétablir le dossier") : tr("Rétablir des services"),
@@ -246,19 +290,23 @@ export async function ouvrirRetablissement({ dossierId, cible = null, apres = ()
           e.preventDefault();
           valider.disabled = true;
           try {
-            const choisis = annules.filter((r) => coches.has(r.id));
-            const gardees = choisis.map((r) => ({ id: r.id, lignes: (r.details || {}).lignes_retirees || [] })).filter((g) => g.lignes.length);
-            const remise = peutRemettre && gardees.length ? lignesRemises(facture.contenu, gardees) : null;
+            const { choisis, docs } = remises();
             const r = await etat.store.servicesRetablir({
               dossierId,
-              services: choisis.map((x) => ({ id: x.id, vu: x.updated_at || null })),
-              documents: remise && remise.ajoutees ? [{ id: facture.id, vu: facture.updated_at || null, contenu: remise.contenu }] : [],
+              // Les lignes qui n'ont pas pu revenir sur un document restent dans la réservation (rôle sans le droit, document supprimé) : rien ne se perd.
+              services: choisis.map((x) => {
+                const parDocument = (x.details || {}).lignes_retirees || {};
+                const restent = Object.keys(parDocument).some((docId) => !docs.some((d) => d.doc.id === docId) && !(parDocument[docId] || []).every((l) => ((documents.find((y) => y.id === docId) || { contenu: {} }).contenu.lignes || []).some((z) => z.id === l.id)));
+                return { id: x.id, vu: x.updated_at || null, garder_lignes: restent };
+              }),
+              documents: docs.map((d) => ({ id: d.doc.id, vu: d.doc.updated_at || null, contenu: d.contenu })),
               reactiverDossier: !!dossier.annule,
             });
             if (!r.ok) {
-              await chargerDossier(dossierId);
+              await relire(dossierId);
+              fermer();
               toast(refusFiche(r), true);
-              maj();
+              rafraichirEcran();
               return;
             }
             await reprendre(dossierId, r);
@@ -274,6 +322,7 @@ export async function ouvrirRetablissement({ dossierId, cible = null, apres = ()
         },
       },
       annules.length ? h("fieldset", { class: "champ annul-choix" }, h("legend", null, tr("Ce qui redevient actif")), h("div", { class: "annul-liste" }, lignes)) : h("p", null, tr("Le dossier reprend où il en était.")),
+      apercu,
       aide,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Laisser tel quel")), valider)
     ),

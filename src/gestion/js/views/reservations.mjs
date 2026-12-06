@@ -770,6 +770,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
         // Annuler le service passe par SA fenêtre (une seule pour tout le dossier) : le reste du formulaire s'enregistre d'abord, le statut ne change pas ici.
         const veutAnnuler = !!r.id && statutReservation(valeurs.statut) === "annule" && statutReservation(base.statut) !== "annule";
         if (veutAnnuler) valeurs.statut = base.statut;
+        // Et un service annulé qui reprend passe par « Rétablir » (ses lignes reviennent sur la facture, ses marques d'annulation partent), pas par un simple statut.
+        const veutRetablir = !!r.id && statutReservation(base.statut) === "annule" && statutReservation(valeurs.statut) !== "annule";
+        if (veutRetablir) valeurs.statut = base.statut;
         // Service sans ligne de facture (ajouté par carte) : ses options vont sur la réservation, leur prix est déjà dans « Vendu au client ».
         const optionsDetails = blocOptions ? blocOptions.detailsOptions() : null;
         if (optionsDetails) valeurs.details = { ...valeurs.details, options: optionsDetails };
@@ -790,10 +793,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           // date, les personnes et l'annulation proposées font suivre la facture comme une saisie à la main.
           const cmp = comparaisonEnregistrement(base, valeurs, { surPlace: estSurPlace() });
           const { modeChange, dateChangee } = cmp;
-          const retirer = false;
           // Libellé, partenaire, tarif et prix changés ici : les lignes de la facture (et du devis) suivent, avec le même avertissement (16.11.2026).
           const service = r.id ? { ...(valeurs.libelle !== (r.libelle || "").trim() ? { libelle: valeurs.libelle } : {}), ...((valeurs.partenaire_id || null) !== (r.partenaire_id || null) ? { partenaire_id: valeurs.partenaire_id } : {}), ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), ...(vente.value !== venteInitiale && valeurs.montant_vente !== null ? { montant_vente: valeurs.montant_vente } : {}), ...(blocOptions && blocOptions.voulues() ? { options: blocOptions.voulues(), ...(valeurs.montant_vente !== null ? { montant_vente: valeurs.montant_vente } : {}) } : {}) } : {};
-          const suivi = await suivreFacture(base, valeurs, { avant: cmp.avant, apres: cmp.apres, mode: modeChange ? { surPlace: estSurPlace() } : null, retirer, dejaConfirme: retirer, montantSuit: vente.value === venteInitiale, service });
+          const suivi = await suivreFacture(base, valeurs, { avant: cmp.avant, apres: cmp.apres, mode: modeChange ? { surPlace: estSurPlace() } : null, montantSuit: vente.value === venteInitiale, service });
           if (!suivi) return;
           const { changements, ecartRestant } = suivi;
           if (suivi.montantVente !== null) valeurs.montant_vente = suivi.montantVente;
@@ -823,6 +825,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           toast(ecartRestant && ecartRestant.length ? `${tr("Réservation enregistrée.")} ${tr("La facture garde l'ancienne valeur, à corriger dans la facture :")} ${ecartRestant.join(" ; ")}` : tr("Réservation enregistrée."));
           apres(res);
           if (veutAnnuler) await annulerService(res, () => {});
+          if (veutRetablir) await retablirService(res, () => {});
         } catch (err) {
           if (nouvelEssaiNets) await enregistrerLie("reservations_nets", "reservation_id", r.id, nouvelEssaiNets).catch(() => {});
           toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);

@@ -1,13 +1,7 @@
--- Gestion : retour de la migration 266. À lancer seulement après être revenu à la version de l'outil d'avant. Perd les décisions « Garder le reste » : l'alerte
--- « à rembourser » revient pour ces dossiers (le reçu, lui, n'a jamais changé). Rejouable.
+-- Gestion : retour de la migration 266. À lancer seulement après être revenu à la version de l'outil d'avant, et APRÈS le retour de la 267. Perd les décisions
+-- « Garder le reste » : l'alerte « à rembourser » revient pour ces dossiers (le reçu, lui, n'a jamais changé). Rejouable.
 begin;
-drop trigger if exists recalculer_dossier_reste on dossiers;
-drop trigger if exists signer_reste_garde on dossiers;
-drop function if exists reste_rouvrir(uuid);
-drop function if exists reste_garder(uuid, text, numeric);
-drop function if exists recalculer_dossier_reste();
-drop function if exists signer_reste_garde();
-alter table dossiers drop constraint if exists dossiers_reste_garde_coherent;
+drop trigger if exists recalculer_dossier_garde on dossiers_gardes;
 -- Le calcul de la migration 131, tel qu'avant.
 create or replace function recalculer_dossier(did uuid) returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -54,6 +48,19 @@ begin
 end
 $$;
 revoke all on function recalculer_dossier(uuid) from public, anon, authenticated;
-alter table dossiers drop column if exists reste_garde_montant, drop column if exists reste_garde_motif, drop column if exists reste_garde_le, drop column if exists reste_garde_par;
-select recalculer_dossier(x.dossier_id) from (select dossier_id from dossiers_resume where a_rembourser > 0 or trop_percu > 0 union select id from dossiers where annule) x(dossier_id);
+-- Les dossiers qui avaient une décision retrouvent leur alerte (le calcul d'avant ne connaît plus le montant gardé).
+do $$
+declare
+  x record;
+begin
+  if to_regclass('public.dossiers_gardes') is not null then
+    for x in select dossier_id from dossiers_gardes loop perform recalculer_dossier(x.dossier_id); end loop;
+  end if;
+end $$;
+drop function if exists reste_rouvrir(uuid);
+drop function if exists reste_garder(uuid, text, numeric);
+drop table if exists dossiers_gardes;
+drop function if exists recalculer_dossier_garde();
+drop function if exists dossiers_gardes_signer();
+alter table dossiers_resume drop column if exists garde;
 commit;

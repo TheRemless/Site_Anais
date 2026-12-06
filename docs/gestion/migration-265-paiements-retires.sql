@@ -46,6 +46,22 @@ revoke all on function paiements_retires_signer() from public, anon, authenticat
 drop trigger if exists signer on paiements_retires;
 create trigger signer before insert on paiements_retires for each row execute function paiements_retires_signer();
 
+-- Seules les fonctions de la fiche écrivent ici (elles posent « gestion.fiche » pour la durée de leur transaction) : un compte qui parle à la table directement ne peut pas
+-- fabriquer un paiement retiré ni effacer la trace d'un autre. La suppression en cascade d'un dossier, elle, passe (niveau de déclencheur 2) ; les écritures du propriétaire
+-- de la base (effacement d'une personne, sauvegarde) aussi.
+create or replace function fiche_garder_ecriture() returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if tg_op = 'DELETE' and pg_trigger_depth() > 1 then return old; end if;
+  if current_user in ('authenticated', 'anon') and coalesce(current_setting('gestion.fiche', true), '') <> '1' then
+    raise exception 'Écriture réservée aux fonctions de la fiche dossier' using errcode = '42501';
+  end if;
+  return coalesce(new, old);
+end
+$$;
+revoke all on function fiche_garder_ecriture() from public, anon, authenticated;
+drop trigger if exists garder_ecriture on paiements_retires;
+create trigger garder_ecriture before insert or update or delete on paiements_retires for each row execute function fiche_garder_ecriture();
+
 alter table paiements_retires enable row level security;
 revoke all on paiements_retires from anon, authenticated;
 grant select, insert, delete on paiements_retires to authenticated;
@@ -70,6 +86,7 @@ declare
   v_motif text := btrim(coalesce(p_motif, ''));
 begin
   if v_motif = '' or length(v_motif) > 300 then return jsonb_build_object('ok', false, 'raison', 'motif'); end if;
+  perform set_config('gestion.fiche', '1', true);
   -- Le dossier d'abord (comme toutes les écritures d'argent d'un dossier), puis le paiement.
   select dossier_id into v_dossier from paiements where id = p_id;
   if v_dossier is null then
@@ -107,6 +124,7 @@ declare
 begin
   select * into r from paiements_retires where id = p_retire;
   if not found then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
+  perform set_config('gestion.fiche', '1', true);
   perform 1 from dossiers where id = r.dossier_id for update;
   -- Le dossier est verrouillé : deux personnes qui rétablissent le même paiement se suivent ; la seconde ne trouve plus la ligne.
   select * into r from paiements_retires where id = p_retire;

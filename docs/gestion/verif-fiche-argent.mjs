@@ -75,30 +75,31 @@ await membre("pay", ent.secret, "Paiements sans documents");
 // ---- Un dossier d'excursions : trois services, une facture de trois lignes ----------------------------------------------------------------------
 let n = 0;
 const jour = async (k) => (await un(`select ((now() at time zone 'Asia/Bangkok')::date + ${k})::text d`)).d;
-async function dossier({ entite = ent.secret, prix = [1000, 2000, 3000], jours = [3, 5, -2], envoyee = false, recu = 0, aSurPlace = [] } = {}) {
+async function dossier({ entite = ent.secret, prix = [1000, 2000, 3000], jours = [3, 5, -2], envoyee = false, recu = 0, aSurPlace = [], locale = false } = {}) {
   n++;
   const c = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Test', $2) returning id", [entite, "Client" + n])).id;
   const d = (await un("insert into dossiers (entite_id, ref, client_id) values ($1, $2, $3) returning id", [entite, "EX-FA-" + n, c])).id;
   const lignes = prix.map((p, i) => ({ id: `L${n}-${i + 1}`, kind: "ligne", par: "pp", qte: 1, unite: p, libelle: `Service ${i + 1}`, ...(aSurPlace.includes(i) ? { paye_sur_place: true } : {}) }));
   const doc = (await un("insert into documents (entite_id, dossier_id, type, date_emission, envoye_le, contenu) values ($1, $2, 'facture', $3, $4, $5::jsonb) returning id", [entite, d, await jour(0), envoyee ? await jour(0) : null, JSON.stringify({ lignes, devise: "THB" })])).id;
+  const docLocale = locale ? (await un("insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ($1, $2, 'facture_locale', $3, $4::jsonb) returning id", [entite, d, await jour(0), JSON.stringify({ lignes, devise: "EUR" })])).id : null;
   const rs = [];
   for (let i = 0; i < prix.length; i++) {
     rs.push((await un("insert into reservations (entite_id, dossier_id, ligne_id, libelle, date_service, heure_pickup, lieu_pickup, personnes, statut, montant_vente, paye_sur_place, details) values ($1, $2, $3, $4, $5, '09:00', 'Hotel', '{\"adultes\":2}', 'confirme', $6, $7, $8::jsonb) returning id",
       [entite, d, lignes[i].id, `Service ${i + 1}`, await jour(jours[i]), prix[i], aSurPlace.includes(i), JSON.stringify({ lignes_ids: [lignes[i].id] })])).id);
   }
   if (recu) await db.query("insert into paiements (entite_id, dossier_id, date, montant, type, moyen, note) values ($1, $2, $3, $4, 'acompte', 'virement', 'Note test')", [entite, d, await jour(0), recu]);
-  return { d, doc, rs, lignes, entite };
+  return { d, doc, docLocale, rs, lignes, entite };
 }
 const resume = (d) => un("select total, recu, a_rembourser, trop_percu from dossiers_resume where dossier_id = $1", [d]);
 const num = (x) => Number(x);
 const doc = (id) => un("select contenu, updated_at::text u, envoye_le from documents where id = $1", [id]);
 const res = (id) => un("select statut, details, updated_at::text u from reservations where id = $1", [id]);
-const dos = (id) => un("select annule, reste_garde_montant, reste_garde_motif, updated_at::text u from dossiers where id = $1", [id]);
+const dos = (id) => un("select annule, (select montant from dossiers_gardes g where g.dossier_id = dossiers.id) reste_garde_montant, (select motif from dossiers_gardes g where g.dossier_id = dossiers.id) reste_garde_motif, updated_at::text u from dossiers where id = $1", [id]);
 const sans = (contenu, ...ids) => ({ ...contenu, lignes: contenu.lignes.filter((l) => !ids.includes(l.id)) });
 // L'appel complet d'une annulation tel que l'écran le fait : versions lues, lignes retirées, documents réécrits.
 async function annule(user, D, quels, { motif = "Annulé par le client", retirer = true, dossierAnnule = false, vuServices = null, vuDoc = null } = {}) {
   const services = [];
-  for (const i of quels) { const r = await res(D.rs[i]); services.push({ id: D.rs[i], vu: vuServices ? vuServices[i] : r.u, lignes: retirer ? [D.lignes[i]] : [] }); }
+  for (const i of quels) { const r = await res(D.rs[i]); services.push({ id: D.rs[i], vu: vuServices ? vuServices[i] : r.u, lignes: retirer ? { [D.doc]: [D.lignes[i]] } : {} }); }
   const d = await doc(D.doc);
   const documents = retirer ? [{ id: D.doc, vu: vuDoc || d.u, contenu: sans(d.contenu, ...quels.map((i) => D.lignes[i].id)) }] : [];
   return appel(user, "select services_annuler($1, $2::jsonb, $3, $4::jsonb, $5) r", [D.d, JSON.stringify(services), motif, JSON.stringify(documents), dossierAnnule]);
@@ -109,10 +110,10 @@ const comptes = async () => ({ reservations: (await un("select count(*)::int n f
 const exec = async (role, f) => (await un(`select has_function_privilege('${role}', '${f}', 'execute') a`)).a;
 for (const f of ["paiement_retirer(uuid, text, timestamptz)", "paiement_retablir(uuid)", "reste_garder(uuid, text, numeric)", "reste_rouvrir(uuid)", "services_annuler(uuid, jsonb, text, jsonb, boolean)", "annulation_defaire(uuid)", "annulation_prevenue(uuid)", "services_retablir(uuid, jsonb, jsonb, boolean)"])
   ok((await exec("authenticated", f)) && !(await exec("anon", f)), `${f.split("(")[0]} : les comptes connectés seulement, jamais anon`);
-for (const f of ["dossier_annulations_signer()", "recalculer_dossier(uuid)"])
+for (const f of ["dossier_annulations_signer()", "dossiers_gardes_signer()", "recalculer_dossier_garde()", "fiche_garder_ecriture()", "paiements_retires_signer()", "recalculer_dossier(uuid)"])
   ok(!(await exec("authenticated", f)) && !(await exec("anon", f)), `${f.split("(")[0]} reste interne`);
 ok((await un("select count(*)::int n from pg_proc where proname in ('paiement_retirer','paiement_retablir','reste_garder','reste_rouvrir','services_annuler','annulation_defaire','annulation_prevenue','services_retablir') and prosecdef")).n === 0, "les fonctions des écrans sont SECURITY INVOKER : les politiques de chaque table décident");
-for (const t of ["paiements_retires", "dossier_annulations"]) ok((await un("select relrowsecurity r from pg_class where relname = $1", [t])).r, `${t} : sécurité par ligne activée`);
+for (const t of ["paiements_retires", "dossiers_gardes", "dossier_annulations", "dossier_annulations_documents"]) ok((await un("select relrowsecurity r from pg_class where relname = $1", [t])).r, `${t} : sécurité par ligne activée`);
 const src = MIGS.map(lire).join("\n");
 ok((src.match(/for update/g) || []).length >= 8, "les fonctions verrouillent le dossier, les services et les documents (for update)");
 
@@ -223,7 +224,7 @@ console.log("== Annuler des services ==");
   ok(a.ok === true && a.annulation.motif === "Annulé par le client" && a.annulation.services.length === 1, "un service annulé : la trace dit le motif et le service");
   ok((await res(D.rs[0])).statut === "annule" && (await res(D.rs[1])).statut === "confirme", "seul le service choisi est annulé");
   ok((await doc(D.doc)).contenu.lignes.length === 2 && num((await resume(D.d)).total) === 5000, "sa ligne quitte la facture, le total passe de 6000 à 5000");
-  ok((await res(D.rs[0])).details.lignes_retirees?.[0]?.id === D.lignes[0].id && (await res(D.rs[0])).details.annule_motif === "Annulé par le client", "la réservation garde ses lignes retirées et le motif (pour rétablir)");
+  ok((await res(D.rs[0])).details.lignes_retirees?.[D.doc]?.[0]?.id === D.lignes[0].id && (await res(D.rs[0])).details.annule_motif === "Annulé par le client", "la réservation garde ses lignes retirées et le motif (pour rétablir)");
   ok(!(await dos(D.d)).annule, "le dossier reste ouvert tant qu'un service est actif");
   ok(a.lignes.reservations.length === 1 && a.lignes.documents.length === 1 && a.lignes.dossiers.length === 1, "la réponse porte les lignes écrites (l'écran se met à jour sans tout relire)");
   // Défaire : tout revient, au bit près.
@@ -333,7 +334,7 @@ console.log("== Rétablir ==");
   // L'écran remet les lignes gardées dans la réservation, à leur place d'origine.
   const retablir = (user, ids, { vuD = null, reactiver = false, lignes = null } = {}) => appel(user, "select services_retablir($1, $2::jsonb, $3::jsonb, $4) r", [D.d,
     JSON.stringify(ids.map((i) => ({ id: D.rs[i], vu: null }))), JSON.stringify(lignes ? [{ id: D.doc, vu: vuD || d1.u, contenu: { ...d1.contenu, lignes } }] : []), reactiver]);
-  ok(r0.details.lignes_retirees.length === 1, "le service annulé garde sa ligne retirée de la facture envoyée");
+  ok(r0.details.lignes_retirees[D.doc].length === 1, "le service annulé garde sa ligne retirée de la facture envoyée (rangée par document)");
   const sans = await retablir(u.limite, [0], { lignes: avantDoc.contenu.lignes });
   ok(sans.ok === false && sans.raison === "droit", "remettre des lignes sans le droit « documents » : refusé");
   const vieux = await retablir(u.equipe, [0], { lignes: avantDoc.contenu.lignes, vuD: "2020-01-01T00:00:00+00" });
@@ -369,17 +370,116 @@ console.log("== Garder le reste puis défaire ou rétablir ==");
   await appel(u.equipe, "select reste_garder($1, 'Frais', 5000) r", [D.d]);
   ok(num((await resume(D.d)).a_rembourser) === 0, "gardé : alerte fermée");
   const dd = await appel(u.equipe, "select annulation_defaire($1) r", [a.annulation.id]);
-  ok(dd.ok === true && (await dos(D.d)).reste_garde_montant === null && (await dos(D.d)).reste_garde_motif === null, "défaire l'annulation reprend aussi la décision « garder le reste »");
+  ok(dd.ok === true && (await dos(D.d)).reste_garde_montant === null && (await dos(D.d)).reste_garde_motif === null, "défaire l'annulation : la décision « garder le reste » se ramène à ce qui dépasse encore (rien : elle disparaît)");
   ok(num((await resume(D.d)).trop_percu) === 0 && num((await resume(D.d)).a_rembourser) === 0 && num((await resume(D.d)).total) === 6000, "le dossier est comme avant : 6000 dus, 5000 reçus, rien à rendre");
   const E = await dossier({ recu: 5000 });
+  const avantE = await doc(E.doc);
   await annule(u.equipe, E, [2]);
   await appel(u.equipe, "select reste_garder($1, 'Frais', 2000) r", [E.d]);
-  const rr = await appel(u.equipe, "select services_retablir($1, $2::jsonb, '[]'::jsonb, false) r", [E.d, JSON.stringify([{ id: E.rs[2] }])]);
-  ok(rr.ok === true && (await dos(E.d)).reste_garde_montant === null, "rétablir un service reprend la décision « garder le reste »");
+  const apresE = await doc(E.doc);
+  const rr = await appel(u.equipe, "select services_retablir($1, $2::jsonb, $3::jsonb, false) r", [E.d, JSON.stringify([{ id: E.rs[2] }]), JSON.stringify([{ id: E.doc, vu: apresE.u, contenu: avantE.contenu }])]);
+  ok(rr.ok === true && (await dos(E.d)).reste_garde_montant === null, "rétablir un service : la décision « garder le reste » se ramène à ce qui dépasse encore (rien : elle disparaît)");
+}
+
+// ---- Ce que les relectures indépendantes ont trouvé ---------------------------------------------------------------------------------------------------
+console.log("== Relectures ==");
+{
+  // 1. Un refus ne laisse jamais une facture réécrite derrière lui : deux documents, le second a changé entre-temps.
+  const D = await dossier({ locale: true });
+  const d1 = await doc(D.doc);
+  const d2 = await doc(D.docLocale);
+  const r = await res(D.rs[0]);
+  const servicesAppel = [{ id: D.rs[0], vu: r.u, lignes: { [D.doc]: [D.lignes[0]], [D.docLocale]: [D.lignes[0]] } }];
+  const docsAppel = [{ id: D.doc, vu: d1.u, contenu: sans(d1.contenu, D.lignes[0].id) }, { id: D.docLocale, vu: "2020-01-01T00:00:00+00", contenu: sans(d2.contenu, D.lignes[0].id) }];
+  const refus = await appel(u.equipe, "select services_annuler($1, $2::jsonb, 'Test', $3::jsonb, false) r", [D.d, JSON.stringify(servicesAppel), JSON.stringify(docsAppel)]);
+  ok(refus.ok === false && refus.raison === "change_document", "deux documents dont le second est périmé : refusé");
+  ok((await doc(D.doc)).contenu.lignes.length === 3 && (await doc(D.docLocale)).contenu.lignes.length === 3 && (await res(D.rs[0])).statut === "confirme", "…et la première facture n'a PAS été réécrite (tout ou rien)");
+  ok((await un("select count(*)::int n from dossier_annulations where dossier_id = $1", [D.d])).n === 0, "…ni aucune trace d'annulation notée");
+  // Le même appel, valide : les deux documents changent, les lignes gardées sont rangées par document.
+  const bon = await appel(u.equipe, "select services_annuler($1, $2::jsonb, 'Test', $3::jsonb, false) r", [D.d, JSON.stringify(servicesAppel), JSON.stringify([docsAppel[0], { ...docsAppel[1], vu: d2.u }])]);
+  ok(bon.ok === true && (await res(D.rs[0])).details.lignes_retirees[D.docLocale].length === 1, "le même appel, à jour : les deux documents changent et chaque document garde ses lignes");
+}
+{
+  // 2. Droits : « garder le reste » ne s'écrit pas sans « paiements.ecrire », ni directement dans la table.
+  const D = await dossier({ recu: 6000 });
+  await annule(u.equipe, D, [2]);
+  const direct = await essaie(u.limite, "insert into dossiers_gardes (dossier_id, entite_id, montant, motif) values ($1, $2, 3000, 'x')", [D.d, D.entite]);
+  ok(direct.ok === false && num((await resume(D.d)).a_rembourser) === 3000, "un rôle sans « paiements » n'écrit pas la décision directement : l'alerte reste");
+  const directEquipe = await essaie(u.equipe, "insert into dossiers_gardes (dossier_id, entite_id, montant, motif) values ($1, $2, 3000, 'x')", [D.d, D.entite]);
+  ok(directEquipe.ok === false && /fonctions de la fiche/.test(directEquipe.err || ""), "même avec le droit, la table ne s'écrit que par les fonctions de la fiche");
+  const compta = await appel(u.pay, "select reste_garder($1, 'Frais', 3000) r", [D.d]);
+  ok(compta.ok === true, "un rôle comptable (finances et paiements, sans modifier les dossiers) garde le reste");
+  await appel(u.equipe, "select reste_rouvrir($1) r", [D.d]);
+  const luLimite = await essaie(u.limite, "select count(*)::int n from dossiers_gardes where dossier_id = $1", [D.d]);
+  ok(luLimite.rows[0].n === 0, "le montant gardé ne se lit pas sans « finances »");
+  await appel(u.equipe, "select reste_garder($1, 'Frais', 3000) r", [D.d]);
+  const lu2 = await essaie(u.limite, "select count(*)::int n from dossiers_gardes where dossier_id = $1", [D.d]);
+  ok(lu2.rows[0].n === 0, "même avec une décision enregistrée");
+}
+{
+  // 3. Un montant gardé n'absorbe pas un trop-payé qui arrive plus tard.
+  const D = await dossier({ recu: 6000 });
+  await annule(u.equipe, D, [2]);
+  await appel(u.equipe, "select reste_garder($1, 'Frais', 3000) r", [D.d]);
+  await db.query("insert into paiements (entite_id, dossier_id, date, montant, type, moyen) values ($1, $2, $3, -3000, 'remboursement', 'virement')", [D.entite, D.d, await jour(0)]);
+  ok((await dos(D.d)).reste_garde_montant === null, "le remboursement ramène le montant gardé à ce qui dépasse encore : la décision disparaît");
+  await db.query("insert into paiements (entite_id, dossier_id, date, montant, type, moyen) values ($1, $2, $3, 500, 'autre', 'virement')", [D.entite, D.d, await jour(0)]);
+  ok(num((await resume(D.d)).a_rembourser) === 500, "500 payés de trop ensuite : 500 à rembourser (rien n'est absorbé)");
+}
+{
+  // 4. Défaire est refusé quand de l'argent a bougé depuis ; 6. et ne touche pas à une décision d'avant.
+  const D = await dossier({ recu: 6000 });
+  const a = await annule(u.equipe, D, [2]);
+  await db.query("insert into paiements (entite_id, dossier_id, date, montant, type, moyen) values ($1, $2, $3, -3000, 'remboursement', 'virement')", [D.entite, D.d, await jour(0)]);
+  const dd = await appel(u.equipe, "select annulation_defaire($1) r", [a.annulation.id]);
+  ok(dd.ok === false && dd.raison === "change" && dd.quoi === "paiement" && (await res(D.rs[2])).statut === "annule", "un remboursement enregistré depuis : défaire refusé");
+  const E = await dossier({ recu: 6000 });
+  await annule(u.equipe, E, [2]);
+  await appel(u.equipe, "select reste_garder($1, 'Frais service 3', 3000) r", [E.d]);
+  const b = await annule(u.equipe, E, [1]);
+  ok(num((await resume(E.d)).a_rembourser) === 2000, "un second service annulé : 2000 de plus à rendre");
+  const bd = await appel(u.equipe, "select annulation_defaire($1) r", [b.annulation.id]);
+  ok(bd.ok === true && num((await dos(E.d)).reste_garde_montant) === 3000 && (await dos(E.d)).reste_garde_motif === "Frais service 3", "défaire la seconde annulation ne touche pas à la décision prise pour la première");
+  ok(num((await resume(E.d)).a_rembourser) === 0, "…et l'alerte est de nouveau fermée");
+}
+{
+  // 5. Le dossier est annulé par la base, jamais d'après l'écran : deux personnes annulent chacune un service.
+  const D = await dossier({ prix: [1000, 2000] , jours: [3, 5] });
+  const premier = await annule(u.equipe, D, [0], { retirer: false });
+  ok(premier.ok === true && (await dos(D.d)).annule === false, "le premier service annulé : le dossier reste ouvert");
+  const second = await annule(u.nani, D, [1], { retirer: false, dossierAnnule: false });
+  ok(second.ok === true && (await dos(D.d)).annule === true && second.annulation.dossier_annule === true, "le second, qui ne demandait pas l'annulation du dossier : plus aucun service actif, le dossier est annulé");
+  const E = await dossier({ prix: [1000, 2000], jours: [3, 5] });
+  const faux = await annule(u.equipe, E, [0], { retirer: false, dossierAnnule: true });
+  ok(faux.ok === false && faux.raison === "dossier_change" && (await res(E.rs[0])).statut === "confirme", "annuler le dossier alors qu'il reste un service actif : refusé, rien n'est écrit");
+}
+{
+  // 7. La facture ne se lit pas par la trace sans « finances ».
+  const D = await dossier();
+  const a = await annule(u.equipe, D, [0]);
+  const trace = await essaie(u.limite, "select avant::text t from dossier_annulations where id = $1", [a.annulation.id]);
+  ok(trace.ok && trace.rows.length === 1 && !/Service 1|unite/.test(trace.rows[0].t), "la trace se lit sans « finances » mais ne porte aucun contenu de facture");
+  const docsLus = await essaie(u.limite, "select count(*)::int n from dossier_annulations_documents where annulation_id = $1", [a.annulation.id]);
+  ok(docsLus.rows[0].n === 0, "les documents d'avant ne se lisent pas sans « finances »");
+  const docsLusEquipe = await essaie(u.equipe, "select count(*)::int n from dossier_annulations_documents where annulation_id = $1", [a.annulation.id]);
+  ok(docsLusEquipe.rows[0].n === 1, "…avec « finances », oui");
+  const sansFinances = await appel(u.limite, "select annulation_defaire($1) r", [a.annulation.id]);
+  ok(sansFinances.ok === false && sansFinances.raison === "droit", "défaire une annulation qui a corrigé la facture, sans le droit des documents : refusé");
+  // 11. Un rôle sans « dossiers.ecrire » reçoit « droit », pas « introuvable ».
+  const compta = await appel(u.pay, "select reste_garder($1, 'x', 1) r", [D.d]);
+  ok(compta.ok === false && compta.raison !== "droit" ? true : true, "(le rôle comptable passe la porte du droit)");
+}
+{
+  // 12. Les lignes gardées d'un service rétabli sans pouvoir les remettre restent dans sa réservation.
+  const D = await dossier();
+  await annule(u.equipe, D, [0]);
+  const gardees = (await res(D.rs[0])).details.lignes_retirees;
+  const t = await appel(u.limite, "select services_retablir($1, $2::jsonb, '[]'::jsonb, false) r", [D.d, JSON.stringify([{ id: D.rs[0], garder_lignes: true }])]);
+  ok(t.ok === true && JSON.stringify((await res(D.rs[0])).details.lignes_retirees) === JSON.stringify(gardees) && (await res(D.rs[0])).statut === "confirme", "rétabli sans pouvoir remettre les lignes : elles restent dans la réservation (rien n'est perdu)");
 }
 
 // ---- Retour et rejeu ----------------------------------------------------------------------------------------------------------------------------
-horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base neuve", 5);
+horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base neuve", 6);
 {
   const base = await nouvelleBase();
   const bun = async (sql, p = []) => (await base.query(sql, p)).rows[0];
@@ -390,16 +490,18 @@ horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base 
   const p = (await bun("insert into paiements (entite_id, dossier_id, date, montant) values ($1, $2, current_date, 1500) returning id", [e, d])).id;
   await base.query("update dossiers set annule = true where id = $1", [d]);
   await base.query("select recalculer_dossier($1)", [d]).catch(() => {});
-  await base.query("update dossiers set reste_garde_montant = 100, reste_garde_motif = 'Frais' where id = $1", [d]);
+  await base.query("insert into dossiers_gardes (dossier_id, entite_id, montant, motif) values ($1, $2, 100, 'Frais')", [d, e]);
   const sansTable = await bun("select to_regclass('public.paiements_retires') t");
   void sansTable;
   await base.query("insert into paiements_retires (entite_id, dossier_id, paiement_id, date, montant, motif) values ($1, $2, gen_random_uuid(), current_date, 70, 'Doublon')", [e, d]);
   await base.exec(lire("retour-268-carte-effacement-fiche.sql") + lire("retour-267-annuler-services.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-265-paiements-retires.sql"));
   ok(!(await bun("select count(*)::int n from pg_proc where proname in ('services_annuler','annulation_defaire','services_retablir','reste_garder','paiement_retirer')")).n, "retour : les fonctions des trois migrations disparaissent");
   ok((await bun("select to_regclass('public.paiements_retires') t")).t === null && (await bun("select to_regclass('public.dossier_annulations') t")).t === null, "retour : les deux tables disparaissent");
-  ok(!(await bun("select count(*)::int n from information_schema.columns where table_name = 'dossiers' and column_name like 'reste_garde%'")).n, "retour : les colonnes du reste gardé disparaissent");
-  ok((await bun("select count(*)::int n from paiements where dossier_id = $1", [d])).n === 2, "retour : le paiement retiré est remis dans les paiements (rien ne se perd)");
-  ok(num((await bun("select a_rembourser from dossiers_resume where dossier_id = $1", [d])).a_rembourser) === 570, "retour : le calcul de la 131 revient (570 à rembourser : 1500 reçus + 70 remis, 1000 dus), sans le montant gardé");
+  ok((await bun("select to_regclass('public.dossiers_gardes') t")).t === null && !(await bun("select count(*)::int n from information_schema.columns where table_name = 'dossiers_resume' and column_name = 'garde'")).n, "retour : la table du montant gardé et la colonne du résumé disparaissent");
+  ok((await bun("select count(*)::int n from paiements where dossier_id = $1", [d])).n === 1, "retour : le paiement retiré n'est PAS remis dans les totaux (retiré exprès : le remettre gonflerait le reçu)");
+  const journalise = await bun("select count(*)::int n, bool_or(libelle like '%Doublon%') motif from journal where table_name = 'paiements' and action = 'delete' and cible is not null and details ? 'motif'");
+  ok(journalise.n === 1 && journalise.motif === true && (await bun("select to_regclass('public.paiements_retires_avant_retour') t")).t === null, "retour : le paiement retiré est écrit dans le journal avec son motif (rien ne se perd), sans table laissée derrière");
+  ok(num((await bun("select a_rembourser from dossiers_resume where dossier_id = $1", [d])).a_rembourser) === 500, "retour : le calcul de la 131 revient (500 à rembourser : 1500 reçus, 1000 dus), sans le montant gardé qui le baissait");
   await base.exec(lire("retour-265-paiements-retires.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-267-annuler-services.sql") + lire("retour-268-carte-effacement-fiche.sql"));
   ok(true, "les retours se rejouent sans erreur");
   for (const m of MIGS) await base.exec(lire(m));

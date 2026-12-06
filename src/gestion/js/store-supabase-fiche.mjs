@@ -6,13 +6,15 @@ import { separerNets } from "./nets-documents.mjs";
 const absente = (e) => !!e && (e.code === "PGRST202" || e.code === "42883" || e.code === "42P01" || e.code === "PGRST205" || /Could not find the function|does not exist|Could not find the table/i.test(e.message || ""));
 
 export function methodesFicheBase({ sb, verifie }) {
+  // Un interblocage ou un conflit de sérialisation (40P01, 40001) avec une écriture directe d'une autre personne : la base a défait notre geste sans rien écrire, on le refait (deux fois au plus).
   const rpc = async (nom, args, migration) => {
-    const { data, error } = await sb.rpc(nom, args);
-    if (error) {
+    for (let essai = 0; ; essai++) {
+      const { data, error } = await sb.rpc(nom, args);
+      if (!error) return data;
       if (absente(error)) throw new Error(`migration_${migration}_manquante`);
+      if ((error.code === "40P01" || error.code === "40001") && essai < 2) continue;
       throw new Error(error.message);
     }
-    return data;
   };
   const sansNets = (documents) => (documents || []).map((x) => ({ id: x.id, vu: x.vu ?? null, contenu: separerNets(x.contenu).contenu }));
   return {
@@ -50,8 +52,8 @@ export function methodesFicheBase({ sb, verifie }) {
         }
         return data || [];
       };
-      const [retires, annulations] = await Promise.all([lire("paiements_retires", "retire_le"), lire("dossier_annulations", "fait_le")]);
-      return { retires, annulations };
+      const [retires, annulations, gardes] = await Promise.all([lire("paiements_retires", "retire_le"), lire("dossier_annulations", "fait_le"), lire("dossiers_gardes", "garde_le")]);
+      return { retires, annulations, garde: gardes[0] || null };
     },
   };
 }

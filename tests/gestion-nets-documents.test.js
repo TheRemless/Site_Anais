@@ -59,8 +59,8 @@ function faux({ droitNets = true, tableNets = true, coupures = 0 } = {}) {
         if (!tableNets) return { data: null, error: { code: "42P01", message: 'relation "documents_nets" does not exist' } };
         if (!droitNets) return e.op === "select" ? { data: [], error: null } : { data: null, error: erreurRls };
       }
-      // Les tables des migrations 265 et 267 (paiements retirés, annulations) : la base simulée n'en a pas, la fiche les lit vides.
-      if (!tables[nom] && ["paiements_retires", "dossier_annulations"].includes(nom)) return { data: [], error: null };
+      // Les tables des migrations 265 et 267 (paiements retirés, annulations, montant gardé) : la base simulée n'en a pas, la fiche les lit vides.
+      if (!tables[nom] && ["paiements_retires", "dossier_annulations", "dossiers_gardes"].includes(nom)) return { data: [], error: null };
       const t = tables[nom];
       let sortie;
       if (e.op === "insert") { const r = { id: `d${++n}`, entite_id: "e1", ...e.payload, updated_at: `v${n}` }; t.push(r); sortie = [r]; }
@@ -205,6 +205,21 @@ test("copie hors ligne : pendant et après une déconnexion, plus rien n'est éc
   stock.set("gestion-feuille-hors-ligne", "{}"); // une écriture tardive
   await store.connecter("a@b.ch", "x").catch(() => {});
   assert.equal(store.enDeconnexion(), false, "une nouvelle connexion réautorise la copie");
+});
+
+test("magasin : une ligne sortie du document (service annulé, migration 267) garde son net, pour que « Rétablir » le remette avec elle", async () => {
+  const sb = faux();
+  sb.tables.documents.push({ id: "d1", dossier_id: "D", entite_id: "e1", type: "facture", contenu: { lignes: [{ id: "l1", unite: 100, qte: 1 }, { id: "l2", unite: 50, qte: 1 }] } });
+  sb.tables.documents_nets.push({ document_id: "d1", entite_id: "e1", nets: { l1: 70, l2: 30 } });
+  const store = creer({}, { client: sb });
+  await store.dossierComplet("D");
+  // La personne qui voit les nets enregistre la facture sans la ligne l2 (annulée) : le net de l2 reste, celui de l1 aussi.
+  await store.modifier("documents", "d1", { contenu: { lignes: [{ id: "l1", unite: 100, qte: 1, net: 70 }] } });
+  assert.deepEqual(sb.tables.documents_nets[0].nets, { l1: 70, l2: 30 });
+  // La ligne revient (sans sa clé `net`, comme le fait la remise des lignes) : son net la suit.
+  await store.modifier("documents", "d1", { contenu: { lignes: [{ id: "l1", unite: 100, qte: 1, net: 70 }, { id: "l2", unite: 50, qte: 1 }] } });
+  const relu = (await store.dossierComplet("D")).documents[0];
+  assert.equal(relu.contenu.lignes[1].net, 30);
 });
 
 test("magasin (lot I, revue du lot J) : un net effacé exprès reste effacé, une version restaurée sans nets garde ceux enregistrés", async () => {

@@ -447,8 +447,8 @@ export function creer() {
     const total = totalDossier(docs);
     const recu = sommePaiements(data.paiements.filter((p) => p.dossier_id === d.id));
     // Comme recalculer_dossier (migration 131) : la part du reçu imputée à chaque service payé sur place, et ce qui dépasse.
-    const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule, garde: Number(d.reste_garde_montant) || 0 });
-    return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu };
+    const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0 });
+    return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0 };
   };
   const dossiersVisibles = () => {
     const ctx = contexte();
@@ -2449,6 +2449,8 @@ export function creer() {
         // Comme la base (migrations 265 et 267, on delete cascade) : un dossier supprimé emporte ses paiements retirés et la trace de ses annulations.
         data.paiements_retires = (data.paiements_retires || []).filter((p) => p.dossier_id !== id);
         data.dossier_annulations = (data.dossier_annulations || []).filter((a) => a.dossier_id !== id);
+        data.dossier_annulations_documents = (data.dossier_annulations_documents || []).filter((a) => a.dossier_id !== id);
+        data.dossiers_gardes = (data.dossiers_gardes || []).filter((g) => g.dossier_id !== id);
         // Comme la base (migration 11, on delete cascade) : les réservations du dossier et leurs nets partent avec lui.
         const resas = new Set(data.reservations.filter((r) => r.dossier_id === id).map((r) => r.id));
         data.reservations = data.reservations.filter((r) => !resas.has(r.id));

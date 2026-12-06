@@ -1,4 +1,4 @@
-import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
+import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, gardeDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
@@ -870,23 +870,27 @@ function ficheDossierVue(id) {
     rembourser: () => { sensP.value = "rembourse"; majSens(); ouvrirPaiement(); },
     garder: async () => (await importerGestesFiche()).garderLeReste(d, aRendre, { devise: r.devise, apres: rafraichir }),
   } : null;
-  const gardeMontant = Number(d.reste_garde_montant) || 0;
+  const decision = gardeDe(d.id);
+  const gardeMontant = decision ? Number(decision.montant) || 0 : 0;
   const resteGardeBloc = gardeMontant > 0
-    ? h("p", { class: "reste-garde", role: "status" }, tr("Gardé sur ce dossier : {montant} ({motif}).", { montant: fm(gardeMontant), motif: d.reste_garde_motif || tr("sans motif") }), droit.paiements ? h("button", { class: "lien", type: "button", onclick: async () => (await importerGestesFiche()).rouvrirReste(d, { apres: rafraichir }) }, tr("Revenir sur cette décision")) : null)
+    ? h("p", { class: "reste-garde", role: "status" }, tr("Gardé sur ce dossier : {montant} ({motif}).", { montant: fm(gardeMontant), motif: decision.motif || tr("sans motif") }), droit.paiements ? h("button", { class: "lien", type: "button", onclick: async () => (await importerGestesFiche()).rouvrirReste(d, { apres: rafraichir }) }, tr("Revenir sur cette décision")) : null)
     : null;
   // ---- Annuler, rétablir, supprimer (D3, D4, D8) ----------------------------------------------------------------------------------------------------
   // Annuler passe par SA fenêtre (annuler-services.mjs, chargée à la demande) ; supprimer reste possible mais derrière une confirmation qui dit tout ce qui disparaît.
   // Un dossier dont la facture est partie propose « Annuler » d'abord : l'annulation garde la facture, les paiements et l'historique, la suppression les efface de partout.
   const facturesParties = r.documents.filter((x) => x.type !== "devis" && x.envoye_le);
   const annulationsDuDossier = annulationsDe(d.id);
+  // « Défaire » seulement tant que rien n'est parti : pas prévenu, et aucun paiement entré, corrigé ou retiré depuis (la base refuserait de toute façon, autant ne pas l'offrir).
+  const argentBouge = (a) => r.paiements.some((p) => String(p.created_at || "") > a.fait_le || String(p.updated_at || "") > a.fait_le) || paiementsRetiresDe(d.id).some((p) => String(p.retire_le || "") > a.fait_le);
   const derniereAnnulation = annulationsDuDossier.filter((a) => !a.defait_le && !a.prevenu_le).pop() || null;
+  const defaisable = derniereAnnulation && !argentBouge(derniereAnnulation) ? derniereAnnulation : null;
   const derniereAnnulee = annulationsDuDossier.filter((a) => !a.defait_le).pop() || null;
   const fenetre = (nom, options = {}) => async () => (await import("./annuler-services.mjs"))[nom]({ dossierId: d.id, apres: rafraichir, ...options });
   const supprimerDossier = async () => {
     // La base garde le dossier 90 jours dans la corbeille (Réglages, onglet Sauvegarde) : le message le dit (17.11.2026).
     const factures = r.documents.filter((x) => x.type !== "devis").length;
     const argent = r.recu || factures ? " " + tr("Ce dossier porte {montant} encaissés et {factures}.", { montant: fm(r.recu), factures: pluriel(factures, N_("{n} facture"), N_("{n} factures")) }) : "";
-    const parties = facturesParties.length ? " " + pluriel(facturesParties.length, N_("Une facture déjà envoyée au client ({liste}) disparaîtra aussi, avec les pièces comptables du dossier."), N_("{n} factures déjà envoyées au client ({liste}) disparaîtront aussi, avec les pièces comptables du dossier."), { liste: facturesParties.map((x) => (x.contenu && x.contenu.numero) || `${tr("Facture")} ${d.ref}`).join(", ") }) : "";
+    const parties = facturesParties.length ? " " + (facturesParties.length === 1 ? tr("Une facture déjà envoyée au client ({liste}) disparaîtra aussi, avec les pièces comptables du dossier.", { liste: facturesParties.map((x) => (x.contenu && x.contenu.numero) || `${tr("Facture")} ${d.ref}`).join(", ") }) : tr("Les {n} factures déjà envoyées au client ({liste}) disparaîtront aussi, avec les pièces comptables du dossier.", { n: facturesParties.length, liste: facturesParties.map((x) => (x.contenu && x.contenu.numero) || `${tr("Facture")} ${d.ref}`).join(", ") })) : "";
     const { jours, reste } = await (await import("./fiduciaire-supprime.mjs")).annonceSuppression(d.id).catch(() => ({ jours: 90, reste: "" }));
     const fiduciaire = reste ? " " + reste : "";
     if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste {jours} jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.", { jours }) + argent + parties + fiduciaire : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré.") + parties, facturesParties.length ? tr("Supprimer quand même") : tr("Supprimer le dossier"), true)) {
@@ -911,12 +915,12 @@ function ficheDossierVue(id) {
         h("h2", null, d.annule ? tr("Dossier annulé") : tr("Annuler ou supprimer")),
         d.annule && derniereAnnulee ? h("p", { class: "aide" }, tr("Annulé le {date} : {motif}.", { date: formatDate(String(derniereAnnulee.fait_le).slice(0, 10)), motif: derniereAnnulee.motif })) : null,
         d.annule && r.recu > 0 ? h("p", { class: "aide" }, tr("{montant} encaissés sur ce dossier. Si vous les rendez, enregistrez un remboursement dans les paiements.", { montant: fm(r.recu) })) : null,
-        !d.annule && facturesParties.length && droit.supprimer ? h("p", { class: "aide" }, tr("Une facture est déjà partie chez le client. Annulez le dossier plutôt que de le supprimer : l'annulation garde la facture, les paiements et l'historique. Supprimer les efface de partout, pièces comptables comprises.")) : null,
+        !d.annule && facturesParties.length && droit.supprimer && droit.dossiers ? h("p", { class: "aide" }, tr("Une facture est déjà partie chez le client. Annulez le dossier plutôt que de le supprimer : l'annulation garde la facture, les paiements et l'historique. Supprimer les efface de partout, pièces comptables comprises.")) : null,
         h(
           "div",
           { class: "actions gauche" },
           !droit.dossiers ? null : d.annule ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("button", { class: "secondaire", type: "button", onclick: fenetre("ouvrirAnnulation") }, excursions && moduleActif("reservations") ? tr("Annuler un service ou le dossier") : tr("Annuler le dossier")),
-          !droit.dossiers || !derniereAnnulation ? null : h("button", { class: "secondaire", type: "button", onclick: async () => (await (await import("./annuler-services.mjs")).defaire(derniereAnnulation, d.id)) }, tr("Défaire la dernière annulation")),
+          !droit.dossiers || !defaisable ? null : h("button", { class: "secondaire", type: "button", onclick: async () => (await (await import("./annuler-services.mjs")).defaire(defaisable, d.id)) }, tr("Défaire la dernière annulation")),
           !droit.supprimer ? null : h("button", { class: facturesParties.length ? "secondaire danger-texte" : "danger", type: "button", onclick: supprimerDossier }, tr("Supprimer le dossier"))
         )
       );

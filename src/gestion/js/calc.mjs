@@ -404,7 +404,7 @@ export function aFaire(resumes, today, reglages, options = {}) {
     // Argent à rendre : un dossier payé au-delà de son total. (Un dossier annulé avec un acompte conservé reste hors de la liste : on ne
     // peut pas distinguer l'acompte gardé d'un remboursement oublié, la fiche du dossier le rappelle.)
     // Ce que la personne a décidé de garder (« Garder le reste », migration 266) n'est plus à rendre.
-    const garde = Number(d.reste_garde_montant) || 0;
+    const garde = Number(d.garde) || 0;
     if (r.statut !== "annule" && r.total > 0 && arrondi(r.recu - r.total - garde) > 0) items.push({ type: "trop_percu", resume: r, jours: 0 });
     if (options.fiche && r.statut === "annule" && Number(d.a_rembourser) > 0) items.push({ type: "a_rembourser", resume: r, jours: 0 });
     if (r.statut === "accepte" && acompteDu(r.total, r.pct ?? reglages.conditions.acompte_pct) > 0) {

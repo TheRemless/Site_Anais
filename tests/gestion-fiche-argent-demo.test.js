@@ -131,7 +131,8 @@ test("annuler tous les services annule le dossier ; rétablir remet les lignes s
   assert.equal(E.resumeDossier(d.id).dossier.a_rembourser, 0, "l'alerte « à rembourser » est fermée");
   assert.equal(E.resumeDossier(d.id).recu, 5000, "le reçu ne bouge pas");
   assert.equal(etat.brut.paiements.filter((x) => x.dossier_id === d.id).length, avant, "aucun paiement écrit");
-  assert.equal(etat.brut.dossiers.find((x) => x.id === d.id).reste_garde_montant, 5000);
+  assert.equal(E.gardeDe(d.id).montant, 5000);
+  assert.equal(E.gardeDe(d.id).motif, "Frais d'annulation");
   // Rétablir : les services reviennent, les lignes aussi, le dossier reprend.
   document.body.replaceChildren();
   await ouvrirRetablissement({ dossierId: d.id });
@@ -143,6 +144,7 @@ test("annuler tous les services annule le dossier ; rétablir remet les lignes s
   assert.deepEqual(etat.brut.documents.find((x) => x.id === doc.id).contenu.lignes.map((l) => l.id), [0, 1, 2].map((i) => `ESS-${d.id}-${i}`), "les lignes reviennent dans l'ordre");
   assert.equal(total(d.id), 6000);
   assert.ok(!("annule_motif" in (reservationsDe(d.id)[0].details || {})), "les marques d'annulation disparaissent");
+  assert.equal(E.gardeDe(d.id), null, "rétablis, les services redonnent leur dû : 5000 reçus ne dépassent plus 6000, la décision « garder le reste » se ramène à rien et disparaît");
 });
 
 test("refus de la base simulée : service déjà annulé, version périmée, client prévenu, sans droit", async () => {

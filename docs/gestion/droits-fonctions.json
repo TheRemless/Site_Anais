@@ -726,7 +726,7 @@
   "quota_ia_voit_dollars()": [],
   "recalculer_dossier(uuid)": [],
   "recalculer_dossier_annule()": [],
-  "recalculer_dossier_reste()": [],
+  "recalculer_dossier_garde()": [],
   "recalculer_dossier_service()": [],
   "reessayer_agent_reponse(uuid,uuid)": [
    "authenticated"
