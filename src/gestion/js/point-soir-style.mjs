@@ -45,8 +45,9 @@ export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à pa
 .soir .petit { min-height: var(--cible); white-space: nowrap; }
 .soir-saisie { flex-wrap: wrap; }
 
-/* La barre d'envoi reste sous le pouce, au-dessus de la barre d'onglets du téléphone. */
-.soir-barre { position: sticky; bottom: calc(var(--barre-basse, 0px) + env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-carte); box-shadow: var(--ombre-forte); }
+/* La barre d'envoi reste sous le pouce, juste au-dessus de la barre d'onglets. --barre-basse contient déjà la zone sûre de l'iPhone : ne pas
+   l'ajouter une seconde fois. */
+.soir-barre { position: sticky; bottom: calc(var(--barre-basse, 0px) + 8px); z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-carte); box-shadow: var(--ombre-forte); }
 .soir-barre-texte { margin: 0; font-weight: 600; flex: 1 1 140px; }
 .soir-relire { flex: 1 1 200px; min-height: 52px; font-size: var(--texte-m); }
 
@@ -82,8 +83,16 @@ export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à pa
 
 @media (min-width: 720px) {
   .soir-clients { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-items: start; }
-  .soir-barre { bottom: 12px; }
 }
+/* Hors connexion, le bandeau est posé en bas : la barre d'envoi passe au-dessus de lui. */
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  html.synchro-visible:not(.clavier) .soir-barre { bottom: calc(var(--barre-basse, 0px) + var(--haut-synchro, 32px) + 8px); }
+}
+/* Sans barre d'onglets (la même requête que la coque d'ordinateur de app.css : pas dès 720 px, ni sur un grand téléphone couché). */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .soir-barre { bottom: 12px; }
+  html.synchro-visible .soir-barre { bottom: calc(24px + var(--haut-synchro, 32px) + 8px); }
+} }
 @media (prefers-reduced-motion: reduce) { .soir * { transition: none !important; animation: none !important; } }
 
 .soir-vignette { margin: 6px 0; }

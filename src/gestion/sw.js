@@ -90,6 +90,14 @@ self.addEventListener("notificationclick", (event) => {
   // Le lien d'une PR (demande d'amélioration) s'ouvre à part, sans quitter l'outil ; aucune autre adresse extérieure n'est suivie.
   const externe = !url.startsWith(`${self.location.origin}/`);
   if (externe && !url.startsWith("https://github.com/")) url = racine;
+  // Refonte de la coque (06.12.2026) : l'outil s'ouvre toujours sur Aujourd'hui, qui montre le travail du moment. L'adresse précise n'est pas
+  // fiable sur iPhone (l'application installée rouvre souvent l'accueil) : un seul comportement partout. L'entreprise visée (« ?entite= »)
+  // est gardée, app.mjs y passe puis efface le paramètre.
+  if (url.startsWith(racine)) {
+    const u = new URL(url);
+    const entite = new URLSearchParams(u.hash.split("?")[1] || "").get("entite");
+    url = `${racine}${u.search}#/${entite ? `?entite=${encodeURIComponent(entite)}` : ""}`;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((fenetres) => {
       const ouverte = fenetres.find((f) => f.url.startsWith(racine));

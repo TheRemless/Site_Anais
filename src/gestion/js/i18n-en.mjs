@@ -648,7 +648,6 @@ export const EN = {
   "Masquer les étapes faites": "Hide completed steps",
   // Session C (mobile) : navigation et accueil
   "Nouveau": "New",
-  "Un client, un voyage, un devis": "A client, a trip, a quote",
   "Récents": "Recent",
   "Appeler {nom}": "Call {nom}",
   "Appeler": "Call",
@@ -2912,7 +2911,6 @@ export const EN = {
   "{nom} : envoyé le {date}": "{nom}: sent on {date}",
   "{nom} : marquer envoyé": "{nom}: mark as sent",
   "Envois des vouchers": "Voucher sends",
-  "Un client, un ou plusieurs services": "One client, one or several services",
   "{numero} : numéro sans indicatif, appel et WhatsApp indisponibles. Ajoutez +41, +33, +66…": "{numero}: number without a country code, call and WhatsApp unavailable. Add +41, +33, +66…",
   "Avis demandé le {date}": "Review requested on {date}",
   "Demander l'avis": "Ask for a review",
@@ -4563,7 +4561,6 @@ export const EN = {
   "Créer le partenaire": "Create the partner",
   "Votre rôle ne permet pas de créer un partenaire.": "Your role does not allow creating a partner.",
   // Onglet Assistant, seule entrée des demandes et des confirmations (20.11.2026).
-  "Collez une demande ou une confirmation : l'assistant prépare le dossier": "Paste a request or a confirmation: the assistant prepares the booking",
   "Je prépare la course": "Preparing the ride",
   "Vérifier avant": "Check first",
   "Ce dossier n'a pas encore de service à mettre sur un voucher.": "This booking has no service to put on a voucher yet.",
