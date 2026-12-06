@@ -325,3 +325,20 @@ Noter, corriger ou annuler une commission reçue, un paiement de partenaire ou u
 | Annuler | `agent_cartes.resultat` | Remet la fiche comme avant, une fois, seulement si elle dit encore ce que la carte a écrit. Une réponse ou un mouvement repris depuis par une collègue reste : `banque_rouvrir_parts` compare sous le verrou du mouvement |
 
 « Tout valider » ne prend jamais une carte d'argent. Ce qui reste dans les écrans : classer librement un mouvement, importer un relevé, un remboursement de client, les autres réponses aux questions (annuler une réception, corriger un moyen).
+
+## Annulation groupée, avis de météo, rappels de demain, défaire (06.12.2026, migrations 270 et 271)
+
+Quatre gestes de la refonte, tous sur le même principe que les cartes d'argent : l'Assistant prépare, la personne valide, rien ne part ni ne s'écrit avant son clic.
+
+| Geste | Outil de la fonction | Carte | Ce qu'elle écrit |
+|---|---|---|---|
+| « Annule Koh Rok » (un dossier, plusieurs services) | `proposer_annulation` (liste vide : tous les services actifs) | `annulation` : services visés (décochables), lignes de facture retirées ou gardées, reste ou remboursement recalculé, message au client (anglais sans signature chez Secret et Taxi, français signé à l'agence) | Au clic, `agent_annulation` (migration 270) : services, facture, dates du dossier et dossier annulé en UNE transaction (`for update`, versions comparées). Rejouée : « déjà fait ». Une fiche a bougé : rien n'est écrit |
+| « Qui part demain ? » | aucun modèle : `raccourciDe` (`agent/raccourcis.js`) reconnaît la phrase dans `index.ts` ; `proposer_rappels` pour les autres formulations | `rappels` : résumé du jour calculé avec les règles du Point du soir, bouton « Envoyer les rappels » qui ouvre `#/soir` | Rien. L'envoi, ses contrôles et ses traces restent dans le Point du soir |
+| « Il y a une tempête demain, préviens ceux qui partent en bateau » | `proposer_avis_meteo` | `meteo` : un client par dossier, message « Météo, report ou annulation » de l'entreprise, relu et décochable, ouvert dans WhatsApp au geste | Rien. Aucun message au prestataire. Chez Taxi : « pas de bateau » |
+| Défaire | `agent_annulation` sans geste (annulation), `agent_noter_defaire` et `agent_marquer_defait` (migration 271 : modification d'heure ou autre champ, dossier créé) | bouton « Annuler » sous la carte validée | Dans l'heure, tant que le client n'a rien reçu (message ouvert, voucher envoyé, rappel parti) et que personne n'a retouché la fiche. Le retour passe par les écrans habituels |
+
+Le critère « en bateau » vient du catalogue, jamais du libellé : modèle de voucher choisi sur le service (billet, bateau), sinon le mode du trajet (bateau, mixte), sinon la famille et le groupe de la prestation. Un service hors catalogue est compté à part (« à vérifier »), jamais pris.
+
+Fichiers : `agent/groupes.js` (pur, copie `agent-groupes.mjs`), `agent/raccourcis.js` (copie `agent-raccourcis.mjs`), `agent-annulation-calc.mjs`, `agent-rappels-calc.mjs`, `agent-defaire-calc.mjs`, `views/agent-annulation.mjs`, `agent-meteo.mjs`, `agent-rappels.mjs`, `agent-defaire.mjs` (chargés à la demande), `css/assistant.css`. Contrôles : `docs/gestion/verif-annulation-groupee.mjs`, `verif-defaire-cartes.mjs`, `etancheite-fonctions.json`.
+
+Limites assumées : l'annulation d'UN service par `proposer_modification` (champ « annulation ») et l'ajout d'une option ne se défont pas d'un clic (la facture est touchée : passer par la fiche). Le raccourci « qui part demain » ne couvre que demain ; « aujourd'hui » va au modèle.

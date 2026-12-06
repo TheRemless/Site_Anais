@@ -1120,6 +1120,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async agentAnnulation(id, geste = null) {
       return verifieAvecCode(await sb.rpc("agent_annulation", { p_carte: id, p_geste: geste }));
     },
+    // Les services d'un dossier tels qu'ils sont en base maintenant (statut, version) : la carte d'annulation les relit avant d'écrire.
+    async reservationsDuDossier(dossierId) {
+      return verifie(await sb.from("reservations").select("*").eq("dossier_id", dossierId));
+    },
     // Défaire une carte hors argent (migration 271) : garder de quoi revenir en arrière à la validation, puis marquer la carte défaite.
     async agentNoterDefaire(id, defaire) {
       return verifieAvecCode(await sb.rpc("agent_noter_defaire", { p_carte: id, p_defaire: defaire }));

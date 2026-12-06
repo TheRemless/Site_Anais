@@ -51,9 +51,16 @@ function lire(c) {
     nomPartenaire: cx.nomPartenaire || (() => ""),
   };
 }
+// Le dossier, ses documents et ses paiements, et ses services tels qu'ils sont en base maintenant (statut et version).
 async function relire(c) {
-  await chargerDossier(c.donnees.dossier_id);
+  const id = c.donnees.dossier_id;
+  const [, lignes] = await Promise.all([chargerDossier(id), etat.store.reservationsDuDossier(id)]);
+  await appliquerLignes(async () => ({ lignes: { reservations: lignes } }));
 }
+// Ce que la carte montre : les versions des fiches qu'elle va écrire et ses chiffres. Au clic, les fiches sont relues ; si elles ne disent plus la même chose,
+// rien n'est écrit, la carte se redessine avec ce qu'elles disent maintenant.
+const montre = new Map();
+const signature = (p) => JSON.stringify([p.geste.reservations, (p.geste.documents || []).map((x) => [x.id, x.vu]), p.geste.dossier || null, p.geste.dates || null, p.facture, p.reste, p.aRembourser, p.lignes]);
 const client = (c, l) => (l.cx.db.clients || []).find((x) => l.dossier && x.id === l.dossier.client_id) || {};
 // Le message proposé pour ce qui sera annulé, dans la langue de l'entreprise (anglais sans signature chez Secret et Taxi).
 function messagePropose(c, l, plan) {
@@ -110,6 +117,7 @@ export function carteAnnulation(c, { valider, changer }) {
   if (perimees.has(c.id) || !l.dossier || !plan || plan.erreur) {
     return { corps: [tete, services, h("p", { class: "argent-alerte", role: "note" }, CHANGE())], action: null };
   }
+  montre.set(c.id, signature(plan));
   const montant = (n) => cx.formatMontant(n, plan.devise);
   const corps = [tete, services];
   if (plan.peutRetirer && plan.lignes > 0 && (montrerArgent || l.modeTaxi)) {
@@ -169,6 +177,8 @@ export async function ecrireAnnulation(c) {
   const l = lire(c);
   const plan = l.dossier ? planAnnulation(choixDe(c), l) : null;
   if (!plan || plan.erreur) return perimee(c);
+  // Les fiches relues disent-elles encore ce que la carte montrait ? Sinon rien n'est écrit : la carte se redessine avec ce qu'elles disent maintenant.
+  if (montre.has(c.id) && montre.get(c.id) !== signature(plan)) return { ok: false, redessiner: true, motif: tr("Le dossier a changé depuis l'affichage de cette carte : vérifiez ce qu'elle montre maintenant, puis validez de nouveau. Rien n'a été enregistré.") };
   // Les fiches ont-elles bougé depuis ce que la carte a montré ? Elles sont comparées à la dernière lecture de l'affichage.
   const r = await appeler(() => etat.store.agentAnnulation(c.id, plan.geste));
   if (r.ok) {

@@ -1760,6 +1760,9 @@ export function creer() {
     async agentAnnulation(id, geste = null) {
       return agentAnnulationLocal(data, { carte: carteVisible(id), utilisateur, droit, sauve }, geste);
     },
+    async reservationsDuDossier(dossierId) {
+      return structuredClone(data.reservations.filter((r) => r.dossier_id === dossierId));
+    },
     // Défaire une carte hors argent, comme agent_noter_defaire et agent_marquer_defait (migration 271).
     async agentNoterDefaire(id, defaire) {
       return agentNoterDefaireLocal({ carte: carteVisible(id), utilisateur, sauve }, defaire);
