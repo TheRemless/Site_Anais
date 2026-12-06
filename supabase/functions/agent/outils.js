@@ -448,7 +448,7 @@ export const OUTIL_RAPPELS = {
 export const OUTILS_GROUPES = [OUTIL_ANNULATION, OUTIL_AVIS_METEO, OUTIL_RAPPELS];
 // En espace unifié : le dossier peut être de Secret ou de Taxi ; l'avis météo ne prend que les services de Secret (Taxi n'a pas de bateau).
 const UNIFIE_GROUPES = {
-  proposer_annulation: " Le dossier peut être de Secret ou de Taxi (champ « entreprise »).",
+  proposer_annulation: " Le dossier peut être de Secret ou de Taxi : sa référence D-… (ou son numéro) le désigne.",
   proposer_avis_meteo: " Couvre les services de Secret seulement : Taxi n'a pas de bateau.",
 };
 export const OUTILS_GROUPES_UNIFIES = OUTILS_GROUPES.map((o) => (UNIFIE_GROUPES[o.name] ? { ...o, description: o.description + UNIFIE_GROUPES[o.name] } : o));

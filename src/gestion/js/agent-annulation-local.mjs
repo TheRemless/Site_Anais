@@ -3,7 +3,7 @@
 // Sans autre import que cette constante : la démonstration se charge à la demande, elle n'entraîne aucun calcul des écrans avec elle (budget de vitesse).
 import { FENETRE_DEFAIRE_MIN as DELAI_DEFAIRE_MIN } from "./agent-defaire-calc.mjs";
 
-const TABLES = ["agent_cartes", "reservations", "documents", "dossiers"];
+const TABLES = ["agent_cartes", "reservations", "documents", "dossiers", "paiements"];
 const change = () => new Error("annulation_change");
 const invalide = () => new Error("Réponse invalide");
 const droitManquant = (code) => new Error(`Droit « ${code} » manquant`);
@@ -95,7 +95,13 @@ export async function agentAnnulationLocal(data, { carte: c, utilisateur, droit,
       if (c.resultat.defait_le) return { ok: true, deja: true, defait: true, resultat: structuredClone(c.resultat) };
       if (!c.resultat.defaire) return { ok: false, raison: "ecran" };
       if (c.resultat.message_ouvert_le) return { ok: false, raison: "message", resultat: structuredClone(c.resultat) };
-      if (Date.parse(c.resultat.fait_le) < Date.now() - DELAI_DEFAIRE_MIN * 60000) return { ok: false, raison: "delai", resultat: structuredClone(c.resultat) };
+      if (Date.parse(c.resultat.fait_le) < Date.now() - DELAI_DEFAIRE_MIN * 60000) {
+        const { defaire: _d, apres: _a, ...reste } = c.resultat;
+        c.resultat = reste;
+        sauve();
+        return { ok: false, raison: "delai", resultat: structuredClone(c.resultat) };
+      }
+      if ((data.paiements || []).some((p) => p.dossier_id === c.resultat.defaire.dossier_id && Date.parse(p.created_at) > Date.parse(c.resultat.fait_le))) return { ok: false, raison: "paiement", resultat: structuredClone(c.resultat) };
       defaireServices(data, droit, c.resultat.defaire, c.resultat.apres);
       c.resultat = { ...c.resultat, defait_le: new Date().toISOString(), defait_par: utilisateur.user_id };
       sauve();
@@ -109,7 +115,7 @@ export async function agentAnnulationLocal(data, { carte: c, utilisateur, droit,
     if ((p_geste.reservations || []).some((x) => !d.reservation_ids.includes(x.id))) throw invalide();
     const r = annuler(data, droit, d.dossier_id, p_geste);
     const maintenant = new Date().toISOString();
-    Object.assign(c, { statut: "validee", decide_le: maintenant, decide_par: utilisateur.user_id, resultat: { fait_le: maintenant, fait_par: utilisateur.user_id, defaire: r.defaire, apres: r.apres } });
+    Object.assign(c, { statut: "validee", decide_le: maintenant, decide_par: utilisateur.user_id, resultat: { fait_le: maintenant, fait_par: utilisateur.user_id, services: r.defaire.reservations.map((x) => x.id), defaire: r.defaire, apres: r.apres } });
     sauve();
     return { ok: true, resultat: structuredClone(c.resultat), reservations: lignes(data, c) };
   } catch (err) {

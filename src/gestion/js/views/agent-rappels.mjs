@@ -36,10 +36,11 @@ export function carteRappels(c, { ouvrir, valider }) {
     r.clients.length > 12 ? h("p", { class: "aide" }, tr("et {n} autres dans le Point du soir", { n: r.clients.length - 12 })) : null,
     r.sansHeure ? h("p", { class: "argent-alerte", role: "note" }, pluriel(r.sansHeure, N_("{n} service sans heure de pickup : à saisir avant d'envoyer."), N_("{n} services sans heure de pickup : à saisir avant d'envoyer."))) : null,
     r.deja && r.deja < r.clients.length ? h("p", { class: "aide" }, pluriel(r.deja, N_("Le rappel est déjà parti pour {n} client."), N_("Le rappel est déjà parti pour {n} clients."))) : null,
-    date !== demain ? h("p", { class: "aide" }, tr("Le Point du soir ne montre que demain.")) : null
+    null
   );
   return {
     corps: corps.filter(Boolean),
-    action: { libelle: tr("Envoyer les rappels"), faire: async () => { await valider(); ouvrir("#/soir"); } },
+    // Le Point du soir ne montre que demain : une carte d'un autre jour (rouverte le lendemain) ne mène pas à un écran qui dit autre chose que son résumé.
+    action: { libelle: tr("Envoyer les rappels"), faire: async () => { await valider(); ouvrir("#/soir"); }, bloque: date !== demain, motifBloque: tr("Cette carte date d'un autre jour : le Point du soir ne montre que demain. Demandez-la de nouveau à l'Assistant.") },
   };
 }

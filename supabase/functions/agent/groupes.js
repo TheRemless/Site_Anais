@@ -140,7 +140,8 @@ export function serviceEnBateau(reservation = {}, { prestation = null, trajet = 
     const famille = sansAccents(prestation.famille).trim();
     const groupe = sansAccents(prestation.groupe);
     if (famille === "excursion") return GROUPE_ROUTE.test(groupe) ? "non" : "oui";
-    if (famille === "transfert") return GROUPE_EAU.test(groupe) ? "oui" : "non";
+    // Un transfert dont le groupe ne dit ni bateau ni route (« Lanta - Phi Phi », « Donsak ») ne se devine pas : « inconnu », compté à part et jamais pris.
+    if (famille === "transfert") return GROUPE_EAU.test(groupe) ? "oui" : GROUPE_ROUTE.test(groupe) ? "non" : "inconnu";
     if (["activite", "location", "frais"].includes(famille)) return "non";
     return "inconnu";
   }

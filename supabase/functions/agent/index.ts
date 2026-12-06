@@ -72,7 +72,7 @@ import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
 import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, outilsEcriture, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
-import { raccourciDe } from "./raccourcis.js";
+import { questionOuverte, raccourciDe } from "./raccourcis.js";
 import { carteRappels, jourSuivant } from "./groupes.js";
 import { creerSourceCompta } from "./compta-source.js";
 import { creerSourceBanque } from "./banque-source.js";
@@ -1439,8 +1439,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       };
       // « Qui part demain ? » (refonte du 06.12.2026, tâche 5) : une demande de quelques mots que l'Assistant n'a rien à comprendre ni à calculer. Pas d'appel au
       // modèle (ni attente, ni coût) : la carte « rappels » dit la date, l'écran montre le Point du soir de ce jour-là et y mène. Seulement un message tapé, sans
-      // pièce jointe, sans conversation WhatsApp jointe, hors reprise, pour qui peut écrire des dossiers (comme les outils de groupe) ; le reste va au modèle.
-      const raccourci = !reprise && !waId && !blocsNouveaux.length && droits.includes("dossiers.ecrire") ? raccourciDe(message) : null;
+      // pièce jointe, sans conversation WhatsApp jointe, hors reprise, pour qui peut écrire des dossiers (comme les outils de groupe), et seulement si l'Assistant n'attend pas une réponse à sa dernière question ; le reste va au modèle.
+      const raccourci = !reprise && !waId && !blocsNouveaux.length && droits.includes("dossiers.ecrire") && !questionOuverte(messages.slice(0, -1)) ? raccourciDe(message) : null;
       if (raccourci) {
         const phrase = demande.langue === "en" ? "Here is who leaves tomorrow. The Evening check sends the reminders." : "Voici ce qui part demain. Le Point du soir envoie les rappels.";
         await envoyer({ t: "texte", delta: phrase });

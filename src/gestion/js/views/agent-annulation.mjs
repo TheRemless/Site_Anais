@@ -8,9 +8,9 @@ import { h, icone, confirmer, toast } from "../ui.mjs";
 import { formatDate, resume as resumeDe } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { planAnnulation, messageAnnulation, DELAI_DEFAIRE_MIN } from "../agent-annulation-calc.mjs";
-import { langueClient, lienWhatsApp } from "../operations-calc.mjs";
+import { langueClient } from "../operations-calc.mjs";
 import { signerDe } from "../agent-reglages.mjs";
-import { chiffres } from "../partenaires-calc.mjs";
+import { numeroWhatsApp, lienMessage } from "../agent-numero.mjs";
 import { poserFeuille } from "./agent-feuille.mjs";
 
 poserFeuille();
@@ -138,6 +138,7 @@ export function carteAnnulation(c, { valider, changer }) {
         plan.aRembourser > 0 ? ligne(tr("À rembourser"), h("strong", null, montant(plan.aRembourser))) : plan.reste > 0 ? ligne(tr("Reste à payer"), montant(plan.reste)) : ligne(tr("Reste à payer"), montant(0)))
     );
     if (plan.aRembourser > 0) corps.push(h("p", { class: "aide" }, tr("Le remboursement s'enregistre ensuite dans les paiements du dossier : rien n'est rendu au client par cette carte.")));
+    if (plan.partagees > 0 && plan.retirer) corps.push(h("p", { class: "argent-alerte", role: "note" }, pluriel(plan.partagees, N_("{n} ligne retirée est aussi celle d'un autre service encore actif : vérifiez la facture."), N_("{n} lignes retirées sont aussi celles d'un autre service encore actif : vérifiez la facture."))));
     if (plan.gardee) corps.push(h("p", { class: "aide" }, tr("La facture garde ses lignes : le client reste redevable de son total tant qu'elle n'est pas corrigée.")));
     if (plan.factureEnvoyee.length) corps.push(h("p", { class: "argent-alerte", role: "note" }, tr("La facture a été envoyée au client le {date} : il faudra lui renvoyer la nouvelle version.", { date: formatDate(plan.factureEnvoyee[0].envoye_le) })));
   }
@@ -151,7 +152,7 @@ export function carteAnnulation(c, { valider, changer }) {
     h("details", { class: "annulation-message" },
       h("summary", null, tr("Message au client")),
       h("textarea", { id: id("message"), rows: 7, "aria-label": tr("Message au client"), onchange: (e) => saisies.set(c.id, { ...(saisies.get(c.id) || { decoches: new Set() }), message: e.target.value }) }, texte),
-      h("p", { class: "aide" }, tr("Il s'ouvre après la validation : rien n'est envoyé au client ni au prestataire par cette carte."))
+      h("p", { class: "aide" }, tr("Il se prépare après la validation : rien n'est envoyé au client ni au prestataire par cette carte."))
     )
   );
   const n = plan.services.length;
@@ -179,26 +180,27 @@ export async function ecrireAnnulation(c) {
   if (!plan || plan.erreur) return perimee(c);
   // Les fiches relues disent-elles encore ce que la carte montrait ? Sinon rien n'est écrit : la carte se redessine avec ce qu'elles disent maintenant.
   if (montre.has(c.id) && montre.get(c.id) !== signature(plan)) return { ok: false, redessiner: true, motif: tr("Le dossier a changé depuis l'affichage de cette carte : vérifiez ce qu'elle montre maintenant, puis validez de nouveau. Rien n'a été enregistré.") };
-  // Les fiches ont-elles bougé depuis ce que la carte a montré ? Elles sont comparées à la dernière lecture de l'affichage.
   const r = await appeler(() => etat.store.agentAnnulation(c.id, plan.geste));
-  if (r.ok) {
-    saisies.delete(c.id);
-    await rafraichir(c, r);
-  }
+  // Le brouillon du message au client reste : il s'ouvre après la validation, avec les services réellement annulés.
+  if (r.ok) await rafraichir(c, r);
   return r.perime ? perimee(c) : r;
 }
 const perimee = (c) => (perimees.add(c.id), { ok: false, motif: CHANGE() });
 
-async function appeler(envoi) {
-  try {
-    const r = await envoi();
-    return r && r.ok ? r : { ok: false, raison: r && r.raison, refus: r || { raison: "introuvable" } };
-  } catch (err) {
-    const m = err.message || String(err);
-    if (/annulation_change/.test(m)) return { ok: false, perime: true, motif: CHANGE() };
-    if (/Droit « ([\w.]+) » manquant/.test(m)) return { ok: false, motif: tr("Votre rôle ne permet pas cette annulation : rien n'a été enregistré.") };
-    if (/Failed to fetch|NetworkError|fetch failed|timeout/i.test(m)) return { ok: false, perdue: true, motif: tr("La connexion a coupé : c'est peut-être enregistré. Touchez de nouveau le bouton quand le réseau revient, rien ne sera annulé deux fois.") };
-    return { ok: false, motif: tr("Rien n'a été enregistré : {raison}", { raison: m }) };
+// `defaire` : les refus ne sont pas ceux de l'écriture. Une interruption entre deux transactions (« deadlock detected ») se rejoue une fois : la base n'a rien écrit.
+async function appeler(envoi, { defaire = false } = {}) {
+  for (let essai = 0; ; essai++) {
+    try {
+      const r = await envoi();
+      return r && r.ok ? r : { ok: false, raison: r && r.raison, refus: r || { raison: "introuvable" } };
+    } catch (err) {
+      const m = err.message || String(err);
+      if (essai < 1 && /deadlock|40P01/i.test(m)) continue;
+      if (/annulation_change/.test(m)) return { ok: false, perime: !defaire, motif: defaire ? tr("La fiche a été retouchée depuis : l'annulation se corrige depuis le dossier.") : CHANGE() };
+      if (/Droit « ([\w.]+) » manquant/.test(m)) return { ok: false, motif: tr("Votre rôle ne permet pas cette annulation : rien n'a été enregistré.") };
+      if (/Failed to fetch|NetworkError|fetch failed|timeout/i.test(m)) return { ok: false, perdue: true, motif: tr("La connexion a coupé : c'est peut-être enregistré. Touchez de nouveau le bouton quand le réseau revient, rien ne sera annulé deux fois.") };
+      return { ok: false, motif: tr("Rien n'a été enregistré : {raison}", { raison: m }) };
+    }
   }
 }
 // L'écran suit la base : les services tels que la base les rend (statut et version), puis le dossier, ses documents et son résumé relus.
@@ -215,50 +217,86 @@ export const peutDefaire = (c, maintenant = Date.now()) => {
 };
 export async function defaireAnnulation(c) {
   if (!(await confirmer(tr("Annuler cette annulation ? Les services, la facture et le dossier redeviennent comme avant."), tr("Défaire l'annulation"), true, tr("Garder")))) return null;
-  const r = await appeler(() => etat.store.agentAnnulation(c.id));
+  const r = await appeler(() => etat.store.agentAnnulation(c.id), { defaire: true });
   if (r.ok) await rafraichir(c, r);
   return r;
 }
+const MOTIFS_DEFAIRE = () => ({
+  message: tr("Le message au client est déjà ouvert : l'annulation se corrige depuis le dossier."),
+  delai: tr("Plus d'une heure s'est écoulée : l'annulation se corrige depuis le dossier."),
+  paiement: tr("Un paiement a été noté depuis : l'annulation se corrige depuis le dossier."),
+  ecran: tr("Pour revenir en arrière, passez par le dossier."),
+});
 export async function defaireCarte(c, { enValidation, finir }) {
   if (enValidation.has(c.id)) return;
   enValidation.add(c.id);
   let r = null;
   try {
     r = await defaireAnnulation(c);
-    if (r) {
-      const motifs = { message: tr("Le message au client est déjà ouvert : l'annulation se corrige depuis le dossier."), delai: tr("Plus d'une heure s'est écoulée : l'annulation se corrige depuis le dossier."), ecran: tr("Pour revenir en arrière, passez par le dossier.") };
-      toast(r.ok ? tr("Annulation défaite.") : r.motif || motifs[r.raison] || tr("Rien n'a été défait."), !r.ok);
-    }
+    if (r) toast(r.ok ? tr("Annulation défaite.") : r.motif || MOTIFS_DEFAIRE()[r.raison] || tr("Rien n'a été défait."), !r.ok);
   } finally {
     enValidation.delete(c.id);
-    finir({ ...c, resultat: r && r.ok ? r.resultat : c.resultat });
+    finir({ ...c, resultat: r && (r.ok || r.resultat) ? r.resultat : c.resultat });
   }
 }
 
 // ---- Après -------------------------------------------------------------------------------------------------------------------------------
-// Sous une carte validée : le message au client, Annuler (dans l'heure), le dossier ; « Défaite » une fois remise.
+// Sous une carte validée : « Préparer le message au client » (qui verrouille le défaire AVANT que le message puisse partir), puis le message, ses deux boutons ;
+// Annuler (dans l'heure, tant que le message n'est pas préparé) ; « Défaite » une fois remise.
 export function suiteAnnulation(c, { defaire, redessiner }) {
-  // Le message est ouvert : la base le note, l'annulation ne se défait plus d'un clic.
-  const ouvrirMessage = () => etat.store.agentAnnulationMessage(c.id).then((r) => r && r.ok && r.resultat && redessiner(Object.assign(c, { resultat: r.resultat }))).catch((err) => console.error("agent : message ouvert", err));
   const r = c.resultat;
   const lien = h("a", { href: `#/dossier/${c.donnees.dossier_id}${c.donnees.entite_id && c.donnees.entite_id !== etat.entiteId ? `?entite=${c.donnees.entite_id}` : ""}` }, tr("Ouvrir le dossier {ref}", { ref: c.donnees.dossier_ref || "" }));
   if (!r) return h("div", { class: "agent-suite" }, h("p", { class: "agent-suite-liens" }, lien));
   if (r.defait_le) return h("div", { class: "agent-suite" }, h("p", { class: "argent-defait" }, tr("Annulation défaite le {date} : le dossier est revenu comme avant.", { date: formatDate(String(r.defait_le).slice(0, 10)) })), h("p", { class: "agent-suite-liens" }, lien));
   const l = lire(c);
+  // Le message dit les services réellement annulés (la personne a pu en décocher), pas tous ceux que la carte proposait.
+  const annules = Array.isArray(r.services) ? r.services : ((r.defaire || {}).reservations || []).map((x) => x.id);
+  const services = (annules.length ? annules : c.donnees.reservation_ids).map((id) => l.reservations.find((x) => x.id === id)).filter(Boolean);
   const tel = ((client(c, l) || {}).telephone) || "";
-  const numero = tel ? chiffres(tel) : "";
-  const plan = { services: c.donnees.services };
   const brouillon = (saisies.get(c.id) || {}).message;
-  const texte = () => (brouillon !== undefined ? brouillon : messagePropose(c, l, plan));
-  const ouvert = !!r.message_ouvert_le;
+  const texteParDefaut = () => (brouillon !== undefined ? brouillon : messagePropose(c, l, { services }));
+  if (!r.message_ouvert_le) {
+    const marquer = async (e) => {
+      const bouton = e.currentTarget;
+      bouton.disabled = true;
+      try {
+        const x = await etat.store.agentAnnulationMessage(c.id);
+        if (x && x.ok && x.resultat) redessiner(Object.assign(c, { resultat: x.resultat }));
+        else toast(tr("Le message n'a pas pu être préparé : réessayez, rien n'est parti."), true);
+      } catch (err) {
+        console.error("agent : message", err);
+        toast(tr("Le message n'a pas pu être préparé : réessayez, rien n'est parti."), true);
+      } finally {
+        if (bouton.isConnected) bouton.disabled = false;
+      }
+    };
+    return h(
+      "div",
+      { class: "actions gauche agent-suite" },
+      h("button", { class: "principal", type: "button", onclick: marquer }, icone("whatsapp", 18), tr("Préparer le message au client")),
+      peutDefaire(c) ? h("button", { class: "secondaire", type: "button", onclick: (e) => defaire(e.currentTarget) }, tr("Annuler l'annulation")) : null,
+      peutDefaire(c) ? h("p", { class: "aide pleine-largeur" }, tr("Une fois le message préparé, l'annulation ne se défait plus d'ici : le client peut le recevoir.")) : null,
+      h("p", { class: "agent-suite-liens" }, lien)
+    );
+  }
+  // Le message est préparé : la base l'a noté AVANT de montrer le texte et les boutons.
+  const zone = h("textarea", { id: `annulation-envoi-${c.id}`, rows: 7, "aria-label": tr("Message au client"), onchange: (e) => saisies.set(c.id, { ...(saisies.get(c.id) || { decoches: new Set() }), message: e.target.value }) }, texteParDefaut());
+  const ouvrir = (e) => {
+    e.preventDefault();
+    const lienWa = lienMessage(tel, zone.value);
+    if (lienWa) window.open(lienWa, "_blank", "noopener");
+  };
   return h(
     "div",
-    { class: "actions gauche agent-suite" },
-    numero
-      ? h("a", { class: "bouton principal", href: lienWhatsApp(tel, texte()), target: "_blank", rel: "noopener", onclick: () => ouvrirMessage() }, icone("whatsapp", 18), tr("Écrire au client"))
-      : h("button", { class: "principal", type: "button", onclick: async (e) => { try { await navigator.clipboard.writeText(texte()); toast(tr("Message copié.")); ouvrirMessage(); } catch { toast(tr("Copie impossible dans ce navigateur : sélectionnez le texte à la main."), true); } } }, icone("copier", 18), tr("Copier le message")),
-    peutDefaire(c) ? h("button", { class: "secondaire", type: "button", onclick: (e) => defaire(e.currentTarget) }, tr("Annuler l'annulation")) : null,
-    ouvert ? h("p", { class: "aide" }, tr("Message ouvert : l'annulation ne se défait plus d'ici, le client a pu le recevoir.")) : null,
+    { class: "agent-suite" },
+    h("p", { class: "aide" }, tr("Message préparé : l'annulation ne se défait plus d'ici, le client peut le recevoir.")),
+    zone,
+    h(
+      "div",
+      { class: "actions gauche" },
+      numeroWhatsApp(tel) ? h("button", { class: "principal", type: "button", onclick: ouvrir }, icone("whatsapp", 18), tr("Ouvrir dans WhatsApp")) : h("p", { class: "aide" }, tr("Sans numéro avec indicatif : copiez le message.")),
+      h("button", { class: numeroWhatsApp(tel) ? "secondaire" : "principal", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(zone.value); toast(tr("Message copié.")); } catch { toast(tr("Copie impossible dans ce navigateur : sélectionnez le texte à la main."), true); } } }, icone("copier", 18), tr("Copier"))
+    ),
     h("p", { class: "agent-suite-liens" }, lien)
   );
 }

@@ -87,7 +87,6 @@ test("annulation : facture déjà envoyée, la carte le dit", () => {
 test("annulation : Taxi, la course sort du prix interne sans question ; sans facture, rien à retirer", () => {
   const p = planAnnulation({ ids: ["r1"], retirer: true }, lu({ modeTaxi: true, modeExcursions: false }));
   assert.equal(p.geste.documents.length, 1);
-  assert.equal(p.geste.dates, undefined, "Taxi : pas de dates de dossier à suivre");
   const sans = planAnnulation({ ids: ["r1"], retirer: true }, lu({ reservations: RES.map((r) => ({ ...r, ligne_id: "" })), documents: [] }));
   assert.equal(sans.geste.documents, undefined);
   assert.equal(sans.facture, null);
@@ -103,6 +102,53 @@ test("annulation : un devis seul n'est jamais touché, la facture locale part av
   assert.deepEqual(t.geste.documents.map((x) => x.id), ["f1"]);
 });
 
+test("annulation : les nets ne sont jamais écrits dans le contenu d'un document (ils vivent dans documents_nets)", () => {
+  const avecNets = doc({ contenu: { devise: "THB", lignes: [{ ...ligne("l1", "Koh Rok", 2500), net: 2000 }, { ...ligne("l2", "Transfer", 800), net: 600 }, { ...ligne("l3", "Sunset", 1200), net: 900 }] } });
+  const p = planAnnulation({ ids: ["r1"], retirer: true }, lu({ documents: [avecNets] }));
+  assert.deepEqual(p.geste.documents[0].contenu.lignes.map((l) => l.id), ["l2", "l3"]);
+  assert.ok(p.geste.documents[0].contenu.lignes.every((l) => !("net" in l)), "aucun net dans ce qui est envoyé à la base");
+  assert.equal(p.facture.apres, 2000);
+});
+
+test("annulation : le remboursement suit dossiers_resume : le reçu passe d'abord aux services sur place encore actifs", () => {
+  const reservations = [res("r1", "Service 1", "2026-12-10", "l1", { montant_vente: 1000 }), res("r2", "Service 2", "2026-12-11", "l2", { montant_vente: 1500, paye_sur_place: true }), res("r3", "Service 3", "2026-12-12", "l3", { montant_vente: 1200 })];
+  const d = doc({ contenu: { devise: "THB", lignes: [ligne("l1", "Service 1", 1000), ligne("l3", "Service 3", 1200)] } });
+  // Reçu 1 800 ; on annule le service 1 : le total tombe à 1 200 ; 600 de trop, dont 1 500 de « sur place » restent à imputer au service 2 : tout y passe.
+  const p = planAnnulation({ ids: ["r1"], retirer: true }, lu({ reservations, documents: [d], recu: 1800 }));
+  assert.equal(p.facture.apres, 1200);
+  assert.equal(p.aRembourser, 0, "les 600 de trop vont au service sur place encore actif");
+  // Reçu 3 000 : 1 800 de trop, 1 500 imputés au service sur place, 300 à rendre.
+  assert.equal(planAnnulation({ ids: ["r1"], retirer: true }, lu({ reservations, documents: [d], recu: 3000 })).aRembourser, 300);
+  // Le dossier se ferme (tous les services visés) : plus rien n'est imputé, tout le trop-perçu est à rendre.
+  const tout = planAnnulation({ ids: ["r1", "r2", "r3"], retirer: true }, lu({ reservations, documents: [d], recu: 3000 }));
+  assert.equal(tout.finDossier, true);
+  assert.equal(tout.aRembourser, 3000 - tout.facture.apres);
+});
+
+test("annulation : le total suivi est celui de la dernière facture, sinon du dernier devis (la facture locale n'y compte pas)", () => {
+  const ancienne = doc({ id: "f0", date_emission: "2026-11-01", created_at: "2026-11-01T10:00:00Z", contenu: { devise: "THB", lignes: [ligne("l1", "Koh Rok", 100)] } });
+  const recente = doc({ id: "f2", date_emission: "2026-12-01", created_at: "2026-12-01T10:00:00Z" });
+  const locale = doc({ id: "fl", type: "facture_locale", date_emission: "2026-12-05", created_at: "2026-12-05T10:00:00Z", contenu: { devise: "THB", lignes: [ligne("l1", "Koh Rok", 999)] } });
+  const p = planAnnulation({ ids: ["r1"], retirer: true }, lu({ documents: [ancienne, recente, locale] }));
+  assert.equal(p.facture.avant, 4500);
+  assert.equal(p.facture.type, "facture");
+  const devis = planAnnulation({ ids: ["r1"], retirer: false }, lu({ documents: [doc({ id: "q", type: "devis" }), locale] }));
+  assert.equal(devis.facture.type, "devis");
+});
+
+test("annulation : Taxi suit aussi les dates du dossier, et une ligne que garde un autre service actif est signalée", () => {
+  const p = planAnnulation({ ids: ["r1"], retirer: true }, lu({ modeTaxi: true, modeExcursions: true }));
+  assert.ok(p.geste.dates, "comme synchroniserDatesDossier, qui suit toute entreprise en mode excursions, Taxi compris");
+  const partagee = RES.map((r) => (r.id === "r2" ? { ...r, ligne_id: "l1" } : r));
+  const q = planAnnulation({ ids: ["r1"], retirer: true }, lu({ reservations: partagee }));
+  assert.equal(q.partagees, 1);
+  assert.equal(planAnnulation({ ids: ["r1"], retirer: true }, lu()).partagees, 0);
+  // Les lignes comptées une seule fois, même retirées de la facture et de la facture locale.
+  const deux = planAnnulation({ ids: ["r1"], retirer: true }, lu({ documents: [doc(), doc({ id: "fl", type: "facture_locale" })] }));
+  assert.equal(deux.lignes, 1);
+  assert.equal(deux.geste.documents.length, 2);
+});
+
 test("message au client : anglais sans signature chez Secret et Taxi, français signé à l'agence, aucun montant", () => {
   const services = [{ libelle: "Koh Rok", date_service: "2026-12-10" }, { libelle: "Sunset", date_service: "2026-12-12" }];
   const client = { prenom: "Zoé", nom: "Exemple" };
@@ -115,6 +161,8 @@ test("message au client : anglais sans signature chez Secret et Taxi, français 
   assert.match(fr, /^Bonjour Zoé,/);
   assert.match(fr, /Agence Essai$/);
   assert.match(fr, /les services suivants/);
+  const desordre = messageAnnulation({ services: [services[1], services[0]], client, dossier: D, entreprise: {}, langue: "en" });
+  assert.ok(desordre.indexOf("Koh Rok") < desordre.indexOf("Sunset"), "les services dans l'ordre de leurs dates");
   const un = messageAnnulation({ services: [services[0]], client, dossier: D, entreprise: {}, langue: "fr" });
   assert.match(un, /le service suivant/);
   const sansNom = messageAnnulation({ services, client: {}, dossier: D, entreprise: {}, langue: "en" });

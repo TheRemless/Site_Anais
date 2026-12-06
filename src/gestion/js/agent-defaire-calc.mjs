@@ -2,8 +2,9 @@
 // Ce qui permet de revenir en arrière est gardé sur la carte au moment de la validation (agent_noter_defaire, migration 271) ; le retour en arrière lui-même
 // passe par les écrans habituels (la fiche du service, la corbeille des dossiers). Calcul pur : ni écran, ni requête, ni traduction.
 export const FENETRE_DEFAIRE_MIN = 60;
-// Les champs dont le retour n'est pas un simple « remettre l'ancienne valeur » : une option ajoutée touche la facture, une annulation retire ses lignes (autre carte).
-const SANS_RETOUR = new Set(["annulation", "option"]);
+// Les champs dont le retour n'est pas un simple « remettre l'ancienne valeur » : une option ajoutée touche la facture, une annulation retire ses lignes (autre carte), une note
+// ou une remarque s'AJOUTE au texte déjà là (remettre l'ancienne valeur la laisserait ou la doublerait), les sièges et « aucun siège » se commandent entre eux.
+const SANS_RETOUR = new Set(["annulation", "option", "note_interne", "remarque", "remarque_voucher", "sieges", "sieges_bebe", "sans_siege"]);
 
 // Ce qui part chez le client : un voucher ou une confirmation envoyés, un rappel de la veille, un résultat d'envoi incertain (Point du soir, voucher).
 export function partiAuClient(reservation) {
@@ -35,6 +36,9 @@ export function peutDefaire(c, lu, maintenant = Date.now()) {
     const x = (lu.reservations || []).find((y) => y.id === d.reservation_id);
     if (!x) return { ok: false, raison: "absent" };
     if (partiAuClient(x)) return { ok: false, raison: "envoye" };
+    // Une facture envoyée depuis (la date change, les personnes changent : la facture a suivi) : le client l'a reçue telle qu'elle était.
+    const jour = String(r.fait_le || "").slice(0, 10);
+    if ((lu.documents || []).some((y) => y.dossier_id === x.dossier_id && y.envoye_le && String(y.envoye_le).slice(0, 10) >= jour)) return { ok: false, raison: "envoye" };
     if (d.version && String(x.updated_at || "") !== d.version) return { ok: false, raison: "change" };
     return { ok: true };
   }

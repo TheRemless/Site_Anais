@@ -104,7 +104,9 @@ async function geste(m, { retirer = true, annulerDossier = true, quels = [0, 1, 
   if (retirer) g.documents = [{ id: m.doc, vu: { updated_at: await version("documents", m.doc) }, contenu: { ...m.contenu, lignes: LIGNES(m.lignes).filter((_, i) => !quels.includes(i)) } }];
   const d = await un("select date_depart::text dd, date_retour::text dr from dossiers where id = $1", [m.dossier]);
   if (annulerDossier && reste.length === 0) g.dossier = { annuler: true, vu: { annule: false } };
-  g.dates = { vu: { date_depart: d.dd, date_retour: d.dr }, date_depart: d.dd, date_retour: d.dr };
+  // Les dates d'après, comme datesDepuisReservations les calcule : la première date des services restants, la dernière si elle diffère.
+  const dates = (await tous("select date_service::text d from reservations where dossier_id = $1 and id <> all($2) and statut <> 'annule' and date_service is not null order by date_service", [m.dossier, ids])).map((x) => x.d);
+  g.dates = { vu: { date_depart: d.dd, date_retour: d.dr }, date_depart: dates[0] || null, date_retour: dates.length > 1 && dates[dates.length - 1] !== dates[0] ? dates[dates.length - 1] : null };
   return g;
 }
 async function carte(m, { pris = true, quels = [0, 1, 2] } = {}) {
@@ -252,12 +254,13 @@ const intact = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   ok(!r2.ok || r2.rows[0].r.ok === false, "une autre organisation ne passe pas");
   ok((await lireMonde(m)).services.every((s) => s.statut === "confirme"), "rien n'a été écrit par ces refus");
   const m2 = await monde();
-  const id2 = await carte(m2);
+  const id2 = await carte(m2, { pris: false });
   await essaie(sansDocument, "select prendre_agent_carte_equipe($1) r", [id2]);
   const r3 = await jouer(sansDocument, id2, await geste(m2));
-  ok(!r3.ok && /documents\.ecrire|manquant/i.test(r3.err) || (r3.ok && r3.rows[0].r.ok === false), `sans « documents.ecrire », avec des lignes à retirer : refusé (${r3.err || JSON.stringify(r3.rows)})`);
+  ok(!r3.ok && /documents\.ecrire/i.test(r3.err), `sans « documents.ecrire », avec des lignes à retirer : refusé pour ce droit (${r3.err || JSON.stringify(r3.rows)})`);
+  ok((await lireMonde(m2)).services.every((x) => x.statut === "confirme"), "et rien n'est écrit, pas même les services");
   const r4 = await jouer(sansDocument, id2, await geste(m2, { retirer: false }));
-  ok((r4.ok && r4.rows[0].r.ok === false) || !r4.ok, "et la carte n'est pas validée sans prise");
+  ok(fait(r4) && (await lireMonde(m2)).services.every((x) => x.statut === "annule"), `le même rôle, sans toucher à la facture, annule les services (${r4.err || ""})`);
 }
 {
   const m = await monde();
@@ -289,6 +292,61 @@ const intact = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   await db.query("update dossiers set annule = true where id = $1", [m.dossier]);
   const id = await carte(m);
   ok(change(await jouer(lea, id, await geste(m, { annulerDossier: false }))), "dossier déjà annulé : refusé");
+}
+
+// ---- 6 bis. Les dates du dossier sont celles des services restants, vérifiées par la base --------------------------------------------------------------
+{
+  const m = await monde();
+  const id = await carte(m, { quels: [0] });
+  const g = await geste(m, { retirer: false, annulerDossier: false, quels: [0] });
+  // L'écran croyait les dates du dossier celles des services restants ; une collègue a déplacé un service depuis : la base le voit et refuse.
+  await db.query("update reservations set date_service = current_date + 20 where id = $1", [m.services[2]]);
+  const r = await jouer(lea, id, g);
+  ok(change(r) && (await lireMonde(m)).services[0].statut === "confirme", "des dates calculées sur des services qui ont bougé : refusé, rien n'est écrit");
+  const m2 = await monde();
+  const id2 = await carte(m2, { quels: [0] });
+  const g2 = await geste(m2, { retirer: false, annulerDossier: false, quels: [0] });
+  const r2 = await jouer(lea, id2, g2);
+  ok(fait(r2), "des dates justes : écrites");
+}
+
+// ---- 6 ter. Défaire : un paiement noté depuis, l'ordre des écritures (nets prévus), le contenu gardé ------------------------------------------------------
+{
+  const m = await monde();
+  const id = await carte(m, { quels: [0, 1], });
+  await jouer(lea, id, await geste(m, { quels: [0, 1], annulerDossier: false }));
+  await db.query("insert into paiements (entite_id, dossier_id, date, montant, type, moyen) values ($1, $2, current_date, -500, 'remboursement', 'virement')", [SECRET, m.dossier]);
+  const x = await jouer(lea, id, null);
+  ok(refus(x, "paiement") && (await lireMonde(m)).services[0].statut === "annule", "un remboursement noté depuis : défaire refuse et ne touche à rien");
+  const deja = await jouer(rose, id, await geste(m, { quels: [0, 1], annulerDossier: false }));
+  ok(deja.ok && deja.rows[0].r.deja === true && Array.isArray(deja.rows[0].r.reservations) && deja.rows[0].r.reservations.length === 2, "une carte déjà validée rend aussi les services, pour l'écran qui l'apprend en retard");
+}
+{
+  // Le net prévu d'un service revient avec lui : la facture est remise avant les services (migration 32 : le net se recalcule d'après la facture).
+  const m = await monde();
+  await db.query("insert into reglages (entite_id, valeur) values ($1, '{\"fonctionnement\":\"excursions\"}') on conflict (entite_id) do update set valeur = reglages.valeur || excluded.valeur", [SECRET]);
+  const nets = {};
+  nets[m.lignes[0]] = 700;
+  await db.query("insert into documents_nets (document_id, entite_id, nets) values ($1, $2, $3)", [m.doc, SECRET, JSON.stringify(nets)]);
+  await db.query("select calculer_nets_reservation($1)", [m.services[0]]);
+  const avant = (await un("select net_prevu from reservations_nets where reservation_id = $1", [m.services[0]]));
+  const id = await carte(m, { quels: [0] });
+  await jouer(lea, id, await geste(m, { quels: [0], annulerDossier: false }));
+  const x = await jouer(lea, id, null);
+  const apres = (await un("select net_prevu from reservations_nets where reservation_id = $1", [m.services[0]]));
+  ok(!!avant && Number(avant.net_prevu) === 700, `le net prévu du service existe avant (${JSON.stringify(avant)})`);
+  ok(fait(x) && !!apres && Number(apres.net_prevu) === 700, `le net prévu du service revient avec lui (${JSON.stringify(avant)} puis ${JSON.stringify(apres)})`);
+}
+{
+  const m = await monde();
+  const id = await carte(m);
+  await jouer(lea, id, await geste(m));
+  await db.exec("select set_config('gestion.agent_annulation', '1', false)");
+  await db.query("update agent_cartes set resultat = jsonb_set(resultat, '{fait_le}', to_jsonb(now() - interval '61 minutes')) where id = $1", [id]);
+  await db.exec("select set_config('gestion.agent_annulation', '', false)");
+  const x = await jouer(lea, id, null);
+  const garde = (await un("select resultat ? 'defaire' d from agent_cartes where id = $1", [id])).d;
+  ok(refus(x, "delai") && garde === false, "après une heure, le contenu de la facture gardé pour défaire est effacé de la carte");
 }
 
 // ---- 7. Effacer une personne : la ligne entière part -----------------------------------------------------------------------------------------------

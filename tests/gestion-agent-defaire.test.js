@@ -23,6 +23,19 @@ test("défaire : ce que l'écran garde pour une modification, et ce qu'il ne gar
   assert.equal(defairePourDossier([1, 2, 3, 4, 5].map((i) => ({ id: `d${i}` }))), null);
 });
 
+test("défaire : un champ qui s'ajoute ou se commande ne se défait pas d'un clic ; une facture envoyée depuis bloque", () => {
+  for (const champ of ["note_interne", "remarque", "remarque_voucher", "sieges", "sieges_bebe", "sans_siege", "option", "annulation"]) {
+    assert.equal(defairePourModification({ champ, avant: "", valeur: "x" }, { id: RES, updated_at: "v2" }), null, champ);
+  }
+  for (const champ of ["date", "heure_pickup", "lieu_pickup", "adultes", "enfants", "vol", "drop_off", "bagages"]) {
+    assert.ok(defairePourModification({ champ, avant: "a", valeur: "b" }, { id: RES, updated_at: "v2" }), champ);
+  }
+  const envoyee = lu({ documents: [{ dossier_id: DOS, type: "facture", envoye_le: new Date().toISOString().slice(0, 10) }], reservations: [{ id: RES, dossier_id: DOS, updated_at: "v2", details: {} }] });
+  assert.equal(peutDefaire(modif(), envoyee).raison, "envoye", "la facture est partie depuis la modification");
+  const ancienne = lu({ documents: [{ dossier_id: DOS, type: "facture", envoye_le: "2020-01-01" }], reservations: [{ id: RES, dossier_id: DOS, updated_at: "v2", details: {} }] });
+  assert.equal(peutDefaire(modif(), ancienne).ok, true, "une facture envoyée bien avant ne retient pas");
+});
+
 test("défaire : une modification se défait tant que la ligne est celle que la carte a écrite et que rien n'est parti", () => {
   assert.deepEqual(peutDefaire(modif(), lu()), { ok: true });
   assert.equal(peutDefaire(modif(), lu({ reservations: [{ id: RES, updated_at: "v3", details: {} }] })).raison, "change", "retouchée depuis");

@@ -75,6 +75,8 @@ declare
   v_apres_res jsonb := '[]'::jsonb;
   v_apres_docs jsonb := '[]'::jsonb;
   v_ver timestamptz;
+  v_dep date;
+  v_ret date;
   v_change constant text := 'annulation_change';
 begin
   if jsonb_typeof(p_geste) is distinct from 'object' or p_geste = '{}'::jsonb or octet_length(p_geste::text) > 400000 then raise exception 'Réponse invalide' using errcode = '22023'; end if;
@@ -121,8 +123,12 @@ begin
   if p_geste ? 'dates' then
     x := p_geste -> 'dates';
     if d.date_depart is distinct from nullif(x -> 'vu' ->> 'date_depart', '')::date or d.date_retour is distinct from nullif(x -> 'vu' ->> 'date_retour', '')::date then raise exception '%', v_change using errcode = 'P0001'; end if;
+    -- Les dates que l'écran a calculées doivent être celles que les services restants donnent maintenant (première date, dernière date si elle diffère) : un service
+    -- déplacé par une collègue depuis l'affichage ferait écrire des dates fausses.
+    select min(date_service), case when count(distinct date_service) > 1 then max(date_service) end into v_dep, v_ret from reservations where dossier_id = d.id and statut <> 'annule' and date_service is not null;
+    if v_dep is distinct from nullif(x ->> 'date_depart', '')::date or v_ret is distinct from nullif(x ->> 'date_retour', '')::date then raise exception '%', v_change using errcode = 'P0001'; end if;
     v_dos := v_dos || jsonb_build_object('date_depart', d.date_depart, 'date_retour', d.date_retour);
-    update dossiers set date_depart = nullif(x ->> 'date_depart', '')::date, date_retour = nullif(x ->> 'date_retour', '')::date where id = d.id;
+    update dossiers set date_depart = v_dep, date_retour = v_ret where id = d.id;
   end if;
   if coalesce((p_geste -> 'dossier' ->> 'annuler')::boolean, false) then
     if coalesce((p_geste -> 'dossier' -> 'vu' ->> 'annule')::boolean, true) is distinct from false then raise exception '%', v_change using errcode = 'P0001'; end if;
@@ -162,29 +168,35 @@ begin
   -- Le dossier n'a pas changé depuis l'annulation (sa version vaut celle que la base a rendue ; un recalcul du résumé ne la change pas).
   if d.updated_at is distinct from (p_apres ->> 'dossier_updated_at')::timestamptz then raise exception '%', v_change using errcode = 'P0001'; end if;
 
+  -- 1. Tout est verrouillé et comparé avant la moindre écriture : un service ou un document retouché depuis ne laisse rien à moitié défait.
   for x in select y from jsonb_array_elements(coalesce(p_defaire -> 'reservations', '[]'::jsonb)) y order by y ->> 'id' loop
     select * into r from reservations where id = (x ->> 'id')::uuid and dossier_id = d.id for update;
     select y into a from jsonb_array_elements(coalesce(p_apres -> 'reservations', '[]'::jsonb)) y where y ->> 'id' = x ->> 'id';
-    if not found or r.statut <> 'annule' or r.updated_at is distinct from (a ->> 'updated_at')::timestamptz then raise exception '%', v_change using errcode = 'P0001'; end if;
-    update reservations set statut = x ->> 'statut' where id = r.id;
+    if not found or r.id is null or r.statut <> 'annule' or r.updated_at is distinct from (a ->> 'updated_at')::timestamptz then raise exception '%', v_change using errcode = 'P0001'; end if;
   end loop;
-
   for x in select y from jsonb_array_elements(coalesce(p_defaire -> 'documents', '[]'::jsonb)) y order by y ->> 'id' loop
     select * into doc from documents where id = (x ->> 'id')::uuid and dossier_id = d.id for update;
     select y into a from jsonb_array_elements(coalesce(p_apres -> 'documents', '[]'::jsonb)) y where y ->> 'id' = x ->> 'id';
-    if not found then raise exception '%', v_change using errcode = 'P0001'; end if;
+    if not found or doc.id is null then raise exception '%', v_change using errcode = 'P0001'; end if;
     if not coalesce(a_permission(doc.entite_id, 'documents.ecrire'), false) then raise exception 'Droit « documents.ecrire » manquant' using errcode = '42501'; end if;
     -- Une facture envoyée ou corrigée depuis ne revient pas en arrière sous les pieds de la personne.
     if doc.updated_at is distinct from (a ->> 'updated_at')::timestamptz then raise exception '%', v_change using errcode = 'P0001'; end if;
-    update documents set contenu = x -> 'contenu' where id = doc.id;
   end loop;
 
+  -- 2. Puis les écritures, dans l'ordre inverse de l'annulation : la facture d'abord (les nets prévus d'un service se recalculent d'après elle quand il redevient actif),
+  -- le dossier, les services en dernier.
+  for x in select y from jsonb_array_elements(coalesce(p_defaire -> 'documents', '[]'::jsonb)) y order by y ->> 'id' loop
+    update documents set contenu = x -> 'contenu' where id = (x ->> 'id')::uuid;
+  end loop;
   if p_defaire -> 'dossier' ? 'date_depart' then
     update dossiers set date_depart = nullif(p_defaire -> 'dossier' ->> 'date_depart', '')::date, date_retour = nullif(p_defaire -> 'dossier' ->> 'date_retour', '')::date where id = d.id;
   end if;
   if p_defaire -> 'dossier' ? 'annule' then
     update dossiers set annule = coalesce((p_defaire -> 'dossier' ->> 'annule')::boolean, false) where id = d.id;
   end if;
+  for x in select y from jsonb_array_elements(coalesce(p_defaire -> 'reservations', '[]'::jsonb)) y order by y ->> 'id' loop
+    update reservations set statut = x ->> 'statut' where id = (x ->> 'id')::uuid;
+  end loop;
   return jsonb_build_object('ok', true, 'dossier_id', d.id);
 end
 $$;
@@ -218,17 +230,25 @@ begin
   if not found then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
   if p_geste is null then
     if c.statut <> 'validee' or c.resultat is null then return jsonb_build_object('ok', false, 'raison', 'decidee', 'statut', c.statut, 'par', c.decide_par); end if;
-    if c.resultat ? 'defait_le' then return jsonb_build_object('ok', true, 'deja', true, 'defait', true, 'resultat', c.resultat); end if;
+    if c.resultat ? 'defait_le' then return jsonb_build_object('ok', true, 'deja', true, 'defait', true, 'resultat', c.resultat, 'reservations', agent_annulation_lignes(c.id)); end if;
     if jsonb_typeof(c.resultat -> 'defaire') is distinct from 'object' then return jsonb_build_object('ok', false, 'raison', 'ecran'); end if;
     if c.resultat ? 'message_ouvert_le' then return jsonb_build_object('ok', false, 'raison', 'message', 'resultat', c.resultat); end if;
-    if (c.resultat ->> 'fait_le')::timestamptz < now() - v_delai then return jsonb_build_object('ok', false, 'raison', 'delai', 'resultat', c.resultat); end if;
+    if (c.resultat ->> 'fait_le')::timestamptz < now() - v_delai then
+      -- Plus de retour possible : le contenu de la facture gardé pour défaire (des noms de voyageurs) n'a plus de raison d'être là.
+      perform set_config('gestion.agent_annulation', '1', true);
+      update agent_cartes set resultat = resultat - 'defaire' - 'apres' where id = c.id returning resultat into v_res;
+      perform set_config('gestion.agent_annulation', '', true);
+      return jsonb_build_object('ok', false, 'raison', 'delai', 'resultat', v_res);
+    end if;
+    -- Un paiement noté depuis (le remboursement que la carte invite à noter, par exemple) : la facture pleine redonnerait un dossier faux.
+    if exists (select 1 from paiements where dossier_id = (c.resultat -> 'defaire' ->> 'dossier_id')::uuid and created_at > (c.resultat ->> 'fait_le')::timestamptz) then return jsonb_build_object('ok', false, 'raison', 'paiement', 'resultat', c.resultat); end if;
     perform annuler_services_defaire(c.resultat -> 'defaire', c.resultat -> 'apres');
     perform set_config('gestion.agent_annulation', '1', true);
     update agent_cartes set resultat = resultat || jsonb_build_object('defait_le', now(), 'defait_par', auth.uid()) where id = c.id returning resultat into v_res;
     perform set_config('gestion.agent_annulation', '', true);
     return jsonb_build_object('ok', true, 'defait', true, 'resultat', v_res, 'reservations', agent_annulation_lignes(c.id));
   end if;
-  if c.statut = 'validee' and c.resultat is not null then return jsonb_build_object('ok', true, 'deja', true, 'resultat', c.resultat); end if;
+  if c.statut = 'validee' and c.resultat is not null then return jsonb_build_object('ok', true, 'deja', true, 'resultat', c.resultat, 'reservations', agent_annulation_lignes(c.id)); end if;
   if c.statut <> 'proposee' then return jsonb_build_object('ok', false, 'raison', 'decidee', 'statut', c.statut, 'par', c.decide_par); end if;
   if c.prise_le is null or c.prise_par is distinct from auth.uid() then
     return jsonb_build_object('ok', false, 'raison', case when c.prise_le is null then 'libre' else 'reprise' end, 'par', c.prise_par);
@@ -242,7 +262,7 @@ begin
   v_res := annuler_services((c.donnees ->> 'dossier_id')::uuid, p_geste);
   perform set_config('gestion.agent_annulation', '1', true);
   update agent_cartes set statut = 'validee',
-    resultat = jsonb_build_object('fait_le', now(), 'fait_par', auth.uid(), 'defaire', case when octet_length((v_res -> 'defaire')::text) <= 300000 then v_res -> 'defaire' else null end, 'apres', v_res -> 'apres')
+    resultat = jsonb_build_object('fait_le', now(), 'fait_par', auth.uid(), 'services', (select coalesce(jsonb_agg(y ->> 'id'), '[]'::jsonb) from jsonb_array_elements(v_res -> 'defaire' -> 'reservations') y), 'defaire', case when octet_length((v_res -> 'defaire')::text) <= 300000 then v_res -> 'defaire' else null end, 'apres', v_res -> 'apres')
    where id = c.id returning resultat into v_res;
   perform set_config('gestion.agent_annulation', '', true);
   return jsonb_build_object('ok', true, 'resultat', v_res, 'reservations', agent_annulation_lignes(c.id));

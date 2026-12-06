@@ -1,6 +1,6 @@
 // Défaire une carte de l'Assistant hors argent (migration 271) : confirmer, puis revenir en arrière par les écrans habituels (la même fiche du service, la corbeille des
 // dossiers), puis marquer la carte défaite. Chargé à la demande : seul le bouton « Annuler » de views/agent.mjs l'appelle.
-import { etat, supprimer as supprimerLigne, chargerDossier } from "../etat.mjs";
+import { etat, supprimer as supprimerLigne, chargerDossier, appliquerLignes } from "../etat.mjs";
 import { h, confirmer, toast } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { reservationModifiee } from "../agent-calc.mjs";
@@ -18,8 +18,16 @@ export function blocDefaire(c, { agir, defaireSimple }) {
 export async function defaireSimple(c, { dansEntreprise, entiteVisee, enValidation, majOccupe, toutesLesCartes, redessiner, enregistrerReservation }) {
   if (enValidation.has(c.id)) return;
   const d = c.resultat.defaire;
-  // Le dossier relu avec ses documents et ses paiements avant de décider : ce qui est parti ou noté depuis doit se voir.
-  if (c.genre === "dossier") for (const x of d.dossiers) await chargerDossier(x.id).catch(() => {});
+  // Le dossier relu avec ses documents, ses paiements et ses services avant de décider : ce qui est parti, noté ou retouché depuis doit se voir.
+  const relire = async (dossierId) => {
+    const [, lignes] = await Promise.all([chargerDossier(dossierId).catch(() => null), etat.store.reservationsDuDossier(dossierId).catch(() => null)]);
+    if (lignes) await appliquerLignes(async () => ({ lignes: { reservations: lignes } })).catch(() => {});
+  };
+  if (c.genre === "dossier") for (const x of d.dossiers) await relire(x.id);
+  else {
+    const r = (etat.brut.reservations || []).find((x) => x.id === d.reservation_id);
+    if (r) await relire(r.dossier_id);
+  }
   const p = peutDefaireCarte(c, luPourDefaire());
   if (!p.ok) return void toast(tr(MOTIFS_DEFAIRE[p.raison] || MOTIFS_DEFAIRE.inconnu), true);
   const dossiers = c.genre === "dossier" ? d.dossiers.map((x) => (etat.brut.dossiers || []).find((y) => y.id === x.id)).filter(Boolean) : [];

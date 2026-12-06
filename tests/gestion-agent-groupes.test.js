@@ -224,10 +224,10 @@ test("météo : bateaux, transferts et activités mélangés ; seul le catalogue
   assert.deepEqual(d.services[2], { reservation_id: u(605), dossier_id: u(22), libelle: "Sortie 605", heure: "09:00", client: "Paul Durand", a_numero: false });
   assert.equal(d.services[0].client, "Claire Martin");
   assert.equal(d.services[0].a_numero, true);
-  assert.deepEqual(d.exclus, { sans_numero: 1, inconnus: 3 }, "Paul n'a pas de numéro ; hors catalogue, trajet illisible et option : inconnus");
+  assert.deepEqual(d.exclus, { sans_numero: 1, inconnus: 4 }, "Paul n'a pas de numéro ; hors catalogue, trajet illisible, option et transfert sans mot de bateau ni de route : inconnus");
   assert.deepEqual(Object.keys(d).sort(), ["critere", "date", "entite_id", "exclus", "raison", "services"]);
   assert.deepEqual(Object.keys(d.services[0]).sort(), ["a_numero", "client", "dossier_id", "heure", "libelle", "reservation_id"]);
-  assert.deepEqual(r.contenu, { carte_affichee: true, etat: "en attente de validation par la personne", date: JOUR, services: 6, clients: 3, sans_numero: 1, inconnus: 3, critere: CRITERE_BATEAU });
+  assert.deepEqual(r.contenu, { carte_affichee: true, etat: "en attente de validation par la personne", date: JOUR, services: 6, clients: 3, sans_numero: 1, inconnus: 4, critere: CRITERE_BATEAU });
 });
 
 test("météo : aucun téléphone, partenaire ni montant dans la carte ni dans ce qui repart chez le modèle", async () => {
@@ -242,7 +242,8 @@ test("météo : le libellé ne décide jamais ; sans catalogue, c'est « inconnu
   assert.equal(serviceEnBateau(horsCatalogue), "inconnu");
   assert.equal(serviceEnBateau(horsCatalogue, { partenaire: { nom: "Blue Ocean Speedboat", regles: { points_embarquement: ["Pier 1"] } } }), "inconnu", "un partenaire ne suffit pas seul");
   assert.equal(serviceEnBateau({ prestation_id: "p", libelle: "Boat trip" }, { prestation: { famille: "activite", groupe: "Boat", libelle: "Boat trip" } }), "non");
-  assert.equal(serviceEnBateau({ prestation_id: "p" }, { prestation: { famille: "transfert", groupe: "Airport", libelle: "Speedboat to Phi Phi" } }), "non", "le groupe, pas le libellé");
+  assert.equal(serviceEnBateau({ prestation_id: "p" }, { prestation: { famille: "transfert", groupe: "Airport", libelle: "Speedboat to Phi Phi" } }), "inconnu", "le groupe, pas le libellé : un groupe qui ne dit ni bateau ni route ne se devine pas");
+  assert.equal(serviceEnBateau({ prestation_id: "p" }, { prestation: { famille: "transfert", groupe: "Private Minivan", libelle: "Speedboat to Phi Phi" } }), "non", "un groupe qui dit la route : non");
   assert.equal(serviceEnBateau({ prestation_id: "p" }, {}), "inconnu", "prestation non retrouvée");
 });
 
@@ -272,7 +273,8 @@ test("météo : trajet route, bateau, mixte et illisible ; famille et groupe de 
   const p = (famille, groupe) => serviceEnBateau({ prestation_id: "p" }, { prestation: { famille, groupe } });
   assert.equal(p("excursion", "4 Islands"), "oui");
   assert.equal(p("excursion", ""), "oui");
-  assert.deepEqual([p("excursion", "Private Taxi"), p("excursion", "Minivan tour"), p("excursion", "Van"), p("activite", "Boat"), p("location", "Boat"), p("frais", "Boat"), p("transfert", "Airport")], ["non", "non", "non", "non", "non", "non", "non"]);
+  assert.deepEqual([p("excursion", "Private Taxi"), p("excursion", "Minivan tour"), p("excursion", "Van"), p("activite", "Boat"), p("location", "Boat"), p("frais", "Boat"), p("transfert", "Minivan")], ["non", "non", "non", "non", "non", "non", "non"]);
+  assert.deepEqual([p("transfert", "Airport"), p("transfert", "Lanta - Phi Phi"), p("transfert", "Donsak"), p("transfert", "")], ["inconnu", "inconnu", "inconnu", "inconnu"], "un transfert sans mot de bateau ni de route : à vérifier");
   assert.deepEqual([p("transfert", "Speedboat"), p("transfert", "Ferry"), p("transfert", "Bateau"), p("transfert", "Longtail boat")], ["oui", "oui", "oui", "oui"]);
   assert.equal(p("excursion", "Vanilla Island"), "oui", "un mot entier : « Vanilla » n'est pas un van");
   assert.equal(p("option", "Lunch"), "inconnu");
@@ -294,7 +296,7 @@ test("météo : aucun bateau ce jour-là : pas de carte, de quoi le dire honnêt
   assert.equal(r.contenu.aucun_bateau, true);
   assert.equal(r.contenu.date, JOUR);
   assert.equal(r.contenu.services_ce_jour, 5, "le service annulé ne compte pas");
-  assert.equal(r.contenu.inconnus, 1);
+  assert.equal(r.contenu.inconnus, 2, "le transfert sans mot de bateau ni de route est à vérifier, comme l'option");
   assert.equal(r.contenu.critere, CRITERE_BATEAU);
   const vide = await meteo(ctxDe({ donnees: { ...donneesJour, reservations: [] } }));
   assert.deepEqual([vide.contenu.aucun_bateau, vide.contenu.services_ce_jour, vide.contenu.inconnus], [true, 0, 0]);
