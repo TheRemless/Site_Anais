@@ -35,7 +35,9 @@
   ];
   // Jana : rappel déjà parti cet après-midi
   // Aujourd'hui : deux services payés sur place (fin de journée, Q-10).
-  nouvelles.push(res(1, pr(15), "One Day Trip Koh Rok + Koh Ha", "07:30", "Lanta Demo Resort, Klong Nin", { date_service: dec(0), paye_sur_place: true, montant_vente: 2400 }), res(3, pr(11), "One Day Trip Koh Phi Phi + Bamboo Island", "09:00", "Hotel Palm, Long Beach", { date_service: dec(0), paye_sur_place: true, montant_vente: 1800 }));
+  // Le second chez Sophie, pas chez Tom : de minuit à 6 h (Bangkok), le Point du soir compte aussi la matinée qui commence (point-soir-calc), et ce service
+  // du jour rejoignait les envois de Tom, que les scénarios R449-06 et R449-32 suivent (essais rouges sur master de 17 h à 23 h UTC).
+  nouvelles.push(res(1, pr(15), "One Day Trip Koh Rok + Koh Ha", "07:30", "Lanta Demo Resort, Klong Nin", { date_service: dec(0), paye_sur_place: true, montant_vente: 2400 }), res(2, pr(11), "One Day Trip Koh Phi Phi + Bamboo Island", "09:00", "Hotel Palm, Long Beach", { date_service: dec(0), paye_sur_place: true, montant_vente: 1800 }));
   nouvelles[5].details.pickup_annonce = { le: new Date().toISOString(), par: "lien" };
   // Q-04 : Anna a trois adultes sur le dossier (ligne du document), deux sur le service.
   d.documents = (d.documents || []).filter((x) => !x.soiree_type);
