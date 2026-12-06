@@ -321,38 +321,6 @@ export async function appliquerChangements(changements) {
   for (const { doc, suite } of changements) await modifier("documents", doc.id, { contenu: suite, updated_at: new Date().toISOString() });
 }
 
-// Annuler un service : trois issues. Retirer aussi ses lignes de la facture (le total baisse), garder la facture telle quelle, ou renoncer.
-// Renvoie « retirer », « garder » ou null.
-export function questionAnnulation(r, documents) {
-  // Taxi : une course annulée sort du prix interne, sans question (aucune facture n'existe aux yeux de la cliente).
-  if (modeTaxi()) return Promise.resolve("retirer");
-  const sans = documentsSansService(documents, r);
-  const principale = sans.find((x) => x.doc.type !== "devis") || sans[0];
-  if (!principale) return Promise.resolve("garder");
-  const devise = principale.doc.contenu.devise || reglages().devise;
-  const phrases = [tr("« {libelle} » figure sur la facture.", { libelle: r.libelle }), tr("En retirant ses lignes, le total passe de {avant} à {apres}.", { avant: formatMontant(totaux(principale.doc.contenu).net, devise), apres: formatMontant(totaux(principale.suite).net, devise) })];
-  if (principale.doc.envoye_le) phrases.push(tr("La facture a été envoyée au client le {date} : il faudra lui renvoyer la nouvelle version.", { date: formatDate(principale.doc.envoye_le) }));
-  return new Promise((resolve) => {
-    let choix = null;
-    const fin = (c) => { choix = c; fermer(); };
-    const fermer = modal(
-      tr("Annuler ce service ?"),
-      h(
-        "div",
-        { class: "modal-corps" },
-        h("p", null, phrases.join(" ")),
-        h("div", { class: "actions colonne" },
-          peut("documents.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => fin("retirer") }, tr("Annuler et retirer de la facture")) : null,
-          h("button", { class: "secondaire", type: "button", onclick: () => fin("garder") }, tr("Annuler seulement la réservation")),
-          h("button", { class: "lien", type: "button", onclick: () => fin(null) }, tr("Ne pas annuler"))
-        )
-      ),
-      { protege: false, ferme: () => resolve(choix) }
-    );
-  });
-}
-
-
 // En mode excursions, les dates du dossier sont celles de ses réservations : première et dernière date de service.
 export async function synchroniserDatesDossier(dossierId) {
   const d = etat.brut.dossiers.find((x) => x.id === dossierId);

@@ -392,7 +392,10 @@ export function resume(dossier, db, reglages) {
 }
 
 // Ce qui demande une action, du plus urgent au moins urgent.
-export function aFaire(resumes, today, reglages) {
+// `options.fiche` : les gestes de la refonte de la fiche (06.12.2026). « a_rembourser » : un dossier annulé dont la base dit qu'il reste de l'argent à rendre (le montant
+// gardé avec « Garder le reste » en est déjà retiré, migration 266) ; « facture_a_renvoyer » : une facture partie puis modifiée (`options.facturesARenvoyer` : les
+// factures concernées, fournies par l'écran qui a chargé les documents). Éteint par défaut : l'écran qui n'affiche pas ces deux phrases ne les reçoit pas.
+export function aFaire(resumes, today, reglages, options = {}) {
   const relance = joursRelance(reglages.conditions);
   const avantDepart = joursSolde(reglages.conditions);
   const items = [];
@@ -400,7 +403,10 @@ export function aFaire(resumes, today, reglages) {
     const d = r.dossier;
     // Argent à rendre : un dossier payé au-delà de son total. (Un dossier annulé avec un acompte conservé reste hors de la liste : on ne
     // peut pas distinguer l'acompte gardé d'un remboursement oublié, la fiche du dossier le rappelle.)
-    if (r.statut !== "annule" && r.total > 0 && arrondi(r.recu - r.total) > 0) items.push({ type: "trop_percu", resume: r, jours: 0 });
+    // Ce que la personne a décidé de garder (« Garder le reste », migration 266) n'est plus à rendre.
+    const garde = Number(d.garde) || 0;
+    if (r.statut !== "annule" && r.total > 0 && arrondi(r.recu - r.total - garde) > 0) items.push({ type: "trop_percu", resume: r, jours: 0 });
+    if (options.fiche && r.statut === "annule" && Number(d.a_rembourser) > 0) items.push({ type: "a_rembourser", resume: r, jours: 0 });
     if (r.statut === "accepte" && acompteDu(r.total, r.pct ?? reglages.conditions.acompte_pct) > 0) {
       const ech = echeanceAcompte(d, reglages);
       if (ech && ech < today) items.push({ type: "acompte_retard", resume: r, jours: joursEntre(ech, today) });
@@ -418,7 +424,13 @@ export function aFaire(resumes, today, reglages) {
       }
     }
   }
-  const ordre = { trop_percu: 0, acompte_retard: 1, solde_du: 1, solde_proche: 2, devis_relance: 3 };
+  if (options.fiche) {
+    for (const doc of options.facturesARenvoyer || []) {
+      const r = resumes.find((x) => x.dossier.id === doc.dossier_id);
+      if (r && r.statut !== "sans_suite") items.push({ type: "facture_a_renvoyer", resume: r, document: doc, jours: 0 });
+    }
+  }
+  const ordre = { trop_percu: 0, a_rembourser: 0, facture_a_renvoyer: 1, acompte_retard: 1, solde_du: 1, solde_proche: 2, devis_relance: 3 };
   return items.sort((a, b) => ordre[a.type] - ordre[b.type] || b.jours - a.jours);
 }
 

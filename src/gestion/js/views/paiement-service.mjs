@@ -8,7 +8,9 @@ import { alertesPaiements } from "../operations-calc.mjs";
 import { tr } from "../i18n.mjs";
 
 // Le bloc d'alertes de la section « Paiements reçus ». Vide quand tout va bien.
-export function alertesPaiementsDossier(d, resume) {
+// `actions` : { rembourser, garder } (facultatif) : les deux gestes de l'alerte « à rembourser », pour qui peut enregistrer un paiement.
+//   « Rembourser » ouvre le formulaire de remboursement déjà rempli ; « Garder le reste » ferme l'alerte avec un motif (frais d'annulation, acompte retenu).
+export function alertesPaiementsDossier(d, resume, actions = null) {
   const reservations = (etat.db.reservations || []).filter((r) => r.dossier_id === d.id);
   const devise = (resume && resume.devise) || "THB";
   const m = (x) => formatMontant(x, devise);
@@ -21,5 +23,7 @@ export function alertesPaiementsDossier(d, resume) {
         ? tr("Trop-perçu de {montant} : le dossier a reçu plus que le prix de ses services.", { montant: m(a.montant) })
         : tr("La remarque de paiement de « {service} » donne un autre montant que l'acompte enregistré ({montant}) : elle n'est pas imprimée sur le voucher.", { montant: m(a.montant), service: a.libelle })
   );
-  return textes.length ? h("div", { class: "bandeau-info alertes-paiements", role: "status" }, textes.map((t) => h("p", null, t))) : null;
+  const rendre = alertesPaiements({ reservations, resume }).some((a) => a.code === "remboursement");
+  const gestes = rendre && actions ? h("div", { class: "actions gauche alerte-gestes" }, actions.rembourser ? h("button", { class: "secondaire", type: "button", onclick: actions.rembourser }, tr("Rembourser")) : null, actions.garder ? h("button", { class: "secondaire", type: "button", onclick: actions.garder }, tr("Garder le reste")) : null) : null;
+  return textes.length ? h("div", { class: "bandeau-info alertes-paiements", role: "status" }, textes.map((t) => h("p", null, t)), gestes) : null;
 }

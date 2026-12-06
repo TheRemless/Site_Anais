@@ -51,11 +51,11 @@ const envoye = (r, cle) => !!(r.details && r.details.envois && r.details.envois[
 const voucherAEnvoyer = (x) => !envoye(x.reservation, "client") || !!(x.envoi && x.envoi.modifie);
 
 // La prochaine chose à faire, une seule, dans l'ordre où elle se présente.
-//   ZTP : envoyer le document pas encore envoyé, noter l'acceptation du devis, créer la facture dès l'acompte reçu, enregistrer un paiement.
+//   ZTP : envoyer le document pas encore envoyé, renvoyer la facture modifiée depuis son envoi, noter l'acceptation du devis, créer la facture dès l'acompte reçu, enregistrer un paiement.
 //   Secret et Taxi (`excursions`) : envoyer le voucher, puis envoyer la facture et enregistrer un paiement. Le dossier n'entre dans l'outil
 //         qu'une fois la place prise chez le prestataire et le client d'accord (Jérémy, 14.11.2026) : plus d'étapes « demander » ni « confirmer ».
 // Un dossier « tout sur place » n'a rien à encaisser : jamais d'invitation à enregistrer un paiement. Taxi n'a ni facture ni paiement.
-export function actionSuivante({ annule = false, statut, aEnvoyer = null, avecDevis = false, devisEnvoye = false, accepte = false, facture = false, acompteRecu = false, reservations = [], vouchers = [], reste = 0, excursions = false, taxi = false, droit = {} }) {
+export function actionSuivante({ annule = false, statut, aEnvoyer = null, aRenvoyer = null, avecDevis = false, devisEnvoye = false, accepte = false, facture = false, acompteRecu = false, reservations = [], vouchers = [], reste = 0, excursions = false, taxi = false, droit = {} }) {
   // Un devis classé sans suite n'a plus de prochaine étape : seule la réouverture est proposée.
   if (annule || statut === "sans_suite") return null;
   const paiement = droit.paiements && droit.finances && !taxi && (accepte || facture) && reste > 0 && statut !== "sur_place" && statut !== "solde" ? { cle: "paiement" } : null;
@@ -63,13 +63,20 @@ export function actionSuivante({ annule = false, statut, aEnvoyer = null, avecDe
     const voucher = droit.finances ? (vouchers || []).find((x) => x.reservation.statut !== "annule" && voucherAEnvoyer(x)) : null;
     if (voucher) return { cle: "voucher", voucher };
     if (droit.docs && aEnvoyer && !taxi) return { cle: "envoyer", type: aEnvoyer.type };
+    // Une facture partie puis changée (un service annulé ou retiré, un prix corrigé) : le client a encore l'ancienne. À renvoyer avant d'attendre un paiement.
+    if (droit.docs && aRenvoyer && !taxi) return { cle: "renvoyer", type: aRenvoyer.type };
     return paiement;
   }
   if (droit.docs && aEnvoyer) return { cle: "envoyer", type: aEnvoyer.type };
+  if (droit.docs && aRenvoyer) return { cle: "renvoyer", type: aRenvoyer.type };
   if (droit.dossiers && avecDevis && devisEnvoye && !accepte) return { cle: "accepter" };
   if (droit.docs && !facture && acompteRecu) return { cle: "facture" };
   return paiement;
 }
+
+// La facture à renvoyer : envoyée au client, puis modifiée depuis (même règle que le tag « modifié depuis l'envoi » de Documents). `etat` : etatEnvoi du document.
+// Seulement la facture : un devis modifié se renvoie par l'écran du devis, une facture locale suit la facture.
+export const factureARenvoyer = (documents, etatEnvoi) => (documents || []).filter((x) => x && x.type === "facture" && x.envoye_le && etatEnvoi(x).modifie).pop() || null;
 
 // Conditions de paiement d'une facture créée depuis le devis. Les variantes des réglages servent aux devis et aux factures ; celle du devis
 // parle de « la signature du devis ». Une variante dont le nom dit « facture » est prise à sa place ; sans elle, la facture garde la variante
