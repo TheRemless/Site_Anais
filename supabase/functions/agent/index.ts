@@ -62,7 +62,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { estEditriceLue, lireOrganisationEditrice } from "./editrice.js";
 import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin, ligneLangue, donneesFin } from "./reprise.js";
-import { SANS_AMELIORATION } from "./editrice.js";
+import { SANS_AMELIORATION, AMELIORATION_PAR_SIGNALER } from "./editrice.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
 import { blocMemoireEntreprise, ecranMontreSouvenir, memoireAllumee, souvenirsPourClient } from "./memoire.js";
@@ -1338,7 +1338,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const editrice = estEditriceLue(ent.data?.organisation_id || null, editriceLue);
   // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle. AS-01 : hors
   // organisation éditrice, les consignes (prompt.js, lot L5) parlent encore des demandes d'amélioration : une ligne dit qu'il n'y en a pas.
-  const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? "" : SANS_AMELIORATION);
+  const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? AMELIORATION_PAR_SIGNALER : SANS_AMELIORATION);
   const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), servicesDuJour, entiteId, vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
 

@@ -510,6 +510,9 @@ function ouvrirDireDepuis({ dossierId = null, texte = "" } = {}) {
 }
 if (typeof window !== "undefined") {
   window.G_DIRE = { ouvrir: (o = {}) => ouvrirDireDepuis(o || {}) };
+  // « Ce que l'Assistant a fait » dès le premier dessin de « Plus » (assemblage, demande du lot Assistant, PR 486) : views/agent.mjs pose le même objet
+  // à son chargement. L'entrée reste soumise à agentVisible() (ecrans()).
+  window.G_ASSISTANT_HISTORIQUE = { href: ADRESSE_HISTORIQUE };
   // L'interface est en police système ; vouchers et factures gardent la Raleway, que les captures (html2canvas, PDF) doivent trouver chargée :
   // elle se charge au repos, une fois, au lieu d'être annoncée par la page.
   const raleway = () => document.fonts && document.fonts.load && ["400", "700"].forEach((p) => document.fonts.load(`${p} 16px Raleway`).catch(() => {}));
@@ -761,6 +764,10 @@ function noterRecent(r) {
   }
 }
 // Tous les mots saisis doivent apparaître. Sans saisie : les récents, les derniers dossiers et la liste des écrans.
+// D16 (lot Listes, PR 489) : les demandes du site dans la palette. Le tri et le titre d'une demande (demandes-site-calc.mjs, avec le catalogue
+// du site) se chargent à la première ouverture de la palette, jamais au premier écran ; d'ici là, la palette cherche sans elles.
+let paletteSite = null;
+const ONGLET_DEMANDE = { nouvelle: "a_traiter", confirmee: "traitees", refusee: "traitees" };
 function chercher(q) {
   const mots = sansAccents(q).split(/\s+/).filter(Boolean);
   const correspond = (texte) => mots.every((m) => texte.includes(m));
@@ -784,6 +791,12 @@ function chercher(q) {
     .sort((a, b) => Number(clientEtranger(a)) - Number(clientEtranger(b)))
     .slice(0, 6)
     .forEach((c) => out.push({ groupe: tr("Clients"), icone: "clients", titre: nomClient(c), detail: [c.telephone, (c.adresse || "").split("\n").filter(Boolean).pop()].filter(Boolean).join(" · "), droite: etiquetteClient(c), href: `#/client/${c.id}` }));
+  if (paletteSite && siteVisible()) {
+    const { demandesPourPalette, titreDemande, STATUTS_DEMANDE } = paletteSite;
+    demandesPourPalette(etat.db.demandes_site || [], mots, { titre: titreDemande, limite: 5 }).forEach((d) =>
+      out.push({ groupe: tr("Demandes du site"), icone: "messages", titre: d.nom || d.telephone || "—", detail: titreDemande(d), droite: STATUTS_DEMANDE[d.statut] ? tr(STATUTS_DEMANDE[d.statut]) : "", href: `#/demandes?onglet=${ONGLET_DEMANDE[d.statut] || "toutes"}` })
+    );
+  }
   if (peut("partenaires.lire") && moduleActif("partenaires")) {
     etat.db.partenaires
       .filter((p) => p.actif !== false && correspond(sansAccents(`${p.nom} ${p.nom_thai} ${p.categorie} ${p.role}`)))
@@ -883,6 +896,13 @@ function ouvrirRecherche() {
     marquer();
   }
   champ.addEventListener("input", () => (chercherWhatsApp(), dessiner()));
+  if (!paletteSite && siteVisible())
+    Promise.all([import("./palette-demandes-calc.mjs"), import("./demandes-site-calc.mjs")])
+      .then(([p, d]) => {
+        paletteSite = { demandesPourPalette: p.demandesPourPalette, titreDemande: d.titreDemande, STATUTS_DEMANDE: d.STATUTS_DEMANDE };
+        if (fond.isConnected && champ.value.trim()) dessiner({ garder: true });
+      })
+      .catch(() => {});
   champ.addEventListener("keydown", (e) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();

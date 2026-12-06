@@ -92,4 +92,6 @@ export const EN_AUJOURDHUI = {
   "À encaisser": "To collect",
   "Sortie du {date}": "Trip on {date}",
   "Départ aujourd'hui": "Leaves today",
+  // D5, branché à l'assemblage : une facture partie puis modifiée.
+  "Facture modifiée depuis l'envoi, à renvoyer": "Invoice changed since it was sent, to resend",
 };

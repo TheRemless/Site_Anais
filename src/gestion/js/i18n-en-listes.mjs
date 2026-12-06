@@ -119,4 +119,8 @@ export const EN_LISTES = {
   "Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez.": "Could not open the window. Check the connection, then try again.",
   // Raison d'une demande du site classée d'office (demandes-site-suite.mjs) ; l'entrée de i18n-en.mjs a été retirée avec l'ancien accueil (PR 484).
   "devis envoyé": "quote sent",
+  // Raccords de l'assemblage : D21 sur la fiche et dans « À faire », D6 « Reporter » dans « Changer la réservation ».
+  "Relancer le solde": "Chase the balance",
+  "Reporter, date à fixer": "Postpone, date to be set",
+  "Reporté, date à fixer.": "Postponed, date to be set.",
 };

@@ -1,6 +1,6 @@
 // Changer le jour, l'heure, le lieu ou les personnes d'une réservation depuis sa carte. Rien n'est envoyé au prestataire : Anaïs lui écrit
 // elle-même (Jérémy, 14.11.2026), et le dossier n'entre dans l'outil qu'une fois la place confirmée.
-import { etat, modifier } from "../etat.mjs";
+import { etat, modifier, modeExcursions } from "../etat.mjs";
 import { h, champ, modal, toast } from "../ui.mjs";
 import { suivreFacture, appliquerChangements, synchroniserDatesDossier, apercuFacture, texteRaisonEnfant } from "./suivi-facture.mjs";
 import { formatMontant } from "../calc.mjs";
@@ -35,7 +35,7 @@ export function changerReservation(r, apres) {
   const nombre = (i) => Math.max(0, Math.floor(Number(i.value) || 0));
   const champs = () => ({ date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { ...p, adultes: nombre(adultes), enfants: nombre(enfants), ...(p.bebes > 0 ? { bebes: nombre(bebes) } : {}) } });
   // Un seul chemin : la facture suit la date et les personnes (total montré, confirmation si elle est partie), puis la réservation.
-  async function sauver() {
+  async function sauver(message = null) {
     const valeurs = champs();
     const suivi = await suivreFacture(r, valeurs, { avant: { date_service: r.date_service, personnes: r.personnes }, apres: { date_service: valeurs.date_service, personnes: valeurs.personnes }, montantSuit: true });
     if (!suivi) return false;
@@ -46,7 +46,7 @@ export function changerReservation(r, apres) {
       return false;
     }
     const extra = suivi.montantVente !== null ? { montant_vente: suivi.montantVente } : {};
-    const fait = await enregistrer(r, { ...valeurs, ...extra }, apres, suivi.ecartRestant && suivi.ecartRestant.length ? `${tr("Réservation modifiée.")} ${tr("La facture garde l'ancienne valeur, à corriger dans la facture :")} ${suivi.ecartRestant.join(" ; ")}` : tr("Réservation modifiée."));
+    const fait = await enregistrer(r, { ...valeurs, ...extra }, apres, suivi.ecartRestant && suivi.ecartRestant.length ? `${tr("Réservation modifiée.")} ${tr("La facture garde l'ancienne valeur, à corriger dans la facture :")} ${suivi.ecartRestant.join(" ; ")}` : message || tr("Réservation modifiée."));
     if (fait && (valeurs.date_service || null) !== (r.date_service || null)) await synchroniserDatesDossier(r.dossier_id);
     return fait;
   }
@@ -71,6 +71,23 @@ export function changerReservation(r, apres) {
     // Si la date a encore changé pendant le chargement, la dernière saisie l'emporte.
     import("./avertissements-saisie.mjs").then((m) => date.value === saisie && m.avertirChangementDate(avert, { reservation: r, date: saisie }));
   });
+  // D6 (maquette, branché à l'assemblage) : « Reporter, date à fixer » retire la date et l'heure par le même chemin que « Enregistrer » (la facture suit,
+  // confirmation si elle est partie), puis propose le message de report au client (modèles du dossier, rien ne part tout seul). Excursions et taxi.
+  const reportable = !!r.date_service && modeExcursions();
+  async function reporter() {
+    const dateOrigine = r.date_service;
+    const avant = { date: date.value, heure: heure.value };
+    date.value = "";
+    heure.value = "";
+    if (!(await sauver(tr("Reporté, date à fixer.")))) {
+      date.value = avant.date;
+      heure.value = avant.heure;
+      majApercu();
+      return;
+    }
+    fermer();
+    import("./messages.mjs").then((m) => m.ouvrirModelesWhatsApp({ dossierId: r.dossier_id, reservationId: r.id, dateOrigine, cle: "report_meteo" }));
+  }
   const fermer = modal(
     tr("Changer la réservation"),
     h(
@@ -84,6 +101,7 @@ export function changerReservation(r, apres) {
       h("p", { class: "aide" }, tr("La facture suit la date et les personnes : le nouveau total s'affiche avant l'enregistrement.")),
       apercu,
       h("div", { class: "actions" },
+        reportable ? h("button", { class: "secondaire", type: "button", onclick: reporter }, tr("Reporter, date à fixer")) : null,
         h("button", { class: "principal", type: "button", onclick: async () => { if (await sauver()) { fermer(); } } }, tr("Enregistrer"))
       )
     ),

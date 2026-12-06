@@ -4,6 +4,9 @@ import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLarge
 import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
 import { uid, modesPaiement, CONTENU_DEFAUT } from "../defauts.mjs";
 import { patchEnvoi, etatEnvoi, numeroVerrouille, localeEnRetard, ecartRecu } from "../documents-calc.mjs";
+// Rendus pour « À faire » d'Aujourd'hui (D5, assemblage) : cet écran est déjà chargé au repos, la colonne n'ajoute aucun module à la demande.
+export { etatEnvoi } from "../documents-calc.mjs";
+export { factureARenvoyer } from "../dossier-resume-calc.mjs";
 import { contenuLocale } from "./facture-locale.mjs";
 import { blocChampsPropres, ficheChampsPropres } from "./champs.mjs";
 import { langueClient } from "../operations-calc.mjs";
@@ -924,6 +927,33 @@ function ficheDossierVue(id) {
           !droit.supprimer ? null : h("button", { class: facturesParties.length ? "secondaire danger-texte" : "danger", type: "button", onclick: supprimerDossier }, tr("Supprimer le dossier"))
         )
       );
+  // D19 (lot Listes, branché à l'assemblage) : le client sans numéro prévenu par l'hôtel. La note n'est pas un envoi : le voucher reste à envoyer.
+  // Calcul et feuille chargés à la demande : la place est posée tout de suite, la pastille y arrive.
+  const pastilleHotel = (x) => {
+    if (!(x.reservation.details && x.reservation.details.prevenu_hotel)) return null;
+    const zone = h("span", { hidden: true });
+    // Modules déjà chargés à la demande ailleurs (voucher-envoi-blocage, listes-css) : aucun découpage de plus au regroupement.
+    Promise.all([import("./voucher-envoi-blocage.mjs"), import("./listes-css.mjs")]).then(([v, css]) => {
+      const p = v.pastillePrevenu(x.reservation, { modifie: !!(x.envoi && x.envoi.modifie) });
+      if (!p) return;
+      css.chargerListesCss();
+      zone.hidden = false;
+      zone.append(p);
+    }).catch(() => {});
+    return zone;
+  };
+  // D6 (lot Listes, branché à l'assemblage) : le bouton WhatsApp propose les modèles du dossier (report, annulation, rappel, avis, relance du solde) au lieu
+  // d'ouvrir une conversation vide. Il paraît aussi sans numéro : la fenêtre propose alors de copier le message. Chargé à la demande.
+  const ecrireWhatsApp = () => import("./messages.mjs").then((m) => m.ouvrirModelesWhatsApp({ dossierId: d.id }));
+  // D21 : « Relancer le solde » quand l'Agence attend un solde dont l'échéance est passée, pour qui voit les montants.
+  // Le calcul du retard se charge à la demande : le bouton prend sa place dans l'en-tête quand il est connu.
+  const relancerSolde = droit.finances && !excursions && !taxi && r.reste > 0 ? h("span", { class: "fiche-relance", hidden: true }) : null;
+  if (relancerSolde)
+    import("./messages-dossier.mjs").then((m) => {
+      if (!m.soldeEnRetard({ resume: r, reglages: reglages(), aujourdhui: aujourdhui() }).enRetard) return;
+      relancerSolde.hidden = false;
+      relancerSolde.append(h("button", { class: "secondaire", type: "button", onclick: () => m.ouvrirRelanceSolde({ dossierId: d.id }) }, tr("Relancer le solde")));
+    }).catch(() => {});
   // « Dire ce qui change » : la feuille de la Coque (window.G_DIRE, dire.mjs) quand elle existe, avec ce dossier relié ; sinon l'Assistant d'aujourd'hui, ouvert sur ce dossier.
   const boutonDire = droit.dossiers && (window.G_DIRE || (agentActif(reglages()) && peut("partenaires.lire")))
     ? h("button", { class: "secondaire fiche-dire", type: "button", onclick: () => (window.G_DIRE && typeof window.G_DIRE.ouvrir === "function" ? window.G_DIRE.ouvrir({ dossierId: d.id }) : naviguer(`#/agent/nouvelle?dossier=${encodeURIComponent(d.id)}`)) }, icone("assistant", 16), tr("Dire ce qui change"))
@@ -938,7 +968,7 @@ function ficheDossierVue(id) {
       "div",
       { class: "entete" },
       h("div", null, h("h1", null, nomClient(client)), h("p", { class: "sous" }, excursions && rsDossier.length > 1 ? [d.ref, pluriel(rsDossier.filter((x) => x.statut !== "annule").length, N_("{n} service"), N_("{n} services"))].join(" · ") : sousTitreDossier(d), responsable, lienAgent), lienDossierLie(d)),
-      h("div", { class: "entete-actions fiche-actions" }, pastille(r.statut), boutonDire, tel ? h("a", { class: "bouton secondaire seulement-bureau", href: `tel:${tel}` }, icone("telephone", 16), tr("Appeler")) : null, tel ? h("a", { class: "bouton secondaire seulement-bureau", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener" }, icone("whatsapp", 16), tr("WhatsApp")) : null, boutonProposerExcursion({ dossier: d, classe: "secondaire" }), droit.dossiers && droit.docs && !excursions ? h("button", { class: "secondaire", type: "button", onclick: dupliquer }, tr("Dupliquer")) : null, droit.dossiers ? h("button", { class: "secondaire", type: "button", onclick: modifierDossier }, tr("Modifier le dossier")) : null)
+      h("div", { class: "entete-actions fiche-actions" }, pastille(r.statut), boutonDire, tel ? h("a", { class: "bouton secondaire seulement-bureau", href: `tel:${tel}` }, icone("telephone", 16), tr("Appeler")) : null, h("button", { class: "secondaire seulement-bureau", type: "button", onclick: ecrireWhatsApp }, icone("whatsapp", 16), tr("WhatsApp")), relancerSolde, boutonProposerExcursion({ dossier: d, classe: "secondaire" }), droit.dossiers && droit.docs && !excursions ? h("button", { class: "secondaire", type: "button", onclick: dupliquer }, tr("Dupliquer")) : null, droit.dossiers ? h("button", { class: "secondaire", type: "button", onclick: modifierDossier }, tr("Modifier le dossier")) : null)
     ),
     blocDemandesSite(d),
     resume,
@@ -981,7 +1011,7 @@ function ficheDossierVue(id) {
           { id: "vouchers" },
           h("div", { class: "entete petit-entete" }, h("h2", null, taxi ? tr("Booking confirmation") : tr("Vouchers")), vouchers.length > 1 && window.matchMedia("(hover: hover)").matches ? h("button", { class: "secondaire petit", type: "button", onclick: () => imprimerTousLesVouchers(d.id) }, taxi ? tr("Toutes les Booking confirmations en PDF") : tr("Tous les vouchers en PDF")) : null),
           vouchers.length
-            ? h("ul", { class: "cartes" }, vouchers.map((x) => h("li", { class: "carte" }, h("div", { class: "carte-lien statique" }, h("span", { class: "carte-titre" }, x.reservation.libelle), h("span", { class: "carte-droite" }, h("strong", null, x.numero || numeroVoucher(d.ref, x.index))), h("span", { class: "carte-sous" }, `${estBookingConfirmation(x.reservation, x.type, reglages()) ? "Booking confirmation" : TITRES_VOUCHER[x.type] || "Voucher"} · ${x.reservation.date_service ? formatDate(x.reservation.date_service) : tr("date à fixer")}${x.reservation.heure_pickup ? ` · pickup ${x.reservation.heure_pickup}` : ""}`), h("span", { class: "carte-pied" }, h("span", null, taxi ? tr("Payé au chauffeur") : r.statut === "solde" ? tr("Payé") : r.recu > 0 ? tr("Partiellement payé") : r.statut === "sur_place" ? tr("À payer sur place") : tr("En attente du paiement")), x.envoi && x.envoi.modifie ? h("span", { class: "tag tag-alerte" }, tr("modifié depuis l'envoi")) : null, h("span", { class: "carte-actions" }, droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Réservation et voucher"), formulaireReservation(x.reservation, () => (fermer(), rafraichir())), { brouillon: `reservation:${x.reservation.id}` }); } }, tr("Modifier")) : null, h("button", { class: x.envoi && x.envoi.le && !x.envoi.modifie ? "secondaire petit" : "principal petit", type: "button", onclick: () => envoyerVoucher(x) }, x.envoi && x.envoi.le ? tr("Renvoyer") : taxi ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher"))))))))
+            ? h("ul", { class: "cartes" }, vouchers.map((x) => h("li", { class: "carte" }, h("div", { class: "carte-lien statique" }, h("span", { class: "carte-titre" }, x.reservation.libelle), h("span", { class: "carte-droite" }, h("strong", null, x.numero || numeroVoucher(d.ref, x.index))), h("span", { class: "carte-sous" }, `${estBookingConfirmation(x.reservation, x.type, reglages()) ? "Booking confirmation" : TITRES_VOUCHER[x.type] || "Voucher"} · ${x.reservation.date_service ? formatDate(x.reservation.date_service) : tr("date à fixer")}${x.reservation.heure_pickup ? ` · pickup ${x.reservation.heure_pickup}` : ""}`), h("span", { class: "carte-pied" }, h("span", null, taxi ? tr("Payé au chauffeur") : r.statut === "solde" ? tr("Payé") : r.recu > 0 ? tr("Partiellement payé") : r.statut === "sur_place" ? tr("À payer sur place") : tr("En attente du paiement")), x.envoi && x.envoi.modifie ? h("span", { class: "tag tag-alerte" }, tr("modifié depuis l'envoi")) : null, pastilleHotel(x), h("span", { class: "carte-actions" }, droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Réservation et voucher"), formulaireReservation(x.reservation, () => (fermer(), rafraichir())), { brouillon: `reservation:${x.reservation.id}` }); } }, tr("Modifier")) : null, h("button", { class: x.envoi && x.envoi.le && !x.envoi.modifie ? "secondaire petit" : "principal petit", type: "button", onclick: () => envoyerVoucher(x) }, x.envoi && x.envoi.le ? tr("Renvoyer") : taxi ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher"))))))))
             : h("p", { class: "vide-court" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")),
           taxi ? h("p", { class: "aide" }, tr("La même confirmation se donne au client et au chauffeur. « Modifier » ouvre la course : lieu et heure de pickup, drop-off, passagers, bagages, prix.")) : h("details", { class: "aide-repli" }, h("summary", null, tr("Comment ça marche ?")), h("p", { class: "aide" }, tr("Le même voucher se donne au client et au prestataire. Les cases Paid, Deposit ou Pay on site suivent les paiements enregistrés sur la facture. « Modifier » ouvre la réservation avec les champs du voucher : chambre, drop-off, vol, bagages, type de tour ou de transfert, frais de parc, remarques.")))
         )
@@ -1027,7 +1057,7 @@ function ficheDossierVue(id) {
 
   const gestes = [
     gesteSuivant ? h("button", { class: "principal", type: "button", title: gesteSuivant.long, onclick: gesteSuivant.faire }, gesteSuivant.court) : null,
-    tel ? h("a", { class: "bouton secondaire bouton-icone-seul", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire au client sur WhatsApp"), title: tr("Écrire au client sur WhatsApp") }, icone("whatsapp", 20)) : null,
+    h("button", { class: "secondaire bouton-icone-seul", type: "button", onclick: ecrireWhatsApp, "aria-label": tr("Écrire au client sur WhatsApp"), title: tr("Écrire au client sur WhatsApp") }, icone("whatsapp", 20)),
     droit.dossiers && modeExcursions() && moduleActif("reservations") ? h("button", { class: "secondaire avec-icone", type: "button", onclick: () => ajouterServices(d, facture || devis || null, rafraichir), "aria-label": tr("Ajouter un service"), title: tr("Ajouter un service") }, icone("ajouter", 18), tr("Service")) : null,
   ].filter(Boolean);
   if (gestes.length) {

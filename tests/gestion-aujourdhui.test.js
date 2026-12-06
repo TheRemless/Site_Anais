@@ -29,7 +29,9 @@ test("droits : sans le droit de voir l'argent, ni montant, ni geste d'encaisseme
   assert.match(cote, /const encaissements = voirArgent && !taxi && excursions \?/);
   assert.match(cote, /if \(excursions && voirArgent && peut\("partenaires\.nets"\)\)/);
   // sans le droit, le suivi des dossiers ne garde que les devis à relancer (aucun montant dans leur phrase)
-  assert.match(cote, /\(voirArgent \|\| t\.type === "devis_relance"\)/);
+  // Sans le droit de voir l'argent : les devis à relancer et, raccord D5 de l'assemblage, la facture à renvoyer (sa phrase ne dit aucun montant).
+  assert.match(cote, /\(voirArgent \|\| t\.type === "devis_relance" \|\| t\.type === "facture_a_renvoyer"\)/);
+  assert.match(cote, /if \(item\.type === "facture_a_renvoyer"\) return tr\("Facture modifiée depuis l'envoi, à renvoyer"\);/);
   assert.match(cote, /bouton: ecrireArgent \? tr\("Rembourser"\) : tr\("Ouvrir"\)/);
   assert.match(cote, /bouton: ecrireArgent \? tr\("Encaisser"\) : tr\("Ouvrir"\)/);
   assert.match(vue, /s\.statut === "solde"/);

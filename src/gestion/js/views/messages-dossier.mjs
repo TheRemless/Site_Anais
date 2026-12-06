@@ -7,6 +7,8 @@ import { messagesDefautPour } from "../defauts.mjs";
 import { notePasseport, gabaritsPropose, langueClient } from "../operations-calc.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
+// soldeEnRetard est aussi rendu ici pour la fiche et Aujourd'hui (assemblage) : ils chargent ce module à la demande plutôt que messages-calc.mjs seul.
+export { soldeEnRetard } from "../messages-calc.mjs";
 import { MESSAGE_RELANCE_SOLDE, MESSAGES_METEO_EN, estAgence, soldeEnRetard, RAISON_REFUS, variablesRelanceSolde, RAISONS_ANNULATION, servicesDuDossier, servicePropose, usageParDefaut, variablesModeleDossier } from "../messages-calc.mjs";
 import { ouvrirMessage, messagesTypes, NOMS_VARIABLES } from "./messages.mjs";
 import { tr, N_ } from "../i18n.mjs";
