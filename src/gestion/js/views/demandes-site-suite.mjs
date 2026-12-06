@@ -64,6 +64,7 @@ export function suiteCarte(d) {
 const REFUS_ROUVRIR = {
   deja: () => tr("Cette demande est déjà à traiter."),
   dossier_actif: () => tr("Son dossier existe encore : annulez-le ou corrigez-le depuis sa fiche."),
+  corbeille: () => tr("Son dossier est dans la corbeille : rétablissez-le, ou supprimez-le définitivement, avant de remettre la demande en attente."),
   droit: () => tr("Votre rôle ne permet pas ce geste."),
 };
 function boutonRouvrir(d, dossier) {
@@ -71,8 +72,10 @@ function boutonRouvrir(d, dossier) {
   return h("div", { class: "dsite-actions" }, h("button", { class: "secondaire petit", type: "button", onclick: (e) => rouvrir(d, e.currentTarget) }, tr("Remettre en attente")));
 }
 async function rouvrir(d, bouton) {
-  if (!(await confirmer(tr("Remettre cette demande en attente ? Elle redevient à traiter, dans la liste et les chiffres. Rien n'est envoyé au client."), tr("Remettre en attente")))) return;
+  // Grisé dès le toucher : un double toucher n'ouvre pas deux confirmations.
+  if (bouton.disabled) return;
   bouton.disabled = true;
+  if (!(await confirmer(tr("Remettre cette demande en attente ? Elle redevient à traiter, dans la liste et les chiffres. Rien n'est envoyé au client."), tr("Remettre en attente")))) return void (bouton.disabled = false);
   let x;
   try {
     x = (await appliquerLignes(async () => {

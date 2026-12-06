@@ -1,7 +1,7 @@
 import { init, etat, CLE_RETOUR_COMPTA, optionPrise, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
 import { MODULES, moduleDeLEcran, moduleDeLAdresse } from "./modules.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
-import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer } from "./ui.mjs";
+import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer, auDessusDesBarres } from "./ui.mjs";
 import { libelleStatut, formatMontant, formatDate, aujourdhui } from "./calc.mjs";
 import { sousTitreDossier, listeClientsPlateforme } from "./views/commun.mjs";
 import { mesTaches } from "./views/taches.mjs";
@@ -555,18 +555,23 @@ function indicesDefilement(racine) {
 if (typeof window !== "undefined") window.addEventListener("resize", () => document.querySelectorAll(RANGEES).forEach((el) => el.dispatchEvent(new Event("scroll"))));
 
 // Téléphone : un champ touché en bas de l'écran ne reste pas sous la barre d'action collante ni sous la barre du bas (constat du 06.12.2026, fiche de
-// l'agence). Le navigateur ne fait pas défiler un champ qu'il croit visible : la page remonte de ce qui manque. Une feuille ou une fenêtre gère son propre défilement.
-if (typeof window !== "undefined")
+// l'agence). Le navigateur ne fait pas défiler un champ qu'il croit visible : la page remonte de ce qui manque. Seulement après un toucher sur le champ
+// (un focus posé par le code, retour du navigateur ou champ en erreur, garde son propre défilement), hors d'une feuille, d'une fenêtre ou d'un panneau fixe.
+// La partie visible est celle du viewport visuel (clavier de l'iPhone ouvert : décalé de offsetTop).
+if (typeof window !== "undefined") {
+  let touche = { cible: null, le: 0 };
+  document.addEventListener("pointerdown", (e) => (touche = { cible: e.target, le: Date.now() }), { capture: true, passive: true });
+  const dansUnFixe = (n) => {
+    for (let x = n.parentElement; x && x !== document.body; x = x.parentElement) if (["fixed", "sticky"].includes(getComputedStyle(x).position)) return true;
+    return false;
+  };
   document.addEventListener("focusin", (e) => {
     const champ = e.target;
-    if (!champ || !champ.matches || !champ.matches("input, select, textarea") || champ.closest(".modal-fond, .barre-action, .barre-onglets")) return;
-    requestAnimationFrame(() => {
-      const barres = [".barre-action", ".barre-onglets"].map((s) => document.querySelector(s)).filter((n) => n && n.getClientRects().length && getComputedStyle(n).position === "fixed");
-      const bas = Math.min(window.visualViewport ? window.visualViewport.height : innerHeight, ...barres.map((n) => n.getBoundingClientRect().top));
-      const r = champ.getBoundingClientRect();
-      if (r.bottom > bas - 8 && r.top > 0) window.scrollBy({ top: Math.min(r.bottom - bas + 16, r.top - 8) });
-    });
+    if (!champ || !champ.matches || !champ.matches("input, select, textarea") || Date.now() - touche.le > 1000 || !(touche.cible === champ || (touche.cible && champ.contains && (champ.contains(touche.cible) || (champ.labels && [...champ.labels].some((l) => l.contains(touche.cible))))))) return;
+    if (champ.closest(".modal-fond, .barre-action, .barre-onglets") || dansUnFixe(champ)) return;
+    requestAnimationFrame(() => auDessusDesBarres(champ));
   });
+}
 // Après chaque ajout dans la page (écran, feuille ouverte, graphique dessiné, période des Statistiques), une seule passe à l'image suivante :
 // indices de défilement des rangées, actions grisées hors connexion, format des dates vides (relecture de la PR 363). Seuls les ajouts de
 // nœuds comptent : la frappe dans un champ ne déclenche rien.

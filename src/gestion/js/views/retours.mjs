@@ -50,9 +50,9 @@ export function imageDe(r) {
   return zone;
 }
 
-const ONGLETS = (voit) => [
-  ["", tr("Mes retours")],
-  ["notes", tr("Ce que l'outil note")],
+// Le compte plateforme sans entreprise à lui (page de l'éditeur) n'a ni retours à lui ni journal d'usage : seulement la boîte et l'usage.
+const ONGLETS = (voit, sansEntreprise = false) => [
+  ...(sansEntreprise ? [] : [["", tr("Mes retours")], ["notes", tr("Ce que l'outil note")]]),
   ...(voit ? [["boite", tr("Boîte")], ["usage", tr("Utilisation de l'outil")]] : []),
 ];
 
@@ -61,10 +61,11 @@ export async function vueRetours(arg) {
   const a = await acces();
   const voit = await a.peutVoir(etat.session.id).catch(() => false);
   const onglet = ["notes", "boite", "usage"].includes(arg) ? arg : "";
+  const sansEntreprise = !etat.entiteId || !(etat.brut && (etat.brut.entites || []).some((e) => e.id === etat.entiteId));
   const racine = h("div", { class: "st rt-ecran", "data-titre": onglet === "boite" ? tr("Boîte des retours") : onglet === "usage" ? tr("Utilisation de l'outil") : onglet === "notes" ? tr("Ce que l'outil note") : tr("Mes retours"), "data-large": onglet === "boite" || onglet === "usage" ? true : null });
-  const nav = h("nav", { class: "rt-onglets", "aria-label": tr("Retours") }, ONGLETS(voit).map(([id, nom]) => h("a", { href: id ? `#/retours/${id}` : "#/retours", "aria-current": id === onglet ? "page" : null }, nom)));
+  const nav = h("nav", { class: "rt-onglets", "aria-label": tr("Retours") }, ONGLETS(voit, sansEntreprise).map(([id, nom]) => h("a", { href: id ? `#/retours/${id}` : "#/retours", "aria-current": id === onglet ? "page" : null }, nom)));
   const corps = h("div", { class: "rt-contenu" });
-  racine.append(h("div", { class: "entete" }, h("div", null, h("h1", null, onglet === "boite" ? tr("Retours reçus") : onglet === "usage" ? tr("Utilisation de l'outil") : tr("Retours")), h("p", { class: "sous" }, onglet === "boite" || onglet === "usage" ? tr("Visible de l'éditeur seul") : tr("Ce qui ne va pas dans l'outil, et ce que vous en avez dit"))), h("button", { type: "button", class: "principal", onclick: () => window.G_SIGNALER && window.G_SIGNALER.ouvrir({ ecran: location.hash, dossierId: null }) }, tr("Signaler"))), nav, corps);
+  racine.append(h("div", { class: "entete" }, h("div", null, h("h1", null, onglet === "boite" ? tr("Retours reçus") : onglet === "usage" ? tr("Utilisation de l'outil") : tr("Retours")), h("p", { class: "sous" }, onglet === "boite" || onglet === "usage" ? tr("Visible de l'éditeur seul") : tr("Ce qui ne va pas dans l'outil, et ce que vous en avez dit"))), sansEntreprise ? null : h("button", { type: "button", class: "principal", onclick: () => window.G_SIGNALER && window.G_SIGNALER.ouvrir({ ecran: location.hash, dossierId: null }) }, tr("Signaler"))), nav, corps);
   if ((onglet === "boite" || onglet === "usage") && !voit) {
     corps.append(vide(tr("Accès réservé"), tr("Cet écran est réservé au compte éditeur de l'outil.")));
     return racine;

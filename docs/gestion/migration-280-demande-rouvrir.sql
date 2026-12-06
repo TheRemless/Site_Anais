@@ -2,8 +2,8 @@
 -- La base l'interdisait (demandes_site_une_fois, migration 72) : seul « Annuler ce lien » (demande_site_delier, 24 heures) revenait en arrière.
 -- Règle validée par Jérémy : une demande refusée ou classée redevient « à traiter » ; une demande confirmée seulement si son dossier n'existe plus ou est annulé
 -- (sinon le dossier vivant resterait sans sa demande, et une seconde confirmation en créerait un autre).
--- Rend { ok, motif, demande } ; motif : rouverte, introuvable, droit, deja (elle est déjà à traiter), dossier_actif, statut.
--- À exécuter une seule fois, APRÈS les migrations 30 et 72. Idempotente. Retour : retour-280-demande-rouvrir.sql. Contrôle : verif-demande-rouvrir.mjs.
+-- Rend { ok, motif, demande } ; motif : rouverte, introuvable, droit, deja (elle est déjà à traiter), dossier_actif, corbeille (son dossier peut revenir), statut.
+-- Chaque remise en attente s'ajoute à decision.rouvertes (qui, quand, d'où, quel dossier). À exécuter une seule fois, APRÈS les migrations 30, 72 et 269. Idempotente. Retour : retour-280-demande-rouvrir.sql. Contrôle : verif-demande-rouvrir.mjs.
 begin;
 
 do $$
@@ -40,6 +40,11 @@ begin
     if coalesce(vivant, false) then
       return jsonb_build_object('ok', false, 'motif', 'dossier_actif');
     end if;
+    -- Son dossier dans la corbeille (le lien est parti avec lui, archiver_dossier le garde, migration 269) : il peut revenir. Remise en attente puis
+    -- confirmée de nouveau, la demande aurait deux dossiers une fois le premier rétabli.
+    if exists (select 1 from corbeille k where k.table_name = 'dossiers' and case when jsonb_typeof(k.liees -> 'demandes_site') = 'array' then k.liees -> 'demandes_site' else '[]'::jsonb end ? d.id::text) then
+      return jsonb_build_object('ok', false, 'motif', 'corbeille');
+    end if;
   elsif d.statut not in ('refusee', 'classee') then
     return jsonb_build_object('ok', false, 'motif', 'statut');
   end if;
@@ -48,7 +53,8 @@ begin
   update demandes_site
   set statut = 'nouvelle', dossier_id = null,
     decision = (coalesce(d.decision, '{}'::jsonb) - 'final' - 'relie')
-      || jsonb_build_object('rouverte', jsonb_build_object('le', now(), 'par', auth.uid(), 'statut', d.statut, 'dossier_id', d.dossier_id))
+      || jsonb_build_object('rouvertes', (case when jsonb_typeof(d.decision -> 'rouvertes') = 'array' then d.decision -> 'rouvertes' else '[]'::jsonb end)
+        || jsonb_build_array(jsonb_build_object('le', now(), 'par', auth.uid(), 'statut', d.statut, 'dossier_id', d.dossier_id)))
   where id = d.id;
   -- « figer » note qui et quand à chaque changement de statut : une demande de nouveau à traiter n'a pas de traitement.
   update demandes_site set traitee_le = null, traitee_par = null where id = d.id returning * into ligne;

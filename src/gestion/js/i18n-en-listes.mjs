@@ -92,6 +92,7 @@ export const EN_LISTES = {
   "La base n'est pas à jour pour ce geste : la mise en ligne n'est pas terminée.": "The database is not up to date for this action: the release is not finished.",
   "Cette demande est déjà à traiter.": "This request is already to be handled.",
   "Son dossier existe encore : annulez-le ou corrigez-le depuis sa fiche.": "Its file still exists: cancel or correct it from its page.",
+  "Son dossier est dans la corbeille : rétablissez-le, ou supprimez-le définitivement, avant de remettre la demande en attente.": "Its file is in the bin: restore it, or delete it for good, before putting the request back on hold.",
   "Remettre cette demande en attente ? Elle redevient à traiter, dans la liste et les chiffres. Rien n'est envoyé au client.": "Put this request back on hold? It is to be handled again, in the list and the figures. Nothing is sent to the client.",
   "La demande n'a pas pu être remise en attente : {message}": "The request could not be put back on hold: {message}",
   "Cette demande ne peut pas être remise en attente.": "This request cannot be put back on hold.",

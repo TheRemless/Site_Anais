@@ -58,12 +58,17 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       }
       expect(appeler).toBeGreaterThanOrEqual(4);
       await sansDebordement(page);
-      // Une confirmation : où est le dossier, sans bouton qui la défasse ; un refus : il ne se rouvre pas d'ici.
+      // Une confirmation sans dossier vivant et un refus : « Remettre en attente » (migration 280, décision du 06.12.2026), jamais « Défaire ».
       const confirmee = cartes.filter({ hasText: "FOUR-Q8ZA" });
       await expect(confirmee.locator(".dsite-trace")).toContainText(gestion.t("Confirmée"));
-      await expect(confirmee.locator(".dsite-suite")).toContainText(gestion.t("Le dossier créé par cette confirmation n'est plus disponible (supprimé, ou hors de vos droits). La demande reste « Confirmée »."));
+      await expect(confirmee.locator(".dsite-suite")).toContainText(gestion.t("Le dossier créé par cette confirmation n'est plus disponible (supprimé, ou hors de vos droits). Remise en attente, la demande redevient à traiter."));
       const refusee = cartes.filter({ hasText: "PP-3D7W" });
-      await expect(refusee.locator(".dsite-suite")).toContainText(gestion.t("Si ce refus était une erreur, la demande ne se rouvre pas depuis cet écran : écrivez au client et créez son dossier vous-même."));
+      await expect(refusee.locator(".dsite-suite")).toContainText(gestion.t("Si ce refus était une erreur, remettez la demande en attente : elle redevient à traiter."));
+      for (const c of [confirmee, refusee]) {
+        const b = c.getByRole("button", { name: gestion.t("Remettre en attente") });
+        await expect(b).toHaveCount(1);
+        expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      }
       await expect(page.getByRole("button", { name: /Rouvrir|Reopen|Défaire|Undo/ })).toHaveCount(0);
     });
 

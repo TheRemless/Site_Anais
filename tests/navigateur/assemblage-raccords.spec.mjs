@@ -106,34 +106,32 @@ test("téléphone, fiche de l'agence : « Montant reçu » de « Enregistrer un 
   await gestion.entreprise("Agence démo");
   const donnees = await gestion.donnees("?demo");
   const agence = donnees.entites.find((e) => e.nom === "Agence démo").id;
+  const plafond = () => page.evaluate(() => Math.min(innerHeight, ...[".barre-action", ".barre-onglets"].map((s) => document.querySelector(s)).filter((n) => n && n.getClientRects().length).map((n) => n.getBoundingClientRect().top)));
+  const depasse = async (champ) => { const b = await champ.boundingBox(); return b.y + b.height - (await plafond()); };
   let essaye = 0;
   for (const d of donnees.dossiers.filter((x) => x.entite_id === agence && !x.annule)) {
     await gestion.aller(`#/dossier/${d.id}`);
     const ouvrir = page.getByRole("button", { name: gestion.t("Enregistrer un paiement"), exact: true }).first();
     if (!(await page.locator(".barre-action").count()) || !(await ouvrir.count())) continue;
     await page.evaluate(() => window.scrollTo(0, 0));
+    // 1. Le formulaire ouvert par son bouton : le champ du montant prend le focus au-dessus des barres.
     await ouvrir.click();
     const champ = page.locator(".zone-paiement input[inputmode=decimal]").first();
-    await expect(champ).toBeVisible();
-    // Le cas vu : le champ à moitié sous les barres, à l'écran pour le navigateur. On le place là, puis on le touche par sa partie visible.
+    await expect(champ).toBeFocused();
+    await expect.poll(() => depasse(champ), { message: "ouvert par son bouton, le champ est au-dessus des barres" }).toBeLessThanOrEqual(0.5);
+    // 2. Le champ touché alors qu'il est à moitié sous les barres (le navigateur le croit visible et ne défile pas) : la page remonte.
+    await champ.evaluate((n) => n.blur());
     await page.evaluate(() => {
       const c = document.querySelector(".zone-paiement input[inputmode=decimal]");
       const barres = [".barre-action", ".barre-onglets"].map((s) => document.querySelector(s)).filter((n) => n && n.getClientRects().length).map((n) => n.getBoundingClientRect().top);
-      const plafond = Math.min(innerHeight, ...barres);
-      window.scrollBy(0, c.getBoundingClientRect().top - (plafond - 12));
+      window.scrollBy(0, c.getBoundingClientRect().top - (Math.min(innerHeight, ...barres) - 12));
     });
+    expect(await depasse(champ), "placé à moitié sous les barres").toBeGreaterThan(0);
     const boite = await champ.boundingBox();
     await page.mouse.click(boite.x + 20, boite.y + 4);
     await expect(champ).toBeFocused();
-    await page.waitForTimeout(400);
-    const mesure = await page.evaluate(() => {
-      const r = (s) => { const n = document.querySelector(s); return n && n.getClientRects().length ? n.getBoundingClientRect() : null; };
-      const champ = document.activeElement.getBoundingClientRect();
-      const barres = [r(".barre-action"), r(".barre-onglets")].filter(Boolean);
-      return { haut: champ.top, bas: champ.bottom, plafond: Math.min(innerHeight, ...barres.map((b) => b.top)) };
-    });
-    expect(mesure.haut, "le haut du champ est à l'écran").toBeGreaterThanOrEqual(0);
-    expect(mesure.bas, "le bas du champ passe au-dessus de la barre d'action et de la barre du bas").toBeLessThanOrEqual(mesure.plafond + 0.5);
+    await expect.poll(() => depasse(champ), { message: "touché, le champ remonte au-dessus des barres" }).toBeLessThanOrEqual(0.5);
+    expect((await champ.boundingBox()).y, "et son haut reste à l'écran").toBeGreaterThanOrEqual(0);
     essaye++;
     break;
   }

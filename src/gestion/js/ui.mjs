@@ -305,6 +305,20 @@ const CHAMPS = "input:not([type=hidden]):not([type=button]):not([type=submit]):n
 // `cache` : la fenêtre travaille sans se montrer (une carte de l'agent validée d'un geste passe par la fiche de création sans l'afficher).
 // `plein` (26.11.2026) : sur téléphone, une feuille plein écran au-dessus du clavier ; le contenu gère lui-même ce qui défile (une liste
 // longue qui défile seule sous une recherche fixe, comme l'ajout d'un service). Sur ordinateur, une grande fenêtre de hauteur fixe.
+
+// Téléphone : remonte la page de ce qu'il faut pour qu'un champ passe au-dessus de la barre d'action collante et de la barre du bas (constat du
+// 06.12.2026, fiche de l'agence). La partie visible est celle du viewport visuel (clavier de l'iPhone ouvert : décalée de offsetTop). Sans barre fixe
+// (ordinateur), seul le bas de l'écran compte. Ne fait rien pour un champ déjà visible ou dont le haut est hors de l'écran.
+export function auDessusDesBarres(champ) {
+  if (!champ || !champ.getBoundingClientRect) return;
+  const vv = window.visualViewport;
+  const barres = [...document.querySelectorAll(".barre-action, .barre-onglets")].filter((n) => n.getClientRects().length && getComputedStyle(n).position === "fixed");
+  const haut = vv ? vv.offsetTop : 0;
+  const bas = Math.min(vv ? vv.offsetTop + vv.height : innerHeight, ...barres.map((n) => n.getBoundingClientRect().top));
+  const r = champ.getBoundingClientRect();
+  if (r.bottom > bas - 8 && r.top > haut) window.scrollBy({ top: Math.min(r.bottom - bas + 16, r.top - haut - 8), behavior: "instant" });
+}
+
 // `classe` (06.12.2026) : une classe de plus sur la fenêtre et « <classe>-fond » sur son fond (la feuille Dire, dire.mjs, se place autrement).
 export function modal(titre, contenu, { large = false, feuille = false, plein = false, protege = true, brouillon = null, ferme: apres = null, cache = false, retenue = null, classe = "" } = {}) {
   const precedent = document.activeElement;

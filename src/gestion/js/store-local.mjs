@@ -1296,7 +1296,7 @@ export function creer() {
       delete reste.final;
       delete reste.relie;
       const avant = { statut: d.statut, dossier_id: d.dossier_id };
-      Object.assign(d, { statut: "nouvelle", dossier_id: null, decision: { ...reste, rouverte: { le, par: utilisateur.user_id, statut: avant.statut, dossier_id: avant.dossier_id } }, traitee_le: null, traitee_par: null, updated_at: le });
+      Object.assign(d, { statut: "nouvelle", dossier_id: null, decision: { ...reste, rouvertes: [...(Array.isArray(reste.rouvertes) ? reste.rouvertes : []), { le, par: utilisateur.user_id, statut: avant.statut, dossier_id: avant.dossier_id }] }, traitee_le: null, traitee_par: null, updated_at: le });
       journaliser("demandes_site", "update", d, { statut: { avant: avant.statut, apres: "nouvelle" }, dossier_id: { avant: avant.dossier_id, apres: null } });
       sauve();
       setTimeout(() => ecouteurs.forEach((f) => f()), 0);

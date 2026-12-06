@@ -3,6 +3,16 @@
 -- À lancer AVANT les retours de la 268 et des 265 à 267. Rejouable.
 begin;
 
+-- Les paiements retirés des dossiers encore dans la corbeille : écrits au journal comme le fait le retour de la 265 pour les autres (rien ne se perd :
+-- rétabli après les retours, un tel dossier revient sans eux).
+insert into journal (entite_id, user_id, table_name, action, cible, libelle, details, created_at)
+select (r ->> 'entite_id')::uuid, nullif(r ->> 'retire_par', '')::uuid, 'paiements', 'delete', r ->> 'paiement_id', 'Paiement retiré (dossier dans la corbeille) avant le retour de la migration 269 : ' || coalesce(r ->> 'motif', ''),
+       jsonb_build_object('montant', (r ->> 'montant')::numeric, 'date', r ->> 'date', 'moyen', r ->> 'moyen', 'type', r ->> 'type', 'note', r ->> 'note', 'motif', r ->> 'motif', 'dossier_id', r ->> 'dossier_id', 'retire_le', r ->> 'retire_le'),
+       coalesce((r ->> 'retire_le')::timestamptz, now())
+from corbeille c cross join lateral jsonb_array_elements(case when jsonb_typeof(c.liees -> 'paiements_retires') = 'array' then c.liees -> 'paiements_retires' else '[]'::jsonb end) r
+where c.table_name = 'dossiers'
+  and not exists (select 1 from journal j where j.table_name = 'paiements' and j.action = 'delete' and j.cible = r ->> 'paiement_id' and j.details ? 'motif');
+
 create or replace function paiements_retires_signer() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   new.retire_le := now();

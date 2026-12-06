@@ -70,7 +70,10 @@ begin
     'paiements_retires', coalesce((select jsonb_agg(to_jsonb(x)) from paiements_retires x where x.dossier_id = old.id), '[]'::jsonb),
     'dossiers_gardes', coalesce((select jsonb_agg(to_jsonb(x)) from dossiers_gardes x where x.dossier_id = old.id), '[]'::jsonb),
     'dossier_annulations', coalesce((select jsonb_agg(to_jsonb(x)) from dossier_annulations x where x.dossier_id = old.id), '[]'::jsonb),
-    'dossier_annulations_documents', coalesce((select jsonb_agg(to_jsonb(x)) from dossier_annulations_documents x where x.dossier_id = old.id), '[]'::jsonb)), auth.uid());
+    'dossier_annulations_documents', coalesce((select jsonb_agg(to_jsonb(x)) from dossier_annulations_documents x where x.dossier_id = old.id), '[]'::jsonb),
+    -- Les demandes du site confirmées par ce dossier (leur lien part, « on delete set null ») : la restauration le remet, et tant que le dossier est dans la
+    -- corbeille, elles ne se remettent pas en attente (demande_site_rouvrir, migration 280).
+    'demandes_site', coalesce((select jsonb_agg(s.id) from demandes_site s where s.dossier_id = old.id), '[]'::jsonb)), auth.uid());
   if coalesce(current_setting('gestion.effacement', true), '') <> 'oui' then
     delete from corbeille c where c.entite_id in (select e.id from entites e where e.organisation_id = (select organisation_id from entites where id = old.entite_id)) and c.supprime_le < now() - interval '90 days';
   end if;
@@ -102,8 +105,11 @@ declare
   c corbeille;
   did uuid;
   cid uuid;
+  x text;
 begin
-  select * into c from corbeille where id = p_id and table_name = 'dossiers';
+  -- Sous verrou (relecture de l'assemblage) : un ménage de la corbeille au même moment attend, puis ne trouve plus la ligne ; il ne vide pas les copies
+  -- des documents ni les fichiers d'un dossier en train de revenir.
+  select * into c from corbeille where id = p_id and table_name = 'dossiers' for update;
   if not found then
     raise exception 'Dossier introuvable dans la corbeille';
   end if;
@@ -134,8 +140,15 @@ begin
   perform restaurer_lignes('dossiers_gardes', coalesce(c.liees->'dossiers_gardes', '[]'::jsonb));
   perform restaurer_lignes('dossier_annulations', coalesce(c.liees->'dossier_annulations', '[]'::jsonb));
   perform restaurer_lignes('dossier_annulations_documents', (select coalesce(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements(coalesce(c.liees->'dossier_annulations_documents', '[]'::jsonb)) e
-    where exists (select 1 from dossier_annulations a where a.id = (e->>'annulation_id')::uuid)));
+    where exists (select 1 from dossier_annulations a where a.id = (e->>'annulation_id')::uuid) and exists (select 1 from documents z where z.id = (e->>'document_id')::uuid)));
   perform set_config('gestion.restauration', '', true);
+  -- Les demandes du site que ce dossier avait confirmées retrouvent leur lien, si elles l'attendent encore (confirmées, sans dossier). La garde « une fois »
+  -- (migration 72) laisse passer l'écriture d'une fonction qui pose ce réglage pour cette demande.
+  for x in select jsonb_array_elements_text(coalesce(c.liees->'demandes_site', '[]'::jsonb)) loop
+    perform set_config('gestion.delier_demande', x, true);
+    update demandes_site set dossier_id = did where id = x::uuid and statut = 'confirmee' and dossier_id is null;
+  end loop;
+  perform set_config('gestion.delier_demande', '', true);
   -- Le montant gardé se ramène à ce qui dépasse encore, comme après toute écriture d'argent (266).
   perform recalculer_dossier(did);
   delete from corbeille where id = p_id;

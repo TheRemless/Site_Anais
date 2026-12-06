@@ -1,6 +1,6 @@
 import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, gardeDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
-import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur, erreurChamp } from "../ui.mjs";
+import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur, erreurChamp, auDessusDesBarres } from "../ui.mjs";
 import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
 import { uid, modesPaiement, CONTENU_DEFAUT } from "../defauts.mjs";
 import { patchEnvoi, etatEnvoi, numeroVerrouille, localeEnRetard, ecartRecu } from "../documents-calc.mjs";
@@ -559,8 +559,11 @@ function ficheDossierVue(id) {
     paiementOuvert = true;
     majPaiement();
     ouvrirSection(zonePaiement);
-    if (defiler) formPaiement.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    const doux = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (defiler) formPaiement.scrollIntoView({ block: "center", behavior: doux ? "smooth" : "auto" });
     montantP.focus({ preventScroll: true });
+    // Le champ du montant au-dessus de la barre d'action et de la barre du bas (téléphone), une fois le défilement fini.
+    if (defiler) setTimeout(() => auDessusDesBarres(montantP), doux ? 600 : 0);
   };
 
   // Corriger un paiement mal saisi (date, montant, type, moyen, note, montant et devise d'origine) sans le supprimer et le ressaisir. Le sens (reçu ou remboursé) ne change pas.

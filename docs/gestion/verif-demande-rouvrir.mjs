@@ -80,9 +80,12 @@ for (const statut of ["refusee", "classee"]) {
   const r = await rouvrir(u.mook, id);
   const x = await lue(id);
   ok(r.ok === true && r.motif === "rouverte" && x.statut === "nouvelle" && x.traitee_le === null && x.traitee_par === null, `${statut} : remise en attente, sans traitement`);
-  ok(x.decision.rouverte && x.decision.rouverte.statut === statut && x.decision.rouverte.par === u.mook && x.decision.motif === "complet", `${statut} : la trace dit d'où elle revient et qui l'a fait, le motif d'avant reste lisible`);
+  const trace = (x.decision.rouvertes || []).at(-1) || {};
+  ok(trace.statut === statut && trace.par === u.mook && x.decision.motif === "complet", `${statut} : la trace dit d'où elle revient et qui l'a fait, le motif d'avant reste lisible`);
   const deux = await rouvrir(u.nani, id);
   ok(deux.ok === false && deux.motif === "deja", `${statut} : la remettre deux fois : rien de plus`);
+  await db.query("update demandes_site set statut = $2 where id = $1", [id, statut]);
+  ok((await rouvrir(u.nani, id)).ok === true && (await lue(id)).decision.rouvertes.length === 2, `${statut} : traitée de nouveau puis remise en attente : les deux remises restent dans la trace`);
 }
 
 console.log("== Confirmée : seulement sans dossier vivant ==");
@@ -94,12 +97,20 @@ console.log("== Confirmée : seulement sans dossier vivant ==");
   await db.query("update dossiers set annule = true where id = $1", [vivant]);
   const r2 = await rouvrir(u.nani, id);
   const x = await lue(id);
-  ok(r2.ok === true && x.statut === "nouvelle" && x.dossier_id === null && !("final" in x.decision) && x.decision.rouverte.dossier_id === vivant, "dossier annulé : remise en attente, le lien part, la trace garde le dossier d'avant");
+  ok(r2.ok === true && x.statut === "nouvelle" && x.dossier_id === null && !("final" in x.decision) && x.decision.rouvertes.at(-1).dossier_id === vivant, "dossier annulé : remise en attente, le lien part, la trace garde le dossier d'avant");
+  // Dossier à la corbeille : il peut revenir, la demande attend (sinon, rétabli, il ferait un second dossier pour une seule demande).
   const parti = await dossier();
   const id2 = await demande("confirmee", { dossier: parti, decision: { final: {} } });
-  await db.query("delete from dossiers where id = $1", [parti]);
+  ok((await essaie(u.nani, "delete from dossiers where id = $1", [parti])).ok && (await lue(id2)).dossier_id === null, "dossier mis à la corbeille : le lien part avec lui");
   const r3 = await rouvrir(u.mook, id2);
-  ok(r3.ok === true && (await lue(id2)).statut === "nouvelle", "dossier supprimé : remise en attente");
+  ok(r3.ok === false && r3.motif === "corbeille" && (await lue(id2)).statut === "confirmee", "dossier dans la corbeille : refusé (corbeille), rien ne change");
+  const corb = (await un("select id from corbeille where table_name = 'dossiers' and ligne ->> 'id' = $1", [parti])).id;
+  const rest = await essaie(u.nani, "select restaurer_dossier($1) r", [corb]);
+  ok(rest.ok && (await lue(id2)).dossier_id === parti, `dossier rétabli : la demande retrouve son lien (${rest.err || "ok"})`);
+  ok((await essaie(u.nani, "delete from dossiers where id = $1", [parti])).ok, "remis à la corbeille");
+  await db.query("delete from corbeille where table_name = 'dossiers' and ligne ->> 'id' = $1", [parti]);
+  const r4 = await rouvrir(u.mook, id2);
+  ok(r4.ok === true && (await lue(id2)).statut === "nouvelle", "supprimé définitivement : remise en attente");
 }
 
 console.log("== Droits ==");
