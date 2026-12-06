@@ -12,6 +12,8 @@ import { libelleUnite } from "../partenaires-calc.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
 import { modeTrajet } from "../operations-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+import { montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { DROITS_BROCHURE, comparerBrochure, changerCible, compter, planBrochure, ciblesPossibles, phraseAgeEnfant, memePartenaire, signauxLigne, completerLigne, fichePartenaireDepuisBrochure, masquerNets, texteSurLigne } from "../brochure-calc.mjs";
 import { GROUPES } from "./partenaires.mjs";
 import { messageErreur } from "./assistant-demande.mjs";
@@ -381,12 +383,18 @@ function ecranBrochure(p, { aEcrit, fini, depuisAgent = null }) {
               // Seulement ce qui change par rapport à la lecture : appliquer sans rien toucher ne marque rien « saisi à la main ».
               for (const el of corps.querySelectorAll("input[data-cle]")) if (el.value.trim() !== "" && el.value.trim() !== (el.dataset.lu || "")) saisie[el.dataset.cle] = el.value.trim();
               if (l.genre === "trajet" && lendemain.checked !== !!lu.lendemain) saisie.lendemain = lendemain.checked;
+              // Un prix qui ne se lit pas arrête tout, avec sa raison : l'ancien resterait en place sans que rien le dise.
+              for (const el of corps.querySelectorAll("input[inputmode=decimal]")) {
+                const { erreur } = lireMontant(saisie[el.dataset.cle]);
+                if (saisie[el.dataset.cle] && erreur) return refuserMontant(el, refusMontant(erreur));
+              }
               appliquer(l, saisie);
             },
           },
           tr("Appliquer")
         )
       );
+      corps.querySelectorAll("input[inputmode=decimal]").forEach((el) => montrerCompris(el, () => reglages().devise));
       return h("details", { class: "brochure-completer", ...(l.statut === "illisible" ? { open: true } : {}) }, h("summary", null, l.statut === "illisible" ? tr("Compléter la ligne") : tr("Corriger ou compléter")), corps);
     };
 

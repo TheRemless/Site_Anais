@@ -678,7 +678,7 @@ function ficheDossierVue(id) {
         const phrase = tr("Solder l'écart de {montant} ? Il s'enregistre comme « écart soldé » (frais Wise, change) : le dossier est soldé et sort de « À encaisser ». Supprimez cette ligne si l'argent arrive finalement.", { montant: fm(ecart.montant) });
         if (!(await confirmer(phrase, tr("Solder l'écart")))) return;
         try {
-          await inserer("paiements", { dossier_id: d.id, date: ajd, montant: ecart.montant, type: "ecart", moyen: "", origine_montant: null, origine_devise: "", note: tr("Frais ou écart de change") });
+          await inserer("paiements", { dossier_id: d.id, date: jourLocal(), montant: ecart.montant, type: "ecart", moyen: "", origine_montant: null, origine_devise: "", note: tr("Frais ou écart de change") });
           toast(tr("Écart soldé."));
           rafraichir();
         } catch (err) {

@@ -429,6 +429,12 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
   };
   boite.addEventListener("input", marquer);
   boite.addEventListener("change", marquer);
+  // Reprise d'un brouillon : « valeur-posee » prévient ce qui lit le champ (le montant compris), sans passer pour une frappe.
+  const poser = (valeurs) =>
+    champs().forEach((c, i) => {
+      if (c.type === "checkbox" || c.type === "radio") c.checked = valeurs[i] === "1";
+      else (c.value = valeurs[i]), c.dispatchEvent(new Event("valeur-posee"));
+    });
   if (brouillon) {
     let brut = null;
     try {
@@ -438,16 +444,13 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     }
     const valeurs = brut ? lireBrouillon(brut, depart.length) : null;
     if (valeurs) {
-      champs().forEach((c, i) => {
-        if (c.type === "checkbox" || c.type === "radio") c.checked = valeurs[i] === "1";
-        else c.value = valeurs[i];
-      });
+      poser(valeurs);
       touche = true;
       const note = h(
         "p",
         { class: "brouillon-note", role: "status" },
         tr("Votre saisie précédente a été reprise."),
-        h("button", { class: "lien", type: "button", onclick: () => (champs().forEach((c, i) => (c.type === "checkbox" || c.type === "radio" ? (c.checked = depart[i] === "1") : (c.value = depart[i]))), effacer(), (touche = false), note.remove()) }, tr("Repartir de zéro"))
+        h("button", { class: "lien", type: "button", onclick: () => (poser(depart), effacer(), (touche = false), note.remove()) }, tr("Repartir de zéro"))
       );
       corps.prepend(note);
     }

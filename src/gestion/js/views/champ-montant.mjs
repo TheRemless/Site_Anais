@@ -37,6 +37,7 @@ export function montrerCompris(entree, devise = "") {
     if (entree.getAttribute("aria-invalid")) erreurChamp(entree, null);
     maj();
   });
+  entree.addEventListener("valeur-posee", maj);
   entree.after(p);
   maj();
   return maj;

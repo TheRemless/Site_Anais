@@ -35,7 +35,7 @@ test("bandeau « Recalculer » : affiché hors de la liste des commissions en at
 test("point 84 : la commission Taxi saisie se modifie, avec une date de réception", () => {
   const s = source("views/taxi-hier.mjs");
   assert.match(s, /tr\("Modifier"\)/);
-  assert.match(s, /type: "date", value: \(edition && x\.recueLe\) \|\| ajd, max: ajd/, "date de réception préremplie, aujourd'hui par défaut, jamais dans le futur");
+  assert.match(s, /type: "date", value: \(edition && x\.recueLe\) \|\| jour, max: jour/, "date de réception préremplie, aujourd'hui par défaut, jamais dans le futur");
   assert.match(s, /valeursCommission\(montant\.value, \{ recue: recue\.checked, date: date\.value \}\)/, "la date saisie remplace la date du jour");
   assert.match(s, /if \(!recue\.checked\) Object\.assign\(valeurs, \{ commission_recue: null, commission_recue_le: null \}\)/, "décocher « Déjà reçue » efface la réception");
   assert.match(s, /saisiesRecentes\.add\(r\.id\)/, "la course saisie reste à l'écran pour être corrigée");

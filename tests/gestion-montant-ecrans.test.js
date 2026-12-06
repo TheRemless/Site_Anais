@@ -2,6 +2,7 @@
 // cents, un montant illisible ou une date future n'écrivent rien et disent pourquoi. Données inventées de la démo.
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { installerDom } from "./aides-dom.mjs";
 
 installerDom();
@@ -176,4 +177,28 @@ test("Comptabilité, « reçu en espèces » : montant relu sous le champ, illis
   taper(montant, "1.80.5");
   await envoyer(montant);
   assert.match(erreurs().join(" "), /Montant ambigu/);
+});
+
+test("brouillon repris puis « Repartir de zéro » : le montant compris suit le champ (R482-B2)", async () => {
+  const { modal, h, champ } = await import("../src/gestion/js/ui.mjs");
+  const { montrerCompris } = await import("../src/gestion/js/views/champ-montant.mjs");
+  const cle = "gestion-brouillon:essai-montant";
+  const { ecrireBrouillon } = await import("../src/gestion/js/mobile-calc.mjs");
+  sessionStorage.setItem(cle, ecrireBrouillon(["9.999"]));
+  const entree = entreeMontant({ id: "br-montant", value: "2400" });
+  const form = h("form", null, champ("Vendu", entree));
+  montrerCompris(entree, "THB");
+  modal("Essai", form, { brouillon: "essai-montant" });
+  const ligne = () => entree.closest(".champ").textContent;
+  assert.equal(entree.value, "9.999");
+  assert.match(ligne(), /Compris : .*9.?999/);
+  [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Repartir de zéro").click();
+  assert.equal(entree.value, "2400");
+  assert.match(ligne(), /Compris : .*2.?400/);
+});
+
+test("« solder l'écart » et commission Taxi datent du jour de l'organisation (R482-B7)", () => {
+  const lire = (f) => fs.readFileSync(new URL(`../src/gestion/js/views/${f}`, import.meta.url), "utf8");
+  assert.match(lire("dossier.mjs"), /inserer\("paiements", \{ dossier_id: d\.id, date: jourLocal\(\), montant: ecart\.montant/);
+  assert.match(lire("taxi-hier.mjs"), /const jour = jourLocal\(\);/);
 });

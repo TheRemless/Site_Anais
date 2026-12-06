@@ -507,12 +507,16 @@ function editeurVue(id) {
           // Net de la ligne, par unité : saisi ici quand il manque (ligne tapée par Mook, sans droit « nets », ou prestation sans net au catalogue).
           // Il ne compte pas dans l'empreinte d'envoi : le compléter ne marque pas la facture « modifiée depuis l'envoi » (17.11.2026).
           peut("partenaires.nets") && l.kind === "ligne" && !l.paye_sur_place
-            ? champ(tr("Net partenaire, par unité"), h("input", { id: `l${l.id}-net`, inputmode: "decimal", autocomplete: "off", value: l.net ?? "", oninput: (e) => {
+            ? champ(tr("Net partenaire, par unité"), h("input", { id: `l${l.id}-net`, inputmode: "decimal", autocomplete: "off", value: l.net ?? "", onfocus: (e) => (e.target.netAvant = l.net), oninput: (e) => {
               // Même lecture que la saisie rapide : un texte non reconnu ou négatif ne touche pas au net déjà enregistré.
               // En cours de frappe sur un séparateur (« 12, ») : ni erreur ni écriture.
               if (/[.,'’]$/.test(e.target.value.trim())) return erreurChamp(e.target, null);
               const m = montantSaisi(e.target.value);
-              if (m.erreur && m.erreur !== "vide") return erreurChamp(e.target, m.erreur === "negatif" ? tr("Le montant ne peut pas être négatif.") : tr("Montant non reconnu : des chiffres seulement, par exemple 1200 ou 1200,50."));
+              if (m.erreur && m.erreur !== "vide") {
+                // Les touches précédentes ont écrit une lecture provisoire (« 0.80 » avant « 0.800 ») : le net d'avant revient.
+                if (e.target.netAvant !== undefined) (l.net = e.target.netAvant), change();
+                return erreurChamp(e.target, m.erreur === "negatif" ? tr("Le montant ne peut pas être négatif.") : tr("Montant non reconnu : des chiffres seulement, par exemple 1200 ou 1200,50."));
+              }
               erreurChamp(e.target, null);
               l.net = m.erreur ? null : m.valeur;
               change();

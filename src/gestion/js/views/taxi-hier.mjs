@@ -15,6 +15,7 @@ import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { tr } from "../i18n.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 
 const netDe = (r) => etat.db.reservations_nets.find((n) => n.reservation_id === r.id) || null;
 // Les courses dont la commission a été saisie depuis l'ouverture de l'outil restent à l'écran avec « Modifier » : une faute de frappe se corrige
@@ -70,12 +71,14 @@ export function sectionCommissionsHier(rafraichir) {
     const r = x.reservation;
     const montant = entreeMontant({ id: `com-${r.id}`, placeholder: devise, value: edition ? String(x.montant) : "", "aria-label": tr("Commission en {devise}", { devise }), "data-autofocus": "" });
     const recue = h("input", { id: `com-recue-${r.id}`, type: "checkbox", checked: edition && x.recue });
-    const date = h("input", { id: `com-le-${r.id}`, type: "date", value: (edition && x.recueLe) || ajd, max: ajd, "aria-label": tr("Reçue le") });
+    // La réception d'une commission se date au jour de l'organisation, comme un paiement.
+    const jour = jourLocal();
+    const date = h("input", { id: `com-le-${r.id}`, type: "date", value: (edition && x.recueLe) || jour, max: jour, "aria-label": tr("Reçue le") });
     const champDate = h("label", { class: "taxi-commission-champ", hidden: !recue.checked }, h("span", null, tr("Reçue le")), date);
     recue.addEventListener("change", () => (champDate.hidden = !recue.checked));
     const enregistrer = async (e) => {
       e.preventDefault();
-      if (recue.checked && (!date.value || date.value > ajd)) return toast(tr("Indiquez la date de réception, aujourd'hui au plus tard."), true), date.focus();
+      if (recue.checked && (!date.value || date.value > jour)) return toast(tr("Indiquez la date de réception, aujourd'hui au plus tard."), true), date.focus();
       const valeurs = valeursCommission(montant.value, { recue: recue.checked, date: date.value });
       if (!valeurs) {
         const { erreur } = lireMontant(montant.value);
