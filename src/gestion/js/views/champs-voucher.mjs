@@ -223,7 +223,7 @@ export function blocServiceCreation({ service, saisie: s, taxi = false, prefixe,
     resume.textContent = resumeSaisie(s);
     if (surSaisie) surSaisie(s);
   };
-  const titre = taxi ? "Booking confirmation" : TITRES_VOUCHER[service.type] || tr("Réservation");
+  const titre = taxi ? tr("Confirmation de réservation") : TITRES_VOUCHER[service.type] || tr("Réservation");
   // Replié, le bloc dit ce qui est déjà rempli : « 08:30 · Lanta Sand Resort ».
   const resume = h("span", { class: "creation-voucher-resume" }, resumeSaisie(s));
   const bloc = h(

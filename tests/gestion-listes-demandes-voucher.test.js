@@ -358,19 +358,23 @@ test("écran Demandes du site : la suite d'une demande traitée dit où est le d
   assert.equal(ouvert.querySelector(".dsite-suite a.dsite-ouvrir").getAttribute("href"), `#/dossier/${dossier.id}`);
   assert.ok(ouvert.querySelector(".dsite-trace"), "qui et quand");
   assert.match(ouvert.querySelector(".dsite-trace").textContent, /^Confirmée le /);
-  assert.equal(ouvert.querySelectorAll("button").filter((b) => /Rouvrir|Annuler la confirmation|Défaire/.test(b.textContent)).length, 0, "l'écran ne défait rien");
+  assert.equal(ouvert.querySelectorAll("button").filter((b) => /Rouvrir|Remettre en attente|Annuler la confirmation|Défaire/.test(b.textContent)).length, 0, "dossier vivant : l'écran ne défait rien");
   assert.match((await carte("ESSAI-ABSENT")).querySelector(".dsite-suite").textContent, /n'est plus disponible/);
-  assert.match((await carte("ESSAI-REFUS")).querySelector(".dsite-suite").textContent, /ne se rouvre pas depuis cet écran/);
-  assert.match((await carte("ESSAI-CLASSEE")).querySelector(".dsite-suite").textContent, /classée sans réponse/);
+  // D18 (b), migration 280 (décision du 06.12.2026) : une demande refusée ou classée se remet en attente.
+  for (const ref of ["ESSAI-REFUS", "ESSAI-CLASSEE"]) {
+    const c = await carte(ref);
+    assert.match(c.querySelector(".dsite-suite").textContent, ref === "ESSAI-REFUS" ? /remettez la demande en attente/ : /classée sans réponse\. Remise en attente/);
+    assert.equal([...c.querySelectorAll(".dsite-suite button")].filter((b) => b.textContent === "Remettre en attente").length, 1, `${ref} : « Remettre en attente »`);
+  }
   // Le lieu de pickup manquant d'une demande à traiter : dit tout de suite, par entreprise (excursions : pickup ; taxi : prise en charge).
   assert.match((await carte("ESSAI-SANS-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque").textContent, /Pas d'hôtel ni de lieu de pickup/);
   assert.equal((await carte("ESSAI-AVEC-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque"), null);
   await E.changerEntite(etat.brut.entites.find((e) => e.slug === "taxi").id, { naviguer: false });
   assert.match((await carte("ESSAI-TAXI-SANS-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque").textContent, /Pas de lieu de prise en charge/);
   await E.changerEntite(secret().id, { naviguer: false });
-  // Une demande refusée n'a que « Revoir la réponse » : aucun geste qui défasse ou réécrive le refus.
+  // Une demande refusée : « Revoir la réponse » et « Remettre en attente » (migration 280), aucun geste qui réécrive le refus lui-même.
   const refus = await carte("ESSAI-REFUS");
-  assert.deepEqual(refus.querySelectorAll(".dsite-actions button").map((b) => b.textContent.trim()), ["Revoir la réponse"]);
+  assert.deepEqual(refus.querySelectorAll(".dsite-actions button").map((b) => b.textContent.trim()), ["Remettre en attente", "Revoir la réponse"]);
   for (const ref of ["ESSAI-OUVERT", "ESSAI-ABSENT", "ESSAI-CLASSEE"]) assert.equal((await carte(ref)).querySelectorAll(".dsite-actions button").filter((b) => /Confirmer|Refuser|Rouvrir|Classer/.test(b.textContent)).length, 0, `${ref} : rien à refaire d'ici`);
 });
 

@@ -42,11 +42,11 @@ export const DEVISES_PAYS = {
 
 // Messages anglais des modèles : les textes types sans les phrases propres à Koh Lanta (avis, frais de parc national).
 const NEUTRE = {
-  "rappel-en": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\n\nHave a great day,\n{entreprise}",
-  "avis-en": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nHope to see you again,\n{entreprise}",
+  "rappel-en": "Hello {prenom},\n\nA quick reminder for tomorrow: {prestation}.\nPickup at {heure} from {hotel}. Please be ready a few minutes early, with your voucher on your phone.\n\nHave a great day!",
+  "avis-en": "Hello {prenom},\n\nWe hope you enjoyed {prestation}! If you have two minutes, a Google review would help us a lot:\n{lien_avis}\nThank you in advance.\n\nHope to see you again!",
 };
 const NEUTRE_FR = {
-  "rappel-fr": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\n\nBonne journée,\n{entreprise}",
+  "rappel-fr": "Bonjour {prenom},\n\nPetit rappel pour demain : {prestation}.\nPrise en charge à {heure} à {hotel}. Merci d'être prêt quelques minutes avant, avec votre voucher sur votre téléphone.\n\nBonne journée !",
 };
 // Les messages aux clients dans la langue de l'organisation ; ceux aux partenaires restent en anglais (langue de travail des prestataires).
 const messagesLangue = (langue, garder) =>
@@ -54,12 +54,12 @@ const messagesLangue = (langue, garder) =>
 
 // Transferts : confirmation et avis du lendemain réécrits sans la marque d'Anaïs, messages au chauffeur repris du mode taxi en anglais.
 const MESSAGES_TRANSFERTS_FR = [
-  { id: "taxi-confirmation-fr", pour: "client", cle: "confirmation", titre: "Confirmation de réservation envoyée", langue: "fr", corps: "Merci d'avoir choisi {entreprise}.\n\nVous trouverez la confirmation en pièce jointe : montrez-la au chauffeur à la prise en charge.\nDites-nous si tout est correct.\n\nLe paiement se fait directement au chauffeur.\n\nPour tout changement, prévenez-nous dès que possible.\n\nBonne journée,\n{entreprise}" },
-  { id: "taxi-avis-fr", pour: "client", cle: "avis", titre: "Demande d'avis le lendemain", langue: "fr", corps: "Merci encore d'avoir choisi {entreprise} aujourd'hui.\n\nNous espérons que le trajet s'est bien passé. Si vous êtes satisfait, un avis Google nous aiderait beaucoup :\n{lien_avis}\n\nMerci de votre confiance et bon voyage !\n{entreprise}" },
+  { id: "taxi-confirmation-fr", pour: "client", cle: "confirmation", titre: "Confirmation de réservation envoyée", langue: "fr", corps: "Merci d'avoir choisi {entreprise}.\n\nVous trouverez la confirmation en pièce jointe : montrez-la au chauffeur à la prise en charge.\nDites-nous si tout est correct.\n\nLe paiement se fait directement au chauffeur.\n\nPour tout changement, prévenez-nous dès que possible.\n\nBonne journée !" },
+  { id: "taxi-avis-fr", pour: "client", cle: "avis", titre: "Demande d'avis le lendemain", langue: "fr", corps: "Merci encore d'avoir choisi {entreprise} aujourd'hui.\n\nNous espérons que le trajet s'est bien passé. Si vous êtes satisfait, un avis Google nous aiderait beaucoup :\n{lien_avis}\n\nMerci de votre confiance et bon voyage !" },
 ];
 const MESSAGES_TRANSFERTS = [
-  { id: "taxi-confirmation-en", pour: "client", cle: "confirmation", titre: "Booking confirmation sent", langue: "en", corps: "Thank you for choosing {entreprise}.\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct.\n\nPayment will be collected directly by the driver.\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day,\n{entreprise}" },
-  { id: "taxi-avis-en", pour: "client", cle: "avis", titre: "Review request the day after", langue: "en", corps: "Thank you again for choosing {entreprise} today.\n\nWe hope you had a comfortable journey. If you were satisfied with our service, a Google review would help us a lot:\n{lien_avis}\n\nThank you for your trust, and safe travels!\n{entreprise}" },
+  { id: "taxi-confirmation-en", pour: "client", cle: "confirmation", titre: "Booking confirmation sent", langue: "en", corps: "Thank you for choosing {entreprise}.\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct.\n\nPayment will be collected directly by the driver.\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day!" },
+  { id: "taxi-avis-en", pour: "client", cle: "avis", titre: "Review request the day after", langue: "en", corps: "Thank you again for choosing {entreprise} today.\n\nWe hope you had a comfortable journey. If you were satisfied with our service, a Google review would help us a lot:\n{lien_avis}\n\nThank you for your trust, and safe travels!" },
   { id: "taxi-partenaire-en", pour: "partenaire", cle: "partenaire", titre: "New transfer", langue: "en", corps: "Hello {contact},\n\nNew transfer:\n• {prestation}\n• Date: {date}\n• Pickup: {hotel}{a_heure}\n• Drop-off: {dropoff}\n• {personnes}\n• Guest: {client}\n• Price: {prix}, paid to the driver\n• Ref: {reference}\n\nCan you confirm? Thank you" },
   { id: "taxi-annulation-en", pour: "partenaire", cle: "annulation", titre: "Cancellation", langue: "en", corps: "Hello {contact},\n\nPlease cancel transfer {reference}: {prestation} on {date}, guest {client}.\nSorry for the change, thank you" },
   { id: "taxi-commission-en", pour: "partenaire", cle: "commission", titre: "Commission for yesterday's transfer", langue: "en", corps: "Hello {contact},\n\nAbout yesterday's transfer: {prestation} on {date}, guest {client} ({prix}).\nHow much is the commission for this one?\n\nThank you" },

@@ -31,6 +31,7 @@ const migrations = migrationsDuDepot();
 // Les migrations de la fiche : celles qui portent ces numéros (les retours portent le nom du fichier, jamais une liste de migrations écrite ici).
 const MIGS = [265, 266, 267, 268].map((n) => migrations.find((f) => f.startsWith(`migration-${n}-`)));
 const M278 = migrations.find((f) => f.startsWith("migration-278-"));
+const M269 = migrations.find((f) => f.startsWith("migration-269-"));
 const nouvelleBase = async () => {
   const db = new PGlite();
   await db.exec(harnais);
@@ -524,6 +525,56 @@ console.log("== Relectures ==");
   ok(t.ok === false && t.raison === "change" && (await res(D.rs[0])).statut === "annule", "défaire après qu'une autre facture est née : refusé, le service reste annulé");
 }
 
+// ---- Corbeille (migration 269) : un dossier rétabli retrouve ses paiements retirés, « Garder le reste » et ses annulations ; une suppression
+// définitive les efface avec lui, factures et copies comprises. Avec puis sans paiement retiré. ------------------------------------------------------
+console.log("== Corbeille : mettre à la corbeille, rétablir, supprimer définitivement ==");
+for (const avecRetrait of [true, false]) {
+  const dit = avecRetrait ? "avec paiement retiré" : "sans paiement retiré";
+  const D = await dossier({ recu: 4000 });
+  const a = await annule(u.equipe, D, [2]);
+  ok(a.ok === true && num((await resume(D.d)).a_rembourser) === 1000, `${dit} : service annulé, 1000 à rendre`);
+  const garde = await appel(u.equipe, "select reste_garder($1, 'Frais d''annulation', 1000) r", [D.d]);
+  ok(garde.ok === true, `${dit} : reste gardé (1000)`);
+  let retire = null;
+  if (avecRetrait) {
+    const p = await un("insert into paiements (entite_id, dossier_id, date, montant, type, moyen) values ($1, $2, $3, 300, 'solde', 'especes') returning id, updated_at::text u", [D.entite, D.d, await jour(0)]);
+    retire = (await appel(u.equipe, "select paiement_retirer($1, 'Doublon', $2) r", [p.id, p.u])).retire;
+    ok(!!retire && retire.motif === "Doublon", `${dit} : paiement de 300 retiré`);
+  }
+  const avant = {
+    annulations: (await db.query("select id, motif, fait_le::text, fait_par from dossier_annulations where dossier_id = $1 order by id", [D.d])).rows,
+    docs: (await db.query("select annulation_id, document_id, contenu from dossier_annulations_documents where dossier_id = $1 order by document_id", [D.d])).rows,
+    retires: (await db.query("select paiement_id, motif, montant::text, retire_le::text, retire_par from paiements_retires where dossier_id = $1", [D.d])).rows,
+    garde: await un("select montant::text, motif, garde_le::text from dossiers_gardes where dossier_id = $1", [D.d]),
+    resume: await resume(D.d),
+  };
+  const supp = await essaie(u.nani, "delete from dossiers where id = $1", [D.d]);
+  ok(supp.ok && supp.n === 1, `${dit} : le dossier part à la corbeille`);
+  const corb = await un("select id, liees from corbeille where table_name = 'dossiers' and ligne ->> 'id' = $1", [D.d]);
+  ok(!!corb && ["paiements_retires", "dossiers_gardes", "dossier_annulations", "dossier_annulations_documents"].every((k) => Array.isArray(corb.liees[k])), `${dit} : la corbeille garde les paiements retirés, le montant gardé et les annulations`);
+  ok((await un("select (select count(*) from paiements_retires where dossier_id = $1) + (select count(*) from dossiers_gardes where dossier_id = $1) + (select count(*) from dossier_annulations where dossier_id = $1) n", [D.d])).n == 0, `${dit} : plus rien de la fiche hors de la corbeille`);
+  const r = await essaie(u.nani, "select restaurer_dossier($1) r", [corb.id]);
+  ok(r.ok, `${dit} : rétabli (${r.err || "ok"})`);
+  const apres = {
+    annulations: (await db.query("select id, motif, fait_le::text, fait_par from dossier_annulations where dossier_id = $1 order by id", [D.d])).rows,
+    docs: (await db.query("select annulation_id, document_id, contenu from dossier_annulations_documents where dossier_id = $1 order by document_id", [D.d])).rows,
+    retires: (await db.query("select paiement_id, motif, montant::text, retire_le::text, retire_par from paiements_retires where dossier_id = $1", [D.d])).rows,
+    garde: await un("select montant::text, motif, garde_le::text from dossiers_gardes where dossier_id = $1", [D.d]),
+    resume: await resume(D.d),
+  };
+  ok(JSON.stringify(apres.annulations) === JSON.stringify(avant.annulations) && JSON.stringify(apres.docs) === JSON.stringify(avant.docs), `${dit} : la trace des annulations revient telle quelle (date, auteur, contenu d'avant de la facture)`);
+  ok(JSON.stringify(apres.retires) === JSON.stringify(avant.retires) && apres.retires.length === (avecRetrait ? 1 : 0), `${dit} : les paiements retirés reviennent tels quels, barrés, hors des totaux`);
+  ok(JSON.stringify(apres.garde) === JSON.stringify(avant.garde), `${dit} : la décision « Garder le reste » revient (montant, motif, date)`);
+  ok(JSON.stringify(apres.resume) === JSON.stringify(avant.resume), `${dit} : les totaux du dossier sont ceux d'avant la corbeille`);
+  // Suppression définitive : la ligne de la corbeille part (comme le ménage à 90 jours) ; rien du dossier ne reste, factures et copies comprises.
+  ok((await essaie(u.nani, "delete from dossiers where id = $1", [D.d])).ok, `${dit} : remis à la corbeille`);
+  await db.query("delete from corbeille where table_name = 'dossiers' and ligne ->> 'id' = $1", [D.d]);
+  const reste = await un(`select (select count(*) from dossiers where id = $1) + (select count(*) from paiements where dossier_id = $1) + (select count(*) from paiements_retires where dossier_id = $1)
+    + (select count(*) from dossiers_gardes where dossier_id = $1) + (select count(*) from dossier_annulations where dossier_id = $1) + (select count(*) from dossier_annulations_documents where dossier_id = $1)
+    + (select count(*) from documents where dossier_id = $1) + (select count(*) from documents_historique where dossier_id = $1) + (select count(*) from corbeille where ligne ->> 'id' = $1::text) n`, [D.d]);
+  ok(Number(reste.n) === 0, `${dit} : supprimé définitivement, plus rien nulle part (paiements, retirés, gardé, annulations, factures et leurs copies)`);
+}
+
 // ---- Retour et rejeu ----------------------------------------------------------------------------------------------------------------------------
 horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base neuve", 6);
 {
@@ -540,8 +591,8 @@ horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base 
   const sansTable = await bun("select to_regclass('public.paiements_retires') t");
   void sansTable;
   await base.query("insert into paiements_retires (entite_id, dossier_id, paiement_id, date, montant, motif) values ($1, $2, gen_random_uuid(), current_date, 70, 'Doublon')", [e, d]);
-  // La 278 (assemblage) redéfinit après la 268 la carte de l'effacement : son retour passe d'abord, elle se repose en dernier.
-  await base.exec(lire("retour-278-effacement-signaler.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-267-annuler-services.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-265-paiements-retires.sql"));
+  // La 269 et la 278 (assemblage) redéfinissent après la 268 la corbeille et la carte de l'effacement : leurs retours passent d'abord, elles se reposent en dernier.
+  await base.exec(lire("retour-278-effacement-signaler.sql") + lire("retour-269-corbeille-fiche.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-267-annuler-services.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-265-paiements-retires.sql"));
   ok(!(await bun("select count(*)::int n from pg_proc where proname in ('services_annuler','annulation_defaire','services_retablir','reste_garder','paiement_retirer')")).n, "retour : les fonctions des trois migrations disparaissent");
   ok((await bun("select to_regclass('public.paiements_retires') t")).t === null && (await bun("select to_regclass('public.dossier_annulations') t")).t === null, "retour : les deux tables disparaissent");
   ok((await bun("select to_regclass('public.dossiers_gardes') t")).t === null && !(await bun("select count(*)::int n from information_schema.columns where table_name = 'dossiers_resume' and column_name = 'garde'")).n, "retour : la table du montant gardé et la colonne du résumé disparaissent");
@@ -549,9 +600,9 @@ horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base 
   const journalise = await bun("select count(*)::int n, bool_or(libelle like '%Doublon%') motif from journal where table_name = 'paiements' and action = 'delete' and cible is not null and details ? 'motif'");
   ok(journalise.n === 1 && journalise.motif === true && (await bun("select to_regclass('public.paiements_retires_avant_retour') t")).t === null, "retour : le paiement retiré est écrit dans le journal avec son motif (rien ne se perd), sans table laissée derrière");
   ok(num((await bun("select a_rembourser from dossiers_resume where dossier_id = $1", [d])).a_rembourser) === 500, "retour : le calcul de la 131 revient (500 à rembourser : 1500 reçus, 1000 dus), sans le montant gardé qui le baissait");
-  await base.exec(lire("retour-265-paiements-retires.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-267-annuler-services.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-278-effacement-signaler.sql"));
+  await base.exec(lire("retour-265-paiements-retires.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-267-annuler-services.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-269-corbeille-fiche.sql") + lire("retour-278-effacement-signaler.sql"));
   ok(true, "les retours se rejouent sans erreur");
-  for (const m of [...MIGS, M278]) await base.exec(lire(m));
+  for (const m of [...MIGS, M269, M278]) await base.exec(lire(m));
   ok((await bun("select count(*)::int n from pg_proc where proname in ('services_annuler','annulation_defaire','services_retablir','reste_garder','paiement_retirer')")).n === 5, "et les trois migrations se reposent après le retour");
   for (const m of MIGS) await base.exec(lire(m));
   void p;

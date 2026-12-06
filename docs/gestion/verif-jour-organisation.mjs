@@ -441,7 +441,7 @@ const INSTANT = {
   // Migration 215 : la même borne de 365 jours que la purge de l'assistant, pour ne pas archiver ce que la purge supprime.
   journaux_archiver: "purge",
   agent_conversation_libre: "verrou", agent_reponses_en_cours: "verrou", archiver_document: "purge", archiver_dossier: "purge", archiver_nets_document: "purge",
-  brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_relier: "horodatage",
+  brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_rouvrir: "horodatage", demande_site_relier: "horodatage",
   demandes_site_figer: "horodatage", documents_supprimes: "purge", ecarter_agent_carte: "verrou", figer_agent_carte: "verrou", noter_agent_apprentissage: "horodatage",
   noter_agent_message: "verrou", noter_assistant_retouche: "horodatage", noter_hotel_lieu: "horodatage", noter_temps_trajet: "horodatage",
   partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", noter_telechargement_releve_fiduciaire: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",

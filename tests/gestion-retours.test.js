@@ -135,7 +135,7 @@ async function acces(moi) {
   const reel = creerAccesLocal();
   const poser = () => {
     etat.session = { id: moi.id };
-    etat.moi = { user_id: moi.id, nom: moi.nom, super_admin: !!moi.editeur, actif: true, organisation_id: "org-1" };
+    etat.moi = { user_id: moi.id, nom: moi.nom, super_admin: !!moi.admin, plateforme: !!moi.editeur, actif: true, organisation_id: "org-1" };
     etat.entiteId = "ent-1";
   };
   return Object.fromEntries(Object.entries(reel).map(([k, f]) => [k, typeof f === "function" ? (...a) => (poser(), f(...a)) : f]));
@@ -156,8 +156,16 @@ test("démo : chacune ne voit que les siens, l'éditeur voit tout, et lui seul r
   assert.equal((await B.repondre("11111111-1111-4111-8111-111111111111", "x")).erreur, "droit");
   assert.equal((await B.etat("11111111-1111-4111-8111-111111111111", "fait")).erreur, "droit");
   assert.equal((await B.ticket({ retour_id: "11111111-1111-4111-8111-111111111111" })).erreur, "droit");
+  // Une administratrice d'agence (administration générale, pas le compte plateforme) : ni les retours des autres, ni la liste des noms (décision du 06.12.2026).
+  const admin = await acces({ id: "u-admin", nom: "Administratrice", admin: true });
+  assert.equal(await admin.peutVoir(), false);
+  assert.equal(await admin.tousLesRetours(), null);
+  assert.ok(!(await admin.mesRetours("u-admin")).some((r) => r.id.startsWith("11111111")));
+  assert.equal((await admin.noms({ retour_id: "11111111-1111-4111-8111-111111111111" })).erreur, "reserve_editeur");
+  assert.equal((await admin.repondre("11111111-1111-4111-8111-111111111111", "x")).erreur, "droit");
   const E = await acces(editeur);
   assert.equal(await E.peutVoir(), true);
+  assert.ok((await E.noms({ retour_id: "11111111-1111-4111-8111-111111111111" })).noms);
   assert.ok((await E.tousLesRetours()).some((r) => r.id.startsWith("11111111")));
   assert.ok((await E.repondre("11111111-1111-4111-8111-111111111111", "Corrigé", "fait")).ok);
   assert.equal((await E.repondre("11111111-1111-4111-8111-111111111111", "x".repeat(601))).erreur, "texte");

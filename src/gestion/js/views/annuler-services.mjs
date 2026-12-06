@@ -7,7 +7,7 @@ import { h, champ, modal, toast, erreurChamp, icone } from "../ui.mjs";
 import { formatMontant, formatDate, totalDossier } from "../calc.mjs";
 import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { langueClient, dateTexte } from "../operations-calc.mjs";
+import { langueMessageEntreprise, dateTexte } from "../operations-calc.mjs";
 import { chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { casesParDefaut, servicesActifs, servicesAnnules, estPasse, apercuAnnulation, retraitFacture, lignesRemises, messageAnnulation, DOCUMENTS_REECRITS } from "../annulation-calc.mjs";
 import { refusFiche, messageErreurFiche } from "./fiche-gestes.mjs";
@@ -187,7 +187,7 @@ export async function defaire(annulation, dossierId) {
 // ---- Prévenir le client : un texte de départ, relu et modifiable ------------------------------------------------------------------------------------------
 function proposerMessage({ client, services, annulation, facture, aRembourser, devise }) {
   const regl = reglages();
-  const langue = langueClient(regl) === "en" ? "en" : "fr";
+  const langue = langueMessageEntreprise(regl);
   const texte = h("textarea", { id: "annul-message", rows: 8 });
   texte.value = messageAnnulation({
     langue,

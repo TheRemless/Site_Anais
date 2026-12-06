@@ -98,3 +98,65 @@ test.describe("fiche et Aujourd'hui", () => {
     await page.keyboard.press("Escape");
   });
 });
+
+// Constat du 06.12.2026 : au téléphone, un champ qui prend le focus en bas de la fiche passait sous la barre d'action collante et la barre du bas.
+test("téléphone, fiche de l'agence : « Montant reçu » de « Enregistrer un paiement » reste entièrement visible au-dessus des deux barres", async ({ gestion, page }) => {
+  await page.setViewportSize(TELEPHONE);
+  await gestion.demo("?demo");
+  await gestion.entreprise("Agence démo");
+  const donnees = await gestion.donnees("?demo");
+  const agence = donnees.entites.find((e) => e.nom === "Agence démo").id;
+  let essaye = 0;
+  for (const d of donnees.dossiers.filter((x) => x.entite_id === agence && !x.annule)) {
+    await gestion.aller(`#/dossier/${d.id}`);
+    const ouvrir = page.getByRole("button", { name: gestion.t("Enregistrer un paiement"), exact: true }).first();
+    if (!(await page.locator(".barre-action").count()) || !(await ouvrir.count())) continue;
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await ouvrir.click();
+    const champ = page.locator(".zone-paiement input[inputmode=decimal]").first();
+    await expect(champ).toBeVisible();
+    // Le cas vu : le champ à moitié sous les barres, à l'écran pour le navigateur. On le place là, puis on le touche par sa partie visible.
+    await page.evaluate(() => {
+      const c = document.querySelector(".zone-paiement input[inputmode=decimal]");
+      const barres = [".barre-action", ".barre-onglets"].map((s) => document.querySelector(s)).filter((n) => n && n.getClientRects().length).map((n) => n.getBoundingClientRect().top);
+      const plafond = Math.min(innerHeight, ...barres);
+      window.scrollBy(0, c.getBoundingClientRect().top - (plafond - 12));
+    });
+    const boite = await champ.boundingBox();
+    await page.mouse.click(boite.x + 20, boite.y + 4);
+    await expect(champ).toBeFocused();
+    await page.waitForTimeout(400);
+    const mesure = await page.evaluate(() => {
+      const r = (s) => { const n = document.querySelector(s); return n && n.getClientRects().length ? n.getBoundingClientRect() : null; };
+      const champ = document.activeElement.getBoundingClientRect();
+      const barres = [r(".barre-action"), r(".barre-onglets")].filter(Boolean);
+      return { haut: champ.top, bas: champ.bottom, plafond: Math.min(innerHeight, ...barres.map((b) => b.top)) };
+    });
+    expect(mesure.haut, "le haut du champ est à l'écran").toBeGreaterThanOrEqual(0);
+    expect(mesure.bas, "le bas du champ passe au-dessus de la barre d'action et de la barre du bas").toBeLessThanOrEqual(mesure.plafond + 0.5);
+    essaye++;
+    break;
+  }
+  expect(essaye, "une fiche de l'agence avec la barre d'action et le formulaire de paiement").toBe(1);
+});
+
+// Décision du 06.12.2026, D18 (b), migration 280 : une demande classée (ou refusée) se remet en attente, confirmée avant d'écrire.
+test("bureau : classer une demande du site puis la remettre en attente, elle revient dans « À traiter »", async ({ gestion, page }) => {
+  await page.setViewportSize(BUREAU);
+  await gestion.demo("?demo");
+  await gestion.entreprise("Excursions démo");
+  await gestion.aller("#/demandes");
+  const premiere = page.locator(".dsite-carte").first();
+  const nom = (await premiere.locator("strong, h3").first().innerText()).trim();
+  const avant = await page.locator(".dsite-carte").count();
+  await premiere.getByRole("button", { name: gestion.t("Classer"), exact: true }).click();
+  await gestion.dialogue().getByRole("button", { name: gestion.t("Classer"), exact: true }).click();
+  await expect(page.locator(".dsite-carte")).toHaveCount(avant - 1);
+  await gestion.aller("#/demandes?onglet=toutes");
+  const classee = page.locator(".dsite-carte", { hasText: nom }).filter({ has: page.getByRole("button", { name: gestion.t("Remettre en attente") }) }).first();
+  await classee.getByRole("button", { name: gestion.t("Remettre en attente") }).click();
+  await gestion.dialogue().getByRole("button", { name: gestion.t("Remettre en attente") }).click();
+  await expect(page.locator("#toasts")).toContainText(gestion.t("Demande remise en attente : elle est de nouveau à traiter."));
+  await gestion.aller("#/demandes?onglet=a_traiter");
+  await expect(page.locator(".dsite-carte")).toHaveCount(avant);
+});

@@ -739,6 +739,13 @@
    "temoin": "agit",
    "avant": "update demandes_site set statut = 'confirmee', decision = jsonb_build_object('relie', jsonb_build_object('le', now())) where id = '{A.demandes_site}'"
   },
+  "demande_site_rouvrir": {
+   "depuis": "migration-280-demande-rouvrir.sql",
+   "appel": "select demande_site_rouvrir('{A.demandes_site}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update demandes_site set statut = 'refusee' where id = '{A.demandes_site}'"
+  },
   "demande_site_relier": {
    "appel": "select demande_site_relier('{A.demandes_site}', '{A.dossiers}')",
    "attendu": "non",

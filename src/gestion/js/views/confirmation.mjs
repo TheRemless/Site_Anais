@@ -322,7 +322,7 @@ export function blocBookingConfirmation(v) {
       const nom = nomFichierLangue(v.numero || numeroVoucher(d.ref || "", v.index || 1), nomClient(v.client), estBookingConfirmation(v.reservation, v.type, etat.db.reglages), textesVoucher(etat.db.reglages, langueDeLaReservation(v.reservation, etat.db.reglages)));
       const fichier = new File([blob], nom, { type: "image/png" });
       const url = URL.createObjectURL(blob);
-      image.replaceChildren(h("img", { src: url, alt: "Booking confirmation" }));
+      image.replaceChildren(h("img", { src: url, alt: tr("Confirmation de réservation") }));
       const chemin = moyen([fichier]);
       const dire = (t, erreur = false) => message.replaceChildren(h("p", { class: erreur ? "cc-erreur" : "aide" }, t));
       // replaceChildren écrirait « null » : seulement les boutons qui ont un sens sur cet appareil.

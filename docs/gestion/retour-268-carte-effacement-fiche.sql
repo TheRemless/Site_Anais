@@ -1,5 +1,5 @@
 -- Gestion : retour de la migration 268. Remet la carte de l'effacement telle que la 248 la définit (sans les paiements retirés, le montant gardé ni la trace des annulations).
--- À lancer AVANT les retours de 265 à 267. Rejouable.
+-- À lancer APRÈS le retour de la 269 (et de la 278), AVANT les retours de 265 à 267. Rejouable.
 begin;
 create or replace function carte_effacement() returns table (rang integer, nom_table text, colonnes text[], sort text, condition text)
 language sql immutable set search_path = public, pg_temp as $$

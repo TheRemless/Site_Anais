@@ -66,7 +66,7 @@ export async function vueRetours(arg) {
   const corps = h("div", { class: "rt-contenu" });
   racine.append(h("div", { class: "entete" }, h("div", null, h("h1", null, onglet === "boite" ? tr("Retours reçus") : onglet === "usage" ? tr("Utilisation de l'outil") : tr("Retours")), h("p", { class: "sous" }, onglet === "boite" || onglet === "usage" ? tr("Visible de l'éditeur seul") : tr("Ce qui ne va pas dans l'outil, et ce que vous en avez dit"))), h("button", { type: "button", class: "principal", onclick: () => window.G_SIGNALER && window.G_SIGNALER.ouvrir({ ecran: location.hash, dossierId: null }) }, tr("Signaler"))), nav, corps);
   if ((onglet === "boite" || onglet === "usage") && !voit) {
-    corps.append(vide(tr("Accès réservé"), tr("Cet écran est réservé à l'administration de l'éditeur de l'outil.")));
+    corps.append(vide(tr("Accès réservé"), tr("Cet écran est réservé au compte éditeur de l'outil.")));
     return racine;
   }
   if (onglet === "notes") corps.append(await (await import("./retours-notes.mjs")).vueNotes());

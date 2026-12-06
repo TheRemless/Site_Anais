@@ -131,7 +131,7 @@ function ligneService(v, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer,
     import("./voucher-envoi-blocage.mjs").then((m) => m.carteBloquee(bloquee, v, { envoyer, AVERTISSEMENTS, relireLigne, refaire: (neuf) => ligneService(neuf, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer, copierImage }) }), (err) => toast(err.message, true));
     return bloquee;
   }
-  const alt = v.booking ? tr("Booking confirmation") : tr("Voucher");
+  const alt = v.booking ? tr("Confirmation de réservation") : tr("Voucher");
   const apercu = h("button", { type: "button", class: "agent-voucher-apercu", "aria-label": v.booking ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher"), onclick: () => envoyer(v) }, h("span", { class: "aide" }, tr("Préparation de l'image…")));
   const telecharger = h("button", { class: "secondaire", type: "button", disabled: true }, tr("Télécharger l'image"));
   const copier = h("button", { class: "secondaire", type: "button", hidden: true }, tr("Copier l'image"));
@@ -227,7 +227,7 @@ function carte(lus, mods) {
   const [, envoi, partage] = mods;
   const { ent, dossier, client } = lus[0];
   const tousBooking = lus.every((v) => v.booking);
-  const genre = tousBooking ? tr("Booking confirmation") : lus.length > 1 ? tr("Vouchers") : tr("Voucher");
+  const genre = tousBooking ? tr("Confirmation de réservation") : lus.length > 1 ? tr("Vouchers") : tr("Voucher");
   const nom = client && (client.prenom || client.nom) ? nomClient(client) : "";
   const entites = entitesAccessibles();
   const entreprise = entites.find((e) => e.id === ent) || null;

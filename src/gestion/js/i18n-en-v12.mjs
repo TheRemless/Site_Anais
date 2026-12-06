@@ -55,7 +55,6 @@ export const EN_V12 = {
   "Ouvrir WhatsApp avec le rappel": "Open WhatsApp with the reminder",
   "Envoyer les {n} documents en images": "Send the {n} documents as images",
   "Envoyer {nom} en image": "Send the {nom} as an image",
-  "Booking confirmation": "Booking confirmation",
   "Image prête : {nom}": "Image ready: {nom}",
   "Le partage a échoué : enregistrez l'image puis joignez-la dans WhatsApp.": "Sharing failed: save the image, then attach it in WhatsApp.",
   "L'image a été enregistrée : joignez-la dans WhatsApp.": "The image was saved: attach it in WhatsApp.",

@@ -277,6 +277,9 @@
    "authenticated"
   ],
   "demande_essai_suivre()": [],
+  "demande_site_rouvrir(uuid)": [
+   "authenticated"
+  ],
   "demande_site_delier(uuid)": [
    "authenticated"
   ],

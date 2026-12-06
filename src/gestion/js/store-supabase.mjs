@@ -893,6 +893,15 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data || null;
     },
+    // D18 (b), migration 280 : remettre en attente une demande traitée. { ok, motif, demande } ; null si la base n'a pas encore la fonction.
+    async demandeSiteRouvrir(demandeId) {
+      const { data, error } = await sb.rpc("demande_site_rouvrir", { p_demande: demandeId });
+      if (error) {
+        if (error.code === "PGRST202" || error.code === "42883" || /does not exist|Could not find the function/i.test(error.message || "")) return null;
+        throw new Error(error.message);
+      }
+      return data || null;
+    },
     async whatsappRelierApresDemande(demandeId) {
       const { data, error } = await sb.rpc("whatsapp_relier_apres_demande", { p_demande: demandeId });
       if (error) {

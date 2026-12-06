@@ -9,7 +9,7 @@ import { h, icone, confirmer, toast } from "../ui.mjs";
 import { formatDate, resume as resumeDe } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { planAnnulation, messageAnnulation, DELAI_DEFAIRE_MIN } from "../agent-annulation-calc.mjs";
-import { langueClient, datesDepuisReservations } from "../operations-calc.mjs";
+import { langueMessageEntreprise, datesDepuisReservations } from "../operations-calc.mjs";
 import { signerDe } from "../agent-reglages.mjs";
 import { numeroWhatsApp, lienMessage } from "../agent-numero.mjs";
 import { poserFeuille } from "./agent-feuille.mjs";
@@ -72,7 +72,7 @@ function messagePropose(c, l, plan) {
   const regl = l.cx.reglages();
   const e = l.cx.entite() || {};
   const services = plan.services.map((x) => l.reservations.find((r) => r.id === x.id)).filter(Boolean);
-  return messageAnnulation({ services, client: client(c, l), dossier: l.dossier || {}, entreprise: { nom: (regl.emetteur || {}).nom || e.nom || "", devise: regl.devise || "" }, langue: langueClient(regl), signer: signerDe(regl) });
+  return messageAnnulation({ services, client: client(c, l), dossier: l.dossier || {}, entreprise: { nom: (regl.emetteur || {}).nom || e.nom || "", devise: regl.devise || "" }, langue: langueMessageEntreprise(regl), signer: signerDe(regl) });
 }
 
 const ligne = (mot, ...valeur) => h("div", null, h("dt", null, mot), h("dd", null, ...valeur));

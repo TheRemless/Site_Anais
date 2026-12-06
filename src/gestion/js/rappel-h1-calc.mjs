@@ -102,14 +102,15 @@ export function aPrevoir(r, { prestation = null, partenaire = null, trajet = nul
   return out;
 }
 
-// Rappel au client, une heure avant : l'heure, le lieu de prise en charge, les personnes, ce qu'il faut prévoir s'il est connu.
-export function texteRappelClient(r, { prenom = "", lieu = "", entreprise = "", langue = "en", prevoir = [] } = {}) {
+// Rappel au client, une heure avant : l'heure, le lieu de prise en charge, les personnes, ce qu'il faut prévoir s'il est connu. Sans signature : un message
+// au client n'en porte pas (décision du 06.12.2026, D22).
+export function texteRappelClient(r, { prenom = "", lieu = "", langue = "en", prevoir = [] } = {}) {
   const heure = heureService(r);
   const service = langue === "fr" ? r.libelle : libelleClient(r.libelle || "");
   const gens = personnesTexte(r.personnes, langue);
   if (langue === "fr")
-    return [`Bonjour ${prenom || ""}`.trim() + ",", "", `Petit rappel pour tout à l'heure : ${service}.`, heure ? `Prise en charge à ${heure}${lieu ? ` à ${lieu}` : ""}. Merci d'être prêt quelques minutes avant.` : "", gens ? `Pour ${gens}.` : "", ...prevoir, "", "À tout à l'heure,", entreprise].filter((l, i, t) => l !== "" || (t[i - 1] !== "" && i > 0)).join("\n").trim();
-  return [`Hello ${prenom || ""}`.trim() + ",", "", `A quick reminder for today: ${service}.`, heure ? `Pickup at ${heure}${lieu ? ` from ${lieu}` : ""}. Please be ready a few minutes early.` : "", gens ? `For ${gens}.` : "", ...prevoir, "", "See you soon,", entreprise].filter((l, i, t) => l !== "" || (t[i - 1] !== "" && i > 0)).join("\n").trim();
+    return [`Bonjour ${prenom || ""}`.trim() + ",", "", `Petit rappel pour tout à l'heure : ${service}.`, heure ? `Prise en charge à ${heure}${lieu ? ` à ${lieu}` : ""}. Merci d'être prêt quelques minutes avant.` : "", gens ? `Pour ${gens}.` : "", ...prevoir, "", "À tout à l'heure !"].filter((l, i, t) => l !== "" || (t[i - 1] !== "" && i > 0)).join("\n").trim();
+  return [`Hello ${prenom || ""}`.trim() + ",", "", `A quick reminder for today: ${service}.`, heure ? `Pickup at ${heure}${lieu ? ` from ${lieu}` : ""}. Please be ready a few minutes early.` : "", gens ? `For ${gens}.` : "", ...prevoir, "", "See you soon!"].filter((l, i, t) => l !== "" || (t[i - 1] !== "" && i > 0)).join("\n").trim();
 }
 
 // Pour le partenaire : rien de rédigé, seulement ce qu'Anaïs doit avoir sous les yeux pour lui écrire ou l'appeler elle-même.

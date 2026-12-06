@@ -972,7 +972,7 @@ export function vueReglages() {
     ...(taxi ? [] : [["textes", tr("Textes des documents")]]),
     ["apparence", tr("Apparence")],
     ["ecrans", tr("Écrans")],
-    ...(ztp ? [] : [["vouchers", taxi ? tr("Booking confirmation") : tr("Vouchers")]]),
+    ...(ztp ? [] : [["vouchers", taxi ? tr("Confirmation de réservation") : tr("Vouchers")]]),
     ...(ecransThai.length ? [["thai", tr("Textes en thaï")]] : []),
     ...(peut("exports.faire") ? [["donnees", tr("Sauvegarde")]] : []),
     ["historique", tr("Historique")],

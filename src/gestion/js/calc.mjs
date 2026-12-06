@@ -332,9 +332,13 @@ export function joursSolde(conditions) {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : JOURS_SOLDE_AVANT_DEPART;
 }
+// La plus proche des deux dates (décision du 06.12.2026, D21) : l'envoi du carnet ou le départ moins le délai des conditions. Un carnet daté à venir ne
+// repousse donc pas une échéance déjà fixée par le départ ; un carnet envoyé plus tôt l'avance.
 export function echeanceSolde(dossier, reglages = null) {
-  if (dossier.carnet_envoye_le) return { date: dossier.carnet_envoye_le, source: "carnet" };
-  if (dossier.date_depart) return { date: ajouterJours(dossier.date_depart, -joursSolde(reglages && reglages.conditions)), source: "depart" };
+  const depart = dossier.date_depart ? ajouterJours(dossier.date_depart, -joursSolde(reglages && reglages.conditions)) : null;
+  const carnet = dossier.carnet_envoye_le || null;
+  if (carnet && (!depart || carnet <= depart)) return { date: carnet, source: "carnet" };
+  if (depart) return { date: depart, source: "depart" };
   return null;
 }
 

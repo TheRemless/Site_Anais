@@ -69,6 +69,7 @@ console.log("== Qui peut lire tous les retours ==");
 ok((await comme(u.edit, "select peut_voir_retours() r")).rows[0].r === true, "l'éditeur (administration de l'organisation éditrice) le peut");
 ok((await comme(u.pa, "select peut_voir_retours() r")).rows[0].r === false && (await comme(u.pb, "select peut_voir_retours() r")).rows[0].r === false, "une personne de l'équipe ne le peut pas");
 ok((await comme(u.admB, "select peut_voir_retours() r")).rows[0].r === false, "l'administration d'une autre organisation ne le peut pas");
+ok((await comme(u.adm2, "select peut_voir_retours() r")).rows[0].r === false, "l'administration générale de l'organisation éditrice, sans le compte plateforme, ne le peut pas (décision du 06.12.2026)");
 ok(!(await essaie("anon", null, "select peut_voir_retours() r")).ok, "le public n'appelle pas la fonction");
 
 console.log("== Envoi ==");
@@ -139,6 +140,7 @@ ok((await mes(u.pa)).join() === [uuid(1), uuid(30)].join(), "Personne A ne lit q
 ok((await mes(u.pb)).join() === uuid(2), "Personne B ne lit que le sien, rien de ceux de Personne A");
 ok((await mes(u.admB)).join() === uuid(7), "l'administration de B ne lit que les siens");
 ok((await mes(u.edit)).length === 5, "l'éditeur lit tous les retours, de toutes les organisations (5)");
+ok((await mes(u.adm2)).length === 0 && (await comme(u.adm2, "select id from retours_fil")).rows.length === 0, "l'administration générale de l'organisation éditrice, sans le compte plateforme, ne lit ni les retours des autres ni leur fil");
 ok(!(await essaie("anon", null, "select id from retours")).ok && !(await essaie("anon", null, "select id from retours_fil")).ok, "le public ne lit rien");
 ok((await mes(u.inactif)).length === 0, "un compte désactivé ne lit rien");
 
@@ -161,7 +163,7 @@ ok(n1.titre_push === "Retour de Personne, gênant" && n1.corps_push === nomSecre
 ok(JSON.stringify(n1.donnees).includes("coupé") === false && !JSON.stringify(n1.donnees).includes("Envoyer"), "aucun mot du retour dans les données de la notification");
 ok((await tous("select 1 from notifications where type = 'retour.recu' and user_id = $1 and donnees ->> 'retour' = $2", [u.edit, uuid(7)])).length === 1, "le retour d'une autre organisation notifie aussi l'éditeur (compte plateforme)");
 ok((await tous("select 1 from notifications where type like 'retour.%' and user_id in ($1, $2, $3, $4)", [u.pa, u.pb, u.admB, u.adm3])).length === 0, "ni l'équipe, ni l'administration d'une autre organisation, ni un compte désactivé n'est notifié");
-ok((await notifs("retour.recu", u.adm2)).length === 5 && (await tous("select 1 from notifications where user_id = $1 and type = 'retour.recu' and donnees ->> 'retour' = $2", [u.adm2, uuid(3)])).length === 1, "les autres comptes qui lisent tous les retours sont notifiés aussi (et de celui de l'éditeur)");
+ok((await notifs("retour.recu", u.adm2)).length === 0, "l'administration générale de l'organisation éditrice, sans le compte plateforme, n'est pas notifiée (elle ne lit pas les retours)");
 ok((await tous("select distinct organisation_id from notifications where type = 'retour.recu'")).map((x) => x.organisation_id).join() === A, "toutes les notifications de retour sont dans l'organisation éditrice, jamais chez une autre");
 const nm = (await notifs("retour.recu", u.edit)).find((x) => x.donnees.retour === uuid(2));
 ok(nm.titre === "Retour de Personne, gravité non précisée", "sans gravité : « gravité non précisée »");
@@ -204,7 +206,7 @@ ok((await appel(u.pa, "retours_lus")) === 1 && (await tous("select 1 from retour
 console.log("== Retirer ==");
 ok((await appel(u.pa, "retour_retirer", uuid(1))).erreur === "deja_lu", "un retour déjà répondu ne se retire pas");
 const rf = await appel(u.pa, "retour_envoyer", JSON.stringify(envoi(50)));
-ok((await tous("select 1 from notifications where type = 'retour.recu' and donnees ->> 'retour' = $1", [uuid(50)])).length === 2, "un retour tout neuf notifie les deux comptes qui lisent tout");
+ok((await tous("select 1 from notifications where type = 'retour.recu' and donnees ->> 'retour' = $1", [uuid(50)])).length === 1, "un retour tout neuf notifie le compte qui lit tout (le compte plateforme)");
 ok((await appel(u.pb, "retour_retirer", uuid(50))).erreur === "introuvable", "Personne B ne retire pas le retour de Personne A");
 const rt = await appel(u.pa, "retour_retirer", uuid(50));
 ok(rt.ok && !(await un("select 1 x from retours where id = $1", [uuid(50)])) && (await tous("select 1 from notifications where donnees ->> 'retour' = $1", [uuid(50)])).length === 0, "Personne A retire un retour que personne n'a lu : la ligne et sa notification partent");

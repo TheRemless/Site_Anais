@@ -106,13 +106,19 @@ test.describe("droits de la boîte de l'éditeur", () => {
   test.use({ viewport: { width: 1440, height: 900 }, langue: "fr" });
   test.beforeEach(async ({ gestion }) => gestion.demo("?demo"));
   test.afterEach(({ gestion }) => gestion.sain());
-  test("l'administration voit la boîte et l'usage ; une personne qui ne voit pas tout n'a ni l'une ni l'autre ni les retours des autres", async ({ gestion, page }) => {
+  test("le compte plateforme voit la boîte et l'usage ; toute autre personne, administratrice comprise, n'a ni l'une ni l'autre ni les retours des autres", async ({ gestion, page }) => {
+    const personnes = await gestion.utilisateurs();
+    // Le compte plateforme (« Éditeur du logiciel ») n'a pas d'entreprise : il ouvre la boîte depuis sa page (décision du 06.12.2026).
+    await gestion.utilisateur(personnes.find((u) => /Éditeur|Publisher/.test(u.nom)).id);
+    await expect(page.getByRole("link", { name: gestion.t("Retours reçus") })).toBeVisible();
     await gestion.aller("#/retours/boite");
     await expect(page.locator(".rt-onglets")).toContainText("Boîte");
     await expect(page.locator(".rt-filtres")).toBeVisible();
-    for (const u of await gestion.utilisateurs()) {
+    // Retour à sa page, où le choix de la personne de la démo se trouve.
+    await gestion.neuf(() => page.getByRole("link", { name: gestion.t("Clients") }).click(), "#app > *");
+    for (const u of personnes) {
       // Les comptes sans la coque habituelle (partenaire chauffeur, éditeur sans données, saisie des vouchers seuls) n'ont pas cet écran.
-      if (/voit tout|sees everything|chauffeur|driver|Éditeur|Publisher|vouchers/.test(u.nom)) continue;
+      if (/chauffeur|driver|Éditeur|Publisher|vouchers/.test(u.nom)) continue;
       await gestion.utilisateur(u.id);
       await gestion.aller("#/retours/boite");
       await expect(page.locator(".rt-onglets")).not.toContainText("Boîte");
@@ -120,9 +126,8 @@ test.describe("droits de la boîte de l'éditeur", () => {
       await gestion.aller("#/retours/usage");
       await expect(page.locator(".rt-ecran .vide")).toContainText("Accès réservé");
       await gestion.aller("#/retours");
-      await expect(page.locator(".rt-carte")).toHaveCount(await page.locator(".rt-carte").count());
-      // Les retours de la démo d'une autre personne (l'administratrice) n'y sont pas.
-      await expect(page.locator(".rt-carte", { hasText: "Bouton trop bas" })).toHaveCount(0);
+      // Les retours de la démo d'une autre personne (l'administratrice) n'y sont pas ; elle, ne voit que les siens.
+      if (!/voit tout|sees everything/.test(u.nom)) await expect(page.locator(".rt-carte", { hasText: "Bouton trop bas" })).toHaveCount(0);
     }
   });
 });

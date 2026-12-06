@@ -60,6 +60,17 @@ export function casDeLaDemande(d, { dossier = null, reservations = [] } = {}) {
   return `confirmee_${avancementDossier(d.dossier_id ? dossier : null, reservations).etat}`;
 }
 
+// D18 (b), « Remettre en attente » (migration 280, demande_site_rouvrir) : la même règle que la base. null : permis ; sinon le motif.
+// Refusée ou classée : oui. Confirmée : seulement si son dossier n'existe plus (`dossier` null) ou est annulé. Déjà à traiter : « deja ».
+export function refusRouvrir(d, { lit = true, ecrit = true, dossier = null } = {}) {
+  if (!d || !lit) return "introuvable";
+  if (!ecrit) return "droit";
+  if (d.statut === "nouvelle") return "deja";
+  if (d.statut === "refusee" || d.statut === "classee") return null;
+  if (d.statut === "confirmee") return !d.dossier_id || !dossier || dossier.annule ? null : "dossier_actif";
+  return "statut";
+}
+
 // « Qui et quand » : la date de traitement (posée par la base à chaque changement de statut) ou null.
 export const traceTraitement = (d) => {
   const t = Date.parse(d && d.traitee_le);

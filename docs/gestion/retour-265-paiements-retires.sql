@@ -1,4 +1,4 @@
--- Gestion : retour de la migration 265. À lancer seulement après être revenu à la version de l'outil d'avant, en dernier : APRÈS les retours 268, 267 et 266. Rejouable.
+-- Gestion : retour de la migration 265. À lancer seulement après être revenu à la version de l'outil d'avant, en dernier : APRÈS les retours 269, 268, 267 et 266. Rejouable.
 -- Les paiements retirés NE SONT PAS remis dans les paiements : ils avaient été retirés exprès (doublon, erreur de saisie) et les remettre gonflerait le reçu de dossiers
 -- déjà justes. Chacun est écrit dans le journal (écran Journal, avec le droit « journal.voir »), comme le faisait la suppression d'avant : montant, date, moyen, note et motif du
 -- retrait y restent lisibles. Aucune table n'est laissée derrière.

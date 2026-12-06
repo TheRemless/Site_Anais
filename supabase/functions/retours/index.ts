@@ -2,9 +2,9 @@
 // L'outil l'appelle avec la session de la personne connectée. Actions :
 //   questions  { entite_id, texte, contexte, langue } : deux ou trois questions courtes (Haiku 5.5) qui ne servent qu'à préciser ;
 //   resume     { entite_id, texte, reponses, contexte, langue } : le résumé relu par la personne avant l'envoi ;
-//   noms       { retour_id } : Jérémy seul (peut_voir_retours). Les noms de l'entreprise du retour (clients, hôtels, prestataires, équipe), pour
+//   noms       { retour_id } : le compte plateforme de l'éditeur seul (peut_voir_retours, migration 275). Les noms de l'entreprise du retour (clients, hôtels, prestataires, équipe), pour
 //              nettoyer et surligner le texte public côté outil. Rien d'autre n'en sort.
-//   ticket     { retour_id, titre, corps } : Jérémy seul (peut_voir_retours, en base). Ouvre un ticket public sur le dépôt avec le seul texte
+//   ticket     { retour_id, titre, corps } : le compte plateforme de l'éditeur seul (peut_voir_retours, en base). Ouvre un ticket public sur le dépôt avec le seul texte
 //              qu'il a relu, contrôlé comme celui des demandes d'amélioration ; l'image, le contexte et les mots bruts ne sortent jamais.
 // Un retour doit toujours pouvoir partir : toute erreur de « questions » et de « resume » (plafond du mois, limite du jour, option éteinte,
 // crédit épuisé, modèle en panne, sortie hors schéma) laisse l'outil envoyer le retour sans questions ni résumé.
@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
   const userId = qui.user.id;
   const manquante = (e: { code?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205" || e.code === "PGRST202" || e.code === "42883");
 
-  // ---- Ticket et noms : Jérémy seul ------------------------------------------------------------------------------------------------
+  // ---- Ticket et noms : le compte plateforme seul ------------------------------------------------------------------------------------------------
   if (demande.action === "ticket" || demande.action === "noms") {
     const voit = await sb.rpc("peut_voir_retours");
     if (voit.error) return json({ erreur: manquante(voit.error) ? "migration_manquante" : "base" }, 500);

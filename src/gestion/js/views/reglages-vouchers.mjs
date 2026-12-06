@@ -146,7 +146,7 @@ export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVouc
   const entete = h(
     "fieldset",
     null,
-    h("legend", null, taxi ? tr("Booking confirmation") : tr("Vouchers")),
+    h("legend", null, taxi ? tr("Confirmation de réservation") : tr("Vouchers")),
     h("p", { class: "aide" }, tr("Un champ vide reprend la valeur de l'onglet Entreprise (nom, sous-titre, adresse, téléphone) ; le logo est celui de l'onglet Apparence. L'aperçu à droite suit vos modifications. Le nom, le sous-titre et l'adresse s'impriment tels que vous les écrivez, dans toutes les langues.")),
     champ(tr("Langue par défaut des vouchers"), langueParDefaut(r, marque), tr("Celle des vouchers dont le client ou le dossier n'a pas de langue. Un voucher déjà parti garde la sienne.")),
     h("div", { class: "grille-form" }, texte(N_("Nom affiché"), "voucher.nom", { placeholder: r.emetteur.nom }), texte(N_("Sous-titre"), "voucher.sous_titre", { placeholder: r.emetteur.sous_titre || "" }), taxi ? null : texte(numeroLicenceDe(r), "voucher.licence", { aide: tr("Son intitulé (« {intitule} ») se change dans « Textes du voucher ».", { intitule: textesVoucher(r)("licence") }) }), texte(N_("WhatsApp affiché"), "voucher.whatsapp", { placeholder: r.emetteur.telephone }), texte(N_("E-mail affiché"), "voucher.email", { type: "email" })),

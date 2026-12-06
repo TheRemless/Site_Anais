@@ -2,7 +2,7 @@
 //
 // D21 : « Relancer le solde ». Un dossier est « en retard de solde » quand l'échéance du solde est dépassée, qu'il reste de l'argent à recevoir,
 //   que le client a déjà versé quelque chose, que le dossier n'est ni annulé ni classé sans suite, et que l'entreprise est une agence. L'échéance
-//   est celle de calc.mjs (echeanceSolde : l'envoi du carnet, sinon le départ moins le délai des conditions) et le reste celui de resume() :
+//   est celle de calc.mjs (echeanceSolde : la plus proche de l'envoi du carnet et du départ moins le délai des conditions) et le reste celui de resume() :
 //   rien n'est recalculé ici. Le message est en français (l'Agence écrit en français), jamais envoyé tout seul.
 // D6 : les modèles proposés par le bouton WhatsApp de la fiche. Quel service, quel modèle d'abord, et les variables propres au report ou à
 //   l'annulation pour la météo. Rien n'est inventé : sans date d'origine, la phrase n'en dit pas ; le remboursement n'est dit que si la

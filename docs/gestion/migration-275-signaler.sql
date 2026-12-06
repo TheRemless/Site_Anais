@@ -4,8 +4,9 @@
 --
 -- Qui voit quoi (contrôlé ICI, jamais seulement à l'écran) :
 --   * l'auteur lit les siens et rien des autres (une personne de l'équipe ne voit que ses retours) ;
---   * l'éditeur (peut_voir_retours() : administration générale de l'organisation éditrice, ou compte « plateforme » de cette organisation) lit tous les retours,
---     de toutes les organisations : c'est le produit de l'éditeur. L'administration d'une autre organisation ne lit que les siens.
+--   * l'éditeur (peut_voir_retours() : le compte « plateforme » de l'organisation éditrice, lui seul) lit tous les retours, de toutes les organisations :
+--     c'est le produit de l'éditeur. Une administration générale, celle de l'organisation éditrice comprise, ne lit que les siens (décision du 06.12.2026,
+--     assemblage de la refonte : une administratrice d'agence ne voit ni les retours des autres ni la liste de leurs noms).
 --   * personne n'écrit une table directement : tout passe par les fonctions ci-dessous (security definer, search_path fixé, fermées à anon).
 -- Notifications : retour.recu (l'éditeur), retour.precision (l'éditeur), retour.reponse (l'auteur). Aucun mot du retour ne part dans un push :
 -- « Retour de <prénom>, <gravité> » à l'éditeur, « Réponse de <prénom> » à l'auteur. Le centre (la cloche) porte le titre du retour, lu par son destinataire seul.
@@ -21,7 +22,7 @@ end $$;
 
 -- ---- 1. Qui peut lire tous les retours ---------------------------------------------------------------------------------------------------------------------
 create or replace function peut_voir_retours() returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  select coalesce((est_super_admin() or est_plateforme()) and mon_organisation() is not null and mon_organisation() = organisation_editrice(), false)
+  select coalesce(est_plateforme() and mon_organisation() is not null and mon_organisation() = organisation_editrice(), false)
 $$;
 revoke all on function peut_voir_retours() from public, anon;
 grant execute on function peut_voir_retours() to authenticated;
@@ -246,9 +247,9 @@ begin
         'corps', left(coalesce(p_retour.titre, ''), 200), 'titre_push', case p_type when 'retour.recu' then 'Retour de ' || v_prenom || ', ' || retour_gravite_mot(p_retour.gravite, 'fr') else v_prenom || ' précise son retour' end, 'corps_push', v_entreprise),
       'en', jsonb_build_object('titre', case p_type when 'retour.recu' then 'Report from ' || v_prenom || ', ' || retour_gravite_mot(p_retour.gravite, 'en') else v_prenom || ' added a detail' end,
         'corps', left(coalesce(p_retour.titre, ''), 200), 'titre_push', case p_type when 'retour.recu' then 'Report from ' || v_prenom || ', ' || retour_gravite_mot(p_retour.gravite, 'en') else v_prenom || ' added a detail' end, 'corps_push', v_entreprise));
-    -- Exactement les personnes pour qui peut_voir_retours() est vrai : comptes actifs de l'organisation éditrice, administration ou compte plateforme. Pas l'auteur.
+    -- Exactement les personnes pour qui peut_voir_retours() est vrai : comptes plateforme actifs de l'organisation éditrice. Pas l'auteur.
     select coalesce(jsonb_agg(user_id), '[]'::jsonb) into v_destinataires from profils
-      where actif and organisation_id = v_editrice and (super_admin or plateforme) and user_id <> p_retour.user_id;
+      where actif and organisation_id = v_editrice and plateforme and user_id <> p_retour.user_id;
     -- Émise dans l'organisation éditrice (celle des destinataires) ; l'entreprise n'est nommée que si elle en est.
     perform notifier_sans_echec(v_editrice, p_type, jsonb_build_object('personnes', v_destinataires, 'raison', 'plateforme'),
       jsonb_build_object('textes', v_textes, 'lien', '#/retours/boite', 'retour', p_retour.id) || case when p_retour.organisation_id = v_editrice then jsonb_build_object('entite', p_retour.entite_id) else '{}'::jsonb end,

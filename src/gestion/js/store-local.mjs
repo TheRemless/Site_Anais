@@ -63,6 +63,7 @@ import { avantCurseur, ordreMessages } from "./whatsapp-direct-calc.mjs";
 import { estApporteur, estTypeStocke } from "./apporteurs-calc.mjs";
 import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
+import { refusRouvrir } from "./demandes-site-suite-calc.mjs";
 // Import de tableurs et champs propres (29.11.2026) : les règles de la base, rejouées sur les données de la démo.
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
 import { comptaRepondreLocal, partDisparue } from "./compta-local.mjs";
@@ -1284,6 +1285,23 @@ export function creer() {
       setTimeout(() => ecouteurs.forEach((f) => f()), 0);
       return { delie: true, motif: "delie", demande: structuredClone(d) };
     },
+    // Comme demande_site_rouvrir (migration 280) : refusée ou classée, ou confirmée sans dossier vivant, la demande redevient « nouvelle ».
+    async demandeSiteRouvrir(demandeId) {
+      const d = demandeLue(demandeId);
+      const dossier = d && d.dossier_id ? data.dossiers.find((x) => x.id === d.dossier_id) || null : null;
+      const motif = refusRouvrir(d, { lit: !!d, ecrit: !!d && droit(d.entite_id, "dossiers.ecrire"), dossier });
+      if (motif) return { ok: false, motif };
+      const le = new Date().toISOString();
+      const reste = { ...(d.decision || {}) };
+      delete reste.final;
+      delete reste.relie;
+      const avant = { statut: d.statut, dossier_id: d.dossier_id };
+      Object.assign(d, { statut: "nouvelle", dossier_id: null, decision: { ...reste, rouverte: { le, par: utilisateur.user_id, statut: avant.statut, dossier_id: avant.dossier_id } }, traitee_le: null, traitee_par: null, updated_at: le });
+      journaliser("demandes_site", "update", d, { statut: { avant: avant.statut, apres: "nouvelle" }, dossier_id: { avant: avant.dossier_id, apres: null } });
+      sauve();
+      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      return { ok: true, motif: "rouverte", demande: structuredClone(d) };
+    },
     async whatsappRelierApresDemande(demandeId) {
       const d = demandeLue(demandeId);
       if (!d) return { relie: false, motif: "introuvable" };
@@ -2205,8 +2223,7 @@ export function creer() {
         return { ok: true };
       }
       const { repondreDemo } = await import("./agent-demo.mjs");
-      const entite = data.entites.find((x) => x.id === e) || {};
-      const r = await repondreDemo(texteGuide, { aujourdhui: aujourdhui(), etat: conv.demo_etat || {}, entreprise: entite.nom || "", signer: !regl.fonctionnement || regl.fonctionnement === "sur_mesure", lignes: data.temps_trajets.filter((l) => l.entite_id === e), liaisons: data.liaisons_ferry.filter((l) => l.entite_id === e), hotels: data.hotels_lieux.filter((l) => l.entite_id === e) });
+      const r = await repondreDemo(texteGuide, { aujourdhui: aujourdhui(), etat: conv.demo_etat || {}, lignes: data.temps_trajets.filter((l) => l.entite_id === e), liaisons: data.liaisons_ferry.filter((l) => l.entite_id === e), hotels: data.hotels_lieux.filter((l) => l.entite_id === e) });
       conv.demo_etat = r.etat;
       let dernier = "";
       for (const ev of r.evenements) {

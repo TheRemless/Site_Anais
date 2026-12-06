@@ -60,17 +60,19 @@ const iaIndisponible = () => {
 };
 const trouver = (id) => donnees().retours.find((r) => r.id === id) || null;
 const refus = (erreur) => ({ erreur });
-const jeremy = () => !!(etat.moi && etat.moi.super_admin && etat.moi.actif);
+// L'éditeur : le compte plateforme seul, comme peut_voir_retours() de la migration 275 (décision du 06.12.2026). Une administratrice ne lit que les siens.
+const jeremy = () => !!(etat.moi && etat.moi.plateforme && etat.moi.actif);
 const copie = (r) => structuredClone(r);
 
 export function creerAccesLocal() {
   return {
     mode: "demo",
-    // Dans la démo, l'administratrice joue aussi l'éditeur (sa propre base, dans son navigateur) : de quoi voir les deux côtés.
+    // Dans la démo, « Éditeur du logiciel » (compte plateforme) joue l'éditeur : de quoi voir les deux côtés en changeant de personne.
     async peutVoir() {
       return jeremy();
     },
     async noms() {
+      if (!jeremy()) return refus("reserve_editeur");
       const db = etat.db || {};
       return { noms: [...(db.clients || []).flatMap((c) => [c.prenom, c.nom, c.hotel]), ...(db.partenaires || []).map((p) => p.nom)].filter((n) => n && String(n).length > 2) };
     },

@@ -554,6 +554,19 @@ function indicesDefilement(racine) {
 }
 if (typeof window !== "undefined") window.addEventListener("resize", () => document.querySelectorAll(RANGEES).forEach((el) => el.dispatchEvent(new Event("scroll"))));
 
+// Téléphone : un champ touché en bas de l'écran ne reste pas sous la barre d'action collante ni sous la barre du bas (constat du 06.12.2026, fiche de
+// l'agence). Le navigateur ne fait pas défiler un champ qu'il croit visible : la page remonte de ce qui manque. Une feuille ou une fenêtre gère son propre défilement.
+if (typeof window !== "undefined")
+  document.addEventListener("focusin", (e) => {
+    const champ = e.target;
+    if (!champ || !champ.matches || !champ.matches("input, select, textarea") || champ.closest(".modal-fond, .barre-action, .barre-onglets")) return;
+    requestAnimationFrame(() => {
+      const barres = [".barre-action", ".barre-onglets"].map((s) => document.querySelector(s)).filter((n) => n && n.getClientRects().length && getComputedStyle(n).position === "fixed");
+      const bas = Math.min(window.visualViewport ? window.visualViewport.height : innerHeight, ...barres.map((n) => n.getBoundingClientRect().top));
+      const r = champ.getBoundingClientRect();
+      if (r.bottom > bas - 8 && r.top > 0) window.scrollBy({ top: Math.min(r.bottom - bas + 16, r.top - 8) });
+    });
+  });
 // Après chaque ajout dans la page (écran, feuille ouverte, graphique dessiné, période des Statistiques), une seule passe à l'image suivante :
 // indices de défilement des rangées, actions grisées hors connexion, format des dates vides (relecture de la PR 363). Seuls les ajouts de
 // nœuds comptent : la frappe dans un champ ne déclenche rien.
@@ -1103,6 +1116,9 @@ let rendu = 0;
 const ROUTE_ESSAI = /^#\/essai(?:\?.*)?$/;
 // Demandes d'essai : l'éditeur seul, avant le choix d'une entreprise (le compte éditeur n'en a pas).
 const ROUTE_DEMANDES_ESSAI = /^#\/demandes-essai(?:\?.*)?$/;
+// Les retours reçus de Signaler et l'usage : réservés au compte plateforme (migration 275, décision du 06.12.2026). Sans entreprise à lui, il les ouvre
+// depuis sa page, comme les demandes d'essai.
+const ROUTE_RETOURS_EDITEUR = /^#\/retours\/(boite|usage)(?:\?.*)?$/;
 async function afficherSeul(charge, titre) {
   quitterPartenaire();
   const moi = ++rendu;
@@ -1134,6 +1150,8 @@ async function afficher() {
   // Partenaire chauffeur (migration 115) : son écran en thaï, rien d'autre (ni menu, ni entreprise, ni réglages).
   if (etat.partenaire && !entiteActive()) return afficherPartenaire();
   if (ROUTE_DEMANDES_ESSAI.test(location.hash) && etat.moi && etat.moi.plateforme) return afficherSeul(async () => (await import("./views/demandes-essai.mjs")).vueDemandesEssai(), tr("Demandes d'essai - Gestion"));
+  if (ROUTE_RETOURS_EDITEUR.test(location.hash) && etat.moi && etat.moi.plateforme && !entiteActive())
+    return afficherSeul(async () => h("div", { class: "seul-editeur" }, h("p", null, h("a", { class: "retour", href: "#/" }, tr("Clients"))), await (await import("./views/retours.mjs")).vueRetours(ROUTE_RETOURS_EDITEUR.exec(location.hash)[1])), tr("Retours reçus - Gestion"));
   quitterPartenaire();
   if (!entiteActive()) {
     vider(racine).append(
@@ -1153,6 +1171,7 @@ async function afficher() {
           : null,
         etat.moi && etat.moi.plateforme ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./views/admin.mjs")).nouveauClientModal(() => afficher()) }, tr("Nouveau client")) : null,
         etat.moi && etat.moi.plateforme ? h("p", null, h("a", { href: "#/demandes-essai" }, tr("Demandes d'essai"))) : null,
+        etat.moi && etat.moi.plateforme ? h("p", null, h("a", { href: "#/retours/boite" }, tr("Retours reçus"))) : null,
         etat.moi && etat.moi.plateforme ? listeClientsPlateforme({ apres: () => afficher() }) : null,
         // Options payantes des organisations (lot L8), chargées à la demande : l'éditeur les règle aussi sans entreprise à lui.
         etat.moi && etat.moi.plateforme ? ((zone) => (import("./views/options-organisation.mjs").then((m) => zone.append(m.sectionOptionsEditeur() || "")), zone))(h("div", { style: "text-align:left;margin-top:1.5rem" })) : null,

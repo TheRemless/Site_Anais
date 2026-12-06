@@ -2939,7 +2939,6 @@ export const EN = {
   "{c} sur {n} envoyée au client": "{c} of {n} sent to the client",
   "{c} sur {n} envoyées au client": "{c} of {n} sent to the client",
   "Course faite": "Ride done",
-  "Booking confirmation": "Booking confirmation",
   "Payé au chauffeur": "Paid to the driver",
   "La même confirmation se donne au client et au chauffeur. « Modifier » ouvre la course : lieu et heure de pickup, drop-off, passagers, bagages, prix.": "The same confirmation goes to the client and the driver. \"Edit\" opens the ride: pickup place and time, drop-off, passengers, luggage, price.",
   "contact du partenaire": "partner contact",

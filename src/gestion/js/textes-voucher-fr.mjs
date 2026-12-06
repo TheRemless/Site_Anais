@@ -158,8 +158,8 @@ export const TEXTES_FR = {
   msg_jour_bateau: "excursion",
   msg_jour_transfert: "transfert",
   msg_jour_activite: "activité",
-  message_voucher: "Merci d'avoir réservé avec {entreprise}. ✨\n\nVoici votre voucher. Gardez-le sur votre téléphone pour le jour de votre {jour}.\nDites-nous si tout est correct.\n\n{pickup}\n\nEn cas de changement, merci de nous prévenir dès que possible.\n\nBonne journée ☀️\n{entreprise} 🌴",
-  message_booking: "Merci d'avoir choisi {ENTREPRISE}. ✨\n\nVoici votre confirmation. Montrez-la au chauffeur à la prise en charge.\nDites-nous si tout est correct.\n\n{paiement}\n\nEn cas de changement, merci de nous prévenir dès que possible.\n\nBonne journée ☀️\n{ENTREPRISE} 🌴",
+  message_voucher: "Merci d'avoir réservé avec {entreprise}. ✨\n\nVoici votre voucher. Gardez-le sur votre téléphone pour le jour de votre {jour}.\nDites-nous si tout est correct.\n\n{pickup}\n\nEn cas de changement, merci de nous prévenir dès que possible.\n\nBonne journée ☀️",
+  message_booking: "Merci d'avoir choisi {ENTREPRISE}. ✨\n\nVoici votre confirmation. Montrez-la au chauffeur à la prise en charge.\nDites-nous si tout est correct.\n\n{paiement}\n\nEn cas de changement, merci de nous prévenir dès que possible.\n\nBonne journée ☀️",
   // Titres de l'image et du fichier
   fichier_voucher: "Voucher",
   fichier_booking: "Confirmation de réservation",

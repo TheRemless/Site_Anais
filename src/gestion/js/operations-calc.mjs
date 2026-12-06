@@ -156,6 +156,9 @@ export function dateTexte(iso, langue = langueActive()) {
 // Langue de ce que voit le client : la langue des documents de l'entreprise (réglage `documents.langue`, lot L7), jamais déduite du
 // libellé de la facture.
 export const langueClient = (regl) => langueDocuments(regl);
+// La langue d'un message au client qui dit ce qui arrive à son voyage (annulation de la fiche et de l'Assistant) : celle de l'entreprise, comme les modèles
+// WhatsApp (décision du 06.12.2026). Agence (sur mesure) en français, excursions et taxi en anglais, quelle que soit la langue réglée pour les documents.
+export const langueMessageEntreprise = (regl) => (!regl || !regl.fonctionnement || regl.fonctionnement === "sur_mesure" ? "fr" : "en");
 
 // Remplit les {variables} d'un gabarit ; une variable inconnue reste telle quelle, une variable vide disparaît.
 export function remplirGabarit(texte, vars = {}) {

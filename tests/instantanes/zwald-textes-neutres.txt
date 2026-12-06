@@ -705,6 +705,6 @@ Réf : AON-AB12
  "Voix de l'assistant IA",
  "Personne responsable",
  "Vouchers",
- "Booking confirmation",
+ "Confirmation de réservation",
  "Fiduciaire"
 ]

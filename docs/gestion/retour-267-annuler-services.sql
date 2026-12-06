@@ -1,5 +1,5 @@
 -- Gestion : retour de la migration 267. À lancer seulement après être revenu à la version de l'outil d'avant, APRÈS le retour de la 270 (agent_annulation appelle
--- services_annuler) et du 268, et AVANT le retour de la 266. Perd la trace des annulations (motif, ce qui
+-- services_annuler), du 269 et du 268, et AVANT le retour de la 266. Perd la trace des annulations (motif, ce qui
 -- se défait). Les services restent annulés, les documents tels qu'ils sont. Les marques ajoutées aux réservations (details.annulation, annule_motif, lignes_retirees) restent sans effet. Rejouable.
 begin;
 drop function if exists services_retablir(uuid, jsonb, jsonb, boolean);

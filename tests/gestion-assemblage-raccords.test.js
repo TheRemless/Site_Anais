@@ -110,3 +110,85 @@ test("contrats entre lots : G_DIRE et G_ASSISTANT_HISTORIQUE posés par la coque
   assert.equal((dire.match(/tr\("Ce truc ne va pas"\)/g) || []).length, 1);
   assert.match(dire, /window\.G_SIGNALER && typeof window\.G_SIGNALER\.ouvrir === "function"/);
 });
+
+// ---- Décisions du 06.12.2026 sur les questions de l'assemblage ------------------------------------------------------------------------------------
+
+test("décision 3 : la langue du message d'annulation suit l'entreprise (matrice : trois entreprises, deux langues de documents)", async () => {
+  const { langueMessageEntreprise } = await import("../src/gestion/js/operations-calc.mjs");
+  const fiche = await import("../src/gestion/js/annulation-calc.mjs");
+  const assistant = await import("../src/gestion/js/agent-annulation-calc.mjs");
+  const attendu = { excursions: "en", taxi: "en", sur_mesure: "fr" };
+  for (const [fonctionnement, langue] of Object.entries(attendu)) {
+    for (const documents of ["fr", "en"]) {
+      const regl = { fonctionnement, documents: { langue: documents } };
+      assert.equal(langueMessageEntreprise(regl), langue, `${fonctionnement}, documents en ${documents}`);
+      const m1 = fiche.messageAnnulation({ langue: langueMessageEntreprise(regl), prenom: "Anna", services: [{ libelle: "Koh Rok", date: "12" }] });
+      const m2 = assistant.messageAnnulation({ services: [{ libelle: "Koh Rok", date_service: "2026-12-12" }], client: { prenom: "Anna" }, langue: langueMessageEntreprise(regl) });
+      for (const m of [m1, m2]) assert.match(m, langue === "en" ? /^Hello/ : /^Bonjour/, `${fonctionnement}, documents en ${documents}`);
+    }
+  }
+  assert.equal(langueMessageEntreprise(null), "fr", "sans réglage : l'agence");
+  for (const f of ["src/gestion/js/views/annuler-services.mjs", "src/gestion/js/views/agent-annulation.mjs"]) assert.match(lire(f), /langueMessageEntreprise\(regl\)/, f);
+});
+
+test("décision 4 : aucun message client des modèles listés (D22) ne finit par une signature", async () => {
+  for (const f of ["modeles-metier", "demo-anais", "textes-voucher", "textes-voucher-fr"]) {
+    const s = lire(`src/gestion/js/${f}.mjs`);
+    for (const m of s.matchAll(/"((?:[^"\\]|\\.)*\\n(?:[^"\\]|\\.)*)"/g)) {
+      const derniere = m[1].split("\\n").pop();
+      assert.doesNotMatch(derniere, /\{entreprise\}|\{ENTREPRISE\}|\{signature\}/, `${f} : « …${derniere.slice(-40)} »`);
+    }
+  }
+  const { texteRappelClient } = await import("../src/gestion/js/rappel-h1-calc.mjs");
+  const r = { libelle: "4 Islands", date_service: "2026-12-12", heure_pickup: "08:00", personnes: { adultes: 2 } };
+  for (const langue of ["en", "fr"]) assert.doesNotMatch(texteRappelClient(r, { prenom: "Anna", entreprise: "Entreprise Exemple", langue }), /Entreprise Exemple/, langue);
+  const { simulerRedaction } = await import("../src/gestion/js/assistant-calc.mjs");
+  const faits = { services: [{ libelle: "Koh Rok", prix: 1000 }], total: null, devise: "THB", prenom: "Anna", entreprise: "Entreprise Exemple" };
+  for (const langue of ["en", "fr"]) assert.doesNotMatch(simulerRedaction(faits, langue, "Prénom").message, /Entreprise Exemple|Prénom/, langue);
+  assert.doesNotMatch(lire("src/gestion/js/agent-demo.mjs"), /Have a nice day, \$\{entreprise\}/);
+});
+
+test("décision 5 : l'échéance du solde est la plus proche du départ moins le délai et de l'envoi du carnet ; un carnet daté à venir ne la repousse pas", async () => {
+  const { echeanceSolde } = await import("../src/gestion/js/calc.mjs");
+  const { soldeEnRetard } = await import("../src/gestion/js/messages-calc.mjs");
+  const regl = { fonctionnement: "sur_mesure", conditions: { solde_jours: 30 } };
+  assert.deepEqual(echeanceSolde({ date_depart: "2026-12-20", carnet_envoye_le: "2026-12-15" }, regl), { date: "2026-11-20", source: "depart" }, "carnet à venir : le départ moins 30 jours");
+  assert.deepEqual(echeanceSolde({ date_depart: "2026-12-20", carnet_envoye_le: "2026-11-10" }, regl), { date: "2026-11-10", source: "carnet" }, "carnet envoyé plus tôt : le carnet");
+  assert.deepEqual(echeanceSolde({ carnet_envoye_le: "2026-12-15" }, regl), { date: "2026-12-15", source: "carnet" });
+  const resume = { dossier: { id: "d", date_depart: "2026-12-20", carnet_envoye_le: "2026-12-15" }, statut: "acompte", reste: 800, recu: 200, devise: "CHF" };
+  const r = soldeEnRetard({ resume, reglages: regl, aujourdhui: "2026-12-06" });
+  assert.equal(r.enRetard, true, "en retard depuis le 20 novembre, malgré le carnet daté du 15 décembre");
+  assert.equal(r.echeance, "2026-11-20");
+});
+
+test("décision 6 : remettre en attente une demande traitée, même règle à l'écran que dans la base (migration 280)", async () => {
+  const { refusRouvrir } = await import("../src/gestion/js/demandes-site-suite-calc.mjs");
+  const cas = [
+    [{ statut: "refusee" }, {}, null],
+    [{ statut: "classee" }, {}, null],
+    [{ statut: "nouvelle" }, {}, "deja"],
+    [{ statut: "confirmee", dossier_id: "x" }, { dossier: { id: "x", annule: false } }, "dossier_actif"],
+    [{ statut: "confirmee", dossier_id: "x" }, { dossier: { id: "x", annule: true } }, null],
+    [{ statut: "confirmee", dossier_id: "x" }, { dossier: null }, null],
+    [{ statut: "refusee" }, { ecrit: false }, "droit"],
+    [null, {}, "introuvable"],
+  ];
+  for (const [d, o, attendu] of cas) assert.equal(refusRouvrir(d, o), attendu, JSON.stringify([d, o]));
+  const sql = lire("docs/gestion/migration-280-demande-rouvrir.sql");
+  assert.match(sql, /security definer/);
+  assert.match(sql, /for update/);
+  assert.match(sql, /lit_demandes_site\(d\.entite_id\)/);
+  assert.match(sql, /a_permission\(d\.entite_id, 'dossiers\.ecrire'\)/);
+});
+
+test("constat 10 : la confirmation de réservation de Taxi se nomme en français dans l'interface française", () => {
+  assert.equal(EN_LISTES["Confirmation de réservation"], "Booking confirmation");
+  for (const f of ["src/gestion/js/views/point-soir.mjs", "src/gestion/js/views/dossier.mjs", "src/gestion/js/views/champs-voucher.mjs", "src/gestion/js/views/reservations.mjs"])
+    assert.doesNotMatch(lire(f), /tr\("Booking confirmation"\)|["'] ?Booking confirmation["'] :|legend", null, "Booking confirmation"/, f);
+  assert.match(lire("src/gestion/js/views/point-soir.mjs"), /env\.booking \? tr\("Confirmation de réservation"\)/);
+});
+
+test("constat 8 : les commissions de la fin de journée demandent le droit de voir les nets", () => {
+  const ps = lire("src/gestion/js/views/point-soir.mjs");
+  assert.match(ps, /if \(montre && peut\("partenaires\.nets"\)\)\n\s+cases\.push\(\n\s+chiffre\(tr\("Commissions à recevoir"\)/);
+});

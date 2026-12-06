@@ -132,11 +132,12 @@ test("assistant IA : prompts identiques pour Anaïs (ZTP, Secret, Taxi), sans so
   assert.match(p.messages[0].content, /^Date du jour à Phuket : /);
 });
 
-test("assistant en démo : signature d'Anaïs identique, celle du responsable ailleurs", async () => {
+// D22 (décision du 06.12.2026) : un message au client n'a pas de signature. Le texte d'avant, moins sa dernière formule signée.
+test("assistant en démo : le texte d'avant, sans signature (ni celle d'Anaïs ni celle de l'entreprise)", async () => {
   const { simulerRedaction } = await js("assistant-calc.mjs");
-  assert.equal(simulerRedaction(FAITS, "fr", "Anaïs").message, AVANT.simulation.fr);
-  assert.equal(simulerRedaction(FAITS, "en", "Anaïs").message, AVANT.simulation.en);
-  assert.match(simulerRedaction({ ...FAITS, entreprise: "Andaman Rides" }, "en").message, /Have a lovely day, Andaman Rides$/);
+  assert.equal(simulerRedaction(FAITS, "fr", "Anaïs").message, AVANT.simulation.fr.replace(/\n\nBelle journée, Anaïs$/, "\n\nBelle journée !"));
+  assert.equal(simulerRedaction(FAITS, "en", "Anaïs").message, AVANT.simulation.en.replace(/\n\nHave a lovely day, Anaïs$/, "\n\nHave a lovely day!"));
+  assert.doesNotMatch(simulerRedaction({ ...FAITS, entreprise: "Andaman Rides" }, "en").message, /Andaman Rides/);
 });
 
 test("messages types : défauts neutres, ceux d'Anaïs enregistrés chez elle mot pour mot", async () => {
@@ -145,7 +146,8 @@ test("messages types : défauts neutres, ceux d'Anaïs enregistrés chez elle mo
   const conf = AVANT.messagesTaxi.find((m) => m.id === "taxi-confirmation-en");
   // Lot L3 : la phrase Wise (3 %) est une règle de Zwald, gardée dans la démo d'Anaïs ; le défaut d'une agence neuve ne la porte plus.
   const { MESSAGES_TAXI_ANAIS } = await js("demo-anais.mjs");
-  assert.equal(MESSAGES_TAXI_ANAIS.find((m) => m.id === conf.id).corps.replaceAll("{entreprise}", "VIP TAXI LANTA"), conf.corps);
+  // La démo d'Anaïs reprend son texte sans la ligne de signature (D22, 06.12.2026) ; ce qui est enregistré dans sa base ne change pas.
+  assert.equal(MESSAGES_TAXI_ANAIS.find((m) => m.id === conf.id).corps.replaceAll("{entreprise}", "VIP TAXI LANTA"), conf.corps.replace(/\nVIP TAXI LANTA 🌴$/, ""));
   assert.ok(!/Wise|3%/.test(MESSAGES_TAXI.find((m) => m.id === conf.id).corps), "aucun moyen de paiement à l'avance dans le défaut");
   const avis = AVANT.messagesTaxi.find((m) => m.id === "taxi-avis-en");
   assert.equal(`${MESSAGES_TAXI.find((m) => m.id === avis.id).corps}\n{entreprise} by Mr. Brown`.replaceAll("{entreprise}", "VIP TAXI LANTA"), avis.corps);
