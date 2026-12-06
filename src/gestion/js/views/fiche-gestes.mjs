@@ -22,6 +22,7 @@ export function refusFiche(r) {
     case "droit": return tr("Votre rôle ne permet pas ce geste.");
     case "motif": return tr("Indiquez le motif.");
     case "rien": return tr("Il n'y a plus rien à rembourser sur ce dossier.");
+    case "banque": return tr("Ce paiement est rapproché d'une ligne de banque : rouvrez d'abord le mouvement dans Banque");
     case "prevenu": return tr("Le client a déjà été prévenu : l'annulation ne peut plus être défaite d'un geste. Rétablissez les services un à un.");
     case "vide": return tr("Rien à enregistrer.");
     default: return tr("Enregistrement impossible.");

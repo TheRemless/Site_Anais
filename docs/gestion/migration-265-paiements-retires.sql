@@ -76,7 +76,7 @@ create policy "rétablir les paiements retirés" on paiements_retires for delete
   using (a_permission(entite_id, 'paiements.ecrire') and exists (select 1 from dossiers d where d.id = paiements_retires.dossier_id));
 
 -- Retirer un paiement. Rend { ok, retire } ; ou { ok: false, raison } avec « introuvable » (plus lisible : déjà supprimé, ou hors de portée),
--- « change » (corrigé depuis l'affichage), « droit » ou « motif ». Un paiement déjà retiré : { ok: true, deja: true, retire }.
+-- « change » (corrigé depuis l'affichage), « droit », « motif » ou « banque » (rapproché d'une ligne de banque). Un paiement déjà retiré : { ok: true, deja: true, retire }.
 create or replace function paiement_retirer(p_id uuid, p_motif text, p_vu timestamptz default null) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp as $$
 declare
@@ -105,6 +105,9 @@ begin
     return jsonb_build_object('ok', false, 'raison', 'introuvable');
   end if;
   if p_vu is not null and p.updated_at is distinct from p_vu then return jsonb_build_object('ok', false, 'raison', 'change', 'paiement', to_jsonb(p)); end if;
+  -- Ce que la banque prouve ne se retire pas, comme dans la carte d'argent de l'Assistant (263) : le mouvement se rouvre d'abord dans Banque
+  -- (relecture de l'assemblage : le rapprochement aurait visé un paiement disparu).
+  if coalesce(banque_rattache('paiement', p.id), 0) > 0 then return jsonb_build_object('ok', false, 'raison', 'banque'); end if;
   insert into paiements_retires (entite_id, dossier_id, paiement_id, date, montant, type, moyen, origine_montant, origine_devise, note, saisi_le, saisi_par, motif)
   values (p.entite_id, p.dossier_id, p.id, p.date, p.montant, p.type, p.moyen, p.origine_montant, p.origine_devise, p.note, p.created_at, p.cree_par, v_motif)
   returning * into r;

@@ -955,7 +955,8 @@ function ficheDossierVue(id) {
       relancerSolde.append(h("button", { class: "secondaire", type: "button", onclick: () => m.ouvrirRelanceSolde({ dossierId: d.id }) }, tr("Relancer le solde")));
     }).catch(() => {});
   // « Dire ce qui change » : la feuille de la Coque (window.G_DIRE, dire.mjs) quand elle existe, avec ce dossier relié ; sinon l'Assistant d'aujourd'hui, ouvert sur ce dossier.
-  const boutonDire = droit.dossiers && (window.G_DIRE || (agentActif(reglages()) && peut("partenaires.lire")))
+  // Seulement quand l'Assistant peut lire le texte (agentVisible de la coque) : sans lui, la feuille n'a pas de champ (relecture de l'assemblage).
+  const boutonDire = droit.dossiers && agentActif(reglages()) && peut("partenaires.lire")
     ? h("button", { class: "secondaire fiche-dire", type: "button", onclick: () => (window.G_DIRE && typeof window.G_DIRE.ouvrir === "function" ? window.G_DIRE.ouvrir({ dossierId: d.id }) : naviguer(`#/agent/nouvelle?dossier=${encodeURIComponent(d.id)}`)) }, icone("assistant", 16), tr("Dire ce qui change"))
     : null;
   const alertesTaxi = droit.finances && taxi ? alertesPaiementsDossier(d, r, null) : null;

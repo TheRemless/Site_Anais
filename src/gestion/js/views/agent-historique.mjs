@@ -38,11 +38,15 @@ export async function vueHistorique(aides = {}) {
   const moi = (etat.moi && etat.moi.user_id) || "";
   const equipe = (etat.store.equipe ? await etat.store.equipe(etat.entiteId).catch(() => []) : []) || [];
   const enCours = new Set();
+  // Un « Défaire » lancé : le bouton reste grisé jusqu'à la fin, confirmation comprise (deux touchers ne donnent pas deux retours en arrière).
+  const lances = new Set();
   const nomDe = (id) => (id && id !== moi ? prenomEquipe(equipe, id) || tr("une personne de l'équipe") : "");
 
   // « Défaire » : chaque genre passe par le code de sa carte dans l'Assistant, avec sa confirmation et ses refus (rien n'est réécrit ici).
   async function defaire(c) {
-    if (enCours.has(c.id)) return;
+    if (enCours.has(c.id) || lances.has(c.id)) return;
+    lances.add(c.id);
+    dessiner();
     try {
       if (c.genre === "annulation") {
         const m = await import("./agent-annulation.mjs");
@@ -71,6 +75,7 @@ export async function vueHistorique(aides = {}) {
       }
     } finally {
       enCours.delete(c.id);
+      lances.delete(c.id);
       await relire();
     }
   }
@@ -99,7 +104,7 @@ export async function vueHistorique(aides = {}) {
                 h(
                   "span",
                   { class: "actions gauche" },
-                  defairePermis(c) ? h("button", { class: "secondaire", type: "button", disabled: enCours.has(c.id), onclick: () => defaire(c) }, tr("Défaire")) : null,
+                  defairePermis(c) ? h("button", { class: "secondaire", type: "button", disabled: enCours.has(c.id) || lances.has(c.id), onclick: () => defaire(c) }, tr("Défaire")) : null,
                   h("a", { class: "bouton secondaire", href: `#/agent/${c.conversation_id}` }, tr("Ouvrir"))
                 )
               );

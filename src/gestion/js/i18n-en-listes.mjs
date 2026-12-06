@@ -123,4 +123,5 @@ export const EN_LISTES = {
   "Relancer le solde": "Chase the balance",
   "Reporter, date à fixer": "Postpone, date to be set",
   "Reporté, date à fixer.": "Postponed, date to be set.",
+  "Report défait.": "Postponement undone.",
 };

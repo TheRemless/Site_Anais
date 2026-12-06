@@ -55,6 +55,8 @@ for (const { nom: ecran, viewport, telephone, couche } of ECRANS) {
             expect(Math.abs((dire.left + dire.right) / 2 - viewport.width / 2), "Dire au centre").toBeLessThan(8);
             expect(dire.height, "cible de 44 px").toBeGreaterThanOrEqual(44);
             // Le bas du contenu passe au-dessus de la barre : rien n'est caché derrière elle en fin de page.
+            // La colonne d'Aujourd'hui arrive après l'affichage (PR 484) : la page a fini de grandir avant la mesure.
+            await page.waitForFunction(() => new Promise((ok) => { const h = document.documentElement.scrollHeight; setTimeout(() => ok(document.documentElement.scrollHeight === h), 300); }));
             await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
             const barre = await rect(page.locator(".barre-onglets"));
             const dernier = await page.locator("#principal a:visible, #principal button:visible").last().evaluate((n) => n.getBoundingClientRect().toJSON());
@@ -314,10 +316,10 @@ test.describe("notification", () => {
 });
 
 // Contrat avec le lot Assistant : « Ce que l'Assistant a fait » dans « Plus » seulement si window.G_ASSISTANT_HISTORIQUE existe ;
-// « Assistant » (#/agent) y reste toujours.
+// « Assistant » (#/agent) y reste toujours. Depuis l'assemblage (06.12.2026), la coque pose l'objet dès le premier dessin.
 test.describe("Plus et l'historique de l'Assistant", () => {
   test.use({ viewport: { width: 402, height: 750 }, hasTouch: true });
-  test("l'entrée paraît avec le contrat, l'Assistant reste", async ({ gestion, page }) => {
+  test("l'entrée paraît avec le contrat, dès le premier dessin ; l'Assistant reste", async ({ gestion, page }) => {
     await gestion.demo("?demo");
     await gestion.entreprise("Excursions démo");
     const plus = async () => {
@@ -327,12 +329,12 @@ test.describe("Plus et l'historique de l'Assistant", () => {
       await expect(page.getByRole("dialog")).toHaveCount(0);
       return liens;
     };
+    const avec = await plus();
+    expect(avec).toContain("#/agent");
+    expect(avec.filter((x) => x === "#/agent/historique")).toHaveLength(1);
+    await page.evaluate(() => delete window.G_ASSISTANT_HISTORIQUE);
     const sans = await plus();
     expect(sans).toContain("#/agent");
     expect(sans).not.toContain("#/agent/historique");
-    await page.evaluate(() => (window.G_ASSISTANT_HISTORIQUE = { href: "#/agent/historique" }));
-    const avec = await plus();
-    expect(avec).toContain("#/agent");
-    expect(avec).toContain("#/agent/historique");
   });
 });

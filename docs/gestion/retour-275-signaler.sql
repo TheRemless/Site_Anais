@@ -1,5 +1,5 @@
 -- Retour arrière de « Signaler » (migration-275-signaler.sql). ATTENTION : tous les retours et leurs réponses sont supprimés, les notifications déjà reçues restent.
--- Les images du bucket « retours-images » restent à vider à la main (Storage) : une suppression de ligne SQL ne retire pas le fichier. Défaire d'abord les retours 277 et 276.
+-- Les images du bucket « retours-images » restent à vider à la main (Storage) : une suppression de ligne SQL ne retire pas le fichier. Défaire d'abord les retours 278, 277 et 276.
 begin;
 -- L'usage « retours » du journal de l'assistant : ses lignes partent, la contrainte redevient celle d'avant (la liste en place, moins « retours »).
 delete from assistant_journal where usage = 'retours';

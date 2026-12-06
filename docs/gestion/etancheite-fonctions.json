@@ -1748,6 +1748,13 @@
    "temoin": "non-vide",
    "lu": "security definer : ne rend qu'un oui ou un non, faux sans le droit « dossiers.ecrire » sur l'entreprise du dossier (a_permission) ; un autre compte ou une autre organisation ne lit rien (migration 267)"
   },
+  "dossier_argent_empreinte": {
+   "depuis": "migration-267-annuler-services.sql",
+   "appel": "select dossier_argent_empreinte('{A.dossiers}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "security definer : une empreinte opaque (md5) des paiements du dossier, null sans le droit « dossiers.ecrire » sur l'entreprise du dossier (a_permission) ; un autre compte ou une autre organisation ne lit rien (relecture de l'assemblage)"
+  },
   "dossier_suppression": {
    "appel": "select dossier_suppression('{A.dossiers}')",
    "attendu": "refus",

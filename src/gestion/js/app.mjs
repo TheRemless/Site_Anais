@@ -1297,7 +1297,9 @@ function finirAffichage(principal, noeud, cleRoute, hash) {
   principal.className = [noeud.dataset && noeud.dataset.large ? "large" : "", noeud.dataset && noeud.dataset.plein ? "plein" : ""].filter(Boolean).join(" ");
   document.title = `${(noeud.dataset && noeud.dataset.titre) || tr("Gestion")} - ${entiteActive().nom}`;
   // L'onglet « Plus » est marqué quand l'écran ouvert n'a pas d'onglet à lui.
-  for (const a of document.querySelectorAll("nav [data-cle]")) a.toggleAttribute("aria-current", (a.dataset.cle === cleRoute && !(cleRoute === "retours" && /^#\/retours\/notes/.test(location.hash))) || (a.dataset.cle === "retours-notes" && /^#\/retours\/notes/.test(location.hash)) || (a.dataset.cle === "plus" && !ongletsMobiles().includes(cleRoute)));
+  // Deux entrées partagent une route : « Ce que l'Assistant a fait » (#/agent/historique, route agent) et « Ce que l'outil note » (#/retours/notes).
+  const historique = /^#\/agent\/historique/.test(location.hash);
+  for (const a of document.querySelectorAll("nav [data-cle]")) a.toggleAttribute("aria-current", (a.dataset.cle === cleRoute && !(cleRoute === "retours" && /^#\/retours\/notes/.test(location.hash)) && !(cleRoute === "agent" && historique)) || (a.dataset.cle === "retours-notes" && /^#\/retours\/notes/.test(location.hash)) || (a.dataset.cle === "agent-historique" && historique) || (a.dataset.cle === "plus" && !ongletsMobiles().includes(cleRoute)));
   const premier = derniereVue === null;
   let mode = restaurerDefilement(hash);
   if (!mode && focusAFaire) mode = "neuf";

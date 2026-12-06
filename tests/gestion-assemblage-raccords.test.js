@@ -64,9 +64,15 @@ test("D6 : le bouton WhatsApp de la fiche propose les modèles (plus de lien vid
   assert.equal((fiche.match(/onclick: ecrireWhatsApp/g) || []).length, 2, "en-tête et barre du téléphone");
   const changer = lire("src/gestion/js/views/prestataire.mjs");
   assert.match(changer, /const reportable = !!r\.date_service && modeExcursions\(\);/);
-  assert.match(changer, /if \(!\(await sauver\(tr\("Reporté, date à fixer\."\)\)\)\) \{\n\s+date\.value = avant\.date;\n\s+heure\.value = avant\.heure;/, "un refus (facture partie, confirmation refusée) remet les champs");
-  assert.match(changer, /m\.ouvrirModelesWhatsApp\(\{ dossierId: r\.dossier_id, reservationId: r\.id, dateOrigine, cle: "report_meteo" \}\)/);
-  for (const k of ["Reporter, date à fixer", "Reporté, date à fixer.", "Relancer le solde"]) assert.ok(EN_LISTES[k], k);
+  assert.match(changer, /if \(!\(await sauver\(""\)\)\) \{\n\s+date\.value = avant\.date;\n\s+heure\.value = avant\.heure;/, "un refus (facture partie, confirmation refusée) remet les champs");
+  assert.match(changer, /if \(reportEnCours\) return;/, "deux touchers ne reportent qu'une fois");
+  assert.match(changer, /toast\(tr\("Reporté, date à fixer\."\), false, \{ action: tr\("Défaire"\), faire: remettre \}\);/, "le report se défait par le même enregistrement");
+  assert.match(changer, /await sauver\(tr\("Report défait\."\), courante\(r\)\);/);
+  // La raison n'est pas supposée : sans `cle`, le modèle de report vient de l'état du service (sans date) avec la raison « autre ».
+  assert.match(changer, /m\.ouvrirModelesWhatsApp\(\{ dossierId: r\.dossier_id, reservationId: r\.id, dateOrigine \}\)/);
+  for (const k of ["Reporter, date à fixer", "Reporté, date à fixer.", "Report défait.", "Relancer le solde"]) assert.ok(EN_LISTES[k], k);
+  // « Dire ce qui change » seulement quand l'Assistant peut lire le texte.
+  assert.match(fiche, /const boutonDire = droit\.dossiers && agentActif\(reglages\(\)\) && peut\("partenaires\.lire"\)/);
 });
 
 test("D19 et D21 : pastille et relance par des modules déjà chargés à la demande, relance réservée à qui voit l'argent", () => {

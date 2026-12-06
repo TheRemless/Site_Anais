@@ -133,6 +133,22 @@ create trigger signer before insert or update on dossier_annulations for each ro
 -- Rend { ok: true, annulation, lignes: { reservations, documents, dossiers } } ou { ok: false, raison, ... } :
 --   « introuvable », « droit », « motif », « vide » (aucun service), « dossier_annule » (déjà annulé), « change » (une réservation a été modifiée),
 --   « deja » (déjà annulée par quelqu'un d'autre : « ids »), « change_document » (un document a été modifié), « dossier_change » (il reste des services actifs).
+-- L'empreinte de l'argent du dossier (paiements : identifiant, montant, date, type) : un texte opaque, à qui peut écrire le dossier, null sinon.
+-- Gardée dans la trace d'une annulation, comparée avant « Défaire » : un paiement effacé sans trace depuis (carte d'argent de l'Assistant, 263)
+-- se voit aussi, ce que dossier_argent_bouge_depuis ne peut pas voir (relecture de l'assemblage).
+create or replace function dossier_argent_empreinte(p_dossier uuid) returns text
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  v_entite uuid;
+begin
+  select entite_id into v_entite from dossiers where id = p_dossier;
+  if v_entite is null or not a_permission(v_entite, 'dossiers.ecrire') then return null; end if;
+  return md5(coalesce((select string_agg(p.id::text || ':' || p.montant::text || ':' || p.date::text || ':' || coalesce(p.type, ''), ',' order by p.id) from paiements p where p.dossier_id = p_dossier), ''));
+end
+$$;
+revoke all on function dossier_argent_empreinte(uuid) from public, anon;
+grant execute on function dossier_argent_empreinte(uuid) to authenticated;
+
 create or replace function services_annuler(p_dossier uuid, p_services jsonb, p_motif text, p_documents jsonb default '[]'::jsonb, p_annuler_dossier boolean default false) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp as $$
 declare
@@ -216,7 +232,7 @@ begin
     insert into dossier_annulations (id, entite_id, dossier_id, motif, services, retrait_facture, dossier_annule, avant, apres)
     values (v_id, d.entite_id, p_dossier, v_motif, v_ids, jsonb_array_length(coalesce(p_documents, '[]'::jsonb)) > 0, v_annule,
       jsonb_build_object('reservations', v_avant_res, 'dossier_annule', false),
-      jsonb_build_object('reservations', v_apres_res, 'documents', v_apres_doc, 'dossier_annule', v_annule))
+      jsonb_build_object('reservations', v_apres_res, 'documents', v_apres_doc, 'dossier_annule', v_annule, 'argent', dossier_argent_empreinte(p_dossier)))
     returning * into a;
     for x in select e from jsonb_array_elements(v_avant_doc) e loop
       insert into dossier_annulations_documents (annulation_id, document_id, entite_id, dossier_id, contenu, envoye_le)
@@ -292,7 +308,8 @@ begin
     end if;
     -- De l'argent est entré, parti ou a été retiré depuis l'annulation : la défaire remettrait un dû que quelqu'un vient peut-être de régler ou de rendre.
     -- Lu par une fonction du propriétaire : sans « finances.voir », la sécurité par ligne cacherait les paiements et le contrôle serait toujours faux.
-    if dossier_argent_bouge_depuis(a.dossier_id, a.fait_le) then
+    if dossier_argent_bouge_depuis(a.dossier_id, a.fait_le)
+       or (a.apres ? 'argent' and dossier_argent_empreinte(a.dossier_id) is distinct from a.apres ->> 'argent') then
       return jsonb_build_object('ok', false, 'raison', 'change', 'quoi', 'paiement');
     end if;
     -- ---- 2. Remettre ----

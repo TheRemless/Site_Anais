@@ -94,16 +94,17 @@
   },
   "retours": {
    "personnes": [
-    "employé"
+    "employé",
+    "client"
    ],
-   "rattachement": "user_id, l'auteur ; organisation_id et entite_id",
+   "rattachement": "user_id, l'auteur ; organisation_id et entite_id. Un client peut y être cité : le texte suit la règle « mots » (migration 278)",
    "colonnes": {
     "auteur": "equipe",
-    "titre": "equipe",
-    "passe": "equipe",
-    "attendu": "equipe",
-    "ou": "equipe",
-    "mots": "equipe",
+    "titre": "mots",
+    "passe": "mots",
+    "attendu": "mots",
+    "ou": "mots",
+    "mots": "mots",
     "contexte": "equipe",
     "etapes": "equipe"
    },
@@ -116,11 +117,12 @@
   },
   "retours_fil": {
    "personnes": [
-    "employé"
+    "employé",
+    "client"
    ],
-   "rattachement": "retour_id ; organisation_id et entite_id",
+   "rattachement": "retour_id ; organisation_id et entite_id. Un client peut y être cité : « mots » (migration 278)",
    "colonnes": {
-    "texte": "equipe"
+    "texte": "mots"
    },
    "neutres": [
     "de"

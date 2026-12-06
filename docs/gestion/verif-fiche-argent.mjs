@@ -30,6 +30,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const migrations = migrationsDuDepot();
 // Les migrations de la fiche : celles qui portent ces numéros (les retours portent le nom du fichier, jamais une liste de migrations écrite ici).
 const MIGS = [265, 266, 267, 268].map((n) => migrations.find((f) => f.startsWith(`migration-${n}-`)));
+const M278 = migrations.find((f) => f.startsWith("migration-278-"));
 const nouvelleBase = async () => {
   const db = new PGlite();
   await db.exec(harnais);
@@ -132,6 +133,13 @@ console.log("== Paiement retiré ==");
   ok(sansDroit.ok === false, "sans « finances » ni « paiements » : le paiement est introuvable pour lui, rien ne bouge");
   const docsSeuls = await appel(u.docs, "select paiement_retirer($1, 'Saisi par erreur', null) r", [p1.id]);
   ok(docsSeuls.ok === false && docsSeuls.raison === "droit", "avec « finances » sans « paiements » : refusé (droit)");
+  // Rapproché d'une ligne de banque (relecture de l'assemblage) : refusé comme dans la carte d'argent de la 263. La base d'essai n'a pas de banque : le
+  // rapprochement est simulé le temps du cas en redéfinissant banque_rattache, puis la définition d'origine revient.
+  const origine = (await un("select pg_get_functiondef('banque_rattache(text, uuid)'::regprocedure) d")).d;
+  await db.query(`create or replace function banque_rattache(p_cible text, p_id uuid) returns numeric language sql stable security definer set search_path = public, pg_temp as $$ select case when p_id = '${p1.id}' then 600::numeric else 0 end $$`);
+  const enBanque = await appel(u.equipe, "select paiement_retirer($1, 'Saisi par erreur', null) r", [p1.id]);
+  await db.exec(origine);
+  ok(enBanque.ok === false && enBanque.raison === "banque", "rapproché d'une ligne de banque : refusé (banque), rien ne bouge");
   ok(num((await resume(D.d)).recu) === 1000 && (await un("select count(*)::int n from paiements_retires")).n === 0, "les refus n'ont rien écrit");
   const r1 = await appel(u.equipe, "select paiement_retirer($1, 'Saisi par erreur', $2) r", [p1.id, p1.u]);
   ok(r1.ok === true && r1.retire.motif === "Saisi par erreur" && num(r1.retire.montant) === 600, "retiré : la ligne gardée porte le montant, le motif");
@@ -254,6 +262,18 @@ console.log("== Annuler des services ==");
   ok(surAnnule.ok === false && surAnnule.raison === "dossier_annule", "un dossier déjà annulé : refusé");
   await db.query("update dossiers set annule = false where id = $1", [D.d]);
   void dejaAnnule;
+}
+{
+  // Relecture de l'assemblage : l'argent du dossier est gardé dans la trace (empreinte). Un paiement effacé sans trace depuis (carte d'argent de l'Assistant,
+  // 263) : « Défaire » refuse, rien ne revient. (Une décision « Garder le reste » prise depuis se ramène à ce qui dépasse encore : essayé plus haut.)
+  const D = await dossier({ recu: 4000 });
+  const a = await annule(u.equipe, D, [2]);
+  ok(a.ok === true && typeof a.annulation.apres.argent === "string" && a.annulation.apres.argent.length === 32, "la trace garde l'empreinte de l'argent du dossier");
+  const empreinteSans = await appel(u.autre, "select dossier_argent_empreinte($1) r", [D.d]);
+  ok(empreinteSans === null, "l'empreinte ne se lit pas depuis une autre entreprise");
+  await db.query("delete from paiements where dossier_id = $1", [D.d]);
+  const t = await appel(u.equipe, "select annulation_defaire($1) r", [a.annulation.id]);
+  ok(t.ok === false && t.raison === "change" && t.quoi === "paiement" && (await res(D.rs[2])).statut === "annule", "paiement effacé sans trace depuis l'annulation : « Défaire » refuse, le service reste annulé");
 }
 {
   // Service déjà passé, acompte supérieur : la fonction annule ce qu'on lui dit (la case non cochée d'office est un choix de l'écran).
@@ -520,7 +540,8 @@ horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base 
   const sansTable = await bun("select to_regclass('public.paiements_retires') t");
   void sansTable;
   await base.query("insert into paiements_retires (entite_id, dossier_id, paiement_id, date, montant, motif) values ($1, $2, gen_random_uuid(), current_date, 70, 'Doublon')", [e, d]);
-  await base.exec(lire("retour-268-carte-effacement-fiche.sql") + lire("retour-267-annuler-services.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-265-paiements-retires.sql"));
+  // La 278 (assemblage) redéfinit après la 268 la carte de l'effacement : son retour passe d'abord, elle se repose en dernier.
+  await base.exec(lire("retour-278-effacement-signaler.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-267-annuler-services.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-265-paiements-retires.sql"));
   ok(!(await bun("select count(*)::int n from pg_proc where proname in ('services_annuler','annulation_defaire','services_retablir','reste_garder','paiement_retirer')")).n, "retour : les fonctions des trois migrations disparaissent");
   ok((await bun("select to_regclass('public.paiements_retires') t")).t === null && (await bun("select to_regclass('public.dossier_annulations') t")).t === null, "retour : les deux tables disparaissent");
   ok((await bun("select to_regclass('public.dossiers_gardes') t")).t === null && !(await bun("select count(*)::int n from information_schema.columns where table_name = 'dossiers_resume' and column_name = 'garde'")).n, "retour : la table du montant gardé et la colonne du résumé disparaissent");
@@ -528,9 +549,9 @@ horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base 
   const journalise = await bun("select count(*)::int n, bool_or(libelle like '%Doublon%') motif from journal where table_name = 'paiements' and action = 'delete' and cible is not null and details ? 'motif'");
   ok(journalise.n === 1 && journalise.motif === true && (await bun("select to_regclass('public.paiements_retires_avant_retour') t")).t === null, "retour : le paiement retiré est écrit dans le journal avec son motif (rien ne se perd), sans table laissée derrière");
   ok(num((await bun("select a_rembourser from dossiers_resume where dossier_id = $1", [d])).a_rembourser) === 500, "retour : le calcul de la 131 revient (500 à rembourser : 1500 reçus, 1000 dus), sans le montant gardé qui le baissait");
-  await base.exec(lire("retour-265-paiements-retires.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-267-annuler-services.sql") + lire("retour-268-carte-effacement-fiche.sql"));
+  await base.exec(lire("retour-265-paiements-retires.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-267-annuler-services.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-278-effacement-signaler.sql"));
   ok(true, "les retours se rejouent sans erreur");
-  for (const m of MIGS) await base.exec(lire(m));
+  for (const m of [...MIGS, M278]) await base.exec(lire(m));
   ok((await bun("select count(*)::int n from pg_proc where proname in ('services_annuler','annulation_defaire','services_retablir','reste_garder','paiement_retirer')")).n === 5, "et les trois migrations se reposent après le retour");
   for (const m of MIGS) await base.exec(lire(m));
   void p;
