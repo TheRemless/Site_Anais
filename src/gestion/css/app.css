@@ -3931,7 +3931,8 @@ html.clavier .dire-compo { padding-bottom: 12px; }
 }
 /* Ordinateur : un panneau à droite, sur toute la hauteur. La page se resserre de sa largeur : la liste des départs reste entière et visible. */
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
-  :is(.modal-fond, .fond-sortant).dire-fond { justify-content: flex-end; align-items: stretch; padding: 0; background: transparent; overflow: hidden; }
+  /* 100vw compte la place de la barre de défilement que scrollbar-gutter garde (barres classiques de Windows et Linux) : le panneau touche le bord. */
+  :is(.modal-fond, .fond-sortant).dire-fond { right: auto; width: 100vw; justify-content: flex-end; align-items: stretch; padding: 0; background: transparent; overflow: hidden; }
   .modal.dire { width: var(--dire-larg); max-width: none; height: 100dvh; max-height: none; padding: 20px 20px 0; border-radius: 0; border-left: 1px solid var(--bord); box-shadow: -12px 0 32px rgba(20, 40, 40, 0.12); animation: glisser-gauche var(--duree-long) var(--courbe-entree); }
   html.dire-ouvert .contenu-coque { margin-right: var(--dire-larg); }
   .modal.dire .dire-compo { padding-bottom: 20px; }
