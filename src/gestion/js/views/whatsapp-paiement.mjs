@@ -89,5 +89,5 @@ export async function noterPaiementWhatsApp({ conversation, dossier, preuve = nu
     h("div", { class: "barre-modal" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
   );
   fermer = modal(tr("Noter un paiement"), h("div", { class: "modal-corps" }, form), { protege: false });
-  montrerCompris(montantP, devise);
+  montrerCompris(montantP, devise, lireMontant);
 }

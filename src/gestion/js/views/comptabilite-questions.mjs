@@ -119,7 +119,7 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
       };
       suivre();
       corps.push(h("div", { class: "grille-form" }, champ(tr("Montant reçu"), champs.montant, tr("Prévu : {montant}", { montant: argent(attendu) })), champ(tr("Reçu le"), champs.date)), blocSuite, blocMotif);
-      montrerCompris(champs.montant, c.devise);
+      montrerCompris(champs.montant, c.devise, lireMontant);
     }
     if (s.code === "normal" && !s.motif) {
       champs.motif = h("input", { id: "cq-motif", type: "text", maxlength: 300, required: true });

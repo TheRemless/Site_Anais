@@ -233,7 +233,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
     ),
     { ferme: () => { if (aRelire) relireNets(ids).then(apres); } }
   );
-  if (seul) montrerCompris(montant, () => reglages().devise);
+  if (seul) montrerCompris(montant, () => reglages().devise, lireMontant);
   return fermer;
 }
 

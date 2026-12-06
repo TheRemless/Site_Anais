@@ -538,8 +538,8 @@ function ficheDossierVue(id) {
     h("div", { class: "grille-form" }, champ(tr("Sens du paiement"), sensP), champ(tr("Date de réception"), dateP), champ(tr("Montant reçu ({x})", { x: r.devise || regl.devise }), montantP), champ(tr("Moyen de paiement"), moyenP), champ(tr("Note"), noteP), champ(tr("Montant d'origine, si payé en devise"), origineM), champ(tr("Devise d'origine"), origineD)),
     h("div", { class: "actions" }, boutonPaiement)
   );
-  const comprisP = montrerCompris(montantP, () => r.devise || regl.devise);
-  const comprisO = montrerCompris(origineM, () => origineD.value);
+  const comprisP = montrerCompris(montantP, () => r.devise || regl.devise, lireMontant);
+  const comprisO = montrerCompris(origineM, () => origineD.value, lireMontant);
   // Audit mobile n° 9 : sur téléphone, le formulaire de paiement reste replié derrière un bouton ; chaque chemin vers lui (étape suivante, avancement, ?paiement=1) l'ouvre.
   // Relecture de la PR #360 : replié seulement sous 720 px (comme les sections), affiché comme avant sur ordinateur, et refermable sur téléphone.
   const largePaiement = window.matchMedia("(min-width: 720px)");
@@ -617,8 +617,8 @@ function ficheDossierVue(id) {
         h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), enregistrer)
       )
     );
-    montrerCompris(f.montant, () => r.devise || regl.devise);
-    if (!rembourse) comprisCorrection = montrerCompris(f.origineM, () => f.origineD.value);
+    montrerCompris(f.montant, () => r.devise || regl.devise, lireMontant);
+    if (!rembourse) comprisCorrection = montrerCompris(f.origineM, () => f.origineD.value, lireMontant);
   };
 
   const nomMoyen = (v) => (MOYENS.find(([k]) => k === v) || [0, v])[1];

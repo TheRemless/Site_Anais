@@ -7,7 +7,7 @@ import { blocChampsPropres } from "./champs.mjs";
 import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { estRetourDepart, resumeTrajet, libelleSelonTrajet } from "../trajet-calc.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
-import { h, champ, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone } from "../ui.mjs";
+import { h, champ, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone, entreeMontant } from "../ui.mjs";
 import { formatMontant, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE } from "../calc.mjs";
 import { MODELES_VOUCHER, SANS_VOUCHER, modeleChoisi, typeVoucherDeduit, typeTransfert, valeursFigees } from "../operations-calc.mjs";
 import { SIEGES_MAX } from "../creation-voucher-calc.mjs";
@@ -26,7 +26,8 @@ import { commissionsPartenaire, libelleClient, libelleUnite, quantiteParDefaut, 
 import { prestataires } from "../apporteurs-calc.mjs";
 import { puceMode, regleCommissionDe } from "./mode-reglement.mjs";
 import { champsNetsChanges } from "../nets-reservation-calc.mjs";
-import { entreeMontant, montrerCompris, refusMontant } from "./champ-montant.mjs";
+// Le montant compris et les phrases de refus se chargent à l'ouverture du formulaire : le premier écran n'a pas de place pour eux.
+const champMontant = () => import("./champ-montant.mjs");
 import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, appliquerChangements, questionAnnulation, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
@@ -702,6 +703,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
       novalidate: true,
       onsubmit: async (e) => {
         e.preventDefault();
+        const { refusMontant } = await champMontant();
         // Les erreurs s'affichent sous le champ concerné, le premier champ en erreur prend le focus.
         const champsNombres = [adultes, enfants, bebes, vente, netPrevu, commissionPrevue, commissionRecue];
         for (const c of [libelle, ...champsNombres]) erreurChamp(c, null);
@@ -833,8 +835,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     r.id && peut("dossiers.ecrire") ? h("div", { class: "actions gauche" }, h("button", { class: "danger", type: "button", onclick: async () => { if (await supprimerReservation(r)) apres(null); } }, tr("Supprimer"))) : null,
     h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => apres(null) }, tr("Annuler")), h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
-  const majs = [vente, netPrevu, commissionPrevue, commissionRecue].map((x) => montrerCompris(x, () => reglages().devise));
-  majCompris = () => majs.forEach((f) => f());
+  champMontant().then(({ montrerCompris }) => {
+    const majs = [vente, netPrevu, commissionPrevue, commissionRecue].map((x) => montrerCompris(x, () => reglages().devise, lireMontant));
+    majCompris = () => majs.forEach((f) => f());
+  });
   return formulaire;
 }
 

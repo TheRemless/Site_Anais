@@ -645,6 +645,10 @@ export function inline(texte) {
 
 export const num = (v) => (v === "" || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 
+// Un champ de montant (le reste est dans views/champ-montant.mjs, chargé à la demande par les écrans de l'accueil) : jamais type="number", qui lisait
+// « 1.800 » comme 1,8. Un nombre passé en valeur est arrondi au centime : « 33.333 » prérempli se relirait trente-trois mille.
+export const entreeMontant = (attrs) => h("input", { type: "text", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done", ...attrs, ...(typeof attrs.value === "number" ? { value: String(Math.round(attrs.value * 100) / 100) } : {}) });
+
 // Champ de fichier au style de l'outil (FI-15) : zone de dépôt, formats et poids admis, nom et poids du fichier choisi, retrait,
 // erreur de type ou de poids, utilisable au clavier. Les champs de fichier visibles déjà écrits par les écrans sont habillés de même
 // (mouvement.mjs) ; un écran neuf appelle depot(). `max` en octets.

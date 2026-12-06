@@ -187,7 +187,8 @@ test("brouillon repris puis « Repartir de zéro » : le montant compris suit le
   sessionStorage.setItem(cle, ecrireBrouillon(["9.999"]));
   const entree = entreeMontant({ id: "br-montant", value: "2400" });
   const form = h("form", null, champ("Vendu", entree));
-  montrerCompris(entree, "THB");
+  const { lireMontant } = await import("../src/gestion/js/montant-calc.mjs");
+  montrerCompris(entree, "THB", lireMontant);
   modal("Essai", form, { brouillon: "essai-montant" });
   const ligne = () => entree.closest(".champ").textContent;
   assert.equal(entree.value, "9.999");

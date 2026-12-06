@@ -1,9 +1,8 @@
 // Les champs de montant (06.12.2026). Jamais type="number" : il lisait « 1.800 » comme 1,8, et la virgule selon la langue de l'appareil.
 // Un champ texte avec le clavier des décimales, lu par lireMontant (montant-calc.mjs) ; le montant compris s'écrit dessous pendant la
 // frappe, ou la raison quand il ne se lit pas.
-import { h, erreurChamp } from "../ui.mjs";
-import { montantEnDevise, formatNombre, arrondi } from "../calc.mjs";
-import { lireMontant } from "../montant-calc.mjs";
+import { h, erreurChamp, entreeMontant } from "../ui.mjs";
+import { montantEnDevise, formatNombre } from "../calc.mjs";
 import { tr, N_ } from "../i18n.mjs";
 
 // Un champ vide n'a pas de phrase ici : chaque écran dit lui-même ce qu'il attend.
@@ -16,19 +15,20 @@ const REFUS = {
 };
 export const refusMontant = (code) => tr(REFUS[code] || REFUS.illisible);
 
-// Un nombre passé en valeur est arrondi au centime : « 33.333 » prérempli se relirait trente-trois mille.
-export const entreeMontant = (attrs) => h("input", { type: "text", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done", ...attrs, ...(typeof attrs.value === "number" ? { value: String(arrondi(attrs.value)) } : {}) });
+export { entreeMontant };
 
-// Pose sous `entree`, déjà placée dans son bloc, le montant compris. `devise` : un code, ou une fonction qui le donne.
+// Pose sous `entree`, déjà placée dans son bloc, le montant compris. `devise` : un code, ou une fonction qui le donne. `lire` : lireMontant
+// (montant-calc.mjs), donné par l'appelant : ce module est chargé à la demande par le premier écran et ne doit pas dépendre d'un module partagé
+// (le regroupement des fichiers de départ en ajouterait un).
 // Rend la fonction à appeler quand le code pose lui-même une valeur ou change la devise.
-export function montrerCompris(entree, devise = "") {
+export function montrerCompris(entree, devise, lire) {
   const p = h("p", { class: "aide montant-compris", "aria-live": "polite" });
   const maj = () => {
     const t = String(entree.value).trim();
     // Rien tant que la frappe n'est pas finie sur un séparateur (« 12, », « 1' »).
     p.hidden = !t || /[.,'’]$/.test(t);
     if (p.hidden) return void (p.textContent = "");
-    const lu = lireMontant(t);
+    const lu = lire(t);
     const code = typeof devise === "function" ? devise() : devise;
     p.classList.toggle("refus", !!lu.erreur);
     p.textContent = lu.erreur ? refusMontant(lu.erreur) : tr("Compris : {montant}", { montant: code ? montantEnDevise(lu.valeur, code) : formatNombre(lu.valeur) });

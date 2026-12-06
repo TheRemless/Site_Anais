@@ -369,7 +369,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       { feuille: true }
     );
     blocs.forEach((b) => {
-      montrerCompris(b.montant, () => reglages().devise);
+      montrerCompris(b.montant, () => reglages().devise, lireMontant);
       b.majBloc();
     });
     majTotal();
@@ -557,8 +557,8 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
     };
     window.addEventListener("hashchange", quitter);
     const devise = () => reglages().devise;
-    const comprisC = montrerCompris(commission, devise);
-    const comprisPrix = montrerCompris(prixChamp, devise);
+    const comprisC = montrerCompris(commission, devise, lireMontant);
+    const comprisPrix = montrerCompris(prixChamp, devise, lireMontant);
     majCompris = () => (comprisC(), comprisPrix());
     remplir();
     majRecap();

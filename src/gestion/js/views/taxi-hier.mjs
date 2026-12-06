@@ -3,7 +3,7 @@
 // La commission saisie est la « commission prévue » de la réservation : l'écran À encaisser la suit ensuite comme pour Secret.
 // Saisie par le partenaire lui-même (migration 115) : la carte le dit (« Commission annoncée par Mr. Brown »).
 import { etat, modifier, enregistrerLie, nomClient, partenaireDe, dossiersAnnules, reglages, entiteActive, peut } from "../etat.mjs";
-import { h, icone, toast, confirmer, modal } from "../ui.mjs";
+import { h, icone, toast, confirmer, modal, entreeMontant } from "../ui.mjs";
 import { aujourdhui, formatMontant, formatDate } from "../calc.mjs";
 import { commissionsADemander, commissionsParChauffeur, valeursCommission, varsCommissions, joursCommission } from "../taxi-calc.mjs";
 import { oublierPartiel } from "../encaisser-calc.mjs";
@@ -13,7 +13,8 @@ import { ouvrirMessage } from "./messages.mjs";
 import { lienDossier } from "./commun.mjs";
 import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { tr } from "../i18n.mjs";
-import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
+// Le montant compris et les phrases de refus se chargent à l'ouverture du formulaire (premier écran sans place pour eux).
+const champMontant = () => import("./champ-montant.mjs");
 import { lireMontant } from "../montant-calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 
@@ -81,6 +82,7 @@ export function sectionCommissionsHier(rafraichir) {
       if (recue.checked && (!date.value || date.value > jour)) return toast(tr("Indiquez la date de réception, aujourd'hui au plus tard."), true), date.focus();
       const valeurs = valeursCommission(montant.value, { recue: recue.checked, date: date.value });
       if (!valeurs) {
+        const { refuserMontant, refusMontant } = await champMontant();
         const { erreur } = lireMontant(montant.value);
         return refuserMontant(montant, erreur === "vide" ? tr("Indiquez un montant, 0 s'il n'y a pas de commission.") : refusMontant(erreur));
       }
@@ -111,7 +113,7 @@ export function sectionCommissionsHier(rafraichir) {
         h("button", { class: edition || feuille ? "principal petit" : "secondaire petit", type: "submit" }, tr("Enregistrer"))
       )
     );
-    montrerCompris(montant, devise);
+    champMontant().then(({ montrerCompris }) => montrerCompris(montant, devise, lireMontant));
     return noeud;
   };
   // Les courses dans l'ordre de l'écran, chauffeur par chauffeur : la feuille passe de l'une à la suivante.

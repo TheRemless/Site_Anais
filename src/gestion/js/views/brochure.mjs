@@ -395,7 +395,7 @@ function ecranBrochure(p, { aEcrit, fini, depuisAgent = null }) {
           tr("Appliquer")
         )
       );
-      corps.querySelectorAll("input[inputmode=decimal]").forEach((el) => montrerCompris(el, () => reglages().devise));
+      corps.querySelectorAll("input[inputmode=decimal]").forEach((el) => montrerCompris(el, () => reglages().devise, lireMontant));
       return h("details", { class: "brochure-completer", ...(l.statut === "illisible" ? { open: true } : {}) }, h("summary", null, l.statut === "illisible" ? tr("Compléter la ligne") : tr("Corriger ou compléter")), corps);
     };
 
