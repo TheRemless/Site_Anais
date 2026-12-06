@@ -19,7 +19,7 @@ const construit = () => assert.ok(fs.existsSync(path.join(SITE, "b")), "_site/ge
 // Valeurs obtenues le 02.12.2026 (Ko compressés, nombres de fichiers et de requêtes). Le plafond est la valeur plus 10 %.
 const OBTENU = {
   codeAvantLesDonnees: 245.3, // le code qui doit arriver avant la première lecture de la base (435 avant)
-  codeDeLAccueil: 81.1, // chargé pendant cette lecture (06.12.2026 : Aujourd'hui n'embarque plus le point du soir ni les réservations, ils arrivent à l'idle)
+  codeDeLAccueil: 72.8, // chargé pendant cette lecture (06.12.2026 : Aujourd'hui n'embarque plus le point du soir ni les réservations, ils arrivent à l'idle)
   feuille: 47.7, // app.css et document.css (74 avant)
   fichiersAnnonces: 41, // demandés par la page (69 avant) ; 06.12.2026 : +1, la feuille aujourdhui.css
   avance: 283.0, // écrans des onglets, téléchargés au repos, une fois par version (06.12.2026 : +80 déplacés depuis le code de l'accueil, le point du soir et les réservations n'y sont plus)

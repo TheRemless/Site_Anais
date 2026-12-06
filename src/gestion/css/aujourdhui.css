@@ -6,13 +6,9 @@
 .aj { container: aj / inline-size; min-width: 0; }
 .aj *, .aj *::before, .aj *::after { box-sizing: border-box; }
 .aj-grille { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.aj-principal { display: contents; }
-.aj-bande { order: 0; }
-.aj-prepare { order: 1; }
-.aj-jour-tete, .aj-axe, .aj-semaine { order: 2; }
+.aj-principal, .aj-bande-box { min-width: 0; }
 .aj-cote { display: contents; }
 .aj-cote > * { min-width: 0; }
-.aj-cote > :not(.aj-prepare) { order: 3; }
 .aj-vide { color: var(--texte-2); margin: 8px 0; }
 .aj-note { color: var(--texte-2); font-size: var(--texte-s); }
 .aj .attention { color: #5a4300; }
@@ -20,19 +16,21 @@
 /* ---- Les onglets (étroit seulement) ---- */
 .aj-onglets { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--bord); }
 .aj-onglets > button, .aj-onglets > a { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 8px; gap: 6px; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--texte-2); font-weight: 600; font-size: var(--texte-s); white-space: normal; text-align: center; }
-.aj-onglets > button[aria-selected="true"] { color: var(--teal-700); border-bottom-color: var(--teal-600); }
+.aj-onglets > button[aria-pressed="true"] { color: var(--teal-700); border-bottom-color: var(--teal-600); }
 .aj-onglets .tag { margin-left: 0; }
 .aj-onglets > a { text-decoration: none; }
-.aj[data-onglet="jour"] .aj-cote > :not(.aj-prepare) { display: none; }
-.aj[data-onglet="afaire"] .aj-principal, .aj[data-onglet="afaire"] .aj-prepare { display: none; }
-.aj-soir { display: none; order: 2; min-width: 0; }
+.aj[data-onglet="jour"] .aj-cote > :not(.aj-prepare, .aj-prochains) { display: none; }
+.aj[data-onglet="afaire"] :is(.aj-bande-box, .aj-principal, .aj-prepare, .aj-prochains) { display: none; }
+.aj-soir { display: none; min-width: 0; }
 .aj[data-onglet="soir"] .aj-soir { display: block; }
-.aj[data-onglet="soir"] :is(.aj-bande, .aj-jour-tete, .aj-axe, .aj-semaine, .aj-voyages, .aj-prepare) { display: none; }
+.aj[data-onglet="soir"] :is(.aj-bande-box, .aj-jour-tete, .aj-axe, .aj-semaine, .aj-voyages) { display: none; }
 .aj[data-onglet="soir"] .aj-cote > * { display: none; }
 
 /* ---- La bande des sept jours ---- */
+.aj-bande-box .aj-bande { margin: 0; }
+.aj-prochains .section-jour { margin: 0; }
 .aj-bande { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)) minmax(48px, auto); gap: 2px; margin: 0 0 12px; }
-@container aj (max-width: 369px) { .aj-bande { grid-template-columns: repeat(7, minmax(44px, 1fr)); } .aj-semaine-bt { grid-column: 1 / -1; min-height: 44px; } }
+@container aj (max-width: 389px) { .aj-bande { grid-template-columns: repeat(7, minmax(44px, 1fr)); } .aj-semaine-bt { grid-column: 1 / -1; min-height: 44px; } }
 .aj-jour { min-width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 56px; padding: 4px 2px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-controle); color: var(--texte); font-weight: 500; line-height: 1.15; }
 .aj-jour[aria-current="date"] { background: var(--teal-100); border-color: var(--teal-600); color: var(--teal-700); }
 .aj-j-nom { font-size: 12px; text-transform: capitalize; color: var(--texte-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -42,7 +40,7 @@
 .aj-j-cpt b { font-weight: 700; }
 .aj-unite { display: none; }
 .aj-semaine-bt { padding: 4px 6px; min-width: 48px; min-height: 44px; font-size: 12px; }
-.aj-semaine-bt .aj-j-nom { text-transform: none; color: inherit; font-weight: 600; }
+.aj-semaine-bt .aj-j-nom { text-transform: none; color: inherit; font-weight: 600; overflow: visible; text-overflow: clip; }
 
 /* ---- La journée ---- */
 .aj-jour-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 0 0 8px; }
@@ -146,16 +144,15 @@
   .aj-onglet-afaire { display: none; }
   .aj-onglets { justify-content: flex-start; }
   .aj-onglets > button, .aj-onglets > a { flex: 0 0 auto; padding: 0 20px; }
-  .aj-grille { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 24px; align-items: start; }
-  .aj-cote { display: flex; flex-direction: column; gap: 12px; }
-  .aj[data-onglet] :is(.aj-prepare, .aj-cote > :not(.aj-prepare)) { display: block; }
-  .aj[data-onglet] .aj-principal { display: flex; }
+  .aj-grille { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); grid-template-areas: "bande cote" "principal cote"; grid-template-rows: auto 1fr; column-gap: 24px; row-gap: 0; align-items: start; }
+  .aj-bande-box { grid-area: bande; margin-bottom: 12px; }
+  .aj-principal { grid-area: principal; }
+  .aj-cote { grid-area: cote; display: flex; flex-direction: column; gap: 12px; }
+  .aj[data-onglet] :is(.aj-bande-box, .aj-principal, .aj-prepare, .aj-prochains, .aj-cote > :not(.aj-prepare, .aj-prochains)) { display: block; }
   .aj[data-onglet] .aj-cote > .aj-encaisse { display: flex; }
-  .aj[data-onglet="soir"] :is(.aj-bande, .aj-jour-tete, .aj-axe, .aj-semaine, .aj-voyages) { display: none; }
+  .aj[data-onglet="soir"] :is(.aj-bande-box, .aj-jour-tete, .aj-axe, .aj-semaine, .aj-voyages) { display: none; }
   .aj[data-onglet="jour"] .aj-soir, .aj[data-onglet="afaire"] .aj-soir { display: none; }
   .aj[data-onglet="soir"] .aj-soir { display: block; }
-  .aj-prepare, .aj-cote > :not(.aj-prepare), .aj-bande, .aj-jour-tete, .aj-axe, .aj-semaine { order: 0; }
-  .aj-principal { display: flex; flex-direction: column; gap: 12px; }
 }
 @container aj (min-width: 900px) {
   .aj-j-nom { max-width: none; }

@@ -16,6 +16,8 @@ test("premier écran : l'accueil n'importe pas les gros écrans, ils arrivent à
   assert.match(vue, /import\("\.\/point-soir\.mjs"\)/);
   assert.match(vue, /import\("\.\/reservations\.mjs"\)/);
   assert.match(cote, /await import\("\.\/voucher\.mjs"\)/);
+  assert.match(cote, /import\("\.\/reservation-rappel\.mjs"\)/);
+  assert.doesNotMatch(cote, /^import .* from "\.\/(reservation-rappel|reservations|point-soir|voucher)\.mjs";/m);
 });
 
 test("droits : sans le droit de voir l'argent, ni montant, ni geste d'encaissement ; les nets suivent leur propre droit", () => {
@@ -25,8 +27,12 @@ test("droits : sans le droit de voir l'argent, ni montant, ni geste d'encaisseme
   // la colonne : remboursements, encaissements, somme du jour, « À encaisser » seulement avec le droit ; les commissions avec les nets
   assert.match(cote, /const remboursements = voirArgent && !taxi \?/);
   assert.match(cote, /const encaissements = voirArgent && !taxi && excursions \?/);
-  assert.match(cote, /if \(excursions && peut\("partenaires\.nets"\)\)/);
-  assert.match(cote, /if \(taxi && peut\("partenaires\.nets"\)\)/);
+  assert.match(cote, /if \(excursions && voirArgent && peut\("partenaires\.nets"\)\)/);
+  // sans le droit, le suivi des dossiers ne garde que les devis à relancer (aucun montant dans leur phrase)
+  assert.match(cote, /\(voirArgent \|\| t\.type === "devis_relance"\)/);
+  assert.match(cote, /bouton: ecrireArgent \? tr\("Rembourser"\) : tr\("Ouvrir"\)/);
+  assert.match(cote, /bouton: ecrireArgent \? tr\("Encaisser"\) : tr\("Ouvrir"\)/);
+  assert.match(vue, /s\.statut === "solde"/);
   assert.match(cote, /if \(!voirArgent \|\| taxi\) return null;/);
   assert.match(cote, /if \(voirArgent && !taxi\) paiementsPeriode/);
   // un geste d'écriture demande aussi le droit d'écrire un paiement
@@ -48,11 +54,14 @@ test("feuille : annoncée par index.html, regroupée par le build, aucun défile
   for (const m of css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) assert.ok(Number(m[1]) >= 12, `texte de ${m[1]} px`);
   // la bande des jours reste à 44 px de large au minimum, et passe sur deux lignes plutôt que de défiler
   assert.match(css, /repeat\(7, minmax\(44px, 1fr\)\) minmax\(48px, auto\)/);
-  assert.match(css, /@container aj \(max-width: 369px\)[\s\S]*\.aj-semaine-bt \{ grid-column: 1 \/ -1;/);
+  assert.match(css, /@container aj \(max-width: 389px\)[\s\S]*\.aj-semaine-bt \{ grid-column: 1 \/ -1;/);
 });
 
 test("état : le jour choisi et l'onglet survivent à un aller-retour, un autre jour repart d'aujourd'hui", () => {
-  assert.match(vue, /if \(memoire\.depuis !== cx0\.ajd\) Object\.assign\(memoire, \{ jour: null, onglet: "jour"/);
+  assert.match(vue, /if \(memoire\.depuis !== memo\.ajd\) Object\.assign\(memoire, \{ jour: null, onglet: "jour"/);
   assert.match(vue, /memoire\.jour = jour === c\.ajd \? null : jour;/);
-  assert.match(vue, /if \(memoire\.onglet === "soir" && \(agence \|\| !moduleActif\("reservations"\)\)\) memoire\.onglet = "jour";/);
+  assert.match(vue, /if \(memoire\.onglet === "soir" && !avecSoir\) memoire\.onglet = "jour";/);
+  // de 17 h à 6 h l'écran s'ouvre sur le Point du soir tant que personne n'a choisi un onglet ; l'heure se rafraîchit chaque minute
+  assert.match(vue, /if \(avecSoir && !memoire\.choisi && pointSoirVisible\(heureLocale\(\)\)\) memoire\.onglet = "soir";/);
+  assert.match(vue, /\}, 60000\);/);
 });
