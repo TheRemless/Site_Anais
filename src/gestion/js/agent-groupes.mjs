@@ -208,6 +208,7 @@ export const retourMeteo = (carte, clients) => ({ date: carte.donnees.date, serv
 // ---- 3. Rappels de veille -------------------------------------------------------------------------------------------------------------
 
 // La carte « rappels » : seulement la date. L'écran calcule tout (le Point du soir).
+/** @param {{ titre?: string, date?: string }} [entree] */
 export function carteRappels({ titre = "", date } = {}) {
   return { genre: "rappels", titre: texte(titre, 120) || `Rappels du ${date}`, donnees: { date } };
 }

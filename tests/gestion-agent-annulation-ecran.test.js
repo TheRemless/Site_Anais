@@ -124,13 +124,28 @@ test("carte annulation : la base refuse (la fiche bouge entre la relecture et l'
   await montrer(carte);
   store = creer();
   await store.charger();
-  etat.store = Object.assign(store, { agentAnnulation: async () => { throw new Error("annulation_change"); } });
+  // La fiche (services_annuler, 267) refuse sans rien écrire : { ok: false, raison }.
+  etat.store = Object.assign(store, { agentAnnulation: async () => ({ ok: false, raison: "change", id: "x" }) });
   await recharger();
   await store.agentPrendreCarteEquipe(carte.id);
   const r = await V.ecrireAnnulation(carte);
   assert.equal(r.ok, false);
   assert.match(r.motif, /Le dossier a changé depuis cette carte/);
   assert.ok(brut().reservations.filter((x) => x.dossier_id === dossier.id).every((x) => x.statut !== "annule"));
+});
+
+test("carte annulation : la fiche refuse faute de droit, l'écran le dit sans parler d'un dossier changé", async () => {
+  const d = await monde();
+  const { carte } = garder(d, "EX-2026-0060");
+  await montrer(carte);
+  store = creer();
+  await store.charger();
+  etat.store = Object.assign(store, { agentAnnulation: async () => ({ ok: false, raison: "droit" }) });
+  await recharger();
+  await store.agentPrendreCarteEquipe(carte.id);
+  const r = await V.ecrireAnnulation(carte);
+  assert.equal(r.ok, false);
+  assert.match(r.motif, /ne permet pas cette annulation/);
 });
 
 test("carte annulation : une entreprise que la personne ne voit pas n'affiche rien et n'écrit rien", async () => {
@@ -171,4 +186,20 @@ test("historique : « Défaire » d'une annulation depuis « Ce que l'Assistant 
   assert.equal([...ecran.querySelectorAll(".historique-carte button")].filter((b) => /Défaire|Undo/.test(b.textContent)).length, 0, "l'écran se relit : plus de bouton");
   assert.match(ecran.textContent, /Défaite|Undone/);
   ecran.remove();
+});
+
+test("carte annulation : en mode excursions, les dates du dossier suivent les services restants après l'écriture", async () => {
+  const d = await monde();
+  const { carte, dossier, services } = garder(d, "EX-2026-0060", { tous: false });
+  // Des dates du dossier qui ne sont plus celles des services : la carte doit les remettre juste (sans cela l'essai passerait sans rien faire).
+  ecrireBrut((x) => Object.assign(x.dossiers.find((y) => y.id === dossier.id), { date_depart: "2020-01-01", date_retour: "2020-01-09" }));
+  await montrer(carte);
+  const r = await valider(carte);
+  assert.equal(r.ok, true, r.motif);
+  const apres = brut();
+  const restants = apres.reservations.filter((x) => x.dossier_id === dossier.id && x.statut !== "annule" && x.date_service).map((x) => x.date_service).sort();
+  const dos = apres.dossiers.find((x) => x.id === dossier.id);
+  assert.ok(restants.length > 0 && services[0].statut !== undefined);
+  assert.equal(dos.date_depart, restants[0], "la première date de service restante");
+  assert.equal(dos.date_retour, restants.length > 1 && restants[restants.length - 1] !== restants[0] ? restants[restants.length - 1] : null, "la dernière, si elle diffère");
 });

@@ -29,6 +29,9 @@ export const EN_ASSISTANT_REFONTE = {
   "Pour revenir en arrière, passez par le dossier.": "To go back, use the file.",
   "Annulation défaite.": "Cancellation undone.",
   "Rien n'a été défait.": "Nothing was undone.",
+  "Annulé depuis l'Assistant": "Cancelled from the Assistant",
+  "Votre rôle ne permet pas ce retour en arrière : l'annulation se corrige depuis le dossier.": "Your role does not allow going back: the cancellation can only be corrected from the file.",
+  "Le dossier n'est plus là ou n'est pas accessible : l'annulation se corrige depuis le dossier.": "The file is gone or not accessible: the cancellation can only be corrected from the file.",
   "Annulation défaite le {date} : le dossier est revenu comme avant.": "Cancellation undone on {date}: the file is back as it was.",
   "Annuler l'annulation": "Undo the cancellation",
   // Avis de météo

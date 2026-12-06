@@ -1,14 +1,15 @@
 // La carte « Annulation » de l'Assistant (06.12.2026) : annuler plusieurs services d'un dossier d'un coup, avec la facture, le reste ou le remboursement et
 // le message au client. Chargée seulement quand une discussion en contient une.
 // Au clic, l'ordre ne change jamais : relire le dossier et ses documents, refaire le plan avec les fonctions des écrans (agent-annulation-calc.mjs), comparer
-// à ce que la carte a montré, puis UN appel à la base (agent_annulation, migration 270) qui compare encore, écrit tout et note la carte, ou rien.
-import { etat, appliquerLignes, chargerDossier, entitesAccessibles } from "../etat.mjs";
+// à ce que la carte a montré, puis UN appel à la base (agent_annulation, migration 270) qui appelle la fonction de la fiche (services_annuler, migration 267 : compare encore,
+// écrit services, facture et dossier, garde la trace) et note la carte, ou rien.
+import { etat, appliquerLignes, chargerDossier, entitesAccessibles, modifier } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { h, icone, confirmer, toast } from "../ui.mjs";
 import { formatDate, resume as resumeDe } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { planAnnulation, messageAnnulation, DELAI_DEFAIRE_MIN } from "../agent-annulation-calc.mjs";
-import { langueClient } from "../operations-calc.mjs";
+import { langueClient, datesDepuisReservations } from "../operations-calc.mjs";
 import { signerDe } from "../agent-reglages.mjs";
 import { numeroWhatsApp, lienMessage } from "../agent-numero.mjs";
 import { poserFeuille } from "./agent-feuille.mjs";
@@ -49,6 +50,10 @@ function lire(c) {
     modeExcursions: cx.modeExcursions(),
     peutDocuments: cx.peut("documents.ecrire"),
     nomPartenaire: cx.nomPartenaire || (() => ""),
+    // La démonstration garde les nets dans le contenu des documents (rien n'y est confidentiel) ; en ligne, ils restent dans documents_nets.
+    enDemo: etat.store.mode !== "supabase",
+    // Le motif noté sur la trace de la fiche : celui que l'Assistant a compris, sinon dit comme venant de lui.
+    motif: String(d.raison || "").trim().slice(0, 300) || tr("Annulé depuis l'Assistant"),
   };
 }
 // Le dossier, ses documents et ses paiements, et ses services tels qu'ils sont en base maintenant (statut et version).
@@ -60,7 +65,7 @@ async function relire(c) {
 // Ce que la carte montre : les versions des fiches qu'elle va écrire et ses chiffres. Au clic, les fiches sont relues ; si elles ne disent plus la même chose,
 // rien n'est écrit, la carte se redessine avec ce qu'elles disent maintenant.
 const montre = new Map();
-const signature = (p) => JSON.stringify([p.geste.reservations, (p.geste.documents || []).map((x) => [x.id, x.vu]), p.geste.dossier || null, p.geste.dates || null, p.facture, p.reste, p.aRembourser, p.lignes]);
+const signature = (p) => JSON.stringify([p.geste.services.map((x) => [x.id, x.vu]), (p.geste.documents || []).map((x) => [x.id, x.vu]), p.finDossier, p.facture, p.reste, p.aRembourser, p.lignes]);
 const client = (c, l) => (l.cx.db.clients || []).find((x) => l.dossier && x.id === l.dossier.client_id) || {};
 // Le message proposé pour ce qui sera annulé, dans la langue de l'entreprise (anglais sans signature chez Secret et Taxi).
 function messagePropose(c, l, plan) {
@@ -120,14 +125,13 @@ export function carteAnnulation(c, { valider, changer }) {
   montre.set(c.id, signature(plan));
   const montant = (n) => cx.formatMontant(n, plan.devise);
   const corps = [tete, services];
+  if (plan.sansDroitFacture) corps.push(h("p", { class: "aide" }, tr("Votre rôle ne permet pas de modifier la facture : elle reste telle quelle.")));
   if (plan.peutRetirer && plan.lignes > 0 && (montrerArgent || l.modeTaxi)) {
     // Taxi : la course sort du prix interne sans question ; ailleurs, la personne choisit de retirer ou de garder les lignes de la facture.
     corps.push(
       l.modeTaxi
         ? h("p", { class: "aide" }, tr("Le prix interne du dossier suit : les courses annulées en sortent."))
-        : l.peutDocuments
-          ? h("label", { class: "case annulation-facture" }, h("input", { id: id("retirer"), type: "checkbox", checked: choix.retirer, onchange: poser("retirer") }), h("span", null, choix.retirer ? pluriel(plan.lignes, N_("Retirer {n} ligne de la facture"), N_("Retirer {n} lignes de la facture")) : tr("Garder la facture telle quelle")))
-          : h("p", { class: "aide" }, tr("Votre rôle ne permet pas de modifier la facture : elle reste telle quelle."))
+        : h("label", { class: "case annulation-facture" }, h("input", { id: id("retirer"), type: "checkbox", checked: choix.retirer, onchange: poser("retirer") }), h("span", null, choix.retirer ? pluriel(plan.lignes, N_("Retirer {n} ligne de la facture"), N_("Retirer {n} lignes de la facture")) : tr("Garder la facture telle quelle")))
     );
   }
   if (montrerArgent && plan.facture) {
@@ -161,7 +165,7 @@ export function carteAnnulation(c, { valider, changer }) {
     action: {
       libelle: pluriel(n, N_("Annuler {n} service"), N_("Annuler {n} services")),
       faire: valider,
-      bloque: n === 0,
+      bloque: n === 0 || !cx.peut("dossiers.ecrire"),
     },
   };
 }
@@ -182,8 +186,23 @@ export async function ecrireAnnulation(c) {
   if (montre.has(c.id) && montre.get(c.id) !== signature(plan)) return { ok: false, redessiner: true, motif: tr("Le dossier a changé depuis l'affichage de cette carte : vérifiez ce qu'elle montre maintenant, puis validez de nouveau. Rien n'a été enregistré.") };
   const r = await appeler(() => etat.store.agentAnnulation(c.id, plan.geste));
   // Le brouillon du message au client reste : il s'ouvre après la validation, avec les services réellement annulés.
-  if (r.ok) await rafraichir(c, r);
+  if (r.ok) {
+    await rafraichir(c, r);
+    await suivreDates(c);
+  }
   return r.perime ? perimee(c) : r;
+}
+// En mode excursions, les dates du dossier sont celles de ses services : première et dernière date. Comme pour l'annulation de la fiche (synchroniserDatesDossier), après l'écriture ;
+// si cela échoue, les dates se remettent à la prochaine ouverture du dossier.
+async function suivreDates(c) {
+  try {
+    const d = (etat.brut.dossiers || []).find((x) => x.id === c.donnees.dossier_id);
+    if (!d || !contexteEntreprise(d.entite_id).modeExcursions()) return;
+    const dates = datesDepuisReservations((etat.brut.reservations || []).filter((r) => r.dossier_id === d.id));
+    if (dates.date_depart !== (d.date_depart || null) || dates.date_retour !== (d.date_retour || null)) await modifier("dossiers", d.id, dates);
+  } catch (err) {
+    console.error("agent : dates du dossier", err);
+  }
 }
 const perimee = (c) => (perimees.add(c.id), { ok: false, motif: CHANGE() });
 
@@ -192,20 +211,23 @@ async function appeler(envoi, { defaire = false } = {}) {
   for (let essai = 0; ; essai++) {
     try {
       const r = await envoi();
-      return r && r.ok ? r : { ok: false, raison: r && r.raison, refus: r || { raison: "introuvable" } };
+      if (r && r.ok) return r;
+      // Les refus de la fiche (services_annuler) : ce que la carte montrait n'est plus vrai (service, facture, dossier touchés, déjà annulés), ou le droit manque. Rien n'est écrit.
+      if (!defaire && r && ["change", "change_document", "deja", "dossier_change", "dossier_annule", "introuvable"].includes(r.raison)) return { ok: false, perime: true, raison: r.raison, motif: CHANGE() };
+      if (!defaire && r && r.raison === "droit") return { ok: false, raison: "droit", motif: tr("Votre rôle ne permet pas cette annulation : rien n'a été enregistré.") };
+      return { ok: false, raison: r && r.raison, refus: r || { raison: "introuvable" } };
     } catch (err) {
       const m = err.message || String(err);
       if (essai < 1 && /deadlock|40P01/i.test(m)) continue;
-      if (/annulation_change/.test(m)) return { ok: false, perime: !defaire, motif: defaire ? tr("La fiche a été retouchée depuis : l'annulation se corrige depuis le dossier.") : CHANGE() };
       if (/Droit « ([\w.]+) » manquant/.test(m)) return { ok: false, motif: tr("Votre rôle ne permet pas cette annulation : rien n'a été enregistré.") };
       if (/Failed to fetch|NetworkError|fetch failed|timeout/i.test(m)) return { ok: false, perdue: true, motif: tr("La connexion a coupé : c'est peut-être enregistré. Touchez de nouveau le bouton quand le réseau revient, rien ne sera annulé deux fois.") };
       return { ok: false, motif: tr("Rien n'a été enregistré : {raison}", { raison: m }) };
     }
   }
 }
-// L'écran suit la base : les services tels que la base les rend (statut et version), puis le dossier, ses documents et son résumé relus.
+// L'écran suit la base : les lignes que la fiche rend (services, documents, dossier), à défaut les services tels que la base les rend (statut et version), puis le dossier, ses documents et son résumé relus.
 async function rafraichir(c, r) {
-  await appliquerLignes(async () => ({ lignes: { reservations: r.reservations || [] } })).catch(() => {});
+  await appliquerLignes(async () => ({ lignes: r.lignes || { reservations: r.reservations || [] } })).catch(() => {});
   await chargerDossier(c.donnees.dossier_id).catch(() => {});
 }
 
@@ -218,13 +240,19 @@ export const peutDefaire = (c, maintenant = Date.now()) => {
 export async function defaireAnnulation(c) {
   if (!(await confirmer(tr("Annuler cette annulation ? Les services, la facture et le dossier redeviennent comme avant."), tr("Défaire l'annulation"), true, tr("Garder")))) return null;
   const r = await appeler(() => etat.store.agentAnnulation(c.id), { defaire: true });
-  if (r.ok) await rafraichir(c, r);
+  if (r.ok) {
+    await rafraichir(c, r);
+    await suivreDates(c);
+  }
   return r;
 }
 const MOTIFS_DEFAIRE = () => ({
   message: tr("Le message au client est déjà ouvert : l'annulation se corrige depuis le dossier."),
   delai: tr("Plus d'une heure s'est écoulée : l'annulation se corrige depuis le dossier."),
   paiement: tr("Un paiement a été noté depuis : l'annulation se corrige depuis le dossier."),
+  change: tr("La fiche a été retouchée depuis : l'annulation se corrige depuis le dossier."),
+  droit: tr("Votre rôle ne permet pas ce retour en arrière : l'annulation se corrige depuis le dossier."),
+  introuvable: tr("Le dossier n'est plus là ou n'est pas accessible : l'annulation se corrige depuis le dossier."),
   ecran: tr("Pour revenir en arrière, passez par le dossier."),
 });
 export async function defaireCarte(c, { enValidation, finir }) {

@@ -424,6 +424,8 @@ const INSTANT_RAISONS = {
 const INSTANT = {
   // Migration 244 : fenêtre de dix minutes, en temps absolu, qui regroupe les alertes d'un même compte.
   alerter_compte: "purge",
+  // Migrations 270 et 271 (carte d'annulation de l'Assistant, défaire) : l'heure de la décision d'une carte et la fenêtre d'une heure pour défaire, en temps absolu.
+  agent_annulation: "horodatage", agent_annulation_message: "horodatage", agent_noter_defaire: "horodatage", agent_marquer_defait: "horodatage",
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",

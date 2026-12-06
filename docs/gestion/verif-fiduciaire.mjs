@@ -42,7 +42,10 @@ const M255 = "migration-255-nets-suivi-banque.sql";
 const M261 = "migration-261-comptabilite-reponses.sql";
 // La 263 (cartes d'argent de l'Assistant) demande la 255 et la 261 : après elles.
 const M263 = "migration-263-cartes-argent.sql";
-const AVANT_222 = migrations.filter((f) => ![M222, M255, M261, M263].includes(f));
+// La 270 et la 271 (carte d'annulation de l'Assistant, défaire) demandent la 263 : elles la suivent.
+const M270 = "migration-270-annulation-groupee.sql";
+const M271 = "migration-271-defaire-cartes.sql";
+const AVANT_222 = migrations.filter((f) => ![M222, M255, M261, M263, M270, M271].includes(f));
 console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236 et les suivantes");
 {
   const prod = await nouvelleBase(AVANT_222);
@@ -51,6 +54,7 @@ console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236
   await prod.exec(fs.readFileSync(W + M255, "utf8"));
   await prod.exec(fs.readFileSync(W + M261, "utf8"));
   await prod.exec(fs.readFileSync(W + M263, "utf8"));
+  for (const f of [M270, M271].filter((x) => migrations.includes(x))) await prod.exec(fs.readFileSync(W + f, "utf8"));
   const photo = async (base) => JSON.stringify(Object.entries(await empreinte(base, { donnees: false })).sort());
   const [a, b] = [await photo(prod), await photo(db)];
   ok(a === b, "236, 222 (deux fois), 255 puis 261 : le même schéma que dans l'ordre des numéros");

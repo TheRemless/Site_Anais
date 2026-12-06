@@ -1,16 +1,16 @@
 // La carte « Annulation » de l'Assistant (06.12.2026) : annuler plusieurs services d'un dossier d'un coup. Ce que la carte montre et ce qu'elle écrit sont
 // calculés par UNE fonction, `planAnnulation`. La fonction « agent » ne propose que le dossier et les services (agent/groupes.js) ; l'écran refait ce plan
-// au clic sur les fiches qu'il vient de relire, et la base compare encore (annuler_services, migration 270).
-// Aucune règle de calcul nouvelle : les lignes de facture qui partent sont celles de la fiche (contenuSansReservation), les dates du dossier celles de
-// la fiche (datesDepuisReservations), le total celui du document (totaux). Calcul pur : ni écran, ni requête, ni traduction.
+// au clic sur les fiches qu'il vient de relire, et la base compare encore (services_annuler, migration 267 de la fiche dossier, appelée par agent_annulation, 270).
+// Aucune règle de calcul nouvelle : les lignes de facture qui partent et la place qu'elles gardent pour « Rétablir » sont celles de la fiche (retraitFacture, annulation-calc.mjs),
+// le total celui du document (totaux). Les dates du dossier (mode excursions) suivent après, par l'écran, comme pour l'annulation de la fiche. Calcul pur : ni écran, ni requête.
 //
 // `choix`  : { ids: [réservations visées], retirer: bool (retirer les lignes de la facture) }
-// `lu`     : les lignes du moment : { dossier, reservations (celles du dossier), documents (ceux du dossier), recu (encaissé), modeTaxi, modeExcursions,
-//            peutDocuments, nomPartenaire }
+// `lu`     : les lignes du moment : { dossier, reservations (celles du dossier), documents (ceux du dossier), recu (encaissé), modeTaxi, enDemo,
+//            peutDocuments, nomPartenaire, motif }
 import { totaux, arrondi } from "./calc.mjs";
-import { contenuSansReservation, datesDepuisReservations, variablesMessage } from "./operations-calc.mjs";
+import { variablesMessage } from "./operations-calc.mjs";
 import { dossierSansServiceActif } from "./dossier-gestes-calc.mjs";
-import { separerNets } from "./nets-documents.mjs";
+import { retraitFacture } from "./annulation-calc.mjs";
 import { FENETRE_DEFAIRE_MIN } from "./agent-defaire-calc.mjs";
 
 export const GENRE_ANNULATION = "annulation";
@@ -21,8 +21,6 @@ const lieeFacture = (r) => !!(r.ligne_id || (r.details && r.details.lignes_ids &
 const refus = (erreur, plus = {}) => ({ erreur, ...plus });
 const dateCourte = (v) => (v ? String(v).slice(0, 10) : null);
 
-// Les documents qui portent les lignes d'un service : la facture et la facture locale (jamais le devis), comme annulerService ; Taxi, la facture seule.
-const documentsFacture = (documents, modeTaxi) => (documents || []).filter((x) => (modeTaxi ? x.type === "facture" : x.type === "facture" || x.type === "facture_locale"));
 // Le document que le total du dossier suit, comme recalculer_dossier (migration 131) : la dernière facture (la facture locale n'y compte pas), sinon le dernier devis,
 // « dernier » par date d'émission puis par création.
 const plusRecent = (a, b) => String(b.date_emission || "").localeCompare(String(a.date_emission || "")) || String(b.created_at || "").localeCompare(String(a.created_at || ""));
@@ -45,26 +43,13 @@ export function planAnnulation(choix, lu) {
 
   // La facture : les lignes de chaque service visé partent, l'une après l'autre sur le contenu déjà allégé (deux services peuvent partager une note).
   const aRetirer = visees.filter(lieeFacture);
-  const peutRetirer = aRetirer.length > 0 && (lu.modeTaxi || lu.peutDocuments !== false);
-  // Les lignes qui partiraient (toujours calculées : la carte dit combien) ; elles ne s'écrivent que si la personne le choisit.
-  const possibles = [];
-  const retirees = new Set();
-  if (peutRetirer) {
-    for (const doc of documentsFacture(lu.documents, lu.modeTaxi)) {
-      let suite = doc.contenu;
-      let retire = 0;
-      for (const r of aRetirer) {
-        const s = contenuSansReservation(suite, r, { nomPartenaire: lu.nomPartenaire || (() => "") });
-        if (s) {
-          suite = s.contenu;
-          retire += s.retirees.length;
-          for (const l of s.retirees) retirees.add(l.id);
-        }
-      }
-      // Les nets des lignes ne s'écrivent jamais dans le contenu : ils vivent dans documents_nets, lisibles avec le droit « nets » (migration 16).
-      if (retire) possibles.push({ doc, suite: separerNets(suite).contenu, lignes: retire });
-    }
-  }
+  // Comme la fiche : retirer des lignes demande le droit d'écrire les documents, en Taxi aussi (services_annuler le refuse sinon).
+  const peutRetirer = aRetirer.length > 0 && lu.peutDocuments !== false;
+  // Les lignes qui partiraient (toujours calculées : la carte dit combien) ; elles ne s'écrivent que si la personne le choisit. Celles de la fiche, avec la place de chacune
+  // (« Rétablir » les remet là), sans leur net en ligne : il vit dans documents_nets (migration 16), la démonstration le garde avec la ligne (`lu.enDemo`).
+  const retrait = peutRetirer ? retraitFacture(lu.documents, aRetirer, { nomPartenaire: lu.nomPartenaire || (() => ""), garderNets: !!lu.enDemo }) : { changements: [], lignes: {} };
+  const possibles = retrait.changements.map(({ doc, suite }) => ({ doc, suite }));
+  const retirees = new Set(Object.values(retrait.lignes).flatMap((parDoc) => Object.values(parDoc).flat().map((l) => l.id)));
   // Une ligne retirée que garde un autre service encore actif (deux services sur une même ligne) : la carte le dit, l'écran existant la retire aussi.
   const actifs = apres.filter((r) => r.statut !== "annule");
   const partagees = [...retirees].filter((id) => actifs.some((r) => r.ligne_id === id || ((r.details && r.details.lignes_ids) || []).includes(id))).length;
@@ -84,27 +69,27 @@ export function planAnnulation(choix, lu) {
       .sort((a, b) => (a.date_service ? (b.date_service ? String(a.date_service).localeCompare(String(b.date_service)) : -1) : b.date_service ? 1 : 0) || String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.id).localeCompare(String(b.id)));
     for (const r of surPlace) libre = arrondi(libre - Math.min(arrondi(Number(r.montant_vente)), libre));
   }
+  // Le montant déjà gardé (« Garder le reste », migration 266) sort de ce qui est à rendre, comme imputationDossier.
+  libre = arrondi(Math.max(0, libre - (Number(dossier.garde) || 0)));
   const reste = arrondi(Math.max(0, totalApres - recu));
   const aRembourser = arrondi(libre);
   const factureEnvoyee = documents.filter((x) => x.doc.envoye_le).map((x) => ({ id: x.doc.id, type: x.doc.type, envoye_le: dateCourte(x.doc.envoye_le) }));
   // Une facture qui garde ses lignes : le client doit toujours le total de la facture. La carte le dit, elle ne l'efface pas.
   const gardee = !retirer && aRetirer.length > 0;
 
-  // Les dates du dossier suivent les services restants (mode excursions et Taxi, comme synchroniserDatesDossier).
-  const dates = lu.modeExcursions ? datesDepuisReservations(apres) : null;
-  const datesChangent = !!dates && (dateCourte(dossier.date_depart) !== dateCourte(dates.date_depart) || dateCourte(dossier.date_retour) !== dateCourte(dates.date_retour));
-
+  // Le geste de services_annuler : chaque service avec sa version et les lignes qu'il laisse (de quoi le rétablir), les documents réécrits avec leur version. Le dossier
+  // est annulé par la base quand plus aucun service n'est actif, sous verrou : l'écran ne le demande pas.
   const geste = {
-    reservations: visees.map((r) => ({ id: r.id, vu: { updated_at: r.updated_at } })),
-    ...(documents.length ? { documents: documents.map((x) => ({ id: x.doc.id, vu: { updated_at: x.doc.updated_at }, contenu: x.suite })) } : {}),
-    ...(finDossier ? { dossier: { annuler: true, vu: { annule: false } } } : {}),
-    ...(datesChangent ? { dates: { vu: { date_depart: dateCourte(dossier.date_depart), date_retour: dateCourte(dossier.date_retour) }, date_depart: dates.date_depart, date_retour: dates.date_retour } } : {}),
+    motif: lu.motif || "",
+    services: visees.map((r) => ({ id: r.id, vu: r.updated_at || null, lignes: retirer ? retrait.lignes[r.id] || {} : {} })),
+    documents: documents.map((x) => ({ id: x.doc.id, vu: x.doc.updated_at || null, contenu: x.suite })),
   };
   return {
     geste,
     services: visees.map((r) => ({ id: r.id, libelle: r.libelle || "", date: r.date_service || "" })),
     retirer,
     peutRetirer,
+    sansDroitFacture: aRetirer.length > 0 && lu.peutDocuments === false,
     lignes: retirees.size,
     partagees,
     facture: principal ? { type: principal.type, avant: totalAvant, apres: totalApres } : null,

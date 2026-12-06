@@ -4,8 +4,6 @@ begin;
 drop function if exists agent_annulation_message(uuid);
 drop function if exists agent_annulation_lignes(uuid);
 drop function if exists agent_annulation(uuid, jsonb);
-drop function if exists annuler_services_defaire(jsonb, jsonb);
-drop function if exists annuler_services(uuid, jsonb);
 delete from agent_cartes where genre in ('annulation', 'meteo', 'rappels');
 do $$
 declare

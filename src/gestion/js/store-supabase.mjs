@@ -1121,9 +1121,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async agentArgent(id, geste = null, defaire = null) {
       return verifieAvecCode(await sb.rpc("agent_argent", { p_carte: id, p_geste: geste, p_defaire: defaire }));
     },
-    // Une carte d'annulation (migration 270) : les services, la facture et le dossier s'écrivent ensemble ou pas du tout. Sans `geste` : défaire.
+    // Une carte d'annulation (migration 270, au-dessus de services_annuler de la 267) : les services, la facture et le dossier s'écrivent ensemble ou pas du tout.
+    // `geste` : { motif, services: [{ id, vu, lignes }], documents: [{ id, vu, contenu }] } ; les contenus partent SANS prix nets (comme tout document). Sans `geste` : défaire.
     async agentAnnulation(id, geste = null) {
-      return verifieAvecCode(await sb.rpc("agent_annulation", { p_carte: id, p_geste: geste }));
+      const sans = geste && Array.isArray(geste.documents) ? { ...geste, documents: geste.documents.map((x) => ({ ...x, contenu: separerNets(x.contenu).contenu })) } : geste;
+      return verifieAvecCode(await sb.rpc("agent_annulation", { p_carte: id, p_geste: sans }));
     },
     // Les services d'un dossier tels qu'ils sont en base maintenant (statut, version) : la carte d'annulation les relit avant d'écrire.
     async reservationsDuDossier(dossierId) {

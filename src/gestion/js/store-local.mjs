@@ -1760,7 +1760,7 @@ export function creer() {
     },
     // Une carte d'annulation, comme agent_annulation (migration 270) : services, facture et dossier ensemble, ou rien.
     async agentAnnulation(id, geste = null) {
-      return agentAnnulationLocal(data, { carte: carteVisible(id), utilisateur, droit, sauve }, geste);
+      return agentAnnulationLocal(data, { carte: carteVisible(id), utilisateur, droit, sauve, store: this }, geste);
     },
     async reservationsDuDossier(dossierId) {
       return structuredClone(data.reservations.filter((r) => r.dossier_id === dossierId));
@@ -1778,7 +1778,7 @@ export function creer() {
       return structuredClone(data.agent_cartes.filter((c) => vues.has(c.conversation_id) && c.statut === "validee")).sort((a, b) => String(b.decide_le || b.cree_le).localeCompare(String(a.decide_le || a.cree_le))).slice(0, limite);
     },
     async agentAnnulationMessage(id) {
-      return agentAnnulationMessageLocal(data, { carte: carteVisible(id), sauve });
+      return agentAnnulationMessageLocal(data, { carte: carteVisible(id), sauve, store: this });
     },
     async agentCarte(id, statut) {
       const c = data.agent_cartes.find((x) => x.id === id);

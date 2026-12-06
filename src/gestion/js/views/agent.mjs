@@ -258,9 +258,10 @@ const motifs = new Map();
 const enValidation = new Set();
 // Les cartes d'argent (agent-argent.mjs) : chargées à la première carte de la discussion, jamais pour les autres.
 let moduleArgent = null;
-// Les cartes d'annulation, d'avis de météo et de rappels (refonte du 06.12.2026) : chargées à la première carte de ce genre, jamais pour les autres.
-const modulesGroupes = new Map();
+// Les cartes d'annulation, d'avis de météo et de rappels, et le « Défaire » des cartes hors argent (refonte du 06.12.2026) : un seul module, chargé à la première carte de ce genre.
+let groupesEcran = null;
 const GENRES_GROUPES = ["annulation", "meteo", "rappels"];
+const chargerGroupes = () => groupesEcran || import("./agent-cartes-groupes.mjs").then((x) => (groupesEcran = x));
 // Cartes qui ont déjà enregistré quelque chose (relecture de la PR 337) : notées dès la création, dans l'écran et dans l'onglet
 // (sessionStorage), avant même que la base les dise validées. Un nouveau tap ne refait jamais rien : il ne fait que noter la carte validée.
 const cartesFaites = new Set();
@@ -942,7 +943,7 @@ export async function vueAgent(idOuvert = "") {
       const c = it.carte;
       const r = c.statut === "validee" ? resultats.get(c.id) || dossiersDeLaCarte(c, { conv, dossiers: etat.brut.dossiers || [], cartes: fil.cartes }) : null;
       const m = motifs.get(c.id);
-      return [c.genre === "argent" ? `${JSON.stringify(c.resultat || null)}${!!moduleArgent}${remplacee(c)}` : GENRES_GROUPES.includes(c.genre) ? `${JSON.stringify(c.resultat || null)}${modulesGroupes.has(c.genre)}` : "", signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? marqueFil() : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
+      return [c.genre === "argent" ? `${JSON.stringify(c.resultat || null)}${!!moduleArgent}${remplacee(c)}` : GENRES_GROUPES.includes(c.genre) ? `${JSON.stringify(c.resultat || null)}${!!groupesEcran}` : "", signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? marqueFil() : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
     }
     if (it.genre === "personne") return [i === 0 && conv && conv.whatsapp_conversation_id ? `wa:${conv ? titreDe(conv) : ""}` : "", it.auteur || "", nomWaLiee()].join("|");
     if (it.genre === "pieces") return it.auteur || "";
@@ -1888,22 +1889,13 @@ const remarquesCarte = (s) => {
     const maj = toutesLesCartes().find((y) => y.id === x.id);
     if (maj) redessiner(Object.assign(maj, { resultat: x.resultat }));
   } });
-  // Les cartes d'annulation, de météo et de rappels : un module chacune, relu à son premier affichage.
+  // Ce que le module des groupes reçoit de cet écran.
+  const ctxGroupes = () => ({ valider, naviguer, redessiner, toutesLesCartes, enValidation, majOccupe, dansEntreprise, entiteVisee, agir, enregistrerReservation });
   function carteGroupeIci(c) {
-    const m = modulesGroupes.get(c.genre);
-    if (m) {
-      const redessinerCarte = (idChamp) => { redessiner(c); const champ = idChamp && document.getElementById(idChamp); if (champ) champ.focus({ preventScroll: true }); };
-      if (c.genre === "annulation") return m.carteAnnulation(c, { valider: () => valider(c), changer: redessinerCarte });
-      if (c.genre === "meteo") return m.carteMeteo(c, { valider: () => valider(c), changer: redessinerCarte });
-      return m.carteRappels(c, { valider: () => valider(c), ouvrir: (adresse) => naviguer(adresse) });
-    }
-    import("./agent-cartes-groupes.mjs").then((x) => { modulesGroupes.set(c.genre, x); for (const y of toutesLesCartes()) if (y.genre === c.genre) redessiner(y); }).catch((err) => console.error("agent : carte", c.genre, err));
+    if (groupesEcran) return groupesEcran.carteGroupe(c, ctxGroupes());
+    chargerGroupes().then(() => { for (const y of toutesLesCartes()) if (GENRES_GROUPES.includes(y.genre)) redessiner(y); }).catch((err) => console.error("agent : carte", c.genre, err));
     return { corps: [h("p", { class: "aide" }, tr("Chargement…"))], action: null };
   }
-  const defaireAnnulation = (c) => modulesGroupes.get("annulation").defaireCarte(c, { enValidation, finir: (x) => {
-    const maj = toutesLesCartes().find((y) => y.id === x.id);
-    if (maj) redessiner(Object.assign(maj, { resultat: x.resultat }));
-  } });
   function carte(c) {
     const d = c.donnees || {};
     const corps = [];
@@ -2090,24 +2082,17 @@ const remarquesCarte = (s) => {
   function suite(c) {
     const base = suiteHabituelle(c);
     if (!["modification", "dossier"].includes(c.genre) || !c.resultat) return base;
-    const m = modulesGroupes.get("defaire");
-    if (!m) {
-      import("./agent-defaire.mjs").then((x) => { modulesGroupes.set("defaire", x); redessiner(c); }).catch((err) => console.error("agent : défaire", err));
+    if (!groupesEcran) {
+      chargerGroupes().then(() => redessiner(c)).catch((err) => console.error("agent : défaire", err));
       return base;
     }
-    const bloc = m.blocDefaire(c, { agir, defaireSimple });
-    return bloc ? h("div", { class: "agent-suite-defaire" }, base, bloc) : base;
+    return groupesEcran.suiteDefaire(c, base, ctxGroupes());
   }
-  // Annuler ce que la carte a fait, dans l'heure et tant que rien n'est parti au client (migration 271). Le retour passe par les écrans habituels.
-  // Le retour en arrière lui-même (confirmation, écritures par les écrans habituels) se charge à la demande.
-  const defaireSimple = async (c) => (await import("./agent-defaire.mjs")).defaireSimple(c, { dansEntreprise, entiteVisee, enValidation, majOccupe, toutesLesCartes, redessiner, enregistrerReservation });
-  // Ce qu'il faut pour défaire est gardé dès que la carte est validée (agent-defaire.mjs, chargé à la demande).
-  const noterDefaire = async (c, r) => (["modification", "dossier"].includes(c.genre) ? (await import("./agent-defaire.mjs")).noterDefaire(c, r, { toutesLesCartes, redessiner }) : undefined);
+  // Ce qu'il faut pour défaire est gardé dès que la carte est validée (migration 271) ; le retour en arrière lui-même se charge à la demande.
+  const noterDefaire = async (c, r) => (["modification", "dossier"].includes(c.genre) ? (await chargerGroupes()).noterDefaire(c, r, ctxGroupes()) : undefined);
   function suiteHabituelle(c) {
     if (c.genre === "argent") return moduleArgent ? moduleArgent.suiteArgent(c, { defaire: (bouton) => agir(bouton, { faire: () => defaireCarte(c) }) }) : null;
-    if (c.genre === "annulation") return modulesGroupes.has("annulation") ? modulesGroupes.get("annulation").suiteAnnulation(c, { defaire: (bouton) => agir(bouton, { faire: () => defaireAnnulation(c) }), redessiner }) : null;
-    if (c.genre === "rappels") return h("div", { class: "actions gauche agent-suite" }, h("a", { class: "bouton secondaire", href: "#/soir" }, tr("Ouvrir le Point du soir")));
-    if (c.genre === "meteo") return null;
+    if (GENRES_GROUPES.includes(c.genre)) return groupesEcran ? groupesEcran.suiteGroupe(c, ctxGroupes()) : null;
     const r = resultats.get(c.id) || dossiersDeLaCarte(c, { conv, dossiers: etat.brut.dossiers || [], cartes: fil.cartes });
     if (!r || !r.dossier) return null;
     const dossier = r.dossier;
@@ -2449,11 +2434,7 @@ const remarquesCarte = (s) => {
     try {
       const arret = await avantCreer();
       if (arret) r = { ok: false, motif: arret, perdue: true };
-      else if (c.genre === "annulation") {
-        // Les services, la facture et le dossier s'écrivent ensemble dans la base (agent_annulation, migration 270) ; jamais par « Tout valider » (VALIDABLES).
-        r = !seule ? { ok: false, motif: tr("Cette carte se valide une par une, sur elle-même.") } : await (modulesGroupes.get("annulation") || (modulesGroupes.set("annulation", await import("./agent-annulation.mjs")), modulesGroupes.get("annulation"))).ecrireAnnulation(c);
-        if (!r.ok && !r.motif) r = { ...r, motif: r.raison === "decidee" || r.raison === "reprise" || r.raison === "libre" ? motifCarte(r.refus) : tr("Rien n'a été enregistré.") };
-      }
+      else if (c.genre === "annulation") r = await (await chargerGroupes()).validerAnnulation(c, { seule, motifCarte });
       else if (c.genre === "meteo" || c.genre === "rappels") r = { ok: true };
       else if (c.genre === "argent") {
         // L'argent et la carte s'écrivent ensemble dans la base (agent_argent, migration 263) ; jamais par « Tout valider » (VALIDABLES).

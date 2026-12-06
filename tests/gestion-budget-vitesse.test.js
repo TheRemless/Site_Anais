@@ -22,7 +22,7 @@ const OBTENU = {
   codeDeLAccueil: 124.7, // chargé pendant cette lecture
   feuille: 47.7, // app.css et document.css (74 avant)
   fichiersAnnonces: 40, // demandés par la page (69 avant)
-  avance: 202.7, // écrans des onglets, téléchargés au repos, une fois par version
+  avance: 203.2, // écrans des onglets, téléchargés au repos, une fois par version (202.7 avant ; 06.12.2026 : l'Assistant ajoute 0,6 Ko à l'écran des onglets, après la découpe de ses cartes dans un module à la demande ; mesuré 223,2 Ko avec la fiche de la PR 487, plafond 223,5)
   requetesBase: 29, // lectures de la base à l'ouverture, boîte WhatsApp comprise (37 avant)
 };
 const tient = (nom, valeur) => assert.ok(valeur <= OBTENU[nom] * 1.1, `${nom} : ${Math.round(valeur * 10) / 10} pour un plafond de ${Math.round(OBTENU[nom] * 11) / 10}`);
