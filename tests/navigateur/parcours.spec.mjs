@@ -90,7 +90,10 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await expect(page).toHaveURL(/#\/doc\//);
       await gestion.bouton("Ajouter une ligne").click();
       await page.getByLabel(gestion.t("Libellé"), { exact: true }).fill("Circuit d'essai");
-      await page.locator("main input[type=number]:visible").first().fill("1250");
+      // Un prix de ligne est un champ texte (jamais type=number, qui lisait « 1.250 » comme 1,25) : tapé avec le point des milliers.
+      const prix = page.locator("main input[data-signe]:visible").first();
+      await prix.fill("1.250");
+      await expect(prix.locator("xpath=following-sibling::p[contains(@class,'montant-compris')]")).toContainText(/1.?250/);
       await expect(page.getByText("Circuit d'essai").first()).toBeAttached();
       await gestion.neuf(() => page.getByRole("link", { name: `← ${CLIENT}` }).click());
       await gestion.neuf(() => gestion.bouton("Créer la facture").first().click());
@@ -103,6 +106,8 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       const d = await gestion.donnees();
       const dossier = d.documents.find((x) => x.id === page.url().split("/doc/")[1]).dossier_id;
       expect(d.documents.filter((x) => x.dossier_id === dossier).map((x) => x.type).sort()).toEqual(["devis", "facture"]);
+      const ligne = d.documents.find((x) => x.dossier_id === dossier && x.type === "devis").contenu.lignes[0];
+      expect([ligne.montant, ligne.unite].filter((x) => x !== null && x !== undefined)).toEqual([1250]);
     });
 
     test("ouvrir un voucher", async ({ gestion, page }) => {

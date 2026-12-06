@@ -1,5 +1,7 @@
-import { etat, inserer, modifier, supprimer, naviguer, peut } from "../etat.mjs";
-import { h, champ, modal, confirmer, toast, num } from "../ui.mjs";
+import { etat, inserer, modifier, supprimer, naviguer, peut, reglages } from "../etat.mjs";
+import { h, champ, modal, confirmer, toast } from "../ui.mjs";
+import { entreeMontant, montrerCompris, montantDuChamp } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { formatMontant } from "../calc.mjs";
 import { tr, N_ } from "../i18n.mjs";
 
@@ -16,24 +18,26 @@ function formulaire(entree, apres) {
   const intro = h("input", { id: "k-intro", value: entree.intro || "", placeholder: "comprenant:" });
   const puces = h("textarea", { id: "k-puces", rows: 5 });
   puces.value = (entree.puces || []).join("\n");
-  const prix = h("input", { id: "k-prix", type: "number", step: "0.01", min: "0", value: entree.prix ?? "" });
+  const prix = entreeMontant({ id: "k-prix", value: entree.prix ?? "" });
   const actif = h("input", { id: "k-actif", type: "checkbox", checked: entree.actif !== false });
   const bloc = h("div", null, champ(tr("Complément après le libellé"), intro), champ(tr("Prestations comprises, une par ligne"), puces));
   const maj = () => (bloc.hidden = genre.value !== "formule");
   genre.addEventListener("change", maj);
   maj();
-  return h(
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
       onsubmit: async (e) => {
         e.preventDefault();
+        const montant = montantDuChamp(prix, lireMontant);
+        if (montant === undefined) return;
         const valeurs = {
           kind: genre.value,
           libelle: libelle.value.trim(),
           intro: genre.value === "formule" ? intro.value.trim() : "",
           puces: genre.value === "formule" ? puces.value.split("\n").map((x) => x.trim()).filter(Boolean) : [],
-          prix: num(prix.value),
+          prix: montant,
           actif: actif.checked,
         };
         if (entree.id) await modifier("catalogue", entree.id, valeurs);
@@ -49,6 +53,8 @@ function formulaire(entree, apres) {
     h("label", { class: "case", for: "k-actif" }, actif, tr("Proposé dans l'éditeur de devis")),
     h("div", { class: "actions" }, entree.id ? h("button", { class: "danger", type: "button", onclick: async () => { if (await confirmer(tr("Supprimer « {libelle} » du catalogue ? Les devis déjà créés ne changent pas.", { libelle: entree.libelle }), tr("Supprimer"), true)) { await supprimer("catalogue", entree.id); apres(); } } }, tr("Supprimer")) : null, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
+  montrerCompris(prix, () => reglages().devise, lireMontant);
+  return noeud;
 }
 
 export function catalogue() {

@@ -4,7 +4,9 @@ import { etat, nomPartenaire, partenaireDe, netPrestation, netTrajet, modeTaxi, 
 import { lignesSurPlace } from "../taxi-calc.mjs";
 import { h, champ, modal, toast } from "../ui.mjs";
 import { confirmation } from "../confirmation.mjs";
-import { formatMontant, SUR_PLACE } from "../calc.mjs";
+import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant, refusMontant, refusSaisie } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
+import { formatMontant, SUR_PLACE, arrondi } from "../calc.mjs";
 import { FAMILLES, nomFamille, libelleUnite, correspond, filtrerTrajets, ligneDepuisPrestation, lignesDepuisTrajet, ligneLibre, quantiteParDefaut, uniteManquante, periodeSpecifique, proposable, estPrestationOption, optionsDe, ligneOption } from "../partenaires-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
 import { prestationEnfant } from "../demande-base.mjs";
@@ -80,7 +82,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
 
   // Onglet « Autre prestation » : un service qui n'est pas dans la base, saisi à la main mais avec sa réservation et son voucher.
   const libelleLibre = h("input", { id: "cp-l-nom", autocomplete: "off" });
-  const prixLibre = h("input", { id: "cp-l-prix", type: "number", min: "0", step: "any", inputmode: "decimal" });
+  const prixLibre = entreeMontant({ id: "cp-l-prix" });
   const qteLibre = h("input", { id: "cp-l-qte", type: "number", min: "1", step: "1", value: 1, inputmode: "numeric", oninput: () => (qteLibreTouchee = true) });
   // Prix par groupe ou par personne (Jérémy, 18.11.2026 : un tuk-tuk à 1 200 pour le groupe devenait 4 800 avec la quantité 4).
   // Par groupe, le choix sûr par défaut : quantité 1, le prix saisi est le total. Par personne : la quantité suit les participants, modifiable.
@@ -110,7 +112,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
   // Lot B (17.11.2026, audit n° 23) : le net, pour que la marge ne compte pas toute la vente, et le modèle de voucher, choisi plutôt que deviné
   // d'après les mots du libellé (« van », « speedboat »). Le net ne part jamais sur la facture : il rejoint la table protégée des nets.
   const avecNetLibre = peut("partenaires.nets");
-  const netLibre = h("input", { id: "cp-l-net", type: "number", min: "0", step: "any", inputmode: "decimal" });
+  const netLibre = entreeMontant({ id: "cp-l-net" });
   const avecModeleLibre = modeExcursions() && !modeTaxi();
   const modeleLibre = h("select", { id: "cp-l-modele" });
   const majModeleLibre = () => {
@@ -128,17 +130,24 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
   const surPlaceDuPartenaire = () => modeParDefaut(partenaireDe(partenaireLibre.value || null)) === SUR_PLACE;
   partenaireLibre.addEventListener("change", () => (surPlaceLibre.checked = surPlaceDuPartenaire()));
   const erreurLibre = h("p", { class: "erreur-form", role: "alert" });
+  let refusLibre = ""; // raison du dernier montant refusé, dite par la question « Pas encore ajouté »
   // Rend vrai quand la prestation est partie au document ; sinon le message est sous le formulaire et le focus sur le champ en cause.
   const ajouterLibre = () => {
     erreurLibre.textContent = "";
+    refusLibre = "";
     const refus = (message, champEnCause) => ((erreurLibre.textContent = message), champEnCause.focus(), false);
+    // Montant illisible : la raison est sous le champ (montantDuChamp) ; elle est gardée pour la question « Pas encore ajouté ».
+    const refusLu = (champEnCause) => ((refusLibre = refusSaisie(champEnCause.value, lireMontant(champEnCause.value).erreur)), false);
     if (!libelleLibre.value.trim()) return refus(tr("Indiquez le nom de la prestation."), libelleLibre);
-    if (prixLibre.value === "" || !(Number(prixLibre.value) >= 0)) return refus(tr("Indiquez le prix de vente, 0 si la prestation est offerte."), prixLibre);
-    if (avecNetLibre && netLibre.value !== "" && !(Number(netLibre.value) >= 0)) return refus(tr("Le net est un nombre positif, ou vide s'il n'est pas connu."), netLibre);
+    const prixLu = montantDuChamp(prixLibre, lireMontant);
+    if (prixLu === null) return refus(tr("Indiquez le prix de vente, 0 si la prestation est offerte."), prixLibre);
+    if (prixLu === undefined) return refusLu(prixLibre);
+    const netLu = !avecNetLibre ? null : montantDuChamp(netLibre, lireMontant);
+    if (netLu === undefined) return refusLu(netLibre);
     if (parPersonne.checked && !(Number(qteLibre.value) >= 1)) return refus(tr("Indiquez la quantité, au moins 1."), qteLibre);
     const personnes = { adultes: nbLibre(adultesLibre.value), enfants: nbLibre(enfantsLibre.value) };
-    const l = ligneLibre({ libelle: libelleLibre.value, prix: prixLibre.value, qte: qteLibre.value, partenaire_id: partenaireLibre.value, date: date.value, par: parPersonne.checked ? "pp" : "grp", personnes });
-    if (avecNetLibre && netLibre.value !== "") l.net = Number(netLibre.value);
+    const l = ligneLibre({ libelle: libelleLibre.value, prix: prixLu, qte: qteLibre.value, partenaire_id: partenaireLibre.value, date: date.value, par: parPersonne.checked ? "pp" : "grp", personnes });
+    if (netLu !== null) l.net = netLu;
     if (avecModeleLibre && modeleLibre.value) l.modele_voucher = modeleLibre.value;
     // Taxi : tout est payé au chauffeur (lignesSurPlace). Ailleurs, la case l'emporte sur le mode du partenaire.
     if (!modeTaxi()) {
@@ -148,9 +157,11 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
     ajoute([l], l.libelle);
     libelleLibre.value = "";
     prixLibre.value = "";
+    prixLibre.dispatchEvent(new Event("valeur-posee"));
     qteLibreTouchee = false;
     majQteLibre();
     netLibre.value = "";
+    netLibre.dispatchEvent(new Event("valeur-posee"));
     surPlaceLibre.checked = surPlaceDuPartenaire();
     modeleLibre.value = "";
     majModeleLibre();
@@ -180,6 +191,8 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
     h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Ajouter")))
   );
   majModePrix();
+  montrerCompris(prixLibre, devise, lireMontant);
+  if (avecNetLibre) montrerCompris(netLibre, devise, lireMontant);
   const qte = (id, valeur, libelle, noter) => h("label", { class: "choix-qte" }, h("span", null, libelle), h("input", { id, type: "number", min: "0", step: "1", value: valeur, inputmode: "numeric", oninput: (e) => noter(e.target.value) }));
   // Ce qui est choisi et pas encore ajouté (05.12.2026 : « Terminé » le jetait sans prévenir). Les quantités tapées vivent ici, pas dans
   // les champs : la liste se redessine à chaque recherche, date ou onglet.
@@ -196,7 +209,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
   const etatOption = (x, o) => {
     if (!choixOptions.has(x.id)) choixOptions.set(x.id, new Map());
     const m = choixOptions.get(x.id);
-    if (!m.has(o.id)) m.set(o.id, { coche: false, prix: o.prix_vente === null || o.prix_vente === undefined ? "" : String(o.prix_vente) });
+    if (!m.has(o.id)) m.set(o.id, { coche: false, prix: o.prix_vente === null || o.prix_vente === undefined ? "" : String(arrondi(Number(o.prix_vente))) });
     return m.get(o.id);
   };
   const ajouterTarif = (x) => {
@@ -206,10 +219,13 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
     const parent = lignes.find((l) => l.kind === "ligne") || null;
     const choisies = optionsDu(x).filter((o) => etatOption(x, o).coche);
     for (const o of choisies) {
-      const v = etatOption(x, o).prix;
-      if (v === "" || !(Number(v) >= 0)) return toast(tr("Indiquez le prix de l'option « {nom} », 0 si elle est offerte.", { nom: o.libelle }), true), false;
+      const lu = lireMontant(etatOption(x, o).prix);
+      if (lu.erreur === undefined) continue;
+      const champO = document.getElementById(`cp-o-${x.id}-${o.id}`);
+      if (champO && lu.erreur !== "vide") refuserMontant(champO, refusMontant(lu.erreur));
+      return toast(tr("Indiquez le prix de l'option « {nom} », 0 si elle est offerte.", { nom: o.libelle }), true), false;
     }
-    const lignesOptions = parent ? choisies.map((o) => ligneOption(o, parent, netPrestation(o), { langue, unitaire: Number(etatOption(x, o).prix) })) : [];
+    const lignesOptions = parent ? choisies.map((o) => ligneOption(o, parent, netPrestation(o), { langue, unitaire: lireMontant(etatOption(x, o).prix).valeur })) : [];
     ajoute([...lignes, ...lignesOptions], x.sur_place ? tr("Note sur les frais de parc") : choisies.length ? `${x.libelle} + ${choisies.map((o) => o.libelle).join(" + ")}` : x.libelle);
     choixOptions.delete(x.id);
     qteTarif.delete(x.id);
@@ -263,8 +279,10 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
             const st = etatOption(x, o);
             const coche = h("input", { type: "checkbox", id: `cp-oc-${x.id}-${o.id}`, checked: st.coche, "aria-label": tr("Option {nom}", { nom: o.libelle }), onchange: (e) => ((st.coche = e.target.checked), touches.add(x.id)) });
             // Un prix changé à la main coche l'option : on ne tape pas un prix pour une option qu'on ne prend pas.
-            const prixO = h("input", { class: "cp-option-prix", id: `cp-o-${x.id}-${o.id}`, type: "number", min: "0", step: "any", inputmode: "decimal", value: st.prix, "aria-label": tr("Prix de l'option {nom}", { nom: o.libelle }), oninput: (e) => ((st.prix = e.target.value), (st.coche = true), (coche.checked = true), touches.add(x.id)) });
-            return h("label", { class: "cp-option", for: `cp-oc-${x.id}-${o.id}` }, coche, h("span", { class: "cp-option-nom" }, h("strong", null, o.libelle)), h("span", { class: "cp-option-prix-bloc" }, "+", prixO, h("span", null, libelleUnite(o.unite))));
+            const prixO = entreeMontant({ class: "cp-option-prix", id: `cp-o-${x.id}-${o.id}`, value: st.prix, "aria-label": tr("Prix de l'option {nom}", { nom: o.libelle }), oninput: (e) => ((st.prix = e.target.value), (st.coche = true), (coche.checked = true), touches.add(x.id)) });
+            const blocPrix = h("span", { class: "montant-bloc" }, prixO);
+            montrerCompris(prixO, devise, lireMontant);
+            return h("label", { class: "cp-option", for: `cp-oc-${x.id}-${o.id}` }, coche, h("span", { class: "cp-option-nom" }, h("strong", null, o.libelle)), h("span", { class: "cp-option-prix-bloc" }, "+", blocPrix, h("span", null, libelleUnite(o.unite))));
           })
         )
       : null;
@@ -362,7 +380,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
         },
         ajouter: () => ajouterTrajet(t),
       }));
-    const libre = libelleLibre.value.trim() || prixLibre.value !== "" || netLibre.value !== "" ? [{ nom: libelleLibre.value.trim() || tr("Autre prestation"), montrer: () => choisirOnglet("libre"), ajouter: () => ajouterLibre() || (toast(erreurLibre.textContent, true), false) }] : [];
+    const libre = libelleLibre.value.trim() || prixLibre.value !== "" || netLibre.value !== "" ? [{ nom: libelleLibre.value.trim() || tr("Autre prestation"), montrer: () => choisirOnglet("libre"), ajouter: () => ajouterLibre() || (toast(erreurLibre.textContent || refusLibre, true), false) }] : [];
     return [...tarifs, ...departs, ...libre];
   };
   // Pose la question et fait ce qui est répondu. Vrai : la fenêtre peut se fermer.

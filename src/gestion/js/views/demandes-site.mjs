@@ -13,7 +13,7 @@ import { fichesParNumero } from "../demande-base.mjs";
 import { copierTexte } from "./partage.mjs";
 import { vide } from "./commun.mjs";
 import {
-  STATUTS_DEMANDE, MOTIFS_REFUS, titreDemande, titreOption, optionsModifiables, optionModifiee, texteDemande, changements, finalDeConfirmation, reponseConfirmation, reponseRefus,
+  STATUTS_DEMANDE, MOTIFS_REFUS, titreDemande, titreOption, texteDemande, changements, finalDeConfirmation, reponseConfirmation, reponseRefus,
   trierDemandes, aTraiter, chiffresDemandes, cheminPage, numeroWhatsApp, lienWhatsAppClient, numeroAffiche, reponseSansMessage,
   estCarnet, libelleCarnet, carnetDeLaDemande, titreCarnet, champsCarnet, autresSorties,
 } from "../demandes-site-calc.mjs";
@@ -143,50 +143,11 @@ async function confirmer_(d, modifs = {}) {
   });
 }
 
-// « Modifier » : date, heure, option ou prix, puis la création comme pour « Confirmer ». La réponse dira ce qui a changé.
-function ouvrirModifier(d) {
+// « Modifier » : sa fenêtre ne se charge qu'au clic, avec celle de la création (l'accueil, qui montre ces demandes, n'en a pas besoin).
+async function ouvrirModifier(d) {
   if (dejaTraitee(d)) return void (toast(tr("Cette demande a déjà été traitée."), true), rafraichir());
-  const date = h("input", { type: "date", value: d.date_service || "", min: aujourdhui() });
-  const heure = h("input", { type: "time", value: d.heure || "" });
-  // Les options de la sortie, sans doublon : l'option de la demande y est déjà (résolue par identifiant, titre ou alias), montrée sous son titre canonique. Elle n'est ajoutée que si elle
-  // n'est aucune d'elles (un nom qui a changé depuis sur le site).
-  const { options, courante } = optionsModifiables(d);
-  const option = options.length ? h("select", null, options.map((o) => h("option", { value: o.titre }, o.titre))) : h("input", { type: "text", value: titreOption(d), lang: "en" });
-  option.value = courante;
-  const devise = (etat.db.reglages && etat.db.reglages.devise) || d.devise || "THB";
-  const prix = h("input", { type: "number", inputmode: "numeric", min: "0", step: "1", placeholder: d.total_estime ? String(d.total_estime) : "" });
-  const erreur = h("p", { class: "erreur-form", role: "alert" });
-  let fermer;
-  const continuer = () => {
-    const modifs = {};
-    if (date.value && date.value !== d.date_service) modifs.date = date.value;
-    if (heure.value && heure.value !== (d.heure || "")) modifs.heure = heure.value;
-    // Choisir la même option n'est pas un changement (« With kayak » pour « avec kayak ») : le titre n'est posé que si l'option résolue change.
-    const autre = optionModifiee(d, option.value);
-    if (autre) modifs.option_titre = autre;
-    if (prix.value !== "") {
-      const n = Number(prix.value);
-      if (!(n >= 0)) return (erreur.textContent = tr("Indiquez un prix positif."));
-      if (n !== Number(d.total_estime)) modifs.prix = n;
-    }
-    if (!Object.keys(modifs).length) return (erreur.textContent = tr("Rien n'a changé : utilisez « Confirmer »."));
-    fermer();
-    confirmer_(d, modifs);
-  };
-  fermer = modal(
-    tr("Modifier {ref}", { ref: d.ref || titreDemande(d) }),
-    h(
-      "div",
-      { class: "modal-corps dsite-modifier" },
-      h("p", { class: "aide" }, tr("Changez ce qui ne va pas, puis créez la réservation. La réponse au client dira ce qui a changé.")),
-      h("div", { class: "grille-form compacte" }, champ(tr("Date"), date), champ(tr("Heure de pickup"), heure)),
-      champ(tr("Option"), option, options.length ? null : tr("Nom de l'option en anglais, tel qu'il apparaîtra dans la réponse.")),
-      champ(tr("Prix total ({devise})", { devise }), prix, d.total_estime ? tr("Prix indiqué sur le site : {prix}. Laissez vide pour garder le prix de la base.", { prix: formatMontant(d.total_estime, d.devise || "THB") }) : tr("Laissez vide pour garder le prix de la base.")),
-      erreur,
-      h("div", { class: "barre-modal" }, h("button", { class: "principal", type: "button", onclick: continuer }, tr("Continuer vers la réservation")))
-    ),
-    { protege: false }
-  );
+  const { ouvrirModifier: fenetre } = await import("./demande.mjs");
+  fenetre(d, confirmer_, (etat.db.reglages && etat.db.reglages.devise) || d.devise || "THB", d.total_estime ? formatMontant(d.total_estime, d.devise || "THB") : "");
 }
 
 // « Refuser ou proposer autre chose » : un motif, une autre date ou une autre sortie, et la réponse se rédige à mesure.

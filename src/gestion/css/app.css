@@ -249,6 +249,9 @@ input:disabled { background: #eef2f2; color: var(--texte-2); }
 /* Le montant compris sous un champ de montant, ou la raison du refus (champ-montant.mjs). */
 .aide.montant-compris { font-variant-numeric: tabular-nums; }
 .aide.montant-compris.refus { color: var(--danger); }
+.sans-compris .montant-compris { display: none; }
+/* La raison dite à l'envoi remplace celle de la frappe : une seule phrase sous le champ. */
+:has(> .erreur-champ) > .montant-compris.refus { display: none; }
 .erreur-form { margin: 0 0 12px; color: var(--danger); font-weight: 600; min-height: 0; }
 fieldset { margin: 0 0 20px; padding: 16px 16px 4px; border: 1px solid var(--bord); border-radius: var(--rayon-controle); background: var(--surface); min-width: 0; }
 legend { padding: 0 8px; font-weight: 700; }
@@ -688,6 +691,9 @@ input.couleur { width: 72px; padding: 2px; }
 .cp-option .cp-option-nom span { font-size: var(--texte-xs); color: var(--texte-2); }
 .cp-option .cp-option-prix-bloc { grid-column: 2; display: flex; align-items: center; gap: 8px; font-size: var(--texte-xs); color: var(--texte-2); }
 .cp-option input.cp-option-prix { width: 120px; min-height: 44px; text-align: right; }
+.montant-bloc { display: flex; flex-direction: column; min-width: 0; }
+.montant-bloc > p { margin: 4px 0 0; }
+.devis-saisie { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
 @media (min-width: 720px) { .cp-option { grid-template-columns: auto minmax(0, 1fr) auto; } .cp-option .cp-option-prix-bloc { grid-column: auto; } .cp-option .cp-option-prix-bloc > span { min-width: 92px; } }
 .choix-detail .principal, .modal.plein .choix-actions .principal { min-height: 44px; }
 /* Une rangée plus haute que la zone (options, petit écran) : « Ajouter » reste en bas de la zone tant qu'elle est à l'écran. */
@@ -713,6 +719,14 @@ input.couleur { width: 72px; padding: 2px; }
 .options-resa-ajout select { flex: 1 1 200px; min-height: 44px; }
 /* Téléphone : le nom et « Retirer » sur une ligne, le prix et la quantité sur la suivante (le nom n'est plus écrasé par les champs). */
 @media (max-width: 479px) { .options-resa-liste li { grid-template-columns: minmax(0, 1fr) auto; } .options-resa-nom { grid-column: 1; grid-row: 1; } .options-resa-liste li button { grid-column: 2; grid-row: 1; } .options-resa-liste li .options-resa-prix { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; } }
+/* Le montant compris s'écrit sous le champ : ce qui l'accompagne (« + », l'unité) reste à la hauteur de la saisie. */
+.cp-option .cp-option-prix-bloc, .options-resa-liste .options-resa-prix { align-items: flex-start; }
+.cp-option .cp-option-prix-bloc, .options-resa-prix > small { line-height: 44px; }
+.cp-option .cp-option-prix-bloc .montant-bloc { line-height: normal; }
+/* Un champ grisé n'a pas de montant à relire. */
+.champ:has(> input:disabled) > .montant-compris { display: none; }
+.cp-msg.cp-compris { min-height: 0; }
+.cp-msg.cp-compris:empty { display: none; }
 /* Clavier ouvert (html.clavier, ui.mjs) : l'en-tête fixe se réduit à la recherche et aux onglets, pour que la liste garde au moins
    quatre rangées visibles au-dessus du clavier d'un iPhone (relecture de la PR 359). */
 html.clavier .modal.plein .cp-haut .grille-form > .champ:not(.cp-recherche),
@@ -2156,10 +2170,10 @@ button.compte:focus-visible { outline: 2px solid var(--teal); outline-offset: 1p
 .saisie-rapide { grid-column: 1 / -1; display: grid; gap: 4px; margin: 8px 0 0; padding: 12px 12px; border-radius: var(--rayon); background: var(--surface-2); }
 .carte > .saisie-rapide { flex: 1 1 100%; margin: 0 16px 16px; }
 .saisie-rapide .etiquette { font-weight: 600; font-size: var(--texte-s); }
-.saisie-rapide-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.saisie-rapide-ligne input { flex: 0 1 12em; min-width: 8em; }
+.saisie-rapide-ligne { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.saisie-rapide-ligne .montant-bloc { flex: 0 1 12em; min-width: 8em; }
 .saisie-rapide .aide { margin: 0; }
-.saisie-rapide .erreur-champ { margin: 0; flex-basis: 100%; }
+.saisie-rapide .erreur-champ { margin: 4px 0 0; }
 
 /* Lot J (17.11.2026) : écarts soldés montrés à part sous l'encaissé, proposition de modèle de voucher. */
 .sec.bloc { display: block; font-size: var(--texte-xs); font-weight: 400; }

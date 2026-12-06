@@ -3,7 +3,9 @@ import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPa
 import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
-import { h, champ, modal, confirmer, toast, icone, num } from "../ui.mjs";
+import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
+import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { formatDate, aujourdhui } from "../calc.mjs";
 import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operations-calc.mjs";
 import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, correspond, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
@@ -715,7 +717,8 @@ export function ouvrirPrestation(x, apres = () => naviguer(location.hash), optio
 }
 
 const AUCUN = "aucun";
-const nombreOuNul = (v) => (String(v ?? "").trim() === "" ? null : num(v));
+// Un montant du formulaire, lu comme partout ; null : vide (un texte illisible est refusé avant, par enregistrer).
+const nombreOuNul = (v) => lireMontant(v).valeur ?? null;
 
 // `options.netsDepart` : les nets à proposer (copie d'une prestation) ; `options.rouvrir(y, o)` : ferme cette fiche et en ouvre une autre (Dupliquer).
 export function formulairePrestation(x, apres, options = {}) {
@@ -741,7 +744,7 @@ export function formulairePrestation(x, apres, options = {}) {
   const libelle = h("input", { id: "x-lib", value: x.libelle || "", required: true });
   const libelleFr = h("input", { id: "x-lib-fr", value: d.libelle_fr || "", placeholder: tr("Pour les vouchers français, si le catalogue n'est pas en français") });
   const libelleEn = h("input", { id: "x-lib-en", value: x.libelle_en || "", placeholder: taxi ? tr("Pour les vouchers") : modeExcursions() ? tr("Pour les factures et les vouchers") : tr("Pour les devis en anglais") });
-  const nombre = (id, v) => h("input", { id, type: "number", step: "1", min: "0", value: v ?? "", inputmode: "numeric" });
+  const nombre = (id, v) => entreeMontant({ id, value: v ?? "" });
   const prixVente = nombre("x-prix", x.prix_vente);
   const prixEnfant = nombre("x-prix-enf", d.enfant);
   const unite = h("select", { id: "x-unite" }, Object.keys(UNITES).map((k) => h("option", { value: k }, k ? libelleUnite(k) : tr("sans unité"))));
@@ -831,13 +834,21 @@ export function formulairePrestation(x, apres, options = {}) {
     // Libellé français (V3) : seulement quand il est rempli.
     if (libelleFr.value.trim()) details.libelle_fr = libelleFr.value.trim();
     else delete details.libelle_fr;
-    return { partenaire_id: partenaire.value === AUCUN ? null : partenaire.value, famille: famille.value, groupe: groupe.value.trim(), libelle: libelle.value.trim(), libelle_en: libelleEn.value.trim(), prix_vente: num(prixVente.value), unite: unite.value, sur_place: surPlacePossible(famille.value) && surPlace.checked, actif: actif.checked, details };
+    return { partenaire_id: partenaire.value === AUCUN ? null : partenaire.value, famille: famille.value, groupe: groupe.value.trim(), libelle: libelle.value.trim(), libelle_en: libelleEn.value.trim(), prix_vente: nombreOuNul(prixVente.value), unite: unite.value, sur_place: surPlacePossible(famille.value) && surPlace.checked, actif: actif.checked, details };
   };
   const ecrit = peut("partenaires.ecrire");
+  const montants = [prixVente, prixEnfant, net, netEnfant, thaiAdulte, thaiEnfant];
+  const depart = new Map(montants.map((c) => [c, c.value]));
+  // Dans un bloc masqué (propriété hidden d'un parent, comme le pose le navigateur).
+  const masque = (c) => { for (let n = c; n; n = n.parentElement) if (n.hidden) return true; return false; };
   // Enregistre la fiche ; rend la prestation enregistrée, ou null (erreur dite à la personne).
   const enregistrer = async () => {
     erreur.textContent = "";
     if (!partenaire.value) return (erreur.textContent = tr("Choisissez le partenaire, ou « Sans partenaire » pour un frais de parc ou un divers.")), partenaire.focus(), null;
+    // Un champ masqué (tarif thaï d'une autre famille) au texte illisible retrouve sa valeur d'ouverture : il n'écrase pas l'ancienne.
+    for (const c of montants) if (masque(c) && lireMontant(c.value).erreur && lireMontant(c.value).erreur !== "vide") c.value = depart.get(c);
+    // Un montant illisible garde le focus avec sa raison : rien ne s'enregistre.
+    if (montants.some((c) => c.parentNode && !c.disabled && !c.readOnly && !masque(c) && montantDuChamp(c, lireMontant) === undefined)) return null;
     const valeurs = valeursSaisies();
     // Sans le droit « prix de vente », les prix repartent exactement comme en base (même un prix enfant que le formulaire aurait retiré) :
     // sinon la base refuserait tout l'enregistrement.
@@ -849,7 +860,7 @@ export function formulairePrestation(x, apres, options = {}) {
     }
     try {
       const res = x.id ? await modifier("prestations", x.id, { ...valeurs, updated_at: new Date().toISOString() }) : await inserer("prestations", { ...valeurs, ordre: Math.max(0, ...etat.db.prestations.map((p) => p.ordre || 0)) + 1 });
-      if (nets && ecrit && (net.value !== "" || netEnfant.value !== "" || (x.id && n))) await enregistrerLie("prestations_nets", "prestation_id", res.id, { net: num(net.value), net_enfant: netEnfant.disabled ? null : num(netEnfant.value), note: n ? n.note || "" : "" });
+      if (nets && ecrit && (net.value !== "" || netEnfant.value !== "" || (x.id && n))) await enregistrerLie("prestations_nets", "prestation_id", res.id, { net: nombreOuNul(net.value), net_enfant: netEnfant.disabled ? null : nombreOuNul(netEnfant.value), note: n ? n.note || "" : "" });
       toast(tr("Prestation enregistrée."));
       return res;
     } catch (err) {
@@ -857,7 +868,7 @@ export function formulairePrestation(x, apres, options = {}) {
       return null;
     }
   };
-  return h(
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
@@ -896,12 +907,14 @@ export function formulairePrestation(x, apres, options = {}) {
       x.id && ecrit && options.rouvrir ? h("button", { class: "secondaire", type: "button", onclick: async () => {
         // L'original est d'abord enregistré tel qu'il est à l'écran : rien de ce qu'on vient d'y taper ne se perd en ouvrant la copie.
         const copie = { ...valeursSaisies(), libelle: tr("{libelle} (copie)", { libelle: libelle.value.trim() }) };
-        const netsCopie = nets ? { net: num(net.value), net_enfant: num(netEnfant.value) } : null;
+        const netsCopie = nets ? { net: nombreOuNul(net.value), net_enfant: nombreOuNul(netEnfant.value) } : null;
         if (await enregistrer()) options.rouvrir(copie, { copie: true, netsDepart: netsCopie });
       } }, tr("Dupliquer")) : null,
       h("button", { class: "principal", type: "submit" }, tr("Enregistrer"))
     )
   );
+  for (const c of montants) if (c.parentNode && !c.readOnly) montrerCompris(c, () => reglages().devise, lireMontant);
+  return noeud;
 }
 
 // Supprimer une prestation : refusé si des services l'utilisent (on propose de la masquer), sinon une confirmation qui dit ce qui part avec elle (audit n° 15).
@@ -943,23 +956,45 @@ function formulairePrive(p, prive, apres) {
   const regle = (prive && prive.commission_regle) || {};
   const typeCommission = h("select", { id: "b-com-type" }, h("option", { value: "" }, tr("Pas de règle chiffrée")), Object.entries(TYPES_COMMISSION).map(([v, l]) => h("option", { value: v }, tr(l))));
   typeCommission.value = TYPES_COMMISSION[regle.type] ? regle.type : "";
-  const valeurCommission = h("input", { id: "b-com-valeur", type: "number", min: "0", step: "any", inputmode: "decimal", value: regle.valeur ?? "" });
+  // Un montant fixe se lit comme tout montant ; un pourcentage n'en est pas un (« 7,5 » ou « 7.125 » gardent leurs décimales).
+  const pourcentage = (type) => type.startsWith("pourcent");
+  const valeurCommission = entreeMontant({ id: "b-com-valeur", value: pourcentage(regle.type || "") ? String(regle.valeur ?? "") : regle.valeur ?? "" });
   // « Prix de vente moins net » se calcule seul : le champ valeur n'a pas lieu d'être.
   const champValeur = champ(tr("Valeur"), valeurCommission);
-  const majValeur = () => (champValeur.style.display = typeCommission.value === "vente_moins_net" ? "none" : "");
+  let pourcent = pourcentage(typeCommission.value);
+  const majValeur = () => {
+    // D'un pourcentage à un montant (ou l'inverse), le texte tapé changerait de sens : « 1.800 » vaut 1,8 % ou 1800. Le champ se vide.
+    if (pourcentage(typeCommission.value) !== pourcent && valeurCommission.value) (valeurCommission.value = ""), valeurCommission.dispatchEvent(new Event("valeur-posee"));
+    pourcent = pourcentage(typeCommission.value);
+    champValeur.style.display = typeCommission.value === "vente_moins_net" ? "none" : "";
+    champValeur.classList.toggle("sans-compris", pourcentage(typeCommission.value));
+  };
   typeCommission.addEventListener("change", majValeur);
   majValeur();
-  return h(
+  // La valeur de la règle ; null : pas de valeur ; undefined : refusée, la raison sous le champ.
+  const lireValeur = () => {
+    const type = typeCommission.value;
+    const texte = valeurCommission.value.trim();
+    if (!type || type === "vente_moins_net" || !texte) return null;
+    if (!pourcentage(type)) return montantDuChamp(valeurCommission, lireMontant);
+    // Chiffres et un seul séparateur (« 1e2 » et « 0x10 » se lisaient en nombre), jusqu'à 1000 %.
+    const n = /^\d+([.,]\d+)?$/.test(texte) ? Number(texte.replace(",", ".")) : NaN;
+    if (n >= 0 && n <= 1000) return n;
+    refuserMontant(valeurCommission, tr("Saisissez un nombre."));
+  };
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
       onsubmit: async (e) => {
         e.preventDefault();
+        const valeur = lireValeur();
+        if (valeur === undefined) return;
         try {
           const valeurs = { banque: { banque: banque.value.trim(), compte: compte.value.trim(), titulaire: titulaire.value.trim(), autre: autre.value.trim() }, paiement: paiement.value.trim() };
           try {
             const sansValeur = typeCommission.value === "vente_moins_net";
-            const commission_regle = typeCommission.value && (sansValeur || valeurCommission.value !== "") ? (sansValeur ? { type: typeCommission.value } : { type: typeCommission.value, valeur: Number(valeurCommission.value.replace(",", ".")) }) : null;
+            const commission_regle = typeCommission.value && (sansValeur || valeur !== null) ? (sansValeur ? { type: typeCommission.value } : { type: typeCommission.value, valeur }) : null;
             await enregistrerLie("partenaires_prives", "partenaire_id", p.id, { ...valeurs, commissions: lignesVers(commissions.value), commission_regle });
           } catch (err) {
             // Sans les migrations 16 et 19, la base ne connaît pas encore les colonnes des commissions : le reste s'enregistre quand même.
@@ -981,4 +1016,6 @@ function formulairePrive(p, prive, apres) {
     h("div", { class: "grille-form" }, champ(tr("Commission calculée"), typeCommission, tr("Sert à préremplir la commission des services payés sur place. Laisser vide si la règle n'est pas chiffrée.")), champValeur),
     h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
+  montrerCompris(valeurCommission, () => reglages().devise, lireMontant);
+  return noeud;
 }

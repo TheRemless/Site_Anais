@@ -1,10 +1,11 @@
 import { variantesProposees } from "../reglages-calc.mjs";
 import { etat, modifier, nomClient, reglages, naviguer, peut, chargerDocument, moduleActif, versionsDocument, estAdmin } from "../etat.mjs";
-import { h, champ, toast, num, vider, icone, modal, confirmer, erreurChamp, barreAction } from "../ui.mjs";
-import { montantSaisi } from "../nets-reservation-calc.mjs";
+import { h, champ, toast, num, vider, icone, modal, confirmer, barreAction } from "../ui.mjs";
+import { entreeMontant, montrerCompris, refuserMontant, refusSaisie } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { retirerLigne, remettreLignes } from "../lignes-annulation-calc.mjs";
 import { prixVenteFige } from "../partenaires-calc.mjs";
-import { totaux, formatMontant, formatDate, aujourdhui, remiseJours, sommePaiements, montantLigne, montantSurPlace, modeReglement, SUR_PLACE, aMarquerEnvoye } from "../calc.mjs";
+import { totaux, formatMontant, formatDate, aujourdhui, remiseJours, sommePaiements, montantLigne, montantSurPlace, modeReglement, SUR_PLACE, aMarquerEnvoye, arrondi } from "../calc.mjs";
 import { puceMode } from "./mode-reglement.mjs";
 import { nouvelleLigne, modesPaiement } from "../defauts.mjs";
 import { vide, feuille, pdf, montantRecu, introuvable } from "./commun.mjs";
@@ -428,12 +429,38 @@ function editeurVue(id) {
   eqBloc.hidden = !eq.actif;
   dessinerEquivalents();
 
+  // Un montant écrit pendant la frappe (06.12.2026), lu comme partout. Un texte refusé ne touche pas à l'enregistré : les touches d'avant en
+  // avaient écrit une lecture provisoire (« 0.80 » avant « 0.800 »), la valeur d'avant revient, et la raison s'affiche sous le champ.
+  const montantVivant = (entree, lire, ecrire) => {
+    let avant = lire();
+    entree.addEventListener("focus", () => (avant = lire()));
+    entree.addEventListener("input", () => {
+      const t = entree.value.trim();
+      // En cours de frappe sur un séparateur (« 12, ») ou sur le seul signe : rien ne s'écrit encore.
+      if (/[.,'’]$|^[-−–]$/.test(t)) return;
+      const lu = lireMontant(t, { signe: entree.hasAttribute("data-signe") });
+      ecrire(!lu.erreur ? lu.valeur : lu.erreur === "vide" ? null : avant);
+      change();
+    });
+    return entree;
+  };
+  // Le champ posé avec son libellé, et le montant compris dessous quand il se saisit.
+  const champMontant = (libelle, entree, aide) => {
+    const noeud = champ(libelle, entree, aide);
+    if (!entree.disabled) montrerCompris(entree, devDoc, lireMontant);
+    return noeud;
+  };
+
   // ---- Montant reçu (facture) --------------------------------------------------------------------------
   let blocRecu = null;
   if (estFacture) {
     const manuel = h("input", { id: "d-recu-manuel", type: "checkbox", checked: c.montant_recu != null });
     if (c.montant_recu == null) manuel.checked = false;
-    const valeur = h("input", { id: "d-recu", type: "number", step: "0.01", min: "0", value: c.montant_recu ?? "", disabled: c.montant_recu == null });
+    const valeur = entreeMontant({ id: "d-recu", value: c.montant_recu ?? "", disabled: c.montant_recu == null });
+    const poserRecu = (v) => {
+      valeur.value = v === null ? "" : String(arrondi(v));
+      valeur.dispatchEvent(new Event("valeur-posee"));
+    };
     if (c.montant_recu != null) valeur.disabled = false;
     else valeur.disabled = true;
     const info = h("p", { class: "aide" });
@@ -441,23 +468,21 @@ function editeurVue(id) {
     manuel.addEventListener("change", () => {
       if (manuel.checked) {
         c.montant_recu = sommePaiements(paiements);
-        valeur.value = c.montant_recu;
+        poserRecu(c.montant_recu);
         valeur.disabled = false;
       } else {
         c.montant_recu = null;
-        valeur.value = "";
+        poserRecu(null);
         valeur.disabled = true;
       }
       majInfo();
       change();
     });
-    valeur.addEventListener("input", () => {
-      c.montant_recu = num(valeur.value) ?? 0;
-      change();
-    });
+    montantVivant(valeur, () => c.montant_recu, (v) => (c.montant_recu = v ?? 0));
     majInfo();
     const libelleRecu = h("input", { id: "d-recu-lib", value: c.libelle_recu || "", placeholder: tr("Montant reçu"), oninput: (e) => ((c.libelle_recu = e.target.value.trim() || null), change()) });
     blocRecu = h("fieldset", null, h("legend", null, tr("Montant reçu")), info, h("label", { class: "case", for: "d-recu-manuel" }, manuel, tr("Saisir le montant à la main")), champ(tr("Montant reçu ({devDoc})", { devDoc: devDoc() }), valeur), champ(tr("Intitulé affiché sur la facture"), libelleRecu, tr("Par exemple « Acompte reçu ».")));
+    montrerCompris(valeur, devDoc, lireMontant);
   }
 
   // ---- Lignes ------------------------------------------------------------------------------------------
@@ -507,21 +532,7 @@ function editeurVue(id) {
           // Net de la ligne, par unité : saisi ici quand il manque (ligne tapée par Mook, sans droit « nets », ou prestation sans net au catalogue).
           // Il ne compte pas dans l'empreinte d'envoi : le compléter ne marque pas la facture « modifiée depuis l'envoi » (17.11.2026).
           peut("partenaires.nets") && l.kind === "ligne" && !l.paye_sur_place
-            ? champ(tr("Net partenaire, par unité"), h("input", { id: `l${l.id}-net`, inputmode: "decimal", autocomplete: "off", value: l.net ?? "", onfocus: (e) => (e.target.netAvant = l.net), oninput: (e) => {
-              // Même lecture que la saisie rapide : un texte non reconnu ou négatif ne touche pas au net déjà enregistré.
-              // En cours de frappe sur un séparateur (« 12, ») : ni erreur ni écriture.
-              if (/[.,'’]$/.test(e.target.value.trim())) return erreurChamp(e.target, null);
-              const m = montantSaisi(e.target.value);
-              if (m.erreur && m.erreur !== "vide") {
-                // Les touches précédentes ont écrit une lecture provisoire (« 0.80 » avant « 0.800 ») : le net d'avant revient.
-                // « Sans net » se rétablit aussi : c'est le cas d'un net manquant qu'on saisit.
-                if ("netAvant" in e.target) (l.net = e.target.netAvant), change();
-                return erreurChamp(e.target, m.erreur === "negatif" ? tr("Le montant ne peut pas être négatif.") : tr("Montant non reconnu : des chiffres seulement, par exemple 1200 ou 1200,50."));
-              }
-              erreurChamp(e.target, null);
-              l.net = m.erreur ? null : m.valeur;
-              change();
-            } }), tr("Ce que le prestataire facture pour une unité de cette ligne. Vide : la marge du dossier reste à compléter."))
+            ? champMontant(tr("Net partenaire, par unité"), montantVivant(entreeMontant({ id: `l${l.id}-net`, value: l.net ?? "" }), () => l.net, (v) => (l.net = v)), tr("Ce que le prestataire facture pour une unité de cette ligne. Vide : la marge du dossier reste à compléter."))
             : peut("partenaires.nets") && l.net != null ? h("p", { class: "aide" }, tr("Net partenaire : {net}", { net: formatMontant(l.net, devDoc()) + (l.qte ? ` × ${l.qte}` : "") })) : null
         )
       );
@@ -571,14 +582,16 @@ function editeurVue(id) {
       champs.push(h("label", { class: "case", for: `l${l.id}-offert` }, h("input", { id: `l${l.id}-offert`, type: "checkbox", checked: !!l.offert, disabled: prixFige, onchange: (e) => ((l.offert = e.target.checked || undefined), dessinerLignes(), change()) }), tr("Offert au client (compte 0, imprimé « Offert »)")));
     }
     if (prixFige) champs.push(h("p", { class: "aide" }, tr("Prix du catalogue : votre rôle ne permet pas de le changer. La quantité reste modifiable.")));
+    // Un prix de ligne peut être négatif (une ligne d'avoir) : le moins est lu ici, et seulement ici.
+    const prixDeLigne = (suffixe, cle) => montantVivant(entreeMontant({ id: `l${l.id}-${suffixe}`, "data-signe": true, value: l[cle] ?? "", disabled: prixFige }), () => l[cle], (v) => (l[cle] = v));
     if (l.kind !== "texte" && l.pct == null && !l.offert) {
       if (detail) {
-        montants.push(champ(tr("Prix unitaire ({devDoc})", { devDoc: devDoc() }), h("input", { id: `l${l.id}-u`, type: "number", step: "0.01", value: l.unite ?? "", disabled: prixFige, oninput: maj("unite", num) })));
+        montants.push(champMontant(tr("Prix unitaire ({devDoc})", { devDoc: devDoc() }), prixDeLigne("u", "unite")));
         montants.push(champ(tr("Quantité"), h("input", { id: `l${l.id}-q`, type: "number", step: "1", value: l.qte ?? "", oninput: maj("qte", num) })));
       }
       // Ligne au prix total (« Mettre la facture comme la réservation », 23.11.2026) : une quantité, pas de prix unitaire, un montant.
       const prixTotal = (l.unite === null || l.unite === undefined || l.unite === "") && l.montant !== null && l.montant !== undefined && l.montant !== "" && l.qte !== null && l.qte !== undefined && l.qte !== "";
-      montants.push(champ(detail ? (prixTotal ? tr("Total fixe") : tr("Total fixe (si pas de quantité)")) : l.kind === "bloc" ? tr("Montant (vide si le prix est sur les lignes suivantes)") : tr("Montant ({devDoc})", { devDoc: devDoc() }), h("input", { id: `l${l.id}-m`, type: "number", step: "0.01", value: l.montant ?? "", disabled: prixFige, oninput: maj("montant", num) }), detail && prixTotal ? tr("La quantité ne change pas le prix.") : undefined));
+      montants.push(champMontant(detail ? (prixTotal ? tr("Total fixe") : tr("Total fixe (si pas de quantité)")) : l.kind === "bloc" ? tr("Montant (vide si le prix est sur les lignes suivantes)") : tr("Montant ({devDoc})", { devDoc: devDoc() }), prixDeLigne("m", "montant"), detail && prixTotal ? tr("La quantité ne change pas le prix.") : undefined));
       montants.push(champ(tr("Texte à la place du montant"), h("input", { id: `l${l.id}-t`, value: l.texte_montant ?? "", placeholder: tr("inclus, offert"), oninput: (e) => ((l.texte_montant = e.target.value.trim() || null), change()) })));
     }
     const presetRemise =
@@ -722,13 +735,25 @@ function editeurVue(id) {
     change();
     if (blocRecu) toast(tr("Facture envoyée : le montant reçu est figé."));
   }
+  // Un montant refusé sous son champ : le document ne part pas avec l'ancien chiffre, le champ reprend le focus.
+  function montantRefuse() {
+    // Chaque champ de montant est relu : un texte qui finit sur un séparateur (« 1200, ») n'écrit rien et ne dit rien pendant la frappe.
+    let erreur = "";
+    const c = [...formulaire.querySelectorAll("input[inputmode=decimal]")].find((x) => {
+      const e = x.disabled ? "" : lireMontant(x.value, { signe: x.hasAttribute("data-signe") }).erreur;
+      return e && e !== "vide" && (erreur = e);
+    });
+    if (c) (refuserMontant(c, refusSaisie(c.value, erreur)), toast(tr("Corrigez d'abord le montant signalé."), true));
+    return !!c;
+  }
   // « Renvoyer » la version corrigée : au besoin, le montant reçu imprimé est d'abord mis à jour d'après les paiements enregistrés.
   async function renvoyer() {
+    if (montantRefuse()) return;
     const ecart = ecartRecu(doc, paiements);
     if (ecart && (await confirmer(tr("La facture envoyée indique {imprime} reçus. Les paiements enregistrés font {paiements}. Mettre {paiements} sur la facture renvoyée ?", { imprime: formatMontant(ecart.imprime, devDoc()), paiements: formatMontant(ecart.paiements, devDoc()) }), tr("Mettre à jour le montant reçu")))) {
       c.montant_recu = ecart.paiements;
       const champRecu = formulaire.querySelector("#d-recu");
-      if (champRecu) champRecu.value = ecart.paiements;
+      if (champRecu) (champRecu.value = String(arrondi(ecart.paiements))), champRecu.dispatchEvent(new Event("valeur-posee"));
       change();
       await sauverMaintenant();
     }
@@ -736,9 +761,10 @@ function editeurVue(id) {
   }
   // « Envoyer » sur tous les appareils : le PDF est fabriqué dans la page, puis WhatsApp ou l'e-mail s'ouvre avec le message.
   // Un document envoyé sans date d'envoi n'est jamais relancé : la fenêtre d'envoi propose de la poser. Modifié depuis l'envoi : c'est un renvoi.
-  const envoyer = () => (etatEnvoi(doc).modifie ? renvoyer() : envoyerDocument({ ...doc }, { marquerEnvoye: marquerEnvoi }));
+  const envoyer = () => (montantRefuse() ? null : etatEnvoi(doc).modifie ? renvoyer() : envoyerDocument({ ...doc }, { marquerEnvoye: marquerEnvoi }));
   // « Imprimer » (ordinateur seulement) : la fenêtre d'impression du navigateur, pour qui veut le papier ou son propre envoi.
   async function imprimer() {
+    if (montantRefuse()) return;
     pdf({ ...doc });
     if (aMarquerEnvoye(doc) && !envoiBloque(doc) && peut("documents.ecrire") && (await confirmer(doc.type === "devis" ? tr("Ce devis est-il parti chez le client ? Marqué comme envoyé, il apparaît dans « À faire » pour la relance.") : tr("Cette facture est-elle partie chez le client ? Marquée comme envoyée, elle n'apparaît plus comme « pas encore envoyée »."), doc.type === "devis" ? tr("Marquer comme envoyé") : tr("Marquer comme envoyée")))) await marquerEnvoi();
   }
@@ -750,7 +776,7 @@ function editeurVue(id) {
     majBandeauEnvoi();
   }
   boutonEnvoi.addEventListener("click", async () => {
-    if (!doc.envoye_le) return marquerEnvoi();
+    if (!doc.envoye_le) return montantRefuse() ? null : marquerEnvoi();
     // Retirer la date d'envoi se confirme : le document redevient « pas encore envoyé » et, s'il n'a été envoyé qu'une fois, perd sa copie figée.
     const message = estFacture ? tr("Retirer la date d'envoi du {date} ? La facture redevient « pas encore envoyée » et son montant reçu suit de nouveau les paiements. À faire seulement si elle n'est pas partie chez le client.", { date: formatDate(doc.envoye_le) }) : tr("Retirer la date d'envoi du {date} ? Le document redevient « pas encore envoyé ». À faire seulement s'il n'est pas parti chez le client.", { date: formatDate(doc.envoye_le) });
     if (!(await confirmer(message, tr("Retirer la date d'envoi"), true))) return;
