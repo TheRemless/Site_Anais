@@ -14,3 +14,13 @@
 .meteo-entete .tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .rappels-clients li { padding: 6px 0; }
 .agent-carte-total { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+
+/* « Ce que l'Assistant a fait » (#/agent/historique) : un jour, puis ses cartes ; « Défaire » et « Ouvrir » à droite, sous le texte sur téléphone. */
+.agent-historique { max-width: 720px; }
+.historique-jour { margin: 0 0 24px; }
+.historique-jour h2 { margin: 0 0 4px; font-size: var(--texte-m, 16px); color: var(--texte-2); }
+.historique-carte { min-height: var(--cible, 44px); align-items: center; flex-wrap: wrap; }
+.historique-carte.defaite strong { color: var(--texte-2); text-decoration: line-through; }
+.historique-carte .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.historique-carte .tag { display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 719px) { .historique-carte { align-items: stretch; } .historique-carte .actions { width: 100%; } .historique-carte .actions > * { flex: 1 1 0; min-height: var(--cible, 44px); justify-content: center; } }

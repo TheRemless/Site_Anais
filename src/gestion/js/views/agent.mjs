@@ -278,6 +278,8 @@ const echecReel = (r) => !!r && !!r.erreur && !["coupure", "deja_recu"].includes
 const nouvelEnvoi = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (Number(c) ^ (Math.random() * 16) >> (Number(c) / 4)).toString(16)));
 // L'écran Assistant affiché : une validation finie dans un écran qu'on a quitté le prévient (la carte se redessine, le fil se relit).
 let vueActive = null;
+// L'entrée « Ce que l'Assistant a fait » du menu Plus (coque, refonte du 06.12.2026) : elle paraît seulement si cet objet existe. Posé ici, donc dès que l'Assistant a été ouvert une fois.
+if (typeof window !== "undefined") window.G_ASSISTANT_HISTORIQUE = { href: "#/agent/historique" };
 export async function vueAgent(idOuvert = "") {
   if (vueActive) vueActive.quitter();
   if (arretDirectAgent) (arretDirectAgent(), (arretDirectAgent = null));
@@ -289,6 +291,8 @@ export async function vueAgent(idOuvert = "") {
     );
     return racine;
   }
+  // « Ce que l'Assistant a fait » : l'écran des cartes validées, chargé à la demande (il prête enregistrerReservation pour défaire une modification).
+  if (idOuvert === "historique") return (await import("./agent-historique.mjs")).vueHistorique({ enregistrerReservation });
 
   const racine = h("div", { class: "agent", "data-titre": tr("Assistant") });
   // Conversations et demandes d'amélioration (administratrices) lues ensemble.

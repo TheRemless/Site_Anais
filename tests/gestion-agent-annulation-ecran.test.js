@@ -141,3 +141,34 @@ test("carte annulation : une entreprise que la personne ne voit pas n'affiche ri
   assert.equal(m.action, null);
   assert.match(texte(m.corps), /entreprise que vous ne voyez pas|company you cannot see/);
 });
+
+test("historique : « Défaire » d'une annulation depuis « Ce que l'Assistant a fait » remet le dossier comme avant", async () => {
+  const d = await monde();
+  const { carte, dossier } = garder(d, "EX-2026-0060");
+  await montrer(carte);
+  const r = await valider(carte);
+  assert.equal(r.ok, true, r.motif);
+  assert.equal(dossierDe(brut(), "EX-2026-0060").annule, true);
+  // Le magasin relit ce qui est écrit, comme au rechargement de la page.
+  store = creer();
+  await store.charger();
+  etat.store = store;
+  await recharger();
+  const { vueHistorique } = await import("../src/gestion/js/views/agent-historique.mjs");
+  const ecran = await vueHistorique({});
+  document.body.append(ecran);
+  const bouton = [...ecran.querySelectorAll(".historique-carte button")].find((b) => /Défaire|Undo/.test(b.textContent));
+  assert.ok(bouton, `le bouton « Défaire » est là, dans l'heure : ${ecran.textContent.slice(0, 300)} ${JSON.stringify(brut().agent_cartes.find((x) => x.id === carte.id))}`);
+  bouton.click();
+  await new Promise((ok) => setTimeout(ok, 60));
+  const oui = [...document.querySelectorAll(".modal-corps button.danger")].pop();
+  assert.ok(oui, "la confirmation de la carte s'ouvre");
+  oui.click();
+  await new Promise((ok) => setTimeout(ok, 300));
+  const retour = brut();
+  assert.equal(dossierDe(retour, "EX-2026-0060").annule, false, "le dossier est redevenu comme avant");
+  assert.ok(retour.reservations.filter((x) => x.dossier_id === dossier.id).every((x) => x.statut === "confirme"));
+  assert.equal([...ecran.querySelectorAll(".historique-carte button")].filter((b) => /Défaire|Undo/.test(b.textContent)).length, 0, "l'écran se relit : plus de bouton");
+  assert.match(ecran.textContent, /Défaite|Undone/);
+  ecran.remove();
+});

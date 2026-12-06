@@ -1770,6 +1770,11 @@ export function creer() {
     async agentMarquerDefait(id) {
       return agentMarquerDefaitLocal({ carte: carteVisible(id), sauve });
     },
+    // « Ce que l'Assistant a fait » : les cartes validées des conversations lisibles, les plus récentes d'abord (comme agentHistorique de la base).
+    async agentHistorique(entiteId, limite = 100) {
+      const vues = new Set(data.agent_conversations.filter((c) => c.entite_id === entiteId && convAgentVisible(c)).map((c) => c.id));
+      return structuredClone(data.agent_cartes.filter((c) => vues.has(c.conversation_id) && c.statut === "validee")).sort((a, b) => String(b.decide_le || b.cree_le).localeCompare(String(a.decide_le || a.cree_le))).slice(0, limite);
+    },
     async agentAnnulationMessage(id) {
       return agentAnnulationMessageLocal(data, { carte: carteVisible(id), sauve });
     },

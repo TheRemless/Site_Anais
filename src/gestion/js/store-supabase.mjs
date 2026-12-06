@@ -1131,6 +1131,14 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async agentMarquerDefait(id) {
       return verifieAvecCode(await sb.rpc("agent_marquer_defait", { p_carte: id }));
     },
+    // « Ce que l'Assistant a fait » (#/agent/historique) : les cartes validées de l'entreprise que la base laisse voir (les miennes, ou celles de l'équipe pour l'administration),
+    // les plus récentes d'abord. Aucune migration : agent_cartes garde déjà qui a décidé, quand, et ce qui a été écrit (resultat).
+    async agentHistorique(entiteId, limite = 100) {
+      const cols = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le, decide_par, resultat, agent_conversations!inner(entite_id)";
+      let r = await sb.from("agent_cartes").select(cols).eq("statut", "validee").eq("agent_conversations.entite_id", entiteId).order("decide_le", { ascending: false, nullsFirst: false }).limit(limite);
+      if (colonneAbsente(r.error, "resultat")) r = await sb.from("agent_cartes").select(cols.replace(", resultat", "")).eq("statut", "validee").eq("agent_conversations.entite_id", entiteId).order("decide_le", { ascending: false, nullsFirst: false }).limit(limite);
+      return (verifie(r) || []).map(({ agent_conversations: _, ...carte }) => carte);
+    },
     // Le message au client est ouvert : l'annulation ne se défait plus d'un clic.
     async agentAnnulationMessage(id) {
       return verifieAvecCode(await sb.rpc("agent_annulation_message", { p_carte: id }));
