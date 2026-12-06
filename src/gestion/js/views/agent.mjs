@@ -261,7 +261,6 @@ let moduleArgent = null;
 // Les cartes d'annulation, d'avis de météo et de rappels (refonte du 06.12.2026) : chargées à la première carte de ce genre, jamais pour les autres.
 const modulesGroupes = new Map();
 const GENRES_GROUPES = ["annulation", "meteo", "rappels"];
-const FICHIER_GROUPES = "./agent-cartes-groupes.mjs";
 // Cartes qui ont déjà enregistré quelque chose (relecture de la PR 337) : notées dès la création, dans l'écran et dans l'onglet
 // (sessionStorage), avant même que la base les dise validées. Un nouveau tap ne refait jamais rien : il ne fait que noter la carte validée.
 const cartesFaites = new Set();
@@ -1894,7 +1893,7 @@ const remarquesCarte = (s) => {
       if (c.genre === "meteo") return m.carteMeteo(c, { valider: () => valider(c), changer: redessinerCarte });
       return m.carteRappels(c, { valider: () => valider(c), ouvrir: (adresse) => naviguer(adresse) });
     }
-    import(FICHIER_GROUPES).then((x) => { modulesGroupes.set(c.genre, x); for (const y of toutesLesCartes()) if (y.genre === c.genre) redessiner(y); }).catch((err) => console.error("agent : carte", c.genre, err));
+    import("./agent-cartes-groupes.mjs").then((x) => { modulesGroupes.set(c.genre, x); for (const y of toutesLesCartes()) if (y.genre === c.genre) redessiner(y); }).catch((err) => console.error("agent : carte", c.genre, err));
     return { corps: [h("p", { class: "aide" }, tr("Chargement…"))], action: null };
   }
   const defaireAnnulation = (c) => modulesGroupes.get("annulation").defaireCarte(c, { enValidation, finir: (x) => {
