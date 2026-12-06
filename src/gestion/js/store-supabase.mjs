@@ -593,6 +593,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
 
   return {
     mode: "supabase",
+    // Les gestes de la fiche dossier (migrations 265 à 267) : le code se charge à l'ouverture d'une fiche, pas au démarrage.
+    ...Object.fromEntries(["paiementRetirer", "paiementRetablir", "resteGarder", "resteRouvrir", "servicesAnnuler", "annulationDefaire", "annulationPrevenue", "servicesRetablir", "annexesDossier"].map((nom) => [nom, async (...a) => (await import("./store-supabase-fiche.mjs")).methodesFicheBase({ sb, verifie })[nom](...a)])),
     ecouter,
     ecouterWhatsApp,
     // L'Assistant en équipe (migration 133) : les conversations et les cartes de l'équipe en direct, sur un canal à part. Seul le nom de la
@@ -1931,8 +1933,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return fusion(d, verifie(await sb.from("dossiers_resume").select("*").eq("dossier_id", id).maybeSingle()));
     },
     async dossierComplet(id) {
-      const [dossier, documents, paiements] = await Promise.all([this.resumeDossier(id), sb.from("documents").select("*").eq("dossier_id", id).order("created_at"), sb.from("paiements").select("*").eq("dossier_id", id).order("date")]);
-      return { dossier, documents: await avecNets(verifie(documents)), paiements: verifie(paiements) };
+      const [dossier, documents, paiements, annexes] = await Promise.all([this.resumeDossier(id), sb.from("documents").select("*").eq("dossier_id", id).order("created_at"), sb.from("paiements").select("*").eq("dossier_id", id).order("date"), this.annexesDossier(id)]);
+      return { dossier, documents: await avecNets(verifie(documents)), paiements: verifie(paiements), ...annexes };
     },
     async documentComplet(docId) {
       const doc = verifie(await sb.from("documents").select("dossier_id").eq("id", docId).maybeSingle());

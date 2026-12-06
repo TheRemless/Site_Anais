@@ -564,6 +564,7 @@
     "bandeau": "efface",
     "notes": "efface",
     "sans_suite_motif": "efface",
+    "reste_garde_motif": "mots",
     "champs": "efface"
    },
    "neutres": [
@@ -1412,6 +1413,33 @@
    "neutres": [
     "export_debuts"
    ]
+  },
+  "paiements_retires": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "dossier_id ; retire_par : qui l'a retiré",
+   "colonnes": {
+    "note": "mots",
+    "motif": "mots"
+   },
+   "neutres": [
+    "type",
+    "moyen",
+    "origine_devise"
+   ]
+  },
+  "dossier_annulations": {
+   "personnes": [
+    "client"
+   ],
+   "rattachement": "dossier_id ; fait_par : qui a annulé",
+   "colonnes": {
+    "motif": "mots",
+    "avant": "mots",
+    "apres": "mots"
+   },
+   "neutres": []
   },
   "comptabilite_reponses": {
    "personnes": [

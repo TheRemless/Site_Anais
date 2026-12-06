@@ -1,5 +1,6 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
+import { methodesFiche } from "./store-local-fiche.mjs";
 import { contexteDe, jourLocal as jourLocalDe } from "./defauts-organisation.mjs";
 import { ecrituresPaiement, ecrituresAnnulation, ecrituresReponseSortie } from "./paiements-partenaire-calc.mjs";
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
@@ -446,7 +447,7 @@ export function creer() {
     const total = totalDossier(docs);
     const recu = sommePaiements(data.paiements.filter((p) => p.dossier_id === d.id));
     // Comme recalculer_dossier (migration 131) : la part du reçu imputée à chaque service payé sur place, et ce qui dépasse.
-    const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule });
+    const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule, garde: Number(d.reste_garde_montant) || 0 });
     return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu };
   };
   const dossiersVisibles = () => {
@@ -830,6 +831,7 @@ export function creer() {
 
   return {
     mode: "demo",
+    ...methodesFiche({ data: () => data, sauve: () => sauve(), droit: (e, code) => droit(e, code), journaliser: (...a) => journaliser(...a), uid, utilisateur: () => utilisateur }),
     ...methodesBanque({ data: () => data, sauve: () => sauve(), uid, droit: (e, c) => droit(e, c), optionPrise: () => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque"), utilisateur: () => utilisateur }),
     async session() {
       return { id: utilisateur.user_id, email: utilisateur.email };
@@ -2444,6 +2446,9 @@ export function creer() {
       if (table === "dossiers") {
         data.documents = data.documents.filter((d) => d.dossier_id !== id);
         data.paiements = data.paiements.filter((p) => p.dossier_id !== id);
+        // Comme la base (migrations 265 et 267, on delete cascade) : un dossier supprimé emporte ses paiements retirés et la trace de ses annulations.
+        data.paiements_retires = (data.paiements_retires || []).filter((p) => p.dossier_id !== id);
+        data.dossier_annulations = (data.dossier_annulations || []).filter((a) => a.dossier_id !== id);
         // Comme la base (migration 11, on delete cascade) : les réservations du dossier et leurs nets partent avec lui.
         const resas = new Set(data.reservations.filter((r) => r.dossier_id === id).map((r) => r.id));
         data.reservations = data.reservations.filter((r) => !resas.has(r.id));
@@ -2616,9 +2621,9 @@ export function creer() {
     },
     async dossierComplet(id) {
       const dossier = await this.resumeDossier(id);
-      if (!dossier) return { dossier: null, documents: [], paiements: [] };
+      if (!dossier) return { dossier: null, documents: [], paiements: [], retires: [], annulations: [] };
       const f = financesDe(dossier.entite_id);
-      return structuredClone({ dossier, documents: f ? data.documents.filter((x) => x.dossier_id === id) : [], paiements: f ? data.paiements.filter((x) => x.dossier_id === id) : [] });
+      return structuredClone({ dossier, documents: f ? data.documents.filter((x) => x.dossier_id === id) : [], paiements: f ? data.paiements.filter((x) => x.dossier_id === id) : [], ...(await this.annexesDossier(id)) });
     },
     async documentComplet(docId) {
       const doc = data.documents.find((x) => x.id === docId);

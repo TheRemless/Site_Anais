@@ -59,6 +59,8 @@ function faux({ droitNets = true, tableNets = true, coupures = 0 } = {}) {
         if (!tableNets) return { data: null, error: { code: "42P01", message: 'relation "documents_nets" does not exist' } };
         if (!droitNets) return e.op === "select" ? { data: [], error: null } : { data: null, error: erreurRls };
       }
+      // Les tables des migrations 265 et 267 (paiements retirés, annulations) : la base simulée n'en a pas, la fiche les lit vides.
+      if (!tables[nom] && ["paiements_retires", "dossier_annulations"].includes(nom)) return { data: [], error: null };
       const t = tables[nom];
       let sortie;
       if (e.op === "insert") { const r = { id: `d${++n}`, entite_id: "e1", ...e.payload, updated_at: `v${n}` }; t.push(r); sortie = [r]; }

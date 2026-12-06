@@ -780,7 +780,7 @@ export function statutPaiementVoucher({ total = 0, recu = 0, surPlace = false } 
 //      Un remboursement saisi baisse le reçu : l'alerte disparaît, le reste ne devient jamais négatif.
 // `reservations` : celles du dossier. Rend { parts: { [id]: { verse, reste } }, excedent, a_rembourser, trop_percu }.
 const arr2 = (x) => Math.round(x * 100) / 100;
-export function imputationDossier({ total = 0, recu = 0, reservations = [], annule = false } = {}) {
+export function imputationDossier({ total = 0, recu = 0, reservations = [], annule = false, garde = 0 } = {}) {
   let libre = arr2(Math.max(0, (Number(recu) || 0) - Math.max(0, Number(total) || 0)));
   const parts = {};
   // Dossier annulé (même sans annuler ses services) : rien n'est imputé, tout ce qui dépasse est à rembourser.
@@ -794,6 +794,8 @@ export function imputationDossier({ total = 0, recu = 0, reservations = [], annu
     parts[r.id] = { verse, reste: arr2(prix - verse) };
   }
   const annulation = !!annule || (reservations || []).some((r) => r && statutReservation(r.statut) === "annule");
+  // Le montant que la personne a décidé de garder (migration 266, « Garder le reste ») sort de l'alerte, jamais du reçu.
+  libre = arr2(Math.max(0, libre - (Number(garde) || 0)));
   return { parts, excedent: libre, a_rembourser: annulation ? libre : 0, trop_percu: annulation ? 0 : libre };
 }
 

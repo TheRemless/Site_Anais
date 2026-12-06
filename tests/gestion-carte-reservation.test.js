@@ -26,7 +26,7 @@ test("annulée ou lecture seule : aucun geste principal", async () => {
 test("le menu : message client, modifier, changer, voucher et statut ; plus de demande, confirmation, relance ni « s'est bien passé »", async () => {
   const { entreesMenu } = await load();
   const m = entreesMenu(c({}));
-  assert.deepEqual(m, ["rappel", "message_client", "modifier", "changer", "statut"], "plus de message au partenaire (14.11.2026) ; le rappel ouvre la fiche, sans rien envoyer");
+  assert.deepEqual(m, ["rappel", "message_client", "modifier", "changer", "annuler", "statut"], "annuler a sa fenêtre (06.12.2026) ; plus de message au partenaire (14.11.2026) ; le rappel ouvre la fiche, sans rien envoyer");
   for (const ancien of ["demander", "confirmer", "relancer", "autre_reponse", "pas_envoyee", "fait"]) for (const statut of ["a_demander", "demande", "confirme"]) assert.ok(!entreesMenu(c({ statut })).includes(ancien), `${ancien} (${statut})`);
   assert.ok(!entreesMenu(c({ voucher: { envoye: false } })).includes("voucher"), "déjà le geste principal");
   assert.ok(entreesMenu(c({ voucher: { envoye: true } })).includes("voucher"), "renvoyer le voucher reste dans le menu");
@@ -47,7 +47,7 @@ test("lecture seule : seulement les messages", async () => {
 
 test("annulée : messages, modifier et statut pour la réactiver, ni changer ni voucher", async () => {
   const { entreesMenu } = await load();
-  assert.deepEqual(entreesMenu(c({ statut: "annule", voucher: { envoye: true } })), ["message_client", "modifier", "statut"]);
+  assert.deepEqual(entreesMenu(c({ statut: "annule", voucher: { envoye: true } })), ["message_client", "modifier", "retablir", "statut"]);
 });
 
 // Relecture de la PR 361 : le menu « … » d'une carte ne doit jamais s'ouvrir vide. Chaque clé de entreesMenu, dans tous les contextes,
