@@ -1,6 +1,6 @@
 -- Gestion : migration 270 (06.12.2026), l'annulation groupée de l'Assistant et le défaire.
 -- À exécuter une seule fois, AVANT de déployer la fonction « agent » et de publier l'écran qui s'en servent (ajout seulement). Idempotente.
--- Ordre : 263 d'abord (colonne agent_cartes.resultat, trigger figer_agent_resultat). Retour : retour-270-annulation-groupee.sql. Contrôle : verif-annulation-groupee.mjs.
+-- Ordre : 263 d'abord (colonne agent_cartes.resultat, déclencheur figer_agent_resultat). Retour : retour-270-annulation-groupee.sql. Contrôle : verif-annulation-groupee.mjs.
 --
 -- « Annule Koh Rok » sur un dossier à plusieurs services : UNE carte, un clic, UNE transaction. Au clic, le dossier est verrouillé, chaque service et
 -- chaque document comparés à ce que la carte a montré, puis : services annulés, lignes de facture retirées si la personne l'a choisi, dates du dossier
@@ -40,17 +40,9 @@ begin
 end
 $$;
 
--- ---- 2. Qui écrit « resultat » -------------------------------------------------------------------------------------------------------------------
--- La 263 réservait la colonne à agent_argent. Les fonctions de cette migration posent leur propre réglage local, et seulement elles.
-create or replace function figer_agent_resultat() returns trigger language plpgsql set search_path = public, pg_temp as $$
-begin
-  if coalesce(current_setting('gestion.agent_argent', true), '') <> '1' and coalesce(current_setting('gestion.agent_annulation', true), '') <> '1' then
-    new.resultat := case when tg_op = 'INSERT' then null else old.resultat end;
-  end if;
-  return new;
-end
-$$;
-revoke all on function figer_agent_resultat() from public, anon, authenticated;
+-- ---- 2. Qui écrit « resultat » ------------------------------------------------------------------------------------------------------------------------
+-- Le déclencheur de la 263 (figer_agent_resultat) ne laisse écrire la colonne que sous le réglage local « gestion.agent_argent » ; les fonctions de cette migration le posent
+-- elles aussi, le temps d'une écriture, et seulement elles. Aucune redéfinition du déclencheur : rejouer la 263 plus tard ne défait rien d'ici.
 
 -- ---- 3. Annuler plusieurs services d'un dossier, en une transaction -------------------------------------------------------------------------------
 -- p_geste :
@@ -235,17 +227,17 @@ begin
     if c.resultat ? 'message_ouvert_le' then return jsonb_build_object('ok', false, 'raison', 'message', 'resultat', c.resultat); end if;
     if (c.resultat ->> 'fait_le')::timestamptz < now() - v_delai then
       -- Plus de retour possible : le contenu de la facture gardé pour défaire (des noms de voyageurs) n'a plus de raison d'être là.
-      perform set_config('gestion.agent_annulation', '1', true);
+      perform set_config('gestion.agent_argent', '1', true);
       update agent_cartes set resultat = resultat - 'defaire' - 'apres' where id = c.id returning resultat into v_res;
-      perform set_config('gestion.agent_annulation', '', true);
+      perform set_config('gestion.agent_argent', '', true);
       return jsonb_build_object('ok', false, 'raison', 'delai', 'resultat', v_res);
     end if;
     -- Un paiement noté depuis (le remboursement que la carte invite à noter, par exemple) : la facture pleine redonnerait un dossier faux.
     if exists (select 1 from paiements where dossier_id = (c.resultat -> 'defaire' ->> 'dossier_id')::uuid and created_at > (c.resultat ->> 'fait_le')::timestamptz) then return jsonb_build_object('ok', false, 'raison', 'paiement', 'resultat', c.resultat); end if;
     perform annuler_services_defaire(c.resultat -> 'defaire', c.resultat -> 'apres');
-    perform set_config('gestion.agent_annulation', '1', true);
+    perform set_config('gestion.agent_argent', '1', true);
     update agent_cartes set resultat = resultat || jsonb_build_object('defait_le', now(), 'defait_par', auth.uid()) where id = c.id returning resultat into v_res;
-    perform set_config('gestion.agent_annulation', '', true);
+    perform set_config('gestion.agent_argent', '', true);
     return jsonb_build_object('ok', true, 'defait', true, 'resultat', v_res, 'reservations', agent_annulation_lignes(c.id));
   end if;
   if c.statut = 'validee' and c.resultat is not null then return jsonb_build_object('ok', true, 'deja', true, 'resultat', c.resultat, 'reservations', agent_annulation_lignes(c.id)); end if;
@@ -260,11 +252,11 @@ begin
     raise exception 'Réponse invalide' using errcode = '22023';
   end if;
   v_res := annuler_services((c.donnees ->> 'dossier_id')::uuid, p_geste);
-  perform set_config('gestion.agent_annulation', '1', true);
+  perform set_config('gestion.agent_argent', '1', true);
   update agent_cartes set statut = 'validee',
     resultat = jsonb_build_object('fait_le', now(), 'fait_par', auth.uid(), 'services', (select coalesce(jsonb_agg(y ->> 'id'), '[]'::jsonb) from jsonb_array_elements(v_res -> 'defaire' -> 'reservations') y), 'defaire', case when octet_length((v_res -> 'defaire')::text) <= 300000 then v_res -> 'defaire' else null end, 'apres', v_res -> 'apres')
    where id = c.id returning resultat into v_res;
-  perform set_config('gestion.agent_annulation', '', true);
+  perform set_config('gestion.agent_argent', '', true);
   return jsonb_build_object('ok', true, 'resultat', v_res, 'reservations', agent_annulation_lignes(c.id));
 end
 $$;
@@ -281,9 +273,9 @@ begin
   select * into c from agent_cartes where id = p_carte and genre = 'annulation' for update;
   if not found or c.statut <> 'validee' or c.resultat is null then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
   if c.resultat ? 'message_ouvert_le' then return jsonb_build_object('ok', true, 'deja', true, 'resultat', c.resultat); end if;
-  perform set_config('gestion.agent_annulation', '1', true);
+  perform set_config('gestion.agent_argent', '1', true);
   update agent_cartes set resultat = resultat || jsonb_build_object('message_ouvert_le', now()) where id = c.id returning resultat into v_res;
-  perform set_config('gestion.agent_annulation', '', true);
+  perform set_config('gestion.agent_argent', '', true);
   return jsonb_build_object('ok', true, 'resultat', v_res);
 end
 $$;

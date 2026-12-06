@@ -87,9 +87,9 @@ const DEFAIRE_MODIF = { type: "modification", reservation_id: RES, champ: "heure
   await essaie(lea, "select prendre_agent_carte_equipe($1) r", [id]);
   await valider(id);
   await noter(lea, id, DEFAIRE_MODIF);
-  await db.exec("select set_config('gestion.agent_annulation', '1', false)");
+  await db.exec("select set_config('gestion.agent_argent', '1', false)");
   await db.query("update agent_cartes set resultat = jsonb_set(resultat, '{fait_le}', to_jsonb(now() - interval '61 minutes')) where id = $1", [id]);
-  await db.exec("select set_config('gestion.agent_annulation', '', false)");
+  await db.exec("select set_config('gestion.agent_argent', '', false)");
   ok(r1(await marquer(lea, id)).raison === "delai", "après une heure, plus de défaire");
 }
 // ---- Un dossier créé -------------------------------------------------------------------------------------------------------------------------------

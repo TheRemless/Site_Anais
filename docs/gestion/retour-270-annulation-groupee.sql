@@ -7,15 +7,6 @@ drop function if exists agent_annulation(uuid, jsonb);
 drop function if exists annuler_services_defaire(jsonb, jsonb);
 drop function if exists annuler_services(uuid, jsonb);
 delete from agent_cartes where genre in ('annulation', 'meteo', 'rappels');
-create or replace function figer_agent_resultat() returns trigger language plpgsql set search_path = public, pg_temp as $$
-begin
-  if coalesce(current_setting('gestion.agent_argent', true), '') <> '1' then
-    new.resultat := case when tg_op = 'INSERT' then null else old.resultat end;
-  end if;
-  return new;
-end
-$$;
-revoke all on function figer_agent_resultat() from public, anon, authenticated;
 do $$
 declare
   c record;

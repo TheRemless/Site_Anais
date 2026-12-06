@@ -3,7 +3,7 @@
 begin;
 drop function if exists agent_marquer_defait(uuid);
 drop function if exists agent_noter_defaire(uuid, jsonb);
-select set_config('gestion.agent_annulation', '1', true);
+select set_config('gestion.agent_argent', '1', true);
 update agent_cartes set resultat = null where genre in ('modification', 'dossier') and resultat is not null;
-select set_config('gestion.agent_annulation', '', true);
+select set_config('gestion.agent_argent', '', true);
 commit;

@@ -45,9 +45,9 @@ begin
       raise exception 'Réponse invalide' using errcode = '22023';
     end if;
   end if;
-  perform set_config('gestion.agent_annulation', '1', true);
+  perform set_config('gestion.agent_argent', '1', true);
   update agent_cartes set resultat = jsonb_build_object('fait_le', coalesce(c.decide_le, now()), 'fait_par', auth.uid(), 'defaire', p_defaire) where id = c.id returning resultat into v_res;
-  perform set_config('gestion.agent_annulation', '', true);
+  perform set_config('gestion.agent_argent', '', true);
   return jsonb_build_object('ok', true, 'resultat', v_res);
 end
 $$;
@@ -67,9 +67,9 @@ begin
   if c.resultat ? 'defait_le' then return jsonb_build_object('ok', true, 'deja', true, 'resultat', c.resultat); end if;
   if jsonb_typeof(c.resultat -> 'defaire') is distinct from 'object' then return jsonb_build_object('ok', false, 'raison', 'ecran'); end if;
   if (c.resultat ->> 'fait_le')::timestamptz < now() - interval '60 minutes' then return jsonb_build_object('ok', false, 'raison', 'delai'); end if;
-  perform set_config('gestion.agent_annulation', '1', true);
+  perform set_config('gestion.agent_argent', '1', true);
   update agent_cartes set resultat = resultat || jsonb_build_object('defait_le', now(), 'defait_par', auth.uid()) where id = c.id returning resultat into v_res;
-  perform set_config('gestion.agent_annulation', '', true);
+  perform set_config('gestion.agent_argent', '', true);
   return jsonb_build_object('ok', true, 'resultat', v_res);
 end
 $$;
