@@ -33,7 +33,8 @@ export function lireMontant(texte, { signe = false } = {}) {
   if (/^[-−–]/.test(brut)) {
     if (!signe || /^.\s*[-−–]/.test(brut)) return { erreur: "negatif" };
     const reste = lireMontant(brut.slice(1));
-    return reste.erreur ? reste : { valeur: 0 - reste.valeur };
+    // Un signe seul n'est pas un champ vide : il ne se laisse pas passer à l'envoi.
+    return reste.erreur ? (reste.erreur === "vide" ? { erreur: "illisible" } : reste) : { valeur: 0 - reste.valeur };
   }
   const t = brut.replace(/[\s’ʼ′]/g, "'");
   if (!/^[\d.,']+$/.test(t)) return { erreur: "illisible" };

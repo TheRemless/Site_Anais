@@ -7,7 +7,7 @@ import { h, vider, icone } from "../ui.mjs";
 import { aujourdhui, arrondi } from "../calc.mjs";
 import { situation, activer, desactiver, essai } from "../rappels.mjs";
 import { enThai, langueActive } from "../i18n.mjs";
-import { T as TH, uniteMonnaie, blocNotifTh, blocNotifEnHaut, parJour, totalDu, montantTh, lignesCourse, lireMontant, erreurMontant, verrouillee, resteDu, posee_par_equipe, suivreRetour, reglerDestinataire } from "../courses-partenaire-calc.mjs";
+import { T as TH, uniteMonnaie, blocNotifTh, blocNotifEnHaut, parJour, totalDu, montantTh, lignesCourse, lireMontant, refusMontantTh, erreurMontant, verrouillee, resteDu, posee_par_equipe, suivreRetour, reglerDestinataire } from "../courses-partenaire-calc.mjs";
 
 const telLien = (t) => `tel:${String(t || "").replace(/[^\d+]/g, "")}`;
 
@@ -32,7 +32,7 @@ export function vueCoursesPartenaire({ acces, demo = null, deconnecter = null })
       champ.addEventListener("input", () => {
         const t = champ.value.trim();
         const lu = /[.,']$/.test(t) ? null : lireMontant(t);
-        compris.textContent = lu === null ? "" : lu === undefined ? TH.erreur_montant : `= ${montantTh(lu, devise)}`;
+        compris.textContent = lu === null ? "" : lu === undefined ? TH[refusMontantTh(t)] : `= ${montantTh(lu, devise)}`;
         compris.classList.toggle("erreur", lu === undefined);
         msg.textContent = "";
       });
@@ -41,7 +41,7 @@ export function vueCoursesPartenaire({ acces, demo = null, deconnecter = null })
       const envoyer = async (e) => {
         e.preventDefault();
         const montant = lireMontant(champ.value);
-        const err = erreurMontant(c, montant);
+        const err = erreurMontant(c, montant) === TH.erreur_montant ? TH[refusMontantTh(champ.value)] : erreurMontant(c, montant);
         if (err) return rendre(err, true), li.querySelector("input")?.focus();
         bouton.disabled = true;
         bouton.textContent = TH.en_cours;

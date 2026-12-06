@@ -54,7 +54,7 @@ test("un montant signé : « -1.800 » vaut moins mille huit cents, seulement l�
   assert.deepEqual(lireMontant("−12,50", { signe: true }), { valeur: -12.5 });
   assert.deepEqual(lireMontant("1.800", { signe: true }), { valeur: 1800 });
   assert.deepEqual(lireMontant("-0", { signe: true }), { valeur: 0 });
-  assert.deepEqual(lireMontant("-", { signe: true }), { erreur: "vide" });
+  assert.deepEqual(lireMontant("-", { signe: true }), { erreur: "illisible" }, "un signe seul n'est pas un champ vide : il ne se laisse pas passer");
   assert.deepEqual(lireMontant("--5", { signe: true }), { erreur: "negatif" });
   assert.deepEqual(lireMontant("-5"), { erreur: "negatif" });
 });
@@ -71,6 +71,27 @@ test("à l'envoi : la valeur, null pour un champ vide, undefined et la raison po
   assert.equal(montantDuChamp(c, lireMontant), undefined);
   assert.match(raisons(), /Montant ambigu/);
   assert.equal(document.body.querySelectorAll(".montant-compris.refus").filter((p) => !p.hidden).length, 0, "une seule phrase sous le champ");
+  // Une frappe inachevée le dit en clair, pas « ambigu ».
+  taper(c, "250,");
+  assert.equal(montantDuChamp(c, lireMontant), undefined);
+  assert.match(raisons(), /Montant incomplet/);
+  assert.doesNotMatch(raisons(), /ambigu/);
+});
+
+test("montant compris : un signe moins s'écrit, le début d'un groupe de milliers ne s'affiche pas en refus", () => {
+  const c = entreeMontant({ id: "essai-s", "data-signe": true });
+  document.body.append(h("div", { class: "champ" }, c));
+  montrerCompris(c, "THB", lireMontant);
+  taper(c, "-1.800");
+  assert.match(c.closest(".champ").textContent, /Compris : - .*1.?800/);
+  taper(c, "1 8");
+  assert.equal(document.body.querySelectorAll(".montant-compris.refus").filter((p) => !p.hidden).length, 0, "« 1 8 » est le début de « 1 800 »");
+  taper(c, "1 80");
+  assert.equal(document.body.querySelectorAll(".montant-compris.refus").filter((p) => !p.hidden).length, 0);
+  assert.equal(montantDuChamp(c, lireMontant), undefined, "mais à l'envoi, « 1 80 » est refusé");
+  assert.match(raisons(), /ambigu/);
+  taper(c, "1 800");
+  assert.match(c.closest(".champ").textContent, /Compris : .*1.?800/);
 });
 
 test("catalogue : « 1.800 » enregistré 1800, un prix illisible n'écrit rien", async () => {
@@ -146,6 +167,12 @@ test("règle de commission d'un partenaire : un montant fixe lu comme un montant
   type2.value = "pourcent_vente";
   type2.dispatchEvent(new Event("change", { bubbles: true }));
   assert.equal($("#b-com-valeur").value, "", "d'un montant à un pourcentage, le texte tapé ne change pas de sens : le champ se vide");
+  for (const t of ["1e2", "0x10", "1500", "7,5,5"]) {
+    taper($("#b-com-valeur"), t);
+    await envoyer($("#b-com-valeur"));
+    assert.match(raisons(), /Saisissez un nombre/, t);
+    assert.deepEqual(regle(), { type: "fixe_reservation", valeur: 1200 }, `« ${t} » n'écrit rien`);
+  }
   taper($("#b-com-valeur"), "7,5");
   await envoyer($("#b-com-valeur"));
   assert.deepEqual(regle(), { type: "pourcent_vente", valeur: 7.5 });
@@ -338,8 +365,10 @@ test("écran thaï du chauffeur : le montant compris s'écrit en chiffres pendan
     champDeMontant(champ, "commission du chauffeur");
     taper(champ, "12,50");
     assert.equal($(".cp-compris").textContent, `= ${montantTh(12.5)}`);
-    taper(champ, "1.80.5");
+    taper(champ, "abc");
     assert.equal($(".cp-compris").textContent, T.erreur_montant);
+    taper(champ, "1.80.5");
+    assert.equal($(".cp-compris").textContent, T.erreur_ambigu, "des chiffres, mais à lire de deux façons : une phrase à lui");
     taper(champ, "1.200");
     assert.equal($(".cp-compris").textContent, `= ${montantTh(1200)}`);
     await envoyer(champ);
@@ -380,6 +409,13 @@ test("éditeur de facture : prix, total et montant reçu lus comme partout, un t
   // Un texte qui finit sur un séparateur n'écrit rien et ne dit rien en frappe : l'envoi le voit quand même.
   $("#llx-q").focus();
   taper(u, "1200,");
+  bouton("Envoyer").click();
+  await attendre();
+  assert.equal(document.body.querySelectorAll(".modal").length, 0);
+  assert.equal(document.activeElement, u);
+  assert.match(raisons(), /incomplet/, "et la raison se lit sous le champ, pas seulement dans le message");
+  // Un signe seul n'est ni écrit ni accepté : le prix d'avant reste en base, l'envoi s'arrête.
+  taper(u, "-");
   bouton("Envoyer").click();
   await attendre();
   assert.equal(document.body.querySelectorAll(".modal").length, 0);

@@ -1,7 +1,7 @@
 import { variantesProposees } from "../reglages-calc.mjs";
 import { etat, modifier, nomClient, reglages, naviguer, peut, chargerDocument, moduleActif, versionsDocument, estAdmin } from "../etat.mjs";
 import { h, champ, toast, num, vider, icone, modal, confirmer, barreAction } from "../ui.mjs";
-import { entreeMontant, montrerCompris } from "./champ-montant.mjs";
+import { entreeMontant, montrerCompris, refuserMontant, refusSaisie } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { retirerLigne, remettreLignes } from "../lignes-annulation-calc.mjs";
 import { prixVenteFige } from "../partenaires-calc.mjs";
@@ -738,11 +738,12 @@ function editeurVue(id) {
   // Un montant refusé sous son champ : le document ne part pas avec l'ancien chiffre, le champ reprend le focus.
   function montantRefuse() {
     // Chaque champ de montant est relu : un texte qui finit sur un séparateur (« 1200, ») n'écrit rien et ne dit rien pendant la frappe.
+    let erreur = "";
     const c = [...formulaire.querySelectorAll("input[inputmode=decimal]")].find((x) => {
       const e = x.disabled ? "" : lireMontant(x.value, { signe: x.hasAttribute("data-signe") }).erreur;
-      return e && e !== "vide";
+      return e && e !== "vide" && (erreur = e);
     });
-    if (c) (c.focus(), toast(tr("Corrigez d'abord le montant signalé."), true));
+    if (c) (refuserMontant(c, refusSaisie(c.value, erreur)), toast(tr("Corrigez d'abord le montant signalé."), true));
     return !!c;
   }
   // « Renvoyer » la version corrigée : au besoin, le montant reçu imprimé est d'abord mis à jour d'après les paiements enregistrés.

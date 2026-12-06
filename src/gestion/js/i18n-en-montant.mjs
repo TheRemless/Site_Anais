@@ -6,4 +6,5 @@ export const EN_MONTANT = {
   "Montant trop grand.": "Amount too large.",
   "Compris : {montant}": "Read as {montant}",
   "Corrigez d'abord le montant signalé.": "Fix the flagged amount first.",
+  "Montant incomplet : retirez le séparateur final.": "Incomplete amount: remove the trailing separator.",
 };

@@ -977,8 +977,9 @@ function formulairePrive(p, prive, apres) {
     const texte = valeurCommission.value.trim();
     if (!type || type === "vente_moins_net" || !texte) return null;
     if (!pourcentage(type)) return montantDuChamp(valeurCommission, lireMontant);
-    const n = Number(texte.replace(",", "."));
-    if (Number.isFinite(n) && n >= 0) return n;
+    // Chiffres et un seul séparateur (« 1e2 » et « 0x10 » se lisaient en nombre), jusqu'à 1000 %.
+    const n = /^\d+([.,]\d+)?$/.test(texte) ? Number(texte.replace(",", ".")) : NaN;
+    if (n >= 0 && n <= 1000) return n;
     refuserMontant(valeurCommission, tr("Saisissez un nombre."));
   };
   const noeud = h(

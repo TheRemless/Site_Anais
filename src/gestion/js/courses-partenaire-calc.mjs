@@ -50,6 +50,7 @@ export const TH = {
   payee_partie: "จ่ายแล้วบางส่วน", // Payée en partie
   reste: "เหลือ", // Reste
   erreur_montant: "ใส่ตัวเลขเท่านั้น เช่น 300", // Seulement un nombre, par exemple 300
+  erreur_ambigu: "ใส่ให้ชัดเจน เช่น 1800 หรือ 1800.50", // Écrire clairement, par exemple 1800 ou 1800.50 (à faire relire par un lecteur thaï)
   erreur_trop: "ค่าคอมมากกว่าราคาที่ลูกค้าจ่าย", // La commission est plus élevée que le prix payé par le client
   erreur_payee: "จ่ายแล้ว แก้ไม่ได้", // Déjà payée, ne se modifie plus
   erreur_zero: "ใส่ตัวเลขมากกว่า 0", // Mettre un nombre plus grand que 0
@@ -117,7 +118,7 @@ export const FR = {
   retour: N_("Aller puis retour au lieu de prise en charge"), personnes: N_("Personnes"), adultes: N_("Adultes"), enfants: N_("Enfants"), bebes: N_("Bébés"),
   client: N_("Client"), telephone: N_("Téléphone"), vol: N_("Vol"), prix: N_("Le client paie"), commission: N_("Commission pour {destinataire}"),
   enregistrer: N_("Enregistrer"), enregistre: N_("Enregistré"), en_cours: N_("Enregistrement…"), payee: N_("Payée"), payee_partie: N_("Payée en partie"), reste: N_("Reste"),
-  erreur_montant: N_("Seulement un nombre, par exemple 300"), erreur_trop: N_("La commission est plus élevée que le prix payé par le client"),
+  erreur_montant: N_("Seulement un nombre, par exemple 300"), erreur_ambigu: N_("Écrire clairement, par exemple 1800 ou 1800.50"), erreur_trop: N_("La commission est plus élevée que le prix payé par le client"),
   erreur_payee: N_("Déjà payée, ne se modifie plus"), erreur_zero: N_("Mettre un nombre plus grand que 0"),
   posee_equipe: N_("{destinataire} a déjà mis cette commission, elle ne se modifie pas"), erreur_reseau: N_("Pas enregistré, réessayer"),
   chargement: N_("Chargement…"), erreur_chargement: N_("Chargement impossible"), reessayer: N_("Réessayer"), deconnexion: N_("Se déconnecter"),
@@ -331,6 +332,8 @@ export function lireMontant(texte) {
   const t = String(texte ?? "").replace(/฿|บาท/g, "").trim();
   return t ? lireNombre(t).valeur : null;
 }
+// La phrase du refus : un texte fait de chiffres et de séparateurs, à lire de deux façons (« 1.80.5 »), n'est pas « autre chose qu'un nombre ».
+export const refusMontantTh = (texte) => (/^[\d\s.,']+$/.test(String(texte ?? "").replace(/฿|บาท/g, "").trim()) ? "erreur_ambigu" : "erreur_montant");
 
 // Ce qui reste dû sur une course : la commission moins ce qui est déjà reçu, jamais négatif ; rien si elle est réglée ou pas saisie.
 export const resteDu = (c) => (c.reglee || c.commission === null || c.commission === undefined ? 0 : Math.max(0, Number(c.commission) - Number(c.commission_payee || 0)));

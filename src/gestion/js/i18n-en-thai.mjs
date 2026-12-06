@@ -106,6 +106,7 @@ export const EN_THAI = {
   "Payée": "Paid",
   "Payée en partie": "Partly paid",
   "Seulement un nombre, par exemple 300": "Only a number, for example 300",
+  "Écrire clairement, par exemple 1800 ou 1800.50": "Write it clearly, for example 1800 or 1800.50",
   "La commission est plus élevée que le prix payé par le client": "The commission is higher than the price the client pays",
   "Déjà payée, ne se modifie plus": "Already paid, can no longer be changed",
   "Mettre un nombre plus grand que 0": "Enter a number greater than 0",
