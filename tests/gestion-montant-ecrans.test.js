@@ -74,11 +74,23 @@ test("fiche du dossier : date future et montant ambigu refusés sans rien écrir
   assert.match(erreurs().join(" "), /Montant ambigu/);
   assert.equal(paiementsDe(dossier.id).length, avant);
 
+  // Un montant d'origine sans sa devise est refusé (refonte de la fiche, D10) : rien n'est prérempli, la devise et l'équivalent sont obligatoires.
   taper(montant, "1.800");
   taper($("#p-orig-m"), "12,50");
   await envoyer(montant);
+  assert.match(erreurs().join(" "), /devise payée/);
+  assert.equal(paiementsDe(dossier.id).length, avant);
+  const devise = $("#p-orig-d");
+  devise.value = [...devise.options].find((o) => o.value && o.value !== (E.etat.db.reglages || {}).devise).value;
+  devise.dispatchEvent(new Event("change", { bubbles: true }));
+  assert.equal(montant.value, "", "autre devise : le montant n'est plus prérempli");
+  await envoyer(montant);
+  assert.match(erreurs().join(" "), /Indiquez ce que cela compte/, "autre devise : l'équivalent est obligatoire");
+  assert.equal(paiementsDe(dossier.id).length, avant);
+  taper(montant, "1.800");
+  await envoyer(montant);
   const nouveaux = paiementsDe(dossier.id).slice(avant);
-  assert.deepEqual(nouveaux.map((p) => [p.montant, p.origine_montant, p.date]), [[1800, 12.5, jourLocal()]]);
+  assert.deepEqual(nouveaux.map((p) => [p.montant, p.origine_montant, p.date, p.origine_devise]), [[1800, 12.5, jourLocal(), devise.value]]);
 });
 
 test("paiement noté depuis WhatsApp : mêmes refus, « 1,800 » enregistré 1800", async () => {

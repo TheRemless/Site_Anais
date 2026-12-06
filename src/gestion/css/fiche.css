@@ -1,0 +1,75 @@
+/* Fiche dossier de la refonte (06.12.2026) : annulation en une fenêtre, paiement retiré gardé barré, « garder le reste », en-tête et encadré d'argent.
+   Rien d'autre que les jetons de app.css (tailles, espacements, rayons, durées) : aucune couleur ni valeur nouvelle. */
+
+/* En-tête : « Dire ce qui change », Appeler, WhatsApp, puis les gestes d'avant. Sur téléphone, le premier occupe la largeur et les autres passent dessous. */
+.fiche-actions { justify-content: flex-end; }
+.fiche-actions .bouton, .fiche-actions button { min-height: var(--cible); }
+.fiche-dire { display: inline-flex; align-items: center; gap: var(--espace-2); border-color: var(--teal); color: var(--teal-700); font-weight: 600; }
+.fiche-dire svg, .fiche-actions .bouton svg { flex: none; }
+@media (max-width: 899px) {
+  .fiche-actions { justify-content: flex-start; }
+  .fiche-dire { flex: 1 1 100%; justify-content: center; }
+}
+
+/* Encadré d'argent : le reste à payer en grand, le reçu, ce qui se paie sur place, la marge. Lecture d'un coup d'œil, même sur téléphone. */
+.resume-argent .resume-libelle { color: var(--texte-2); }
+.resume-argent dl { display: grid; gap: var(--espace-1); }
+.resume-argent .resume-ligne { display: flex; justify-content: space-between; align-items: baseline; gap: var(--espace-3); min-height: 28px; font-size: var(--texte-s); }
+.resume-argent .resume-ligne.resume-reste dd { font-size: var(--texte-l); font-weight: 700; }
+.resume-argent .resume-ligne dt { color: var(--texte-2); }
+.resume-argent .resume-ligne dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums lining-nums; }
+
+/* Paiements : le retiré reste lisible, barré, avec son motif ; le rétablir est à droite. */
+.paiement-retire td { color: var(--texte-2); }
+.paiement-retire s { text-decoration-thickness: 1px; }
+.motif-retrait { font-style: italic; }
+.reste-garde { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2) var(--espace-3); margin: 0 0 var(--espace-3); padding: var(--espace-3) var(--espace-4); background: var(--teal-100); border-radius: var(--rayon-controle); font-size: var(--texte-s); }
+.alerte-gestes { margin-top: var(--espace-2); }
+.alerte-gestes button { min-height: var(--cible); }
+
+/* Fenêtre « Annuler » et « Rétablir » : la liste des services avec des cases de 44 px, le motif, ce qui se passera avant de valider. */
+.annul-fenetre { display: grid; gap: var(--espace-3); }
+.annul-qui { margin: 0; color: var(--texte-2); }
+.annul-choix { border: 0; padding: 0; margin: 0; min-width: 0; }
+.annul-choix legend { font-weight: 600; padding: 0 0 var(--espace-2); }
+.annul-choix .lien { min-height: var(--cible); }
+.annul-liste { display: grid; gap: var(--espace-1); }
+.annul-fenetre .annul-service { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-start; gap: var(--espace-3); padding: var(--espace-2) 0; border-bottom: 1px solid var(--bord); }
+.annul-service input[type="checkbox"] { flex: none; margin-top: var(--espace-2); }
+.annul-service:last-child { border-bottom: 0; }
+.annul-texte { display: grid; gap: 0; min-width: 0; overflow-wrap: anywhere; }
+.annul-texte small { color: var(--texte-2); font-weight: 400; font-size: var(--texte-xs); }
+.annul-texte .annul-verse, .annul-alerte { color: var(--danger); }
+.annul-apercu { min-height: var(--espace-5); padding: var(--espace-3); background: var(--surface-2); border-radius: var(--rayon-controle); font-size: var(--texte-s); font-variant-numeric: tabular-nums lining-nums; }
+.annul-apercu:empty { display: none; }
+.annul-apercu p { margin: 0 0 var(--espace-1); }
+.annul-apercu p:last-child { margin-bottom: 0; }
+.annul-info { color: var(--texte-2); }
+.fiche-suggestions { display: flex; flex-wrap: wrap; gap: var(--espace-1) var(--espace-3); margin-top: calc(-1 * var(--espace-1)); }
+.fiche-suggestions .lien { min-height: var(--cible); }
+.carte-annule { color: var(--danger); }
+@media (max-width: 899px) {
+  .annul-fenetre .actions { flex-direction: column-reverse; align-items: stretch; }
+  .annul-fenetre .actions button { min-height: var(--cible); }
+}
+
+/* Services de la fiche : une ligne qui se replie (date, service, prix et net, état du voucher), le détail dessous. */
+.service-repli { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); margin: 0 0 var(--espace-2); }
+.service-repli > summary { display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr) auto; grid-template-areas: "quand nom argent" "voucher voucher voucher"; gap: var(--espace-1) var(--espace-3); align-items: baseline; min-height: var(--cible); padding: var(--espace-2) var(--espace-4); list-style: none; cursor: pointer; }
+.service-repli > summary::-webkit-details-marker { display: none; }
+.service-repli > summary::after { content: none; }
+.service-quand { grid-area: quand; font-weight: 600; font-size: var(--texte-s); white-space: nowrap; }
+.service-quand small { color: var(--texte-2); font-weight: 400; font-size: var(--texte-xs); }
+.service-nom { grid-area: nom; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.service-argent { grid-area: argent; display: grid; justify-items: end; font-size: var(--texte-s); font-variant-numeric: tabular-nums lining-nums; }
+.service-argent small { color: var(--texte-2); font-size: var(--texte-xs); }
+.service-voucher { grid-area: voucher; font-size: var(--texte-xs); color: var(--texte-2); }
+.service-voucher.a-faire { color: var(--danger); font-weight: 600; }
+.service-repli.annulee > summary { color: var(--texte-2); }
+.service-repli.annulee .service-nom { text-decoration: line-through; text-decoration-thickness: 1px; }
+.service-repli[open] > summary { border-bottom: 1px solid var(--bord); }
+.service-repli > .carte-lien { border: 0; box-shadow: none; margin: 0; }
+.service-repli .carte-titre, .service-repli .carte-droite { display: none; }
+@media (max-width: 899px) {
+  .service-repli > summary { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "quand argent" "nom nom" "voucher voucher"; }
+}

@@ -22,7 +22,7 @@ const OBTENU = {
   codeDeLAccueil: 72.8, // chargé pendant cette lecture (06.12.2026 : Aujourd'hui n'embarque plus le point du soir ni les réservations, ils arrivent à l'idle)
   feuille: 47.7, // app.css et document.css (74 avant)
   fichiersAnnonces: 41, // demandés par la page (69 avant) ; 06.12.2026 : +1, la feuille aujourdhui.css
-  avance: 283.0, // écrans des onglets, téléchargés au repos, une fois par version (06.12.2026 : +80 déplacés depuis le code de l'accueil, le point du soir et les réservations n'y sont plus)
+  avance: 289.3, // écrans des onglets, téléchargés au repos, une fois par version (202.7 le 02.12 ; 06.12.2026, refonte : +80.3 déplacés depuis le code de l'accueil par Aujourd'hui, le point du soir et les réservations n'y sont plus, PR 484 ; +6.3 pour la fiche dossier, PR 487)
   requetesBase: 29, // lectures de la base à l'ouverture, boîte WhatsApp comprise (37 avant)
 };
 const tient = (nom, valeur) => assert.ok(valeur <= OBTENU[nom] * 1.1, `${nom} : ${Math.round(valeur * 10) / 10} pour un plafond de ${Math.round(OBTENU[nom] * 11) / 10}`);
@@ -108,7 +108,8 @@ test("build : la feuille d'un seul écran porte l'empreinte de son contenu, comm
   const code = fs.readdirSync(path.join(SITE, "b")).filter((f) => f.endsWith(".js")).map((f) => lire(`b/${f}`).toString()).join("\n");
   assert.ok(!/"css\/[\w-]+\.css"/.test(code), "aucune adresse css/ revalidée à chaque ouverture");
   const feuilles = [...new Set([...code.matchAll(/"(b\/[\w-]+-[0-9a-f]{10}\.css)"/g)].map((m) => m[1]))];
-  assert.equal(feuilles.length, 7, feuilles.join(", "));
+  // Sept feuilles d'écran, plus css/fiche.css (fiche dossier, 06.12.2026) : posée par la fiche, jamais annoncée par la page.
+  assert.equal(feuilles.length, 8, feuilles.join(", "));
   for (const f of feuilles) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 

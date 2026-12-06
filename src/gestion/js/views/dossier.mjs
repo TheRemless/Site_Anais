@@ -1,4 +1,4 @@
-import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
+import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, gardeDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
@@ -15,7 +15,7 @@ import { pastille, vide, sousTitreDossier, plierSections, resumerEtapes, introuv
 import { margeDocument, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { supprimerDocument } from "./document-suppression.mjs";
 import { ouvrirModification, sectionReservationsDossier, formulaireReservation, ajouterServices } from "./reservations.mjs";
-import { etatsServices, datesResume, personnesDossier, commissionDossier, actionSuivante, varianteFacture } from "../dossier-resume-calc.mjs";
+import { etatsServices, datesResume, personnesDossier, commissionDossier, actionSuivante, varianteFacture, factureARenvoyer } from "../dossier-resume-calc.mjs";
 import { MOTIFS_ECART } from "../encaisser-calc.mjs";
 import { vouchersDuDossier, imprimerTousLesVouchers } from "./voucher.mjs";
 import { envoyerVoucher } from "./voucher-envoi.mjs";
@@ -29,11 +29,14 @@ import { dossierLie } from "../espace-unifie-calc.mjs";
 import { demandesDuDossier } from "../demandes-site-calc.mjs";
 import { boutonMessageClient, jourRecu } from "./message-client.mjs";
 import { ouvrirSansSuite, rouvrirDevis, baseDistante } from "./sans-suite.mjs";
-import { marquerDossierAnnule } from "./annulation-dossier.mjs";
+import { feuilleFiche } from "./fiche-feuille.mjs";
+// Les gestes qui demandent un motif (retirer un paiement, garder le reste) se chargent au clic : la fiche ne les porte pas à l'ouverture.
+const importerGestesFiche = () => import("./fiche-gestes.mjs");
+import { devisePaiement } from "../paiement-devise-calc.mjs";
 import { peutClasser, disponible as sansSuiteDisponible } from "../sans-suite-calc.mjs";
 import { ouvrirCarnet, baseDistante as baseDistanteCarnet } from "./carnet.mjs";
 import { disponible as carnetDisponible, peutNoter } from "../carnet-calc.mjs";
-import { typePaiement, paiementEnDouble, ecartASolder, TYPES_PAIEMENT, reservationsAReactiver, reactivation } from "../dossier-gestes-calc.mjs";
+import { typePaiement, paiementEnDouble, ecartASolder, TYPES_PAIEMENT } from "../dossier-gestes-calc.mjs";
 import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
 import { jourLocal } from "../contexte-org.mjs";
@@ -95,40 +98,6 @@ function blocDemandesSite(d) {
   );
 }
 
-// Réactiver les réservations d'un dossier qu'on vient de réactiver. Celles annulées avec le dossier sont cochées ; celles annulées une à une
-// avant restent décochées (leur service avait peut-être été retiré de la facture). Rien n'est envoyé au prestataire.
-function proposerReactivation(d) {
-  const { cochees, autres } = reservationsAReactiver(etat.db.reservations, d.id);
-  if (!cochees.length && !autres.length) return Promise.resolve();
-  const cases = [...cochees.map((x) => [x, true]), ...autres.map((x) => [x, false])].map(([x, coche]) => [x, h("input", { type: "checkbox", id: `react-${x.id}`, checked: coche })]);
-  const quand = (x) => (x.date_service ? formatDate(x.date_service) : tr("date à fixer"));
-  return new Promise((resolve) => {
-    const valider = async (e) => {
-      e.currentTarget.disabled = true;
-      const choisies = cases.filter(([, c]) => c.checked).map(([x]) => x);
-      try {
-        for (const x of choisies) await modifier("reservations", x.id, reactivation(x));
-        if (choisies.length) toast(pluriel(choisies.length, N_("{n} réservation réactivée. Le prestataire n'est pas prévenu par l'outil."), N_("{n} réservations réactivées. Les prestataires ne sont pas prévenus par l'outil.")));
-      } catch (err) {
-        toast(tr("Une réservation n'a pas pu être réactivée : {message}", { message: err.message }), true);
-      }
-      fermer();
-    };
-    const fermer = modal(
-      tr("Réactiver aussi les réservations ?"),
-      h(
-        "div",
-        { class: "modal-corps" },
-        h("p", null, cochees.length ? tr("Les réservations cochées ont été annulées avec le dossier. Elles redeviennent confirmées.") : tr("Ce dossier a des réservations annulées. Cochez celles qui reprennent.")),
-        cases.map(([x, c]) => h("label", { class: "case", for: c.id }, c, `${x.libelle} · ${quand(x)}`)),
-        autres.length && cochees.length ? h("p", { class: "aide" }, tr("Les réservations décochées avaient été annulées avant le dossier.")) : null,
-        h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Laisser annulées")), h("button", { type: "button", class: "principal", onclick: valider }, tr("Réactiver la sélection")))
-      ),
-      { protege: false, ferme: () => resolve() }
-    );
-  });
-}
-
 const dernier = (docs, type) => docs.filter((d) => d.type === type).sort((a, b) => (a.created_at > b.created_at ? 1 : -1)).pop();
 
 // Les documents et paiements d'un dossier se chargent à son ouverture.
@@ -141,7 +110,7 @@ function lienDossierLie(d) {
 }
 
 export async function ficheDossier(id) {
-  await chargerDossier(id);
+  await Promise.all([chargerDossier(id), feuilleFiche()]);
   return ficheDossierVue(id);
 }
 
@@ -481,17 +450,21 @@ function ficheDossierVue(id) {
   const sensP = h("select", { id: "p-sens", onchange: () => majSens() }, h("option", { value: "recu" }, tr("Paiement reçu")), h("option", { value: "rembourse" }, tr("Remboursement au client")));
   const majSens = () => {
     const rembourse = sensP.value === "rembourse";
-    montantP.previousElementSibling.textContent = rembourse ? tr("Montant remboursé ({x})", { x: r.devise || regl.devise }) : tr("Montant reçu ({x})", { x: r.devise || regl.devise });
-    montantP.value = rembourse ? (r.recu > 0 ? r.recu : "") : manque > 0 ? manque : "";
+    libelleMontantP.textContent = rembourse ? tr("Montant remboursé ({x})", { x: r.devise || regl.devise }) : tr("Montant reçu ({x})", { x: r.devise || regl.devise });
+    // Un remboursement propose d'abord ce que la base dit à rendre (alerte « à rembourser »), sinon tout le reçu.
+    montantP.value = rembourse ? (Number(d.a_rembourser) > 0 ? d.a_rembourser : r.recu > 0 ? r.recu : "") : manque > 0 && !origineD.value ? manque : "";
     erreurChamp(montantP, null);
     comprisP();
     boutonPaiement.textContent = rembourse ? tr("Enregistrer le remboursement") : tr("Enregistrer le paiement");
   };
   const moyenP = h("select", { id: "p-moyen" }, MOYENS.filter(([, , archive]) => !archive).map(([v, l]) => h("option", { value: v }, l)));
   const origineM = entreeMontant({ id: "p-orig-m" });
-  const origineD = h("select", { id: "p-orig-d", onchange: () => comprisO() }, ["", ...(reglages().listes.devises || [])].map((v) => h("option", { value: v }, v || tr("Aucune"))));
+  // Payé dans une autre devise : rien n'est prérempli, le montant d'origine et son équivalent dans la devise du dossier sont obligatoires (D10, 06.12.2026).
+  const origineD = h("select", { id: "p-orig-d", onchange: () => { comprisO(); majDevisePaiement(); } }, ["", ...(reglages().listes.devises || [])].map((v) => h("option", { value: v }, v || tr("Aucune"))));
   const noteP = h("input", { id: "p-note" });
   const boutonPaiement = h("button", { type: "submit", class: "principal" }, tr("Enregistrer le paiement"));
+  const champMontantP = champ(tr("Montant reçu ({x})", { x: r.devise || regl.devise }), montantP);
+  const libelleMontantP = champMontantP.firstElementChild;
   const formPaiement = h(
     "form",
     {
@@ -501,6 +474,7 @@ function ficheDossierVue(id) {
       onsubmit: async (e) => {
         e.preventDefault();
         const rembourse = sensP.value === "rembourse";
+        if (!rembourse && !devisePaiementLue({ origineD, origineM, montant: montantP })) return;
         const lu = lirePaiement({ date: dateP, montant: montantP, origine: rembourse ? null : origineM });
         if (!lu) return;
         const { montant } = lu;
@@ -535,11 +509,32 @@ function ficheDossierVue(id) {
         }
       },
     },
-    h("div", { class: "grille-form" }, champ(tr("Sens du paiement"), sensP), champ(tr("Date de réception"), dateP), champ(tr("Montant reçu ({x})", { x: r.devise || regl.devise }), montantP), champ(tr("Moyen de paiement"), moyenP), champ(tr("Note"), noteP), champ(tr("Montant d'origine, si payé en devise"), origineM), champ(tr("Devise d'origine"), origineD)),
+    h("div", { class: "grille-form" }, champ(tr("Sens du paiement"), sensP), champ(tr("Date de réception"), dateP), champMontantP, champ(tr("Moyen de paiement"), moyenP), champ(tr("Note"), noteP), champ(tr("Payé en autre devise : montant"), origineM), champ(tr("Payé en autre devise : devise"), origineD)),
     h("div", { class: "actions" }, boutonPaiement)
   );
   const comprisP = montrerCompris(montantP, () => r.devise || regl.devise, lireMontant);
   const comprisO = montrerCompris(origineM, () => origineD.value, lireMontant);
+  function majDevisePaiement() {
+    const autre = sensP.value !== "rembourse" && !!origineD.value;
+    libelleMontantP.textContent = sensP.value === "rembourse" ? tr("Montant remboursé ({x})", { x: r.devise || regl.devise }) : autre ? tr("Équivalent en {x}", { x: r.devise || regl.devise }) : tr("Montant reçu ({x})", { x: r.devise || regl.devise });
+    // Passer à une autre devise vide le montant prérempli (le reste du dossier n'est pas ce que le client a payé) ; revenir à « Aucune » le remet.
+    montantP.value = autre ? "" : sensP.value === "rembourse" ? montantP.value : manque > 0 ? manque : "";
+    erreurChamp(montantP, null);
+    erreurChamp(origineD, null);
+    erreurChamp(origineM, null);
+    comprisP();
+  }
+  // Les contrôles propres à une autre devise, avant la lecture ordinaire des champs : rend false (la raison est écrite sous le champ fautif).
+  const devisePaiementLue = (f) => {
+    const d = devisePaiement({ devise: f.origineD.value, origine: f.origineM.value, montant: f.montant.value, devisePrincipale: r.devise || regl.devise });
+    [f.origineD, f.origineM].forEach((c) => erreurChamp(c, null));
+    const mots = d.detail && d.detail !== "vide" && d.detail !== "nul" ? refusMontant(d.detail) : null;
+    if (d.erreur === "devise") return erreurChamp(f.origineD, tr("Choisissez la devise payée par le client.")), f.origineD.focus(), false;
+    if (d.erreur === "meme_devise") return erreurChamp(f.origineD, tr("C'est la devise du dossier : choisissez « Aucune ».")), f.origineD.focus(), false;
+    if (d.erreur === "origine") return refuserMontant(f.origineM, mots || tr("Indiquez le montant payé dans cette devise.")), false;
+    if (d.erreur === "equivalent") return refuserMontant(f.montant, mots || tr("Indiquez ce que cela compte en {x}.", { x: r.devise || regl.devise })), false;
+    return true;
+  };
   // Audit mobile n° 9 : sur téléphone, le formulaire de paiement reste replié derrière un bouton ; chaque chemin vers lui (étape suivante, avancement, ?paiement=1) l'ouvre.
   // Relecture de la PR #360 : replié seulement sous 720 px (comme les sections), affiché comme avant sur ordinateur, et refermable sur téléphone.
   const largePaiement = window.matchMedia("(min-width: 720px)");
@@ -593,6 +588,7 @@ function ficheDossierVue(id) {
           novalidate: true,
           onsubmit: async (e) => {
             e.preventDefault();
+            if (!rembourse && !devisePaiementLue(f)) return;
             const lu = lirePaiement({ date: f.date, montant: f.montant, origine: rembourse ? null : f.origineM });
             if (!lu) return;
             const { montant } = lu;
@@ -613,7 +609,7 @@ function ficheDossierVue(id) {
             }
           },
         },
-        h("div", { class: "grille-form" }, champ(tr("Date de réception"), f.date), champ(rembourse ? tr("Montant remboursé ({x})", { x: r.devise || regl.devise }) : tr("Montant reçu ({x})", { x: r.devise || regl.devise }), f.montant), champ(tr("Type"), f.type), champ(tr("Moyen de paiement"), f.moyen), champ(tr("Note"), f.note), rembourse ? null : champ(tr("Montant d'origine, si payé en devise"), f.origineM), rembourse ? null : champ(tr("Devise d'origine"), f.origineD)),
+        h("div", { class: "grille-form" }, champ(tr("Date de réception"), f.date), champ(rembourse ? tr("Montant remboursé ({x})", { x: r.devise || regl.devise }) : tr("Montant reçu ({x})", { x: r.devise || regl.devise }), f.montant), champ(tr("Type"), f.type), champ(tr("Moyen de paiement"), f.moyen), champ(tr("Note"), f.note), rembourse ? null : champ(tr("Payé en autre devise : montant"), f.origineM), rembourse ? null : champ(tr("Payé en autre devise : devise"), f.origineD)),
         h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), enregistrer)
       )
     );
@@ -622,7 +618,20 @@ function ficheDossierVue(id) {
   };
 
   const nomMoyen = (v) => (MOYENS.find(([k]) => k === v) || [0, v])[1];
-  const tableauPaiements = paiements.length
+  // Les paiements retirés restent dans le dossier, barrés, avec leur motif : ils ne comptent dans aucun total (migration 265).
+  const retires = droit.finances ? [...paiementsRetiresDe(d.id)].sort((a, b) => (a.date > b.date ? 1 : -1)) : [];
+  const ligneRetiree = (p) =>
+    h(
+      "tr",
+      { class: "paiement-retire" },
+      h("td", { "data-label": tr("Date") }, h("s", null, formatDate(p.date))),
+      h("td", { "data-label": tr("Type") }, h("s", null, libelleType(p.type))),
+      h("td", { "data-label": tr("Moyen") }, h("s", null, nomMoyen(p.moyen))),
+      h("td", { "data-label": tr("Note") }, h("span", { class: "motif-retrait" }, tr("Retiré le {date} : {motif}", { date: formatDate(String(p.retire_le || "").slice(0, 10)), motif: p.motif }))),
+      h("td", { class: "num", "data-label": tr("Montant") }, h("s", null, fm(p.montant))),
+      h("td", { class: "action-cellule" }, !droit.paiements ? null : h("button", { class: "lien", type: "button", "aria-label": tr("Rétablir le paiement du {date}", { date: formatDate(p.date) }), onclick: async () => (await importerGestesFiche()).retablirPaiement(p, { apres: rafraichir }) }, tr("Remettre le paiement")))
+    );
+  const tableauPaiements = paiements.length || retires.length
     ? h(
         "table",
         { class: "tableau simple" },
@@ -645,24 +654,11 @@ function ficheDossierVue(id) {
                   "td",
                   { class: "action-cellule" },
                   !droit.paiements ? null : h("button", { class: "lien", type: "button", "aria-label": tr("Corriger le paiement du {date}", { date: formatDate(p.date) }), onclick: () => corrigerPaiement(p) }, tr("Corriger")),
-                  !droit.paiements ? null : h(
-                    "button",
-                    {
-                      class: "lien danger-texte",
-                      type: "button",
-                      "aria-label": tr("Supprimer le paiement du {date}", { date: formatDate(p.date) }),
-                      onclick: async () => {
-                        if (await confirmer(tr("Supprimer le paiement de {fm} du {date} ?", { fm: fm(p.montant), date: formatDate(p.date) }), tr("Supprimer"), true)) {
-                          await supprimer("paiements", p.id);
-                          rafraichir();
-                        }
-                      },
-                    },
-                    tr("Supprimer")
-                  )
+                  !droit.paiements ? null : h("button", { class: "lien danger-texte", type: "button", "aria-label": tr("Retirer le paiement du {date}", { date: formatDate(p.date) }), onclick: async () => (await importerGestesFiche()).retirerPaiement(p, { devise: r.devise, apres: rafraichir }) }, tr("Retirer"))
                 )
               )
-            )
+            ),
+          retires.map(ligneRetiree)
         )
       )
     : h("p", { class: "vide-court" }, tr("Aucun paiement enregistré."));
@@ -675,7 +671,7 @@ function ficheDossierVue(id) {
   const ecart = ecartBrut && ecartBrut.petit ? ecartBrut : null;
   const solderEcart = ecart && droit.paiements
     ? h("div", { class: "actions gauche solder-ecart" }, h("button", { class: "secondaire", type: "button", onclick: async () => {
-        const phrase = tr("Solder l'écart de {montant} ? Il s'enregistre comme « écart soldé » (frais Wise, change) : le dossier est soldé et sort de « À encaisser ». Supprimez cette ligne si l'argent arrive finalement.", { montant: fm(ecart.montant) });
+        const phrase = tr("Solder l'écart de {montant} ? Il s'enregistre comme « écart soldé » (frais Wise, change) : le dossier est soldé et sort de « À encaisser ». Retirez cette ligne si l'argent arrive finalement.", { montant: fm(ecart.montant) });
         if (!(await confirmer(phrase, tr("Solder l'écart")))) return;
         try {
           await inserer("paiements", { dossier_id: d.id, date: jourLocal(), montant: ecart.montant, type: "ecart", moyen: "", origine_montant: null, origine_devise: "", note: tr("Frais ou écart de change") });
@@ -742,6 +738,8 @@ function ficheDossierVue(id) {
   const rsDossier = etat.db.reservations.filter((x) => x.dossier_id === d.id);
   const nets = droit.finances && peut("partenaires.nets");
   const aEnvoyer = droit.docs && !taxi ? [devis, facture].find((x) => x && !x.envoye_le) : null;
+  // Une facture partie puis changée (un service annulé, un prix corrigé) : à renvoyer, c'est de nouveau l'étape suivante (D5).
+  const aRenvoyer = droit.docs && !taxi ? factureARenvoyer(r.documents, etatEnvoi) : null;
   const tel = numeroDe(client.telephone);
   const aller = (id, apres) => (e) => {
     e.preventDefault();
@@ -763,7 +761,7 @@ function ficheDossierVue(id) {
   const dates = plage ? (plage.fin !== plage.debut ? tr("Du {debut} au {fin}", { debut: formatDate(plage.debut), fin: formatDate(plage.fin) }) : tr("Le {date}", { date: formatDate(plage.debut) })) : tr("Dates à fixer");
   const effectifTexte = effectif ? (effectif.min === effectif.max ? pluriel(effectif.max, N_("{n} personne"), N_("{n} personnes")) : tr("de {min} à {max} personnes", effectif)) : null;
   const acompteRecu = acompte > 0 ? r.recu >= acompte : r.recu > 0;
-  const suivante = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu, reservations: rsDossier, vouchers, reste: r.reste, excursions, taxi, droit });
+  const suivante = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, aRenvoyer, avecDevis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu, reservations: rsDossier, vouchers, reste: r.reste, excursions, taxi, droit });
   // Devis sans réponse : « Sans suite » à côté de l'étape suivante. Une fois classé, le résumé dit depuis quand et pourquoi, et propose de rouvrir.
   const sansSuiteOk = droit.dossiers && sansSuiteDisponible(d, baseDistante());
   const boutonSansSuite = sansSuiteOk && peutClasser({ annule: !!d.annule, statut: r.statut }) && devis && devis.envoye_le ? h("button", { class: "secondaire", type: "button", onclick: () => ouvrirSansSuite(d, rafraichir) }, tr("Classer sans suite")) : null;
@@ -794,6 +792,8 @@ function ficheDossierVue(id) {
     switch (suivante.cle) {
       case "envoyer":
         return { long: suivante.type === "devis" ? tr("Envoyer le devis") : tr("Envoyer la facture"), court: suivante.type === "devis" ? tr("Envoyer le devis") : excursions ? tr("Envoyer") : tr("Envoyer la facture"), faire: () => envoyerDoc(aEnvoyer) };
+      case "renvoyer":
+        return { long: tr("Renvoyer la facture mise à jour"), court: tr("Renvoyer la facture"), faire: () => envoyerDoc(aRenvoyer) };
       case "accepter":
         return { long: tr("Le client a accepté"), court: tr("Devis accepté"), faire: () => accepter() };
       case "voucher":
@@ -864,7 +864,71 @@ function ficheDossierVue(id) {
   ].filter(Boolean);
   const resume = h("div", { class: "resume-dossier", role: "region", "aria-label": tr("Résumé du dossier") }, h("div", { class: "resume-grille" }, blocs), boutonSuivant, blocSansSuite || (boutonSansSuite || boutonCarnet ? h("div", { class: "resume-sous-action" }, boutonSansSuite || boutonCarnet) : ligneCarnet));
 
-  const alertesTaxi = droit.finances && taxi ? alertesPaiementsDossier(d, r) : null;
+  // « À rembourser » : le formulaire de remboursement déjà rempli, ou « Garder le reste » (frais, acompte retenu) qui ferme l'alerte avec un motif.
+  const aRendre = Number(d.a_rembourser) || 0;
+  const actionsRemboursement = droit.paiements && aRendre > 0 ? {
+    rembourser: () => { sensP.value = "rembourse"; majSens(); ouvrirPaiement(); },
+    garder: async () => (await importerGestesFiche()).garderLeReste(d, aRendre, { devise: r.devise, apres: rafraichir }),
+  } : null;
+  const decision = gardeDe(d.id);
+  const gardeMontant = decision ? Number(decision.montant) || 0 : 0;
+  const resteGardeBloc = gardeMontant > 0
+    ? h("p", { class: "reste-garde", role: "status" }, tr("Gardé sur ce dossier : {montant} ({motif}).", { montant: fm(gardeMontant), motif: decision.motif || tr("sans motif") }), droit.paiements ? h("button", { class: "lien", type: "button", onclick: async () => (await importerGestesFiche()).rouvrirReste(d, { apres: rafraichir }) }, tr("Revenir sur cette décision")) : null)
+    : null;
+  // ---- Annuler, rétablir, supprimer (D3, D4, D8) ----------------------------------------------------------------------------------------------------
+  // Annuler passe par SA fenêtre (annuler-services.mjs, chargée à la demande) ; supprimer reste possible mais derrière une confirmation qui dit tout ce qui disparaît.
+  // Un dossier dont la facture est partie propose « Annuler » d'abord : l'annulation garde la facture, les paiements et l'historique, la suppression les efface de partout.
+  const facturesParties = r.documents.filter((x) => x.type !== "devis" && x.envoye_le);
+  const annulationsDuDossier = annulationsDe(d.id);
+  // « Défaire » seulement tant que rien n'est parti : pas prévenu, et aucun paiement entré, corrigé ou retiré depuis (la base refuserait de toute façon, autant ne pas l'offrir).
+  const argentBouge = (a) => r.paiements.some((p) => String(p.created_at || "") > a.fait_le || String(p.updated_at || "") > a.fait_le) || paiementsRetiresDe(d.id).some((p) => String(p.retire_le || "") > a.fait_le);
+  const derniereAnnulation = annulationsDuDossier.filter((a) => !a.defait_le && !a.prevenu_le).pop() || null;
+  const defaisable = derniereAnnulation && !argentBouge(derniereAnnulation) ? derniereAnnulation : null;
+  const derniereAnnulee = annulationsDuDossier.filter((a) => !a.defait_le).pop() || null;
+  const fenetre = (nom, options = {}) => async () => (await import("./annuler-services.mjs"))[nom]({ dossierId: d.id, apres: rafraichir, ...options });
+  const supprimerDossier = async () => {
+    // La base garde le dossier 90 jours dans la corbeille (Réglages, onglet Sauvegarde) : le message le dit (17.11.2026).
+    const factures = r.documents.filter((x) => x.type !== "devis").length;
+    const argent = r.recu || factures ? " " + tr("Ce dossier porte {montant} encaissés et {factures}.", { montant: fm(r.recu), factures: pluriel(factures, N_("{n} facture"), N_("{n} factures")) }) : "";
+    const parties = facturesParties.length ? " " + (facturesParties.length === 1 ? tr("Une facture déjà envoyée au client ({liste}) disparaîtra aussi, avec les pièces comptables du dossier.", { liste: facturesParties.map((x) => (x.contenu && x.contenu.numero) || `${tr("Facture")} ${d.ref}`).join(", ") }) : tr("Les {n} factures déjà envoyées au client ({liste}) disparaîtront aussi, avec les pièces comptables du dossier.", { n: facturesParties.length, liste: facturesParties.map((x) => (x.contenu && x.contenu.numero) || `${tr("Facture")} ${d.ref}`).join(", ") })) : "";
+    const { jours, reste } = await (await import("./fiduciaire-supprime.mjs")).annonceSuppression(d.id).catch(() => ({ jours: 90, reste: "" }));
+    const fiduciaire = reste ? " " + reste : "";
+    if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste {jours} jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.", { jours }) + argent + parties + fiduciaire : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré.") + parties, facturesParties.length ? tr("Supprimer quand même") : tr("Supprimer le dossier"), true)) {
+      // La base refuse quand un net du dossier est rapproché d'une ligne de banque (migration 236, relecture R404-10) : le refus se
+      // dit dans la langue de l'écran, le dossier reste ouvert.
+      try {
+        await supprimer("dossiers", d.id);
+      } catch (err) {
+        return toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
+      }
+      // Le ménage de la corbeille vient peut-être de mettre en file les fichiers d'anciens dossiers : l'administration générale les efface aussitôt.
+      if (estSuperAdmin() && etat.store.viderFichiers) etat.store.viderFichiers().catch(() => {});
+      naviguer("#/dossiers");
+      toast(tr("Dossier supprimé."));
+    }
+  };
+  const zoneAnnuler = !(droit.dossiers || droit.supprimer)
+    ? null
+    : h(
+        "section",
+        { class: "zone-danger" },
+        h("h2", null, d.annule ? tr("Dossier annulé") : tr("Annuler ou supprimer")),
+        d.annule && derniereAnnulee ? h("p", { class: "aide" }, tr("Annulé le {date} : {motif}.", { date: formatDate(String(derniereAnnulee.fait_le).slice(0, 10)), motif: derniereAnnulee.motif })) : null,
+        d.annule && r.recu > 0 ? h("p", { class: "aide" }, tr("{montant} encaissés sur ce dossier. Si vous les rendez, enregistrez un remboursement dans les paiements.", { montant: fm(r.recu) })) : null,
+        !d.annule && facturesParties.length && droit.supprimer && droit.dossiers ? h("p", { class: "aide" }, tr("Une facture est déjà partie chez le client. Annulez le dossier plutôt que de le supprimer : l'annulation garde la facture, les paiements et l'historique. Supprimer les efface de partout, pièces comptables comprises.")) : null,
+        h(
+          "div",
+          { class: "actions gauche" },
+          !droit.dossiers ? null : d.annule ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("button", { class: "secondaire", type: "button", onclick: fenetre("ouvrirAnnulation") }, excursions && moduleActif("reservations") ? tr("Annuler un service ou le dossier") : tr("Annuler le dossier")),
+          !droit.dossiers || !defaisable ? null : h("button", { class: "secondaire", type: "button", onclick: async () => (await (await import("./annuler-services.mjs")).defaire(defaisable, d.id)) }, tr("Défaire la dernière annulation")),
+          !droit.supprimer ? null : h("button", { class: facturesParties.length ? "secondaire danger-texte" : "danger", type: "button", onclick: supprimerDossier }, tr("Supprimer le dossier"))
+        )
+      );
+  // « Dire ce qui change » : la feuille de la Coque (window.G_DIRE, dire.mjs) quand elle existe, avec ce dossier relié ; sinon l'Assistant d'aujourd'hui, ouvert sur ce dossier.
+  const boutonDire = droit.dossiers && (window.G_DIRE || (agentActif(reglages()) && peut("partenaires.lire")))
+    ? h("button", { class: "secondaire fiche-dire", type: "button", onclick: () => (window.G_DIRE && typeof window.G_DIRE.ouvrir === "function" ? window.G_DIRE.ouvrir({ dossierId: d.id }) : naviguer(`#/agent/nouvelle?dossier=${encodeURIComponent(d.id)}`)) }, icone("assistant", 16), tr("Dire ce qui change"))
+    : null;
+  const alertesTaxi = droit.finances && taxi ? alertesPaiementsDossier(d, r, null) : null;
   const racine = h(
     "div",
     { "data-titre": nomClient(client) },
@@ -874,7 +938,7 @@ function ficheDossierVue(id) {
       "div",
       { class: "entete" },
       h("div", null, h("h1", null, nomClient(client)), h("p", { class: "sous" }, excursions && rsDossier.length > 1 ? [d.ref, pluriel(rsDossier.filter((x) => x.statut !== "annule").length, N_("{n} service"), N_("{n} services"))].join(" · ") : sousTitreDossier(d), responsable, lienAgent), lienDossierLie(d)),
-      h("div", { class: "entete-actions" }, pastille(r.statut), boutonProposerExcursion({ dossier: d, classe: "secondaire" }), droit.dossiers && droit.docs && !excursions ? h("button", { class: "secondaire", type: "button", onclick: dupliquer }, tr("Dupliquer")) : null, droit.dossiers ? h("button", { class: "secondaire", type: "button", onclick: modifierDossier }, tr("Modifier le dossier")) : null)
+      h("div", { class: "entete-actions fiche-actions" }, pastille(r.statut), boutonDire, tel ? h("a", { class: "bouton secondaire seulement-bureau", href: `tel:${tel}` }, icone("telephone", 16), tr("Appeler")) : null, tel ? h("a", { class: "bouton secondaire seulement-bureau", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener" }, icone("whatsapp", 16), tr("WhatsApp")) : null, boutonProposerExcursion({ dossier: d, classe: "secondaire" }), droit.dossiers && droit.docs && !excursions ? h("button", { class: "secondaire", type: "button", onclick: dupliquer }, tr("Dupliquer")) : null, droit.dossiers ? h("button", { class: "secondaire", type: "button", onclick: modifierDossier }, tr("Modifier le dossier")) : null)
     ),
     blocDemandesSite(d),
     resume,
@@ -936,7 +1000,7 @@ function ficheDossierVue(id) {
         : h("p", { class: "vide-court" }, tr("Aucun document.")),
       facture && !locale && droit.docs && !excursions ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: creerLocale }, tr("Créer la facture locale"))) : null
     ),
-    droit.finances && !taxi ? h("section", null, h("h2", null, tr("Paiements reçus")), alertesPaiementsDossier(d, r), tableauPaiements, solderEcart, droit.paiements ? [ouvrirFormPaiement, zonePaiement] : null) : null,
+    droit.finances && !taxi ? h("section", null, h("h2", null, tr("Paiements reçus")), alertesPaiementsDossier(d, r, actionsRemboursement), resteGardeBloc, tableauPaiements, solderEcart, droit.paiements ? [ouvrirFormPaiement, zonePaiement] : null) : null,
     // Ce qu'on doit aux partenaires pour ce dossier, et « Payer » sans ouvrir la fiche d'un service (Jérémy, 01.12.2026). Droit « nets ».
     moduleActif("reservations") ? sectionAPayerDossier(d) : null,
     // Taxi n'a pas de section des paiements : ses alertes (acompte réparti, à rembourser, trop-perçu) se montrent quand même. Relecture de la PR #360 : remontées juste après les services (voir plus bas).
@@ -945,63 +1009,7 @@ function ficheDossierVue(id) {
     sectionTachesDossier(d.id),
     sectionPieces(d),
     h("section", null, h("h2", null, tr("Notes internes")), champ(tr("Visibles seulement ici, jamais sur les documents"), notes)),
-    !(droit.dossiers || droit.supprimer) ? null : h(
-      "section",
-      { class: "zone-danger" },
-      h("h2", null, d.annule ? tr("Dossier annulé") : tr("Annuler ou supprimer")),
-      d.annule && r.recu > 0 ? h("p", { class: "aide" }, tr("{montant} encaissés sur ce dossier. Si vous les rendez, enregistrez un remboursement dans les paiements.", { montant: fm(r.recu) })) : null,
-      h(
-        "div",
-        { class: "actions gauche" },
-        !droit.dossiers ? null : h(
-          "button",
-          {
-            class: "secondaire",
-            type: "button",
-            onclick: async () => {
-              if (d.annule) {
-                await modifier("dossiers", d.id, { annule: false });
-                // Dossier réactivé : ses réservations annulées avec lui sont proposées à la réactivation, les autres sont listées sans être cochées.
-                await proposerReactivation(d);
-                rafraichir();
-              } else if (await confirmer(r.recu > 0 ? tr("Marquer ce dossier comme annulé ? Il sortira des totaux à encaisser mais restera consultable. {montant} ont déjà été encaissés. Si vous les rendez, enregistrez un remboursement dans les paiements.", { montant: fm(r.recu) }) : tr("Marquer ce dossier comme annulé ? Il sortira des totaux à encaisser mais restera consultable."), tr("Marquer comme annulé"), true)) {
-                await marquerDossierAnnule(d);
-                rafraichir();
-              }
-            },
-          },
-          d.annule ? tr("Réactiver le dossier") : tr("Marquer comme annulé")
-        ),
-        !droit.supprimer ? null : h(
-          "button",
-          {
-            class: "danger",
-            type: "button",
-            onclick: async () => {
-              // La base garde le dossier 90 jours dans la corbeille (Réglages, onglet Sauvegarde) : le message le dit (17.11.2026).
-              const factures = r.documents.filter((x) => x.type !== "devis").length;
-              const argent = r.recu || factures ? " " + tr("Ce dossier porte {montant} encaissés et {factures}.", { montant: fm(r.recu), factures: pluriel(factures, N_("{n} facture"), N_("{n} factures")) }) : "";
-              const { jours, reste } = await (await import("./fiduciaire-supprime.mjs")).annonceSuppression(d.id).catch(() => ({ jours: 90, reste: "" }));
-              const fiduciaire = reste ? " " + reste : "";
-              if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste {jours} jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.", { jours }) + argent + fiduciaire : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré."), tr("Supprimer le dossier"), true)) {
-                // La base refuse quand un net du dossier est rapproché d'une ligne de banque (migration 236, relecture R404-10) : le refus se
-                // dit dans la langue de l'écran, le dossier reste ouvert.
-                try {
-                  await supprimer("dossiers", d.id);
-                } catch (err) {
-                  return toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
-                }
-                // Le ménage de la corbeille vient peut-être de mettre en file les fichiers d'anciens dossiers : l'administration générale les efface aussitôt.
-                if (estSuperAdmin() && etat.store.viderFichiers) etat.store.viderFichiers().catch(() => {});
-                naviguer("#/dossiers");
-                toast(tr("Dossier supprimé."));
-              }
-            },
-          },
-          tr("Supprimer le dossier")
-        )
-      )
-    )
+    zoneAnnuler,
   );
   // Hiérarchie de la fiche : l'état et la prochaine étape d'abord, puis les services, les documents et les paiements ouverts,
   // le reste replié. Au téléphone, une barre collante porte les gestes principaux (envoyer, écrire au client, ajouter un service).

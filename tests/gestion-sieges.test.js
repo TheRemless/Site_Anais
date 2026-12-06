@@ -219,7 +219,9 @@ test("carte « Modification » de l'Assistant : la date, puis les personnes chan
   const vue = lire("src/gestion/js/views/reservations.mjs");
   assert.match(vue, /const cmp = comparaisonEnregistrement\(base, valeurs, \{ surPlace: estSurPlace\(\) \}\);/);
   assert.match(vue, /await suivreFacture\(base, valeurs, \{ avant: cmp\.avant, apres: cmp\.apres,/);
-  assert.match(vue, /if \(r\.id && \(dateChangee \|\| annulee\)\) await synchroniserDatesDossier/);
+  // L'annulation, elle, a sa fenêtre (annuler-services.mjs, 06.12.2026) : le formulaire n'enregistre que le reste, puis l'ouvre.
+  assert.match(vue, /if \(r\.id && dateChangee\) await synchroniserDatesDossier/);
+  assert.match(vue, /if \(veutAnnuler\) await annulerService\(res, \(\) => \{\}\);/);
   // Et suivreFacture fait suivre la facture dès que la date ou les personnes diffèrent entre « avant » et « après ».
   assert.match(lire("src/gestion/js/views/suivi-facture.mjs"), /const dateChangee = \(apres\.date_service \|\| null\) !== \(avant\.date_service \|\| null\);/);
 });
