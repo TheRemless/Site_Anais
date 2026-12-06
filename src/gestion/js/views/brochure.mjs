@@ -383,10 +383,11 @@ function ecranBrochure(p, { aEcrit, fini, depuisAgent = null }) {
               // Seulement ce qui change par rapport à la lecture : appliquer sans rien toucher ne marque rien « saisi à la main ».
               for (const el of corps.querySelectorAll("input[data-cle]")) if (el.value.trim() !== "" && el.value.trim() !== (el.dataset.lu || "")) saisie[el.dataset.cle] = el.value.trim();
               if (l.genre === "trajet" && lendemain.checked !== !!lu.lendemain) saisie.lendemain = lendemain.checked;
-              // Un prix qui ne se lit pas arrête tout, avec sa raison : l'ancien resterait en place sans que rien le dise.
+              // Un prix qui ne se lit pas, ou nul, arrête tout avec sa raison : l'ancien resterait en place sans que rien le dise.
               for (const el of corps.querySelectorAll("input[inputmode=decimal]")) {
-                const { erreur } = lireMontant(saisie[el.dataset.cle]);
-                if (saisie[el.dataset.cle] && erreur) return refuserMontant(el, refusMontant(erreur));
+                const texte = saisie[el.dataset.cle];
+                const lu = lireMontant(texte);
+                if (texte && !(lu.valeur > 0)) return refuserMontant(el, lu.erreur ? refusMontant(lu.erreur) : tr("Indiquez un montant supérieur à zéro."));
               }
               appliquer(l, saisie);
             },

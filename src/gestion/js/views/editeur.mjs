@@ -514,7 +514,8 @@ function editeurVue(id) {
               const m = montantSaisi(e.target.value);
               if (m.erreur && m.erreur !== "vide") {
                 // Les touches précédentes ont écrit une lecture provisoire (« 0.80 » avant « 0.800 ») : le net d'avant revient.
-                if (e.target.netAvant !== undefined) (l.net = e.target.netAvant), change();
+                // « Sans net » se rétablit aussi : c'est le cas d'un net manquant qu'on saisit.
+                if ("netAvant" in e.target) (l.net = e.target.netAvant), change();
                 return erreurChamp(e.target, m.erreur === "negatif" ? tr("Le montant ne peut pas être négatif.") : tr("Montant non reconnu : des chiffres seulement, par exemple 1200 ou 1200,50."));
               }
               erreurChamp(e.target, null);

@@ -202,3 +202,28 @@ test("« solder l'écart » et commission Taxi datent du jour de l'organisation 
   assert.match(lire("dossier.mjs"), /inserer\("paiements", \{ dossier_id: d\.id, date: jourLocal\(\), montant: ecart\.montant/);
   assert.match(lire("taxi-hier.mjs"), /const jour = jourLocal\(\);/);
 });
+
+test("net d'une ligne : un texte refusé rend le net d'avant, aussi quand il n'y en avait pas (R482-C1)", async () => {
+  // L'aperçu du document suit sa taille : rien à mesurer ici.
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  const { editeur } = await import("../src/gestion/js/views/editeur.mjs");
+  const ligne = { id: "Lnet", kind: "ligne", libre: true, libelle: "Sortie Exemple", titre: "Sortie Exemple", intro: "", puces: [], unite: 900, qte: 1, montant: null, pct: null };
+  const dossier = aEncaisser().dossier;
+  for (const avant of [undefined, 700]) {
+    document.body.replaceChildren();
+    const doc = await E.inserer("documents", { dossier_id: dossier.id, type: "devis", date_emission: jourLocal(), envoye_le: null, updated_at: new Date().toISOString(), contenu: { langue: "fr", devise: "THB", lignes: [{ ...ligne, ...(avant === undefined ? {} : { net: avant }) }] } });
+    document.body.append(await editeur(doc.id));
+    const net = $("#lLnet-net");
+    assert.ok(net, "le champ du net est à l'écran");
+    net.dispatchEvent(new Event("focus"));
+    for (const t of ["0", "0.", "0.8", "0.80", "0.800"]) taper(net, t);
+    await attendre(900);
+    const enregistre = etat.brut.documents.find((x) => x.id === doc.id).contenu.lignes[0].net;
+    assert.equal(enregistre, avant, `net d'avant : ${avant}`);
+  }
+});
+
+test("brochure : zéro est refusé avec sa raison, jamais ignoré (R482-C2)", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/brochure.mjs", import.meta.url), "utf8");
+  assert.match(vue, /if \(texte && !\(lu\.valeur > 0\)\) return refuserMontant\(el, lu\.erreur \? refusMontant\(lu\.erreur\) : tr\("Indiquez un montant supérieur à zéro\."\)\);/);
+});
