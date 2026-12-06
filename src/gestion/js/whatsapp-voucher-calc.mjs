@@ -79,6 +79,7 @@ export const ERREURS_VOUCHER = {
   numero_a_confirmer: N_("Le numéro de la conversation n'est pas celui de la fiche client : confirmez-le avant d'envoyer."),
   image_trop_grande: N_("L'image dépasse 4096 pixels de côté. Envoyez depuis votre téléphone."),
   reservation_annulee: N_("Le service est annulé : le voucher ne part pas."),
+  lieu_manquant: N_("Le lieu de pickup manque : rien n'est parti."),
   legende_trop_longue: N_("Le message sous l'image est trop long pour WhatsApp. Raccourcissez-le."),
   image_invalide: N_("L'image n'a pas pu être lue. Rien n'est parti."),
   image_trop_grosse: N_("L'image fait plus de 5 Mo. Envoyez depuis votre téléphone."),
@@ -88,7 +89,7 @@ export const ERREURS_VOUCHER = {
 };
 // Rien n'est parti à coup sûr pour ces codes ; sinon (délai dépassé, connexion coupée pendant l'envoi, réponse illisible), l'écran dit de
 // vérifier dans WhatsApp, comme pour un texte.
-const RIEN_PARTI_VOUCHER = new Set(["coexistence_inactive", "contact_non_client", "contact_personnel", "conversation_autre_dossier", "conversation_autre_entreprise", "numero_a_confirmer", "reservation_annulee", "legende_trop_longue", "image_invalide", "image_trop_grosse", "image_trop_grande", "demande_invalide", "conversation_invalide", "reservation_invalide"]);
+const RIEN_PARTI_VOUCHER = new Set(["coexistence_inactive", "contact_non_client", "contact_personnel", "conversation_autre_dossier", "conversation_autre_entreprise", "numero_a_confirmer", "reservation_annulee", "lieu_manquant", "legende_trop_longue", "image_invalide", "image_trop_grosse", "image_trop_grande", "demande_invalide", "conversation_invalide", "reservation_invalide"]);
 export const voucherIncertain = (code) => !RIEN_PARTI_VOUCHER.has(code) && envoiIncertain(code);
 // `aVerifier` : le refus « deja_traitee » vient d'un envoi précédent au résultat inconnu, pas d'un envoi réussi.
 export const erreurVoucher = (code, { aVerifier = false } = {}) =>

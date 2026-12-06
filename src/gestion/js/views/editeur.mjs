@@ -279,7 +279,10 @@ function editeurVue(id) {
 
   // Bandeau « envoyée le … » : redessiné à chaque modification (défini plus bas, avec les gestes d'envoi).
   let majBandeauEnvoi = () => {};
+  // Prévenir sans bloquer (D15) : date passée, net au-dessus du prix, contrat échu, écrits sous la ligne d'un service (editeur-avertissements.mjs, chargé à la demande).
+  const avertir = () => import("./editeur-avertissements.mjs").then((m) => m.poserAverts(listeLignes, c.lignes, devDoc()));
   const change = () => {
+    avertir();
     statut.textContent = tr("Enregistrement…");
     majBandeauEnvoi();
     sauver();
@@ -537,6 +540,7 @@ function editeurVue(id) {
         )
       );
     }
+    if ((l.prestation_id || l.trajet_id || l.libre) && l.kind !== "texte") champs.push(h("div", { "data-avert": l.id }));
     // Le client règle cette ligne directement au prestataire : elle reste sur le document, mais pas dans le total à régler.
     if (l.kind === "ligne" && (l.prestation_id || l.trajet_id || l.libre)) {
       const puce = puceMode({ id: `l${l.id}-mode`, valeur: modeReglement(l), onchange: (v) => ((l.paye_sur_place = v === SUR_PLACE ? true : undefined), change()) });
@@ -673,6 +677,7 @@ function editeurVue(id) {
     vider(listeLignes);
     if (!c.lignes.length) listeLignes.append(h("p", { class: "vide-court" }, tr("Aucune ligne. Ajoutez un bloc de formule ou une ligne depuis le catalogue ci-dessous.")));
     c.lignes.forEach((l, i) => listeLignes.append(editeurLigne(l, i)));
+    avertir();
     majMontants();
   }
 

@@ -1,10 +1,11 @@
 import { etat, peut, nomClient, modeTaxi } from "../etat.mjs";
-import { h, icone } from "../ui.mjs";
+import { h, icone, vider } from "../ui.mjs";
 import { formatMontant, formatDate, totaux } from "../calc.mjs";
 import { pastille, voyageTexte } from "./commun.mjs";
 import { numerosClient } from "../client-calc.mjs";
 import { margeDocument } from "../partenaires-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+import { totauxListe } from "../dossiers-liste-calc.mjs";
 
 // Panneau de détail à droite de la liste des dossiers (refonte, D13), au bureau seulement : le résumé d'un dossier sans quitter la liste,
 // avec précédent et suivant dans l'ordre de la liste affichée. Chargé à la demande par views/dossiers.mjs (budget du premier écran).
@@ -86,7 +87,7 @@ export function panneauDossier({ resume: r, rang, sur, precedent, suivant, voisi
     h("button", { type: "button", class: "bouton-icone pd-voisin", "aria-label": libelle, title: libelle, disabled: !actif, onclick: () => voisin(sens) }, icone_);
   const racine = h(
     "aside",
-    { class: "panneau-dossier", "aria-label": tr("Détail du dossier {nom}", { nom }), tabindex: "-1", onkeydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); fermer(); } } },
+    { class: "panneau-dossier", "aria-label": tr("Détail du dossier {nom}", { nom }), tabindex: "-1" },
     h(
       "div",
       { class: "pd-barre" },
@@ -105,4 +106,59 @@ export function panneauDossier({ resume: r, rang, sur, precedent, suivant, voisi
     )
   );
   return racine;
+}
+
+// Pied de liste (D16) : le nombre de dossiers et, pour qui voit les montants, les totaux de TOUTE la liste filtrée, par devise.
+export function piedDeListe(lignes) {
+  const sommes = peut("finances.voir") ? totauxListe(lignes) : [];
+  const exclus = lignes.filter((r) => r.statut === "annule" || r.statut === "sans_suite").length;
+  return h(
+    "div",
+    { class: "pied-liste", role: "status" },
+    h("strong", null, pluriel(lignes.length, N_("{n} dossier"), N_("{n} dossiers"))),
+    ...sommes.map((x) => h("span", { class: "pied-somme" }, tr("Total {montant}", { montant: formatMontant(x.total, x.devise) }), x.reste > 0 ? h("span", { class: "pied-reste" }, tr("dont à encaisser {montant}", { montant: formatMontant(x.reste, x.devise) })) : null)),
+    sommes.length && exclus ? h("span", { class: "aide" }, tr("Sans les dossiers annulés ou sans suite.")) : null
+  );
+}
+
+// Montre (ou ferme) le panneau du dossier choisi dans la liste : lignes marquées, panneau à droite, voisins et fermeture.
+export function montrerPanneau({ zone, zonePanneau, filtre, lignes, actif, focus = false, choisir, maj, ligneDe }) {
+  // Échap ferme le panneau, du panneau comme d'une ligne : un seul écouteur par zone.
+  if (!zone.dataset.echap) {
+    zone.dataset.echap = "1";
+    zone.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !filtre.sel) return;
+      const ligne = ligneDe(filtre.sel);
+      filtre.sel = "";
+      maj();
+      if (ligne) ligne.focus();
+    });
+  }
+  const r = actif && filtre.sel ? lignes.find((x) => x.dossier.id === filtre.sel) : null;
+  zone.classList.toggle("avec-panneau", !!r);
+  zone.querySelectorAll("tr[data-dossier]").forEach((tr_) => {
+    const choisi = !!r && tr_.dataset.dossier === String(filtre.sel);
+    tr_.classList.toggle("ligne-choisie", choisi);
+    if (choisi) tr_.setAttribute("aria-current", "true");
+    else tr_.removeAttribute("aria-current");
+  });
+  // Un pas « Suivant » ou « Précédent » refait le panneau : le focus revient sur le même bouton, sinon sur le panneau.
+  const voisins = [...zonePanneau.querySelectorAll(".pd-voisin")];
+  const reprise = voisins.indexOf(document.activeElement);
+  vider(zonePanneau);
+  if (!r) return;
+  const ids = lignes.map((x) => x.dossier.id);
+  const rang = ids.indexOf(r.dossier.id);
+  const fermer = () => {
+    const ligne = ligneDe(r.dossier.id);
+    filtre.sel = "";
+    maj();
+    if (ligne) ligne.focus();
+  };
+  const panneau = panneauDossier({ resume: r, rang: rang + 1, sur: ids.length, precedent: rang > 0, suivant: rang < ids.length - 1, voisin: (sens) => { const k = rang + sens; if (ids[k]) choisir(ids[k]); }, fermer });
+  zonePanneau.append(panneau);
+  if (focus || reprise >= 0) {
+    const bouton = reprise >= 0 ? panneau.querySelectorAll(".pd-voisin")[reprise] : null;
+    (bouton && !bouton.disabled ? bouton : panneau).focus();
+  }
 }

@@ -279,12 +279,19 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     h(
       "span",
       { class: "carte-pied" },
-      h("span", null, r.statut === "annule" ? pastilleReservation("annule") : null, r.reference_partenaire ? h("span", { class: "tag" }, r.reference_partenaire) : null, r.paye_sur_place ? h("span", { class: "tag" }, tr("Sur place")) : null, !r.paye_sur_place && n && n.net_prevu != null ? h("span", { class: "tag" }, n.net_paye != null ? tr("net {prix}, payé", { prix: prix(n.net_prevu) }) : tr("net {prix}", { prix: prix(n.net_prevu) })) : null, voucherEnvoye ? h("span", { class: "tag" }, tr("Voucher envoyé")) : null, avecDossier && d ? h("a", { class: "tag", href: `#/dossier/${d.id}` }, d.ref) : null)
+      h("span", null, r.statut === "annule" ? pastilleReservation("annule") : null, r.reference_partenaire ? h("span", { class: "tag" }, r.reference_partenaire) : null, r.paye_sur_place ? h("span", { class: "tag" }, tr("Sur place")) : null, !r.paye_sur_place && n && n.net_prevu != null ? h("span", { class: "tag" }, n.net_paye != null ? tr("net {prix}, payé", { prix: prix(n.net_prevu) }) : tr("net {prix}", { prix: prix(n.net_prevu) })) : null, voucherEnvoye ? h("span", { class: "tag" }, tr("Voucher envoyé")) : null, vx && r.details && r.details.prevenu_hotel ? apresLazy((m) => m.pastilleDeListe(r, voucherModifie)) : null, avecDossier && d ? h("a", { class: "tag", href: `#/dossier/${d.id}` }, d.ref) : null)
     ),
     barre
   );
 }
 
+
+// D19 : « Prévenu par l'hôtel, à confirmer » à côté du voucher d'un client sans numéro tant qu'il n'est pas parti (la note n'est pas un envoi : l'alerte reste), chargé à la demande.
+const apresLazy = (f) => {
+  const zone = h("span", null);
+  import("./voucher-envoi-blocage.mjs").then((m) => zone.append(f(m)));
+  return zone;
+};
 
 // Dupliquer un service : une fenêtre demande le jour du double, puis ses lignes sont copiées sur la facture (ou le devis qui les porte) avec ce jour, et sa
 // réservation est une copie de l'originale (même prestataire, pickup, net et commission prévus), avec les personnes et le prix que portent

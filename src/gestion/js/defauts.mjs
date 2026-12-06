@@ -223,6 +223,14 @@ export const MESSAGES_DEFAUT = [
   { id: "annulation-th", pour: "partenaire", cle: "annulation", titre: "ยกเลิกการจอง (à relire)", langue: "th", corps: "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ" },
 ];
 
+// D22 (refonte, 06.12.2026) : les messages aux clients d'excursions et de taxi n'ont pas de signature. Les modèles anglais de MESSAGES_DEFAUT
+// la gardent pour l'Agence (qui écrit en français et signe), les entreprises d'excursions et de taxi reçoivent ces textes-ci, même identifiant
+// (« Remettre ceux de départ » reprend donc la version sans signature). Les textes déjà enregistrés par une entreprise ne changent pas : voir
+// la requête de contrôle du rapport. Le nom de l'entreprise reste une variable des modèles pour qui en veut une.
+// Seule la dernière ligne « {entreprise} » part ; la virgule qui l'annonçait devient un point (une excuse) ou un point d'exclamation (un au revoir).
+const FIN_SANS_SIGNATURE = { "rappel-en": "!", "avis-en": "!" };
+export const sansSignature = (liste) => liste.map((m) => (m.langue === "en" && m.pour === "client" && /\n\{entreprise\}$/.test(m.corps) ? { ...m, corps: m.corps.replace(/(,?)\n\{entreprise\}$/, (_, virgule) => (virgule ? FIN_SANS_SIGNATURE[m.id] || "." : "")) } : m));
+
 // Messages types du mode taxi, la marque en {entreprise} et le lien d'avis en {lien_avis} (réglé dans Réglages). Les messages au chauffeur
 // suivent le même ton, en anglais (et en thaï, à faire relire avant usage réel). {contact} = la personne du partenaire, {dropoff} et {prix}
 // = ceux de la course. La confirmation au client ne cite aucun moyen de paiement à l'avance : chaque entreprise écrit le sien (Messages).
@@ -230,11 +238,11 @@ export const MESSAGES_TAXI = [
   // Rappel de la veille (point du soir, 22.11.2026) : daté plutôt que « tomorrow », il sert aussi entre minuit et 6h. Sans signature : le
   // message part dans une conversation déjà ouverte.
   { id: "taxi-rappel-en", pour: "client", cle: "rappel", titre: "Reminder before the transfer", langue: "en", corps: "Hello {prenom},\n\nA quick reminder for your transfer on {date}: pickup at {heure} at {hotel}, drop-off at {dropoff}.\n\nIf anything changes, just message us here." },
-  { id: "taxi-confirmation-en", pour: "client", cle: "confirmation", titre: "Booking confirmation sent", langue: "en", corps: "Thank you for choosing {entreprise}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\nPayment will be collected in cash directly by the driver.\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️\n{entreprise} 🌴" },
+  { id: "taxi-confirmation-en", pour: "client", cle: "confirmation", titre: "Booking confirmation sent", langue: "en", corps: "Thank you for choosing {entreprise}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\nPayment will be collected in cash directly by the driver.\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️" },
   // Le message sous la Booking confirmation (22.11.2026) : {ENTREPRISE} en capitales,
   // {paiement} (le paiement au chauffeur, ou « Your transfer is already paid. »). Voir message-voucher-calc.mjs.
-  { id: "taxi-voucher-en", pour: "client", cle: "voucher", titre: "Message with the Booking confirmation", langue: "en", corps: "Thank you for choosing {ENTREPRISE}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\n{paiement}\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️\n{ENTREPRISE} 🌴" },
-  { id: "taxi-avis-en", pour: "client", cle: "avis", titre: "Review request the day after", langue: "en", corps: "Thank you again for choosing {entreprise} today.\n\nWe hope you had a comfortable journey and that everything went smoothly with the driver and the transfer.\n\nIf you were satisfied with our service, we would truly appreciate it if you could leave us a review on Google. It really helps us grow and allows other travelers to discover our service 😊 ✨\n\nYou can leave your review here:\n{lien_avis}\n\nThank you very much for your trust, and we hope to drive you again in the future!\n\nSafe travels ✨🌴\n{entreprise}" },
+  { id: "taxi-voucher-en", pour: "client", cle: "voucher", titre: "Message with the Booking confirmation", langue: "en", corps: "Thank you for choosing {ENTREPRISE}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\n{paiement}\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️" },
+  { id: "taxi-avis-en", pour: "client", cle: "avis", titre: "Review request the day after", langue: "en", corps: "Thank you again for choosing {entreprise} today.\n\nWe hope you had a comfortable journey and that everything went smoothly with the driver and the transfer.\n\nIf you were satisfied with our service, we would truly appreciate it if you could leave us a review on Google. It really helps us grow and allows other travelers to discover our service 😊 ✨\n\nYou can leave your review here:\n{lien_avis}\n\nThank you very much for your trust, and we hope to drive you again in the future!\n\nSafe travels ✨🌴" },
   { id: "taxi-partenaire-en", pour: "partenaire", cle: "partenaire", titre: "New transfer", langue: "en", corps: "Hello {contact},\n\nNew transfer:\n• {prestation}\n• Date: {date}\n• Pickup: {hotel}{a_heure}\n• Drop-off: {dropoff}\n• {personnes}\n• Guest: {client}\n• Price: {prix}, paid to the driver\n• Ref: {reference}\n\nCan you confirm? Thank you 🙏" },
   { id: "taxi-relance-en", pour: "partenaire", cle: "relance", titre: "Follow-up, no answer yet", langue: "en", corps: "Hello {contact},\n\nJust checking on transfer {reference}: {prestation} on {date}, {personnes}, guest {client}.\nCan you confirm? Thank you 🙏" },
   { id: "taxi-modification-en", pour: "partenaire", cle: "modification", titre: "Change on a transfer", langue: "en", corps: "Hello {contact},\n\nChange on transfer {reference} ({client}):\n• {prestation}\n• Date: {date}\n• Pickup: {hotel}{a_heure}\n• Drop-off: {dropoff}\n• {personnes}\n\nCan you confirm the change? Thank you 🙏" },
@@ -255,11 +263,11 @@ export const MESSAGES_TAXI = [
 // Le message sous le voucher (22.11.2026) : {jour} (« activity », « transfer » ou « trip »), {pickup} (la ligne de pickup de la réservation,
 // rien sans pickup). Voir message-voucher-calc.mjs. À part de MESSAGES_DEFAUT : il ne sert qu'aux excursions.
 export const MESSAGES_VOUCHER_EXCURSIONS = [
-  { id: "voucher-en", pour: "client", cle: "voucher", titre: "Message with the voucher", langue: "en", corps: "Thank you for booking with {entreprise}. ✨\n\nPlease find your voucher attached and keep it on your phone for the day of your {jour}.\nLet us know if everything is correct.\n\n{pickup}\n\nIf anything changes, please let us know as soon as possible.\n\nHave a nice day ☀️\n{entreprise} 🌴" },
+  { id: "voucher-en", pour: "client", cle: "voucher", titre: "Message with the voucher", langue: "en", corps: "Thank you for booking with {entreprise}. ✨\n\nPlease find your voucher attached and keep it on your phone for the day of your {jour}.\nLet us know if everything is correct.\n\n{pickup}\n\nIf anything changes, please let us know as soon as possible.\n\nHave a nice day ☀️" },
 ];
 export const thaiAllume = (reglages) => !!(reglages && reglages.options && reglages.options.thai === true);
 const avecThai = (reglages, liste) => (thaiAllume(reglages) ? liste : liste.filter((m) => m.langue !== "th"));
-export const messagesDefautPour = (reglages) => avecThai(reglages, reglages && reglages.fonctionnement === "taxi" ? [...MESSAGES_TAXI, ...MESSAGES_DEFAUT.filter((m) => m.id === "reponse-en")] : reglages && reglages.fonctionnement === "excursions" ? [...MESSAGES_DEFAUT.filter((m) => m.langue !== "fr"), ...MESSAGES_VOUCHER_EXCURSIONS] : MESSAGES_DEFAUT);
+export const messagesDefautPour = (reglages) => avecThai(reglages, reglages && reglages.fonctionnement === "taxi" ? [...MESSAGES_TAXI, ...sansSignature(MESSAGES_DEFAUT.filter((m) => m.id === "reponse-en"))] : reglages && reglages.fonctionnement === "excursions" ? [...sansSignature(MESSAGES_DEFAUT.filter((m) => m.langue !== "fr")), ...MESSAGES_VOUCHER_EXCURSIONS] : MESSAGES_DEFAUT);
 
 // Textes du voucher : le voucher est imprimé en anglais (rubriques de textes-voucher.mjs), ses phrases de départ aussi, quelle que soit
 // la langue de l'organisation (sinon un client reçoit un voucher en deux langues). Ils suivront la langue du document quand elle existera.
@@ -391,7 +399,8 @@ export function completerReglages(brut, { langue = "fr" } = {}) {
   // Liste jamais enregistrée : celle de la façon de travailler (Espèces d'abord en excursions et en taxi). Une liste enregistrée reste telle quelle.
   if (!(r.listes && Array.isArray(r.listes.moyens))) out.listes = { ...out.listes, moyens: moyensDefautPour(out.fonctionnement) };
   // Messages jamais enregistrés : ceux de la langue, plus les messages thaïs si l'entreprise les a allumés.
-  if (!Array.isArray(r.messages)) out.messages = MESSAGES_DEFAUT.filter((m) => DEPART_LANGUE[langueDepart(langue)].messages(m) || (m.langue === "th" && thaiAllume(out)));
+  // D22 : sans signature pour une entreprise d'excursions ou de taxi (selon sa façon de travailler, pas la langue de l'organisation : une agence signe).
+  if (!Array.isArray(r.messages)) out.messages = (out.fonctionnement !== "sur_mesure" ? sansSignature(MESSAGES_DEFAUT) : MESSAGES_DEFAUT).filter((m) => DEPART_LANGUE[langueDepart(langue)].messages(m) || (m.langue === "th" && thaiAllume(out)));
   return out;
 }
 

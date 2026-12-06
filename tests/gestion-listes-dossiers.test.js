@@ -1,7 +1,9 @@
 // Liste des dossiers (refonte, D13 et D16) : recherche par mots, téléphone et hôtel, totaux du pied de liste, voisins du panneau.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { demandesPourPalette, motsRecherche, motTelephone, fondDeRecherche, dossierCorrespond, totauxListe, voisinDansListe } from "../src/gestion/js/dossiers-recherche-calc.mjs";
+import { motsRecherche, fondDeRecherche, dossierCorrespond } from "../src/gestion/js/dossiers-recherche-calc.mjs";
+import { totauxListe, voisinDansListe } from "../src/gestion/js/dossiers-liste-calc.mjs";
+import { demandesPourPalette } from "../src/gestion/js/palette-demandes-calc.mjs";
 
 const fond = fondDeRecherche({
   nom: "Élodie Test-Martin", ref: "EX-2026-0136", pays: "Thaïlande", bandeau: "KOH LANTA - mars 2027",
@@ -28,16 +30,21 @@ test("recherche : le téléphone se trouve par ses chiffres, écrit comme on veu
   assert.ok(trouve("+41 79 123 45 67"));
   assert.ok(trouve("0791234567"));
   assert.ok(trouve("079 123"));
-  assert.ok(trouve("4567 elodie"));
+  assert.ok(trouve("34567 elodie"));
+  assert.ok(trouve("+41"));
+  assert.ok(trouve("elodie +41 79"));
+  assert.ok(!trouve("+33"));
   assert.ok(!trouve("79 999"));
   assert.ok(!trouve("+33 6 12"));
 });
 
 test("recherche : deux chiffres seuls ne cherchent pas dans les téléphones (trop de faux résultats)", () => {
-  assert.equal(motTelephone("79"), false);
-  assert.equal(motTelephone("791"), true);
-  assert.equal(motTelephone("elodie"), false);
   assert.ok(!trouve("45"));
+  // Un bout de référence à quatre chiffres ne remonte pas les clients dont le téléphone le contient.
+  const autre = fondDeRecherche({ nom: "Paul Test", ref: "EX-2026-0999", telephones: ["+41 79 136 45 67"] });
+  assert.ok(!dossierCorrespond(autre, motsRecherche("0136")));
+  assert.ok(!dossierCorrespond(autre, motsRecherche("2026 0136")));
+  assert.ok(dossierCorrespond(autre, motsRecherche("136 45 67")));
 });
 
 test("recherche : un dossier sans téléphone ni hôtel ne plante pas et ne répond que par ses mots", () => {

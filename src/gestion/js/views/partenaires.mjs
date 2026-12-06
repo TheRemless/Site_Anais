@@ -6,7 +6,8 @@ import { DROITS_BROCHURE } from "../brochure-calc.mjs";
 import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
 import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
-import { formatDate, aujourdhui } from "../calc.mjs";
+import { formatDate } from "../calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operations-calc.mjs";
 import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, correspond, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
 import { prestationEnfantSeparee } from "../demande-base.mjs";
@@ -21,6 +22,7 @@ import { apporteursActifs, blocsFicheApporteur } from "./apporteurs.mjs";
 const libelleCategorie = (p) => (estApporteur(p) ? tr("Apporteur d'affaires") : p.categorie);
 import { prix, voitNets } from "./prix.mjs";
 import { ouvrirRecalculCommissions } from "./recalcul-commission.mjs";
+import { etatContratCalc } from "../contrat-calc.mjs";
 
 export const GROUPES = [
   ["mer", N_("Bateaux et excursions en mer")],
@@ -71,17 +73,10 @@ export function telephone(t) {
 
 export function etatContrat(p) {
   const c = p.contrat || {};
-  const ajd = aujourdhui();
-  const fini = c.fin && c.fin < ajd;
-  const bientot = c.fin && !fini && c.fin <= ajouterJours(ajd, 30);
-  const code = fini ? "fini" : bientot || c.etat === "attention" ? "attention" : "ok";
+  const { fini, bientot, code } = etatContratCalc(p, jourLocal());
   const texte = fini ? tr("Contrat terminé le {date}", { date: formatDate(c.fin) }) : bientot ? tr("Expire le {date}", { date: formatDate(c.fin) }) : c.statut || (c.fin ? tr("Jusqu'au {date}", { date: formatDate(c.fin) }) : tr("Sans date de fin"));
   return h("span", { class: `statut etat-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), texte);
 }
-const ajouterJours = (iso, n) => {
-  const d = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) + n * 86400000);
-  return d.toISOString().slice(0, 10);
-};
 
 // Un bloc de texte multi-lignes, chaque ligne devient un paragraphe.
 const paragraphes = (texte) => String(texte || "").split("\n").filter((l) => l.trim()).map((l) => h("p", null, l));
@@ -182,6 +177,10 @@ export function fichePartenaire(id) {
   const trajetsActifs = trajets.filter((x) => x.actif !== false);
   const taches = etat.db.taches.filter((t) => t.partenaire_id === p.id && !t.fait);
   const rafraichir = () => naviguer(location.hash);
+  // Payer depuis la fiche (D17) : « Dû à ce partenaire » et « Payer », chargés après l'ouverture de la fiche (partenaire-du.mjs). Rien pour qui ne voit
+  // pas les nets, en Taxi (le chauffeur est payé par le client) ni pour un apporteur.
+  const zoneDu = h("div", { class: "pf-du-zone" });
+  if (voitNets() && !modeTaxi() && !estApporteur(p)) import("./partenaire-du.mjs").then((m) => m.remplirDuPartenaire(zoneDu, p, rafraichir), () => {}); // hors connexion : la fiche reste sans ce bloc, sans message
   const bloc = (titre, ...contenu) => (contenu.flat().some(Boolean) ? h("section", { class: "bloc" }, h("h2", null, tr(titre)), ...contenu) : null);
   const ligne = (libelle, valeur) => (valeur ? h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(libelle)), h("span", null, valeur)) : null);
 
@@ -202,6 +201,7 @@ export function fichePartenaire(id) {
       h("div", { class: "entete-actions" }, modeTaxi() || estApporteur(p) ? null : etatContrat(p), ecrit ? h("button", { class: "secondaire", type: "button", onclick: () => { const fermer = modal(tr("Modifier le partenaire"), formulairePartenaire(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier")) : null)
     ),
     p.actif === false ? h("div", { class: "bandeau-info" }, tr("Ce partenaire est masqué : ni lui, ni ses tarifs, ni ses trajets ne sont proposés pour les nouvelles saisies. Les services déjà enregistrés, leurs factures et leurs vouchers ne changent pas."), ecrit ? h("div", { class: "actions gauche" }, h("button", { class: "principal petit", type: "button", onclick: () => basculerPartenaire(p, true, rafraichir) }, tr("Réactiver ce partenaire"))) : null) : null,
+    zoneDu,
     h(
       "div",
       { class: "deux-colonnes fiche" },

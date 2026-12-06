@@ -337,13 +337,15 @@ export function lignesClients(entrees = [], { jours = null } = {}) {
         if (env.genre === "voucher") {
           if (s.divergence) doutes.push("adultes");
           if (env.controles.some((c) => c !== "lieu_adresse_client")) doutes.push("controle");
+          // D20 : sans lieu de pickup (rien à imprimer), le voucher ne part pas, il ne se coche même pas à la main.
+          if (env.controles.includes("sans_lieu")) doutes.push("lieu");
         }
         env.doutes = doutes;
         // Un renvoi demandé exprès (« Renvoyer ») remet l'envoi à faire, avec une clé neuve.
         const aFaire = env.etat === "pret" || env.etat === "modifie" || !!env.renvoi;
         env.coche = aFaire && doutes.length === 0;
         // Une alerte d'adultes ou un contrôle bloquent le voucher : pas d'envoi tant qu'ils ne sont pas réglés. Le reste se coche à la main.
-        env.bloque = (env.genre === "voucher" && doutes.includes("adultes")) || doutes.includes("sans_numero") || doutes.includes("numero_autre");
+        env.bloque = (env.genre === "voucher" && (doutes.includes("adultes") || doutes.includes("lieu"))) || doutes.includes("sans_numero") || doutes.includes("numero_autre");
         env.cle = cleDEnvoi(s.reservation.id, env.genre, env.genre === "rappel" ? env.texte : (env.envoi && env.envoi.le) || "", env.renvoi || "");
       }
     }

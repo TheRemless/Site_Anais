@@ -1,2 +1,78 @@
 /* Listes et écrans secondaires (refonte, lot Listes). Chargé à la demande par chargerListesCss() (views/listes-css.mjs).
    Une section par geste, titrée par son numéro (D13, D16…). */
+
+/* D13 : panneau de détail à droite de la liste des dossiers (bureau, 1240 px et plus). La liste garde sa place, le panneau reste en vue. */
+.dossiers-zone { display: block; }
+.dossiers-panneau:empty { display: none; }
+@media (min-width: 1240px) {
+  .dossiers-zone.avec-panneau { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+  .dossiers-zone.avec-panneau .col-intitule { display: none; }
+  /* Liste étroite (panneau ouvert sous 1400 px) : la date de départ se lit dans le panneau, les montants gardent leur place. */
+  .dossiers-zone.avec-panneau .tableau-dossiers th, .dossiers-zone.avec-panneau .tableau-dossiers td { padding-left: 8px; padding-right: 8px; }
+  .panneau-dossier { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre); }
+  .tableau-dossiers .ligne-dossier { cursor: pointer; }
+  .tableau-dossiers .ligne-dossier:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+  .tableau-dossiers .ligne-choisie, .tableau-dossiers .ligne-choisie:hover { background: var(--teal-100); }
+}
+.pd-barre { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--bord); position: sticky; top: 0; background: var(--surface); }
+.pd-nav, .pd-actions { display: inline-flex; align-items: center; gap: 4px; }
+.pd-voisin svg { display: block; }
+.pd-voisin:first-child svg { transform: rotate(180deg); }
+.pd-corps { padding: 16px; display: grid; gap: 16px; }
+.pd-corps h2 { margin: 0; font-size: var(--texte-l, 1.125rem); overflow-wrap: anywhere; }
+.pd-ref { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.pd-contact { display: flex; flex-wrap: wrap; gap: 8px; }
+.pd-argent { margin: 0; display: grid; gap: 6px; }
+.pd-argent > div { display: flex; justify-content: space-between; gap: 12px; }
+.pd-argent dt { color: var(--texte-2); }
+.pd-argent dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.pd-argent .pd-reste dd { color: var(--teal-700); }
+.pd-section h3 { margin: 0 0 8px; font-size: var(--texte-s); color: var(--texte-2); font-weight: 600; }
+.pd-services { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pd-services li { display: grid; gap: 2px; }
+.pd-quand { font-size: var(--texte-s); color: var(--texte-2); }
+.pd-notes { margin: 0; white-space: pre-line; overflow-wrap: anywhere; max-height: 9em; overflow: hidden; }
+
+/* D16 : pied de liste des dossiers, nombre et totaux par devise de toute la liste filtrée. */
+.pied-liste { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 12px 8px; margin-top: 8px; border-top: 1px solid var(--bord); font-size: var(--texte-s); }
+.pied-somme { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.pied-reste { color: var(--texte-2); }
+@media (min-width: 720px) { .pied-liste-zone { position: sticky; bottom: 0; background: var(--fond); } }
+
+/* D15 : avertissements de saisie (date passée, net au-dessus du prix, contrat échu), à côté de la ligne concernée. Jamais un blocage. */
+.nd-avert { list-style: none; margin: 4px 0 12px; padding: 8px 12px; display: grid; gap: 4px; background: #fff4d6; border: 1px solid #e8d49a; border-radius: var(--rayon); color: #5a4300; font-size: var(--texte-s); line-height: 1.4; overflow-wrap: anywhere; }
+.nd-avert strong { font-weight: 700; }
+.champ + .nd-avert { margin-top: 0; }
+
+/* D17 : « Dû à ce partenaire » et « Payer » sur la fiche du partenaire ; fenêtre de paiement : services pas encore passés. */
+.pf-du { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface-2); }
+.pf-du-chiffre { display: grid; gap: 2px; min-width: 0; }
+.pf-du-libelle { font-size: var(--texte-xs); font-weight: 700; color: var(--texte-2); }
+.pf-du-somme { font-size: var(--texte-l, 1.125rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pf-du-sous { font-size: var(--texte-s); color: var(--texte-2); }
+.pf-du-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.pf-du-gestes a { min-height: var(--cible); display: inline-flex; align-items: center; }
+.pp-avenir { margin: 0 0 12px; font-size: var(--texte-s); color: var(--texte-2); }
+.pp-pourquoi { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--rayon); background: #fff4d6; border: 1px solid #e8d49a; color: #5a4300; font-size: var(--texte-s); }
+.pp-pourquoi:empty { display: none; }
+@media (max-width: 719px) { .pf-du { flex-direction: column; align-items: stretch; } .pf-du-gestes .principal { flex: 1 1 100%; } }
+@media (min-width: 1240px) and (max-width: 1399px) { .dossiers-zone.avec-panneau .col-depart { display: none; } }
+
+/* D18, D19 et D20 : demandes du site (Appeler, suite d'une demande traitée, lieu manquant), voucher sans lieu et « Prévenu par l'hôtel ». */
+.dsite-joindre { margin: 12px 0 0; }
+.dsite-joindre a { min-width: var(--cible); }
+.dsite-suite { display: grid; gap: 4px; margin: 8px 0 0; }
+.dsite-suite:empty { display: none; }
+.dsite-suite .aide { margin: 0; }
+.dsite-suite a.dsite-ouvrir { min-height: var(--cible); display: inline-flex; align-items: center; justify-self: start; }
+.dsite-lieu-manque { margin: 4px 0 0; padding: 8px 12px; border-radius: var(--rayon-controle); background: #fff4d6; border: 1px solid #e8d49a; color: #5a4300; font-size: var(--texte-s); overflow-wrap: anywhere; }
+.envoi-blocage { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px 16px; border-radius: var(--rayon-carte); background: #fff4d6; border: 1px solid #e8d49a; color: #5a4300; }
+.envoi-blocage[hidden], .envoi-prevenu[hidden] { display: none; }
+.envoi-blocage p, .envoi-prevenu p { margin: 0; overflow-wrap: anywhere; }
+.envoi-blocage .champ { margin: 0; }
+.envoi-blocage input { width: 100%; }
+.envoi-blocage-gestes, .envoi-prevenu-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.envoi-blocage-gestes button, .envoi-prevenu-gestes button { min-height: var(--cible); }
+.envoi-prevenu { display: grid; gap: 8px; margin: 12px 0 0; padding: 12px 16px; border-radius: var(--rayon-carte); background: var(--surface-2); border: 1px solid var(--bord); }
+.tag.prevenu-hotel { background: #fff4d6; color: #5a4300; font-weight: 600; }
+@media (max-width: 719px) { .envoi-blocage-gestes .principal, .envoi-prevenu-gestes .principal { flex: 1 1 100%; } }

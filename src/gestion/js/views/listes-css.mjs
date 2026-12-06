@@ -4,5 +4,5 @@ import { h } from "../ui.mjs";
 // jamais par la feuille du premier écran (budget de l'ouverture).
 export function chargerListesCss() {
   if (document.querySelector(`link[data-feuille="listes"]`)) return;
-  document.head.append(h("link", { rel: "stylesheet", "data-feuille": "listes", href: new URL("css/listes.css", document.baseURI).href }));
+  document.head.append(h("link", { rel: "stylesheet", "data-feuille": "listes", href: new URL("css/listes.css", document.baseURI || "http://localhost/gestion/").href }));
 }

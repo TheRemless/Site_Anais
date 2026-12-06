@@ -278,7 +278,8 @@ test("R447-07 : le français livré reprend les propositions de la relecture", (
 });
 
 test("R447-05 : l'écran d'envoi prévient dans les deux sens et quand une consigne manque", async () => {
-  const src = lire("src/gestion/js/views/voucher-envoi.mjs");
+  // replisLangue vit dans voucher-envoi-blocage.mjs (chargé à la demande, poids du premier écran) : on lit les deux fichiers.
+  const src = (lire("src/gestion/js/views/voucher-envoi.mjs") + lire("src/gestion/js/views/voucher-envoi-blocage.mjs"));
   assert.match(src, /const sansLibelle = langue === "en" \? !p \|\| !p\.libelle_en/, "alerte aussi pour l'anglais");
   assert.match(src, /Aucune consigne de check-in sur la fiche de la compagnie/, "consigne absente");
   assert.match(src, /if \(note \|\| langueChangee\) naviguer\(location\.hash\)/, "R447-03 : l'écran qui a ouvert la fenêtre se redessine");
@@ -392,7 +393,7 @@ test("R447-17 : un texte personnalisé en anglais sans français est signalé ; 
 test("R447-17 : m_paiement est dans la liste affichée chez Secret, et l'alerte est dite aux réglages et à l'envoi", () => {
   assert.match(lire("src/gestion/js/views/reglages-vouchers.mjs"), /k === "m_paiement"/);
   assert.match(lire("src/gestion/js/views/reglages-vouchers.mjs"), /textesSeulementEn\(r, langueEdition/);
-  assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /textesSeulementEn\(reglages\(\), langue/);
+  assert.match((lire("src/gestion/js/views/voucher-envoi.mjs") + lire("src/gestion/js/views/voucher-envoi-blocage.mjs")), /textesSeulementEn\(reglages\(\), langue/);
 });
 
 test("R447-03 : la signature d'une carte de vouchers (références courtes R-xxxxxxxx) change avec la langue, et pas avec une autre réservation", async () => {
@@ -463,7 +464,7 @@ test("R447-21 : le nom d'une langue dans une phrase de l'écran n'est jamais « 
   assert.equal(L.nomDansPhrase("fr", "fr"), "français");
   assert.equal(L.nomDansPhrase("en", "en"), "English");
   assert.equal(L.nomDansPhrase("fr", "en"), "French");
-  assert.match(lire("src/gestion/js/views/voucher-envoi.mjs"), /nomDansPhrase\(code, langueActive\(\)\)/);
+  assert.match((lire("src/gestion/js/views/voucher-envoi.mjs") + lire("src/gestion/js/views/voucher-envoi-blocage.mjs")), /nomDansPhrase\(code, langueActive\(\)\)/);
 });
 
 

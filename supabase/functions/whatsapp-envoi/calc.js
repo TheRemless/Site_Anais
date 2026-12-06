@@ -477,3 +477,12 @@ export const mediaPiece = ({ piece, taille, chemin }) => ({
   chemin_sortant: chemin,
   ...(piece.largeur ? { largeur: piece.largeur, hauteur: piece.hauteur } : {}),
 });
+
+// D20 : un voucher sans lieu de pickup ne part pas. Copie réduite de la règle de l'écran (lieuRenseigne et bloquantsVoucher, src/gestion/js/operations-calc.mjs) :
+// « rempli » veut dire au moins une lettre ou un chiffre (tests/gestion-listes-demandes-voucher.test.js compare l'expression). Le serveur ne connaît pas le type
+// du voucher : il ne refuse que le cas certain, une heure de pickup sans aucun lieu (ni sur la réservation, ni dans l'adresse de la fiche de la même entreprise,
+// que le voucher imprime alors), hors location. L'écran, lui, bloque aussi un transfert ou un tour en bateau sans heure.
+export const RE_LIEU = /[\p{L}\p{N}]/u;
+export const lieuAbsentAvecHeure = (reservation) => !!reservation && !RE_LIEU.test(String(reservation.lieu_pickup ?? "")) && RE_LIEU.test(String(reservation.heure_pickup ?? ""));
+export const lieuManquant = ({ reservation, adresseFiche = "", famille = "" }) =>
+  lieuAbsentAvecHeure(reservation) && !RE_LIEU.test(String(adresseFiche ?? "")) && famille !== "location" && !(reservation.details && reservation.details.modele_voucher === "location");

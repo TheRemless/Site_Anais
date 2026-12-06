@@ -758,6 +758,13 @@ function alerteHeure(r, maj) {
   );
 }
 
+// D20 : la phrase du blocage, et D19 : la pastille « Prévenu par l'hôtel », chargées à la demande (voucher-envoi-blocage.mjs).
+const apres = (f) => {
+  const zone = h("span", null);
+  import("./voucher-envoi-blocage.mjs").then((m) => zone.append(f(m)));
+  return zone;
+};
+
 function ligneClient(l, maj) {
   const fiche = h("a", { class: "soir-nom", href: `#/dossier/${l.dossier_id}` }, l.nom);
   const droit = peut("clients.ecrire");
@@ -803,7 +810,7 @@ function ligneClient(l, maj) {
       { class: "soir-service" },
       h("div", { class: "soir-service-titre" }, h("strong", { class: "soir-heure-texte" }, r.heure_pickup || "—"), h("span", null, r.libelle), r.date_service === jourLocal() ? h("span", { class: "tag tag-alerte" }, tr("Ce matin")) : r.date_service !== ajouterJours(jourLocal(), 1) ? h("span", { class: "tag" }, formatDate(r.date_service)) : null),
       h("p", { class: "soir-service-sous" }, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup && separerLieu(r.lieu_pickup), r.paye_sur_place ? tr("Payé sur place") : ""].filter(Boolean).join(" · ")),
-      h("div", { class: "soir-envois" }, s.rappel ? puce(s.rappel, s, maj) : null, s.voucher ? puce(s.voucher, s, maj) : null),
+      h("div", { class: "soir-envois" }, s.rappel ? puce(s.rappel, s, maj) : null, s.voucher ? puce(s.voucher, s, maj) : null, s.voucher && r.details && r.details.prevenu_hotel ? apres((m) => m.pastilleDeListe(courante(r), s.voucher.etat === "modifie")) : null),
       ...al
     );
   });

@@ -77,3 +77,24 @@ for (const recherche of ["?demo", "?demo=agence"]) {
     }
   }
 }
+
+test.describe("clavier, 1440 px", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test("liste des dossiers : Entrée ouvre le panneau et y met le focus, « Suivant » garde le focus, Échap ferme et rend le focus à la ligne", async ({ gestion, page }) => {
+    await gestion.demo("?demo", { adresse: "#/dossiers" });
+    const lignes = page.locator("tr.ligne-dossier");
+    await expect(lignes.first()).toHaveAttribute("tabindex", "0");
+    await lignes.first().focus();
+    await page.keyboard.press("Enter");
+    const panneau = page.locator(".panneau-dossier");
+    await expect(panneau).toBeFocused();
+    // Un pas « Suivant » au clavier : le focus reste sur le bouton « Suivant ».
+    await panneau.locator(".pd-voisin").nth(1).focus();
+    await page.keyboard.press("Enter");
+    await expect(panneau.locator(".pd-nav .num")).toContainText("2");
+    await expect(page.locator(".panneau-dossier .pd-voisin").nth(1)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panneau).toHaveCount(0);
+    await expect(page.locator("tr.ligne-dossier").nth(1)).toBeFocused();
+  });
+});

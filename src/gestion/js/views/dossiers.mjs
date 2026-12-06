@@ -10,8 +10,7 @@ import { pastille, vide, voyageTexte, cartes, sousTitreDossier, barreFiltres } f
 import { selecteurClient } from "./selecteur-client.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { filtreDeLEntite, filtreDepuisAdresse, adresseListe } from "../filtre-entite-calc.mjs";
-import { motsRecherche, fondDeRecherche, dossierCorrespond, totauxListe, voisinDansListe } from "../dossiers-recherche-calc.mjs";
-import { chargerListesCss } from "./listes-css.mjs";
+import { motsRecherche, fondDeRecherche, dossierCorrespond } from "../dossiers-recherche-calc.mjs";
 
 const ONGLETS = [
   ["cours", N_("En cours"), ["brouillon", "devis_envoye", "accepte", "acompte"]],
@@ -55,6 +54,9 @@ const _AFFICHAGE = [N_("Madame"), N_("Monsieur"), N_("Mademoiselle"), N_("Pays")
 const FILTRE_DEFAUT = { onglet: "cours", q: "", tri: "recents", sel: "" };
 // Le panneau de détail ne s'ouvre que là où la place le permet : liste et panneau côte à côte (D13).
 const LARGEUR_PANNEAU = "(min-width: 1240px)";
+// Une seule liste de media pour toutes les visites de l'écran ; `redessiner` est le dessin de la visite en cours.
+let bureau_ = null;
+let redessiner = null;
 const memoFiltres = new Map();
 let filtre = FILTRE_DEFAUT;
 const PAGE = 50;
@@ -63,7 +65,8 @@ const selection = new Set();
 
 export function listeDossiers() {
   selection.clear();
-  chargerListesCss();
+  // Les styles du panneau et du pied de liste : à la demande, ce fichier ne pèse rien sur le code du premier écran.
+  import("./listes-css.mjs").then((m) => m.chargerListesCss());
   filtre = filtreDeLEntite(memoFiltres, etat.entiteId, FILTRE_DEFAUT);
   // Un lien du tableau de bord ouvre directement le bon onglet (#/dossiers?onglet=encaisser) ; notre propre adresse rend l'onglet et le tri
   // de l'entreprise qui l'a écrite, sans toucher à la recherche (voir filtre-entite-calc.mjs).
@@ -98,60 +101,43 @@ export function listeDossiers() {
   const taxi = modeTaxi();
   let limite = PAGE;
   // Panneau de détail (D13) : au bureau seulement, chargé à la demande. Le dossier choisi est gardé dans le filtre de l'entreprise.
-  const bureau = window.matchMedia(LARGEUR_PANNEAU);
+  if (!bureau_) (bureau_ = window.matchMedia(LARGEUR_PANNEAU)).addEventListener("change", () => redessiner && redessiner());
+  const bureau = bureau_;
   const zonePanneau = h("div", { class: "dossiers-panneau" });
   const zone = h("div", { class: "dossiers-zone" }, corps, zonePanneau);
   let jetonPanneau = 0;
+  let auClavier = false;
   let lignesAffichees = [];
   const ligneDe = (id) => zone.querySelector(`tr[data-dossier="${CSS.escape(String(id))}"]`);
   async function majPanneau() {
     const jeton = ++jetonPanneau;
-    const r = bureau.matches && filtre.sel ? lignesAffichees.find((x) => x.dossier.id === filtre.sel) : null;
-    zone.classList.toggle("avec-panneau", !!r);
-    zone.querySelectorAll("tr[data-dossier]").forEach((tr_) => { const choisi = !!r && tr_.dataset.dossier === String(filtre.sel); tr_.classList.toggle("ligne-choisie", choisi); if (choisi) tr_.setAttribute("aria-current", "true"); else tr_.removeAttribute("aria-current"); });
-    if (!r) return void vider(zonePanneau);
-    const { panneauDossier } = await import("./dossiers-panneau.mjs");
+    if (!filtre.sel && !zone.classList.contains("avec-panneau")) return;
+    const m = await import("./dossiers-panneau.mjs");
     if (jeton !== jetonPanneau) return;
-    const ids = lignesAffichees.map((x) => x.dossier.id);
-    const rang = ids.indexOf(r.dossier.id);
-    vider(zonePanneau);
-    zonePanneau.append(panneauDossier({ resume: r, rang: rang + 1, sur: ids.length, precedent: rang > 0, suivant: rang < ids.length - 1, voisin: (sens) => { const id = voisinDansListe(ids, r.dossier.id, sens); if (id) choisir(id, { garder: true }); }, fermer: () => { const ligne = ligneDe(r.dossier.id); filtre.sel = ""; majPanneau(); if (ligne) ligne.focus(); } }));
+    const focus = auClavier;
+    auClavier = false;
+    m.montrerPanneau({ zone, zonePanneau, filtre, lignes: lignesAffichees, actif: bureau.matches, focus, choisir, maj: majPanneau, ligneDe });
   }
-  function choisir(id, { garder = false } = {}) {
+  function choisir(id) {
     filtre.sel = id;
     // Le voisin peut être au-delà de la page affichée : on la prolonge pour que la ligne choisie se voie dans la liste.
     const rang = lignesAffichees.findIndex((x) => x.dossier.id === id);
     if (rang >= limite) { limite = Math.ceil((rang + 1) / PAGE) * PAGE; dessiner(); return; }
     majPanneau();
-    if (garder) { const ligne = ligneDe(id); if (ligne) ligne.scrollIntoView({ block: "nearest" }); }
+    const ligne = ligneDe(id);
+    if (ligne) ligne.scrollIntoView({ block: "nearest" });
   }
-  bureau.addEventListener("change", function surChangement() {
-    if (!zone.isConnected) return bureau.removeEventListener("change", surChangement);
-    dessiner();
-  });
+  redessiner = () => zone.isConnected && dessiner();
   // Les cases, liens et boutons d'une ligne gardent leur geste : seul le reste de la ligne ouvre le panneau.
-  // Le nom du client ouvre le panneau (clic simple) ; la fiche s'ouvre par « Ouvrir la fiche », le double-clic ou Ctrl/Cmd + clic.
+  // Le nom du client ouvre le panneau (clic simple) ; la fiche s'ouvre par « Ouvrir la fiche » ou Ctrl/Cmd + clic.
   const surLigne = (id) => (e) => {
     if (!bureau.matches) return;
     if (e.type === "click" && e.target.closest("td a[href^='#/dossier/']") && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button)) { e.preventDefault(); return choisir(id); }
     if (e.target.closest("a, button, input, label, select")) return;
     if (e.type === "keydown" && !(e.target === e.currentTarget && (e.key === "Enter" || e.key === " "))) return;
-    if (e.type === "keydown") e.preventDefault();
+    if (e.type === "keydown") { e.preventDefault(); auClavier = true; }
     choisir(id);
   };
-
-  // Pied de liste (D16) : le nombre de dossiers et, pour qui voit les montants, les totaux de TOUTE la liste filtrée, par devise.
-  function piedDeListe(lignes) {
-    const sommes = peut("finances.voir") ? totauxListe(lignes) : [];
-    const exclus = lignes.filter((r) => r.statut === "annule" || r.statut === "sans_suite").length;
-    return h(
-      "div",
-      { class: "pied-liste", role: "status" },
-      h("strong", null, pluriel(lignes.length, N_("{n} dossier"), N_("{n} dossiers"))),
-      ...sommes.map((t) => h("span", { class: "pied-somme" }, tr("Total {montant}", { montant: formatMontant(t.total, t.devise) }), t.reste > 0 ? h("span", { class: "pied-reste" }, tr("dont à encaisser {montant}", { montant: formatMontant(t.reste, t.devise) })) : null)),
-      sommes.length && exclus ? h("span", { class: "aide" }, tr("Sans les dossiers annulés ou sans suite.")) : null
-    );
-  }
 
   function dessiner() {
     // Une recherche porte sur tous les dossiers : un dossier soldé ou annulé ne doit pas devenir introuvable parce qu'un autre onglet est ouvert.
@@ -168,7 +154,7 @@ export function listeDossiers() {
     const fond = (r) => {
       const rs = parDossier.get(r.dossier.id) || [];
       const avecLieux = excursions || taxi;
-      const adresse = avecLieux && r.client && r.client.adresse ? String(r.client.adresse).split("\n")[0] : "";
+      const adresse = avecLieux && r.client && r.client.adresse && !(r.client.entite_id && r.client.entite_id !== etat.entiteId) ? String(r.client.adresse).split("\n")[0] : "";
       return fondDeRecherche({ nom: nomClient(r.client), ref: r.dossier.ref, pays: r.dossier.pays, bandeau: r.dossier.bandeau, services: rs.map((x) => x.libelle), hotels: avecLieux ? [adresse, ...rs.map((x) => x.lieu_pickup)] : [], telephones: [r.client && r.client.telephone] });
     };
     const lignes = resumes()
@@ -201,6 +187,7 @@ export function listeDossiers() {
     }
     // Revenir de la fiche : la page affichée doit contenir le dossier gardé (sinon la ligne n'existerait pas pour reprendre sa place).
     if (filtre.sel) { const rang = lignes.findIndex((r) => r.dossier.id === filtre.sel); if (rang >= limite) limite = Math.ceil((rang + 1) / PAGE) * PAGE; }
+    const pied = h("div", { class: "pied-liste-zone" });
     const cocher = (r) => h("label", { class: "case-zone" }, h("input", { type: "checkbox", "aria-label": tr("Sélectionner {nomClient}", { nomClient: nomClient(r.client) }), checked: selection.has(r.dossier.id), onchange: (e) => { if (e.target.checked) selection.add(r.dossier.id); else selection.delete(r.dossier.id); majBarre(); } }));
     corps.append(
       cartes(lignes.slice(0, limite), (r) => [
@@ -224,7 +211,7 @@ export function listeDossiers() {
           lignes.slice(0, limite).map((r) =>
             h(
               "tr",
-              { "data-dossier": r.dossier.id, tabindex: "0", class: "ligne-dossier", onclick: surLigne(r.dossier.id), onkeydown: surLigne(r.dossier.id), ondblclick: () => bureau.matches && naviguer(`#/dossier/${r.dossier.id}`) },
+              { "data-dossier": r.dossier.id, tabindex: bureau.matches ? "0" : null, class: "ligne-dossier", onclick: surLigne(r.dossier.id), onkeydown: surLigne(r.dossier.id) },
               groupee ? h("td", { class: "case-cellule" }, cocher(r)) : null,
               h("td", { "data-label": tr("Client") }, h("a", { href: `#/dossier/${r.dossier.id}` }, nomClient(r.client)), h("span", { class: "ref ref-sous" }, r.dossier.ref)),
               h("td", { "data-label": tr("Intitulé"), class: "col-intitule" }, voyageTexte(r.dossier.bandeau, r.dossier.pays)),
@@ -236,8 +223,10 @@ export function listeDossiers() {
           )
         )
       ),
-      piedDeListe(lignes)
+      pied
     );
+    // Le pied (nombre et totaux) se dessine avec le panneau : même fichier, chargé à la demande.
+    import("./dossiers-panneau.mjs").then((m) => { if (corps.contains(pied)) pied.replaceChildren(m.piedDeListe(lignes)); });
     if (lignes.length > limite) corps.append(h("p", { class: "plus" }, h("button", { class: "secondaire", type: "button", onclick: () => ((limite += PAGE), dessiner()) }, tr("Afficher plus ({x} restants)", { x: lignes.length - limite }))));
     else if (lignes.length > PAGE) corps.append(h("p", { class: "aide plus" }, tr("{n} dossiers affichés.", { n: lignes.length })));
     majPanneau();

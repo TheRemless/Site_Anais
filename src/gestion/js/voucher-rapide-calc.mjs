@@ -153,6 +153,7 @@ export const telephoneValide = (t) => {
   return /^(\+|00)/.test(s) ? verifierTelephoneClient(s).ok : true;
 };
 
+export const RE_LIEU = /[\p{L}\p{N}]/u;
 // Contrôle avant l'aperçu : { champ: code d'erreur } (codes de TH, « e_… »). Vide = tout est bon.
 // `avant` : la réservation d'une course déjà créée que l'on corrige (null pour une nouvelle course). Le choix des sièges n'y est exigé que si
 // les enfants changent ou si un choix déjà posé est effacé, comme siegesExiges de la fiche de réservation (relecture de la PR 327).
@@ -161,7 +162,9 @@ export function erreursVoucher(v, { avant = null } = {}) {
   // Retour au point de départ : pas de drop-off, mais un programme obligatoire (en anglais, il s'imprime) et une durée lisible si elle est donnée.
   for (const c of ["nom", "pickup", estRetour(v) ? "programme" : "dropoff"]) {
     const t = String(v[c] || "").trim();
-    if (!t) e[c] = "e_vide";
+    // Un lieu de prise en charge fait d'espaces insécables, de caractères invisibles, d'un tiret ou de points n'est rien (D20 : la même lecture que lieuRenseigne,
+    // operations-calc.mjs, dont ce module ne dépend pas ; un essai compare les deux expressions).
+    if (!t || (c === "pickup" && !RE_LIEU.test(t))) e[c] = "e_vide";
     else if (contientThai(t)) e[c] = "e_thai";
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v.date || ""))) e.date = "e_date";

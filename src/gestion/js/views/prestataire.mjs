@@ -63,6 +63,14 @@ export function changerReservation(r, apres) {
     apercu.textContent = [place && a.avant === a.apres ? "" : total, place, a.enfantAjoute ? tr("La ligne enfant est ajoutée au tarif enfant du catalogue.") : "", a.raison ? texteRaisonEnfant(a.raison) : ""].filter(Boolean).join(" ");
   };
   for (const i of [date, adultes, enfants]) i.addEventListener("input", majApercu);
+  // Prévenir sans bloquer (D15) : une nouvelle date passée, ou après la fin du contrat du partenaire. Le code des avertissements se charge à la première
+  // saisie de date (avertissements-saisie.mjs) : la fenêtre s'ouvre sans lui.
+  const avert = h("div", { "aria-live": "polite" });
+  date.addEventListener("input", () => {
+    const saisie = date.value;
+    // Si la date a encore changé pendant le chargement, la dernière saisie l'emporte.
+    import("./avertissements-saisie.mjs").then((m) => date.value === saisie && m.avertirChangementDate(avert, { reservation: r, date: saisie }));
+  });
   const fermer = modal(
     tr("Changer la réservation"),
     h(
@@ -70,6 +78,7 @@ export function changerReservation(r, apres) {
       { class: "modal-corps changer-reservation" },
       h("p", { class: "aide" }, r.libelle),
       h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), date), champ(tr("Heure de pickup"), heure)),
+      avert,
       champ(tr("Lieu de pickup"), lieu),
       h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), adultes), champ(tr("Enfants"), enfants), p.bebes > 0 ? champ(tr("Bébés"), bebes) : null),
       h("p", { class: "aide" }, tr("La facture suit la date et les personnes : le nouveau total s'affiche avant l'enregistrement.")),
