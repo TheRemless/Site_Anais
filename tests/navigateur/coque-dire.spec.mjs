@@ -3,7 +3,7 @@
 // et sans droit de voir l'argent ; clavier simulé ; collage refusé et permis ; hors connexion ; envoi réel à l'Assistant de la démo ; retour
 // du navigateur ; aucun recouvrement entre la barre, la feuille et le contenu.
 import { test, expect } from "./aides.mjs";
-import { touches, LIBRE } from "./barres.mjs";
+import { touches, LIBRE, pose } from "./barres.mjs";
 
 const ECRANS = [
   { nom: "402 x 750", viewport: { width: 402, height: 750 }, telephone: true },
@@ -111,17 +111,39 @@ for (const { nom: ecran, viewport, telephone, couche } of ECRANS) {
         });
 
         if (telephone)
-          test("clavier simulé : la feuille reste au-dessus, le champ et ses boutons visibles", async ({ gestion, page }) => {
-            test.skip(!(await aDansLeMenu(page, "#/agent")), "sans Assistant, la feuille n'a pas de champ");
-            await ouvrirDire(gestion, page, telephone);
+          test("clavier simulé : la feuille reste au-dessus, le champ et ses boutons visibles (sans Assistant : aucun clavier)", async ({ gestion, page }) => {
+            const assistant = await aDansLeMenu(page, "#/agent");
+            const feuille = await ouvrirDire(gestion, page, telephone);
             const clavier = couche ? 190 : 300;
             // iOS : le clavier réduit la partie visible (visualViewport) sans changer la page.
-            await page.evaluate((k) => {
-              const vv = window.visualViewport;
-              const h = innerHeight - k;
-              Object.defineProperty(vv, "height", { configurable: true, get: () => h });
-              vv.dispatchEvent(new Event("resize"));
-            }, clavier);
+            const simulerClavier = () =>
+              page.evaluate((k) => {
+                const vv = window.visualViewport;
+                const h = innerHeight - k;
+                Object.defineProperty(vv, "height", { configurable: true, get: () => h });
+                vv.dispatchEvent(new Event("resize"));
+              }, clavier);
+            if (!assistant) {
+              // Sans Assistant (la démo agence) : pas de champ, donc rien ne doit ouvrir le clavier, ni l'amorce du geste ni la feuille.
+              await expect(feuille.locator("#dire-champ")).toHaveCount(0);
+              await expect(page.locator(".dire-amorce")).toHaveCount(0);
+              expect(await page.evaluate(() => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "") || !!document.activeElement?.isContentEditable), "aucun champ actif").toBe(false);
+              await expect(feuille.locator(".dire-note")).toHaveText(gestion.t("L'Assistant n'est pas allumé ici : les raccourcis ci-dessus marchent sans lui."));
+              // Une baisse de la partie visible sans champ actif n'est pas un clavier : la feuille garde ses raccourcis, entiers et touchables.
+              await simulerClavier();
+              await pose(page);
+              await expect(page.locator("html")).not.toHaveClass(/(^|\s)clavier(\s|$)/);
+              const boite = await rect(feuille);
+              const raccourcis = feuille.locator(".dire-sugg button, .dire-nouveau, .dire-signaler");
+              expect(await raccourcis.count(), "des raccourcis").toBeGreaterThan(0);
+              for (const r of await raccourcis.evaluateAll((l) => l.map((n) => n.getBoundingClientRect().toJSON()))) {
+                expect(r.height, "cible de 44 px").toBeGreaterThanOrEqual(44);
+                expect(r.top, "dans la feuille").toBeGreaterThanOrEqual(boite.top - 0.5);
+              }
+              expect(await touches(raccourcis.first())).toEqual(LIBRE);
+              return;
+            }
+            await simulerClavier();
             await expect(page.locator("html")).toHaveClass(/clavier/);
             await expect.poll(async () => (await rect(page.locator(".modal-fond .modal.dire"))).bottom).toBeLessThanOrEqual(viewport.height - clavier + 1);
             for (const b of ["#dire-champ", ".dire-coller", ".dire-envoyer"]) {
