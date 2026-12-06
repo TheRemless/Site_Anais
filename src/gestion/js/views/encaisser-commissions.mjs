@@ -11,8 +11,9 @@ import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
 import { apercuFacture } from "./suivi-facture.mjs";
 import { separerNets } from "../nets-documents.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
-import { lireMontant } from "../montant-calc.mjs";
+import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
 
 // Un seul encaissement à la fois, même si l'écran est redessiné pendant l'envoi : pas de double clic, pas de double encaissement.
 let envoiEnCours = false;
@@ -225,7 +226,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
   const ouvrirFeuille = (dossiers) => {
     if (!dossiers.length || envoiEnCours) return;
     // La feuille appartient à l'entreprise où elle a été ouverte : rien ne s'écrit si elle n'est plus là (perimee).
-    const date = saisie(h("input", { id: "enc-date", type: "date", value: ajd, max: ajd, required: true }), "date");
+    const date = saisie(h("input", { id: "enc-date", type: "date", value: jourLocal(), max: jourLocal(), required: true }), "date");
     const memo = lireMoyen();
     const moyen = h("select", { id: "enc-moyen" }, moyens.map((m) => h("option", { value: m.id, selected: m.id === memo }, tr(m.label))));
     const totalTexte = h("p", { class: "enc-total", "aria-live": "polite" });
@@ -315,6 +316,11 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
             // Tout se vérifie avant d'écrire quoi que ce soit : un dossier mal rempli n'en laisse pas d'autres à moitié encaissés.
             const plan = [];
             [date, ...blocs.flatMap((b) => Object.values(b.champs))].forEach((c) => erreurChamp(c, null));
+            // La feuille est en novalidate : le max du champ ne suffit pas, la date se contrôle comme celle d'un paiement.
+            if (erreurDatePaiement(date.value, jourLocal()) === "futur") {
+              erreurChamp(date, tr("La date du paiement ne peut pas être dans le futur."));
+              return date.focus();
+            }
             for (const b of blocs) {
               const raison = raisonIllisible(b.montant);
               if (raison) return refuserMontant(b.montant, raison);

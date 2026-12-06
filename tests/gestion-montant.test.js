@@ -2,11 +2,11 @@
 // un point ou une virgule suivis de trois chiffres séparent les milliers, ce qui ne se lit pas sûrement est refusé avec sa raison.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lireMontant, MONTANT_MAX } from "../src/gestion/js/montant-calc.mjs";
-import { erreurDatePaiement } from "../src/gestion/js/dossier-gestes-calc.mjs";
+import { lireMontant, erreurDatePaiement, MONTANT_MAX } from "../src/gestion/js/montant-calc.mjs";
 import { montantSaisi } from "../src/gestion/js/nets-reservation-calc.mjs";
 import { prixSaisi } from "../src/gestion/js/voucher-rapide-calc.mjs";
 import { valeursCommission } from "../src/gestion/js/taxi-calc.mjs";
+import { lireConfirmation } from "../src/gestion/js/confirmation-calc.mjs";
 
 const lu = (textes, valeur) => textes.forEach((t) => assert.deepEqual(lireMontant(t), { valeur }, JSON.stringify(t)));
 const refuse = (textes, erreur) => textes.forEach((t) => assert.deepEqual(lireMontant(t), { erreur }, JSON.stringify(t)));
@@ -61,4 +61,8 @@ test("les autres lecteurs de montant passent par la même règle", () => {
   assert.equal(valeursCommission("1.80.5"), null);
   assert.equal(prixSaisi("THB 2,700"), 2700);
   assert.equal(prixSaisi("2700 บาท"), 2700);
+});
+
+test("un prix collé garde sa lecture quand une ponctuation le suit", () => {
+  for (const [texte, prix] of [["Price: 2,700.", "2700"], ["Price: 2700.-", "2700"], ["Price: 1,500,", "1500"], ["Price: 2.700 THB.", "2700"]]) assert.equal(lireConfirmation(texte).valeurs.prix, prix, texte);
 });

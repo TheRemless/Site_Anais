@@ -6,8 +6,8 @@
 import { etat, inserer, modifier, chargerDossier, resumeDossierDans, reglagesDe } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate, arrondi, acceptationAuPaiement, acompteDu } from "../calc.mjs";
-import { typePaiement, paiementEnDouble, erreurDatePaiement } from "../dossier-gestes-calc.mjs";
-import { lireMontant } from "../montant-calc.mjs";
+import { typePaiement, paiementEnDouble } from "../dossier-gestes-calc.mjs";
+import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { tr } from "../i18n.mjs";

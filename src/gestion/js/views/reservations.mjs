@@ -27,7 +27,8 @@ import { prestataires } from "../apporteurs-calc.mjs";
 import { puceMode, regleCommissionDe } from "./mode-reglement.mjs";
 import { champsNetsChanges } from "../nets-reservation-calc.mjs";
 import { entreeMontant, montrerCompris, refusMontant } from "./champ-montant.mjs";
-import { lireMontant } from "../montant-calc.mjs";
+import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, appliquerChangements, questionAnnulation, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
 export { synchroniserDatesDossier };
 import { ouvrirFeuilleDuJour } from "./feuille-jour.mjs";
@@ -491,7 +492,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const estSurPlace = () => surPlace.valeur() === SUR_PLACE;
   const commissionPrevue = entreeMontant({ id: "r-com", value: n && n.commission_prevue != null ? n.commission_prevue : "" });
   const commissionRecue = entreeMontant({ id: "r-com-recue", value: n && n.commission_recue != null ? n.commission_recue : "" });
-  const commissionLe = h("input", { id: "r-com-le", type: "date", value: (n && n.commission_recue_le) || "" });
+  const commissionLe = h("input", { id: "r-com-le", type: "date", max: jourLocal(), value: (n && n.commission_recue_le) || "", onchange: () => erreurChamp(commissionLe, null) });
   const regleCommission = h("span", null);
   // La commission attendue se calcule d'après la règle chiffrée du partenaire tant qu'on ne l'a pas saisie soi-même.
   let commissionSaisie = commissionPrevue.value !== "";
@@ -737,6 +738,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
             erreurChamp(champSieges, tr("Plus de sièges que d'enfants et de bébés : vérifiez, puis enregistrez de nouveau pour confirmer."));
           }
         }
+        // Commission reçue : pas à une date future. Seule une date changée ici est refusée, une ancienne n'empêche pas de corriger le reste.
+        erreurChamp(commissionLe, null);
+        if (commissionLe.value && commissionLe.value !== ((n && n.commission_recue_le) || "") && erreurDatePaiement(commissionLe.value, jourLocal()) === "futur") erreurChamp(commissionLe, tr("La date du paiement ne peut pas être dans le futur."));
         propresR.verifier();
         if (focusPremiereErreur(e.target)) return;
         if (blocOptions && blocOptions.erreur()) return toast(blocOptions.erreur(), true);

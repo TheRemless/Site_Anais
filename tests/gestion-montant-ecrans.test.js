@@ -26,6 +26,7 @@ const P = await import("../src/gestion/js/views/paiement-partenaire.mjs");
 const { ligneAPayer } = await import("../src/gestion/js/paiements-partenaire-calc.mjs");
 const { jourLocal } = await import("../src/gestion/js/contexte-org.mjs");
 const { ajouterJours } = await import("../src/gestion/js/calc.mjs");
+const { entreeMontant } = await import("../src/gestion/js/views/champ-montant.mjs");
 after(() => setTimeout(() => process.exit(process.exitCode || 0), 50).unref());
 
 const { etat } = E;
@@ -69,7 +70,7 @@ test("fiche du dossier : date future et montant ambigu refusés sans rien écrir
   $("#p-date").value = jourLocal();
   taper(montant, "1.80.5");
   await envoyer(montant);
-  assert.match(erreurs().join(" "), /plusieurs façons/);
+  assert.match(erreurs().join(" "), /Montant ambigu/);
   assert.equal(paiementsDe(dossier.id).length, avant);
 
   taper(montant, "1.800");
@@ -106,7 +107,7 @@ test("paiement au partenaire : « 1.800 » payé 1800, un montant illisible refu
   assert.equal(montant.getAttribute("type"), "text");
   taper(montant, "1.80.5");
   await envoyer(montant);
-  assert.match(erreurs().join(" "), /plusieurs façons/);
+  assert.match(erreurs().join(" "), /Montant ambigu/);
   assert.ok(!net().net_paye);
   taper(montant, "1.800");
   await envoyer(montant);
@@ -128,6 +129,13 @@ test("commission encaissée : la feuille s'ouvre et « 1,100 » vaut 1100", asyn
   assert.match(montants[0].closest(".champ").textContent, /Compris : .*1.?100/);
   const total = Number($(".enc-total").textContent.replace(/[^\d]/g, ""));
   assert.equal(total, 1100 * montants.length);
+  // Une date de réception future : rien ne s'écrit (le formulaire est en novalidate, le max du champ ne suffit pas).
+  const recues = () => etat.brut.reservations_nets.filter((n) => n.commission_recue > 0).length;
+  const avant = recues();
+  $("#enc-date").value = demain();
+  await envoyer(montants[0]);
+  assert.match(erreurs().join(" "), /ne peut pas être dans le futur/);
+  assert.equal(recues(), avant);
 });
 
 test("fiche d'une réservation : « 1.800 » vendu 1800, un montant illisible refusé", async () => {
@@ -139,10 +147,16 @@ test("fiche d'une réservation : « 1.800 » vendu 1800, un montant illisible re
   const vente = $("#r-vente");
   taper(vente, "1.80.5");
   await envoyer(vente);
-  assert.match(erreurs().join(" "), /plusieurs façons/);
+  assert.match(erreurs().join(" "), /Montant ambigu/);
   taper(vente, "1.800");
   await envoyer(vente);
   await attendre(100);
   assert.equal(fini, true);
   assert.equal(etat.brut.reservations.find((x) => x.id === neuve.id).montant_vente, 1800);
+});
+
+test("un nombre prérempli par le code n'est jamais relu mille fois trop grand", () => {
+  assert.equal(entreeMontant({ value: 33.333 }).value, "33.33");
+  assert.equal(entreeMontant({ value: 0.1 + 0.2 }).value, "0.3");
+  assert.equal(entreeMontant({ value: "" }).value, "");
 });

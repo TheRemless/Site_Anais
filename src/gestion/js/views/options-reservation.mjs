@@ -43,7 +43,8 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
   const attentes = [];
   let prestationId = r.prestation_id || null;
   const prestation = (id) => etat.db.prestations.find((p) => p.id === id) || null;
-  const totalDe = (o) => (nb(o.unitaire) || 0) * (Number(o.qte) || 1);
+  // Un séparateur en fin de frappe (« 150, ») ne vide pas le total ; erreur() le refuse à l'enregistrement.
+  const totalDe = (o) => (nb(String(o.unitaire ?? "").replace(/[.,]$/, "")) || 0) * (Number(o.qte) || 1);
   const somme = (liste) => arr(liste.reduce((s, o) => s + totalDe(o), 0));
   const majVente = (avant) => {
     const v = nb(vente.value);

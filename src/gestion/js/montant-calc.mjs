@@ -39,3 +39,10 @@ export function lireMontant(texte) {
   const valeur = Number(n);
   return valeur > MONTANT_MAX ? { erreur: "trop_grand" } : { valeur };
 }
+
+// La date d'un paiement : obligatoire, jamais dans le futur (la règle du paiement partenaire, paiements-partenaire-calc.mjs).
+// `ajd` : le jour dans le fuseau de l'organisation. Rend "date", "futur" ou null.
+export function erreurDatePaiement(date, ajd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return "date";
+  return ajd && date > ajd ? "futur" : null;
+}
