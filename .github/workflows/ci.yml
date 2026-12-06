@@ -121,12 +121,18 @@ jobs:
       - run: node tests/deno/verifier.mjs
 
   # La démo dans un vrai Chromium (tests/navigateur) : menus, adresses, dix parcours, reprise d'une démo enregistrée par la version en ligne.
-  navigateur:
-    name: Essais navigateur (démo)
+  # Deux machines (07.12.2026) : la suite seule dépassait les 7 minutes de globalTimeout (292 essais joués en 7,0 min, 21 jamais lancés).
+  # Chacune joue la moitié des essais sous le même budget ; le job « Essais navigateur (démo) » plus bas rend un seul verdict pour les deux.
+  navigateur-part:
+    name: Essais navigateur (démo, part ${{ matrix.part }}/2)
     needs: perimetre
     if: needs.perimetre.outputs.gestion == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -153,7 +159,7 @@ jobs:
       - run: npx playwright install chromium-headless-shell
         working-directory: tests/navigateur
 
-      - run: npx playwright test
+      - run: npx playwright test --shard=${{ matrix.part }}/2
         working-directory: tests/navigateur
         env:
           # Sur master, la version d'avant est la pointe d'avant la poussée ; dans une PR, celle de origin/master.
@@ -162,10 +168,24 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
-          name: traces-navigateur
+          name: traces-navigateur-${{ matrix.part }}
           path: tests/navigateur/traces
           retention-days: 7
           if-no-files-found: ignore
+
+  # Le verdict des deux parts sous le nom d'avant, celui que docs/gestion/ci.md demande de rendre obligatoire. Sauté avec elles quand la PR ne
+  # touche pas Gestion ; rouge si une part échoue, est annulée ou n'a pas tourné alors qu'elle le devait.
+  navigateur:
+    name: Essais navigateur (démo)
+    needs: [perimetre, navigateur-part]
+    if: always() && needs.perimetre.outputs.gestion == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          test "$RESULTAT" = success || { echo "::error::essais navigateur : $RESULTAT"; exit 1; }
+        env:
+          RESULTAT: ${{ needs.navigateur-part.result }}
 
   test:
     runs-on: ubuntu-latest
