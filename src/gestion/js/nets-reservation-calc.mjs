@@ -1,6 +1,8 @@
 // Nets et commission d'une réservation dans le formulaire : seuls les champs changés depuis l'ouverture s'écrivent.
 // La base calcule elle-même le net et la commission prévus à la création et quand le tarif, les personnes ou le mode changent (migration 32) :
 // réécrire la valeur lue à l'ouverture effacerait ce recalcul, et la base la prendrait ensuite pour une saisie à la main.
+import { lireMontant } from "./montant-calc.mjs";
+
 const vide = (v) => v === null || v === undefined || v === "";
 const egal = (a, b) => (vide(a) ? vide(b) : !vide(b) && (typeof a === "number" || typeof b === "number" ? Number(a) === Number(b) : String(a) === String(b)));
 
@@ -22,11 +24,10 @@ export function champSaisieRapide(r, n, { nets = false, ecrit = false, taxi = fa
   return vide(n && n[champ]) ? champ : null;
 }
 
-// Montant tapé dans la saisie rapide : « 1 200 », « 1'200 », « 1200,50 ». { valeur } ou { erreur: "vide" | "invalide" | "negatif" }.
+// Montant tapé dans la saisie rapide et dans le net d'une ligne : lu par lireMontant (montant-calc.mjs).
+// { valeur } ou { erreur: "vide" | "invalide" | "negatif" }.
 export function montantSaisi(texte) {
-  const t = String(texte ?? "").trim().replace(/[\s  ']/g, "").replace(",", ".");
-  if (!t) return { erreur: "vide" };
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t)) return { erreur: "invalide" };
-  const v = Math.round(Number(t) * 100) / 100;
-  return v < 0 ? { erreur: "negatif" } : { valeur: v };
+  const lu = lireMontant(texte);
+  if (lu.erreur === undefined) return { valeur: lu.valeur };
+  return { erreur: lu.erreur === "vide" || lu.erreur === "negatif" ? lu.erreur : "invalide" };
 }

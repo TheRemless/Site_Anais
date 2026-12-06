@@ -4815,3 +4815,4 @@ import { EN_THAI } from "./i18n-en-thai.mjs"; for (const [k, v] of Object.entrie
 import { EN_PAIEMENTS_PARTENAIRE } from "./i18n-en-paiements-partenaire.mjs"; for (const [k, v] of Object.entries(EN_PAIEMENTS_PARTENAIRE)) if (!(k in EN)) EN[k] = v; // payer les partenaires (migration 236)
 import { EN_V3 } from "./i18n-en-v3.mjs"; for (const [k, v] of Object.entries(EN_V3)) if (!(k in EN)) EN[k] = v; // langue des vouchers (V3, 02.12.2026)
 import { EN_CARTES_ARGENT } from "./i18n-en-cartes-argent.mjs"; for (const [k, v] of Object.entries(EN_CARTES_ARGENT)) if (!(k in EN)) EN[k] = v; // cartes d'argent de l'Assistant (04.12.2026)
+import { EN_MONTANT } from "./i18n-en-montant.mjs"; for (const [k, v] of Object.entries(EN_MONTANT)) if (!(k in EN)) EN[k] = v; // champs de montant (06.12.2026)

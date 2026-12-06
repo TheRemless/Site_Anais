@@ -4,13 +4,15 @@
 // Le calcul vit dans encaisser-calc.mjs : chaque total affiché est la somme des montants de sa liste.
 import { etat, nomClient, chargerDossier, appliquerLignes, naviguer } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
-import { h, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone } from "../ui.mjs";
+import { h, modal, confirmer, toast, saisie, erreurChamp, focusPremiereErreur, icone } from "../ui.mjs";
 import { aujourdhui, formatDate, ajouterJours, arrondi } from "../calc.mjs";
 import { aRecevoirParPartenaire, recuesParPartenaire, sommeRestes, sommeMontants, natureMontant, ecrituresEncaissement, VALEURS_ANNULATION, MOTIFS_ECART, NOTE_ECART_MAX, correctionCommission, derniereCorrection, texteCorrection, luCorrection, retourEncaisser, CLE_RETOUR, MOTIFS_CORRECTION, NOTE_CORRECTION_MAX } from "../encaisser-calc.mjs";
 import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
 import { apercuFacture } from "./suivi-facture.mjs";
 import { separerNets } from "../nets-documents.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 
 // Un seul encaissement à la fois, même si l'écran est redessiné pendant l'envoi : pas de double clic, pas de double encaissement.
 let envoiEnCours = false;
@@ -35,6 +37,14 @@ const garderMoyen = (v) => {
 const libelleMotif = (k) => {
   const m = MOTIFS_ECART.find(([cle]) => cle === k);
   return m ? tr(m[1]) : "";
+};
+
+// Le montant tapé, lu par lireMontant, ou null (vide ou illisible).
+const montantDe = (entree) => lireMontant(entree.value).valeur ?? null;
+// Un montant écrit mais illisible : sa raison, sous le champ. Vide : le message propre à la feuille le demande.
+const raisonIllisible = (entree) => {
+  const { erreur } = lireMontant(entree.value);
+  return erreur && erreur !== "vide" ? refusMontant(erreur) : "";
 };
 
 // Les services d'un dossier chez ce partenaire, en une ligne : libellés et dates.
@@ -225,7 +235,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       const dossier = dossierDe(d.dossier_id);
       const sans = d.sansCommission === d.reservations.length;
       const id = `enc-m-${i}`;
-      const montant = saisie(h("input", { id, type: "number", min: "0", step: "any", inputmode: "decimal", value: sans ? "" : String(d.reste), required: true }), "montant");
+      const montant = entreeMontant({ id, value: sans ? "" : String(d.reste), required: true });
       const nom = `enc-suite-${i}`;
       const radio = (valeur, libelle) => {
         const label = h("label", { class: "case" }, h("input", { type: "radio", name: nom, value: valeur }), h("span", null, libelle));
@@ -243,7 +253,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       const ecartTexte = h("p", { class: "ecart-reception", "aria-live": "polite" });
       const choixMotif = h("fieldset", { class: "enc-motif", hidden: true }, h("legend", null, tr("Motif de l'écart")), h("div", { class: "puces" }, motifs.map((m) => m.label)), h("div", { class: "champ" }, h("label", { for: `enc-note-${i}` }, tr("Note (facultative)")), note));
       const lire = () => {
-        const v = num(montant.value);
+        const v = montantDe(montant);
         const nature = natureMontant(d, v);
         const suite = nature === "moins" ? (plusTard.input.checked ? "plus_tard" : solder.input.checked ? "solder" : null) : "solder";
         const motif = (motifs.find((m) => m.input.checked) || {}).input;
@@ -273,7 +283,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       return { d, montant, lire, majBloc, noeud, champs: { montant, suite: plusTard.input, motif: motifs[0].input } };
     });
     const majTotal = () => {
-      const montants = blocs.map((b) => num(b.montant.value));
+      const montants = blocs.map((b) => montantDe(b.montant));
       const t = sommeMontants(montants);
       totalTexte.textContent = tr("Total encaissé : {total}", { total: prix(t) });
       bouton.textContent = blocs.length > 1 ? tr("Encaisser {n} dossiers", { n: blocs.length }) : tr("Encaisser {total}", { total: prix(t) });
@@ -306,6 +316,8 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
             const plan = [];
             [date, ...blocs.flatMap((b) => Object.values(b.champs))].forEach((c) => erreurChamp(c, null));
             for (const b of blocs) {
+              const raison = raisonIllisible(b.montant);
+              if (raison) return refuserMontant(b.montant, raison);
               const l = b.lire();
               const r = ecrituresEncaissement(b.d, netReservation, { montant: l.v, date: date.value, moyen: moyen.value, suite: l.suite, motif: l.motif, note: l.note });
               if (r.erreur) {
@@ -350,7 +362,10 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       ),
       { feuille: true }
     );
-    blocs.forEach((b) => b.majBloc());
+    blocs.forEach((b) => {
+      montrerCompris(b.montant, () => reglages().devise);
+      b.majBloc();
+    });
     majTotal();
   };
 
@@ -373,10 +388,12 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
     const choixService = d.reservations.length > 1 ? d.reservations.map((x, i) => radio("corr-service", x.id, [x.libelle, x.date_service ? formatDate(x.date_service) : ""].filter(Boolean).join(", "), i === 0)) : [];
     const modeCommission = radio("corr-mode", "commission", tr("La commission seule"), true);
     const modePrix = radio("corr-mode", "prix", tr("Le prix et la commission"));
-    const prixChamp = saisie(h("input", { id: "corr-prix", type: "number", min: "0", step: "any", inputmode: "decimal" }), "montant");
+    const prixChamp = entreeMontant({ id: "corr-prix" });
+    // Le montant compris sous les deux champs, posé une fois la feuille ouverte.
+    let majCompris = () => {};
     const prixAide = h("span", { class: "aide" });
     const blocPrix = h("div", { class: "champ", hidden: true }, h("label", { for: "corr-prix" }, taxi ? tr("Nouveau prix de la course") : tr("Nouveau prix de vente")), prixChamp, prixAide);
-    const commission = saisie(h("input", { id: "corr-commission", type: "number", min: "0", step: "any", inputmode: "decimal", required: true }), "montant");
+    const commission = entreeMontant({ id: "corr-commission", required: true });
     const commissionAide = h("span", { class: "aide" });
     const recap = h("p", { class: "corr-recap", "aria-live": "polite" });
     const facture = h("p", { class: "bandeau-info corr-facture", hidden: true });
@@ -394,6 +411,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       const actuelle = n.commission_prevue === null || n.commission_prevue === undefined ? tr("aucune") : prix(Number(n.commission_prevue));
       commissionAide.textContent = commissionDuPartenaire(n) ? tr("Actuelle : {montant}, annoncée par le partenaire.", { montant: actuelle }) : tr("Actuelle : {montant}.", { montant: actuelle });
       prixAide.textContent = tr("Actuel : {montant}.", { montant: r.montant_vente === null || r.montant_vente === undefined ? tr("aucun") : prix(Number(r.montant_vente)) });
+      majCompris();
     };
     // Le récapitulatif suit la saisie : ancienne et nouvelle commission, ce qui reste à recevoir du partenaire.
     const majRecap = () => {
@@ -401,7 +419,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       noteLabel.textContent = motif() === "autre" ? tr("Note (obligatoire)") : tr("Note (facultative)");
       const n = netReservation(r) || {};
       const avant = n.commission_prevue === null || n.commission_prevue === undefined ? null : Number(n.commission_prevue);
-      const c = num(commission.value);
+      const c = montantDe(commission);
       const recu = Number(n.commission_recue) || 0;
       const phrases = [];
       if (c !== null && c >= 0) {
@@ -423,7 +441,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
 
     // L'aperçu de la facture pour le prix saisi (apercuFacture), ou null quand le prix ne change pas ou que le service n'est sur aucun document.
     function apercuPrixSaisi() {
-      const p = num(prixChamp.value);
+      const p = montantDe(prixChamp);
       if (mode() !== "prix" || p === null || !(p > 0) || arrondi(p) === arrondi(Number(r.montant_vente) || 0)) return null;
       return apercuFacture(r, { montant_vente: arrondi(p) });
     }
@@ -472,7 +490,9 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
             const frais = cx.db.reservations.find((x) => x.id === r.id);
             if (!frais) return void fermer();
             Object.values(champDe).forEach((c) => erreurChamp(c, null));
-            const choix = { mode: mode(), commission: num(commission.value), prix: num(prixChamp.value), motif: motif(), note: note.value };
+            const illisible = [commission, ...(mode() === "prix" ? [prixChamp] : [])].find(raisonIllisible);
+            if (illisible) return refuserMontant(illisible, raisonIllisible(illisible));
+            const choix = { mode: mode(), commission: montantDe(commission), prix: montantDe(prixChamp), motif: motif(), note: note.value };
             const res = correctionCommission(frais, netReservation(frais), choix);
             if (res.erreur) {
               erreurChamp(champDe[res.erreur], erreurs[res.erreur]);
@@ -530,6 +550,10 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       if (location.hash !== ecranOuverture || perimee()) fermer();
     };
     window.addEventListener("hashchange", quitter);
+    const devise = () => reglages().devise;
+    const comprisC = montrerCompris(commission, devise);
+    const comprisPrix = montrerCompris(prixChamp, devise);
+    majCompris = () => (comprisC(), comprisPrix());
     remplir();
     majRecap();
     // Les factures du dossier ne sont pas chargées sur cet écran : l'avertissement de facture se recalcule une fois qu'elles sont là.

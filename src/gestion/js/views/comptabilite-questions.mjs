@@ -2,7 +2,7 @@
 // premières sur un ordinateur. Un seul bouton est mis en avant, quand la preuve est complète (`principal`) ; sinon les réponses sont à égalité.
 // Rien ne s'écrit sans une confirmation qui dit ce qui va changer.
 import { naviguer, etat } from "../etat.mjs";
-import { h, modal, toast, icone, champ, saisie } from "../ui.mjs";
+import { h, modal, toast, icone, champ } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { MOTIFS_ECART } from "../encaisser-calc.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
@@ -12,6 +12,8 @@ import { delaiCommission } from "../controles-compta-calc.mjs";
 import { executer } from "../controles-compta-actions.mjs";
 import { retenirQuestions } from "../comptabilite-personne.mjs";
 import { messagePartenaire } from "../comptabilite-textes.mjs";
+import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 
 const jourApres = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 const formatMois = (m) => moisLong(`${m}-01`);
@@ -103,19 +105,21 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
     }
     if (s.code === "recu_especes") {
       const attendu = c.fiches[0].attendu;
-      champs.montant = saisie(h("input", { id: "cq-montant", type: "number", min: "0.01", step: "0.01", inputmode: "decimal", required: true, value: attendu, oninput: () => suivre() }), "montant");
+      champs.montant = entreeMontant({ id: "cq-montant", required: true, value: String(attendu), oninput: () => suivre() });
       champs.date = h("input", { id: "cq-date", type: "date", required: true, value: c.date <= ajd ? c.date : ajd, max: ajd });
       champs.suite = h("select", { id: "cq-suite", onchange: () => suivre() }, h("option", { value: "plus_tard" }, tr("Le reste viendra plus tard")), h("option", { value: "solder" }, tr("C'est tout ce qu'on recevra")));
       champs.motif_ecart = h("select", { id: "cq-ecart" }, MOTIFS_ECART.map(([k, t]) => h("option", { value: k }, tr(t))));
       const blocSuite = champ(tr("Moins que prévu"), champs.suite);
       const blocMotif = champ(tr("Pourquoi le montant est différent"), champs.motif_ecart);
       const suivre = () => {
-        const m = Math.round(Number(champs.montant.value) * 100) / 100;
+        // Un montant qui ne se lit pas encore : ni « moins que prévu » ni motif.
+        const m = lireMontant(champs.montant.value).valeur;
         blocSuite.hidden = !(m < attendu);
-        blocMotif.hidden = m === attendu || (m < attendu && champs.suite.value !== "solder");
+        blocMotif.hidden = m === undefined || m === attendu || (m < attendu && champs.suite.value !== "solder");
       };
       suivre();
       corps.push(h("div", { class: "grille-form" }, champ(tr("Montant reçu"), champs.montant, tr("Prévu : {montant}", { montant: argent(attendu) })), champ(tr("Reçu le"), champs.date)), blocSuite, blocMotif);
+      montrerCompris(champs.montant, c.devise);
     }
     if (s.code === "normal" && !s.motif) {
       champs.motif = h("input", { id: "cq-motif", type: "text", maxlength: 300, required: true });
@@ -137,11 +141,12 @@ export function blocQuestions({ questions, mois, ajd, sortie, adresse, plusieurs
           if (!bouton || bouton.disabled) return;
           const manque = Object.values(champs).find((x) => x.required && !String(x.value).trim());
           if (manque) return manque.focus();
-          if (champs.montant && !(Number(champs.montant.value) > 0)) return champs.montant.focus();
+          const recu = champs.montant ? lireMontant(champs.montant.value) : {};
+          if (champs.montant && !(recu.valeur > 0)) return refuserMontant(champs.montant, recu.erreur ? refusMontant(recu.erreur) : tr("Indiquez un montant supérieur à zéro."));
           bouton.disabled = true;
           const lu = (k) => champs[k] && champs[k].value;
           try {
-            await executer(c, s, { ajd, garde, saisie: { moyen: lu("moyen"), date: lu("date"), suite: lu("suite"), motif_ecart: lu("motif_ecart"), montant: champs.montant && Math.round(Number(champs.montant.value) * 100) / 100, motif: lu("motif") } });
+            await executer(c, s, { ajd, garde, saisie: { moyen: lu("moyen"), date: lu("date"), suite: lu("suite"), motif_ecart: lu("motif_ecart"), montant: recu.valeur, motif: lu("motif") } });
             reprendre = rang;
             fermer();
             toast(tr(FAIT[s.code]));

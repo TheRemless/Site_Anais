@@ -13,6 +13,8 @@ import { ouvrirMessage } from "./messages.mjs";
 import { lienDossier } from "./commun.mjs";
 import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { tr } from "../i18n.mjs";
+import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 
 const netDe = (r) => etat.db.reservations_nets.find((n) => n.reservation_id === r.id) || null;
 // Les courses dont la commission a été saisie depuis l'ouverture de l'outil restent à l'écran avec « Modifier » : une faute de frappe se corrige
@@ -66,7 +68,7 @@ export function sectionCommissionsHier(rafraichir) {
   // date de réception. `apres` : ce qui suit un enregistrement réussi ; `annuler` : le bouton « Annuler » d'une carte, absent dans une feuille.
   const formulaire = (x, p, { edition = false, annuler = null, feuille = false, apres }) => {
     const r = x.reservation;
-    const montant = h("input", { id: `com-${r.id}`, inputmode: "decimal", autocomplete: "off", placeholder: devise, value: edition ? String(x.montant) : "", "aria-label": tr("Commission en {devise}", { devise }), "data-autofocus": "" });
+    const montant = entreeMontant({ id: `com-${r.id}`, placeholder: devise, value: edition ? String(x.montant) : "", "aria-label": tr("Commission en {devise}", { devise }), "data-autofocus": "" });
     const recue = h("input", { id: `com-recue-${r.id}`, type: "checkbox", checked: edition && x.recue });
     const date = h("input", { id: `com-le-${r.id}`, type: "date", value: (edition && x.recueLe) || ajd, max: ajd, "aria-label": tr("Reçue le") });
     const champDate = h("label", { class: "taxi-commission-champ", hidden: !recue.checked }, h("span", null, tr("Reçue le")), date);
@@ -75,7 +77,10 @@ export function sectionCommissionsHier(rafraichir) {
       e.preventDefault();
       if (recue.checked && (!date.value || date.value > ajd)) return toast(tr("Indiquez la date de réception, aujourd'hui au plus tard."), true), date.focus();
       const valeurs = valeursCommission(montant.value, { recue: recue.checked, date: date.value });
-      if (!valeurs) return toast(tr("Indiquez un montant, 0 s'il n'y a pas de commission."), true), montant.focus();
+      if (!valeurs) {
+        const { erreur } = lireMontant(montant.value);
+        return refuserMontant(montant, erreur === "vide" ? tr("Indiquez un montant, 0 s'il n'y a pas de commission.") : refusMontant(erreur));
+      }
       // Décochée, la réception s'efface. Montant inchangé sur une commission déjà reçue : le montant reçu (et son éventuel écart) reste tel quel.
       if (!recue.checked && edition && x.recue && !(await confirmer(tr("La réception de cette commission sera effacée (montant reçu et date). Continuer ?"), tr("Effacer la réception"), true))) return;
       if (!recue.checked) Object.assign(valeurs, { commission_recue: null, commission_recue_le: null });
@@ -89,7 +94,7 @@ export function sectionCommissionsHier(rafraichir) {
         toast(tr("Commission non enregistrée : {message}", { message: err.message }), true);
       }
     };
-    return h(
+    const noeud = h(
       "div",
       { class: "taxi-commission" },
       !edition && x.demandeLe ? h("p", { class: "aide" }, tr("Demandée le {date}. Saisissez le montant dès que {nom} répond.", { date: formatDate(x.demandeLe), nom: nomContact(p) })) : null,
@@ -103,6 +108,8 @@ export function sectionCommissionsHier(rafraichir) {
         h("button", { class: edition || feuille ? "principal petit" : "secondaire petit", type: "submit" }, tr("Enregistrer"))
       )
     );
+    montrerCompris(montant, devise);
+    return noeud;
   };
   // Les courses dans l'ordre de l'écran, chauffeur par chauffeur : la feuille passe de l'une à la suivante.
   const groupes = commissionsParChauffeur(liste);

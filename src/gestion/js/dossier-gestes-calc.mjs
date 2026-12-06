@@ -205,3 +205,10 @@ export function lignesIdsAvec(r, id) {
   const actuels = (r.details && r.details.lignes_ids && r.details.lignes_ids.length ? r.details.lignes_ids : [r.ligne_id]).filter(Boolean);
   return actuels.includes(id) ? actuels : [...actuels, id];
 }
+
+// La date d'un paiement du client : obligatoire, jamais dans le futur (la règle du paiement partenaire, paiements-partenaire-calc.mjs).
+// `ajd` : le jour dans le fuseau de l'organisation. Rend "date", "futur" ou null.
+export function erreurDatePaiement(date, ajd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return "date";
+  return ajd && date > ajd ? "futur" : null;
+}

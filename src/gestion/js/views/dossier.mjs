@@ -1,6 +1,6 @@
 import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
-import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur } from "../ui.mjs";
+import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
 import { uid, modesPaiement, CONTENU_DEFAUT } from "../defauts.mjs";
 import { patchEnvoi, etatEnvoi, numeroVerrouille, localeEnRetard, ecartRecu } from "../documents-calc.mjs";
@@ -33,7 +33,10 @@ import { marquerDossierAnnule } from "./annulation-dossier.mjs";
 import { peutClasser, disponible as sansSuiteDisponible } from "../sans-suite-calc.mjs";
 import { ouvrirCarnet, baseDistante as baseDistanteCarnet } from "./carnet.mjs";
 import { disponible as carnetDisponible, peutNoter } from "../carnet-calc.mjs";
-import { typePaiement, paiementEnDouble, ecartASolder, TYPES_PAIEMENT, reservationsAReactiver, reactivation } from "../dossier-gestes-calc.mjs";
+import { typePaiement, paiementEnDouble, ecartASolder, TYPES_PAIEMENT, reservationsAReactiver, reactivation, erreurDatePaiement } from "../dossier-gestes-calc.mjs";
+import { lireMontant } from "../montant-calc.mjs";
+import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { champApporteur, patchApporteur, blocResumeApporteur } from "./apporteurs.mjs";
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { retourEncaisser, CLE_RETOUR } from "../encaisser-calc.mjs";
@@ -447,8 +450,31 @@ function ficheDossierVue(id) {
   };
   const LIBELLES_TYPE = { acompte: N_("Acompte"), solde: N_("Solde"), ecart: N_("Écart soldé (frais, change)"), autre: N_("Autre"), remboursement: N_("Remboursement") };
   const libelleType = (t) => tr(LIBELLES_TYPE[t] || LIBELLES_TYPE.autre);
-  const dateP = h("input", { id: "p-date", type: "date", value: ajd, required: true });
-  const montantP = h("input", { id: "p-montant", type: "number", step: "0.01", min: "0", required: true, inputmode: "decimal" });
+  // La date et le montant d'un paiement, au nouveau comme à la correction : jamais dans le futur (jour de l'organisation, comme le paiement
+  // partenaire), montant lu par lireMontant. Rend { montant, origine } ou null, la raison alors écrite sous le champ fautif.
+  const lirePaiement = ({ date, montant, origine }) => {
+    [date, montant, origine].forEach((c) => c && erreurChamp(c, null));
+    const quand = erreurDatePaiement(date.value, jourLocal());
+    if (quand) {
+      erreurChamp(date, quand === "futur" ? tr("La date du paiement ne peut pas être dans le futur.") : tr("Indiquez la date de réception."));
+      date.focus();
+      return null;
+    }
+    const lu = lireMontant(montant.value);
+    if (!(lu.valeur > 0)) {
+      refuserMontant(montant, lu.erreur && lu.erreur !== "vide" ? refusMontant(lu.erreur) : tr("Indiquez un montant supérieur à zéro."));
+      return null;
+    }
+    if (!origine || !origine.value.trim()) return { montant: lu.valeur, origine: null };
+    const o = lireMontant(origine.value);
+    if (!(o.valeur > 0)) {
+      refuserMontant(origine, o.erreur ? refusMontant(o.erreur) : tr("Indiquez un montant supérieur à zéro."));
+      return null;
+    }
+    return { montant: lu.valeur, origine: o.valeur };
+  };
+  const dateP = h("input", { id: "p-date", type: "date", value: jourLocal(), max: jourLocal(), required: true, onchange: () => erreurChamp(dateP, null) });
+  const montantP = entreeMontant({ id: "p-montant", required: true });
   const manque = r.recu < acompte ? arrondi(acompte - r.recu) : Math.max(0, r.reste);
   if (manque > 0) montantP.value = manque;
   // Un remboursement au client s'enregistre comme un paiement négatif : l'encaissé, le reste et les analyses le comptent tout seuls.
@@ -457,11 +483,13 @@ function ficheDossierVue(id) {
     const rembourse = sensP.value === "rembourse";
     montantP.previousElementSibling.textContent = rembourse ? tr("Montant remboursé ({x})", { x: r.devise || regl.devise }) : tr("Montant reçu ({x})", { x: r.devise || regl.devise });
     montantP.value = rembourse ? (r.recu > 0 ? r.recu : "") : manque > 0 ? manque : "";
+    erreurChamp(montantP, null);
+    comprisP();
     boutonPaiement.textContent = rembourse ? tr("Enregistrer le remboursement") : tr("Enregistrer le paiement");
   };
   const moyenP = h("select", { id: "p-moyen" }, MOYENS.filter(([, , archive]) => !archive).map(([v, l]) => h("option", { value: v }, l)));
-  const origineM = h("input", { id: "p-orig-m", type: "number", step: "0.01", min: "0", inputmode: "decimal" });
-  const origineD = h("select", { id: "p-orig-d" }, ["", ...(reglages().listes.devises || [])].map((v) => h("option", { value: v }, v || tr("Aucune"))));
+  const origineM = entreeMontant({ id: "p-orig-m" });
+  const origineD = h("select", { id: "p-orig-d", onchange: () => comprisO() }, ["", ...(reglages().listes.devises || [])].map((v) => h("option", { value: v }, v || tr("Aucune"))));
   const noteP = h("input", { id: "p-note" });
   const boutonPaiement = h("button", { type: "submit", class: "principal" }, tr("Enregistrer le paiement"));
   const formPaiement = h(
@@ -469,14 +497,13 @@ function ficheDossierVue(id) {
     {
       class: "formulaire en-ligne",
       id: "form-paiement",
+      novalidate: true,
       onsubmit: async (e) => {
         e.preventDefault();
-        const montant = num(montantP.value);
         const rembourse = sensP.value === "rembourse";
-        if (!montant || montant <= 0) {
-          toast(tr("Indiquez un montant supérieur à zéro."), true);
-          return;
-        }
+        const lu = lirePaiement({ date: dateP, montant: montantP, origine: rembourse ? null : origineM });
+        if (!lu) return;
+        const { montant } = lu;
         if (rembourse && montant > r.recu) {
           toast(tr("Le remboursement dépasse ce qui a été encaissé ({recu}).", { recu: fm(r.recu) }), true);
           return;
@@ -492,7 +519,7 @@ function ficheDossierVue(id) {
             montant: rembourse ? -montant : montant,
             type: typePaiement({ montant, recu: r.recu, total: r.total, rembourse }),
             moyen: moyenP.value,
-            origine_montant: rembourse ? null : num(origineM.value),
+            origine_montant: lu.origine,
             origine_devise: rembourse ? "" : origineD.value,
             note: noteP.value.trim(),
           });
@@ -511,6 +538,8 @@ function ficheDossierVue(id) {
     h("div", { class: "grille-form" }, champ(tr("Sens du paiement"), sensP), champ(tr("Date de réception"), dateP), champ(tr("Montant reçu ({x})", { x: r.devise || regl.devise }), montantP), champ(tr("Moyen de paiement"), moyenP), champ(tr("Note"), noteP), champ(tr("Montant d'origine, si payé en devise"), origineM), champ(tr("Devise d'origine"), origineD)),
     h("div", { class: "actions" }, boutonPaiement)
   );
+  const comprisP = montrerCompris(montantP, () => r.devise || regl.devise);
+  const comprisO = montrerCompris(origineM, () => origineD.value);
   // Audit mobile n° 9 : sur téléphone, le formulaire de paiement reste replié derrière un bouton ; chaque chemin vers lui (étape suivante, avancement, ?paiement=1) l'ouvre.
   // Relecture de la PR #360 : replié seulement sous 720 px (comme les sections), affiché comme avant sur ordinateur, et refermable sur téléphone.
   const largePaiement = window.matchMedia("(min-width: 720px)");
@@ -540,30 +569,33 @@ function ficheDossierVue(id) {
   const corrigerPaiement = (p) => {
     const rembourse = Number(p.montant) < 0;
     const f = {
-      date: h("input", { id: "pc-date", type: "date", value: p.date, required: true }),
-      montant: h("input", { id: "pc-montant", type: "number", step: "0.01", min: "0", required: true, inputmode: "decimal", value: Math.abs(Number(p.montant)) }),
+      date: h("input", { id: "pc-date", type: "date", value: p.date, max: jourLocal(), required: true, onchange: () => erreurChamp(f.date, null) }),
+      montant: entreeMontant({ id: "pc-montant", required: true, value: String(Math.abs(Number(p.montant))) }),
       moyen: h("select", { id: "pc-moyen" }, MOYENS.filter(([v, , archive]) => !archive || v === p.moyen).map(([v, l]) => h("option", { value: v }, l))),
       note: h("input", { id: "pc-note", value: p.note || "" }),
       // Le type se corrige (un acompte affiché « Solde », un écart saisi comme paiement) ; un remboursement reste un remboursement.
       type: h("select", { id: "pc-type", disabled: rembourse }, (rembourse ? ["remboursement"] : TYPES_PAIEMENT).map((t) => h("option", { value: t }, libelleType(t)))),
-      origineM: h("input", { id: "pc-orig-m", type: "number", step: "0.01", min: "0", inputmode: "decimal", value: p.origine_montant ?? "" }),
-      origineD: h("select", { id: "pc-orig-d" }, [...new Set(["", ...(reglages().listes.devises || []), ...(p.origine_devise ? [p.origine_devise] : [])])].map((v) => h("option", { value: v }, v || tr("Aucune")))),
+      origineM: entreeMontant({ id: "pc-orig-m", value: p.origine_montant ? String(Number(p.origine_montant)) : "" }),
+      origineD: h("select", { id: "pc-orig-d", onchange: () => comprisCorrection() }, [...new Set(["", ...(reglages().listes.devises || []), ...(p.origine_devise ? [p.origine_devise] : [])])].map((v) => h("option", { value: v }, v || tr("Aucune")))),
     };
     f.moyen.value = p.moyen || "";
     f.type.value = rembourse ? "remboursement" : TYPES_PAIEMENT.includes(p.type) ? p.type : "autre";
     const typeInitial = f.type.value;
     f.origineD.value = p.origine_devise || "";
     const enregistrer = h("button", { type: "submit", class: "principal" }, tr("Enregistrer"));
+    let comprisCorrection = () => {};
     const fermer = modal(
       rembourse ? tr("Corriger le remboursement") : tr("Corriger le paiement"),
       h(
         "form",
         {
           class: "formulaire",
+          novalidate: true,
           onsubmit: async (e) => {
             e.preventDefault();
-            const montant = num(f.montant.value);
-            if (!montant || montant <= 0) return toast(tr("Indiquez un montant supérieur à zéro."), true);
+            const lu = lirePaiement({ date: f.date, montant: f.montant, origine: rembourse ? null : f.origineM });
+            if (!lu) return;
+            const { montant } = lu;
             // Même garde-fous que pour un nouveau paiement, en retirant l'ancien montant du calcul.
             const autres = arrondi(r.recu - Number(p.montant));
             if (rembourse && montant > autres) return toast(tr("Le remboursement dépasse ce qui a été encaissé ({recu}).", { recu: fm(autres) }), true);
@@ -571,7 +603,7 @@ function ficheDossierVue(id) {
             if ((f.date.value !== p.date || arrondi(montant) !== arrondi(Math.abs(Number(p.montant)))) && !(await pasEnDouble({ date: f.date.value, montant: rembourse ? -montant : montant }, p.id))) return;
             enregistrer.disabled = true;
             try {
-              await modifier("paiements", p.id, { date: f.date.value, montant: rembourse ? -montant : montant, moyen: f.moyen.value, note: f.note.value.trim(), ...(f.type.value !== typeInitial ? { type: f.type.value } : {}), origine_montant: rembourse ? null : num(f.origineM.value), origine_devise: rembourse ? "" : f.origineD.value });
+              await modifier("paiements", p.id, { date: f.date.value, montant: rembourse ? -montant : montant, moyen: f.moyen.value, note: f.note.value.trim(), ...(f.type.value !== typeInitial ? { type: f.type.value } : {}), origine_montant: lu.origine, origine_devise: rembourse ? "" : f.origineD.value });
               fermer();
               toast(tr("Paiement corrigé."));
               rafraichir();
@@ -585,6 +617,8 @@ function ficheDossierVue(id) {
         h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), enregistrer)
       )
     );
+    montrerCompris(f.montant, () => r.devise || regl.devise);
+    if (!rembourse) comprisCorrection = montrerCompris(f.origineM, () => f.origineD.value);
   };
 
   const nomMoyen = (v) => (MOYENS.find(([k]) => k === v) || [0, v])[1];

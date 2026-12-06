@@ -26,6 +26,8 @@ import { commissionsPartenaire, libelleClient, libelleUnite, quantiteParDefaut, 
 import { prestataires } from "../apporteurs-calc.mjs";
 import { puceMode, regleCommissionDe } from "./mode-reglement.mjs";
 import { champsNetsChanges } from "../nets-reservation-calc.mjs";
+import { entreeMontant, montrerCompris, refusMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, appliquerChangements, questionAnnulation, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
 export { synchroniserDatesDossier };
 import { ouvrirFeuilleDuJour } from "./feuille-jour.mjs";
@@ -372,6 +374,8 @@ async function supprimerReservation(r) {
 
 // Nombre saisi au clavier du téléphone : la virgule décimale est acceptée.
 const nb = (v) => num(String(v ?? "").trim().replace(",", "."));
+// Un montant (vente, net, commission) : « 1.800 » et « 1,800 » sont mille huit cents (montant-calc.mjs). null : vide ou illisible.
+const argent = (v) => lireMontant(v).valeur ?? null;
 
 // Deux personnes sur la même réservation : les champs changés d'un seul côté se gardent, un champ changé des deux côtés est soumis au choix.
 const ETIQUETTES_RESERVATION = { libelle: N_("Prestation"), partenaire_id: N_("Partenaire"), prestation_id: N_("Tarif du catalogue"), statut: N_("Statut"), reference_partenaire: N_("Référence du partenaire"), date_service: N_("Date du service"), heure_pickup: N_("Heure de pickup"), lieu_pickup: N_("Lieu de pickup"), personnes: N_("Personnes"), notes: N_("Notes"), montant_vente: N_("Montant vendu"), paye_sur_place: N_("Paiement") };
@@ -416,8 +420,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const statut = h("select", { id: "r-statut" }, Object.entries(STATUTS_RESERVATION).map(([v, l]) => h("option", { value: v }, tr(l))));
   statut.value = statutReservation(r.statut);
   const reference = h("input", { id: "r-ref", value: r.reference_partenaire || "", placeholder: tr("Numéro donné par le partenaire") });
-  const vente = saisie(h("input", { id: "r-vente", value: r.montant_vente ?? "" }), "montant");
+  const vente = entreeMontant({ id: "r-vente", value: r.montant_vente ?? "" });
   const venteInitiale = vente.value;
+  // Le montant compris sous les quatre champs : posé en fin de formulaire, rappelé quand le code remplit un champ.
+  let majCompris = () => {};
   // Les options du service (26.11.2026) : leur prix se change ici, comme celui du service ; « Vendu au client » suit.
   // Taxi : la course suit sa propre facture (suivreCourseTaxi), sans options à modifier ici.
   const blocOptions = modeExcursions() && !modeTaxi() && (peut("finances.voir") || (Array.isArray(r.options_ajout) && r.options_ajout.length)) ? blocOptionsReservation(r, { vente, personnes: () => ({ adultes: num(adultes.value) || 0, enfants: num(enfants.value) || 0 }), devise: reglages().devise || "THB" }) : null;
@@ -468,13 +474,13 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
       // Une location « par jour » se compte en jours, pas en personnes.
       const quantite = choisi.unite === "day" ? Math.max(1, Number((r.details || {}).jours) || 1) : quantiteParDefaut(choisi.unite, { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
       // « Vendu au client » compte le service et ses options (relecture de la PR 359) : le nouveau tarif, plus les options gardées.
-      if ((!venteSaisie || !peut("partenaires.prix")) && choisi.prix_vente !== null && choisi.prix_vente !== undefined) vente.value = String(Math.round((Number(choisi.prix_vente) * quantite + (blocOptions ? blocOptions.somme() : 0)) * 100) / 100);
+      if ((!venteSaisie || !peut("partenaires.prix")) && choisi.prix_vente !== null && choisi.prix_vente !== undefined) (vente.value = String(Math.round((Number(choisi.prix_vente) * quantite + (blocOptions ? blocOptions.somme() : 0)) * 100) / 100)), majCompris();
       proposerCommission();
     }
     if (blocOptions) blocOptions.tarif(choisi ? choisi.id : null);
     majAideTarif();
   });
-  const netPrevu = saisie(h("input", { id: "r-net", value: n && n.net_prevu != null ? n.net_prevu : "" }), "montant");
+  const netPrevu = entreeMontant({ id: "r-net", value: n && n.net_prevu != null ? n.net_prevu : "" });
   // Le net payé ne se saisit plus ici (relecture R404-14) : payer et annuler passent par « À payer aux partenaires », où la base
   // vérifie ce que la personne a vu, verrouille le service et garde chaque versement. Ici, on le lit.
   const netPayeLu = n && n.net_paye != null ? tr("{montant}, payé le {date}", { montant: prix(n.net_paye), date: n.paye_le ? formatDate(n.paye_le) : tr("date non notée") }) : tr("Rien de payé");
@@ -483,8 +489,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const liee = !!(r.ligne_id || (r.details && r.details.lignes_ids && r.details.lignes_ids.length));
   const surPlace = puceMode({ id: "r-place", valeur: modeReglement(r), onchange: () => (majCommission(), proposerCommission()) });
   const estSurPlace = () => surPlace.valeur() === SUR_PLACE;
-  const commissionPrevue = saisie(h("input", { id: "r-com", value: n && n.commission_prevue != null ? n.commission_prevue : "" }), "montant");
-  const commissionRecue = saisie(h("input", { id: "r-com-recue", value: n && n.commission_recue != null ? n.commission_recue : "" }), "montant");
+  const commissionPrevue = entreeMontant({ id: "r-com", value: n && n.commission_prevue != null ? n.commission_prevue : "" });
+  const commissionRecue = entreeMontant({ id: "r-com-recue", value: n && n.commission_recue != null ? n.commission_recue : "" });
   const commissionLe = h("input", { id: "r-com-le", type: "date", value: (n && n.commission_recue_le) || "" });
   const regleCommission = h("span", null);
   // La commission attendue se calcule d'après la règle chiffrée du partenaire tant qu'on ne l'a pas saisie soi-même.
@@ -492,8 +498,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   commissionPrevue.addEventListener("input", () => (commissionSaisie = commissionPrevue.value !== ""));
   const proposerCommission = () => {
     if (!nets || !estSurPlace() || commissionSaisie) return;
-    const c = commissionPrevue_(regleCommissionDe(partenaire.value || null), { vente: nb(vente.value), net: nb(netPrevu.value), adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
-    if (c !== null) commissionPrevue.value = String(c);
+    const c = commissionPrevue_(regleCommissionDe(partenaire.value || null), { vente: argent(vente.value), net: argent(netPrevu.value), adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
+    if (c !== null) (commissionPrevue.value = String(c)), majCompris();
   };
   const majCommission = () => {
     const p = partenaireDe(partenaire.value);
@@ -551,7 +557,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const prestation = tarif.value.startsWith("p:") ? etat.db.prestations.find((x) => x.id === tarif.value.slice(2)) || null : null;
     const trajet = tarif.value.startsWith("t:") ? etat.db.trajets.find((x) => x.id === tarif.value.slice(2)) || null : null;
     const v = venteDuTarif({ prestation, trajet, adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, jours: details().jours, prestations: etat.db.prestations });
-    if (v !== null) vente.value = String(v);
+    if (v !== null) (vente.value = String(v)), majCompris();
   };
   for (const x of [adultes, enfants]) x.addEventListener("input", venteSelonPersonnes);
   tarif.addEventListener("change", venteSelonPersonnes);
@@ -678,8 +684,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const tid = tarif.value.startsWith("t:") ? tarif.value.slice(2) : null;
     const change = (partenaire.value || null) !== (r.partenaire_id || null) || pid !== (r.prestation_id || null) || tid !== (r.trajet_id || null);
     const indication = tr("Recalculé à l'enregistrement, d'après le nouveau tarif");
-    if (change && netLibre && !netTape) (netPrevu.value = ""), (netPrevu.placeholder = indication);
-    if (change && commissionLibre && !commissionTapee) (commissionPrevue.value = ""), (commissionPrevue.placeholder = indication), (commissionSaisie = false);
+    if (change && netLibre && !netTape) (netPrevu.value = ""), (netPrevu.placeholder = indication), majCompris();
+    if (change && commissionLibre && !commissionTapee) (commissionPrevue.value = ""), (commissionPrevue.placeholder = indication), (commissionSaisie = false), majCompris();
   };
   for (const x of [tarif, partenaire]) x.addEventListener("change", majNetsAvantChangement);
   let siegesConfirmes = "";
@@ -688,7 +694,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     : avecVoucher
     ? h("fieldset", null, legende, champ(tr("Modèle de voucher"), modele, tr("Automatique : déduit de la prestation et du libellé. Choisissez-le quand la déduction se trompe, ou « Pas de voucher » pour une option.")), propositionModele, champsDuModele)
     : null;
-  return h(
+  const formulaire = h(
     "form",
     {
       class: "modal-corps formulaire-reservation",
@@ -699,8 +705,14 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
         const champsNombres = [adultes, enfants, bebes, vente, netPrevu, commissionPrevue, commissionRecue];
         for (const c of [libelle, ...champsNombres]) erreurChamp(c, null);
         if (!libelle.value.trim()) erreurChamp(libelle, tr("Indiquez la prestation."));
+        const montants = [vente, netPrevu, commissionPrevue, commissionRecue];
         for (const c of champsNombres) {
           if (c.value.trim() === "") continue;
+          if (montants.includes(c)) {
+            const { erreur } = lireMontant(c.value);
+            if (erreur) erreurChamp(c, refusMontant(erreur));
+            continue;
+          }
           const v = nb(c.value);
           if (v === null) erreurChamp(c, tr("Saisissez un nombre."));
           else if (v < 0) erreurChamp(c, tr("Le nombre ne peut pas être négatif."));
@@ -731,7 +743,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
         const tarifPrestation = tarif.value.startsWith("p:") ? tarif.value.slice(2) : null;
         const tarifTrajet = tarif.value.startsWith("t:") ? tarif.value.slice(2) : null;
         const tarifChange = tarifTouche && ((tarifPrestation || null) !== (r.prestation_id || null) || (tarifTrajet || null) !== (r.trajet_id || null));
-        const valeurs = { ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), libelle: libelle.value.trim(), partenaire_id: partenaire.value || null, date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, bebes: nb(bebes.value) || 0 }, statut: statut.value, reference_partenaire: reference.value.trim(), montant_vente: nb(vente.value), paye_sur_place: estSurPlace(), notes: notes.value.trim(), details: details() };
+        const valeurs = { ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), libelle: libelle.value.trim(), partenaire_id: partenaire.value || null, date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, bebes: nb(bebes.value) || 0 }, statut: statut.value, reference_partenaire: reference.value.trim(), montant_vente: argent(vente.value), paye_sur_place: estSurPlace(), notes: notes.value.trim(), details: details() };
         Object.assign(valeurs, propresR.valeurs());
         // Service sans ligne de facture (ajouté par carte) : ses options vont sur la réservation, leur prix est déjà dans « Vendu au client ».
         const optionsDetails = blocOptions ? blocOptions.detailsOptions() : null;
@@ -783,7 +795,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           if (!r.id) await rattacherCourseTaxi(res);
           // Seuls les champs changés ici s'écrivent : la base recalcule le net et la commission prévus quand le tarif, les personnes ou le mode changent
           // (migration 32), et la valeur lue à l'ouverture ne doit pas écraser ce recalcul.
-          const netsChanges = nets ? oublierPartiel(n, champsNetsChanges(n, { net_prevu: nb(netPrevu.value), commission_prevue: nb(commissionPrevue.value), commission_recue: nb(commissionRecue.value), commission_recue_le: commissionLe.value || null })) : {};
+          const netsChanges = nets ? oublierPartiel(n, champsNetsChanges(n, { net_prevu: argent(netPrevu.value), commission_prevue: argent(commissionPrevue.value), commission_recue: argent(commissionRecue.value), commission_recue_le: commissionLe.value || null })) : {};
           // Ce que la base vient de recalculer n'est pas réécrit par le champ vidé (ou rempli d'après la règle) du formulaire.
           if (serviceChange && !netTape) delete netsChanges.net_prevu;
           if (serviceChange && !commissionTapee) delete netsChanges.commission_prevue;
@@ -817,6 +829,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     r.id && peut("dossiers.ecrire") ? h("div", { class: "actions gauche" }, h("button", { class: "danger", type: "button", onclick: async () => { if (await supprimerReservation(r)) apres(null); } }, tr("Supprimer"))) : null,
     h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => apres(null) }, tr("Annuler")), h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
+  const majs = [vente, netPrevu, commissionPrevue, commissionRecue].map((x) => montrerCompris(x, () => reglages().devise));
+  majCompris = () => majs.forEach((f) => f());
+  return formulaire;
 }
 
 // Crée une réservation par ligne de partenaire du document qui n'en a pas encore.

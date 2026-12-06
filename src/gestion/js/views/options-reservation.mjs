@@ -10,17 +10,16 @@
 // tarif : la liste proposée est la sienne ; celles déjà prises restent. Tant que les options d'une fenêtre ouverte hors du dossier ne sont
 // pas lues, `pret()` est faux : le tarif ne se change pas (sinon les options seraient oubliées dans « Vendu au client »).
 import { etat, chargerDossier } from "../etat.mjs";
-import { h, num, toast } from "../ui.mjs";
+import { h, toast } from "../ui.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { formatMontant } from "../calc.mjs";
 import { estLigneOption, optionsDe, libelleUnite } from "../partenaires-calc.mjs";
 import { uid } from "../defauts.mjs";
 import { tr } from "../i18n.mjs";
 
 const arr = (x) => Math.round(x * 100) / 100;
-const nb = (v) => {
-  const x = num(v);
-  return x === null || Number.isNaN(x) ? null : x;
-};
+// Un prix tapé ou connu, lu par lireMontant (« 1.800 » est mille huit cents) ; null : vide ou illisible.
+const nb = (v) => lireMontant(v).valeur ?? null;
 const vide = (v) => v === null || v === undefined || v === "";
 const parPersonne = (unite) => ["pp", "ad"].includes(unite);
 // Le prix unitaire et la quantité d'une ligne de facture (un montant sans prix unitaire : la quantité 1).
