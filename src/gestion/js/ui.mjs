@@ -305,7 +305,8 @@ const CHAMPS = "input:not([type=hidden]):not([type=button]):not([type=submit]):n
 // `cache` : la fenêtre travaille sans se montrer (une carte de l'agent validée d'un geste passe par la fiche de création sans l'afficher).
 // `plein` (26.11.2026) : sur téléphone, une feuille plein écran au-dessus du clavier ; le contenu gère lui-même ce qui défile (une liste
 // longue qui défile seule sous une recherche fixe, comme l'ajout d'un service). Sur ordinateur, une grande fenêtre de hauteur fixe.
-export function modal(titre, contenu, { large = false, feuille = false, plein = false, protege = true, brouillon = null, ferme: apres = null, cache = false, retenue = null } = {}) {
+// `classe` (06.12.2026) : une classe de plus sur la fenêtre et « <classe>-fond » sur son fond (la feuille Dire, dire.mjs, se place autrement).
+export function modal(titre, contenu, { large = false, feuille = false, plein = false, protege = true, brouillon = null, ferme: apres = null, cache = false, retenue = null, classe = "" } = {}) {
   const precedent = document.activeElement;
   let close = false;
   let touche = false;
@@ -425,12 +426,12 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
   const corps = h("div", { class: "modal-defile" }, contenu);
   const boite = h(
     "div",
-    { class: ["modal", large && "large", feuille && "feuille", plein && "plein"].filter(Boolean).join(" "), role: "dialog", "aria-modal": "true", "aria-label": titre },
+    { class: ["modal", large && "large", feuille && "feuille", plein && "plein", classe].filter(Boolean).join(" "), role: "dialog", "aria-modal": "true", "aria-label": titre },
     poignee,
     h("div", { class: "modal-tete" }, h("h2", null, titre), h("button", { class: "bouton-icone lien", type: "button", onclick: demanderFermeture, "aria-label": tr("Fermer"), title: tr("Fermer") }, icone("fermer", 20))),
     corps
   );
-  const fond = h("div", { class: "modal-fond", onmousedown: (e) => e.target === fond && demanderFermeture() }, boite);
+  const fond = h("div", { class: ["modal-fond", classe && `${classe}-fond`].filter(Boolean).join(" "), onmousedown: (e) => e.target === fond && demanderFermeture() }, boite);
   if (cache) fond.hidden = true;
   document.body.append(fond);
   if (!cache) document.documentElement.classList.add("modal-ouverte");
@@ -763,6 +764,10 @@ const ICONES = {
   // Lot C, point 3 : épingle et archives.
   epingle: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   archive: ["M3 4h18v4H3z", "M5 8v12h14V8", "M10 12h4"],
+  // Refonte de la coque (06.12.2026) : « Dire » (une bulle et un plus), « Coller » (un presse-papiers), « Ce truc ne va pas » (un drapeau).
+  dire: ["M4 5.5h16v11H10l-4.5 3.5v-3.5H4Z", "M12 8v5.5", "M9.25 10.75h5.5"],
+  coller: ["M9 4h6v3H9z", "M15 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2", "M9 12h6", "M9 16h4"],
+  drapeau: ["M5 21V4", "M5 4h11l-2 4 2 4H5"],
 };
 export function icone(nom, taille = 18) {
   const ns = "http://www.w3.org/2000/svg";

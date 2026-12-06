@@ -64,8 +64,8 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
     test("créer un dossier", async ({ gestion, page }) => {
       await gestion.entreprise("Agence démo");
       await gestion.aller("#/dossiers");
-      // Le lien en haut de la liste sur ordinateur, le « + » flottant sur téléphone.
-      if (mobile) await page.locator(".bouton-plus").click();
+      // Le lien en haut de la liste sur ordinateur, la feuille « Dire » de la barre du bas sur téléphone (refonte de la coque, 06.12.2026).
+      if (mobile) await page.locator(".barre-onglets .bouton-dire").click();
       await gestion.neuf(() => (mobile ? gestion.dialogue().getByRole("button", { name: gestion.t("Nouveau dossier") }) : page.locator("a[href='#/dossiers/nouveau']:visible").first()).click());
       await nouveauClient(gestion, page, "Rechercher ou créer un client");
       await gestion.neuf(() => gestion.bouton("Créer le dossier").click());

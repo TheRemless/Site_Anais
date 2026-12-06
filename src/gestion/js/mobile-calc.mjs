@@ -133,32 +133,6 @@ export function aChange(depart, actuel) {
   return false;
 }
 
-// Bouton « + » qui s'efface quand on descend dans une liste (audit mobile n° 5). Seul un défilement venu de la personne (doigt, molette,
-// touche : `geste`) décide : au retour sur une liste, la page remise à sa position faisait croire à une descente et le « + » restait caché
-// (relecture de la PR 363). Un défilement programmé ne change rien mais devient le nouveau point de départ. En haut de page, toujours visible.
-// Rend { replie, yAvant }.
-export const SEUIL_PLUS = 80;
-export function etatBoutonPlus({ y, yAvant, replie = false, geste = false }) {
-  if (y <= SEUIL_PLUS) return { replie: false, yAvant: y };
-  if (!geste) return { replie, yAvant: y };
-  if (Math.abs(y - yAvant) < 8) return { replie, yAvant };
-  return { replie: y > yAvant, yAvant: y };
-}
-
-// Bouton « + » face à une barre collée en bas de l'écran (Point du soir à l'accueil) : de combien de pixels le remonter pour qu'il passe
-// au-dessus au lieu de couvrir son bouton. `place` : le rectangle du « + » à sa place habituelle ; `barres` : ceux des barres. Une barre qui
-// n'atteint pas cette place (plus bas dans la page, ou déjà remontée avec la fin de sa section) ne déplace rien.
-export const MARGE_PLUS = 8;
-export function leveePlus({ place, barres }) {
-  let levee = 0;
-  // De la plus basse à la plus haute : une barre rencontrée après une première levée compte aussi.
-  for (const b of [...barres].sort((x, y) => y.bottom - x.bottom)) {
-    const atteinte = b.bottom > place.top - levee - MARGE_PLUS && b.top < place.bottom - levee + MARGE_PLUS && b.right > place.left && b.left < place.right;
-    if (atteinte) levee = Math.ceil(place.bottom - b.top + MARGE_PLUS);
-  }
-  return levee;
-}
-
 // Réglages d'un champ de saisie selon son sens : le bon clavier sur téléphone, la bonne saisie automatique.
 export const SAISIES = {
   texte: { type: "text", autocomplete: "off", enterkeyhint: "next" },

@@ -20,11 +20,11 @@ const ECRANS = [
   { nom: "1440 x 900 ordinateur", viewport: { width: 1440, height: 900 }, ordinateur: true },
 ];
 
-// Les rectangles de la barre, des onglets, du bandeau, de l'en-tête et du « + » (null quand l'élément ne se voit pas).
+// Les rectangles de la barre, des onglets (« Dire » compris), du bandeau et de l'en-tête (null quand l'élément ne se voit pas).
 const places = (page) =>
   page.evaluate(() =>
     Object.fromEntries(
-      Object.entries({ barre: ".soir-barre", onglets: ".barre-onglets", bandeau: ".etat-synchro", entete: ".barre-haut", plus: ".bouton-plus" }).map(([nom, s]) => {
+      Object.entries({ barre: ".soir-barre", onglets: ".barre-onglets", bandeau: ".etat-synchro", entete: ".barre-haut" }).map(([nom, s]) => {
         const n = document.querySelector(s);
         const r = n && n.getClientRects().length && getComputedStyle(n).visibility !== "hidden" ? n.getBoundingClientRect() : null;
         return [nom, r && { haut: Math.round(r.top), bas: Math.round(r.bottom), gauche: Math.round(r.left), droite: Math.round(r.right) }];
@@ -45,12 +45,12 @@ const couperLeReseau = (page) =>
     racine.classList.add("synchro-visible");
   });
 
-// Rien sur la barre d'envoi, et le « + » remonté ne finit ni sur le bandeau ni sur l'en-tête (téléphone couché, écran très bas).
+// Rien sur la barre d'envoi : ni les onglets, ni le bandeau hors connexion (la refonte de la coque a retiré le « + » flottant).
 async function barreEntiere(page, ou) {
   await expect.poll(async () => {
     const p = await places(page);
-    return { onglets: seTouchent(p.barre, p.onglets), bandeau: seTouchent(p.barre, p.bandeau), plus: seTouchent(p.barre, p.plus), plusSurBandeau: seTouchent(p.plus, p.bandeau), plusSurEntete: seTouchent(p.plus, p.entete) };
-  }, `${ou} : rien ne se pose sur la barre d'envoi`).toEqual({ onglets: false, bandeau: false, plus: false, plusSurBandeau: false, plusSurEntete: false });
+    return { onglets: seTouchent(p.barre, p.onglets), bandeau: seTouchent(p.barre, p.bandeau), entete: seTouchent(p.barre, p.entete) };
+  }, `${ou} : rien ne se pose sur la barre d'envoi`).toEqual({ onglets: false, bandeau: false, entete: false });
   expect(await touches(page.locator(".soir-relire")), `${ou} : un toucher sur « Relire et envoyer »`).toEqual(LIBRE);
 }
 

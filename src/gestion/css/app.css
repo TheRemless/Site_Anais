@@ -1,4 +1,5 @@
-/* Raleway auto-hébergée (OFL) : pas de service externe, pas de feuille de style qui bloque l'affichage. */
+/* Raleway auto-hébergée (OFL) : pas de service externe, pas de feuille de style qui bloque l'affichage. Depuis la refonte de la coque (06.12.2026),
+   elle ne sert plus qu'aux documents (vouchers, factures) : l'interface est en police système, qui a des chiffres à largeur égale. */
 @font-face { font-family: "Raleway"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("../assets/fonts/raleway-normal-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "Raleway"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("../assets/fonts/raleway-normal-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 /* Montserrat (SIL OFL 1.1, assets/fonts/LICENSE-montserrat.txt) : la police du modèle de Booking confirmation de Secret (18.11.2026). */
@@ -78,6 +79,11 @@
   --espace-4: 16px;
   --espace-5: 24px;
   --espace-6: 32px;
+  /* Refonte de la coque (06.12.2026) : police du système (San Francisco sur iPhone et Mac, Segoe sur Windows, Roboto sur Android), chiffres
+     à largeur égale partout. La Raleway n'en a pas : les colonnes de montants ne tombaient pas droit. Aucun fichier à télécharger. */
+  --police: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Largeur du panneau « Dire » sur ordinateur : la page se resserre d'autant, rien n'est recouvert. */
+  --dire-larg: clamp(320px, 26vw, 400px);
 }
 
 * { box-sizing: border-box; }
@@ -86,10 +92,10 @@ body {
   margin: 0;
   background: var(--fond);
   color: var(--texte);
-  font-family: "Raleway", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--police);
   font-size: var(--texte-m);
   line-height: 1.55;
-  font-variant-numeric: lining-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 h1, h2, h3 { line-height: 1.2; margin: 0; }
 h1 { font-size: var(--texte-xl); font-weight: 700; letter-spacing: -0.01em; }
@@ -405,6 +411,7 @@ legend { padding: 0 8px; font-weight: 700; }
 @keyframes apparaitre { from { opacity: 0; } }
 @keyframes surgir { from { opacity: 0; transform: translateY(var(--distance)) scale(0.98); } }
 @keyframes monter { from { transform: translateY(100%); } }
+@keyframes glisser-gauche { from { opacity: 0; transform: translateX(var(--distance)); } }
 /* Seulement html : overflow sur body en ferait le conteneur de défilement et la barre collante du haut sortait de l'écran sous une feuille (audit mobile n° 8). */
 html.modal-ouverte { overflow: hidden; }
 @media (max-width: 719px) {
@@ -463,17 +470,16 @@ ul.avertissements-voucher { list-style: none; margin: 0 0 16px; padding: 12px 16
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .etat-synchro { right: auto; left: 24px; bottom: 24px; max-width: 420px; } } }
 /* Téléphone : le bandeau hors connexion est une bande posée sur la barre d'onglets (ou sur la barre d'action), sous les feuilles (z-index
    inférieur à 100) : collé en haut, il couvrait la recherche et « Filtrer », et passait sur le titre d'une feuille haute (audit mobile n° 21,
-   relecture de la PR 363). Le « + » remonte d'autant. */
+   relecture de la PR 363). */
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .etat-synchro { z-index: 29; left: 0; right: 0; bottom: calc(var(--barre-basse) + var(--clavier, 0px)); padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); border-width: 1px 0 0; border-radius: 0; box-shadow: none; font-size: var(--texte-xs); line-height: 1.3; }
   html.a-barre-action .etat-synchro { bottom: calc(var(--barre-basse) + var(--haut-barre-action, 64px) + var(--clavier, 0px)); }
-  html.synchro-visible .bouton-plus { bottom: calc(var(--barre-basse) + 16px + var(--haut-synchro, 32px)); }
 }
 /* Hors connexion, rien ne s'enregistre : les actions d'écriture sont grisées (et marquées aria-disabled avec la raison en infobulle par
    app.mjs). Elles restent cliquables : le serveur refuse déjà, et le message d'erreur dit pourquoi (relecture de la PR 363).
    Seuls les boutons sont visés : un lien (« Ouvrir WhatsApp », « Répondre sur WhatsApp ») n'écrit rien et reste normal. Un bouton qui ne fait
    que lire ou ouvrir porte data-lecture (passe finale de la PR 363). */
-html.hors-ligne button.principal:not([data-lecture]), html.hors-ligne .bouton-plus, html.hors-ligne .barre-action button:not([data-lecture]) { opacity: 0.45; filter: grayscale(1); }
+html.hors-ligne button.principal:not([data-lecture]), html.hors-ligne .barre-action button:not([data-lecture]) { opacity: 0.45; filter: grayscale(1); }
 
 /* Entreprises, utilisateurs, réglages */
 .entite-choix, .entite-nom { margin: 0 0 16px; padding: 0 8px; }
@@ -599,6 +605,8 @@ input.couleur { width: 72px; padding: 2px; }
 .message-texte { grid-column: 1 / -1; margin: 8px 0 0; padding: 12px 12px; white-space: pre-wrap; font: inherit; font-size: var(--texte-s); line-height: 1.5; background: var(--fond); border-radius: var(--rayon); }
 
 /* Vouchers (mode excursions) : page A4 en anglais, d'après les modèles de Secret Travel & Tour */
+/* Les documents gardent leur police et leurs chiffres d'origine (l'interface, elle, a des chiffres à largeur égale). */
+.voucher, .sheet, .rel-page { font-variant-numeric: lining-nums; }
 .voucher { width: 210mm; min-height: 297mm; box-sizing: border-box; padding: 12mm 14mm 16mm; background: #fff; color: #111; font-family: "Raleway", system-ui, sans-serif; font-size: 11.5pt; line-height: 1.45; page-break-after: always; }
 .voucher:last-child { page-break-after: auto; }
 .v-tete { display: flex; justify-content: space-between; margin-bottom: 10mm; font-size: 11pt; }
@@ -1210,15 +1218,6 @@ div.enc-case { cursor: default; }
 .mention-correction { font-style: italic; }
 
 /* ==== Session C (mobile) : navigation et accueil ============================================================== */
-/* Bouton « + » : un geste pour créer, au-dessus de la barre d'onglets, jamais par-dessus une barre d'action ni le clavier. */
-.bouton-plus { display: none; position: fixed; z-index: 28; right: 16px; bottom: calc(var(--barre-basse) + 16px); width: 56px; height: 56px; min-height: 0; padding: 0; border-radius: 50%; background: var(--teal-600); color: #fff; box-shadow: 0 4px 14px rgba(8, 107, 107, 0.35), 0 1px 3px rgba(0, 0, 0, 0.2); }
-.bouton-plus:active { background: var(--teal-700); transform: scale(0.96); }
-.coque.avec-plus .bouton-plus { display: inline-flex; transition: opacity var(--duree) var(--courbe-entree), visibility 0s; }
-/* Effacé pour de bon (relecture de la PR 363) : il glissait sous la barre d'onglets, qui le laissait voir par transparence. */
-html.plus-replie .coque.avec-plus .bouton-plus { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--duree-court) var(--courbe-sortie), visibility 0s var(--duree-court); }
-.coque.avec-plus .contenu { padding-bottom: calc(var(--barre-basse) + 96px); }
-html.a-barre-action .bouton-plus, html.clavier .bouton-plus, html.modal-ouverte .bouton-plus { display: none !important; }
-@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .bouton-plus, .coque.avec-plus .bouton-plus { display: none; } .coque.avec-plus .contenu { padding-bottom: 48px; } } }
 .choix-nouveau { display: flex; align-items: center; justify-content: flex-start; gap: 16px; width: 100%; min-height: 64px; margin: 0 0 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); text-align: left; font-weight: 400; color: var(--texte); }
 .choix-nouveau svg { flex: none; color: var(--teal-700); }
 .choix-nouveau span { display: flex; flex-direction: column; gap: 2px; font-size: var(--texte-s); color: var(--texte-2); }
@@ -1312,7 +1311,7 @@ html { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 /* Dans l'application installée : pas de rebond de la page derrière les barres fixes ni d'actualisation involontaire. */
 @media (display-mode: standalone) { html, body { overscroll-behavior-y: none; } }
 /* Les éléments de commande ne se sélectionnent pas et n'ouvrent pas le menu d'appui long ; le texte des fiches, lui, reste sélectionnable (numéros, références). */
-button, summary, .onglet, .lien-ecran, .puce, .bouton, .bouton-plus, .modal-poignee { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, summary, .onglet, .lien-ecran, .puce, .bouton, .modal-poignee { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* Encoche et coins arrondis en mode paysage */
 .contenu { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
 .barre-haut { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
@@ -3732,7 +3731,7 @@ a:not(.bouton):active { color: var(--teal-700); }
   .squelette-carte::after, .squelette-ligne::after { animation: none; display: none; }
   .squelette-carte, .squelette-ligne { animation: respirer var(--cycle-attente) var(--courbe-attente) infinite; }
   :is(button, .bouton).en-cours::before { animation-name: respirer; border-right-color: currentColor; }
-  .bouton-plus:active { transform: none; }
+  .bouton-dire:active .onglet-icone { transform: none; }
 }
 /* FI-12 : l'outil d'une bulle WhatsApp garde ses 32 px dessinés (il recouvrirait le texte) et reçoit une zone de clic de 44 px. */
 .wa-bulle-outil::before { content: ""; position: absolute; inset: -6px; }
@@ -3864,3 +3863,97 @@ input.paie-gros { font-size: var(--texte-xl); font-weight: 700; font-variant-num
 .du-filtres { display: grid; gap: 0 var(--espace-4); grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 720px) { .du-filtres { grid-template-columns: minmax(240px, 2fr) repeat(2, minmax(150px, 1fr)); } }
 @media (max-width: 719px) { .pp-gestes { flex-basis: 100%; justify-content: flex-start; } }
+
+/* ==== Refonte de la coque (06.12.2026, maquette D validée) : barre du bas, « Dire ou coller », feuille Dire ============================== */
+/* Barre du bas : cinq places égales, « Dire » au centre en bouton plein. Aucun bouton ne flotte plus sur le contenu. */
+.onglet-dire { display: flex; align-items: stretch; padding: 8px 4px; }
+.onglet.bouton-dire { min-height: 48px; padding: 4px 2px; border-radius: var(--rayon-carte); background: var(--teal-700); color: #fff; box-shadow: 0 1px 2px rgba(8, 107, 107, 0.3); }
+.onglet.bouton-dire .onglet-icone { width: auto; height: 24px; background: none; box-shadow: none; }
+.onglet.bouton-dire:active { background: var(--teal-600); }
+.onglet.bouton-dire:active .onglet-icone { background: none; transform: translateY(1px); }
+@media (hover: hover) { .onglet.bouton-dire:hover { background: var(--teal-600); color: #fff; } }
+.onglet.bouton-dire:focus-visible { outline-offset: 3px; }
+/* Hors connexion, un point orange sur « Dire » : la feuille s'ouvre, ses raccourcis marchent, rien ne part à l'Assistant. */
+.bouton-dire .onglet-icone::after, .bouton-dire-colonne::after { content: ""; display: none; position: absolute; top: -2px; right: -6px; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: #c77a00; }
+html.hors-ligne .bouton-dire .onglet-icone::after, html.hors-ligne .bouton-dire-colonne::after { display: block; }
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 899px), (max-height: 480px) and (orientation: landscape) and (max-width: 960px) and (pointer: coarse) {
+  .onglet-dire { padding: 2px 4px; }
+  .onglet.bouton-dire { min-height: 44px; }
+}
+/* Ordinateur : le bouton du haut de la colonne, sous la recherche. */
+.bouton-dire-colonne { display: none; }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .bouton-dire-colonne { position: relative; display: flex; justify-content: flex-start; align-items: center; gap: 12px; width: 100%; min-height: var(--cible); margin: -4px 0 16px; padding: 0 12px; font-size: var(--texte-s); }
+  .bouton-dire-colonne::after { top: 6px; right: 8px; }
+} }
+/* Le champ d'amorce : il reçoit le focus dans le geste même (iPhone n'ouvre le clavier qu'ainsi), puis le passe au champ de la feuille. */
+.dire-amorce { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: var(--texte-m); pointer-events: none; }
+
+/* La feuille : au téléphone, basse et au-dessus du clavier (--clavier, --vv de ui.mjs) ; une seule zone qui défile, le champ collé en bas. */
+.dire-contenu { display: flex; flex-direction: column; gap: 12px; flex: 1 0 auto; }
+/* Le champ reste en bas de la feuille, même quand elle est plus haute que son contenu (panneau d'ordinateur). */
+.modal.dire .modal-defile { display: flex; flex-direction: column; }
+.dire-repos { flex: 1 0 auto; }
+.dire-compo { margin-top: auto; }
+.dire-pour { margin: -4px 0 0; color: var(--texte-2); font-size: var(--texte-s); overflow-wrap: anywhere; }
+.dire-pour strong { color: var(--texte); }
+.dire-repos { display: flex; flex-direction: column; gap: 12px; }
+.dire-repos > .dire-compo { margin-top: auto; }
+.dire-sugg { margin: 0; padding: 0; list-style: none; border: 1px solid var(--bord); border-radius: var(--rayon-controle); }
+.dire-sugg li + li { border-top: 1px solid var(--bord); }
+.dire-sugg button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 4px 12px; background: none; border: 0; border-radius: 0; color: var(--teal-700); font-size: var(--texte-m); font-weight: 600; text-align: left; }
+.dire-sugg li:first-child button { border-radius: var(--rayon-controle) var(--rayon-controle) 0 0; }
+.dire-sugg li:last-child button { border-radius: 0 0 var(--rayon-controle) var(--rayon-controle); }
+.dire-sugg button svg { flex: none; color: var(--texte-2); }
+@media (hover: hover) { .dire-sugg button:hover { background: var(--teal-100); } }
+.dire-paire { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.dire-paire.deux { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dire-paire button { justify-content: center; gap: 8px; min-height: 48px; padding: 4px 8px; line-height: 1.2; text-align: center; }
+.dire-nouveau { color: var(--teal-700); border-color: var(--teal-700); }
+.dire-signaler { color: var(--texte-2); }
+.dire-compo { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 8px; margin: 0 -20px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--bord); }
+html.clavier .dire-compo { padding-bottom: 12px; }
+.dire-champ { display: block; width: 100%; min-height: 84px; max-height: 240px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); color: var(--texte); font: inherit; font-size: var(--texte-m); line-height: 1.4; resize: none; }
+.dire-ligne { display: flex; justify-content: space-between; gap: 8px; }
+.dire-ligne button { min-height: 44px; gap: 8px; }
+.dire-envoyer { min-width: 132px; }
+.dire-note { margin: 0; padding: 8px 12px; background: #fff4d6; border: 1px solid #e8d49a; border-radius: var(--rayon-controle); color: #5a4300; font-size: var(--texte-xs); line-height: 1.4; }
+.dire-note.erreur { background: var(--danger-fond); border-color: #e3a3a3; color: #7a1f1f; }
+/* En attente, puis la réponse */
+.dire-zone { display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; }
+.dire-dit { margin: 0; color: var(--texte-2); font-size: var(--texte-s); overflow-wrap: anywhere; }
+.dire-dit-titre { font-weight: 600; }
+.dire-statut { display: flex; align-items: center; gap: 12px; margin: 0; font-weight: 600; }
+.dire-points { display: inline-flex; gap: 4px; }
+.dire-points i { width: 8px; height: 8px; border-radius: 50%; background: var(--teal-600); animation: respirer var(--cycle-attente) var(--courbe-attente) infinite; }
+.dire-points i:nth-child(2) { animation-delay: calc(var(--cycle-attente) / 3); }
+.dire-points i:nth-child(3) { animation-delay: calc(var(--cycle-attente) * 2 / 3); }
+.dire-reponse { margin: 0; padding: 12px; background: var(--fond); border: 1px solid var(--bord); border-radius: var(--rayon-controle); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.dire-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dire-actions button { min-height: 44px; }
+
+/* Téléphone (la coque du téléphone, tablette en portrait comprise) : feuille basse, poignée, au-dessus du clavier. */
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  :is(.modal-fond, .fond-sortant).dire-fond { align-items: flex-end; padding: 0; bottom: var(--clavier, 0px); }
+  .modal.dire { width: 100%; max-width: 640px; max-height: min(92dvh, calc(var(--vv, 100dvh) - 8px)); padding: 0 20px; border-radius: var(--rayon-carte) var(--rayon-carte) 0 0; animation: monter var(--duree-long) var(--courbe-entree); }
+  .modal.dire .modal-poignee { display: flex; align-items: center; justify-content: center; flex: none; height: 28px; margin: 0 -20px; touch-action: none; cursor: grab; }
+  .modal.dire .modal-poignee span { width: 40px; height: 4px; border-radius: 2px; background: var(--bord-fort); }
+  .modal.dire .modal-tete { margin-bottom: 8px; }
+  .modal.dire .modal-defile { padding-bottom: 0; }
+}
+/* Téléphone couché avec le clavier : il reste deux cents pixels, le champ et ses deux boutons passent avant les raccourcis. */
+@media (orientation: landscape) and (max-height: 500px) {
+  html.clavier .modal.dire .modal-poignee, html.clavier .modal.dire .dire-sugg, html.clavier .modal.dire .dire-paire, html.clavier .modal.dire .dire-pour { display: none; }
+  html.clavier .modal.dire .modal-tete { margin-bottom: 0; }
+  html.clavier .modal.dire .dire-champ { min-height: 44px; }
+  html.clavier .modal.dire .dire-compo { padding-top: 8px; padding-bottom: 8px; }
+}
+/* Ordinateur : un panneau à droite, sur toute la hauteur. La page se resserre de sa largeur : la liste des départs reste entière et visible. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  /* 100vw compte la place de la barre de défilement que scrollbar-gutter garde (barres classiques de Windows et Linux) : le panneau touche le bord. */
+  :is(.modal-fond, .fond-sortant).dire-fond { right: auto; width: 100vw; justify-content: flex-end; align-items: stretch; padding: 0; background: transparent; overflow: hidden; }
+  .modal.dire { width: var(--dire-larg); max-width: none; height: 100dvh; max-height: none; padding: 20px 20px 0; border-radius: 0; border-left: 1px solid var(--bord); box-shadow: -12px 0 32px rgba(20, 40, 40, 0.12); animation: glisser-gauche var(--duree-long) var(--courbe-entree); }
+  html.dire-ouvert .contenu-coque { margin-right: var(--dire-larg); }
+  .modal.dire .dire-compo { padding-bottom: 20px; }
+  .modal.dire .modal-defile { padding-bottom: 0; }
+} }

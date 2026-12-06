@@ -92,7 +92,8 @@ test("budget : les requêtes de l'ouverture, toutes ensemble dès la deuxième o
 test("avance : la page dit les fichiers des écrans des onglets, présents ; un écran n'est importé d'avance que si tous ses fichiers sont déjà là", () => {
   construit();
   const ecrans = JSON.parse(page().index.match(/<meta name="gestion-ecrans" content='([^']+)'>/)[1]);
-  assert.deepEqual(Object.keys(ecrans), ["tableau", "whatsapp", "agent", "dossiers", "dossier", "reservations", "clients"]);
+  // Refonte de la coque : la feuille Dire (ouverte depuis la barre, aussi hors connexion) remplace l'Assistant, passé dans « Plus ».
+  assert.deepEqual(Object.keys(ecrans), ["tableau", "whatsapp", "dossiers", "dossier", "reservations", "clients", "dire"]);
   for (const [cle, fichiers] of Object.entries(ecrans)) for (const f of fichiers) assert.ok(f.startsWith("b/") && fs.existsSync(path.join(SITE, f)), `${cle} : ${f}`);
   const app = fs.readFileSync(path.join(RACINE, "src/gestion/js/app.mjs"), "utf8");
   const avance = app.slice(app.indexOf("function avancerEcransDesOnglets"), app.indexOf('const racine = document.getElementById("app")'));

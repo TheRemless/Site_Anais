@@ -202,36 +202,3 @@ test("suivreClavier passe la pleine largeur, mesurée sur les deux côtés de l'
   assert.match(ui, /pleineLargeur: pleineLargeur\(\)/);
 });
 
-test("etatBoutonPlus : seul un défilement de la personne efface le « + », une position restaurée ne compte pas (relecture de la PR 363)", async () => {
-  const { etatBoutonPlus } = await load();
-  // Retour sur une liste : la page est remise à 1200 px par le programme, le « + » reste visible et 1200 devient le point de départ.
-  let e = etatBoutonPlus({ y: 1200, yAvant: 0, replie: false, geste: false });
-  assert.deepEqual(e, { replie: false, yAvant: 1200 });
-  // La personne descend : il s'efface ; elle remonte : il revient.
-  e = etatBoutonPlus({ y: 1260, yAvant: e.yAvant, replie: e.replie, geste: true });
-  assert.deepEqual(e, { replie: true, yAvant: 1260 });
-  e = etatBoutonPlus({ y: 1200, yAvant: e.yAvant, replie: e.replie, geste: true });
-  assert.deepEqual(e, { replie: false, yAvant: 1200 });
-  // Un tremblement de moins de 8 px ne change rien, ni l'état ni le point de départ.
-  assert.deepEqual(etatBoutonPlus({ y: 1205, yAvant: 1200, replie: true, geste: true }), { replie: true, yAvant: 1200 });
-  // Un défilement programmé ne réaffiche pas un « + » effacé.
-  assert.deepEqual(etatBoutonPlus({ y: 400, yAvant: 1200, replie: true, geste: false }), { replie: true, yAvant: 400 });
-  // En haut de page, toujours visible.
-  assert.deepEqual(etatBoutonPlus({ y: 40, yAvant: 1200, replie: true, geste: false }), { replie: false, yAvant: 40 });
-});
-
-test("le « + » remonte au-dessus d'une barre collée qui occupe sa place, et seulement alors", async () => {
-  const { leveePlus, MARGE_PLUS } = await load();
-  const place = { top: 676, bottom: 732, left: 303, right: 359 };
-  const barre = (top, bottom) => ({ top, bottom, left: 16, right: 359 });
-  assert.equal(leveePlus({ place, barres: [] }), 0);
-  // Barre collée en bas : le bas du « + » finit juste au-dessus d'elle.
-  assert.equal(leveePlus({ place, barres: [barre(633, 748)] }), 732 - 633 + MARGE_PLUS);
-  // Barre plus bas dans la page, ou déjà remontée avec la fin de sa section : le « + » reste à sa place.
-  assert.equal(leveePlus({ place, barres: [barre(900, 1015)] }), 0);
-  assert.equal(leveePlus({ place, barres: [barre(300, 415)] }), 0);
-  // Barre à côté du « + » (colonne étroite à gauche) : rien à faire.
-  assert.equal(leveePlus({ place, barres: [{ top: 633, bottom: 748, left: 16, right: 200 }] }), 0);
-  // Deux barres empilées, dans l'ordre inverse : le « + » passe au-dessus des deux.
-  assert.equal(leveePlus({ place, barres: [barre(560, 640), barre(650, 748)] }), 732 - 560 + MARGE_PLUS);
-});
