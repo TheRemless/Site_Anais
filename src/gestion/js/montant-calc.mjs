@@ -26,11 +26,15 @@ function normal(t) {
 }
 
 // Rend { valeur } (zéro compris : l'appelant dit s'il l'accepte) ou { erreur } : "vide", "negatif", "illisible", "ambigu",
-// "decimales" (plus de deux) ou "trop_grand".
-export function lireMontant(texte) {
+// "decimales" (plus de deux) ou "trop_grand". `signe` : un moins devant est permis (une ligne d'avoir dans l'éditeur).
+export function lireMontant(texte, { signe = false } = {}) {
   const brut = String(texte ?? "").trim();
   if (!brut) return { erreur: "vide" };
-  if (/^[-−–]/.test(brut)) return { erreur: "negatif" };
+  if (/^[-−–]/.test(brut)) {
+    if (!signe || /^.\s*[-−–]/.test(brut)) return { erreur: "negatif" };
+    const reste = lireMontant(brut.slice(1));
+    return reste.erreur ? reste : { valeur: 0 - reste.valeur };
+  }
   const t = brut.replace(/[\s’ʼ′]/g, "'");
   if (!/^[\d.,']+$/.test(t)) return { erreur: "illisible" };
   if (TROP_DE_DECIMALES.test(t)) return { erreur: "decimales" };

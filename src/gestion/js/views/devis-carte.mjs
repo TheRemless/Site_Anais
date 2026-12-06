@@ -5,6 +5,8 @@
 // prix accepté descend sous le net.
 import { etat, reglages, nomPartenaire, modeTaxi, modeExcursions } from "../etat.mjs";
 import { h, toast } from "../ui.mjs";
+import { entreeMontant, montrerCompris, montantDuChamp } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { formatMontant } from "../calc.mjs";
 import { resteBloque } from "../agent-calc.mjs";
@@ -106,7 +108,9 @@ function reglageVehicules(l, id, refaire) {
 
 // Une part sans prix (enfants, personne en plus) : alerte, prix par unité à saisir ou « Gratuit ». La copie reste fermée jusque-là.
 function blocACompleter(l, id, refaire, devise) {
-  const champ = h("input", { type: "number", min: "0", step: "any", inputmode: "decimal", class: "devis-complement", "aria-label": tr(UNITE_COMPLEMENT[l.aCompleter.motif]), placeholder: tr("{unite} ({devise})", { unite: tr(UNITE_COMPLEMENT[l.aCompleter.motif]), devise }) });
+  const champ = entreeMontant({ class: "devis-complement", "aria-label": tr(UNITE_COMPLEMENT[l.aCompleter.motif]), placeholder: tr("{unite} ({devise})", { unite: tr(UNITE_COMPLEMENT[l.aCompleter.motif]), devise }) });
+  const blocChamp = h("span", { class: "montant-bloc" }, champ);
+  montrerCompris(champ, devise, lireMontant);
   const poser = (v) => {
     const c = choixDe(id);
     noter(CLE_CHOIX, id, { ...c, c: { ...(c.c || {}), [l.index]: v } });
@@ -116,7 +120,10 @@ function blocACompleter(l, id, refaire, devise) {
     "div",
     { class: "erreur-form devis-a-completer", role: "alert" },
     h("p", null, h("strong", null, l.libelle), " : ", tr(A_COMPLETER[l.aCompleter.motif], { n: l.aCompleter.qte })),
-    h("span", null, champ, " ", h("button", { type: "button", class: "secondaire petit", onclick: () => champ.value.trim() !== "" && Number(champ.value) >= 0 && poser(Number(champ.value)) }, tr("Ajouter au prix")), " ", h("button", { type: "button", class: "secondaire petit", onclick: () => poser(0) }, tr("Gratuit")))
+    h("span", { class: "devis-saisie" }, blocChamp, " ", h("button", { type: "button", class: "secondaire petit", onclick: () => {
+      const v = montantDuChamp(champ, lireMontant);
+      if (v !== null && v !== undefined) poser(v);
+    } }, tr("Ajouter au prix")), " ", h("button", { type: "button", class: "secondaire petit", onclick: () => poser(0) }, tr("Gratuit")))
   );
 }
 

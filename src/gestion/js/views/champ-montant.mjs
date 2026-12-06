@@ -25,10 +25,10 @@ export function montrerCompris(entree, devise, lire) {
   const p = h("p", { class: "aide montant-compris", "aria-live": "polite" });
   const maj = () => {
     const t = String(entree.value).trim();
-    // Rien tant que la frappe n'est pas finie sur un séparateur (« 12, », « 1' »).
-    p.hidden = !t || /[.,'’]$/.test(t);
+    // Rien tant que la frappe n'est pas finie sur un séparateur (« 12, », « 1' ») ou sur le seul signe.
+    p.hidden = !t || /[.,'’]$|^[-−–]$/.test(t);
     if (p.hidden) return void (p.textContent = "");
-    const lu = lire(t);
+    const lu = lire(t, { signe: entree.hasAttribute("data-signe") });
     const code = typeof devise === "function" ? devise() : devise;
     p.classList.toggle("refus", !!lu.erreur);
     p.textContent = lu.erreur ? refusMontant(lu.erreur) : tr("Compris : {montant}", { montant: code ? montantEnDevise(lu.valeur, code) : formatNombre(lu.valeur) });
@@ -49,4 +49,13 @@ export function refuserMontant(entree, message) {
   if (p?.classList.contains("montant-compris")) p.hidden = true;
   erreurChamp(entree, message);
   entree.focus();
+}
+
+// À l'envoi : la valeur, null pour un champ vide, undefined quand il ne se lit pas (la raison alors sous le champ, qui prend le focus).
+// `lire` : lireMontant (montant-calc.mjs), donné par l'appelant, comme pour montrerCompris.
+export function montantDuChamp(entree, lire) {
+  const lu = lire(entree.value);
+  if (!lu.erreur) return lu.valeur;
+  if (lu.erreur === "vide") return null;
+  refuserMontant(entree, refusMontant(lu.erreur));
 }

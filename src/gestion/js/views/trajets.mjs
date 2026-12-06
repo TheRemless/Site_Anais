@@ -1,6 +1,8 @@
 // Trajets : le chercheur de liaisons (départ, arrivée, date, compagnie), les horaires, prix, nets et périodes.
-import { etat, peut, naviguer, nomPartenaire, partenaireDe, netTrajet, inserer, modifier, supprimer, enregistrerLie } from "../etat.mjs";
-import { h, champ, modal, confirmer, toast, icone, num } from "../ui.mjs";
+import { etat, peut, naviguer, nomPartenaire, partenaireDe, netTrajet, inserer, modifier, supprimer, enregistrerLie, reglages } from "../etat.mjs";
+import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
+import { entreeMontant, montrerCompris, montantDuChamp } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { filtrerTrajets, lieux, meilleursNets, resumeParCompagnie, periodeSpecifique, PERIODE_TOUTE, lireFenetres, utilisations, proposable } from "../partenaires-calc.mjs";
 import { vide, cartes } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
@@ -171,7 +173,7 @@ function formulaireTrajet(t, apres, options = {}) {
   for (const c of [arrivee, lendemain]) c.addEventListener("input", () => (arriveeTouchee = true));
   const arriveeSaisie = () => (arrivee.value ? arriveeTexte(arrivee.value, lendemain.checked) : arriveeTouchee ? "" : arr.autre);
   const duree = h("input", { id: "f-duree", value: t.duree || "", placeholder: "1 h 30" });
-  const nombre = (id, v) => h("input", { id, type: "number", min: "0", step: "1", value: v ?? "", inputmode: "numeric" });
+  const nombre = (id, v) => entreeMontant({ id, value: v ?? "" });
   const ad = nombre("f-ad", t.prix_adulte);
   const ch = nombre("f-ch", t.prix_enfant);
   // Décision 3 (lot D) : sans le droit « prix de vente », les prix du trajet ne se changent pas ; un trajet créé ou dupliqué naît sans prix.
@@ -185,17 +187,21 @@ function formulaireTrajet(t, apres, options = {}) {
   const actif = h("input", { id: "f-actif", type: "checkbox", checked: t.actif !== false });
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   const ecrit = peut("partenaires.ecrire");
-  const valeursSaisies = (fen) => ({ partenaire_id: cie.value, de: de.value.trim(), vers: vers.value.trim(), mode: mode.value.trim(), depart: departSaisi(), arrivee: arriveeSaisie(), duree: duree.value.trim(), prix_adulte: num(ad.value), prix_enfant: num(ch.value), bebe: bebe.value.trim(), periode: periode.value.trim() || (fen.length ? "" : PERIODE_TOUTE[1]), fenetres: fen, actif: actif.checked });
+  // Les quatre montants du trajet, lus comme partout. Le premier illisible garde le focus, et rien ne s'enregistre.
+  const lu = (c) => lireMontant(c.value).valeur ?? null;
+  const illisible = () => [ad, ch, adn, chn].some((c) => !c.readOnly && c.parentNode && montantDuChamp(c, lireMontant) === undefined);
+  const valeursSaisies = (fen) => ({ partenaire_id: cie.value, de: de.value.trim(), vers: vers.value.trim(), mode: mode.value.trim(), depart: departSaisi(), arrivee: arriveeSaisie(), duree: duree.value.trim(), prix_adulte: lu(ad), prix_enfant: lu(ch), bebe: bebe.value.trim(), periode: periode.value.trim() || (fen.length ? "" : PERIODE_TOUTE[1]), fenetres: fen, actif: actif.checked });
   const messageFenetre = (lu) => ({ incomplete: tr("Fenêtre n° {n} : indiquez la date de début et la date de fin, ou retirez la ligne.", { n: lu.ligne + 1 }), ordre: tr("Fenêtre n° {n} : la date de fin est avant la date de début.", { n: lu.ligne + 1 }), date: tr("Fenêtre n° {n} : date illisible.", { n: lu.ligne + 1 }) })[lu.erreur];
   // Enregistre le trajet ; rend le trajet enregistré, ou null (erreur dite à la personne).
   const enregistrer = async () => {
     erreur.textContent = "";
     if (!cie.value) return (erreur.textContent = tr("Choisissez la compagnie du trajet.")), cie.focus(), null;
-    const lu = lireFenetres(fenetres.valeurs());
-    if (lu.erreur) return (erreur.textContent = messageFenetre(lu)), null;
+    const fen = lireFenetres(fenetres.valeurs());
+    if (fen.erreur) return (erreur.textContent = messageFenetre(fen)), null;
+    if (illisible()) return null;
     try {
-      const res = t.id ? await modifier("trajets", t.id, { ...valeursSaisies(lu.fenetres), ...(prixFige ? { prix_adulte: t.prix_adulte ?? null, prix_enfant: t.prix_enfant ?? null } : {}) }) : await inserer("trajets", { ...valeursSaisies(lu.fenetres), numero: Math.max(0, ...etat.db.trajets.map((x) => x.numero || 0)) + 1 });
-      if (nets && ecrit && (adn.value !== "" || chn.value !== "" || (t.id && n))) await enregistrerLie("trajets_nets", "trajet_id", res.id, { net_adulte: num(adn.value), net_enfant: num(chn.value) });
+      const res = t.id ? await modifier("trajets", t.id, { ...valeursSaisies(fen.fenetres), ...(prixFige ? { prix_adulte: t.prix_adulte ?? null, prix_enfant: t.prix_enfant ?? null } : {}) }) : await inserer("trajets", { ...valeursSaisies(fen.fenetres), numero: Math.max(0, ...etat.db.trajets.map((x) => x.numero || 0)) + 1 });
+      if (nets && ecrit && (adn.value !== "" || chn.value !== "" || (t.id && n))) await enregistrerLie("trajets_nets", "trajet_id", res.id, { net_adulte: lu(adn), net_enfant: lu(chn) });
       toast(tr("Trajet enregistré."));
       return res;
     } catch (err) {
@@ -203,7 +209,7 @@ function formulaireTrajet(t, apres, options = {}) {
       return null;
     }
   };
-  return h(
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
@@ -233,13 +239,15 @@ function formulaireTrajet(t, apres, options = {}) {
         ? h("button", { class: "secondaire", type: "button", onclick: async () => {
             // L'original est d'abord enregistré tel qu'il est à l'écran : rien de ce qu'on vient d'y taper ne se perd en ouvrant la copie.
             const copie = { ...valeursSaisies(lireFenetres(fenetres.valeurs()).fenetres), depart: "", arrivee: "" };
-            const netsCopie = nets ? { net_adulte: num(adn.value), net_enfant: num(chn.value) } : null;
+            const netsCopie = nets ? { net_adulte: lu(adn), net_enfant: lu(chn) } : null;
             if (await enregistrer()) options.rouvrir(copie, { copie: true, netsDepart: netsCopie });
           } }, tr("Dupliquer"))
         : null,
       h("button", { class: "principal", type: "submit" }, tr("Enregistrer"))
     )
   );
+  for (const c of [ad, ch, adn, chn]) if (!c.readOnly && c.parentNode) montrerCompris(c, () => reglages().devise, lireMontant);
+  return noeud;
 }
 
 // Supprimer un trajet : refusé s'il est utilisé (on propose de le masquer), sinon une confirmation qui le dit (audit n° 15).

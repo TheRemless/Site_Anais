@@ -141,7 +141,8 @@ test("envoi des documents : « Envoyer » ouvre la fenêtre d'envoi sur tous les
   // Lot C1 : un document modifié depuis l'envoi part comme un renvoi (montant reçu proposé à la mise à jour avant).
   assert.match(dossier, /const envoyerDoc = async \(doc\) => \{[\s\S]*?envoyerDocument\(doc, \{\s*renvoi,/);
   // L'éditeur : « Envoyer » appelle envoyerDocument sans condition ; « Imprimer » est dans la feuille « … », sur ordinateur seulement (relecture de la PR #360).
-  assert.match(editeur, /const envoyer = \(\) => \(etatEnvoi\(doc\)\.modifie \? renvoyer\(\) : envoyerDocument\(/);
+  // La seule condition : un montant refusé sous son champ retient l'envoi (06.12.2026).
+  assert.match(editeur, /const envoyer = \(\) => \(montantRefuse\(\) \? null : etatEnvoi\(doc\)\.modifie \? renvoyer\(\) : envoyerDocument\(/);
   assert.match(editeur, /h\("button", \{ class: "principal", type: "button", onclick: envoyer \}, tr\("Envoyer"\)\)/);
   assert.match(editeur, /sansImpression\(\) \? null : \[tr\("Imprimer"\), imprimer, tr\("Imprimer \(Ctrl\+P\)"\)\]/);
   // « Déjà envoyé autrement » n'est plus un bouton de l'en-tête à côté d'« Envoyer » : il passe par le menu.

@@ -3,6 +3,7 @@
 // Logique pure, sans DOM, testée dans tests/gestion-courses-partenaire.test.js. La base fait foi (partenaire_courses,
 // partenaire_saisir_commission) : la démonstration rejoue ici les mêmes règles (coursesLocales, saisieLocale).
 
+import { lireMontant as lireNombre } from "./montant-calc.mjs";
 import { RETOUR_DEPART } from "./trajet-calc.mjs";
 import { separerChambreLigne, imputationDossier } from "./operations-calc.mjs";
 import { siegesLus } from "./sieges-calc.mjs";
@@ -324,12 +325,11 @@ export function destinationTh(c = {}) {
   return String(c.dropoff || "").trim();
 }
 
-// Le montant tapé : « 300 », « 1,200 », « 1 200 », « 250.50 ». Vide = null (effacer). Autre chose = undefined (refusé).
+// Le montant tapé, avec ou sans « ฿ » et « บาท », lu comme partout (montant-calc.mjs) : « 1,200 » et « 1.200 » valent mille deux cents,
+// « 12,50 » douze et demi. Vide = null (effacer). Refusé = undefined.
 export function lireMontant(texte) {
-  const t = String(texte ?? "").trim().replace(/[\s,'฿]/g, "").replace(/บาท$/, "");
-  if (!t) return null;
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return undefined;
-  return Number(t);
+  const t = String(texte ?? "").replace(/฿|บาท/g, "").trim();
+  return t ? lireNombre(t).valeur : null;
 }
 
 // Ce qui reste dû sur une course : la commission moins ce qui est déjà reçu, jamais négatif ; rien si elle est réglée ou pas saisie.

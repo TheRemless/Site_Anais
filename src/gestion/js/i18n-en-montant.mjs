@@ -5,4 +5,5 @@ export const EN_MONTANT = {
   "Deux décimales au plus.": "Two decimals at most.",
   "Montant trop grand.": "Amount too large.",
   "Compris : {montant}": "Read as {montant}",
+  "Corrigez d'abord le montant signalé.": "Fix the flagged amount first.",
 };

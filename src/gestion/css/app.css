@@ -249,6 +249,9 @@ input:disabled { background: #eef2f2; color: var(--texte-2); }
 /* Le montant compris sous un champ de montant, ou la raison du refus (champ-montant.mjs). */
 .aide.montant-compris { font-variant-numeric: tabular-nums; }
 .aide.montant-compris.refus { color: var(--danger); }
+.sans-compris .montant-compris { display: none; }
+/* La raison dite à l'envoi remplace celle de la frappe : une seule phrase sous le champ. */
+:has(> .erreur-champ) > .montant-compris.refus { display: none; }
 .erreur-form { margin: 0 0 12px; color: var(--danger); font-weight: 600; min-height: 0; }
 fieldset { margin: 0 0 20px; padding: 16px 16px 4px; border: 1px solid var(--bord); border-radius: var(--rayon-controle); background: var(--surface); min-width: 0; }
 legend { padding: 0 8px; font-weight: 700; }
@@ -688,6 +691,9 @@ input.couleur { width: 72px; padding: 2px; }
 .cp-option .cp-option-nom span { font-size: var(--texte-xs); color: var(--texte-2); }
 .cp-option .cp-option-prix-bloc { grid-column: 2; display: flex; align-items: center; gap: 8px; font-size: var(--texte-xs); color: var(--texte-2); }
 .cp-option input.cp-option-prix { width: 120px; min-height: 44px; text-align: right; }
+.montant-bloc { display: flex; flex-direction: column; min-width: 0; }
+.montant-bloc > p { margin: 4px 0 0; }
+.devis-saisie { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
 @media (min-width: 720px) { .cp-option { grid-template-columns: auto minmax(0, 1fr) auto; } .cp-option .cp-option-prix-bloc { grid-column: auto; } .cp-option .cp-option-prix-bloc > span { min-width: 92px; } }
 .choix-detail .principal, .modal.plein .choix-actions .principal { min-height: 44px; }
 /* Options d'une réservation (26.11.2026) : nom, prix modifiable, « Retirer » ; « Ajouter l'option » en dessous. Cibles de 44 px. */
@@ -2151,10 +2157,10 @@ button.compte:focus-visible { outline: 2px solid var(--teal); outline-offset: 1p
 .saisie-rapide { grid-column: 1 / -1; display: grid; gap: 4px; margin: 8px 0 0; padding: 12px 12px; border-radius: var(--rayon); background: var(--surface-2); }
 .carte > .saisie-rapide { flex: 1 1 100%; margin: 0 16px 16px; }
 .saisie-rapide .etiquette { font-weight: 600; font-size: var(--texte-s); }
-.saisie-rapide-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.saisie-rapide-ligne input { flex: 0 1 12em; min-width: 8em; }
+.saisie-rapide-ligne { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.saisie-rapide-ligne .montant-bloc { flex: 0 1 12em; min-width: 8em; }
 .saisie-rapide .aide { margin: 0; }
-.saisie-rapide .erreur-champ { margin: 0; flex-basis: 100%; }
+.saisie-rapide .erreur-champ { margin: 4px 0 0; }
 
 /* Lot J (17.11.2026) : écarts soldés montrés à part sous l'encaissé, proposition de modèle de voucher. */
 .sec.bloc { display: block; font-size: var(--texte-xs); font-weight: 400; }

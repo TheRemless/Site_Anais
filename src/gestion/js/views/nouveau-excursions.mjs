@@ -11,6 +11,8 @@ import { estTaxi } from "../taxi-calc.mjs";
 import { prixVenteFige } from "../partenaires-calc.mjs";
 import { creerDossierExcursions, langueDocuments, refProposee as refPropose, refExiste, refDefinitive } from "./creation-excursions.mjs";
 import { lireBrouillon, viderBrouillon } from "./demande.mjs";
+import { entreeMontant, montrerCompris, refusMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { clientsProches } from "../demande-base.mjs";
 import { tr } from "../i18n.mjs";
 import { identiteDepuisSaisie, verifierTelephoneClient } from "../client-calc.mjs";
@@ -131,6 +133,20 @@ export function nouveauDossierExcursions() {
     else delete l.personnes;
     redessiner();
   };
+  // Le prix d'une ligne, lu comme partout. Refusé : la ligne reste sans prix, le texte revient à chaque redessin avec sa raison.
+  const champPrix = (l, i) => {
+    const fige = prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") });
+    const entree = entreeMontant({ id: `s${i}-p`, enterkeyhint: "go", value: refusees.get(`${l.id}-p`) ?? l.unite ?? "", disabled: fige, title: fige ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : null, onchange: () => {
+      const lu = lireMontant(entree.value);
+      if (lu.erreur && lu.erreur !== "vide") refusees.set(`${l.id}-p`, entree.value);
+      else refusees.delete(`${l.id}-p`);
+      l.unite = lu.erreur ? null : lu.valeur;
+      redessiner();
+    } });
+    const bloc = champ(parGroupeLibre(l) ? tr("Prix du groupe ({devise})", { devise: regl.devise }) : tr("Prix ({devise})", { devise: regl.devise }), entree);
+    if (!fige) montrerCompris(entree, regl.devise, lireMontant);
+    return bloc;
+  };
   const liste = h("div");
   const total = h("p", { class: "total-edition" });
   // Redessin après une saisie dans une ligne : au tour suivant (le focus a fini de se déplacer), et pour une date en cours de frappe, quand
@@ -179,7 +195,7 @@ export function nouveauDossierExcursions() {
           l.kind === "texte"
             ? h("p", { class: "aide" }, l.libelle)
             : [
-                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.date_service = e.target.value || null; redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.qte = e.target.value === "" ? 1 : Number(e.target.value); redessiner(); } })), champ(parGroupeLibre(l) ? tr("Prix du groupe ({devise})", { devise: regl.devise }) : tr("Prix ({devise})", { devise: regl.devise }), nombre({ id: `s${i}-p`, step: "any", inputmode: "decimal", value: l.unite ?? "", disabled: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }), title: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }) ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : null, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.unite = e.target.value === "" ? null : Number(e.target.value); redessiner(); } }))),
+                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.date_service = e.target.value || null; redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.qte = e.target.value === "" ? 1 : Number(e.target.value); redessiner(); } })), champPrix(l, i)),
                 l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nombre({ id: `s${i}-a`, value: participant(l, "adultes"), onchange: (e) => changerParticipants(l, "adultes", e.target) })), champ(tr("Enfants"), nombre({ id: `s${i}-e`, value: participant(l, "enfants"), onchange: (e) => changerParticipants(l, "enfants", e.target) }))) : null,
                 champ(tr(mots.libelleLigne), h("input", { id: `s${i}-desc`, autocomplete: "off", enterkeyhint: "go", value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", langue === "en" ? tr("Texte vu par le client, en anglais. Modifiable.") : tr("Texte vu par le client. Modifiable.")].filter(Boolean).join(" · ")),
                 blocVoucher(l),
@@ -243,7 +259,8 @@ export function nouveauDossierExcursions() {
       if (illisible(`s${i}-d`)) noter(`s${i}-d`, erreurNavigateur({ type: "date", illisible: true }), titre);
       // La valeur à l'écran, avant même que la ligne la reprenne (à la sortie du champ) : l'erreur part dès qu'elle est valide.
       noter(`s${i}-q`, erreurNombre(saisi(`s${i}-q`) ?? l.qte, { min: 1, entier: true, illisible: illisible(`s${i}-q`) }), titre);
-      if (!prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") })) noter(`s${i}-p`, erreurNombre(saisi(`s${i}-p`) ?? l.unite ?? "", { illisible: illisible(`s${i}-p`) }), titre);
+      const prix = lireMontant(saisi(`s${i}-p`) ?? l.unite ?? "");
+      if (!prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }) && prix.erreur && prix.erreur !== "vide") noter(`s${i}-p`, refusMontant(prix.erreur), titre);
       for (const k of ["a", "e"]) noter(`s${i}-${k}`, erreurNombre(saisi(`s${i}-${k}`), { entier: true, illisible: illisible(`s${i}-${k}`) }), titre);
     });
     if (!lignes.some((l) => l.kind !== "texte")) noter("nd-ajouter", tr(mots.serviceManquant));

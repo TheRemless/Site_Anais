@@ -1,8 +1,10 @@
 // Saisie rapide d'un net ou d'une commission manquants : un champ, puis Enregistrer, sans ouvrir la fiche de la réservation (Jérémy, 17.11.2026).
 // Proposée depuis « À vérifier » (contrôles « sans net » et « sans commission ») et sur la carte du service dans le dossier.
 // Réservée au droit « partenaires.nets » (avec l'écriture des dossiers). Rien en Taxi.
-import { etat, peut, modeTaxi, netReservation, enregistrerLie } from "../etat.mjs";
-import { h, toast, saisie, erreurChamp } from "../ui.mjs";
+import { etat, peut, modeTaxi, netReservation, enregistrerLie, reglages } from "../etat.mjs";
+import { h, toast, erreurChamp } from "../ui.mjs";
+import { entreeMontant, montrerCompris } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { champSaisieRapide, montantSaisi } from "../nets-reservation-calc.mjs";
 import { personnesTexte } from "../operations-calc.mjs";
 import { tr, langueActive } from "../i18n.mjs";
@@ -19,7 +21,9 @@ export function saisieRapideNet(r, { apres = () => {} } = {}) {
   if (!quoi) return null;
   const net = quoi === "net_prevu";
   const id = `sr-${net ? "net" : "com"}-${r.id}`;
-  const entree = saisie(h("input", { id, placeholder: net ? tr("Net total") : tr("Commission") }), "montant");
+  const entree = entreeMontant({ id, placeholder: net ? tr("Net total") : tr("Commission") });
+  const zone = h("div", { class: "montant-bloc" }, entree);
+  montrerCompris(entree, () => reglages().devise, lireMontant);
   const bouton = h("button", { class: "principal petit", type: "submit" }, tr("Enregistrer"));
   const personnes = personnesTexte(r.personnes || {}, langueActive());
   const aide = net
@@ -51,7 +55,7 @@ export function saisieRapideNet(r, { apres = () => {} } = {}) {
       },
     },
     h("label", { class: "etiquette", for: id }, net ? tr("Net prévu manquant") : tr("Commission prévue manquante")),
-    h("div", { class: "saisie-rapide-ligne" }, entree, bouton),
+    h("div", { class: "saisie-rapide-ligne" }, zone, bouton),
     h("p", { class: "aide" }, aide)
   );
 }

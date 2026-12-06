@@ -281,7 +281,7 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
   .banque-part { grid-template-columns: minmax(0, 1fr) 7rem; }
   .banque-part > select, .banque-part > input[type="text"] { grid-column: 1 / -1; }
   .banque-part > select:first-child, .banque-expliquer .banque-part > select:first-child { grid-column: 1 / -1; }
-  .banque-expliquer .banque-part > input[type="number"] { grid-column: 1; }
+  .banque-expliquer .banque-part > .banque-part-somme { grid-column: 1; }
   .banque-part > .bouton-icone { grid-column: 2; justify-self: end; }
   .banque-fiches { max-height: 50vh; }
   .banque-form { grid-template-columns: minmax(0, 1fr); }

@@ -4,7 +4,7 @@
 // partenaireSaisirCommission), jamais des tables. Logique et textes : courses-partenaire-calc.mjs.
 import { etat } from "../etat.mjs";
 import { h, vider, icone } from "../ui.mjs";
-import { aujourdhui } from "../calc.mjs";
+import { aujourdhui, arrondi } from "../calc.mjs";
 import { situation, activer, desactiver, essai } from "../rappels.mjs";
 import { enThai, langueActive } from "../i18n.mjs";
 import { T as TH, uniteMonnaie, blocNotifTh, blocNotifEnHaut, parJour, totalDu, montantTh, lignesCourse, lireMontant, erreurMontant, verrouillee, resteDu, posee_par_equipe, suivreRetour, reglerDestinataire } from "../courses-partenaire-calc.mjs";
@@ -26,7 +26,16 @@ export function vueCoursesPartenaire({ acces, demo = null, deconnecter = null })
     const li = h("li", { class: "cp-course", "data-reservation": c.id });
     const rendre = (message = null, erreur = false) => {
       const bloque = verrouillee(c);
-      const champ = h("input", { id: `cp-${c.id}`, class: "cp-champ", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done", value: c.commission === null || c.commission === undefined ? "" : String(Number(c.commission)), disabled: bloque, "aria-describedby": `cp-msg-${c.id}` });
+      const champ = h("input", { id: `cp-${c.id}`, class: "cp-champ", type: "text", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done", value: c.commission === null || c.commission === undefined ? "" : String(arrondi(Number(c.commission))), disabled: bloque, "aria-describedby": `cp-msg-${c.id}` });
+      // Le montant compris pendant la frappe, en chiffres : « = 1,200 บาท ». Illisible : la phrase thaïe du refus.
+      const compris = h("p", { class: "cp-msg cp-compris", "aria-live": "polite" });
+      champ.addEventListener("input", () => {
+        const t = champ.value.trim();
+        const lu = /[.,']$/.test(t) ? null : lireMontant(t);
+        compris.textContent = lu === null ? "" : lu === undefined ? TH.erreur_montant : `= ${montantTh(lu, devise)}`;
+        compris.classList.toggle("erreur", lu === undefined);
+        msg.textContent = "";
+      });
       const bouton = h("button", { class: "principal cp-bouton", type: "submit", disabled: bloque }, TH.enregistrer);
       const msg = h("p", { id: `cp-msg-${c.id}`, class: erreur ? "cp-msg erreur" : "cp-msg", role: erreur ? "alert" : "status" }, message || "");
       const envoyer = async (e) => {
@@ -65,6 +74,7 @@ export function vueCoursesPartenaire({ acces, demo = null, deconnecter = null })
           { class: "cp-form", onsubmit: envoyer, novalidate: true },
           h("label", { for: `cp-${c.id}`, class: "cp-libelle" }, `${TH.commission} (${uniteMonnaie(devise)})`),
           h("div", { class: "cp-saisie" }, champ, bouton),
+          compris,
           payee ? h("p", { class: "cp-payee" }, payee) : null,
           msg
         )

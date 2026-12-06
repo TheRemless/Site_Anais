@@ -12,6 +12,7 @@
 import { etat, chargerDossier } from "../etat.mjs";
 import { h, toast } from "../ui.mjs";
 import { lireMontant } from "../montant-calc.mjs";
+import { montrerCompris } from "./champ-montant.mjs";
 import { formatMontant } from "../calc.mjs";
 import { estLigneOption, optionsDe, libelleUnite } from "../partenaires-calc.mjs";
 import { uid } from "../defauts.mjs";
@@ -81,6 +82,10 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
               etatOptions.map((o) => {
                 const prix = h("input", { id: `r-opt-${o.ligne_id}`, type: "text", inputmode: "decimal", value: o.unitaire, "aria-label": tr("Prix de l'option {nom}", { nom: o.nom }) });
                 prix.addEventListener("input", () => modifierOption(o, "unitaire", prix.value));
+                // Reprise d'un brouillon : « Vendu au client » est repris avec lui, l'option retient seulement son prix.
+                prix.addEventListener("valeur-posee", () => (o.unitaire = prix.value));
+                const blocPrix = h("span", { class: "montant-bloc" }, prix);
+                montrerCompris(prix, devise, lireMontant);
                 // Une option par personne : la quantité se change (un seul plongeur sur deux prend la plongée en plus).
                 const qte = parPersonne(o.unite)
                   ? h("input", { id: `r-optq-${o.ligne_id}`, type: "number", min: "1", step: "1", inputmode: "numeric", class: "options-resa-qte", value: o.qte, "aria-label": tr("Quantité de l'option {nom}", { nom: o.nom }) })
@@ -90,7 +95,7 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
                   "li",
                   null,
                   h("span", { class: "options-resa-nom" }, o.nom),
-                  h("span", { class: "options-resa-prix" }, ...[prix, h("small", null, `${libelleUnite(o.unite)}${!qte && o.qte > 1 ? ` × ${o.qte}` : qte ? " ×" : ""}`), qte].filter(Boolean)),
+                  h("span", { class: "options-resa-prix" }, ...[blocPrix, h("small", null, `${libelleUnite(o.unite)}${!qte && o.qte > 1 ? ` × ${o.qte}` : qte ? " ×" : ""}`), qte].filter(Boolean)),
                   h("button", { class: "secondaire", type: "button", onclick: () => { const avant = somme(etatOptions); etatOptions = etatOptions.filter((x) => x !== o); majVente(avant); dessiner(); } }, tr("Retirer"))
                 );
               })
