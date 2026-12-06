@@ -18,6 +18,8 @@ async function dossierSansLieu(gestion, page, n = 1) {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
+  // Sur téléphone, les champs du voucher de chaque service sont repliés : on les déplie tous avant de les remplir.
+  for (const repli of await page.locator("details:not([open]):has(input[id$='-heure'])").all()) await repli.locator("summary").first().click();
   for (let i = 0; i < n; i++) {
     await page.getByLabel(gestion.t("Date du service"), { exact: true }).nth(i).fill("2026-12-05");
     await page.getByLabel(gestion.t("Heure de pickup"), { exact: true }).nth(i).fill("08:30");
@@ -124,8 +126,6 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
     });
 
     test("D20 plusieurs services : un service sans lieu empêche l'envoi groupé et le dit", async ({ gestion, page }) => {
-      // Le formulaire à deux services n'a pas de champs « heure » côte à côte sur téléphone : la saisie des deux dates se fait sur ordinateur (le bloc, lui, est le même).
-      test.skip(viewport.width < 600, "saisie de deux services sur ordinateur");
       await dossierSansLieu(gestion, page, 2);
       await gestion.bouton("Envoyer le voucher").first().click();
       let fenetre = gestion.dialogue();
