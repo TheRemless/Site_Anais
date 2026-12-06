@@ -8,7 +8,7 @@ import { h, champ, modal, confirmer, toast, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, ligneAPayer, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, attentesParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, ligneAPayer, compteDansDu, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, attentesParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
@@ -63,12 +63,15 @@ async function relirePerimes(entite) {
 // virement avant que la base ne refuse de l'enregistrer. Un onglet resté ouvert est couvert aussi (R465-C07). Si la lecture échoue, la fenêtre ne
 // s'ouvre pas : sans réseau rien ne s'enregistrerait, et l'argent partirait peut-être deux fois.
 // Un second appui pendant la relecture ne fait rien : sur un réseau lent il ouvrirait deux fenêtres.
+// `options.ouverte` : appelé juste avant que la fenêtre du paiement s'ouvre, ou quand les services ont changé (la liste d'où l'on vient est périmée) ;
+// jamais quand la relecture échoue ou qu'elle est déjà en cours : la sélection de la personne est gardée.
+// Rend vrai quand la fenêtre du paiement s'est ouverte.
 let ouverture = false;
 export async function payerApresRelecture(lignes, options = {}) {
-  if (ouverture) return;
+  if (ouverture) return false;
   ouverture = true;
   try {
-    await relirePuisPayer(lignes, options);
+    return await relirePuisPayer(lignes, options);
   } finally {
     ouverture = false;
   }
@@ -82,14 +85,24 @@ async function relirePuisPayer(lignes, options) {
     const r = await chargerSortisBanque(() => {}, cx);
     return r ? r.lu : true;
   };
-  const [netsLus, sortiesLues] = await Promise.all([relireNets(lignes.map((l) => l.reservation.id)), sorties()]);
-  if (!netsLus || !sortiesLues) return toast(tr("Impossible de vérifier si ce service est déjà payé. Attendez le retour du réseau avant de payer."), true);
-  const neuves = lignes.map((l) => ligneAPayer(l.reservation, netAvecSortie(l.reservation), { horsDu: l.horsDu }));
-  if (JSON.stringify(neuves.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste])) !== avant || !neuves.every(payable)) {
-    toast(tr("Ce service vient de changer : un paiement y a été noté, ici ou par la Banque. Vérifiez avant de payer."), true);
-    return (options.apres || (() => {}))();
+  const ids = lignes.map((l) => l.reservation.id);
+  const [netsLus, sortiesLues, etatLu] = await Promise.all([relireNets(ids), sorties(), import("./etat-reservations.mjs").then((m) => m.relireEtatReservations(ids), () => false)]);
+  if (!netsLus || !sortiesLues || !etatLu) return void toast(tr("Impossible de vérifier si ce service est déjà payé. Attendez le retour du réseau avant de payer."), true);
+  // Les services tels que la base les a maintenant : un service annulé, passé « sur place » ou dont le dossier est annulé ne se paie plus.
+  const cx = contexteDeLaLigne(lignes[0].reservation);
+  const courante = (r) => cx.db.reservations.find((x) => x.id === r.id) || r;
+  const ecartees = cx.dossiersAnnules();
+  const neuves = lignes.map((l) => ((r) => ligneAPayer(r, netAvecSortie(r), { horsDu: l.horsDu }))(courante(l.reservation)));
+  const nePaieraPlus = neuves.some((l) => !compteDansDu(l.reservation, ecartees));
+  if (nePaieraPlus || JSON.stringify(neuves.map((l) => [l.reservation.id, l.paye, l.prevu, l.reste])) !== avant || !neuves.every(payable)) {
+    toast(nePaieraPlus ? tr("Ce service vient d'être annulé ou passé sur place : il ne se paie plus. Vérifiez avant de payer.") : tr("Ce service vient de changer : un paiement y a été noté, ici ou par la Banque. Vérifiez avant de payer."), true);
+    if (options.ouverte) options.ouverte();
+    (options.apres || (() => {}))();
+    return false;
   }
+  if (options.ouverte) options.ouverte();
   ouvrirPaiementPartenaire(neuves, options);
+  return true;
 }
 // Le net d'un service, complété de ce que la banque a déjà sorti pour lui.
 export const netAvecSortie = (r) => {
@@ -315,7 +328,7 @@ export function etiquetteAPayer(l) {
 export const texteSortiBanque = (montant, le = null, { prix } = contexteEntreprise()) => (le ? tr("Sorti en banque : {montant}, le {date}", { montant: prix(montant), date: formatDate(le) }) : tr("Sorti en banque : {montant}", { montant: prix(montant) }));
 // La sortie en banque et, quand elle attend une réponse, la question : sous le service dans le dossier, au-dessus des réponses dans les relevés.
 export const texteSortieEnAttente = (l) => {
-  const { prix } = contexteDeLaLigne(l.reservation);
+  const { prix, moduleActif } = contexteDeLaLigne(l.reservation);
   return [texteSortiBanque(l.question ? l.sortieQuestion : l.sortiBanque, l.question ? l.sortieQuestionLe : l.sortiLe, { prix }), l.question && l.sortiesApres > 0 ? tr("{n} autre(s) sortie(s) ensuite", { n: l.sortiesApres }) : null, l.question ? tr("les {note} déjà notés à la main en font-ils partie ?", { note: prix(l.noteMain) }) : l.paye ? tr("noté payé : {montant}", { montant: prix(l.paye) }) : tr("rien de noté payé"), l.depasse ? tr("Noter cette sortie dépasserait le net prévu : corrigez d'abord le net prévu du service.") : null, l.sansPrevuSortie ? tr("Saisissez le net prévu du service pour noter cette sortie.") : null, l.question && moduleActif("fiduciaire") ? tr("pas de facture avant votre réponse") : null, l.perime ? tr("la Banque vient de noter ce paiement : rechargez avant de payer") : null].filter(Boolean).join(" · ");
 };
 export function detailPaiements(l) {

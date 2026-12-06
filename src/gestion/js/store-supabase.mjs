@@ -1961,6 +1961,16 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       for (let i = 0; i < ids.length; i += 100) out.push(...(verifie(await sb.from("reservations_nets").select("*").in("reservation_id", ids.slice(i, i + 100))) || []));
       return out;
     },
+    // L'état de ces services en base (annulé, payé sur place, dossier annulé), relu avant d'ouvrir la fenêtre « Payer » (refonte D17) : un collègue a pu
+    // annuler le service depuis l'affichage. Les droits de la personne s'appliquent comme pour toute lecture.
+    async etatReservations(ids) {
+      const lignes = [];
+      for (let i = 0; i < ids.length; i += 100) lignes.push(...(verifie(await sb.from("reservations").select("id, statut, paye_sur_place, dossier_id").in("id", ids.slice(i, i + 100))) || []));
+      const dossiers = [...new Set(lignes.map((x) => x.dossier_id))];
+      const annules = new Map();
+      for (let i = 0; i < dossiers.length; i += 100) for (const d of verifie(await sb.from("dossiers").select("id, annule").in("id", dossiers.slice(i, i + 100))) || []) annules.set(d.id, !!d.annule);
+      return lignes.map((x) => ({ ...x, paye_sur_place: !!x.paye_sur_place, dossier_annule: annules.get(x.dossier_id) === true }));
+    },
     async resumeDossier(id) {
       const d = verifie(await sb.from("dossiers").select("*").eq("id", id).maybeSingle());
       if (!d) return null;

@@ -1,0 +1,67 @@
+// Payer depuis la fiche du partenaire (refonte D17, 06.12.2026) : « Dû à ce partenaire » et « Payer », qui ouvre la fenêtre de l'écran Dû (du-fenetre.mjs)
+// sur les services de ce partenaire seulement. Chargé après l'ouverture de la fiche : la fiche n'en porte rien (budget du premier écran).
+// Rien quand la personne ne voit pas les nets, en Taxi (le chauffeur est payé par le client), pour un apporteur, ou quand rien n'attend.
+// « Payer » demande en plus le droit d'écrire les dossiers ; sans lui, « Détail » montre la même liste sans case à cocher.
+import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
+import { jourLocal } from "../contexte-org.mjs";
+import { h, toast } from "../ui.mjs";
+import { payable } from "../paiements-partenaire-calc.mjs";
+import { servicesADuPartenaire, gesteDu, servicePasse } from "../paiement-selection-calc.mjs";
+import { voitAPayer, peutPayer, netAvecSortie, chargerSortisBanque } from "./paiement-partenaire.mjs";
+import { estApporteur } from "../apporteurs-calc.mjs";
+import { tr, N_, pluriel } from "../i18n.mjs";
+import { chargerListesCss } from "./listes-css.mjs";
+
+// Le bloc, ou null quand il n'y a rien à montrer. `apres` : redessiner la fiche.
+export function blocDuPartenaire(p, apres, cx = contexteEntreprise()) {
+  if (cx.modeTaxi() || estApporteur(p) || !voitAPayer(cx)) return null;
+  // Les sorties en banque se relisent, la fiche se redessine si elles ont changé : le dû affiché est celui de « Payer ».
+  chargerSortisBanque(apres, cx);
+  const lire = () => servicesADuPartenaire(cx.db.reservations, netAvecSortie, p.id, cx.dossiersAnnules());
+  const lignes = lire();
+  const geste = gesteDu(lignes);
+  if (!geste) return null;
+  const ajd = jourLocal();
+  const aPayer = lignes.filter((l) => l.reste > 0);
+  const passes = aPayer.filter((l) => payable(l) && servicePasse(l.reservation, ajd)).length;
+  // Par devise : « CHF 550 · THB 1 200 », jamais une addition entre devises.
+  const somme = cx.formatSommes(aPayer.map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste })));
+  const sous = aPayer.length ? [pluriel(aPayer.length, N_("{n} service à payer"), N_("{n} services à payer")), passes ? pluriel(passes, N_("dont {n} passé"), N_("dont {n} passés")) : tr("aucun n'est encore passé")].join(", ") : tr("Une sortie en banque attend votre réponse.");
+  const ecrit = peutPayer(cx);
+  const libelle = geste === "payer" && ecrit ? tr("Payer") : geste === "repondre" && ecrit ? tr("Répondre") : tr("Détail");
+  // Un second appui pendant le chargement de la fenêtre n'en ouvre pas une deuxième.
+  let ouverture = false;
+  const ouvrir = async () => {
+    if (ouverture) return;
+    ouverture = true;
+    try {
+      (await import("./du-fenetre.mjs")).ouvrirDetailDu({ lignes: lire(), titre: tr("Payer {partenaire}", { partenaire: p.nom }), cx, ecrit, apres });
+    } catch {
+      toast(tr("Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez."), true);
+    } finally {
+      ouverture = false;
+    }
+  };
+  return h(
+    "section",
+    { class: "pf-du", "aria-label": tr("Dû à ce partenaire") },
+    h("div", { class: "pf-du-chiffre" }, h("span", { class: "pf-du-libelle" }, tr("Dû à ce partenaire")), h("strong", { class: "pf-du-somme" }, aPayer.length ? somme : "—"), h("span", { class: "pf-du-sous" }, sous)),
+    h(
+      "div",
+      { class: "pf-du-gestes" },
+      h("button", { class: geste !== "detail" && ecrit ? "principal" : "secondaire", type: "button", "aria-label": `${libelle}, ${p.nom}`, onclick: ouvrir }, libelle),
+      cx.moduleActif("du") ? h("a", { href: "#/du" }, tr("Voir tout le dû")) : null
+    )
+  );
+}
+
+// Pose le bloc dans la zone réservée de la fiche (partenaires.mjs). La zone peut ne pas être encore dans la page quand ce module arrive (l'écran la
+// pose juste après) : on la laisse un instant. Si la personne a quitté la fiche (zone plus dans la page), rien n'est lancé : ni lecture de la banque,
+// ni redessin de l'écran ouvert depuis.
+export async function remplirDuPartenaire(zone, p, apres) {
+  if (!zone.isConnected) await new Promise((fini) => setTimeout(fini, 300));
+  if (!zone.isConnected) return;
+  chargerListesCss();
+  const bloc = blocDuPartenaire(p, () => zone.isConnected && apres());
+  if (bloc) zone.replaceChildren(bloc);
+}

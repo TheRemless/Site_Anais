@@ -236,6 +236,9 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     const aPayer = page.locator(".du-ensemble li");
     const partenaires = await aPayer.count();
     await aPayer.first().getByRole("button").click();
+    // La fenêtre ne coche d'office que les services passés (D17) : ici on coche aussi les services à venir.
+    await expect(gestion.dialogue().locator(".pp-ligne input[type=checkbox]").first()).toBeVisible();
+    for (const c of await gestion.dialogue().locator(".pp-ligne input[type=checkbox]").all()) await c.check();
     const services2 = await gestion.dialogue().locator(".pp-ligne input:checked").count();
     expect(services2).toBeGreaterThan(2);
     await gestion.dialogue().getByRole("button", { name: /^Payer la sélection/ }).click();

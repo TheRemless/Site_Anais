@@ -1341,9 +1341,6 @@ export const EN = {
   "Vérifiez l'orthographe ou effacez la recherche.": "Check the spelling or clear the search.",
   "Rechercher ou créer un client": "Search for or create a client",
   "Facultatif : sans date, le dossier reste « Dates à fixer ».": "Optional: without a date, the file stays “Dates to be set”.",
-  "Client ou référence": "Client or reference",
-  "Client, réf. ou service": "Client, ref. or service",
-  "Client, réf. ou trajet": "Client, ref. or route",
   "Rechercher un client": "Search for a client",
   "Effacer la recherche": "Clear the search",
   "Essayez une autre famille, un autre partenaire ou effacez la recherche.": "Try another category, another partner or clear the search.",
@@ -4773,3 +4770,4 @@ import { EN_AUJOURDHUI } from "./i18n-en-aujourdhui.mjs"; for (const [k, v] of O
 import { EN_FICHE } from "./i18n-en-fiche.mjs"; for (const [k, v] of Object.entries(EN_FICHE)) if (!(k in EN)) EN[k] = v; // fiche dossier : annulation en une fenêtre, argent (06.12.2026)
 import { EN_ASSISTANT_REFONTE } from "./i18n-en-assistant-refonte.mjs"; for (const [k, v] of Object.entries(EN_ASSISTANT_REFONTE)) if (!(k in EN)) EN[k] = v; // Assistant : annulation groupée, rappels de demain, avis de météo, défaire (refonte du 06.12.2026)
 import { EN_RETOURS } from "./i18n-en-retours.mjs"; for (const [k, v] of Object.entries(EN_RETOURS)) if (!(k in EN)) EN[k] = v; // Signaler, retours et journal d'usage (06.12.2026)
+import { EN_LISTES } from "./i18n-en-listes.mjs"; for (const [k, v] of Object.entries(EN_LISTES)) if (!(k in EN)) EN[k] = v; // listes et écrans secondaires (refonte, 06.12.2026)

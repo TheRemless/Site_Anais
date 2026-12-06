@@ -109,7 +109,7 @@ test("tableaux larges : sur ordinateur, défilement dans la boîte avec le filet
 test("Dossiers de 900 à 1 000 px : la colonne Intitulé se masque, statut, total et reste visibles sans défiler", () => {
   assert.match(lire("css/app.css"), /@media screen and \(min-width: 900px\) and \(max-width: 1000px\) \{ \.tableau-dossiers \.col-intitule \{ display: none; \} \}/);
   const vue = lire("js/views/dossiers.mjs");
-  assert.match(vue, /class: i >= 4 \? "num" : i === 1 \? "col-intitule" : null/);
+  assert.match(vue, /class: i >= 4 \? "num" : i === 1 \? "col-intitule" : i === 2 \? "col-depart" : null/);
   assert.match(vue, /h\("td", \{ "data-label": tr\("Intitulé"\), class: "col-intitule" \}/);
 });
 

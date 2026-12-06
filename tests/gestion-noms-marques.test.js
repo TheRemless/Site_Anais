@@ -148,7 +148,7 @@ test("messages types : défauts neutres, ceux d'Anaïs enregistrés chez elle mo
   assert.equal(MESSAGES_TAXI_ANAIS.find((m) => m.id === conf.id).corps.replaceAll("{entreprise}", "VIP TAXI LANTA"), conf.corps);
   assert.ok(!/Wise|3%/.test(MESSAGES_TAXI.find((m) => m.id === conf.id).corps), "aucun moyen de paiement à l'avance dans le défaut");
   const avis = AVANT.messagesTaxi.find((m) => m.id === "taxi-avis-en");
-  assert.equal(MESSAGES_TAXI.find((m) => m.id === avis.id).corps.replace(/\{entreprise\}$/, "{entreprise} by Mr. Brown").replaceAll("{entreprise}", "VIP TAXI LANTA"), avis.corps);
+  assert.equal(`${MESSAGES_TAXI.find((m) => m.id === avis.id).corps}\n{entreprise} by Mr. Brown`.replaceAll("{entreprise}", "VIP TAXI LANTA"), avis.corps);
   assert.ok(!MESSAGES_TAXI.concat(MESSAGES_DEFAUT).some((m) => NOMS_ANAIS.test(m.corps) || /Mr\. Brown/.test(m.corps)), "aucun nom d'Anaïs ni de partenaire dans les défauts");
   // ZTP n'avait aucun message enregistré : la migration enregistre ceux d'avant (« À bientôt à Koh Lanta »).
   assert.match(ANAIS.ztp.messages.find((m) => m.id === "avis-fr").corps, /À bientôt à Koh Lanta,\n\{entreprise\}$/);

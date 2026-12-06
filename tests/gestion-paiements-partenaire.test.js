@@ -513,7 +513,9 @@ test("R404-19 : une sortie en banque non notée se note d'abord, puis le solde s
   // Date de la sortie dans le futur (fuseau) ou absente : le jour de l'organisation.
   assert.equal(noterSortie({ reservation: { id: "x" }, paye: 0, aNoter: 10, sortiLe: null }, "L", AJD).date, AJD);
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
-  assert.match(lire("src/gestion/js/views/du.mjs"), /new Set\(lignes\.filter\(payable\)\.slice\(0, LOT_MAX\)\.map/);
+  // D17 : la fenêtre « Payer » est dans du-fenetre.mjs (chargée au clic). La sélection d'office ne garde que les services payables ET passés (cocheesParDefaut, paiement-selection-calc.mjs, testé dans gestion-listes-d17).
+  assert.match(lire("src/gestion/js/views/du-fenetre.mjs"), /cocheesParDefaut\(lignes, ajd, LOT_MAX\)/);
+  assert.match(lire("src/gestion/js/paiement-selection-calc.mjs"), /filter\(\(l\) => payable\(l\) && servicePasse\(l\.reservation, ajd\)\)\.slice\(0, max\)/);
   assert.match(lire("src/gestion/js/store-supabase.mjs"), /rpc\("nets_trancher_sorties", \{ p_reservation: reservation_id, p_vu: vu, p_meme: !!meme, p_rapprochement: rapprochement \}\)/);
 });
 
@@ -677,7 +679,7 @@ test("code-review de la PR 462 et R462-01 : un paiement noté à la main face à
   assert.match(vue, /c'est plus que le net prévu de \{prevu\}\. Corrigez d'abord le net prévu du service\."/);
   assert.match(vue, /if \(id === MOYEN_SORTIE_BANQUE\) return tr\("Banque"\);/);
   assert.match(vue, /map\(\(l\) => \(sortieDejaNotee \? dejaNote\(l\) : l\)\)\.filter\(payable\)/);
-  assert.match(lire("src/gestion/js/views/du.mjs"), /ecrit && \(l\.aNoter > 0 \|\| l\.question\)/);
+  assert.match(lire("src/gestion/js/views/du-fenetre.mjs"), /ecrit && \(l\.aNoter > 0 \|\| l\.question\)/);
   assert.match(lire("src/gestion/js/operations-calc.mjs"), /const sb = sortieBanque\(n\);/);
   // R462-04 : noter une sortie se rejoue après un interblocage, avec la même clé, et relit après une réponse perdue.
   assert.match(vue, /const lus = await trancherSortiesNets\(reponseSortie\(l, meme\)\);/);
@@ -697,7 +699,7 @@ test("R404-20 : une annulation restée sans effet n'est pas annoncée comme fait
   assert.match(vue, /tr\("Paiement annulé pour \{faits\} sur \{total\} services\./);
   assert.match(vue, /: tr\("Rien n'a été annulé : ce paiement l'était déjà/);
   // Le détail du dû : pas de bouton de paiement quand aucune ligne n'est payable (toutes attendent une sortie à noter).
-  assert.match(lire("src/gestion/js/views/du.mjs"), /ecrit && lignes\.some\(payable\) \? bouton : null/);
+  assert.match(lire("src/gestion/js/views/du-fenetre.mjs"), /avecBouton \? bouton : null/);
   // Une seule définition du prix affiché : partenaires.mjs la réexporte.
   assert.match(lire("src/gestion/js/views/partenaires.mjs"), /import \{ prix, voitNets \} from "\.\/prix\.mjs";/);
   assert.doesNotMatch(lire("src/gestion/js/views/partenaires.mjs"), /export const prix = /);
@@ -970,7 +972,7 @@ test("R465-02 : juste après une validation dans Banque, une ligne de nets d'ava
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.match(vue, /return relirePerimes\(entite\)\.then\(\(\) => \(\{ lu: true, change: true \}\)\);/);
   assert.match(vue, /if \(l\.perime\) return null;/);
-  for (const f of ["views/paiement-partenaire.mjs", "views/du.mjs"]) assert.doesNotMatch(lire(`src/gestion/js/${f}`), /onclick: \(\) => (\{[^}]*)?ouvrirPaiementPartenaire\(/, f);
+  for (const f of ["views/paiement-partenaire.mjs", "views/du.mjs", "views/du-fenetre.mjs"]) assert.doesNotMatch(lire(`src/gestion/js/${f}`), /onclick: \(\) => (\{[^}]*)?ouvrirPaiementPartenaire\(/, f);
   assert.match(lire("src/gestion/js/views/banque.mjs"), /if \(changes\.size\) await relireNets\(/);
 });
 

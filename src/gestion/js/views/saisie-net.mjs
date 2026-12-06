@@ -23,6 +23,8 @@ export function saisieRapideNet(r, { apres = () => {} } = {}) {
   const entree = entreeMontant({ id, placeholder: net ? tr("Net total") : tr("Commission") });
   const zone = h("div", { class: "montant-bloc" }, entree);
   montrerCompris(entree, () => reglages().devise, lireMontant);
+  // D15 : un net au-dessus du prix de vente du service est dit, sans rien bloquer (saisie-net-avertissement.mjs, chargé à la demande).
+  if (net) entree.addEventListener("input", () => import("./saisie-net-avertissement.mjs").then((m) => m.avertir(zone, entree, r)));
   const bouton = h("button", { class: "principal petit", type: "submit" }, tr("Enregistrer"));
   const personnes = personnesTexte(r.personnes || {}, langueActive());
   const aide = net

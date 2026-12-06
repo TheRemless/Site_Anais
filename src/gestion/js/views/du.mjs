@@ -3,17 +3,14 @@
 // et la liste des paiements faits, à pointer contre le relevé bancaire (recherche par montant, client, partenaire ou référence).
 import { naviguer } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
-import { h, champ, modal, toast, icone } from "../ui.mjs";
+import { h, champ, icone, toast } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
-import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, totalAPayer, payable } from "../paiements-partenaire-calc.mjs";
-import { payerApresRelecture, annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, detailPaiements, montantLigne, etiquetteAPayer, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, lienBanque, boutonPayer } from "./paiement-partenaire.mjs";
+import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, payable } from "../paiements-partenaire-calc.mjs";
+import { annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, lienBanque } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
 import { margeNoeud } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-
-// Ce que la base accepte dans un seul paiement (nets_payer, migration 236).
-const LOT_MAX = 200;
 
 // `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par l'écran Comptabilité : { mois (null : tout), lien(adresse) }.
 export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
@@ -40,54 +37,15 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
     const aria = payer ? tr("Détail et paiement, {partenaire}, {mois}", qui) : repondre ? `${tr("Répondre pour la sortie en banque")}, ${qui.partenaire}, ${qui.mois}` : tr("Détail, {partenaire}, {mois}", qui);
     return h("button", { class: `${payer || repondre ? "principal" : "secondaire"}${g.ensemble ? "" : " petit"}`, type: "button", "aria-label": aria, onclick: () => detail(g) }, payer ? tr("Payer") : repondre ? tr("Répondre") : tr("Détail"));
   };
-  // Le détail d'une ligne : chaque service avec son client, ce qui est payé et ce qui reste. Les services à payer sont cochés ;
-  // « Payer la sélection » ouvre la fenêtre du paiement (date, moyen, référence) pour ceux qui restent cochés.
+  // Le détail d'une ligne : la fenêtre « Payer » (du-fenetre.mjs), la même que sur la fiche du partenaire. Chargée au clic : l'écran n'en porte rien.
+  // Un second appui pendant le chargement de la fenêtre n'en ouvre pas une deuxième.
+  let ouverture = false;
   const detail = (g) => {
+    if (ouverture) return;
+    ouverture = true;
     // Un partenaire sur plusieurs mois : seulement ce qui reste à régler, du plus ancien au plus récent.
     const lignes = detailDu(g.reservations, netAvecSortie).filter((l) => !g.ensemble || l.reste > 0 || l.question || l.aNoter > 0);
-    // Un service dont une sortie en banque attend d'être notée n'entre pas dans la sélection (R404-19) : il a son propre bouton.
-    const coches = new Set(lignes.filter(payable).slice(0, LOT_MAX).map((l) => l.reservation.id));
-    const choisies = () => lignes.filter((l) => coches.has(l.reservation.id));
-    const bouton = h("button", { class: "principal", type: "button", onclick: () => { const a = choisies(); if (!a.length) return toast(tr("Cochez au moins un service à payer.")); if (a.length > LOT_MAX) return toast(tr("{n} services au plus dans un paiement.", { n: LOT_MAX }), true); fermer(); payerApresRelecture(a, { apres: rafraichir }); } });
-    const majBouton = () => {
-      const a = choisies();
-      bouton.textContent = a.length ? tr("Payer la sélection ({montant})", { montant: prix(totalAPayer(a)) }) : tr("Payer la sélection");
-      bouton.disabled = !a.length;
-    };
-    majBouton();
-    const fermer = modal(
-      g.ensemble ? tr("Payer {partenaire}", { partenaire: nom(g) }) : tr("{partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }),
-      h(
-        "div",
-        { class: "modal-corps" },
-        h(
-          "ul",
-          { class: "pp-lignes pp-detail" },
-          lignes.map((l) => {
-            const r = l.reservation;
-            const id = `du-coche-${r.id}`;
-            const client = clientDuService(r) || tr("Client inconnu");
-            const cochable = ecrit && payable(l);
-            const contenu = [
-              cochable ? h("input", { type: "checkbox", id, checked: true, onchange: (e) => { e.target.checked ? coches.add(r.id) : coches.delete(r.id); majBouton(); } }) : h("span", { class: "pp-sans-coche" }),
-              h(
-                "div",
-                { class: "pp-quoi" },
-                h("strong", null, h("a", { href: vers(`#/dossier/${r.dossier_id}`), onclick: () => fermer() }, client), etiquetteAPayer(l)),
-                h("span", null, [refDuService(r), r.date_service ? formatDate(r.date_service) : tr("Sans date"), r.libelle].filter(Boolean).join(" · ")),
-                detailPaiements(l)
-              ),
-              montantLigne(l),
-              ecrit && (l.aNoter > 0 || l.question) ? h("div", { class: "pp-gestes" }, boutonPayer(l, { apres: () => { fermer(); rafraichir(); }, nom: client })) : null,
-            ];
-            // Relecture R404-09 : la ligne entière coche la case (cible de 44 px au moins), l'étiquette de la case est le texte de la ligne.
-            return h("li", { class: `pp-ligne ${l.etat}` }, cochable ? h("label", { class: "pp-choix", for: id }, contenu) : contenu);
-          })
-        ),
-        h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Fermer")), ecrit && lignes.some(payable) ? bouton : null)
-      ),
-      { large: true, protege: false }
-    );
+    import("./du-fenetre.mjs").then((m) => m.ouvrirDetailDu({ lignes, titre: g.ensemble ? tr("Payer {partenaire}", { partenaire: nom(g) }) : tr("{partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }), cx, ecrit, vers, apres: rafraichir }), () => toast(tr("Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez."), true)).finally(() => (ouverture = false));
   };
   // Les paiements faits : ce qui est sorti du compte, le plus récent d'abord. La recherche et les dates redessinent la liste sans recharger l'écran.
   const faits = paiementsFaits(cx.db.reservations, netReservation, dossiersAnnules());

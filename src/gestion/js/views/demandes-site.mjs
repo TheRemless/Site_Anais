@@ -14,7 +14,7 @@ import { copierTexte } from "./partage.mjs";
 import { vide } from "./commun.mjs";
 import {
   STATUTS_DEMANDE, MOTIFS_REFUS, titreDemande, titreOption, texteDemande, changements, finalDeConfirmation, reponseConfirmation, reponseRefus,
-  trierDemandes, aTraiter, chiffresDemandes, cheminPage, numeroWhatsApp, lienWhatsAppClient, numeroAffiche, reponseSansMessage,
+  trierDemandes, aTraiter, cheminPage, numeroWhatsApp, lienWhatsAppClient, numeroAffiche, reponseSansMessage,
   estCarnet, libelleCarnet, carnetDeLaDemande, titreCarnet, champsCarnet, autresSorties,
 } from "../demandes-site-calc.mjs";
 import { boutonMessageClient } from "./message-client.mjs";
@@ -235,12 +235,6 @@ function ouvrirSansMessage(d) {
   );
 }
 
-async function classer(d) {
-  if (!(await confirmer(tr("Classer cette demande sans réponse ? Elle sort de la liste et des chiffres (essai, doublon, message déjà traité ailleurs)."), tr("Classer")))) return;
-  await modifier("demandes_site", d.id, { statut: "classee" });
-  rafraichir();
-}
-
 // Réponse déjà envoyée : on la retrouve, avec la décision gardée.
 function revoirReponse(d) {
   const dec = d.decision || {};
@@ -284,6 +278,14 @@ function champsDuCarnet(d) {
 // (fichesParNumero), dont l'index n'est construit qu'à la première demande du carnet rencontrée.
 const ficheConnue = (d, trouverFiche) => (numeroWhatsApp(d) ? trouverFiche(numeroWhatsApp(d)) : null);
 
+// Sous la carte, chargé à la demande (demandes-site-suite.mjs) : « Appeler » (toute demande qui a un numéro, sans droit d'écriture), qui a traité la demande et quand,
+// ce que devient le dossier créé, le lieu de pickup qui manque.
+function suiteDeLaCarte(d) {
+  const zone = h("div", { class: "dsite-suite" });
+  import("./demandes-site-suite.mjs").then((m) => zone.replaceChildren(...m.suiteCarte(d)), (err) => console.error("demandes du site : suite de la carte", err));
+  return zone;
+}
+
 function carte(d, trouverFiche) {
   const ecrit = peut("dossiers.ecrire");
   const carnet = estCarnet(d);
@@ -321,6 +323,7 @@ function carte(d, trouverFiche) {
       : null,
     // Avant « Confirmer » : le même numéro a déjà un dossier récent dans cette entreprise (migration 72).
     d.statut === "nouvelle" ? avertissementDossier(d) : null,
+    suiteDeLaCarte(d),
     d.statut === "nouvelle" && ecrit
       ? h(
           "div",
@@ -329,7 +332,7 @@ function carte(d, trouverFiche) {
           h("button", { class: "secondaire", type: "button", onclick: () => ouvrirModifier(d) }, tr("Modifier")),
           h("button", { class: "secondaire", type: "button", onclick: () => ouvrirRefus(d) }, tr("Refuser")),
           numeroWhatsApp(d) ? h("button", { class: "secondaire", type: "button", onclick: () => ouvrirSansMessage(d) }, icone("whatsapp", 16), tr("Il n'a pas écrit")) : null,
-          h("button", { class: "lien", type: "button", onclick: () => classer(d) }, tr("Classer"))
+          h("button", { class: "lien", type: "button", onclick: () => import("./demandes-site-suite.mjs").then((m) => m.classer(d, async () => dejaTraitee(d) || (await dejaTraiteeEnBase(d)), rafraichir)) }, tr("Classer"))
         )
       : d.statut === "confirmee" && d.decision && d.decision.relie && boutonDelier(d)
         ? h("div", { class: "dsite-actions" }, boutonDelier(d))
@@ -342,36 +345,7 @@ function carte(d, trouverFiche) {
 // Les cartes d'une liste, avec la recherche de fiche partagée.
 const carteAvec = (trouverFiche) => (d) => carte(d, trouverFiche);
 
-// ---- Chiffres -------------------------------------------------------------------------------------------------------------
-function blocChiffres(demandes) {
-  const depuis = periode === "tout" ? "" : new Date(Date.now() - Number(periode) * 86400000).toISOString().slice(0, 10);
-  const c = chiffresDemandes(demandes, { depuis });
-  const tuile = (valeur, libelle) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, libelle), h("p", { class: "chiffre-valeur" }, valeur));
-  const tableau = (titre, lignes, nomCol) =>
-    h(
-      "section",
-      { class: "dsite-tableau" },
-      h("h2", null, titre),
-      lignes.length
-        ? h(
-            "table",
-            { class: "tableau simple" },
-            h("thead", null, h("tr", null, [nomCol, tr("Reçues"), tr("Confirmées"), tr("Refusées")].map((t, i) => h("th", { scope: "col", class: i ? "num" : "" }, t)))),
-            h("tbody", null, lignes.map((l) => h("tr", null, h("td", null, l.nom), h("td", { class: "num" }, l.recues), h("td", { class: "num" }, l.confirmees), h("td", { class: "num" }, l.refusees))))
-          )
-        : h("p", { class: "vide-court" }, tr("Aucune demande sur cette période."))
-    );
-  const choixPeriode = puces({ libelle: tr("Période"), valeur: periode, options: [{ valeur: "30", libelle: tr("30 jours") }, { valeur: "90", libelle: tr("90 jours") }, { valeur: "tout", libelle: tr("Depuis le début") }], onchange: (v) => ((periode = v), rafraichir()) });
-  return h(
-    "div",
-    { class: "dsite-chiffres" },
-    choixPeriode.noeud,
-    h("div", { class: "chiffres compacts" }, tuile(c.recues, tr("Reçues")), tuile(c.confirmees, tr("Confirmées")), tuile(c.refusees, tr("Refusées")), tuile(c.taux === null ? "-" : `${c.taux} %`, tr("Taux de confirmation"))),
-    h("p", { class: "aide" }, tr("Le taux compte les demandes confirmées parmi celles qui ont reçu une réponse. Les demandes classées ne comptent pas.")),
-    tableau(modeTaxi() ? tr("Par trajet") : tr("Par sortie"), c.parProduit, modeTaxi() ? tr("Trajet") : tr("Sortie")),
-    tableau(tr("Par page d'origine"), c.parPage, tr("Page"))
-  );
-}
+// ---- Chiffres : l'onglet vit dans demandes-site-suite.mjs (blocChiffres), chargé à la demande : cet écran est dans le code de l'accueil ----
 
 // ---- Écran ------------------------------------------------------------------------------------------------------------------
 export async function vueDemandesSite() {
@@ -412,7 +386,7 @@ export async function vueDemandesSite() {
     etat.brut.site_disponible === false ? h("p", { class: "bandeau-info", role: "status" }, tr("La base n'a pas encore les demandes du site (migration 30 à appliquer).")) : null,
     choix.noeud,
     onglet === "chiffres"
-      ? blocChiffres(demandes)
+      ? (await import("./demandes-site-suite.mjs")).blocChiffres(demandes, periode, (v) => ((periode = v), rafraichir()))
       : liste.length
         ? h("ul", { class: "dsite-liste" }, liste.map(carteAvec(fichesParNumero(clientsProposes))))
         : vide(onglet === "a_traiter" ? tr("Aucune demande à traiter") : tr("Aucune demande"), onglet === "a_traiter" ? tr("Les demandes envoyées depuis le site arrivent ici, avec une notification sur le téléphone si la cloche est activée.") : tr("Les demandes traitées apparaîtront ici."))

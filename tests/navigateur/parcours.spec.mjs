@@ -114,6 +114,9 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await dossierAvecService(gestion, page);
       await gestion.bouton("Envoyer le voucher").first().click();
       await expect(gestion.dialogue()).toBeVisible();
+      // Le service n'a pas de lieu de pickup : le voucher ne s'affiche pas (D20) avant qu'on l'ait saisi.
+      await gestion.dialogue().getByLabel(gestion.t("Lieu de pickup"), { exact: true }).fill("Hotel Sunset, Klong Dao");
+      await gestion.dialogue().getByRole("button", { name: gestion.t("Enregistrer le lieu") }).click();
       await expect(gestion.dialogue().locator(".voucher, canvas, img, iframe").first()).toBeVisible();
     });
 
@@ -179,10 +182,16 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
     test("payer un partenaire", async ({ gestion, page }) => {
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/du");
-      // Chaque ligne qui a un reste ouvre ses services, tous cochés, puis la fenêtre de paiement.
+      // Chaque ligne qui a un reste ouvre ses services (le passé est coché d'office), puis la fenêtre de paiement.
       const aPayer = page.locator(".du-ensemble button.principal:visible"); // dans la Comptabilité, un paiement par partenaire
       const avant = await aPayer.count();
       await aPayer.first().click();
+      // La fenêtre ne coche d'office que les services passés (D17) : on coche aussi ceux qui restent à venir.
+      const cases = gestion.dialogue().locator("input[type=checkbox]");
+      await expect(cases.first()).toBeVisible();
+      for (const c of await cases.all()) await c.check();
+      await expect(cases).toHaveCount(await cases.count());
+      expect(await gestion.dialogue().locator("input[type=checkbox]:not(:checked)").count()).toBe(0);
       await gestion.dialogue().locator("button.principal").click();
       await expect(gestion.bouton("Enregistrer le paiement", gestion.dialogue())).toBeVisible();
       await gestion.dialogue().getByLabel(gestion.t("Référence ou note"), { exact: true }).fill("VIREMENT ESSAI 42");

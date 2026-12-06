@@ -1001,6 +1001,9 @@ export async function relireNets(reservationIds) {
   }
 }
 
+// Pour les modules d'écran chargés à la demande qui corrigent une copie en mémoire (views/etat-reservations.mjs) : refait `etat.db`.
+export const rebatirDonnees = () => rebatir();
+
 // Dans l'entreprise de la fiche, pas dans celle du menu : revenir à la Comptabilité pendant l'enregistrement change le menu entre deux écritures.
 export async function enregistrerLie(table, cle, parentId, valeurs) {
   const existante = etat.brut[table].find((r) => r[cle] === parentId);

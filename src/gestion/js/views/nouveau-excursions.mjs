@@ -27,6 +27,10 @@ export function nouveauDossierExcursions() {
   if (!peut("dossiers.ecrire")) return vide(tr("Accès réservé"), tr("Votre rôle ne permet pas de créer un dossier."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const regl = reglages();
+  // Prévenir sans bloquer (D15) : le code des avertissements arrive juste après l'ouverture de l'écran (le premier écran n'en porte rien) ; les lignes
+  // déjà posées (demande collée) sont alors redessinées avec leurs avertissements.
+  let avertir = null;
+  import("./avertissements-saisie.mjs").then((m) => ((avertir = m), lignes.length && dessiner()));
   const langue = langueDocuments(regl);
   // Taxi : pas de facture, une course payée au chauffeur ; les mots de l'écran suivent le modèle métier (libelles-modele.mjs).
   const taxi = estTaxi(regl);
@@ -203,6 +207,8 @@ export function nouveauDossierExcursions() {
         )
       )
     );
+    // Date passée, net au-dessus du prix, contrat échu (D15) : le net ne se compare qu'avec le droit des nets, jamais en Taxi.
+    if (avertir) avertir.poserAvertissements(liste, lignes, { voitNets: peut("partenaires.nets"), taxi, devise: regl.devise });
     const somme = lignes.filter((l) => l.kind !== "texte").reduce((s, l) => s + (Number(l.unite) || 0) * (Number(l.qte) || 0), 0);
     total.textContent = !lignes.length ? "" : tr(mots.total, { montant: formatMontant(somme) });
     // Les champs partagés du voucher : pas de remplissage automatique (ce sont les données d'un client), Entrée envoie le formulaire.

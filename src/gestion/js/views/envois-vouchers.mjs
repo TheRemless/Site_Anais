@@ -6,7 +6,7 @@
 import { etat, modifier, peut } from "../etat.mjs";
 import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
-import { detailsAvecEnvoi, detailsSansEnvoi } from "../operations-calc.mjs";
+import { detailsAvecEnvoi, detailsSansEnvoi, voucherBloque } from "../operations-calc.mjs";
 import { vouchersDuDossier, figerVoucher } from "./voucher.mjs";
 import { tr } from "../i18n.mjs";
 
@@ -46,12 +46,15 @@ export function ouvrirEnvois(vouchers, apres) {
   const dessiner = () => {
     // Relus à chaque dessin : un envoi noté ou retiré change l'état « modifié depuis l'envoi » et le numéro.
     const frais = new Map((vouchers.length ? vouchersDuDossier(vouchers[0].reservation.dossier_id) : []).map((x) => [x.reservation.id, x]));
+    const client = (vouchers.length && etat.db.clients.find((c) => c.id === (etat.db.dossiers.find((d) => d.id === vouchers[0].reservation.dossier_id) || {}).client_id)) || {};
     liste.replaceChildren(
       ...vouchers.map(({ reservation: r }) => {
         const courante = etat.db.reservations.find((x) => x.id === r.id) || r;
         const envois = (courante.details && courante.details.envois) || {};
         const x = frais.get(r.id);
         const modifie = !!(x && x.envoi && x.envoi.modifie);
+        // D20 : un voucher sans lieu de pickup ne se marque pas envoyé d'ici (comme le point du soir) : le lieu se saisit dans la fenêtre d'envoi.
+        const sansLieu = !!x && voucherBloque(courante, client, x.type || "");
         const cases = [["client", tr("Client")]];
         return h(
           "li",
@@ -73,7 +76,7 @@ export function ouvrirEnvois(vouchers, apres) {
                     modifie ? " " : null,
                     h("button", { class: "lien petit", type: "button", disabled: !ecrit, title: tr("L'envoi a été noté par erreur : il s'efface. Le numéro du voucher n'est plus figé."), onclick: async () => { if (await annulerEnvoi(courante, cle)) { toast(tr("Envoi retiré.")); dessiner(); apres(); } } }, tr("Pas envoyé"))
                   )
-                : h("button", { class: "secondaire petit", type: "button", disabled: !ecrit, onclick: async () => { if (await noterEnvoi(courante, cle)) { dessiner(); apres(); } } }, tr("{nom} : marquer envoyé", { nom }))
+                : h("button", { class: "secondaire petit", type: "button", disabled: !ecrit || sansLieu, onclick: async () => { if (await noterEnvoi(courante, cle)) { dessiner(); apres(); } } }, tr("{nom} : marquer envoyé", { nom }))
             )
           )
         );

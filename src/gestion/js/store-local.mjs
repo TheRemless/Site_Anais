@@ -2663,6 +2663,11 @@ export function creer() {
       const set = new Set(ids);
       return data.reservations_nets.filter((x) => set.has(x.reservation_id) && droit(x.entite_id, "partenaires.nets")).map((x) => structuredClone(x));
     },
+    // L'état de ces services (annulé, payé sur place, dossier annulé), relu avant d'ouvrir la fenêtre « Payer » (refonte D17).
+    async etatReservations(ids) {
+      const set = new Set(ids);
+      return data.reservations.filter((x) => set.has(x.id) && droit(x.entite_id, "dossiers.lire")).map((x) => ({ id: x.id, statut: x.statut, paye_sur_place: !!x.paye_sur_place, dossier_id: x.dossier_id, dossier_annule: !!(data.dossiers.find((d) => d.id === x.dossier_id) || {}).annule }));
+    },
     async resumeDossier(id) {
       const d = dossiersVisibles().find((x) => x.id === id);
       return d ? structuredClone(avecResume(d, financesDe(d.entite_id))) : null;

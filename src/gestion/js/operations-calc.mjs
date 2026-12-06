@@ -1815,20 +1815,29 @@ export function contenuSansReservation(contenu, r, { nomPartenaire = () => "" } 
 }
 
 // ---- Contrôles avant d'envoyer un voucher ------------------------------------------------------------------------
-// Ce qui manque ou reste à vérifier sur la réservation. Renvoie des codes ; l'écran les traduit. Un voucher peut être envoyé quand même.
+// Ce qui manque ou reste à vérifier sur la réservation. Renvoie des codes ; l'écran les traduit. Un voucher peut être envoyé quand même, sauf s'il porte
+// « sans_lieu » (D20, 06.12.2026) : le lieu de pickup manque et rien ne s'imprimerait à sa place. « Rempli » veut dire au moins une lettre ou un chiffre (ni
+// espaces, ni tiret, ni caractère invisible). « lieu_adresse_client » (le voucher imprime l'hôtel de la fiche) reste un avertissement. Une location n'a pas de
+// pickup ; un billet ou une activité sans heure de pickup n'en imprime aucun : rien ne manque, « sans_heure » le dit. Une seule lecture pour tous les chemins.
+export const lieuRenseigne = (v) => /[\p{L}\p{N}]/u.test(String(v ?? ""));
 export function controlesVoucher(r, client = {}, type = "") {
   const codes = [];
   if (r.statut !== "confirme") codes.push("non_confirmee");
   if (!r.date_service) codes.push("sans_date");
   if (type !== "location") {
-    if (!String(r.heure_pickup || "").trim()) codes.push("sans_heure");
+    if (!lieuRenseigne(r.heure_pickup)) codes.push("sans_heure");
     // L'adresse d'une fiche partagée par une autre entreprise (ZTP) n'est pas un hôtel : le voucher n'a alors pas de lieu.
-    if (!String(r.lieu_pickup || "").trim()) codes.push(adresseHotel(client, r.entite_id).trim() ? "lieu_adresse_client" : "sans_lieu");
+    if (!lieuRenseigne(r.lieu_pickup)) {
+      if (lieuRenseigne(adresseHotel(client, r.entite_id))) codes.push("lieu_adresse_client");
+      else if (!((type === "billet" || type === "activite") && codes.includes("sans_heure"))) codes.push("sans_lieu");
+    }
   }
   // Retour au point de départ sans programme : le chauffeur ne saurait pas ce qui est prévu.
   if (estRetourDepart(r) && !String((r.details || {}).programme_trajet || "").trim()) codes.push("sans_programme");
   return codes;
 }
+// Le voucher est-il bloqué (D20) ? Vrai quand le lieu de pickup manque.
+export const voucherBloque = (r, client = {}, type = "") => controlesVoucher(r, client, type).includes("sans_lieu");
 
 // ---- Feuille du jour ---------------------------------------------------------------------------------------------
 // Les réservations d'une date, par partenaire, pour le chauffeur ou le capitaine : heure, client, téléphone, hôtel, personnes, prestation.
