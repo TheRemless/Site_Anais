@@ -10,6 +10,8 @@ import { pastille, vide, voyageTexte, cartes, sousTitreDossier, barreFiltres } f
 import { selecteurClient } from "./selecteur-client.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { filtreDeLEntite, filtreDepuisAdresse, adresseListe } from "../filtre-entite-calc.mjs";
+import { motsRecherche, fondDeRecherche, dossierCorrespond, totauxListe, voisinDansListe } from "../dossiers-recherche-calc.mjs";
+import { chargerListesCss } from "./listes-css.mjs";
 
 const ONGLETS = [
   ["cours", N_("En cours"), ["brouillon", "devis_envoye", "accepte", "acompte"]],
@@ -49,16 +51,19 @@ const COMPARE = {
 const _AFFICHAGE = [N_("Madame"), N_("Monsieur"), N_("Mademoiselle"), N_("Pays"), N_("Service"), N_("Trajet")];
 
 // Un filtre par entreprise : la recherche et l'onglet d'Agence ne suivent pas dans Excursions (audit mobile du 26.11.2026).
-const FILTRE_DEFAUT = { onglet: "cours", q: "", tri: "recents" };
+// `sel` : le dossier ouvert dans le panneau de détail du bureau, gardé pour le retour depuis la fiche (D13).
+const FILTRE_DEFAUT = { onglet: "cours", q: "", tri: "recents", sel: "" };
+// Le panneau de détail ne s'ouvre que là où la place le permet : liste et panneau côte à côte (D13).
+const LARGEUR_PANNEAU = "(min-width: 1240px)";
 const memoFiltres = new Map();
 let filtre = FILTRE_DEFAUT;
 const PAGE = 50;
 // Dossiers cochés pour une action groupée (changer de responsable).
 const selection = new Set();
-const sansAccents = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export function listeDossiers() {
   selection.clear();
+  chargerListesCss();
   filtre = filtreDeLEntite(memoFiltres, etat.entiteId, FILTRE_DEFAUT);
   // Un lien du tableau de bord ouvre directement le bon onglet (#/dossiers?onglet=encaisser) ; notre propre adresse rend l'onglet et le tri
   // de l'entreprise qui l'a écrite, sans toucher à la recherche (voir filtre-entite-calc.mjs).
@@ -92,18 +97,87 @@ export function listeDossiers() {
   const excursions = modeExcursions();
   const taxi = modeTaxi();
   let limite = PAGE;
+  // Panneau de détail (D13) : au bureau seulement, chargé à la demande. Le dossier choisi est gardé dans le filtre de l'entreprise.
+  const bureau = window.matchMedia(LARGEUR_PANNEAU);
+  const zonePanneau = h("div", { class: "dossiers-panneau" });
+  const zone = h("div", { class: "dossiers-zone" }, corps, zonePanneau);
+  let jetonPanneau = 0;
+  let lignesAffichees = [];
+  const ligneDe = (id) => zone.querySelector(`tr[data-dossier="${CSS.escape(String(id))}"]`);
+  async function majPanneau() {
+    const jeton = ++jetonPanneau;
+    const r = bureau.matches && filtre.sel ? lignesAffichees.find((x) => x.dossier.id === filtre.sel) : null;
+    zone.classList.toggle("avec-panneau", !!r);
+    zone.querySelectorAll("tr[data-dossier]").forEach((tr_) => { const choisi = !!r && tr_.dataset.dossier === String(filtre.sel); tr_.classList.toggle("ligne-choisie", choisi); if (choisi) tr_.setAttribute("aria-current", "true"); else tr_.removeAttribute("aria-current"); });
+    if (!r) return void vider(zonePanneau);
+    const { panneauDossier } = await import("./dossiers-panneau.mjs");
+    if (jeton !== jetonPanneau) return;
+    const ids = lignesAffichees.map((x) => x.dossier.id);
+    const rang = ids.indexOf(r.dossier.id);
+    vider(zonePanneau);
+    zonePanneau.append(panneauDossier({ resume: r, rang: rang + 1, sur: ids.length, precedent: rang > 0, suivant: rang < ids.length - 1, voisin: (sens) => { const id = voisinDansListe(ids, r.dossier.id, sens); if (id) choisir(id, { garder: true }); }, fermer: () => { const ligne = ligneDe(r.dossier.id); filtre.sel = ""; majPanneau(); if (ligne) ligne.focus(); } }));
+  }
+  function choisir(id, { garder = false } = {}) {
+    filtre.sel = id;
+    // Le voisin peut être au-delà de la page affichée : on la prolonge pour que la ligne choisie se voie dans la liste.
+    const rang = lignesAffichees.findIndex((x) => x.dossier.id === id);
+    if (rang >= limite) { limite = Math.ceil((rang + 1) / PAGE) * PAGE; dessiner(); return; }
+    majPanneau();
+    if (garder) { const ligne = ligneDe(id); if (ligne) ligne.scrollIntoView({ block: "nearest" }); }
+  }
+  bureau.addEventListener("change", function surChangement() {
+    if (!zone.isConnected) return bureau.removeEventListener("change", surChangement);
+    dessiner();
+  });
+  // Les cases, liens et boutons d'une ligne gardent leur geste : seul le reste de la ligne ouvre le panneau.
+  // Le nom du client ouvre le panneau (clic simple) ; la fiche s'ouvre par « Ouvrir la fiche », le double-clic ou Ctrl/Cmd + clic.
+  const surLigne = (id) => (e) => {
+    if (!bureau.matches) return;
+    if (e.type === "click" && e.target.closest("td a[href^='#/dossier/']") && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button)) { e.preventDefault(); return choisir(id); }
+    if (e.target.closest("a, button, input, label, select")) return;
+    if (e.type === "keydown" && !(e.target === e.currentTarget && (e.key === "Enter" || e.key === " "))) return;
+    if (e.type === "keydown") e.preventDefault();
+    choisir(id);
+  };
+
+  // Pied de liste (D16) : le nombre de dossiers et, pour qui voit les montants, les totaux de TOUTE la liste filtrée, par devise.
+  function piedDeListe(lignes) {
+    const sommes = peut("finances.voir") ? totauxListe(lignes) : [];
+    const exclus = lignes.filter((r) => r.statut === "annule" || r.statut === "sans_suite").length;
+    return h(
+      "div",
+      { class: "pied-liste", role: "status" },
+      h("strong", null, pluriel(lignes.length, N_("{n} dossier"), N_("{n} dossiers"))),
+      ...sommes.map((t) => h("span", { class: "pied-somme" }, tr("Total {montant}", { montant: formatMontant(t.total, t.devise) }), t.reste > 0 ? h("span", { class: "pied-reste" }, tr("dont à encaisser {montant}", { montant: formatMontant(t.reste, t.devise) })) : null)),
+      sommes.length && exclus ? h("span", { class: "aide" }, tr("Sans les dossiers annulés ou sans suite.")) : null
+    );
+  }
+
   function dessiner() {
     // Une recherche porte sur tous les dossiers : un dossier soldé ou annulé ne doit pas devenir introuvable parce qu'un autre onglet est ouvert.
     const onglet = ongletsActifs().find(([k]) => k === filtre.onglet) || ongletsActifs()[0];
     filtre.onglet = onglet[0];
     const ajd = aujourdhui();
     const garde = (r) => (typeof onglet[2] === "function" ? onglet[2](r, ajd) : onglet[2].includes(r.statut));
-    const q = sansAccents(filtre.q);
+    // La recherche (D16) : les mots dans n'importe quel ordre, sur le nom, la référence, le pays, l'intitulé, les services, l'hôtel et le
+    // téléphone (en chiffres : « 79 123 » retrouve « +41 79 123 45 67 »). Les services et l'hôtel ne se lisent qu'une fois par dessin.
+    const mots = motsRecherche(filtre.q);
+    const q = mots.length > 0;
+    const parDossier = new Map();
+    if (q) for (const x of etat.db.reservations) { if (!parDossier.has(x.dossier_id)) parDossier.set(x.dossier_id, []); parDossier.get(x.dossier_id).push(x); }
+    const fond = (r) => {
+      const rs = parDossier.get(r.dossier.id) || [];
+      const avecLieux = excursions || taxi;
+      const adresse = avecLieux && r.client && r.client.adresse ? String(r.client.adresse).split("\n")[0] : "";
+      return fondDeRecherche({ nom: nomClient(r.client), ref: r.dossier.ref, pays: r.dossier.pays, bandeau: r.dossier.bandeau, services: rs.map((x) => x.libelle), hotels: avecLieux ? [adresse, ...rs.map((x) => x.lieu_pickup)] : [], telephones: [r.client && r.client.telephone] });
+    };
     const lignes = resumes()
       .filter((r) => (q ? true : garde(r)))
-      // En excursions et en taxi, la recherche lit aussi les services du dossier (intitulé et réservations) à la place du pays.
-      .filter((r) => !q || sansAccents(`${nomClient(r.client)} ${r.dossier.ref} ${r.dossier.pays || ""} ${excursions ? `${r.dossier.bandeau || ""} ${etat.db.reservations.filter((x) => x.dossier_id === r.dossier.id).map((x) => x.libelle).join(" ")}` : ""}`).includes(q))
+      .filter((r) => !q || dossierCorrespond(fond(r), mots))
       .sort(COMPARE[filtre.tri]);
+    lignesAffichees = lignes;
+    // Le dossier du panneau ne reste ouvert que s'il est encore dans la liste (une autre recherche, un autre onglet).
+    if (filtre.sel && !lignes.some((r) => r.dossier.id === filtre.sel)) filtre.sel = "";
     vider(corps);
     // Pendant une recherche, les puces ne filtrent plus : la rangée passe en gris contrasté et se dit inactive (audit mobile, n° 42).
     // Pas d'opacité, qui faisait tomber le texte sous le contraste lisible (relecture de la PR #357). Elles restent cliquables : l'onglet
@@ -122,8 +196,11 @@ export function listeDossiers() {
             : vide(tr("Aucun dossier ne correspond"), tr("Essayez un autre onglet ou effacez la recherche."))
           : vide(tr("Aucun dossier pour l'instant"), taxi ? tr("Un dossier regroupe le client, la course et sa Booking confirmation.") : excursions ? tr("Un dossier regroupe le client, ses services, la facture et les paiements.") : tr("Un dossier regroupe le client, le voyage, le devis, la facture et les paiements."), peut("dossiers.ecrire") ? h("a", { class: "bouton principal", href: "#/dossiers/nouveau" }, tr("Créer le premier dossier")) : null)
       );
+      majPanneau();
       return;
     }
+    // Revenir de la fiche : la page affichée doit contenir le dossier gardé (sinon la ligne n'existerait pas pour reprendre sa place).
+    if (filtre.sel) { const rang = lignes.findIndex((r) => r.dossier.id === filtre.sel); if (rang >= limite) limite = Math.ceil((rang + 1) / PAGE) * PAGE; }
     const cocher = (r) => h("label", { class: "case-zone" }, h("input", { type: "checkbox", "aria-label": tr("Sélectionner {nomClient}", { nomClient: nomClient(r.client) }), checked: selection.has(r.dossier.id), onchange: (e) => { if (e.target.checked) selection.add(r.dossier.id); else selection.delete(r.dossier.id); majBarre(); } }));
     corps.append(
       cartes(lignes.slice(0, limite), (r) => [
@@ -140,35 +217,37 @@ export function listeDossiers() {
       h(
         "table",
         { class: "tableau tableau-dossiers seulement-bureau" },
-        h("thead", null, h("tr", null, groupee ? h("th", { class: "case-cellule", scope: "col" }, h("label", { class: "case-zone" }, h("input", { type: "checkbox", "aria-label": tr("Sélectionner les dossiers affichés"), checked: lignes.slice(0, limite).every((r) => selection.has(r.dossier.id)), onchange: (e) => { lignes.slice(0, limite).forEach((r) => (e.target.checked ? selection.add(r.dossier.id) : selection.delete(r.dossier.id))); majBarre(); dessiner(); } }))) : null, [tr("Client"), tr("Intitulé"), tr("Départ"), tr("Statut"), tr("Total"), tr("Reste")].map((t, i) => h("th", { scope: "col", class: i >= 4 ? "num" : i === 1 ? "col-intitule" : null }, t)))),
+        h("thead", null, h("tr", null, groupee ? h("th", { class: "case-cellule", scope: "col" }, h("label", { class: "case-zone" }, h("input", { type: "checkbox", "aria-label": tr("Sélectionner les dossiers affichés"), checked: lignes.slice(0, limite).every((r) => selection.has(r.dossier.id)), onchange: (e) => { lignes.slice(0, limite).forEach((r) => (e.target.checked ? selection.add(r.dossier.id) : selection.delete(r.dossier.id))); majBarre(); dessiner(); } }))) : null, [tr("Client"), tr("Intitulé"), tr("Départ"), tr("Statut"), tr("Total"), tr("Reste")].map((t, i) => h("th", { scope: "col", class: i >= 4 ? "num" : i === 1 ? "col-intitule" : i === 2 ? "col-depart" : null }, t)))),
         h(
           "tbody",
           null,
           lignes.slice(0, limite).map((r) =>
             h(
               "tr",
-              null,
+              { "data-dossier": r.dossier.id, tabindex: "0", class: "ligne-dossier", onclick: surLigne(r.dossier.id), onkeydown: surLigne(r.dossier.id), ondblclick: () => bureau.matches && naviguer(`#/dossier/${r.dossier.id}`) },
               groupee ? h("td", { class: "case-cellule" }, cocher(r)) : null,
               h("td", { "data-label": tr("Client") }, h("a", { href: `#/dossier/${r.dossier.id}` }, nomClient(r.client)), h("span", { class: "ref ref-sous" }, r.dossier.ref)),
               h("td", { "data-label": tr("Intitulé"), class: "col-intitule" }, voyageTexte(r.dossier.bandeau, r.dossier.pays)),
-              h("td", { "data-label": tr("Départ") }, r.dossier.date_depart ? formatDate(r.dossier.date_depart) : "-"),
+              h("td", { "data-label": tr("Départ"), class: "col-depart" }, r.dossier.date_depart ? formatDate(r.dossier.date_depart) : "-"),
               h("td", { "data-label": tr("Statut") }, pastille(r.statut)),
               h("td", { "data-label": tr("Total"), class: "num" }, r.total ? formatMontant(r.total, r.devise) : "-"),
               h("td", { "data-label": tr("Reste"), class: "num" }, r.total ? formatMontant(r.reste, r.devise) : "-")
             )
           )
         )
-      )
+      ),
+      piedDeListe(lignes)
     );
     if (lignes.length > limite) corps.append(h("p", { class: "plus" }, h("button", { class: "secondaire", type: "button", onclick: () => ((limite += PAGE), dessiner()) }, tr("Afficher plus ({x} restants)", { x: lignes.length - limite }))));
     else if (lignes.length > PAGE) corps.append(h("p", { class: "aide plus" }, tr("{n} dossiers affichés.", { n: lignes.length })));
+    majPanneau();
   }
 
   // L'adresse suit l'onglet et le tri, marqués de l'entreprise : un rechargement ou un favori retrouve la même liste.
   const majUrl = () => history.replaceState(null, "", adresseListe(filtre, etat.entiteId));
   // Recherche collante, onglets en puces défilantes, tri dans la feuille « Filtrer » (à plat sur ordinateur).
   const filtres = barreFiltres({
-    recherche: { valeur: filtre.q, placeholder: taxi ? tr("Client, réf. ou trajet") : excursions ? tr("Client, réf. ou service") : tr("Client ou référence"),libelle: tr("Rechercher") },
+    recherche: { valeur: filtre.q, placeholder: taxi ? tr("Client, réf., trajet, téléphone ou hôtel") : excursions ? tr("Client, réf., service, téléphone ou hôtel") : tr("Client, référence ou téléphone"),libelle: tr("Rechercher") },
     puces: { options: ongletsActifs().map(([cle, libelle]) => ({ valeur: cle, libelle: tr(libelle) })), valeur: filtre.onglet, libelle: tr("Dossiers") },
     filtres: [{ cle: "tri", libelle: tr("Trier par"), type: "select", neutre: "recents", valeur: filtre.tri, options: TRIS.map(([k, l]) => ({ valeur: k, libelle: tr(l) })) }],
     onchange: (v) => {
@@ -182,13 +261,15 @@ export function listeDossiers() {
   });
   dessiner();
   majBarre();
+  // De retour de la fiche, la ligne gardée reprend sa place à l'écran.
+  if (filtre.sel) requestAnimationFrame(() => { const ligne = ligneDe(filtre.sel); if (ligne) ligne.scrollIntoView({ block: "nearest" }); });
   return h(
     "div",
     { "data-titre": tr("Dossiers") },
     h("div", { class: "entete" }, h("h1", null, tr("Dossiers")), peut("dossiers.ecrire") ? h("div", { class: "entete-actions" }, boutonAssistant(), h("a", { class: "bouton principal seulement-bureau", href: "#/dossiers/nouveau" }, tr("Nouveau dossier"))) : null),
     filtres.noeud,
     barre,
-    corps
+    zone
   );
 }
 
