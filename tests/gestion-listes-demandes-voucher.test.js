@@ -463,6 +463,10 @@ test("droits limités : le compte en lecture seule voit le blocage et Appeler, m
 });
 
 test("fenêtre d'envoi complète : lieu absent, bouton éteint, ni image ni message ni partage ; le lieu saisi relance le voucher", async () => {
+  // Node 20 (la CI) n'a pas de `navigator` global : le partage de fichiers lit le navigateur, ici un navigateur sans partage.
+  const posePropre = typeof globalThis.navigator === "undefined";
+  if (posePropre) globalThis.navigator = { userAgent: "essai", canShare: undefined };
+  after(() => { if (posePropre) delete globalThis.navigator; });
   await E.changerEntite(secret().id, { naviguer: false });
   const { envoyerVoucher } = await import("../src/gestion/js/views/voucher-envoi.mjs");
   const { vouchersDuDossier } = await import("../src/gestion/js/views/voucher.mjs");

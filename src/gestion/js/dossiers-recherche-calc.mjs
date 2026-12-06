@@ -48,3 +48,19 @@ export function dossierCorrespond(fond, mots) {
     return g.numerique && dansTelephone(g.mots.join(""));
   });
 }
+
+// Les dossiers qui répondent à la recherche, tous onglets confondus. Les services et l'hôtel ne se lisent qu'une fois par appel.
+export function lignesTrouvees(resumes, q, { reservations = [], avecLieux = false, entiteId = null, nomClient = () => "" } = {}) {
+  const mots = motsRecherche(q);
+  const parDossier = new Map();
+  for (const x of reservations) {
+    if (!parDossier.has(x.dossier_id)) parDossier.set(x.dossier_id, []);
+    parDossier.get(x.dossier_id).push(x);
+  }
+  return resumes.filter((r) => {
+    const rs = parDossier.get(r.dossier.id) || [];
+    // L'adresse d'une fiche partagée d'une autre entreprise n'est pas un hôtel d'ici.
+    const adresse = avecLieux && r.client && r.client.adresse && !(r.client.entite_id && r.client.entite_id !== entiteId) ? String(r.client.adresse).split("\n")[0] : "";
+    return dossierCorrespond(fondDeRecherche({ nom: nomClient(r.client), ref: r.dossier.ref, pays: r.dossier.pays, bandeau: r.dossier.bandeau, services: rs.map((x) => x.libelle), hotels: avecLieux ? [adresse, ...rs.map((x) => x.lieu_pickup)] : [], telephones: [r.client && r.client.telephone] }), mots);
+  });
+}

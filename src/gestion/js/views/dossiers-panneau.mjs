@@ -121,44 +121,85 @@ export function piedDeListe(lignes) {
   );
 }
 
-// Montre (ou ferme) le panneau du dossier choisi dans la liste : lignes marquées, panneau à droite, voisins et fermeture.
-export function montrerPanneau({ zone, zonePanneau, filtre, lignes, actif, focus = false, choisir, maj, ligneDe }) {
-  // Échap ferme le panneau, du panneau comme d'une ligne : un seul écouteur par zone.
-  if (!zone.dataset.echap) {
-    zone.dataset.echap = "1";
-    zone.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || !filtre.sel) return;
-      const ligne = ligneDe(filtre.sel);
-      filtre.sel = "";
-      maj();
-      if (ligne) ligne.focus();
+// Le geste du panneau pour une visite de la liste : choix d'une ligne (clic, Entrée), voisins, fermeture (Échap), pied de liste.
+// `limite()` / `rallonger(v)` : le nombre de lignes affichées, qu'on prolonge quand le voisin est au-delà de la page.
+export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, page }) {
+  let lignes = [];
+  let premier = true;
+  let clavier = false;
+  const ligneDe = (id) => zone.querySelector(`tr[data-dossier="${CSS.escape(String(id))}"]`);
+  function montrer() {
+    const r = bureau.matches && filtre.sel ? lignes.find((x) => x.dossier.id === filtre.sel) : null;
+    zone.classList.toggle("avec-panneau", !!r);
+    zone.querySelectorAll("tr[data-dossier]").forEach((ligne) => {
+      const choisi = !!r && ligne.dataset.dossier === String(filtre.sel);
+      ligne.classList.toggle("ligne-choisie", choisi);
+      if (choisi) ligne.setAttribute("aria-current", "true");
+      else ligne.removeAttribute("aria-current");
+      // Une ligne se choisit au clavier là où le panneau existe seulement.
+      if (bureau.matches) ligne.tabIndex = 0;
+      else ligne.removeAttribute("tabindex");
     });
+    // Un pas « Suivant » ou « Précédent » refait le panneau : le focus revient sur le même bouton, sinon sur le panneau.
+    const reprise = [...zonePanneau.querySelectorAll(".pd-voisin")].indexOf(document.activeElement);
+    vider(zonePanneau);
+    if (!r) return;
+    const ids = lignes.map((x) => x.dossier.id);
+    const rang = ids.indexOf(r.dossier.id);
+    const panneau = panneauDossier({ resume: r, rang: rang + 1, sur: ids.length, precedent: rang > 0, suivant: rang < ids.length - 1, voisin: (sens) => ids[rang + sens] && choisir(ids[rang + sens]), fermer });
+    zonePanneau.append(panneau);
+    if (clavier || reprise >= 0) {
+      const bouton = reprise >= 0 ? panneau.querySelectorAll(".pd-voisin")[reprise] : null;
+      (bouton && !bouton.disabled ? bouton : panneau).focus();
+    }
+    clavier = false;
   }
-  const r = actif && filtre.sel ? lignes.find((x) => x.dossier.id === filtre.sel) : null;
-  zone.classList.toggle("avec-panneau", !!r);
-  zone.querySelectorAll("tr[data-dossier]").forEach((tr_) => {
-    const choisi = !!r && tr_.dataset.dossier === String(filtre.sel);
-    tr_.classList.toggle("ligne-choisie", choisi);
-    if (choisi) tr_.setAttribute("aria-current", "true");
-    else tr_.removeAttribute("aria-current");
-  });
-  // Un pas « Suivant » ou « Précédent » refait le panneau : le focus revient sur le même bouton, sinon sur le panneau.
-  const voisins = [...zonePanneau.querySelectorAll(".pd-voisin")];
-  const reprise = voisins.indexOf(document.activeElement);
-  vider(zonePanneau);
-  if (!r) return;
-  const ids = lignes.map((x) => x.dossier.id);
-  const rang = ids.indexOf(r.dossier.id);
-  const fermer = () => {
-    const ligne = ligneDe(r.dossier.id);
+  function fermer() {
+    const ligne = ligneDe(filtre.sel);
     filtre.sel = "";
-    maj();
+    montrer();
     if (ligne) ligne.focus();
-  };
-  const panneau = panneauDossier({ resume: r, rang: rang + 1, sur: ids.length, precedent: rang > 0, suivant: rang < ids.length - 1, voisin: (sens) => { const k = rang + sens; if (ids[k]) choisir(ids[k]); }, fermer });
-  zonePanneau.append(panneau);
-  if (focus || reprise >= 0) {
-    const bouton = reprise >= 0 ? panneau.querySelectorAll(".pd-voisin")[reprise] : null;
-    (bouton && !bouton.disabled ? bouton : panneau).focus();
   }
+  function choisir(id) {
+    filtre.sel = id;
+    // Le voisin peut être au-delà de la page affichée : on la prolonge pour que la ligne choisie se voie dans la liste.
+    const rang = lignes.findIndex((x) => x.dossier.id === id);
+    if (rang >= limite()) return rallonger(Math.ceil((rang + 1) / page) * page);
+    montrer();
+    const ligne = ligneDe(id);
+    if (ligne) ligne.scrollIntoView({ block: "nearest" });
+  }
+  // Un seul écouteur par type pour toutes les lignes. Les cases, liens et boutons d'une ligne gardent leur geste ; le nom du client ouvre
+  // le panneau (clic simple), la fiche s'ouvre par « Ouvrir la fiche » ou Ctrl/Cmd + clic.
+  const surZone = (e) => {
+    if (e.key === "Escape") return filtre.sel ? fermer() : undefined;
+    const ligne = bureau.matches ? e.target.closest("tr[data-dossier]") : null;
+    if (!ligne) return;
+    const id = ligne.dataset.dossier;
+    if (e.type === "keydown") {
+      if (e.target !== ligne || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      clavier = true;
+      return choisir(id);
+    }
+    if (e.target.closest("td a[href^='#/dossier/']") && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button)) {
+      e.preventDefault();
+      return choisir(id);
+    }
+    if (!e.target.closest("a, button, input, label, select")) choisir(id);
+  };
+  zone.addEventListener("click", surZone);
+  zone.addEventListener("keydown", surZone);
+  return {
+    maj(nouvelles, pied) {
+      lignes = nouvelles;
+      if (pied) pied.replaceChildren(piedDeListe(lignes));
+      // Le dossier du panneau ne reste ouvert que s'il est encore dans la liste (une autre recherche, un autre onglet).
+      if (filtre.sel && !lignes.some((r) => r.dossier.id === filtre.sel)) filtre.sel = "";
+      montrer();
+      // De retour de la fiche, la ligne gardée reprend sa place à l'écran.
+      if (premier && filtre.sel) { const ligne = ligneDe(filtre.sel); if (ligne) ligne.scrollIntoView({ block: "nearest" }); }
+      premier = false;
+    },
+  };
 }
