@@ -173,7 +173,7 @@ function vueSemaine(cx) {
 }
 
 function titreJour(iso, cx) {
-  const long = dateLongue(dateDe(iso));
+  const long = dateLongue(iso);
   return iso === cx.ajd ? tr("Aujourd'hui, {date}", { date: long }) : iso === cx.demain ? tr("Demain, {date}", { date: long }) : long;
 }
 
@@ -184,7 +184,7 @@ function bandeJours(choisi, cx, aller) {
     { class: "aj-bande", "aria-label": tr("Jours de la semaine") },
     ...jours.map(({ iso, n }) => {
       const nom = iso === cx.ajd ? tr("Aujourd'hui") : iso === cx.demain ? tr("Demain") : null;
-      return h("button", { type: "button", class: `aj-jour${nom ? " nomme" : ""}`, "aria-current": choisi === iso ? "date" : null, "aria-label": `${nom ? `${nom}, ` : ""}${dateLongue(dateDe(iso))}, ${unite(n)}`, onclick: () => aller(iso) }, h("span", { class: "aj-j-nom" }, courtDe(iso)), nom ? h("span", { class: "aj-j-long" }, nom) : null, h("span", { class: "aj-j-num" }, jourMois(iso)), h("span", { class: "aj-j-cpt" }, h("b", null, n), h("span", { class: "aj-unite" }, ` ${unite(n).replace(/^\d+\s*/, "")}`)));
+      return h("button", { type: "button", class: `aj-jour${nom ? " nomme" : ""}`, "aria-current": choisi === iso ? "date" : null, "aria-label": `${nom ? `${nom}, ` : ""}${dateLongue(iso)}, ${unite(n)}`, onclick: () => aller(iso) }, h("span", { class: "aj-j-nom" }, courtDe(iso)), nom ? h("span", { class: "aj-j-long" }, nom) : null, h("span", { class: "aj-j-num" }, jourMois(iso)), h("span", { class: "aj-j-cpt" }, h("b", null, n), h("span", { class: "aj-unite" }, ` ${unite(n).replace(/^\d+\s*/, "")}`)));
     }),
     h("button", { type: "button", class: "aj-jour aj-semaine-bt", "aria-current": choisi === "semaine" ? "true" : null, onclick: () => aller("semaine") }, h("span", { class: "aj-j-nom" }, tr("Semaine")))
   );
@@ -272,7 +272,7 @@ export async function tableauDeBord() {
 
   racine.append(
     ...[miseEnRoute.haut,
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Aujourd'hui")), h("p", { class: "sous" }, dateLongue())), peut("dossiers.ecrire") ? h("div", { class: "entete-actions" }, boutonAssistant(), h("a", { class: "bouton principal seulement-bureau", href: "#/dossiers/nouveau" }, tr("Nouveau dossier"))) : null),
+    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Aujourd'hui")), h("p", { class: "sous" }, dateLongue(jourLocal()))), peut("dossiers.ecrire") ? h("div", { class: "entete-actions" }, boutonAssistant(), h("a", { class: "bouton principal seulement-bureau", href: "#/dossiers/nouveau" }, tr("Nouveau dossier"))) : null),
     miseEnRoute.bas,
     onglets,
     // La bande, la colonne puis la journée : l'ordre du document est celui de l'écran étroit ; large, la grille les place côte à côte.

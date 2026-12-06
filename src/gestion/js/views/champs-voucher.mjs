@@ -230,7 +230,7 @@ export function blocServiceCreation({ service, saisie: s, taxi = false, prefixe,
     "details",
     { class: "creation-voucher", ...((s.ouvert ?? ouvert) ? { open: true } : {}), oninput: lire, onchange: lire },
     h("summary", null, titre, resume),
-    h("p", { class: "aide" }, taxi ? tr("Ce qui s'imprime sur la Booking confirmation. Modifiable ensuite dans la réservation.") : tr("Ce qui s'imprime sur le voucher. Modifiable ensuite dans la réservation.")),
+    h("p", { class: "aide" }, taxi ? tr("Ce qui s'imprime sur la confirmation de réservation. Modifiable ensuite dans la réservation.") : tr("Ce qui s'imprime sur le voucher. Modifiable ensuite dans la réservation.")),
     h("div", { class: "grille-form compacte" }, champsCourts(cles).map(noeud)),
     champsLongs(cles).map(noeud)
   );

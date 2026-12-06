@@ -198,7 +198,7 @@ export const HISTORIQUE_190 = Object.freeze({
 // la Booking confirmation de Taxi (clés « b_… »). `{ENTREPRISE}` : le nom de l'entreprise du voucher, en capitales comme sur le modèle.
 export const GROUPES_BOOKING_SECRET = [
   {
-    titre: N_("Booking confirmation des transferts payés au chauffeur"),
+    titre: N_("Confirmation de réservation des transferts payés au chauffeur"),
     cles: [
       ["bs_intro", "We’re happy to confirm your transport reservation details:"],
       ["bs_info", "IMPORTANT INFORMATION & PAYMENT:"],

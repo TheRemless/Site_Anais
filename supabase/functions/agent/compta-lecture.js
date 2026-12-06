@@ -353,7 +353,7 @@ var MODELES = [
     id: "transfers",
     fonctionnement: "taxi",
     nom: N_("Transferts et taxi"),
-    description: N_("Booking confirmation sans facture, le client paie le chauffeur, commissions des chauffeurs.")
+    description: N_("Confirmation de réservation sans facture, le client paie le chauffeur, commissions des chauffeurs.")
   }
 ];
 var MODELE_DEFAUT = "travel_planner";
@@ -1007,7 +1007,7 @@ var HISTORIQUE_190 = Object.freeze({
 });
 var GROUPES_BOOKING_SECRET = [
   {
-    titre: N_("Booking confirmation des transferts payés au chauffeur"),
+    titre: N_("Confirmation de réservation des transferts payés au chauffeur"),
     cles: [
       ["bs_intro", "We’re happy to confirm your transport reservation details:"],
       ["bs_info", "IMPORTANT INFORMATION & PAYMENT:"],

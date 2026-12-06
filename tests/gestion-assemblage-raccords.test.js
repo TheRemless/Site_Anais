@@ -192,3 +192,27 @@ test("constat 8 : les commissions de la fin de journée demandent le droit de vo
   const ps = lire("src/gestion/js/views/point-soir.mjs");
   assert.match(ps, /if \(montre && peut\("partenaires\.nets"\)\)\n\s+cases\.push\(\n\s+chiffre\(tr\("Commissions à recevoir"\)/);
 });
+
+// Constat 12 (06.12.2026) : la date sous « Aujourd'hui » est le jour de l'entreprise (jourLocal, son fuseau), jamais celui de l'appareil. Joué dans un
+// processus à part, sous des fuseaux d'appareil différents de celui de l'entreprise (UTC, comme la démo « Blue Lagoon Tours »).
+test("constat 12 : « Aujourd'hui » écrit le jour du fuseau de l'entreprise, quel que soit celui de l'appareil", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const script = `const P = await import(${JSON.stringify(path.join(RACINE, "src/gestion/js/defauts-organisation.mjs"))}); const I = await import(${JSON.stringify(path.join(RACINE, "src/gestion/js/i18n.mjs"))});
+    const jour = P.jourLocal(P.contexteDe({ fuseau: "UTC" }), new Date("2026-12-06T17:30:00Z")); console.log(JSON.stringify({ jour, longue: I.dateLongue(jour) }));`;
+  for (const tz of ["Asia/Bangkok", "Pacific/Kiritimati", "America/Los_Angeles", "UTC"]) {
+    const r = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, TZ: tz } }).toString());
+    assert.deepEqual(r, { jour: "2026-12-06", longue: "Dimanche 6 décembre" }, `appareil en ${tz}`);
+  }
+  const dash = lire("src/gestion/js/views/dashboard.mjs");
+  assert.match(dash, /h\("p", \{ class: "sous" \}, dateLongue\(jourLocal\(\)\)\)/);
+  assert.doesNotMatch(dash, /dateLongue\(\)/, "aucune date d'appareil à l'écran");
+});
+
+// Constat 11 : en français, l'interface dit « confirmation de réservation » ; seuls le document et les messages au client gardent l'anglais.
+test("constat 11 : plus de « Booking confirmation » dans un texte d'interface français", () => {
+  const fichiers = [];
+  const parcourir = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) f.isDirectory() ? parcourir(path.join(d, f.name)) : f.name.endsWith(".mjs") && !f.name.startsWith("i18n-en") && fichiers.push(path.join(d, f.name)); };
+  parcourir(path.join(RACINE, "src/gestion/js"));
+  for (const f of fichiers) assert.doesNotMatch(fs.readFileSync(f, "utf8"), /\b(?:tr|N_)\(\s*"[^"]*Booking confirmation/, path.relative(RACINE, f));
+  assert.equal(EN_LISTES["Confirmation de réservation"], "Booking confirmation");
+});

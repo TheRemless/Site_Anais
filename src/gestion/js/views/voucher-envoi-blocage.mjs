@@ -21,7 +21,7 @@ const courante = (r) => (etat.db.reservations || []).find((y) => y.id === r.id) 
 const messageEcriture = (err) => (err && err.conflit ? tr("Quelqu'un a modifié cette réservation pendant ce temps : fermez cette fenêtre et rouvrez-la.") : (err && err.message) || tr("Enregistrement impossible."));
 
 // La phrase qui dit pourquoi le voucher ne part pas, aussi pour les autres chemins (cartes de l'Assistant, point du soir).
-export const phraseBlocage = (booking) => (booking ? tr("La Booking confirmation ne part pas sans lieu de prise en charge.") : tr("Le voucher ne part pas sans lieu de pickup."));
+export const phraseBlocage = (booking) => (booking ? tr("La confirmation de réservation ne part pas sans lieu de prise en charge.") : tr("Le voucher ne part pas sans lieu de pickup."));
 
 // La pastille des listes « à envoyer » : « Prévenu par l'hôtel, à confirmer » tant que le voucher n'est pas parti. null s'il n'y a rien à dire.
 export function pastillePrevenu(reservation, options = {}) {
@@ -113,7 +113,7 @@ export function piloter(c) {
     if (!c.actions.childNodes.length) c.actions.replaceChildren(...c.secours());
     return false;
   }
-  c.actions.replaceChildren(h("button", { class: "principal", type: "button", disabled: true, "aria-describedby": "voucher-blocage" }, estBookingConfirmation(c.x.reservation, c.x.type, reglages()) ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")));
+  c.actions.replaceChildren(h("button", { class: "principal", type: "button", disabled: true, "aria-describedby": "voucher-blocage" }, estBookingConfirmation(c.x.reservation, c.x.type, reglages()) ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")));
   c.apercu.replaceChildren(h("p", { class: "aide" }, tr("L'image du voucher s'affichera une fois le lieu renseigné.")));
   const noeud = h("div", { class: "envoi-blocage", id: "voucher-blocage", role: "alert" });
   c.extra.append(noeud);

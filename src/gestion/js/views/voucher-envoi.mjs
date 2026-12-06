@@ -134,7 +134,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
   const booking = estBookingConfirmation(r, x.type, reglages());
   const nomFichierCourant = () => nomFichierLangue(x.numero || numero, nomClient(client), booking, textesVoucher(reglages(), langueDeLaReservation(x.reservation)));
   // Le titre suit le modèle : « Booking confirmation … » pour Taxi et les transferts de Secret payés au chauffeur.
-  const titreVoucher = booking ? tr("Booking confirmation {numero}", { numero }) : tr("Voucher {numero}", { numero });
+  const titreVoucher = booking ? tr("Confirmation de réservation {numero}", { numero }) : tr("Voucher {numero}", { numero });
   const telClient = chiffres(client.telephone);
   // « Renvoyer avec les textes à jour » : choisi dans cette fenêtre, rien n'est écrit avant que l'envoi soit noté (R447-25).
   let textesAJour = false;

@@ -25,7 +25,7 @@ export const MODELES = [
     id: "transfers",
     fonctionnement: "taxi",
     nom: N_("Transferts et taxi"),
-    description: N_("Booking confirmation sans facture, le client paie le chauffeur, commissions des chauffeurs."),
+    description: N_("Confirmation de réservation sans facture, le client paie le chauffeur, commissions des chauffeurs."),
   },
 ];
 export const MODELE_DEFAUT = "travel_planner";

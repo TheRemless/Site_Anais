@@ -80,7 +80,7 @@ export const EN_THAI = {
   "Un enfant : nombre de sièges enfant ou bébé, ou « aucun siège »": "A child: number of child or baby seats, or “no seat”",
   "Numéro incorrect": "Wrong number",
   "Écrire le nombre d'heures en chiffres, par exemple 3": "Write the number of hours in figures, for example 3",
-  "Remarque sur la Booking confirmation": "Remark on the Booking confirmation",
+  "Remarque sur la confirmation de réservation": "Remark on the Booking confirmation",
   "Facultatif. Le client la voit. Écrire en anglais, par exemple 50th birthday": "Optional. The client sees it. Write in English, for example 50th birthday",
   "Note interne": "Internal note",
   "Facultatif. Jamais imprimée, le client ne la voit pas. Le thaï est accepté": "Optional. Never printed, the client does not see it. Thai is accepted",

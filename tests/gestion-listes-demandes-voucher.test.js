@@ -203,10 +203,10 @@ test("D18 qui et quand : la date posée par la base, rien d'inventé pour une de
 
 test("anglais : chaque phrase nouvelle a sa traduction, avec ses variables", () => {
   const fr = [
-    "Le voucher ne part pas sans lieu de pickup.", "La Booking confirmation ne part pas sans lieu de prise en charge.", "Prévenu par l'hôtel", "Prévenu par l'hôtel, à confirmer",
+    "Le voucher ne part pas sans lieu de pickup.", "La confirmation de réservation ne part pas sans lieu de prise en charge.", "Prévenu par l'hôtel", "Prévenu par l'hôtel, à confirmer",
     "Prévenu par l'hôtel avant un changement, à refaire", "Enregistrer le lieu", "Retirer la note", "paiement reçu", "voucher envoyé", "Même lieu que l'autre service : {lieu}",
     "{statut} le {quand} par {nom}", "Le dossier {ref} a déjà avancé ({raisons}). Il ne se défait pas depuis cet écran : corrigez-le depuis sa fiche.",
-    "Pas de lieu de prise en charge : demandez-le au client, la Booking confirmation ne partira pas sans lui.", "Pas d'hôtel ni de lieu de pickup : demandez-le au client, le voucher ne partira pas sans lui.",
+    "Pas de lieu de prise en charge : demandez-le au client, la confirmation de réservation ne partira pas sans lui.", "Pas d'hôtel ni de lieu de pickup : demandez-le au client, le voucher ne partira pas sans lui.",
   ];
   for (const t of fr) assert.ok(EN[t] && EN[t] !== t, t);
   assert.equal(EN["{statut} le {quand} par {nom}"], "{statut} on {quand} by {nom}");
@@ -411,7 +411,7 @@ test("fenêtre du voucher : le blocage dit quoi remplir, enregistre le lieu avec
   assert.equal(relu, 1, "la fenêtre relit le voucher");
   assert.equal(voucherBloque(etat.db.reservations.find((y) => y.id === r.id), { ...client, adresse: "" }, x.type || ""), false, "le voucher n'est plus bloqué");
   // Taxi : la phrase parle de prise en charge.
-  assert.match(phraseBlocage(true), /Booking confirmation ne part pas sans lieu de prise en charge/);
+  assert.match(phraseBlocage(true), /La confirmation de réservation ne part pas sans lieu de prise en charge/);
 });
 
 // Le temps d'un essai, un autre compte de la démo (l'accueil lit les dossiers sans pouvoir les modifier).
@@ -489,7 +489,7 @@ test("fenêtre d'envoi complète : lieu absent, bouton éteint, ni image ni mess
   const texte = fenetre.textContent;
   assert.match(texte, /Le lieu de pickup n'est pas renseigné\./, "l'avertissement est toujours là");
   assert.match(texte, /Le voucher ne part pas sans lieu de pickup\./, "la phrase du blocage");
-  const bouton = [...fenetre.querySelectorAll("button")].find((b) => /^Envoyer (le voucher|la Booking confirmation)$/.test(b.textContent));
+  const bouton = [...fenetre.querySelectorAll("button")].find((b) => /^Envoyer (le voucher|la confirmation de réservation)$/.test(b.textContent));
   assert.ok(bouton && bouton.disabled, "le bouton d'envoi reste là, éteint");
   assert.equal(bouton.getAttribute("aria-describedby"), "voucher-blocage");
   for (const interdit of [/Enregistrer l'image/, /Copier le message/, /Partager/, /Envoyer sur WhatsApp/, /Envoyer depuis Gestion/, /Marquer envoyé/, /^PDF$/]) assert.equal([...fenetre.querySelectorAll("button, a")].filter((b) => interdit.test(b.textContent)).length, 0, `${interdit} absent tant que le lieu manque`);

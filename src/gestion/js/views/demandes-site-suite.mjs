@@ -31,7 +31,7 @@ function appeler(d) {
 // Le lieu de pickup que le client n'a pas donné : sans lui, le voucher ne partira pas (D20). Dit dès la demande, pour le demander au client avant de confirmer.
 function lieuManquant(d) {
   if (d.statut !== "nouvelle" || lieuRenseigne(d.pickup) || !lieuExigePourDemande(d)) return null;
-  return h("p", { class: "dsite-lieu-manque", role: "status" }, modeTaxi() ? tr("Pas de lieu de prise en charge : demandez-le au client, la Booking confirmation ne partira pas sans lui.") : tr("Pas d'hôtel ni de lieu de pickup : demandez-le au client, le voucher ne partira pas sans lui."));
+  return h("p", { class: "dsite-lieu-manque", role: "status" }, modeTaxi() ? tr("Pas de lieu de prise en charge : demandez-le au client, la confirmation de réservation ne partira pas sans lui.") : tr("Pas d'hôtel ni de lieu de pickup : demandez-le au client, le voucher ne partira pas sans lui."));
 }
 
 // Ce que dit une demande déjà traitée : où est le dossier créé et ce qui en a bougé, ou ce qu'une demande refusée ou classée permet.

@@ -601,7 +601,7 @@ export function formulairePartenaire(p, apres) {
       h("label", { class: "case", for: "p-tarif-zone" }, tarifZone, tr("Tarifs par zone, sans départ fixe")),
       h("p", { class: "aide" }, tr("Le voucher laisse le pickup et le drop-off à remplir pour un tarif sans « A → B ».")),
       taxi ? h("label", { class: "case", for: "p-taxi-defaut" }, taxiDefaut, tr("Partenaire taxi par défaut")) : null,
-      taxi ? h("p", { class: "aide" }, tr("Reçoit les courses quand aucun chauffeur n'est choisi dans Réglages > Booking confirmation.")) : null
+      taxi ? h("p", { class: "aide" }, tr("Reçoit les courses quand aucun chauffeur n'est choisi dans Réglages > Confirmation de réservation.")) : null
     ),
     taxi ? null : h("h3", null, tr("Contrat")),
     taxi ? null : h("div", { class: "grille-form" }, champ(tr("Statut"), statut), champ(tr("Saison"), saison), champ(tr("Validité"), validite), champ(tr("État"), etatC, tr("« À surveiller » met le contrat en orange dans la liste.")), champ(tr("Fin du contrat"), fin, tr("Un rappel apparaît dans Aujourd'hui trente jours avant.")), champ(tr("Documents, séparés par des virgules"), documents, tr("Les noms des documents seulement : le fichier lui-même se garde hors de l'outil pour l'instant."))),

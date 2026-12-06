@@ -1914,7 +1914,7 @@ const remarquesCarte = (s) => {
       // Course de taxi : ce que la lecture habituelle des confirmations a compris, avant de créer le dossier et la Booking confirmation.
       const lu = lireConfirmation(d.course.texte || "", { aujourdhui: aujourdhui() }).valeurs || {};
       corps.push(h("p", { class: "agent-carte-client" }, [lu.nom, lu.telephone].filter(Boolean).join(", ")), h("ul", { class: "agent-services" }, h("li", null, h("span", null, h("strong", null, [lu.pickup, lu.dropoff].filter(Boolean).join(" → ") || lu.programme || tr("Course")), h("small", null, [jourCourt(lu.date), lu.heure && tr("pickup {h}", { h: lu.heure }), lu.adultes ? pluriel(Number(lu.adultes) || 0, N_("{n} adulte"), N_("{n} adultes")) : ""].filter(Boolean).join(", "))), lu.prix ? h("span", { class: "agent-prix" }, `${lu.prix} ${devise()}`) : h("span", { class: "agent-prix vide" }, tr("Prix à fixer")))));
-      action = { libelle: tr("Créer le dossier et la Booking confirmation"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirCourse(c) } };
+      action = { libelle: tr("Créer le dossier et la confirmation de réservation"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirCourse(c) } };
     } else if (c.genre === "dossier") {
       const u = carteUnifiee(d);
       const du = donneesCarte(c);
@@ -2106,7 +2106,7 @@ const remarquesCarte = (s) => {
         { class: "actions gauche agent-suite" },
         ordreEnvois(autres, entites).map((d, i) => {
           const taxi = marqueUnifiee(entites.find((e) => e.id === d.entite_id)) === "taxi";
-          return h("button", { class: "principal", type: "button", onclick: () => voucherDans(d) }, icone("whatsapp", 18), taxi ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher Secret"));
+          return h("button", { class: "principal", type: "button", onclick: () => voucherDans(d) }, icone("whatsapp", 18), taxi ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher Secret"));
         }),
         h("p", { class: "agent-suite-liens" }, ordreEnvois(autres, entites).map((d) => h("a", { href: `#/dossier/${d.id}?entite=${d.entite_id}` }, tr("Ouvrir le dossier {ref}", { ref: d.ref || "" }))))
       );
@@ -2115,7 +2115,7 @@ const remarquesCarte = (s) => {
     return h(
       "div",
       { class: "actions gauche agent-suite" },
-      h("button", { class: "principal", type: "button", onclick: () => voucher(dossier.id) }, icone("whatsapp", 18), modeTaxi() ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")),
+      h("button", { class: "principal", type: "button", onclick: () => voucher(dossier.id) }, icone("whatsapp", 18), modeTaxi() ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")),
       h("p", { class: "agent-suite-liens" }, h("a", { href: `#/dossier/${dossier.id}` }, tr("Ouvrir le dossier {ref}", { ref: dossier.ref || "" })))
     );
   }

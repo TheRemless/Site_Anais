@@ -876,7 +876,7 @@ export function vueReglages() {
               const apres = e.target.value;
               e.target.value = avant;
               const ok = await confirmer(
-                tr("Passer « {nom} » de « {avant} » à « {apres} » ? Après l'enregistrement, cela change pour toute l'équipe : les écrans et le menu, les documents créés (devis ou facture directe, vouchers, Booking confirmation), les droits proposés dans les rôles, les messages types et l'écran de saisie des vouchers. Les dossiers et documents existants ne changent pas. À ne faire que pour une entreprise qui change vraiment de métier.", { nom: entiteActive().nom, avant: NOMS[avant], apres: NOMS[apres] }),
+                tr("Passer « {nom} » de « {avant} » à « {apres} » ? Après l'enregistrement, cela change pour toute l'équipe : les écrans et le menu, les documents créés (devis ou facture directe, vouchers, confirmation de réservation), les droits proposés dans les rôles, les messages types et l'écran de saisie des vouchers. Les dossiers et documents existants ne changent pas. À ne faire que pour une entreprise qui change vraiment de métier.", { nom: entiteActive().nom, avant: NOMS[avant], apres: NOMS[apres] }),
                 tr("Changer la façon de travailler"),
                 true
               );
@@ -888,7 +888,7 @@ export function vueReglages() {
             sel.value = ["excursions", "taxi"].includes(r.fonctionnement) ? r.fonctionnement : "sur_mesure";
             return sel;
           })(),
-          tr("En mode excursions, un nouveau dossier crée la facture et les réservations d'un coup, sans devis ni acompte, et chaque réservation a son voucher pour le client et le prestataire. En mode taxi, pas de facture : chaque course a sa « Booking confirmation » et se paie au chauffeur.")
+          tr("En mode excursions, un nouveau dossier crée la facture et les réservations d'un coup, sans devis ni acompte, et chaque réservation a son voucher pour le client et le prestataire. En mode taxi, pas de facture : chaque course a sa « confirmation de réservation » et se paie au chauffeur.")
         )
       ),
       // Rappels avant le service (migration 31), allumés par défaut : Secret et Taxi une heure avant chaque service, ZTP la veille du départ.

@@ -11,9 +11,9 @@ import { definirLangueApercu } from "./voucher.mjs";
 // Secret (18.11.2026) : sa Booking confirmation des transferts payés au chauffeur reprend le titre et les rubriques de celle de Taxi (sans
 // « (all fees included) », que son modèle n'imprime pas) et a ses propres textes.
 const groupesBookingSecret = () => [
-  { titre: N_("Booking confirmation : titre et rubriques"), cles: GROUPES_BOOKING[0].cles.filter(([k]) => k !== "b_tous_frais") },
+  { titre: N_("Confirmation de réservation : titre et rubriques"), cles: GROUPES_BOOKING[0].cles.filter(([k]) => k !== "b_tous_frais") },
   // La phrase de paiement du message qui accompagne la Booking confirmation de Secret (le message français livré l'utilise aussi).
-  { titre: N_("Message sous la Booking confirmation"), cles: GROUPES_BOOKING[1].cles.filter(([k]) => k === "m_paiement") },
+  { titre: N_("Message sous la confirmation de réservation"), cles: GROUPES_BOOKING[1].cles.filter(([k]) => k === "m_paiement") },
   ...GROUPES_BOOKING_SECRET,
 ];
 import { chauffeurAChoisir, partenaireDeTaxi } from "../voucher-rapide-calc.mjs";
@@ -140,7 +140,7 @@ export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVouc
     dessinerGroupes(groupes);
     majAide();
     majAlerteEn();
-    return h("fieldset", null, h("legend", null, taxi ? tr("Textes de la Booking confirmation") : tr("Textes du voucher")), champ(tr("Langue des textes"), choix), aide, alerteEn, blocGroupes);
+    return h("fieldset", null, h("legend", null, taxi ? tr("Textes de la confirmation de réservation") : tr("Textes du voucher")), champ(tr("Langue des textes"), choix), aide, alerteEn, blocGroupes);
   };
 
   const entete = h(
@@ -158,7 +158,7 @@ export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVouc
     taxi ? null : texte(N_("Texte de fin"), "voucher.merci", { multi: true, rows: 2, aide: tr("{entreprise} est remplacé par le nom affiché.") }),
     taxi ? null : texte(N_("Texte de fin des vouchers de transfert"), "voucher.merci_transfert", { multi: true, rows: 2 }),
     taxi ? null : texte(N_("Note des vouchers de transfert"), "voucher.note_transfert", { multi: true, rows: 2 }),
-    taxi ? image(N_("Photo du bandeau"), "voucher.bandeau", { maxPx: 1400, aide: tr("En haut de la Booking confirmation. Sans photo, celle du modèle par défaut.") }) : null
+    taxi ? image(N_("Photo du bandeau"), "voucher.bandeau", { maxPx: 1400, aide: tr("En haut de la confirmation de réservation. Sans photo, celle du modèle par défaut.") }) : null
   );
 
   return h("div", null, entete, taxi ? blocCourses({ r, marque }) : null, blocTextes(taxi ? GROUPES_BOOKING : [...GROUPES_VOUCHER, ...groupesBookingSecret()]));

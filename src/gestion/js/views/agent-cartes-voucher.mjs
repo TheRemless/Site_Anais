@@ -132,14 +132,14 @@ function ligneService(v, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer,
     return bloquee;
   }
   const alt = v.booking ? tr("Confirmation de réservation") : tr("Voucher");
-  const apercu = h("button", { type: "button", class: "agent-voucher-apercu", "aria-label": v.booking ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher"), onclick: () => envoyer(v) }, h("span", { class: "aide" }, tr("Préparation de l'image…")));
+  const apercu = h("button", { type: "button", class: "agent-voucher-apercu", "aria-label": v.booking ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher"), onclick: () => envoyer(v) }, h("span", { class: "aide" }, tr("Préparation de l'image…")));
   const telecharger = h("button", { class: "secondaire", type: "button", disabled: true }, tr("Télécharger l'image"));
   const copier = h("button", { class: "secondaire", type: "button", hidden: true }, tr("Copier l'image"));
   const conversation = v.conversation ? h("button", { class: "secondaire", type: "button", disabled: true }, icone("whatsapp", 18), tr("Envoyer dans la conversation WhatsApp")) : null;
   const actions = h(
     "div",
     { class: "actions gauche" },
-    h("button", { class: "principal", type: "button", onclick: () => envoyer(v) }, icone("whatsapp", 18), v.booking ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")),
+    h("button", { class: "principal", type: "button", onclick: () => envoyer(v) }, icone("whatsapp", 18), v.booking ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")),
     conversation,
     telecharger,
     copier

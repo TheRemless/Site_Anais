@@ -20,7 +20,7 @@ export const EN_V3 = {
   "Anglais :": "English:",
   "Reprendre tel quel": "Use as it is",
   "Saisir le français": "Enter the French",
-  "Message sous la Booking confirmation": "Message under the Booking confirmation",
+  "Message sous la confirmation de réservation": "Message under the Booking confirmation",
   "Ces textes personnalisés en anglais n'existent pas en français : {liste}. Le voucher français imprime le texte livré. À saisir en français ou à reprendre tels quels dans Réglages > Vouchers.": "These texts customised in English do not exist in French: {liste}. The French voucher prints the delivered text. Enter them in French or use them as they are in Settings > Vouchers.",
   "Les textes de ce voucher ont changé dans les réglages depuis son envoi : il garde ceux d'alors.": "The texts of this voucher have changed in the settings since it was sent: it keeps the ones it had then.",
   "Renvoyer avec les textes à jour": "Resend with the up-to-date texts",
