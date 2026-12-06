@@ -293,6 +293,9 @@
   "documents_supprimes(uuid)": [
    "authenticated"
   ],
+  "dossier_argent_bouge_depuis(uuid,timestamp with time zone)": [
+   "authenticated"
+  ],
   "dossier_comptable(uuid)": [],
   "dossier_disparu(text,timestamp with time zone)": [],
   "dossier_suppression(uuid)": [

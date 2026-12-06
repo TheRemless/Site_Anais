@@ -1710,6 +1710,13 @@
    "temoin": "non-vide",
    "lu": "qui lit les dossiers de cette entreprise (dossiers.lire), migration 248"
   },
+  "dossier_argent_bouge_depuis": {
+   "depuis": "migration-267-annuler-services.sql",
+   "appel": "select dossier_argent_bouge_depuis('{A.dossiers}', timestamptz '1970-01-01')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "security definer : ne rend qu'un oui ou un non, faux sans le droit « dossiers.ecrire » sur l'entreprise du dossier (a_permission) ; un autre compte ou une autre organisation ne lit rien (migration 267)"
+  },
   "dossier_suppression": {
    "appel": "select dossier_suppression('{A.dossiers}')",
    "attendu": "refus",

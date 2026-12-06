@@ -478,6 +478,32 @@ console.log("== Relectures ==");
   ok(t.ok === true && JSON.stringify((await res(D.rs[0])).details.lignes_retirees) === JSON.stringify(gardees) && (await res(D.rs[0])).statut === "confirme", "rétabli sans pouvoir remettre les lignes : elles restent dans la réservation (rien n'est perdu)");
 }
 
+{
+  // 13. Troisième relecture : « Défaire » voit l'argent même sans « finances.voir », « Rétablir » rouvre le dossier sous verrou, une facture née depuis bloque « Défaire ».
+  const D = await dossier({ recu: 3000 });
+  const a = await annule(u.limite, D, [0], { retirer: false });
+  await db.query("insert into paiements (entite_id, dossier_id, date, montant, type, moyen) values ($1, $2, $3, -1000, 'remboursement', 'virement')", [D.entite, D.d, await jour(0)]);
+  const t = await appel(u.limite, "select annulation_defaire($1) r", [a.annulation?.id || (await un("select id from dossier_annulations where dossier_id = $1", [D.d])).id]);
+  ok(t.ok === false && t.raison === "change" && t.quoi === "paiement" && (await res(D.rs[0])).statut === "annule", "défaire sans « finances.voir » : un remboursement saisi depuis l'annulation bloque quand même (la base lit l'argent pour lui)");
+}
+{
+  const D = await dossier({ prix: [1000, 2000], jours: [3, 5], recu: 0 });
+  await annule(u.equipe, D, [0], { retirer: false });
+  const vu = (await res(D.rs[0])).u;
+  await annule(u.equipe, D, [1], { retirer: false, dossierAnnule: false });
+  ok((await dos(D.d)).annule === true, "(le dernier service annulé annule le dossier)");
+  const r = await appel(u.equipe, "select services_retablir($1, $2::jsonb, '[]'::jsonb, false) r", [D.d, JSON.stringify([{ id: D.rs[0], vu }])]);
+  ok(r.ok === true && (await dos(D.d)).annule === false && (await res(D.rs[0])).statut === "confirme", "rétablir un service d'un dossier annulé en même temps rouvre le dossier, même sans que l'écran l'ait demandé");
+}
+{
+  const D = await dossier();
+  await annule(u.equipe, D, [0], { retirer: false });
+  const id = (await un("select id from dossier_annulations where dossier_id = $1", [D.d])).id;
+  await db.query("insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ($1, $2, 'facture', $3, $4::jsonb)", [D.entite, D.d, await jour(0), JSON.stringify({ lignes: D.lignes.slice(1), devise: "THB" })]);
+  const t = await appel(u.equipe, "select annulation_defaire($1) r", [id]);
+  ok(t.ok === false && t.raison === "change" && (await res(D.rs[0])).statut === "annule", "défaire après qu'une autre facture est née : refusé, le service reste annulé");
+}
+
 // ---- Retour et rejeu ----------------------------------------------------------------------------------------------------------------------------
 horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base neuve", 6);
 {

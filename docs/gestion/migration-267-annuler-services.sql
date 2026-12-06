@@ -263,7 +263,13 @@ begin
       if not a_permission(a.entite_id, 'documents.ecrire') then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
       select count(*) into v_avant_docs from dossier_annulations_documents where annulation_id = a.id;
       -- Les documents d'avant se lisent avec « finances.voir » : sans lui, la trace est là mais le contenu à remettre n'est pas lisible.
-      if v_avant_docs <> coalesce((select count(*) from jsonb_object_keys(coalesce(a.apres -> 'documents', '{}'::jsonb))), 0) then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+      if v_avant_docs <> coalesce((select count(*) from jsonb_object_keys(coalesce(a.apres -> 'documents', '{}'::jsonb))), 0) then
+        -- Une facture de la trace a disparu : le dossier a changé. Sinon c'est le contenu qui n'est pas lisible sans « finances.voir ».
+        if (select count(*) from documents z where z.dossier_id = a.dossier_id and a.apres -> 'documents' ? z.id::text) < coalesce((select count(*) from jsonb_object_keys(coalesce(a.apres -> 'documents', '{}'::jsonb))), 0) then
+          return jsonb_build_object('ok', false, 'raison', 'change', 'quoi', 'document');
+        end if;
+        return jsonb_build_object('ok', false, 'raison', 'droit');
+      end if;
     end if;
     -- ---- 1. Tout contrôler : rien n'a bougé depuis ----
     if d.annule is distinct from coalesce((a.apres ->> 'dossier_annule')::boolean, false) then return jsonb_build_object('ok', false, 'raison', 'change', 'quoi', 'dossier'); end if;
@@ -278,9 +284,15 @@ begin
         return jsonb_build_object('ok', false, 'raison', 'change', 'quoi', 'document', 'id', doc.id);
       end if;
     end loop;
+    -- Une facture de la trace a disparu, ou une autre est née depuis : la remise ne dirait plus la vérité.
+    if (a.retrait_facture and (select count(*) from documents z join dossier_annulations_documents y on y.document_id = z.id and y.annulation_id = a.id) <> v_avant_docs)
+       or exists (select 1 from documents z where z.dossier_id = a.dossier_id and z.created_at > a.fait_le
+                  and not exists (select 1 from dossier_annulations_documents y where y.annulation_id = a.id and y.document_id = z.id)) then
+      return jsonb_build_object('ok', false, 'raison', 'change', 'quoi', 'document');
+    end if;
     -- De l'argent est entré, parti ou a été retiré depuis l'annulation : la défaire remettrait un dû que quelqu'un vient peut-être de régler ou de rendre.
-    if exists (select 1 from paiements p where p.dossier_id = a.dossier_id and greatest(p.created_at, p.updated_at) > a.fait_le)
-       or exists (select 1 from paiements_retires pr where pr.dossier_id = a.dossier_id and pr.retire_le > a.fait_le) then
+    -- Lu par une fonction du propriétaire : sans « finances.voir », la sécurité par ligne cacherait les paiements et le contrôle serait toujours faux.
+    if dossier_argent_bouge_depuis(a.dossier_id, a.fait_le) then
       return jsonb_build_object('ok', false, 'raison', 'change', 'quoi', 'paiement');
     end if;
     -- ---- 2. Remettre ----
@@ -306,6 +318,21 @@ end
 $$;
 revoke all on function annulation_defaire(uuid) from public, anon;
 grant execute on function annulation_defaire(uuid) to authenticated;
+
+-- L'argent a-t-il bougé dans ce dossier depuis cet instant (entrée, sortie, retrait) ? Ne rend qu'un oui ou un non, à qui peut écrire le dossier.
+create or replace function dossier_argent_bouge_depuis(p_dossier uuid, p_depuis timestamptz) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_entite uuid;
+begin
+  select entite_id into v_entite from dossiers where id = p_dossier;
+  if v_entite is null or not a_permission(v_entite, 'dossiers.ecrire') then return false; end if;
+  return exists (select 1 from paiements p where p.dossier_id = p_dossier and greatest(p.created_at, p.updated_at) > p_depuis)
+      or exists (select 1 from paiements_retires pr where pr.dossier_id = p_dossier and pr.retire_le > p_depuis);
+end
+$$;
+revoke all on function dossier_argent_bouge_depuis(uuid, timestamptz) from public, anon;
+grant execute on function dossier_argent_bouge_depuis(uuid, timestamptz) to authenticated;
 
 -- Le client a été prévenu : l'annulation ne se défait plus d'un geste (« Rétablir » reste possible, vouchers à renvoyer).
 create or replace function annulation_prevenue(p_annulation uuid) returns jsonb
@@ -374,7 +401,8 @@ begin
       if not found then raise exception 'fiche_refus:droit' using errcode = 'P0001'; end if;
       v_res_rows := v_res_rows || jsonb_build_array(to_jsonb(r));
     end loop;
-    if coalesce(p_reactiver_dossier, false) and d.annule then update dossiers set annule = false where id = p_dossier; end if;
+    -- C'est la base, sous verrou, qui décide : un dossier annulé dont un service redevient actif reprend, même si l'écran ne l'avait pas demandé (quelqu'un a pu annuler l'autre service entre-temps).
+    if d.annule and (coalesce(p_reactiver_dossier, false) or jsonb_array_length(coalesce(p_services, '[]'::jsonb)) > 0) then update dossiers set annule = false where id = p_dossier; end if;
     -- La décision « Garder le reste » (266) se ramène toute seule à ce qui dépasse encore : le recalcul du dossier l'ajuste.
     return jsonb_build_object('ok', true, 'lignes', jsonb_build_object('reservations', v_res_rows, 'documents', v_doc_rows, 'dossiers', jsonb_build_array((select to_jsonb(z) from dossiers z where z.id = p_dossier))));
   exception when others then

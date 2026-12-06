@@ -11,7 +11,7 @@ begin
       select r.entite_id, r.retire_par, 'paiements', 'delete', r.paiement_id::text, 'Paiement retiré avant le retour de la migration 265 : ' || r.motif,
              jsonb_build_object('montant', r.montant, 'date', r.date, 'moyen', r.moyen, 'type', r.type, 'note', r.note, 'motif', r.motif, 'dossier_id', r.dossier_id, 'retire_le', r.retire_le), r.retire_le
       from public.paiements_retires r
-      where not exists (select 1 from journal j where j.table_name = 'paiements' and j.action = 'delete' and j.cible = r.paiement_id::text and j.created_at = r.retire_le)
+      where not exists (select 1 from journal j where j.table_name = 'paiements' and j.action = 'delete' and j.cible = r.paiement_id::text and j.details ? 'motif')
     $q$;
   end if;
 end $$;

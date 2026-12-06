@@ -1,6 +1,6 @@
 -- Gestion : migration 268 (06.12.2026), la carte de l'effacement d'une personne connaît les paiements retirés, le montant gardé et la trace des annulations
 -- (refonte de la fiche, migrations 265 à 267). À exécuter une seule fois, APRÈS la 267. Idempotente. Retour : retour-268-carte-effacement-fiche.sql.
--- La 248 est en production et ne change plus : cette migration en redéfinit seulement les deux fonctions de relevé (carte_effacement, eff_montrable), sans autre changement.
+-- La 248 est en production et ne change plus : cette migration en redéfinit seulement les deux fonctions de relevé (carte_effacement, eff_montrable), avec les lignes des tables de la fiche en plus (corps de la 248 repris tel quel, effacement des paiements retirés, du montant gardé et des traces d'annulation).
 -- Même règle que pour les autres textes libres d'un dossier : « mots » (le nom de la personne et ses coordonnées partent, le reste de la ligne est celui d'une autre personne).
 -- Le contrôle : verif-effacement.mjs (la carte SQL est comparée à donnees-personnelles.json).
 begin;
