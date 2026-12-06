@@ -737,9 +737,13 @@ function editeurVue(id) {
   }
   // Un montant refusé sous son champ : le document ne part pas avec l'ancien chiffre, le champ reprend le focus.
   function montantRefuse() {
-    const p = [...formulaire.querySelectorAll(".montant-compris.refus")].find((x) => !x.hidden);
-    if (p) p.previousElementSibling.focus(), toast(tr("Corrigez d'abord le montant signalé."), true);
-    return !!p;
+    // Chaque champ de montant est relu : un texte qui finit sur un séparateur (« 1200, ») n'écrit rien et ne dit rien pendant la frappe.
+    const c = [...formulaire.querySelectorAll("input[inputmode=decimal]")].find((x) => {
+      const e = x.disabled ? "" : lireMontant(x.value, { signe: x.hasAttribute("data-signe") }).erreur;
+      return e && e !== "vide";
+    });
+    if (c) (c.focus(), toast(tr("Corrigez d'abord le montant signalé."), true));
+    return !!c;
   }
   // « Renvoyer » la version corrigée : au besoin, le montant reçu imprimé est d'abord mis à jour d'après les paiements enregistrés.
   async function renvoyer() {

@@ -145,9 +145,24 @@ test("règle de commission d'un partenaire : un montant fixe lu comme un montant
   const type2 = $("#b-com-type");
   type2.value = "pourcent_vente";
   type2.dispatchEvent(new Event("change", { bubbles: true }));
+  assert.equal($("#b-com-valeur").value, "", "d'un montant à un pourcentage, le texte tapé ne change pas de sens : le champ se vide");
   taper($("#b-com-valeur"), "7,5");
   await envoyer($("#b-com-valeur"));
   assert.deepEqual(regle(), { type: "pourcent_vente", valeur: 7.5 });
+});
+
+test("prestation : un tarif thaï masqué au texte illisible garde sa valeur d'ouverture", async () => {
+  const { formulairePrestation } = await import("../src/gestion/js/views/partenaires.mjs");
+  const p = etat.db.partenaires.find((x) => x.actif !== false);
+  const x = await E.inserer("prestations", { partenaire_id: p.id, famille: "excursion", groupe: "Exemple", libelle: "Tarif thaï Exemple", libelle_en: "Thai rate example", prix_vente: 900, unite: "pp", actif: true, details: { thai_adulte: 300 } });
+  document.body.append(formulairePrestation(x, () => {}));
+  const thai = $("#x-thai-ad");
+  taper(thai, "3.0.0");
+  taper($("#x-lib"), "Tarif thaï modifié");
+  await envoyer($("#x-prix"));
+  const lu = etat.brut.prestations.find((y) => y.id === x.id);
+  assert.equal(lu.libelle, "Tarif thaï modifié", "l'enregistrement a bien eu lieu : le champ masqué ne le bloque pas");
+  assert.equal(lu.details.thai_adulte, 300);
 });
 
 test("trajet : prix et nets lus comme partout, rien d'écrit si l'un est illisible", async () => {
@@ -230,6 +245,10 @@ test("net manquant (saisie rapide) : le montant compris s'affiche sous le champ"
   const bloc = saisieRapideNet(etat.db.reservations.find((x) => x.id === r.id));
   document.body.append(bloc);
   const c = $(`#sr-net-${r.id}`);
+  taper(c, "1.80.5");
+  await envoyer(c);
+  assert.match(bloc.textContent, /Montant ambigu/, "la raison précise, pas une phrase générique");
+  assert.equal(etat.brut.reservations_nets.find((n) => n.reservation_id === r.id), undefined);
   taper(c, "1.800");
   assert.match(bloc.textContent, /Compris : .*1.?800/);
   await envoyer(c);
@@ -358,6 +377,13 @@ test("éditeur de facture : prix, total et montant reçu lus comme partout, un t
   await attendre();
   assert.equal(document.body.querySelectorAll(".modal").length, 0, "aucune fenêtre d'envoi");
   assert.equal(document.activeElement, u, "le champ refusé reprend le focus");
+  // Un texte qui finit sur un séparateur n'écrit rien et ne dit rien en frappe : l'envoi le voit quand même.
+  $("#llx-q").focus();
+  taper(u, "1200,");
+  bouton("Envoyer").click();
+  await attendre();
+  assert.equal(document.body.querySelectorAll(".modal").length, 0);
+  assert.equal(document.activeElement, u);
   taper(u, "-500");
   assert.match(total(), /^1000/, "une ligne négative reste possible (avoir)");
   taper(u, "1,800");

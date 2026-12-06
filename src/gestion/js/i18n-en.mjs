@@ -3632,7 +3632,6 @@ export const EN = {
   "Net partenaire, par unité": "Partner net, per unit",
   "Ce que le prestataire facture pour une unité de cette ligne. Vide : la marge du dossier reste à compléter.": "What the provider charges for one unit of this line. Empty: the booking margin is still to be completed.",
   "Indiquez un montant.": "Enter an amount.",
-  "Montant non reconnu : des chiffres seulement, par exemple 1200 ou 1200,50.": "Amount not recognised: digits only, for example 1200 or 1200.50.",
   "Le montant ne peut pas être négatif.": "The amount cannot be negative.",
   "Net total": "Total net",
   "Le net du prestataire pour tout le service{personnes}.": "The provider's net for the whole service{personnes}.",

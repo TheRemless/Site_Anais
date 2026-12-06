@@ -838,12 +838,17 @@ export function formulairePrestation(x, apres, options = {}) {
   };
   const ecrit = peut("partenaires.ecrire");
   const montants = [prixVente, prixEnfant, net, netEnfant, thaiAdulte, thaiEnfant];
+  const depart = new Map(montants.map((c) => [c, c.value]));
+  // Dans un bloc masqué (propriété hidden d'un parent, comme le pose le navigateur).
+  const masque = (c) => { for (let n = c; n; n = n.parentElement) if (n.hidden) return true; return false; };
   // Enregistre la fiche ; rend la prestation enregistrée, ou null (erreur dite à la personne).
   const enregistrer = async () => {
     erreur.textContent = "";
     if (!partenaire.value) return (erreur.textContent = tr("Choisissez le partenaire, ou « Sans partenaire » pour un frais de parc ou un divers.")), partenaire.focus(), null;
+    // Un champ masqué (tarif thaï d'une autre famille) au texte illisible retrouve sa valeur d'ouverture : il n'écrase pas l'ancienne.
+    for (const c of montants) if (masque(c) && lireMontant(c.value).erreur && lireMontant(c.value).erreur !== "vide") c.value = depart.get(c);
     // Un montant illisible garde le focus avec sa raison : rien ne s'enregistre.
-    if (montants.some((c) => c.parentNode && !c.disabled && !c.readOnly && !c.closest("[hidden]") && montantDuChamp(c, lireMontant) === undefined)) return null;
+    if (montants.some((c) => c.parentNode && !c.disabled && !c.readOnly && !masque(c) && montantDuChamp(c, lireMontant) === undefined)) return null;
     const valeurs = valeursSaisies();
     // Sans le droit « prix de vente », les prix repartent exactement comme en base (même un prix enfant que le formulaire aurait retiré) :
     // sinon la base refuserait tout l'enregistrement.
@@ -956,7 +961,11 @@ function formulairePrive(p, prive, apres) {
   const valeurCommission = entreeMontant({ id: "b-com-valeur", value: pourcentage(regle.type || "") ? String(regle.valeur ?? "") : regle.valeur ?? "" });
   // « Prix de vente moins net » se calcule seul : le champ valeur n'a pas lieu d'être.
   const champValeur = champ(tr("Valeur"), valeurCommission);
+  let pourcent = pourcentage(typeCommission.value);
   const majValeur = () => {
+    // D'un pourcentage à un montant (ou l'inverse), le texte tapé changerait de sens : « 1.800 » vaut 1,8 % ou 1800. Le champ se vide.
+    if (pourcentage(typeCommission.value) !== pourcent && valeurCommission.value) (valeurCommission.value = ""), valeurCommission.dispatchEvent(new Event("valeur-posee"));
+    pourcent = pourcentage(typeCommission.value);
     champValeur.style.display = typeCommission.value === "vente_moins_net" ? "none" : "";
     champValeur.classList.toggle("sans-compris", pourcentage(typeCommission.value));
   };

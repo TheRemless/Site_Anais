@@ -3,15 +3,14 @@
 // Réservée au droit « partenaires.nets » (avec l'écriture des dossiers). Rien en Taxi.
 import { etat, peut, modeTaxi, netReservation, enregistrerLie, reglages } from "../etat.mjs";
 import { h, toast, erreurChamp } from "../ui.mjs";
-import { entreeMontant, montrerCompris } from "./champ-montant.mjs";
+import { entreeMontant, montrerCompris, refusMontant } from "./champ-montant.mjs";
+import { champSaisieRapide } from "../nets-reservation-calc.mjs";
 import { lireMontant } from "../montant-calc.mjs";
-import { champSaisieRapide, montantSaisi } from "../nets-reservation-calc.mjs";
 import { personnesTexte } from "../operations-calc.mjs";
 import { tr, langueActive } from "../i18n.mjs";
 
 export const droitsSaisieRapide = () => ({ nets: peut("partenaires.nets"), ecrit: peut("dossiers.ecrire"), taxi: modeTaxi() });
 
-const ERREURS = { vide: () => tr("Indiquez un montant."), invalide: () => tr("Montant non reconnu : des chiffres seulement, par exemple 1200 ou 1200,50."), negatif: () => tr("Le montant ne peut pas être négatif.") };
 
 // Le petit formulaire d'un service, ou null quand il n'y a rien à compléter. `apres` : appelé une fois enregistré (rafraîchir l'écran).
 export function saisieRapideNet(r, { apres = () => {} } = {}) {
@@ -36,9 +35,9 @@ export function saisieRapideNet(r, { apres = () => {} } = {}) {
       novalidate: true,
       onsubmit: async (e) => {
         e.preventDefault();
-        const m = montantSaisi(entree.value);
+        const m = lireMontant(entree.value);
         if (m.erreur) {
-          erreurChamp(entree, ERREURS[m.erreur]());
+          erreurChamp(entree, m.erreur === "vide" ? tr("Indiquez un montant.") : refusMontant(m.erreur));
           return entree.focus();
         }
         erreurChamp(entree, null);

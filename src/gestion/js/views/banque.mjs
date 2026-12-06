@@ -1395,6 +1395,7 @@ export async function vueBanque({ integre = null } = {}) {
         x ? h("button", { type: "button", class: "danger", onclick: async () => (await confirmer(tr("Annuler cette dépense ? Un rapprochement qui la cite redevient à expliquer."), tr("Annuler la dépense"), true)) && (fermer(), agir(() => etat.store.banqueRpc("banque_depense_annuler", { p_id: x.id }), tr("Dépense annulée"))) }, tr("Annuler la dépense")) : null,
         h("button", { type: "submit", class: "principal" }, tr("Enregistrer"))))
     );
+    montrerCompris(montant, devise());
   }
 
   // ---- Vue du mois -----------------------------------------------------------------------------------------------------------

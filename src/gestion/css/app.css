@@ -716,7 +716,12 @@ input.couleur { width: 72px; padding: 2px; }
 @media (max-width: 479px) { .options-resa-liste li { grid-template-columns: minmax(0, 1fr) auto; } .options-resa-nom { grid-column: 1; grid-row: 1; } .options-resa-liste li button { grid-column: 2; grid-row: 1; } .options-resa-liste li .options-resa-prix { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; } }
 /* Le montant compris s'écrit sous le champ : ce qui l'accompagne (« + », l'unité) reste à la hauteur de la saisie. */
 .cp-option .cp-option-prix-bloc, .options-resa-liste .options-resa-prix { align-items: flex-start; }
-.cp-option-prix-bloc > span:not(.montant-bloc), .options-resa-prix > small { line-height: 44px; }
+.cp-option .cp-option-prix-bloc, .options-resa-prix > small { line-height: 44px; }
+.cp-option .cp-option-prix-bloc .montant-bloc { line-height: normal; }
+/* Un champ grisé n'a pas de montant à relire. */
+.champ:has(> input:disabled) > .montant-compris { display: none; }
+.cp-msg.cp-compris { min-height: 0; }
+.cp-msg.cp-compris:empty { display: none; }
 /* Clavier ouvert (html.clavier, ui.mjs) : l'en-tête fixe se réduit à la recherche et aux onglets, pour que la liste garde au moins
    quatre rangées visibles au-dessus du clavier d'un iPhone (relecture de la PR 359). */
 html.clavier .modal.plein .cp-haut .grille-form > .champ:not(.cp-recherche),
