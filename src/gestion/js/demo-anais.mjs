@@ -199,8 +199,6 @@ export function donneesDemo(ajd, ajouterJours) {
   const membres = [
     { user_id: assistante.user_id, entite_id: e2.id, role_id: roleDe[`${e2.id}:Éditeur`] },
     { user_id: assistante.user_id, entite_id: e3.id, role_id: roleDe[`${e3.id}:Éditeur`] },
-    // L'agence aussi (assemblage, 06.12.2026) : un compte de saisie sans les nets dans chacune des trois entreprises, pour la matrice des droits.
-    { user_id: assistante.user_id, entite_id: e1.id, role_id: roleDe[`${e1.id}:Éditeur`] },
     { user_id: stagiaire.user_id, entite_id: e2.id, role_id: rSes.id },
     { user_id: comptable.user_id, entite_id: e3.id, role_id: rSans.id },
     { user_id: voucheuse.user_id, entite_id: e2.id, role_id: rFiduciaire.id },

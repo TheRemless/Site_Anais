@@ -2,7 +2,7 @@
 // Matrice : chaque compte de la démo sans ce droit × chacune de ses entreprises (agence, excursions, taxi ; et l'agence anglaise de « ?demo=agence »)
 // × les écrans Aujourd'hui (journée, À faire, Point du soir), Point du soir, fiche d'un dossier, Demandes du site, au bureau et au téléphone. Le droit est
 // lu dans les rôles de la démo (comme la base), pas supposé d'après le nom du compte.
-import { test, expect, ORDINATEUR } from "./aides.mjs";
+import { test, expect, ORDINATEUR, CLES } from "./aides.mjs";
 
 const INTERDIT = /\b(nets?|marges?|margins?|commissions?)\b/i;
 const TELEPHONE = { width: 402, height: 750 };
@@ -11,6 +11,19 @@ for (const [recherche, viewport, nom] of [["?demo", ORDINATEUR, "bureau"], ["?de
   test(`${recherche}, ${nom} : sans « partenaires.nets », ni net, ni marge, ni commission sur Aujourd'hui, le Point du soir, la fiche et les demandes`, async ({ gestion, page }) => {
     await page.setViewportSize(viewport);
     await gestion.demo(recherche);
+    if (recherche === "?demo") {
+      // La démo n'a pas de compte sans les nets dans l'agence : « Saisie démo » y reçoit, pour l'essai, le rôle Éditeur de l'agence (sans les nets),
+      // comme dans les deux autres entreprises. Les données de la démo vivent dans le navigateur : elles sont modifiées puis la page rechargée.
+      await page.evaluate((cle) => {
+        const d = JSON.parse(localStorage.getItem(cle));
+        const saisie = d.profils.find((p) => p.nom === "Saisie démo");
+        const agence = d.entites.find((e) => e.nom === "Agence démo");
+        const role = d.roles.find((r) => r.entite_id === agence.id && r.nom === "Éditeur");
+        if (!d.membres.some((m) => m.user_id === saisie.user_id && m.entite_id === agence.id)) d.membres.push({ user_id: saisie.user_id, entite_id: agence.id, role_id: role.id });
+        localStorage.setItem(cle, JSON.stringify(d));
+      }, CLES[recherche]);
+      await gestion.demo(recherche);
+    }
     const donnees = await gestion.donnees(recherche);
     const roleDe = (id) => donnees.roles.find((r) => r.id === id) || { permissions: [] };
     const sansNets = donnees.membres.filter((m) => !roleDe(m.role_id).tous_droits && !roleDe(m.role_id).permissions.includes("partenaires.nets") && roleDe(m.role_id).permissions.includes("dossiers.lire"));
