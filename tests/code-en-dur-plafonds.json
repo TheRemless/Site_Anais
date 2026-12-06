@@ -895,6 +895,15 @@
    },
    "docs/gestion/migration-237-langue-thai.sql": {
     "slug écrit": 1
+   },
+   "supabase/functions/agent/groupes.js": {
+    "slug écrit": 1
+   },
+   "src/gestion/js/agent-groupes.mjs": {
+    "slug écrit": 1
+   },
+   "src/gestion/js/agent-groupes-demo.mjs": {
+    "slug écrit": 1
    }
   },
   "G4": {},

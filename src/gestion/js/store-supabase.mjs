@@ -1116,6 +1116,21 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async agentArgent(id, geste = null, defaire = null) {
       return verifieAvecCode(await sb.rpc("agent_argent", { p_carte: id, p_geste: geste, p_defaire: defaire }));
     },
+    // Une carte d'annulation (migration 270) : les services, la facture et le dossier s'écrivent ensemble ou pas du tout. Sans `geste` : défaire.
+    async agentAnnulation(id, geste = null) {
+      return verifieAvecCode(await sb.rpc("agent_annulation", { p_carte: id, p_geste: geste }));
+    },
+    // Défaire une carte hors argent (migration 271) : garder de quoi revenir en arrière à la validation, puis marquer la carte défaite.
+    async agentNoterDefaire(id, defaire) {
+      return verifieAvecCode(await sb.rpc("agent_noter_defaire", { p_carte: id, p_defaire: defaire }));
+    },
+    async agentMarquerDefait(id) {
+      return verifieAvecCode(await sb.rpc("agent_marquer_defait", { p_carte: id }));
+    },
+    // Le message au client est ouvert : l'annulation ne se défait plus d'un clic.
+    async agentAnnulationMessage(id) {
+      return verifieAvecCode(await sb.rpc("agent_annulation_message", { p_carte: id }));
+    },
     async agentCarte(id, statut) {
       const COL_CARTE = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le";
       let r = await sb.from("agent_cartes").update({ statut }).eq("id", id).select(`${COL_CARTE}, decide_par, resultat`).single();

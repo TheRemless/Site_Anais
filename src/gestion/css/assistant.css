@@ -1,0 +1,16 @@
+/* Cartes de l'Assistant ajoutées par la refonte du 06.12.2026 : annulation d'un dossier, avis de météo, rappels de demain.
+   Posée par le code des cartes (views/agent-feuille.mjs), pas par index.html : elle ne pèse rien sur le premier écran. Les styles de base d'une carte
+   (.agent-carte, .agent-services, .argent-etat, .argent-alerte) restent dans app.css. */
+.annulation-service, .annulation-facture { min-height: var(--cible, 44px); align-items: center; }
+.annulation-service span { display: grid; gap: 2px; min-width: 0; }
+.annulation-facture { margin: 0 0 12px; }
+.annulation-message { margin: 0 0 12px; border-top: 1px solid var(--bord); padding-top: 8px; }
+.annulation-message summary { min-height: var(--cible, 44px); display: flex; align-items: center; color: var(--texte-2); font-size: var(--texte-s); cursor: pointer; }
+.annulation-message textarea { width: 100%; box-sizing: border-box; margin: 0 0 8px; font: inherit; font-size: max(16px, var(--texte-m, 16px)); line-height: 1.45; }
+.meteo-clients li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.meteo-entete { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.meteo-entete .case span { display: grid; gap: 2px; min-width: 0; }
+.meteo-client.fait .meteo-entete strong { color: var(--texte-2); }
+.meteo-entete .tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.rappels-clients li { padding: 6px 0; }
+.agent-carte-total { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }

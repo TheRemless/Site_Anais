@@ -39,6 +39,7 @@ import { messageDeLaPage } from "./page-carnet.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
 import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
 import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus } from "./memoire.js";
+import { DROIT_ECRIRE, NOMS_OUTILS_GROUPES, carteAnnulation, carteMeteo, carteRappels, choisirServices, dateDuJour, retourAnnulation, retourMeteo } from "./groupes.js";
 
 // ---- Petits outils de texte -----------------------------------------------------------------------------------------------------------
 
@@ -414,6 +415,44 @@ export const OUTIL_RETENIR = {
   }),
 };
 
+// Les trois cartes de groupe (groupes.js, migration 270, 06.12.2026) : annuler plusieurs services d'un dossier, prévenir de la météo ceux qui
+// partent en bateau un jour donné, envoyer les rappels de veille. Hors de OUTILS exprès : proposées seulement avec « dossiers.ecrire »
+// (outilsPour), refusées à l'exécution sans lui (executer), et la liste d'outils de la boîte WhatsApp et celle d'avant restent identiques.
+export const OUTIL_ANNULATION = {
+  name: "proposer_annulation",
+  description:
+    "Propose d'annuler UN ou PLUSIEURS services d'un même dossier d'un coup (« elle annule Koh Rok » sur un dossier à trois services) : une seule carte, que la personne valide d'un clic. Rien n'est annulé sans son clic : l'écran calcule lui-même la facture et ce qui reste, et prépare le message au client. Donne le dossier (D-… ou son numéro) et les services par leur référence R-… rendue par lire_dossier (liste vide : tous les services encore actifs du dossier). Refusé, avec son motif : un service déjà annulé dans la liste, une référence qui n'est pas de ce dossier, un dossier déjà annulé. Pour un service seul, proposer_modification (champ « annulation ») reste valable. Ne rend ni montant ni téléphone.",
+  input_schema: obj({
+    titre: S("Titre court de la carte (« Annulation Koh Rok, dossier Martin »)."),
+    dossier: S("Référence D-… du dossier, ou son numéro (« 2026-0142 »)."),
+    services: { type: "array", items: S("Référence R-… d'un service du dossier, rendue par lire_dossier."), description: "Les services à annuler (12 au plus). [] : tous les services encore actifs du dossier." },
+    raison: S("Pourquoi, en une phrase, pour la personne."),
+  }),
+};
+export const OUTIL_AVIS_METEO = {
+  name: "proposer_avis_meteo",
+  description:
+    "Propose un avis météo (tempête, mer agitée) aux clients qui partent en BATEAU un jour donné (« il y a une tempête demain, préviens ceux qui partent en bateau »). L'outil trouve lui-même les services de ce jour qui sont en bateau, d'après le CATALOGUE (modèle de voucher du service, mode du trajet, famille et groupe de la prestation), jamais d'après les mots du libellé : un service hors catalogue ne peut pas être classé, il est compté à part (« inconnus »), n'est pas pris, et tu le dis. Une carte à valider : l'écran écrit le message à chaque client, la personne décoche ceux qu'elle ne veut pas prévenir et envoie ; rien n'est envoyé sans elle, jamais au prestataire. Rend le nombre de services et de clients, ceux sans numéro, les inconnus et le critère pris. Aucun bateau ce jour-là : pas de carte, dis-le honnêtement. Sans objet pour une entreprise de taxi.",
+  input_schema: obj({
+    titre: S("Titre court de la carte (« Avis météo du 7 décembre »)."),
+    date: S("AAAA-MM-JJ du jour concerné, ou \"\" pour demain. Jamais un jour passé."),
+    raison: S("Le motif de l'avis, en une phrase pour la personne (« tempête annoncée »)."),
+  }),
+};
+export const OUTIL_RAPPELS = {
+  name: "proposer_rappels",
+  description:
+    "Propose d'envoyer les rappels de veille aux clients qui partent un jour donné. À utiliser seulement quand la personne demande qui part un jour donné (« qui part demain ? ») ou veut envoyer les rappels de veille ; pour une question sur un client précis, utilise lire_dossier. Carte à valider : l'écran calcule lui-même qui part (le Point du soir) et prépare les messages ; l'outil ne lit rien d'autre que la date, rien ne part sans le clic de la personne.",
+  input_schema: obj({ titre: S("Titre court de la carte (« Rappels de demain »)."), date: S("AAAA-MM-JJ du jour de départ, ou \"\" pour demain. Jamais un jour passé.") }),
+};
+export const OUTILS_GROUPES = [OUTIL_ANNULATION, OUTIL_AVIS_METEO, OUTIL_RAPPELS];
+// En espace unifié : le dossier peut être de Secret ou de Taxi ; l'avis météo ne prend que les services de Secret (Taxi n'a pas de bateau).
+const UNIFIE_GROUPES = {
+  proposer_annulation: " Le dossier peut être de Secret ou de Taxi (champ « entreprise »).",
+  proposer_avis_meteo: " Couvre les services de Secret seulement : Taxi n'a pas de bateau.",
+};
+export const OUTILS_GROUPES_UNIFIES = OUTILS_GROUPES.map((o) => (UNIFIE_GROUPES[o.name] ? { ...o, description: o.description + UNIFIE_GROUPES[o.name] } : o));
+
 // ---- Boîte WhatsApp (PR A, 21.11.2026) ----------------------------------------------------------------------------------------------
 // Lecture seule, sans IA. Chaque conversation et chaque message rendu porte un lien « lien » à citer tel quel dans la réponse.
 const LIEN = " Chaque conversation et chaque message rendu porte un « lien » (#/whatsapp?c=…) : cite-le tel quel pour chaque point de ta réponse.";
@@ -569,7 +608,8 @@ export function outilsPour(permissions = [], { unifie = false, whatsapp = false,
   const base = avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur);
   const ctx = { permissions };
   const outilVouchers = vouchers === true ? [unifie ? { ...OUTIL_VOUCHERS, description: OUTIL_VOUCHERS.description + UNIFIE_VOUCHERS } : OUTIL_VOUCHERS] : [];
-  const avecWa = (liste) => [...liste, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(Array.isArray(compta) ? compta : []), ...(memoire === true ? [OUTIL_RETENIR] : [])];
+  const outilsGroupes = permissions.includes(DROIT_ECRIRE) ? (unifie ? OUTILS_GROUPES_UNIFIES : OUTILS_GROUPES) : [];
+  const avecWa = (liste) => [...liste, ...outilsGroupes, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(Array.isArray(compta) ? compta : []), ...(memoire === true ? [OUTIL_RETENIR] : [])];
   if (!voitPartenaires(ctx)) return avecWa(base);
   return avecWa(base.map((o) => (AJOUTS[o.name] ? { ...o, description: o.description + AJOUTS[o.name].partenaires + (voitNets(ctx) ? AJOUTS[o.name].nets : "") } : o)));
 }
@@ -577,7 +617,7 @@ export function outilsPour(permissions = [], { unifie = false, whatsapp = false,
 export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null });
 // Les outils comptables : proposés quand la fonction les a posés (droits lus avec la session, discussion réservable).
 export const peutCompter = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && Array.isArray(ctx.compta.outils) && typeof ctx.compta.executer === "function");
-export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course"];
+export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course", ...NOMS_OUTILS_GROUPES];
 
 // La confirmation de course dont parle l'agent : le message de la personne qui commence par `debut` (espaces et casse ignorés), sinon le seul
 // message qui ressemble à une confirmation. Le texte part tel que la personne l'a collé, jamais réécrit par le modèle.
@@ -625,7 +665,7 @@ function normaliser(schema, v, oublie = false) {
   return VIDE;
 }
 export function normaliserEntree(nom, e, { unifie = false, apporteur = false, autres = [] } = {}) {
-  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR].find((o) => o.name === nom);
+  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), ...OUTILS_GROUPES, OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR].find((o) => o.name === nom);
   if (!def || !e || typeof e !== "object" || Array.isArray(e)) return null;
   const r = normaliser(def.input_schema, e);
   return r === VIDE ? null : r;
@@ -2333,7 +2373,74 @@ export async function proposer(nom, e, ctx, memo) {
   }
   if (nom === "proposer_reglage") return proposerReglage(e, ctx, memo);
   if (nom === "proposer_amelioration") return proposerAmelioration(e, ctx);
+  if (nom === "proposer_annulation") return proposerAnnulation(e, ctx);
+  if (nom === "proposer_avis_meteo") return proposerAvisMeteo(e, ctx);
+  if (nom === "proposer_rappels") return proposerRappels(e, ctx);
   return { erreur: "outil_inconnu" };
+}
+
+// ---- Cartes de groupe (groupes.js, migration 270) -----------------------------------------------------------------------------------
+// Lecture seule : rien n'est écrit, la carte est validée par la personne dans l'écran. Les données se lisent avec sa session (RLS) ; les
+// retours au modèle ne portent ni montant, ni net, ni téléphone, ni nom de partenaire.
+const aujourdhuiDe = (ctx) => ctx.aujourdhui || jourBangkok(ctx.maintenant ? ctx.maintenant() : Date.now());
+const SANS_DROIT = { erreur: "outil_non_permis", conseil: "La personne n'a pas le droit de modifier les dossiers de cette entreprise : ne propose pas cette carte." };
+
+async function proposerAnnulation(e, ctx) {
+  const [dossiers, clients, reservations] = ctx.dossierPour ? await ctx.dossierPour(e.dossier) : await Promise.all([ctx.charger("dossiers"), ctx.charger("clients"), ctx.charger("reservations")]);
+  const choix = choisirLigne(candidatsDossier(e.dossier, dossiers), ctx);
+  if (choix.plusieurs) return plusieursDossiers(ctx, choix.plusieurs);
+  const d = choix.ligne;
+  if (!d) return { erreur: "dossier_introuvable", conseil: "Cherche le dossier avec chercher_clients, ou demande son numéro." };
+  if (!permissionsDans(ctx, d.entite_id).includes(DROIT_ECRIRE)) return SANS_DROIT;
+  if (d.annule) return { erreur: "dossier_deja_annule", conseil: "Ce dossier est déjà annulé : il n'y a rien à annuler. Dis-le à la personne." };
+  const choisis = choisirServices((reservations || []).filter((r) => r.dossier_id === d.id), e.services);
+  if (choisis.erreur) {
+    const { erreur, conseil, ...plus } = choisis;
+    return { erreur, conseil, plus };
+  }
+  const ent = entrepriseDe(ctx, d.entite_id);
+  const carte = carteAnnulation({ titre: e.titre, raison: e.raison, dossier: d, client: (clients || []).find((x) => x.id === d.client_id) || null, visees: choisis.visees, tous: choisis.tous, entreprise: ent ? ent.slug : "" });
+  return { ...carte, retour: retourAnnulation(carte) };
+}
+
+const TAXI_SANS_BATEAU = { erreur: "taxi_sans_bateau", conseil: "Cette entreprise fait du taxi : elle n'a pas de bateau, donc personne à prévenir pour la mer. Dis-le à la personne, sans proposer de carte." };
+// Sans ctx.servicesDuJour (essais, boîte sans lecture ciblée) : les tables entières, filtrées sur le jour.
+async function servicesDuJourCharges(ctx, date, entiteId) {
+  const [reservations, dossiers, clients, prestations, trajets, partenaires] = await Promise.all(["reservations", "dossiers", "clients", "prestations", "trajets", "partenaires"].map((t) => ctx.charger(t)));
+  const jour = (reservations || []).filter((r) => r.date_service === date && (!entiteId || r.entite_id === entiteId));
+  return { reservations: jour, dossiers, clients, prestations, trajets, partenaires };
+}
+async function proposerAvisMeteo(e, ctx) {
+  const jour = dateDuJour(e.date, aujourdhuiDe(ctx));
+  if (jour.erreur) return jour;
+  // Espace unifié : seules les lignes de Secret (Taxi n'a pas de bateau), même depuis une conversation de Taxi. Sinon l'entreprise de la
+  // conversation : en mode taxi, rien à prévenir.
+  let entiteId = ctx.entiteId || null;
+  let entreprise = "";
+  if (estUnifie(ctx)) {
+    // L'entreprise qui n'est pas en mode taxi (fonctionnementDuService) : celle qui a des bateaux.
+    const aBateaux = ctx.entites.find((en) => !estCourse(fonctionnementDuService(ctx, { entreprise: en.slug })));
+    if (!aBateaux) return TAXI_SANS_BATEAU;
+    entiteId = aBateaux.id;
+    entreprise = aBateaux.slug;
+  } else if (estCourse(fonctionnementDuService(ctx, {}))) return TAXI_SANS_BATEAU;
+  if (!permissionsDans(ctx, entiteId).includes(DROIT_ECRIRE)) return SANS_DROIT;
+  const lus = ctx.servicesDuJour ? await ctx.servicesDuJour(jour.date, entiteId ? [entiteId] : []) : await servicesDuJourCharges(ctx, jour.date, entiteId);
+  if (lus && lus.limite) return { erreur: "trop_de_services", conseil: "Trop de services ce jour-là pour être tous lus : dis-le à la personne, sans proposer de carte, et propose de regarder les départs un par un." };
+  // Seulement les services de ce jour et de cette entreprise, quoi que la lecture ait rendu.
+  const reservations = ((lus && lus.reservations) || []).filter((r) => r.date_service === jour.date && (!entiteId || !r.entite_id || r.entite_id === entiteId));
+  const entite = entiteId || (reservations[0] && reservations[0].entite_id) || null;
+  const rendu = carteMeteo({ titre: e.titre, raison: e.raison, date: jour.date, entiteId: entite, entreprise, ...(lus || {}), reservations });
+  if (rendu.aucun_bateau) return { sans_carte: rendu.aucun_bateau };
+  return { ...rendu.carte, retour: retourMeteo(rendu.carte, rendu.clients) };
+}
+
+function proposerRappels(e, ctx) {
+  const jour = dateDuJour(e.date, aujourdhuiDe(ctx));
+  if (jour.erreur) return jour;
+  if (!permissionsDans(ctx, estUnifie(ctx) ? ctx.entites[0].id : null).includes(DROIT_ECRIRE)) return SANS_DROIT;
+  const carte = carteRappels({ titre: e.titre, date: jour.date });
+  return { ...carte, retour: { date: jour.date } };
 }
 
 // ---- Import d'une brochure jointe (20.11.2026) ---------------------------------------------------------------------------------------
@@ -2425,7 +2532,10 @@ export async function executer(nom, entree, ctx, memo) {
   // les droits d'écriture (ctx.compta.outils).
   const ecriture = NOMS_OUTILS_ECRITURE.includes(nom);
   const compta = ecriture || NOMS_OUTILS_COMPTA.includes(nom);
-  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && !whatsapp && !voucher && !banque && !compta) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
+  const groupes = NOMS_OUTILS_GROUPES.includes(nom);
+  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && !whatsapp && !voucher && !banque && !compta && !groupes) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
+  // Cartes de groupe (groupes.js) : refusées à l'exécution aussi sans « dossiers.ecrire » (dans l'une des entreprises en espace unifié).
+  if (groupes && !permissionsOutils(ctx).includes(DROIT_ECRIRE)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Boîte WhatsApp : refusée à l'exécution aussi pour qui ne la lit pas, ou hors de Secret et Taxi (ZTP, Mook, boîte de préparation).
   if (whatsapp && !peutLireWhatsApp(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Vouchers : refusés à l'exécution aussi hors de Secret et Taxi, sans le droit de lire les réservations, ou avec « vouchers.seul ».
@@ -2450,7 +2560,9 @@ export async function executer(nom, entree, ctx, memo) {
   try {
     if (OUTILS_PROPOSITION.includes(nom)) {
       const carte = await proposer(nom, entree, ctx, memo);
-      if (carte.erreur) return { contenu: { erreur: carte.erreur, ...(carte.dossiers ? { dossiers: carte.dossiers } : {}), ...(carte.conseil ? { conseil: carte.conseil } : {}) }, erreur: true };
+      if (carte.erreur) return { contenu: { erreur: carte.erreur, ...(carte.dossiers ? { dossiers: carte.dossiers } : {}), ...(carte.conseil ? { conseil: carte.conseil } : {}), ...(carte.plus || {}) }, erreur: true };
+      // Cartes de groupe : un résultat sans carte (aucun bateau ce jour-là) se rend tel quel, sans erreur.
+      if (carte.sans_carte) return { contenu: carte.sans_carte };
       // Ce qui repart chez Claude : la carte est affichée, rien n'est fait. Les prix retenus, pour qu'il ne les répète pas faux.
       // Mode unifié : l'entreprise retenue pour chaque service (« » : à choisir par la personne).
       const ent = (x) => ("entreprise" in x ? { entreprise: x.entreprise } : {});
@@ -2459,13 +2571,13 @@ export async function executer(nom, entree, ctx, memo) {
       const prix = carte.genre === "dossier" && carte.donnees.services ? carte.donnees.services.flatMap(avecOptions) : carte.genre === "reservation" ? avecOptions(carte.donnees.service) : undefined;
       const connu = carte.genre === "brochure" ? { partenaire_au_catalogue: !carte.donnees.nouveau } : {};
       // Un apporteur noté (apporteur.js) : seulement les entreprises où il l'est, jamais son nom ni sa fiche.
-      const { resume_apporteur: resumeApporteur, ...carteGardee } = carte;
+      const { resume_apporteur: resumeApporteur, retour, ...carteGardee } = carte;
       // Les prix retenus d'une carte de dossier ou de service (catalogue ou prix saisi admis) : composants d'un total pour la réponse au
       // client du même échange (controlerReponse). memo.prixCarte n'est pas relu de l'historique : il ne vaut que pour cet échange.
       if (!Array.isArray(memo.prixCarte)) memo.prixCarte = [];
       for (const p of prix || []) if (["catalogue", "saisi"].includes(p.origine) && Number(p.prix) > 0 && memo.prixCarte.length < 40) memo.prixCarte.push(Number(p.prix));
       const notes = [...new Set(avertissementsDeCarte(carte))].map((a) => NOTES_CARTE[a]).filter(Boolean);
-      return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(notes.length ? { notes } : {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
+      return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(notes.length ? { notes } : {}), ...(retour || {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
     }
     // Argent (Banque et comptabilité) : la discussion est réservée AVANT la lecture ; sinon rien n'est lu.
     if (banque || compta) {
