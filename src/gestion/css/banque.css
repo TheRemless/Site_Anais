@@ -108,6 +108,8 @@
 .banque-part { display: grid; grid-template-columns: 15rem 8rem minmax(0, 1fr) 2.75rem; gap: var(--espace-2); align-items: center; padding-bottom: var(--espace-3); border-bottom: 1px solid var(--bord); }
 .banque-part [hidden] { display: none; }
 .banque-part > select { min-width: 0; }
+/* Le montant compris s'écrit sous le champ : la nature et le libellé restent à la hauteur de la saisie. */
+.banque-part > select, .banque-part > input, .banque-part > .banque-part-somme { align-self: start; }
 /* La catégorie et la liste des fiches prennent la largeur de la part, sous la ligne nature, montant, libellé. */
 .banque-part > select:nth-child(2), .banque-part > .banque-fiche-choix { grid-column: 1 / -1; order: 5; }
 .banque-part > .banque-fiche-choix { order: 6; }
