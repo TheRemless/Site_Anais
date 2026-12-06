@@ -117,4 +117,6 @@ export const EN_LISTES = {
   "Relance du solde : {reste} {echeance} {moyens} {signature}. Report ou annulation : {le_date} {raison} {remboursement}.": "Balance reminder: {reste} {echeance} {moyens} {signature}. Postponement or cancellation: {le_date} {raison} {remboursement}.",
   "Ce service vient d'être annulé ou passé sur place : il ne se paie plus. Vérifiez avant de payer.": "This service has just been cancelled or moved to on-site payment: it can no longer be paid. Check before paying.",
   "Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez.": "Could not open the window. Check the connection, then try again.",
+  // Raison d'une demande du site classée d'office (demandes-site-suite.mjs) ; l'entrée de i18n-en.mjs a été retirée avec l'ancien accueil (PR 484).
+  "devis envoyé": "quote sent",
 };
