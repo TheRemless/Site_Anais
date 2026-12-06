@@ -3,6 +3,7 @@
 export const EN_ASSISTANT_REFONTE = {
   // Annulation d'un dossier
   "Le dossier a changé depuis cette carte : rien n'a été enregistré. Demandez-la de nouveau à l'Assistant.": "The file has changed since this card: nothing was saved. Ask the Assistant for it again.",
+  "Le dossier a changé depuis l'affichage de cette carte : vérifiez ce qu'elle montre maintenant, puis validez de nouveau. Rien n'a été enregistré.": "The file has changed since this card was shown: check what it shows now, then confirm again. Nothing was saved.",
   "déjà annulé": "already cancelled",
   "Le prix interne du dossier suit : les courses annulées en sortent.": "The file's internal price follows: cancelled rides come out of it.",
   "Retirer {n} ligne de la facture": "Remove {n} line from the invoice",
