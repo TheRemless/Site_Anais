@@ -8,6 +8,7 @@
 // que la personne a le droit « prix nets » ; il n'est jamais déduit. Une ligne n'est illisible que si son prix de vente ou son trajet ne se lit
 // pas : un net caché la laisse lisible (« net à saisir »), et une ligne illisible se complète à la main dans l'écran avant de s'enregistrer.
 // Un nom de lieu incertain est signalé « à vérifier », jamais inventé.
+import { lireMontant } from "./montant-calc.mjs";
 import { sansAccents, PERIODE_TOUTE } from "./partenaires-calc.mjs";
 import { prestationEnfantSeparee, prixEnfantDe } from "./demande-base.mjs";
 import { assistantActif } from "./assistant-calc.mjs";
@@ -281,8 +282,8 @@ export function changerCible(ligne, cible, prestations = []) {
 }
 
 const prixSaisi = (v) => {
-  const n = Number(String(v ?? "").replace(/[\s,']/g, ""));
-  return v === "" || v === null || v === undefined || !Number.isFinite(n) || n <= 0 ? null : Math.round(n * 100) / 100;
+  const { valeur } = lireMontant(v);
+  return valeur > 0 ? valeur : null;
 };
 
 // Une ligne complétée ou corrigée à la main dans l'écran (24.11.2026) : prix de vente, prix enfant, nets, heures, lieux. Ce qui est saisi

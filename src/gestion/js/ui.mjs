@@ -429,6 +429,12 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
   };
   boite.addEventListener("input", marquer);
   boite.addEventListener("change", marquer);
+  // Reprise d'un brouillon : « valeur-posee » prévient ce qui lit le champ (le montant compris), sans passer pour une frappe.
+  const poser = (valeurs) =>
+    champs().forEach((c, i) => {
+      if (c.type === "checkbox" || c.type === "radio") c.checked = valeurs[i] === "1";
+      else (c.value = valeurs[i]), c.dispatchEvent(new Event("valeur-posee"));
+    });
   if (brouillon) {
     let brut = null;
     try {
@@ -438,16 +444,13 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     }
     const valeurs = brut ? lireBrouillon(brut, depart.length) : null;
     if (valeurs) {
-      champs().forEach((c, i) => {
-        if (c.type === "checkbox" || c.type === "radio") c.checked = valeurs[i] === "1";
-        else c.value = valeurs[i];
-      });
+      poser(valeurs);
       touche = true;
       const note = h(
         "p",
         { class: "brouillon-note", role: "status" },
         tr("Votre saisie précédente a été reprise."),
-        h("button", { class: "lien", type: "button", onclick: () => (champs().forEach((c, i) => (c.type === "checkbox" || c.type === "radio" ? (c.checked = depart[i] === "1") : (c.value = depart[i]))), effacer(), (touche = false), note.remove()) }, tr("Repartir de zéro"))
+        h("button", { class: "lien", type: "button", onclick: () => (poser(depart), effacer(), (touche = false), note.remove()) }, tr("Repartir de zéro"))
       );
       corps.prepend(note);
     }
@@ -641,6 +644,10 @@ export function inline(texte) {
 }
 
 export const num = (v) => (v === "" || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
+
+// Un champ de montant (le reste est dans views/champ-montant.mjs, chargé à la demande par les écrans de l'accueil) : jamais type="number", qui lisait
+// « 1.800 » comme 1,8. Un nombre passé en valeur est arrondi au centime : « 33.333 » prérempli se relirait trente-trois mille.
+export const entreeMontant = (attrs) => h("input", { type: "text", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done", ...attrs, ...(typeof attrs.value === "number" ? { value: String(Math.round(attrs.value * 100) / 100) } : {}) });
 
 // Champ de fichier au style de l'outil (FI-15) : zone de dépôt, formats et poids admis, nom et poids du fichier choisi, retrait,
 // erreur de type ou de poids, utilisable au clavier. Les champs de fichier visibles déjà écrits par les écrans sont habillés de même

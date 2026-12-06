@@ -78,7 +78,8 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     await expect(page.locator(".enc-case input:checked")).toHaveCount(1);
     await geste(async () => {
       await page.locator(".enc-barre:not([hidden]) button").click();
-      await fenetre().locator("input[type=number]").fill("270");
+      // Le montant encaissé est un champ texte (jamais type=number, qui lisait « 1.800 » comme 1,8).
+      await fenetre().locator('[id^="enc-m-"]').fill("270");
       await fenetre().locator("button[type=submit]").click();
     }, { reservations_nets: ["taxi"] });
 

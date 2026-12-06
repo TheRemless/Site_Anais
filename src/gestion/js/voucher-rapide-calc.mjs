@@ -8,6 +8,7 @@ import { prestataires } from "./apporteurs-calc.mjs";
 import { siegesLus, siegesChoisis } from "./sieges-calc.mjs";
 import { nettoyerTelephone } from "./partenaires-calc.mjs";
 import { verifierTelephoneClient } from "./client-calc.mjs";
+import { lireMontant } from "./montant-calc.mjs";
 
 // Droit d'interface : la personne qui l'a ne voit, dans une entreprise en mode taxi, que cet écran. Il n'est jamais dans « tous les droits ».
 export const DROIT_VOUCHER_SEUL = "vouchers.seul";
@@ -119,11 +120,9 @@ export const contientThai = (s) => /[฀-๿]/.test(String(s || ""));
 
 // « 2,700 », « 2'700 », « 2 700 » ou « 2700.50 » : le prix tapé, ou null s'il ne se lit pas comme un nombre positif.
 export function prixSaisi(texte) {
-  const t = String(texte ?? "").trim().replace(/[\s'’]/g, "").replace(/บาท|thb|฿/gi, "");
-  if (!t) return null;
-  // Une virgule suivie de trois chiffres sépare les milliers ; sinon c'est une virgule décimale.
-  const n = Number(/,\d{3}(\D|$)/.test(t) ? t.replace(/,/g, "") : t.replace(",", "."));
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  // Le baht écrit à côté du nombre est retiré, puis le montant se lit comme partout (montant-calc.mjs).
+  const { valeur } = lireMontant(String(texte ?? "").replace(/บาท|thb|฿/gi, ""));
+  return valeur > 0 ? valeur : null;
 }
 
 const entier = (v) => {

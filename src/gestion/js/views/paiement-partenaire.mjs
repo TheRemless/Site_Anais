@@ -4,13 +4,15 @@
 import { etat, payerNets, annulerPaiementNets, trancherSortiesNets, relireNets, nomClient, naviguer } from "../etat.mjs";
 import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mjs";
 import { accesDeLaPersonne } from "../comptabilite-personne.mjs";
-import { h, champ, modal, confirmer, toast, num, erreurChamp } from "../ui.mjs";
+import { h, champ, modal, confirmer, toast, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
 import { aPayerDuDossier, ligneAPayer, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, attentesParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 
 export const TITRE_A_PAYER = N_("À payer aux partenaires");
 // `cx` : l'entreprise (l'active par défaut). Noms, montants, moyens et droits viennent de l'entreprise de chaque ligne (contexteDeLaLigne).
@@ -142,7 +144,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
   const ajd = jourLocal();
   const partenaire = nomPartenaire(dues[0].partenaire_id) || tr("ce partenaire");
   const total = totalAPayer(dues);
-  const montant = h("input", { id: "pp-montant", type: "number", step: "0.01", min: "0", inputmode: "decimal", required: true, value: total });
+  const montant = entreeMontant({ id: "pp-montant", required: true, value: String(total) });
   const date = h("input", { id: "pp-date", type: "date", value: ajd, max: ajd, required: true });
   const moyens = ((reglages().listes || {}).moyens || []).filter((m) => !m.archive);
   const moyen = h("select", { id: "pp-moyen" }, h("option", { value: "" }, tr("Non précisé")), moyens.map((m) => h("option", { value: m.id }, tr(m.label))));
@@ -167,7 +169,10 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
           e.preventDefault();
           Object.values(CHAMPS).forEach((c) => erreurChamp(c, null));
           alerte.hidden = true;
-          const saisi = { montant: seul ? num(montant.value) : null, date: date.value, moyen: moyen.value || null, note: note.value };
+          const lu = seul ? lireMontant(montant.value) : {};
+          // Un montant qui ne se lit pas : sa raison, jamais un nombre deviné. Vide : le contrôle ci-dessous le demande.
+          if (lu.erreur && lu.erreur !== "vide") return refuserMontant(montant, refusMontant(lu.erreur));
+          const saisi = { montant: lu.valeur ?? null, date: date.value, moyen: moyen.value || null, note: note.value };
           const erreur = erreurPaiement(dues, saisi, ajd);
           if (erreur) {
             erreurChamp(CHAMPS[erreur.champ], ERREURS[erreur.code]());
@@ -228,6 +233,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
     ),
     { ferme: () => { if (aRelire) relireNets(ids).then(apres); } }
   );
+  if (seul) montrerCompris(montant, () => reglages().devise, lireMontant);
   return fermer;
 }
 

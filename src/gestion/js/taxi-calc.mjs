@@ -9,6 +9,7 @@ import { siegesAnglais } from "./sieges-calc.mjs";
 import { bookingDirect } from "./documents-reglages-calc.mjs";
 import { formatNombre, montantEnDevise } from "./calc.mjs";
 import * as L from "./voucher-langue-calc.mjs";
+import { lireMontant } from "./montant-calc.mjs";
 
 export const FONCTIONNEMENT_TAXI = "taxi";
 export const estTaxi = (reglages) => !!reglages && reglages.fonctionnement === FONCTIONNEMENT_TAXI;
@@ -206,9 +207,8 @@ export const varsCommissions = (parCourse) => ({ contact: (parCourse[0] && parCo
 
 // Valeurs à enregistrer quand Anaïs saisit la commission annoncée par Mr. Brown. `recue` : il l'a déjà donnée.
 export function valeursCommission(texte, { recue = false, date = "" } = {}) {
-  const n = Number(String(texte ?? "").replace(/[\s'’]/g, "").replace(",", "."));
-  if (String(texte ?? "").trim() === "" || !Number.isFinite(n) || n < 0) return null;
-  const montant = Math.round(n * 100) / 100;
+  const { valeur: montant } = lireMontant(texte);
+  if (montant === undefined) return null;
   return recue ? { commission_prevue: montant, commission_recue: montant, commission_recue_le: date } : { commission_prevue: montant };
 }
 

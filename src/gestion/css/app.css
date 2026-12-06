@@ -246,6 +246,9 @@ input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; min-hei
 input[type="radio"] { margin: 0; }
 input:disabled { background: #eef2f2; color: var(--texte-2); }
 .aide { margin: 4px 0 0; font-size: var(--texte-xs); color: var(--texte-2); }
+/* Le montant compris sous un champ de montant, ou la raison du refus (champ-montant.mjs). */
+.aide.montant-compris { font-variant-numeric: tabular-nums; }
+.aide.montant-compris.refus { color: var(--danger); }
 .erreur-form { margin: 0 0 12px; color: var(--danger); font-weight: 600; min-height: 0; }
 fieldset { margin: 0 0 20px; padding: 16px 16px 4px; border: 1px solid var(--bord); border-radius: var(--rayon-controle); background: var(--surface); min-width: 0; }
 legend { padding: 0 8px; font-weight: 700; }
@@ -1786,7 +1789,9 @@ details > summary { padding-block: 12px; margin: 0; }
 .taxi-commission .aide { margin: 0; }
 .taxi-commission > button { align-self: flex-start; min-height: 44px; }
 .taxi-commission-form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-.taxi-commission-champ { display: flex; align-items: center; gap: 8px; }
+.taxi-commission-champ { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Le montant compris et le refus passent sous le champ, sur toute la largeur. */
+.taxi-commission-champ .montant-compris, .taxi-commission-champ .erreur-champ { flex-basis: 100%; }
 .taxi-commission-champ input { width: 8.5em; min-height: 44px; font-size: var(--texte-m); }
 .taxi-commission-form .case { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .taxi-commission-form button { min-height: 44px; }
