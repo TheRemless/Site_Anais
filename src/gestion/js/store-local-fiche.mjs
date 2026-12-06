@@ -3,7 +3,7 @@
 // (`this` est le magasin : les écritures passent par son `modifier`, avec le journal et les nets qui suivent).
 // Pas de transaction ici : une seule personne, un seul onglet à la fois ; tout est contrôlé AVANT la première écriture, comme la base le fait (un refus n'écrit rien).
 import { imputationDossier } from "./operations-calc.mjs";
-import { totalDossier, sommePaiements } from "./calc.mjs";
+import { totalDossier, sommePaiements, aujourdhui } from "./calc.mjs";
 
 const refus = (raison, plus = {}) => ({ ok: false, raison, ...plus });
 const clone = (x) => structuredClone(x);
@@ -164,7 +164,10 @@ export function methodesFiche(c) {
         if (!doc || doc.updated_at !== a.apres.documents[x.document_id]) return refus("change", { quoi: "document", id: x.document_id });
       }
       // De l'argent est entré, parti ou a été retiré depuis l'annulation : la défaire remettrait un dû peut-être déjà réglé ou rendu.
-      const depuis = (iso) => !!iso && String(iso) > a.fait_le;
+      // La démo date certaines lignes du seul jour (aujourdhui(), jour de l'appareil) et l'annulation de l'instant (UTC) : comparées comme textes, une ligne
+      // du jour passait pour postérieure dès que l'appareil avait changé de jour avant UTC. Un jour seul compte s'il est après le jour de l'annulation.
+      const jourFait = aujourdhui(new Date(a.fait_le));
+      const depuis = (v) => !!v && (String(v).length <= 10 ? String(v) > jourFait : Date.parse(v) > Date.parse(a.fait_le));
       if (d().paiements.some((p) => p.dossier_id === a.dossier_id && (depuis(p.created_at) || depuis(p.updated_at))) || liste("paiements_retires").some((p) => p.dossier_id === a.dossier_id && depuis(p.retire_le))) return refus("change", { quoi: "paiement" });
       for (const x of a.avant.reservations) await this.modifier("reservations", x.id, { statut: x.statut, details: clone(x.details) });
       for (const x of documentsAvant) await this.modifier("documents", x.document_id, { contenu: clone(x.contenu) });
