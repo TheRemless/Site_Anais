@@ -19,10 +19,10 @@ const construit = () => assert.ok(fs.existsSync(path.join(SITE, "b")), "_site/ge
 // Valeurs obtenues le 02.12.2026 (Ko compressés, nombres de fichiers et de requêtes). Le plafond est la valeur plus 10 %.
 const OBTENU = {
   codeAvantLesDonnees: 245.3, // le code qui doit arriver avant la première lecture de la base (435 avant)
-  codeDeLAccueil: 124.7, // chargé pendant cette lecture
+  codeDeLAccueil: 72.8, // chargé pendant cette lecture (06.12.2026 : Aujourd'hui n'embarque plus le point du soir ni les réservations, ils arrivent à l'idle)
   feuille: 47.7, // app.css et document.css (74 avant)
-  fichiersAnnonces: 40, // demandés par la page (69 avant)
-  avance: 202.7, // écrans des onglets, téléchargés au repos, une fois par version
+  fichiersAnnonces: 41, // demandés par la page (69 avant) ; 06.12.2026 : +1, la feuille aujourdhui.css
+  avance: 283.0, // écrans des onglets, téléchargés au repos, une fois par version (06.12.2026 : +80 déplacés depuis le code de l'accueil, le point du soir et les réservations n'y sont plus)
   requetesBase: 29, // lectures de la base à l'ouverture, boîte WhatsApp comprise (37 avant)
 };
 const tient = (nom, valeur) => assert.ok(valeur <= OBTENU[nom] * 1.1, `${nom} : ${Math.round(valeur * 10) / 10} pour un plafond de ${Math.round(OBTENU[nom] * 11) / 10}`);
