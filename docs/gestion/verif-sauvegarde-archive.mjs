@@ -122,7 +122,7 @@ if (!echecSql) {
     const b = await lire(B, nom);
     ok(JSON.stringify(a) === JSON.stringify(b), `${nom} : ${b.length} ligne(s) identiques à l'origine`);
   }
-  for (const c of sauvegarde.schema.colonnes.filter((x) => x.is_identity === "YES" && sauvegarde.tables[`${x.table_schema}.${x.table_name}`].length)) {
+  for (const c of sauvegarde.schema.colonnes.filter((x) => x.is_identity === "YES" && (sauvegarde.tables[`${x.table_schema}.${x.table_name}`] || []).length)) {
     const t = `${c.table_schema}.${c.table_name}`;
     const r = (await B.query(`select nextval(pg_get_serial_sequence('${t}', '${c.column_name}'))::int suivant, (select max(${c.column_name})::int from ${t}) max`)).rows[0];
     ok(r.suivant > r.max, `${t} : le prochain numéro (${r.suivant}) dépasse ceux de la sauvegarde (${r.max})`);
