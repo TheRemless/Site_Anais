@@ -3864,12 +3864,24 @@ html.clavier .dire-compo { padding-bottom: 12px; }
 
 /* Téléphone (la coque du téléphone, tablette en portrait comprise) : feuille basse, poignée, au-dessus du clavier. */
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
-  :is(.modal-fond, .fond-sortant).dire-fond { align-items: flex-end; padding: 0; bottom: var(--clavier, 0px); }
+  /* Le fond assombrit tout l'écran, clavier compris (sinon une bande de page restait claire sous la feuille, derrière la barre d'outils du
+     clavier ou la barre d'adresse de Safari) ; la feuille se pose au-dessus du clavier par la marge du bas (07.12.2026, essai au simulateur). */
+  :is(.modal-fond, .fond-sortant).dire-fond { align-items: flex-end; padding: 0 0 var(--clavier, 0px); bottom: 0; }
   .modal.dire { width: 100%; max-width: 640px; max-height: min(92dvh, calc(var(--vv, 100dvh) - 8px)); padding: 0 20px; border-radius: var(--rayon-carte) var(--rayon-carte) 0 0; animation: monter var(--duree-long) var(--courbe-entree); }
   .modal.dire .modal-poignee { display: flex; align-items: center; justify-content: center; flex: none; height: 28px; margin: 0 -20px; touch-action: none; cursor: grab; }
   .modal.dire .modal-poignee span { width: 40px; height: 4px; border-radius: 2px; background: var(--bord-fort); }
   .modal.dire .modal-tete { margin-bottom: 8px; }
   .modal.dire .modal-defile { padding-bottom: 0; }
+  /* Clavier ouvert (maquette D, feuille de l'Assistant) : deux propositions, cibles de 44 px, champ de deux lignes, marges serrées. La paire
+     « Nouveau dossier / Ce truc ne va pas » reste entière au-dessus du champ au lieu d'être coupée par lui (téléphone couché : voir dessous). */
+  html.clavier .modal.dire .dire-sugg li:nth-child(n + 3) { display: none; }
+  html.clavier .modal.dire .dire-sugg button, html.clavier .modal.dire .dire-paire button { min-height: 44px; }
+  html.clavier .modal.dire :is(.dire-contenu, .dire-repos) { gap: 8px; }
+  html.clavier .modal.dire .modal-tete { margin-bottom: 4px; }
+  html.clavier .modal.dire .dire-champ { min-height: 56px; }
+  html.clavier .modal.dire .dire-compo { padding-top: 8px; }
+  /* Plus petit encore (iPhone SE, Safari) : les raccourcis s'effacent le temps du clavier plutôt que d'être coupés (dire.mjs, tenir). */
+  html.clavier .modal.dire.serre :is(.dire-sugg, .dire-paire) { display: none; }
 }
 /* Téléphone couché avec le clavier : il reste deux cents pixels, le champ et ses deux boutons passent avant les raccourcis. */
 @media (orientation: landscape) and (max-height: 500px) {

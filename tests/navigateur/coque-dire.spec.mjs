@@ -154,6 +154,31 @@ for (const { nom: ecran, viewport, telephone, couche } of ECRANS) {
               expect(r.bottom, `${b} au-dessus du clavier`).toBeLessThanOrEqual(viewport.height - clavier + 1);
             }
             expect(await touches(page.locator(".dire-envoyer"))).toEqual(LIBRE);
+            // Le fond assombrit tout l'écran, clavier compris : aucune bande de page claire sous la feuille (essai au simulateur, 07.12.2026).
+            expect((await rect(page.locator(".modal-fond.dire-fond"))).bottom, "fond jusqu'en bas").toBeGreaterThanOrEqual(viewport.height - 1);
+            // Les raccourcis sont entiers au-dessus du champ, ou effacés le temps du clavier : jamais coupés en deux par lui (maquette D).
+            const zone = await rect(feuille.locator(".modal-defile"));
+            const compo = await rect(feuille.locator(".dire-compo"));
+            const raccourcis = await feuille.locator(".dire-sugg button, .dire-nouveau, .dire-signaler").evaluateAll((l) => l.filter((n) => n.getClientRects().length).map((n) => n.getBoundingClientRect().toJSON()));
+            for (const r of raccourcis) {
+              expect(r.top, "raccourci sous le haut de la feuille").toBeGreaterThanOrEqual(zone.top - 0.5);
+              expect(r.bottom, "raccourci au-dessus du champ").toBeLessThanOrEqual(compo.top + 0.5);
+              expect(r.height, "cible de 44 px").toBeGreaterThanOrEqual(44);
+            }
+            // Le téléphone de référence (402 px de large, clavier de 300 px) garde tout : deux propositions et la paire du bas.
+            if (viewport.width === 402 && !couche) {
+              await expect(feuille.locator(".dire-sugg button:visible")).toHaveCount(2);
+              await expect(feuille.locator(".dire-paire")).toBeVisible();
+            }
+            // Clavier fermé : tout revient.
+            await page.evaluate(() => {
+              const vv = window.visualViewport;
+              Object.defineProperty(vv, "height", { configurable: true, get: () => innerHeight });
+              vv.dispatchEvent(new Event("resize"));
+            });
+            await expect(page.locator("html")).not.toHaveClass(/(^|\s)clavier(\s|$)/);
+            await expect(feuille).not.toHaveClass(/(^|\s)serre(\s|$)/);
+            if (!couche) await expect(feuille.locator(".dire-paire")).toBeVisible();
           });
       });
     }
@@ -196,6 +221,19 @@ for (const langue of ["fr", "en"]) {
         await expect(feuille).toBeHidden();
         await ouvrirDire(gestion, page, telephone);
         await expect(page.locator("#dire-champ")).toHaveValue(/Koh Rok/);
+      });
+
+      test("hors ligne un instant à l'ouverture, sans « online » ensuite (app installée sur iPhone) : la note s'efface seule", async ({ gestion, page }) => {
+        await page.evaluate(() => {
+          window.__horsLigne = true;
+          Object.defineProperty(navigator, "onLine", { configurable: true, get: () => !window.__horsLigne });
+        });
+        const feuille = await ouvrirDire(gestion, page, telephone);
+        await expect(feuille.locator(".dire-note")).toHaveText(gestion.t("Pas de connexion : rien ne part. Votre texte reste ici."));
+        await page.evaluate(() => (window.__horsLigne = false));
+        await expect(feuille.locator(".dire-note")).toBeHidden({ timeout: 3000 });
+        await page.keyboard.press("Escape");
+        await expect(feuille).toBeHidden();
       });
 
       test("envoi à l'Assistant : attente, réponse lue dans la feuille, carte ouverte dans la conversation", async ({ gestion, page }) => {
