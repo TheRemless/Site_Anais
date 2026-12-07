@@ -186,34 +186,53 @@ function axe(jour, cx, redessiner, ids) {
 // Ordinateur (la coque d'ordinateur de app.css) : la semaine en tableau, comme la maquette.
 const surOrdinateur = () => window.matchMedia("(min-width: 900px)").matches && !window.matchMedia("(orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches;
 
-// Une rangée du tableau de la semaine : heure, service (lieu, partenaire), client, ce qui reste à faire, prix et reste, Appeler et WhatsApp.
+// Les styles du tableau de la semaine : posés au premier tableau (ordinateur seulement), hors de la feuille du premier écran.
+const CSS_SEMAINE = `.aj-sem-t{width:100%;table-layout:fixed;border-collapse:collapse;font-size:var(--texte-s)}
+.aj-sem-t :is(th,td){padding:6px 8px;text-align:left;vertical-align:middle;border-top:1px solid var(--bord);overflow-wrap:anywhere}
+.aj-sem-t thead th{padding-block:4px;background:var(--aj-tete);color:var(--texte-2);font-size:var(--texte-xs);font-weight:500}
+.aj-st-jour th{background:var(--fond);border-top-color:var(--bord-fort);font-weight:600}
+.aj-sem-t small{display:block;color:var(--texte-2);font-size:var(--texte-xs)}
+.aj-sem-t :is(.aj-titre,.aj-qui){display:block;color:var(--texte);font-size:var(--texte-s);text-decoration:none}
+.aj-sem-t tbody tr:not(.aj-st-jour){cursor:pointer}.aj-sem-t tbody tr:not(.aj-st-jour):hover{background:var(--fond)}
+.aj-st-af{color:var(--aj-att);font-size:var(--texte-xs)}.aj-st-af.alerte{color:var(--danger)}
+.aj-st-m{text-align:right!important;font-variant-numeric:tabular-nums}.aj-st-m .aj-geste{white-space:normal;text-align:center}
+.aj-sem-t col.h{width:64px}.aj-sem-t col.c{width:18%}.aj-sem-t col.f{width:20%}.aj-sem-t col.m{width:128px}.aj-sem-t col.k{width:68px}
+.aj-st-h{white-space:nowrap;overflow-wrap:normal!important;font-weight:600;font-variant-numeric:tabular-nums}
+.aj-sem-t tr.passe :is(.aj-titre,.aj-qui,.aj-st-h){color:var(--texte-2)}
+.aj-sem-t tr.annule :is(.aj-titre,.aj-qui){color:var(--texte-2);text-decoration:line-through}`;
+const poserCssSemaine = () => document.getElementById("aj-sem-css") || document.head.append(h("style", { id: "aj-sem-css" }, CSS_SEMAINE));
+
+// Une rangée du tableau de la semaine : l'heure ; le service, ses personnes, le lieu, le partenaire et le trajet ; le client ; ce qui reste à faire ;
+// l'argent de la ligne (le même que la journée : Encaisser, Rembourser, À payer sur place, Soldé, au chauffeur, rien sur un annulé) ; Appeler et WhatsApp.
+// Toute la rangée ouvre la fiche (le nom du client est le lien, pour le clavier).
 function rangSemaine(x, cx) {
   const r = x.r;
   const d = cx.dossiers.get(r.dossier_id);
   const c = d && cx.clients.get(d.client_id);
   const tel = c ? numeroDe(c.telephone) : "";
-  const s = cx.rs.get(r.dossier_id);
   const alertes = alertesDe(x, cx);
-  const prix = Number(r.montant_vente) > 0 ? formatMontant(Number(r.montant_vente), (s || {}).devise || reglages().devise) : "";
-  const rendre = s ? Number(s.dossier.a_rembourser) : 0;
-  const reste = !x.annule && s && s.reste > 0 && ACCEPTE.has(s.statut) ? s.reste : 0;
-  return h("tr", { class: `${x.annule ? "annule" : ""}${x.passe ? " passe" : ""}` },
+  const trajet = resumeTrajet(r);
+  const fiche = `#/dossier/${r.dossier_id}`;
+  return h("tr", { class: `${x.annule ? "annule" : ""}${x.passe ? " passe" : ""}`, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = fiche; } },
     h("td", { class: "aj-st-h" }, heureTexte(x.heure || r.heure_pickup)),
-    h("td", null, h("span", { class: "aj-titre" }, r.libelle), h("small", null, [r.lieu_pickup, nomPartenaire(r.partenaire_id)].filter(Boolean).join(" · "))),
-    h("td", null, h("a", { class: "aj-qui", href: `#/dossier/${r.dossier_id}` }, c ? nomClient(c) : tr("Client inconnu"))),
-    h("td", { class: x.annule ? "alerte" : "aj-al" }, x.annule ? (modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.join(" · ") || "—"),
-    cx.voirArgent ? h("td", { class: "aj-st-m" }, prix, cx.estTaxi && prix ? h("small", null, tr("au chauffeur")) : null, rendre > 0 ? h("small", { class: "alerte" }, `${tr("À rembourser")} ${formatMontant(rendre, s.devise)}`) : reste ? h("small", { class: "du" }, `${tr("Reste")} ${formatMontant(reste, s.devise)}`) : null) : null,
-    h("td", { class: "aj-st-c" }, c && tel ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c)), x.annule ? null : boutonWhatsApp(x, c, cx)) : null)
+    h("td", null, h("span", { class: "aj-titre" }, r.libelle), h("small", null, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup, nomPartenaire(r.partenaire_id)].filter(Boolean).join(" · ")), trajet ? h("small", null, trajet) : null),
+    h("td", null, h("a", { class: "aj-qui", href: fiche }, c ? nomClient(c) : tr("Client inconnu"))),
+    h("td", { class: `aj-st-af${x.annule ? " alerte" : ""}` }, x.annule ? (modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.join(" · ") || "—"),
+    cx.voirArgent ? h("td", { class: "aj-st-m" }, argentDe(x, cx)) : null,
+    h("td", null, c && tel && !x.annule ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c)), boutonWhatsApp(x, c, cx)) : c && tel ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c))) : null)
   );
 }
 
 // La semaine : au téléphone, un bandeau par jour et les mêmes lignes ; sur ordinateur, un tableau groupé par jour.
-function vueSemaine(cx, ids) {
+function vueSemaine(cx, ids, largeur = 0) {
   const jours = C.semaine(cx.ajd).map((iso) => ({ iso, items: C.marquerJournee(C.servicesDuJour(cx.reservations, iso, { ecartes: cx.ecartes, prestationDe: cx.prestationDe }), { jour: iso, ajd: cx.ajd, minutesMaintenant: minutesMaintenant() }) }));
-  if (surOrdinateur()) {
+  // Le tableau seulement quand la boîte de la journée a la place de ses six colonnes (à 1024 px, la colonne de droite lui en laisse 450) ; sinon les lignes.
+  if (surOrdinateur() && largeur >= 640) {
     for (const j of jours) ids.push(...j.items.map((x) => x.r.dossier_id));
     const n = cx.voirArgent ? 6 : 5;
+    poserCssSemaine();
     return h("table", { class: "aj-sem-t" },
+      h("colgroup", null, h("col", { class: "h" }), h("col"), h("col", { class: "c" }), h("col", { class: "f" }), cx.voirArgent ? h("col", { class: "m" }) : null, h("col", { class: "k" })),
       h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Heure")), h("th", { scope: "col" }, tr("Service, lieu, partenaire")), h("th", { scope: "col" }, tr("Client")), h("th", { scope: "col" }, tr("À faire")), cx.voirArgent ? h("th", { scope: "col", class: "aj-st-m" }, tr("Prix et reste")) : null, h("th", { scope: "col" }, h("span", { class: "visuellement-cache" }, tr("Contact"))))),
       ...jours.map(({ iso, items }) => h("tbody", null, h("tr", { class: "aj-st-jour" }, h("th", { colspan: String(n), scope: "rowgroup" }, titreJour(iso, cx), " ", h("span", { class: "aj-n" }, unite(C.resumeJour(items).departs)))), ...(items.length ? items.map((x) => rangSemaine(x, cx)) : [h("tr", null, h("td", { colspan: String(n), class: "aj-vide" }, modeTaxi() ? tr("Aucune course ce jour-là.") : tr("Aucun départ ce jour-là.")))]))));
   }
@@ -348,7 +367,7 @@ export async function tableauDeBord() {
     principal.replaceChildren(...[
       h("div", { class: `aj-jt${jour === c.ajd ? " ajd" : ""}` }, h("h2", null, jour === "semaine" ? tr("Les sept prochains jours") : dateLongue(jour)), r ? h("p", null, r.annules ? `${unite(r.departs)}, ${pluriel(r.annules, modeTaxi() ? N_("annulée") : N_("annulé"), modeTaxi() ? N_("annulées") : N_("annulés"))}` : unite(r.departs)) : null),
       jour === c.ajd ? prepTel : null,
-      jour === "semaine" ? vueSemaine(c, ids) : axe(jour, c, dessinerJour, ids),
+      jour === "semaine" ? vueSemaine(c, ids, principal.isConnected ? principal.clientWidth : window.innerWidth - 600) : axe(jour, c, dessinerJour, ids),
       soir
     ].filter(Boolean));
     origine();
