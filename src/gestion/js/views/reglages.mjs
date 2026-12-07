@@ -1009,7 +1009,7 @@ export function vueReglages() {
     aucun.hidden = true;
     for (const [k, el] of Object.entries(sections)) el.hidden = k !== cle;
     // Sauvegarde et Historique sont rangées sous « Données » : toutes les rubriques du formulaire, où qu'elles soient.
-    for (const b of racine.querySelectorAll(".reg-lien[data-cle]")) b.setAttribute("aria-current", b.dataset.cle === cle ? "true" : "false");
+    for (const b of racine.querySelectorAll(".reg-lien[data-rubrique]")) b.setAttribute("aria-current", b.dataset.rubrique === cle ? "true" : "false");
     // Taxi n'a aucun document A4 ; ZTP n'a pas de voucher.
     const sansApercu = ["donnees", "ecrans", "vouchers", "thai", "historique"].includes(cle);
     zoneApercu.hidden = taxi || sansApercu;
@@ -1019,7 +1019,7 @@ export function vueReglages() {
     if (cle === "historique") dessinerHistorique();
     if (!sansApercu) redessiner();
   };
-  ONGLETS.forEach(([cle, libelle]) => barre.append(h("button", { type: "button", class: "reg-lien", "data-cle": cle, "aria-current": "false", onclick: () => (montrer(cle), window.scrollTo(0, 0)) }, h("span", null, libelle), icone("chevron-droite", 18))));
+  ONGLETS.forEach(([cle, libelle]) => barre.append(h("button", { type: "button", class: "reg-lien", "data-rubrique": cle, "aria-current": "false", onclick: () => (montrer(cle), window.scrollTo(0, 0)) }, h("span", null, libelle), icone("chevron-droite", 18))));
 
   const boutonEnregistrer = h("button", { class: "principal", type: "submit" }, tr("Enregistrer les réglages"));
   const enregistrer = async (e) => {
@@ -1051,7 +1051,7 @@ export function vueReglages() {
   const lien = (href, libelle, titre = null) => h("a", { class: "reg-lien", href, title: titre }, h("span", null, libelle), icone("chevron-droite", 18));
   const groupe = (titre, liens) => (liens.filter(Boolean).length ? h("div", { class: "reg-groupe", role: "group", "aria-label": titre }, h("p", { class: "reg-groupe-titre" }, titre), liens.filter(Boolean)) : null);
   const donnees = (cle) => {
-    const b = [...barre.children].find((x) => x.dataset.cle === cle);
+    const b = [...barre.children].find((x) => x.dataset.rubrique === cle);
     return b || null;
   };
   // Sauvegarde et Historique sont des rubriques de ce formulaire : elles passent dans « Données », comme dans la maquette.

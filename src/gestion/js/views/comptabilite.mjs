@@ -14,7 +14,7 @@ import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { accesDeLaPersonne } from "../comptabilite-personne.mjs";
 import { lireAdresse, adresseCompta, jusquA } from "../comptabilite-calc.mjs";
 import { enteteSection, barreMois, chargerFeuillePilotage } from "./pilotage-tete.mjs";
-import { enteteArgent, nomOnglet } from "./comptabilite-vues.mjs";
+import { enteteArgent, nomOnglet, remplacer } from "./comptabilite-vues.mjs";
 
 export const NOMS = { banque: N_("Banque"), fiduciaire: N_("Fiduciaire"), releves: N_("Relevés"), encaisser: N_("À encaisser"), du: N_("Dû aux partenaires") };
 const SANS = {
@@ -57,13 +57,19 @@ export async function vueComptabilite() {
     const p = new URLSearchParams(a.params);
     p.delete("e");
     p.set("entite", a.entite);
-    setTimeout(() => naviguer(`${location.hash.split("?")[0]}?${p}`));
+    setTimeout(() => location.replace(`${location.hash.split("?")[0]}?${p}`));
     return h("div", { "data-titre": titre, class: "comptabilite" });
+  }
+  // L'entreprise demandée par l'adresse est appliquée (app.mjs) : l'adresse la perd, elle ne la redemandera pas au retour arrière.
+  if (a.params.has("entite")) {
+    const p = new URLSearchParams(a.params);
+    p.delete("entite");
+    history.replaceState(history.state, "", `${location.hash.split("?")[0]}${p.toString() ? `?${p}` : ""}`);
   }
   const ici = acces.find((x) => x.id === menu);
   // L'entreprise du menu n'a rien d'argent pour cette personne : on lui dit où elle en a.
   if (!ici) {
-    const ailleurs = acces.map((x) => h("li", null, h("a", { class: "bouton secondaire", href: `${adresseCompta({ mois: moisVoisin(jourLocal().slice(0, 7), -1) })}?entite=${x.id}` }, contexteEntreprise(x.id).nom())));
+    const ailleurs = acces.map((x) => h("li", null, h("a", { class: "bouton secondaire", href: `${adresseCompta({ mois: moisVoisin(jourLocal().slice(0, 7), -1) })}?entite=${x.id}`, onclick: remplacer }, contexteEntreprise(x.id).nom())));
     return h("div", { "data-titre": titre, class: "comptabilite" }, enteteSection({ titre }), vide(tr("Rien à montrer dans {entreprise}", { entreprise: cxMenu.nom() }), tr("Vos droits ouvrent Argent dans une autre entreprise :")), h("ul", { class: "compta-ailleurs" }, ailleurs));
   }
   const ajd = jourLocal();
@@ -84,7 +90,8 @@ export async function vueComptabilite() {
 
   const corps = h("div", { class: "compta-corps" });
   // La barre du mois sur le mois, la Banque et les Relevés ; À encaisser, Dû et Fiduciaire n'ont que la période (maquette D).
-  const avecMois = [null, "banque", "releves"].includes(onglet) && !(onglet === "releves" && a.detail);
+  // Sans « Le mois » (une seule vue ouverte), la barre reste sur sa vue : c'est le seul moyen de changer de mois.
+  const avecMois = ([null, "banque", "releves"].includes(onglet) || (seulOnglet && AVEC_PERIODE.includes(onglet))) && !(onglet === "releves" && a.detail);
   const racine = h(
     "div",
     { "data-titre": `${onglet ? nomOnglet(onglet, cxMenu.modeTaxi()) : titre}, ${nomMois(mois)}`, "data-large": true, class: `comptabilite compta-${onglet || "mois"}` },

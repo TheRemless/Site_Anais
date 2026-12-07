@@ -35,3 +35,9 @@ export function vuesArgent({ mois = null } = {}) {
 export const enteteArgent = (cle, { mois = null, droite = null } = {}) =>
   enteteSection({ titre: tr("Argent"), onglets: vuesArgent({ mois }).map((v) => ({ ...v, actif: v.cle === cle })), selecteur: true, libelleChoix: tr("Écran d'Argent"), droite });
 
+// Changer d'entreprise depuis Argent remplace l'adresse : le retour arrière quitte Argent au lieu de rouvrir une entreprise que le menu ne montre plus.
+export function remplacer(e) {
+  if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  location.replace(e.currentTarget.getAttribute("href"));
+}

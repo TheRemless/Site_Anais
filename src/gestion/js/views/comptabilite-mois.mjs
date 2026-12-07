@@ -12,6 +12,7 @@ import { NOMS_ETAPES, texteEtape, precisions, motifsReplies, deMois, TEXTES_POST
 import { nomMoyenDe } from "./comptabilite-noms.mjs";
 import { blocQuestions, ligneDelai } from "./comptabilite-questions.mjs";
 import { retenirQuestions } from "../comptabilite-personne.mjs";
+import { remplacer } from "./comptabilite-vues.mjs";
 import { vide } from "./commun.mjs";
 
 const LIGNES_MONTREES = 12;
@@ -184,8 +185,9 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
     );
   }
 
-  // Les questions de l'entreprise du menu ; la pastille du menu compte celles de toutes les entreprises de la personne.
-  const qIci = { ...questions, constats: questions.constats.filter((q) => q.entite_id === ici.id), plusTard: questions.plusTard.filter((q) => q.entite_id === ici.id), repondues: (questions.repondues || []).filter((q) => q.entite_id === ici.id), bloques: questions.bloques.filter((b) => !b.compte || !b.compte.entite_id || b.compte.entite_id === ici.id) };
+  // Les questions de l'entreprise du menu ; la pastille du menu compte celles de toutes les entreprises de la personne. Un relevé manquant
+  // se dit dans chaque entreprise de sa devise : un compte rangé sous l'une reçoit les commissions de l'autre.
+  const qIci = { ...questions, constats: questions.constats.filter((q) => q.entite_id === ici.id), plusTard: questions.plusTard.filter((q) => q.entite_id === ici.id), repondues: (questions.repondues || []).filter((q) => q.entite_id === ici.id), bloques: questions.bloques.filter((b) => !b.compte || !b.compte.devise || b.compte.devise === ici.devise) };
   const nbQ = qIci.constats.length;
   // Ce qui empêche de dire « tout est fait » : une question, une recherche en échec, un relevé qui manque pour vérifier.
   const manqueIci = qIci.bloques.some((b) => !b.debut);
@@ -208,7 +210,8 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
     ? h("section", { class: "compta-autres", "aria-labelledby": "compta-autres" }, h("h2", { id: "compta-autres", class: "compta-h" }, tr("Autres entreprises")), h("ul", { class: "compta-boite" }, autres.map((e) => {
         // Ses questions de la banque comptent pour une étape, même quand aucune autre ne reste.
         const n = e.reste + (questions.constats.some((q) => q.entite_id === e.id) ? 1 : 0);
-        return h("li", null, h("a", { class: "compta-ligne", href: `${adresse({ onglet: null, extra: {} }).split("?")[0]}?entite=${e.id}` }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, e.nom)), h("span", { class: "compta-somme compta-doux" }, n ? pluriel(n, N_("{n} étape à finir"), N_("{n} étapes à finir")) : utiles(e.etapes).length ? (questions.erreur || c.nonVerifiable ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci")), icone("chevron-droite", 18)));
+        const nonVerifiable = cloture({ ...d, acces: d.acces.filter((x) => x.id === e.id) }, questions).nonVerifiable;
+        return h("li", null, h("a", { class: "compta-ligne", href: `${adresse({ onglet: null, extra: {} }).split("?")[0]}?entite=${e.id}`, onclick: remplacer }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, e.nom)), h("span", { class: "compta-somme compta-doux" }, n ? pluriel(n, N_("{n} étape à finir"), N_("{n} étapes à finir")) : utiles(e.etapes).length ? (questions.erreur || nonVerifiable ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci")), icone("chevron-droite", 18)));
       })))
     : null;
   if (!etapesIci.length && !passages.length && !nbQ && !blocAutres) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));

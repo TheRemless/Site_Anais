@@ -161,7 +161,12 @@ export async function vueBanque({ integre = null } = {}) {
   // Dans la Comptabilité, sans filtre, tous les comptes de l'organisation ; avec un filtre, ceux de l'entreprise, sinon tous.
   const comptesIci = () => {
     const propres = integre && !integre.entite ? [] : ecran.comptes.filter((c) => c.entite_id === (integre ? integre.entite : etat.entiteId) && c.actif);
-    return propres.length ? propres : ecran.comptes.filter((c) => c.actif && c.organisation_id && c.organisation_id === orgActive);
+    const organisation = ecran.comptes.filter((c) => c.actif && c.organisation_id && c.organisation_id === orgActive);
+    if (!propres.length) return organisation;
+    // Argent (refonte fidèle, 07.12.2026) : un lien vers le compte d'une autre entreprise (une commission arrivée sur le compte de l'agence voisine)
+    // l'ouvre tel quel, à côté des comptes de l'entreprise du menu.
+    const demande = integre && ecran.compteId && !propres.some((c) => c.id === ecran.compteId) ? organisation.find((c) => c.id === ecran.compteId) : null;
+    return demande ? [...propres, demande] : propres;
   };
   const ici = comptesIci();
   const premierCompte = () => (ici[0] || {}).id || null;
