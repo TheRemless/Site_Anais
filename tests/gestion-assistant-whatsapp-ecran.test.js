@@ -184,7 +184,8 @@ test("recherche : le texte entier masqué avant d'être coupé, le mot cherché 
   assert.deepEqual(R.morceauxSurlignes("«ferry» time", "ferry").filter((m) => m.trouve).map((m) => m.texte), ["ferry"], "aucun délimiteur n'est requis");
   assert.deepEqual(R.morceauxSurlignes("rien", ""), [{ texte: "rien", trouve: false }]);
   assert.equal(R.rechercheValable("f"), false);
-  const app = lire("src/gestion/js/app.mjs");
+  // Refonte fidèle (07.12.2026) : la palette « / » est sortie de app.mjs vers coque-recherche.mjs, chargée à son ouverture.
+  const app = lire("src/gestion/js/coque-recherche.mjs");
   assert.match(app, /if \(!whatsappVisible\(\) \|\| !etat\.store\.whatsappRechercher \|\| q\.length < 2\)/, "seulement pour qui lit la boîte, deux caractères au moins");
   assert.match(app, /\}, 300\);/);
   assert.match(app, /m\.trouve \? h\("mark", null, m\.texte\) : m\.texte/, "le mot trouvé surligné, en texte");

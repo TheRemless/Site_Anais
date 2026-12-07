@@ -45,7 +45,9 @@ test("D5 : la colonne d'Aujourd'hui demande les renvois, ne redit pas un rembour
 });
 
 test("D16 : les demandes du site dans la palette, chargées à son ouverture, jamais au premier écran", () => {
-  const app = lire("src/gestion/js/app.mjs");
+  // Refonte fidèle (07.12.2026) : la palette « / » est sortie de app.mjs vers coque-recherche.mjs, chargée à son ouverture.
+  assert.doesNotMatch(lire("src/gestion/js/app.mjs"), /^import .*(palette-demandes-calc|demandes-site-calc|coque-recherche)\.mjs/m);
+  const app = lire("src/gestion/js/coque-recherche.mjs");
   assert.doesNotMatch(app, /^import .*(palette-demandes-calc|demandes-site-calc)\.mjs/m);
   assert.match(app, /if \(!paletteSite && siteVisible\(\)\)\n\s+Promise\.all\(\[import\("\.\/palette-demandes-calc\.mjs"\), import\("\.\/demandes-site-calc\.mjs"\)\]\)/);
   assert.match(app, /if \(paletteSite && siteVisible\(\)\) \{/);

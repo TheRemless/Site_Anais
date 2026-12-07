@@ -91,8 +91,10 @@ test("FI-14 : type de document, rôle système, portée et droits traduits par l
 test("FI-09 et textes anglais : chaque clé neuve est traduite, « Entrée » devient la touche « Enter »", () => {
   assert.equal(EN_COQUE_CORRIGE["Entrée"], "Enter");
   for (const k of ["Prestataires", "Pilotage", "choisir", "ouvrir", "fermer"]) assert.ok(EN_COQUE[k], k);
-  assert.match(app, /" ", tr\("choisir"\)\), h\("span", null, h\("kbd", null, tr\("Entrée"\)\), " ", tr\("ouvrir"\)\), h\("span", null, h\("kbd", null, tr\("Échap"\)\), " ", tr\("fermer"\)\)/);
-  assert.doesNotMatch(app, /" (choisir|ouvrir|fermer)"\)/);
+  // Refonte fidèle (07.12.2026) : la palette « / » est sortie de app.mjs vers coque-recherche.mjs, chargée à son ouverture.
+  const palette = fs.readFileSync("src/gestion/js/coque-recherche.mjs", "utf8");
+  assert.match(palette, /" ", tr\("choisir"\)\), h\("span", null, h\("kbd", null, tr\("Entrée"\)\), " ", tr\("ouvrir"\)\), h\("span", null, h\("kbd", null, tr\("Échap"\)\), " ", tr\("fermer"\)\)/);
+  assert.doesNotMatch(app + palette, /" (choisir|ouvrir|fermer)"\)/);
   const en = fs.readFileSync("src/gestion/js/i18n-en.mjs", "utf8");
   // La ligne du lot, n'importe où dans le fichier, une seule fois (R403-03 : d'autres lots ajoutent leur ligne après).
   assert.equal(en.split("\n").filter((l) => /from "\.\/i18n-en-coque\.mjs"/.test(l)).length, 1);
