@@ -40,6 +40,7 @@ export const EN_FIDELE_AUJ = {
   "Vérifier et envoyer ({n} messages)": "Review and send ({n} messages)",
   "Vérifier et envoyer": "Review and send",
   "Demande en attente pour demain": "Request waiting for tomorrow",
+  "après-demain, WhatsApp sans réponse, fin de journée": "day after tomorrow, unanswered WhatsApp, end of day",
   "Confirmations de demain, {date}": "Tomorrow's confirmations, {date}",
   "Préparer demain, {date}": "Prepare tomorrow, {date}",
   "{n} envoi déjà parti": "{n} message already sent",

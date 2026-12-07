@@ -86,6 +86,20 @@
 .aj-maintenant::before { content: ""; grid-column: 2; height: 1px; background: var(--texte); }
 .aj-maintenant span { grid-column: 3; padding: 0 6px; background: var(--texte); color: #fff; border-radius: 4px; font-size: var(--texte-xs); font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; }
 
+/* La semaine sur ordinateur : un tableau groupé par jour */
+.aj-sem-t { width: 100%; border-collapse: collapse; font-size: var(--texte-s); }
+.aj-sem-t :is(th, td) { padding: 6px 8px; text-align: left; border-top: 1px solid var(--bord); }
+.aj-sem-t thead th { padding-block: 4px; background: var(--aj-tete); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 500; }
+.aj-st-jour th { background: var(--fond); border-top-color: var(--bord-fort); font-weight: 600; }
+.aj-sem-t small { display: block; color: var(--texte-2); font-size: var(--texte-xs); }
+.aj-sem-t :is(.aj-titre, .aj-qui) { display: block; color: var(--texte); font-size: var(--texte-s); text-decoration: none; }
+.aj-sem-t .aj-al { font-size: var(--texte-xs); }
+.aj-st-h { width: 60px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.aj-st-m { text-align: right !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.aj-st-c { width: 76px; }
+.aj-sem-t tr.passe :is(.aj-titre, .aj-qui, .aj-st-h) { color: var(--texte-2); }
+.aj-sem-t tr.annule :is(.aj-titre, .aj-qui) { color: var(--texte-2); text-decoration: line-through; }
+
 /* La semaine, les voyages de l'agence */
 .aj-jour-sem + .aj-jour-sem .aj-jt { border-top: 1px solid var(--bord-fort); }
 .aj-voyages + .aj-voyages .aj-jt { border-top: 1px solid var(--bord-fort); }

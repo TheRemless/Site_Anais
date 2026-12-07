@@ -183,9 +183,41 @@ function axe(jour, cx, redessiner, ids) {
   return h("div", { class: `aj-axe${repli && !memoire.passes ? " plie" : ""}` }, noeuds);
 }
 
-// La semaine : un bandeau par jour, les mêmes lignes.
+// Ordinateur (la coque d'ordinateur de app.css) : la semaine en tableau, comme la maquette.
+const surOrdinateur = () => window.matchMedia("(min-width: 900px)").matches && !window.matchMedia("(orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches;
+
+// Une rangée du tableau de la semaine : heure, service (lieu, partenaire), client, ce qui reste à faire, prix et reste, Appeler et WhatsApp.
+function rangSemaine(x, cx) {
+  const r = x.r;
+  const d = cx.dossiers.get(r.dossier_id);
+  const c = d && cx.clients.get(d.client_id);
+  const tel = c ? numeroDe(c.telephone) : "";
+  const s = cx.rs.get(r.dossier_id);
+  const alertes = alertesDe(x, cx);
+  const prix = Number(r.montant_vente) > 0 ? formatMontant(Number(r.montant_vente), (s || {}).devise || reglages().devise) : "";
+  const rendre = s ? Number(s.dossier.a_rembourser) : 0;
+  const reste = !x.annule && s && s.reste > 0 && ACCEPTE.has(s.statut) ? s.reste : 0;
+  return h("tr", { class: `${x.annule ? "annule" : ""}${x.passe ? " passe" : ""}` },
+    h("td", { class: "aj-st-h" }, heureTexte(x.heure || r.heure_pickup)),
+    h("td", null, h("span", { class: "aj-titre" }, r.libelle), h("small", null, [r.lieu_pickup, nomPartenaire(r.partenaire_id)].filter(Boolean).join(" · "))),
+    h("td", null, h("a", { class: "aj-qui", href: `#/dossier/${r.dossier_id}` }, c ? nomClient(c) : tr("Client inconnu"))),
+    h("td", { class: x.annule ? "alerte" : "aj-al" }, x.annule ? (modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.join(" · ") || "—"),
+    cx.voirArgent ? h("td", { class: "aj-st-m" }, prix, cx.estTaxi && prix ? h("small", null, tr("au chauffeur")) : null, rendre > 0 ? h("small", { class: "alerte" }, `${tr("À rembourser")} ${formatMontant(rendre, s.devise)}`) : reste ? h("small", { class: "du" }, `${tr("Reste")} ${formatMontant(reste, s.devise)}`) : null) : null,
+    h("td", { class: "aj-st-c" }, c && tel ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c)), x.annule ? null : boutonWhatsApp(x, c, cx)) : null)
+  );
+}
+
+// La semaine : au téléphone, un bandeau par jour et les mêmes lignes ; sur ordinateur, un tableau groupé par jour.
 function vueSemaine(cx, ids) {
-  return h("div", { class: "aj-semaine" }, C.semaine(cx.ajd).map((iso) => {
+  const jours = C.semaine(cx.ajd).map((iso) => ({ iso, items: C.marquerJournee(C.servicesDuJour(cx.reservations, iso, { ecartes: cx.ecartes, prestationDe: cx.prestationDe }), { jour: iso, ajd: cx.ajd, minutesMaintenant: minutesMaintenant() }) }));
+  if (surOrdinateur()) {
+    for (const j of jours) ids.push(...j.items.map((x) => x.r.dossier_id));
+    const n = cx.voirArgent ? 6 : 5;
+    return h("table", { class: "aj-sem-t" },
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Heure")), h("th", { scope: "col" }, tr("Service, lieu, partenaire")), h("th", { scope: "col" }, tr("Client")), h("th", { scope: "col" }, tr("À faire")), cx.voirArgent ? h("th", { scope: "col", class: "aj-st-m" }, tr("Prix et reste")) : null, h("th", { scope: "col" }, h("span", { class: "visuellement-cache" }, tr("Contact"))))),
+      ...jours.map(({ iso, items }) => h("tbody", null, h("tr", { class: "aj-st-jour" }, h("th", { colspan: String(n), scope: "rowgroup" }, titreJour(iso, cx), " ", h("span", { class: "aj-n" }, unite(C.resumeJour(items).departs)))), ...(items.length ? items.map((x) => rangSemaine(x, cx)) : [h("tr", null, h("td", { colspan: String(n), class: "aj-vide" }, modeTaxi() ? tr("Aucune course ce jour-là.") : tr("Aucun départ ce jour-là.")))]))));
+  }
+  return h("div", { class: "aj-semaine" }, jours.map(({ iso }) => {
     const items = C.marquerJournee(C.servicesDuJour(cx.reservations, iso, { ecartes: cx.ecartes, prestationDe: cx.prestationDe }), { jour: iso, ajd: cx.ajd, minutesMaintenant: minutesMaintenant() });
     ids.push(...items.map((x) => x.r.dossier_id));
     return h("section", { class: "aj-jour-sem" }, h("h3", { class: "aj-jt" }, h("span", null, titreJour(iso, cx)), h("span", null, unite(C.resumeJour(items).departs))), items.length ? h("div", { class: "aj-axe" }, C.creneaux(items).map((g) => h("div", { class: "aj-creneau" }, h("div", { class: "aj-heure" }, h("time", null, heureTexte(g.heure || g.items[0].r.heure_pickup))), h("ul", { class: "aj-lignes" }, g.items.map((x) => ligne(x, cx)))))) : h("p", { class: "aj-vide" }, modeTaxi() ? tr("Aucune course ce jour-là.") : tr("Aucun départ ce jour-là.")));
