@@ -26,15 +26,23 @@ function remiseDe(data, r) {
   return doc ? partRemise(doc.contenu, [...ids], r.montant_vente) : 0;
 }
 
+// La devise du dossier d'un service quand elle n'est pas celle de l'entreprise, sinon null (migration 285, devise_vente_etrangere).
+export function deviseEtrangere(data, resumeDe, r) {
+  const d = data.dossiers.find((x) => x.id === r.dossier_id);
+  const devise = d ? (resumeDe(d) || {}).devise : null;
+  return devise && devise !== (((data.reglages[r.entite_id] || {}).devise) || "THB") ? devise : null;
+}
+
 function entree(data, resumeDe, r) {
   const n = data.reservations_nets.find((x) => x.reservation_id === r.id) || {};
   const d = data.dossiers.find((x) => x.id === r.dossier_id);
   const rs = d ? resumeDe(d) : null;
+  const etrangere = deviseEtrangere(data, resumeDe, r);
   const dates = data.paiements.filter((p) => p.dossier_id === r.dossier_id).map((p) => p.date).sort();
   const partenaire = partenaireDe(data, r);
   const { deja, anciens } = parDestinataire(data.fiduciaire_factures.filter((f) => f.reservation_id === r.id), partenaire);
   return {
-    reservation: { statut: r.statut, paye_sur_place: !!r.paye_sur_place, montant_vente: r.montant_vente === null || r.montant_vente === undefined ? null : Number(r.montant_vente), remise: remiseDe(data, r), dossier_annule: !!(d && d.annule) },
+    reservation: { statut: r.statut, paye_sur_place: !!r.paye_sur_place, montant_vente: r.montant_vente === null || r.montant_vente === undefined ? null : Number(r.montant_vente), remise: etrangere ? 0 : remiseDe(data, r), dossier_annule: !!(d && d.annule), devise_etrangere: etrangere },
     net: n,
     paiement: rs ? { regle: Number(rs.total) > 0 && Number(rs.recu) >= Number(rs.total), date: dates.length ? dates[dates.length - 1] : null } : null,
     deja,
@@ -82,7 +90,9 @@ export function aPreparerLocal(data, { droit, resumeDe, voit }) {
     if (emission.type === "facture" && !fid(data, r.entite_id).actif) emission = { type: null, montant: 0 };
     const avant = e.deja === 0 && cible.date && depuis(data, r.entite_id) && cible.date < depuis(data, r.entite_id);
     const base = { reservation_id: r.id, entite_id: r.entite_id, entite_slug: (data.entites.find((x) => x.id === r.entite_id) || {}).slug, libelle: libelleDe(data, r, cible.cas), date_service: r.date_service || null, devise: ((data.reglages[r.entite_id] || {}).devise) || "THB", cas: cible.cas };
-    if (!avant && (emission.type || cible.a_revoir)) {
+    // Comme la base (migration 285) : un service auquel il ne manque que le prix converti se montre aussi.
+    const aConvertir = cible.manque.join() === "prix_vente_devise" && fid(data, r.entite_id).actif && !(depuis(data, r.entite_id) && e.net.paye_le && e.net.paye_le < depuis(data, r.entite_id));
+    if (!avant && (emission.type || cible.a_revoir || aConvertir)) {
       const dest = destinataire(e.partenaire);
       lignes.push({
         ...base,
@@ -223,7 +233,21 @@ export function calculLocal(data, { droit, resumeDe, voit }, reservationId) {
   const e = entree(data, resumeDe, r);
   const c = cibleAgence(e.reservation, e.net, e.paiement, e.deja);
   const n = e.net;
-  return { cas: c.cas, montant_vente: e.reservation.montant_vente, remise: e.reservation.remise || 0, dossier_annule: e.reservation.dossier_annule, net_prevu: n.net_prevu ?? null, net_paye: n.net_paye ?? null, paye_le: n.paye_le ?? null, commission_prevue: n.commission_prevue ?? null, commission_recue: n.commission_recue ?? null, commission_recue_le: dateCommission(n), cible: c.cible, date: c.date, deja_facture: e.deja, pret: c.pret, manque: c.manque, ecart: c.ecart, a_revoir: c.a_revoir };
+  return { cas: c.cas, montant_vente: e.reservation.montant_vente, remise: e.reservation.remise || 0, dossier_annule: e.reservation.dossier_annule, net_prevu: n.net_prevu ?? null, net_paye: n.net_paye ?? null, paye_le: n.paye_le ?? null, commission_prevue: n.commission_prevue ?? null, commission_recue: n.commission_recue ?? null, commission_recue_le: dateCommission(n), cible: c.cible, date: c.date, deja_facture: e.deja, pret: c.pret, manque: c.manque, ecart: c.ecart, a_revoir: c.a_revoir, ...(e.reservation.devise_etrangere ? { devise_vente: e.reservation.devise_etrangere, vente_convertie: n.vente_convertie ?? null } : {}) };
 }
 
 export const facturesVisibles = (data, { droit, voit }) => data.fiduciaire_factures.filter((f) => droit(f.entite_id, "fiduciaire.preparer") && (voit(f.entite_id, (data.reservations.find((r) => r.id === f.reservation_id) || {}).dossier_id))).sort((a, b) => (a.numero < b.numero ? 1 : -1));
+
+// Noter, corriger ou retirer (null) le prix de vente converti d'un service (migration 285, fiduciaire_vente_convertie).
+export function venteConvertieLocale(data, { droit, resumeDe, voit }, reservationId, montant, vu = null) {
+  const r = data.reservations.find((x) => x.id === reservationId);
+  if (!r) throw new Error("Service introuvable");
+  if (!(droit(r.entite_id, "fiduciaire.gerer") && droit(r.entite_id, "partenaires.nets") && voit(r.entite_id, r.dossier_id))) throw new Error("Droit insuffisant");
+  if (!deviseEtrangere(data, resumeDe, r)) throw new Error("Ce dossier est dans la devise de l'entreprise : rien à convertir");
+  if (montant !== null && !(montant > 0 && montant < 1000000000)) throw new Error("Montant à noter : un nombre supérieur à zéro");
+  let n = data.reservations_nets.find((x) => x.reservation_id === r.id);
+  if (!n) data.reservations_nets.push((n = { id: crypto.randomUUID(), entite_id: r.entite_id, reservation_id: r.id }));
+  if ((n.vente_convertie ?? null) !== vu) throw new Error("Ce prix a changé depuis son affichage : rouvrez le calcul");
+  n.vente_convertie = montant === null ? null : Math.round(montant * 100) / 100;
+  return n.vente_convertie;
+}

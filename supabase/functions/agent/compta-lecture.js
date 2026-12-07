@@ -1564,10 +1564,11 @@ function cibleAgence(reservation, net, paiement, deja = 0) {
   } else if (r.statut === "annule" || r.dossier_annule) {
     sortie.pret = dejaFacture > 0;
   } else {
-    const brute = nombre4(r.montant_vente);
-    const vente2 = brute === null ? null : arrondi2(brute - (nombre4(r.remise) || 0));
+    const etrangere = !!r.devise_etrangere;
+    const brute = nombre4(etrangere ? n.vente_convertie : r.montant_vente);
+    const vente2 = brute === null ? null : arrondi2(brute - (etrangere ? 0 : nombre4(r.remise) || 0));
     const netPaye = nombre4(n.net_paye);
-    if (vente2 === null) sortie.manque.push("prix_vente");
+    if (vente2 === null) sortie.manque.push(etrangere ? "prix_vente_devise" : "prix_vente");
     if (!paiement || !paiement.regle) sortie.manque.push("client_non_solde");
     const reste = resteNet(n.net_prevu, netPaye);
     if (netPaye > 0 && reste > 0) sortie.manque.push("prestataire_partiel");
@@ -1617,8 +1618,8 @@ function calculerLigne(l) {
   const base = { ...l, factures, facture, entree: 0, sortie: 0, part: null, reste_net: 0, reste_commission: 0, manque: [], signal: null };
   if (l.origine !== "service") return { ...base, part: 0, signal: facture !== 0 ? "ecart" : null };
   const cible = cibleAgence(
-    { statut: l.annule ? "annule" : "", paye_sur_place: l.sur_place, montant_vente: l.vente, remise: l.remise },
-    l,
+    { statut: l.annule ? "annule" : "", paye_sur_place: l.sur_place, montant_vente: l.vente, remise: l.remise, devise_etrangere: l.devise_vente || null },
+    l.devise_vente ? { ...l, vente_convertie: l.vente } : l,
     { regle: l.client_regle, date: l.client_regle_le },
     facture
   );
@@ -1862,6 +1863,9 @@ var tranche = (age, bornes) => {
   return age <= a ? `0-${a}` : age <= b ? `${a + 1}-${b}` : age <= c ? `${b + 1}-${c}` : `${c}+`;
 };
 var actifR = (R) => R.statut !== "annule" && !R.dossier_annule;
+var venteEtrangere = (R, c) => !!c.entreprise && !!R.devise && R.devise !== c.entreprise;
+var EN_DEVISE_ENTREPRISE = /* @__PURE__ */ new Set(["commission_prevue", "commission_recue", "commission_a_recevoir", "commission_ecart", "net_paye", "net_a_payer"]);
+var deviseLigne = (id, src, entreprise) => entreprise && (EN_DEVISE_ENTREPRISE.has(id) || id === "marge" && src.paye_sur_place) ? entreprise : src.devise;
 var estEcartSolde = (P) => !!P && P.type === "ecart";
 var MESURES = {
   vendu: {
@@ -1971,7 +1975,7 @@ var MESURES = {
     nets: true,
     source: "reservations",
     flux: true,
-    garde: (R, c) => actifR(R) && dans(R.date_service, c.du, c.au) && (R.paye_sur_place ? R.commission_prevue !== null : R.net_prevu !== null && R.montant_vente !== null),
+    garde: (R, c) => actifR(R) && dans(R.date_service, c.du, c.au) && (R.paye_sur_place ? R.commission_prevue !== null : R.net_prevu !== null && R.montant_vente !== null && !venteEtrangere(R, c)),
     montant: (R) => R.paye_sur_place ? nb(R.commission_prevue) : arrondi(nb(R.montant_vente) - nb(R.net_prevu)),
     date: (R) => R.date_service
   },
@@ -1979,7 +1983,7 @@ var MESURES = {
     nets: true,
     source: "reservations",
     flux: true,
-    garde: (R, c) => actifR(R) && dans(R.date_service, c.du, c.au) && (R.paye_sur_place ? R.commission_prevue === null : R.net_prevu === null || R.montant_vente === null),
+    garde: (R, c) => actifR(R) && dans(R.date_service, c.du, c.au) && (R.paye_sur_place ? R.commission_prevue === null : R.net_prevu === null || R.montant_vente === null || venteEtrangere(R, c)),
     montant: (R) => nb(R.montant_vente),
     date: (R) => R.date_service
   }
@@ -2002,9 +2006,11 @@ function lignes(id, faits, ctx) {
   const m = MESURES[id];
   if (!m || !aDroit(m, faits)) return [];
   const out = [];
+  const c = { ...ctx, entreprise: faits.devise_defaut || "" };
   for (const src of faits[m.source] || []) {
-    if (ctx.devise && src.devise !== ctx.devise) continue;
-    if (m.garde(src, ctx)) out.push(ligneDe(id, m, src, ctx));
+    const devise2 = deviseLigne(id, src, c.entreprise);
+    if (ctx.devise && devise2 !== ctx.devise) continue;
+    if (m.garde(src, c)) out.push({ ...ligneDe(id, m, src, c), devise: devise2 });
   }
   return out;
 }
@@ -2101,6 +2107,7 @@ var MANQUE = {
   commission_non_recue: N_("La commission n'est pas encore reçue"),
   date_reception: N_("La date de réception de la commission manque"),
   prix_vente: N_("Le prix de vente du service manque"),
+  prix_vente_devise: N_("Le dossier est dans une autre devise : notez ce que ce service a rapporté dans la devise de l'entreprise"),
   client_non_solde: N_("Le client n'a pas encore tout payé"),
   prestataire_non_paye: N_("Le prestataire n'est pas encore payé (net payé et date)"),
   prestataire_partiel: N_("Le prestataire n'est noté payé qu'en partie"),
@@ -2274,6 +2281,7 @@ function etapeSansDate({ reservations, netDe, ecartees = /* @__PURE__ */ new Set
 var sansService = (l) => (l.manque || []).includes("service_supprime");
 function causeFacture(l) {
   if (l.a_revoir && !l.type) return (l.manque || [])[0] || "a_revoir";
+  if (!l.type && (l.manque || []).includes("prix_vente_devise")) return "prix_vente_devise";
   if (!l.destinataire_nom) return "sans_prestataire";
   if (!l.destinataire_adresse) return "sans_adresse";
   if (l.type === "avoir") return "avoir";
@@ -3228,7 +3236,8 @@ var CAUSES = {
   sans_adresse: N_("{n} sans l'adresse du prestataire"),
   partenaire_change: N_("{n} dont le prestataire a changé"),
   service_supprime: N_("{n} dont le service est supprimé"),
-  avoir: N_("{n} à corriger par un avoir")
+  avoir: N_("{n} à corriger par un avoir"),
+  prix_vente_devise: N_("{n} au prix à convertir")
 };
 var ATTENTES = {
   commission_non_recue: [N_("{n} attend la commission"), N_("{n} attendent la commission")],
@@ -4498,17 +4507,19 @@ var MESURES_MOIS = [
 ];
 async function statsDe(ctx, e, periode) {
   const faits = await ctx.compta.faits(e.id, periode.comparaison[0], periode.au, ctx.aujourdhui);
-  const brutes = new Set(["dossiers", "paiements", "reservations"].flatMap((k) => (faits[k] || []).map((x) => x.devise || "")));
+  const entreprise = faits.devise_defaut || (e.reglages || {}).devise || "";
+  const tous = { ...faits, devise_defaut: entreprise, ...Object.fromEntries(["dossiers", "paiements", "reservations"].map((k) => [k, (faits[k] || []).map((x) => x.devise ? x : { ...x, devise: entreprise })])) };
+  const brutes = new Set(["dossiers", "paiements", "reservations"].flatMap((k) => tous[k].map((x) => x.devise)));
+  if (brutes.size && entreprise) brutes.add(entreprise);
   const out = [];
   for (const brute of brutes) {
-    const une = { nets: faits.nets, ...Object.fromEntries(["dossiers", "paiements", "reservations"].map((k) => [k, (faits[k] || []).filter((x) => (x.devise || "") === brute)])) };
-    const ctxS = { du: periode.du, au: periode.au, jour: ctx.aujourdhui };
-    const bloc2 = { devise: String(brute || faits.devise_defaut || (e.reglages || {}).devise || "").toUpperCase() };
+    const ctxS = { du: periode.du, au: periode.au, jour: ctx.aujourdhui, devise: brute };
+    const bloc2 = { devise: String(brute || "").toUpperCase() };
     let quelque = false;
     for (const [mesure, cle, regle] of MESURES_MOIS) {
       if (!faits.nets && /commission|net|marge|revenu/.test(mesure)) continue;
-      const actuel = valeur(mesure, une, ctxS);
-      const avant = valeur(mesure, une, { ...ctxS, du: periode.comparaison[0], au: periode.comparaison[1] });
+      const actuel = valeur(mesure, tous, ctxS);
+      const avant = valeur(mesure, tous, { ...ctxS, du: periode.comparaison[0], au: periode.comparaison[1] });
       const v = variation(actuel.montant, avant.montant);
       if (actuel.nombre || avant.nombre) quelque = true;
       bloc2[cle] = { montant: actuel.montant, periode_comparee: avant.montant, ecart: v.delta, ...v.pct === null ? {} : { ecart_pct: v.pct }, regle };

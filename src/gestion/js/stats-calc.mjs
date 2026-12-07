@@ -110,6 +110,11 @@ const tranche = (age, bornes) => {
   return age <= a ? `0-${a}` : age <= b ? `${a + 1}-${b}` : age <= c ? `${b + 1}-${c}` : `${c}+`;
 };
 const actifR = (R) => R.statut !== "annule" && !R.dossier_annule;
+// La vente d'un service suit la devise de son dossier, les nets et les commissions toujours celle de l'entreprise (migrations 217 et 285) :
+// « vente moins net » n'a pas de sens entre deux devises, la marge reste alors inconnue.
+const venteEtrangere = (R, c) => !!c.entreprise && !!R.devise && R.devise !== c.entreprise;
+const EN_DEVISE_ENTREPRISE = new Set(["commission_prevue", "commission_recue", "commission_a_recevoir", "commission_ecart", "net_paye", "net_a_payer"]);
+const deviseLigne = (id, src, entreprise) => (entreprise && (EN_DEVISE_ENTREPRISE.has(id) || (id === "marge" && src.paye_sur_place)) ? entreprise : src.devise);
 export const estEcartSolde = (P) => !!P && P.type === "ecart";
 
 export const MESURES = {
@@ -189,12 +194,12 @@ export const MESURES = {
   // Les services dont le net ou la commission n'est pas saisi sont à part (marge_inconnue) : on ne devine pas.
   marge: {
     nets: true, source: "reservations", flux: true,
-    garde: (R, c) => actifR(R) && dans(R.date_service, c.du, c.au) && (R.paye_sur_place ? R.commission_prevue !== null : R.net_prevu !== null && R.montant_vente !== null),
+    garde: (R, c) => actifR(R) && dans(R.date_service, c.du, c.au) && (R.paye_sur_place ? R.commission_prevue !== null : R.net_prevu !== null && R.montant_vente !== null && !venteEtrangere(R, c)),
     montant: (R) => (R.paye_sur_place ? nb(R.commission_prevue) : arrondi(nb(R.montant_vente) - nb(R.net_prevu))), date: (R) => R.date_service,
   },
   marge_inconnue: {
     nets: true, source: "reservations", flux: true,
-    garde: (R, c) => actifR(R) && dans(R.date_service, c.du, c.au) && (R.paye_sur_place ? R.commission_prevue === null : R.net_prevu === null || R.montant_vente === null),
+    garde: (R, c) => actifR(R) && dans(R.date_service, c.du, c.au) && (R.paye_sur_place ? R.commission_prevue === null : R.net_prevu === null || R.montant_vente === null || venteEtrangere(R, c)),
     montant: (R) => nb(R.montant_vente), date: (R) => R.date_service,
   },
 };
@@ -223,9 +228,11 @@ export function lignes(id, faits, ctx) {
   const m = MESURES[id];
   if (!m || !aDroit(m, faits)) return [];
   const out = [];
+  const c = { ...ctx, entreprise: faits.devise_defaut || "" };
   for (const src of faits[m.source] || []) {
-    if (ctx.devise && src.devise !== ctx.devise) continue;
-    if (m.garde(src, ctx)) out.push(ligneDe(id, m, src, ctx));
+    const devise = deviseLigne(id, src, c.entreprise);
+    if (ctx.devise && devise !== ctx.devise) continue;
+    if (m.garde(src, c)) out.push({ ...ligneDe(id, m, src, c), devise });
   }
   return out;
 }

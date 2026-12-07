@@ -837,6 +837,13 @@
    "attendu": "vide",
    "temoin": "non-vide"
   },
+  "fiduciaire_vente_convertie": {
+   "depuis": "migration-285-devises-justes.sql",
+   "appel": "select fiduciaire_vente_convertie('{A.reservations}', 100, null)",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update dossiers_resume set devise = 'EUR' where dossier_id = '{A.dossiers}'; update reservations set dossier_id = '{A.dossiers}' where id = '{A.reservations}'; update reservations_nets set vente_convertie = null where reservation_id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('devise', 'THB') where entite_id = '{A.entite}'"
+  },
   "fiduciaire_voit": {
    "appel": "select fiduciaire_voit('{A.entite}', '{A.dossiers}')",
    "attendu": "vide",

@@ -100,6 +100,7 @@ export function etapeSansDate({ reservations, netDe, ecartees = new Set(), resum
 export const sansService = (l) => (l.manque || []).includes("service_supprime");
 export function causeFacture(l) {
   if (l.a_revoir && !l.type) return (l.manque || [])[0] || "a_revoir";
+  if (!l.type && (l.manque || []).includes("prix_vente_devise")) return "prix_vente_devise";
   if (!l.destinataire_nom) return "sans_prestataire";
   if (!l.destinataire_adresse) return "sans_adresse";
   if (l.type === "avoir") return "avoir";

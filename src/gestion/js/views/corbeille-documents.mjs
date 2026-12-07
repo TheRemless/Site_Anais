@@ -1,6 +1,6 @@
 // Corbeille des devis et factures supprimés seuls (le dossier existe encore) : 90 jours pour les restaurer, avec leurs nets (migration 34).
 // Un document parti avec son dossier se restaure avec lui, depuis la corbeille des dossiers.
-import { etat, nomClient, naviguer, chargerDossier } from "../etat.mjs";
+import { etat, nomClient, naviguer, chargerDossier, erreurLisible } from "../etat.mjs";
 import { h, toast, confirmer } from "../ui.mjs";
 import { formatDate, formatMontant, totaux } from "../calc.mjs";
 import { tr, N_ } from "../i18n.mjs";
@@ -61,7 +61,7 @@ export function sectionCorbeilleDocuments() {
                           toast(tr("Document restauré."));
                           naviguer(`#/doc/${x.document_id}`);
                         } catch (err) {
-                          toast(tr("Restauration impossible : {message}", { message: err.message }), true);
+                          toast(tr("Restauration impossible : {message}", { message: erreurLisible(err).message }), true);
                         }
                       },
                     },

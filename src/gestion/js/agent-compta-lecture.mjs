@@ -618,18 +618,21 @@ const MESURES_MOIS = [
 ];
 async function statsDe(ctx, e, periode) {
   const faits = await ctx.compta.faits(e.id, periode.comparaison[0], periode.au, ctx.aujourdhui);
-  // Une passe par devise des lignes : chaque mesure ne voit que les lignes de cette devise, jamais d'addition entre elles.
-  const brutes = new Set(["dossiers", "paiements", "reservations"].flatMap((k) => (faits[k] || []).map((x) => x.devise || "")));
+  // Une passe par devise : chaque mesure ne voit que les montants de cette devise, jamais d'addition entre elles. Le tri est celui des
+  // écrans (stats-calc) : les nets et les commissions comptent dans la devise de l'entreprise, même pour un dossier vendu dans une autre.
+  const entreprise = faits.devise_defaut || (e.reglages || {}).devise || "";
+  const tous = { ...faits, devise_defaut: entreprise, ...Object.fromEntries(["dossiers", "paiements", "reservations"].map((k) => [k, (faits[k] || []).map((x) => (x.devise ? x : { ...x, devise: entreprise }))])) };
+  const brutes = new Set(["dossiers", "paiements", "reservations"].flatMap((k) => tous[k].map((x) => x.devise)));
+  if (brutes.size && entreprise) brutes.add(entreprise);
   const out = [];
   for (const brute of brutes) {
-    const une = { nets: faits.nets, ...Object.fromEntries(["dossiers", "paiements", "reservations"].map((k) => [k, (faits[k] || []).filter((x) => (x.devise || "") === brute)])) };
-    const ctxS = { du: periode.du, au: periode.au, jour: ctx.aujourdhui };
-    const bloc = { devise: String(brute || faits.devise_defaut || (e.reglages || {}).devise || "").toUpperCase() };
+    const ctxS = { du: periode.du, au: periode.au, jour: ctx.aujourdhui, devise: brute };
+    const bloc = { devise: String(brute || "").toUpperCase() };
     let quelque = false;
     for (const [mesure, cle, regle] of MESURES_MOIS) {
       if (!faits.nets && /commission|net|marge|revenu/.test(mesure)) continue;
-      const actuel = valeur(mesure, une, ctxS);
-      const avant = valeur(mesure, une, { ...ctxS, du: periode.comparaison[0], au: periode.comparaison[1] });
+      const actuel = valeur(mesure, tous, ctxS);
+      const avant = valeur(mesure, tous, { ...ctxS, du: periode.comparaison[0], au: periode.comparaison[1] });
       const v = variation(actuel.montant, avant.montant);
       if (actuel.nombre || avant.nombre) quelque = true;
       bloc[cle] = { montant: actuel.montant, periode_comparee: avant.montant, ecart: v.delta, ...(v.pct === null ? {} : { ecart_pct: v.pct }), regle };

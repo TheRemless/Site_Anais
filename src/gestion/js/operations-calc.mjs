@@ -333,20 +333,27 @@ export function agenda(reservations, ajd, ecartees = new Set(), { netDe = () => 
 
 // Dû aux partenaires : par partenaire et par mois du service, hors annulées. `netDe(r)` renvoie la ligne de nets ou null.
 // La marge n'est calculée que sur les réservations dont le net est connu : une vente sans net ne doit pas gonfler la marge.
-export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
+// `venteDe(r, net)` : le prix de vente dans la devise de l'entreprise, ou null quand le dossier est dans une autre devise et que le prix
+// converti manque (migration 285) : le service compte dans le dû, jamais dans « Vendu » ni dans la marge.
+export function duParPartenaire(reservations, netDe, ecartees = new Set(), venteDe = (r) => Number(r.montant_vente) || 0) {
   const groupes = new Map();
   for (const r of reservations) {
     // Un service payé sur place au prestataire ne lui est rien dû : c'est lui qui nous reverse une commission (voir commissionsARecevoir).
     if (r.statut === "annule" || ecartees.has(r.dossier_id) || r.paye_sur_place) continue;
     const mois = (r.date_service || "").slice(0, 7) || "sans-date";
     const cle = `${r.partenaire_id || ""}|${mois}`;
-    const g = groupes.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
+    const g = groupes.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, netMarge: 0, autreDevise: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
     const n = netDe(r);
     g.nb++;
-    g.vente += Number(r.montant_vente) || 0;
+    const vente = venteDe(r, n);
+    if (vente === null) g.autreDevise++;
+    else g.vente += vente;
     if (n && n.net_prevu !== null && n.net_prevu !== undefined) {
       g.net_prevu += Number(n.net_prevu);
-      g.venteAvecNet += Number(r.montant_vente) || 0;
+      if (vente !== null) {
+        g.venteAvecNet += vente;
+        g.netMarge += Number(n.net_prevu);
+      }
     } else g.sansNet++;
     // Banque (migration 217, RB-02) : `n.sorti_banque`, ce que la banque a déjà sorti pour ce net. sortieBanque dit ce qui compte comme
     // payé (jamais la somme du noté et de la sortie quand c'est le même argent, jamais la sortie seule quand un paiement d'un autre
@@ -367,7 +374,7 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
     groupes.set(cle, g);
   }
   return [...groupes.values()]
-    .map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), marge: arr(g.venteAvecNet - g.net_prevu) }))
+    .map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), netMarge: arr(g.netMarge), marge: arr(g.venteAvecNet - g.netMarge) }))
     .sort((a, b) => b.mois.localeCompare(a.mois) || (b.reste - a.reste));
 }
 

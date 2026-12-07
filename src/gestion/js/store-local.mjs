@@ -1,5 +1,6 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
+import { refusDevise } from "./devise-paiements-calc.mjs";
 import { methodesFiche } from "./store-local-fiche.mjs";
 import { contexteDe, jourLocal as jourLocalDe } from "./defauts-organisation.mjs";
 import { ecrituresPaiement, ecrituresAnnulation, ecrituresReponseSortie } from "./paiements-partenaire-calc.mjs";
@@ -11,7 +12,7 @@ import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
 import { tr, langueActive } from "./i18n.mjs";
-import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles } from "./fiduciaire-local.mjs";
+import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles, venteConvertieLocale } from "./fiduciaire-local.mjs";
 import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, noterTelechargementLocal } from "./releves-local.mjs";
 import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
 import { imputationDossier } from "./operations-calc.mjs";
@@ -779,6 +780,15 @@ export function creer() {
     if (table === "bandeaux_site" && !(droit(entiteId, "dossiers.ecrire") && droit(entiteId, "reglages.ecrire"))) throw new Error(tr("Le bandeau du site est réservé aux personnes qui ont le droit « Modifier les réglages de l'entreprise »."));
   };
 
+  // Comme le déclencheur de la migration 285 : la devise d'un dossier encaissé ne change plus, quel que soit le geste sur ses documents.
+  const garderDeviseDossier = (dossierId, apres) => {
+    const avant = data.documents.filter((d) => d.dossier_id === dossierId);
+    const d = data.dossiers.find((x) => x.id === dossierId);
+    if (!d) return;
+    const refus = refusDevise({ documentsAvant: avant, documentsApres: apres(avant), paiements: data.paiements.filter((p) => p.dossier_id === dossierId), deviseEntreprise: (data.reglages[d.entite_id] || {}).devise || "CHF" });
+    if (refus) throw new Error(`devise_paiements:${refus.avant}`);
+  };
+
   // Comme le déclencheur garder_prix_vente (migration 38) : sans le droit « partenaires.prix », un prix de vente ne change pas et un tarif ou un
   // trajet créé naît sans prix.
   const garderPrix = (table, avant, apres) => {
@@ -1051,6 +1061,11 @@ export function creer() {
     },
     async fiduciaireCalcul(reservationId) {
       return calculLocal(data, { droit, resumeDe, voit }, reservationId);
+    },
+    async fiduciaireVenteConvertie(reservationId, montant, vu = null) {
+      const v = venteConvertieLocale(data, { droit, resumeDe, voit }, reservationId, montant, vu);
+      sauve();
+      return v;
     },
     // Réponses aux questions de la comptabilité (migration 261) : lire et écrire demandent de voir la fiche, dans son entreprise.
     async comptaReponses(entiteIds) {
@@ -2420,6 +2435,7 @@ export function creer() {
       garderBandeau(table, ligne.entite_id);
       // Comme la base (migration 34) : un document écrit toujours sa devise, un dossier a sa colonne d'acompte figé.
       if (table === "documents" && ligne.contenu && !ligne.contenu.devise) ligne.contenu = { ...ligne.contenu, devise: (data.reglages[ligne.entite_id] || {}).devise || "CHF" };
+      if (table === "documents") garderDeviseDossier(ligne.dossier_id, (avant) => [...avant, ligne]);
       if (table === "dossiers" && !("acompte_pct" in ligne)) ligne.acompte_pct = null;
       if (table === "dossiers") ligne.responsable_id = ligne.responsable_id || utilisateur.user_id;
       if (TABLES.includes(table) && !["catalogue", "trajets", ...PARTENAIRES_NETS].includes(table)) ligne.cree_par = utilisateur.user_id;
@@ -2461,6 +2477,7 @@ export function creer() {
       garderApporteurDossier(table, ligne, { ...ligne, ...patch });
       garderBandeau(table, ligne.entite_id);
       garderDemande(table, ligne, patch);
+      if (table === "documents") garderDeviseDossier(ligne.dossier_id, (avant) => avant.map((d) => (d.id === ligne.id ? { ...ligne, ...patch } : d)));
       delete patch.updated_at;
       if (VERSIONNEES.includes(table)) patch.updated_at = new Date().toISOString();
       // Comme le déclencheur de la migration 30 : un changement de statut note qui et quand.
@@ -2497,6 +2514,7 @@ export function creer() {
     async supprimer(table, id) {
       const ligne = data[table].find((r) => r.id === id);
       if (ligne) garderBandeau(table, ligne.entite_id);
+      if (table === "documents" && ligne) garderDeviseDossier(ligne.dossier_id, (avant) => avant.filter((d) => d.id !== id));
       // Un devis ou une facture supprimé seul reste 90 jours restaurable (comme documents_historique en base).
       if (table === "documents" && ligne) data.corbeille_documents = [{ ligne: structuredClone(ligne), supprime_le: new Date().toISOString() }, ...data.corbeille_documents.filter((x) => x.ligne.id !== id)];
       data[table] = data[table].filter((r) => r.id !== id);
@@ -2555,6 +2573,7 @@ export function creer() {
       const x = data.corbeille_documents.find((c) => c.ligne.id === documentId);
       if (!x) throw new Error(tr("Document introuvable dans la corbeille (délai passé, ou déjà restauré)."));
       if (!data.dossiers.some((d) => d.id === x.ligne.dossier_id)) throw new Error(tr("Le dossier de ce document a été supprimé : restaurez d'abord le dossier."));
+      garderDeviseDossier(x.ligne.dossier_id, (avant) => [...avant, x.ligne]);
       data.documents.push(structuredClone(x.ligne));
       data.corbeille_documents = data.corbeille_documents.filter((c) => c !== x);
       journaliser("documents", "insert", x.ligne);

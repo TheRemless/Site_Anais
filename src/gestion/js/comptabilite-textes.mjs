@@ -73,6 +73,7 @@ const CAUSES = {
   partenaire_change: N_("{n} dont le prestataire a changé"),
   service_supprime: N_("{n} dont le service est supprimé"),
   avoir: N_("{n} à corriger par un avoir"),
+  prix_vente_devise: N_("{n} au prix à convertir"),
 };
 // Un motif que cet écran ne connaît pas (le calcul de la fiduciaire peut en ajouter) se dit avec les mots de l'écran Fiduciaire.
 const autreMotif = (code, n) => (MANQUE[code] ? tr("{n} : {motif}", { n, motif: tr(MANQUE[code]) }) : tr("{n} au calcul à revoir", { n }));

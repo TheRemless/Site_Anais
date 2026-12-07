@@ -7,7 +7,7 @@
 // La base renvoie tout ce que la personne a le droit de voir, toutes entreprises confondues : le tri se fait ici, sur l'entreprise ouverte.
 // Taxi n'émet pas de factures pour la fiduciaire (Jérémy, 17.11.2026) : chaque entreprise a un réglage « actif », réglable en bas de cet écran,
 // avec la date de départ, les préfixes des numéros, les titres et les mots du libellé (bloc réservé à qui a « gérer » et « réglages »).
-import { boutonsManque } from "./fiduciaire-actions.mjs";
+import { boutonsManque, noterPrixConverti } from "./fiduciaire-actions.mjs";
 import { etat } from "../etat.mjs";
 import { h, modal, toast, barreAction, confirmer, champ } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
@@ -16,7 +16,7 @@ import { facturesAPreparer } from "../comptabilite-calc.mjs";
 import { normaliser } from "../mobile-calc.mjs";
 import { rechercherFactures, trierFactures } from "../fiduciaire-liste-calc.mjs";
 import { reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
-import { TH, texteManque, netAZero, remplir } from "../fiduciaire-textes.mjs";
+import { TH, texteManque, netAZero, remplir, MANQUE } from "../fiduciaire-textes.mjs";
 import { resteNet } from "../paiements-partenaire-calc.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
 import { ongletsFiduciaire, lienService } from "./fiduciaire-onglets.mjs";
@@ -115,7 +115,8 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
     const d = (v) => (v ? formatDate(v) : "–");
     const lignes = c.cas === "sur_place"
       ? [[tr("Service payé"), tr("sur place, chez le prestataire")], [tr("Commission prévue"), m(c.commission_prevue)], [tr("Commission reçue"), m(c.commission_recue)], [tr("Reçue le"), d(c.commission_recue_le)]]
-      : [[tr("Service payé"), tr("chez nous")], [tr("Prix de vente (payé par le client)"), m(c.montant_vente)], [tr("Net prévu au prestataire"), m(c.net_prevu)], [tr("Net payé au prestataire"), m(c.net_paye)], [tr("Prestataire payé le"), d(c.paye_le)]];
+      : [[tr("Service payé"), tr("chez nous")], [tr("Prix de vente (payé par le client)"), c.devise_vente ? formatMontant(c.montant_vente, c.devise_vente) : m(c.montant_vente)], [tr("Net prévu au prestataire"), m(c.net_prevu)], [tr("Net payé au prestataire"), m(c.net_paye)], [tr("Prestataire payé le"), d(c.paye_le)]];
+    if (c.cas !== "sur_place" && c.devise_vente) lignes.splice(2, 0, [tr("Prix de vente en {devise}", { devise: ligne.devise }), m(c.vente_convertie)]);
     if (c.cas !== "sur_place" && Number(c.remise) > 0) lignes.splice(2, 0, [tr("Part de la remise de la facture du client"), `− ${m(c.remise)}`]);
     if (c.dossier_annule && c.cas !== "sur_place") lignes.push([tr("Dossier"), tr("annulé : aucune marge, le déjà facturé s'annule par un avoir")]);
     lignes.push([tr("Montant qui revient à l'agence"), m(c.cible)], [tr("Déjà facturé"), m(c.deja_facture)], [tr("Date de la facture"), d(c.date)]);
@@ -125,7 +126,9 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       h("div", { class: "modal-corps" }, h("p", { class: "aide" }, ligne.libelle), h("dl", { class: "calcul-fiduciaire" }, lignes.map(([a, b]) => [h("dt", null, a), h("dd", null, b)])),
         // Chaque manque a son action (retour du 02.12.2026) : la fenêtre se ferme, l'action s'ouvre, puis la liste se relit.
         c.manque && c.manque.length ? boutonsManque({ reservation_id: ligne.reservation_id, manque: c.manque, date_service: ligne.date_service }, { cx, vers: sortie, apres: () => { fermer(); charger().then(() => rendre()); } }) : null,
-        h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))))
+        h("div", { class: "actions" },
+          c.devise_vente && c.vente_convertie !== null && c.vente_convertie !== undefined ? h("button", { class: "secondaire", type: "button", onclick: () => { fermer(); noterPrixConverti(ligne.reservation_id, { cx, apres: () => charger().then(() => rendre()) }); } }, tr("Corriger le prix converti")) : null,
+          h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Fermer"))))
     );
   }
 
@@ -150,6 +153,8 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
     const est_avoir = l.type === "avoir";
     const revoir = l.a_revoir && !l.type;
     const ancien = (l.manque || []).includes("partenaire_change");
+    // Dossier en devise étrangère sans prix converti : rien à créer tant qu'il n'est pas noté (migration 285).
+    const aConvertir = !l.type && !revoir && (l.manque || []).includes("prix_vente_devise");
     // Le service d'une ligne « à revoir » : la correction se fait dans son dossier, l'avoir passe en second (relecture R446-03).
     const resa = revoir && !ancien ? cx.db.reservations.find((x) => x.id === l.reservation_id) || null : null;
     const detail = [];
@@ -196,7 +201,10 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
     const reparer = !manqueDest || revoir || thai ? null
       : !l.destinataire_nom ? (service && peut("dossiers.ecrire") ? h("a", { class: "bouton principal", href: sortie(`${lienService(service)}&modifier=prestataire`) }, tr("Choisir le prestataire")) : null)
       : idPartenaire && cx.partenaireDe(idPartenaire) && peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: async () => (await import("./comptabilite-gestes.mjs")).completerAdresse(cx.id, idPartenaire, () => charger().then(() => rendre())) }, tr("Ajouter l'adresse")) : null;
-    const bouton = revoir
+    if (aConvertir) detail.push(h("p", { class: "avertissement" }, tr(MANQUE.prix_vente_devise)));
+    const bouton = aConvertir
+      ? (!simple && peut("partenaires.nets") && peut("fiduciaire.gerer") ? h("button", { class: "principal", type: "button", onclick: () => noterPrixConverti(l.reservation_id, { cx, apres: () => charger().then(() => rendre()) }) }, tr("Noter le prix converti")) : null)
+      : revoir
       ? (!simple
           ? [
               resa ? h("a", { class: "bouton principal", href: sortie(lienService(resa)) }, tr("Ouvrir le service")) : null,
@@ -208,7 +216,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
     return h(
       "article",
       { class: `fid-carte${est_avoir ? " avoir" : ""}${revoir ? " a-revoir" : ""}` },
-      h("div", { class: "fid-carte-haut" }, h("div", null, titreCarte(l), detail), h("div", { class: "fid-montant" }, revoir ? null : h("strong", null, formatMontant(est_avoir ? -l.montant : l.montant, l.devise)), est_avoir ? h("span", { class: "tag" }, tr("Avoir")) : null)),
+      h("div", { class: "fid-carte-haut" }, h("div", null, titreCarte(l), detail), h("div", { class: "fid-montant" }, revoir || aConvertir ? null : h("strong", null, formatMontant(est_avoir ? -l.montant : l.montant, l.devise)), est_avoir ? h("span", { class: "tag" }, tr("Avoir")) : null)),
       revoir && !simple && !ancien ? h("p", { class: "aide" }, tr("L'avoir est définitif : il annule les {montant} facturés et ne se supprime pas.", { montant: formatMontant(l.deja_facture, l.devise) })) : null,
       h("div", { class: "actions" }, bouton, !simple && peut("partenaires.nets") && !ancien && !(l.manque || []).includes("service_supprime") ? h("button", { class: "lien", type: "button", onclick: () => revoirCalcul(l) }, tr("Revoir le calcul")) : null)
     );

@@ -2,6 +2,7 @@ import { variantesProposees } from "../reglages-calc.mjs";
 import { etat, modifier, nomClient, reglages, naviguer, peut, chargerDocument, moduleActif, versionsDocument, estAdmin } from "../etat.mjs";
 import { h, champ, toast, num, vider, icone, modal, confirmer, barreAction } from "../ui.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusSaisie } from "./champ-montant.mjs";
+import { refusDevise } from "../devise-paiements-calc.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { retirerLigne, remettreLignes } from "../lignes-annulation-calc.mjs";
 import { prixVenteFige } from "../partenaires-calc.mjs";
@@ -109,6 +110,11 @@ function editeurVue(id) {
         enConflit = true;
         bandeauConflit.hidden = false;
         statut.textContent = tr("Non enregistré : document modifié par une autre personne");
+      } else if (err.refusDevise) {
+        // Un paiement noté ailleurs depuis l'ouverture : la devise ne peut plus changer, un nouvel essai serait refusé de même.
+        enConflit = true;
+        statut.textContent = tr("Non enregistré : rechargez la page");
+        toast(err.message, true);
       } else {
         statut.textContent = tr("Échec de l'enregistrement, nouvel essai dans quelques secondes");
         toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
@@ -346,6 +352,7 @@ function editeurVue(id) {
         c.devise = e.target.value;
         // Une devise ne peut pas être son propre équivalent.
         eq.lignes = eq.lignes.filter((l) => l.code !== devDoc());
+        majRecu();
         dessinerLignes();
         if (eq.actif && !eq.lignes.length) return ajouterEquivalent();
         dessinerEquivalents();
@@ -354,6 +361,11 @@ function editeurVue(id) {
     },
     devisesProposees.map((d) => h("option", { value: d }, d))
   );
+  // Un paiement noté prend la devise de ce document : elle ne change plus (devise-paiements-calc.mjs, migration 285).
+  const autres = etat.db.documents.filter((x) => x.dossier_id === dossier.id && x.id !== doc.id);
+  const deviseFigee = !!refusDevise({ documentsAvant: [...autres, doc], documentsApres: [...autres, { ...doc, contenu: { ...c, devise: "?" } }], paiements, deviseEntreprise: regl.devise });
+  deviseSel.disabled = deviseFigee;
+  const aideDevise = deviseFigee ? tr("Des paiements sont notés en {devise} dans ce dossier : la devise ne change plus. Pour la changer, retirez-les d'abord (fiche du dossier, onglet Paiements), puis notez-les à nouveau.", { devise: devDoc() }) : undefined;
 
   const pied = h("select", { id: "d-pied", value: c.pied, onchange: (e) => ((c.pied = e.target.value), change()) }, h("option", { value: "qr" }, tr("Coordonnées et informations de paiement")), h("option", { value: "email" }, tr("Renvoi vers le message de paiement")));
   const textePerso = h("div");
@@ -456,6 +468,7 @@ function editeurVue(id) {
 
   // ---- Montant reçu (facture) --------------------------------------------------------------------------
   let blocRecu = null;
+  let majRecu = () => {};
   if (estFacture) {
     const manuel = h("input", { id: "d-recu-manuel", type: "checkbox", checked: c.montant_recu != null });
     if (c.montant_recu == null) manuel.checked = false;
@@ -484,7 +497,15 @@ function editeurVue(id) {
     montantVivant(valeur, () => c.montant_recu, (v) => (c.montant_recu = v ?? 0));
     majInfo();
     const libelleRecu = h("input", { id: "d-recu-lib", value: c.libelle_recu || "", placeholder: tr("Montant reçu"), oninput: (e) => ((c.libelle_recu = e.target.value.trim() || null), change()) });
-    blocRecu = h("fieldset", null, h("legend", null, tr("Montant reçu")), info, h("label", { class: "case", for: "d-recu-manuel" }, manuel, tr("Saisir le montant à la main")), champ(tr("Montant reçu ({devDoc})", { devDoc: devDoc() }), valeur), champ(tr("Intitulé affiché sur la facture"), libelleRecu, tr("Par exemple « Acompte reçu ».")));
+    const champRecu = champ(tr("Montant reçu ({devDoc})", { devDoc: devDoc() }), valeur);
+    // La devise du document vient de changer : la phrase, l'étiquette et « Compris » la suivent sans rechargement.
+    majRecu = () => {
+      majInfo();
+      const etiquette = champRecu.querySelector("label");
+      if (etiquette) etiquette.textContent = tr("Montant reçu ({devDoc})", { devDoc: devDoc() });
+      valeur.dispatchEvent(new Event("valeur-posee"));
+    };
+    blocRecu = h("fieldset", null, h("legend", null, tr("Montant reçu")), info, h("label", { class: "case", for: "d-recu-manuel" }, manuel, tr("Saisir le montant à la main")), champRecu, champ(tr("Intitulé affiché sur la facture"), libelleRecu, tr("Par exemple « Acompte reçu ».")));
     montrerCompris(valeur, devDoc, lireMontant);
   }
 
@@ -827,7 +848,7 @@ function editeurVue(id) {
   const formulaire = h(
     "div",
     { class: "editeur-form" },
-    h("fieldset", null, h("legend", null, tr("En-tête")), h("div", { class: "grille-form" }, champ(tr("Date d'émission"), date), champ(tr("Colonnes"), colonnes), champ(tr("Devise du document"), deviseSel)), champ(tr("Titre dans la bande de couleur"), bandeau), champ(tr("Prestataire du service (facultatif)"), prestataire), h("div", { class: "grille-form" }, champ(tr("Langue du document"), selLangue), modes.length > 1 ? champ(tr("Informations de paiement"), selPaiement) : null, h("div", null, champ(tr("Numéro affiché (facultatif)"), numeroDoc, numeroBloque ? tr("Document envoyé : le numéro ne change plus.") : tr("Remplace la référence du dossier sur ce document.")), deverrouillerNumero))),
+    h("fieldset", null, h("legend", null, tr("En-tête")), h("div", { class: "grille-form" }, champ(tr("Date d'émission"), date), champ(tr("Colonnes"), colonnes), champ(tr("Devise du document"), deviseSel, aideDevise)), champ(tr("Titre dans la bande de couleur"), bandeau), champ(tr("Prestataire du service (facultatif)"), prestataire), h("div", { class: "grille-form" }, champ(tr("Langue du document"), selLangue), modes.length > 1 ? champ(tr("Informations de paiement"), selPaiement) : null, h("div", null, champ(tr("Numéro affiché (facultatif)"), numeroDoc, numeroBloque ? tr("Document envoyé : le numéro ne change plus.") : tr("Remplace la référence du dossier sur ce document.")), deverrouillerNumero))),
     h("fieldset", null, h("legend", null, tr("Contenu")), listeLignes, h("div", { class: "ajouts" }, moduleActif("catalogue") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ajoute(nouvelleLigne("bloc", { intro: "comprenant:" })) }, tr("Ajouter un bloc de formule")) : null, h("button", { class: "secondaire petit", type: "button", onclick: () => ajoute(nouvelleLigne("ligne")) }, tr("Ajouter une ligne")), h("button", { class: "secondaire petit", type: "button", onclick: () => ajoute(nouvelleLigne("remise")) }, tr("Ajouter une remise")), h("button", { class: "secondaire petit", type: "button", onclick: () => ajoute(nouvelleLigne("texte")) }, tr("Ajouter une note")), peut("partenaires.lire") && moduleActif("partenaires") && (etat.db.prestations.length || etat.db.trajets.length) ? h("button", { class: "principal petit", type: "button", onclick: () => choisirPrestation({ langue: c.langue, devise: devDoc(), onAjout: (lignes) => { lignes.forEach((l) => c.lignes.push(l)); dessinerLignes(); change(); } }) }, tr("Prestation d'un partenaire")) : null), moduleActif("catalogue") ? champ(tr("Catalogue"), depuisCatalogue) : null, totalTexte),
     blocRecu,
     h(
