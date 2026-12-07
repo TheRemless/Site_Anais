@@ -391,6 +391,8 @@ export function listeDossiers() {
     cols.push([tri(tr("Client"), "client", "col-client", tr("Client (A à Z)")), (x) => h("td", { class: "col-client" }, h("a", { class: "fort", href: `#/dossier/${x.r.dossier.id}` }, nomClient(x.r.client)), agence ? null : h("small", { class: "ref-sous" }, x.r.dossier.ref))]);
     cols.push([h("th", { scope: "col", class: "col-intitule" }, taxi ? tr("Course") : agence ? tr("Voyage") : tr("Prestation")), (x) => h("td", { class: "col-intitule" }, x.i.titre || "—", x.i.autres ? h("span", { class: "plus-n", title: pluriel(x.i.autres, N_("{n} autre service"), N_("{n} autres services")) }, ` +${x.i.autres}`) : null)]);
     cols.push([tri(agence ? tr("Départ") : tr("Date"), agence ? "depart" : "date", "col-date"), (x) => h("td", { class: "col-date" }, ...celluleDate(x, parJour))]);
+    // Taxi : le chauffeur de la course (le partenaire de sa réservation), comme la maquette.
+    if (taxi) cols.push([h("th", { scope: "col", class: "col-chauffeur" }, tr("Chauffeur")), (x) => h("td", { class: "col-chauffeur" }, [...new Set(x.services.map((s) => ((etat.db.partenaires || []).find((p) => p.id === s.partenaire_id) || {}).nom).filter(Boolean))].join(", "))]);
     cols.push([h("th", { scope: "col", class: "col-statut" }, tr("Statut")), (x) => h("td", { class: "col-statut" }, statutCourt(x))]);
     if (voir) {
       cols.push([tri(taxi ? tr("Prix {devise}", { devise }) : agence ? tr("Total") : tr("Total {devise}", { devise }), "total", "montant col-total"), (x) => h("td", { class: "montant col-total" }, ...celluleTotal(x))]);

@@ -471,3 +471,6 @@ th.montant { text-align: right; }
   .lst-nouveau-ecran .lst-aide-cat { display: block; margin: 8px 0; }
 }
 @media screen and (min-width: 900px) and (max-width: 1000px) { .lst .tableau-dossiers th.col-intitule, .lst .tableau-dossiers td.col-intitule { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } }
+.tableau-dossiers .col-chauffeur { width: 150px; } .lst-zone.avec-panneau .col-chauffeur { width: 0; padding: 0 !important; overflow: hidden; visibility: hidden; font-size: 0; }
+/* Le titre de la boîte dit déjà « Client » : le libellé du champ de recherche reste pour le lecteur d'écran seulement. */
+.lst-nouveau-ecran .formulaire fieldset:first-of-type > .champ:first-of-type > label[for="client"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

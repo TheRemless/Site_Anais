@@ -7,6 +7,7 @@ export const EN_FIDELE_LISTES = {
   "Aucune course à venir": "No upcoming ride",
   "Autres filtres": "More filters",
   "Choisir plusieurs": "Select several",
+  "Chauffeur": "Driver",
   "Client, réf., téléphone": "Client, ref., phone",
   "Client, réf., téléphone, hôtel": "Client, ref., phone, hotel",
   "Cochez les dossiers": "Tick the files",
