@@ -86,8 +86,9 @@ export function bande(reservations, ajd, { ecartes = new Set(), prestationDe = n
   return jours.map((iso) => ({ iso, n: n.get(iso) }));
 }
 
-// Un contrat de partenaire échu : l'alerte du départ (la liste est celle de contratsAEcheance avec 0 jour de marge).
-export const partenairesEchus = (contrats) => new Set((contrats || []).filter((c) => c.passe).map((c) => c.partenaire.id));
+// Un contrat de partenaire échu : l'alerte du départ, avec sa date de fin (« Contrat échu le 30.11 »). La liste est celle de contratsAEcheance
+// avec 0 jour de marge. Rend une Map id du partenaire → date de fin (ou null).
+export const partenairesEchus = (contrats) => new Map((contrats || []).filter((c) => c.passe).map((c) => [c.partenaire.id, c.fin || null]));
 
 // ---- Rappels de demain --------------------------------------------------------------------------------------------------------------
 // Les clients qui partent demain et n'ont pas reçu le rappel : une trace d'annonce (details.pickup_annonce) l'éteint, comme au Point du soir.
@@ -107,8 +108,10 @@ export function rappelsDeDemain(reservations, demain, { ecartes = new Set(), pre
 // ---- Préparé pour vous --------------------------------------------------------------------------------------------------------------
 // Ce qui attend un toucher, sans rien envoyer. `n` : rappels (clients), vouchers, factures, confirmations (Taxi : le rappel de la veille).
 // Chaque ligne dit où elle mène : `cible` « soir » (le Point du soir) ou « afaire » (le groupe de À faire), `un` : le dossier quand il n'y en a qu'un.
-export function preparePourVous({ rappels = 0, vouchers = [], factures = [], confirmations = 0, taxi = false } = {}) {
+// Agence : `relances`, les soldes en retard à relancer (le groupe de À faire).
+export function preparePourVous({ rappels = 0, vouchers = [], factures = [], confirmations = 0, relances = 0, taxi = false } = {}) {
   const lignes = [];
+  if (relances) lignes.push({ cle: "relances", n: relances, cible: "afaire" });
   if (taxi) {
     if (confirmations) lignes.push({ cle: "confirmations", n: confirmations, cible: "soir" });
     return lignes;
@@ -121,9 +124,10 @@ export function preparePourVous({ rappels = 0, vouchers = [], factures = [], con
 
 // ---- À faire ------------------------------------------------------------------------------------------------------------------------
 // Un groupe par sorte de geste, avec son compteur. Un groupe vide n'existe pas. L'ordre est celui d'une journée : prévenir, envoyer, rendre, encaisser.
-export const ORDRE_GROUPES = ["vouchers", "factures", "remboursements", "encaissements", "commissions", "confirmations"];
-export function groupesAFaire({ vouchers = [], factures = [], remboursements = [], encaissements = [], commissions = [], confirmations = [] } = {}) {
-  const tous = { vouchers, factures, remboursements, encaissements, commissions, confirmations };
+// `rappelsDepart` : les rappels avant le départ (client, partenaire) des deux prochaines heures encore à faire, en tête : c'est le plus pressé.
+export const ORDRE_GROUPES = ["rappelsDepart", "vouchers", "factures", "remboursements", "encaissements", "commissions", "confirmations"];
+export function groupesAFaire({ rappelsDepart = [], vouchers = [], factures = [], remboursements = [], encaissements = [], commissions = [], confirmations = [] } = {}) {
+  const tous = { rappelsDepart, vouchers, factures, remboursements, encaissements, commissions, confirmations };
   return ORDRE_GROUPES.map((cle) => ({ cle, items: tous[cle] })).filter((g) => g.items.length);
 }
 

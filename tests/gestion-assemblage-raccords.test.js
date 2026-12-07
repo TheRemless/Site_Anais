@@ -34,7 +34,8 @@ test("D5 : une facture partie puis modifiée entre dans « À faire » avec fich
 
 test("D5 : la colonne d'Aujourd'hui demande les renvois, ne redit pas un remboursement et lit le calcul sans module neuf", () => {
   const cote = lire("src/gestion/js/views/aujourdhui-cote.mjs");
-  assert.match(cote, /aFaire\(voirArgent \? rs : resumes\(\), ajd, reglages\(\), \{ fiche: true, facturesARenvoyer: lire\.renvois \}\)\.filter\(\(t\) => t\.type !== "a_rembourser"/);
+  assert.match(cote, /aFaire\(voirArgent \? rs : resumes\(\), ajd, reglages\(\), \{ fiche: true, facturesARenvoyer: lire\.renvois \}\)\)/);
+  assert.match(cote, /suiviDe\(\)\.filter\(\(t\) => t\.type !== "a_rembourser"/);
   assert.match(cote, /const renvoisPermis = !taxi && peut\("documents\.ecrire"\);/, "le droit d'écrire les documents, comme « Renvoyer la facture » de la fiche ; jamais en Taxi");
   assert.match(cote, /const \{ etatEnvoi, factureARenvoyer \} = await import\("\.\/dossier\.mjs"\);/);
   assert.match(lire("src/gestion/js/views/dossier.mjs"), /export \{ etatEnvoi \} from "\.\.\/documents-calc\.mjs";\nexport \{ factureARenvoyer \} from "\.\.\/dossier-resume-calc\.mjs";/);
@@ -81,7 +82,7 @@ test("D19 et D21 : pastille et relance par des modules déjà chargés à la dem
   assert.match(fiche, /Promise\.all\(\[import\("\.\/voucher-envoi-blocage\.mjs"\), import\("\.\/listes-css\.mjs"\)\]\)/);
   assert.match(fiche, /const relancerSolde = droit\.finances && !excursions && !taxi && r\.reste > 0 \?/);
   assert.match(fiche, /import\("\.\/messages-dossier\.mjs"\)\.then\(\(m\) => \{\n\s+if \(!m\.soldeEnRetard\(/);
-  assert.match(cote, /const relance = \(t\) => listes && agence && voirArgent && \(t\.type === "solde_du" \|\| t\.type === "solde_proche"\) && listes\.soldeEnRetard\(/);
+  assert.match(cote, /const enRetard = \(t\) => !!listes && agence && voirArgent && \(t\.type === "solde_du" \|\| t\.type === "solde_proche"\) && listes\.soldeEnRetard\(/);
   assert.match(lire("src/gestion/js/views/messages-dossier.mjs"), /^export \{ soldeEnRetard \} from "\.\.\/messages-calc\.mjs";$/m);
 });
 
@@ -204,7 +205,9 @@ test("constat 12 : « Aujourd'hui » écrit le jour du fuseau de l'entreprise, q
     assert.deepEqual(r, { jour: "2026-12-06", longue: "Dimanche 6 décembre" }, `appareil en ${tz}`);
   }
   const dash = lire("src/gestion/js/views/dashboard.mjs");
-  assert.match(dash, /h\("p", \{ class: "sous" \}, dateLongue\(jourLocal\(\)\)\)/);
+  // Refonte fidèle (07.12.2026) : seule l'Agence dit la date à côté du titre ; elle vient du jour de l'entreprise (memo.ajd = jourLocal()).
+  assert.match(dash, /h\("span", \{ class: "aj-date" \}, dateLongue\(memo\.ajd\)\)/);
+  assert.match(dash, /const ajd = jourLocal\(\);/);
   assert.doesNotMatch(dash, /dateLongue\(\)/, "aucune date d'appareil à l'écran");
 });
 

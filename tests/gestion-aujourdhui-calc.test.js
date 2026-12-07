@@ -122,6 +122,8 @@ test("preparePourVous : rappels, vouchers, factures ; rien de vide ; Taxi seulem
   assert.deepEqual(l.map((x) => [x.cle, x.n, x.cible, x.un || null]), [["rappels", 4, "soir", null], ["vouchers", 2, "afaire", null], ["factures", 1, "afaire", "d3"]]);
   assert.deepEqual(preparePourVous({ taxi: true, confirmations: 3, rappels: 9, vouchers: [{}] }).map((x) => x.cle), ["confirmations"]);
   assert.deepEqual(preparePourVous({ taxi: true }), []);
+  // Agence : les soldes en retard à relancer, vers « À faire ».
+  assert.deepEqual(preparePourVous({ relances: 2 }).map((x) => [x.cle, x.n, x.cible]), [["relances", 2, "afaire"]]);
 });
 
 test("groupesAFaire : un groupe par geste, dans l'ordre d'une journée, un groupe vide n'existe pas", async () => {
@@ -129,6 +131,8 @@ test("groupesAFaire : un groupe par geste, dans l'ordre d'une journée, un group
   assert.deepEqual(groupesAFaire({}), []);
   const g = groupesAFaire({ encaissements: [1, 2, 3], vouchers: [1], commissions: [1, 2], remboursements: [] });
   assert.deepEqual(g.map((x) => [x.cle, x.items.length]), [["vouchers", 1], ["encaissements", 3], ["commissions", 2]]);
+  // Les rappels avant le départ (deux prochaines heures) passent en tête : c'est le plus pressé.
+  assert.deepEqual(groupesAFaire({ vouchers: [1], rappelsDepart: [1, 2] }).map((x) => x.cle), ["rappelsDepart", "vouchers"]);
 });
 
 test("encaissementsDus : un reste dont le premier service est aujourd'hui ou avant ; l'annulé, le soldé et le futur n'y sont pas", async () => {
@@ -166,5 +170,7 @@ test("partenairesEchus : seulement les contrats terminés, pas ceux qui finissen
   const { partenairesEchus } = await load();
   const s = partenairesEchus([{ partenaire: { id: "p1" }, passe: true }, { partenaire: { id: "p2" }, passe: false }]);
   assert.ok(s.has("p1") && !s.has("p2"));
+  // La date de fin accompagne l'alerte du départ (« Contrat échu le 30 nov. »).
+  assert.equal(partenairesEchus([{ partenaire: { id: "p1" }, passe: true, fin: "2026-11-30" }]).get("p1"), "2026-11-30");
   assert.equal(partenairesEchus(null).size, 0);
 });
