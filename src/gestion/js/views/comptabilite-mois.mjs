@@ -61,7 +61,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   // Maquette D : chaque étape a un corps (trois exemples, ce qui reste à savoir, le geste). Au téléphone il se déplie sous la ligne ; au bureau il
   // passe dans le panneau de droite (placerCorps, plus bas). Le corps est un seul nœud, déplacé : ses gestes et ses dépliés restent vivants.
   const corps = new Map();
-  const VUE = (x) => (x.cle === "salaires" ? tr("Salaires") : nomOnglet(ONGLET[x.cle], contexteEntreprise(entite).modeTaxi()));
+  const VUE = (x) => (x.cle === "salaires" ? tr("Salaires") : nomOnglet(ONGLET[x.cle]));
   const exemples = (e, x) => {
     const cx = contexteEntreprise(e.id);
     const ligne = (titre, sous, montant) => h("li", null, h("span", { class: "compta-d-t" }, titre, sous ? h("small", null, sous) : null), montant ? h("b", null, montant) : null);

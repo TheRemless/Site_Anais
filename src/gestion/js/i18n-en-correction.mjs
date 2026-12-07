@@ -26,7 +26,7 @@ export const EN_CORRECTION = {
   "À recevoir du partenaire : {reste}.": "To receive from the partner: {reste}.",
   "Saisissez la nouvelle commission (0 ou plus, deux décimales au plus).": "Enter the new commission (0 or more, two decimals at most).",
   "Saisissez le nouveau prix (plus que 0, deux décimales au plus).": "Enter the new price (more than 0, two decimals at most).",
-  "Le partenaire a déjà versé plus que ce montant : annulez d'abord la réception dans « Reçues ces derniers jours ».": "The partner has already paid more than this amount: first cancel the receipt in “Received in the last days”.",
+  "Le partenaire a déjà versé plus que ce montant : annulez d'abord la réception dans « Commissions reçues ».": "The partner has already paid more than this amount: first cancel the receipt in “Received commissions”.",
   "La commission dépasse le prix de vente.": "The commission is higher than the selling price.",
   "Rien ne change : modifiez la commission ou le prix.": "Nothing changes: change the commission or the price.",
   "Choisissez le motif de la correction.": "Choose the reason for the correction.",

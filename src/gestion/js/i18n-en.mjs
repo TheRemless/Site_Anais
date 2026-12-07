@@ -474,7 +474,6 @@ export const EN = {
   "Le dossier revient dans les commissions à recevoir.": "The file goes back to the commissions to receive.",
   "versement partiel le {date}": "partial payment on {date}",
   "Ce que chaque partenaire doit encore, dossier par dossier.": "What each partner still owes, file by file.",
-  "Reçues ces {jours} derniers jours ({n})": "Received in the last {jours} days ({n})",
   // Faire évoluer l'outil depuis l'Assistant (20.11.2026)
   "Seule une administratrice peut demander une amélioration.": "Only an administrator can request an improvement.",
   "Cette proposition n'existe plus.": "This proposal no longer exists.",
@@ -1004,11 +1003,9 @@ export const EN = {
   "Aucun partenaire pour l'instant": "No partners yet",
   "Aucun service pour l'instant. Ajoutez une excursion, un transfert ou une activité de la base partenaires.": "No services yet. Add an excursion, a transfer or an activity from the partner database.",
   "Aucun tarif enregistré pour ce partenaire.": "No rates recorded for this partner.",
-  "Aucun tarif ne correspond": "No rate matches",
   "Aucun taux dans les réglages : à saisir.": "No rate in the settings: enter one.",
   "Aucune": "None",
   "Aucune donnée sur la période.": "No data over the period.",
-  "Aucune entrée.": "No entries.",
   "Aucune facture en attente de paiement": "No invoices awaiting payment",
   "Aucune image": "No image",
   "Aucune ligne. Ajoutez un bloc de formule ou une ligne depuis le catalogue ci-dessous.": "No lines. Add a package block or a line from the catalogue below.",
@@ -1343,7 +1340,6 @@ export const EN = {
   "Facultatif : sans date, le dossier reste « Dates à fixer ».": "Optional: without a date, the file stays “Dates to be set”.",
   "Rechercher un client": "Search for a client",
   "Effacer la recherche": "Clear the search",
-  "Essayez une autre famille, un autre partenaire ou effacez la recherche.": "Try another category, another partner or clear the search.",
   "Essayez une autre recherche.": "Try another search.",
   "Étiquette au-dessus du client (vide : aucune)": "Label above the client (empty: none)",
   "Étiquette du prestataire du service": "Label of the service provider",
@@ -4775,3 +4771,4 @@ import { EN_FIDELE_AUJ } from "./i18n-en-fidele-aujourdhui.mjs"; for (const [k, 
 import { EN_FIDELE_FICHE } from "./i18n-en-fidele-fiche.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_FICHE)) if (!(k in EN)) EN[k] = v; // refonte fidèle : fiche dossier et fiche client
 import { EN_FIDELE_LISTES } from "./i18n-en-fidele-listes.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_LISTES)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Dossiers, Clients, Partenaires, Catalogue, Nouveau
 import { EN_FIDELE_PILOTAGE } from "./i18n-en-fidele-pilotage.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_PILOTAGE)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Argent, Pilotage, Assistant, Réglages, Signaler, retours
+import { EN_COMMISSIONS } from "./i18n-en-commissions.mjs"; for (const [k, v] of Object.entries(EN_COMMISSIONS)) if (!(k in EN)) EN[k] = v; // écran Commissions de Taxi et listes filtrables (07.12.2026)

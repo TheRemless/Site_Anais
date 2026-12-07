@@ -12,13 +12,14 @@ import { apercuFacture } from "./suivi-facture.mjs";
 import { separerNets } from "../nets-documents.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { jourLocal } from "../contexte-org.mjs";
+import { listeFiltrable } from "./liste-filtrable.mjs";
+import { somme } from "../liste-filtrable-calc.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
 import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
 
 // Un seul encaissement à la fois, même si l'écran est redessiné pendant l'envoi : pas de double clic, pas de double encaissement.
 let envoiEnCours = false;
 const CLE_MOYEN = "gestion-encaisser-moyen";
-const JOURS_RECUES = 90;
 
 const lireMoyen = () => {
   try {
@@ -103,7 +104,8 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
   // Corriger une commission (ou le prix et la commission) : la personne voit les nets et écrit dans les dossiers. Jamais Mook, jamais le partenaire.
   const corrige = ecrit && voitNets();
   const retour = lireRetour(cx.id);
-  const recues = recuesParPartenaire(cx.db.reservations, netDe, { ecartees, depuis: ajouterJours(ajd, -JOURS_RECUES) });
+  // Toutes les commissions reçues, sans limite de durée (la liste se filtre et se trie, voir plus bas).
+  const recues = recuesParPartenaire(cx.db.reservations, netDe, { ecartees });
   const total = sommeRestes(partenaires.flatMap((p) => p.dossiers));
   const moyens = (reglages().listes.moyens || []).filter((m) => !m.archive);
   const nomMoyen = (id) => {
@@ -470,7 +472,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
     const erreurs = {
       commission: tr("Saisissez la nouvelle commission (0 ou plus, deux décimales au plus)."),
       prix: tr("Saisissez le nouveau prix (plus que 0, deux décimales au plus)."),
-      sous_recu: tr("Le partenaire a déjà versé plus que ce montant : annulez d'abord la réception dans « Reçues ces derniers jours »."),
+      sous_recu: tr("Le partenaire a déjà versé plus que ce montant : annulez d'abord la réception dans « Commissions reçues »."),
       au_dessus_prix: tr("La commission dépasse le prix de vente."),
       inchange: tr("Rien ne change : modifiez la commission ou le prix."),
       motif: tr("Choisissez le motif de la correction."),
@@ -566,10 +568,12 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
     chargerDossier(d.dossier_id).then(majRecap).catch(() => {});
   };
 
-  // ---- Reçues ces derniers jours : revoir un encaissement, annuler une erreur -----------------------------------------------------
+  // ---- Reçues, sans limite de durée : revoir un encaissement, annuler une erreur ----------------------------------------------------
   const annuler = async (d) => {
     const dossier = dossierDe(d.dossier_id);
-    const ok = await confirmer(tr("Annuler la réception de {montant} pour {client} ? Le dossier revient dans les commissions à recevoir.", { montant: prix(d.recu), client: clientDuDossier(dossier) || (dossier && dossier.ref) || "" }), tr("Annuler la réception"), true, tr("Garder"));
+    // Une réception ancienne a pu entrer dans un relevé ou une facture déjà envoyés : on le dit avant d'annuler.
+    const ancienne = !!d.le && d.le < ajouterJours(ajd, -90);
+    const ok = await confirmer((ancienne ? tr("Cette réception date de plus de 90 jours : si son mois a déjà été relevé ou envoyé à la fiduciaire, le relevé sera marqué modifié.") + " " : "") + tr("Annuler la réception de {montant} pour {client} ? Le dossier revient dans les commissions à recevoir.", { montant: prix(d.recu), client: clientDuDossier(dossier) || (dossier && dossier.ref) || "" }), tr("Annuler la réception"), true, tr("Garder"));
     if (!ok || envoiEnCours) return;
     envoiEnCours = true;
     try {
@@ -582,7 +586,8 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       rafraichir();
     }
   };
-  const ligneRecue = (d) => {
+  // Une commission reçue (un dossier chez un partenaire) telle que la liste la décrit ; `annuler(d)` défait la réception.
+  const decrireRecue = (d, partenaireId) => {
     const dossier = dossierDe(d.dossier_id);
     const quoi = [
       d.partiel ? tr("versement partiel le {date}", { date: formatDate(d.le) }) : tr("reçue le {date}", { date: formatDate(d.le) }),
@@ -592,19 +597,44 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       d.parCorrection ? tr("soldée par correction") : null,
     ].filter(Boolean);
     const nom = clientDuDossier(dossier) || (dossier && dossier.ref) || tr("Dossier");
-    return h(
-      "li",
-      { class: "enc-dossier" },
-      h(
-        "div",
-        { class: "enc-case" },
-        h("span", { class: "enc-texte" }, h("a", { class: "enc-client", href: lien(`#/dossier/${d.dossier_id}`), onclick: () => noterRetour(d.dossier_id, coches, cx.id) }, nom), h("span", { class: "enc-detail" }, [dossier && dossier.ref, servicesTexte(d.reservations)].filter(Boolean).join(" · ")), h("span", { class: "enc-detail" }, quoi.join(", "))),
-        h("strong", { class: "enc-montant" }, prix(d.recu))
-      ),
-      ecrit ? h("button", { class: "lien", type: "button", onclick: () => annuler(d) }, tr("Annuler")) : null
-    );
+    const services = servicesTexte(d.reservations);
+    const partenaire = nomDe(partenaireId);
+    return { ...d, cle: d.cle, dossier, nom, ref: (dossier && dossier.ref) || "", services, quoi, partenaire, partenaire_id: partenaireId || "", texte: [nom, dossier && dossier.ref, services, modeTaxi() ? "" : partenaire, d.moyen ? nomMoyen(d.moyen) : "", d.motif ? libelleMotif(d.motif) : ""].filter(Boolean).join(" ") };
   };
-  const nbRecues = recues.reduce((s, p) => s + p.dossiers.length, 0);
+  const lignesRecues = recues.flatMap((p) => p.dossiers.map((d) => decrireRecue(d, p.partenaire_id)));
+  const nbRecues = lignesRecues.length;
+  // La liste des commissions reçues : recherche, versements partiels et écarts, mois de réception, partenaire (pas pour Taxi : ses chauffeurs ne sont pas
+  // connus de l'outil), tri sur chaque colonne ; le pied additionne ce qui est affiché.
+  const sectionRecues = () => {
+    const partenairesRecus = [...new Map(lignesRecues.map((l) => [l.partenaire_id, l.partenaire])).entries()];
+    const colonnes = [
+      { cle: "date", titre: tr("Reçue le"), rendu: (l) => formatDate(l.le), tri: (l) => l.le || "", mobile: "sous" },
+      { cle: "client", titre: tr("Client"), rendu: (l) => h("span", null, h("a", { class: "enc-client", href: lien(`#/dossier/${l.dossier_id}`), onclick: () => noterRetour(l.dossier_id, coches, cx.id) }, l.nom), l.ref ? h("small", { class: "liste-sous" }, l.ref) : null), tri: (l) => l.nom, mobile: "titre" },
+      ...(modeTaxi() ? [] : [{ cle: "partenaire", titre: tr("Partenaire"), rendu: (l) => l.partenaire, tri: (l) => l.partenaire, mobile: "sous" }]),
+      { cle: "detail", titre: tr("Détail"), rendu: (l) => h("span", null, l.services, h("small", { class: "liste-sous" }, l.quoi.join(", "))), rendu_mobile: (l) => [l.services, l.quoi.join(", ")].filter(Boolean).join(" · "), tri: (l) => l.services, mobile: "pied" },
+      { cle: "recu", titre: tr("Reçu"), num: true, rendu: (l) => prix(l.recu), tri: (l) => l.recu, mobile: "droite" },
+    ];
+    return listeFiltrable({
+      id: `commissions-recues|${cx.id}`,
+      lignes: lignesRecues,
+      texte: (l) => l.texte,
+      recherche: { placeholder: modeTaxi() ? tr("Client, référence, course") : tr("Client, partenaire, référence"), libelle: tr("Rechercher une commission reçue") },
+      puces: [
+        { valeur: "", libelle: tr("Toutes") },
+        { valeur: "partiel", libelle: tr("Versements partiels"), test: (l) => l.partiel },
+        { valeur: "ecart", libelle: tr("Avec écart"), test: (l) => !!l.ecart },
+      ],
+      date: (l) => l.le,
+      libelleMois: tr("Mois de réception"),
+      extras: modeTaxi() || partenairesRecus.length < 2 ? [] : [{ cle: "partenaire", libelle: tr("Partenaire"), options: partenairesRecus.map(([valeur, libelle]) => ({ valeur, libelle })), test: (l, v) => l.partenaire_id === v }],
+      colonnes,
+      tri: { cle: "date", decroissant: true },
+      actions: ecrit ? (l) => h("button", { class: "lien", type: "button", onclick: () => annuler(l) }, tr("Annuler"), h("span", { class: "visuellement-cache" }, ` ${l.nom}`)) : null,
+      vide: [tr("Aucune commission reçue"), ""],
+      pied: (v) => [pluriel(v.length, N_("{n} commission dans la liste"), N_("{n} commissions dans la liste")), tr("Reçu {montant}", { montant: prix(somme(v, (l) => l.recu)) })],
+    });
+  };
+
 
   const noeud = h(
     "div",
@@ -621,10 +651,10 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       : null,
     nbRecues
       ? h(
-          "details",
+          "section",
           { class: "commissions-recues" },
-          h("summary", null, tr("Reçues ces {jours} derniers jours ({n})", { jours: JOURS_RECUES, n: nbRecues })),
-          recues.map((p) => h("section", { class: "enc-partenaire" }, h("div", { class: "enc-tete" }, h("h3", null, nomDe(p.partenaire_id))), h("ul", { class: "enc-liste" }, p.dossiers.map(ligneRecue)))),
+          h("h2", null, tr("Commissions reçues"), h("span", { class: "tag" }, nbRecues)),
+          sectionRecues().noeud,
           ecrit && !modeTaxi() ? h("p", { class: "bandeau-info" }, tr("Si une facture pour la fiduciaire a déjà été créée pour ce service, elle ne s'annule pas d'ici : vérifiez l'écran Fiduciaire.")) : null
         )
       : null
@@ -640,5 +670,5 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
   if (coches.size) maj();
   // Après la mise en haut d'un écran neuf (app.mjs, restaurerDefilement) : une fois l'écran posé, puis une seconde pour une mise en page tardive.
   if (retour) for (const ms of [0, 150]) setTimeout(() => window.scrollTo(0, retour.y), ms);
-  return { noeud, total, nbPartenaires: partenaires.length, rien: !partenaires.length && !nbRecues };
+  return { noeud, total, nbPartenaires: partenaires.length, rien: !partenaires.length };
 }

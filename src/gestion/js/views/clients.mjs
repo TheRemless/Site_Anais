@@ -4,6 +4,7 @@ import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs
 import { formatMontant, formatDate } from "../calc.mjs";
 import { pastille, vide, introuvable, voyageTexte } from "./commun.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
+import { triColonnes } from "./tri-colonnes.mjs";
 import { teteSection, champCherche, filtresBoutons, jourRelatif, menuGestes } from "./listes-commun.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
 import { aRendre, infosLigne } from "../dossiers-liste-calc.mjs";
@@ -283,10 +284,27 @@ export function listeClients() {
     return [nb, rendre.size ? h("span", { class: "alerte" }, tr("À rembourser"), " ", h("strong", null, sommeTexte(rendre))) : null, doivent ? h("span", { class: "du" }, pluriel(doivent, N_("{n} doit encore"), N_("{n} doivent encore")), " ", h("strong", null, sommeTexte(reste))) : null].filter(Boolean);
   }
   const quand = (x) => (x.prochaine ? jourRelatif(x.prochaine, ajd) : tr("Aucune"));
+  // Tri par en-tête (07.12.2026), au téléphone par « Trier par ». Le reste à payer se range par devise puis par montant, jamais des devises additionnées ;
+  // sans le droit de voir les finances, ni colonne ni tri sur l'argent.
+  const montantTri = (x) => {
+    const [d, v] = [...(x.rendre.size ? x.rendre : x.reste).entries()].filter(([, m]) => m > 0).sort((a, b) => a[0].localeCompare(b[0]))[0] || [];
+    return d ? `${d} ${v.toFixed(2).padStart(14, "0")}` : null;
+  };
+  const tri = triColonnes({
+    id: `clients|${etat.entiteId}`,
+    colonnes: [
+      { cle: "nom", titre: tr("Client"), valeur: (x) => x.nom },
+      { cle: "tel", titre: tr("Téléphone"), valeur: (x) => x.c.telephone || null },
+      { cle: "n", titre: tr("Dossiers"), valeur: (x) => x.n },
+      { cle: "prochaine", titre: tr("Prochaine date"), valeur: (x) => x.prochaine || null },
+      ...(voir ? [{ cle: "reste", titre: tr("Reste à payer"), valeur: montantTri }] : []),
+    ],
+    surChangement: () => dessiner(),
+  });
 
   function dessiner() {
     const garde = (VUES.find(([k]) => k === filtre.vue) || VUES[0])[2];
-    const lignes = tous.filter((x) => garde(x) && correspond(`${x.nom} ${x.c.telephone} ${x.c.adresse} ${texteChampsPropres("client", x.c)}`, filtre.q));
+    const lignes = tri.trier(tous.filter((x) => garde(x) && correspond(`${x.nom} ${x.c.telephone} ${x.c.adresse} ${texteChampsPropres("client", x.c)}`, filtre.q)));
     const compte = (g) => tous.filter(g).length;
     const options = VUES.map(([k, l, g]) => ({ valeur: k, libelle: l, n: compte(g) }));
     const choisir = (v) => ((filtre.vue = v), dessiner());
@@ -297,7 +315,7 @@ export function listeClients() {
     const reste = (x) => (voir && x.rendre.size ? h("strong", { class: "alerte" }, sommeTexte(x.rendre)) : voir && x.doit ? h("strong", { class: "du" }, sommeTexte(x.reste)) : null);
     const dossiersTexte = (x) => (x.n ? pluriel(x.n, N_("{n} dossier"), N_("{n} dossiers")) : tr("Aucun dossier"));
     if (mobile()) {
-      corps.replaceChildren(h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
+      corps.replaceChildren(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
         h("span", { class: "l1" }, h("strong", null, x.nom, etiquette(x.c)), reste(x)),
         x.c.telephone || x.hotel ? h("span", { class: "l2" }, [x.c.telephone, x.hotel].filter(Boolean).join(" · ")) : null,
         h("span", { class: "l3" }, h("span", null, dossiersTexte(x)), x.prochaine ? h("span", null, tr("Prochaine date · {date}", { date: quand(x) })) : null)
@@ -306,7 +324,7 @@ export function listeClients() {
     }
     corps.replaceChildren(
       h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-clients" },
-        h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Client")), h("th", { scope: "col", class: "col-tel" }, tr("Téléphone")), h("th", { scope: "col", class: "montant col-n" }, tr("Dossiers")), h("th", { scope: "col", class: "col-date" }, tr("Prochaine date")), voir ? h("th", { scope: "col", class: "montant col-reste" }, tr("Reste à payer")) : null)),
+        h("thead", null, h("tr", null, tri.entete("nom", tr("Client")), tri.entete("tel", tr("Téléphone"), "col-tel"), tri.entete("n", tr("Dossiers"), "montant col-n"), tri.entete("prochaine", tr("Prochaine date"), "col-date"), voir ? tri.entete("reste", tr("Reste à payer"), "montant col-reste") : null)),
         h("tbody", null, lignes.map((x) => h("tr", { class: "ligne", onclick: (e) => !e.target.closest("a, button") && (noterDepuisListe(x.c.id), naviguer(`#/client/${x.c.id}`)) },
           h("td", null, h("a", { class: "fort", href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) }, x.nom), etiquette(x.c), x.hotel ? h("small", null, x.hotel) : null),
           h("td", { class: "col-tel num" }, x.c.telephone || h("span", { class: "doux" }, tr("Sans numéro"))),

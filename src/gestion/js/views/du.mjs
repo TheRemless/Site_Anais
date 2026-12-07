@@ -9,6 +9,8 @@ import { duParPartenaire, nomMoisCourt } from "../operations-calc.mjs";
 import { detailDu, paiementsFaits, paiementsDansPeriode, chercherPaiements, payable } from "../paiements-partenaire-calc.mjs";
 import { annulerPaiementPartenaire, clientDuService, refDuService, nomMoyenPaiement, texteTrop, texteSortiBanque, chargerSortisBanque, netAvecSortie, lienBanque } from "./paiement-partenaire.mjs";
 import { vide, listeAdaptative } from "./commun.mjs";
+import { listeFiltrable } from "./liste-filtrable.mjs";
+import { somme } from "../liste-filtrable-calc.mjs";
 import { margeNoeud } from "./partenaires.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
@@ -83,36 +85,54 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
   majFaits();
   const nom = (g) => nomPartenaire(g.partenaire_id) || tr("Sans partenaire");
   const lien = (g) => vers(`#/reservations?periode=toutes&partenaire=${g.partenaire_id || ""}`);
-  const tableau = (items) =>
-    listeAdaptative({
-    items,
-    colonnes: [
+  // Les lignes partenaire et mois : recherche (partenaire, client, référence), à payer ou déjà payé, mois du service, tri sur chaque colonne ; le pied
+  // additionne ce qui est affiché. Dans la Comptabilité, la liste s'ouvre sur ce qui demande un geste, « Toutes » montre le reste.
+  const tableauColonnes = () => [
       { cle: "mois", titre: tr("Mois"), rendu: (g) => nomMoisCourt(g.mois), tri: (g) => g.mois, mobile: "sous" },
       { cle: "partenaire", titre: tr("Partenaire"), rendu: (g) => (g.partenaire_id ? h("a", { href: vers(`#/partenaire/${g.partenaire_id}`) }, nom(g)) : nom(g)), rendu_mobile: (g) => nom(g), tri: (g) => nom(g).toLowerCase(), mobile: "titre" },
       { cle: "nb", titre: tr("Réservations"), num: true, tri: (g) => g.nb, rendu: (g) => [String(g.nb), g.sansNet ? h("span", { class: "tag" }, tr("{sansNet} sans net", { sansNet: g.sansNet })) : null], rendu_mobile: (g) => tr("{reservations} · net {prevu}, payé {paye}", { reservations: pluriel(g.nb, N_("réservation"), N_("réservations")), prevu: prix(g.net_prevu), paye: prix(g.net_paye) }) + (g.sansNet ? tr(", {n} sans net", { n: g.sansNet }) : ""), mobile: "sous" },
-      { cle: "vente", titre: tr("Vendu"), num: true, rendu: (g) => prix(g.vente), mobile: false },
-      { cle: "net_prevu", titre: tr("Prévu"), num: true, rendu: (g) => prix(g.net_prevu), mobile: false },
-      { cle: "net_paye", titre: tr("Payé"), num: true, rendu: (g) => [prix(g.net_paye), g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque, null, cx)) : null], mobile: false },
+      { cle: "vente", titre: tr("Vendu"), num: true, tri: (g) => g.vente, rendu: (g) => prix(g.vente), mobile: false },
+      { cle: "net_prevu", titre: tr("Prévu"), num: true, tri: (g) => g.net_prevu, rendu: (g) => prix(g.net_prevu), mobile: false },
+      { cle: "net_paye", titre: tr("Payé"), num: true, tri: (g) => g.net_paye, rendu: (g) => [prix(g.net_paye), g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque, null, cx)) : null], mobile: false },
       { cle: "reste", titre: tr("Reste"), num: true, tri: (g) => g.reste, rendu: (g) => [h("strong", null, prix(g.reste)), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet, cx)) : null], rendu_mobile: (g) => h("span", { class: "droite-pile" }, h("strong", null, prix(g.reste)), h("span", null, tr("reste à payer")), g.trop || g.payeSansNet ? h("span", { class: "du-trop" }, texteTrop(g.trop, g.payeSansNet, cx)) : null, g.sorti_banque ? h("span", { class: "du-banque" }, texteSortiBanque(g.sorti_banque, null, cx)) : null), mobile: "droite" },
-      { cle: "marge", titre: tr("Marge"), num: true, rendu: (g) => margeNoeud(g.venteAvecNet, g.net_prevu, cx), mobile: "pied" },
-    ],
-    actions: (g) =>
-      h(
-        "span",
-        { class: "carte-actions" },
-        // Libellé court (relecture R404-08 : « Détail et paiement » faisait déborder le tableau de 17 px à 1440) ; le nom complet, avec le
-        // partenaire et le mois, est pour le lecteur d'écran (R404-09 : cinq boutons portaient le même nom).
-        boutonGroupe(g),
-        h("a", { class: "bouton secondaire petit", href: lien(g), "aria-label": tr("Services, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) }, tr("Services"))
-      ),
-    tri: { cle: "mois", decroissant: true },
-  }).noeud;
+      { cle: "marge", titre: tr("Marge"), num: true, tri: (g) => g.venteAvecNet - g.net_prevu, rendu: (g) => margeNoeud(g.venteAvecNet, g.net_prevu, cx), mobile: "pied" },
+  ];
+  const tableauActions = (g) =>
+    h(
+      "span",
+      { class: "carte-actions" },
+      // Libellé court (relecture R404-08 : « Détail et paiement » faisait déborder le tableau de 17 px à 1440) ; le nom complet, avec le
+      // partenaire et le mois, est pour le lecteur d'écran (R404-09 : cinq boutons portaient le même nom).
+      boutonGroupe(g),
+      h("a", { class: "bouton secondaire petit", href: lien(g), "aria-label": tr("Services, {partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }) }, tr("Services"))
+    );
   // Dans la Comptabilité, seul ce qui demande un geste est ouvert : le reste est replié, il faisait quinze écrans de téléphone.
   // Une sortie en banque qui attend une réponse compte aussi, même quand rien ne reste à payer.
   const attend = new Set(lignes.filter((g) => g.reste > 0 || (ecrit && detailDu(g.reservations, netAvecSortie).some((l) => l.question || l.aNoter > 0))));
   const demande = (g) => attend.has(g) || g.trop || g.payeSansNet || g.sansNet;
   const ouvertes = lignes.filter(demande);
   const payees = lignes.filter((g) => !demande(g));
+  const moisValide = (g) => (/^\d{4}-\d{2}/.test(String(g.mois)) ? String(g.mois) : "");
+  const listeMois = () =>
+    listeFiltrable({
+      id: `du-mois|${cx.id}`,
+      lignes,
+      texte: (g) => [nom(g), nomMoisCourt(g.mois), ...g.reservations.map((r) => [clientDuService(r), refDuService(r), r.libelle].filter(Boolean).join(" "))].join(" "),
+      recherche: { placeholder: tr("Partenaire, client, référence"), libelle: tr("Rechercher un partenaire") },
+      puces: [{ valeur: "", libelle: tr("Toutes") }, { valeur: "a_payer", libelle: tr("À payer"), test: demande }, { valeur: "paye", libelle: tr("Déjà payé"), test: (g) => !demande(g) }],
+      puceDepart: integre && ouvertes.length ? "a_payer" : "",
+      date: moisValide,
+      colonnes: tableauColonnes(),
+      actions: tableauActions,
+      tri: { cle: "mois", decroissant: true },
+      vide: [tr("Aucune réservation"), ""],
+      pied: (v) => [
+        pluriel(v.length, N_("{n} ligne dans la liste"), N_("{n} lignes dans la liste")),
+        tr("Prévu {montant}", { montant: prix(somme(v, (g) => g.net_prevu)) }),
+        tr("Payé {montant}", { montant: prix(somme(v, (g) => g.net_paye)) }),
+        tr("Reste {montant}", { montant: prix(somme(v, (g) => g.reste)) }),
+      ],
+    }).noeud;
   // Un virement règle souvent plusieurs mois : un seul paiement par partenaire, pour tout ce qu'on lui doit jusqu'à la fin du mois (RC-C06).
   const parPartenaire = !integre ? [] : [...new Map(ouvertes.filter((g) => attend.has(g)).map((g) => [g.partenaire_id || "", null])).keys()].map((id) => {
     const siens = ouvertes.filter((g) => (g.partenaire_id || "") === id && attend.has(g));
@@ -139,7 +159,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
       : null,
     !lignes.length
       ? vide(tr("Aucune réservation"), tr("Le dû se calcule d'après les réservations et leur net prévu. Les services payés sur place n'y figurent pas : leurs commissions sont dans « À encaisser »."))
-      : integre ? [parPartenaire.length ? ensemble : null, ouvertes.length ? h("details", { class: "du-payees", open: !parPartenaire.length }, h("summary", null, tr("Mois par mois"), icone("chevron", 16)), tableau(ouvertes)) : h("p", { class: "aide" }, tr("Tout est payé.")), payees.length ? h("details", { class: "du-payees" }, h("summary", null, pluriel(payees.length, N_("Déjà payé, {n} ligne"), N_("Déjà payé, {n} lignes")), icone("chevron", 16)), tableau(payees)) : null] : tableau(lignes),
+      : [integre && parPartenaire.length ? ensemble : null, h("section", { class: "du-mois" }, h("h2", null, tr("Mois par mois")), listeMois())],
     h(
       integre ? "details" : "section",
       { class: "du-paiements", id: id_("du-paiements") },

@@ -6,7 +6,9 @@ import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { clientsQuiDoivent, departDe } from "../comptabilite-calc.mjs";
 import { h } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
-import { vide, listeAdaptative } from "./commun.mjs";
+import { vide } from "./commun.mjs";
+import { listeFiltrable } from "./liste-filtrable.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { sectionCommissions } from "./encaisser-commissions.mjs";
 import { bandeauRecalcul } from "./recalcul-commission.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -35,20 +37,37 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
   // Deux lignes pour le montant d'une carte : la valeur, puis ce qu'elle représente.
   const pile = (valeur, legende) => h("span", { class: "droite-pile" }, h("strong", null, valeur), h("span", null, legende));
 
+  // Les clients qui doivent : recherche, partis ou pas encore, tri sur chaque colonne ; le pied additionne ce qui est affiché, devise par devise.
+  const ajd = jourLocal();
+  const parti = (r) => !!departDe(r) && departDe(r) < ajd;
+  // Plusieurs devises : un tri par montant ne compare jamais CHF et THB ; il groupe par devise, puis classe dans chacune.
+  const devisesDus = [...new Set(dus.map((r) => r.devise))].sort();
+  const parMontant = (cle) => (r) => (devisesDus.length > 1 ? devisesDus.indexOf(r.devise) * 1e12 + r[cle] : r[cle]);
   const listeClients = () =>
-    listeAdaptative({
-      items: dus,
+    listeFiltrable({
+      id: `encaisser-clients|${cx.id}`,
+      lignes: dus,
+      texte: (r) => `${nomClient(r.client)} ${r.dossier.ref}`,
+      recherche: { placeholder: tr("Client, référence"), libelle: tr("Rechercher un dossier") },
+      puces: [{ valeur: "", libelle: tr("Toutes") }, { valeur: "avant", libelle: tr("À payer avant le départ"), test: (r) => !parti(r) }, { valeur: "partis", libelle: tr("Partis"), test: parti }],
       colonnes: [
-        { cle: "client", titre: tr("Client"), rendu: (r) => nomClient(r.client), tri: (r) => nomClient(r.client).toLowerCase(), mobile: "titre" },
+        { cle: "client", titre: tr("Client"), rendu: (r) => nomClient(r.client), tri: (r) => nomClient(r.client), mobile: "titre" },
         { cle: "ref", titre: tr("Référence"), rendu: (r) => r.dossier.ref, tri: (r) => r.dossier.ref, mobile: "sous" },
         { cle: "depart", titre: tr("Départ"), rendu: (r) => (departDe(r) ? formatDate(departDe(r)) : "—"), rendu_mobile: (r) => (departDe(r) ? tr("départ le {date}", { date: formatDate(departDe(r)) }) : null), tri: (r) => departDe(r) || "9999", mobile: "sous" },
-        { cle: "total", titre: tr("Total"), num: true, rendu: (r) => formatMontant(r.total, r.devise), mobile: false },
-        { cle: "recu", titre: tr("Reçu"), num: true, rendu: (r) => formatMontant(r.recu, r.devise), mobile: false },
-        { cle: "reste", titre: tr("Reste"), num: true, tri: (r) => r.reste, rendu: (r) => h("strong", null, formatMontant(r.reste, r.devise)), rendu_mobile: (r) => pile(formatMontant(r.reste, r.devise), tr("à régler")), mobile: "droite" },
+        { cle: "total", titre: tr("Total"), num: true, rendu: (r) => formatMontant(r.total, r.devise), tri: parMontant("total"), mobile: false },
+        { cle: "recu", titre: tr("Reçu"), num: true, rendu: (r) => formatMontant(r.recu, r.devise), tri: parMontant("recu"), mobile: false },
+        { cle: "reste", titre: tr("Reste"), num: true, tri: parMontant("reste"), rendu: (r) => h("strong", null, formatMontant(r.reste, r.devise)), rendu_mobile: (r) => pile(formatMontant(r.reste, r.devise), tr("à régler")), mobile: "droite" },
       ],
       // Depuis la Comptabilité on vient noter un paiement : le dossier s'ouvre dessus, et l'écran revient une fois enregistré.
       lien: (r) => lien(`#/dossier/${r.dossier.id}${integre && peut("paiements.ecrire") ? "?paiement=1" : ""}`),
       tri: { cle: "depart" },
+      vide: [tr("Les clients ont tout payé"), ""],
+      pied: (v) => [
+        pluriel(v.length, N_("{n} dossier dans la liste"), N_("{n} dossiers dans la liste")),
+        tr("Total {montant}", { montant: formatSommes(v.map((r) => ({ montant: r.total, devise: r.devise })), devise) }),
+        tr("Reçu {montant}", { montant: formatSommes(v.map((r) => ({ montant: r.recu, devise: r.devise })), devise) }),
+        tr("Reste {montant}", { montant: formatSommes(v.map((r) => ({ montant: r.reste, devise: r.devise })), devise) }),
+      ],
     }).noeud;
 
   const chiffre = (libelle, valeur, detail) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, libelle), h("p", { class: "chiffre-valeur" }, valeur), h("p", { class: "chiffre-detail" }, detail || " "));

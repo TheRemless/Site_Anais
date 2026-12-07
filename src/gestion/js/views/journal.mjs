@@ -2,11 +2,13 @@
 import { etat, peut, equipe, entiteActive, moduleActif, modeExcursions, modeTaxi } from "../etat.mjs";
 import { h, vider } from "../ui.mjs";
 import { vide } from "./commun.mjs";
-import { tr, N_, localeActive } from "../i18n.mjs";
+import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
+import { normaliser } from "../mobile-calc.mjs";
 import { valeurJournal } from "../journal-calc.mjs";
 // Mots de l'outil gardés en base par le journal (type de document, rôle créé avec l'entreprise, portée, droits) : traduits par leur clé (FI-14).
 import { libelleJournal, porteeJournal, droitsJournal } from "../coque-calc.mjs";
 import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
+import { chargerFeuille } from "./liste-filtrable.mjs";
 
 const OBJETS = { dossiers: N_("le dossier"), clients: N_("le client"), documents: N_("le document"), paiements: N_("le paiement"), catalogue: N_("l'entrée du catalogue"), reglages: N_("les réglages"), roles: N_("le rôle"), membres: N_("l'accès de"), taches: N_("la tâche"), pieces_jointes: N_("la pièce jointe"), reservations: N_("la réservation"), reservations_nets: N_("le net ou la commission de"), partenaires: N_("le partenaire"), prestations: N_("la prestation"), trajets: N_("le trajet") };
 const VERBES = { insert: N_("a créé"), update: N_("a modifié"), delete: N_("a supprimé") };
@@ -47,30 +49,59 @@ function tablesProposees() {
 
 export function vueJournal() {
   chargerFeuillePilotage();
+  chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   if (!peut("journal.voir")) return vide(tr("Accès réservé"), tr("Le journal d'activité est réservé aux personnes qui en ont le droit."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   const liste = h("div", { class: "journal" });
   const plus = h("p", { class: "plus" });
+  const pied = h("p", { class: "liste-pied", "aria-live": "polite", hidden: true });
   const filtres = { table: "", userId: "" };
   let derniere = null;
+  // Les lignes chargées (50 par 50, depuis la base) : la recherche porte sur elles, pas sur tout le journal. Le sujet et la personne, eux, filtrent côté base.
+  let chargees = [];
+  const q = h("input", { id: "jr-q", type: "search", placeholder: tr("Texte, personne, nom"), autocomplete: "off", enterkeyhint: "search", oninput: () => afficher() });
+  const texteLigne = (l) => normaliser([l.auteur, VERBES[l.action] ? tr(VERBES[l.action]) : l.action, OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name, nomLigne(l), ...Object.keys(l.details || {}).map((k) => (CHAMPS[k] ? tr(CHAMPS[k]) : k))].filter(Boolean).join(" "));
+  const noeudLigne = (l) =>
+    h(
+      "div",
+      { class: "journal-ligne" },
+      h("time", { datetime: l.created_at }, new Date(l.created_at).toLocaleString(localeActive(), { dateStyle: "short", timeStyle: "short" })),
+      h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, nomLigne(l) ? h("strong", null, ` ${nomLigne(l)}`) : null), detail(l))
+    );
+  function afficher() {
+    const mots = normaliser(q.value).split(/\s+/).filter(Boolean);
+    const visibles = mots.length ? chargees.filter((l) => { const t = l._texte || (l._texte = texteLigne(l)); return mots.every((m) => t.includes(m)); }) : chargees;
+    vider(liste);
+    if (!visibles.length) {
+      liste.append(
+        chargees.length
+          ? h("div", { class: "vide-court" }, h("p", null, tr("Aucune des {n} lignes chargées ne correspond à « {recherche} ».", { n: chargees.length, recherche: q.value.trim() })), plusEnCours ? h("p", { class: "aide" }, tr("Le journal se lit 50 lignes à la fois : affichez-en plus, ou changez le sujet ou la personne.")) : null, h("button", { type: "button", class: "secondaire", onclick: () => ((q.value = ""), afficher()) }, tr("Effacer la recherche")))
+          : h("p", { class: "vide-court" }, tr("Rien à afficher pour ces filtres."))
+      );
+    } else liste.append(...visibles.map(noeudLigne));
+    // Le pied compte ce qui est affiché, et dit sur quoi la recherche a porté.
+    pied.hidden = !chargees.length;
+    pied.replaceChildren(h("span", null, mots.length ? tr("{n} sur {total} lignes chargées", { n: visibles.length, total: chargees.length }) : pluriel(chargees.length, N_("{n} ligne chargée"), N_("{n} lignes chargées"))));
+  }
+  let plusEnCours = false;
+  let generation = 0;
 
   const charger = async (reinitialiser) => {
     if (reinitialiser) {
       derniere = null;
-      vider(liste);
+      chargees = [];
+      vider(plus);
+      afficher();
     }
+    // Une réponse arrivée après un autre changement de filtre ne s'ajoute pas aux lignes du nouveau.
+    const jeton = reinitialiser ? ++generation : generation;
     const lignes = await etat.store.journal({ entiteId: etat.entiteId, table: filtres.table, userId: filtres.userId, avant: derniere, limite: 50 });
-    if (!lignes.length && !derniere) liste.append(h("p", { class: "vide-court" }, tr("Rien à afficher pour ces filtres.")));
+    if (jeton !== generation) return;
     for (const l of lignes) {
-      liste.append(
-        h(
-          "div",
-          { class: "journal-ligne" },
-          h("time", { datetime: l.created_at }, new Date(l.created_at).toLocaleString(localeActive(), { dateStyle: "short", timeStyle: "short" })),
-          h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, nomLigne(l) ? h("strong", null, ` ${nomLigne(l)}`) : null), detail(l))
-        )
-      );
+      chargees.push(l);
       derniere = l.created_at;
     }
+    plusEnCours = lignes.length === 50;
+    afficher();
     vider(plus);
     if (lignes.length === 50) plus.append(h("button", { class: "secondaire", type: "button", onclick: () => charger(false) }, tr("Afficher plus")));
   };
@@ -91,8 +122,9 @@ export function vueJournal() {
     { "data-titre": tr("Journal d'activité"), class: "pil-ecran" },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Journal d'activité")), h("p", { class: "sous" }, entiteActive().nom))),
     h("p", { class: "aide" }, tr("Le journal garde la trace des créations, modifications et suppressions. Il ne peut être ni modifié ni vidé. Le contenu des réglages (coordonnées bancaires) n'y est jamais recopié.")),
-    h("div", { class: "barre-outils" }, h("div", { class: "grille-form filtres" }, h("div", { class: "champ" }, h("label", { for: "jr-table" }, tr("Sujet")), selTable), h("div", { class: "champ" }, h("label", { for: "jr-user" }, tr("Personne")), selPersonne))),
+    h("div", { class: "barre-outils" }, h("div", { class: "grille-form filtres" }, h("div", { class: "champ" }, h("label", { for: "jr-table" }, tr("Sujet")), selTable), h("div", { class: "champ" }, h("label", { for: "jr-user" }, tr("Personne")), selPersonne), h("div", { class: "champ" }, h("label", { for: "jr-q" }, tr("Chercher dans les lignes chargées")), q))),
     liste,
+    pied,
     plus
   );
 }

@@ -2,13 +2,16 @@
 // pile de factures. Les factures individuelles continuent d'exister, le relevé les cite. Réservé à « fiduciaire.gerer » et « partenaires.nets ».
 // Un mois : #/fiduciaire/releves/2026-11 ; un partenaire : #/fiduciaire/releves/2026-11/<partenaire>.
 import { etat } from "../etat.mjs";
-import { h, modal, toast, confirmer } from "../ui.mjs";
+import { h, modal, toast, confirmer, puces as fabriquePuces } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { listeChangements } from "./releves-changements.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { texteManque, netAZero } from "../fiduciaire-textes.mjs";
 import { relevesDuMois, totauxDuMois, moisVoisin, versementsDe, relevesAllumes, peutVoirReleves, dateCommission } from "../releves-calc.mjs";
+import { filtrerReleves, trierReleves, PUCES_RELEVES } from "../releves-liste-calc.mjs";
+import { chargerFeuille } from "./liste-filtrable.mjs";
+import { somme } from "../liste-filtrable-calc.mjs";
 import { moisEn } from "../releves-textes.mjs";
 import { feuillesDuMois, classeur, csv } from "../releves-tableur.mjs";
 import { phrase, selection, versionAJour, preparerLot, verifierLot, documentPartenaire, documentsDuLot, syntheseDe, fabriquerDocuments, archive } from "../releves-lot.mjs";
@@ -19,7 +22,7 @@ import { boutonsManque, avecSortieEnAttente } from "./fiduciaire-actions.mjs";
 import { chargerSortisBanque } from "./paiement-partenaire.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
-import { langueActive, tr, pluriel } from "../i18n.mjs";
+import { langueActive, tr, N_, pluriel } from "../i18n.mjs";
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const ZIP = "application/zip";
@@ -42,6 +45,8 @@ const retenirMiseEnPage = (valeur) => {
 
 // Ce qui est décoché, retenu par entreprise et par mois tant que l'application reste ouverte (R468-07).
 const exclusions = new Map();
+// La recherche, la puce et le tri de chaque mois, tant que l'application reste ouverte.
+const filtresReleves = new Map();
 // Un travail en cours vaut pour toute l'application : quitter l'écran et y revenir ne permet pas d'en lancer un second (R468-11).
 let enCours = null;
 
@@ -56,6 +61,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
   const id_ = (x) => (integre ? `${x}-${cx.id}` : x);
   // Depuis l'écran Comptabilité, un service s'ouvre dans son entreprise et le retour ramène ici.
   const sortie = (adresse) => (integre ? integre.sortie(adresse) : adresse);
+  chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const racine = h("div", { "data-titre": tr("Relevés par partenaire"), "data-large": true, class: "fiduciaire releves" });
   const titre = h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Relevés par partenaire")), h("p", { class: "sous" }, tr("Un document par partenaire et par mois de service : les services, les factures émises, les commissions reçues et les nets payés."))));
   const bloquer = (t, texte) => {
@@ -358,9 +364,34 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
     const liste = etatEcran.releves;
     const { avec, choisis, partiel } = selection(liste, exclus);
     const prets = choisis.filter(aEnvoyer);
-    const rien = etatEcran.occupe || !choisis.length;
     const modifies = avec.filter((r) => r.etat.code === "modifie").length;
     const total = totauxDuMois(liste);
+    // Recherche, état et tri : ils ne changent que l'affichage. La sélection (cases, boutons PDF, Excel) reste celle du mois entier : un relevé coché
+    // et masqué par le filtre reste choisi, et l'écran le dit.
+    const cleFiltre = `${cx.id}|${mois}`;
+    const fl = filtresReleves.get(cleFiltre) || { recherche: "", puce: "", cle: "nom", sens: 1 };
+    filtresReleves.set(cleFiltre, fl);
+    if (fl.puce && !PUCES_RELEVES.includes(fl.puce)) fl.puce = "";
+    const visibles = trierReleves(filtrerReleves(liste, fl), fl);
+    const masques = choisis.filter((r) => !visibles.includes(r)).length;
+    // Tant qu'un relevé choisi est masqué par le filtre, les boutons qui impriment ou marquent « envoyé » restent éteints : jamais d'action sur ce qu'on ne voit pas.
+    const rien = etatEcran.occupe || !choisis.length || masques > 0;
+    const filtreActif = !!(fl.recherche.trim() || fl.puce);
+    const compteDe = (puce) => filtrerReleves(liste, { recherche: fl.recherche, puce }).length;
+    const nomsPuces = { "": tr("Tous"), a_preparer: tr("À préparer"), prepares: tr("Préparés"), envoyes: tr("Envoyés"), a_revoir: tr("À revoir") };
+    const idRecherche = id_("rel-recherche");
+    const effacerFiltres = () => { fl.recherche = ""; fl.puce = ""; rendre(); };
+    const TRIS = [["nom", N_("Partenaire")], ["solde", N_("Solde")], ["part", N_("Part agence")], ["services", N_("Services")], ["etat", N_("Relevé")]];
+    const barreFiltres = liste.length < 2 ? null : h(
+      "div",
+      { class: "rel-filtres" },
+      h("label", { class: "fid-filtre fid-recherche", for: idRecherche }, h("span", null, tr("Rechercher")), h("input", { id: idRecherche, type: "search", value: fl.recherche, placeholder: tr("Partenaire, client, service"), autocomplete: "off", oninput: (e) => { fl.recherche = e.target.value; const pos = e.target.selectionStart; rendre(); const champ = document.getElementById(idRecherche); if (champ) { champ.focus(); try { champ.setSelectionRange(pos, pos); } catch { /* type sans curseur */ } } } })),
+      h("label", { class: "fid-filtre", for: id_("rel-tri") }, h("span", null, tr("Trier par")), h("select", { id: id_("rel-tri"), onchange: (e) => { const [cle, sens] = e.target.value.split(":"); fl.cle = cle; fl.sens = Number(sens); rendre(); } }, TRIS.flatMap(([cle, libelle]) => [[cle, 1, tr("{colonne}, croissant", { colonne: tr(libelle) })], [cle, -1, tr("{colonne}, décroissant", { colonne: tr(libelle) })]]).map(([cle, sens, texte]) => h("option", { value: `${cle}:${sens}`, selected: fl.cle === cle && fl.sens === sens }, texte)))),
+      fabriquePuces({ libelle: tr("État du relevé"), valeur: fl.puce, options: ["", ...PUCES_RELEVES].map((v) => ({ valeur: v, libelle: nomsPuces[v], nombre: compteDe(v) })), onchange: (v) => { fl.puce = v; rendre(); } }).noeud
+    );
+    const etatListe = barreFiltres ? h("p", { class: "aide rel-etat-liste", "aria-live": "polite" }, filtreActif ? [tr("{n} sur {total}", { n: visibles.length, total: liste.length }), " · ", h("button", { class: "lien", type: "button", onclick: effacerFiltres }, tr("Effacer les filtres"))] : pluriel(liste.length, "{n} relevé", "{n} relevés")) : null;
+    // Le pied additionne ce qui est affiché, rien d'autre ; les services sans prestataire y comptent s'ils sont affichés.
+    const piedListe = visibles.length && barreFiltres ? h("p", { class: "liste-pied rel-pied", "aria-live": "polite" }, h("span", null, pluriel(visibles.length, "{n} relevé dans la liste", "{n} relevés dans la liste")), ...[[tr("Reçu"), "entrees"], [tr("Payé"), "sorties"], [tr("Solde"), "solde"], [tr("Part agence"), "part"]].map(([libelle, cle]) => h("span", null, `${libelle} ${m(somme(visibles, (r) => r.totaux[cle]))}`))) : null;
     if (!liste.length) return [vide(tr("Aucun service en {mois}", { mois: nomMois(mois) }), tr("Les relevés suivent la date du service (sans date : la première facture, sinon le paiement). Choisissez un autre mois."))];
     // La case est à côté du lien, pas dedans : la cocher n'ouvre pas le partenaire.
     const caseDe = (r, i) => {
@@ -389,6 +420,14 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
             h("button", { class: "secondaire", type: "button", onclick: () => enregistrer([etatEcran.pret.secours]) }, etatEcran.pret.secours.type === ZIP ? tr("Enregistrer l'archive") : tr("Enregistrer le PDF"))
           )
         : null,
+      masques
+        ? h(
+            "div",
+            { class: "rel-alerte rel-masques", role: "status" },
+            h("span", null, pluriel(masques, "{n} relevé choisi est masqué par le filtre : l'impression et « Marquer envoyés » attendent.", "{n} relevés choisis sont masqués par le filtre : l'impression et « Marquer envoyés » attendent.")),
+            h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: () => choisir(() => liste.forEach((r) => r.cle && !visibles.includes(r) && exclus.add(r.cle)), null) }, tr("Ne choisir que les relevés affichés"))
+          )
+        : null,
       h(
         "div",
         { class: "rel-actions" },
@@ -398,7 +437,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
         partageFichiers([new File([""], "a.pdf", { type: "application/pdf" })]) ? h("button", { class: "secondaire", type: "button", disabled: rien, onclick: () => parPartenaire(true) }, tr("Partager les PDF")) : null,
         h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: () => tableur("xlsx") }, tr("Excel")),
         h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: () => tableur("csv") }, tr("CSV")),
-        prets.length ? h("button", { class: "secondaire rel-fin", type: "button", disabled: etatEcran.occupe, onclick: () => marquer(prets) }, tr("Marquer envoyés ({n})", { n: prets.length })) : null
+        prets.length ? h("button", { class: "secondaire rel-fin", type: "button", disabled: etatEcran.occupe || masques > 0, onclick: () => marquer(prets) }, tr("Marquer envoyés ({n})", { n: prets.length })) : null
       ),
       avec.length
         ? h(
@@ -427,7 +466,11 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
           )
         : null,
       partiel && choisis.length ? h("p", { class: "aide rel-partiel" }, tr("Sélection partielle : la synthèse et le classeur de l'archive ne comptent que les relevés choisis et le disent. Les boutons Excel et CSV gardent le mois entier.")) : null,
-      h("div", { class: "rel-liste" }, h("div", { class: "rel-titres", "aria-hidden": "true" }, [tr("Partenaire"), tr("Reçu"), tr("Payé"), tr("Solde"), tr("Part agence"), tr("Relevé")].map((x) => h("span", null, x))), liste.map((r, i) => h("div", { class: "rel-ligne" }, caseDe(r, i), rangee(r)))),
+      barreFiltres,
+      etatListe,
+      h("div", { class: "rel-liste" }, h("div", { class: "rel-titres", "aria-hidden": "true" }, [tr("Partenaire"), tr("Reçu"), tr("Payé"), tr("Solde"), tr("Part agence"), tr("Relevé")].map((x) => h("span", null, x))), visibles.map((r, i) => h("div", { class: "rel-ligne" }, caseDe(r, i), rangee(r)))),
+      !visibles.length && liste.length ? h("div", { class: "vide" }, h("h2", null, tr("Aucun résultat avec ces filtres")), h("p", null, fl.recherche.trim() ? tr("Rien ne correspond à « {recherche} ».", { recherche: fl.recherche.trim() }) : tr("Essayez d'autres filtres.")), h("button", { class: "secondaire", type: "button", onclick: effacerFiltres }, tr("Effacer les filtres"))) : null,
+      piedListe,
     ];
   }
 

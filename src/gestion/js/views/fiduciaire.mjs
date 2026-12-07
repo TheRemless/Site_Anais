@@ -13,7 +13,9 @@ import { h, modal, toast, barreAction, confirmer, champ } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { facturesAPreparer } from "../comptabilite-calc.mjs";
-import { filtrerFactures, reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
+import { normaliser } from "../mobile-calc.mjs";
+import { rechercherFactures, trierFactures } from "../fiduciaire-liste-calc.mjs";
+import { reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
 import { TH, texteManque, netAZero, remplir } from "../fiduciaire-textes.mjs";
 import { resteNet } from "../paiements-partenaire-calc.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
@@ -22,7 +24,8 @@ import { relevesAllumes } from "../releves-calc.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { serviceSupprime, carteServiceSupprime } from "./fiduciaire-supprime.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
-import { tr, pluriel, enThai, langueActive } from "../i18n.mjs";
+import { tr, N_, pluriel, enThai, langueActive } from "../i18n.mjs";
+import { chargerFeuille } from "./liste-filtrable.mjs";
 
 // Libellés des champs du bloc de réglages (fonctions : la langue de l'interface peut changer après le chargement du module).
 const LIBELLES_REGLAGES = {
@@ -42,6 +45,8 @@ const jjmmaaaa = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/")
 let archiveEnCours = null;
 // Les refus du dernier « Tout créer », par entreprise : la liste se relit, même après être allé voir un service (R468-14).
 const refusParEntite = new Map();
+// Les tris des factures émises : [clé, colonne].
+const TRIS_FACTURES = [["date", N_("Date")], ["numero", N_("Numéro")], ["destinataire", N_("Destinataire")], ["montant", N_("Montant")]];
 
 // `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par l'écran Comptabilité, qui porte le titre, le mois et les onglets :
 // { mois (null : tout), nomMois, voir, seul(noeud) }. Les identifiants des champs portent alors l'entreprise : deux blocs peuvent être à l'écran.
@@ -54,12 +59,13 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
   // L'écran simple (sans le droit « gérer ») suit les droits ; sa langue suit le compte (lot L16) : thaï pour une personne en « th »,
   // texte de l'interface sinon (le texte français passe déjà par tr). L'écran complet n'a pas de textes thaïs : anglais en « th ».
   const simple = !peut("fiduciaire.gerer");
+  if (!simple) chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const thai = simple && enThai();
   const t = (cle, traduit, vars) => (thai ? remplir(TH[cle].th, vars) : traduit);
   const date = (iso) => (simple ? jjmmaaaa(iso) : formatDate(iso));
   const titre = t("titre", tr("Factures pour la fiduciaire"));
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "fiduciaire", lang: thai ? "th" : undefined });
-  const etatEcran = { filtres: { mois: "", envoyee: simple || (integre && integre.voir === "envoi") ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: integre ? 6 : 12, nbEmises: integre ? 6 : 30, reglagesOuverts: false, m36: null, progres: "" };
+  const etatEcran = { recherchePrep: "", tri: { cle: "", sens: 1 }, filtres: { mois: "", recherche: "", envoyee: simple || (integre && integre.voir === "envoi") ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: integre ? 6 : 12, nbEmises: integre ? 6 : 30, reglagesOuverts: false, m36: null, progres: "" };
 
   async function charger() {
     const liste = await etat.store.fiduciaireListe();
@@ -415,14 +421,29 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
   function rendre() {
     if (!etatEcran.choisies.size) document.documentElement.classList.remove("a-barre-action");
     const f = etatEcran.filtres;
-    const visibles = filtrerFactures(etatEcran.liste, f);
+    const visibles = trierFactures(rechercherFactures(etatEcran.liste, f), etatEcran.tri);
     // Mook ne voit ni avoirs à émettre ni services à revoir : ce sont des décisions de responsable.
     const duMois = integre ? facturesAPreparer({ preparer: etatEcran.preparer, id: cx.id, mois: integre.mois }) : etatEcran.preparer;
     const aPreparer = duMois.filter((l) => (l.type === "facture" || !simple) && !(simple && l.a_revoir && !l.type));
     const factures = aPreparer.filter((l) => l.type === "facture" && l.destinataire_nom && l.destinataire_adresse);
+    // Recherche dans « À préparer » (pas pour l'écran simple) : service, client, dossier, destinataire. Elle ne change que les cartes montrées ; « Tout créer »
+    // disparaît tant qu'elle est active, pour ne jamais créer d'un coup des factures que la personne ne voit pas.
+    const rechPrep = simple ? "" : etatEcran.recherchePrep.trim();
+    const textePrep = (l) => { const r = cx.db.reservations.find((x) => x.id === l.reservation_id); const d = r && cx.dossierDe(r.dossier_id); const c = d && cx.clientDe(d.client_id); return [l.libelle, l.destinataire_nom, r && r.libelle, c && [c.prenom, c.nom].filter(Boolean).join(" "), d && d.ref].filter(Boolean).join(" "); };
+    const motsPrep = normaliser(rechPrep).split(/\s+/).filter(Boolean);
+    const prepVisibles = motsPrep.length ? aPreparer.filter((l) => { const t = normaliser(textePrep(l)); return motsPrep.every((x) => t.includes(x)); }) : aPreparer;
+    const idRecherchePrep = id_("fid-f-prep");
+    const champPrep = simple || (aPreparer.length < 2 && !rechPrep) ? null : h("div", { class: "fid-filtres" }, h("label", { class: "fid-filtre fid-recherche", for: idRecherchePrep }, h("span", null, tr("Rechercher")), h("input", { id: idRecherchePrep, type: "search", value: etatEcran.recherchePrep, placeholder: tr("Service, client, dossier, destinataire"), autocomplete: "off", oninput: (e) => { etatEcran.recherchePrep = e.target.value; const pos = e.target.selectionStart; rendre(); const champ = document.getElementById(idRecherchePrep); if (champ) { champ.focus(); try { champ.setSelectionRange(pos, pos); } catch { /* type sans curseur */ } } } })), rechPrep ? h("p", { class: "fid-etat aide", "aria-live": "polite" }, tr("{n} sur {total}", { n: prepVisibles.length, total: aPreparer.length }), " · ", h("button", { class: "lien", type: "button", onclick: () => { etatEcran.recherchePrep = ""; rendre(); } }, tr("Effacer les filtres"))) : null);
     const mois = [...new Set(etatEcran.liste.map((x) => String(x.date_facture).slice(0, 7)))].sort().reverse();
     const nomMois = (m) => { const [a, mm] = m.split("-"); if (simple) return `${mm}/${a}`; const x = new Intl.DateTimeFormat(langueActive() === "en" ? "en-GB" : "fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`)); return x.charAt(0).toUpperCase() + x.slice(1); };
     const choix = (id, libelle, options, valeur, onchange) => h("label", { class: "fid-filtre", for: id }, h("span", null, libelle), h("select", { id, onchange: (e) => onchange(e.target.value) }, options.map(([v, l]) => h("option", { value: v, selected: v === valeur }, l))));
+    // La recherche garde le curseur : l'écran se redessine à chaque frappe, le champ reprend le focus au même endroit.
+    const idRecherche = id_("fid-f-recherche");
+    const champRecherche = h("label", { class: "fid-filtre fid-recherche", for: idRecherche }, h("span", null, tr("Rechercher")), h("input", { id: idRecherche, type: "search", value: f.recherche, placeholder: tr("Numéro, destinataire, date"), autocomplete: "off", oninput: (e) => { f.recherche = e.target.value; const pos = e.target.selectionStart; rendre(); const champ = document.getElementById(idRecherche); if (champ) { champ.focus(); try { champ.setSelectionRange(pos, pos); } catch { /* type sans curseur */ } } } }));
+    const filtreActif = !!(f.mois || f.envoyee || f.recherche.trim());
+    const effacerFiltres = () => { f.mois = ""; f.envoyee = ""; f.recherche = ""; rendre(); };
+    // Le total est celui des factures affichées (avoirs déduits), devise par devise.
+    const etatListe = h("p", { class: "fid-etat aide", "aria-live": "polite" }, visibles.length ? [filtreActif ? [tr("{n} sur {total}", { n: visibles.length, total: etatEcran.liste.length }), " · "] : null, pluriel(visibles.length, "{n} facture dans la liste", "{n} factures dans la liste"), ", ", tr("total {montant}", { montant: cx.formatSommes(visibles.map((x) => ({ montant: x.montant, devise: x.devise }))) })] : tr("Aucune facture ne correspond."), filtreActif ? [" · ", h("button", { class: "lien", type: "button", onclick: effacerFiltres }, tr("Effacer les filtres"))] : null);
     const actif = reglagesFid(reglages()).actif;
     // replaceChildren écrirait « null » : les blocs absents sont retirés.
     racine.replaceChildren(...[
@@ -433,9 +454,9 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       !actif && !aPreparer.length ? null : h(
         "section",
         { class: "fid-bloc", "aria-labelledby": id_("fid-titre-prep") },
-        h("div", { class: "fid-bloc-tete" }, h("h2", { id: id_("fid-titre-prep") }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; creerToutes(factures); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
+        h("div", { class: "fid-bloc-tete" }, h("h2", { id: id_("fid-titre-prep") }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 && !rechPrep ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return; creerToutes(factures); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
         blocRefus(),
-        aPreparer.length ? [h("div", { class: "fid-liste" }, aPreparer.slice(0, etatEcran.nbPrep).map(carteAPreparer)), plus(aPreparer.length, etatEcran.nbPrep, () => { etatEcran.nbPrep += 24; rendre(); })] : vide(t("rien", tr("Rien à préparer pour le moment")), simple ? "" : tr("Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés."))
+        aPreparer.length ? [champPrep, prepVisibles.length ? [h("div", { class: "fid-liste" }, prepVisibles.slice(0, etatEcran.nbPrep).map(carteAPreparer)), plus(prepVisibles.length, etatEcran.nbPrep, () => { etatEcran.nbPrep += 24; rendre(); })] : h("p", { class: "aide" }, tr("Aucun service ne correspond."))] : vide(t("rien", tr("Rien à préparer pour le moment")), simple ? "" : tr("Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés."))
       ),
       h(
         "section",
@@ -445,8 +466,12 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
           "div",
           { class: "fid-filtres" },
           choix(id_("fid-f-mois"), t("mois", tr("Mois")), [["", t("tous_mois", tr("Tous les mois"))], ...mois.map((m) => [m, nomMois(m)])], f.mois, (v) => { f.mois = v; rendre(); }),
-          choix(id_("fid-f-envoi"), t("envoi", tr("Envoi")), [["", t("toutes", tr("Toutes"))], ["non", t("non_envoyees", tr("Pas encore envoyées"))], ["oui", t("envoyees", tr("Envoyées"))]], f.envoyee, (v) => { f.envoyee = v; rendre(); })
+          choix(id_("fid-f-envoi"), t("envoi", tr("Envoi")), [["", t("toutes", tr("Toutes"))], ["non", t("non_envoyees", tr("Pas encore envoyées"))], ["oui", t("envoyees", tr("Envoyées"))]].map(([v, l]) => [v, simple ? l : `${l} (${rechercherFactures(etatEcran.liste, { ...f, envoyee: v }).length})`]), f.envoyee, (v) => { f.envoyee = v; rendre(); }),
+          // Recherche et tri : pas dans l'écran simple (thaï), dont les textes sont relus à part.
+          simple ? null : champRecherche,
+          simple ? null : choix(id_("fid-f-tri"), tr("Trier par"), [["", tr("Ordre d'origine")], ...TRIS_FACTURES.flatMap(([cle, libelle]) => [[`${cle}:1`, tr("{colonne}, croissant", { colonne: tr(libelle) })], [`${cle}:-1`, tr("{colonne}, décroissant", { colonne: tr(libelle) })]])], etatEcran.tri.cle ? `${etatEcran.tri.cle}:${etatEcran.tri.sens}` : "", (v) => { const [cle, sens] = v.split(":"); etatEcran.tri = { cle: cle || "", sens: Number(sens) || 1 }; rendre(); })
         ),
+        simple || !etatEcran.liste.length ? null : etatListe,
         visibles.length
           ? [
               h("div", { class: "fid-selection" }, h("button", { class: "lien", type: "button", onclick: () => { for (const x of visibles.filter((y) => !y.envoyee_le)) etatEcran.choisies.add(x.id); choisir(); } }, t("choisir_non_envoyees", tr("Choisir toutes celles pas encore envoyées"))), etatEcran.choisies.size ? h("span", { class: "aide" }, t("choisies", pluriel(etatEcran.choisies.size, "{n} facture choisie", "{n} factures choisies"), { n: etatEcran.choisies.size })) : null, masquees(visibles)),
@@ -461,7 +486,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
                 h("button", { class: "secondaire", type: "button", disabled: !etatEcran.choisies.size || etatEcran.occupe, onclick: marquerEnvoyees }, t("marquer", tr("Marquer envoyée à la fiduciaire")))
               ),
             ]
-          : vide(t("aucune", tr("Aucune facture pour le moment")), simple ? "" : tr("Les factures créées apparaissent ici, à télécharger et à marquer comme envoyées."))
+          : etatEcran.liste.length && !simple ? null : vide(t("aucune", tr("Aucune facture pour le moment")), simple ? "" : tr("Les factures créées apparaissent ici, à télécharger et à marquer comme envoyées."))
       ),
       blocReglages(),
     ].filter(Boolean));

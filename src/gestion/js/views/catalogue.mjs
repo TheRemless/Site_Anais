@@ -3,7 +3,8 @@ import { h, champ, modal, confirmer, toast } from "../ui.mjs";
 import { entreeMontant, montrerCompris, montantDuChamp } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { formatMontant } from "../calc.mjs";
-import { tr, N_ } from "../i18n.mjs";
+import { tr, N_, pluriel } from "../i18n.mjs";
+import { listeFiltrable } from "./liste-filtrable.mjs";
 import { teteSection } from "./listes-commun.mjs";
 
 const GENRES = [
@@ -68,26 +69,41 @@ export function catalogue() {
   };
   const ecrit = peut("catalogue.ecrire");
   const devise = reglages().devise || "";
-  const groupes = GENRES.map(([genre, titre, aide]) => [genre, titre, aide, etat.db.catalogue.filter((x) => x.kind === genre).sort((a, b) => (a.ordre || 0) - (b.ordre || 0))]);
+  const toutes = etat.db.catalogue.slice().sort((a, b) => (a.ordre || 0) - (b.ordre || 0));
   const sous = (x) => (x.kind === "formule" ? [x.intro, (x.puces || []).join(", ")].filter(Boolean).join(" ") : "");
   const prixDe = (x) => (x.prix != null ? formatMontant(x.prix).replace(devise, "").trim() : tr("Variable"));
   const modifierBtn = (x) => (ecrit ? h("button", { class: "secondaire petit", type: "button", "aria-label": tr("Modifier « {libelle} »", { libelle: x.libelle }), onclick: () => ouvrir(x) }, tr("Modifier")) : null);
-  const corps = matchMedia(TELEPHONE_MQ).matches
-    ? h("ul", { class: "lst-liste" }, groupes.map(([, titre, aide, lignes]) => [
-        h("li", { class: "l-groupe", title: tr(aide) }, tr(titre), h("span", { class: "n" }, String(lignes.length))),
-        lignes.length ? lignes.map((x) => h("li", null, h("div", { class: "lst-ligne lst-cat" }, h("span", { class: "l1" }, h("strong", null, x.libelle), h("span", { class: "num" }, x.prix != null ? formatMontant(x.prix) : tr("Variable"))), sous(x) ? h("span", { class: "l2 doux" }, sous(x)) : null, h("span", { class: "l3" }, h("span", null, x.actif ? tr("Proposé") : tr("Masqué")), modifierBtn(x))))) : h("li", null, h("p", { class: "lst-ligne doux" }, tr("Aucune entrée."))),
-      ]))
-    : h("div", { class: "lst-boite lst-boite-catalogue" }, h(
-        "table",
-        { class: "lst-table lst-catalogue" },
-        h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Libellé")), h("th", { scope: "col", class: "montant col-prix" }, tr("Prix {devise}", { devise })), h("th", { scope: "col", class: "col-ed" }, tr("Dans les devis")), h("th", { scope: "col", class: "col-act" }, h("span", { class: "visuellement-cache" }, tr("Modifier"))))),
-        groupes.map(([, titre, aide, lignes]) => h("tbody", null,
-          h("tr", { class: "groupe" }, h("th", { colspan: "4", scope: "rowgroup", title: tr(aide) }, tr(titre), h("span", { class: "n" }, String(lignes.length)))),
-          lignes.length
-            ? lignes.map((x) => h("tr", null, h("td", null, h("span", { class: "fort" }, x.libelle), sous(x) ? h("small", null, sous(x)) : null), h("td", { class: "montant col-prix" }, prixDe(x)), h("td", { class: `col-ed${x.actif ? "" : " doux"}` }, x.actif ? tr("Proposé") : tr("Masqué")), h("td", { class: "col-act" }, modifierBtn(x))))
-            : h("tr", null, h("td", { colspan: "4", class: "doux" }, tr("Aucune entrée.")))
-        ))
-      ));
+  const nomGenre = (g) => tr((GENRES.find(([v]) => v === g) || [g, g])[1]);
+  const presents = GENRES.filter(([g]) => toutes.some((x) => x.kind === g));
+  // Le dessin de la refonte (groupes par genre) reste tel quel tant qu'aucune colonne n'est triée ; trié, la liste devient une seule liste, sans groupes.
+  const rendre = (visibles, tri) => {
+    const groupes = tri.actif() ? [["", "", "", tri.trier(visibles)]] : GENRES.map(([genre, titre, aide]) => [genre, titre, aide, visibles.filter((x) => x.kind === genre)]).filter(([, , , l]) => l.length);
+    return matchMedia(TELEPHONE_MQ).matches
+      ? h("ul", { class: "lst-liste" }, groupes.map(([g, titre, aide, lignes]) => [
+          g ? h("li", { class: "l-groupe", title: tr(aide) }, tr(titre), h("span", { class: "n" }, String(lignes.length))) : null,
+          lignes.map((x) => h("li", null, h("div", { class: "lst-ligne lst-cat" }, h("span", { class: "l1" }, h("strong", null, x.libelle), h("span", { class: "num" }, x.prix != null ? formatMontant(x.prix) : tr("Variable"))), sous(x) ? h("span", { class: "l2 doux" }, sous(x)) : null, h("span", { class: "l3" }, h("span", null, x.actif ? tr("Proposé") : tr("Masqué")), modifierBtn(x))))),
+        ]))
+      : h("div", { class: "lst-boite lst-boite-catalogue" }, h(
+          "table",
+          { class: "lst-table lst-catalogue" },
+          h("thead", null, h("tr", null, tri.entete("libelle", tr("Libellé")), tri.entete("prix", tr("Prix {devise}", { devise }), "montant col-prix"), tri.entete("etat", tr("Dans les devis"), "col-ed"), h("th", { scope: "col", class: "col-act" }, h("span", { class: "visuellement-cache" }, tr("Modifier"))))),
+          groupes.map(([g, titre, aide, lignes]) => h("tbody", null,
+            g ? h("tr", { class: "groupe" }, h("th", { colspan: "4", scope: "rowgroup", title: tr(aide) }, tr(titre), h("span", { class: "n" }, String(lignes.length)))) : null,
+            lignes.map((x) => h("tr", null, h("td", null, h("span", { class: "fort" }, x.libelle), !g && presents.length > 1 ? h("small", null, nomGenre(x.kind)) : null, sous(x) ? h("small", null, sous(x)) : null), h("td", { class: "montant col-prix" }, prixDe(x)), h("td", { class: `col-ed${x.actif ? "" : " doux"}` }, x.actif ? tr("Proposé") : tr("Masqué")), h("td", { class: "col-act" }, modifierBtn(x))))
+          ))
+        ));
+  };
+  const corps = listeFiltrable({
+    id: `catalogue|${etat.entiteId}`,
+    lignes: toutes,
+    texte: (x) => `${x.libelle} ${x.intro || ""} ${(x.puces || []).join(" ")} ${nomGenre(x.kind)}`,
+    recherche: { placeholder: tr("Libellé, contenu"), libelle: tr("Rechercher dans le catalogue") },
+    puces: presents.length > 1 ? [{ valeur: "", libelle: tr("Tous"), test: undefined }, ...presents.map(([g]) => ({ valeur: g, libelle: nomGenre(g), test: (x) => x.kind === g }))] : null,
+    tris: [{ cle: "libelle", titre: tr("Libellé"), valeur: (x) => x.libelle }, { cle: "prix", titre: tr("Prix"), valeur: (x) => (x.prix == null ? null : Number(x.prix)) }, { cle: "etat", titre: tr("Dans les devis"), valeur: (x) => (x.actif ? 0 : 1) }],
+    rendre,
+    vide: [tr("Aucune entrée pour l'instant"), tr("Les formules, régions et suppléments que vous reprenez souvent dans les devis apparaissent ici.")],
+    pied: (v) => [pluriel(v.length, N_("{n} entrée du catalogue"), N_("{n} entrées du catalogue")), pluriel(v.filter((x) => x.actif).length, N_("{n} proposée dans les devis"), N_("{n} proposées dans les devis")), v.some((x) => !x.actif) ? pluriel(v.filter((x) => !x.actif).length, N_("{n} masquée"), N_("{n} masquées")) : null].filter(Boolean),
+  }).noeud;
   return h(
     "div",
     { class: "lst lst-catalogue-ecran", "data-titre": tr("Catalogue") },

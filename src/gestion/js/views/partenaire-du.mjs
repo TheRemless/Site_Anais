@@ -71,15 +71,22 @@ export async function remplirDuPartenaire(zone, p, apres) {
 // `apres` : redessiner la liste quand les sorties en banque sont lues (le dû affiché est alors celui de « Payer » de la fiche).
 export function duParPartenaire(apres = () => {}, cx = contexteEntreprise()) {
   const par = new Map();
-  if (cx.modeTaxi() || !voitAPayer(cx)) return { par, total: "" };
+  if (cx.modeTaxi() || !voitAPayer(cx)) return { par, valeurs: new Map(), total: "", somme: () => "" };
   chargerSortisBanque(apres, cx);
   const toutes = [];
+  const valeurs = new Map();
   for (const p of cx.db.partenaires || []) {
     if (estApporteur(p)) continue;
     const aPayer = servicesADuPartenaire(cx.db.reservations, netAvecSortie, p.id, cx.dossiersAnnules()).filter((l) => l.reste > 0).map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste }));
     if (!aPayer.length) continue;
     par.set(p.id, cx.formatSommes(aPayer));
-    toutes.push(...aPayer);
+    // Pour le tri : la devise puis le montant de cette devise, jamais des devises additionnées.
+    const parDevise = new Map();
+    for (const x of aPayer) parDevise.set(x.devise, Math.round(((parDevise.get(x.devise) || 0) + x.montant) * 100) / 100);
+    const [d0, m0] = [...parDevise].sort((a, b) => String(a[0]).localeCompare(String(b[0])))[0];
+    valeurs.set(p.id, `${d0} ${m0.toFixed(2).padStart(14, "0")}`);
+    toutes.push(...aPayer.map((x) => ({ ...x, pid: p.id })));
   }
-  return { par, total: toutes.length ? cx.formatSommes(toutes) : "" };
+  // `somme(ids)` : le dû des seuls partenaires demandés (la liste affichée), jamais celui des autres.
+  return { par, valeurs, total: toutes.length ? cx.formatSommes(toutes) : "", somme: (ids) => { const l = toutes.filter((x) => ids.has(x.pid)); return l.length ? cx.formatSommes(l) : ""; } };
 }
