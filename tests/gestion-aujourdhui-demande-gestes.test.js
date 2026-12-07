@@ -66,6 +66,9 @@ test("Aujourd'hui montre le message du client, et le lieu qui manque seulement q
   d.pickup = "";
   let bloc = await aujourdhui();
   assert.match(bloc.querySelector(".dsite-lieu-manque").textContent, /Pas d'hôtel ni de lieu de pickup/);
+  // L'alerte arrive après le premier affichage : placée sous les gestes, elle ne fait pas descendre « Confirmer ».
+  const enfants = [...bloc.querySelector(".aj-dem").childNodes];
+  assert.ok(enfants.indexOf(bloc.querySelector(".aj-dem-act")) < enfants.indexOf(bloc.querySelector(".dsite-lieu-manque")));
   d.pickup = "Lanta Sand Resort";
   bloc = await aujourdhui();
   assert.equal(bloc.querySelector(".dsite-lieu-manque"), null);
@@ -117,5 +120,21 @@ test("compte en lecture seule : ni « Confirmer » ni « … » sur Aujourd'hui,
   } finally {
     etat.store.changerUtilisateurDemo(avant);
     await E.init();
+  }
+});
+
+test("à la souris, un bouton « … » remplacé pendant le chargement ouvre quand même le menu, en feuille", async () => {
+  await E.changerEntite(secret().id, { naviguer: false });
+  const { gestesDemande } = await import("../src/gestion/js/views/demandes-site.mjs");
+  const avant = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
+  try {
+    document.body.replaceChildren();
+    await gestesDemande.menu(document.createElement("button"), premiere());
+    await attendre();
+    assert.ok(document.body.querySelector(".dsite-menu"), "la feuille s'ouvre");
+    assert.equal(document.body.querySelector(".wa-menu-ancre"), null);
+  } finally {
+    globalThis.matchMedia = avant;
   }
 });

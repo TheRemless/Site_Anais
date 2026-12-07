@@ -313,10 +313,11 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
           wa ? h("a", { class: "aj-ico", href: lienWhatsAppClient(d, ""), target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: d.nom || "" }), title: tr("WhatsApp") }, icone("whatsapp", 16)) : null),
         h("p", null, titreDemande(d)),
         h("p", null, quand, [d.heure, personnes].filter(Boolean).map((x) => ` · ${x}`).join("")),
-        reperes ? reperes(d) : null,
         // Confirmer et « … », comme la maquette : les fenêtres et le menu de l'écran des demandes (demandes-site.mjs), qui
         // préparent la réponse au client (rien ne part d'ici sans elle).
-        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("button", { class: "secondaire ton", type: "button", onclick: () => gesteDemande("confirmer", d) }, estCarnet(d) ? tr("Créer le dossier") : tr("Confirmer")), h("button", { class: "secondaire aj-dem-plus", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: d.nom || titreDemande(d) }), title: tr("Plus d'actions"), onclick: (e) => gesteDemande("menu", e.currentTarget, d) }, icone("ellipsis", 20))) : null
+        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("button", { class: "secondaire ton", type: "button", onclick: () => gesteDemande("confirmer", d) }, estCarnet(d) ? tr("Créer le dossier") : tr("Confirmer")), h("button", { class: "secondaire aj-dem-plus", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: d.nom || titreDemande(d) }), title: tr("Plus d'actions"), onclick: (e) => gesteDemande("menu", e.currentTarget, d) }, icone("ellipsis", 20))) : null,
+        // Sous les gestes, comme la ligne de l'écran des demandes : ils arrivent après le premier affichage et ne doivent pas faire descendre « Confirmer ».
+        reperes ? reperes(d) : null
       ))
     );
     return { noeud, n: nouvelles.length };

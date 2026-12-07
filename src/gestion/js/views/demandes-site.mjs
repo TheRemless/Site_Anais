@@ -329,7 +329,8 @@ async function ouvrirMenuDemande(bouton, d, entrees) {
   // La feuille des listes porte le style du menu : sur Aujourd'hui, elle n'est pas forcément posée.
   const [m, { chargerListesCss }] = await Promise.all([import("./agent-menu.mjs"), import("./listes-css.mjs")]);
   chargerListesCss();
-  if (m.menuAncrePossible()) {
+  // Bouton remplacé pendant le chargement (la colonne d'Aujourd'hui s'est redessinée) : ancré sur lui, le menu s'ouvrirait hors de l'écran.
+  if (m.menuAncrePossible() && bouton.isConnected) {
     let fermer = () => {};
     const contenu = h("div", null, entrees.map(([libelle, faire]) => h("button", { type: "button", onclick: () => (fermer(), faire()) }, libelle)));
     fermer = m.menuAncre(bouton, titre, contenu);
