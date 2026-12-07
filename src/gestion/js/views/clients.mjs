@@ -1,4 +1,4 @@
-import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, resumes, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive } from "../etat.mjs";
+import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, resumes, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive, poserGarde } from "../etat.mjs";
 import { zoneEffacer } from "./effacer-fiche.mjs";
 import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
@@ -464,7 +464,7 @@ export function ficheClient(id) {
   // L'onglet Coordonnées est construit une fois : changer d'onglet ne perd rien de ce qui est tapé.
   let vueCoord = null;
   let saisieModifiee = () => false;
-  etat.garde = Object.assign(() => saisieModifiee(), { message: N_("La fiche client modifiée n'est pas enregistrée. Quitter sans enregistrer ?") });
+  poserGarde(Object.assign(() => saisieModifiee(), { message: N_("La fiche client modifiée n'est pas enregistrée. Quitter sans enregistrer ?") }));
   const fusionner = (autreId = null) => (saisieModifiee() ? toast(tr("Enregistrez d'abord la fiche, puis fusionnez."), true) : ouvrirFusion(client, autreId));
   // Ce qu'on cherche en ouvrant une fiche (audit du 07.12.2026) : hôtel et chambre, e-mail, notes, visibles sans changer d'onglet. Au bureau
   // à droite des dossiers, au téléphone sous les boutons. Le détail et la correction restent dans « Coordonnées ».

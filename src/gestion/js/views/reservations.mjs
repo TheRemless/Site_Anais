@@ -1050,7 +1050,8 @@ function menuEntete() {
 
 export function vueReservations() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
-  const ajd = aujourdhui();
+  // Le jour de l'organisation, pas celui de l'appareil : « À venir » compte comme la fiche du partenaire, même consulté depuis la Suisse.
+  const ajd = jourLocal();
   // Recherche collante, période en puces, statut et partenaire dans la feuille « Filtrer » (à plat sur ordinateur).
   // La recherche tapée revient avec le retour (audit du 07.12.2026). Elle vit dans l'entrée d'historique, pas dans l'adresse : un nom de
   // client n'a rien à faire dans une adresse. Arrivé par le menu, l'écran repart vide ; une autre entreprise ne la reprend pas.
