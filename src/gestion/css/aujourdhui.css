@@ -72,7 +72,7 @@
 .aj-part { display: none; }
 .aj-al { display: block; margin-top: 2px; font-size: var(--texte-xs); font-weight: 500; color: var(--aj-att); }
 .aj-al.alerte { color: var(--danger); }
-.aj-rappel { grid-area: rappel; display: inline-flex; text-decoration: none; align-items: center; gap: 2px; justify-self: start; min-height: var(--cible); color: var(--teal-700); font-size: var(--texte-xs); font-weight: 600; }
+.aj-rappel { grid-area: rappel; display: inline-flex; text-decoration: none; align-items: center; gap: 2px; justify-self: start; min-height: var(--cible); margin-block: -10px; color: var(--aj-att); font-size: var(--texte-xs); font-weight: 500; }
 .aj-ligne.passe :is(.aj-qui, .aj-titre) { color: var(--texte-2); }
 .aj-ligne.annule :is(.aj-qui, .aj-titre) { color: var(--texte-2); text-decoration: line-through; }
 .aj-argent { grid-area: argent; min-width: 0; font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
