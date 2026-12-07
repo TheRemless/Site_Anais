@@ -3,7 +3,7 @@
 // personnes et « Envoyer la feuille », une ligne par service (heure, client, hôtel, service, dépose, appel). « Envoyer la feuille » montre le
 // texte anglais à copier ou à partager : aucun envoi vers le prestataire depuis l'outil, Anaïs lui écrit elle-même (décision du 17.11.2026).
 // Aucun montant, aucun net, aucune commission. Ouverte depuis Aujourd'hui (« Feuille du jour ») et Réservations.
-import { etat, nomPartenaire, partenaireDe, dossiersAnnules, peut, modeTaxi, naviguer } from "../etat.mjs";
+import { etat, nomPartenaire, partenaireDe, dossiersAnnules, peut, modeTaxi, naviguer, dossiersSansDocuments, chargerDocumentsDe } from "../etat.mjs";
 import { h, modal, toast, icone } from "../ui.mjs";
 import { aujourdhui } from "../calc.mjs";
 import { optionsDuService, personnesTexte } from "../operations-calc.mjs";
@@ -113,6 +113,8 @@ function feuille() {
     options: (r) => optionsDuService(r, etat.db.documents, (id) => etat.db.prestations.find((p) => p.id === id) || null),
   };
 
+  // Les options sont sur la facture : la feuille ne part pas chez le prestataire avant de l'avoir lue. Jour dont la lecture a échoué : on le dit.
+  let echec = null;
   function choisir(valeur) {
     jour = valeur;
     date.value = valeur;
@@ -143,6 +145,7 @@ function feuille() {
     zone.value = texteFeuillePartage(g, jour);
     const trous = alertesFeuille([g]).length;
     modal(g.nom || tr("Sans partenaire"), h("div", { class: "modal-corps fj-envoi" },
+      echec === jour ? h("p", { class: "fj-manque" }, tr("Les options n'ont pas pu être lues : vérifiez-les avant d'envoyer.")) : null,
       trous ? h("p", { class: "fj-manque" }, pluriel(trous, N_("{n} prise en charge incomplète, écrite « TBC »"), N_("{n} prises en charge incomplètes, écrites « TBC »"))) : null,
       h("p", { class: "aide" }, tr("Le texte est en anglais. Copiez-le ou partagez-le dans la conversation du partenaire.")),
       zone,
@@ -182,6 +185,19 @@ function feuille() {
     sous.textContent = `${dateLongue(jour)}, ${modeTaxi() ? pluriel(n, N_("course"), N_("courses")) : pluriel(n, N_("service"), N_("services"))}`;
     if (!groupes.length) return corps.append(h("p", { class: "vide-court" }, modeTaxi() ? tr("Aucune course ce jour-là.") : tr("Aucune réservation ce jour-là.")));
 
+    const duJour = etat.db.reservations.filter((r) => r.date_service === jour);
+    const attente = dossiersSansDocuments(duJour).length > 0;
+    if (attente && echec !== jour) {
+      const voulu = jour;
+      chargerDocumentsDe(duJour).then(
+        () => voulu === jour && dessiner(),
+        () => ((echec = voulu), voulu === jour && dessiner())
+      );
+      alertes.append(h("p", { class: "aide", role: "status" }, tr("Lecture des options en cours…")));
+    } else if (attente) {
+      alertes.append(h("div", { class: "fj-manque", role: "alert" }, h("strong", null, tr("Les options n'ont pas pu être lues : vérifiez-les avant d'envoyer.")), h("button", { class: "secondaire petit", type: "button", onclick: () => ((echec = null), dessiner()) }, tr("Réessayer"))));
+    }
+
     const aCompleter = alertesFeuille(groupes);
     if (aCompleter.length) {
       alertes.append(
@@ -206,7 +222,7 @@ function feuille() {
             h("h3", null, g.nom || tr("Sans partenaire")),
             h("span", { class: "fj-n" }, pers ? pluriel(pers, N_("personne"), N_("personnes")) : ""),
             tel ? h("a", { class: "fj-tel", href: `tel:${tel}` }, telPartenaire(g.partenaire_id)) : h("span", null),
-            h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirTexte(g) }, estChauffeur(g) ? tr("Envoyer au chauffeur") : tr("Envoyer la feuille"))
+            h("button", { class: "secondaire petit", type: "button", disabled: attente && echec !== jour, onclick: () => ouvrirTexte(g) }, estChauffeur(g) ? tr("Envoyer au chauffeur") : tr("Envoyer la feuille"))
           ),
           h("ul", null, g.lignes.map(rang))
         )

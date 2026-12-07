@@ -3,7 +3,7 @@
 // « Noter les envois » sert à corriger : un envoi fait hors de Gestion, parti depuis le partage du système sans destinataire connu, ou noté par
 // erreur (« Pas envoyé », audit du 16.11.2026, n° 62).
 // Un envoi au client fige le voucher (numéro, modèle, ce qu'il lisait dans le catalogue, empreinte) : voir figerVoucher dans voucher.mjs.
-import { etat, modifier, peut } from "../etat.mjs";
+import { etat, modifier, peut, chargerDocumentsDe } from "../etat.mjs";
 import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { detailsAvecEnvoi, detailsSansEnvoi, voucherBloque } from "../operations-calc.mjs";
@@ -13,6 +13,8 @@ import { tr } from "../i18n.mjs";
 // `cible` : « client » (« prestataire » reste lisible dans les anciennes traces). Renvoie true si c'est noté.
 export async function noterEnvoi(r, cible, date = aujourdhui(), options = {}) {
   try {
+    // L'empreinte figée compte les options, écrites sur la facture : jamais calculée sans elle.
+    if (cible === "client") await chargerDocumentsDe([r]);
     const courante = etat.db.reservations.find((x) => x.id === r.id) || r;
     let details = detailsAvecEnvoi(courante.details, cible, date);
     if (cible === "client") {

@@ -2695,6 +2695,11 @@ export function creer() {
       const f = financesDe(dossier.entite_id);
       return structuredClone({ dossier, documents: f ? data.documents.filter((x) => x.dossier_id === id) : [], paiements: f ? data.paiements.filter((x) => x.dossier_id === id) : [], ...(await this.annexesDossier(id)) });
     },
+    async documentsDesDossiers(ids) {
+      const voulus = new Set(ids);
+      const permis = new Set(dossiersVisibles().filter((d) => voulus.has(d.id) && financesDe(d.entite_id)).map((d) => d.id));
+      return structuredClone({ documents: data.documents.filter((x) => permis.has(x.dossier_id)), paiements: data.paiements.filter((x) => permis.has(x.dossier_id)) });
+    },
     async documentComplet(docId) {
       const doc = data.documents.find((x) => x.id === docId);
       return doc ? this.dossierComplet(doc.dossier_id) : null;

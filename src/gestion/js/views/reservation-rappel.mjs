@@ -6,7 +6,7 @@ import { etat, modifier, peut, reglages, entiteActive, nomClient, partenaireDe, 
 import { h, icone } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { tr, localeActive, langueActive } from "../i18n.mjs";
-import { carteReservation } from "./reservations.mjs";
+import { listeReservations } from "./reservations.mjs";
 import { copierTexte } from "./partage.mjs";
 import { vide, lienDossier, introuvable } from "./commun.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
@@ -101,7 +101,7 @@ export async function vueReservation(id) {
     "div",
     { "data-titre": r.libelle, class: "fiche-reservation" },
     h("div", { class: "entete" }, h("div", null, h("h1", null, r.libelle), h("p", { class: "sous" }, [r.date_service ? formatDate(r.date_service) : tr("Date à fixer"), heure ? tr("pickup {heure}", { heure }) : ""].filter(Boolean).join(" · "), " · ", lienDossier((etat.db.dossiers.find((x) => x.id === r.dossier_id) || {}).ref || tr("Dossier"), r.dossier_id)))),
-    h("ul", { class: "cartes" }, h("li", { class: "carte" }, carteReservation(r, { avecDossier: true, apres: rafraichir }))),
+    listeReservations([r], { avecDossier: true, apres: rafraichir }),
     blocRappel(r)
   );
 }

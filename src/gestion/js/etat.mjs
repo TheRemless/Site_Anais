@@ -18,7 +18,7 @@ import { tr, definirLangue, langueSansChoix, enThai, langueStockee, estLangue, p
 import { exempleDe, noterExemples } from "./exemples.mjs";
 import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
-import { reglerCompagnies } from "./partenaires-calc.mjs";
+import { reglerCompagnies, peutPorterOptions } from "./partenaires-calc.mjs";
 import { hotelConnu } from "./itineraire-calc.mjs";
 import { responsableDe, libelleAdmin } from "./noms-calc.mjs";
 import { entreprisesVoucher } from "./voucher-rapide-calc.mjs";
@@ -472,6 +472,41 @@ export async function chargerDossier(id) {
 export async function chargerDocument(docId) {
   const r = await etat.store.documentComplet(docId);
   return r ? fusionnerDossier(r) : null;
+}
+
+// Les options d'un service et ce qu'imprime son voucher sont sur sa facture : une liste qui les montre la lit d'abord, en une fois pour tous les
+// dossiers concernés (peutPorterOptions), jamais tous les documents. `sansDocument` : demandés sans rien en retour (rôle sans les finances).
+const enLecture = new Map(); // dossier → lecture en cours
+const sansDocument = new WeakMap(); // copie de la base → dossiers
+const principal = (x) => x.type === "facture" || x.type === "devis";
+export function dossiersSansDocuments(reservations) {
+  const lus = new Set(etat.brut.documents.filter(principal).map((x) => x.dossier_id));
+  const vides = sansDocument.get(etat.brut);
+  return [...new Set(reservations.filter((r) => r && r.dossier_id && !lus.has(r.dossier_id) && !(vides && vides.has(r.dossier_id)) && peutPorterOptions(r, etat.brut.prestations || [])).map((r) => r.dossier_id))];
+}
+async function lireDocuments(ids) {
+  let brut, lu;
+  // La base relue pendant la lecture : on relit, sinon une copie plus ancienne s'ajouterait à la neuve.
+  do (brut = etat.brut), (lu = await etat.store.documentsDesDossiers(ids));
+  while (brut !== etat.brut);
+  const la = new Set([...brut.documents, ...brut.paiements].map((x) => x.id));
+  // Documents et paiements ensemble : les totaux préfèrent les copies locales au résumé de la base.
+  brut.documents = brut.documents.concat(lu.documents.filter((x) => !la.has(x.id)));
+  brut.paiements = brut.paiements.concat(lu.paiements.filter((x) => !la.has(x.id)));
+  const rendus = new Set(lu.documents.filter(principal).map((x) => x.dossier_id));
+  sansDocument.set(brut, new Set([...(sansDocument.get(brut) || []), ...ids.filter((id) => !rendus.has(id))]));
+  rebatir();
+}
+// Rend les dossiers qu'il a fallu attendre (vide : tout était déjà là).
+export async function chargerDocumentsDe(reservations) {
+  const ids = dossiersSansDocuments(reservations);
+  const neufs = ids.filter((id) => !enLecture.has(id));
+  if (neufs.length) {
+    const lecture = lireDocuments(neufs).finally(() => neufs.forEach((id) => enLecture.delete(id)));
+    neufs.forEach((id) => enLecture.set(id, lecture));
+  }
+  await Promise.all(ids.map((id) => enLecture.get(id)));
+  return new Set(ids);
 }
 
 // Après une modification de documents ou de paiements, la base a recalculé le résumé du dossier : on le relit.

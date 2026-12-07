@@ -1989,6 +1989,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const [dossier, documents, paiements, annexes] = await Promise.all([this.resumeDossier(id), sb.from("documents").select("*").eq("dossier_id", id).order("created_at"), sb.from("paiements").select("*").eq("dossier_id", id).order("date"), this.annexesDossier(id)]);
       return { dossier, documents: await avecNets(verifie(documents)), paiements: verifie(paiements), ...annexes };
     },
+    // Documents et paiements de plusieurs dossiers d'un coup (options des services listés), avec les mêmes nets que dossierComplet.
+    async documentsDesDossiers(ids) {
+      const documents = [];
+      const paiements = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const lot = ids.slice(i, i + 50);
+        const [d, p] = await Promise.all([sb.from("documents").select("*").in("dossier_id", lot).order("created_at"), sb.from("paiements").select("*").in("dossier_id", lot).order("date")]);
+        documents.push(...verifie(d));
+        paiements.push(...verifie(p));
+      }
+      return { documents: await avecNets(documents), paiements };
+    },
     async documentComplet(docId) {
       const doc = verifie(await sb.from("documents").select("dossier_id").eq("id", docId).maybeSingle());
       return doc ? this.dossierComplet(doc.dossier_id) : null;

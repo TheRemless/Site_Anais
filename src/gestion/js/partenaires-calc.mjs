@@ -393,6 +393,12 @@ export function ligneDepuisPrestation(x, net, { langue = "", date = "", qte = 1,
 // cette ligne) : une seule réservation, un seul voucher, le total du service = base + options.
 export const estPrestationOption = (p) => !!p && Array.isArray(p.option_de) && p.option_de.length > 0;
 export const estLigneOption = (l) => !!l && typeof l.option_de === "string" && l.option_de !== "";
+// Ce service peut-il avoir sur sa facture ce que sa réservation ne dit pas (option vendue, composition conducteur et passager) ? Seulement lié à
+// des lignes : plusieurs, ou un tarif qui a des options au catalogue. Les listes ne lisent les documents que de ces services-là.
+export function peutPorterOptions(r, prestations = []) {
+  const ids = new Set([r.ligne_id, ...((r.details && r.details.lignes_ids) || [])].filter(Boolean));
+  return ids.size > 1 || (ids.size === 1 && !!r.prestation_id && prestations.some((o) => estPrestationOption(o) && o.option_de.includes(r.prestation_id)));
+}
 // Les options proposables d'une prestation, dans l'ordre du catalogue.
 export const optionsDe = (prestationId, prestations = [], partenaires = []) =>
   !prestationId ? [] : (prestations || []).filter((o) => estPrestationOption(o) && o.option_de.includes(prestationId) && proposable(o, partenaires)).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || String(a.libelle).localeCompare(String(b.libelle)));

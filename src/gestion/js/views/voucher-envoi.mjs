@@ -5,7 +5,7 @@
 // pour être collée (sinon téléchargée).
 // Un envoi qui part se note tout seul dans le dossier (partage terminé, ou conversation ouverte avec l'image copiée) ; un partage annulé ou en
 // échec ne note rien. « Noter les envois » (envois-vouchers.mjs) reste là pour corriger.
-import { etat, nomClient, partenaireDe, resumeDossier, reglages, entiteActive, peut, naviguer, modifier } from "../etat.mjs";
+import { etat, nomClient, partenaireDe, resumeDossier, reglages, entiteActive, peut, naviguer, modifier, chargerDocumentsDe, dossiersSansDocuments } from "../etat.mjs";
 import { estTaxi, estBookingConfirmation, estBookingSecret } from "../taxi-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { h, modal, toast } from "../ui.mjs";
@@ -40,6 +40,8 @@ export const AVERTISSEMENTS = {
 // Image PNG d'un voucher, à deux fois la taille de l'écran pour rester nette. Sans la hauteur minimale d'une page A4 : l'image s'arrête au contenu.
 // `contexte` (facultatif) : client et dossier pas encore en base, pour l'aperçu de l'écran « Nouveau voucher » (voir renderVoucher).
 export async function imageVoucher(x, contexte = undefined) {
+  // Les options et la composition du service sont sur sa facture : pas d'image sans l'avoir lue.
+  await chargerDocumentsDe([x.reservation]);
   return imageDuRendu(renderVoucher(x, contexte));
 }
 
@@ -500,7 +502,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
       if (moi !== jeton) return;
       apercu.replaceChildren(h("p", { class: "erreur-form", role: "alert" }, tr("L'image n'a pas pu être fabriquée : {message}", { message: err.message })));
       zone.echec({ titre: tr("L'image n'a pas pu être fabriquée."), erreur: err });
-      actions.replaceChildren(...boutonsCopie(), ...(window.matchMedia("(hover: hover)").matches ? [h("button", { class: "secondaire", type: "button", onclick: () => imprimerVoucher(x) }, tr("PDF"))] : []));
+      actions.replaceChildren(...boutonsCopie(), ...(window.matchMedia("(hover: hover)").matches && !dossiersSansDocuments([x.reservation]).length ? [h("button", { class: "secondaire", type: "button", onclick: () => imprimerVoucher(x) }, tr("PDF"))] : []));
     });
   };
   // Changer de langue : enregistré sur le dossier, puis le voucher, le message et l'image se refont dans la nouvelle langue.
