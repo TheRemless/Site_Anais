@@ -1,19 +1,19 @@
-// Comptabilité (03.12.2026) : un seul écran pour toutes les entreprises de l'organisation. « Devoir switcher entre ZTP et Secret pour avoir accès aux
-// différentes fenêtres comme la banque et l'onglet fiduciaire » (Jérémy) : ici, le mois d'un coup d'œil, puis Banque, Fiduciaire, Relevés, À encaisser
-// et Dû en onglets, avec un filtre d'entreprise qui ne touche pas à l'entreprise ouverte dans le menu.
-// Adresses : #/comptabilite, #/comptabilite/2026-11, #/comptabilite/2026-11/banque?e=<entreprise>. Les anciennes (#/banque, #/fiduciaire,
-// #/fiduciaire/releves, #/encaisser, #/du) ouvrent le même écran, sur leur onglet et sur l'entreprise active.
-import { etat, naviguer } from "../etat.mjs";
+// Argent (Comptabilité du 03.12.2026, redessinée comme la maquette D le 07.12.2026) : le mois à boucler, puis À encaisser, Dû aux partenaires, Banque,
+// Relevés et Fiduciaire, avec Statistiques et Toutes les entreprises dans le même choix d'écran. Argent suit l'entreprise du menu (barre latérale au
+// bureau, barre du haut au téléphone) ; « Le mois » rappelle en bas ce qui reste dans les autres entreprises de la personne.
+// Adresses : #/comptabilite, #/comptabilite/2026-11, #/comptabilite/2026-11/banque. Les anciennes (#/banque, #/fiduciaire, #/fiduciaire/releves,
+// #/encaisser, #/du) ouvrent le même écran sur leur onglet ; « e=<entreprise> » d'avant change l'entreprise du menu.
+import { etat, naviguer, peut, modeTaxi, entitesAnalysables } from "../etat.mjs";
 import { CLE_ADRESSE_COMPTA } from "../retour-compta.mjs";
-import { h, puces, icone } from "../ui.mjs";
+import { h, puces } from "../ui.mjs";
 import { tr, N_, moisLong } from "../i18n.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { moisVoisin, peutVoirReleves } from "../releves-calc.mjs";
 import { vide } from "./commun.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
-import { ongletsReunis } from "../comptabilite-acces.mjs";
 import { accesDeLaPersonne } from "../comptabilite-personne.mjs";
 import { lireAdresse, adresseCompta, jusquA } from "../comptabilite-calc.mjs";
+import { enteteSection, barreMois, chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 const NOMS = { banque: N_("Banque"), fiduciaire: N_("Fiduciaire"), releves: N_("Relevés"), encaisser: N_("À encaisser"), du: N_("Dû aux partenaires") };
 const SANS = {
@@ -35,9 +35,35 @@ const lienSortant = (cx, adresse) => {
 
 let visee = null;
 
+// Les vues d'Argent, dans l'ordre de la maquette D : les quatre premières en onglets au bureau, les autres sous « Plus ». Chacune n'existe que si la
+// personne l'ouvre dans l'entreprise du menu (droits, module, réglage : comptabilite-acces.mjs) ; Statistiques et Toutes les entreprises suivent les
+// droits de leur propre écran.
+const ORDRE = ["encaisser", "du", "banque", "releves", "fiduciaire"];
+const RARES = ["releves", "fiduciaire"];
+// Taxi : ce qui reste à recevoir, ce sont les commissions des chauffeurs.
+const nomOnglet = (o, taxi) => (o === "encaisser" && taxi ? tr("Commissions") : tr(NOMS[o]));
+
+// Les vues que la personne ouvre dans l'entreprise du menu : [{ cle, href, libelle, rare }]. `mois` : le mois montré, gardé d'une vue à l'autre.
+export function vuesArgent({ mois = null } = {}) {
+  const acces = accesDeLaPersonne();
+  const ici = acces.find((x) => x.id === etat.entiteId);
+  const onglets = ici ? ORDRE.filter((o) => ici.onglets.includes(o)) : [];
+  const taxi = modeTaxi();
+  const m = mois || moisVoisin(jourLocal().slice(0, 7), -1);
+  const vues = [];
+  if (onglets.length > 1) vues.push({ cle: "mois", href: adresseCompta({ mois: m }), libelle: tr("Le mois") });
+  for (const o of onglets) vues.push({ cle: o, href: adresseCompta({ mois: m, onglet: o }), libelle: nomOnglet(o, taxi), rare: RARES.includes(o) });
+  if (peut("analytics.voir") && peut("finances.voir")) vues.push({ cle: "statistiques", href: "#/analyses", libelle: tr("Statistiques"), rare: true });
+  if (entitesAnalysables().length > 1) vues.push({ cle: "societes", href: "#/groupe", libelle: tr("Toutes les entreprises"), rare: true });
+  return vues;
+}
+// L'en-tête d'Argent, posé aussi par Statistiques et Toutes les entreprises : le titre, et le choix de la vue.
+export const enteteArgent = (cle, { mois = null, droite = null } = {}) =>
+  enteteSection({ titre: tr("Argent"), onglets: vuesArgent({ mois }).map((v) => ({ ...v, actif: v.cle === cle })), selecteur: true, libelleChoix: tr("Écran d'Argent"), droite });
+
 export async function vueComptabilite() {
-  if (!document.querySelector('link[data-feuille="comptabilite"]')) document.head.append(h("link", { rel: "stylesheet", "data-feuille": "comptabilite", href: new URL("css/comptabilite.css", document.baseURI).href }));
-  const titre = tr("Comptabilité");
+  chargerFeuillePilotage();
+  const titre = tr("Argent");
   const acces = accesDeLaPersonne();
   const a = lireAdresse(location.hash);
   // Fiduciaire éteinte dans l'entreprise active, rouverte depuis les Réglages pour l'allumer ou revoir les factures émises : l'écran seul, comme avant.
@@ -46,51 +72,54 @@ export async function vueComptabilite() {
     if (a.onglet === "fiduciaire" && cx.moduleActif("fiduciaire") && cx.peut("fiduciaire.gerer")) return (await import("./fiduciaire.mjs")).vueFiduciaire();
     if (a.onglet === "releves" && peutVoirReleves(cx.peut, { voitTout: cx.voitTout(), reglages: cx.reglages() })) return (await import("./releves.mjs")).vueReleves(a.mois, a.detail);
   }
-  if (!acces.length) return h("div", { "data-titre": titre }, h("div", { class: "entete" }, h("h1", null, titre)), vide(tr("Accès réservé"), tr("Cet écran demande un droit comptable dans au moins une entreprise.")));
+  if (!acces.length) return h("div", { "data-titre": titre, class: "comptabilite" }, enteteSection({ titre }), vide(tr("Accès réservé"), tr("Cet écran demande un droit comptable dans au moins une entreprise.")));
+  // Argent suit l'entreprise du menu (maquette D). Une adresse d'avant qui en nomme une autre (« e= ») passe par le changement d'entreprise commun
+  // (« entite= », app.mjs), puis revient ici.
+  if (a.entite && a.entite !== etat.entiteId && acces.some((x) => x.id === a.entite)) {
+    const p = new URLSearchParams(a.params);
+    p.delete("e");
+    p.set("entite", a.entite);
+    setTimeout(() => naviguer(`${location.hash.split("?")[0]}?${p}`));
+    return h("div", { "data-titre": titre, class: "comptabilite" });
+  }
+  const ici = acces.find((x) => x.id === etat.entiteId);
+  // L'entreprise du menu n'a rien d'argent pour cette personne : on lui dit où elle en a.
+  if (!ici) {
+    const ailleurs = acces.map((x) => h("li", null, h("a", { class: "bouton secondaire", href: `${adresseCompta({ mois: moisVoisin(jourLocal().slice(0, 7), -1) })}?entite=${x.id}` }, contexteEntreprise(x.id).nom())));
+    return h("div", { "data-titre": titre, class: "comptabilite" }, enteteSection({ titre }), vide(tr("Rien à montrer dans {entreprise}", { entreprise: contexteEntreprise().nom() }), tr("Vos droits ouvrent Argent dans une autre entreprise :")), h("ul", { class: "compta-ailleurs" }, ailleurs));
+  }
   const ajd = jourLocal();
   const courant = ajd.slice(0, 7);
   // On clôture le mois d'avant : c'est lui qui s'ouvre.
   const mois = a.mois && a.mois <= courant ? a.mois : moisVoisin(courant, -1);
-  const choisie = a.ancienne ? (acces.some((x) => x.id === etat.entiteId && x.onglets.includes(a.onglet)) ? etat.entiteId : null) : a.entite;
-  const entite = acces.some((x) => x.id === choisie) ? choisie : null;
-  const visibles = entite ? acces.filter((x) => x.id === entite) : acces;
-  const reunis = ongletsReunis(acces);
-  // Une personne qui n'a qu'un onglet (préparer les factures, par exemple) arrive dessus, sans passer par le mois.
-  const seulOnglet = acces.length === 1 && reunis.length === 1 && acces[0].onglets.length === 1 ? reunis[0] : null;
-  const onglet = a.onglet && reunis.includes(a.onglet) ? a.onglet : seulOnglet;
+  const entite = ici.id;
+  const visibles = [ici];
+  const siens = ici.onglets.filter((o) => o !== "salaires");
+  // Une personne qui n'a qu'un onglet ici (préparer les factures, par exemple) arrive dessus, sans passer par le mois.
+  const seulOnglet = siens.length === 1 ? siens[0] : null;
+  const onglet = a.onglet && siens.includes(a.onglet) ? a.onglet : seulOnglet;
   // Une ancienne adresse montre tout, comme l'écran d'avant ; un clic sur un chiffre du mois montre ce qui compte jusqu'à sa fin.
   const tout = a.ancienne || a.params.get("tout") === "1";
-  // Changer de mois ou d'entreprise garde « Tous les mois » ; changer d'onglet revient au mois à clôturer.
-  const adresse = (x = {}) => adresseCompta({ mois, onglet, entite, ...x, extra: { ...(tout && AVEC_PERIODE.includes(onglet) && !("onglet" in x) ? { tout: 1 } : {}), ...x.extra } });
-  garderAdresse(adresse({ detail: a.detail, extra: Object.fromEntries([...a.params].filter(([k]) => k !== "e" && k !== "vers")) }));
+  // Changer de mois garde « Tous les mois » ; changer d'onglet revient au mois à clôturer.
+  const adresse = (x = {}) => adresseCompta({ mois, onglet, ...x, entite: null, extra: { ...(tout && AVEC_PERIODE.includes(onglet) && !("onglet" in x) ? { tout: 1 } : {}), ...x.extra } });
+  garderAdresse(adresse({ detail: a.detail, extra: Object.fromEntries([...a.params].filter(([k]) => !["e", "vers", "entite"].includes(k))) }));
 
-  const lien = (cle, libelle) => h("a", { href: adresse({ onglet: cle }), "aria-current": onglet === cle ? "page" : null }, libelle);
-  const pas = (n, libelle) => {
-    const m = moisVoisin(mois, n);
-    const dessin = icone(n < 0 ? "chevron-gauche" : "chevron-droite", 20);
-    return m > courant ? h("span", { class: "compta-pas inactif", "aria-hidden": "true" }, dessin) : h("a", { class: "compta-pas", href: adresse({ mois: m }), "aria-label": `${libelle}, ${nomMois(m)}`, title: majuscule(nomMois(m)) }, dessin);
-  };
   const corps = h("div", { class: "compta-corps" });
+  // La barre du mois, sauf sur « À encaisser » (la maquette n'y a que la période) et sur le détail d'un relevé.
+  const avecMois = onglet !== "encaisser" && !(onglet === "releves" && a.detail);
   const racine = h(
     "div",
-    { "data-titre": `${onglet ? tr(NOMS[onglet]) : titre}, ${nomMois(mois)}`, "data-large": true, class: "comptabilite" },
-    h(
-      "div",
-      { class: "compta-tete" },
-      h("h1", null, titre),
-      h("div", { class: "compta-mois", role: "group", "aria-label": tr("Mois") }, pas(-1, tr("Mois précédent")), h("strong", null, majuscule(nomMois(mois))), pas(1, tr("Mois suivant"))),
-      acces.length > 1
-        ? puces({ libelle: tr("Entreprise"), valeur: entite || "", options: [{ valeur: "", libelle: tr("Toutes") }, ...acces.map((x) => ({ valeur: x.id, libelle: contexteEntreprise(x.id).nom() }))], onchange: (v) => naviguer(adresse({ entite: v || null })) }).noeud
-        : null
-    ),
-    seulOnglet ? null : h("nav", { class: "compta-onglets", "aria-label": titre }, lien(null, tr("Le mois")), reunis.map((o) => lien(o, tr(NOMS[o])))),
+    { "data-titre": `${onglet ? nomOnglet(onglet, modeTaxi()) : titre}, ${nomMois(mois)}`, "data-large": true, class: `comptabilite compta-${onglet || "mois"}` },
+    enteteArgent(onglet || (seulOnglet ? seulOnglet : "mois"), { mois }),
+    avecMois ? barreMois({ libelle: majuscule(nomMois(mois)), vers: (n) => (moisVoisin(mois, n) > courant ? null : adresse({ mois: moisVoisin(mois, n) })), avant: tr("Mois précédent, {mois}", { mois: nomMois(moisVoisin(mois, -1)) }), apres: tr("Mois suivant, {mois}", { mois: nomMois(moisVoisin(mois, 1)) }) }) : null,
     corps
   );
   const recommencer = (err) => corps.replaceChildren(h("div", { class: "vide", role: "alert" }, h("h2", null, tr("Lecture impossible")), h("p", null, err.message), h("button", { class: "secondaire", type: "button", onclick: () => naviguer(location.hash) }, tr("Réessayer"))));
   try {
     if (!onglet) {
       const { vueMois } = await import("./comptabilite-mois.mjs");
-      corps.replaceChildren(await vueMois({ acces: visibles, mois, ajd, adresse, sortie: lienSortant, entite, tous: acces }));
+      // Toutes les entreprises de la personne sont lues (les questions et la pastille du menu les comptent toutes) ; seule celle du menu est détaillée.
+      corps.replaceChildren(await vueMois({ acces, mois, ajd, adresse, sortie: lienSortant, entite, tous: acces }));
     } else corps.replaceChildren(...(await vueOnglet({ onglet, visibles, acces, mois, entite, tout, adresse, a })));
   } catch (err) {
     console.error(err);
@@ -98,8 +127,8 @@ export async function vueComptabilite() {
   }
   // Un chiffre du mois mène à son bloc, pas en haut de l'onglet.
   racine.apresInsertion = () => {
-    // Téléphone : l'onglet ouvert et l'entreprise choisie se voient dans leur rangée, même les derniers.
-    for (const choisi of racine.querySelectorAll('.compta-onglets [aria-current], .compta-tete .puce[aria-pressed="true"]')) choisi.parentElement.scrollLeft = choisi.offsetLeft - choisi.parentElement.offsetLeft - 32;
+    // Téléphone : l'onglet ouvert se voit dans sa rangée, même le dernier.
+    for (const choisi of racine.querySelectorAll(".pil-onglets > [aria-current]")) choisi.parentElement.scrollLeft = choisi.offsetLeft - choisi.parentElement.offsetLeft - 32;
     const cible = racine.querySelector('[data-vise="1"]');
     if (cible && visee !== location.hash) cible.scrollIntoView({ block: "start" });
     // Une seule fois par clic : un encaissement redessine l'écran, la hauteur de lecture reste.
