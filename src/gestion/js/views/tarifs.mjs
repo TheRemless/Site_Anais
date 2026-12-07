@@ -1,10 +1,11 @@
 // Tarifs : toutes les prestations des partenaires par famille, avec recherche, prix de vente, net et marge.
 import { etat, peut, naviguer, nomPartenaire, partenaireDe, modeTaxi } from "../etat.mjs";
-import { h } from "../ui.mjs";
+import { h, icone } from "../ui.mjs";
 import { FAMILLES, nomFamille, correspond, familleInitiale } from "../partenaires-calc.mjs";
 import { vide } from "./commun.mjs";
 import { tableauPrestations, ouvrirPrestation, voitNets } from "./partenaires.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
+import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 
 export function vueTarifs() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -17,7 +18,7 @@ export function vueTarifs() {
   const partenaire = h("select", { id: "filtre-part", onchange: () => dessiner() }, h("option", { value: "" }, tr("Tous les partenaires")), [...etat.db.partenaires].sort((a, b) => (a.actif === false) - (b.actif === false) || a.nom.localeCompare(b.nom)).map((p) => h("option", { value: p.id }, p.actif === false ? tr("{nom} (masqué)", { nom: p.nom }) : p.nom)));
   partenaire.value = params.get("partenaire") || "";
   const corps = h("div");
-  const onglets = h("div", { class: "onglets sous-onglets" }, presentes.map(([code, libelle]) => h("button", { type: "button", "aria-pressed": code === famille ? "true" : "false", onclick: (e) => { famille = code; for (const b of onglets.children) b.setAttribute("aria-pressed", b === e.currentTarget ? "true" : "false"); dessiner(); } }, tr(libelle))));
+  const onglets = h("div", { class: "onglets sous-onglets" }, presentes.map(([code, libelle]) => h("button", { type: "button", "aria-pressed": code === famille ? "true" : "false", onclick: (e) => { famille = code; for (const b of onglets.children) b.setAttribute("aria-pressed", b === e.currentTarget ? "true" : "false"); dessiner(); } }, tr(libelle), h("span", { class: "n" }, String(etat.db.prestations.filter((x) => x.famille === code && x.actif !== false).length)))));
   const rafraichir = () => naviguer(location.hash);
 
   function dessiner() {
@@ -52,10 +53,21 @@ export function vueTarifs() {
   dessiner();
   return h(
     "div",
-    { "data-titre": tr("Tarifs"), "data-large": true },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Tarifs des partenaires")), h("p", { class: "sous" }, modeTaxi() ? tr("Prix de vente de toutes les courses, famille par famille.") : tr("Prix de vente, nets et marges de toutes les prestations, famille par famille."))), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => ouvrirPrestation({ famille, partenaire_id: partenaire.value || null }, rafraichir) }, tr("Nouvelle prestation")) : null),
-    onglets,
-    h("div", { class: "barre-outils" }, h("div", { class: "champ recherche" }, h("label", { for: "rech-tarifs" }, tr("Rechercher")), q), h("div", { class: "champ" }, h("label", { for: "filtre-part" }, tr("Partenaire")), partenaire)),
+    { class: "lst lst-sec", "data-titre": tr("Tarifs"), "data-large": "1" },
+    teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("tarifs") }),
+    // Comme la maquette : les familles en boutons à gauche, la recherche, le partenaire et « Nouvelle prestation » à droite, sur une ligne.
+    h("h1", { class: "visuellement-cache" }, tr("Tarifs des partenaires")),
+    h(
+      "div",
+      { class: "lst-barre-tarifs" },
+      onglets,
+      h("div", { class: "lst-tarifs-outils" },
+        h("div", { class: "lst-ch" }, h("label", { for: "rech-tarifs", class: "visuellement-cache" }, tr("Rechercher")), icone("recherche", 16), q),
+        h("label", { for: "filtre-part", class: "visuellement-cache" }, tr("Partenaire")), partenaire,
+        peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ famille, partenaire_id: partenaire.value || null }, rafraichir) }, tr("Nouvelle prestation")) : null
+      )
+    ),
+    h("p", { class: "aide lst-aide-cat" }, modeTaxi() ? tr("Prix de vente de toutes les courses, famille par famille.") : tr("Prix de vente, nets et marges de toutes les prestations, famille par famille.")),
     corps
   );
 }

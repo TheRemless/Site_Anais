@@ -11,12 +11,14 @@ for (const recherche of ["?demo", "?demo=agence"]) {
 
         test("liste des dossiers : panneau, voisins, retour de la fiche, recherche, pied de liste, aucun défilement horizontal", async ({ gestion, page }) => {
           await gestion.demo(recherche, { adresse: "#/dossiers" });
-          await expect(page.locator(".pied-liste")).toBeVisible();
+          // Refonte fidèle (07.12.2026) : au bureau le pied de la boîte, au téléphone la ligne des totaux sous les sélecteurs (maquette D).
+          const totaux = page.locator(panneau ? ".pied-liste" : ".lst-outils .lst-somme").first();
+          await expect(totaux).toBeVisible();
           const lignes = page.locator("tr.ligne-dossier");
-          const nb = async () => (panneau ? lignes.count() : page.locator("ul.cartes > li").count());
+          const nb = async () => (panneau ? lignes.count() : page.locator("ul.lst-dossiers-liste > li").count());
           expect(await nb()).toBeGreaterThan(0);
-          // Le pied dit le nombre de dossiers de la liste filtrée.
-          expect(await page.locator(".pied-liste").innerText()).toMatch(/\d/);
+          // Les totaux disent le nombre de dossiers ou les montants de la liste filtrée.
+          expect(await totaux.innerText()).toMatch(/\d/);
           const sansDefilement = () => page.evaluate(() => {
             const trop = [...document.querySelectorAll("#app *")].filter((n) => n.getBoundingClientRect().right > window.innerWidth + 1 && n.getClientRects().length && !n.closest(".bandeau-demo, .puces, .barre-basse, .bouton-plus, [hidden], .visuellement-cache")).map((n) => `${n.tagName}.${n.className}`).slice(0, 5);
             return trop.length === 0 ? true : trop.join(" ");
@@ -26,7 +28,7 @@ for (const recherche of ["?demo", "?demo=agence"]) {
           if (!panneau) {
             await expect(page.locator(".panneau-dossier")).toHaveCount(0);
             // Au téléphone, la fiche s'ouvre comme avant.
-            await gestion.neuf(() => page.locator("ul.cartes a.carte-lien").first().click());
+            await gestion.neuf(() => page.locator("ul.lst-dossiers-liste a[data-dossier-lien]").first().click());
             expect(await gestion.hash()).toMatch(/^#\/dossier\//);
             await gestion.sain();
             return;
