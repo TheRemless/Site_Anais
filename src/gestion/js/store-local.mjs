@@ -446,11 +446,14 @@ export function creer() {
     const base = { ...d, devis_envoye_le: (devis && devis.envoye_le) || null, a_facture: docs.some((x) => x.type === "facture") };
     if (!finances) return base;
     const doc = docs.filter((x) => x.type === "facture").pop() || devis;
+    // Comme la migration 281 : le dernier devis, la dernière facture ne sont pas encore partis.
+    const facture = docs.filter((x) => x.type === "facture").sort((a, b) => (a.date_emission + a.created_at < b.date_emission + b.created_at ? -1 : 1)).pop();
+    const aEnvoyer = { devis_a_envoyer: !!devis && !devis.envoye_le, facture_a_envoyer: !!facture && !facture.envoye_le };
     const total = totalDossier(docs);
     const recu = sommePaiements(data.paiements.filter((p) => p.dossier_id === d.id));
     // Comme recalculer_dossier (migration 131) : la part du reçu imputée à chaque service payé sur place, et ce qui dépasse.
     const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0 });
-    return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0 };
+    return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0, ...aEnvoyer };
   };
   const dossiersVisibles = () => {
     const ctx = contexte();

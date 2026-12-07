@@ -172,10 +172,11 @@ test.describe("ouvrir la fiche, 1440 px", () => {
 
   test("liste des dossiers : encaisser en partie, corriger puis retirer sans quitter la liste", async ({ gestion, page }) => {
     await gestion.demo("?demo", { adresse: "#/dossiers?onglet=encaisser" });
-    const lignes = page.locator("tr.ligne-dossier");
-    const nom = await lignes.first().locator("td.col-client a").innerText();
+    // La première ligne qui propose « Encaisser » : un dossier au devis jamais envoyé propose d'abord l'envoi, comme sa fiche.
+    const ligne = page.locator("tr.ligne-dossier").filter({ has: page.locator("a.lst-etape[data-etape=paiement]") }).first();
+    const nom = await ligne.locator("td.col-client a").innerText();
     // « Encaisser » dans la colonne « Prochaine étape » ouvre la saisie, pour ce client.
-    await lignes.first().locator("a.lst-etape[data-etape=paiement]").click();
+    await ligne.locator("a.lst-etape[data-etape=paiement]").click();
     const fenetre = page.getByRole("dialog");
     await expect(fenetre).toContainText(nom);
     // Fermée puis rouverte, la même saisie garde ses champs.

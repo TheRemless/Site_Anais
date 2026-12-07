@@ -12,7 +12,7 @@ import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
 import { filtreDeLEntite, filtreDepuisAdresse, adresseListe } from "../filtre-entite-calc.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
 import { aTraiter } from "../demarrage-calc.mjs";
-import { actionSuivante } from "../dossier-resume-calc.mjs";
+import { actionSuivante, piecesDossier } from "../dossier-resume-calc.mjs";
 import { commissionsADemander, joursCommission } from "../taxi-calc.mjs";
 import { infosLigne, etatArgent, compareParDate, trancheDate, sommesListe, aRendre } from "../dossiers-liste-calc.mjs";
 import { teteSection, champCherche, choixListe, filtresBoutons, thTri, statutJauge, jauge, jourRelatif, demainDe } from "./listes-commun.mjs";
@@ -138,9 +138,10 @@ function statutCourt(x) {
 function prochaineEtape(x, services, droit) {
   const r = x.r;
   const d = r.dossier;
-  const devis = r.documents.filter((y) => y.type === "devis").pop() || null;
-  const facture = r.documents.filter((y) => y.type === "facture").pop() || null;
-  const aEnvoyer = droit.docs && !modeTaxi() ? [devis, facture].find((y) => y && !y.envoye_le) || null : null;
+  // La liste n'a pas les documents : devis et facture viennent du résumé tenu par la base. Sans le droit de voir les montants, la fiche n'a pas
+  // de documents non plus : rien n'en est dit ici.
+  const p = droit.finances ? piecesDossier(r) : { avecDevis: false, devisEnvoye: false, facture: false, aEnvoyer: null };
+  const aEnvoyer = droit.docs && !modeTaxi() ? p.aEnvoyer : null;
   const excursions = modeExcursions();
   const taxi = modeTaxi();
   // De l'argent à rendre passe avant tout (la fiche le propose dans son paiement).
@@ -149,7 +150,7 @@ function prochaineEtape(x, services, droit) {
   const acompte = acompteDu(r.total, r.pct ?? reglages().conditions.acompte_pct);
   // Les services qui ont un voucher (comme la fiche). « Modifié depuis l'envoi » ne se juge pas d'ici : il faut les documents du dossier, que la
   // liste ne charge pas.
-  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: acompte > 0 ? r.recu >= acompte : r.recu > 0, reservations: services, vouchers: excursions ? vouchersDuDossier(d.id).map(({ reservation }) => ({ reservation })) : [], reste: r.reste, excursions, taxi, droit, aujourdhui: x.ajd });
+  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: p.avecDevis, devisEnvoye: p.devisEnvoye, accepte: !!d.accepte_le, facture: p.facture, acompteRecu: acompte > 0 ? r.recu >= acompte : r.recu > 0, reservations: services, vouchers: excursions ? vouchersDuDossier(d.id).map(({ reservation }) => ({ reservation })) : [], reste: r.reste, excursions, taxi, droit, aujourdhui: x.ajd });
   if (!s) return null;
   const lien = (libelle, suite = "") => h("a", { class: "lst-etape", "data-etape": s.cle, href: `#/dossier/${d.id}${suite}` }, libelle);
   if (s.cle === "voucher") return lien(s.voucher.reservation.date_service ? tr("Voucher {jour}", { jour: jourVoucher(s.voucher.reservation.date_service, x.ajd) }) : tr("Voucher"));
