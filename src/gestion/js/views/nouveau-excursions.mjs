@@ -23,6 +23,8 @@ import { suivreErreurs, boutonEnCours, apresLeClic } from "../erreurs-formulaire
 import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment, avecDelai, ATTENTE, ecrireUneFois, envoiGarde, identifiantPour } from "../formulaires-calc.mjs";
 import { libellesDossier } from "../libelles-modele.mjs";
 import { teteSection } from "./listes-commun.mjs";
+import { brouillonEcran } from "../brouillon-ecran.mjs";
+import { noteBrouillon } from "./brouillon-note.mjs";
 
 export function nouveauDossierExcursions() {
   if (!peut("dossiers.ecrire")) return vide(tr("Accès réservé"), tr("Votre rôle ne permet pas de créer un dossier."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
@@ -59,10 +61,17 @@ export function nouveauDossierExcursions() {
   };
   for (const i of [nvPrenom, nvNom, nvTel]) i.addEventListener("input", chercherDoublon);
   let controle = null; // l'affichage des erreurs, posé une fois le formulaire construit
+  // Brouillon : quitter l'écran n'efface plus rien (audit du 07.12.2026). Branché une fois l'écran construit.
+  let noterBrouillon = null;
+  function noter() {
+    if (noterBrouillon) noterBrouillon();
+  }
   const majClient = () => {
     blocNouveau.hidden = !selClient.nouveau;
     // Après le choix : les erreurs des champs masqués s'en vont, celle du choix aussi.
     if (controle) queueMicrotask(controle.rafraichir);
+    // Un client choisi ou retiré d'un clic ne passe par aucune frappe dans le formulaire.
+    queueMicrotask(noter);
     if (!selClient.nouveau) return void (doublon.hidden = true);
     // Le nom tapé dans la recherche est repris (prénom et nom séparés), sans écraser ce qui est déjà écrit dans ces champs.
     if (!nvPrenom.value && !nvNom.value && selClient.texteSaisi) {
@@ -222,6 +231,8 @@ export function nouveauDossierExcursions() {
       if (x) x.focus({ preventScroll: true });
     }
     if (controle) controle.rafraichir();
+    // Un service ajouté depuis une fenêtre, ou retiré, ne passe par aucune frappe dans le formulaire.
+    noter();
   }
   // Service retiré : le focus passe au suivant, sinon au précédent, sinon au bouton d'ajout.
   function retirer(i) {
@@ -301,6 +312,7 @@ export function nouveauDossierExcursions() {
     if (r.clientId && selClient.nouveau) selClient.choisirId(r.clientId);
     if (!r.dossier) return false;
     viderBrouillon();
+    oublierBrouillon();
     // Le numéro est désormais celui de ce dossier : plus d'erreur à montrer sur ce formulaire.
     controle.oublier();
     const lien = h("a", { class: "bouton principal", href: `#/dossier/${r.dossier.id}` }, tr("Ouvrir le dossier {ref}", { ref: r.dossier.ref }));
@@ -327,6 +339,7 @@ export function nouveauDossierExcursions() {
   const ouvrir = (d) => ({ action: tr("Ouvrir"), faire: () => naviguer(`#/dossier/${d.id}`) });
   function reussie(d) {
     viderBrouillon();
+    oublierBrouillon();
     // La personne est partie ailleurs : on le lui dit sans la ramener de force.
     if (!formulaire.isConnected) return toast(tr("Dossier {ref} créé.", { ref: d.ref }), false, ouvrir(d));
     naviguer(`#/dossier/${d.id}`);
@@ -335,12 +348,16 @@ export function nouveauDossierExcursions() {
     console.warn(err);
     if (!formulaire.isConnected) {
       const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: refEnvoyee || ref.value });
+      if (r.dossier) oublierBrouillon();
+      else reprendreLaGarde();
       if (r.dossier) return toast(tr("Le dossier {ref} est créé, mais l'enregistrement s'est interrompu. Ouvrez-le pour le compléter.", { ref: r.dossier.ref }), true, ouvrir(r.dossier));
       const reste = r.clientId && selClient.nouveau ? tr("Seul le client a été enregistré.") : "";
       return toast([tr("Le dossier n'a pas été créé."), reste, messageEchec(err)].filter(Boolean).join(" "), true);
     }
     // Le client a pu être écrit avant le refus : on le reprend dans tous les cas, jamais un second.
     aEchoue = true;
+    // Le brouillon revient ; la reprise l'efface de nouveau si le dossier a bien été créé.
+    reprendreLaGarde();
     if (reprendre()) return;
     if (estDoublonNumero(err)) {
       refusNumero = { valeur: ref.value, message: tr("Ce numéro existe déjà. Modifiez-le.") };
@@ -420,6 +437,7 @@ export function nouveauDossierExcursions() {
       }
       erreur.replaceChildren();
       if (!controle.soumettre()) return;
+      suspendreBrouillon();
       const attente = boutonEnCours(bouton, { attente: tr("Création…") });
       avantEnvoi ||= { clients: new Set(etat.db.clients.map((c) => c.id)), dossiers: new Set(etat.db.dossiers.map((d) => d.id)) };
       if (selClient.nouveau) nouveauSaisi = { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value };
@@ -446,9 +464,60 @@ export function nouveauDossierExcursions() {
     h("fieldset", null, h("legend", null, tr(mots.document)), h("div", { class: "grille-form" }, champ(tr("Numéro"), ref, tr("Numéro suivant de l'année pour cette entreprise, modifiable.")), champ(tr("Note interne du dossier (jamais imprimée)"), notes, tr(mots.aideNote)))),
     erreur,
     patience,
-    h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Annuler")), bouton)
+    h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers", onclick: () => oublierBrouillon() }, tr("Annuler")), bouton)
   );
   controle = suivreErreurs(formulaire, collecter, { titreResume: (n) => tr("{n} points à corriger avant de créer", { n }) });
+
+  const brouillon = brouillonEcran(`nouveau:${etat.session.id}:${etat.entiteId}:${location.hash.split("?")[1] || ""}`, demande ? JSON.stringify(demande) : "");
+  const champsGardes = { prenom: nvPrenom, nom: nvNom, telephone: nvTel, hotel: nvHotel, chambre: nvChambre, adultes: nbAdultes, enfants: nbEnfants, notes };
+  const saisieEnCours = () => ({
+    client: selClient.valeur,
+    nouveau: selClient.nouveau,
+    recherche: selClient.valeur ? "" : selClient.nouveau ? selClient.texteSaisi : saisieClient ? saisieClient.value : "",
+    ...Object.fromEntries(Object.entries(champsGardes).map(([k, c]) => [k, c.value])),
+    lignes,
+    saisies: [...saisies],
+    coursesLibres: [...coursesLibres],
+    refusees: [...refusees],
+    // Le numéro proposé n'est pas gardé : un autre dossier a pu le prendre entre-temps.
+    ref: ref.value === refProposee ? null : ref.value,
+  });
+  function reprendreBrouillon(v) {
+    if (saisieClient) saisieClient.value = v.recherche || "";
+    if (v.nouveau) selClient.nouveauClient();
+    else if (v.client) selClient.choisirId(v.client);
+    for (const [k, c] of Object.entries(champsGardes)) if (typeof v[k] === "string") c.value = v[k];
+    lignes.splice(0, lignes.length, ...v.lignes);
+    saisies.clear();
+    for (const [k, s] of v.saisies) saisies.set(k, s);
+    coursesLibres.clear();
+    for (const id of v.coursesLibres) coursesLibres.add(id);
+    refusees.clear();
+    for (const [k, t] of v.refusees) refusees.set(k, t);
+    if (typeof v.ref === "string") ref.value = v.ref;
+    majClient();
+    dessiner();
+  }
+  // Une copie : les lignes et leurs saisies sont modifiées sur place pendant la saisie.
+  let auDepart = JSON.parse(JSON.stringify(saisieEnCours()));
+  const oublierBrouillon = () => ((auDepart = null), brouillon.oublier());
+  // Pendant l'envoi, pas de brouillon : revenir sur l'écran ne doit pas permettre de créer le dossier deux fois. Il revient si rien n'est créé,
+  // sauf quand un brouillon plus récent a été commencé entre-temps.
+  let departSuspendu = null;
+  const suspendreBrouillon = () => ((departSuspendu = auDepart || departSuspendu), oublierBrouillon());
+  const reprendreLaGarde = () => {
+    if (!departSuspendu || (!formulaire.isConnected && brouillon.lire())) return;
+    auDepart = departSuspendu;
+    noter();
+  };
+  const garde_ = brouillon.lire();
+  if (garde_) {
+    reprendreBrouillon(garde_);
+    formulaire.prepend(noteBrouillon(() => (oublierBrouillon(), naviguer(location.hash))));
+  }
+  noterBrouillon = () => auDepart && brouillon.garder(saisieEnCours(), auDepart);
+  formulaire.addEventListener("input", noter);
+  formulaire.addEventListener("change", noter);
 
   // Dessiné comme la maquette D (refonte fidèle, 07.12.2026) : titre moyen, une boîte par partie (Client, Services, Dossier), la barre du bas
   // avec le total et « Créer » (listes.css).

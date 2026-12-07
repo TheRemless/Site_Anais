@@ -1052,9 +1052,12 @@ export function vueReservations() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const ajd = aujourdhui();
   // Recherche collante, période en puces, statut et partenaire dans la feuille « Filtrer » (à plat sur ordinateur).
-  const filtre = { periode: params.get("periode") || "avenir", statut: params.get("statut") || "", partenaire: params.get("partenaire") || "", q: "" };
+  // La recherche tapée revient avec le retour (audit du 07.12.2026). Elle vit dans l'entrée d'historique, pas dans l'adresse : un nom de
+  // client n'a rien à faire dans une adresse. Arrivé par le menu, l'écran repart vide ; une autre entreprise ne la reprend pas.
+  const memo = (history.state || {}).rechercheReservations;
+  const filtre = { periode: params.get("periode") || "avenir", statut: params.get("statut") || "", partenaire: params.get("partenaire") || "", q: memo && memo.entite === etat.entiteId ? memo.q : "" };
   const barre = barreFiltres({
-    recherche: { valeur: "", placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
+    recherche: { valeur: filtre.q, placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
     puces: { options: [{ valeur: "avenir", libelle: tr("À venir et sans date") }, { valeur: "passees", libelle: tr("Passées") }, { valeur: "toutes", libelle: tr("Toutes") }], valeur: filtre.periode, libelle: tr("Période") },
     filtres: [
       { cle: "statut", libelle: tr("Statut"), type: "select", neutre: "", valeur: filtre.statut, options: [{ valeur: "", libelle: tr("Tous les statuts") }, ...Object.entries(STATUTS_RESERVATION).map(([v, l]) => ({ valeur: v, libelle: tr(l) }))] },
@@ -1071,7 +1074,7 @@ export function vueReservations() {
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["periode", filtre.periode], ["statut", filtre.statut], ["partenaire", filtre.partenaire]]) if (v && !(k === "periode" && v === "avenir")) p.set(k, v);
-    history.replaceState(null, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
+    history.replaceState({ ...(history.state || {}), rechercheReservations: { entite: etat.entiteId, q: filtre.q } }, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
     const mots = sans(filtre.q).split(/\s+/).filter(Boolean);
     // Une réservation d'un dossier annulé s'affiche comme annulée, même si on ne l'a pas encore marquée.
     const annules = dossiersAnnules();
