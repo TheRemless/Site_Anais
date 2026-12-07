@@ -307,26 +307,21 @@ export function vueGroupe() {
   );
 }
 
-// La clôture du mois à boucler, par société où la personne a un accès comptable : lue après le dessin, comme l'écran Argent la calcule.
+// La clôture du mois à boucler, par société où la personne a un accès comptable : lue après le dessin, par le module du mois d'Argent (déjà un
+// fichier à part : aucun découpage nouveau du code de l'ouverture).
 async function remplirClotures(table) {
   const cellules = [...table.querySelectorAll("td.groupe-cloture")];
   try {
-    const [{ accesDeLaPersonne }, { chargerMois, chargerQuestions, cloture }, { moisVoisin }, { jourLocal }, { utiles }] = await Promise.all([import("../comptabilite-personne.mjs"), import("../comptabilite-donnees.mjs"), import("../releves-calc.mjs"), import("../contexte-org.mjs"), import("../comptabilite-calc.mjs")]);
-    const acces = accesDeLaPersonne();
-    const ajd = jourLocal();
-    const mois = moisVoisin(ajd.slice(0, 7), -1);
+    const { etatsDeCloture } = await import("./comptabilite-mois.mjs");
+    const { mois, entreprises } = await etatsDeCloture();
     const nomDuMois = nomMois(`${mois}-01`);
-    const d = acces.length ? await chargerMois({ acces, mois, ajd, tous: acces }) : null;
-    const questions = d ? await chargerQuestions(d) : null;
-    const c = d ? cloture(d, questions) : { entreprises: [] };
     for (const td of cellules) {
-      const e = c.entreprises.find((x) => x.id === td.dataset.entite);
+      const e = entreprises.find((x) => x.id === td.dataset.entite);
       if (!e) {
         td.textContent = "—";
         continue;
       }
-      const n = e.reste + (questions.constats.some((q) => q.entite_id === e.id) ? 1 : 0);
-      const texte = n ? pluriel(n, N_("{n} étape pour boucler {mois}"), N_("{n} étapes pour boucler {mois}"), { mois: nomDuMois }) : utiles(e.etapes).length ? tr("{mois} est bouclé", { mois: nomDuMois }) : tr("Rien à boucler en {mois}", { mois: nomDuMois });
+      const texte = e.n ? pluriel(e.n, N_("{n} étape pour boucler {mois}"), N_("{n} étapes pour boucler {mois}"), { mois: nomDuMois }) : e.etapes ? tr("{mois} est bouclé", { mois: nomDuMois }) : tr("Rien à boucler en {mois}", { mois: nomDuMois });
       td.replaceChildren(h("a", { href: `#/comptabilite/${mois}?entite=${e.id}` }, texte));
     }
   } catch (err) {

@@ -13,7 +13,8 @@ const nomMoisLong = (m) => `${moisLong(`${m}-01`)} ${m.slice(0, 4)}`;
 import { NOMS_ETAPES, texteEtape, precisions, motifsReplies, deMois, TEXTES_POSTES, TEXTES_APART, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
 import { nomMoyenDe } from "./comptabilite-noms.mjs";
 import { blocQuestions, ligneDelai } from "./comptabilite-questions.mjs";
-import { retenirQuestions } from "../comptabilite-personne.mjs";
+import { retenirQuestions, accesDeLaPersonne } from "../comptabilite-personne.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { remplacer, nomOnglet } from "./comptabilite-vues.mjs";
 import { departDe } from "../comptabilite-calc.mjs";
 import { vide } from "./commun.mjs";
@@ -359,3 +360,16 @@ const FAITES = {
   releves: N_("Relevés des partenaires envoyés"),
   salaires: N_("Salaires faits"),
 };
+
+// Toutes les entreprises (vue d'ensemble) : les étapes qui restent pour boucler le mois d'avant, par entreprise où la personne a un accès comptable.
+// Les questions de la banque comptent pour une étape, comme dans « Autres entreprises ».
+export async function etatsDeCloture() {
+  const acces = accesDeLaPersonne();
+  const ajd = jourLocal();
+  const mois = moisVoisin(ajd.slice(0, 7), -1);
+  if (!acces.length) return { mois, entreprises: [] };
+  const d = await chargerMois({ acces, mois, ajd, tous: acces });
+  const questions = await chargerQuestions(d);
+  const c = cloture(d, questions);
+  return { mois, entreprises: c.entreprises.map((e) => ({ id: e.id, n: e.reste + (questions.constats.some((q) => q.entite_id === e.id) ? 1 : 0), etapes: utiles(e.etapes).length })) };
+}
