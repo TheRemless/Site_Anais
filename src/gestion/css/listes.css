@@ -433,7 +433,7 @@ th.montant { text-align: right; }
 .lst-cat .l3 { align-items: center; }
 .lst-cat .l3 button { min-height: 44px; }
 .lst-fiche > .entete h1 { font-size: 20px; font-weight: 600; }
-.lst-fiche .retour::before { content: "‹ "; }
+.lst-fiche .retour::before { content: "‹\00a0"; }
 .lst-fiche .retour { color: var(--teal-700); text-decoration: none; font-weight: 600; }
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .lst-tete .lst-droite:has(> button) { position: absolute; right: 16px; top: 6px; padding: 0; }
@@ -485,5 +485,11 @@ th.montant { text-align: right; }
 /* Relecture du 07.12.2026 : texte de 12 px au moins (le <small> du navigateur tombait à 10,8 px), 44 px au doigt sur un écran tactile large. */
 .lst-liste .tot small { font-size: 12px; }
 @media (pointer: coarse) { .lst-filtres button, .lst-autres select, .lst-table .lst-ico, .lst .lst-ch input { min-height: var(--cible); height: auto; } .lst-table .lst-ico { width: var(--cible); } }
-.lst-lien-voucher { display: inline-flex; align-items: center; min-height: var(--cible); }
+.lst-lien-voucher { display: inline-flex; align-items: center; min-height: var(--cible); margin-block: -12px; }
 @media (pointer: coarse) { .lst :is(button, .bouton, select, input:not([type=checkbox], [type=radio])) { min-height: var(--cible); height: auto; } }
+/* Agence, panneau ouvert (revue du 07.12.2026) : les largeurs du tableau d'agence, plus loin, l'emportaient sur celles du panneau ; la référence
+   cachée gardait 120 px et le voyage tombait à zéro (lettres empilées). */
+.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-ref, .lst-zone.avec-panneau .tableau-dossiers.type-ag .col-etape { width: 0; }
+.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-client { width: 20%; }
+.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-statut { width: 168px; }
+.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-total, .lst-zone.avec-panneau .tableau-dossiers.type-ag .col-reste { width: 92px; }

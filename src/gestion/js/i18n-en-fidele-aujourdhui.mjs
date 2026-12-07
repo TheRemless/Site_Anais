@@ -44,4 +44,6 @@ export const EN_FIDELE_AUJ = {
   "Préparer demain, {date}": "Prepare tomorrow, {date}",
   "{n} envoi déjà parti": "{n} message already sent",
   "{n} envois déjà partis": "{n} messages already sent",
+  "{n} dossier à suivre": "{n} file to follow up",
+  "{n} dossiers à suivre": "{n} files to follow up",
 };

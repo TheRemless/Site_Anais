@@ -31,7 +31,8 @@ const jm = (iso) => fmt(iso, { day: "numeric", month: "short" });
 const heureTexte = (h) => h || "—";
 
 // « dans 40 min », « dans 1 h 15 ».
-const dansTexte = ({ h: heures, min }) => (heures ? tr("dans {h} h {min}", { h: heures, min: String(min).padStart(2, "0") }) : tr("dans {n} min", { n: min }));
+// Deux lignes au plus dans la colonne de l'heure (« dans » / « 6 h 40 ») : le nombre et son unité ne se séparent pas.
+const dansTexte = ({ h: heures, min }) => (heures ? tr("dans {h} h {min}", { h: heures, min: String(min).padStart(2, "0") }) : tr("dans {n} min", { n: min })).replace(/(\d) (h|min)\b/g, "$1\u00a0$2").replace(/\bh (\d)/, "h\u00a0$1");
 
 const unite = (n) => (modeTaxi() ? pluriel(n, N_("course"), N_("courses")) : pluriel(n, N_("départ"), N_("départs")));
 

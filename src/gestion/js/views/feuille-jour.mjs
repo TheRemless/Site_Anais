@@ -24,6 +24,7 @@ const CSS = `
 .fj-ecran .fj-sous { margin-top: -12px; }
 .fj-sous { margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
 .fj-jours { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+@media (max-width: 899px) { .fj-jours { flex-wrap: nowrap; gap: 8px; } .fj-seg { flex: 1 1 auto; min-width: 0; } .fj-seg button { flex: 1 1 auto; padding: 0 8px; } .fj-date { flex: none; padding: 0 8px; } }
 .fj-seg { display: inline-flex; border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); overflow: hidden; }
 .fj-seg button { min-height: 44px; padding: 0 12px; font-size: var(--texte-s); background: var(--surface); border: 0; border-left: 1px solid var(--bord-champ); border-radius: 0; color: var(--texte); font-weight: 600; }
 .fj-seg button:first-child { border-left: 0; }

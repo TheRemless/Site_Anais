@@ -27,7 +27,7 @@ import { aMoi, prenomEquipe } from "../agent-equipe-calc.mjs";
 import { envoyerDocument } from "./document-envoi.mjs";
 import { numeroVoucher, TITRES_VOUCHER, etatEnvoisVouchers, surPlaceApresAcompte, surPlaceAnnule } from "../operations-calc.mjs";
 import { ouvrirEnvois } from "./envois-vouchers.mjs";
-import { tr, N_, pluriel } from "../i18n.mjs";
+import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { agentActif } from "../agent-calc.mjs";
 import { dossierLie } from "../espace-unifie-calc.mjs";
 import { demandesDuDossier } from "../demandes-site-calc.mjs";
@@ -717,7 +717,7 @@ function ficheDossierVue(id) {
     return h(
       "li",
       null,
-      icone("journal", 18),
+      icone("doc", 18),
       h(
         "span",
         { class: "f-doc-t" },
@@ -794,7 +794,8 @@ function ficheDossierVue(id) {
   // Le pied du téléphone dit lequel, comme la maquette : « Voucher Koh Rok, lun. 7 » (le titre sans ce qui suit la virgule ni le moyen de transport).
   const titreCourt = (s) => String(s || "").split(",")[0].replace(/ by (speedboat|ferry|longtail|boat)$/i, "").replace(/^[^:]{1,24}: /, "").trim();
   const voucherPied = (r) => {
-    const jour = r.date_service ? jourRelatif(r.date_service).replace(/ [^ ]+\.?$/, (m) => (r.date_service.slice(0, 7) === aujourdhui().slice(0, 7) ? "" : m)) : "";
+    // Le jour en court (« lun. 7 »), même aujourd'hui : le pied du téléphone ne coupe plus le bouton (revue du 07.12.2026).
+    const jour = r.date_service ? new Intl.DateTimeFormat(langueActive(), { weekday: "short", day: "numeric", ...(r.date_service.slice(0, 7) === aujourdhui().slice(0, 7) ? {} : { month: "short" }), timeZone: "UTC" }).format(new Date(`${r.date_service}T00:00:00Z`)) : "";
     return [taxi ? tr("Confirmation {libelle}", { libelle: titreCourt(r.libelle) }) : tr("Voucher {libelle}", { libelle: titreCourt(r.libelle) }), jour].filter(Boolean).join(", ");
   };
   const gesteSuivant = (() => {
@@ -1106,7 +1107,7 @@ function ficheDossierVue(id) {
                   return h(
                     "li",
                     { "data-reservation": x.reservation.id },
-                    icone("billet", 18),
+                    icone("doc", 18),
                     h("span", { class: "f-doc-t" }, h("strong", null, `${estBookingConfirmation(x.reservation, x.type, reglages()) ? tr("Confirmation de réservation") : TITRES_VOUCHER[x.type] || "Voucher"} `, h("span", { class: "num" }, x.numero || numeroVoucher(d.ref, x.index))), h("small", null, [x.reservation.libelle, quand, x.reservation.heure_pickup ? `pickup ${x.reservation.heure_pickup}` : ""].filter(Boolean).join(", "), modifie ? h("span", { class: "attention" }, ", ", tr("modifié depuis l'envoi")) : envoye ? h("span", null, ", ", tr("envoyé le {date}", { date: formatDate(x.envoi.le) })) : h("span", { class: "attention" }, ", ", tr("pas encore envoyé"))), h("small", null, taxi ? tr("Payé au chauffeur") : r.statut === "solde" ? tr("Payé") : r.recu > 0 ? tr("Partiellement payé") : r.statut === "sur_place" ? tr("À payer sur place") : tr("En attente du paiement")), pastilleHotel(x)),
                     h("span", { class: "f-doc-a" }, droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Réservation et voucher"), formulaireReservation(x.reservation, () => (fermer(), rafraichir())), { brouillon: `reservation:${x.reservation.id}` }); } }, tr("Modifier")) : null, h("button", { class: envoye && !modifie ? "secondaire petit" : "principal petit", type: "button", onclick: () => envoyerVoucher(x) }, envoye ? tr("Renvoyer") : tr("Envoyer")))
                   );
@@ -1134,9 +1135,9 @@ function ficheDossierVue(id) {
   const historique = historiqueDossier();
   // Commission du dossier (droit « nets ») : prévue, reçue, à recevoir, l'écart et son motif, les services sans commission. La carte d'argent
   // n'en garde que le résumé ; le détail est ici, à côté des paiements.
-  // En taxi, la carte d'argent dit déjà prévue, reçue et reste : le bloc ne paraît (dans « Course ») que pour un écart, son motif ou un service
-  // sans commission (relecture du 07.12.2026 : la refonte l'avait perdu).
-  const commissionBloc = !nets || (taxi && !(commission && (commission.ecart || commission.motifs.length || commission.sansCommission > 0)))
+  // En taxi, la carte d'argent dit déjà prévue, reçue et reste (et « Montant à saisir ») : le bloc ne paraît (dans « Course ») que pour un écart
+  // et son motif (relecture du 07.12.2026 : la refonte l'avait perdu).
+  const commissionBloc = !nets || (taxi && !(commission && (commission.ecart || commission.motifs.length)))
     ? null
     : commission
       ? h(

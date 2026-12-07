@@ -4,7 +4,7 @@
 // styles (ils ne pèsent pas sur la feuille du premier écran). Tout vient des listes qui existent déjà ; rien ne s'écrit ici sans un geste de la
 // personne. Sans le droit de voir l'argent : aucun montant, aucune somme.
 import { etat, modifier, resumes, nomClient, nomPartenaire, reglages, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, paiementsPeriode, chargerDossier, resumeDossier, organisation } from "../etat.mjs";
-import { h, icone } from "../ui.mjs";
+import { h, icone, modal, toast } from "../ui.mjs";
 import { aFaire, formatMontant, formatSommes, formatDate, acompteDu, aMarquerEnvoye, ajouterJours, finDuMois } from "../calc.mjs";
 import { contratsAEcheance } from "../partenaires-calc.mjs";
 import { agenda, avisParClient, commissionsARecevoir, personnesTexte } from "../operations-calc.mjs";
@@ -21,6 +21,15 @@ import * as C from "../aujourdhui-calc.mjs";
 
 // La règle de demandes-site.mjs (demandesVisibles), recopiée : importer l'écran des demandes tirerait son code (et celui des listes) dans l'accueil.
 const demandesVisibles = () => moduleActif("demandes_site") && peut("dossiers.lire");
+const gesteDemande = (geste, d) => import("./demandes-site.mjs").then((m) => m.gestesDemande[geste](d)).catch((e) => toast(e.message, true));
+// « … » de la demande dépliée : Modifier ou Refuser, les mêmes fenêtres que l'écran des demandes.
+function menuDemande(d) {
+  const fermer = modal(d.nom || d.ref || tr("Demandes du site"), h("div", { class: "modal-corps menu-gestes" },
+    h("button", { class: "secondaire menu-geste", type: "button", onclick: () => (fermer(), gesteDemande("modifier", d)) }, tr("Modifier")),
+    h("button", { class: "secondaire menu-geste", type: "button", onclick: () => (fermer(), gesteDemande("refuser", d)) }, tr("Refuser")),
+    h("a", { class: "bouton secondaire menu-geste", href: "#/dossiers?vue=demandes", onclick: () => fermer() }, tr("Toutes les demandes"))
+  ));
+}
 
 const COURTS = { rappels: [N_("rappel"), N_("rappels")], vouchers: [N_("voucher"), N_("vouchers")], factures: [N_("facture"), N_("factures")], confirmations: [N_("confirmation"), N_("confirmations")], relances: [N_("relance"), N_("relances")] };
 const LONGS = { rappels: [N_("rappel pour demain"), N_("rappels pour demain")], vouchers: [N_("voucher à envoyer"), N_("vouchers à envoyer")], factures: [N_("facture à envoyer"), N_("factures à envoyer")], confirmations: [N_("confirmation de demain à envoyer"), N_("confirmations de demain à envoyer")], relances: [N_("solde à relancer"), N_("soldes à relancer")] };
@@ -302,8 +311,9 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
           wa ? h("a", { class: "aj-ico", href: lienWhatsAppClient(d, ""), target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: d.nom || "" }), title: tr("WhatsApp") }, icone("whatsapp", 16)) : null),
         h("p", null, titreDemande(d)),
         h("p", null, quand, [d.heure, personnes].filter(Boolean).map((x) => ` · ${x}`).join("")),
-        // Confirmer, modifier ou refuser : sur l'écran des demandes, où la réponse au client se prépare (rien ne part d'ici).
-        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("a", { class: "bouton secondaire ton", href: "#/demandes" }, tr("Répondre")), h("a", { class: "bouton secondaire", href: "#/demandes", "aria-label": tr("Modifier ou refuser la demande") }, "…")) : null
+        // Confirmer, modifier ou refuser, comme la maquette : les fenêtres de l'écran des demandes (demandes-site.mjs, chargé au toucher), qui
+        // préparent la réponse au client (rien ne part d'ici sans elle).
+        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("button", { class: "secondaire ton", type: "button", onclick: () => gesteDemande("confirmer", d) }, tr("Confirmer")), h("button", { class: "secondaire", type: "button", "aria-label": tr("Modifier ou refuser la demande"), onclick: () => menuDemande(d) }, "…")) : null
       ))
     );
     return { noeud, n: nouvelles.length };
@@ -364,7 +374,14 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     // Les soldes en retard (Agence) d'abord, ensemble : « N soldes à relancer » de « Préparé pour vous » y mène.
     const retards = suivi.filter(enRetard);
     if (retards.length) lignes.push(h("li", { "data-groupe": "relances" }, h("ul", { class: "aj-af" }, retards.map(ligneSuivi))));
-    for (const t of suivi.filter((x) => !enRetard(x))) lignes.push(ligneSuivi(t));
+    // Le reste du suivi : une ligne par dossier jusqu'à deux, au-delà un groupe repliable (« 11 dossiers à suivre »), comme les groupes de la maquette.
+    const reste = suivi.filter((x) => !enRetard(x));
+    if (reste.length > 2) {
+      const ouvert = memoire.groupe === "suivi";
+      lignes.push(h("li", { class: "aj-groupe", "data-groupe": "suivi" },
+        h("button", { type: "button", "aria-expanded": String(ouvert), onclick: () => { memoire.groupe = ouvert ? null : "suivi"; dessiner(); } }, h("span", null, pluriel(reste.length, N_("{n} dossier à suivre"), N_("{n} dossiers à suivre"))), icone("chevron", 18)),
+        ouvert ? h("ul", null, reste.map(ligneSuivi)) : null));
+    } else for (const t of reste) lignes.push(ligneSuivi(t));
     for (const c of contrats) lignes.push(h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/partenaire/${c.partenaire.id}`, title: tr("Contrats de partenaires à renouveler") }, h("span", null, c.partenaire.nom), h("small", { class: c.passe ? "alerte" : "" }, c.passe ? tr("Contrat terminé le {date}", { date: formatDate(c.fin) }) : tr("Contrat jusqu'au {date}, à renouveler", { date: formatDate(c.fin) }))), icone("chevron-droite", 16)));
     lignes.push(...av.lignes);
     const corps = [];

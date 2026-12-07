@@ -25,6 +25,8 @@ let periode = "30";
 const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
 // Module « Demandes du site » (entreprise qui publie sur le site), pour qui lit les dossiers (comme la base : lit_demandes_site).
+// Les trois gestes d'une demande, pour la demande dépliée d'Aujourd'hui (refonte fidèle, 07.12.2026) : mêmes fenêtres, mêmes gardes.
+export const gestesDemande = { confirmer: (d) => confirmer_(d), modifier: (d) => ouvrirModifier(d), refuser: (d) => ouvrirRefus(d) };
 export const demandesVisibles = () => moduleActif("demandes_site") && peut("dossiers.lire");
 
 // « mar. 18 nov. » dans la langue de l'interface.
