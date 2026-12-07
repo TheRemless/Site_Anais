@@ -147,7 +147,9 @@ function prochaineEtape(x, services, droit) {
   if (aRendre(d) > 0 && droit.paiements && droit.finances && !taxi) return h("a", { class: "lst-etape", "data-etape": "rembourser", href: `#/dossier/${d.id}?paiement=rembourser` }, tr("Rembourser"));
   // Acompte reçu : même règle que la fiche (le montant de l'acompte, sinon le premier paiement).
   const acompte = acompteDu(r.total, r.pct ?? reglages().conditions.acompte_pct);
-  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: acompte > 0 ? r.recu >= acompte : r.recu > 0, reservations: services, vouchers: excursions ? vouchersDuDossier(d.id) : [], reste: r.reste, excursions, taxi, droit, aujourdhui: x.ajd });
+  // Les services qui ont un voucher (comme la fiche). « Modifié depuis l'envoi » ne se juge pas d'ici : il faut les documents du dossier, que la
+  // liste ne charge pas.
+  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: acompte > 0 ? r.recu >= acompte : r.recu > 0, reservations: services, vouchers: excursions ? vouchersDuDossier(d.id).map(({ reservation }) => ({ reservation })) : [], reste: r.reste, excursions, taxi, droit, aujourdhui: x.ajd });
   if (!s) return null;
   const lien = (libelle, suite = "") => h("a", { class: "lst-etape", "data-etape": s.cle, href: `#/dossier/${d.id}${suite}` }, libelle);
   if (s.cle === "voucher") return lien(s.voucher.reservation.date_service ? tr("Voucher {jour}", { jour: jourVoucher(s.voucher.reservation.date_service, x.ajd) }) : tr("Voucher"));

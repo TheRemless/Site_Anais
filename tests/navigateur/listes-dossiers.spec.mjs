@@ -205,6 +205,38 @@ test.describe("ouvrir la fiche, 1440 px", () => {
   });
 });
 
+test.describe("panneau et recherche, 1440 px", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test("liste des dossiers : chercher ne relit pas le dossier ouvert, Échap garde le champ, un lien ne crée pas de facture", async ({ gestion, page }) => {
+    await gestion.demo("?demo", { adresse: "#/dossiers" });
+    const lignes = page.locator("tr.ligne-dossier");
+    const nom = await lignes.nth(1).locator("td.col-client a").innerText();
+    await lignes.nth(1).locator("td.col-date").click();
+    const panneau = page.locator(".panneau-dossier");
+    await expect(panneau.locator("h2.f-titre")).toHaveText(nom);
+    await expect(page.locator(".panneau-dossier[aria-busy]")).toHaveCount(0);
+    await panneau.evaluate((p) => (p.dataset.temoin = "1"));
+    const champ = page.locator("#filtre-recherche");
+    await champ.click();
+    await champ.pressSequentially(nom.split(" ")[0]);
+    await expect(panneau).toHaveAttribute("data-temoin", "1");
+    await expect(panneau.locator(".pd-nav .num")).toContainText("1 /");
+    await page.keyboard.press("Escape");
+    await expect(champ).toBeFocused();
+    await champ.fill("");
+    // « Créer la facture » montre le dossier : la facture ne se crée qu'en touchant le bouton du panneau.
+    await panneau.getByRole("button", { name: "Fermer le détail" }).click();
+    const creer = page.locator("a.lst-etape[data-etape=facture]").first();
+    if (await creer.count()) {
+      await creer.click();
+      await expect(page.locator(".panneau-dossier .f-rail [data-geste]").first()).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(await gestion.hash()).toMatch(/^#\/dossiers/);
+    }
+    await gestion.sain();
+  });
+});
+
 test.describe("sans panneau, 1180 px", () => {
   test.use({ viewport: { width: 1180, height: 820 } });
   test("liste des dossiers : un clic sur la ligne ouvre la fiche", async ({ gestion, page }) => {

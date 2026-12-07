@@ -1,4 +1,4 @@
-import { peut, nomClient, resumeDossier, chargerDossier, modeTaxi } from "../etat.mjs";
+import { etat, peut, nomClient, resumeDossier, chargerDossier, modeTaxi } from "../etat.mjs";
 import { h, icone, vider, toast, ajouter } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { feuilleFiche } from "./fiche-feuille.mjs";
@@ -100,6 +100,12 @@ function attente(nom, nav, id, erreur = null, reessayer = null) {
   );
 }
 
+// Les gestes qu'un lien de la liste peut lancer : ceux qui ouvrent une fenêtre. « Créer la facture » écrit tout de suite : il reste à toucher
+// dans le panneau.
+const GESTES_A_FENETRE = ["paiement", "rembourser", "voucher", "envoyer", "renvoyer", "accepter"];
+// Un panneau gardé à l'écran n'est rendu qu'à la même personne, avec les mêmes droits sur l'argent.
+const pourQui = () => `${(etat.session || {}).id}|${(etat.moi || {}).user_id}|${etat.entiteId}|${peut("finances.voir")}|${peut("partenaires.nets")}`;
+
 // Le dernier panneau dessiné : un geste (paiement, voucher, note) redessine tout l'écran, le panneau du même dossier reste alors en place,
 // inerte, jusqu'à ce que le neuf soit prêt, à la même hauteur de défilement.
 let dernier = null;
@@ -109,6 +115,8 @@ export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, 
   let lignes = [];
   let premier = true;
   let jeton = 0;
+  // Le dossier affiché ou en cours de lecture : une recherche ou un filtre qui le garde ne le relit pas.
+  let demande = "";
   // Les écouteurs posés sur la page partent avec l'écran : une fois vu à l'écran puis retiré, plus rien ne reste branché.
   let vu = false;
   const parti = () => (zone.isConnected ? !(vu = true) : (vu && detacher(), true));
@@ -139,7 +147,14 @@ export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, 
     const ids = lignes.map((x) => x.dossier.id);
     const rang = ids.indexOf(filtre.sel);
     const voisinId = (sens) => (rang < 0 ? (sens > 0 ? ids[0] : null) : ids[rang + sens] || null);
-    return { rang: rang + 1, sur: ids.length, precedent: voisinId(-1), suivant: voisinId(1), voisin: (sens) => voisinId(sens) && choisir(voisinId(sens), { bouton: sens }), fermer };
+    return { rang: rang + 1, sur: ids.length, precedent: voisinId(-1), suivant: voisinId(1), voisin: aller, fermer };
+  };
+  // « Précédent » et « suivant » se lisent au moment du clic, dans la liste du moment.
+  const aller = (sens) => {
+    const ids = lignes.map((x) => x.dossier.id);
+    const rang = ids.indexOf(filtre.sel);
+    const id = rang < 0 ? (sens > 0 ? ids[0] : null) : ids[rang + sens];
+    if (id) choisir(id, { bouton: sens });
   };
 
   function montrer({ geste = "", service = "", bouton = 0, clavier = false } = {}) {
@@ -147,6 +162,7 @@ export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, 
     marquer();
     if (!ouvert()) {
       jeton++;
+      demande = "";
       dernier = null;
       vider(zonePanneau);
       return;
@@ -159,7 +175,8 @@ export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, 
     }
     placer();
     const moi = ++jeton;
-    const meme = dernier && dernier.id === id ? dernier : null;
+    demande = id;
+    const meme = dernier && dernier.id === id && dernier.pour === pourQui() ? dernier : null;
     const defile = meme ? (zonePanneau.firstElementChild || meme.noeud).scrollTop || meme.defile : 0;
     if (meme) {
       meme.noeud.inert = true;
@@ -181,12 +198,12 @@ export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, 
         const noeud = m.vuePanneau(id, (pieces) => composer(pieces, navigation()));
         zonePanneau.append(noeud);
         noeud.scrollTop = defile;
-        dernier = { id, noeud, defile };
+        dernier = { id, noeud, defile, pour: pourQui() };
         noeud.addEventListener("scroll", () => dernier && dernier.noeud === noeud && (dernier.defile = noeud.scrollTop), { passive: true });
         if (sens) (noeud.querySelector(`.pd-voisin[data-sens="${sens}"]:not([disabled])`) || noeud).focus({ preventScroll: true });
         else if (avaitFocus) noeud.focus({ preventScroll: true });
         if (service) viserService(noeud, service, geste === "service");
-        else if (geste) {
+        else if (GESTES_A_FENETRE.includes(geste)) {
           // Le geste choisi dans la colonne « Prochaine étape » : lancé seulement si la fiche propose bien le même (elle relit tout le dossier).
           const b = noeud.querySelector(`.f-rail [data-geste="${geste}"]`);
           if (b) b.click();
@@ -194,10 +211,24 @@ export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, 
       },
       (err) => {
         if (moi !== jeton || !zonePanneau.isConnected) return;
+        demande = "";
         dernier = null;
         zonePanneau.replaceChildren(attente(nomClient(r.client), navigation(), id, err.message, () => montrer()));
       }
     );
+  }
+
+  // La liste a changé autour du même dossier : seuls la ligne marquée, le rang et les flèches se mettent à jour.
+  function rafraichirNav() {
+    marquer();
+    const nav = navigation();
+    const p = zonePanneau.firstElementChild;
+    if (!p) return;
+    for (const b of p.querySelectorAll(".pd-voisin")) b.disabled = !(b.dataset.sens === "1" ? nav.suivant : nav.precedent);
+    // Les flèches gardent le geste du panneau déjà posé : elles relisent la liste du moment.
+    const rang = p.querySelector(".pd-nav .num");
+    if (rang) rang.textContent = nav.rang ? `${nav.rang} / ${nav.sur}` : "";
+    if (rang) rang.setAttribute("aria-label", nav.rang ? tr("{rang} sur {sur}", { rang: nav.rang, sur: nav.sur }) : "");
   }
 
   // « Par date » : le service de la ligne choisie se voit dans le panneau ; « À envoyer » ouvre son envoi.
@@ -269,7 +300,7 @@ export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, 
     if (e.key === "Escape") {
       if (!ouvert() || (cible !== document.body && !zone.contains(cible))) return;
       // Dans un champ du panneau, Échap quitte d'abord le champ (la note s'enregistre), un second ferme.
-      if (cible.matches("input, textarea, select")) return cible.blur();
+      if (cible.matches("input, textarea, select")) return zonePanneau.contains(cible) ? cible.blur() : undefined;
       return fermer();
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -312,7 +343,8 @@ export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, 
         filtre.sel = "";
         filtre.service = "";
       }
-      montrer();
+      if (ouvert() && demande === filtre.sel) rafraichirNav();
+      else montrer();
       // De retour de la fiche, la ligne gardée reprend sa place à l'écran ; le tableau n'est posé qu'après ce tour.
       if (premier && filtre.sel) { const ligne = ligneDe(filtre.sel, filtre.service); if (ligne) ligne.scrollIntoView({ block: "nearest" }); }
       premier = false;
