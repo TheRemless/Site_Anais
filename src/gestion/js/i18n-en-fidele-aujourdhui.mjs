@@ -19,7 +19,6 @@ export const EN_FIDELE_AUJ = {
   "Rappel avant le départ à faire : {qui}": "Reminder before departure to do: {qui}",
   "Part aujourd'hui": "Leaves today",
   "Toutes les demandes": "All requests",
-  "Modifier ou refuser la demande": "Edit or decline the request",
   "tâche pour plus tard": "task for later",
   "tâches pour plus tard": "tasks for later",
   "Avant de boucler {mois}, voir les étapes": "Before closing {mois}, see the steps",
