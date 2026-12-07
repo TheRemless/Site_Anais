@@ -99,3 +99,19 @@ test("brouillon d'écran : un stockage refusé ou abîmé ne casse pas l'écran"
   s.setItem("gestion-brouillon:ecran:x", "{pas du json");
   assert.equal(brouillonEcran("x", "", () => s).lire(), null);
 });
+
+test("recherche d'un client : trois ou quatre chiffres isolés retrouvent le numéro, sans rouvrir la recherche morceau par morceau", () => {
+  const thai = { nom: "Somchai Exemple", telephone: "+66812345678" };
+  for (const q of ["5678", "812", "somchai 5678"]) assert.equal(clientCorrespond(thai, q), true, q);
+  assert.equal(clientCorrespond(thai, "9999"), false);
+  assert.equal(clientCorrespond(helene, "79 000 00 04"), false);
+  assert.equal(clientCorrespond(helene, "000 00 04"), false);
+});
+
+test("Nouveau dossier : le brouillon est suspendu pendant l'envoi, aux deux écrans", () => {
+  for (const f of ["views/dossiers.mjs", "views/nouveau-excursions.mjs"]) {
+    assert.match(lire(f), /suspendreBrouillon\(\);/, f);
+    assert.match(lire(f), /reprendreLaGarde\(\)/, f);
+  }
+  assert.match(lire("views/dossiers.mjs"), /if \(clientCree\) selClient\.choisirId\(clientCree\);/);
+});

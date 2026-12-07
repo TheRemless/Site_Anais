@@ -53,7 +53,11 @@ export function dossierCorrespond(fond, mots) {
 // dossiers. Avant (audit du 07.12.2026), chaque morceau du numéro se cherchait seul : « 79 000 00 04 » sortait aussi le « …01 », et
 // « 0790000004 » ne trouvait personne.
 export function clientCorrespond({ nom = "", telephone = "", autres = [] } = {}, q = "") {
-  return dossierCorrespond(fondDeRecherche({ nom, services: autres, telephones: [telephone] }), motsRecherche(q));
+  const fond = fondDeRecherche({ nom, services: autres, telephones: [telephone] });
+  const mots = motsRecherche(q);
+  if (dossierCorrespond(fond, mots)) return true;
+  // « 5678 » : les derniers chiffres d'une fiche. Un mot de 3 ou 4 chiffres seulement, des morceaux de 2 chiffres ne désignent personne.
+  return mots.every((m) => fond.texte.includes(m) || (/^\d{3,4}$/.test(m) && fond.chiffres.some((t) => t.includes(m))));
 }
 
 // Les dossiers qui répondent à la recherche, tous onglets confondus. Les services et l'hôtel ne se lisent qu'une fois par appel.

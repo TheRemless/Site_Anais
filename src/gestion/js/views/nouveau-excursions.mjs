@@ -349,12 +349,15 @@ export function nouveauDossierExcursions() {
     if (!formulaire.isConnected) {
       const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: refEnvoyee || ref.value });
       if (r.dossier) oublierBrouillon();
+      else reprendreLaGarde();
       if (r.dossier) return toast(tr("Le dossier {ref} est créé, mais l'enregistrement s'est interrompu. Ouvrez-le pour le compléter.", { ref: r.dossier.ref }), true, ouvrir(r.dossier));
       const reste = r.clientId && selClient.nouveau ? tr("Seul le client a été enregistré.") : "";
       return toast([tr("Le dossier n'a pas été créé."), reste, messageEchec(err)].filter(Boolean).join(" "), true);
     }
     // Le client a pu être écrit avant le refus : on le reprend dans tous les cas, jamais un second.
     aEchoue = true;
+    // Le brouillon revient ; la reprise l'efface de nouveau si le dossier a bien été créé.
+    reprendreLaGarde();
     if (reprendre()) return;
     if (estDoublonNumero(err)) {
       refusNumero = { valeur: ref.value, message: tr("Ce numéro existe déjà. Modifiez-le.") };
@@ -434,6 +437,7 @@ export function nouveauDossierExcursions() {
       }
       erreur.replaceChildren();
       if (!controle.soumettre()) return;
+      suspendreBrouillon();
       const attente = boutonEnCours(bouton, { attente: tr("Création…") });
       avantEnvoi ||= { clients: new Set(etat.db.clients.map((c) => c.id)), dossiers: new Set(etat.db.dossiers.map((d) => d.id)) };
       if (selClient.nouveau) nouveauSaisi = { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value };
@@ -497,6 +501,15 @@ export function nouveauDossierExcursions() {
   // Une copie : les lignes et leurs saisies sont modifiées sur place pendant la saisie.
   let auDepart = JSON.parse(JSON.stringify(saisieEnCours()));
   const oublierBrouillon = () => ((auDepart = null), brouillon.oublier());
+  // Pendant l'envoi, pas de brouillon : revenir sur l'écran ne doit pas permettre de créer le dossier deux fois. Il revient si rien n'est créé,
+  // sauf quand un brouillon plus récent a été commencé entre-temps.
+  let departSuspendu = null;
+  const suspendreBrouillon = () => ((departSuspendu = auDepart || departSuspendu), oublierBrouillon());
+  const reprendreLaGarde = () => {
+    if (!departSuspendu || (!formulaire.isConnected && brouillon.lire())) return;
+    auDepart = departSuspendu;
+    noter();
+  };
   const garde_ = brouillon.lire();
   if (garde_) {
     reprendreBrouillon(garde_);

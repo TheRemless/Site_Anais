@@ -691,6 +691,15 @@ export function nouveauDossier() {
     if (auDepart) brouillon.garder(saisieEnCours(), auDepart);
   }
   const oublierBrouillon = () => ((auDepart = null), brouillon.oublier());
+  // Pendant l'envoi, pas de brouillon : revenir sur l'écran ne doit pas permettre de créer le dossier deux fois. Il revient si rien n'est créé,
+  // sauf quand un brouillon plus récent a été commencé entre-temps.
+  let departSuspendu = null;
+  const suspendreBrouillon = () => ((departSuspendu = auDepart), oublierBrouillon());
+  const reprendreLaGarde = () => {
+    if (!departSuspendu || (!formulaire.isConnected && brouillon.lire())) return;
+    auDepart = departSuspendu;
+    noter();
+  };
   function reprendre(v) {
     rechercheClient.value = v.recherche || "";
     if (v.nouveau) selClient.nouveauClient();
@@ -733,6 +742,9 @@ export function nouveauDossier() {
     }
     bouton.disabled = true;
     bouton.textContent = tr("Création…");
+    suspendreBrouillon();
+    let clientCree = "";
+    let dossierCree = false;
     try {
       // Référence en séquence non modifiée à la main : le numéro définitif vient de la base, qui ne le redonne jamais.
       if (!refManuelle && regl.numerotation.mode === "sequence") {
@@ -743,6 +755,7 @@ export function nouveauDossier() {
       if (!clientId) {
         const c = await inserer("clients", { civilite: nvCivilite.value, prenom: nvPrenom.value.trim(), nom: nvNom.value.trim(), adresse: nvAdresse.value.trim(), telephone: coordonnees.telephone, email: coordonnees.email, notes: "" });
         clientId = c.id;
+        clientCree = c.id;
       }
       const d = await inserer("dossiers", {
         ref: ref.value.trim(),
@@ -755,8 +768,7 @@ export function nouveauDossier() {
         annule: false,
         notes: "",
       });
-      // Le dossier existe : le brouillon ne doit pas en proposer un second.
-      oublierBrouillon();
+      dossierCree = true;
       const doc = await inserer("documents", {
         dossier_id: d.id,
         type: typeDoc.value,
@@ -770,6 +782,11 @@ export function nouveauDossier() {
       erreur.textContent = /duplicate|unique|23505/i.test(err.message) ? tr("Cette référence existe déjà. Modifiez-la.") : err.message;
       bouton.disabled = false;
       bouton.textContent = tr("Créer le dossier");
+      if (!dossierCree) {
+        reprendreLaGarde();
+        // La fiche du client est déjà écrite : on la choisit, un nouvel essai ne la crée pas deux fois.
+        if (clientCree) selClient.choisirId(clientCree);
+      }
     }
   }
 
