@@ -297,7 +297,7 @@ export function listeClients() {
     const reste = (x) => (voir && x.rendre.size ? h("strong", { class: "alerte" }, sommeTexte(x.rendre)) : voir && x.doit ? h("strong", { class: "du" }, sommeTexte(x.reste)) : null);
     const dossiersTexte = (x) => (x.n ? pluriel(x.n, N_("{n} dossier"), N_("{n} dossiers")) : tr("Aucun dossier"));
     if (mobile()) {
-      corps.replaceChildren(h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}` },
+      corps.replaceChildren(h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
         h("span", { class: "l1" }, h("strong", null, x.nom, etiquette(x.c)), reste(x)),
         x.c.telephone || x.hotel ? h("span", { class: "l2" }, [x.c.telephone, x.hotel].filter(Boolean).join(" · ")) : null,
         h("span", { class: "l3" }, h("span", null, dossiersTexte(x)), x.prochaine ? h("span", null, tr("Prochaine date · {date}", { date: quand(x) })) : null)
@@ -307,8 +307,8 @@ export function listeClients() {
     corps.replaceChildren(
       h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-clients" },
         h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Client")), h("th", { scope: "col", class: "col-tel" }, tr("Téléphone")), h("th", { scope: "col", class: "montant col-n" }, tr("Dossiers")), h("th", { scope: "col", class: "col-date" }, tr("Prochaine date")), voir ? h("th", { scope: "col", class: "montant col-reste" }, tr("Reste à payer")) : null)),
-        h("tbody", null, lignes.map((x) => h("tr", { class: "ligne", onclick: (e) => !e.target.closest("a, button") && naviguer(`#/client/${x.c.id}`) },
-          h("td", null, h("a", { class: "fort", href: `#/client/${x.c.id}` }, x.nom), etiquette(x.c), x.hotel ? h("small", null, x.hotel) : null),
+        h("tbody", null, lignes.map((x) => h("tr", { class: "ligne", onclick: (e) => !e.target.closest("a, button") && (noterDepuisListe(x.c.id), naviguer(`#/client/${x.c.id}`)) },
+          h("td", null, h("a", { class: "fort", href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) }, x.nom), etiquette(x.c), x.hotel ? h("small", null, x.hotel) : null),
           h("td", { class: "col-tel num" }, x.c.telephone || h("span", { class: "doux" }, tr("Sans numéro"))),
           h("td", { class: "montant col-n" }, x.n ? String(x.n) : h("span", { class: "doux" }, tr("Aucun"))),
           h("td", { class: `col-date${x.prochaine ? "" : " doux"}` }, quand(x)),
@@ -331,6 +331,57 @@ export function listeClients() {
 
 // L'ordre des clients de la dernière liste affichée : les flèches de la fiche le suivent.
 let ordreClients = [];
+
+// D'où vient la fiche client. Avec l'API Navigation du navigateur, l'entrée d'avant le dit : la liste des clients (flèches), une fiche dossier
+// (sa référence), un autre écran (« Retour »). Sans elle, la liste le note à l'ouverture d'un client ; sinon l'entrée d'avant de l'outil, sinon la liste.
+const CLE_DEPUIS_LISTE = "gestion-client-depuis-liste";
+const noterDepuisListe = (id) => {
+  try {
+    sessionStorage.setItem(CLE_DEPUIS_LISTE, id);
+  } catch {
+    /* stockage refusé : la fiche se fie à l'historique */
+  }
+};
+// Lu une fois (puis effacé) : arrivé plus tard sur la fiche par un autre chemin, le client ne passe pas pour ouvert depuis la liste. Le verdict
+// reste attaché à l'entrée de l'historique, le temps qu'un enregistrement redessine la fiche.
+let verdictListe = null;
+const lireDepuisListe = () => {
+  const entree = (history.state || {}).gestionEntree || 0;
+  if (verdictListe && verdictListe.entree === entree) return verdictListe.id;
+  let id = null;
+  try {
+    id = sessionStorage.getItem(CLE_DEPUIS_LISTE);
+    sessionStorage.removeItem(CLE_DEPUIS_LISTE);
+  } catch {
+    /* stockage refusé */
+  }
+  verdictListe = { entree, id };
+  return id;
+};
+function origineFicheClient(id) {
+  const nav = typeof window !== "undefined" ? window.navigation : null;
+  let avant = null;
+  if (nav && nav.currentEntry && typeof nav.entries === "function") {
+    const e = nav.entries()[nav.currentEntry.index - 1];
+    avant = e && e.url ? new URL(e.url).hash || "#/" : "";
+  }
+  if (avant === null) {
+    if (lireDepuisListe() === id) return { libelle: tr("Clients"), href: "#/clients", liste: true, precedent: ((history.state || {}).gestionEntree || 0) > 1 };
+    return ((history.state || {}).gestionEntree || 0) > 1 ? { libelle: tr("Retour"), href: null, liste: false } : { libelle: tr("Clients"), href: "#/clients", liste: true };
+  }
+  if (!avant || /^#\/clients(\?|$)/.test(avant)) return { libelle: tr("Clients"), href: avant || "#/clients", liste: true, precedent: !!avant };
+  const m = avant.match(/^#\/dossier\/([\w-]+)/);
+  if (m) {
+    const d = etat.db.dossiers.find((x) => x.id === m[1]);
+    return { libelle: d ? d.ref : tr("Dossier"), href: avant, liste: false, precedent: true };
+  }
+  return { libelle: tr("Retour"), href: avant, liste: false, precedent: true };
+}
+// Revenir : l'entrée d'avant quand c'est l'origine (l'écran retrouve son état), sinon son adresse.
+function revenir(o) {
+  if (!o.href || o.precedent) return history.back();
+  location.hash = o.href;
+}
 
 // L'onglet ouvert de chaque fiche client (Dossiers ou Coordonnées), gardé pendant la visite : le retour depuis un dossier le retrouve.
 const ongletFiche = new Map();
@@ -395,13 +446,16 @@ export function ficheClient(id) {
     zoneEffacer(client)
   );
   choisir(onglet);
-  // La barre propre de la fiche (maquette D) : « ‹ Clients », le client précédent et le suivant dans l'ordre de la liste affichée, « … ». Au téléphone
-  // elle remplace la barre du haut et la barre du bas de la coque (data-tete-propre) ; tout reste joignable par le retour et le menu.
-  const ordre = ordreClients.includes(id) ? ordreClients : [];
+  // La barre propre de la fiche (maquette D) : le retour vers l'écran d'où vient la fiche, les flèches précédent / suivant seulement quand
+  // elle vient de la liste des clients, « … ». Au téléphone elle remplace la barre du haut et la barre du bas de la coque (data-tete-propre) :
+  // le retour mène toujours quelque part (l'écran d'avant, sinon la liste), même sans bouton retour du navigateur (appli installée).
+  const origine = origineFicheClient(id);
+  const ordre = origine.liste && ordreClients.includes(id) ? ordreClients : [];
   const rang = ordre.indexOf(id);
+  // Les flèches remplacent l'entrée de l'historique : le retour mène toujours à la liste, pas au client d'avant.
   const voisin = (sens, libelle, nomIcone) => {
     const autre = rang >= 0 ? ordre[rang + sens] : null;
-    return autre ? h("a", { class: "bouton-icone cf-voisin", href: `#/client/${autre}`, "aria-label": libelle, title: libelle }, icone(nomIcone, 20)) : h("span", { class: "bouton-icone cf-voisin", "aria-hidden": "true" }, icone(nomIcone, 20));
+    return autre ? h("a", { class: "bouton-icone cf-voisin", href: `#/client/${autre}`, "aria-label": libelle, title: libelle, onclick: (e) => (e.preventDefault(), noterDepuisListe(autre), location.replace(`#/client/${autre}`)) }, icone(nomIcone, 20)) : null;
   };
   const gestes = [
     [tr("Coordonnées"), () => choisir("coordonnees")],
@@ -413,7 +467,7 @@ export function ficheClient(id) {
   return h(
     "div",
     { class: "lst cf", "data-titre": nomClient(client), "data-tete-propre": "" },
-    h("div", { class: "cf-barre" }, h("a", { class: "retour cf-retour", href: "#/clients" }, tr("Clients")), h("span", { class: "cf-barre-droite" }, voisin(-1, tr("Client précédent"), "chevron-gauche"), voisin(1, tr("Client suivant"), "chevron-droite"), menu)),
+    h("div", { class: "cf-barre" }, h("a", { class: "retour cf-retour", href: origine.href || "#/clients", onclick: (e) => (e.preventDefault(), revenir(origine)) }, origine.libelle), h("span", { class: "cf-barre-droite" }, ordre.length ? [voisin(-1, tr("Client précédent"), "chevron-gauche"), voisin(1, tr("Client suivant"), "chevron-droite")] : null, menu)),
     h("div", { class: "cf-tete" }, h("h1", null, nomClient(client), etiquette(client)), client.telephone ? h("span", { class: "cf-tel num" }, client.telephone) : null),
     // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil).
     tel ? h("div", { class: "cf-joindre" }, h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")), waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null) : null,

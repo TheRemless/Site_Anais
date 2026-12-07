@@ -12,6 +12,7 @@ import { filtreDeLEntite, filtreDepuisAdresse, adresseListe } from "../filtre-en
 import { poserOrigine } from "../fiche-origine.mjs";
 import { aTraiter } from "../demarrage-calc.mjs";
 import { actionSuivante } from "../dossier-resume-calc.mjs";
+import { commissionsADemander, joursCommission } from "../taxi-calc.mjs";
 import { infosLigne, etatArgent, compareParDate, trancheDate, sommesListe, aRendre } from "../dossiers-liste-calc.mjs";
 import { teteSection, champCherche, choixListe, filtresBoutons, thTri, statutJauge, jauge, jourRelatif, demainDe } from "./listes-commun.mjs";
 
@@ -447,15 +448,22 @@ export function listeDossiers() {
     const passee = finCourse(x.r) && finCourse(x.r) < x.ajd;
     return passee ? h("span", { class: "doux" }, tr("Non envoyée")) : h("a", { class: "lst-etape du", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
   }
-  // La commission du chauffeur (Taxi hier la demande et la saisit) : après la course, à demander, demandée, reçue.
+  // La commission du chauffeur, avec les règles de taxi-calc.mjs (celles de Taxi hier) : seulement une course payée sur place ; avant la course
+  // « Après la course » ; reçue ; montant annoncé et pas encore reçu (« À recevoir ») ; demandée ; sinon « À demander », en lien vers
+  // Aujourd'hui seulement quand Taxi hier la liste (commissionsADemander, fenêtre de jours des réglages).
   function commissionCourse(x) {
     if (x.r.statut === "annule") return "";
-    const lignes = x.services.filter((s) => s.statut !== "annule").map((s) => ({ s, n: (etat.db.reservations_nets || []).find((y) => y.reservation_id === s.id) || {} }));
-    if (!lignes.length) return "";
+    const courses = x.services.filter((s) => s.statut !== "annule" && s.paye_sur_place);
+    if (!courses.length) return "";
+    const netDe = (s) => (etat.db.reservations_nets || []).find((y) => y.reservation_id === s.id) || null;
+    if (!courses.every((s) => s.date_service && s.date_service < x.ajd)) return h("span", { class: "doux" }, tr("Après la course"));
+    const lignes = courses.map((s) => ({ s, n: netDe(s) || {} }));
     if (lignes.every(({ n }) => n.commission_recue_le)) return h("span", { class: "doux" }, tr("Reçue"));
-    if (!(finCourse(x.r) && finCourse(x.r) < x.ajd)) return h("span", { class: "doux" }, tr("Après la course"));
+    if (lignes.every(({ n }) => n.commission_recue_le || (n.commission_prevue !== null && n.commission_prevue !== undefined))) return h("span", { class: "du" }, tr("À recevoir"));
     if (lignes.some(({ s }) => s.details && s.details.commission_demandee_le)) return h("span", { class: "doux" }, tr("Demandée"));
-    return h("a", { class: "lst-etape du", href: "#/", title: tr("Commissions à demander, sur Aujourd'hui") }, tr("À demander"));
+    const listee = commissionsADemander(courses, x.ajd, { netDe, jours: joursCommission(reglages()) }).some((y) => !y.saisie);
+    // Hors de la fenêtre de Taxi hier (réglage « jours_commission ») : plus rien à demander d'ici.
+    return listee ? h("a", { class: "lst-etape du", href: "#/", title: tr("Commissions à demander, sur Aujourd'hui") }, tr("À demander")) : "";
   }
   const jourLong = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(localeActive(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   function celluleDate(x, parJour) {

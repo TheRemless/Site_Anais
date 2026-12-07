@@ -60,12 +60,16 @@ export function vueTarifs() {
         h("li", { class: "l-groupe" }, ...titreGroupe(g)),
         g.lignes.map((x) => {
           const n = nets ? netPrestation(x) : null;
+          const venteTel = x.prix_vente === null || x.prix_vente === undefined || x.prix_vente === "" ? vente(x) : prix(x.prix_vente);
           const contenu = [
-            h("span", { class: "l1" }, h("strong", null, x.libelle, x.actif === false ? h("span", { class: "tag" }, tr("masqué")) : null), h("span", { class: "num" }, vente(x))),
+            h("span", { class: "l1" }, h("strong", null, x.libelle, x.actif === false ? h("span", { class: "tag" }, tr("masqué")) : null), h("span", { class: "num" }, venteTel)),
             h("span", { class: "l2 doux" }, [libelleUnite(x.unite), sous(x)].filter(Boolean).join(" · ")),
+            x.details && x.details.enfant !== undefined ? h("span", { class: "l2 doux" }, tr("enfant {prix}", { prix: prix(x.details.enfant) })) : null,
             nets ? h("span", { class: "l3" }, h("span", null, tr("net {prix}", { prix: n && n.net != null ? prix(n.net) : "n/d" })), margeTexte(x, n)) : null,
           ];
-          return h("li", { class: x.actif === false ? "inactif" : null }, ecrit ? h("button", { type: "button", class: "lst-ligne lst-ligne-bouton", "aria-label": tr("Modifier « {libelle} »", { libelle: x.libelle }), onclick: () => ouvrir(x) }, ...contenu) : h("div", { class: "lst-ligne" }, ...contenu, detailPrestation(x)));
+          // Le détail (inclus, conditions, frais de parc, remarque, tarif thaï) se déplie sous la ligne, pour tous ; la ligne ouvre la modification.
+          const detail = detailPrestation(x);
+          return h("li", { class: x.actif === false ? "inactif" : null }, ecrit ? h("button", { type: "button", class: "lst-ligne lst-ligne-bouton", "aria-label": tr("Modifier « {libelle} »", { libelle: x.libelle }), onclick: () => ouvrir(x) }, ...contenu) : h("div", { class: "lst-ligne" }, ...contenu), detail ? h("div", { class: "lst-detail-tel" }, detail) : null);
         }),
       ])));
     } else {
@@ -78,7 +82,7 @@ export function vueTarifs() {
           g.lignes.map((x) => {
             const n = nets ? netPrestation(x) : null;
             return h("tr", { class: `${ecrit ? "ligne" : ""}${x.actif === false ? " inactif" : ""}`, tabindex: ecrit ? "0" : null, "aria-label": ecrit ? tr("Modifier « {libelle} »", { libelle: x.libelle }) : null, onclick: (e) => !e.target.closest("a, button, summary, details") && ouvrir(x), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), ouvrir(x)) },
-              h("td", null, h("span", { class: "fort" }, x.libelle), x.actif === false ? h("span", { class: "tag" }, tr("masqué")) : null, sous(x) ? h("small", null, sous(x)) : null, ecrit ? null : detailPrestation(x)),
+              h("td", null, h("span", { class: "fort" }, x.libelle), x.actif === false ? h("span", { class: "tag" }, tr("masqué")) : null, sous(x) ? h("small", null, sous(x)) : null, detailPrestation(x)),
               h("td", { class: "col-unite" }, libelleUnite(x.unite)),
               h("td", { class: "montant col-vente" }, vente(x), x.details && x.details.enfant !== undefined ? h("small", null, tr("enfant {prix}", { prix: chiffre(x.details.enfant) })) : null),
               nets ? h("td", { class: "montant col-net" }, n && n.net != null ? chiffre(n.net) : h("span", { class: "doux", title: tr("net n/d") }, "—")) : null,
