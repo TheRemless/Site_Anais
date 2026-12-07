@@ -129,6 +129,9 @@ img { max-width: 100%; }
 .barre-haut .entite-nom { font-size: var(--texte-m); color: var(--texte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .barre-haut .entite-choix select { min-height: 44px; padding-left: 0; border: 0; background: transparent; font-weight: 700; font-size: var(--texte-m); }
 .barre-haut .bouton-icone { width: 44px; height: 44px; color: var(--texte); }
+.barre-haut-action { display: flex; flex: none; }
+.barre-haut-action:empty { display: none; }
+html:has(#principal > [data-tete-propre]) .barre-haut { display: none; }
 .barre-onglets { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; background: rgba(255, 255, 255, 0.94); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid var(--bord); padding-bottom: env(safe-area-inset-bottom); }
 .barre-onglets ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0 4px; list-style: none; }
 .onglet { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 100%; min-height: 64px; padding: 8px 2px; background: none; border: 0; border-radius: 0; font-size: var(--texte-xs); font-weight: 600; color: var(--texte-2); text-decoration: none; -webkit-tap-highlight-color: transparent; }

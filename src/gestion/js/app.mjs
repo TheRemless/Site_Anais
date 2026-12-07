@@ -445,7 +445,20 @@ function menu() {
 
 // Téléphone : l'entreprise et la recherche en haut, la barre du bas (barreOnglets).
 function barreHaut() {
-  return h("header", { class: "barre-haut" }, logoCoque("barre-logo"), selecteurEntite("haut"), h("button", { class: "bouton-icone lien", type: "button", onclick: ouvrirRecherche, "aria-label": tr("Rechercher") }, icone("recherche", 22)));
+  return h("header", { class: "barre-haut" }, logoCoque("barre-logo"), selecteurEntite("haut"), h("div", { class: "barre-haut-action", id: "barre-haut-action" }), h("button", { class: "bouton-icone lien", type: "button", onclick: ouvrirRecherche, "aria-label": tr("Rechercher") }, icone("recherche", 22)));
+}
+
+// Contrat entre écrans (refonte fidèle, 07.12.2026) : window.G_COQUE.actionHaut(noeud) pose un geste de l'écran dans la barre du haut du
+// téléphone, entre l'entreprise et la recherche (« Feuille du jour » d'Aujourd'hui) ; vidé à chaque changement d'écran. Un écran qui a sa
+// propre barre du haut au téléphone (fiche dossier : retour, précédent, suivant, menu) porte data-tete-propre sur sa racine : la coque cache
+// alors la sienne (app.css).
+if (typeof window !== "undefined") {
+  window.G_COQUE = {
+    actionHaut(noeud) {
+      const place = document.getElementById("barre-haut-action");
+      if (place) place.replaceChildren(...(noeud ? [noeud] : []));
+    },
+  };
 }
 
 function barreOnglets() {
@@ -1270,6 +1283,7 @@ async function afficher() {
     }
   }
   document.documentElement.classList.remove("a-barre-action");
+  window.G_COQUE.actionHaut(null);
   const moi = ++rendu;
   if (attenteSquelette) attenteSquelette.lever();
   let noeud;
