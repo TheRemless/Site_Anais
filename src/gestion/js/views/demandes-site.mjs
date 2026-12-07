@@ -5,7 +5,7 @@
 // écrite (lien wa.me, Anaïs relit et envoie elle-même), et « Il n'a pas écrit » prépare un mot quand son message n'est jamais arrivé.
 // Sans numéro (demande plus ancienne), la réponse se copie et la référence en grand sert à retrouver la conversation.
 // Rien ne part tout seul, ni au client ni au prestataire (règle du 14.11.2026). Module « Demandes du site » ; chaque entreprise ne voit que ses demandes.
-import { etat, modifier, peut, modeTaxi, naviguer, recharger, moduleActif, entiteActive, appliquerLignes, clientsProposes, nomClient, etiquetteClient } from "../etat.mjs";
+import { etat, modifier, peut, modeTaxi, modeExcursions, naviguer, recharger, moduleActif, entiteActive, appliquerLignes, clientsProposes, nomClient, etiquetteClient } from "../etat.mjs";
 import { h, modal, toast, champ, puces, confirmer, icone } from "../ui.mjs";
 import { aujourdhui, formatMontant } from "../calc.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
@@ -387,7 +387,7 @@ export async function vueDemandesSite({ dansDossiers = false } = {}) {
     titre: modeTaxi() ? tr("Courses") : tr("Dossiers"),
     onglets: [
       { libelle: modeTaxi() ? tr("Liste") : tr("Dossiers"), href: "#/dossiers" },
-      { libelle: tr("Par date"), href: "#/dossiers?vue=date" },
+      ...(modeTaxi() || modeExcursions() ? [{ libelle: tr("Par date"), href: "#/dossiers?vue=date" }] : []),
       { libelle: tr("Demandes"), href: "#/demandes", actif: true, n: nouvelles.length },
     ],
   });

@@ -105,7 +105,10 @@ export function listePartenaires() {
   // Le dû à chaque partenaire, lu après l'affichage (même calcul que « Payer » de la fiche), pour qui voit les nets, jamais en Taxi.
   const avecDu = voitNets() && !modeTaxi();
   let du = null;
-  if (avecDu) import("./partenaire-du.mjs").then((m) => ((du = m.duParPartenaire()), dessiner()), () => {});
+  if (avecDu) import("./partenaire-du.mjs").then((m) => {
+    const lire = () => ((du = m.duParPartenaire(() => corps.isConnected && lire())), dessiner());
+    lire();
+  }, () => {});
   const nbActifs = etat.db.partenaires.filter((p) => p.actif !== false).length;
   // Les tarifs et trajets proposés : ceux d'un partenaire masqué ne comptent plus.
   const nbTarifs = etat.db.prestations.filter((x) => proposable(x, etat.db.partenaires)).length;

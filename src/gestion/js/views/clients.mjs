@@ -213,7 +213,8 @@ function chiffresClients() {
     const x = parClient.get(r.dossier.client_id) || { n: 0, reste: new Map(), rendre: new Map() };
     x.n += 1;
     const dev = r.devise || "";
-    if (r.statut !== "annule" && r.statut !== "sans_suite" && r.reste > 0) x.reste.set(dev, (x.reste.get(dev) || 0) + r.reste);
+    // Seul un dossier accepté doit quelque chose : un devis envoyé ne compte pas.
+    if ((r.statut === "accepte" || r.statut === "acompte") && r.reste > 0) x.reste.set(dev, (x.reste.get(dev) || 0) + r.reste);
     const rendre = aRendre(r.dossier);
     if (rendre > 0) x.rendre.set(dev, (x.rendre.get(dev) || 0) + rendre);
     if (!r.dossier.annule && r.dossier.date_depart && r.dossier.date_depart >= ajd) {
@@ -247,8 +248,16 @@ export function listeClients() {
   // Les fiches d'ici, et les fiches partagées (ZTP) que des dossiers d'ici utilisent, étiquetées. Jamais un client dont on ne voit que le nom.
   const tous = etat.db.clients.filter((c) => !c.nom_seul).map(ligne).sort((a, b) => a.nom.localeCompare(b.nom));
   // Doublons : même numéro ou même nom qu'une autre fiche (la fusion se fait dans la fiche, jamais seule).
+  // Un index par numéro (ses 8 derniers chiffres) et par nom simplifié : un seul passage, même avec des milliers de fiches.
   const enDouble = new Set();
-  for (const x of tous) if (clientsProches({ telephone: x.c.telephone, nom: `${x.c.prenom || ""} ${x.c.nom || ""}` }, tous.filter((y) => y.c.id !== x.c.id).map((y) => y.c)).length) enDouble.add(x.c.id);
+  const cles = new Map();
+  const simple = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  for (const x of tous) {
+    const tel = String(x.c.telephone || "").replace(/\D/g, "").slice(-8);
+    const nom = simple(`${x.c.prenom || ""} ${x.c.nom || ""}`);
+    for (const k of [tel.length >= 8 ? `t:${tel}` : "", nom.length > 3 ? `n:${nom}` : ""].filter(Boolean)) cles.set(k, [...(cles.get(k) || []), x.c.id]);
+  }
+  for (const ids of cles.values()) if (ids.length > 1) ids.forEach((id) => enDouble.add(id));
   const VUES = [["tous", tr("Tous"), () => true], ...(voir ? [["doit", tr("Doivent encore"), (x) => x.doit]] : []), ["doublons", tr("Doublons"), (x) => enDouble.has(x.c.id)]];
   if (!VUES.some(([k]) => k === filtre.vue)) filtre.vue = "tous";
   const corps = h("div", { class: "lst-corps" });
@@ -348,7 +357,7 @@ export function ficheClient(id) {
   for (const r of dossiers) {
     if (r.statut === "annule" || r.statut === "sans_suite") continue;
     total.set(r.devise || "", (total.get(r.devise || "") || 0) + (r.total || 0));
-    if (r.reste > 0) reste.set(r.devise || "", (reste.get(r.devise || "") || 0) + r.reste);
+    if ((r.statut === "accepte" || r.statut === "acompte") && r.reste > 0) reste.set(r.devise || "", (reste.get(r.devise || "") || 0) + r.reste);
   }
   const onglet = ongletFiche.get(id) || "dossiers";
   const zone = h("div", { class: "cf-zone" });

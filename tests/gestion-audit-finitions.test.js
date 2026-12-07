@@ -114,7 +114,7 @@ test("Dossiers de 900 à 1 000 px : la colonne Intitulé se masque, statut, tota
   assert.match(vue, /h\("th", \{ scope: "col", class: "col-intitule" \}/);
   assert.match(vue, /h\("td", \{ class: "col-intitule" \}/);
   const css = lire("css/listes.css");
-  assert.match(css, /@media \(max-width: 1180px\) \{ \.tableau-dossiers \.col-etape \{ display: none; \} \}/);
+  assert.match(css, /@media \(max-width: 1180px\) \{ \.tableau-dossiers \.col-etape \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 1040px\) \{ \.tableau-dossiers \.col-ref \{ display: none; \}/);
 });
 

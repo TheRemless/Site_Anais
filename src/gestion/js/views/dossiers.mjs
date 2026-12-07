@@ -2,7 +2,7 @@ import { etat, resumes, inserer, modifier, nomClient, naviguer, reglages, peut, 
 import { nouveauDossierExcursions } from "./nouveau-excursions.mjs";
 import { h, champ, vider, toast, erreurChamp, icone, ajouter } from "../ui.mjs";
 import { identiteDepuisSaisie, verifierNouveauClient, messageTelephone, numerosClient } from "../client-calc.mjs";
-import { formatMontant, formatDate, aujourdhui, nouvelleRef, sequenceRef, refDepuisNumero, periodeTexte, STATUTS, libelleStatut, aFaire } from "../calc.mjs";
+import { formatMontant, formatDate, aujourdhui, nouvelleRef, sequenceRef, refDepuisNumero, periodeTexte, STATUTS, libelleStatut, aFaire, acompteDu } from "../calc.mjs";
 import { CONTENU_DEFAUT } from "../defauts.mjs";
 import { langueDocuments } from "../documents-reglages-calc.mjs";
 import { vide, voyageTexte } from "./commun.mjs";
@@ -21,6 +21,8 @@ import { teteSection, champCherche, choixListe, filtresBoutons, thTri, statutJau
 // Au bureau, le tableau et le panneau de détail à droite (dossiers-panneau.mjs). Les demandes du site sont un onglet de Dossiers.
 
 const ferme = (r) => r.statut === "annule" || r.statut === "sans_suite";
+// Un dossier dont le client a dit oui (accepté, acompte reçu) : seul son reste est dû. Un devis ou un brouillon n'est pas « à encaisser ».
+const accepte = (r) => r.statut === "accepte" || r.statut === "acompte";
 const enCours = (r) => ["brouillon", "devis_envoye", "accepte", "acompte"].includes(r.statut);
 const finCourse = (r) => r.dossier.date_retour || r.dossier.date_depart || null;
 
@@ -28,12 +30,12 @@ const finCourse = (r) => r.dossier.date_retour || r.dossier.date_depart || null;
 // (« cours », « encaisser », « attente », « soldes »…) : les liens des autres écrans (#/dossiers?onglet=encaisser) ouvrent le même filtre.
 const F = {
   tous: ["tous", N_("Tous"), () => true],
-  encaisser: ["encaisser", N_("À encaisser"), (r) => !ferme(r) && r.statut !== "sur_place" && r.reste > 0],
-  partiel: ["partiel", N_("Payé en partie"), (r) => !ferme(r) && r.recu > 0 && r.reste > 0],
+  encaisser: ["encaisser", N_("À encaisser"), (r) => accepte(r) && r.reste > 0],
+  partiel: ["partiel", N_("Payé en partie"), (r) => accepte(r) && r.recu > 0 && r.reste > 0],
   soldes: ["soldes", N_("Soldés"), (r) => r.statut === "solde" || r.statut === "sur_place"],
   annules: ["annules", N_("Annulés"), (r) => r.statut === "annule"],
   cours: ["cours", N_("En cours"), enCours],
-  rien: ["rien", N_("Rien reçu"), (r) => !ferme(r) && r.total > 0 && !(r.recu > 0) && r.reste > 0],
+  rien: ["rien", N_("Rien reçu"), (r) => accepte(r) && !(r.recu > 0) && r.reste > 0],
   surplace: ["surplace", N_("Paiement sur place"), (r) => !ferme(r) && r.surPlace > 0],
   sansdate: ["sansdate", N_("Date à fixer"), (r, x) => !ferme(r) && !x.i.date],
   rembourser: ["rembourser", N_("À rembourser"), (r) => aRendre(r.dossier) > 0],
@@ -137,7 +139,11 @@ function prochaineEtape(x, services, droit) {
   const aEnvoyer = droit.docs && !modeTaxi() ? [devis, facture].find((y) => y && !y.envoye_le) || null : null;
   const excursions = modeExcursions();
   const taxi = modeTaxi();
-  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: r.recu > 0, reservations: services, vouchers: excursions ? services.map((reservation) => ({ reservation })) : [], reste: r.reste, excursions, taxi, droit });
+  // De l'argent à rendre passe avant tout (la fiche le propose dans son paiement).
+  if (aRendre(d) > 0 && droit.paiements && droit.finances && !taxi) return h("a", { class: "lst-etape", href: `#/dossier/${d.id}?paiement=1` }, tr("Rembourser"));
+  // Acompte reçu : même règle que la fiche (le montant de l'acompte, sinon le premier paiement).
+  const acompte = acompteDu(r.total, r.pct ?? reglages().conditions.acompte_pct);
+  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: acompte > 0 ? r.recu >= acompte : r.recu > 0, reservations: services, vouchers: excursions ? services.map((reservation) => ({ reservation })) : [], reste: r.reste, excursions, taxi, droit });
   if (!s) return null;
   const lien = (libelle, suite = "") => h("a", { class: "lst-etape", href: `#/dossier/${d.id}${suite}` }, libelle);
   if (s.cle === "voucher") return lien(s.voucher.reservation.date_service ? tr("Voucher {jour}", { jour: jourVoucher(s.voucher.reservation.date_service, x.ajd) }) : tr("Voucher"));
@@ -145,7 +151,7 @@ function prochaineEtape(x, services, droit) {
   if (s.cle === "renvoyer") return lien(tr("Renvoyer la facture"));
   if (s.cle === "accepter") return lien(tr("Le client a accepté"));
   if (s.cle === "facture") return lien(tr("Créer la facture"));
-  if (s.cle === "paiement") return lien(aRendre(d) > 0 ? tr("Rembourser") : tr("Encaisser"), "?paiement=1");
+  if (s.cle === "paiement") return lien(tr("Encaisser"), "?paiement=1");
   return null;
 }
 
@@ -384,7 +390,11 @@ export function listeDossiers() {
   function tableauBureau(vus, parJour, lignes) {
     const droit = { dossiers: peut("dossiers.ecrire"), docs: peut("documents.ecrire"), paiements: peut("paiements.ecrire"), finances: voir };
     const tri = (libelle, cle, classe, titre) => thTri({ libelle, cle, tri: filtre.tri, sens: filtre.sens, onclick: choisirTri, classe, titre });
-    const devise = (vus[0] && vus[0].r.devise) || "";
+    // La devise dans l'en-tête seulement quand toutes les lignes l'ont ; sinon chaque montant dit la sienne.
+    const devises = new Set(vus.map((x) => x.r.devise || ""));
+    const devise = devises.size === 1 ? [...devises][0] : "";
+    const unique = devises.size === 1;
+    const montant = (n, dev) => (agence || !unique ? formatMontant(n, dev) : chiffre(n, dev));
     const cols = [];
     if (choixMultiple) cols.push([h("th", { scope: "col", class: "col-case" }, h("label", { class: "case-zone" }, h("input", { type: "checkbox", "aria-label": tr("Sélectionner les dossiers affichés"), checked: vus.every((x) => selection.has(x.r.dossier.id)), onchange: (e) => { vus.forEach((x) => (e.target.checked ? selection.add(x.r.dossier.id) : selection.delete(x.r.dossier.id))); majBarre(); dessiner(); } }))), (x) => h("td", { class: "col-case" }, cocher(x.r))]);
     if (agence) cols.push([h("th", { scope: "col", class: "col-ref" }, tr("Réf.")), (x) => h("td", { class: "col-ref doux" }, x.r.dossier.ref)]);
@@ -395,8 +405,8 @@ export function listeDossiers() {
     if (taxi) cols.push([h("th", { scope: "col", class: "col-chauffeur" }, tr("Chauffeur")), (x) => h("td", { class: "col-chauffeur" }, [...new Set(x.services.map((s) => ((etat.db.partenaires || []).find((p) => p.id === s.partenaire_id) || {}).nom).filter(Boolean))].join(", "))]);
     cols.push([h("th", { scope: "col", class: "col-statut" }, tr("Statut")), (x) => h("td", { class: "col-statut" }, statutCourt(x))]);
     if (voir) {
-      cols.push([tri(taxi ? tr("Prix {devise}", { devise }) : agence ? tr("Total") : tr("Total {devise}", { devise }), "total", "montant col-total"), (x) => h("td", { class: "montant col-total" }, ...celluleTotal(x))]);
-      if (!taxi) cols.push([tri(tr("Reste à payer"), "reste", "montant col-reste"), (x) => h("td", { class: "montant col-reste" }, ...celluleReste(x))]);
+      cols.push([tri(taxi ? (devise ? tr("Prix {devise}", { devise }) : tr("Prix")) : agence || !devise ? tr("Total") : tr("Total {devise}", { devise }), "total", "montant col-total"), (x) => h("td", { class: "montant col-total" }, ...celluleTotal(x, montant))]);
+      if (!taxi) cols.push([tri(tr("Reste à payer"), "reste", "montant col-reste"), (x) => h("td", { class: "montant col-reste" }, ...celluleReste(x, montant))]);
     }
     if (!taxi) cols.push([h("th", { scope: "col", class: "col-etape" }, tr("Prochaine étape")), (x) => h("td", { class: "col-etape" }, prochaineEtape(x, x.services, droit))]);
     const nbCols = cols.length;
@@ -428,18 +438,19 @@ export function listeDossiers() {
     if (parJour && (i.date === x.ajd || i.date === demainDe(x.ajd))) return [h("span", null, i.heure || "")];
     return [h("span", { class: i.date < x.ajd ? "doux" : null }, jourRelatif(i.date, x.ajd)), i.heure ? h("small", null, i.heure) : null];
   }
-  function celluleTotal(x) {
+  function celluleTotal(x, montant) {
     const r = x.r;
-    if (taxi) return [chiffre(r.total || r.surPlace || x.i.prix || 0, r.devise)];
-    const devis = agence && (r.statut === "brouillon" || r.statut === "devis_envoye");
-    if (!r.total && r.surPlace) return [h("span", { class: "doux" }, chiffre(r.surPlace, r.devise)), h("small", null, tr("sur place"))];
-    return [r.total ? (agence ? formatMontant(r.total, r.devise) : chiffre(r.total, r.devise)) : "", devis && r.total ? h("small", null, tr("Montant du devis")) : null, r.total && r.surPlace && !ferme(r) ? h("small", null, tr("+ {montant} sur place", { montant: chiffre(r.surPlace, r.devise) })) : null];
+    if (taxi) return [montant(r.total || r.surPlace || x.i.prix || 0, r.devise)];
+    const devis = r.statut === "brouillon" || r.statut === "devis_envoye";
+    if (!r.total && r.surPlace) return [h("span", { class: "doux" }, montant(r.surPlace, r.devise)), h("small", null, tr("sur place"))];
+    return [r.total ? montant(r.total, r.devise) : "", devis && r.total ? h("small", null, tr("Montant du devis")) : null, r.total && r.surPlace && !ferme(r) ? h("small", null, tr("+ {montant} sur place", { montant: montant(r.surPlace, r.devise) })) : null];
   }
-  function celluleReste(x) {
+  // Le reste n'est dû que d'un dossier accepté : un devis n'a pas de reste à payer.
+  function celluleReste(x, montant) {
     const r = x.r;
     const rendre = aRendre(r.dossier);
-    if (rendre > 0) return [h("strong", { class: "alerte" }, agence ? formatMontant(rendre, r.devise) : chiffre(rendre, r.devise)), h("small", { class: "alerte" }, tr("à rembourser"))];
-    if (!ferme(r) && r.reste > 0 && r.statut !== "sur_place") return [h("strong", { class: x.retard ? "alerte" : "du" }, agence ? formatMontant(r.reste, r.devise) : chiffre(r.reste, r.devise)), x.retard ? h("small", { class: "alerte" }, tr("En retard")) : null];
+    if (rendre > 0) return [h("strong", { class: "alerte" }, montant(rendre, r.devise)), h("small", { class: "alerte" }, tr("à rembourser"))];
+    if (accepte(r) && r.reste > 0) return [h("strong", { class: x.retard ? "alerte" : "du" }, montant(r.reste, r.devise)), x.retard ? h("small", { class: "alerte" }, tr("En retard")) : null];
     return [];
   }
 

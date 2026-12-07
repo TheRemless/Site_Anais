@@ -68,9 +68,11 @@ export async function remplirDuPartenaire(zone, p, apres) {
 
 // Le dû de chaque partenaire pour la liste des partenaires (refonte fidèle, 07.12.2026) : même calcul que « Dû à ce partenaire » (sans relire
 // la banque : la liste se contente de ce qui est déjà chargé). Rend { par: Map(id → texte), total: texte } ; rien sans le droit de voir les nets.
-export function duParPartenaire(cx = contexteEntreprise()) {
+// `apres` : redessiner la liste quand les sorties en banque sont lues (le dû affiché est alors celui de « Payer » de la fiche).
+export function duParPartenaire(apres = () => {}, cx = contexteEntreprise()) {
   const par = new Map();
   if (cx.modeTaxi() || !voitAPayer(cx)) return { par, total: "" };
+  chargerSortisBanque(apres, cx);
   const toutes = [];
   for (const p of cx.db.partenaires || []) {
     if (estApporteur(p)) continue;

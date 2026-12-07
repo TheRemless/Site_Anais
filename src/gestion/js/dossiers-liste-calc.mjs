@@ -80,6 +80,7 @@ export function etatArgent(r, { taxi = false, enRetard = false } = {}) {
   if (ferme) return { code: r.statut, mot: "statut", cl: "doux" };
   if (r.statut === "sur_place") return { code: "sur_place", mot: "statut", cl: "doux" };
   if (r.statut === "brouillon" || r.statut === "devis_envoye") return { code: r.statut === "brouillon" ? "brouillon" : "attente", mot: "statut", cl: r.statut === "brouillon" ? "doux" : "du" };
+  // Accepté mais rien de facturé encore (total nul) : le statut seul.
   if (!r.total) return { code: "attente", mot: "statut", cl: "doux" };
   if (r.reste <= 0) return { code: "solde", mot: "solde", cl: "ok" };
   if (enRetard) return { code: "partiel", mot: "retard", cl: "alerte", montant: r.reste };
@@ -96,7 +97,8 @@ export function sommesListe(lignes, { taxi = false } = {}) {
     const ferme = r.statut === "annule" || r.statut === "sans_suite";
     t.rendre += aRendre(r.dossier);
     if (ferme) continue;
-    t.reste += Number(r.reste) > 0 ? Number(r.reste) : 0;
+    // Un devis ou un brouillon n'est pas encore dû : son montant n'entre pas dans le reste à payer.
+    if (r.statut !== "brouillon" && r.statut !== "devis_envoye") t.reste += Number(r.reste) > 0 ? Number(r.reste) : 0;
     t.surPlace += Number(r.surPlace) || 0;
     if (taxi) t.prix += Number(r.total) || Number(r.surPlace) || 0;
   }
