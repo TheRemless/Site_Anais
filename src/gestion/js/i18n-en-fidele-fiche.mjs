@@ -61,4 +61,13 @@ export const EN_FIDELE_FICHE = {
   "net {montant}, payé": "net {montant}, paid",
   "commission {montant}": "commission {montant}",
   "Modifier la date du carnet": "Change the travel book date",
+  // Deuxième passe (07.12.2026)
+  "Suivi par": "Handled by",
+  "Échéance du solde": "Balance due",
+  "{date}, en retard": "{date}, overdue",
+  "Reçue en partie": "Partly received",
+  "Après la course": "After the ride",
+  "État de la commission": "Commission status",
+  "Date et heure": "Date and time",
+  "Différent de la facture": "Different from the invoice",
 };
