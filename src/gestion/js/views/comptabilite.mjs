@@ -16,12 +16,13 @@ import { lireAdresse, adresseCompta, jusquA } from "../comptabilite-calc.mjs";
 import { enteteSection, barreMois, chargerFeuillePilotage } from "./pilotage-tete.mjs";
 import { enteteArgent, nomOnglet, remplacer } from "./comptabilite-vues.mjs";
 
-export const NOMS = { banque: N_("Banque"), fiduciaire: N_("Fiduciaire"), releves: N_("Relevés"), encaisser: N_("À encaisser"), du: N_("Dû aux partenaires") };
+export const NOMS = { banque: N_("Banque"), fiduciaire: N_("Fiduciaire"), releves: N_("Relevés"), encaisser: N_("À encaisser"), commissions: N_("Commissions"), du: N_("Dû aux partenaires") };
 const SANS = {
   banque: N_("{entreprise} n'a pas de banque dans l'outil."),
   fiduciaire: N_("{entreprise} n'émet pas de factures pour la fiduciaire."),
   releves: N_("{entreprise} n'a pas de relevés par partenaire."),
   encaisser: N_("{entreprise} n'a rien à encaisser ici."),
+  commissions: N_("{entreprise} n'a pas de commissions de courses."),
   du: N_("{entreprise} ne paie pas de partenaires."),
 };
 // Les onglets qu'on lit jusqu'à la fin du mois à clôturer, ou en entier.
@@ -112,7 +113,7 @@ export async function vueComptabilite() {
   const avecMois = ([null, "banque", "releves"].includes(onglet) || (seulOnglet && AVEC_PERIODE.includes(onglet))) && !(onglet === "releves" && a.detail);
   const racine = h(
     "div",
-    { "data-titre": `${onglet ? nomOnglet(onglet, cxMenu.modeTaxi()) : titre}, ${nomMois(mois)}`, "data-large": true, class: `comptabilite compta-${onglet || "mois"}` },
+    { "data-titre": `${onglet ? nomOnglet(onglet) : titre}, ${nomMois(mois)}`, "data-large": true, class: `comptabilite compta-${onglet || "mois"}` },
     enteteArgent(onglet || (seulOnglet ? seulOnglet : "mois"), { mois }),
     avecMois ? barreMois({ libelle: majuscule(nomMois(mois)), vers: (n) => (moisVoisin(mois, n) > courant ? null : adresse({ mois: moisVoisin(mois, n) })), avant: tr("Mois précédent, {mois}", { mois: nomMois(moisVoisin(mois, -1)) }), apres: tr("Mois suivant, {mois}", { mois: nomMois(moisVoisin(mois, 1)) }) }) : null,
     corps
@@ -175,6 +176,7 @@ async function vueOnglet({ onglet, visibles, acces, mois, entite, tout, adresse,
     fiduciaire: async (cx) => (await import("./fiduciaire.mjs")).vueFiduciaire({ cx, integre: { ...commun(cx), mois: tout ? null : mois, voir: a.params.get("voir") } }),
     releves: async (cx) => (await import("./releves.mjs")).vueReleves(mois, detail ? encodeURIComponent(detail) : null, { cx, integre: { ...commun(cx), sortie: (adr) => lienSortant(cx, adr), lien: (m, cle) => adresse({ mois: m, detail: cle || null, extra: cle && !entite ? { r: cx.id } : {} }) } }),
     encaisser: async (cx) => (await import("./encaisser.mjs")).vueEncaisser({ cx, integre: { ...commun(cx), compte: tout ? null : jusquA(mois) } }),
+    commissions: async (cx) => (await import("./commissions.mjs")).vueCommissions({ cx, integre: commun(cx) }),
     du: async (cx) => (await import("./du.mjs")).vueDu({ cx, integre: { ...commun(cx), mois: tout ? null : mois } }),
   }[onglet];
   blocs.push(...(await Promise.all(concernes.map(async (x) => ({ id: x.id, vue: await fabriquer(contexteEntreprise(x.id)) })))));

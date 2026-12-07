@@ -22,3 +22,9 @@
 .fid-filtre input[type="search"] { min-height: 44px; font-size: var(--texte-m); min-width: 14rem; }
 .fid-etat { margin: 0 0 var(--espace-3, 12px); }
 .fid-etat .lien { min-height: var(--cible); }
+
+/* Trajets : les champs du chercheur à 16 px au téléphone (au-dessous, iOS zoome sur la page au toucher). */
+@media (max-width: 719px) { .lst .barre-outils.chercheur select, .lst .barre-outils.chercheur input { font-size: 16px; } }
+
+/* Banque, mouvements triés : sans titre de jour, chaque ligne porte sa date. */
+.banque-date-plat { display: block; margin: var(--espace-3, 12px) 0 2px; font-size: var(--texte-xs); font-weight: 600; color: var(--texte-2); }

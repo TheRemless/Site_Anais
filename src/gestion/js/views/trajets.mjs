@@ -9,8 +9,12 @@ import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { lireArrivee, arriveeTexte } from "../brochure-calc.mjs";
 import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
+import { triColonnes } from "./tri-colonnes.mjs";
+import { minutesDeDuree } from "../liste-filtrable-calc.mjs";
+import { chargerFeuille } from "./liste-filtrable.mjs";
 
 export function vueTrajets() {
+  chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const places = lieux(etat.db.trajets);
   const compagnies = [...new Set(etat.db.trajets.map((t) => t.partenaire_id))].map((id) => ({ id, nom: nomPartenaire(id) || tr("Sans compagnie") })).sort((a, b) => a.nom.localeCompare(b.nom));
@@ -29,13 +33,28 @@ export function vueTrajets() {
   const caseMasques = nbMasques ? h("label", { class: "case", for: "t-masques" }, masques, pluriel(nbMasques, N_("Afficher le trajet masqué ({n})"), N_("Afficher les trajets masqués ({n})"))) : null;
   const resume = h("div", { class: "resume-cies" });
   const corps = h("div");
+  // Tri par en-tête (07.12.2026) : au téléphone le même choix passe par « Trier par ». Net et marge seulement avec le droit des nets.
+  const tri = triColonnes({
+    id: `trajets|${etat.entiteId}`,
+    colonnes: [
+      { cle: "cie", titre: tr("Compagnie"), valeur: (t) => nomPartenaire(t.partenaire_id) },
+      { cle: "trajet", titre: tr("Trajet"), valeur: (t) => `${t.de} ${t.vers}` },
+      { cle: "depart", titre: tr("Départ"), valeur: (t) => t.depart },
+      { cle: "arrivee", titre: tr("Arrivée"), valeur: (t) => t.arrivee },
+      { cle: "duree", titre: tr("Durée"), valeur: (t) => minutesDeDuree(t.duree) },
+      { cle: "adulte", titre: tr("Adulte"), valeur: (t) => (t.prix_adulte == null ? null : Number(t.prix_adulte)) },
+      ...(nets ? [{ cle: "net", titre: tr("Net"), valeur: netDe }, { cle: "marge", titre: tr("Marge"), valeur: (t) => { const n = netDe(t); return n == null || t.prix_adulte == null ? null : Number(t.prix_adulte) - Number(n); } }] : []),
+      { cle: "enfant", titre: tr("Enfant"), valeur: (t) => (t.prix_enfant == null ? null : Number(t.prix_enfant)) },
+    ],
+    surChangement: () => dessiner(),
+  });
   const rafraichir = () => naviguer(location.hash);
 
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["de", de.value], ["vers", vers.value], ["partenaire", cie.value], ["date", date.value], ["q", q.value], ["masques", masques.checked ? "1" : ""]]) if (v) p.set(k, v);
     history.replaceState(null, "", `#/trajets${p.toString() ? `?${p}` : ""}`);
-    const lignes = filtrerTrajets(etat.db.trajets, { de: de.value, vers: vers.value, partenaireId: cie.value, date: date.value, q: q.value, nomPartenaire, partenaires: etat.db.partenaires, avecInactifs: masques.checked });
+    const lignes = tri.trier(filtrerTrajets(etat.db.trajets, { de: de.value, vers: vers.value, partenaireId: cie.value, date: date.value, q: q.value, nomPartenaire, partenaires: etat.db.partenaires, avecInactifs: masques.checked }));
     const actifs = lignes.filter((t) => !masque(t));
     resume.replaceChildren();
     corps.replaceChildren();
@@ -62,6 +81,7 @@ export function vueTrajets() {
     const cieNom = (t) => h("span", { class: "tag cie" }, nomPartenaire(t.partenaire_id).split(" ")[0]);
     corps.append(
       h("p", { class: "aide", "aria-live": "polite" }, pluriel(actifs.length, N_("{n} départ."), N_("{n} départs.")), lignes.length > actifs.length ? [" ", pluriel(lignes.length - actifs.length, N_("{n} masqué, en gris."), N_("{n} masqués, en gris."))] : null),
+      tri.selecteur(),
       cartes(lignes, (t) => {
         const n = netTrajet(t);
         return h(
@@ -77,7 +97,7 @@ export function vueTrajets() {
       h("div", { class: "lst-boite seulement-bureau" }, h(
         "table",
         { class: "lst-table lst-trajets" },
-        h("thead", null, h("tr", null, [N_("Compagnie"), N_("Trajet"), N_("Départ"), N_("Arrivée"), N_("Durée"), N_("Adulte"), nets ? N_("Net") : null, nets ? N_("Marge") : null, N_("Enfant"), ""].filter((x) => x !== null).map((x) => h("th", { scope: "col", class: ["Adulte", "Net", "Marge", "Enfant"].includes(x) ? "montant" : null }, x ? tr(x) : x)))),
+        h("thead", null, h("tr", null, tri.entete("cie", tr("Compagnie")), tri.entete("trajet", tr("Trajet")), tri.entete("depart", tr("Départ")), tri.entete("arrivee", tr("Arrivée")), tri.entete("duree", tr("Durée")), tri.entete("adulte", tr("Adulte"), "montant"), nets ? tri.entete("net", tr("Net"), "montant") : null, nets ? tri.entete("marge", tr("Marge"), "montant") : null, tri.entete("enfant", tr("Enfant"), "montant"), h("th", { scope: "col" }))),
         h(
           "tbody",
           null,

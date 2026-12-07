@@ -19,6 +19,7 @@ import { h } from "../ui.mjs";
 import { tr, moisLong } from "../i18n.mjs";
 import { barreFiltres, listeAdaptative } from "./commun.mjs";
 import { filtrer, comptes, etatVide, filtresActifs, moisDesLignes } from "../liste-filtrable-calc.mjs";
+import { listeRendue } from "./tri-colonnes.mjs";
 
 const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 export const nomDuMois = (mois) => majuscule(`${moisLong(`${mois}-01`)} ${mois.slice(0, 4)}`);
@@ -36,19 +37,22 @@ export function chargerFeuille(nom, adresse) {
 const gardes = new Map();
 let compteur = 0;
 
-export function listeFiltrable({ id, lignes, texte, recherche, puces = null, date = null, libelleMois = "", extras = [], colonnes, tri = null, actions = null, lien = null, pas = 100, puceDepart = "", vide, pied = null, avant = null, apres = null }) {
+export function listeFiltrable({ id, lignes, texte, recherche, puces = null, date = null, libelleMois = "", extras = [], colonnes, tri = null, actions = null, lien = null, pas = 100, puceDepart = "", vide, pied = null, avant = null, apres = null, rendre = null, tris = null, depart = null, surChangement = null }) {
   chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const def = { texte, puces: puces ? puces.filter((p) => p.valeur) : null, date, extras };
   const mois = date ? moisDesLignes(lignes, date) : [];
   // Un choix gardé qui n'existe plus (autre mois, autre entreprise) revient au départ au lieu de vider la liste.
+  // `depart` : des choix venus de l'adresse (#/tarifs?partenaire=…), qui l'emportent sur ceux gardés.
   const garde = gardes.get(id) || { ...etatVide(def), puce: puceDepart };
-  const etat = { ...etatVide(def), ...garde, extras: { ...etatVide(def).extras, ...garde.extras } };
+  const etat = { ...etatVide(def), ...garde, ...(depart || {}), extras: { ...etatVide(def).extras, ...garde.extras, ...((depart || {}).extras || {}) } };
   if (etat.puce && !(def.puces || []).some((p) => p.valeur === etat.puce)) etat.puce = "";
   if (etat.mois && !mois.includes(etat.mois)) etat.mois = "";
   for (const x of extras) if (etat.extras[x.cle] && !x.options.some((o) => o.valeur === etat.extras[x.cle])) etat.extras[x.cle] = "";
 
   const videNoeud = h("div", { class: "vide" });
-  const liste = listeAdaptative({ items: [], colonnes, tri, actions, lien, vide: videNoeud, pas });
+  // Deux façons de dessiner : listeAdaptative (tableau et cartes d'une seule description) ou `rendre(visibles, tri)` quand l'écran garde son propre dessin
+  // (groupes, bandeaux) ; `tris` : [{ cle, titre, valeur(l) }] les colonnes triables de cet écran, `tri` le départ { cle, decroissant }.
+  const liste = rendre ? listeRendue({ id, colonnes: tris || [], depart: tri, rendre, vide: videNoeud }) : listeAdaptative({ items: [], colonnes, tri, actions, lien, vide: videNoeud, pas });
   const etatTexte = h("p", { class: "liste-etat", "aria-live": "polite" });
   const piedNoeud = h("p", { class: "liste-pied", "aria-live": "polite", hidden: true });
   const filtresDef = [
@@ -100,6 +104,7 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
     piedNoeud.hidden = !visibles.length || !pied;
     if (pied) piedNoeud.replaceChildren(...(visibles.length ? pied(visibles) : []).map((x) => (x instanceof Node ? x : h("span", null, x))));
     if (apres) apres(visibles, etat);
+    if (surChangement) surChangement(etat, visibles);
   };
 
   barre = barreFiltres({
@@ -125,5 +130,5 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
   idPrefixe = prefixe;
   dessiner();
   const noeud = h("div", { class: "liste-filtrable", "data-liste": id }, barre.noeud, etatTexte, avant, liste.noeud, piedNoeud);
-  return { noeud, barre, liste, visibles: () => visibles, mois: (m) => barre.definir({ mois: m }) };
+  return { noeud, barre, liste, visibles: () => visibles, mois: (m) => barre.definir({ mois: m }), etat: () => etat };
 }

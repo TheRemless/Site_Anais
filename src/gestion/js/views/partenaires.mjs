@@ -14,6 +14,7 @@ import { prestationEnfantSeparee } from "../demande-base.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
 import { vide, cartes, introuvable } from "./commun.mjs";
 import { teteSection, champCherche, ongletsPartenaires } from "./listes-commun.mjs";
+import { triColonnes } from "./tri-colonnes.mjs";
 import { listeTaches } from "./taches.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { CATEGORIE_APPORTEUR, estApporteur, prestataires } from "../apporteurs-calc.mjs";
@@ -109,14 +110,31 @@ export function listePartenaires() {
     const lire = () => ((du = m.duParPartenaire(() => corps.isConnected && lire())), dessiner());
     lire();
   }, () => {});
-  const nbActifs = etat.db.partenaires.filter((p) => p.actif !== false).length;
-  // Les tarifs et trajets proposés : ceux d'un partenaire masqué ne comptent plus.
-  const nbTarifs = etat.db.prestations.filter((x) => proposable(x, etat.db.partenaires)).length;
-  const nbTrajets = etat.db.trajets.filter((t) => proposable(t, etat.db.partenaires)).length;
-  const resume = () => [
-    h("span", { class: "lst-nb" }, [pluriel(nbActifs, N_("{n} partenaire"), N_("{n} partenaires")), pluriel(nbTarifs, N_("{n} tarif"), N_("{n} tarifs")), !moduleActif("trajets") ? "" : pluriel(nbTrajets, N_("{n} trajet"), N_("{n} trajets"))].filter(Boolean).join(", ")),
-    du && du.total ? h("span", { class: "du" }, tr("Dû aux partenaires"), " ", h("strong", null, du.total)) : null,
-  ].filter(Boolean);
+  // Le pied compte ce qui est affiché : les partenaires de la liste, leurs tarifs et trajets proposés (ceux d'un partenaire masqué ne comptent plus), leur dû.
+  const proposes = (p, liste) => liste.filter((x) => x.partenaire_id === p.id && proposable(x, etat.db.partenaires)).length;
+  const resume = (affiches) => {
+    const ids = new Set(affiches.map((p) => p.id));
+    const nbTarifs = affiches.reduce((t, p) => t + proposes(p, etat.db.prestations), 0);
+    const nbTrajets = affiches.reduce((t, p) => t + proposes(p, etat.db.trajets), 0);
+    const dus = du && du.somme ? du.somme(ids) : "";
+    return [
+      h("span", { class: "lst-nb" }, [pluriel(affiches.length, N_("{n} partenaire"), N_("{n} partenaires")), pluriel(nbTarifs, N_("{n} tarif"), N_("{n} tarifs")), !moduleActif("trajets") ? "" : pluriel(nbTrajets, N_("{n} trajet"), N_("{n} trajets"))].filter(Boolean).join(", ")),
+      dus ? h("span", { class: "du" }, tr("Dû aux partenaires"), " ", h("strong", null, dus)) : null,
+    ].filter(Boolean);
+  };
+  // Tri par en-tête (07.12.2026) : une colonne triée défait les groupes ; au téléphone, « Trier par ». Le dû seulement avec le droit des nets.
+  const premierTel = (p) => (((p.contact || {}).telephones || [])[0] || {}).numero || null;
+  const tri = triColonnes({
+    id: `partenaires|${etat.entiteId}`,
+    colonnes: [
+      { cle: "nom", titre: tr("Partenaire"), valeur: (p) => p.nom },
+      { cle: "tel", titre: tr("Téléphone"), valeur: premierTel },
+      ...(modeTaxi() ? [] : [{ cle: "contrat", titre: tr("Contrat"), valeur: (p) => (p.contrat || {}).fin || null }]),
+      { cle: "avenir", titre: tr("À venir"), valeur: (p) => aVenir.get(p.id) || 0 },
+      ...(avecDu ? [{ cle: "du", titre: tr("Dû"), valeur: (p) => (du && du.valeurs.get(p.id)) || null }] : []),
+    ],
+    surChangement: () => dessiner(),
+  });
   const outils = h("div", { class: "lst-outils" });
   const pied = h("div", { class: "lst-pied", role: "status" });
   // Créé une fois : redessiner la liste à chaque lettre ne doit pas faire perdre le champ (et le clavier) au téléphone.
@@ -126,11 +144,11 @@ export function listePartenaires() {
     if (texte) u.set("q", texte);
     if (masques.checked) u.set("masques", "1");
     history.replaceState(null, "", `#/partenaires${u.toString() ? `?${u}` : ""}`);
-    outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), h("div", { class: "lst-somme" }, ...resume()));
-    pied.replaceChildren(...resume());
     corps.replaceChildren();
     const tous = etat.db.partenaires.filter((p) => masques.checked || p.actif !== false).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || a.nom.localeCompare(b.nom));
-    const visibles = tous.filter((p) => correspond(texteDe(p), texte));
+    const visibles = tri.trier(tous.filter((p) => correspond(texteDe(p), texte)));
+    outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), h("div", { class: "lst-somme" }, ...resume(visibles)));
+    pied.replaceChildren(...resume(visibles));
     // La recherche ne trouve qu'un partenaire masqué : on le dit, plutôt que « aucun partenaire ».
     const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && correspond(texteDe(p), texte)).length;
     if (!visibles.length) {
@@ -143,15 +161,15 @@ export function listePartenaires() {
       );
       return;
     }
-    const groupes = GROUPES.map(([code, titre]) => [titre, visibles.filter((p) => (p.groupe || "autre") === code || (!GROUPES.some(([c]) => c === p.groupe) && code === "autre"))]).filter(([, l]) => l.length);
+    const groupes = tri.actif() ? [[null, visibles]] : GROUPES.map(([code, titre]) => [titre, visibles.filter((p) => (p.groupe || "autre") === code || (!GROUPES.some(([c]) => c === p.groupe) && code === "autre"))]).filter(([, l]) => l.length);
     const infos = (p) => {
       const n = etat.db.prestations.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
       const t = etat.db.trajets.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
       return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : p.role || p.categorie, contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id) };
     };
     if (mobile) {
-      corps.append(h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
-        h("li", { class: "l-groupe" }, tr(titre)),
+      corps.append(tri.selecteur(), h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
+        titre ? h("li", { class: "l-groupe" }, tr(titre)) : null,
         l.map((p) => {
           const x = infos(p);
           return h("li", { class: x.masque ? "inactif" : null }, h("a", { href: `#/partenaire/${p.id}` },
@@ -166,9 +184,9 @@ export function listePartenaires() {
     }
     corps.append(
       h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-partenaires" },
-        h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Partenaire")), h("th", { scope: "col", class: "col-tel" }, tr("Téléphone")), modeTaxi() ? null : h("th", { scope: "col", class: "col-contrat" }, tr("Contrat")), h("th", { scope: "col", class: "montant col-n" }, tr("À venir")), avecDu ? h("th", { scope: "col", class: "montant col-du" }, tr("Dû {devise}", { devise: reglages().devise || "" })) : null)),
+        h("thead", null, h("tr", null, tri.entete("nom", tr("Partenaire")), tri.entete("tel", tr("Téléphone"), "col-tel"), modeTaxi() ? null : tri.entete("contrat", tr("Contrat"), "col-contrat"), tri.entete("avenir", tr("À venir"), "montant col-n"), avecDu ? tri.entete("du", tr("Dû {devise}", { devise: reglages().devise || "" }), "montant col-du") : null)),
         groupes.map(([titre, l]) => h("tbody", null,
-          h("tr", { class: "groupe" }, h("th", { colspan: String(3 + (modeTaxi() ? 0 : 1) + (avecDu ? 1 : 0)), scope: "rowgroup" }, tr(titre), h("span", { class: "n" }, String(l.length)))),
+          titre ? h("tr", { class: "groupe" }, h("th", { colspan: String(3 + (modeTaxi() ? 0 : 1) + (avecDu ? 1 : 0)), scope: "rowgroup" }, tr(titre), h("span", { class: "n" }, String(l.length)))) : null,
           l.map((p) => {
             const x = infos(p);
             return h("tr", { class: `ligne${x.masque ? " inactif" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/partenaire/${p.id}`) },

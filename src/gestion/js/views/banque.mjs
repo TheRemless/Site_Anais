@@ -15,6 +15,8 @@ import { avecReprise, RELEVE_OCCUPE, RELEVE_PARTI } from "../banque-reprise.mjs"
 import { MOYENS_DEFAUT } from "../defauts.mjs";
 import { nomMoyen } from "../reglages-calc.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
+import { triColonnes } from "./tri-colonnes.mjs";
+import { chargerFeuille } from "./liste-filtrable.mjs";
 import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { formatDate, aujourdhui, arrondi } from "../calc.mjs";
@@ -120,6 +122,7 @@ const fichierEnBase64 = (f) =>
 // `integre` : posé par l'écran Comptabilité, qui porte le titre et le mois : { entite (filtre, ou null), entites (les entreprises de l'écran), mois,
 // adresse({ mois, compte, vue }), lien(contexte, adresse) }. Tous les comptes de l'organisation sont alors dans le même sélecteur.
 export async function vueBanque({ integre = null } = {}) {
+  chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   if (!document.querySelector(`link[data-feuille="banque"]`)) document.head.append(h("link", { rel: "stylesheet", "data-feuille": "banque", href: new URL(CSS, document.baseURI).href }));
   const titre = tr("Banque");
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "banque" });
@@ -458,6 +461,12 @@ export async function vueBanque({ integre = null } = {}) {
       ],
       onchange: (v) => ((ecran.filtre = v), rendre()),
     });
+    // Tri (07.12.2026) : le relevé se lit dans son ordre, groupé par jour ; un tri sur le montant ou le libellé en fait une seule liste.
+    const tri = triColonnes({
+      id: `banque-mouvements|${ecran.compteId || ""}`,
+      colonnes: [{ cle: "montant", titre: tr("Montant"), valeur: (m) => Number(m.montant) }, { cle: "libelle", titre: tr("Libellé"), valeur: (m) => m.description }],
+      surChangement: () => rendreListe(),
+    });
     const recherche = h("input", { type: "search", class: "banque-recherche", placeholder: tr("Chercher un montant, un compte, un nom"), "aria-label": tr("Chercher dans les mouvements"), value: ecran.recherche, oninput: (e) => ((ecran.recherche = e.target.value), rendreListe()) });
     const zone = h("div", { class: "banque-liste", role: "region", "aria-label": tr("Mouvements du relevé") });
     // La barre de lot suit la liste affichée, recherche comprise : un geste en lot ne prend jamais une ligne que la recherche cache.
@@ -468,10 +477,12 @@ export async function vueBanque({ integre = null } = {}) {
       if (ecran.filtre === "a_traiter") l = l.filter((m) => m.statut === "propose" || m.statut === "a_expliquer");
       if (ecran.filtre === "sans_justif") l = l.filter((m) => m.statut !== "ignore" && ["manque", "attente"].includes(justifDe(m).etat));
       // Dans l'ordre du relevé, groupé par jour : la lecture suit le relevé papier.
-      l = [...l].sort((a, b) => a.rang - b.rang);
+      l = tri.actif() ? tri.trier([...l].sort((a, b) => a.rang - b.rang)) : [...l].sort((a, b) => a.rang - b.rang);
       ecran.affiches = l.map((m) => m.id);
       zone.replaceChildren(...(l.length
-        ? parJour(l).map(([jour, ms]) => h("section", { class: "banque-jour" },
+        ? tri.actif()
+          ? [h("div", { "aria-label": tr("Mouvements triés") }, l.map((m) => h("div", { class: "banque-ligne-datee", role: "group", "aria-label": formatDate(m.date) }, h("time", { class: "banque-date-plat", datetime: m.date, "aria-hidden": "true" }, formatDate(m.date)), h("div", { role: "list" }, ligneMouvement(m, propositionsDe(m), valides.get(m.id) || [])))))]
+          : parJour(l).map(([jour, ms]) => h("section", { class: "banque-jour" },
           h("h3", { class: "banque-jour-titre", id: `banque-jour-${jour}` }, h("time", { datetime: jour }, jourLong(jour))),
           h("div", { role: "list", "aria-labelledby": `banque-jour-${jour}` }, ms.map((m) => ligneMouvement(m, propositionsDe(m), valides.get(m.id) || [])))))
         : [h("p", { class: "banque-vide" }, !ecran.d.mouvements.length ? tr("Ce relevé n'a aucun mouvement.") : ecran.recherche.trim() ? tr("Aucun mouvement ne correspond.") : ecran.filtre === "a_traiter" ? tr("Tout est rapproché pour ce mois.") : ecran.filtre === "sans_justif" ? tr("Chaque mouvement expliqué a son justificatif.") : tr("Aucun mouvement ne correspond."))]));
@@ -529,7 +540,7 @@ export async function vueBanque({ integre = null } = {}) {
     const relancer = ecrit && (pourIa > 0)
       ? h("button", { type: "button", class: "lien", onclick: rapprocherIa }, icone("etincelle"), unOuPlusieurs(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
       : null;
-    return h("div", { class: "banque-mouvements" }, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, // Maquette D : le geste sûr en bouton principal, les deux autres en liens à sa suite.
+    return h("div", { class: "banque-mouvements" }, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, tri.selecteur({ partout: true }), // Maquette D : le geste sûr en bouton principal, les deux autres en liens à sa suite.
       h("div", { class: "banque-gestes" }, zoneGestes, relancer)), zoneLot, zone);
   }
 
@@ -1348,21 +1359,44 @@ export async function vueBanque({ integre = null } = {}) {
     const deps = ecran.d.depenses.filter((x) => !x.annule_le);
     const cat = new Map(ecran.d.categories.map((c) => [c.cle, c]));
     const moyens = { banque: tr("Compte"), especes: tr("Espèces"), carte: tr("Carte"), autre: tr("Autre") };
-    return h(
-      "div",
-      null,
-      h("div", { class: "banque-filtres" }, h("p", { class: "sous" }, tr("Tout ce qui sort sans être lié à un dossier. Les frais et les dépenses validés depuis le relevé arrivent ici seuls.")), ecrit ? h("button", { type: "button", class: "principal", onclick: () => fenetreDepense() }, icone("ajouter"), tr("Ajouter une dépense")) : null),
-      deps.length
-        ? h("table", { class: "banque-table" },
-          h("thead", null, h("tr", null, h("th", null, tr("Date")), h("th", null, tr("Catégorie")), h("th", null, tr("Libellé")), h("th", null, tr("Payé par")), h("th", { class: "num" }, tr("Montant")), h("th", null, h("span", { class: "visuellement-cache" }, tr("Pièce"))))),
-          h("tbody", null, deps.map((x) => h("tr", { tabindex: ecrit && !x.masque ? 0 : null, onclick: ecrit && !x.masque ? () => fenetreDepense(x) : null, onkeydown: ecrit && !x.masque ? (e) => e.key === "Enter" && fenetreDepense(x) : null },
+    // Tri par en-tête (07.12.2026) ; le pied additionne les dépenses de la liste, une somme par devise.
+    const tri = triColonnes({
+      id: `banque-depenses|${ecran.compteId || ""}`,
+      colonnes: [
+        { cle: "date", titre: tr("Date"), valeur: (x) => x.date },
+        { cle: "categorie", titre: tr("Catégorie"), valeur: (x) => (cat.get(x.categorie) || {}).libelle || x.categorie },
+        { cle: "libelle", titre: tr("Libellé"), valeur: (x) => (x.masque ? null : x.libelle) },
+        { cle: "moyen", titre: tr("Payé par"), valeur: (x) => moyens[x.moyen] || x.moyen },
+        { cle: "montant", titre: tr("Montant"), valeur: (x) => Number(x.montant) },
+      ],
+      surChangement: () => dessiner(),
+    });
+    const zone = h("div");
+    const dessiner = () => {
+      if (!deps.length) return zone.replaceChildren(vide(tr("Aucune dépense ce mois-ci"), ecrit ? tr("Ajoutez une dépense payée en espèces, ou validez celles que propose le relevé.") : ""));
+      const triees = tri.trier(deps);
+      const parDevise = new Map();
+      for (const x of triees) parDevise.set(x.devise, Math.round(((parDevise.get(x.devise) || 0) + Number(x.montant)) * 100) / 100);
+      zone.replaceChildren(
+        tri.selecteur(),
+        h("table", { class: "banque-table" },
+          h("thead", null, h("tr", null, tri.entete("date", tr("Date")), tri.entete("categorie", tr("Catégorie")), tri.entete("libelle", tr("Libellé")), tri.entete("moyen", tr("Payé par")), tri.entete("montant", tr("Montant"), "num"), h("th", null, h("span", { class: "visuellement-cache" }, tr("Pièce"))))),
+          h("tbody", null, triees.map((x) => h("tr", { tabindex: ecrit && !x.masque ? 0 : null, onclick: ecrit && !x.masque ? () => fenetreDepense(x) : null, onkeydown: ecrit && !x.masque ? (e) => e.key === "Enter" && fenetreDepense(x) : null },
             h("td", { "data-titre": tr("Date") }, formatDate(x.date)),
             h("td", { "data-titre": tr("Catégorie") }, (cat.get(x.categorie) || {}).libelle || x.categorie),
             h("td", { "data-titre": tr("Libellé") }, x.masque ? h("span", { class: "banque-part-libelle masque" }, tr(DETAIL_SALAIRE)) : x.libelle, x.fournisseur ? h("span", { class: "aide" }, ` · ${x.fournisseur}`) : null),
             h("td", { "data-titre": tr("Payé par") }, moyens[x.moyen] || x.moyen),
             h("td", { class: "num", "data-titre": tr("Montant") }, formatMontant(Number(x.montant), x.devise)),
-            h("td", null, x.piece ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Ouvrir la pièce {nom}", { nom: x.piece.nom || "" }), onclick: async (e) => (e.stopPropagation(), window.open(await etat.store.banqueLienPiece(x.piece.chemin), "_blank", "noopener")) }, icone("trombone", 16)) : x.masque ? null : h("span", { class: "banque-sans-piece", title: tr("Pièce manquante") }, "—"))))))
-        : vide(tr("Aucune dépense ce mois-ci"), ecrit ? tr("Ajoutez une dépense payée en espèces, ou validez celles que propose le relevé.") : "")
+            h("td", null, x.piece ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Ouvrir la pièce {nom}", { nom: x.piece.nom || "" }), onclick: async (e) => (e.stopPropagation(), window.open(await etat.store.banqueLienPiece(x.piece.chemin), "_blank", "noopener")) }, icone("trombone", 16)) : x.masque ? null : h("span", { class: "banque-sans-piece", title: tr("Pièce manquante") }, "—")))))),
+        h("p", { class: "liste-pied", "aria-live": "polite" }, h("span", null, pluriel(triees.length, N_("{n} dépense"), N_("{n} dépenses"))), ...[...parDevise].map(([devise, total]) => h("span", null, tr("Total {montant}", { montant: formatMontant(total, devise) }))))
+      );
+    };
+    dessiner();
+    return h(
+      "div",
+      null,
+      h("div", { class: "banque-filtres" }, h("p", { class: "sous" }, tr("Tout ce qui sort sans être lié à un dossier. Les frais et les dépenses validés depuis le relevé arrivent ici seuls.")), ecrit ? h("button", { type: "button", class: "principal", onclick: () => fenetreDepense() }, icone("ajouter"), tr("Ajouter une dépense")) : null),
+      zone
     );
   }
 

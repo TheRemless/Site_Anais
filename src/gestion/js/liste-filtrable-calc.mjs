@@ -69,3 +69,9 @@ export function parMois(lignes, date, totaux) {
   }
   return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([mois, l]) => ({ mois, n: l.length, ...totaux(l) }));
 }
+
+// Une durée écrite en toutes lettres (« 1 h », « 1 h 30 », « 45 min », « 2h30 ») en minutes, pour la trier ; rien de lisible : null (reste en bas).
+export function minutesDeDuree(texte) {
+  const m = /^\s*(?:(\d+)\s*h(?:eures?|ours?)?)?\s*(?:(\d+)\s*(?:min\w*|mn|m)?)?/i.exec(String(texte || ""));
+  return m && (m[1] || m[2]) ? (Number(m[1]) || 0) * 60 + (Number(m[2]) || 0) : null;
+}

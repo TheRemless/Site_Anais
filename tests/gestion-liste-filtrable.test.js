@@ -127,3 +127,8 @@ test("tri décroissant : les valeurs vides restent à la fin, comme en croissant
   const r2 = [...releves, rel("e", "Eco", "envoye", null)];
   assert.deepEqual(trierReleves(r2, { cle: "solde", sens: -1 }).map((r) => r.cle), ["c", "a", "d", "b", "e", ""]);
 });
+
+test("durées de trajet : « 1 h 30 » vaut 90 minutes, sans durée lisible la ligne reste en bas", async () => {
+  const { minutesDeDuree } = await import("../src/gestion/js/liste-filtrable-calc.mjs");
+  assert.deepEqual(["1 h", "1 h 30", "45 min", "2h30", "3 h", "", "—", null].map(minutesDeDuree), [60, 90, 45, 150, 180, null, null, null]);
+});

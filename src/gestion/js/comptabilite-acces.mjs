@@ -5,7 +5,7 @@ import { estTaxi } from "./taxi-calc.mjs";
 import { reglagesFid } from "./fiduciaire-calc.mjs";
 import { relevesAllumes, peutVoirReleves } from "./releves-calc.mjs";
 
-export const ONGLETS = ["banque", "fiduciaire", "releves", "encaisser", "du", "salaires"];
+export const ONGLETS = ["banque", "fiduciaire", "releves", "encaisser", "commissions", "du", "salaires"];
 
 // Les onglets d'une entreprise pour cette personne. `x` : { permissions, reglages, publieSite, options, voitTout }.
 export function ongletsDe({ permissions = [], reglages = {}, publieSite, options = [], voitTout = false }) {
@@ -18,6 +18,8 @@ export function ongletsDe({ permissions = [], reglages = {}, publieSite, options
     fiduciaire: fid && peut("fiduciaire.preparer"),
     releves: fid && relevesAllumes(reglages) && peutVoirReleves(peut, { voitTout, reglages }),
     encaisser: (peut("finances.voir") && !estTaxi(reglages)) || (peut("partenaires.nets") && fonctionnementDe(reglages) !== "sur_mesure"),
+    // Toutes les courses de Taxi avec leur commission (07.12.2026) : les commissions sont des nets, donc le droit des nets.
+    commissions: peut("partenaires.nets") && estTaxi(reglages),
     du: peut("partenaires.nets") && allume("du"),
     salaires: peut("salaires.voir") && allume("salaires"),
   };

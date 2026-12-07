@@ -3147,7 +3147,7 @@ async function lireQuestions(d, s, contexte) {
 }
 
 // src/gestion/js/comptabilite-acces.mjs
-var ONGLETS = ["banque", "fiduciaire", "releves", "encaisser", "du", "salaires"];
+var ONGLETS = ["banque", "fiduciaire", "releves", "encaisser", "commissions", "du", "salaires"];
 function ongletsDe({ permissions = [], reglages = {}, publieSite, options = [], voitTout = false }) {
   const peut = (c) => permissions.includes(c);
   const allume = (m) => moduleAllume(m, { reglages, publieSite, options });
@@ -3157,6 +3157,8 @@ function ongletsDe({ permissions = [], reglages = {}, publieSite, options = [], 
     fiduciaire: fid && peut("fiduciaire.preparer"),
     releves: fid && relevesAllumes(reglages) && peutVoirReleves(peut, { voitTout, reglages }),
     encaisser: peut("finances.voir") && !estTaxi(reglages) || peut("partenaires.nets") && fonctionnementDe(reglages) !== "sur_mesure",
+    // Toutes les courses de Taxi avec leur commission (07.12.2026) : les commissions sont des nets, donc le droit des nets.
+    commissions: peut("partenaires.nets") && estTaxi(reglages),
     du: peut("partenaires.nets") && allume("du"),
     salaires: peut("salaires.voir") && allume("salaires")
   };

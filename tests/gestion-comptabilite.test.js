@@ -36,11 +36,19 @@ test("une entreprise, trois entreprises : chacune n'a que ses onglets, Taxi n'a 
   const tous = { permissions: TOUTES_PERMISSIONS };
   assert.deepEqual(ongletsDe({ ...ZTP, ...tous }), ["banque", "encaisser"]);
   assert.deepEqual(ongletsDe({ ...SECRET, ...tous }), ["banque", "fiduciaire", "releves", "encaisser", "du"]);
-  assert.deepEqual(ongletsDe({ ...TAXI, ...tous }), ["banque", "encaisser"]);
+  assert.deepEqual(ongletsDe({ ...TAXI, ...tous }), ["banque", "encaisser", "commissions"]);
   const acces = accesComptables([{ id: "Z", ...ZTP, ...tous }, { id: "S", ...SECRET, ...tous }, { id: "T", ...TAXI, ...tous }]);
   assert.deepEqual(acces.map((a) => a.id), ["Z", "S", "T"]);
-  assert.deepEqual(ongletsReunis(acces), ["banque", "fiduciaire", "releves", "encaisser", "du"]);
+  assert.deepEqual(ongletsReunis(acces), ["banque", "fiduciaire", "releves", "encaisser", "commissions", "du"]);
   assert.deepEqual(ongletsReunis(accesComptables([{ id: "Z", ...ZTP, ...tous }])), ["banque", "encaisser"]);
+});
+
+test("l'onglet Commissions : Taxi seulement, et seulement avec le droit de voir les nets", () => {
+  const sansNets = TOUTES_PERMISSIONS.filter((p) => p !== "partenaires.nets");
+  assert.ok(ongletsDe({ ...TAXI, permissions: TOUTES_PERMISSIONS }).includes("commissions"));
+  assert.ok(!ongletsDe({ ...TAXI, permissions: sansNets }).includes("commissions"), "sans le droit des nets, ni onglet ni chiffre de commission");
+  assert.ok(!ongletsDe({ ...SECRET, permissions: TOUTES_PERMISSIONS }).includes("commissions"), "les autres entreprises gardent À encaisser");
+  assert.ok(!ongletsDe({ ...ZTP, permissions: TOUTES_PERMISSIONS }).includes("commissions"));
 });
 
 test("droits dans une seule entreprise, personne sans droit, module éteint, option absente, salaires seuls", () => {

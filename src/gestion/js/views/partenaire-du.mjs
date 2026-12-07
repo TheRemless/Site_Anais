@@ -71,15 +71,18 @@ export async function remplirDuPartenaire(zone, p, apres) {
 // `apres` : redessiner la liste quand les sorties en banque sont lues (le dû affiché est alors celui de « Payer » de la fiche).
 export function duParPartenaire(apres = () => {}, cx = contexteEntreprise()) {
   const par = new Map();
-  if (cx.modeTaxi() || !voitAPayer(cx)) return { par, total: "" };
+  if (cx.modeTaxi() || !voitAPayer(cx)) return { par, valeurs: new Map(), total: "", somme: () => "" };
   chargerSortisBanque(apres, cx);
   const toutes = [];
+  const valeurs = new Map();
   for (const p of cx.db.partenaires || []) {
     if (estApporteur(p)) continue;
     const aPayer = servicesADuPartenaire(cx.db.reservations, netAvecSortie, p.id, cx.dossiersAnnules()).filter((l) => l.reste > 0).map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste }));
     if (!aPayer.length) continue;
     par.set(p.id, cx.formatSommes(aPayer));
-    toutes.push(...aPayer);
+    valeurs.set(p.id, Math.round(aPayer.reduce((t, x) => t + x.montant, 0) * 100) / 100);
+    toutes.push(...aPayer.map((x) => ({ ...x, pid: p.id })));
   }
-  return { par, total: toutes.length ? cx.formatSommes(toutes) : "" };
+  // `somme(ids)` : le dû des seuls partenaires demandés (la liste affichée), jamais celui des autres.
+  return { par, valeurs, total: toutes.length ? cx.formatSommes(toutes) : "", somme: (ids) => { const l = toutes.filter((x) => ids.has(x.pid)); return l.length ? cx.formatSommes(l) : ""; } };
 }
