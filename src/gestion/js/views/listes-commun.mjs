@@ -2,7 +2,10 @@
 // onglets sur la ligne du titre au bureau, sous le titre au téléphone), champ de recherche à loupe, sélecteur « Tous 43 », boutons de filtre
 // avec leur compte, jauge d'état. Styles dans css/listes.css (chargerListesCss) : rien de ce fichier n'est dans le code du premier écran.
 import { h, icone, saisie } from "../ui.mjs";
-import { tr } from "../i18n.mjs";
+import { tr, N_, localeActive } from "../i18n.mjs";
+import { etat, peut, moduleActif } from "../etat.mjs";
+import { agentActif } from "../agent-calc.mjs";
+import { aujourdhui } from "../calc.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
 
 // La jauge de la maquette : cercle vide (rien reçu), moitié (payé en partie), plein (soldé), barré (annulé), point (sur place), pointillé (brouillon).
@@ -103,11 +106,30 @@ export function filtresBoutons({ libelle, principaux, autres = [], valeur, oncha
 }
 
 // En-tête de colonne qui trie (bureau) : un clic trie par cette colonne, un second inverse le sens.
-export function thTri({ libelle, cle, tri, sens, onclick, classe = "" }) {
+export function thTri({ libelle, cle, tri, sens, onclick, classe = "", titre = null }) {
   const actif = tri === cle;
   return h(
     "th",
     { scope: "col", class: classe || null, "aria-sort": actif ? (sens > 0 ? "ascending" : "descending") : "none" },
-    h("button", { type: "button", class: "lst-tri", onclick: () => onclick(cle) }, h("span", null, libelle), actif ? h("span", { class: "lst-sens", "aria-hidden": "true" }, sens > 0 ? "↑" : "↓") : null)
+    h("button", { type: "button", class: "lst-tri", title: titre, onclick: () => onclick(cle) }, h("span", null, libelle), actif ? h("span", { class: "lst-sens", "aria-hidden": "true" }, sens > 0 ? "↑" : "↓") : null)
   );
+}
+
+// Dates de la maquette : « Aujourd'hui », « Demain », sinon « mar. 8 déc. » (l'année si ce n'est pas celle d'aujourd'hui).
+export const demainDe = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+export function jourRelatif(iso, ajd = aujourdhui()) {
+  if (!iso) return tr("Date à fixer");
+  if (iso === ajd) return tr("Aujourd'hui");
+  if (iso === demainDe(ajd)) return tr("Demain");
+  const options = { weekday: "short", day: "numeric", month: "short", timeZone: "UTC", ...(iso.slice(0, 4) !== ajd.slice(0, 4) ? { year: "numeric" } : {}) };
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(localeActive(), options);
+}
+
+// Les onglets de la section Partenaires (maquette D) : Liste, Tarifs, Trajets et Règles (module « trajets »), Temps de trajet (Assistant
+// allumé, comme l'entrée du menu). Chaque onglet garde son adresse (#/tarifs, #/trajets…) : liens, favoris et palette ne changent pas.
+export function ongletsPartenaires(actif) {
+  const o = [["liste", N_("Liste"), "#/partenaires"], ["tarifs", N_("Tarifs"), "#/tarifs"]];
+  if (moduleActif("trajets")) o.push(["trajets", N_("Trajets"), "#/trajets"], ["regles", N_("Règles"), "#/regles"]);
+  if (agentActif(etat.db && etat.db.reglages) && peut("partenaires.lire") && peut("dossiers.ecrire")) o.push(["temps", N_("Temps de trajet"), "#/temps-trajets"]);
+  return o.map(([cle, libelle, href]) => ({ libelle: tr(libelle), href, actif: cle === actif }));
 }

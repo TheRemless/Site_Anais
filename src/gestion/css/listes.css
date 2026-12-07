@@ -338,3 +338,135 @@ th.montant { text-align: right; }
   .dsite-haut { margin-top: 8px; }
   .lst .dsite-reperes .dsite-ref-libelle { display: none; }
 }
+
+/* Clients : tableau (Client + hôtel, Téléphone, Dossiers, Prochaine date, Reste à payer) ; au téléphone les filtres en boutons de 44 px. */
+.lst-clients .col-tel { width: 170px; }
+.lst-clients .col-n { width: 90px; }
+.lst-clients .col-date { width: 140px; }
+.lst-clients .col-reste { width: 150px; }
+.lst-clients .col-reste .du { color: #8a5200; }
+.lst-clients .col-reste .alerte { color: var(--danger); }
+.lst-nouveau { white-space: nowrap; }
+.lst-rangee.seul .lst-nouveau { min-height: 44px; }
+.lst-boutons-tel .lst-filtres { margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.lst-boutons-tel .lst-filtres button { min-height: 44px; padding: 0 12px; font-size: 14px; flex: 1 0 auto; }
+.lst-liste .l3 .tot { color: var(--texte); }
+
+/* Fiche client : nom moyen, Appeler / WhatsApp, l'argent en encadré, « Nouveau dossier », onglets Dossiers / Coordonnées. */
+.cf { max-width: 760px; }
+.cf-retour { display: inline-flex; align-items: center; min-height: 44px; }
+.cf-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 10px; }
+.cf-tete h1 { font-size: 20px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.cf-tel { color: var(--texte-2); font-size: 14px; }
+.cf-joindre { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 10px; }
+.cf-joindre .bouton { justify-content: center; }
+.cf-argent { margin: 0 0 10px; padding: 4px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.cf-argent > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.cf-argent > div + div { border-top: 1px solid var(--texte); }
+.cf-argent dt { color: var(--texte-2); }
+.cf-argent dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cf-argent .cf-reste dt { color: var(--texte); font-weight: 600; }
+.cf-argent dd.du { color: #8a5200; }
+.cf-argent dd.ok { color: var(--teal-700); }
+.cf-nouveau { display: flex; width: 100%; justify-content: center; margin: 0 0 12px; }
+.cf .doublons-client { margin: 0 0 12px; }
+.cf-onglets { border-bottom: 1px solid var(--bord-fort); margin: 0 0 0; }
+.cf-onglets a { flex: 1 1 0; justify-content: center; }
+.cf-zone { padding: 0 0 16px; }
+.cf-dossiers { margin: 0; }
+.cf-dossiers .l1 > strong { font-size: 14px; }
+.cf-dossiers .l3 { align-items: center; }
+.cf-coord { padding: 12px 0 0; }
+.cf-coord > section { margin-top: 24px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .cf-onglets { margin: 0 -16px; padding: 0 4px; background: var(--surface); }
+  .cf-dossiers { margin: 0 -16px; }
+}
+.lst-droite-bureau { display: flex; align-items: center; gap: 8px; }
+.cf-doublons { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--rayon); background: #fdf0dc; color: #5a4300; font-size: 13.5px; }
+.cf-doublons .lien { min-height: 32px; }
+.cf-retour { color: var(--teal-700); text-decoration: none; font-weight: 600; }
+.cf-retour::before { content: "‹ "; }
+
+/* Écrans secondaires du répertoire (Tarifs, Trajets, Règles, Temps de trajet) sous l'en-tête « Partenaires » : le titre de l'écran devient
+   l'onglet, son en-tête une barre d'outils (texte d'aide et gestes) ; tableaux et cartes resserrés comme la maquette. */
+.lst-sec > .entete { margin: 0 0 8px; align-items: center; }
+.lst-sec > .entete h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lst-sec > .entete .sous { margin: 0; font-size: 13px; color: var(--texte-2); }
+.lst-sec > .entete .bouton, .lst-sec > .entete button { min-height: 36px; padding: 0 12px; font-size: 13.5px; }
+.lst .sous-onglets { gap: 4px; margin: 0 0 8px; border: 0; }
+.lst .sous-onglets button { min-height: 30px; padding: 0 9px; border: 1px solid var(--bord-champ); border-radius: var(--rayon); background: var(--surface); color: var(--texte); font-size: 12.5px; font-weight: 600; }
+.lst .sous-onglets button[aria-pressed="true"] { background: var(--teal-100); border-color: var(--teal-700); color: var(--teal-700); }
+.lst .barre-outils { gap: 8px 12px; margin: 0 0 8px; align-items: flex-end; }
+.lst .barre-outils .champ { margin: 0; }
+.lst .barre-outils .champ label { font-size: 12.5px; }
+.lst .barre-outils input, .lst .barre-outils select { min-height: 36px; font-size: 14px; }
+.lst h2 { font-size: 15px; }
+.lst .bloc-tarifs h2, .lst section > h2 { margin: 16px 0 6px; }
+.lst .groupe-tarifs h3 { margin: 8px 0 4px; font-size: 13px; color: var(--texte-2); }
+.lst table.tableau { font-size: 13px; }
+.lst table.tableau th { padding: 6px 8px; font-size: 12px; background: #eef4f4; color: var(--texte-2); }
+.lst table.tableau td { padding: 5px 8px; vertical-align: middle; }
+.lst table.tableau .sous-ligne { font-size: 12px; }
+.lst table.tableau button.petit, .lst table.tableau .bouton.petit { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+.lst .lst-masques { margin: 8px 0 0; font-size: 13px; }
+.lst .lst-barre-bureau { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.lst .lst-espace { flex: 1; }
+.lst-partenaires .col-tel { width: 180px; }
+.lst-partenaires .col-contrat { width: 230px; }
+.lst-partenaires .col-n { width: 80px; }
+.lst-partenaires .col-du { width: 120px; }
+.lst-partenaires tr.inactif td { color: var(--texte-2); }
+.lst-partenaires .statut, .lst-partenaires-liste .statut { font-size: 12.5px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst .cartes { gap: 0; margin: 0 -16px; background: var(--surface); border-top: 1px solid var(--bord); }
+  .lst .cartes > .carte { border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; box-shadow: none; padding: 0; }
+  .lst .cartes .carte-lien { padding: 8px 16px; }
+  .lst-sec > .entete { gap: 8px; }
+}
+.lst-boite-catalogue { max-width: 1040px; }
+.lst-catalogue .col-prix { width: 100px; }
+.lst-catalogue .col-ed { width: 120px; }
+.lst-catalogue .col-act { width: 100px; text-align: right; }
+.lst-catalogue .col-act button { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+.lst-aide-cat { margin: 0 0 8px; font-size: 13px; }
+.lst-cat .l3 { align-items: center; }
+.lst-cat .l3 button { min-height: 44px; }
+.lst-fiche > .entete h1 { font-size: 20px; font-weight: 600; }
+.lst-fiche .retour::before { content: "‹ "; }
+.lst-fiche .retour { color: var(--teal-700); text-decoration: none; font-weight: 600; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-tete .lst-droite:has(> button) { position: absolute; right: 16px; top: 6px; padding: 0; }
+  .lst-tete { position: relative; }
+}
+.lst-barre-tarifs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
+.lst-barre-tarifs .sous-onglets { margin: 0; }
+.lst-barre-tarifs .sous-onglets .n { margin-left: 6px; font-weight: 500; color: var(--texte-2); }
+.lst-tarifs-outils { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lst-tarifs-outils select { width: auto; min-height: 36px; max-width: 220px; font-size: 14px; }
+.lst-tarifs-outils .lst-ch input { width: 220px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-barre-tarifs { margin-top: 8px; }
+  .lst-barre-tarifs .sous-onglets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%; }
+  .lst-barre-tarifs .sous-onglets button { min-height: 44px; flex: 0 0 auto; }
+  .lst-tarifs-outils { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .lst-tarifs-outils .lst-ch { grid-column: 1 / -1; }
+  .lst-tarifs-outils .lst-ch input { width: 100%; min-height: 44px; font-size: 16px; }
+  .lst-tarifs-outils select, .lst-tarifs-outils button { min-height: 44px; max-width: none; width: 100%; }
+  .lst-sec > .entete .sous, .lst-aide-cat { display: none; }
+}
+
+/* Nouveau dossier : une boîte par partie, titres de partie discrets, la barre du bas collée avec « Créer ». */
+.lst-nouveau-ecran { max-width: 980px; }
+.lst-nouveau-ecran .formulaire fieldset { margin: 0 0 12px; padding: 12px 14px 14px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.lst-nouveau-ecran .formulaire legend { float: left; width: 100%; margin: 0 0 8px; padding: 0; font-size: 15px; font-weight: 600; }
+.lst-nouveau-ecran .formulaire legend + * { clear: both; }
+.lst-nouveau-ecran .champ { margin-bottom: 10px; }
+.lst-nouveau-ecran .champ label { font-size: 13px; }
+.lst-nouveau-ecran .aide { font-size: 12.5px; }
+.lst-nouveau-ecran .formulaire > .actions { position: sticky; bottom: 0; z-index: 5; margin: 0 -16px; padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--bord-fort); display: flex; justify-content: flex-end; gap: 8px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-nouveau-ecran .formulaire fieldset { margin-left: -16px; margin-right: -16px; border-left: 0; border-right: 0; border-radius: 0; }
+  .lst-nouveau-ecran .formulaire > .actions { bottom: var(--barre-basse); }
+  .lst-nouveau-ecran .lst-aide-cat { display: block; margin: 8px 0; }
+}

@@ -13,7 +13,7 @@ import { poserOrigine } from "../fiche-origine.mjs";
 import { aTraiter } from "../demarrage-calc.mjs";
 import { actionSuivante } from "../dossier-resume-calc.mjs";
 import { infosLigne, etatArgent, compareParDate, trancheDate, sommesListe, aRendre } from "../dossiers-liste-calc.mjs";
-import { teteSection, champCherche, choixListe, filtresBoutons, thTri, statutJauge, jauge } from "./listes-commun.mjs";
+import { teteSection, champCherche, choixListe, filtresBoutons, thTri, statutJauge, jauge, jourRelatif, demainDe } from "./listes-commun.mjs";
 
 // Liste des dossiers, dessinée comme la maquette D (refonte fidèle, 07.12.2026) : titre moyen, onglets « Dossiers / Par date / Demandes »,
 // recherche « Client, réf., téléphone, hôtel », filtre et tri en sélecteurs au téléphone (boutons et en-têtes de colonne au bureau), ligne
@@ -56,12 +56,14 @@ function filtresDe() {
 const tousFiltres = () => { const f = filtresDe(); return [...f.principaux, ...f.autres]; };
 
 // Tris : la date (aujourd'hui, à venir, à fixer, puis le passé), le nom, le reste à payer (le prix en taxi), le plus récent.
-const TRIS = { date: N_("Par date"), client: N_("Par nom"), reste: N_("Par reste à payer"), total: N_("Par prix"), recents: N_("Plus récents") };
-const trisDe = () => (modeTaxi() ? ["date", "client", "total", "recents"] : ["date", "client", "reste", "recents"]);
+const TRIS = { date: N_("Par date"), depart: N_("Départ le plus proche"), client: N_("Par nom"), reste: N_("Par reste à payer"), total: N_("Par prix"), recents: N_("Plus récents") };
+// En Agence, la date est celle du départ du voyage.
+const trisDe = () => (modeTaxi() ? ["date", "client", "total", "recents"] : modeExcursions() ? ["date", "client", "reste", "recents"] : ["depart", "client", "reste", "recents"]);
 const resteTri = (x) => Math.max(0, x.r.reste || 0) + aRendre(x.r.dossier);
 const totalTri = (x) => x.r.total || x.r.surPlace || x.i.prix || 0;
 const COMPARE = {
   date: (a, b, ajd) => compareParDate(a.i, b.i, ajd),
+  depart: (a, b, ajd) => compareParDate(a.i, b.i, ajd),
   client: (a, b) => nomClient(a.r.client).localeCompare(nomClient(b.r.client)),
   reste: (a, b) => resteTri(b) - resteTri(a),
   total: (a, b) => totalTri(b) - totalTri(a),
@@ -90,15 +92,6 @@ const PAGE = 50;
 const selection = new Set();
 let choixMultiple = false;
 
-// Dates de la maquette : « Aujourd'hui », « Demain », sinon « mar. 8 déc. » (l'année si ce n'est pas celle d'aujourd'hui).
-const demainDe = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
-export function jourRelatif(iso, ajd = aujourdhui()) {
-  if (!iso) return tr("Date à fixer");
-  if (iso === ajd) return tr("Aujourd'hui");
-  if (iso === demainDe(ajd)) return tr("Demain");
-  const options = { weekday: "short", day: "numeric", month: "short", timeZone: "UTC", ...(iso.slice(0, 4) !== ajd.slice(0, 4) ? { year: "numeric" } : {}) };
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(localeActive(), options);
-}
 // « lun. 7 » (le mois s'ajoute s'il n'est pas celui d'aujourd'hui) : la colonne « Prochaine étape » est étroite.
 const jourVoucher = (iso, ajd) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(localeActive(), { weekday: "short", day: "numeric", timeZone: "UTC", ...(iso.slice(0, 7) !== ajd.slice(0, 7) ? { month: "short" } : {}) });
 // Un montant sans sa devise, pour les colonnes dont l'en-tête la dit (« Total THB »).
@@ -142,13 +135,15 @@ function prochaineEtape(x, services, droit) {
   const devis = r.documents.filter((y) => y.type === "devis").pop() || null;
   const facture = r.documents.filter((y) => y.type === "facture").pop() || null;
   const aEnvoyer = droit.docs && !modeTaxi() ? [devis, facture].find((y) => y && !y.envoye_le) || null : null;
-  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: r.recu > 0, reservations: services, vouchers: modeExcursions() ? services.map((reservation) => ({ reservation })) : [], reste: r.reste, excursions: modeExcursions(), taxi: modeTaxi(), droit });
+  const excursions = modeExcursions();
+  const taxi = modeTaxi();
+  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: r.recu > 0, reservations: services, vouchers: excursions ? services.map((reservation) => ({ reservation })) : [], reste: r.reste, excursions, taxi, droit });
   if (!s) return null;
   const lien = (libelle, suite = "") => h("a", { class: "lst-etape", href: `#/dossier/${d.id}${suite}` }, libelle);
   if (s.cle === "voucher") return lien(s.voucher.reservation.date_service ? tr("Voucher {jour}", { jour: jourVoucher(s.voucher.reservation.date_service, x.ajd) }) : tr("Voucher"));
   if (s.cle === "envoyer") return lien(s.type === "devis" ? tr("Envoyer le devis") : tr("Envoyer la facture"));
   if (s.cle === "renvoyer") return lien(tr("Renvoyer la facture"));
-  if (s.cle === "accepter") return lien(tr("Noter l'accord"));
+  if (s.cle === "accepter") return lien(tr("Le client a accepté"));
   if (s.cle === "facture") return lien(tr("Créer la facture"));
   if (s.cle === "paiement") return lien(aRendre(d) > 0 ? tr("Rembourser") : tr("Encaisser"), "?paiement=1");
   return null;
@@ -167,11 +162,12 @@ export function listeDossiers() {
   const vue = vues.includes(params.get("vue")) ? params.get("vue") : "liste";
   // Un filtre d'une autre entreprise (« Payé en partie » de Secret) n'existe pas forcément ici : on revient à « Tous ».
   const cles = tousFiltres().map(([k]) => k);
-  // L'ancienne adresse « tri=depart » (Départ le plus proche) est devenue « Par date ».
-  if (params.get("tri") === "depart") params.set("tri", "date");
   Object.assign(filtre, filtreDepuisAdresse(params, etat.entiteId, { onglets: cles, tris: Object.keys(COMPARE) }));
   if (!cles.includes(filtre.onglet)) filtre.onglet = "tous";
   if (!COMPARE[filtre.tri]) filtre.tri = "date";
+  // « Par date » et « Départ le plus proche » sont le même ordre : chaque entreprise garde son mot.
+  if (filtre.tri === "date" && agence) filtre.tri = "depart";
+  if (filtre.tri === "depart" && !agence) filtre.tri = "date";
   const titre = taxi ? tr("Courses") : tr("Dossiers");
   const nomOrigine = taxi ? N_("Courses") : N_("Dossiers");
   const nbDemandes = avecDemandes ? aTraiter(etat.db.demandes_site || []).length : 0;
@@ -198,8 +194,10 @@ export function listeDossiers() {
     limite = PAGE;
     dessiner();
   };
-  const chercheBureau = vue === "demandes" ? null : champCherche({ id: "filtre-recherche", valeur: filtre.q, placeholder, libelle: tr("Chercher dans la liste"), surSaisie });
-  const chercheTel = vue === "demandes" ? null : champCherche({ id: "filtre-recherche-tel", valeur: filtre.q, placeholder, libelle: tr("Chercher dans la liste"), surSaisie });
+  // Le libellé lu par le lecteur d'écran dit tout ce que la recherche trouve, entreprise par entreprise.
+  const libelleCherche = taxi ? tr("Client, réf., trajet, téléphone ou hôtel") : excursions ? tr("Client, réf., service, téléphone ou hôtel") : tr("Client, référence ou téléphone");
+  const chercheBureau = vue === "demandes" ? null : champCherche({ id: "filtre-recherche", valeur: filtre.q, placeholder, libelle: libelleCherche, surSaisie });
+  const chercheTel = vue === "demandes" ? null : champCherche({ id: "filtre-recherche-tel", valeur: filtre.q, placeholder, libelle: libelleCherche, surSaisie });
 
   // ---- Sélection multiple (changer de responsable) : derrière « Choisir plusieurs », les cases n'encombrent pas la liste ----
   const groupee = peut("dossiers.ecrire") && vue === "liste";
@@ -220,6 +218,7 @@ export function listeDossiers() {
         majBarre();
         dessiner();
       } }, tr("Attribuer")),
+      selection.size ? h("button", { class: "lien", type: "button", onclick: () => (selection.clear(), majBarre(), dessiner()) }, tr("Tout désélectionner")) : null,
       h("button", { class: "lien", type: "button", onclick: () => (selection.clear(), (choixMultiple = false), majBarre(), dessiner()) }, tr("Terminer"))
     );
   };
@@ -272,7 +271,7 @@ export function listeDossiers() {
       const services = parDossier.get(r.dossier.id) || [];
       const i = infosLigne(r, services, ajd, { agence, intitule: voyageTexte(r.dossier.bandeau, r.dossier.pays) });
       const retard = enRetard.has(r.dossier.id);
-      return { r, i, retard, ajd, services, a: etatArgent(r, { mode: taxi ? "taxi" : excursions ? "excursions" : "agence", enRetard: retard }) };
+      return { r, i, retard, ajd, services, a: etatArgent(r, { taxi, enRetard: retard }) };
     });
   }
 
@@ -299,7 +298,7 @@ export function listeDossiers() {
     if (!lignes.length) {
       corps.append(
         etat.db.dossiers.length
-          ? h("div", { class: "lst-vide" }, h("p", null, q ? tr("Aucun résultat pour « {recherche} »", { recherche: filtre.q.trim() }) : tr("Rien dans le filtre « {filtre} »", { filtre: tr((tousFiltres().find(([k]) => k === filtre.onglet) || [])[1] || "") })), h("button", { class: "secondaire", type: "button", onclick: toutAfficher }, tr("Tout afficher")))
+          ? h("div", { class: "lst-vide" }, h("p", null, h("strong", null, q ? tr("Aucun dossier ne correspond à « {recherche} »", { recherche: filtre.q.trim() }) : tr("Aucun dossier ne correspond"))), h("p", { class: "aide" }, q ? tr("Vérifiez l'orthographe ou effacez la recherche.") : tr("Essayez un autre onglet ou effacez la recherche.")), h("button", { class: "secondaire", type: "button", onclick: toutAfficher }, tr("Tout afficher")))
           : vide(tr("Aucun dossier pour l'instant"), taxi ? tr("Un dossier regroupe le client, la course et sa confirmation de réservation.") : excursions ? tr("Un dossier regroupe le client, ses services, la facture et les paiements.") : tr("Un dossier regroupe le client, le voyage, le devis, la facture et les paiements."), peut("dossiers.ecrire") ? h("a", { class: "bouton principal", href: "#/dossiers/nouveau" }, tr("Créer le premier dossier")) : null)
       );
       apresDessin([]);
@@ -308,9 +307,10 @@ export function listeDossiers() {
     // Revenir de la fiche : la page affichée doit contenir le dossier gardé (sinon la ligne n'existerait pas pour reprendre sa place).
     if (filtre.sel) { const rang = lignes.findIndex((x) => x.r.dossier.id === filtre.sel); if (rang >= limite) limite = Math.ceil((rang + 1) / PAGE) * PAGE; }
     const vus = lignes.slice(0, limite);
-    const parJour = filtre.tri === "date" && filtre.sens > 0 && !agence;
+    const parJour = filtre.tri === "date" && filtre.sens > 0;
     corps.append(mobile() ? h("ul", { class: "lst-liste lst-dossiers-liste" }, vus.map(ligneTelephone)) : tableauBureau(vus, parJour, lignes));
     if (lignes.length > limite) corps.append(h("p", { class: "lst-plus" }, h("button", { class: "secondaire", type: "button", onclick: () => ((limite += PAGE), dessiner()) }, tr("Afficher plus ({x} restants)", { x: lignes.length - limite }))));
+    else if (lignes.length > PAGE) corps.append(h("p", { class: "aide lst-plus" }, tr("{n} dossiers affichés.", { n: lignes.length })));
     apresDessin(lignes.map((x) => x.r));
   }
 
@@ -337,7 +337,7 @@ export function listeDossiers() {
         filtresBoutons({ libelle: tr("Filtrer"), principaux: f.principaux.map(opt("")), autres: f.autres.map(opt("")), valeur: filtre.onglet, onchange: choisirFiltre }),
         boutonPlusieurs()
       ),
-      filtre.q.trim() && filtre.onglet !== "tous" ? h("p", { class: "aide lst-aide", role: "status" }, tr("La recherche porte sur tous les dossiers, quel que soit le filtre.")) : null
+      filtre.q.trim() && filtre.onglet !== "tous" ? h("p", { class: "aide lst-aide", role: "status" }, tr("La recherche porte sur tous les dossiers, quel que soit l'onglet.")) : null
     );
   }
 
@@ -346,7 +346,7 @@ export function listeDossiers() {
     const nb = taxi ? pluriel(lignes.length, N_("{n} course"), N_("{n} courses")) : pluriel(lignes.length, N_("{n} dossier"), N_("{n} dossiers"));
     const bouts = [h("span", { class: "lst-nb" }, nb)];
     if (!voir) return bouts;
-    for (const s of sommesListe(lignes.map((x) => x.r), { mode: taxi ? "taxi" : "autre" })) {
+    for (const s of sommesListe(lignes.map((x) => x.r), { taxi })) {
       if (s.prix) bouts.push(h("span", null, tr("Prix des courses non annulées"), " ", h("strong", null, formatMontant(s.prix, s.devise))));
       if (s.reste) bouts.push(h("span", { class: "du" }, tr("Reste à payer"), " ", h("strong", null, formatMontant(s.reste, s.devise))));
       if (s.rendre) bouts.push(h("span", { class: "alerte" }, tr("À rembourser"), " ", h("strong", null, formatMontant(s.rendre, s.devise))));
@@ -382,14 +382,14 @@ export function listeDossiers() {
   // ---- Bureau : le tableau dense dans sa boîte, groupé par jour quand il est trié par date ----
   function tableauBureau(vus, parJour, lignes) {
     const droit = { dossiers: peut("dossiers.ecrire"), docs: peut("documents.ecrire"), paiements: peut("paiements.ecrire"), finances: voir };
-    const tri = (libelle, cle, classe) => thTri({ libelle, cle, tri: filtre.tri, sens: filtre.sens, onclick: choisirTri, classe });
+    const tri = (libelle, cle, classe, titre) => thTri({ libelle, cle, tri: filtre.tri, sens: filtre.sens, onclick: choisirTri, classe, titre });
     const devise = (vus[0] && vus[0].r.devise) || "";
     const cols = [];
     if (choixMultiple) cols.push([h("th", { scope: "col", class: "col-case" }, h("label", { class: "case-zone" }, h("input", { type: "checkbox", "aria-label": tr("Sélectionner les dossiers affichés"), checked: vus.every((x) => selection.has(x.r.dossier.id)), onchange: (e) => { vus.forEach((x) => (e.target.checked ? selection.add(x.r.dossier.id) : selection.delete(x.r.dossier.id))); majBarre(); dessiner(); } }))), (x) => h("td", { class: "col-case" }, cocher(x.r))]);
     if (agence) cols.push([h("th", { scope: "col", class: "col-ref" }, tr("Réf.")), (x) => h("td", { class: "col-ref doux" }, x.r.dossier.ref)]);
-    cols.push([tri(tr("Client"), "client", "col-client"), (x) => h("td", { class: "col-client" }, h("a", { class: "fort", href: `#/dossier/${x.r.dossier.id}` }, nomClient(x.r.client)), agence ? null : h("small", { class: "ref-sous" }, x.r.dossier.ref))]);
+    cols.push([tri(tr("Client"), "client", "col-client", tr("Client (A à Z)")), (x) => h("td", { class: "col-client" }, h("a", { class: "fort", href: `#/dossier/${x.r.dossier.id}` }, nomClient(x.r.client)), agence ? null : h("small", { class: "ref-sous" }, x.r.dossier.ref))]);
     cols.push([h("th", { scope: "col", class: "col-intitule" }, taxi ? tr("Course") : agence ? tr("Voyage") : tr("Prestation")), (x) => h("td", { class: "col-intitule" }, x.i.titre || "—", x.i.autres ? h("span", { class: "plus-n", title: pluriel(x.i.autres, N_("{n} autre service"), N_("{n} autres services")) }, ` +${x.i.autres}`) : null)]);
-    cols.push([tri(agence ? tr("Départ") : tr("Date"), "date", "col-date"), (x) => h("td", { class: "col-date" }, ...celluleDate(x, parJour))]);
+    cols.push([tri(agence ? tr("Départ") : tr("Date"), agence ? "depart" : "date", "col-date"), (x) => h("td", { class: "col-date" }, ...celluleDate(x, parJour))]);
     cols.push([h("th", { scope: "col", class: "col-statut" }, tr("Statut")), (x) => h("td", { class: "col-statut" }, statutCourt(x))]);
     if (voir) {
       cols.push([tri(taxi ? tr("Prix {devise}", { devise }) : agence ? tr("Total") : tr("Total {devise}", { devise }), "total", "montant col-total"), (x) => h("td", { class: "montant col-total" }, ...celluleTotal(x))]);
@@ -413,7 +413,7 @@ export function listeDossiers() {
     return h(
       "div",
       { class: "lst-tableau" },
-      h("div", { class: "lst-boite avec-pied" }, h("table", { class: `lst-table tableau-dossiers ${taxi ? "taxi" : agence ? "agence" : "exc"}` }, h("thead", null, h("tr", null, cols.map(([th]) => th))), h("tbody", null, corpsT))),
+      h("div", { class: "lst-boite avec-pied" }, h("table", { class: `lst-table tableau-dossiers ${taxi ? "type-tx" : agence ? "type-ag" : "type-ex"}` }, h("thead", null, h("tr", null, cols.map(([th]) => th))), h("tbody", null, corpsT))),
       h("div", { class: "lst-pied pied-liste", role: "status" }, ...sommeTexte(lignes))
     );
   }
@@ -459,7 +459,7 @@ export function listeDossiers() {
       .sort((a, b) => ((a.s.date_service || "9999") + (a.s.heure_pickup || "")).localeCompare((b.s.date_service || "9999") + (b.s.heure_pickup || "")));
     poserOrigine({ libelle: nomOrigine, href: "#/dossiers?vue=date", ids: [...new Set(items.map((x) => x.r.dossier.id))] });
     if (!items.length) {
-      corps.append(h("div", { class: "lst-vide" }, h("p", null, q ? tr("Aucun résultat pour « {recherche} »", { recherche: q }) : taxi ? tr("Aucune course à venir") : tr("Aucun service à venir")), h("a", { class: "bouton secondaire", href: "#/reservations" }, tr("Toutes les réservations"))));
+      corps.append(h("div", { class: "lst-vide" }, h("p", null, q ? tr("Aucun dossier ne correspond à « {recherche} »", { recherche: q }) : taxi ? tr("Aucune course à venir") : tr("Aucun service à venir")), h("a", { class: "bouton secondaire", href: "#/reservations" }, tr("Toutes les réservations"))));
       return;
     }
     const vus = items.slice(0, limite * 4);
@@ -473,13 +473,13 @@ export function listeDossiers() {
       const parti = !!(x.s.details && x.s.details.envois && x.s.details.envois.client);
       return parti ? h("span", { class: "doux" }, tr("Envoyé")) : h("a", { class: "du", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
     };
-    const prix = (x) => (voir ? [h("span", { class: "num" }, formatMontant(Number(x.s.montant_vente) || 0, x.r.devise)), x.s.paye_sur_place ? h("small", null, tr("sur place")) : null, !taxi && !x.annule && x.r.reste > 0 ? h("small", { class: "du" }, tr("Reste {montant}", { montant: chiffre(x.r.reste, x.r.devise) })) : null, aRendre(x.r.dossier) > 0 ? h("small", { class: "alerte" }, tr("À rembourser {montant}", { montant: chiffre(aRendre(x.r.dossier), x.r.devise) })) : null] : []);
+    const prix = (x) => (voir ? [h("span", { class: "num" }, formatMontant(Number(x.s.montant_vente) || 0, x.r.devise)), x.s.paye_sur_place ? h("small", null, tr("sur place")) : null, !taxi && !x.annule && x.r.reste > 0 ? h("small", { class: "du" }, tr("reste {montant}", { montant: chiffre(x.r.reste, x.r.devise) })) : null, aRendre(x.r.dossier) > 0 ? h("small", { class: "alerte" }, tr("À rembourser {montant}", { montant: chiffre(aRendre(x.r.dossier), x.r.devise) })) : null] : []);
     const detail = (x) => [x.s.lieu_pickup || tr("Lieu à préciser"), partenaire(x.s.partenaire_id)].filter(Boolean).join(" · ");
     const contact = (x) => {
       const n = x.r.client ? numerosClient(x.r.client.telephone) : { appel: "", whatsapp: "" };
       const nom = nomClient(x.r.client);
       if (!n.appel && !n.whatsapp) return h("span", { class: "doux lst-sans-num" }, tr("Sans numéro"));
-      return h("span", { class: "lst-contact" }, n.appel ? h("a", { class: "bouton secondaire lst-ico", href: `tel:${n.appel}`, "aria-label": tr("Appeler {nom}", { nom }), title: tr("Appeler") }, icone("telephone", 18)) : null, n.whatsapp ? h("a", { class: "bouton secondaire lst-ico", href: `https://wa.me/${n.whatsapp}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }), title: "WhatsApp" }, icone("whatsapp", 18)) : null);
+      return h("span", { class: "lst-contact" }, n.appel ? h("a", { class: "bouton secondaire lst-ico", href: `tel:${n.appel}`, "aria-label": tr("Appeler {nom}", { nom }), title: tr("Appeler") }, icone("telephone", 18)) : null, n.whatsapp ? h("a", { class: "bouton secondaire lst-ico", href: `https://wa.me/${n.whatsapp}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }), title: tr("WhatsApp") }, icone("whatsapp", 18)) : null);
     };
     const groupe = (j) => vus.filter((x) => (x.s.date_service || "") === j);
     if (mobile()) {
@@ -687,11 +687,11 @@ export function nouveauDossier() {
 
   return h(
     "div",
-    { "data-titre": tr("Nouveau dossier") },
-    h("div", { class: "entete" }, h("h1", null, tr("Nouveau dossier"))),
+    { class: "lst lst-nouveau-ecran", "data-titre": tr("Nouveau dossier") },
+    teteSection({ titre: tr("Nouveau dossier") }),
     h(
       "form",
-      { class: "formulaire", onsubmit: creer },
+      { class: "formulaire formulaire-dossier", onsubmit: creer },
       h("fieldset", null, h("legend", null, tr("Client")), selClient.noeud, blocNouveau),
       h(
         "fieldset",

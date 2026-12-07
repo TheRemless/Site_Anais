@@ -5,6 +5,7 @@ import { h } from "../ui.mjs";
 import { vide } from "./commun.mjs";
 import { prix } from "./prix.mjs";
 import { tr, N_ } from "../i18n.mjs";
+import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 
 export function vueRegles() {
   const partenaires = etat.db.partenaires.filter((p) => p.actif !== false).sort((a, b) => a.nom.localeCompare(b.nom));
@@ -17,10 +18,11 @@ export function vueRegles() {
       ? h("section", null, h("h2", null, tr(titre)), intro ? h("p", { class: "sous" }, tr(intro)) : null, h("div", { class: "grille-regles" }, items.map((p) => h("div", { class: "carte-regle" }, h("h3", null, h("a", { href: `#/partenaire/${p.id}` }, p.nom)), rendu(p)))))
       : null;
   const texte = (v) => (Array.isArray(v) ? v.map((x) => h("p", null, x)) : h("p", null, v));
-  if (!partenaires.length) return h("div", { "data-titre": tr("Règles") }, h("div", { class: "entete" }, h("h1", null, tr("Règles"))), vide(tr("Rien à afficher"), tr("Les règles se remplissent depuis la fiche de chaque partenaire.")));
+  if (!partenaires.length) return h("div", { class: "lst lst-sec", "data-titre": tr("Règles") }, teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("regles") }), vide(tr("Rien à afficher"), tr("Les règles se remplissent depuis la fiche de chaque partenaire.")));
   return h(
     "div",
-    { "data-titre": tr("Règles"), "data-large": true },
+    { class: "lst lst-sec", "data-titre": tr("Règles"), "data-large": "1" },
+    teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("regles") }),
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Règles des partenaires")), h("p", { class: "sous" }, modeExcursions() ? tr("Frais de parc, enfants, annulation, commissions et check-in, à relire avant de réserver.") : tr("Frais de parc, enfants, annulation, commissions et check-in, à relire avant d'envoyer un devis.")))),
     frais.length
       ? h(

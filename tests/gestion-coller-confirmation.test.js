@@ -231,7 +231,10 @@ test("plus d'entrée « Coller une confirmation » ni « Coller une demande » :
   assert.match(lire("etat.mjs"), /export const confirmationPermise = \(\) => !!etat\.brut && \(estSuperAdmin\(\) \|\| estAdmin\(\)\)/);
   assert.match(lire("views/agent.mjs"), /estCourse\(c\)\) r = !confirmationPermise\(\) \? \{ ok: false/);
   assert.match(lire("views/agent.mjs"), /!ressembleAConfirmation\(c\.donnees\.course\.texte/);
-  for (const f of ["views/dashboard.mjs", "views/dossiers.mjs"]) assert.match(lire(f), /boutonAssistant\(\), h\("a"/, f);
+  // Refonte fidèle (07.12.2026) : l'en-tête de Dossiers suit la maquette (recherche et « Nouveau dossier ») ; l'Assistant y reste joignable par
+  // « Dire ou coller » de la coque, présent sur chaque écran.
+  assert.match(lire("views/dashboard.mjs"), /boutonAssistant\(\), h\("a"/);
+  assert.doesNotMatch(lire("views/dossiers.mjs"), /Coller une confirmation|Coller une demande/);
   assert.match(lire("views/commun.mjs"), /export const boutonAssistant = \(\) =>/);
   assert.doesNotMatch(lire("views/commun.mjs"), /boutonConfirmation/);
   const app = lire("app.mjs");

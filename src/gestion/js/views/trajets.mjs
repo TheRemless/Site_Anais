@@ -8,6 +8,7 @@ import { vide, cartes } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { lireArrivee, arriveeTexte } from "../brochure-calc.mjs";
+import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 
 export function vueTrajets() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -107,7 +108,8 @@ export function vueTrajets() {
   const regles = etat.db.partenaires.filter((p) => etat.db.trajets.some((t) => t.partenaire_id === p.id) && p.regles && (p.regles.checkin || p.regles.annulation));
   return h(
     "div",
-    { "data-titre": tr("Trajets"), "data-large": true },
+    { class: "lst lst-sec", "data-titre": tr("Trajets"), "data-large": "1" },
+    teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("trajets") }),
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Trajets en bateau")), h("p", { class: "sous" }, tr("{n} départs. Choisissez un départ et une arrivée pour comparer les compagnies.", { n: etat.db.trajets.filter((t) => !masque(t)).length }))), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => ouvrirTrajet({ partenaire_id: cie.value || null }, rafraichir) }, tr("Nouveau trajet")) : null),
     h("div", { class: "barre-outils chercheur" }, h("div", { class: "champ" }, h("label", { for: "t-de" }, tr("Départ")), de), h("div", { class: "champ inverser" }, inverser), h("div", { class: "champ" }, h("label", { for: "t-vers" }, tr("Arrivée")), vers), h(
       "details",

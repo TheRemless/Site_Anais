@@ -72,10 +72,10 @@ export function trancheDate(date, ajd, demain) {
 // L'état d'argent d'une ligne (le mot à droite du nom, avec sa jauge), du plus urgent au plus calme. `montants` : faux sans le droit de
 // voir les chiffres (le mot reste, le montant disparaît). Codes de jauge : solde (plein), partiel (moitié), attente (vide), annule (barré),
 // sur_place (point), brouillon (pointillé).
-export function etatArgent(r, { mode = "excursions", enRetard = false } = {}) {
+export function etatArgent(r, { taxi = false, enRetard = false } = {}) {
   const rendre = aRendre(r.dossier);
   const ferme = r.statut === "annule" || r.statut === "sans_suite";
-  if (mode === "taxi") return ferme ? { code: "annule", mot: "annulee", cl: "alerte" } : { code: "", mot: "prix", cl: "encre", montant: r.total || r.surPlace || 0 };
+  if (taxi) return ferme ? { code: "annule", mot: "annulee", cl: "alerte" } : { code: "", mot: "prix", cl: "encre", montant: r.total || r.surPlace || 0 };
   if (rendre > 0) return { code: ferme ? "annule" : "partiel", mot: "rendre", cl: "alerte", montant: rendre };
   if (ferme) return { code: r.statut, mot: "statut", cl: "doux" };
   if (r.statut === "sur_place") return { code: "sur_place", mot: "statut", cl: "doux" };
@@ -88,7 +88,7 @@ export function etatArgent(r, { mode = "excursions", enRetard = false } = {}) {
 
 // La ligne des totaux de la maquette : reste à payer et à rendre, par devise, sur les dossiers non annulés pour le reste. Taxi : le prix
 // des courses non annulées.
-export function sommesListe(lignes, { mode = "excursions" } = {}) {
+export function sommesListe(lignes, { taxi = false } = {}) {
   const parDevise = new Map();
   const de = (devise) => parDevise.get(devise) || parDevise.set(devise, { devise, reste: 0, rendre: 0, prix: 0, surPlace: 0 }).get(devise);
   for (const r of lignes) {
@@ -98,7 +98,7 @@ export function sommesListe(lignes, { mode = "excursions" } = {}) {
     if (ferme) continue;
     t.reste += Number(r.reste) > 0 ? Number(r.reste) : 0;
     t.surPlace += Number(r.surPlace) || 0;
-    if (mode === "taxi") t.prix += Number(r.total) || Number(r.surPlace) || 0;
+    if (taxi) t.prix += Number(r.total) || Number(r.surPlace) || 0;
   }
   const arr = (v) => Math.round(v * 100) / 100;
   return [...parDevise.values()].map((t) => ({ devise: t.devise, reste: arr(t.reste), rendre: arr(t.rendre), prix: arr(t.prix), surPlace: arr(t.surPlace) })).filter((t) => t.reste || t.rendre || t.prix);

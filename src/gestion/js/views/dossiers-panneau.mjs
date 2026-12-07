@@ -106,7 +106,7 @@ export function panneauDossier({ resume: r, rang, sur, precedent, suivant, voisi
     h(
       "div",
       { class: "pd-barre" },
-      h("span", { class: "pd-nav" }, bouton(-1, tr("Dossier précédent"), precedent, icone("chevron", 18)), bouton(1, tr("Dossier suivant"), suivant, icone("chevron", 18)), h("span", { class: "doux num", role: "status" }, `${rang} / ${sur}`)),
+      h("span", { class: "pd-nav" }, bouton(-1, tr("Dossier précédent"), precedent, icone("chevron", 18)), bouton(1, tr("Dossier suivant"), suivant, icone("chevron", 18)), h("span", { class: "doux num", role: "status", "aria-label": tr("{rang} sur {sur}", { rang, sur }) }, `${rang} / ${sur}`)),
       h("span", { class: "pd-actions" }, h("a", { class: "bouton secondaire petit", href: `#/dossier/${r.dossier.id}` }, modeTaxi() ? tr("Ouvrir la course") : tr("Ouvrir la fiche")), h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Fermer le détail"), title: tr("Fermer le détail"), onclick: fermer }, icone("fermer", 18)))
     ),
     h(

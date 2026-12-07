@@ -22,6 +22,7 @@ import { ouvrirCourseLibre } from "./course-libre.mjs";
 import { suivreErreurs, boutonEnCours, apresLeClic } from "../erreurs-formulaire.mjs";
 import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment, avecDelai, ATTENTE, ecrireUneFois, envoiGarde, identifiantPour } from "../formulaires-calc.mjs";
 import { libellesDossier } from "../libelles-modele.mjs";
+import { teteSection } from "./listes-commun.mjs";
 
 export function nouveauDossierExcursions() {
   if (!peut("dossiers.ecrire")) return vide(tr("Accès réservé"), tr("Votre rôle ne permet pas de créer un dossier."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
@@ -449,10 +450,13 @@ export function nouveauDossierExcursions() {
   );
   controle = suivreErreurs(formulaire, collecter, { titreResume: (n) => tr("{n} points à corriger avant de créer", { n }) });
 
+  // Dessiné comme la maquette D (refonte fidèle, 07.12.2026) : titre moyen, une boîte par partie (Client, Services, Dossier), la barre du bas
+  // avec le total et « Créer » (listes.css).
   const racine = h(
     "div",
-    { "data-titre": tr("Nouveau dossier") },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Nouveau dossier")), h("p", { class: "sous" }, tr(mots.presentation)))),
+    { class: "lst lst-nouveau-ecran", "data-titre": tr("Nouveau dossier") },
+    teteSection({ titre: tr("Nouveau dossier") }),
+    h("p", { class: "aide lst-aide-cat" }, tr(mots.presentation)),
     formulaire
   );
   return racine;
