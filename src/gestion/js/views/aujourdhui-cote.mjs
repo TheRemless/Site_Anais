@@ -141,7 +141,8 @@ const CSS = `
   .aj-dem-act a { min-height: 30px; padding: 0 12px; font-size: var(--texte-xs); }
   .aj-ico { width: 30px; height: 30px; border-color: transparent; background: none; }
   .aj-bas a { min-height: 44px; padding: 8px 12px; }
-}`;
+}
+@media (pointer: coarse) { .aj-dem > .aj-lien { min-height: 44px; } }`;
 function poserStyles() {
   if (document.getElementById("aj-cote-css")) return;
   document.head.append(h("style", { id: "aj-cote-css" }, CSS));
@@ -150,6 +151,8 @@ function poserStyles() {
 // Un dossier dont les documents sont déjà en mémoire (ceux des départs d'aujourd'hui et de demain, chargés ici une fois par ouverture).
 const charge = (id) => (etat.db.documents || []).some((d) => d.dossier_id === id) || (etat.db.paiements || []).some((p) => p.dossier_id === id);
 const vus = new Set();
+// Gardés d'un affichage à l'autre : sans cela, « Confirmer » descendrait sous le doigt à chaque réaffichage d'Aujourd'hui.
+let reperes = null;
 // Chaque ouverture de l'écran lance sa propre colonne ; une plus ancienne, encore en train de lire, ne doit rien écrire après la plus récente.
 let generation = 0;
 
@@ -201,12 +204,9 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   Promise.all([import("./voucher-envoi-blocage.mjs"), import("./messages-dossier.mjs"), import("./listes-css.mjs")])
     .then(([v, m, css]) => { listes = { pastillePrevenu: v.pastillePrevenu, soldeEnRetard: m.soldeEnRetard, chargerListesCss: css.chargerListesCss }; dessiner(); })
     .catch(() => {});
-  // La demande dépliée dit la même chose que sa ligne de « Demandes du site » : son code arrive après l'affichage, puis la colonne se redessine.
-  let reperes = null;
-  let reperesDemandes = false;
+  // La demande dépliée dit la même chose que sa ligne de « Demandes du site » : son code arrive après le premier affichage, puis la colonne se redessine.
   const chargerReperes = () => {
-    if (reperesDemandes) return;
-    reperesDemandes = true;
+    if (reperes) return;
     import("./demandes-site.mjs").then((m) => m.reperesDemande()).then((f) => { reperes = f; dessiner(); }).catch((e) => console.error("Aujourd'hui : repères de la demande", e));
   };
   // D5 (fiche dossier, PR 487) : une facture partie puis modifiée revient dans « À faire ». Seulement avec le droit d'écrire les documents, comme
