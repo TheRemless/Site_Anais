@@ -1376,7 +1376,7 @@ async function afficher() {
     return void fermerAdresse(messageIntrouvable(titre ? titre.textContent : tr("Fiche introuvable")));
   }
   titreAvaitLeFocus = !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("titre-ecran"));
-  if (/[?&]retour=compta/.test(hash)) noeud.prepend(h("a", { class: "retour retour-compta", href: lireSession("gestion-compta-adresse") || "#/comptabilite" }, tr("Comptabilité")));
+  if (/[?&]retour=compta/.test(hash)) noeud.prepend(h("a", { class: "retour retour-compta", href: lireSession("gestion-compta-adresse") || "#/comptabilite" }, tr("Argent")));
   principal.replaceChildren(noeud);
   // La route de l'écran monté : un changement d'adresse sur la même route peut lui être confié (naviguer, plus haut).
   if (noeud.dataset) noeud.dataset.route = cleRoute;

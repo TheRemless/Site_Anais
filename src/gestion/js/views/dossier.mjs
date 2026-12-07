@@ -1019,7 +1019,7 @@ function ficheDossierVue(id) {
       return "#/comptabilite";
     }
   };
-  const origine = depuisCompta ? { libelle: N_("Comptabilité"), href: adresseCompta() } : autour ? origineListe : retourVersEncaisser(d.id) ? { libelle: N_("À encaisser"), href: "#/encaisser" } : { libelle: taxi ? N_("Courses") : N_("Dossiers"), href: "#/dossiers" };
+  const origine = depuisCompta ? { libelle: N_("Argent"), href: adresseCompta() } : autour ? origineListe : retourVersEncaisser(d.id) ? { libelle: N_("À encaisser"), href: "#/encaisser" } : { libelle: taxi ? N_("Courses") : N_("Dossiers"), href: "#/dossiers" };
   const libelleOrigine = tr(origine.libelle);
   const retour = h("a", { class: "f-retour", href: origine.href, onclick: (e) => (e.preventDefault(), revenirA(origine.href)) }, icone("chevron-gauche", 20), h("span", null, libelleOrigine));
   const fleche = (id, libelle, nom) => h("button", { class: "f-ico f-fleche", type: "button", "aria-label": libelle, title: libelle, disabled: !id, onclick: () => id && location.replace(`#/dossier/${id}`) }, icone(nom, 20));
