@@ -17,6 +17,7 @@
 import { fiduciaireActifRepli } from "./documents-reglages-calc.mjs";
 import { imageAffichee } from "./images-entreprise.mjs";
 import { resteNet, versementsDe } from "./paiements-partenaire-calc.mjs";
+import { normaliser, comparer } from "./mobile-calc.mjs";
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nombre = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -257,7 +258,24 @@ export function reglagesFiduciaire(reglages, facture) {
   };
 }
 
-// Liste des factures : entreprise d'origine du service, mois de la facture, envoyée ou non à la fiduciaire.
-export function filtrerFactures(liste, { entite = "", mois = "", envoyee = "" } = {}) {
-  return liste.filter((f) => (!entite || f.entite_slug === entite) && (!mois || String(f.date_facture || "").startsWith(mois)) && (envoyee === "oui" ? !!f.envoyee_le : envoyee === "non" ? !f.envoyee_le : true));
+// Liste des factures : entreprise d'origine du service, mois de la facture, envoyée ou non à la fiduciaire, et (07.12.2026) recherche par numéro,
+// destinataire ou date (sans accents, mots dans le désordre).
+export function filtrerFactures(liste, { entite = "", mois = "", envoyee = "", recherche = "" } = {}) {
+  const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
+  return liste.filter((f) => {
+    if (entite && f.entite_slug !== entite) return false;
+    if (mois && !String(f.date_facture || "").startsWith(mois)) return false;
+    if (envoyee === "oui" ? !f.envoyee_le : envoyee === "non" ? !!f.envoyee_le : false) return false;
+    if (!mots.length) return true;
+    const texte = normaliser([f.numero, f.destinataire && f.destinataire.nom, f.date_facture, f.libelle].filter(Boolean).join(" "));
+    return mots.every((m) => texte.includes(m));
+  });
+}
+
+// Le tri des factures affichées : « date », « numero », « destinataire » ou « montant » ; `sens` 1 croissant, -1 décroissant ; sans clé, l'ordre d'origine.
+const VALEUR_TRI = { date: (f) => f.date_facture || "", numero: (f) => f.numero || "", destinataire: (f) => (f.destinataire && f.destinataire.nom) || "", montant: (f) => Number(f.montant) || 0 };
+export function trierFactures(liste, { cle = "", sens = 1 } = {}) {
+  const valeur = VALEUR_TRI[cle];
+  if (!valeur) return liste.slice();
+  return liste.map((f, i) => ({ f, i })).sort((a, b) => comparer(valeur(a.f), valeur(b.f)) * sens || a.i - b.i).map((x) => x.f);
 }

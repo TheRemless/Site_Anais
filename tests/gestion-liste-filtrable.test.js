@@ -59,3 +59,31 @@ test("la somme est au centime et celle des mois égale celle de la liste", () =>
   assert.equal(Math.round(mois.reduce((s, m) => s + m.total, 0) * 100) / 100, somme(lignes, (l) => l.montant));
   assert.equal(mois.reduce((s, m) => s + m.n, 0), lignes.length);
 });
+
+// Factures pour la fiduciaire : recherche et tri des factures émises.
+import { filtrerFactures, trierFactures } from "../src/gestion/js/fiduciaire-calc.mjs";
+const factures = [
+  { id: 1, numero: "COM-2026-0003", destinataire: { nom: "Élan Tours" }, date_facture: "2026-11-20", montant: 250, devise: "THB", envoyee_le: null },
+  { id: 2, numero: "COM-2026-0001", destinataire: { nom: "Blue Pier" }, date_facture: "2026-10-05", montant: 1000, devise: "THB", envoyee_le: "2026-10-06" },
+  { id: 3, numero: "CN-2026-0001", destinataire: { nom: "Élan Tours" }, date_facture: "2026-11-25", montant: -100, devise: "THB", envoyee_le: null },
+];
+test("factures : recherche sans accents, par numéro, destinataire ou date, avec mois et envoi", () => {
+  const ids = (f) => filtrerFactures(factures, f).map((x) => x.id);
+  assert.deepEqual(ids({}), [1, 2, 3]);
+  assert.deepEqual(ids({ recherche: "elan" }), [1, 3]);
+  assert.deepEqual(ids({ recherche: "cn 0001" }), [3]);
+  assert.deepEqual(ids({ recherche: "2026-10" }), [2]);
+  assert.deepEqual(ids({ recherche: "elan", envoyee: "non", mois: "2026-11" }), [1, 3]);
+  assert.deepEqual(ids({ envoyee: "oui" }), [2]);
+  assert.deepEqual(ids({ recherche: "zzz" }), []);
+});
+test("factures : tri sur chaque colonne, ordre d'origine sans clé, égalités stables", () => {
+  const ids = (t) => trierFactures(factures, t).map((x) => x.id);
+  assert.deepEqual(ids({}), [1, 2, 3]);
+  assert.deepEqual(ids({ cle: "date", sens: -1 }), [3, 1, 2]);
+  assert.deepEqual(ids({ cle: "numero", sens: 1 }), [3, 2, 1]);
+  assert.deepEqual(ids({ cle: "montant", sens: -1 }), [2, 1, 3]);
+  assert.deepEqual(ids({ cle: "destinataire", sens: 1 }), [2, 1, 3]);
+  // le tri ne modifie pas la liste d'origine
+  assert.deepEqual(factures.map((x) => x.id), [1, 2, 3]);
+});

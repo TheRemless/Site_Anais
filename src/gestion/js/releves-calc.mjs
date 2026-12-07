@@ -7,6 +7,7 @@
 import { cibleAgence, dateCommission } from "./fiduciaire-calc.mjs";
 import { resteNet } from "./paiements-partenaire-calc.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
+import { normaliser, comparer as comparerTri } from "./mobile-calc.mjs";
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nombre = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -156,4 +157,23 @@ export const totauxDuMois = (releves) => totaux(releves.flatMap((r) => r.lignes)
 export function totauxSynthese(versions, sansPartenaire = []) {
   const seuls = sansPartenaire.map(calculerLigne);
   return { sans: seuls.length ? totaux(seuls) : null, total: totaux([...versions.flatMap((v) => v.contenu.lignes.map(calculerLigne)), ...seuls]) };
+}
+
+// ---- Recherche, état et tri de la liste des relevés d'un mois (07.12.2026) ------------------------------------------------------------
+// Les états regroupés en puces : chaque relevé est dans une seule puce, la somme des puces égale le mois.
+//   a_preparer : à préparer ou périmé ; prepares : préparé, pas encore envoyé ; envoyes : envoyé ; a_revoir : modifié depuis l'envoi ou sans prestataire.
+export const PUCES_RELEVES = ["a_preparer", "prepares", "envoyes", "a_revoir"];
+export const puceDuReleve = (r) => ({ a_preparer: "a_preparer", perime: "a_preparer", prepare: "prepares", envoye: "envoyes", modifie: "a_revoir", sans_partenaire: "a_revoir" })[r.etat.code] || "a_preparer";
+// Le texte où chercher : le partenaire, ses services et leurs clients (sans accents, mots dans le désordre).
+export const texteDuReleve = (r) => [r.nom, ...(r.lignes || []).flatMap((l) => [l.libelle, l.client, l.dossier])].filter((x) => typeof x === "string" && x).join(" ");
+export function filtrerReleves(liste, { recherche = "", puce = "" } = {}) {
+  const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
+  return liste.filter((r) => (!puce || puceDuReleve(r) === puce) && (!mots.length || mots.every((m) => normaliser(texteDuReleve(r)).includes(m))));
+}
+// Les tris : partenaire, solde, part de l'agence, nombre de services, état. « Sans prestataire » (clé vide) reste en bas : ce n'est pas un partenaire.
+const VALEURS_RELEVES = { nom: (r) => r.nom, solde: (r) => r.totaux.solde, part: (r) => r.totaux.part, services: (r) => r.totaux.services, etat: (r) => PUCES_RELEVES.indexOf(puceDuReleve(r)) };
+export function trierReleves(liste, { cle = "", sens = 1 } = {}) {
+  const valeur = VALEURS_RELEVES[cle];
+  if (!valeur) return liste.slice();
+  return liste.map((r, i) => ({ r, i })).sort((a, b) => Number(!a.r.cle) - Number(!b.r.cle) || comparerTri(valeur(a.r), valeur(b.r)) * sens || a.i - b.i).map((x) => x.r);
 }

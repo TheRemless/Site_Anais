@@ -10,6 +10,7 @@
 //     date(l),                               // active le filtre par mois (« Tous les mois » au départ)
 //     extras: [{ cle, libelle, options: [{ valeur, libelle }], test(l, valeur) }],
 //     colonnes, tri, actions, lien, pas,     // tels que pour listeAdaptative
+//     puceDepart,                            // la puce choisie à la première ouverture (« Toutes » par défaut)
 //     vide: [titre, texte],                  // quand il n'y a vraiment aucune ligne
 //     pied(visibles) → [Node|texte, …],      // la somme de ce qui est affiché
 //     avant: Node, apres(visibles),          // un bloc au-dessus de la liste (totaux par mois), redessiné par `apres` à chaque changement
@@ -34,12 +35,12 @@ export function chargerFeuille(nom, adresse) {
 // Les choix des listes ouvertes, gardés tant que l'outil reste ouvert (pas dans le navigateur : un filtre oublié ne cache jamais des lignes au prochain jour).
 const gardes = new Map();
 
-export function listeFiltrable({ id, lignes, texte, recherche, puces = null, date = null, extras = [], colonnes, tri = null, actions = null, lien = null, pas = 100, vide, pied = null, avant = null, apres = null }) {
+export function listeFiltrable({ id, lignes, texte, recherche, puces = null, date = null, extras = [], colonnes, tri = null, actions = null, lien = null, pas = 100, puceDepart = "", vide, pied = null, avant = null, apres = null }) {
   chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const def = { texte, puces: puces ? puces.filter((p) => p.valeur) : null, date, extras };
   const mois = date ? moisDesLignes(lignes, date) : [];
   // Un choix gardé qui n'existe plus (autre mois, autre entreprise) revient au départ au lieu de vider la liste.
-  const garde = gardes.get(id) || etatVide(def);
+  const garde = gardes.get(id) || { ...etatVide(def), puce: puceDepart };
   const etat = { ...etatVide(def), ...garde, extras: { ...etatVide(def).extras, ...garde.extras } };
   if (etat.puce && !(def.puces || []).some((p) => p.valeur === etat.puce)) etat.puce = "";
   if (etat.mois && !mois.includes(etat.mois)) etat.mois = "";

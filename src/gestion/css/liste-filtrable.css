@@ -17,3 +17,8 @@
 
 /* Le complément d'une cellule : sous la valeur, plus petit et plus doux. */
 .liste-sous { display: block; color: var(--texte-2); font-size: var(--texte-xs); }
+
+/* Fiduciaire : la recherche des factures émises, à la taille des autres champs du bloc. */
+.fid-filtre input[type="search"] { min-height: 44px; font-size: var(--texte-m); min-width: 14rem; }
+.fid-etat { margin: 0 0 var(--espace-3, 12px); }
+.fid-etat .lien { min-height: var(--cible); }
