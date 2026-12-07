@@ -8,31 +8,48 @@ export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à pa
 .soir-clients, .soir-services, .soir-liste-simple, .soir-relecture-liste { list-style: none; margin: 0; padding: 0; }
 .soir-clients { display: grid; gap: var(--soir-espace); }
 
-/* Une carte par client : le nom en tête, ses services dessous, chaque service avec ses deux envois. */
-.soir-client { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); padding: 14px 14px 6px; box-shadow: var(--ombre); }
-.soir-client-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.soir-nom { font-size: var(--texte-l); font-weight: 700; color: var(--texte); text-decoration: none; min-height: var(--cible); display: inline-flex; align-items: center; }
+/* Dessin de la maquette D (07.12.2026) : une ligne par client sur l'axe des heures, séparée par un filet, sans carte. L'heure du premier service à
+   gauche ; le nom, puis l'argent et Appeler / WhatsApp ; chaque service avec ses envois (rappel, voucher) en cases compactes. */
+.soir { --soir-col: 58px; }
+.soir-clients { display: block; }
+.soir-client { display: grid; grid-template-columns: var(--soir-col) minmax(0, 1fr); padding: 8px 8px 8px 0; border-top: 1px solid var(--bord); }
+.soir-clients > .soir-client:first-child { border-top: 0; }
+.soir-h { padding: 10px 6px 0 12px; font-weight: 600; font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
+.soir-corps { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.soir-client-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.soir-nom { font-size: var(--texte-m); font-weight: 600; color: var(--texte); text-decoration: none; min-height: var(--cible); display: inline-flex; align-items: center; }
 .soir-nom:hover { text-decoration: underline; }
-.soir-numero { font-size: var(--texte-s); color: var(--texte-2); font-variant-numeric: tabular-nums; }
-.soir-service { padding: 10px 0 14px; border-top: 1px solid var(--bord); }
-.soir-service:first-child { border-top: 0; }
-.soir-service-titre { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.soir-heure-texte { font-variant-numeric: tabular-nums; font-size: var(--texte-l); min-width: 3.4em; }
-.soir-service-sous { margin: 2px 0 8px; color: var(--texte-2); font-size: var(--texte-s); overflow-wrap: anywhere; }
+.soir-numero { font-size: var(--texte-xs); color: #8a5200; font-weight: 600; }
+.soir-pied { order: 9; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.soir-argent { font-size: var(--texte-s); font-weight: 600; font-variant-numeric: tabular-nums; }
+.soir-argent.du { color: #8a5200; }
+.soir-argent.ok { color: var(--teal-700); }
+.soir-contact { display: flex; gap: 8px; margin-left: auto; }
+.soir-ico { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); background: var(--surface); color: var(--teal-700); }
+.soir-service { padding: 2px 0 6px; border-top: 0; }
+.soir-service-titre { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: var(--texte-s); }
+.soir-heure-texte { display: none; }
+.soir-service + .soir-service .soir-heure-texte { display: inline; font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
+.soir-service-sous { margin: 0 0 6px; color: var(--texte-2); font-size: var(--texte-xs); overflow-wrap: anywhere; }
+.soir-attente { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 8px 16px; background: #fdf0dc; color: var(--texte); border-bottom: 1px solid var(--bord-fort); text-decoration: none; }
+.soir-attente b { color: #8a5200; }
+.soir-attention { color: #8a5200; }
+.aj .soir .point-soir-bloc, .aj .soir-plus-tard { padding: 12px 16px; border-top: 1px solid var(--bord-fort); }
+.aj .soir .soir-barre { margin: 12px 16px 16px; }
 
-/* Les deux envois d'un service : deux grandes cases à cocher côte à côte sur téléphone, 44 px au moins. */
-.soir-envois { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+/* Les envois d'un service : des cases compactes côte à côte, 44 px au moins au téléphone. */
+.soir-envois { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
 .soir-envoi { display: flex; flex-direction: column; gap: 2px; }
-.soir-puce { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px; text-align: left; font-weight: 400; background: var(--surface-2); color: var(--texte); border: 1px solid var(--bord-fort); border-radius: var(--rayon); }
-.soir-puce.cochee { background: var(--teal-100); border-color: var(--teal); }
+.soir-puce { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 4px 10px; text-align: left; font-weight: 400; background: var(--surface-2); color: var(--texte); border: 1px solid var(--bord-fort); border-radius: var(--rayon); }
+.soir-puce.cochee { background: var(--teal-100); border-color: var(--teal-700); }
 .soir-puce.partie { background: transparent; border-style: dashed; color: var(--texte-2); }
 .soir-puce:disabled { opacity: 1; cursor: default; }
 .soir-puce:disabled:not(.partie) { opacity: 0.6; }
-.soir-case { flex: 0 0 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--bord-fort); border-radius: 6px; background: var(--surface); color: #fff; }
+.soir-case { flex: 0 0 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--bord-fort); border-radius: 4px; background: var(--surface); color: #fff; }
 .soir-puce.cochee .soir-case { background: var(--teal-700); border-color: var(--teal-700); }
 .soir-puce-texte { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-.soir-puce-texte strong { font-size: var(--texte-m); }
-.soir-puce-texte span { font-size: var(--texte-s); color: var(--texte-2); overflow-wrap: anywhere; }
+.soir-puce-texte strong { font-size: var(--texte-s); font-weight: 600; }
+.soir-puce-texte span { font-size: var(--texte-xs); color: var(--texte-2); overflow-wrap: anywhere; }
 .soir-renvoyer { min-height: var(--cible); align-self: flex-start; padding: 0 4px; }
 
 /* Une alerte dans la ligne : ce qui bloque, et le geste qui le règle juste dessous. */
@@ -81,9 +98,21 @@ export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à pa
 .soir-pas .soir-gros { display: flex; justify-content: center; align-items: center; gap: 8px; text-decoration: none; }
 .soir-fin { font-size: var(--texte-l); font-weight: 600; }
 
-@media (min-width: 720px) {
-  .soir-clients { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-items: start; }
-}
+/* Large (bureau) : l'argent et les contacts sur la ligne du nom, les envois à droite du service, des icônes discrètes. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .soir { --soir-col: 84px; }
+  .soir-corps { grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; }
+  .soir-corps > * { grid-column: 1 / -1; }
+  .soir-client-tete { grid-column: 1; }
+  .soir-pied { order: 0; grid-column: 2; grid-row: 1; margin: 0; gap: 14px; }
+  .soir-nom { font-size: var(--texte-s); min-height: 32px; }
+  .soir-service { display: grid; grid-template-columns: minmax(0, 1fr) 320px; column-gap: 14px; align-items: start; }
+  .soir-service > :not(.soir-envois) { grid-column: 1; }
+  .soir-service > .soir-envois { grid-column: 2; grid-row: 1 / span 2; }
+  .soir-puce { min-height: 40px; }
+  .soir-ico { width: 30px; height: 30px; border-color: transparent; background: none; }
+  .soir-relire { flex: 0 1 auto; min-height: 40px; font-size: var(--texte-s); }
+} }
 /* Hors connexion, le bandeau est posé en bas : la barre d'envoi passe au-dessus de lui. */
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   html.synchro-visible:not(.clavier) .soir-barre { bottom: calc(var(--barre-basse, 0px) + var(--haut-synchro, 32px) + 8px); }

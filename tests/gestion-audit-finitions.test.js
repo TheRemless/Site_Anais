@@ -117,7 +117,7 @@ test("accueil Agence : des lignes de voyage sans tableau (aucun défilement hori
   // Refonte d'Aujourd'hui (06.12.2026) : le tableau « Départs dans les 60 prochains jours » est remplacé par des lignes qui passent à la ligne d'elles-mêmes.
   const vue = lire("js/views/dashboard.mjs");
   assert.doesNotMatch(vue, /tableau-accueil|class: "tableau simple/);
-  assert.match(vue, /function voyages\(cx\)/);
+  assert.match(vue, /function voyages\(cx, ids\)/);
   assert.match(vue, /tr\("Encaisser"\)[\s\S]*tr\("Reste"\)/);
   assert.match(lire("css/aujourdhui.css"), /\.aj-ligne \{ display: grid;/);
 });

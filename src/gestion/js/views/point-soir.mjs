@@ -8,14 +8,16 @@
 // Un client ne reçoit jamais deux rappels : la trace details.pickup_annonce est partagée avec le bouton WhatsApp de « Demain » (dashboard).
 import { etat, chargerDossier, recharger, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe, resumeDossier, zoneDeHotel } from "../etat.mjs";
 import { h, icone, toast, confirmer, modal } from "../ui.mjs";
-import { tr, N_, langueActive, pluriel } from "../i18n.mjs";
-import { formatDate } from "../calc.mjs";
+import { tr, N_, langueActive, pluriel, dateLongue } from "../i18n.mjs";
+import { formatDate, formatMontant } from "../calc.mjs";
 import { ajouterJours, personnesTexte, langueClient, variablesMessage, notePasseport, nomFichierVoucher, numeroVoucher, paiementDuService, controlesVoucher, lienWhatsApp } from "../operations-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { jourLocal, heureLocale, heureMinuteLocale, formatHeure } from "../contexte-org.mjs";
 import { ERREURS_ENVOI, envoiIncertain, nomConversation, motifRefusEnvoi, codeEnvoi, aConfirmerEnvoi } from "../whatsapp-calc.mjs";
 import { numeroMasque, voucherIncertain, erreurVoucher } from "../whatsapp-voucher-calc.mjs";
 import { lienWhatsApp as lienConversation } from "../agent-whatsapp-lecture.mjs";
+import { aTraiter } from "../demandes-site-calc.mjs";
+import { poserOrigine } from "../fiche-origine.mjs";
 import { joursDuPoint, pickupsDuPoint, messagePickup, modeleDuPickup, fenetreDepuis, detailsAvecAnnonce, annonceDe, sansReponse, lieuPickup, pointSoirVisible, nomsInterdits, heureNormalisee, lignesClients, envoisCoches, resumeRelecture, fileGuidee, aEcarter, servicesSansHeure, heureProposee, finDeJournee, divergenceAdultes, numeroClient } from "../point-soir-calc.mjs";
 import { CSS_POINT_SOIR } from "../point-soir-style.mjs";
 import { lienDossier } from "./commun.mjs";
@@ -814,9 +816,22 @@ function ligneClient(l, maj) {
       ...al
     );
   });
-  return h("li", { class: "soir-client" }, h("div", { class: "soir-client-tete" }, fiche, h("span", { class: "soir-numero" }, l.numero ? numeroMasque(l.numero) : tr("Sans numéro"))), ...alertes, h("ul", { class: "soir-services" }, ...services));
+  // Dessin de la maquette D (07.12.2026) : une ligne par client sur l'axe des heures, l'heure du premier service à gauche ; à droite (au téléphone
+  // dessous) l'argent du dossier et les gestes Appeler et WhatsApp vers sa conversation (le rappel, lui, part par la relecture).
+  const premier = l.services[0] && l.services[0].reservation;
+  const tel = l.numero ? String(l.numero).replace(/[^\d+]/g, "") : "";
+  const pied = h("div", { class: "soir-pied" }, argentDuClient(l), tel ? h("span", { class: "soir-contact" }, h("a", { class: "soir-ico", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: l.nom }), title: tr("Appeler") }, icone("telephone", 18)), h("a", { class: "soir-ico", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: l.nom }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
+  return h("li", { class: "soir-client" }, h("div", { class: "soir-h" }, h("time", null, (premier && premier.heure_pickup) || "—")), h("div", { class: "soir-corps" }, h("div", { class: "soir-client-tete" }, fiche, l.numero ? null : h("span", { class: "soir-numero" }, tr("Sans numéro"))), pied, ...alertes, h("ul", { class: "soir-services" }, ...services)));
 }
 const separerLieu = (t) => String(t).split("\n")[0];
+// « Reste THB 900 » ou « Soldé » : l'argent du dossier, seulement pour qui voit les finances (Taxi : le prix payé au chauffeur ne se dit pas ici).
+function argentDuClient(l) {
+  if (!peut("finances.voir") || modeTaxi() || !l.dossier_id) return null;
+  const r = resumeDossier(l.dossier_id);
+  if (!r) return null;
+  if (r.reste > 0 && ["accepte", "acompte"].includes(r.statut)) return h("span", { class: "soir-argent du" }, tr("Reste"), " ", h("b", null, formatMontant(r.reste, r.devise)));
+  return r.statut === "solde" ? h("span", { class: "soir-argent ok" }, tr("Soldé")) : null;
+}
 
 // ---- À compléter, fin de journée, WhatsApp sans réponse ------------------------------------------------------------------------------------
 function blocACompleter(demain, maj) {
@@ -910,7 +925,7 @@ function blocWhatsApp() {
 
 // ---- La section ---------------------------------------------------------------------------------------------------------------------------
 // À l'accueil comme sur l'écran #/soir (qui a déjà son titre : `titre: false`). Elle se redessine d'elle-même après chaque geste.
-export function sectionPointSoir({ titre = true } = {}) {
+export function sectionPointSoir({ titre = true, accueil = false } = {}) {
   const racine = h("section", { class: "section-jour point-soir soir", id: "point-soir" });
   const dessiner = async () => {
     const ajd = jourLocal();
@@ -928,17 +943,25 @@ export function sectionPointSoir({ titre = true } = {}) {
     const lignes = lignesClients(entrees, { jours });
     const choisis = envoisCoches(lignes, new Set(lignes.flatMap((l) => l.services.flatMap((s) => [s.rappel, s.voucher])).filter((e) => e && coche(e)).map((e) => e.cle)));
     const rel = resumeRelecture(choisis);
+    const sansNumero = lignes.filter((l) => l.demain && !l.numero).length;
+    const nbClientsDemain = lignes.filter((l) => l.services.some((s) => jours.includes(s.reservation.date_service))).length;
+    // Une demande du site pour demain, encore sans réponse : elle se dit en tête, elle mène aux demandes.
+    const attente = accueil && moduleActif("demandes_site") && peut("dossiers.lire") ? aTraiter(etat.db.demandes_site || []).filter((x) => x.date_service === demain) : [];
     const nbPartis = lignes.flatMap((l) => l.services.flatMap((s) => [s.rappel, s.voucher])).filter((e) => e && (e.etat === "deja" || e.etat === "envoye")).length;
     const barre = h(
       "div",
       { class: "soir-barre" },
-      h("p", { class: "soir-barre-texte", "aria-live": "polite" }, choisis.length ? pluriel(choisis.length, N_("{n} envoi coché pour {c}"), N_("{n} envois cochés pour {c}"), { c: nbClients(rel.clients) }) : tr("Rien de coché")),
-      h("button", { class: "principal soir-relire", type: "button", disabled: !choisis.length || S.occupe, onclick: () => relecture(lignes, dessiner) }, icone("whatsapp", 18), tr("Relire et envoyer"))
+      h("p", { class: "soir-barre-texte", "aria-live": "polite" }, sansNumero ? h("span", { class: "soir-attention" }, pluriel(sansNumero, N_("{n} client sans numéro à prévenir par l'hôtel"), N_("{n} clients sans numéro à prévenir par l'hôtel"))) : null, sansNumero ? " " : null, choisis.length ? pluriel(choisis.length, N_("{n} envoi coché pour {c}"), N_("{n} envois cochés pour {c}"), { c: nbClients(rel.clients) }) : tr("Rien de coché")),
+      h("button", { class: "principal soir-relire", type: "button", title: tr("Relire et envoyer"), disabled: !choisis.length || S.occupe, onclick: () => relecture(lignes, dessiner) }, choisis.length ? pluriel(choisis.length, N_("Vérifier et envoyer ({n} message)"), N_("Vérifier et envoyer ({n} messages)")) : tr("Vérifier et envoyer"))
     );
     racine.replaceChildren(
       ...[
       ...(titre ? [h("h2", null, icone("lune", 20), " ", tr("Point du soir"))] : []),
-      h("p", { class: "soir-intro" }, tr("Demain, {date} : {c}.", { date: formatDate(demain), c: nbClients(lignes.filter((l) => l.services.some((s) => jours.includes(s.reservation.date_service))).length) }), nbPartis ? ` ${pluriel(nbPartis, N_("{n} envoi déjà parti."), N_("{n} envois déjà partis."))}` : ""),
+      ...attente.slice(0, 1).map((x) => h("a", { class: "soir-attente", href: "#/demandes" }, h("span", null, h("b", null, tr("Demande en attente pour demain")), " ", x.nom || x.ref || ""), icone("chevron-droite", 16))),
+      // Dans Aujourd'hui, l'en-tête du jour préparé (le bandeau gris de la journée) ; seul (#/soir), la phrase d'avant.
+      accueil
+        ? h("div", { class: "aj-jt soir-jt" }, h("h2", null, modeTaxi() ? tr("Confirmations de demain, {date}", { date: dateLongue(demain) }) : tr("Préparer demain, {date}", { date: dateLongue(demain) })), h("p", null, nbClients(nbClientsDemain), nbPartis ? `, ${pluriel(nbPartis, N_("{n} envoi déjà parti"), N_("{n} envois déjà partis"))}` : ""))
+        : h("p", { class: "soir-intro" }, tr("Demain, {date} : {c}.", { date: formatDate(demain), c: nbClients(nbClientsDemain) }), nbPartis ? ` ${pluriel(nbPartis, N_("{n} envoi déjà parti."), N_("{n} envois déjà partis."))}` : ""),
       lignes.some((l) => l.demain)
         ? h("ul", { class: "soir-clients" }, lignes.filter((l) => l.demain).map((l) => ligneClient(l, dessiner)))
         : h("p", { class: "vide-court" }, tr("Aucun service demain : rien à envoyer ce soir.")),
@@ -951,6 +974,8 @@ export function sectionPointSoir({ titre = true } = {}) {
       lignes.length ? barre : null
       ].filter(Boolean)
     );
+    // La fiche d'un client ouverte d'ici revient au Point du soir, avec ses voisins dans l'ordre de l'écran.
+    poserOrigine({ libelle: N_("Point du soir"), href: accueil ? "#/" : "#/soir", ids: lignes.filter((l) => l.demain).map((l) => l.dossier_id) });
     // Après un tap sur une case, le focus reste sur elle (R449-19).
     if (S.focus) {
       const cible = [...racine.querySelectorAll("[data-cle]")].find((e) => e.dataset.cle === S.focus);

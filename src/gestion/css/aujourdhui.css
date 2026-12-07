@@ -1,174 +1,155 @@
-/* Aujourd'hui (refonte du 06.12.2026). Une seule feuille pour l'écran : les jetons (couleurs, rayons, espacements) sont ceux de app.css.
-   L'écran choisit sa mise en page d'après SA largeur (container query), pas celle de la fenêtre : avec ou sans menu latéral, un téléphone en
-   paysage ou une fenêtre étroite de bureau, il tient. Étroit : trois onglets (Journée, À faire, Point du soir). Large : la journée au centre,
-   « Préparé pour vous », les demandes, « À faire » et les encaissements dans la colonne de droite. */
+/* Aujourd'hui, dessin de la maquette D (07.12.2026). Feuille du PREMIER écran : seulement la tête, la bande et la journée ; la colonne de droite,
+   « Préparé pour vous » et « À faire » ont leurs styles avec leur code (aujourdhui-cote.mjs). L'écran choisit sa mise en page d'après SA largeur
+   (container query) : étroit, trois onglets collés en haut avec les jours ; large, le titre et les onglets sur une ligne, la journée dans une boîte
+   avec sa bande jointe, la colonne à droite. Jetons de app.css ; --aj-att : le brun « à encaisser » de la maquette (5,9 pour 1 sur blanc). */
 
-.aj { container: aj / inline-size; min-width: 0; }
+.aj { container: aj / inline-size; min-width: 0; --aj-att: #8a5200; --aj-tete: #eef4f4; --aj-col-h: 58px; --aj-colle: calc(60px + env(safe-area-inset-top)); }
 .aj *, .aj *::before, .aj *::after { box-sizing: border-box; }
-.aj-grille { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.aj-principal, .aj-bande-box { min-width: 0; }
-.aj-cote { display: contents; }
-.aj-cote > * { min-width: 0; }
-.aj-vide { color: var(--texte-2); margin: 8px 0; }
-.aj-note { color: var(--texte-2); font-size: var(--texte-s); }
-.aj .attention { color: #5a4300; }
+.aj :is(h1, h2, h3, p) { margin: 0; }
+.aj .du { color: var(--aj-att); font-weight: 600; }
+.aj .alerte { color: var(--danger); font-weight: 600; }
+.aj .ok { color: var(--teal-700); }
+.aj-vide { color: var(--texte-2); padding: 24px 16px; }
+.aj-n { margin-left: 6px; color: var(--texte-2); font-weight: 500; font-variant-numeric: tabular-nums; }
 
-/* ---- Les onglets (étroit seulement) ---- */
-.aj-onglets { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--bord); }
-.aj-onglets > button, .aj-onglets > a { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 8px; gap: 6px; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--texte-2); font-weight: 600; font-size: var(--texte-s); white-space: normal; text-align: center; }
-.aj-onglets > button[aria-pressed="true"] { color: var(--teal-700); border-bottom-color: var(--teal-600); }
-.aj-onglets .tag { margin-left: 0; }
-.aj-onglets > a { text-decoration: none; }
-.aj[data-onglet="jour"] .aj-cote > :not(.aj-prepare, .aj-prochains) { display: none; }
-.aj[data-onglet="afaire"] :is(.aj-bande-box, .aj-principal, .aj-prepare, .aj-prochains) { display: none; }
-.aj-soir { display: none; min-width: 0; }
-.aj[data-onglet="soir"] .aj-soir { display: block; }
-.aj[data-onglet="soir"] :is(.aj-bande-box, .aj-jour-tete, .aj-axe, .aj-semaine, .aj-voyages) { display: none; }
-.aj[data-onglet="soir"] .aj-cote > * { display: none; }
+/* ---- Tête : téléphone, les onglets seuls (la coque porte l'entreprise, « Feuille du jour » et la loupe) ---- */
+.aj-tete { position: sticky; top: var(--aj-colle); z-index: 6; margin: 0 -16px; background: var(--surface); border-bottom: 1px solid var(--bord-fort); }
+.aj-tete-titre { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 16px 0; }
+.aj-tete h1 { font-size: var(--texte-l); font-weight: 600; }
+.aj:not(.agence) .aj-tete-titre { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.aj-date { color: var(--texte-2); font-size: var(--texte-xs); }
+.aj-tete-droite { display: none; }
+.aj-onglets { display: flex; padding: 0 4px; }
+.aj-onglets > button { position: relative; flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 6px; background: none; border: 0; border-radius: 0; color: var(--texte-2); font-weight: 500; font-size: var(--texte-s); white-space: nowrap; }
+.aj-onglets > button[aria-pressed="true"] { color: var(--texte); font-weight: 600; background: none; }
+.aj-onglets > button[aria-pressed="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--teal-600); }
+.aj-onglets .aj-n { margin-left: 4px; }
 
-/* ---- La bande des sept jours ---- */
-.aj-bande-box .aj-bande { margin: 0; }
-.aj-prochains .section-jour { margin: 0; }
-.aj-bande { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)) minmax(48px, auto); gap: 2px; margin: 0 0 12px; }
-@container aj (max-width: 389px) { .aj-bande { grid-template-columns: repeat(7, minmax(44px, 1fr)); } .aj-semaine-bt { grid-column: 1 / -1; min-height: 44px; } }
-.aj-jour { min-width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 56px; padding: 4px 2px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-controle); color: var(--texte); font-weight: 500; line-height: 1.15; }
-.aj-jour[aria-current="date"] { background: var(--teal-100); border-color: var(--teal-600); color: var(--teal-700); }
-.aj-j-nom { font-size: 12px; text-transform: capitalize; color: var(--texte-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.aj-j-long { display: none; }
-.aj-j-num { font-size: var(--texte-m); font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
-.aj-j-cpt { font-size: 12px; color: var(--texte-2); font-variant-numeric: lining-nums tabular-nums; }
-.aj-j-cpt b { font-weight: 700; }
-.aj-unite { display: none; }
-.aj-semaine-bt { padding: 4px 6px; min-width: 48px; min-height: 44px; font-size: 12px; }
-.aj-semaine-bt .aj-j-nom { text-transform: none; color: inherit; font-weight: 600; overflow: visible; text-overflow: clip; }
+/* « Feuille du jour » dans la barre du haut de la coque (téléphone) : un bouton contour, sans icône. */
+.aj-feuille-haut { min-height: 44px; padding: 0 12px; color: var(--teal-700); font-weight: 600; font-size: var(--texte-s); white-space: nowrap; }
+.aj-feuille-haut svg { display: none; }
 
-/* ---- La journée ---- */
-.aj-jour-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 0 0 8px; }
-.aj-jour-tete h2 { margin: 0; font-size: var(--texte-l); }
-.aj-jour-tete p { margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
-.aj-axe { display: flex; flex-direction: column; gap: 8px; }
-.aj-creneau { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; align-items: start; }
-.aj-heure { display: flex; flex-direction: column; padding-top: 14px; font-variant-numeric: lining-nums tabular-nums; line-height: 1.15; }
-.aj-heure time { font-size: var(--texte-m); font-weight: 700; }
-.aj-heure small { font-size: 12px; color: var(--teal-700); font-weight: 600; }
-.aj-creneau.passe .aj-heure { color: var(--texte-2); }
-.aj-lignes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.aj-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "corps corps" "argent boutons"; gap: 4px 8px; align-items: center; padding: 4px 8px 8px 12px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); min-width: 0; }
-.aj-creneau.proche .aj-ligne.prochain { border-color: var(--teal-600); box-shadow: inset 3px 0 0 var(--teal-600); }
-.aj-ligne.passe { background: var(--fond); }
-.aj-ligne.passe .aj-corps { color: var(--texte-2); }
-.aj-ligne.annule { background: var(--fond); }
-.aj-ligne.annule .aj-qui, .aj-ligne.annule .aj-titre { text-decoration: line-through; color: var(--texte-2); }
-.aj-corps { grid-area: corps; display: flex; flex-direction: column; gap: 1px; min-width: 0; min-height: 44px; padding: 6px 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-.aj-corps:focus-visible, .aj-item-corps:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--rayon-controle); }
-.aj-qui { font-weight: 700; }
-.aj-titre { font-size: var(--texte-s); }
-.aj-detail { font-size: var(--texte-xs); color: var(--texte-2); }
-.aj-al { font-size: var(--texte-xs); font-weight: 600; color: #5a4300; }
-.aj-al.alerte { color: var(--danger); }
-.aj-argent { grid-area: argent; min-width: 0; }
-.aj-boutons { grid-area: boutons; display: flex; gap: 8px; justify-self: end; }
-.aj-ligne:not(:has(.aj-argent)) .aj-boutons { grid-column: 1 / -1; }
-.aj-contact { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; }
-.aj-geste { min-height: 44px; padding: 0 14px; flex-wrap: wrap; gap: 0 6px; text-align: center; font-size: var(--texte-s); }
-.aj-geste b { font-variant-numeric: lining-nums tabular-nums; }
-.aj-prix { font-size: var(--texte-s); font-variant-numeric: lining-nums tabular-nums; }
-.aj-prix.attention { color: #5a4300; }
-.aj-mot { font-size: var(--texte-xs); color: var(--texte-2); }
-.aj-maintenant { display: flex; align-items: center; gap: 8px; margin: 2px 0; color: var(--teal-700); font-size: 12px; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
-.aj-maintenant::before, .aj-maintenant::after { content: ""; flex: 1; height: 1px; background: var(--teal-600); }
-.aj-maintenant::before { max-width: 40px; }
-.aj-passes { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; background: var(--surface); border: 1px dashed var(--bord-fort); border-radius: var(--rayon-controle); color: var(--texte-2); font-weight: 600; font-size: var(--texte-s); text-align: left; }
-.aj-passes svg { flex: none; transition: transform var(--duree-court); }
+/* ---- La boîte de la journée et la bande des jours ---- */
+.aj-grille { min-width: 0; }
+.aj-boite { min-width: 0; margin: 0 -16px; background: var(--surface); }
+.aj-bande-box { position: sticky; top: calc(var(--aj-colle) + 45px); z-index: 5; background: var(--surface); }
+.aj-bande { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 1.5fr); border-bottom: 1px solid var(--bord-fort); }
+.aj-jour { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 52px; padding: 4px 1px; background: none; border: 0; border-left: 1px solid var(--bord); border-radius: 0; color: var(--texte); font-weight: 400; line-height: 1.2; }
+.aj-jour:first-child { border-left: 0; }
+.aj-jour[aria-current] { background: var(--teal-100); color: var(--teal-700); box-shadow: inset 0 -3px 0 var(--teal-600); }
+.aj-j-nom { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.aj-j-long, .aj-j-cpt { display: none; }
+.aj-j-num { font-size: var(--texte-l); font-weight: 600; font-variant-numeric: tabular-nums; }
+.aj-semaine-bt { flex-direction: row; font-size: var(--texte-xs); font-weight: 500; }
+/* Très étroit : chaque jour garde ses 44 px, « Semaine » passe sur sa ligne plutôt que de faire défiler. */
+@container aj (max-width: 341px) { .aj-bande { grid-template-columns: repeat(7, minmax(0, 1fr)); } .aj-semaine-bt { grid-column: 1 / -1; min-height: 44px; border-left: 0; border-top: 1px solid var(--bord); } }
+
+/* ---- En-tête d'un jour, la journée en lignes plates ---- */
+.aj-jt { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; padding: 8px 16px; background: var(--aj-tete); border-bottom: 1px solid var(--bord-fort); font-size: var(--texte-s); }
+.aj-jt h2, .aj-jt > span:first-child { font-size: var(--texte-s); font-weight: 600; }
+.aj-jt p, .aj-jt > span + span { font-size: var(--texte-xs); color: var(--texte-2); font-weight: 400; }
+.aj-jt.ajd { display: none; }
+.aj-passes { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 6px 16px; background: var(--fond); border: 0; border-bottom: 1px solid var(--bord-fort); border-radius: 0; color: var(--texte); font-weight: 400; font-size: var(--texte-s); text-align: left; }
+.aj-passes svg { flex: none; color: var(--texte-2); }
 .aj-passes[aria-expanded="true"] svg { transform: rotate(180deg); }
-.aj-passes span { min-width: 0; }
+.aj-axe.plie .aj-creneau.passe { display: none; }
+.aj-creneau { display: grid; grid-template-columns: var(--aj-col-h) minmax(0, 1fr); }
+.aj-creneau + .aj-creneau > ul, .aj-maintenant + .aj-creneau > ul { border-top: 1px solid var(--bord); }
+.aj-heure { display: flex; flex-direction: column; padding: 11px 6px 0 12px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.aj-heure time { font-size: var(--texte-s); font-weight: 600; }
+.aj-heure small { font-size: 12px; color: var(--texte-2); }
+.aj-creneau.proche .aj-heure { color: var(--teal-700); }
+.aj-creneau.proche .aj-heure small { color: var(--teal-700); font-weight: 600; }
+.aj-creneau.passe .aj-heure time { font-weight: 400; color: var(--texte-2); }
+.aj-lignes { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.aj-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "corps corps" "rappel rappel" "argent boutons"; column-gap: 8px; align-items: center; min-height: 58px; padding: 9px 8px 9px 4px; }
+.aj-ligne + .aj-ligne { border-top: 1px solid var(--bord); }
+.aj-corps { grid-area: corps; display: block; min-width: 0; color: var(--texte); text-decoration: none; line-height: 1.35; overflow-wrap: anywhere; }
+.aj-corps:hover .aj-qui { text-decoration: underline; text-underline-offset: 3px; }
+.aj-qui { display: block; font-weight: 600; font-size: var(--texte-m); }
+.aj-titre { display: block; font-size: var(--texte-s); }
+.aj-detail { display: block; font-size: var(--texte-xs); color: var(--texte-2); }
+.aj-part { display: none; }
+.aj-al { display: block; margin-top: 2px; font-size: var(--texte-xs); font-weight: 500; color: var(--aj-att); }
+.aj-al.alerte { color: var(--danger); }
+.aj-rappel { grid-area: rappel; display: inline-flex; text-decoration: none; align-items: center; gap: 2px; justify-self: start; min-height: 32px; color: var(--teal-700); font-size: var(--texte-xs); font-weight: 600; }
+.aj-ligne.passe :is(.aj-qui, .aj-titre) { color: var(--texte-2); }
+.aj-ligne.annule :is(.aj-qui, .aj-titre) { color: var(--texte-2); text-decoration: line-through; }
+.aj-argent { grid-area: argent; min-width: 0; font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
+.aj-mot { color: var(--texte-2); }
+.aj-geste { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 14px; background: var(--surface); border: 1px solid var(--aj-att); color: var(--aj-att); font-weight: 600; white-space: nowrap; text-decoration: none; }
+.aj-geste.rendre { border-color: var(--danger); color: var(--danger); }
+.aj-geste b, .aj-prix b { font-weight: 600; }
+.aj-boutons { grid-area: boutons; display: flex; gap: 8px; justify-self: end; align-self: end; }
+.aj-contact { display: inline-grid; place-items: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); color: var(--teal-700); }
+.aj-maintenant { display: grid; grid-template-columns: var(--aj-col-h) minmax(0, 1fr) auto; align-items: center; height: 24px; padding-right: 8px; }
+.aj-maintenant::before { content: ""; grid-column: 2; height: 1px; background: var(--texte); }
+.aj-maintenant span { grid-column: 3; padding: 0 6px; background: var(--texte); color: #fff; border-radius: 4px; font-size: var(--texte-xs); font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; }
 
-/* La semaine : un bloc par jour */
-.aj-semaine { display: flex; flex-direction: column; gap: 16px; }
-.aj-jour-sem h3 { margin: 0 0 8px; font-size: var(--texte-m); }
-.aj-sem-creneau { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; align-items: start; }
-.aj-sem-heure { padding-top: 14px; font-weight: 700; font-size: var(--texte-s); font-variant-numeric: lining-nums tabular-nums; }
+/* La semaine, les voyages de l'agence */
+.aj-jour-sem + .aj-jour-sem .aj-jt { border-top: 1px solid var(--bord-fort); }
+.aj-voyages + .aj-voyages .aj-jt { border-top: 1px solid var(--bord-fort); }
+.aj-vy { grid-template-areas: "corps corps" "ech boutons" "argent boutons"; }
+.aj-vy .aj-corps { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+.aj-vy-date { display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.aj-vy-date b { font-size: var(--texte-l); font-weight: 600; font-variant-numeric: tabular-nums; }
+.aj-vy-date small { font-size: 12px; color: var(--texte-2); }
+.aj-vy-ech, .aj-vy .aj-argent { padding-left: 44px; font-size: var(--texte-xs); color: var(--texte-2); }
+.aj-vy-ech.alerte { color: var(--danger); }
+.aj-vy-ech.du { color: var(--aj-att); }
 
-/* Agence : les voyages */
-.aj-voyages { margin-bottom: 16px; }
-.aj-voyages h2 { margin: 0 0 8px; }
-.aj-voyage { grid-template-areas: "corps corps" "argent boutons"; }
+/* ---- Onglets au téléphone : Journée, À faire (la colonne), Point du soir ---- */
+.aj-cote { display: none; min-width: 0; }
+.aj-soir { min-width: 0; }
+.aj[data-onglet="afaire"] .aj-boite { display: none; }
+.aj[data-onglet="afaire"] .aj-cote { display: block; margin: 0 -16px; }
+.aj[data-onglet="soir"] .aj-bande-box { display: none; }
 
-/* ---- Préparé pour vous ---- */
-.aj-prepare { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
-.aj-prepare summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 12px; cursor: pointer; list-style: none; }
-.aj-prepare summary::-webkit-details-marker { display: none; }
-.aj-prepare summary > svg { flex: none; color: var(--texte-2); transition: transform var(--duree-court); }
-.aj-prepare[open] summary > svg { transform: rotate(180deg); }
-.aj-prep-titre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.aj-prepare h2 { margin: 0; font-size: var(--texte-m); }
-.aj-prep-resume { font-size: var(--texte-xs); color: var(--texte-2); }
-.aj-prepare[open] .aj-prep-resume { display: none; }
-.aj-prepare .tag { margin-left: 0; }
-.aj-prepare ul { list-style: none; margin: 0; padding: 0 12px 4px; border-top: 1px solid var(--bord); }
-.aj-prepare li + li { border-top: 1px solid var(--bord); }
-.aj-prep-ligne { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 0; background: none; border: 0; border-radius: 0; color: var(--texte); font-weight: 600; text-align: left; text-decoration: none; justify-content: space-between; }
-.aj-prep-ligne > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
-.aj-prep-ligne svg { flex: none; color: var(--texte-2); }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .aj { --aj-colle: 0px; } } }
 
-/* ---- À faire et la colonne ---- */
-.aj-afaire, .aj-encaisse, .aj-avis, .aj-locations { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); padding: 8px 12px 12px; }
-.aj-demandes .section-jour { margin: 0; }
-.aj-bloc-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
-.aj-bloc-t h2 { margin: 0; font-size: var(--texte-m); }
-.aj-bloc-t .lien-bloc { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-weight: 600; }
-.aj-afaire h3, .aj-avis h3, .aj-locations h3 { margin: 12px 0 4px; font-size: var(--texte-s); }
-.aj-groupes, .aj-suivi, .aj-groupe ul { list-style: none; margin: 0; padding: 0; }
-.aj-groupe + .aj-groupe { border-top: 1px solid var(--bord); }
-.aj-groupe > button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 0; background: none; border: 0; border-radius: 0; color: var(--texte); font-weight: 600; text-align: left; }
-.aj-groupe > button b { font-variant-numeric: lining-nums tabular-nums; }
-.aj-groupe > button svg { flex: none; color: var(--texte-2); transition: transform var(--duree-court); }
-.aj-groupe > button[aria-expanded="true"] svg { transform: rotate(180deg); }
-.aj-groupe > button > span:first-child { flex: 1; min-width: 0; }
-.aj-somme { color: var(--texte-2); font-weight: 500; font-size: var(--texte-s); font-variant-numeric: lining-nums tabular-nums; }
-.aj-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; min-width: 0; }
-.aj-item + .aj-item { border-top: 1px solid var(--bord); }
-.aj-item-corps { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 44px; justify-content: center; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-.aj-item-corps small { color: var(--texte-2); font-size: var(--texte-xs); }
-.aj-item-geste { flex: none; min-height: 44px; padding: 0 12px; font-size: var(--texte-s); }
-.aj-taches .taches-liste { margin: 0; }
-.aj-encaisse { display: flex; flex-direction: column; gap: 8px; }
-.aj-encaisse-jour { margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
-.aj-encaisse-jour b { color: var(--texte); font-variant-numeric: lining-nums tabular-nums; }
-.aj-a-encaisser { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; color: var(--texte); text-decoration: none; font-weight: 600; flex-wrap: wrap; }
-.aj-a-encaisser small { color: var(--texte-2); font-weight: 500; }
-.aj-a-encaisser strong { font-variant-numeric: lining-nums tabular-nums; }
-
-/* ---- Large : la journée au centre, la colonne à droite ---- */
+/* ---- Large : « Aujourd'hui » et les onglets sur une ligne, la boîte de la journée, la colonne à droite ---- */
 @container aj (min-width: 760px) {
-  .aj-onglet-afaire { display: none; }
-  .aj-onglets { justify-content: flex-start; }
-  .aj-onglets > button, .aj-onglets > a { flex: 0 0 auto; padding: 0 20px; }
-  .aj-grille { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); grid-template-areas: "bande cote" "principal cote"; grid-template-rows: auto 1fr; column-gap: 24px; row-gap: 0; align-items: start; }
-  .aj-bande-box { grid-area: bande; margin-bottom: 12px; }
-  .aj-principal { grid-area: principal; }
-  .aj-cote { grid-area: cote; display: flex; flex-direction: column; gap: 12px; }
-  .aj[data-onglet] :is(.aj-bande-box, .aj-principal, .aj-prepare, .aj-prochains, .aj-cote > :not(.aj-prepare, .aj-prochains)) { display: block; }
-  .aj[data-onglet] .aj-cote > .aj-encaisse { display: flex; }
-  .aj[data-onglet="soir"] :is(.aj-bande-box, .aj-jour-tete, .aj-axe, .aj-semaine, .aj-voyages) { display: none; }
-  .aj[data-onglet="jour"] .aj-soir, .aj[data-onglet="afaire"] .aj-soir { display: none; }
-  .aj[data-onglet="soir"] .aj-soir { display: block; }
-}
-@container aj (min-width: 900px) {
-  .aj-j-nom { max-width: none; }
-  .aj-j-cpt { font-size: var(--texte-xs); }
-  .aj-unite { display: inline; }
-  .aj-jour.nomme .aj-j-nom { display: none; }
-  .aj-jour.nomme .aj-j-long { display: block; font-size: 12px; color: var(--texte-2); }
-  .aj-jour[aria-current="date"] .aj-j-long, .aj-jour[aria-current="date"] .aj-j-nom { color: var(--teal-700); }
-  .aj-creneau { grid-template-columns: 72px minmax(0, 1fr); gap: 12px; }
-  .aj-ligne { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "corps argent boutons"; gap: 4px 12px; padding: 4px 8px 4px 16px; }
-  .aj-ligne:not(:has(.aj-argent)) .aj-boutons { grid-column: auto; }
-  .aj-ligne:not(:has(.aj-argent)) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "corps boutons"; }
+  .aj-grille { --aj-col-h: 84px; }
+  .aj-tete { position: static; display: flex; align-items: stretch; gap: 24px; min-height: 52px; margin: 0 0 12px; background: none; }
+  .aj:not(.agence) .aj-tete-titre, .aj-tete-titre { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; align-items: center; gap: 12px; padding: 0; }
+  .aj-tete h1 { font-size: var(--texte-l); }
+  .aj-onglets { align-self: stretch; padding: 0; gap: 2px; }
+  .aj-onglets > button { flex: 0 0 auto; padding: 0 12px; }
+  .aj-onglet-afaire, .aj.agence .aj-onglets { display: none; }
+  .aj-tete-droite { display: flex; align-items: center; margin-left: auto; }
+  .aj-feuille { min-height: 32px; padding: 4px 10px; gap: 6px; font-size: var(--texte-xs); }
+  .aj-grille { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+  .aj-boite { margin: 0; border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
+  .aj-bande-box { position: static; }
+  .aj-bande { grid-template-columns: minmax(0, 1.3fr) repeat(6, minmax(0, 1fr)) 72px; }
+  .aj-jour { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nom num" "cpt cpt"; align-content: center; column-gap: 4px; min-height: 54px; padding: 8px 8px 8px 10px; text-align: left; }
+  .aj-j-nom { grid-area: nom; }
+  .aj-j-court { display: none; }
+  .aj-j-long { display: inline; }
+  .aj-j-num { grid-area: num; font-size: var(--texte-m); line-height: 1; }
+  .aj-j-cpt { grid-area: cpt; display: block; margin-top: 2px; font-size: 12px; color: var(--texte-2); white-space: nowrap; }
+  .aj-jour[aria-current] .aj-j-cpt { color: var(--teal-700); font-weight: 600; }
+  .aj-semaine-bt { display: flex; justify-content: center; padding: 0; }
+  .aj-jt.ajd { display: flex; }
+  .aj-passes, .aj-fini { display: none; }
+  .aj-axe.plie .aj-creneau.passe { display: grid; }
+  .aj-ligne { grid-template-columns: minmax(0, 1fr) auto 68px; grid-template-areas: "corps argent boutons" "rappel argent boutons"; column-gap: 14px; padding: 8px 12px 8px 4px; }
+  .aj-qui { display: inline; margin-right: 8px; font-size: var(--texte-s); }
+  .aj-titre { display: inline; }
+  .aj-part { display: inline; }
   .aj-argent { text-align: right; }
-  .aj-voyage { grid-template-areas: "corps argent boutons"; }
-}
-@container aj (min-width: 1100px) {
-  .aj-grille { grid-template-columns: minmax(0, 1fr) 380px; }
+  .aj-geste { min-height: 30px; padding: 2px 10px; font-size: var(--texte-xs); }
+  .aj-boutons { align-self: center; gap: 4px; }
+  .aj-contact { width: 30px; min-width: 30px; height: 30px; min-height: 30px; border-color: transparent; background: none; }
+  .aj-contact:hover { background: var(--teal-100); border-color: var(--teal-700); }
+  .aj-ligne.prochain .aj-contact { border-color: var(--bord-champ); background: var(--surface); }
+  .aj-maintenant { height: 18px; padding-right: 12px; }
+  .aj-vy { grid-template-columns: minmax(0, 1fr) 170px auto 68px; grid-template-areas: "corps ech argent boutons"; }
+  .aj-vy .aj-corps { grid-template-columns: 48px minmax(0, 1fr); }
+  .aj-vy-ech, .aj-vy .aj-argent { padding-left: 0; }
+  .aj-cote, .aj[data-onglet="afaire"] .aj-cote { display: block; margin: 0; }
+  .aj[data-onglet="afaire"] .aj-boite { display: block; }
+  .aj[data-onglet="soir"] .aj-bande-box { display: block; }
+  .aj-prep-tel { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .aj svg { transition: none !important; } }

@@ -1,24 +1,27 @@
-// Aujourd'hui, la colonne de droite (au téléphone : l'onglet « À faire », avec « Préparé pour vous » en tête de la journée) : Préparé pour vous, demandes du
-// site, À faire, encaissements. Chargée après l'affichage de la journée (dashboard.mjs). Tout vient des listes qui existent déjà ; rien ne s'écrit ici
-// sans un geste de la personne. Sans le droit de voir l'argent : aucun montant, aucune somme.
-import { etat, modifier, resumes, nomClient, nomPartenaire, reglages, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, paiementsPeriode, chargerDossier, resumeDossier } from "../etat.mjs";
+// Aujourd'hui, la colonne de droite au bureau (au téléphone : l'onglet « À faire », et « Préparé pour vous » en tête de la journée), dessinée comme la
+// maquette D (07.12.2026) : Préparé pour vous, Demandes du site (la première dépliée), À faire (tâches à cocher, lignes à geste, groupes repliables,
+// tâches pour plus tard), puis en pied « Avant de boucler » et « À encaisser ». Chargée après l'affichage de la journée (dashboard.mjs), avec ses
+// styles (ils ne pèsent pas sur la feuille du premier écran). Tout vient des listes qui existent déjà ; rien ne s'écrit ici sans un geste de la
+// personne. Sans le droit de voir l'argent : aucun montant, aucune somme.
+import { etat, modifier, resumes, nomClient, nomPartenaire, reglages, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, paiementsPeriode, chargerDossier, resumeDossier, organisation } from "../etat.mjs";
 import { h, icone } from "../ui.mjs";
 import { aFaire, formatMontant, formatSommes, formatDate, acompteDu, aMarquerEnvoye, ajouterJours, finDuMois } from "../calc.mjs";
 import { contratsAEcheance } from "../partenaires-calc.mjs";
-import { agenda, avisParClient } from "../operations-calc.mjs";
+import { agenda, avisParClient, commissionsARecevoir, personnesTexte } from "../operations-calc.mjs";
 import { envoisAFaire, minutesDe, annonceDe } from "../point-soir-calc.mjs";
 import { clientsQuiDoivent } from "../comptabilite-calc.mjs";
-import { commissionsARecevoir } from "../operations-calc.mjs";
-import { tr, N_, pluriel } from "../i18n.mjs";
+import { tr, N_, pluriel, moisLong, langueActive, localeActive } from "../i18n.mjs";
 import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
-import { mesTaches, listeTaches } from "./taches.mjs";
-import { sectionDemandesAccueil } from "./demandes-site.mjs";
+import { mesTaches, listeTaches, formulaireTache } from "./taches.mjs";
+import { demandesVisibles } from "./demandes-site.mjs";
+import { aTraiter, trierDemandes, titreDemande, numeroWhatsApp, lienWhatsAppClient } from "../demandes-site-calc.mjs";
 import { sectionCommissionsHier } from "./taxi-hier.mjs";
 import { lienDossier } from "./commun.mjs";
+import { etatRappel, prochainsServices } from "../rappel-h1-calc.mjs";
 import * as C from "../aujourdhui-calc.mjs";
 
-const COURTS = { rappels: [N_("rappel"), N_("rappels")], vouchers: [N_("voucher"), N_("vouchers")], factures: [N_("facture"), N_("factures")], confirmations: [N_("confirmation"), N_("confirmations")] };
-const LONGS = { rappels: [N_("rappel pour demain"), N_("rappels pour demain")], vouchers: [N_("voucher à envoyer"), N_("vouchers à envoyer")], factures: [N_("facture à envoyer"), N_("factures à envoyer")], confirmations: [N_("confirmation de demain à envoyer"), N_("confirmations de demain à envoyer")] };
+const COURTS = { rappels: [N_("rappel"), N_("rappels")], vouchers: [N_("voucher"), N_("vouchers")], factures: [N_("facture"), N_("factures")], confirmations: [N_("confirmation"), N_("confirmations")], relances: [N_("relance"), N_("relances")] };
+const LONGS = { rappels: [N_("rappel pour demain"), N_("rappels pour demain")], vouchers: [N_("voucher à envoyer"), N_("vouchers à envoyer")], factures: [N_("facture à envoyer"), N_("factures à envoyer")], confirmations: [N_("confirmation de demain à envoyer"), N_("confirmations de demain à envoyer")], relances: [N_("solde à relancer"), N_("soldes à relancer")] };
 const GROUPES = {
   vouchers: [N_("voucher à envoyer"), N_("vouchers à envoyer")],
   factures: [N_("facture à envoyer"), N_("factures à envoyer")],
@@ -27,6 +30,111 @@ const GROUPES = {
   commissions: [N_("commission à recevoir"), N_("commissions à recevoir")],
   confirmations: [N_("confirmation à envoyer"), N_("confirmations à envoyer")],
 };
+
+// Les styles de la colonne, de « Préparé pour vous » et des lignes de « À faire » : posés une fois avec ce code, hors de la feuille du premier écran.
+const CSS = `
+.aj-cote { background: var(--surface); }
+.aj-defil { min-width: 0; }
+.aj-defil > .aj-prepare { display: none; }
+.aj-bloc { margin: 0; padding: 8px 16px 12px; border-bottom: 1px solid var(--bord); }
+.aj-bloc-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.aj-bloc-t h2 { font-size: var(--texte-m); font-weight: 600; }
+.aj-lien { display: inline-flex; align-items: center; min-height: 44px; padding: 0; background: none; border: 0; color: var(--teal-700); font-weight: 600; font-size: var(--texte-s); text-decoration: none; }
+.aj-af, .aj-dem-l { list-style: none; margin: 0; padding: 0; }
+.aj-af > li + li, .aj-afaire .taches-liste + .aj-af > li:first-child { border-top: 1px solid var(--bord); }
+.aj-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; min-width: 0; }
+.aj-item-corps { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; min-height: 44px; color: var(--texte); text-decoration: none; overflow-wrap: anywhere; line-height: 1.3; }
+.aj-item-corps small { color: var(--texte-2); font-size: var(--texte-xs); }
+.aj-item-corps .alerte, .aj-item-corps small.alerte { color: var(--danger); font-weight: 600; }
+.aj-item > svg { flex: none; color: var(--texte-2); }
+.aj-item-geste { flex: none; min-height: 44px; padding: 0 12px; font-size: var(--texte-s); }
+.aj-groupe > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0; background: none; border: 0; border-radius: 0; color: var(--texte); font-weight: 600; text-align: left; }
+.aj-groupe > button > span:first-child { flex: 1; min-width: 0; }
+.aj-groupe > button svg { flex: none; color: var(--texte-2); }
+.aj-groupe > button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.aj-groupe > ul { list-style: none; margin: 0 0 4px; padding: 0 0 0 12px; border-left: 2px solid var(--bord); }
+.aj-somme { color: var(--texte-2); font-weight: 500; font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
+.aj-afaire .taches-liste { margin: 0; border: 0; border-radius: 0; background: none; }
+.aj-afaire .taches-liste .tache { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 0 4px; padding: 4px 0; margin: 0; background: none; border: 0; border-top: 1px solid var(--bord); border-radius: 0; }
+.aj-afaire .taches-liste .tache:first-child { border-top: 0; }
+.aj-afaire .case-tache { margin: 0 0 0 -8px; }
+.aj-afaire .tache-texte { padding-top: 10px; font-size: var(--texte-s); }
+.aj-afaire .tache-texte strong { font-weight: 600; }
+.aj-afaire .tache-meta { font-size: var(--texte-xs); }
+.aj-afaire .tache:not(.retard) .tache-meta:last-child { display: none; }
+.aj-afaire .tache-boutons { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 16px; }
+.aj-afaire .tache-boutons :is(button, .lien) { min-height: 44px; min-width: 0; padding: 0; background: none; border: 0; color: var(--teal-700); font-weight: 600; font-size: var(--texte-xs); }
+.aj-afaire .tache-boutons .danger-texte { color: var(--danger); }
+.aj-afaire .tache-form { margin: 0 0 8px; }
+.aj-fait { flex: none; color: var(--texte-2); font-size: var(--texte-xs); }
+.aj-toutes { font-size: var(--texte-xs); }
+.aj-tard-b { display: flex; align-items: center; min-height: 44px; padding: 0; background: none; border: 0; color: var(--texte-2); font-weight: 500; font-size: var(--texte-s); }
+.aj-commissions > summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; cursor: pointer; font-weight: 600; list-style: none; border-top: 1px solid var(--bord); }
+.aj-commissions > summary::-webkit-details-marker { display: none; }
+.aj-commissions > summary h2 { font-size: var(--texte-s); }
+.aj-commissions[open] > summary svg { transform: rotate(180deg); }
+.aj-commissions .section-jour { margin: 0; }
+.aj-commissions .section-jour > h2 { display: none; }
+.aj-prepare { margin: 12px 16px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.aj-prepare > summary { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 16px; cursor: pointer; list-style: none; }
+.aj-prepare > summary::-webkit-details-marker { display: none; }
+.aj-prep-titre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.aj-prep-titre h2 { font-size: var(--texte-m); font-weight: 600; color: var(--texte); }
+.aj-prep-resume { font-size: var(--texte-xs); color: var(--texte-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aj-prepare[open] .aj-prep-resume { display: none; }
+.aj-prep-n { color: var(--teal-700); font-weight: 700; font-variant-numeric: tabular-nums; }
+.aj-prepare > summary > svg { flex: none; color: var(--texte-2); }
+.aj-prepare[open] > summary > svg { transform: rotate(180deg); }
+.aj-prepare ul { list-style: none; margin: 0; padding: 0 16px; border-top: 1px solid var(--bord); }
+.aj-prepare li + li { border-top: 1px solid var(--bord); }
+.aj-prep-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 0; background: none; border: 0; border-radius: 0; color: var(--texte); font-weight: 600; text-align: left; text-decoration: none; }
+.aj-prep-ligne svg { flex: none; color: var(--texte-2); }
+.aj-dem { padding: 4px 0 8px; font-size: var(--texte-s); line-height: 1.35; }
+.aj-dem-qui { display: flex; align-items: center; gap: 8px; }
+.aj-dem-qui strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.aj-dem-qui small { color: var(--texte-2); font-size: var(--texte-xs); white-space: nowrap; }
+.aj-dem p { color: var(--texte-2); }
+.aj-dem .alerte { color: var(--danger); font-weight: 600; }
+.aj-dem-act { display: flex; gap: 8px; margin-top: 8px; }
+.aj-dem-act a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 16px; }
+.aj-dem-act .ton { color: var(--teal-700); border-color: var(--teal-700); }
+.aj-ico { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); background: var(--surface); color: var(--teal-700); }
+.aj-locations .cartes { margin: 0; }
+.aj-bas a, .aj-encaisse-jour { font-size: var(--texte-s); display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid var(--bord); color: var(--texte); text-decoration: none; }
+.aj-boucler { color: var(--teal-700) !important; font-weight: 600; }
+.aj-boucler svg { flex: none; color: var(--texte-2); }
+.aj-a-encaisser small { color: var(--texte-2); font-size: var(--texte-xs); margin-left: 6px; }
+.aj-a-encaisser strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.aj-encaisse-jour { min-height: 0; color: var(--texte-2); font-size: var(--texte-xs); border: 0; padding-bottom: 0; }
+.aj-encaisse-jour b { color: var(--texte); font-variant-numeric: tabular-nums; }
+.aj-note { padding: 8px 16px; color: var(--texte-2); font-size: var(--texte-xs); }
+@container aj (min-width: 760px) {
+  .aj-cote { position: sticky; top: 16px; display: flex; flex-direction: column; max-height: calc(100dvh - 32px); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
+  .aj-defil { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .aj-defil > .aj-prepare { display: block; }
+  .aj-bas { flex: none; border-top: 1px solid var(--bord-fort); }
+  .aj-bas a:last-child { border-bottom: 0; }
+  .aj-bloc { padding: 4px 12px 8px; }
+  .aj-bloc-t { min-height: 36px; }
+  .aj-bloc-t h2, .aj-prep-titre h2 { font-size: var(--texte-s); }
+  .aj-lien { min-height: 32px; font-size: var(--texte-xs); }
+  .aj-prepare { margin: 0; border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; }
+  .aj-prepare > summary { min-height: 48px; padding: 4px 12px; }
+  .aj-prepare ul { padding: 0 12px; }
+  .aj-item-corps { min-height: 36px; font-size: var(--texte-s); }
+  .aj-item-geste { min-height: 30px; padding: 2px 10px; font-size: var(--texte-xs); }
+  .aj-groupe > button { min-height: 40px; font-size: var(--texte-s); }
+  .aj-afaire .tache-boutons :is(button, .lien) { min-height: 28px; }
+  .aj-afaire .tache-texte { padding-top: 12px; }
+  .aj-tard-b { min-height: 36px; }
+  .aj-dem-act a { min-height: 30px; padding: 0 12px; font-size: var(--texte-xs); }
+  .aj-ico { width: 30px; height: 30px; border-color: transparent; background: none; }
+  .aj-bas a { min-height: 44px; padding: 8px 12px; }
+}`;
+function poserStyles() {
+  if (document.getElementById("aj-cote-css")) return;
+  document.head.append(h("style", { id: "aj-cote-css" }, CSS));
+}
 
 // Un dossier dont les documents sont déjà en mémoire (ceux des départs d'aujourd'hui et de demain, chargés ici une fois par ouverture).
 const charge = (id) => (etat.db.documents || []).some((d) => d.dossier_id === id) || (etat.db.paiements || []).some((p) => p.dossier_id === id);
@@ -44,7 +152,20 @@ function phrase(item, reg) {
   return tr("Devis envoyé il y a {jours}, sans réponse", { jours: pluriel(item.jours, N_("jour"), N_("jours")) });
 }
 
-export async function monterCote({ liste, cote, racine, memoire, rafraichir, redessinerJour, compteurs, choisirOnglet }) {
+// L'heure où une demande du site est arrivée : « 22:04 », « hier 22:04 », « 3 déc. 22:04 ».
+function recue(iso, ajd) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const fuseau = (organisation() || {}).fuseau || undefined;
+  const jour = new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  const heure = new Intl.DateTimeFormat(localeActive(), { timeZone: fuseau, hour: "2-digit", minute: "2-digit" }).format(d);
+  if (jour === ajd) return heure;
+  if (jour === ajouterJours(ajd, -1)) return tr("hier {heure}", { heure });
+  return `${new Intl.DateTimeFormat(localeActive(), { timeZone: fuseau, day: "numeric", month: "short" }).format(d)} ${heure}`;
+}
+
+export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, redessinerJour, compteurs, choisirOnglet }) {
+  poserStyles();
   const mienne = ++generation;
   const vivante = () => mienne === generation && cote.isConnected;
   const ajd = jourLocal();
@@ -84,8 +205,22 @@ export async function monterCote({ liste, cote, racine, memoire, rafraichir, red
     dessiner();
   };
   let encaisseJour = null;
-  // Le bloc des deux prochaines heures arrive après (son code est celui des réservations, lourd) : il se dessine dès qu'il est là.
-  let rappelsMod = null;
+
+  // Les rappels avant le départ (client, partenaire) des services des deux prochaines heures : leur état se dit sur la ligne du départ, qui mène
+  // à leur fiche (#/reservation/…, où la notification « Dans 1 h » mène aussi). Avant le 07.12.2026, un bloc « Dans les 2 prochaines heures ».
+  const noterRappels = () => {
+    const m = new Map();
+    if (reservationsActives) {
+      for (const { reservation: r } of prochainsServices(etat.db.reservations, Date.now(), { heures: 2, ecartes: dossiersAnnules(), prestationDe, fuseau: (organisation() || {}).fuseau })) {
+        const e = etatRappel(r);
+        const manque = [!e.client ? tr("client") : null, r.partenaire_id && !e.partenaire ? tr("partenaire") : null].filter(Boolean);
+        if (manque.length) m.set(r.id, tr("Rappel avant le départ à faire : {qui}", { qui: manque.join(", ") }));
+      }
+    }
+    const avant = [...memoire.rappels].join("|");
+    memoire.rappels = m;
+    if ([...m].join("|") !== avant) redessinerJour();
+  };
 
   // ---- Les données, tout de suite : rien n'attend le réseau ----
   const rs = liste || [];
@@ -113,24 +248,49 @@ export async function monterCote({ liste, cote, racine, memoire, rafraichir, red
     return { rappels, vouchers, factures, remboursements, encaissements, commissions, confirmations: confirmationsJour };
   };
 
-  // ---- Préparé pour vous ----
+  // ---- Préparé pour vous : une fois dans la colonne (bureau), une fois en tête de la journée (téléphone) ----
   const resume = (lignes) => lignes.map((l) => pluriel(l.n, ...COURTS[l.cle])).join(", ");
-  const prepare = (d) => {
-    const lignes = C.preparePourVous({ rappels: d.rappels.length, vouchers: d.vouchers, factures: d.factures, confirmations: taxi ? d.rappels.length : 0, taxi });
+  // Replié au téléphone et sur un écran bas (la colonne reste entière) ; un toucher le déplie, et il le reste.
+  const ouvertParDefaut = () => window.matchMedia("(min-width: 900px)").matches && window.innerHeight >= 1000;
+  const prepare = (d, relances) => {
+    const lignes = C.preparePourVous({ rappels: d.rappels.length, vouchers: d.vouchers, factures: d.factures, confirmations: taxi ? d.rappels.length : 0, relances, taxi });
     if (!lignes.length) return null;
-    const ouvert = memoire.preparePlie === null ? window.matchMedia("(min-width: 1020px)").matches : !memoire.preparePlie;
+    const ouvert = memoire.preparePlie === null ? ouvertParDefaut() : !memoire.preparePlie;
     const total = lignes.reduce((n, l) => n + l.n, 0);
     const ligneHtml = (l) => {
-      const texte = h("span", null, pluriel(l.n, ...LONGS[l.cle]), icone("chevron", 16));
-      if (l.cible === "soir") return h("button", { type: "button", class: "aj-prep-ligne", onclick: () => choisirOnglet("soir") }, texte);
-      if (l.un) return h("a", { class: "aj-prep-ligne", href: `#/dossier/${l.un}` }, texte);
-      return h("button", { type: "button", class: "aj-prep-ligne", onclick: () => ouvrirGroupe(l.cle) }, texte);
+      const texte = [h("span", null, pluriel(l.n, ...LONGS[l.cle])), icone("chevron-droite", 16)];
+      if (l.cible === "soir") return h("button", { type: "button", class: "aj-prep-ligne", onclick: () => choisirOnglet("soir") }, ...texte);
+      if (l.un) return h("a", { class: "aj-prep-ligne", href: `#/dossier/${l.un}` }, ...texte);
+      return h("button", { type: "button", class: "aj-prep-ligne", onclick: () => ouvrirGroupe(l.cle) }, ...texte);
     };
-    const det = h("details", { class: "aj-prepare", "aria-labelledby": "aj-prep-t", open: ouvert, ontoggle: (e) => { memoire.preparePlie = !e.target.open; } },
-      h("summary", null, h("span", { class: "aj-prep-titre" }, h("h2", { id: "aj-prep-t" }, tr("Préparé pour vous")), h("span", { class: "aj-prep-resume" }, resume(lignes))), h("span", { class: "tag" }, total), icone("chevron", 18)),
+    return h("details", { class: "aj-prepare", open: ouvert, ontoggle: (e) => { memoire.preparePlie = !e.target.open; } },
+      h("summary", null, h("span", { class: "aj-prep-titre" }, h("h2", null, tr("Préparé pour vous")), h("span", { class: "aj-prep-resume" }, resume(lignes))), h("span", { class: "aj-prep-n" }, total), icone("chevron", 18)),
       h("ul", null, lignes.map((l) => h("li", null, ligneHtml(l))))
     );
-    return det;
+  };
+
+  // ---- Demandes du site : la plus urgente dépliée, les autres derrière « Voir les N autres » ----
+  const demandes = () => {
+    if (!demandesVisibles()) return { noeud: null, n: 0 };
+    const nouvelles = trierDemandes(aTraiter(etat.db.demandes_site || []));
+    if (!nouvelles.length) return { noeud: null, n: 0 };
+    const d = nouvelles[0];
+    const wa = numeroWhatsApp(d);
+    const personnes = personnesTexte({ adultes: d.adultes, enfants: d.enfants }, langueActive());
+    const quand = d.date_service === demain ? h("span", { class: "alerte" }, tr("Part demain")) : d.date_service === ajd ? h("span", { class: "alerte" }, tr("Part aujourd'hui")) : d.date_service ? new Intl.DateTimeFormat(localeActive(), { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d.date_service}T00:00:00Z`)) : tr("Date à préciser");
+    const noeud = h("section", { class: "aj-bloc aj-demandes", "aria-labelledby": "aj-dem-t" },
+      h("div", { class: "aj-bloc-t" }, h("h2", { id: "aj-dem-t" }, tr("Demandes du site"), h("span", { class: "aj-n" }, nouvelles.length)), h("a", { class: "aj-lien", href: "#/demandes" }, nouvelles.length > 1 ? tr("Voir les {n} autres", { n: nouvelles.length - 1 }) : tr("Toutes les demandes"))),
+      h("ul", { class: "aj-dem-l" }, h("li", { class: "aj-dem" },
+        h("div", { class: "aj-dem-qui" }, h("strong", null, d.nom || d.ref || tr("Nom non donné")), h("small", null, recue(d.created_at, ajd)),
+          wa ? h("a", { class: "aj-ico", href: `tel:${wa}`, "aria-label": tr("Appeler {nom}", { nom: d.nom || "" }), title: tr("Appeler") }, icone("telephone", 16)) : null,
+          wa ? h("a", { class: "aj-ico", href: lienWhatsAppClient(d, ""), target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: d.nom || "" }), title: tr("WhatsApp") }, icone("whatsapp", 16)) : null),
+        h("p", null, titreDemande(d)),
+        h("p", null, quand, [d.heure, personnes].filter(Boolean).map((x) => ` · ${x}`).join("")),
+        // Confirmer, modifier ou refuser : sur l'écran des demandes, où la réponse au client se prépare (rien ne part d'ici).
+        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("a", { class: "bouton secondaire ton", href: "#/demandes" }, tr("Répondre")), h("a", { class: "bouton secondaire", href: "#/demandes", "aria-label": tr("Modifier ou refuser la demande") }, "…")) : null
+      ))
+    );
+    return { noeud, n: nouvelles.length };
   };
 
   // ---- À faire ----
@@ -149,11 +309,17 @@ export async function monterCote({ liste, cote, racine, memoire, rafraichir, red
   };
   const ligneItem = (x) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: x.href }, h("span", null, x.qui), h("small", null, x.sous), pastilleHotel(x)), h("a", { class: "bouton secondaire aj-item-geste", href: x.href }, x.bouton));
   // D21 (lot Listes, branché à l'assemblage) : l'Agence relance d'un geste un solde dont l'échéance est passée (message en français, rien ne part tout seul).
-  const relance = (t) => listes && agence && voirArgent && (t.type === "solde_du" || t.type === "solde_proche") && listes.soldeEnRetard({ resume: t.resume, reglages: reglages(), aujourdhui: ajd }).enRetard
-    ? h("button", { class: "secondaire aj-item-geste", type: "button", onclick: () => import("./messages-dossier.mjs").then((m) => m.ouvrirRelanceSolde({ dossierId: t.resume.dossier.id })) }, tr("Relancer le solde"))
-    : null;
+  const enRetard = (t) => !!listes && agence && voirArgent && (t.type === "solde_du" || t.type === "solde_proche") && listes.soldeEnRetard({ resume: t.resume, reglages: reglages(), aujourdhui: ajd }).enRetard;
+  // Le geste d'une ligne du suivi : relancer un solde en retard, sinon encaisser ou rembourser (fenêtre de paiement du dossier).
+  const gesteSuivi = (t) => {
+    if (enRetard(t)) return h("button", { class: "secondaire aj-item-geste", type: "button", onclick: () => import("./messages-dossier.mjs").then((m) => m.ouvrirRelanceSolde({ dossierId: t.resume.dossier.id })) }, tr("Relancer le solde"));
+    const lien = `#/dossier/${t.resume.dossier.id}?paiement=1`;
+    if (ecrireArgent && t.type === "trop_percu") return h("a", { class: "bouton secondaire aj-item-geste", href: lien }, tr("Rembourser"));
+    if (ecrireArgent && ["acompte_retard", "solde_du", "solde_proche"].includes(t.type)) return h("a", { class: "bouton secondaire aj-item-geste", href: lien }, tr("Encaisser"));
+    return null;
+  };
   const groupeHtml = (g) => {
-    if (g.items.length === 1) return h("li", { class: "aj-groupe un", "data-groupe": g.cle }, h("ul", null, ligneItem(g.items[0])));
+    if (g.items.length === 1 && !g.items[0].n) return h("li", { "data-groupe": g.cle }, h("ul", { class: "aj-af" }, ligneItem(g.items[0])));
     const ouvert = memoire.groupe === g.cle;
     const somme = (g.cle === "remboursements" || g.cle === "encaissements") && voirArgent && g.items.every((x) => x.montant != null) ? formatSommes(g.items.map((x) => ({ montant: x.montant, devise: x.devise })), reglages().devise) : "";
     return h("li", { class: "aj-groupe", "data-groupe": g.cle },
@@ -162,42 +328,63 @@ export async function monterCote({ liste, cote, racine, memoire, rafraichir, red
     );
   };
 
+  const suiviDe = () => (taxi ? [] : aFaire(voirArgent ? rs : resumes(), ajd, reglages(), { fiche: true, facturesARenvoyer: lire.renvois }));
   const blocAFaire = (d) => {
     const groupes = C.groupesAFaire(d);
-    const taches = mesTaches();
+    const toutes = mesTaches();
+    // Aujourd'hui ou en retard ; les autres (plus tard, sans échéance) derrière « N tâches pour plus tard ».
+    const taches = toutes.filter((t) => t.echeance && t.echeance <= ajd);
+    const plusTard = toutes.filter((t) => !(t.echeance && t.echeance <= ajd));
     // Le suivi des dossiers : sans le droit de voir l'argent, seuls les devis à relancer (leur phrase ne dit aucun montant). Un trop-perçu déjà dans « remboursements » ne se dit pas deux fois.
     const dejaRendus = new Set(d.remboursements.map((x) => x.dossierId));
     // « a_rembourser » (dossier annulé à rembourser) est déjà dans le groupe des remboursements : il n'est pas redit ici.
-    const suivi = taxi ? [] : aFaire(voirArgent ? rs : resumes(), ajd, reglages(), { fiche: true, facturesARenvoyer: lire.renvois }).filter((t) => t.type !== "a_rembourser" && (voirArgent || t.type === "devis_relance" || t.type === "facture_a_renvoyer") && !(t.type === "trop_percu" && dejaRendus.has(t.resume.dossier.id)));
+    const suivi = suiviDe().filter((t) => t.type !== "a_rembourser" && (voirArgent || t.type === "devis_relance" || t.type === "facture_a_renvoyer") && !(t.type === "trop_percu" && dejaRendus.has(t.resume.dossier.id)));
     const contrats = peut("partenaires.lire") && moduleActif("partenaires") && !taxi ? contratsAEcheance(etat.db.partenaires, ajd) : [];
-    const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length;
+    const av = avis();
+    const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length + av.n;
+    const lignes = [];
+    for (const g of groupes) lignes.push(groupeHtml(g));
+    for (const t of suivi) lignes.push(h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("small", null, t.resume.dossier.ref)), h("small", { class: enRetard(t) || t.type === "trop_percu" ? "alerte" : "" }, phrase(t, reglages()))), gesteSuivi(t)));
+    for (const c of contrats) lignes.push(h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/partenaire/${c.partenaire.id}`, title: tr("Contrats de partenaires à renouveler") }, h("span", null, c.partenaire.nom), h("small", { class: c.passe ? "alerte" : "" }, c.passe ? tr("Contrat terminé le {date}", { date: formatDate(c.fin) }) : tr("Contrat jusqu'au {date}, à renouveler", { date: formatDate(c.fin) }))), icone("chevron-droite", 16)));
+    lignes.push(...av.lignes);
     const corps = [];
-    if (groupes.length) corps.push(h("ul", { class: "aj-groupes" }, groupes.map(groupeHtml)));
-    if (suivi.length) corps.push(h("ul", { class: "aj-suivi" }, suivi.map((t) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("span", { class: "ref" }, t.resume.dossier.ref)), h("small", null, phrase(t, reglages()))), relance(t)))));
-    if (taches.length) corps.push(h("div", { class: "aj-taches" }, h("h3", null, tr("Mes tâches")), listeTaches(taches.slice(0, 6)), h("p", { class: "plus" }, h("a", { href: "#/taches" }, taches.length > 6 ? tr("Voir les {n} tâches", { n: taches.length }) : tr("Toutes les tâches")))));
-    if (contrats.length) corps.push(h("div", { class: "aj-contrats" }, h("h3", null, tr("Contrats de partenaires à renouveler")), h("ul", { class: "aj-suivi" }, contrats.map((c) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/partenaire/${c.partenaire.id}` }, h("span", null, c.partenaire.nom), h("small", null, c.passe ? tr("Contrat terminé le {date}", { date: formatDate(c.fin) }) : tr("Contrat jusqu'au {date}, à renouveler", { date: formatDate(c.fin) }))))))));
-    if (moduleActif("commissions")) corps.push(sectionCommissionsHier(rafraichir));
+    const ecrireTaches = peut("taches.ecrire");
+    if (memoire.formTache && ecrireTaches) corps.push(formulaireTache(null));
+    if (taches.length) corps.push(listeTaches(taches, { avecDossier: true }));
+    if (lignes.length) corps.push(h("ul", { class: "aj-af" }, lignes));
+    if (moduleActif("commissions")) {
+      const s = sectionCommissionsHier(rafraichir);
+      if (s) corps.push(h("details", { class: "aj-commissions", open: memoire.groupe === "commissions-taxi", ontoggle: (e) => { memoire.groupe = e.target.open ? "commissions-taxi" : null; } }, h("summary", null, h("h2", null, tr("Commissions à demander")), icone("chevron", 18)), s));
+    }
     if (lire.erreur) corps.push(h("p", { class: "aj-note", role: "status" }, tr("Les vouchers et les factures n'ont pas pu être comptés. Rechargez la page.")));
-    if (!n && !lire.erreur) corps.push(h("p", { class: "aj-vide" }, tr("Rien à faire aujourd'hui.")));
-    return { noeud: h("section", { class: "aj-afaire", "aria-labelledby": "aj-afaire-t" }, h("div", { class: "aj-bloc-t" }, h("h2", { id: "aj-afaire-t" }, tr("À faire"), h("span", { class: "tag" }, n)), h("a", { class: "lien-bloc", href: "#/taches" }, tr("Tâches"))), ...corps), n };
+    if (!n && !lire.erreur && !memoire.formTache) corps.push(h("p", { class: "aj-note" }, tr("Rien à faire aujourd'hui.")));
+    if (plusTard.length) {
+      corps.push(h("button", { type: "button", class: "aj-tard-b", "aria-expanded": String(!!memoire.tard), onclick: () => { memoire.tard = !memoire.tard; dessiner(); } }, pluriel(plusTard.length, N_("tâche pour plus tard"), N_("tâches pour plus tard"))));
+      if (memoire.tard) corps.push(listeTaches(plusTard, { avecDossier: true }));
+    }
+    // Toutes les tâches, de toute l'équipe, sur leur écran.
+    corps.push(h("a", { class: "aj-lien aj-toutes", href: "#/taches" }, toutes.length > 1 ? tr("Voir les {n} tâches", { n: toutes.length }) : tr("Toutes les tâches")));
+    const noeud = h("section", { class: "aj-bloc aj-afaire", "aria-labelledby": "aj-afaire-t" },
+      h("div", { class: "aj-bloc-t" }, h("h2", { id: "aj-afaire-t" }, tr("À faire"), h("span", { class: "aj-n" }, n)), ecrireTaches ? h("button", { type: "button", class: "aj-lien", "aria-expanded": String(!!memoire.formTache), onclick: () => { memoire.formTache = !memoire.formTache; dessiner(); } }, tr("Nouvelle tâche")) : h("a", { class: "aj-lien", href: "#/taches" }, tr("Tâches"))),
+      ...corps);
+    return { noeud, n, relances: suivi.filter(enRetard).length };
   };
 
   // Hier : une demande d'avis par client, même avec plusieurs services. « Demander l'avis » ouvre le message prêt et, une fois parti, note la date sur ses services.
   const avis = () => {
-    if (!reservationsActives) return { noeud: null, n: 0 };
+    if (!reservationsActives) return { lignes: [], n: 0 };
     const hier = agenda(etat.db.reservations, ajd, ecartes, { netDe, prestationDe }).hier;
     const clientIdDe = (r) => (dossier(r.dossier_id) || {}).client_id || null;
-    const demandes = avisParClient(hier, clientIdDe);
-    if (!demandes.length) return { noeud: null, n: 0 };
-    const noeud = h("section", { class: "aj-avis" }, h("h3", null, tr("Avis à demander (hier)"), h("span", { class: "tag" }, demandes.length)), h("ul", { class: "aj-groupes" }, demandes.map((g) => {
+    const liste_ = avisParClient(hier, clientIdDe);
+    const lignes = liste_.map((g) => {
       const client = etat.db.clients.find((c) => c.id === g.clientId);
-      return h("li", { class: "aj-item" }, h("span", { class: "aj-item-corps" }, h("span", null, lienDossier(client ? nomClient(client) : tr("Client inconnu"), g.premiere.dossier_id)), h("small", null, g.reservations.map((x) => x.libelle).join(" · "))),
-        g.demandeLe ? h("span", { class: "tag" }, tr("Avis demandé le {date}", { date: formatDate(g.demandeLe) })) : h("button", { class: "secondaire aj-item-geste", type: "button", onclick: async () => {
+      return h("li", { class: "aj-item" }, h("span", { class: "aj-item-corps" }, h("span", null, lienDossier(client ? nomClient(client) : tr("Client inconnu"), g.premiere.dossier_id)), h("small", null, tr("Avis à demander (hier)"), " · ", g.reservations.map((x) => x.libelle).join(" · "))),
+        g.demandeLe ? h("small", { class: "aj-fait" }, tr("Avis demandé le {date}", { date: formatDate(g.demandeLe) })) : h("button", { class: "secondaire aj-item-geste", type: "button", onclick: async () => {
           const m = await import("./reservations.mjs");
           m.messageClient(g.premiere, "avis", { surEnvoi: async () => { for (const x of g.reservations) await modifier("reservations", x.id, { details: { ...(x.details || {}), avis_demande_le: ajd } }); rafraichir(); } });
         } }, tr("Demander l'avis")));
-    })));
-    return { noeud, n: demandes.filter((g) => !g.demandeLe).length };
+    });
+    return { lignes, n: liste_.filter((g) => !g.demandeLe).length };
   };
 
   // Les locations commencées et pas encore rendues : une ligne chacune, avec la date de retour sur la carte.
@@ -205,19 +392,21 @@ export async function monterCote({ liste, cote, racine, memoire, rafraichir, red
     if (!reservationsActives) return null;
     const l = agenda(etat.db.reservations, ajd, ecartes, { netDe, prestationDe }).enCours;
     if (!l.length) return null;
-    const noeud = h("section", { class: "aj-locations" }, h("h3", null, tr("Locations en cours"), h("span", { class: "tag" }, l.length)));
+    const noeud = h("section", { class: "aj-bloc aj-locations" }, h("div", { class: "aj-bloc-t" }, h("h2", null, tr("Locations en cours"), h("span", { class: "aj-n" }, l.length))));
     import("./reservations.mjs").then((m) => noeud.append(m.listeReservations(l, { apres: rafraichir })));
     return noeud;
   };
 
-  // ---- Encaissements du jour, et ce qui reste à encaisser ----
-  const encaisse = (d) => {
+  // ---- En pied : la clôture du mois passé, l'encaissé du jour et ce qui reste à encaisser ----
+  const bas = () => {
     if (!voirArgent || taxi) return null;
-    const dus = clientsQuiDoivent(rs);
     const noeuds = [];
-    if (encaisseJour && encaisseJour.n) noeuds.push(h("p", { class: "aj-encaisse-jour" }, tr("Encaissé aujourd'hui"), " ", h("b", null, formatSommes(encaisseJour.sommes.map((s) => ({ montant: s.montant, devise: s.devise })), reglages().devise)), " ", h("span", null, pluriel(encaisseJour.n, N_("paiement"), N_("paiements")))));
-    noeuds.push(h("a", { class: "aj-a-encaisser", href: "#/encaisser" }, h("span", null, tr("À encaisser"), " ", h("small", null, pluriel(dus.length, N_("dossier"), N_("dossiers")))), h("strong", null, dus.length ? formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), reglages().devise) : "0")));
-    return h("section", { class: "aj-encaisse" }, ...noeuds);
+    // Les quinze premiers jours, le mois passé reste à boucler dans Argent (ses étapes y sont comptées).
+    if (Number(ajd.slice(8)) <= 15) noeuds.push(h("a", { class: "aj-boucler", href: "#/comptabilite" }, h("span", null, tr("Avant de boucler {mois}, voir les étapes", { mois: moisLong(ajouterJours(`${ajd.slice(0, 8)}01`, -1)) })), icone("chevron-droite", 16)));
+    if (encaisseJour && encaisseJour.n) noeuds.push(h("p", { class: "aj-encaisse-jour" }, h("span", null, tr("Encaissé aujourd'hui"), " · ", pluriel(encaisseJour.n, N_("paiement"), N_("paiements"))), h("b", null, formatSommes(encaisseJour.sommes.map((s) => ({ montant: s.montant, devise: s.devise })), reglages().devise))));
+    const dus = clientsQuiDoivent(rs);
+    noeuds.push(h("a", { class: "aj-a-encaisser", href: "#/encaisser" }, h("span", null, tr("À encaisser"), h("small", null, pluriel(dus.length, N_("dossier"), N_("dossiers")))), h("strong", null, dus.length ? formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), reglages().devise) : "0")));
+    return h("div", { class: "aj-bas" }, ...noeuds);
   };
 
   let dernier = "";
@@ -225,19 +414,19 @@ export async function monterCote({ liste, cote, racine, memoire, rafraichir, red
     if (!vivante()) return;
     const d = sync();
     const af = blocAFaire(d);
-    const demandes = sectionDemandesAccueil();
-    const p = prepare(d);
-    const av = avis();
-    // Les services des deux prochaines heures et l'état de leur rappel (client, partenaire) : la notification « Dans 1 h » y mène aussi.
-    const prochains = rappelsMod ? rappelsMod.sectionProchainsServices() : null;
-    cote.replaceChildren(...[p, prochains ? h("div", { class: "aj-prochains" }, prochains) : null, demandes ? h("div", { class: "aj-demandes" }, demandes) : null, af.noeud, av.noeud, locations(), encaisse(d)].filter(Boolean));
-    const nDemandes = demandes ? Number(demandes.querySelector(".tag") ? demandes.querySelector(".tag").textContent : 0) || 0 : 0;
-    const nAfaire = af.n + nDemandes + av.n;
+    const dem = demandes();
+    const p = prepare(d, agence ? af.relances : 0);
+    const pt = prepare(d, agence ? af.relances : 0);
+    if (prepTel) prepTel.replaceChildren(...(pt ? [pt] : []));
+    cote.replaceChildren(h("div", { class: "aj-defil" }, ...[p, dem.noeud, af.noeud, locations()].filter(Boolean)), ...[bas()].filter(Boolean));
+    const nAfaire = af.n + dem.n;
     const cle = `${nAfaire}|${d.rappels.length}`;
     if (cle !== dernier) { dernier = cle; compteurs({ afaire: nAfaire || null, soir: reservationsActives ? d.rappels.length || null : null }); }
   }
   dessiner();
-  if (reservationsActives) import("./reservation-rappel.mjs").then((m) => { rappelsMod = m; dessiner(); }).catch(() => {});
+  noterRappels();
+  // Les rappels avant le départ bougent avec l'heure : relus chaque minute, comme la journée.
+  const minuteur = setInterval(() => (vivante() ? document.visibilityState === "visible" && noterRappels() : clearInterval(minuteur)), 60000);
 
   // ---- Ce qui demande une lecture : l'argent du jour, les vouchers, les factures (après l'affichage) ----
   if (voirArgent && !taxi) paiementsPeriode(`${ajd.slice(0, 7)}-01`, finDuMois(ajd)).then((ps) => { encaisseJour = C.encaisseDuJour(ps, ajd, (id) => (resumeDossier(id) || {}).devise || reglages().devise); dessiner(); }).catch(() => {});
