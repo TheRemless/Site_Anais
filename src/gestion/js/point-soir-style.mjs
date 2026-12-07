@@ -35,6 +35,12 @@ export const CSS_POINT_SOIR = `/* Point du soir, V12 (02.12.2026). Feuille à pa
 .soir-attente b { color: #8a5200; }
 .soir-attention { color: #8a5200; }
 .aj .soir .point-soir-bloc, .aj .soir-plus-tard { padding: 12px 16px; border-top: 1px solid var(--bord-fort); }
+.soir-plus { border-top: 1px solid var(--bord-fort); }
+.soir-plus > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 4px 16px; cursor: pointer; list-style: none; font-weight: 600; }
+.soir-plus > summary::-webkit-details-marker { display: none; }
+.soir-plus > summary small { color: var(--texte-2); font-weight: 400; font-size: var(--texte-xs); }
+.soir-plus > summary svg { flex: none; color: var(--texte-2); }
+.soir-plus[open] > summary svg { transform: rotate(180deg); }
 .aj .soir .soir-barre { margin: 12px 16px 16px; }
 
 /* Les envois d'un service : des cases compactes côte à côte, 44 px au moins au téléphone. */
