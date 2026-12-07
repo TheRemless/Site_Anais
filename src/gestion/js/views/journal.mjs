@@ -32,7 +32,11 @@ function detail(l) {
   return h(
     "ul",
     { class: "journal-detail" },
-    entrees.map(([k, v]) => h("li", null, `${CHAMPS[k] ? tr(CHAMPS[k]) : k}`.replace(/^./, (c) => c.toUpperCase()), v && typeof v === "object" ? `: ${valeur(v.avant, k)} → ${valeur(v.apres, k)}` : tr(" modifié")))
+    // Sans valeurs avant et après : « Changement : les droits ». Un participe collé au champ s'accordait mal (« Les droits modifié »).
+    entrees.map(([k, v]) => {
+      const nom = CHAMPS[k] ? tr(CHAMPS[k]) : k;
+      return h("li", null, v && typeof v === "object" ? `${nom.replace(/^./, (c) => c.toUpperCase())}: ${valeur(v.avant, k)} → ${valeur(v.apres, k)}` : tr("Changement : {champ}", { champ: nom }));
+    })
   );
 }
 

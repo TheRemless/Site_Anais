@@ -3,6 +3,7 @@ import { normaliserTelephone, nettoyerTelephone } from "./partenaires-calc.mjs";
 import { tr } from "./i18n.mjs";
 import { separerNom } from "./demande-base.mjs";
 import { separerChambreLigne } from "./operations-calc.mjs";
+import { numeroAffiche } from "./demarrage-calc.mjs";
 
 // Chambre de la fiche client (Secret) : rangée en fin de première ligne de l'adresse (« Baiyok Hotel, Room 6 »), comme à la création d'un dossier,
 // pour que les vouchers et la feuille du jour la retrouvent. La fiche la montre dans son propre champ.
@@ -64,6 +65,25 @@ export function messageTelephone(raison, proposition = "") {
   if (raison === "longueur") return tr("Ce numéro n'a pas le bon nombre de chiffres pour son pays : vérifiez qu'il est complet.");
   if (raison === "illisible") return tr("Numéro coupé ou en double : laissez un seul numéro, complet, avec son indicatif.");
   return tr("Numéro illisible : écrivez-le avec son indicatif, par exemple +41 79 123 45 67.");
+}
+
+// Le numéro à lire : « +41791234567 » et « +41 79 123 45 67 » s'affichent pareil. Découpé seulement pour les pays à forme fixe (Suisse,
+// France, mobile thaï), sinon l'indicatif à part. Un numéro local ou accompagné d'un mot reste tel qu'il a été saisi : rien n'est deviné.
+const GROUPES_NUMERO = [
+  [/^41(\d{2})(\d{3})(\d{2})(\d{2})$/, "41"],
+  [/^33(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/, "33"],
+  [/^66([689]\d)(\d{3})(\d{4})$/, "66"], // code-en-dur: forme fixe des numéros d'un pays pour l'affichage, une donnée et non un défaut
+];
+export function telephoneLisible(brut) {
+  const t = String(brut || "").trim();
+  if (!/^\+[\d\s.()-]+$/.test(t)) return t;
+  const d = nettoyerTelephone(t).replace(/\D/g, "");
+  for (const [forme, indicatif] of GROUPES_NUMERO) {
+    const m = forme.exec(d);
+    if (m) return `+${indicatif} ${m.slice(1).join(" ")}`;
+  }
+  // Un numéro déjà découpé à la main (Royaume-Uni, Allemagne…) garde sa forme ; collé, seul l'indicatif est détaché.
+  return /^\+\d+$/.test(t) ? numeroAffiche(t) : t;
 }
 
 // Numéros d'un client pour les boutons Appeler et WhatsApp : l'appel accepte un numéro local tel quel, WhatsApp exige le format international.

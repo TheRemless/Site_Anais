@@ -49,6 +49,23 @@ export function dossierCorrespond(fond, mots) {
   });
 }
 
+// Une fiche (client, partenaire) : ses textes et ses téléphones, avec la même règle de numéro que la liste des dossiers.
+export function ficheCorrespond({ textes = [], telephones = [] } = {}, q = "") {
+  return dossierCorrespond(fondDeRecherche({ services: textes, telephones }), motsRecherche(q));
+}
+
+// Ce qu'on cherche d'un partenaire : nom, personne, e-mails et tous ses numéros, guichets compris. `international` ajoute la forme avec
+// indicatif d'un numéro écrit au format local (« 081… » se retrouve aussi par « +66 81… »).
+export function recherchePartenaire(p, international = () => "") {
+  const c = p.contact || {};
+  const guichets = c.guichets || [];
+  const numeros = [...(c.telephones || []).map((t) => t.numero), ...guichets.flatMap((g) => g.telephones || [])].filter(Boolean);
+  return {
+    textes: [p.nom, p.nom_thai, p.categorie, p.role, c.personne, c.line, ...(c.emails || []), ...numeros, ...guichets.flatMap((g) => [g.lieu, g.email])],
+    telephones: numeros.flatMap((n) => [n, international(n)]),
+  };
+}
+
 // Les dossiers qui répondent à la recherche, tous onglets confondus. Les services et l'hôtel ne se lisent qu'une fois par appel.
 export function lignesTrouvees(resumes, q, { reservations = [], avecLieux = false, entiteId = null, nomClient = () => "" } = {}) {
   const mots = motsRecherche(q);

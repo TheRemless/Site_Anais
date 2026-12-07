@@ -6,6 +6,9 @@ import { libelleStatut, formatMontant } from "./calc.mjs";
 import { sousTitreDossier } from "./views/commun.mjs";
 import { tr, N_, pluriel, langueActive } from "./i18n.mjs";
 import { quand } from "./agent-calc.mjs";
+import { ficheCorrespond, recherchePartenaire } from "./dossiers-recherche-calc.mjs";
+import { telephoneLisible } from "./client-calc.mjs";
+import { chiffres } from "./partenaires-calc.mjs";
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
 const sansAccents = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -55,10 +58,10 @@ function chercher(q, { tousEcrans, siteVisible }) {
     .forEach((r) => out.push(resultatDossier(r)));
   // Les fiches d'ici, puis celles qu'une autre entreprise partage (ZTP dans Secret et Taxi), avec le sigle de leur entreprise.
   clientsProposes()
-    .filter((c) => correspond(sansAccents(`${nomClient(c)} ${c.telephone} ${c.email} ${c.adresse}`)))
+    .filter((c) => ficheCorrespond({ textes: [nomClient(c), c.telephone, c.email, c.adresse], telephones: [c.telephone] }, q))
     .sort((a, b) => Number(clientEtranger(a)) - Number(clientEtranger(b)))
     .slice(0, 6)
-    .forEach((c) => out.push({ groupe: tr("Clients"), icone: "clients", titre: nomClient(c), detail: [c.telephone, (c.adresse || "").split("\n").filter(Boolean).pop()].filter(Boolean).join(" · "), droite: etiquetteClient(c), href: `#/client/${c.id}` }));
+    .forEach((c) => out.push({ groupe: tr("Clients"), icone: "clients", titre: nomClient(c), detail: [telephoneLisible(c.telephone), (c.adresse || "").split("\n").filter(Boolean).pop()].filter(Boolean).join(" · "), droite: etiquetteClient(c), href: `#/client/${c.id}` }));
   if (paletteSite && siteVisible()) {
     const { demandesPourPalette, titreDemande, STATUTS_DEMANDE } = paletteSite;
     demandesPourPalette(etat.db.demandes_site || [], mots, { titre: titreDemande, limite: 5 }).forEach((d) =>
@@ -67,7 +70,7 @@ function chercher(q, { tousEcrans, siteVisible }) {
   }
   if (peut("partenaires.lire") && moduleActif("partenaires")) {
     etat.db.partenaires
-      .filter((p) => p.actif !== false && correspond(sansAccents(`${p.nom} ${p.nom_thai} ${p.categorie} ${p.role}`)))
+      .filter((p) => p.actif !== false && ficheCorrespond(recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true })), q))
       .slice(0, 5)
       .forEach((p) => out.push({ groupe: tr("Partenaires"), icone: "partenaires", titre: p.nom, detail: p.role || p.categorie, href: `#/partenaire/${p.id}` }));
     etat.db.prestations

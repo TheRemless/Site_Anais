@@ -11,9 +11,6 @@
    "GitHub": 3,
    "Nani": 1
   },
-  "src/gestion/js/views/catalogue.mjs": {
-   "CHF": 1
-  },
   "src/gestion/js/views/confirmation.mjs": {
    "Secret Travel": 1,
    "VIP Taxi": 1,
@@ -860,6 +857,9 @@
    }
   },
   "G1b": {
+   "src/gestion/js/client-calc.mjs": {
+    "+66": 2
+   },
    "src/gestion/js/defauts-organisation.mjs": {
     "+66": 1
    },

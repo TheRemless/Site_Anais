@@ -9,7 +9,7 @@ import { lireMontant } from "../montant-calc.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operations-calc.mjs";
-import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, correspond, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
+import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
 import { prestationEnfantSeparee } from "../demande-base.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
 import { vide, cartes, introuvable } from "./commun.mjs";
@@ -25,6 +25,7 @@ const libelleCategorie = (p) => (estApporteur(p) ? tr("Apporteur d'affaires") : 
 import { prix, voitNets } from "./prix.mjs";
 import { ouvrirRecalculCommissions } from "./recalcul-commission.mjs";
 import { etatContratCalc } from "../contrat-calc.mjs";
+import { ficheCorrespond, recherchePartenaire } from "../dossiers-recherche-calc.mjs";
 
 export const GROUPES = [
   ["mer", N_("Bateaux et excursions en mer")],
@@ -98,8 +99,8 @@ export function listePartenaires() {
   const nbMasques = etat.db.partenaires.filter((p) => p.actif === false).length;
   const masques = h("input", { id: "voir-masques", type: "checkbox", checked: params.get("masques") === "1", onchange: () => dessiner() });
   const caseMasques = () => (nbMasques ? h("label", { class: "case lst-masques", for: "voir-masques" }, masques, pluriel(nbMasques, N_("Afficher le partenaire masqué ({n})"), N_("Afficher les partenaires masqués ({n})"))) : null);
-  const texteDe = (p) => `${p.nom} ${p.nom_thai} ${p.categorie} ${p.role} ${(p.contact || {}).personne || ""}`;
-  const cherche = (id) => champCherche({ id, valeur: texte, placeholder: tr("Nom, catégorie, personne"), libelle: tr("Rechercher un partenaire"), surSaisie: (v) => ((texte = v), dessiner()) });
+  const trouve = (p) => ficheCorrespond(recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true })), texte);
+  const cherche = (id) => champCherche({ id, valeur: texte, placeholder: tr("Nom, personne, téléphone"), libelle: tr("Rechercher un partenaire"), surSaisie: (v) => ((texte = v), dessiner()) });
   const ajd = jourLocal();
   const aVenir = new Map();
   for (const s of etat.db.reservations || []) if (s.partenaire_id && s.statut !== "annule" && s.date_service && s.date_service >= ajd) aVenir.set(s.partenaire_id, (aVenir.get(s.partenaire_id) || 0) + 1);
@@ -146,11 +147,11 @@ export function listePartenaires() {
     history.replaceState(null, "", `#/partenaires${u.toString() ? `?${u}` : ""}`);
     corps.replaceChildren();
     const tous = etat.db.partenaires.filter((p) => masques.checked || p.actif !== false).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || a.nom.localeCompare(b.nom));
-    const visibles = tri.trier(tous.filter((p) => correspond(texteDe(p), texte)));
+    const visibles = tri.trier(tous.filter(trouve));
     outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), h("div", { class: "lst-somme" }, ...resume(visibles)));
     pied.replaceChildren(...resume(visibles));
     // La recherche ne trouve qu'un partenaire masqué : on le dit, plutôt que « aucun partenaire ».
-    const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && correspond(texteDe(p), texte)).length;
+    const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && trouve(p)).length;
     if (!visibles.length) {
       corps.append(
         masquesTrouves
