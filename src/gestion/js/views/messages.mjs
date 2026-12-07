@@ -64,7 +64,9 @@ const modesMeteo = USAGES.find((u) => u.cle === "meteo").modes;
 USAGES.push(
   { cle: "report_meteo", pour: "client", libelle: N_("Report, date à fixer (météo ou autre raison)"), modes: modesMeteo },
   { cle: "annulation_meteo", pour: "client", libelle: N_("Annulation (météo ou autre raison)"), modes: modesMeteo },
-  { cle: "relance_solde", pour: "client", libelle: N_("Relance du solde en retard"), modes: ["sur_mesure"] }
+  { cle: "relance_solde", pour: "client", libelle: N_("Relance du solde en retard"), modes: ["sur_mesure"] },
+  { cle: "relance_devis", pour: "client", libelle: N_("Relance d'un devis sans réponse"), modes: ["sur_mesure"] },
+  { cle: "relance_acompte", pour: "client", libelle: N_("Relance d'un acompte en retard"), modes: ["sur_mesure"] }
 );
 const modeEntreprise = () => (modeTaxi() ? "taxi" : reglages().fonctionnement === "excursions" ? "excursions" : "sur_mesure");
 export const usagesProposes = (mode) => USAGES.filter((u) => u.modes.includes(mode));
@@ -86,7 +88,8 @@ async function copier(texte) {
 // `pour` : « client » ou « partenaire », seuls les messages de ce destinataire sont proposés.
 // `suite` : paragraphe ajouté en fin de texte. `surEnvoi` : appelée quand le message part (WhatsApp ouvert) ou est copié, par exemple pour passer une réservation à « Demandée ».
 // `modeles` : la liste des modèles à proposer, quand l'appelant l'a composée (le bouton WhatsApp d'un dossier, messages-dossier.mjs) ; sinon celle de l'entreprise.
-export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle = "", langue = "fr", telephone = "", pour = "client", surEnvoi = null, suite = "", modeles = null }) {
+// `modeleId` : le modèle choisi d'office ; `courriel` : { adresse, objet } pour un client qui a un e-mail.
+export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle = "", langue = "fr", telephone = "", pour = "client", surEnvoi = null, suite = "", modeles = null, modeleId = "", courriel = null }) {
   const varsDe = (l) => (typeof vars === "function" ? vars(l) : vars);
   // Les modèles de la base ; l'usage demandé (« relance »…) y manque-t-il, son modèle par défaut est proposé, jamais le premier modèle venu.
   const tous = modeles || gabaritsPropose(messagesTypes(), defautsEntreprise(), { pour, langue, cle }).liste;
@@ -121,11 +124,20 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
     // Une variable vide (informations de paiement absentes, remboursement non écrit) ne laisse pas de paragraphe vide.
     texte.value = m ? `${remplirGabarit(m.corps, vars)}${suite ? `\n\n${suite}` : ""}`.replace(/\n{3,}/g, "\n\n").trim() : "";
     aucun.hidden = !!m || !cle;
-    const vides = m ? [...new Set([...m.corps.matchAll(/\{(\w+)\}/g)].map((x) => x[1]))].filter((k) => k in vars && !String(vars[k] ?? "").trim() && !["a_heure", "telephone", "moyens", "remboursement", "le_date", "raison", "signature"].includes(k)) : [];
+    // Les variables vides, et celles que ce geste ne sait pas remplir (elles restent entre accolades dans le texte).
+    const vides = m ? [...new Set([...m.corps.matchAll(/\{(\w+)\}/g)].map((x) => x[1]))].filter((k) => (!(k in vars) || !String(vars[k] ?? "").trim()) && !["a_heure", "telephone", "moyens", "remboursement", "le_date", "raison", "signature"].includes(k)) : [];
     manque.hidden = !vides.length;
     manque.textContent = vides.length ? tr("À compléter dans le texte : {liste}.", { liste: vides.map((k) => NOMS_VARIABLES[k] ? tr(NOMS_VARIABLES[k]) : k).join(", ") }) : "";
   }
+  if (modeleId) {
+    const m = tous.find((x) => x.id === modeleId);
+    if (m) selLangue.value = m.langue;
+  }
   remplirGabarits();
+  if (modeleId && tous.some((m) => m.id === modeleId && m.langue === selLangue.value)) {
+    selGabarit.value = modeleId;
+    remplir();
+  }
   const numero = normalise(telephone);
   const fermer = modal(
     titre,
@@ -140,7 +152,8 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
         "div",
         { class: "actions" },
         numero ? h("a", { class: "bouton principal", href: "#", onclick: (e) => { e.preventDefault(); window.open(`https://wa.me/${numero.replace("+", "")}?text=${encodeURIComponent(texte.value)}`, "_blank", "noopener"); if (surEnvoi) surEnvoi(); } }, icone("whatsapp"), tr("Ouvrir dans WhatsApp")) : null,
-        h("button", { class: numero ? "secondaire" : "principal", type: "button", onclick: () => (copier(texte.value), surEnvoi && surEnvoi()) }, icone("copier"), tr("Copier"))
+        courriel && courriel.adresse ? h("a", { class: numero ? "bouton secondaire" : "bouton principal", href: "#", onclick: (e) => { e.preventDefault(); window.location.href = `mailto:${encodeURIComponent(courriel.adresse).replace(/%40/g, "@")}?subject=${encodeURIComponent(courriel.objet || "")}&body=${encodeURIComponent(texte.value)}`; if (surEnvoi) surEnvoi(); } }, tr("Ouvrir dans l'e-mail")) : null,
+        h("button", { class: numero || (courriel && courriel.adresse) ? "secondaire" : "principal", type: "button", onclick: () => (copier(texte.value), surEnvoi && surEnvoi()) }, icone("copier"), tr("Copier"))
       ),
       h("p", { class: "aide" }, tr("Les variables entre accolades sont remplies d'après la réservation ou le dossier."), tous.some((m) => m.langue === "th") ? ` ${tr("Les textes thaïs sont des propositions à faire relire avant usage.")}` : "")
     )
@@ -193,6 +206,7 @@ function formulaireMessage(m, apres) {
     h("p", { class: "aide" }, tr("Décoché, ni ce message ni le modèle de départ du même usage ne sont proposés : l'usage est désactivé dans cette langue.")),
     champ(tr("Texte"), corps, tr("Variables : {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message avec le voucher : {pickup} {jour} {paiement} {ENTREPRISE}, seul {pickup} donne l'heure « around » d'un ramassage partagé. Envoi d'une facture : {bonjour} {numero} {total}")),
     h("p", { class: "aide" }, tr("Relance du solde : {reste} {echeance} {moyens} {signature}. Report ou annulation : {le_date} {raison} {remboursement}.")),
+    h("p", { class: "aide" }, tr("Relance d'un devis : {envoye_le}. Relance d'un acompte : {acompte} {echeance}.")),
     h("div", { class: "actions" }, m.id ? h("button", { class: "danger", type: "button", onclick: async () => {
       // Supprimer le seul message d'un usage fait revenir le modèle de départ : on le dit, et on renvoie vers « Proposer ce message ».
       const defautRevient = defautsEntreprise().some((d) => d.cle === m.cle && d.langue === m.langue && !messagesTypes().some((x) => x.id !== m.id && x.cle === m.cle && x.langue === m.langue));
@@ -252,7 +266,7 @@ export function vueMessages() {
         null,
         h("h2", null, tr("{pour}, {langue}", { pour: tr(nomPour), langue: { fr: tr("en français"), en: tr("en anglais"), th: tr("en thaï") }[code] || nom })),
         code === "th" ? h("p", { class: "aide" }, tr("Propositions à faire relire par une personne qui lit le thaï avant usage réel.")) : null,
-        h("ul", { class: "cartes" }, du.map((m) => h("li", { class: `carte${m.actif === false ? " archive" : ""}` }, h("div", { class: "carte-lien statique" }, h("span", { class: "carte-titre" }, m.titre, h("span", { class: "tag" }, libelleUsage(m.cle)), sousVoucher && !sousVoucher.defaut && sousVoucher.id === m.id ? h("span", { class: "tag tag-voucher" }, tr("Utilisé sous le voucher")) : null, m.actif === false ? h("span", { class: "tag" }, tr("Désactivé")) : null), h("pre", { class: "message-texte" }, m.corps), h("span", { class: "carte-pied" }, h("span"), h("span", { class: "carte-actions" }, h("button", { class: "secondaire petit", type: "button", onclick: () => copier(m.corps) }, tr("Copier")), admin ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrir(m) }, tr("Modifier")) : null))))))
+        h("ul", { class: "cartes" }, du.map((m) => h("li", { class: `carte${m.actif === false ? " archive" : ""}` }, h("div", { class: "carte-lien statique" }, h("span", { class: "carte-titre" }, m.titre, h("span", { class: "tag" }, libelleUsage(m.cle)), sousVoucher && !sousVoucher.defaut && sousVoucher.id === m.id ? h("span", { class: "tag tag-voucher" }, tr("Utilisé sous le voucher")) : null, m.actif === false ? h("span", { class: "tag" }, tr("Désactivé")) : null), h("pre", { class: "message-texte" }, m.corps), h("span", { class: "carte-pied" }, h("span"), h("span", { class: "carte-actions" }, h("button", { class: "secondaire petit", type: "button", onclick: () => (/\{\w+\}/.test(m.corps || "") ? import("./messages-dossier.mjs").then((x) => x.ouvrirRemplissage(m, copier)) : copier(m.corps)) }, tr("Copier")), admin ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrir(m) }, tr("Modifier")) : null))))))
       );
     }));
 

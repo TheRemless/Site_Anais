@@ -206,7 +206,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   // l'accueil, redécoupait le code partagé en fichiers de plus annoncés par la page (budget du premier écran).
   let listes = null;
   Promise.all([import("./voucher-envoi-blocage.mjs"), import("./messages-dossier.mjs"), import("./listes-css.mjs")])
-    .then(([v, m, css]) => { listes = { pastillePrevenu: v.pastillePrevenu, soldeEnRetard: m.soldeEnRetard, chargerListesCss: css.chargerListesCss }; dessiner(); })
+    .then(([v, m, css]) => { listes = { pastillePrevenu: v.pastillePrevenu, soldeEnRetard: m.soldeEnRetard, relanceDuDossier: m.relanceDuDossier, derniereRelance: m.derniereRelance, chargerListesCss: css.chargerListesCss }; dessiner(); })
     .catch(() => {});
   // D5 (fiche dossier, PR 487) : une facture partie puis modifiée revient dans « À faire ». Seulement avec le droit d'écrire les documents, comme
   // « Renvoyer la facture » de la fiche ; jamais en Taxi (pas de facture). Lue dans les documents déjà en mémoire (ceux des départs proches,
@@ -336,13 +336,28 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   const ligneItem = (x) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: x.href }, h("span", null, x.qui), h("small", null, x.sous), pastilleHotel(x)), h("a", { class: "bouton secondaire aj-item-geste", href: x.href }, x.bouton));
   // D21 (lot Listes, branché à l'assemblage) : l'Agence relance d'un geste un solde dont l'échéance est passée (message en français, rien ne part tout seul).
   const enRetard = (t) => !!listes && agence && voirArgent && (t.type === "solde_du" || t.type === "solde_proche") && listes.soldeEnRetard({ resume: t.resume, reglages: reglages(), aujourdhui: ajd }).enRetard;
-  // Le geste d'une ligne du suivi : relancer un solde en retard, sinon encaisser ou rembourser (fenêtre de paiement du dossier).
+  // Devis sans réponse et acompte en retard (Agence, audit du 07.12.2026) : la relance d'un geste. L'acompte cite un montant : pour qui voit l'argent.
+  const relanceDe = (t) => {
+    if (!listes || !agence || !["devis_relance", "acompte_retard"].includes(t.type)) return null;
+    const x = listes.relanceDuDossier({ resume: t.resume, reglages: reglages(), aujourdhui: ajd });
+    return x && (x.type === "devis" || voirArgent) ? x : null;
+  };
+  const LIBELLES_RELANCE = { devis: N_("Relancer le devis"), acompte: N_("Relancer l'acompte"), solde: N_("Relancer le solde") };
+  const boutonRelance = (t, type) => h("button", { class: "secondaire aj-item-geste", type: "button", onclick: () => import("./messages-dossier.mjs").then((m) => m.ouvrirRelance({ dossierId: t.resume.dossier.id, type })) }, tr(LIBELLES_RELANCE[type]));
+  const relanceLe = (t) => {
+    const type = enRetard(t) ? "solde" : (relanceDe(t) || {}).type;
+    const le = type ? listes.derniereRelance(etat.db.taches, t.resume.dossier.id, type) : "";
+    return le ? h("small", null, tr("Relancé le {date}", { date: formatDate(le) })) : null;
+  };
+  // Le geste d'une ligne du suivi : relancer (solde, acompte ou devis), encaisser, ou rembourser (fenêtre de paiement du dossier).
   const gesteSuivi = (t) => {
     if (enRetard(t)) return h("button", { class: "secondaire aj-item-geste", type: "button", onclick: () => import("./messages-dossier.mjs").then((m) => m.ouvrirRelanceSolde({ dossierId: t.resume.dossier.id })) }, tr("Relancer le solde"));
     const lien = `#/dossier/${t.resume.dossier.id}?paiement=1`;
     if (ecrireArgent && t.type === "trop_percu") return h("a", { class: "bouton secondaire aj-item-geste", href: `#/dossier/${t.resume.dossier.id}?paiement=rembourser` }, tr("Rembourser"));
-    if (ecrireArgent && ["acompte_retard", "solde_du", "solde_proche"].includes(t.type)) return h("a", { class: "bouton secondaire aj-item-geste", href: lien }, tr("Encaisser"));
-    return null;
+    const x = relanceDe(t);
+    const relance = x ? boutonRelance(t, x.type) : null;
+    const encaisser = ecrireArgent && ["acompte_retard", "solde_du", "solde_proche"].includes(t.type) ? h("a", { class: "bouton secondaire aj-item-geste", href: lien }, tr("Encaisser")) : null;
+    return relance && encaisser ? h("span", { class: "aj-gestes" }, relance, encaisser) : relance || encaisser;
   };
   const groupeHtml = (g) => {
     if (g.items.length === 1 && !g.items[0].n) return h("li", { "data-groupe": g.cle }, h("ul", { class: "aj-af" }, ligneItem(g.items[0])));
@@ -370,7 +385,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length + av.n;
     const lignes = [];
     for (const g of groupes) lignes.push(groupeHtml(g));
-    const ligneSuivi = (t) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("small", null, t.resume.dossier.ref)), h("small", { class: enRetard(t) || t.type === "trop_percu" ? "alerte" : "" }, phrase(t, reglages()))), gesteSuivi(t));
+    const ligneSuivi = (t) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("small", null, t.resume.dossier.ref)), h("small", { class: enRetard(t) || t.type === "trop_percu" ? "alerte" : "" }, phrase(t, reglages())), relanceLe(t)), gesteSuivi(t));
     // Les soldes en retard (Agence) d'abord, ensemble : « N soldes à relancer » de « Préparé pour vous » y mène.
     const retards = suivi.filter(enRetard);
     if (retards.length) lignes.push(h("li", { "data-groupe": "relances" }, h("ul", { class: "aj-af" }, retards.map(ligneSuivi))));

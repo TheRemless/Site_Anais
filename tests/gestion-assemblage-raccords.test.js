@@ -82,10 +82,12 @@ test("D19 et D21 : pastille et relance par des modules déjà chargés à la dem
   const fiche = lire("src/gestion/js/views/dossier.mjs");
   const cote = lire("src/gestion/js/views/aujourdhui-cote.mjs");
   assert.match(fiche, /Promise\.all\(\[import\("\.\/voucher-envoi-blocage\.mjs"\), import\("\.\/listes-css\.mjs"\)\]\)/);
-  assert.match(fiche, /const relancerSolde = droit\.finances && !excursions && !taxi && r\.reste > 0 \?/);
-  assert.match(fiche, /import\("\.\/messages-dossier\.mjs"\)\.then\(\(m\) => \{\n\s+if \(!m\.soldeEnRetard\(/);
+  // 07.12.2026 : la relance couvre aussi le devis (sans montant) ; l'acompte et le solde restent réservés à qui voit l'argent.
+  assert.match(fiche, /const relancer = !excursions && !taxi && \(r\.statut === "devis_envoye" \|\| \(droit\.finances && r\.reste > 0\)\) \?/);
+  assert.match(fiche, /return x && \(x\.type === "devis" \|\| droit\.finances\) \? x : null;/);
+  assert.match(cote, /return x && \(x\.type === "devis" \|\| voirArgent\) \? x : null;/);
   assert.match(cote, /const enRetard = \(t\) => !!listes && agence && voirArgent && \(t\.type === "solde_du" \|\| t\.type === "solde_proche"\) && listes\.soldeEnRetard\(/);
-  assert.match(lire("src/gestion/js/views/messages-dossier.mjs"), /^export \{ soldeEnRetard \} from "\.\.\/messages-calc\.mjs";$/m);
+  assert.match(lire("src/gestion/js/views/messages-dossier.mjs"), /^export \{ soldeEnRetard, relanceDuDossier, derniereRelance \} from "\.\.\/messages-calc\.mjs";$/m);
 });
 
 test("Signaler remplace la carte « Amélioration de l'outil » : l'outil n'est plus envoyé, éditrice comprise ; les demandes faites restent lisibles", () => {

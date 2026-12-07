@@ -1,20 +1,21 @@
 // Messages aux clients depuis un dossier (refonte, lot Listes, 06.12.2026) : D21 « Relancer le solde » et D6 les modèles du bouton WhatsApp de la
 // fiche. Chargé à l'appel par messages.mjs (ouvrirRelanceSolde, ouvrirModelesWhatsApp) : le premier écran n'en porte pas le poids. Les calculs
 // (qui est en retard, quel service, quelles variables) sont dans messages-calc.mjs.
-import { etat, reglages, peut, resumeDossier, chargerDossier, nomClient, partenaireDe, entiteActive } from "../etat.mjs";
-import { toast, h, champ } from "../ui.mjs";
+import { etat, reglages, peut, resumeDossier, chargerDossier, nomClient, partenaireDe, entiteActive, inserer, supprimer, resumes, modeExcursions } from "../etat.mjs";
+import { toast, h, champ, modal, saisie } from "../ui.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { notePasseport, gabaritsPropose, langueClient } from "../operations-calc.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 // soldeEnRetard est aussi rendu ici pour la fiche et Aujourd'hui (assemblage) : ils chargent ce module à la demande plutôt que messages-calc.mjs seul.
-export { soldeEnRetard } from "../messages-calc.mjs";
-import { MESSAGE_RELANCE_SOLDE, MESSAGES_METEO_EN, estAgence, soldeEnRetard, RAISON_REFUS, variablesRelanceSolde, RAISONS_ANNULATION, servicesDuDossier, servicePropose, usageParDefaut, variablesModeleDossier } from "../messages-calc.mjs";
+export { soldeEnRetard, relanceDuDossier, derniereRelance } from "../messages-calc.mjs";
+import { MESSAGE_RELANCE_SOLDE, MESSAGES_METEO_EN, estAgence, soldeEnRetard, RAISON_REFUS, variablesRelanceSolde, RAISONS_ANNULATION, servicesDuDossier, servicePropose, usageParDefaut, variablesModeleDossier, relanceDuDossier, derniereRelance, variablesRelance, MESSAGES_RELANCE, TITRES_RELANCE, USAGES_REMPLIS_AILLEURS } from "../messages-calc.mjs";
+import { lignesTrouvees } from "../dossiers-recherche-calc.mjs";
 import { ouvrirMessage, messagesTypes, NOMS_VARIABLES } from "./messages.mjs";
 import { tr, N_ } from "../i18n.mjs";
 
 // Les noms lisibles des variables propres à ces messages, pour la phrase « À compléter dans le texte : … ».
-Object.assign(NOMS_VARIABLES, { reste: N_("montant restant"), echeance: N_("échéance du solde"), le_date: N_("date du service"), raison: N_("raison") });
+Object.assign(NOMS_VARIABLES, { reste: N_("montant restant"), echeance: N_("échéance"), acompte: N_("montant de l'acompte"), envoye_le: N_("date d'envoi du devis"), le_date: N_("date du service"), raison: N_("raison") });
 
 // Les coordonnées de l'entreprise telles que les messages les citent.
 const entrepriseDuMessage = () => ({ nom: (reglages().emetteur || {}).nom || (entiteActive() || {}).nom || "", telephone: (reglages().emetteur || {}).telephone || "" });
@@ -24,7 +25,29 @@ const RELANCE_DEFAUT = [MESSAGE_RELANCE_SOLDE];
 // Les usages que le bouton WhatsApp d'un dossier propose dans son choix de modèles (ceux qui n'ont besoin que du dossier et d'un service).
 // La météo n'est dite que si la personne la choisit, ou si l'appelant (la fiche, juste après « Reporter ») la demande par l'usage : un service sans date n'est pas toujours reporté pour la météo.
 const RAISON_DEMANDEE = ["report_meteo", "annulation_meteo"];
-const CLES_PROPOSEES = ["confirmation", "rappel", "avis", "meteo", "report_meteo", "annulation_meteo", "relance_solde"];
+const CLES_PROPOSEES = ["confirmation", "rappel", "avis", "meteo", "report_meteo", "annulation_meteo", "relance_solde", "relance_devis", "relance_acompte"];
+
+// L'objet de l'e-mail d'une relance (les clients sans WhatsApp).
+const OBJETS_RELANCE = { devis: "Votre devis {reference}", acompte: "Acompte pour votre voyage {reference}", solde: "Solde de votre voyage {reference}" };
+const courrielRelance = (client, type, reference) => (client.email ? { adresse: client.email, objet: OBJETS_RELANCE[type].replace("{reference}", reference || "") } : null);
+
+// Une fois le message ouvert ou copié, une tâche faite le note dans le dossier : « Relancé le … » sur la fiche et sur Aujourd'hui. Une seule par
+// jour et par genre ; « Annuler » la retire. Sans le droit d'écrire des tâches, rien n'est noté.
+const enCoursDeNote = new Set();
+export async function noterRelance(dossierId, type) {
+  const cle = `${dossierId}:${type}`;
+  const jour = aujourdhui();
+  if (!peut("taches.ecrire") || enCoursDeNote.has(cle) || derniereRelance(etat.db.taches, dossierId, type) === jour) return;
+  enCoursDeNote.add(cle);
+  try {
+    const t = await inserer("taches", { dossier_id: dossierId, titre: TITRES_RELANCE[type], description: "", echeance: jour, assignee_id: etat.session.id, fait: true, fait_le: new Date().toISOString(), fait_par: etat.session.id });
+    toast(tr("Relance notée dans les tâches du dossier."), false, { action: tr("Annuler"), faire: () => supprimer("taches", t.id).catch((err) => toast(err.message, true)) });
+  } catch {
+    // Le message est parti : seule la note manque.
+  } finally {
+    enCoursDeNote.delete(cle);
+  }
+}
 
 // Les modèles proposés dans la fenêtre : ceux de l'entreprise (comme ouvrirMessage), plus le modèle de départ de chacun des usages `cles` quand
 // l'entreprise n'a pas enregistré le sien (un usage enregistré, même modifié, reste le sien).
@@ -76,6 +99,34 @@ export async function ouvrirRelanceSolde({ dossierId } = {}) {
     // Seulement les modèles de la relance : un autre modèle resterait sans les variables du service (prestation, date, hôtel) et sans bandeau pour le dire.
     modeles: modelesPour({ cles: ["relance_solde"], defautsEnPlus: RELANCE_DEFAUT, langue: "fr" }).filter((m) => m.cle === "relance_solde"),
     vars: variablesRelanceSolde({ resume, retard, client, reglages: reglages(), entreprise: entrepriseDuMessage() }),
+    courriel: courrielRelance(client, "solde", resume.dossier.ref),
+    surEnvoi: () => noterRelance(dossierId, "solde"),
+  });
+  ajouterChamps([], { numero: chiffres(client.telephone), usages: {} });
+  return fermer;
+}
+
+// « Relancer le devis » et « Relancer l'acompte » (Aujourd'hui, fiche du dossier) : le message prêt, en français, que la personne relit puis
+// ouvre dans WhatsApp, dans son e-mail, ou copie. L'acompte cite un montant : il demande le droit de voir l'argent, le devis non.
+export async function ouvrirRelance({ dossierId, type } = {}) {
+  if (type === "solde") return ouvrirRelanceSolde({ dossierId });
+  if (type === "acompte" && !peut("finances.voir")) return void toast(tr("Vous n'avez pas le droit de voir les montants : la relance de l'acompte en contient."), true);
+  try { await chargerDossier(dossierId); } catch { /* le résumé déjà chargé suffit */ }
+  const resume = resumeDossier(dossierId);
+  const relance = relanceDuDossier({ resume, reglages: reglages(), aujourdhui: aujourdhui() });
+  if (!relance || relance.type !== type) return void toast(type === "devis" ? tr("Ce devis n'attend plus de réponse : rien à relancer.") : tr("Aucun acompte en retard sur ce dossier : rien à relancer."), true);
+  const client = clientDuDossier(resume.dossier);
+  const cle = `relance_${type}`;
+  const fermer = ouvrirMessage({
+    titre: type === "devis" ? tr("Relance du devis à {nomClient}", { nomClient: nomClient(client) }) : tr("Relance de l'acompte à {nomClient}", { nomClient: nomClient(client) }),
+    pour: "client",
+    cle,
+    langue: "fr",
+    telephone: client.telephone || "",
+    modeles: modelesPour({ cles: [cle], defautsEnPlus: [MESSAGES_RELANCE[type]], langue: "fr" }).filter((m) => m.cle === cle),
+    vars: variablesRelance({ resume, relance, client, reglages: reglages(), entreprise: entrepriseDuMessage() }),
+    courriel: courrielRelance(client, type, resume.dossier.ref),
+    surEnvoi: () => noterRelance(dossierId, type),
   });
   ajouterChamps([], { numero: chiffres(client.telephone), usages: {} });
   return fermer;
@@ -86,7 +137,8 @@ export async function ouvrirRelanceSolde({ dossierId } = {}) {
 // d'abord suit l'état : service sans date (reporté), annulé, veille du service, après le service, solde en retard (Agence). Un dossier à plusieurs
 // services demande lequel est concerné. `reservationId` : le service visé ; `dateOrigine` : sa date avant le report (la réservation reportée n'en
 // a plus) ; `cle` : l'usage voulu (par exemple « report_meteo » juste après « Reporter, date à fixer »).
-export function ouvrirModelesWhatsApp({ dossierId, reservationId = "", dateOrigine = "", cle = "" } = {}) {
+// `modele` : le message type d'où l'on vient (écran Messages) : proposé et choisi d'office.
+export function ouvrirModelesWhatsApp({ dossierId, reservationId = "", dateOrigine = "", cle = "", modele = null } = {}) {
   const dossier = etat.db.dossiers.find((d) => d.id === dossierId);
   if (!dossier) return void toast(tr("Dossier introuvable."), true);
   const client = clientDuDossier(dossier);
@@ -98,7 +150,10 @@ export function ouvrirModelesWhatsApp({ dossierId, reservationId = "", dateOrigi
   // Le solde en retard n'a de sens, et le montant ne se montre, que pour l'Agence et une personne qui voit les montants.
   const resume = agence && peut("finances.voir") ? resumeDossier(dossierId) : null;
   const retard = resume ? soldeEnRetard({ resume, reglages: reglages(), aujourdhui: ajd }) : { enRetard: false };
-  const usage = usageParDefaut({ agence, dossier, service, aujourdhui: ajd, enRetard: retard.enRetard, demande: cle });
+  // Devis sans réponse ou acompte en retard : leurs variables et leur modèle. L'acompte cite un montant, le devis non.
+  const trouvee = agence ? relanceDuDossier({ resume: resumeDossier(dossierId), reglages: reglages(), aujourdhui: ajd }) : null;
+  const autre = trouvee && (trouvee.type === "devis" || (trouvee.type === "acompte" && peut("finances.voir"))) ? trouvee : null;
+  const usage = usageParDefaut({ agence, dossier, service, aujourdhui: ajd, enRetard: retard.enRetard, relance: autre ? autre.type : "", demande: cle });
   const entreprise = { ...entrepriseDuMessage(), lien_avis: ((reglages().emetteur || {}).lien_avis || "").trim(), devise: reglages().devise || "" };
   // Trajet vers ou depuis une destination à passeport : même note que le bouton « Message client » de la réservation.
   const trajet = service && service.trajet_id ? (etat.db.trajets || []).find((t) => t.id === service.trajet_id) : null;
@@ -117,10 +172,52 @@ export function ouvrirModelesWhatsApp({ dossierId, reservationId = "", dateOrigi
     const base = variablesModeleDossier({ reservation: r, client, dossier, partenaire: (r && partenaireDe(r.partenaire_id)) || {}, entreprise, langue: l, dateOrigine: duServiceDemande ? dateOrigine : "", raison: valeur("raison", "autre"), remboursement: valeur("remboursement", "") });
     // La relance du solde : ses variables sont toujours là (vides hors retard, la fenêtre dit alors ce qui manque) ; la référence est celle du dossier.
     const relance = retard.enRetard ? variablesRelanceSolde({ resume, retard, client, reglages: reglages(), entreprise }) : { reste: "", echeance: "", moyens: "", signature: "" };
-    return { ...base, ...(agence ? { reference: dossier.ref || base.reference } : {}), reste: relance.reste, echeance: relance.echeance, moyens: relance.moyens, signature: relance.signature || "", bonjour: `${l === "fr" ? "Bonjour" : "Hello"}${base.prenom ? ` ${base.prenom}` : ""},` };
+    const suiteRelance = autre ? variablesRelance({ resume: resumeDossier(dossierId), relance: autre, client, reglages: reglages(), entreprise }) : null;
+    return { ...base, ...(agence ? { reference: dossier.ref || base.reference, envoye_le: "", acompte: "" } : {}), reste: relance.reste, echeance: relance.echeance, moyens: relance.moyens, signature: relance.signature || "", bonjour: `${l === "fr" ? "Bonjour" : "Hello"}${base.prenom ? ` ${base.prenom}` : ""},`, ...(suiteRelance ? { envoye_le: suiteRelance.envoye_le, acompte: suiteRelance.acompte, echeance: suiteRelance.echeance, moyens: suiteRelance.moyens, signature: suiteRelance.signature } : {}) };
   };
-  const modeles = modelesPour({ cles: CLES_PROPOSEES, defautsEnPlus: agence ? (retard.enRetard ? RELANCE_DEFAUT : []) : MESSAGES_METEO_EN, langue });
-  const fermer = ouvrirMessage({ titre: tr("Message à {nomClient}", { nomClient: nomClient(client) }), pour: "client", cle: usage, langue, telephone: client.telephone || "", modeles, suite, vars });
+  const proposes = modelesPour({ cles: CLES_PROPOSEES, defautsEnPlus: agence ? [...(retard.enRetard ? RELANCE_DEFAUT : []), ...(autre ? [MESSAGES_RELANCE[autre.type]] : [])] : MESSAGES_METEO_EN, langue });
+  const modeles = modele ? [modele, ...proposes.filter((m) => m.id !== modele.id)] : proposes;
+  // Une relance partie d'ici se note comme les autres.
+  const surEnvoi = () => {
+    const choisi = modeles.find((m) => m.id === (document.getElementById("msg-gabarit") || {}).value);
+    if (choisi && /^relance_(devis|acompte|solde)$/.test(choisi.cle || "")) noterRelance(dossierId, choisi.cle.slice("relance_".length));
+  };
+  const fermer = ouvrirMessage({ titre: tr("Message à {nomClient}", { nomClient: nomClient(client) }), pour: "client", cle: modele ? modele.cle : usage, langue: modele ? modele.langue : langue, telephone: client.telephone || "", modeles, suite, vars, modeleId: modele ? modele.id : "", surEnvoi });
   ajouterChamps(champs, { numero: chiffres(client.telephone), usages: Object.fromEntries(modeles.map((m) => [m.id, m.cle])) });
   return fermer;
 }
+
+// « Copier » sur l'écran Messages (audit du 07.12.2026) : un message à variables ne se copie plus tel quel. On choisit le dossier, le texte se
+// remplit, puis il s'ouvre dans WhatsApp ou se copie. « Copier avec les accolades » reste là pour reprendre le modèle ailleurs.
+const AILLEURS = {
+  document: N_("Ce message se remplit à l'envoi du devis ou de la facture : ouvrez le dossier, puis « Envoyer »."),
+  voucher: N_("Ce message accompagne le voucher : il se remplit quand vous l'envoyez depuis le dossier."),
+  demande: N_("Ce message se remplit depuis la demande à laquelle vous répondez."),
+  commissions: N_("Ce message se remplit depuis les commissions à demander au chauffeur."),
+};
+export function ouvrirRemplissage(modele, copierBrut) {
+  let fermer = null;
+  const brut = h("button", { class: "lien", type: "button", onclick: () => (fermer(), copierBrut(modele.corps)) }, tr("Copier avec les accolades"));
+  const ailleurs = modele.pour === "partenaire" ? "commissions" : USAGES_REMPLIS_AILLEURS[modele.cle];
+  if (ailleurs) {
+    fermer = modal(tr("Copier un message"), h("div", { class: "modal-corps" }, h("p", null, tr(AILLEURS[ailleurs])), h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Compris")), brut)), { protege: false });
+    return fermer;
+  }
+  const champRecherche = saisie(h("input", { id: "remplir-dossier", type: "search", placeholder: tr("Nom, numéro, référence…"), autocomplete: "off" }), "recherche");
+  const liste = h("ul", { class: "choix-dossiers", role: "list" });
+  const choisir = (id) => {
+    fermer();
+    ouvrirModelesWhatsApp({ dossierId: id, modele });
+  };
+  const dessiner = () => {
+    const q = champRecherche.value;
+    const tous = resumes().filter((r) => !r.dossier.annule).sort((a, b) => String(b.dossier.created_at).localeCompare(String(a.dossier.created_at)));
+    const trouves = (q.trim() ? lignesTrouvees(tous, q, { reservations: etat.db.reservations, avecLieux: modeExcursions(), entiteId: etat.entiteId, nomClient }) : tous).slice(0, 8);
+    liste.replaceChildren(...(trouves.length ? trouves.map((r) => h("li", null, h("button", { class: "secondaire choix-dossier", type: "button", onclick: () => choisir(r.dossier.id) }, h("strong", null, nomClient(r.client)), h("span", null, r.dossier.ref)))) : [h("li", { class: "vide-court" }, tr("Aucun dossier ne correspond."))]));
+  };
+  champRecherche.addEventListener("input", dessiner);
+  dessiner();
+  fermer = modal(tr("Pour quel dossier ?"), h("div", { class: "modal-corps" }, champ(tr("Rechercher un dossier"), champRecherche), liste, brut), { protege: false });
+  return fermer;
+}
+

@@ -7,7 +7,7 @@
 // D6 : les modèles proposés par le bouton WhatsApp de la fiche. Quel service, quel modèle d'abord, et les variables propres au report ou à
 //   l'annulation pour la météo. Rien n'est inventé : sans date d'origine, la phrase n'en dit pas ; le remboursement n'est dit que si la
 //   personne l'écrit dans le champ prévu.
-import { echeanceSolde, joursEntre, montantEnDevise, devisePar } from "./calc.mjs";
+import { echeanceSolde, echeanceAcompte, acompteDu, arrondi, joursEntre, montantEnDevise, devisePar } from "./calc.mjs";
 import { dateTexte, estFraisDeParc, cleMessageReservation, variablesMessage } from "./operations-calc.mjs";
 import { N_ } from "./i18n.mjs";
 
@@ -19,6 +19,58 @@ export const estAgence = (reglages) => !reglages || !reglages.fonctionnement || 
 // Variables : {bonjour}, {reste} (montant et devise du dossier), {reference}, {echeance}, {moyens} (les informations de paiement de l'entreprise,
 // vide si elle n'en a pas), {signature} (« , » puis le nom de l'entreprise, rien sans nom). Calculées par variablesRelanceSolde, jamais refaites à la main.
 export const MESSAGE_RELANCE_SOLDE = { id: "relance-solde-fr", pour: "client", cle: "relance_solde", titre: "Relance du solde en retard", langue: "fr", corps: "{bonjour}\n\nSauf erreur de notre part, il reste {reste} à régler pour votre voyage {reference}. Le solde était attendu le {echeance}.\n\nPouvez-vous nous dire quand le règlement partira ? Si c'est déjà fait, ne tenez pas compte de ce message.\n\n{moyens}\n\nBonne journée{signature}" };
+
+// Relances d'un devis sans réponse et d'un acompte pas arrivé (audit du 07.12.2026), Agence seulement, mêmes principes que la relance du solde.
+export const MESSAGE_RELANCE_DEVIS = { id: "relance-devis-fr", pour: "client", cle: "relance_devis", titre: "Relance d'un devis sans réponse", langue: "fr", corps: "{bonjour}\n\nNous revenons vers vous au sujet de votre devis {reference}, envoyé le {envoye_le}. Avez-vous pu le regarder ?\n\nSi un point ne vous convient pas, dites-le-nous et nous l'adapterons.\n\nBonne journée{signature}" };
+export const MESSAGE_RELANCE_ACOMPTE = { id: "relance-acompte-fr", pour: "client", cle: "relance_acompte", titre: "Relance d'un acompte en retard", langue: "fr", corps: "{bonjour}\n\nSauf erreur de notre part, l'acompte de {acompte} pour votre voyage {reference} ne nous est pas encore parvenu. Il était attendu le {echeance}.\n\nPouvez-vous nous dire quand le règlement partira ? Si c'est déjà fait, ne tenez pas compte de ce message.\n\n{moyens}\n\nBonne journée{signature}" };
+export const MESSAGES_RELANCE = { devis: MESSAGE_RELANCE_DEVIS, acompte: MESSAGE_RELANCE_ACOMPTE, solde: MESSAGE_RELANCE_SOLDE };
+// La note gardée dans les tâches du dossier une fois le message ouvert ou copié (tâche faite) : c'est elle qui dit « Relancé le … ».
+export const TITRES_RELANCE = { devis: "Relance du devis envoyée", acompte: "Relance de l'acompte envoyée", solde: "Relance du solde envoyée" };
+export function derniereRelance(taches, dossierId, type) {
+  return (taches || []).reduce((d, t) => (t.fait && t.dossier_id === dossierId && t.titre === TITRES_RELANCE[type] && String(t.echeance || "") > d ? t.echeance : d), "");
+}
+
+// La relance qui correspond à l'état du dossier, ou null : { type: "solde" | "acompte" | "devis" } avec ce que le message cite.
+// Devis : dès qu'il est envoyé et sans réponse (la liste « À faire » le signale après le délai des réglages, la fiche le permet avant).
+// Acompte : seulement une fois son échéance passée, pour le montant qui manque.
+export function relanceDuDossier({ resume, reglages, aujourdhui }) {
+  if (!resume || !resume.dossier || !estAgence(reglages) || resume.dossier.annule) return null;
+  if (resume.statut === "devis_envoye") return resume.devisEnvoyeLe ? { type: "devis", envoyeLe: resume.devisEnvoyeLe } : null;
+  // Le solde d'abord : son échéance passée, c'est tout le reste qui est dû, même si l'acompte n'est arrivé qu'en partie.
+  const solde = soldeEnRetard({ resume, reglages, aujourdhui });
+  if (solde.enRetard) return { type: "solde", echeance: solde.echeance };
+  if (resume.statut === "accepte") {
+    const acompte = acompteDu(resume.total, resume.pct ?? (reglages && reglages.conditions && reglages.conditions.acompte_pct));
+    const montant = arrondi(acompte - resume.recu);
+    const echeance = acompte > 0 ? echeanceAcompte(resume.dossier, reglages) : null;
+    if (montant > 0 && echeance && echeance < aujourdhui) return { type: "acompte", echeance, montant };
+  }
+  return null;
+}
+
+// Les variables d'un message de relance (devis ou acompte), sur la base de celles du solde.
+export function variablesRelance({ resume, relance, client = {}, reglages = {}, entreprise = {} }) {
+  const base = variablesRelanceSolde({ resume, retard: null, client, reglages, entreprise });
+  const devise = resume.devise || devisePar();
+  const montant = relance && relance.type === "acompte" ? relance.montant : 0;
+  return {
+    ...base,
+    envoye_le: relance && relance.envoyeLe ? dateTexte(relance.envoyeLe, "fr") : "",
+    echeance: relance && relance.echeance ? dateTexte(relance.echeance, "fr") : "",
+    acompte: montant ? montantEnDevise(montant, devise, { centimes: Math.abs(montant - Math.round(montant)) > 0.0049 }) : "",
+  };
+}
+
+// Un texte qui porte des {variables} ne se copie jamais tel quel pour un client.
+export const aDesVariables = (texte) => /\{\w+\}/.test(String(texte || ""));
+export const variablesRestantes = (texte) => [...new Set([...String(texte || "").matchAll(/\{(\w+)\}/g)].map((x) => x[1]))];
+
+// Ces messages se remplissent ailleurs, avec ce que seul ce geste connaît (numéro et total d'un document, courses d'un chauffeur, devis d'une
+// demande) : depuis l'écran Messages, on le dit au lieu de les remplir à moitié.
+export const USAGES_REMPLIS_AILLEURS = {
+  envoi_facture: "document", objet_facture: "document", renvoi_facture: "document", objet_renvoi_facture: "document", envoi_devis: "document", objet_devis: "document",
+  voucher: "voucher", reponse: "demande", commission: "commissions", commissions: "commissions",
+};
 
 // D6 : report et annulation pour la météo, entreprises d'excursions et de taxi, en anglais et sans signature, proposés par le bouton WhatsApp de la fiche (defautsEnPlus), chargés à l'appel. Ils ne disent que
 // ce que le système sait : le prénom, le service et la date d'origine. {le_date} vaut « on 12 December 2026 » (vide si la date d'origine est inconnue).
@@ -123,9 +175,9 @@ export function servicePropose(services, { reservationId = "", aujourdhui = "" }
 
 // Le modèle proposé d'abord selon l'état. Excursions et taxi : annulé, report, rappel de la veille, avis après le service, confirmation.
 // Agence : la relance du solde quand il est en retard, sinon le message d'après la date du service. `demande` : l'usage voulu par l'appelant.
-export function usageParDefaut({ agence = false, dossier = {}, service = null, aujourdhui = "", enRetard = false, demande = "" } = {}) {
+export function usageParDefaut({ agence = false, dossier = {}, service = null, aujourdhui = "", enRetard = false, relance = "", demande = "" } = {}) {
   if (demande) return demande;
-  if (agence) return enRetard ? "relance_solde" : service ? cleMessageReservation(service, aujourdhui) : "confirmation";
+  if (agence) return enRetard ? "relance_solde" : relance ? `relance_${relance}` : service ? cleMessageReservation(service, aujourdhui) : "confirmation";
   if (dossier.annule || (service && service.statut === "annule")) return "annulation_meteo";
   if (!service) return "confirmation";
   if (!service.date_service) return "report_meteo";

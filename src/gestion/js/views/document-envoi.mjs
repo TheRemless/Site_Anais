@@ -3,8 +3,9 @@
 // « Imprimer » reste un lien secondaire sur ordinateur.
 // Sur téléphone, le partage de fichier ouvre la liste de WhatsApp (on y choisit le contact). Sur ordinateur, le PDF est téléchargé et la
 // conversation du numéro s'ouvre : un lien WhatsApp ne peut pas joindre de fichier.
-import { etat, nomClient, peut, reglages } from "../etat.mjs";
-import { h, modal, toast, confirmer } from "../ui.mjs";
+import { etat, nomClient, peut, reglages, modifier, clientEtranger, partageClientsPermis } from "../etat.mjs";
+import { verifierNouveauClient } from "../client-calc.mjs";
+import { h, modal, toast, confirmer, champ, erreurChamp } from "../ui.mjs";
 import { nomFichier, aMarquerEnvoye, totaux, formatMontant } from "../calc.mjs";
 import { feuille, pdf } from "./commun.mjs";
 import { moyen, partageFichiers, partager, enregistrer, copierTexte, zoneEnvoi } from "./partage.mjs";
@@ -162,16 +163,39 @@ export function envoyerDocument(doc, { marquerEnvoye = null, renvoi = false } = 
   }
 
   // Sur ordinateur, le PDF est téléchargé puis le courrier s'ouvre : un lien mailto ne peut pas joindre de fichier.
-  async function courriel() {
+  async function courriel(adresse) {
+    const pour = typeof adresse === "string" ? adresse : client.email;
     telechargerPdf();
-    window.location.href = `mailto:${encodeURIComponent(client.email).replace(/%40/g, "@")}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(message)}`;
+    window.location.href = `mailto:${encodeURIComponent(pour).replace(/%40/g, "@")}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(message)}`;
     toast(tr("PDF téléchargé : joignez-le au courrier qui s'ouvre."));
     await apres();
+  }
+  // Client sans adresse enregistrée (audit du 07.12.2026) : on la saisit ici. Elle est gardée sur sa fiche quand le rôle le permet.
+  const saisieCourriel = h("div", { class: "envoi-courriel", hidden: true });
+  function demanderCourriel() {
+    const adresse = h("input", { id: "envoi-email", type: "email", inputmode: "email", autocomplete: "off", autocapitalize: "none", spellcheck: "false" });
+    // La même règle que « Modifier la fiche client » (views/clients.mjs, peutModifierFiche).
+    const gardee = !!client.id && !client.nom_seul && (clientEtranger(client) ? partageClientsPermis(client.entite_id) : peut("clients.ecrire"));
+    const valider = async (e) => {
+      e.preventDefault();
+      erreurChamp(adresse, "");
+      const v = verifierNouveauClient({ nom: "x", email: adresse.value });
+      if (!adresse.value.trim() || !v.ok) return void erreurChamp(adresse, tr("Cette adresse e-mail est illisible : vérifiez-la."));
+      const email = adresse.value.trim();
+      // Le courrier s'ouvre dans le même geste que le toucher : l'enregistrement suit.
+      const envoi = courriel(email);
+      saisieCourriel.hidden = true;
+      if (gardee) modifier("clients", client.id, { email }).then(() => (client.email = email), (err) => toast(tr("Adresse non enregistrée sur la fiche : {message}", { message: err.message }), true));
+      await envoi;
+    };
+    saisieCourriel.replaceChildren(h("form", { class: "formulaire", novalidate: true, onsubmit: valider }, champ(tr("Adresse e-mail du client"), adresse, gardee ? tr("Elle sera gardée sur sa fiche.") : tr("Pour cet envoi seulement : votre rôle ne modifie pas les fiches.")), h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Envoyer par e-mail")))));
+    saisieCourriel.hidden = false;
+    adresse.focus();
   }
   function afficherActions() {
     const chemin = moyen([fichier]);
     const imprimer = sansImpression() ? [] : [h("button", { class: "lien", type: "button", onclick: () => pdf({ ...doc }) }, tr("Imprimer"))];
-    const courrielBtn = client.email && chemin !== "natif" ? [h("button", { class: "secondaire", type: "button", onclick: courriel }, tr("Envoyer par e-mail"))] : [];
+    const courrielBtn = chemin !== "natif" ? [h("button", { class: "secondaire", type: "button", onclick: () => (client.email ? courriel() : demanderCourriel()) }, tr("Envoyer par e-mail"))] : [];
     if (chemin === "telephone_sans_partage") {
       // Téléphone dont le navigateur ne partage pas de fichier : on le dit tout de suite, sans ouvrir WhatsApp avec un texte seul.
       actions.replaceChildren(...secours({ principal: true }), ...courrielBtn, ...imprimer);
@@ -193,7 +217,7 @@ export function envoyerDocument(doc, { marquerEnvoye = null, renvoi = false } = 
   // Dès l'ouverture, le message se copie ; le PDF s'enregistre dès qu'il est prêt.
   actions.replaceChildren(...secours());
   const titre = renvoi ? (doc.type === "devis" ? tr("Renvoyer le devis corrigé") : tr("Renvoyer la facture corrigée")) : doc.type === "devis" ? tr("Envoyer le devis") : tr("Envoyer la facture");
-  modal(titre, h("div", { class: "modal-corps envoi-voucher" }, h("p", { class: "envoi-resume" }, h("strong", null, `${doc.type === "devis" ? tr("Devis") : tr("Facture")} ${numero}`.trim()), h("span", null, [nomClient(client), client.telephone || client.email].filter(Boolean).join(" · "))), apercu, actions, h("p", { class: "envoi-message" }, message), aide, zone.noeud), { large: true, protege: false });
+  modal(titre, h("div", { class: "modal-corps envoi-voucher" }, h("p", { class: "envoi-resume" }, h("strong", null, `${doc.type === "devis" ? tr("Devis") : tr("Facture")} ${numero}`.trim()), h("span", null, [nomClient(client), client.telephone || client.email].filter(Boolean).join(" · "))), apercu, actions, saisieCourriel, h("p", { class: "envoi-message" }, message), aide, zone.noeud), { large: true, protege: false });
 
   fabriquerPdf(doc)
     .then(({ nom, blob, apercu: page }) => {

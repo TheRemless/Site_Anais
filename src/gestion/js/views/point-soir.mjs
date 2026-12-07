@@ -384,6 +384,8 @@ function relecture(lignes, maj) {
 
   // Les images des vouchers se fabriquent l'une après l'autre (pas six rendus en même temps sur un téléphone).
   let chaine = Promise.resolve();
+  const vides = new Set(); // rappels vidés pendant la retouche : rien ne part tant qu'il en reste
+  let imagesPretes = false;
   let nbImages = 0;
   let faitesImages = 0;
   const progressionImages = h("p", { class: "aide", role: "status" });
@@ -394,6 +396,25 @@ function relecture(lignes, maj) {
     const texte = envoi.genre === "rappel" ? envoi.texte : legendeVoucher(x);
     const edition = envoi.genre === "rappel" ? h("textarea", { class: "soir-edition", rows: 5, hidden: true, "aria-label": tr("Message à modifier avant l'envoi") }) : null;
     if (edition) edition.value = texte;
+    // « Modifier » avant l'envoi (audit du 07.12.2026) : le texte corrigé est celui qui part, par tous les chemins (ils lisent envoi.texte).
+    const paragraphe = h("p", { class: "soir-texte-corps", lang: langueClient(reglages()) }, texte);
+    const retoucher = edition ? h("button", { class: "lien soir-modifier", type: "button", "aria-expanded": "false", onclick: () => {
+      const ouvrir = edition.hidden;
+      if (!ouvrir && !edition.value.trim()) return void edition.focus();
+      edition.hidden = !ouvrir;
+      retoucher.setAttribute("aria-expanded", String(ouvrir));
+      retoucher.textContent = ouvrir ? tr("Terminer") : tr("Modifier le message");
+      paragraphe.parentElement.hidden = ouvrir;
+      if (ouvrir) edition.focus();
+    } }, tr("Modifier le message")) : null;
+    const videMot = edition ? h("p", { class: "erreur-form", role: "alert", hidden: true }, tr("Le message est vide : écrivez-le avant d'envoyer.")) : null;
+    if (edition) edition.addEventListener("input", () => {
+      const ecrit = edition.value.trim();
+      videMot.hidden = !!ecrit;
+      if (ecrit) (envoi.texte = ecrit), (paragraphe.textContent = ecrit), vides.delete(envoi.cle);
+      else vides.add(envoi.cle);
+      envoyer.disabled = !!vides.size || !imagesPretes;
+    });
     const vignette = envoi.genre === "voucher" ? h("div", { class: "soir-vignette" }, h("p", { class: "aide" }, tr("Préparation de l'image…"))) : null;
     const li = h(
       "li",
@@ -402,8 +423,10 @@ function relecture(lignes, maj) {
       h("p", { class: "soir-relecture-sous" }, `${nomGenre(envoi)} · ${service.reservation.libelle}`),
       h("p", { class: "soir-relecture-sous" }, `${numero || tr("Sans numéro")} · ${CANAL()[envoi.moyen]}`),
       vignette,
-      h("details", { class: "soir-texte", open: true }, h("summary", null, envoi.genre === "rappel" ? tr("Le message") : tr("Le message sous l'image")), h("p", { class: "soir-texte-corps", lang: langueClient(reglages()) }, texte)),
-      edition
+      h("details", { class: "soir-texte", open: true }, h("summary", null, envoi.genre === "rappel" ? tr("Le message") : tr("Le message sous l'image")), paragraphe),
+      edition,
+      videMot,
+      retoucher
     );
     if (vignette) {
       nbImages++;
@@ -421,7 +444,7 @@ function relecture(lignes, maj) {
   }
 
   const envoyer = h("button", { class: "principal soir-envoyer", type: "button", disabled: true }, icone("whatsapp", 18), r.direct ? tr("Envoyer {n} messages", { n: r.envois }) : tr("Commencer l'envoi ({n})", { n: r.envois }));
-  chaine.then(() => ((envoyer.disabled = false), (progressionImages.textContent = "")));
+  chaine.then(() => ((imagesPretes = true), (envoyer.disabled = !!vides.size), (progressionImages.textContent = "")));
   const annuler = h("button", { class: "secondaire", type: "button", onclick: () => ferme && ferme() }, tr("Annuler"));
   const barre = h("div", { class: "barre-modal" }, annuler, envoyer);
   corps.append(tete, liste, progressionImages, progression, aide, barre);
@@ -450,6 +473,10 @@ function relecture(lignes, maj) {
     enCours = true;
     S.occupe = true;
     envoyer.disabled = annuler.disabled = true;
+    // L'envoi parti, les messages ne se retouchent plus (un texte refusé garde son champ à lui).
+    for (const b of liste.querySelectorAll(".soir-modifier")) b.hidden = true;
+    for (const p of liste.querySelectorAll(".soir-texte")) p.hidden = false;
+    for (const c of liste.querySelectorAll(".soir-edition")) c.hidden = true;
     progression.hidden = false;
     aide.hidden = true;
     // « Renvoyer » vaut pour UNE fois : désarmé dès que l'envoi est lancé (sa clé d'envoi reste celle de cet essai).

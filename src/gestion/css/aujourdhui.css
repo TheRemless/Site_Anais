@@ -152,6 +152,7 @@
   .aj[data-onglet="soir"] .aj-bande-box { display: block; }
   .aj-prep-tel { display: none; }
 }
+.aj-gestes { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex: none; }
 @media (prefers-reduced-motion: reduce) { .aj svg { transition: none !important; } }
 /* Écran tactile large (tablette, téléphone couché) : les gestes denses du bureau reprennent 44 px (relecture du 07.12.2026). */
 @media (pointer: coarse) { .aj .aj-geste { min-height: var(--cible); } .aj .aj-contact { width: var(--cible); min-width: var(--cible); height: var(--cible); min-height: var(--cible); } }

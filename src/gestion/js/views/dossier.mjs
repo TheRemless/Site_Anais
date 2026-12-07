@@ -970,14 +970,21 @@ function ficheDossierVue(id, composer = null) {
   // D6 (lot Listes, branché à l'assemblage) : le bouton WhatsApp propose les modèles du dossier (report, annulation, rappel, avis, relance du solde) au lieu
   // d'ouvrir une conversation vide. Il paraît aussi sans numéro : la fenêtre propose alors de copier le message. Chargé à la demande.
   const ecrireWhatsApp = () => import("./messages.mjs").then((m) => m.ouvrirModelesWhatsApp({ dossierId: d.id }));
-  // D21 : « Relancer le solde » quand l'Agence attend un solde dont l'échéance est passée, pour qui voit les montants.
-  // Le calcul du retard se charge à la demande : le bouton prend sa place dans l'en-tête quand il est connu.
-  const relancerSolde = droit.finances && !excursions && !taxi && r.reste > 0 ? h("span", { class: "fiche-relance", hidden: true }) : null;
-  if (relancerSolde)
+  // D21 et audit du 07.12.2026 : relancer le devis sans réponse, l'acompte ou le solde en retard (Agence). L'acompte et le solde citent un
+  // montant : pour qui voit l'argent seulement. Le calcul se charge à la demande, le bouton prend sa place quand il est connu.
+  const relancer = !excursions && !taxi && (r.statut === "devis_envoye" || (droit.finances && r.reste > 0)) ? h("span", { class: "fiche-relance", hidden: true }) : null;
+  const LIBELLES_RELANCE = { devis: N_("Relancer le devis"), acompte: N_("Relancer l'acompte"), solde: N_("Relancer le solde") };
+  const relanceDe = (m) => {
+    const x = m.relanceDuDossier({ resume: r, reglages: reglages(), aujourdhui: aujourdhui() });
+    return x && (x.type === "devis" || droit.finances) ? x : null;
+  };
+  if (relancer)
     import("./messages-dossier.mjs").then((m) => {
-      if (!m.soldeEnRetard({ resume: r, reglages: reglages(), aujourdhui: aujourdhui() }).enRetard) return;
-      relancerSolde.hidden = false;
-      relancerSolde.append(h("button", { class: "secondaire", type: "button", onclick: () => m.ouvrirRelanceSolde({ dossierId: d.id }) }, tr("Relancer le solde")));
+      const x = relanceDe(m);
+      if (!x) return;
+      const le = m.derniereRelance(etat.db.taches, d.id, x.type);
+      relancer.hidden = false;
+      relancer.append(h("button", { class: "secondaire", type: "button", onclick: () => m.ouvrirRelance({ dossierId: d.id, type: x.type }) }, tr(LIBELLES_RELANCE[x.type])), ...(le ? [h("small", { class: "aide fiche-relance-le" }, tr("Relancé le {date}", { date: formatDate(le) }))] : []));
     }).catch(() => {});
   // « Dire ce qui change » : la feuille de la Coque (window.G_DIRE, dire.mjs) quand elle existe, avec ce dossier relié ; sinon l'Assistant d'aujourd'hui, ouvert sur ce dossier.
   // Seulement quand l'Assistant peut lire le texte (agentVisible de la coque) : sans lui, la feuille n'a pas de champ (relecture de l'assemblage).
@@ -1051,9 +1058,10 @@ function ficheDossierVue(id, composer = null) {
     const proposer = boutonProposerExcursion({ dossier: d, classe: "f-menu-item" });
     if (proposer) l.push({ noeud: proposer });
     if (droit.dossiers && droit.docs && !excursions) l.push({ libelle: tr("Dupliquer"), faire: dupliquer });
-    if (relancerSolde) {
+    if (relancer) {
       const m = await import("./messages-dossier.mjs").catch(() => null);
-      if (m && m.soldeEnRetard({ resume: r, reglages: reglages(), aujourdhui: aujourdhui() }).enRetard) l.push({ libelle: tr("Relancer le solde"), faire: () => m.ouvrirRelanceSolde({ dossierId: d.id }) });
+      const x = m && relanceDe(m);
+      if (x) l.push({ libelle: tr(LIBELLES_RELANCE[x.type]), faire: () => m.ouvrirRelance({ dossierId: d.id, type: x.type }) });
     }
     if (boutonSansSuite) l.push({ libelle: tr("Classer sans suite"), faire: () => ouvrirSansSuite(d, rafraichir) });
     if (boutonCarnet) l.push({ libelle: tr("Carnet envoyé"), faire: () => ouvrirCarnet(d, rafraichir) });
@@ -1246,7 +1254,7 @@ function ficheDossierVue(id, composer = null) {
     sousEtape ? h("p", null, sousEtape) : null,
     rembourserIci ? h("button", { class: "principal", type: "button", "data-geste": "rembourser", onclick: actionsRemboursement.rembourser }, tr("Rembourser")) : gesteSuivant ? h("button", { class: "principal", type: "button", "data-geste": suivante.cle, title: gesteSuivant.infobulle || null, onclick: gesteSuivant.faire }, suivante.cle === "paiement" ? tr("Encaisser") : gesteSuivant.rail || gesteSuivant.long) : d.annule && droit.dossiers ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("p", { class: "doux" }, tr("Rien à faire pour l'instant")),
     encaisserIci ? encaisser("secondaire") : null,
-    relancerSolde,
+    relancer,
     blocSansSuite || (boutonSansSuite || boutonCarnet ? h("div", { class: "resume-sous-action" }, boutonSansSuite || boutonCarnet) : ligneCarnet)
   );
   const clientRail = h(
