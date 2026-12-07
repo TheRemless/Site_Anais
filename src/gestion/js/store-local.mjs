@@ -1197,6 +1197,9 @@ export function creer() {
       return structuredClone(limite < 500 || avant ? tous.slice(-Math.min(500, limite)) : tous);
     },
     // Comme whatsapp_rechercher (migration 67) : seulement les conversations que la personne lit, jamais un contact personnel (PR B).
+    async relancesNotees(titres) {
+      return structuredClone((data.taches || []).filter((x) => x.fait && titres.includes(x.titre)).map(({ dossier_id, titre, echeance, fait }) => ({ dossier_id, titre, echeance, fait })));
+    },
     async whatsappRechercher(q, { lim = 20 } = {}) {
       if (!litWhatsApp(null)) return [];
       const { rechercheDemo } = await import("./agent-whatsapp-demo.mjs");

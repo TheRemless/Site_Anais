@@ -677,6 +677,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     // Recherche plein texte dans les messages (whatsapp_rechercher, migration 67, PR B) pour la recherche de Gestion. La base applique les droits
     // (whatsapp_lit) et écarte les contacts personnels. Sans la migration, ou en cas d'erreur, rien : la recherche marche sans WhatsApp.
+    // Les notes de relance (tâches faites) de tout âge : l'ouverture ne charge que les tâches terminées depuis un mois. RLS comme les tâches.
+    async relancesNotees(titres) {
+      return verifie(await sb.from("taches").select("dossier_id,titre,echeance,fait").eq("fait", true).in("titre", titres).order("echeance", { ascending: false }).limit(1000));
+    },
     async whatsappRechercher(q, { lim = 20 } = {}) {
       const { data, error } = await sb.rpc("whatsapp_rechercher", { q: String(q || "").slice(0, 100), lim });
       if (error) {

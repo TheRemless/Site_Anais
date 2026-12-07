@@ -168,6 +168,7 @@ export const EN_LISTES = {
   "Relance d'un devis sans réponse": "Reminder for an unanswered quote",
   "Relance d'un acompte en retard": "Reminder for an overdue deposit",
   "Ouvrir dans l'e-mail": "Open in email",
-  "Relance d'un devis : {envoye_le}. Relance d'un acompte : {acompte} {echeance}.": "Quote reminder: {envoye_le}. Deposit reminder: {acompte} {echeance}.",
   "Le message est vide : écrivez-le avant d'envoyer.": "The message is empty: write it before sending.",
+  "Aucun dossier à relancer pour ce message.": "No file to chase for this message.",
+  "Le message cite un partenaire : retirez son nom avant d'envoyer.": "The message names a partner: remove the name before sending.",
 };

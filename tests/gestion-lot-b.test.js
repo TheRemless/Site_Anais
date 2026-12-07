@@ -2,7 +2,7 @@
 // accolades, saisir l'e-mail au moment d'envoyer, modifier un rappel avant le Point du soir. Données fictives seulement.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { relanceDuDossier, variablesRelance, derniereRelance, TITRES_RELANCE, MESSAGE_RELANCE_DEVIS, MESSAGE_RELANCE_ACOMPTE, usageParDefaut, aDesVariables } from "../src/gestion/js/messages-calc.mjs";
+import { relanceDuDossier, variablesRelance, derniereRelance, TITRES_RELANCE, MESSAGE_RELANCE_DEVIS, MESSAGE_RELANCE_ACOMPTE, usageParDefaut, aDesVariables, relancesConnues } from "../src/gestion/js/messages-calc.mjs";
 import { remplirGabarit } from "../src/gestion/js/operations-calc.mjs";
 
 const reglages = { fonctionnement: "sur_mesure", devise: "CHF", conditions: { acompte_pct: 50, delai_jours: 10, relance_jours: 7 }, paiement: { texte: "IBAN fictif" } };
@@ -67,4 +67,11 @@ test("un message avec des variables ne se copie pas tel quel", () => {
   assert.equal(aDesVariables("Bonjour {prenom},"), true);
   assert.equal(aDesVariables("Merci et à bientôt !"), false);
   assert.equal(aDesVariables(""), false);
+});
+
+test("relances anciennes : relues au-delà d'un mois, le dernier mois suit ce qui est chargé (une note retirée disparaît)", () => {
+  const note = (echeance) => ({ dossier_id: "d1", titre: TITRES_RELANCE.devis, fait: true, echeance });
+  assert.equal(derniereRelance(relancesConnues([], [note("2026-10-20")], AJD), "d1", "devis"), "2026-10-20");
+  assert.equal(derniereRelance(relancesConnues([], [note("2026-12-07")], AJD), "d1", "devis"), "", "retirée depuis la lecture");
+  assert.equal(derniereRelance(relancesConnues([note("2026-12-01")], [note("2026-10-20")], AJD), "d1", "devis"), "2026-12-01");
 });

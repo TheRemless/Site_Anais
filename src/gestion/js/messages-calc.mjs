@@ -7,7 +7,7 @@
 // D6 : les modèles proposés par le bouton WhatsApp de la fiche. Quel service, quel modèle d'abord, et les variables propres au report ou à
 //   l'annulation pour la météo. Rien n'est inventé : sans date d'origine, la phrase n'en dit pas ; le remboursement n'est dit que si la
 //   personne l'écrit dans le champ prévu.
-import { echeanceSolde, echeanceAcompte, acompteDu, arrondi, joursEntre, montantEnDevise, devisePar } from "./calc.mjs";
+import { echeanceSolde, echeanceAcompte, acompteDu, arrondi, ajouterJours, joursEntre, montantEnDevise, devisePar } from "./calc.mjs";
 import { dateTexte, estFraisDeParc, cleMessageReservation, variablesMessage } from "./operations-calc.mjs";
 import { N_ } from "./i18n.mjs";
 
@@ -26,6 +26,11 @@ export const MESSAGE_RELANCE_ACOMPTE = { id: "relance-acompte-fr", pour: "client
 export const MESSAGES_RELANCE = { devis: MESSAGE_RELANCE_DEVIS, acompte: MESSAGE_RELANCE_ACOMPTE, solde: MESSAGE_RELANCE_SOLDE };
 // La note gardée dans les tâches du dossier une fois le message ouvert ou copié (tâche faite) : c'est elle qui dit « Relancé le … ».
 export const TITRES_RELANCE = { devis: "Relance du devis envoyée", acompte: "Relance de l'acompte envoyée", solde: "Relance du solde envoyée" };
+// Ce qui est chargé à l'ouverture fait foi pour le dernier mois (une note retirée disparaît) ; au-delà, les notes relues à la demande.
+export function relancesConnues(chargees, anciennes, aujourdhui) {
+  const seuil = ajouterJours(aujourdhui, -30);
+  return [...(chargees || []), ...(anciennes || []).filter((t) => String(t.echeance || "") < seuil)];
+}
 export function derniereRelance(taches, dossierId, type) {
   return (taches || []).reduce((d, t) => (t.fait && t.dossier_id === dossierId && t.titre === TITRES_RELANCE[type] && String(t.echeance || "") > d ? t.echeance : d), "");
 }

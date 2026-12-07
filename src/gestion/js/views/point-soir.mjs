@@ -21,6 +21,7 @@ import { lienWhatsApp as lienConversation } from "../agent-whatsapp-lecture.mjs"
 import { aTraiter } from "../demandes-site-calc.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
 import { joursDuPoint, pickupsDuPoint, messagePickup, modeleDuPickup, fenetreDepuis, detailsAvecAnnonce, annonceDe, sansReponse, lieuPickup, pointSoirVisible, nomsInterdits, heureNormalisee, lignesClients, envoisCoches, resumeRelecture, fileGuidee, aEcarter, servicesSansHeure, heureProposee, finDeJournee, divergenceAdultes, numeroClient } from "../point-soir-calc.mjs";
+import { resteBloque } from "../agent-calc.mjs";
 import { CSS_POINT_SOIR } from "../point-soir-style.mjs";
 import { lienDossier } from "./commun.mjs";
 import { messagesTypes } from "./messages.mjs";
@@ -130,7 +131,8 @@ export async function confirmerNouvelEnvoi(r) {
 
 // ---- Données de l'écran -------------------------------------------------------------------------------------------------------------------
 // L'état de l'écran vit tant que la page reste ouverte : les cases décochées à la main, les renvois demandés, les fenêtres de 24 h lues.
-const S = { plusOuvert: new Map(), focus: null, choix: new Map(), renvois: new Map(), fenetres: new Map(), vides: new Set(), incertains: new Set(), occupe: false };
+// `retouches` : les rappels corrigés avant l'envoi, par clé d'envoi (elle dépend du texte préparé : s'il change, la retouche ne revient pas).
+const S = { plusOuvert: new Map(), focus: null, choix: new Map(), renvois: new Map(), fenetres: new Map(), vides: new Set(), incertains: new Set(), retouches: new Map(), occupe: false };
 const dossierDe = (r) => etat.db.dossiers.find((x) => x.id === r.dossier_id) || null;
 const clientDe = (d) => (d && etat.db.clients.find((x) => x.id === d.client_id)) || null;
 // Les lignes du seul document de référence du dossier (la facture la plus récente ; ni devis ni facture locale), et seulement quand aucune autre
@@ -393,6 +395,10 @@ function relecture(lignes, maj) {
     const { ligne, service, envoi } = x;
     const autre = ligne.autreNumero;
     const numero = ligne.numero ? (autre ? ligne.numero : numeroMasque(ligne.numero)) : "";
+    if (envoi.genre === "rappel") {
+      envoi.prepare ??= envoi.texte;
+      envoi.texte = S.retouches.get(envoi.cle) ?? envoi.prepare;
+    }
     const texte = envoi.genre === "rappel" ? envoi.texte : legendeVoucher(x);
     const edition = envoi.genre === "rappel" ? h("textarea", { class: "soir-edition", rows: 5, hidden: true, "aria-label": tr("Message à modifier avant l'envoi") }) : null;
     if (edition) edition.value = texte;
@@ -400,19 +406,28 @@ function relecture(lignes, maj) {
     const paragraphe = h("p", { class: "soir-texte-corps", lang: langueClient(reglages()) }, texte);
     const retoucher = edition ? h("button", { class: "lien soir-modifier", type: "button", "aria-expanded": "false", onclick: () => {
       const ouvrir = edition.hidden;
-      if (!ouvrir && !edition.value.trim()) return void edition.focus();
+      if (!ouvrir && !videMot.hidden) return void edition.focus();
       edition.hidden = !ouvrir;
       retoucher.setAttribute("aria-expanded", String(ouvrir));
       retoucher.textContent = ouvrir ? tr("Terminer") : tr("Modifier le message");
       paragraphe.parentElement.hidden = ouvrir;
       if (ouvrir) edition.focus();
     } }, tr("Modifier le message")) : null;
-    const videMot = edition ? h("p", { class: "erreur-form", role: "alert", hidden: true }, tr("Le message est vide : écrivez-le avant d'envoyer.")) : null;
+    const videMot = edition ? h("p", { class: "erreur-form", role: "alert", hidden: true }) : null;
     if (edition) edition.addEventListener("input", () => {
       const ecrit = edition.value.trim();
-      videMot.hidden = !!ecrit;
-      if (ecrit) (envoi.texte = ecrit), (paragraphe.textContent = ecrit), vides.delete(envoi.cle);
-      else vides.add(envoi.cle);
+      // Le même contrôle que le message préparé : un nom de partenaire ne part pas, même écrit à la main (le lien WhatsApp n'en a aucun autre).
+      const motif = !ecrit ? tr("Le message est vide : écrivez-le avant d'envoyer.") : resteBloque(ecrit, { noms: noms() }).length ? tr("Le message cite un partenaire : retirez son nom avant d'envoyer.") : "";
+      videMot.hidden = !motif;
+      videMot.textContent = motif;
+      if (motif) vides.add(envoi.cle);
+      else {
+        envoi.texte = ecrit;
+        paragraphe.textContent = ecrit;
+        vides.delete(envoi.cle);
+        if (ecrit === envoi.prepare.trim()) S.retouches.delete(envoi.cle);
+        else S.retouches.set(envoi.cle, ecrit);
+      }
       envoyer.disabled = !!vides.size || !imagesPretes;
     });
     const vignette = envoi.genre === "voucher" ? h("div", { class: "soir-vignette" }, h("p", { class: "aide" }, tr("Préparation de l'image…"))) : null;

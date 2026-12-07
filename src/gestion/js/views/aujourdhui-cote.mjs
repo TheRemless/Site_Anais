@@ -206,7 +206,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   // l'accueil, redécoupait le code partagé en fichiers de plus annoncés par la page (budget du premier écran).
   let listes = null;
   Promise.all([import("./voucher-envoi-blocage.mjs"), import("./messages-dossier.mjs"), import("./listes-css.mjs")])
-    .then(([v, m, css]) => { listes = { pastillePrevenu: v.pastillePrevenu, soldeEnRetard: m.soldeEnRetard, relanceDuDossier: m.relanceDuDossier, derniereRelance: m.derniereRelance, chargerListesCss: css.chargerListesCss }; dessiner(); })
+    .then(([v, m, css]) => { listes = { pastillePrevenu: v.pastillePrevenu, soldeEnRetard: m.soldeEnRetard, relanceDuDossier: m.relanceDuDossier, dateDerniereRelance: m.dateDerniereRelance, chargerRelances: m.chargerRelances, chargerListesCss: css.chargerListesCss }; dessiner(); })
     .catch(() => {});
   // D5 (fiche dossier, PR 487) : une facture partie puis modifiée revient dans « À faire ». Seulement avec le droit d'écrire les documents, comme
   // « Renvoyer la facture » de la fiche ; jamais en Taxi (pas de facture). Lue dans les documents déjà en mémoire (ceux des départs proches,
@@ -346,7 +346,10 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   const boutonRelance = (t, type) => h("button", { class: "secondaire aj-item-geste", type: "button", onclick: () => import("./messages-dossier.mjs").then((m) => m.ouvrirRelance({ dossierId: t.resume.dossier.id, type })) }, tr(LIBELLES_RELANCE[type]));
   const relanceLe = (t) => {
     const type = enRetard(t) ? "solde" : (relanceDe(t) || {}).type;
-    const le = type ? listes.derniereRelance(etat.db.taches, t.resume.dossier.id, type) : "";
+    if (!type) return null;
+    // Les notes de plus d'un mois arrivent à part : la colonne se redessine une fois lues.
+    if (!listes.relancesLues) (listes.relancesLues = true), listes.chargerRelances().then(dessiner);
+    const le = listes.dateDerniereRelance(t.resume.dossier.id, type);
     return le ? h("small", null, tr("Relancé le {date}", { date: formatDate(le) })) : null;
   };
   // Le geste d'une ligne du suivi : relancer (solde, acompte ou devis), encaisser, ou rembourser (fenêtre de paiement du dossier).

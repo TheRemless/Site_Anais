@@ -982,9 +982,16 @@ function ficheDossierVue(id, composer = null) {
     import("./messages-dossier.mjs").then((m) => {
       const x = relanceDe(m);
       if (!x) return;
-      const le = m.derniereRelance(etat.db.taches, d.id, x.type);
       relancer.hidden = false;
-      relancer.append(h("button", { class: "secondaire", type: "button", onclick: () => m.ouvrirRelance({ dossierId: d.id, type: x.type }) }, tr(LIBELLES_RELANCE[x.type])), ...(le ? [h("small", { class: "aide fiche-relance-le" }, tr("Relancé le {date}", { date: formatDate(le) }))] : []));
+      const quand = h("small", { class: "aide fiche-relance-le", hidden: true });
+      relancer.append(h("button", { class: "secondaire", type: "button", onclick: () => m.ouvrirRelance({ dossierId: d.id, type: x.type }) }, tr(LIBELLES_RELANCE[x.type])), quand);
+      const dire = () => {
+        const le = m.dateDerniereRelance(d.id, x.type);
+        quand.hidden = !le;
+        if (le) quand.textContent = tr("Relancé le {date}", { date: formatDate(le) });
+      };
+      dire();
+      m.chargerRelances().then(dire);
     }).catch(() => {});
   // « Dire ce qui change » : la feuille de la Coque (window.G_DIRE, dire.mjs) quand elle existe, avec ce dossier relié ; sinon l'Assistant d'aujourd'hui, ouvert sur ce dossier.
   // Seulement quand l'Assistant peut lire le texte (agentVisible de la coque) : sans lui, la feuille n'a pas de champ (relecture de l'assemblage).

@@ -8,8 +8,8 @@ import { notePasseport, gabaritsPropose, langueClient } from "../operations-calc
 import { chiffres } from "../partenaires-calc.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 // soldeEnRetard est aussi rendu ici pour la fiche et Aujourd'hui (assemblage) : ils chargent ce module à la demande plutôt que messages-calc.mjs seul.
-export { soldeEnRetard, relanceDuDossier, derniereRelance } from "../messages-calc.mjs";
-import { MESSAGE_RELANCE_SOLDE, MESSAGES_METEO_EN, estAgence, soldeEnRetard, RAISON_REFUS, variablesRelanceSolde, RAISONS_ANNULATION, servicesDuDossier, servicePropose, usageParDefaut, variablesModeleDossier, relanceDuDossier, derniereRelance, variablesRelance, MESSAGES_RELANCE, TITRES_RELANCE, USAGES_REMPLIS_AILLEURS } from "../messages-calc.mjs";
+export { soldeEnRetard, relanceDuDossier } from "../messages-calc.mjs";
+import { MESSAGE_RELANCE_SOLDE, MESSAGES_METEO_EN, estAgence, soldeEnRetard, RAISON_REFUS, variablesRelanceSolde, RAISONS_ANNULATION, servicesDuDossier, servicePropose, usageParDefaut, variablesModeleDossier, relanceDuDossier, derniereRelance, variablesRelance, MESSAGES_RELANCE, TITRES_RELANCE, USAGES_REMPLIS_AILLEURS, relancesConnues } from "../messages-calc.mjs";
 import { lignesTrouvees } from "../dossiers-recherche-calc.mjs";
 import { ouvrirMessage, messagesTypes, NOMS_VARIABLES } from "./messages.mjs";
 import { tr, N_ } from "../i18n.mjs";
@@ -30,6 +30,32 @@ const CLES_PROPOSEES = ["confirmation", "rappel", "avis", "meteo", "report_meteo
 // L'objet de l'e-mail d'une relance (les clients sans WhatsApp).
 const OBJETS_RELANCE = { devis: "Votre devis {reference}", acompte: "Acompte pour votre voyage {reference}", solde: "Solde de votre voyage {reference}" };
 const courrielRelance = (client, type, reference) => (client.email ? { adresse: client.email, objet: OBJETS_RELANCE[type].replace("{reference}", reference || "") } : null);
+
+// Les notes de plus d'un mois, relues une fois quand un écran en a besoin.
+let anciennes = [];
+let lecture = null;
+export function chargerRelances() {
+  lecture ||= Promise.resolve(etat.store.relancesNotees ? etat.store.relancesNotees(Object.values(TITRES_RELANCE)) : []).then(
+    (x) => void (anciennes = x || []),
+    () => void (lecture = null)
+  );
+  return lecture;
+}
+export const dateDerniereRelance = (dossierId, type) => derniereRelance(relancesConnues(etat.db.taches, anciennes, aujourdhui()), dossierId, type);
+
+// Les relances d'un montant ne se proposent qu'à qui voit l'argent, et chacune seulement sur un dossier qui l'attend. Rend la raison du
+// refus, déjà traduite, ou "" quand la relance de ce genre est possible.
+function refusRelance(dossierId, type) {
+  if (type !== "devis" && !peut("finances.voir")) return type === "acompte" ? tr("Vous n'avez pas le droit de voir les montants : la relance de l'acompte en contient.") : tr("Vous n'avez pas le droit de voir les montants : la relance du solde en contient.");
+  const resume = resumeDossier(dossierId);
+  const x = relanceDuDossier({ resume, reglages: reglages(), aujourdhui: aujourdhui() });
+  if (x && x.type === type) return "";
+  if (type === "devis") return tr("Ce devis n'attend plus de réponse : rien à relancer.");
+  if (type === "acompte") return tr("Aucun acompte en retard sur ce dossier : rien à relancer.");
+  const s = soldeEnRetard({ resume, reglages: reglages(), aujourdhui: aujourdhui() });
+  return tr(RAISON_REFUS[s.raison] || RAISON_REFUS.inconnu);
+}
+const typeRelance = (cle) => (/^relance_(devis|acompte|solde)$/.exec(cle || "") || [])[1] || "";
 
 // Une fois le message ouvert ou copié, une tâche faite le note dans le dossier : « Relancé le … » sur la fiche et sur Aujourd'hui. Une seule par
 // jour et par genre ; « Annuler » la retire. Sans le droit d'écrire des tâches, rien n'est noté.
@@ -110,11 +136,11 @@ export async function ouvrirRelanceSolde({ dossierId } = {}) {
 // ouvre dans WhatsApp, dans son e-mail, ou copie. L'acompte cite un montant : il demande le droit de voir l'argent, le devis non.
 export async function ouvrirRelance({ dossierId, type } = {}) {
   if (type === "solde") return ouvrirRelanceSolde({ dossierId });
-  if (type === "acompte" && !peut("finances.voir")) return void toast(tr("Vous n'avez pas le droit de voir les montants : la relance de l'acompte en contient."), true);
   try { await chargerDossier(dossierId); } catch { /* le résumé déjà chargé suffit */ }
+  const refus = refusRelance(dossierId, type);
+  if (refus) return void toast(refus, true);
   const resume = resumeDossier(dossierId);
   const relance = relanceDuDossier({ resume, reglages: reglages(), aujourdhui: aujourdhui() });
-  if (!relance || relance.type !== type) return void toast(type === "devis" ? tr("Ce devis n'attend plus de réponse : rien à relancer.") : tr("Aucun acompte en retard sur ce dossier : rien à relancer."), true);
   const client = clientDuDossier(resume.dossier);
   const cle = `relance_${type}`;
   const fermer = ouvrirMessage({
@@ -145,8 +171,13 @@ export function ouvrirModelesWhatsApp({ dossierId, reservationId = "", dateOrigi
   const agence = estAgence(reglages());
   const langue = agence ? "fr" : "en";
   const ajd = aujourdhui();
+  // Venant de Messages avec un modèle de relance : refusé, avec la raison, sur un dossier qui ne l'attend pas (le message aurait des trous).
+  const refus = modele && typeRelance(modele.cle) ? refusRelance(dossierId, typeRelance(modele.cle)) : "";
+  if (refus) return void toast(refus, true);
   const services = servicesDuDossier(etat.db.reservations, dossierId);
-  const service = servicePropose(services, { reservationId, aujourdhui: ajd });
+  // Une demande d'avis concerne le dernier service passé, pas le prochain.
+  const passe = modele && modele.cle === "avis" ? services.filter((r) => r.statut !== "annule" && r.date_service && r.date_service < ajd).pop() : null;
+  const service = servicePropose(services, { reservationId: reservationId || (passe ? passe.id : ""), aujourdhui: ajd });
   // Le solde en retard n'a de sens, et le montant ne se montre, que pour l'Agence et une personne qui voit les montants.
   const resume = agence && peut("finances.voir") ? resumeDossier(dossierId) : null;
   const retard = resume ? soldeEnRetard({ resume, reglages: reglages(), aujourdhui: ajd }) : { enRetard: false };
@@ -157,7 +188,9 @@ export function ouvrirModelesWhatsApp({ dossierId, reservationId = "", dateOrigi
   const entreprise = { ...entrepriseDuMessage(), lien_avis: ((reglages().emetteur || {}).lien_avis || "").trim(), devise: reglages().devise || "" };
   // Trajet vers ou depuis une destination à passeport : même note que le bouton « Message client » de la réservation.
   const trajet = service && service.trajet_id ? (etat.db.trajets || []).find((t) => t.id === service.trajet_id) : null;
-  const suite = langue === "en" && service && (usage === "confirmation" || usage === "rappel") ? notePasseport({ de: trajet && trajet.de, vers: trajet && trajet.vers, libelle: service.libelle, partenaire: partenaireDe(service.partenaire_id), destinations: reglages().destinations_passeport }) : "";
+  // Le paragraphe du passeport suit le message choisi, pas seulement l'état du dossier.
+  const usageDit = modele ? modele.cle : usage;
+  const suite = langue === "en" && service && (usageDit === "confirmation" || usageDit === "rappel") ? notePasseport({ de: trajet && trajet.de, vers: trajet && trajet.vers, libelle: service.libelle, partenaire: partenaireDe(service.partenaire_id), destinations: reglages().destinations_passeport }) : "";
   // La date d'abord : une liste étroite coupe la fin du libellé, pas ce qui distingue deux services.
   const libelleService = (r) => [r.date_service ? formatDate(r.date_service) : tr("date à fixer"), r.libelle || tr("Service"), r.statut === "annule" ? tr("annulé") : ""].filter(Boolean).join(", ");
   const champs = [
@@ -176,11 +209,13 @@ export function ouvrirModelesWhatsApp({ dossierId, reservationId = "", dateOrigi
     return { ...base, ...(agence ? { reference: dossier.ref || base.reference, envoye_le: "", acompte: "" } : {}), reste: relance.reste, echeance: relance.echeance, moyens: relance.moyens, signature: relance.signature || "", bonjour: `${l === "fr" ? "Bonjour" : "Hello"}${base.prenom ? ` ${base.prenom}` : ""},`, ...(suiteRelance ? { envoye_le: suiteRelance.envoye_le, acompte: suiteRelance.acompte, echeance: suiteRelance.echeance, moyens: suiteRelance.moyens, signature: suiteRelance.signature } : {}) };
   };
   const proposes = modelesPour({ cles: CLES_PROPOSEES, defautsEnPlus: agence ? [...(retard.enRetard ? RELANCE_DEFAUT : []), ...(autre ? [MESSAGES_RELANCE[autre.type]] : [])] : MESSAGES_METEO_EN, langue });
-  const modeles = modele ? [modele, ...proposes.filter((m) => m.id !== modele.id)] : proposes;
+  // Un modèle de relance ne se propose que s'il correspond à ce que le dossier attend : ses variables seraient vides ou fausses.
+  const disponible = retard.enRetard ? "solde" : autre ? autre.type : "";
+  const modeles = (modele ? [modele, ...proposes.filter((m) => m.id !== modele.id)] : proposes).filter((m) => !typeRelance(m.cle) || typeRelance(m.cle) === disponible);
   // Une relance partie d'ici se note comme les autres.
   const surEnvoi = () => {
     const choisi = modeles.find((m) => m.id === (document.getElementById("msg-gabarit") || {}).value);
-    if (choisi && /^relance_(devis|acompte|solde)$/.test(choisi.cle || "")) noterRelance(dossierId, choisi.cle.slice("relance_".length));
+    if (choisi && typeRelance(choisi.cle)) noterRelance(dossierId, typeRelance(choisi.cle));
   };
   const fermer = ouvrirMessage({ titre: tr("Message à {nomClient}", { nomClient: nomClient(client) }), pour: "client", cle: modele ? modele.cle : usage, langue: modele ? modele.langue : langue, telephone: client.telephone || "", modeles, suite, vars, modeleId: modele ? modele.id : "", surEnvoi });
   ajouterChamps(champs, { numero: chiffres(client.telephone), usages: Object.fromEntries(modeles.map((m) => [m.id, m.cle])) });
@@ -203,6 +238,7 @@ export function ouvrirRemplissage(modele, copierBrut) {
     fermer = modal(tr("Copier un message"), h("div", { class: "modal-corps" }, h("p", null, tr(AILLEURS[ailleurs])), h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: () => fermer() }, tr("Compris")), brut)), { protege: false });
     return fermer;
   }
+  const genre = typeRelance(modele.cle);
   const champRecherche = saisie(h("input", { id: "remplir-dossier", type: "search", placeholder: tr("Nom, numéro, référence…"), autocomplete: "off" }), "recherche");
   const liste = h("ul", { class: "choix-dossiers", role: "list" });
   const choisir = (id) => {
@@ -211,9 +247,12 @@ export function ouvrirRemplissage(modele, copierBrut) {
   };
   const dessiner = () => {
     const q = champRecherche.value;
-    const tous = resumes().filter((r) => !r.dossier.annule).sort((a, b) => String(b.dossier.created_at).localeCompare(String(a.dossier.created_at)));
+    // Les annulés restent (le message d'annulation les concerne), après les autres et marqués. Une relance ne liste que ceux qui l'attendent.
+    const tous = resumes()
+      .filter((r) => !genre || !refusRelance(r.dossier.id, genre))
+      .sort((a, b) => Number(!!a.dossier.annule) - Number(!!b.dossier.annule) || String(b.dossier.created_at).localeCompare(String(a.dossier.created_at)));
     const trouves = (q.trim() ? lignesTrouvees(tous, q, { reservations: etat.db.reservations, avecLieux: modeExcursions(), entiteId: etat.entiteId, nomClient }) : tous).slice(0, 8);
-    liste.replaceChildren(...(trouves.length ? trouves.map((r) => h("li", null, h("button", { class: "secondaire choix-dossier", type: "button", onclick: () => choisir(r.dossier.id) }, h("strong", null, nomClient(r.client)), h("span", null, r.dossier.ref)))) : [h("li", { class: "vide-court" }, tr("Aucun dossier ne correspond."))]));
+    liste.replaceChildren(...(trouves.length ? trouves.map((r) => h("li", null, h("button", { class: "secondaire choix-dossier", type: "button", onclick: () => choisir(r.dossier.id) }, h("strong", null, nomClient(r.client)), h("span", null, r.dossier.annule ? `${r.dossier.ref}, ${tr("annulé")}` : r.dossier.ref)))) : [h("li", { class: "vide-court" }, genre && !q.trim() ? tr("Aucun dossier à relancer pour ce message.") : tr("Aucun dossier ne correspond."))]));
   };
   champRecherche.addEventListener("input", dessiner);
   dessiner();

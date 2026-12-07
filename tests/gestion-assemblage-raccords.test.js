@@ -87,7 +87,7 @@ test("D19 et D21 : pastille et relance par des modules déjà chargés à la dem
   assert.match(fiche, /return x && \(x\.type === "devis" \|\| droit\.finances\) \? x : null;/);
   assert.match(cote, /return x && \(x\.type === "devis" \|\| voirArgent\) \? x : null;/);
   assert.match(cote, /const enRetard = \(t\) => !!listes && agence && voirArgent && \(t\.type === "solde_du" \|\| t\.type === "solde_proche"\) && listes\.soldeEnRetard\(/);
-  assert.match(lire("src/gestion/js/views/messages-dossier.mjs"), /^export \{ soldeEnRetard, relanceDuDossier, derniereRelance \} from "\.\.\/messages-calc\.mjs";$/m);
+  assert.match(lire("src/gestion/js/views/messages-dossier.mjs"), /^export \{ soldeEnRetard, relanceDuDossier \} from "\.\.\/messages-calc\.mjs";$/m);
 });
 
 test("Signaler remplace la carte « Amélioration de l'outil » : l'outil n'est plus envoyé, éditrice comprise ; les demandes faites restent lisibles", () => {
