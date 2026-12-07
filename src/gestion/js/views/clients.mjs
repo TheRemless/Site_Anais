@@ -111,10 +111,12 @@ function formulaireClient(client, apres, { ouvrirExistant = null } = {}) {
     formulaire.classList.add("lecture-seule");
     formulaire.prepend(h("p", { class: "aide" }, tr("Lecture seule : votre rôle ne permet pas de modifier les clients.")));
   }
+  // Quelque chose a-t-il changé depuis l'ouverture ? Les champs de la fiche d'un côté, ceux de l'agence (posés ensuite) de l'autre.
+  const saisie = () => JSON.stringify([civ, prenom, nom, tel, email, adresse, chambre, notes].map((x) => x.value));
+  const depart = saisie();
+  formulaire.modifie = () => saisie() !== depart || propres.modifie();
   return formulaire;
 }
-// Les valeurs d'un formulaire, pour savoir si quelque chose a changé depuis son ouverture.
-const saisieDe = (formulaire) => JSON.stringify([...formulaire.querySelectorAll("input, textarea, select")].map((x) => (x.type === "checkbox" || x.type === "radio" ? x.checked : x.value)));
 
 // Peut-on corriger cette fiche ? Mêmes droits que la fiche client : « clients.ecrire » ; une fiche partagée par une autre entreprise (ZTP),
 // seulement l'administration qui l'utilise ici. Jamais un client dont on ne voit que le nom (l'assistante).
@@ -506,8 +508,7 @@ export function ficheClient(id) {
       : h("p", { class: "vide-court" }, tr("Aucun dossier pour ce client."));
   const formulaireFiche = () => {
     const f = formulaireClient(client, () => naviguer(location.hash));
-    const depart = saisieDe(f);
-    saisieModifiee = () => saisieDe(f) !== depart;
+    saisieModifiee = f.modifie;
     return f;
   };
   const coordonnees = () => h("div", { class: "cf-coord" },
