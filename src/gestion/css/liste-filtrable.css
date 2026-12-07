@@ -1,0 +1,19 @@
+/* Listes filtrables : chargée par views/liste-filtrable.mjs. Jetons de app.css seulement. L'état de la liste (« 3 sur 12 · Effacer les filtres »)
+   et le pied qui additionne ce qui est affiché. */
+.liste-etat { margin: var(--espace-2, 8px) 0; min-height: 1.25em; font-size: var(--texte-s); color: var(--texte-2); }
+.liste-etat .lien { min-height: var(--cible); }
+.liste-pied { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: var(--espace-3, 12px) 0 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); font-weight: 700; font-variant-numeric: tabular-nums; }
+.liste-pied[hidden] { display: none; }
+@media (max-width: 719px) { .liste-pied { flex-direction: column; } }
+
+/* Au bureau : la recherche et le mois sur une ligne, les puces dessous. */
+@media (min-width: 720px) {
+  .liste-filtrable .barre-filtres { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 16px; }
+  .liste-filtrable .barre-filtres-haut { flex: 1 1 22rem; }
+  .liste-filtrable .barre-filtres .filtres-ligne { order: 2; flex: 0 1 auto; margin: 0 0 8px; }
+  .liste-filtrable .barre-filtres .filtres-ligne .champ { flex: 0 0 15rem; min-width: 0; margin-bottom: 0; }
+  .liste-filtrable .barre-filtres > .puces { order: 3; flex: 1 0 100%; }
+}
+
+/* Le complément d'une cellule : sous la valeur, plus petit et plus doux. */
+.liste-sous { display: block; color: var(--texte-2); font-size: var(--texte-xs); }

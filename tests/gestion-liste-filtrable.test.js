@@ -1,0 +1,61 @@
+// tests/gestion-liste-filtrable.test.js : le calcul commun des listes filtrables (recherche, puces, mois, filtres libres, comptes, totaux).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { filtrer, comptes, etatVide, filtresActifs, moisDesLignes, somme, parMois } from "../src/gestion/js/liste-filtrable-calc.mjs";
+
+const lignes = [
+  { id: 1, date: "2026-11-03", nom: "Élodie Martin", statut: "paye", montant: 100.1, par: "A" },
+  { id: 2, date: "2026-11-18", nom: "Sara Conti", statut: "du", montant: 200.2, par: "B" },
+  { id: 3, date: "2026-10-27", nom: "Sara Conti", statut: "du", montant: 50, par: "A" },
+  { id: 4, date: "2026-12-01", nom: "Tom Becker", statut: "paye", montant: 0, par: "B" },
+];
+const def = {
+  texte: (l) => `${l.nom} ${l.par}`,
+  puces: [{ valeur: "paye", test: (l) => l.statut === "paye" }, { valeur: "du", test: (l) => l.statut === "du" }],
+  date: (l) => l.date,
+  extras: [{ cle: "par", test: (l, v) => l.par === v }],
+};
+const ids = (etat) => filtrer(lignes, def, { ...etatVide(def), ...etat }).map((l) => l.id);
+
+test("recherche sans accents, mots dans le désordre, puce, mois et choix libre se cumulent", () => {
+  assert.deepEqual(ids({}), [1, 2, 3, 4]);
+  assert.deepEqual(ids({ recherche: "ELODIE" }), [1]);
+  assert.deepEqual(ids({ recherche: "conti sara" }), [2, 3]);
+  assert.deepEqual(ids({ recherche: "conti", puce: "du", mois: "2026-11" }), [2]);
+  assert.deepEqual(ids({ extras: { par: "A" } }), [1, 3]);
+  assert.deepEqual(ids({ recherche: "zzz" }), []);
+});
+
+test("le compte d'un choix est ce qu'il montrerait, les autres filtres restant ce qu'ils sont", () => {
+  const etat = { ...etatVide(def), recherche: "sara", mois: "2026-11" };
+  const c = comptes(lignes, def, etat, { par: ["A", "B"] });
+  assert.equal(c.puces[""], 1);
+  assert.equal(c.puces.du, 1);
+  assert.equal(c.puces.paye, 0);
+  assert.equal(c.mois[""], 2);
+  assert.equal(c.mois["2026-11"], 1);
+  assert.equal(c.mois["2026-10"], 1);
+  assert.equal(c.mois["2026-12"], 0);
+  assert.equal(c.extras.par.B, 1);
+  // chaque compte égale la longueur de la liste qu'il ouvrirait
+  for (const p of def.puces) assert.equal(c.puces[p.valeur], filtrer(lignes, def, { ...etat, puce: p.valeur }).length);
+});
+
+test("les mois, plus récent d'abord", () => {
+  assert.deepEqual(moisDesLignes(lignes, def.date), ["2026-12", "2026-11", "2026-10"]);
+});
+
+test("filtres actifs : seulement ce qui s'écarte du départ", () => {
+  assert.equal(filtresActifs(etatVide(def)), false);
+  assert.equal(filtresActifs({ ...etatVide(def), recherche: "  " }), false);
+  assert.equal(filtresActifs({ ...etatVide(def), mois: "2026-11" }), true);
+  assert.equal(filtresActifs({ ...etatVide(def), extras: { par: "A" } }), true);
+});
+
+test("la somme est au centime et celle des mois égale celle de la liste", () => {
+  assert.equal(somme(lignes, (l) => l.montant), 350.3);
+  const mois = parMois(lignes, def.date, (l) => ({ total: somme(l, (x) => x.montant) }));
+  assert.deepEqual(mois.map((m) => m.mois), ["2026-12", "2026-11", "2026-10"]);
+  assert.equal(Math.round(mois.reduce((s, m) => s + m.total, 0) * 100) / 100, somme(lignes, (l) => l.montant));
+  assert.equal(mois.reduce((s, m) => s + m.n, 0), lignes.length);
+});

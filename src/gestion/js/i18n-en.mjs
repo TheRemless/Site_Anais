@@ -474,7 +474,6 @@ export const EN = {
   "Le dossier revient dans les commissions à recevoir.": "The file goes back to the commissions to receive.",
   "versement partiel le {date}": "partial payment on {date}",
   "Ce que chaque partenaire doit encore, dossier par dossier.": "What each partner still owes, file by file.",
-  "Reçues ces {jours} derniers jours ({n})": "Received in the last {jours} days ({n})",
   // Faire évoluer l'outil depuis l'Assistant (20.11.2026)
   "Seule une administratrice peut demander une amélioration.": "Only an administrator can request an improvement.",
   "Cette proposition n'existe plus.": "This proposal no longer exists.",
@@ -4775,3 +4774,4 @@ import { EN_FIDELE_AUJ } from "./i18n-en-fidele-aujourdhui.mjs"; for (const [k, 
 import { EN_FIDELE_FICHE } from "./i18n-en-fidele-fiche.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_FICHE)) if (!(k in EN)) EN[k] = v; // refonte fidèle : fiche dossier et fiche client
 import { EN_FIDELE_LISTES } from "./i18n-en-fidele-listes.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_LISTES)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Dossiers, Clients, Partenaires, Catalogue, Nouveau
 import { EN_FIDELE_PILOTAGE } from "./i18n-en-fidele-pilotage.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_PILOTAGE)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Argent, Pilotage, Assistant, Réglages, Signaler, retours
+import { EN_COMMISSIONS } from "./i18n-en-commissions.mjs"; for (const [k, v] of Object.entries(EN_COMMISSIONS)) if (!(k in EN)) EN[k] = v; // écran Commissions de Taxi et listes filtrables (07.12.2026)

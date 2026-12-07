@@ -1,0 +1,129 @@
+// Commissions de VIP Taxi Lanta (07.12.2026) : toutes les courses payées sur place, sans limite de durée, avec l'état de leur commission.
+// Jérémy : « J'ai du mal à voir les commissions passées. » À encaisser coupait « Reçues » à 90 jours, la carte « Hier » ne montre que les courses récentes.
+// Ici : recherche, puces avec compte, mois, tri sur chaque colonne, totaux par mois, pied qui additionne la liste affichée. Aucune colonne « chauffeur » :
+// les chauffeurs ne sont pas connus de l'outil. Les gestes existants restent où ils sont (carte « Hier » de l'accueil, À encaisser).
+// Le calcul vit dans commissions-historique-calc.mjs ; les composants sont ceux des autres listes (barreFiltres, listeAdaptative).
+import { h } from "../ui.mjs";
+import { tr, N_, pluriel } from "../i18n.mjs";
+import { formatDate, aujourdhui } from "../calc.mjs";
+import { nomClient } from "../etat.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
+import { jourLocal } from "../contexte-org.mjs";
+import { vide } from "./commun.mjs";
+import { listeFiltrable, nomDuMois, chargerFeuille } from "./liste-filtrable.mjs";
+import { lignesCommissions, totauxCommissions, totauxParMois, ORDRE_ETAT } from "../commissions-historique-calc.mjs";
+
+const LIBELLES = { a_demander: N_("À demander"), demandee: N_("Demandée"), recue: N_("Reçue"), prevue: N_("À venir"), aucune: N_("Sans commission") };
+const PUCES = [["", N_("Toutes")], ["a_demander", N_("À demander")], ["demandee", N_("Demandées")], ["recue", N_("Reçues")], ["prevue", N_("À venir")], ["aucune", N_("Sans commission")]];
+
+// `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par la Comptabilité, { lien(adresse) } pour les liens qui sortent de l'écran.
+export function vueCommissions({ cx = contexteEntreprise(), integre = null } = {}) {
+  chargerFeuille("commissions", "css/commissions.css");
+  const titre = tr("Commissions");
+  const enveloppe = (...contenu) => h("div", { "data-titre": titre, "data-large": true, class: "commissions" }, integre ? null : h("div", { class: "entete" }, h("h1", null, titre)), ...contenu);
+  // Les commissions vivent dans les données privées des courses : sans le droit des nets, ni colonne ni compte ni total, même vides.
+  if (!cx.voitNets() || !cx.modeTaxi()) return enveloppe(vide(tr("Accès réservé"), cx.modeTaxi() ? tr("Cet écran demande le droit de voir les nets et les commissions.") : tr("Cet écran est réservé à une entreprise de taxi.")));
+  const lien = integre ? integre.lien : (adresse) => adresse;
+  const { prix, dossierDe, clientDe, nomPartenaire } = cx;
+  const ajd = jourLocal() || aujourdhui();
+  const base = lignesCommissions(cx.db.reservations, cx.netDe, { ecartees: cx.dossiersAnnules(), ajd }).map((l) => {
+    const r = l.reservation;
+    const dossier = dossierDe(r.dossier_id);
+    const client = dossier ? clientDe(dossier.client_id) : null;
+    const nom = client ? nomClient(client) : tr("Client inconnu");
+    const ref = (dossier && dossier.ref) || "";
+    const lieu = r.lieu_pickup || "";
+    return { ...l, client: nom, ref, course: r.libelle || "", lieu, texte: [nom, ref, r.libelle, lieu, r.reference_partenaire, nomPartenaire(r.partenaire_id)].filter(Boolean).join(" ") };
+  });
+  const nom = (n) => pluriel(n, N_("{n} course"), N_("{n} courses"));
+  const etatTexte = (l) => (l.etat === "demandee" && l.recu > 0 ? tr("Versement partiel") : tr(LIBELLES[l.etat]));
+  const par = (e) => base.filter((l) => l.etat === e);
+
+  // ---- Le résumé : toutes les courses, tous les mois (les libellés le disent) ----
+  const demandees = totauxCommissions(par("demandee"));
+  const recues = totauxCommissions(par("recue"));
+  const case_ = (cle, libelle, valeur, precision) => h("div", { class: "comm-case", "data-cle": cle }, h("span", { class: "comm-case-nom" }, libelle), h("strong", null, valeur), h("span", { class: "comm-case-detail" }, precision));
+  const resume = h(
+    "div",
+    { class: "comm-resume", role: "group", "aria-label": tr("Résumé, tous les mois") },
+    case_("a_demander", tr("À demander"), String(par("a_demander").length), pluriel(par("a_demander").length, N_("course passée"), N_("courses passées"))),
+    case_("demandee", tr("Demandées, pas reçues"), prix(demandees.attendu), demandees.recu ? tr("{courses}, déjà reçu {montant}", { courses: nom(demandees.n), montant: prix(demandees.recu) }) : nom(demandees.n)),
+    case_("recue", tr("Reçues, tous les mois"), prix(recues.recu), nom(recues.n)),
+    case_("prevue", tr("À venir"), String(par("prevue").length), tr("commission à demander après la course"))
+  );
+
+  // ---- La liste ----
+  const reste = (l) => (l.etat === "demandee" ? l.reste : null);
+  const lienClient = (l) => {
+    const dossier = dossierDe(l.dossier_id);
+    if (!dossier) return l.client;
+    return h("a", { class: "titre-lien", href: lien(`#/dossier/${dossier.id}`) }, l.client, h("span", { class: "visuellement-cache" }, ` (${tr("Ouvrir le dossier de {nom}", { nom: l.client })})`));
+  };
+  const colonnes = [
+    { cle: "date", titre: tr("Date"), rendu: (l) => formatDate(l.date), tri: (l) => l.date + (l.reservation.heure_pickup || ""), mobile: "sous" },
+    { cle: "course", titre: tr("Course"), rendu: (l) => h("span", null, l.course, l.lieu && l.lieu !== l.course ? h("small", { class: "comm-lieu" }, l.lieu) : null), tri: (l) => l.course, mobile: "sous", rendu_mobile: (l) => l.course },
+    { cle: "client", titre: tr("Client"), rendu: lienClient, tri: (l) => l.client, mobile: "titre" },
+    { cle: "etat", titre: tr("État"), rendu: (l) => h("span", { class: `comm-etat e-${l.etat}` }, etatTexte(l)), tri: (l) => ORDRE_ETAT[l.etat], mobile: "pied" },
+    { cle: "commission", titre: tr("Commission"), num: true, rendu: (l) => (l.prevue === null ? h("span", { class: "doux" }, l.etat === "prevue" ? "—" : tr("à fixer")) : prix(l.prevue)), tri: (l) => l.prevue, mobile: "droite" },
+    { cle: "recu", titre: tr("Reçu"), num: true, rendu: (l) => (l.recu ? prix(l.recu) : null), rendu_mobile: (l) => (l.recu && (l.etat !== "recue" || l.recu !== l.prevue) ? tr("reçu {montant}", { montant: prix(l.recu) }) : null), tri: (l) => l.recu, mobile: "sous" },
+    { cle: "reste", titre: tr("Reste"), num: true, rendu: (l) => (reste(l) ? prix(reste(l)) : null), rendu_mobile: (l) => (reste(l) ? tr("reste {montant}", { montant: prix(reste(l)) }) : null), tri: (l) => l.reste, mobile: "sous" },
+  ];
+
+  // ---- Les totaux par mois (d'après la liste affichée) ----
+  const parMois = h("section", { class: "comm-mois", "aria-label": tr("Totaux par mois") });
+  // Ouvert au bureau, replié au téléphone (la liste vient d'abord) ; le choix de la personne reste tant que l'écran est ouvert.
+  let moisOuvert = window.matchMedia("(min-width: 720px)").matches;
+  let liste;
+  const dessinerMois = (visibles, etat) => {
+    const mois = totauxParMois(visibles);
+    if (!mois.length) return parMois.replaceChildren();
+    parMois.replaceChildren(
+      h(
+        "details",
+        { class: "comm-mois-details", open: moisOuvert, ontoggle: (e) => (moisOuvert = e.target.open) },
+        h("summary", null, tr("Mois par mois"), h("span", { class: "comm-mois-compte" }, tr("{n} mois", { n: mois.length }))),
+        h(
+          "div",
+          { class: "comm-mois-liste" },
+          mois.map((m) =>
+            h(
+              "button",
+              { type: "button", class: "comm-mois-ligne", "aria-pressed": String(etat.mois === m.mois), onclick: () => liste.mois(etat.mois === m.mois ? "" : m.mois) },
+              h("span", { class: "comm-mois-nom" }, nomDuMois(m.mois)),
+              h("span", { class: "comm-mois-n" }, nom(m.n)),
+              h("span", { class: "comm-mois-recu" }, tr("reçu {montant}", { montant: prix(m.recu) })),
+              h("span", { class: "comm-mois-attendu" }, m.attendu ? tr("attendu {montant}", { montant: prix(m.attendu) }) : "")
+            )
+          )
+        )
+      )
+    );
+  };
+
+  liste = listeFiltrable({
+    id: `commissions-taxi|${cx.id}`,
+    lignes: base,
+    texte: (l) => l.texte,
+    recherche: { placeholder: tr("Client, référence, course, lieu"), libelle: tr("Rechercher une course") },
+    puces: PUCES.map(([valeur, libelle]) => ({ valeur, libelle: tr(libelle), test: valeur ? (l) => l.etat === valeur : undefined })),
+    date: (l) => l.date,
+    colonnes,
+    tri: { cle: "date", decroissant: true },
+    vide: [tr("Aucune course pour l'instant"), tr("Les courses payées sur place par le client apparaissent ici, avec leur commission.")],
+    pied: (v) => {
+      const t = totauxCommissions(v);
+      return [pluriel(t.n, N_("{n} course dans la liste"), N_("{n} courses dans la liste")), tr("Reçu {montant}", { montant: prix(t.recu) }), tr("Demandé, pas reçu {montant}", { montant: prix(t.attendu) })];
+    },
+    avant: parMois,
+    apres: dessinerMois,
+  });
+
+  const aide = h(
+    "p",
+    { class: "aide comm-aide" },
+    tr("Pour demander ou noter une commission, utilisez la carte « Commissions à demander » de l'accueil. Une fois reçue, elle se règle dans À encaisser."),
+    " ",
+    h("a", { href: lien("#/comptabilite/encaisser") }, tr("Ouvrir À encaisser"))
+  );
+  return enveloppe(resume, liste.noeud, aide);
+}
