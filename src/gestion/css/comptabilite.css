@@ -370,3 +370,11 @@
   .comptabilite .chiffres.compacts .chiffre:last-child:nth-child(odd) { grid-column: 1 / -1; border-right: 0; }
   .comptabilite .chiffres.compacts .chiffre:nth-last-child(-n + 2):nth-child(odd), .comptabilite .chiffres.compacts .chiffre:last-child { border-bottom: 0; }
 }
+
+/* Relevés et Fiduciaire dans Argent : chiffres à 17 px et gestes à 34 px au bureau, comme la maquette. */
+.comptabilite .rel-terme strong { font-size: 17px; font-weight: 600; }
+.comptabilite .rel-terme span { font-size: 13px; }
+.comptabilite .rel-actions { margin-bottom: var(--espace-3); }
+@media (min-width: 720px) {
+  .comptabilite .rel-actions :is(.principal, .secondaire, select), .comptabilite .compta-fiduciaire .compta-corps :is(.principal, .secondaire) { min-height: 34px; padding-top: 0; padding-bottom: 0; font-size: 13px; }
+}
