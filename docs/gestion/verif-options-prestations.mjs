@@ -25,8 +25,13 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
 const MIG = "migration-130-options-prestations.sql";
-// La 241 reprend net_reservation_calcule : défaite avant le retour de la 130, remise après chaque rejeu.
-const suite = (genre) => (migrations.includes("migration-241-nets-par-entreprise.sql") ? lire(`${genre}-241-nets-par-entreprise.sql`) : "");
+// La 241 reprend net_reservation_calcule : défaite avant le retour de la 130, remise après chaque rejeu. Elle réécrit aussi
+// calculer_nets_reservation, que la 285 complète en place : la 285 suit la 241, et son retour la précède.
+const si = (f) => (migrations.includes(f) ? lire(f) : "");
+const suite = (genre) =>
+  genre === "retour"
+    ? (migrations.includes("migration-285-devises-justes.sql") ? lire("retour-285-devises-justes.sql") : "") + (migrations.includes("migration-241-nets-par-entreprise.sql") ? lire("retour-241-nets-par-entreprise.sql") : "")
+    : si("migration-241-nets-par-entreprise.sql") + si("migration-285-devises-justes.sql");
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const db = new PGlite();
 await db.exec(harnais);

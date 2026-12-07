@@ -9,7 +9,8 @@
 --    Le prix, la remise et la devise du moment sont notés avec lui : si l'un change, le prix converti ne vaut plus.
 -- 3. La commission calculée d'après la vente (pourcentage de la vente, vente moins net) reste vide pour un tel service.
 --
--- Données : seules les commissions CALCULÉES (jamais saisies à la main, jamais reçues) d'un service en devise étrangère sont recalculées.
+-- Données : seules les commissions CALCULÉES D'APRÈS LA VENTE (jamais saisies à la main, jamais reçues) d'un dossier en devise
+-- étrangère sont retirées. Le retour ne les remet pas : « Recalculer les commissions » le fait depuis l'écran.
 -- Les factures déjà émises ne bougent pas : celles d'un tel service sortent « à revoir » tant que le prix converti manque. Rejouable.
 -- Retour : retour-285-devises-justes.sql.
 
@@ -42,12 +43,14 @@ revoke all on function devise_entreprise(uuid) from public, anon, authenticated;
 
 -- ---- 1. La devise d'un dossier encaissé ------------------------------------------------------------------------------------------
 -- Sans utilisateur connecté (reprise de données, restauration d'une sauvegarde), rien n'est contrôlé. Un dossier en cours de suppression
--- emporte ses documents un à un : il n'existe déjà plus, rien n'est contrôlé non plus.
+-- emporte ses documents un à un : il n'existe déjà plus, rien n'est contrôlé non plus. L'effacement d'une personne (migration 268) et la
+-- restauration depuis la corbeille (migration 269) ne sont jamais bloqués : le premier peut supprimer un devis et garder la facture locale,
+-- la seconde remet les documents un par un.
 create or replace function garder_devise_dossier() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   ent text;
 begin
-  if auth.uid() is null then return new; end if;
+  if auth.uid() is null or current_setting('gestion.effacement', true) = 'oui' or current_setting('gestion.restauration', true) = '1' then return new; end if;
   if not exists (select 1 from dossiers where id = new.dossier_id) then return new; end if;
   ent := devise_entreprise(new.entite_id);
   if coalesce(nullif(old.devise, ''), ent) <> coalesce(nullif(new.devise, ''), ent) and exists (select 1 from paiements where dossier_id = new.dossier_id) then
@@ -202,17 +205,46 @@ begin
   end if;
 end $$;
 
--- La devise d'un dossier change (avant tout paiement) ou se fixe avec son premier document : les commissions calculées suivent.
+-- Les commissions CALCULÉES d'après la vente (jamais saisies à la main, jamais reçues) d'un dossier : retirées quand il est en devise
+-- étrangère, recalculées (vides seulement) quand il revient dans celle de l'entreprise. Les autres règles et les nets ne bougent pas.
+create or replace function commissions_sur_vente(p_dossier uuid, p_etranger boolean) returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_etranger then
+    update reservations_nets n set commission_prevue = null, commission_prevue_auto = null
+    from reservations r join partenaires_prives pp on pp.partenaire_id = r.partenaire_id and pp.entite_id = r.entite_id
+    where r.dossier_id = p_dossier and n.reservation_id = r.id and r.paye_sur_place
+      and pp.commission_regle ->> 'type' in ('pourcent_vente', 'vente_moins_net')
+      and n.commission_prevue is not null and n.commission_prevue = n.commission_prevue_auto
+      and n.commission_recue is null and n.commission_recue_le is null;
+  else
+    update reservations_nets n set commission_prevue = x.c, commission_prevue_auto = x.c
+    from (
+      select r.id, commission_calculee(pp.commission_regle, r.montant_vente, nn.net_prevu, coalesce(nombre_json(r.personnes->'adultes'), 0), coalesce(nombre_json(r.personnes->'enfants'), 0)) as c
+      from reservations r
+        join partenaires_prives pp on pp.partenaire_id = r.partenaire_id and pp.entite_id = r.entite_id
+        join reservations_nets nn on nn.reservation_id = r.id
+      where r.dossier_id = p_dossier and r.paye_sur_place and r.statut <> 'annule' and pp.commission_regle ->> 'type' in ('pourcent_vente', 'vente_moins_net')
+    ) x
+    where n.reservation_id = x.id and x.c is not null and n.commission_prevue is null and n.commission_recue is null and n.commission_recue_le is null;
+  end if;
+end
+$$;
+revoke all on function commissions_sur_vente(uuid, boolean) from public, anon, authenticated;
+
+-- La devise d'un dossier change (avant tout paiement) ou se fixe avec son premier document : ces commissions suivent.
 create or replace function suivre_devise_dossier() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
-  x record;
+  ent text := devise_entreprise(new.entite_id);
+  etranger boolean := coalesce(new.devise, '') <> '' and new.devise <> ent;
+  avant boolean := false;
 begin
-  if tg_op = 'UPDATE' and new.devise is not distinct from old.devise then return null; end if;
-  if tg_op = 'INSERT' and (coalesce(new.devise, '') = '' or new.devise = devise_entreprise(new.entite_id)) then return null; end if;
-  if not exists (select 1 from dossiers where id = new.dossier_id) then return null; end if;
-  for x in select id from reservations where dossier_id = new.dossier_id and paye_sur_place loop
-    perform calculer_nets_reservation(x.id, false, false);
-  end loop;
+  if tg_op = 'UPDATE' then
+    if new.devise is not distinct from old.devise then return null; end if;
+    avant := coalesce(old.devise, '') <> '' and old.devise <> ent;
+  end if;
+  if etranger = avant or not exists (select 1 from dossiers where id = new.dossier_id) then return null; end if;
+  if current_setting('gestion.effacement', true) = 'oui' or current_setting('gestion.restauration', true) = '1' then return null; end if;
+  perform commissions_sur_vente(new.dossier_id, etranger);
   return null;
 end
 $$;
@@ -220,16 +252,14 @@ revoke all on function suivre_devise_dossier() from public, anon, authenticated;
 drop trigger if exists suivre_devise on dossiers_resume;
 create trigger suivre_devise after insert or update of devise on dossiers_resume for each row execute function suivre_devise_dossier();
 
--- Rattrapage : les commissions déjà calculées sur un prix en devise étrangère (jamais les saisies à la main ni les reçues).
+-- Rattrapage : seules les commissions calculées d'après la vente d'un dossier en devise étrangère.
 do $$
 declare
   x record;
 begin
   for x in
-    select r.id from reservations r join reservations_nets n on n.reservation_id = r.id
-    where r.paye_sur_place and devise_vente_etrangere(r.id) is not null
-      and n.commission_prevue is not null and n.commission_prevue = n.commission_prevue_auto and n.commission_recue is null and n.commission_recue_le is null
+    select rs.dossier_id from dossiers_resume rs where coalesce(rs.devise, '') <> '' and rs.devise <> devise_entreprise(rs.entite_id)
   loop
-    perform calculer_nets_reservation(x.id, false, false);
+    perform commissions_sur_vente(x.dossier_id, true);
   end loop;
 end $$;

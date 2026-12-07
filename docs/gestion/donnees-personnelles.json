@@ -1264,7 +1264,8 @@
    "neutres": [
     "commission_recue_moyen",
     "commission_ecart_motif",
-    "commission_corrigee_motif"
+    "commission_corrigee_motif",
+    "vente_convertie_devise"
    ]
   },
   "roles": {

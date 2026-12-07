@@ -1,6 +1,7 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
-import { refusDevise } from "./devise-paiements-calc.mjs";
+import { refusDevise, deviseDuDossier } from "./devise-paiements-calc.mjs";
+import { commissionPrevue } from "./operations-calc.mjs";
 import { methodesFiche } from "./store-local-fiche.mjs";
 import { contexteDe, jourLocal as jourLocalDe } from "./defauts-organisation.mjs";
 import { ecrituresPaiement, ecrituresAnnulation, ecrituresReponseSortie } from "./paiements-partenaire-calc.mjs";
@@ -787,6 +788,30 @@ export function creer() {
     if (!d) return;
     const refus = refusDevise({ documentsAvant: avant, documentsApres: apres(avant), paiements: data.paiements.filter((p) => p.dossier_id === dossierId), deviseEntreprise: (data.reglages[d.entite_id] || {}).devise || "CHF" });
     if (refus) throw new Error(`devise_paiements:${refus.avant}`);
+  };
+
+  // Comme commissions_sur_vente et le déclencheur suivre_devise (migration 285) : les commissions calculées d'après la vente se retirent quand
+  // le dossier passe en devise étrangère et reviennent (vides seulement) quand il revient dans celle de l'entreprise.
+  const deviseEtrangereDe = (dossierId) => {
+    const d = data.dossiers.find((x) => x.id === dossierId);
+    const entreprise = d ? (data.reglages[d.entite_id] || {}).devise || "" : "";
+    return !!entreprise && deviseDuDossier(data.documents.filter((x) => x.dossier_id === dossierId), entreprise) !== entreprise;
+  };
+  const suivreDevise = (dossierId, avant) => {
+    const etranger = deviseEtrangereDe(dossierId);
+    if (etranger === avant) return;
+    for (const r of data.reservations.filter((x) => x.dossier_id === dossierId && x.paye_sur_place)) {
+      const regle = ((data.partenaires_prives || []).find((x) => x.partenaire_id === r.partenaire_id && x.entite_id === r.entite_id) || {}).commission_regle;
+      const n = data.reservations_nets.find((x) => x.reservation_id === r.id);
+      if (!n || !regle || !["pourcent_vente", "vente_moins_net"].includes(regle.type) || n.commission_recue_le || (n.commission_recue ?? null) !== null) continue;
+      if (etranger) {
+        if ((n.commission_prevue ?? null) !== null && Number(n.commission_prevue) === Number(n.commission_prevue_auto)) n.commission_prevue = n.commission_prevue_auto = null;
+      } else if ((n.commission_prevue ?? null) === null && r.statut !== "annule") {
+        const p = r.personnes || {};
+        const c = commissionPrevue(regle, { vente: r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 });
+        if (c !== null) n.commission_prevue = n.commission_prevue_auto = c;
+      }
+    }
   };
 
   // Comme le déclencheur garder_prix_vente (migration 38) : sans le droit « partenaires.prix », un prix de vente ne change pas et un tarif ou un
@@ -2436,6 +2461,7 @@ export function creer() {
       // Comme la base (migration 34) : un document écrit toujours sa devise, un dossier a sa colonne d'acompte figé.
       if (table === "documents" && ligne.contenu && !ligne.contenu.devise) ligne.contenu = { ...ligne.contenu, devise: (data.reglages[ligne.entite_id] || {}).devise || "CHF" };
       if (table === "documents") garderDeviseDossier(ligne.dossier_id, (avant) => [...avant, ligne]);
+      const etaitEtranger = table === "documents" ? deviseEtrangereDe(ligne.dossier_id) : false;
       if (table === "dossiers" && !("acompte_pct" in ligne)) ligne.acompte_pct = null;
       if (table === "dossiers") ligne.responsable_id = ligne.responsable_id || utilisateur.user_id;
       if (TABLES.includes(table) && !["catalogue", "trajets", ...PARTENAIRES_NETS].includes(table)) ligne.cree_par = utilisateur.user_id;
@@ -2463,6 +2489,7 @@ export function creer() {
       // Comme le déclencheur de la base : la création d'un net ou d'une commission note les valeurs saisies.
       const saisies = table === "reservations_nets" ? Object.fromEntries(Object.entries(ligne).filter(([k, v]) => !["id", "entite_id", "reservation_id", "created_at"].includes(k) && v !== null && v !== undefined && v !== "").map(([k, v]) => [k, { avant: null, apres: v }])) : {};
       journaliser(table, "insert", ligne, saisies);
+      if (table === "documents") suivreDevise(ligne.dossier_id, etaitEtranger);
       sauve();
       return structuredClone(ligne);
     },
@@ -2478,6 +2505,7 @@ export function creer() {
       garderBandeau(table, ligne.entite_id);
       garderDemande(table, ligne, patch);
       if (table === "documents") garderDeviseDossier(ligne.dossier_id, (avant) => avant.map((d) => (d.id === ligne.id ? { ...ligne, ...patch } : d)));
+      const etaitEtranger = table === "documents" ? deviseEtrangereDe(ligne.dossier_id) : false;
       delete patch.updated_at;
       if (VERSIONNEES.includes(table)) patch.updated_at = new Date().toISOString();
       // Comme le déclencheur de la migration 30 : un changement de statut note qui et quand.
@@ -2508,6 +2536,7 @@ export function creer() {
             else data.reservations_nets.push({ id: uid(), created_at: aujourdhui(), entite_id: r.entite_id, reservation_id: r.id, net_paye: null, paye_le: null, commission_recue: null, commission_recue_le: null, commission_recue_moyen: null, commission_partielle_le: null, commission_ecart_motif: null, commission_ecart_note: null, ...valeurs });
           }
       }
+      if (table === "documents") suivreDevise(ligne.dossier_id, etaitEtranger);
       sauve();
       return structuredClone(ligne);
     },

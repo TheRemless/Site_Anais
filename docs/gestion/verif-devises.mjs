@@ -175,6 +175,35 @@ console.log("2 bis. Un prix converti périmé, et la commission calculée d'apr�
   await db.query("update reservations_nets set commission_prevue = 350 where reservation_id = $1", [rr]);
   await db.exec(sql(M285));
   ok(Number(await prevue(rr)) === 350, "une commission saisie à la main reste, même en rejouant la migration");
+
+  // Le rattrapage ne touche jamais une commission à montant fixe, même calculée avec une règle changée depuis.
+  const regle = (r) => db.query("update partenaires_prives set commission_regle = $2 where partenaire_id = $1", [part, JSON.stringify(r)]);
+  await regle({ type: "fixe_reservation", valeur: 50 });
+  const fixe = await surPlace("EUR");
+  await regle({ type: "fixe_reservation", valeur: 80 });
+  await db.exec(sql(M285));
+  ok(Number(await prevue(fixe)) === 50, "montant fixe calculé : gardé tel quel par la migration");
+  await regle({ type: "pourcent_vente", valeur: 10 });
+  // La devise revient dans celle de l'entreprise avant tout paiement : la commission se recalcule, le net ne bouge pas.
+  const d2 = await dossier();
+  const f2 = await doc(d2, "facture", "THB", 100);
+  const r2 = (await un("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Dive', '2026-11-23', 100, true) returning id", [ent, d2, part])).id;
+  await changer(f2, "EUR");
+  const retiree = await prevue(r2);
+  await changer(f2, "THB");
+  ok(retiree === null && Number(await prevue(r2)) === 10, "devise changée puis rendue : la commission part puis revient");
+}
+
+console.log("2 ter. L'effacement d'une personne n'est jamais bloqué");
+{
+  const d = await dossier();
+  const dv = await doc(d, "devis", "EUR", 100);
+  await doc(d, "facture_locale", "THB", 4000);
+  await paye(d, 50);
+  const bloque = await essaie(U.anais, "delete from documents where id = $1 returning id", [dv]);
+  ok(!bloque.ok && /devise_paiements/.test(bloque.err), "hors effacement, supprimer le devis encaissé reste refusé");
+  await db.exec(`select set_config('request.jwt.claim.sub', '${U.anais}', false), set_config('gestion.effacement', 'oui', false); delete from documents where id = '${dv}'; select set_config('gestion.effacement', '', false), set_config('request.jwt.claim.sub', '', false)`);
+  ok((await tous("select 1 from documents where id = $1", [dv])).length === 0, "pendant l'effacement, le devis part");
 }
 
 console.log("3. Rejeu et retour");
@@ -190,7 +219,7 @@ console.log("3. Rejeu et retour");
   ok(/prix convertis sont notés/.test(refus), "retour refusé tant qu'un prix converti est noté");
   await db.exec("update reservations_nets set vente_convertie = null");
   await db.exec(sql("retour-285-devises-justes.sql"));
-  const reste = await tous("select proname from pg_proc where proname in ('devise_entreprise', 'devise_vente_etrangere', 'releve_vente_convertie', 'fiduciaire_vente_convertie', 'garder_devise_dossier', 'vente_convertie_valable', 'suivre_devise_dossier')");
+  const reste = await tous("select proname from pg_proc where proname in ('devise_entreprise', 'devise_vente_etrangere', 'releve_vente_convertie', 'fiduciaire_vente_convertie', 'garder_devise_dossier', 'vente_convertie_valable', 'suivre_devise_dossier', 'commissions_sur_vente')");
   ok(reste.length === 0, "retour : les fonctions ajoutées sont parties");
   const def = (await un("select pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure) || pg_get_functiondef('public.fiduciaire_releve_lignes(uuid,date)'::regprocedure) || pg_get_functiondef('public.fiduciaire_a_preparer()'::regprocedure) as d")).d;
   ok(!/devise_vente_etrangere|releve_vente_convertie|prix_vente_devise/.test(def), "retour : les fonctions de la fiduciaire sont revenues");

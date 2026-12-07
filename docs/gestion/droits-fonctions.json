@@ -217,6 +217,7 @@
   "commencer_import(uuid,text,text,text,integer)": [
    "authenticated"
   ],
+  "commissions_sur_vente(uuid,boolean)": [],
   "comptabilite_reponses_nettoyer()": [],
   "conservation_jours(uuid,text)": [],
   "conservation_lire(uuid)": [

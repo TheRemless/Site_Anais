@@ -14,6 +14,7 @@ drop trigger if exists garder_devise on dossiers_resume;
 drop function if exists garder_devise_dossier();
 drop trigger if exists suivre_devise on dossiers_resume;
 drop function if exists suivre_devise_dossier();
+drop function if exists commissions_sur_vente(uuid, boolean);
 drop function if exists fiduciaire_vente_convertie(uuid, numeric, numeric);
 
 do $$
