@@ -291,24 +291,28 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   // avec le net ou la commission pour qui voit les nets, le titre souligné qui ouvre les gestes du service (modifier, changer le jour, annuler…),
   // les personnes et le lieu, le prestataire et le règlement, puis l'état du voucher, qui est lui-même le geste. Les alertes de la carte restent dessous.
   const annule = statutReservation(r.statut) === "annule";
-  const fait = !!r.date_service && dateFinService(r) < aujourdhui();
+  const fait = !!r.date_service && dateFinService(r) < jourLocal();
   const netPrevu = voitNets() && n && n.net_prevu !== null && n.net_prevu !== undefined ? n.net_prevu : null;
   const comPrevue = voitNets() && n && n.commission_prevue !== null && n.commission_prevue !== undefined ? n.commission_prevue : null;
   const vente = r.montant_vente !== null && r.montant_vente !== undefined && Number(r.montant_vente) > 0 && peut("finances.voir") ? r.montant_vente : null;
   const menuGestes = Object.fromEntries(menu.map((k) => [k, GESTES[k]]));
   const libelleConf = (envoye, aRenvoyer) => (modeTaxi() ? (aRenvoyer ? tr("Confirmation à renvoyer") : envoye ? tr("Confirmation envoyée") : tr("Confirmation à envoyer")) : aRenvoyer ? tr("Voucher à renvoyer") : envoye ? tr("Voucher envoyé") : tr("Voucher à envoyer"));
   // L'état du voucher en couleur (à envoyer, envoyé, non envoyé, annulé) et, tant qu'il est à envoyer, le bouton qui l'envoie.
+  // Le bouton d'envoi reste là tant que le voucher est dû, même sans date ou une fois le service passé : le menu du titre ne le porte pas
+  // (c'est le geste principal de la carte, retiré du menu par entreesMenu).
+  const du = !!vx && !annule && (!voucherEnvoye || voucherModifie);
+  const boutonEnvoi = du && ecrit ? h("button", { class: "secondaire petit svc-envoyer", type: "button", onclick: () => envoyerVoucher(vx) }, voucherModifie ? (modeTaxi() ? tr("Renvoyer la confirmation de réservation") : tr("Renvoyer le voucher")) : modeTaxi() ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")) : null;
   const etatVoucher = annule
     ? h("span", { class: "svc-etat-t alerte" }, tr("Annulé"))
     : !vx
       ? null
       : !r.date_service
-        ? h("span", { class: "svc-etat-t attention" }, tr("Date à fixer"))
+        ? [h("span", { class: "svc-etat-t attention" }, tr("Date à fixer")), boutonEnvoi]
         : fait
-          ? h("span", { class: "svc-etat-t doux" }, voucherEnvoye ? libelleConf(true, false) : modeTaxi() ? tr("Confirmation non envoyée") : tr("Voucher non envoyé"))
+          ? [h("span", { class: "svc-etat-t doux" }, voucherEnvoye && !voucherModifie ? libelleConf(true, false) : modeTaxi() ? tr("Confirmation non envoyée") : tr("Voucher non envoyé")), boutonEnvoi]
           : voucherEnvoye && !voucherModifie
             ? h("span", { class: "svc-etat-t ok" }, libelleConf(true, false))
-            : [h("span", { class: "svc-etat-t attention" }, libelleConf(false, voucherModifie)), ecrit ? h("button", { class: "secondaire petit svc-envoyer", type: "button", onclick: () => envoyerVoucher(vx) }, voucherModifie ? (modeTaxi() ? tr("Renvoyer la confirmation de réservation") : tr("Renvoyer le voucher")) : modeTaxi() ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")) : null];
+            : [h("span", { class: "svc-etat-t attention" }, libelleConf(false, voucherModifie)), boutonEnvoi];
   // Sans voucher (agence) : le geste principal de la carte, en petit, à la place de l'état.
   const geste = !vx && principal && !annule ? h("button", { class: "secondaire petit", type: "button", onclick: GESTES[principal][1] }, GESTES[principal][0]) : null;
   const reglement = modeExcursions() && !modeTaxi() ? (r.paye_sur_place ? tr("paiement sur place") : tr("payé chez nous")) : "";
@@ -997,7 +1001,7 @@ export async function ajouterServices(d, doc, apres) {
 }
 
 // Le jour d'un service comme la maquette : « Aujourd'hui », « Demain », « Hier », sinon « lun. 7 déc. » (l'année seulement si ce n'est pas celle-ci).
-export function jourRelatif(iso, ajd = aujourdhui()) {
+export function jourRelatif(iso, ajd = jourLocal()) {
   if (!iso) return "";
   const utc = (x) => Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10));
   const ecart = Math.round((utc(iso) - utc(ajd)) / 86400000);

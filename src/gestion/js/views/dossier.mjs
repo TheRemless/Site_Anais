@@ -772,7 +772,7 @@ function ficheDossierVue(id) {
   const dates = plage ? (plage.fin !== plage.debut ? tr("Du {debut} au {fin}", { debut: formatDate(plage.debut), fin: formatDate(plage.fin) }) : tr("Le {date}", { date: formatDate(plage.debut) })) : tr("Dates à fixer");
   const effectifTexte = effectif ? (effectif.min === effectif.max ? pluriel(effectif.max, N_("{n} personne"), N_("{n} personnes")) : tr("de {min} à {max} personnes", effectif)) : null;
   const acompteRecu = acompte > 0 ? r.recu >= acompte : r.recu > 0;
-  const suivante = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, aRenvoyer, avecDevis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu, reservations: rsDossier, vouchers, reste: r.reste, excursions, taxi, droit, aujourdhui: ajd });
+  const suivante = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, aRenvoyer, avecDevis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu, reservations: rsDossier, vouchers, reste: r.reste, excursions, taxi, droit, aujourdhui: jourLocal() });
   // Devis sans réponse : « Sans suite » à côté de l'étape suivante. Une fois classé, le résumé dit depuis quand et pourquoi, et propose de rouvrir.
   const sansSuiteOk = droit.dossiers && sansSuiteDisponible(d, baseDistante());
   const boutonSansSuite = sansSuiteOk && peutClasser({ annule: !!d.annule, statut: r.statut }) && devis && devis.envoye_le ? h("button", { class: "secondaire", type: "button", onclick: () => ouvrirSansSuite(d, rafraichir) }, tr("Classer sans suite")) : null;
@@ -945,7 +945,9 @@ function ficheDossierVue(id) {
   // l'argent, aucun montant ni paiement.
   const historiqueDossier = () => {
     const ev = [];
-    const ajout = (quand, texte) => quand && ev.push([String(quand), texte]);
+    // Un horodatage (création, retrait, annulation, envoi) devient le jour de l'organisation ; une date seule reste telle quelle.
+    const jour = (v) => (String(v).length > 10 ? jourLocal(new Date(v)) : String(v));
+    const ajout = (quand, texte) => quand && ev.push([jour(quand), texte]);
     ajout(d.created_at, tr("Dossier créé"));
     const NOMS_DOC = { devis: [N_("Devis émis"), N_("Devis envoyé au client")], facture: [N_("Facture émise"), N_("Facture envoyée au client")], facture_locale: [N_("Facture locale émise"), N_("Facture locale envoyée")] };
     if (droit.finances || excursions)
@@ -958,11 +960,11 @@ function ficheDossierVue(id) {
     if (avecDevis) ajout(d.accepte_le, tr("Devis accepté"));
     if (droit.finances) {
       for (const p of paiements) ajout(p.date, Number(p.montant) < 0 ? tr("Remboursement de {montant}", { montant: fm(-Number(p.montant)) }) : tr("Paiement reçu : {montant}", { montant: fm(p.montant) }));
-      for (const p of retires) ajout(String(p.retire_le || "").slice(0, 10), tr("Paiement du {date} retiré : {motif}", { date: formatDate(p.date), motif: p.motif }));
+      for (const p of retires) ajout(p.retire_le, tr("Paiement du {date} retiré : {motif}", { date: formatDate(p.date), motif: p.motif }));
     }
     for (const a of annulationsDuDossier) {
-      ajout(String(a.fait_le || "").slice(0, 10), tr("Annulation : {motif}", { motif: a.motif || tr("sans motif") }));
-      ajout(String(a.defait_le || "").slice(0, 10), tr("Annulation défaite"));
+      ajout(a.fait_le, tr("Annulation : {motif}", { motif: a.motif || tr("sans motif") }));
+      ajout(a.defait_le, tr("Annulation défaite"));
     }
     for (const x of vouchers) if (x.envoi && x.envoi.le) ajout(x.envoi.le, tr("Voucher envoyé : {libelle}", { libelle: x.reservation.libelle }));
     ajout(d.carnet_envoye_le, tr("Carnet envoyé"));
@@ -980,7 +982,7 @@ function ficheDossierVue(id) {
 
   // D'où vient la fiche : la liste qui l'a ouverte (fiche-origine.mjs), sinon « À encaisser » (retour daté), sinon Dossiers. Les flèches ne
   // paraissent que dans la liste d'origine.
-  const origineListe = lireOrigine();
+  const origineListe = origineVerifiee(lireOrigine());
   const autour = voisins(origineListe, d.id);
   // Ouverte depuis la Comptabilité (« ?retour=compta ») : le retour y ramène, à l'adresse gardée par cet écran (le lien que la coque ajoute est masqué).
   const depuisCompta = /[?&]retour=compta(&|$)/.test(location.hash);
@@ -1001,7 +1003,7 @@ function ficheDossierVue(id) {
   // supprimer). Construit à l'ouverture : la relance du solde dépend d'un calcul chargé à la demande.
   const entreesMenuFiche = async () => {
     const l = [];
-    if (droit.dossiers && !d.annule) l.push({ libelle: taxi ? tr("Modifier la course") : tr("Modifier le dossier"), faire: modifierDossier });
+    if (droit.dossiers) l.push({ libelle: taxi ? tr("Modifier la course") : tr("Modifier le dossier"), faire: modifierDossier });
     const proposer = boutonProposerExcursion({ dossier: d, classe: "f-menu-item" });
     if (proposer) l.push({ noeud: proposer });
     if (droit.dossiers && droit.docs && !excursions) l.push({ libelle: tr("Dupliquer"), faire: dupliquer });
@@ -1024,7 +1026,8 @@ function ficheDossierVue(id) {
   };
 
   // Tête : le nom (vers la fiche client), la référence, le statut et la date hors excursions, la responsable, la conversation de l'Assistant.
-  const quand = taxi && plage ? h("span", null, jourRelatif(plage.debut), rsDossier[0] && rsDossier[0].heure_pickup ? `, ${String(rsDossier[0].heure_pickup).slice(0, 5)}` : "") : !excursions && !taxi && d.date_depart ? h("span", null, tr("Départ le {date}", { date: formatDate(d.date_depart) })) : null;
+  const premiere = rsDossier.filter((x) => x.statut !== "annule" && x.date_service).sort((a, b) => (a.date_service + (a.heure_pickup || "")).localeCompare(b.date_service + (b.heure_pickup || "")))[0];
+  const quand = taxi && plage ? h("span", null, jourRelatif(plage.debut), premiere && premiere.date_service === plage.debut && premiere.heure_pickup ? `, ${String(premiere.heure_pickup).slice(0, 5)}` : "") : !excursions && !taxi && d.date_depart ? h("span", null, tr("Départ le {date}", { date: formatDate(d.date_depart) })) : null;
   const sousTitre = h("p", { class: "f-sous" }, h("span", null, h("span", { class: "num" }, excursions ? d.ref : sousTitreDossier(d)), responsable), (excursions && !taxi) || d.annule ? null : pastille(r.statut), quand, lienAgent);
   const titre = h("h1", { class: "f-titre" }, h("a", { class: "f-nom", href: `#/client/${client.id}`, title: tr("Fiche du client") }, h("span", null, nomClient(client)), icone("chevron-droite", 18)));
   const contact = h(
@@ -1199,7 +1202,7 @@ function ficheDossierVue(id) {
           ? [tr("Reste à payer"), fm(r.reste), "du"]
           : r.statut === "sur_place"
             ? [tr("À payer sur place"), fm(sp.reste || r.surPlace), ""]
-            : d.annule
+            : ferme
               ? rendu > 0 ? [tr("Remboursé"), fm(rendu), ""] : null
               : r.total > 0 ? ["", tr("Soldé"), "solde"] : null;
   const principalPied = rembourserIci
@@ -1242,15 +1245,18 @@ function ficheDossierVue(id) {
   const etapes = racine.querySelector(".etapes");
   if (etapes) resumerEtapes(etapes);
   // Les flèches du clavier au bureau, comme la maquette : ← et → passent au dossier voisin, hors d'un champ et sans fenêtre ouverte.
+  // Une seule écoute à la fois : la fiche redessinée remplace la précédente, une fiche quittée l'enlève au premier appui.
+  if (toucheFiche) document.removeEventListener("keydown", toucheFiche);
+  toucheFiche = null;
   if (autour) {
-    const surTouche = (e) => {
-      if (!racine.isConnected) return document.removeEventListener("keydown", surTouche);
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector(".modal-fond")) return;
-      if (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    toucheFiche = (e) => {
+      if (!racine.isConnected) return (document.removeEventListener("keydown", toucheFiche), (toucheFiche = null));
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector(".modal-fond, .f-menu")) return;
+      if (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable], [role=menu], [role=tablist]")) return;
       const id = e.key === "ArrowLeft" ? autour.precedent : e.key === "ArrowRight" ? autour.suivant : null;
       if (id) (e.preventDefault(), location.replace(`#/dossier/${id}`));
     };
-    document.addEventListener("keydown", surTouche);
+    document.addEventListener("keydown", toucheFiche);
   }
   // « Ouvrir le service » depuis la fiduciaire : « #/dossier/<id>?service=<réservation> » amène à sa ligne « À payer aux partenaires »
   // (là où le paiement se note), sinon à sa carte, et la met en évidence. Relecture R446-03.
@@ -1305,7 +1311,7 @@ export function revenirA(href) {
   const premiere = !((history.state || {}).gestionEntree > 1);
   if (nav && nav.currentEntry && typeof nav.entries === "function") {
     const avant = nav.entries()[nav.currentEntry.index - 1];
-    if (avant && ecranDe(new URL(avant.url).hash || "#/") === ecranDe(href)) return history.back();
+    if (avant && avant.url && ecranDe(new URL(avant.url).hash || "#/") === ecranDe(href)) return history.back();
     location.hash = href;
     return;
   }
@@ -1323,6 +1329,29 @@ export function revenirA(href) {
   // Rien ne bouge (aucune entrée avant dans l'outil) : l'adresse.
   setTimeout(() => !arrive && ((arrive = true), window.removeEventListener("hashchange", verifier), (location.hash = href)), 600);
   history.back();
+}
+
+// L'origine posée par une liste ne vaut que si la fiche vient bien de cette liste : quand le navigateur a l'API Navigation, l'entrée
+// d'avant doit être l'écran de la liste (ouverte depuis la fiche client, la recherche ou WhatsApp, la fiche retombe sur Dossiers). Le
+// verdict est gardé pour l'entrée de l'historique : un aller-retour par un document ne le change pas, les flèches (location.replace) non plus.
+const verdicts = new Map();
+let toucheFiche = null;
+function origineVerifiee(o) {
+  if (!o) return null;
+  const nav = typeof window !== "undefined" ? window.navigation : null;
+  if (!nav || !nav.currentEntry || typeof nav.entries !== "function") return o;
+  const cle = `${nav.currentEntry.key}|${o.href}`;
+  if (!verdicts.has(cle)) {
+    const avant = nav.entries()[nav.currentEntry.index - 1];
+    let ok = false;
+    try {
+      ok = !!(avant && avant.url && ecranDe(new URL(avant.url).hash || "#/") === ecranDe(o.href));
+    } catch {
+      ok = false;
+    }
+    verdicts.set(cle, ok);
+  }
+  return verdicts.get(cle) ? o : null;
 }
 
 // Le menu « … » de la fiche : une liste sous le bouton, fermée par Échap, un clic ailleurs ou le choix d'une entrée. Flèches haut et bas.
