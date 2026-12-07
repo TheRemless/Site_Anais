@@ -46,6 +46,21 @@ export function defautsMenu(sections) {
   return defauts;
 }
 
+// ---- Changer d'entreprise (07.12.2026) ---------------------------------------------------------------------------
+// On reste sur le même écran pour comparer ; une fiche (dossier, client, partenaire, service, document, conversation) appartient à
+// l'entreprise quittée : on ouvre sa liste. Les filtres de l'adresse visent aussi des objets de là-bas, ils ne suivent pas.
+const LISTE_DE_LA_FICHE = { dossier: "dossiers", doc: "dossiers", client: "clients", partenaire: "partenaires", reservation: "reservations" };
+export function adresseApresEntreprise(hash) {
+  const parties = String(hash || "").split("?")[0].split("/").slice(1);
+  const ecran = parties[0] || "";
+  if (!ecran) return "#/";
+  if (LISTE_DE_LA_FICHE[ecran]) return `#/${LISTE_DE_LA_FICHE[ecran]}`;
+  // Une rubrique n'est pas un objet : elle reste (Statistiques, Mes retours, relevés de la Comptabilité sans leur mois).
+  if (ecran === "analyses" || ecran === "retours") return `#/${parties.join("/")}`;
+  if (ecran === "fiduciaire" && parties[1] === "releves") return "#/fiduciaire/releves";
+  return `#/${ecran}`;
+}
+
 // ---- Écrans ouverts par leur adresse (FI-16) ---------------------------------------------------------------------
 // Clés de route qui ont une entrée au menu : leur adresse ne s'ouvre que si la personne a cette entrée (rôle, modèle métier, options).
 // Les autres (fiche d'un dossier, d'un client, d'un document, nouveau dossier, composants) suivent leur propre règle.

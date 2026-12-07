@@ -24,7 +24,7 @@ import { peutVoirReleves } from "./releves-calc.mjs";
 // Signaler (lot du 06.12.2026) : pose window.G_SIGNALER, la feuille et les écrans se chargent à la demande (retours-porte.mjs).
 import { demarrerRetours, arreterRetours } from "./retours-porte.mjs";
 // Coque (lot du 30.11.2026) : squelette, menu, écrans ouverts par leur adresse, focus au retour.
-import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus, ongletsBarre, partagerMenu, parentDe } from "./coque-calc.mjs";
+import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus, ongletsBarre, partagerMenu, parentDe, adresseApresEntreprise } from "./coque-calc.mjs";
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
 import { pastilleAssistant, ecouterPastille, chargerPastille } from "./agent-envois.mjs";
 import { marqueUnifiee } from "./espace-unifie-calc.mjs";
@@ -73,10 +73,10 @@ const ROUTES = [
   [/^#\/clients$/, "clients", vers(() => import("./views/clients.mjs"), "listeClients")],
   [/^#\/client\/([\w-]+)$/, "clients", vers(() => import("./views/clients.mjs"), "ficheClient")],
   [/^#\/catalogue$/, "catalogue", vers(() => import("./views/catalogue.mjs"), "catalogue")],
-  [/^#\/reglages$/, "reglages", vers(() => import("./views/reglages.mjs"), "vueReglages")],
+  [/^#\/reglages(?:\?.*)?$/, "reglages", vers(() => import("./views/reglages.mjs"), "vueReglages")],
   [/^#\/assistant(?:\?.*)?$/, "reglages", vers(() => import("./views/assistant-suivi.mjs"), "vueAssistantSuivi")],
   [/^#\/memoire(?:\?.*)?$/, "reglages", vers(() => import("./views/memoire.mjs"), "vueMemoire")],
-  [/^#\/admin$/, "admin", vers(() => import("./views/admin.mjs"), "vueAdmin")],
+  [/^#\/admin(?:\?.*)?$/, "admin", vers(() => import("./views/admin.mjs"), "vueAdmin")],
   [/^#\/journal$/, "journal", vers(() => import("./views/journal.mjs"), "vueJournal")],
   [/^#\/analyses(?:\/([a-z]+))?(?:\?.*)?$/, "analyses", vers(() => import("./views/analyses.mjs"), "vueAnalyses")],
   [/^#\/groupe$/, "groupe", vers(() => import("./views/groupe.mjs"), "vueGroupe")],
@@ -247,7 +247,7 @@ function selecteurEntite(ou) {
   const sel = h("select", { id: `entite-${ou}`, "aria-label": tr("Entreprise"), onchange: async (e) => {
     // Réglages modifiés et pas enregistrés : on demande avant de changer d'entreprise (le formulaire appartient à l'entreprise ouverte).
     if (!(await peutQuitter())) return void (e.target.value = etat.entiteId);
-    changerEntite(e.target.value);
+    changerEntite(e.target.value, { vers: adresseApresEntreprise(location.hash) });
   } }, liste.map((e) => h("option", { value: e.id }, e.nom)));
   sel.value = etat.entiteId;
   return h("div", { class: "entite-choix" }, sel);
@@ -1303,14 +1303,14 @@ document.addEventListener("keydown", (e) => {
   if ((e.target && e.target.matches && e.target.matches("input, textarea, select, [contenteditable]")) || document.querySelector(".modal-fond")) return;
   if (sequence === "g") {
     sequence = null;
-    const cibles = { t: "#/", d: "#/dossiers", c: "#/clients", ...(moduleActif("catalogue") ? { k: "#/catalogue" } : {}), f: "#/taches", ...(estAdmin() ? { r: "#/reglages" } : {}), ...(peut("journal.voir") ? { j: "#/journal" } : {}), ...(peut("analytics.voir") && peut("finances.voir") ? { a: "#/analyses" } : {}), ...(entitesAnalysables().length > 1 ? { v: "#/groupe" } : {}), ...(estSuperAdmin() ? { m: "#/admin" } : {}) };
+    const cibles = { t: "#/", d: "#/dossiers", c: "#/clients", ...(peut("partenaires.lire") && moduleActif("partenaires") ? { p: "#/partenaires" } : {}), ...(moduleActif("catalogue") ? { k: "#/catalogue" } : {}), f: "#/taches", ...(estAdmin() ? { r: "#/reglages" } : {}), ...(peut("journal.voir") ? { j: "#/journal" } : {}), ...(peut("analytics.voir") && peut("finances.voir") ? { a: "#/analyses" } : {}), ...(entitesAnalysables().length > 1 ? { v: "#/groupe" } : {}), ...(estSuperAdmin() ? { m: "#/admin" } : {}) };
     if (cibles[k]) (e.preventDefault(), (location.hash = cibles[k]));
     return;
   }
   if (k === "g") {
     sequence = "g";
     setTimeout(() => (sequence = null), 1200);
-  } else if (k === "n") (e.preventDefault(), (location.hash = "#/dossiers/nouveau"));
+  } else if (k === "n") (e.preventDefault(), import("./coque-actions.mjs").then((m) => m.nouveauDeLEcran(location.hash)).catch((err) => console.error(err)));
   else if (k === "?") (e.preventDefault(), ouvrirAide());
   else if (k === "/") (e.preventDefault(), ouvrirRecherche());
 });

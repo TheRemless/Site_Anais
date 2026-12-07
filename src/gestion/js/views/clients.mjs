@@ -118,6 +118,14 @@ function formulaireClient(client, apres, { ouvrirExistant = null } = {}) {
   return formulaire;
 }
 
+// « Nouveau client » : le bouton de la liste, la palette « / » et la touche « n » (coque-actions.mjs).
+export function ouvrirNouveauClient() {
+  if (!peut("clients.ecrire") || document.querySelector(".modal-fond")) return;
+  chargerListesCss();
+  const aller = (id) => (fermer(), naviguer(`#/client/${id}`));
+  const fermer = modal(tr("Nouveau client"), h("div", { class: "modal-corps" }, formulaireClient({}, (c) => aller(c.id), { ouvrirExistant: aller })));
+}
+
 // Peut-on corriger cette fiche ? Mêmes droits que la fiche client : « clients.ecrire » ; une fiche partagée par une autre entreprise (ZTP),
 // seulement l'administration qui l'utilise ici. Jamais un client dont on ne voit que le nom (l'assistante).
 export const peutModifierFiche = (c) => !!c && !c.nom_seul && (clientEtranger(c) ? partageClientsPermis(c.entite_id) : peut("clients.ecrire"));
@@ -291,10 +299,7 @@ export function listeClients() {
   const corps = h("div", { class: "lst-corps" });
   const outils = h("div", { class: "lst-outils" });
   const filtresB = h("div", { class: "lst-filtres-zone" });
-  const nouveau = !peut("clients.ecrire") ? null : () => h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: () => {
-    const aller = (id) => (fermer(), naviguer(`#/client/${id}`));
-    const fermer = modal(tr("Nouveau client"), h("div", { class: "modal-corps" }, formulaireClient({}, (c) => aller(c.id), { ouvrirExistant: aller })));
-  } }, mobile() ? tr("Nouveau") : tr("Nouveau client"));
+  const nouveau = !peut("clients.ecrire") ? null : () => h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: ouvrirNouveauClient }, mobile() ? tr("Nouveau") : tr("Nouveau client"));
   const surSaisie = (v) => ((filtre.q = v), dessiner());
   const cherche = (id) => champCherche({ id, valeur: filtre.q, placeholder: modeExcursions() || modeTaxi() ? tr("Nom, téléphone, hôtel") : tr("Nom, téléphone, ville"), libelle: tr("Rechercher un client"), surSaisie });
   // Créé une fois : redessiner la liste à chaque lettre ne doit pas faire perdre le champ (et le clavier) au téléphone.

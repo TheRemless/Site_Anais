@@ -2,6 +2,49 @@
 // personne devient son nom, les personnes « 2 adultes, 1 enfant », un vrai/faux « oui » ou « non ». Logique pure, testée avec node --test.
 import { personnesTexte, STATUTS_RESERVATION } from "./operations-calc.mjs";
 import { tr, N_ } from "./i18n.mjs";
+import { instantLocal, debutJourLocal } from "./defauts-organisation.mjs";
+
+// Les bornes « du, au » du journal, en instants : minuit de l'organisation au début du « du » (compris), minuit du lendemain du « au » (exclu).
+// Un jour absent ou mal écrit ne borne pas. `ctx` : le contexte de l'organisation (fuseau).
+export function bornesJournal(du, au, ctx) {
+  const minuit = (jour, plus) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(jour || "");
+    if (!m || Number(m[1]) < 2000) return null;
+    // Midi puis le début de ce jour-là : un passage à l'heure d'été ne fait pas glisser d'un jour.
+    return debutJourLocal(ctx, instantLocal(ctx, +m[1], +m[2], +m[3] + plus, 12));
+  };
+  return { depuis: minuit(du, 0), jusque: minuit(au, 1) };
+}
+
+// Ce qu'une ligne du journal permet d'ouvrir : le dossier, le client ou le partenaire concerné, s'il existe encore et si la personne peut
+// l'ouvrir. `ctx` : les tables de l'entreprise ouverte et { clientsLisibles, partenairesLisibles }. Rend { type, id } ou null.
+export function cibleJournal(l, { dossiers = [], clients = [], partenaires = [], reservations = [], nets = [], taches = [], clientsLisibles = false, partenairesLisibles = false } = {}) {
+  const par = (liste, id) => (id ? (liste || []).find((x) => x.id === id) : null);
+  const dossier = (id) => (par(dossiers, id) ? { type: "dossier", id } : null);
+  const partenaire = (id) => (partenairesLisibles && par(partenaires, id) ? { type: "partenaire", id } : null);
+  const t = l.table_name;
+  if (t === "dossiers") return dossier(l.cible);
+  if (t === "clients") {
+    const c = clientsLisibles && par(clients, l.cible);
+    return c && !c.nom_seul ? { type: "client", id: c.id } : null;
+  }
+  if (t === "partenaires") return partenaire(l.cible);
+  if (t === "reservations" || t === "reservations_nets") {
+    // La base garde l'identifiant de la réservation ; la ligne de nets (anciennes lignes) mène à la même.
+    const r = par(reservations, l.cible) || par(reservations, (par(nets, l.cible) || {}).reservation_id);
+    return r ? dossier(r.dossier_id) : null;
+  }
+  if (t === "documents" || t === "paiements") {
+    // Le libellé finit par la référence du dossier (« facture EX-2026-0034 ») : le document ou le paiement supprimé mène encore à son dossier.
+    const d = dossiers.find((x) => x.ref && String(l.libelle || "").endsWith(` ${x.ref}`));
+    return d ? { type: "dossier", id: d.id } : null;
+  }
+  if (t === "taches") {
+    const x = par(taches, l.cible);
+    return x ? dossier(x.dossier_id) || partenaire(x.partenaire_id) : null;
+  }
+  return null;
+}
 
 // Les motifs d'une correction de commission (migration 119), comme MOTIFS_CORRECTION d'encaisser-calc.mjs.
 const MOTIFS_CORRECTION_JOURNAL = { remboursement_partiel: N_("Remboursement partiel"), geste_commercial: N_("Geste commercial"), erreur_saisie: N_("Erreur de saisie"), autre: N_("Autre") };

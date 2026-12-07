@@ -46,3 +46,22 @@
 /* Erreur de la fenêtre entière (hors ligne, coupure, refus du serveur), au-dessus des boutons (R398-04). */
 .bandeau-erreur { margin: 0 0 var(--espace-3); padding: var(--espace-3) var(--espace-4); border: 1px solid var(--danger); border-radius: var(--rayon-controle); background: var(--danger-fond); color: var(--danger); font-size: var(--texte-s); font-weight: 600; }
 .bandeau-erreur[hidden] { display: none; }
+
+/* Sommaire de l'Administration : une colonne à gauche sur grand écran, une rangée au-dessus sur tablette, rien au téléphone (sections repliées). */
+.adm-sommaire { display: none; }
+@media (min-width: 720px) {
+  .adm-sommaire { display: flex; flex-wrap: wrap; gap: var(--espace-1); margin: 0 0 var(--espace-4); }
+  .adm-sommaire .reg-lien { width: auto; }
+}
+@media (min-width: 1000px) {
+  .adm-grille { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 0 var(--espace-5); align-items: start; }
+  .adm-sommaire { position: sticky; top: var(--espace-4); flex-direction: column; flex-wrap: nowrap; margin: 0; }
+  .adm-sommaire .reg-lien { width: 100%; }
+}
+.adm-corps { min-width: 0; }
+/* Au téléphone, le nom et son adresse (ou le rôle et sa description) passent l'un sous l'autre : côte à côte, l'adresse était coupée. */
+@media (max-width: 719px) {
+  .adm-corps .tableau td { flex-wrap: wrap; }
+  .adm-corps .tableau td > strong { margin-left: auto; }
+  .adm-corps .tableau td > .sous-ligne { flex-basis: 100%; overflow-wrap: anywhere; }
+}

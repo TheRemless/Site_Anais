@@ -166,7 +166,7 @@ export function listePartenaires() {
           ? vide(pluriel(masquesTrouves, N_("{n} partenaire masqué correspond"), N_("{n} partenaires masqués correspondent")), tr("Cochez « Afficher les partenaires masqués » pour les voir et les réactiver."))
           : tous.length
             ? vide(tr("Aucun partenaire ne correspond"), tr("Essayez une autre recherche."))
-            : vide(tr("Aucun partenaire pour l'instant"), tr("Un partenaire regroupe ses contacts, ses tarifs, ses trajets, ses règles et son contrat."), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => ouvrirFormulaire({}) }, tr("Ajouter le premier partenaire")) : null)
+            : vide(tr("Aucun partenaire pour l'instant"), tr("Un partenaire regroupe ses contacts, ses tarifs, ses trajets, ses règles et son contrat."), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: ouvrirNouveauPartenaire }, tr("Ajouter le premier partenaire")) : null)
       );
       return;
     }
@@ -211,10 +211,7 @@ export function listePartenaires() {
       pied
     );
   }
-  const ouvrirFormulaire = (p) => {
-    const fermer = modal(p.id ? tr("Modifier le partenaire") : tr("Nouveau partenaire"), formulairePartenaire(p, (r) => (fermer(), naviguer(`#/partenaire/${r.id}`))), { large: true });
-  };
-  const nouveau = () => (peut("partenaires.ecrire") ? h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: () => ouvrirFormulaire({}) }, tr("Nouveau partenaire")) : h("span"));
+  const nouveau = () => (peut("partenaires.ecrire") ? h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: ouvrirNouveauPartenaire }, tr("Nouveau partenaire")) : h("span"));
   dessiner();
   return h(
     "div",
@@ -572,6 +569,13 @@ function ligneTelephone(t = {}) {
     noeud: h("div", { class: "ligne-saisie tel-ligne" }, numero, libelle, h("label", { class: "case", for: wa.id }, wa, tr("WhatsApp")), linePresent() || t.line ? h("label", { class: "case", for: line.id }, line, "LINE") : null),
     valeur: () => ({ numero: numero.value.trim(), libelle: libelle.value.trim(), whatsapp: wa.checked, ...(line.checked ? { line: true } : {}) }),
   };
+}
+
+// « Nouveau partenaire » : le bouton de la liste, la palette « / » et la touche « n » (coque-actions.mjs).
+export function ouvrirNouveauPartenaire() {
+  if (!peut("partenaires.ecrire") || document.querySelector(".modal-fond")) return;
+  chargerListesCss();
+  const fermer = modal(tr("Nouveau partenaire"), formulairePartenaire({}, (r) => (fermer(), naviguer(`#/partenaire/${r.id}`))), { large: true });
 }
 
 export function formulairePartenaire(p, apres) {
@@ -1031,7 +1035,7 @@ async function supprimerPrestation(x, apres) {
   }
 }
 
-function formulairePrive(p, prive, apres) {
+export function formulairePrive(p, prive, apres) {
   const b = (prive && prive.banque) || {};
   const banque = h("input", { id: "b-banque", value: b.banque || b.bank || "" });
   const compte = h("input", { id: "b-compte", value: b.compte || b.account || "" });

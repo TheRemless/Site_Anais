@@ -1,19 +1,25 @@
 // Palette « / » de la coque : dossiers, clients, partenaires, tarifs, trajets, demandes du site, messages WhatsApp et écrans. Sortie de app.mjs
 // le 07.12.2026 (refonte fidèle à la maquette D) pour alléger le premier écran ; la coque lui passe ses écrans et ses règles de visibilité.
-import { etat, resumes, nomClient, nomPartenaire, peut, moduleActif, modeExcursions, naviguer, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
+import { etat, resumes, nomClient, nomPartenaire, peut, moduleActif, modeExcursions, modeTaxi, estAdmin, estSuperAdmin, naviguer, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
 import { h, vider, icone, saisie } from "./ui.mjs";
 import { libelleStatut, formatMontant } from "./calc.mjs";
 import { sousTitreDossier } from "./views/commun.mjs";
 import { tr, N_, pluriel, langueActive } from "./i18n.mjs";
 import { quand } from "./agent-calc.mjs";
-import { lignesTrouvees, clientCorrespond, ficheCorrespond, recherchePartenaire } from "./dossiers-recherche-calc.mjs";
+import { lignesTrouvees, clientCorrespond, ficheCorrespond, recherchePartenaire, codeTrouve } from "./dossiers-recherche-calc.mjs";
 import { telephoneLisible } from "./client-calc.mjs";
 import { chiffres } from "./partenaires-calc.mjs";
+import { actionsPossibles } from "./coque-actions.mjs";
+import { rubriquesTrouvees } from "./reglages-recherche-calc.mjs";
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
 const sansAccents = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const resultatDossier = (r) => ({ groupe: tr("Dossiers"), icone: "dossiers", titre: nomClient(r.client), detail: sousTitreDossier(r.dossier), droite: libelleStatut(r.statut), href: `#/dossier/${r.dossier.id}` });
 const resultatEcran = (e) => ({ groupe: tr("Écrans"), icone: e.icone, titre: e.libelle, href: e.href });
+const resultatAction = (a) => ({ groupe: tr("Actions"), icone: a.icone, titre: a.titre, faire: a.faire });
+// Les rubriques des Réglages et de l'Administration, selon ce que la personne peut y ouvrir dans cette entreprise.
+const rubriques = (q) =>
+  rubriquesTrouvees(q, { admin: estAdmin(), superAdmin: estSuperAdmin(), enTaxi: modeTaxi(), surMesure: !modeExcursions(), exports: peut("exports.faire"), corbeille: peut("dossiers.supprimer") }, tr).map((r) => ({ groupe: r.groupe === "administration" ? tr("Administration") : tr("Réglages"), icone: "reglages", titre: r.titre, href: r.href }));
 
 // Les cinq derniers résultats ouverts, gardés dans ce navigateur : au téléphone, rouvrir le dossier de la veille se fait sans taper.
 const CLE_RECENTS = "gestion-recherches-recentes";
@@ -26,7 +32,7 @@ function lireRecents() {
   }
 }
 function noterRecent(r) {
-  if (!r.href.startsWith("#/dossier/") && !r.href.startsWith("#/client/") && !r.href.startsWith("#/partenaire/")) return;
+  if (!r.href || !r.href.startsWith("#/dossier/") && !r.href.startsWith("#/client/") && !r.href.startsWith("#/partenaire/")) return;
   const garde = { groupe: r.groupe, icone: r.icone, titre: r.titre, detail: r.detail || "", href: r.href };
   try {
     localStorage.setItem(CLE_RECENTS, JSON.stringify([garde, ...lireRecents().filter((x) => x.href !== r.href)].slice(0, 5)));
@@ -46,17 +52,23 @@ function chercher(q, { tousEcrans, siteVisible }) {
     const recents = lireRecents().map((r) => ({ ...r, groupe: tr("Récents") }));
     const dejaVus = new Set(recents.map((r) => r.href));
     const derniers = resumes().sort((a, b) => b.dossier.created_at.localeCompare(a.dossier.created_at)).slice(0, 5).map(resultatDossier).filter((r) => !dejaVus.has(r.href));
-    const action = [...(peut("dossiers.ecrire") ? [{ groupe: tr("Actions"), icone: "ajouter", titre: tr("Nouveau dossier"), href: "#/dossiers/nouveau" }] : [])];
-    return [...recents, ...action, ...derniers, ...tousEcrans().map(resultatEcran)];
+    return [...recents, ...actionsPossibles().map(resultatAction), ...derniers, ...tousEcrans().map(resultatEcran)];
   }
   const out = [];
-  if (peut("dossiers.ecrire") && mots.every((m) => sansAccents(tr("Nouveau dossier")).includes(m))) out.push({ groupe: tr("Actions"), icone: "ajouter", titre: tr("Nouveau dossier"), href: "#/dossiers/nouveau" });
-  // Dossiers : comme la liste (nom, référence, numéro écrit de toute façon, hôtel de pickup). Sans les noms de services : un nom d'excursion
-  // doit continuer de mener d'abord à son tarif.
-  lignesTrouvees(resumes(), q, { reservations: (etat.db.reservations || []).map((r) => ({ dossier_id: r.dossier_id, lieu_pickup: r.lieu_pickup, libelle: "" })), avecLieux: modeExcursions(), entiteId: etat.entiteId, nomClient })
+  out.push(...actionsPossibles().filter((a) => correspond(sansAccents(`${a.titre} ${a.mots}`))).map(resultatAction));
+  // Dossiers : comme la liste (nom, référence, numéro écrit de toute façon, hôtel, vol, référence du prestataire). Sans les noms de services :
+  // un nom d'excursion doit continuer de mener d'abord à son tarif.
+  const services = (etat.db.reservations || []).map((r) => ({ dossier_id: r.dossier_id, lieu_pickup: r.lieu_pickup, details: r.details, reference_partenaire: r.reference_partenaire, libelle: "" }));
+  lignesTrouvees(resumes(), q, { reservations: services, avecLieux: modeExcursions(), entiteId: etat.entiteId, nomClient })
     .sort((a, b) => b.dossier.created_at.localeCompare(a.dossier.created_at))
     .slice(0, 6)
-    .forEach((r) => out.push(resultatDossier(r)));
+    .forEach((r) => {
+      // Trouvé par son vol ou sa référence : la ligne le dit, sinon on ne sait pas pourquoi ce nom est là.
+      const code = codeTrouve(services.filter((x) => x.dossier_id === r.dossier.id), q, `${nomClient(r.client)} ${r.dossier.ref}`);
+      const ligne = resultatDossier(r);
+      if (code) ligne.detail = [code.type === "vol" ? tr("Vol {vol}", { vol: code.valeur }) : tr("Réf. {reference}", { reference: code.valeur }), ligne.detail].filter(Boolean).join(" · ");
+      out.push(ligne);
+    });
   // Les fiches d'ici, puis celles qu'une autre entreprise partage (ZTP dans Secret et Taxi), avec le sigle de leur entreprise.
   clientsProposes()
     .filter((c) => clientCorrespond({ nom: nomClient(c), telephone: c.telephone, autres: [c.email, c.adresse] }, q))
@@ -86,6 +98,7 @@ function chercher(q, { tousEcrans, siteVisible }) {
     });
   }
   tousEcrans().filter((e) => correspond(sansAccents(e.libelle))).forEach((e) => out.push(resultatEcran(e)));
+  out.push(...rubriques(q).slice(0, 8));
   return out;
 }
 
@@ -125,6 +138,7 @@ export function ouvrirRechercheGlobale({ tousEcrans, siteVisible, whatsappVisibl
   const ouvrir = (r) => {
     if (!r) return;
     fermer();
+    if (r.faire) return void r.faire();
     noterRecent(r);
     naviguer(r.href);
   };
