@@ -3,7 +3,7 @@
 // tâches pour plus tard), puis en pied « Avant de boucler » et « À encaisser ». Chargée après l'affichage de la journée (dashboard.mjs), avec ses
 // styles (ils ne pèsent pas sur la feuille du premier écran). Tout vient des listes qui existent déjà ; rien ne s'écrit ici sans un geste de la
 // personne. Sans le droit de voir l'argent : aucun montant, aucune somme.
-import { etat, modifier, resumes, nomClient, nomPartenaire, reglages, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, paiementsPeriode, chargerDossier, resumeDossier, organisation } from "../etat.mjs";
+import { etat, modifier, resumes, nomClient, nomPartenaire, reglages, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, paiementsPeriode, chargerDossier, chargerDocumentsDe, resumeDossier, organisation } from "../etat.mjs";
 import { h, icone, modal, toast } from "../ui.mjs";
 import { aFaire, formatMontant, formatSommes, formatDate, acompteDu, aMarquerEnvoye, ajouterJours, finDuMois } from "../calc.mjs";
 import { contratsAEcheance } from "../partenaires-calc.mjs";
@@ -475,6 +475,10 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
       const { vouchersDuDossier } = await import("./voucher.mjs");
       if (!vivante()) return;
       const ids = [...new Set(dansLaFenetre.map((r) => r.dossier_id))];
+      // « Voucher à renvoyer » compare aussi les options, écrites sur la facture.
+      // Lecture ratée : la liste des vouchers s'affiche quand même.
+      await chargerDocumentsDe(dansLaFenetre).catch(() => {});
+      if (!vivante()) return;
       lire.vouchers = envoisAFaire(ids.flatMap((id) => vouchersDuDossier(id)), jours).filter((x) => !(x.reservation.date_service === ajd && x.reservation.heure_pickup && minutesDe(x.reservation.heure_pickup) <= maintenant));
       // Les vouchers à envoyer se disent aussi sur la ligne du départ.
       const alertes = new Map();

@@ -1,6 +1,6 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
 import { messageRefus } from "../refus-paiement.mjs";
-import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
+import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres } from "./champs.mjs";
@@ -413,11 +413,25 @@ export async function dupliquerService(r, apres) {
   );
 }
 
-export const listeReservations = (rs, opts) => h("ul", { class: "cartes" }, rs.map((r) => h("li", { class: "carte", "data-reservation": r.id }, carteReservation(r, opts))));
+// Les options et « Voucher modifié depuis l'envoi » se lisent sur la facture, que les listes ne chargent pas : elle est lue après l'affichage, puis
+// les cartes des dossiers lus sont redessinées. Lecture ratée : la carte reste sans options, l'envoi du voucher et la feuille du jour réessaient.
+export function listeReservations(rs, opts) {
+  const ul = h("ul", { class: "cartes" }, rs.map((r) => h("li", { class: "carte", "data-reservation": r.id }, carteReservation(r, opts))));
+  chargerDocumentsDe(rs).then((lus) => {
+    if (lus.size) [...ul.children].forEach((li, i) => lus.has(rs[i].dossier_id) && li.replaceChildren(carteReservation(rs[i], opts)));
+  }).catch((err) => console.warn("options des services", err));
+  return ul;
+}
 
 // Supprime une réservation. En mode excursions la facture est la source du dossier : les lignes du service en sortent aussi, sinon elles
 // resteraient facturées et affichées (date, prestataire, note sur place) pour un service qui n'existe plus. Renvoie true si c'est fait.
 async function supprimerReservation(r) {
+  // Relue avant d'être réécrite : la copie en mémoire (lue pour les options des listes) peut dater.
+  try {
+    if (modeExcursions()) await chargerDossier(r.dossier_id);
+  } catch (err) {
+    return toast(tr("Suppression impossible : {message}", { message: err.message }), true), false;
+  }
   const factures = modeExcursions() ? etat.db.documents.filter((x) => x.dossier_id === r.dossier_id && (x.type === "facture" || x.type === "facture_locale")) : [];
   const changements = factures.map((doc) => ({ doc, suite: contenuSansReservation(doc.contenu, r, { nomPartenaire }) })).filter((x) => x.suite);
   const principale = changements.find((x) => x.doc.type === "facture");
@@ -1089,6 +1103,8 @@ export function vueReservations() {
     corps.replaceChildren();
     if (!rs.length) return corps.append(vide(tr("Aucune réservation ne correspond"), etat.db.reservations.length ? tr("Changez la période, le statut ou le partenaire.") : tr(reservationsVides(reglages()).liste)));
     const jours = [...new Set(rs.map((r) => r.date_service || ""))];
+    // Une seule lecture pour toute la liste : les listes de chaque jour attendent la même.
+    chargerDocumentsDe(rs).catch(() => {});
     for (const jour of jours) {
       const du = rs.filter((r) => (r.date_service || "") === jour);
       const titre = jour === "" ? tr("Sans date") : jour === ajd ? tr("Aujourd'hui, {dateTexte}", { dateTexte: dateTexte(jour) }) : jour === ajouter(ajd, 1) ? tr("Demain, {dateTexte}", { dateTexte: dateTexte(jour) }) : dateTexte(jour);
