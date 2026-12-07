@@ -91,8 +91,9 @@ export function catalogue() {
   return h(
     "div",
     { class: "lst lst-catalogue-ecran", "data-titre": tr("Catalogue") },
-    // L'explication de l'écran passe en infobulle du titre : la maquette n'a pas de phrase sous l'en-tête.
-    teteSection({ titre: tr("Catalogue"), aide: tr("Les formules et les prix que vous reprenez souvent dans les devis. Un prix modifié ici ne change pas les documents déjà créés."), droite: ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrir({}) }, tr("Nouvelle entrée")) : null }),
+    teteSection({ titre: tr("Catalogue"), droite: ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrir({}) }, tr("Nouvelle entrée")) : null }),
+    // L'explication de l'écran, en une ligne discrète (une infobulle ne se lit pas au doigt).
+    h("p", { class: "aide lst-aide-discrete" }, tr("Les formules et les prix que vous reprenez souvent dans les devis. Un prix modifié ici ne change pas les documents déjà créés.")),
     corps
   );
 }

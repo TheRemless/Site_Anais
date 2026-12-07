@@ -321,35 +321,53 @@ th.montant { text-align: right; }
 .lst .dsite-c-plus .dsite-suite:empty { display: none; }
 .lst .dsite-etat { margin: 0; font-size: 12.5px; }
 .lst .dsite-simuler { min-height: 44px; font-size: 13px; }
-.lst .dsite-eff-tel { display: none; }
-@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .lst .dsite-c-date .dsite-eff-tel { display: inline; } }
 .dsite-menu { display: grid; gap: 8px; }
 .dsite-menu button { min-height: 44px; justify-content: flex-start; }
-@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+/* Demandes du site : la ligne empilée partout (téléphone, tablette, bureau étroit) ; le tableau de la maquette seulement quand la liste a la
+   place de ses sept colonnes (requête de conteneur), jamais coupé ni défilant (relecture du 07.12.2026, 900 à 1239 px). */
+.lst .dsite-liste { container: dsite / inline-size; }
+.lst .dsite-carte { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "client contact" "quoi quoi" "date date" "actions actions" "plus plus" "ref ref"; column-gap: 8px; row-gap: 2px; padding: 10px 16px; }
+.lst .dsite-c-client { grid-area: client; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.lst .dsite-c-client small { display: inline; white-space: nowrap; }
+.lst .dsite-nom { font-size: 15px; }
+.lst .dsite-contact { grid-area: contact; }
+.lst .dsite-c-quoi { grid-area: quoi; }
+.lst .dsite-produit { font-size: 14px; }
+.lst .dsite-c-date { grid-area: date; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; font-size: 13.5px; }
+.lst .dsite-c-date small { display: inline; font-size: 13.5px; color: inherit; }
+.lst .dsite-c-date small::before { content: "· "; }
+.lst .dsite-c-eff { display: none; }
+.lst .dsite-actions { grid-area: actions; margin-top: 4px; }
+.lst .dsite-c-plus { grid-area: plus; }
+.lst .dsite-c-ref { grid-area: ref; display: flex; gap: 8px; align-items: baseline; }
+.lst .dsite-c-ref .dsite-ref strong, .lst .dsite-c-ref .dsite-numero { font-size: 12px; }
+.lst .dsite-carte small.dsite-eff-tel { display: inline; }
+@container dsite (min-width: 1000px) {
   .lst .dsite-entetes, .lst .dsite-carte { display: grid; grid-template-columns: 118px minmax(120px, 1.1fr) minmax(160px, 2fr) 100px 120px 100px max-content; column-gap: 12px; align-items: center; }
   .lst .dsite-entetes { padding: 0 14px; height: 32px; background: #eef4f4; border-bottom: 1px solid var(--bord-fort); font-size: 12px; font-weight: 600; color: var(--texte-2); }
   .lst .dsite-c-plus { grid-column: 2 / -1; }
   .lst .dsite-c-plus:not(:empty) { padding-top: 4px; }
   .lst .dsite-actions { justify-content: flex-end; flex-wrap: nowrap; }
   .lst .dsite-contact .dsite-ico { width: 40px; min-width: 40px; min-height: 44px; }
-} }
+  .lst .dsite-carte > :not(.dsite-c-plus) { grid-row: 1; }
+  .lst .dsite-c-ref { grid-column: 1; } .lst .dsite-c-client { grid-column: 2; } .lst .dsite-c-quoi { grid-column: 3; } .lst .dsite-c-date { grid-column: 4; } .lst .dsite-c-eff { grid-column: 5; } .lst .dsite-contact { grid-column: 6; } .lst .dsite-carte > .dsite-actions { grid-column: 7; }
+  .lst .dsite-c-plus { grid-row: 2; }
+  .lst .dsite-carte { grid-template-areas: none; row-gap: 0; padding: 8px 14px; }
+  .lst .dsite-c-client { display: block; }
+  .lst .dsite-c-client small { display: block; white-space: normal; }
+  .lst .dsite-nom { font-size: 13.5px; }
+  .lst .dsite-produit { font-size: 13px; }
+  .lst .dsite-c-date { display: block; font-size: 13px; }
+  .lst .dsite-c-date small { display: block; font-size: 12px; color: var(--texte-2); }
+  .lst .dsite-c-date small::before { content: none; }
+  .lst .dsite-carte small.dsite-eff-tel { display: none; }
+  .lst .dsite-c-eff { display: block; }
+  .lst .dsite-actions { margin-top: 0; }
+  .lst .dsite-c-ref { display: block; }
+  .lst .dsite-c-ref .dsite-ref strong { font-size: 12.5px; }
+}
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .lst .dsite-liste { margin: 0 -16px; border-left: 0; border-right: 0; border-radius: 0; }
-  .lst .dsite-carte { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "client contact" "quoi quoi" "date date" "actions actions" "plus plus" "ref ref"; column-gap: 8px; row-gap: 2px; padding: 10px 16px; }
-  .lst .dsite-c-client { grid-area: client; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .lst .dsite-c-client small { display: inline; white-space: nowrap; }
-  .lst .dsite-nom { font-size: 15px; }
-  .lst .dsite-contact { grid-area: contact; }
-  .lst .dsite-c-quoi { grid-area: quoi; }
-  .lst .dsite-produit { font-size: 14px; }
-  .lst .dsite-c-date { grid-area: date; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; font-size: 13.5px; }
-  .lst .dsite-c-date small { display: inline; font-size: 13.5px; color: inherit; }
-  .lst .dsite-c-date small::before { content: "· "; }
-  .lst .dsite-c-eff { display: none; }
-  .lst .dsite-actions { grid-area: actions; margin-top: 4px; }
-  .lst .dsite-c-plus { grid-area: plus; }
-  .lst .dsite-c-ref { grid-area: ref; display: flex; gap: 8px; align-items: baseline; }
-  .lst .dsite-c-ref .dsite-ref strong, .lst .dsite-c-ref .dsite-numero { font-size: 12px; }
 }
 .lst .lst-ch input { width: 260px; min-height: 36px; padding: 6px 36px 6px 32px; }
 .lst-somme-ligne { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -579,16 +597,35 @@ span.cf-voisin { opacity: 0.35; }
 .lst .dsite-actions { flex-wrap: nowrap; }
 .lst .dsite-actions .principal, .lst .dsite-actions .secondaire { flex: 0 0 auto; }
 .lst .dsite-c-plus .dsite-voir-message { margin: 0; }
-.lst .dsite-carte small.dsite-eff-tel { display: none; }
-@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .lst .dsite-carte small.dsite-eff-tel { display: inline; } }
 /* Panneau ouvert : la recherche se resserre (maquette), « Nouveau dossier » reste entier. */
 @media (min-width: 1240px) { .lst-zone.avec-panneau .lst-tete .lst-ch input { width: 170px; } .lst-zone.avec-panneau .lst-tete { gap: 12px; } .lst-zone.avec-panneau .lst-onglets a { padding: 0 8px; } }
 .lst-trajets td:nth-child(2) { min-width: 280px; }
 .lst-trajets td.montant, .lst-trajets th.montant, .lst-trajets td.num { width: 1%; white-space: nowrap; }
 .lst-trajets td.col-cie { min-width: 150px; }
-@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
-  .lst .dsite-carte > :not(.dsite-c-plus) { grid-row: 1; }
-  .lst .dsite-c-ref { grid-column: 1; } .lst .dsite-c-client { grid-column: 2; } .lst .dsite-c-quoi { grid-column: 3; } .lst .dsite-c-date { grid-column: 4; } .lst .dsite-c-eff { grid-column: 5; } .lst .dsite-contact { grid-column: 6; } .lst .dsite-carte > .dsite-actions { grid-column: 7; }
-  .lst .dsite-c-plus { grid-row: 2; }
-} }
 .lst-trajets td:nth-child(5) { white-space: nowrap; }
+
+/* Relecture du 07.12.2026 : cibles de 44 px au doigt, texte de 12 px au moins, en-têtes sans débordement de 900 à 1 180 px. */
+.lst-aide-discrete { margin: -4px 0 8px; font-size: 12.5px; color: var(--texte-2); }
+.lst .dsite-voir-message .lien { display: inline-flex; align-items: center; min-height: 24px; }
+.lst-tarifs-liste > li:not(.l-groupe) { border-bottom: 1px solid var(--bord); }
+.lst-tarifs-liste .lst-ligne-bouton, .lst-tarifs-liste .lst-ligne { border-bottom: 0; }
+.lst-tarifs-liste .lst-detail-tel { padding: 0 16px 8px; font-size: 12.5px; }
+.lst-tarifs-liste small, .lst-tarifs small { font-size: 12px; }
+.lst-trajets .lst-cie { display: inline-flex; align-items: center; min-height: 36px; }
+.lst-trajets .marge .tag { font-size: 12px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst .dsite-voir-message .lien, .lst-liste > li.l-groupe > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .lst .dsite-voir-message .lien, .lst-liste > li.l-groupe > a, .lst-tarifs tr.groupe th a, .lst-trajets .lst-cie { display: inline-flex; align-items: center; min-height: 44px; }
+}
+.lst-tarifs-liste > li.l-groupe { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 6px; min-width: 0; }
+@media (min-width: 900px) and (max-width: 1239px) {
+  .lst-tete { flex-wrap: wrap; row-gap: 0; }
+  .lst-tete .lst-droite { margin-left: auto; flex: 0 1 auto; min-width: 0; }
+  .lst .lst-tete .lst-ch input { width: 190px; }
+  .lst-onglets a { padding: 0 8px; }
+  .lst-filtres-ligne { flex-wrap: wrap; }
+}
+.lst-tarifs-liste .lst-detail-tel { padding: 0 16px 4px; } .lst-tarifs-liste .lst-detail-tel summary { min-height: 44px; display: flex; align-items: center; }
+.lst-liste > li.l-groupe > a { flex-direction: row; align-items: center; }
