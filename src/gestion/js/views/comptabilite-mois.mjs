@@ -8,11 +8,14 @@ import { contexteEntreprise, contexteDeLaLigne } from "../contexte-entreprise.mj
 import { chargerMois, chargerQuestions, cloture, recoupements } from "../comptabilite-donnees.mjs";
 import { moisVoisin } from "../releves-calc.mjs";
 import { utiles } from "../comptabilite-calc.mjs";
+
+const nomMoisLong = (m) => `${moisLong(`${m}-01`)} ${m.slice(0, 4)}`;
 import { NOMS_ETAPES, texteEtape, precisions, motifsReplies, deMois, TEXTES_POSTES, TEXTES_APART, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
 import { nomMoyenDe } from "./comptabilite-noms.mjs";
 import { blocQuestions, ligneDelai } from "./comptabilite-questions.mjs";
 import { retenirQuestions } from "../comptabilite-personne.mjs";
-import { remplacer } from "./comptabilite-vues.mjs";
+import { remplacer, nomOnglet } from "./comptabilite-vues.mjs";
+import { departDe } from "../comptabilite-calc.mjs";
 import { vide } from "./commun.mjs";
 
 const LIGNES_MONTREES = 12;
@@ -52,37 +55,86 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
     return adresse({ onglet: o, extra: { ...(x.compte ? { compte: x.compte.id } : plusieurs ? { vers: e.id } : {}), ...(x.cle === "envoi" ? { voir: "envoi" } : {}) } });
   };
   const nomEtEtat = (x) => tr("{etape} : {etat}", { etape: tr(NOMS_ETAPES[x.cle]), etat: texteEtape(x).toLowerCase() });
+  // Maquette D : chaque étape a un corps (trois exemples, ce qui reste à savoir, le geste). Au téléphone il se déplie sous la ligne ; au bureau il
+  // passe dans le panneau de droite (placerCorps, plus bas). Le corps est un seul nœud, déplacé : ses gestes et ses dépliés restent vivants.
+  const corps = new Map();
+  const VUE = (x) => (x.cle === "salaires" ? tr("Salaires") : nomOnglet(ONGLET[x.cle], contexteEntreprise(entite).modeTaxi()));
+  const exemples = (e, x) => {
+    const cx = contexteEntreprise(e.id);
+    const ligne = (titre, sous, montant) => h("li", null, h("span", { class: "compta-d-t" }, titre, sous ? h("small", null, sous) : null), montant ? h("b", null, montant) : null);
+    const somme = (n, devise) => (Number(n) ? cx.formatMontant(Number(n), devise || cx.devise()) : "");
+    const dossier = (id) => {
+      const dos = id && cx.dossierDe(id);
+      const client = dos && cx.clientDe(dos.client_id);
+      const qui = (client && [client.prenom, client.nom].filter(Boolean).join(" ")) || (dos && dos.ref) || tr("Dossier");
+      return dos ? h("a", { href: sortie(cx, `#/dossier/${dos.id}`) }, qui) : h("strong", null, qui);
+    };
+    const l = (x.lignes || []).slice(0, 3);
+    // Les mouvements qui attendent une explication, les plus anciens d'abord : l'interlocuteur, jamais le libellé brut (numéros de compte).
+    if (x.cle === "expliquer" && x.compte) {
+      const lu = (d.comptes.valeur || []).find((k) => k.compte && k.compte.id === x.compte.id);
+      const mvts = ((lu && lu.valeur && lu.valeur.mouvements) || []).filter((m) => !["rapproche", "ignore"].includes(m.statut)).slice(0, 3);
+      return mvts.map((m) => {
+        const cp = m.contrepartie || {};
+        const qui = m.masque ? tr("Salaire") : cp.nom || (cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : cp.frais ? tr("frais bancaires") : tr("Mouvement"));
+        return ligne(h("strong", null, qui), [m.date ? formatDate(m.date) : "", m.statut === "propose" ? tr("proposé, à relire") : tr("à expliquer")].filter(Boolean).join(", "), `${Number(m.montant) < 0 ? "−" : "+"} ${cx.formatMontant(Math.abs(Number(m.montant)), x.compte.devise)}`);
+      });
+    }
+    if (x.cle === "clients") return l.map((r) => ligne(dossier(r.dossier && r.dossier.id), [r.dossier && r.dossier.ref, departDe(r) ? formatDate(departDe(r)) : ""].filter(Boolean).join(", "), somme(r.reste, r.devise)));
+    if (x.cle === "commissions") return l.map((g) => ligne(h("strong", null, cx.nomPartenaire(g.partenaire_id) || tr("Sans partenaire")), pluriel((g.dossiers || []).length, N_("{n} dossier"), N_("{n} dossiers")), somme((g.dossiers || []).reduce((t, d2) => t + (Number(d2.reste) || 0), 0))));
+    if (x.cle === "du") return l.map((g) => ligne(h("strong", null, cx.nomPartenaire(g.partenaire_id) || tr("Sans partenaire")), /^\d{4}-\d{2}$/.test(g.mois || "") ? nomMoisLong(g.mois) : "", somme(g.reste)));
+    if (x.cle === "factures") return l.map((f) => ligne(h("strong", null, cx.nomPartenaire(f.partenaire_id) || f.libelle || tr("Sans partenaire")), [f.partenaire_id ? f.libelle : "", f.date_service ? formatDate(f.date_service) : ""].filter(Boolean).join(", "), somme(f.montant, f.devise)));
+    if (x.cle === "envoi") return l.map((f) => ligne(h("strong", null, f.numero || tr("Facture")), f.date ? formatDate(f.date) : "", somme(f.montant, f.devise)));
+    if (x.cle === "releves") return l.map((r) => ligne(h("strong", null, r.nom || tr("Sans partenaire")), "", ""));
+    if (x.cle === "salaires") return l.map((p2) => ligne(h("strong", null, [p2.prenom, p2.nom].filter(Boolean).join(" ") || tr("Sans nom")), "", ""));
+    return [];
+  };
+  const corpsEtape = (e, x, details) => {
+    const cx = contexteEntreprise(e.id);
+    // Des services à compléter sont à plusieurs endroits : toute la liste, chaque ligne mène à son dossier.
+    if (x.cle === "introuvables" && x.etat === "a_faire") {
+      const ecrit = cx.peut("dossiers.ecrire");
+      const sans = x.lignes.filter((l) => l.sans);
+      const noter = (lignes) => async () => (await import("./comptabilite-gestes.mjs")).noterMoyen(lignes, () => naviguer(location.hash));
+      return h("div", { class: "compta-detail" },
+        h("p", { class: "aide" }, tr("Notés reçus ou payés, mais aucun mouvement de la banque ne leur est relié. Cherchez le mouvement, ou corrigez le moyen de paiement.")),
+        h("div", { class: "compta-gestes" }, h("a", { href: adresse({ onglet: "banque", extra: {} }) }, tr("Ouvrir la Banque")), ecrit && sans.length > 1 ? h("button", { class: "lien", type: "button", onclick: noter(sans) }, tr("Noter le moyen des {n} qui n'en ont pas", { n: sans.length })) : null),
+        listeCourte(x.lignes, (l) => h("li", { class: "avec-geste" }, lienService(l.reservation), h("em", null, [l.sens === "commission" ? tr("commission") : tr("payé au partenaire"), l.sans ? tr("sans moyen de paiement") : nomMoyenDe(cx, l.moyen), l.date ? formatDate(l.date) : ""].filter(Boolean).join(", ")), ecrit ? h("button", { class: "lien", type: "button", onclick: noter([l]) }, l.sans ? tr("Noter le moyen") : tr("Changer le moyen")) : null, h("b", null, cx.prix(l.manque)))));
+    }
+    if (["services", "sans_date"].includes(x.cle) && x.etat === "a_faire")
+      return h("div", { class: "compta-detail" }, details.length ? h("p", { class: "aide" }, details.join(", ")) : null, listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation || l.dossier, l.manques ? l.manques[0] : l.reservation ? "date" : null), l.manques ? h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", ")) : null)));
+    const ex = exemples(e, x);
+    const replies = motifsReplies(x);
+    const n = x.n || (x.lignes || []).length;
+    return h(
+      "div",
+      { class: "compta-detail" },
+      ex.length ? h("ul", { class: "compta-exemples" }, ex) : null,
+      details.length ? h("ul", { class: "compta-precisions" }, details.map((t) => h("li", null, t))) : null,
+      replies.length ? h("details", { class: "compta-motifs" }, h("summary", null, tr("Ce qui n'est pas encore à facturer"), icone("chevron", 16)), h("ul", null, replies.map((t) => h("li", null, t)))) : null,
+      h("p", { class: "compta-detail-pied" }, h("a", { class: "bouton secondaire petit", href: destination(e, x) }, n > ex.length && ex.length ? tr("Voir les {n} dans {vue}", { n, vue: VUE(x) }) : tr("Ouvrir {vue}", { vue: VUE(x) })))
+    );
+  };
   const ligneEtape = (e, x) => {
     const cx = contexteEntreprise(e.id);
     const total = x.montants.some((m) => Number(m.montant)) ? cx.formatSommes(x.montants) : "";
     const details = precisions(x, { nomMois: nom, sommes: (m) => cx.formatSommes(m) });
     if (x.compte) details.unshift([x.compte.libelle || x.compte.banque, x.compte.devise].filter(Boolean).join(" "));
     if (x.erreur) details.push(x.erreur);
-    // Maquette D : le geste à faire en titre, ce qui reste en petit dessous, le montant (ou le nombre) à droite.
+    // Maquette D : le geste à faire en titre, une ligne courte en petit, le montant (ou le nombre) à droite ; le reste est dans le corps.
     const aFaire = x.etat === "a_faire";
+    const titre = aFaire && ACTIONS[x.cle] ? tr(ACTIONS[x.cle]) : nomEtEtat(x);
     const contenu = [
-      h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, aFaire && ACTIONS[x.cle] ? tr(ACTIONS[x.cle]) : nomEtEtat(x)), h("small", { class: "compta-precision" }, [aFaire && ACTIONS[x.cle] ? texteEtape(x) : "", ...details].filter(Boolean).join(", "))),
+      h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, titre), h("small", { class: "compta-precision" }, aFaire && ACTIONS[x.cle] ? texteEtape(x) : x.erreur || "")),
       h("span", { class: "compta-somme" }, total || (x.n ? h("span", { class: "compta-n" }, String(x.n)) : "")),
     ];
-    // Des services à compléter sont à plusieurs endroits : la liste s'ouvre ici, chaque ligne mène à son dossier.
-    if (x.cle === "introuvables" && x.etat === "a_faire") {
-      const ecrit = cx.peut("dossiers.ecrire");
-      const sans = x.lignes.filter((l) => l.sans);
-      const noter = (lignes) => async () => (await import("./comptabilite-gestes.mjs")).noterMoyen(lignes, () => naviguer(location.hash));
-      return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)),
-        h("p", { class: "aide" }, tr("Notés reçus ou payés, mais aucun mouvement de la banque ne leur est relié. Cherchez le mouvement, ou corrigez le moyen de paiement.")),
-        h("div", { class: "compta-gestes" }, h("a", { href: adresse({ onglet: "banque", extra: {} }) }, tr("Ouvrir la Banque")), ecrit && sans.length > 1 ? h("button", { class: "lien", type: "button", onclick: noter(sans) }, tr("Noter le moyen des {n} qui n'en ont pas", { n: sans.length })) : null),
-        listeCourte(x.lignes, (l) => h("li", { class: "avec-geste" }, lienService(l.reservation), h("em", null, [l.sens === "commission" ? tr("commission") : tr("payé au partenaire"), l.sans ? tr("sans moyen de paiement") : nomMoyenDe(cx, l.moyen), l.date ? formatDate(l.date) : ""].filter(Boolean).join(", ")), ecrit ? h("button", { class: "lien", type: "button", onclick: noter([l]) }, l.sans ? tr("Noter le moyen") : tr("Changer le moyen")) : null, h("b", null, cx.prix(l.manque))))));
-    }
-    if (["services", "sans_date"].includes(x.cle) && x.etat === "a_faire")
-      return h("li", { class: "compta-etape a_faire" }, h("details", null, h("summary", { class: "compta-ligne" }, contenu, icone("chevron", 18)), listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation || l.dossier, l.manques ? l.manques[0] : l.reservation ? "date" : null), l.manques ? h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", ")) : null))));
-    const replies = motifsReplies(x);
-    return h(
-      "li",
-      { class: `compta-etape ${x.etat}` },
-      h("a", { class: "compta-ligne", href: destination(e, x) }, contenu, icone("chevron-droite", 18)),
-      replies.length ? h("details", { class: "compta-motifs" }, h("summary", null, tr("Ce qui n'est pas encore à facturer"), icone("chevron", 16)), h("ul", null, replies.map((t) => h("li", null, t)))) : null
-    );
+    return ligneDepliable(x.cle, `compta-etape ${x.etat}`, contenu, corpsEtape(e, x, details), titre, x.n);
+  };
+  // Une ligne d'étape : un dépli dont le corps peut partir dans le panneau de droite.
+  const ligneDepliable = (cle, classe, contenu, corpsNoeud, titre, n) => {
+    const details = h("details", { open: !bureau() && ouvertes.has(cle) ? true : null, ontoggle: (ev) => (ev.target.open ? ouvertes.add(cle) : ouvertes.delete(cle)) }, h("summary", { class: "compta-ligne", "data-etape": cle }, contenu, icone("chevron", 18), icone("chevron-droite", 18)), corpsNoeud);
+    corps.set(cle, { details, corps: corpsNoeud, titre, n });
+    return h("li", { class: classe, "data-etape": cle }, details);
   };
   // ---- L'entreprise du menu : une liste plate d'étapes (maquette D) ----------------------------------------------------------------------------
   const ici = c.entreprises.find((e) => e.id === entite) || c.entreprises[0];
@@ -95,10 +147,9 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   const faitLigne = faitesIci.length
     ? h("li", { class: "compta-faite", "aria-label": tr("Déjà fait") }, h("span", { class: "compta-rond", "aria-hidden": "true" }, icone("coche", 12)), h("span", { class: "compta-e-t" }, faitesIci.map((x, k) => [k ? ", " : "", h("a", { href: x.cle === "services" ? sortie(contexteEntreprise(ici.id), "#/reservations") : destination(ici, x) }, k ? tr(FAITES[x.cle] || NOMS_ETAPES[x.cle]).toLowerCase() : tr(FAITES[x.cle] || NOMS_ETAPES[x.cle]))])))
     : null;
-  // Les questions de la banque sont une étape comme les autres : la ligne se déplie sur elles.
+  // Les questions de la banque sont une étape comme les autres : la ligne se déplie sur elles (au bureau : le panneau).
   const ligneQuestions = (bloc) =>
-    h("li", { class: "compta-etape a_faire compta-etape-questions" }, h("details", { open: questionsOuvertes || null, ontoggle: (ev) => (questionsOuvertes = ev.target.open) }, h("summary", { class: "compta-ligne" }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, tr("Répondre aux questions de la banque")), aExpliquer ? h("small", { class: "compta-precision" }, tr("Expliquez d'abord les mouvements : une bonne part tombera d'elle-même")) : null), h("span", { class: "compta-somme" }, h("span", { class: "compta-n" }, String(nbQ))), icone("chevron", 18)), bloc));
-  // ---- Du service à la banque -----------------------------------------------------------------------------------------------------------------
+    ligneDepliable("questions", "compta-etape a_faire compta-etape-questions", [h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, tr("Répondre aux questions de la banque")), aExpliquer ? h("small", { class: "compta-precision" }, tr("Expliquez d'abord les mouvements : une bonne part tombera d'elle-même")) : null), h("span", { class: "compta-somme" }, h("span", { class: "compta-n" }, String(nbQ)))], h("div", { class: "compta-detail" }, bloc), tr("Répondre aux questions de la banque"), nbQ);
   const vars = { mois: nom, demois: deMois(nom) };
   const nomCompte = (c) => [c.libelle || c.banque, c.devise].filter(Boolean).join(" ");
   const versBanque = (c, texte) => h("a", { href: adresse({ onglet: "banque", extra: c ? { compte: c.id } : {} }) }, texte);
@@ -215,22 +266,67 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
       })))
     : null;
   if (!etapesIci.length && !passages.length && !nbQ && !blocAutres) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
-  return h(
-    "div",
-    { class: "compta-mois-vue" },
-    !c.fini ? h("p", { class: "aide compta-etat" }, tr("Le mois n'est pas fini : les chiffres vont encore bouger.")) : null,
-    etapesIci.length || nbQ ? liste : vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois.")),
-    !nbQ && blocQ ? h("div", { class: "compta-questions-seules" }, blocQ) : null,
-    cIci.plusTard ? h("p", { class: "aide" }, pluriel(cIci.plusTard, N_("{n} montant noté dans les derniers jours du mois se vérifiera avec le relevé suivant."), N_("{n} montants notés dans les derniers jours du mois se vérifieront avec le relevé suivant."))) : null,
-    blocPassages,
-    blocBouge,
-    (d.comptes.valeur || []).length ? ligneDelai([ici.id]) : null,
-    blocAutres
+  // ---- Le panneau de droite (bureau) : le corps de l'étape choisie, la première ouverte par défaut. ----------------------------------------
+  const cleVue = `${ici.id}|${mois}`;
+  if (choix.vue !== cleVue) Object.assign(choix, { vue: cleVue, cle: null });
+  const panneauTitre = h("h2", null);
+  const panneauCorps = h("div", { class: "compta-cote-corps" });
+  const panneau = h("aside", { class: "compta-cote", "aria-label": tr("Détail de l'étape") }, h("div", { class: "compta-boite" }, h("div", { class: "compta-boite-tete compta-cote-tete" }, panneauTitre, h("button", { class: "bouton-icone", type: "button", "aria-label": tr("Fermer le détail"), onclick: () => placerCorps("") }, icone("fermer", 18))), panneauCorps));
+  const vue = h("div", { class: "compta-mois-vue" });
+  let place = null;
+  function placerCorps(cle) {
+    // Le corps placé revient dans sa ligne, puis le nouveau part dans le panneau.
+    if (place && corps.has(place)) corps.get(place).details.append(corps.get(place).corps);
+    for (const li of liste.querySelectorAll("[data-etape].sel")) li.classList.remove("sel");
+    place = null;
+    choix.cle = cle;
+    const x = cle && corps.get(cle);
+    vue.classList.toggle("avec-cote", !!x && bureau());
+    if (!x || !bureau()) return;
+    panneauTitre.replaceChildren(x.titre, x.n ? h("span", { class: "n" }, ` ${x.n}`) : "");
+    panneauCorps.replaceChildren(x.corps);
+    const li = liste.querySelector(`li[data-etape="${cle}"]`);
+    if (li) li.classList.add("sel");
+    place = cle;
+  }
+  // Au bureau, toucher une étape la montre à droite ; la retoucher ferme le panneau.
+  liste.addEventListener("click", (ev) => {
+    const s = ev.target.closest("summary[data-etape]");
+    if (!s || !bureau()) return;
+    ev.preventDefault();
+    placerCorps(choix.cle === s.dataset.etape && place ? "" : s.dataset.etape);
+  });
+  const premiere = [...corps.keys()][0] || "";
+  placerCorps(choix.cle === null ? premiere : choix.cle);
+  // Passer d'une largeur à l'autre remet le corps où il doit être.
+  const largeur = matchMedia(LARGE);
+  const changer = () => (vue.isConnected ? placerCorps(choix.cle === null ? premiere : choix.cle) : largeur.removeEventListener("change", changer));
+  largeur.addEventListener("change", changer);
+  vue.append(
+    h(
+      "div",
+      { class: "compta-col" },
+      !c.fini ? h("p", { class: "aide compta-etat" }, tr("Le mois n'est pas fini : les chiffres vont encore bouger.")) : null,
+      etapesIci.length || nbQ ? liste : vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois.")),
+      !nbQ && blocQ ? h("div", { class: "compta-questions-seules" }, blocQ) : null,
+      cIci.plusTard ? h("p", { class: "aide" }, pluriel(cIci.plusTard, N_("{n} montant noté dans les derniers jours du mois se vérifiera avec le relevé suivant."), N_("{n} montants notés dans les derniers jours du mois se vérifieront avec le relevé suivant."))) : null,
+      blocPassages,
+      blocBouge,
+      (d.comptes.valeur || []).length ? ligneDelai([ici.id]) : null,
+      blocAutres
+    ),
+    panneau
   );
+  return vue;
 }
 
+// Le panneau de droite ne s'ouvre qu'à partir de cette largeur ; en dessous, les étapes se déplient sur place.
+const LARGE = "(min-width: 1180px)";
+const bureau = () => matchMedia(LARGE).matches;
+// L'étape montrée au bureau ({ vue: entreprise|mois, cle }) et celles dépliées au téléphone : gardées d'un rendu à l'autre.
+const choix = { vue: null, cle: null };
+const ouvertes = new Set();
 // Les dépliés gardés d'un rendu à l'autre (une réponse à une question redessine l'écran).
-let questionsOuvertes = false;
 const sujetsOuverts = new Set();
 
 // Le geste de chaque étape, comme la maquette D les nomme.

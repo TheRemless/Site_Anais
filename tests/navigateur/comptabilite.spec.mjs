@@ -48,8 +48,9 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     expect(await menu()).toBe("Excursions démo");
 
     // Une fiche, aller et retour.
-    await page.locator(".compta-etape summary").first().click();
-    await gestion.neuf(() => page.locator(".compta-lignes a").first().click());
+    // L'étape des services se déplie (téléphone) ou passe dans le panneau de droite (bureau).
+    await page.locator('.compta-etape[data-etape="services"] summary').click();
+    await gestion.neuf(() => page.locator(".compta-detail .compta-lignes a").locator("visible=true").first().click());
     expect(await menu()).toBe("Excursions démo");
     // La fiche du service s'ouvre sur ce qui lui manque ; on la ferme sans rien écrire.
     await fenetre().getByRole("button", { name: "Fermer" }).click();
@@ -217,7 +218,7 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     const nombre = async () => Number(/(\d+) service/.exec(await page.locator(".compta-liste").textContent())?.[1] || 0);
     const avant = await nombre();
     await services.locator("summary").first().click();
-    await services.locator("a", { hasText: /./ }).first().click();
+    await page.locator(".compta-detail .compta-lignes a").locator("visible=true").first().click();
     const vise = page.locator("#r-vente:focus, #r-part:focus, #r-net:focus");
     await expect(vise).toHaveCount(1);
     if (!(await page.locator("#r-part").inputValue())) await page.locator("#r-part").selectOption({ index: 1 });

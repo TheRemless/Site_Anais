@@ -6,7 +6,7 @@
 import { etat, entiteActive, nomClient } from "./etat.mjs";
 import { h, modal, icone, toast, vider } from "./ui.mjs";
 import { tr, langueActive } from "./i18n.mjs";
-import { acces, envoyerRetour, chargerStyle } from "./retours-envoi.mjs";
+import { acces, envoyerRetour, chargerStyle, enAttente } from "./retours-envoi.mjs";
 import { identifiant, contexteRetour, ecranDe, nomEcran, controlerRetour, resumeLocal, gestesAJoindre, ligneJournal, libelleGravite, GRAVITES, TEXTE_MAX, motifMasque, nomsDepuis } from "./retours-calc.mjs";
 
 const cleBrouillon = () => `gestion-signaler-brouillon:${(etat.session && etat.session.id) || "aucun"}`;
@@ -120,6 +120,19 @@ export function ouvrirSignaler({ ecran = "", dossierId = null } = {}) {
   const fermer = modal(tr("Signaler"), corps, { feuille: true, protege: false, classe: "rt", ferme: () => quitter() });
   const fond = corps.closest(".modal-fond");
   if (fond) fond.classList.add("rt-fond");
+  // Maquette D : « Mes retours » dans l'en-tête de la feuille, avec le nombre de réponses pas encore lues (et des retours qui attendent le réseau).
+  const tete = fond && fond.querySelector(".modal-tete");
+  if (tete && !location.hash.startsWith("#/retours")) {
+    const nombre = h("span", { class: "n", hidden: true });
+    tete.insertBefore(h("a", { class: "rt-mes-retours", href: "#/retours", onclick: (e) => (e.preventDefault(), fermer(), location.hash.startsWith("#/retours") || (location.hash = "#/retours")) }, tr("Mes retours"), nombre), tete.lastElementChild);
+    acces()
+      .then(async (a) => {
+        const l = await a.mesRetours(etat.session.id);
+        const n = (l || []).filter((r) => r.lu_par_auteur === false).length + enAttente().length;
+        if (n) (nombre.textContent = String(n)), (nombre.hidden = false);
+      })
+      .catch(() => {});
+  }
 
   function quitter() {
     fermee = true;
@@ -160,6 +173,8 @@ export function ouvrirSignaler({ ecran = "", dossierId = null } = {}) {
       h("p", { class: "rt-sait" }, tr("Je sais déjà : {quoi}", { quoi: sait() })),
       h("label", { class: "rt-etiquette", for: "rt-texte" }, tr("Qu'est-ce qui ne va pas ?")),
       zone,
+      // Maquette D : joindre l'écran dès la première étape (le même geste qu'au résumé, décoché à chaque retour).
+      imageBloc(),
       h("p", { class: "rt-doux" }, tr("Ne citez pas de nom de client ni de montant : ce que vous écrivez ici est lu par un modèle de langue pour poser les questions.")),
       h("p", { class: "rt-erreur", role: "alert" }, b.erreur),
       h("div", { class: "rt-pied" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Plus tard")), h("button", { type: "button", class: "principal", onclick: continuer }, tr("Continuer"))),

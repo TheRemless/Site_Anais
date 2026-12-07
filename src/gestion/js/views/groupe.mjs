@@ -173,6 +173,18 @@ export function vueGroupe() {
       num(groupe.panierMoyen === null ? "—" : montant(groupe.panierMoyen, cible), { "data-label": tr("Facture moyenne") })
     );
 
+    // Maquette D : le tableau par société garde ses colonnes courantes et la clôture du mois ; les rares (évolution, devis) se déplient.
+    const RARES = [2, 6, 7];
+    const tableauSocietes = () => {
+      const table = h("table", { class: `tableau tableau-groupe${etatVue.colonnes ? " toutes-colonnes" : ""}` }, h("thead", null, h("tr", null, [tr("Société"), tr("Facturé"), tr("Évolution"), tr("Part"), tr("Encaissé"), tr("Impayés"), tr("Devis en attente"), tr("Devis acceptés / émis"), tr("Dossiers · clients"), tr("Facture moyenne")].map((t, i) => h("th", { scope: "col", class: i ? "num" : null }, t)), h("th", { scope: "col" }, tr("Clôture")))), h("tbody", null, syntheses.map(ligneSociete), ligneTotal));
+      for (const tr_ of table.querySelectorAll("tr")) RARES.forEach((i) => tr_.children[i] && tr_.children[i].classList.add("col-rare"));
+      syntheses.forEach((sy, k) => table.tBodies[0].rows[k].append(h("td", { class: "groupe-cloture", "data-label": tr("Clôture"), "data-entite": sy.entite.id }, "…")));
+      ligneTotal.append(h("td", { "data-label": tr("Clôture") }));
+      remplirClotures(table);
+      const bascule = h("button", { type: "button", class: "lien groupe-colonnes", "aria-pressed": etatVue.colonnes ? "true" : "false", onclick: () => ((etatVue.colonnes = !etatVue.colonnes), table.classList.toggle("toutes-colonnes", etatVue.colonnes), bascule.setAttribute("aria-pressed", String(etatVue.colonnes)), (bascule.textContent = etatVue.colonnes ? tr("Moins de colonnes") : tr("Évolution et devis"))) }, etatVue.colonnes ? tr("Moins de colonnes") : tr("Évolution et devis"));
+      return [h("div", { class: "tableau-defilant" }, table), bascule];
+    };
+
     // Taux de conversion : d'où ils viennent, et la possibilité de les corriger ici.
     const champsTaux = devisesVues
       .filter((d) => d !== cible)
@@ -238,7 +250,7 @@ export function vueGroupe() {
         null,
         h("h2", null, tr("Par société")),
         meilleureSociete && meilleureSociete.facture > 0 ? h("p", { class: "aide" }, tr("{nom} représente {part} % du facturé du groupe sur la période.", { nom: meilleureSociete.entite.nom, part: groupe.parts.find((p) => p.entite.id === meilleureSociete.entite.id).part })) : null,
-        h("div", { class: "tableau-defilant" }, h("table", { class: "tableau tableau-groupe" }, h("thead", null, h("tr", null, [tr("Société"), tr("Facturé"), tr("Évolution"), tr("Part"), tr("Encaissé"), tr("Impayés"), tr("Devis en attente"), tr("Devis acceptés / émis"), tr("Dossiers · clients"), tr("Facture moyenne")].map((t, i) => h("th", { scope: "col", class: i ? "num" : null }, t)))), h("tbody", null, syntheses.map(ligneSociete), ligneTotal))),
+        tableauSocietes(),
         noteFacture ? h("p", { class: "aide" }, noteFacture) : null
       ),
       h(
@@ -293,4 +305,32 @@ export function vueGroupe() {
     h("div", { class: "barre-outils" }, h("div", { class: "grille-form filtres" }, h("div", { class: "champ" }, h("label", { for: "gr-periode" }, tr("Période")), selPeriode), choixDevise), perso),
     corps
   );
+}
+
+// La clôture du mois à boucler, par société où la personne a un accès comptable : lue après le dessin, comme l'écran Argent la calcule.
+async function remplirClotures(table) {
+  const cellules = [...table.querySelectorAll("td.groupe-cloture")];
+  try {
+    const [{ accesDeLaPersonne }, { chargerMois, chargerQuestions, cloture }, { moisVoisin }, { jourLocal }, { utiles }] = await Promise.all([import("../comptabilite-personne.mjs"), import("../comptabilite-donnees.mjs"), import("../releves-calc.mjs"), import("../contexte-org.mjs"), import("../comptabilite-calc.mjs")]);
+    const acces = accesDeLaPersonne();
+    const ajd = jourLocal();
+    const mois = moisVoisin(ajd.slice(0, 7), -1);
+    const nomDuMois = nomMois(`${mois}-01`);
+    const d = acces.length ? await chargerMois({ acces, mois, ajd, tous: acces }) : null;
+    const questions = d ? await chargerQuestions(d) : null;
+    const c = d ? cloture(d, questions) : { entreprises: [] };
+    for (const td of cellules) {
+      const e = c.entreprises.find((x) => x.id === td.dataset.entite);
+      if (!e) {
+        td.textContent = "—";
+        continue;
+      }
+      const n = e.reste + (questions.constats.some((q) => q.entite_id === e.id) ? 1 : 0);
+      const texte = n ? pluriel(n, N_("{n} étape pour boucler {mois}"), N_("{n} étapes pour boucler {mois}"), { mois: nomDuMois }) : utiles(e.etapes).length ? tr("{mois} est bouclé", { mois: nomDuMois }) : tr("Rien à boucler en {mois}", { mois: nomDuMois });
+      td.replaceChildren(h("a", { href: `#/comptabilite/${mois}?entite=${e.id}` }, texte));
+    }
+  } catch (err) {
+    console.error("vue d'ensemble : clôture", err);
+    for (const td of cellules) td.textContent = "—";
+  }
 }
