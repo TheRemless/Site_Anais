@@ -853,8 +853,9 @@ function ficheDossierVue(id) {
       const m = marge && marge.avecNet ? marge : null;
       if (m && commission && commission.prevue) l.push(ligne(tr("Marge et commission"), `${fm(m.marge)} + ${formatNombre(commission.prevue)}`, "resume-marge"));
       else if (m) l.push(ligne(tr("Marge"), `${fm(m.marge)} · ${m.pct} %${m.sansNet ? ", " + pluriel(m.sansNet, N_("ligne sans net connu"), N_("lignes sans net connu")) : ""}`, "resume-marge"));
-      else if (commission && commission.prevue) l.push(ligne(tr("Commission prévue"), fm(commission.prevue), "resume-marge"));
-      if (commission && (commission.recue || commission.ecart)) l.push(ligne(tr("Commission reçue"), commission.reste > 0 ? tr("{recue}, reste {reste}", { recue: fm(commission.recue), reste: formatNombre(commission.reste) }) : fm(commission.recue), "resume-marge suite"));
+      else if (commission && commission.prevue) l.push(ligne(commission.reste <= 0 && commission.recue >= commission.prevue ? tr("Commission reçue") : tr("Commission prévue"), fm(commission.prevue), "resume-marge"));
+      // Reçue en partie, ou avec un écart : la ligne de ce qui est reçu (le détail est dans Paiements).
+      if (commission && (commission.ecart || (commission.recue && (commission.reste > 0 || (m && commission.prevue))))) l.push(ligne(tr("Commission reçue"), commission.reste > 0 ? tr("{recue}, reste {reste}", { recue: fm(commission.recue), reste: formatNombre(commission.reste) }) : fm(commission.recue), "resume-marge suite"));
     }
     const details = [
       // De l'argent reçu sans facture : à régulariser, sinon rien ne le rattache à un document.

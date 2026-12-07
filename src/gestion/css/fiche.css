@@ -174,7 +174,7 @@
 .f-pied-argent strong.du { color: var(--f-ambre); }
 .f-pied-argent strong.rembourser { color: var(--danger); }
 .f-pied-argent strong.solde { color: var(--f-vert); }
-.f-pied .barre-action > button { flex: 0 1 auto; min-height: 48px; min-width: 0; padding: 4px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-pied .barre-action > button { display: block; flex: 0 1 auto; min-height: 48px; min-width: 0; padding: 4px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .f-pied .barre-action > .principal { max-width: 60%; }
 .f-rien { color: var(--texte-2); font-size: var(--texte-s); }
 .f-pied.trois .f-pied-argent strong { font-size: 15.5px; }
