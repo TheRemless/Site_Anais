@@ -61,7 +61,7 @@ test("la somme est au centime et celle des mois égale celle de la liste", () =>
 });
 
 // Factures pour la fiduciaire : recherche et tri des factures émises.
-import { filtrerFactures, trierFactures } from "../src/gestion/js/fiduciaire-calc.mjs";
+import { rechercherFactures as filtrerFactures, trierFactures } from "../src/gestion/js/fiduciaire-liste-calc.mjs";
 const factures = [
   { id: 1, numero: "COM-2026-0003", destinataire: { nom: "Élan Tours" }, date_facture: "2026-11-20", montant: 250, devise: "THB", envoyee_le: null },
   { id: 2, numero: "COM-2026-0001", destinataire: { nom: "Blue Pier" }, date_facture: "2026-10-05", montant: 1000, devise: "THB", envoyee_le: "2026-10-06" },
@@ -86,4 +86,36 @@ test("factures : tri sur chaque colonne, ordre d'origine sans clé, égalités s
   assert.deepEqual(ids({ cle: "destinataire", sens: 1 }), [2, 1, 3]);
   // le tri ne modifie pas la liste d'origine
   assert.deepEqual(factures.map((x) => x.id), [1, 2, 3]);
+});
+
+// Relevés par partenaire : recherche, puces d'état et tri.
+import { filtrerReleves, trierReleves, puceDuReleve, PUCES_RELEVES } from "../src/gestion/js/releves-liste-calc.mjs";
+const rel = (cle, nom, code, solde, services = 1, lignes = []) => ({ cle, nom, etat: { code }, totaux: { solde, part: solde / 2, services }, lignes });
+const releves = [
+  rel("a", "Blue Pier", "envoye", 100, 2, [{ libelle: "Speedboat Phi Phi", client: "Élodie Martin" }]),
+  rel("b", "Élan Tours", "a_preparer", -50, 1),
+  rel("c", "Coral Kayak", "modifie", 300, 3),
+  rel("d", "Dune Taxi", "perime", 0, 1),
+  rel("", "", "sans_partenaire", 10, 1),
+];
+test("relevés : chaque relevé est dans une seule puce, la somme des puces égale le mois", () => {
+  const n = PUCES_RELEVES.map((p) => filtrerReleves(releves, { puce: p }).length);
+  assert.equal(n.reduce((a, b) => a + b, 0), releves.length);
+  assert.equal(puceDuReleve(releves[3]), "a_preparer");
+  assert.equal(puceDuReleve(releves[4]), "a_revoir");
+});
+test("relevés : recherche par partenaire, service ou client, sans accents", () => {
+  const cles = (q) => filtrerReleves(releves, { recherche: q }).map((r) => r.cle);
+  assert.deepEqual(cles("elan"), ["b"]);
+  assert.deepEqual(cles("speedboat elodie"), ["a"]);
+  assert.deepEqual(cles("zzz"), []);
+  assert.deepEqual(filtrerReleves(releves, { recherche: "pier", puce: "envoyes" }).map((r) => r.cle), ["a"]);
+  assert.deepEqual(filtrerReleves(releves, { recherche: "pier", puce: "a_preparer" }), []);
+});
+test("relevés : tri, « sans prestataire » toujours en bas", () => {
+  const cles = (t) => trierReleves(releves, t).map((r) => r.cle);
+  assert.deepEqual(cles({ cle: "solde", sens: -1 }), ["c", "a", "d", "b", ""]);
+  assert.deepEqual(cles({ cle: "nom", sens: 1 }), ["a", "c", "d", "b", ""]);
+  assert.deepEqual(cles({ cle: "services", sens: 1 }), ["b", "d", "a", "c", ""]);
+  assert.deepEqual(cles({}), ["a", "b", "c", "d", ""]);
 });

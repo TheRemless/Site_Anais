@@ -14,7 +14,8 @@ import { aujourdhui, formatDate } from "../calc.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { facturesAPreparer } from "../comptabilite-calc.mjs";
 import { normaliser } from "../mobile-calc.mjs";
-import { filtrerFactures, trierFactures, reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
+import { rechercherFactures, trierFactures } from "../fiduciaire-liste-calc.mjs";
+import { reglagesFid, formaterNumero, FID_DEFAUT } from "../fiduciaire-calc.mjs";
 import { TH, texteManque, netAZero, remplir } from "../fiduciaire-textes.mjs";
 import { resteNet } from "../paiements-partenaire-calc.mjs";
 import { fabriquerPdfFactures, feuilleFacture } from "./fiduciaire-pdf.mjs";
@@ -420,7 +421,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
   function rendre() {
     if (!etatEcran.choisies.size) document.documentElement.classList.remove("a-barre-action");
     const f = etatEcran.filtres;
-    const visibles = trierFactures(filtrerFactures(etatEcran.liste, f), etatEcran.tri);
+    const visibles = trierFactures(rechercherFactures(etatEcran.liste, f), etatEcran.tri);
     // Mook ne voit ni avoirs à émettre ni services à revoir : ce sont des décisions de responsable.
     const duMois = integre ? facturesAPreparer({ preparer: etatEcran.preparer, id: cx.id, mois: integre.mois }) : etatEcran.preparer;
     const aPreparer = duMois.filter((l) => (l.type === "facture" || !simple) && !(simple && l.a_revoir && !l.type));
@@ -465,7 +466,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
           "div",
           { class: "fid-filtres" },
           choix(id_("fid-f-mois"), t("mois", tr("Mois")), [["", t("tous_mois", tr("Tous les mois"))], ...mois.map((m) => [m, nomMois(m)])], f.mois, (v) => { f.mois = v; rendre(); }),
-          choix(id_("fid-f-envoi"), t("envoi", tr("Envoi")), [["", t("toutes", tr("Toutes"))], ["non", t("non_envoyees", tr("Pas encore envoyées"))], ["oui", t("envoyees", tr("Envoyées"))]].map(([v, l]) => [v, simple ? l : `${l} (${filtrerFactures(etatEcran.liste, { ...f, envoyee: v }).length})`]), f.envoyee, (v) => { f.envoyee = v; rendre(); }),
+          choix(id_("fid-f-envoi"), t("envoi", tr("Envoi")), [["", t("toutes", tr("Toutes"))], ["non", t("non_envoyees", tr("Pas encore envoyées"))], ["oui", t("envoyees", tr("Envoyées"))]].map(([v, l]) => [v, simple ? l : `${l} (${rechercherFactures(etatEcran.liste, { ...f, envoyee: v }).length})`]), f.envoyee, (v) => { f.envoyee = v; rendre(); }),
           // Recherche et tri : pas dans l'écran simple (thaï), dont les textes sont relus à part.
           simple ? null : champRecherche,
           simple ? null : choix(id_("fid-f-tri"), tr("Trier par"), [["", tr("Ordre d'origine")], ...TRIS_FACTURES.flatMap(([cle, libelle]) => [[`${cle}:1`, tr("{colonne}, croissant", { colonne: tr(libelle) })], [`${cle}:-1`, tr("{colonne}, décroissant", { colonne: tr(libelle) })]])], etatEcran.tri.cle ? `${etatEcran.tri.cle}:${etatEcran.tri.sens}` : "", (v) => { const [cle, sens] = v.split(":"); etatEcran.tri = { cle: cle || "", sens: Number(sens) || 1 }; rendre(); })

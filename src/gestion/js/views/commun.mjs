@@ -182,7 +182,7 @@ export function listeAdaptative({ items, colonnes, lien = null, actions = null, 
 //     puces: { options: [{ valeur, libelle, nombre }], valeur, libelle },   // facultatif
 //     filtres: [{ cle, libelle, type: "select"|"date"|"texte", options: [{ valeur, libelle }], valeur, neutre: "" }],
 //     onchange: (valeurs) => …   // valeurs : { recherche, puces, [cle]: valeur }, appelée à chaque changement
-//   })  →  { noeud, valeurs(), definir(partiel), nombres({ valeur: n }), options(cle, options) }
+//   })  →  { noeud, valeurs(), definir(partiel) }
 export function barreFiltres({ recherche = null, puces = null, filtres = [], onchange }) {
   const v = { recherche: recherche ? recherche.valeur || "" : "", puces: puces ? puces.valeur : null };
   for (const f of filtres) v[f.cle] = f.valeur ?? f.neutre ?? "";
@@ -240,31 +240,9 @@ export function barreFiltres({ recherche = null, puces = null, filtres = [], onc
     miseAJourBouton();
     prevenir();
   }
-  // Les comptes des puces et les choix d'un filtre suivent la recherche et les autres filtres (une puce annonce ce qu'elle montrerait) :
-  // `nombres({ valeur: n })` met à jour les puces, `options(cle, [{ valeur, libelle }])` refait la liste d'un filtre (au bureau et dans la feuille).
-  function nombres(parValeur) {
-    if (!rangeePuces || !puces) return;
-    const boutons = [...rangeePuces.noeud.querySelectorAll(".puce")];
-    puces.options.forEach((o, i) => {
-      const n = parValeur[o.valeur];
-      if (!boutons[i] || n === undefined) return;
-      let pastille = boutons[i].querySelector(".puce-nombre");
-      if (!pastille) boutons[i].append((pastille = h("span", { class: "puce-nombre" })));
-      pastille.textContent = n;
-    });
-  }
-  function options(cle, nouvelles) {
-    const i = filtres.findIndex((f) => f.cle === cle);
-    if (i < 0) return;
-    filtres[i].options = nouvelles;
-    const choix = enLigne && enLigne.querySelector(`#filtre-b-${i}`);
-    if (!choix) return;
-    choix.replaceChildren(...nouvelles.map((o) => h("option", { value: o.valeur }, o.libelle)));
-    choix.value = v[cle];
-  }
   miseAJourBouton();
   const noeud = h("div", { class: "barre-filtres" }, h("div", { class: "barre-filtres-haut" }, champRecherche, bouton), rangeePuces ? rangeePuces.noeud : null, enLigne);
-  return { noeud, valeurs: () => ({ ...v }), definir, nombres, options };
+  return { noeud, valeurs: () => ({ ...v }), definir };
 }
 
 // Sections repliables d'une fiche : chaque `section` enfant de `racine` qui a un titre h2 devient un bloc <details> (titre en tête, chevron).

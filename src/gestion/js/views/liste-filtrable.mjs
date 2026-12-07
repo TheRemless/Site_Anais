@@ -50,17 +50,42 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
   const liste = listeAdaptative({ items: [], colonnes, tri, actions, lien, vide: videNoeud, pas });
   const etatTexte = h("p", { class: "liste-etat", "aria-live": "polite" });
   const piedNoeud = h("p", { class: "liste-pied", "aria-live": "polite", hidden: true });
+  const filtresDef = [
+    ...(date ? [{ cle: "mois", libelle: tr("Mois"), type: "select", neutre: "", valeur: etat.mois, options: [{ valeur: "", libelle: tr("Tous les mois") }, ...mois.map((m) => ({ valeur: m, libelle: nomDuMois(m) }))] }] : []),
+    ...extras.map((x) => ({ cle: x.cle, libelle: x.libelle, type: "select", neutre: "", valeur: etat.extras[x.cle], options: [{ valeur: "", libelle: x.neutre || tr("Tous") }, ...x.options] })),
+  ];
   let barre;
   let visibles = [];
+  // Les comptes des puces et les choix d'un filtre suivent la recherche et les autres filtres (une puce annonce ce qu'elle montrerait). barreFiltres les
+  // fixe à sa création : on les met à jour ici, sans toucher au composant (la feuille « Filtrer » du téléphone relit `filtresDef` à l'ouverture).
+  const nombres = (parValeur) => {
+    const boutons = [...barre.noeud.querySelectorAll(".puces .puce")];
+    (puces || []).forEach((p, i) => {
+      const n = parValeur[p.valeur];
+      if (!boutons[i] || n === undefined) return;
+      let pastille = boutons[i].querySelector(".puce-nombre");
+      if (!pastille) boutons[i].append((pastille = h("span", { class: "puce-nombre" })));
+      pastille.textContent = n;
+    });
+  };
+  const options = (cle, nouvelles) => {
+    const i = filtresDef.findIndex((f) => f.cle === cle);
+    if (i < 0) return;
+    filtresDef[i].options = nouvelles;
+    const choix = barre.noeud.querySelector(`#filtre-b-${i}`);
+    if (!choix) return;
+    choix.replaceChildren(...nouvelles.map((o) => h("option", { value: o.valeur }, o.libelle)));
+    choix.value = barre.valeurs()[cle] ?? "";
+  };
   const effacer = () => barre.definir({ recherche: "", puces: "", mois: "", ...Object.fromEntries(extras.map((x) => [x.cle, ""])) });
 
   const dessiner = () => {
     visibles = filtrer(lignes, def, etat);
     gardes.set(id, { recherche: etat.recherche, puce: etat.puce, mois: etat.mois, extras: { ...etat.extras } });
     const c = comptes(lignes, def, etat, Object.fromEntries(extras.map((x) => [x.cle, x.options.map((o) => o.valeur).filter(Boolean)])));
-    if (puces) barre.nombres(c.puces);
-    if (date) barre.options("mois", [{ valeur: "", libelle: `${tr("Tous les mois")} (${c.mois[""]})` }, ...mois.map((m) => ({ valeur: m, libelle: `${nomDuMois(m)} (${c.mois[m]})` }))]);
-    for (const x of extras) barre.options(x.cle, [{ valeur: "", libelle: `${x.neutre || tr("Tous")} (${c.extras[x.cle][""]})` }, ...x.options.map((o) => ({ valeur: o.valeur, libelle: `${o.libelle} (${c.extras[x.cle][o.valeur]})` }))]);
+    if (puces) nombres(c.puces);
+    if (date) options("mois", [{ valeur: "", libelle: `${tr("Tous les mois")} (${c.mois[""]})` }, ...mois.map((m) => ({ valeur: m, libelle: `${nomDuMois(m)} (${c.mois[m]})` }))]);
+    for (const x of extras) options(x.cle, [{ valeur: "", libelle: `${x.neutre || tr("Tous")} (${c.extras[x.cle][""]})` }, ...x.options.map((o) => ({ valeur: o.valeur, libelle: `${o.libelle} (${c.extras[x.cle][o.valeur]})` }))]);
     const actif = filtresActifs(etat);
     videNoeud.replaceChildren(
       ...(!lignes.length
@@ -78,10 +103,7 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
   barre = barreFiltres({
     recherche: recherche ? { placeholder: recherche.placeholder, libelle: recherche.libelle, valeur: etat.recherche } : null,
     puces: puces ? { libelle: tr("Filtrer"), valeur: etat.puce, options: puces.map((p) => ({ valeur: p.valeur, libelle: p.libelle, nombre: p.valeur ? lignes.filter(p.test).length : lignes.length })) } : null,
-    filtres: [
-      ...(date ? [{ cle: "mois", libelle: tr("Mois"), type: "select", neutre: "", valeur: etat.mois, options: [{ valeur: "", libelle: tr("Tous les mois") }, ...mois.map((m) => ({ valeur: m, libelle: nomDuMois(m) }))] }] : []),
-      ...extras.map((x) => ({ cle: x.cle, libelle: x.libelle, type: "select", neutre: "", valeur: etat.extras[x.cle], options: [{ valeur: "", libelle: x.neutre || tr("Tous") }, ...x.options] })),
-    ],
+    filtres: filtresDef,
     onchange: (v) => {
       etat.recherche = v.recherche || "";
       etat.puce = v.puces || "";
