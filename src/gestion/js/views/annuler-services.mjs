@@ -4,7 +4,7 @@
 // Annulable d'un geste (« Défaire ») tant que le client n'est pas prévenu et que personne n'a touché ces services ; ensuite, « Rétablir ».
 import { etat, chargerDossier, resumeDossier, peut, nomClient, appliquerLignes, reglages, modeExcursions, modeTaxi, netReservation, annulationsDe, naviguer, nomPartenaire, synchroniser } from "../etat.mjs";
 import { h, champ, modal, toast, erreurChamp, icone } from "../ui.mjs";
-import { formatMontant, formatDate, totalDossier } from "../calc.mjs";
+import { formatMontant, totalDossier } from "../calc.mjs";
 import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { langueMessageEntreprise, dateTexte } from "../operations-calc.mjs";
@@ -13,6 +13,7 @@ import { casesParDefaut, servicesActifs, servicesAnnules, estPasse, apercuAnnula
 import { refusFiche, messageErreurFiche } from "./fiche-gestes.mjs";
 import { feuilleFiche } from "./fiche-feuille.mjs";
 import { synchroniserDatesDossier } from "./suivi-facture.mjs";
+import { jourRelatif } from "./reservations.mjs";
 
 const MOTIFS = [N_("Annulé par le client"), N_("Météo"), N_("Plus de place chez le prestataire"), N_("Erreur de saisie")];
 const devisePartenaire = () => reglages().devise || "";
@@ -43,7 +44,7 @@ const ligneService = (r, { coches, surChange, jourOrg, heure }) => {
   const verse = n && Number(n.net_paye) > 0 ? Number(n.net_paye) : 0;
   return {
     verse,
-    noeud: h("label", { class: "case annul-service", for: c.id }, c, h("span", { class: "annul-texte" }, h("strong", null, r.libelle), h("small", null, [r.date_service ? formatDate(r.date_service) : tr("date à fixer"), r.heure_pickup ? String(r.heure_pickup).slice(0, 5) : "", passe ? tr("déjà passé") : ""].filter(Boolean).join(" · ")), verse ? h("small", { class: "annul-verse" }, tr("Déjà payé au partenaire : {montant}", { montant: formatMontant(verse, devisePartenaire()) })) : null)),
+    noeud: h("label", { class: "case annul-service", for: c.id }, c, h("span", { class: "annul-texte" }, h("strong", null, r.libelle), h("small", null, [[r.date_service ? jourRelatif(r.date_service) : tr("date à fixer"), r.heure_pickup ? String(r.heure_pickup).slice(0, 5) : ""].filter(Boolean).join(" "), passe ? tr("déjà passé") : ""].filter(Boolean).join(", ")), verse ? h("small", { class: "annul-verse" }, tr("Déjà payé au partenaire : {montant}", { montant: formatMontant(verse, devisePartenaire()) })) : null)),
   };
 };
 
@@ -251,7 +252,7 @@ export async function ouvrirRetablissement({ dossierId, cible = null, apres = ()
     const c = h("input", { type: "checkbox", id: `retab-${r.id}`, checked: coches.has(r.id), onchange: () => { if (c.checked) coches.add(r.id); else coches.delete(r.id); maj(); } });
     const gardees = Object.values((r.details || {}).lignes_retirees || {}).flat().length;
     const motif = (r.details || {}).annule_motif;
-    return h("label", { class: "case annul-service", for: c.id }, c, h("span", { class: "annul-texte" }, h("strong", null, r.libelle), h("small", null, [r.date_service ? formatDate(r.date_service) : tr("date à fixer"), motif ? tr("annulé : {motif}", { motif }) : ""].filter(Boolean).join(" · ")), gardees && peutRemettre ? h("small", null, tr("Ses lignes reviennent sur la facture.")) : gardees ? h("small", { class: "annul-info" }, tr("Ses lignes sont sorties de la facture : votre rôle ne permet pas de les remettre.")) : null));
+    return h("label", { class: "case annul-service", for: c.id }, c, h("span", { class: "annul-texte" }, h("strong", null, r.libelle), h("small", null, [r.date_service ? jourRelatif(r.date_service) : tr("date à fixer"), motif ? tr("annulé : {motif}", { motif }) : ""].filter(Boolean).join(", ")), gardees && peutRemettre ? h("small", null, tr("Ses lignes reviennent sur la facture.")) : gardees ? h("small", { class: "annul-info" }, tr("Ses lignes sont sorties de la facture : votre rôle ne permet pas de les remettre.")) : null));
   });
   const aide = h("p", { class: "aide" });
   // Ce que chaque document devient une fois les lignes des services choisis remises (même calcul pour l'aperçu et pour l'écriture).

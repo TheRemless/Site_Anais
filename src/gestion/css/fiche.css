@@ -16,9 +16,8 @@
 .annul-choix legend { font-weight: 600; padding: 0 0 var(--espace-2); }
 .annul-choix .lien { min-height: var(--cible); }
 .annul-liste { display: grid; gap: var(--espace-1); }
-.annul-fenetre .annul-service { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-start; gap: var(--espace-3); padding: var(--espace-2) 0; border-bottom: 1px solid var(--bord); }
+.annul-fenetre .annul-service { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-start; gap: var(--espace-3); padding: var(--espace-2) var(--espace-3); border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); background: var(--surface); }
 .annul-service input[type="checkbox"] { flex: none; margin-top: var(--espace-2); }
-.annul-service:last-child { border-bottom: 0; }
 .annul-texte { display: grid; gap: 0; min-width: 0; overflow-wrap: anywhere; }
 .annul-texte small { color: var(--texte-2); font-weight: 400; font-size: var(--texte-xs); }
 .annul-texte .annul-verse, .annul-alerte { color: var(--danger); }
