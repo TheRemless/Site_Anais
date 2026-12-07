@@ -22,7 +22,7 @@ function blocArgent(r) {
   const rendre = aRendre(r.dossier);
   const tete = rendre > 0
     ? h("div", { class: "pd-a-tete alerte" }, h("span", null, tr("À rembourser")), h("strong", null, formatMontant(rendre, r.devise)))
-    : !annule && r.reste > 0
+    : !annule && r.reste > 0 && (r.dossier.accepte_le || r.documents.some((x) => x.type === "facture"))
       ? h("div", { class: "pd-a-tete du pd-reste" }, h("span", null, tr("Reste à payer")), h("strong", null, formatMontant(r.reste, r.devise)))
       : !annule && r.total > 0
         ? h("div", { class: "pd-a-tete ok" }, h("span", null, tr("Soldé")), h("strong", null, formatMontant(r.total, r.devise)))
@@ -44,7 +44,7 @@ function gesteArgent(r) {
   if (!peut("paiements.ecrire") || !peut("finances.voir") || modeTaxi()) return null;
   const rendre = aRendre(r.dossier);
   const annule = r.statut === "annule" || r.statut === "sans_suite";
-  if (rendre > 0) return h("a", { class: "bouton principal pd-geste", href: `#/dossier/${r.dossier.id}?paiement=1` }, tr("Rembourser {montant}", { montant: formatMontant(rendre, r.devise) }));
+  if (rendre > 0) return h("a", { class: "bouton principal pd-geste", href: `#/dossier/${r.dossier.id}?paiement=rembourser` }, tr("Rembourser {montant}", { montant: formatMontant(rendre, r.devise) }));
   if (!annule && r.reste > 0 && r.statut !== "sur_place" && (r.dossier.accepte_le || r.documents.some((x) => x.type === "facture"))) return h("a", { class: "bouton principal pd-geste", href: `#/dossier/${r.dossier.id}?paiement=1` }, tr("Encaisser {montant}", { montant: formatMontant(r.reste, r.devise) }));
   return null;
 }

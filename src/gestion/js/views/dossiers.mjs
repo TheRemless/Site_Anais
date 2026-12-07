@@ -1,4 +1,4 @@
-import { etat, resumes, inserer, modifier, nomClient, naviguer, reglages, peut, equipe, modeExcursions, modeTaxi, numeroSuivant, moduleActif, clientParId, thaiPresent } from "../etat.mjs";
+import { etat, resumes, inserer, modifier, nomClient, naviguer, reglages, peut, equipe, modeExcursions, modeTaxi, numeroSuivant, moduleActif, clientParId, thaiPresent, voitToutDans } from "../etat.mjs";
 import { nouveauDossierExcursions } from "./nouveau-excursions.mjs";
 import { h, champ, vider, toast, erreurChamp, icone, ajouter } from "../ui.mjs";
 import { identiteDepuisSaisie, verifierNouveauClient, messageTelephone, numerosClient } from "../client-calc.mjs";
@@ -140,7 +140,7 @@ function prochaineEtape(x, services, droit) {
   const excursions = modeExcursions();
   const taxi = modeTaxi();
   // De l'argent à rendre passe avant tout (la fiche le propose dans son paiement).
-  if (aRendre(d) > 0 && droit.paiements && droit.finances && !taxi) return h("a", { class: "lst-etape", href: `#/dossier/${d.id}?paiement=1` }, tr("Rembourser"));
+  if (aRendre(d) > 0 && droit.paiements && droit.finances && !taxi) return h("a", { class: "lst-etape", href: `#/dossier/${d.id}?paiement=rembourser` }, tr("Rembourser"));
   // Acompte reçu : même règle que la fiche (le montant de l'acompte, sinon le premier paiement).
   const acompte = acompteDu(r.total, r.pct ?? reglages().conditions.acompte_pct);
   const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: acompte > 0 ? r.recu >= acompte : r.recu > 0, reservations: services, vouchers: excursions ? services.map((reservation) => ({ reservation })) : [], reste: r.reste, excursions, taxi, droit });
@@ -163,7 +163,8 @@ export function listeDossiers() {
   const taxi = modeTaxi();
   const excursions = modeExcursions();
   const agence = !taxi && !excursions;
-  const avecDemandes = moduleActif("demandes_site") && peut("dossiers.lire");
+  // Même règle que l'écran des demandes (siteVisible de la coque) : qui voit toute l'entreprise (relecture du 07.12.2026).
+  const avecDemandes = moduleActif("demandes_site") && peut("dossiers.lire") && voitToutDans(etat.entiteId);
   const vues = ["liste", ...(agence ? [] : ["date"]), ...(avecDemandes ? ["demandes"] : [])];
   const vue = vues.includes(params.get("vue")) ? params.get("vue") : "liste";
   // Un filtre d'une autre entreprise (« Payé en partie » de Secret) n'existe pas forcément ici : on revient à « Tous ».
@@ -481,9 +482,9 @@ export function listeDossiers() {
       if (!x.s.date_service) return h("span", { class: "doux" }, tr("Attend la date"));
       if (!x.s.lieu_pickup) return h("span", { class: "du" }, tr("Lieu à préciser"));
       const parti = !!(x.s.details && x.s.details.envois && x.s.details.envois.client);
-      return parti ? h("span", { class: "doux" }, tr("Envoyé")) : h("a", { class: "du", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
+      return parti ? h("span", { class: "doux" }, tr("Envoyé")) : h("a", { class: "du lst-lien-voucher", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
     };
-    const prix = (x) => (voir ? [h("span", { class: "num" }, formatMontant(Number(x.s.montant_vente) || 0, x.r.devise)), x.s.paye_sur_place ? h("small", null, tr("sur place")) : null, !taxi && !x.annule && x.r.reste > 0 ? h("small", { class: "du" }, tr("reste {montant}", { montant: chiffre(x.r.reste, x.r.devise) })) : null, aRendre(x.r.dossier) > 0 ? h("small", { class: "alerte" }, tr("À rembourser {montant}", { montant: chiffre(aRendre(x.r.dossier), x.r.devise) })) : null] : []);
+    const prix = (x) => (voir ? [h("span", { class: "num" }, formatMontant(Number(x.s.montant_vente) || 0, x.r.devise)), x.s.paye_sur_place ? h("small", null, tr("sur place")) : null, !taxi && !x.annule && x.r.reste > 0 && accepte(x.r) ? h("small", { class: "du" }, tr("reste {montant}", { montant: chiffre(x.r.reste, x.r.devise) })) : null, aRendre(x.r.dossier) > 0 ? h("small", { class: "alerte" }, tr("À rembourser {montant}", { montant: chiffre(aRendre(x.r.dossier), x.r.devise) })) : null] : []);
     const detail = (x) => [x.s.lieu_pickup || tr("Lieu à préciser"), partenaire(x.s.partenaire_id)].filter(Boolean).join(" · ");
     const contact = (x) => {
       const n = x.r.client ? numerosClient(x.r.client.telephone) : { appel: "", whatsapp: "" };

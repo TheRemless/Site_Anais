@@ -47,3 +47,13 @@ test("langue : après le partenaire chauffeur (thaï), les personnes suivantes r
     expect(await langue(), p.nom).toEqual(["fr", "fr"]);
   }
 });
+
+// L'aide des raccourcis arrive à l'ouverture (coque-aide.mjs, refonte fidèle du 07.12.2026) : la touche « ? » l'ouvre, sans erreur (relecture : un import manquait).
+test("raccourcis : « ? » ouvre l'aide, Échap la ferme", async ({ gestion, page }) => {
+  await gestion.demo("?demo");
+  await page.locator("body").press("?");
+  await expect(page.getByRole("dialog").last()).toContainText(gestion.t("Raccourcis clavier"));
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await gestion.sain();
+});

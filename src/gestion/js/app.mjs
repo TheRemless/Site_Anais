@@ -117,7 +117,7 @@ function avancerEcransDesOnglets() {
   // Les plus légers et les plus ouverts d'abord : la liste des dossiers (14 Ko), la fiche, puis les onglets du téléphone dans leur ordre.
   const ADRESSES = { tableau: "#/", agent: "#/agent", dossier: "#/dossier/x" };
   // La feuille Dire (ouverte depuis la barre, y compris hors connexion), puis WhatsApp, passé dans « Plus » avec la refonte.
-  const suite = [...new Set(["dossiers", "dossier", "reservations", "clients", ...ongletsMobiles(), "dire", ...(whatsappVisible() ? ["whatsapp"] : [])])].filter((cle) => fichiers[cle]);
+  const suite = [...new Set(["dossiers", "dossier", "reservations", "clients", ...ongletsMobiles(), "dire", "plus", ...(whatsappVisible() ? ["whatsapp"] : [])])].filter((cle) => fichiers[cle]);
   const lus = new Set();
   // Télécharger ne coûte rien au processeur : dès l'accueil affiché, quatre fichiers à la fois. Lire le code, si : seulement quand la page est au repos.
   const repos = () => new Promise((f) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 5000 }) : setTimeout(f, 300)));
@@ -141,6 +141,11 @@ function avancerEcransDesOnglets() {
       if (!(await libre())) return;
       if (cle === "dire") {
         await chargerDire();
+        continue;
+      }
+      // La feuille « Plus » (coque-plus.mjs, refonte fidèle du 07.12.2026) : gardée pour s'ouvrir hors connexion.
+      if (cle === "plus") {
+        await import("./coque-plus.mjs");
         continue;
       }
       const route = ROUTES.find(([re]) => re.test(ADRESSES[cle] || `#/${cle}`));
@@ -514,6 +519,26 @@ function barreOnglets() {
     )
   );
 }
+
+// D'où vient une fiche dossier (refonte fidèle, 07.12.2026) : un écran qui ne pose pas lui-même son origine (colonne « À faire », fiche client, Argent…)
+// la reçoit ici, au toucher d'un lien vers une fiche : son titre, son adresse, l'ordre des dossiers qu'il montre. La fiche en tire « ‹ » et ses flèches.
+// La forme est celle de fiche-origine.mjs (même clé), écrite ici sans importer le module : il ne pèse pas sur le premier écran.
+const ID_FICHE = /^#\/dossier\/([\w-]+)/;
+document.addEventListener("click", (e) => {
+  const a = e.target && e.target.closest && e.target.closest('#principal a[href^="#/dossier/"]');
+  const m = a && ID_FICHE.exec(a.getAttribute("href"));
+  const ecran = document.querySelector("#principal > *");
+  if (!m || !ecran || ecran.querySelector(".f-retour")) return;
+  const ici = location.hash || "#/";
+  try {
+    const o = JSON.parse(sessionStorage.getItem("gestion-fiche-origine") || "null");
+    if (o && o.href === ici && Array.isArray(o.ids) && o.ids.includes(m[1])) return;
+    const ids = [...new Set([...document.querySelectorAll('#principal a[href^="#/dossier/"]')].map((x) => (ID_FICHE.exec(x.getAttribute("href")) || [])[1]).filter(Boolean))];
+    sessionStorage.setItem("gestion-fiche-origine", JSON.stringify({ libelle: (ecran.dataset.titre || "").split(", ")[0] || tr("Dossiers"), href: ici, ids }));
+  } catch {
+    /* stockage refusé : la fiche retombe sur Dossiers */
+  }
+}, true);
 
 // ---- Feuille « Dire » (dire.mjs, chargée à la demande) ------------------------------------------------------------------------------
 // Contrat entre lots : window.G_DIRE.ouvrir({ dossierId, texte }). Posé dès le chargement de la coque, avant dire.mjs, pour que les autres

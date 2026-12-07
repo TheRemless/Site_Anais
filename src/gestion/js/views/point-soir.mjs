@@ -9,6 +9,8 @@
 import { etat, chargerDossier, recharger, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe, resumeDossier, zoneDeHotel } from "../etat.mjs";
 import { h, icone, toast, confirmer, modal } from "../ui.mjs";
 import { tr, N_, langueActive, pluriel, dateLongue } from "../i18n.mjs";
+// La date dans une phrase : « Préparer demain, jeudi 3 décembre » (le jour ne prend la majuscule qu'en anglais).
+const dateEnPhrase = (iso) => { const t = dateLongue(iso); return langueActive() === "fr" ? t.charAt(0).toLowerCase() + t.slice(1) : t; };
 import { formatDate, formatMontant, formatSommes } from "../calc.mjs";
 import { ajouterJours, personnesTexte, langueClient, variablesMessage, notePasseport, nomFichierVoucher, numeroVoucher, paiementDuService, controlesVoucher, lienWhatsApp } from "../operations-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
@@ -969,7 +971,7 @@ export function sectionPointSoir({ titre = true, accueil = false } = {}) {
       ...attente.slice(0, 1).map((x) => h("a", { class: "soir-attente", href: "#/demandes" }, h("span", null, h("b", null, tr("Demande en attente pour demain")), " ", x.nom || x.ref || ""), icone("chevron-droite", 16))),
       // Dans Aujourd'hui, l'en-tête du jour préparé (le bandeau gris de la journée) ; seul (#/soir), la phrase d'avant.
       accueil
-        ? h("div", { class: "aj-jt soir-jt" }, h("h2", null, modeTaxi() ? tr("Confirmations de demain, {date}", { date: dateLongue(demain) }) : tr("Préparer demain, {date}", { date: dateLongue(demain) })), h("p", null, nbClients(nbClientsDemain), nbPartis ? `, ${pluriel(nbPartis, N_("{n} envoi déjà parti"), N_("{n} envois déjà partis"))}` : ""))
+        ? h("div", { class: "aj-jt soir-jt" }, h("h2", null, modeTaxi() ? tr("Confirmations de demain, {date}", { date: dateEnPhrase(demain) }) : tr("Préparer demain, {date}", { date: dateEnPhrase(demain) })), h("p", null, nbClients(nbClientsDemain), nbPartis ? `, ${pluriel(nbPartis, N_("{n} envoi déjà parti"), N_("{n} envois déjà partis"))}` : ""))
         : h("p", { class: "soir-intro" }, tr("Demain, {date} : {c}.", { date: formatDate(demain), c: nbClients(nbClientsDemain) }), nbPartis ? ` ${pluriel(nbPartis, N_("{n} envoi déjà parti."), N_("{n} envois déjà partis."))}` : ""),
       lignes.some((l) => l.demain)
         ? h("ul", { class: "soir-clients" }, lignes.filter((l) => l.demain).map((l) => ligneClient(l, dessiner)))

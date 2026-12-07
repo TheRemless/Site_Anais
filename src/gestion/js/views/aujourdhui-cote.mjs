@@ -244,7 +244,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     const rappels = reservationsActives ? C.rappelsDeDemain(etat.db.reservations, demain, { ecartes, prestationDe }) : [];
     const maintenant = minutesDe(heureMinuteLocale());
     const confirmationsJour = taxi ? etat.db.reservations.filter((r) => r.date_service === ajd && r.statut !== "annule" && !ecartes.has(r.dossier_id) && !(minutesDe(r.heure_pickup) <= maintenant && r.heure_pickup) && !annonceDe(r)).map((r) => ({ dossierId: r.dossier_id, qui: nomDe(r.dossier_id), sous: `${tr("Confirmation")}, ${r.heure_pickup || "—"}`, bouton: tr("Ouvrir"), href: `#/dossier/${r.dossier_id}` })) : [];
-    const remboursements = voirArgent && !taxi ? C.remboursementsDus(rs).map((x) => ({ dossierId: x.dossier.id, qui: nomClient(x.client), sous: `${tr("À rembourser")} ${formatMontant(Number(x.dossier.a_rembourser), x.devise)}`, bouton: ecrireArgent ? tr("Rembourser") : tr("Ouvrir"), href: `#/dossier/${x.dossier.id}${ecrireArgent ? "?paiement=1" : ""}`, montant: Number(x.dossier.a_rembourser), devise: x.devise })) : [];
+    const remboursements = voirArgent && !taxi ? C.remboursementsDus(rs).map((x) => ({ dossierId: x.dossier.id, qui: nomClient(x.client), sous: `${tr("À rembourser")} ${formatMontant(Number(x.dossier.a_rembourser), x.devise)}`, bouton: ecrireArgent ? tr("Rembourser") : tr("Ouvrir"), href: `#/dossier/${x.dossier.id}${ecrireArgent ? "?paiement=rembourser" : ""}`, montant: Number(x.dossier.a_rembourser), devise: x.devise })) : [];
     const premier = C.premiersJours(etat.db.reservations, ecartes);
     const encaissements = voirArgent && !taxi && excursions ? C.encaissementsDus(clientsQuiDoivent(rs), ajd, premier).map(({ resume: x, jour }) => ({ dossierId: x.dossier.id, qui: nomClient(x.client), sous: `${jour === ajd ? tr("Départ aujourd'hui") : tr("Sortie du {date}", { date: formatDate(jour) })}, ${formatMontant(x.reste, x.devise)}`, bouton: ecrireArgent ? tr("Encaisser") : tr("Ouvrir"), href: `#/dossier/${x.dossier.id}${ecrireArgent ? "?paiement=1" : ""}`, montant: x.reste, devise: x.devise })) : [];
     // Commissions : Taxi les demande le lendemain (sa section existante, plus bas) ; Secret les reçoit des partenaires, avec le droit des nets et celui de voir l'argent.
@@ -330,7 +330,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   const gesteSuivi = (t) => {
     if (enRetard(t)) return h("button", { class: "secondaire aj-item-geste", type: "button", onclick: () => import("./messages-dossier.mjs").then((m) => m.ouvrirRelanceSolde({ dossierId: t.resume.dossier.id })) }, tr("Relancer le solde"));
     const lien = `#/dossier/${t.resume.dossier.id}?paiement=1`;
-    if (ecrireArgent && t.type === "trop_percu") return h("a", { class: "bouton secondaire aj-item-geste", href: lien }, tr("Rembourser"));
+    if (ecrireArgent && t.type === "trop_percu") return h("a", { class: "bouton secondaire aj-item-geste", href: `#/dossier/${t.resume.dossier.id}?paiement=rembourser` }, tr("Rembourser"));
     if (ecrireArgent && ["acompte_retard", "solde_du", "solde_proche"].includes(t.type)) return h("a", { class: "bouton secondaire aj-item-geste", href: lien }, tr("Encaisser"));
     return null;
   };

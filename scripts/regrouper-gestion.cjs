@@ -18,7 +18,7 @@ const empreinte = (contenu) => crypto.createHash("sha256").update(contenu).diges
 // Clé d'onglet (app.mjs, ongletsMobiles) → écran. L'accueil en fait partie : l'outil peut s'ouvrir sur un autre écran.
 // Refonte de la coque (06.12.2026) : l'Assistant a quitté la barre du bas, la feuille Dire y entre. L'écran Assistant se télécharge pendant
 // qu'une réponse demandée depuis la feuille se prépare (dire.mjs) ou au survol de son lien.
-const ECRANS_DAVANCE = { tableau: "js/views/dashboard.mjs", whatsapp: "js/views/whatsapp.mjs", dossiers: "js/views/dossiers.mjs", dossier: "js/views/dossier.mjs", reservations: "js/views/reservations.mjs", clients: "js/views/clients.mjs", dire: "js/dire.mjs" };
+const ECRANS_DAVANCE = { tableau: "js/views/dashboard.mjs", whatsapp: "js/views/whatsapp.mjs", dossiers: "js/views/dossiers.mjs", dossier: "js/views/dossier.mjs", reservations: "js/views/reservations.mjs", clients: "js/views/clients.mjs", dire: "js/dire.mjs", plus: "js/coque-plus.mjs" };
 
 const compacter = (esbuild, css) => esbuild.transformSync(css, { loader: "css", minifyWhitespace: true, legalComments: "none", logLevel: "warning" }).code;
 

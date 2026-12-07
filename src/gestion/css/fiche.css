@@ -285,3 +285,5 @@
 /* L'espace réservé sous la fiche suit la hauteur du pied (une ou deux rangées) : la dernière section ne passe jamais dessous. */
 .f-pied .barre-action-espace { height: 84px; }
 .f-pied.etages .barre-action-espace { height: 128px; }
+@media (pointer: coarse) { .fiche-dossier .f-ico { width: var(--cible); height: var(--cible); } }
+@media (pointer: coarse) { .fiche-dossier :is(button, .bouton) { min-height: var(--cible); } }

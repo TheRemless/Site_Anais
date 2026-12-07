@@ -1,5 +1,5 @@
 // Aide des raccourcis clavier (touche « ? » ou bouton du menu), sortie de la coque le 07.12.2026 pour alléger le premier écran.
-import { modeExcursions, modeTaxi } from "./etat.mjs";
+import { modeExcursions, modeTaxi, moduleActif } from "./etat.mjs";
 import { h, modal } from "./ui.mjs";
 import { tr, N_ } from "./i18n.mjs";
 

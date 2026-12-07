@@ -137,7 +137,8 @@ async function vueOnglet({ onglet, visibles, acces, mois, entite, tout, adresse,
     return [await vueBanque({ integre: { entite, entites: acces.filter((x) => x.onglets.includes("banque")).map((x) => x.id), mois, adresse: (x) => adresse({ mois: x.mois, extra: { compte: x.compte, vue: x.vue } }), lien: lienSortant } })];
   }
   let concernes = visibles.filter((x) => x.onglets.includes(onglet));
-  if (!concernes.length) return [vide(tr(SANS[onglet], { entreprise: contexteEntreprise(entite).nom() }), "", h("a", { class: "bouton secondaire", href: adresse({ entite: null }) }, tr("Voir toutes les entreprises")))];
+  // Argent suit l'entreprise du menu : plus de vue « toutes les entreprises » vers laquelle renvoyer (relecture du 07.12.2026).
+  if (!concernes.length) return [vide(tr(SANS[onglet], { entreprise: contexteEntreprise(entite).nom() }))];
   // Le relevé d'un partenaire : la fiche de son entreprise seule (r), sans toucher au filtre.
   const detail = onglet === "releves" ? a.detail : null;
   const proprietaire = a.params.get("r") || entite || (concernes.length === 1 ? concernes[0].id : null);

@@ -78,7 +78,12 @@ export function ouvrirFeuilleDuJour() {
 // la barre du bas reste.
 export function vueFeuilleDuJour() {
   const f = feuille();
-  const retour = h("a", { class: "fj-retour", href: "#/" }, icone("chevron-gauche", 18), h("span", null, tr("Aujourd'hui")));
+  // Revenir à Aujourd'hui par le retour du navigateur quand on en vient (l'onglet et le jour y sont gardés), sinon par le lien.
+  const retour = h("a", { class: "fj-retour", href: "#/", onclick: (e) => {
+    const nav = window.navigation;
+    const avant = nav && nav.currentEntry && typeof nav.entries === "function" ? nav.entries()[nav.currentEntry.index - 1] : null;
+    if (avant && avant.url && /^#?\/?$/.test(new URL(avant.url).hash)) (e.preventDefault(), history.back());
+  } }, icone("chevron-gauche", 18), h("span", null, tr("Aujourd'hui")));
   return h("div", { class: "fj-ecran", "data-titre": tr("Feuille du jour"), "data-large": "1", "data-tete-propre": "haut" }, h("div", { class: "fj-tete" }, retour, h("h1", null, tr("Feuille du jour"))), ...f.noeuds);
 }
 

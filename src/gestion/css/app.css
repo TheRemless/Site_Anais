@@ -198,7 +198,7 @@ html:has(#principal > [data-tete-propre=""]) { --barre-basse: env(safe-area-inse
   .menu { position: sticky; top: 0; display: flex; flex-direction: column; gap: 8px; height: 100dvh; padding: 12px; background: var(--surface); border-right: 1px solid var(--bord); overflow-y: auto; }
   .marque { display: none; }
   .menu .entite-choix, .menu .entite-nom { margin: 0; }
-  .menu .entite-choix select { width: 100%; min-height: var(--cible); padding: 0 32px 0 12px; text-align: left; text-align-last: left; font-weight: 600; font-size: var(--texte-s); }
+  .menu .entite-choix select { width: 100%; min-height: var(--cible); padding: 0 24px 0 12px; text-align: left; text-align-last: left; font-weight: 600; font-size: var(--texte-s); }
   .menu .entite-nom { padding: 8px 4px; font-weight: 600; }
   .recherche-bouton { display: flex; justify-content: flex-start; align-items: center; gap: 8px; width: 100%; min-height: var(--cible); margin: 0; padding: 0 8px 0 12px; background: var(--fond); border: 1px solid var(--bord-champ); color: var(--texte-2); font-weight: 400; font-size: var(--texte-s); }
   .recherche-bouton:hover { background: #fff; }

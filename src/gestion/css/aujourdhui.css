@@ -72,7 +72,7 @@
 .aj-part { display: none; }
 .aj-al { display: block; margin-top: 2px; font-size: var(--texte-xs); font-weight: 500; color: var(--aj-att); }
 .aj-al.alerte { color: var(--danger); }
-.aj-rappel { grid-area: rappel; display: inline-flex; text-decoration: none; align-items: center; gap: 2px; justify-self: start; min-height: 32px; color: var(--teal-700); font-size: var(--texte-xs); font-weight: 600; }
+.aj-rappel { grid-area: rappel; display: inline-flex; text-decoration: none; align-items: center; gap: 2px; justify-self: start; min-height: var(--cible); color: var(--teal-700); font-size: var(--texte-xs); font-weight: 600; }
 .aj-ligne.passe :is(.aj-qui, .aj-titre) { color: var(--texte-2); }
 .aj-ligne.annule :is(.aj-qui, .aj-titre) { color: var(--texte-2); text-decoration: line-through; }
 .aj-argent { grid-area: argent; min-width: 0; font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
@@ -153,3 +153,6 @@
   .aj-prep-tel { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .aj svg { transition: none !important; } }
+/* Écran tactile large (tablette, téléphone couché) : les gestes denses du bureau reprennent 44 px (relecture du 07.12.2026). */
+@media (pointer: coarse) { .aj .aj-geste { min-height: var(--cible); } .aj .aj-contact { width: var(--cible); min-width: var(--cible); height: var(--cible); min-height: var(--cible); } }
+@media (pointer: coarse) { .aj :is(button, .bouton) { min-height: var(--cible); } }

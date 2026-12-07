@@ -84,7 +84,7 @@ function argentDe(x, cx) {
   if (!s) return null;
   const lien = `#/dossier/${r.dossier_id}?paiement=1`;
   const rembourser = Number(s.dossier.a_rembourser);
-  if (rembourser > 0) return cx.ecrireArgent ? h("a", { class: "bouton aj-geste rendre", href: lien }, tr("Rembourser"), " ", h("b", null, formatMontant(rembourser, s.devise))) : h("span", { class: "aj-prix alerte" }, tr("À rembourser"), " ", h("b", null, formatMontant(rembourser, s.devise)));
+  if (rembourser > 0) return cx.ecrireArgent ? h("a", { class: "bouton aj-geste rendre", href: `#/dossier/${r.dossier_id}?paiement=rembourser` }, tr("Rembourser"), " ", h("b", null, formatMontant(rembourser, s.devise))) : h("span", { class: "aj-prix alerte" }, tr("À rembourser"), " ", h("b", null, formatMontant(rembourser, s.devise)));
   if (x.annule) return null;
   if (s.reste > 0 && ACCEPTE.has(s.statut)) return cx.ecrireArgent ? h("a", { class: "bouton aj-geste", href: lien }, tr("Encaisser"), " ", h("b", null, formatMontant(s.reste, s.devise))) : h("span", { class: "aj-prix du" }, tr("Reste"), " ", h("b", null, formatMontant(s.reste, s.devise)));
   if (r.paye_sur_place) return h("span", { class: "aj-mot" }, x.passe ? tr("Payé sur place") : tr("À payer sur place"));

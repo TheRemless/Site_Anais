@@ -993,7 +993,7 @@ function ficheDossierVue(id) {
       return "#/comptabilite";
     }
   };
-  const origine = depuisCompta ? { libelle: N_("Comptabilité"), href: adresseCompta() } : autour ? origineListe : retourVersEncaisser(d.id) ? { libelle: N_("À encaisser"), href: "#/encaisser" } : { libelle: N_("Dossiers"), href: "#/dossiers" };
+  const origine = depuisCompta ? { libelle: N_("Comptabilité"), href: adresseCompta() } : autour ? origineListe : retourVersEncaisser(d.id) ? { libelle: N_("À encaisser"), href: "#/encaisser" } : { libelle: taxi ? N_("Courses") : N_("Dossiers"), href: "#/dossiers" };
   const libelleOrigine = tr(origine.libelle);
   const retour = h("a", { class: "f-retour", href: origine.href, onclick: (e) => (e.preventDefault(), revenirA(origine.href)) }, icone("chevron-gauche", 20), h("span", null, libelleOrigine));
   const fleche = (id, libelle, nom) => h("button", { class: "f-ico f-fleche", type: "button", "aria-label": libelle, title: libelle, disabled: !id, onclick: () => id && location.replace(`#/dossier/${id}`) }, icone(nom, 20));
@@ -1013,6 +1013,9 @@ function ficheDossierVue(id) {
     }
     if (boutonSansSuite) l.push({ libelle: tr("Classer sans suite"), faire: () => ouvrirSansSuite(d, rafraichir) });
     if (boutonCarnet) l.push({ libelle: tr("Carnet envoyé"), faire: () => ouvrirCarnet(d, rafraichir) });
+    // Dossier classé sans suite, carnet déjà noté : leurs gestes sont dans le rail du bureau ; au téléphone (rail caché), ils passent par ce menu.
+    if (blocSansSuite && sansSuiteOk) l.push({ libelle: tr("Rouvrir le devis"), faire: () => rouvrirDevis(d, rafraichir) });
+    if (ligneCarnet) l.push({ libelle: tr("Modifier la date du carnet"), faire: () => ouvrirCarnet(d, rafraichir) });
     if (vouchers.length && droit.dossiers) l.push({ libelle: taxi ? tr("Noter les envois de la confirmation") : tr("Noter les envois des vouchers"), faire: () => ouvrirEnvois(vouchers, rafraichir) });
     const danger = [];
     if (droit.dossiers) danger.push(d.annule ? { libelle: tr("Rétablir le dossier"), faire: fenetre("ouvrirRetablissement") } : { libelle: taxi ? tr("Annuler la course") : excursions && moduleActif("reservations") ? tr("Annuler un service ou le dossier") : tr("Annuler le dossier"), faire: fenetre("ouvrirAnnulation"), danger: true });
@@ -1131,7 +1134,9 @@ function ficheDossierVue(id) {
   const historique = historiqueDossier();
   // Commission du dossier (droit « nets ») : prévue, reçue, à recevoir, l'écart et son motif, les services sans commission. La carte d'argent
   // n'en garde que le résumé ; le détail est ici, à côté des paiements.
-  const commissionBloc = !nets || taxi
+  // En taxi, la carte d'argent dit déjà prévue, reçue et reste : le bloc ne paraît (dans « Course ») que pour un écart, son motif ou un service
+  // sans commission (relecture du 07.12.2026 : la refonte l'avait perdu).
+  const commissionBloc = !nets || (taxi && !(commission && (commission.ecart || commission.motifs.length || commission.sansCommission > 0)))
     ? null
     : commission
       ? h(
@@ -1147,7 +1152,7 @@ function ficheDossierVue(id) {
   const nbTaches = etat.db.taches.filter((t) => t.dossier_id === d.id && !t.fait).length;
   const groupes = [
     taxi
-      ? { cle: "services", nom: tr("Course"), contenu: [sectionServices, alertesTaxi] }
+      ? { cle: "services", nom: tr("Course"), contenu: [sectionServices, alertesTaxi, commissionBloc] }
       : !excursions
         ? { cle: "services", nom: tr("Devis"), contenu: [dl([[tr("Voyage"), voyageTexte(d.bandeau, d.pays) || "…"], plage ? [tr("Dates"), dates] : null, effectifTexte ? [tr("Voyageurs"), effectifTexte] : null]), lignesDevis, docRef && (droit.finances || droit.docs) ? h("p", { class: "f-gestes" }, h("a", { class: "bouton secondaire petit", href: `#/doc/${docRef.id}` }, docRef.type === "devis" ? tr("Ouvrir le devis") : tr("Ouvrir la facture")), !facture && droit.docs && !d.annule ? h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture")) : null) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] }
         : { cle: "services", nom: tr("Services"), n: etats.total > 1 ? etats.total : null, contenu: [excursions && droit.finances && !rsDossier.length ? h("p", { class: "aide" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] },
@@ -1163,7 +1168,8 @@ function ficheDossierVue(id) {
   const origineBloc = apporteur ? h("section", { class: "f-origine seulement-mobile" }, h("h2", null, tr("Origine")), apporteur) : null;
 
   // ---- Étape suivante : rail au bureau, pied collé au téléphone ----
-  const peutEncaisser = droit.finances && droit.paiements && !taxi && !ferme && r.reste > 0 && r.statut !== "sur_place" && r.statut !== "solde";
+  // Un devis sans réponse n'a rien à encaisser (même règle que l'étape suivante et que la liste, relecture du 07.12.2026).
+  const peutEncaisser = droit.finances && droit.paiements && !taxi && !ferme && r.reste > 0 && r.statut !== "sur_place" && r.statut !== "solde" && (!!d.accepte_le || !!facture);
   const encaisserIci = peutEncaisser && (!suivante || suivante.cle !== "paiement");
   const rembourserIci = actionsRemboursement && (!suivante || suivante.cle === "paiement");
   const encaisser = (classe) => h("button", { class: classe, type: "button", onclick: () => ouvrirPaiement() }, tr("Encaisser"));
@@ -1282,9 +1288,13 @@ function ficheDossierVue(id) {
     })), 0);
   // « Noter un paiement » depuis l'écran WhatsApp (preuve de paiement envoyée par le client) : « #/dossier/<id>?paiement=1 » ouvre la section
   // des paiements et met le curseur sur le montant, déjà prérempli avec ce qui reste à payer. Après le placement du défilement par app.mjs.
-  if (/[?&]paiement=1(&|$)/.test(location.hash) && droit.paiements)
+  // « ?paiement=rembourser » (les gestes « Rembourser » des listes, d'Aujourd'hui et du panneau) ouvre le remboursement, pas un paiement reçu
+  // (relecture du 07.12.2026) ; « ?paiement=1 » sur un dossier qui n'a plus rien à encaisser mais de l'argent à rendre fait de même.
+  const versPaiement = /[?&]paiement=(1|rembourser)(&|$)/.exec(location.hash);
+  if (versPaiement && droit.paiements)
     setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
       if (!formPaiement.isConnected) return;
+      if (actionsRemboursement && (versPaiement[1] === "rembourser" || !(r.reste > 0))) return actionsRemboursement.rembourser();
       ouvrirPaiement({ defiler: false });
       formPaiement.scrollIntoView({ block: "center" });
     })), 0);

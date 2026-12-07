@@ -224,7 +224,7 @@ th.montant { text-align: right; }
 /* Dossiers : largeurs de colonnes de la maquette, colonnes qui s'effacent quand le panneau est ouvert ou la place manque. */
 .lst-dossiers .lst-tete .lst-droite-bureau { display: flex; align-items: center; gap: 8px; }
 .lst-filtres-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.lst-plusieurs { min-height: 30px; font-size: 13px; white-space: nowrap; }
+.lst-plusieurs { min-height: var(--cible); font-size: 13px; white-space: nowrap; }
 .lst-aide { margin: 0 0 8px; }
 .lst-dossiers .barre-selection:not([hidden]) { margin: 0 0 8px; }
 .tableau-dossiers .col-case { width: 44px; }
@@ -263,7 +263,7 @@ th.montant { text-align: right; }
 .lst-services .col-contact { width: 104px; }
 .lst-services tr.annulee .fort { text-decoration: line-through; color: var(--texte-2); }
 .lst-contact { display: inline-flex; gap: 6px; }
-.lst-ico { width: 44px; min-height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.lst-ico { width: 44px; min-height: var(--cible); padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .lst-table .lst-ico { width: 36px; min-height: 32px; }
 .lst-jour { margin: 0 -16px; padding: 8px 16px 6px; font-size: 14px; font-weight: 600; background: var(--fond); }
 .lst-jour .n, .lst-services tr.groupe .n { margin-left: 6px; font-weight: 500; color: var(--texte-2); }
@@ -323,7 +323,7 @@ th.montant { text-align: right; }
 }
 .lst .lst-ch input { width: 260px; min-height: 36px; padding: 6px 36px 6px 32px; }
 .lst-somme-ligne { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.lst-somme-ligne .lst-plusieurs { min-height: 32px; padding: 0; }
+.lst-somme-ligne .lst-plusieurs { min-height: var(--cible); padding: 0; }
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .lst-droite-bureau, .lst-filtres-zone { display: none !important; }
   .lst .lst-outils .lst-ch input { width: 100%; min-height: 44px; padding-left: 36px; padding-right: 44px; }
@@ -482,3 +482,8 @@ th.montant { text-align: right; }
 .tableau-dossiers.type-ag .col-total, .tableau-dossiers.type-ag .col-reste { width: 100px; }
 .tableau-dossiers.type-ag .col-etape { width: 140px; }
 .tableau-dossiers.type-ag .col-date { width: 96px; }
+/* Relecture du 07.12.2026 : texte de 12 px au moins (le <small> du navigateur tombait à 10,8 px), 44 px au doigt sur un écran tactile large. */
+.lst-liste .tot small { font-size: 12px; }
+@media (pointer: coarse) { .lst-filtres button, .lst-autres select, .lst-table .lst-ico, .lst .lst-ch input { min-height: var(--cible); height: auto; } .lst-table .lst-ico { width: var(--cible); } }
+.lst-lien-voucher { display: inline-flex; align-items: center; min-height: var(--cible); }
+@media (pointer: coarse) { .lst :is(button, .bouton, select, input:not([type=checkbox], [type=radio])) { min-height: var(--cible); height: auto; } }

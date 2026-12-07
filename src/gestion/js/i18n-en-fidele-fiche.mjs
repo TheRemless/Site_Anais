@@ -60,4 +60,5 @@ export const EN_FIDELE_FICHE = {
   "payé chez nous": "paid to us",
   "net {montant}, payé": "net {montant}, paid",
   "commission {montant}": "commission {montant}",
+  "Modifier la date du carnet": "Change the travel book date",
 };

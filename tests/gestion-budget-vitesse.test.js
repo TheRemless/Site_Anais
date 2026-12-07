@@ -93,7 +93,8 @@ test("avance : la page dit les fichiers des écrans des onglets, présents ; un 
   construit();
   const ecrans = JSON.parse(page().index.match(/<meta name="gestion-ecrans" content='([^']+)'>/)[1]);
   // Refonte de la coque : la feuille Dire (ouverte depuis la barre, aussi hors connexion) remplace l'Assistant, passé dans « Plus ».
-  assert.deepEqual(Object.keys(ecrans), ["tableau", "whatsapp", "dossiers", "dossier", "reservations", "clients", "dire"]);
+  // Refonte fidèle (07.12.2026) : la feuille « Plus » arrive au toucher (coque-plus.mjs) ; elle est gardée d'avance pour s'ouvrir hors connexion.
+  assert.deepEqual(Object.keys(ecrans), ["tableau", "whatsapp", "dossiers", "dossier", "reservations", "clients", "dire", "plus"]);
   for (const [cle, fichiers] of Object.entries(ecrans)) for (const f of fichiers) assert.ok(f.startsWith("b/") && fs.existsSync(path.join(SITE, f)), `${cle} : ${f}`);
   const app = fs.readFileSync(path.join(RACINE, "src/gestion/js/app.mjs"), "utf8");
   const avance = app.slice(app.indexOf("function avancerEcransDesOnglets"), app.indexOf('const racine = document.getElementById("app")'));

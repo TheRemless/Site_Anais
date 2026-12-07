@@ -229,7 +229,6 @@ export const EN_COMPTABILITE = {
   "Tout est payé": "All paid",
   "Clients": "Clients",
   "Commissions": "Commissions",
-  "Voir toutes les entreprises": "See all companies",
   "{entreprise} n'a pas de banque dans l'outil.": "{entreprise} has no bank in the tool.",
   "{entreprise} n'émet pas de factures pour la fiduciaire.": "{entreprise} does not issue invoices for the accountant.",
   "{entreprise} n'a pas de relevés par partenaire.": "{entreprise} has no statements per partner.",
