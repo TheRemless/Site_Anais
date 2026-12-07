@@ -1706,6 +1706,9 @@ function surveillerDonnees() {
   document.addEventListener("visibilitychange", () => actualiser());
   window.addEventListener("online", () => ((hors = false), majPastille(), actualiser()));
   window.addEventListener("offline", () => ((hors = true), majPastille()));
+  // L'app installée sur iPhone, juste ouverte, peut se dire hors ligne un instant sans jamais envoyer « online » ensuite (simulateur,
+  // 07.12.2026) : tant que l'outil se croit hors ligne, il relit l'état du navigateur toutes les deux secondes.
+  setInterval(() => hors && navigator.onLine !== false && ((hors = false), majPastille(), actualiser()), 2000);
   majPastille();
   setInterval(() => actualiser(), 60 * 1000);
   return actualiser;

@@ -102,13 +102,15 @@ export function ouvrirDire({ dossierId = null, texte = "" } = {}, ctx) {
   const aide = montrerAideDictee({ telephone, dejaVue: aideVue });
   if (aide) ecrire(CLE_AIDE_DICTEE, "1", "local");
   const placeholder = aide ? tr("Touchez le micro du clavier pour dicter") : client ? tr("Pour {nom} : ce qui change…", { nom: nomClient(client) }) : tr("Un message à coller, ou ce qui change");
-  const champ = h("textarea", { id: "dire-champ", class: "dire-champ", rows: "3", placeholder, autocomplete: "off", autocapitalize: "sentences", "aria-label": tr("Dire ou coller"), "data-autofocus": assistant ? "" : null });
+  const champ = h("textarea", { id: "dire-champ", class: "dire-champ", rows: "2", placeholder, autocomplete: "off", autocapitalize: "sentences", "aria-label": tr("Dire ou coller"), "data-autofocus": assistant ? "" : null });
   champ.value = texte || lireBrouillon(entite, lie);
   const note = h("p", { class: "dire-note", role: "status", "aria-live": "polite", hidden: true });
   const dire = (message, { erreur = false } = {}) => {
     note.textContent = message || "";
     note.hidden = !message;
     note.classList.toggle("erreur", !!erreur);
+    // La note est dans le bloc collé en bas : sa hauteur change ce qui tient au-dessus (relecture du 07.12.2026).
+    tenir();
   };
   const coller = h("button", { type: "button", class: "secondaire dire-coller", onclick: () => collerTexte() }, icone("coller", 18), h("span", null, tr("Coller")));
   const envoyerBouton = h("button", { type: "submit", class: "principal dire-envoyer" }, tr("Envoyer"));
@@ -123,10 +125,26 @@ export function ouvrirDire({ dossierId = null, texte = "" } = {}, ctx) {
     // Ordinateur : Entrée envoie, Maj+Entrée va à la ligne. Au téléphone, Entrée va à la ligne (un message collé en a plusieurs).
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !ctx.telephone()) (e.preventDefault(), envoyer());
   });
+  // Clavier ouvert (classe posée par ui.mjs, suivreClavier) : le champ grandit moins, le reste défile dedans.
+  const clavierOuvert = () => document.documentElement.classList.contains("clavier");
   const ajuster = () => {
     champ.style.height = "auto";
-    champ.style.height = `${Math.min(champ.scrollHeight + 2, 240)}px`;
+    champ.style.height = `${Math.min(champ.scrollHeight + 2, clavierOuvert() ? 120 : 240)}px`;
+    tenir();
   };
+  // Clavier ouvert, la feuille doit tenir sans défiler : sinon le champ collé en bas coupe les raccourcis en deux (vu au simulateur,
+  // 07.12.2026). Ils s'effacent alors le temps du clavier (classe « serre ») et reviennent clavier fermé. Mesuré à chaque changement.
+  function tenir() {
+    const m = champ.closest(".modal");
+    const d = champ.closest(".modal-defile");
+    if (!m || !d) return;
+    const avant = m.classList.contains("serre");
+    m.classList.remove("serre");
+    if (!clavierOuvert()) return;
+    // Une ligne de marge avant de les rendre : un champ qui passe de deux à trois lignes et revient ne les fait pas clignoter.
+    const manque = d.scrollHeight - d.clientHeight;
+    if (manque > 1 || (avant && manque > -24)) m.classList.add("serre");
+  }
   champ.addEventListener("input", () => (ajuster(), note.classList.contains("erreur") && dire("")));
 
   const sansAssistant = h("p", { class: "dire-note" }, tr("L'Assistant n'est pas allumé ici : les raccourcis ci-dessus marchent sans lui."));
@@ -140,6 +158,8 @@ export function ouvrirDire({ dossierId = null, texte = "" } = {}, ctx) {
   const ferme = modal(tr("Dire ou coller"), contenu, { protege: false, classe: "dire", ferme: () => quitter() });
   document.documentElement.classList.add("dire-ouvert");
   ajuster();
+  const vv = window.visualViewport;
+  if (vv) vv.addEventListener("resize", ajuster);
   const placerCurseur = () => champ.setSelectionRange && champ.setSelectionRange(champ.value.length, champ.value.length);
   if (champ.value) placerCurseur();
 
@@ -154,6 +174,8 @@ export function ouvrirDire({ dossierId = null, texte = "" } = {}, ctx) {
     document.documentElement.classList.remove("dire-ouvert");
     window.removeEventListener("online", reseau);
     window.removeEventListener("offline", reseau);
+    arreterRelecture();
+    if (vv) vv.removeEventListener("resize", ajuster);
     // Pendant une réponse, seul ce qui a été ajouté après l'envoi est gardé (le texte parti n'est pas un brouillon).
     garderBrouillon(entite, lie, envoi && !envoi.fini && champ.value.trim() === (envoi.texteDire || "") ? "" : champ.value);
     clearInterval(minuterie);
@@ -179,10 +201,19 @@ export function ouvrirDire({ dossierId = null, texte = "" } = {}, ctx) {
 
   // Hors connexion : la feuille le dit, rien ne part, le texte reste.
   const horsLigne = () => navigator.onLine === false;
+  // L'app installée sur iPhone, juste ouverte, peut se dire hors ligne un instant sans jamais envoyer « online » ensuite (vu au simulateur,
+  // 07.12.2026 : la note restait affichée en ligne). Tant que la note est là, on relit l'état chaque seconde.
+  let relecture = null;
+  const arreterRelecture = () => (clearInterval(relecture), (relecture = null));
   function reseau() {
-    if (!assistant || envoi) return;
-    if (horsLigne()) dire(tr("Pas de connexion : rien ne part. Votre texte reste ici."));
-    else if (note.textContent === tr("Pas de connexion : rien ne part. Votre texte reste ici.")) dire("");
+    if (!assistant || envoi || fermee) return arreterRelecture();
+    if (horsLigne()) {
+      dire(tr("Pas de connexion : rien ne part. Votre texte reste ici."));
+      if (!relecture) relecture = setInterval(() => !horsLigne() && reseau(), 1000);
+      return;
+    }
+    arreterRelecture();
+    if (note.textContent === tr("Pas de connexion : rien ne part. Votre texte reste ici.")) dire("");
   }
   window.addEventListener("online", reseau);
   window.addEventListener("offline", reseau);
