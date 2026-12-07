@@ -864,7 +864,9 @@ function ficheDossierVue(id) {
       else if (ferme && rendu > 0) l.push(ligne(tr("Remboursé"), fm(rendu), "resume-reste resume-solde"));
       else if (ferme) l.push(ligne(tr("Argent"), r.recu > 0 ? tr("Rien à rendre") : tr("Rien à encaisser"), "resume-reste resume-solde"));
       // Ce qui est reçu sur le total (une seule ligne) ; tout reçu, le montant est déjà sur la ligne du haut.
-      if (r.total > 0 && !(r.recu === r.total && !ferme && aRendre <= 0) && (r.recu > 0 || (!ferme && (sansReste || r.reste !== r.total)))) l.push(ligne(r.recu ? tr("Reçu") : tr("Total"), r.recu ? h("span", null, fm(r.recu), h("span", { class: "f-sur" }, " ", tr("sur {total}", { total: formatNombre(r.total) }))) : fm(r.total), "resume-recu"));
+      // Plus reçu que le total (après une annulation) : « 6'100 sur 2'500 » se lirait mal, le reçu et le total vont sur deux lignes.
+      if (r.total > 0 && r.recu > r.total) l.push(ligne(tr("Reçu"), fm(r.recu), "resume-recu"), ligne(tr("Total"), fm(r.total), "resume-sec"));
+      else if (r.total > 0 && !(r.recu === r.total && !ferme && aRendre <= 0) && (r.recu > 0 || (!ferme && (sansReste || r.reste !== r.total)))) l.push(ligne(r.recu ? tr("Reçu") : tr("Total"), r.recu ? h("span", null, fm(r.recu), h("span", { class: "f-sur" }, " ", tr("sur {total}", { total: formatNombre(r.total) }))) : fm(r.total), "resume-recu"));
       if (acompte > 0 && r.recu < acompte && !ferme && !excursions) l.push(ligne(tr("Acompte ({acompte_pct}%)", { acompte_pct: r.pct ?? regl.conditions.acompte_pct }), fm(acompte), "resume-sec"));
       if (ligneEcheance) l.push(ligneEcheance);
       const solde = echeanceSolde("ligne");
