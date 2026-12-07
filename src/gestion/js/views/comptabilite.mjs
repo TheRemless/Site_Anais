@@ -3,7 +3,7 @@
 // bureau, barre du haut au téléphone) ; « Le mois » rappelle en bas ce qui reste dans les autres entreprises de la personne.
 // Adresses : #/comptabilite, #/comptabilite/2026-11, #/comptabilite/2026-11/banque. Les anciennes (#/banque, #/fiduciaire, #/fiduciaire/releves,
 // #/encaisser, #/du) ouvrent le même écran sur leur onglet ; « e=<entreprise> » d'avant change l'entreprise du menu.
-import { etat, naviguer, modeTaxi } from "../etat.mjs";
+import { etat, naviguer } from "../etat.mjs";
 import { CLE_ADRESSE_COMPTA } from "../retour-compta.mjs";
 import { h, puces } from "../ui.mjs";
 import { tr, N_, moisLong } from "../i18n.mjs";
@@ -41,27 +41,30 @@ export async function vueComptabilite() {
   const titre = tr("Argent");
   const acces = accesDeLaPersonne();
   const a = lireAdresse(location.hash);
+  // Argent suit l'entreprise du menu (maquette D) : la seule lecture du menu de l'écran, les vues reçoivent ensuite leur entreprise.
+  const menu = etat.entiteId;
+  const cxMenu = contexteEntreprise(menu);
   // Fiduciaire éteinte dans l'entreprise active, rouverte depuis les Réglages pour l'allumer ou revoir les factures émises : l'écran seul, comme avant.
-  if (a.ancienne && ["fiduciaire", "releves"].includes(a.onglet) && !acces.some((x) => x.id === etat.entiteId && x.onglets.includes(a.onglet))) {
-    const cx = contexteEntreprise();
+  if (a.ancienne && ["fiduciaire", "releves"].includes(a.onglet) && !acces.some((x) => x.id === menu && x.onglets.includes(a.onglet))) {
+    const cx = cxMenu;
     if (a.onglet === "fiduciaire" && cx.moduleActif("fiduciaire") && cx.peut("fiduciaire.gerer")) return (await import("./fiduciaire.mjs")).vueFiduciaire();
     if (a.onglet === "releves" && peutVoirReleves(cx.peut, { voitTout: cx.voitTout(), reglages: cx.reglages() })) return (await import("./releves.mjs")).vueReleves(a.mois, a.detail);
   }
   if (!acces.length) return h("div", { "data-titre": titre, class: "comptabilite" }, enteteSection({ titre }), vide(tr("Accès réservé"), tr("Cet écran demande un droit comptable dans au moins une entreprise.")));
   // Argent suit l'entreprise du menu (maquette D). Une adresse d'avant qui en nomme une autre (« e= ») passe par le changement d'entreprise commun
   // (« entite= », app.mjs), puis revient ici.
-  if (a.entite && a.entite !== etat.entiteId && acces.some((x) => x.id === a.entite)) {
+  if (a.entite && a.entite !== menu && acces.some((x) => x.id === a.entite)) {
     const p = new URLSearchParams(a.params);
     p.delete("e");
     p.set("entite", a.entite);
     setTimeout(() => naviguer(`${location.hash.split("?")[0]}?${p}`));
     return h("div", { "data-titre": titre, class: "comptabilite" });
   }
-  const ici = acces.find((x) => x.id === etat.entiteId);
+  const ici = acces.find((x) => x.id === menu);
   // L'entreprise du menu n'a rien d'argent pour cette personne : on lui dit où elle en a.
   if (!ici) {
     const ailleurs = acces.map((x) => h("li", null, h("a", { class: "bouton secondaire", href: `${adresseCompta({ mois: moisVoisin(jourLocal().slice(0, 7), -1) })}?entite=${x.id}` }, contexteEntreprise(x.id).nom())));
-    return h("div", { "data-titre": titre, class: "comptabilite" }, enteteSection({ titre }), vide(tr("Rien à montrer dans {entreprise}", { entreprise: contexteEntreprise().nom() }), tr("Vos droits ouvrent Argent dans une autre entreprise :")), h("ul", { class: "compta-ailleurs" }, ailleurs));
+    return h("div", { "data-titre": titre, class: "comptabilite" }, enteteSection({ titre }), vide(tr("Rien à montrer dans {entreprise}", { entreprise: cxMenu.nom() }), tr("Vos droits ouvrent Argent dans une autre entreprise :")), h("ul", { class: "compta-ailleurs" }, ailleurs));
   }
   const ajd = jourLocal();
   const courant = ajd.slice(0, 7);
@@ -84,7 +87,7 @@ export async function vueComptabilite() {
   const avecMois = [null, "banque", "releves"].includes(onglet) && !(onglet === "releves" && a.detail);
   const racine = h(
     "div",
-    { "data-titre": `${onglet ? nomOnglet(onglet, modeTaxi()) : titre}, ${nomMois(mois)}`, "data-large": true, class: `comptabilite compta-${onglet || "mois"}` },
+    { "data-titre": `${onglet ? nomOnglet(onglet, cxMenu.modeTaxi()) : titre}, ${nomMois(mois)}`, "data-large": true, class: `comptabilite compta-${onglet || "mois"}` },
     enteteArgent(onglet || (seulOnglet ? seulOnglet : "mois"), { mois }),
     avecMois ? barreMois({ libelle: majuscule(nomMois(mois)), vers: (n) => (moisVoisin(mois, n) > courant ? null : adresse({ mois: moisVoisin(mois, n) })), avant: tr("Mois précédent, {mois}", { mois: nomMois(moisVoisin(mois, -1)) }), apres: tr("Mois suivant, {mois}", { mois: nomMois(moisVoisin(mois, 1)) }) }) : null,
     corps

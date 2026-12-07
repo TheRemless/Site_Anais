@@ -136,7 +136,6 @@ export const EN_RETOURS = {
   "Retours reçus": "Reports received",
   "Retours reçus - Gestion": "Reports received - Gestion",
   "Visible de l'éditeur seul": "Visible to the publisher only",
-  "Ce qui ne va pas dans l'outil, et ce que vous en avez dit": "What is wrong in the tool, and what you said about it",
   "Cet écran est réservé au compte éditeur de l'outil.": "This screen is reserved for the tool publisher's account.",
   "Impossible de lire vos retours pour l'instant.": "Cannot read your reports right now.",
   "Toujours pareil": "Still the same",

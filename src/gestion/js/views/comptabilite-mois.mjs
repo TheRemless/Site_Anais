@@ -92,7 +92,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   const ouvertesIci = etapesIci.filter((x) => x.etat !== "fait");
   const faitesIci = etapesIci.filter((x) => x.etat === "fait");
   const faitLigne = faitesIci.length
-    ? h("li", { class: "compta-faite" }, h("span", { class: "compta-rond", "aria-hidden": "true" }, icone("coche", 12)), h("span", { class: "compta-e-t" }, faitesIci.map((x, k) => [k ? ", " : "", h("a", { href: x.cle === "services" ? sortie(contexteEntreprise(ici.id), "#/reservations") : destination(ici, x) }, k ? tr(FAITES[x.cle] || NOMS_ETAPES[x.cle]).toLowerCase() : tr(FAITES[x.cle] || NOMS_ETAPES[x.cle]))])))
+    ? h("li", { class: "compta-faite", "aria-label": tr("Déjà fait") }, h("span", { class: "compta-rond", "aria-hidden": "true" }, icone("coche", 12)), h("span", { class: "compta-e-t" }, faitesIci.map((x, k) => [k ? ", " : "", h("a", { href: x.cle === "services" ? sortie(contexteEntreprise(ici.id), "#/reservations") : destination(ici, x) }, k ? tr(FAITES[x.cle] || NOMS_ETAPES[x.cle]).toLowerCase() : tr(FAITES[x.cle] || NOMS_ETAPES[x.cle]))])))
     : null;
   // Les questions de la banque sont une étape comme les autres : la ligne se déplie sur elles.
   const ligneQuestions = (bloc) =>
@@ -168,7 +168,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   };
   const titrePassages = tr("{mois} comparé à la banque", { mois: nom.charAt(0).toUpperCase() + nom.slice(1) });
   const blocPassages = passages.length
-    ? h("section", { class: "compta-comparaison", "aria-labelledby": "compta-passages" }, h("h2", { id: "compta-passages", class: "compta-h" }, titrePassages), passages.map((g) => [passages.length > 1 ? h("p", { class: "compta-devise-nom" }, g.devise) : null, h("ul", { class: "compta-boite compta-sujets" }, sujet(g, g.net), sujet(g, g.commission)), h("p", { class: "aide compta-pourquoi" }, tr("Les relevés et le dû suivent la date du service, les statistiques la date de réception, la banque la date du mouvement. Voici le passage de l'un à l'autre."))]))
+    ? h("section", { class: "compta-comparaison", "aria-labelledby": "compta-passages" }, h("h2", { id: "compta-passages", class: "compta-h" }, titrePassages), passages.map((g) => [passages.length > 1 ? h("p", { class: "compta-devise-nom" }, g.devise) : null, h("ul", { class: "compta-boite compta-sujets", "aria-label": tr("Le mois comparé à la banque") }, sujet(g, g.net), sujet(g, g.commission)), h("p", { class: "aide compta-pourquoi" }, tr("Les relevés et le dû suivent la date du service, les statistiques la date de réception, la banque la date du mouvement. Voici le passage de l'un à l'autre."))]))
     : null;
 
   // ---- Ce qui a bougé depuis l'envoi -----------------------------------------------------------------------------------------------------------
@@ -192,9 +192,9 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   const blocQ = blocQuestions({ questions: qIci, mois, ajd, sortie, adresse, plusieurs: false, entier: false, aExpliquer: 0 });
   const reste = ici.reste + (nbQ ? 1 : 0);
   const titreListe = !c.fini
-    ? reste ? pluriel(reste, N_("Avant de boucler {mois}, il reste {n} étape"), N_("Avant de boucler {mois}, il reste {n} étapes"), { mois: nom }) : tr("Rien à faire avant la fin de {mois}", { mois: nom })
+    ? reste ? pluriel(reste, N_("Avant de boucler {mois}, il reste {n} étape"), N_("Avant de boucler {mois}, il reste {n} étapes"), { mois: nom }) : tr("Rien à faire avant la fin du mois")
     : reste ? pluriel(reste, N_("Avant de boucler {mois}, il reste {n} étape"), N_("Avant de boucler {mois}, il reste {n} étapes"), { mois: nom })
-    : !nbQ && !questions.erreur && !manque && !c.nonVerifiable ? tr("Tout est fait pour {mois}", { mois: nom }) : tr("Les étapes de {mois} sont faites, mais tout n'a pas pu être vérifié en banque", { mois: nom });
+    : !nbQ && !questions.erreur && !manque && !c.nonVerifiable ? tr("Tout est fait pour {mois}.", { mois: nom }) : tr("Les étapes de {mois} sont faites, mais tout n'a pas pu être vérifié en banque.", { mois: nom });
   const liste = h(
     "section",
     { class: "compta-boite compta-liste", "aria-labelledby": "compta-titre" },
@@ -205,7 +205,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   const blocAutres = autres.length
     ? h("section", { class: "compta-autres", "aria-labelledby": "compta-autres" }, h("h2", { id: "compta-autres", class: "compta-h" }, tr("Autres entreprises")), h("ul", { class: "compta-boite" }, autres.map((e) => {
         const n = utiles(e.etapes).length ? e.reste + (questions.constats.some((q) => q.entite_id === e.id) ? 1 : 0) : 0;
-        return h("li", null, h("a", { class: "compta-ligne", href: `${adresse({ onglet: null, extra: {} }).split("?")[0]}?entite=${e.id}` }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, e.nom)), h("span", { class: "compta-somme compta-doux" }, n ? pluriel(n, N_("{n} étape"), N_("{n} étapes")) : utiles(e.etapes).length ? tr("Tout est fait") : tr("Rien ce mois-ci")), icone("chevron-droite", 18)));
+        return h("li", null, h("a", { class: "compta-ligne", href: `${adresse({ onglet: null, extra: {} }).split("?")[0]}?entite=${e.id}` }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, e.nom)), h("span", { class: "compta-somme compta-doux" }, n ? pluriel(n, N_("{n} étape à finir"), N_("{n} étapes à finir")) : utiles(e.etapes).length ? (questions.erreur || c.nonVerifiable ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci")), icone("chevron-droite", 18)));
       })))
     : null;
   if (!etapesIci.length && !passages.length && !nbQ && !blocAutres) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));

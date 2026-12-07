@@ -1047,7 +1047,7 @@ export function vueReglages() {
   };
 
   // Les autres écrans de réglage, rangés comme dans la maquette : chacun garde son adresse et ses droits.
-  const lien = (href, libelle) => h("a", { class: "reg-lien", href }, h("span", null, libelle), icone("chevron-droite", 18));
+  const lien = (href, libelle, titre = null) => h("a", { class: "reg-lien", href, title: titre }, h("span", null, libelle), icone("chevron-droite", 18));
   const groupe = (titre, liens) => (liens.filter(Boolean).length ? h("div", { class: "reg-groupe", role: "group", "aria-label": titre }, h("p", { class: "reg-groupe-titre" }, titre), liens.filter(Boolean)) : null);
   const donnees = (cle) => {
     const b = [...barre.children].find((x) => x.dataset.cle === cle);
@@ -1065,7 +1065,7 @@ export function vueReglages() {
     barre,
     groupe(tr("Messages et site"), [moduleActif("messages") ? lien("#/messages", tr("Messages types")) : null, moduleActif("bandeau_site") && peut("dossiers.ecrire") ? lien("#/bandeau", tr("Bandeau du site")) : null]),
     groupe(tr("Données"), [peut("clients.ecrire") || (peut("partenaires.ecrire") && moduleActif("partenaires")) ? lien("#/import", tr("Importer")) : null, estSuperAdmin() ? lien("#/champs", tr("Champs de l'agence")) : null, sauvegarde, historique]),
-    groupe(tr("Contrôle"), [peut("journal.voir") ? lien("#/journal", tr("Journal")) : null, estSuperAdmin() ? lien("#/admin", tr("Administration")) : null, peut("journal.voir") && moduleActif("assistant") ? lien("#/assistant", tr("Suivi de l'Assistant")) : null])
+    groupe(tr("Contrôle"), [peut("journal.voir") ? lien("#/journal", tr("Journal")) : null, estSuperAdmin() ? lien("#/admin", tr("Administration"), tr("Administration : entreprises et accès")) : null, peut("journal.voir") && moduleActif("assistant") ? lien("#/assistant", tr("Suivi de l'Assistant")) : null])
   );
   const retourListe = h("button", { type: "button", class: "lien reg-retour", onclick: () => (racine.classList.remove("reg-ouvert"), garderRubrique(ongletCourant, false), window.scrollTo(0, 0)) }, icone("chevron-gauche", 18), tr("Réglages"));
   const racine = h(
