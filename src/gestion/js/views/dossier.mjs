@@ -772,7 +772,7 @@ function ficheDossierVue(id) {
   const dates = plage ? (plage.fin !== plage.debut ? tr("Du {debut} au {fin}", { debut: formatDate(plage.debut), fin: formatDate(plage.fin) }) : tr("Le {date}", { date: formatDate(plage.debut) })) : tr("Dates à fixer");
   const effectifTexte = effectif ? (effectif.min === effectif.max ? pluriel(effectif.max, N_("{n} personne"), N_("{n} personnes")) : tr("de {min} à {max} personnes", effectif)) : null;
   const acompteRecu = acompte > 0 ? r.recu >= acompte : r.recu > 0;
-  const suivante = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, aRenvoyer, avecDevis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu, reservations: rsDossier, vouchers, reste: r.reste, excursions, taxi, droit });
+  const suivante = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, aRenvoyer, avecDevis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu, reservations: rsDossier, vouchers, reste: r.reste, excursions, taxi, droit, aujourdhui: ajd });
   // Devis sans réponse : « Sans suite » à côté de l'étape suivante. Une fois classé, le résumé dit depuis quand et pourquoi, et propose de rouvrir.
   const sansSuiteOk = droit.dossiers && sansSuiteDisponible(d, baseDistante());
   const boutonSansSuite = sansSuiteOk && peutClasser({ annule: !!d.annule, statut: r.statut }) && devis && devis.envoye_le ? h("button", { class: "secondaire", type: "button", onclick: () => ouvrirSansSuite(d, rafraichir) }, tr("Classer sans suite")) : null;
@@ -840,7 +840,7 @@ function ficheDossierVue(id) {
       else if (ferme && rendu > 0) l.push(ligne(tr("Remboursé"), fm(rendu), "resume-reste resume-solde"));
       else if (ferme) l.push(ligne(tr("Argent"), r.recu > 0 ? tr("Rien à rendre") : tr("Rien à encaisser"), "resume-reste resume-solde"));
       // Ce qui est reçu sur le total (une seule ligne) ; tout reçu, le montant est déjà sur la ligne du haut.
-      if (r.total > 0 && !(r.recu === r.total && !ferme && aRendre <= 0) && (r.recu > 0 || sansReste || r.reste !== r.total || ferme)) l.push(ligne(r.recu ? tr("Reçu") : tr("Total"), r.recu ? h("span", null, fm(r.recu), h("span", { class: "f-sur" }, " ", tr("sur {total}", { total: formatNombre(r.total) }))) : fm(r.total), "resume-recu"));
+      if (r.total > 0 && !(r.recu === r.total && !ferme && aRendre <= 0) && (r.recu > 0 || (!ferme && (sansReste || r.reste !== r.total)))) l.push(ligne(r.recu ? tr("Reçu") : tr("Total"), r.recu ? h("span", null, fm(r.recu), h("span", { class: "f-sur" }, " ", tr("sur {total}", { total: formatNombre(r.total) }))) : fm(r.total), "resume-recu"));
       if (acompte > 0 && r.recu < acompte && !ferme && !excursions) l.push(ligne(tr("Acompte ({acompte_pct}%)", { acompte_pct: r.pct ?? regl.conditions.acompte_pct }), fm(acompte), "resume-sec"));
       if (ligneEcheance) l.push(ligneEcheance);
       // Le reste réel sur place : l'acompte déjà imputé par la base à ces services (parts du résumé) n'est plus à payer au départ.
@@ -954,7 +954,7 @@ function ficheDossierVue(id) {
         ajout(doc.date_emission, [tr(emis), numero].filter(Boolean).join(" "));
         ajout(doc.envoye_le, [tr(envoye), numero].filter(Boolean).join(" "));
       }
-    ajout(d.accepte_le, tr("Devis accepté"));
+    if (avecDevis) ajout(d.accepte_le, tr("Devis accepté"));
     if (droit.finances) {
       for (const p of paiements) ajout(p.date, Number(p.montant) < 0 ? tr("Remboursement de {montant}", { montant: fm(-Number(p.montant)) }) : tr("Paiement reçu : {montant}", { montant: fm(p.montant) }));
       for (const p of retires) ajout(String(p.retire_le || "").slice(0, 10), tr("Paiement du {date} retiré : {motif}", { date: formatDate(p.date), motif: p.motif }));
@@ -1012,7 +1012,7 @@ function ficheDossierVue(id) {
     if (boutonCarnet) l.push({ libelle: tr("Carnet envoyé"), faire: () => ouvrirCarnet(d, rafraichir) });
     if (vouchers.length && droit.dossiers) l.push({ libelle: taxi ? tr("Noter les envois de la confirmation") : tr("Noter les envois des vouchers"), faire: () => ouvrirEnvois(vouchers, rafraichir) });
     const danger = [];
-    if (droit.dossiers) danger.push(d.annule ? { libelle: tr("Rétablir le dossier"), faire: fenetre("ouvrirRetablissement") } : { libelle: excursions && moduleActif("reservations") ? tr("Annuler un service ou le dossier") : tr("Annuler le dossier"), faire: fenetre("ouvrirAnnulation"), danger: true });
+    if (droit.dossiers) danger.push(d.annule ? { libelle: tr("Rétablir le dossier"), faire: fenetre("ouvrirRetablissement") } : { libelle: taxi ? tr("Annuler la course") : excursions && moduleActif("reservations") ? tr("Annuler un service ou le dossier") : tr("Annuler le dossier"), faire: fenetre("ouvrirAnnulation"), danger: true });
     if (droit.dossiers && defaisable) danger.push({ libelle: tr("Défaire la dernière annulation"), faire: async () => (await import("./annuler-services.mjs")).defaire(defaisable, d.id) });
     if (droit.supprimer) danger.push({ libelle: tr("Supprimer le dossier"), faire: supprimerDossier, danger: true });
     return danger.length ? [...l, { groupe: tr("Annuler ou supprimer"), entrees: danger }] : l;
@@ -1209,7 +1209,7 @@ function ficheDossierVue(id) {
         ? h("button", { class: "secondaire", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir"))
         : h("span", { class: "f-rien" }, tr("Rien à faire"));
   const pied = barreAction(etatPied ? h("span", { class: "f-pied-argent" }, etatPied[0] ? h("small", null, etatPied[0]) : null, h("strong", { class: etatPied[2] }, etatPied[1])) : h("span", { class: "f-pied-argent" }), encaisserIci ? encaisser("secondaire f-pied-encaisser") : null, principalPied);
-  pied.classList.add("f-pied", "barre-dossier");
+  pied.classList.add("f-pied");
   if (encaisserIci) pied.classList.add("trois");
   if (encaisserIci && suivante && suivante.cle === "voucher") pied.classList.add("etages");
 

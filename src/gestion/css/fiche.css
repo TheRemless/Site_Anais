@@ -184,7 +184,7 @@
 .f-pied.trois .barre-action > button { padding: 4px 10px; font-size: 14px; }
 .f-pied.etages .barre-action { flex-wrap: wrap; row-gap: var(--espace-1); }
 .f-pied.etages .f-pied-argent { flex: 1 1 100%; flex-direction: row; align-items: baseline; justify-content: space-between; gap: var(--espace-2); }
-.f-pied.etages .barre-action > button { flex: 1 1 auto; }
+.f-pied.etages .barre-action > button { flex: 1 1 0; }
 .f-pied.etages .barre-action > .principal { max-width: none; }
 
 /* ---- Téléphone (même bascule que la coque) ---- */
@@ -282,3 +282,6 @@
   .f-grille { grid-template-columns: minmax(0, 1fr) 280px; }
   .svc { grid-template-columns: 96px minmax(0, 1fr) 132px 88px; }
 } }
+/* L'espace réservé sous la fiche suit la hauteur du pied (une ou deux rangées) : la dernière section ne passe jamais dessous. */
+.f-pied .barre-action-espace { height: 84px; }
+.f-pied.etages .barre-action-espace { height: 128px; }

@@ -63,7 +63,8 @@ test.describe("fiche et Aujourd'hui", () => {
       const cible = { dossier: r.dossier_id, id: r.id, libelle: r.libelle, date: r.date_service };
       await gestion.aller(`#/dossier/${cible.dossier}`);
       // WhatsApp : les modèles du dossier, jamais une conversation vide.
-      const bouton = viewport === TELEPHONE ? page.locator(".barre-dossier").getByRole("button", { name: gestion.t("Écrire au client sur WhatsApp") }) : page.locator(".fiche-actions").getByRole("button", { name: gestion.t("WhatsApp") });
+      // Refonte fidèle (07.12.2026) : un seul bouton, dans la tête de la fiche, au téléphone (à côté d'« Appeler ») comme au bureau.
+      const bouton = page.locator(".fiche-actions").getByRole("button", { name: gestion.t("WhatsApp") });
       await bouton.click();
       await expect(gestion.dialogue().locator("#msg-texte")).toBeVisible();
       await page.keyboard.press("Escape");

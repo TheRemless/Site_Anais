@@ -92,6 +92,12 @@ test("actionSuivante Secret : voucher, puis facture et paiement ; jamais « dema
   const fini = res({ id: "c", statut: "confirme", details: envois(true, true) });
   assert.deepEqual(actionSuivante({ ...base, reservations: [fini, libre], vouchers: [vx(fini), vx(libre)] }), { cle: "envoyer", type: "facture" });
   assert.deepEqual(actionSuivante({ ...base, aEnvoyer: null, reservations: [fini], vouchers: [vx(fini)] }), { cle: "paiement" });
+  // Maquette D (07.12.2026) : avec le jour de l'organisation, un service passé n'appelle plus l'envoi de son voucher ; à venir ou sans date, si.
+  const passe = res({ id: "p", statut: "confirme", date_service: "2026-01-10", details: envois(false, false) });
+  const demain = res({ id: "q", statut: "confirme", date_service: "2026-01-12", details: envois(false, false) });
+  assert.deepEqual(actionSuivante({ ...base, aEnvoyer: null, reservations: [passe], vouchers: [vx(passe)], aujourdhui: "2026-01-11" }), { cle: "paiement" });
+  assert.equal(actionSuivante({ ...base, aEnvoyer: null, reservations: [passe, demain], vouchers: [vx(passe), vx(demain)], aujourdhui: "2026-01-11" }).voucher.reservation.id, "q");
+  assert.equal(actionSuivante({ ...base, aEnvoyer: null, reservations: [passe], vouchers: [vx(passe)] }).cle, "voucher", "sans le jour, comme avant");
 });
 
 test("actionSuivante Secret et Taxi : chaque étape demande son droit, Taxi n'a ni facture ni paiement", async () => {
