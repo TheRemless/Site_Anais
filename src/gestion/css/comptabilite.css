@@ -359,3 +359,12 @@
 .pil-ecran > .entete h1, .pil-ecran > h1:first-child { margin: 0; font-size: 22px; line-height: 1.25; }
 .pil-ecran > .entete .sous { margin: 2px 0 0; font-size: var(--texte-s); }
 @media (max-width: 719px) { .pil-ecran > .entete h1, .pil-ecran > h1:first-child { font-size: 20px; } }
+
+/* Argent au téléphone : les listes de cartes deviennent des lignes serrées sur une bande blanche (maquette D, « liste-d »). */
+@media (max-width: 719px) {
+  .comptabilite .compta-corps .cartes:not(.grille) { gap: 0; margin: 0 -16px var(--espace-3); background: var(--surface); border-top: 1px solid var(--bord); }
+  .comptabilite .compta-corps .cartes:not(.grille) > li > .carte, .comptabilite .compta-corps .cartes:not(.grille) > .carte { border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+  .comptabilite .chiffres.compacts .chiffre:only-child { grid-column: 1 / -1; border-right: 0; }
+  .comptabilite .chiffres.compacts .chiffre:last-child:nth-child(odd) { grid-column: 1 / -1; border-right: 0; }
+  .comptabilite .chiffres.compacts .chiffre:nth-last-child(-n + 2):nth-child(odd), .comptabilite .chiffres.compacts .chiffre:last-child { border-bottom: 0; }
+}
