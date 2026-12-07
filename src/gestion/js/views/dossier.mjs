@@ -19,7 +19,7 @@ import { lireOrigine, voisins } from "../fiche-origine.mjs";
 import { margeDocument, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { supprimerDocument } from "./document-suppression.mjs";
 import { ouvrirModification, sectionReservationsDossier, formulaireReservation, jourRelatif } from "./reservations.mjs";
-import { etatsServices, datesResume, personnesDossier, commissionDossier, actionSuivante, varianteFacture, factureARenvoyer } from "../dossier-resume-calc.mjs";
+import { etatsServices, datesResume, personnesDossier, commissionDossier, actionSuivante, varianteFacture, factureARenvoyer, etatCommissionCourses } from "../dossier-resume-calc.mjs";
 import { MOTIFS_ECART } from "../encaisser-calc.mjs";
 import { vouchersDuDossier, imprimerTousLesVouchers } from "./voucher.mjs";
 import { envoyerVoucher } from "./voucher-envoi.mjs";
@@ -847,7 +847,9 @@ function ficheDossierVue(id) {
     if (taxi) {
       const l = [ligne(tr("Prix de la course"), fm(r.surPlace), "resume-reste seul"), ligne(tr("Règlement"), tr("Payé au chauffeur"))];
       // L'état de la commission, comme la maquette : après la course, à recevoir, reçue en partie, reçue.
-      const etatCom = !commission || !commission.prevue ? null : commission.reste <= 0 && commission.recue > 0 ? tr("Reçue") : commission.recue > 0 ? tr("Reçue en partie") : plage && plage.fin < jourLocal() ? tr("À recevoir") : tr("Après la course");
+      // Une seule règle, celle de taxi-calc.mjs : voir etatCommissionCourses (dossier-resume-calc.mjs).
+      const codeCom = commission ? etatCommissionCourses(rsDossier.filter((x) => x.statut !== "annule" && x.paye_sur_place).map((x) => netReservation(x) || {}), { prevue: commission.prevue, sansCommission: commission.sansCommission, passe: !!plage && plage.fin < jourLocal() }) : null;
+      const etatCom = codeCom ? tr({ recue: N_("Reçue"), partie: N_("Reçue en partie"), a_recevoir: N_("À recevoir"), apres: N_("Après la course") }[codeCom]) : null;
       if (commission) l.push(ligne(tr("Commission"), commission.prevue ? fm(commission.prevue) : tr("Montant à saisir"), "resume-marge"), etatCom ? ligne(tr("État de la commission"), etatCom, "resume-marge suite") : null, commission.recue ? ligne(tr("Commission reçue"), fm(commission.recue), "resume-sec") : null, commission.reste > 0 && commission.recue ? ligne(tr("Reste à recevoir"), fm(commission.reste), "resume-sec") : null);
       return h("div", { class: "f-argent" }, h("dl", null, l), phrasePaiementChauffeur(regl) ? h("p", { class: "resume-detail" }, phrasePaiementChauffeur(regl)) : null);
     }
@@ -1175,7 +1177,7 @@ function ficheDossierVue(id) {
   // n'en garde que le résumé ; le détail est ici, à côté des paiements.
   // En taxi, la carte d'argent dit déjà prévue, reçue et reste (et « Montant à saisir ») : le bloc ne paraît (dans « Course ») que pour un écart
   // et son motif (relecture du 07.12.2026 : la refonte l'avait perdu).
-  const commissionBloc = !nets || (taxi && !(commission && (commission.ecart || commission.motifs.length)))
+  const commissionBloc = !nets || (taxi && !(commission && (commission.ecart || commission.motifs.length || commission.sansCommission > 0)))
     ? null
     : commission
       ? h(
