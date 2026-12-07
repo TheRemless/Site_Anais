@@ -124,9 +124,10 @@ export function preparePourVous({ rappels = 0, vouchers = [], factures = [], con
 
 // ---- À faire ------------------------------------------------------------------------------------------------------------------------
 // Un groupe par sorte de geste, avec son compteur. Un groupe vide n'existe pas. L'ordre est celui d'une journée : prévenir, envoyer, rendre, encaisser.
-export const ORDRE_GROUPES = ["vouchers", "factures", "remboursements", "encaissements", "commissions", "confirmations"];
-export function groupesAFaire({ vouchers = [], factures = [], remboursements = [], encaissements = [], commissions = [], confirmations = [] } = {}) {
-  const tous = { vouchers, factures, remboursements, encaissements, commissions, confirmations };
+// `rappelsDepart` : les rappels avant le départ (client, partenaire) des deux prochaines heures encore à faire, en tête : c'est le plus pressé.
+export const ORDRE_GROUPES = ["rappelsDepart", "vouchers", "factures", "remboursements", "encaissements", "commissions", "confirmations"];
+export function groupesAFaire({ rappelsDepart = [], vouchers = [], factures = [], remboursements = [], encaissements = [], commissions = [], confirmations = [] } = {}) {
+  const tous = { rappelsDepart, vouchers, factures, remboursements, encaissements, commissions, confirmations };
   return ORDRE_GROUPES.map((cle) => ({ cle, items: tous[cle] })).filter((g) => g.items.length);
 }
 

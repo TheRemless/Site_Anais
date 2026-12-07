@@ -6,7 +6,7 @@
 import { etat, resumes, nomClient, nomPartenaire, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, reglages } from "../etat.mjs";
 import { zonesMiseEnRoute } from "./mise-en-route.mjs";
 import { h, icone } from "../ui.mjs";
-import { formatMontant, formatSommes, ajouterJours, joursEntre } from "../calc.mjs";
+import { formatMontant, formatSommes, ajouterJours, joursEntre, acompteDu } from "../calc.mjs";
 import { contratsAEcheance, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { personnesTexte, cleMessageReservation } from "../operations-calc.mjs";
 import { pointSoirVisible, annonceDe, minutesDe } from "../point-soir-calc.mjs";
@@ -66,7 +66,7 @@ function alertesDe(x, cx) {
   l.push(...(memoire.alertes.get(r.id) || []));
   if (venir && r.partenaire_id && cx.echus.has(r.partenaire_id)) {
     const fin = cx.echus.get(r.partenaire_id);
-    l.push(fin ? tr("Contrat échu le {date}", { date: `${fin.slice(8)}.${fin.slice(5, 7)}` }) : tr("Contrat échu"));
+    l.push(fin ? tr("Contrat échu le {date}", { date: jm(fin) }) : tr("Contrat échu"));
   }
   return l;
 }
@@ -137,7 +137,8 @@ function ligne(x, cx) {
     ),
     rappel ? h("a", { class: "aj-rappel", href: `#/reservation/${r.id}` }, rappel, icone("chevron-droite", 14)) : null,
     argent ? h("span", { class: "aj-argent" }, argent) : null,
-    c && tel && !(x.annule && !argent) ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c)), boutonWhatsApp(x, c, cx)) : null
+    // Un service annulé : seulement Appeler (le message prêt serait celui d'un service qui n'aura pas lieu).
+    c && tel && !(x.annule && !argent) ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c)), x.annule ? null : boutonWhatsApp(x, c, cx)) : null
   );
 }
 
@@ -212,14 +213,16 @@ function bandeJours(choisi, cx, aller) {
 }
 
 // ---- Agence : les voyages ------------------------------------------------------------------------------------------------------------
-// Ce qui est attendu et pour quand, en un mot coloré ; puis l'argent. Sans le droit de voir l'argent : seulement l'étape du devis.
+// Ce qui est attendu, en un mot coloré ; puis l'argent. Sans le droit de voir l'argent (aucun résumé) : rien.
 function echeanceVoyage(d, s) {
-  if (!s) return d.statut === "brouillon" ? [tr("Devis à envoyer"), ""] : ["", ""];
+  if (!s) return ["", ""];
   if (s.statut === "brouillon") return [tr("Devis à envoyer"), ""];
   if (s.statut === "devis_envoye") return [tr("Devis envoyé"), ""];
-  if (Number(d.a_rembourser) > 0 || (s.total > 0 && s.recu > s.total)) return [tr("À rembourser"), "alerte"];
+  if (Number(d.a_rembourser) > 0) return [tr("À rembourser"), "alerte"];
   if (!(s.reste > 0)) return ["", ""];
-  if (s.statut === "accepte") return [tr("Acompte attendu"), "du"];
+  // L'acompte n'est attendu que s'il en existe un (un pourcentage nul ou un paiement entier n'en demande pas).
+  const acompte = acompteDu(s.total, s.pct ?? reglages().conditions.acompte_pct);
+  if (acompte > 0 && s.recu < acompte) return [tr("Acompte attendu"), "du"];
   return [tr("Solde à encaisser"), ""];
 }
 function voyages(cx, ids) {

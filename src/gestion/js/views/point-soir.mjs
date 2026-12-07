@@ -9,7 +9,7 @@
 import { etat, chargerDossier, recharger, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe, resumeDossier, zoneDeHotel } from "../etat.mjs";
 import { h, icone, toast, confirmer, modal } from "../ui.mjs";
 import { tr, N_, langueActive, pluriel, dateLongue } from "../i18n.mjs";
-import { formatDate, formatMontant } from "../calc.mjs";
+import { formatDate, formatMontant, formatSommes } from "../calc.mjs";
 import { ajouterJours, personnesTexte, langueClient, variablesMessage, notePasseport, nomFichierVoucher, numeroVoucher, paiementDuService, controlesVoucher, lienWhatsApp } from "../operations-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { jourLocal, heureLocale, heureMinuteLocale, formatHeure } from "../contexte-org.mjs";
@@ -820,22 +820,26 @@ function ligneClient(l, maj) {
   // dessous) l'argent du dossier et les gestes Appeler et WhatsApp vers sa conversation (le rappel, lui, part par la relecture).
   const premier = l.services[0] && l.services[0].reservation;
   const tel = l.numero ? String(l.numero).replace(/[^\d+]/g, "") : "";
-  const pied = h("div", { class: "soir-pied" }, argentDuClient(l), tel ? h("span", { class: "soir-contact" }, h("a", { class: "soir-ico", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: l.nom }), title: tr("Appeler") }, icone("telephone", 18)), h("a", { class: "soir-ico", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: l.nom }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
+  const pied = h("div", { class: "soir-pied" }, argentDuClient(l, joursDuPoint(jourLocal(), ajouterJours(jourLocal(), 1), heureLocale())), tel ? h("span", { class: "soir-contact" }, h("a", { class: "soir-ico", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: l.nom }), title: tr("Appeler") }, icone("telephone", 18)), h("a", { class: "soir-ico", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: l.nom }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
   return h("li", { class: "soir-client" }, h("div", { class: "soir-h" }, h("time", null, (premier && premier.heure_pickup) || "—")), h("div", { class: "soir-corps" }, h("div", { class: "soir-client-tete" }, fiche, l.numero ? null : h("span", { class: "soir-numero" }, tr("Sans numéro"))), pied, ...alertes, h("ul", { class: "soir-services" }, ...services)));
 }
 const separerLieu = (t) => String(t).split("\n")[0];
 // « Reste THB 900 » ou « Soldé » : l'argent du dossier, seulement pour qui voit les finances (Taxi : le prix de la course, payé au chauffeur).
-function argentDuClient(l) {
+function argentDuClient(l, jours) {
   if (!peut("finances.voir") || !l.dossier_id) return null;
-  // Taxi : le prix des courses de demain, payé au chauffeur.
+  const devise = (id) => (resumeDossier(id) || {}).devise || reglages().devise;
+  // Taxi : le prix des courses du point (demain, et cette nuit avant 6 h), payé au chauffeur.
   if (modeTaxi()) {
-    const prix = l.services.reduce((n, sv) => n + (Number(sv.reservation.montant_vente) || 0), 0);
-    return prix > 0 ? h("span", { class: "soir-argent" }, h("b", null, formatMontant(prix, (resumeDossier(l.dossier_id) || {}).devise || reglages().devise)), " ", tr("au chauffeur")) : null;
+    const services = l.services.filter((sv) => jours.includes(sv.reservation.date_service));
+    const prix = services.reduce((n, sv) => n + (Number(sv.reservation.montant_vente) || 0), 0);
+    return prix > 0 ? h("span", { class: "soir-argent" }, h("b", null, formatMontant(prix, devise(services[0].reservation.dossier_id))), " ", tr("au chauffeur")) : null;
   }
-  const r = resumeDossier(l.dossier_id);
-  if (!r) return null;
-  if (r.reste > 0 && ["accepte", "acompte"].includes(r.statut)) return h("span", { class: "soir-argent du" }, tr("Reste"), " ", h("b", null, formatMontant(r.reste, r.devise)));
-  return r.statut === "solde" ? h("span", { class: "soir-argent ok" }, tr("Soldé")) : null;
+  // Un client, plusieurs dossiers : chaque reste compte (par devise) ; « Soldé » seulement si tous le sont.
+  const rs = [...new Set(l.services.map((sv) => sv.reservation.dossier_id))].map((id) => resumeDossier(id)).filter(Boolean);
+  if (!rs.length) return null;
+  const dus = rs.filter((r) => r.reste > 0 && ["accepte", "acompte"].includes(r.statut));
+  if (dus.length) return h("span", { class: "soir-argent du" }, tr("Reste"), " ", h("b", null, formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), reglages().devise)));
+  return rs.every((r) => r.statut === "solde") ? h("span", { class: "soir-argent ok" }, tr("Soldé")) : null;
 }
 
 // ---- À compléter, fin de journée, WhatsApp sans réponse ------------------------------------------------------------------------------------

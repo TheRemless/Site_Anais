@@ -12,6 +12,7 @@ import { chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { changerReservation } from "./prestataire.mjs";
 import { tr, pluriel, N_, dateLongue, langueActive } from "../i18n.mjs";
 import { heureLocale, heureMinuteLocale } from "../contexte-org.mjs";
+import { minutesDe } from "../point-soir-calc.mjs";
 
 const NOMS_MANQUE = { heure: N_("heure"), hotel: N_("hôtel") };
 
@@ -125,12 +126,12 @@ export function ouvrirFeuilleDuJour() {
   }
 
   function rang(l) {
-    const parti = jour === ajd && l.heure && l.heure <= heureMinuteLocale();
+    const parti = jour === ajd && !!l.heure && minutesDe(l.heure) <= minutesDe(heureMinuteLocale());
     const r = etat.db.reservations.find((x) => x.id === l.id);
     const tel = numeroDe(l.telephone);
     const pickup = !l.sorte || l.sorte === "pickup";
     return h("li", { class: parti ? "fj-li-parti" : "" },
-      h("span", { class: "fj-h" }, l.sorte === "en_cours" ? "" : l.heure || h("span", { class: "attention" }, "--:--"), parti ? h("small", null, tr("passé")) : l.sorte === "retour" ? h("small", null, tr("retour")) : null),
+      h("span", { class: "fj-h" }, l.sorte === "en_cours" ? "" : l.heure || h("span", { class: "attention" }, "--:--"), l.sorte === "retour" ? h("small", null, tr("retour")) : parti ? h("small", null, tr("passé")) : null),
       h("div", { class: "fj-quoi" },
         h("a", { href: r ? `#/dossier/${r.dossier_id}` : "#/", onclick: (e) => { if (!r) return; e.preventDefault(); fermer(); naviguer(`#/dossier/${r.dossier_id}`); } }, h("strong", null, l.client || l.libelle), l.hotel ? h("span", { class: "fj-hotel" }, [l.hotel, l.chambre ? tr("chambre {n}", { n: l.chambre }) : ""].filter(Boolean).join(", ")) : null),
         h("p", null, [l.libelle, personnesTexte(l.personnes, langueActive())].filter(Boolean).join(", ")),

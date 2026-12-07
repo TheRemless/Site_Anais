@@ -29,6 +29,7 @@ const GROUPES = {
   encaissements: [N_("encaissement"), N_("encaissements")],
   commissions: [N_("commission à recevoir"), N_("commissions à recevoir")],
   confirmations: [N_("confirmation à envoyer"), N_("confirmations à envoyer")],
+  rappelsDepart: [N_("rappel avant le départ"), N_("rappels avant le départ")],
 };
 
 // Les styles de la colonne, de « Préparé pour vous » et des lignes de « À faire » : posés une fois avec ce code, hors de la feuille du premier écran.
@@ -214,18 +215,25 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
 
   // Les rappels avant le départ (client, partenaire) des services des deux prochaines heures : leur état se dit sur la ligne du départ, qui mène
   // à leur fiche (#/reservation/…, où la notification « Dans 1 h » mène aussi). Avant le 07.12.2026, un bloc « Dans les 2 prochaines heures ».
+  // Ils sont aussi un groupe de « À faire » (« 2 rappels avant le départ ») : joignables depuis l'onglet À faire, la colonne et l'Agence.
+  let rappelsDepart = [];
   const noterRappels = () => {
     const m = new Map();
+    const items = [];
     if (reservationsActives) {
-      for (const { reservation: r } of prochainsServices(etat.db.reservations, Date.now(), { heures: 2, ecartes: dossiersAnnules(), prestationDe, fuseau: (organisation() || {}).fuseau })) {
+      for (const { reservation: r, minutes } of prochainsServices(etat.db.reservations, Date.now(), { heures: 2, ecartes: dossiersAnnules(), prestationDe, fuseau: (organisation() || {}).fuseau })) {
         const e = etatRappel(r);
         const manque = [!e.client ? tr("client") : null, r.partenaire_id && !e.partenaire ? tr("partenaire") : null].filter(Boolean);
-        if (manque.length) m.set(r.id, tr("Rappel avant le départ à faire : {qui}", { qui: manque.join(", ") }));
+        if (!manque.length) continue;
+        m.set(r.id, tr("Rappel avant le départ à faire : {qui}", { qui: manque.join(", ") }));
+        items.push({ dossierId: r.dossier_id, qui: nomDe(r.dossier_id), sous: `${r.libelle}, ${minutes > 0 ? tr("dans {n} min", { n: minutes }) : tr("commencé")} · ${tr("à faire : {qui}", { qui: manque.join(", ") })}`, bouton: tr("Ouvrir"), href: `#/reservation/${r.id}` });
       }
     }
     const avant = [...memoire.rappels].join("|");
     memoire.rappels = m;
-    if ([...m].join("|") !== avant) redessinerJour();
+    const changes = [...m].join("|") !== avant;
+    rappelsDepart = items;
+    if (changes) { redessinerJour(); dessiner(); }
   };
 
   // ---- Les données, tout de suite : rien n'attend le réseau ----
@@ -251,7 +259,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     }
     const vouchers = lire.vouchers.map((x) => ({ dossierId: x.reservation.dossier_id, qui: nomDe(x.reservation.dossier_id), sous: tr("Voucher, {libelle}, {heure}", { libelle: x.reservation.libelle, heure: x.reservation.heure_pickup || "—" }), bouton: x.envoi && x.envoi.modifie ? tr("Renvoyer") : tr("Envoyer"), href: `#/dossier/${x.reservation.dossier_id}`, reservation: x.reservation, modifie: !!(x.envoi && x.envoi.modifie) }));
     const factures = lire.factures.map((id) => ({ dossierId: id, qui: nomDe(id), sous: tr("Facture à envoyer"), bouton: tr("Envoyer"), href: `#/dossier/${id}` }));
-    return { rappels, vouchers, factures, remboursements, encaissements, commissions, confirmations: confirmationsJour };
+    return { rappels, vouchers, factures, remboursements, encaissements, commissions, confirmations: confirmationsJour, rappelsDepart };
   };
 
   // ---- Préparé pour vous : une fois dans la colonne (bureau), une fois en tête de la journée (téléphone) ----
@@ -350,7 +358,11 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length + av.n;
     const lignes = [];
     for (const g of groupes) lignes.push(groupeHtml(g));
-    for (const t of suivi) lignes.push(h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("small", null, t.resume.dossier.ref)), h("small", { class: enRetard(t) || t.type === "trop_percu" ? "alerte" : "" }, phrase(t, reglages()))), gesteSuivi(t)));
+    const ligneSuivi = (t) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("small", null, t.resume.dossier.ref)), h("small", { class: enRetard(t) || t.type === "trop_percu" ? "alerte" : "" }, phrase(t, reglages()))), gesteSuivi(t));
+    // Les soldes en retard (Agence) d'abord, ensemble : « N soldes à relancer » de « Préparé pour vous » y mène.
+    const retards = suivi.filter(enRetard);
+    if (retards.length) lignes.push(h("li", { "data-groupe": "relances" }, h("ul", { class: "aj-af" }, retards.map(ligneSuivi))));
+    for (const t of suivi.filter((x) => !enRetard(x))) lignes.push(ligneSuivi(t));
     for (const c of contrats) lignes.push(h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/partenaire/${c.partenaire.id}`, title: tr("Contrats de partenaires à renouveler") }, h("span", null, c.partenaire.nom), h("small", { class: c.passe ? "alerte" : "" }, c.passe ? tr("Contrat terminé le {date}", { date: formatDate(c.fin) }) : tr("Contrat jusqu'au {date}, à renouveler", { date: formatDate(c.fin) }))), icone("chevron-droite", 16)));
     lignes.push(...av.lignes);
     const corps = [];
