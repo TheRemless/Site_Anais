@@ -58,7 +58,7 @@ function filtresDe() {
 const tousFiltres = () => { const f = filtresDe(); return [...f.principaux, ...f.autres]; };
 
 // Tris : la date (aujourd'hui, à venir, à fixer, puis le passé), le nom, le reste à payer (le prix en taxi), le plus récent.
-const TRIS = { date: N_("Par date"), depart: N_("Départ le plus proche"), client: N_("Par nom"), reste: N_("Par reste à payer"), total: N_("Par prix"), recents: N_("Plus récents") };
+const TRIS = { date: N_("Par date"), depart: N_("Par date"), client: N_("Par nom"), reste: N_("Par reste à payer"), total: N_("Par prix"), recents: N_("Plus récents") };
 // En Agence, la date est celle du départ du voyage.
 const trisDe = () => (modeTaxi() ? ["date", "client", "total", "recents"] : modeExcursions() ? ["date", "client", "reste", "recents"] : ["depart", "client", "reste", "recents"]);
 const resteTri = (x) => Math.max(0, x.r.reste || 0) + aRendre(x.r.dossier);
@@ -96,6 +96,8 @@ let choixMultiple = false;
 
 // « lun. 7 » (le mois s'ajoute s'il n'est pas celui d'aujourd'hui) : la colonne « Prochaine étape » est étroite.
 const jourVoucher = (iso, ajd) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(localeActive(), { weekday: "short", day: "numeric", timeZone: "UTC", ...(iso.slice(0, 7) !== ajd.slice(0, 7) ? { month: "short" } : {}) });
+// « EX-2026-0034 » ne se répète pas sur chaque ligne : le numéro suffit (la recherche et l'infobulle gardent la référence entière).
+const refCourte = (ref) => String(ref || "").replace(/^[A-Z]{1,4}-\d{4}-/, "");
 // Un montant sans sa devise, pour les colonnes dont l'en-tête la dit (« Total THB »).
 const chiffre = (n, devise) => formatMontant(n, devise).replace(devise || "", "").replace(/^[\s ]+|[\s ]+$/g, "");
 const LIBELLE_TRANCHE = { today: N_("Aujourd'hui"), tomorrow: N_("Demain"), later: N_("Plus tard"), undated: N_("Date à fixer"), past: N_("Passés") };
@@ -188,7 +190,9 @@ export function listeDossiers() {
   const voir = peut("finances.voir");
   const corps = h("div", { class: "lst-corps" });
   const zonePanneau = h("div", { class: "dossiers-panneau" });
-  const zone = h("div", { class: "lst-zone dossiers-zone" }, corps, zonePanneau);
+  // La zone porte toute la colonne de la liste (en-tête, outils, tableau) et le panneau : ouvert, il prend la hauteur de l'écran, collé à droite (maquette D).
+  const colonne = h("div", { class: "lst-colonne" });
+  const zone = h("div", { class: "lst-zone dossiers-zone" }, colonne, zonePanneau);
   const outilsTel = h("div", { class: "lst-outils" });
   const filtresBureau = h("div", { class: "lst-filtres-zone" });
   const barre = h("div", { class: "barre-selection", hidden: true });
@@ -399,12 +403,15 @@ export function listeDossiers() {
     const cols = [];
     if (choixMultiple) cols.push([h("th", { scope: "col", class: "col-case" }, h("label", { class: "case-zone" }, h("input", { type: "checkbox", "aria-label": tr("Sélectionner les dossiers affichés"), checked: vus.every((x) => selection.has(x.r.dossier.id)), onchange: (e) => { vus.forEach((x) => (e.target.checked ? selection.add(x.r.dossier.id) : selection.delete(x.r.dossier.id))); majBarre(); dessiner(); } }))), (x) => h("td", { class: "col-case" }, cocher(x.r))]);
     if (agence) cols.push([h("th", { scope: "col", class: "col-ref" }, tr("Réf.")), (x) => h("td", { class: "col-ref doux" }, x.r.dossier.ref)]);
-    cols.push([tri(tr("Client"), "client", "col-client", tr("Client (A à Z)")), (x) => h("td", { class: "col-client" }, h("a", { class: "fort", href: `#/dossier/${x.r.dossier.id}` }, nomClient(x.r.client)), agence ? null : h("small", { class: "ref-sous" }, x.r.dossier.ref))]);
+    cols.push([tri(tr("Client"), "client", "col-client", tr("Client (A à Z)")), (x) => h("td", { class: "col-client" }, h("a", { class: "fort", href: `#/dossier/${x.r.dossier.id}` }, nomClient(x.r.client)), agence ? null : h("small", { class: "ref-sous", title: x.r.dossier.ref }, refCourte(x.r.dossier.ref)))]);
     cols.push([h("th", { scope: "col", class: "col-intitule" }, taxi ? tr("Course") : agence ? tr("Voyage") : tr("Prestation")), (x) => h("td", { class: "col-intitule" }, x.i.titre || "—", x.i.autres ? h("span", { class: "plus-n", title: pluriel(x.i.autres, N_("{n} autre service"), N_("{n} autres services")) }, ` +${x.i.autres}`) : null)]);
-    cols.push([tri(agence ? tr("Départ") : tr("Date"), agence ? "depart" : "date", "col-date"), (x) => h("td", { class: "col-date" }, ...celluleDate(x, parJour))]);
+    cols.push([tri(agence ? tr("Départ") : tr("Date"), agence ? "depart" : "date", "col-date", agence ? tr("Départ le plus proche") : null), (x) => h("td", { class: "col-date" }, ...celluleDate(x, parJour))]);
     // Taxi : le chauffeur de la course (le partenaire de sa réservation), comme la maquette.
     if (taxi) cols.push([h("th", { scope: "col", class: "col-chauffeur" }, tr("Chauffeur")), (x) => h("td", { class: "col-chauffeur" }, [...new Set(x.services.map((s) => ((etat.db.partenaires || []).find((p) => p.id === s.partenaire_id) || {}).nom).filter(Boolean))].join(", "))]);
     cols.push([h("th", { scope: "col", class: "col-statut" }, tr("Statut")), (x) => h("td", { class: "col-statut" }, statutCourt(x))]);
+    // Taxi (maquette D) : la confirmation de réservation envoyée au client, et pour qui voit les nets l'état de la commission du chauffeur.
+    if (taxi) cols.push([h("th", { scope: "col", class: "col-conf" }, tr("Confirmation")), (x) => h("td", { class: "col-conf" }, confirmationCourse(x))]);
+    if (taxi && peut("partenaires.nets")) cols.push([h("th", { scope: "col", class: "col-com" }, tr("Commission")), (x) => h("td", { class: "col-com" }, commissionCourse(x))]);
     if (voir) {
       cols.push([tri(taxi ? (devise ? tr("Prix {devise}", { devise }) : tr("Prix")) : agence || !devise ? tr("Total") : tr("Total {devise}", { devise }), "total", "montant col-total"), (x) => h("td", { class: "montant col-total" }, ...celluleTotal(x, montant))]);
       if (!taxi) cols.push([tri(tr("Reste à payer"), "reste", "montant col-reste"), (x) => h("td", { class: "montant col-reste" }, ...celluleReste(x, montant))]);
@@ -427,9 +434,28 @@ export function listeDossiers() {
     return h(
       "div",
       { class: "lst-tableau" },
-      h("div", { class: "lst-boite avec-pied" }, h("table", { class: `lst-table tableau-dossiers ${taxi ? "type-tx" : agence ? "type-ag" : "type-ex"}` }, h("thead", null, h("tr", null, cols.map(([th]) => th))), h("tbody", null, corpsT))),
+      h("div", { class: "lst-boite avec-pied" }, h("table", { class: `lst-table tableau-dossiers ${taxi ? "type-tx" : agence ? "type-ag" : "type-ex"}${unique ? "" : " multi-devise"}` }, h("thead", null, h("tr", null, cols.map(([th]) => th))), h("tbody", null, corpsT))),
       h("div", { class: "lst-pied pied-liste", role: "status" }, ...sommeTexte(lignes))
     );
+  }
+  // L'état d'envoi de la confirmation (le voucher de la course) : envoyée, à envoyer (la fiche l'envoie), non envoyée (course passée), annulée.
+  function confirmationCourse(x) {
+    const vivantes = x.services.filter((s) => s.statut !== "annule");
+    if (x.r.statut === "annule" || !vivantes.length) return h("span", { class: "alerte" }, tr("Annulée"));
+    const parti = vivantes.every((s) => s.details && s.details.envois && s.details.envois.client);
+    if (parti) return h("span", { class: "doux" }, tr("Envoyée"));
+    const passee = finCourse(x.r) && finCourse(x.r) < x.ajd;
+    return passee ? h("span", { class: "doux" }, tr("Non envoyée")) : h("a", { class: "lst-etape du", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
+  }
+  // La commission du chauffeur (Taxi hier la demande et la saisit) : après la course, à demander, demandée, reçue.
+  function commissionCourse(x) {
+    if (x.r.statut === "annule") return "";
+    const lignes = x.services.filter((s) => s.statut !== "annule").map((s) => ({ s, n: (etat.db.reservations_nets || []).find((y) => y.reservation_id === s.id) || {} }));
+    if (!lignes.length) return "";
+    if (lignes.every(({ n }) => n.commission_recue_le)) return h("span", { class: "doux" }, tr("Reçue"));
+    if (!(finCourse(x.r) && finCourse(x.r) < x.ajd)) return h("span", { class: "doux" }, tr("Après la course"));
+    if (lignes.some(({ s }) => s.details && s.details.commission_demandee_le)) return h("span", { class: "doux" }, tr("Demandée"));
+    return h("a", { class: "lst-etape du", href: "#/", title: tr("Commissions à demander, sur Aujourd'hui") }, tr("À demander"));
   }
   const jourLong = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(localeActive(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   function celluleDate(x, parJour) {
@@ -545,13 +571,14 @@ export function listeDossiers() {
   dessiner();
   majBarre();
   const nouveau = peut("dossiers.ecrire") && vue !== "demandes" ? h("a", { class: "bouton principal petit lst-nouveau", href: "#/dossiers/nouveau" }, tr("Nouveau dossier")) : null;
-  ajouter(racine, [
+  ajouter(colonne, [
     teteSection({ titre, onglets, droite: h("div", { class: "lst-droite-bureau" }, chercheBureau, nouveau) }),
     vue === "demandes" ? null : outilsTel,
     filtresBureau,
     barre,
-    zone,
+    corps,
   ]);
+  racine.append(zone);
   return racine;
 }
 const telephone = () => telephone_ || window.matchMedia(TELEPHONE);

@@ -149,7 +149,9 @@ test("bureau : classer une demande du site puis la remettre en attente, elle rev
   const premiere = page.locator(".dsite-carte").first();
   const nom = (await premiere.locator("strong, h3").first().innerText()).trim();
   const avant = await page.locator(".dsite-carte").count();
-  await premiere.getByRole("button", { name: gestion.t("Classer"), exact: true }).click();
+  // Refonte fidèle (maquette D) : « Classer » est dans le menu « … » de la ligne, à côté de « Confirmer ».
+  await premiere.locator(".dsite-plus-gestes").click();
+  await page.getByRole("menuitem", { name: gestion.t("Classer"), exact: true }).click();
   await gestion.dialogue().getByRole("button", { name: gestion.t("Classer"), exact: true }).click();
   await expect(page.locator(".dsite-carte")).toHaveCount(avant - 1);
   await gestion.aller("#/demandes?onglet=toutes");

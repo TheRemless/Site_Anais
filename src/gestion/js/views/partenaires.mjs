@@ -414,6 +414,16 @@ async function nouvelleTache(p, apres) {
 // ---- Tableau de prestations (fiche, écran Tarifs) ---------------------------------------------------------------
 // Tableau sur grand écran, cartes sur téléphone. Les colonnes net et marge n'existent qu'avec le droit.
 // `ordonnable` : flèches pour monter ou descendre un tarif dans son groupe (fiche du partenaire, audit n° 82).
+// Le détail d'une prestation (horaires, durée, capacité, inclus, conditions…), dépliable ; null quand il n'y a rien. Aussi pour l'écran Tarifs.
+export function detailPrestation(x) {
+  const d = x.details || {};
+  const items = [[N_("Horaires"), d.horaires], [N_("Durée"), d.duree], [N_("Capacité"), d.capacite], [N_("Bateau"), d.bateau], [N_("Pour qui"), d.qui], [N_("Inclus"), d.inclus], [N_("Frais de parc"), d.parc], [N_("Conditions"), d.conditions], [N_("Remarque"), d.note], [N_("Moteur"), d.moteur], [N_("Montant en thaï"), d.montant_thai], [N_("Prix affiché"), d.vente_texte]].filter(([, v]) => v !== undefined && v !== null && v !== "");
+  if (d.enfant !== undefined) items.push([N_("Enfant"), prix(d.enfant) + (d.thai_adulte ? tr(" (tarif thaï {adulte} adulte, {enfant} enfant)", { adulte: prix(d.thai_adulte), enfant: prix(d.thai_enfant) }) : "")]);
+  if (d.partenaires) items.push([N_("Concerne"), d.partenaires]);
+  if (!items.length) return null;
+  return h("details", { class: "detail-prestation" }, h("summary", null, tr("Détail")), items.map(([k, v]) => h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(k)), h("span", null, paragraphes(String(v))))));
+}
+
 export function tableauPrestations(lignes, { avecPartenaire = true, apres = () => {}, ordonnable = false } = {}) {
   const nets = voitNetsTarifs();
   const ecrit = peut("partenaires.ecrire");
@@ -428,14 +438,8 @@ export function tableauPrestations(lignes, { avecPartenaire = true, apres = () =
     }
   };
   const fleches = (x, i) => (ordonnable && ecrit && lignes.length > 1 ? h("span", { class: "ordre-tarif" }, h("button", { class: "bouton-icone secondaire", type: "button", disabled: i === 0, "aria-label": tr("Monter « {libelle} »", { libelle: x.libelle }), title: tr("Monter"), onclick: () => deplacerTarif(x, -1) }, "↑"), h("button", { class: "bouton-icone secondaire", type: "button", disabled: i === lignes.length - 1, "aria-label": tr("Descendre « {libelle} »", { libelle: x.libelle }), title: tr("Descendre"), onclick: () => deplacerTarif(x, 1) }, "↓")) : null);
-  const detail = (x) => {
-    const d = x.details || {};
-    const items = [[N_("Horaires"), d.horaires], [N_("Durée"), d.duree], [N_("Capacité"), d.capacite], [N_("Bateau"), d.bateau], [N_("Pour qui"), d.qui], [N_("Inclus"), d.inclus], [N_("Frais de parc"), d.parc], [N_("Conditions"), d.conditions], [N_("Remarque"), d.note], [N_("Moteur"), d.moteur], [N_("Montant en thaï"), d.montant_thai], [N_("Prix affiché"), d.vente_texte]].filter(([, v]) => v !== undefined && v !== null && v !== "");
-    if (d.enfant !== undefined) items.push([N_("Enfant"), prix(d.enfant) + (d.thai_adulte ? tr(" (tarif thaï {adulte} adulte, {enfant} enfant)", { adulte: prix(d.thai_adulte), enfant: prix(d.thai_enfant) }) : "")]);
-    if (d.partenaires) items.push([N_("Concerne"), d.partenaires]);
-    if (!items.length) return null;
-    return h("details", { class: "detail-prestation" }, h("summary", null, tr("Détail")), items.map(([k, v]) => h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(k)), h("span", null, paragraphes(String(v))))));
-  };
+  const detail = detailPrestation;
+
   const modif = (x) => (ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation(x, apres) }, tr("Modifier")) : null);
   const sousTexte = (x) => [x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, libelleUnite(x.unite), x.sur_place ? tr("à payer sur place") : ""].filter(Boolean).join(" · ");
   return [
