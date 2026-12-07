@@ -276,14 +276,15 @@ export function listeDossiers() {
   }
 
   function dessiner() {
+    // Le code de la recherche arrive au premier mot tapé : la liste affichée reste en place jusque-là.
+    if (vue !== "demandes" && filtre.q.trim() && !recherche) {
+      import("../dossiers-recherche-calc.mjs").then((m) => ((recherche = m), dessiner()), () => ((recherche = RECHERCHE_SIMPLE), dessiner()));
+      return;
+    }
     vider(corps);
     if (vue === "demandes") return dessinerDemandes();
     if (vue === "date") return dessinerParDate();
     const q = filtre.q.trim() !== "";
-    if (q && !recherche) {
-      import("../dossiers-recherche-calc.mjs").then((m) => ((recherche = m), dessiner()), () => ((recherche = RECHERCHE_SIMPLE), dessiner()));
-      return;
-    }
     const toutes = lignesCalculees();
     const garde = (tousFiltres().find(([k]) => k === filtre.onglet) || tousFiltres()[0])[2];
     // La recherche (D16) porte sur tous les dossiers, quel que soit le filtre : un dossier soldé ou annulé ne doit pas devenir introuvable.
@@ -444,10 +445,6 @@ export function listeDossiers() {
   function dessinerParDate() {
     const ajd = aujourdhui();
     const q = filtre.q.trim();
-    if (q && !recherche) {
-      import("../dossiers-recherche-calc.mjs").then((m) => ((recherche = m), dessiner()), () => ((recherche = RECHERCHE_SIMPLE), dessiner()));
-      return;
-    }
     remplir(outilsTel, chercheTel);
     remplir(filtresBureau, );
     const rs = resumes();

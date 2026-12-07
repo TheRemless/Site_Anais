@@ -244,16 +244,16 @@ th.montant { text-align: right; }
 .plus-n { font-size: 12px; color: var(--texte-2); white-space: nowrap; }
 .lst-etape { font-weight: 600; color: var(--teal-700); text-decoration: none; }
 .lst-etape:hover { text-decoration: underline; }
-.lst-zone.avec-panneau .col-etape, .lst-zone.avec-panneau .col-ref { display: none; }
+.lst-zone.avec-panneau .col-etape, .lst-zone.avec-panneau .col-ref { width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; }
 .lst-zone.avec-panneau .tableau-dossiers .col-client { width: 24%; }
 .lst-zone.avec-panneau .tableau-dossiers .col-date { width: 84px; }
 .lst-zone.avec-panneau .tableau-dossiers .col-statut { width: 118px; }
 .lst-zone.avec-panneau .tableau-dossiers .col-total { width: 80px; }
 .lst-zone.avec-panneau .tableau-dossiers .col-reste { width: 96px; }
 .lst-zone.avec-panneau .tableau-dossiers.agence .col-statut { width: 150px; }
-@media (max-width: 1180px) { .tableau-dossiers .col-etape { display: none; } }
-@media (max-width: 1040px) { .tableau-dossiers .col-ref { display: none; } .tableau-dossiers .col-statut { width: 120px; } }
-@media (min-width: 1240px) and (max-width: 1360px) { .lst-zone.avec-panneau .tableau-dossiers .col-intitule { display: none; } }
+@media (max-width: 1180px) { .tableau-dossiers .col-etape { display: none; } .tableau-dossiers th.col-etape, .tableau-dossiers td.col-etape { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } }
+@media (max-width: 1040px) { .tableau-dossiers .col-ref { display: none; } .tableau-dossiers th.col-ref, .tableau-dossiers td.col-ref { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } .tableau-dossiers .col-statut { width: 120px; } }
+@media (min-width: 1240px) and (max-width: 1360px) { .lst-zone.avec-panneau .tableau-dossiers .col-intitule { width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } }
 
 /* Par date : jours, heure, service, client, voucher, prix, contact. */
 .lst-services .col-heure { width: 62px; font-weight: 600; font-size: 13.5px; }
@@ -306,7 +306,7 @@ th.montant { text-align: right; }
 .lst .dsite-voir-message { margin: 2px 0 0; }
 .lst .dsite-etat { margin: 6px 0 0; }
 .lst .dsite-actions { margin-top: 8px; gap: 6px; }
-.lst .dsite-actions button { min-height: 36px; padding: 0 12px; font-size: 13.5px; }
+.lst .dsite-actions button { min-height: 44px; padding: 0 12px; font-size: 13.5px; }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .lst .dsite-liste { grid-template-columns: none; }
   .lst .dsite-carte { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; column-gap: 16px; align-items: start; }
@@ -470,3 +470,4 @@ th.montant { text-align: right; }
   .lst-nouveau-ecran .formulaire > .actions { bottom: var(--barre-basse); }
   .lst-nouveau-ecran .lst-aide-cat { display: block; margin: 8px 0; }
 }
+@media screen and (min-width: 900px) and (max-width: 1000px) { .lst .tableau-dossiers th.col-intitule, .lst .tableau-dossiers td.col-intitule { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } }
