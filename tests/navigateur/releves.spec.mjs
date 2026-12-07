@@ -175,7 +175,8 @@ test("factures : le filtre « Mois » nomme les mois, « Tout créer » passe le
   await gestion.aller("#/fiduciaire");
   const avant = await page.locator(".fid-facture").count();
   await page.getByRole("button", { name: /^Tout créer/ }).click();
-  await page.getByRole("dialog").getByRole("button", { name: gestion.t("Créer la facture") }).click();
+  // La confirmation dit le nombre : « Créer la facture » au singulier pour cent documents définitifs (audit argent du 07.12.2026).
+  await page.getByRole("dialog").getByRole("button", { name: /^(Tout créer|Create all) \(\d+\)/ }).click();
   // La démo porte des commissions datées dans le futur : les autres factures se créent, et chaque refus reste dans une liste, avec sa raison
   // et un lien vers son service (R468-14).
   const liste = page.locator(".fid-refus");
