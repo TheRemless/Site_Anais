@@ -76,6 +76,9 @@ export async function vueRetours(arg) {
     }),
     corps
   );
+  // Le nom d'avant des onglets, que les essais et les retours de l'éditeur citent.
+  const ongletsRt = racine.querySelector(".pil-onglets");
+  if (ongletsRt) ongletsRt.classList.add("rt-onglets");
   if ((onglet === "boite" || onglet === "usage") && !voit) {
     corps.append(vide(tr("Accès réservé"), tr("Cet écran est réservé au compte éditeur de l'outil.")));
     return racine;

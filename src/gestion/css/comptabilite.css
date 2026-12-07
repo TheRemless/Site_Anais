@@ -160,6 +160,8 @@
   .compta-lignes li { grid-template-columns: minmax(0, 1fr); padding: var(--espace-2) 0; }
   .compta-sujet > summary { padding: 6px 12px; }
   .compta-s-t { flex-direction: column; }
+  .compta-faite a { display: inline-flex; align-items: center; min-height: var(--cible); }
+  .compta-passage > ul > li > div, .compta-passage summary { min-height: var(--cible); }
 }
 
 /* Les onglets d'Argent : la période en segment carré, les chiffres en une boîte à cases (maquette D, « plt-resume »). */
