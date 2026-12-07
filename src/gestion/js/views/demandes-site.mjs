@@ -348,13 +348,15 @@ const carteAvec = (trouverFiche) => (d) => carte(d, trouverFiche);
 // ---- Chiffres : l'onglet vit dans demandes-site-suite.mjs (blocChiffres), chargé à la demande : cet écran est dans le code de l'accueil ----
 
 // ---- Écran ------------------------------------------------------------------------------------------------------------------
-export async function vueDemandesSite() {
+// `dansDossiers` : l'onglet « Demandes » de Dossiers (refonte fidèle, 07.12.2026) l'appelle sans son en-tête ; l'adresse #/demandes garde
+// l'écran entier, sous le même en-tête de section que Dossiers (titre et onglets « Dossiers / Par date / Demandes »).
+export async function vueDemandesSite({ dansDossiers = false } = {}) {
   // « Voir la demande » (toast après un lien posé depuis l'Assistant) : « ?onglet=traitees », pris une fois puis retiré de l'adresse.
   const voulu = new URLSearchParams(location.hash.split("?")[1] || "").get("onglet");
   if (["a_traiter", "traitees", "toutes"].includes(voulu)) {
     onglet = voulu;
     try {
-      history.replaceState(null, "", "#/demandes");
+      history.replaceState(null, "", dansDossiers ? "#/dossiers?vue=demandes" : "#/demandes");
     } catch {
       // adresse non modifiable : l'onglet reste choisi pour cet affichage
     }
@@ -379,12 +381,23 @@ export async function vueDemandesSite() {
           toast(tr("Nouvelle demande du site (démonstration)."));
         } }, tr("Simuler une demande"))
       : null;
+  const explication = h("p", { class: "sous dsite-explication" }, tr("Demandes envoyées par le formulaire du site pour « {nom} ». Le client a aussi écrit sur WhatsApp.", { nom: (entiteActive() || {}).nom || "" }));
+  // L'en-tête de Dossiers, chargé à la demande (listes-commun.mjs n'est pas dans le code de l'accueil, qui importe ce fichier).
+  const tete = dansDossiers ? null : (await import("./listes-commun.mjs")).teteSection({
+    titre: modeTaxi() ? tr("Courses") : tr("Dossiers"),
+    onglets: [
+      { libelle: modeTaxi() ? tr("Liste") : tr("Dossiers"), href: "#/dossiers" },
+      { libelle: tr("Par date"), href: "#/dossiers?vue=date" },
+      { libelle: tr("Demandes"), href: "#/demandes", actif: true, n: nouvelles.length },
+    ],
+  });
   return h(
     "div",
-    { "data-titre": tr("Demandes du site"), class: "dsite" },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Demandes du site")), h("p", { class: "sous" }, tr("Demandes envoyées par le formulaire du site pour « {nom} ». Le client a aussi écrit sur WhatsApp.", { nom: (entiteActive() || {}).nom || "" }))), simuler ? h("div", { class: "entete-actions" }, simuler) : null),
+    { "data-titre": tr("Demandes du site"), class: `dsite lst${dansDossiers ? " dsite-integre" : ""}`, ...(dansDossiers ? {} : { "data-large": "1" }) },
+    tete,
+    h("div", { class: "dsite-haut" }, choix.noeud, simuler),
+    explication,
     etat.brut.site_disponible === false ? h("p", { class: "bandeau-info", role: "status" }, tr("La base n'a pas encore les demandes du site (migration 30 à appliquer).")) : null,
-    choix.noeud,
     onglet === "chiffres"
       ? (await import("./demandes-site-suite.mjs")).blocChiffres(demandes, periode, (v) => ((periode = v), rafraichir()))
       : liste.length
