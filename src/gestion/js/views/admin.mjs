@@ -937,8 +937,8 @@ function dessinerUtilisateurs(zone, attente, rafraichir) {
 }
 
 export function vueAdmin() {
-  chargerFeuillePilotage();
   if (!estSuperAdmin()) return vide(tr("Accès réservé"), tr("Cet écran est réservé à l'administration de l'agence."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
+  chargerFeuillePilotage();
   const rafraichir = () => naviguer(location.hash);
   const entites = [...etat.brut.entites].sort((a, b) => a.ordre - b.ordre);
   const nbMembres = (id) => etat.brut.membres.filter((m) => m.entite_id === id).length;
