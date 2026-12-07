@@ -301,7 +301,7 @@
 .reg-lien[aria-current="true"] { background: var(--teal-100); color: var(--teal-700); font-weight: 600; }
 .reg-contenu { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .reg-tete { margin-bottom: var(--espace-3); }
-.reg-tete h1 { font-size: 20px; }
+.reg-tete .reg-rubrique { margin: 0; font-size: 20px; font-weight: 700; }
 .reg-retour { display: none; }
 .reglages-fidele fieldset { border-radius: var(--rayon-carte); }
 @media (min-width: 1180px) {

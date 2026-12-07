@@ -24,8 +24,6 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   const nbQuestions = questions.constats.length;
   // Expliquer la banque fait tomber une bonne part des questions : tant qu'il en reste, elles viennent après et repliées.
   const aExpliquer = c.entreprises.filter((e) => e.id === entite).reduce((s, e) => s + e.etapes.filter((x) => x.cle === "expliquer").reduce((t, x) => t + x.n, 0), 0);
-  // Ce qui empêche de dire « tout est fait » : une question, une recherche en échec, un relevé qui manque pour vérifier.
-  const manque = questions.bloques.some((b) => !b.debut);
   const nom = moisLong(`${mois}-01`);
   // Une seule entreprise détaillée : celle du menu.
   const plusieurs = false;
@@ -87,6 +85,8 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   };
   // ---- L'entreprise du menu : une liste plate d'étapes (maquette D) ----------------------------------------------------------------------------
   const ici = c.entreprises.find((e) => e.id === entite) || c.entreprises[0];
+  // L'état de la banque de l'entreprise du menu seule : ce que les autres ne prouvent pas ne la regarde pas.
+  const cIci = cloture({ ...d, acces: d.acces.filter((a) => a.id === ici.id) }, questions);
   const autres = c.entreprises.filter((e) => e !== ici);
   const etapesIci = utiles(ici ? ici.etapes : []);
   const ouvertesIci = etapesIci.filter((x) => x.etat !== "fait");
@@ -187,6 +187,8 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   // Les questions de l'entreprise du menu ; la pastille du menu compte celles de toutes les entreprises de la personne.
   const qIci = { ...questions, constats: questions.constats.filter((q) => q.entite_id === ici.id), plusTard: questions.plusTard.filter((q) => q.entite_id === ici.id), repondues: (questions.repondues || []).filter((q) => q.entite_id === ici.id), bloques: questions.bloques.filter((b) => !b.compte || !b.compte.entite_id || b.compte.entite_id === ici.id) };
   const nbQ = qIci.constats.length;
+  // Ce qui empêche de dire « tout est fait » : une question, une recherche en échec, un relevé qui manque pour vérifier.
+  const manqueIci = qIci.bloques.some((b) => !b.debut);
   const entier = mois === moisVoisin(ajd.slice(0, 7), -1);
   if (!questions.erreur && entier && !questions.bloques.some((b) => b.compte && b.compte.illisible)) retenirQuestions(nbQuestions, mois);
   const blocQ = blocQuestions({ questions: qIci, mois, ajd, sortie, adresse, plusieurs: false, entier: false, aExpliquer: 0 });
@@ -194,7 +196,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   const titreListe = !c.fini
     ? reste ? pluriel(reste, N_("Avant de boucler {mois}, il reste {n} étape"), N_("Avant de boucler {mois}, il reste {n} étapes"), { mois: nom }) : tr("Rien à faire avant la fin du mois")
     : reste ? pluriel(reste, N_("Avant de boucler {mois}, il reste {n} étape"), N_("Avant de boucler {mois}, il reste {n} étapes"), { mois: nom })
-    : !nbQ && !questions.erreur && !manque && !c.nonVerifiable ? tr("Tout est fait pour {mois}.", { mois: nom }) : tr("Les étapes de {mois} sont faites, mais tout n'a pas pu être vérifié en banque.", { mois: nom });
+    : !nbQ && !questions.erreur && !manqueIci && !cIci.nonVerifiable ? tr("Tout est fait pour {mois}.", { mois: nom }) : tr("Les étapes de {mois} sont faites, mais tout n'a pas pu être vérifié en banque.", { mois: nom });
   const liste = h(
     "section",
     { class: "compta-boite compta-liste", "aria-labelledby": "compta-titre" },
@@ -204,7 +206,8 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   // Les autres entreprises de la personne, en une ligne chacune : un toucher y change l'entreprise du menu.
   const blocAutres = autres.length
     ? h("section", { class: "compta-autres", "aria-labelledby": "compta-autres" }, h("h2", { id: "compta-autres", class: "compta-h" }, tr("Autres entreprises")), h("ul", { class: "compta-boite" }, autres.map((e) => {
-        const n = utiles(e.etapes).length ? e.reste + (questions.constats.some((q) => q.entite_id === e.id) ? 1 : 0) : 0;
+        // Ses questions de la banque comptent pour une étape, même quand aucune autre ne reste.
+        const n = e.reste + (questions.constats.some((q) => q.entite_id === e.id) ? 1 : 0);
         return h("li", null, h("a", { class: "compta-ligne", href: `${adresse({ onglet: null, extra: {} }).split("?")[0]}?entite=${e.id}` }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, e.nom)), h("span", { class: "compta-somme compta-doux" }, n ? pluriel(n, N_("{n} étape à finir"), N_("{n} étapes à finir")) : utiles(e.etapes).length ? (questions.erreur || c.nonVerifiable ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci")), icone("chevron-droite", 18)));
       })))
     : null;
@@ -215,7 +218,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
     !c.fini ? h("p", { class: "aide compta-etat" }, tr("Le mois n'est pas fini : les chiffres vont encore bouger.")) : null,
     etapesIci.length || nbQ ? liste : vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois.")),
     !nbQ && blocQ ? h("div", { class: "compta-questions-seules" }, blocQ) : null,
-    c.plusTard ? h("p", { class: "aide" }, pluriel(c.plusTard, N_("{n} montant noté dans les derniers jours du mois se vérifiera avec le relevé suivant."), N_("{n} montants notés dans les derniers jours du mois se vérifieront avec le relevé suivant."))) : null,
+    cIci.plusTard ? h("p", { class: "aide" }, pluriel(cIci.plusTard, N_("{n} montant noté dans les derniers jours du mois se vérifiera avec le relevé suivant."), N_("{n} montants notés dans les derniers jours du mois se vérifieront avec le relevé suivant."))) : null,
     blocPassages,
     blocBouge,
     (d.comptes.valeur || []).length ? ligneDelai([ici.id]) : null,

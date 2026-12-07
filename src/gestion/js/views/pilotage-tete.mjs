@@ -17,6 +17,8 @@ export function chargerFeuillePilotage() {
 function menuPlus(rares, libelleActif) {
   const details = h("details", { class: `pil-plus${libelleActif ? " actif" : ""}` });
   const fermer = (e) => {
+    // Écran quitté menu ouvert : l'écoute s'en va avec lui.
+    if (!details.isConnected) return document.removeEventListener("click", fermer, true);
     if (!details.contains(e.target)) details.open = false;
   };
   details.addEventListener("toggle", () => (details.open ? document.addEventListener("click", fermer, true) : document.removeEventListener("click", fermer, true)));

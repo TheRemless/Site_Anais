@@ -997,7 +997,7 @@ export function vueReglages() {
     aucun.hidden = n > 0;
   });
   let ongletCourant = "entreprise";
-  const titreRubrique = h("h1", null, tr("Entreprise"));
+  const titreRubrique = h("h2", { class: "reg-rubrique" }, tr("Entreprise"));
   const montrer = (cle, { ouvrir = true } = {}) => {
     ongletCourant = cle;
     titreRubrique.textContent = (ONGLETS.find(([k]) => k === cle) || [, tr("Réglages")])[1];
@@ -1008,7 +1008,8 @@ export function vueReglages() {
     groupes.filtrer("");
     aucun.hidden = true;
     for (const [k, el] of Object.entries(sections)) el.hidden = k !== cle;
-    for (const b of barre.children) b.setAttribute("aria-current", b.dataset.cle === cle ? "true" : "false");
+    // Sauvegarde et Historique sont rangées sous « Données » : toutes les rubriques du formulaire, où qu'elles soient.
+    for (const b of racine.querySelectorAll(".reg-lien[data-cle]")) b.setAttribute("aria-current", b.dataset.cle === cle ? "true" : "false");
     // Taxi n'a aucun document A4 ; ZTP n'a pas de voucher.
     const sansApercu = ["donnees", "ecrans", "vouchers", "thai", "historique"].includes(cle);
     zoneApercu.hidden = taxi || sansApercu;

@@ -282,6 +282,9 @@ const nouvelEnvoi = () => (typeof crypto !== "undefined" && crypto.randomUUID ? 
 let vueActive = null;
 // L'entrée « Ce que l'Assistant a fait » du menu Plus (coque, refonte du 06.12.2026) : elle paraît seulement si cet objet existe. Posé ici, donc dès que l'Assistant a été ouvert une fois.
 if (typeof window !== "undefined") window.G_ASSISTANT_HISTORIQUE = { href: "#/agent/historique" };
+// Téléphone : la personne a choisi la liste des conversations (« Conversations ») ; gardé pour la visite.
+let listeChoisie = false;
+
 export async function vueAgent(idOuvert = "") {
   if (vueActive) vueActive.quitter();
   if (arretDirectAgent) (arretDirectAgent(), (arretDirectAgent = null));
@@ -462,7 +465,7 @@ export async function vueAgent(idOuvert = "") {
       titre: tr("Assistant"),
       droite: [
         historique ? h("a", { class: "bouton secondaire petit agent-historique-lien", href: historique, "aria-label": tr("Ce que l'Assistant a fait"), title: tr("Ce que l'Assistant a fait") }, icone("journal", 16), h("span", null, tr("Historique"))) : null,
-        h("button", { class: "secondaire petit agent-vers-liste", type: "button", onclick: () => fermer() }, tr("Conversations")),
+        h("button", { class: "secondaire petit agent-vers-liste", type: "button", onclick: () => ((listeChoisie = true), fermer()) }, tr("Conversations")),
         h("button", { class: "principal petit agent-nouvelle", type: "button", "aria-label": tr("Nouvelle"), onclick: () => ((nouvelleDemandee = true), ouvrir("")) }, icone("ajouter", 18), h("span", null, tr("Nouvelle"))),
       ],
     })
@@ -648,6 +651,7 @@ export async function vueAgent(idOuvert = "") {
   // ouverture plus récente l'emporte sur une lecture plus lente (deux taps rapides n'affichent jamais le fil de la mauvaise conversation).
   let ouverture = 0;
   async function ouvrir(id, { question = null } = {}) {
+    listeChoisie = false;
     sauverConversation();
     detacherVivant();
     const cetteOuverture = ++ouverture;
@@ -1175,6 +1179,7 @@ export async function vueAgent(idOuvert = "") {
     if (!ancienne || ev.remplace) (renommerMemoire(ancienne ? ancienne.id : NOUVELLE, ev.id), synchro.renommer(ancienne ? ancienne.id : NOUVELLE, ev.id));
     noeudsDe = ev.id;
     idOuvert = ev.id;
+    racine.classList.remove("fil-nouveau");
     history.replaceState(null, "", `#/agent/${ev.id}`);
     colonneFil.querySelector(".agent-fil-tete")?.replaceWith(enTete());
     dessinerListe();
@@ -2838,7 +2843,8 @@ const remarquesCarte = (s) => {
   dessinerListe();
   if (idOuvert) await ouvrir(idOuvert === "nouvelle" ? "" : idOuvert);
   // Téléphone (maquette D) : l'Assistant s'ouvre sur une nouvelle conversation, la liste est derrière « Conversations ».
-  else if (matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches) await ouvrir("");
+  // Une fois la liste choisie (« Conversations »), elle reste à l'écran quand il se redessine, jusqu'à la prochaine conversation ouverte.
+  else if (!listeChoisie && matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches) await ouvrir("");
   else if (!matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches) {
     // Ordinateur : le fil d'une nouvelle conversation est prêt à droite.
     colonneFil.replaceChildren(enTete(), zoneFil, formulaire);
