@@ -289,37 +289,67 @@ th.montant { text-align: right; }
 .dsite-haut { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 8px; }
 .dsite-explication { margin: 0; font-size: 13px; color: var(--texte-2); }
 .lst.dsite > .puces, .lst .dsite .puces, .lst.dsite .puces { margin: 0 0 8px; }
+/* Une demande = une ligne (maquette D) : au bureau des cellules en colonnes sous un en-tête, au téléphone la ligne empilée. */
 .lst .dsite-liste { margin: 0; display: block; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: clip; }
-.lst .dsite-carte { padding: 10px 14px; border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; background: var(--surface); }
+.lst .dsite-entetes { display: none; }
+.lst .dsite-carte { padding: 8px 14px; border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; background: var(--surface); font-size: 13px; line-height: 1.35; }
 .lst .dsite-carte:last-child { border-bottom: 0; }
 .lst .dsite-carte.s-confirmee, .lst .dsite-carte.s-refusee, .lst .dsite-carte.s-classee { background: #fbfcfc; }
-.lst .dsite-tete { align-items: baseline; }
-.lst .dsite-reperes { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
-.lst .dsite-ref strong { font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
-.lst .dsite-ref-libelle { font-size: 12px; }
-.lst .dsite-ref { flex-direction: row; align-items: baseline; gap: 6px; }
-.lst .dsite-recue { font-size: 12.5px; }
-.lst .dsite-produit { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
-.lst .dsite-produit span { display: inline; margin-left: 6px; font-size: 13px; }
-.lst .dsite-quand { font-size: 13.5px; }
-.lst .dsite-client, .lst .dsite-detail { font-size: 13px; }
-.lst .dsite-voir-message { margin: 2px 0 0; }
-.lst .dsite-etat { margin: 6px 0 0; }
-.lst .dsite-actions { margin-top: 8px; gap: 6px; }
-.lst .dsite-actions button { min-height: 44px; padding: 0 12px; font-size: 13.5px; }
+.lst .dsite-carte small { display: block; font-size: 12px; color: var(--texte-2); overflow-wrap: anywhere; }
+.lst .dsite-carte .du { color: #8a5200; font-weight: 600; }
+.lst .dsite-carte .alerte { color: var(--danger); font-weight: 600; }
+.lst .dsite-c-ref .dsite-ref { margin: 0; display: block; }
+.lst .dsite-c-ref .dsite-ref-libelle { display: none; }
+.lst .dsite-c-ref .dsite-ref strong { font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--texte-2); }
+.lst .dsite-c-ref .dsite-ref.sans strong { font-weight: 500; }
+.lst .dsite-c-ref .dsite-numero { margin: 0; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--texte-2); }
+.lst .dsite-nom { font-size: 13.5px; font-weight: 600; }
+.lst .dsite-produit { margin: 0; font-size: 13px; font-weight: 400; }
+.lst .dsite-produit span { display: inline; margin-left: 6px; font-size: 12px; color: var(--texte-2); }
+.lst .dsite-voir-message { display: block; }
+.lst .dsite-voir-message .lien { min-height: 0; padding: 0; font-size: 12px; }
+.lst .dsite-contact { display: flex; align-items: center; gap: 6px; }
+.lst .dsite-contact .dsite-joindre { margin: 0; }
+.lst .dsite-ico { width: 44px; min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.lst .dsite-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.lst .dsite-actions button { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+.lst .dsite-actions .dsite-plus-gestes { width: 44px; padding: 0; justify-content: center; }
+.lst .dsite-c-plus:empty { display: none; }
+.lst .dsite-c-plus { display: grid; gap: 4px; }
+.lst .dsite-c-plus > :not(.dsite-suite) { margin: 0; }
+.lst .dsite-c-plus .dsite-suite { margin: 0; }
+.lst .dsite-c-plus .dsite-suite:empty { display: none; }
+.lst .dsite-etat { margin: 0; font-size: 12.5px; }
+.lst .dsite-simuler { min-height: 44px; font-size: 13px; }
+.lst .dsite-eff-tel { display: none; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .lst .dsite-c-date .dsite-eff-tel { display: inline; } }
+.dsite-menu { display: grid; gap: 8px; }
+.dsite-menu button { min-height: 44px; justify-content: flex-start; }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
-  .lst .dsite-liste { grid-template-columns: none; }
-  .lst .dsite-carte { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; column-gap: 16px; align-items: start; }
-  .lst .dsite-carte > * { grid-column: 1 / 3; }
-  .lst .dsite-carte > .dsite-tete { grid-column: 1 / 3; }
-  .lst .dsite-carte > .dsite-actions { grid-column: 3; grid-row: 1 / span 4; margin-top: 0; justify-content: flex-end; max-width: 360px; }
+  .lst .dsite-entetes, .lst .dsite-carte { display: grid; grid-template-columns: 118px minmax(120px, 1.1fr) minmax(160px, 2fr) 100px 120px 100px 150px; column-gap: 12px; align-items: center; }
+  .lst .dsite-entetes { padding: 0 14px; height: 32px; background: #eef4f4; border-bottom: 1px solid var(--bord-fort); font-size: 12px; font-weight: 600; color: var(--texte-2); }
+  .lst .dsite-c-plus { grid-column: 2 / -1; }
+  .lst .dsite-c-plus:not(:empty) { padding-top: 4px; }
+  .lst .dsite-actions { justify-content: flex-end; flex-wrap: nowrap; }
+  .lst .dsite-contact .dsite-ico { width: 40px; min-width: 40px; min-height: 44px; }
 } }
 @media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .lst .dsite-liste { margin: 0 -16px; border-left: 0; border-right: 0; border-radius: 0; }
-  .lst .dsite-carte { padding: 10px 16px; }
-  .lst .dsite-actions button { min-height: 44px; }
-  .lst .dsite-actions .principal { flex: 0 1 auto; }
-  .lst .dsite-actions .secondaire { flex: 0 1 auto; }
+  .lst .dsite-carte { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "client contact" "quoi quoi" "date date" "actions actions" "plus plus" "ref ref"; column-gap: 8px; row-gap: 2px; padding: 10px 16px; }
+  .lst .dsite-c-client { grid-area: client; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .lst .dsite-c-client small { display: inline; white-space: nowrap; }
+  .lst .dsite-nom { font-size: 15px; }
+  .lst .dsite-contact { grid-area: contact; }
+  .lst .dsite-c-quoi { grid-area: quoi; }
+  .lst .dsite-produit { font-size: 14px; }
+  .lst .dsite-c-date { grid-area: date; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; font-size: 13.5px; }
+  .lst .dsite-c-date small { display: inline; font-size: 13.5px; color: inherit; }
+  .lst .dsite-c-date small::before { content: "· "; }
+  .lst .dsite-c-eff { display: none; }
+  .lst .dsite-actions { grid-area: actions; margin-top: 4px; }
+  .lst .dsite-c-plus { grid-area: plus; }
+  .lst .dsite-c-ref { grid-area: ref; display: flex; gap: 8px; align-items: baseline; }
+  .lst .dsite-c-ref .dsite-ref strong, .lst .dsite-c-ref .dsite-numero { font-size: 12px; }
 }
 .lst .lst-ch input { width: 260px; min-height: 36px; padding: 6px 36px 6px 32px; }
 .lst-somme-ligne { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -493,3 +523,71 @@ th.montant { text-align: right; }
 .lst-zone.avec-panneau .tableau-dossiers.type-ag .col-client { width: 20%; }
 .lst-zone.avec-panneau .tableau-dossiers.type-ag .col-statut { width: 168px; }
 .lst-zone.avec-panneau .tableau-dossiers.type-ag .col-total, .lst-zone.avec-panneau .tableau-dossiers.type-ag .col-reste { width: 92px; }
+
+/* Panneau des dossiers (maquette D) : une colonne pleine hauteur collée au bord droit de la fenêtre, un filet à gauche, sans cadre ; il reste en
+   vue pendant le défilement de la liste. La colonne de la liste garde l'en-tête, les outils et le tableau. */
+.lst-colonne { min-width: 0; }
+@media (min-width: 1240px) {
+  .lst-zone.avec-panneau { grid-template-columns: minmax(0, 1fr) 380px; gap: 0; }
+  .lst-zone.avec-panneau > .lst-colonne { padding-right: 16px; }
+  .lst-zone.avec-panneau > .dossiers-panneau { align-self: stretch; margin: -20px -24px -40px 0; }
+  .lst-zone.avec-panneau .panneau-dossier { position: sticky; top: 0; height: 100dvh; max-height: none; border: 0; border-left: 1px solid var(--bord-fort); border-radius: 0; box-shadow: none; overflow-y: auto; }
+}
+
+/* Tarifs : un tableau groupé par « Partenaire · groupe » (maquette D) ; la ligne ouvre la prestation. */
+.lst-tarifs .col-unite { width: 130px; }
+.lst-tarifs .col-vente, .lst-tarifs .col-net { width: 100px; }
+.lst-tarifs .col-marge { width: 120px; }
+.lst-tarifs .col-marge small { display: inline; font-size: 12px; color: var(--texte-2); }
+.lst-tarifs tr.groupe th a { color: var(--teal-700); font-weight: 600; text-decoration: none; }
+.lst-tarifs tr.groupe th a:hover { text-decoration: underline; }
+.lst-tarifs tr.inactif td { color: var(--texte-2); }
+.lst-tarifs .detail-prestation { margin-top: 2px; font-size: 12px; }
+.lst-tarifs-liste .l-groupe a { color: var(--teal-700); text-decoration: none; }
+.lst-liste .lst-ligne-bouton { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 7px 16px; min-height: 44px; border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; background: none; color: var(--texte); text-align: left; font: inherit; font-weight: 400; line-height: 1.3; }
+.lst-liste .lst-ligne-bouton:active { background: var(--teal-100); }
+
+/* Trajets : le tableau dans sa boîte (maquette D), compagnie en couleur, période et net enfant en petit. */
+.lst-trajets { table-layout: auto; }
+.lst-trajets .lst-cie { color: var(--teal-700) !important; }
+.lst-trajets .col-act { text-align: right; white-space: nowrap; }
+.lst-trajets .col-act button { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+.lst-trajets tr.inactif td { color: var(--texte-2); }
+.lst-trajets .marge .tag { font-size: 11.5px; }
+.tableau-dossiers .col-conf { width: 120px; } .tableau-dossiers .col-com { width: 130px; } .lst-zone.avec-panneau .col-com { width: 0; padding: 0 !important; overflow: hidden; visibility: hidden; font-size: 0; }
+
+/* Fiche client : sa barre propre (maquette D). Au téléphone elle remplace la barre du haut de la coque, collée en haut, pleine largeur. */
+.cf-barre { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
+.cf-barre .cf-retour { margin: 0; }
+.cf-barre-droite { display: inline-flex; align-items: center; gap: 2px; }
+.cf-voisin, .cf-menu { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--texte-2); }
+span.cf-voisin { opacity: 0.35; }
+.lst-menu { display: grid; gap: 8px; }
+.lst-menu button { min-height: 44px; justify-content: flex-start; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .cf-barre { position: sticky; top: 0; z-index: 12; margin: -16px -16px 8px; padding: env(safe-area-inset-top) 4px 0 8px; min-height: calc(52px + env(safe-area-inset-top)); background: var(--surface); border-bottom: 1px solid var(--bord); }
+}
+
+/* Tableau Dossiers : le statut en encre (la jauge dit l'état), le rouge pour l'annulé seulement ; colonnes d'argent plus larges quand la devise
+   est écrite sur chaque ligne (liste en plusieurs devises). */
+.tableau-dossiers .lst-statut:not(.alerte) { color: var(--texte); font-weight: 500; }
+.tableau-dossiers .lst-statut.du .jauge { color: #8a5200; }
+.tableau-dossiers .lst-statut.ok .jauge { color: var(--texte); }
+.tableau-dossiers.multi-devise .col-total, .tableau-dossiers.multi-devise .col-reste { width: 124px; }
+.tableau-dossiers .col-total small { white-space: normal; }
+.lst-liste > li.l-groupe > a { display: inline; padding: 0; border: 0; min-height: 0; }
+.lst .dsite-actions { flex-wrap: nowrap; }
+.lst .dsite-actions .principal, .lst .dsite-actions .secondaire { flex: 0 0 auto; }
+.lst .dsite-c-plus .dsite-voir-message { margin: 0; }
+.lst .dsite-carte small.dsite-eff-tel { display: none; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .lst .dsite-carte small.dsite-eff-tel { display: inline; } }
+/* Panneau ouvert : la recherche se resserre (maquette), « Nouveau dossier » reste entier. */
+@media (min-width: 1240px) { .lst-zone.avec-panneau .lst-tete .lst-ch input { width: 170px; } .lst-zone.avec-panneau .lst-tete { gap: 12px; } .lst-zone.avec-panneau .lst-onglets a { padding: 0 8px; } }
+.lst-trajets td:nth-child(2) { min-width: 280px; }
+.lst-trajets td.montant, .lst-trajets th.montant, .lst-trajets td.num { width: 1%; white-space: nowrap; }
+.lst-trajets td.col-cie { min-width: 150px; }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst .dsite-carte > :not(.dsite-c-plus) { grid-row: 1; }
+  .lst .dsite-c-ref { grid-column: 1; } .lst .dsite-c-client { grid-column: 2; } .lst .dsite-c-quoi { grid-column: 3; } .lst .dsite-c-date { grid-column: 4; } .lst .dsite-c-eff { grid-column: 5; } .lst .dsite-contact { grid-column: 6; } .lst .dsite-carte > .dsite-actions { grid-column: 7; }
+  .lst .dsite-c-plus { grid-row: 2; }
+} }

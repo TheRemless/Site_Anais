@@ -33,12 +33,12 @@ export const statutJauge = (code, libelle, ton = "") => h("span", { class: `lst-
 
 // En-tête de section : titre, onglets (liens : l'adresse dit l'onglet, le retour arrière le retrouve), et à droite ce que l'écran y met.
 // `onglets` : [{ libelle, href, actif, n }].
-export function teteSection({ titre, onglets = [], droite = null, sous = null }) {
+export function teteSection({ titre, onglets = [], droite = null, sous = null, aide = null }) {
   chargerListesCss();
   return h(
     "div",
     { class: `lst-tete${onglets.length ? " avec-onglets" : ""}` },
-    h("div", { class: "lst-titre" }, h("h1", null, titre), sous ? h("span", { class: "lst-sous" }, sous) : null),
+    h("div", { class: "lst-titre" }, h("h1", { title: aide }, titre), sous ? h("span", { class: "lst-sous" }, sous) : null),
     onglets.length
       ? h(
           "nav",
@@ -132,4 +132,16 @@ export function ongletsPartenaires(actif) {
   if (moduleActif("trajets")) o.push(["trajets", N_("Trajets"), "#/trajets"], ["regles", N_("Règles"), "#/regles"]);
   if (agentActif(etat.db && etat.db.reglages) && peut("partenaires.lire") && peut("dossiers.ecrire")) o.push(["temps", N_("Temps de trajet"), "#/temps-trajets"]);
   return o.map(([cle, libelle, href]) => ({ libelle: tr(libelle), href, actif: cle === actif }));
+}
+
+// Un menu « … » : ancré sous son bouton à la souris, en feuille au doigt (même règle que les menus de l'Assistant). `entrees` : [[libellé, geste]].
+export async function menuGestes(bouton, titre, entrees) {
+  const m = await import("./agent-menu.mjs");
+  let fermer = () => {};
+  if (m.menuAncrePossible()) {
+    fermer = m.menuAncre(bouton, tr("Plus d'actions : {libelle}", { libelle: titre }), h("div", null, entrees.map(([libelle, faire]) => h("button", { type: "button", onclick: () => (fermer(), faire()) }, libelle))));
+    return;
+  }
+  const { modal } = await import("../ui.mjs");
+  fermer = modal(tr("Plus d'actions : {libelle}", { libelle: titre }), h("div", { class: "modal-corps lst-menu" }, entrees.map(([libelle, faire]) => h("button", { class: "secondaire", type: "button", onclick: () => (fermer(), faire()) }, libelle))), { feuille: true, protege: false });
 }

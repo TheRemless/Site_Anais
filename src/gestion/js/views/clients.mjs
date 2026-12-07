@@ -4,7 +4,7 @@ import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs
 import { formatMontant, formatDate } from "../calc.mjs";
 import { pastille, vide, introuvable, voyageTexte } from "./commun.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
-import { teteSection, champCherche, filtresBoutons, jourRelatif } from "./listes-commun.mjs";
+import { teteSection, champCherche, filtresBoutons, jourRelatif, menuGestes } from "./listes-commun.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
 import { aRendre, infosLigne } from "../dossiers-liste-calc.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
@@ -292,6 +292,7 @@ export function listeClients() {
     const choisir = (v) => ((filtre.vue = v), dessiner());
     outils.replaceChildren(...[h("div", { class: "lst-rangee seul" }, chercheTel, nouveau ? nouveau() : h("span")), h("div", { class: "lst-boutons-tel" }, filtresBoutons({ libelle: tr("Filtrer"), principaux: options, valeur: filtre.vue, onchange: choisir })), h("div", { class: "lst-somme" }, ...totaux(lignes))]);
     filtresB.replaceChildren(filtresBoutons({ libelle: tr("Filtrer"), principaux: options, valeur: filtre.vue, onchange: choisir }));
+    ordreClients = lignes.map((x) => x.c.id);
     if (!lignes.length) return corps.replaceChildren(h("div", { class: "lst-vide" }, h("p", null, etat.db.clients.length ? tr("Aucun client ne correspond") : tr("Aucun client")), h("p", { class: "aide" }, etat.db.clients.length ? tr("Essayez une autre recherche.") : tr("Les clients se créent avec leur premier dossier, ou avec le bouton ci-dessus."))));
     const reste = (x) => (voir && x.rendre.size ? h("strong", { class: "alerte" }, sommeTexte(x.rendre)) : voir && x.doit ? h("strong", { class: "du" }, sommeTexte(x.reste)) : null);
     const dossiersTexte = (x) => (x.n ? pluriel(x.n, N_("{n} dossier"), N_("{n} dossiers")) : tr("Aucun dossier"));
@@ -327,6 +328,9 @@ export function listeClients() {
     corps
   );
 }
+
+// L'ordre des clients de la dernière liste affichée : les flèches de la fiche le suivent.
+let ordreClients = [];
 
 // L'onglet ouvert de chaque fiche client (Dossiers ou Coordonnées), gardé pendant la visite : le retour depuis un dossier le retrouve.
 const ongletFiche = new Map();
@@ -391,10 +395,25 @@ export function ficheClient(id) {
     zoneEffacer(client)
   );
   choisir(onglet);
+  // La barre propre de la fiche (maquette D) : « ‹ Clients », le client précédent et le suivant dans l'ordre de la liste affichée, « … ». Au téléphone
+  // elle remplace la barre du haut et la barre du bas de la coque (data-tete-propre) ; tout reste joignable par le retour et le menu.
+  const ordre = ordreClients.includes(id) ? ordreClients : [];
+  const rang = ordre.indexOf(id);
+  const voisin = (sens, libelle, nomIcone) => {
+    const autre = rang >= 0 ? ordre[rang + sens] : null;
+    return autre ? h("a", { class: "bouton-icone cf-voisin", href: `#/client/${autre}`, "aria-label": libelle, title: libelle }, icone(nomIcone, 20)) : h("span", { class: "bouton-icone cf-voisin", "aria-hidden": "true" }, icone(nomIcone, 20));
+  };
+  const gestes = [
+    [tr("Coordonnées"), () => choisir("coordonnees")],
+    ...(peut("dossiers.ecrire") ? [[tr("Nouveau dossier"), () => naviguer(`#/dossiers/nouveau?client=${id}`)]] : []),
+    ...(fusion ? [[tr("Fusionner avec…"), () => ouvrirFusion(client)]] : []),
+    [tr("Tous les clients"), () => naviguer("#/clients")],
+  ];
+  const menu = h("button", { class: "bouton-icone cf-menu", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: nomClient(client) }), title: tr("Plus d'actions"), onclick: (e) => menuGestes(e.currentTarget, nomClient(client), gestes) }, icone("ellipsis", 22));
   return h(
     "div",
-    { class: "lst cf", "data-titre": nomClient(client) },
-    h("a", { class: "retour cf-retour", href: "#/clients" }, tr("Clients")),
+    { class: "lst cf", "data-titre": nomClient(client), "data-tete-propre": "" },
+    h("div", { class: "cf-barre" }, h("a", { class: "retour cf-retour", href: "#/clients" }, tr("Clients")), h("span", { class: "cf-barre-droite" }, voisin(-1, tr("Client précédent"), "chevron-gauche"), voisin(1, tr("Client suivant"), "chevron-droite"), menu)),
     h("div", { class: "cf-tete" }, h("h1", null, nomClient(client), etiquette(client)), client.telephone ? h("span", { class: "cf-tel num" }, client.telephone) : null),
     // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil).
     tel ? h("div", { class: "cf-joindre" }, h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")), waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null) : null,

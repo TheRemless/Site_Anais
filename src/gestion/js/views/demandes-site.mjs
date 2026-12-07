@@ -282,10 +282,42 @@ const ficheConnue = (d, trouverFiche) => (numeroWhatsApp(d) ? trouverFiche(numer
 
 // Sous la carte, chargé à la demande (demandes-site-suite.mjs) : « Appeler » (toute demande qui a un numéro, sans droit d'écriture), qui a traité la demande et quand,
 // ce que devient le dossier créé, le lieu de pickup qui manque.
-function suiteDeLaCarte(d) {
+// `appel` : la cellule « Contacter » de la ligne, où « Appeler » se pose (en icône) quand la suite arrive.
+function suiteDeLaCarte(d, appel = null) {
   const zone = h("div", { class: "dsite-suite" });
-  import("./demandes-site-suite.mjs").then((m) => zone.replaceChildren(...m.suiteCarte(d)), (err) => console.error("demandes du site : suite de la carte", err));
+  import("./demandes-site-suite.mjs").then((m) => {
+    const noeuds = m.suiteCarte(d);
+    const joindre = noeuds.find((n) => n.classList && n.classList.contains("dsite-joindre"));
+    if (joindre && appel) appel.replaceWith(joindre);
+    zone.replaceChildren(...noeuds.filter((n) => n !== joindre || !appel));
+  }, (err) => console.error("demandes du site : suite de la carte", err));
   return zone;
+}
+
+// Une demande = une ligne dense de la maquette D (refonte fidèle, 07.12.2026) : réf., client et l'heure de réception, prestation, date voulue,
+// personnes, Appeler et WhatsApp, puis « Confirmer » et « … » (Modifier, Refuser, Il n'a pas écrit, Classer). Au bureau les cellules s'alignent en
+// colonnes sous un en-tête ; au téléphone elles s'empilent comme la ligne de la maquette. Ce qui ne tient pas dans une cellule (fiche retrouvée,
+// champs du carnet, état d'une demande traitée, dossier récent du même numéro, suite D18) passe dans la ligne du dessous, en petit.
+const demainDe = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+function quandDemande(d) {
+  if (!d.date_service) return h("span", { class: "du" }, tr("Date à préciser"));
+  const ajd = aujourdhui();
+  if (d.date_service === ajd) return h("span", { class: "alerte" }, tr("Part aujourd'hui"));
+  if (d.date_service === demainDe(ajd)) return h("span", { class: "alerte" }, tr("Part demain"));
+  return h("span", null, jourCourt(d.date_service));
+}
+// Le menu « … » de la ligne : ancré sous le bouton à la souris, en feuille au doigt (même règle que les menus de l'Assistant).
+async function ouvrirMenuDemande(bouton, d, entrees) {
+  const titre = tr("Plus d'actions : {libelle}", { libelle: d.nom || titreDemande(d) });
+  const m = await import("./agent-menu.mjs");
+  if (m.menuAncrePossible()) {
+    let fermer = () => {};
+    const contenu = h("div", null, entrees.map(([libelle, faire]) => h("button", { type: "button", onclick: () => (fermer(), faire()) }, libelle)));
+    fermer = m.menuAncre(bouton, titre, contenu);
+    return;
+  }
+  let fermer = () => {};
+  fermer = modal(titre, h("div", { class: "modal-corps dsite-menu" }, entrees.map(([libelle, faire]) => h("button", { class: "secondaire", type: "button", onclick: () => (fermer(), faire()) }, libelle))), { feuille: true, protege: false });
 }
 
 function carte(d, trouverFiche) {
@@ -294,53 +326,69 @@ function carte(d, trouverFiche) {
   const connue = carnet && d.statut === "nouvelle" ? ficheConnue(d, trouverFiche) : null;
   const option = titreOption(d);
   const dossier = d.dossier_id ? etat.db.dossiers.find((x) => x.id === d.dossier_id) : null;
-  const quand = [jourCourt(d.date_service), d.heure].filter(Boolean).join(" · ");
   const changes = (d.decision && d.decision.changements) || [];
-  return h(
-    "li",
-    { class: `dsite-carte s-${d.statut}`, "data-id": d.id },
-    h("div", { class: "dsite-tete" }, blocReference(d), h("span", { class: "dsite-recue" }, carnet ? h("span", { class: "tag dsite-source" }, libelleAffiche(d)) : null, recue(d.created_at))),
-    h("h3", { class: "dsite-produit" }, titreDemande(d), option ? h("span", null, option) : null),
-    // Une demande du carnet montre tous ses champs dans la liste ci-dessous : pas de doublon en tête de carte.
-    carnet ? null : h("p", { class: "dsite-quand" }, [quand || tr("Date à préciser"), personnes(d)].filter(Boolean).join(" · ")),
-    carnet ? null : h("p", { class: "dsite-client" }, [d.nom, d.pickup].filter(Boolean).join(" · ") || tr("Nom non donné")),
-    carnet ? champsDuCarnet(d) : null,
-    connue ? h("p", { class: "dsite-detail dsite-fiche" }, tr("Fiche retrouvée par son numéro : {nom}", { nom: nomClient(connue) }), etiquetteClient(connue) ? ` (${etiquetteClient(connue)})` : "") : null,
-    !carnet && d.total_estime ? h("p", { class: "dsite-detail" }, tr("Prix indiqué sur le site : {prix}", { prix: formatMontant(d.total_estime, d.devise || "THB") })) : null,
-    d.page_url ? h("p", { class: "dsite-detail" }, tr("Page : {page}", { page: carnet ? titreCarnet(d) : cheminPage(d.page_url) })) : null,
-    // Carnet : Nani valide d'abord avec le partenaire, en dehors de l'outil ; la demande reste une demande tant que le dossier n'est pas créé.
-    carnet && d.statut === "nouvelle" ? h("p", { class: "aide dsite-carnet-aide" }, tr("Validez d'abord avec le partenaire, en dehors de l'outil. La demande reste à traiter tant que le dossier n'est pas créé.")) : null,
-    // Sur chaque carte, traitée ou non : le message du client tel qu'il l'a envoyé (Jérémy, 19.11.2026).
-    h("p", { class: "dsite-voir-message" }, boutonMessageClient(d)),
-    d.statut !== "nouvelle"
-      ? h(
-          "p",
-          { class: "dsite-etat" },
-          h("span", { class: `tag dsite-statut s-${d.statut}` }, tr(STATUTS_DEMANDE[d.statut])),
-          dossier ? h("a", { href: `#/dossier/${dossier.id}` }, tr("Dossier {ref}", { ref: dossier.ref })) : null,
-          changes.length ? h("span", { class: "dsite-detail" }, pluriel(changes.length, N_("changement"), N_("changements"))) : null,
-          // Reliée par le dossier créé depuis WhatsApp ou l'Assistant (migration 72) : pas de réponse préparée ici.
-          d.decision && d.decision.relie ? h("span", { class: "dsite-detail" }, tr("Reliée au dossier créé depuis WhatsApp ou l'Assistant")) : null
-        )
-      : null,
-    // Avant « Confirmer » : le même numéro a déjà un dossier récent dans cette entreprise (migration 72).
-    d.statut === "nouvelle" ? avertissementDossier(d) : null,
-    suiteDeLaCarte(d),
+  const numero = numeroWhatsApp(d);
+  const nom = d.nom || tr("Nom non donné");
+  // Le détail de la prestation en petit : lieu de pickup, prix indiqué sur le site, page, le message du client.
+  const detail = [!carnet && d.pickup ? d.pickup : "", !carnet && d.total_estime ? tr("Prix indiqué sur le site : {prix}", { prix: formatMontant(d.total_estime, d.devise || "THB") }) : "", d.page_url ? tr("Page : {page}", { page: carnet ? titreCarnet(d) : cheminPage(d.page_url) }) : ""].filter(Boolean);
+  const classer = () => import("./demandes-site-suite.mjs").then((m) => m.classer(d, async () => dejaTraitee(d) || (await dejaTraiteeEnBase(d)), rafraichir));
+  const autres = [
+    [tr("Modifier"), () => ouvrirModifier(d)],
+    [tr("Refuser"), () => ouvrirRefus(d)],
+    ...(numero ? [[tr("Il n'a pas écrit"), () => ouvrirSansMessage(d)]] : []),
+    [tr("Classer"), classer],
+  ];
+  // Le message du client tel qu'il l'a envoyé, sur chaque ligne, traitée ou non, quel que soit le droit d'écrire (Jérémy, 19.11.2026).
+  const voirMessage = h("p", { class: "dsite-voir-message" }, boutonMessageClient(d));
+  const actions =
     d.statut === "nouvelle" && ecrit
       ? h(
           "div",
           { class: "dsite-actions" },
-          h("button", { class: "principal", type: "button", onclick: () => confirmer_(d) }, carnet ? tr("Créer le dossier") : tr("Confirmer")),
-          h("button", { class: "secondaire", type: "button", onclick: () => ouvrirModifier(d) }, tr("Modifier")),
-          h("button", { class: "secondaire", type: "button", onclick: () => ouvrirRefus(d) }, tr("Refuser")),
-          numeroWhatsApp(d) ? h("button", { class: "secondaire", type: "button", onclick: () => ouvrirSansMessage(d) }, icone("whatsapp", 16), tr("Il n'a pas écrit")) : null,
-          h("button", { class: "lien", type: "button", onclick: () => import("./demandes-site-suite.mjs").then((m) => m.classer(d, async () => dejaTraitee(d) || (await dejaTraiteeEnBase(d)), rafraichir)) }, tr("Classer"))
+          h("button", { class: "principal petit", type: "button", onclick: () => confirmer_(d) }, carnet ? tr("Créer le dossier") : tr("Confirmer")),
+          h("button", { class: "secondaire petit bouton-menu dsite-plus-gestes", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: nom }), title: tr("Plus d'actions"), onclick: (e) => ouvrirMenuDemande(e.currentTarget, d, autres) }, icone("ellipsis", 20))
         )
       : d.statut === "confirmee" && d.decision && d.decision.relie && boutonDelier(d)
         ? h("div", { class: "dsite-actions" }, boutonDelier(d))
-      : (d.statut === "confirmee" && d.decision && d.decision.final) || d.statut === "refusee"
-        ? h("div", { class: "dsite-actions" }, h("button", { class: "secondaire petit", type: "button", onclick: () => revoirReponse(d) }, icone("copier", 16), tr("Revoir la réponse")))
-        : null
+        : (d.statut === "confirmee" && d.decision && d.decision.final) || d.statut === "refusee"
+          ? h("div", { class: "dsite-actions" }, h("button", { class: "secondaire petit", type: "button", onclick: () => revoirReponse(d) }, icone("copier", 16), tr("Revoir la réponse")))
+          : null;
+  const contact = h("div", { class: "dsite-contact" }, h("span", { class: "dsite-appel" }), numero ? h("a", { class: "bouton secondaire dsite-ico", href: `https://wa.me/${numero.replace(/^\+/, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }), title: tr("WhatsApp") }, icone("whatsapp", 18)) : null);
+  const suite = suiteDeLaCarte(d, contact.querySelector(".dsite-appel"));
+  return h(
+    "li",
+    { class: `dsite-carte s-${d.statut}`, "data-id": d.id },
+    h("div", { class: "dsite-c-ref" }, blocRef(d), blocNumero(d)),
+    h("div", { class: "dsite-c-client" }, h("strong", { class: "dsite-nom" }, nom), h("small", null, carnet ? h("span", { class: "tag dsite-source" }, libelleAffiche(d)) : null, tr("reçue {quand}", { quand: recue(d.created_at) }))),
+    h("div", { class: "dsite-c-quoi" }, h("h3", { class: "dsite-produit" }, titreDemande(d), option ? h("span", null, option) : null), detail.length ? h("small", { class: "dsite-detail" }, detail.join(" · ")) : null),
+    carnet ? h("div", { class: "dsite-c-date" }) : h("div", { class: "dsite-c-date" }, quandDemande(d), d.heure ? h("small", null, d.heure) : null, personnes(d) ? h("small", { class: "dsite-eff-tel" }, personnes(d)) : null),
+    h("div", { class: "dsite-c-eff" }, carnet ? null : personnes(d)),
+    contact,
+    h(
+      "div",
+      { class: "dsite-c-plus" },
+      // Le message du client tel qu'il l'a envoyé, sur chaque ligne, traitée ou non (Jérémy, 19.11.2026).
+      voirMessage,
+      carnet ? champsDuCarnet(d) : null,
+      connue ? h("p", { class: "dsite-detail dsite-fiche" }, tr("Fiche retrouvée par son numéro : {nom}", { nom: nomClient(connue) }), etiquetteClient(connue) ? ` (${etiquetteClient(connue)})` : "") : null,
+      // Carnet : Nani valide d'abord avec le partenaire, en dehors de l'outil ; la demande reste une demande tant que le dossier n'est pas créé.
+      carnet && d.statut === "nouvelle" ? h("p", { class: "aide dsite-carnet-aide" }, tr("Validez d'abord avec le partenaire, en dehors de l'outil. La demande reste à traiter tant que le dossier n'est pas créé.")) : null,
+      d.statut !== "nouvelle"
+        ? h(
+            "p",
+            { class: "dsite-etat" },
+            h("span", { class: `tag dsite-statut s-${d.statut}` }, tr(STATUTS_DEMANDE[d.statut])),
+            dossier ? h("a", { href: `#/dossier/${dossier.id}` }, tr("Dossier {ref}", { ref: dossier.ref })) : null,
+            changes.length ? h("span", { class: "dsite-detail" }, pluriel(changes.length, N_("changement"), N_("changements"))) : null,
+            // Reliée par le dossier créé depuis WhatsApp ou l'Assistant (migration 72) : pas de réponse préparée ici.
+            d.decision && d.decision.relie ? h("span", { class: "dsite-detail" }, tr("Reliée au dossier créé depuis WhatsApp ou l'Assistant")) : null
+          )
+        : null,
+      // Avant « Confirmer » : le même numéro a déjà un dossier récent dans cette entreprise (migration 72).
+      d.statut === "nouvelle" ? avertissementDossier(d) : null,
+      suite
+    ),
+    actions || h("div", { class: "dsite-actions" })
   );
 }
 
@@ -375,7 +423,7 @@ export async function vueDemandesSite({ dansDossiers = false } = {}) {
   });
   const simuler =
     etat.store.mode === "demo" && etat.store.simulerDemandeSite
-      ? h("button", { class: "secondaire petit", type: "button", onclick: async () => {
+      ? h("button", { class: "lien dsite-simuler", type: "button", onclick: async () => {
           await etat.store.simulerDemandeSite(etat.entiteId);
           await recharger();
           onglet = "a_traiter";
@@ -403,7 +451,13 @@ export async function vueDemandesSite({ dansDossiers = false } = {}) {
     onglet === "chiffres"
       ? (await import("./demandes-site-suite.mjs")).blocChiffres(demandes, periode, (v) => ((periode = v), rafraichir()))
       : liste.length
-        ? h("ul", { class: "dsite-liste" }, liste.map(carteAvec(fichesParNumero(clientsProposes))))
+        ? h(
+            "ul",
+            { class: "dsite-liste" },
+            // Les titres de colonnes du bureau (la maquette) ; masqués au téléphone, et pour le lecteur d'écran chaque cellule dit déjà ce qu'elle est.
+            h("li", { class: "dsite-entetes", "aria-hidden": "true" }, [tr("Réf."), tr("Client"), tr("Prestation"), tr("Date voulue"), tr("Personnes"), tr("Contacter"), tr("Répondre")].map((t) => h("span", null, t))),
+            liste.map(carteAvec(fichesParNumero(clientsProposes)))
+          )
         : vide(onglet === "a_traiter" ? tr("Aucune demande à traiter") : tr("Aucune demande"), onglet === "a_traiter" ? tr("Les demandes envoyées depuis le site arrivent ici, avec une notification sur le téléphone si la cloche est activée.") : tr("Les demandes traitées apparaîtront ici."))
   );
 }
