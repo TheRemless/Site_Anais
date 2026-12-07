@@ -13,6 +13,7 @@ import { SECTIONS, liste, sectionVisible } from "./analyses-sections.mjs";
 import { squelette, s } from "./analyses-widgets.mjs";
 import { apporteursActifs } from "./apporteurs.mjs";
 import { apporteursDe } from "../apporteurs-calc.mjs";
+import { enteteArgent } from "./comptabilite-vues.mjs";
 
 // Clients envoyés par apporteur (migration 68) : quel dossier vient de quel apporteur, d'après les dossiers chargés de l'entreprise.
 // L'argent (chiffre d'affaires) seulement avec le droit « nets ».
@@ -274,5 +275,6 @@ export function vueAnalyses(sectionArg) {
     const racine = document.querySelector(".st");
     if (racine) racine.style.setProperty("--st-haut", `${barreHaut ? Math.round(barreHaut.getBoundingClientRect().height) : 0}px`);
   });
-  return h("div", { class: `st${mesure ? " st-en-liste" : ""}`, "data-titre": tr("Statistiques"), "data-large": "1" }, h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Statistiques")), h("p", { class: "sous" }, `${entiteActive().nom} · ${tr(def.complet || titreSection(def))}`)), outilsDroite), nav, barre, periodeTexte, corps, outilsBas);
+  // Maquette D : Statistiques est une vue d'Argent ; ses sections et les deux boutons sur une ligne sous l'en-tête.
+  return h("div", { class: `st st-argent${mesure ? " st-en-liste" : ""}`, "data-titre": `${tr("Statistiques")}, ${entiteActive().nom}`, "data-large": "1" }, enteteArgent("statistiques"), h("div", { class: "st-sous-tete" }, nav, outilsDroite), barre, periodeTexte, corps, outilsBas);
 }

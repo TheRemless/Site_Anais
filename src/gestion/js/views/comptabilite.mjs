@@ -3,7 +3,7 @@
 // bureau, barre du haut au téléphone) ; « Le mois » rappelle en bas ce qui reste dans les autres entreprises de la personne.
 // Adresses : #/comptabilite, #/comptabilite/2026-11, #/comptabilite/2026-11/banque. Les anciennes (#/banque, #/fiduciaire, #/fiduciaire/releves,
 // #/encaisser, #/du) ouvrent le même écran sur leur onglet ; « e=<entreprise> » d'avant change l'entreprise du menu.
-import { etat, naviguer, peut, modeTaxi, entitesAnalysables } from "../etat.mjs";
+import { etat, naviguer, modeTaxi } from "../etat.mjs";
 import { CLE_ADRESSE_COMPTA } from "../retour-compta.mjs";
 import { h, puces } from "../ui.mjs";
 import { tr, N_, moisLong } from "../i18n.mjs";
@@ -14,8 +14,9 @@ import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { accesDeLaPersonne } from "../comptabilite-personne.mjs";
 import { lireAdresse, adresseCompta, jusquA } from "../comptabilite-calc.mjs";
 import { enteteSection, barreMois, chargerFeuillePilotage } from "./pilotage-tete.mjs";
+import { enteteArgent, nomOnglet } from "./comptabilite-vues.mjs";
 
-const NOMS = { banque: N_("Banque"), fiduciaire: N_("Fiduciaire"), releves: N_("Relevés"), encaisser: N_("À encaisser"), du: N_("Dû aux partenaires") };
+export const NOMS = { banque: N_("Banque"), fiduciaire: N_("Fiduciaire"), releves: N_("Relevés"), encaisser: N_("À encaisser"), du: N_("Dû aux partenaires") };
 const SANS = {
   banque: N_("{entreprise} n'a pas de banque dans l'outil."),
   fiduciaire: N_("{entreprise} n'émet pas de factures pour la fiduciaire."),
@@ -34,32 +35,6 @@ const lienSortant = (cx, adresse) => {
 };
 
 let visee = null;
-
-// Les vues d'Argent, dans l'ordre de la maquette D : les quatre premières en onglets au bureau, les autres sous « Plus ». Chacune n'existe que si la
-// personne l'ouvre dans l'entreprise du menu (droits, module, réglage : comptabilite-acces.mjs) ; Statistiques et Toutes les entreprises suivent les
-// droits de leur propre écran.
-const ORDRE = ["encaisser", "du", "banque", "releves", "fiduciaire"];
-const RARES = ["releves", "fiduciaire"];
-// Taxi : ce qui reste à recevoir, ce sont les commissions des chauffeurs.
-const nomOnglet = (o, taxi) => (o === "encaisser" && taxi ? tr("Commissions") : tr(NOMS[o]));
-
-// Les vues que la personne ouvre dans l'entreprise du menu : [{ cle, href, libelle, rare }]. `mois` : le mois montré, gardé d'une vue à l'autre.
-export function vuesArgent({ mois = null } = {}) {
-  const acces = accesDeLaPersonne();
-  const ici = acces.find((x) => x.id === etat.entiteId);
-  const onglets = ici ? ORDRE.filter((o) => ici.onglets.includes(o)) : [];
-  const taxi = modeTaxi();
-  const m = mois || moisVoisin(jourLocal().slice(0, 7), -1);
-  const vues = [];
-  if (onglets.length > 1) vues.push({ cle: "mois", href: adresseCompta({ mois: m }), libelle: tr("Le mois") });
-  for (const o of onglets) vues.push({ cle: o, href: adresseCompta({ mois: m, onglet: o }), libelle: nomOnglet(o, taxi), rare: RARES.includes(o) });
-  if (peut("analytics.voir") && peut("finances.voir")) vues.push({ cle: "statistiques", href: "#/analyses", libelle: tr("Statistiques"), rare: true });
-  if (entitesAnalysables().length > 1) vues.push({ cle: "societes", href: "#/groupe", libelle: tr("Toutes les entreprises"), rare: true });
-  return vues;
-}
-// L'en-tête d'Argent, posé aussi par Statistiques et Toutes les entreprises : le titre, et le choix de la vue.
-export const enteteArgent = (cle, { mois = null, droite = null } = {}) =>
-  enteteSection({ titre: tr("Argent"), onglets: vuesArgent({ mois }).map((v) => ({ ...v, actif: v.cle === cle })), selecteur: true, libelleChoix: tr("Écran d'Argent"), droite });
 
 export async function vueComptabilite() {
   chargerFeuillePilotage();
@@ -105,8 +80,8 @@ export async function vueComptabilite() {
   garderAdresse(adresse({ detail: a.detail, extra: Object.fromEntries([...a.params].filter(([k]) => !["e", "vers", "entite"].includes(k))) }));
 
   const corps = h("div", { class: "compta-corps" });
-  // La barre du mois, sauf sur « À encaisser » (la maquette n'y a que la période) et sur le détail d'un relevé.
-  const avecMois = onglet !== "encaisser" && !(onglet === "releves" && a.detail);
+  // La barre du mois sur le mois, la Banque et les Relevés ; À encaisser, Dû et Fiduciaire n'ont que la période (maquette D).
+  const avecMois = [null, "banque", "releves"].includes(onglet) && !(onglet === "releves" && a.detail);
   const racine = h(
     "div",
     { "data-titre": `${onglet ? nomOnglet(onglet, modeTaxi()) : titre}, ${nomMois(mois)}`, "data-large": true, class: `comptabilite compta-${onglet || "mois"}` },

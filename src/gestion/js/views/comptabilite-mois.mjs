@@ -185,7 +185,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   }
 
   // Les questions de l'entreprise du menu ; la pastille du menu compte celles de toutes les entreprises de la personne.
-  const qIci = { ...questions, constats: questions.constats.filter((q) => q.entite_id === ici.id), plusTard: questions.plusTard.filter((q) => q.entite_id === ici.id), repondues: (questions.repondues || []).filter((q) => q.entite_id === ici.id) };
+  const qIci = { ...questions, constats: questions.constats.filter((q) => q.entite_id === ici.id), plusTard: questions.plusTard.filter((q) => q.entite_id === ici.id), repondues: (questions.repondues || []).filter((q) => q.entite_id === ici.id), bloques: questions.bloques.filter((b) => !b.compte || !b.compte.entite_id || b.compte.entite_id === ici.id) };
   const nbQ = qIci.constats.length;
   const entier = mois === moisVoisin(ajd.slice(0, 7), -1);
   if (!questions.erreur && entier && !questions.bloques.some((b) => b.compte && b.compte.illisible)) retenirQuestions(nbQuestions, mois);
@@ -204,7 +204,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   // Les autres entreprises de la personne, en une ligne chacune : un toucher y change l'entreprise du menu.
   const blocAutres = autres.length
     ? h("section", { class: "compta-autres", "aria-labelledby": "compta-autres" }, h("h2", { id: "compta-autres", class: "compta-h" }, tr("Autres entreprises")), h("ul", { class: "compta-boite" }, autres.map((e) => {
-        const n = utiles(e.etapes).length ? e.reste + questions.constats.filter((q) => q.entite_id === e.id).length : 0;
+        const n = utiles(e.etapes).length ? e.reste + (questions.constats.some((q) => q.entite_id === e.id) ? 1 : 0) : 0;
         return h("li", null, h("a", { class: "compta-ligne", href: `${adresse({ onglet: null, extra: {} }).split("?")[0]}?entite=${e.id}` }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, e.nom)), h("span", { class: "compta-somme compta-doux" }, n ? pluriel(n, N_("{n} étape"), N_("{n} étapes")) : utiles(e.etapes).length ? tr("Tout est fait") : tr("Rien ce mois-ci")), icone("chevron-droite", 18)));
       })))
     : null;

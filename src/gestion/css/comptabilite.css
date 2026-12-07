@@ -160,8 +160,26 @@
   .compta-s-t { flex-direction: column; }
 }
 
-/* Les onglets : un bloc par entreprise. */
-.comptabilite .compta-periode { margin: 0 0 var(--espace-5); }
+/* Les onglets d'Argent : la période en segment carré, les chiffres en une boîte à cases (maquette D, « plt-resume »). */
+.comptabilite .compta-periode { display: inline-flex; flex-wrap: nowrap; gap: 0; margin: 0 0 var(--espace-3); padding: 0; overflow: hidden; border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); background: var(--surface); }
+.comptabilite .compta-periode .puce { min-height: 36px; padding: 0 14px; border: 0; border-radius: 0; box-shadow: none; font-weight: 500; }
+.comptabilite .compta-periode .puce + .puce { border-left: 1px solid var(--bord-champ); }
+.comptabilite .compta-periode .puce[aria-pressed="true"] { background: var(--teal-100); color: var(--teal-700); font-weight: 600; box-shadow: none; }
+.comptabilite .chiffres.compacts { gap: 0; margin-bottom: var(--espace-3); border-radius: var(--rayon-carte); }
+.comptabilite .chiffres.compacts .chiffre { padding: 8px 14px; }
+.comptabilite .chiffres.compacts .chiffre-libelle { font-size: 13px; }
+.comptabilite .chiffres.compacts .chiffre-valeur { margin: 0; font-size: 17px; font-weight: 600; }
+.comptabilite .chiffres.compacts .chiffre-detail { font-size: 13px; }
+.comptabilite .entete { margin-bottom: var(--espace-3); }
+.comptabilite .compta-corps h2 { font-size: var(--texte-m); }
+@media (max-width: 719px) {
+  .comptabilite .compta-periode { display: flex; }
+  .comptabilite .compta-periode .puce { flex: 1 1 0; min-height: var(--cible); }
+  .comptabilite .chiffres.compacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .comptabilite .chiffres.compacts .chiffre { border-bottom: 1px solid var(--bord); }
+  .comptabilite .chiffres.compacts .chiffre:nth-child(odd) { border-right: 1px solid var(--bord); }
+}
+.comptabilite .compta-periode { margin-top: 0; }
 .compta-bloc-entreprise { scroll-margin-top: calc(var(--haut-barre) + var(--espace-3)); }
 .compta-bloc-entreprise + .compta-bloc-entreprise { margin-top: var(--espace-6); padding-top: var(--espace-5); border-top: 2px solid var(--bord-fort); }
 .compta-nom { margin-bottom: var(--espace-4); font-size: var(--texte-xl); }
@@ -236,3 +254,30 @@
 .compta-attente > summary, .compta-repondues > summary { display: inline-flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); color: var(--teal-700); cursor: pointer; list-style: none; }
 .compta-attente > summary::-webkit-details-marker, .compta-repondues > summary::-webkit-details-marker { display: none; }
 .compta-attente[open] > summary svg, .compta-repondues[open] > summary svg { transform: rotate(180deg); }
+
+/* Statistiques, vue d'Argent (maquette D) : sections et boutons sur une ligne, puces de période carrées et serrées, tuiles plus basses. */
+.st-argent .st-sous-tete { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--espace-2) var(--espace-4); margin: 0 0 var(--espace-3); border-bottom: 1px solid var(--bord); }
+.st-argent .st-sous-tete .st-nav { position: static; margin: 0; padding: 0; border: 0; background: none; min-width: 0; }
+.st-argent .st-onglet { min-height: 40px; padding: 0 10px; font-size: var(--texte-s); font-weight: 500; }
+.st-argent .st-onglet[aria-current] { color: var(--texte); font-weight: 600; }
+.st-argent .st-sous-tete .entete-actions { flex-wrap: nowrap; gap: var(--espace-2); padding-bottom: 6px; }
+.st-argent .st-sous-tete .entete-actions .secondaire { min-height: 34px; padding: 0 10px; font-size: 13px; }
+.st-argent .st-puces { gap: 6px; padding-bottom: 4px; }
+.st-argent .st-puce { min-height: 34px; padding: 0 10px; border-radius: var(--rayon-controle); font-size: 13px; font-weight: 600; }
+.st-argent .st-tuiles { gap: 10px; margin-bottom: var(--espace-4); }
+.st-argent .st-tuile-lien { min-height: 0; padding: 10px 14px 10px; }
+.st-argent .st-tuile-libelle { font-size: 13px; font-weight: 500; }
+.st-argent .st-tuile.grande .st-tuile-valeur { font-size: 24px; }
+.st-argent .st-tuile-valeur { font-size: 20px; font-weight: 600; }
+.st-argent .st-tuile.grande { background: var(--surface); border-color: var(--bord); }
+.st-argent .st-periode { font-size: 13px; }
+@media (max-width: 719px) {
+  .st-argent .st-sous-tete { display: block; margin: 0 -16px var(--espace-3); padding: 0 8px; border-bottom: 1px solid var(--bord); background: var(--fond); position: sticky; top: var(--st-haut); z-index: 20; }
+  .st-argent .st-sous-tete .entete-actions { display: none; }
+  .st-argent .st-sous-tete .st-nav { overflow-x: auto; }
+  .st-argent .st-onglet { min-height: var(--cible); }
+  .st-argent .st-puce { min-height: var(--cible); }
+}
+/* Toutes les entreprises (vue d'ensemble). */
+.groupe-argent .groupe-liste { margin: 0 0 var(--espace-3); font-size: 13px; }
+@media (min-width: 720px) { .st-argent .st-reglages select, .st-argent .st-reglages input { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: var(--texte-s); } }
