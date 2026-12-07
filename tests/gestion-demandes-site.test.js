@@ -83,10 +83,13 @@ test("demande-site : la notification dit la sortie, les personnes et le jour, ja
   const l = lireDemande(corps(), { aujourdhui: AJD, site: SITE });
   const n = notification(l, AJD);
   assert.equal(n.titre, "Nouvelle demande du site");
-  assert.equal(n.corps, "4 Islands (Join-in longtail), 2 adultes, 1 enfant, mercredi 18");
+  assert.equal(n.corps, "4 Islands (Join-in longtail), 2 adultes, 1 enfant, mercredi 18 novembre");
   assert.ok(!/Anna|Keller|Lanta Sand/.test(JSON.stringify(n)));
   assert.equal(notification({ ...l, date_service: AJD }, AJD).corps.endsWith("aujourd'hui"), true);
-  assert.match(notification({ ...l, date_service: "2027-01-05", option_titre: null }, AJD).corps, /mardi 5 janvier$/);
+  assert.match(notification({ ...l, date_service: "2027-01-05", option_titre: null }, AJD).corps, /mardi 5 janvier 2027$/);
+  // 7.12.2026 : le mois est toujours dit, même pour une date proche (« mardi 18 » ne dit pas si c'est décembre ou janvier).
+  assert.match(notification({ ...l, date_service: "2026-11-20" }, AJD).corps, /vendredi 20 novembre$/);
+  assert.match(notification({ ...l, date_service: "2026-12-04" }, AJD).corps, /vendredi 4 décembre$/);
   assert.equal(notification({ marque: "taxi", produit_id: "x", produit: "Krabi Airport to Koh Lanta", adultes: 1, date_service: "2026-11-17" }, AJD, "VIP Taxi Lanta").titre, "Nouvelle demande VIP Taxi Lanta");
   assert.equal(notification({ marque: "ride-co", produit_id: "x", adultes: 1 }, AJD, "Ride Co").titre, "Nouvelle demande Ride Co", "le titre vient du nom de l'entreprise, pas de la marque");
 });
@@ -385,13 +388,13 @@ test("demande-site : clé Turnstile par site (Vault), le secret d'environnement 
 
 test("demande-site : notification dans la langue de la personne", () => {
   const l = lireDemande(corps(), { aujourdhui: AJD, site: SITE });
-  assert.deepEqual(notification(l, AJD, "Ride Co", { langue: "en" }), { titre: "New request Ride Co", corps: "4 Islands (Join-in longtail), 2 adults, 1 child, Wednesday 18", tag: "demande-site-secret" });
+  assert.deepEqual(notification(l, AJD, "Ride Co", { langue: "en" }), { titre: "New request Ride Co", corps: "4 Islands (Join-in longtail), 2 adults, 1 child, Wednesday 18 November", tag: "demande-site-secret" });
   assert.equal(notification({ ...l, date_service: "2026-11-17" }, AJD, "", { langue: "en" }).corps.endsWith("tomorrow"), true);
   assert.equal(notification(l, AJD, "", { langue: "en" }).titre, "New website request");
   // Lot L16 (R421-04) : une langue choisie sans texte (le thaï) lit l'anglais, comme son interface ; sans langue, le français.
   assert.equal(notification(l, AJD, "Ride Co", { langue: "th" }).titre, "New request Ride Co", "une langue sans texte : l'anglais");
   assert.equal(notification(l, AJD, "Ride Co", { langue: null }).titre, "Nouvelle demande Ride Co", "sans langue : le français");
-  assert.match(notification({ ...l, date_service: "2027-01-05" }, AJD, "", { langue: "en" }).corps, /Tuesday 5 January$/);
+  assert.match(notification({ ...l, date_service: "2027-01-05" }, AJD, "", { langue: "en" }).corps, /Tuesday 5 January 2027$/);
   const src = fs.readFileSync("supabase/functions/demande-site/serveur.js", "utf8");
   assert.match(src, /select\("user_id, actif, super_admin, langue"\)\.eq\("organisation_id", organisation\)/, "la langue est lue avec le profil, dans l'organisation du site");
 });
