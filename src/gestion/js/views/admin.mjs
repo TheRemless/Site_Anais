@@ -16,6 +16,7 @@ import { sectionOptionsEditeur } from "./options-organisation.mjs";
 import { sectionDonnees } from "./donnees-conservation.mjs";
 import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, refusCreation, codePris, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 // Contrôle d'un champ à sa sortie, sans déplacer la page sous un clic en cours : un message d'erreur qui apparaît pendant l'appui
 // pousserait le bouton visé et le clic tomberait à côté. Pendant un appui, le contrôle attend que le doigt ou la souris se lève.
@@ -937,6 +938,7 @@ function dessinerUtilisateurs(zone, attente, rafraichir) {
 
 export function vueAdmin() {
   if (!estSuperAdmin()) return vide(tr("Accès réservé"), tr("Cet écran est réservé à l'administration de l'agence."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
+  chargerFeuillePilotage();
   const rafraichir = () => naviguer(location.hash);
   const entites = [...etat.brut.entites].sort((a, b) => a.ordre - b.ordre);
   const nbMembres = (id) => etat.brut.membres.filter((m) => m.entite_id === id).length;
@@ -944,7 +946,7 @@ export function vueAdmin() {
 
   const racine = h(
     "div",
-    { "data-titre": tr("Administration") },
+    { "data-titre": tr("Administration"), class: "pil-ecran" },
     h("div", { class: "entete" }, h("h1", null, tr("Administration"))),
     blocOrganisation(rafraichir),
     h(

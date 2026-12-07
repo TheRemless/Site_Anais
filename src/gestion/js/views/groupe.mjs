@@ -8,6 +8,7 @@ import { tauxDepuisReglages, periodePrecedente, syntheseEntite, consolider, seri
 import { s, periodes, listeMois, libelleMois, libelleSpecial, barresHorizontales } from "./analyses.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+import { enteteArgent } from "./comptabilite-vues.mjs";
 
 const CLE_TAUX = "gestion-groupe-taux";
 const montant = (n, dev) => montantEnDevise(Math.round(Number(n) || 0), dev, { centimes: false });
@@ -285,8 +286,10 @@ export function vueGroupe() {
 
   return h(
     "div",
-    { "data-titre": tr("Vue d'ensemble"), "data-large": "1" },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Vue d'ensemble")), h("p", { class: "sous" }, pluriel(entites.length, N_("{n} société : {liste}"), N_("{n} sociétés : {liste}"), { liste: entites.map((e) => e.nom).join(", ") })))),
+    { "data-titre": tr("Toutes les entreprises"), "data-large": "1", class: "groupe-argent" },
+    // Maquette D : une vue d'Argent, « Toutes les entreprises ».
+    enteteArgent("societes"),
+    h("p", { class: "aide groupe-liste" }, pluriel(entites.length, N_("{n} société : {liste}"), N_("{n} sociétés : {liste}"), { liste: entites.map((e) => e.nom).join(", ") })),
     h("div", { class: "barre-outils" }, h("div", { class: "grille-form filtres" }, h("div", { class: "champ" }, h("label", { for: "gr-periode" }, tr("Période")), selPeriode), choixDevise), perso),
     corps
   );

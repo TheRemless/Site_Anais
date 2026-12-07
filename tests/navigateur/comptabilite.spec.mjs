@@ -1,5 +1,5 @@
-// Comptabilité : clôturer novembre de toutes les entreprises sans jamais changer d'entreprise dans le menu. Chaque écriture doit partir dans
-// l'entreprise de sa ligne : on compare les données de la démo avant et après chaque geste.
+// Argent (Comptabilité) : clôturer novembre entreprise par entreprise, Argent suivant l'entreprise du menu (maquette D, 07.12.2026). Chaque
+// écriture doit partir dans l'entreprise de sa ligne : on compare les données de la démo avant et après chaque geste.
 import { test, expect, ORDINATEUR, TELEPHONE } from "./aides.mjs";
 
 const MOIS = "#/comptabilite/2026-11";
@@ -19,31 +19,35 @@ async function touchees(gestion, avant) {
 }
 
 for (const viewport of [ORDINATEUR, TELEPHONE]) {
-  test(`clôturer novembre sans changer d'entreprise, ${viewport.width} px`, async ({ gestion, page }) => {
+  test(`clôturer novembre entreprise par entreprise, ${viewport.width} px`, async ({ gestion, page }) => {
     await page.setViewportSize(viewport);
     await gestion.demo();
     // Au téléphone, la fiche dossier cache la barre du haut (data-tete-propre, refonte fidèle du 07.12.2026) : on lit son menu même caché.
     const choix = page.locator(viewport === TELEPHONE ? "#entite-haut" : "#entite-menu");
     const menu = () => choix.evaluate((s) => s.selectedOptions[0].textContent);
     expect(await menu()).toBe("Agence démo");
-    const bloc = (nom) => page.locator(`.compta-bloc-entreprise[aria-label="${nom}"]`);
     const fenetre = () => gestion.dialogue();
-    // Un geste, puis les entreprises qu'il a touchées. Le menu n'a pas bougé.
-    const geste = async (faire, attendu) => {
+    // Argent suit l'entreprise du menu (maquette D) : un geste, puis les entreprises qu'il a touchées ; le menu n'a pas bougé.
+    const geste = async (faire, attendu, entreprise) => {
       const avant = await gestion.donnees();
       await faire();
       await expect.poll(() => touchees(gestion, avant)).toEqual(attendu);
-      expect(await menu(), "l'entreprise du menu ne change pas").toBe("Agence démo");
+      expect(await menu(), "l'entreprise du menu ne change pas").toBe(entreprise);
       await gestion.sain();
     };
 
     await gestion.aller(MOIS);
-    await expect(page.locator(".compta-entreprise h2")).toHaveText(["Agence démo", "Excursions démo", "Taxi démo"]);
-    await expect(page.locator(".compta-entreprise").nth(2), "Taxi n'a jamais d'étape fiduciaire").not.toContainText(/fiduciaire|facture|relevé/i);
-    await expect(page.locator(".compta-entreprise").first(), "l'agence en francs, sans partenaire ni commission").toContainText("CHF");
+    await expect(page.locator(".compta-liste"), "l'agence en francs, sans partenaire ni commission").toContainText("CHF");
+    await expect(page.locator(".compta-autres .compta-quoi")).toHaveText(["Excursions démo", "Taxi démo"]);
     await gestion.sain();
+    // Les autres entreprises : un toucher change l'entreprise du menu.
+    await gestion.neuf(() => page.locator(".compta-autres a", { hasText: "Taxi démo" }).click());
+    expect(await menu()).toBe("Taxi démo");
+    await expect(page.locator(".compta-liste"), "Taxi n'a jamais d'étape fiduciaire").not.toContainText(/fiduciaire|facture|relevé/i);
+    await gestion.neuf(() => page.locator(".compta-autres a", { hasText: "Excursions démo" }).click());
+    expect(await menu()).toBe("Excursions démo");
 
-    // Une fiche d'une autre entreprise, aller et retour.
+    // Une fiche, aller et retour.
     await page.locator(".compta-etape summary").first().click();
     await gestion.neuf(() => page.locator(".compta-lignes a").first().click());
     expect(await menu()).toBe("Excursions démo");
@@ -51,38 +55,18 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     await fenetre().getByRole("button", { name: "Fermer" }).click();
     await gestion.neuf(() => page.locator(".retour-compta").click());
     expect(await gestion.hash()).toBe(MOIS);
-    expect(await menu(), "revenu : l'entreprise d'avant").toBe("Agence démo");
-
-    // Partie ailleurs depuis la fiche : l'aller-retour est oublié, revenir à la Comptabilité ne change plus le menu sans le dire.
-    await page.locator(".compta-etape summary").first().click();
-    await gestion.neuf(() => page.locator(".compta-lignes a").first().click());
-    await fenetre().getByRole("button", { name: "Fermer" }).click();
-    await gestion.aller("#/dossiers");
-    await gestion.aller(MOIS);
     expect(await menu()).toBe("Excursions démo");
-    await choix.selectOption({ label: "Agence démo" });
-    await gestion.aller(MOIS);
 
-    // Banque : le compte d'Excursions, ouvert depuis l'Agence.
+    // Banque : le compte d'Excursions.
     await gestion.aller(`${MOIS}/banque`);
-    await geste(() => page.getByRole("button", { name: /^Valider les sûres/ }).click(), { banque_rapprochements: ["excursions"] });
+    await geste(() => page.getByRole("button", { name: /^Valider les sûres/ }).click(), { banque_rapprochements: ["excursions"] }, "Excursions démo");
 
-    // À encaisser : Excursions, puis Taxi ; une seule barre de sélection à la fois.
+    // À encaisser : Excursions ; une seule barre de sélection.
     await gestion.aller(`${MOIS}/encaisser`);
     await geste(async () => {
-      await bloc("Excursions démo").locator(".enc-pied button").first().click();
+      await page.locator(".enc-pied button").first().click();
       await fenetre().locator("button[type=submit]").click();
-    }, { reservations_nets: ["excursions"] });
-    await bloc("Excursions démo").locator(".enc-case input").first().check();
-    await bloc("Taxi démo").locator(".enc-case input").first().check();
-    await expect(page.locator(".enc-barre:not([hidden])")).toHaveCount(1);
-    await expect(page.locator(".enc-case input:checked")).toHaveCount(1);
-    await geste(async () => {
-      await page.locator(".enc-barre:not([hidden]) button").click();
-      // Le montant encaissé est un champ texte (jamais type=number, qui lisait « 1.800 » comme 1,8).
-      await fenetre().locator('[id^="enc-m-"]').fill("270");
-      await fenetre().locator("button[type=submit]").click();
-    }, { reservations_nets: ["taxi"] });
+    }, { reservations_nets: ["excursions"] }, "Excursions démo");
 
     // Dû : un paiement à un partenaire d'Excursions.
     await gestion.aller(`${MOIS}/du`);
@@ -90,20 +74,32 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
       await page.locator(".du-ensemble button").first().click();
       await fenetre().getByRole("button", { name: /^Payer la sélection/ }).click();
       await fenetre().getByRole("button", { name: "Enregistrer le paiement" }).click();
-    }, { reservations_nets: ["excursions"] });
+    }, { reservations_nets: ["excursions"] }, "Excursions démo");
 
     // Fiduciaire et relevés.
     await gestion.aller(`${MOIS}/fiduciaire`);
-    await geste(() => page.getByRole("button", { name: "Créer la facture" }).first().click(), { fiduciaire_factures: ["excursions"] });
+    await geste(() => page.getByRole("button", { name: "Créer la facture" }).first().click(), { fiduciaire_factures: ["excursions"] }, "Excursions démo");
     await gestion.aller(`${MOIS}/releves`);
     await page.locator("a.rel-rangee").first().click();
     await expect(page.locator(".rel-fiche")).toBeVisible();
-    await geste(() => page.getByRole("button", { name: "Préparer sans télécharger" }).click(), { fiduciaire_releves: ["excursions"] });
+    await geste(() => page.getByRole("button", { name: "Préparer sans télécharger" }).click(), { fiduciaire_releves: ["excursions"] }, "Excursions démo");
 
     // Le mois a suivi : l'étape du relevé préparé se dit « à envoyer ».
     await gestion.aller(MOIS);
     await expect(page.locator(".compta-mois-vue")).toContainText("1 relevé à envoyer");
     await gestion.sain();
+
+    // Taxi : ses commissions, écrites dans Taxi ; une seule barre de sélection.
+    await choix.selectOption({ label: "Taxi démo" });
+    await gestion.aller(`${MOIS}/encaisser`);
+    await page.locator(".enc-case input").first().check();
+    await expect(page.locator(".enc-barre:not([hidden])")).toHaveCount(1);
+    await geste(async () => {
+      await page.locator(".enc-barre:not([hidden]) button").click();
+      // Le montant encaissé est un champ texte (jamais type=number, qui lisait « 1.800 » comme 1,8).
+      await fenetre().locator('[id^="enc-m-"]').fill("270");
+      await fenetre().locator("button[type=submit]").click();
+    }, { reservations_nets: ["taxi"] }, "Taxi démo");
   });
 }
 
@@ -111,16 +107,17 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
   test(`les questions du mois : la proposition, ce qui s'écrit, la question disparaît, ${viewport.width} px`, async ({ gestion, page }) => {
     await page.setViewportSize(viewport);
     await gestion.demo();
+    await gestion.entreprise("Excursions démo");
     await gestion.aller(MOIS);
     const questions = page.locator(".compta-question");
     const titre = page.locator(".compta-questions h2");
     const nombre = () => titre.evaluate((n) => parseInt(n.textContent, 10));
     const total = await nombre();
-    // Des mouvements restent à expliquer : les questions viennent après les étapes, repliées, et l'écran dit pourquoi.
-    await expect(page.locator(".compta-questions")).toContainText("Expliquez d'abord");
+    // Des mouvements restent à expliquer : les questions sont la dernière étape, repliée, et l'écran dit pourquoi.
+    await expect(page.locator(".compta-etape-questions")).toContainText("Expliquez d'abord");
     await expect(questions.first()).toBeHidden();
-    expect(await page.evaluate(() => !!(document.querySelector(".compta-registre").compareDocumentPosition(document.querySelector(".compta-questions")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-    await page.locator(".compta-questions-replie > summary").click();
+    expect(await page.evaluate(() => !!(document.querySelector(".compta-liste .compta-etape").compareDocumentPosition(document.querySelector(".compta-etape-questions")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    await page.locator(".compta-etape-questions > details > summary").click();
     await expect(page.locator(".compta-question .principal"), "une piste n'est pas une preuve : aucun bouton mis en avant").toHaveCount(0);
     const premiere = questions.first();
     // Cas 1 : 600 notés et facturés, 1 600 du même partenaire expliqués « remboursement à reverser au client ».
@@ -170,17 +167,21 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
   });
 }
 
-test("le filtre de la page ne touche pas au menu, les anciennes adresses restent", async ({ gestion, page }) => {
+test("Argent suit l'entreprise du menu, les anciennes adresses restent", async ({ gestion, page }) => {
   await page.setViewportSize(ORDINATEUR);
   await gestion.demo();
-  await gestion.aller(MOIS);
-  await gestion.neuf(() => page.locator(".compta-tete .puce", { hasText: "Taxi démo" }).click());
-  await expect(page.locator(".compta-entreprise h2")).toHaveText(["Taxi démo"]);
-  expect(await page.locator("#entite-menu").evaluate((s) => s.selectedOptions[0].textContent)).toBe("Agence démo");
+  const menu = () => page.locator("#entite-menu").evaluate((s) => s.selectedOptions[0].textContent);
+  // Une adresse d'avant qui nomme une entreprise (« e= ») change l'entreprise du menu.
+  const taxi = (await gestion.donnees()).entites.find((e) => e.slug === "taxi").id;
+  await gestion.aller(`${MOIS}?e=${taxi}`);
+  await expect.poll(menu).toBe("Taxi démo");
+  await expect(page.locator(".compta-autres .compta-quoi")).toHaveText(["Agence démo", "Excursions démo"]);
+  await gestion.entreprise("Excursions démo");
   for (const [adresse, onglet] of [["#/banque", "Banque"], ["#/encaisser", "À encaisser"], ["#/du", "Dû aux partenaires"], ["#/fiduciaire", "Fiduciaire"], ["#/fiduciaire/releves/2026-11", "Relevés"]]) {
     await gestion.aller(adresse);
-    await expect(page.locator(".compta-onglets [aria-current]")).toHaveText(onglet);
+    await expect(page.locator(".pil-onglets > a[aria-current], .pil-plus.actif > summary").first()).toHaveText(onglet);
     await expect(page.locator('.menu-ecrans a[data-cle="comptabilite"]')).toHaveAttribute("aria-current");
+    expect(await menu()).toBe("Excursions démo");
     await gestion.sain();
   }
 });
@@ -190,11 +191,13 @@ test("cibles tactiles de 44 px sur téléphone, en anglais", async ({ gestion, p
   await page.addInitScript(() => localStorage.setItem("gestion-langue", "en"));
   gestion.langue = "en";
   await gestion.demo();
+  await gestion.entreprise("Excursions démo");
   for (const o of ["", "/banque", "/fiduciaire", "/releves", "/encaisser", "/du"]) {
     await gestion.aller(`${MOIS}${o}`);
     await gestion.sain();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${o} : pas de défilement de côté`).toBeLessThanOrEqual(TELEPHONE.width);
     if (o) continue;
+    for (const s of await page.locator(".compta-sujet > summary").all()) await s.click();
     for (const s of await page.locator(".compta-etape summary, .compta-passage summary").all()) await s.click();
     const petites = await page.evaluate(() => [...document.querySelectorAll(".comptabilite a, .comptabilite button, .comptabilite summary")].filter((n) => n.getClientRects().length).map((n) => [n.textContent.trim().slice(0, 40), Math.round(n.getBoundingClientRect().height)]).filter(([, h]) => h < 44));
     expect(petites).toEqual([]);
@@ -206,11 +209,12 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
   test(`débloquer la clôture sur place, ${viewport.width} px`, async ({ gestion, page }) => {
     await page.setViewportSize(viewport);
     await gestion.demo();
+    await gestion.entreprise("Excursions démo");
     await gestion.aller(MOIS);
     const menu = () => page.locator("#entite-menu, #entite-haut").locator("visible=true").evaluate((s) => s.selectedOptions[0].textContent);
     // Un service sans prix : sa fiche s'ouvre sur le champ, l'écran revient une fois enregistré.
     const services = page.locator(".compta-etape", { hasText: "à compléter" });
-    const nombre = async () => Number(/(\d+) service/.exec(await page.locator(".compta-registre").innerText())?.[1] || 0);
+    const nombre = async () => Number(/(\d+) service/.exec(await page.locator(".compta-liste").textContent())?.[1] || 0);
     const avant = await nombre();
     await services.locator("summary").first().click();
     await services.locator("a", { hasText: /./ }).first().click();
@@ -221,7 +225,7 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     await gestion.bouton("Enregistrer", gestion.dialogue()).click();
     await expect.poll(() => gestion.hash()).toBe(MOIS);
     await expect.poll(nombre).toBe(avant - 1);
-    expect(await menu()).toBe("Agence démo");
+    expect(await menu()).toBe("Excursions démo");
     // L'adresse d'un partenaire : un champ dans la carte, toutes ses factures se débloquent.
     await gestion.aller(`${MOIS}/fiduciaire`);
     for (const b of await page.getByRole("button", { name: /^Voir la suite/ }).all()) await b.click();

@@ -13,6 +13,7 @@ import { contexteOrg } from "../contexte-org.mjs";
 import { jourLocal, heureMinuteLocale, instantLocal } from "../defauts-organisation.mjs";
 import { etatQuota, dateReprise } from "../quota-ia-calc.mjs";
 import { blocQuotaEditeur } from "./quota-ia-editeur.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 // Dollars : deux décimales dès 0,10 $, sinon deux chiffres significatifs (un appel coûte souvent moins d'un centime).
 export function dollars(v) {
@@ -44,6 +45,7 @@ const AIDES = {
 };
 
 export function vueAssistantSuivi() {
+  chargerFeuillePilotage();
   const suivies = entreprisesSuivies({ entites: entitesAccessibles(), permissionsDe });
   const editeur = !!(etat.moi && etat.moi.plateforme);
   if (!suivies.length && !editeur) return vide(tr("Accès réservé"), tr("Le suivi de l'assistant est réservé aux administratrices d'une entreprise."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
@@ -87,7 +89,7 @@ export function vueAssistantSuivi() {
   charger();
   return h(
     "div",
-    { class: "st assistant-suivi", "data-titre": tr("Suivi de l'assistant"), "data-large": "1" },
+    { class: "st assistant-suivi pil-ecran", "data-titre": tr("Suivi de l'assistant"), "data-large": "1" },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Suivi de l'assistant")), sousTitre), h("a", { class: "bouton secondaire petit", href: "#/reglages" }, tr("Réglages"))),
     choix,
     corps

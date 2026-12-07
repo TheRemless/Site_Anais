@@ -8,6 +8,7 @@ import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
 import { OBJETS_CHAMPS, TYPES_CHAMPS, PLAFOND_ACTIFS, actives, masquees, valeurDepuisSaisie, texteValeur, champsAEcrire, aCompleter, erreursDefinition, cleDepuisLibelle, choixDepuisTexte, deplacerChamp, texteRecherche, LONGUEUR_TEXTE, LONGUEUR_LIBELLE } from "../champs-calc.mjs";
 import { vide } from "./commun.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 // ---- Cache des définitions de l'organisation ------------------------------------------------------------------------------------
 let cache = { cle: null, defs: null, promesse: null };
@@ -143,8 +144,9 @@ export function ficheChampsPropres(objet, ligne, { ancre }) {
 
 // ---- Écran de réglage -----------------------------------------------------------------------------------------------------------
 export async function vueChamps() {
+  chargerFeuillePilotage();
   chargerFeuilleImport();
-  const racine = h("div", { class: "champs-ecran", "data-titre": tr("Champs de l'agence") });
+  const racine = h("div", { class: "champs-ecran pil-ecran", "data-titre": tr("Champs de l'agence") });
   if (!estSuperAdmin()) return vide(tr("Réservé à l'administratrice"), tr("Les champs de l'agence se règlent par l'administratrice de l'organisation."));
   const zone = h("div", { "aria-live": "polite" }, squelette(3, { cartes: false }));
   racine.append(

@@ -394,7 +394,7 @@ function lecturesDuMenu(code) {
 const PERMIS = {
   "encaisser-commissions": ["etat.entiteId"], // hors de la Comptabilité, l'écran seul se sait périmé quand le menu change
   banque: Array(6).fill("etat.entiteId"), // toutes derrière « integre ? … : » ou « !integre && » : l'écran Banque ouvert seul, sous l'entreprise du menu
-  comptabilite: Array(3).fill("etat.entiteId").concat("contexteEntreprise()"), // une ancienne adresse (#/banque…) s'ouvre sur l'entreprise du menu
+  comptabilite: ["etat.entiteId"], // Argent suit l'entreprise du menu (maquette D, 07.12.2026) : lue une fois, puis passée aux vues
   "fiduciaire-pdf": ["etat.db", "etat.entiteId"], // ouvrir l'aperçu d'une facture sans émetteur figé : repli sur les réglages de l'organisation, puis le masque du numéro
   // L'aperçu du prix, le rattachement d'une course et les dates du dossier passent par l'entreprise de la ligne ; le reste ne s'ouvre que depuis la fiche du service.
   "suivi-facture": ["contexteEntreprise()", "etat.db", "etat.db", "etat.db", "formatMontant de calc.mjs", "inserer de etat.mjs", "modeExcursions de etat.mjs", "modeTaxi de etat.mjs", "nomPartenaire de etat.mjs", "peut de etat.mjs", "reglages de etat.mjs"],

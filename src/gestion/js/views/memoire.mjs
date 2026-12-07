@@ -8,6 +8,7 @@ import { formatDate, formatNombre } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
 import { HABITUDES_MAX, MESSAGES_REFUS, SOURCES, TEXTE_MAX, grouperMemoire, longueur, raisonErreur, refusAvantEnvoi, texteSouvenir } from "../memoire-calc.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 const jour = (iso) => formatDate(String(iso || "").slice(0, 10));
 const messageErreur = (err) => {
@@ -16,6 +17,7 @@ const messageErreur = (err) => {
 };
 
 export function vueMemoire() {
+  chargerFeuillePilotage();
   const ent = entiteActive();
   if (!ent || !peut("reglages.ecrire")) return vide(tr("Accès réservé"), tr("La mémoire de l'assistant est réservée à l'administratrice de l'entreprise."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   let lignes = [];
@@ -218,7 +220,7 @@ export function vueMemoire() {
   charger();
   return h(
     "div",
-    { class: "st memoire", "data-titre": tr("Mémoire de l'assistant") },
+    { class: "st memoire pil-ecran", "data-titre": tr("Mémoire de l'assistant") },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Mémoire de l'assistant")), h("p", { class: "sous" }, ent.nom)), h("a", { class: "bouton secondaire petit", href: "#/reglages" }, tr("Réglages"))),
     interrupteur(),
     bilan,
