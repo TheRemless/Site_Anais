@@ -824,9 +824,14 @@ function ligneClient(l, maj) {
   return h("li", { class: "soir-client" }, h("div", { class: "soir-h" }, h("time", null, (premier && premier.heure_pickup) || "—")), h("div", { class: "soir-corps" }, h("div", { class: "soir-client-tete" }, fiche, l.numero ? null : h("span", { class: "soir-numero" }, tr("Sans numéro"))), pied, ...alertes, h("ul", { class: "soir-services" }, ...services)));
 }
 const separerLieu = (t) => String(t).split("\n")[0];
-// « Reste THB 900 » ou « Soldé » : l'argent du dossier, seulement pour qui voit les finances (Taxi : le prix payé au chauffeur ne se dit pas ici).
+// « Reste THB 900 » ou « Soldé » : l'argent du dossier, seulement pour qui voit les finances (Taxi : le prix de la course, payé au chauffeur).
 function argentDuClient(l) {
-  if (!peut("finances.voir") || modeTaxi() || !l.dossier_id) return null;
+  if (!peut("finances.voir") || !l.dossier_id) return null;
+  // Taxi : le prix des courses de demain, payé au chauffeur.
+  if (modeTaxi()) {
+    const prix = l.services.reduce((n, sv) => n + (Number(sv.reservation.montant_vente) || 0), 0);
+    return prix > 0 ? h("span", { class: "soir-argent" }, h("b", null, formatMontant(prix, (resumeDossier(l.dossier_id) || {}).devise || reglages().devise)), " ", tr("au chauffeur")) : null;
+  }
   const r = resumeDossier(l.dossier_id);
   if (!r) return null;
   if (r.reste > 0 && ["accepte", "acompte"].includes(r.statut)) return h("span", { class: "soir-argent du" }, tr("Reste"), " ", h("b", null, formatMontant(r.reste, r.devise)));

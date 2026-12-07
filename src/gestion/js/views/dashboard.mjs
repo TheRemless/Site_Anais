@@ -121,7 +121,7 @@ function ligne(x, cx) {
   const alertes = alertesDe(x, cx);
   const argent = argentDe(x, cx);
   // Les rappels avant le départ (client, partenaire) des deux prochaines heures : la colonne les lit, la ligne mène à leur fiche.
-  const rappel = !x.annule && memoire.rappels.get(r.id);
+  const rappel = !x.annule && !x.passe && memoire.rappels.get(r.id);
   return h(
     "li",
     { class: `aj-ligne${x.annule ? " annule" : ""}${x.passe ? " passe" : ""}${x.prochain ? " prochain" : ""}`, "data-resa": r.id },

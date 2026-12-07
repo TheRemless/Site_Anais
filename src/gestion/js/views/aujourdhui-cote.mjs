@@ -108,9 +108,15 @@ const CSS = `
 .aj-encaisse-jour { min-height: 0; color: var(--texte-2); font-size: var(--texte-xs); border: 0; padding-bottom: 0; }
 .aj-encaisse-jour b { color: var(--texte); font-variant-numeric: tabular-nums; }
 .aj-note { padding: 8px 16px; color: var(--texte-2); font-size: var(--texte-xs); }
+/* Ordinateur seulement (pas un téléphone couché, qui a ses barres) : la colonne tient dans l'écran, son milieu défile, le pied reste. */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  @container aj (min-width: 760px) {
+    .aj-cote { position: sticky; top: 16px; max-height: calc(100dvh - 32px); }
+    .aj-defil { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  }
+} }
 @container aj (min-width: 760px) {
-  .aj-cote { position: sticky; top: 16px; display: flex; flex-direction: column; max-height: calc(100dvh - 32px); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
-  .aj-defil { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .aj-cote { display: flex; flex-direction: column; border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: clip; }
   .aj-defil > .aj-prepare { display: block; }
   .aj-bas { flex: none; border-top: 1px solid var(--bord-fort); }
   .aj-bas a:last-child { border-bottom: 0; }
