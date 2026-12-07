@@ -15,7 +15,7 @@ import { ouvrirFicheClientModal, peutModifierFiche } from "./clients.mjs";
 import { sectionTachesDossier } from "./taches.mjs";
 import { sectionPieces } from "./pieces.mjs";
 import { pastille, vide, sousTitreDossier, resumerEtapes, introuvable, voyageTexte } from "./commun.mjs";
-import { lireOrigine, voisins } from "../fiche-origine.mjs";
+import { lireOrigine, voisins, origineRetenue, rangDeRetour } from "../fiche-origine.mjs";
 import { margeDocument, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { supprimerDocument } from "./document-suppression.mjs";
 import { ouvrirModification, sectionReservationsDossier, formulaireReservation, jourRelatif } from "./reservations.mjs";
@@ -1026,7 +1026,7 @@ function ficheDossierVue(id, composer = null) {
 
   // D'où vient la fiche : la liste qui l'a ouverte (fiche-origine.mjs), sinon « À encaisser » (retour daté), sinon Dossiers. Les flèches ne
   // paraissent que dans la liste d'origine.
-  const origineListe = origineVerifiee(lireOrigine());
+  const origineListe = origineDeLEntree(d.id);
   const autour = voisins(origineListe, d.id);
   // Ouverte depuis la Comptabilité (« ?retour=compta ») : le retour y ramène, à l'adresse gardée par cet écran (le lien que la coque ajoute est masqué).
   const depuisCompta = /[?&]retour=compta(&|$)/.test(location.hash);
@@ -1040,7 +1040,9 @@ function ficheDossierVue(id, composer = null) {
   const origine = depuisCompta ? { libelle: N_("Argent"), href: adresseCompta() } : autour ? origineListe : retourVersEncaisser(d.id) ? { libelle: N_("À encaisser"), href: "#/encaisser" } : { libelle: taxi ? N_("Courses") : N_("Dossiers"), href: "#/dossiers" };
   const libelleOrigine = tr(origine.libelle);
   const retour = h("a", { class: "f-retour", href: origine.href, onclick: (e) => (e.preventDefault(), revenirA(origine.href)) }, icone("chevron-gauche", 20), h("span", null, libelleOrigine));
-  const fleche = (id, libelle, nom) => h("button", { class: "f-ico f-fleche", type: "button", "aria-label": libelle, title: libelle, disabled: !id, onclick: () => id && location.replace(`#/dossier/${id}`) }, icone(nom, 20));
+  // Les flèches remplacent l'entrée d'historique : la provenance passe à la fiche suivante.
+  const allerAuVoisin = (id) => ((origineHeritee = origineListe), location.replace(`#/dossier/${id}`));
+  const fleche = (id, libelle, nom) => h("button", { class: "f-ico f-fleche", type: "button", "aria-label": libelle, title: libelle, disabled: !id, onclick: () => id && allerAuVoisin(id) }, icone(nom, 20));
   const navigation = autour ? h("span", { class: "f-nav" }, fleche(autour.precedent, tr("Dossier précédent"), "chevron-gauche"), h("span", { class: "f-rang num", role: "status" }, tr("{rang} / {total}", autour)), fleche(autour.suivant, tr("Dossier suivant"), "chevron-droite")) : null;
 
   // « … » : ce que la maquette range dans le menu de la fiche (modifier, proposer, dupliquer, relancer, sans suite, carnet, annuler, rétablir,
@@ -1330,7 +1332,7 @@ function ficheDossierVue(id, composer = null) {
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector(".modal-fond, .f-menu")) return;
       if (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable], [role=menu], [role=tablist]")) return;
       const id = e.key === "ArrowLeft" ? autour.precedent : e.key === "ArrowRight" ? autour.suivant : null;
-      if (id) (e.preventDefault(), location.replace(`#/dossier/${id}`));
+      if (id) (e.preventDefault(), allerAuVoisin(id));
     };
     document.addEventListener("keydown", toucheFiche);
   }
@@ -1390,8 +1392,9 @@ export function revenirA(href) {
   const nav = typeof window !== "undefined" ? window.navigation : null;
   const premiere = !((history.state || {}).gestionEntree > 1);
   if (nav && nav.currentEntry && typeof nav.entries === "function") {
-    const avant = nav.entries()[nav.currentEntry.index - 1];
-    if (avant && avant.url && ecranDe(new URL(avant.url).hash || "#/") === ecranDe(href)) return history.back();
+    const pile = nav.entries().map((x) => (x.url ? new URL(x.url).hash || "#/" : ""));
+    const i = rangDeRetour(pile, nav.currentEntry.index, href);
+    if (i !== null) return history.go(i - nav.currentEntry.index);
     location.hash = href;
     return;
   }
@@ -1416,6 +1419,16 @@ export function revenirA(href) {
 // verdict est gardé pour l'entrée de l'historique : un aller-retour par un document ne le change pas, les flèches (location.replace) non plus.
 const verdicts = new Map();
 let toucheFiche = null;
+// La provenance appartient à l'entrée d'historique de la fiche (history.state) : un passage par la fiche client (qui pose sa propre liste),
+// par un devis, ou une fenêtre « Modifier » (qui ajoute une entrée à la même adresse) ne la changent plus (audit du 07.12.2026).
+let origineHeritee = null; // posée par les flèches précédent et suivant, pour l'entrée qu'elles remplacent
+function origineDeLEntree(id) {
+  const memo = (history.state || {}).ficheOrigine || null;
+  const o = origineRetenue({ memo, heritee: origineHeritee, verifiee: origineVerifiee(lireOrigine()), id });
+  origineHeritee = null;
+  if (o && o !== memo) history.replaceState({ ...(history.state || {}), ficheOrigine: o }, "");
+  return o;
+}
 function origineVerifiee(o) {
   if (!o) return null;
   const nav = typeof window !== "undefined" ? window.navigation : null;

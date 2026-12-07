@@ -159,6 +159,8 @@ const partenaireDe = (x) => etat.db.partenaires.find((p) => p.id === x.partenair
 // Ouvre l'écran et y ajoute des services (libellé du tarif, date) par le vrai sélecteur. Rend l'écran.
 async function ouvrirEcran(services) {
   document.body.replaceChildren();
+  // Chaque scénario part d'un écran vide : sans cela, le brouillon du précédent reviendrait (lot A, 07.12.2026).
+  sessionStorage.clear();
   document.body.append(nouveauDossierExcursions());
   for (const [libelle, date] of services) {
     cliquer($("#nd-ajouter"));

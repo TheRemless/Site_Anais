@@ -49,6 +49,13 @@ export function dossierCorrespond(fond, mots) {
   });
 }
 
+// Une fiche client : son nom et ce qu'on lui connaît d'autre (e-mail, adresse, champs de l'agence), avec la même lecture des numéros que les
+// dossiers. Avant (audit du 07.12.2026), chaque morceau du numéro se cherchait seul : « 79 000 00 04 » sortait aussi le « …01 », et
+// « 0790000004 » ne trouvait personne.
+export function clientCorrespond({ nom = "", telephone = "", autres = [] } = {}, q = "") {
+  return dossierCorrespond(fondDeRecherche({ nom, services: autres, telephones: [telephone] }), motsRecherche(q));
+}
+
 // Les dossiers qui répondent à la recherche, tous onglets confondus. Les services et l'hôtel ne se lisent qu'une fois par appel.
 export function lignesTrouvees(resumes, q, { reservations = [], avecLieux = false, entiteId = null, nomClient = () => "" } = {}) {
   const mots = motsRecherche(q);

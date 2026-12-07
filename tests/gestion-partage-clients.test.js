@@ -152,7 +152,7 @@ test("écrans : recherche, choix du client, collages et demandes proposent les f
   assert.match(etat, /db\.clients = clientsDeLEntreprise\(\{ clients: etat\.brut\.clients \|\| \[\], dossiers: db\.dossiers, entiteId: e \}\);/);
   assert.match(etat, /return clientsProposes\(\)\n\s+\.map/, "la recherche de clients (choix du client) cherche aussi dans les fiches partagées");
   // La recherche globale (palette « / ») est dans coque-recherche.mjs depuis la refonte fidèle du 07.12.2026.
-  assert.match(source("coque-recherche.mjs"), /clientsProposes\(\)\n\s+\.filter\(\(c\) => correspond/, "recherche globale");
+  assert.match(source("coque-recherche.mjs"), /clientsProposes\(\)\n\s+\.filter\(\(c\) => clientCorrespond/, "recherche globale");
   assert.match(source("coque-recherche.mjs"), /droite: etiquetteClient\(c\)/);
   assert.match(source("views/selecteur-client.mjs"), /nomClient\(c\), etiquette\(c\)/);
   // Coller une confirmation (18.11.2026, après cette PR) : une fiche ZTP est choisie d'office sur le même WhatsApp seulement ; au même nom,

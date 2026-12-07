@@ -9,7 +9,7 @@ import { teteSection, champCherche, filtresBoutons, jourRelatif, menuGestes } fr
 import { poserOrigine } from "../fiche-origine.mjs";
 import { aRendre, infosLigne } from "../dossiers-liste-calc.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
-import { correspond } from "../mobile-calc.mjs";
+import { clientCorrespond } from "../dossiers-recherche-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { clientsProches } from "../demande-base.mjs";
 import { verifierTelephoneClient, numerosClient, chambreDeLAdresse, adresseAvecChambre, peutFusionnerClients, messageTelephone } from "../client-calc.mjs";
@@ -304,7 +304,7 @@ export function listeClients() {
 
   function dessiner() {
     const garde = (VUES.find(([k]) => k === filtre.vue) || VUES[0])[2];
-    const lignes = tri.trier(tous.filter((x) => garde(x) && correspond(`${x.nom} ${x.c.telephone} ${x.c.adresse} ${texteChampsPropres("client", x.c)}`, filtre.q)));
+    const lignes = tri.trier(tous.filter((x) => garde(x) && clientCorrespond({ nom: x.nom, telephone: x.c.telephone, autres: [x.c.adresse, texteChampsPropres("client", x.c)] }, filtre.q)));
     const compte = (g) => tous.filter(g).length;
     const options = VUES.map(([k, l, g]) => ({ valeur: k, libelle: l, n: compte(g) }));
     const choisir = (v) => ((filtre.vue = v), dessiner());

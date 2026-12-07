@@ -828,11 +828,13 @@ export async function chercherClients(q, limite = 8) {
     // Sans saisie : les clients récents d'ici seulement. Les fiches partagées viennent quand on tape un nom.
     return etat.db.clients.filter((c) => !c.nom_seul).sort((a, b) => (dernier.get(b.id) || "").localeCompare(dernier.get(a.id) || "") || nomClient(a).localeCompare(nomClient(b))).slice(0, limite);
   }
+  // Chargé à la première lettre : rien de plus au premier écran. Sans lui (coupure), la recherche mot à mot d'avant.
+  const regle = await import("./dossiers-recherche-calc.mjs").then((m) => m.clientCorrespond, () => null);
   return clientsProposes()
     .map((c) => {
       const nom = sansAccents(nomClient(c));
-      const tout = `${nom} ${sansAccents(`${c.telephone} ${c.email} ${c.adresse}`)}`;
-      if (!mots.every((m) => tout.includes(m))) return null;
+      const trouve = regle ? regle({ nom: nomClient(c), telephone: c.telephone, autres: [c.email, c.adresse] }, q) : mots.every((m) => `${nom} ${sansAccents(`${c.telephone} ${c.email} ${c.adresse}`)}`.includes(m));
+      if (!trouve) return null;
       return { c, rang: mots.every((m) => nom.startsWith(m) || nom.includes(` ${m}`)) ? 0 : 1 };
     })
     .filter(Boolean)

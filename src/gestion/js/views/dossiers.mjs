@@ -11,6 +11,8 @@ import { vouchersDuDossier } from "./voucher.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
 import { filtreDeLEntite, filtreDepuisAdresse, adresseListe } from "../filtre-entite-calc.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
+import { brouillonEcran } from "../brouillon-ecran.mjs";
+import { noteBrouillon } from "./brouillon-note.mjs";
 import { aTraiter } from "../demarrage-calc.mjs";
 import { actionSuivante } from "../dossier-resume-calc.mjs";
 import { commissionsADemander, joursCommission } from "../taxi-calc.mjs";
@@ -649,6 +651,8 @@ export function nouveauDossier() {
       nvNom.value = id.nom;
     }
     majRef();
+    // Un client choisi ou retiré d'un clic ne passe par aucune frappe dans le formulaire.
+    noter();
   }
   function majBandeau() {
     champPaysLibre.hidden = pays.value !== AUTRE_DESTINATION;
@@ -668,6 +672,34 @@ export function nouveauDossier() {
 
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   const bouton = h("button", { class: "principal", type: "submit" }, tr("Créer le dossier"));
+
+  // Brouillon : quitter l'écran n'efface plus rien (audit du 07.12.2026). La référence et le titre calculés ne sont pas gardés, ils se
+  // recalculent ; seuls ceux écrits à la main reviennent.
+  const brouillon = brouillonEcran(`nouveau:${etat.session.id}:${etat.entiteId}:${location.hash.split("?")[1] || ""}`);
+  const rechercheClient = selClient.noeud.querySelector("input");
+  const champsGardes = { civilite: nvCivilite, prenom: nvPrenom, nom: nvNom, adresse: nvAdresse, telephone: nvTel, email: nvEmail, pays, paysLibre, typeDoc, depart, retour };
+  const saisieEnCours = () => ({
+    client: selClient.valeur,
+    nouveau: selClient.nouveau,
+    recherche: selClient.valeur ? "" : selClient.nouveau ? selClient.texteSaisi : rechercheClient.value,
+    ...Object.fromEntries(Object.entries(champsGardes).map(([k, c]) => [k, c.value])),
+    bandeau: bandeauManuel ? bandeau.value : null,
+    ref: refManuelle ? ref.value : null,
+  });
+  let auDepart = null; // posé une fois l'écran prêt : rien ne se garde avant, ni après la création
+  function noter() {
+    if (auDepart) brouillon.garder(saisieEnCours(), auDepart);
+  }
+  const oublierBrouillon = () => ((auDepart = null), brouillon.oublier());
+  function reprendre(v) {
+    rechercheClient.value = v.recherche || "";
+    if (v.nouveau) selClient.nouveauClient();
+    else if (v.client) selClient.choisirId(v.client);
+    for (const [k, c] of Object.entries(champsGardes)) if (typeof v[k] === "string") c.value = v[k];
+    if (v.bandeau !== null) (bandeau.value = v.bandeau), (bandeauManuel = true);
+    majBandeau();
+    if (v.ref !== null) (ref.value = v.ref), (refManuelle = true);
+  }
 
   async function creer(e) {
     e.preventDefault();
@@ -723,6 +755,8 @@ export function nouveauDossier() {
         annule: false,
         notes: "",
       });
+      // Le dossier existe : le brouillon ne doit pas en proposer un second.
+      oublierBrouillon();
       const doc = await inserer("documents", {
         dossier_id: d.id,
         type: typeDoc.value,
@@ -742,11 +776,7 @@ export function nouveauDossier() {
   majClient();
   majBandeau();
 
-  return h(
-    "div",
-    { class: "lst lst-nouveau-ecran", "data-titre": tr("Nouveau dossier") },
-    teteSection({ titre: tr("Nouveau dossier") }),
-    h(
+  const formulaire = h(
       "form",
       { class: "formulaire formulaire-dossier", onsubmit: creer },
       h("fieldset", null, h("legend", null, tr("Client")), selClient.noeud, blocNouveau),
@@ -760,7 +790,22 @@ export function nouveauDossier() {
         champ(tr("Premier document"), typeDoc)
       ),
       erreur,
-      h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Annuler")), bouton)
-    )
+      h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers", onclick: () => oublierBrouillon() }, tr("Annuler")), bouton)
+  );
+  const depart_ = saisieEnCours();
+  const garde = brouillon.lire();
+  if (garde) {
+    reprendre(garde);
+    formulaire.prepend(noteBrouillon(() => (oublierBrouillon(), naviguer(location.hash))));
+  }
+  auDepart = depart_;
+  formulaire.addEventListener("input", noter);
+  formulaire.addEventListener("change", noter);
+
+  return h(
+    "div",
+    { class: "lst lst-nouveau-ecran", "data-titre": tr("Nouveau dossier") },
+    teteSection({ titre: tr("Nouveau dossier") }),
+    formulaire
   );
 }
