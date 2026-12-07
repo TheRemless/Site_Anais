@@ -61,7 +61,7 @@
 .adm-corps { min-width: 0; }
 /* Au téléphone, le nom et son adresse (ou le rôle et sa description) passent l'un sous l'autre : côte à côte, l'adresse était coupée. */
 @media (max-width: 719px) {
-  .adm-corps .tableau td { flex-wrap: wrap; }
+  .adm-corps .tableau td:has(> .sous-ligne) { flex-wrap: wrap; row-gap: 0; }
   .adm-corps .tableau td > strong { margin-left: auto; }
   .adm-corps .tableau td > .sous-ligne { flex-basis: 100%; overflow-wrap: anywhere; }
 }

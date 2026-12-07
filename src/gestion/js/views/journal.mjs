@@ -36,7 +36,7 @@ function detail(l) {
     // Sans valeurs avant et après : « Changement : les droits ». Un participe collé au champ s'accordait mal (« Les droits modifié »).
     entrees.map(([k, v]) => {
       const nom = CHAMPS[k] ? tr(CHAMPS[k]) : k;
-      return h("li", null, v && typeof v === "object" ? `${nom.replace(/^./, (c) => c.toUpperCase())}: ${valeur(v.avant, k)} → ${valeur(v.apres, k)}` : tr("Changement : {champ}", { champ: nom }));
+      return h("li", null, v && typeof v === "object" ? tr("{champ} : {avant} → {apres}", { champ: nom.replace(/^./, (c) => c.toUpperCase()), avant: valeur(v.avant, k), apres: valeur(v.apres, k) }) : tr("Changement : {champ}", { champ: nom }));
     })
   );
 }

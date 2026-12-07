@@ -2,7 +2,7 @@
 
 const sansAccents = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-// Des mots trop communs pour désigner à eux seuls un prestataire (« Thanara Tour » se cherche aussi par « Thanara », pas par « Tour »).
+// Des mots trop communs pour désigner à eux seuls un prestataire (« Corail Tour » se cherche aussi par « Corail », pas par « Tour »).
 const COMMUNS = new Set("tour tours travel transport company co ltd speedboat speed boat boats ferry ferries taxi transfer transfers express service services agency agence the le la les de des du koh island islands demo".split(" "));
 
 const motEntier = (texte, mot) => new RegExp(`(^|[^a-z0-9])${mot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(texte);
@@ -19,7 +19,7 @@ const NUMERO = /(?:\+\d|(?<![\d.\/])0)(?:[ -]?\d){8,11}/;
 
 // Ce qui, dans ce texte, ne doit pas partir chez un client : les noms de partenaires et de leurs contacts, un numéro de téléphone, les mots
 // du prix d'achat. `lieux` : les noms de lieux de l'entreprise (trajets, embarquements), qui ne désignent pas à eux seuls un prestataire
-// (« Quad Tiger Lanta » ne fait pas de « Lanta » un nom à retirer). Rend la liste à retirer, telle qu'on la montre (vide : le texte peut partir).
+// (« Zebra Quad Lanta » ne fait pas de « Lanta » un nom à retirer). Rend la liste à retirer, telle qu'on la montre (vide : le texte peut partir).
 export function aRetirer(texte, partenaires = [], lieux = []) {
   const t = sansAccents(texte);
   const geographie = new Set(lieux.flatMap((l) => sansAccents(l).split(/[^a-z0-9]+/)));

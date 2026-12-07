@@ -69,6 +69,7 @@ export const EN_REPERTOIRE = {
   "À relire avant d'envoyer": "Check before sending",
   "Ce texte cite {mots}. Retirez-le avant de l'envoyer à un client.": "This text mentions {mots}. Remove it before sending it to a client.",
   "Texte à copier": "Text to copy",
+  "{champ} : {avant} → {apres}": "{champ}: {avant} → {apres}",
   "Le texte peut partir.": "The text is fine to send.",
   "Copier quand même": "Copy anyway",
   "Sur le voucher du client : {texte}": "On the client's voucher: {texte}",
