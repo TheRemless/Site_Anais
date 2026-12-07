@@ -380,3 +380,93 @@
 }
 @media (pointer: coarse) { .reg-lien { min-height: var(--cible); } }
 @media (pointer: coarse) { :is(.comptabilite, .st-argent, .reg-nav, .pil-ecran) :is(button, .bouton, select, input:not([type=checkbox], [type=radio])) { min-height: var(--cible); } }
+
+/* Le mois (deuxième passe) : le corps d'une étape, déplié au téléphone, dans le panneau de droite au bureau (maquette D, « plt-cote »). */
+.compta-mois-vue { display: block; }
+.compta-col { min-width: 0; }
+.compta-cote { display: none; }
+.compta-ligne > svg:last-child { display: none; }
+.compta-detail { padding: 2px 14px 12px; }
+.compta-exemples { list-style: none; margin: 0 0 8px; padding: 0; }
+.compta-exemples li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--bord); font-size: var(--texte-s); }
+.compta-d-t { display: flex; flex-direction: column; min-width: 0; }
+.compta-d-t a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
+.compta-d-t small { color: var(--texte-2); font-size: 13px; }
+.compta-exemples b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compta-precisions { list-style: none; margin: 0 0 8px; padding: 0; color: var(--texte-2); font-size: 13px; }
+.compta-precisions li { padding: 2px 0; }
+.compta-detail-pied { margin: 4px 0 0; }
+.compta-detail-pied .bouton { display: inline-flex; align-items: center; min-height: var(--cible); }
+.compta-etape.sel > details > summary, .compta-etape.sel > details > summary:hover { background: var(--teal-100); }
+.compta-etape details[open] > summary.compta-ligne > svg { transform: rotate(180deg); }
+@media (min-width: 1180px) {
+  .compta-mois-vue { max-width: none; }
+  .compta-mois-vue.avec-cote { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 12px; align-items: start; }
+  .compta-mois-vue.avec-cote .compta-cote { display: block; position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+  .compta-mois-vue:not(.avec-cote) .compta-col { max-width: 980px; }
+  .compta-ligne > svg:nth-last-child(2) { display: none; }
+  .compta-ligne > svg:last-child { display: block; }
+  .compta-etape details[open] > summary.compta-ligne > svg { transform: none; }
+  .compta-cote-tete { align-items: center; padding: 6px 6px 6px 14px; }
+  .compta-cote-tete h2 { font-size: var(--texte-s); }
+  .compta-cote-tete .n { color: var(--texte-2); font-size: 12px; font-weight: 600; }
+  .compta-cote-tete .bouton-icone { width: 36px; height: 36px; min-height: 0; }
+  .compta-cote-corps > .compta-detail { padding-top: 6px; }
+  .compta-cote .compta-question { grid-template-columns: minmax(0, 1fr); }
+  .compta-cote .compta-lignes li { grid-template-columns: minmax(0, 1fr) auto; }
+}
+
+/* Statistiques (deuxième passe, maquette D) : les trois premiers chiffres en une bande, les autres en lignes d'un tableau (libellé, valeur,
+   comparaison, détail, courbe), dans la même boîte. Les courbes et la comparaison restent. */
+.st-argent .st-tuiles:not(.st-squelette .st-tuiles) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row; gap: 0; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
+.st-argent .st-tuiles > .st-tuile { grid-column: auto; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.st-argent .st-tuiles > .st-tuile:nth-child(-n + 3) { border-bottom: 1px solid var(--bord-fort); }
+.st-argent .st-tuiles > .st-tuile:nth-child(2), .st-argent .st-tuiles > .st-tuile:nth-child(3) { border-left: 1px solid var(--bord); }
+.st-argent .st-tuiles > .st-tuile:nth-child(-n + 3) .st-tuile-valeur { font-size: 22px; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) { grid-column: 1 / -1; border-top: 1px solid var(--bord); }
+.st-argent .st-tuiles > .st-tuile:nth-child(4) { border-top: 0; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-lien { display: grid; grid-template-columns: minmax(10rem, 1.2fr) minmax(7rem, auto) minmax(0, 2fr) 120px; align-items: center; gap: 2px 16px; min-height: 40px; padding: 4px 44px 4px 14px; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-libelle { padding: 0; color: var(--texte); font-weight: 500; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-valeur { font-size: var(--texte-s); text-align: right; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-detail, .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-ecart { grid-column: 3; font-size: 13px; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-ecart + .st-tuile-detail { grid-row: 2; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-mini { grid-column: 4; grid-row: 1 / span 2; width: 120px; height: 24px; margin: 0; padding: 0; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-info { top: 50%; transform: translateY(-50%); }
+@media (max-width: 719px) {
+  .st-argent .st-tuiles:not(.st-squelette .st-tuiles) { grid-template-columns: minmax(0, 1fr); }
+  .st-argent .st-tuiles > .st-tuile:nth-child(2), .st-argent .st-tuiles > .st-tuile:nth-child(3) { border-left: 0; }
+  .st-argent .st-tuiles > .st-tuile:nth-child(-n + 2) { border-bottom: 1px solid var(--bord); }
+  .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-lien { grid-template-columns: minmax(0, 1fr) auto; padding-right: 44px; }
+  .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-detail, .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-ecart { grid-column: 1 / -1; grid-row: auto; }
+  .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-mini { grid-column: 1 / -1; grid-row: auto; }
+}
+
+/* Toutes les entreprises : les colonnes rares (évolution, devis) repliées derrière un lien, la clôture du mois en dernière colonne. */
+.groupe-argent .tableau-groupe:not(.toutes-colonnes) .col-rare { display: none; }
+.groupe-argent .groupe-colonnes { display: inline-flex; align-items: center; min-height: var(--cible); margin: 4px 0 0; padding: 0; }
+.groupe-argent .groupe-cloture a { display: inline-flex; align-items: center; min-height: var(--cible); white-space: nowrap; }
+
+/* Assistant (deuxième passe) : « Envoyer » en texte, la liste et la conversation dans deux boîtes au bureau. */
+.agent .agent-envoyer:has(.agent-envoyer-texte) { width: auto; padding: 0 16px; border-radius: var(--rayon-controle); font-weight: 600; }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  /* Les marges négatives suivent celles du contenu (20 et 24 px depuis la coque) : rien ne dépasse en pleine largeur. */
+  .agent { gap: 12px; margin: -20px -24px -40px; padding: 0 12px 12px; background: var(--fond); border-top: 0; height: calc(100dvh - var(--decalage, 80px) + 20px); }
+  .agent > .pil-tete { margin: 0 -12px; }
+  .agent .agent-liste, .agent.avec-fil .agent-liste, .agent .agent-fil { min-height: 0; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
+  .agent .agent-fil { overflow: hidden; }
+  .agent .agent-fil-tete { border-bottom: 1px solid var(--bord); }
+  .agent .agent-saisie { border-top: 1px solid var(--bord); }
+} }
+
+/* Réglages (deuxième passe) : le titre de chaque groupe dans sa boîte, comme la maquette (« Identité sur les documents » en tête). */
+@media (min-width: 720px) {
+  .reglages-fidele fieldset { padding-top: 12px; }
+  .reglages-fidele fieldset > legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: var(--texte-s); font-weight: 600; }
+  .reglages-fidele fieldset > legend + * { clear: both; }
+}
+.groupe-argent .chiffres { margin-bottom: var(--espace-3); border-radius: var(--rayon-carte); }
+.groupe-argent .chiffre { padding: 8px 14px; }
+.groupe-argent .chiffre-libelle, .groupe-argent .chiffre .aide, .groupe-argent .chiffre p { font-size: 13px; }
+.groupe-argent .chiffre-valeur { margin: 0; font-size: 17px; font-weight: 600; }
+.groupe-argent section > h2 { font-size: var(--texte-s); margin-bottom: 6px; }
+@media (min-width: 720px) { .groupe-argent .barre-outils select, .groupe-argent .barre-outils input { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: var(--texte-s); } }

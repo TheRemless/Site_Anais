@@ -299,7 +299,7 @@ export async function vueAgent(idOuvert = "") {
   // « Ce que l'Assistant a fait » : l'écran des cartes validées, chargé à la demande (il prête enregistrerReservation pour défaire une modification).
   if (idOuvert === "historique") return (await import("./agent-historique.mjs")).vueHistorique({ enregistrerReservation });
 
-  const racine = h("div", { class: "agent", "data-titre": tr("Assistant") });
+  const racine = h("div", { class: "agent", "data-titre": tr("Assistant"), "data-large": "1" });
   // Conversations et demandes d'amélioration (administratrices) lues ensemble.
   // Espace unifié (migration 63) : pour qui travaille dans Secret et Taxi, les conversations des deux entreprises, chacune avec son badge.
   const unifie = espaceUnifie({ entites: entitesAccessibles(), activeId: etat.entiteId, permissionsDe, agentActif: (id) => agentActif(reglagesDe(id)) });
@@ -541,7 +541,8 @@ export async function vueAgent(idOuvert = "") {
   const cleConv = () => (conv ? conv.id : NOUVELLE);
   const zoneFil = h("div", { class: "agent-messages" });
   const champ = h("textarea", { id: "agent-message", rows: 1, maxlength: 8000, "aria-label": tr("Message à l'assistant"), placeholder: tr("Écrire à l'assistant") });
-  const envoyerBouton = h("button", { class: "principal agent-envoyer", type: "submit", "aria-label": tr("Envoyer") }, icone("fleche", 20));
+  // Maquette D : « Envoyer » en toutes lettres ; « Arrêter » garde son carré.
+  const envoyerBouton = h("button", { class: "principal agent-envoyer", type: "submit", "aria-label": tr("Envoyer") }, h("span", { class: "agent-envoyer-texte" }, tr("Envoyer")));
   // Pièces jointes : trombone à gauche du champ, vignettes au-dessus, dépôt sur toute la colonne, capture collée dans le champ.
   // Une pièce ajoutée ou retirée change l'état occupé de l'écran (majOccupe, défini plus bas, appelé hors de ce passage).
   const pieces = piecesSaisie({ change: () => setTimeout(() => (majOccupe(), majEtape()), 0) });
@@ -557,7 +558,7 @@ export async function vueAgent(idOuvert = "") {
     svg.append(r);
     return svg;
   };
-  const iconeEnvoi = icone("fleche", 20);
+  const iconeEnvoi = envoyerBouton.firstChild;
   const iconeStop = iconeArret();
   let arretEnVol = false;
   async function arreter() {

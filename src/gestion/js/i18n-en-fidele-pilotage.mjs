@@ -51,4 +51,16 @@ export const EN_FIDELE_PILOTAGE = {
   "Messages et site": "Messages and website",
   "Données": "Data",
   "Contrôle": "Control",
+  // Deuxième passe : le corps d'une étape, le panneau, la vue d'ensemble
+  "Mouvement": "Transaction",
+  "Voir les {n} dans {vue}": "See all {n} in {vue}",
+  "Ouvrir {vue}": "Open {vue}",
+  "Détail de l'étape": "Step details",
+  "Clôture": "Closing",
+  "Moins de colonnes": "Fewer columns",
+  "Évolution et devis": "Change and quotes",
+  "{n} étape pour boucler {mois}": "{n} step to close {mois}",
+  "{n} étapes pour boucler {mois}": "{n} steps to close {mois}",
+  "{mois} est bouclé": "{mois} is closed",
+  "Rien à boucler en {mois}": "Nothing to close in {mois}",
 };
