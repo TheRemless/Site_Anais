@@ -619,7 +619,7 @@ span.cf-voisin { opacity: 0.35; }
 @media (pointer: coarse) {
   .lst .dsite-voir-message .lien, .lst-liste > li.l-groupe > a, .lst-tarifs tr.groupe th a, .lst-trajets .lst-cie { display: inline-flex; align-items: center; min-height: 44px; }
 }
-.lst-tarifs-liste > li.l-groupe { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+.lst-tarifs-liste > li.l-groupe { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 6px; min-width: 0; }
 @media (min-width: 900px) and (max-width: 1239px) {
   .lst-tete { flex-wrap: wrap; row-gap: 0; }
   .lst-tete .lst-droite { margin-left: auto; flex: 0 1 auto; min-width: 0; }
@@ -627,3 +627,5 @@ span.cf-voisin { opacity: 0.35; }
   .lst-onglets a { padding: 0 8px; }
   .lst-filtres-ligne { flex-wrap: wrap; }
 }
+.lst-tarifs-liste .lst-detail-tel { padding: 0 16px 4px; } .lst-tarifs-liste .lst-detail-tel summary { min-height: 44px; display: flex; align-items: center; }
+.lst-liste > li.l-groupe > a { flex-direction: row; align-items: center; }

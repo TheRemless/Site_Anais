@@ -49,7 +49,7 @@ export function vueTarifs() {
     }
     const sous = (x) => [x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, x.sur_place ? tr("à payer sur place") : ""].filter(Boolean).join(" · ");
     const ouvrir = (x) => ecrit && ouvrirPrestation(x, rafraichir);
-    const titreGroupe = (g) => [g.pid ? h("a", { href: `#/partenaire/${g.pid}` }, nomPartenaire(g.pid)) : tr("Sans partenaire"), g.pid && (partenaireDe(g.pid) || {}).actif === false ? h("span", { class: "tag" }, tr("partenaire masqué")) : null, ` · ${g.groupe}`];
+    const titreGroupe = (g) => [g.pid ? h("a", { href: `#/partenaire/${g.pid}` }, nomPartenaire(g.pid)) : tr("Sans partenaire"), g.pid && (partenaireDe(g.pid) || {}).actif === false ? h("span", { class: "tag" }, tr("partenaire masqué")) : null, h("span", { class: "lst-groupe-nom" }, `· ${g.groupe}`)];
     const margeTexte = (x, n) => {
       const m = nets ? marge(x.prix_vente, n && n.net) : null;
       return m ? h("span", { class: m.montant <= 0 ? "alerte" : null }, chiffre(m.montant), h("small", null, ` ${m.pct} %`)) : "";
