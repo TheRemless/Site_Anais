@@ -78,7 +78,9 @@
 .f-argent dl { display: grid; gap: 0; margin: 0; }
 .f-argent .resume-ligne { padding: 2px 0; }
 .f-argent .resume-ligne dt { color: var(--texte-2); font-size: var(--texte-s); }
-.f-argent .resume-ligne dd { font-weight: 600; white-space: nowrap; }
+.f-argent .resume-ligne { min-width: 0; }
+/* Le montant ne passe pas à la ligne au milieu, mais une précision (« · 80 %, 1 ligne sans net connu ») le peut : rien ne sort de l'écran à 320 px, ni en anglais. */
+.f-argent .resume-ligne dd { min-width: 0; font-weight: 600; white-space: normal; overflow-wrap: anywhere; text-align: right; }
 .f-argent .resume-ligne dd .resume-sous-valeur { white-space: normal; }
 .f-argent .resume-reste dt { color: var(--texte); font-weight: 600; }
 .f-argent .resume-reste dd { color: var(--f-ambre); font-size: 20px; font-weight: 700; }
