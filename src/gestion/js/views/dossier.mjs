@@ -1026,7 +1026,8 @@ function ficheDossierVue(id, composer = null) {
 
   // D'où vient la fiche : la liste qui l'a ouverte (fiche-origine.mjs), sinon « À encaisser » (retour daté), sinon Dossiers. Les flèches ne
   // paraissent que dans la liste d'origine.
-  const origineListe = origineDeLEntree(d.id);
+  // Dans le panneau de la liste, ni retour ni flèches : l'entrée d'historique est celle de la liste, on n'y écrit rien.
+  const origineListe = composer ? null : origineDeLEntree(d.id);
   const autour = voisins(origineListe, d.id);
   // Ouverte depuis la Comptabilité (« ?retour=compta ») : le retour y ramène, à l'adresse gardée par cet écran (le lien que la coque ajoute est masqué).
   const depuisCompta = /[?&]retour=compta(&|$)/.test(location.hash);
