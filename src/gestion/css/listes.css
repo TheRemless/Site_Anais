@@ -326,7 +326,7 @@ th.montant { text-align: right; }
 .dsite-menu { display: grid; gap: 8px; }
 .dsite-menu button { min-height: 44px; justify-content: flex-start; }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
-  .lst .dsite-entetes, .lst .dsite-carte { display: grid; grid-template-columns: 118px minmax(120px, 1.1fr) minmax(160px, 2fr) 100px 120px 100px 150px; column-gap: 12px; align-items: center; }
+  .lst .dsite-entetes, .lst .dsite-carte { display: grid; grid-template-columns: 118px minmax(120px, 1.1fr) minmax(160px, 2fr) 100px 120px 100px max-content; column-gap: 12px; align-items: center; }
   .lst .dsite-entetes { padding: 0 14px; height: 32px; background: #eef4f4; border-bottom: 1px solid var(--bord-fort); font-size: 12px; font-weight: 600; color: var(--texte-2); }
   .lst .dsite-c-plus { grid-column: 2 / -1; }
   .lst .dsite-c-plus:not(:empty) { padding-top: 4px; }
@@ -416,7 +416,7 @@ th.montant { text-align: right; }
 .cf-doublons { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--rayon); background: #fdf0dc; color: #5a4300; font-size: 13.5px; }
 .cf-doublons .lien { min-height: 32px; }
 .cf-retour { color: var(--teal-700); text-decoration: none; font-weight: 600; }
-.cf-retour::before { content: "‹ "; }
+.cf-retour::before { content: "‹\00a0"; }
 
 /* Écrans secondaires du répertoire (Tarifs, Trajets, Règles, Temps de trajet) sous l'en-tête « Partenaires » : le titre de l'écran devient
    l'onglet, son en-tête une barre d'outils (texte d'aide et gestes) ; tableaux et cartes resserrés comme la maquette. */
@@ -548,7 +548,7 @@ th.montant { text-align: right; }
 .lst-liste .lst-ligne-bouton:active { background: var(--teal-100); }
 
 /* Trajets : le tableau dans sa boîte (maquette D), compagnie en couleur, période et net enfant en petit. */
-.lst-trajets { table-layout: auto; }
+table.lst-table.lst-trajets { table-layout: auto; }
 .lst-trajets .lst-cie { color: var(--teal-700) !important; }
 .lst-trajets .col-act { text-align: right; white-space: nowrap; }
 .lst-trajets .col-act button { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
@@ -591,3 +591,4 @@ span.cf-voisin { opacity: 0.35; }
   .lst .dsite-c-ref { grid-column: 1; } .lst .dsite-c-client { grid-column: 2; } .lst .dsite-c-quoi { grid-column: 3; } .lst .dsite-c-date { grid-column: 4; } .lst .dsite-c-eff { grid-column: 5; } .lst .dsite-contact { grid-column: 6; } .lst .dsite-carte > .dsite-actions { grid-column: 7; }
   .lst .dsite-c-plus { grid-row: 2; }
 } }
+.lst-trajets td:nth-child(5) { white-space: nowrap; }
