@@ -6,6 +6,7 @@ import { tr, N_, localeActive } from "../i18n.mjs";
 import { valeurJournal } from "../journal-calc.mjs";
 // Mots de l'outil gardés en base par le journal (type de document, rôle créé avec l'entreprise, portée, droits) : traduits par leur clé (FI-14).
 import { libelleJournal, porteeJournal, droitsJournal } from "../coque-calc.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 const OBJETS = { dossiers: N_("le dossier"), clients: N_("le client"), documents: N_("le document"), paiements: N_("le paiement"), catalogue: N_("l'entrée du catalogue"), reglages: N_("les réglages"), roles: N_("le rôle"), membres: N_("l'accès de"), taches: N_("la tâche"), pieces_jointes: N_("la pièce jointe"), reservations: N_("la réservation"), reservations_nets: N_("le net ou la commission de"), partenaires: N_("le partenaire"), prestations: N_("la prestation"), trajets: N_("le trajet") };
 const VERBES = { insert: N_("a créé"), update: N_("a modifié"), delete: N_("a supprimé") };
@@ -45,6 +46,7 @@ function tablesProposees() {
 }
 
 export function vueJournal() {
+  chargerFeuillePilotage();
   if (!peut("journal.voir")) return vide(tr("Accès réservé"), tr("Le journal d'activité est réservé aux personnes qui en ont le droit."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   const liste = h("div", { class: "journal" });
   const plus = h("p", { class: "plus" });
@@ -86,7 +88,7 @@ export function vueJournal() {
 
   return h(
     "div",
-    { "data-titre": tr("Journal d'activité") },
+    { "data-titre": tr("Journal d'activité"), class: "pil-ecran" },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Journal d'activité")), h("p", { class: "sous" }, entiteActive().nom))),
     h("p", { class: "aide" }, tr("Le journal garde la trace des créations, modifications et suppressions. Il ne peut être ni modifié ni vidé. Le contenu des réglages (coordonnées bancaires) n'y est jamais recopié.")),
     h("div", { class: "barre-outils" }, h("div", { class: "grille-form filtres" }, h("div", { class: "champ" }, h("label", { for: "jr-table" }, tr("Sujet")), selTable), h("div", { class: "champ" }, h("label", { for: "jr-user" }, tr("Personne")), selPersonne))),

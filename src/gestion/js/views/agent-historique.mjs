@@ -8,6 +8,7 @@ import { formatDate } from "../calc.mjs";
 import { prenomEquipe } from "../agent-equipe-calc.mjs";
 import { groupesParJour, defairePermis, etatCarte } from "../agent-historique-calc.mjs";
 import { poserFeuille } from "./agent-feuille.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 poserFeuille();
 
@@ -29,7 +30,8 @@ const resume = (c) => {
 
 // `aides.enregistrerReservation` : la fiche cachée d'une réservation (views/agent-valider.mjs), pour défaire une modification.
 export async function vueHistorique(aides = {}) {
-  const racine = h("div", { class: "agent-historique","data-titre": tr("Ce que l'Assistant a fait") });
+  chargerFeuillePilotage();
+  const racine = h("div", { class: "agent-historique pil-ecran","data-titre": tr("Ce que l'Assistant a fait") });
   const liste = h("div", { class: "historique-liste" });
   racine.append(
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Ce que l'Assistant a fait")), h("p", { class: "sous" }, tr("Les cartes validées, de la plus récente à la plus ancienne. « Défaire » reste possible dans l'heure, tant que rien n'est parti au client."))), h("a", { class: "bouton secondaire", href: "#/agent" }, tr("Retour à l'Assistant"))),

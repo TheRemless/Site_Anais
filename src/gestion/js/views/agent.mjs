@@ -6,6 +6,7 @@
 // Téléphone d'abord : la liste, puis le fil en plein écran avec la zone de saisie en bas. Ordinateur : la liste à gauche, le fil à droite.
 import { etat, reglages, peut, naviguer, exemple, nomPartenaire, modeTaxi, estAdmin, enregistrerReglages, modifier, entitesAccessibles, changerEntite, confirmationPermise, permissionsDe, reglagesDe, voitToutDans } from "../etat.mjs";
 import { h, toast, confirmer, modal, icone, vider, ajouter, squelette } from "../ui.mjs";
+import { enteteSection } from "./pilotage-tete.mjs";
 import { tr, N_, pluriel, langueActive, moisLong } from "../i18n.mjs";
 import { morceauxLiens, adresseEcran } from "../agent-liens.mjs";
 import { estOutilArgent, suggestionsArgent } from "../agent-argent-ecran.mjs";
@@ -452,7 +453,20 @@ export async function vueAgent(idOuvert = "") {
   const lignesListe = new Map();
   // « Nouvelle » touché : la question venue de WhatsApp gardée pour la visite est oubliée (ouvrir la lit et la remet à faux).
   let nouvelleDemandee = false;
-  const teteListe = h("div", { class: "agent-liste-tete" }, h("h1", null, tr("Assistant")), h("button", { class: "principal", type: "button", onclick: () => ((nouvelleDemandee = true), ouvrir("")) }, icone("ajouter", 18), tr("Nouvelle")));
+  // Maquette D : l'en-tête de section au-dessus des deux colonnes, « Historique » (ce que l'Assistant a fait) et « Nouvelle » à droite ; au
+  // téléphone, « Conversations » ramène à la liste quand une conversation est ouverte.
+  const historique = window.G_ASSISTANT_HISTORIQUE && window.G_ASSISTANT_HISTORIQUE.href;
+  const teteListe = null;
+  racine.prepend(
+    enteteSection({
+      titre: tr("Assistant"),
+      droite: [
+        historique ? h("a", { class: "bouton secondaire petit agent-historique-lien", href: historique, "aria-label": tr("Ce que l'Assistant a fait"), title: tr("Ce que l'Assistant a fait") }, icone("journal", 16), h("span", null, tr("Historique"))) : null,
+        h("button", { class: "secondaire petit agent-vers-liste", type: "button", onclick: () => fermer() }, tr("Conversations")),
+        h("button", { class: "principal petit agent-nouvelle", type: "button", "aria-label": tr("Nouvelle"), onclick: () => ((nouvelleDemandee = true), ouvrir("")) }, icone("ajouter", 18), h("span", null, tr("Nouvelle"))),
+      ],
+    })
+  );
   function dessinerListe() {
     // La recherche dès deux conversations (design n° 9). La colonne n'est jamais vidée : ses enfants sont replacés (défilement gardé).
     // AS-06 : dès une conversation (la recherche lit aussi les messages).
@@ -652,6 +666,8 @@ export async function vueAgent(idOuvert = "") {
       history.replaceState(null, "", id ? `#/agent/${id}` : "#/agent/nouvelle");
     }
     racine.classList.add("avec-fil");
+    // Une nouvelle conversation sans question venue de WhatsApp : au téléphone, l'en-tête de section suffit.
+    racine.classList.toggle("fil-nouveau", !id && !questionWa);
     conv = id && conversations ? conversations.find((c) => c.id === id) || null : null;
     // Une conversation de l'équipe ouverte par un lien (#/agent/<id>, WhatsApp, fiche du dossier) : la liste passe sur « Toute l'équipe »
     // pour la montrer, sans changer le choix gardé.
@@ -2821,6 +2837,8 @@ const remarquesCarte = (s) => {
   };
   dessinerListe();
   if (idOuvert) await ouvrir(idOuvert === "nouvelle" ? "" : idOuvert);
+  // Téléphone (maquette D) : l'Assistant s'ouvre sur une nouvelle conversation, la liste est derrière « Conversations ».
+  else if (matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches) await ouvrir("");
   else if (!matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches) {
     // Ordinateur : le fil d'une nouvelle conversation est prêt à droite.
     colonneFil.replaceChildren(enTete(), zoneFil, formulaire);
