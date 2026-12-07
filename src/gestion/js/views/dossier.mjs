@@ -1,7 +1,7 @@
 import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, gardeDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur, erreurChamp, auDessusDesBarres } from "../ui.mjs";
-import { formatMontant, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
+import { formatMontant, formatNombre, montantLigne, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
 import { uid, modesPaiement, CONTENU_DEFAUT } from "../defauts.mjs";
 import { patchEnvoi, etatEnvoi, numeroVerrouille, localeEnRetard, ecartRecu } from "../documents-calc.mjs";
 // Rendus pour « À faire » d'Aujourd'hui (D5, assemblage) : cet écran est déjà chargé au repos, la colonne n'ajoute aucun module à la demande.
@@ -14,10 +14,11 @@ import { selecteurClient } from "./selecteur-client.mjs";
 import { ouvrirFicheClientModal, peutModifierFiche } from "./clients.mjs";
 import { sectionTachesDossier } from "./taches.mjs";
 import { sectionPieces } from "./pieces.mjs";
-import { pastille, vide, sousTitreDossier, plierSections, resumerEtapes, introuvable } from "./commun.mjs";
+import { pastille, vide, sousTitreDossier, resumerEtapes, introuvable, voyageTexte } from "./commun.mjs";
+import { lireOrigine, voisins } from "../fiche-origine.mjs";
 import { margeDocument, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { supprimerDocument } from "./document-suppression.mjs";
-import { ouvrirModification, sectionReservationsDossier, formulaireReservation, ajouterServices } from "./reservations.mjs";
+import { ouvrirModification, sectionReservationsDossier, formulaireReservation, jourRelatif } from "./reservations.mjs";
 import { etatsServices, datesResume, personnesDossier, commissionDossier, actionSuivante, varianteFacture, factureARenvoyer } from "../dossier-resume-calc.mjs";
 import { MOTIFS_ECART } from "../encaisser-calc.mjs";
 import { vouchersDuDossier, imprimerTousLesVouchers } from "./voucher.mjs";
@@ -46,7 +47,7 @@ import { jourLocal } from "../contexte-org.mjs";
 import { champApporteur, patchApporteur, blocResumeApporteur } from "./apporteurs.mjs";
 import { boutonProposerExcursion } from "./proposer-excursion.mjs";
 import { retourEncaisser, CLE_RETOUR } from "../encaisser-calc.mjs";
-import { revenirALaCompta } from "../retour-compta.mjs";
+import { revenirALaCompta, CLE_ADRESSE_COMPTA } from "../retour-compta.mjs";
 import { alertesPaiementsDossier } from "./paiement-service.mjs";
 import { sectionAPayerDossier, TITRE_A_PAYER, messageRefus } from "./paiement-partenaire.mjs";
 
@@ -120,11 +121,11 @@ export async function ficheDossier(id) {
 // La visite « Ouvrir le service » déjà ancrée : l'entrée d'historique et l'adresse.
 let derniereVisiteVisee = "";
 
-// Ouvre la section repliée qui contient `el` avant d'y aller. plierSections crée des `.repli-section`, pas des `<details>`
+// Ouvre le groupe de la fiche (section au téléphone, onglet au bureau) qui contient `el` avant d'y aller, et le <details> qui le cache
 // (relecture de la PR #360 : « Noter un paiement » laissait « Paiements reçus » fermée).
 function ouvrirSection(el) {
-  const repli = el.closest(".repli-section");
-  if (repli && repli._repli && !repli._repli.estOuvert()) repli._repli.ouvrir(true);
+  const groupe = el.closest(".f-groupe");
+  if (groupe && groupe._groupe) groupe._groupe.ouvrir();
   const details = el.tagName === "DETAILS" ? el : el.closest("details");
   if (details) details.open = true;
 }
@@ -709,17 +710,22 @@ function ficheDossierVue(id) {
       },
     });
   };
+  // Un document en une ligne de liste, comme la maquette : son nom et son numéro, émis, envoyé ou à renvoyer, le total, puis ses gestes.
   const ligneDoc = (doc, libelle) => {
     const t = totaux(doc.contenu, doc.type === "facture" && doc.contenu.montant_recu != null ? doc.contenu.montant_recu : 0);
+    const numero = (doc.contenu && doc.contenu.numero) || "";
     return h(
-      "tr",
+      "li",
       null,
-      h("td", { "data-label": tr("Document") }, h("a", { class: "lien-doc", href: `#/doc/${doc.id}` }, tr(libelle))),
-      h("td", { "data-label": tr("Émis le") }, formatDate(doc.date_emission)),
-      // Modifié depuis l'envoi : le client a encore l'ancienne version (« Renvoyer » dans l'éditeur). Facture locale en retard sur la facture.
-      h("td", { "data-label": tr("Envoyé le") }, doc.envoye_le ? formatDate(doc.envoye_le) : tr("Pas encore"), etatEnvoi(doc).modifie ? h("span", { class: "tag alerte" }, tr("modifié depuis l'envoi")) : null, doc.type === "facture_locale" && localeEnRetard(doc, facture) ? h("span", { class: "tag alerte" }, tr("facture modifiée depuis")) : null),
-      h("td", { class: "num", "data-label": tr("Total") }, fm(t.net, doc.contenu.devise)),
-      h("td", { class: "action-cellule" }, h("a", { class: "bouton secondaire petit", href: `#/doc/${doc.id}` }, tr("Ouvrir")), h("button", { class: "secondaire petit", type: "button", onclick: () => envoyerDoc(doc) }, doc.type === "facture_locale" ? "PDF" : tr("Envoyer")), peut("documents.supprimer") ? h("button", { class: "secondaire petit danger-texte", type: "button", onclick: () => supprimerDocument(doc, rafraichir) }, tr("Supprimer")) : null)
+      icone("journal", 18),
+      h(
+        "span",
+        { class: "f-doc-t" },
+        h("a", { class: "lien-doc", href: `#/doc/${doc.id}` }, h("strong", null, tr(libelle), numero ? h("span", { class: "num" }, " ", numero) : null)),
+        // Modifié depuis l'envoi : le client a encore l'ancienne version (« Renvoyer » dans l'éditeur). Facture locale en retard sur la facture.
+        h("small", null, tr("Émis le"), " ", formatDate(doc.date_emission), " · ", etatEnvoi(doc).modifie ? h("span", { class: "attention" }, tr("modifié depuis l'envoi")) : doc.envoye_le ? [tr("Envoyé le"), " ", formatDate(doc.envoye_le)] : h("span", { class: "attention" }, tr("pas encore envoyé")), doc.type === "facture_locale" && localeEnRetard(doc, facture) ? h("span", { class: "attention" }, ", ", tr("facture modifiée depuis")) : null, " · ", h("span", { class: "num" }, fm(t.net, doc.contenu.devise)))
+      ),
+      h("span", { class: "f-doc-a" }, h("a", { class: "bouton secondaire petit", href: `#/doc/${doc.id}` }, tr("Ouvrir")), h("button", { class: "secondaire petit", type: "button", onclick: () => envoyerDoc(doc) }, doc.type === "facture_locale" ? "PDF" : tr("Envoyer")), peut("documents.supprimer") ? h("button", { class: "secondaire petit danger-texte", type: "button", onclick: () => supprimerDocument(doc, rafraichir) }, tr("Supprimer")) : null)
     );
   };
 
@@ -756,7 +762,6 @@ function ficheDossierVue(id) {
     cible.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     if (apres) apres();
   };
-  const bloc = (classe, libelle, ...contenu) => h("div", { class: `resume-bloc ${classe}` }, h("p", { class: "resume-libelle" }, libelle), ...contenu);
   const ligne = (libelle, valeur, classe) => h("div", { class: ["resume-ligne", classe].filter(Boolean).join(" ") }, h("dt", null, libelle), h("dd", null, valeur));
   const etats = etatsServices(rsDossier);
   // Le prix sur place se lit sur la facture (sinon le devis), comme r.surPlace ; ses services annulés n'y comptent plus.
@@ -785,13 +790,12 @@ function ficheDossierVue(id) {
   const carnetOk = droit.dossiers && !excursions && carnetDisponible(d, baseDistanteCarnet());
   const boutonCarnet = carnetOk && !d.carnet_envoye_le && peutNoter({ annule: !!d.annule, statut: r.statut, total: r.total, reste: r.reste }) ? h("button", { class: "secondaire", type: "button", onclick: () => ouvrirCarnet(d, rafraichir) }, tr("Carnet envoyé")) : null;
   const ligneCarnet = carnetOk && d.carnet_envoye_le && !d.annule ? h("div", { class: "resume-sous-action resume-carnet" }, h("p", { class: "resume-detail" }, tr("Carnet envoyé le {date}", { date: formatDate(d.carnet_envoye_le) })), h("button", { class: "lien", type: "button", onclick: () => ouvrirCarnet(d, rafraichir) }, tr("Modifier"))) : null;
-  // Le geste de l'étape suivante : un libellé complet dans le résumé, un libellé court dans la barre du bas du téléphone
-  // (à 375 px, le bouton principal tient environ 15 caractères ; le libellé complet reste dans le title).
-  // Voucher : le libellé court dit lequel, par sa date (« Envoyer le voucher du 27/11 », relecture de la PR #360).
-  const voucherCourt = (jour) => {
-    const date = jour ? formatJourMois(jour) : "";
-    if (taxi) return date ? tr("Envoyer la confirmation du {date}", { date }) : tr("Envoyer la confirmation");
-    return date ? tr("Envoyer le voucher du {date}", { date }) : tr("Envoyer le voucher");
+  // Le geste de l'étape suivante : un libellé complet (title), un libellé court dans le pied du téléphone et un libellé de bouton dans le rail.
+  // Le pied du téléphone dit lequel, comme la maquette : « Voucher Koh Rok, lun. 7 » (le titre sans ce qui suit la virgule ni le moyen de transport).
+  const titreCourt = (s) => String(s || "").split(",")[0].replace(/ by (speedboat|ferry|longtail|boat)$/i, "").replace(/^[^:]{1,24}: /, "").trim();
+  const voucherPied = (r) => {
+    const jour = r.date_service ? jourRelatif(r.date_service).replace(/ [^ ]+\.?$/, (m) => (r.date_service.slice(0, 7) === aujourdhui().slice(0, 7) ? "" : m)) : "";
+    return [taxi ? tr("Confirmation {libelle}", { libelle: titreCourt(r.libelle) }) : tr("Voucher {libelle}", { libelle: titreCourt(r.libelle) }), jour].filter(Boolean).join(", ");
   };
   const gesteSuivant = (() => {
     if (!suivante) return null;
@@ -803,75 +807,64 @@ function ficheDossierVue(id) {
       case "accepter":
         return { long: tr("Le client a accepté"), court: tr("Devis accepté"), faire: () => accepter() };
       case "voucher":
-        return { long: suivante.voucher.envoi && suivante.voucher.envoi.modifie ? tr("Renvoyer le voucher modifié : {libelle}", { libelle: suivante.voucher.reservation.libelle }) : taxi ? tr("Envoyer la confirmation de réservation : {libelle}", { libelle: suivante.voucher.reservation.libelle }) : tr("Envoyer le voucher : {libelle}", { libelle: suivante.voucher.reservation.libelle }), court: voucherCourt(suivante.voucher.reservation.date_service), faire: () => envoyerVoucher(suivante.voucher) };
+        return { long: suivante.voucher.envoi && suivante.voucher.envoi.modifie ? tr("Renvoyer le voucher modifié : {libelle}", { libelle: suivante.voucher.reservation.libelle }) : taxi ? tr("Envoyer la confirmation de réservation : {libelle}", { libelle: suivante.voucher.reservation.libelle }) : tr("Envoyer le voucher : {libelle}", { libelle: suivante.voucher.reservation.libelle }), court: voucherPied(suivante.voucher.reservation), rail: suivante.voucher.envoi && suivante.voucher.envoi.modifie ? tr("Renvoyer le voucher") : (({ date_service: j }) => (taxi ? (j ? tr("Envoyer la confirmation du {date}", { date: formatJourMois(j) }) : tr("Envoyer la confirmation")) : j ? tr("Envoyer le voucher du {date}", { date: formatJourMois(j) }) : tr("Envoyer le voucher")))(suivante.voucher.reservation), faire: () => envoyerVoucher(suivante.voucher) };
       case "facture":
         return { long: tr("Créer la facture"), court: tr("Créer la facture"), faire: creerFacture };
       default:
         return { long: tr("Enregistrer un paiement"), court: tr("Noter un paiement"), faire: () => ouvrirPaiement() };
     }
   })();
-  const boutonSuivant = !gesteSuivant
-    ? null
-    : h(
-        "div",
-        // Sur téléphone, l'étape suivante est déjà dans la barre du bas : on ne la répète pas.
-        { class: "resume-action seulement-bureau" },
-        h("p", { class: "resume-libelle" }, tr("Prochaine étape")),
-        h("button", { class: "principal", type: "button", onclick: gesteSuivant.faire }, gesteSuivant.long)
-      );
-  const blocs = [
-    bloc("resume-client", tr("Client"), h("a", { class: "resume-titre", href: `#/client/${client.id}` }, nomClient(client)), tel ? h("a", { class: "resume-contact", href: `tel:${tel}` }, icone("telephone", 16), client.telephone) : client.telephone ? h("p", { class: "resume-detail" }, tr("{numero} : numéro sans indicatif, appel et WhatsApp indisponibles. Ajoutez +41, +33, +66…", { numero: client.telephone })) : null, client.email ? h("a", { class: "resume-contact", href: `mailto:${client.email}` }, client.email) : null),
-    // Taxi : une course ; Secret : les dates de ses services ; ZTP : le séjour.
-    bloc("resume-sejour", taxi ? tr("Course") : excursions ? tr("Dates des services") : tr("Séjour"), h("p", { class: "resume-valeur" }, dates), effectifTexte ? h("p", { class: "resume-detail" }, effectifTexte) : null),
-    moduleActif("reservations")
-      ? bloc("resume-services", tr("Services"), h("a", { class: "resume-lien", href: "#services", onclick: aller("services") }, etats.total ? h("strong", null, pluriel(etats.total, N_("{n} service"), N_("{n} services"))) : h("strong", null, tr("Aucun service")), null))
-      : null,
-    !droit.finances
-      ? null
-      : taxi
-        ? bloc("resume-argent", tr("Prix de la course"), h("dl", null, ligne(tr("Payé au chauffeur"), fm(r.surPlace))), phrasePaiementChauffeur(regl) ? h("p", { class: "resume-detail" }, phrasePaiementChauffeur(regl)) : null)
-      : bloc(
-          "resume-argent",
-          tr("À régler"),
-          h(
-            "dl",
-            null,
-            ligne(tr("Total"), fm(r.total)),
-            acompte > 0 && r.statut !== "sur_place" ? ligne(tr("Acompte ({acompte_pct}%)", { acompte_pct: r.pct ?? regl.conditions.acompte_pct }), fm(acompte)) : null,
-            ligne(tr("Reçu"), fm(r.recu)),
-            // « Tout sur place » : rien à encaisser chez nous, ni reste ni couleur d'alerte.
-            r.statut === "sur_place" ? ligne(tr("Reste à payer"), tr("Rien chez nous"), "resume-ok") : ligne(tr("Reste à payer"), fm(r.reste), r.reste > 0 ? "resume-reste" : null),
-            // Le reste réel sur place : l'acompte déjà imputé par la base à ces services (parts du résumé) n'est plus à payer au départ.
-            sp.reste > 0 || sp.verse > 0 ? ligne(tr("À payer sur place"), sp.verse > 0 ? [fm(sp.reste), h("span", { class: "resume-sous-valeur" }, tr("acompte de {montant} déjà déduit", { montant: fm(sp.verse) }))] : fm(sp.reste)) : null,
-            // Solde dû dès l'envoi du carnet (seulement quand il reste quelque chose à régler).
-            d.carnet_envoye_le && r.reste > 0 && !d.annule && r.statut !== "sur_place" ? ligne(tr("Solde dû dès le"), formatDate(d.carnet_envoye_le)) : null,
-            ...ligneMarge.map(([l, v, det]) => ligne(l, det ? `${v} · ${det}` : v))
-          ),
-          // De l'argent reçu sans facture : à régulariser, sinon rien ne le rattache à un document.
-          payeSansFacture({ recu: r.recu, documents: r.documents, annule: !!d.annule }) ? h("p", { class: "resume-detail" }, tr("Payé sans facture : créez la facture de ce dossier.")) : null
-        ),
-    !nets
-      ? null
-      : commission
-        ? h(
-            "div",
-            { class: "resume-bloc resume-commission" },
-            h("p", { class: "resume-libelle" }, tr("Commission")),
-            // Rien de prévu ni de reçu : pas de colonne de zéros (« À recevoir THB 0 » en vert, audit mobile n° 37), seulement les explications dessous.
-            commission.prevue || commission.recue || commission.ecart
-              ? h("dl", null, ligne(tr("Prévue"), fm(commission.prevue)), ligne(tr("Reçue"), fm(commission.recue)), commission.reste > 0 ? ligne(tr("À recevoir"), fm(commission.reste), "resume-reste") : ligne(tr("À recevoir"), tr("Tout reçu"), "resume-ok"), commission.ecart ? ligne(tr("Écart sur les commissions réglées"), fm(commission.ecart)) : null)
-              : null,
-            commission.motifs.length ? h("p", { class: "resume-detail" }, tr("Motif de l'écart : {motifs}", { motifs: commission.motifs.map((m) => [tr((MOTIFS_ECART.find(([k]) => k === m.motif) || [, m.motif])[1]), m.note].filter(Boolean).join(", ")).join(" ; ") })) : null,
-            commission.sansCommission > 0 ? h("p", { class: "resume-detail" }, pluriel(commission.sansCommission, N_("{n} service payé sur place sans commission renseignée"), N_("{n} services payés sur place sans commission renseignée"))) : null,
-            h("a", { class: "resume-lien-bas", href: "#services", onclick: aller("services") }, tr("Voir dans les services"), icone("fleche", 14))
-          )
-        : rsDossier.length ? bloc("resume-commission", tr("Commission"), h("p", { class: "resume-detail" }, tr("Aucun service payé sur place : pas de commission à recevoir."))) : null,
-    blocResumeApporteur(d),
-  ].filter(Boolean);
-  const resume = h("div", { class: "resume-dossier", role: "region", "aria-label": tr("Résumé du dossier") }, h("div", { class: "resume-grille" }, blocs), boutonSuivant, blocSansSuite || (boutonSansSuite || boutonCarnet ? h("div", { class: "resume-sous-action" }, boutonSansSuite || boutonCarnet) : ligneCarnet));
+  // ---- Argent : la carte de la maquette (refonte fidèle, 07.12.2026) --------------------------------------------------------------------
+  // Ce qui reste à payer (ou à rembourser) d'abord, puis ce qui est reçu sur le total, ce qui se paie sur place, la marge et la commission
+  // pour qui voit les nets. Au téléphone le reste est déjà dans le pied collé : la carte ne le redit pas (`sansReste`).
+  // Sans « finances.voir », aucune carte d'argent ; sans « partenaires.nets », ni marge ni commission.
+  const aRendre = Number(d.a_rembourser) || 0;
+  const ferme = !!d.annule || r.statut === "sans_suite";
+  const rendu = -paiements.filter((p) => Number(p.montant) < 0).reduce((s, p) => s + Number(p.montant), 0);
+  const ligneEcheance = !excursions && !taxi && echeance && r.recu < acompte && !ferme ? ligne(tr("Acompte attendu avant le"), formatDate(echeance), echeance < ajd ? "resume-retard" : null) : null;
+  const carteArgent = ({ sansReste = false } = {}) => {
+    if (!droit.finances) return null;
+    if (taxi) {
+      const l = [ligne(tr("Prix de la course"), fm(r.surPlace), "resume-reste seul"), ligne(tr("Règlement"), tr("Payé au chauffeur"))];
+      if (commission) l.push(ligne(tr("Commission"), commission.prevue ? fm(commission.prevue) : tr("Montant à saisir"), "resume-marge"), commission.recue ? ligne(tr("Commission reçue"), fm(commission.recue), "resume-sec") : null, commission.reste > 0 && commission.recue ? ligne(tr("Reste à recevoir"), fm(commission.reste), "resume-sec") : null);
+      return h("div", { class: "f-argent" }, h("dl", null, l), phrasePaiementChauffeur(regl) ? h("p", { class: "resume-detail" }, phrasePaiementChauffeur(regl)) : null);
+    }
+    const l = [];
+    // « Tout sur place » : rien à encaisser chez nous, ni reste ni couleur d'alerte ; le montant qui se paie sur place vient en tête.
+    if (r.statut === "sur_place" && !r.recu) l.push(ligne(tr("À payer sur place"), fm(sp.reste || r.surPlace), "resume-reste seul"));
+    else if (r.statut === "sur_place") l.push(ligne(tr("Reste à payer"), tr("Rien chez nous"), "resume-reste resume-solde"), ligne(tr("Reçu"), fm(r.recu), "resume-recu"), sp.reste > 0 ? ligne(tr("À payer sur place"), fm(sp.reste), "resume-sec") : null);
+    else {
+      if (aRendre > 0) l.push(ligne(tr("À rembourser"), fm(aRendre), "resume-reste resume-rembourser"));
+      else if (r.reste > 0 && !ferme) { if (!sansReste) l.push(ligne(tr("Reste à payer"), fm(r.reste), "resume-reste")); }
+      else if (!ferme && r.total > 0) l.push(ligne(tr("Soldé"), fm(r.recu), "resume-reste resume-solde"));
+      else if (ferme && rendu > 0) l.push(ligne(tr("Remboursé"), fm(rendu), "resume-reste resume-solde"));
+      else if (ferme) l.push(ligne(tr("Argent"), r.recu > 0 ? tr("Rien à rendre") : tr("Rien à encaisser"), "resume-reste resume-solde"));
+      // Ce qui est reçu sur le total (une seule ligne) ; tout reçu, le montant est déjà sur la ligne du haut.
+      if (r.total > 0 && !(r.recu === r.total && !ferme && aRendre <= 0) && (r.recu > 0 || sansReste || r.reste !== r.total || ferme)) l.push(ligne(r.recu ? tr("Reçu") : tr("Total"), r.recu ? h("span", null, fm(r.recu), h("span", { class: "f-sur" }, " ", tr("sur {total}", { total: formatNombre(r.total) }))) : fm(r.total), "resume-recu"));
+      if (acompte > 0 && r.recu < acompte && !ferme && !excursions) l.push(ligne(tr("Acompte ({acompte_pct}%)", { acompte_pct: r.pct ?? regl.conditions.acompte_pct }), fm(acompte), "resume-sec"));
+      if (ligneEcheance) l.push(ligneEcheance);
+      // Le reste réel sur place : l'acompte déjà imputé par la base à ces services (parts du résumé) n'est plus à payer au départ.
+      if (sp.reste > 0 || sp.verse > 0) l.push(ligne(tr("À payer sur place"), sp.verse > 0 ? [fm(sp.reste), h("span", { class: "resume-sous-valeur" }, tr("acompte de {montant} déjà déduit", { montant: fm(sp.verse) }))] : fm(sp.reste), "resume-sec"));
+      // Solde dû dès l'envoi du carnet (seulement quand il reste quelque chose à régler).
+      if (d.carnet_envoye_le && r.reste > 0 && !d.annule && r.statut !== "sur_place") l.push(ligne(tr("Solde dû dès le"), formatDate(d.carnet_envoye_le), "resume-sec"));
+    }
+    // Marge et commission : seulement avec le droit « nets » (marge et commission sont calculées à null sans lui).
+    if (!d.annule) {
+      const m = marge && marge.avecNet ? marge : null;
+      if (m && commission && commission.prevue) l.push(ligne(tr("Marge et commission"), `${fm(m.marge)} + ${formatNombre(commission.prevue)}`, "resume-marge"));
+      else if (m) l.push(ligne(tr("Marge"), `${fm(m.marge)} · ${m.pct} %${m.sansNet ? ", " + pluriel(m.sansNet, N_("ligne sans net connu"), N_("lignes sans net connu")) : ""}`, "resume-marge"));
+      else if (commission && commission.prevue) l.push(ligne(tr("Commission prévue"), fm(commission.prevue), "resume-marge"));
+      if (commission && (commission.recue || commission.ecart)) l.push(ligne(tr("Commission reçue"), commission.reste > 0 ? tr("{recue}, reste {reste}", { recue: fm(commission.recue), reste: formatNombre(commission.reste) }) : fm(commission.recue), "resume-marge suite"));
+    }
+    const details = [
+      // De l'argent reçu sans facture : à régulariser, sinon rien ne le rattache à un document.
+      payeSansFacture({ recu: r.recu, documents: r.documents, annule: !!d.annule }) ? h("p", { class: "resume-detail" }, tr("Payé sans facture : créez la facture de ce dossier.")) : null,
+    ].filter(Boolean);
+    if (!l.length && !details.length) return null;
+    return h("div", { class: "f-argent" }, l.length ? h("dl", null, l) : null, details);
+  };
 
   // « À rembourser » : le formulaire de remboursement déjà rempli, ou « Garder le reste » (frais, acompte retenu) qui ferme l'alerte avec un motif.
-  const aRendre = Number(d.a_rembourser) || 0;
   const actionsRemboursement = droit.paiements && aRendre > 0 ? {
     rembourser: () => { sensP.value = "rembourse"; majSens(); ouvrirPaiement(); },
     garder: async () => (await importerGestesFiche()).garderLeReste(d, aRendre, { devise: r.devise, apres: rafraichir }),
@@ -899,7 +892,8 @@ function ficheDossierVue(id) {
     const parties = facturesParties.length ? " " + (facturesParties.length === 1 ? tr("Une facture déjà envoyée au client ({liste}) disparaîtra aussi, avec les pièces comptables du dossier.", { liste: facturesParties.map((x) => (x.contenu && x.contenu.numero) || `${tr("Facture")} ${d.ref}`).join(", ") }) : tr("Les {n} factures déjà envoyées au client ({liste}) disparaîtront aussi, avec les pièces comptables du dossier.", { n: facturesParties.length, liste: facturesParties.map((x) => (x.contenu && x.contenu.numero) || `${tr("Facture")} ${d.ref}`).join(", ") })) : "";
     const { jours, reste } = await (await import("./fiduciaire-supprime.mjs")).annonceSuppression(d.id).catch(() => ({ jours: 90, reste: "" }));
     const fiduciaire = reste ? " " + reste : "";
-    if (await confirmer(etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste {jours} jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.", { jours }) + argent + parties + fiduciaire : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré.") + parties, facturesParties.length ? tr("Supprimer quand même") : tr("Supprimer le dossier"), true)) {
+    const d8 = facturesParties.length ? tr("Une facture est déjà partie chez le client. Annulez le dossier plutôt que de le supprimer : l'annulation garde la facture, les paiements et l'historique. Supprimer les efface de partout, pièces comptables comprises.") + " " : "";
+    if (await confirmer(d8 + (etat.store.mode === "supabase" ? tr("Supprimer ce dossier avec ses documents, ses paiements et ses réservations ? Il reste {jours} jours dans la corbeille (Réglages, onglet Sauvegarde) et peut être restauré pendant ce temps. Ensuite, tout disparaît pour de bon, paiements, factures et fichiers joints compris.", { jours }) + argent + parties + fiduciaire : tr("Supprimer ce dossier avec ses documents et ses paiements ? En démonstration, il ne peut pas être restauré.") + parties), facturesParties.length ? tr("Supprimer quand même") : tr("Supprimer le dossier"), true)) {
       // La base refuse quand un net du dossier est rapproché d'une ligne de banque (migration 236, relecture R404-10) : le refus se
       // dit dans la langue de l'écran, le dossier reste ouvert.
       try {
@@ -913,23 +907,6 @@ function ficheDossierVue(id) {
       toast(tr("Dossier supprimé."));
     }
   };
-  const zoneAnnuler = !(droit.dossiers || droit.supprimer)
-    ? null
-    : h(
-        "section",
-        { class: "zone-danger" },
-        h("h2", null, d.annule ? tr("Dossier annulé") : tr("Annuler ou supprimer")),
-        d.annule && derniereAnnulee ? h("p", { class: "aide" }, tr("Annulé le {date} : {motif}.", { date: formatDate(String(derniereAnnulee.fait_le).slice(0, 10)), motif: derniereAnnulee.motif })) : null,
-        d.annule && r.recu > 0 ? h("p", { class: "aide" }, tr("{montant} encaissés sur ce dossier. Si vous les rendez, enregistrez un remboursement dans les paiements.", { montant: fm(r.recu) })) : null,
-        !d.annule && facturesParties.length && droit.supprimer && droit.dossiers ? h("p", { class: "aide" }, tr("Une facture est déjà partie chez le client. Annulez le dossier plutôt que de le supprimer : l'annulation garde la facture, les paiements et l'historique. Supprimer les efface de partout, pièces comptables comprises.")) : null,
-        h(
-          "div",
-          { class: "actions gauche" },
-          !droit.dossiers ? null : d.annule ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("button", { class: "secondaire", type: "button", onclick: fenetre("ouvrirAnnulation") }, excursions && moduleActif("reservations") ? tr("Annuler un service ou le dossier") : tr("Annuler le dossier")),
-          !droit.dossiers || !defaisable ? null : h("button", { class: "secondaire", type: "button", onclick: async () => (await (await import("./annuler-services.mjs")).defaire(defaisable, d.id)) }, tr("Défaire la dernière annulation")),
-          !droit.supprimer ? null : h("button", { class: facturesParties.length ? "secondaire danger-texte" : "danger", type: "button", onclick: supprimerDossier }, tr("Supprimer le dossier"))
-        )
-      );
   // D19 (lot Listes, branché à l'assemblage) : le client sans numéro prévenu par l'hôtel. La note n'est pas un envoi : le voucher reste à envoyer.
   // Calcul et feuille chargés à la demande : la place est posée tout de suite, la pastille y arrive.
   const pastilleHotel = (x) => {
@@ -962,25 +939,110 @@ function ficheDossierVue(id) {
   const boutonDire = droit.dossiers && agentActif(reglages()) && peut("partenaires.lire")
     ? h("button", { class: "secondaire fiche-dire", type: "button", onclick: () => (window.G_DIRE && typeof window.G_DIRE.ouvrir === "function" ? window.G_DIRE.ouvrir({ dossierId: d.id }) : naviguer(`#/agent/nouvelle?dossier=${encodeURIComponent(d.id)}`)) }, icone("assistant", 16), tr("Dire ce qui change"))
     : null;
+  // Historique du dossier : ce que les données disent déjà, daté (création, documents émis et envoyés, acceptation, paiements, retraits,
+  // annulations, vouchers envoyés, carnet, sans suite). Le journal complet reste dans « Journal » pour qui y a accès. Sans le droit de voir
+  // l'argent, aucun montant ni paiement.
+  const historiqueDossier = () => {
+    const ev = [];
+    const ajout = (quand, texte) => quand && ev.push([String(quand), texte]);
+    ajout(d.created_at, tr("Dossier créé"));
+    const NOMS_DOC = { devis: [N_("Devis émis"), N_("Devis envoyé au client")], facture: [N_("Facture émise"), N_("Facture envoyée au client")], facture_locale: [N_("Facture locale émise"), N_("Facture locale envoyée")] };
+    if (droit.finances || excursions)
+      for (const doc of r.documents) {
+        const [emis, envoye] = NOMS_DOC[doc.type] || NOMS_DOC.facture;
+        const numero = (doc.contenu && doc.contenu.numero) || "";
+        ajout(doc.date_emission, [tr(emis), numero].filter(Boolean).join(" "));
+        ajout(doc.envoye_le, [tr(envoye), numero].filter(Boolean).join(" "));
+      }
+    ajout(d.accepte_le, tr("Devis accepté"));
+    if (droit.finances) {
+      for (const p of paiements) ajout(p.date, Number(p.montant) < 0 ? tr("Remboursement de {montant}", { montant: fm(-Number(p.montant)) }) : tr("Paiement reçu : {montant}", { montant: fm(p.montant) }));
+      for (const p of retires) ajout(String(p.retire_le || "").slice(0, 10), tr("Paiement du {date} retiré : {motif}", { date: formatDate(p.date), motif: p.motif }));
+    }
+    for (const a of annulationsDuDossier) {
+      ajout(String(a.fait_le || "").slice(0, 10), tr("Annulation : {motif}", { motif: a.motif || tr("sans motif") }));
+      ajout(String(a.defait_le || "").slice(0, 10), tr("Annulation défaite"));
+    }
+    for (const x of vouchers) if (x.envoi && x.envoi.le) ajout(x.envoi.le, tr("Voucher envoyé : {libelle}", { libelle: x.reservation.libelle }));
+    ajout(d.carnet_envoye_le, tr("Carnet envoyé"));
+    ajout(d.sans_suite_le, tr("Classé sans suite"));
+    ev.sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
+    return h("div", { class: "f-bloc" }, h("h3", null, tr("Ce qui s'est passé")), ev.length ? h("ol", { class: "f-histo" }, ev.map(([quand, texte]) => h("li", null, h("time", { class: "num", datetime: quand.slice(0, 10) }, formatDate(quand.slice(0, 10))), h("span", null, texte)))) : h("p", { class: "vide-court" }, tr("Rien de noté sur ce dossier pour l'instant.")));
+  };
   const alertesTaxi = droit.finances && taxi ? alertesPaiementsDossier(d, r, null) : null;
-  const racine = h(
+
+  // ==== La fiche de la maquette (refonte fidèle, 07.12.2026) ============================================================================
+  // Téléphone : barre propre en haut (« ‹ Aujourd'hui », précédent, suivant, « … »), nom vers la fiche client, Appeler et WhatsApp côte à côte,
+  // « Dire ce qui change », la carte d'argent, la note, les sections repliables, puis le pied collé (état de l'argent et action suivante).
+  // Bureau : la même barre en ligne, la tête avec ses gestes à droite, les onglets à gauche et le rail à droite (argent, étape, client).
+  // Un seul DOM pour les deux : les groupes sont des sections au téléphone et des onglets au bureau (fiche.css).
+
+  // D'où vient la fiche : la liste qui l'a ouverte (fiche-origine.mjs), sinon « À encaisser » (retour daté), sinon Dossiers. Les flèches ne
+  // paraissent que dans la liste d'origine.
+  const origineListe = lireOrigine();
+  const autour = voisins(origineListe, d.id);
+  // Ouverte depuis la Comptabilité (« ?retour=compta ») : le retour y ramène, à l'adresse gardée par cet écran (le lien que la coque ajoute est masqué).
+  const depuisCompta = /[?&]retour=compta(&|$)/.test(location.hash);
+  const adresseCompta = () => {
+    try {
+      return sessionStorage.getItem(CLE_ADRESSE_COMPTA) || "#/comptabilite";
+    } catch {
+      return "#/comptabilite";
+    }
+  };
+  const origine = depuisCompta ? { libelle: N_("Comptabilité"), href: adresseCompta() } : autour ? origineListe : retourVersEncaisser(d.id) ? { libelle: N_("À encaisser"), href: "#/encaisser" } : { libelle: N_("Dossiers"), href: "#/dossiers" };
+  const libelleOrigine = tr(origine.libelle);
+  const retour = h("a", { class: "f-retour", href: origine.href, onclick: (e) => (e.preventDefault(), revenirA(origine.href)) }, icone("chevron-gauche", 20), h("span", null, libelleOrigine));
+  const fleche = (id, libelle, nom) => h("button", { class: "f-ico f-fleche", type: "button", "aria-label": libelle, title: libelle, disabled: !id, onclick: () => id && location.replace(`#/dossier/${id}`) }, icone(nom, 20));
+  const navigation = autour ? h("span", { class: "f-nav" }, fleche(autour.precedent, tr("Dossier précédent"), "chevron-gauche"), h("span", { class: "f-rang num", role: "status" }, tr("{rang} / {total}", autour)), fleche(autour.suivant, tr("Dossier suivant"), "chevron-droite")) : null;
+
+  // « … » : ce que la maquette range dans le menu de la fiche (modifier, proposer, dupliquer, relancer, sans suite, carnet, annuler, rétablir,
+  // supprimer). Construit à l'ouverture : la relance du solde dépend d'un calcul chargé à la demande.
+  const entreesMenuFiche = async () => {
+    const l = [];
+    if (droit.dossiers && !d.annule) l.push({ libelle: taxi ? tr("Modifier la course") : tr("Modifier le dossier"), faire: modifierDossier });
+    const proposer = boutonProposerExcursion({ dossier: d, classe: "f-menu-item" });
+    if (proposer) l.push({ noeud: proposer });
+    if (droit.dossiers && droit.docs && !excursions) l.push({ libelle: tr("Dupliquer"), faire: dupliquer });
+    if (relancerSolde) {
+      const m = await import("./messages-dossier.mjs").catch(() => null);
+      if (m && m.soldeEnRetard({ resume: r, reglages: reglages(), aujourdhui: aujourdhui() }).enRetard) l.push({ libelle: tr("Relancer le solde"), faire: () => m.ouvrirRelanceSolde({ dossierId: d.id }) });
+    }
+    if (boutonSansSuite) l.push({ libelle: tr("Classer sans suite"), faire: () => ouvrirSansSuite(d, rafraichir) });
+    if (boutonCarnet) l.push({ libelle: tr("Carnet envoyé"), faire: () => ouvrirCarnet(d, rafraichir) });
+    if (vouchers.length && droit.dossiers) l.push({ libelle: taxi ? tr("Noter les envois de la confirmation") : tr("Noter les envois des vouchers"), faire: () => ouvrirEnvois(vouchers, rafraichir) });
+    const danger = [];
+    if (droit.dossiers) danger.push(d.annule ? { libelle: tr("Rétablir le dossier"), faire: fenetre("ouvrirRetablissement") } : { libelle: excursions && moduleActif("reservations") ? tr("Annuler un service ou le dossier") : tr("Annuler le dossier"), faire: fenetre("ouvrirAnnulation"), danger: true });
+    if (droit.dossiers && defaisable) danger.push({ libelle: tr("Défaire la dernière annulation"), faire: async () => (await import("./annuler-services.mjs")).defaire(defaisable, d.id) });
+    if (droit.supprimer) danger.push({ libelle: tr("Supprimer le dossier"), faire: supprimerDossier, danger: true });
+    return danger.length ? [...l, { groupe: tr("Annuler ou supprimer"), entrees: danger }] : l;
+  };
+  const boutonMenu = (classe) => {
+    const b = h("button", { class: `f-ico f-menu-bouton ${classe}`, type: "button", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": tr("Autres actions"), title: tr("Autres actions"), onclick: async () => ouvrirMenuFiche(b, await entreesMenuFiche()) }, icone("ellipsis", 22));
+    return h("span", { class: `f-menu-ancre ${classe}` }, b);
+  };
+
+  // Tête : le nom (vers la fiche client), la référence, le statut et la date hors excursions, la responsable, la conversation de l'Assistant.
+  const quand = taxi && plage ? h("span", null, jourRelatif(plage.debut), rsDossier[0] && rsDossier[0].heure_pickup ? `, ${String(rsDossier[0].heure_pickup).slice(0, 5)}` : "") : !excursions && !taxi && d.date_depart ? h("span", null, tr("Départ le {date}", { date: formatDate(d.date_depart) })) : null;
+  const sousTitre = h("p", { class: "f-sous" }, h("span", null, h("span", { class: "num" }, excursions ? d.ref : sousTitreDossier(d)), responsable), (excursions && !taxi) || d.annule ? null : pastille(r.statut), quand, lienAgent);
+  const titre = h("h1", { class: "f-titre" }, h("a", { class: "f-nom", href: `#/client/${client.id}` }, h("span", null, nomClient(client)), icone("chevron-droite", 18), h("span", { class: "visuellement-cache" }, tr(", fiche du client"))));
+  const contact = h(
     "div",
-    { "data-titre": nomClient(client) },
-    // Ouvert depuis À encaisser il y a moins de quelques minutes (retourEncaisser) : « À encaisser » y ramène, à la même hauteur et avec la sélection.
-    retourVersEncaisser(d.id) ? h("a", { class: "retour", href: "#/encaisser" }, tr("À encaisser")) : h("a", { class: "retour", href: "#/dossiers" }, tr("Dossiers")),
-    h(
-      "div",
-      { class: "entete" },
-      h("div", null, h("h1", null, nomClient(client)), h("p", { class: "sous" }, excursions && rsDossier.length > 1 ? [d.ref, pluriel(rsDossier.filter((x) => x.statut !== "annule").length, N_("{n} service"), N_("{n} services"))].join(" · ") : sousTitreDossier(d), responsable, lienAgent), lienDossierLie(d)),
-      h("div", { class: "entete-actions fiche-actions" }, pastille(r.statut), boutonDire, tel ? h("a", { class: "bouton secondaire seulement-bureau", href: `tel:${tel}` }, icone("telephone", 16), tr("Appeler")) : null, h("button", { class: "secondaire seulement-bureau", type: "button", onclick: ecrireWhatsApp }, icone("whatsapp", 16), tr("WhatsApp")), relancerSolde, boutonProposerExcursion({ dossier: d, classe: "secondaire" }), droit.dossiers && droit.docs && !excursions ? h("button", { class: "secondaire", type: "button", onclick: dupliquer }, tr("Dupliquer")) : null, droit.dossiers ? h("button", { class: "secondaire", type: "button", onclick: modifierDossier }, tr("Modifier le dossier")) : null)
-    ),
-    blocDemandesSite(d),
-    resume,
-    h(
-      "section",
-      null,
-      h("h2", null, tr("Avancement")),
-      taxi
+    { class: "f-contact fiche-actions" },
+    boutonDire,
+    tel ? h("a", { class: "bouton secondaire f-appeler", href: `tel:${tel}` }, icone("telephone", 18), tr("Appeler")) : null,
+    h("button", { class: "secondaire f-whatsapp", type: "button", title: tr("Écrire au client sur WhatsApp"), onclick: ecrireWhatsApp }, icone("whatsapp", 18), tr("WhatsApp")),
+    tel ? null : h("p", { class: "f-sans-numero" }, client.telephone ? tr("{numero} : numéro sans indicatif, appel et WhatsApp indisponibles. Ajoutez +41, +33, +66…", { numero: client.telephone }) : tr("Sans numéro : pas d'appel, WhatsApp propose de copier le message."))
+  );
+  // Dossier annulé : le bandeau le dit, avec le motif et l'argent encaissé.
+  const bandeauAnnule = d.annule
+    ? h("div", { class: "f-annule", role: "status" }, h("p", null, h("strong", null, tr("Dossier annulé")), derniereAnnulee ? [" ", tr("Annulé le {date} : {motif}.", { date: formatDate(String(derniereAnnulee.fait_le).slice(0, 10)), motif: derniereAnnulee.motif })] : null), droit.finances && r.recu > 0 ? h("p", null, tr("{montant} encaissés sur ce dossier. Si vous les rendez, enregistrez un remboursement dans les paiements.", { montant: fm(r.recu) })) : null)
+    : null;
+  const noteLue = () => (d.notes ? h("p", { class: "f-note" }, d.notes) : null);
+
+  // ---- Les groupes : Services (Devis, Course), Documents, Paiements, Tâches (Notes), Historique ----
+  const voirVouchers = (e) => aller("vouchers")(e);
+  const avancement = taxi
         ? h(
             "ol",
             { class: "etapes" },
@@ -993,7 +1055,7 @@ function ficheDossierVue(id) {
             "ol",
             // Secret : dans l'ordre du travail, comme l'étape suivante (vouchers, puis facture et paiement).
             { class: "etapes" },
-            etape(envoisVouchers.complet, N_("Vouchers envoyés"), !vouchers.length ? tr("Les vouchers se préparent depuis les réservations du dossier.") : envoisVouchers.client || envoisVouchers.aRenvoyer ? [pluriel(envoisVouchers.total, N_("{c} sur {n} envoyé au client"), N_("{c} sur {n} envoyés au client"), { c: envoisVouchers.client }), aRenvoyerTexte(envoisVouchers)].filter(Boolean).join(" · ") : pluriel(vouchers.length, N_("{n} voucher à envoyer au client, rien n'est encore noté comme envoyé."), N_("{n} vouchers à envoyer au client, rien n'est encore noté comme envoyé.")), vouchers.length ? h("span", { class: "carte-actions" }, h("a", { class: "bouton secondaire petit", href: "#vouchers", onclick: (e) => { e.preventDefault(); document.getElementById("vouchers").scrollIntoView({ behavior: "smooth" }); } }, tr("Voir les vouchers")), droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirEnvois(vouchers, rafraichir) }, tr("Noter les envois")) : null) : null),
+            etape(envoisVouchers.complet, N_("Vouchers envoyés"), !vouchers.length ? tr("Les vouchers se préparent depuis les réservations du dossier.") : envoisVouchers.client || envoisVouchers.aRenvoyer ? [pluriel(envoisVouchers.total, N_("{c} sur {n} envoyé au client"), N_("{c} sur {n} envoyés au client"), { c: envoisVouchers.client }), aRenvoyerTexte(envoisVouchers)].filter(Boolean).join(" · ") : pluriel(vouchers.length, N_("{n} voucher à envoyer au client, rien n'est encore noté comme envoyé."), N_("{n} vouchers à envoyer au client, rien n'est encore noté comme envoyé.")), vouchers.length ? h("span", { class: "carte-actions" }, h("a", { class: "bouton secondaire petit", href: "#vouchers", onclick: voirVouchers }, tr("Voir les vouchers")), droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirEnvois(vouchers, rafraichir) }, tr("Noter les envois")) : null) : null),
             etape(!!facture, N_("Facture"), facture ? tr("Émise le {date}", { date: formatDate(facture.date_emission) }) + (facture.envoye_le ? tr(", envoyée le {date}", { date: formatDate(facture.envoye_le) }) : tr(", pas encore marquée envoyée")) : tr("À créer."), facture ? h("a", { class: "bouton secondaire petit", href: `#/doc/${facture.id}` }, tr("Ouvrir la facture")) : droit.docs ? h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture")) : null),
             etape(r.statut === "solde" || r.statut === "sur_place", N_("Payée"), r.statut === "sur_place" ? tr("Rien à encaisser : le client paie les prestataires sur place.") : r.statut === "solde" ? tr("{montant} reçus", { montant: fm(r.recu) }) : r.recu > 0 ? tr("Partiellement payé : reçu {recu}, reste {reste}", { recu: fm(r.recu), reste: fm(r.reste) }) : attentePaiement(regl), r.statut !== "solde" && r.statut !== "sur_place" && droit.paiements ? h("a", { class: "bouton secondaire petit", href: "#form-paiement", onclick: (e) => { e.preventDefault(); ouvrirPaiement(); } }, tr("Enregistrer un paiement")) : null),
             etape(reservations.length > 0 && reservations.every((x) => x.date_service && x.date_service < ajd), N_("Service fait"), plage ? (plage.fin !== plage.debut ? tr("Services du {debut} au {fin}", { debut: formatDate(plage.debut), fin: formatDate(plage.fin) }) : tr("Service le {date}", { date: formatDate(plage.debut) })) : "", null)
@@ -1007,67 +1069,178 @@ function ficheDossierVue(id) {
         ...(acompte > 0 && droit.finances ? [etape(r.recu >= acompte, N_("Acompte reçu"), r.recu >= acompte && acompte > 0 ? tr("{montant} reçus", { montant: fm(r.recu) }) : acompte ? tr("{montant} attendus", { montant: fm(acompte) }) : tr("Le total du devis est à zéro."), r.recu < acompte && droit.paiements ? h("a", { class: "bouton secondaire petit", href: "#form-paiement", onclick: (e) => { e.preventDefault(); ouvrirPaiement(); } }, tr("Enregistrer un paiement")) : null)] : []),
         etape(!!facture, N_("Facture"), facture ? tr("Émise le {date}", { date: formatDate(facture.date_emission) }) + (facture.envoye_le ? tr(", envoyée le {date}", { date: formatDate(facture.envoye_le) }) : "") : tr("À créer quand la prestation est prête, ou dès l'acompte reçu."), facture ? h("a", { class: "bouton secondaire petit", href: `#/doc/${facture.id}` }, tr("Ouvrir la facture")) : droit.docs ? h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture")) : null),
         etape(r.statut === "solde" || r.statut === "sur_place", N_("Dossier soldé"), r.statut === "sur_place" ? tr("Rien à encaisser, tout est payé sur place.") : r.statut === "solde" ? tr("Tout est encaissé.") : r.total ? tr("Reste {montant} à encaisser.", { montant: fm(r.reste) }) : "")
+      );
+  const sectionServices = moduleActif("reservations") ? sectionReservationsDossier(d, facture || devis || null) : null;
+  const dl = (lignes) => h("dl", { class: "f-dl" }, lignes.filter(Boolean).map(([a, b]) => h("div", null, h("dt", null, a), h("dd", null, b))));
+  const docRef = devis || facture;
+  const lignesDevis = !excursions && !taxi && docRef && droit.finances
+    ? h(
+        "table",
+        { class: "f-lignes" },
+        h("thead", null, h("tr", null, h("th", { scope: "col" }, docRef.type === "devis" ? tr("Ligne du devis") : tr("Ligne de la facture")), h("th", { scope: "col", class: "num" }, tr("Prix {devise}", { devise: docRef.contenu.devise || r.devise })))),
+        h("tbody", null, (docRef.contenu.lignes || []).filter((x) => x.kind !== "texte").map((x) => h("tr", null, h("td", null, x.libelle || "…"), h("td", { class: "num" }, x.offert ? tr("offert") : x.kind === "remise" ? `−${formatNombre(x.pct ? (totaux({ ...docRef.contenu, lignes: (docRef.contenu.lignes || []).filter((y) => y.kind !== "remise") }).net * x.pct) / 100 : montantLigne(x))}` : formatNombre(montantLigne(x)))))),
+        h("tfoot", null, h("tr", null, h("td", null, tr("Total")), h("td", { class: "num" }, formatNombre(totaux(docRef.contenu).net))))
       )
-    ),
+    : null;
+  const vouchersBloc =
     excursions && droit.finances
       ? h(
-          "section",
-          { id: "vouchers" },
-          h("div", { class: "entete petit-entete" }, h("h2", null, taxi ? tr("Confirmation de réservation") : tr("Vouchers")), vouchers.length > 1 && window.matchMedia("(hover: hover)").matches ? h("button", { class: "secondaire petit", type: "button", onclick: () => imprimerTousLesVouchers(d.id) }, taxi ? tr("Toutes les confirmations de réservation en PDF") : tr("Tous les vouchers en PDF")) : null),
+          "div",
+          { id: "vouchers", class: "f-bloc" },
+          h("div", { class: "f-bloc-tete" }, h("h3", null, taxi ? tr("Confirmation de réservation") : tr("Vouchers")), h("span", { class: "f-bloc-gestes" }, vouchers.length > 1 && window.matchMedia("(hover: hover)").matches ? h("button", { class: "lien", type: "button", onclick: () => imprimerTousLesVouchers(d.id) }, taxi ? tr("Toutes les confirmations de réservation en PDF") : tr("Tous les vouchers en PDF")) : null, vouchers.length && droit.dossiers ? h("button", { class: "lien", type: "button", onclick: () => ouvrirEnvois(vouchers, rafraichir) }, tr("Noter les envois")) : null)),
           vouchers.length
-            ? h("ul", { class: "cartes" }, vouchers.map((x) => h("li", { class: "carte" }, h("div", { class: "carte-lien statique" }, h("span", { class: "carte-titre" }, x.reservation.libelle), h("span", { class: "carte-droite" }, h("strong", null, x.numero || numeroVoucher(d.ref, x.index))), h("span", { class: "carte-sous" }, `${estBookingConfirmation(x.reservation, x.type, reglages()) ? tr("Confirmation de réservation") : TITRES_VOUCHER[x.type] || "Voucher"} · ${x.reservation.date_service ? formatDate(x.reservation.date_service) : tr("date à fixer")}${x.reservation.heure_pickup ? ` · pickup ${x.reservation.heure_pickup}` : ""}`), h("span", { class: "carte-pied" }, h("span", null, taxi ? tr("Payé au chauffeur") : r.statut === "solde" ? tr("Payé") : r.recu > 0 ? tr("Partiellement payé") : r.statut === "sur_place" ? tr("À payer sur place") : tr("En attente du paiement")), x.envoi && x.envoi.modifie ? h("span", { class: "tag tag-alerte" }, tr("modifié depuis l'envoi")) : null, pastilleHotel(x), h("span", { class: "carte-actions" }, droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Réservation et voucher"), formulaireReservation(x.reservation, () => (fermer(), rafraichir())), { brouillon: `reservation:${x.reservation.id}` }); } }, tr("Modifier")) : null, h("button", { class: x.envoi && x.envoi.le && !x.envoi.modifie ? "secondaire petit" : "principal petit", type: "button", onclick: () => envoyerVoucher(x) }, x.envoi && x.envoi.le ? tr("Renvoyer") : taxi ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher"))))))))
-            : h("p", { class: "vide-court" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")),
+            ? h(
+                "ul",
+                { class: "f-docs" },
+                vouchers.map((x) => {
+                  const envoye = !!(x.envoi && x.envoi.le);
+                  const modifie = !!(x.envoi && x.envoi.modifie);
+                  const quand = x.reservation.date_service ? jourRelatif(x.reservation.date_service) : tr("date à fixer");
+                  return h(
+                    "li",
+                    { "data-reservation": x.reservation.id },
+                    icone("billet", 18),
+                    h("span", { class: "f-doc-t" }, h("strong", null, `${estBookingConfirmation(x.reservation, x.type, reglages()) ? tr("Confirmation de réservation") : TITRES_VOUCHER[x.type] || "Voucher"} `, h("span", { class: "num" }, x.numero || numeroVoucher(d.ref, x.index))), h("small", null, [x.reservation.libelle, quand, x.reservation.heure_pickup ? `pickup ${x.reservation.heure_pickup}` : ""].filter(Boolean).join(", "), modifie ? h("span", { class: "attention" }, ", ", tr("modifié depuis l'envoi")) : envoye ? h("span", null, ", ", tr("envoyé le {date}", { date: formatDate(x.envoi.le) })) : h("span", { class: "attention" }, ", ", tr("pas encore envoyé"))), h("small", null, taxi ? tr("Payé au chauffeur") : r.statut === "solde" ? tr("Payé") : r.recu > 0 ? tr("Partiellement payé") : r.statut === "sur_place" ? tr("À payer sur place") : tr("En attente du paiement")), pastilleHotel(x)),
+                    h("span", { class: "f-doc-a" }, droit.dossiers ? h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Réservation et voucher"), formulaireReservation(x.reservation, () => (fermer(), rafraichir())), { brouillon: `reservation:${x.reservation.id}` }); } }, tr("Modifier")) : null, h("button", { class: envoye && !modifie ? "secondaire petit" : "principal petit", type: "button", onclick: () => envoyerVoucher(x) }, envoye ? tr("Renvoyer") : tr("Envoyer")))
+                  );
+                })
+              )
+            : h("p", { class: "vide-court" }, tr("Aucun voucher : ils viennent des services du dossier.")),
           taxi ? h("p", { class: "aide" }, tr("La même confirmation se donne au client et au chauffeur. « Modifier » ouvre la course : lieu et heure de pickup, drop-off, passagers, bagages, prix.")) : h("details", { class: "aide-repli" }, h("summary", null, tr("Comment ça marche ?")), h("p", { class: "aide" }, tr("Le même voucher se donne au client et au prestataire. Les cases Paid, Deposit ou Pay on site suivent les paiements enregistrés sur la facture. « Modifier » ouvre la réservation avec les champs du voucher : chambre, drop-off, vol, bagages, type de tour ou de transfert, frais de parc, remarques.")))
         )
-      : null,
-    !droit.finances || taxi ? null : h(
-      "section",
-      null,
-      h("h2", null, tr("Documents")),
-      r.documents.length
-        ? h(
-            "table",
-            { class: "tableau simple" },
-            h("thead", null, h("tr", null, [tr("Document"), tr("Émis le"), tr("Envoyé le"), tr("Total"), ""].map((t, i) => h("th", { scope: "col", class: i === 3 ? "num" : null }, t)))),
-            h("tbody", null, r.documents.filter((x) => x.type === "devis").map((x) => ligneDoc(x, N_("Devis"))), r.documents.filter((x) => x.type === "facture").map((x) => ligneDoc(x, N_("Facture"))), r.documents.filter((x) => x.type === "facture_locale").map((x) => ligneDoc(x, N_("Facture locale"))))
-          )
-        : h("p", { class: "vide-court" }, tr("Aucun document.")),
-      facture && !locale && droit.docs && !excursions ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: creerLocale }, tr("Créer la facture locale"))) : null
-    ),
-    droit.finances && !taxi ? h("section", null, h("h2", null, tr("Paiements reçus")), alertesPaiementsDossier(d, r, actionsRemboursement), resteGardeBloc, tableauPaiements, solderEcart, droit.paiements ? [ouvrirFormPaiement, zonePaiement] : null) : null,
-    // Ce qu'on doit aux partenaires pour ce dossier, et « Payer » sans ouvrir la fiche d'un service (Jérémy, 01.12.2026). Droit « nets ».
-    moduleActif("reservations") ? sectionAPayerDossier(d) : null,
-    // Taxi n'a pas de section des paiements : ses alertes (acompte réparti, à rembourser, trop-perçu) se montrent quand même. Relecture de la PR #360 : remontées juste après les services (voir plus bas).
-    alertesTaxi,
-    moduleActif("reservations") ? sectionReservationsDossier(d, facture || devis || null) : null,
-    sectionTachesDossier(d.id),
-    sectionPieces(d),
-    h("section", null, h("h2", null, tr("Notes internes")), champ(tr("Visibles seulement ici, jamais sur les documents"), notes)),
-    zoneAnnuler,
+      : null;
+  const documentsBloc =
+    droit.finances && !taxi
+      ? h(
+          "div",
+          { class: "f-bloc" },
+          excursions ? h("div", { class: "f-bloc-tete" }, h("h3", null, tr("Factures"))) : null,
+          r.documents.length ? h("ul", { class: "f-docs" }, [...r.documents.filter((x) => x.type === "devis").map((x) => ligneDoc(x, N_("Devis"))), ...r.documents.filter((x) => x.type === "facture").map((x) => ligneDoc(x, N_("Facture"))), ...r.documents.filter((x) => x.type === "facture_locale").map((x) => ligneDoc(x, N_("Facture locale")))]) : h("p", { class: "vide-court" }, tr("Aucun document.")),
+          facture && !locale && droit.docs && !excursions ? h("p", { class: "f-gestes" }, h("button", { class: "secondaire petit", type: "button", onclick: creerLocale }, tr("Créer la facture locale"))) : null,
+          !facture && droit.docs && !d.annule && (excursions || d.accepte_le || r.recu > 0) ? h("p", { class: "f-gestes" }, h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture"))) : null
+        )
+      : null;
+  const notesBloc = h("div", { class: "f-bloc f-notes" }, h("h3", null, tr("Notes internes")), champ(tr("Visibles seulement ici, jamais sur les documents"), notes));
+  const paiementsBloc = droit.finances && !taxi ? h("div", { class: "f-bloc", id: "paiements-recus" }, h("h3", null, tr("Paiements reçus")), alertesPaiementsDossier(d, r, actionsRemboursement), resteGardeBloc, tableauPaiements, solderEcart, droit.paiements ? [ouvrirFormPaiement, zonePaiement] : null) : null;
+  // Ce qu'on doit aux partenaires pour ce dossier, et « Payer » sans ouvrir la fiche d'un service (Jérémy, 01.12.2026). Droit « nets ».
+  const aPayer = moduleActif("reservations") ? sectionAPayerDossier(d) : null;
+  const historique = historiqueDossier();
+  // Commission du dossier (droit « nets ») : prévue, reçue, à recevoir, l'écart et son motif, les services sans commission. La carte d'argent
+  // n'en garde que le résumé ; le détail est ici, à côté des paiements.
+  const commissionBloc = !nets || taxi
+    ? null
+    : commission
+      ? h(
+          "div",
+          { class: "f-bloc resume-commission" },
+          h("h3", null, tr("Commission")),
+          commission.prevue || commission.recue || commission.ecart ? h("dl", { class: "f-argent" }, ligne(tr("Prévue"), fm(commission.prevue)), ligne(tr("Reçue"), fm(commission.recue)), commission.reste > 0 ? ligne(tr("À recevoir"), fm(commission.reste), "resume-reste") : ligne(tr("À recevoir"), tr("Tout reçu"), "resume-ok"), commission.ecart ? ligne(tr("Écart sur les commissions réglées"), fm(commission.ecart)) : null) : null,
+          commission.motifs.length ? h("p", { class: "resume-detail" }, tr("Motif de l'écart : {motifs}", { motifs: commission.motifs.map((m) => [tr((MOTIFS_ECART.find(([k]) => k === m.motif) || [, m.motif])[1]), m.note].filter(Boolean).join(", ")).join(" ; ") })) : null,
+          commission.sansCommission > 0 ? h("p", { class: "resume-detail" }, pluriel(commission.sansCommission, N_("{n} service payé sur place sans commission renseignée"), N_("{n} services payés sur place sans commission renseignée"))) : null,
+          h("a", { class: "lien f-lien", href: "#services", onclick: aller("services") }, tr("Voir dans les services"))
+        )
+      : rsDossier.length ? h("div", { class: "f-bloc resume-commission" }, h("h3", null, tr("Commission")), h("p", { class: "resume-detail" }, tr("Aucun service payé sur place : pas de commission à recevoir."))) : null;
+  const nbTaches = etat.db.taches.filter((t) => t.dossier_id === d.id && !t.fait).length;
+  const groupes = [
+    taxi
+      ? { cle: "services", nom: tr("Course"), contenu: [sectionServices, alertesTaxi] }
+      : !excursions
+        ? { cle: "services", nom: tr("Devis"), contenu: [dl([[tr("Voyage"), voyageTexte(d.bandeau, d.pays) || "…"], plage ? [tr("Dates"), dates] : null, effectifTexte ? [tr("Voyageurs"), effectifTexte] : null]), lignesDevis, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] }
+        : { cle: "services", nom: tr("Services"), n: etats.total > 1 ? etats.total : null, contenu: [excursions && droit.finances && !rsDossier.length ? h("p", { class: "aide" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] },
+    { cle: "documents", nom: tr("Documents"), n: null, contenu: [vouchersBloc, documentsBloc, sectionPieces(d)] },
+    droit.finances && !taxi ? { cle: "paiements", nom: tr("Paiements"), n: paiements.length || null, contenu: [paiementsBloc, aPayer, commissionBloc] } : null,
+    { cle: "taches", nom: taxi ? tr("Notes") : tr("Tâches"), n: nbTaches || null, contenu: taxi ? [notesBloc, sectionTachesDossier(d.id)] : [sectionTachesDossier(d.id), notesBloc] },
+    { cle: "historique", nom: tr("Historique"), contenu: [h("div", { class: "f-bloc" }, h("h3", null, tr("Avancement")), avancement), historique] },
+  ].filter(Boolean);
+  const zoneGroupes = groupesFiche(d.id, groupes);
+
+  // Origine (téléphone) : qui a envoyé le client et les champs propres du dossier ; au bureau, le rail les porte.
+  const apporteur = blocResumeApporteur(d);
+  const origineBloc = apporteur ? h("section", { class: "f-origine seulement-mobile" }, h("h2", null, tr("Origine")), apporteur) : null;
+
+  // ---- Étape suivante : rail au bureau, pied collé au téléphone ----
+  const peutEncaisser = droit.finances && droit.paiements && !taxi && !ferme && r.reste > 0 && r.statut !== "sur_place" && r.statut !== "solde";
+  const encaisserIci = peutEncaisser && (!suivante || suivante.cle !== "paiement");
+  const rembourserIci = actionsRemboursement && (!suivante || suivante.cle === "paiement");
+  const encaisser = (classe) => h("button", { class: classe, type: "button", onclick: () => ouvrirPaiement() }, tr("Encaisser"));
+  const sousEtape = suivante && suivante.cle === "voucher" ? [suivante.voucher.reservation.libelle, suivante.voucher.reservation.date_service ? jourRelatif(suivante.voucher.reservation.date_service) : ""].filter(Boolean).join(", ") : suivante && (suivante.cle === "envoyer" || suivante.cle === "renvoyer") && (aEnvoyer || aRenvoyer) ? ((aEnvoyer || aRenvoyer).contenu || {}).numero || d.ref : "";
+  const etapeRail = h(
+    "section",
+    { class: "f-etape", "aria-label": tr("Prochaine étape") },
+    sousEtape ? h("p", null, sousEtape) : null,
+    rembourserIci ? h("button", { class: "principal", type: "button", onclick: actionsRemboursement.rembourser }, tr("Rembourser")) : gesteSuivant ? h("button", { class: "principal", type: "button", onclick: gesteSuivant.faire }, suivante.cle === "paiement" ? tr("Encaisser") : gesteSuivant.rail || gesteSuivant.long) : d.annule && droit.dossiers ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("p", { class: "doux" }, tr("Rien à faire pour l'instant")),
+    encaisserIci ? encaisser("secondaire") : null,
+    relancerSolde,
+    blocSansSuite || (boutonSansSuite || boutonCarnet ? h("div", { class: "resume-sous-action" }, boutonSansSuite || boutonCarnet) : ligneCarnet)
   );
-  // Hiérarchie de la fiche : l'état et la prochaine étape d'abord, puis les services, les documents et les paiements ouverts,
-  // le reste replié. Au téléphone, une barre collante porte les gestes principaux (envoyer, écrire au client, ajouter un service).
-  const TITRE_SERVICES = tr("Services");
-  const sectionDe = (nom) => [...racine.children].find((e) => e.tagName === "SECTION" && ((e.querySelector(":scope > h2, :scope > .petit-entete > h2") || {}).textContent === nom));
-  const avancement = sectionDe(tr("Avancement"));
-  const services = sectionDe(TITRE_SERVICES);
-  if (services) services.id = "services";
-  // Excursions et taxi : les services sont le cœur du dossier, juste après le résumé (audit mobile n° 10). Agence : après l'avancement, avant les vouchers.
-  if (services && avancement) (excursions || taxi ? avancement.before(services) : avancement.after(services));
-  if (alertesTaxi && services) services.after(alertesTaxi);
+  const clientRail = h(
+    "section",
+    { class: "f-client", "aria-label": tr("Client") },
+    tel ? h("p", { class: "num fort" }, client.telephone) : h("p", { class: "attention" }, client.telephone ? tr("{numero}, sans indicatif", { numero: client.telephone }) : tr("Aucun numéro")),
+    apporteur ? blocResumeApporteur(d) : null,
+    h(
+      "div",
+      { class: "f-client-bas" },
+      h("a", { class: "lien", href: `#/client/${client.id}` }, tr("Fiche du client")),
+      h("details", { class: "f-plus" }, h("summary", null, tr("Détails")), dl([client.email ? [tr("E-mail"), h("a", { href: `mailto:${client.email}` }, client.email)] : null, [taxi ? tr("Course") : excursions ? tr("Dates des services") : tr("Séjour"), dates], effectifTexte ? [tr("Personnes"), effectifTexte] : null, moduleActif("reservations") ? [tr("Services"), etats.total ? pluriel(etats.total, N_("{n} service"), N_("{n} services")) : tr("Aucun service")] : null]))
+    )
+  );
+  const rail = h("aside", { class: "f-rail", "aria-label": tr("Argent et prochaine étape") }, droit.finances ? h("section", { class: "f-rail-argent", "aria-label": tr("À régler") }, carteArgent()) : null, etapeRail, clientRail);
+
+  // Pied collé du téléphone : l'état de l'argent (reste, à rembourser, sur place, au chauffeur, soldé) et l'action suivante.
+  const etatPied = !droit.finances
+    ? null
+    : taxi
+      ? [tr("Au chauffeur"), fm(r.surPlace), ""]
+      : aRendre > 0
+        ? [tr("À rembourser"), fm(aRendre), "rembourser"]
+        : r.reste > 0 && !ferme
+          ? [tr("Reste à payer"), fm(r.reste), "du"]
+          : r.statut === "sur_place"
+            ? [tr("À payer sur place"), fm(sp.reste || r.surPlace), ""]
+            : d.annule
+              ? rendu > 0 ? [tr("Remboursé"), fm(rendu), ""] : null
+              : r.total > 0 ? ["", tr("Soldé"), "solde"] : null;
+  const principalPied = rembourserIci
+    ? h("button", { class: "principal", type: "button", onclick: actionsRemboursement.rembourser }, tr("Rembourser"))
+    : gesteSuivant
+      ? h("button", { class: "principal", type: "button", title: gesteSuivant.long, onclick: gesteSuivant.faire }, suivante.cle === "paiement" ? tr("Encaisser") : gesteSuivant.court)
+      : d.annule && droit.dossiers
+        ? h("button", { class: "secondaire", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir"))
+        : h("span", { class: "f-rien" }, tr("Rien à faire"));
+  const pied = barreAction(etatPied ? h("span", { class: "f-pied-argent" }, etatPied[0] ? h("small", null, etatPied[0]) : null, h("strong", { class: etatPied[2] }, etatPied[1])) : h("span", { class: "f-pied-argent" }), encaisserIci ? encaisser("secondaire f-pied-encaisser") : null, principalPied);
+  pied.classList.add("f-pied", "barre-dossier");
+  if (encaisserIci) pied.classList.add("trois");
+  if (encaisserIci && suivante && suivante.cle === "voucher") pied.classList.add("etages");
+
+  const racine = h(
+    "div",
+    { class: `fiche-dossier${taxi ? " f-taxi" : excursions ? " f-exc" : " f-agence"}`, "data-titre": nomClient(client), "data-tete-propre": "" },
+    h("div", { class: "f-barre" }, retour, h("span", { class: "f-barre-droite" }, navigation, boutonMenu("seulement-tel"))),
+    h("div", { class: "f-tete" }, h("div", { class: "f-tete-nom" }, titre, sousTitre, lienDossierLie(d)), h("div", { class: "f-tete-gestes" }, contact, boutonMenu("seulement-grand"))),
+    blocDemandesSite(d),
+    bandeauAnnule,
+    h(
+      "div",
+      { class: "f-grille" },
+      h("div", { class: "f-gauche" }, droit.finances ? h("div", { class: "f-argent-tel", role: "region", "aria-label": tr("Résumé du dossier") }, carteArgent({ sansReste: r.reste > 0 && !ferme && aRendre <= 0 })) : null, h("div", { class: "f-note-tel" }, noteLue()), zoneGroupes, origineBloc),
+      rail
+    ),
+    pied
+  );
+  const services = racine.querySelector("#services");
   const etapes = racine.querySelector(".etapes");
   if (etapes) resumerEtapes(etapes);
-  plierSections(racine, { cle: d.id, ouverts: new Set([tr("Avancement"), TITRE_SERVICES, tr("Vouchers"), tr("Confirmation de réservation"), tr("Documents"), tr("Paiements reçus"), tr(TITRE_A_PAYER)]) });
-
-  const gestes = [
-    gesteSuivant ? h("button", { class: "principal", type: "button", title: gesteSuivant.long, onclick: gesteSuivant.faire }, gesteSuivant.court) : null,
-    h("button", { class: "secondaire bouton-icone-seul", type: "button", onclick: ecrireWhatsApp, "aria-label": tr("Écrire au client sur WhatsApp"), title: tr("Écrire au client sur WhatsApp") }, icone("whatsapp", 20)),
-    droit.dossiers && modeExcursions() && moduleActif("reservations") ? h("button", { class: "secondaire avec-icone", type: "button", onclick: () => ajouterServices(d, facture || devis || null, rafraichir), "aria-label": tr("Ajouter un service"), title: tr("Ajouter un service") }, icone("ajouter", 18), tr("Service")) : null,
-  ].filter(Boolean);
-  if (gestes.length) {
-    const barre = barreAction(...gestes);
-    barre.classList.add("seulement-mobile", "barre-dossier");
-    racine.append(barre);
+  // Les flèches du clavier au bureau, comme la maquette : ← et → passent au dossier voisin, hors d'un champ et sans fenêtre ouverte.
+  if (autour) {
+    const surTouche = (e) => {
+      if (!racine.isConnected) return document.removeEventListener("keydown", surTouche);
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector(".modal-fond")) return;
+      if (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+      const id = e.key === "ArrowLeft" ? autour.precedent : e.key === "ArrowRight" ? autour.suivant : null;
+      if (id) (e.preventDefault(), location.replace(`#/dossier/${id}`));
+    };
+    document.addEventListener("keydown", surTouche);
   }
   // « Ouvrir le service » depuis la fiduciaire : « #/dossier/<id>?service=<réservation> » amène à sa ligne « À payer aux partenaires »
   // (là où le paiement se note), sinon à sa carte, et la met en évidence. Relecture R446-03.
@@ -1109,4 +1282,140 @@ function ficheDossierVue(id) {
       viser.scrollIntoView({ block: "start" });
     })), 0);
   return racine;
+}
+
+
+// ---- Refonte fidèle à la maquette (07.12.2026) : retour, menu « … », groupes de la fiche -------------------------------------------------
+
+// Le retour revient à l'écran d'origine avec son état : history.back() quand l'entrée précédente est bien cet écran (lue par l'API Navigation
+// quand le navigateur l'a), sinon son adresse. Sans l'API : retour, puis l'adresse si l'écran atteint n'est pas l'origine.
+const ecranDe = (adresse) => String(adresse || "").split("?")[0];
+export function revenirA(href) {
+  const nav = typeof window !== "undefined" ? window.navigation : null;
+  const premiere = !((history.state || {}).gestionEntree > 1);
+  if (nav && nav.currentEntry && typeof nav.entries === "function") {
+    const avant = nav.entries()[nav.currentEntry.index - 1];
+    if (avant && ecranDe(new URL(avant.url).hash || "#/") === ecranDe(href)) return history.back();
+    location.hash = href;
+    return;
+  }
+  if (premiere) {
+    location.hash = href;
+    return;
+  }
+  let arrive = false;
+  const verifier = () => {
+    if (arrive) return;
+    arrive = true;
+    if (ecranDe(location.hash || "#/") !== ecranDe(href)) location.hash = href;
+  };
+  window.addEventListener("hashchange", verifier, { once: true });
+  // Rien ne bouge (aucune entrée avant dans l'outil) : l'adresse.
+  setTimeout(() => !arrive && ((arrive = true), window.removeEventListener("hashchange", verifier), (location.hash = href)), 600);
+  history.back();
+}
+
+// Le menu « … » de la fiche : une liste sous le bouton, fermée par Échap, un clic ailleurs ou le choix d'une entrée. Flèches haut et bas.
+function ouvrirMenuFiche(bouton, entrees) {
+  const ancre = bouton.parentElement;
+  const deja = ancre.querySelector(".f-menu");
+  if (deja) return fermerMenu(deja, bouton);
+  if (!entrees.length) return;
+  const items = [];
+  const menu = h("div", { class: "f-menu", role: "menu", "aria-label": tr("Autres actions") });
+  const poser = (x, ou) => {
+    if (x.groupe) {
+      const g = h("div", { role: "group", "aria-label": x.groupe, class: "f-menu-groupe" });
+      ou.append(h("hr", { role: "separator" }), g);
+      return x.entrees.forEach((y) => poser(y, g));
+    }
+    const b = x.noeud || h("button", { type: "button", class: `f-menu-item${x.danger ? " danger" : ""}`, onclick: x.faire }, x.libelle);
+    b.setAttribute("role", "menuitem");
+    b.classList.add("f-menu-item");
+    b.addEventListener("click", () => fermerMenu(menu, bouton, false));
+    items.push(b);
+    ou.append(b);
+  };
+  for (const x of entrees) poser(x, menu);
+  const ailleurs = (e) => !menu.contains(e.target) && !bouton.contains(e.target) && fermerMenu(menu, bouton, false);
+  const touche = (e) => {
+    if (e.key === "Escape") return (e.preventDefault(), e.stopPropagation(), fermerMenu(menu, bouton));
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+  };
+  menu._quitter = () => (document.removeEventListener("pointerdown", ailleurs, true), menu.removeEventListener("keydown", touche));
+  document.addEventListener("pointerdown", ailleurs, true);
+  menu.addEventListener("keydown", touche);
+  ancre.append(menu);
+  bouton.setAttribute("aria-expanded", "true");
+  items[0].focus();
+}
+function fermerMenu(menu, bouton, rendreFocus = true) {
+  if (!menu.isConnected) return;
+  menu._quitter();
+  menu.remove();
+  bouton.setAttribute("aria-expanded", "false");
+  if (rendreFocus) bouton.focus();
+}
+
+// Les groupes de la fiche : sections repliables au téléphone, onglets au bureau (fiche.css choisit selon la largeur). Ce qui est ouvert
+// et l'onglet choisi sont gardés par dossier pour l'onglet du navigateur : revenir à la fiche les retrouve.
+const CLE_GROUPES = "gestion-fiche-groupes";
+const lireGroupes = (id) => {
+  try {
+    const x = JSON.parse(sessionStorage.getItem(`${CLE_GROUPES}:${id}`) || "null");
+    return x && typeof x.onglet === "string" && Array.isArray(x.ouverts) ? x : null;
+  } catch {
+    return null;
+  }
+};
+function groupesFiche(id, groupes) {
+  const etat_ = lireGroupes(id) || { onglet: groupes[0].cle, ouverts: [groupes[0].cle] };
+  if (!groupes.some((g) => g.cle === etat_.onglet)) etat_.onglet = groupes[0].cle;
+  const garder = () => {
+    try {
+      sessionStorage.setItem(`${CLE_GROUPES}:${id}`, JSON.stringify(etat_));
+    } catch {
+      /* stockage refusé : l'état ne survit pas au retour, rien d'autre */
+    }
+  };
+  const onglets = h("div", { class: "f-onglets", role: "tablist", "aria-label": tr("Sections du dossier") });
+  const sections = [];
+  const tabs = [];
+  const maj = () => {
+    sections.forEach((s, i) => {
+      const cle = groupes[i].cle;
+      const ouverte = etat_.ouverts.includes(cle);
+      s.classList.toggle("ouverte", ouverte);
+      s.classList.toggle("actif", etat_.onglet === cle);
+      s._bouton.setAttribute("aria-expanded", String(ouverte));
+      tabs[i].setAttribute("aria-selected", String(etat_.onglet === cle));
+      tabs[i].tabIndex = etat_.onglet === cle ? 0 : -1;
+    });
+  };
+  groupes.forEach((g, i) => {
+    const idCorps = `f-groupe-${g.cle}`;
+    const compte = () => (g.n ? h("span", { class: "n" }, String(g.n)) : null);
+    const corps = h("div", { class: "f-groupe-corps", id: idCorps }, g.contenu.filter(Boolean));
+    const bouton = h("button", { type: "button", class: "f-groupe-titre", "aria-controls": idCorps, onclick: () => ((etat_.ouverts = etat_.ouverts.includes(g.cle) ? etat_.ouverts.filter((x) => x !== g.cle) : [...etat_.ouverts, g.cle]), garder(), maj()) }, h("span", null, g.nom, g.n ? " " : null, compte()), icone("chevron", 18));
+    const section = h("section", { class: "f-groupe", "data-groupe": g.cle }, h("h2", { class: "f-groupe-h" }, bouton), corps);
+    section._bouton = bouton;
+    section._groupe = { ouvrir: () => ((etat_.onglet = g.cle), etat_.ouverts.includes(g.cle) || etat_.ouverts.push(g.cle), garder(), maj()) };
+    const tab = h("button", { type: "button", role: "tab", class: "f-onglet", id: `f-onglet-${g.cle}`, "aria-controls": idCorps, onclick: () => ((etat_.onglet = g.cle), garder(), maj()) }, g.nom, g.n ? " " : null, compte());
+    tab.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const j = (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+      tabs[j].focus();
+      tabs[j].click();
+    });
+    sections.push(section);
+    tabs.push(tab);
+    onglets.append(tab);
+  });
+  maj();
+  return h("div", { class: "f-groupes" }, onglets, sections);
 }

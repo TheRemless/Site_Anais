@@ -8,7 +8,7 @@ import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./cham
 import { estRetourDepart, resumeTrajet, libelleSelonTrajet } from "../trajet-calc.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone, entreeMontant } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE } from "../calc.mjs";
+import { formatMontant, formatNombre, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE } from "../calc.mjs";
 import { MODELES_VOUCHER, SANS_VOUCHER, modeleChoisi, typeVoucherDeduit, typeTransfert, valeursFigees } from "../operations-calc.mjs";
 import { SIEGES_MAX } from "../creation-voucher-calc.mjs";
 import { siegesLus, siegesTotal, siegesChoisis, detailsAvecSieges, siegesAChoisir } from "../sieges-calc.mjs";
@@ -21,7 +21,7 @@ import { CONTENU_DEFAUT, messagesDefautPour } from "../defauts.mjs";
 import { vide, barreFiltres, lienDossier } from "./commun.mjs";
 import { ouvrirMessage } from "./messages.mjs";
 import { prix, voitNets } from "./prix.mjs";
-import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
+import { tr, N_, pluriel, langueActive, localeActive } from "../i18n.mjs";
 import { commissionsPartenaire, libelleClient, libelleUnite, quantiteParDefaut, prixVenteFige, estPrestationOption } from "../partenaires-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
 import { puceMode, regleCommissionDe } from "./mode-reglement.mjs";
@@ -246,14 +246,9 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
         boutonMenu
       )
     : null;
-  const carte = h(
-    "div",
-    { class: !principal && boutonMenu ? "carte-lien statique menu-en-haut" : "carte-lien statique" },
-    h("span", { class: "carte-titre" }, avecDossier ? lienDossier(r.libelle, r.dossier_id) : r.libelle),
-    // Groupée sous le titre de son jour, la carte ne répète pas la date (audit mobile n° 19).
-    h("span", { class: "carte-droite" }, jourEnTitre ? null : h("strong", null, r.date_service ? formatDate(r.date_service) : tr("Date à fixer")), r.heure_pickup ? h("span", null, tr("à {heure_pickup}", { heure_pickup: r.heure_pickup })) : null),
-    principal ? null : boutonMenu,
-    h("span", { class: "carte-sous" }, [avecDossier && c ? nomClient(c) : "", nomPartenaire(r.partenaire_id), personnesTexte(r.personnes, langueActive()), r.lieu_pickup, resumeTrajet(r)].filter(Boolean).join(" · ")),
+  // Ce que la carte dit sous le service (options, note, motif d'annulation, location en cours, écart avec la facture, voucher modifié, à payer
+  // avant la veille, commission) : le même dans la liste des réservations et dans la fiche du dossier.
+  const alertes = [
     // Les options du service (Koh Ha extension…) : leur nom, le nombre et le prix client, jamais le net.
     ...optionsDuService(r, etat.db.documents, (id) => etat.db.prestations.find((x) => x.id === id) || null).map((o) => h("span", { class: "carte-sous carte-option" }, texteOptionService(o, (n) => formatMontant(n, o.devise || reglages().devise || ""), tr("offert")))),
     r.notes ? h("span", { class: "carte-sous" }, r.notes) : null,
@@ -274,6 +269,16 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     // Net ou commission manquants : un champ et Enregistrer, sans ouvrir la fiche (17.11.2026). Quand la règle du partenaire donne la commission,
     // « Recalculer la commission » ci-dessus suffit. Seulement dans le dossier : l'agenda et la liste des réservations restent des listes de travail.
     cc || avecDossier ? null : saisieRapideNet(r, { apres }),
+  ].filter(Boolean);
+  const carte = h(
+    "div",
+    { class: !principal && boutonMenu ? "carte-lien statique menu-en-haut" : "carte-lien statique" },
+    h("span", { class: "carte-titre" }, avecDossier ? lienDossier(r.libelle, r.dossier_id) : r.libelle),
+    // Groupée sous le titre de son jour, la carte ne répète pas la date (audit mobile n° 19).
+    h("span", { class: "carte-droite" }, jourEnTitre ? null : h("strong", null, r.date_service ? formatDate(r.date_service) : tr("Date à fixer")), r.heure_pickup ? h("span", null, tr("à {heure_pickup}", { heure_pickup: r.heure_pickup })) : null),
+    principal ? null : boutonMenu,
+    h("span", { class: "carte-sous" }, [avecDossier && c ? nomClient(c) : "", nomPartenaire(r.partenaire_id), personnesTexte(r.personnes, langueActive()), r.lieu_pickup, resumeTrajet(r)].filter(Boolean).join(" · ")),
+    ...alertes,
     h(
       "span",
       { class: "carte-pied" },
@@ -282,22 +287,57 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     barre
   );
   if (avecDossier) return carte;
-  // Dans la fiche d'un dossier : une ligne qui se replie (date, service, prix, net, état du voucher) au-dessus du détail (refonte de la fiche, 06.12.2026).
+  // Dans la fiche d'un dossier (refonte fidèle à la maquette, 07.12.2026) : une ligne par service. Le jour et l'heure en gras, le prix à droite
+  // avec le net ou la commission pour qui voit les nets, le titre souligné qui ouvre les gestes du service (modifier, changer le jour, annuler…),
+  // les personnes et le lieu, le prestataire et le règlement, puis l'état du voucher, qui est lui-même le geste. Les alertes de la carte restent dessous.
   const annule = statutReservation(r.statut) === "annule";
-  const etatVoucher = annule ? tr("Annulé") : !vx ? "" : voucherModifie ? tr("Voucher à renvoyer") : voucherEnvoye ? tr("Voucher envoyé") : tr("Voucher à envoyer");
+  const fait = !!r.date_service && dateFinService(r) < aujourdhui();
   const netPrevu = voitNets() && n && n.net_prevu !== null && n.net_prevu !== undefined ? n.net_prevu : null;
+  const comPrevue = voitNets() && n && n.commission_prevue !== null && n.commission_prevue !== undefined ? n.commission_prevue : null;
+  const vente = r.montant_vente !== null && r.montant_vente !== undefined && Number(r.montant_vente) > 0 && peut("finances.voir") ? r.montant_vente : null;
+  const menuGestes = Object.fromEntries(menu.map((k) => [k, GESTES[k]]));
+  const libelleConf = (envoye, aRenvoyer) => (modeTaxi() ? (aRenvoyer ? tr("Confirmation à renvoyer") : envoye ? tr("Confirmation envoyée") : tr("Confirmation à envoyer")) : aRenvoyer ? tr("Voucher à renvoyer") : envoye ? tr("Voucher envoyé") : tr("Voucher à envoyer"));
+  // L'état du voucher : à envoyer ou à renvoyer, c'est le bouton qui l'envoie ; envoyé, passé ou annulé, un texte.
+  const etatVoucher = annule
+    ? h("span", { class: "svc-etat-t alerte" }, tr("Annulé"))
+    : !vx
+      ? null
+      : !r.date_service
+        ? h("span", { class: "svc-etat-t attention" }, tr("Date à fixer"))
+        : fait
+          ? h("span", { class: "svc-etat-t doux" }, voucherEnvoye ? libelleConf(true, false) : modeTaxi() ? tr("Confirmation non envoyée") : tr("Voucher non envoyé"))
+          : voucherEnvoye && !voucherModifie
+            ? h("span", { class: "svc-etat-t ok" }, libelleConf(true, false))
+            : ecrit
+              ? h("button", { class: "svc-etat-b", type: "button", onclick: () => envoyerVoucher(vx) }, libelleConf(false, voucherModifie))
+              : h("span", { class: "svc-etat-t attention" }, libelleConf(false, voucherModifie));
+  // Sans voucher (agence) : le geste principal de la carte, en petit, à la place de l'état.
+  const geste = !vx && principal && !annule ? h("button", { class: "secondaire petit", type: "button", onclick: GESTES[principal][1] }, GESTES[principal][0]) : null;
+  const reglement = modeExcursions() && !modeTaxi() ? (r.paye_sur_place ? tr("paiement sur place") : tr("payé chez nous")) : "";
   return h(
-    "details",
-    { class: `service-repli${annule ? " annulee" : ""}`, open: !annule },
+    "div",
+    { class: `svc${annule ? " annulee" : ""}${fait ? " passe" : ""}` },
+    h("span", { class: "svc-quand" }, h("strong", null, r.date_service ? jourRelatif(r.date_service) : h("span", { class: "attention" }, tr("Date à fixer"))), r.heure_pickup ? h("small", { class: "num" }, String(r.heure_pickup).slice(0, 5)) : null),
     h(
-      "summary",
-      { class: "service-resume" },
-      h("span", { class: "service-quand" }, r.date_service ? formatDate(r.date_service) : tr("Date à fixer"), r.heure_pickup ? h("small", null, ` ${String(r.heure_pickup).slice(0, 5)}`) : null),
-      h("span", { class: "service-nom" }, r.libelle),
-      h("span", { class: "service-argent" }, r.montant_vente !== null && r.montant_vente !== undefined && Number(r.montant_vente) > 0 && peut("finances.voir") ? h("strong", null, prix(r.montant_vente)) : null, netPrevu !== null ? h("small", null, tr("net {montant}", { montant: prix(netPrevu) })) : null),
-      etatVoucher ? h("span", { class: `service-voucher${voucherModifie ? " a-faire" : ""}` }, etatVoucher) : null
+      "span",
+      { class: "svc-prix num" },
+      vente !== null ? h("strong", null, formatNombre(vente)) : null,
+      vente !== null && r.paye_sur_place && !modeTaxi() ? h("small", null, tr("sur place")) : null,
+      netPrevu !== null && !r.paye_sur_place ? h("small", { class: "svc-net" }, n.net_paye != null ? tr("net {montant}, payé", { montant: formatNombre(netPrevu) }) : tr("net {montant}", { montant: formatNombre(netPrevu) })) : null,
+      comPrevue !== null && r.paye_sur_place ? h("small", { class: "svc-net" }, tr("commission {montant}", { montant: formatNombre(comPrevue) })) : null
     ),
-    carte
+    h(
+      "span",
+      { class: "svc-corps" },
+      menu.length
+        ? h("button", { class: "svc-titre", type: "button", "aria-haspopup": "dialog", "aria-label": tr("Plus d'actions : {libelle}", { libelle: r.libelle }), title: tr("Modifier ou annuler ce service"), onclick: () => ouvrirMenu(r, menuGestes) }, r.libelle)
+        : h("span", { class: "svc-titre statique" }, r.libelle),
+      h("small", { class: "svc-lieux" }, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup, resumeTrajet(r)].filter(Boolean).join(" · ") || null),
+      h("small", { class: "svc-qui" }, [nomPartenaire(r.partenaire_id), reglement].filter(Boolean).join(", "), r.reference_partenaire ? h("span", { class: "tag" }, r.reference_partenaire) : null),
+      vx && r.details && r.details.prevenu_hotel ? apresLazy((m) => m.pastilleDeListe(r, voucherModifie)) : null,
+      alertes.length ? h("span", { class: "svc-alertes" }, alertes) : null
+    ),
+    h("span", { class: "svc-etat" }, etatVoucher, geste)
   );
 }
 
@@ -958,24 +998,41 @@ export async function ajouterServices(d, doc, apres) {
   choisirPrestation({ langue, devise: regl.devise, sansCompagnie: true, dossierId: d.id, onAjout: (nouvelles) => (file = file.then(() => ajouter(nouvelles))) });
 }
 
+// Le jour d'un service comme la maquette : « Aujourd'hui », « Demain », « Hier », sinon « lun. 7 déc. » (l'année seulement si ce n'est pas celle-ci).
+export function jourRelatif(iso, ajd = aujourdhui()) {
+  if (!iso) return "";
+  const utc = (x) => Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10));
+  const ecart = Math.round((utc(iso) - utc(ajd)) / 86400000);
+  if (ecart === 0) return tr("Aujourd'hui");
+  if (ecart === 1) return tr("Demain");
+  if (ecart === -1) return tr("Hier");
+  const autreAnnee = iso.slice(0, 4) !== ajd.slice(0, 4);
+  return new Intl.DateTimeFormat(localeActive(), { weekday: "short", day: "numeric", month: "short", ...(autreAnnee ? { year: "numeric" } : {}), timeZone: "UTC" }).format(new Date(utc(iso)));
+}
+
+// Les services d'un dossier, dans sa fiche : une ligne par service (carteReservation sans dossier), puis « Ajouter un service » comme la
+// maquette, avec la réservation à la main et la création depuis le document à côté. Le titre vient du groupe de la fiche (Services, Course, Devis).
 export function sectionReservationsDossier(d, doc) {
-  const rs = etat.db.reservations.filter((r) => r.dossier_id === d.id).sort((a, b) => (a.date_service || "9999").localeCompare(b.date_service || "9999"));
+  const rs = etat.db.reservations.filter((r) => r.dossier_id === d.id).sort((a, b) => (a.date_service || "9999").localeCompare(b.date_service || "9999") || (a.heure_pickup || "99").localeCompare(b.heure_pickup || "99"));
   const ecrit = peut("dossiers.ecrire");
   const rafraichir = () => naviguer(location.hash);
   const manquantes = doc ? reservationsDepuisDocument(doc, { existantes: rs, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null }).length : 0;
+  const ecart = doc && !modeTaxi() ? (r) => ecartReservation(r, doc) : null;
   return h(
-    "section",
-    null,
-    h(
-      "div",
-      { class: "entete petit-entete" },
-      // « Services » (audit n° 54, contrôle du 17.11.2026, D12), comme dans Nouveau dossier.
-      h("h2", null, tr("Services")),
-      ecrit
-        ? h("div", { class: "entete-actions" }, manquantes ? h("button", { class: "principal petit", type: "button", onclick: async () => (await creerReservations(doc, { personnesDuDossier: true }), rafraichir()) }, (doc.type === "devis" ? pluriel(manquantes, N_("Créer {n} réservation depuis le devis"), N_("Créer {n} réservations depuis le devis")) : pluriel(manquantes, N_("Créer {n} réservation depuis la facture"), N_("Créer {n} réservations depuis la facture")))) : null, modeExcursions() ? h("button", { class: "secondaire petit", type: "button", onclick: () => ajouterServices(d, doc, rafraichir) }, tr("Ajouter un service")) : null, h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Nouvelle réservation"), formulaireReservation({ dossier_id: d.id, date_service: d.date_depart || "" }, () => (fermer(), rafraichir())), { brouillon: `reservation-nouvelle:${d.id}` }); } }, modeExcursions() ? tr("Réservation à la main") : tr("Nouvelle réservation")))
-        : null
-    ),
-    rs.length ? listeReservations(rs, { avecDossier: false, apres: rafraichir, ecart: doc && !modeTaxi() ? (r) => ecartReservation(r, doc) : null }) : h("p", { class: "vide-court" }, doc && manquantes ? tr("Les lignes de partenaires du document peuvent devenir des réservations en un clic.") : tr(reservationsVides(reglages()).fiche))
+    "div",
+    { class: "f-services", id: "services" },
+    rs.length
+      ? h("ul", { class: "f-svc" }, rs.map((r) => h("li", { class: "f-svc-ligne", "data-reservation": r.id }, carteReservation(r, { avecDossier: false, apres: rafraichir, ecart }))))
+      : h("p", { class: "vide-court" }, doc && manquantes ? tr("Les lignes de partenaires du document peuvent devenir des réservations en un clic.") : tr(reservationsVides(reglages()).fiche)),
+    ecrit
+      ? h(
+          "p",
+          { class: "f-gestes f-gestes-services" },
+          modeExcursions() && !d.annule ? h("button", { class: "lien f-ajout", type: "button", onclick: () => ajouterServices(d, doc, rafraichir) }, icone("ajouter", 18), h("span", null, tr("Ajouter un service"))) : null,
+          manquantes ? h("button", { class: "principal petit", type: "button", onclick: async () => (await creerReservations(doc, { personnesDuDossier: true }), rafraichir()) }, doc.type === "devis" ? pluriel(manquantes, N_("Créer {n} réservation depuis le devis"), N_("Créer {n} réservations depuis le devis")) : pluriel(manquantes, N_("Créer {n} réservation depuis la facture"), N_("Créer {n} réservations depuis la facture"))) : null,
+          d.annule ? null : h("button", { class: "lien", type: "button", onclick: () => { const fermer = modal(tr("Nouvelle réservation"), formulaireReservation({ dossier_id: d.id, date_service: d.date_depart || "" }, () => (fermer(), rafraichir())), { brouillon: `reservation-nouvelle:${d.id}` }); } }, modeExcursions() ? tr("Réservation à la main") : tr("Nouvelle réservation"))
+        )
+      : null
   );
 }
 
