@@ -63,4 +63,6 @@ export const EN_FIDELE_PILOTAGE = {
   "{n} étapes pour boucler {mois}": "{n} steps to close {mois}",
   "{mois} est bouclé": "{mois} is closed",
   "Rien à boucler en {mois}": "Nothing to close in {mois}",
+  "et {n} autre ligne": "and {n} more line",
+  "et {n} autres lignes": "and {n} more lines",
 };

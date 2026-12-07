@@ -413,7 +413,10 @@
   .compta-cote-tete .bouton-icone { width: 36px; height: 36px; min-height: 0; }
   .compta-cote-corps > .compta-detail { padding-top: 6px; }
   .compta-cote .compta-question { grid-template-columns: minmax(0, 1fr); }
-  .compta-cote .compta-lignes li { grid-template-columns: minmax(0, 1fr) auto; }
+  /* Panneau étroit : un service par bloc (nom, date et prestataire, ce qui manque), une ligne avec geste garde son montant et son bouton. */
+  .compta-cote .compta-lignes li:not(.avec-geste) { grid-template-columns: minmax(0, 1fr); }
+  .compta-cote .compta-lignes li.avec-geste { grid-template-columns: minmax(0, 1fr) auto; }
+  .compta-cote .compta-lignes li.avec-geste > button { grid-column: 1; grid-row: auto; justify-self: start; }
 }
 
 /* Statistiques (deuxième passe, maquette D) : les trois premiers chiffres en une bande, les autres en lignes d'un tableau (libellé, valeur,
@@ -449,8 +452,7 @@
 /* Assistant (deuxième passe) : « Envoyer » en texte, la liste et la conversation dans deux boîtes au bureau. */
 .agent .agent-envoyer:has(.agent-envoyer-texte) { width: auto; padding: 0 16px; border-radius: var(--rayon-controle); font-weight: 600; }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
-  /* Les marges négatives suivent celles du contenu (20 et 24 px depuis la coque) : rien ne dépasse en pleine largeur. */
-  .agent { gap: 12px; margin: -20px -24px -40px; padding: 0 12px 12px; background: var(--fond); border-top: 0; height: calc(100dvh - var(--decalage, 80px) + 20px); }
+  .agent { gap: 12px; padding: 0 12px 12px; background: var(--fond); border-top: 0; }
   .agent > .pil-tete { margin: 0 -12px; }
   .agent .agent-liste, .agent.avec-fil .agent-liste, .agent .agent-fil { min-height: 0; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
   .agent .agent-fil { overflow: hidden; }
@@ -470,3 +472,12 @@
 .groupe-argent .chiffre-valeur { margin: 0; font-size: 17px; font-weight: 600; }
 .groupe-argent section > h2 { font-size: var(--texte-s); margin-bottom: 6px; }
 @media (min-width: 720px) { .groupe-argent .barre-outils select, .groupe-argent .barre-outils input { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: var(--texte-s); } }
+
+/* Au doigt (tablette, ordinateur tactile), les commandes resserrées du bureau reprennent leurs 44 px. */
+@media (pointer: coarse) {
+  .pil-pas { width: var(--cible); height: var(--cible); }
+  .pil-plus-menu a, .reg-lien, .st-argent .st-onglet, .st-argent .st-sous-tete .entete-actions .secondaire, .st-argent .st-puce, .st-argent .st-reglages :is(select, input), .comptabilite .rel-actions :is(.principal, .secondaire, select), .comptabilite .compta-fiduciaire .compta-corps :is(.principal, .secondaire), .groupe-argent .barre-outils :is(select, input) { min-height: var(--cible); }
+  .compta-cote-tete .bouton-icone { width: var(--cible); height: var(--cible); }
+  .compta-faite a { display: inline-flex; align-items: center; min-height: var(--cible); }
+}
+.compta-exemples li.compta-exemples-reste { display: block; min-height: 0; padding: 6px 0; color: var(--texte-2); font-size: 13px; }

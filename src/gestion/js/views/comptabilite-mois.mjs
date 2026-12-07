@@ -10,6 +10,8 @@ import { moisVoisin } from "../releves-calc.mjs";
 import { utiles } from "../comptabilite-calc.mjs";
 
 const nomMoisLong = (m) => `${moisLong(`${m}-01`)} ${m.slice(0, 4)}`;
+// Un mouvement signé ; sans le droit de voir les montants, le montant masqué reste seul (« — », jamais « + — »).
+const signe = (n, texte) => (/\d/.test(texte) ? `${n < 0 ? "−" : "+"} ${texte}` : texte);
 import { NOMS_ETAPES, texteEtape, precisions, motifsReplies, deMois, TEXTES_POSTES, TEXTES_APART, TEXTES_ECARTS, MANQUES } from "../comptabilite-textes.mjs";
 import { nomMoyenDe } from "./comptabilite-noms.mjs";
 import { blocQuestions, ligneDelai } from "./comptabilite-questions.mjs";
@@ -70,7 +72,9 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
       const qui = (client && [client.prenom, client.nom].filter(Boolean).join(" ")) || (dos && dos.ref) || tr("Dossier");
       return dos ? h("a", { href: sortie(cx, `#/dossier/${dos.id}`) }, qui) : h("strong", null, qui);
     };
-    const l = (x.lignes || []).slice(0, 3);
+    // Le dû du plus ancien ; les factures prêtes d'abord (le total de l'étape ne compte qu'elles).
+    const tri = x.cle === "du" ? [...(x.lignes || [])].sort((p1, p2) => String(p1.mois || "").localeCompare(String(p2.mois || ""))) : x.cle === "factures" ? [...(x.lignes || [])].sort((p1, p2) => Number(!!p1.cause) - Number(!!p2.cause)) : x.lignes || [];
+    const l = tri.slice(0, 3);
     // Les mouvements qui attendent une explication, les plus anciens d'abord : l'interlocuteur, jamais le libellé brut (numéros de compte).
     if (x.cle === "expliquer" && x.compte) {
       const lu = (d.comptes.valeur || []).find((k) => k.compte && k.compte.id === x.compte.id);
@@ -78,7 +82,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
       return mvts.map((m) => {
         const cp = m.contrepartie || {};
         const qui = m.masque ? tr("Salaire") : cp.nom || (cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : cp.frais ? tr("frais bancaires") : tr("Mouvement"));
-        return ligne(h("strong", null, qui), [m.date ? formatDate(m.date) : "", m.statut === "propose" ? tr("proposé, à relire") : tr("à expliquer")].filter(Boolean).join(", "), `${Number(m.montant) < 0 ? "−" : "+"} ${cx.formatMontant(Math.abs(Number(m.montant)), x.compte.devise)}`);
+        return ligne(h("strong", null, qui), [m.date ? formatDate(m.date) : "", m.statut === "propose" ? tr("proposé, à relire") : tr("à expliquer")].filter(Boolean).join(", "), signe(Number(m.montant), cx.formatMontant(Math.abs(Number(m.montant)), x.compte.devise)));
       });
     }
     if (x.cle === "clients") return l.map((r) => ligne(dossier(r.dossier && r.dossier.id), [r.dossier && r.dossier.ref, departDe(r) ? formatDate(departDe(r)) : ""].filter(Boolean).join(", "), somme(r.reste, r.devise)));
@@ -106,14 +110,17 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
       return h("div", { class: "compta-detail" }, details.length ? h("p", { class: "aide" }, details.join(", ")) : null, listeCourte(x.lignes, (l) => h("li", null, lienService(l.reservation || l.dossier, l.manques ? l.manques[0] : l.reservation ? "date" : null), l.manques ? h("em", null, l.manques.map((m) => tr(MANQUES[m], { n: "" }).trim()).join(", ")) : null)));
     const ex = exemples(e, x);
     const replies = motifsReplies(x);
-    const n = x.n || (x.lignes || []).length;
+    // Les exemples sont des lignes (un partenaire par mois pour le dû) : le reste se compte en lignes, et se dit.
+    const lignes = x.cle === "expliquer" ? x.n || 0 : (x.lignes || []).length;
+    const n = lignes || x.n;
+    if (ex.length && n > ex.length) ex.push(h("li", { class: "compta-exemples-reste" }, pluriel(n - ex.length, N_("et {n} autre ligne"), N_("et {n} autres lignes"))));
     return h(
       "div",
       { class: "compta-detail" },
       ex.length ? h("ul", { class: "compta-exemples" }, ex) : null,
       details.length ? h("ul", { class: "compta-precisions" }, details.map((t) => h("li", null, t))) : null,
       replies.length ? h("details", { class: "compta-motifs" }, h("summary", null, tr("Ce qui n'est pas encore à facturer"), icone("chevron", 16)), h("ul", null, replies.map((t) => h("li", null, t)))) : null,
-      h("p", { class: "compta-detail-pied" }, h("a", { class: "bouton secondaire petit", href: destination(e, x) }, n > ex.length && ex.length ? tr("Voir les {n} dans {vue}", { n, vue: VUE(x) }) : tr("Ouvrir {vue}", { vue: VUE(x) })))
+      h("p", { class: "compta-detail-pied" }, h("a", { class: "bouton secondaire petit", href: destination(e, x) }, ex.length && n > ex.filter((li) => !li.classList.contains("compta-exemples-reste")).length ? tr("Voir les {n} dans {vue}", { n, vue: VUE(x) }) : tr("Ouvrir {vue}", { vue: VUE(x) })))
     );
   };
   const ligneEtape = (e, x) => {

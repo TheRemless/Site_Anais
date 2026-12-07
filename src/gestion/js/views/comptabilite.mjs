@@ -36,6 +36,24 @@ const lienSortant = (cx, adresse) => {
 
 let visee = null;
 
+// Retour d'une fiche par son lien « ‹ Argent » (une navigation neuve, que la coque remet en haut) : la page reprend où on l'avait laissée.
+// La position se note quand on part vers la fiche, et se rend quand on en revient sur la même adresse.
+let dernierY = 0;
+let sortie = null;
+let aRestaurer = null;
+const estCompta = (hash) => /^#\/(comptabilite|banque|encaisser|du|fiduciaire)\b/.test(hash || "");
+const hashDe = (url) => (String(url || "").match(/#.*$/) || [""])[0];
+addEventListener("scroll", () => estCompta(location.hash) && (dernierY = scrollY), { passive: true });
+addEventListener("hashchange", (e) => {
+  // Un redessin demandé par l'outil (évènement sans adresses) ne compte pas.
+  if (!e.oldURL || !e.newURL) return;
+  const avant = hashDe(e.oldURL);
+  const apres = hashDe(e.newURL);
+  if (estCompta(avant) && /[?&]retour=compta/.test(apres)) sortie = { hash: avant, y: dernierY };
+  else if (estCompta(apres) && /[?&]retour=compta/.test(avant) && sortie && sortie.hash === apres) aRestaurer = sortie.y;
+  else if (!/[?&]retour=compta/.test(apres)) sortie = null;
+});
+
 export async function vueComptabilite() {
   chargerFeuillePilotage();
   const titre = tr("Argent");
@@ -114,6 +132,12 @@ export async function vueComptabilite() {
   racine.apresInsertion = () => {
     // Téléphone : l'onglet ouvert se voit dans sa rangée, même le dernier.
     for (const choisi of racine.querySelectorAll(".pil-onglets > [aria-current]")) choisi.parentElement.scrollLeft = choisi.offsetLeft - choisi.parentElement.offsetLeft - 32;
+    if (aRestaurer !== null) {
+      const y = aRestaurer;
+      aRestaurer = null;
+      requestAnimationFrame(() => (scrollTo(0, y), requestAnimationFrame(() => scrollTo(0, y))));
+      return;
+    }
     const cible = racine.querySelector('[data-vise="1"]');
     if (cible && visee !== location.hash) cible.scrollIntoView({ block: "start" });
     // Une seule fois par clic : un encaissement redessine l'écran, la hauteur de lecture reste.
