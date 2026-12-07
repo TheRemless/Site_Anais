@@ -12,7 +12,6 @@ export const EN = {
   "Remboursements à traiter": "Refunds to handle",
   "Acompte réparti entre plusieurs prestataires : {detail}. Vérifiez avant d'envoyer les vouchers.": "Deposit split between several providers: {detail}. Check before sending the vouchers.",
   "{montant} imputés à « {service} » du {date}": "{montant} assigned to “{service}” on {date}",
-  "Reçu au-delà de ce qui reste dû après une annulation : à rembourser au client, puis à enregistrer comme remboursement dans le dossier.": "Received beyond what is still due after a cancellation: to refund to the client, then to record as a refund in the booking.",
   // Options d'un service (26.11.2026)
   "Options": "Options",
   "{n} option": "{n} option",
@@ -870,8 +869,6 @@ export const EN = {
   "{n} dossier sélectionné": "{n} file selected",
   "{n} dossiers affichés.": "{n} files shown.",
   "{n} dossiers sélectionnés": "{n} files selected",
-  "{n} facture non soldée, à ce jour": "{n} unpaid invoice to date",
-  "{n} factures non soldées, à ce jour": "{n} unpaid invoices to date",
   "{n} jours": "{n} days",
   "{n} société : {liste}": "{n} company: {liste}",
   "{n} sociétés : {liste}": "{n} companies: {liste}",
@@ -1409,7 +1406,6 @@ export const EN = {
   "Image trop lourde (5 Mo maximum).": "Image too large (5 MB maximum).",
   "Impayés": "Unpaid",
   "Impayés ({cible})": "Unpaid ({cible})",
-  "Impayés en cours": "Current unpaid",
   "Import impossible : {message}": "Import failed: {message}",
   "Import terminé.": "Import complete.",
   "Importer": "Import",
@@ -2587,7 +2583,6 @@ export const EN = {
   "Argent passé par nous, c'est-à-dire les paiements des clients datés de la période, remboursements déduits. Les écarts soldés (frais, change) n'y sont pas : ils sont comptés à part.": "Money that went through us: client payments dated in the period, refunds deducted. Settled differences (fees, exchange) are not included: they are counted separately.",
   "Écarts soldés": "Settled differences",
   "Petits restes soldés sans que l'argent arrive chez nous (frais Wise, change), datés de la période. Le dossier est soldé, mais ces montants ne sont pas de l'encaissé.": "Small balances settled without the money reaching us (Wise fees, exchange), dated in the period. The booking is settled, but these amounts are not money received.",
-  "Ce que les clients nous doivent encore sur les factures émises, à ce jour. Les services payés sur place n'entrent pas dans ce chiffre.": "What clients still owe us on issued invoices, as of today. Services paid on the spot are not part of this figure.",
   "Devis datés de la période, quel que soit leur sort.": "Quotes dated in the period, whatever became of them.",
   "Parmi les devis émis sur la période, ceux dont le dossier est accepté. Le taux est la part des devis émis.": "Of the quotes issued in the period, those whose file is accepted. The rate is the share of quotes issued.",
   "Devis ni acceptés, ni facturés, ni annulés, à ce jour. C'est le chiffre d'affaires possible.": "Quotes that are not accepted, invoiced or cancelled, as of today. This is the possible turnover.",
@@ -2670,7 +2665,6 @@ export const EN = {
   "Voir les {n} dossiers vendus": "See the {n} files sold",
   "Les services payés sur place au prestataire ne passent pas par nous, ils ne sont ni facturés ni à encaisser. Ils figurent dans le volume vendu.": "Services paid on the spot to the provider do not go through us: they are neither invoiced nor to be collected. They are part of the sales volume.",
   "Facturé et encaissé": "Invoiced and collected",
-  "Reste à encaisser, par ancienneté": "Left to collect, by age",
   "L'ancienneté se compte depuis la date de la facture.": "Age is counted from the invoice date.",
   "Plus gros restes à encaisser": "Largest amounts left to collect",
   "facture de {n} jours": "invoice from {n} days ago",
@@ -4773,3 +4767,4 @@ import { EN_FIDELE_LISTES } from "./i18n-en-fidele-listes.mjs"; for (const [k, v
 import { EN_FIDELE_PILOTAGE } from "./i18n-en-fidele-pilotage.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_PILOTAGE)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Argent, Pilotage, Assistant, Réglages, Signaler, retours
 import { EN_COMMISSIONS } from "./i18n-en-commissions.mjs"; for (const [k, v] of Object.entries(EN_COMMISSIONS)) if (!(k in EN)) EN[k] = v; // écran Commissions de Taxi et listes filtrables (07.12.2026)
 import { EN_REPERTOIRE } from "./i18n-en-repertoire.mjs"; for (const [k, v] of Object.entries(EN_REPERTOIRE)) if (!(k in EN)) EN[k] = v; // répertoire (07.12.2026)
+import { EN_CHIFFRES } from "./i18n-en-chiffres.mjs"; for (const [k, v] of Object.entries(EN_CHIFFRES)) if (!(k in EN)) EN[k] = v; // audit argent « chiffres justes » (07.12.2026)

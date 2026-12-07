@@ -26,11 +26,13 @@ function remiseDe(data, r) {
   return doc ? partRemise(doc.contenu, [...ids], r.montant_vente) : 0;
 }
 
+const deviseEntreprise = (data, entiteId) => ((data.reglages[entiteId] || {}).devise) || "THB";
+
 // La devise du dossier d'un service quand elle n'est pas celle de l'entreprise, sinon null (migration 285, devise_vente_etrangere).
 export function deviseEtrangere(data, resumeDe, r) {
   const d = data.dossiers.find((x) => x.id === r.dossier_id);
   const devise = d ? (resumeDe(d) || {}).devise : null;
-  return devise && devise !== (((data.reglages[r.entite_id] || {}).devise) || "THB") ? devise : null;
+  return devise && devise !== deviseEntreprise(data, r.entite_id) ? devise : null;
 }
 
 function entree(data, resumeDe, r) {
@@ -89,7 +91,7 @@ export function aPreparerLocal(data, { droit, resumeDe, voit }) {
     // Entreprise sans factures pour la fiduciaire (Taxi) : aucune nouvelle facture, seulement la correction de ce qui existe.
     if (emission.type === "facture" && !fid(data, r.entite_id).actif) emission = { type: null, montant: 0 };
     const avant = e.deja === 0 && cible.date && depuis(data, r.entite_id) && cible.date < depuis(data, r.entite_id);
-    const base = { reservation_id: r.id, entite_id: r.entite_id, entite_slug: (data.entites.find((x) => x.id === r.entite_id) || {}).slug, libelle: libelleDe(data, r, cible.cas), date_service: r.date_service || null, devise: ((data.reglages[r.entite_id] || {}).devise) || "THB", cas: cible.cas };
+    const base = { reservation_id: r.id, entite_id: r.entite_id, entite_slug: (data.entites.find((x) => x.id === r.entite_id) || {}).slug, libelle: libelleDe(data, r, cible.cas), date_service: r.date_service || null, devise: deviseEntreprise(data, r.entite_id), cas: cible.cas };
     // Comme la base (migration 285) : un service auquel il ne manque que le prix converti se montre aussi.
     const aConvertir = cible.manque.join() === "prix_vente_devise" && fid(data, r.entite_id).actif && !(depuis(data, r.entite_id) && e.net.paye_le && e.net.paye_le < depuis(data, r.entite_id));
     if (!avant && (emission.type || cible.a_revoir || aConvertir)) {

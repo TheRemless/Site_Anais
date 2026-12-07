@@ -382,7 +382,7 @@ test("RB-02 : le payé montré est le plus grand du net noté et de la sortie en
   const vue = lire("src/gestion/js/views/paiement-partenaire.mjs");
   assert.match(vue, /if \(!entite \|\| !voitAPayer\(cx\) \|\| typeof etat\.store\.banqueNetsSortis !== "function"\) return;/, "sans le droit sur les nets, rien n'est demandé");
   assert.match(vue, /reservation_id: l\.reservation\.id, vu: l\.paye,/, "payer envoie toujours le net NOTÉ, pas le plus grand");
-  assert.match(lire("src/gestion/js/views/du.mjs"), /duParPartenaire\(cx\.db\.reservations, netAvecSortie, dossiersAnnules\(\)\)/);
+  assert.match(lire("src/gestion/js/views/du.mjs"), /duParPartenaire\(cx\.db\.reservations, netAvecSortie, dossiersAnnules\(\), venteDe\)/);
 });
 
 test("Fiduciaire : chaque motif « sans facture » a son action, aucun n'en est dépourvu", () => {

@@ -54,11 +54,15 @@ export function etapeClients({ resumes, mois, devise }) {
 export function etapeCommissions({ reservations, netDe, ecartees = new Set(), mois, devise, ajd = "" }) {
   const dans = jusquA(mois);
   const sur = (reservations || []).filter((r) => r.paye_sur_place && dans(r.date_service));
-  const partenaires = aRecevoirParPartenaire(sur, netDe, { ecartees, ajd });
+  // Une commission d'un service pas encore fait n'est pas « à recevoir » : elle se compte à part (audit argent du 07.12.2026).
+  const futur = (d) => !!ajd && d.reservations.every((r) => r.date_service && r.date_service >= ajd);
+  const tous = aRecevoirParPartenaire(sur, netDe, { ecartees, ajd });
+  const aVenir = tous.flatMap((p) => p.dossiers).filter(futur).length;
+  const partenaires = tous.map((p) => ({ ...p, dossiers: p.dossiers.filter((d) => !futur(d)) })).filter((p) => p.dossiers.length).map((p) => ({ ...p, reste: sommeRestes(p.dossiers) }));
   const dossiers = partenaires.flatMap((p) => p.dossiers);
   const anciens = dossiers.filter((d) => d.date && moisDe(d.date) < mois);
   const total = actives(sur, ecartees).filter((r) => moisDe(r.date_service) === mois).length;
-  return { cle: "commissions", etat: ETAT(dossiers.length, total), n: dossiers.length, total, partenaires: partenaires.length, sansMontant: dossiers.filter((d) => d.sansCommission === d.reservations.length).length, montants: [{ montant: sommeRestes(dossiers), devise }], avant: anciens.length, montantsAvant: [{ montant: sommeRestes(anciens), devise }], lignes: partenaires };
+  return { cle: "commissions", etat: !dossiers.length && aVenir ? "attente" : ETAT(dossiers.length, total), n: dossiers.length, aVenir, total, partenaires: partenaires.length, sansMontant: dossiers.filter((d) => d.sansCommission === d.reservations.length).length, montants: [{ montant: sommeRestes(dossiers), devise }], avant: anciens.length, montantsAvant: [{ montant: sommeRestes(anciens), devise }], lignes: partenaires };
 }
 
 export function etapeDu({ reservations, netDe, ecartees = new Set(), mois, devise }) {
@@ -92,6 +96,14 @@ export function etapeSansDate({ reservations, netDe, ecartees = new Set(), resum
   const dossiers = clientsQuiDoivent(resumes).filter((r) => !departDe(r));
   const lignes = [...services.map((r) => ({ reservation: r })), ...dossiers.map((r) => ({ dossier: r.dossier }))];
   return { cle: "sans_date", etat: ETAT(lignes.length, 0), n: lignes.length, total: lignes.length, montants: [], services: services.length, dossiers: dossiers.length, lignes };
+}
+
+// Ce qui est à rendre au client d'un dossier : l'argent reçu après une annulation, ou au-delà de ce qui est dû. Un paiement noté avant tout
+// prix (total vide) n'est pas un trop-perçu.
+export function aRendreAuClient(r) {
+  const d = (r && r.dossier) || {};
+  const trop = Number(r.total) + Number(r.sur_place || 0) > 0 ? Number(d.trop_percu) || 0 : 0;
+  return Math.round(((Number(d.a_rembourser) || 0) + trop) * 100) / 100;
 }
 
 // Factures pour la fiduciaire. `preparer` : ce que la base propose (toutes entreprises), `factures` : celles déjà créées ; `id` : l'entreprise.

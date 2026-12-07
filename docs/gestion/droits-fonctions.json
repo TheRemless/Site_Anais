@@ -293,6 +293,7 @@
   "deposer_demande_essai(jsonb,text,uuid)": [
    "service_role"
   ],
+  "devise_entreprise(uuid)": [],
   "devise_vente_etrangere(uuid)": [],
   "documents_supprimes(uuid)": [
    "authenticated"

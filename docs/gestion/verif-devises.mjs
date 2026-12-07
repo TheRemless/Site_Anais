@@ -148,9 +148,14 @@ console.log("3. Rejeu et retour");
   await db.exec(sql(M285));
   const apres = (await un("select md5(pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure)) a, md5(pg_get_functiondef('public.fiduciaire_releve_lignes(uuid,date)'::regprocedure)) b, md5(pg_get_functiondef('public.fiduciaire_a_preparer()'::regprocedure)) c"));
   ok(JSON.stringify(avant) === JSON.stringify(apres), "rejouer la 285 ne change rien");
-  horsEtatFinal("retour de la 285 : l'outil d'avant doit marcher tel quel", 3);
+  horsEtatFinal("retour de la 285 : refusé avec un prix noté, sinon l'outil d'avant marche tel quel", 3);
+  await essaie(U.anais, "select fiduciaire_vente_convertie($1, 6600, null)", [eur.r]);
+  let refus = "";
+  try { await db.exec(sql("retour-285-devises-justes.sql")); } catch (e) { refus = e.message; await db.exec("rollback"); }
+  ok(/prix convertis sont notés/.test(refus), "retour refusé tant qu'un prix converti est noté");
+  await db.exec("update reservations_nets set vente_convertie = null");
   await db.exec(sql("retour-285-devises-justes.sql"));
-  const reste = await tous("select proname from pg_proc where proname in ('devise_vente_etrangere', 'releve_vente_convertie', 'fiduciaire_vente_convertie', 'garder_devise_dossier')");
+  const reste = await tous("select proname from pg_proc where proname in ('devise_entreprise', 'devise_vente_etrangere', 'releve_vente_convertie', 'fiduciaire_vente_convertie', 'garder_devise_dossier')");
   ok(reste.length === 0, "retour : les fonctions ajoutées sont parties");
   const def = (await un("select pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure) || pg_get_functiondef('public.fiduciaire_releve_lignes(uuid,date)'::regprocedure) || pg_get_functiondef('public.fiduciaire_a_preparer()'::regprocedure) as d")).d;
   ok(!/devise_vente_etrangere|releve_vente_convertie|prix_vente_devise/.test(def), "retour : les fonctions de la fiduciaire sont revenues");

@@ -184,8 +184,9 @@ function ficheDossierVue(id, composer = null) {
   const acompte = acompteDu(r.total, r.pct ?? regl.conditions.acompte_pct);
   const echeance = echeanceAcompte(d, regl);
   const ajd = aujourdhui();
-  // Marge du dossier : total du document qui fait foi moins les nets des lignes de partenaires, pour qui voit les nets.
-  const docMarge = facture || devis;
+  // Marge du dossier : total du document qui fait foi moins les nets des lignes de partenaires, pour qui voit les nets. Les nets sont dans
+  // la devise de l'entreprise : un document dans une autre devise n'a pas de marge calculable (migration 285).
+  const docMarge = [facture || devis].find((x) => x && (x.contenu.devise || regl.devise) === regl.devise) || null;
   const marge = droit.finances && peut("partenaires.nets") && docMarge ? margeDocument(docMarge.contenu, totaux(docMarge.contenu).net) : null;
   const ligneMarge = marge && marge.avecNet ? [[tr("Marge"), fm(marge.marge), `${marge.pct} %${marge.sansNet ? ", " + pluriel(marge.sansNet, N_("ligne sans net connu"), N_("lignes sans net connu")) : ""}`]] : [];
   const reservations = etat.db.reservations.filter((x) => x.dossier_id === d.id && x.statut !== "annule");
@@ -463,8 +464,8 @@ function ficheDossierVue(id, composer = null) {
   const majSens = () => {
     const rembourse = sensP.value === "rembourse";
     libelleMontantP.textContent = rembourse ? tr("Montant remboursé ({x})", { x: r.devise || regl.devise }) : tr("Montant reçu ({x})", { x: r.devise || regl.devise });
-    // Un remboursement propose d'abord ce que la base dit à rendre (alerte « à rembourser »), sinon tout le reçu.
-    montantP.value = rembourse ? (Number(d.a_rembourser) > 0 ? d.a_rembourser : r.recu > 0 ? r.recu : "") : manque > 0 && !origineD.value ? manque : "";
+    // Un remboursement propose d'abord ce que la base dit à rendre (annulation ou trop-perçu), sinon tout le reçu.
+    montantP.value = rembourse ? (Number(d.a_rembourser) > 0 ? d.a_rembourser : Number(d.trop_percu) > 0 ? d.trop_percu : r.recu > 0 ? r.recu : "") : manque > 0 && !origineD.value ? manque : "";
     erreurChamp(montantP, null);
     comprisP();
     boutonPaiement.textContent = rembourse ? tr("Enregistrer le remboursement") : tr("Enregistrer le paiement");
@@ -1367,7 +1368,11 @@ function ficheDossierVue(id, composer = null) {
   if (versPaiement && droit.paiements)
     setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
       if (!formPaiement.isConnected) return;
-      if (actionsRemboursement && (versPaiement[1] === "rembourser" || !(r.reste > 0))) return actionsRemboursement.rembourser();
+      if ((actionsRemboursement || Number(d.trop_percu) > 0) && (versPaiement[1] === "rembourser" || !(r.reste > 0))) {
+        sensP.value = "rembourse";
+        majSens();
+        return ouvrirPaiement();
+      }
       ouvrirPaiement({ defiler: false });
       formPaiement.scrollIntoView({ block: "center" });
     })), 0);

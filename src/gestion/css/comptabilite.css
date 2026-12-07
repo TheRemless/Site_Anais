@@ -481,3 +481,27 @@
   .compta-faite a { display: inline-flex; align-items: center; min-height: var(--cible); }
 }
 .compta-exemples li.compta-exemples-reste { display: block; min-height: 0; padding: 6px 0; color: var(--texte-2); font-size: 13px; }
+
+/* Dû aux partenaires et vue d'ensemble entre 900 et 1439 px : le tableau dépassait son cadre, « Payer » et « Services » étaient coupés
+   à 1280 px (audit argent du 07.12.2026). */
+/* Les étiquettes (« 2 en autre devise », pourcentage de marge) passent sous le montant, à toutes les largeurs de bureau. */
+@media screen and (min-width: 900px) {
+  .du-mois td.num .tag { display: block; width: max-content; margin: 2px 0 0 auto; }
+}
+@media screen and (min-width: 900px) and (max-width: 1439px) {
+  .du-mois .tableau th, .du-mois .tableau td, .lst .du-mois table.tableau th, .lst .du-mois table.tableau td { padding-inline: 6px; }
+  .du-mois .carte-actions { flex-direction: column; align-items: stretch; gap: 6px; }
+  .groupe-argent .tableau-groupe th, .groupe-argent .tableau-groupe td { padding-inline: 5px; }
+}
+
+/* « À encaisser » : ce qui est à rendre aux clients, une ligne par dossier avec son geste. */
+.a-rendre { list-style: none; margin: 0; padding: 0 var(--espace-4); background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.a-rendre li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2) var(--espace-4); min-height: 64px; padding: var(--espace-2) 0; }
+.a-rendre li + li { border-top: 1px solid var(--bord); }
+.a-rendre li > div { display: flex; flex-direction: column; flex: 1 1 220px; min-width: 0; }
+.a-rendre li > strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.a-rendre li > div > a, .a-rendre .bouton { min-height: var(--cible); display: inline-flex; align-items: center; }
+/* Tablette en paysage : « Vendu » et « Prévu » se retirent (le reste, la marge et les gestes restent), le pied les redit en total. */
+@media screen and (min-width: 900px) and (max-width: 1179px) {
+  .du-mois table.tableau tr > :nth-child(4), .du-mois table.tableau tr > :nth-child(5) { display: none; }
+}

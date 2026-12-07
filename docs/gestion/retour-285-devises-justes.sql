@@ -1,7 +1,15 @@
--- Gestion : retour de la migration 285. Les prix convertis notés sont CONSERVÉS (colonne reservations_nets.vente_convertie), sans effet.
--- Après ce retour, un service d'un dossier en devise étrangère se calcule de nouveau « prix de vente moins net », comme avant : ne rien
--- émettre pour ces dossiers. Rejouable.
+-- Gestion : retour de la migration 285. Refusé tant qu'un prix converti est noté : les relever puis les vider d'abord, rien ne se perd sans
+-- le dire. Après ce retour, un service d'un dossier en devise étrangère se calcule de nouveau « prix de vente moins net », comme avant : ne
+-- rien émettre pour ces dossiers. Rejouable.
 begin;
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'reservations_nets' and column_name = 'vente_convertie') then
+    if exists (select 1 from reservations_nets where vente_convertie is not null) then
+      raise exception 'Retour 285 refusé, rien n''est écrit : des prix convertis sont notés (reservations_nets.vente_convertie)';
+    end if;
+  end if;
+end $$;
 drop trigger if exists garder_devise on dossiers_resume;
 drop function if exists garder_devise_dossier();
 drop function if exists fiduciaire_vente_convertie(uuid, numeric, numeric);
@@ -30,4 +38,7 @@ end $$;
 
 drop function if exists releve_vente_convertie(uuid, numeric, numeric);
 drop function if exists devise_vente_etrangere(uuid);
+drop function if exists devise_entreprise(uuid);
+alter table reservations_nets drop constraint if exists reservations_nets_vente_convertie_check;
+alter table reservations_nets drop column if exists vente_convertie;
 commit;

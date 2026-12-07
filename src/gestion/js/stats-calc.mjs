@@ -382,7 +382,7 @@ export const DEFINITIONS = {
   facture: [N_("Facturé"), N_("Total à régler chez nous des factures émises sur la période, hors dossiers annulés. Les services payés sur place n'y sont pas, car le client ne nous les paie pas.")],
   encaisse: [N_("Encaissé chez nous"), N_("Argent passé par nous, c'est-à-dire les paiements des clients datés de la période, remboursements déduits. Les écarts soldés (frais, change) n'y sont pas : ils sont comptés à part.")],
   ecart_solde: [N_("Écarts soldés"), N_("Petits restes soldés sans que l'argent arrive chez nous (frais Wise, change), datés de la période. Le dossier est soldé, mais ces montants ne sont pas de l'encaissé.")],
-  a_encaisser: [N_("Reste à encaisser"), N_("Ce que les clients nous doivent encore sur les factures émises, à ce jour. Les services payés sur place n'entrent pas dans ce chiffre.")],
+  a_encaisser: [N_("Factures à encaisser"), N_("Ce que les clients nous doivent encore sur les factures émises, à ce jour. Les devis acceptés pas encore facturés n'y sont pas : Argent, « À encaisser », les compte. Les services payés sur place n'entrent pas dans ce chiffre.")],
   devis_emis: [N_("Devis émis"), N_("Devis datés de la période, quel que soit leur sort.")],
   devis_acceptes: [N_("Devis acceptés"), N_("Parmi les devis émis sur la période, ceux dont le dossier est accepté. Le taux est la part des devis émis.")],
   devis_attente: [N_("Devis en attente"), N_("Devis ni acceptés, ni facturés, ni annulés, à ce jour. C'est le chiffre d'affaires possible.")],

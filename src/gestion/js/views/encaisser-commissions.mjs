@@ -198,6 +198,12 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
     return h("li", { class: classeLigne }, caseLigne, actions);
   };
 
+  // « 2 dossiers à recevoir, 3 à venir » : un service pas encore fait n'est pas à réclamer.
+  const texteDossiers = (liste) => {
+    const venir = liste.filter((d) => d.aVenir).length;
+    const faits = liste.length - venir;
+    return [faits || !venir ? pluriel(faits, N_("{n} dossier à recevoir"), N_("{n} dossiers à recevoir")) : null, venir ? tr("{n} à venir", { n: venir }) : null].filter(Boolean).join(", ");
+  };
   const cartePartenaire = (p) => {
     const dus = p.dossiers.filter((d) => d.coche);
     const sous = h("span", { class: "enc-coche", "aria-live": "polite" });
@@ -209,7 +215,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
         "div",
         { class: "enc-tete" },
         h("h3", null, p.partenaire_id ? h("a", { href: lien(`#/partenaire/${p.partenaire_id}`) }, nomDe(p.partenaire_id)) : nomDe(p.partenaire_id)),
-        h("span", { class: "droite-pile" }, h("strong", null, prix(p.reste)), h("span", null, pluriel(p.dossiers.length, N_("{n} dossier à recevoir"), N_("{n} dossiers à recevoir"))), sous)
+        h("span", { class: "droite-pile" }, h("strong", null, prix(p.reste)), h("span", null, texteDossiers(p.dossiers)), sous)
       ),
       h("ul", { class: "enc-liste" }, p.dossiers.map(ligneDossier)),
       ecrit && dus.length
@@ -670,5 +676,6 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
   if (coches.size) maj();
   // Après la mise en haut d'un écran neuf (app.mjs, restaurerDefilement) : une fois l'écran posé, puis une seconde pour une mise en page tardive.
   if (retour) for (const ms of [0, 150]) setTimeout(() => window.scrollTo(0, retour.y), ms);
-  return { noeud, total, nbPartenaires: partenaires.length, rien: !partenaires.length };
+  const tousDossiers = partenaires.flatMap((p) => p.dossiers);
+  return { noeud, total, nbPartenaires: partenaires.length, nbVenir: tousDossiers.filter((d) => d.aVenir).length, nbFaits: tousDossiers.filter((d) => !d.aVenir).length, rien: !partenaires.length };
 }

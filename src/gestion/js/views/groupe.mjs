@@ -235,7 +235,7 @@ export function vueGroupe() {
         chiffre(tr("Encaissé"), montant(groupe.encaisse, cible), h("span", null, evol(groupe.evolEncaisse), tr(" par rapport à la période précédente"))),
         // Petits restes soldés sans que l'argent arrive (frais Wise, change) : ni dans l'encaissé, ni perdus de vue (lot I, contrôle du 17.11.2026).
         groupe.nbEcarts ? chiffre(tr("Écarts soldés"), montant(groupe.ecarts, cible), tr("Frais Wise ou de change soldés sans arriver chez nous : hors de l'encaissé.")) : null,
-        chiffre(tr("Impayés en cours"), groupe.nbImpayes ? montant(groupe.impayes, cible) : "—", groupe.nbImpayes ? pluriel(groupe.nbImpayes, N_("{n} facture non soldée, à ce jour"), N_("{n} factures non soldées, à ce jour")) : tr("Aucune facture en attente de paiement"))
+        chiffre(tr("Factures à encaisser"), groupe.nbImpayes ? montant(groupe.impayes, cible) : "—", groupe.nbImpayes ? pluriel(groupe.nbImpayes, N_("{n} facture non soldée à ce jour, hors devis pas encore facturés"), N_("{n} factures non soldées à ce jour, hors devis pas encore facturés")) : tr("Aucune facture en attente de paiement"))
       ),
       h(
         "div",

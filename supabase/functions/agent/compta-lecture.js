@@ -1154,19 +1154,24 @@ var STATUTS_RESERVATION = { confirme: N_("Confirmée"), annule: N_("Annulée") }
 var MOTIF_FRAIS_PARC = "frais (de|du) parc|frais d['’]entr[ée]e|(national )?park (entrance )?fees?|entrance fees?|droits? (d['’]entr[ée]e|(de|du) parc)";
 var FRAIS_DEBUT = new RegExp(`^\\s*(${MOTIF_FRAIS_PARC})`, "i");
 var FRAIS_PARC = new RegExp(MOTIF_FRAIS_PARC, "i");
-function duParPartenaire(reservations, netDe, ecartees = /* @__PURE__ */ new Set()) {
+function duParPartenaire(reservations, netDe, ecartees = /* @__PURE__ */ new Set(), venteDe = (r) => Number(r.montant_vente) || 0) {
   const groupes2 = /* @__PURE__ */ new Map();
   for (const r of reservations) {
     if (r.statut === "annule" || ecartees.has(r.dossier_id) || r.paye_sur_place) continue;
     const mois = (r.date_service || "").slice(0, 7) || "sans-date";
     const cle = `${r.partenaire_id || ""}|${mois}`;
-    const g = groupes2.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
+    const g = groupes2.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, netMarge: 0, autreDevise: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
     const n = netDe(r);
     g.nb++;
-    g.vente += Number(r.montant_vente) || 0;
+    const vente2 = venteDe(r, n);
+    if (vente2 === null) g.autreDevise++;
+    else g.vente += vente2;
     if (n && n.net_prevu !== null && n.net_prevu !== void 0) {
       g.net_prevu += Number(n.net_prevu);
-      g.venteAvecNet += Number(r.montant_vente) || 0;
+      if (vente2 !== null) {
+        g.venteAvecNet += vente2;
+        g.netMarge += Number(n.net_prevu);
+      }
     } else g.sansNet++;
     const sb = sortieBanque(n);
     const montre = sb.montre;
@@ -1180,7 +1185,7 @@ function duParPartenaire(reservations, netDe, ecartees = /* @__PURE__ */ new Set
     g.reservations.push(r);
     groupes2.set(cle, g);
   }
-  return [...groupes2.values()].map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), marge: arr(g.venteAvecNet - g.net_prevu) })).sort((a, b) => b.mois.localeCompare(a.mois) || b.reste - a.reste);
+  return [...groupes2.values()].map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), netMarge: arr(g.netMarge), marge: arr(g.venteAvecNet - g.netMarge) })).sort((a, b) => b.mois.localeCompare(a.mois) || b.reste - a.reste);
 }
 var TYPES_COMMISSION = { pourcent_vente: N_("% du prix de vente"), pourcent_net: N_("% du net"), fixe_personne: N_("Montant par personne"), fixe_reservation: N_("Montant par réservation"), vente_moins_net: N_("Prix de vente moins net") };
 var CHAMPS_VOUCHER = {
@@ -2030,7 +2035,7 @@ var DEFINITIONS = {
   facture: [N_("Facturé"), N_("Total à régler chez nous des factures émises sur la période, hors dossiers annulés. Les services payés sur place n'y sont pas, car le client ne nous les paie pas.")],
   encaisse: [N_("Encaissé chez nous"), N_("Argent passé par nous, c'est-à-dire les paiements des clients datés de la période, remboursements déduits. Les écarts soldés (frais, change) n'y sont pas : ils sont comptés à part.")],
   ecart_solde: [N_("Écarts soldés"), N_("Petits restes soldés sans que l'argent arrive chez nous (frais Wise, change), datés de la période. Le dossier est soldé, mais ces montants ne sont pas de l'encaissé.")],
-  a_encaisser: [N_("Reste à encaisser"), N_("Ce que les clients nous doivent encore sur les factures émises, à ce jour. Les services payés sur place n'entrent pas dans ce chiffre.")],
+  a_encaisser: [N_("Factures à encaisser"), N_("Ce que les clients nous doivent encore sur les factures émises, à ce jour. Les devis acceptés pas encore facturés n'y sont pas : Argent, « À encaisser », les compte. Les services payés sur place n'entrent pas dans ce chiffre.")],
   devis_emis: [N_("Devis émis"), N_("Devis datés de la période, quel que soit leur sort.")],
   devis_acceptes: [N_("Devis acceptés"), N_("Parmi les devis émis sur la période, ceux dont le dossier est accepté. Le taux est la part des devis émis.")],
   devis_attente: [N_("Devis en attente"), N_("Devis ni acceptés, ni facturés, ni annulés, à ce jour. C'est le chiffre d'affaires possible.")],
@@ -2247,11 +2252,14 @@ function etapeClients({ resumes, mois, devise: devise2 }) {
 function etapeCommissions({ reservations, netDe, ecartees = /* @__PURE__ */ new Set(), mois, devise: devise2, ajd = "" }) {
   const dans2 = jusquA(mois);
   const sur = (reservations || []).filter((r) => r.paye_sur_place && dans2(r.date_service));
-  const partenaires = aRecevoirParPartenaire(sur, netDe, { ecartees, ajd });
+  const futur = (d) => !!ajd && d.reservations.every((r) => r.date_service && r.date_service >= ajd);
+  const tous = aRecevoirParPartenaire(sur, netDe, { ecartees, ajd });
+  const aVenir = tous.flatMap((p) => p.dossiers).filter(futur).length;
+  const partenaires = tous.map((p) => ({ ...p, dossiers: p.dossiers.filter((d) => !futur(d)) })).filter((p) => p.dossiers.length).map((p) => ({ ...p, reste: sommeRestes(p.dossiers) }));
   const dossiers = partenaires.flatMap((p) => p.dossiers);
   const anciens = dossiers.filter((d) => d.date && moisDe(d.date) < mois);
   const total2 = actives(sur, ecartees).filter((r) => moisDe(r.date_service) === mois).length;
-  return { cle: "commissions", etat: ETAT(dossiers.length, total2), n: dossiers.length, total: total2, partenaires: partenaires.length, sansMontant: dossiers.filter((d) => d.sansCommission === d.reservations.length).length, montants: [{ montant: sommeRestes(dossiers), devise: devise2 }], avant: anciens.length, montantsAvant: [{ montant: sommeRestes(anciens), devise: devise2 }], lignes: partenaires };
+  return { cle: "commissions", etat: !dossiers.length && aVenir ? "attente" : ETAT(dossiers.length, total2), n: dossiers.length, aVenir, total: total2, partenaires: partenaires.length, sansMontant: dossiers.filter((d) => d.sansCommission === d.reservations.length).length, montants: [{ montant: sommeRestes(dossiers), devise: devise2 }], avant: anciens.length, montantsAvant: [{ montant: sommeRestes(anciens), devise: devise2 }], lignes: partenaires };
 }
 function etapeDu({ reservations, netDe, ecartees = /* @__PURE__ */ new Set(), mois, devise: devise2 }) {
   const groupes2 = duParPartenaire(reservations || [], netDe, ecartees).filter((g) => g.mois !== "sans-date" && g.mois <= mois);
@@ -3223,7 +3231,7 @@ function texteEtape(e) {
   if (e.cle === "import") return e.etat === "fait" ? tr(FAIT.import) : e.partiel ? tr("Importé avant la fin du mois") : e.etat === "attente" ? tr("À importer à la fin du mois") : tr("À importer");
   if (e.etat !== "a_faire") return tr(FAIT[e.cle]);
   if (e.cle === "factures") return [e.pretes ? pluriel(e.pretes, ...CREER) : "", e.bloquees ? e.pretes ? pluriel(e.bloquees, N_("{n} bloquée"), N_("{n} bloquées")) : pluriel(e.bloquees, ...BLOQUEES) : ""].filter(Boolean).join(", ");
-  if (e.cle === "releves") return ["modifies", "envoyer", "preparer"].filter((k) => e[k]).map((k) => pluriel(e[k], ...RELEVES[k]))[0];
+  if (e.cle === "releves") return ["modifies", "envoyer", "preparer"].filter((k) => e[k]).map((k) => pluriel(e[k], ...RELEVES[k])).join(", ");
   return pluriel(e.n, ...RESTE[e.cle]);
 }
 var MANQUES = {

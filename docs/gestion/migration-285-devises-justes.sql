@@ -24,6 +24,16 @@ alter table reservations_nets add column if not exists vente_convertie numeric(1
 alter table reservations_nets drop constraint if exists reservations_nets_vente_convertie_check;
 alter table reservations_nets add constraint reservations_nets_vente_convertie_check check (vente_convertie is null or vente_convertie > 0);
 
+-- La devise d'une entreprise : celle de ses réglages, sinon celle de son organisation. Interne.
+create or replace function devise_entreprise(p_entite uuid) returns text language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce(nullif(g.valeur ->> 'devise', ''), nullif(o.devise, ''))
+  from entites e
+    left join reglages g on g.entite_id = e.id
+    left join organisations o on o.id = e.organisation_id
+  where e.id = p_entite
+$$;
+revoke all on function devise_entreprise(uuid) from public, anon, authenticated;
+
 -- ---- 1. La devise d'un dossier encaissé ------------------------------------------------------------------------------------------
 -- Sans utilisateur connecté (reprise de données, restauration d'une sauvegarde), rien n'est contrôlé. Un dossier en cours de suppression
 -- emporte ses documents un à un : il n'existe déjà plus, rien n'est contrôlé non plus.
@@ -33,8 +43,7 @@ declare
 begin
   if auth.uid() is null then return new; end if;
   if not exists (select 1 from dossiers where id = new.dossier_id) then return new; end if;
-  select coalesce(nullif(valeur ->> 'devise', ''), 'THB') into ent from reglages where entite_id = new.entite_id;
-  ent := coalesce(ent, 'THB');
+  ent := devise_entreprise(new.entite_id);
   if coalesce(nullif(old.devise, ''), ent) <> coalesce(nullif(new.devise, ''), ent) and exists (select 1 from paiements where dossier_id = new.dossier_id) then
     raise exception 'devise_paiements:%', coalesce(nullif(old.devise, ''), ent) using errcode = '22023';
   end if;
@@ -50,8 +59,7 @@ create trigger garder_devise before update of devise on dossiers_resume for each
 create or replace function devise_vente_etrangere(p_res uuid) returns text language sql stable security definer set search_path = public, pg_temp as $$
   select rs.devise from reservations r
     join dossiers_resume rs on rs.dossier_id = r.dossier_id
-    left join reglages g on g.entite_id = r.entite_id
-  where r.id = p_res and coalesce(rs.devise, '') <> '' and rs.devise <> coalesce(nullif(g.valeur ->> 'devise', ''), 'THB')
+  where r.id = p_res and coalesce(rs.devise, '') <> '' and rs.devise <> devise_entreprise(r.entite_id)
 $$;
 revoke all on function devise_vente_etrangere(uuid) from public, anon, authenticated;
 
