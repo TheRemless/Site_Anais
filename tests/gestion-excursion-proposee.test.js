@@ -440,7 +440,8 @@ test("noms interdits : partenaires et contacts WhatsApp typés, jamais un client
 
 test("écran : bouton sur la fiche du dossier et sur la carte WhatsApp, rien n'est envoyé sans geste, aucun net lu", () => {
   const vue = lire("views/proposer-excursion.mjs");
-  assert.match(lire("views/dossier.mjs"), /boutonProposerExcursion\(\{ dossier: d, classe: "secondaire" \}\)/);
+  // Refonte fidèle (07.12.2026) : dans le menu « … » de la fiche, comme la maquette.
+  assert.match(lire("views/dossier.mjs"), /boutonProposerExcursion\(\{ dossier: d, classe: "f-menu-item" \}\)/);
   // Jamais en lecture seule (revue de la PR 310, n° 8).
   assert.match(lire("views/whatsapp.mjs"), /dossier && !lectureSeule \? boutonProposerExcursion\(\{ dossier, conversation: c \}\) : null/);
   assert.match(vue, /tr\("Proposer une excursion"\)/);

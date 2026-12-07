@@ -1,24 +1,6 @@
 /* Fiche dossier de la refonte (06.12.2026) : annulation en une fenêtre, paiement retiré gardé barré, « garder le reste », en-tête et encadré d'argent.
    Rien d'autre que les jetons de app.css (tailles, espacements, rayons, durées) : aucune couleur ni valeur nouvelle. */
 
-/* En-tête : « Dire ce qui change », Appeler, WhatsApp, puis les gestes d'avant. Sur téléphone, le premier occupe la largeur et les autres passent dessous. */
-.fiche-actions { justify-content: flex-end; }
-.fiche-actions .bouton, .fiche-actions button { min-height: var(--cible); }
-.fiche-dire { display: inline-flex; align-items: center; gap: var(--espace-2); border-color: var(--teal); color: var(--teal-700); font-weight: 600; }
-.fiche-dire svg, .fiche-actions .bouton svg { flex: none; }
-@media (max-width: 899px) {
-  .fiche-actions { justify-content: flex-start; }
-  .fiche-dire { flex: 1 1 100%; justify-content: center; }
-}
-
-/* Encadré d'argent : le reste à payer en grand, le reçu, ce qui se paie sur place, la marge. Lecture d'un coup d'œil, même sur téléphone. */
-.resume-argent .resume-libelle { color: var(--texte-2); }
-.resume-argent dl { display: grid; gap: var(--espace-1); }
-.resume-argent .resume-ligne { display: flex; justify-content: space-between; align-items: baseline; gap: var(--espace-3); min-height: 28px; font-size: var(--texte-s); }
-.resume-argent .resume-ligne.resume-reste dd { font-size: var(--texte-l); font-weight: 700; }
-.resume-argent .resume-ligne dt { color: var(--texte-2); }
-.resume-argent .resume-ligne dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums lining-nums; }
-
 /* Paiements : le retiré reste lisible, barré, avec son motif ; le rétablir est à droite. */
 .paiement-retire td { color: var(--texte-2); }
 .paiement-retire s { text-decoration-thickness: 1px; }
@@ -34,9 +16,8 @@
 .annul-choix legend { font-weight: 600; padding: 0 0 var(--espace-2); }
 .annul-choix .lien { min-height: var(--cible); }
 .annul-liste { display: grid; gap: var(--espace-1); }
-.annul-fenetre .annul-service { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-start; gap: var(--espace-3); padding: var(--espace-2) 0; border-bottom: 1px solid var(--bord); }
+.annul-fenetre .annul-service { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: flex-start; gap: var(--espace-3); padding: var(--espace-2) var(--espace-3); border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); background: var(--surface); }
 .annul-service input[type="checkbox"] { flex: none; margin-top: var(--espace-2); }
-.annul-service:last-child { border-bottom: 0; }
 .annul-texte { display: grid; gap: 0; min-width: 0; overflow-wrap: anywhere; }
 .annul-texte small { color: var(--texte-2); font-weight: 400; font-size: var(--texte-xs); }
 .annul-texte .annul-verse, .annul-alerte { color: var(--danger); }
@@ -53,23 +34,254 @@
   .annul-fenetre .actions button { min-height: var(--cible); }
 }
 
-/* Services de la fiche : une ligne qui se replie (date, service, prix et net, état du voucher), le détail dessous. */
-.service-repli { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); margin: 0 0 var(--espace-2); }
-.service-repli > summary { display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr) auto; grid-template-areas: "quand nom argent" "voucher voucher voucher"; gap: var(--espace-1) var(--espace-3); align-items: baseline; min-height: var(--cible); padding: var(--espace-2) var(--espace-4); list-style: none; cursor: pointer; }
-.service-repli > summary::-webkit-details-marker { display: none; }
-.service-repli > summary::after { content: none; }
-.service-quand { grid-area: quand; font-weight: 600; font-size: var(--texte-s); white-space: nowrap; }
-.service-quand small { color: var(--texte-2); font-weight: 400; font-size: var(--texte-xs); }
-.service-nom { grid-area: nom; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.service-argent { grid-area: argent; display: grid; justify-items: end; font-size: var(--texte-s); font-variant-numeric: tabular-nums lining-nums; }
-.service-argent small { color: var(--texte-2); font-size: var(--texte-xs); }
-.service-voucher { grid-area: voucher; font-size: var(--texte-xs); color: var(--texte-2); }
-.service-voucher.a-faire { color: var(--danger); font-weight: 600; }
-.service-repli.annulee > summary { color: var(--texte-2); }
-.service-repli.annulee .service-nom { text-decoration: line-through; text-decoration-thickness: 1px; }
-.service-repli[open] > summary { border-bottom: 1px solid var(--bord); }
-.service-repli > .carte-lien { border: 0; box-shadow: none; margin: 0; }
-.service-repli .carte-titre, .service-repli .carte-droite { display: none; }
-@media (max-width: 899px) {
-  .service-repli > summary { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "quand argent" "nom nom" "voucher voucher"; }
+
+/* ==== Fiche dossier fidèle à la maquette D (07.12.2026) ====================================================================================
+   Un seul DOM : au téléphone, barre propre collée en haut, sections repliables et pied collé ; au bureau, tête en ligne, onglets à gauche
+   et rail à droite. Couleurs de la maquette : ambre #8a5200 sur #fdf0dc (attention), teal, danger, comme app.css. */
+.fiche-dossier { --f-ambre: #8a5200; --f-ambre-fond: #fdf0dc; --f-vert: #25653d; min-width: 0; }
+.fiche-dossier section { margin-bottom: 0; }
+.fiche-dossier .f-groupe-h { margin: 0; }
+.fiche-dossier .f-groupe-corps > section, .fiche-dossier .f-groupe-corps > .a-payer-partenaires { margin: var(--espace-4) 0 0; }
+.f-barre { display: flex; align-items: center; justify-content: space-between; gap: var(--espace-2); }
+.f-retour { display: inline-flex; align-items: center; gap: 2px; min-height: var(--cible); padding-right: var(--espace-3); color: var(--teal-700); font-weight: 600; text-decoration: none; }
+.f-retour:hover span { text-decoration: underline; }
+.f-barre-droite, .f-nav { display: inline-flex; align-items: center; gap: var(--espace-1); }
+.f-ico { display: inline-flex; align-items: center; justify-content: center; width: var(--cible); height: var(--cible); min-height: 0; padding: 0; background: none; border: 1px solid transparent; border-radius: var(--rayon-controle); color: var(--texte); }
+.f-ico:disabled { color: var(--bord-fort); cursor: default; }
+.f-rang { min-width: 52px; text-align: center; color: var(--texte-2); font-size: var(--texte-xs); font-variant-numeric: tabular-nums; }
+.f-menu-ancre { position: relative; display: inline-flex; }
+.f-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; display: flex; flex-direction: column; width: 260px; padding: var(--espace-1); background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); box-shadow: var(--ombre-forte); }
+.f-menu hr { margin: var(--espace-1) 0; border: 0; border-top: 1px solid var(--bord); }
+.f-menu .f-menu-item { display: flex; align-items: center; justify-content: flex-start; gap: var(--espace-2); width: 100%; min-height: var(--cible); padding: 0 var(--espace-3); text-align: left; background: none; border: 0; border-radius: 4px; color: var(--texte); font-weight: 600; font-size: 15px; }
+.f-menu .f-menu-item:hover, .f-menu .f-menu-item:focus-visible { background: var(--teal-100); }
+.f-menu .f-menu-item.danger { color: var(--danger); }
+.f-menu .f-menu-item.danger:hover { background: var(--danger-fond); }
+
+.f-titre { margin: 0; line-height: 1.25; }
+.f-nom { display: inline; color: var(--texte); text-decoration: none; }
+.f-nom svg { display: inline-block; vertical-align: -3px; margin-left: 2px; color: var(--teal-700); }
+.f-nom:hover > span:first-child { text-decoration: underline; text-decoration-color: var(--bord-fort); }
+.f-sous { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--espace-4); margin: var(--espace-1) 0 0; color: var(--texte-2); font-size: 13.5px; }
+.f-sous .statut { font-size: 13.5px; }
+.f-sous .dossier-agent:empty { display: none; }
+.f-contact { display: flex; flex-wrap: wrap; gap: var(--espace-2); }
+.f-contact .bouton, .f-contact button { display: inline-flex; align-items: center; justify-content: center; gap: var(--espace-2); }
+.f-contact svg { flex: none; }
+.fiche-dire { border-color: var(--teal); color: var(--teal-700); font-weight: 600; }
+.f-sans-numero { flex: 1 1 100%; margin: 0; color: var(--texte-2); font-size: var(--texte-xs); }
+.f-annule { margin: var(--espace-3) 0 0; padding: var(--espace-2) var(--espace-3); background: var(--danger-fond); color: var(--danger); border-radius: var(--rayon-controle); font-size: var(--texte-s); }
+.f-annule p { margin: 0; }
+.f-annule p + p { margin-top: var(--espace-1); color: var(--texte); }
+.fiche-dossier .dossier-lie, .fiche-dossier .dossier-demandes-site { margin: var(--espace-2) 0 0; }
+
+/* L'argent : la ligne qui compte d'abord (reste, à rembourser, soldé), puis le reçu sur le total, le détail, la marge et la commission. */
+.f-argent dl { display: grid; gap: 0; margin: 0; }
+.f-argent .resume-ligne { padding: 2px 0; }
+.f-argent .resume-ligne dt { color: var(--texte-2); font-size: var(--texte-s); }
+.f-argent .resume-ligne dd { font-weight: 600; white-space: nowrap; }
+.f-argent .resume-ligne dd .resume-sous-valeur { white-space: normal; }
+.f-argent .resume-reste dt { color: var(--texte); font-weight: 600; }
+.f-argent .resume-reste dd { color: var(--f-ambre); font-size: 20px; font-weight: 700; }
+.f-argent .resume-reste.seul dd, .f-argent .resume-solde dd { color: var(--texte); font-size: var(--texte-m); }
+.f-argent .resume-solde dd { color: var(--f-vert); }
+.f-argent .resume-rembourser dd { color: var(--danger); }
+.f-argent .resume-reste + .resume-ligne { margin-top: 2px; }
+.f-argent .resume-recu dd, .f-argent .resume-sec dd { font-weight: 500; }
+.f-argent .resume-retard dd { color: var(--danger); font-weight: 600; }
+.f-argent .f-sur { color: var(--texte-2); font-weight: 400; }
+.f-argent .resume-marge { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--bord); }
+.f-argent .resume-marge.suite { margin-top: 0; padding-top: 2px; border-top: 0; }
+.f-argent .resume-marge dt, .f-argent .resume-marge dd { color: var(--texte-2); font-size: var(--texte-xs); font-weight: 400; }
+.f-argent .resume-detail { margin: var(--espace-1) 0 0; font-size: var(--texte-xs); }
+.f-note { margin: 0; padding: var(--espace-2) 10px; background: var(--f-ambre-fond); border-radius: var(--rayon-controle); font-size: 13.5px; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Groupes : sections au téléphone, onglets au bureau. */
+.f-groupe-h { margin: 0; font-size: inherit; }
+.f-groupe-titre { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding: 0 var(--espace-4); background: none; border: 0; border-radius: 0; color: var(--texte); font-weight: 600; font-size: var(--texte-m); text-align: left; }
+.f-groupe-titre svg { transition: transform var(--duree) var(--courbe); }
+.f-groupe.ouverte > .f-groupe-h .f-groupe-titre svg { transform: rotate(180deg); }
+.f-groupe-titre .n, .f-onglet .n { color: var(--texte-2); font-weight: 400; font-size: var(--texte-xs); }
+.f-bloc { margin: var(--espace-4) 0 0; }
+.f-bloc:first-child { margin-top: var(--espace-3); }
+.f-bloc > h3, .f-bloc-tete h3 { margin: 0 0 var(--espace-2); font-size: var(--texte-s); color: var(--texte-2); }
+.f-bloc-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--espace-3); }
+.f-bloc-tete h3 { margin: 0; }
+.f-bloc-gestes { display: inline-flex; flex-wrap: wrap; gap: 0 var(--espace-3); }
+.f-bloc-gestes .lien, .f-gestes .lien { min-height: var(--cible); }
+.f-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2) var(--espace-4); margin: var(--espace-3) 0 0; }
+.f-ajout { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; text-decoration: none; }
+.f-groupe-corps > section { margin-top: var(--espace-3); }
+.f-groupe-corps > section > h2 { font-size: var(--texte-s); color: var(--texte-2); }
+.f-groupe-corps > .a-payer-partenaires > h2, .f-groupe-corps > section.f-taches > h2 { margin-top: var(--espace-4); }
+.f-groupe[data-groupe="taches"] .f-groupe-corps > section:first-child > h2:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.f-dl { margin: var(--espace-3) 0 0; }
+.f-dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: var(--espace-2); padding: 7px 0; border-bottom: 1px solid var(--bord); font-size: 13.5px; }
+.f-dl dt { color: var(--texte-2); }
+.f-dl dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.f-lignes { width: 100%; margin: var(--espace-3) 0 0; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums lining-nums; }
+.f-lignes th { padding: var(--espace-2) 0; text-align: left; font-weight: 500; font-size: var(--texte-xs); color: var(--texte-2); border-bottom: 1px solid var(--bord); }
+.f-lignes td { padding: 10px 0; border-bottom: 1px solid var(--bord); }
+.f-lignes .num { text-align: right; padding-left: var(--espace-3); white-space: nowrap; }
+.f-lignes tfoot td { font-weight: 700; border-top: 1px solid var(--texte); border-bottom: 0; }
+.f-histo { list-style: none; margin: 0; padding: 0; }
+.f-histo li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--espace-3); padding: 9px 0; border-bottom: 1px solid var(--bord); font-size: 13.5px; }
+.f-histo time { color: var(--texte-2); }
+.f-notes .champ { margin: 0; }
+
+/* Services : une ligne par service. */
+.f-svc { list-style: none; margin: 0; padding: 0; }
+.f-svc-ligne { border-bottom: 1px solid var(--bord); }
+.svc { display: grid; gap: 2px var(--espace-3); padding: 10px 0; line-height: 1.35; min-width: 0; }
+.svc-quand { grid-area: quand; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.svc-quand strong { font-weight: 700; }
+.svc-quand small { font-weight: 700; font-size: var(--texte-m); font-variant-numeric: tabular-nums; }
+.svc-prix { grid-area: prix; display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-variant-numeric: tabular-nums lining-nums; }
+.svc-prix strong { font-weight: 500; }
+.svc-prix small, .svc-corps small { color: var(--texte-2); font-size: 13px; }
+.svc-corps { grid-area: corps; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; overflow-wrap: anywhere; }
+.svc-corps .tag { margin-left: 6px; }
+.svc-titre { display: inline; min-height: 0; padding: 0; background: none; border: 0; text-align: left; font-weight: 600; font-size: var(--texte-s); color: var(--texte); text-decoration: underline; text-decoration-color: var(--bord-fort); text-underline-offset: 3px; cursor: pointer; }
+.svc-titre:hover { color: var(--teal-700); text-decoration-color: var(--teal-700); }
+.svc-titre.statique { text-decoration: none; cursor: default; }
+.svc-alertes { display: flex; flex-direction: column; gap: var(--espace-2); width: 100%; margin-top: var(--espace-2); }
+.svc-alertes:empty { display: none; }
+.svc-alertes > * { margin: 0; }
+.svc-etat { grid-area: etat; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-1) var(--espace-3); }
+.svc-etat-t { font-size: 13px; }
+.svc-etat-t.attention, .attention { color: var(--f-ambre); font-weight: 600; }
+.svc-etat-t.ok { color: var(--teal-700); font-weight: 600; }
+.svc-etat-t.alerte { color: var(--danger); font-weight: 600; }
+.svc-etat-t.doux { color: var(--texte-2); }
+.svc.annulee .svc-titre, .svc.annulee .svc-prix strong { text-decoration: line-through; color: var(--texte-2); }
+.svc.passe .svc-quand { color: var(--texte-2); }
+
+/* Documents : une ligne par document ou voucher, ses gestes à droite. */
+.f-docs { list-style: none; margin: 0; padding: 0; }
+.f-docs > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2) var(--espace-3); min-height: 54px; padding: var(--espace-2) 0; border-bottom: 1px solid var(--bord); }
+.f-docs > li > svg { flex: none; color: var(--texte-2); }
+.f-doc-t { flex: 1 1 220px; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.f-doc-t a { color: var(--texte); text-decoration: none; }
+.f-doc-t a:hover strong { text-decoration: underline; }
+.f-doc-t small { color: var(--texte-2); font-size: 13px; }
+.f-doc-a { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+
+/* Pied collé du téléphone : l'argent à gauche, l'action suivante à droite. */
+.f-pied .barre-action { flex-wrap: nowrap; justify-content: flex-start; gap: var(--espace-2); padding: 10px 12px; }
+.f-pied-argent { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; margin-right: auto; line-height: 1.2; }
+.f-pied-argent small { color: var(--texte-2); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-pied-argent strong { font-size: 17px; white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
+.f-pied-argent strong.du { color: var(--f-ambre); }
+.f-pied-argent strong.rembourser { color: var(--danger); }
+.f-pied-argent strong.solde { color: var(--f-vert); }
+.f-pied .barre-action > button { display: block; flex: 0 1 auto; min-height: 48px; min-width: 0; padding: 4px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.f-pied .barre-action > .principal { max-width: 60%; }
+.f-rien { color: var(--texte-2); font-size: var(--texte-s); }
+.f-pied.trois .f-pied-argent strong { font-size: 15.5px; }
+.f-pied.trois .barre-action > button { padding: 4px 10px; font-size: 14px; }
+.f-pied.etages .barre-action { flex-wrap: wrap; row-gap: var(--espace-1); }
+.f-pied.etages .f-pied-argent { flex: 1 1 100%; flex-direction: row; align-items: baseline; justify-content: space-between; gap: var(--espace-2); }
+.f-pied.etages .barre-action > button { flex: 1 1 0; }
+.f-pied.etages .barre-action > .principal { max-width: none; }
+
+/* ---- Téléphone (même bascule que la coque) ---- */
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .fiche-dossier .seulement-grand, .fiche-dossier .seulement-bureau, .f-rail, .f-onglets { display: none !important; }
+  .f-barre { position: sticky; top: 0; z-index: 25; margin: -16px -16px 0; padding: env(safe-area-inset-top) 4px 0 4px; min-height: 52px; background: var(--surface); border-bottom: 1px solid var(--bord); }
+  .f-rang { display: none; }
+  .f-ico { border: 0; }
+  .f-tete { display: flex; flex-direction: column; gap: 10px; }
+  .f-titre { margin-top: 2px; font-size: 20px; }
+  .f-nom { display: inline-block; min-height: var(--cible); padding: 9px 0 7px; }
+  .f-contact { display: grid; grid-template-columns: 1fr 1fr; gap: var(--espace-2); }
+  .f-contact .bouton, .f-contact button { min-height: 48px; width: 100%; }
+  .f-contact .fiche-dire { grid-column: 1 / -1; order: 3; }
+  .f-contact .f-whatsapp:first-child, .f-contact .fiche-dire + .f-whatsapp { grid-column: 1 / -1; }
+  .f-argent-tel .f-argent { margin: 10px 0 0; padding: var(--espace-2) 14px; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-carte); }
+  .f-argent-tel:empty, .f-note-tel:empty { display: none; }
+  .f-note-tel { margin: 10px 0 0; }
+  .f-groupes { margin: var(--espace-3) -16px 0; background: var(--surface); border-top: 1px solid var(--bord-fort); }
+  .f-groupe { border-bottom: 1px solid var(--bord-fort); }
+  .f-groupe.ouverte > .f-groupe-h .f-groupe-titre { border-bottom: 1px solid var(--bord); }
+  .f-groupe:not(.ouverte) > .f-groupe-corps { display: none; }
+  .f-groupe-corps { padding: 0 var(--espace-4) var(--espace-3); }
+  .f-origine { margin: 0 -16px; padding: var(--espace-3) var(--espace-4); background: var(--surface); border-bottom: 1px solid var(--bord-fort); }
+  .f-origine h2 { margin: 0 0 var(--espace-1); font-size: var(--texte-m); }
+  .f-origine .resume-bloc { padding: 0; border: 0; display: flex; gap: var(--espace-4); align-items: baseline; }
+  .f-origine .resume-libelle { margin: 0; font-size: 13.5px; font-weight: 400; }
+  .f-origine .resume-titre { margin: 0; padding: 0; font-size: 13.5px; }
+  .svc { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "quand prix" "corps corps" "etat etat"; }
+  .svc-etat:empty { display: none; }
+  .svc-envoyer { min-height: var(--cible); }
+  .svc-titre { min-height: var(--cible); padding: 10px 0; }
+  .f-docs > li > svg { display: none; }
+  .f-doc-a .bouton, .f-doc-a button { min-height: var(--cible); }
 }
+@media (max-width: 380px) {
+  .f-pied .barre-action > button { padding: 4px 10px; font-size: 14px; }
+}
+
+/* ---- Bureau ---- */
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .fiche-dossier { max-width: 1360px; }
+  .fiche-dossier .seulement-tel, .f-argent-tel, .f-note-tel, .f-origine, .f-groupe-h, .f-pied { display: none !important; }
+  .f-barre { min-height: 36px; margin: -16px 0 0; }
+  .f-ico { width: 36px; height: 36px; border-color: var(--bord-fort); background: var(--surface); }
+  .f-ico:disabled { border-color: var(--bord); background: transparent; }
+  .f-tete { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--espace-4); padding: var(--espace-1) 0 14px; }
+  .f-tete-nom { min-width: 0; }
+  .f-titre { font-size: 24px; }
+  .f-nom svg { display: none; }
+  .f-tete-gestes { display: flex; align-items: center; gap: 6px; flex: none; }
+  .f-contact { flex-wrap: nowrap; gap: 6px; }
+  .f-contact .bouton, .f-contact button { min-height: 36px; padding: 4px 14px; font-size: var(--texte-s); }
+  .f-contact .f-appeler svg, .f-contact .f-whatsapp svg { display: none; }
+  .f-sans-numero { display: none; }
+  .f-tete-gestes .f-menu-ancre { margin-left: 6px; }
+  .f-grille { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--espace-4); align-items: start; margin-top: var(--espace-1); }
+  .f-gauche { min-width: 0; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+  .f-onglets { display: flex; gap: var(--espace-1); padding: 0 var(--espace-2); border-bottom: 1px solid var(--bord-fort); }
+  .f-onglet { min-height: var(--cible); padding: 0 var(--espace-3); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--texte-2); font-weight: 600; font-size: var(--texte-s); }
+  .f-onglet[aria-selected="true"] { color: var(--texte); border-bottom-color: var(--teal-700); }
+  .f-onglet:hover { color: var(--texte); }
+  .f-groupe:not(.actif) { display: none; }
+  .f-groupe-corps { padding: 0 var(--espace-4) var(--espace-4); }
+  .f-groupe-corps > .f-services:first-child .f-svc-ligne:first-child .svc { padding-top: 12px; }
+  .svc { grid-template-columns: 106px minmax(0, 1fr) 150px 96px; grid-template-areas: "quand corps etat prix"; padding: 12px 0; }
+  .svc-quand { flex-direction: column; gap: 0; }
+  .svc-quand small { font-weight: 400; font-size: var(--texte-xs); color: var(--texte-2); }
+  .svc-prix { align-self: start; }
+  .svc-etat { align-self: start; flex-direction: column; align-items: flex-start; }
+  /* Au bureau, comme la maquette : un seul bouton ambre, qui dit l'état et l'envoie. */
+  .svc-etat-t.attention:has(+ .svc-envoyer) { display: none; }
+  .svc-envoyer { min-height: 32px; padding: 2px 10px; background: var(--surface); border: 1px solid #8a5200; color: #8a5200; font-weight: 600; font-size: 13px; }
+  .svc-envoyer:hover { background: #fdf0dc; }
+  .svc-corps small { font-size: var(--texte-xs); }
+  .f-services > .f-gestes { margin-top: var(--espace-3); }
+  .f-gauche .f-note { padding: 0; background: none; font-size: var(--texte-s); }
+  .f-rail { position: sticky; top: var(--espace-4); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-carte); overflow: hidden; }
+  .f-rail > section { padding: 14px var(--espace-4); border-bottom: 1px solid var(--bord); }
+  .f-rail > section:last-child { border-bottom: 0; }
+  .f-rail-argent .resume-reste dd { font-size: 24px; line-height: 1.2; }
+  .f-rail-argent .resume-reste.seul dd { font-size: 20px; }
+  .f-etape { display: flex; flex-direction: column; gap: var(--espace-2); background: var(--teal-100); }
+  .f-etape > p { margin: 0; font-size: 13px; }
+  .f-etape > button, .f-etape .fiche-relance button, .f-etape .resume-sous-action button { width: 100%; min-height: 40px; }
+  .f-etape .fiche-relance:not([hidden]) { display: block; }
+  .f-etape .resume-sous-action, .f-etape .resume-action { margin: 0; padding: 0; border: 0; background: none; }
+  .f-client p { margin: 0; }
+  .f-client .fort { font-weight: 600; }
+  .f-client .resume-bloc { padding: 0; border: 0; display: flex; gap: var(--espace-2); }
+  .f-client .resume-libelle { margin: 0; font-size: var(--texte-s); font-weight: 400; }
+  .f-client .resume-titre { margin: 0; padding: 0; font-size: var(--texte-s); font-weight: 400; color: var(--texte-2); }
+  .f-client-bas { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--espace-2); margin-top: var(--espace-2); }
+  .f-plus > summary { cursor: pointer; font-weight: 600; font-size: var(--texte-s); }
+  .f-plus[open] { flex: 1 1 100%; }
+  .f-plus .f-dl > div { grid-template-columns: 96px minmax(0, 1fr); }
+} }
+@media (min-width: 900px) and (max-width: 1180px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .f-grille { grid-template-columns: minmax(0, 1fr) 280px; }
+  .svc { grid-template-columns: 96px minmax(0, 1fr) 132px 88px; }
+} }
+/* L'espace réservé sous la fiche suit la hauteur du pied (une ou deux rangées) : la dernière section ne passe jamais dessous. */
+.f-pied .barre-action-espace { height: 84px; }
+.f-pied.etages .barre-action-espace { height: 128px; }

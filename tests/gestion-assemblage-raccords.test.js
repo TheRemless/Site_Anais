@@ -62,7 +62,7 @@ test("D6 : le bouton WhatsApp de la fiche propose les modèles (plus de lien vid
   const fiche = lire("src/gestion/js/views/dossier.mjs");
   assert.doesNotMatch(fiche, /wa\.me/, "plus de conversation ouverte sans texte");
   assert.match(fiche, /const ecrireWhatsApp = \(\) => import\("\.\/messages\.mjs"\)\.then\(\(m\) => m\.ouvrirModelesWhatsApp\(\{ dossierId: d\.id \}\)\);/);
-  assert.equal((fiche.match(/onclick: ecrireWhatsApp/g) || []).length, 2, "en-tête et barre du téléphone");
+  assert.equal((fiche.match(/onclick: ecrireWhatsApp/g) || []).length, 1, "un seul bouton WhatsApp, dans la tête de la fiche au téléphone comme au bureau (refonte fidèle, 07.12.2026)");
   const changer = lire("src/gestion/js/views/prestataire.mjs");
   assert.match(changer, /const reportable = !!r\.date_service && modeExcursions\(\);/);
   assert.match(changer, /if \(!\(await sauver\(""\)\)\) \{\n\s+date\.value = avant\.date;\n\s+heure\.value = avant\.heure;/, "un refus (facture partie, confirmation refusée) remet les champs");

@@ -89,6 +89,8 @@ export class Gestion {
   }
   async entreprise(nom) {
     const choix = this.page.locator("#entite-menu, #entite-haut").locator("visible=true");
+    // La fiche dossier a sa propre barre au téléphone (data-tete-propre, refonte fidèle du 07.12.2026) : le choix de l'entreprise se fait depuis l'accueil.
+    if (!(await choix.count())) await this.aller("#/");
     if ((await choix.evaluate((s) => s.selectedOptions[0].textContent)) !== nom) await this.neuf(() => choix.selectOption({ label: nom }), "#app > *");
   }
   menu() {
