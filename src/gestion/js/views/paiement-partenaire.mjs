@@ -13,6 +13,7 @@ import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
+import { blocBanque } from "./banque-partenaire.mjs";
 
 export const TITRE_A_PAYER = N_("À payer aux partenaires");
 // `cx` : l'entreprise (l'active par défaut). Noms, montants, moyens et droits viennent de l'entreprise de chaque ligne (contexteDeLaLigne).
@@ -156,6 +157,13 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
   // virement fait le jour même en Thaïlande était refusée comme future. La base contrôle avec le même jour (jour_organisation).
   const ajd = jourLocal();
   const partenaire = nomPartenaire(dues[0].partenaire_id) || tr("ce partenaire");
+  // Où verser, avant ce qu'on enregistre : le compte de sa fiche, à copier dans l'application de la banque (audit du 07.12.2026).
+  const cxLigne = contexteDeLaLigne(dues[0].reservation);
+  const prive = cxLigne.voitNets() ? (cxLigne.db.partenaires_prives || []).find((x) => x.partenaire_id === dues[0].partenaire_id) : null;
+  // La fenêtre s'ouvre en haut, sur le compte : sans cela le focus allait au bouton du bas (au doigt) ou à la date, le compte hors de vue.
+  // Un seul service au clavier garde le focus sur le montant, la fenêtre est courte.
+  const enTete = !seul || matchMedia("(pointer: coarse)").matches;
+  const ouPayer = h("section", { class: "pp-ou", "aria-label": tr("Où payer"), tabindex: "-1", "data-autofocus": enTete ? "" : null }, blocBanque(prive) || h("p", { class: "aide" }, tr("Aucun compte bancaire sur la fiche de {partenaire}.", { partenaire })), prive && prive.paiement ? h("p", { class: "aide pp-comment" }, prive.paiement) : null);
   const total = totalAPayer(dues);
   const montant = entreeMontant({ id: "pp-montant", required: true, value: String(total) });
   const date = h("input", { id: "pp-date", type: "date", value: ajd, max: ajd, required: true });
@@ -224,6 +232,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
           }
         },
       },
+      ouPayer,
       h(
         "ul",
         { class: "pp-services" },

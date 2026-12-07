@@ -19,6 +19,7 @@ import { selecteurClient } from "./selecteur-client.mjs";
 import { dossiersAilleurs } from "../partage-clients-calc.mjs";
 import { civiliteImprimee } from "../documents-reglages-calc.mjs";
 import { blocChampsPropres, texteChampsPropres } from "./champs.mjs";
+import { boutonCopier } from "./copier.mjs";
 
 // Fiche partagée par une autre entreprise (migration 46) : le sigle de son entreprise à côté du nom.
 const etiquette = (c) => {
@@ -463,10 +464,28 @@ export function ficheClient(id) {
   let saisieModifiee = () => false;
   etat.garde = Object.assign(() => saisieModifiee(), { message: N_("La fiche client modifiée n'est pas enregistrée. Quitter sans enregistrer ?") });
   const fusionner = (autreId = null) => (saisieModifiee() ? toast(tr("Enregistrez d'abord la fiche, puis fusionnez."), true) : ouvrirFusion(client, autreId));
+  // Ce qu'on cherche en ouvrant une fiche (audit du 07.12.2026) : hôtel et chambre, e-mail, notes, visibles sans changer d'onglet. Au bureau
+  // à droite des dossiers, au téléphone sous les boutons. Le détail et la correction restent dans « Coordonnées ».
+  const aChambre = !etrangere && modeExcursions() && !modeTaxi();
+  const lieu = aChambre ? chambreDeLAdresse(client.adresse) : { adresse: client.adresse || "", chambre: "" };
+  const lignesInfos = [
+    [aChambre ? tr("Hôtel") : tr("Adresse"), lieu.adresse],
+    [tr("Chambre"), lieu.chambre],
+    [tr("E-mail"), client.email, client.email ? boutonCopier(client.email, tr("E-mail")) : null],
+    [tr("Notes"), client.notes],
+  ].filter(([, valeur]) => valeur);
+  const modifiable = peutModifierFiche(client);
+  const infos = lignesInfos.length || modifiable
+    ? h("aside", { class: "cf-infos", "aria-label": tr("Coordonnées") },
+        lignesInfos.length ? h("dl", null, lignesInfos.map(([libelle, valeur, geste]) => h("div", null, h("dt", null, libelle), h("dd", null, valeur), geste || null))) : h("p", { class: "aide" }, tr("Ni adresse, ni e-mail, ni note.")),
+        modifiable ? h("button", { class: "lien cf-modifier", type: "button", onclick: () => (choisir("coordonnees"), zone.scrollIntoView({ block: "start" })) }, lignesInfos.length ? tr("Modifier") : tr("Compléter")) : null)
+    : null;
   const zone = h("div", { class: "cf-zone" });
   const ongletsNoeud = h("nav", { class: "lst-onglets cf-onglets", "aria-label": tr("Vues de la fiche") });
   const choisir = (o) => {
     ongletFiche.set(id, o);
+    // Le formulaire montre déjà tout : le résumé s'efface pendant qu'on corrige.
+    if (infos) infos.hidden = o === "coordonnees";
     ongletsNoeud.replaceChildren(
       h("a", { href: `#/client/${id}`, class: o === "dossiers" ? "actif" : null, "aria-current": o === "dossiers" ? "page" : null, onclick: (e) => (e.preventDefault(), choisir("dossiers")) }, h("span", null, tr("Dossiers")), h("span", { class: "n" }, String(dossiers.length))),
       h("a", { href: `#/client/${id}`, class: o === "coordonnees" ? "actif" : null, "aria-current": o === "coordonnees" ? "page" : null, onclick: (e) => (e.preventDefault(), choisir("coordonnees")) }, h("span", null, tr("Coordonnées")))
@@ -520,16 +539,24 @@ export function ficheClient(id) {
   const menu = h("button", { class: "bouton-icone cf-menu", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: nomClient(client) }), title: tr("Plus d'actions"), onclick: (e) => menuGestes(e.currentTarget, nomClient(client), gestes) }, icone("ellipsis", 22));
   return h(
     "div",
-    { class: "lst cf", "data-titre": nomClient(client), "data-tete-propre": "" },
+    { class: `lst cf${infos ? " avec-infos" : ""}`, "data-titre": nomClient(client), "data-tete-propre": "" },
     h("div", { class: "cf-barre" }, h("a", { class: "retour cf-retour", href: origine.href || "#/clients", onclick: (e) => (e.preventDefault(), revenir(origine)) }, origine.libelle), h("span", { class: "cf-barre-droite" }, ordre.length ? [voisin(-1, tr("Client précédent"), "chevron-gauche"), voisin(1, tr("Client suivant"), "chevron-droite")] : null, menu)),
-    h("div", { class: "cf-tete" }, h("h1", null, nomClient(client), etiquette(client)), client.telephone ? h("span", { class: "cf-tel num" }, telephoneLisible(client.telephone)) : null),
-    // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil).
-    tel ? h("div", { class: "cf-joindre" }, h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")), waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null) : null,
-    voir && dossiers.length ? h("dl", { class: "cf-argent" }, h("div", null, h("dt", null, tr("Total des dossiers")), h("dd", null, total.size ? sommeTexte(total) : "—")), h("div", { class: "cf-reste" }, h("dt", null, tr("Reste à payer")), h("dd", { class: reste.size ? "du" : "ok" }, reste.size ? sommeTexte(reste) : tr("Rien")))) : null,
+    h("div", { class: "cf-tete" }, h("h1", null, nomClient(client), etiquette(client)), client.telephone ? h("span", { class: "cf-tel num" }, telephoneLisible(client.telephone), boutonCopier(client.telephone, tr("Téléphone"))) : null),
+    // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil), e-mail s'il en a un.
+    tel || client.email
+      ? h("div", { class: "cf-joindre" },
+          tel ? h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")) : null,
+          waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null,
+          client.email ? h("a", { class: "bouton secondaire", href: `mailto:${client.email}`, "aria-label": tr("E-mail à {nom}", { nom: nomClient(client) }) }, icone("envoyer", 18), tr("E-mail")) : null)
+      : null,
+    infos,
+    h("div", { class: "cf-principal" },
+    // Taxi ne facture rien : un « Total THB 0 » n'apprend rien.
+    voir && dossiers.length && !modeTaxi() ? h("dl", { class: "cf-argent" }, h("div", null, h("dt", null, tr("Total des dossiers")), h("dd", null, total.size ? sommeTexte(total) : "—")), h("div", { class: "cf-reste" }, h("dt", null, tr("Reste à payer")), h("dd", { class: reste.size ? "du" : "ok" }, reste.size ? sommeTexte(reste) : tr("Rien")))) : null,
     peut("dossiers.ecrire") ? h("a", { class: "bouton principal cf-nouveau", href: `#/dossiers/nouveau?client=${id}`, "aria-label": tr("Nouveau dossier pour ce client") }, tr("Nouveau dossier")) : null,
     doublons.length ? h("p", { class: "cf-doublons", role: "status" }, h("strong", null, pluriel(doublons.length, N_("Doublon possible"), N_("Doublons possibles"))), " ", h("button", { class: "lien", type: "button", onclick: () => choisir("coordonnees") }, tr("Voir"))) : null,
     ongletsNoeud,
-    zone
+    zone)
   );
 }
 

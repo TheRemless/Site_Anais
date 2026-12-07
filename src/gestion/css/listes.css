@@ -371,9 +371,30 @@ th.montant { text-align: right; }
 .cf-retour { display: inline-flex; align-items: center; min-height: 44px; }
 .cf-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 10px; }
 .cf-tete h1 { font-size: 20px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
-.cf-tel { color: var(--texte-2); font-size: 14px; }
-.cf-joindre { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 10px; }
-.cf-joindre .bouton { justify-content: center; }
+.cf-tel { display: inline-flex; align-items: center; gap: 2px; color: var(--texte-2); font-size: 14px; }
+.bouton-copier { flex: none; width: var(--cible); height: var(--cible); display: inline-flex; align-items: center; justify-content: center; }
+.cf-infos { margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.cf-infos dl { margin: 0; }
+.cf-infos dl > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 2px 0; }
+.cf-infos dl > div + div { border-top: 1px solid var(--bord); }
+.cf-infos dt { color: var(--texte-2); }
+.cf-infos dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.cf-infos .aide { margin: 8px 0 0; }
+.cf-modifier { min-height: var(--cible); }
+.pf-joindre { max-width: 420px; }
+.pf-services { margin: 0 0 12px; }
+.pf-services a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
+@media (min-width: 1100px) {
+  .cf.avec-infos { display: grid; max-width: 1084px; grid-template-columns: minmax(0, 1fr) 280px; grid-template-rows: auto auto auto 1fr; grid-template-areas: "barre barre" "tete tete" "joindre infos" "principal infos"; column-gap: 24px; align-content: start; }
+  .cf.avec-infos > .cf-barre { grid-area: barre; }
+  .cf.avec-infos > .cf-tete { grid-area: tete; }
+  .cf.avec-infos > .cf-joindre { grid-area: joindre; }
+  .cf.avec-infos > .cf-infos { grid-area: infos; align-self: start; }
+  .cf.avec-infos > .cf-principal { grid-area: principal; min-width: 0; }
+}
+.cf-joindre { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 0 0 10px; }
+.cf-joindre .bouton { justify-content: center; gap: 6px; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+.cf-joindre .bouton svg { flex: none; }
 .cf-argent { margin: 0 0 10px; padding: 4px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
 .cf-argent > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
 .cf-argent > div + div { border-top: 1px solid var(--texte); }
