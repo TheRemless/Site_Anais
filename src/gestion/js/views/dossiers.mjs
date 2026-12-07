@@ -407,8 +407,6 @@ export function listeDossiers() {
     cols.push([tri(tr("Client"), "client", "col-client", tr("Client (A à Z)")), (x) => h("td", { class: "col-client" }, h("a", { class: "fort", href: `#/dossier/${x.r.dossier.id}` }, nomClient(x.r.client)), agence ? null : h("small", { class: "ref-sous", title: x.r.dossier.ref }, refCourte(x.r.dossier.ref)))]);
     cols.push([h("th", { scope: "col", class: "col-intitule" }, taxi ? tr("Course") : agence ? tr("Voyage") : tr("Prestation")), (x) => h("td", { class: "col-intitule" }, x.i.titre || "—", x.i.autres ? h("span", { class: "plus-n", title: pluriel(x.i.autres, N_("{n} autre service"), N_("{n} autres services")) }, ` +${x.i.autres}`) : null)]);
     cols.push([tri(agence ? tr("Départ") : tr("Date"), agence ? "depart" : "date", "col-date", agence ? tr("Départ le plus proche") : null), (x) => h("td", { class: "col-date" }, ...celluleDate(x, parJour))]);
-    // Taxi : le chauffeur de la course (le partenaire de sa réservation), comme la maquette.
-    if (taxi) cols.push([h("th", { scope: "col", class: "col-chauffeur" }, tr("Chauffeur")), (x) => h("td", { class: "col-chauffeur" }, [...new Set(x.services.map((s) => ((etat.db.partenaires || []).find((p) => p.id === s.partenaire_id) || {}).nom).filter(Boolean))].join(", "))]);
     cols.push([h("th", { scope: "col", class: "col-statut" }, tr("Statut")), (x) => h("td", { class: "col-statut" }, statutCourt(x))]);
     // Taxi (maquette D) : la confirmation de réservation envoyée au client, et pour qui voit les nets l'état de la commission du chauffeur.
     if (taxi) cols.push([h("th", { scope: "col", class: "col-conf" }, tr("Confirmation")), (x) => h("td", { class: "col-conf" }, confirmationCourse(x))]);
@@ -519,7 +517,8 @@ export function listeDossiers() {
       return parti ? h("span", { class: "doux" }, tr("Envoyé")) : h("a", { class: "du lst-lien-voucher", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
     };
     const prix = (x) => (voir ? [h("span", { class: "num" }, formatMontant(Number(x.s.montant_vente) || 0, x.r.devise)), x.s.paye_sur_place ? h("small", null, tr("sur place")) : null, !taxi && !x.annule && x.r.reste > 0 && accepte(x.r) ? h("small", { class: "du" }, tr("reste {montant}", { montant: chiffre(x.r.reste, x.r.devise) })) : null, aRendre(x.r.dossier) > 0 ? h("small", { class: "alerte" }, tr("À rembourser {montant}", { montant: chiffre(aRendre(x.r.dossier), x.r.devise) })) : null] : []);
-    const detail = (x) => [x.s.lieu_pickup || tr("Lieu à préciser"), partenaire(x.s.partenaire_id)].filter(Boolean).join(" · ");
+    // Taxi : pas de nom à côté du lieu, les chauffeurs ne sont pas connus (Jérémy, 07.12.2026).
+    const detail = (x) => [x.s.lieu_pickup || tr("Lieu à préciser"), taxi ? "" : partenaire(x.s.partenaire_id)].filter(Boolean).join(" · ");
     const contact = (x) => {
       const n = x.r.client ? numerosClient(x.r.client.telephone) : { appel: "", whatsapp: "" };
       const nom = nomClient(x.r.client);
@@ -546,7 +545,7 @@ export function listeDossiers() {
         h("div", { class: "lst-boite" }, h(
           "table",
           { class: "lst-table lst-services" },
-          h("thead", null, h("tr", null, h("th", { scope: "col", class: "col-heure" }, tr("Heure")), h("th", { scope: "col" }, taxi ? tr("Course, prise en charge, chauffeur") : tr("Service, lieu, partenaire")), h("th", { scope: "col", class: "col-client" }, tr("Client")), h("th", { scope: "col", class: "col-voucher" }, taxi ? tr("Confirmation") : tr("Voucher")), h("th", { scope: "col", class: "montant col-prix" }, voir ? (taxi ? tr("Prix") : tr("Prix et reste")) : ""), h("th", { scope: "col", class: "col-contact" }, h("span", { class: "visuellement-cache" }, tr("Contact"))))),
+          h("thead", null, h("tr", null, h("th", { scope: "col", class: "col-heure" }, tr("Heure")), h("th", { scope: "col" }, taxi ? tr("Course, prise en charge") : tr("Service, lieu, partenaire")), h("th", { scope: "col", class: "col-client" }, tr("Client")), h("th", { scope: "col", class: "col-voucher" }, taxi ? tr("Confirmation") : tr("Voucher")), h("th", { scope: "col", class: "montant col-prix" }, voir ? (taxi ? tr("Prix") : tr("Prix et reste")) : ""), h("th", { scope: "col", class: "col-contact" }, h("span", { class: "visuellement-cache" }, tr("Contact"))))),
           jours.map((j) => h("tbody", null,
             h("tr", { class: "groupe" }, h("th", { colspan: "6", scope: "rowgroup" }, titreJour(j), h("span", { class: "n" }, String(groupe(j).filter((x) => !x.annule).length)))),
             groupe(j).map((x) => h("tr", { class: `ligne${x.annule ? " annulee" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/dossier/${x.r.dossier.id}`) },

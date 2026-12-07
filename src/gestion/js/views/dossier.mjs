@@ -1,4 +1,4 @@
-import { nomPartenaire, etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, gardeDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
+import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, gardeDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur, erreurChamp, auDessusDesBarres } from "../ui.mjs";
 import { formatMontant, formatNombre, montantLigne, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
@@ -1107,7 +1107,7 @@ function ficheDossierVue(id) {
       );
   const sectionServices = moduleActif("reservations") ? sectionReservationsDossier(d, facture || devis || null) : null;
   // Taxi (maquette D) : la course en liste au-dessus de sa ligne de service (qui garde ses gestes) : date et heure, prise en charge, dépose,
-  // personnes, bagages, chauffeur. Les champs vides ne paraissent pas, sauf le lieu de prise en charge qui manque.
+  // personnes, bagages. Les champs vides ne paraissent pas, sauf le lieu de prise en charge qui manque. Pas de chauffeur : ils ne sont pas connus.
   const courseDl = () => {
     if (!taxi || !premiere) return null;
     const dt = premiere.details || {};
@@ -1118,7 +1118,6 @@ function ficheDossierVue(id) {
       dt.drop_off || resumeTrajet(premiere) ? [tr("Dépose"), dt.drop_off || resumeTrajet(premiere)] : null,
       [tr("Personnes"), personnesTexte(premiere.personnes, langueActive())],
       dt.bagages ? [tr("Bagages"), dt.bagages] : null,
-      premiere.partenaire_id ? [tr("Chauffeur"), nomPartenaire(premiere.partenaire_id)] : null,
     ]);
   };
   const dl = (lignes) => h("dl", { class: "f-dl" }, lignes.filter(Boolean).map(([a, b]) => h("div", null, h("dt", null, a), h("dd", null, b))));
