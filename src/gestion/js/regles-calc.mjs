@@ -18,17 +18,21 @@ const PRIX_D_ACHAT = [
 const NUMERO = /(?:\+\d|(?<![\d.\/])0)(?:[ -]?\d){8,11}/;
 
 // Ce qui, dans ce texte, ne doit pas partir chez un client : les noms de partenaires et de leurs contacts, un numéro de téléphone, les mots
-// du prix d'achat. `lieux` : les noms de lieux de l'entreprise (trajets, embarquements), qui ne désignent pas à eux seuls un prestataire
-// (« Zebra Quad Lanta » ne fait pas de « Lanta » un nom à retirer). Rend la liste à retirer, telle qu'on la montre (vide : le texte peut partir).
+// du prix d'achat. Un nom de lieu ne désigne pas à lui seul un prestataire (« Zebra Quad Lanta » ne fait pas de « Lanta » un nom à retirer) :
+// les `lieux` de l'entreprise (trajets) et les embarquements des autres prestataires. Les siens ne comptent pas : un nom commercial saisi
+// comme lieu resterait sinon copié sans un mot. Rend la liste à retirer, telle qu'on la montre (vide : le texte peut partir).
 export function aRetirer(texte, partenaires = [], lieux = []) {
   const t = sansAccents(texte);
-  const geographie = new Set(lieux.flatMap((l) => sansAccents(l).split(/[^a-z0-9]+/)));
+  const decouper = (l) => sansAccents(l).split(/[^a-z0-9]+/);
+  const geographie = new Set(lieux.flatMap(decouper));
+  const embarquements = partenaires.map((p) => ((p.regles && p.regles.points_embarquement) || []).flatMap((x) => decouper(x.lieu)));
   const trouves = [];
-  for (const p of partenaires) {
+  for (const [i, p] of partenaires.entries()) {
     const nom = sansAccents(p.nom).trim();
     if (!nom) continue;
     const mots = nom.split(/[^a-z0-9]+/).filter(Boolean);
-    const propres = mots.filter((m) => m.length >= 4 && !COMMUNS.has(m) && !geographie.has(m));
+    const ailleurs = (m) => geographie.has(m) || embarquements.some((e, j) => j !== i && e.includes(m));
+    const propres = mots.filter((m) => m.length >= 4 && !COMMUNS.has(m) && !ailleurs(m));
     const colle = mots.join("");
     if (motEntier(t, nom) || (colle.length >= 5 && motEntier(t, colle)) || propres.some((m) => motEntier(t, m)) || (p.nom_thai && String(texte).includes(p.nom_thai))) trouves.push(p.nom);
     const personne = String((p.contact && p.contact.personne) || "").trim();

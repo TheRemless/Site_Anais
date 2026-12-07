@@ -15,8 +15,8 @@ import { langueMessageEntreprise } from "../operations-calc.mjs";
 
 const rafraichir = () => naviguer(location.hash);
 
-// Les lieux de l'entreprise : un mot de lieu dans le nom d'un prestataire ne désigne pas ce prestataire.
-const lieux = () => [...(etat.db.trajets || []).flatMap((t) => [t.de, t.vers]), ...etat.db.partenaires.flatMap((p) => ((p.regles && p.regles.points_embarquement) || []).map((x) => x.lieu))];
+// Les lieux des trajets : un mot de lieu dans le nom d'un prestataire ne désigne pas ce prestataire.
+const lieux = () => (etat.db.trajets || []).flatMap((t) => [t.de, t.vers]);
 
 // Copier pour le client. Un texte qui cite un partenaire ou le prix d'achat s'ouvre d'abord, à corriger ; tant qu'il en reste, le bouton
 // le dit (« Copier quand même ») : un mot signalé à tort reste copiable, jamais sans l'avoir vu.

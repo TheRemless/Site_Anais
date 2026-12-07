@@ -1092,6 +1092,8 @@ export function vueReglages() {
     if (!r || !ONGLETS.some(([k]) => k === r)) return false;
     history.replaceState(history.state, "", "#/reglages");
     montrer(r);
+    // Par le haut, même sans bloc à montrer (Vouchers) : l'écran était peut-être lu plus bas.
+    window.scrollTo(0, 0);
     const cible = p.get("c");
     aMontrer = cible ? { r, cible } : null;
     return true;

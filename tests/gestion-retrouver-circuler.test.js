@@ -116,6 +116,10 @@ test("règles : ce qui cite un partenaire ou le prix d'achat est signalé avant 
   assert.deepEqual(aRetirer("Call Khun Nok on 081-234-5678", [{ nom: "X", contact: { personne: "Khun Nok" } }]), ["Khun Nok", "081-234-5678"]);
   assert.deepEqual(aRetirer("Check-in at Koh Lanta pier", [{ nom: "Zebra Quad Lanta" }], ["Koh Lanta"]), [], "un nom de lieu ne désigne pas un prestataire");
   assert.deepEqual(aRetirer("Ask for Zebra at the pier", [{ nom: "Zebra Quad Lanta" }], ["Koh Lanta"]), ["Zebra Quad Lanta"]);
+  const comptoir = { nom: "Corail Speedboat", regles: { points_embarquement: [{ lieu: "Corail counter", ou: "Pier 2" }] } };
+  assert.deepEqual(aRetirer("Corail counter : Pier 2", [comptoir]), ["Corail Speedboat"], "son propre embarquement n'excuse pas son nom");
+  const voisin = { nom: "Mango Bay", regles: { points_embarquement: [{ lieu: "Koh Ngai", ou: "Beach" }] } };
+  assert.deepEqual(aRetirer("Pickup at Koh Ngai", [{ nom: "Ngai Longtail" }, voisin]), [], "le lieu d'un autre reste un lieu");
   assert.deepEqual(aRetirer("Internet booking only, tour cancelled at the margin of the park.", []).filter((m) => m === "net"), [], "« internet » n'est pas « net »");
   assert.equal(fraisPourClient({ libelle: "4 Islands", groupe: "National park fees", adulte: "THB 200", enfant: "THB 100" }, "en"), "National park fees, 4 Islands: THB 200 per adult, THB 100 per child, to be paid in cash on site.");
   assert.equal(fraisPourClient({ libelle: "Frais de parc", adulte: "200 THB" }, "fr"), "Frais de parc : 200 THB par adulte, à payer en espèces sur place.");
