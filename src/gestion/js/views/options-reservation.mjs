@@ -9,7 +9,7 @@
 // Un autre partenaire choisi : les options de l'ancien quittent le service, et la liste proposée devient celle du nouveau tarif. Un autre
 // tarif : la liste proposée est la sienne ; celles déjà prises restent. Tant que les options d'une fenêtre ouverte hors du dossier ne sont
 // pas lues, `pret()` est faux : le tarif ne se change pas (sinon les options seraient oubliées dans « Vendu au client »).
-import { etat, chargerDossier } from "../etat.mjs";
+import { etat, chargerDossier, dossierCharge } from "../etat.mjs";
 import { h, toast } from "../ui.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { montrerCompris } from "./champ-montant.mjs";
@@ -144,8 +144,9 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
       ajouterDeCarte();
       devenirPret();
     };
-    // Toujours relu : la copie en mémoire peut venir de la lecture des listes, et dater.
-    if (r.id && r.dossier_id) chargerDossier(r.dossier_id).then(remplir).catch((err) => console.error("options de la réservation", err));
+    // Une copie lue seulement pour les listes peut dater : elle est relue, comme un dossier jamais ouvert.
+    if (r.id && r.dossier_id && dossierCharge(r.dossier_id)) remplir();
+    else if (r.id && r.dossier_id) chargerDossier(r.dossier_id).then(remplir).catch((err) => console.error("options de la réservation", err));
     else devenirPret();
   } else {
     // Service sans ligne de facture (ajouté par carte) : ses options sont sur la réservation (details.options, prix total et quantité).

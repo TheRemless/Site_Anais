@@ -14,6 +14,7 @@ const { vouchersDuDossier, renderVoucher } = await import("../src/gestion/js/vie
 const { listeReservations, vueReservations } = await import("../src/gestion/js/views/reservations.mjs");
 const { vueFeuilleDuJour } = await import("../src/gestion/js/views/feuille-jour.mjs");
 const { noterEnvoi } = await import("../src/gestion/js/views/envois-vouchers.mjs");
+const { blocOptionsReservation } = await import("../src/gestion/js/views/options-reservation.mjs");
 const { ligneDepuisPrestation, ligneOption, peutPorterOptions } = await import("../src/gestion/js/partenaires-calc.mjs");
 const { aujourdhui } = await import("../src/gestion/js/calc.mjs");
 after(() => setTimeout(() => process.exit(process.exitCode || 0), 50).unref());
@@ -176,10 +177,25 @@ test("un paiement supprimé pendant la lecture ne réapparaît pas", async () =>
   }
 });
 
-test("avant de réécrire une facture, le dossier est relu : la copie lue pour les listes peut dater", () => {
-  const lire = (f) => fs.readFileSync(new URL(`../src/gestion/js/views/${f}`, import.meta.url), "utf8");
-  assert.match(lire("reservations.mjs"), /async function supprimerReservation\(r\) \{[\s\S]{0,400}await chargerDossier\(r\.dossier_id\)/);
-  const options = lire("options-reservation.mjs");
-  assert.match(options, /if \(r\.id && r\.dossier_id\) chargerDossier\(r\.dossier_id\)\.then\(remplir\)/);
-  assert.doesNotMatch(options, /documents\.some\(/);
+test("avant de réécrire une facture en supprimant un service, le dossier est relu : la copie lue pour les listes peut dater", () => {
+  const vue = fs.readFileSync(new URL("../src/gestion/js/views/reservations.mjs", import.meta.url), "utf8");
+  assert.match(vue, /async function supprimerReservation\(r\) \{[\s\S]{0,400}await chargerDossier\(r\.dossier_id\)/);
+});
+
+test("une copie lue pour les listes n'est pas un dossier ouvert : le formulaire la relit ; dossier ouvert, il est prêt tout de suite", async () => {
+  const { d } = await dossierAvecOption();
+  const vente = document.createElement("input");
+  const service = () => E.etat.db.reservations.find((x) => x.dossier_id === d.id);
+  await rouvrir();
+  await E.chargerDocumentsDe([service()]);
+  assert.equal(E.dossierCharge(d.id), false);
+  const bloc = blocOptionsReservation(service(), { vente });
+  assert.equal(bloc.pret(), false);
+  await attendre();
+  assert.equal(bloc.pret(), true);
+  // L'Assistant charge le dossier puis enregistre aussitôt sa fenêtre cachée : les options doivent être prêtes, sinon celle ajoutée se perd.
+  await rouvrir();
+  await E.chargerDocumentsDe([service()]);
+  await E.chargerDossier(d.id);
+  assert.equal(blocOptionsReservation(service(), { vente }).pret(), true);
 });

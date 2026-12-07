@@ -459,6 +459,7 @@ function fusionnerDossier({ dossier, documents, paiements, retires = [], annulat
   if (i >= 0) etat.brut.dossiers[i] = dossier;
   else etat.brut.dossiers.push(dossier);
   etat.brut.documents = etat.brut.documents.filter((d) => d.dossier_id !== dossier.id).concat(documents);
+  lusPourListes.delete(dossier.id);
   etat.brut.paiements = etat.brut.paiements.filter((p) => p.dossier_id !== dossier.id).concat(paiements);
   rebatir();
   return dossier;
@@ -478,6 +479,9 @@ export async function chargerDocument(docId) {
 // dossiers concernés (peutPorterOptions), jamais tous les documents. `sansDocument` : demandés sans rien en retour (rôle sans les finances).
 const enLecture = new Map(); // dossier → lecture en cours
 const sansDocument = new WeakMap(); // copie de la base → dossiers
+const lusPourListes = new Set(); // documents lus pour une liste seulement : pas un dossier ouvert
+// Les documents en mémoire viennent d'une ouverture du dossier : un formulaire peut partir d'eux sans les relire.
+export const dossierCharge = (id) => etat.brut.documents.some((x) => x.dossier_id === id) && !lusPourListes.has(id);
 const principal = (x) => x.type === "facture" || x.type === "devis";
 export function dossiersSansDocuments(reservations) {
   const lus = new Set(etat.brut.documents.filter(principal).map((x) => x.dossier_id));
@@ -489,6 +493,7 @@ async function lireDocuments(ids) {
   // Base relue ou écriture pendant la lecture : on relit, sinon une copie plus ancienne ramènerait par exemple un paiement supprimé.
   do (brut = etat.brut), (avant = modifications), (lu = await etat.store.documentsDesDossiers(ids));
   while (brut !== etat.brut || avant !== modifications);
+  for (const id of ids) if (!brut.documents.some((x) => x.dossier_id === id)) lusPourListes.add(id);
   const la = new Set([...brut.documents, ...brut.paiements].map((x) => x.id));
   // Documents et paiements ensemble : les totaux préfèrent les copies locales au résumé de la base.
   brut.documents = brut.documents.concat(lu.documents.filter((x) => !la.has(x.id)));
