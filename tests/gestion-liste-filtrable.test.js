@@ -131,4 +131,5 @@ test("tri décroissant : les valeurs vides restent à la fin, comme en croissant
 test("durées de trajet : « 1 h 30 » vaut 90 minutes, sans durée lisible la ligne reste en bas", async () => {
   const { minutesDeDuree } = await import("../src/gestion/js/liste-filtrable-calc.mjs");
   assert.deepEqual(["1 h", "1 h 30", "45 min", "2h30", "3 h", "", "—", null].map(minutesDeDuree), [60, 90, 45, 150, 180, null, null, null]);
+  assert.deepEqual(["1.5 h", "1,5 hrs", "1 hour 30", "30 minutes", "environ 2 h", "12"].map(minutesDeDuree), [90, 90, 90, 30, null, 12]);
 });

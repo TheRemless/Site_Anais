@@ -83,13 +83,19 @@ export function vueJournal() {
     pied.replaceChildren(h("span", null, mots.length ? tr("{n} sur {total} lignes chargées", { n: visibles.length, total: chargees.length }) : pluriel(chargees.length, N_("{n} ligne chargée"), N_("{n} lignes chargées"))));
   }
   let plusEnCours = false;
+  let generation = 0;
 
   const charger = async (reinitialiser) => {
     if (reinitialiser) {
       derniere = null;
       chargees = [];
+      vider(plus);
+      afficher();
     }
+    // Une réponse arrivée après un autre changement de filtre ne s'ajoute pas aux lignes du nouveau.
+    const jeton = reinitialiser ? ++generation : generation;
     const lignes = await etat.store.journal({ entiteId: etat.entiteId, table: filtres.table, userId: filtres.userId, avant: derniere, limite: 50 });
+    if (jeton !== generation) return;
     for (const l of lignes) {
       chargees.push(l);
       derniere = l.created_at;

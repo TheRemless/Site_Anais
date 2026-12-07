@@ -19,7 +19,7 @@ import { h } from "../ui.mjs";
 import { tr, moisLong } from "../i18n.mjs";
 import { barreFiltres, listeAdaptative } from "./commun.mjs";
 import { filtrer, comptes, etatVide, filtresActifs, moisDesLignes } from "../liste-filtrable-calc.mjs";
-import { listeRendue } from "./tri-colonnes.mjs";
+import { listeRendue, cleGardee } from "./tri-colonnes.mjs";
 
 const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 export const nomDuMois = (mois) => majuscule(`${moisLong(`${mois}-01`)} ${mois.slice(0, 4)}`);
@@ -43,7 +43,7 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
   const mois = date ? moisDesLignes(lignes, date) : [];
   // Un choix gardé qui n'existe plus (autre mois, autre entreprise) revient au départ au lieu de vider la liste.
   // `depart` : des choix venus de l'adresse (#/tarifs?partenaire=…), qui l'emportent sur ceux gardés.
-  const garde = gardes.get(id) || { ...etatVide(def), puce: puceDepart };
+  const garde = gardes.get(cleGardee(id)) || { ...etatVide(def), puce: puceDepart };
   const etat = { ...etatVide(def), ...garde, ...(depart || {}), extras: { ...etatVide(def).extras, ...garde.extras, ...((depart || {}).extras || {}) } };
   if (etat.puce && !(def.puces || []).some((p) => p.valeur === etat.puce)) etat.puce = "";
   if (etat.mois && !mois.includes(etat.mois)) etat.mois = "";
@@ -87,7 +87,7 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
 
   const dessiner = () => {
     visibles = filtrer(lignes, def, etat);
-    gardes.set(id, { recherche: etat.recherche, puce: etat.puce, mois: etat.mois, extras: { ...etat.extras } });
+    gardes.set(cleGardee(id), { recherche: etat.recherche, puce: etat.puce, mois: etat.mois, extras: { ...etat.extras } });
     const c = comptes(lignes, def, etat, Object.fromEntries(extras.map((x) => [x.cle, x.options.map((o) => o.valeur).filter(Boolean)])));
     if (puces) nombres(c.puces);
     if (date) options("mois", [{ valeur: "", libelle: `${tr("Tous les mois")} (${c.mois[""]})` }, ...mois.map((m) => ({ valeur: m, libelle: `${nomDuMois(m)} (${c.mois[m]})` }))]);

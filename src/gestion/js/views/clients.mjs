@@ -315,7 +315,7 @@ export function listeClients() {
     const reste = (x) => (voir && x.rendre.size ? h("strong", { class: "alerte" }, sommeTexte(x.rendre)) : voir && x.doit ? h("strong", { class: "du" }, sommeTexte(x.reste)) : null);
     const dossiersTexte = (x) => (x.n ? pluriel(x.n, N_("{n} dossier"), N_("{n} dossiers")) : tr("Aucun dossier"));
     if (mobile()) {
-      corps.replaceChildren(tri.selecteur(), h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
+      corps.replaceChildren(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
         h("span", { class: "l1" }, h("strong", null, x.nom, etiquette(x.c)), reste(x)),
         x.c.telephone || x.hotel ? h("span", { class: "l2" }, [x.c.telephone, x.hotel].filter(Boolean).join(" · ")) : null,
         h("span", { class: "l3" }, h("span", null, dossiersTexte(x)), x.prochaine ? h("span", null, tr("Prochaine date · {date}", { date: quand(x) })) : null)

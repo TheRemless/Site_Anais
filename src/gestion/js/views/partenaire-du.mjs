@@ -80,7 +80,11 @@ export function duParPartenaire(apres = () => {}, cx = contexteEntreprise()) {
     const aPayer = servicesADuPartenaire(cx.db.reservations, netAvecSortie, p.id, cx.dossiersAnnules()).filter((l) => l.reste > 0).map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste }));
     if (!aPayer.length) continue;
     par.set(p.id, cx.formatSommes(aPayer));
-    valeurs.set(p.id, Math.round(aPayer.reduce((t, x) => t + x.montant, 0) * 100) / 100);
+    // Pour le tri : la devise puis le montant de cette devise, jamais des devises additionnées.
+    const parDevise = new Map();
+    for (const x of aPayer) parDevise.set(x.devise, Math.round(((parDevise.get(x.devise) || 0) + x.montant) * 100) / 100);
+    const [d0, m0] = [...parDevise].sort((a, b) => String(a[0]).localeCompare(String(b[0])))[0];
+    valeurs.set(p.id, `${d0} ${m0.toFixed(2).padStart(14, "0")}`);
     toutes.push(...aPayer.map((x) => ({ ...x, pid: p.id })));
   }
   // `somme(ids)` : le dû des seuls partenaires demandés (la liste affichée), jamais celui des autres.

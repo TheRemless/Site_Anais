@@ -168,7 +168,7 @@ export function listePartenaires() {
       return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : p.role || p.categorie, contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id) };
     };
     if (mobile) {
-      corps.append(tri.selecteur(), h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
+      corps.append(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
         titre ? h("li", { class: "l-groupe" }, tr(titre)) : null,
         l.map((p) => {
           const x = infos(p);

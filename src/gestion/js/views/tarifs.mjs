@@ -27,7 +27,8 @@ export function vueTarifs() {
   // Les partenaires masqués restent dans le filtre, marqués : leurs tarifs se retrouvent et se réactivent (audit n° 5).
   const partenaires = [...etat.db.partenaires].sort((a, b) => (a.actif === false) - (b.actif === false) || a.nom.localeCompare(b.nom));
   let courante = null;
-  let depart = { ...(params.get("q") ? { recherche: params.get("q") } : {}), ...(params.get("partenaire") ? { extras: { partenaire: params.get("partenaire") } } : {}) };
+  // L'adresse dit tous les filtres à la première ouverture : ce qu'une visite d'avant avait laissé (recherche, puce) ne s'y ajoute pas.
+  let depart = { recherche: params.get("q") || "", puce: "", extras: { partenaire: params.get("partenaire") || "" } };
 
   function monter() {
     // L'adresse du départ (q, partenaire) ne compte qu'à la première ouverture : ensuite la liste garde ses choix d'une famille à l'autre.

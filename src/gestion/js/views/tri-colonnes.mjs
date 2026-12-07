@@ -6,16 +6,23 @@
 import { h } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { trier } from "../mobile-calc.mjs";
+import { etat } from "../etat.mjs";
+
+// Les écrans à cartes (téléphone, paysage de téléphone, petite tablette) : la même condition que leurs tableaux.
+export const TELEPHONE_MQ = "not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)";
+// Le choix gardé est celui de la personne connectée : une autre personne, dans le même onglet, repart de zéro.
+export const cleGardee = (id) => `${(etat.session && etat.session.id) || ""}|${id}`;
 
 const gardes = new Map();
 let compteur = 0;
 
 export function triColonnes({ id, colonnes, depart = null, surChangement = () => {} }) {
-  const garde = gardes.get(id);
+  const cle = cleGardee(id);
+  const garde = gardes.get(cle);
   let ordre = garde && colonnes.some((c) => c.cle === garde.cle) ? { ...garde } : depart ? { cle: depart.cle, decroissant: !!depart.decroissant } : { cle: null, decroissant: false };
   const choisir = (cle, decroissant) => {
     ordre = { cle, decroissant };
-    gardes.set(id, { ...ordre });
+    gardes.set(cle, { ...ordre });
     surChangement();
   };
   const idSelecteur = `tri-${++compteur}`;
@@ -68,7 +75,7 @@ export function listeRendue({ id, colonnes, depart = null, rendre, vide }) {
   let lignes = [];
   const dessiner = () => {
     if (!lignes.length) return noeud.replaceChildren(vide);
-    noeud.replaceChildren(tri.selecteur(), rendre(lignes, tri));
+    noeud.replaceChildren(tri.selecteur({ partout: matchMedia(TELEPHONE_MQ).matches }), rendre(lignes, tri));
   };
   const tri = triColonnes({ id, colonnes, depart, surChangement: dessiner });
   return {
