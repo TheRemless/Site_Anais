@@ -287,3 +287,21 @@
 .f-pied.etages .barre-action-espace { height: 128px; }
 @media (pointer: coarse) { .fiche-dossier .f-ico { width: var(--cible); height: var(--cible); } }
 @media (pointer: coarse) { .fiche-dossier :is(button, .bouton) { min-height: var(--cible); } }
+
+/* Écart avec la facture, dans la fiche : replié en une ligne « Différent de la facture · Voir », le détail et les deux gestes dedans. */
+.svc-ecart:not([open]) { padding: 0; background: none; border: 0; }
+.svc-ecart > summary { display: flex; align-items: center; gap: var(--espace-2); min-height: 32px; list-style: none; cursor: pointer; color: #8a5200; font-weight: 600; font-size: 13px; }
+.svc-ecart > summary::-webkit-details-marker { display: none; }
+.svc-ecart > summary::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.svc-ecart-voir { color: var(--teal-700); text-decoration: underline; text-underline-offset: 2px; }
+.svc-ecart[open] > summary { margin-bottom: var(--espace-1); }
+.svc-ecart[open] .svc-ecart-voir { display: none; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .svc-ecart > summary { min-height: var(--cible); }
+}
+/* Taxi, une seule course : la liste de la course dit déjà le jour, le lieu, les personnes et le chauffeur ; sa ligne ne garde que le titre (ses gestes) et la confirmation. */
+.f-course-seule .f-services .svc-quand, .f-course-seule .f-services .svc-prix, .f-course-seule .f-services .svc-lieux, .f-course-seule .f-services .svc-qui { display: none; }
+.f-course-seule .f-services .svc { grid-template-columns: minmax(0, 1fr); grid-template-areas: "corps" "etat"; }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .f-course-seule .f-services .svc { grid-template-columns: minmax(0, 1fr) 170px; grid-template-areas: "corps etat"; align-items: start; }
+} }

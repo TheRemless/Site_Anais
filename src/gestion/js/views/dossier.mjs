@@ -1,4 +1,4 @@
-import { etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, gardeDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
+import { nomPartenaire, etat, resumeDossier, modifier, inserer, supprimer, nomClient, naviguer, paiementsRetiresDe, annulationsDe, gardeDe, reglages, peut, equipe, chargerDossier, moduleActif, modeExcursions, modeTaxi, netReservation, estAdmin, clientParId, etiquetteClient, estSuperAdmin } from "../etat.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, icone, barreAction, suivreLargeur, erreurChamp, auDessusDesBarres } from "../ui.mjs";
 import { formatMontant, formatNombre, montantLigne, formatDate, formatJourMois, aujourdhui, acompteDu, echeanceAcompte, totaux, arrondi, nouvelleRef, tauxVers, acceptationAuPaiement, payeSansFacture } from "../calc.mjs";
@@ -25,7 +25,8 @@ import { vouchersDuDossier, imprimerTousLesVouchers } from "./voucher.mjs";
 import { envoyerVoucher } from "./voucher-envoi.mjs";
 import { aMoi, prenomEquipe } from "../agent-equipe-calc.mjs";
 import { envoyerDocument } from "./document-envoi.mjs";
-import { numeroVoucher, TITRES_VOUCHER, etatEnvoisVouchers, surPlaceApresAcompte, surPlaceAnnule } from "../operations-calc.mjs";
+import { numeroVoucher, TITRES_VOUCHER, etatEnvoisVouchers, surPlaceApresAcompte, surPlaceAnnule, personnesTexte } from "../operations-calc.mjs";
+import { resumeTrajet } from "../trajet-calc.mjs";
 import { ouvrirEnvois } from "./envois-vouchers.mjs";
 import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { agentActif } from "../agent-calc.mjs";
@@ -137,10 +138,13 @@ function ficheDossierVue(id) {
   const fm = (n, code) => formatMontant(n, code || r.devise);
   // Ce que le rôle de la personne permet de faire sur ce dossier.
   const droit = { dossiers: peut("dossiers.ecrire"), docs: peut("documents.ecrire"), paiements: peut("paiements.ecrire"), finances: peut("finances.voir"), supprimer: peut("dossiers.supprimer") };
+  // La responsable du dossier (maquette D) : dans « Détails » du rail et dans l'Historique, plus sur la ligne de la référence.
   const responsable = h("span", null);
+  const suiviPar = h("div", { hidden: true }, h("dt", null, tr("Suivi par")), h("dd", null));
   equipe().then((gens) => {
     const p = gens.find((x) => x.user_id === d.responsable_id);
     responsable.textContent = p ? tr(" · Responsable : {x}", { x: p.nom || p.email }) : "";
+    if (p) (suiviPar.lastChild.textContent = p.nom || p.email), (suiviPar.hidden = false);
   });
   // La conversation de l'onglet Assistant qui a préparé ou touché ce dossier (migration 54) : un lien pour la rouvrir et retrouver le
   // pourquoi d'une heure ou d'un prix. Celles que la base rend (comme dans l'onglet) : les miennes, et pour l'administration de l'entreprise
@@ -823,11 +827,28 @@ function ficheDossierVue(id) {
   const ferme = !!d.annule || r.statut === "sans_suite";
   const rendu = -paiements.filter((p) => Number(p.montant) < 0).reduce((s, p) => s + Number(p.montant), 0);
   const ligneEcheance = !excursions && !taxi && echeance && r.recu < acompte && !ferme ? ligne(tr("Acompte attendu avant le"), formatDate(echeance), echeance < ajd ? "resume-retard" : null) : null;
+  // Agence, acompte reçu, solde encore dû : l'échéance du solde (et le retard), lue à la demande (messages-dossier.mjs, déjà chargé pour la relance).
+  // `forme` : « ligne » pour la carte d'argent, « texte » pour la prochaine étape du rail.
+  const echeanceSolde = (forme) => {
+    if (excursions || taxi || ferme || !(r.reste > 0) || !(r.recu > 0) || r.recu < acompte) return null;
+    const n = forme === "ligne" ? h("div", { class: "resume-ligne resume-sec", hidden: true }, h("dt", null, tr("Échéance du solde")), h("dd", null)) : h("span", { hidden: true });
+    import("./messages-dossier.mjs").then((m) => {
+      const x = m.soldeEnRetard({ resume: r, reglages: reglages(), aujourdhui: aujourdhui() });
+      if (!x.echeance) return;
+      const date = x.enRetard ? tr("{date}, en retard", { date: formatDate(x.echeance) }) : formatDate(x.echeance);
+      if (forme === "ligne") (n.lastChild.textContent = date), n.classList.toggle("resume-retard", !!x.enRetard);
+      else n.textContent = `${tr("Échéance du solde")} ${date}`;
+      n.hidden = false;
+    }).catch(() => {});
+    return n;
+  };
   const carteArgent = ({ sansReste = false } = {}) => {
     if (!droit.finances) return null;
     if (taxi) {
       const l = [ligne(tr("Prix de la course"), fm(r.surPlace), "resume-reste seul"), ligne(tr("Règlement"), tr("Payé au chauffeur"))];
-      if (commission) l.push(ligne(tr("Commission"), commission.prevue ? fm(commission.prevue) : tr("Montant à saisir"), "resume-marge"), commission.recue ? ligne(tr("Commission reçue"), fm(commission.recue), "resume-sec") : null, commission.reste > 0 && commission.recue ? ligne(tr("Reste à recevoir"), fm(commission.reste), "resume-sec") : null);
+      // L'état de la commission, comme la maquette : après la course, à recevoir, reçue en partie, reçue.
+      const etatCom = !commission || !commission.prevue ? null : commission.reste <= 0 && commission.recue > 0 ? tr("Reçue") : commission.recue > 0 ? tr("Reçue en partie") : plage && plage.fin < jourLocal() ? tr("À recevoir") : tr("Après la course");
+      if (commission) l.push(ligne(tr("Commission"), commission.prevue ? fm(commission.prevue) : tr("Montant à saisir"), "resume-marge"), etatCom ? ligne(tr("État de la commission"), etatCom, "resume-marge suite") : null, commission.recue ? ligne(tr("Commission reçue"), fm(commission.recue), "resume-sec") : null, commission.reste > 0 && commission.recue ? ligne(tr("Reste à recevoir"), fm(commission.reste), "resume-sec") : null);
       return h("div", { class: "f-argent" }, h("dl", null, l), phrasePaiementChauffeur(regl) ? h("p", { class: "resume-detail" }, phrasePaiementChauffeur(regl)) : null);
     }
     const l = [];
@@ -844,6 +865,8 @@ function ficheDossierVue(id) {
       if (r.total > 0 && !(r.recu === r.total && !ferme && aRendre <= 0) && (r.recu > 0 || (!ferme && (sansReste || r.reste !== r.total)))) l.push(ligne(r.recu ? tr("Reçu") : tr("Total"), r.recu ? h("span", null, fm(r.recu), h("span", { class: "f-sur" }, " ", tr("sur {total}", { total: formatNombre(r.total) }))) : fm(r.total), "resume-recu"));
       if (acompte > 0 && r.recu < acompte && !ferme && !excursions) l.push(ligne(tr("Acompte ({acompte_pct}%)", { acompte_pct: r.pct ?? regl.conditions.acompte_pct }), fm(acompte), "resume-sec"));
       if (ligneEcheance) l.push(ligneEcheance);
+      const solde = echeanceSolde("ligne");
+      if (solde) l.push(solde);
       // Le reste réel sur place : l'acompte déjà imputé par la base à ces services (parts du résumé) n'est plus à payer au départ.
       if (sp.reste > 0 || sp.verse > 0) l.push(ligne(tr("À payer sur place"), sp.verse > 0 ? [fm(sp.reste), h("span", { class: "resume-sous-valeur" }, tr("acompte de {montant} déjà déduit", { montant: fm(sp.verse) }))] : fm(sp.reste), "resume-sec"));
       // Solde dû dès l'envoi du carnet (seulement quand il reste quelque chose à régler).
@@ -949,7 +972,7 @@ function ficheDossierVue(id) {
     // Un horodatage (création, retrait, annulation, envoi) devient le jour de l'organisation ; une date seule reste telle quelle.
     const jour = (v) => (String(v).length > 10 ? jourLocal(new Date(v)) : String(v));
     const ajout = (quand, texte) => quand && ev.push([jour(quand), texte]);
-    ajout(d.created_at, tr("Dossier créé"));
+    ajout(d.created_at, [tr("Dossier créé"), responsable]);
     const NOMS_DOC = { devis: [N_("Devis émis"), N_("Devis envoyé au client")], facture: [N_("Facture émise"), N_("Facture envoyée au client")], facture_locale: [N_("Facture locale émise"), N_("Facture locale envoyée")] };
     if (droit.finances || excursions)
       for (const doc of r.documents) {
@@ -1032,7 +1055,7 @@ function ficheDossierVue(id) {
   // Tête : le nom (vers la fiche client), la référence, le statut et la date hors excursions, la responsable, la conversation de l'Assistant.
   const premiere = rsDossier.filter((x) => x.statut !== "annule" && x.date_service).sort((a, b) => (a.date_service + (a.heure_pickup || "")).localeCompare(b.date_service + (b.heure_pickup || "")))[0];
   const quand = taxi && plage ? h("span", null, jourRelatif(plage.debut), premiere && premiere.date_service === plage.debut && premiere.heure_pickup ? `, ${String(premiere.heure_pickup).slice(0, 5)}` : "") : !excursions && !taxi && d.date_depart ? h("span", null, tr("Départ le {date}", { date: formatDate(d.date_depart) })) : null;
-  const sousTitre = h("p", { class: "f-sous" }, h("span", null, h("span", { class: "num" }, excursions ? d.ref : sousTitreDossier(d)), responsable), (excursions && !taxi) || d.annule ? null : pastille(r.statut), quand, lienAgent);
+  const sousTitre = h("p", { class: "f-sous" }, h("span", { class: "num" }, excursions ? d.ref : sousTitreDossier(d)), (excursions && !taxi) || d.annule ? null : pastille(r.statut), quand, lienAgent);
   const titre = h("h1", { class: "f-titre" }, h("a", { class: "f-nom", href: `#/client/${client.id}`, title: tr("Fiche du client") }, h("span", null, nomClient(client)), icone("chevron-droite", 18)));
   const contact = h(
     "div",
@@ -1079,6 +1102,21 @@ function ficheDossierVue(id) {
         etape(r.statut === "solde" || r.statut === "sur_place", N_("Dossier soldé"), r.statut === "sur_place" ? tr("Rien à encaisser, tout est payé sur place.") : r.statut === "solde" ? tr("Tout est encaissé.") : r.total ? tr("Reste {montant} à encaisser.", { montant: fm(r.reste) }) : "")
       );
   const sectionServices = moduleActif("reservations") ? sectionReservationsDossier(d, facture || devis || null) : null;
+  // Taxi (maquette D) : la course en liste au-dessus de sa ligne de service (qui garde ses gestes) : date et heure, prise en charge, dépose,
+  // personnes, bagages, chauffeur. Les champs vides ne paraissent pas, sauf le lieu de prise en charge qui manque.
+  const courseDl = () => {
+    if (!taxi || !premiere) return null;
+    const dt = premiere.details || {};
+    return dl([
+      [tr("Course"), premiere.libelle],
+      [tr("Date et heure"), [jourRelatif(premiere.date_service), premiere.heure_pickup ? String(premiere.heure_pickup).slice(0, 5) : ""].filter(Boolean).join(", ")],
+      [tr("Prise en charge"), premiere.lieu_pickup || h("span", { class: "attention" }, tr("Lieu à préciser"))],
+      dt.drop_off || resumeTrajet(premiere) ? [tr("Dépose"), dt.drop_off || resumeTrajet(premiere)] : null,
+      [tr("Personnes"), personnesTexte(premiere.personnes, langueActive())],
+      dt.bagages ? [tr("Bagages"), dt.bagages] : null,
+      premiere.partenaire_id ? [tr("Chauffeur"), nomPartenaire(premiere.partenaire_id)] : null,
+    ]);
+  };
   const dl = (lignes) => h("dl", { class: "f-dl" }, lignes.filter(Boolean).map(([a, b]) => h("div", null, h("dt", null, a), h("dd", null, b))));
   const docRef = devis || facture;
   const lignesDevis = !excursions && !taxi && docRef && droit.finances
@@ -1153,7 +1191,7 @@ function ficheDossierVue(id) {
   const nbTaches = etat.db.taches.filter((t) => t.dossier_id === d.id && !t.fait).length;
   const groupes = [
     taxi
-      ? { cle: "services", nom: tr("Course"), contenu: [sectionServices, alertesTaxi, commissionBloc] }
+      ? { cle: "services", nom: tr("Course"), contenu: [courseDl(), sectionServices, alertesTaxi, commissionBloc] }
       : !excursions
         ? { cle: "services", nom: tr("Devis"), contenu: [dl([[tr("Voyage"), voyageTexte(d.bandeau, d.pays) || "…"], plage ? [tr("Dates"), dates] : null, effectifTexte ? [tr("Voyageurs"), effectifTexte] : null]), lignesDevis, docRef && (droit.finances || droit.docs) ? h("p", { class: "f-gestes" }, h("a", { class: "bouton secondaire petit", href: `#/doc/${docRef.id}` }, docRef.type === "devis" ? tr("Ouvrir le devis") : tr("Ouvrir la facture")), !facture && droit.docs && !d.annule ? h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture")) : null) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] }
         : { cle: "services", nom: tr("Services"), n: etats.total > 1 ? etats.total : null, contenu: [excursions && droit.finances && !rsDossier.length ? h("p", { class: "aide" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] },
@@ -1174,7 +1212,12 @@ function ficheDossierVue(id) {
   const encaisserIci = peutEncaisser && (!suivante || suivante.cle !== "paiement");
   const rembourserIci = actionsRemboursement && (!suivante || suivante.cle === "paiement");
   const encaisser = (classe) => h("button", { class: classe, type: "button", onclick: () => ouvrirPaiement() }, tr("Encaisser"));
-  const sousEtape = suivante && suivante.cle === "voucher" ? [suivante.voucher.reservation.libelle, suivante.voucher.reservation.date_service ? jourRelatif(suivante.voucher.reservation.date_service) : ""].filter(Boolean).join(", ") : suivante && (suivante.cle === "envoyer" || suivante.cle === "renvoyer") && (aEnvoyer || aRenvoyer) ? ((aEnvoyer || aRenvoyer).contenu || {}).numero || d.ref : "";
+  const agence = !excursions && !taxi;
+  const sousEtape = agence && suivante
+    ? suivante.cle === "paiement"
+      ? r.recu < acompte && echeance ? `${tr("Acompte attendu avant le")} ${formatDate(echeance)}` : echeanceSolde("texte")
+      : voyageTexte(d.bandeau, d.pays) || d.ref
+    : suivante && suivante.cle === "voucher" ? [suivante.voucher.reservation.libelle, suivante.voucher.reservation.date_service ? jourRelatif(suivante.voucher.reservation.date_service) : ""].filter(Boolean).join(", ") : suivante && (suivante.cle === "envoyer" || suivante.cle === "renvoyer") && (aEnvoyer || aRenvoyer) ? ((aEnvoyer || aRenvoyer).contenu || {}).numero || d.ref : "";
   const etapeRail = h(
     "section",
     { class: "f-etape", "aria-label": tr("Prochaine étape") },
@@ -1196,6 +1239,7 @@ function ficheDossierVue(id) {
       h("details", { class: "f-plus" }, h("summary", null, tr("Détails")), dl([client.email ? [tr("E-mail"), h("a", { href: `mailto:${client.email}` }, client.email)] : null, [taxi ? tr("Course") : excursions ? tr("Dates des services") : tr("Séjour"), dates], effectifTexte ? [tr("Personnes"), effectifTexte] : null, moduleActif("reservations") ? [tr("Services"), etats.total ? pluriel(etats.total, N_("{n} service"), N_("{n} services")) : tr("Aucun service")] : null]))
     )
   );
+  clientRail.querySelector(".f-plus .f-dl").append(suiviPar);
   const rail = h("aside", { class: "f-rail", "aria-label": tr("Argent et prochaine étape") }, droit.finances ? h("section", { class: "f-rail-argent", "aria-label": tr("À régler") }, carteArgent()) : null, etapeRail, clientRail);
 
   // Pied collé du téléphone : l'état de l'argent (reste, à rembourser, sur place, au chauffeur, soldé) et l'action suivante.
@@ -1226,7 +1270,7 @@ function ficheDossierVue(id) {
 
   const racine = h(
     "div",
-    { class: `fiche-dossier${taxi ? " f-taxi" : excursions ? " f-exc" : " f-agence"}`, "data-titre": nomClient(client), "data-tete-propre": "" },
+    { class: `fiche-dossier${taxi ? " f-taxi" : excursions ? " f-exc" : " f-agence"}${taxi && rsDossier.filter((x) => x.statut !== "annule").length === 1 ? " f-course-seule" : ""}`, "data-titre": nomClient(client), "data-tete-propre": "" },
     h("div", { class: "f-barre" }, retour, h("span", { class: "f-barre-droite" }, navigation, boutonMenu("seulement-tel"))),
     h("div", { class: "f-tete" }, h("div", { class: "f-tete-nom" }, titre, sousTitre, lienDossierLie(d)), h("div", { class: "f-tete-gestes" }, contact, boutonMenu("seulement-grand"))),
     blocDemandesSite(d),
