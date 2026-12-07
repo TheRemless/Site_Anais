@@ -165,3 +165,21 @@ test("datesResume : les dates du dossier d'abord, sinon la plage des services da
   assert.equal(datesResume({}, [res({ date_service: null })]), null);
   assert.equal(datesResume({}, []), null);
 });
+
+test("état de la commission d'un taxi : reçue seulement quand toutes les courses ont une réception datée et aucune n'attend son montant (règle de taxi-calc)", async () => {
+  const { etatCommissionCourses } = await import("../src/gestion/js/dossier-resume-calc.mjs");
+  const datee = { commission_recue_le: "2026-12-01", commission_recue: 250 };
+  const aZero = { commission_recue_le: "2026-12-01", commission_recue: 0 };
+  const attendue = { commission_prevue: 250 };
+  const cas = [
+    [[attendue], { prevue: 0 }, null, "rien de prévu : « Montant à saisir » le dit"],
+    [[attendue], { prevue: 250 }, "apres", "course à venir"],
+    [[attendue], { prevue: 250, passe: true }, "a_recevoir", "course passée, rien de daté"],
+    [[datee], { prevue: 250 }, "recue", "réception datée"],
+    [[aZero], { prevue: 250, passe: true }, "recue", "notée reçue à 0 : datée, donc reçue (pas « À recevoir »)"],
+    [[datee, attendue], { prevue: 500, passe: true }, "partie", "aller-retour, une seule course datée"],
+    [[datee], { prevue: 250, sansCommission: 1 }, "partie", "une course sans commission renseignée : jamais « Reçue »"],
+    [[], { prevue: 250 }, "apres", "aucune course payée sur place lue"],
+  ];
+  for (const [nets, o, attendu, pourquoi] of cas) assert.equal(etatCommissionCourses(nets, o), attendu, pourquoi);
+});

@@ -89,3 +89,15 @@ export function varianteFacture(variantes, actuelle) {
   const pourFacture = (variantes || []).find((v) => /\b(facture|invoice)\b/.test(sansAccent(v.nom)));
   return pourFacture ? { variante: pourFacture.id, manque: false } : { variante: actuelle || "", manque: true };
 }
+
+// État de la commission d'un dossier de taxi (fiche, carte d'argent). Une seule règle, celle de taxi-calc.mjs (commissionsADemander) : la
+// commission d'une course est reçue quand sa réception est datée (`commission_recue_le`), même notée à 0. `nets` : les lignes privées des
+// courses payées sur place, non annulées. « recue » seulement quand toutes sont datées et qu'aucune n'attend son montant (`sansCommission`).
+// null tant que rien n'est prévu (« Montant à saisir » le dit déjà).
+export function etatCommissionCourses(nets, { prevue = 0, sansCommission = 0, passe = false } = {}) {
+  if (!(prevue > 0)) return null;
+  const datees = (nets || []).filter((n) => n && n.commission_recue_le).length;
+  if (datees && datees === (nets || []).length && !(sansCommission > 0)) return "recue";
+  if (datees) return "partie";
+  return passe ? "a_recevoir" : "apres";
+}
