@@ -4,6 +4,7 @@ import { tr } from "./i18n.mjs";
 import { separerNom } from "./demande-base.mjs";
 import { separerChambreLigne } from "./operations-calc.mjs";
 import { numeroAffiche } from "./demarrage-calc.mjs";
+import { PAYS } from "./defauts-organisation.mjs";
 
 // Chambre de la fiche client (Secret) : rangée en fin de première ligne de l'adresse (« Baiyok Hotel, Room 6 »), comme à la création d'un dossier,
 // pour que les vouchers et la feuille du jour la retrouvent. La fiche la montre dans son propre champ.
@@ -69,18 +70,19 @@ export function messageTelephone(raison, proposition = "") {
 
 // Le numéro à lire : « +41791234567 » et « +41 79 123 45 67 » s'affichent pareil. Découpé seulement pour les pays à forme fixe (Suisse,
 // France, mobile thaï), sinon l'indicatif à part. Un numéro local ou accompagné d'un mot reste tel qu'il a été saisi : rien n'est deviné.
+// Les indicatifs viennent de la table des pays ; la forme est celle des chiffres qui suivent.
 const GROUPES_NUMERO = [
-  [/^41(\d{2})(\d{3})(\d{2})(\d{2})$/, "41"],
-  [/^33(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/, "33"],
-  [/^66([689]\d)(\d{3})(\d{4})$/, "66"], // code-en-dur: forme fixe des numéros d'un pays pour l'affichage, une donnée et non un défaut
+  [PAYS.CH.indicatif, /^(\d{2})(\d{3})(\d{2})(\d{2})$/],
+  [PAYS.FR.indicatif, /^(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/],
+  [PAYS.TH.indicatif, /^([689]\d)(\d{3})(\d{4})$/],
 ];
 export function telephoneLisible(brut) {
   const t = String(brut || "").trim();
   if (!/^\+[\d\s.()-]+$/.test(t)) return t;
   const d = nettoyerTelephone(t).replace(/\D/g, "");
-  for (const [forme, indicatif] of GROUPES_NUMERO) {
-    const m = forme.exec(d);
-    if (m) return `+${indicatif} ${m.slice(1).join(" ")}`;
+  for (const [indicatif, forme] of GROUPES_NUMERO) {
+    const m = `+${d}`.startsWith(indicatif) && forme.exec(d.slice(indicatif.length - 1));
+    if (m) return `${indicatif} ${m.slice(1).join(" ")}`;
   }
   // Un numéro déjà découpé à la main (Royaume-Uni, Allemagne…) garde sa forme ; collé, seul l'indicatif est détaché.
   return /^\+\d+$/.test(t) ? numeroAffiche(t) : t;

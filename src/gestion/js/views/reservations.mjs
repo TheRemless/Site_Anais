@@ -211,7 +211,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const er = r.statut !== "annule" && r.paye_sur_place ? ecartCommissionRecue(r) : null;
   // Partenaire payé d'avance (case de sa fiche) : à reverser au prestataire avant la veille du départ, sauf départ d'un lieu exclu sur la fiche.
   const trajetBateau = r.trajet_id ? etat.db.trajets.find((t) => t.id === r.trajet_id) : null;
-  const enCours = r.statut !== "annule" && locationEnCours(r, aujourdhui());
+  const enCours = r.statut !== "annule" && locationEnCours(r, jourLocal());
   const avantVeille = alerteAvantVeille(r, { partenaire: partenaireDe(r.partenaire_id), trajet: trajetBateau, paye: !!(n && n.net_prevu !== null && n.net_prevu !== undefined && Number(n.net_paye || 0) >= Number(n.net_prevu)) });
   // Un seul geste principal par carte (l'étape suivante) ; le reste est dans le menu « … ».
   const gestes = ecrit ? gestesPrestataire(r, { apres }) : { faire: {} };
@@ -224,7 +224,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const GESTES = {
     changer: [tr("Changer le jour, l'heure ou les personnes"), gestes.faire.changer],
     rappel: [tr("Rappels avant le départ"), () => naviguer(`#/reservation/${r.id}`)],
-    message_client: [tr("Message client"), () => messageClient(r, cleMessageReservation(r, aujourdhui()))],
+    message_client: [tr("Message client"), () => messageClient(r, cleMessageReservation(r, jourLocal()))],
     modifier: [tr("Modifier"), () => ouvrirModification(r, apres)],
     dupliquer: [tr("Dupliquer"), () => dupliquerService(r, apres)],
     // Taxi : la Booking confirmation (D12).
@@ -255,7 +255,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     // Annulé : le motif noté à l'annulation (fenêtre « Annuler »).
     r.statut === "annule" && r.details && r.details.annule_motif ? h("span", { class: "carte-sous carte-annule" }, tr("Annulé : {motif}", { motif: r.details.annule_motif })) : null,
     // Une location commencée et pas encore rendue : ni en retard ni à confirmer, l'avis et la commission attendent le retour.
-    enCours ? h("div", { class: "etat-en-cours", role: "status" }, dateFinService(r) === aujourdhui() ? tr("Location en cours, retour aujourd'hui") : tr("Location en cours jusqu'au {date}", { date: formatDate(dateFinService(r)) })) : null,
+    enCours ? h("div", { class: "etat-en-cours", role: "status" }, dateFinService(r) === jourLocal() ? tr("Location en cours, retour aujourd'hui") : tr("Location en cours jusqu'au {date}", { date: formatDate(dateFinService(r)) })) : null,
     !e
       ? null
       : e.retiree

@@ -857,9 +857,6 @@
    }
   },
   "G1b": {
-   "src/gestion/js/client-calc.mjs": {
-    "+66": 2
-   },
    "src/gestion/js/defauts-organisation.mjs": {
     "+66": 1
    },
