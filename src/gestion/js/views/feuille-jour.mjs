@@ -52,7 +52,6 @@ const CSS = `
 .fj-quoi .fj-hotel { font-weight: 600; font-size: var(--texte-xs); }
 .fj-quoi p { margin: 2px 0 0; }
 .fj-quoi .doux { color: var(--texte-2); font-size: var(--texte-xs); }
-.fj-appel { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); color: var(--teal-700); }
 .fj-li-parti .fj-h, .fj-li-parti .fj-quoi strong { color: var(--texte-2); }
 .fj-envoi textarea { width: 100%; font: inherit; font-size: var(--texte-s); }
 @media (min-width: 900px) { .fj-groupes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fj-groupe li { grid-template-columns: 64px minmax(0, 1fr) auto; } }`;
@@ -156,7 +155,6 @@ function feuille() {
   function rang(l) {
     const parti = jour === ajd && !!l.heure && minutesDe(l.heure) <= minutesDe(heureMinuteLocale());
     const r = etat.db.reservations.find((x) => x.id === l.id);
-    const tel = numeroDe(l.telephone);
     const pickup = !l.sorte || l.sorte === "pickup";
     return h("li", { class: parti ? "fj-li-parti" : "" },
       h("span", { class: "fj-h" }, l.sorte === "en_cours" ? "" : l.heure || h("span", { class: "attention" }, "--:--"), l.sorte === "retour" ? h("small", null, tr("retour")) : parti ? h("small", null, tr("passé")) : null),
@@ -167,8 +165,7 @@ function feuille() {
         l.precision ? h("p", { class: "doux", lang: "en" }, l.precision) : null,
         l.trajet ? h("p", { class: "doux" }, l.trajet) : null,
         pickup && !l.telephone ? h("p", { class: "doux" }, tr("Sans numéro")) : null
-      ),
-      tel ? h("a", { class: "fj-appel", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: l.client }), title: tr("Appeler") }, icone("telephone", 18)) : h("span", null)
+      )
     );
   }
 

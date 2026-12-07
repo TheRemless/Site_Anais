@@ -307,7 +307,6 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
       h("div", { class: "aj-bloc-t" }, h("h2", { id: "aj-dem-t" }, tr("Demandes du site"), h("span", { class: "aj-n" }, nouvelles.length)), h("a", { class: "aj-lien", href: "#/demandes" }, nouvelles.length > 1 ? tr("Voir les {n} autres", { n: nouvelles.length - 1 }) : tr("Toutes les demandes"))),
       h("ul", { class: "aj-dem-l" }, h("li", { class: "aj-dem" },
         h("div", { class: "aj-dem-qui" }, h("strong", null, d.nom || d.ref || tr("Nom non donné")), h("small", null, recue(d.created_at, ajd)),
-          wa ? h("a", { class: "aj-ico", href: `tel:${wa}`, "aria-label": tr("Appeler {nom}", { nom: d.nom || "" }), title: tr("Appeler") }, icone("telephone", 16)) : null,
           wa ? h("a", { class: "aj-ico", href: lienWhatsAppClient(d, ""), target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: d.nom || "" }), title: tr("WhatsApp") }, icone("whatsapp", 16)) : null),
         h("p", null, titreDemande(d)),
         h("p", null, quand, [d.heure, personnes].filter(Boolean).map((x) => ` · ${x}`).join("")),

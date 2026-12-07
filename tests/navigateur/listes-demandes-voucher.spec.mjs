@@ -35,28 +35,15 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
     test.beforeEach(async ({ gestion }) => gestion.demo());
     test.afterEach(({ gestion }) => gestion.sain());
 
-    test("D18 demandes du site : Appeler sur chaque demande qui a un numéro, 44 px, la suite d'une demande traitée", async ({ gestion, page }) => {
+    test("D18 demandes du site : la suite d'une demande traitée", async ({ gestion, page }) => {
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/demandes");
       await gestion.neuf(() => page.getByRole("button", { name: gestion.t("Toutes"), exact: true }).click(), "main > *");
       const cartes = page.locator(".dsite-carte");
       const n = await cartes.count();
       expect(n).toBeGreaterThanOrEqual(5);
-      let appeler = 0;
-      for (let i = 0; i < n; i++) {
-        const carte = cartes.nth(i);
-        const lien = carte.locator(".dsite-joindre a");
-        const numero = (await carte.locator(".dsite-numero").first().textContent()).trim();
-        if (/^Pas de numéro|^No WhatsApp/.test(numero)) {
-          await expect(lien, "sans numéro, pas de bouton").toHaveCount(0);
-          continue;
-        }
-        appeler++;
-        await expect(lien).toHaveAttribute("href", /^tel:\+?\d{6,}$/);
-        await expect(lien).toHaveText(gestion.t("Appeler"));
-        expect((await lien.boundingBox()).height).toBeGreaterThanOrEqual(44);
-      }
-      expect(appeler).toBeGreaterThanOrEqual(4);
+      // « Appeler » retiré le 07.12.2026 : aucun lien d'appel sur les demandes.
+      await expect(page.locator('.dsite-carte a[href^="tel:"]')).toHaveCount(0);
       await sansDebordement(page);
       // Une confirmation sans dossier vivant et un refus : « Remettre en attente » (migration 280, décision du 06.12.2026), jamais « Défaire ».
       const confirmee = cartes.filter({ hasText: "FOUR-Q8ZA" });

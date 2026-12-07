@@ -1084,9 +1084,8 @@ function ficheDossierVue(id, composer = null) {
     "div",
     { class: "f-contact fiche-actions" },
     boutonDire,
-    tel ? h("a", { class: "bouton secondaire f-appeler", href: `tel:${tel}` }, icone("telephone", 18), tr("Appeler")) : null,
     h("button", { class: "secondaire f-whatsapp", type: "button", title: tr("Écrire au client sur WhatsApp"), onclick: ecrireWhatsApp }, icone("whatsapp", 18), tr("WhatsApp")),
-    tel ? null : h("p", { class: "f-sans-numero" }, client.telephone ? tr("{numero} : numéro sans indicatif, appel et WhatsApp indisponibles. Ajoutez +41, +33, +66…", { numero: client.telephone }) : tr("Sans numéro : pas d'appel, WhatsApp propose de copier le message."))
+    tel ? null : h("p", { class: "f-sans-numero" }, client.telephone ? tr("{numero} : numéro sans indicatif, WhatsApp indisponible. Ajoutez +41, +33, +66…", { numero: client.telephone }) : tr("Sans numéro : WhatsApp propose de copier le message."))
   );
   // Dossier annulé : le bandeau le dit, avec le motif et l'argent encaissé.
   const bandeauAnnule = d.annule

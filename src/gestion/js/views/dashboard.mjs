@@ -109,8 +109,6 @@ function boutonWhatsApp(x, c, cx) {
   }, icone("whatsapp", 18));
 }
 
-const appeler = (tel, nom) => h("a", { class: "aj-contact", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom }), title: tr("Appeler") }, icone("telephone", 18));
-
 function ligne(x, cx) {
   const r = x.r;
   const d = cx.dossiers.get(r.dossier_id);
@@ -139,7 +137,7 @@ function ligne(x, cx) {
     rappel ? h("a", { class: "aj-rappel", href: `#/reservation/${r.id}` }, rappel, icone("chevron-droite", 14)) : null,
     argent ? h("span", { class: "aj-argent" }, argent) : null,
     // Un service annulé : seulement Appeler (le message prêt serait celui d'un service qui n'aura pas lieu).
-    c && tel && !(x.annule && !argent) ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c)), x.annule ? null : boutonWhatsApp(x, c, cx)) : null
+    c && tel && !x.annule ? h("span", { class: "aj-boutons" }, boutonWhatsApp(x, c, cx)) : null
   );
 }
 
@@ -219,7 +217,7 @@ function rangSemaine(x, cx) {
     h("td", null, h("a", { class: "aj-qui", href: fiche }, c ? nomClient(c) : tr("Client inconnu"))),
     h("td", { class: `aj-st-af${x.annule ? " alerte" : ""}` }, x.annule ? (modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.join(" · ") || "—"),
     cx.voirArgent ? h("td", { class: "aj-st-m" }, argentDe(x, cx)) : null,
-    h("td", null, c && tel && !x.annule ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c)), boutonWhatsApp(x, c, cx)) : c && tel ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c))) : null)
+    h("td", null, c && tel && !x.annule ? h("span", { class: "aj-boutons" }, boutonWhatsApp(x, c, cx)) : null)
   );
 }
 
@@ -300,7 +298,7 @@ function voyages(cx, ids) {
         h("span", { class: "aj-vy-quoi" }, h("span", { class: "aj-qui" }, c ? nomClient(c) : tr("Client inconnu")), h("span", { class: "aj-titre" }, [d.bandeau, d.pays].filter(Boolean).join(" · ") || d.ref), h("span", { class: "aj-detail" }, d.date_retour && d.date_retour !== d.date_depart ? tr("Du {debut} au {fin}", { debut: jm(d.date_depart), fin: jm(d.date_retour) + annee(d.date_retour) }) : jm(d.date_depart), " · ", h("span", { class: enCours ? "ok" : "" }, quand)))),
       ech ? h("span", { class: `aj-vy-ech ${cl}` }, ech) : null,
       argent ? h("span", { class: "aj-argent" }, argent) : null,
-      tel ? h("span", { class: "aj-boutons" }, appeler(tel, nomClient(c)), h("a", { class: "aj-contact", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(c) }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
+      tel ? h("span", { class: "aj-boutons" }, h("a", { class: "aj-contact", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(c) }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
   };
   const bloc = (titre, l) => (l.length ? h("section", { class: "aj-voyages" }, h("h2", { class: "aj-jt" }, h("span", null, titre, " ", h("span", { class: "aj-n" }, l.length))), h("ul", { class: "aj-lignes" }, l.map(ligneVoyage))) : null);
   return h("div", { class: "aj-axe" }, bloc(tr("En voyage"), enVoyage), bloc(tr("Départs dans les 60 prochains jours"), aVenir), !enVoyage.length && !aVenir.length ? h("p", { class: "aj-vide" }, tr("Aucun voyage en cours ni à venir.")) : null);

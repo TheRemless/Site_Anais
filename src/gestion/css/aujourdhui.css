@@ -133,7 +133,7 @@
   .aj-jt.ajd { display: flex; }
   .aj-passes, .aj-fini { display: none; }
   .aj-axe.plie .aj-creneau.passe { display: grid; }
-  .aj-ligne { grid-template-columns: minmax(0, 1fr) auto 68px; grid-template-areas: "corps argent boutons" "rappel argent boutons"; column-gap: 14px; padding: 8px 12px 8px 4px; }
+  .aj-ligne { grid-template-columns: minmax(0, 1fr) auto 44px; grid-template-areas: "corps argent boutons" "rappel argent boutons"; column-gap: 14px; padding: 8px 12px 8px 4px; }
   .aj-qui { display: inline; margin-right: 8px; font-size: var(--texte-s); }
   .aj-titre { display: inline; }
   .aj-part { display: inline; }
@@ -144,7 +144,7 @@
   .aj-contact:hover { background: var(--teal-100); border-color: var(--teal-700); }
   .aj-ligne.prochain .aj-contact { border-color: var(--bord-champ); background: var(--surface); }
   .aj-maintenant { height: 18px; padding-right: 12px; }
-  .aj-vy { grid-template-columns: minmax(0, 1fr) 170px auto 68px; grid-template-areas: "corps ech argent boutons"; }
+  .aj-vy { grid-template-columns: minmax(0, 1fr) 170px auto 44px; grid-template-areas: "corps ech argent boutons"; }
   .aj-vy .aj-corps { grid-template-columns: 48px minmax(0, 1fr); }
   .aj-vy-ech, .aj-vy .aj-argent { padding-left: 0; }
   .aj-cote, .aj[data-onglet="afaire"] .aj-cote { display: block; margin: 0; }

@@ -544,9 +544,8 @@ export function ficheClient(id) {
     h("div", { class: "cf-barre" }, h("a", { class: "retour cf-retour", href: origine.href || "#/clients", onclick: (e) => (e.preventDefault(), revenir(origine)) }, origine.libelle), h("span", { class: "cf-barre-droite" }, ordre.length ? [voisin(-1, tr("Client précédent"), "chevron-gauche"), voisin(1, tr("Client suivant"), "chevron-droite")] : null, menu)),
     h("div", { class: "cf-tete" }, h("h1", null, nomClient(client), etiquette(client)), client.telephone ? h("span", { class: "cf-tel num" }, telephoneLisible(client.telephone), boutonCopier(client.telephone, tr("Téléphone"))) : null),
     // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil), e-mail s'il en a un.
-    tel || client.email
+    waNumero || client.email
       ? h("div", { class: "cf-joindre" },
-          tel ? h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")) : null,
           waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null,
           client.email ? h("a", { class: "bouton secondaire", href: `mailto:${client.email}`, "aria-label": tr("E-mail à {nom}", { nom: nomClient(client) }) }, icone("envoyer", 18), tr("E-mail")) : null)
       : null,

@@ -648,8 +648,6 @@ export const EN = {
   // Session C (mobile) : navigation et accueil
   "Nouveau": "New",
   "Récents": "Recent",
-  "Appeler {nom}": "Call {nom}",
-  "Appeler": "Call",
   "WhatsApp à {nom}": "WhatsApp {nom}",
   // Session C (mobile) : composants réutilisables
   "Vous avez commencé à remplir cette fenêtre. Fermer sans enregistrer ?": "You have started filling in this window. Close without saving?",
@@ -2873,7 +2871,7 @@ export const EN = {
   "{nom} : envoyé le {date}": "{nom}: sent on {date}",
   "{nom} : marquer envoyé": "{nom}: mark as sent",
   "Envois des vouchers": "Voucher sends",
-  "{numero} : numéro sans indicatif, appel et WhatsApp indisponibles. Ajoutez +41, +33, +66…": "{numero}: number without a country code, call and WhatsApp unavailable. Add +41, +33, +66…",
+  "{numero} : numéro sans indicatif, WhatsApp indisponible. Ajoutez +41, +33, +66…": "{numero}: number without a country code, WhatsApp unavailable. Add +41, +33, +66…",
   "Avis demandé le {date}": "Review requested on {date}",
   "Demander l'avis": "Ask for a review",
   "lien d'avis Google": "Google review link",

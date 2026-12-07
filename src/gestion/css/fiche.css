@@ -236,7 +236,7 @@
   .f-tete-gestes { display: flex; align-items: center; gap: 6px; flex: none; }
   .f-contact { flex-wrap: nowrap; gap: 6px; }
   .f-contact .bouton, .f-contact button { min-height: 36px; padding: 4px 14px; font-size: var(--texte-s); }
-  .f-contact .f-appeler svg, .f-contact .f-whatsapp svg { display: none; }
+  .f-contact .f-whatsapp svg { display: none; }
   .f-sans-numero { display: none; }
   .f-tete-gestes .f-menu-ancre { margin-left: 6px; }
   .f-grille { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--espace-4); align-items: start; margin-top: var(--espace-1); }
@@ -322,7 +322,7 @@
 .f-panneau .pd-copier:hover { background: var(--teal-100); color: var(--teal-700); }
 .f-panneau .f-contact { flex-wrap: wrap; }
 .f-panneau .f-contact .bouton, .f-panneau .f-contact button { min-height: 34px; padding: 4px 12px; font-size: var(--texte-s); }
-.f-panneau .f-contact .f-appeler svg, .f-panneau .f-contact .f-whatsapp svg { display: none; }
+.f-panneau .f-contact .f-whatsapp svg { display: none; }
 .f-panneau .f-rail { position: static; overflow: visible; }
 .f-panneau .f-rail > section { padding: 10px var(--espace-3); }
 .f-panneau .pd-client .f-client { padding: var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }

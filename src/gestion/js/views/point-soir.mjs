@@ -822,7 +822,7 @@ function ligneClient(l, maj) {
   // dessous) l'argent du dossier et les gestes Appeler et WhatsApp vers sa conversation (le rappel, lui, part par la relecture).
   const premier = l.services[0] && l.services[0].reservation;
   const tel = l.numero ? String(l.numero).replace(/[^\d+]/g, "") : "";
-  const pied = h("div", { class: "soir-pied" }, argentDuClient(l, joursDuPoint(jourLocal(), ajouterJours(jourLocal(), 1), heureLocale())), tel ? h("span", { class: "soir-contact" }, h("a", { class: "soir-ico", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: l.nom }), title: tr("Appeler") }, icone("telephone", 18)), h("a", { class: "soir-ico", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: l.nom }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
+  const pied = h("div", { class: "soir-pied" }, argentDuClient(l, joursDuPoint(jourLocal(), ajouterJours(jourLocal(), 1), heureLocale())), tel ? h("span", { class: "soir-contact" }, h("a", { class: "soir-ico", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: l.nom }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
   return h("li", { class: "soir-client" }, h("div", { class: "soir-h" }, h("time", null, (premier && premier.heure_pickup) || "—")), h("div", { class: "soir-corps" }, h("div", { class: "soir-client-tete" }, fiche, l.numero ? null : h("span", { class: "soir-numero" }, tr("Sans numéro"))), pied, ...alertes, h("ul", { class: "soir-services" }, ...services)));
 }
 const separerLieu = (t) => String(t).split("\n")[0];

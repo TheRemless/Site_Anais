@@ -246,9 +246,8 @@ export function fichePartenaire(id) {
   const numeros = (c.telephones || []).map((t) => ({ ...t, international: chiffres(t.numero, { thaiLocal: true }) })).filter((t) => t.international);
   const surWhatsApp = numeros.find((t) => t.whatsapp);
   const courriel = (c.emails || [])[0];
-  const joindre = numeros.length || courriel
+  const joindre = surWhatsApp || courriel
     ? h("div", { class: "cf-joindre pf-joindre" },
-        numeros.length ? h("a", { class: "bouton secondaire", href: `tel:${numeros[0].international}`, "aria-label": tr("Appeler {nom}", { nom: p.nom }) }, icone("telephone", 18), tr("Appeler")) : null,
         surWhatsApp ? h("a", { class: "bouton secondaire", href: `https://wa.me/${surWhatsApp.international.replace("+", "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: p.nom }) }, icone("whatsapp", 18), tr("WhatsApp")) : null,
         courriel ? h("a", { class: "bouton secondaire", href: `mailto:${courriel}`, "aria-label": tr("E-mail à {nom}", { nom: p.nom }) }, icone("envoyer", 18), tr("E-mail")) : null)
     : null;

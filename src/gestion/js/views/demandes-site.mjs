@@ -280,22 +280,16 @@ function champsDuCarnet(d) {
 // (fichesParNumero), dont l'index n'est construit qu'à la première demande du carnet rencontrée.
 const ficheConnue = (d, trouverFiche) => (numeroWhatsApp(d) ? trouverFiche(numeroWhatsApp(d)) : null);
 
-// Sous la carte, chargé à la demande (demandes-site-suite.mjs) : « Appeler » (toute demande qui a un numéro, sans droit d'écriture), qui a traité la demande et quand,
-// ce que devient le dossier créé, le lieu de pickup qui manque.
-// `appel` : la cellule « Contacter » de la ligne, où « Appeler » se pose (en icône) quand la suite arrive.
-function suiteDeLaCarte(d, appel = null) {
+// Sous la carte, chargé à la demande (demandes-site-suite.mjs) : qui a traité la demande et quand, ce que devient le dossier créé, le lieu de
+// pickup qui manque.
+function suiteDeLaCarte(d) {
   const zone = h("div", { class: "dsite-suite" });
-  import("./demandes-site-suite.mjs").then((m) => {
-    const noeuds = m.suiteCarte(d);
-    const joindre = noeuds.find((n) => n.classList && n.classList.contains("dsite-joindre"));
-    if (joindre && appel) appel.replaceWith(joindre);
-    zone.replaceChildren(...noeuds.filter((n) => n !== joindre || !appel));
-  }, (err) => console.error("demandes du site : suite de la carte", err));
+  import("./demandes-site-suite.mjs").then((m) => zone.replaceChildren(...m.suiteCarte(d)), (err) => console.error("demandes du site : suite de la carte", err));
   return zone;
 }
 
 // Une demande = une ligne dense de la maquette D (refonte fidèle, 07.12.2026) : réf., client et l'heure de réception, prestation, date voulue,
-// personnes, Appeler et WhatsApp, puis « Confirmer » et « … » (Modifier, Refuser, Il n'a pas écrit, Classer). Au bureau les cellules s'alignent en
+// personnes, WhatsApp, puis « Confirmer » et « … » (Modifier, Refuser, Il n'a pas écrit, Classer). Au bureau les cellules s'alignent en
 // colonnes sous un en-tête ; au téléphone elles s'empilent comme la ligne de la maquette. Ce qui ne tient pas dans une cellule (fiche retrouvée,
 // champs du carnet, état d'une demande traitée, dossier récent du même numéro, suite D18) passe dans la ligne du dessous, en petit.
 const demainDe = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
@@ -353,8 +347,8 @@ function carte(d, trouverFiche) {
         : (d.statut === "confirmee" && d.decision && d.decision.final) || d.statut === "refusee"
           ? h("div", { class: "dsite-actions" }, h("button", { class: "secondaire petit", type: "button", onclick: () => revoirReponse(d) }, icone("copier", 16), tr("Revoir la réponse")))
           : null;
-  const contact = h("div", { class: "dsite-contact" }, h("span", { class: "dsite-appel" }), numero ? h("a", { class: "bouton secondaire dsite-ico", href: `https://wa.me/${numero.replace(/^\+/, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }), title: tr("WhatsApp") }, icone("whatsapp", 18)) : null);
-  const suite = suiteDeLaCarte(d, contact.querySelector(".dsite-appel"));
+  const contact = h("div", { class: "dsite-contact" }, numero ? h("a", { class: "bouton secondaire dsite-ico", href: `https://wa.me/${numero.replace(/^\+/, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }), title: tr("WhatsApp") }, icone("whatsapp", 18)) : null);
+  const suite = suiteDeLaCarte(d);
   return h(
     "li",
     { class: `dsite-carte s-${d.statut}`, "data-id": d.id },

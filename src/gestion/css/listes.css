@@ -35,8 +35,6 @@
 @media (max-width: 719px) { .pf-du { flex-direction: column; align-items: stretch; } .pf-du-gestes .principal { flex: 1 1 100%; } }
 
 /* D18, D19 et D20 : demandes du site (Appeler, suite d'une demande traitée, lieu manquant), voucher sans lieu et « Prévenu par l'hôtel ». */
-.dsite-joindre { margin: 12px 0 0; }
-.dsite-joindre a { min-width: var(--cible); }
 .dsite-suite { display: grid; gap: 4px; margin: 8px 0 0; }
 .dsite-suite:empty { display: none; }
 .dsite-suite .aide { margin: 0; }
@@ -275,7 +273,6 @@ th.montant { text-align: right; }
 .lst .dsite-voir-message { display: block; }
 .lst .dsite-voir-message .lien { min-height: 0; padding: 0; font-size: 12px; }
 .lst .dsite-contact { display: flex; align-items: center; gap: 6px; }
-.lst .dsite-contact .dsite-joindre { margin: 0; }
 .lst .dsite-ico { width: 44px; min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .lst .dsite-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
 .lst .dsite-actions button { min-height: 44px; padding: 0 14px; font-size: 13.5px; }

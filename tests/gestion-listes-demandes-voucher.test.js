@@ -14,7 +14,7 @@ const { envoyerVoucherImage } = await import("../supabase/functions/whatsapp-env
 const { detailsAvecPrevenuHotel, detailsSansPrevenuHotel, prevenuHotel } = await import("../src/gestion/js/prevenu-hotel-calc.mjs");
 const { controlesVoucher, voucherBloque, lieuRenseigne, etatEnvoisVouchers } = await import("../src/gestion/js/operations-calc.mjs");
 const { numeroWhatsApp } = await import("../src/gestion/js/demandes-site-calc.mjs");
-const { numeroAppel, lieuExigePourDemande, avancementDossier, casDeLaDemande, traceTraitement } = await import("../src/gestion/js/demandes-site-suite-calc.mjs");
+const { lieuExigePourDemande, avancementDossier, casDeLaDemande, traceTraitement } = await import("../src/gestion/js/demandes-site-suite-calc.mjs");
 const { EN } = await import("../src/gestion/js/i18n-en.mjs");
 
 // ---- D20 : la règle « lieu manquant », une seule fonction -------------------------------------------------------------------------------------
@@ -128,26 +128,6 @@ test("D19 la pastille : à confirmer tant que rien n'est parti ; périmée si la
 });
 
 // ---- D18 : Appeler, suite d'une demande traitée -------------------------------------------------------------------------------------------------
-test("D18 Appeler : le numéro de la feuille, sinon celui tapé tel quel ; jamais deviné ni complété", () => {
-  assert.equal(numeroAppel({ telephone: "+447700900123" }), "+447700900123");
-  assert.equal(numeroAppel({ telephone: "+447700900123", telephone_saisi: "081 234 5678" }), "+447700900123", "la feuille d'abord");
-  assert.equal(numeroAppel({ telephone_saisi: "081 234 5678" }), "0812345678", "sans indicatif : tel qu'écrit, la carte dit « à vérifier »");
-  assert.equal(numeroAppel({ telephone_saisi: "0041 79 123 45 67" }), "+41791234567", "« 00 » devient « + »");
-  assert.equal(numeroAppel({ telephone_saisi: "+33 6 39 98 00 01" }), "+33639980001");
-  assert.equal(numeroAppel({ telephone_saisi: "+41 79 123 45 67 (WhatsApp)" }), "+41791234567");
-  for (const rien of [{}, null, undefined, { telephone: null }, { telephone: "" }, { telephone_saisi: "" }, { telephone_saisi: "12345" }, { telephone_saisi: "abc" }, { telephone: "0791234567" }]) assert.equal(numeroAppel(rien), "", JSON.stringify(rien));
-  assert.equal(numeroWhatsApp({ telephone: "0791234567" }), "", "un numéro de la feuille sans indicatif n'est pas un numéro WhatsApp");
-  assert.equal(numeroAppel({ telephone: "0791234567", telephone_saisi: "079 123 45 67" }), "0791234567");
-});
-
-test("D18 Appeler : un champ qui porte deux numéros ou trop de chiffres ne donne jamais un numéro collé ; les formats normaux restent", () => {
-  for (const [saisi, attendu] of [
-    ["+41 79 123 45 67", "+41791234567"], ["0041 79 123 45 67", "+41791234567"], ["079 123 45 67", "0791234567"], ["079.123.45.67", "0791234567"], ["(079) 123 45 67", "0791234567"],
-    ["+66 81 234 5678", "+66812345678"], ["+41 79 123 45 67, WhatsApp", "+41791234567"], ["079 123 45 67 (soir)", "0791234567"],
-  ]) assert.equal(numeroAppel({ telephone_saisi: saisi }), attendu, saisi);
-  for (const deux of ["079 123 45 67 / 044 555 66 77", "079 123 45 67/044 555 66 77", "079 123 45 67 ; 044 555 66 77", "079 123 45 67, 044 555 66 77", "079 123 45 67\n044 555 66 77", "079 123 45 67 ou 044 555 66 77", "079 123 45 67 or 044 555 66 77", "079 123 45 67 et 044 555 66 77", "07912345670445556677"]) assert.equal(numeroAppel({ telephone_saisi: deux }), "", JSON.stringify(deux));
-});
-
 test("D20 la demande dit le lieu manquant seulement si son voucher en exigera un : ni location, ni activité ou billet sans heure", () => {
   const d = (o) => ({ produit_id: "4-islands", heure: null, ...o });
   assert.equal(lieuExigePourDemande(d({})), true, "tour en bateau");
@@ -308,110 +288,15 @@ const secret = () => etat.brut.entites.find((e) => e.slug === "excursions" || e.
 // Les comptes de la démo, lus tant qu'on est l'administratrice (un autre compte ne voit pas toute la liste).
 const COMPTES = new Map(etat.brut.profils.map((p) => [p.nom, p.user_id]));
 
-test("écran Demandes du site : Appeler sur chaque demande qui a un numéro, un lien tel: de 44 px, jamais sans numéro", async () => {
+// Le bouton « Appeler » de D18 a été retiré le 07.12.2026 (Jérémy : il ne sert à rien) ; reste WhatsApp.
+test("écran Demandes du site : aucun bouton Appeler, WhatsApp sur les demandes qui ont un numéro", async () => {
   await E.changerEntite(secret().id, { naviguer: false });
-  const vue = await vueDemandesSite();
-  document.body.replaceChildren(vue);
-  await attendre();
-  const cartes = [...document.body.querySelectorAll(".dsite-carte")];
-  assert.ok(cartes.length >= 4, "la démo a plusieurs demandes");
-  let avec = 0;
-  for (const c of cartes) {
-    const d = etat.db.demandes_site.find((x) => x.id === c.getAttribute("data-id"));
-    const lien = c.querySelector(".dsite-joindre a");
-    if (numeroAppel(d)) {
-      avec++;
-      assert.ok(lien, `${d.ref} : un numéro, un bouton Appeler`);
-      assert.equal(lien.getAttribute("href"), `tel:${numeroAppel(d)}`);
-      assert.match(lien.getAttribute("class"), /bouton secondaire petit/, "le même geste que sur Aujourd'hui (petit = 44 px)");
-      assert.match(lien.getAttribute("aria-label"), /^Appeler /);
-      assert.equal(lien.textContent.trim(), "Appeler");
-    } else assert.equal(lien, null, `${d.ref} : pas de numéro, pas de bouton`);
-  }
-  assert.ok(avec >= 3, "des demandes avec numéro, dont une traitée");
-  // Le numéro tapé sans indicatif (« à vérifier ») s'appelle tel qu'écrit.
-  const tom = etat.db.demandes_site.find((d) => d.telephone_saisi === "081 234 5678");
-  assert.equal(document.body.querySelector(`[data-id="${tom.id}"] .dsite-joindre a`).getAttribute("href"), "tel:0812345678");
-});
-
-test("écran Demandes du site : la suite d'une demande traitée dit où est le dossier, ce qui a bougé, et que le refus ne se rouvre pas ici", async () => {
-  await E.changerEntite(secret().id, { naviguer: false });
-  const dossier = etat.db.dossiers[0];
-  const base = { entite_id: secret().id, marque: "secret", produit_id: "4-islands", produit: "4 Islands", date_service: "2026-12-12", adultes: 2, enfants: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), decision: {} };
-  const ajout = (o) => etat.db.demandes_site.push({ id: `essai-${o.ref}`, devise: "THB", ...base, ...o });
-  ajout({ ref: "ESSAI-OUVERT", statut: "confirmee", dossier_id: dossier.id, traitee_le: new Date().toISOString(), decision: { final: { date: "2026-12-12" } } });
-  ajout({ ref: "ESSAI-ABSENT", statut: "confirmee", dossier_id: null, traitee_le: new Date().toISOString(), decision: { final: { date: "2026-12-12" } } });
-  ajout({ ref: "ESSAI-REFUS", statut: "refusee", traitee_le: new Date().toISOString(), decision: { motif: "complet" } });
-  ajout({ ref: "ESSAI-CLASSEE", statut: "classee", traitee_le: new Date().toISOString() });
-  ajout({ ref: "ESSAI-SANS-LIEU", statut: "nouvelle", pickup: "  ", nom: "Essai Sans Lieu" });
-  ajout({ ref: "ESSAI-TAXI-SANS-LIEU", statut: "nouvelle", marque: "taxi", entite_id: etat.brut.entites.find((e) => e.slug === "taxi").id, pickup: null, nom: "Essai Taxi" });
-  ajout({ ref: "ESSAI-AVEC-LIEU", statut: "nouvelle", pickup: "Hotel Sunset" });
-  etat.brut.demandes_site = etat.db.demandes_site;
-  const carte = async (ref, onglet = "toutes") => {
-    location.hash = `#/demandes?onglet=${onglet}`;
-    document.body.replaceChildren(await vueDemandesSite());
-    await attendre(80);
-    return [...document.body.querySelectorAll(".dsite-carte")].find((c) => c.textContent.includes(ref));
-  };
-  const ouvert = await carte("ESSAI-OUVERT");
-  assert.match(ouvert.querySelector(".dsite-suite").textContent, new RegExp(`Pour revenir sur cette confirmation, annulez ou corrigez le dossier ${dossier.ref} depuis sa fiche`));
-  assert.equal(ouvert.querySelector(".dsite-suite a.dsite-ouvrir").getAttribute("href"), `#/dossier/${dossier.id}`);
-  assert.ok(ouvert.querySelector(".dsite-trace"), "qui et quand");
-  assert.match(ouvert.querySelector(".dsite-trace").textContent, /^Confirmée le /);
-  assert.equal(ouvert.querySelectorAll("button").filter((b) => /Rouvrir|Remettre en attente|Annuler la confirmation|Défaire/.test(b.textContent)).length, 0, "dossier vivant : l'écran ne défait rien");
-  assert.match((await carte("ESSAI-ABSENT")).querySelector(".dsite-suite").textContent, /n'est plus disponible/);
-  // D18 (b), migration 280 (décision du 06.12.2026) : une demande refusée ou classée se remet en attente.
-  for (const ref of ["ESSAI-REFUS", "ESSAI-CLASSEE"]) {
-    const c = await carte(ref);
-    assert.match(c.querySelector(".dsite-suite").textContent, ref === "ESSAI-REFUS" ? /remettez la demande en attente/ : /classée sans réponse\. Remise en attente/);
-    assert.equal([...c.querySelectorAll(".dsite-suite button")].filter((b) => b.textContent === "Remettre en attente").length, 1, `${ref} : « Remettre en attente »`);
-  }
-  // Le lieu de pickup manquant d'une demande à traiter : dit tout de suite, par entreprise (excursions : pickup ; taxi : prise en charge).
-  assert.match((await carte("ESSAI-SANS-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque").textContent, /Pas d'hôtel ni de lieu de pickup/);
-  assert.equal((await carte("ESSAI-AVEC-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque"), null);
-  await E.changerEntite(etat.brut.entites.find((e) => e.slug === "taxi").id, { naviguer: false });
-  assert.match((await carte("ESSAI-TAXI-SANS-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque").textContent, /Pas de lieu de prise en charge/);
-  await E.changerEntite(secret().id, { naviguer: false });
-  // Une demande refusée : « Revoir la réponse » et « Remettre en attente » (migration 280), aucun geste qui réécrive le refus lui-même.
-  const refus = await carte("ESSAI-REFUS");
-  assert.deepEqual(refus.querySelectorAll(".dsite-actions button").map((b) => b.textContent.trim()), ["Remettre en attente", "Revoir la réponse"]);
-  for (const ref of ["ESSAI-OUVERT", "ESSAI-ABSENT", "ESSAI-CLASSEE"]) assert.equal((await carte(ref)).querySelectorAll(".dsite-actions button").filter((b) => /Confirmer|Refuser|Rouvrir|Classer/.test(b.textContent)).length, 0, `${ref} : rien à refaire d'ici`);
-});
-
-test("fenêtre du voucher : le blocage dit quoi remplir, enregistre le lieu avec le verrou, refuse un lieu fait d'espaces", async () => {
-  await E.changerEntite(secret().id, { naviguer: false });
-  const r = etat.db.reservations.find((x) => x.entite_id === secret().id && x.statut === "confirme" && x.dossier_id);
-  assert.ok(r, "une réservation de la démo");
-  await etat.store.modifier("reservations", r.id, { lieu_pickup: "" });
-  await E.recharger();
-  const noeud = document.createElement("div");
-  document.body.replaceChildren(noeud);
-  const { vouchersDuDossier } = await import("../src/gestion/js/views/voucher.mjs");
-  const dossier = etat.db.dossiers.find((d) => d.id === r.dossier_id);
-  const client = etat.db.clients.find((c) => c.id === dossier.client_id);
-  const x = vouchersDuDossier(r.dossier_id).find((y) => y.reservation.id === r.id);
-  assert.ok(x, "son voucher");
-  let relu = 0;
-  afficherBlocage({ noeud, x: { ...x, reservation: { ...x.reservation, lieu_pickup: "" } }, client: { ...client, adresse: "" }, booking: false, surEnregistre: async () => { relu++; } });
-  assert.equal(noeud.hidden, false);
-  assert.match(noeud.textContent, /Le voucher ne part pas sans lieu de pickup\./);
-  const champ = noeud.querySelector("#voucher-lieu");
-  assert.equal(champ.getAttribute("lang"), "en", "le lieu s'imprime en anglais");
-  const enregistrer = noeud.querySelector("button.principal");
-  assert.equal(enregistrer.textContent, "Enregistrer le lieu");
-  champ.value = "   ";
-  enregistrer.click();
-  await attendre();
-  assert.match(noeud.querySelector(".erreur-form").textContent, /des espaces ou un tiret ne suffisent pas/);
-  assert.equal(etat.db.reservations.find((y) => y.id === r.id).lieu_pickup || "", "", "rien d'écrit");
-  champ.value = "  Hotel   Sunset  ";
-  enregistrer.click();
-  await attendre(120);
-  assert.equal(etat.db.reservations.find((y) => y.id === r.id).lieu_pickup, "Hotel Sunset", "lieu nettoyé et enregistré");
-  assert.equal(relu, 1, "la fenêtre relit le voucher");
-  assert.equal(voucherBloque(etat.db.reservations.find((y) => y.id === r.id), { ...client, adresse: "" }, x.type || ""), false, "le voucher n'est plus bloqué");
-  // Taxi : la phrase parle de prise en charge.
-  assert.match(phraseBlocage(true), /La confirmation de réservation ne part pas sans lieu de prise en charge/);
+  document.body.replaceChildren(await vueDemandesSite());
+  await attendre(80);
+  assert.ok(document.body.querySelectorAll(".dsite-carte").length >= 4, "la démo a plusieurs demandes");
+  const liens = [...document.body.querySelectorAll(".dsite-carte a")].map((a) => a.getAttribute("href") || "");
+  assert.equal(liens.filter((h) => h.startsWith("tel:")).length, 0);
+  assert.ok(liens.filter((h) => h.startsWith("https://wa.me/")).length >= 3);
 });
 
 // Le temps d'un essai, un autre compte de la démo (l'accueil lit les dossiers sans pouvoir les modifier).
@@ -449,7 +334,7 @@ test("« Classer » relit la demande : traitée entre-temps, elle n'est pas ré�
   d.statut = "nouvelle";
 });
 
-test("droits limités : le compte en lecture seule voit le blocage et Appeler, mais aucun champ, aucun bouton d'écriture, aucune action sur les demandes", async () => {
+test("droits limités : le compte en lecture seule voit le blocage, mais aucun champ, aucun bouton d'écriture, aucune action sur les demandes", async () => {
   await enTantQue("Accueil WhatsApp démo", async () => {
     assert.equal(E.peut("dossiers.ecrire"), false, "le compte d'essai ne modifie pas les dossiers");
     const noeud = document.createElement("div");
@@ -464,7 +349,7 @@ test("droits limités : le compte en lecture seule voit le blocage et Appeler, m
     assert.equal(prevenu.querySelector("button"), null, "pas de droit, pas de « Prévenu par l'hôtel »");
     document.body.replaceChildren(await vueDemandesSite());
     await attendre(80);
-    assert.ok(document.body.querySelectorAll(".dsite-joindre a").length >= 3, "Appeler ne demande aucun droit d'écriture");
+    assert.ok(document.body.querySelectorAll(".dsite-carte").length >= 3, "les demandes se lisent sans droit d'écriture");
     assert.equal(document.body.querySelectorAll(".dsite-actions button").filter((b) => /Confirmer|Modifier|Refuser|Classer|Créer le dossier/.test(b.textContent)).length, 0);
   });
 });
