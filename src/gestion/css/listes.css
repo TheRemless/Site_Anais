@@ -1,41 +1,15 @@
 /* Listes et écrans secondaires (refonte, lot Listes). Chargé à la demande par chargerListesCss() (views/listes-css.mjs).
    Une section par geste, titrée par son numéro (D13, D16…). */
 
-/* D13 : panneau de détail à droite de la liste des dossiers (bureau, 1240 px et plus), dessiné comme la maquette D (07.12.2026). */
-.pd-barre { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 0 8px 0 10px; border-bottom: 1px solid var(--bord-fort); position: sticky; top: 0; z-index: 1; background: var(--surface); }
+/* D13 : panneau à droite de la liste des dossiers (bureau, 1240 px et plus) : la fiche en colonne (css/fiche.css, « Panneau »). Ici, sa place :
+   posé PAR-DESSUS la droite du tableau, rien ne se recompose (le titre, la recherche, les filtres et chaque ligne restent à leur place). */
+.pd-barre { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 4px 8px 4px 10px; border-bottom: 1px solid var(--bord-fort); position: sticky; top: 0; z-index: 3; background: var(--surface); }
 .pd-nav, .pd-actions { display: inline-flex; align-items: center; gap: 4px; }
-.pd-nav .num { margin-left: 6px; font-size: 13px; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.pd-nav .num { margin-left: 6px; font-size: 13px; color: var(--texte-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pd-voisin svg { display: block; }
 .pd-voisin:first-child svg { transform: rotate(180deg); }
-.pd-corps { padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
-.pd-corps h2 { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
-.pd-ref { margin: -6px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; color: var(--texte-2); }
-.pd-ref .ref { font-variant-numeric: tabular-nums; }
-.pd-contact { display: flex; flex-wrap: wrap; gap: 6px; }
-.pd-contact .bouton { min-height: 32px; padding: 0 10px; font-size: 13px; }
-.pd-argent-boite { border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: #f7fafa; padding: 10px 12px; display: grid; gap: 6px; }
-.pd-a-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-weight: 600; }
-.pd-a-tete strong { font-size: 18px; font-variant-numeric: tabular-nums; }
-.pd-a-tete.du { color: #8a5200; }
-.pd-a-tete.alerte { color: var(--danger); }
-.pd-a-tete.ok { color: var(--teal-700); }
-.pd-argent { margin: 0; display: grid; gap: 0; }
-.pd-argent > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--bord); font-size: 13.5px; }
-.pd-argent dt { color: var(--texte-2); }
-.pd-argent dd { margin: 0; font-variant-numeric: tabular-nums; }
-.pd-geste { width: 100%; justify-content: center; }
-.pd-section h3 { margin: 0 0 6px; font-size: 13px; color: var(--texte-2); font-weight: 600; }
-.pd-services { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--bord); }
-.pd-services li { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--bord); font-size: 13px; }
-.pd-services li.aide { display: block; }
-.pd-services small { display: block; color: var(--texte-2); overflow-wrap: anywhere; }
-.pd-services small.ok { color: var(--teal-700); }
-.pd-services .du { color: #8a5200; }
-.pd-services li.annulee .pd-quoi strong, .pd-services li.annulee .pd-prix { color: var(--texte-2); text-decoration: line-through; }
-.pd-quand { font-weight: 600; }
-.pd-quoi strong { font-weight: 600; overflow-wrap: anywhere; }
-.pd-prix { font-variant-numeric: tabular-nums; text-align: right; }
-.pd-notes { margin: 0; white-space: pre-line; overflow-wrap: anywhere; max-height: 9em; overflow: hidden; }
+.lst-table tr.ligne-dossier { cursor: pointer; }
+.lst-table tr.ligne-dossier:focus-visible { outline: 2px solid var(--teal-700); outline-offset: -2px; }
 
 /* D16 (avant la refonte fidèle) : pied de liste, gardé pour les écrans qui l'appellent encore. */
 .pied-liste:not(.lst-pied) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 12px 8px; margin-top: 8px; border-top: 1px solid var(--bord); font-size: var(--texte-s); }
@@ -217,12 +191,12 @@ th.montant { text-align: right; }
 }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .lst-outils { display: none; }
-  .lst-zone.avec-panneau { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
-  .lst-zone.avec-panneau .panneau-dossier { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow-y: auto; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-carte); box-shadow: none; }
 } }
 
 /* Dossiers : largeurs de colonnes de la maquette, colonnes qui s'effacent quand le panneau est ouvert ou la place manque. */
 .lst-dossiers .lst-tete .lst-droite-bureau { display: flex; align-items: center; gap: 8px; }
+/* « Client, réf., téléphone, hôtel » tient entier dans le champ. */
+.lst-dossiers .lst-tete .lst-ch input { width: 284px; max-width: 100%; }
 .lst-filtres-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lst-plusieurs { min-height: var(--cible); font-size: 13px; white-space: nowrap; }
 .lst-aide { margin: 0 0 8px; }
@@ -244,16 +218,8 @@ th.montant { text-align: right; }
 .plus-n { font-size: 12px; color: var(--texte-2); white-space: nowrap; }
 .lst-etape { font-weight: 600; color: var(--teal-700); text-decoration: none; }
 .lst-etape:hover { text-decoration: underline; }
-.lst-zone.avec-panneau .col-etape, .lst-zone.avec-panneau .col-ref { width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; }
-.lst-zone.avec-panneau .tableau-dossiers .col-client { width: 24%; }
-.lst-zone.avec-panneau .tableau-dossiers .col-date { width: 84px; }
-.lst-zone.avec-panneau .tableau-dossiers .col-statut { width: 118px; }
-.lst-zone.avec-panneau .tableau-dossiers .col-total { width: 80px; }
-.lst-zone.avec-panneau .tableau-dossiers .col-reste { width: 96px; }
-.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-statut { width: 150px; }
 @media (max-width: 1180px) { .tableau-dossiers .col-etape { display: none; } .tableau-dossiers th.col-etape, .tableau-dossiers td.col-etape { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } }
 @media (max-width: 1040px) { .tableau-dossiers .col-ref { display: none; } .tableau-dossiers th.col-ref, .tableau-dossiers td.col-ref { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } .tableau-dossiers .col-statut { width: 120px; } }
-@media (min-width: 1240px) and (max-width: 1360px) { .lst-zone.avec-panneau .tableau-dossiers .col-intitule { width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } }
 
 /* Par date : jours, heure, service, client, voucher, prix, contact. */
 .lst-services .col-heure { width: 62px; font-weight: 600; font-size: 13.5px; }
@@ -534,22 +500,18 @@ th.montant { text-align: right; }
 @media (pointer: coarse) { .lst-filtres button, .lst-autres select, .lst-table .lst-ico, .lst .lst-ch input { min-height: var(--cible); height: auto; } .lst-table .lst-ico { width: var(--cible); } }
 .lst-lien-voucher { display: inline-flex; align-items: center; min-height: var(--cible); margin-block: -12px; }
 @media (pointer: coarse) { .lst :is(button, .bouton, select, input:not([type=checkbox], [type=radio])) { min-height: var(--cible); height: auto; } }
-/* Agence, panneau ouvert (revue du 07.12.2026) : les largeurs du tableau d'agence, plus loin, l'emportaient sur celles du panneau ; la référence
-   cachée gardait 120 px et le voyage tombait à zéro (lettres empilées). */
-.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-ref, .lst-zone.avec-panneau .tableau-dossiers.type-ag .col-etape { width: 0; }
-.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-client { width: 20%; }
-.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-statut { width: 168px; }
-.lst-zone.avec-panneau .tableau-dossiers.type-ag .col-total, .lst-zone.avec-panneau .tableau-dossiers.type-ag .col-reste { width: 92px; }
-
-/* Panneau des dossiers (maquette D) : une colonne pleine hauteur collée au bord droit de la fenêtre, un filet à gauche, sans cadre ; il reste en
-   vue pendant le défilement de la liste. La colonne de la liste garde l'en-tête, les outils et le tableau. */
 .lst-colonne { min-width: 0; }
+/* Panneau des dossiers : fixe au bord droit, il commence au haut du tableau (--pd-haut, posé par dossiers-panneau.mjs) et monte avec le
+   défilement jusqu'au haut de la fenêtre. Ouvert, la liste garde sa mise en page : seul le pied des totaux se décale pour rester lisible. */
 @media (min-width: 1240px) {
-  .lst-zone.avec-panneau { grid-template-columns: minmax(0, 1fr) 380px; gap: 0; }
-  .lst-zone.avec-panneau > .lst-colonne { padding-right: 16px; }
-  .lst-zone.avec-panneau > .dossiers-panneau { align-self: stretch; margin: -20px -24px -40px 0; }
-  .lst-zone.avec-panneau .panneau-dossier { position: sticky; top: 0; height: 100dvh; max-height: none; border: 0; border-left: 1px solid var(--bord-fort); border-radius: 0; box-shadow: none; overflow-y: auto; }
+  .lst-zone { --pd-large: 420px; }
+  .lst-zone.avec-panneau > .dossiers-panneau { position: fixed; z-index: 20; top: var(--pd-haut, 0px); right: 0; bottom: 0; width: var(--pd-large); }
+  .lst-zone.avec-panneau .panneau-dossier { height: 100%; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border-left: 1px solid var(--bord-fort); border-top: 1px solid var(--bord-fort); box-shadow: var(--ombre-forte); }
+  .lst-zone.avec-panneau .lst-pied { padding-right: calc(var(--pd-large) - 10px); }
+  .lst-zone.avec-panneau .lst-corps { min-height: 70vh; }
 }
+@media (min-width: 1440px) { .lst-zone { --pd-large: 460px; } }
+@media (min-width: 1800px) { .lst-zone { --pd-large: 540px; } }
 
 /* Tarifs : un tableau groupé par « Partenaire · groupe » (maquette D) ; la ligne ouvre la prestation. */
 .lst-tarifs .col-unite { width: 130px; }
@@ -571,7 +533,7 @@ table.lst-table.lst-trajets { table-layout: auto; }
 .lst-trajets .col-act button { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
 .lst-trajets tr.inactif td { color: var(--texte-2); }
 .lst-trajets .marge .tag { font-size: 11.5px; }
-.tableau-dossiers .col-conf { width: 120px; } .tableau-dossiers .col-com { width: 130px; } .lst-zone.avec-panneau .col-com { width: 0; padding: 0 !important; overflow: hidden; visibility: hidden; font-size: 0; }
+.tableau-dossiers .col-conf { width: 120px; } .tableau-dossiers .col-com { width: 130px; }
 
 /* Fiche client : sa barre propre (maquette D). Au téléphone elle remplace la barre du haut de la coque, collée en haut, pleine largeur. */
 .cf-barre { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
@@ -596,8 +558,6 @@ span.cf-voisin { opacity: 0.35; }
 .lst .dsite-actions { flex-wrap: nowrap; }
 .lst .dsite-actions .principal, .lst .dsite-actions .secondaire { flex: 0 0 auto; }
 .lst .dsite-c-plus .dsite-voir-message { margin: 0; }
-/* Panneau ouvert : la recherche se resserre (maquette), « Nouveau dossier » reste entier. */
-@media (min-width: 1240px) { .lst-zone.avec-panneau .lst-tete .lst-ch input { width: 170px; } .lst-zone.avec-panneau .lst-tete { gap: 12px; } .lst-zone.avec-panneau .lst-onglets a { padding: 0 8px; } }
 .lst-trajets td:nth-child(2) { min-width: 280px; }
 .lst-trajets td.montant, .lst-trajets th.montant, .lst-trajets td.num { width: 1%; white-space: nowrap; }
 .lst-trajets td.col-cie { min-width: 150px; }

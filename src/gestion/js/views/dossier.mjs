@@ -119,6 +119,10 @@ export async function ficheDossier(id) {
   return ficheDossierVue(id);
 }
 
+// Le panneau de la liste des dossiers (dossiers-panneau.mjs) : la même fiche, avec les mêmes gestes, droits et calculs, composée en colonne par
+// `composer`. Le dossier doit être chargé (chargerDossier).
+export const vuePanneau = (id, composer) => ficheDossierVue(id, composer);
+
 // La visite « Ouvrir le service » déjà ancrée : l'entrée d'historique et l'adresse.
 let derniereVisiteVisee = "";
 
@@ -131,7 +135,7 @@ function ouvrirSection(el) {
   if (details) details.open = true;
 }
 
-function ficheDossierVue(id) {
+function ficheDossierVue(id, composer = null) {
   const r = resumeDossier(id);
   if (!r) return introuvable(tr("Dossier introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
   const { dossier: d, client, paiements } = r;
@@ -509,6 +513,7 @@ function ficheDossierVue(id) {
           const acceptation = acceptationAuPaiement(d, dateP.value, rembourse);
           if (acceptation) await modifier("dossiers", d.id, { accepte_le: acceptation });
           toast(rembourse ? tr("Remboursement enregistré.") : tr("Paiement enregistré."));
+          if (fenetrePaiement) fenetrePaiement();
           if (!revenirALaCompta()) rafraichir();
         } catch (err) {
           boutonPaiement.disabled = false;
@@ -545,8 +550,9 @@ function ficheDossierVue(id) {
   };
   // Audit mobile n° 9 : sur téléphone, le formulaire de paiement reste replié derrière un bouton ; chaque chemin vers lui (étape suivante, avancement, ?paiement=1) l'ouvre.
   // Relecture de la PR #360 : replié seulement sous 720 px (comme les sections), affiché comme avant sur ordinateur, et refermable sur téléphone.
-  const largePaiement = window.matchMedia("(min-width: 720px)");
+  const largePaiement = composer ? { matches: false } : window.matchMedia("(min-width: 720px)");
   let paiementOuvert = false;
+  let fenetrePaiement = null;
   const ouvrirFormPaiement = h("button", { class: "secondaire", type: "button", onclick: () => ouvrirPaiement() }, tr("Enregistrer un paiement"));
   const fermerFormPaiement = h("button", { class: "secondaire", type: "button", onclick: () => { paiementOuvert = false; majPaiement(); ouvrirFormPaiement.focus(); } }, tr("Fermer"));
   formPaiement.querySelector(".actions").append(fermerFormPaiement);
@@ -558,11 +564,20 @@ function ficheDossierVue(id) {
     fermerFormPaiement.hidden = large;
   }
   // Rotation ou fenêtre élargie : le formulaire suit la largeur ; l'écoute s'arrête une fois la fiche quittée.
-  suivreLargeur("(min-width: 720px)", formPaiement, majPaiement);
+  if (!composer) suivreLargeur("(min-width: 720px)", formPaiement, majPaiement);
   majPaiement();
   const ouvrirPaiement = ({ defiler = true } = {}) => {
     paiementOuvert = true;
     majPaiement();
+    // Panneau de la liste : la colonne est étroite, la saisie se fait dans une fenêtre qui dit pour qui et protège ce qui est tapé.
+    if (composer) {
+      fermerFormPaiement.hidden = true;
+      // La fenêtre qui se ferme retire les identifiants de son contenu (mouvement.mjs) : ce formulaire resservira, il les reprend.
+      for (const el of zonePaiement.querySelectorAll("[data-id-sortant]")) (el.id = el.getAttribute("data-id-sortant")), el.removeAttribute("data-id-sortant");
+      fenetrePaiement = modal(sensP.value === "rembourse" ? tr("Remboursement au client") : tr("Enregistrer un paiement"), h("div", { class: "modal-corps pd-paiement" }, h("p", { class: "aide" }, `${nomClient(client)}, ${d.ref}`), zonePaiement), { ferme: () => ((fenetrePaiement = null), (paiementOuvert = false), majPaiement()) });
+      montantP.focus();
+      return;
+    }
     ouvrirSection(zonePaiement);
     const doux = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (defiler) formPaiement.scrollIntoView({ block: "center", behavior: doux ? "smooth" : "auto" });
@@ -932,7 +947,8 @@ function ficheDossierVue(id) {
       }
       // Le ménage de la corbeille vient peut-être de mettre en file les fichiers d'anciens dossiers : l'administration générale les efface aussitôt.
       if (estSuperAdmin() && etat.store.viderFichiers) etat.store.viderFichiers().catch(() => {});
-      naviguer("#/dossiers");
+      // Depuis le panneau, on reste sur la liste telle qu'elle est (« Par date », filtre).
+      composer ? rafraichir() : naviguer("#/dossiers");
       toast(tr("Dossier supprimé."));
     }
   };
@@ -1060,7 +1076,7 @@ function ficheDossierVue(id) {
   const premiere = rsDossier.filter((x) => x.statut !== "annule" && x.date_service).sort((a, b) => (a.date_service + (a.heure_pickup || "")).localeCompare(b.date_service + (b.heure_pickup || "")))[0];
   const quand = taxi && plage ? h("span", null, jourRelatif(plage.debut), premiere && premiere.date_service === plage.debut && premiere.heure_pickup ? `, ${String(premiere.heure_pickup).slice(0, 5)}` : "") : !excursions && !taxi && d.date_depart ? h("span", null, tr("Départ le {date}", { date: formatDate(d.date_depart) })) : null;
   const sousTitre = h("p", { class: "f-sous" }, h("span", { class: "num" }, excursions ? d.ref : sousTitreDossier(d)), (excursions && !taxi) || d.annule ? null : pastille(r.statut), quand, lienAgent);
-  const titre = h("h1", { class: "f-titre" }, h("a", { class: "f-nom", href: `#/client/${client.id}`, title: tr("Fiche du client") }, h("span", null, nomClient(client)), icone("chevron-droite", 18)));
+  const titre = h(composer ? "h2" : "h1", { class: "f-titre" }, h("a", { class: "f-nom", href: `#/client/${client.id}`, title: tr("Fiche du client") }, h("span", null, nomClient(client)), icone("chevron-droite", 18)));
   const contact = h(
     "div",
     { class: "f-contact fiche-actions" },
@@ -1192,18 +1208,21 @@ function ficheDossierVue(id) {
         )
       : rsDossier.length ? h("div", { class: "f-bloc resume-commission" }, h("h3", null, tr("Commission")), h("p", { class: "resume-detail" }, tr("Aucun service payé sur place : pas de commission à recevoir."))) : null;
   const nbTaches = etat.db.taches.filter((t) => t.dossier_id === d.id && !t.fait).length;
+  // Dans le panneau, la note se lit et s'écrit au-dessus des onglets : elle n'y est pas redite.
+  const noteDansOnglets = () => (composer || !d.notes ? null : h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()));
   const groupes = [
     taxi
       ? { cle: "services", nom: tr("Course"), contenu: [courseDl(), sectionServices, alertesTaxi, commissionBloc] }
       : !excursions
-        ? { cle: "services", nom: tr("Devis"), contenu: [dl([[tr("Voyage"), voyageTexte(d.bandeau, d.pays) || "…"], plage ? [tr("Dates"), dates] : null, effectifTexte ? [tr("Voyageurs"), effectifTexte] : null]), lignesDevis, docRef && (droit.finances || droit.docs) ? h("p", { class: "f-gestes" }, h("a", { class: "bouton secondaire petit", href: `#/doc/${docRef.id}` }, docRef.type === "devis" ? tr("Ouvrir le devis") : tr("Ouvrir la facture")), !facture && droit.docs && !d.annule ? h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture")) : null) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] }
-        : { cle: "services", nom: tr("Services"), n: etats.total > 1 ? etats.total : null, contenu: [excursions && droit.finances && !rsDossier.length ? h("p", { class: "aide" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] },
+        ? { cle: "services", nom: tr("Devis"), contenu: [dl([[tr("Voyage"), voyageTexte(d.bandeau, d.pays) || "…"], plage ? [tr("Dates"), dates] : null, effectifTexte ? [tr("Voyageurs"), effectifTexte] : null]), lignesDevis, docRef && (droit.finances || droit.docs) ? h("p", { class: "f-gestes" }, h("a", { class: "bouton secondaire petit", href: `#/doc/${docRef.id}` }, docRef.type === "devis" ? tr("Ouvrir le devis") : tr("Ouvrir la facture")), !facture && droit.docs && !d.annule ? h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture")) : null) : null, sectionServices, noteDansOnglets()] }
+        : { cle: "services", nom: tr("Services"), n: etats.total > 1 ? etats.total : null, contenu: [excursions && droit.finances && !rsDossier.length ? h("p", { class: "aide" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")) : null, sectionServices, noteDansOnglets()] },
     { cle: "documents", nom: tr("Documents"), n: null, contenu: [vouchersBloc, documentsBloc, sectionPieces(d)] },
     droit.finances && !taxi ? { cle: "paiements", nom: tr("Paiements"), n: paiements.length || null, contenu: [paiementsBloc, aPayer, commissionBloc] } : null,
-    { cle: "taches", nom: taxi ? tr("Notes") : tr("Tâches"), n: nbTaches || null, contenu: taxi ? [notesBloc, sectionTachesDossier(d.id)] : [sectionTachesDossier(d.id), notesBloc] },
+    { cle: "taches", nom: taxi && !composer ? tr("Notes") : tr("Tâches"), n: nbTaches || null, contenu: composer ? [sectionTachesDossier(d.id)] : taxi ? [notesBloc, sectionTachesDossier(d.id)] : [sectionTachesDossier(d.id), notesBloc] },
     { cle: "historique", nom: tr("Historique"), contenu: [h("div", { class: "f-bloc" }, h("h3", null, tr("Avancement")), avancement), historique] },
   ].filter(Boolean);
-  const zoneGroupes = groupesFiche(d.id, groupes);
+  // Panneau : l'onglet choisi vaut d'un dossier à l'autre (on feuillette les paiements sans le rechoisir à chaque ligne).
+  const zoneGroupes = groupesFiche(composer ? "panneau" : d.id, groupes);
 
   // Origine (téléphone) : qui a envoyé le client et les champs propres du dossier ; au bureau, le rail les porte.
   const apporteur = blocResumeApporteur(d);
@@ -1214,7 +1233,7 @@ function ficheDossierVue(id) {
   const peutEncaisser = droit.finances && droit.paiements && !taxi && !ferme && r.reste > 0 && r.statut !== "sur_place" && r.statut !== "solde" && (!!d.accepte_le || !!facture);
   const encaisserIci = peutEncaisser && (!suivante || suivante.cle !== "paiement");
   const rembourserIci = actionsRemboursement && (!suivante || suivante.cle === "paiement");
-  const encaisser = (classe) => h("button", { class: classe, type: "button", onclick: () => ouvrirPaiement() }, tr("Encaisser"));
+  const encaisser = (classe) => h("button", { class: classe, type: "button", "data-geste": "paiement", onclick: () => ouvrirPaiement() }, tr("Encaisser"));
   const agence = !excursions && !taxi;
   const sousEtape = agence && suivante
     ? suivante.cle === "paiement"
@@ -1225,7 +1244,7 @@ function ficheDossierVue(id) {
     "section",
     { class: "f-etape", "aria-label": tr("Prochaine étape") },
     sousEtape ? h("p", null, sousEtape) : null,
-    rembourserIci ? h("button", { class: "principal", type: "button", onclick: actionsRemboursement.rembourser }, tr("Rembourser")) : gesteSuivant ? h("button", { class: "principal", type: "button", title: gesteSuivant.infobulle || null, onclick: gesteSuivant.faire }, suivante.cle === "paiement" ? tr("Encaisser") : gesteSuivant.rail || gesteSuivant.long) : d.annule && droit.dossiers ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("p", { class: "doux" }, tr("Rien à faire pour l'instant")),
+    rembourserIci ? h("button", { class: "principal", type: "button", "data-geste": "rembourser", onclick: actionsRemboursement.rembourser }, tr("Rembourser")) : gesteSuivant ? h("button", { class: "principal", type: "button", "data-geste": suivante.cle, title: gesteSuivant.infobulle || null, onclick: gesteSuivant.faire }, suivante.cle === "paiement" ? tr("Encaisser") : gesteSuivant.rail || gesteSuivant.long) : d.annule && droit.dossiers ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("p", { class: "doux" }, tr("Rien à faire pour l'instant")),
     encaisserIci ? encaisser("secondaire") : null,
     relancerSolde,
     blocSansSuite || (boutonSansSuite || boutonCarnet ? h("div", { class: "resume-sous-action" }, boutonSansSuite || boutonCarnet) : ligneCarnet)
@@ -1270,6 +1289,9 @@ function ficheDossierVue(id) {
   pied.classList.add("f-pied");
   if (encaisserIci) pied.classList.add("trois");
   if (encaisserIci && suivante && suivante.cle === "voucher") pied.classList.add("etages");
+
+  if (composer)
+    return composer({ dossier: d, client, resume: r, taxi, excursions, voir: droit.finances, tete: [titre, sousTitre, lienDossierLie(d)], contact, avant: [blocDemandesSite(d), bandeauAnnule], rail, notes: droit.dossiers || d.notes ? notesBloc : null, groupes: zoneGroupes, menu: droit.dossiers || droit.supprimer ? boutonMenu("pd-menu") : null, classe: taxi ? " f-taxi" : excursions ? " f-exc" : " f-agence" });
 
   const racine = h(
     "div",
