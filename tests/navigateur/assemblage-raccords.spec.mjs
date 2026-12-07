@@ -112,7 +112,8 @@ test("téléphone, fiche de l'agence : « Montant reçu » de « Enregistrer un 
   let essaye = 0;
   for (const d of donnees.dossiers.filter((x) => x.entite_id === agence && !x.annule)) {
     await gestion.aller(`#/dossier/${d.id}`);
-    const ouvrir = page.getByRole("button", { name: gestion.t("Enregistrer un paiement"), exact: true }).first();
+    // Refonte fidèle (07.12.2026) : « Encaisser » du pied collé ouvre la section des paiements et son formulaire.
+    const ouvrir = page.locator(".f-pied").getByRole("button", { name: gestion.t("Encaisser"), exact: true }).first();
     if (!(await page.locator(".barre-action").count()) || !(await ouvrir.count())) continue;
     await page.evaluate(() => window.scrollTo(0, 0));
     // 1. Le formulaire ouvert par son bouton : le champ du montant prend le focus au-dessus des barres.

@@ -40,7 +40,6 @@
    Un seul DOM : au téléphone, barre propre collée en haut, sections repliables et pied collé ; au bureau, tête en ligne, onglets à gauche
    et rail à droite. Couleurs de la maquette : ambre #8a5200 sur #fdf0dc (attention), teal, danger, comme app.css. */
 .fiche-dossier { --f-ambre: #8a5200; --f-ambre-fond: #fdf0dc; --f-vert: #25653d; min-width: 0; }
-.fiche-dossier > .retour-compta { display: none; }
 .fiche-dossier section { margin-bottom: 0; }
 .fiche-dossier .f-groupe-h { margin: 0; }
 .fiche-dossier .f-groupe-corps > section, .fiche-dossier .f-groupe-corps > .a-payer-partenaires { margin: var(--espace-4) 0 0; }
@@ -54,7 +53,7 @@
 .f-menu-ancre { position: relative; display: inline-flex; }
 .f-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; display: flex; flex-direction: column; width: 260px; padding: var(--espace-1); background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); box-shadow: var(--ombre-forte); }
 .f-menu hr { margin: var(--espace-1) 0; border: 0; border-top: 1px solid var(--bord); }
-.f-menu .f-menu-item { display: flex; align-items: center; gap: var(--espace-2); width: 100%; min-height: var(--cible); padding: 0 var(--espace-3); text-align: left; background: none; border: 0; border-radius: 4px; color: var(--texte); font-weight: 600; font-size: 15px; }
+.f-menu .f-menu-item { display: flex; align-items: center; justify-content: flex-start; gap: var(--espace-2); width: 100%; min-height: var(--cible); padding: 0 var(--espace-3); text-align: left; background: none; border: 0; border-radius: 4px; color: var(--texte); font-weight: 600; font-size: 15px; }
 .f-menu .f-menu-item:hover, .f-menu .f-menu-item:focus-visible { background: var(--teal-100); }
 .f-menu .f-menu-item.danger { color: var(--danger); }
 .f-menu .f-menu-item.danger:hover { background: var(--danger-fond); }
@@ -148,14 +147,12 @@
 .svc-alertes { display: flex; flex-direction: column; gap: var(--espace-2); width: 100%; margin-top: var(--espace-2); }
 .svc-alertes:empty { display: none; }
 .svc-alertes > * { margin: 0; }
-.svc-etat { grid-area: etat; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2); }
+.svc-etat { grid-area: etat; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-1) var(--espace-3); }
 .svc-etat-t { font-size: 13px; }
 .svc-etat-t.attention, .attention { color: var(--f-ambre); font-weight: 600; }
 .svc-etat-t.ok { color: var(--teal-700); font-weight: 600; }
 .svc-etat-t.alerte { color: var(--danger); font-weight: 600; }
 .svc-etat-t.doux { color: var(--texte-2); }
-.svc-etat-b { min-height: 32px; padding: 2px 10px; background: var(--surface); border: 1px solid var(--f-ambre); border-radius: var(--rayon-controle); color: var(--f-ambre); font-weight: 600; font-size: 13px; }
-.svc-etat-b:hover { background: var(--f-ambre-fond); }
 .svc.annulee .svc-titre, .svc.annulee .svc-prix strong { text-decoration: line-through; color: var(--texte-2); }
 .svc.passe .svc-quand { color: var(--texte-2); }
 
@@ -215,7 +212,7 @@
   .f-origine .resume-titre { margin: 0; padding: 0; font-size: 13.5px; }
   .svc { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "quand prix" "corps corps" "etat etat"; }
   .svc-etat:empty { display: none; }
-  .svc-etat-b { min-height: var(--cible); }
+  .svc-envoyer { min-height: var(--cible); }
   .svc-titre { min-height: var(--cible); padding: 10px 0; }
   .f-docs > li > svg { display: none; }
   .f-doc-a .bouton, .f-doc-a button { min-height: var(--cible); }
@@ -254,7 +251,11 @@
   .svc-quand { flex-direction: column; gap: 0; }
   .svc-quand small { font-weight: 400; font-size: var(--texte-xs); color: var(--texte-2); }
   .svc-prix { align-self: start; }
-  .svc-etat { align-self: start; }
+  .svc-etat { align-self: start; flex-direction: column; align-items: flex-start; }
+  /* Au bureau, comme la maquette : un seul bouton ambre, qui dit l'état et l'envoie. */
+  .svc-etat-t.attention:has(+ .svc-envoyer) { display: none; }
+  .svc-envoyer { min-height: 32px; padding: 2px 10px; background: var(--surface); border: 1px solid #8a5200; color: #8a5200; font-weight: 600; font-size: 13px; }
+  .svc-envoyer:hover { background: #fdf0dc; }
   .svc-corps small { font-size: var(--texte-xs); }
   .f-services > .f-gestes { margin-top: var(--espace-3); }
   .f-gauche .f-note { padding: 0; background: none; font-size: var(--texte-s); }

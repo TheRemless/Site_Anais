@@ -807,7 +807,7 @@ function ficheDossierVue(id) {
       case "accepter":
         return { long: tr("Le client a accepté"), court: tr("Devis accepté"), faire: () => accepter() };
       case "voucher":
-        return { long: suivante.voucher.envoi && suivante.voucher.envoi.modifie ? tr("Renvoyer le voucher modifié : {libelle}", { libelle: suivante.voucher.reservation.libelle }) : taxi ? tr("Envoyer la confirmation de réservation : {libelle}", { libelle: suivante.voucher.reservation.libelle }) : tr("Envoyer le voucher : {libelle}", { libelle: suivante.voucher.reservation.libelle }), court: voucherPied(suivante.voucher.reservation), rail: suivante.voucher.envoi && suivante.voucher.envoi.modifie ? tr("Renvoyer le voucher") : (({ date_service: j }) => (taxi ? (j ? tr("Envoyer la confirmation du {date}", { date: formatJourMois(j) }) : tr("Envoyer la confirmation")) : j ? tr("Envoyer le voucher du {date}", { date: formatJourMois(j) }) : tr("Envoyer le voucher")))(suivante.voucher.reservation), faire: () => envoyerVoucher(suivante.voucher) };
+        return { long: suivante.voucher.envoi && suivante.voucher.envoi.modifie ? tr("Renvoyer le voucher modifié : {libelle}", { libelle: suivante.voucher.reservation.libelle }) : taxi ? tr("Envoyer la confirmation de réservation : {libelle}", { libelle: suivante.voucher.reservation.libelle }) : tr("Envoyer le voucher : {libelle}", { libelle: suivante.voucher.reservation.libelle }), court: voucherPied(suivante.voucher.reservation), rail: suivante.voucher.envoi && suivante.voucher.envoi.modifie ? tr("Renvoyer le voucher") : taxi ? tr("Envoyer la confirmation") : tr("Envoyer le voucher"), infobulle: (({ date_service: j }) => (j ? (taxi ? tr("Envoyer la confirmation du {date}", { date: formatJourMois(j) }) : tr("Envoyer le voucher du {date}", { date: formatJourMois(j) })) : null))(suivante.voucher.reservation), faire: () => envoyerVoucher(suivante.voucher) };
       case "facture":
         return { long: tr("Créer la facture"), court: tr("Créer la facture"), faire: creerFacture };
       default:
@@ -1025,7 +1025,7 @@ function ficheDossierVue(id) {
   // Tête : le nom (vers la fiche client), la référence, le statut et la date hors excursions, la responsable, la conversation de l'Assistant.
   const quand = taxi && plage ? h("span", null, jourRelatif(plage.debut), rsDossier[0] && rsDossier[0].heure_pickup ? `, ${String(rsDossier[0].heure_pickup).slice(0, 5)}` : "") : !excursions && !taxi && d.date_depart ? h("span", null, tr("Départ le {date}", { date: formatDate(d.date_depart) })) : null;
   const sousTitre = h("p", { class: "f-sous" }, h("span", null, h("span", { class: "num" }, excursions ? d.ref : sousTitreDossier(d)), responsable), (excursions && !taxi) || d.annule ? null : pastille(r.statut), quand, lienAgent);
-  const titre = h("h1", { class: "f-titre" }, h("a", { class: "f-nom", href: `#/client/${client.id}` }, h("span", null, nomClient(client)), icone("chevron-droite", 18), h("span", { class: "visuellement-cache" }, tr(", fiche du client"))));
+  const titre = h("h1", { class: "f-titre" }, h("a", { class: "f-nom", href: `#/client/${client.id}`, title: tr("Fiche du client") }, h("span", null, nomClient(client)), icone("chevron-droite", 18)));
   const contact = h(
     "div",
     { class: "f-contact fiche-actions" },
@@ -1117,7 +1117,7 @@ function ficheDossierVue(id) {
           excursions ? h("div", { class: "f-bloc-tete" }, h("h3", null, tr("Factures"))) : null,
           r.documents.length ? h("ul", { class: "f-docs" }, [...r.documents.filter((x) => x.type === "devis").map((x) => ligneDoc(x, N_("Devis"))), ...r.documents.filter((x) => x.type === "facture").map((x) => ligneDoc(x, N_("Facture"))), ...r.documents.filter((x) => x.type === "facture_locale").map((x) => ligneDoc(x, N_("Facture locale")))]) : h("p", { class: "vide-court" }, tr("Aucun document.")),
           facture && !locale && droit.docs && !excursions ? h("p", { class: "f-gestes" }, h("button", { class: "secondaire petit", type: "button", onclick: creerLocale }, tr("Créer la facture locale"))) : null,
-          !facture && droit.docs && !d.annule && (excursions || d.accepte_le || r.recu > 0) ? h("p", { class: "f-gestes" }, h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture"))) : null
+          !facture && droit.docs && !d.annule && excursions ? h("p", { class: "f-gestes" }, h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture"))) : null
         )
       : null;
   const notesBloc = h("div", { class: "f-bloc f-notes" }, h("h3", null, tr("Notes internes")), champ(tr("Visibles seulement ici, jamais sur les documents"), notes));
@@ -1145,7 +1145,7 @@ function ficheDossierVue(id) {
     taxi
       ? { cle: "services", nom: tr("Course"), contenu: [sectionServices, alertesTaxi] }
       : !excursions
-        ? { cle: "services", nom: tr("Devis"), contenu: [dl([[tr("Voyage"), voyageTexte(d.bandeau, d.pays) || "…"], plage ? [tr("Dates"), dates] : null, effectifTexte ? [tr("Voyageurs"), effectifTexte] : null]), lignesDevis, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] }
+        ? { cle: "services", nom: tr("Devis"), contenu: [dl([[tr("Voyage"), voyageTexte(d.bandeau, d.pays) || "…"], plage ? [tr("Dates"), dates] : null, effectifTexte ? [tr("Voyageurs"), effectifTexte] : null]), lignesDevis, docRef && (droit.finances || droit.docs) ? h("p", { class: "f-gestes" }, h("a", { class: "bouton secondaire petit", href: `#/doc/${docRef.id}` }, docRef.type === "devis" ? tr("Ouvrir le devis") : tr("Ouvrir la facture")), !facture && droit.docs && !d.annule ? h("button", { class: "secondaire petit", type: "button", onclick: creerFacture }, tr("Créer la facture")) : null) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] }
         : { cle: "services", nom: tr("Services"), n: etats.total > 1 ? etats.total : null, contenu: [excursions && droit.finances && !rsDossier.length ? h("p", { class: "aide" }, tr("Un voucher par réservation (les frais de parc n'en ont pas). Créez d'abord les réservations ci-dessous.")) : null, sectionServices, d.notes ? h("div", { class: "seulement-bureau f-bloc" }, h("h3", null, tr("Notes")), noteLue()) : null] },
     { cle: "documents", nom: tr("Documents"), n: null, contenu: [vouchersBloc, documentsBloc, sectionPieces(d)] },
     droit.finances && !taxi ? { cle: "paiements", nom: tr("Paiements"), n: paiements.length || null, contenu: [paiementsBloc, aPayer, commissionBloc] } : null,
@@ -1168,7 +1168,7 @@ function ficheDossierVue(id) {
     "section",
     { class: "f-etape", "aria-label": tr("Prochaine étape") },
     sousEtape ? h("p", null, sousEtape) : null,
-    rembourserIci ? h("button", { class: "principal", type: "button", onclick: actionsRemboursement.rembourser }, tr("Rembourser")) : gesteSuivant ? h("button", { class: "principal", type: "button", onclick: gesteSuivant.faire }, suivante.cle === "paiement" ? tr("Encaisser") : gesteSuivant.rail || gesteSuivant.long) : d.annule && droit.dossiers ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("p", { class: "doux" }, tr("Rien à faire pour l'instant")),
+    rembourserIci ? h("button", { class: "principal", type: "button", onclick: actionsRemboursement.rembourser }, tr("Rembourser")) : gesteSuivant ? h("button", { class: "principal", type: "button", title: gesteSuivant.infobulle || null, onclick: gesteSuivant.faire }, suivante.cle === "paiement" ? tr("Encaisser") : gesteSuivant.rail || gesteSuivant.long) : d.annule && droit.dossiers ? h("button", { class: "principal", type: "button", onclick: fenetre("ouvrirRetablissement") }, tr("Rétablir le dossier")) : h("p", { class: "doux" }, tr("Rien à faire pour l'instant")),
     encaisserIci ? encaisser("secondaire") : null,
     relancerSolde,
     blocSansSuite || (boutonSansSuite || boutonCarnet ? h("div", { class: "resume-sous-action" }, boutonSansSuite || boutonCarnet) : ligneCarnet)
@@ -1228,6 +1228,15 @@ function ficheDossierVue(id) {
     ),
     pied
   );
+  // Ouverte depuis la Comptabilité : la coque ajoute son lien « Comptabilité » (app.mjs) après le rendu ; il prend la place du retour, dans la barre.
+  if (depuisCompta)
+    setTimeout(() => {
+      const lien = racine.querySelector(":scope > .retour-compta");
+      if (!lien || !retour.isConnected) return;
+      lien.className = "retour-compta f-retour";
+      lien.replaceChildren(icone("chevron-gauche", 20), h("span", null, tr("Comptabilité")));
+      retour.replaceWith(lien);
+    }, 0);
   const services = racine.querySelector("#services");
   const etapes = racine.querySelector(".etapes");
   if (etapes) resumerEtapes(etapes);

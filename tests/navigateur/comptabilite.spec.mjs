@@ -22,7 +22,8 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
   test(`clôturer novembre sans changer d'entreprise, ${viewport.width} px`, async ({ gestion, page }) => {
     await page.setViewportSize(viewport);
     await gestion.demo();
-    const choix = page.locator("#entite-menu, #entite-haut").locator("visible=true");
+    // Au téléphone, la fiche dossier cache la barre du haut (data-tete-propre, refonte fidèle du 07.12.2026) : on lit son menu même caché.
+    const choix = page.locator(viewport === TELEPHONE ? "#entite-haut" : "#entite-menu");
     const menu = () => choix.evaluate((s) => s.selectedOptions[0].textContent);
     expect(await menu()).toBe("Agence démo");
     const bloc = (nom) => page.locator(`.compta-bloc-entreprise[aria-label="${nom}"]`);

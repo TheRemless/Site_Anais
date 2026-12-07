@@ -297,7 +297,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const vente = r.montant_vente !== null && r.montant_vente !== undefined && Number(r.montant_vente) > 0 && peut("finances.voir") ? r.montant_vente : null;
   const menuGestes = Object.fromEntries(menu.map((k) => [k, GESTES[k]]));
   const libelleConf = (envoye, aRenvoyer) => (modeTaxi() ? (aRenvoyer ? tr("Confirmation à renvoyer") : envoye ? tr("Confirmation envoyée") : tr("Confirmation à envoyer")) : aRenvoyer ? tr("Voucher à renvoyer") : envoye ? tr("Voucher envoyé") : tr("Voucher à envoyer"));
-  // L'état du voucher : à envoyer ou à renvoyer, c'est le bouton qui l'envoie ; envoyé, passé ou annulé, un texte.
+  // L'état du voucher en couleur (à envoyer, envoyé, non envoyé, annulé) et, tant qu'il est à envoyer, le bouton qui l'envoie.
   const etatVoucher = annule
     ? h("span", { class: "svc-etat-t alerte" }, tr("Annulé"))
     : !vx
@@ -308,9 +308,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
           ? h("span", { class: "svc-etat-t doux" }, voucherEnvoye ? libelleConf(true, false) : modeTaxi() ? tr("Confirmation non envoyée") : tr("Voucher non envoyé"))
           : voucherEnvoye && !voucherModifie
             ? h("span", { class: "svc-etat-t ok" }, libelleConf(true, false))
-            : ecrit
-              ? h("button", { class: "svc-etat-b", type: "button", onclick: () => envoyerVoucher(vx) }, libelleConf(false, voucherModifie))
-              : h("span", { class: "svc-etat-t attention" }, libelleConf(false, voucherModifie));
+            : [h("span", { class: "svc-etat-t attention" }, libelleConf(false, voucherModifie)), ecrit ? h("button", { class: "secondaire petit svc-envoyer", type: "button", onclick: () => envoyerVoucher(vx) }, voucherModifie ? (modeTaxi() ? tr("Renvoyer la confirmation de réservation") : tr("Renvoyer le voucher")) : modeTaxi() ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")) : null];
   // Sans voucher (agence) : le geste principal de la carte, en petit, à la place de l'état.
   const geste = !vx && principal && !annule ? h("button", { class: "secondaire petit", type: "button", onclick: GESTES[principal][1] }, GESTES[principal][0]) : null;
   const reglement = modeExcursions() && !modeTaxi() ? (r.paye_sur_place ? tr("paiement sur place") : tr("payé chez nous")) : "";
