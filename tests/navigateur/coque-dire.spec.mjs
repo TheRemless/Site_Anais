@@ -289,8 +289,11 @@ test.describe("sans droit de voir l'argent", () => {
         gestion.ou = `${u.nom}, ${e}`;
         const quatrieme = await page.locator(".barre-onglets > ul > li").nth(3).locator("[data-cle]").getAttribute("data-cle");
         await page.locator('.barre-onglets [data-cle="plus"]').click();
+        // « Plus » arrive au toucher (coque-plus.mjs, refonte fidèle du 07.12.2026) : on attend la feuille avant de la lire.
+        await expect(page.getByRole("dialog").last()).toBeVisible();
         const plus = await page.getByRole("dialog").last().locator("a[href]").evaluateAll((l) => l.map((a) => a.getAttribute("href")));
         await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
         expect(["comptabilite", "clients"], gestion.ou).toContain(quatrieme);
         if (quatrieme === "clients") (sansArgent++, expect(plus, gestion.ou).not.toContain("#/comptabilite"));
         else expect(plus, gestion.ou).not.toContain("#/comptabilite");
@@ -324,6 +327,7 @@ test.describe("Plus et l'historique de l'Assistant", () => {
     await gestion.entreprise("Excursions démo");
     const plus = async () => {
       await page.locator('.barre-onglets [data-cle="plus"]').click();
+      await expect(page.getByRole("dialog").last()).toBeVisible();
       const liens = await page.getByRole("dialog").last().locator("a[href]").evaluateAll((l) => l.map((a) => a.getAttribute("href")));
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -116,3 +116,23 @@ export function ongletsBarre({ voitArgent = false } = {}) {
   return ["tableau", "dossiers", "dire", voitArgent ? "argent" : "clients", "plus"];
 }
 
+
+// ---- Menu fidèle à la maquette D (07.12.2026) ------------------------------------------------------------------------------------------
+// La barre latérale ne garde que les écrans de tous les jours : Aujourd'hui, Dossiers (Courses en taxi), Clients, Partenaires (Catalogue en
+// agence), Argent, Assistant, puis Réglages sous un trait. Tout le reste des écrans ouverts à la personne passe dans « Plus » (dépliable sous
+// Réglages au bureau, feuille au téléphone) : aucune entrée ne disparaît.
+// `groupes` : les sections de ecrans() ({ titre, items: [{ cle, … }] }). `agence` : Catalogue avant Partenaires.
+export function partagerMenu(groupes, { agence = false } = {}) {
+  const items = groupes.flatMap((g) => g.items);
+  const a = (cle) => items.find((e) => e.cle === cle) || null;
+  const repertoire = agence ? a("catalogue") || a("partenaires") : a("partenaires") || a("catalogue");
+  const principales = [a("tableau"), a("dossiers"), a("clients"), repertoire, a("comptabilite"), a("agent")].filter(Boolean);
+  const reglages = a("reglages");
+  const pris = new Set([...principales, reglages].filter(Boolean).map((e) => e.cle));
+  const autres = groupes.map((g) => ({ ...g, items: g.items.filter((e) => !pris.has(e.cle)) })).filter((g) => g.items.length);
+  return { principales, reglages, autres };
+}
+
+// L'écran de tous les jours qui porte un écran secondaire : il reste allumé dans la barre (Tarifs sous Partenaires, Demandes du site sous Dossiers…).
+const PARENTS = { soir: "tableau", taches: "tableau", feuille: "tableau", reservations: "dossiers", demandes: "dossiers", tarifs: "partenaires", trajets: "partenaires", regles: "partenaires", "temps-trajets": "partenaires", analyses: "comptabilite", groupe: "comptabilite", salaires: "comptabilite" };
+export const parentDe = (cle) => PARENTS[cle] || null;

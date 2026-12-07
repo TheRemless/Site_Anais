@@ -13,12 +13,14 @@ import { clientsQuiDoivent } from "../comptabilite-calc.mjs";
 import { tr, N_, pluriel, moisLong, langueActive, localeActive } from "../i18n.mjs";
 import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { mesTaches, listeTaches, formulaireTache } from "./taches.mjs";
-import { demandesVisibles } from "./demandes-site.mjs";
 import { aTraiter, trierDemandes, titreDemande, numeroWhatsApp, lienWhatsAppClient } from "../demandes-site-calc.mjs";
 import { sectionCommissionsHier } from "./taxi-hier.mjs";
 import { lienDossier } from "./commun.mjs";
 import { etatRappel, prochainsServices } from "../rappel-h1-calc.mjs";
 import * as C from "../aujourdhui-calc.mjs";
+
+// La règle de demandes-site.mjs (demandesVisibles), recopiée : importer l'écran des demandes tirerait son code (et celui des listes) dans l'accueil.
+const demandesVisibles = () => moduleActif("demandes_site") && peut("dossiers.lire");
 
 const COURTS = { rappels: [N_("rappel"), N_("rappels")], vouchers: [N_("voucher"), N_("vouchers")], factures: [N_("facture"), N_("factures")], confirmations: [N_("confirmation"), N_("confirmations")], relances: [N_("relance"), N_("relances")] };
 const LONGS = { rappels: [N_("rappel pour demain"), N_("rappels pour demain")], vouchers: [N_("voucher à envoyer"), N_("vouchers à envoyer")], factures: [N_("facture à envoyer"), N_("factures à envoyer")], confirmations: [N_("confirmation de demain à envoyer"), N_("confirmations de demain à envoyer")], relances: [N_("solde à relancer"), N_("soldes à relancer")] };

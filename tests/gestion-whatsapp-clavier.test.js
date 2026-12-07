@@ -30,9 +30,11 @@ test("WA-09 : J, K, R hors d'un champ, flèches dans la liste, rien avec une fen
   assert.match(vue, /if \(k === "j" \|\| k === "k"\)/);
   assert.match(vue, /else if \(k === "r"\)/);
   assert.match(vue, /e\.key === "ArrowDown" \|\| e\.key === "ArrowUp"/);
-  // L'aide « ? » les liste pour qui lit la boîte.
+  // L'aide « ? » les liste pour qui lit la boîte. Depuis la refonte fidèle (07.12.2026), l'aide arrive à l'ouverture (coque-aide.mjs) : la coque lui
+  // dit si la personne lit WhatsApp quelque part.
   const app = lire("src/gestion/js/app.mjs");
-  assert.match(app, /litWhatsAppQuelquePart\(\) \? h\("h3", null, tr\("Dans WhatsApp"\)\) : null/);
+  assert.match(app, /m\.ouvrirAideClavier\(\{ whatsapp: litWhatsAppQuelquePart\(\) \}\)/);
+  assert.match(lire("src/gestion/js/coque-aide.mjs"), /whatsapp \? h\("h3", null, tr\("Dans WhatsApp"\)\) : null/);
   for (const t of ["Conversation suivante", "Conversation précédente", "Répondre (aller au champ de saisie)", "Aller au contenu", "Entrée ↵"]) assert.ok(EN_FLUIDE[t], t);
   // Les touches globales (g, n, ?, /) ne prennent pas j, k, r.
   assert.doesNotMatch(app, /k === "j"|k === "r"/);

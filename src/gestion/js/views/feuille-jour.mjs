@@ -17,14 +17,18 @@ import { minutesDe } from "../point-soir-calc.mjs";
 const NOMS_MANQUE = { heure: N_("heure"), hotel: N_("hôtel") };
 
 const CSS = `
-.fj-modal .modal-corps { display: flex; flex-direction: column; gap: 12px; }
+.fj-modal .modal-corps, .fj-ecran { display: flex; flex-direction: column; gap: 12px; }
+.fj-tete { display: flex; flex-direction: column; gap: 4px; }
+.fj-tete h1 { font-size: 20px; }
+.fj-retour { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; align-self: flex-start; font-weight: 600; text-decoration: none; }
+.fj-ecran .fj-sous { margin-top: -12px; }
 .fj-sous { margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
 .fj-jours { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
 .fj-seg { display: inline-flex; border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); overflow: hidden; }
-.fj-seg button { min-height: 44px; padding: 0 14px; background: var(--surface); border: 0; border-left: 1px solid var(--bord-champ); border-radius: 0; color: var(--texte); font-weight: 600; }
+.fj-seg button { min-height: 44px; padding: 0 12px; font-size: var(--texte-s); background: var(--surface); border: 0; border-left: 1px solid var(--bord-champ); border-radius: 0; color: var(--texte); font-weight: 600; }
 .fj-seg button:first-child { border-left: 0; }
 .fj-seg button[aria-pressed="true"] { background: var(--teal-100); color: var(--teal-700); }
-.fj-date { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); font-weight: 600; cursor: pointer; }
+.fj-date { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; font-size: var(--texte-s); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); font-weight: 600; cursor: pointer; }
 .fj-date.choisie { background: var(--teal-100); color: var(--teal-700); }
 .fj-date input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .fj-manque { padding: 10px 12px; background: #fdf0dc; border: 1px solid #e8d49a; border-radius: var(--rayon); color: #5a4300; }
@@ -64,8 +68,23 @@ const telPartenaire = (id) => {
 };
 const estChauffeur = (g) => modeTaxi() || /transfert|transfer|minivan/i.test(`${g.nom || ""} ${(partenaireDe(g.partenaire_id) || {}).categorie || ""}`);
 
+// En fenêtre (Réservations) ou en écran (#/feuille, ouvert d'Aujourd'hui et de Plus, comme la maquette D) : le même contenu.
 export function ouvrirFeuilleDuJour() {
+  const f = feuille();
+  f.fermer = modal(tr("Feuille du jour"), h("div", { class: "modal-corps" }, ...f.noeuds), { large: true, protege: false, classe: "fj-modal" });
+}
+
+// L'écran de la Feuille du jour : « ‹ Aujourd'hui », le titre, puis le contenu. Au téléphone il remplace la barre du haut (data-tete-propre="haut") ;
+// la barre du bas reste.
+export function vueFeuilleDuJour() {
+  const f = feuille();
+  const retour = h("a", { class: "fj-retour", href: "#/" }, icone("chevron-gauche", 18), h("span", null, tr("Aujourd'hui")));
+  return h("div", { class: "fj-ecran", "data-titre": tr("Feuille du jour"), "data-large": "1", "data-tete-propre": "haut" }, h("div", { class: "fj-tete" }, retour, h("h1", null, tr("Feuille du jour"))), ...f.noeuds);
+}
+
+function feuille() {
   poserStyles();
+  const f = { fermer: () => {}, noeuds: [] };
   const [ajd, demain, apresDemain] = joursProposes(aujourdhui());
   // Le soir, la feuille sert à préparer demain ; le jour, elle suit la journée.
   let jour = Number(heureLocale()) >= 17 ? demain : ajd;
@@ -133,7 +152,7 @@ export function ouvrirFeuilleDuJour() {
     return h("li", { class: parti ? "fj-li-parti" : "" },
       h("span", { class: "fj-h" }, l.sorte === "en_cours" ? "" : l.heure || h("span", { class: "attention" }, "--:--"), l.sorte === "retour" ? h("small", null, tr("retour")) : parti ? h("small", null, tr("passé")) : null),
       h("div", { class: "fj-quoi" },
-        h("a", { href: r ? `#/dossier/${r.dossier_id}` : "#/", onclick: (e) => { if (!r) return; e.preventDefault(); fermer(); naviguer(`#/dossier/${r.dossier_id}`); } }, h("strong", null, l.client || l.libelle), l.hotel ? h("span", { class: "fj-hotel" }, [l.hotel, l.chambre ? tr("chambre {n}", { n: l.chambre }) : ""].filter(Boolean).join(", ")) : null),
+        h("a", { href: r ? `#/dossier/${r.dossier_id}` : "#/", onclick: (e) => { if (!r) return; e.preventDefault(); f.fermer(); naviguer(`#/dossier/${r.dossier_id}`); } }, h("strong", null, l.client || l.libelle), l.hotel ? h("span", { class: "fj-hotel" }, [l.hotel, l.chambre ? tr("chambre {n}", { n: l.chambre }) : ""].filter(Boolean).join(", ")) : null),
         h("p", null, [l.libelle, personnesTexte(l.personnes, langueActive())].filter(Boolean).join(", ")),
         (l.options || []).length ? h("p", { class: "doux" }, l.options.map((o) => `+ ${o.libelle_en}${o.qte > 1 ? ` ×${o.qte}` : ""}`).join(" · ")) : null,
         l.precision ? h("p", { class: "doux", lang: "en" }, l.precision) : null,
@@ -189,8 +208,8 @@ export function ouvrirFeuilleDuJour() {
     }
   }
 
-  let fermer = () => {};
   for (const [valeur, libelle] of [[ajd, tr("Aujourd'hui")], [demain, tr("Demain")], [apresDemain, tr("Après-demain")]]) seg.append(h("button", { type: "button", "data-jour": valeur, onclick: () => choisir(valeur) }, libelle));
   dessiner();
-  fermer = modal(tr("Feuille du jour"), h("div", { class: "modal-corps" }, sous, h("div", { class: "fj-jours" }, seg, etiquette), alertes, corps, h("p", { class: "aide" }, tr("Hors réservations annulées. Le texte est en anglais, prêt à coller dans WhatsApp."))), { large: true, protege: false, classe: "fj-modal" });
+  f.noeuds.push(sous, h("div", { class: "fj-jours" }, seg, etiquette), alertes, corps, h("p", { class: "aide" }, tr("Hors réservations annulées. Le texte est en anglais, prêt à coller dans WhatsApp.")));
+  return f;
 }

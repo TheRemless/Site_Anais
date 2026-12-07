@@ -3,7 +3,7 @@
    (container query) : étroit, trois onglets collés en haut avec les jours ; large, le titre et les onglets sur une ligne, la journée dans une boîte
    avec sa bande jointe, la colonne à droite. Jetons de app.css ; --aj-att : le brun « à encaisser » de la maquette (5,9 pour 1 sur blanc). */
 
-.aj { container: aj / inline-size; min-width: 0; --aj-att: #8a5200; --aj-tete: #eef4f4; --aj-col-h: 58px; --aj-colle: calc(61px + env(safe-area-inset-top)); }
+.aj { container: aj / inline-size; min-width: 0; --aj-att: #8a5200; --aj-tete: #eef4f4; --aj-col-h: 58px; --aj-colle: var(--haut-barre); }
 .aj *, .aj *::before, .aj *::after { box-sizing: border-box; }
 .aj :is(h1, h2, h3, p) { margin: 0; }
 .aj .du { color: var(--aj-att); font-weight: 600; }

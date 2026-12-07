@@ -19,6 +19,8 @@ for (const recherche of ["?demo", "?demo=agence"]) {
         for (const { adresse, nom } of await gestion.menu()) {
           gestion.ou = `${gestion.ici}, ${nom} (${adresse})`;
           const lien = page.locator(`.menu-ecrans a[href="${adresse}"]`);
+          // Refonte fidèle (07.12.2026) : les écrans qui ne sont pas de tous les jours se rangent dans « Plus », dépliable sous Réglages.
+          if (!(await lien.isVisible())) await page.locator(".menu-plus > summary").click();
           if ((await gestion.hash()) !== adresse) await gestion.neuf(() => lien.click());
           // L'écran demandé, pas l'accueil où renvoie un écran fermé.
           await expect.soft(lien, gestion.ou).toHaveAttribute("aria-current");

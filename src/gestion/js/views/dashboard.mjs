@@ -254,8 +254,8 @@ function voyages(cx, ids) {
   return h("div", { class: "aj-axe" }, bloc(tr("En voyage"), enVoyage), bloc(tr("Départs dans les 60 prochains jours"), aVenir), !enVoyage.length && !aVenir.length ? h("p", { class: "aj-vide" }, tr("Aucun voyage en cours ni à venir.")) : null);
 }
 
-// « Feuille du jour » : la fenêtre des services d'une date par partenaire ou chauffeur (feuille-jour.mjs, chargée au toucher).
-const boutonFeuille = (classe = "aj-feuille") => h("button", { type: "button", class: `secondaire ${classe}`, onclick: () => import("./feuille-jour.mjs").then((m) => m.ouvrirFeuilleDuJour()) }, icone("taches", 16), h("span", null, tr("Feuille du jour")));
+// « Feuille du jour » : l'écran des services d'une date par partenaire ou chauffeur (#/feuille, feuille-jour.mjs, chargé à l'ouverture).
+const boutonFeuille = (classe = "aj-feuille") => h("a", { class: `bouton secondaire ${classe}`, href: "#/feuille" }, icone("doc", 16), h("span", null, tr("Feuille du jour")));
 
 // ---- L'écran -------------------------------------------------------------------------------------------------------------------------
 export async function tableauDeBord() {
