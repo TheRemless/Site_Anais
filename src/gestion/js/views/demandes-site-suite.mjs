@@ -25,7 +25,8 @@ function trace(d) {
 // « Appeler » : le même geste que sur Aujourd'hui et la fiche client (lien tel:, 44 px). Le numéro tapé sans indicatif (« à vérifier ») s'appelle tel qu'il est écrit.
 function appeler(d) {
   const numero = numeroAppel(d);
-  return numero ? h("p", { class: "dsite-joindre" }, h("a", { class: "bouton secondaire petit", href: `tel:${numero}`, "aria-label": tr("Appeler {nom}", { nom: d.nom || titreDemande(d) }) }, icone("telephone", 16), tr("Appeler"))) : null;
+  // Dans la ligne de la maquette : une icône de 44 px, le mot « Appeler » reste pour le lecteur d'écran.
+  return numero ? h("p", { class: "dsite-joindre" }, h("a", { class: "bouton secondaire petit dsite-ico", href: `tel:${numero}`, "aria-label": tr("Appeler {nom}", { nom: d.nom || titreDemande(d) }), title: tr("Appeler") }, icone("telephone", 18), h("span", { class: "visuellement-cache" }, tr("Appeler")))) : null;
 }
 
 // Le lieu de pickup que le client n'a pas donné : sans lui, le voucher ne partira pas (D20). Dit dès la demande, pour le demander au client avant de confirmer.

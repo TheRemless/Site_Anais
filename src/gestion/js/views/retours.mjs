@@ -5,6 +5,7 @@ import { etat } from "../etat.mjs";
 import { h, vider, toast, confirmer } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
+import { enteteSection } from "./pilotage-tete.mjs";
 import { acces, enAttente, viderLaFile, chargerStyle } from "../retours-envoi.mjs";
 import { libelleEtat, classeEtat, libelleGravite, nomEcran, ligneJournal } from "../retours-calc.mjs";
 
@@ -63,9 +64,21 @@ export async function vueRetours(arg) {
   const onglet = ["notes", "boite", "usage"].includes(arg) ? arg : "";
   const sansEntreprise = !etat.entiteId || !(etat.brut && (etat.brut.entites || []).some((e) => e.id === etat.entiteId));
   const racine = h("div", { class: "st rt-ecran", "data-titre": onglet === "boite" ? tr("Boîte des retours") : onglet === "usage" ? tr("Utilisation de l'outil") : onglet === "notes" ? tr("Ce que l'outil note") : tr("Mes retours"), "data-large": onglet === "boite" || onglet === "usage" ? true : null });
-  const nav = h("nav", { class: "rt-onglets", "aria-label": tr("Retours") }, ONGLETS(voit, sansEntreprise).map(([id, nom]) => h("a", { href: id ? `#/retours/${id}` : "#/retours", "aria-current": id === onglet ? "page" : null }, nom)));
   const corps = h("div", { class: "rt-contenu" });
-  racine.append(h("div", { class: "entete" }, h("div", null, h("h1", null, onglet === "boite" ? tr("Retours reçus") : onglet === "usage" ? tr("Utilisation de l'outil") : tr("Retours")), h("p", { class: "sous" }, onglet === "boite" || onglet === "usage" ? tr("Visible de l'éditeur seul") : tr("Ce qui ne va pas dans l'outil, et ce que vous en avez dit"))), sansEntreprise ? null : h("button", { type: "button", class: "principal", onclick: () => window.G_SIGNALER && window.G_SIGNALER.ouvrir({ ecran: location.hash, dossierId: null }) }, tr("Signaler"))), nav, corps);
+  // Maquette D : le titre moyen et les onglets sur la même ligne. « Signaler » reste à droite (la maquette l'ouvre depuis la feuille Dire seulement).
+  const editeur = onglet === "boite" || onglet === "usage";
+  racine.append(
+    enteteSection({
+      titre: editeur ? tr("Retours reçus") : tr("Mes retours"),
+      sous: editeur ? tr("Visible de l'éditeur seul") : null,
+      onglets: ONGLETS(voit, sansEntreprise).map(([id, nom]) => ({ href: id ? `#/retours/${id}` : "#/retours", libelle: nom, actif: id === onglet })),
+      droite: sansEntreprise ? null : h("button", { type: "button", class: "secondaire petit", onclick: () => window.G_SIGNALER && window.G_SIGNALER.ouvrir({ ecran: location.hash, dossierId: null }) }, tr("Signaler")),
+    }),
+    corps
+  );
+  // Le nom d'avant des onglets, que les essais et les retours de l'éditeur citent.
+  const ongletsRt = racine.querySelector(".pil-onglets");
+  if (ongletsRt) ongletsRt.classList.add("rt-onglets");
   if ((onglet === "boite" || onglet === "usage") && !voit) {
     corps.append(vide(tr("Accès réservé"), tr("Cet écran est réservé au compte éditeur de l'outil.")));
     return racine;

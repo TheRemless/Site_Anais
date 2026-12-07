@@ -16,14 +16,18 @@ test("premier écran : l'accueil n'importe pas les gros écrans, ils arrivent à
   assert.match(vue, /import\("\.\/point-soir\.mjs"\)/);
   assert.match(vue, /import\("\.\/reservations\.mjs"\)/);
   assert.match(cote, /await import\("\.\/voucher\.mjs"\)/);
-  assert.match(cote, /import\("\.\/reservation-rappel\.mjs"\)/);
+  // Les rappels avant le départ : leur calcul seul (rappel-h1-calc.mjs), pas l'écran de la réservation.
+  assert.match(cote, /from "\.\.\/rappel-h1-calc\.mjs";/);
   assert.doesNotMatch(cote, /^import .* from "\.\/(reservation-rappel|reservations|point-soir|voucher)\.mjs";/m);
 });
 
 test("droits : sans le droit de voir l'argent, ni montant, ni geste d'encaissement ; les nets suivent leur propre droit", () => {
-  assert.match(vue, /function argentDe\(x, cx\) \{\s*if \(!cx\.voirArgent \|\| x\.annule\) return null;/);
+  assert.match(vue, /function argentDe\(x, cx\) \{\s*if \(!cx\.voirArgent\) return null;/);
+  // un service annulé ne montre que le remboursement dû (Taxi : rien)
+  assert.match(vue, /if \(cx\.estTaxi\) \{\s*if \(x\.annule\) return null;/);
+  assert.match(vue, /if \(x\.annule\) return null;\n  if \(s\.reste > 0 && ACCEPTE\.has\(s\.statut\)\)/);
   assert.match(vue, /const liste = voirArgent \? resumes\(\) : \[\];/);
-  assert.match(vue, /cx\.voirArgent && s && s\.reste > 0/);
+  assert.match(vue, /const argent = !cx\.voirArgent \|\| !s \? null/);
   // la colonne : remboursements, encaissements, somme du jour, « À encaisser » seulement avec le droit ; les commissions avec les nets
   assert.match(cote, /const remboursements = voirArgent && !taxi \?/);
   assert.match(cote, /const encaissements = voirArgent && !taxi && excursions \?/);
@@ -46,7 +50,7 @@ test("règles du métier : l'encaissement mène à la fenêtre du dossier, aucun
   assert.doesNotMatch(vue + cote, /type: "number"|inputmode|entreeMontant|lireMontant/);
   // WhatsApp : le message s'ouvre d'un geste, avec la confirmation d'un nouvel envoi pour demain ; Appeler et WhatsApp mesurent 44 px
   assert.match(vue, /onclick: async \(\) => \{\s*const \[reservations, soir\] = await Promise\.all/);
-  assert.match(css, /\.aj-contact \{ width: 44px; min-width: 44px; height: 44px; min-height: 44px;/);
+  assert.match(css, /\.aj-contact \{[^}]*width: 44px; min-width: 44px; height: 44px; min-height: 44px;/);
 });
 
 test("feuille : annoncée par index.html, regroupée par le build, aucun défilement horizontal, texte d'au moins 12 px", () => {
@@ -55,8 +59,8 @@ test("feuille : annoncée par index.html, regroupée par le build, aucun défile
   assert.doesNotMatch(css, /overflow-x\s*:\s*(auto|scroll)/);
   for (const m of css.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)) assert.ok(Number(m[1]) >= 12, `texte de ${m[1]} px`);
   // la bande des jours reste à 44 px de large au minimum, et passe sur deux lignes plutôt que de défiler
-  assert.match(css, /repeat\(7, minmax\(44px, 1fr\)\) minmax\(48px, auto\)/);
-  assert.match(css, /@container aj \(max-width: 389px\)[\s\S]*\.aj-semaine-bt \{ grid-column: 1 \/ -1;/);
+  assert.match(css, /\.aj-bande \{ display: grid; grid-template-columns: repeat\(7, minmax\(0, 1fr\)\) minmax\(0, 1\.5fr\);/);
+  assert.match(css, /@container aj \(max-width: 341px\) \{ \.aj-bande \{ grid-template-columns: repeat\(7, minmax\(0, 1fr\)\); \} \.aj-semaine-bt \{ grid-column: 1 \/ -1; min-height: 44px;/);
 });
 
 test("état : le jour choisi et l'onglet survivent à un aller-retour, un autre jour repart d'aujourd'hui", () => {

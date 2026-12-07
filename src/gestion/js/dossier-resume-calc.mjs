@@ -1,6 +1,6 @@
 // Calculs du résumé en tête de la fiche dossier. Aucun accès au navigateur : chaque chiffre vient des fonctions existantes
 // (resumeDossier pour le total, le reçu, le reste et le sur place ; commissionsARecevoir pour les commissions), rien n'est deviné.
-import { commissionsARecevoir } from "./operations-calc.mjs";
+import { commissionsARecevoir, dateFinService } from "./operations-calc.mjs";
 
 const arr = (n) => Math.round(n * 100) / 100;
 const actives = (reservations) => (reservations || []).filter((r) => r.statut !== "annule");
@@ -55,12 +55,14 @@ const voucherAEnvoyer = (x) => !envoye(x.reservation, "client") || !!(x.envoi &&
 //   Secret et Taxi (`excursions`) : envoyer le voucher, puis envoyer la facture et enregistrer un paiement. Le dossier n'entre dans l'outil
 //         qu'une fois la place prise chez le prestataire et le client d'accord (Jérémy, 14.11.2026) : plus d'étapes « demander » ni « confirmer ».
 // Un dossier « tout sur place » n'a rien à encaisser : jamais d'invitation à enregistrer un paiement. Taxi n'a ni facture ni paiement.
-export function actionSuivante({ annule = false, statut, aEnvoyer = null, aRenvoyer = null, avecDevis = false, devisEnvoye = false, accepte = false, facture = false, acompteRecu = false, reservations = [], vouchers = [], reste = 0, excursions = false, taxi = false, droit = {} }) {
+// `aujourdhui` (jour de l'organisation, facultatif) : un service déjà passé n'appelle plus l'envoi de son voucher (maquette D, 07.12.2026) ; il reste « non envoyé » sur sa ligne.
+export function actionSuivante({ annule = false, statut, aEnvoyer = null, aRenvoyer = null, avecDevis = false, devisEnvoye = false, accepte = false, facture = false, acompteRecu = false, reservations = [], vouchers = [], reste = 0, excursions = false, taxi = false, droit = {}, aujourdhui = null }) {
   // Un devis classé sans suite n'a plus de prochaine étape : seule la réouverture est proposée.
   if (annule || statut === "sans_suite") return null;
   const paiement = droit.paiements && droit.finances && !taxi && (accepte || facture) && reste > 0 && statut !== "sur_place" && statut !== "solde" ? { cle: "paiement" } : null;
   if (excursions) {
-    const voucher = droit.finances ? (vouchers || []).find((x) => x.reservation.statut !== "annule" && voucherAEnvoyer(x)) : null;
+    const aVenir = (r) => !aujourdhui || !r.date_service || dateFinService(r) >= aujourdhui;
+    const voucher = droit.finances ? (vouchers || []).find((x) => x.reservation.statut !== "annule" && aVenir(x.reservation) && voucherAEnvoyer(x)) : null;
     if (voucher) return { cle: "voucher", voucher };
     if (droit.docs && aEnvoyer && !taxi) return { cle: "envoyer", type: aEnvoyer.type };
     // Une facture partie puis changée (un service annulé ou retiré, un prix corrigé) : le client a encore l'ancienne. À renvoyer avant d'attendre un paiement.
@@ -86,4 +88,16 @@ export function varianteFacture(variantes, actuelle) {
   const sansAccent = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const pourFacture = (variantes || []).find((v) => /\b(facture|invoice)\b/.test(sansAccent(v.nom)));
   return pourFacture ? { variante: pourFacture.id, manque: false } : { variante: actuelle || "", manque: true };
+}
+
+// État de la commission d'un dossier de taxi (fiche, carte d'argent). Une seule règle, celle de taxi-calc.mjs (commissionsADemander) : la
+// commission d'une course est reçue quand sa réception est datée (`commission_recue_le`), même notée à 0. `nets` : les lignes privées des
+// courses payées sur place, non annulées. « recue » seulement quand toutes sont datées et qu'aucune n'attend son montant (`sansCommission`).
+// null tant que rien n'est prévu (« Montant à saisir » le dit déjà).
+export function etatCommissionCourses(nets, { prevue = 0, sansCommission = 0, passe = false } = {}) {
+  if (!(prevue > 0)) return null;
+  const datees = (nets || []).filter((n) => n && n.commission_recue_le).length;
+  if (datees && datees === (nets || []).length && !(sansCommission > 0)) return "recue";
+  if (datees) return "partie";
+  return passe ? "a_recevoir" : "apres";
 }

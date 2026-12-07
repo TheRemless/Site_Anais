@@ -65,3 +65,21 @@ export async function remplirDuPartenaire(zone, p, apres) {
   const bloc = blocDuPartenaire(p, () => zone.isConnected && apres());
   if (bloc) zone.replaceChildren(bloc);
 }
+
+// Le dû de chaque partenaire pour la liste des partenaires (refonte fidèle, 07.12.2026) : même calcul que « Dû à ce partenaire » (sans relire
+// la banque : la liste se contente de ce qui est déjà chargé). Rend { par: Map(id → texte), total: texte } ; rien sans le droit de voir les nets.
+// `apres` : redessiner la liste quand les sorties en banque sont lues (le dû affiché est alors celui de « Payer » de la fiche).
+export function duParPartenaire(apres = () => {}, cx = contexteEntreprise()) {
+  const par = new Map();
+  if (cx.modeTaxi() || !voitAPayer(cx)) return { par, total: "" };
+  chargerSortisBanque(apres, cx);
+  const toutes = [];
+  for (const p of cx.db.partenaires || []) {
+    if (estApporteur(p)) continue;
+    const aPayer = servicesADuPartenaire(cx.db.reservations, netAvecSortie, p.id, cx.dossiersAnnules()).filter((l) => l.reste > 0).map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste }));
+    if (!aPayer.length) continue;
+    par.set(p.id, cx.formatSommes(aPayer));
+    toutes.push(...aPayer);
+  }
+  return { par, total: toutes.length ? cx.formatSommes(toutes) : "" };
+}

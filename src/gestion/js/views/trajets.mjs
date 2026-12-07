@@ -8,6 +8,7 @@ import { vide, cartes } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { lireArrivee, arriveeTexte } from "../brochure-calc.mjs";
+import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 
 export function vueTrajets() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -72,10 +73,11 @@ export function vueTrajets() {
           h("span", { class: "carte-pied" }, h("span", null, cieNom(t), meilleurs.has(t.id) ? h("span", { class: "tag meilleur" }, tr("meilleur net")) : null, t.fenetres && t.fenetres.length ? h("span", { class: "tag" }, t.periode) : null), modif(t))
         );
       }),
-      h(
+      // Le tableau de la maquette D (refonte fidèle, 07.12.2026), dans sa boîte : la période et le net enfant passent en petit sous leur colonne.
+      h("div", { class: "lst-boite seulement-bureau" }, h(
         "table",
-        { class: "tableau seulement-bureau trajets" },
-        h("thead", null, h("tr", null, [N_("Compagnie"), N_("Trajet"), N_("Départ"), N_("Arrivée"), N_("Durée"), N_("Adulte"), nets ? N_("Net") : null, nets ? N_("Marge") : null, N_("Enfant"), nets ? N_("Net enfant") : null, N_("Période"), ""].filter((x) => x !== null).map((x) => h("th", { scope: "col", class: ["Adulte", "Net", "Marge", "Enfant", "Net enfant"].includes(x) ? "num" : null }, x ? tr(x) : x)))),
+        { class: "lst-table lst-trajets" },
+        h("thead", null, h("tr", null, [N_("Compagnie"), N_("Trajet"), N_("Départ"), N_("Arrivée"), N_("Durée"), N_("Adulte"), nets ? N_("Net") : null, nets ? N_("Marge") : null, N_("Enfant"), ""].filter((x) => x !== null).map((x) => h("th", { scope: "col", class: ["Adulte", "Net", "Marge", "Enfant"].includes(x) ? "montant" : null }, x ? tr(x) : x)))),
         h(
           "tbody",
           null,
@@ -84,22 +86,21 @@ export function vueTrajets() {
             return h(
               "tr",
               { class: masque(t) ? "inactif" : null },
-              h("td", null, h("a", { href: `#/partenaire/${t.partenaire_id}` }, nomPartenaire(t.partenaire_id))),
-              h("td", null, h("strong", null, t.de), " ", icone("fleche", 14), " ", h("strong", null, t.vers), tagMasque(t), detail(t) ? h("span", { class: "sous-ligne" }, detail(t)) : null),
-              h("td", { class: "num" }, t.depart),
-              h("td", { class: "num sec" }, t.arrivee),
-              h("td", { class: "sec" }, t.duree),
-              h("td", { class: "num" }, prix(t.prix_adulte)),
-              nets ? h("td", { class: "num net" }, n && n.net_adulte != null ? prix(n.net_adulte) : "n/d", meilleurs.has(t.id) ? h("span", { class: "tag meilleur" }, tr("meilleur net")) : null) : null,
-              nets ? h("td", { class: "num" }, margeNoeud(t.prix_adulte, n && n.net_adulte)) : null,
-              h("td", { class: "num" }, prix(t.prix_enfant)),
-              nets ? h("td", { class: "num net" }, n && n.net_enfant != null ? prix(n.net_enfant) : "n/d") : null,
-              h("td", { class: "sec" }, t.periode || tr("Toute la période")),
-              h("td", { class: "action-cellule" }, modif(t))
+              h("td", { class: "col-cie" }, h("a", { class: "fort lst-cie", href: `#/partenaire/${t.partenaire_id}` }, nomPartenaire(t.partenaire_id))),
+              // La période ne s'écrit que si elle limite le trajet ; sinon l'infobulle le dit.
+              h("td", { title: periodeSpecifique(t.periode) ? null : tr("Toute la période") }, h("span", { class: "fort" }, t.de, " ", icone("fleche", 14), " ", t.vers), tagMasque(t), detail(t) ? h("small", null, detail(t)) : null),
+              h("td", { class: "num fort" }, t.depart),
+              h("td", { class: "num" }, t.arrivee),
+              h("td", null, t.duree),
+              h("td", { class: "montant" }, prix(t.prix_adulte)),
+              nets ? h("td", { class: "montant" }, n && n.net_adulte != null ? prix(n.net_adulte) : "n/d", meilleurs.has(t.id) ? h("small", { class: "ok" }, tr("meilleur net")) : null) : null,
+              nets ? h("td", { class: "montant" }, margeNoeud(t.prix_adulte, n && n.net_adulte)) : null,
+              h("td", { class: "montant" }, prix(t.prix_enfant), nets && n && n.net_enfant != null ? h("small", null, tr("net {prix}", { prix: prix(n.net_enfant) })) : null),
+              h("td", { class: "col-act" }, modif(t))
             );
           })
         )
-      )
+      ))
     );
   }
   const inverser = h("button", { class: "bouton-icone secondaire", type: "button", "aria-label": tr("Inverser départ et arrivée"), title: tr("Inverser"), onclick: () => { const a = de.value; de.value = vers.value; vers.value = a; dessiner(); } }, icone("inverser"));
@@ -107,7 +108,8 @@ export function vueTrajets() {
   const regles = etat.db.partenaires.filter((p) => etat.db.trajets.some((t) => t.partenaire_id === p.id) && p.regles && (p.regles.checkin || p.regles.annulation));
   return h(
     "div",
-    { "data-titre": tr("Trajets"), "data-large": true },
+    { class: "lst lst-sec", "data-titre": tr("Trajets"), "data-large": "1" },
+    teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("trajets") }),
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Trajets en bateau")), h("p", { class: "sous" }, tr("{n} départs. Choisissez un départ et une arrivée pour comparer les compagnies.", { n: etat.db.trajets.filter((t) => !masque(t)).length }))), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => ouvrirTrajet({ partenaire_id: cie.value || null }, rafraichir) }, tr("Nouveau trajet")) : null),
     h("div", { class: "barre-outils chercheur" }, h("div", { class: "champ" }, h("label", { for: "t-de" }, tr("Départ")), de), h("div", { class: "champ inverser" }, inverser), h("div", { class: "champ" }, h("label", { for: "t-vers" }, tr("Arrivée")), vers), h(
       "details",

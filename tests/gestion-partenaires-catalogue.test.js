@@ -35,10 +35,12 @@ test("écran Trajets : la case « Afficher les masqués » rend les trajets masq
   assert.match(vue, /class: masque\(t\) \? "inactif" : null/, "les lignes masquées sont grisées");
 });
 
-test("liste des partenaires : case « Afficher les partenaires masqués », cartes grisées, réactivation depuis la fiche (n° 5)", () => {
+test("liste des partenaires : case « Afficher les partenaires masqués », lignes grisées, réactivation depuis la fiche (n° 5)", () => {
   const vue = lire("views/partenaires.mjs");
   assert.match(vue, /id: "voir-masques"/);
-  assert.match(vue, /masque \? "carte inactif" : "carte"/);
+  // Refonte fidèle (07.12.2026) : une ligne dense par partenaire, grisée et marquée « masqué », au téléphone comme au bureau.
+  assert.match(vue, /h\("li", \{ class: x\.masque \? "inactif" : null \}/);
+  assert.match(vue, /h\("tr", \{ class: `ligne\$\{x\.masque \? " inactif" : ""\}`/);
   assert.match(vue, /basculerPartenaire\(p, true, rafraichir\)/, "un bouton réactive le partenaire");
   assert.match(lire("views/tarifs.mjs"), /\{nom\} \(masqué\)/, "le filtre Tarifs garde les partenaires masqués, marqués");
 });

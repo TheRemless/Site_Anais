@@ -34,7 +34,8 @@ test("D5 : une facture partie puis modifiée entre dans « À faire » avec fich
 
 test("D5 : la colonne d'Aujourd'hui demande les renvois, ne redit pas un remboursement et lit le calcul sans module neuf", () => {
   const cote = lire("src/gestion/js/views/aujourdhui-cote.mjs");
-  assert.match(cote, /aFaire\(voirArgent \? rs : resumes\(\), ajd, reglages\(\), \{ fiche: true, facturesARenvoyer: lire\.renvois \}\)\.filter\(\(t\) => t\.type !== "a_rembourser"/);
+  assert.match(cote, /aFaire\(voirArgent \? rs : resumes\(\), ajd, reglages\(\), \{ fiche: true, facturesARenvoyer: lire\.renvois \}\)\)/);
+  assert.match(cote, /suiviDe\(\)\.filter\(\(t\) => t\.type !== "a_rembourser"/);
   assert.match(cote, /const renvoisPermis = !taxi && peut\("documents\.ecrire"\);/, "le droit d'écrire les documents, comme « Renvoyer la facture » de la fiche ; jamais en Taxi");
   assert.match(cote, /const \{ etatEnvoi, factureARenvoyer \} = await import\("\.\/dossier\.mjs"\);/);
   assert.match(lire("src/gestion/js/views/dossier.mjs"), /export \{ etatEnvoi \} from "\.\.\/documents-calc\.mjs";\nexport \{ factureARenvoyer \} from "\.\.\/dossier-resume-calc\.mjs";/);
@@ -44,7 +45,9 @@ test("D5 : la colonne d'Aujourd'hui demande les renvois, ne redit pas un rembour
 });
 
 test("D16 : les demandes du site dans la palette, chargées à son ouverture, jamais au premier écran", () => {
-  const app = lire("src/gestion/js/app.mjs");
+  // Refonte fidèle (07.12.2026) : la palette « / » est sortie de app.mjs vers coque-recherche.mjs, chargée à son ouverture.
+  assert.doesNotMatch(lire("src/gestion/js/app.mjs"), /^import .*(palette-demandes-calc|demandes-site-calc|coque-recherche)\.mjs/m);
+  const app = lire("src/gestion/js/coque-recherche.mjs");
   assert.doesNotMatch(app, /^import .*(palette-demandes-calc|demandes-site-calc)\.mjs/m);
   assert.match(app, /if \(!paletteSite && siteVisible\(\)\)\n\s+Promise\.all\(\[import\("\.\/palette-demandes-calc\.mjs"\), import\("\.\/demandes-site-calc\.mjs"\)\]\)/);
   assert.match(app, /if \(paletteSite && siteVisible\(\)\) \{/);
@@ -61,7 +64,7 @@ test("D6 : le bouton WhatsApp de la fiche propose les modèles (plus de lien vid
   const fiche = lire("src/gestion/js/views/dossier.mjs");
   assert.doesNotMatch(fiche, /wa\.me/, "plus de conversation ouverte sans texte");
   assert.match(fiche, /const ecrireWhatsApp = \(\) => import\("\.\/messages\.mjs"\)\.then\(\(m\) => m\.ouvrirModelesWhatsApp\(\{ dossierId: d\.id \}\)\);/);
-  assert.equal((fiche.match(/onclick: ecrireWhatsApp/g) || []).length, 2, "en-tête et barre du téléphone");
+  assert.equal((fiche.match(/onclick: ecrireWhatsApp/g) || []).length, 1, "un seul bouton WhatsApp, dans la tête de la fiche au téléphone comme au bureau (refonte fidèle, 07.12.2026)");
   const changer = lire("src/gestion/js/views/prestataire.mjs");
   assert.match(changer, /const reportable = !!r\.date_service && modeExcursions\(\);/);
   assert.match(changer, /if \(!\(await sauver\(""\)\)\) \{\n\s+date\.value = avant\.date;\n\s+heure\.value = avant\.heure;/, "un refus (facture partie, confirmation refusée) remet les champs");
@@ -81,7 +84,7 @@ test("D19 et D21 : pastille et relance par des modules déjà chargés à la dem
   assert.match(fiche, /Promise\.all\(\[import\("\.\/voucher-envoi-blocage\.mjs"\), import\("\.\/listes-css\.mjs"\)\]\)/);
   assert.match(fiche, /const relancerSolde = droit\.finances && !excursions && !taxi && r\.reste > 0 \?/);
   assert.match(fiche, /import\("\.\/messages-dossier\.mjs"\)\.then\(\(m\) => \{\n\s+if \(!m\.soldeEnRetard\(/);
-  assert.match(cote, /const relance = \(t\) => listes && agence && voirArgent && \(t\.type === "solde_du" \|\| t\.type === "solde_proche"\) && listes\.soldeEnRetard\(/);
+  assert.match(cote, /const enRetard = \(t\) => !!listes && agence && voirArgent && \(t\.type === "solde_du" \|\| t\.type === "solde_proche"\) && listes\.soldeEnRetard\(/);
   assert.match(lire("src/gestion/js/views/messages-dossier.mjs"), /^export \{ soldeEnRetard \} from "\.\.\/messages-calc\.mjs";$/m);
 });
 
@@ -204,7 +207,9 @@ test("constat 12 : « Aujourd'hui » écrit le jour du fuseau de l'entreprise, q
     assert.deepEqual(r, { jour: "2026-12-06", longue: "Dimanche 6 décembre" }, `appareil en ${tz}`);
   }
   const dash = lire("src/gestion/js/views/dashboard.mjs");
-  assert.match(dash, /h\("p", \{ class: "sous" \}, dateLongue\(jourLocal\(\)\)\)/);
+  // Refonte fidèle (07.12.2026) : seule l'Agence dit la date à côté du titre ; elle vient du jour de l'entreprise (memo.ajd = jourLocal()).
+  assert.match(dash, /h\("span", \{ class: "aj-date" \}, dateLongue\(memo\.ajd\)\)/);
+  assert.match(dash, /const ajd = jourLocal\(\);/);
   assert.doesNotMatch(dash, /dateLongue\(\)/, "aucune date d'appareil à l'écran");
 });
 

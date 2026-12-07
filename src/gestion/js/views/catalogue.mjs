@@ -4,6 +4,7 @@ import { entreeMontant, montrerCompris, montantDuChamp } from "./champ-montant.m
 import { lireMontant } from "../montant-calc.mjs";
 import { formatMontant } from "../calc.mjs";
 import { tr, N_ } from "../i18n.mjs";
+import { teteSection } from "./listes-commun.mjs";
 
 const GENRES = [
   ["formule", N_("Formules"), N_("Un bloc avec son titre et sa liste de prestations, éventuellement avec un prix par jour.")],
@@ -57,31 +58,42 @@ function formulaire(entree, apres) {
   return noeud;
 }
 
+// Dessiné comme la maquette D (refonte fidèle, 07.12.2026) : titre moyen et « Nouvelle entrée » sur une ligne, puis un seul tableau groupé
+// par genre (Formules, Régions et villes, Suppléments), libellé avec ses prestations en petit, prix, « Proposé » ou « Masqué ». Au téléphone,
+// une ligne dense par entrée sous le titre de son genre.
+const TELEPHONE_MQ = "not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)";
 export function catalogue() {
   const ouvrir = (entree) => {
     const fermer = modal(entree.id ? tr("Modifier l'entrée") : tr("Nouvelle entrée"), formulaire(entree, () => (fermer(), naviguer(location.hash))));
   };
+  const ecrit = peut("catalogue.ecrire");
+  const devise = reglages().devise || "";
+  const groupes = GENRES.map(([genre, titre, aide]) => [genre, titre, aide, etat.db.catalogue.filter((x) => x.kind === genre).sort((a, b) => (a.ordre || 0) - (b.ordre || 0))]);
+  const sous = (x) => (x.kind === "formule" ? [x.intro, (x.puces || []).join(", ")].filter(Boolean).join(" ") : "");
+  const prixDe = (x) => (x.prix != null ? formatMontant(x.prix).replace(devise, "").trim() : tr("Variable"));
+  const modifierBtn = (x) => (ecrit ? h("button", { class: "secondaire petit", type: "button", "aria-label": tr("Modifier « {libelle} »", { libelle: x.libelle }), onclick: () => ouvrir(x) }, tr("Modifier")) : null);
+  const corps = matchMedia(TELEPHONE_MQ).matches
+    ? h("ul", { class: "lst-liste" }, groupes.map(([, titre, aide, lignes]) => [
+        h("li", { class: "l-groupe", title: tr(aide) }, tr(titre), h("span", { class: "n" }, String(lignes.length))),
+        lignes.length ? lignes.map((x) => h("li", null, h("div", { class: "lst-ligne lst-cat" }, h("span", { class: "l1" }, h("strong", null, x.libelle), h("span", { class: "num" }, x.prix != null ? formatMontant(x.prix) : tr("Variable"))), sous(x) ? h("span", { class: "l2 doux" }, sous(x)) : null, h("span", { class: "l3" }, h("span", null, x.actif ? tr("Proposé") : tr("Masqué")), modifierBtn(x))))) : h("li", null, h("p", { class: "lst-ligne doux" }, tr("Aucune entrée."))),
+      ]))
+    : h("div", { class: "lst-boite lst-boite-catalogue" }, h(
+        "table",
+        { class: "lst-table lst-catalogue" },
+        h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Libellé")), h("th", { scope: "col", class: "montant col-prix" }, tr("Prix {devise}", { devise })), h("th", { scope: "col", class: "col-ed" }, tr("Dans les devis")), h("th", { scope: "col", class: "col-act" }, h("span", { class: "visuellement-cache" }, tr("Modifier"))))),
+        groupes.map(([, titre, aide, lignes]) => h("tbody", null,
+          h("tr", { class: "groupe" }, h("th", { colspan: "4", scope: "rowgroup", title: tr(aide) }, tr(titre), h("span", { class: "n" }, String(lignes.length)))),
+          lignes.length
+            ? lignes.map((x) => h("tr", null, h("td", null, h("span", { class: "fort" }, x.libelle), sous(x) ? h("small", null, sous(x)) : null), h("td", { class: "montant col-prix" }, prixDe(x)), h("td", { class: `col-ed${x.actif ? "" : " doux"}` }, x.actif ? tr("Proposé") : tr("Masqué")), h("td", { class: "col-act" }, modifierBtn(x))))
+            : h("tr", null, h("td", { colspan: "4", class: "doux" }, tr("Aucune entrée.")))
+        ))
+      ));
   return h(
     "div",
-    { "data-titre": tr("Catalogue") },
-    h("div", { class: "entete" }, h("h1", null, tr("Catalogue")), peut("catalogue.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => ouvrir({}) }, tr("Nouvelle entrée")) : null),
-    h("p", { class: "sous" }, tr("Les formules et les prix que vous reprenez souvent dans les devis. Un prix modifié ici ne change pas les documents déjà créés.")),
-    GENRES.map(([genre, titre, aide]) => {
-      const lignes = etat.db.catalogue.filter((x) => x.kind === genre).sort((a, b) => (a.ordre || 0) - (b.ordre || 0));
-      return h(
-        "section",
-        null,
-        h("h2", null, tr(titre)),
-        h("p", { class: "aide" }, tr(aide)),
-        lignes.length
-          ? h(
-              "table",
-              { class: "tableau simple" },
-              h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Libellé")), h("th", { scope: "col", class: "num" }, tr("Prix")), h("th", { scope: "col" }, tr("Éditeur")), h("th", null))),
-              h("tbody", null, lignes.map((x) => h("tr", null, h("td", { "data-label": tr("Libellé") }, x.libelle), h("td", { class: "num", "data-label": tr("Prix") }, x.prix != null ? formatMontant(x.prix) : "variable"), h("td", { "data-label": tr("Éditeur") }, x.actif ? tr("Proposé") : tr("Masqué")), h("td", { class: "action-cellule" }, peut("catalogue.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrir(x) }, tr("Modifier")) : null))))
-            )
-          : h("p", { class: "vide-court" }, tr("Aucune entrée."))
-      );
-    })
+    { class: "lst lst-catalogue-ecran", "data-titre": tr("Catalogue") },
+    teteSection({ titre: tr("Catalogue"), droite: ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrir({}) }, tr("Nouvelle entrée")) : null }),
+    // L'explication de l'écran, en une ligne discrète (une infobulle ne se lit pas au doigt).
+    h("p", { class: "aide lst-aide-discrete" }, tr("Les formules et les prix que vous reprenez souvent dans les devis. Un prix modifié ici ne change pas les documents déjà créés.")),
+    corps
   );
 }

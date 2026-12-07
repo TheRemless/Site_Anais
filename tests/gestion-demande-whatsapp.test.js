@@ -83,7 +83,9 @@ test("demande sans numéro (avant le 17.11) : pas de lien, la carte le dit, la r
   assert.match(vue, /tr\("Pas de numéro WhatsApp"\)/);
   assert.match(vue, /tr\("Numéro à vérifier : \{saisi\}", \{ saisi: d\.telephone_saisi \}\)/);
   assert.match(vue, /if \(!numeroWhatsApp\(d\)\) return null;/, "pas de bouton WhatsApp sans numéro");
-  assert.match(vue, /numeroWhatsApp\(d\) \? h\("button"[^\n]*ouvrirSansMessage/, "« Il n'a pas écrit » seulement avec un numéro");
+  // Refonte fidèle (maquette D) : « Il n'a pas écrit » est dans le menu « … » de la ligne, toujours seulement avec un numéro.
+  assert.match(vue, /const numero = numeroWhatsApp\(d\);/);
+  assert.match(vue, /\.\.\.\(numero \? \[\[tr\("Il n'a pas écrit"\), \(\) => ouvrirSansMessage\(d\)\]\] : \[\]\)/, "« Il n'a pas écrit » seulement avec un numéro");
 });
 
 test("lien wa.me : chiffres seuls, texte encodé, rien d'envoyé par l'outil", () => {

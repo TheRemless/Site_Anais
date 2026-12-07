@@ -231,7 +231,9 @@ test("plus d'entrée « Coller une confirmation » ni « Coller une demande » :
   assert.match(lire("etat.mjs"), /export const confirmationPermise = \(\) => !!etat\.brut && \(estSuperAdmin\(\) \|\| estAdmin\(\)\)/);
   assert.match(lire("views/agent.mjs"), /estCourse\(c\)\) r = !confirmationPermise\(\) \? \{ ok: false/);
   assert.match(lire("views/agent.mjs"), /!ressembleAConfirmation\(c\.donnees\.course\.texte/);
-  for (const f of ["views/dashboard.mjs", "views/dossiers.mjs"]) assert.match(lire(f), /boutonAssistant\(\), h\("a"/, f);
+  // Refonte fidèle (07.12.2026, maquette D) : ni Aujourd'hui ni Dossiers n'ont plus de bouton Assistant ; l'Assistant s'ouvre par « Dire ou coller »
+  // de la coque, présent sur chaque écran.
+  for (const f of ["views/dashboard.mjs", "views/dossiers.mjs"]) assert.doesNotMatch(lire(f), /Coller une confirmation|Coller une demande/, f);
   assert.match(lire("views/commun.mjs"), /export const boutonAssistant = \(\) =>/);
   assert.doesNotMatch(lire("views/commun.mjs"), /boutonConfirmation/);
   const app = lire("app.mjs");

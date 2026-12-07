@@ -229,7 +229,8 @@ test("point 4 et 9 : le nom coche la case, « Dossier » ouvre la fiche ; la not
   assert.equal(retourEncaisser(note, { maintenant: t0 + 60000, dossierId: "D2" }), null, "un autre dossier");
   assert.ok(retourEncaisser(note, { maintenant: t0 + 60000, dossierId: "D1" }), "même après un passage par un document du dossier");
   assert.equal(retourEncaisser("pas du json", { maintenant: t0 }), null);
-  assert.match(source("views/dossier.mjs"), /retourVersEncaisser\(d\.id\) \? h\("a", \{ class: "retour", href: "#\/encaisser" \}/);
+  // Refonte fidèle (07.12.2026) : le retour de la barre de la fiche y ramène, « ‹ À encaisser ».
+  assert.match(source("views/dossier.mjs"), /retourVersEncaisser\(d\.id\) \? \{ libelle: N_\("À encaisser"\), href: "#\/encaisser" \}/);
 });
 
 test("point 5 : l'aperçu de facture vient d'apercuFacture et dit pourquoi une facture garde l'ancien prix", () => {

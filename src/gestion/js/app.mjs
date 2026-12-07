@@ -24,7 +24,7 @@ import { peutVoirReleves } from "./releves-calc.mjs";
 // Signaler (lot du 06.12.2026) : pose window.G_SIGNALER, la feuille et les écrans se chargent à la demande (retours-porte.mjs).
 import { demarrerRetours, arreterRetours } from "./retours-porte.mjs";
 // Coque (lot du 30.11.2026) : squelette, menu, écrans ouverts par leur adresse, focus au retour.
-import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus, ongletsBarre } from "./coque-calc.mjs";
+import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertureEcran, messageFermeture, messageIntrouvable, descripteurFocus, ongletsBarre, partagerMenu, parentDe } from "./coque-calc.mjs";
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
 import { pastilleAssistant, ecouterPastille, chargerPastille } from "./agent-envois.mjs";
 import { marqueUnifiee } from "./espace-unifie-calc.mjs";
@@ -82,6 +82,8 @@ const ROUTES = [
   [/^#\/groupe$/, "groupe", vers(() => import("./views/groupe.mjs"), "vueGroupe")],
   [/^#\/taches$/, "taches", vers(() => import("./views/taches.mjs"), "vueTaches")],
   [/^#\/soir$/, "soir", vers(() => import("./views/point-soir.mjs"), "vuePointSoir")],
+  // Feuille du jour en écran, comme la maquette D (07.12.2026) ; Réservations l'ouvre encore en fenêtre.
+  [/^#\/feuille$/, "feuille", vers(() => import("./views/feuille-jour.mjs"), "vueFeuilleDuJour")],
   [/^#\/composants$/, "composants", vers(() => import("./views/composants.mjs"), "vueComposants")],
   // Import de tableurs et champs de l'agence (29.11.2026, constats AU-02 et AU-07).
   [/^#\/import\b(?:\?.*)?$/, "import", vers(() => import("./views/import.mjs"), "vueImport")],
@@ -115,7 +117,7 @@ function avancerEcransDesOnglets() {
   // Les plus légers et les plus ouverts d'abord : la liste des dossiers (14 Ko), la fiche, puis les onglets du téléphone dans leur ordre.
   const ADRESSES = { tableau: "#/", agent: "#/agent", dossier: "#/dossier/x" };
   // La feuille Dire (ouverte depuis la barre, y compris hors connexion), puis WhatsApp, passé dans « Plus » avec la refonte.
-  const suite = [...new Set(["dossiers", "dossier", "reservations", "clients", ...ongletsMobiles(), "dire", ...(whatsappVisible() ? ["whatsapp"] : [])])].filter((cle) => fichiers[cle]);
+  const suite = [...new Set(["dossiers", "dossier", "reservations", "clients", ...ongletsMobiles(), "dire", "plus", "recherche", ...(whatsappVisible() ? ["whatsapp"] : [])])].filter((cle) => fichiers[cle]);
   const lus = new Set();
   // Télécharger ne coûte rien au processeur : dès l'accueil affiché, quatre fichiers à la fois. Lire le code, si : seulement quand la page est au repos.
   const repos = () => new Promise((f) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 5000 }) : setTimeout(f, 300)));
@@ -139,6 +141,11 @@ function avancerEcransDesOnglets() {
       if (!(await libre())) return;
       if (cle === "dire") {
         await chargerDire();
+        continue;
+      }
+      // La feuille « Plus » (coque-plus.mjs, refonte fidèle du 07.12.2026) : gardée pour s'ouvrir hors connexion.
+      if (cle === "plus" || cle === "recherche") {
+        await (cle === "plus" ? import("./coque-plus.mjs") : chargerRecherche());
         continue;
       }
       const route = ROUTES.find(([re]) => re.test(ADRESSES[cle] || `#/${cle}`));
@@ -320,9 +327,9 @@ function ecrans() {
   const demandes = siteVisible() ? aTraiter(etat.db.demandes_site || []).length : 0;
   const whatsapp = whatsappVisible() ? badgeWhatsApp(etat.brut.whatsapp_conversations || [], etat.brut.whatsapp_propositions || []) : 0;
   return [
-    { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "soleil" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages types"), cle: "messages", icone: "messages" })] },
+    { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "calendrier" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages types"), cle: "messages", icone: "messages" })] },
     { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" })] },
-    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), ...si(agentVisible() && historiqueAssistant(), { href: ADRESSE_HISTORIQUE, libelle: tr("Ce que l'Assistant a fait"), cle: "agent-historique", icone: "journal" }), { href: "#/dossiers", libelle: tr("Dossiers"), cle: "dossiers", icone: "dossiers" }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
+    { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), ...si(agentVisible() && historiqueAssistant(), { href: ADRESSE_HISTORIQUE, libelle: tr("Ce que l'Assistant a fait"), cle: "agent-historique", icone: "historique" }), { href: "#/dossiers", libelle: modeTaxi() ? tr("Courses") : tr("Dossiers"), cle: "dossiers", icone: "dossiers", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
     {
       // « Prestataires » : le groupe ne porte plus le nom de sa première entrée (FI-10, « Partners » deux fois).
       titre: tr("Prestataires"),
@@ -339,7 +346,7 @@ function ecrans() {
         : [],
     },
     // Finances : la Comptabilité de toutes les entreprises (banque, fiduciaire, relevés, à encaisser, dû), et le module Salaires, éteint par défaut.
-    { titre: tr("Finances"), items: [...si(comptaAuMenu(), { href: "#/comptabilite", libelle: tr("Comptabilité"), cle: "comptabilite", icone: "billet", badge: questionsConnues(), badgeLibelle: tr("{badge} à traiter", { badge: questionsConnues() }) }), ...si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" })] },
+    { titre: tr("Finances"), items: [...si(comptaAuMenu(), { href: "#/comptabilite", libelle: tr("Argent"), cle: "comptabilite", icone: "argent", badge: questionsConnues(), badgeLibelle: tr("{badge} à traiter", { badge: questionsConnues() }) }), ...si(salairesAuMenu(), { href: "#/salaires", libelle: tr("Salaires"), cle: "salaires", icone: "du" })] },
     {
       // « Pilotage » : l'entrée « Administration » (administratrice générale) ne répète plus le titre de son groupe (FI-10).
       titre: tr("Pilotage"),
@@ -349,7 +356,7 @@ function ecrans() {
         ...si(peut("partenaires.ecrire") || peut("dossiers.ecrire") || peut("clients.ecrire"), { href: "#/a-verifier", libelle: tr("À vérifier"), cle: "a-verifier", icone: "regles" }),
         ...si(peut("journal.voir"), { href: "#/journal", libelle: tr("Journal"), cle: "journal", icone: "journal" }),
         { href: "#/retours", libelle: tr("Mes retours"), cle: "retours", icone: "drapeau" },
-        { href: "#/retours/notes", libelle: tr("Ce que l'outil note"), cle: "retours-notes", icone: "journal" },
+        { href: "#/retours/notes", libelle: tr("Ce que l'outil note"), cle: "retours-notes", icone: "doc" },
         ...si(estAdmin(), { href: "#/reglages", libelle: tr("Réglages"), cle: "reglages", icone: "reglages" }),
         ...si(peut("clients.ecrire") || (peut("partenaires.ecrire") && moduleActif("partenaires")), { href: "#/import", libelle: tr("Importer"), cle: "import", icone: "telecharger" }),
         ...si(estSuperAdmin(), { href: "#/champs", libelle: tr("Champs de l'agence"), cle: "champs", icone: "crayon" }),
@@ -434,18 +441,54 @@ function menu() {
       { class: "menu-tete" },
       h("a", { class: "marque", href: "#/" }, logoCoque(null), h("span", null, tr("Gestion"))),
       selecteurEntite("menu"),
-      h("button", { class: "recherche-bouton", type: "button", onclick: ouvrirRecherche }, icone("recherche", 18), h("span", null, tr("Rechercher")), h("kbd", null, "/")),
+      h("button", { class: "recherche-bouton", type: "button", onpointerdown: () => chargerRecherche().catch(() => {}), onclick: ouvrirRecherche }, icone("recherche", 18), h("span", null, tr("Rechercher")), h("kbd", null, "/")),
       // Refonte de la coque (06.12.2026) : le bouton du haut de la colonne ouvre la feuille Dire (texte en vrac, raccourcis, nouveau dossier).
       h("button", { class: "principal bouton-dire-colonne", type: "button", "data-dire": "", "aria-haspopup": "dialog", "data-lecture": "", onclick: () => ouvrirDireDepuis() }, icone("dire", 20), h("span", null, tr("Dire ou coller")))
     ),
-    h("nav", { class: "menu-ecrans", "aria-label": tr("Navigation principale") }, sections(ecrans())),
-    h("div", { class: "menu-bas" }, selecteurLangue(), blocCompte(), h("div", { class: "menu-outils" }, outilsCompte()))
+    h("nav", { class: "menu-ecrans", "aria-label": tr("Navigation principale") }, ...navLaterale()),
+    h("div", { class: "menu-bas" }, blocCompte(), languesCourtes())
   );
+}
+
+// Barre latérale fidèle à la maquette D (07.12.2026) : les écrans de tous les jours, un trait, Réglages, puis « Plus » qui se déplie sur le reste
+// (ouvert d'office quand l'écran affiché y est, retenu pour l'onglet). Les outils du compte (rappels, raccourcis, déconnexion) sont au bas de « Plus ».
+const CLE_PLUS_OUVERT = "gestion-menu-plus";
+const menuPartage = () => partagerMenu(ecrans(), { agence: !modeExcursions() && !modeTaxi() });
+function navLaterale() {
+  const { principales, reglages, autres } = menuPartage();
+  const liste = (l) => h("ul", { class: "menu-liste" }, l.map((e) => h("li", null, lienEcran(e))));
+  const plus = h(
+    "details",
+    { class: "menu-plus", open: lireSession(CLE_PLUS_OUVERT) === "1" || null, ontoggle: (e) => ecrireSession(CLE_PLUS_OUVERT, e.target.open ? "1" : "") },
+    h("summary", { class: "lien-ecran" }, icone("menu", 20), h("span", null, tr("Plus")), icone("chevron", 16)),
+    sections(autres),
+    h("div", { class: "menu-outils" }, outilsCompte())
+  );
+  return [liste(principales), h("hr", { class: "menu-trait" }), reglages ? liste([reglages]) : null, plus].filter(Boolean);
+}
+// La langue au bas de la barre, comme la maquette : un lien vers l'autre langue (français ou anglais) ; le thaï se choisit dans Mon compte.
+function languesCourtes() {
+  const autre = LANGUES.find((l) => l.code !== (langueChoisie() === "en" ? "en" : "fr") && ["fr", "en"].includes(l.code));
+  if (!autre) return null;
+  return h("button", { type: "button", class: "lien langue-courte", lang: autre.code, onclick: async () => { try { await choisirLangue(autre.code); } catch (err) { toast(err.message, true); } afficher(); } }, autre.nom);
 }
 
 // Téléphone : l'entreprise et la recherche en haut, la barre du bas (barreOnglets).
 function barreHaut() {
-  return h("header", { class: "barre-haut" }, logoCoque("barre-logo"), selecteurEntite("haut"), h("button", { class: "bouton-icone lien", type: "button", onclick: ouvrirRecherche, "aria-label": tr("Rechercher") }, icone("recherche", 22)));
+  return h("header", { class: "barre-haut" }, logoCoque("barre-logo"), selecteurEntite("haut"), h("div", { class: "barre-haut-action", id: "barre-haut-action" }), h("button", { class: "bouton-icone lien", type: "button", onpointerdown: () => chargerRecherche().catch(() => {}), onclick: ouvrirRecherche, "aria-label": tr("Rechercher") }, icone("recherche", 22)));
+}
+
+// Contrat entre écrans (refonte fidèle, 07.12.2026) : window.G_COQUE.actionHaut(noeud) pose un geste de l'écran dans la barre du haut du
+// téléphone, entre l'entreprise et la recherche (« Feuille du jour » d'Aujourd'hui) ; vidé à chaque changement d'écran. Un écran qui a sa
+// propre barre du haut au téléphone (fiche dossier : retour, précédent, suivant, menu) porte data-tete-propre sur sa racine : la coque cache
+// alors la sienne (app.css).
+if (typeof window !== "undefined") {
+  window.G_COQUE = {
+    actionHaut(noeud) {
+      const place = document.getElementById("barre-haut-action");
+      if (place) place.replaceChildren(...(noeud ? [noeud] : []));
+    },
+  };
 }
 
 function barreOnglets() {
@@ -470,12 +513,32 @@ function barreOnglets() {
         o === "dire"
           ? h("li", { class: "onglet-dire" }, h("button", { type: "button", class: "onglet bouton-dire", "data-dire": "", "aria-haspopup": "dialog", onclick: () => ouvrirDireDepuis() }, onglet("dire"), h("span", null, tr("Dire"))))
           : o === "plus"
-            ? h("li", null, h("button", { type: "button", class: "onglet", "data-cle": "plus", onclick: ouvrirPlus }, onglet("plus", badgePlus ? h("span", { class: "badge" }, badgePlus) : null), h("span", null, tr("Plus"))))
+            ? h("li", null, h("button", { type: "button", class: "onglet", "data-cle": "plus", onpointerdown: () => import("./coque-plus.mjs").catch(() => {}), onclick: ouvrirPlus }, onglet("menu", badgePlus ? h("span", { class: "badge" }, badgePlus) : null), h("span", null, tr("Plus"))))
             : lien(CLE_ECRAN_ONGLET[o])
       )
     )
   );
 }
+
+// D'où vient une fiche dossier (refonte fidèle, 07.12.2026) : un écran qui ne pose pas lui-même son origine (colonne « À faire », fiche client, Argent…)
+// la reçoit ici, au toucher d'un lien vers une fiche : son titre, son adresse, l'ordre des dossiers qu'il montre. La fiche en tire « ‹ » et ses flèches.
+// La forme est celle de fiche-origine.mjs (même clé), écrite ici sans importer le module : il ne pèse pas sur le premier écran.
+const ID_FICHE = /^#\/dossier\/([\w-]+)/;
+document.addEventListener("click", (e) => {
+  const a = e.target && e.target.closest && e.target.closest('#principal a[href^="#/dossier/"]');
+  const m = a && ID_FICHE.exec(a.getAttribute("href"));
+  const ecran = document.querySelector("#principal > *");
+  if (!m || !ecran || ecran.querySelector(".f-retour")) return;
+  const ici = location.hash || "#/";
+  try {
+    const o = JSON.parse(sessionStorage.getItem("gestion-fiche-origine") || "null");
+    if (o && o.href === ici && Array.isArray(o.ids) && o.ids.includes(m[1])) return;
+    const ids = [...new Set([...document.querySelectorAll('#principal a[href^="#/dossier/"]')].map((x) => (ID_FICHE.exec(x.getAttribute("href")) || [])[1]).filter(Boolean))];
+    sessionStorage.setItem("gestion-fiche-origine", JSON.stringify({ libelle: (ecran.dataset.titre || "").split(", ")[0] || tr("Dossiers"), href: ici, ids }));
+  } catch {
+    /* stockage refusé : la fiche retombe sur Dossiers */
+  }
+}, true);
 
 // ---- Feuille « Dire » (dire.mjs, chargée à la demande) ------------------------------------------------------------------------------
 // Contrat entre lots : window.G_DIRE.ouvrir({ dossierId, texte }). Posé dès le chargement de la coque, avant dire.mjs, pour que les autres
@@ -522,12 +585,11 @@ if (typeof window !== "undefined") {
 }
 
 // Feuille « Plus » : les écrans sans onglet, le compte et la déconnexion.
+// Feuille « Plus » du téléphone, fidèle à la maquette D (07.12.2026) : son code arrive au toucher (coque-plus.mjs), il ne pèse pas sur l'ouverture.
 function ouvrirPlus() {
-  const onglets = ongletsMobiles();
-  const restants = ecrans().map((s) => ({ ...s, items: s.items.filter((e) => !onglets.includes(e.cle)) })).filter((s) => s.items.length);
-  let fermer;
-  const apres = () => fermer();
-  fermer = modal(tr("Plus"), h("div", { class: "feuille-menu" }, sections(restants, apres), h("div", { class: "feuille-pied" }, selecteurLangue(apres), blocCompte(apres), h("div", { class: "menu-outils" }, outilsCompte(apres)))), { feuille: true });
+  return import("./coque-plus.mjs")
+    .then((m) => m.ouvrirPlusFeuille({ onglets: ongletsMobiles(), groupes: ecrans(), sections, ouvrirMonCompte, selecteurLangue, outilsCompte, peutQuitter }))
+    .catch((err) => (console.error(err), rechargerSiFichierDisparu(String(err && err.message)), toast(tr("Le menu Plus n'a pas pu s'ouvrir. Réessayez."), true)));
 }
 
 // Rangées qui défilent de côté (puces, onglets, graphique) : une classe dit s'il reste à voir à droite ou à gauche, le CSS estompe ce bord
@@ -757,194 +819,23 @@ function coque() {
   return h("div", { class: "coque" }, eviter, menu(), h("div", { class: "contenu-coque" }, barreHaut(), h("div", { class: "contenu" }, etat.store.mode === "demo" ? bandeauDemo() : null, bandeauCredit(), bandeauSauvegarde(), h("main", { id: "principal", tabindex: "-1" }))), barreOnglets(), h("div", { id: "annonce-ecran", class: "visuellement-cache", role: "status", "aria-live": "polite" }));
 }
 
-// ---- Recherche globale ----------------------------------------------------------------------------------------
-const sansAccents = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const resultatDossier = (r) => ({ groupe: tr("Dossiers"), icone: "dossiers", titre: nomClient(r.client), detail: sousTitreDossier(r.dossier), droite: libelleStatut(r.statut), href: `#/dossier/${r.dossier.id}` });
-const resultatEcran = (e) => ({ groupe: tr("Écrans"), icone: e.icone, titre: e.libelle, href: e.href });
-
-// Les cinq derniers résultats ouverts, gardés dans ce navigateur : au téléphone, rouvrir le dossier de la veille se fait sans taper.
-const CLE_RECENTS = "gestion-recherches-recentes";
-function lireRecents() {
-  try {
-    const v = JSON.parse(localStorage.getItem(CLE_RECENTS) || "[]");
-    return Array.isArray(v) ? v.filter((r) => r && typeof r.href === "string" && typeof r.titre === "string") : [];
-  } catch {
-    return [];
-  }
-}
-function noterRecent(r) {
-  if (!r.href.startsWith("#/dossier/") && !r.href.startsWith("#/client/") && !r.href.startsWith("#/partenaire/")) return;
-  const garde = { groupe: r.groupe, icone: r.icone, titre: r.titre, detail: r.detail || "", href: r.href };
-  try {
-    localStorage.setItem(CLE_RECENTS, JSON.stringify([garde, ...lireRecents().filter((x) => x.href !== r.href)].slice(0, 5)));
-  } catch {
-    // stockage refusé : pas de récents
-  }
-}
-// Tous les mots saisis doivent apparaître. Sans saisie : les récents, les derniers dossiers et la liste des écrans.
-// D16 (lot Listes, PR 489) : les demandes du site dans la palette. Le tri et le titre d'une demande (demandes-site-calc.mjs, avec le catalogue
-// du site) se chargent à la première ouverture de la palette, jamais au premier écran ; d'ici là, la palette cherche sans elles.
-let paletteSite = null;
-const ONGLET_DEMANDE = { nouvelle: "a_traiter", confirmee: "traitees", refusee: "traitees" };
-function chercher(q) {
-  const mots = sansAccents(q).split(/\s+/).filter(Boolean);
-  const correspond = (texte) => mots.every((m) => texte.includes(m));
-  if (!mots.length) {
-    const recents = lireRecents().map((r) => ({ ...r, groupe: tr("Récents") }));
-    const dejaVus = new Set(recents.map((r) => r.href));
-    const derniers = resumes().sort((a, b) => b.dossier.created_at.localeCompare(a.dossier.created_at)).slice(0, 5).map(resultatDossier).filter((r) => !dejaVus.has(r.href));
-    const action = [...(peut("dossiers.ecrire") ? [{ groupe: tr("Actions"), icone: "ajouter", titre: tr("Nouveau dossier"), href: "#/dossiers/nouveau" }] : [])];
-    return [...recents, ...action, ...derniers, ...tousEcrans().map(resultatEcran)];
-  }
-  const out = [];
-  if (peut("dossiers.ecrire") && mots.every((m) => sansAccents(tr("Nouveau dossier")).includes(m))) out.push({ groupe: tr("Actions"), icone: "ajouter", titre: tr("Nouveau dossier"), href: "#/dossiers/nouveau" });
-  resumes()
-    .filter((r) => correspond(sansAccents(`${nomClient(r.client)} ${r.dossier.ref} ${r.dossier.pays} ${r.dossier.bandeau}`)))
-    .sort((a, b) => b.dossier.created_at.localeCompare(a.dossier.created_at))
-    .slice(0, 6)
-    .forEach((r) => out.push(resultatDossier(r)));
-  // Les fiches d'ici, puis celles qu'une autre entreprise partage (ZTP dans Secret et Taxi), avec le sigle de leur entreprise.
-  clientsProposes()
-    .filter((c) => correspond(sansAccents(`${nomClient(c)} ${c.telephone} ${c.email} ${c.adresse}`)))
-    .sort((a, b) => Number(clientEtranger(a)) - Number(clientEtranger(b)))
-    .slice(0, 6)
-    .forEach((c) => out.push({ groupe: tr("Clients"), icone: "clients", titre: nomClient(c), detail: [c.telephone, (c.adresse || "").split("\n").filter(Boolean).pop()].filter(Boolean).join(" · "), droite: etiquetteClient(c), href: `#/client/${c.id}` }));
-  if (paletteSite && siteVisible()) {
-    const { demandesPourPalette, titreDemande, STATUTS_DEMANDE } = paletteSite;
-    demandesPourPalette(etat.db.demandes_site || [], mots, { titre: titreDemande, limite: 5 }).forEach((d) =>
-      out.push({ groupe: tr("Demandes du site"), icone: "messages", titre: d.nom || d.telephone || "—", detail: titreDemande(d), droite: STATUTS_DEMANDE[d.statut] ? tr(STATUTS_DEMANDE[d.statut]) : "", href: `#/demandes?onglet=${ONGLET_DEMANDE[d.statut] || "toutes"}` })
-    );
-  }
-  if (peut("partenaires.lire") && moduleActif("partenaires")) {
-    etat.db.partenaires
-      .filter((p) => p.actif !== false && correspond(sansAccents(`${p.nom} ${p.nom_thai} ${p.categorie} ${p.role}`)))
-      .slice(0, 5)
-      .forEach((p) => out.push({ groupe: tr("Partenaires"), icone: "partenaires", titre: p.nom, detail: p.role || p.categorie, href: `#/partenaire/${p.id}` }));
-    etat.db.prestations
-      .filter((x) => x.actif !== false && correspond(sansAccents(`${x.libelle} ${x.groupe} ${nomPartenaire(x.partenaire_id)}`)))
-      .slice(0, 6)
-      .forEach((x) => out.push({ groupe: tr("Tarifs"), icone: "tarifs", titre: x.libelle, detail: [nomPartenaire(x.partenaire_id), x.groupe].filter(Boolean).join(" · "), droite: x.prix_vente != null ? formatMontant(x.prix_vente) : "", href: `#/tarifs?famille=${x.famille}&q=${encodeURIComponent(x.libelle)}` }));
-    const paires = new Map();
-    if (moduleActif("trajets")) for (const t of etat.db.trajets) if (correspond(sansAccents(`${t.de} ${t.vers} ${nomPartenaire(t.partenaire_id)}`))) paires.set(`${t.de}|${t.vers}`, (paires.get(`${t.de}|${t.vers}`) || 0) + 1);
-    [...paires].slice(0, 5).forEach(([k, n]) => {
-      const [de, vers] = k.split("|");
-      out.push({ groupe: tr("Trajets"), icone: "bateau", titre: `${de} → ${vers}`, detail: pluriel(n, N_("départ"), N_("départs")), href: `#/trajets?de=${encodeURIComponent(de)}&vers=${encodeURIComponent(vers)}` });
-    });
-  }
-  tousEcrans().filter((e) => correspond(sansAccents(e.libelle))).forEach((e) => out.push(resultatEcran(e)));
-  return out;
-}
-
+// ---- Recherche globale (palette « / ») -------------------------------------------------------------------------
+// Son code arrive à l'ouverture (coque-recherche.mjs, refonte fidèle du 07.12.2026) : il ne pèse plus sur le premier écran. Au doigt, un champ
+// d'amorce prend le focus dans le geste même (iPhone n'ouvre le clavier qu'ainsi), puis le passe au champ de la palette.
+const chargerRecherche = () => import("./coque-recherche.mjs");
 function ouvrirRecherche() {
   if (document.querySelector(".palette-fond")) return;
   const precedent = document.activeElement;
-  const champ = saisie(h("input", { id: "palette-champ", type: "search", placeholder: tr("Client, référence, écran…"), "aria-label": tr("Rechercher"), role: "combobox", "aria-expanded": "true", "aria-controls": "palette-liste", "aria-autocomplete": "list" }), "recherche");
-  const liste = h("ul", { id: "palette-liste", class: "palette-liste", role: "listbox" });
-  let resultats = [];
-  let actif = 0;
-  // Messages WhatsApp (PR B, whatsapp_rechercher) : seulement pour qui lit la boîte ici, 300 ms après la dernière frappe, deux caractères au
-  // moins. Sans IA. Une réponse arrivée après une autre frappe est ignorée.
-  const wa = { q: "", resultats: [], attente: false, minuterie: null, tour: 0 };
-  const chercherWhatsApp = () => {
-    clearTimeout(wa.minuterie);
-    const q = champ.value.trim();
-    const tour = ++wa.tour;
-    if (!whatsappVisible() || !etat.store.whatsappRechercher || q.length < 2) return void Object.assign(wa, { q: "", resultats: [], attente: false });
-    wa.attente = true;
-    wa.minuterie = setTimeout(async () => {
-      try {
-        const [{ resultatsRechercheWhatsApp, morceauxSurlignes }, trouves] = await Promise.all([import("./whatsapp-relie-calc.mjs"), etat.store.whatsappRechercher(q, { lim: 20 })]);
-        if (tour !== wa.tour || !fond.isConnected) return;
-        const lignes = resultatsRechercheWhatsApp(trouves, { conversations: etat.brut.whatsapp_conversations || [], clients: etat.brut.clients || [], q });
-        Object.assign(wa, { q, attente: false, resultats: lignes.map((r) => ({ groupe: tr("WhatsApp"), icone: "whatsapp", titre: r.nom, detail: r.extrait, morceaux: morceauxSurlignes(r.extrait, q), droite: r.le ? quand(r.le, { langue: langueActive() }) : "", href: r.lien })) });
-      } catch {
-        if (tour === wa.tour) Object.assign(wa, { q, attente: false, resultats: [] });
-      }
-      if (tour === wa.tour && fond.isConnected) dessiner({ garder: true });
-    }, 300);
-  };
-  const fermer = () => {
-    clearTimeout(wa.minuterie);
-    fond.remove();
-    document.removeEventListener("keydown", touche);
-    if (precedent && precedent.focus) precedent.focus();
-  };
-  const ouvrir = (r) => {
-    if (!r) return;
-    fermer();
-    noterRecent(r);
-    naviguer(r.href);
-  };
-  const touche = (e) => {
-    if (e.key === "Escape") (e.preventDefault(), fermer());
-  };
-  const marquer = () => {
-    [...liste.querySelectorAll("[role=option]")].forEach((li, i) => {
-      li.setAttribute("aria-selected", i === actif ? "true" : "false");
-      if (i === actif) {
-        champ.setAttribute("aria-activedescendant", li.id);
-        li.scrollIntoView({ block: "nearest" });
-      }
-    });
-  };
-  function dessiner({ garder = false } = {}) {
-    resultats = [...chercher(champ.value), ...(wa.q && wa.q === champ.value.trim() ? wa.resultats : [])];
-    if (!garder || actif >= resultats.length) actif = 0;
-    vider(liste);
-    if (!resultats.length) {
-      liste.append(h("li", { class: "palette-vide" }, wa.attente ? tr("Recherche dans WhatsApp…") : tr("Rien pour « {trim} ». Essayez un nom, une référence de dossier ou le nom d'un écran.", { trim: champ.value.trim() })));
-      return;
-    }
-    let groupe = null;
-    resultats.forEach((r, i) => {
-      if (r.groupe !== groupe) {
-        groupe = r.groupe;
-        liste.append(h("li", { class: "palette-groupe", role: "presentation" }, groupe));
-      }
-      liste.append(
-        h(
-          "li",
-          { role: "option", id: `palette-${i}`, "aria-selected": i === actif ? "true" : "false", onmousedown: (e) => e.preventDefault(), onclick: () => ouvrir(r), onmousemove: () => actif !== i && ((actif = i), marquer()) },
-          icone(r.icone, 18),
-          h("span", { class: "palette-texte" }, h("strong", null, r.titre), r.detail ? h("span", null, r.morceaux ? r.morceaux.map((m) => (m.trouve ? h("mark", null, m.texte) : m.texte)) : r.detail) : null),
-          r.droite ? h("span", { class: "palette-droite" }, r.droite) : null
-        )
-      );
-    });
-    marquer();
+  let amorce = null;
+  if (matchMedia("(pointer: coarse)").matches) {
+    amorce = h("input", { type: "text", class: "dire-amorce", "aria-hidden": "true", tabindex: "-1", autocomplete: "off" });
+    document.body.append(amorce);
+    amorce.focus({ preventScroll: true });
   }
-  champ.addEventListener("input", () => (chercherWhatsApp(), dessiner()));
-  if (!paletteSite && siteVisible())
-    Promise.all([import("./palette-demandes-calc.mjs"), import("./demandes-site-calc.mjs")])
-      .then(([p, d]) => {
-        paletteSite = { demandesPourPalette: p.demandesPourPalette, titreDemande: d.titreDemande, STATUTS_DEMANDE: d.STATUTS_DEMANDE };
-        if (fond.isConnected && champ.value.trim()) dessiner({ garder: true });
-      })
-      .catch(() => {});
-  champ.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      if (!resultats.length) return;
-      actif = (actif + (e.key === "ArrowDown" ? 1 : resultats.length - 1)) % resultats.length;
-      marquer();
-    } else if (e.key === "Enter") (e.preventDefault(), ouvrir(resultats[actif]));
-  });
-  const fond = h(
-    "div",
-    { class: "modal-fond palette-fond", onmousedown: (e) => e.target === fond && fermer() },
-    h(
-      "div",
-      { class: "palette", role: "dialog", "aria-modal": "true", "aria-label": tr("Recherche") },
-      h("div", { class: "palette-champ" }, icone("recherche", 20), champ, h("button", { class: "bouton-icone lien", type: "button", onclick: fermer, "aria-label": tr("Fermer") }, icone("fermer", 20))),
-      liste,
-      // Aide du bas, entièrement traduite (FI-09 : « choisir », « ouvrir », « fermer » restaient en français).
-      h("p", { class: "palette-aide" }, h("span", null, h("kbd", null, "↑"), h("kbd", null, "↓"), " ", tr("choisir")), h("span", null, h("kbd", null, tr("Entrée")), " ", tr("ouvrir")), h("span", null, h("kbd", null, tr("Échap")), " ", tr("fermer")))
-    )
-  );
-  document.body.append(fond);
-  document.addEventListener("keydown", touche);
-  dessiner();
-  champ.focus();
+  return chargerRecherche()
+    .then((m) => m.ouvrirRechercheGlobale({ tousEcrans, siteVisible, whatsappVisible, precedent }))
+    .catch((err) => (console.error(err), rechargerSiFichierDisparu(String(err && err.message)), toast(tr("La recherche n'a pas pu s'ouvrir. Réessayez."), true)))
+    .finally(() => amorce && amorce.remove());
 }
 
 // Défilement : un retour (bouton Retour, geste du bord) retrouve la page là où on l'avait laissée, un lien neuf commence en haut.
@@ -1056,6 +947,14 @@ const oublierRetourCompta = () => {
     sessionStorage.removeItem(CLE_RETOUR_COMPTA);
   } catch {
     // stockage refusé
+  }
+};
+const ecrireSession = (cle, valeur) => {
+  try {
+    if (valeur) sessionStorage.setItem(cle, valeur);
+    else sessionStorage.removeItem(cle);
+  } catch {
+    // stockage refusé : « Plus » se refermera au prochain affichage
   }
 };
 const lireSession = (cle) => {
@@ -1270,6 +1169,7 @@ async function afficher() {
     }
   }
   document.documentElement.classList.remove("a-barre-action");
+  window.G_COQUE.actionHaut(null);
   const moi = ++rendu;
   if (attenteSquelette) attenteSquelette.lever();
   let noeud;
@@ -1305,7 +1205,7 @@ async function afficher() {
     return void fermerAdresse(messageIntrouvable(titre ? titre.textContent : tr("Fiche introuvable")));
   }
   titreAvaitLeFocus = !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("titre-ecran"));
-  if (/[?&]retour=compta/.test(hash)) noeud.prepend(h("a", { class: "retour retour-compta", href: lireSession("gestion-compta-adresse") || "#/comptabilite" }, tr("Comptabilité")));
+  if (/[?&]retour=compta/.test(hash)) noeud.prepend(h("a", { class: "retour retour-compta", href: lireSession("gestion-compta-adresse") || "#/comptabilite" }, tr("Argent")));
   principal.replaceChildren(noeud);
   // La route de l'écran monté : un changement d'adresse sur la même route peut lui être confié (naviguer, plus haut).
   if (noeud.dataset) noeud.dataset.route = cleRoute;
@@ -1318,12 +1218,25 @@ async function afficher() {
 function finirAffichage(principal, noeud, cleRoute, hash) {
   // Un nouvel écran : rien n'y est encore touché (un écran de saisie vide ne retient pas le rechargement d'une nouvelle version).
   nouvelEcran();
-  principal.className = [noeud.dataset && noeud.dataset.large ? "large" : "", noeud.dataset && noeud.dataset.plein ? "plein" : ""].filter(Boolean).join(" ");
+  // `data-large: true` pose un attribut vide : sa présence suffit (refonte fidèle, 07.12.2026 ; avant, un écran ainsi marqué restait étroit).
+  principal.className = [noeud.dataset && noeud.dataset.large !== undefined ? "large" : "", noeud.dataset && noeud.dataset.plein !== undefined ? "plein" : ""].filter(Boolean).join(" ");
   document.title = `${(noeud.dataset && noeud.dataset.titre) || tr("Gestion")} - ${entiteActive().nom}`;
   // L'onglet « Plus » est marqué quand l'écran ouvert n'a pas d'onglet à lui.
   // Deux entrées partagent une route : « Ce que l'Assistant a fait » (#/agent/historique, route agent) et « Ce que l'outil note » (#/retours/notes).
   const historique = /^#\/agent\/historique/.test(location.hash);
-  for (const a of document.querySelectorAll("nav [data-cle]")) a.toggleAttribute("aria-current", (a.dataset.cle === cleRoute && !(cleRoute === "retours" && /^#\/retours\/notes/.test(location.hash)) && !(cleRoute === "agent" && historique)) || (a.dataset.cle === "retours-notes" && /^#\/retours\/notes/.test(location.hash)) || (a.dataset.cle === "agent-historique" && historique) || (a.dataset.cle === "plus" && !ongletsMobiles().includes(cleRoute)));
+  // L'écran de tous les jours qui porte l'écran affiché reste allumé (Partenaires sur Tarifs, Dossiers sur une fiche ou les demandes du site).
+  const notes = /^#\/retours\/notes/.test(location.hash);
+  const parent = parentDe(cleRoute);
+  const onglets = ongletsMobiles();
+  for (const a of document.querySelectorAll("nav [data-cle]")) {
+    const c = a.dataset.cle;
+    const propre = (c === cleRoute && !(cleRoute === "retours" && notes) && !(cleRoute === "agent" && historique)) || (c === "retours-notes" && notes) || (c === "agent-historique" && historique);
+    const porteur = !!parent && c === parent && !a.closest(".menu-plus");
+    a.toggleAttribute("aria-current", propre || porteur || (c === "plus" && !onglets.includes(cleRoute) && !onglets.includes(parent)));
+  }
+  // « Plus » de la barre latérale s'ouvre de lui-même quand l'écran affiché n'a que lui pour entrée.
+  const menuPlus = document.querySelector(".menu-plus");
+  if (menuPlus && !menuPlus.open && !parent && menuPlus.querySelector(`[data-cle="${historique ? "agent-historique" : notes ? "retours-notes" : cleRoute}"]`)) menuPlus.open = true;
   const premier = derniereVue === null;
   let mode = restaurerDefilement(hash);
   if (!mode && focusAFaire) mode = "neuf";
@@ -1369,27 +1282,9 @@ function majBadges() {
 
 // La boîte WhatsApp est-elle lisible dans une des entreprises de la personne ? (même règle que le canal en direct, plus bas)
 const litWhatsAppQuelquePart = () => !!etat.brut && etat.brut.whatsapp_disponible === true && entitesAccessibles().some((x) => lecteurWhatsApp({ droitsEnBase: droitsWhatsAppEnBase(), entite: x, superAdmin: estSuperAdmin(), permissions: permissionsDe(x.id), voitTout: voitToutDans(x.id) }));
+// L'aide des raccourcis clavier : son code arrive à l'ouverture (coque-aide.mjs), il ne pèse pas sur le premier écran (refonte fidèle, 07.12.2026).
 function ouvrirAide() {
-  const ligne = (touches, texte) => h("tr", null, h("td", null, ...touches.flatMap((t, i) => (i ? [tr(" puis "), h("kbd", null, t)] : [h("kbd", null, t)]))), h("td", null, tr(texte)));
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const mod = mac ? tr("Cmd") : tr("Ctrl");
-  const tableau = (lignes) => h("table", { class: "tableau simple raccourcis" }, h("tbody", null, lignes));
-  modal(
-    tr("Raccourcis clavier"),
-    h(
-      "div",
-      { class: "modal-corps" },
-      h("h3", null, tr("Partout, hors d'un champ de saisie")),
-      tableau([ligne(["?"], N_("Afficher cette aide")), ligne(["n"], N_("Nouveau dossier")), ligne(["/"], N_("Rechercher un client, un dossier ou un écran")), ligne([`${mod}+K`], N_("Rechercher (aussi dans un champ)")), ligne(["g", "t"], N_("Aujourd'hui")), ligne(["g", "d"], N_("Dossiers")), ligne(["g", "c"], N_("Clients")), moduleActif("catalogue") ? ligne(["g", "k"], N_("Catalogue")) : null, ligne(["g", "f"], N_("Tâches")), ligne(["g", "v"], N_("Vue d'ensemble des sociétés")), ligne(["g", "r"], N_("Réglages (administrateurs)")), ligne(["g", "a"], N_("Analyses")), ligne(["g", "j"], N_("Journal d'activité")), ligne(["g", "m"], N_("Administration (administratrice générale)")), ligne([tr("Échap")], N_("Fermer une fenêtre"))]),
-      // Taxi n'ouvre aucun document à modifier ; Secret n'a que des factures.
-      modeTaxi() ? null : h("h3", null, modeExcursions() ? tr("Dans une facture") : tr("Dans un devis ou une facture")),
-      modeTaxi() ? null : tableau([ligne([`${mod}+Z`], N_("Annuler la dernière modification")), ligne([`${mod}+${tr("Maj")}+Z`], mac ? N_("Rétablir") : N_("Rétablir (ou Ctrl+Y)")), ligne([`${mod}+S`], N_("Enregistrer tout de suite")), ligne([`${mod}+P`], N_("Télécharger le PDF"))]),
-      // WA-09 : la boîte WhatsApp, pour qui la lit.
-      litWhatsAppQuelquePart() ? h("h3", null, tr("Dans WhatsApp")) : null,
-      litWhatsAppQuelquePart() ? tableau([ligne(["j"], N_("Conversation suivante")), ligne(["k"], N_("Conversation précédente")), ligne([tr("↓ ou ↑")], N_("Passer d'une conversation à l'autre dans la liste")), ligne(["r"], N_("Répondre (aller au champ de saisie)")), ligne([tr("Entrée ↵")], N_("Envoyer le message (ordinateur)")), ligne([`${tr("Maj")}+${tr("Entrée ↵")}`], N_("Aller à la ligne")), ligne([`${mod}+${tr("Entrée ↵")}`], N_("Envoyer, même sur une tablette"))]) : null,
-      h("p", { class: "aide" }, tr("Les raccourcis propres au navigateur, comme Ctrl+T, Ctrl+W ou Ctrl+N, ne peuvent pas être pris en charge par un site. Les autres sont désactivés pendant la saisie dans un champ pour ne pas gêner l'écriture."))
-    )
-  );
+  return import("./coque-aide.mjs").then((m) => m.ouvrirAideClavier({ whatsapp: litWhatsAppQuelquePart() })).catch((err) => (console.error(err), toast(tr("L'aide n'a pas pu s'ouvrir. Réessayez."), true)));
 }
 
 // Raccourcis simples, actifs seulement quand on n'écrit pas dans un champ et qu'aucune fenêtre n'est ouverte.

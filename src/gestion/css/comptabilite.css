@@ -1,71 +1,134 @@
-/* Comptabilité : chargée par views/comptabilite.mjs à la première visite. Jetons de app.css seulement.
-   Le signe de l'écran : un registre, l'entreprise en marge et ses étapes en face, montants alignés à droite. */
-.comptabilite { --compta-attente: #8a5a00; }
-.compta-tete .puces { margin: 0 0 0 auto; padding: 0; }
-.compta-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-3) var(--espace-5); margin-bottom: var(--espace-4); }
-.compta-mois { display: inline-flex; align-items: center; }
-.compta-mois strong { min-width: 9em; text-align: center; font-size: var(--texte-l); }
-.compta-pas { display: inline-flex; align-items: center; justify-content: center; width: var(--cible); height: var(--cible); color: var(--teal-700); border-radius: var(--rayon-controle); }
-.compta-pas.inactif { color: var(--bord-fort); }
-.compta-onglets { display: flex; gap: var(--espace-5); border-bottom: 1px solid var(--bord); margin-bottom: var(--espace-5); overflow-x: auto; scrollbar-width: none; }
-.compta-onglets a { display: flex; align-items: center; min-height: var(--cible); color: var(--texte-2); text-decoration: none; font-weight: 600; white-space: nowrap; border-bottom: 3px solid transparent; }
-.compta-onglets a:hover { color: var(--texte); }
-.compta-onglets a[aria-current] { color: var(--teal-700); border-bottom-color: var(--teal-700); }
-.compta-onglets a:focus-visible { outline-offset: -3px; }
+/* Argent et Pilotage (maquette D, refonte fidèle du 07.12.2026) : chargée par l'écran (views/pilotage-tete.mjs). Jetons de app.css seulement.
+   En-tête de section : titre moyen et onglets sur la même ligne au bureau ; au téléphone, Argent met le choix d'écran à côté du titre. */
+.pil-tete { display: flex; align-items: stretch; flex-wrap: wrap; gap: 0 var(--espace-5); min-height: 52px; margin: 0 0 var(--espace-3); border-bottom: 1px solid var(--bord-fort); }
+.pil-titre { display: flex; align-items: center; gap: var(--espace-3); min-height: 52px; }
+.pil-titre h1 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.25; letter-spacing: -0.012em; }
+.pil-sous { color: var(--texte-2); font-size: var(--texte-s); }
+.pil-droite { display: flex; align-items: center; flex-wrap: wrap; gap: var(--espace-2); margin-left: auto; padding: 6px 0; }
+.pil-onglets { display: flex; align-items: stretch; gap: 2px; min-width: 0; }
+.pil-onglets > a, .pil-plus > summary { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: var(--cible); padding: 0 12px; color: var(--texte-2); font-size: var(--texte-s); font-weight: 500; text-decoration: none; white-space: nowrap; border-radius: 0; }
+.pil-onglets > a:hover, .pil-plus > summary:hover { color: var(--texte); background: var(--surface-2); }
+.pil-onglets > a[aria-current], .pil-plus.actif > summary { color: var(--texte); font-weight: 600; }
+.pil-onglets > a[aria-current]::after, .pil-plus.actif > summary::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--teal-600); }
+.pil-onglets .n { margin-left: 2px; color: var(--texte-2); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pil-onglets > a:focus-visible, .pil-plus > summary:focus-visible { outline-offset: -3px; }
+.pil-plus { position: relative; display: flex; }
+.pil-plus > summary { list-style: none; cursor: pointer; }
+.pil-plus > summary::-webkit-details-marker { display: none; }
+.pil-plus[open] > summary svg { transform: rotate(180deg); }
+.pil-plus-menu { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 220px; padding: 4px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-controle); box-shadow: 0 8px 24px rgba(16, 40, 40, 0.14); }
+.pil-plus-menu a { display: flex; align-items: center; min-height: 40px; padding: 0 12px; color: var(--texte); text-decoration: none; border-radius: var(--rayon); white-space: nowrap; }
+.pil-plus-menu a:hover { background: var(--surface-2); }
+.pil-plus-menu a[aria-current] { color: var(--teal-700); font-weight: 600; }
+.pil-onglets > a.pil-tel-seul, .pil-vues { display: none; }
+/* La barre du mois : deux boutons bordés autour du mois. */
+.pil-mois-barre { display: flex; align-items: center; flex-wrap: wrap; gap: var(--espace-2) var(--espace-3); margin: 0 0 var(--espace-3); }
+.pil-mois { display: inline-flex; align-items: center; gap: var(--espace-1); }
+.pil-mois strong { min-width: 9.5rem; text-align: center; font-size: var(--texte-m); font-weight: 600; }
+.pil-pas { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; color: var(--texte); background: var(--surface); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); }
+.pil-pas:hover { background: var(--surface-2); }
+.pil-pas.inactif { color: var(--bord-fort); border-color: var(--bord); background: none; }
+@media (max-width: 719px) {
+  .pil-tete { min-height: 0; margin: 0 -16px var(--espace-3); padding: 0 16px; background: var(--surface); }
+  .pil-titre { min-height: 52px; }
+  .pil-titre h1 { font-size: 20px; }
+  .pil-onglets { flex: 1 1 100%; margin: 0 -16px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+  .pil-onglets > a { flex: 1 0 auto; justify-content: center; }
+  .pil-plus { display: none; }
+  .pil-onglets > a.pil-tel-seul { display: inline-flex; }
+  /* Argent : le choix de l'écran à côté du titre, les onglets disparaissent. */
+  .pil-tete.avec-choix { flex-wrap: nowrap; align-items: center; gap: var(--espace-3); padding: 4px 16px; }
+  .pil-tete.avec-choix .pil-onglets { display: none; }
+  .pil-vues { display: block; flex: 1; min-width: 0; }
+  .pil-vues select { width: 100%; min-height: var(--cible); padding-right: 38px; font-size: var(--texte-m); font-weight: 600; -webkit-appearance: none; appearance: none; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23304040' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 16px 16px; }
+  .pil-titre { order: 0; }
+  .pil-droite { order: 1; flex: none; margin: 0 0 0 auto; padding: 4px 0; }
+  .pil-onglets { order: 2; }
+  .pil-tete.avec-choix .pil-droite { flex: none; padding: 0; }
+  .pil-mois-barre { margin: 0 0 var(--espace-3); }
+  .pil-mois { flex: 1; justify-content: space-between; }
+  .pil-pas { width: var(--cible); height: var(--cible); }
+  .pil-mois strong { min-width: 0; }
+}
 
-.compta-etat { margin: 0 0 var(--espace-4); font-size: var(--texte-l); font-weight: 600; }
+/* Argent. */
+.comptabilite { --compta-attention: #8a5200; --compta-attente: #8a5a00; }
+.comptabilite summary::-webkit-details-marker { display: none; }
+.comptabilite summary { list-style: none; }
+.comptabilite details[open] > summary > svg { transform: rotate(180deg); }
+.compta-boite { list-style: none; margin: 0 0 var(--espace-3); padding: 0; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.compta-boite > ul { list-style: none; margin: 0; padding: 0; }
+.compta-boite-tete { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 10px 14px; border-bottom: 1px solid var(--bord-fort); }
+.compta-boite-tete h2 { margin: 0; font-size: var(--texte-m); font-weight: 600; }
+.compta-etiq { padding: 2px 8px; color: var(--compta-attention); background: #fdf0dc; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.compta-h { margin: var(--espace-4) 0 var(--espace-2); font-size: var(--texte-s); font-weight: 600; }
+.compta-etat { margin: 0 0 var(--espace-2); }
 .compta-mois-vue section { margin-bottom: 0; }
 .comptabilite summary svg { flex: none; }
-.compta-entreprise { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 var(--espace-6); padding: var(--espace-5) 0; border-top: 2px solid var(--bord-fort); }
-.compta-marge h2 { margin: var(--espace-3) 0 var(--espace-1); }
-.compta-marge p { margin: 0; color: var(--texte-2); font-size: var(--texte-s); }
-.compta-etapes ul, .compta-passage ul, .compta-bouge ul { list-style: none; margin: 0; padding: 0; }
-.compta-etape { border-bottom: 1px solid var(--bord); }
-.compta-ligne { display: grid; grid-template-columns: minmax(0, 18rem) minmax(0, 1fr) auto 18px; align-items: start; gap: var(--espace-4); min-height: var(--cible); padding: var(--espace-3) 0; color: var(--texte); text-decoration: none; }
-.compta-ligne > svg { margin-top: 4px; color: var(--teal-700); }
-.compta-ligne:hover .compta-quoi { color: var(--teal-700); }
-.compta-quoi { font-weight: 700; }
-.compta-precision { display: flex; flex-direction: column; color: var(--texte-2); font-size: var(--texte-s); }
-.compta-somme { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
-.compta-etape.attente .compta-quoi { font-weight: 600; color: var(--texte-2); }
+/* Une étape : le geste, ce qui reste en petit, le montant ou le nombre, le chevron. */
+.compta-liste li + li, .compta-autres li + li, .compta-sujets > li + li { border-top: 1px solid var(--bord); }
+.compta-etape summary.compta-ligne { color: var(--texte); }
+.compta-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; align-items: center; gap: 10px; min-height: 48px; padding: 6px 14px; color: var(--texte); text-decoration: none; cursor: pointer; }
+.compta-ligne:hover { background: var(--surface-2); }
+.compta-ligne > svg { color: var(--texte-2); }
+.compta-e-t { display: flex; flex-direction: column; min-width: 0; }
+.compta-quoi { font-weight: 500; font-size: var(--texte-s); }
+.compta-precision { color: var(--texte-2); font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compta-precision:empty { display: none; }
+.compta-somme { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; font-size: var(--texte-s); }
+.compta-n { font-size: var(--texte-m); font-weight: 600; }
+.compta-doux { color: var(--texte-2); font-weight: 500; }
+.compta-attention { color: var(--compta-attention); font-weight: 600; }
+.compta-ok { color: var(--teal-700); font-weight: 600; }
+.compta-etape.attente .compta-quoi { color: var(--texte-2); }
 .compta-etape.illisible .compta-quoi { color: var(--danger); }
-.compta-etape details > summary { list-style: none; margin: 0; padding: var(--espace-3) 0; color: var(--texte); font-weight: 400; }
-.compta-etape .compta-motifs > summary { display: inline-flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); margin-left: calc(18rem + var(--espace-4)); padding: 0; color: var(--texte-2); font-size: var(--texte-s); cursor: pointer; }
-.compta-motifs ul { margin: 0 0 var(--espace-3) calc(18rem + var(--espace-4)) !important; color: var(--texte-2); font-size: var(--texte-s); }
+.compta-etape details > *:not(summary) { margin-left: 14px; margin-right: 14px; }
+.compta-etape .compta-motifs > summary { display: inline-flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); padding: 0 14px; color: var(--texte-2); font-size: 13px; cursor: pointer; }
+.compta-motifs ul { list-style: none; margin: 0 0 var(--espace-3) !important; padding: 0 14px !important; color: var(--texte-2); font-size: 13px; }
 .compta-motifs li { padding: 2px 0; }
-.comptabilite summary::-webkit-details-marker { display: none; }
-.comptabilite details[open] > summary svg { transform: rotate(180deg); }
-.compta-faites { display: flex; flex-wrap: wrap; gap: 0 var(--espace-5); padding-top: var(--espace-2) !important; }
-.compta-faites li { display: inline-flex; align-items: center; gap: var(--espace-2); color: var(--teal-700); }
-.compta-faites a { display: inline-flex; align-items: center; min-height: var(--cible); color: var(--texte-2); font-size: var(--texte-s); text-decoration: none; }
-.compta-faites a:hover { text-decoration: underline; }
+.compta-faite { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 14px; color: var(--texte-2); font-size: 13px; }
+.compta-faite .compta-e-t { display: block; }
+.compta-faite a { color: var(--texte-2); text-decoration: none; }
+.compta-faite a:hover { text-decoration: underline; }
+.compta-rond { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; color: #fff; background: var(--teal-600); border-radius: 50%; }
+.compta-rond svg { stroke-width: 3; }
+.compta-etape-questions .compta-questions { margin: 0 0 var(--espace-3) !important; padding: 0; border: 0; }
+.compta-etape-questions .compta-questions-tete h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.compta-questions-seules { margin-bottom: var(--espace-3); }
 
 /* Les services derrière un chiffre. */
-.compta-lignes { margin: 0 0 var(--espace-3) !important; padding: var(--espace-1) var(--espace-4) !important; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-controle); }
-.compta-lignes li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) auto auto; align-items: baseline; gap: 0 var(--espace-4); padding: var(--espace-1) 0; font-size: var(--texte-s); }
+.compta-lignes { list-style: none; margin: 0 0 var(--espace-3) !important; padding: var(--espace-1) var(--espace-3) !important; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-controle); }
+.compta-lignes li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) auto auto; align-items: baseline; gap: 0 var(--espace-4); padding: var(--espace-1) 0; font-size: 13px; }
 .compta-lignes li + li { border-top: 1px solid var(--bord); }
 .compta-lignes a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
 .compta-lignes span { color: var(--texte-2); }
 .compta-lignes em { font-style: normal; color: var(--compta-attente); }
 .compta-lignes b { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 
-/* Du service à la banque : deux comptes, du prévu à ce qui est passé en banque. */
-.compta-bloc { margin-top: var(--espace-6); padding-top: var(--espace-5); border-top: 2px solid var(--bord-fort); }
-.compta-bloc > h2 { margin-bottom: var(--espace-1); }
-.compta-bloc > .aide { max-width: 78ch; }
-.compta-passages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espace-5) var(--espace-6); align-items: start; }
-.compta-devise-nom { margin: var(--espace-4) 0 0; font-weight: 700; }
+/* Le mois comparé à la banque : un sujet par ligne, le calcul se déplie. */
+.compta-sujet > summary { color: var(--texte); display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; align-items: center; gap: 10px; min-height: 48px; padding: 6px 14px; cursor: pointer; }
+.compta-sujet > summary:hover { background: var(--surface-2); }
+.compta-sujet > summary > svg { color: var(--texte-2); }
+.compta-s-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; font-size: var(--texte-s); }
+.compta-s-t b { font-weight: 600; }
+.compta-s-t > span { color: var(--texte-2); font-size: 13px; }
+.compta-s-e { font-size: 13px; white-space: nowrap; }
+.compta-sujet .compta-passage { padding: 0 14px var(--espace-3); }
+.compta-sujet .compta-passage > h3 { display: none; }
+.compta-pourquoi { margin: 0 0 var(--espace-3); font-size: 13px; }
+.compta-devise-nom { margin: var(--espace-3) 0 var(--espace-1); font-weight: 600; }
+.compta-passage ul { list-style: none; margin: 0; padding: 0; }
 .compta-passage > ul > li { border-bottom: 1px solid var(--bord); }
-.compta-passage > ul > li > div, .compta-passage summary { display: flex; align-items: center; justify-content: space-between; gap: var(--espace-4); min-height: var(--cible); margin: 0; padding: var(--espace-2) 0; color: var(--texte); font-weight: 400; list-style: none; }
+.compta-passage > ul > li > div, .compta-passage summary { display: flex; align-items: center; justify-content: space-between; gap: var(--espace-4); min-height: 40px; margin: 0; padding: 4px 0; color: var(--texte); font-weight: 400; font-size: var(--texte-s); }
 .compta-passage summary > span { display: inline-flex; align-items: center; gap: var(--espace-2); }
 .compta-passage summary svg { color: var(--teal-700); }
 .compta-passage strong { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.compta-passage li.depart > div, .compta-passage li.total > div { font-weight: 700; }
+.compta-passage li.depart > div, .compta-passage li.total > div { font-weight: 600; }
 .compta-passage li.depart strong, .compta-passage li.total strong, .compta-passage li.ecart strong { font-weight: 700; }
 .compta-passage > ul > li.total { border-top: 2px solid var(--texte); }
 .compta-passage li.ecart > div { color: var(--compta-attente); font-weight: 700; }
 .compta-passage li.egal > div { color: var(--teal-700); font-weight: 600; }
-.compta-passage .sans-banque p { margin: 0; padding: var(--espace-3) 0; color: var(--texte-2); font-size: var(--texte-s); }
+.compta-passage .sans-banque p { margin: 0; padding: var(--espace-2) 0; color: var(--texte-2); font-size: 13px; }
 .compta-ecarts { border-bottom: 1px solid var(--bord); padding-left: var(--espace-4); }
 .compta-passage > .aide { margin: 0; }
 .compta-passage > .aide a { display: inline-flex; align-items: center; min-height: var(--cible); }
@@ -75,37 +138,52 @@
 .compta-passage .compta-lignes li > b { grid-column: 2; grid-row: 1 / span 2; }
 .compta-passage .compta-lignes li > a { justify-self: start; }
 
+.compta-bloc { margin-top: var(--espace-4); }
+.compta-bloc > h2 { margin-bottom: var(--espace-2); font-size: var(--texte-s); }
 .compta-bouge { border-bottom: 1px solid var(--bord); }
-.compta-bouge summary { display: flex; align-items: center; justify-content: space-between; gap: var(--espace-4); min-height: var(--cible); color: var(--texte); font-weight: 400; list-style: none; }
-.compta-bouge > ul > li { padding: var(--espace-2) 0; font-size: var(--texte-s); }
+.compta-bouge summary { display: flex; align-items: center; justify-content: space-between; gap: var(--espace-4); min-height: var(--cible); color: var(--texte); font-weight: 400; }
+.compta-bouge > ul > li { padding: var(--espace-2) 0; font-size: 13px; }
 .compta-bouge p { margin: 0; }
 .compta-bouge p a { display: inline-flex; align-items: center; min-height: var(--cible); }
+.compta-ailleurs { display: flex; flex-wrap: wrap; gap: var(--espace-2); list-style: none; margin: var(--espace-3) 0; padding: 0; }
 
-@media (max-width: 1080px) {
-  .compta-passages { grid-template-columns: minmax(0, 1fr); }
-  .compta-ligne { grid-template-columns: minmax(0, 1fr) auto 18px; }
-  .compta-precision { grid-row: 2; grid-column: 1 / 3; }
-  .compta-precision:empty { display: none; }
-  .compta-etape .compta-motifs > summary { margin-left: 0; }
-  .compta-motifs ul { margin-left: 0 !important; }
+/* Bureau : la liste du mois garde une largeur de lecture, comme la colonne de la maquette. */
+@media (min-width: 720px) {
+  .compta-mois-vue { max-width: 980px; }
 }
-@media (max-width: 720px) {
-  .compta-tete { gap: var(--espace-2) var(--espace-3); margin-bottom: var(--espace-2); }
-  .compta-tete h1 { font-size: var(--texte-l); }
-  .compta-mois { margin: 0 -12px 0 auto; }
-  .compta-mois strong { min-width: 0; font-size: var(--texte-m); }
-  .compta-tete .puces { margin: 0 -16px; padding: 4px 16px; flex: 1 1 100%; }
-  .compta-onglets { margin: 0 -16px var(--espace-4); padding: 0 16px; }
-  .compta-entreprise { grid-template-columns: minmax(0, 1fr); padding: var(--espace-3) 0 var(--espace-4); }
-  .compta-marge { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--espace-3); padding-bottom: var(--espace-2); border-bottom: 1px solid var(--bord); }
-  .compta-marge h2 { margin: var(--espace-1) 0; }
-  .compta-ligne { gap: 0 var(--espace-3); }
+@media (max-width: 719px) {
+  .compta-boite { margin-left: -4px; margin-right: -4px; }
+  .compta-ligne { padding: 6px 12px; }
+  /* Au téléphone, une étape tient sur une ligne : le titre et le montant. */
+  .compta-liste .compta-precision { display: none; }
+  .compta-liste .illisible .compta-precision { display: block; }
   .compta-lignes li { grid-template-columns: minmax(0, 1fr); padding: var(--espace-2) 0; }
-  .compta-faites { flex-direction: column; }
+  .compta-sujet > summary { padding: 6px 12px; }
+  .compta-s-t { flex-direction: column; }
+  .compta-faite a { display: inline-flex; align-items: center; min-height: var(--cible); }
+  .compta-passage > ul > li > div, .compta-passage summary { min-height: var(--cible); }
 }
 
-/* Les onglets : un bloc par entreprise. */
-.comptabilite .compta-periode { margin: 0 0 var(--espace-5); }
+/* Les onglets d'Argent : la période en segment carré, les chiffres en une boîte à cases (maquette D, « plt-resume »). */
+.comptabilite .compta-periode { display: inline-flex; flex-wrap: nowrap; gap: 0; margin: 0 0 var(--espace-3); padding: 0; overflow: hidden; border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); background: var(--surface); }
+.comptabilite .compta-periode .puce { min-height: 36px; padding: 0 14px; border: 0; border-radius: 0; box-shadow: none; font-weight: 500; }
+.comptabilite .compta-periode .puce + .puce { border-left: 1px solid var(--bord-champ); }
+.comptabilite .compta-periode .puce[aria-pressed="true"] { background: var(--teal-100); color: var(--teal-700); font-weight: 600; box-shadow: none; }
+.comptabilite .chiffres.compacts { gap: 0; margin-bottom: var(--espace-3); border-radius: var(--rayon-carte); }
+.comptabilite .chiffres.compacts .chiffre { padding: 8px 14px; }
+.comptabilite .chiffres.compacts .chiffre-libelle { font-size: 13px; }
+.comptabilite .chiffres.compacts .chiffre-valeur { margin: 0; font-size: 17px; font-weight: 600; }
+.comptabilite .chiffres.compacts .chiffre-detail { font-size: 13px; }
+.comptabilite .entete { margin-bottom: var(--espace-3); }
+.comptabilite .compta-corps h2 { font-size: var(--texte-m); }
+@media (max-width: 719px) {
+  .comptabilite .compta-periode { display: flex; }
+  .comptabilite .compta-periode .puce { flex: 1 1 0; min-height: var(--cible); }
+  .comptabilite .chiffres.compacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .comptabilite .chiffres.compacts .chiffre { border-bottom: 1px solid var(--bord); }
+  .comptabilite .chiffres.compacts .chiffre:nth-child(odd) { border-right: 1px solid var(--bord); }
+}
+.comptabilite .compta-periode { margin-top: 0; }
 .compta-bloc-entreprise { scroll-margin-top: calc(var(--haut-barre) + var(--espace-3)); }
 .compta-bloc-entreprise + .compta-bloc-entreprise { margin-top: var(--espace-6); padding-top: var(--espace-5); border-top: 2px solid var(--bord-fort); }
 .compta-nom { margin-bottom: var(--espace-4); font-size: var(--texte-xl); }
@@ -180,3 +258,226 @@
 .compta-attente > summary, .compta-repondues > summary { display: inline-flex; align-items: center; gap: var(--espace-2); min-height: var(--cible); color: var(--teal-700); cursor: pointer; list-style: none; }
 .compta-attente > summary::-webkit-details-marker, .compta-repondues > summary::-webkit-details-marker { display: none; }
 .compta-attente[open] > summary svg, .compta-repondues[open] > summary svg { transform: rotate(180deg); }
+
+/* Statistiques, vue d'Argent (maquette D) : sections et boutons sur une ligne, puces de période carrées et serrées, tuiles plus basses. */
+.st-argent .st-sous-tete { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--espace-2) var(--espace-4); margin: 0 0 var(--espace-3); border-bottom: 1px solid var(--bord); }
+.st-argent .st-sous-tete .st-nav { position: static; margin: 0; padding: 0; border: 0; background: none; min-width: 0; }
+.st-argent .st-onglet { min-height: 40px; padding: 0 10px; font-size: var(--texte-s); font-weight: 500; }
+.st-argent .st-onglet[aria-current] { color: var(--texte); font-weight: 600; }
+.st-argent .st-sous-tete .entete-actions { flex-wrap: nowrap; gap: var(--espace-2); padding-bottom: 6px; }
+.st-argent .st-sous-tete .entete-actions .secondaire { min-height: 34px; padding: 0 10px; font-size: 13px; }
+.st-argent .st-puces { gap: 6px; padding-bottom: 4px; }
+.st-argent .st-puce { min-height: 34px; padding: 0 10px; border-radius: var(--rayon-controle); font-size: 13px; font-weight: 600; }
+.st-argent .st-tuiles { gap: 10px; margin-bottom: var(--espace-4); }
+.st-argent .st-tuile-lien { min-height: 0; padding: 10px 14px 10px; }
+.st-argent .st-tuile-libelle { font-size: 13px; font-weight: 500; }
+.st-argent .st-tuile.grande .st-tuile-valeur { font-size: 24px; }
+.st-argent .st-tuile-valeur { font-size: 20px; font-weight: 600; }
+.st-argent .st-tuile.grande { background: var(--surface); border-color: var(--bord); }
+.st-argent .st-periode { font-size: 13px; }
+@media (max-width: 719px) {
+  .st-argent .st-sous-tete { display: block; margin: 0 -16px var(--espace-3); padding: 0 8px; border-bottom: 1px solid var(--bord); background: var(--fond); position: sticky; top: var(--st-haut); z-index: 20; }
+  .st-argent .st-sous-tete .entete-actions { display: none; }
+  .st-argent .st-sous-tete .st-nav { overflow-x: auto; }
+  .st-argent .st-onglet { min-height: var(--cible); }
+  .st-argent .st-puce { min-height: var(--cible); }
+}
+/* Toutes les entreprises (vue d'ensemble). */
+.groupe-argent .groupe-liste { margin: 0 0 var(--espace-3); font-size: 13px; }
+@media (min-width: 720px) { .st-argent .st-reglages select, .st-argent .st-reglages input { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: var(--texte-s); } }
+
+/* Réglages (maquette D) : navigation groupée à gauche au bureau, liste puis rubrique au téléphone. */
+.reglages-fidele { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 var(--espace-5); align-items: start; }
+.reg-nav { position: sticky; top: 16px; display: flex; flex-direction: column; min-width: 0; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.reg-nav-tete { display: flex; flex-direction: column; margin: 0 0 var(--espace-2); }
+.reg-nav-tete h1 { margin: 0; font-size: 20px; font-weight: 700; }
+.reg-nav .recherche-reglages { min-height: 36px; margin: 0 0 var(--espace-3); font-size: var(--texte-s); }
+.reg-groupe { display: flex; flex-direction: column; }
+.reg-groupe-titre { margin: var(--espace-3) 0 2px; padding: 0 8px; color: var(--texte-2); font-size: 12px; font-weight: 600; }
+.reg-groupe > .reg-groupe-titre:first-child { margin-top: var(--espace-3); }
+.reg-lien { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; padding: 0 8px; background: none; border: 0; border-radius: var(--rayon); color: var(--texte); font: inherit; font-size: var(--texte-s); font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
+.reg-lien svg { display: none; color: var(--texte-2); }
+.reg-lien:hover { background: var(--surface-2); }
+.reg-lien[aria-current="true"] { background: var(--teal-100); color: var(--teal-700); font-weight: 600; }
+.reg-contenu { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.reg-tete { margin-bottom: var(--espace-3); }
+.reg-tete .reg-rubrique { margin: 0; font-size: 20px; font-weight: 700; }
+.reg-retour { display: none; }
+.reglages-fidele fieldset { border-radius: var(--rayon-carte); }
+@media (min-width: 1180px) {
+  #principal.plein > .reglages-fidele { display: grid; height: 100%; grid-template-rows: minmax(0, 1fr); }
+  .reglages-fidele .reg-nav { position: static; max-height: none; height: 100%; }
+  .reglages-fidele .reg-contenu { height: 100%; }
+}
+@media (max-width: 719px) {
+  .reglages-fidele { display: block; }
+  .reg-nav { position: static; max-height: none; overflow: visible; }
+  .reg-nav-tete { flex-direction: row; align-items: baseline; gap: var(--espace-3); }
+  .reg-nav .recherche-reglages { min-height: var(--cible); font-size: var(--texte-m); }
+  .reg-groupe { margin: 0 -16px; background: var(--surface); border-top: 1px solid var(--bord); }
+  .reg-nav > .reg-groupe-titre { margin: 0 -16px; padding: 12px 16px 4px; }
+  .reg-groupe > .reg-groupe-titre, .reg-groupe > .reg-groupe-titre:first-child { margin: 0; padding: 12px 16px 4px; background: var(--fond); border-bottom: 1px solid var(--bord); }
+  .reg-lien { min-height: 48px; padding: 0 16px; border-radius: 0; border-bottom: 1px solid var(--bord); font-size: var(--texte-m); }
+  .reg-lien svg { display: block; }
+  .reg-lien[aria-current="true"] { background: none; color: var(--texte); font-weight: 500; }
+  .reg-contenu { display: none; }
+  .reg-ouvert .reg-nav { display: none; }
+  .reg-ouvert .reg-contenu { display: flex; }
+  .reg-ouvert .reg-retour { display: inline-flex; align-items: center; gap: 2px; min-height: var(--cible); padding: 0 8px 0 0; color: var(--teal-700); font-weight: 600; }
+  /* Une recherche montre les résultats sous la liste, qui se replie. */
+  .reg-cherche .reg-nav { display: flex; }
+  .reg-cherche .reg-groupe, .reg-cherche .reg-nav > .reg-groupe-titre { display: none; }
+  .reg-cherche .reg-contenu { display: flex; }
+  .reg-cherche .reg-retour { display: none; }
+}
+
+/* Assistant (maquette D) : l'en-tête de section au-dessus des deux colonnes, suggestions en liens soulignés d'un trait. */
+.agent > .pil-tete { grid-column: 1 / -1; }
+.agent .pil-droite .bouton, .agent .pil-droite button { display: inline-flex; align-items: center; gap: 6px; }
+.agent .pil-droite .agent-vers-liste { display: none; }
+.agent-suggestions { gap: 0; margin-top: 4px; max-width: 560px; }
+.agent-suggestions li { border-bottom: 1px solid var(--bord); }
+.agent-suggestions button { justify-content: flex-start; text-align: left; min-height: var(--cible); padding: 8px 2px; background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--teal-700); font-weight: 600; }
+.agent-suggestions button:hover { background: var(--surface-2); }
+.agent-vide-titre { margin-top: 20px; padding-bottom: 6px; border-bottom: 1px solid var(--bord); font-size: var(--texte-s); }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .agent { grid-template-rows: auto minmax(0, 1fr); }
+  .agent > .pil-tete { margin: 0; padding: 0 24px; background: var(--surface); }
+  .agent .agent-liste { padding-top: 12px; }
+} }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .agent > .pil-tete { flex-wrap: nowrap; align-items: center; }
+  .agent > .pil-tete .pil-droite { flex: none; flex-wrap: nowrap; margin-left: auto; padding: 4px 0; }
+  .agent .agent-historique-lien span, .agent .agent-nouvelle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .agent .pil-droite :is(.bouton, button) { min-height: var(--cible); min-width: var(--cible); justify-content: center; }
+  .agent.avec-fil .pil-droite .agent-vers-liste { display: inline-flex; }
+  .agent.fil-nouveau .agent-fil-tete { display: none; }
+  .agent.avec-fil:not(.fil-nouveau) > .pil-tete { display: none; }
+}
+
+/* Écrans de Pilotage rangés sous Réglages (Administration, Importer, Journal, À vérifier, Champs, Mémoire, Suivi de l'Assistant, Ce que
+   l'Assistant a fait) : le même en-tête de section, titre moyen sur un trait. */
+.pil-ecran > .entete:first-child, .pil-ecran > .entete:first-of-type { align-items: center; min-height: 52px; margin: 0 0 var(--espace-3); padding-bottom: 6px; border-bottom: 1px solid var(--bord-fort); }
+.pil-ecran > .entete h1, .pil-ecran > h1:first-child { margin: 0; font-size: 22px; line-height: 1.25; }
+.pil-ecran > .entete .sous { margin: 2px 0 0; font-size: var(--texte-s); }
+@media (max-width: 719px) { .pil-ecran > .entete h1, .pil-ecran > h1:first-child { font-size: 20px; } }
+
+/* Argent au téléphone : les listes de cartes deviennent des lignes serrées sur une bande blanche (maquette D, « liste-d »). */
+@media (max-width: 719px) {
+  .comptabilite .compta-corps .cartes:not(.grille) { gap: 0; margin: 0 -16px var(--espace-3); background: var(--surface); border-top: 1px solid var(--bord); }
+  .comptabilite .compta-corps .cartes:not(.grille) > li > .carte, .comptabilite .compta-corps .cartes:not(.grille) > .carte { border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+  .comptabilite .chiffres.compacts .chiffre:only-child { grid-column: 1 / -1; border-right: 0; }
+  .comptabilite .chiffres.compacts .chiffre:last-child:nth-child(odd) { grid-column: 1 / -1; border-right: 0; }
+  .comptabilite .chiffres.compacts .chiffre:nth-last-child(-n + 2):nth-child(odd), .comptabilite .chiffres.compacts .chiffre:last-child { border-bottom: 0; }
+}
+
+/* Relevés et Fiduciaire dans Argent : chiffres à 17 px et gestes à 34 px au bureau, comme la maquette. */
+.comptabilite .rel-terme strong { font-size: 17px; font-weight: 600; }
+.comptabilite .rel-terme span { font-size: 13px; }
+.comptabilite .rel-actions { margin-bottom: var(--espace-3); }
+@media (min-width: 720px) {
+  .comptabilite .rel-actions :is(.principal, .secondaire, select), .comptabilite .compta-fiduciaire .compta-corps :is(.principal, .secondaire) { min-height: 34px; padding-top: 0; padding-bottom: 0; font-size: 13px; }
+}
+@media (pointer: coarse) { .reg-lien { min-height: var(--cible); } }
+@media (pointer: coarse) { :is(.comptabilite, .st-argent, .reg-nav, .pil-ecran) :is(button, .bouton, select, input:not([type=checkbox], [type=radio])) { min-height: var(--cible); } }
+
+/* Le mois (deuxième passe) : le corps d'une étape, déplié au téléphone, dans le panneau de droite au bureau (maquette D, « plt-cote »). */
+.compta-mois-vue { display: block; }
+.compta-col { min-width: 0; }
+.compta-cote { display: none; }
+.compta-ligne > svg:last-child { display: none; }
+.compta-detail { padding: 2px 14px 12px; }
+.compta-exemples { list-style: none; margin: 0 0 8px; padding: 0; }
+.compta-exemples li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--bord); font-size: var(--texte-s); }
+.compta-d-t { display: flex; flex-direction: column; min-width: 0; }
+.compta-d-t a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
+.compta-d-t small { color: var(--texte-2); font-size: 13px; }
+.compta-exemples b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compta-precisions { list-style: none; margin: 0 0 8px; padding: 0; color: var(--texte-2); font-size: 13px; }
+.compta-precisions li { padding: 2px 0; }
+.compta-detail-pied { margin: 4px 0 0; }
+.compta-detail-pied .bouton { display: inline-flex; align-items: center; min-height: var(--cible); }
+.compta-etape.sel > details > summary, .compta-etape.sel > details > summary:hover { background: var(--teal-100); }
+.compta-etape details[open] > summary.compta-ligne > svg { transform: rotate(180deg); }
+@media (min-width: 1180px) {
+  .compta-mois-vue { max-width: none; }
+  .compta-mois-vue.avec-cote { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 12px; align-items: start; }
+  .compta-mois-vue.avec-cote .compta-cote { display: block; position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+  .compta-mois-vue:not(.avec-cote) .compta-col { max-width: 980px; }
+  .compta-ligne > svg:nth-last-child(2) { display: none; }
+  .compta-ligne > svg:last-child { display: block; }
+  .compta-etape details[open] > summary.compta-ligne > svg { transform: none; }
+  .compta-cote-tete { align-items: center; padding: 6px 6px 6px 14px; }
+  .compta-cote-tete h2 { font-size: var(--texte-s); }
+  .compta-cote-tete .n { color: var(--texte-2); font-size: 12px; font-weight: 600; }
+  .compta-cote-tete .bouton-icone { width: 36px; height: 36px; min-height: 0; }
+  .compta-cote-corps > .compta-detail { padding-top: 6px; }
+  .compta-cote .compta-question { grid-template-columns: minmax(0, 1fr); }
+  /* Panneau étroit : un service par bloc (nom, date et prestataire, ce qui manque), une ligne avec geste garde son montant et son bouton. */
+  .compta-cote .compta-lignes li:not(.avec-geste) { grid-template-columns: minmax(0, 1fr); }
+  .compta-cote .compta-lignes li.avec-geste { grid-template-columns: minmax(0, 1fr) auto; }
+  .compta-cote .compta-lignes li.avec-geste > button { grid-column: 1; grid-row: auto; justify-self: start; }
+}
+
+/* Statistiques (deuxième passe, maquette D) : les trois premiers chiffres en une bande, les autres en lignes d'un tableau (libellé, valeur,
+   comparaison, détail, courbe), dans la même boîte. Les courbes et la comparaison restent. */
+.st-argent .st-tuiles:not(.st-squelette .st-tuiles) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row; gap: 0; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
+.st-argent .st-tuiles > .st-tuile { grid-column: auto; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.st-argent .st-tuiles > .st-tuile:nth-child(-n + 3) { border-bottom: 1px solid var(--bord-fort); }
+.st-argent .st-tuiles > .st-tuile:nth-child(2), .st-argent .st-tuiles > .st-tuile:nth-child(3) { border-left: 1px solid var(--bord); }
+.st-argent .st-tuiles > .st-tuile:nth-child(-n + 3) .st-tuile-valeur { font-size: 22px; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) { grid-column: 1 / -1; border-top: 1px solid var(--bord); }
+.st-argent .st-tuiles > .st-tuile:nth-child(4) { border-top: 0; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-lien { display: grid; grid-template-columns: minmax(10rem, 1.2fr) minmax(7rem, auto) minmax(0, 2fr) 120px; align-items: center; gap: 2px 16px; min-height: 40px; padding: 4px 44px 4px 14px; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-libelle { padding: 0; color: var(--texte); font-weight: 500; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-valeur { font-size: var(--texte-s); text-align: right; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-detail, .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-ecart { grid-column: 3; font-size: 13px; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-ecart + .st-tuile-detail { grid-row: 2; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-mini { grid-column: 4; grid-row: 1 / span 2; width: 120px; height: 24px; margin: 0; padding: 0; }
+.st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-info { top: 50%; transform: translateY(-50%); }
+@media (max-width: 719px) {
+  .st-argent .st-tuiles:not(.st-squelette .st-tuiles) { grid-template-columns: minmax(0, 1fr); }
+  .st-argent .st-tuiles > .st-tuile:nth-child(2), .st-argent .st-tuiles > .st-tuile:nth-child(3) { border-left: 0; }
+  .st-argent .st-tuiles > .st-tuile:nth-child(-n + 2) { border-bottom: 1px solid var(--bord); }
+  .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-lien { grid-template-columns: minmax(0, 1fr) auto; padding-right: 44px; }
+  .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-tuile-detail, .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-ecart { grid-column: 1 / -1; grid-row: auto; }
+  .st-argent .st-tuiles > .st-tuile:nth-child(n + 4) .st-mini { grid-column: 1 / -1; grid-row: auto; }
+}
+
+/* Toutes les entreprises : les colonnes rares (évolution, devis) repliées derrière un lien, la clôture du mois en dernière colonne. */
+.groupe-argent .tableau-groupe:not(.toutes-colonnes) .col-rare { display: none; }
+.groupe-argent .groupe-colonnes { display: inline-flex; align-items: center; min-height: var(--cible); margin: 4px 0 0; padding: 0; }
+.groupe-argent .groupe-cloture a { display: inline-flex; align-items: center; min-height: var(--cible); white-space: nowrap; }
+
+/* Assistant (deuxième passe) : « Envoyer » en texte, la liste et la conversation dans deux boîtes au bureau. */
+.agent .agent-envoyer:has(.agent-envoyer-texte) { width: auto; padding: 0 16px; border-radius: var(--rayon-controle); font-weight: 600; }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .agent { gap: 12px; padding: 0 12px 12px; background: var(--fond); border-top: 0; }
+  .agent > .pil-tete { margin: 0 -12px; }
+  .agent .agent-liste, .agent.avec-fil .agent-liste, .agent .agent-fil { min-height: 0; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
+  .agent .agent-fil { overflow: hidden; }
+  .agent .agent-fil-tete { border-bottom: 1px solid var(--bord); }
+  .agent .agent-saisie { border-top: 1px solid var(--bord); }
+} }
+
+/* Réglages (deuxième passe) : le titre de chaque groupe dans sa boîte, comme la maquette (« Identité sur les documents » en tête). */
+@media (min-width: 720px) {
+  .reglages-fidele fieldset { padding-top: 12px; }
+  .reglages-fidele fieldset > legend { float: left; width: 100%; margin: 0 0 10px; padding: 0; font-size: var(--texte-s); font-weight: 600; }
+  .reglages-fidele fieldset > legend + * { clear: both; }
+}
+.groupe-argent .chiffres { margin-bottom: var(--espace-3); border-radius: var(--rayon-carte); }
+.groupe-argent .chiffre { padding: 8px 14px; }
+.groupe-argent .chiffre-libelle, .groupe-argent .chiffre .aide, .groupe-argent .chiffre p { font-size: 13px; }
+.groupe-argent .chiffre-valeur { margin: 0; font-size: 17px; font-weight: 600; }
+.groupe-argent section > h2 { font-size: var(--texte-s); margin-bottom: 6px; }
+@media (min-width: 720px) { .groupe-argent .barre-outils select, .groupe-argent .barre-outils input { min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: var(--texte-s); } }
+
+/* Au doigt (tablette, ordinateur tactile), les commandes resserrées du bureau reprennent leurs 44 px. */
+@media (pointer: coarse) {
+  .pil-pas { width: var(--cible); height: var(--cible); }
+  .pil-plus-menu a, .reg-lien, .st-argent .st-onglet, .st-argent .st-sous-tete .entete-actions .secondaire, .st-argent .st-puce, .st-argent .st-reglages :is(select, input), .comptabilite .rel-actions :is(.principal, .secondaire, select), .comptabilite .compta-fiduciaire .compta-corps :is(.principal, .secondaire), .groupe-argent .barre-outils :is(select, input) { min-height: var(--cible); }
+  .compta-cote-tete .bouton-icone { width: var(--cible); height: var(--cible); }
+  .compta-faite a { display: inline-flex; align-items: center; min-height: var(--cible); }
+}
+.compta-exemples li.compta-exemples-reste { display: block; min-height: 0; padding: 6px 0; color: var(--texte-2); font-size: 13px; }

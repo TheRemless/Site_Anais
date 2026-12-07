@@ -161,7 +161,12 @@ export async function vueBanque({ integre = null } = {}) {
   // Dans la Comptabilité, sans filtre, tous les comptes de l'organisation ; avec un filtre, ceux de l'entreprise, sinon tous.
   const comptesIci = () => {
     const propres = integre && !integre.entite ? [] : ecran.comptes.filter((c) => c.entite_id === (integre ? integre.entite : etat.entiteId) && c.actif);
-    return propres.length ? propres : ecran.comptes.filter((c) => c.actif && c.organisation_id && c.organisation_id === orgActive);
+    const organisation = ecran.comptes.filter((c) => c.actif && c.organisation_id && c.organisation_id === orgActive);
+    if (!propres.length) return organisation;
+    // Argent (refonte fidèle, 07.12.2026) : un lien vers le compte d'une autre entreprise (une commission arrivée sur le compte de l'agence voisine)
+    // l'ouvre tel quel, à côté des comptes de l'entreprise du menu.
+    const demande = integre && ecran.compteId && !propres.some((c) => c.id === ecran.compteId) ? organisation.find((c) => c.id === ecran.compteId) : null;
+    return demande ? [...propres, demande] : propres;
   };
   const ici = comptesIci();
   const premierCompte = () => (ici[0] || {}).id || null;
@@ -500,8 +505,8 @@ export async function vueBanque({ integre = null } = {}) {
       const surs = lotsSurs(new Map([...utiles(parMvt)].filter(([id]) => liste.some((m) => m.id === id && !m.masque))), 80, restes);
       const ia = lotsIaAffiches(utiles(parMvt), liste, restes);
       return [
-        surs.length ? h("button", { type: "button", class: "secondaire", title: tr("Confiance de 80 % ou plus. Les autres se valident une à une."), onclick: () => valider(surs) }, icone("coche"), tr("Valider les sûres ({n})", { n: surs.length })) : null,
-        ia.length ? h("button", { type: "button", class: "secondaire", title: tr("Coche seulement : relisez, décochez ce qui ne va pas, puis validez."), onclick: () => (ia.forEach((lot) => ecran.choisis.add(lot)), rendre()) }, icone("etincelle"), tr("Cocher les propositions de l'IA ({n})", { n: ia.length })) : null,
+        surs.length ? h("button", { type: "button", class: "principal", title: tr("Confiance de 80 % ou plus. Les autres se valident une à une."), onclick: () => valider(surs) }, icone("coche"), tr("Valider les sûres ({n})", { n: surs.length })) : null,
+        ia.length ? h("button", { type: "button", class: "lien", title: tr("Coche seulement : relisez, décochez ce qui ne va pas, puis validez."), onclick: () => (ia.forEach((lot) => ecran.choisis.add(lot)), rendre()) }, icone("etincelle"), tr("Cocher les propositions de l'IA ({n})", { n: ia.length })) : null,
       ].filter(Boolean);
     }
     // La barre de la sélection : seulement s'il y a une sélection, avec son nombre (retour de la coordination du 02.12.2026).
@@ -522,9 +527,10 @@ export async function vueBanque({ integre = null } = {}) {
     // L'IA ne reçoit ni les lignes masquées, ni celles dont une proposition attend encore un refus (la base les garde « à valider »).
     const pourIa = ecran.d.mouvements.filter((m) => m.statut === "a_expliquer" && !m.bloque && !m.masque).length;
     const relancer = ecrit && (pourIa > 0)
-      ? h("button", { type: "button", class: "secondaire", onclick: rapprocherIa }, icone("etincelle"), unOuPlusieurs(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
+      ? h("button", { type: "button", class: "lien", onclick: rapprocherIa }, icone("etincelle"), unOuPlusieurs(pourIa, N_("Demander à l'IA pour le mouvement restant"), N_("Demander à l'IA pour les {n} mouvements restants")))
       : null;
-    return h("div", { class: "banque-mouvements" }, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, h("div", { class: "banque-gestes" }, relancer, zoneGestes)), zoneLot, zone);
+    return h("div", { class: "banque-mouvements" }, h("div", { class: "banque-filtres" }, filtres.noeud, recherche, // Maquette D : le geste sûr en bouton principal, les deux autres en liens à sa suite.
+      h("div", { class: "banque-gestes" }, zoneGestes, relancer)), zoneLot, zone);
   }
 
   const jourLong = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(document.documentElement.lang || "fr", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });

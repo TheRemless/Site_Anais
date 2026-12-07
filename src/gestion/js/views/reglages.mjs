@@ -7,7 +7,8 @@ import { sectionVouchers } from "./reglages-vouchers.mjs";
 import { blocReglagesWhatsApp } from "./whatsapp-reglages.mjs";
 import { sectionOptionsAgence } from "./options-organisation.mjs";
 import { sectionDoublons } from "./doublons-unifies.mjs";
-import { h, champ, confirmer, toast, num, chargerImage, slug } from "../ui.mjs";
+import { h, champ, confirmer, toast, num, chargerImage, slug, icone } from "../ui.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 import { aujourdhui, formatDate, STATUTS } from "../calc.mjs";
 import { LIBELLES_FR, LIBELLES_EN, CGV_FACTURE, CONTENU_DEFAUT, nouvelleLigne } from "../defauts.mjs";
 import { CONSIGNES_AGENCE, LIBELLES_ACCORDS_APPORTEUR, LIBELLES_LANGUES_REPONSE, METIERS_LIVRES, VOIX_LIVREES, signerDe } from "../agent-reglages.mjs";
@@ -977,14 +978,18 @@ export function vueReglages() {
     ...(peut("exports.faire") ? [["donnees", tr("Sauvegarde")]] : []),
     ["historique", tr("Historique")],
   ];
-  const barre = h("div", { class: "onglets sous-onglets" });
+  // Maquette D : une navigation groupée (colonne de gauche au bureau, liste au téléphone), la rubrique choisie à droite avec son titre.
+  const barre = h("div", { class: "reg-groupe", role: "group", "aria-label": tr("L'entreprise") });
   // Groupes repliables sur téléphone, et recherche d'un réglage dans tous les onglets.
   const groupes = plierGroupes(h("div", null, ...Object.values(sections)));
   const aucun = h("p", { class: "vide-court", hidden: true, role: "status" }, tr("Aucun réglage ne correspond."));
   const recherche = h("input", { type: "search", class: "recherche-reglages", placeholder: tr("Rechercher un réglage"), "aria-label": tr("Rechercher un réglage"), autocomplete: "off", enterkeyhint: "search" });
   recherche.addEventListener("input", () => {
     const q = recherche.value.trim();
-    if (!q) return montrer(ongletCourant);
+    // Au téléphone, la recherche montre ses résultats sous la liste repliée (maquette D : « Chercher un réglage » en tête de la liste).
+    racine.classList.toggle("reg-cherche", !!q);
+    if (!q) return montrer(ongletCourant, { ouvrir: racine.classList.contains("reg-ouvert") });
+    titreRubrique.textContent = tr("Recherche");
     const n = groupes.filtrer(q);
     for (const el of Object.values(sections)) el.hidden = !el.querySelector("fieldset:not([hidden])");
     zoneApercu.hidden = true;
@@ -992,13 +997,19 @@ export function vueReglages() {
     aucun.hidden = n > 0;
   });
   let ongletCourant = "entreprise";
-  const montrer = (cle) => {
+  const titreRubrique = h("h2", { class: "reg-rubrique" }, tr("Entreprise"));
+  const montrer = (cle, { ouvrir = true } = {}) => {
     ongletCourant = cle;
+    titreRubrique.textContent = (ONGLETS.find(([k]) => k === cle) || [, tr("Réglages")])[1];
+    // Au téléphone, la liste laisse la place à la rubrique ; le choix est gardé pour le retour.
+    if (ouvrir) racine.classList.add("reg-ouvert");
+    garderRubrique(cle, racine.classList.contains("reg-ouvert"));
     recherche.value = "";
     groupes.filtrer("");
     aucun.hidden = true;
     for (const [k, el] of Object.entries(sections)) el.hidden = k !== cle;
-    for (const b of barre.children) b.setAttribute("aria-pressed", b.dataset.cle === cle ? "true" : "false");
+    // Sauvegarde et Historique sont rangées sous « Données » : toutes les rubriques du formulaire, où qu'elles soient.
+    for (const b of racine.querySelectorAll(".reg-lien[data-rubrique]")) b.setAttribute("aria-current", b.dataset.rubrique === cle ? "true" : "false");
     // Taxi n'a aucun document A4 ; ZTP n'a pas de voucher.
     const sansApercu = ["donnees", "ecrans", "vouchers", "thai", "historique"].includes(cle);
     zoneApercu.hidden = taxi || sansApercu;
@@ -1008,7 +1019,7 @@ export function vueReglages() {
     if (cle === "historique") dessinerHistorique();
     if (!sansApercu) redessiner();
   };
-  ONGLETS.forEach(([cle, libelle]) => barre.append(h("button", { type: "button", "data-cle": cle, "aria-pressed": "false", onclick: () => montrer(cle) }, libelle)));
+  ONGLETS.forEach(([cle, libelle]) => barre.append(h("button", { type: "button", class: "reg-lien", "data-rubrique": cle, "aria-current": "false", onclick: () => (montrer(cle), window.scrollTo(0, 0)) }, h("span", null, libelle), icone("chevron-droite", 18))));
 
   const boutonEnregistrer = h("button", { class: "principal", type: "submit" }, tr("Enregistrer les réglages"));
   const enregistrer = async (e) => {
@@ -1036,14 +1047,58 @@ export function vueReglages() {
     }
   };
 
+  // Les autres écrans de réglage, rangés comme dans la maquette : chacun garde son adresse et ses droits.
+  const lien = (href, libelle, titre = null) => h("a", { class: "reg-lien", href, title: titre }, h("span", null, libelle), icone("chevron-droite", 18));
+  const groupe = (titre, liens) => (liens.filter(Boolean).length ? h("div", { class: "reg-groupe", role: "group", "aria-label": titre }, h("p", { class: "reg-groupe-titre" }, titre), liens.filter(Boolean)) : null);
+  const donnees = (cle) => {
+    const b = [...barre.children].find((x) => x.dataset.rubrique === cle);
+    return b || null;
+  };
+  // Sauvegarde et Historique sont des rubriques de ce formulaire : elles passent dans « Données », comme dans la maquette.
+  const sauvegarde = donnees("donnees");
+  const historique = donnees("historique");
+  const navigation = h(
+    "nav",
+    { class: "reg-nav", "aria-label": tr("Réglages") },
+    h("div", { class: "reg-nav-tete" }, h("h1", null, tr("Réglages")), h("span", { class: "pil-sous" }, entiteActive().nom)),
+    recherche,
+    h("p", { class: "reg-groupe-titre" }, tr("L'entreprise")),
+    barre,
+    groupe(tr("Messages et site"), [moduleActif("messages") ? lien("#/messages", tr("Messages types")) : null, moduleActif("bandeau_site") && peut("dossiers.ecrire") ? lien("#/bandeau", tr("Bandeau du site")) : null]),
+    groupe(tr("Données"), [peut("clients.ecrire") || (peut("partenaires.ecrire") && moduleActif("partenaires")) ? lien("#/import", tr("Importer")) : null, estSuperAdmin() ? lien("#/champs", tr("Champs de l'agence")) : null, sauvegarde, historique]),
+    groupe(tr("Contrôle"), [peut("journal.voir") ? lien("#/journal", tr("Journal")) : null, estSuperAdmin() ? lien("#/admin", tr("Administration"), tr("Administration : entreprises et accès")) : null, peut("journal.voir") && moduleActif("assistant") ? lien("#/assistant", tr("Suivi de l'Assistant")) : null])
+  );
+  const retourListe = h("button", { type: "button", class: "lien reg-retour", onclick: () => (racine.classList.remove("reg-ouvert"), garderRubrique(ongletCourant, false), window.scrollTo(0, 0)) }, icone("chevron-gauche", 18), tr("Réglages"));
   const racine = h(
     "div",
-    { "data-titre": tr("Réglages"), "data-large": "1", "data-plein": "1" },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Réglages")), h("p", { class: "sous" }, entiteActive().nom)), h("div", { class: "entete-actions" }, peut("journal.voir") && moduleActif("assistant") ? h("a", { class: "bouton secondaire", href: "#/assistant" }, tr("Suivi de l'assistant")) : null, estSuperAdmin() ? h("a", { class: "bouton secondaire", href: "#/admin" }, tr("Administration : entreprises et accès")) : null)),
-    barre,
-    recherche,
-    h("form", { class: "reglages-grille", onsubmit: enregistrer }, h("div", { class: "reglages-colonne" }, aucun, ...Object.values(sections), h("div", { class: "actions barre-fixe" }, indicateur, boutonEnregistrer)), zoneApercu, zoneVoucher)
+    { "data-titre": tr("Réglages"), "data-large": "1", "data-plein": "1", class: "reglages-fidele" },
+    navigation,
+    h(
+      "div",
+      { class: "reg-contenu" },
+      h("div", { class: "pil-tete reg-tete" }, h("div", { class: "pil-titre" }, retourListe, titreRubrique, h("span", { class: "pil-sous" }, entiteActive().nom))),
+      h("form", { class: "reglages-grille", onsubmit: enregistrer }, h("div", { class: "reglages-colonne" }, aucun, ...Object.values(sections), h("div", { class: "actions barre-fixe" }, indicateur, boutonEnregistrer)), zoneApercu, zoneVoucher)
+    )
   );
-  montrer("entreprise");
+  // Retour à l'écran : la dernière rubrique, ouverte comme on l'a laissée.
+  const gardee = lireRubrique();
+  montrer(gardee && ONGLETS.some(([k]) => k === gardee.cle) ? gardee.cle : "entreprise", { ouvrir: !!(gardee && gardee.ouvert) });
+  chargerFeuillePilotage();
   return racine;
+}
+
+const CLE_RUBRIQUE = "gestion-reglages-rubrique";
+function garderRubrique(cle, ouvert) {
+  try {
+    sessionStorage.setItem(CLE_RUBRIQUE, JSON.stringify({ cle, ouvert }));
+  } catch {
+    // sans stockage : la liste s'ouvre
+  }
+}
+function lireRubrique() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CLE_RUBRIQUE) || "null");
+  } catch {
+    return null;
+  }
 }

@@ -439,7 +439,10 @@ test("« Classer » relit la demande : traitée entre-temps, elle n'est pas ré�
   const carte = [...document.body.querySelectorAll(".dsite-carte")].find((c) => c.textContent.includes("FOUR-7K3Q"));
   // Une autre personne l'a confirmée depuis (ligne locale mise à jour par la synchronisation) : « Classer » ne fait rien d'autre que le dire.
   d.statut = "confirmee";
-  [...carte.querySelectorAll("button")].find((b) => b.textContent === "Classer").click();
+  // Refonte fidèle (maquette D) : « Classer » est dans le menu « … » de la ligne.
+  carte.querySelector(".dsite-plus-gestes").click();
+  await attendre(80);
+  [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Classer").click();
   await attendre(80);
   assert.equal(d.statut, "confirmee");
   assert.match(document.body.textContent + (globalThis.document.getElementById("toasts") || { textContent: "" }).textContent, /Cette demande a déjà été traitée\./);

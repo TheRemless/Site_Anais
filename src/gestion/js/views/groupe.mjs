@@ -8,6 +8,7 @@ import { tauxDepuisReglages, periodePrecedente, syntheseEntite, consolider, seri
 import { s, periodes, listeMois, libelleMois, libelleSpecial, barresHorizontales } from "./analyses.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
+import { enteteArgent } from "./comptabilite-vues.mjs";
 
 const CLE_TAUX = "gestion-groupe-taux";
 const montant = (n, dev) => montantEnDevise(Math.round(Number(n) || 0), dev, { centimes: false });
@@ -172,6 +173,18 @@ export function vueGroupe() {
       num(groupe.panierMoyen === null ? "—" : montant(groupe.panierMoyen, cible), { "data-label": tr("Facture moyenne") })
     );
 
+    // Maquette D : le tableau par société garde ses colonnes courantes et la clôture du mois ; les rares (évolution, devis) se déplient.
+    const RARES = [2, 6, 7];
+    const tableauSocietes = () => {
+      const table = h("table", { class: `tableau tableau-groupe${colonnesGroupe.toutes ? " toutes-colonnes" : ""}` }, h("thead", null, h("tr", null, [tr("Société"), tr("Facturé"), tr("Évolution"), tr("Part"), tr("Encaissé"), tr("Impayés"), tr("Devis en attente"), tr("Devis acceptés / émis"), tr("Dossiers · clients"), tr("Facture moyenne")].map((t, i) => h("th", { scope: "col", class: i ? "num" : null }, t)), h("th", { scope: "col" }, tr("Clôture")))), h("tbody", null, syntheses.map(ligneSociete), ligneTotal));
+      for (const tr_ of table.querySelectorAll("tr")) RARES.forEach((i) => tr_.children[i] && tr_.children[i].classList.add("col-rare"));
+      syntheses.forEach((sy, k) => table.tBodies[0].rows[k].append(h("td", { class: "groupe-cloture", "data-label": tr("Clôture"), "data-entite": sy.entite.id }, "…")));
+      ligneTotal.append(h("td", { "data-label": tr("Clôture") }));
+      remplirClotures(table);
+      const bascule = h("button", { type: "button", class: "lien groupe-colonnes", "aria-pressed": colonnesGroupe.toutes ? "true" : "false", onclick: () => ((colonnesGroupe.toutes = !colonnesGroupe.toutes), table.classList.toggle("toutes-colonnes", colonnesGroupe.toutes), bascule.setAttribute("aria-pressed", String(colonnesGroupe.toutes)), (bascule.textContent = colonnesGroupe.toutes ? tr("Moins de colonnes") : tr("Évolution et devis"))) }, colonnesGroupe.toutes ? tr("Moins de colonnes") : tr("Évolution et devis"));
+      return [h("div", { class: "tableau-defilant" }, table), bascule];
+    };
+
     // Taux de conversion : d'où ils viennent, et la possibilité de les corriger ici.
     const champsTaux = devisesVues
       .filter((d) => d !== cible)
@@ -237,7 +250,7 @@ export function vueGroupe() {
         null,
         h("h2", null, tr("Par société")),
         meilleureSociete && meilleureSociete.facture > 0 ? h("p", { class: "aide" }, tr("{nom} représente {part} % du facturé du groupe sur la période.", { nom: meilleureSociete.entite.nom, part: groupe.parts.find((p) => p.entite.id === meilleureSociete.entite.id).part })) : null,
-        h("div", { class: "tableau-defilant" }, h("table", { class: "tableau tableau-groupe" }, h("thead", null, h("tr", null, [tr("Société"), tr("Facturé"), tr("Évolution"), tr("Part"), tr("Encaissé"), tr("Impayés"), tr("Devis en attente"), tr("Devis acceptés / émis"), tr("Dossiers · clients"), tr("Facture moyenne")].map((t, i) => h("th", { scope: "col", class: i ? "num" : null }, t)))), h("tbody", null, syntheses.map(ligneSociete), ligneTotal))),
+        tableauSocietes(),
         noteFacture ? h("p", { class: "aide" }, noteFacture) : null
       ),
       h(
@@ -285,9 +298,37 @@ export function vueGroupe() {
 
   return h(
     "div",
-    { "data-titre": tr("Vue d'ensemble"), "data-large": "1" },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Vue d'ensemble")), h("p", { class: "sous" }, pluriel(entites.length, N_("{n} société : {liste}"), N_("{n} sociétés : {liste}"), { liste: entites.map((e) => e.nom).join(", ") })))),
+    { "data-titre": tr("Toutes les entreprises"), "data-large": "1", class: "groupe-argent" },
+    // Maquette D : une vue d'Argent, « Toutes les entreprises ».
+    enteteArgent("societes"),
+    h("p", { class: "aide groupe-liste" }, pluriel(entites.length, N_("{n} société : {liste}"), N_("{n} sociétés : {liste}"), { liste: entites.map((e) => e.nom).join(", ") })),
     h("div", { class: "barre-outils" }, h("div", { class: "grille-form filtres" }, h("div", { class: "champ" }, h("label", { for: "gr-periode" }, tr("Période")), selPeriode), choixDevise), perso),
     corps
   );
+}
+
+// Les colonnes rares montrées ou non : gardé pour la visite, l'écran se refait à chaque retour.
+const colonnesGroupe = { toutes: false };
+
+// La clôture du mois à boucler, par société où la personne a un accès comptable : lue après le dessin, par le module du mois d'Argent (déjà un
+// fichier à part : aucun découpage nouveau du code de l'ouverture).
+async function remplirClotures(table) {
+  const cellules = [...table.querySelectorAll("td.groupe-cloture")];
+  try {
+    const { etatsDeCloture } = await import("./comptabilite-mois.mjs");
+    const { mois, entreprises } = await etatsDeCloture();
+    const nomDuMois = nomMois(`${mois}-01`);
+    for (const td of cellules) {
+      const e = entreprises.find((x) => x.id === td.dataset.entite);
+      if (!e) {
+        td.textContent = "—";
+        continue;
+      }
+      const texte = e.n ? pluriel(e.n, N_("{n} étape pour boucler {mois}"), N_("{n} étapes pour boucler {mois}"), { mois: nomDuMois }) : e.etapes ? tr("{mois} est bouclé", { mois: nomDuMois }) : tr("Rien à boucler en {mois}", { mois: nomDuMois });
+      td.replaceChildren(h("a", { href: `#/comptabilite/${mois}?entite=${e.id}` }, texte));
+    }
+  } catch (err) {
+    console.error("vue d'ensemble : clôture", err);
+    for (const td of cellules) td.textContent = "—";
+  }
 }

@@ -81,7 +81,7 @@ test("point 7 : modèle stocké d'abord, sinon celui par défaut ; « confirmati
 test("point 7 : le bouton WhatsApp de « Demain » partage la trace du point du soir et y renvoie après 17h", () => {
   // Refonte d'Aujourd'hui (06.12.2026) : une seule ligne de départ, le même bouton pour tous les jours ; pour demain il passe par la trace du point du soir.
   const d = lire("views/dashboard.mjs");
-  assert.match(d, /if \(demain && moduleActif\("reservations"\) && pointSoirVisible\(heureLocale\(\)\)\) return h\("button", \{ type: "button", class: "secondaire aj-contact", onclick: \(\) => cx\.choisirOnglet\("soir"\)/);
+  assert.match(d, /if \(demain && moduleActif\("reservations"\) && pointSoirVisible\(heureLocale\(\)\)\) return h\("button", \{ type: "button", class: "aj-contact", onclick: \(\) => cx\.choisirOnglet\("soir"\)/);
   assert.match(d, /if \(demain && !\(await soir\.confirmerNouvelEnvoi\(x\.r\)\)\) return;/);
   assert.match(d, /demain \? \{ surEnvoi: \(\) => soir\.noterAnnonce\(x\.r, "lien"\) \} : \{\}/);
   assert.match(d, /const demain = x\.r\.date_service === cx\.demain;/);
@@ -252,7 +252,7 @@ test("noms interdits : partenaires et conversations de partenaires (type ou fich
 test("écran : accueil de 17h à 6h, route #/soir, menu « Point du soir », rien ne sonne, aucun modèle Meta, aucun net", () => {
   const vue = lire("views/point-soir.mjs");
   // Aujourd'hui (06.12.2026) : le point du soir est un onglet de l'écran, qui montre la même section que #/soir.
-  assert.match(lire("views/dashboard.mjs"), /import\("\.\/point-soir\.mjs"\)\.then\(\(m\) => soir\.replaceChildren\(m\.sectionPointSoir\(\{ titre: false \}\)\)\)/);
+  assert.match(lire("views/dashboard.mjs"), /import\("\.\/point-soir\.mjs"\)\.then\(\(m\) => soir\.replaceChildren\(m\.sectionPointSoir\(\{ titre: false, accueil: true \}\)\)\)/);
   assert.match(lire("app.mjs"), /\[\/\^#\\\/soir\$\/, "soir", vers\(\(\) => import\("\.\/views\/point-soir\.mjs"\), "vuePointSoir"\)\]/);
   assert.match(lire("app.mjs"), /href: "#\/soir", libelle: tr\("Point du soir"\)/);
   assert.match(vue, /etat\.store\.whatsappEnvoyer\(\{ conversation_id: conversation\.id, texte: envoye, envoi_id: envoi\.cle, \.\.\.\(confirmes \? \{ montants_confirmes: confirmes \} : \{\}\) \}\)/);

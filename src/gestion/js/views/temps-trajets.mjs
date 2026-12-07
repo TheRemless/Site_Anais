@@ -9,6 +9,7 @@ import { clePaire, lignesDuSite, lignesDesBateaux, lignesNouvelles } from "../ag
 import { texteDuree } from "../agent-planifier.mjs";
 import { estLanta } from "../exemples.mjs";
 import { ROUTES_SITE, LIAISON_LANTA } from "../temps-site.mjs";
+import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 
 const ORIGINES = { saisie: N_("saisie"), site: N_("page taxi du site"), bateau: N_("catalogue des trajets"), zones: N_("grille de pickup"), agent: N_("conversation avec l'assistant") };
 
@@ -20,7 +21,7 @@ export function lignesAPreremplir({ trajets = [], lanta = false, existantes = []
 }
 
 export async function vueTempsTrajets() {
-  const racine = h("div", { class: "temps", "data-titre": tr("Temps de trajet") });
+  const racine = h("div", { class: "temps lst lst-sec", "data-titre": tr("Temps de trajet"), "data-large": "1" });
   const ecrit = peut("dossiers.ecrire") && peut("partenaires.lire");
   const supprime = peut("partenaires.ecrire");
   let lignes = await etat.store.tempsTrajets(etat.entiteId);
@@ -209,6 +210,7 @@ export async function vueTempsTrajets() {
     [["route", N_("En voiture")], ["ferry", N_("Ferries")], ["bateau", N_("En bateau")]].map(([m, t]) => h("button", { type: "button", role: "tab", "aria-selected": String(m === mode), onclick: (e) => ((mode = m), onglets.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b === e.currentTarget))), dessiner()) }, tr(t)))
   );
   racine.append(
+    teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("temps") }),
     h("div", { class: "entete" }, h("h1", null, tr("Temps de trajet")), ecrit ? h("div", { class: "entete-actions" }, h("button", { class: "secondaire", type: "button", onclick: preremplir }, tr("Pré-remplir")),
         supprime ? h("button", { class: "secondaire", type: "button", onclick: oublier }, tr("Oublier les itinéraires calculés")) : null, h("button", { class: "principal", type: "button", onclick: () => (mode === "ferry" ? editerLiaison() : editer()) }, icone("ajouter", 18), tr("Ajouter"))) : null),
     h("p", { class: "aide" }, tr("Les durées de référence de zone à zone. L'assistant prend d'abord OpenStreetMap ; la table sert quand OpenStreetMap ne trouve pas un lieu, ainsi que pour la marge conseillée. Une ligne « à vérifier » n'est confirmée qu'une fois enregistrée par vous.")),

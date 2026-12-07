@@ -729,8 +729,7 @@
    "texte hors tr()": 2
   },
   "src/gestion/js/views/catalogue.mjs": {
-   "attribut hors tr()": 1,
-   "texte hors tr()": 1
+   "attribut hors tr()": 1
   },
   "src/gestion/js/views/course-libre.mjs": {
    "attribut hors tr()": 1
@@ -743,7 +742,7 @@
    "ternaire de langue": 1
   },
   "src/gestion/js/views/dossier.mjs": {
-   "texte hors tr()": 3
+   "texte hors tr()": 2
   },
   "src/gestion/js/views/editeur.mjs": {
    "attribut hors tr()": 1
@@ -759,7 +758,7 @@
    "attribut hors tr()": 3
   },
   "src/gestion/js/views/trajets.mjs": {
-   "texte hors tr()": 2
+   "texte hors tr()": 1
   }
  },
  "G7": {

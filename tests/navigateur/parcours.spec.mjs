@@ -179,6 +179,29 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       expect((await gestion.donnees()).profils.some((p) => p.email === "ada@example.com")).toBe(true);
     });
 
+    test("tout encaissé puis un service annulé : la carte d'argent dit le reçu et le total sur deux lignes", async ({ gestion, page }) => {
+      await gestion.entreprise("Excursions démo");
+      await gestion.aller("#/dossiers");
+      // Au bureau, le nom ouvre le panneau de la liste : la fiche par son adresse.
+      await gestion.aller(await page.getByRole("link", { name: "Lina Nguyen" }).first().getAttribute("href"));
+      await page.locator("button:visible", { hasText: gestion.t("Encaisser") }).first().click();
+      await expect(page.locator("#p-montant")).toHaveValue(/\d/);
+      await gestion.bouton("Enregistrer le paiement").click();
+      const carte = page.locator(".f-argent:visible").first();
+      await expect(carte).toContainText(gestion.t("Soldé"));
+      await page.locator("button.f-menu-bouton:visible").first().click();
+      await page.getByRole("menuitem", { name: gestion.t("Annuler un service ou le dossier") }).click();
+      const fenetre = gestion.dialogue();
+      await fenetre.locator("input[type=checkbox]").nth(1).uncheck();
+      await fenetre.getByRole("button", { name: gestion.t("Météo"), exact: true }).click();
+      await fenetre.getByRole("button", { name: /^(Annuler 1 service|Cancel 1 service)$/ }).click();
+      await gestion.bouton("Plus tard", gestion.dialogue()).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(carte).toContainText(gestion.t("À rembourser"));
+      await expect(carte).toContainText(gestion.t("Total"));
+      await expect(carte.locator(".f-sur")).toHaveCount(0);
+    });
+
     test("payer un partenaire", async ({ gestion, page }) => {
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/du");

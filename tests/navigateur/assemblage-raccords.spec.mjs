@@ -63,7 +63,8 @@ test.describe("fiche et Aujourd'hui", () => {
       const cible = { dossier: r.dossier_id, id: r.id, libelle: r.libelle, date: r.date_service };
       await gestion.aller(`#/dossier/${cible.dossier}`);
       // WhatsApp : les modèles du dossier, jamais une conversation vide.
-      const bouton = viewport === TELEPHONE ? page.locator(".barre-dossier").getByRole("button", { name: gestion.t("Écrire au client sur WhatsApp") }) : page.locator(".fiche-actions").getByRole("button", { name: gestion.t("WhatsApp") });
+      // Refonte fidèle (07.12.2026) : un seul bouton, dans la tête de la fiche, au téléphone (à côté d'« Appeler ») comme au bureau.
+      const bouton = page.locator(".fiche-actions").getByRole("button", { name: gestion.t("WhatsApp") });
       await bouton.click();
       await expect(gestion.dialogue().locator("#msg-texte")).toBeVisible();
       await page.keyboard.press("Escape");
@@ -111,7 +112,8 @@ test("téléphone, fiche de l'agence : « Montant reçu » de « Enregistrer un 
   let essaye = 0;
   for (const d of donnees.dossiers.filter((x) => x.entite_id === agence && !x.annule)) {
     await gestion.aller(`#/dossier/${d.id}`);
-    const ouvrir = page.getByRole("button", { name: gestion.t("Enregistrer un paiement"), exact: true }).first();
+    // Refonte fidèle (07.12.2026) : « Encaisser » du pied collé ouvre la section des paiements et son formulaire.
+    const ouvrir = page.locator(".f-pied").getByRole("button", { name: gestion.t("Encaisser"), exact: true }).first();
     if (!(await page.locator(".barre-action").count()) || !(await ouvrir.count())) continue;
     await page.evaluate(() => window.scrollTo(0, 0));
     // 1. Le formulaire ouvert par son bouton : le champ du montant prend le focus au-dessus des barres.
@@ -147,7 +149,9 @@ test("bureau : classer une demande du site puis la remettre en attente, elle rev
   const premiere = page.locator(".dsite-carte").first();
   const nom = (await premiere.locator("strong, h3").first().innerText()).trim();
   const avant = await page.locator(".dsite-carte").count();
-  await premiere.getByRole("button", { name: gestion.t("Classer"), exact: true }).click();
+  // Refonte fidèle (maquette D) : « Classer » est dans le menu « … » de la ligne, à côté de « Confirmer ».
+  await premiere.locator(".dsite-plus-gestes").click();
+  await page.getByRole("menuitem", { name: gestion.t("Classer"), exact: true }).click();
   await gestion.dialogue().getByRole("button", { name: gestion.t("Classer"), exact: true }).click();
   await expect(page.locator(".dsite-carte")).toHaveCount(avant - 1);
   await gestion.aller("#/demandes?onglet=toutes");

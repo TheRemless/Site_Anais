@@ -92,6 +92,12 @@ test("actionSuivante Secret : voucher, puis facture et paiement ; jamais « dema
   const fini = res({ id: "c", statut: "confirme", details: envois(true, true) });
   assert.deepEqual(actionSuivante({ ...base, reservations: [fini, libre], vouchers: [vx(fini), vx(libre)] }), { cle: "envoyer", type: "facture" });
   assert.deepEqual(actionSuivante({ ...base, aEnvoyer: null, reservations: [fini], vouchers: [vx(fini)] }), { cle: "paiement" });
+  // Maquette D (07.12.2026) : avec le jour de l'organisation, un service passé n'appelle plus l'envoi de son voucher ; à venir ou sans date, si.
+  const passe = res({ id: "p", statut: "confirme", date_service: "2026-01-10", details: envois(false, false) });
+  const demain = res({ id: "q", statut: "confirme", date_service: "2026-01-12", details: envois(false, false) });
+  assert.deepEqual(actionSuivante({ ...base, aEnvoyer: null, reservations: [passe], vouchers: [vx(passe)], aujourdhui: "2026-01-11" }), { cle: "paiement" });
+  assert.equal(actionSuivante({ ...base, aEnvoyer: null, reservations: [passe, demain], vouchers: [vx(passe), vx(demain)], aujourdhui: "2026-01-11" }).voucher.reservation.id, "q");
+  assert.equal(actionSuivante({ ...base, aEnvoyer: null, reservations: [passe], vouchers: [vx(passe)] }).cle, "voucher", "sans le jour, comme avant");
 });
 
 test("actionSuivante Secret et Taxi : chaque étape demande son droit, Taxi n'a ni facture ni paiement", async () => {
@@ -158,4 +164,22 @@ test("datesResume : les dates du dossier d'abord, sinon la plage des services da
   assert.deepEqual(datesResume({}, [res({ id: "a", date_service: "2026-11-29" }), res({ id: "b", date_service: "2026-11-27" }), res({ id: "c", date_service: "2026-11-20", statut: "annule" }), res({ id: "d", date_service: null })]), { debut: "2026-11-27", fin: "2026-11-29" });
   assert.equal(datesResume({}, [res({ date_service: null })]), null);
   assert.equal(datesResume({}, []), null);
+});
+
+test("état de la commission d'un taxi : reçue seulement quand toutes les courses ont une réception datée et aucune n'attend son montant (règle de taxi-calc)", async () => {
+  const { etatCommissionCourses } = await import("../src/gestion/js/dossier-resume-calc.mjs");
+  const datee = { commission_recue_le: "2026-12-01", commission_recue: 250 };
+  const aZero = { commission_recue_le: "2026-12-01", commission_recue: 0 };
+  const attendue = { commission_prevue: 250 };
+  const cas = [
+    [[attendue], { prevue: 0 }, null, "rien de prévu : « Montant à saisir » le dit"],
+    [[attendue], { prevue: 250 }, "apres", "course à venir"],
+    [[attendue], { prevue: 250, passe: true }, "a_recevoir", "course passée, rien de daté"],
+    [[datee], { prevue: 250 }, "recue", "réception datée"],
+    [[aZero], { prevue: 250, passe: true }, "recue", "notée reçue à 0 : datée, donc reçue (pas « À recevoir »)"],
+    [[datee, attendue], { prevue: 500, passe: true }, "partie", "aller-retour, une seule course datée"],
+    [[datee], { prevue: 250, sansCommission: 1 }, "partie", "une course sans commission renseignée : jamais « Reçue »"],
+    [[], { prevue: 250 }, "apres", "aucune course payée sur place lue"],
+  ];
+  for (const [nets, o, attendu, pourquoi] of cas) assert.equal(etatCommissionCourses(nets, o), attendu, pourquoi);
 });

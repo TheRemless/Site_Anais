@@ -93,7 +93,8 @@ for (const { recherche, entreprise, langue, heure } of DEMOS) {
       await expect(page.locator(".soir-relire")).toBeVisible();
       await collerLaBarre(page);
       const p = await places(page);
-      expect(844 - p.onglets.haut, "la zone sûre est bien simulée sous les onglets").toBeGreaterThanOrEqual(98);
+      // Barre du bas de la maquette D (07.12.2026) : 57 px, plus les 34 px de la zone sûre.
+      expect(844 - p.onglets.haut, "la zone sûre est bien simulée sous les onglets").toBeGreaterThanOrEqual(91);
       expect(p.onglets.haut - p.barre.bas, "vide entre la barre d'envoi et les onglets").toBeGreaterThanOrEqual(0);
       expect(p.onglets.haut - p.barre.bas, "vide entre la barre d'envoi et les onglets").toBeLessThanOrEqual(8);
       await barreEntiere(page, "avec zone sûre");

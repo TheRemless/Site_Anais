@@ -13,6 +13,7 @@ import { chargerChamps, chargerFeuilleImport } from "./champs.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { libelleUnite } from "../partenaires-calc.mjs";
 import { PLAFONDS, OBJETS_IMPORT, droitImport, lireFichier, ciblesImport, devinerCorrespondance, correspondanceARetenir, obligatoiresManquants, preparerLignes, UNITES_IMPORT, uniteDeLEntete, doublonsDansLeFichier, raisonLisible, versCsv, modeleImport, compteRendu, empreinteFichier, lots, estCoupureReseau, ordreDates } from "../import-calc.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 const pause = () => new Promise((r) => setTimeout(r, 0));
 const nombre = (n) => Number(n).toLocaleString(langueActive() === "en" ? "en-GB" : "fr-CH");
@@ -32,6 +33,7 @@ const enDemo = () => typeof etat.store.utilisateursDemo === "function";
 const sepCsv = () => (langueActive() === "en" ? "," : ";");
 
 export async function vueImport() {
+  chargerFeuillePilotage();
   chargerFeuilleImport();
   const permis = OBJETS_IMPORT.map(([o]) => o).filter((o) => peut(droitImport(o)) && (o === "clients" || moduleActif("partenaires")));
   if (!permis.length) return vide(tr("Import réservé"), tr("Votre rôle ne permet de créer ni clients, ni partenaires, ni tarifs dans cette entreprise."));
@@ -57,7 +59,7 @@ export async function vueImport() {
     fin: null,
     arret: false,
   };
-  const racine = h("div", { class: "import", "data-titre": tr("Importer un tableur") });
+  const racine = h("div", { class: "import pil-ecran", "data-titre": tr("Importer un tableur") });
   const etapes = h("ol", { class: "import-etapes", "aria-label": tr("Étapes de l'import") });
   const corps = h("div", { class: "import-corps" });
   const annonce = h("p", { class: "visuellement-cache", role: "status", "aria-live": "polite" });

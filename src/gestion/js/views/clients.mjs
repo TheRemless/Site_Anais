@@ -1,8 +1,12 @@
-import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive } from "../etat.mjs";
+import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, resumes, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive } from "../etat.mjs";
 import { zoneEffacer } from "./effacer-fiche.mjs";
 import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
-import { pastille, vide, listeAdaptative, barreFiltres, introuvable } from "./commun.mjs";
+import { pastille, vide, introuvable, voyageTexte } from "./commun.mjs";
+import { chargerListesCss } from "./listes-css.mjs";
+import { teteSection, champCherche, filtresBoutons, jourRelatif, menuGestes } from "./listes-commun.mjs";
+import { poserOrigine } from "../fiche-origine.mjs";
+import { aRendre, infosLigne } from "../dossiers-liste-calc.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { correspond } from "../mobile-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
@@ -193,56 +197,204 @@ function ouvrirFusion(client, propose = null) {
 const ETIQUETTES_CLIENT = { civilite: N_("Civilité"), prenom: N_("Prénom"), nom: N_("Nom"), telephone: N_("Téléphone"), email: N_("E-mail"), adresse: N_("Adresse"), notes: N_("Notes"), champs: N_("Champs de l'agence") };
 const arbitrerClient = (client) => ({ conflits, par }) => demanderArbitrage({ conflits, par, titreFiche: tr("La fiche de {nom}", { nom: nomClient(client) }), etiquettes: Object.fromEntries(Object.entries(ETIQUETTES_CLIENT).map(([k, v]) => [k, tr(v)])) });
 
+// Liste des clients, dessinée comme la maquette D (refonte fidèle, 07.12.2026) : titre moyen, recherche « Nom, téléphone, hôtel » et
+// « Nouveau client » sur la ligne du titre, filtres avec leur compte (Tous, Doivent encore, Doublons), ligne des totaux, puis une ligne dense
+// par client (nom, téléphone et hôtel, dossiers, prochaine date, reste à payer). Au bureau un tableau dans sa boîte, avec son pied.
+const memoClients = new Map();
+const TELEPHONE = "not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)";
+
+// Les chiffres de chaque client d'ici : ses dossiers, ce qui reste à payer et à rendre (par devise), sa prochaine date de service.
+function chiffresClients() {
+  const ajd = aujourdhui();
+  const parClient = new Map();
+  const prochaine = new Map();
+  const dossierClient = new Map(etat.db.dossiers.map((d) => [d.id, d.client_id]));
+  for (const r of resumes()) {
+    const x = parClient.get(r.dossier.client_id) || { n: 0, reste: new Map(), rendre: new Map() };
+    x.n += 1;
+    const dev = r.devise || "";
+    // Seul un dossier accepté doit quelque chose : un devis envoyé ne compte pas.
+    if ((r.statut === "accepte" || r.statut === "acompte") && r.reste > 0) x.reste.set(dev, (x.reste.get(dev) || 0) + r.reste);
+    const rendre = aRendre(r.dossier);
+    if (rendre > 0) x.rendre.set(dev, (x.rendre.get(dev) || 0) + rendre);
+    if (!r.dossier.annule && r.dossier.date_depart && r.dossier.date_depart >= ajd) {
+      const avant = prochaine.get(r.dossier.client_id);
+      if (!avant || r.dossier.date_depart < avant) prochaine.set(r.dossier.client_id, r.dossier.date_depart);
+    }
+    parClient.set(r.dossier.client_id, x);
+  }
+  for (const s of etat.db.reservations || []) {
+    if (s.statut === "annule" || !s.date_service || s.date_service < ajd) continue;
+    const c = dossierClient.get(s.dossier_id);
+    if (!c) continue;
+    const avant = prochaine.get(c);
+    if (!avant || s.date_service < avant) prochaine.set(c, s.date_service);
+  }
+  return { parClient, prochaine, ajd };
+}
+const sommeTexte = (m) => [...m].map(([dev, v]) => formatMontant(v, dev)).join(" · ");
+
 export function listeClients() {
-  const nbDossiers = (c) => etat.db.dossiers.filter((d) => d.client_id === c.id).length;
-  const ligne = (c) => ({ c, nom: nomClient(c), n: nbDossiers(c), ville: (c.adresse || "").split("\n").filter(Boolean).pop() || "" });
+  chargerListesCss();
+  const filtre = memoClients.get(etat.entiteId) || memoClients.set(etat.entiteId, { q: "", vue: "tous" }).get(etat.entiteId);
+  const voir = peut("finances.voir");
+  const mobile = () => matchMedia(TELEPHONE).matches;
+  const { parClient, prochaine, ajd } = chiffresClients();
+  const hotel = (c) => (c.adresse || "").split("\n").filter(Boolean)[0] || "";
+  const ligne = (c) => {
+    const x = parClient.get(c.id) || { n: 0, reste: new Map(), rendre: new Map() };
+    return { c, nom: nomClient(c), n: x.n, reste: x.reste, rendre: x.rendre, doit: [...x.reste.values()].some((v) => v > 0), prochaine: prochaine.get(c.id) || "", hotel: hotel(c) };
+  };
   // Les fiches d'ici, et les fiches partagées (ZTP) que des dossiers d'ici utilisent, étiquetées. Jamais un client dont on ne voit que le nom.
-  const lignes = () => etat.db.clients.filter((c) => !c.nom_seul).map(ligne).sort((a, b) => a.nom.localeCompare(b.nom));
-  const filtrer = (tout, requete) => tout.filter((x) => correspond(`${x.nom} ${x.c.telephone} ${x.c.adresse} ${texteChampsPropres("client", x.c)}`, requete));
-  const liste = listeAdaptative({
-    items: lignes(),
-    colonnes: [
-      { cle: "nom", titre: tr("Client"), rendu: (x) => [x.nom, etiquette(x.c)], tri: (x) => x.nom, mobile: "titre" },
-      { cle: "tel", titre: tr("Téléphone"), rendu: (x) => x.c.telephone || null, mobile: "sous" },
-      { cle: "adresse", titre: tr("Adresse"), rendu: (x) => (x.c.adresse || "").split("\n").join(", ") || null, rendu_mobile: (x) => x.ville || null, mobile: "sous" },
-      { cle: "n", titre: tr("Dossiers"), num: true, tri: (x) => x.n, mobile: "droite", rendu: (x) => pluriel(x.n, N_("dossier"), N_("dossiers")) },
-    ],
-    lien: (x) => `#/client/${x.c.id}`,
-    tri: { cle: "nom" },
-    vide: vide(etat.db.clients.length ? tr("Aucun client ne correspond") : tr("Aucun client"), etat.db.clients.length ? tr("Essayez une autre recherche.") : tr("Les clients se créent avec leur premier dossier, ou avec le bouton ci-dessus.")),
-  });
-  const filtres = barreFiltres({ recherche: { placeholder: tr("Nom, téléphone, ville"), libelle: tr("Rechercher") }, onchange: (v) => liste.mettre(filtrer(lignes(), v.recherche)) });
-  const corps = liste.noeud;
+  const tous = etat.db.clients.filter((c) => !c.nom_seul).map(ligne).sort((a, b) => a.nom.localeCompare(b.nom));
+  // Doublons : même numéro ou même nom qu'une autre fiche (la fusion se fait dans la fiche, jamais seule).
+  // Un index par numéro (ses 8 derniers chiffres) et par nom simplifié : un seul passage, même avec des milliers de fiches.
+  const enDouble = new Set();
+  const cles = new Map();
+  const simple = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  for (const x of tous) {
+    const tel = String(x.c.telephone || "").replace(/\D/g, "").slice(-8);
+    const nom = simple(`${x.c.prenom || ""} ${x.c.nom || ""}`);
+    for (const k of [tel.length >= 8 ? `t:${tel}` : "", nom.length > 3 ? `n:${nom}` : ""].filter(Boolean)) cles.set(k, [...(cles.get(k) || []), x.c.id]);
+  }
+  for (const ids of cles.values()) if (ids.length > 1) ids.forEach((id) => enDouble.add(id));
+  const VUES = [["tous", tr("Tous"), () => true], ...(voir ? [["doit", tr("Doivent encore"), (x) => x.doit]] : []), ["doublons", tr("Doublons"), (x) => enDouble.has(x.c.id)]];
+  if (!VUES.some(([k]) => k === filtre.vue)) filtre.vue = "tous";
+  const corps = h("div", { class: "lst-corps" });
+  const outils = h("div", { class: "lst-outils" });
+  const filtresB = h("div", { class: "lst-filtres-zone" });
+  const nouveau = !peut("clients.ecrire") ? null : () => h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: () => {
+    const fermer = modal(tr("Nouveau client"), h("div", { class: "modal-corps" }, formulaireClient({}, (c) => (fermer(), naviguer(`#/client/${c.id}`)))));
+  } }, mobile() ? tr("Nouveau") : tr("Nouveau client"));
+  const surSaisie = (v) => ((filtre.q = v), dessiner());
+  const cherche = (id) => champCherche({ id, valeur: filtre.q, placeholder: modeExcursions() || modeTaxi() ? tr("Nom, téléphone, hôtel") : tr("Nom, téléphone, ville"), libelle: tr("Rechercher un client"), surSaisie });
+  // Créé une fois : redessiner la liste à chaque lettre ne doit pas faire perdre le champ (et le clavier) au téléphone.
+  const chercheTel = cherche("cli-recherche-tel");
+
+  function totaux(lignes) {
+    const nb = h("span", { class: "lst-nb" }, pluriel(lignes.length, N_("{n} client"), N_("{n} clients")));
+    if (!voir) return [nb];
+    const rendre = new Map(), reste = new Map();
+    for (const x of lignes) {
+      for (const [d, v] of x.rendre) rendre.set(d, (rendre.get(d) || 0) + v);
+      for (const [d, v] of x.reste) reste.set(d, (reste.get(d) || 0) + v);
+    }
+    const doivent = lignes.filter((x) => x.doit).length;
+    return [nb, rendre.size ? h("span", { class: "alerte" }, tr("À rembourser"), " ", h("strong", null, sommeTexte(rendre))) : null, doivent ? h("span", { class: "du" }, pluriel(doivent, N_("{n} doit encore"), N_("{n} doivent encore")), " ", h("strong", null, sommeTexte(reste))) : null].filter(Boolean);
+  }
+  const quand = (x) => (x.prochaine ? jourRelatif(x.prochaine, ajd) : tr("Aucune"));
+
+  function dessiner() {
+    const garde = (VUES.find(([k]) => k === filtre.vue) || VUES[0])[2];
+    const lignes = tous.filter((x) => garde(x) && correspond(`${x.nom} ${x.c.telephone} ${x.c.adresse} ${texteChampsPropres("client", x.c)}`, filtre.q));
+    const compte = (g) => tous.filter(g).length;
+    const options = VUES.map(([k, l, g]) => ({ valeur: k, libelle: l, n: compte(g) }));
+    const choisir = (v) => ((filtre.vue = v), dessiner());
+    outils.replaceChildren(...[h("div", { class: "lst-rangee seul" }, chercheTel, nouveau ? nouveau() : h("span")), h("div", { class: "lst-boutons-tel" }, filtresBoutons({ libelle: tr("Filtrer"), principaux: options, valeur: filtre.vue, onchange: choisir })), h("div", { class: "lst-somme" }, ...totaux(lignes))]);
+    filtresB.replaceChildren(filtresBoutons({ libelle: tr("Filtrer"), principaux: options, valeur: filtre.vue, onchange: choisir }));
+    ordreClients = lignes.map((x) => x.c.id);
+    if (!lignes.length) return corps.replaceChildren(h("div", { class: "lst-vide" }, h("p", null, etat.db.clients.length ? tr("Aucun client ne correspond") : tr("Aucun client")), h("p", { class: "aide" }, etat.db.clients.length ? tr("Essayez une autre recherche.") : tr("Les clients se créent avec leur premier dossier, ou avec le bouton ci-dessus."))));
+    const reste = (x) => (voir && x.rendre.size ? h("strong", { class: "alerte" }, sommeTexte(x.rendre)) : voir && x.doit ? h("strong", { class: "du" }, sommeTexte(x.reste)) : null);
+    const dossiersTexte = (x) => (x.n ? pluriel(x.n, N_("{n} dossier"), N_("{n} dossiers")) : tr("Aucun dossier"));
+    if (mobile()) {
+      corps.replaceChildren(h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
+        h("span", { class: "l1" }, h("strong", null, x.nom, etiquette(x.c)), reste(x)),
+        x.c.telephone || x.hotel ? h("span", { class: "l2" }, [x.c.telephone, x.hotel].filter(Boolean).join(" · ")) : null,
+        h("span", { class: "l3" }, h("span", null, dossiersTexte(x)), x.prochaine ? h("span", null, tr("Prochaine date · {date}", { date: quand(x) })) : null)
+      )))));
+      return;
+    }
+    corps.replaceChildren(
+      h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-clients" },
+        h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Client")), h("th", { scope: "col", class: "col-tel" }, tr("Téléphone")), h("th", { scope: "col", class: "montant col-n" }, tr("Dossiers")), h("th", { scope: "col", class: "col-date" }, tr("Prochaine date")), voir ? h("th", { scope: "col", class: "montant col-reste" }, tr("Reste à payer")) : null)),
+        h("tbody", null, lignes.map((x) => h("tr", { class: "ligne", onclick: (e) => !e.target.closest("a, button") && (noterDepuisListe(x.c.id), naviguer(`#/client/${x.c.id}`)) },
+          h("td", null, h("a", { class: "fort", href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) }, x.nom), etiquette(x.c), x.hotel ? h("small", null, x.hotel) : null),
+          h("td", { class: "col-tel num" }, x.c.telephone || h("span", { class: "doux" }, tr("Sans numéro"))),
+          h("td", { class: "montant col-n" }, x.n ? String(x.n) : h("span", { class: "doux" }, tr("Aucun"))),
+          h("td", { class: `col-date${x.prochaine ? "" : " doux"}` }, quand(x)),
+          voir ? h("td", { class: "montant col-reste" }, reste(x)) : null
+        )))
+      )),
+      h("div", { class: "lst-pied", role: "status" }, ...totaux(lignes))
+    );
+  }
+  dessiner();
   return h(
     "div",
-    { "data-titre": tr("Clients") },
-    h(
-      "div",
-      { class: "entete" },
-      h("h1", null, tr("Clients")),
-      !peut("clients.ecrire") ? null : h(
-        "button",
-        {
-          class: "principal",
-          type: "button",
-          onclick: () => {
-            const fermer = modal(tr("Nouveau client"), h("div", { class: "modal-corps" }, formulaireClient({}, (c) => (fermer(), naviguer(`#/client/${c.id}`)))));
-          },
-        },
-        tr("Nouveau client")
-      )
-    ),
-    filtres.noeud,
+    { class: "lst lst-clients-ecran", "data-titre": tr("Clients"), "data-large": "1" },
+    teteSection({ titre: tr("Clients"), droite: h("div", { class: "lst-droite-bureau" }, cherche("cli-recherche"), nouveau ? nouveau() : null) }),
+    outils,
+    filtresB,
     corps
   );
 }
+
+// L'ordre des clients de la dernière liste affichée : les flèches de la fiche le suivent.
+let ordreClients = [];
+
+// D'où vient la fiche client. Avec l'API Navigation du navigateur, l'entrée d'avant le dit : la liste des clients (flèches), une fiche dossier
+// (sa référence), un autre écran (« Retour »). Sans elle, la liste le note à l'ouverture d'un client ; sinon l'entrée d'avant de l'outil, sinon la liste.
+const CLE_DEPUIS_LISTE = "gestion-client-depuis-liste";
+const noterDepuisListe = (id) => {
+  try {
+    sessionStorage.setItem(CLE_DEPUIS_LISTE, id);
+  } catch {
+    /* stockage refusé : la fiche se fie à l'historique */
+  }
+};
+// Lu une fois (puis effacé) : arrivé plus tard sur la fiche par un autre chemin, le client ne passe pas pour ouvert depuis la liste. Le verdict
+// reste attaché à l'entrée de l'historique, le temps qu'un enregistrement redessine la fiche.
+let verdictListe = null;
+const lireDepuisListe = () => {
+  const entree = (history.state || {}).gestionEntree || 0;
+  if (verdictListe && verdictListe.entree === entree) return verdictListe.id;
+  let id = null;
+  try {
+    id = sessionStorage.getItem(CLE_DEPUIS_LISTE);
+    sessionStorage.removeItem(CLE_DEPUIS_LISTE);
+  } catch {
+    /* stockage refusé */
+  }
+  verdictListe = { entree, id };
+  return id;
+};
+function origineFicheClient(id) {
+  const nav = typeof window !== "undefined" ? window.navigation : null;
+  let avant = null;
+  if (nav && nav.currentEntry && typeof nav.entries === "function") {
+    const e = nav.entries()[nav.currentEntry.index - 1];
+    avant = e && e.url ? new URL(e.url).hash || "#/" : "";
+  }
+  if (avant === null) {
+    if (lireDepuisListe() === id) return { libelle: tr("Clients"), href: "#/clients", liste: true, precedent: ((history.state || {}).gestionEntree || 0) > 1 };
+    return ((history.state || {}).gestionEntree || 0) > 1 ? { libelle: tr("Retour"), href: null, liste: false } : { libelle: tr("Clients"), href: "#/clients", liste: true };
+  }
+  if (!avant || /^#\/clients(\?|$)/.test(avant)) return { libelle: tr("Clients"), href: avant || "#/clients", liste: true, precedent: !!avant };
+  const m = avant.match(/^#\/dossier\/([\w-]+)/);
+  if (m) {
+    const d = etat.db.dossiers.find((x) => x.id === m[1]);
+    return { libelle: d ? d.ref : tr("Dossier"), href: avant, liste: false, precedent: true };
+  }
+  return { libelle: tr("Retour"), href: avant, liste: false, precedent: true };
+}
+// Revenir : l'entrée d'avant quand c'est l'origine (l'écran retrouve son état), sinon son adresse.
+function revenir(o) {
+  if (!o.href || o.precedent) return history.back();
+  location.hash = o.href;
+}
+
+// L'onglet ouvert de chaque fiche client (Dossiers ou Coordonnées), gardé pendant la visite : le retour depuis un dossier le retrouve.
+const ongletFiche = new Map();
 
 export function ficheClient(id) {
   const client = clientParId(id);
   if (!client) return introuvable(tr("Client introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/clients" }, tr("Retour aux clients")));
   // Client d'une autre entreprise dont la personne ne voit que le nom (sur un dossier d'ici) : sa fiche n'est pas ouverte ici.
   if (client.nom_seul) return vide(nomClient(client), tr("Ce client a sa fiche dans une autre entreprise. Son nom figure sur vos dossiers et vos vouchers ; ses coordonnées sont réservées à l'administration."), h("a", { class: "bouton secondaire", href: "#/clients" }, tr("Retour aux clients")));
+  chargerListesCss();
   const etrangere = clientEtranger(client);
+  const voir = peut("finances.voir");
+  const ajd = aujourdhui();
   const dossiers = etat.db.dossiers.filter((d) => d.client_id === id).map((d) => resumeDossier(d.id)).sort((a, b) => (b.dossier.date_depart || b.dossier.created_at || "").localeCompare(a.dossier.date_depart || a.dossier.created_at || ""));
   // Numéro d'un client : l'indicatif du pays n'est jamais deviné (un 079 suisse n'est pas un +66). L'appel marche avec le numéro local tel quel, WhatsApp demande l'international.
   const { appel: tel, whatsapp: waNumero } = numerosClient(client.telephone);
@@ -253,68 +405,112 @@ export function ficheClient(id) {
   const fusion = !etrangere && peutFusionnerClients(peut);
   // Les dossiers de ce client dans les entreprises avec qui sa fiche est partagée : en lecture, sans aucun montant.
   const ailleurs = etrangere ? [] : dossiersAilleurs({ clientId: id, entiteId: etat.entiteId, dossiers: etat.brut.dossiers, reservations: etat.brut.reservations, entites: etat.brut.entites });
-  return h(
-    "div",
-    { "data-titre": nomClient(client) },
-    h("a", { class: "retour", href: "#/clients" }, tr("Clients")),
-    h("div", { class: "entete" }, h("h1", null, nomClient(client), etiquette(client)), peut("dossiers.ecrire") ? h("a", { class: "bouton principal", href: `#/dossiers/nouveau?client=${id}` }, tr("Nouveau dossier pour ce client")) : null),
-    // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil).
-    tel ? h("div", { class: "actions gauche client-joindre" }, h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")), waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null) : null,
+  // La fiche dossier ouverte d'ici revient sur cette fiche (« ‹ Fiche client »), ses flèches suivent les dossiers de la liste ci-dessous.
+  poserOrigine({ libelle: N_("Fiche client"), href: `#/client/${id}`, ids: dossiers.map((r) => r.dossier.id) });
+  // Totaux de la fiche, par devise (jamais d'addition entre devises) ; les dossiers annulés ou sans suite n'y comptent pas.
+  const total = new Map(), reste = new Map();
+  for (const r of dossiers) {
+    if (r.statut === "annule" || r.statut === "sans_suite") continue;
+    total.set(r.devise || "", (total.get(r.devise || "") || 0) + (r.total || 0));
+    if ((r.statut === "accepte" || r.statut === "acompte") && r.reste > 0) reste.set(r.devise || "", (reste.get(r.devise || "") || 0) + r.reste);
+  }
+  const onglet = ongletFiche.get(id) || "dossiers";
+  const zone = h("div", { class: "cf-zone" });
+  const ongletsNoeud = h("nav", { class: "lst-onglets cf-onglets", "aria-label": tr("Vues de la fiche") });
+  const choisir = (o) => {
+    ongletFiche.set(id, o);
+    ongletsNoeud.replaceChildren(
+      h("a", { href: `#/client/${id}`, class: o === "dossiers" ? "actif" : null, "aria-current": o === "dossiers" ? "page" : null, onclick: (e) => (e.preventDefault(), choisir("dossiers")) }, h("span", null, tr("Dossiers")), h("span", { class: "n" }, String(dossiers.length))),
+      h("a", { href: `#/client/${id}`, class: o === "coordonnees" ? "actif" : null, "aria-current": o === "coordonnees" ? "page" : null, onclick: (e) => (e.preventDefault(), choisir("coordonnees")) }, h("span", null, tr("Coordonnées")))
+    );
+    zone.replaceChildren(...(o === "dossiers" ? [listeDossiersClient(), ailleurs.length ? sectionAilleurs(ailleurs) : null] : [coordonnees()]).filter(Boolean));
+  };
+  const listeDossiersClient = () =>
+    dossiers.length
+      ? h("ul", { class: "lst-liste cf-dossiers" }, dossiers.map((r) => {
+          const services = (etat.db.reservations || []).filter((s) => s.dossier_id === r.dossier.id);
+          const i = infosLigne(r, services, ajd, { agence: !modeExcursions() && !modeTaxi(), intitule: voyageTexte(r.dossier.bandeau, r.dossier.pays) });
+          return h("li", null, h("a", { href: `#/dossier/${r.dossier.id}`, class: r.statut === "annule" ? "annulee" : null },
+            h("span", { class: "l1" }, h("strong", null, i.date ? (i.date === ajd ? tr("Aujourd'hui") : formatDate(i.date)) : tr("Date à fixer")), h("span", { class: "doux num" }, r.dossier.ref)),
+            h("span", { class: "l2" }, i.titre || "—", i.autres ? ` +${i.autres}` : ""),
+            h("span", { class: "l3" }, pastille(r.statut), voir && r.total ? h("span", { class: "tot" }, formatMontant(r.total, r.devise), r.reste > 0 && r.statut !== "annule" ? h("small", { class: "du" }, " ", tr("reste {montant}", { montant: formatMontant(r.reste, r.devise) })) : null) : null)
+          ));
+        }))
+      : h("p", { class: "vide-court" }, tr("Aucun dossier pour ce client."));
+  const coordonnees = () => h("div", { class: "cf-coord" },
     doublons.length ? h("div", { class: "ecart-facture doublons-client", role: "status" }, h("p", null, h("strong", null, pluriel(doublons.length, N_("Doublon possible"), N_("Doublons possibles")))), h("ul", null, doublons.map(({ client: c, raison }) => h("li", null, h("a", { href: `#/client/${c.id}` }, nomClient(c)), ` · ${raison === "telephone" ? tr("même numéro de téléphone") : tr("même nom")}`, fusion ? [" ", h("button", { class: "lien", type: "button", onclick: () => ouvrirFusion(client, c.id) }, tr("Fusionner ici"))] : null))), h("p", { class: "aide" }, fusion ? tr("Rien n'est fusionné tout seul. « Fusionner ici » montre ce qui change avant de le faire.") : tr("Rien n'est fusionné tout seul : ouvrez l'autre fiche pour comparer. La fusion demande le droit « Fusionner deux fiches du même client »."))) : null,
     etrangere ? h("p", { class: "bandeau-partage", role: "note" }, tr("Fiche de {source}, partagée avec {ici}. Un changement fait ici se voit aussi dans {source}. Seuls les dossiers de {ici} apparaissent ici.", { source: nomEntreprise(client.entite_id), ici: (entiteActive() || {}).nom || "" })) : null,
-    h("section", null, h("h2", null, tr("Coordonnées")), formulaireClient(client, () => naviguer(location.hash))),
-    h(
-      "section",
-      null,
-      h("h2", null, tr("Dossiers")),
-      dossiers.length
-        ? listeAdaptative({
-            items: dossiers,
-            colonnes: [
-              { cle: "ref", titre: tr("Référence"), rendu: (r) => r.dossier.ref, tri: (r) => r.dossier.ref, mobile: "titre" },
-              { cle: "depart", titre: tr("Départ"), rendu: (r) => (r.dossier.date_depart ? formatDate(r.dossier.date_depart) : "—"), rendu_mobile: (r) => (r.dossier.date_depart ? tr("départ le {date}", { date: formatDate(r.dossier.date_depart) }) : null), tri: (r) => r.dossier.date_depart || "", mobile: "sous" },
-              { cle: "statut", titre: tr("Statut"), rendu: (r) => pastille(r.statut), mobile: "pied" },
-              { cle: "total", titre: tr("Total"), num: true, rendu: (r) => formatMontant(r.total, r.devise), tri: (r) => r.total, mobile: "droite" },
-              { cle: "reste", titre: tr("Reste"), num: true, rendu: (r) => formatMontant(r.reste, r.devise), tri: (r) => r.reste, mobile: false },
-            ],
-            lien: (r) => `#/dossier/${r.dossier.id}`,
-          }).noeud
-        : h("p", { class: "vide-court" }, tr("Aucun dossier pour ce client."))
-    ),
-    ailleurs.length ? sectionAilleurs(ailleurs) : null,
+    formulaireClient(client, () => naviguer(location.hash)),
     fusion ? h("section", null, h("h2", null, tr("Fusionner avec une autre fiche")), h("p", { class: "aide" }, tr("Le même client saisi deux fois : ses dossiers passent sur cette fiche, puis l'autre fiche disparaît.")), h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => ouvrirFusion(client) }, tr("Fusionner avec…")))) : null,
-    etrangere || !peut("clients.supprimer") ? null : h(
-      "section",
-      { class: "zone-danger" },
-      h("h2", null, tr("Supprimer ce client")),
-      // Une fiche ZTP utilisée par un dossier de Secret ou de Taxi ne se supprime pas non plus.
-      dossiers.length || etat.brut.dossiers.some((d) => d.client_id === id)
-        ? h("p", { class: "aide" }, tr("Impossible tant que le client a des dossiers."))
-        : h(
-            "button",
-            {
-              class: "danger",
-              type: "button",
-              onclick: async () => {
-                // Un dossier supprimé reste 90 jours dans la corbeille : sans son client, il ne pourrait plus être restauré.
-                try {
-                  const enCorbeille = (await corbeilleDossiers()).filter((x) => x.ligne && x.ligne.client_id === id);
-                  if (enCorbeille.length) return toast(tr("Ce client a un dossier dans la corbeille ({refs}) : restaurez-le (Réglages, corbeille) avant de supprimer le client.", { refs: enCorbeille.map((x) => x.ligne.ref).join(", ") }), true);
-                } catch {}
-                if (await confirmer(tr("Supprimer définitivement {nomClient} ?", { nomClient: nomClient(client) }), tr("Supprimer"), true)) {
-                  try {
-                    await supprimer("clients", id);
-                    naviguer("#/clients");
-                  } catch (err) {
-                    toast(tr("Suppression impossible : {message}", { message: err.message }), true);
-                  }
-                }
-              },
-            },
-            tr("Supprimer le client")
-          )
-    ),
+    etrangere || !peut("clients.supprimer") ? null : zoneSupprimer(client, id, dossiers),
     zoneEffacer(client)
+  );
+  choisir(onglet);
+  // La barre propre de la fiche (maquette D) : le retour vers l'écran d'où vient la fiche, les flèches précédent / suivant seulement quand
+  // elle vient de la liste des clients, « … ». Au téléphone elle remplace la barre du haut et la barre du bas de la coque (data-tete-propre) :
+  // le retour mène toujours quelque part (l'écran d'avant, sinon la liste), même sans bouton retour du navigateur (appli installée).
+  const origine = origineFicheClient(id);
+  const ordre = origine.liste && ordreClients.includes(id) ? ordreClients : [];
+  const rang = ordre.indexOf(id);
+  // Les flèches remplacent l'entrée de l'historique : le retour mène toujours à la liste, pas au client d'avant.
+  const voisin = (sens, libelle, nomIcone) => {
+    const autre = rang >= 0 ? ordre[rang + sens] : null;
+    return autre ? h("a", { class: "bouton-icone cf-voisin", href: `#/client/${autre}`, "aria-label": libelle, title: libelle, onclick: (e) => (e.preventDefault(), noterDepuisListe(autre), location.replace(`#/client/${autre}`)) }, icone(nomIcone, 20)) : null;
+  };
+  const gestes = [
+    [tr("Coordonnées"), () => choisir("coordonnees")],
+    ...(peut("dossiers.ecrire") ? [[tr("Nouveau dossier"), () => naviguer(`#/dossiers/nouveau?client=${id}`)]] : []),
+    ...(fusion ? [[tr("Fusionner avec…"), () => ouvrirFusion(client)]] : []),
+    [tr("Tous les clients"), () => naviguer("#/clients")],
+  ];
+  const menu = h("button", { class: "bouton-icone cf-menu", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: nomClient(client) }), title: tr("Plus d'actions"), onclick: (e) => menuGestes(e.currentTarget, nomClient(client), gestes) }, icone("ellipsis", 22));
+  return h(
+    "div",
+    { class: "lst cf", "data-titre": nomClient(client), "data-tete-propre": "" },
+    h("div", { class: "cf-barre" }, h("a", { class: "retour cf-retour", href: origine.href || "#/clients", onclick: (e) => (e.preventDefault(), revenir(origine)) }, origine.libelle), h("span", { class: "cf-barre-droite" }, ordre.length ? [voisin(-1, tr("Client précédent"), "chevron-gauche"), voisin(1, tr("Client suivant"), "chevron-droite")] : null, menu)),
+    h("div", { class: "cf-tete" }, h("h1", null, nomClient(client), etiquette(client)), client.telephone ? h("span", { class: "cf-tel num" }, client.telephone) : null),
+    // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil).
+    tel ? h("div", { class: "cf-joindre" }, h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")), waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null) : null,
+    voir && dossiers.length ? h("dl", { class: "cf-argent" }, h("div", null, h("dt", null, tr("Total des dossiers")), h("dd", null, total.size ? sommeTexte(total) : "—")), h("div", { class: "cf-reste" }, h("dt", null, tr("Reste à payer")), h("dd", { class: reste.size ? "du" : "ok" }, reste.size ? sommeTexte(reste) : tr("Rien")))) : null,
+    peut("dossiers.ecrire") ? h("a", { class: "bouton principal cf-nouveau", href: `#/dossiers/nouveau?client=${id}`, "aria-label": tr("Nouveau dossier pour ce client") }, tr("Nouveau dossier")) : null,
+    doublons.length ? h("p", { class: "cf-doublons", role: "status" }, h("strong", null, pluriel(doublons.length, N_("Doublon possible"), N_("Doublons possibles"))), " ", h("button", { class: "lien", type: "button", onclick: () => choisir("coordonnees") }, tr("Voir"))) : null,
+    ongletsNoeud,
+    zone
+  );
+}
+
+// « Supprimer ce client » : seulement sans dossier, ni ici ni dans une entreprise qui partage la fiche, ni dans la corbeille.
+function zoneSupprimer(client, id, dossiers) {
+  return h(
+    "section",
+    { class: "zone-danger" },
+    h("h2", null, tr("Supprimer ce client")),
+    // Une fiche ZTP utilisée par un dossier de Secret ou de Taxi ne se supprime pas non plus.
+    dossiers.length || etat.brut.dossiers.some((d) => d.client_id === id)
+      ? h("p", { class: "aide" }, tr("Impossible tant que le client a des dossiers."))
+      : h(
+          "button",
+          {
+            class: "danger",
+            type: "button",
+            onclick: async () => {
+              // Un dossier supprimé reste 90 jours dans la corbeille : sans son client, il ne pourrait plus être restauré.
+              try {
+                const enCorbeille = (await corbeilleDossiers()).filter((x) => x.ligne && x.ligne.client_id === id);
+                if (enCorbeille.length) return toast(tr("Ce client a un dossier dans la corbeille ({refs}) : restaurez-le (Réglages, corbeille) avant de supprimer le client.", { refs: enCorbeille.map((x) => x.ligne.ref).join(", ") }), true);
+              } catch {}
+              if (await confirmer(tr("Supprimer définitivement {nomClient} ?", { nomClient: nomClient(client) }), tr("Supprimer"), true)) {
+                try {
+                  await supprimer("clients", id);
+                  naviguer("#/clients");
+                } catch (err) {
+                  toast(tr("Suppression impossible : {message}", { message: err.message }), true);
+                }
+              }
+            },
+          },
+          tr("Supprimer le client")
+        )
   );
 }
 
