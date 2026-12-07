@@ -142,6 +142,41 @@ const thb = await service("THB", 2400, 1600);
   ok(r.ok && a && a.a_revoir && a.manque.includes("prix_vente_devise"), "prix retiré : la facture émise sort « à revoir »");
 }
 
+console.log("2 bis. Un prix converti périmé, et la commission calculée d'après la vente");
+{
+  const s = await service("EUR", 165, 1600);
+  await essaie(U.anais, "select fiduciaire_vente_convertie($1, 6600, null)", [s.r]);
+  await essaie(U.anais, "select emettre_facture_fiduciaire($1, null, null)", [s.r]);
+  await db.exec(`update reservations set montant_vente = 80 where id = '${s.r}'`);
+  const c = await calcul(s.r);
+  const a = await aPreparer(s.r);
+  ok(!c.pret && c.manque.includes("prix_vente_devise") && c.vente_convertie_perimee === true, "le prix de vente change : le prix converti ne vaut plus");
+  ok(a && a.a_revoir, "la facture déjà émise sort « à revoir »");
+  const r = await essaie(U.anais, "select fiduciaire_vente_convertie($1, 3200, 6600)", [s.r]);
+  const c2 = await calcul(s.r);
+  ok(r.ok && c2.pret && Number(c2.cible) === 1600 && c2.vente_convertie_perimee === false, "noté de nouveau : le calcul repart");
+
+  await db.query("update partenaires_prives set commission_regle = '{\"type\":\"pourcent_vente\",\"valeur\":10}' where partenaire_id = $1", [part]);
+  await db.query("insert into partenaires_prives (partenaire_id, entite_id, commission_regle) values ($1, $2, '{\"type\":\"pourcent_vente\",\"valeur\":10}') on conflict (partenaire_id) do nothing", [part, ent]);
+  const surPlace = async (dev) => {
+    const d = await dossier();
+    await doc(d, "facture", dev, 100);
+    return (await un("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Dive', '2026-11-23', 100, true) returning id", [ent, d, part])).id;
+  };
+  const prevue = async (id) => ((await un("select commission_prevue as c from reservations_nets where reservation_id = $1", [id])) || {}).c ?? null;
+  ok(Number(await prevue(await surPlace("THB"))) === 10, "en bahts : 10 % de la vente");
+  ok((await prevue(await surPlace("EUR"))) === null, "en euros : pas de commission calculée sur le prix en euros");
+  // La devise se fixe après le service : la commission calculée suit.
+  const d = await dossier();
+  const rr = (await un("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente, paye_sur_place) values ($1, $2, $3, 'Dive', '2026-11-23', 100, true) returning id", [ent, d, part])).id;
+  ok(Number(await prevue(rr)) === 10, "sans document : calculée dans la monnaie de l'entreprise");
+  await doc(d, "facture", "EUR", 100);
+  ok((await prevue(rr)) === null, "la facture en euros arrive : la commission calculée se retire");
+  await db.query("update reservations_nets set commission_prevue = 350 where reservation_id = $1", [rr]);
+  await db.exec(sql(M285));
+  ok(Number(await prevue(rr)) === 350, "une commission saisie à la main reste, même en rejouant la migration");
+}
+
 console.log("3. Rejeu et retour");
 {
   const avant = (await un("select md5(pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure)) a, md5(pg_get_functiondef('public.fiduciaire_releve_lignes(uuid,date)'::regprocedure)) b, md5(pg_get_functiondef('public.fiduciaire_a_preparer()'::regprocedure)) c"));
@@ -155,7 +190,7 @@ console.log("3. Rejeu et retour");
   ok(/prix convertis sont notés/.test(refus), "retour refusé tant qu'un prix converti est noté");
   await db.exec("update reservations_nets set vente_convertie = null");
   await db.exec(sql("retour-285-devises-justes.sql"));
-  const reste = await tous("select proname from pg_proc where proname in ('devise_entreprise', 'devise_vente_etrangere', 'releve_vente_convertie', 'fiduciaire_vente_convertie', 'garder_devise_dossier')");
+  const reste = await tous("select proname from pg_proc where proname in ('devise_entreprise', 'devise_vente_etrangere', 'releve_vente_convertie', 'fiduciaire_vente_convertie', 'garder_devise_dossier', 'vente_convertie_valable', 'suivre_devise_dossier')");
   ok(reste.length === 0, "retour : les fonctions ajoutées sont parties");
   const def = (await un("select pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure) || pg_get_functiondef('public.fiduciaire_releve_lignes(uuid,date)'::regprocedure) || pg_get_functiondef('public.fiduciaire_a_preparer()'::regprocedure) as d")).d;
   ok(!/devise_vente_etrangere|releve_vente_convertie|prix_vente_devise/.test(def), "retour : les fonctions de la fiduciaire sont revenues");

@@ -775,7 +775,7 @@
   "rejouer_effacements(jsonb,boolean,text)": [
    "service_role"
   ],
-  "releve_vente_convertie(uuid,numeric,numeric)": [],
+  "releve_vente_convertie(uuid,numeric)": [],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
   "reserver_agent_conversation(uuid,text[])": [
@@ -846,6 +846,7 @@
    "service_role"
   ],
   "suivre_acces()": [],
+  "suivre_devise_dossier()": [],
   "suivre_nets_options_document()": [],
   "suivre_profil()": [],
   "suivre_role()": [],
@@ -879,6 +880,7 @@
    "authenticated"
   ],
   "valider_cartes_ameliorations_envoyees()": [],
+  "vente_convertie_valable(uuid)": [],
   "verifier_acces_partenaire()": [],
   "verifier_droits_role()": [],
   "voit_tout(uuid)": [

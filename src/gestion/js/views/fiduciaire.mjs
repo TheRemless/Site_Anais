@@ -175,7 +175,11 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
         const impaye = (l.manque || []).some((x) => x === "prestataire_partiel" || x === "prestataire_non_paye");
         // Seul le client n'a pas tout payé (un service ajouté à un dossier déjà soldé et facturé) : il faut d'abord encaisser (relectures R446-07 et B13).
         const aEncaisser = (l.manque || []).length === 1 && l.manque[0] === "client_non_solde";
-        const phrase = aEncaisser
+        // Seul le prix converti manque ou ne vaut plus : le dire tel quel, sans la liste des motifs.
+        const aRedire = (l.manque || []).join() === "prix_vente_devise";
+        const phrase = aRedire
+          ? tr("Déjà facturé. Le prix converti manque ou le prix de vente a changé : notez-le, l'écran dira ensuite s'il faut un complément ou un avoir.")
+          : aEncaisser
           ? tr("Déjà facturé. Le client n'a pas tout payé dans ce dossier, par exemple après l'ajout d'un service. Pas d'avoir à faire pour l'instant : encaissez le reste, l'écran dira ensuite s'il faut un complément ou un avoir.")
           : impaye
           ? tr("Déjà facturé, mais le prestataire n'est pas noté payé en entier. Deux causes possibles : un paiement reste à noter, ou le net prévu du service est à corriger. Corrigez le dossier, l'écran dira ensuite s'il faut un complément ou un avoir.")
@@ -183,7 +187,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
         const net = resa && peut("partenaires.nets") ? netReservation(resa) : null;
         const reste = net ? resteNet(net.net_prevu, net.net_paye) : 0;
         const motifs = (l.manque || []).map((x) => texteManque(x, reste > 0 ? formatMontant(reste, l.devise) : null, netAZero(net))).join(" ; ");
-        detail.push(h("p", { class: "avertissement" }, phrase, motifs && !aEncaisser ? ` ${motifs}.` : null));
+        detail.push(h("p", { class: "avertissement" }, phrase, motifs && !aEncaisser && !aRedire ? ` ${motifs}.` : null));
       }
       if (est_avoir) detail.push(h("p", { class: "avertissement" }, tr("Le montant facturé est supérieur à ce qui revient à l'agence : un avoir ramène le total au bon montant.")));
     }
@@ -207,7 +211,9 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       : revoir
       ? (!simple
           ? [
-              resa ? h("a", { class: "bouton principal", href: sortie(lienService(resa)) }, tr("Ouvrir le service")) : null,
+              // Il ne manque que le prix converti : le noter d'abord, l'avoir n'est pas le bon geste.
+              (l.manque || []).includes("prix_vente_devise") && peut("partenaires.nets") && peut("fiduciaire.gerer") ? h("button", { class: "principal", type: "button", onclick: () => noterPrixConverti(l.reservation_id, { cx, apres: () => charger().then(() => rendre()) }) }, tr("Noter le prix converti")) : null,
+              resa ? h("a", { class: (l.manque || []).includes("prix_vente_devise") ? "bouton secondaire" : "bouton principal", href: sortie(lienService(resa)) }, tr("Ouvrir le service")) : null,
               h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: annulerTout }, ancien ? tr("Avoir à {nom} ({montant})", { nom: l.destinataire_nom || "–", montant: formatMontant(l.deja_facture, l.devise) }) : tr("Annuler par un avoir ({montant})", { montant: formatMontant(l.deja_facture, l.devise) })),
             ]
           : null)

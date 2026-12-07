@@ -33,4 +33,8 @@ export const EN_CHIFFRES = {
   "{n} facture non soldée à ce jour, hors devis pas encore facturés": "{n} unpaid invoice to date, quotes not invoiced yet excluded",
   "{n} factures non soldées à ce jour, hors devis pas encore facturés": "{n} unpaid invoices to date, quotes not invoiced yet excluded",
   "Vendu {montant}": "Sold {montant}",
+  "Le prix de vente a changé depuis la dernière saisie ({montant}) : notez-le de nouveau.": "The sale price changed since it was last entered ({montant}): enter it again.",
+  "Déjà facturé. Le prix converti manque ou le prix de vente a changé : notez-le, l'écran dira ensuite s'il faut un complément ou un avoir.": "Already invoiced. The converted price is missing or the sale price changed: enter it, the screen will then say whether a top-up or a credit note is needed.",
+  "{n} commission à venir": "{n} upcoming commission",
+  "{n} commissions à venir": "{n} upcoming commissions",
 };

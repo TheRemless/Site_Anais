@@ -140,6 +140,8 @@ function ficheDossierVue(id, composer = null) {
   if (!r) return introuvable(tr("Dossier introuvable"), tr("Il a peut-être été supprimé."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
   const { dossier: d, client, paiements } = r;
   const fm = (n, code) => formatMontant(n, code || r.devise);
+  // Nets et commissions : toujours dans la devise de l'entreprise, même pour un dossier vendu dans une autre (migration 217).
+  const fe = (n) => formatMontant(n, reglages().devise);
   // Ce que le rôle de la personne permet de faire sur ce dossier.
   const droit = { dossiers: peut("dossiers.ecrire"), docs: peut("documents.ecrire"), paiements: peut("paiements.ecrire"), finances: peut("finances.voir"), supprimer: peut("dossiers.supprimer") };
   // La responsable du dossier (maquette D) : dans « Détails » du rail et dans l'Historique, plus sur la ligne de la référence.
@@ -866,7 +868,7 @@ function ficheDossierVue(id, composer = null) {
       // Une seule règle, celle de taxi-calc.mjs : voir etatCommissionCourses (dossier-resume-calc.mjs).
       const codeCom = commission ? etatCommissionCourses(rsDossier.filter((x) => x.statut !== "annule" && x.paye_sur_place).map((x) => netReservation(x) || {}), { prevue: commission.prevue, sansCommission: commission.sansCommission, passe: !!plage && plage.fin < jourLocal() }) : null;
       const etatCom = codeCom ? tr({ recue: N_("Reçue"), partie: N_("Reçue en partie"), a_recevoir: N_("À recevoir"), apres: N_("Après la course") }[codeCom]) : null;
-      if (commission) l.push(ligne(tr("Commission"), commission.prevue ? fm(commission.prevue) : tr("Montant à saisir"), "resume-marge"), etatCom ? ligne(tr("État de la commission"), etatCom, "resume-marge suite") : null, commission.recue ? ligne(tr("Commission reçue"), fm(commission.recue), "resume-sec") : null, commission.reste > 0 && commission.recue ? ligne(tr("Reste à recevoir"), fm(commission.reste), "resume-sec") : null);
+      if (commission) l.push(ligne(tr("Commission"), commission.prevue ? fe(commission.prevue) : tr("Montant à saisir"), "resume-marge"), etatCom ? ligne(tr("État de la commission"), etatCom, "resume-marge suite") : null, commission.recue ? ligne(tr("Commission reçue"), fe(commission.recue), "resume-sec") : null, commission.reste > 0 && commission.recue ? ligne(tr("Reste à recevoir"), fe(commission.reste), "resume-sec") : null);
       return h("div", { class: "f-argent" }, h("dl", null, l), phrasePaiementChauffeur(regl) ? h("p", { class: "resume-detail" }, phrasePaiementChauffeur(regl)) : null);
     }
     const l = [];
@@ -897,9 +899,9 @@ function ficheDossierVue(id, composer = null) {
       const m = marge && marge.avecNet ? marge : null;
       if (m && commission && commission.prevue) l.push(ligne(tr("Marge et commission"), `${fm(m.marge)} + ${formatNombre(commission.prevue)}`, "resume-marge"));
       else if (m) l.push(ligne(tr("Marge"), `${fm(m.marge)} · ${m.pct} %${m.sansNet ? ", " + pluriel(m.sansNet, N_("ligne sans net connu"), N_("lignes sans net connu")) : ""}`, "resume-marge"));
-      else if (commission && commission.prevue) l.push(ligne(commission.reste <= 0 && commission.recue >= commission.prevue ? tr("Commission reçue") : tr("Commission prévue"), fm(commission.prevue), "resume-marge"));
+      else if (commission && commission.prevue) l.push(ligne(commission.reste <= 0 && commission.recue >= commission.prevue ? tr("Commission reçue") : tr("Commission prévue"), fe(commission.prevue), "resume-marge"));
       // Reçue en partie, ou avec un écart : la ligne de ce qui est reçu (le détail est dans Paiements).
-      if (commission && (commission.ecart || (commission.recue && (commission.reste > 0 || (m && commission.prevue))))) l.push(ligne(tr("Commission reçue"), commission.reste > 0 ? tr("{recue}, reste {reste}", { recue: fm(commission.recue), reste: formatNombre(commission.reste) }) : fm(commission.recue), "resume-marge suite"));
+      if (commission && (commission.ecart || (commission.recue && (commission.reste > 0 || (m && commission.prevue))))) l.push(ligne(tr("Commission reçue"), commission.reste > 0 ? tr("{recue}, reste {reste}", { recue: fe(commission.recue), reste: formatNombre(commission.reste) }) : fe(commission.recue), "resume-marge suite"));
     }
     const details = [
       // De l'argent reçu sans facture : à régulariser, sinon rien ne le rattache à un document.
@@ -1205,7 +1207,7 @@ function ficheDossierVue(id, composer = null) {
           "div",
           { class: "f-bloc resume-commission" },
           h("h3", null, tr("Commission")),
-          commission.prevue || commission.recue || commission.ecart ? h("dl", { class: "f-argent" }, ligne(tr("Prévue"), fm(commission.prevue)), ligne(tr("Reçue"), fm(commission.recue)), commission.reste > 0 ? ligne(tr("À recevoir"), fm(commission.reste), "resume-reste") : ligne(tr("À recevoir"), tr("Tout reçu"), "resume-ok"), commission.ecart ? ligne(tr("Écart sur les commissions réglées"), fm(commission.ecart)) : null) : null,
+          commission.prevue || commission.recue || commission.ecart ? h("dl", { class: "f-argent" }, ligne(tr("Prévue"), fe(commission.prevue)), ligne(tr("Reçue"), fe(commission.recue)), commission.reste > 0 ? ligne(tr("À recevoir"), fe(commission.reste), "resume-reste") : ligne(tr("À recevoir"), tr("Tout reçu"), "resume-ok"), commission.ecart ? ligne(tr("Écart sur les commissions réglées"), fe(commission.ecart)) : null) : null,
           commission.motifs.length ? h("p", { class: "resume-detail" }, tr("Motif de l'écart : {motifs}", { motifs: commission.motifs.map((m) => [tr((MOTIFS_ECART.find(([k]) => k === m.motif) || [, m.motif])[1]), m.note].filter(Boolean).join(", ")).join(" ; ") })) : null,
           commission.sansCommission > 0 ? h("p", { class: "resume-detail" }, pluriel(commission.sansCommission, N_("{n} service payé sur place sans commission renseignée"), N_("{n} services payés sur place sans commission renseignée"))) : null,
           h("a", { class: "lien f-lien", href: "#services", onclick: aller("services") }, tr("Voir dans les services"))

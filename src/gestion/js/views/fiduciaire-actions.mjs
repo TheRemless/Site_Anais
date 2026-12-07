@@ -8,6 +8,7 @@ import { lireMontant } from "../montant-calc.mjs";
 import { etat, actualiserNets } from "../etat.mjs";
 import { ligneAPayer } from "../paiements-partenaire-calc.mjs";
 import { actionsManque, avecMotifSortie } from "../fiduciaire-actions-calc.mjs";
+import { venteConvertieValable } from "../devise-paiements-calc.mjs";
 import { boutonPayer, voitAPayer, peutPayer, netAvecSortie, chargerSortisBanque, texteSortieEnAttente, banqueVisible } from "./paiement-partenaire.mjs";
 import { lireAdresse, adresseCompta } from "../comptabilite-calc.mjs";
 import { tr } from "../i18n.mjs";
@@ -28,7 +29,9 @@ export function noterPrixConverti(reservationId, { cx = contexteEntreprise(), ap
   const entreprise = cx.reglages().devise;
   const lu = cx.netReservation(r) || {};
   const vu = lu.vente_convertie === null || lu.vente_convertie === undefined ? null : Number(lu.vente_convertie);
-  const entree = entreeMontant({ id: "fid-converti", value: vu ?? "" });
+  // Saisi pour un autre prix ou une autre devise : le champ repart vide, il faut le redire.
+  const perime = vu !== null && venteConvertieValable(lu, { vente: r.montant_vente, devise: d.devise }) === null;
+  const entree = entreeMontant({ id: "fid-converti", value: perime ? "" : vu ?? "" });
   const bouton = h("button", { class: "principal", type: "submit" }, tr("Enregistrer"));
   let fermer = () => {};
   const form = h(
@@ -39,7 +42,7 @@ export function noterPrixConverti(reservationId, { cx = contexteEntreprise(), ap
       onsubmit: async (e) => {
         e.preventDefault();
         const saisi = lireMontant(entree.value);
-        if (saisi.erreur && !(saisi.erreur === "vide" && vu !== null)) return refuserMontant(entree, saisi.erreur === "vide" ? tr("Le montant manque.") : refusSaisie(entree.value, saisi.erreur));
+        if (saisi.erreur && !(saisi.erreur === "vide" && vu !== null && !perime)) return refuserMontant(entree, saisi.erreur === "vide" ? tr("Le montant manque.") : refusSaisie(entree.value, saisi.erreur));
         const montant = saisi.erreur ? null : saisi.valeur;
         if (montant !== null && !(montant > 0)) return refuserMontant(entree, tr("Un montant supérieur à zéro."));
         bouton.disabled = true;
@@ -57,7 +60,8 @@ export function noterPrixConverti(reservationId, { cx = contexteEntreprise(), ap
     },
     h("p", null, [r.libelle, d.ref].filter(Boolean).join(" · ")),
     h("p", { class: "aide" }, tr("Vendu {montant}. Les nets sont en {devise} : notez ce que ce service a rapporté en {devise}, remise déduite, au taux de l'encaissement.", { montant: cx.formatMontant(r.montant_vente, d.devise), devise: entreprise })),
-    champ(tr("Prix de vente en {devise}", { devise: entreprise }), entree, vu !== null ? tr("Videz le champ pour retirer ce prix.") : undefined),
+    perime ? h("p", { class: "avertissement" }, tr("Le prix de vente a changé depuis la dernière saisie ({montant}) : notez-le de nouveau.", { montant: cx.formatMontant(vu) })) : null,
+    champ(tr("Prix de vente en {devise}", { devise: entreprise }), entree, vu !== null && !perime ? tr("Videz le champ pour retirer ce prix.") : undefined),
     h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => fermer() }, tr("Annuler")), bouton)
   );
   fermer = modal(tr("Prix de vente en {devise}", { devise: entreprise }), form);

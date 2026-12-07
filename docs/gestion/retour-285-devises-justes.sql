@@ -12,6 +12,8 @@ begin
 end $$;
 drop trigger if exists garder_devise on dossiers_resume;
 drop function if exists garder_devise_dossier();
+drop trigger if exists suivre_devise on dossiers_resume;
+drop function if exists suivre_devise_dossier();
 drop function if exists fiduciaire_vente_convertie(uuid, numeric, numeric);
 
 do $$
@@ -32,13 +34,21 @@ begin
   end if;
   v_def := pg_get_functiondef('public.fiduciaire_releve_lignes(uuid,date)'::regprocedure);
   if position('releve_vente_convertie' in v_def) > 0 then
-    execute regexp_replace(v_def, '\s*\|\| releve_vente_convertie\(s\.id, s\.montant_vente, n\.vente_convertie\)', '');
+    execute regexp_replace(v_def, '\s*\|\| releve_vente_convertie\(s\.id, s\.montant_vente\)', '');
+  end if;
+  v_def := pg_get_functiondef('public.calculer_nets_reservation(uuid,boolean,boolean)'::regprocedure);
+  if position('devise_vente_etrangere' in v_def) > 0 then
+    execute replace(v_def, 'case when devise_vente_etrangere(r.id) is null then r.montant_vente end,', 'r.montant_vente,');
   end if;
 end $$;
 
-drop function if exists releve_vente_convertie(uuid, numeric, numeric);
+drop function if exists releve_vente_convertie(uuid, numeric);
+drop function if exists vente_convertie_valable(uuid);
 drop function if exists devise_vente_etrangere(uuid);
 drop function if exists devise_entreprise(uuid);
 alter table reservations_nets drop constraint if exists reservations_nets_vente_convertie_check;
 alter table reservations_nets drop column if exists vente_convertie;
+alter table reservations_nets drop column if exists vente_convertie_origine;
+alter table reservations_nets drop column if exists vente_convertie_remise;
+alter table reservations_nets drop column if exists vente_convertie_devise;
 commit;

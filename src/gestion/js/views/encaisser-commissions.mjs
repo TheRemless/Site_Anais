@@ -198,9 +198,11 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
     return h("li", { class: classeLigne }, caseLigne, actions);
   };
 
-  // « 2 dossiers à recevoir, 3 à venir » : un service pas encore fait n'est pas à réclamer.
+  // « 2 dossiers à recevoir, 3 à venir » : un service pas encore fait n'est pas à réclamer. Un dossier qui a déjà un service fait se compte
+  // avec ceux à recevoir, comme dans « Le mois ».
+  const toutAVenir = (d) => d.reservations.every((r) => r.date_service && r.date_service >= ajd);
   const texteDossiers = (liste) => {
-    const venir = liste.filter((d) => d.aVenir).length;
+    const venir = liste.filter(toutAVenir).length;
     const faits = liste.length - venir;
     return [faits || !venir ? pluriel(faits, N_("{n} dossier à recevoir"), N_("{n} dossiers à recevoir")) : null, venir ? tr("{n} à venir", { n: venir }) : null].filter(Boolean).join(", ");
   };
@@ -677,5 +679,5 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
   // Après la mise en haut d'un écran neuf (app.mjs, restaurerDefilement) : une fois l'écran posé, puis une seconde pour une mise en page tardive.
   if (retour) for (const ms of [0, 150]) setTimeout(() => window.scrollTo(0, retour.y), ms);
   const tousDossiers = partenaires.flatMap((p) => p.dossiers);
-  return { noeud, total, nbPartenaires: partenaires.length, nbVenir: tousDossiers.filter((d) => d.aVenir).length, nbFaits: tousDossiers.filter((d) => !d.aVenir).length, rien: !partenaires.length };
+  return { noeud, total, nbPartenaires: partenaires.length, nbVenir: tousDossiers.filter(toutAVenir).length, nbFaits: tousDossiers.filter((d) => !toutAVenir(d)).length, rien: !partenaires.length };
 }

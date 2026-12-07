@@ -55,11 +55,12 @@ export function etapeCommissions({ reservations, netDe, ecartees = new Set(), mo
   const dans = jusquA(mois);
   const sur = (reservations || []).filter((r) => r.paye_sur_place && dans(r.date_service));
   // Une commission d'un service pas encore fait n'est pas « à recevoir » : elle se compte à part (audit argent du 07.12.2026).
-  const futur = (d) => !!ajd && d.reservations.every((r) => r.date_service && r.date_service >= ajd);
-  const tous = aRecevoirParPartenaire(sur, netDe, { ecartees, ajd });
-  const aVenir = tous.flatMap((p) => p.dossiers).filter(futur).length;
-  const partenaires = tous.map((p) => ({ ...p, dossiers: p.dossiers.filter((d) => !futur(d)) })).filter((p) => p.dossiers.length).map((p) => ({ ...p, reste: sommeRestes(p.dossiers) }));
+  // Service par service : dans un même dossier, le service fait se réclame, celui à venir attend.
+  const futur = (r) => !!ajd && !!r.date_service && r.date_service >= ajd;
+  const partenaires = aRecevoirParPartenaire(sur.filter((r) => !futur(r)), netDe, { ecartees, ajd });
   const dossiers = partenaires.flatMap((p) => p.dossiers);
+  const faits = new Set(dossiers.map((d) => d.cle));
+  const aVenir = aRecevoirParPartenaire(sur.filter(futur), netDe, { ecartees, ajd }).flatMap((p) => p.dossiers).filter((d) => !faits.has(d.cle)).length;
   const anciens = dossiers.filter((d) => d.date && moisDe(d.date) < mois);
   const total = actives(sur, ecartees).filter((r) => moisDe(r.date_service) === mois).length;
   return { cle: "commissions", etat: !dossiers.length && aVenir ? "attente" : ETAT(dossiers.length, total), n: dossiers.length, aVenir, total, partenaires: partenaires.length, sansMontant: dossiers.filter((d) => d.sansCommission === d.reservations.length).length, montants: [{ montant: sommeRestes(dossiers), devise }], avant: anciens.length, montantsAvant: [{ montant: sommeRestes(anciens), devise }], lignes: partenaires };

@@ -54,6 +54,8 @@ const RELEVES = {
 export function texteEtape(e) {
   if (e.etat === "illisible") return tr("Lecture impossible");
   if (e.cle === "import") return e.etat === "fait" ? tr(FAIT.import) : e.partiel ? tr("Importé avant la fin du mois") : e.etat === "attente" ? tr("À importer à la fin du mois") : tr("À importer");
+  // Seulement des services pas encore faits : rien à réclamer, mais pas « tout reçu » non plus.
+  if (e.cle === "commissions" && e.etat === "attente") return pluriel(e.aVenir, N_("{n} commission à venir"), N_("{n} commissions à venir"));
   if (e.etat !== "a_faire") return tr(FAIT[e.cle]);
   // Les bloquées sont le vrai travail : au même niveau que celles qu'un clic suffit à créer (RC-C08).
   if (e.cle === "factures") return [e.pretes ? pluriel(e.pretes, ...CREER) : "", e.bloquees ? (e.pretes ? pluriel(e.bloquees, N_("{n} bloquée"), N_("{n} bloquées")) : pluriel(e.bloquees, ...BLOQUEES)) : ""].filter(Boolean).join(", ");

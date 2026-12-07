@@ -2252,11 +2252,11 @@ function etapeClients({ resumes, mois, devise: devise2 }) {
 function etapeCommissions({ reservations, netDe, ecartees = /* @__PURE__ */ new Set(), mois, devise: devise2, ajd = "" }) {
   const dans2 = jusquA(mois);
   const sur = (reservations || []).filter((r) => r.paye_sur_place && dans2(r.date_service));
-  const futur = (d) => !!ajd && d.reservations.every((r) => r.date_service && r.date_service >= ajd);
-  const tous = aRecevoirParPartenaire(sur, netDe, { ecartees, ajd });
-  const aVenir = tous.flatMap((p) => p.dossiers).filter(futur).length;
-  const partenaires = tous.map((p) => ({ ...p, dossiers: p.dossiers.filter((d) => !futur(d)) })).filter((p) => p.dossiers.length).map((p) => ({ ...p, reste: sommeRestes(p.dossiers) }));
+  const futur = (r) => !!ajd && !!r.date_service && r.date_service >= ajd;
+  const partenaires = aRecevoirParPartenaire(sur.filter((r) => !futur(r)), netDe, { ecartees, ajd });
   const dossiers = partenaires.flatMap((p) => p.dossiers);
+  const faits = new Set(dossiers.map((d) => d.cle));
+  const aVenir = aRecevoirParPartenaire(sur.filter(futur), netDe, { ecartees, ajd }).flatMap((p) => p.dossiers).filter((d) => !faits.has(d.cle)).length;
   const anciens = dossiers.filter((d) => d.date && moisDe(d.date) < mois);
   const total2 = actives(sur, ecartees).filter((r) => moisDe(r.date_service) === mois).length;
   return { cle: "commissions", etat: !dossiers.length && aVenir ? "attente" : ETAT(dossiers.length, total2), n: dossiers.length, aVenir, total: total2, partenaires: partenaires.length, sansMontant: dossiers.filter((d) => d.sansCommission === d.reservations.length).length, montants: [{ montant: sommeRestes(dossiers), devise: devise2 }], avant: anciens.length, montantsAvant: [{ montant: sommeRestes(anciens), devise: devise2 }], lignes: partenaires };
@@ -2285,6 +2285,11 @@ function etapeSansDate({ reservations, netDe, ecartees = /* @__PURE__ */ new Set
   const dossiers = clientsQuiDoivent(resumes).filter((r) => !departDe(r));
   const lignes2 = [...services.map((r) => ({ reservation: r })), ...dossiers.map((r) => ({ dossier: r.dossier }))];
   return { cle: "sans_date", etat: ETAT(lignes2.length, 0), n: lignes2.length, total: lignes2.length, montants: [], services: services.length, dossiers: dossiers.length, lignes: lignes2 };
+}
+function aRendreAuClient(r) {
+  const d = r && r.dossier || {};
+  const trop2 = Number(r.total) + Number(r.sur_place || 0) > 0 ? Number(d.trop_percu) || 0 : 0;
+  return Math.round(((Number(d.a_rembourser) || 0) + trop2) * 100) / 100;
 }
 var sansService = (l) => (l.manque || []).includes("service_supprime");
 function causeFacture(l) {
@@ -3229,6 +3234,7 @@ var RELEVES = {
 function texteEtape(e) {
   if (e.etat === "illisible") return tr("Lecture impossible");
   if (e.cle === "import") return e.etat === "fait" ? tr(FAIT.import) : e.partiel ? tr("Importé avant la fin du mois") : e.etat === "attente" ? tr("À importer à la fin du mois") : tr("À importer");
+  if (e.cle === "commissions" && e.etat === "attente") return pluriel(e.aVenir, N_("{n} commission à venir"), N_("{n} commissions à venir"));
   if (e.etat !== "a_faire") return tr(FAIT[e.cle]);
   if (e.cle === "factures") return [e.pretes ? pluriel(e.pretes, ...CREER) : "", e.bloquees ? e.pretes ? pluriel(e.bloquees, N_("{n} bloquée"), N_("{n} bloquées")) : pluriel(e.bloquees, ...BLOQUEES) : ""].filter(Boolean).join(", ");
   if (e.cle === "releves") return ["modifies", "envoyer", "preparer"].filter((k) => e[k]).map((k) => pluriel(e[k], ...RELEVES[k])).join(", ");
@@ -4166,7 +4172,7 @@ async function dusClients(ctx, e, d, { mois = "" } = {}) {
   const db = { documents: [], paiements: [], clients: [] };
   const resumes = b.dossiers.map((x) => resume(x, db, e.reglages || {}));
   const dus2 = resumes.filter((r) => (r.statut === "accepte" || r.statut === "acompte") && r.reste > 0 && (!mois || moisDe3(r.dossier.date_depart) === mois)).sort((x, y) => String(x.dossier.date_depart || "9999").localeCompare(String(y.dossier.date_depart || "9999")) || y.reste - x.reste);
-  const rembourser = resumes.filter((r) => Number(r.dossier.a_rembourser) > 0);
+  const rembourser = resumes.filter((r) => aRendreAuClient(r) > 0);
   const parDevise = groupes(dus2, (r) => String(r.devise || d.devise).toUpperCase());
   const noms = await d.clients([...dus2.slice(0, LIGNES_MAX), ...rembourser.slice(0, LIGNES_MAX)].map((r) => r.dossier.client_id));
   const ligne = (r, montant) => ({ client: noms.get(r.dossier.client_id) || "", dossier: r.dossier.ref || "", ...r.dossier.date_depart ? { depart: r.dossier.date_depart } : {}, ...montant, devise: String(r.devise || d.devise).toUpperCase(), lien: lienEcran(`#/dossier/${r.dossier.id}`, e.id) });
@@ -4175,7 +4181,7 @@ async function dusClients(ctx, e, d, { mois = "" } = {}) {
     totaux: [...parDevise].map(([devise2, l]) => ({ devise: devise2, reste: total(l, (r) => r.reste), dossiers: l.length })),
     lignes: dus2.slice(0, LIGNES_MAX).map((r) => ligne(r, { reste: r.reste })),
     ...dus2.length > LIGNES_MAX ? { liste_coupee: `${LIGNES_MAX} dossiers montrés sur ${dus2.length} ; les totaux comptent tout.` } : {},
-    ...rembourser.length ? { a_rembourser_aux_clients: rembourser.slice(0, LIGNES_MAX).map((r) => ligne(r, { a_rembourser: Number(r.dossier.a_rembourser) })) } : {},
+    ...rembourser.length ? { a_rembourser_aux_clients: rembourser.slice(0, LIGNES_MAX).map((r) => ligne(r, { a_rembourser: aRendreAuClient(r) })) } : {},
     lien: lienEcran("#/encaisser", e.id)
   };
 }
@@ -4931,11 +4937,11 @@ async function aBoucler(entree, ctx) {
     if (!a.finances && !a.taxi) nonVerifiable.push("clients : non vérifiable avec vos droits");
     if (!a.banque) nonVerifiable.push("banque : non vérifiable avec vos droits");
     const sansPiece = banque.filter((c) => c.entite === e.id).reduce((n, c) => n + (c.depenses_sans_piece || 0), 0);
-    const rembourser = a.finances ? resumes().filter((r) => Number(r.dossier.a_rembourser) > 0) : [];
+    const rembourser = a.finances ? resumes().filter((r) => aRendreAuClient(r) > 0) : [];
     const aSavoir = [
       ...sansPiece ? [{ quoi: "Dépenses sans pièce", nombre: sansPiece }] : [],
       ...revoir.length ? [{ quoi: "Services déjà facturés à revoir", nombre: revoir.length, cas: [...new Set(revoir.map((r) => queFaireARevoir(r.manque)))], lien: lienEcran("#/fiduciaire", e.id) }] : [],
-      ...rembourser.length ? [{ quoi: "Remboursements à faire aux clients", nombre: rembourser.length, montants: parDeviseMontants(rembourser.map((r) => ({ montant: r.dossier.a_rembourser, devise: r.devise }))), lien: lienEcran("#/encaisser", e.id) }] : [],
+      ...rembourser.length ? [{ quoi: "Remboursements à faire aux clients", nombre: rembourser.length, montants: parDeviseMontants(rembourser.map((r) => ({ montant: aRendreAuClient(r), devise: r.devise }))), lien: lienEcran("#/encaisser", e.id) }] : [],
       ...liste.bouge.slice(0, 5).map((x) => ({ quoi: `Relevé de ${propre(x.nom, 60)} modifié depuis son envoi` }))
     ];
     if (!montrees.length && !nonVerifiable.length && !aSavoir.length && !onglets.length) continue;

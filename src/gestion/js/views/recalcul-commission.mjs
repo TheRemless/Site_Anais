@@ -8,7 +8,15 @@ import { recalculerCommissions } from "../operations-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 // `cx` : l'entreprise (celle de la réservation, ou l'active par défaut). Une commission s'écrit toujours dans l'entreprise de sa réservation.
-const contexte = (cx) => ({ regleDe: cx.regleCommissionDe, netDe: cx.netReservation, ecartees: cx.dossiersAnnules() });
+const contexte = (cx) => {
+  // Les dossiers en devise étrangère : rien ne se calcule d'après leur prix de vente (migration 285). Lus à la première réservation.
+  let devises = null;
+  const etrangere = (r) => {
+    devises ??= new Map(cx.resumes().map((x) => [x.dossier.id, x.devise]));
+    return !!devises.get(r.dossier_id) && devises.get(r.dossier_id) !== cx.devise();
+  };
+  return { regleDe: cx.regleCommissionDe, netDe: cx.netReservation, ecartees: cx.dossiersAnnules(), etrangere };
+};
 const peutRecalculer = (cx) => cx.voitNets() && cx.peut("dossiers.ecrire");
 const enregistrer = (x) => contexteDeLaLigne(x.reservation).enregistrerLie("reservations_nets", "reservation_id", x.reservation.id, { commission_prevue: x.apres });
 

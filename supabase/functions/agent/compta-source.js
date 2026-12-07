@@ -89,7 +89,7 @@ export function creerSourceCompta({ sb, organisation, banque, conversation = nul
       const par = new Map(resumes.map((r) => [r.dossier_id, r]));
       return dossiers.map((d) => {
         const r = par.get(d.id);
-        return r ? { ...d, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, a_rembourser: Number(r.a_rembourser) || 0 } : d;
+        return r ? { ...d, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0 } : d;
       });
     },
     // Les noms des clients visés (une fiche partagée d'une autre entreprise se lit aussi, la RLS décide).

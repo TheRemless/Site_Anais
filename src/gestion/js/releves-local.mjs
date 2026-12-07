@@ -1,5 +1,6 @@
 // Démonstration : ce que font les fonctions de la migration 207 (fiduciaire_releve_lignes, preparer_releve_fiduciaire,
 // envoyer_releves_fiduciaire, retirer_envoi_releve_fiduciaire), sur les données du navigateur. Mêmes règles, mêmes messages d'erreur.
+import { venteConvertieValable } from "./devise-paiements-calc.mjs";
 import { deviseEtrangere } from "./fiduciaire-local.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 import { partRemise, initiales, cleDestinataire } from "./fiduciaire-calc.mjs";
@@ -25,7 +26,7 @@ function remiseDe(data, r) {
 // Comme releve_vente_convertie (migration 285) : rien de plus sur les lignes des dossiers dans la devise de l'entreprise.
 const venteDansLAutreDevise = (data, ctx, r, n) => {
   const devise = deviseEtrangere(data, ctx.resumeDe, r);
-  return devise ? { vente: n.vente_convertie ?? null, vente_origine: r.montant_vente ?? null, devise_vente: devise, remise: 0 } : {};
+  return devise ? { vente: venteConvertieValable(n, { vente: r.montant_vente, devise, remise: remiseDe(data, r) }), vente_origine: r.montant_vente ?? null, devise_vente: devise, remise: 0 } : {};
 };
 
 export function releveLignesLocales(data, ctx, entiteId, mois) {

@@ -6,9 +6,12 @@
 -- 2. Un service d'un dossier vendu dans une autre devise que l'entreprise : le prix de vente est dans la devise du dossier, les nets et les
 --    commissions dans celle de l'entreprise (règle de la migration 217). « Prix de vente moins net » donnait une facture fiduciaire de
 --    THB 54 pour EUR 54. La marge ne se calcule plus qu'avec le prix de vente converti, noté à la main (reservations_nets.vente_convertie).
+--    Le prix, la remise et la devise du moment sont notés avec lui : si l'un change, le prix converti ne vaut plus.
+-- 3. La commission calculée d'après la vente (pourcentage de la vente, vente moins net) reste vide pour un tel service.
 --
--- Aucune donnée n'est modifiée. Les factures déjà émises ne bougent pas : celles d'un tel service sortent « à revoir » tant que le prix
--- converti manque. Rejouable. Retour : retour-285-devises-justes.sql.
+-- Données : seules les commissions CALCULÉES (jamais saisies à la main, jamais reçues) d'un service en devise étrangère sont recalculées.
+-- Les factures déjà émises ne bougent pas : celles d'un tel service sortent « à revoir » tant que le prix converti manque. Rejouable.
+-- Retour : retour-285-devises-justes.sql.
 
 do $$
 begin
@@ -21,6 +24,9 @@ begin
 end $$;
 
 alter table reservations_nets add column if not exists vente_convertie numeric(14, 2);
+alter table reservations_nets add column if not exists vente_convertie_origine numeric(14, 2);
+alter table reservations_nets add column if not exists vente_convertie_remise numeric(14, 2);
+alter table reservations_nets add column if not exists vente_convertie_devise text;
 alter table reservations_nets drop constraint if exists reservations_nets_vente_convertie_check;
 alter table reservations_nets add constraint reservations_nets_vente_convertie_check check (vente_convertie is null or vente_convertie > 0);
 
@@ -63,15 +69,25 @@ create or replace function devise_vente_etrangere(p_res uuid) returns text langu
 $$;
 revoke all on function devise_vente_etrangere(uuid) from public, anon, authenticated;
 
+-- Le prix converti d'un service, seulement s'il vaut encore : même devise du dossier, même prix de vente et même remise qu'à la saisie.
+create or replace function vente_convertie_valable(p_res uuid) returns numeric language sql stable security definer set search_path = public, pg_temp as $$
+  select n.vente_convertie from reservations r join reservations_nets n on n.reservation_id = r.id
+  where r.id = p_res and n.vente_convertie_devise = devise_vente_etrangere(p_res)
+    and n.vente_convertie_origine is not distinct from r.montant_vente
+    and coalesce(n.vente_convertie_remise, 0) = coalesce(remise_reservation(p_res), 0)
+$$;
+revoke all on function vente_convertie_valable(uuid) from public, anon, authenticated;
+
 -- Ce qu'une ligne de relevé dit à la place de la vente quand le dossier est dans une autre devise. Vide sinon : les lignes des autres
--- services ne changent pas d'une clé, les relevés déjà préparés restent à jour.
-create or replace function releve_vente_convertie(p_res uuid, p_vente numeric, p_convertie numeric) returns jsonb
+-- services ne changent pas d'une clé, les relevés déjà préparés restent à jour. Un service payé sur place n'a pas à être converti : sa
+-- colonne « vente » reste vide, la note de la ligne dit le prix d'origine.
+create or replace function releve_vente_convertie(p_res uuid, p_vente numeric) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $$
   select case when d.devise is null then '{}'::jsonb
-              else jsonb_build_object('vente', p_convertie, 'vente_origine', p_vente, 'devise_vente', d.devise, 'remise', 0) end
+              else jsonb_build_object('vente', vente_convertie_valable(p_res), 'vente_origine', p_vente, 'devise_vente', d.devise, 'remise', 0) end
   from (select devise_vente_etrangere(p_res) as devise) d
 $$;
-revoke all on function releve_vente_convertie(uuid, numeric, numeric) from public, anon, authenticated;
+revoke all on function releve_vente_convertie(uuid, numeric) from public, anon, authenticated;
 
 -- Les fonctions de la fiduciaire sont complétées EN PLACE (comme la 255) : les règles ajoutées depuis restent telles quelles.
 -- La remise est déjà déduite du prix converti, que la personne note d'après ce qu'elle a encaissé.
@@ -82,7 +98,7 @@ declare
   v_regle constant text := $l$
     if devise_vente_etrangere(p_res) is not null then -- migration 285
       remise := 0;
-      vente := n.vente_convertie;
+      vente := vente_convertie_valable(p_res);
       manque := array_remove(manque, 'prix_vente');
       if vente is null then manque := array_append(manque, 'prix_vente_devise'); end if;
     end if;$l$;
@@ -122,7 +138,7 @@ begin
       raise exception 'migration 285 : fiduciaire_releve_lignes a changé, la ligne en devise étrangère est à insérer à la main';
     end if;
     execute replace(v_def, v_fin, $l$else '{}'::jsonb end
-             || releve_vente_convertie(s.id, s.montant_vente, n.vente_convertie) as l$l$);
+             || releve_vente_convertie(s.id, s.montant_vente) as l$l$);
   end if;
 end $$;
 
@@ -137,7 +153,7 @@ begin
       raise exception 'migration 285 : fiduciaire_calcul a changé, la devise du dossier est à ajouter à la main';
     end if;
     execute replace(v_def, v_fin, $l$'a_revoir', c.a_revoir)
-    || case when devise_vente_etrangere(p_res) is null then '{}'::jsonb else jsonb_build_object('devise_vente', devise_vente_etrangere(p_res), 'vente_convertie', n.vente_convertie) end; -- migration 285$l$);
+    || case when devise_vente_etrangere(p_res) is null then '{}'::jsonb else jsonb_build_object('devise_vente', devise_vente_etrangere(p_res), 'vente_convertie', n.vente_convertie, 'vente_convertie_perimee', n.vente_convertie is not null and vente_convertie_valable(p_res) is null) end; -- migration 285$l$);
   end if;
 end $$;
 
@@ -159,9 +175,61 @@ begin
   insert into reservations_nets (entite_id, reservation_id) values (r.entite_id, r.id) on conflict (reservation_id) do nothing;
   select vente_convertie into actuel from reservations_nets where reservation_id = p_res for update;
   if actuel is distinct from round(p_vu, 2) then raise exception 'Ce prix a changé depuis son affichage : rouvrez le calcul' using errcode = '22023'; end if;
-  update reservations_nets set vente_convertie = round(p_montant, 2) where reservation_id = p_res;
+  update reservations_nets set vente_convertie = round(p_montant, 2),
+    vente_convertie_origine = case when p_montant is not null then r.montant_vente end,
+    vente_convertie_remise = case when p_montant is not null then coalesce(remise_reservation(p_res), 0) end,
+    vente_convertie_devise = case when p_montant is not null then devise_vente_etrangere(p_res) end
+  where reservation_id = p_res;
   return round(p_montant, 2);
 end
 $$;
 revoke all on function fiduciaire_vente_convertie(uuid, numeric, numeric) from public, anon;
 grant execute on function fiduciaire_vente_convertie(uuid, numeric, numeric) to authenticated;
+
+-- ---- 3. La commission calculée d'après la vente --------------------------------------------------------------------------------
+-- Pour un dossier en devise étrangère, la vente n'est pas dans la monnaie des commissions : les règles « pourcentage de la vente » et
+-- « vente moins net » ne donnent rien, les montants fixes et le pourcentage du net restent.
+do $$
+declare
+  v_def text := pg_get_functiondef('public.calculer_nets_reservation(uuid,boolean,boolean)'::regprocedure);
+  v_appel constant text := $l$commission_calculee(regle, r.montant_vente,$l$;
+begin
+  if position('devise_vente_etrangere' in v_def) = 0 then
+    if (length(v_def) - length(replace(v_def, v_appel, ''))) <> length(v_appel) then
+      raise exception 'migration 285 : calculer_nets_reservation a changé, la règle de devise de la commission est à ajouter à la main';
+    end if;
+    execute replace(v_def, v_appel, $l$commission_calculee(regle, case when devise_vente_etrangere(r.id) is null then r.montant_vente end,$l$);
+  end if;
+end $$;
+
+-- La devise d'un dossier change (avant tout paiement) ou se fixe avec son premier document : les commissions calculées suivent.
+create or replace function suivre_devise_dossier() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  x record;
+begin
+  if tg_op = 'UPDATE' and new.devise is not distinct from old.devise then return null; end if;
+  if tg_op = 'INSERT' and (coalesce(new.devise, '') = '' or new.devise = devise_entreprise(new.entite_id)) then return null; end if;
+  if not exists (select 1 from dossiers where id = new.dossier_id) then return null; end if;
+  for x in select id from reservations where dossier_id = new.dossier_id and paye_sur_place loop
+    perform calculer_nets_reservation(x.id, false, false);
+  end loop;
+  return null;
+end
+$$;
+revoke all on function suivre_devise_dossier() from public, anon, authenticated;
+drop trigger if exists suivre_devise on dossiers_resume;
+create trigger suivre_devise after insert or update of devise on dossiers_resume for each row execute function suivre_devise_dossier();
+
+-- Rattrapage : les commissions déjà calculées sur un prix en devise étrangère (jamais les saisies à la main ni les reçues).
+do $$
+declare
+  x record;
+begin
+  for x in
+    select r.id from reservations r join reservations_nets n on n.reservation_id = r.id
+    where r.paye_sur_place and devise_vente_etrangere(r.id) is not null
+      and n.commission_prevue is not null and n.commission_prevue = n.commission_prevue_auto and n.commission_recue is null and n.commission_recue_le is null
+  loop
+    perform calculer_nets_reservation(x.id, false, false);
+  end loop;
+end $$;

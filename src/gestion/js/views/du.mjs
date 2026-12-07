@@ -12,6 +12,7 @@ import { vide, listeAdaptative } from "./commun.mjs";
 import { listeFiltrable } from "./liste-filtrable.mjs";
 import { somme } from "../liste-filtrable-calc.mjs";
 import { margeNoeud } from "./partenaires.mjs";
+import { venteConvertieValable } from "../devise-paiements-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 
 // `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par l'écran Comptabilité : { mois (null : tout), lien(adresse) }.
@@ -26,7 +27,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
   const venteDe = (r, n) => {
     const d = devises.get(r.dossier_id);
     if (!d || d === cx.devise()) return Number(r.montant_vente) || 0;
-    return n && n.vente_convertie !== null && n.vente_convertie !== undefined ? Number(n.vente_convertie) : null;
+    return venteConvertieValable(n, { vente: r.montant_vente, devise: d });
   };
   const lignes = duParPartenaire(cx.db.reservations, netAvecSortie, dossiersAnnules(), venteDe).filter((g) => !integre || !integre.mois || (g.mois !== "sans-date" && g.mois <= integre.mois));
   const rafraichir = () => naviguer(location.hash);

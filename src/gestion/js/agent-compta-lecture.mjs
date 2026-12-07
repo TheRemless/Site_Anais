@@ -32,7 +32,7 @@ import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 import { texteManque, netAZero } from "./fiduciaire-textes.mjs";
 import { propre, refMouvement, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE } from "./agent-banque-lecture.mjs";
 // Le moteur des questions de la comptabilité (écran Comptabilité, PR 475) : « noté mais introuvable en banque ». Une seule règle pour les deux.
-import { resteAFaire, utiles, importPartiel } from "./comptabilite-calc.mjs";
+import { resteAFaire, utiles, importPartiel, aRendreAuClient } from "./comptabilite-calc.mjs";
 import { etapesEntreprise, regleeSelon, lireQuestions } from "./comptabilite-lectures.mjs";
 import { ongletsDe } from "./comptabilite-acces.mjs";
 import { NOMS_ETAPES, texteEtape } from "./comptabilite-textes.mjs";
@@ -238,7 +238,7 @@ export async function dusClients(ctx, e, d, { mois = "" } = {}) {
   const db = { documents: [], paiements: [], clients: [] };
   const resumes = b.dossiers.map((x) => resume(x, db, e.reglages || {}));
   const dus = resumes.filter((r) => (r.statut === "accepte" || r.statut === "acompte") && r.reste > 0 && (!mois || moisDe(r.dossier.date_depart) === mois)).sort((x, y) => String(x.dossier.date_depart || "9999").localeCompare(String(y.dossier.date_depart || "9999")) || y.reste - x.reste);
-  const rembourser = resumes.filter((r) => Number(r.dossier.a_rembourser) > 0);
+  const rembourser = resumes.filter((r) => aRendreAuClient(r) > 0);
   const parDevise = groupes(dus, (r) => String(r.devise || d.devise).toUpperCase());
   const noms = await d.clients([...dus.slice(0, LIGNES_MAX), ...rembourser.slice(0, LIGNES_MAX)].map((r) => r.dossier.client_id));
   const ligne = (r, montant) => ({ client: noms.get(r.dossier.client_id) || "", dossier: r.dossier.ref || "", ...(r.dossier.date_depart ? { depart: r.dossier.date_depart } : {}), ...montant, devise: String(r.devise || d.devise).toUpperCase(), lien: lienEcran(`#/dossier/${r.dossier.id}`, e.id) });
@@ -247,7 +247,7 @@ export async function dusClients(ctx, e, d, { mois = "" } = {}) {
     totaux: [...parDevise].map(([devise, l]) => ({ devise, reste: total(l, (r) => r.reste), dossiers: l.length })),
     lignes: dus.slice(0, LIGNES_MAX).map((r) => ligne(r, { reste: r.reste })),
     ...(dus.length > LIGNES_MAX ? { liste_coupee: `${LIGNES_MAX} dossiers montrés sur ${dus.length} ; les totaux comptent tout.` } : {}),
-    ...(rembourser.length ? { a_rembourser_aux_clients: rembourser.slice(0, LIGNES_MAX).map((r) => ligne(r, { a_rembourser: Number(r.dossier.a_rembourser) })) } : {}),
+    ...(rembourser.length ? { a_rembourser_aux_clients: rembourser.slice(0, LIGNES_MAX).map((r) => ligne(r, { a_rembourser: aRendreAuClient(r) })) } : {}),
     lien: lienEcran("#/encaisser", e.id),
   };
 }
@@ -1067,11 +1067,11 @@ async function aBoucler(entree, ctx) {
     if (!a.finances && !a.taxi) nonVerifiable.push("clients : non vérifiable avec vos droits");
     if (!a.banque) nonVerifiable.push("banque : non vérifiable avec vos droits");
     const sansPiece = banque.filter((c) => c.entite === e.id).reduce((n, c) => n + (c.depenses_sans_piece || 0), 0);
-    const rembourser = a.finances ? resumes().filter((r) => Number(r.dossier.a_rembourser) > 0) : [];
+    const rembourser = a.finances ? resumes().filter((r) => aRendreAuClient(r) > 0) : [];
     const aSavoir = [
       ...(sansPiece ? [{ quoi: "Dépenses sans pièce", nombre: sansPiece }] : []),
       ...(revoir.length ? [{ quoi: "Services déjà facturés à revoir", nombre: revoir.length, cas: [...new Set(revoir.map((r) => queFaireARevoir(r.manque)))], lien: lienEcran("#/fiduciaire", e.id) }] : []),
-      ...(rembourser.length ? [{ quoi: "Remboursements à faire aux clients", nombre: rembourser.length, montants: parDeviseMontants(rembourser.map((r) => ({ montant: r.dossier.a_rembourser, devise: r.devise }))), lien: lienEcran("#/encaisser", e.id) }] : []),
+      ...(rembourser.length ? [{ quoi: "Remboursements à faire aux clients", nombre: rembourser.length, montants: parDeviseMontants(rembourser.map((r) => ({ montant: aRendreAuClient(r), devise: r.devise }))), lien: lienEcran("#/encaisser", e.id) }] : []),
       ...liste.bouge.slice(0, 5).map((x) => ({ quoi: `Relevé de ${propre(x.nom, 60)} modifié depuis son envoi` })),
     ];
     if (!montrees.length && !nonVerifiable.length && !aSavoir.length && !onglets.length) continue;
