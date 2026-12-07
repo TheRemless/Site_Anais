@@ -144,8 +144,8 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
       ajouterDeCarte();
       devenirPret();
     };
-    if (r.id && r.dossier_id && etat.db.documents.some((d) => d.dossier_id === r.dossier_id)) remplir();
-    else if (r.id && r.dossier_id) chargerDossier(r.dossier_id).then(remplir).catch((err) => console.error("options de la réservation", err));
+    // Toujours relu : la copie en mémoire peut venir de la lecture des listes, et dater.
+    if (r.id && r.dossier_id) chargerDossier(r.dossier_id).then(remplir).catch((err) => console.error("options de la réservation", err));
     else devenirPret();
   } else {
     // Service sans ligne de facture (ajouté par carte) : ses options sont sur la réservation (details.options, prix total et quantité).

@@ -5,7 +5,7 @@
 // pour être collée (sinon téléchargée).
 // Un envoi qui part se note tout seul dans le dossier (partage terminé, ou conversation ouverte avec l'image copiée) ; un partage annulé ou en
 // échec ne note rien. « Noter les envois » (envois-vouchers.mjs) reste là pour corriger.
-import { etat, nomClient, partenaireDe, resumeDossier, reglages, entiteActive, peut, naviguer, modifier, chargerDocumentsDe, dossiersSansDocuments } from "../etat.mjs";
+import { etat, nomClient, partenaireDe, resumeDossier, reglages, entiteActive, peut, naviguer, modifier, apresDocumentsDe, dossiersSansDocuments } from "../etat.mjs";
 import { estTaxi, estBookingConfirmation, estBookingSecret } from "../taxi-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { h, modal, toast } from "../ui.mjs";
@@ -41,8 +41,7 @@ export const AVERTISSEMENTS = {
 // `contexte` (facultatif) : client et dossier pas encore en base, pour l'aperçu de l'écran « Nouveau voucher » (voir renderVoucher).
 export async function imageVoucher(x, contexte = undefined) {
   // Les options et la composition du service sont sur sa facture : pas d'image sans l'avoir lue.
-  await chargerDocumentsDe([x.reservation]);
-  return imageDuRendu(renderVoucher(x, contexte));
+  return apresDocumentsDe([x.reservation], () => imageDuRendu(renderVoucher(x, contexte)));
 }
 
 // La même image depuis un voucher déjà rendu (renderVoucher) : les cartes de l'Assistant rendent le voucher d'une autre entreprise dans

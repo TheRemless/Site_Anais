@@ -426,6 +426,12 @@ export function listeReservations(rs, opts) {
 // Supprime une réservation. En mode excursions la facture est la source du dossier : les lignes du service en sortent aussi, sinon elles
 // resteraient facturées et affichées (date, prestataire, note sur place) pour un service qui n'existe plus. Renvoie true si c'est fait.
 async function supprimerReservation(r) {
+  // Relue avant d'être réécrite : la copie en mémoire (lue pour les options des listes) peut dater.
+  try {
+    if (modeExcursions()) await chargerDossier(r.dossier_id);
+  } catch (err) {
+    return toast(tr("Suppression impossible : {message}", { message: err.message }), true), false;
+  }
   const factures = modeExcursions() ? etat.db.documents.filter((x) => x.dossier_id === r.dossier_id && (x.type === "facture" || x.type === "facture_locale")) : [];
   const changements = factures.map((doc) => ({ doc, suite: contenuSansReservation(doc.contenu, r, { nomPartenaire }) })).filter((x) => x.suite);
   const principale = changements.find((x) => x.doc.type === "facture");

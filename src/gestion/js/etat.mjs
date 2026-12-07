@@ -485,10 +485,10 @@ export function dossiersSansDocuments(reservations) {
   return [...new Set(reservations.filter((r) => r && r.dossier_id && !lus.has(r.dossier_id) && !(vides && vides.has(r.dossier_id)) && peutPorterOptions(r, etat.brut.prestations || [])).map((r) => r.dossier_id))];
 }
 async function lireDocuments(ids) {
-  let brut, lu;
-  // La base relue pendant la lecture : on relit, sinon une copie plus ancienne s'ajouterait à la neuve.
-  do (brut = etat.brut), (lu = await etat.store.documentsDesDossiers(ids));
-  while (brut !== etat.brut);
+  let brut, avant, lu;
+  // Base relue ou écriture pendant la lecture : on relit, sinon une copie plus ancienne ramènerait par exemple un paiement supprimé.
+  do (brut = etat.brut), (avant = modifications), (lu = await etat.store.documentsDesDossiers(ids));
+  while (brut !== etat.brut || avant !== modifications);
   const la = new Set([...brut.documents, ...brut.paiements].map((x) => x.id));
   // Documents et paiements ensemble : les totaux préfèrent les copies locales au résumé de la base.
   brut.documents = brut.documents.concat(lu.documents.filter((x) => !la.has(x.id)));
@@ -507,6 +507,22 @@ export async function chargerDocumentsDe(reservations) {
   }
   await Promise.all(ids.map((id) => enLecture.get(id)));
   return new Set(ids);
+}
+// `fn` une fois la facture des services lue, dans l'entreprise de l'appel : on a pu en changer pendant la lecture (voucher sous l'autre logo, fenêtre
+// fermée). Rien à lire : tout de suite.
+export function apresDocumentsDe(reservations, fn) {
+  if (!dossiersSansDocuments(reservations).length) return fn();
+  const appel = { entiteId: etat.entiteId, voucherDepuis: etat.voucherDepuis };
+  return chargerDocumentsDe(reservations).then(() => {
+    const ici = { entiteId: etat.entiteId, voucherDepuis: etat.voucherDepuis };
+    const poser = (x) => (Object.assign(etat, x), rebatir());
+    poser(appel);
+    try {
+      return fn();
+    } finally {
+      poser(ici);
+    }
+  });
 }
 
 // Après une modification de documents ou de paiements, la base a recalculé le résumé du dossier : on le relit.

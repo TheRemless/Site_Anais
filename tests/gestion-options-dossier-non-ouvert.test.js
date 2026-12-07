@@ -2,6 +2,7 @@
 // liste des réservations, la feuille du jour et le voucher doivent la montrer sans que le dossier ait été ouvert, par le vrai chemin de la démo.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { installerDom } from "./aides-dom.mjs";
 
 installerDom();
@@ -132,4 +133,53 @@ test("écran Réservations : une seule lecture pour toute la liste, pas une par 
   } finally {
     E.etat.store.documentsDesDossiers = vrai;
   }
+});
+
+test("voucher sous l'autre logo : changer d'entreprise pendant la lecture ne perd pas la trace d'envoi", async () => {
+  const { r } = await dossierAvecOption();
+  await rouvrir();
+  const secret = E.etat.entiteId;
+  const taxi = E.etat.brut.entites.find((e) => e.slug === "taxi").id;
+  const note = noterEnvoi(r, "client");
+  E.changerEntite(taxi, { naviguer: false });
+  assert.equal(await note, true);
+  assert.equal(E.etat.entiteId, taxi, "l'écran reste où la personne est allée");
+  const lue = E.etat.brut.reservations.find((x) => x.id === r.id);
+  assert.ok(lue.details.voucher_fige && lue.details.voucher_fige.empreinte, "voucher figé");
+  E.changerEntite(secret, { naviguer: false });
+});
+
+test("un paiement supprimé pendant la lecture ne réapparaît pas", async () => {
+  const { d } = await dossierAvecOption();
+  await E.inserer("paiements", { dossier_id: d.id, date: aujourdhui(), montant: 100, type: "acompte", moyen: "virement", note: "" });
+  await rouvrir();
+  const vrai = E.etat.store.documentsDesDossiers;
+  let lacher;
+  const porte = new Promise((ok) => (lacher = ok));
+  let lectures = 0;
+  E.etat.store.documentsDesDossiers = async (ids) => {
+    const lu = await vrai.call(E.etat.store, ids);
+    if (++lectures === 1) await porte;
+    return lu;
+  };
+  try {
+    const attente = E.chargerDocumentsDe(E.etat.db.reservations.filter((x) => x.dossier_id === d.id));
+    await attendre();
+    await E.chargerDossier(d.id);
+    const paiement = E.etat.db.paiements.find((p) => p.dossier_id === d.id);
+    await E.supprimer("paiements", paiement.id);
+    lacher();
+    await attente;
+    assert.equal(E.etat.brut.paiements.some((p) => p.id === paiement.id), false);
+  } finally {
+    E.etat.store.documentsDesDossiers = vrai;
+  }
+});
+
+test("avant de réécrire une facture, le dossier est relu : la copie lue pour les listes peut dater", () => {
+  const lire = (f) => fs.readFileSync(new URL(`../src/gestion/js/views/${f}`, import.meta.url), "utf8");
+  assert.match(lire("reservations.mjs"), /async function supprimerReservation\(r\) \{[\s\S]{0,400}await chargerDossier\(r\.dossier_id\)/);
+  const options = lire("options-reservation.mjs");
+  assert.match(options, /if \(r\.id && r\.dossier_id\) chargerDossier\(r\.dossier_id\)\.then\(remplir\)/);
+  assert.doesNotMatch(options, /documents\.some\(/);
 });
