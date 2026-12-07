@@ -1,4 +1,4 @@
-import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, resumes, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive } from "../etat.mjs";
+import { etat, inserer, modifier, modifierProtege, supprimer, nomClient, naviguer, resumeDossier, resumes, reglages, reglagesDe, peut, corbeilleDossiers, modeExcursions, modeTaxi, recharger, clientParId, clientEtranger, etiquetteClient, clientsPartages, partageClientsPermis, nomEntreprise, sigleDe, entiteActive, poserGarde } from "../etat.mjs";
 import { zoneEffacer } from "./effacer-fiche.mjs";
 import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
@@ -9,16 +9,17 @@ import { teteSection, champCherche, filtresBoutons, jourRelatif, menuGestes } fr
 import { poserOrigine } from "../fiche-origine.mjs";
 import { aRendre, infosLigne } from "../dossiers-liste-calc.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
-import { correspond } from "../mobile-calc.mjs";
+import { clientCorrespond } from "../dossiers-recherche-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { clientsProches } from "../demande-base.mjs";
-import { verifierTelephoneClient, numerosClient, chambreDeLAdresse, adresseAvecChambre, peutFusionnerClients, messageTelephone } from "../client-calc.mjs";
+import { verifierTelephoneClient, numerosClient, telephoneLisible, chambreDeLAdresse, adresseAvecChambre, peutFusionnerClients, messageTelephone } from "../client-calc.mjs";
 import { servicesSuivantAdresse, fusionClients } from "../dossier-gestes-calc.mjs";
 import { aujourdhui } from "../calc.mjs";
 import { selecteurClient } from "./selecteur-client.mjs";
 import { dossiersAilleurs } from "../partage-clients-calc.mjs";
 import { civiliteImprimee } from "../documents-reglages-calc.mjs";
 import { blocChampsPropres, texteChampsPropres } from "./champs.mjs";
+import { boutonCopier } from "./copier.mjs";
 
 // Fiche partagée par une autre entreprise (migration 46) : le sigle de son entreprise à côté du nom.
 const etiquette = (c) => {
@@ -26,7 +27,7 @@ const etiquette = (c) => {
   return s ? h("span", { class: "etiquette-partage", title: tr("Fiche de {entreprise}, partagée : un changement se voit des deux côtés.", { entreprise: nomEntreprise(c.entite_id) }) }, s) : null;
 };
 
-function formulaireClient(client, apres) {
+function formulaireClient(client, apres, { ouvrirExistant = null } = {}) {
   // Une entreprise qui n'imprime pas de civilité (réglage `documents.civilite`, lot L7) : le champ n'apparaît pas et la valeur déjà
   // enregistrée reste telle quelle (rien n'est imposé). Sinon, la civilité garde sa liste et sa première valeur par défaut.
   // Une fiche partagée par une autre entreprise (ZTP ouverte dans Secret) garde la forme de son entreprise : civilité, adresse postale.
@@ -50,8 +51,21 @@ function formulaireClient(client, apres) {
   const notes = h("textarea", { id: "c-notes", rows: 2 });
   notes.value = client.notes || "";
   // Champs de l'agence (migration 187) : placés avant les notes, seulement si l'organisation en a.
-  const propres = blocChampsPropres("client", client, { ancre: notes, lectureSeule: !(etrangere ? partageClientsPermis(client.entite_id) : peut("clients.ecrire")) });
-  return h(
+  const modifiable = etrangere ? partageClientsPermis(client.entite_id) : peut("clients.ecrire");
+  const propres = blocChampsPropres("client", client, { ancre: notes, lectureSeule: !modifiable });
+  // Nouveau client : une fiche au même numéro ou au même nom est annoncée avant d'enregistrer. Rien n'est bloqué (une famille partage un numéro).
+  const dejaLa = ouvrirExistant && !client.id ? h("div", { class: "cf-deja", role: "status" }) : null;
+  const chercherDouble = () => {
+    const connus = [...etat.db.clients, ...clientsPartages()].filter((c, i, t) => !c.nom_seul && t.findIndex((x) => x.id === c.id) === i);
+    const trouves = clientsProches({ telephone: tel.value, nom: `${prenom.value} ${nom.value}`.trim() }, connus).slice(0, 3);
+    dejaLa.replaceChildren(...trouves.map(({ client: c, raison }) => h("p", null,
+      raison === "telephone" ? tr("{nom} a déjà ce numéro.", { nom: nomClient(c) }) : tr("Une fiche existe déjà au nom de {nom}.", { nom: nomClient(c) }),
+      " ",
+      h("button", { type: "button", class: "lien", onclick: () => ouvrirExistant(c.id) }, tr("Ouvrir sa fiche"))
+    )));
+  };
+  if (dejaLa) for (const x of [prenom, nom, tel]) x.addEventListener("input", chercherDouble);
+  const formulaire = h(
     "form",
     {
       class: "formulaire",
@@ -83,12 +97,25 @@ function formulaireClient(client, apres) {
       },
     },
     h("div", { class: "grille-form" }, sansCivilite ? null : champ(tr("Civilité"), civ), champ(tr("Prénom"), prenom), champ(tr("Nom"), nom), champ(tr("Téléphone"), tel), champ("E-mail", email, tr("Pour votre usage, il n'apparaît pas sur les documents."))),
+    // Tout près du nom et du numéro : au téléphone, il se voit pendant la saisie.
+    dejaLa,
     avecChambre
       ? h("div", { class: "grille-form" }, champ(tr("Hôtel ou adresse"), adresse), champ(tr("Numéro de chambre"), chambre, tr("Imprimé sur les vouchers quand le pickup est à cet hôtel.")))
       : champ(etrangere ? tr("Adresse (fiche {sigle})", { sigle: sigleDe(client.entite_id) }) : modeExcursions() ? tr("Adresse") : tr("Adresse, telle qu'elle doit apparaître sur le devis"), adresse, etrangere ? tr("L'adresse de la fiche {sigle}. Le lieu de pickup se note sur chaque service.", { sigle: sigleDe(client.entite_id) }) : null),
     champ(tr("Notes"), notes),
-    (etrangere ? partageClientsPermis(client.entite_id) : peut("clients.ecrire")) ? h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer le client"))) : h("p", { class: "aide" }, tr("Lecture seule : votre rôle ne permet pas de modifier les clients."))
+    modifiable ? h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer le client"))) : null
   );
+  if (!modifiable) {
+    for (const x of formulaire.querySelectorAll("input, textarea")) x.type === "checkbox" ? (x.disabled = true) : (x.readOnly = true);
+    for (const x of formulaire.querySelectorAll("select")) x.disabled = true;
+    formulaire.classList.add("lecture-seule");
+    formulaire.prepend(h("p", { class: "aide" }, tr("Lecture seule : votre rôle ne permet pas de modifier les clients.")));
+  }
+  // Quelque chose a-t-il changé depuis l'ouverture ? Les champs de la fiche d'un côté, ceux de l'agence (posés ensuite) de l'autre.
+  const saisie = () => JSON.stringify([civ, prenom, nom, tel, email, adresse, chambre, notes].map((x) => x.value));
+  const depart = saisie();
+  formulaire.modifie = () => saisie() !== depart || propres.modifie();
+  return formulaire;
 }
 
 // Peut-on corriger cette fiche ? Mêmes droits que la fiche client : « clients.ecrire » ; une fiche partagée par une autre entreprise (ZTP),
@@ -265,7 +292,8 @@ export function listeClients() {
   const outils = h("div", { class: "lst-outils" });
   const filtresB = h("div", { class: "lst-filtres-zone" });
   const nouveau = !peut("clients.ecrire") ? null : () => h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: () => {
-    const fermer = modal(tr("Nouveau client"), h("div", { class: "modal-corps" }, formulaireClient({}, (c) => (fermer(), naviguer(`#/client/${c.id}`)))));
+    const aller = (id) => (fermer(), naviguer(`#/client/${id}`));
+    const fermer = modal(tr("Nouveau client"), h("div", { class: "modal-corps" }, formulaireClient({}, (c) => aller(c.id), { ouvrirExistant: aller })));
   } }, mobile() ? tr("Nouveau") : tr("Nouveau client"));
   const surSaisie = (v) => ((filtre.q = v), dessiner());
   const cherche = (id) => champCherche({ id, valeur: filtre.q, placeholder: modeExcursions() || modeTaxi() ? tr("Nom, téléphone, hôtel") : tr("Nom, téléphone, ville"), libelle: tr("Rechercher un client"), surSaisie });
@@ -304,7 +332,7 @@ export function listeClients() {
 
   function dessiner() {
     const garde = (VUES.find(([k]) => k === filtre.vue) || VUES[0])[2];
-    const lignes = tri.trier(tous.filter((x) => garde(x) && correspond(`${x.nom} ${x.c.telephone} ${x.c.adresse} ${texteChampsPropres("client", x.c)}`, filtre.q)));
+    const lignes = tri.trier(tous.filter((x) => garde(x) && clientCorrespond({ nom: x.nom, telephone: x.c.telephone, autres: [x.c.email, x.c.adresse, texteChampsPropres("client", x.c)] }, filtre.q)));
     const compte = (g) => tous.filter(g).length;
     const options = VUES.map(([k, l, g]) => ({ valeur: k, libelle: l, n: compte(g) }));
     const choisir = (v) => ((filtre.vue = v), dessiner());
@@ -317,7 +345,7 @@ export function listeClients() {
     if (mobile()) {
       corps.replaceChildren(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
         h("span", { class: "l1" }, h("strong", null, x.nom, etiquette(x.c)), reste(x)),
-        x.c.telephone || x.hotel ? h("span", { class: "l2" }, [x.c.telephone, x.hotel].filter(Boolean).join(" · ")) : null,
+        x.c.telephone || x.hotel ? h("span", { class: "l2" }, [telephoneLisible(x.c.telephone), x.hotel].filter(Boolean).join(" · ")) : null,
         h("span", { class: "l3" }, h("span", null, dossiersTexte(x)), x.prochaine ? h("span", null, tr("Prochaine date · {date}", { date: quand(x) })) : null)
       )))));
       return;
@@ -327,7 +355,7 @@ export function listeClients() {
         h("thead", null, h("tr", null, tri.entete("nom", tr("Client")), tri.entete("tel", tr("Téléphone"), "col-tel"), tri.entete("n", tr("Dossiers"), "montant col-n"), tri.entete("prochaine", tr("Prochaine date"), "col-date"), voir ? tri.entete("reste", tr("Reste à payer"), "montant col-reste") : null)),
         h("tbody", null, lignes.map((x) => h("tr", { class: "ligne", onclick: (e) => !e.target.closest("a, button") && (noterDepuisListe(x.c.id), naviguer(`#/client/${x.c.id}`)) },
           h("td", null, h("a", { class: "fort", href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) }, x.nom), etiquette(x.c), x.hotel ? h("small", null, x.hotel) : null),
-          h("td", { class: "col-tel num" }, x.c.telephone || h("span", { class: "doux" }, tr("Sans numéro"))),
+          h("td", { class: "col-tel num" }, telephoneLisible(x.c.telephone) || h("span", { class: "doux" }, tr("Sans numéro"))),
           h("td", { class: "montant col-n" }, x.n ? String(x.n) : h("span", { class: "doux" }, tr("Aucun"))),
           h("td", { class: `col-date${x.prochaine ? "" : " doux"}` }, quand(x)),
           voir ? h("td", { class: "montant col-reste" }, reste(x)) : null
@@ -433,15 +461,38 @@ export function ficheClient(id) {
     if ((r.statut === "accepte" || r.statut === "acompte") && r.reste > 0) reste.set(r.devise || "", (reste.get(r.devise || "") || 0) + r.reste);
   }
   const onglet = ongletFiche.get(id) || "dossiers";
+  // L'onglet Coordonnées est construit une fois : changer d'onglet ne perd rien de ce qui est tapé.
+  let vueCoord = null;
+  let saisieModifiee = () => false;
+  poserGarde(Object.assign(() => saisieModifiee(), { message: N_("La fiche client modifiée n'est pas enregistrée. Quitter sans enregistrer ?") }));
+  const fusionner = (autreId = null) => (saisieModifiee() ? toast(tr("Enregistrez d'abord la fiche, puis fusionnez."), true) : ouvrirFusion(client, autreId));
+  // Ce qu'on cherche en ouvrant une fiche (audit du 07.12.2026) : hôtel et chambre, e-mail, notes, visibles sans changer d'onglet. Au bureau
+  // à droite des dossiers, au téléphone sous les boutons. Le détail et la correction restent dans « Coordonnées ».
+  const aChambre = !etrangere && modeExcursions() && !modeTaxi();
+  const lieu = aChambre ? chambreDeLAdresse(client.adresse) : { adresse: client.adresse || "", chambre: "" };
+  const lignesInfos = [
+    [aChambre ? tr("Hôtel") : tr("Adresse"), lieu.adresse],
+    [tr("Chambre"), lieu.chambre],
+    [tr("E-mail"), client.email, client.email ? boutonCopier(client.email, tr("E-mail")) : null],
+    [tr("Notes"), client.notes],
+  ].filter(([, valeur]) => valeur);
+  const modifiable = peutModifierFiche(client);
+  const infos = lignesInfos.length || modifiable
+    ? h("aside", { class: "cf-infos", "aria-label": tr("Coordonnées") },
+        lignesInfos.length ? h("dl", null, lignesInfos.map(([libelle, valeur, geste]) => h("div", null, h("dt", null, libelle), h("dd", null, valeur), geste || null))) : h("p", { class: "aide" }, tr("Ni adresse, ni e-mail, ni note.")),
+        modifiable ? h("button", { class: "lien cf-modifier", type: "button", onclick: () => (choisir("coordonnees"), zone.scrollIntoView({ block: "start" })) }, lignesInfos.length ? tr("Modifier") : tr("Compléter")) : null)
+    : null;
   const zone = h("div", { class: "cf-zone" });
   const ongletsNoeud = h("nav", { class: "lst-onglets cf-onglets", "aria-label": tr("Vues de la fiche") });
   const choisir = (o) => {
     ongletFiche.set(id, o);
+    // Le formulaire montre déjà tout : le résumé s'efface pendant qu'on corrige.
+    if (infos) infos.hidden = o === "coordonnees";
     ongletsNoeud.replaceChildren(
       h("a", { href: `#/client/${id}`, class: o === "dossiers" ? "actif" : null, "aria-current": o === "dossiers" ? "page" : null, onclick: (e) => (e.preventDefault(), choisir("dossiers")) }, h("span", null, tr("Dossiers")), h("span", { class: "n" }, String(dossiers.length))),
       h("a", { href: `#/client/${id}`, class: o === "coordonnees" ? "actif" : null, "aria-current": o === "coordonnees" ? "page" : null, onclick: (e) => (e.preventDefault(), choisir("coordonnees")) }, h("span", null, tr("Coordonnées")))
     );
-    zone.replaceChildren(...(o === "dossiers" ? [listeDossiersClient(), ailleurs.length ? sectionAilleurs(ailleurs) : null] : [coordonnees()]).filter(Boolean));
+    zone.replaceChildren(...(o === "dossiers" ? [listeDossiersClient(), ailleurs.length ? sectionAilleurs(ailleurs) : null] : [(vueCoord ||= coordonnees())]).filter(Boolean));
   };
   const listeDossiersClient = () =>
     dossiers.length
@@ -455,11 +506,16 @@ export function ficheClient(id) {
           ));
         }))
       : h("p", { class: "vide-court" }, tr("Aucun dossier pour ce client."));
+  const formulaireFiche = () => {
+    const f = formulaireClient(client, () => naviguer(location.hash));
+    saisieModifiee = f.modifie;
+    return f;
+  };
   const coordonnees = () => h("div", { class: "cf-coord" },
-    doublons.length ? h("div", { class: "ecart-facture doublons-client", role: "status" }, h("p", null, h("strong", null, pluriel(doublons.length, N_("Doublon possible"), N_("Doublons possibles")))), h("ul", null, doublons.map(({ client: c, raison }) => h("li", null, h("a", { href: `#/client/${c.id}` }, nomClient(c)), ` · ${raison === "telephone" ? tr("même numéro de téléphone") : tr("même nom")}`, fusion ? [" ", h("button", { class: "lien", type: "button", onclick: () => ouvrirFusion(client, c.id) }, tr("Fusionner ici"))] : null))), h("p", { class: "aide" }, fusion ? tr("Rien n'est fusionné tout seul. « Fusionner ici » montre ce qui change avant de le faire.") : tr("Rien n'est fusionné tout seul : ouvrez l'autre fiche pour comparer. La fusion demande le droit « Fusionner deux fiches du même client »."))) : null,
+    doublons.length ? h("div", { class: "ecart-facture doublons-client", role: "status" }, h("p", null, h("strong", null, pluriel(doublons.length, N_("Doublon possible"), N_("Doublons possibles")))), h("ul", null, doublons.map(({ client: c, raison }) => h("li", null, h("a", { href: `#/client/${c.id}` }, nomClient(c)), ` · ${raison === "telephone" ? tr("même numéro de téléphone") : tr("même nom")}`, fusion ? [" ", h("button", { class: "lien", type: "button", onclick: () => fusionner(c.id) }, tr("Fusionner ici"))] : null))), h("p", { class: "aide" }, fusion ? tr("Rien n'est fusionné tout seul. « Fusionner ici » montre ce qui change avant de le faire.") : tr("Rien n'est fusionné tout seul : ouvrez l'autre fiche pour comparer. La fusion demande le droit « Fusionner deux fiches du même client »."))) : null,
     etrangere ? h("p", { class: "bandeau-partage", role: "note" }, tr("Fiche de {source}, partagée avec {ici}. Un changement fait ici se voit aussi dans {source}. Seuls les dossiers de {ici} apparaissent ici.", { source: nomEntreprise(client.entite_id), ici: (entiteActive() || {}).nom || "" })) : null,
-    formulaireClient(client, () => naviguer(location.hash)),
-    fusion ? h("section", null, h("h2", null, tr("Fusionner avec une autre fiche")), h("p", { class: "aide" }, tr("Le même client saisi deux fois : ses dossiers passent sur cette fiche, puis l'autre fiche disparaît.")), h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => ouvrirFusion(client) }, tr("Fusionner avec…")))) : null,
+    formulaireFiche(),
+    fusion ? h("section", null, h("h2", null, tr("Fusionner avec une autre fiche")), h("p", { class: "aide" }, tr("Le même client saisi deux fois : ses dossiers passent sur cette fiche, puis l'autre fiche disparaît.")), h("div", { class: "actions gauche" }, h("button", { class: "secondaire", type: "button", onclick: () => fusionner() }, tr("Fusionner avec…")))) : null,
     etrangere || !peut("clients.supprimer") ? null : zoneSupprimer(client, id, dossiers),
     zoneEffacer(client)
   );
@@ -478,22 +534,30 @@ export function ficheClient(id) {
   const gestes = [
     [tr("Coordonnées"), () => choisir("coordonnees")],
     ...(peut("dossiers.ecrire") ? [[tr("Nouveau dossier"), () => naviguer(`#/dossiers/nouveau?client=${id}`)]] : []),
-    ...(fusion ? [[tr("Fusionner avec…"), () => ouvrirFusion(client)]] : []),
+    ...(fusion ? [[tr("Fusionner avec…"), () => fusionner()]] : []),
     [tr("Tous les clients"), () => naviguer("#/clients")],
   ];
   const menu = h("button", { class: "bouton-icone cf-menu", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: nomClient(client) }), title: tr("Plus d'actions"), onclick: (e) => menuGestes(e.currentTarget, nomClient(client), gestes) }, icone("ellipsis", 22));
   return h(
     "div",
-    { class: "lst cf", "data-titre": nomClient(client), "data-tete-propre": "" },
+    { class: `lst cf${infos ? " avec-infos" : ""}`, "data-titre": nomClient(client), "data-tete-propre": "" },
     h("div", { class: "cf-barre" }, h("a", { class: "retour cf-retour", href: origine.href || "#/clients", onclick: (e) => (e.preventDefault(), revenir(origine)) }, origine.libelle), h("span", { class: "cf-barre-droite" }, ordre.length ? [voisin(-1, tr("Client précédent"), "chevron-gauche"), voisin(1, tr("Client suivant"), "chevron-droite")] : null, menu)),
-    h("div", { class: "cf-tete" }, h("h1", null, nomClient(client), etiquette(client)), client.telephone ? h("span", { class: "cf-tel num" }, client.telephone) : null),
-    // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil).
-    tel ? h("div", { class: "cf-joindre" }, h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")), waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null) : null,
-    voir && dossiers.length ? h("dl", { class: "cf-argent" }, h("div", null, h("dt", null, tr("Total des dossiers")), h("dd", null, total.size ? sommeTexte(total) : "—")), h("div", { class: "cf-reste" }, h("dt", null, tr("Reste à payer")), h("dd", { class: reste.size ? "du" : "ok" }, reste.size ? sommeTexte(reste) : tr("Rien")))) : null,
+    h("div", { class: "cf-tete" }, h("h1", null, nomClient(client), etiquette(client)), client.telephone ? h("span", { class: "cf-tel num" }, telephoneLisible(client.telephone), boutonCopier(client.telephone, tr("Téléphone"))) : null),
+    // Joindre le client en un tap : appel et WhatsApp (le numéro est nettoyé comme sur l'accueil), e-mail s'il en a un.
+    tel || client.email
+      ? h("div", { class: "cf-joindre" },
+          tel ? h("a", { class: "bouton secondaire", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(client) }) }, icone("telephone", 18), tr("Appeler")) : null,
+          waNumero ? h("a", { class: "bouton secondaire", href: `https://wa.me/${waNumero}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(client) }) }, icone("whatsapp", 18), tr("WhatsApp")) : null,
+          client.email ? h("a", { class: "bouton secondaire", href: `mailto:${client.email}`, "aria-label": tr("E-mail à {nom}", { nom: nomClient(client) }) }, icone("envoyer", 18), tr("E-mail")) : null)
+      : null,
+    infos,
+    h("div", { class: "cf-principal" },
+    // Taxi ne facture rien : un « Total THB 0 » n'apprend rien.
+    voir && dossiers.length && !modeTaxi() ? h("dl", { class: "cf-argent" }, h("div", null, h("dt", null, tr("Total des dossiers")), h("dd", null, total.size ? sommeTexte(total) : "—")), h("div", { class: "cf-reste" }, h("dt", null, tr("Reste à payer")), h("dd", { class: reste.size ? "du" : "ok" }, reste.size ? sommeTexte(reste) : tr("Rien")))) : null,
     peut("dossiers.ecrire") ? h("a", { class: "bouton principal cf-nouveau", href: `#/dossiers/nouveau?client=${id}`, "aria-label": tr("Nouveau dossier pour ce client") }, tr("Nouveau dossier")) : null,
     doublons.length ? h("p", { class: "cf-doublons", role: "status" }, h("strong", null, pluriel(doublons.length, N_("Doublon possible"), N_("Doublons possibles"))), " ", h("button", { class: "lien", type: "button", onclick: () => choisir("coordonnees") }, tr("Voir"))) : null,
     ongletsNoeud,
-    zone
+    zone)
   );
 }
 
@@ -520,6 +584,7 @@ function zoneSupprimer(client, id, dossiers) {
               if (await confirmer(tr("Supprimer définitivement {nomClient} ?", { nomClient: nomClient(client) }), tr("Supprimer"), true)) {
                 try {
                   await supprimer("clients", id);
+                  etat.garde = null;
                   naviguer("#/clients");
                 } catch (err) {
                   toast(tr("Suppression impossible : {message}", { message: err.message }), true);

@@ -1,5 +1,5 @@
 // Partenaires : la liste, la fiche d'un partenaire (contact, tarifs, règles, contrat, banque, tâches) et les formulaires.
-import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent } from "../etat.mjs";
+import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent, dossiersAnnules } from "../etat.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
@@ -9,7 +9,7 @@ import { lireMontant } from "../montant-calc.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operations-calc.mjs";
-import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, correspond, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
+import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
 import { prestationEnfantSeparee } from "../demande-base.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
 import { vide, cartes, introuvable } from "./commun.mjs";
@@ -25,6 +25,11 @@ const libelleCategorie = (p) => (estApporteur(p) ? tr("Apporteur d'affaires") : 
 import { prix, voitNets } from "./prix.mjs";
 import { ouvrirRecalculCommissions } from "./recalcul-commission.mjs";
 import { etatContratCalc } from "../contrat-calc.mjs";
+import { ficheCorrespond, recherchePartenaire } from "../dossiers-recherche-calc.mjs";
+import { dateFinService } from "../operations-calc.mjs";
+import { chargerListesCss } from "./listes-css.mjs";
+import { copier } from "./copier.mjs";
+import { blocBanque } from "./banque-partenaire.mjs";
 
 export const GROUPES = [
   ["mer", N_("Bateaux et excursions en mer")],
@@ -51,15 +56,6 @@ export function margeNoeud(vente, net, cx = { prix, reglages }) {
 // `chiffres` (numéro en format international) est dans partenaires-calc ; ré-exporté pour les écrans qui l'importent d'ici.
 export { chiffres };
 
-async function copier(texte) {
-  try {
-    await navigator.clipboard.writeText(texte);
-    toast(tr("Copié."));
-  } catch {
-    toast(tr("Copie impossible dans ce navigateur."), true);
-  }
-}
-
 export function telephone(t) {
   const d = chiffres(t.numero, { thaiLocal: true });
   return h(
@@ -84,6 +80,21 @@ export function etatContrat(p) {
 const paragraphes = (texte) => String(texte || "").split("\n").filter((l) => l.trim()).map((l) => h("p", null, l));
 const liste = (items) => (items && items.length ? h("ul", { class: "liste-regles" }, items.map((x) => h("li", null, x))) : null);
 
+// Les services à venir de chaque partenaire, comme « À venir et sans date » des Réservations : sans date, pas encore passé ou en cours.
+// Les annulés (service ou dossier) sont comptés à part : la liste ouverte les montre aussi.
+function servicesAVenir() {
+  const ajd = jourLocal();
+  const annules = dossiersAnnules();
+  const par = new Map();
+  for (const s of etat.db.reservations || []) {
+    if (!s.partenaire_id || (s.date_service && dateFinService(s) < ajd)) continue;
+    const x = par.get(s.partenaire_id) || { actifs: 0, annules: 0 };
+    x[s.statut === "annule" || annules.has(s.dossier_id) ? "annules" : "actifs"] += 1;
+    par.set(s.partenaire_id, x);
+  }
+  return par;
+}
+
 // ---- Liste --------------------------------------------------------------------------------------------------
 // Dessinée comme la maquette D (refonte fidèle, 07.12.2026) : en-tête « Partenaires » et ses onglets (Liste, Tarifs, Trajets, Règles, Temps
 // de trajet), recherche et « Nouveau partenaire », ligne « 10 partenaires, 12 tarifs · Dû aux partenaires », puis une ligne dense par partenaire,
@@ -98,11 +109,9 @@ export function listePartenaires() {
   const nbMasques = etat.db.partenaires.filter((p) => p.actif === false).length;
   const masques = h("input", { id: "voir-masques", type: "checkbox", checked: params.get("masques") === "1", onchange: () => dessiner() });
   const caseMasques = () => (nbMasques ? h("label", { class: "case lst-masques", for: "voir-masques" }, masques, pluriel(nbMasques, N_("Afficher le partenaire masqué ({n})"), N_("Afficher les partenaires masqués ({n})"))) : null);
-  const texteDe = (p) => `${p.nom} ${p.nom_thai} ${p.categorie} ${p.role} ${(p.contact || {}).personne || ""}`;
-  const cherche = (id) => champCherche({ id, valeur: texte, placeholder: tr("Nom, catégorie, personne"), libelle: tr("Rechercher un partenaire"), surSaisie: (v) => ((texte = v), dessiner()) });
-  const ajd = jourLocal();
-  const aVenir = new Map();
-  for (const s of etat.db.reservations || []) if (s.partenaire_id && s.statut !== "annule" && s.date_service && s.date_service >= ajd) aVenir.set(s.partenaire_id, (aVenir.get(s.partenaire_id) || 0) + 1);
+  const trouve = (p) => ficheCorrespond(recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true })), texte);
+  const cherche = (id) => champCherche({ id, valeur: texte, placeholder: tr("Nom, personne, téléphone"), libelle: tr("Rechercher un partenaire"), surSaisie: (v) => ((texte = v), dessiner()) });
+  const aVenir = new Map([...servicesAVenir()].map(([id, x]) => [id, x.actifs]));
   // Le dû à chaque partenaire, lu après l'affichage (même calcul que « Payer » de la fiche), pour qui voit les nets, jamais en Taxi.
   const avecDu = voitNets() && !modeTaxi();
   let du = null;
@@ -146,11 +155,11 @@ export function listePartenaires() {
     history.replaceState(null, "", `#/partenaires${u.toString() ? `?${u}` : ""}`);
     corps.replaceChildren();
     const tous = etat.db.partenaires.filter((p) => masques.checked || p.actif !== false).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || a.nom.localeCompare(b.nom));
-    const visibles = tri.trier(tous.filter((p) => correspond(texteDe(p), texte)));
+    const visibles = tri.trier(tous.filter(trouve));
     outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), h("div", { class: "lst-somme" }, ...resume(visibles)));
     pied.replaceChildren(...resume(visibles));
     // La recherche ne trouve qu'un partenaire masqué : on le dit, plutôt que « aucun partenaire ».
-    const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && correspond(texteDe(p), texte)).length;
+    const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && trouve(p)).length;
     if (!visibles.length) {
       corps.append(
         masquesTrouves
@@ -232,6 +241,25 @@ export function fichePartenaire(id) {
   const trajetsActifs = trajets.filter((x) => x.actif !== false);
   const taches = etat.db.taches.filter((t) => t.partenaire_id === p.id && !t.fait);
   const rafraichir = () => naviguer(location.hash);
+  chargerListesCss();
+  // Joindre le partenaire en un appui, sans faire défiler jusqu'au contact : le premier numéro, WhatsApp s'il y répond, l'e-mail.
+  const numeros = (c.telephones || []).map((t) => ({ ...t, international: chiffres(t.numero, { thaiLocal: true }) })).filter((t) => t.international);
+  const surWhatsApp = numeros.find((t) => t.whatsapp);
+  const courriel = (c.emails || [])[0];
+  const joindre = numeros.length || courriel
+    ? h("div", { class: "cf-joindre pf-joindre" },
+        numeros.length ? h("a", { class: "bouton secondaire", href: `tel:${numeros[0].international}`, "aria-label": tr("Appeler {nom}", { nom: p.nom }) }, icone("telephone", 18), tr("Appeler")) : null,
+        surWhatsApp ? h("a", { class: "bouton secondaire", href: `https://wa.me/${surWhatsApp.international.replace("+", "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: p.nom }) }, icone("whatsapp", 18), tr("WhatsApp")) : null,
+        courriel ? h("a", { class: "bouton secondaire", href: `mailto:${courriel}`, "aria-label": tr("E-mail à {nom}", { nom: p.nom }) }, icone("envoyer", 18), tr("E-mail")) : null)
+    : null;
+  const suite = moduleActif("reservations") ? servicesAVenir().get(p.id) : null;
+  const aDesServices = moduleActif("reservations") && etat.db.reservations.some((s) => s.partenaire_id === p.id);
+  const lienServices = !aDesServices
+    ? null
+    : h("p", { class: "pf-services" },
+        suite && suite.actifs
+          ? h("a", { href: `#/reservations?partenaire=${p.id}` }, pluriel(suite.actifs, N_("{n} service à venir"), N_("{n} services à venir")), suite.annules ? `, ${pluriel(suite.annules, N_("{n} annulé"), N_("{n} annulés"))}` : "")
+          : h("a", { href: `#/reservations?periode=toutes&partenaire=${p.id}` }, tr("Rien à venir. Voir ses réservations passées")));
   // Payer depuis la fiche (D17) : « Dû à ce partenaire » et « Payer », chargés après l'ouverture de la fiche (partenaire-du.mjs). Rien pour qui ne voit
   // pas les nets, en Taxi (le chauffeur est payé par le client) ni pour un apporteur.
   const zoneDu = h("div", { class: "pf-du-zone" });
@@ -255,6 +283,8 @@ export function fichePartenaire(id) {
       h("div", null, h("h1", null, p.nom), h("p", { class: "sous" }, [p.role, libelleCategorie(p)].filter(Boolean).join(" · "), p.nom_thai ? h("span", { class: "sous-ligne", lang: "th" }, p.nom_thai) : null)),
       h("div", { class: "entete-actions" }, modeTaxi() || estApporteur(p) ? null : etatContrat(p), ecrit ? h("button", { class: "secondaire", type: "button", onclick: () => { const fermer = modal(tr("Modifier le partenaire"), formulairePartenaire(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier")) : null)
     ),
+    joindre,
+    lienServices,
     p.actif === false ? h("div", { class: "bandeau-info" }, tr("Ce partenaire est masqué : ni lui, ni ses tarifs, ni ses trajets ne sont proposés pour les nouvelles saisies. Les services déjà enregistrés, leurs factures et leurs vouchers ne changent pas."), ecrit ? h("div", { class: "actions gauche" }, h("button", { class: "principal petit", type: "button", onclick: () => basculerPartenaire(p, true, rafraichir) }, tr("Réactiver ce partenaire"))) : null) : null,
     zoneDu,
     h(
@@ -294,7 +324,7 @@ export function fichePartenaire(id) {
               N_("Paiement et coordonnées bancaires"),
               h("p", { class: "aide" }, tr("Visible seulement avec le droit « prix nets ». Ne figure jamais sur un document client.")),
               prive && prive.paiement ? paragraphes(prive.paiement) : null,
-              prive && prive.banque && Object.keys(prive.banque).length ? h("div", { class: "banque" }, Object.entries(prive.banque).map(([k, v]) => ligne(k.charAt(0).toUpperCase() + k.slice(1), typeof v === "string" ? v : JSON.stringify(v)))) : null,
+              blocBanque(prive),
               ecrit && voitNets() ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Paiement et banque"), formulairePrive(p, prive, () => (fermer(), rafraichir()))); } }, prive ? tr("Modifier") : tr("Renseigner"))) : null
             )
           : null

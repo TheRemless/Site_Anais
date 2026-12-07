@@ -211,7 +211,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const er = r.statut !== "annule" && r.paye_sur_place ? ecartCommissionRecue(r) : null;
   // Partenaire payé d'avance (case de sa fiche) : à reverser au prestataire avant la veille du départ, sauf départ d'un lieu exclu sur la fiche.
   const trajetBateau = r.trajet_id ? etat.db.trajets.find((t) => t.id === r.trajet_id) : null;
-  const enCours = r.statut !== "annule" && locationEnCours(r, aujourdhui());
+  const enCours = r.statut !== "annule" && locationEnCours(r, jourLocal());
   const avantVeille = alerteAvantVeille(r, { partenaire: partenaireDe(r.partenaire_id), trajet: trajetBateau, paye: !!(n && n.net_prevu !== null && n.net_prevu !== undefined && Number(n.net_paye || 0) >= Number(n.net_prevu)) });
   // Un seul geste principal par carte (l'étape suivante) ; le reste est dans le menu « … ».
   const gestes = ecrit ? gestesPrestataire(r, { apres }) : { faire: {} };
@@ -224,7 +224,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const GESTES = {
     changer: [tr("Changer le jour, l'heure ou les personnes"), gestes.faire.changer],
     rappel: [tr("Rappels avant le départ"), () => naviguer(`#/reservation/${r.id}`)],
-    message_client: [tr("Message client"), () => messageClient(r, cleMessageReservation(r, aujourdhui()))],
+    message_client: [tr("Message client"), () => messageClient(r, cleMessageReservation(r, jourLocal()))],
     modifier: [tr("Modifier"), () => ouvrirModification(r, apres)],
     dupliquer: [tr("Dupliquer"), () => dupliquerService(r, apres)],
     // Taxi : la Booking confirmation (D12).
@@ -255,7 +255,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     // Annulé : le motif noté à l'annulation (fenêtre « Annuler »).
     r.statut === "annule" && r.details && r.details.annule_motif ? h("span", { class: "carte-sous carte-annule" }, tr("Annulé : {motif}", { motif: r.details.annule_motif })) : null,
     // Une location commencée et pas encore rendue : ni en retard ni à confirmer, l'avis et la commission attendent le retour.
-    enCours ? h("div", { class: "etat-en-cours", role: "status" }, dateFinService(r) === aujourdhui() ? tr("Location en cours, retour aujourd'hui") : tr("Location en cours jusqu'au {date}", { date: formatDate(dateFinService(r)) })) : null,
+    enCours ? h("div", { class: "etat-en-cours", role: "status" }, dateFinService(r) === jourLocal() ? tr("Location en cours, retour aujourd'hui") : tr("Location en cours jusqu'au {date}", { date: formatDate(dateFinService(r)) })) : null,
     !e
       ? null
       : e.retiree
@@ -1050,11 +1050,15 @@ function menuEntete() {
 
 export function vueReservations() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
-  const ajd = aujourdhui();
+  // Le jour de l'organisation, pas celui de l'appareil : « À venir » compte comme la fiche du partenaire, même consulté depuis la Suisse.
+  const ajd = jourLocal();
   // Recherche collante, période en puces, statut et partenaire dans la feuille « Filtrer » (à plat sur ordinateur).
-  const filtre = { periode: params.get("periode") || "avenir", statut: params.get("statut") || "", partenaire: params.get("partenaire") || "", q: "" };
+  // La recherche tapée revient avec le retour (audit du 07.12.2026). Elle vit dans l'entrée d'historique, pas dans l'adresse : un nom de
+  // client n'a rien à faire dans une adresse. Arrivé par le menu, l'écran repart vide ; une autre entreprise ne la reprend pas.
+  const memo = (history.state || {}).rechercheReservations;
+  const filtre = { periode: params.get("periode") || "avenir", statut: params.get("statut") || "", partenaire: params.get("partenaire") || "", q: memo && memo.entite === etat.entiteId ? memo.q : "" };
   const barre = barreFiltres({
-    recherche: { valeur: "", placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
+    recherche: { valeur: filtre.q, placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
     puces: { options: [{ valeur: "avenir", libelle: tr("À venir et sans date") }, { valeur: "passees", libelle: tr("Passées") }, { valeur: "toutes", libelle: tr("Toutes") }], valeur: filtre.periode, libelle: tr("Période") },
     filtres: [
       { cle: "statut", libelle: tr("Statut"), type: "select", neutre: "", valeur: filtre.statut, options: [{ valeur: "", libelle: tr("Tous les statuts") }, ...Object.entries(STATUTS_RESERVATION).map(([v, l]) => ({ valeur: v, libelle: tr(l) }))] },
@@ -1071,7 +1075,7 @@ export function vueReservations() {
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["periode", filtre.periode], ["statut", filtre.statut], ["partenaire", filtre.partenaire]]) if (v && !(k === "periode" && v === "avenir")) p.set(k, v);
-    history.replaceState(null, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
+    history.replaceState({ ...(history.state || {}), rechercheReservations: { entite: etat.entiteId, q: filtre.q } }, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
     const mots = sans(filtre.q).split(/\s+/).filter(Boolean);
     // Une réservation d'un dossier annulé s'affiche comme annulée, même si on ne l'a pas encore marquée.
     const annules = dossiersAnnules();

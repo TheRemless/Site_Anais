@@ -71,6 +71,7 @@ export function blocChampsPropres(objet, ligne, { ancre, position = "avant", lec
     defsVues = actives(defs, objet);
     const manquants = ligne && ligne.id ? aCompleter(defs, objet, avant) : [];
     controles = defsVues.map((d) => ({ d, c: controle(d, avant[d.cle], { lectureSeule, prefixe: `cp-${objet}` }) }));
+    for (const x of controles) x.depart = x.c.value;
     return h(
       "fieldset",
       { class: "champs-propres", "data-objet": objet },
@@ -92,6 +93,8 @@ export function blocChampsPropres(objet, ligne, { ancre, position = "avant", lec
     return { saisies, erreurs };
   };
   return {
+    // Une saisie dans ces champs depuis leur pose (ils arrivent après le formulaire : leur état de départ ne se lit qu'ici).
+    modifie: () => controles.some((x) => x.c.value !== x.depart),
     verifier() {
       if (!controles.length) return true;
       const { erreurs } = lire();

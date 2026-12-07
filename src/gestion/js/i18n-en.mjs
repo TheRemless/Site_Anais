@@ -839,7 +839,7 @@ export const EN = {
   " (tarif thaï {adulte} adulte, {enfant} enfant)": " (Thai rate {adulte} adult, {enfant} child)",
   " Les éléments qui ont le même identifiant seront remplacés, les autres sont conservés.": " Items with the same identifier will be replaced, the others are kept.",
   " Les prix nets et les marges demandent le droit « prix nets ».": " Net prices and margins require the \"net prices\" right.",
-  " modifié": " changed",
+  "Changement : {champ}": "Changed: {champ}",
   " par adulte": " per adult",
   " par enfant": " per child",
   " par rapport à la période précédente": " compared with the previous period",
@@ -1635,7 +1635,6 @@ export const EN = {
   "Nom du champ « pays »": "Name of the \"country\" field",
   "Nom du rôle": "Role name",
   "Nom en thaï": "Name in Thai",
-  "Nom, catégorie, personne": "Name, category, person",
   "Nom, téléphone, ville": "Name, phone, city",
   "Nom, téléphone, ville…": "Name, phone, city…",
   "Nombre": "Number",
@@ -1763,7 +1762,7 @@ export const EN = {
   "Prix affiché": "Displayed price",
   "Prix de vente": "Sale price",
   "Prix de vente, nets et marges de toutes les prestations, famille par famille.": "Sale prices, net prices and margins of all the services, category by category.",
-  "Prix en CHF (prix par jour pour une formule)": "Price in CHF (price per day for a package)",
+  "Prix en {devise} (prix par jour pour une formule)": "Price in {devise} (price per day for a package)",
   "Prix enfant": "Child price",
   "Prix net": "Net price",
   "Prix unitaire ({devDoc})": "Unit price ({devDoc})",
@@ -4771,3 +4770,4 @@ import { EN_FIDELE_FICHE } from "./i18n-en-fidele-fiche.mjs"; for (const [k, v] 
 import { EN_FIDELE_LISTES } from "./i18n-en-fidele-listes.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_LISTES)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Dossiers, Clients, Partenaires, Catalogue, Nouveau
 import { EN_FIDELE_PILOTAGE } from "./i18n-en-fidele-pilotage.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_PILOTAGE)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Argent, Pilotage, Assistant, Réglages, Signaler, retours
 import { EN_COMMISSIONS } from "./i18n-en-commissions.mjs"; for (const [k, v] of Object.entries(EN_COMMISSIONS)) if (!(k in EN)) EN[k] = v; // écran Commissions de Taxi et listes filtrables (07.12.2026)
+import { EN_REPERTOIRE } from "./i18n-en-repertoire.mjs"; for (const [k, v] of Object.entries(EN_REPERTOIRE)) if (!(k in EN)) EN[k] = v; // répertoire (07.12.2026)

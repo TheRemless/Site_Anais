@@ -1469,6 +1469,8 @@ const annoncerWhatsApp = (n) => toast(n > 1 ? tr("{n} nouveaux messages WhatsApp
 function saisieEnCours() {
   // Écran « Nouveau voucher » : aperçu, envoi ou correction en cours (attribut posé par l'écran lui-même).
   if (document.querySelector("#principal [data-occupe]")) return true;
+  // La garde de l'écran compte aussi : la saisie de la fiche client reste quand un autre onglet de la fiche est affiché, sans champ visible.
+  if (etat.garde && etat.garde()) return true;
   return champsModifies().length > 0;
 }
 // Redessiner un écran : seulement un écran de lecture, sans saisie, sans fenêtre ouverte par-dessus et sans curseur dans un champ

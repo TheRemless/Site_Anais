@@ -1,11 +1,14 @@
 // Palette « / » de la coque : dossiers, clients, partenaires, tarifs, trajets, demandes du site, messages WhatsApp et écrans. Sortie de app.mjs
 // le 07.12.2026 (refonte fidèle à la maquette D) pour alléger le premier écran ; la coque lui passe ses écrans et ses règles de visibilité.
-import { etat, resumes, nomClient, nomPartenaire, peut, moduleActif, naviguer, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
+import { etat, resumes, nomClient, nomPartenaire, peut, moduleActif, modeExcursions, naviguer, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
 import { h, vider, icone, saisie } from "./ui.mjs";
 import { libelleStatut, formatMontant } from "./calc.mjs";
 import { sousTitreDossier } from "./views/commun.mjs";
 import { tr, N_, pluriel, langueActive } from "./i18n.mjs";
 import { quand } from "./agent-calc.mjs";
+import { lignesTrouvees, clientCorrespond, ficheCorrespond, recherchePartenaire } from "./dossiers-recherche-calc.mjs";
+import { telephoneLisible } from "./client-calc.mjs";
+import { chiffres } from "./partenaires-calc.mjs";
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
 const sansAccents = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -48,17 +51,18 @@ function chercher(q, { tousEcrans, siteVisible }) {
   }
   const out = [];
   if (peut("dossiers.ecrire") && mots.every((m) => sansAccents(tr("Nouveau dossier")).includes(m))) out.push({ groupe: tr("Actions"), icone: "ajouter", titre: tr("Nouveau dossier"), href: "#/dossiers/nouveau" });
-  resumes()
-    .filter((r) => correspond(sansAccents(`${nomClient(r.client)} ${r.dossier.ref} ${r.dossier.pays} ${r.dossier.bandeau}`)))
+  // Dossiers : comme la liste (nom, référence, numéro écrit de toute façon, hôtel de pickup). Sans les noms de services : un nom d'excursion
+  // doit continuer de mener d'abord à son tarif.
+  lignesTrouvees(resumes(), q, { reservations: (etat.db.reservations || []).map((r) => ({ dossier_id: r.dossier_id, lieu_pickup: r.lieu_pickup, libelle: "" })), avecLieux: modeExcursions(), entiteId: etat.entiteId, nomClient })
     .sort((a, b) => b.dossier.created_at.localeCompare(a.dossier.created_at))
     .slice(0, 6)
     .forEach((r) => out.push(resultatDossier(r)));
   // Les fiches d'ici, puis celles qu'une autre entreprise partage (ZTP dans Secret et Taxi), avec le sigle de leur entreprise.
   clientsProposes()
-    .filter((c) => correspond(sansAccents(`${nomClient(c)} ${c.telephone} ${c.email} ${c.adresse}`)))
+    .filter((c) => clientCorrespond({ nom: nomClient(c), telephone: c.telephone, autres: [c.email, c.adresse] }, q))
     .sort((a, b) => Number(clientEtranger(a)) - Number(clientEtranger(b)))
     .slice(0, 6)
-    .forEach((c) => out.push({ groupe: tr("Clients"), icone: "clients", titre: nomClient(c), detail: [c.telephone, (c.adresse || "").split("\n").filter(Boolean).pop()].filter(Boolean).join(" · "), droite: etiquetteClient(c), href: `#/client/${c.id}` }));
+    .forEach((c) => out.push({ groupe: tr("Clients"), icone: "clients", titre: nomClient(c), detail: [telephoneLisible(c.telephone), (c.adresse || "").split("\n").filter(Boolean).pop()].filter(Boolean).join(" · "), droite: etiquetteClient(c), href: `#/client/${c.id}` }));
   if (paletteSite && siteVisible()) {
     const { demandesPourPalette, titreDemande, STATUTS_DEMANDE } = paletteSite;
     demandesPourPalette(etat.db.demandes_site || [], mots, { titre: titreDemande, limite: 5 }).forEach((d) =>
@@ -67,7 +71,7 @@ function chercher(q, { tousEcrans, siteVisible }) {
   }
   if (peut("partenaires.lire") && moduleActif("partenaires")) {
     etat.db.partenaires
-      .filter((p) => p.actif !== false && correspond(sansAccents(`${p.nom} ${p.nom_thai} ${p.categorie} ${p.role}`)))
+      .filter((p) => p.actif !== false && ficheCorrespond(recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true })), q))
       .slice(0, 5)
       .forEach((p) => out.push({ groupe: tr("Partenaires"), icone: "partenaires", titre: p.nom, detail: p.role || p.categorie, href: `#/partenaire/${p.id}` }));
     etat.db.prestations

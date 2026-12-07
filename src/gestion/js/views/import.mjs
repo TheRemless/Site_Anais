@@ -46,8 +46,9 @@ export async function vueImport() {
     entetes: [],
     donnees: [],
     choix: [],
-    // L'indicatif de l'organisation (lot L4, migration 157), modifiable pour un fichier d'un autre pays ; vide si elle n'en a pas.
-    indicatif: contexteOrg().indicatif || "",
+    // Proposé à l'étape des colonnes selon ce que le fichier contient, tant que personne ne l'a saisi.
+    indicatif: "",
+    indicatifSaisi: false,
     uniteDefaut: "", // vide : celle que dit l'en-tête du prix, sinon par personne
     uniteGroupe: "",
     ordres: {},
@@ -253,7 +254,10 @@ export async function vueImport() {
       )
     );
     const avecTel = ["clients", "partenaires"].includes(s.objet);
-    const indicatif = h("input", { id: "import-indicatif", value: s.indicatif, inputmode: "tel", autocomplete: "off", maxlength: 5, placeholder: tr("ex. +41"), oninput: (e) => ((s.indicatif = e.target.value.trim()), majIndicatif()) });
+    // Partenaires : des numéros locaux du pays de l'organisation (lot L4, migration 157). Clients : l'indicatif n'est jamais deviné (un 079
+    // suisse n'est pas un +66), le champ part vide. Ce que la personne a saisi reste.
+    if (!s.indicatifSaisi) s.indicatif = s.objet === "partenaires" ? contexteOrg().indicatif || "" : "";
+    const indicatif = h("input", { id: "import-indicatif", value: s.indicatif, inputmode: "tel", autocomplete: "off", maxlength: 5, placeholder: tr("ex. +41"), oninput: (e) => ((s.indicatif = e.target.value.trim()), (s.indicatifSaisi = true), majIndicatif()) });
     const infoIndicatif = h("p", { class: "aide", "aria-live": "polite" });
     function majIndicatif() {
       if (!avecTel) return;

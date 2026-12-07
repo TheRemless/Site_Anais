@@ -3,6 +3,8 @@ import { normaliserTelephone, nettoyerTelephone } from "./partenaires-calc.mjs";
 import { tr } from "./i18n.mjs";
 import { separerNom } from "./demande-base.mjs";
 import { separerChambreLigne } from "./operations-calc.mjs";
+import { numeroAffiche } from "./demarrage-calc.mjs";
+import { PAYS } from "./defauts-organisation.mjs";
 
 // Chambre de la fiche client (Secret) : rangée en fin de première ligne de l'adresse (« Baiyok Hotel, Room 6 »), comme à la création d'un dossier,
 // pour que les vouchers et la feuille du jour la retrouvent. La fiche la montre dans son propre champ.
@@ -64,6 +66,26 @@ export function messageTelephone(raison, proposition = "") {
   if (raison === "longueur") return tr("Ce numéro n'a pas le bon nombre de chiffres pour son pays : vérifiez qu'il est complet.");
   if (raison === "illisible") return tr("Numéro coupé ou en double : laissez un seul numéro, complet, avec son indicatif.");
   return tr("Numéro illisible : écrivez-le avec son indicatif, par exemple +41 79 123 45 67.");
+}
+
+// Le numéro à lire : « +41791234567 » et « +41 79 123 45 67 » s'affichent pareil. Découpé seulement pour les pays à forme fixe (Suisse,
+// France, mobile thaï), sinon l'indicatif à part. Un numéro local ou accompagné d'un mot reste tel qu'il a été saisi : rien n'est deviné.
+// Les indicatifs viennent de la table des pays ; la forme est celle des chiffres qui suivent.
+const GROUPES_NUMERO = [
+  [PAYS.CH.indicatif, /^(\d{2})(\d{3})(\d{2})(\d{2})$/],
+  [PAYS.FR.indicatif, /^(\d)(\d{2})(\d{2})(\d{2})(\d{2})$/],
+  [PAYS.TH.indicatif, /^([689]\d)(\d{3})(\d{4})$/],
+];
+export function telephoneLisible(brut) {
+  const t = String(brut || "").trim();
+  if (!/^\+[\d\s.()-]+$/.test(t)) return t;
+  const d = nettoyerTelephone(t).replace(/\D/g, "");
+  for (const [indicatif, forme] of GROUPES_NUMERO) {
+    const m = `+${d}`.startsWith(indicatif) && forme.exec(d.slice(indicatif.length - 1));
+    if (m) return `${indicatif} ${m.slice(1).join(" ")}`;
+  }
+  // Un numéro déjà découpé à la main (Royaume-Uni, Allemagne…) garde sa forme ; collé, seul l'indicatif est détaché.
+  return /^\+\d+$/.test(t) ? numeroAffiche(t) : t;
 }
 
 // Numéros d'un client pour les boutons Appeler et WhatsApp : l'appel accepte un numéro local tel quel, WhatsApp exige le format international.

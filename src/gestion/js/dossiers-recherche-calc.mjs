@@ -49,6 +49,30 @@ export function dossierCorrespond(fond, mots) {
   });
 }
 
+// Une fiche (client, partenaire) : ses textes et ses téléphones, avec la même lecture des numéros que la liste des dossiers. Avant (audit du
+// 07.12.2026), chaque morceau du numéro se cherchait seul : « 79 000 00 04 » sortait aussi le « …01 », et « 0790000004 » ne trouvait personne.
+export function ficheCorrespond({ textes = [], telephones = [] } = {}, q = "") {
+  const fond = fondDeRecherche({ services: textes, telephones });
+  const mots = motsRecherche(q);
+  if (dossierCorrespond(fond, mots)) return true;
+  // « 5678 » : les derniers chiffres d'une fiche. Un mot de 3 ou 4 chiffres seulement, des morceaux de 2 chiffres ne désignent personne.
+  return mots.every((m) => fond.texte.includes(m) || (/^\d{3,4}$/.test(m) && fond.chiffres.some((t) => t.includes(m))));
+}
+// Une fiche client : son nom et ce qu'on lui connaît d'autre (e-mail, adresse, champs de l'agence).
+export const clientCorrespond = ({ nom = "", telephone = "", autres = [] } = {}, q = "") => ficheCorrespond({ textes: [nom, ...autres], telephones: [telephone] }, q);
+
+// Ce qu'on cherche d'un partenaire : nom, personne, e-mails et tous ses numéros, guichets compris. `international` ajoute la forme avec
+// indicatif d'un numéro écrit au format local (« 081… » se retrouve aussi par « +66 81… »).
+export function recherchePartenaire(p, international = () => "") {
+  const c = p.contact || {};
+  const guichets = c.guichets || [];
+  const numeros = [...(c.telephones || []).map((t) => t.numero), ...guichets.flatMap((g) => g.telephones || [])].filter(Boolean);
+  return {
+    textes: [p.nom, p.nom_thai, p.categorie, p.role, c.personne, c.line, ...(c.emails || []), ...numeros, ...guichets.flatMap((g) => [g.lieu, g.email])],
+    telephones: numeros.flatMap((n) => [n, international(n)]),
+  };
+}
+
 // Les dossiers qui répondent à la recherche, tous onglets confondus. Les services et l'hôtel ne se lisent qu'une fois par appel.
 export function lignesTrouvees(resumes, q, { reservations = [], avecLieux = false, entiteId = null, nomClient = () => "" } = {}) {
   const mots = motsRecherche(q);

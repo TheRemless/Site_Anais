@@ -263,6 +263,21 @@ function ecranNouvelle({ employes, fiches, ent }, params) {
   const erreur = h("p", { class: "erreur-form", role: "alert", hidden: true });
   const valider = h("button", { class: "principal", type: "submit", form: "paie-fiche" }, tr("Émettre la fiche"));
   const lire = () => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.value.trim()]));
+  // Le net revient souvent d'un mois à l'autre : proposé en un appui, jamais rempli d'office. Rien quand le montant vient déjà d'ailleurs
+  // (ligne du relevé, fiche remplacée).
+  const reprendre = h("button", { type: "button", class: "lien paie-reprendre", hidden: true });
+  let derniere = null;
+  const majReprendre = () => {
+    derniere = !remplacee && !mouvement && params.montant == null && c.employe_id.value ? recente(c.employe_id.value) : null;
+    reprendre.hidden = !derniere || !!c.net.value.trim();
+    if (derniere) reprendre.textContent = tr("Reprendre {montant}, comme en {mois}", { montant: formatMontant(derniere.net, derniere.devise), mois: nomMois(derniere.periode) });
+  };
+  reprendre.addEventListener("click", () => {
+    c.net.value = String(derniere.net);
+    c.devise.value = derniere.devise;
+    c.net.dispatchEvent(new Event("input", { bubbles: true }));
+    c.net.focus();
+  });
   const choisi = () => employes.find((e) => e.id === c.employe_id.value);
 
   form.append(
@@ -275,6 +290,7 @@ function ecranNouvelle({ employes, fiches, ent }, params) {
       h("div", { class: "grille-form paie-montants" },
         champ(tr("Net versé"), input("net", { class: "paie-gros", inputmode: "decimal" }, "montant")),
         champ(tr("Devise"), input("devise", { maxlength: 3, autocapitalize: "characters" }))),
+      reprendre,
       h("div", { class: "grille-form" },
         champ(tr("Moyen de paiement"), sel("moyen", MOYENS.map((m) => h("option", { value: m.code }, tr(m.libelle))))),
         champ(tr("Référence du paiement"), input("reference", { maxlength: BORNES_FICHE.reference }), tr("Le numéro du virement ou du chèque."))),
@@ -306,9 +322,11 @@ function ecranNouvelle({ employes, fiches, ent }, params) {
       const d = recente(c.employe_id.value);
       if (d) (params.devise || (c.devise.value = d.devise), mouvement || (c.moyen.value = d.moyen));
     }
+    majReprendre();
     cancelAnimationFrame(attente);
     attente = requestAnimationFrame(() => (apercu.redessiner(), avertir()));
   });
+  majReprendre();
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     erreur.hidden = true;
