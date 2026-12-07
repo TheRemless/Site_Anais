@@ -324,7 +324,7 @@ async function envoyerDirect(x, { texte = null, confirmes = null } = {}) {
 // ---- Écran de relecture et d'envoi -------------------------------------------------------------------------------------------------------
 const nbClients = (c) => pluriel(c, N_("{n} client"), N_("{n} clients"));
 // Chez Taxi (et pour un transfert payé au chauffeur chez Secret), le document s'appelle « Booking confirmation », pas « voucher ».
-const nomGenre = (env) => (env.genre === "rappel" ? tr("Rappel") : env.booking ? tr("Booking confirmation") : tr("Voucher"));
+const nomGenre = (env) => (env.genre === "rappel" ? tr("Rappel") : env.booking ? tr("Confirmation de réservation") : tr("Voucher"));
 const CANAL = () => ({ direct: tr("Depuis Gestion (WhatsApp)"), lien: tr("WhatsApp ouvert sur cet appareil"), partage: tr("Image partagée depuis cet appareil") });
 
 function relecture(lignes, maj) {
@@ -758,6 +758,13 @@ function alerteHeure(r, maj) {
   );
 }
 
+// D20 : la phrase du blocage, et D19 : la pastille « Prévenu par l'hôtel », chargées à la demande (voucher-envoi-blocage.mjs).
+const apres = (f) => {
+  const zone = h("span", null);
+  import("./voucher-envoi-blocage.mjs").then((m) => zone.append(f(m)));
+  return zone;
+};
+
 function ligneClient(l, maj) {
   const fiche = h("a", { class: "soir-nom", href: `#/dossier/${l.dossier_id}` }, l.nom);
   const droit = peut("clients.ecrire");
@@ -803,7 +810,7 @@ function ligneClient(l, maj) {
       { class: "soir-service" },
       h("div", { class: "soir-service-titre" }, h("strong", { class: "soir-heure-texte" }, r.heure_pickup || "—"), h("span", null, r.libelle), r.date_service === jourLocal() ? h("span", { class: "tag tag-alerte" }, tr("Ce matin")) : r.date_service !== ajouterJours(jourLocal(), 1) ? h("span", { class: "tag" }, formatDate(r.date_service)) : null),
       h("p", { class: "soir-service-sous" }, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup && separerLieu(r.lieu_pickup), r.paye_sur_place ? tr("Payé sur place") : ""].filter(Boolean).join(" · ")),
-      h("div", { class: "soir-envois" }, s.rappel ? puce(s.rappel, s, maj) : null, s.voucher ? puce(s.voucher, s, maj) : null),
+      h("div", { class: "soir-envois" }, s.rappel ? puce(s.rappel, s, maj) : null, s.voucher ? puce(s.voucher, s, maj) : null, s.voucher && r.details && r.details.prevenu_hotel ? apres((m) => m.pastilleDeListe(courante(r), s.voucher.etat === "modifie")) : null),
       ...al
     );
   });
@@ -876,9 +883,14 @@ function blocFinDeJournee() {
       chiffre(tr("Argent attendu"), argent(f.attendu), () => liste(tr("Argent attendu"), f.lignes.map((l) => [dossierNom(l), montantLigne(l, "attendu")]))),
       chiffre(tr("Argent noté"), argent(f.note), () => liste(tr("Argent noté"), f.lignes.filter((l) => l.note).map((l) => [dossierNom(l), montantLigne(l, "note")]))),
       chiffre(tr("Écarts"), argent(f.ecarts), () => liste(tr("Écarts"), f.avecEcart.map((l) => [dossierNom(l), montantLigne(l, "ecart")]))),
-      chiffre(tr("Commissions à recevoir"), argent(f.commissionsTotal), () => liste(tr("Commissions à recevoir"), f.commissions.map((c) => [`${nomDe(c.reservation)} · ${c.reservation.libelle}`, c.montant === null ? tr("net inconnu") : montantLigne(c, "montant")])))
     );
   }
+  // Une commission sur un service payé sur place, c'est la vente moins le net : une marge. Seulement avec le droit de voir les nets (constat du 06.12.2026,
+  // le défaut existait sur master : finances.voir seul la montrait aux comptes de saisie).
+  if (montre && peut("partenaires.nets"))
+    cases.push(
+      chiffre(tr("Commissions à recevoir"), argent(f.commissionsTotal), () => liste(tr("Commissions à recevoir"), f.commissions.map((c) => [`${nomDe(c.reservation)} · ${c.reservation.libelle}`, c.montant === null ? tr("net inconnu") : montantLigne(c, "montant")])))
+    );
   return h("div", { class: "point-soir-bloc soir-fin-journee" }, h("h3", null, tr("Fin de journée")), h("div", { class: "soir-chiffres" }, ...cases), ouvert, montre ? h("p", { class: "aide" }, tr("Argent attendu : ce que l'agence doit encaisser elle-même pour les services du jour. Le payé sur place va au prestataire : il n'y entre pas.")) : h("p", { class: "aide" }, tr("Les montants ne s'affichent que pour les comptes qui voient les finances.")));
 }
 

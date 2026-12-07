@@ -27,6 +27,7 @@ payee = จ่ายแล้ว
 payee_partie = จ่ายแล้วบางส่วน
 reste = เหลือ
 erreur_montant = ใส่ตัวเลขเท่านั้น เช่น 300
+erreur_ambigu = ใส่ให้ชัดเจน เช่น 1800 หรือ 1800.50
 erreur_trop = ค่าคอมมากกว่าราคาที่ลูกค้าจ่าย
 erreur_payee = จ่ายแล้ว แก้ไม่ได้
 erreur_zero = ใส่ตัวเลขมากกว่า 0
@@ -704,6 +705,6 @@ Réf : AON-AB12
  "Voix de l'assistant IA",
  "Personne responsable",
  "Vouchers",
- "Booking confirmation",
+ "Confirmation de réservation",
  "Fiduciaire"
 ]

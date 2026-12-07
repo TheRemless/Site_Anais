@@ -49,7 +49,8 @@ function relire(r, { renderVoucher, vouchersDuDossier, langueDeLaReservation }, 
   const x = vouchersDuDossier(r.dossier_id).find((v) => v.reservation.id === r.id) || null;
   if (!x) return { r, ent, dossier: d, client, sansVoucher: true };
   const booking = estBookingConfirmation(r, x.type, etat.db.reglages);
-  return { r, ent, dossier: d, client, booking, conversation: conversationPourVoucher(x), cle: cleImage({ reservation: r, client, dossier: d, reglages: etat.db.reglages }), manque: controlesVoucher(r, client, x.type || ""), noeud: renderVoucher(x), nom: nomFichierLangue(x.numero || numeroVoucher(d.ref || "", x.index), nomClient(client), booking, textesVoucher(etat.db.reglages, langueDeLaReservation(r, etat.db.reglages))) };
+  const manque = controlesVoucher(r, client, x.type || "");
+  return { r, ent, dossier: d, client, booking, conversation: conversationPourVoucher(x), cle: cleImage({ reservation: r, client, dossier: d, reglages: etat.db.reglages }), manque, bloque: manque.includes("sans_lieu"), noeud: renderVoucher(x), nom: nomFichierLangue(x.numero || numeroVoucher(d.ref || "", x.index), nomClient(client), booking, textesVoucher(etat.db.reglages, langueDeLaReservation(r, etat.db.reglages))) };
 }
 // Toutes les lignes d'un résultat : les références retrouvées parmi les réservations chargées, les droits de l'écran contrôlés, puis une
 // seule bascule par entreprise. Rend { lus (dans l'ordre du résultat), absents (nombre de lignes qui ne se relisent pas) }.
@@ -123,15 +124,22 @@ function envoyerConversation(v, fichier) {
 function ligneService(v, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer, copierImage }) {
   const titre = h("p", { class: "agent-voucher-titre" }, h("strong", null, v.r.libelle || ""), h("small", null, [jourCourt(v.r.date_service), v.r.heure_pickup ? tr("pickup {h}", { h: v.r.heure_pickup }) : ""].filter(Boolean).join(", ")));
   if (v.sansVoucher) return h("div", { class: "agent-voucher-service" }, titre, h("p", { class: "aide" }, tr("Pas de voucher")));
-  const alt = v.booking ? tr("Booking confirmation") : tr("Voucher");
-  const apercu = h("button", { type: "button", class: "agent-voucher-apercu", "aria-label": v.booking ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher"), onclick: () => envoyer(v) }, h("span", { class: "aide" }, tr("Préparation de l'image…")));
+  // D20 : sans lieu de pickup, ni image, ni téléchargement, ni copie, ni envoi dans la conversation : seulement la fenêtre d'envoi, où le lieu se saisit.
+  if (v.bloque) {
+    const bloquee = h("div", { class: "agent-voucher-service" }, titre);
+    // Le lieu saisi dans la fenêtre d'envoi refait la carte (même événement que le changement de langue, écouté dans voucher-envoi-blocage.mjs).
+    import("./voucher-envoi-blocage.mjs").then((m) => m.carteBloquee(bloquee, v, { envoyer, AVERTISSEMENTS, relireLigne, refaire: (neuf) => ligneService(neuf, { imageDuRendu, AVERTISSEMENTS }, { moyen, enregistrer, copierImage }) }), (err) => toast(err.message, true));
+    return bloquee;
+  }
+  const alt = v.booking ? tr("Confirmation de réservation") : tr("Voucher");
+  const apercu = h("button", { type: "button", class: "agent-voucher-apercu", "aria-label": v.booking ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher"), onclick: () => envoyer(v) }, h("span", { class: "aide" }, tr("Préparation de l'image…")));
   const telecharger = h("button", { class: "secondaire", type: "button", disabled: true }, tr("Télécharger l'image"));
   const copier = h("button", { class: "secondaire", type: "button", hidden: true }, tr("Copier l'image"));
   const conversation = v.conversation ? h("button", { class: "secondaire", type: "button", disabled: true }, icone("whatsapp", 18), tr("Envoyer dans la conversation WhatsApp")) : null;
   const actions = h(
     "div",
     { class: "actions gauche" },
-    h("button", { class: "principal", type: "button", onclick: () => envoyer(v) }, icone("whatsapp", 18), v.booking ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")),
+    h("button", { class: "principal", type: "button", onclick: () => envoyer(v) }, icone("whatsapp", 18), v.booking ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")),
     conversation,
     telecharger,
     copier
@@ -219,7 +227,7 @@ function carte(lus, mods) {
   const [, envoi, partage] = mods;
   const { ent, dossier, client } = lus[0];
   const tousBooking = lus.every((v) => v.booking);
-  const genre = tousBooking ? tr("Booking confirmation") : lus.length > 1 ? tr("Vouchers") : tr("Voucher");
+  const genre = tousBooking ? tr("Confirmation de réservation") : lus.length > 1 ? tr("Vouchers") : tr("Voucher");
   const nom = client && (client.prenom || client.nom) ? nomClient(client) : "";
   const entites = entitesAccessibles();
   const entreprise = entites.find((e) => e.id === ent) || null;

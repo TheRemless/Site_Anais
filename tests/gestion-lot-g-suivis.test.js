@@ -231,7 +231,9 @@ test("tâches : un dossier annulé sort des listes de travail ; une tâche se mo
 });
 
 test("rappel « Contrats à renouveler » : jamais en Taxi", () => {
-  assert.match(fs.readFileSync("src/gestion/js/views/dashboard.mjs", "utf8"), /moduleActif\("partenaires"\) && !modeTaxi\(\) \? contratsAEcheance/);
+  // Aujourd'hui refait (06.12.2026) : le rappel est dans la colonne de droite, et le contrat échu sur la ligne du départ jamais en Taxi non plus.
+  assert.match(fs.readFileSync("src/gestion/js/views/aujourdhui-cote.mjs", "utf8"), /moduleActif\("partenaires"\) && !taxi \? contratsAEcheance/);
+  assert.match(fs.readFileSync("src/gestion/js/views/dashboard.mjs", "utf8"), /moduleActif\("partenaires"\) && !modeTaxi\(\) \? C\.partenairesEchus/);
 });
 
 test("journal : réservations, partenaires, prestations, trajets, et nets seulement avec le droit", () => {

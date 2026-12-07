@@ -202,6 +202,8 @@ const METIER = {
   agent_fichiers: () => ({ data: "QUFB" }),
   notifications: ({ o, n, p, id }) => ({ lien: `#/client/${id("clients")}`, cle_unique: `${p.prenom} ${p.nom} ${o}`, cle_groupe: `wa:${id("whatsapp_conversations")}` }),
   banque_contreparties: ({ n, p }) => ({ compte: `712345${n}`, nom: `${p.prenom} ${p.nom}`, nom_cle: `${plat(p.prenom)} ${plat(p.nom)}` }),
+  // Un paiement retiré garde l'identifiant du paiement d'origine (unique) : une personne et une autre ne partagent pas le même.
+  paiements_retires: ({ o, n }) => ({ paiement_id: uid(o, 7000 + n) }),
   comptabilite_reponses: ({ id }) => ({ cle: `net:${id("reservations_nets")}`, empreinte: "x", reponse: "normal", jusqua: undefined }),
   banque_comptes: ({ n }) => (n ? null : {}),
   banque_comptes_secrets: ({ n }) => (n ? null : {}),

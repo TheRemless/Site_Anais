@@ -624,7 +624,7 @@ test("« Modifier » : pas de doublon d'option, choisir la même option n'est pa
   assert.equal(optionsModifiables(perdu).courante, "Ancien nom");
   assert.equal(optionModifiee(perdu, "Ancien nom"), null);
   // La vue : liste et choix passent par ces fonctions, plus de comparaison de texte.
-  const vue = lireFichier("src/gestion/js/views/demandes-site.mjs");
+  const vue = lireFichier("src/gestion/js/views/demandes-site-modifier.mjs");
   assert.match(vue, /optionsModifiables\(d\)/);
   assert.match(vue, /optionModifiee\(d, option\.value\)/);
   assert.doesNotMatch(vue, /option\.value\.trim\(\) !== titreOption\(d\)/);

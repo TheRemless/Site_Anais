@@ -444,8 +444,17 @@ export function travaillerPourVoucher(id) {
 
 // ---- Chargement à la demande ---------------------------------------------------------------------------------
 // Documents et paiements ne sont pas chargés avec les listes : on les charge à l'ouverture d'un dossier.
-function fusionnerDossier({ dossier, documents, paiements }) {
+// Les paiements retirés (gardés barrés, migration 265) et la trace des annulations (migration 267), par dossier : lus avec le dossier, jamais avec la liste.
+const annexesDe = { retires: new Map(), annulations: new Map(), garde: new Map() };
+export const paiementsRetiresDe = (dossierId) => annexesDe.retires.get(dossierId) || [];
+export const annulationsDe = (dossierId) => annexesDe.annulations.get(dossierId) || [];
+// La décision « Garder le reste » du dossier ({ montant, motif, garde_le }), lue avec le droit « finances » ; null sans décision.
+export const gardeDe = (dossierId) => annexesDe.garde.get(dossierId) || null;
+function fusionnerDossier({ dossier, documents, paiements, retires = [], annulations = [], garde = null }) {
   if (!dossier) return null;
+  annexesDe.retires.set(dossier.id, retires);
+  annexesDe.annulations.set(dossier.id, annulations);
+  annexesDe.garde.set(dossier.id, garde);
   const i = etat.brut.dossiers.findIndex((x) => x.id === dossier.id);
   if (i >= 0) etat.brut.dossiers[i] = dossier;
   else etat.brut.dossiers.push(dossier);
@@ -991,6 +1000,9 @@ export async function relireNets(reservationIds) {
     return false;
   }
 }
+
+// Pour les modules d'écran chargés à la demande qui corrigent une copie en mémoire (views/etat-reservations.mjs) : refait `etat.db`.
+export const rebatirDonnees = () => rebatir();
 
 // Dans l'entreprise de la fiche, pas dans celle du menu : revenir à la Comptabilité pendant l'enregistrement change le menu entre deux écritures.
 export async function enregistrerLie(table, cle, parentId, valeurs) {

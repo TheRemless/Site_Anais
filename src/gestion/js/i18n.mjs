@@ -127,9 +127,10 @@ const enUtc = (iso) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1,
 const format = (iso, options) => enUtc(iso).toLocaleDateString(localeActive(), { ...options, timeZone: "UTC" });
 export const moisLong = (iso) => format(iso, { month: "long" });
 export const moisCourt = (iso) => format(iso, { month: "short" });
-// « mercredi 29 octobre » / « Wednesday 29 October », avec une majuscule initiale.
+// « mercredi 29 octobre » / « Wednesday 29 October », avec une majuscule initiale. Un jour « AAAA-MM-JJ » (jourLocal, le fuseau de l'entreprise) se lit
+// à minuit UTC et s'écrit en UTC : aucun fuseau de l'appareil ne le décale. Une date (objet) garde la lecture de l'appareil.
 export function dateLongue(d = new Date()) {
-  const t = d.toLocaleDateString(localeActive(), { weekday: "long", day: "numeric", month: "long" });
+  const t = typeof d === "string" ? format(d, { weekday: "long", day: "numeric", month: "long" }) : d.toLocaleDateString(localeActive(), { weekday: "long", day: "numeric", month: "long" });
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 // « 29 octobre 2026 » / « 29 October 2026 ».

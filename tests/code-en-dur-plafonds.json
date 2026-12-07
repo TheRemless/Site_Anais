@@ -851,6 +851,13 @@
    },
    "src/gestion/js/views/quota-ia-editeur.mjs": {
     "Anthropic": 1
+   },
+   "supabase/functions/retours/calc.js": {
+    "THB": 1,
+    "CHF": 1
+   },
+   "supabase/functions/retours/index.ts": {
+    "GitHub": 3
    }
   },
   "G1b": {
@@ -894,6 +901,15 @@
     "slug écrit": 4
    },
    "docs/gestion/migration-237-langue-thai.sql": {
+    "slug écrit": 1
+   },
+   "supabase/functions/agent/groupes.js": {
+    "slug écrit": 1
+   },
+   "src/gestion/js/agent-groupes.mjs": {
+    "slug écrit": 1
+   },
+   "src/gestion/js/agent-groupes-demo.mjs": {
     "slug écrit": 1
    }
   },

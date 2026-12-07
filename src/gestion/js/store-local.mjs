@@ -1,5 +1,6 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
+import { methodesFiche } from "./store-local-fiche.mjs";
 import { contexteDe, jourLocal as jourLocalDe } from "./defauts-organisation.mjs";
 import { ecrituresPaiement, ecrituresAnnulation, ecrituresReponseSortie } from "./paiements-partenaire-calc.mjs";
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
@@ -62,6 +63,7 @@ import { avantCurseur, ordreMessages } from "./whatsapp-direct-calc.mjs";
 import { estApporteur, estTypeStocke } from "./apporteurs-calc.mjs";
 import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
+import { refusRouvrir } from "./demandes-site-suite-calc.mjs";
 // Import de tableurs et champs propres (29.11.2026) : les règles de la base, rejouées sur les données de la démo.
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
 import { comptaRepondreLocal, partDisparue } from "./compta-local.mjs";
@@ -74,6 +76,7 @@ import { questionBanque, sourceBanqueDemo, repondreBanqueDemo } from "./agent-ba
 import { questionCompta, sourceComptaDemo, repondreComptaDemo } from "./agent-compta-demo.mjs";
 import { repondreArgentDemo } from "./agent-argent-demo.mjs";
 import { agentArgentLocal } from "./agent-argent-local.mjs";
+import { agentAnnulationLocal, agentAnnulationMessageLocal, agentNoterDefaireLocal, agentMarquerDefaitLocal } from "./agent-annulation-local.mjs";
 import { questionsDemo } from "./demo-questions.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
@@ -446,8 +449,8 @@ export function creer() {
     const total = totalDossier(docs);
     const recu = sommePaiements(data.paiements.filter((p) => p.dossier_id === d.id));
     // Comme recalculer_dossier (migration 131) : la part du reçu imputée à chaque service payé sur place, et ce qui dépasse.
-    const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule });
-    return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu };
+    const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0 });
+    return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0 };
   };
   const dossiersVisibles = () => {
     const ctx = contexte();
@@ -830,6 +833,7 @@ export function creer() {
 
   return {
     mode: "demo",
+    ...methodesFiche({ data: () => data, sauve: () => sauve(), droit: (e, code) => droit(e, code), journaliser: (...a) => journaliser(...a), uid, utilisateur: () => utilisateur }),
     ...methodesBanque({ data: () => data, sauve: () => sauve(), uid, droit: (e, c) => droit(e, c), optionPrise: () => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque"), utilisateur: () => utilisateur }),
     async session() {
       return { id: utilisateur.user_id, email: utilisateur.email };
@@ -1280,6 +1284,23 @@ export function creer() {
       sauve();
       setTimeout(() => ecouteurs.forEach((f) => f()), 0);
       return { delie: true, motif: "delie", demande: structuredClone(d) };
+    },
+    // Comme demande_site_rouvrir (migration 280) : refusée ou classée, ou confirmée sans dossier vivant, la demande redevient « nouvelle ».
+    async demandeSiteRouvrir(demandeId) {
+      const d = demandeLue(demandeId);
+      const dossier = d && d.dossier_id ? data.dossiers.find((x) => x.id === d.dossier_id) || null : null;
+      const motif = refusRouvrir(d, { lit: !!d, ecrit: !!d && droit(d.entite_id, "dossiers.ecrire"), dossier });
+      if (motif) return { ok: false, motif };
+      const le = new Date().toISOString();
+      const reste = { ...(d.decision || {}) };
+      delete reste.final;
+      delete reste.relie;
+      const avant = { statut: d.statut, dossier_id: d.dossier_id };
+      Object.assign(d, { statut: "nouvelle", dossier_id: null, decision: { ...reste, rouvertes: [...(Array.isArray(reste.rouvertes) ? reste.rouvertes : []), { le, par: utilisateur.user_id, statut: avant.statut, dossier_id: avant.dossier_id }] }, traitee_le: null, traitee_par: null, updated_at: le });
+      journaliser("demandes_site", "update", d, { statut: { avant: avant.statut, apres: "nouvelle" }, dossier_id: { avant: avant.dossier_id, apres: null } });
+      sauve();
+      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      return { ok: true, motif: "rouverte", demande: structuredClone(d) };
     },
     async whatsappRelierApresDemande(demandeId) {
       const d = demandeLue(demandeId);
@@ -1755,6 +1776,28 @@ export function creer() {
     async agentArgent(id, geste = null, defaire = null) {
       return agentArgentLocal(data, { carte: carteVisible(id), utilisateur, droit, ajd: aujourdhui(), sauve, store: this }, geste, defaire);
     },
+    // Une carte d'annulation, comme agent_annulation (migration 270) : services, facture et dossier ensemble, ou rien.
+    async agentAnnulation(id, geste = null) {
+      return agentAnnulationLocal(data, { carte: carteVisible(id), utilisateur, droit, sauve, store: this }, geste);
+    },
+    async reservationsDuDossier(dossierId) {
+      return structuredClone(data.reservations.filter((r) => r.dossier_id === dossierId));
+    },
+    // Défaire une carte hors argent, comme agent_noter_defaire et agent_marquer_defait (migration 271).
+    async agentNoterDefaire(id, defaire) {
+      return agentNoterDefaireLocal({ carte: carteVisible(id), utilisateur, sauve }, defaire);
+    },
+    async agentMarquerDefait(id) {
+      return agentMarquerDefaitLocal({ carte: carteVisible(id), sauve });
+    },
+    // « Ce que l'Assistant a fait » : les cartes validées des conversations lisibles, les plus récentes d'abord (comme agentHistorique de la base).
+    async agentHistorique(entiteId, limite = 100) {
+      const vues = new Set(data.agent_conversations.filter((c) => c.entite_id === entiteId && convAgentVisible(c)).map((c) => c.id));
+      return structuredClone(data.agent_cartes.filter((c) => vues.has(c.conversation_id) && c.statut === "validee")).sort((a, b) => String(b.decide_le || b.cree_le).localeCompare(String(a.decide_le || a.cree_le))).slice(0, limite);
+    },
+    async agentAnnulationMessage(id) {
+      return agentAnnulationMessageLocal(data, { carte: carteVisible(id), sauve, store: this });
+    },
     async agentCarte(id, statut) {
       const c = data.agent_cartes.find((x) => x.id === id);
       if (!c || !data.agent_conversations.some((v) => v.id === c.conversation_id && convAgentVisible(v))) throw new Error("Carte introuvable");
@@ -2156,9 +2199,31 @@ export function creer() {
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "simulation" });
         return { ok: true };
       }
+      // Annulation d'un dossier, avis de météo, « qui part demain » (refonte du 06.12.2026) : les cartes se fabriquent d'après les données de la démo.
+      const evsGroupes = (await import("./agent-groupes-demo.mjs")).repondreGroupesDemo(texte, { data, entiteId: e, aujourdhui: aujourdhui() });
+      if (evsGroupes) {
+        let dernierG = "";
+        for (const ev of evsGroupes) {
+          await new Promise((ok) => setTimeout(ok, ev.t === "etape" ? 400 : 150));
+          if (ev.t === "texte") {
+            message("assistant", [{ type: "text", text: ev.delta }]);
+            dernierG = ev.delta;
+          }
+          if (ev.t === "carte") {
+            const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, ...ev.carte };
+            data.agent_cartes.push(carte);
+            ev.carte = structuredClone(carte);
+          }
+          surEvenement(ev);
+        }
+        conv.apercu = (dernierG || texte).replace(/\s+/g, " ").slice(0, 200);
+        conv.maj_le = maintenant();
+        sauve();
+        surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "simulation" });
+        return { ok: true };
+      }
       const { repondreDemo } = await import("./agent-demo.mjs");
-      const entite = data.entites.find((x) => x.id === e) || {};
-      const r = await repondreDemo(texteGuide, { aujourdhui: aujourdhui(), etat: conv.demo_etat || {}, entreprise: entite.nom || "", signer: !regl.fonctionnement || regl.fonctionnement === "sur_mesure", lignes: data.temps_trajets.filter((l) => l.entite_id === e), liaisons: data.liaisons_ferry.filter((l) => l.entite_id === e), hotels: data.hotels_lieux.filter((l) => l.entite_id === e) });
+      const r = await repondreDemo(texteGuide, { aujourdhui: aujourdhui(), etat: conv.demo_etat || {}, lignes: data.temps_trajets.filter((l) => l.entite_id === e), liaisons: data.liaisons_ferry.filter((l) => l.entite_id === e), hotels: data.hotels_lieux.filter((l) => l.entite_id === e) });
       conv.demo_etat = r.etat;
       let dernier = "";
       for (const ev of r.evenements) {
@@ -2444,6 +2509,11 @@ export function creer() {
       if (table === "dossiers") {
         data.documents = data.documents.filter((d) => d.dossier_id !== id);
         data.paiements = data.paiements.filter((p) => p.dossier_id !== id);
+        // Comme la base (migrations 265 et 267, on delete cascade) : un dossier supprimé emporte ses paiements retirés et la trace de ses annulations.
+        data.paiements_retires = (data.paiements_retires || []).filter((p) => p.dossier_id !== id);
+        data.dossier_annulations = (data.dossier_annulations || []).filter((a) => a.dossier_id !== id);
+        data.dossier_annulations_documents = (data.dossier_annulations_documents || []).filter((a) => a.dossier_id !== id);
+        data.dossiers_gardes = (data.dossiers_gardes || []).filter((g) => g.dossier_id !== id);
         // Comme la base (migration 11, on delete cascade) : les réservations du dossier et leurs nets partent avec lui.
         const resas = new Set(data.reservations.filter((r) => r.dossier_id === id).map((r) => r.id));
         data.reservations = data.reservations.filter((r) => !resas.has(r.id));
@@ -2610,15 +2680,20 @@ export function creer() {
       const set = new Set(ids);
       return data.reservations_nets.filter((x) => set.has(x.reservation_id) && droit(x.entite_id, "partenaires.nets")).map((x) => structuredClone(x));
     },
+    // L'état de ces services (annulé, payé sur place, dossier annulé), relu avant d'ouvrir la fenêtre « Payer » (refonte D17).
+    async etatReservations(ids) {
+      const set = new Set(ids);
+      return data.reservations.filter((x) => set.has(x.id) && droit(x.entite_id, "dossiers.lire")).map((x) => ({ id: x.id, statut: x.statut, paye_sur_place: !!x.paye_sur_place, dossier_id: x.dossier_id, dossier_annule: !!(data.dossiers.find((d) => d.id === x.dossier_id) || {}).annule }));
+    },
     async resumeDossier(id) {
       const d = dossiersVisibles().find((x) => x.id === id);
       return d ? structuredClone(avecResume(d, financesDe(d.entite_id))) : null;
     },
     async dossierComplet(id) {
       const dossier = await this.resumeDossier(id);
-      if (!dossier) return { dossier: null, documents: [], paiements: [] };
+      if (!dossier) return { dossier: null, documents: [], paiements: [], retires: [], annulations: [] };
       const f = financesDe(dossier.entite_id);
-      return structuredClone({ dossier, documents: f ? data.documents.filter((x) => x.dossier_id === id) : [], paiements: f ? data.paiements.filter((x) => x.dossier_id === id) : [] });
+      return structuredClone({ dossier, documents: f ? data.documents.filter((x) => x.dossier_id === id) : [], paiements: f ? data.paiements.filter((x) => x.dossier_id === id) : [], ...(await this.annexesDossier(id)) });
     },
     async documentComplet(docId) {
       const doc = data.documents.find((x) => x.id === docId);

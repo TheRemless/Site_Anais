@@ -236,9 +236,11 @@ test("plus d'entrée « Coller une confirmation » ni « Coller une demande » :
   assert.doesNotMatch(lire("views/commun.mjs"), /boutonConfirmation/);
   const app = lire("app.mjs");
   assert.doesNotMatch(app, /Coller une confirmation|Coller une demande|ouvrirConfirmation|k === "b"/);
-  // Le « + » met l'Assistant en premier.
-  const plus = app.slice(app.indexOf("function ouvrirNouveau()"), app.indexOf("function coqueSimple()"));
-  assert.ok(plus.indexOf('tr("Assistant")') > 0 && plus.indexOf('tr("Assistant")') < plus.indexOf('tr("Nouveau dossier")'));
+  // Refonte de la coque (06.12.2026) : la feuille Dire remplace le « + » ; le champ envoyé à l'Assistant et « Nouveau dossier » y vivent.
+  assert.doesNotMatch(app, /function ouvrirNouveau\(\)|bouton-plus/);
+  const dire = lire("dire.mjs");
+  assert.match(dire, /etat\.store\.agentEnvoyer\(corps, surEvenement\)/);
+  assert.match(dire, /tr\("Nouveau dossier"\)/);
   assert.match(lire("views/confirmation.mjs"), /export function ouvrirConfirmation\(texteInitial = "", options = \{\}\)/);
   assert.doesNotMatch(lire("views/demande.mjs"), /ressembleAConfirmation|ouvrirConfirmation|navigator\.clipboard\.readText|boutonLireIA/);
 });

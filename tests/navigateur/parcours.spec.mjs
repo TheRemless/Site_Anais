@@ -64,8 +64,8 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
     test("créer un dossier", async ({ gestion, page }) => {
       await gestion.entreprise("Agence démo");
       await gestion.aller("#/dossiers");
-      // Le lien en haut de la liste sur ordinateur, le « + » flottant sur téléphone.
-      if (mobile) await page.locator(".bouton-plus").click();
+      // Le lien en haut de la liste sur ordinateur, la feuille « Dire » de la barre du bas sur téléphone (refonte de la coque, 06.12.2026).
+      if (mobile) await page.locator(".barre-onglets .bouton-dire").click();
       await gestion.neuf(() => (mobile ? gestion.dialogue().getByRole("button", { name: gestion.t("Nouveau dossier") }) : page.locator("a[href='#/dossiers/nouveau']:visible").first()).click());
       await nouveauClient(gestion, page, "Rechercher ou créer un client");
       await gestion.neuf(() => gestion.bouton("Créer le dossier").click());
@@ -90,7 +90,10 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       await expect(page).toHaveURL(/#\/doc\//);
       await gestion.bouton("Ajouter une ligne").click();
       await page.getByLabel(gestion.t("Libellé"), { exact: true }).fill("Circuit d'essai");
-      await page.locator("main input[type=number]:visible").first().fill("1250");
+      // Un prix de ligne est un champ texte (jamais type=number, qui lisait « 1.250 » comme 1,25) : tapé avec le point des milliers.
+      const prix = page.locator("main input[data-signe]:visible").first();
+      await prix.fill("1.250");
+      await expect(prix.locator("xpath=following-sibling::p[contains(@class,'montant-compris')]")).toContainText(/1.?250/);
       await expect(page.getByText("Circuit d'essai").first()).toBeAttached();
       await gestion.neuf(() => page.getByRole("link", { name: `← ${CLIENT}` }).click());
       await gestion.neuf(() => gestion.bouton("Créer la facture").first().click());
@@ -103,12 +106,17 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
       const d = await gestion.donnees();
       const dossier = d.documents.find((x) => x.id === page.url().split("/doc/")[1]).dossier_id;
       expect(d.documents.filter((x) => x.dossier_id === dossier).map((x) => x.type).sort()).toEqual(["devis", "facture"]);
+      const ligne = d.documents.find((x) => x.dossier_id === dossier && x.type === "devis").contenu.lignes[0];
+      expect([ligne.montant, ligne.unite].filter((x) => x !== null && x !== undefined)).toEqual([1250]);
     });
 
     test("ouvrir un voucher", async ({ gestion, page }) => {
       await dossierAvecService(gestion, page);
       await gestion.bouton("Envoyer le voucher").first().click();
       await expect(gestion.dialogue()).toBeVisible();
+      // Le service n'a pas de lieu de pickup : le voucher ne s'affiche pas (D20) avant qu'on l'ait saisi.
+      await gestion.dialogue().getByLabel(gestion.t("Lieu de pickup"), { exact: true }).fill("Hotel Sunset, Klong Dao");
+      await gestion.dialogue().getByRole("button", { name: gestion.t("Enregistrer le lieu") }).click();
       await expect(gestion.dialogue().locator(".voucher, canvas, img, iframe").first()).toBeVisible();
     });
 
@@ -174,10 +182,16 @@ for (const [viewport, langue] of [[ORDINATEUR, "fr"], [ORDINATEUR, "en"], [TELEP
     test("payer un partenaire", async ({ gestion, page }) => {
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/du");
-      // Chaque ligne qui a un reste ouvre ses services, tous cochés, puis la fenêtre de paiement.
+      // Chaque ligne qui a un reste ouvre ses services (le passé est coché d'office), puis la fenêtre de paiement.
       const aPayer = page.locator(".du-ensemble button.principal:visible"); // dans la Comptabilité, un paiement par partenaire
       const avant = await aPayer.count();
       await aPayer.first().click();
+      // La fenêtre ne coche d'office que les services passés (D17) : on coche aussi ceux qui restent à venir.
+      const cases = gestion.dialogue().locator("input[type=checkbox]");
+      await expect(cases.first()).toBeVisible();
+      for (const c of await cases.all()) await c.check();
+      await expect(cases).toHaveCount(await cases.count());
+      expect(await gestion.dialogue().locator("input[type=checkbox]:not(:checked)").count()).toBe(0);
       await gestion.dialogue().locator("button.principal").click();
       await expect(gestion.bouton("Enregistrer le paiement", gestion.dialogue())).toBeVisible();
       await gestion.dialogue().getByLabel(gestion.t("Référence ou note"), { exact: true }).fill("VIREMENT ESSAI 42");

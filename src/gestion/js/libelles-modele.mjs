@@ -23,7 +23,7 @@ const EXCURSIONS = {
 };
 
 const TRANSFERTS = {
-  presentation: N_("Indiquez le client et sa course. La réservation et sa Booking confirmation se créent en même temps."),
+  presentation: N_("Indiquez le client et sa course. La réservation et sa confirmation de réservation se créent en même temps."),
   services: N_("Courses"),
   aucunService: N_("Aucune course pour l'instant. Ajoutez une course du catalogue, ou une course hors catalogue avec son pickup et son drop-off."),
   serviceManquant: N_("Ajoutez au moins une course."),
@@ -31,7 +31,7 @@ const TRANSFERTS = {
   libelleLigne: N_("Libellé de la course"),
   hotel: N_("Hôtel ou adresse"),
   exempleNote: N_("Vol, bagages volumineux, demande particulière"),
-  aideNote: N_("La remarque imprimée sur la Booking confirmation se saisit avec chaque course."),
+  aideNote: N_("La remarque imprimée sur la confirmation de réservation se saisit avec chaque course."),
   document: N_("Réservation"),
   numeroManquant: N_("Indiquez le numéro de réservation."),
   creer: N_("Créer la réservation"),

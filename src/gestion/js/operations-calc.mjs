@@ -156,6 +156,9 @@ export function dateTexte(iso, langue = langueActive()) {
 // Langue de ce que voit le client : la langue des documents de l'entreprise (réglage `documents.langue`, lot L7), jamais déduite du
 // libellé de la facture.
 export const langueClient = (regl) => langueDocuments(regl);
+// La langue d'un message au client qui dit ce qui arrive à son voyage (annulation de la fiche et de l'Assistant) : celle de l'entreprise, comme les modèles
+// WhatsApp (décision du 06.12.2026). Agence (sur mesure) en français, excursions et taxi en anglais, quelle que soit la langue réglée pour les documents.
+export const langueMessageEntreprise = (regl) => (!regl || !regl.fonctionnement || regl.fonctionnement === "sur_mesure" ? "fr" : "en");
 
 // Remplit les {variables} d'un gabarit ; une variable inconnue reste telle quelle, une variable vide disparaît.
 export function remplirGabarit(texte, vars = {}) {
@@ -780,7 +783,7 @@ export function statutPaiementVoucher({ total = 0, recu = 0, surPlace = false } 
 //      Un remboursement saisi baisse le reçu : l'alerte disparaît, le reste ne devient jamais négatif.
 // `reservations` : celles du dossier. Rend { parts: { [id]: { verse, reste } }, excedent, a_rembourser, trop_percu }.
 const arr2 = (x) => Math.round(x * 100) / 100;
-export function imputationDossier({ total = 0, recu = 0, reservations = [], annule = false } = {}) {
+export function imputationDossier({ total = 0, recu = 0, reservations = [], annule = false, garde = 0 } = {}) {
   let libre = arr2(Math.max(0, (Number(recu) || 0) - Math.max(0, Number(total) || 0)));
   const parts = {};
   // Dossier annulé (même sans annuler ses services) : rien n'est imputé, tout ce qui dépasse est à rembourser.
@@ -794,6 +797,8 @@ export function imputationDossier({ total = 0, recu = 0, reservations = [], annu
     parts[r.id] = { verse, reste: arr2(prix - verse) };
   }
   const annulation = !!annule || (reservations || []).some((r) => r && statutReservation(r.statut) === "annule");
+  // Le montant que la personne a décidé de garder (migration 266, « Garder le reste ») sort de l'alerte, jamais du reçu.
+  libre = arr2(Math.max(0, libre - (Number(garde) || 0)));
   return { parts, excedent: libre, a_rembourser: annulation ? libre : 0, trop_percu: annulation ? 0 : libre };
 }
 
@@ -1813,20 +1818,29 @@ export function contenuSansReservation(contenu, r, { nomPartenaire = () => "" } 
 }
 
 // ---- Contrôles avant d'envoyer un voucher ------------------------------------------------------------------------
-// Ce qui manque ou reste à vérifier sur la réservation. Renvoie des codes ; l'écran les traduit. Un voucher peut être envoyé quand même.
+// Ce qui manque ou reste à vérifier sur la réservation. Renvoie des codes ; l'écran les traduit. Un voucher peut être envoyé quand même, sauf s'il porte
+// « sans_lieu » (D20, 06.12.2026) : le lieu de pickup manque et rien ne s'imprimerait à sa place. « Rempli » veut dire au moins une lettre ou un chiffre (ni
+// espaces, ni tiret, ni caractère invisible). « lieu_adresse_client » (le voucher imprime l'hôtel de la fiche) reste un avertissement. Une location n'a pas de
+// pickup ; un billet ou une activité sans heure de pickup n'en imprime aucun : rien ne manque, « sans_heure » le dit. Une seule lecture pour tous les chemins.
+export const lieuRenseigne = (v) => /[\p{L}\p{N}]/u.test(String(v ?? ""));
 export function controlesVoucher(r, client = {}, type = "") {
   const codes = [];
   if (r.statut !== "confirme") codes.push("non_confirmee");
   if (!r.date_service) codes.push("sans_date");
   if (type !== "location") {
-    if (!String(r.heure_pickup || "").trim()) codes.push("sans_heure");
+    if (!lieuRenseigne(r.heure_pickup)) codes.push("sans_heure");
     // L'adresse d'une fiche partagée par une autre entreprise (ZTP) n'est pas un hôtel : le voucher n'a alors pas de lieu.
-    if (!String(r.lieu_pickup || "").trim()) codes.push(adresseHotel(client, r.entite_id).trim() ? "lieu_adresse_client" : "sans_lieu");
+    if (!lieuRenseigne(r.lieu_pickup)) {
+      if (lieuRenseigne(adresseHotel(client, r.entite_id))) codes.push("lieu_adresse_client");
+      else if (!((type === "billet" || type === "activite") && codes.includes("sans_heure"))) codes.push("sans_lieu");
+    }
   }
   // Retour au point de départ sans programme : le chauffeur ne saurait pas ce qui est prévu.
   if (estRetourDepart(r) && !String((r.details || {}).programme_trajet || "").trim()) codes.push("sans_programme");
   return codes;
 }
+// Le voucher est-il bloqué (D20) ? Vrai quand le lieu de pickup manque.
+export const voucherBloque = (r, client = {}, type = "") => controlesVoucher(r, client, type).includes("sans_lieu");
 
 // ---- Feuille du jour ---------------------------------------------------------------------------------------------
 // Les réservations d'une date, par partenaire, pour le chauffeur ou le capitaine : heure, client, téléphone, hôtel, personnes, prestation.

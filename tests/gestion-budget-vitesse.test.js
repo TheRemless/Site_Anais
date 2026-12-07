@@ -19,10 +19,10 @@ const construit = () => assert.ok(fs.existsSync(path.join(SITE, "b")), "_site/ge
 // Valeurs obtenues le 02.12.2026 (Ko compressés, nombres de fichiers et de requêtes). Le plafond est la valeur plus 10 %.
 const OBTENU = {
   codeAvantLesDonnees: 245.3, // le code qui doit arriver avant la première lecture de la base (435 avant)
-  codeDeLAccueil: 124.7, // chargé pendant cette lecture
+  codeDeLAccueil: 72.8, // chargé pendant cette lecture (06.12.2026 : Aujourd'hui n'embarque plus le point du soir ni les réservations, ils arrivent à l'idle)
   feuille: 47.7, // app.css et document.css (74 avant)
-  fichiersAnnonces: 40, // demandés par la page (69 avant)
-  avance: 202.7, // écrans des onglets, téléchargés au repos, une fois par version
+  fichiersAnnonces: 41, // demandés par la page (69 avant) ; 06.12.2026 : +1, la feuille aujourdhui.css
+  avance: 289.3, // écrans des onglets, téléchargés au repos, une fois par version (202.7 le 02.12 ; 06.12.2026, refonte : +80.3 déplacés depuis le code de l'accueil par Aujourd'hui, le point du soir et les réservations n'y sont plus, PR 484 ; +6.3 pour la fiche dossier, PR 487)
   requetesBase: 29, // lectures de la base à l'ouverture, boîte WhatsApp comprise (37 avant)
 };
 const tient = (nom, valeur) => assert.ok(valeur <= OBTENU[nom] * 1.1, `${nom} : ${Math.round(valeur * 10) / 10} pour un plafond de ${Math.round(OBTENU[nom] * 11) / 10}`);
@@ -92,7 +92,8 @@ test("budget : les requêtes de l'ouverture, toutes ensemble dès la deuxième o
 test("avance : la page dit les fichiers des écrans des onglets, présents ; un écran n'est importé d'avance que si tous ses fichiers sont déjà là", () => {
   construit();
   const ecrans = JSON.parse(page().index.match(/<meta name="gestion-ecrans" content='([^']+)'>/)[1]);
-  assert.deepEqual(Object.keys(ecrans), ["tableau", "whatsapp", "agent", "dossiers", "dossier", "reservations", "clients"]);
+  // Refonte de la coque : la feuille Dire (ouverte depuis la barre, aussi hors connexion) remplace l'Assistant, passé dans « Plus ».
+  assert.deepEqual(Object.keys(ecrans), ["tableau", "whatsapp", "dossiers", "dossier", "reservations", "clients", "dire"]);
   for (const [cle, fichiers] of Object.entries(ecrans)) for (const f of fichiers) assert.ok(f.startsWith("b/") && fs.existsSync(path.join(SITE, f)), `${cle} : ${f}`);
   const app = fs.readFileSync(path.join(RACINE, "src/gestion/js/app.mjs"), "utf8");
   const avance = app.slice(app.indexOf("function avancerEcransDesOnglets"), app.indexOf('const racine = document.getElementById("app")'));
@@ -107,7 +108,9 @@ test("build : la feuille d'un seul écran porte l'empreinte de son contenu, comm
   const code = fs.readdirSync(path.join(SITE, "b")).filter((f) => f.endsWith(".js")).map((f) => lire(`b/${f}`).toString()).join("\n");
   assert.ok(!/"css\/[\w-]+\.css"/.test(code), "aucune adresse css/ revalidée à chaque ouverture");
   const feuilles = [...new Set([...code.matchAll(/"(b\/[\w-]+-[0-9a-f]{10}\.css)"/g)].map((m) => m[1]))];
-  assert.equal(feuilles.length, 7, feuilles.join(", "));
+  // Sept feuilles d'écran, plus css/fiche.css (fiche dossier, 06.12.2026), css/assistant.css (cartes d'annulation, de météo et de rappels, historique),
+  // css/retours.css (lot Signaler) et css/listes.css (lot Listes) : posées par le code des écrans, jamais annoncées par la page.
+  assert.equal(feuilles.length, 11, feuilles.join(", "));
   for (const f of feuilles) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 

@@ -1,6 +1,6 @@
 // Changer le jour, l'heure, le lieu ou les personnes d'une réservation depuis sa carte. Rien n'est envoyé au prestataire : Anaïs lui écrit
 // elle-même (Jérémy, 14.11.2026), et le dossier n'entre dans l'outil qu'une fois la place confirmée.
-import { etat, modifier } from "../etat.mjs";
+import { etat, modifier, modeExcursions } from "../etat.mjs";
 import { h, champ, modal, toast } from "../ui.mjs";
 import { suivreFacture, appliquerChangements, synchroniserDatesDossier, apercuFacture, texteRaisonEnfant } from "./suivi-facture.mjs";
 import { formatMontant } from "../calc.mjs";
@@ -35,9 +35,10 @@ export function changerReservation(r, apres) {
   const nombre = (i) => Math.max(0, Math.floor(Number(i.value) || 0));
   const champs = () => ({ date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { ...p, adultes: nombre(adultes), enfants: nombre(enfants), ...(p.bebes > 0 ? { bebes: nombre(bebes) } : {}) } });
   // Un seul chemin : la facture suit la date et les personnes (total montré, confirmation si elle est partie), puis la réservation.
-  async function sauver() {
+  // `base` : la réservation telle qu'elle est avant cet enregistrement (la version à jour pour défaire un report).
+  async function sauver(message = null, base = r) {
     const valeurs = champs();
-    const suivi = await suivreFacture(r, valeurs, { avant: { date_service: r.date_service, personnes: r.personnes }, apres: { date_service: valeurs.date_service, personnes: valeurs.personnes }, montantSuit: true });
+    const suivi = await suivreFacture(base, valeurs, { avant: { date_service: base.date_service, personnes: base.personnes }, apres: { date_service: valeurs.date_service, personnes: valeurs.personnes }, montantSuit: true });
     if (!suivi) return false;
     try {
       await appliquerChangements(suivi.changements);
@@ -46,8 +47,8 @@ export function changerReservation(r, apres) {
       return false;
     }
     const extra = suivi.montantVente !== null ? { montant_vente: suivi.montantVente } : {};
-    const fait = await enregistrer(r, { ...valeurs, ...extra }, apres, suivi.ecartRestant && suivi.ecartRestant.length ? `${tr("Réservation modifiée.")} ${tr("La facture garde l'ancienne valeur, à corriger dans la facture :")} ${suivi.ecartRestant.join(" ; ")}` : tr("Réservation modifiée."));
-    if (fait && (valeurs.date_service || null) !== (r.date_service || null)) await synchroniserDatesDossier(r.dossier_id);
+    const fait = await enregistrer(base, { ...valeurs, ...extra }, apres, suivi.ecartRestant && suivi.ecartRestant.length ? `${tr("Réservation modifiée.")} ${tr("La facture garde l'ancienne valeur, à corriger dans la facture :")} ${suivi.ecartRestant.join(" ; ")}` : message ?? tr("Réservation modifiée."));
+    if (fait && (valeurs.date_service || null) !== (base.date_service || null)) await synchroniserDatesDossier(base.dossier_id);
     return fait;
   }
   // Le nouveau total de la facture, recalculé à chaque saisie (date, adultes, enfants), comme le promet l'aide de la fenêtre.
@@ -63,6 +64,48 @@ export function changerReservation(r, apres) {
     apercu.textContent = [place && a.avant === a.apres ? "" : total, place, a.enfantAjoute ? tr("La ligne enfant est ajoutée au tarif enfant du catalogue.") : "", a.raison ? texteRaisonEnfant(a.raison) : ""].filter(Boolean).join(" ");
   };
   for (const i of [date, adultes, enfants]) i.addEventListener("input", majApercu);
+  // Prévenir sans bloquer (D15) : une nouvelle date passée, ou après la fin du contrat du partenaire. Le code des avertissements se charge à la première
+  // saisie de date (avertissements-saisie.mjs) : la fenêtre s'ouvre sans lui.
+  const avert = h("div", { "aria-live": "polite" });
+  date.addEventListener("input", () => {
+    const saisie = date.value;
+    // Si la date a encore changé pendant le chargement, la dernière saisie l'emporte.
+    import("./avertissements-saisie.mjs").then((m) => date.value === saisie && m.avertirChangementDate(avert, { reservation: r, date: saisie }));
+  });
+  // D6 (maquette, branché à l'assemblage) : « Reporter, date à fixer » retire la date et l'heure par le même chemin que « Enregistrer » (la facture suit,
+  // confirmation si elle est partie), dit « Défaire » (même chemin, date et heure d'avant), puis propose le message au client (modèles du dossier, rien ne
+  // part tout seul). La raison du report n'est pas supposée : « autre » d'office, la météo se choisit dans la fenêtre. Excursions et taxi.
+  const reportable = !!r.date_service && modeExcursions();
+  let reportEnCours = false;
+  async function reporter() {
+    if (reportEnCours) return;
+    reportEnCours = true;
+    const dateOrigine = r.date_service;
+    const avant = { date: date.value, heure: heure.value };
+    try {
+      date.value = "";
+      heure.value = "";
+      if (!(await sauver(""))) {
+        date.value = avant.date;
+        heure.value = avant.heure;
+        majApercu();
+        return;
+      }
+    } finally {
+      reportEnCours = false;
+    }
+    fermer();
+    // La fenêtre du message, refermée si le report est défait (son texte dirait encore « reporté »).
+    let fermerMessage = null;
+    const remettre = async () => {
+      if (typeof fermerMessage === "function") fermerMessage();
+      date.value = avant.date;
+      heure.value = avant.heure;
+      await sauver(tr("Report défait."), courante(r));
+    };
+    toast(tr("Reporté, date à fixer."), false, { action: tr("Défaire"), faire: remettre });
+    import("./messages.mjs").then((m) => m.ouvrirModelesWhatsApp({ dossierId: r.dossier_id, reservationId: r.id, dateOrigine })).then((f) => (fermerMessage = f));
+  }
   const fermer = modal(
     tr("Changer la réservation"),
     h(
@@ -70,11 +113,13 @@ export function changerReservation(r, apres) {
       { class: "modal-corps changer-reservation" },
       h("p", { class: "aide" }, r.libelle),
       h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), date), champ(tr("Heure de pickup"), heure)),
+      avert,
       champ(tr("Lieu de pickup"), lieu),
       h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), adultes), champ(tr("Enfants"), enfants), p.bebes > 0 ? champ(tr("Bébés"), bebes) : null),
       h("p", { class: "aide" }, tr("La facture suit la date et les personnes : le nouveau total s'affiche avant l'enregistrement.")),
       apercu,
       h("div", { class: "actions" },
+        reportable ? h("button", { class: "secondaire", type: "button", onclick: reporter }, tr("Reporter, date à fixer")) : null,
         h("button", { class: "principal", type: "button", onclick: async () => { if (await sauver()) { fermer(); } } }, tr("Enregistrer"))
       )
     ),

@@ -61,7 +61,7 @@ const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schem
 // Les montants à confirmer d'un refus « montant_a_confirmer » de whatsapp-envoi (nombres seulement).
 const montantsLus = (lu) => (lu && Array.isArray(lu.a_confirmer) ? lu.a_confirmer.map(Number).filter((x) => Number.isFinite(x) && x > 0) : []);
 // `parts`, `a_rembourser`, `trop_percu` (migration 131) : la part du reçu imputée à chaque service payé sur place, calculée par la base.
-const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0 } : dossier);
+const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0, garde: Number(r.garde) || 0 } : dossier);
 
 // Le catalogue (partenaires, tarifs, trajets et leurs nets) pèse l'essentiel de la lecture et ne change presque jamais : à la synchronisation de chaque minute on ne le relit
 // que s'il a changé (nombre de lignes, ou dernière modification des tables qui en ont une), ou au plus tard après un quart d'heure (les nets n'ont pas de date de modification).
@@ -143,6 +143,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if ("net" in l) { if (nets[l.id] !== undefined) aEcrire[l.id] = nets[l.id]; }
         else if (ancien[l.id] !== undefined && ancien[l.id] !== null) aEcrire[l.id] = ancien[l.id];
       }
+      // Une ligne sortie du document (service annulé avec retrait de la facture, migration 267) garde son net : « Rétablir » la remet avec lui.
+      const presentes = new Set((contenuComplet.lignes || []).map((l) => l && l.id));
+      for (const [id, net] of Object.entries(ancien)) if (!presentes.has(id) && net !== null && net !== undefined && !(id in aEcrire)) aEcrire[id] = net;
     }
     if (aEcrire) {
       verifie(await sb.from("documents_nets").upsert({ document_id: ligne.id, entite_id: ligne.entite_id, nets: aEcrire }).select());
@@ -593,6 +596,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
 
   return {
     mode: "supabase",
+    // Les gestes de la fiche dossier (migrations 265 à 267) : le code se charge à l'ouverture d'une fiche, pas au démarrage.
+    ...Object.fromEntries(["paiementRetirer", "paiementRetablir", "resteGarder", "resteRouvrir", "servicesAnnuler", "annulationDefaire", "annulationPrevenue", "servicesRetablir", "annexesDossier"].map((nom) => [nom, async (...a) => (await import("./store-supabase-fiche.mjs")).methodesFicheBase({ sb, verifie })[nom](...a)])),
     ecouter,
     ecouterWhatsApp,
     // L'Assistant en équipe (migration 133) : les conversations et les cartes de l'équipe en direct, sur un canal à part. Seul le nom de la
@@ -888,6 +893,15 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data || null;
     },
+    // D18 (b), migration 280 : remettre en attente une demande traitée. { ok, motif, demande } ; null si la base n'a pas encore la fonction.
+    async demandeSiteRouvrir(demandeId) {
+      const { data, error } = await sb.rpc("demande_site_rouvrir", { p_demande: demandeId });
+      if (error) {
+        if (error.code === "PGRST202" || error.code === "42883" || /does not exist|Could not find the function/i.test(error.message || "")) return null;
+        throw new Error(error.message);
+      }
+      return data || null;
+    },
     async whatsappRelierApresDemande(demandeId) {
       const { data, error } = await sb.rpc("whatsapp_relier_apres_demande", { p_demande: demandeId });
       if (error) {
@@ -1116,6 +1130,35 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async agentArgent(id, geste = null, defaire = null) {
       return verifieAvecCode(await sb.rpc("agent_argent", { p_carte: id, p_geste: geste, p_defaire: defaire }));
     },
+    // Une carte d'annulation (migration 270, au-dessus de services_annuler de la 267) : les services, la facture et le dossier s'écrivent ensemble ou pas du tout.
+    // `geste` : { motif, services: [{ id, vu, lignes }], documents: [{ id, vu, contenu }] } ; les contenus partent SANS prix nets (comme tout document). Sans `geste` : défaire.
+    async agentAnnulation(id, geste = null) {
+      const sans = geste && Array.isArray(geste.documents) ? { ...geste, documents: geste.documents.map((x) => ({ ...x, contenu: separerNets(x.contenu).contenu })) } : geste;
+      return verifieAvecCode(await sb.rpc("agent_annulation", { p_carte: id, p_geste: sans }));
+    },
+    // Les services d'un dossier tels qu'ils sont en base maintenant (statut, version) : la carte d'annulation les relit avant d'écrire.
+    async reservationsDuDossier(dossierId) {
+      return verifie(await sb.from("reservations").select("*").eq("dossier_id", dossierId));
+    },
+    // Défaire une carte hors argent (migration 271) : garder de quoi revenir en arrière à la validation, puis marquer la carte défaite.
+    async agentNoterDefaire(id, defaire) {
+      return verifieAvecCode(await sb.rpc("agent_noter_defaire", { p_carte: id, p_defaire: defaire }));
+    },
+    async agentMarquerDefait(id) {
+      return verifieAvecCode(await sb.rpc("agent_marquer_defait", { p_carte: id }));
+    },
+    // « Ce que l'Assistant a fait » (#/agent/historique) : les cartes validées de l'entreprise que la base laisse voir (les miennes, ou celles de l'équipe pour l'administration),
+    // les plus récentes d'abord. Aucune migration : agent_cartes garde déjà qui a décidé, quand, et ce qui a été écrit (resultat).
+    async agentHistorique(entiteId, limite = 100) {
+      const cols = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le, decide_par, resultat, agent_conversations!inner(entite_id)";
+      let r = await sb.from("agent_cartes").select(cols).eq("statut", "validee").eq("agent_conversations.entite_id", entiteId).order("decide_le", { ascending: false, nullsFirst: false }).limit(limite);
+      if (colonneAbsente(r.error, "resultat")) r = await sb.from("agent_cartes").select(cols.replace(", resultat", "")).eq("statut", "validee").eq("agent_conversations.entite_id", entiteId).order("decide_le", { ascending: false, nullsFirst: false }).limit(limite);
+      return (verifie(r) || []).map(({ agent_conversations: _, ...carte }) => carte);
+    },
+    // Le message au client est ouvert : l'annulation ne se défait plus d'un clic.
+    async agentAnnulationMessage(id) {
+      return verifieAvecCode(await sb.rpc("agent_annulation_message", { p_carte: id }));
+    },
     async agentCarte(id, statut) {
       const COL_CARTE = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le";
       let r = await sb.from("agent_cartes").update({ statut }).eq("id", id).select(`${COL_CARTE}, decide_par, resultat`).single();
@@ -1267,6 +1310,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         return { erreur: "hors_ligne" };
       }
     },
+    // Signaler, retours et journal d'usage (lot du 06.12.2026, migrations 275 à 277) : l'accès se charge à la demande, avec le client de la session.
+    retoursAcces: async () => (await import("./retours-acces.mjs")).creerAcces({ sb, config }),
     // Table des temps de trajet de référence (migration 52). null tant que la table manque.
     async tempsTrajets(entiteId) {
       const { data, error } = await sb.from("temps_trajets").select("id, entite_id, de, vers, cle, mode, duree_min, ferry, marge_min, source, source_date, a_verifier, origine, maj_le").eq("entite_id", entiteId).order("de").limit(2000);
@@ -1925,14 +1970,24 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       for (let i = 0; i < ids.length; i += 100) out.push(...(verifie(await sb.from("reservations_nets").select("*").in("reservation_id", ids.slice(i, i + 100))) || []));
       return out;
     },
+    // L'état de ces services en base (annulé, payé sur place, dossier annulé), relu avant d'ouvrir la fenêtre « Payer » (refonte D17) : un collègue a pu
+    // annuler le service depuis l'affichage. Les droits de la personne s'appliquent comme pour toute lecture.
+    async etatReservations(ids) {
+      const lignes = [];
+      for (let i = 0; i < ids.length; i += 100) lignes.push(...(verifie(await sb.from("reservations").select("id, statut, paye_sur_place, dossier_id").in("id", ids.slice(i, i + 100))) || []));
+      const dossiers = [...new Set(lignes.map((x) => x.dossier_id))];
+      const annules = new Map();
+      for (let i = 0; i < dossiers.length; i += 100) for (const d of verifie(await sb.from("dossiers").select("id, annule").in("id", dossiers.slice(i, i + 100))) || []) annules.set(d.id, !!d.annule);
+      return lignes.map((x) => ({ ...x, paye_sur_place: !!x.paye_sur_place, dossier_annule: annules.get(x.dossier_id) === true }));
+    },
     async resumeDossier(id) {
       const d = verifie(await sb.from("dossiers").select("*").eq("id", id).maybeSingle());
       if (!d) return null;
       return fusion(d, verifie(await sb.from("dossiers_resume").select("*").eq("dossier_id", id).maybeSingle()));
     },
     async dossierComplet(id) {
-      const [dossier, documents, paiements] = await Promise.all([this.resumeDossier(id), sb.from("documents").select("*").eq("dossier_id", id).order("created_at"), sb.from("paiements").select("*").eq("dossier_id", id).order("date")]);
-      return { dossier, documents: await avecNets(verifie(documents)), paiements: verifie(paiements) };
+      const [dossier, documents, paiements, annexes] = await Promise.all([this.resumeDossier(id), sb.from("documents").select("*").eq("dossier_id", id).order("created_at"), sb.from("paiements").select("*").eq("dossier_id", id).order("date"), this.annexesDossier(id)]);
+      return { dossier, documents: await avecNets(verifie(documents)), paiements: verifie(paiements), ...annexes };
     },
     async documentComplet(docId) {
       const doc = verifie(await sb.from("documents").select("dossier_id").eq("id", docId).maybeSingle());

@@ -26,6 +26,10 @@ import { partenaireDeTaxi, chauffeurRegle } from "../voucher-rapide-calc.mjs";
 import { imposerTotal, estCarnet } from "../demandes-site-calc.mjs";
 import { refDeLaPage } from "../carnet-colle.mjs";
 import { telephoneDepuisWhatsApp, entreprisesVoisines } from "../telephone-carte-calc.mjs";
+import { entreeMontant, montrerCompris } from "./champ-montant.mjs";
+// La fenêtre « Modifier » d'une demande du site arrive avec celle-ci : un fichier à part, pas un point de chargement de plus.
+export { ouvrirModifier } from "./demandes-site-modifier.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { verifierTelephoneClient, messageTelephone } from "../client-calc.mjs";
 
 // Le plus long qu'une validation d'un geste attend la liste des hôtels situés avant de créer le dossier.
@@ -476,16 +480,21 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
 
   // Retour au point de départ : le prix convenu, tapé ici, devient la ligne du service (« Round trip from Lanta Sand Resort: Old Town tour »).
   // Le libellé suit le lieu et le programme saisis dans le bloc du voucher ; chez Taxi, la course est celle du chauffeur de l'entreprise.
-  function prixRetour(sv) {
-    const input = h("input", { id: `svc${sv.id}-prix`, type: "number", min: "0", step: "any", inputmode: "decimal", placeholder: tr("Prix ({devise})", { devise }), "aria-label": tr("Prix convenu ({devise})", { devise }), value: sv.prixRetour ?? "", onchange: (e) => {
-      const v = e.target.value.trim();
-      sv.prixRetour = v === "" ? null : Number(v);
-      majLigneRetour(sv);
+  // Le prix convenu tapé, lu comme partout. Refusé : le service reste sans prix (la création s'arrête dessus) et le texte reste au champ.
+  function champPrix(sv, cle, appliquer) {
+    const input = entreeMontant({ id: `svc${sv.id}-prix`, placeholder: tr("Prix ({devise})", { devise }), "aria-label": tr("Prix convenu ({devise})", { devise }), value: sv.prixTexte ?? sv[cle] ?? "", onchange: () => {
+      const lu = lireMontant(input.value);
+      sv[cle] = lu.erreur ? null : lu.valeur;
+      sv.prixTexte = lu.erreur && lu.erreur !== "vide" ? input.value : null;
+      appliquer(sv);
       majService(sv);
       majTotal();
     } });
-    return input;
+    const bloc = h("span", { class: "montant-bloc" }, input);
+    montrerCompris(input, devise, lireMontant);
+    return bloc;
   }
+  const prixRetour = (sv) => champPrix(sv, "prixRetour", majLigneRetour);
   // Transfert privé hors catalogue : « Lanta Sand Resort → The Scene, Ao Nang · Hors catalogue : indiquez le prix convenu. »
   const deVersLibre = (sv) => ({ de: ((sv.saisie && sv.saisie.lieu) || sv.transfertLibre.de || "").trim(), vers: (((sv.saisie && sv.saisie.details) || {}).drop_off || sv.transfertLibre.vers || "").trim() });
   const texteLibre = (sv) => {
@@ -496,15 +505,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     const n = sv.noeuds && sv.noeuds.titre && sv.noeuds.titre.querySelector(".dsv-detail");
     if (n && sv.transfertLibre && (!sv.lignesCustom || sv.ligneLibre)) n.textContent = texteLibre(sv);
   };
-  function prixLibre(sv) {
-    return h("input", { id: `svc${sv.id}-prix`, type: "number", min: "0", step: "any", inputmode: "decimal", placeholder: tr("Prix ({devise})", { devise }), "aria-label": tr("Prix convenu ({devise})", { devise }), value: sv.prixLibre ?? "", onchange: (e) => {
-      const v = e.target.value.trim();
-      sv.prixLibre = v === "" ? null : Number(v);
-      majLigneLibre(sv);
-      majService(sv);
-      majTotal();
-    } });
-  }
+  const prixLibre = (sv) => champPrix(sv, "prixLibre", majLigneLibre);
   function majLigneLibre(sv) {
     if (!sv.transfertLibre || (sv.lignesCustom && !sv.ligneLibre)) return;
     if (sv.prixLibre === null || sv.prixLibre === undefined || !(sv.prixLibre >= 0)) {
@@ -526,7 +527,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     sv.retourDepart = null;
     if (sv.ligneRetour) sv.lignesCustom = null;
     sv.ligneRetour = null;
-    sv.prixRetour = null;
+    sv.prixRetour = sv.prixTexte = null;
     // Le bloc du voucher se refait sur la nouvelle offre (après l'événement en cours) ; la saisie (lieu, drop-off, aller simple) est gardée.
     setTimeout(() => (majService(sv), majTotal()));
   }
@@ -554,6 +555,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       // Une ligne prise dans la base remplace le prix tapé d'un retour au point de départ ou d'un transfert hors catalogue.
       if (sv.ligneRetour) (sv.lignesCustom = null), (sv.ligneRetour = null), (sv.prixRetour = null);
       if (sv.ligneLibre) (sv.lignesCustom = null), (sv.ligneLibre = null), (sv.prixLibre = null);
+      sv.prixTexte = null;
       sv.lignesCustom = [...(sv.lignesCustom || []), ...lignes];
       const premiere = lignes.find((l) => l.date_service);
       if (!sv.date && premiere) {

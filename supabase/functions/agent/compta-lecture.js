@@ -353,7 +353,7 @@ var MODELES = [
     id: "transfers",
     fonctionnement: "taxi",
     nom: N_("Transferts et taxi"),
-    description: N_("Booking confirmation sans facture, le client paie le chauffeur, commissions des chauffeurs.")
+    description: N_("Confirmation de réservation sans facture, le client paie le chauffeur, commissions des chauffeurs.")
   }
 ];
 var MODELE_DEFAUT = "travel_planner";
@@ -822,8 +822,8 @@ var TEXTES_FR = {
   msg_jour_bateau: "excursion",
   msg_jour_transfert: "transfert",
   msg_jour_activite: "activité",
-  message_voucher: "Merci d'avoir réservé avec {entreprise}. ✨\n\nVoici votre voucher. Gardez-le sur votre téléphone pour le jour de votre {jour}.\nDites-nous si tout est correct.\n\n{pickup}\n\nEn cas de changement, merci de nous prévenir dès que possible.\n\nBonne journée ☀️\n{entreprise} 🌴",
-  message_booking: "Merci d'avoir choisi {ENTREPRISE}. ✨\n\nVoici votre confirmation. Montrez-la au chauffeur à la prise en charge.\nDites-nous si tout est correct.\n\n{paiement}\n\nEn cas de changement, merci de nous prévenir dès que possible.\n\nBonne journée ☀️\n{ENTREPRISE} 🌴",
+  message_voucher: "Merci d'avoir réservé avec {entreprise}. ✨\n\nVoici votre voucher. Gardez-le sur votre téléphone pour le jour de votre {jour}.\nDites-nous si tout est correct.\n\n{pickup}\n\nEn cas de changement, merci de nous prévenir dès que possible.\n\nBonne journée ☀️",
+  message_booking: "Merci d'avoir choisi {ENTREPRISE}. ✨\n\nVoici votre confirmation. Montrez-la au chauffeur à la prise en charge.\nDites-nous si tout est correct.\n\n{paiement}\n\nEn cas de changement, merci de nous prévenir dès que possible.\n\nBonne journée ☀️",
   // Titres de l'image et du fichier
   fichier_voucher: "Voucher",
   fichier_booking: "Confirmation de réservation",
@@ -1007,7 +1007,7 @@ var HISTORIQUE_190 = Object.freeze({
 });
 var GROUPES_BOOKING_SECRET = [
   {
-    titre: N_("Booking confirmation des transferts payés au chauffeur"),
+    titre: N_("Confirmation de réservation des transferts payés au chauffeur"),
     cles: [
       ["bs_intro", "We’re happy to confirm your transport reservation details:"],
       ["bs_info", "IMPORTANT INFORMATION & PAYMENT:"],
@@ -1040,8 +1040,8 @@ var AUTRES_TEXTES = {
   msg_jour_bateau: "trip",
   msg_jour_transfert: "transfer",
   msg_jour_activite: "activity",
-  message_voucher: "Thank you for booking with {entreprise}. ✨\n\nPlease find your voucher attached and keep it on your phone for the day of your {jour}.\nLet us know if everything is correct.\n\n{pickup}\n\nIf anything changes, please let us know as soon as possible.\n\nHave a nice day ☀️\n{entreprise} 🌴",
-  message_booking: "Thank you for choosing {ENTREPRISE}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\n{paiement}\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️\n{ENTREPRISE} 🌴",
+  message_voucher: "Thank you for booking with {entreprise}. ✨\n\nPlease find your voucher attached and keep it on your phone for the day of your {jour}.\nLet us know if everything is correct.\n\n{pickup}\n\nIf anything changes, please let us know as soon as possible.\n\nHave a nice day ☀️",
+  message_booking: "Thank you for choosing {ENTREPRISE}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\n{paiement}\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️",
   fichier_voucher: "Voucher",
   fichier_booking: "Booking confirmation",
   fichier_vouchers: "Vouchers",

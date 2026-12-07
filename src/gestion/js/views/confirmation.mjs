@@ -90,7 +90,7 @@ export function ouvrirConfirmation(texteInitial = "", options = {}) {
     champ("sieges_bebe", tr("Sièges bébé"), nombre()),
     champ("sans_siege", tr("Aucun siège"), h("input", { type: "checkbox" }), "cc-case"),
     champ("prix", tr("Prix (payé au chauffeur)"), h("input", { type: "text", inputmode: "decimal", autocomplete: "off" })),
-    champ("remarques", tr("Remarque imprimée sur la Booking confirmation"), h("textarea", { rows: 2 }), "cc-large"),
+    champ("remarques", tr("Remarque imprimée sur la confirmation de réservation"), h("textarea", { rows: 2 }), "cc-large"),
     champ("notes", tr("Note interne du dossier (jamais imprimée)"), h("textarea", { rows: 2 }), "cc-large")
   );
   const majTrajet = () => {
@@ -158,7 +158,7 @@ export function ouvrirConfirmation(texteInitial = "", options = {}) {
 
   const ignorees = h("div", { class: "cc-ignorees" });
   const etatCreation = h("div", { class: "cc-etat", role: "status" });
-  const bouton = h("button", { class: "principal", type: "button", onclick: () => creer() }, tr("Créer le dossier et la Booking confirmation"));
+  const bouton = h("button", { class: "principal", type: "button", onclick: () => creer() }, tr("Créer le dossier et la confirmation de réservation"));
 
   // ---- Lecture du texte ---------------------------------------------------------------------------------------------------
   function lire() {
@@ -259,7 +259,7 @@ export function ouvrirConfirmation(texteInitial = "", options = {}) {
       const nom = (entitesAccessibles().find((x) => x.id === cible) || {}).nom || "";
       etatCreation.replaceChildren(h("p", { class: "cc-erreur" }, tr("La création dans {entreprise} n'a pas abouti : {message}. Rien n'est créé deux fois : réessayez.", { entreprise: nom, message: err.message })));
       bouton.disabled = false;
-      bouton.textContent = tr("Créer le dossier et la Booking confirmation");
+      bouton.textContent = tr("Créer le dossier et la confirmation de réservation");
       return { ok: false, motif: tr("La création dans {entreprise} n'a pas abouti : {message}.", { entreprise: nom, message: err.message }) };
     }
   }
@@ -322,7 +322,7 @@ export function blocBookingConfirmation(v) {
       const nom = nomFichierLangue(v.numero || numeroVoucher(d.ref || "", v.index || 1), nomClient(v.client), estBookingConfirmation(v.reservation, v.type, etat.db.reglages), textesVoucher(etat.db.reglages, langueDeLaReservation(v.reservation, etat.db.reglages)));
       const fichier = new File([blob], nom, { type: "image/png" });
       const url = URL.createObjectURL(blob);
-      image.replaceChildren(h("img", { src: url, alt: "Booking confirmation" }));
+      image.replaceChildren(h("img", { src: url, alt: tr("Confirmation de réservation") }));
       const chemin = moyen([fichier]);
       const dire = (t, erreur = false) => message.replaceChildren(h("p", { class: erreur ? "cc-erreur" : "aide" }, t));
       // replaceChildren écrirait « null » : seulement les boutons qui ont un sens sur cet appareil.

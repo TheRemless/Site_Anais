@@ -277,6 +277,9 @@
    "authenticated"
   ],
   "demande_essai_suivre()": [],
+  "demande_site_rouvrir(uuid)": [
+   "authenticated"
+  ],
   "demande_site_delier(uuid)": [
    "authenticated"
   ],
@@ -291,6 +294,12 @@
    "service_role"
   ],
   "documents_supprimes(uuid)": [
+   "authenticated"
+  ],
+  "dossier_argent_bouge_depuis(uuid,timestamp with time zone)": [
+   "authenticated"
+  ],
+  "dossier_argent_empreinte(uuid)": [
    "authenticated"
   ],
   "dossier_comptable(uuid)": [],
@@ -617,6 +626,9 @@
   "peut_vider_fichier(text,text)": [
    "authenticated"
   ],
+  "peut_voir_retours()": [
+   "authenticated"
+  ],
   "plus_grand_numero_ref(uuid,integer)": [],
   "preparer_releve_fiduciaire(uuid,text,date)": [
    "authenticated"
@@ -687,6 +699,9 @@
    "authenticated",
    "service_role"
   ],
+  "purger_usage(integer)": [
+   "service_role"
+  ],
   "purger_whatsapp(uuid)": [
    "service_role"
   ],
@@ -726,6 +741,7 @@
   "quota_ia_voit_dollars()": [],
   "recalculer_dossier(uuid)": [],
   "recalculer_dossier_annule()": [],
+  "recalculer_dossier_garde()": [],
   "recalculer_dossier_service()": [],
   "reessayer_agent_reponse(uuid,uuid)": [
    "authenticated"
@@ -769,6 +785,36 @@
    "authenticated"
   ],
   "retirer_option_supprimee()": [],
+  "retour_en_json(uuid)": [],
+  "retour_envoyer(jsonb)": [
+   "authenticated"
+  ],
+  "retour_etat(uuid,text)": [
+   "authenticated"
+  ],
+  "retour_notifier(retours,text,text,uuid)": [],
+  "retour_preciser(uuid,text,boolean)": [
+   "authenticated"
+  ],
+  "retour_prenom(uuid)": [],
+  "retour_regle(uuid)": [
+   "authenticated"
+  ],
+  "retour_repondre(uuid,text,text)": [
+   "authenticated"
+  ],
+  "retour_retirer(uuid)": [
+   "authenticated"
+  ],
+  "retour_supprimer(uuid)": [
+   "authenticated"
+  ],
+  "retour_ticket(uuid,integer,text)": [
+   "service_role"
+  ],
+  "retours_lus(uuid[])": [
+   "authenticated"
+  ],
   "sauvegarde_etat()": [
    "authenticated"
   ],
@@ -804,6 +850,27 @@
    "authenticated"
   ],
   "travail_depuis(uuid,timestamp with time zone)": [],
+  "usage_accepter()": [
+   "authenticated"
+  ],
+  "usage_effacer()": [
+   "authenticated"
+  ],
+  "usage_envoyer(uuid,jsonb,jsonb,jsonb)": [
+   "authenticated"
+  ],
+  "usage_etat()": [
+   "authenticated"
+  ],
+  "usage_pause(boolean)": [
+   "authenticated"
+  ],
+  "usage_retirer()": [
+   "authenticated"
+  ],
+  "usage_synthese(uuid,timestamp with time zone)": [
+   "authenticated"
+  ],
   "valider_cartes_ameliorations_envoyees()": [],
   "verifier_acces_partenaire()": [],
   "verifier_droits_role()": [],

@@ -1,15 +1,16 @@
 // Saisie rapide d'un net ou d'une commission manquants : un champ, puis Enregistrer, sans ouvrir la fiche de la réservation (Jérémy, 17.11.2026).
 // Proposée depuis « À vérifier » (contrôles « sans net » et « sans commission ») et sur la carte du service dans le dossier.
 // Réservée au droit « partenaires.nets » (avec l'écriture des dossiers). Rien en Taxi.
-import { etat, peut, modeTaxi, netReservation, enregistrerLie } from "../etat.mjs";
-import { h, toast, saisie, erreurChamp } from "../ui.mjs";
-import { champSaisieRapide, montantSaisi } from "../nets-reservation-calc.mjs";
+import { etat, peut, modeTaxi, netReservation, enregistrerLie, reglages } from "../etat.mjs";
+import { h, toast, erreurChamp } from "../ui.mjs";
+import { entreeMontant, montrerCompris, refusMontant } from "./champ-montant.mjs";
+import { champSaisieRapide } from "../nets-reservation-calc.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { personnesTexte } from "../operations-calc.mjs";
 import { tr, langueActive } from "../i18n.mjs";
 
 export const droitsSaisieRapide = () => ({ nets: peut("partenaires.nets"), ecrit: peut("dossiers.ecrire"), taxi: modeTaxi() });
 
-const ERREURS = { vide: () => tr("Indiquez un montant."), invalide: () => tr("Montant non reconnu : des chiffres seulement, par exemple 1200 ou 1200,50."), negatif: () => tr("Le montant ne peut pas être négatif.") };
 
 // Le petit formulaire d'un service, ou null quand il n'y a rien à compléter. `apres` : appelé une fois enregistré (rafraîchir l'écran).
 export function saisieRapideNet(r, { apres = () => {} } = {}) {
@@ -19,7 +20,11 @@ export function saisieRapideNet(r, { apres = () => {} } = {}) {
   if (!quoi) return null;
   const net = quoi === "net_prevu";
   const id = `sr-${net ? "net" : "com"}-${r.id}`;
-  const entree = saisie(h("input", { id, placeholder: net ? tr("Net total") : tr("Commission") }), "montant");
+  const entree = entreeMontant({ id, placeholder: net ? tr("Net total") : tr("Commission") });
+  const zone = h("div", { class: "montant-bloc" }, entree);
+  montrerCompris(entree, () => reglages().devise, lireMontant);
+  // D15 : un net au-dessus du prix de vente du service est dit, sans rien bloquer (saisie-net-avertissement.mjs, chargé à la demande).
+  if (net) entree.addEventListener("input", () => import("./saisie-net-avertissement.mjs").then((m) => m.avertir(zone, entree, r)));
   const bouton = h("button", { class: "principal petit", type: "submit" }, tr("Enregistrer"));
   const personnes = personnesTexte(r.personnes || {}, langueActive());
   const aide = net
@@ -32,9 +37,9 @@ export function saisieRapideNet(r, { apres = () => {} } = {}) {
       novalidate: true,
       onsubmit: async (e) => {
         e.preventDefault();
-        const m = montantSaisi(entree.value);
+        const m = lireMontant(entree.value);
         if (m.erreur) {
-          erreurChamp(entree, ERREURS[m.erreur]());
+          erreurChamp(entree, m.erreur === "vide" ? tr("Indiquez un montant.") : refusMontant(m.erreur));
           return entree.focus();
         }
         erreurChamp(entree, null);
@@ -51,7 +56,7 @@ export function saisieRapideNet(r, { apres = () => {} } = {}) {
       },
     },
     h("label", { class: "etiquette", for: id }, net ? tr("Net prévu manquant") : tr("Commission prévue manquante")),
-    h("div", { class: "saisie-rapide-ligne" }, entree, bouton),
+    h("div", { class: "saisie-rapide-ligne" }, zone, bouton),
     h("p", { class: "aide" }, aide)
   );
 }

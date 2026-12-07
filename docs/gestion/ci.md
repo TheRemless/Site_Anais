@@ -6,7 +6,7 @@ La CI (`.github/workflows/ci.yml`) tourne sur chaque PR et sur master après cha
 |---|---|---|
 | `test` | Cliquet des plafonds contre la base, build du site, `npm test` (calculs et données, sans écran), contrôles SQL sur un Postgres en mémoire | Toujours |
 | `fonctions` | Les fonctions edge avec Deno 2.1.4, la version du runtime Supabase : syntaxe, imports, noms inconnus, types sous plafond, lint réduit aux vrais défauts | `supabase/` change |
-| `navigateur` | La démo dans Chromium : menus par utilisateur et entreprise, adresses, dix parcours en deux largeurs et deux langues, reprise d'une démo de la version en ligne | `src/gestion/` change |
+| `navigateur` | La démo dans Chromium : menus par utilisateur et entreprise, adresses, dix parcours en deux largeurs et deux langues, reprise d'une démo de la version en ligne. Joué sur deux machines (`navigateur-part`, moitié des essais chacune sous 7 minutes), verdict unique dans `navigateur` | `src/gestion/` change |
 | `perimetre` | Rien : il calcule les fonctions à redéployer et les écrit en commentaire de la PR | Toujours |
 
 | Ce que la CI ne vérifie pas | Ce qui le couvre |
@@ -35,4 +35,4 @@ Tant que `master` n'a pas de règle de branche, tout ceci est **consultatif** : 
 
 Les deux dernières, sautées quand la PR ne touche pas leur dossier, comptent alors comme réussies. Ne pas y mettre `organisation` ni `Commentaire des fonctions à redéployer` : la première ne tourne pas sur toutes les PR et bloquerait les autres. Décocher aussi l'approbation de PR par les workflows.
 
-En échec, le job `navigateur` joint ses traces et captures sept jours (`npx playwright show-trace trace.zip`). Les marches à suivre sont en tête de `tests/deno/verifier.mjs`, `tests/navigateur/playwright.config.mjs` et `scripts/fonctions-a-redeployer.mjs`. Une entrée de menu retirée exprès se déclare dans `RETIREES` de `tests/navigateur/reprise.spec.mjs`.
+En échec, chaque part du job navigateur joint ses traces et captures sept jours (`traces-navigateur-1`, `traces-navigateur-2`, `npx playwright show-trace trace.zip`). Les marches à suivre sont en tête de `tests/deno/verifier.mjs`, `tests/navigateur/playwright.config.mjs` et `scripts/fonctions-a-redeployer.mjs`. Une entrée de menu retirée exprès se déclare dans `RETIREES` de `tests/navigateur/reprise.spec.mjs`.

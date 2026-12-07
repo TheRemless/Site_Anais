@@ -43,11 +43,14 @@ export function estEditriceLue(organisation, lue) {
 
 export const OUTIL_AMELIORATION = "proposer_amelioration";
 
-// Les outils envoyés à Claude : sans proposer_amelioration hors de l'organisation éditrice. Un appel quand même fait est refusé par la
-// boucle (boucle.js) : l'outil n'existe pas pour une agence cliente.
-export function outilsSelonEditrice(outils, editrice) {
-  return editrice ? outils : outils.filter((o) => o.name !== OUTIL_AMELIORATION);
+// Les outils envoyés à Claude : jamais proposer_amelioration. Refonte du 06.12.2026 : la carte « Amélioration de l'outil » disparaît au profit de
+// « Signaler » (retours, PR 488), aussi dans l'organisation éditrice. Un appel quand même fait est refusé par la boucle (boucle.js). Les demandes déjà
+// faites restent lisibles dans l'Assistant (« Améliorations demandées ») ; `editrice` ne choisit plus que la phrase du contexte.
+export function outilsSelonEditrice(outils, _editrice) {
+  return outils.filter((o) => o.name !== OUTIL_AMELIORATION);
 }
 
 // La ligne du contexte hors organisation éditrice : les consignes communes parlent encore de l'entretien et de l'outil (prompt.js, lot L5).
+// Dans l'organisation éditrice : la demande passe par « Signaler » (feuille Dire, « Ce truc ne va pas », ou Plus, « Mes retours »).
+export const AMELIORATION_PAR_SIGNALER = "\nDemandes d'amélioration de l'outil : elles passent par « Signaler », l'outil proposer_amelioration n'existe plus. Si la personne demande un changement de l'outil qui demande du code, dis-lui en une phrase de le signaler : « Ce truc ne va pas » dans la feuille Dire, ou « Mes retours » dans Plus.";
 export const SANS_AMELIORATION = "\nDemandes d'amélioration de l'outil : indisponibles dans cette organisation, l'outil proposer_amelioration n'existe pas. Si la personne demande un changement de l'outil qui demande du code, dis-lui en une phrase de passer par le support, sans entretien ni mention d'un dépôt public.";

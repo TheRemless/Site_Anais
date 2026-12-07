@@ -108,6 +108,8 @@
 .banque-part { display: grid; grid-template-columns: 15rem 8rem minmax(0, 1fr) 2.75rem; gap: var(--espace-2); align-items: center; padding-bottom: var(--espace-3); border-bottom: 1px solid var(--bord); }
 .banque-part [hidden] { display: none; }
 .banque-part > select { min-width: 0; }
+/* Le montant compris s'écrit sous le champ : la nature et le libellé restent à la hauteur de la saisie. */
+.banque-part > select, .banque-part > input, .banque-part > .banque-part-somme { align-self: start; }
 /* La catégorie et la liste des fiches prennent la largeur de la part, sous la ligne nature, montant, libellé. */
 .banque-part > select:nth-child(2), .banque-part > .banque-fiche-choix { grid-column: 1 / -1; order: 5; }
 .banque-part > .banque-fiche-choix { order: 6; }
@@ -238,7 +240,7 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
 .banque-ignorer { margin-top: var(--espace-3); color: var(--texte-2); }
 .banque-correction:empty { display: none; }
 .banque-correction-ligne { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: baseline; margin: 0; font-size: var(--texte-s); }
-.banque-correction-form { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0 var(--espace-3); align-items: end; padding: var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface-2); }
+.banque-correction-form { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 0 var(--espace-3); align-items: start; padding: var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface-2); }
 .banque-correction-form .champ:nth-of-type(n + 3), .banque-correction-pied { grid-column: 1 / -1; }
 .banque-correction-form .champ[hidden] { display: none; }
 .banque-correction-pied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-3); }
@@ -281,7 +283,7 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
   .banque-part { grid-template-columns: minmax(0, 1fr) 7rem; }
   .banque-part > select, .banque-part > input[type="text"] { grid-column: 1 / -1; }
   .banque-part > select:first-child, .banque-expliquer .banque-part > select:first-child { grid-column: 1 / -1; }
-  .banque-expliquer .banque-part > input[type="number"] { grid-column: 1; }
+  .banque-expliquer .banque-part > .banque-part-somme { grid-column: 1; }
   .banque-part > .bouton-icone { grid-column: 2; justify-self: end; }
   .banque-fiches { max-height: 50vh; }
   .banque-form { grid-template-columns: minmax(0, 1fr); }

@@ -82,7 +82,7 @@ const FR_VOUCHER = {
   e_sieges_choix: N_("Un enfant : nombre de sièges enfant ou bébé, ou « aucun siège »"),
   e_tel: N_("Numéro incorrect"),
   e_duree: N_("Écrire le nombre d'heures en chiffres, par exemple 3"),
-  remarques: N_("Remarque sur la Booking confirmation"),
+  remarques: N_("Remarque sur la confirmation de réservation"),
   remarques_aide: N_("Facultatif. Le client la voit. Écrire en anglais, par exemple 50th birthday"),
   notes: N_("Note interne"),
   notes_aide: N_("Facultatif. Jamais imprimée, le client ne la voit pas. Le thaï est accepté"),

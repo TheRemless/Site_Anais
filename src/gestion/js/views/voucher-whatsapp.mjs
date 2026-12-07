@@ -55,7 +55,9 @@ const nouvelEssai = () =>
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 
 // La confirmation, puis l'envoi. `noter` : ce que fait l'écran appelant une fois parti (sinon noterEnvoiClient).
-export function confirmerVoucherWhatsApp(x, { conversation: c, fichier, legende = "", noter = null, avantNavigation = null }) {
+// D20 : un voucher sans lieu de pickup ne part dans aucune conversation (la phrase est dite, la fenêtre ne s'ouvre pas).
+export const confirmerVoucherWhatsApp = (x, options) => import("./voucher-envoi-blocage.mjs").then((m) => m.refuseSansLieu(x) || confirmerEnvoi(x, options)).catch((err) => toast(err.message, true));
+function confirmerEnvoi(x, { conversation: c, fichier, legende = "", noter = null, avantNavigation = null }) {
   const r = x.reservation;
   const client = clientDe(c);
   const nom = nomConversation(c, client);
@@ -126,7 +128,7 @@ export function confirmerVoucherWhatsApp(x, { conversation: c, fichier, legende 
       // Le message est déjà dans le fil (« envoi ») : l'écran WhatsApp propose « C'est parti » ou « Pas parti » après 30 secondes.
       return dire(tr(erreurVoucher(code)));
     }
-    if (["fenetre_fermee", "coexistence_inactive", "contact_non_client", "contact_personnel", "conversation_autre_dossier", "conversation_autre_entreprise", "reservation_annulee", "droit_manquant", "deja_traitee", "image_trop_grosse", "image_trop_grande", "image_invalide"].includes(code)) bloque = true;
+    if (["fenetre_fermee", "coexistence_inactive", "contact_non_client", "contact_personnel", "conversation_autre_dossier", "conversation_autre_entreprise", "reservation_annulee", "lieu_manquant", "droit_manquant", "deja_traitee", "image_trop_grosse", "image_trop_grande", "image_invalide"].includes(code)) bloque = true;
     const question = aConfirmerEnvoi(res, zone.value.trim());
     if (question) {
       // Rien n'est parti : Nani confirme d'un clic, la même légende repart avec cette liste (la fonction la revérifie).

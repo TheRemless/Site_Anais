@@ -972,7 +972,7 @@ function actionsDossier(c, prop, dossier = null) {
   const boutons = [
     // Icônes distinctes (WA-20) : dossier, billet ; la bulle reste à l'Assistant de l'en-tête.
     assistant && ici ? h("button", { type: "button", class: "secondaire petit", "data-proposition": idDe(prop), onclick: () => versAssistant(c, prop) }, icone("dossiers", 16), relie ? tr("Mettre à jour le dossier") : tr("Créer le dossier")) : null,
-    voucherDe ? h("button", { type: "button", class: "secondaire petit", "data-dossier": idDe(voucherDe), onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("billet", 16), estTaxi(reglagesDe(voucherDe.entite_id)) ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")) : null,
+    voucherDe ? h("button", { type: "button", class: "secondaire petit", "data-dossier": idDe(voucherDe), onclick: () => envoyerVoucherDuDossier(voucherDe.id) }, icone("billet", 16), estTaxi(reglagesDe(voucherDe.entite_id)) ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")) : null,
   ].filter(Boolean);
   return boutons.length ? h("div", { class: "wa-actions-dossier", "data-pas-saisie": "" }, boutons) : null;
 }

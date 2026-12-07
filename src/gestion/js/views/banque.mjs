@@ -15,7 +15,9 @@ import { avecReprise, RELEVE_OCCUPE, RELEVE_PARTI } from "../banque-reprise.mjs"
 import { MOYENS_DEFAUT } from "../defauts.mjs";
 import { nomMoyen } from "../reglages-calc.mjs";
 import { h, modal, toast, confirmer, champ, depot, puces, squelette, icone } from "../ui.mjs";
-import { formatDate, aujourdhui } from "../calc.mjs";
+import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
+import { formatDate, aujourdhui, arrondi } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import {
@@ -995,7 +997,9 @@ export async function vueBanque({ integre = null } = {}) {
     const reste = h("p", { class: "aide", "aria-live": "polite" });
     // Ce que les parts déjà validées du mouvement laissent à expliquer.
     const aExpliquer = resteMouvement(m, validesDe(m));
-    const resteCentiemes = () => aExpliquer - parts.reduce((t, p) => t + Math.round(Number(p.somme.value || 0) * 100), 0);
+    // Le montant d'une part ; un séparateur en fin de frappe (« 150, ») ne le vide pas, un texte illisible compte zéro et est refusé à l'envoi.
+    const lu = (entree) => lireMontant(String(entree.value).replace(/[.,'’]$/, "")).valeur || 0;
+    const resteCentiemes = () => aExpliquer - parts.reduce((t, p) => t + Math.round(lu(p.somme) * 100), 0);
     const plat = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const nomCp = plat((m.contrepartie || {}).nom || m.description);
     const partenaireConnu = nomCp ? (etat.brut.partenaires || []).find((x) => plat(x.nom).length >= 4 && nomCp.includes(plat(x.nom))) : null;
@@ -1016,13 +1020,13 @@ export async function vueBanque({ integre = null } = {}) {
       const liees = new Set(validesDe(m).filter((r) => r.cible_id).map((r) => `${r.cible}:${r.cible_id}`));
       const liee = (f) => liees.has(`${NATURES[part.type.value].cible}:${f.id}`);
       // Ce que cette part peut prendre : le reste du mouvement, les autres parts déduites.
-      const dispo = () => Math.max(0, resteCentiemes() + Math.round(Number(part.somme.value || 0) * 100)) / 100;
-      const poser = (montant) => ((part.somme.value = String(montant)), (part.pose = part.somme.value));
+      const dispo = () => Math.max(0, resteCentiemes() + Math.round(lu(part.somme) * 100)) / 100;
+      const poser = (montant) => ((part.somme.value = String(arrondi(montant))), (part.pose = part.somme.value), part.somme.dispatchEvent(new Event("valeur-posee")));
       async function dessiner() {
         const genre = NATURES[part.type.value].fiche;
         const moi = ++jeton;
         const deja = dejaParFiche();
-        const montantPart = Number(part.somme.value) || aExpliquer / 100;
+        const montantPart = lu(part.somme) || aExpliquer / 100;
         if (genre === "paiement" || genre === "remboursement") {
           liste.replaceChildren(h("p", { class: "aide" }, tr("Lecture des paiements…")));
           let lus;
@@ -1077,11 +1081,13 @@ export async function vueBanque({ integre = null } = {}) {
         const nCourant = { recu: f.recue, dejaBanque: f.deja };
         // Le montant que prendra la part une fois la commission corrigée : ce qui reste sur la fiche, dans la limite du mouvement. Un montant tapé par
         // la personne est gardé.
-        const partPour = (juste) => (part.pose === part.somme.value || epuisee(f) || f.manquante ? Math.min(Math.max(0, Math.round((Number(juste) - f.deja) * 100) / 100), dispo()) : Number(part.somme.value) || 0);
+        const partPour = (juste) => (part.pose === part.somme.value || epuisee(f) || f.manquante ? Math.min(Math.max(0, Math.round((Number(juste) - f.deja) * 100) / 100), dispo()) : lu(part.somme));
         const ouvrirForm = () => {
           const d = part.correction || {};
           // Prérempli avec le prévu, jamais avec un acompte reçu (défaut de la relecture : 100 reçus sur 300 faisait proposer 100).
-          const montant = h("input", { type: "number", inputmode: "decimal", step: "0.01", min: "0", value: d.juste ?? (f.soldee ? f.recue : f.prevue ?? f.montant) ?? "", "aria-label": tr("Commission juste"), oninput: () => majEnPlus() });
+          const montant = entreeMontant({ value: d.juste ?? (f.soldee ? f.recue : f.prevue ?? f.montant) ?? "", "aria-label": tr("Commission juste"), oninput: () => majEnPlus() });
+          // La commission tapée ; null : vide ou illisible (jamais zéro à sa place).
+          const juste = () => lireMontant(montant.value).valeur ?? null;
           const motif = h("select", { "aria-label": tr("Motif") }, MOTIFS_CORRECTION.map(([v, t]) => h("option", { value: v, selected: v === (d.motif || "erreur_saisie") }, tr(t))));
           const note = h("input", { type: "text", maxlength: 200, "aria-label": tr("Note"), placeholder: tr("Note (obligatoire pour « Autre »)"), value: d.note || "" });
           // Une partie du reçu noté n'est pas encore en banque : ce virement en fait-il partie ? La personne le sait, pas l'outil.
@@ -1091,8 +1097,8 @@ export async function vueBanque({ integre = null } = {}) {
           enPlus.onchange = () => ((touche = true), (enPlusChange = true));
           const champEnPlus = champ(tr("Ce virement et le reçu déjà noté"), enPlus);
           const majEnPlus = () => {
-            const p = partPour(montant.value);
-            const v = versement({ ...nCourant, partMouvement: p, juste: montant.value });
+            const p = partPour(juste());
+            const v = versement({ ...nCourant, partMouvement: p, juste: juste() });
             champEnPlus.hidden = !v.ambigu;
             enPlus.options[0].textContent = tr("Il fait partie des {n} déjà notés reçus", { n: argent(f.recue || 0) });
             enPlus.options[1].textContent = tr("Il s'ajoute aux {n} déjà notés reçus", { n: argent(f.recue || 0) });
@@ -1111,12 +1117,13 @@ export async function vueBanque({ integre = null } = {}) {
           const preparerPlan = () => {
             const r = (etat.brut.reservations || []).find((x) => x.id === f.reservation_id);
             const n = (etat.brut.reservations_nets || []).find((x) => x.reservation_id === f.reservation_id) || null;
-            const p = partPour(montant.value);
-            const choix = { juste: Number(montant.value), motif: motif.value, note: note.value.trim(), enPlus: champEnPlus.hidden ? null : enPlus.value === "oui" };
-            const plan = planCorrection(r || {}, n, { ...choix, juste: montant.value, dejaBanque: f.deja, partMouvement: p, date: m.date });
+            const p = partPour(juste());
+            const choix = { juste: juste(), motif: motif.value, note: note.value.trim(), enPlus: champEnPlus.hidden ? null : enPlus.value === "oui" };
+            const plan = planCorrection(r || {}, n, { ...choix, dejaBanque: f.deja, partMouvement: p, date: m.date });
             return { p, choix, plan };
           };
           const garder = h("button", { type: "button", class: "secondaire petit", onclick: () => {
+            if (montantDuChamp(montant, lireMontant) === undefined) return;
             const { p, choix, plan } = preparerPlan();
             if (plan.erreur) return toast(tr(REFUS_CORRECTION_BANQUE[plan.erreur] || REFUS_CORRECTION_BANQUE.autre), true);
             part.correction = { ...choix, reservationId: f.reservation_id, deja: f.deja };
@@ -1127,6 +1134,7 @@ export async function vueBanque({ integre = null } = {}) {
           } }, tr("Garder cette commission"));
           correction.replaceChildren(h("div", { class: "banque-correction-form", onkeydown: (e) => e.key === "Enter" && e.target.matches("input") && (e.preventDefault(), garder.click()) }, champ(tr("Commission juste"), montant), champ(tr("Motif"), motif), champ(tr("Note"), note), champEnPlus,
             h("div", { class: "banque-correction-pied" }, garder, h("button", { type: "button", class: "lien", onclick: () => dessinerCorrection() }, tr("Renoncer")))));
+          montrerCompris(montant, f.devise || devise(), lireMontant);
           montant.focus();
         };
         if (part.correction) {
@@ -1162,7 +1170,7 @@ export async function vueBanque({ integre = null } = {}) {
         const f = fiches.find((x) => x.id === part.fiche);
         if (!f || f.montant === null && !part.correction || NATURES[part.type.value].fiche === "service") return false;
         const libre = part.correction ? part.correction.juste - f.deja : f.deja ? f.reste : f.montant;
-        return Math.round(Number(part.somme.value || 0) * 100) > Math.round(libre * 100);
+        return Math.round(lu(part.somme) * 100) > Math.round(libre * 100);
       };
       part.manquante = () => !part.correction && NATURES[part.type.value].fiche === "commission" && !!(fiches.find((x) => x.id === part.fiche) || {}).manquante;
       return { noeud, dessiner, finir, chercher: (texte) => (recherche.value = texte) };
@@ -1172,12 +1180,14 @@ export async function vueBanque({ integre = null } = {}) {
       const rang = parts.length;
       const type = h("select", { "aria-label": tr("Nature") }, natures.map((t) => h("option", { value: t }, tr(NATURES[t].libelle))));
       const cat = h("select", { "aria-label": tr("Catégorie") }, cats.map((x) => h("option", { value: x.cle }, x.libelle)));
-      const somme = h("input", { type: "number", inputmode: "decimal", step: "0.01", min: "0.01", value: montant, "aria-label": tr("Montant"), oninput: () => majReste() });
+      const somme = entreeMontant({ value: montant, "aria-label": tr("Montant"), oninput: () => majReste() });
+      const blocSomme = h("div", { class: "montant-bloc banque-part-somme" }, somme);
+      montrerCompris(somme, devise, lireMontant);
       const libelle = h("input", { type: "text", maxlength: 200, "aria-label": tr("Libellé"), placeholder: tr("Libellé (facultatif)"), oninput: () => majReste() });
       const p = { type, cat, somme, libelle, fiche: null, ficheTexte: "", correction: null, pose: somme.value };
       const choix = choixFiche(p, `banque-fiche-${m.id}-${rang}-${Date.now()}`);
       p.finir = choix.finir;
-      const ligne = h("div", { class: "banque-part" }, type, cat, somme, libelle, parts.length ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Retirer cette part"), onclick: () => (ligne.remove(), parts.splice(parts.indexOf(p), 1), majReste()) }, icone("fermer")) : null, choix.noeud);
+      const ligne = h("div", { class: "banque-part" }, type, cat, blocSomme, libelle, parts.length ? h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Retirer cette part"), onclick: () => (ligne.remove(), parts.splice(parts.indexOf(p), 1), majReste()) }, icone("fermer")) : null, choix.noeud);
       const majType = () => {
         cat.hidden = type.value !== "depense";
         const avecFiche = !!NATURES[type.value].fiche;
@@ -1225,7 +1235,8 @@ export async function vueBanque({ integre = null } = {}) {
         const libre = (p) => NATURES[p.type.value].cible.startsWith("rembourse_");
         const sansFiche = parts.find((p) => NATURES[p.type.value].fiche && !p.fiche && !(libre(p) && p.libelle.value.trim()));
         if (sansFiche) return toast(libre(sansFiche) ? tr("Choisissez la fiche de ce remboursement, ou dites dans le libellé de quoi il s'agit.") : tr(MANQUE_FICHE[NATURES[sansFiche.type.value].cible]), true);
-        if (parts.some((p) => !(Number(p.somme.value) > 0))) return toast(tr("Montant manquant"), true);
+        if (parts.some((p) => montantDuChamp(p.somme, lireMontant) === undefined)) return;
+        if (parts.some((p) => !(lu(p.somme) > 0))) return toast(tr("Montant manquant"), true);
         if (parts.some((p) => p.depasse())) return toast(tr("Ce montant dépasse celui de la fiche"), true);
         const visees = parts.filter((p) => p.fiche).map((p) => `${NATURES[p.type.value].cible}:${p.fiche}`);
         if (new Set(visees).size < visees.length) return toast(tr("La même fiche est choisie dans deux parts : réunissez-les en une seule."), true);
@@ -1233,7 +1244,7 @@ export async function vueBanque({ integre = null } = {}) {
         const lignes = parts.map((p) => {
           const n = NATURES[p.type.value];
           const categorie = n.categorie || (n.cible === "depense" ? p.cat.value : "");
-          return { cible: n.cible, cible_id: n.fiche ? p.fiche : null, montant: Number(p.somme.value), categorie, libelle: p.libelle.value.trim() || (n.cible === "depense" ? (ecran.d.categories.find((x) => x.cle === categorie) || {}).libelle || tr(n.libelle) : p.ficheTexte || tr(n.libelle)), apprendre: genrePour(n.cible) };
+          return { cible: n.cible, cible_id: n.fiche ? p.fiche : null, montant: lu(p.somme), categorie, libelle: p.libelle.value.trim() || (n.cible === "depense" ? (ecran.d.categories.find((x) => x.cle === categorie) || {}).libelle || tr(n.libelle) : p.ficheTexte || tr(n.libelle)), apprendre: genrePour(n.cible) };
         });
         const corrections = parts.flatMap((p, rang) => (p.correction ? [{ rang, ...p.correction }] : []));
         agir(() => enregistrer(m, lignes, corrections), texteEnregistre);
@@ -1352,7 +1363,7 @@ export async function vueBanque({ integre = null } = {}) {
   function fenetreDepense(x = null) {
     const cats = ecran.d.categories.filter((c) => (c.actif && categorieProposee(c)) || (x && c.cle === x.categorie));
     const date = h("input", { type: "date", required: true, value: x ? x.date : aujourdhui() });
-    const montant = h("input", { type: "number", inputmode: "decimal", step: "0.01", min: "0.01", required: true, value: x ? x.montant : "" });
+    const montant = entreeMontant({ required: true, value: x ? Number(x.montant) : "" });
     const categorie = h("select", { required: true }, cats.map((c) => h("option", { value: c.cle, selected: x && c.cle === x.categorie }, c.libelle)));
     const libelle = h("input", { type: "text", maxlength: 200, value: x ? x.libelle : "" });
     const fournisseur = h("input", { type: "text", maxlength: 120, value: x ? x.fournisseur : "" });
@@ -1365,10 +1376,13 @@ export async function vueBanque({ integre = null } = {}) {
         class: "banque-form",
         onsubmit: (e) => {
           e.preventDefault();
+          const paye = montantDuChamp(montant, lireMontant);
+          if (paye === undefined) return;
+          if (!(paye > 0)) return refuserMontant(montant, tr("Indiquez un montant supérieur à zéro."));
           fermer();
           agir(async () => {
             const id = x ? x.id : crypto.randomUUID();
-            const p = { entite_id: entiteIci(), date: date.value, montant: Number(montant.value), categorie: categorie.value, libelle: libelle.value, fournisseur: fournisseur.value, moyen: moyen.value };
+            const p = { entite_id: entiteIci(), date: date.value, montant: paye, categorie: categorie.value, libelle: libelle.value, fournisseur: fournisseur.value, moyen: moyen.value };
             const enregistre = await etat.store.banqueRpc("banque_depense_enregistrer", { p: x ? { ...p, id } : p });
             const vraiId = typeof enregistre === "string" ? enregistre : id;
             if (fichier) await etat.store.banqueRpc("banque_depense_enregistrer", { p: { ...p, id: vraiId, piece: await etat.store.banqueDeposerPiece(p.entite_id, vraiId, fichier) } });
@@ -1381,6 +1395,7 @@ export async function vueBanque({ integre = null } = {}) {
         x ? h("button", { type: "button", class: "danger", onclick: async () => (await confirmer(tr("Annuler cette dépense ? Un rapprochement qui la cite redevient à expliquer."), tr("Annuler la dépense"), true)) && (fermer(), agir(() => etat.store.banqueRpc("banque_depense_annuler", { p_id: x.id }), tr("Dépense annulée"))) }, tr("Annuler la dépense")) : null,
         h("button", { type: "submit", class: "principal" }, tr("Enregistrer"))))
     );
+    montrerCompris(montant, devise(), lireMontant);
   }
 
   // ---- Vue du mois -----------------------------------------------------------------------------------------------------------

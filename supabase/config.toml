@@ -35,6 +35,11 @@ verify_jwt = false
 [functions.ameliorations]
 verify_jwt = true
 
+# Appelée par l'outil avec la session de la personne (« Signaler » : questions et résumé du retour) ou de Jérémy (ticket public) : la passerelle
+# vérifie le jeton, la fonction vérifie ensuite l'entreprise, l'option « assistant » et, pour un ticket, peut_voir_retours() en base.
+[functions.retours]
+verify_jwt = true
+
 # Appelée par Telnyx (événements WhatsApp du numéro de Nani) sans compte : la fonction vérifie elle-même la signature Ed25519 (TELNYX_PUBLIC_KEY).
 [functions.whatsapp]
 verify_jwt = false

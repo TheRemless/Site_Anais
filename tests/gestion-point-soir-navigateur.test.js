@@ -15,10 +15,34 @@ const chrome = CHROMES.find((c) => fs.existsSync(c));
 const TYPES = { ".html": "text/html; charset=utf-8", ".mjs": "text/javascript", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/json" };
 const SPECIAUX = { "/gestion/_seed.js": "tests/navigateur/soiree-type.js", "/gestion/_rejeu.js": "tests/navigateur/point-soir-rejeu.js", "/harnais.html": "tests/navigateur/harnais.html" };
 
+// Horloge figée (07.12.2026) : les scénarios supposent une soirée. Sans cela, la CI lancée de minuit à 6 h à Bangkok (machine en UTC, donc encore la
+// veille pour soiree-type.js) voyait la matinée qui commence et échouait (incertain2, deuxonglets, envoyeailleurs à 01:08). À 18:00 à Bangkok, il est
+// 11:00 UTC : le même jour sur toute machine de UTC-11 à UTC+12. La page démarre donc chaque fois au jour de Bangkok de l'horloge réelle, à
+// POINT_SOIR_HEURE (18:00 par défaut), puis le temps avance normalement. POINT_SOIR_REEL (instant ISO) simule l'horloge réelle pour vérifier
+// qu'aucune heure de lancement ne change le résultat. Bangkok n'a pas d'heure d'été : +07:00 fixe.
+function decalageHorloge(reel = process.env.POINT_SOIR_REEL, heure = process.env.POINT_SOIR_HEURE || "18:00") {
+  const maintenant = reel ? Date.parse(reel) : Date.now();
+  const jour = new Date(maintenant + 7 * 3600e3).toISOString().slice(0, 10);
+  return Date.parse(`${jour}T${heure}:00+07:00`) - Date.now();
+}
+// Posé en tête de /gestion/index.html avant tout module : `new Date()` sans argument et `Date.now()` lisent l'horloge décalée, le reste de Date est
+// intact (Proxy : instanceof, Date.parse, Date.UTC inchangés). Le décalage est fixe : l'heure ne recule pas entre deux chargements du cadre.
+function scriptHorloge(decalage) {
+  return `(() => { const R = Date, reel = R.now.bind(R), maintenant = () => reel() + ${decalage};
+  R.now = maintenant;
+  globalThis.Date = new Proxy(R, { construct: (t, a, n) => Reflect.construct(t, a.length ? a : [maintenant()], n), apply: () => new R(maintenant()).toString() }); })();`;
+}
+
 function serveur() {
+  const horloge = scriptHorloge(decalageHorloge());
   return new Promise((ok) => {
     const s = http.createServer((req, res) => {
       const url = new URL(req.url, "http://x").pathname;
+      if (url === "/gestion/_horloge.js") return res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" }).end(horloge);
+      if (url === "/gestion/index.html") {
+        const html = fs.readFileSync(path.join(RACINE, "src/gestion/index.html"), "utf8").replace("<head>", '<head>\n<script src="/gestion/_horloge.js"></script>');
+        return res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" }).end(html);
+      }
       const f = SPECIAUX[url] ? path.join(RACINE, SPECIAUX[url]) : path.join(RACINE, "src", path.normalize(decodeURIComponent(url)));
       if (!f.startsWith(RACINE) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return res.writeHead(404).end("404");
       res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-store" });

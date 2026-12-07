@@ -36,7 +36,10 @@ test("montants : lecture du champ et affichage en bahts", () => {
   assert.equal(lireMontant("1 200"), 1200);
   assert.equal(lireMontant("250.5"), 250.5);
   assert.equal(lireMontant("300 บาท"), 300);
-  for (const x of ["abc", "-5", "1.234", "3e2", "1.2.3"]) assert.equal(lireMontant(x), undefined, x);
+  // Lu comme partout (06.12.2026) : « 12,50 » valait 1250 ; « 1.234 » est mille deux cent trente-quatre.
+  assert.equal(lireMontant("12,50"), 12.5);
+  assert.equal(lireMontant("1.234"), 1234);
+  for (const x of ["abc", "-5", "3e2", "1.2.3", "0.800"]) assert.equal(lireMontant(x), undefined, x);
   assert.equal(montantTh(1800), "1,800 บาท");
   assert.equal(montantTh(250.5), "250.50 บาท");
   assert.equal(montantTh(10, "EUR"), "10 EUR");

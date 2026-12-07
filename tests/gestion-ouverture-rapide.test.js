@@ -61,7 +61,10 @@ test("build : le service worker reçoit la liste exacte des fichiers regroupés 
   const importes = (f) => [...lire(f).matchAll(/(?:from|import)"\.\/([^"]+\.js)"/g)].map((m) => `b/${m[1]}`);
   const accueil = liste.find((f) => /^b\/dashboard-/.test(f));
   assert.ok(accueil, "l'accueil est gardé d'avance");
-  const deLAccueil = new Set([accueil]);
+  // La colonne de droite d'Aujourd'hui (06.12.2026) s'importe après l'affichage de la journée : son code est gardé d'avance avec celui de l'accueil.
+  const cote = liste.find((f) => /^b\/aujourdhui-cote-/.test(f));
+  assert.ok(cote, "la colonne d'Aujourd'hui est gardée d'avance");
+  const deLAccueil = new Set([accueil, cote]);
   for (const f of deLAccueil) importes(f).forEach((i) => deLAccueil.add(i));
   assert.deepEqual(liste.filter((f) => !premier.includes(f) && !deLAccueil.has(f)), liste.filter((f) => /formulaires-taches-/.test(f)), "rien d'un autre écran");
   for (const f of deLAccueil) assert.ok(liste.includes(f), `${f}, importé par l'accueil, gardé`);

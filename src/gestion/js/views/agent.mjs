@@ -258,6 +258,10 @@ const motifs = new Map();
 const enValidation = new Set();
 // Les cartes d'argent (agent-argent.mjs) : chargées à la première carte de la discussion, jamais pour les autres.
 let moduleArgent = null;
+// Les cartes d'annulation, d'avis de météo et de rappels, et le « Défaire » des cartes hors argent (refonte du 06.12.2026) : un seul module, chargé à la première carte de ce genre.
+let groupesEcran = null;
+const GENRES_GROUPES = ["annulation", "meteo", "rappels"];
+const chargerGroupes = () => groupesEcran || import("./agent-cartes-groupes.mjs").then((x) => (groupesEcran = x));
 // Cartes qui ont déjà enregistré quelque chose (relecture de la PR 337) : notées dès la création, dans l'écran et dans l'onglet
 // (sessionStorage), avant même que la base les dise validées. Un nouveau tap ne refait jamais rien : il ne fait que noter la carte validée.
 const cartesFaites = new Set();
@@ -275,6 +279,8 @@ const echecReel = (r) => !!r && !!r.erreur && !["coupure", "deja_recu"].includes
 const nouvelEnvoi = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (Number(c) ^ (Math.random() * 16) >> (Number(c) / 4)).toString(16)));
 // L'écran Assistant affiché : une validation finie dans un écran qu'on a quitté le prévient (la carte se redessine, le fil se relit).
 let vueActive = null;
+// L'entrée « Ce que l'Assistant a fait » du menu Plus (coque, refonte du 06.12.2026) : elle paraît seulement si cet objet existe. Posé ici, donc dès que l'Assistant a été ouvert une fois.
+if (typeof window !== "undefined") window.G_ASSISTANT_HISTORIQUE = { href: "#/agent/historique" };
 export async function vueAgent(idOuvert = "") {
   if (vueActive) vueActive.quitter();
   if (arretDirectAgent) (arretDirectAgent(), (arretDirectAgent = null));
@@ -286,6 +292,8 @@ export async function vueAgent(idOuvert = "") {
     );
     return racine;
   }
+  // « Ce que l'Assistant a fait » : l'écran des cartes validées, chargé à la demande (il prête enregistrerReservation pour défaire une modification).
+  if (idOuvert === "historique") return (await import("./agent-historique.mjs")).vueHistorique({ enregistrerReservation });
 
   const racine = h("div", { class: "agent", "data-titre": tr("Assistant") });
   // Conversations et demandes d'amélioration (administratrices) lues ensemble.
@@ -935,7 +943,7 @@ export async function vueAgent(idOuvert = "") {
       const c = it.carte;
       const r = c.statut === "validee" ? resultats.get(c.id) || dossiersDeLaCarte(c, { conv, dossiers: etat.brut.dossiers || [], cartes: fil.cartes }) : null;
       const m = motifs.get(c.id);
-      return [c.genre === "argent" ? `${JSON.stringify(c.resultat || null)}${!!moduleArgent}${remplacee(c)}` : "", signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? marqueFil() : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
+      return [c.genre === "argent" ? `${JSON.stringify(c.resultat || null)}${!!moduleArgent}${remplacee(c)}` : GENRES_GROUPES.includes(c.genre) ? `${JSON.stringify(c.resultat || null)}${!!groupesEcran}` : "", signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? marqueFil() : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
     }
     if (it.genre === "personne") return [i === 0 && conv && conv.whatsapp_conversation_id ? `wa:${conv ? titreDe(conv) : ""}` : "", it.auteur || "", nomWaLiee()].join("|");
     if (it.genre === "pieces") return it.auteur || "";
@@ -1881,11 +1889,22 @@ const remarquesCarte = (s) => {
     const maj = toutesLesCartes().find((y) => y.id === x.id);
     if (maj) redessiner(Object.assign(maj, { resultat: x.resultat }));
   } });
+  // Ce que le module des groupes reçoit de cet écran.
+  const ctxGroupes = () => ({ valider, naviguer, redessiner, toutesLesCartes, enValidation, majOccupe, dansEntreprise, entiteVisee, agir, enregistrerReservation });
+  function carteGroupeIci(c) {
+    if (groupesEcran) return groupesEcran.carteGroupe(c, ctxGroupes());
+    chargerGroupes().then(() => { for (const y of toutesLesCartes()) if (GENRES_GROUPES.includes(y.genre)) redessiner(y); }).catch((err) => console.error("agent : carte", c.genre, err));
+    return { corps: [h("p", { class: "aide" }, tr("Chargement…"))], action: null };
+  }
   function carte(c) {
     const d = c.donnees || {};
     const corps = [];
     let action = null;
-    if (c.genre === "argent") {
+    if (GENRES_GROUPES.includes(c.genre)) {
+      const a = carteGroupeIci(c);
+      corps.push(...a.corps);
+      action = a.action;
+    } else if (c.genre === "argent") {
       const a = carteArgentIci(c);
       corps.push(...a.corps);
       const depassee = remplacee(c);
@@ -1895,7 +1914,7 @@ const remarquesCarte = (s) => {
       // Course de taxi : ce que la lecture habituelle des confirmations a compris, avant de créer le dossier et la Booking confirmation.
       const lu = lireConfirmation(d.course.texte || "", { aujourdhui: aujourdhui() }).valeurs || {};
       corps.push(h("p", { class: "agent-carte-client" }, [lu.nom, lu.telephone].filter(Boolean).join(", ")), h("ul", { class: "agent-services" }, h("li", null, h("span", null, h("strong", null, [lu.pickup, lu.dropoff].filter(Boolean).join(" → ") || lu.programme || tr("Course")), h("small", null, [jourCourt(lu.date), lu.heure && tr("pickup {h}", { h: lu.heure }), lu.adultes ? pluriel(Number(lu.adultes) || 0, N_("{n} adulte"), N_("{n} adultes")) : ""].filter(Boolean).join(", "))), lu.prix ? h("span", { class: "agent-prix" }, `${lu.prix} ${devise()}`) : h("span", { class: "agent-prix vide" }, tr("Prix à fixer")))));
-      action = { libelle: tr("Créer le dossier et la Booking confirmation"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirCourse(c) } };
+      action = { libelle: tr("Créer le dossier et la confirmation de réservation"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirCourse(c) } };
     } else if (c.genre === "dossier") {
       const u = carteUnifiee(d);
       const du = donneesCarte(c);
@@ -2009,13 +2028,13 @@ const remarquesCarte = (s) => {
     const lieuxManquants = lieuxCarte(c).filter((a) => !(c.avertissements || []).includes(a));
     const avertissements = [...(c.avertissements || []).filter((a) => !(resolu && a === "entreprise_a_choisir") && !((a === "pickup_a_verifier" || a === "dropoff_a_verifier") && !lieuxCarte(c).includes(a))), ...lieuxManquants, ...(c.statut === "proposee" && siegesAVerifier(c) ? ["sieges_a_verifier"] : []), ...(c.statut === "proposee" && siegesAChoisir(c) && !(c.avertissements || []).includes("sieges_a_choisir") ? ["sieges_a_choisir"] : [])];
     const avert = avertissements.length && c.genre !== "amelioration" ? h("ul", { class: "assistant-avertissements" }, avertissements.map((a) => h("li", null, texteAvertissement(a)))) : null;
-    const libelles = { dossier: estCourse(c) ? N_("Course") : N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: c.genre === "reponse" && d.destinataire === "apporteur" ? N_("Réponse à l'apporteur") : N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: c.genre === "argent" && moduleArgent ? moduleArgent.genreArgent(c) : N_("Argent") };
+    const libelles = { dossier: estCourse(c) ? N_("Course") : N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: c.genre === "reponse" && d.destinataire === "apporteur" ? N_("Réponse à l'apporteur") : N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: c.genre === "argent" && moduleArgent ? moduleArgent.genreArgent(c) : N_("Argent"), annulation: N_("Annulation"), meteo: N_("Avis de météo"), rappels: N_("Rappels de demain") };
     // Une demande envoyée montre son suivi (envoyée, PR prête, en ligne, refusée).
     const suivi = c.genre === "amelioration" && c.statut === "validee" ? (ameliorations || []).find((a) => a.carte_id === c.id) : null;
     const decidee = c.statut !== "proposee";
     const motif = motifs.get(c.id);
     // Une carte d'argent dit déjà son geste au-dessus : son titre est la personne.
-    const titreCarte = c.genre === "argent" ? d.partenaire || d.client || "" : c.titre;
+    const titreCarte = c.genre === "argent" ? d.partenaire || d.client || "" : GENRES_GROUPES.includes(c.genre) ? "" : c.titre;
     return h(
       "article",
       { class: `agent-carte ${c.statut}`, "data-carte": c.id },
@@ -2023,14 +2042,14 @@ const remarquesCarte = (s) => {
       ...corps,
       avert,
       decidee
-        ? h("div", { class: "agent-carte-fin" }, h("p", { class: "agent-carte-sort" }, icone(c.statut === "validee" ? "coche" : "fermer", 16), suivi ? tr(STATUTS_AMELIORATION[suivi.statut] || N_("Envoyée, en préparation")) : c.statut === "validee" ? (c.genre === "amelioration" ? tr("Envoyée") : c.genre === "reglage" ? tr("Appliqué") : c.genre === "argent" ? (c.resultat && c.resultat.defait_le ? tr("Annulée") : tr("Enregistrée")) : tr("Validée")) : tr("Écartée"), decidePar(c)), c.statut === "validee" ? suite(c) : null)
+        ? h("div", { class: "agent-carte-fin" }, h("p", { class: "agent-carte-sort" }, icone(c.statut === "validee" ? "coche" : "fermer", 16), suivi ? tr(STATUTS_AMELIORATION[suivi.statut] || N_("Envoyée, en préparation")) : c.statut === "validee" ? (c.genre === "amelioration" ? tr("Envoyée") : c.genre === "reglage" ? tr("Appliqué") : c.genre === "argent" ? (c.resultat && c.resultat.defait_le ? tr("Annulée") : tr("Enregistrée")) : c.genre === "annulation" ? (c.resultat && c.resultat.defait_le ? tr("Défaite") : tr("Enregistrée")) : c.genre === "meteo" ? tr("Fait") : c.genre === "rappels" ? tr("Ouvert") : tr("Validée")) : tr("Écartée"), decidePar(c)), c.statut === "validee" ? suite(c) : null)
         : h(
             "div",
             { class: "actions gauche" },
             motif ? h("p", { class: "erreur-form pleine-largeur", role: "alert" }, motif.motif) : null,
             motif && motif.entreprise ? h("button", { class: "principal", type: "button", onclick: () => passerA(motif.entreprise, d.course ? d.course.texte : "") }, tr("Passer à {nom}", { nom: motif.entreprise.nom })) : null,
             action && action.bloque ? h("p", { class: "aide pleine-largeur" }, action.motifBloque || tr("Remplissez le pickup ou le drop-off ci-dessus pour valider.")) : null,
-            action ? lierBouton(h("button", { class: motif && motif.entreprise ? "secondaire" : "principal", type: "button", disabled: !!action.bloque || enValidation.has(c.id), "aria-busy": enValidation.has(c.id) ? "true" : null, onclick: (e) => agir(e.currentTarget, action) }, enValidation.has(c.id) ? (c.genre === "argent" ? tr("Enregistrement…") : tr("Création…")) : action.libelle), action) : null,
+            action ? lierBouton(h("button", { class: motif && motif.entreprise ? "secondaire" : "principal", type: "button", disabled: !!action.bloque || enValidation.has(c.id), "aria-busy": enValidation.has(c.id) ? "true" : null, onclick: (e) => agir(e.currentTarget, action) }, enValidation.has(c.id) ? (["argent", "annulation"].includes(c.genre) ? tr("Enregistrement…") : GENRES_GROUPES.includes(c.genre) ? tr("Un instant…") : tr("Création…")) : action.libelle), action) : null,
             action && action.puis ? h("button", { class: "secondaire", type: "button", disabled: enValidation.has(c.id), onclick: () => !enValidation.has(c.id) && action.puis.faire() }, action.puis.libelle) : null,
             h("button", { class: "secondaire", type: "button", disabled: enValidation.has(c.id), onclick: () => !enValidation.has(c.id) && ecarter(c) }, tr("Écarter"))
           )
@@ -2061,7 +2080,19 @@ const remarquesCarte = (s) => {
   // rechargement ou un retour, la suite se retrouve par les dossiers réellement créés (dossier relié, dossier lié), pas par la mémoire de
   // la visite (design n° 5). Un bouton principal par document, « Ouvrir le dossier » en lien.
   function suite(c) {
+    const base = suiteHabituelle(c);
+    if (!["modification", "dossier"].includes(c.genre) || !c.resultat) return base;
+    if (!groupesEcran) {
+      chargerGroupes().then(() => redessiner(c)).catch((err) => console.error("agent : défaire", err));
+      return base;
+    }
+    return groupesEcran.suiteDefaire(c, base, ctxGroupes());
+  }
+  // Ce qu'il faut pour défaire est gardé dès que la carte est validée (migration 271) ; le retour en arrière lui-même se charge à la demande.
+  const noterDefaire = async (c, r) => (["modification", "dossier"].includes(c.genre) ? (await chargerGroupes()).noterDefaire(c, r, ctxGroupes()) : undefined);
+  function suiteHabituelle(c) {
     if (c.genre === "argent") return moduleArgent ? moduleArgent.suiteArgent(c, { defaire: (bouton) => agir(bouton, { faire: () => defaireCarte(c) }) }) : null;
+    if (GENRES_GROUPES.includes(c.genre)) return groupesEcran ? groupesEcran.suiteGroupe(c, ctxGroupes()) : null;
     const r = resultats.get(c.id) || dossiersDeLaCarte(c, { conv, dossiers: etat.brut.dossiers || [], cartes: fil.cartes });
     if (!r || !r.dossier) return null;
     const dossier = r.dossier;
@@ -2075,7 +2106,7 @@ const remarquesCarte = (s) => {
         { class: "actions gauche agent-suite" },
         ordreEnvois(autres, entites).map((d, i) => {
           const taxi = marqueUnifiee(entites.find((e) => e.id === d.entite_id)) === "taxi";
-          return h("button", { class: "principal", type: "button", onclick: () => voucherDans(d) }, icone("whatsapp", 18), taxi ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher Secret"));
+          return h("button", { class: "principal", type: "button", onclick: () => voucherDans(d) }, icone("whatsapp", 18), taxi ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher Secret"));
         }),
         h("p", { class: "agent-suite-liens" }, ordreEnvois(autres, entites).map((d) => h("a", { href: `#/dossier/${d.id}?entite=${d.entite_id}` }, tr("Ouvrir le dossier {ref}", { ref: d.ref || "" }))))
       );
@@ -2084,7 +2115,7 @@ const remarquesCarte = (s) => {
     return h(
       "div",
       { class: "actions gauche agent-suite" },
-      h("button", { class: "principal", type: "button", onclick: () => voucher(dossier.id) }, icone("whatsapp", 18), modeTaxi() ? tr("Envoyer la Booking confirmation") : tr("Envoyer le voucher")),
+      h("button", { class: "principal", type: "button", onclick: () => voucher(dossier.id) }, icone("whatsapp", 18), modeTaxi() ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")),
       h("p", { class: "agent-suite-liens" }, h("a", { href: `#/dossier/${dossier.id}` }, tr("Ouvrir le dossier {ref}", { ref: dossier.ref || "" })))
     );
   }
@@ -2403,6 +2434,8 @@ const remarquesCarte = (s) => {
     try {
       const arret = await avantCreer();
       if (arret) r = { ok: false, motif: arret, perdue: true };
+      else if (c.genre === "annulation") r = await (await chargerGroupes()).validerAnnulation(c, { seule, motifCarte });
+      else if (c.genre === "meteo" || c.genre === "rappels") r = { ok: true };
       else if (c.genre === "argent") {
         // L'argent et la carte s'écrivent ensemble dans la base (agent_argent, migration 263) ; jamais par « Tout valider » (VALIDABLES).
         r = !seule || remplacee(c) ? { ok: false, motif: tr("Cette carte se valide une par une, sur elle-même.") } : await (moduleArgent || (moduleArgent = await import("./agent-argent.mjs"))).ecrireArgent(c);
@@ -2448,7 +2481,7 @@ const remarquesCarte = (s) => {
       if (seule) toast((r && r.motif) || tr("Rien n'a été enregistré."), true);
       return false;
     }
-    if (c.genre === "argent") await marquerValidee(c);
+    if (c.genre === "argent" || GENRES_GROUPES.includes(c.genre)) await marquerValidee(c);
     else await noterReussite(c, r);
     return true;
   }
@@ -2499,6 +2532,7 @@ const remarquesCarte = (s) => {
     // Les suites faites : la carte se redessine avec ce qu'elles ont ajouté (Booking confirmation d'une course).
     const maj = fil.cartes.find((x) => x.id === c.id);
     if (maj) redessiner(maj);
+    await noterDefaire(c, r);
   }
 
   // La conversation WhatsApp liée, relue en base (son numéro complète celui de la carte) : null sans liaison ou en cas de panne. Même condition

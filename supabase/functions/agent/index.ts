@@ -62,7 +62,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { estEditriceLue, lireOrganisationEditrice } from "./editrice.js";
 import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin, ligneLangue, donneesFin } from "./reprise.js";
-import { SANS_AMELIORATION } from "./editrice.js";
+import { SANS_AMELIORATION, AMELIORATION_PAR_SIGNALER } from "./editrice.js";
 import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
 import { blocMemoireEntreprise, ecranMontreSouvenir, memoireAllumee, souvenirsPourClient } from "./memoire.js";
@@ -72,6 +72,8 @@ import { tourner } from "./boucle.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
 import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, outilsEcriture, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
+import { questionOuverte, raccourciDe } from "./raccourcis.js";
+import { carteRappels, jourSuivant } from "./groupes.js";
 import { creerSourceCompta } from "./compta-source.js";
 import { creerSourceBanque } from "./banque-source.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
@@ -669,7 +671,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     liaisons_ferry: "nom, cote_ile, port_ile, port_continent, port_ile_coord, port_continent_coord, duree_min, a_verifier",
     dossiers: "id, ref, client_id, date_depart, date_retour, annule, entite_id",
     // `vol` : seulement le numéro de vol de la réservation (details->>vol), pas le reste de `details`.
-    reservations: "id, dossier_id, prestation_id, trajet_id, libelle, date_service, heure_pickup, lieu_pickup, personnes, statut, montant_vente, partenaire_id, paye_sur_place, entite_id, vol:details->>vol, prix_origine:details->>prix_origine, sieges:details->>sieges, sieges_bebe:details->>sieges_bebe, sans_siege:details->>sans_siege, bagages:details->>bagages, remarques_voucher:details->>remarques",
+    reservations: "id, dossier_id, prestation_id, trajet_id, libelle, date_service, heure_pickup, lieu_pickup, personnes, statut, montant_vente, partenaire_id, paye_sur_place, entite_id, vol:details->>vol, prix_origine:details->>prix_origine, sieges:details->>sieges, sieges_bebe:details->>sieges_bebe, sans_siege:details->>sans_siege, bagages:details->>bagages, remarques_voucher:details->>remarques, modele_voucher:details->>modele_voucher",
     // Le net et la commission d'un service (migrations 11, 18 et 57). Sans la migration 57, repli sur les colonnes d'avant (NETS_RES_AVANT_57).
     reservations_nets: "reservation_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, commission_recue_moyen, commission_partielle_le, commission_ecart_motif, commission_ecart_note",
   };
@@ -845,6 +847,25 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       const prestations = await parLots(lu, "prestations", "id, famille, unite, groupe, libelle, libelle_en", "id", reservations.map((r) => r.prestation_id)).catch(() => []);
       return { reservations, dossiers, clients, prestations, limite: lu.limite };
     },
+  };
+  // ---- Avis météo (proposer_avis_meteo, groupes.js, 06.12.2026), lu avec la session de la personne ---------------------------------------
+  // Les services d'UN jour : une requête bornée à la date et aux entreprises demandées (jamais une table entière), puis leurs dossiers, clients,
+  // prestations et trajets par lots. Colonnes : ni montant, ni partenaire, ni net. Le téléphone du client ne sert qu'à savoir s'il a un numéro
+  // (jamais renvoyé). Les partenaires ne sont pas lus : un partenaire ne dit jamais seul qu'un service part en bateau (groupes.js).
+  const COL_RES_JOUR = "id, dossier_id, prestation_id, trajet_id, libelle, date_service, heure_pickup, statut, entite_id, modele_voucher:details->>modele_voucher";
+  const servicesDuJour = async (date: string, entites: string[]) => {
+    const ids = (entites || []).filter((x) => idsEntites.includes(x));
+    if (!ids.length || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return { reservations: [], dossiers: [], clients: [], prestations: [], trajets: [], partenaires: [], limite: false };
+    const lu = { limite: false };
+    const reservations = await lire(sb.from("reservations").select(COL_RES_JOUR).in("entite_id", ids).eq("date_service", date).neq("statut", "annule").order("heure_pickup", { ascending: true }).limit(300), "reservations");
+    if (reservations.length >= 300) lu.limite = true;
+    const dossiers = await parLots(lu, "dossiers", "id, ref, client_id, annule, entite_id", "id", reservations.map((r) => r.dossier_id));
+    const [clients, prestations, trajets] = await Promise.all([
+      parLots(lu, "clients", "id, prenom, nom, telephone, entite_id", "id", dossiers.map((d) => d.client_id)),
+      parLots(lu, "prestations", "id, famille, groupe", "id", reservations.map((r) => r.prestation_id)),
+      parLots(lu, "trajets", "id, mode", "id", reservations.map((r) => r.trajet_id)),
+    ]);
+    return { reservations, dossiers, clients, prestations, trajets, partenaires: [], limite: lu.limite };
   };
   // ---- Boîte WhatsApp (PR A, migration 67), lue avec la session de la personne -----------------------------------------------------
   // Permise seulement dans l'Assistant de Secret ou de Taxi et pour qui administre CETTE entreprise (whatsapp_admin de l'entreprise active,
@@ -1249,7 +1270,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const memoireOn = memoireAllumee(reglages);
   const memoireLue = memoireOn ? await lireMemoire(sb, { entites: [entiteId], nets: lusNets }) : { habitudes: [], parClient: new Map(), erreur: false };
   const memoire = blocMemoireEntreprise(memoireLue.habitudes.filter((l) => l.entite_id === entiteId), { qui: ra.responsable || "l'équipe" });
-  const systemeBase = consignes({ banque: !!banque, compta: !!compta, ecritArgent, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
+  const systemeBase = consignes({ banque: !!banque, compta: !!compta, ecritArgent, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, groupes: droits.includes("dossiers.ecrire"), vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
   const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut(reglages) });
   const lignesAppris = lus.lignes;
   // Chez Secret et Taxi, les réponses corrigées perdent leur signature avant de servir d'exemple (prompt.js, blocApprentissages).
@@ -1317,8 +1338,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const editrice = estEditriceLue(ent.data?.organisation_id || null, editriceLue);
   // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle. AS-01 : hors
   // organisation éditrice, les consignes (prompt.js, lot L5) parlent encore des demandes d'amélioration : une ligne dit qu'il n'y en a pas.
-  const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? "" : SANS_AMELIORATION);
-  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
+  const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? AMELIORATION_PAR_SIGNALER : SANS_AMELIORATION);
+  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), servicesDuJour, entiteId, vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
 
   const debut = Date.now();
@@ -1416,9 +1437,27 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
         arretDemande = !a.error && !!a.data;
         return arretDemande;
       };
-      const r = await tourner({ anthropic, modele, systeme, appris, contexte: contexteEcran, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret, limiteMur });
-      statut = r.statut;
-      dernierTexte = r.dernierTexte;
+      // « Qui part demain ? » (refonte du 06.12.2026, tâche 5) : une demande de quelques mots que l'Assistant n'a rien à comprendre ni à calculer. Pas d'appel au
+      // modèle (ni attente, ni coût) : la carte « rappels » dit la date, l'écran montre le Point du soir de ce jour-là et y mène. Seulement un message tapé, sans
+      // pièce jointe, sans conversation WhatsApp jointe, hors reprise, pour qui peut écrire des dossiers (comme les outils de groupe), et seulement si l'Assistant n'attend pas une réponse à sa dernière question ; le reste va au modèle.
+      const raccourci = !reprise && !waId && !blocsNouveaux.length && droits.includes("dossiers.ecrire") && !questionOuverte(messages.slice(0, -1)) ? raccourciDe(message) : null;
+      if (raccourci) {
+        const phrase = demande.langue === "en" ? "Here is who leaves tomorrow. The Evening check sends the reminders." : "Voici ce qui part demain. Le Point du soir envoie les rappels.";
+        await envoyer({ t: "texte", delta: phrase });
+        await garder("assistant", [{ type: "text", text: phrase }]);
+        const c = await garderCarte(carteRappels({ titre: demande.langue === "en" ? "Tomorrow's departures" : "Départs de demain", date: jourSuivant(aujourdhui) }));
+        if (c) {
+          await envoyer({ t: "carte", carte: c });
+          dernierTexte = phrase;
+        } else {
+          statut = "erreur";
+          await envoyer({ t: "erreur", erreur: "indisponible" });
+        }
+      } else {
+        const r = await tourner({ anthropic, modele, systeme, appris, contexte: contexteEcran, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret, limiteMur });
+        statut = r.statut;
+        dernierTexte = r.dernierTexte;
+      }
     } catch (err) {
       // Crédit d'Anthropic épuisé (HTTP 402, « billing_error ») : un message clair à l'écran et une alerte aux administratrices.
       if (estCreditEpuise(err)) statut = "credit_epuise";

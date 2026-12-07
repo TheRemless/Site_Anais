@@ -41,7 +41,8 @@ function fauxClaude(reponses) {
   };
 }
 
-test("AS-01 : hors organisation éditrice, proposer_amelioration n'est pas envoyé à Claude et un appel est refusé", async () => {
+// Refonte du 06.12.2026 : la carte « Amélioration de l'outil » disparaît au profit de Signaler, aussi dans l'organisation éditrice.
+test("AS-01 : proposer_amelioration n'est plus envoyé à Claude, éditrice comprise, et un appel est refusé", async () => {
   const { tourner } = await import("../supabase/functions/agent/boucle.js");
   const appel = { type: "tool_use", id: "t1", name: "proposer_amelioration", input: { titre: "x", besoin: "y", changements: ["z"] } };
   const fin = { content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: {}, model: "m" };
@@ -60,10 +61,9 @@ test("AS-01 : hors organisation éditrice, proposer_amelioration n'est pas envoy
       envoyer: async () => {},
       appels: [],
     });
-    assert.equal(anthropic.vus[0].includes("proposer_amelioration"), editrice, `outil envoyé quand editrice=${editrice}`);
+    assert.equal(anthropic.vus[0].includes("proposer_amelioration"), false, `outil envoyé quand editrice=${editrice}`);
     const resultat = gardes.find((g) => g.role === "user").contenu[0];
-    if (!editrice) assert.match(resultat.content, /outil_non_permis/);
-    else assert.doesNotMatch(resultat.content, /outil_non_permis/);
+    assert.match(resultat.content, /outil_non_permis/);
   }
 });
 
@@ -426,7 +426,7 @@ test("AS-11 : la langue de l'écran part avec la demande et devient une ligne du
   assert.equal(ligneLangue(undefined), "");
   assert.match(ligneLangue("en"), /Réponds dans la langue de son dernier message .*Titres des cartes compris ; un message au client garde sa règle de langue\./);
   assert.match(lire("src/gestion/js/views/agent.mjs"), /if \(langueActive\(\) === "en"\) corps\.langue = "en";/);
-  assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\) \+ \(editrice \? "" : SANS_AMELIORATION\);[\s\S]*contexte: contexteEcran,/);
+  assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\) \+ \(editrice \? AMELIORATION_PAR_SIGNALER : SANS_AMELIORATION\);[\s\S]*contexte: contexteEcran,/);
 });
 
 // ---- Finition : D2, D3, D4, D8, D10 --------------------------------------------------------------------------------------------

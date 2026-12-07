@@ -4,7 +4,7 @@
 // le numéro, le modèle et ce que le voucher lisait dans la prestation, le trajet et la fiche du partenaire ne changent plus avec le catalogue.
 import { etat, reglages, entiteActive, imprimer, nomPartenaire, partenaireDe, resumeDossier, organisationActiveId } from "../etat.mjs";
 import { voucherExempleDonnees } from "../exemples.mjs";
-import { h } from "../ui.mjs";
+import { h, toast } from "../ui.mjs";
 import { formatDate, montantEnDevise, aujourdhui } from "../calc.mjs";
 import { rolesDuService, optionsVoucher as optionsVoucherEn, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, montantParc, aPayerLeJour, statutReservation, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, remplirGabarit, embarcadereFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, pickupDepuisLibelle, dropOffDepuisLibelle, tarifParc, destinationPasseport, consigneCheckin, consigneCheckinFiche } from "../operations-calc.mjs";
 import { libelleClient, modeEn, estLigneOption } from "../partenaires-calc.mjs";
@@ -483,7 +483,12 @@ export function imprimerTousLesVouchers(dossierId) {
   const d = etat.db.dossiers.find((y) => y.id === dossierId) || {};
   if (!liste.length) return;
   const t = textesVoucher(reglages(), langueDeLaReservation(liste[0].reservation));
-  imprimer(ajusterHorsEcran(h("div", { class: "vouchers" }, liste.map((x) => renderVoucher(x)))), `${estTaxi(reglages()) ? t("fichier_bookings") : t("fichier_vouchers")} ${d.ref || ""}`);
+  // D20 : le PDF du dossier ne part pas si l'un des vouchers n'a pas de lieu de pickup : la phrase dit lesquels (voucher-envoi-blocage.mjs, chargé à la demande).
+  import("./voucher-envoi-blocage.mjs").then((m) => {
+    const dit = m.freresBloques(liste, etat.db.clients.find((c) => c.id === d.client_id) || {});
+    if (dit) return toast(dit, true);
+    imprimer(ajusterHorsEcran(h("div", { class: "vouchers" }, liste.map((x) => renderVoucher(x)))), `${estTaxi(reglages()) ? t("fichier_bookings") : t("fichier_vouchers")} ${d.ref || ""}`);
+  }, (err) => toast(err.message, true));
 }
 
 // Voucher d'exemple pour l'aperçu des réglages : il suit les champs en cours de modification.
