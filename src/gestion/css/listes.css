@@ -476,3 +476,9 @@ th.montant { text-align: right; }
 .lst-nouveau-ecran .formulaire fieldset:first-of-type > .champ:first-of-type > label[for="client"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tableau-dossiers .col-ref { width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tableau-dossiers.type-ag .col-statut { width: 210px; }
+.tableau-dossiers.type-ag .col-ref { width: 120px; }
+.tableau-dossiers.type-ag .col-client { width: 17%; }
+.tableau-dossiers.type-ag .col-statut { width: 160px; }
+.tableau-dossiers.type-ag .col-total, .tableau-dossiers.type-ag .col-reste { width: 100px; }
+.tableau-dossiers.type-ag .col-etape { width: 140px; }
+.tableau-dossiers.type-ag .col-date { width: 96px; }
