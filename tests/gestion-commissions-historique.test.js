@@ -101,3 +101,48 @@ test("le module ne touche ni l'écran ni la base", () => {
   const src = fs.readFileSync(new URL("../src/gestion/js/commissions-historique-calc.mjs", import.meta.url), "utf8");
   assert.ok(!/document\.|window\.|localStorage|fetch\(/.test(src));
 });
+
+// Cas relevés par la relecture indépendante du 07.12.2026.
+import { aRecevoirParPartenaire, recuesParPartenaire, sommeRestes } from "../src/gestion/js/encaisser-calc.mjs";
+
+test("une correction qui solde sans rien de reçu n'est pas « reçue » : comme recuesParPartenaire, elle est sans commission", () => {
+  const rs = [resa("k", "2026-11-10")];
+  const net = { commission_prevue: 0, commission_recue_le: "2026-11-12", commission_soldee_par_correction: true };
+  const [l] = lignesCommissions(rs, () => net, { ajd: AJD });
+  assert.equal(l.etat, "aucune");
+  assert.equal(recuesParPartenaire(rs, () => net).length, 0);
+  // Avec un montant réellement reçu, elle reste « reçue ».
+  const [r] = lignesCommissions(rs, () => ({ ...net, commission_recue: 100 }), { ajd: AJD });
+  assert.equal(r.etat, "recue");
+});
+
+test("une course sans date n'est pas perdue : à venir, comme dans À encaisser, et dans « sans date » par mois", () => {
+  const rs = [resa("s", null), resa("t", "2026-11-03")];
+  const net = (r) => (r.id === "s" ? { commission_prevue: 200 } : { commission_prevue: 100, commission_recue: 100, commission_recue_le: "2026-11-04" });
+  const l = lignesCommissions(rs, net, { ajd: AJD });
+  assert.equal(l.length, 2);
+  const s = l.find((x) => x.cle === "s");
+  assert.equal(s.etat, "prevue");
+  assert.equal(s.date, "");
+  const mois = totauxParMois(l);
+  assert.deepEqual(mois.map((m) => m.mois), ["2026-11", ""]);
+  assert.equal(mois.reduce((a, m) => a + m.attendu, 0), totauxCommissions(l).attendu);
+  assert.deepEqual(moisPresents(l).map((m) => m.mois), ["2026-11", ""]);
+});
+
+test("le reste à recevoir est le même qu'À encaisser, y compris sur un service du jour ou à venir", () => {
+  const rs = [resa("p", "2026-11-18"), resa("q", AJD), resa("r2", "2026-12-20"), resa("v", "2026-11-02")];
+  const nets = { p: { commission_prevue: 250, commission_recue: 100, commission_partielle_le: "2026-11-24" }, q: { commission_prevue: 300 }, r2: { commission_prevue: 120 }, v: { commission_prevue: 90, commission_recue: 90, commission_recue_le: "2026-11-05" } };
+  const netDe2 = (r) => nets[r.id] || null;
+  const l = lignesCommissions(rs, netDe2, { ajd: AJD });
+  const aEncaisser = aRecevoirParPartenaire(rs, netDe2, { ajd: AJD }).flatMap((p) => p.dossiers);
+  assert.equal(totauxCommissions(l).attendu, sommeRestes(aEncaisser));
+  assert.equal(totauxCommissions(l).attendu, 150 + 300 + 120);
+  assert.equal(l.find((x) => x.cle === "q").reste, 300);
+});
+
+test("commission à 0 avec un versement : « demandée », reste 0, pas « partielle »", () => {
+  const [l] = lignesCommissions([resa("m", "2026-11-10")], () => ({ commission_prevue: 0, commission_recue: 50 }), { ajd: AJD });
+  assert.equal(l.etat, "demandee");
+  assert.equal(l.reste, 0);
+});

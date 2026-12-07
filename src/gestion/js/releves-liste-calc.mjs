@@ -1,6 +1,7 @@
 // Recherche, état et tri de la liste des relevés d'un mois (07.12.2026), à part de releves-calc.mjs : celui-là est dans le premier écran, celui-ci arrive
 // avec l'écran Relevés.
 const sansAccents = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const estVide = (v) => v === null || v === undefined || v === "" || Number.isNaN(v);
 const comparerPourTri = (a, b) => {
   const vide = (v) => v === null || v === undefined || v === "" || Number.isNaN(v);
   if (vide(a) && vide(b)) return 0;
@@ -25,5 +26,5 @@ const VALEURS_RELEVES = { nom: (r) => r.nom, solde: (r) => r.totaux.solde, part:
 export function trierReleves(liste, { cle = "", sens = 1 } = {}) {
   const valeur = VALEURS_RELEVES[cle];
   if (!valeur) return liste.slice();
-  return liste.map((r, i) => ({ r, i })).sort((a, b) => Number(!a.r.cle) - Number(!b.r.cle) || comparerPourTri(valeur(a.r), valeur(b.r)) * sens || a.i - b.i).map((x) => x.r);
+  return liste.map((r, i) => ({ r, i, v: valeur(r) })).sort((a, b) => Number(!a.r.cle) - Number(!b.r.cle) || (estVide(a.v) || estVide(b.v) ? Number(estVide(a.v)) - Number(estVide(b.v)) : comparerPourTri(a.v, b.v) * sens) || a.i - b.i).map((x) => x.r);
 }

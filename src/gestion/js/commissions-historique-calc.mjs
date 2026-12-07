@@ -14,21 +14,21 @@ export const ORDRE_ETAT = Object.fromEntries(ETATS.map((e, i) => [e, i]));
 // Une ligne par service payé sur place, service annulé ou dossier écarté exclus.
 //   a_demander : le service est passé et aucune commission n'est saisie
 //   demandee   : une commission est annoncée (ou un versement partiel reçu), la réception n'est pas datée
-//   recue      : la réception est datée (réglée, éventuellement soldée avec un écart)
-//   prevue     : le service est du jour ou à venir
-//   aucune     : service passé, commission saisie à 0
+//   recue      : la réception est datée et quelque chose a été reçu (réglée, éventuellement soldée avec un écart)
+//   prevue     : le service est du jour, à venir ou sans date (comme dans À encaisser, où un service sans date reste « à venir »)
+//   aucune     : commission à 0, ou soldée par une correction sans rien de reçu (comme recuesParPartenaire, qui l'écarte des reçues)
 // `netDe(r)` : la ligne privée de la réservation ou null. `ajd` : la date du jour (AAAA-MM-JJ).
 export function lignesCommissions(reservations, netDe, { ecartees = new Set(), ajd = "" } = {}) {
   const lignes = [];
   for (const r of reservations || []) {
-    if (!r.paye_sur_place || r.statut === "annule" || ecartees.has(r.dossier_id) || !r.date_service) continue;
+    if (!r.paye_sur_place || r.statut === "annule" || ecartees.has(r.dossier_id)) continue;
     const n = netDe(r) || {};
     const prevue = nombre(n.commission_prevue);
     const recu = nombre(n.commission_recue) || 0;
     const recueLe = n.commission_recue_le || null;
     let etat;
-    if (recueLe) etat = "recue";
-    else if (ajd && r.date_service >= ajd) etat = "prevue";
+    if (recueLe) etat = n.commission_soldee_par_correction && !(recu > 0) ? "aucune" : "recue";
+    else if (!r.date_service || (ajd && r.date_service >= ajd)) etat = "prevue";
     else if (prevue === null) etat = "a_demander";
     else if (prevue === 0 && recu === 0) etat = "aucune";
     else etat = "demandee";
@@ -36,12 +36,13 @@ export function lignesCommissions(reservations, netDe, { ecartees = new Set(), a
       cle: r.id,
       reservation: r,
       dossier_id: r.dossier_id,
-      date: r.date_service,
+      date: r.date_service || "",
       etat,
       prevue,
       recu: arrondi(recu),
-      // Ce qui reste à recevoir : rien une fois la réception datée, rien sans commission saisie.
-      reste: etat === "demandee" ? arrondi(Math.max(0, (prevue || 0) - recu)) : 0,
+      // Ce qui reste à recevoir, comme À encaisser : la commission saisie moins le déjà reçu, y compris sur un service du jour ou à venir ; rien une fois
+      // la réception datée, rien sans commission saisie.
+      reste: etat === "demandee" || (etat === "prevue" && prevue !== null) ? arrondi(Math.max(0, (prevue || 0) - recu)) : 0,
       recueLe,
       partielLe: n.commission_partielle_le || null,
       demandeLe: (r.details && r.details.commission_demandee_le) || null,
@@ -56,6 +57,7 @@ export const montantRecu = (l) => l.recu;
 export const montantAttendu = (l) => l.reste;
 
 // Le mois d'une date (AAAA-MM).
+// Une course sans date a le mois vide : elle compte dans « Tous les mois » et dans un total « Sans date », jamais dans un mois.
 export const moisDe = (date) => String(date || "").slice(0, 7);
 
 // Les mois présents, du plus récent au plus ancien, avec le nombre de lignes.

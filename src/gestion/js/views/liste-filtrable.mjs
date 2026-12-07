@@ -7,7 +7,7 @@
 //     lignes, texte(l),                      // toutes les lignes, sans filtre ; le texte où chercher
 //     recherche: { placeholder, libelle },
 //     puces: [{ valeur, libelle, test(l) }], // la première est « Toutes » (valeur "")
-//     date(l),                               // active le filtre par mois (« Tous les mois » au départ)
+//     date(l), libelleMois,                  // active le filtre par mois (« Tous les mois » au départ) ; le libellé dit de quelle date il s'agit
 //     extras: [{ cle, libelle, options: [{ valeur, libelle }], test(l, valeur) }],
 //     colonnes, tri, actions, lien, pas,     // tels que pour listeAdaptative
 //     puceDepart,                            // la puce choisie à la première ouverture (« Toutes » par défaut)
@@ -34,8 +34,9 @@ export function chargerFeuille(nom, adresse) {
 
 // Les choix des listes ouvertes, gardés tant que l'outil reste ouvert (pas dans le navigateur : un filtre oublié ne cache jamais des lignes au prochain jour).
 const gardes = new Map();
+let compteur = 0;
 
-export function listeFiltrable({ id, lignes, texte, recherche, puces = null, date = null, extras = [], colonnes, tri = null, actions = null, lien = null, pas = 100, puceDepart = "", vide, pied = null, avant = null, apres = null }) {
+export function listeFiltrable({ id, lignes, texte, recherche, puces = null, date = null, libelleMois = "", extras = [], colonnes, tri = null, actions = null, lien = null, pas = 100, puceDepart = "", vide, pied = null, avant = null, apres = null }) {
   chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const def = { texte, puces: puces ? puces.filter((p) => p.valeur) : null, date, extras };
   const mois = date ? moisDesLignes(lignes, date) : [];
@@ -51,10 +52,11 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
   const etatTexte = h("p", { class: "liste-etat", "aria-live": "polite" });
   const piedNoeud = h("p", { class: "liste-pied", "aria-live": "polite", hidden: true });
   const filtresDef = [
-    ...(date ? [{ cle: "mois", libelle: tr("Mois"), type: "select", neutre: "", valeur: etat.mois, options: [{ valeur: "", libelle: tr("Tous les mois") }, ...mois.map((m) => ({ valeur: m, libelle: nomDuMois(m) }))] }] : []),
+    ...(date ? [{ cle: "mois", libelle: libelleMois || tr("Mois"), type: "select", neutre: "", valeur: etat.mois, options: [{ valeur: "", libelle: tr("Tous les mois") }, ...mois.map((m) => ({ valeur: m, libelle: nomDuMois(m) }))] }] : []),
     ...extras.map((x) => ({ cle: x.cle, libelle: x.libelle, type: "select", neutre: "", valeur: etat.extras[x.cle], options: [{ valeur: "", libelle: x.neutre || tr("Tous") }, ...x.options] })),
   ];
   let barre;
+  let idPrefixe = "";
   let visibles = [];
   // Les comptes des puces et les choix d'un filtre suivent la recherche et les autres filtres (une puce annonce ce qu'elle montrerait). barreFiltres les
   // fixe à sa création : on les met à jour ici, sans toucher au composant (la feuille « Filtrer » du téléphone relit `filtresDef` à l'ouverture).
@@ -72,7 +74,7 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
     const i = filtresDef.findIndex((f) => f.cle === cle);
     if (i < 0) return;
     filtresDef[i].options = nouvelles;
-    const choix = barre.noeud.querySelector(`#filtre-b-${i}`);
+    const choix = barre.noeud.querySelector(`[id="${idPrefixe}filtre-b-${i}"]`);
     if (!choix) return;
     choix.replaceChildren(...nouvelles.map((o) => h("option", { value: o.valeur }, o.libelle)));
     choix.value = barre.valeurs()[cle] ?? "";
@@ -112,6 +114,15 @@ export function listeFiltrable({ id, lignes, texte, recherche, puces = null, dat
       dessiner();
     },
   });
+  // barreFiltres pose des identifiants fixes (filtre-recherche, filtre-b-0) : avec deux listes sur la même page, un libellé viserait le champ de l'autre.
+  // Chaque liste reçoit donc ses propres identifiants, libellés compris.
+  const prefixe = `lf${++compteur}-`;
+  for (const el of barre.noeud.querySelectorAll('[id^="filtre-"]')) {
+    const ancien = el.id;
+    el.id = prefixe + ancien;
+    for (const l of barre.noeud.querySelectorAll(`label[for="${ancien}"]`)) l.setAttribute("for", el.id);
+  }
+  idPrefixe = prefixe;
   dessiner();
   const noeud = h("div", { class: "liste-filtrable", "data-liste": id }, barre.noeud, etatTexte, avant, liste.noeud, piedNoeud);
   return { noeud, barre, liste, visibles: () => visibles, mois: (m) => barre.definir({ mois: m }) };

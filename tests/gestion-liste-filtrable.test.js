@@ -119,3 +119,11 @@ test("relevés : tri, « sans prestataire » toujours en bas", () => {
   assert.deepEqual(cles({ cle: "services", sens: 1 }), ["b", "d", "a", "c", ""]);
   assert.deepEqual(cles({}), ["a", "b", "c", "d", ""]);
 });
+
+test("tri décroissant : les valeurs vides restent à la fin, comme en croissant", () => {
+  const sans = [...factures, { id: 4, numero: "COM-2026-0004", destinataire: { nom: "Zed" }, date_facture: null, montant: 5, devise: "THB" }];
+  assert.deepEqual(trierFactures(sans, { cle: "date", sens: -1 }).map((x) => x.id), [3, 1, 2, 4]);
+  assert.deepEqual(trierFactures(sans, { cle: "date", sens: 1 }).map((x) => x.id), [2, 1, 3, 4]);
+  const r2 = [...releves, rel("e", "Eco", "envoye", null)];
+  assert.deepEqual(trierReleves(r2, { cle: "solde", sens: -1 }).map((r) => r.cle), ["c", "a", "d", "b", "e", ""]);
+});

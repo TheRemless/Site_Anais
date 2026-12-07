@@ -40,6 +40,9 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
   // Les clients qui doivent : recherche, partis ou pas encore, tri sur chaque colonne ; le pied additionne ce qui est affiché, devise par devise.
   const ajd = jourLocal();
   const parti = (r) => !!departDe(r) && departDe(r) < ajd;
+  // Plusieurs devises : un tri par montant ne compare jamais CHF et THB ; il groupe par devise, puis classe dans chacune.
+  const devisesDus = [...new Set(dus.map((r) => r.devise))].sort();
+  const parMontant = (cle) => (r) => (devisesDus.length > 1 ? devisesDus.indexOf(r.devise) * 1e12 + r[cle] : r[cle]);
   const listeClients = () =>
     listeFiltrable({
       id: `encaisser-clients|${cx.id}`,
@@ -51,9 +54,9 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
         { cle: "client", titre: tr("Client"), rendu: (r) => nomClient(r.client), tri: (r) => nomClient(r.client), mobile: "titre" },
         { cle: "ref", titre: tr("Référence"), rendu: (r) => r.dossier.ref, tri: (r) => r.dossier.ref, mobile: "sous" },
         { cle: "depart", titre: tr("Départ"), rendu: (r) => (departDe(r) ? formatDate(departDe(r)) : "—"), rendu_mobile: (r) => (departDe(r) ? tr("départ le {date}", { date: formatDate(departDe(r)) }) : null), tri: (r) => departDe(r) || "9999", mobile: "sous" },
-        { cle: "total", titre: tr("Total"), num: true, rendu: (r) => formatMontant(r.total, r.devise), tri: (r) => r.total, mobile: false },
-        { cle: "recu", titre: tr("Reçu"), num: true, rendu: (r) => formatMontant(r.recu, r.devise), tri: (r) => r.recu, mobile: false },
-        { cle: "reste", titre: tr("Reste"), num: true, tri: (r) => r.reste, rendu: (r) => h("strong", null, formatMontant(r.reste, r.devise)), rendu_mobile: (r) => pile(formatMontant(r.reste, r.devise), tr("à régler")), mobile: "droite" },
+        { cle: "total", titre: tr("Total"), num: true, rendu: (r) => formatMontant(r.total, r.devise), tri: parMontant("total"), mobile: false },
+        { cle: "recu", titre: tr("Reçu"), num: true, rendu: (r) => formatMontant(r.recu, r.devise), tri: parMontant("recu"), mobile: false },
+        { cle: "reste", titre: tr("Reste"), num: true, tri: parMontant("reste"), rendu: (r) => h("strong", null, formatMontant(r.reste, r.devise)), rendu_mobile: (r) => pile(formatMontant(r.reste, r.devise), tr("à régler")), mobile: "droite" },
       ],
       // Depuis la Comptabilité on vient noter un paiement : le dossier s'ouvre dessus, et l'écran revient une fois enregistré.
       lien: (r) => lien(`#/dossier/${r.dossier.id}${integre && peut("paiements.ecrire") ? "?paiement=1" : ""}`),

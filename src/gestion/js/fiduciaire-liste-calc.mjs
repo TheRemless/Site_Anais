@@ -4,6 +4,7 @@ import { filtrerFactures } from "./fiduciaire-calc.mjs";
 
 const sansAccents = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 // Comparaison pour le tri : nombres comme des nombres, textes à la française (accents et chiffres justes), vides à la fin.
+const estVide = (v) => v === null || v === undefined || v === "" || Number.isNaN(v);
 const comparerPourTri = (a, b) => {
   const vide = (v) => v === null || v === undefined || v === "" || Number.isNaN(v);
   if (vide(a) && vide(b)) return 0;
@@ -30,5 +31,6 @@ const VALEUR_TRI = { date: (f) => f.date_facture || "", numero: (f) => f.numero 
 export function trierFactures(liste, { cle = "", sens = 1 } = {}) {
   const valeur = VALEUR_TRI[cle];
   if (!valeur) return liste.slice();
-  return liste.map((f, i) => ({ f, i })).sort((a, b) => comparerPourTri(valeur(a.f), valeur(b.f)) * sens || a.i - b.i).map((x) => x.f);
+  // Les valeurs vides restent à la fin dans les deux sens (une facture sans date ne passe pas en tête en « décroissant »).
+  return liste.map((f, i) => ({ f, i, v: valeur(f) })).sort((a, b) => (estVide(a.v) || estVide(b.v) ? Number(estVide(a.v)) - Number(estVide(b.v)) : comparerPourTri(a.v, b.v) * sens) || a.i - b.i).map((x) => x.f);
 }

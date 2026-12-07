@@ -5,7 +5,7 @@
 import { etat, nomClient, chargerDossier, appliquerLignes, naviguer } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { h, modal, confirmer, toast, saisie, erreurChamp, focusPremiereErreur, icone } from "../ui.mjs";
-import { aujourdhui, formatDate, arrondi } from "../calc.mjs";
+import { aujourdhui, formatDate, ajouterJours, arrondi } from "../calc.mjs";
 import { aRecevoirParPartenaire, recuesParPartenaire, sommeRestes, sommeMontants, natureMontant, ecrituresEncaissement, VALEURS_ANNULATION, MOTIFS_ECART, NOTE_ECART_MAX, correctionCommission, derniereCorrection, texteCorrection, luCorrection, retourEncaisser, CLE_RETOUR, MOTIFS_CORRECTION, NOTE_CORRECTION_MAX } from "../encaisser-calc.mjs";
 import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
 import { apercuFacture } from "./suivi-facture.mjs";
@@ -571,7 +571,9 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
   // ---- Reçues, sans limite de durée : revoir un encaissement, annuler une erreur ----------------------------------------------------
   const annuler = async (d) => {
     const dossier = dossierDe(d.dossier_id);
-    const ok = await confirmer(tr("Annuler la réception de {montant} pour {client} ? Le dossier revient dans les commissions à recevoir.", { montant: prix(d.recu), client: clientDuDossier(dossier) || (dossier && dossier.ref) || "" }), tr("Annuler la réception"), true, tr("Garder"));
+    // Une réception ancienne a pu entrer dans un relevé ou une facture déjà envoyés : on le dit avant d'annuler.
+    const ancienne = !!d.le && d.le < ajouterJours(ajd, -90);
+    const ok = await confirmer((ancienne ? tr("Cette réception date de plus de 90 jours : si son mois a déjà été relevé ou envoyé à la fiduciaire, le relevé sera marqué modifié.") + " " : "") + tr("Annuler la réception de {montant} pour {client} ? Le dossier revient dans les commissions à recevoir.", { montant: prix(d.recu), client: clientDuDossier(dossier) || (dossier && dossier.ref) || "" }), tr("Annuler la réception"), true, tr("Garder"));
     if (!ok || envoiEnCours) return;
     envoiEnCours = true;
     try {
@@ -597,7 +599,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
     const nom = clientDuDossier(dossier) || (dossier && dossier.ref) || tr("Dossier");
     const services = servicesTexte(d.reservations);
     const partenaire = nomDe(partenaireId);
-    return { ...d, cle: d.cle, dossier, nom, ref: (dossier && dossier.ref) || "", services, quoi, partenaire, partenaire_id: partenaireId || "", texte: [nom, dossier && dossier.ref, services, partenaire, d.moyen ? nomMoyen(d.moyen) : "", d.motif ? libelleMotif(d.motif) : ""].filter(Boolean).join(" ") };
+    return { ...d, cle: d.cle, dossier, nom, ref: (dossier && dossier.ref) || "", services, quoi, partenaire, partenaire_id: partenaireId || "", texte: [nom, dossier && dossier.ref, services, modeTaxi() ? "" : partenaire, d.moyen ? nomMoyen(d.moyen) : "", d.motif ? libelleMotif(d.motif) : ""].filter(Boolean).join(" ") };
   };
   const lignesRecues = recues.flatMap((p) => p.dossiers.map((d) => decrireRecue(d, p.partenaire_id)));
   const nbRecues = lignesRecues.length;
@@ -623,6 +625,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
         { valeur: "ecart", libelle: tr("Avec écart"), test: (l) => !!l.ecart },
       ],
       date: (l) => l.le,
+      libelleMois: tr("Mois de réception"),
       extras: modeTaxi() || partenairesRecus.length < 2 ? [] : [{ cle: "partenaire", libelle: tr("Partenaire"), options: partenairesRecus.map(([valeur, libelle]) => ({ valeur, libelle })), test: (l, v) => l.partenaire_id === v }],
       colonnes,
       tri: { cle: "date", decroissant: true },
@@ -667,5 +670,5 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
   if (coches.size) maj();
   // Après la mise en haut d'un écran neuf (app.mjs, restaurerDefilement) : une fois l'écran posé, puis une seconde pour une mise en page tardive.
   if (retour) for (const ms of [0, 150]) setTimeout(() => window.scrollTo(0, retour.y), ms);
-  return { noeud, total, nbPartenaires: partenaires.length, rien: !partenaires.length && !nbRecues };
+  return { noeud, total, nbPartenaires: partenaires.length, rien: !partenaires.length };
 }

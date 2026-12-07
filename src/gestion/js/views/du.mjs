@@ -117,7 +117,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
     listeFiltrable({
       id: `du-mois|${cx.id}`,
       lignes,
-      texte: (g) => [nom(g), nomMoisCourt(g.mois), ...g.reservations.map((r) => `${clientDuService(r)} ${refDuService(r)} ${r.libelle}`)].join(" "),
+      texte: (g) => [nom(g), nomMoisCourt(g.mois), ...g.reservations.map((r) => [clientDuService(r), refDuService(r), r.libelle].filter(Boolean).join(" "))].join(" "),
       recherche: { placeholder: tr("Partenaire, client, référence"), libelle: tr("Rechercher un partenaire") },
       puces: [{ valeur: "", libelle: tr("Toutes") }, { valeur: "a_payer", libelle: tr("À payer"), test: demande }, { valeur: "paye", libelle: tr("Déjà payé"), test: (g) => !demande(g) }],
       puceDepart: integre && ouvertes.length ? "a_payer" : "",
