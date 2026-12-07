@@ -42,7 +42,7 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     // Les autres entreprises : un toucher change l'entreprise du menu.
     await gestion.neuf(() => page.locator(".compta-autres a", { hasText: "Taxi démo" }).click());
     expect(await menu()).toBe("Taxi démo");
-    await expect(page.locator(".compta-mois-vue"), "Taxi n'a jamais d'étape fiduciaire").not.toContainText(/fiduciaire|facture|relevé/i);
+    await expect(page.locator(".compta-liste"), "Taxi n'a jamais d'étape fiduciaire").not.toContainText(/fiduciaire|facture|relevé/i);
     await gestion.neuf(() => page.locator(".compta-autres a", { hasText: "Excursions démo" }).click());
     expect(await menu()).toBe("Excursions démo");
 
