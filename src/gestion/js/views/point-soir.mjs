@@ -130,7 +130,7 @@ export async function confirmerNouvelEnvoi(r) {
 
 // ---- Données de l'écran -------------------------------------------------------------------------------------------------------------------
 // L'état de l'écran vit tant que la page reste ouverte : les cases décochées à la main, les renvois demandés, les fenêtres de 24 h lues.
-const S = { plusOuvert: false, focus: null, choix: new Map(), renvois: new Map(), fenetres: new Map(), vides: new Set(), incertains: new Set(), occupe: false };
+const S = { plusOuvert: new Map(), focus: null, choix: new Map(), renvois: new Map(), fenetres: new Map(), vides: new Set(), incertains: new Set(), occupe: false };
 const dossierDe = (r) => etat.db.dossiers.find((x) => x.id === r.dossier_id) || null;
 const clientDe = (d) => (d && etat.db.clients.find((x) => x.id === d.client_id)) || null;
 // Les lignes du seul document de référence du dossier (la facture la plus récente ; ni devis ni facture locale), et seulement quand aucune autre
@@ -981,13 +981,16 @@ export function sectionPointSoir({ titre = true, accueil = false } = {}) {
       // Après-demain, WhatsApp sans réponse et fin de journée : dans Aujourd'hui (maquette D), repliés sous un seul « Plus » ; seuls (#/soir), à plat.
       ...(() => {
         // Les vouchers d'après-demain se voient, repliés sous les clients de demain, et ne se cochent pas d'office.
-        const suite = [
-          lignes.some((l) => !l.demain) ? h("details", { class: "soir-plus-tard" }, h("summary", null, tr("Après-demain : vouchers à envoyer en avance")), h("ul", { class: "soir-clients" }, lignes.filter((l) => !l.demain).map((l) => ligneClient(l, dessiner)))) : null,
-          blocWhatsApp(),
-          modeTaxi() || modeExcursions() ? blocFinDeJournee() : null,
-        ].filter(Boolean);
+        const blocs = [
+          [lignes.some((l) => !l.demain) ? h("details", { class: "soir-plus-tard" }, h("summary", null, tr("Après-demain : vouchers à envoyer en avance")), h("ul", { class: "soir-clients" }, lignes.filter((l) => !l.demain).map((l) => ligneClient(l, dessiner)))) : null, N_("après-demain")],
+          [blocWhatsApp(), N_("WhatsApp sans réponse")],
+          [modeTaxi() || modeExcursions() ? blocFinDeJournee() : null, N_("fin de journée")],
+        ].filter(([b]) => b);
+        const suite = blocs.map(([b]) => b);
         if (!accueil || !suite.length) return suite;
-        return [h("details", { class: "soir-plus", open: S.plusOuvert, ontoggle: (e) => (S.plusOuvert = e.target.open) }, h("summary", null, h("span", null, tr("Plus"), " ", h("small", null, tr("après-demain, WhatsApp sans réponse, fin de journée"))), icone("chevron", 18)), ...suite)];
+        // Le sous-titre dit seulement ce qui est replié ; ouvert ou fermé, chaque entreprise garde son choix.
+        const ent = etat.entiteId;
+        return [h("details", { class: "soir-plus", open: !!S.plusOuvert.get(ent), ontoggle: (e) => S.plusOuvert.set(ent, e.target.open) }, h("summary", null, h("span", null, tr("Plus"), " ", h("small", null, blocs.map(([, nom]) => tr(nom)).join(", "))), icone("chevron", 18)), ...suite)];
       })(),
       lignes.length ? barre : null
       ].filter(Boolean)

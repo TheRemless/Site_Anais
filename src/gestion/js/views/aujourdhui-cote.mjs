@@ -13,7 +13,7 @@ import { clientsQuiDoivent } from "../comptabilite-calc.mjs";
 import { tr, N_, pluriel, moisLong, langueActive, localeActive } from "../i18n.mjs";
 import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { mesTaches, listeTaches, formulaireTache } from "./taches.mjs";
-import { aTraiter, trierDemandes, titreDemande, numeroWhatsApp, lienWhatsAppClient } from "../demandes-site-calc.mjs";
+import { aTraiter, trierDemandes, titreDemande, numeroWhatsApp, lienWhatsAppClient, estCarnet } from "../demandes-site-calc.mjs";
 import { sectionCommissionsHier } from "./taxi-hier.mjs";
 import { lienDossier } from "./commun.mjs";
 import { etatRappel, prochainsServices } from "../rappel-h1-calc.mjs";
@@ -313,7 +313,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
         h("p", null, quand, [d.heure, personnes].filter(Boolean).map((x) => ` · ${x}`).join("")),
         // Confirmer, modifier ou refuser, comme la maquette : les fenêtres de l'écran des demandes (demandes-site.mjs, chargé au toucher), qui
         // préparent la réponse au client (rien ne part d'ici sans elle).
-        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("button", { class: "secondaire ton", type: "button", onclick: () => gesteDemande("confirmer", d) }, tr("Confirmer")), h("button", { class: "secondaire", type: "button", "aria-label": tr("Modifier ou refuser la demande"), onclick: () => menuDemande(d) }, "…")) : null
+        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("button", { class: "secondaire ton", type: "button", onclick: () => gesteDemande("confirmer", d) }, estCarnet(d) ? tr("Créer le dossier") : tr("Confirmer")), h("button", { class: "secondaire", type: "button", "aria-label": tr("Modifier ou refuser la demande"), onclick: () => menuDemande(d) }, "…")) : null
       ))
     );
     return { noeud, n: nouvelles.length };

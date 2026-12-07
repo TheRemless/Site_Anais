@@ -31,7 +31,7 @@
 
 /* ---- La boîte de la journée et la bande des jours ---- */
 .aj-grille { min-width: 0; }
-.aj-boite { min-width: 0; margin: 0 -16px; background: var(--surface); }
+.aj-boite { container: ajb / inline-size; min-width: 0; margin: 0 -16px; background: var(--surface); }
 .aj-bande-box { position: sticky; top: calc(var(--aj-colle) + 45px); z-index: 5; background: var(--surface); }
 .aj-bande { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 1.5fr); border-bottom: 1px solid var(--bord-fort); }
 .aj-jour { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 52px; padding: 4px 1px; background: none; border: 0; border-left: 1px solid var(--bord); border-radius: 0; color: var(--texte); font-weight: 400; line-height: 1.2; }
@@ -72,7 +72,7 @@
 .aj-part { display: none; }
 .aj-al { display: block; margin-top: 2px; font-size: var(--texte-xs); font-weight: 500; color: var(--aj-att); }
 .aj-al.alerte { color: var(--danger); }
-.aj-rappel { grid-area: rappel; display: inline-flex; text-decoration: none; align-items: center; gap: 2px; justify-self: start; min-height: var(--cible); margin-block: -10px; color: var(--aj-att); font-size: var(--texte-xs); font-weight: 500; }
+.aj-rappel { grid-area: rappel; display: inline-flex; text-decoration: none; align-items: flex-start; padding-top: 10px; gap: 2px; justify-self: start; min-height: var(--cible); margin-block: -10px; color: var(--aj-att); font-size: var(--texte-xs); font-weight: 500; }
 .aj-ligne.passe :is(.aj-qui, .aj-titre) { color: var(--texte-2); }
 .aj-ligne.annule :is(.aj-qui, .aj-titre) { color: var(--texte-2); text-decoration: line-through; }
 .aj-argent { grid-area: argent; min-width: 0; font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
@@ -85,20 +85,6 @@
 .aj-maintenant { display: grid; grid-template-columns: var(--aj-col-h) minmax(0, 1fr) auto; align-items: center; height: 24px; padding-right: 8px; }
 .aj-maintenant::before { content: ""; grid-column: 2; height: 1px; background: var(--texte); }
 .aj-maintenant span { grid-column: 3; padding: 0 6px; background: var(--texte); color: #fff; border-radius: 4px; font-size: var(--texte-xs); font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; }
-
-/* La semaine sur ordinateur : un tableau groupé par jour */
-.aj-sem-t { width: 100%; border-collapse: collapse; font-size: var(--texte-s); }
-.aj-sem-t :is(th, td) { padding: 6px 8px; text-align: left; border-top: 1px solid var(--bord); }
-.aj-sem-t thead th { padding-block: 4px; background: var(--aj-tete); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 500; }
-.aj-st-jour th { background: var(--fond); border-top-color: var(--bord-fort); font-weight: 600; }
-.aj-sem-t small { display: block; color: var(--texte-2); font-size: var(--texte-xs); }
-.aj-sem-t :is(.aj-titre, .aj-qui) { display: block; color: var(--texte); font-size: var(--texte-s); text-decoration: none; }
-.aj-sem-t .aj-al { font-size: var(--texte-xs); }
-.aj-st-h { width: 60px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.aj-st-m { text-align: right !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.aj-st-c { width: 76px; }
-.aj-sem-t tr.passe :is(.aj-titre, .aj-qui, .aj-st-h) { color: var(--texte-2); }
-.aj-sem-t tr.annule :is(.aj-titre, .aj-qui) { color: var(--texte-2); text-decoration: line-through; }
 
 /* La semaine, les voyages de l'agence */
 .aj-jour-sem + .aj-jour-sem .aj-jt { border-top: 1px solid var(--bord-fort); }
@@ -170,3 +156,5 @@
 /* Écran tactile large (tablette, téléphone couché) : les gestes denses du bureau reprennent 44 px (relecture du 07.12.2026). */
 @media (pointer: coarse) { .aj .aj-geste { min-height: var(--cible); } .aj .aj-contact { width: var(--cible); min-width: var(--cible); height: var(--cible); min-height: var(--cible); } }
 @media (pointer: coarse) { .aj :is(button, .bouton) { min-height: var(--cible); } }
+/* Boîte étroite (ordinateur de 1024 px) : la bande ne garde que le jour court et son numéro, comme au téléphone. */
+@container ajb (max-width: 760px) { .aj-jour { display: flex; flex-direction: column; align-items: center; padding: 4px 2px; } .aj-j-cpt, .aj-j-long { display: none; } .aj-j-court { display: inline; } }
