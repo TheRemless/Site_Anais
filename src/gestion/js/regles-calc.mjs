@@ -7,18 +7,36 @@ const COMMUNS = new Set("tour tours travel transport company co ltd speedboat sp
 
 const motEntier = (texte, mot) => new RegExp(`(^|[^a-z0-9])${mot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(texte);
 
-// Ce qui, dans ce texte, ne doit pas partir chez un client : les noms de partenaires cités et les mots du prix d'achat. Rend la liste des
-// mots à retirer, telle qu'on la montre (vide : le texte peut partir).
-export function aRetirer(texte, partenaires = []) {
+// Les mots du prix d'achat, comme on les écrit dans une note de l'agence. « No extra cost » reste permis : seul un coût « à nous » compte.
+const PRIX_D_ACHAT = [
+  ["net", /(^|[^a-z])nett?s?($|[^a-z])/],
+  ["commission", /commission|(^|[^a-z.])comm?\.?\s*\d+([.,]\d+)?\s*%/],
+  ["marge", /(^|[^a-z])(marges?|margins?|markup)($|[^a-z])/],
+  ["prix d'achat", /prix d.achat|prix achat|cost price|our cost|buying price/],
+];
+// Un numéro de téléphone (« +66 81 234 5678 », « 081-234-5678 ») : neuf chiffres au moins, une date n'en a que huit.
+const NUMERO = /(?:\+\d|(?<![\d.\/])0)(?:[ -]?\d){8,11}/;
+
+// Ce qui, dans ce texte, ne doit pas partir chez un client : les noms de partenaires et de leurs contacts, un numéro de téléphone, les mots
+// du prix d'achat. `lieux` : les noms de lieux de l'entreprise (trajets, embarquements), qui ne désignent pas à eux seuls un prestataire
+// (« Quad Tiger Lanta » ne fait pas de « Lanta » un nom à retirer). Rend la liste à retirer, telle qu'on la montre (vide : le texte peut partir).
+export function aRetirer(texte, partenaires = [], lieux = []) {
   const t = sansAccents(texte);
+  const geographie = new Set(lieux.flatMap((l) => sansAccents(l).split(/[^a-z0-9]+/)));
   const trouves = [];
   for (const p of partenaires) {
     const nom = sansAccents(p.nom).trim();
     if (!nom) continue;
-    const propres = nom.split(/[^a-z0-9]+/).filter((m) => m.length >= 4 && !COMMUNS.has(m));
-    if (motEntier(t, nom) || propres.some((m) => motEntier(t, m)) || (p.nom_thai && String(texte).includes(p.nom_thai))) trouves.push(p.nom);
+    const mots = nom.split(/[^a-z0-9]+/).filter(Boolean);
+    const propres = mots.filter((m) => m.length >= 4 && !COMMUNS.has(m) && !geographie.has(m));
+    const colle = mots.join("");
+    if (motEntier(t, nom) || (colle.length >= 5 && motEntier(t, colle)) || propres.some((m) => motEntier(t, m)) || (p.nom_thai && String(texte).includes(p.nom_thai))) trouves.push(p.nom);
+    const personne = String((p.contact && p.contact.personne) || "").trim();
+    if (personne.length >= 4 && motEntier(t, sansAccents(personne))) trouves.push(personne);
   }
-  for (const [mot, forme] of [["net", /(^|[^a-z])nets?($|[^a-z])/], ["commission", /commission/], ["marge", /(^|[^a-z])(marges?|margins?|markup)($|[^a-z])/]]) if (forme.test(t)) trouves.push(mot);
+  const numero = NUMERO.exec(String(texte || ""));
+  if (numero) trouves.push(numero[0]);
+  for (const [mot, forme] of PRIX_D_ACHAT) if (forme.test(t)) trouves.push(mot);
   return [...new Set(trouves)];
 }
 

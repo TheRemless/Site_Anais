@@ -10,7 +10,7 @@ import { lignesTrouvees, clientCorrespond, ficheCorrespond, recherchePartenaire,
 import { telephoneLisible } from "./client-calc.mjs";
 import { chiffres } from "./partenaires-calc.mjs";
 import { actionsPossibles } from "./coque-actions.mjs";
-import { rubriquesTrouvees } from "./reglages-recherche-calc.mjs";
+import { rubriquesTrouvees, debutsDeMots } from "./reglages-recherche-calc.mjs";
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
 const sansAccents = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -22,10 +22,14 @@ const rubriques = (q) =>
   rubriquesTrouvees(q, { admin: estAdmin(), superAdmin: estSuperAdmin(), enTaxi: modeTaxi(), surMesure: !modeExcursions(), exports: peut("exports.faire"), corbeille: peut("dossiers.supprimer") }, tr).map((r) => ({ groupe: r.groupe === "administration" ? tr("Administration") : tr("Réglages"), icone: "reglages", titre: r.titre, href: r.href }));
 
 // Les cinq derniers résultats ouverts, gardés dans ce navigateur : au téléphone, rouvrir le dossier de la veille se fait sans taper.
+// Une liste par compte et par entreprise : le nom d'un client ouvert dans une entreprise ne se montre ni dans une autre ni à un collègue.
 const CLE_RECENTS = "gestion-recherches-recentes";
+const cleRecents = () => `${CLE_RECENTS}:${etat.session.id}:${etat.entiteId}`;
 function lireRecents() {
   try {
-    const v = JSON.parse(localStorage.getItem(CLE_RECENTS) || "[]");
+    // L'ancienne liste commune à tout le navigateur n'est plus lue : on l'efface.
+    localStorage.removeItem(CLE_RECENTS);
+    const v = JSON.parse(localStorage.getItem(cleRecents()) || "[]");
     return Array.isArray(v) ? v.filter((r) => r && typeof r.href === "string" && typeof r.titre === "string") : [];
   } catch {
     return [];
@@ -35,7 +39,7 @@ function noterRecent(r) {
   if (!r.href || !r.href.startsWith("#/dossier/") && !r.href.startsWith("#/client/") && !r.href.startsWith("#/partenaire/")) return;
   const garde = { groupe: r.groupe, icone: r.icone, titre: r.titre, detail: r.detail || "", href: r.href };
   try {
-    localStorage.setItem(CLE_RECENTS, JSON.stringify([garde, ...lireRecents().filter((x) => x.href !== r.href)].slice(0, 5)));
+    localStorage.setItem(cleRecents(), JSON.stringify([garde, ...lireRecents().filter((x) => x.href !== r.href)].slice(0, 5)));
   } catch {
     // stockage refusé : pas de récents
   }
@@ -55,7 +59,8 @@ function chercher(q, { tousEcrans, siteVisible }) {
     return [...recents, ...actionsPossibles().map(resultatAction), ...derniers, ...tousEcrans().map(resultatEcran)];
   }
   const out = [];
-  out.push(...actionsPossibles().filter((a) => correspond(sansAccents(`${a.titre} ${a.mots}`))).map(resultatAction));
+  // Les actions passent en tête : sur le début des mots seulement, sinon « art » proposerait « Nouveau partenaire » avant le client cherché.
+  out.push(...actionsPossibles().filter((a) => debutsDeMots(q, `${a.titre} ${a.mots}`)).map(resultatAction));
   // Dossiers : comme la liste (nom, référence, numéro écrit de toute façon, hôtel, vol, référence du prestataire). Sans les noms de services :
   // un nom d'excursion doit continuer de mener d'abord à son tarif.
   const services = (etat.db.reservations || []).map((r) => ({ dossier_id: r.dossier_id, lieu_pickup: r.lieu_pickup, details: r.details, reference_partenaire: r.reference_partenaire, libelle: "" }));

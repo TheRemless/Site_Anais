@@ -32,18 +32,21 @@ export const SECTIONS_ADMIN = [
 ];
 
 const sansAccents = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const tous = (mots, texte) => mots.every((m) => texte.includes(m));
+const decouper = (s) => sansAccents(s).split(/[\s\-'’.,:()«»?!\/]+/).filter(Boolean);
+// Chaque mot tapé commence un mot du texte (« sauveg » trouve « Sauvegarde », « art » ne trouve pas « partenaire »).
+export function debutsDeMots(q, texte) {
+  const mots = decouper(q);
+  const dans = decouper(texte);
+  return mots.length > 0 && mots.every((m) => dans.some((x) => x.startsWith(m)));
+}
 
 // `ctx` : { admin (administre cette entreprise), superAdmin, enTaxi, surMesure, exports, corbeille }. Rend [{ groupe, titre, href }], titres traduits.
 export function rubriquesTrouvees(q, ctx, tr) {
-  const mots = sansAccents(q).split(/\s+/).filter(Boolean);
-  if (!mots.length) return [];
   const sortie = [];
-  const reglages = sansAccents(`${tr("Réglages")} `);
   if (ctx.admin)
     for (const r of RUBRIQUES_REGLAGES)
-      if ((!r.si || r.si(ctx)) && tous(mots, `${reglages}${sansAccents(`${tr(r.titre)} ${tr(r.mots)}`)}`)) sortie.push({ groupe: "reglages", titre: tr(r.titre), href: `#/reglages?r=${r.rubrique}${r.cible ? `&c=${encodeURIComponent(r.cible)}` : ""}` });
+      if ((!r.si || r.si(ctx)) && debutsDeMots(q, `${tr("Réglages")} ${tr(r.titre)} ${tr(r.mots)}`)) sortie.push({ groupe: "reglages", titre: tr(r.titre), href: `#/reglages?r=${r.rubrique}${r.cible ? `&c=${encodeURIComponent(r.cible)}` : ""}` });
   if (ctx.superAdmin)
-    for (const s of SECTIONS_ADMIN) if (tous(mots, sansAccents(`${tr("Administration")} ${tr(s.titre)} ${tr(s.mots)}`))) sortie.push({ groupe: "administration", titre: tr(s.titre), href: `#/admin?s=${s.section}` });
+    for (const s of SECTIONS_ADMIN) if (debutsDeMots(q, `${tr("Administration")} ${tr(s.titre)} ${tr(s.mots)}`)) sortie.push({ groupe: "administration", titre: tr(s.titre), href: `#/admin?s=${s.section}` });
   return sortie;
 }

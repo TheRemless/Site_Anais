@@ -1223,6 +1223,8 @@ async function afficher() {
 function finirAffichage(principal, noeud, cleRoute, hash) {
   // Un nouvel écran : rien n'y est encore touché (un écran de saisie vide ne retient pas le rechargement d'une nouvelle version).
   nouvelEcran();
+  // « #/admin?s=… » et « #/reglages?r=… » (palette) visent un endroit de l'écran, qui a déjà rendu son adresse nue : c'est elle qu'on retient.
+  if (/^#\/(admin|reglages)\?/.test(hash)) hash = hash.split("?")[0];
   // `data-large: true` pose un attribut vide : sa présence suffit (refonte fidèle, 07.12.2026 ; avant, un écran ainsi marqué restait étroit).
   principal.className = [noeud.dataset && noeud.dataset.large !== undefined ? "large" : "", noeud.dataset && noeud.dataset.plein !== undefined ? "plein" : ""].filter(Boolean).join(" ");
   document.title = `${(noeud.dataset && noeud.dataset.titre) || tr("Gestion")} - ${entiteActive().nom}`;

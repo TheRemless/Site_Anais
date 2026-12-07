@@ -80,6 +80,7 @@ export function vueJournal() {
   let erreur = "";
   let generation = 0;
   let file = Promise.resolve();
+  let affiche = false;
   const q = h("input", { id: "jr-q", type: "search", placeholder: tr("Texte, personne, nom"), autocomplete: "off", enterkeyhint: "search", value: filtres.q, oninput: (e) => ((filtres.q = e.target.value), (filtres.montrees = PAS), afficher(), completer()) });
   const texteLigne = (l) => normaliser([l.auteur, VERBES[l.action] ? tr(VERBES[l.action]) : l.action, OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name, nomLigne(l), ...Object.keys(l.details || {}).map((k) => (CHAMPS[k] ? tr(CHAMPS[k]) : k))].filter(Boolean).join(" "));
   const mots = () => normaliser(filtres.q).split(/\s+/).filter(Boolean);
@@ -95,7 +96,8 @@ export function vueJournal() {
       h("div", null, h("p", null, h("strong", null, l.auteur || tr("Une personne")), ` ${VERBES[l.action] ? tr(VERBES[l.action]) : l.action} ${OBJETS[l.table_name] ? tr(OBJETS[l.table_name]) : l.table_name}`, nomLigne(l) ? h("strong", null, ` ${nomLigne(l)}`) : null), detail(l), cible ? h("span", { class: "journal-ouvrir" }, tr(OUVRIR[cible.type === "dossier" && modeTaxi() ? "course" : cible.type]), icone("chevron-droite", 16)) : null),
     ];
     // Toute la ligne s'ouvre : au téléphone, viser un mot dans une phrase se rate.
-    return cible ? h("a", { class: "journal-ligne", href: `#/${cible.type}/${cible.id}`, onclick: () => (filtres.retourY = window.scrollY) }, contenu) : h("div", { class: "journal-ligne" }, contenu);
+    // Ouverte dans un nouvel onglet, la liste ne bouge pas : rien à retenir.
+    return cible ? h("a", { class: "journal-ligne", href: `#/${cible.type}/${cible.id}`, onclick: (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && (filtres.retourY = window.scrollY) }, contenu) : h("div", { class: "journal-ligne" }, contenu);
   };
   const dates = () => bornesJournal(filtres.du, filtres.au, contexteOrg());
   const datesInversees = () => !!(filtres.du && filtres.au && filtres.du > filtres.au);
@@ -108,7 +110,9 @@ export function vueJournal() {
     vider(plus);
     pied.hidden = true;
     if (datesInversees()) return void liste.append(h("p", { class: "vide-court", role: "alert" }, tr("La date « Du » est après la date « Au ».")));
-    if (erreur) return void liste.append(h("div", { class: "vide-court", role: "alert" }, h("p", null, tr("Le journal n'a pas pu être lu. {message}", { message: erreur })), h("button", { type: "button", class: "secondaire", onclick: () => repartir() }, tr("Réessayer"))));
+    // Une lecture en échec n'efface pas les lignes déjà lues : le message vient sous elles.
+    const echec = () => h("div", { class: "vide-court", role: "alert" }, h("p", null, tr("Le journal n'a pas pu être lu. {message}", { message: erreur })), h("button", { type: "button", class: "secondaire", onclick: () => completer() }, tr("Réessayer")));
+    if (erreur && !visibles.length) return void liste.append(echec());
     if (!visibles.length) {
       if (enLecture || (!lues.length && !complet)) liste.append(h("p", { class: "vide-court", role: "status" }, m.length && lues.length ? tr("Recherche en cours, {n} lignes lues…", { n: lues.length }) : tr("Chargement…")));
       else if (m.length) liste.append(h("div", { class: "vide-court" }, h("p", null, complet ? tr("Aucune ligne ne correspond à « {recherche} ».", { recherche: filtres.q.trim() }) : tr("Aucune des {n} lignes les plus récentes ne correspond à « {recherche} ». Choisissez des dates pour chercher plus loin.", { n: lues.length, recherche: filtres.q.trim() })), h("button", { type: "button", class: "secondaire", onclick: () => ((q.value = filtres.q = ""), afficher()) }, tr("Effacer la recherche"))));
@@ -132,7 +136,8 @@ export function vueJournal() {
               : tr("{n} trouvées parmi les {total} lignes les plus récentes. Choisissez des dates pour chercher plus loin.", { n: visibles.length, total: lues.length })
       )
     );
-    if (visibles.length > filtres.montrees || (!complet && !m.length)) plus.append(h("button", { class: "secondaire", type: "button", onclick: () => ((filtres.montrees += PAS), completer()) }, tr("Afficher plus")));
+    if (erreur) plus.append(echec());
+    else if (visibles.length > filtres.montrees || (!complet && !m.length)) plus.append(h("button", { class: "secondaire", type: "button", onclick: () => ((filtres.montrees += PAS), completer()) }, tr("Afficher plus")));
   }
 
   // Un paquet de plus, à la suite de la dernière ligne lue. Une réponse arrivée après un changement de filtre est jetée.
@@ -148,7 +153,10 @@ export function vueJournal() {
   const completer = () => {
     const jeton = generation;
     file = file.then(async () => {
-      const manque = () => jeton === generation && !complet && !datesInversees() && (mots().length ? lues.length < PLAFOND_RECHERCHE : lues.length < filtres.montrees);
+      erreur = "";
+      // Écran quitté : la lecture s'arrête là.
+      const quitte = () => (liste.isConnected ? ((affiche = true), false) : affiche);
+      const manque = () => jeton === generation && !quitte() && !complet && !datesInversees() && (mots().length ? lues.length < PLAFOND_RECHERCHE : lues.length < filtres.montrees);
       try {
         while (manque()) {
           enLecture = true;

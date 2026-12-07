@@ -1085,6 +1085,7 @@ export function vueReglages() {
   // Retour à l'écran : la dernière rubrique, ouverte comme on l'a laissée.
   const gardee = lireRubrique();
   // Une rubrique visée par la palette « / » (#/reglages?r=paiement&c=Devise) : elle s'ouvre, le bloc nommé sous les yeux.
+  let aMontrer = null;
   const viser = (hash) => {
     const p = /^#\/reglages\?/.test(hash) ? new URLSearchParams(hash.split("?")[1]) : null;
     const r = p && p.get("r");
@@ -1092,19 +1093,26 @@ export function vueReglages() {
     history.replaceState(history.state, "", "#/reglages");
     montrer(r);
     const cible = p.get("c");
-    if (cible)
-      setTimeout(() => {
-        const titre = [...sections[r].querySelectorAll("legend, h2")].find((x) => x.textContent.trim() === tr(cible));
-        if (!titre || !titre.isConnected) return;
-        const replie = titre.querySelector('button[aria-expanded="false"]');
-        if (replie) replie.click();
-        titre.style.scrollMarginTop = "72px";
-        titre.scrollIntoView({ block: "start" });
-      }, 120);
+    aMontrer = cible ? { r, cible } : null;
     return true;
+  };
+  // Le bloc visé se montre une fois l'écran en place (apresInsertion, appelé par le routeur).
+  const montrerCible = () => {
+    const v = aMontrer;
+    aMontrer = null;
+    if (!v) return;
+    setTimeout(() => {
+      const titre = [...sections[v.r].querySelectorAll("legend, h2")].find((x) => x.textContent.trim() === tr(v.cible));
+      if (!titre || !titre.isConnected) return;
+      const replie = titre.querySelector('button[aria-expanded="false"]');
+      if (replie) replie.click();
+      titre.style.scrollMarginTop = "72px";
+      titre.scrollIntoView({ block: "start" });
+    }, 30);
   };
   if (!viser(location.hash)) montrer(gardee && ONGLETS.some(([k]) => k === gardee.cle) ? gardee.cle : "entreprise", { ouvrir: !!(gardee && gardee.ouvert) });
   racine.naviguer = (hash) => (viser(hash) ? (poserGarde(garde), true) : false);
+  racine.apresInsertion = montrerCible;
   chargerFeuillePilotage();
   return racine;
 }

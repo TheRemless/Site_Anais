@@ -44,6 +44,7 @@ test("changement d'entreprise : la liste reste, une fiche ouvre sa liste, les fi
     "#/salaires/abc/def": "#/salaires",
     "#/agent/abc": "#/agent",
     "#/analyses/ventes": "#/analyses/ventes",
+    "#/whatsapp?c=abc": "#/",
     "#/fiduciaire/releves/2026-11/abc": "#/fiduciaire/releves",
   };
   for (const [avant, apres] of Object.entries(cas)) assert.equal(adresseApresEntreprise(avant), apres, avant);
@@ -106,6 +107,15 @@ test("règles : ce qui cite un partenaire ou le prix d'achat est signalé avant 
   assert.deepEqual(aRetirer("Annulation : prévenir Thanara la veille.", partenaires), ["Thanara Tour"]);
   assert.deepEqual(aRetirer("Appeler เรือหางยาว avant 18 h", partenaires), ["Longtail démo"]);
   assert.deepEqual(aRetirer("100 % du prix net après 18 h, commission perdue", partenaires), ["net", "commission"]);
+  assert.deepEqual(aRetirer("Nett price 800", []), ["net"]);
+  assert.deepEqual(aRetirer("Prix d'achat 800", []), ["prix d'achat"]);
+  assert.deepEqual(aRetirer("Cost price for us: 500", []), ["prix d'achat"]);
+  assert.deepEqual(aRetirer("Com. 20% on site", []), ["commission"]);
+  assert.deepEqual(aRetirer("Free change at no extra cost until 01-11-2026.", []), [], "ni « cost » seul, ni une date");
+  assert.deepEqual(aRetirer("Meet at the Lacharu pier", [{ nom: "Lacha Ru" }]), ["Lacha Ru"]);
+  assert.deepEqual(aRetirer("Call Khun Nok on 081-234-5678", [{ nom: "X", contact: { personne: "Khun Nok" } }]), ["Khun Nok", "081-234-5678"]);
+  assert.deepEqual(aRetirer("Check-in at Koh Lanta pier", [{ nom: "Quad Tiger ATV Lanta" }], ["Koh Lanta"]), [], "un nom de lieu ne désigne pas un prestataire");
+  assert.deepEqual(aRetirer("Ask for Tiger at the pier", [{ nom: "Quad Tiger ATV Lanta" }], ["Koh Lanta"]), ["Quad Tiger ATV Lanta"]);
   assert.deepEqual(aRetirer("Internet booking only, tour cancelled at the margin of the park.", []).filter((m) => m === "net"), [], "« internet » n'est pas « net »");
   assert.equal(fraisPourClient({ libelle: "4 Islands", groupe: "National park fees", adulte: "THB 200", enfant: "THB 100" }, "en"), "National park fees, 4 Islands: THB 200 per adult, THB 100 per child, to be paid in cash on site.");
   assert.equal(fraisPourClient({ libelle: "Frais de parc", adulte: "200 THB" }, "fr"), "Frais de parc : 200 THB par adulte, à payer en espèces sur place.");
@@ -122,6 +132,11 @@ test("palette : « devise », « corbeille » et « sauvegarde » mènent aux R�
   assert.deepEqual(titres("devise"), ["Devise et paiement", "Listes et moyens de paiement"]);
   assert.deepEqual(titres("devise", { ...admin, enTaxi: true }), ["Devise"]);
   assert.deepEqual(titres("corbeille"), ["Corbeille : dossiers supprimés"]);
+  assert.deepEqual(titres("sauveg"), ["Sauvegarde et exports"]);
+  assert.deepEqual(titres("egarde"), [], "le début des mots seulement");
+  const { debutsDeMots } = await charger("reglages-recherche-calc");
+  assert.equal(debutsDeMots("art", "Nouveau partenaire créer ajouter"), false);
+  assert.equal(debutsDeMots("nouv part", "Nouveau partenaire créer ajouter"), true);
   assert.deepEqual(titres("sauvegarde"), ["Sauvegarde et exports"]);
   assert.deepEqual(titres("sauvegarde", { ...admin, exports: false }), []);
   assert.deepEqual(titres("corbeille", { ...admin, corbeille: false }), []);

@@ -2798,7 +2798,9 @@ export function creer() {
       const orgs = new Set((data.organisations || []).map((o) => o.id));
       for (const cle of Object.keys(localStorage)) {
         const miseEnRoute = cle.startsWith("gestion-mise-en-route-finie:") && orgs.has(cle.slice("gestion-mise-en-route-finie:".length));
-        if (miseEnRoute || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
+        // Les recherches récentes des comptes de cette démo (« clé:compte:entreprise »), pas celles de l'outil réel.
+        const recherches = cle.startsWith("gestion-recherches-recentes:") && (data.profils || []).some((p) => p.user_id === cle.split(":")[1]);
+        if (miseEnRoute || recherches || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
       }
       charge();
       sauve();

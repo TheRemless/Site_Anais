@@ -8,7 +8,8 @@ const echec = (err) => (console.error(err), toast(tr("L'action n'a pas pu s'ouvr
 
 // La ligne « Nouvelle tâche » est en tête de l'écran Tâches : on y va et on pose le curseur dedans, dès qu'elle est là.
 function nouvelleTache() {
-  naviguer("#/taches");
+  // Déjà sur Tâches : rien à redessiner, ce qui est tapé reste.
+  if (!/^#\/taches/.test(location.hash) || !document.getElementById("t-titre-libre")) naviguer("#/taches");
   const fin = Date.now() + 8000;
   const viser = () => {
     if (!/^#\/taches/.test(location.hash)) return;

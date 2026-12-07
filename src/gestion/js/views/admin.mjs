@@ -941,6 +941,7 @@ function dessinerUtilisateurs(zone, attente, rafraichir) {
 function sommaireAdmin(corps) {
   const nav = h("nav", { class: "adm-sommaire", "aria-label": tr("Sommaire") });
   let gele = 0;
+  let monte = false;
   const entrees = [...corps.querySelectorAll(":scope > section")].map((section) => {
     const titre = section.querySelector(":scope > h2, :scope > .petit-entete > h2, h2");
     if (!titre) return null;
@@ -958,7 +959,9 @@ function sommaireAdmin(corps) {
     section.scrollIntoView({ block: "start" });
   }
   const suivre = () => {
-    if (!nav.isConnected) return void window.removeEventListener("scroll", suivre);
+    // Quitté : l'écoute part avec l'écran. Pas avant qu'il ait été affiché (le code arrive parfois avant lui).
+    if (!nav.isConnected) return void (monte && window.removeEventListener("scroll", suivre));
+    monte = true;
     if (Date.now() < gele || !entrees.length) return;
     const aLaFin = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
     const lues = entrees.filter((e) => e.section.getBoundingClientRect().top <= 140);
@@ -979,7 +982,7 @@ export function vueAdmin() {
   const zoneUtilisateurs = h("div", { class: "zone-utilisateurs" });
 
   const organisationBloc = blocOrganisation(rafraichir);
-  organisationBloc.dataset.section = "organisation";
+  if (organisationBloc) organisationBloc.dataset.section = "organisation";
   const corps = h(
     "div",
     { class: "adm-corps" },
@@ -1065,14 +1068,23 @@ export function vueAdmin() {
   plierSections(corps, { cle: "admin", ouverts: new Set([tr("Entreprises")]) });
   const { nav, aller } = sommaireAdmin(corps);
   const racine = h("div", { "data-titre": tr("Administration"), "data-large": "1", class: "pil-ecran" }, h("div", { class: "entete" }, h("h1", null, tr("Administration"))), h("div", { class: "adm-grille" }, nav, corps));
+  // La section visée se montre une fois l'écran en place (apresInsertion, appelé par le routeur). Depuis l'Administration, l'écran n'est
+  // pas refait : une saisie en cours (Organisation) reste.
+  let aMontrer = null;
   const viser = (hash) => {
     const cle = /^#\/admin\?/.test(hash) && new URLSearchParams(hash.split("?")[1]).get("s");
     const section = cle && corps.querySelector(`:scope > section[data-section="${CSS.escape(cle)}"]`);
     if (!section) return false;
     history.replaceState(history.state, "", "#/admin");
-    setTimeout(() => section.isConnected && aller(section), 120);
+    aMontrer = section;
     return true;
   };
   viser(location.hash);
+  racine.naviguer = viser;
+  racine.apresInsertion = () => {
+    const section = aMontrer;
+    aMontrer = null;
+    if (section) setTimeout(() => section.isConnected && aller(section), 30);
+  };
   return racine;
 }

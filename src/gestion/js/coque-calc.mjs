@@ -53,7 +53,8 @@ const LISTE_DE_LA_FICHE = { dossier: "dossiers", doc: "dossiers", client: "clien
 export function adresseApresEntreprise(hash) {
   const parties = String(hash || "").split("?")[0].split("/").slice(1);
   const ecran = parties[0] || "";
-  if (!ecran) return "#/";
+  // La boîte WhatsApp ramène d'elle-même dans une entreprise du numéro (app.mjs) : y rester annulerait le choix qu'on vient de faire.
+  if (!ecran || ecran === "whatsapp") return "#/";
   if (LISTE_DE_LA_FICHE[ecran]) return `#/${LISTE_DE_LA_FICHE[ecran]}`;
   // Une rubrique n'est pas un objet : elle reste (Statistiques, Mes retours, relevés de la Comptabilité sans leur mois).
   if (ecran === "analyses" || ecran === "retours") return `#/${parties.join("/")}`;

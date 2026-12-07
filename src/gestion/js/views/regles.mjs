@@ -15,22 +15,28 @@ import { langueMessageEntreprise } from "../operations-calc.mjs";
 
 const rafraichir = () => naviguer(location.hash);
 
-// Copier pour le client. Un texte qui cite un partenaire ou le prix d'achat s'ouvre d'abord, à corriger.
+// Les lieux de l'entreprise : un mot de lieu dans le nom d'un prestataire ne désigne pas ce prestataire.
+const lieux = () => [...(etat.db.trajets || []).flatMap((t) => [t.de, t.vers]), ...etat.db.partenaires.flatMap((p) => ((p.regles && p.regles.points_embarquement) || []).map((x) => x.lieu))];
+
+// Copier pour le client. Un texte qui cite un partenaire ou le prix d'achat s'ouvre d'abord, à corriger ; tant qu'il en reste, le bouton
+// le dit (« Copier quand même ») : un mot signalé à tort reste copiable, jamais sans l'avoir vu.
 function copierPourClient(texte) {
-  const retirer = aRetirer(texte, etat.db.partenaires);
-  if (!retirer.length) return void copier(texte);
+  const aCorriger = (t) => aRetirer(t, etat.db.partenaires, lieux());
+  if (!aCorriger(texte).length) return void copier(texte);
   const zone = h("textarea", { id: "rg-copie", rows: 6 });
   zone.value = texte;
-  const fermer = modal(
-    tr("À relire avant d'envoyer"),
-    h(
-      "div",
-      { class: "modal-corps" },
-      h("p", { class: "bandeau-info", role: "alert" }, tr("Ce texte cite {mots}. Retirez-le avant de l'envoyer à un client.", { mots: retirer.map((m) => `« ${m} »`).join(", ") })),
-      champ(tr("Texte à copier"), zone, tr("La fiche du partenaire ne change pas.")),
-      h("div", { class: "actions" }, h("button", { class: "principal", type: "button", onclick: async () => (await copier(zone.value.trim())) && fermer(true) }, tr("Copier")))
-    )
-  );
+  const alerte = h("p", { class: "bandeau-info", role: "alert" });
+  const bouton = h("button", { class: "principal", type: "button", onclick: async () => (await copier(zone.value.trim())) && fermer(true) });
+  const relire = () => {
+    const reste = aCorriger(zone.value);
+    const message = reste.length ? tr("Ce texte cite {mots}. Retirez-le avant de l'envoyer à un client.", { mots: reste.map((m) => `« ${m} »`).join(", ") }) : tr("Le texte peut partir.");
+    if (alerte.textContent !== message) alerte.textContent = message;
+    bouton.textContent = reste.length ? tr("Copier quand même") : tr("Copier");
+    bouton.className = reste.length ? "secondaire" : "principal";
+  };
+  zone.addEventListener("input", relire);
+  relire();
+  const fermer = modal(tr("À relire avant d'envoyer"), h("div", { class: "modal-corps" }, alerte, champ(tr("Texte à copier"), zone, tr("La fiche du partenaire ne change pas.")), h("div", { class: "actions" }, bouton)));
 }
 
 // La fiche s'ouvre dans sa fenêtre, le curseur sur la règle qu'on voulait corriger.
@@ -81,11 +87,16 @@ export function vueRegles() {
       d.thai_adulte ? h("p", { class: "aide" }, tr("Tarif thaï {prix} et {prix2}.", { prix: prix(d.thai_adulte), prix2: prix(d.thai_enfant) })) : null,
       d.partenaires ? h("p", { class: "aide" }, tr("Concerne : {partenaires}", { partenaires: d.partenaires })) : null,
       d.note ? h("p", { class: "aide" }, d.note) : null,
-      actions(nom, ecrit ? () => ouvrirPrestation(f, rafraichir) : null, fraisPourClient({ libelle: f.libelle, groupe: f.groupe, adulte: f.prix_vente == null || f.prix_vente === "" ? "" : prix(f.prix_vente), enfant: avecEnfant ? prix(d.enfant) : "" }, langueMessageEntreprise(reglages())))
+      // Sans le droit de voir l'argent, les montants sont masqués : rien à copier, le client recevrait « — ».
+      actions(nom, ecrit ? () => ouvrirPrestation(f, rafraichir) : null, !peut("finances.voir") ? "" : fraisPourClient({ libelle: f.libelle, groupe: f.groupe, adulte: f.prix_vente == null || f.prix_vente === "" ? "" : prix(f.prix_vente), enfant: avecEnfant ? prix(d.enfant) : "" }, langueMessageEntreprise(reglages())))
     );
   };
   if (!partenaires.length) return h("div", { class: "lst lst-sec", "data-titre": tr("Règles") }, teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("regles") }), vide(tr("Rien à afficher"), tr("Les règles se remplissent depuis la fiche de chaque partenaire.")));
   const peutEcrire = (f) => (ecrit ? f : null);
+  // Check-in : la règle est une note interne ; ce qui s'envoie au client est la consigne imprimée sur son voucher, dans sa langue.
+  const consigne = (p) => texteRegle(langueMessageEntreprise(reglages()) === "fr" ? p.regles.checkin_voucher_fr || p.regles.checkin_voucher : p.regles.checkin_voucher);
+  const avecCheckin = partenaires.filter((p) => p.regles && ((p.regles.checkin && p.regles.checkin.length) || p.regles.checkin_voucher || p.regles.checkin_voucher_fr));
+  const carteCheckin = (p) => [texte(p.regles.checkin || []), consigne(p) ? h("p", { class: "aide" }, tr("Sur le voucher du client : {texte}", { texte: consigne(p) })) : null];
   const ecritPrive = (f) => (ecrit && nets ? f : null);
   return h(
     "div",
@@ -104,7 +115,7 @@ export function vueRegles() {
     section(N_("Enfants et bébés"), N_("Tranches d'âge et gratuités selon le partenaire."), avec("enfants"), (p) => texte(p.regles.enfants), { modifier: peutEcrire((p) => surFiche(p, "p-enfants")), client: (p) => texteRegle(p.regles.enfants) }),
     section(N_("Annulation"), null, avec("annulation"), (p) => texte(p.regles.annulation), { modifier: peutEcrire((p) => surFiche(p, "p-annul")), client: (p) => texteRegle(p.regles.annulation) }),
     section(N_("Commission et marge"), null, avecPrive("commissions"), (p) => texte(commissionsPartenaire(p, privePartenaire(p), true)), { modifier: ecritPrive((p) => surPrive(p, "b-commissions")) }),
-    section(N_("Check-in"), null, avec("checkin"), (p) => texte(p.regles.checkin), { modifier: peutEcrire((p) => surFiche(p, "p-checkin")), client: (p) => texteRegle(p.regles.checkin) }),
+    section(N_("Check-in"), null, avecCheckin, carteCheckin, { modifier: peutEcrire((p) => surFiche(p, "p-checkin")), client: consigne }),
     section(N_("Points d'embarquement"), null, avec("points_embarquement"), (p) => h("ul", { class: "liste-regles" }, p.regles.points_embarquement.map((x) => h("li", null, h("strong", null, x.lieu), ` ${x.ou}`))), { modifier: peutEcrire(surEmbarquement), client: (p) => texteRegle(p.regles.points_embarquement) }),
     section(N_("Paiement des partenaires"), N_("Comment chaque partenaire veut être payé."), avecPrive("paiement"), (p) => texte(paiementPartenaire(p, privePartenaire(p), true)), { modifier: ecritPrive((p) => surPrive(p, "b-paiement")) }),
     avec("pickups").length ? h("section", null, h("h2", null, tr("Prise en charge à l'hôtel")), h("p", { class: "sous" }, tr("Les heures de pickup sont sur la fiche de chaque compagnie : "), avec("pickups").map((p, i) => [i ? ", " : "", h("a", { href: `#/partenaire/${p.id}` }, nomPartenaire(p.id))]), ".")) : null
