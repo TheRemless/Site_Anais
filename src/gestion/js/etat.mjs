@@ -18,7 +18,7 @@ import { tr, definirLangue, langueSansChoix, enThai, langueStockee, estLangue, p
 import { exempleDe, noterExemples } from "./exemples.mjs";
 import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
-import { reglerCompagnies } from "./partenaires-calc.mjs";
+import { reglerCompagnies, peutPorterOptions } from "./partenaires-calc.mjs";
 import { hotelConnu } from "./itineraire-calc.mjs";
 import { responsableDe, libelleAdmin } from "./noms-calc.mjs";
 import { entreprisesVoucher } from "./voucher-rapide-calc.mjs";
@@ -460,6 +460,7 @@ function fusionnerDossier({ dossier, documents, paiements, retires = [], annulat
   if (i >= 0) etat.brut.dossiers[i] = dossier;
   else etat.brut.dossiers.push(dossier);
   etat.brut.documents = etat.brut.documents.filter((d) => d.dossier_id !== dossier.id).concat(documents);
+  lusPourListes.delete(dossier.id);
   etat.brut.paiements = etat.brut.paiements.filter((p) => p.dossier_id !== dossier.id).concat(paiements);
   rebatir();
   return dossier;
@@ -473,6 +474,61 @@ export async function chargerDossier(id) {
 export async function chargerDocument(docId) {
   const r = await etat.store.documentComplet(docId);
   return r ? fusionnerDossier(r) : null;
+}
+
+// Les options d'un service et ce qu'imprime son voucher sont sur sa facture : une liste qui les montre la lit d'abord, en une fois pour tous les
+// dossiers concernés (peutPorterOptions), jamais tous les documents. `sansDocument` : demandés sans rien en retour (rôle sans les finances).
+const enLecture = new Map(); // dossier → lecture en cours
+const sansDocument = new WeakMap(); // copie de la base → dossiers
+const lusPourListes = new Set(); // documents lus pour une liste seulement : pas un dossier ouvert
+// Les documents en mémoire viennent d'une ouverture du dossier : un formulaire peut partir d'eux sans les relire.
+export const dossierCharge = (id) => etat.brut.documents.some((x) => x.dossier_id === id) && !lusPourListes.has(id);
+const principal = (x) => x.type === "facture" || x.type === "devis";
+export function dossiersSansDocuments(reservations) {
+  const lus = new Set(etat.brut.documents.filter(principal).map((x) => x.dossier_id));
+  const vides = sansDocument.get(etat.brut);
+  return [...new Set(reservations.filter((r) => r && r.dossier_id && !lus.has(r.dossier_id) && !(vides && vides.has(r.dossier_id)) && peutPorterOptions(r, etat.brut.prestations || [])).map((r) => r.dossier_id))];
+}
+async function lireDocuments(ids) {
+  let brut, avant, lu;
+  // Base relue ou écriture pendant la lecture : on relit, sinon une copie plus ancienne ramènerait par exemple un paiement supprimé.
+  do (brut = etat.brut), (avant = modifications), (lu = await etat.store.documentsDesDossiers(ids));
+  while (brut !== etat.brut || avant !== modifications);
+  for (const id of ids) if (!brut.documents.some((x) => x.dossier_id === id)) lusPourListes.add(id);
+  const la = new Set([...brut.documents, ...brut.paiements].map((x) => x.id));
+  // Documents et paiements ensemble : les totaux préfèrent les copies locales au résumé de la base.
+  brut.documents = brut.documents.concat(lu.documents.filter((x) => !la.has(x.id)));
+  brut.paiements = brut.paiements.concat(lu.paiements.filter((x) => !la.has(x.id)));
+  const rendus = new Set(lu.documents.filter(principal).map((x) => x.dossier_id));
+  sansDocument.set(brut, new Set([...(sansDocument.get(brut) || []), ...ids.filter((id) => !rendus.has(id))]));
+  rebatir();
+}
+// Rend les dossiers qu'il a fallu attendre (vide : tout était déjà là).
+export async function chargerDocumentsDe(reservations) {
+  const ids = dossiersSansDocuments(reservations);
+  const neufs = ids.filter((id) => !enLecture.has(id));
+  if (neufs.length) {
+    const lecture = lireDocuments(neufs).finally(() => neufs.forEach((id) => enLecture.delete(id)));
+    neufs.forEach((id) => enLecture.set(id, lecture));
+  }
+  await Promise.all(ids.map((id) => enLecture.get(id)));
+  return new Set(ids);
+}
+// `fn` une fois la facture des services lue, dans l'entreprise de l'appel : on a pu en changer pendant la lecture (voucher sous l'autre logo, fenêtre
+// fermée). Rien à lire : tout de suite.
+export function apresDocumentsDe(reservations, fn) {
+  if (!dossiersSansDocuments(reservations).length) return fn();
+  const appel = { entiteId: etat.entiteId, voucherDepuis: etat.voucherDepuis };
+  return chargerDocumentsDe(reservations).then(() => {
+    const ici = { entiteId: etat.entiteId, voucherDepuis: etat.voucherDepuis };
+    const poser = (x) => (Object.assign(etat, x), rebatir());
+    poser(appel);
+    try {
+      return fn();
+    } finally {
+      poser(ici);
+    }
+  });
 }
 
 // Après une modification de documents ou de paiements, la base a recalculé le résumé du dossier : on le relit.

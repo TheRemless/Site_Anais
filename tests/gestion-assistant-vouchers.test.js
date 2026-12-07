@@ -263,7 +263,7 @@ test("écran : cartes faites dans le navigateur avec le rendu et l'envoi habitue
   // Aucun appel réseau ni à l'assistant depuis la carte.
   assert.doesNotMatch(vue, /fetch\(|agentEnvoyer|functions\.invoke/);
   const envoi = lire("src/gestion/js/views/voucher-envoi.mjs");
-  assert.match(envoi, /export async function imageVoucher\(x, contexte = undefined\) \{\n\s+return imageDuRendu\(renderVoucher\(x, contexte\)\);/);
+  assert.match(envoi, /export async function imageVoucher\(x, contexte = undefined\) \{\n(\s+\/\/.*\n)?\s+return apresDocumentsDe\(\[x\.reservation\], \(\) => imageDuRendu\(renderVoucher\(x, contexte\)\)\);/);
   const agent = lire("src/gestion/js/views/agent.mjs");
   // Pendant la réponse, les vouchers arrivent comme un élément du fil (même rendu que relu en base, agent-envois.mjs).
   assert.match(agent, /else if \(estEvenementItem\(ev\)\) \(fermerBulle\(\), ajouterItemVivant\(itemDe\(ev\)\)\);/);

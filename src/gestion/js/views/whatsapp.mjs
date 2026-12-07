@@ -5,7 +5,7 @@
 // conversation à droite (même mise en page que l'onglet Assistant).
 // Réservé aux administrateurs de Secret et de Taxi (la base l'impose, le menu aussi) : Mook ne voit ni l'écran ni le menu.
 // Une notification ouvre « #/whatsapp?c=<conversation>&entite=<entreprise> » : app.mjs passe dans l'entreprise, l'écran ouvre la conversation.
-import { etat, modifier, entitesAccessibles, estSuperAdmin, estAdmin, permissionsDe, droitsWhatsAppEnBase, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, resumeDossierDans } from "../etat.mjs";
+import { etat, modifier, entitesAccessibles, estSuperAdmin, estAdmin, permissionsDe, droitsWhatsAppEnBase, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, resumeDossierDans, chargerDocumentsDe } from "../etat.mjs";
 import { h, toast, confirmer, icone, puces, modal, champ, squelette } from "../ui.mjs";
 import { formatMontant, aujourdhui } from "../calc.mjs";
 import { clientPourFaits, dossierPourFaits, faitsClient } from "../whatsapp-faits-calc.mjs";
@@ -946,6 +946,8 @@ function passerDans(entiteId) {
 async function envoyerVoucherDuDossier(dossierId) {
   const [{ courseDuDossier }, { envoyerVoucher }] = await Promise.all([import("./creation-course.mjs"), import("./voucher-envoi.mjs")]);
   const d = (etat.brut.dossiers || []).find((y) => y.id === dossierId);
+  // « Modifié depuis l'envoi » compte les options, écrites sur la facture.
+  await chargerDocumentsDe((etat.brut.reservations || []).filter((r) => r.dossier_id === dossierId)).catch(() => {});
   if (d) passerDans(d.entite_id);
   const x = courseDuDossier(dossierId);
   if (!x.reservation) return toast(tr("Ce dossier n'a pas encore de service à mettre sur un voucher."), true);

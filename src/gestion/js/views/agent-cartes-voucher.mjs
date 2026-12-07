@@ -9,7 +9,7 @@
 // lire les dossiers, jamais « vouchers.seul » (l'écran thaï de Mook reste à part). Un voucher pas encore prêt dit ce qui manque.
 // « Envoyer dans la conversation WhatsApp » (21.11.2026) : seulement si la conversation du client existe et que la personne peut y écrire
 // (voucher-whatsapp.mjs) ; la confirmation s'ouvre dans l'entreprise du service, comme l'envoi habituel.
-import { etat, changerEntite, permissionsDe, reglagesDe, entitesAccessibles, nomClient } from "../etat.mjs";
+import { etat, changerEntite, permissionsDe, reglagesDe, entitesAccessibles, nomClient, chargerDocumentsDe } from "../etat.mjs";
 import { h, icone, toast } from "../ui.mjs";
 import { tr, langueActive } from "../i18n.mjs";
 import { groupesVouchers, reservationDeRef, vouchersPermis } from "../agent-vouchers.mjs";
@@ -54,11 +54,12 @@ function relire(r, { renderVoucher, vouchersDuDossier, langueDeLaReservation }, 
 }
 // Toutes les lignes d'un résultat : les références retrouvées parmi les réservations chargées, les droits de l'écran contrôlés, puis une
 // seule bascule par entreprise. Rend { lus (dans l'ordre du résultat), absents (nombre de lignes qui ne se relisent pas) }.
+const retrouvee = (l) => reservationDeRef(l.reservation, (etat.brut && etat.brut.reservations) || [], l.date);
 function relireTout(lignes, voucher, wa) {
   const trouvees = [];
   let absents = 0;
   for (const l of lignes) {
-    const r = reservationDeRef(l.reservation, (etat.brut && etat.brut.reservations) || [], l.date);
+    const r = retrouvee(l);
     if (!r) absents++;
     else if (vouchersPermis({ fonctionnement: reglagesDe(r.entite_id).fonctionnement, permissions: permissionsDe(r.entite_id) }) && !trouvees.some((x) => x.r.id === r.id)) trouvees.push({ r, ent: r.entite_id });
   }
@@ -72,6 +73,7 @@ function relireTout(lignes, voucher, wa) {
 async function relireLigne(v) {
   const [voucher, , , wa] = await modules();
   const r = ((etat.brut && etat.brut.reservations) || []).find((x) => x.id === v.r.id) || v.r;
+  await chargerDocumentsDe([r]);
   let neuf = null;
   dans(v.ent, () => {
     neuf = relire(r, voucher, wa);
@@ -252,8 +254,10 @@ export function cartesVouchers(resultat) {
   const lignes = groupesVouchers(resultat).flatMap((g) => g.reservations);
   if (!lignes.length) return zone;
   modules()
-    .then((mods) => {
+    .then(async (mods) => {
       const [voucher] = mods;
+      // Les options sont sur la facture, lue avant de dessiner le voucher.
+      await chargerDocumentsDe(lignes.map(retrouvee).filter(Boolean));
       const { lus, absents } = relireTout(lignes, voucher, mods[3]);
       const parDossier = new Map();
       for (const v of lus) parDossier.set(v.dossier.id, [...(parDossier.get(v.dossier.id) || []), v]);
