@@ -42,26 +42,26 @@ for (const recherche of ["?demo", "?demo=agence"]) {
           expect(await gestion.hash()).toMatch(/^#\/dossiers/);
           await expect(page.locator("tr.ligne-choisie")).toHaveCount(1);
           expect(await sansDefilement(), "défilement horizontal, panneau ouvert").toBe(true);
-          const nomAvant = await panneauDossier.locator("h2").innerText();
+          const nomAvant = await panneauDossier.locator("h2.f-titre").innerText();
           await expect(panneauDossier.locator(".pd-nav .num")).toContainText("1");
           // Au premier dossier, « précédent » est grisé ; suivant puis précédent, tant que la liste a plus d'un dossier.
           await expect(panneauDossier.locator(".pd-voisin").nth(0)).toBeDisabled();
           if (total > 1) {
             await panneauDossier.locator(".pd-voisin").nth(1).click();
             await expect(panneauDossier.locator(".pd-nav .num")).toContainText("2");
-            await expect(panneauDossier.locator("h2")).not.toHaveText(nomAvant);
+            await expect(panneauDossier.locator("h2.f-titre")).not.toHaveText(nomAvant);
             await panneauDossier.locator(".pd-voisin").nth(0).click();
-            await expect(panneauDossier.locator("h2")).toHaveText(nomAvant);
+            await expect(panneauDossier.locator("h2.f-titre")).toHaveText(nomAvant);
           } else await expect(panneauDossier.locator(".pd-voisin").nth(1)).toBeDisabled();
           // Ouvrir la fiche, revenir : même dossier, même place.
           await gestion.neuf(() => panneauDossier.locator(".pd-actions a").click());
           expect(await gestion.hash()).toMatch(/^#\/dossier\//);
           await gestion.sain();
           await gestion.neuf(() => page.goBack());
-          await expect(page.locator(".panneau-dossier h2")).toHaveText(nomAvant);
+          await expect(page.locator(".panneau-dossier h2.f-titre")).toHaveText(nomAvant);
           await expect(page.locator("tr.ligne-choisie")).toHaveCount(1);
           // Fermer rend la place à la liste.
-          await page.locator(".panneau-dossier .pd-actions button").click();
+          await page.locator(".panneau-dossier .pd-actions > button").click();
           await expect(page.locator(".panneau-dossier")).toHaveCount(0);
 
           // Recherche : les mots dans n'importe quel ordre, puis un mot qui n'existe pas.
@@ -98,5 +98,121 @@ test.describe("clavier, 1440 px", () => {
     await page.keyboard.press("Escape");
     await expect(panneau).toHaveCount(0);
     await expect(page.locator("tr.ligne-dossier").nth(1)).toBeFocused();
+  });
+});
+
+// Panneau (07.12.2026) : un second clic, un double-clic ou Entrée ouvrent la fiche ; ↑ et ↓ changent de ligne ; et aucune ligne ne bouge quand
+// le panneau s'ouvre (sinon le second clic d'un double-clic tombe sur un autre client).
+const places = (page) => page.evaluate(() => [...document.querySelectorAll("tr.ligne-dossier")].slice(0, 8).map((r) => { const b = r.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)].join(" "); }));
+
+for (const largeur of [1240, 1280, 1440, 1920]) {
+  test.describe(`panneau, ${largeur} px`, () => {
+    test.use({ viewport: { width: largeur, height: 900 } });
+    test("liste des dossiers : aucune ligne ne bouge, le champ de recherche reste entier", async ({ gestion, page }) => {
+      for (const recherche of ["?demo", "?demo=agence"]) {
+        await gestion.demo(recherche, { adresse: "#/dossiers" });
+        const lignes = page.locator("tr.ligne-dossier");
+        await expect(lignes.first()).toHaveAttribute("tabindex", "0");
+        const avant = await places(page);
+        const chercheAvant = await page.locator("#filtre-recherche").boundingBox();
+        await lignes.nth(1).locator("td.col-date").click();
+        await expect(page.locator(".panneau-dossier h2.f-titre")).toBeVisible();
+        await expect(page.locator(".panneau-dossier[aria-busy]")).toHaveCount(0);
+        expect(await places(page)).toEqual(avant);
+        expect(await page.locator("#filtre-recherche").boundingBox()).toEqual(chercheAvant);
+        await page.keyboard.press("Escape");
+        await expect(page.locator(".panneau-dossier")).toHaveCount(0);
+        await gestion.sain();
+      }
+    });
+  });
+}
+
+test.describe("ouvrir la fiche, 1440 px", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test("liste des dossiers : second clic, double-clic, Entrée, flèches, nom du client", async ({ gestion, page }) => {
+    await gestion.demo("?demo", { adresse: "#/dossiers" });
+    const lignes = page.locator("tr.ligne-dossier");
+    const titre = page.locator(".panneau-dossier h2.f-titre");
+    const nom = (i) => lignes.nth(i).locator("td.col-client a").innerText();
+    const revenir = async () => {
+      expect(await gestion.hash()).toMatch(/^#\/dossier\//);
+      await gestion.sain();
+      await gestion.neuf(() => page.goBack());
+      await expect(titre).toBeVisible();
+    };
+    // Second clic sur la ligne choisie.
+    await lignes.nth(0).locator("td.col-date").click();
+    await expect(titre).toHaveText(await nom(0));
+    await gestion.neuf(() => lignes.nth(0).locator("td.col-date").click());
+    await revenir();
+    await page.keyboard.press("Escape");
+    await expect(titre).toHaveCount(0);
+    // Double-clic sur une autre ligne.
+    const second = await nom(1);
+    await gestion.neuf(() => lignes.nth(1).locator("td.col-date").dblclick());
+    await revenir();
+    await expect(titre).toHaveText(second);
+    // Le nom du client : l'aperçu d'abord, la fiche au second clic.
+    await lignes.nth(2).locator("td.col-client a").click();
+    await expect(titre).toHaveText(await nom(2));
+    expect(await gestion.hash()).toMatch(/^#\/dossiers/);
+    // ↓ et ↑ passent d'un dossier à l'autre, le panneau suit.
+    await lignes.nth(2).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(titre).toHaveText(await nom(3));
+    await expect(lignes.nth(3)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(titre).toHaveText(await nom(2));
+    // Entrée sur la ligne choisie.
+    await gestion.neuf(() => page.keyboard.press("Enter"));
+    await revenir();
+    await gestion.sain();
+  });
+
+  test("liste des dossiers : encaisser en partie, corriger puis retirer sans quitter la liste", async ({ gestion, page }) => {
+    await gestion.demo("?demo", { adresse: "#/dossiers?onglet=encaisser" });
+    const lignes = page.locator("tr.ligne-dossier");
+    const nom = await lignes.first().locator("td.col-client a").innerText();
+    // « Encaisser » dans la colonne « Prochaine étape » ouvre la saisie, pour ce client.
+    await lignes.first().locator("a.lst-etape[data-etape=paiement]").click();
+    const fenetre = page.getByRole("dialog");
+    await expect(fenetre).toContainText(nom);
+    // Fermée puis rouverte, la même saisie garde ses champs.
+    await page.keyboard.press("Escape");
+    await expect(fenetre).toHaveCount(0);
+    await page.locator(".panneau-dossier .f-rail [data-geste=paiement]").first().click();
+    await expect(fenetre.locator("#form-paiement")).toHaveCount(1);
+    await fenetre.locator("#p-montant").fill("100");
+    await fenetre.locator("#form-paiement button[type=submit]").click();
+    await expect(fenetre).toHaveCount(0);
+    const panneau = page.locator(".panneau-dossier");
+    await expect(panneau.locator("h2.f-titre")).toHaveText(nom);
+    await expect(panneau.locator(".f-rail-argent")).toContainText("100");
+    expect(await gestion.hash()).toMatch(/^#\/dossiers/);
+    await panneau.locator("#f-onglet-paiements").click();
+    await expect(panneau.locator(".tableau tbody tr").first()).toBeVisible();
+    await panneau.getByRole("button", { name: /^Corriger le paiement/ }).last().click();
+    await page.getByRole("dialog").locator("#pc-montant").fill("120");
+    await page.getByRole("dialog").locator("button[type=submit]").click();
+    await expect(panneau.locator(".f-rail-argent")).toContainText("120");
+    await panneau.getByRole("button", { name: /^Retirer le paiement/ }).last().click();
+    await page.getByRole("dialog").locator("#motif-saisie").fill("Saisi par erreur");
+    await page.getByRole("dialog").locator("button[type=submit]").click();
+    await expect(panneau.locator(".paiement-retire")).toHaveCount(1);
+    await expect(panneau.locator("h2.f-titre")).toHaveText(nom);
+    await gestion.sain();
+  });
+});
+
+test.describe("sans panneau, 1180 px", () => {
+  test.use({ viewport: { width: 1180, height: 820 } });
+  test("liste des dossiers : un clic sur la ligne ouvre la fiche", async ({ gestion, page }) => {
+    await gestion.demo("?demo", { adresse: "#/dossiers" });
+    await expect(page.locator("tr.ligne-dossier").first()).toHaveAttribute("tabindex", "0");
+    await gestion.neuf(() => page.locator("tr.ligne-dossier").first().locator("td.col-date").click());
+    expect(await gestion.hash()).toMatch(/^#\/dossier\//);
+    await expect(page.locator(".panneau-dossier")).toHaveCount(0);
+    await gestion.sain();
   });
 });

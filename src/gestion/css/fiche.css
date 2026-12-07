@@ -307,3 +307,65 @@
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
   .f-course-seule .f-services .svc { grid-template-columns: minmax(0, 1fr) 170px; grid-template-areas: "corps etat"; align-items: start; }
 } }
+
+/* ---- Panneau de la liste des dossiers (07.12.2026) : la fiche en une colonne de 420 à 540 px, à droite du tableau (listes.css dit sa place).
+   Mêmes éléments et mêmes gestes que la fiche ; ici seulement leur tenue dans une colonne. ---- */
+.f-panneau.fiche-dossier { max-width: none; }
+.f-panneau .pd-corps { display: flex; flex-direction: column; gap: 10px; padding: 10px var(--espace-4) var(--espace-6); }
+.f-panneau .pd-corps > * { min-width: 0; }
+.f-panneau .f-titre { font-size: 19px; overflow-wrap: anywhere; }
+.f-panneau .f-sous { gap: 2px var(--espace-3); }
+.f-panneau .dossier-agent:empty { display: none; }
+.f-panneau .pd-hors { margin: var(--espace-1) 0 0; color: var(--f-ambre); font-size: var(--texte-xs); }
+.f-panneau .pd-erreur p { margin: 0 0 var(--espace-2); color: var(--danger); }
+.f-panneau .pd-copier { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; margin: -4px 0; padding: 0; background: none; border: 0; border-radius: var(--rayon-controle); color: var(--texte-2); vertical-align: middle; }
+.f-panneau .pd-copier:hover { background: var(--teal-100); color: var(--teal-700); }
+.f-panneau .f-contact { flex-wrap: wrap; }
+.f-panneau .f-contact .bouton, .f-panneau .f-contact button { min-height: 34px; padding: 4px 12px; font-size: var(--texte-s); }
+.f-panneau .f-contact .f-appeler svg, .f-panneau .f-contact .f-whatsapp svg { display: none; }
+.f-panneau .f-rail { position: static; overflow: visible; }
+.f-panneau .f-rail > section { padding: 10px var(--espace-3); }
+.f-panneau .pd-client .f-client { padding: var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.f-panneau .pd-client .f-client .pd-adresse { overflow-wrap: anywhere; font-size: var(--texte-s); }
+.f-panneau .f-etape { flex-direction: row; flex-wrap: wrap; }
+.f-panneau .f-etape > p, .f-panneau .f-etape > .principal, .f-panneau .f-etape .resume-action { flex: 1 1 100%; }
+.f-panneau .f-etape > button:not(.principal), .f-panneau .f-etape > .fiche-relance:not([hidden]), .f-panneau .f-etape > .resume-sous-action { flex: 1 1 40%; width: auto; }
+.f-panneau .f-etape > button { min-height: 40px; }
+.f-panneau .f-notes { margin: 0; }
+.f-panneau .f-notes textarea { min-height: 3.2em; }
+.f-panneau .f-notes .champ > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.f-panneau .f-groupes { border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.f-panneau .f-onglets { flex-wrap: nowrap; justify-content: space-between; gap: 0; padding: 0 2px; overflow-x: auto; scrollbar-width: none; }
+.f-panneau .f-onglet { flex: 0 0 auto; min-width: 0; padding: 0 4px; font-size: 12.5px; white-space: nowrap; }
+.f-panneau .f-groupe-corps { padding: 0 var(--espace-3) var(--espace-3); }
+.f-panneau .svc { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "quand prix" "corps corps" "etat etat"; }
+.f-panneau .svc-quand { flex-direction: row; gap: 0 6px; }
+.f-panneau .svc-etat { flex-direction: row; align-items: center; }
+.f-panneau .svc-etat:empty { display: none; }
+.f-panneau .svc-etat-t.attention:has(+ .svc-envoyer) { display: none; }
+.f-panneau .svc-alertes .actions { flex-wrap: wrap; }
+.f-panneau.f-course-seule .svc { grid-template-areas: "corps" "etat"; }
+.f-panneau .f-doc-t { flex-basis: 200px; }
+.f-panneau .f-docs > li > svg { display: none; }
+/* Paiements : une ligne par paiement (jour et montant, puis type et moyen, la note, les gestes), pas un formulaire étalé. */
+.f-panneau .tableau, .f-panneau .tableau tbody { display: block; width: 100%; border: 0; background: none; box-shadow: none; }
+.f-panneau .tableau thead { position: absolute; left: -9999px; }
+.f-panneau .tableau tr { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "jour jour jour montant" "type moyen act act" "note note note note"; align-items: center; column-gap: var(--espace-2); padding: 6px 0; border-bottom: 1px solid var(--bord); }
+.f-panneau .tableau td { display: block; width: auto; padding: 0; border: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.f-panneau .tableau td:nth-child(1) { grid-area: jour; font-weight: 600; }
+.f-panneau .tableau td:nth-child(2) { grid-area: type; color: var(--texte-2); font-size: var(--texte-xs); }
+.f-panneau .tableau td:nth-child(3) { grid-area: moyen; color: var(--texte-2); font-size: var(--texte-xs); }
+.f-panneau .tableau td:nth-child(4) { grid-area: note; font-size: var(--texte-xs); }
+.f-panneau .tableau td:nth-child(5) { grid-area: montant; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.f-panneau .tableau td:nth-child(6) { grid-area: act; text-align: right; }
+.f-panneau .tableau td:empty { display: none; }
+.f-panneau .f-histo li { grid-template-columns: 84px minmax(0, 1fr); }
+/* Un volet replié (« Détails », « Différent de la facture ») ne laisse rien déborder de la colonne. */
+.f-panneau details:not([open]) > :not(summary) { display: none; }
+/* Le formulaire de paiement ouvert depuis le panneau : la fenêtre porte déjà le titre. */
+.pd-paiement .zone-paiement > h3 { display: none; }
+@media (pointer: coarse) {
+  .f-panneau .pd-copier { width: var(--cible); height: var(--cible); }
+  .f-panneau .svc-ecart > summary { min-height: var(--cible); }
+  .f-panneau .f-contact .bouton, .f-panneau .f-contact button, .f-panneau .f-etape button, .f-panneau .svc-envoyer, .f-panneau .svc-titre, .f-panneau .lien, .f-panneau .f-onglet { min-height: var(--cible); }
+}

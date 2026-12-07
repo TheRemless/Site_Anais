@@ -1,222 +1,322 @@
-import { etat, peut, nomClient, modeTaxi } from "../etat.mjs";
-import { h, icone, vider } from "../ui.mjs";
-import { formatMontant, formatDate, totaux, aujourdhui } from "../calc.mjs";
-import { pastille, voyageTexte } from "./commun.mjs";
-import { numerosClient } from "../client-calc.mjs";
-import { margeDocument } from "../partenaires-calc.mjs";
-import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
-import { totauxListe, aRendre } from "../dossiers-liste-calc.mjs";
+import { peut, nomClient, resumeDossier, chargerDossier, modeTaxi } from "../etat.mjs";
+import { h, icone, vider, toast, ajouter } from "../ui.mjs";
+import { tr } from "../i18n.mjs";
+import { feuilleFiche } from "./fiche-feuille.mjs";
 
-// Panneau de détail à droite de la liste des dossiers (refonte, D13), au bureau seulement : le résumé d'un dossier sans quitter la liste,
-// avec précédent et suivant dans l'ordre de la liste affichée. Chargé à la demande par views/dossiers.mjs (budget du premier écran).
-// Ce que le panneau montre est ce que la fiche montre déjà à la même personne : les montants seulement avec « finances.voir », la marge
-// seulement avec « partenaires.nets », jamais un net.
+// Panneau de droite de la liste des dossiers (bureau, 1240 px et plus) : la fiche elle-même, en colonne (views/dossier.mjs, vuePanneau), pour
+// tout faire sans quitter la liste. Les gestes, les droits, les différences entre entreprises et les calculs d'argent sont ceux de la fiche :
+// rien n'est recopié ici. Le panneau est posé PAR-DESSUS la droite du tableau : aucune ligne ne bouge quand il s'ouvre.
+// Chargé à la demande par views/dossiers.mjs (budget du premier écran).
+//
+// Gestes sur les lignes (onglets « Dossiers » et « Par date ») : un clic montre le dossier, un second clic (ou un double-clic, ou Entrée) ouvre la
+// fiche ; Cmd ou Ctrl + clic l'ouvre dans un nouvel onglet ; ↑ et ↓ passent à la ligne voisine ; Échap ferme le panneau. Au clavier, Entrée sur
+// une ligne met le focus dans le panneau, une seconde Entrée ouvre la fiche.
+// Sous 1240 px il n'y a pas de panneau : un clic sur la ligne ouvre la fiche.
 
-const dernierDoc = (documents, type) => documents.filter((d) => d.type === type).sort((a, b) => (a.date_emission < b.date_emission ? 1 : -1))[0] || null;
+const cheminFiche = (id) => `#/dossier/${id}`;
+const nouvelOnglet = (id) => window.open(`${location.pathname}${location.search}${cheminFiche(id)}`, "_blank", "noopener");
 
-// Le bloc d'argent de la maquette : « Reste à payer » en grand (ou « À rembourser », ou « Soldé »), « Reçu X sur Y », la marge pour qui voit
-// les nets. Les montants seulement avec « finances.voir », la marge seulement avec « partenaires.nets », jamais un net.
-function blocArgent(r) {
-  if (!peut("finances.voir") || !(r.total || r.surPlace)) return null;
-  const annule = r.statut === "annule" || r.statut === "sans_suite";
-  const rendre = aRendre(r.dossier);
-  const tete = rendre > 0
-    ? h("div", { class: "pd-a-tete alerte" }, h("span", null, tr("À rembourser")), h("strong", null, formatMontant(rendre, r.devise)))
-    : !annule && r.reste > 0 && (r.dossier.accepte_le || r.documents.some((x) => x.type === "facture"))
-      ? h("div", { class: "pd-a-tete du pd-reste" }, h("span", null, tr("Reste à payer")), h("strong", null, formatMontant(r.reste, r.devise)))
-      : !annule && r.total > 0
-        ? h("div", { class: "pd-a-tete ok" }, h("span", null, tr("Soldé")), h("strong", null, formatMontant(r.total, r.devise)))
-        : null;
-  const lignes = [];
-  if (r.total > 0) lignes.push(h("div", null, h("dt", null, tr("Reçu")), h("dd", null, tr("{recu} sur {total}", { recu: formatMontant(r.recu || 0, r.devise), total: formatMontant(r.total, r.devise) }))));
-  if (!annule && r.surPlace > 0) lignes.push(h("div", null, h("dt", null, tr("À payer sur place")), h("dd", null, formatMontant(r.surPlace, r.devise))));
-  // Même règle que la fiche : le document qui fait foi (facture, sinon devis) moins les nets connus de ses lignes.
-  const doc = dernierDoc(r.documents, "facture") || dernierDoc(r.documents, "devis");
-  if (!annule && doc && peut("partenaires.nets")) {
-    const m = margeDocument(doc.contenu, totaux(doc.contenu).net);
-    if (m && m.avecNet) lignes.push(h("div", null, h("dt", null, tr("Marge")), h("dd", null, formatMontant(m.marge, r.devise))));
+async function copier(texte, fait) {
+  try {
+    await navigator.clipboard.writeText(texte);
+    toast(fait);
+  } catch {
+    toast(tr("Copie impossible dans ce navigateur : sélectionnez le texte à la main."), true);
   }
-  return h("div", { class: "pd-argent-boite" }, tete, lignes.length ? h("dl", { class: "pd-argent" }, lignes) : null);
 }
+const boutonCopier = (texte, libelle, fait) => h("button", { type: "button", class: "pd-copier", "aria-label": libelle, title: libelle, onclick: () => copier(texte, fait) }, icone("copier", 16));
 
-// Le geste d'argent du panneau : « Encaisser THB 3'400 » (ou « Rembourser ») ouvre la fiche sur son paiement, pour qui peut l'écrire.
-function gesteArgent(r) {
-  if (!peut("paiements.ecrire") || !peut("finances.voir") || modeTaxi()) return null;
-  const rendre = aRendre(r.dossier);
-  const annule = r.statut === "annule" || r.statut === "sans_suite";
-  if (rendre > 0) return h("a", { class: "bouton principal pd-geste", href: `#/dossier/${r.dossier.id}?paiement=rembourser` }, tr("Rembourser {montant}", { montant: formatMontant(rendre, r.devise) }));
-  if (!annule && r.reste > 0 && r.statut !== "sur_place" && (r.dossier.accepte_le || r.documents.some((x) => x.type === "facture"))) return h("a", { class: "bouton principal pd-geste", href: `#/dossier/${r.dossier.id}?paiement=1` }, tr("Encaisser {montant}", { montant: formatMontant(r.reste, r.devise) }));
-  return null;
-}
-
-function blocContact(r) {
-  const c = r.client;
-  const n = c ? numerosClient(c.telephone) : { appel: "", whatsapp: "" };
-  if (!n.appel && !n.whatsapp) return h("p", { class: "aide pd-sans-numero" }, tr("Pas de numéro de téléphone pour ce client."));
-  const nom = nomClient(c);
-  return h(
-    "div",
-    { class: "pd-contact" },
-    n.appel ? h("a", { class: "bouton secondaire petit", href: `tel:${n.appel}`, "aria-label": tr("Appeler {nom}", { nom }) }, tr("Appeler")) : null,
-    n.whatsapp ? h("a", { class: "bouton secondaire petit", href: `https://wa.me/${n.whatsapp}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }) }, tr("WhatsApp")) : null
-  );
-}
-
-// Les services du dossier, par date, en grille date / service / prix comme la maquette. Sans réservation (Agence), le voyage et ses dates.
-function blocServices(r) {
-  const services = etat.db.reservations
-    .filter((x) => x.dossier_id === r.dossier.id && (r.dossier.annule || x.statut !== "annule"))
-    .sort((a, b) => (a.date_service || "9999").localeCompare(b.date_service || "9999") || (a.heure_pickup || "").localeCompare(b.heure_pickup || ""));
-  if (!services.length) {
-    const d = r.dossier;
-    const dates = [d.date_depart ? tr("Départ {date}", { date: formatDate(d.date_depart) }) : "", d.date_retour ? tr("Retour {date}", { date: formatDate(d.date_retour) }) : ""].filter(Boolean).join(" · ");
-    return h("section", { class: "pd-section" }, h("h3", null, tr("Voyage")), h("p", null, voyageTexte(d.bandeau, d.pays) || "—"), dates ? h("p", { class: "aide" }, dates) : null);
+// La colonne : barre collée (précédent, suivant, ouvrir, « … », fermer), qui et comment le joindre, l'argent et la prochaine étape, les
+// onglets de la fiche (services, documents, paiements, tâches, historique), puis la note et les coordonnées.
+function composer(p, nav) {
+  const { dossier: d, client } = p;
+  const [titre, sousTitre, lie] = p.tete;
+  // La référence se copie d'un geste, à côté d'elle.
+  const ref = sousTitre.querySelector(".num");
+  if (ref) ref.after(boutonCopier(d.ref, tr("Copier la référence"), tr("Référence copiée.")));
+  const email = (client.email || "").trim();
+  if (email) {
+    const bouton = h("a", { class: "bouton secondaire pd-email", href: `mailto:${email}` }, tr("E-mail"));
+    const sans = p.contact.querySelector(".f-sans-numero");
+    if (sans) sans.before(bouton);
+    else p.contact.append(bouton);
   }
-  const voir = peut("finances.voir");
-  const partenaire = (id) => ((etat.db.partenaires || []).find((p) => p.id === id) || {}).nom || "";
-  const ajd = aujourdhui();
-  return h(
-    "ul",
-    { class: "pd-services", "aria-label": modeTaxi() ? pluriel(services.length, N_("Course"), N_("Courses")) : pluriel(services.length, N_("Service"), N_("Services")) },
-    services.slice(0, 8).map((s) => {
-      const parti = !!(s.details && s.details.envois && s.details.envois.client);
-      const annule = s.statut === "annule" || r.dossier.annule;
-      return h(
-        "li",
-        { class: annule ? "annulee" : null },
-        h("span", { class: "pd-quand" }, s.date_service ? jourCourt(s.date_service, ajd) : h("span", { class: "du" }, tr("Date à fixer")), s.heure_pickup ? h("small", null, s.heure_pickup) : null),
-        h("span", { class: "pd-quoi" }, h("strong", null, s.libelle || "—"), s.lieu_pickup ? h("small", null, s.lieu_pickup) : null, partenaire(s.partenaire_id) ? h("small", null, [partenaire(s.partenaire_id), s.paye_sur_place ? tr("paiement sur place") : tr("payé chez nous")].join(", ")) : null, annule || modeTaxi() ? null : parti ? h("small", { class: "ok" }, tr("Voucher envoyé")) : s.date_service && s.date_service >= ajd ? h("small", { class: "du" }, tr("Voucher à envoyer")) : null),
-        voir ? h("span", { class: "pd-prix" }, formatMontant(Number(s.montant_vente) || 0, r.devise).replace(r.devise || "", "").trim()) : null
-      );
-    }),
-    services.length > 8 ? h("li", { class: "aide" }, tr("et {n} autres, dans la fiche.", { n: services.length - 8 })) : null
-  );
-}
-const jourCourt = (iso, ajd) => (iso === ajd ? tr("Aujourd'hui") : new Date(`${iso}T00:00:00Z`).toLocaleDateString(localeActive(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }));
-
-// `resume` : le résumé du dossier choisi ; `rang` / `sur` : sa place dans la liste affichée ; `voisin(sens)`, `fermer()` : les gestes.
-// `precedent` / `suivant` : faux au bout de la liste (le bouton se grise).
-export function panneauDossier({ resume: r, rang, sur, precedent, suivant, voisin, fermer }) {
-  const nom = nomClient(r.client);
-  const bouton = (sens, libelle, actif, icone_) =>
-    h("button", { type: "button", class: "bouton-icone pd-voisin", "aria-label": libelle, title: libelle, disabled: !actif, onclick: () => voisin(sens) }, icone_);
+  // Le numéro et l'adresse du client, copiables, au même endroit.
+  const blocClient = p.rail.querySelector(".f-client");
+  if (blocClient) {
+    blocClient.remove();
+    const numero = blocClient.querySelector("p");
+    if (client.telephone && numero) numero.append(" ", boutonCopier(client.telephone, tr("Copier le numéro"), tr("Numéro copié.")));
+    if (email) numero.after(h("p", { class: "pd-adresse" }, h("a", { href: `mailto:${email}` }, email), " ", boutonCopier(email, tr("Copier l'adresse e-mail"), tr("Adresse copiée."))));
+  }
+  // La note : son nom suffit à l'écran, la précision passe dans le champ.
+  const saisie = p.notes && p.notes.querySelector("textarea");
+  if (saisie) (saisie.rows = 2), (saisie.placeholder = tr("Visibles seulement ici, jamais sur les documents"));
+  const fleche = (sens, libelle, id) => h("button", { type: "button", class: "bouton-icone pd-voisin", "aria-label": libelle, title: libelle, disabled: !id, "data-sens": String(sens), onclick: () => nav.voisin(sens) }, icone("chevron", 18));
   const racine = h(
     "aside",
-    { class: "panneau-dossier", "aria-label": tr("Détail du dossier {nom}", { nom }), tabindex: "-1" },
-    h(
-      "div",
-      { class: "pd-barre" },
-      h("span", { class: "pd-nav" }, bouton(-1, tr("Dossier précédent"), precedent, icone("chevron", 18)), bouton(1, tr("Dossier suivant"), suivant, icone("chevron", 18)), h("span", { class: "doux num", role: "status", "aria-label": tr("{rang} sur {sur}", { rang, sur }) }, `${rang} / ${sur}`)),
-      h("span", { class: "pd-actions" }, h("a", { class: "bouton secondaire petit", href: `#/dossier/${r.dossier.id}` }, modeTaxi() ? tr("Ouvrir la course") : tr("Ouvrir la fiche")), h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Fermer le détail"), title: tr("Fermer le détail"), onclick: fermer }, icone("fermer", 18)))
-    ),
+    { class: `panneau-dossier fiche-dossier f-panneau${p.classe}`, "aria-label": tr("Détail du dossier {nom}", { nom: nomClient(client) }), tabindex: "-1", "data-dossier-panneau": d.id }
+  );
+  ajouter(racine, [
+    barre(nav, fleche, p.menu, d.id),
     h(
       "div",
       { class: "pd-corps" },
-      h("h2", null, nom),
-      h("p", { class: "pd-ref" }, h("span", { class: "ref" }, r.dossier.ref), pastille(r.statut)),
-      blocContact(r),
-      blocArgent(r),
-      gesteArgent(r),
-      blocServices(r),
-      r.dossier.notes ? h("section", { class: "pd-section" }, h("h3", null, tr("Notes")), h("p", { class: "pd-notes" }, r.dossier.notes)) : null
-    )
-  );
+      h("div", { class: "pd-tete" }, titre, sousTitre, lie, nav.rang ? null : h("p", { class: "pd-hors", role: "status" }, tr("Ce dossier ne fait plus partie du filtre affiché."))),
+      p.contact,
+      p.avant,
+      p.rail,
+      p.groupes,
+      p.notes,
+      blocClient ? h("div", { class: "pd-client" }, blocClient) : null
+    ),
+  ]);
   return racine;
 }
 
-// Pied de liste (D16) : le nombre de dossiers et, pour qui voit les montants, les totaux de TOUTE la liste filtrée, par devise.
-export function piedDeListe(lignes) {
-  const sommes = peut("finances.voir") ? totauxListe(lignes) : [];
-  const exclus = lignes.filter((r) => r.statut === "annule" || r.statut === "sans_suite").length;
+function barre(nav, fleche, menu, id) {
   return h(
     "div",
-    { class: "pied-liste", role: "status" },
-    h("strong", null, pluriel(lignes.length, N_("{n} dossier"), N_("{n} dossiers"))),
-    ...sommes.map((x) => h("span", { class: "pied-somme" }, tr("Total {montant}", { montant: formatMontant(x.total, x.devise) }), x.reste > 0 ? h("span", { class: "pied-reste" }, tr("dont à encaisser {montant}", { montant: formatMontant(x.reste, x.devise) })) : null)),
-    sommes.length && exclus ? h("span", { class: "aide" }, tr("Sans les dossiers annulés ou sans suite.")) : null
+    { class: "pd-barre" },
+    h("span", { class: "pd-nav" }, fleche(-1, tr("Dossier précédent"), nav.precedent), fleche(1, tr("Dossier suivant"), nav.suivant), nav.rang ? h("span", { class: "doux num", role: "status", "aria-label": tr("{rang} sur {sur}", { rang: nav.rang, sur: nav.sur }) }, `${nav.rang} / ${nav.sur}`) : null),
+    h(
+      "span",
+      { class: "pd-actions" },
+      h("a", { class: "bouton secondaire petit pd-ouvrir", href: cheminFiche(id), title: tr("Entrée ou second clic sur la ligne") }, modeTaxi() ? tr("Ouvrir la course") : tr("Ouvrir la fiche")),
+      menu,
+      h("button", { type: "button", class: "bouton-icone", "aria-label": tr("Fermer le détail"), title: tr("Fermer le détail (Échap)"), onclick: nav.fermer }, icone("fermer", 18))
+    )
   );
 }
 
-// Le geste du panneau pour une visite de la liste : choix d'une ligne (clic, Entrée), voisins, fermeture (Échap), pied de liste.
+// Ce qui reste à l'écran pendant la lecture du dossier : le nom de la ligne choisie, jamais les boutons d'un autre client.
+function attente(nom, nav, id, erreur = null, reessayer = null) {
+  const fleche = (sens, libelle, voisin) => h("button", { type: "button", class: "bouton-icone pd-voisin", "aria-label": libelle, title: libelle, disabled: !voisin, "data-sens": String(sens), onclick: () => nav.voisin(sens) }, icone("chevron", 18));
+  return h(
+    "aside",
+    { class: "panneau-dossier fiche-dossier f-panneau", "aria-label": tr("Détail du dossier {nom}", { nom }), tabindex: "-1", "aria-busy": erreur ? "false" : "true" },
+    barre(nav, fleche, null, id),
+    h("div", { class: "pd-corps" }, h("h2", { class: "f-titre" }, nom), erreur ? h("div", { class: "pd-erreur", role: "alert" }, h("p", null, tr("Ce dossier n'a pas pu être lu : {message}", { message: erreur })), h("button", { type: "button", class: "secondaire", onclick: reessayer }, tr("Réessayer"))) : h("p", { class: "doux", role: "status" }, tr("Chargement…")))
+  );
+}
+
+// Le dernier panneau dessiné : un geste (paiement, voucher, note) redessine tout l'écran, le panneau du même dossier reste alors en place,
+// inerte, jusqu'à ce que le neuf soit prêt, à la même hauteur de défilement.
+let dernier = null;
+
 // `limite()` / `rallonger(v)` : le nombre de lignes affichées, qu'on prolonge quand le voisin est au-delà de la page.
 export function piloter({ zone, zonePanneau, filtre, bureau, limite, rallonger, page }) {
   let lignes = [];
   let premier = true;
-  let clavier = false;
-  const ligneDe = (id) => zone.querySelector(`tr[data-dossier="${CSS.escape(String(id))}"]`);
-  function montrer() {
-    const r = bureau.matches && filtre.sel ? lignes.find((x) => x.dossier.id === filtre.sel) : null;
-    zone.classList.toggle("avec-panneau", !!r);
-    zone.querySelectorAll("tr[data-dossier]").forEach((ligne) => {
-      const choisi = !!r && ligne.dataset.dossier === String(filtre.sel);
+  let jeton = 0;
+  // Les écouteurs posés sur la page partent avec l'écran : une fois vu à l'écran puis retiré, plus rien ne reste branché.
+  let vu = false;
+  const parti = () => (zone.isConnected ? !(vu = true) : (vu && detacher(), true));
+  const lignesDom = () => [...zone.querySelectorAll("tr[data-dossier]")];
+  const ligneDe = (id, service = "") => (service && zone.querySelector(`tr[data-service="${CSS.escape(service)}"]`)) || zone.querySelector(`tr[data-dossier="${CSS.escape(String(id))}"]`);
+  const ouvert = () => !!(bureau.matches && filtre.sel);
+  const filtreCourant = () => `${filtre.onglet}|${filtre.q}`;
+
+  function marquer() {
+    const choisie = ouvert() ? ligneDe(filtre.sel, filtre.service) : null;
+    for (const ligne of lignesDom()) {
+      const choisi = ligne === choisie;
       ligne.classList.toggle("ligne-choisie", choisi);
       if (choisi) ligne.setAttribute("aria-current", "true");
       else ligne.removeAttribute("aria-current");
-      // Une ligne se choisit au clavier là où le panneau existe seulement.
-      if (bureau.matches) ligne.tabIndex = 0;
-      else ligne.removeAttribute("tabindex");
-    });
-    // Un pas « Suivant » ou « Précédent » refait le panneau : le focus revient sur le même bouton, sinon sur le panneau.
-    const reprise = [...zonePanneau.querySelectorAll(".pd-voisin")].indexOf(document.activeElement);
-    vider(zonePanneau);
-    if (!r) return;
-    const ids = lignes.map((x) => x.dossier.id);
-    const rang = ids.indexOf(r.dossier.id);
-    const panneau = panneauDossier({ resume: r, rang: rang + 1, sur: ids.length, precedent: rang > 0, suivant: rang < ids.length - 1, voisin: (sens) => ids[rang + sens] && choisir(ids[rang + sens]), fermer });
-    zonePanneau.append(panneau);
-    if (clavier || reprise >= 0) {
-      const bouton = reprise >= 0 ? panneau.querySelectorAll(".pd-voisin")[reprise] : null;
-      (bouton && !bouton.disabled ? bouton : panneau).focus();
+      ligne.tabIndex = 0;
     }
-    clavier = false;
   }
+
+  // Le panneau commence au haut du tableau (le titre, la recherche et les filtres restent entiers) et monte avec le défilement.
+  function placer() {
+    if (parti()) return;
+    const corps = zone.querySelector(".lst-corps");
+    if (corps && ouvert()) zonePanneau.style.setProperty("--pd-haut", `${Math.max(0, Math.round(corps.getBoundingClientRect().top))}px`);
+  }
+
+  const navigation = () => {
+    const ids = lignes.map((x) => x.dossier.id);
+    const rang = ids.indexOf(filtre.sel);
+    const voisinId = (sens) => (rang < 0 ? (sens > 0 ? ids[0] : null) : ids[rang + sens] || null);
+    return { rang: rang + 1, sur: ids.length, precedent: voisinId(-1), suivant: voisinId(1), voisin: (sens) => voisinId(sens) && choisir(voisinId(sens), { bouton: sens }), fermer };
+  };
+
+  function montrer({ geste = "", service = "", bouton = 0, clavier = false } = {}) {
+    zone.classList.toggle("avec-panneau", ouvert());
+    marquer();
+    if (!ouvert()) {
+      jeton++;
+      dernier = null;
+      vider(zonePanneau);
+      return;
+    }
+    const id = filtre.sel;
+    const r = lignes.find((x) => x.dossier.id === id) || resumeDossier(id);
+    if (!r) {
+      filtre.sel = "";
+      return montrer();
+    }
+    placer();
+    const moi = ++jeton;
+    const meme = dernier && dernier.id === id ? dernier : null;
+    const defile = meme ? (zonePanneau.firstElementChild || meme.noeud).scrollTop || meme.defile : 0;
+    if (meme) {
+      meme.noeud.inert = true;
+      zonePanneau.replaceChildren(meme.noeud);
+      meme.noeud.scrollTop = defile;
+    } else zonePanneau.replaceChildren(attente(nomClient(r.client), navigation(), id));
+    if (clavier) zonePanneau.firstElementChild.focus({ preventScroll: true });
+    Promise.all([import("./dossier.mjs"), chargerDossier(id), feuilleFiche()]).then(
+      ([m]) => {
+        // Une autre ligne choisie entre-temps, ou l'écran quitté : ce dossier-là ne s'affiche plus.
+        if (moi !== jeton || !zonePanneau.isConnected) return;
+        // Le focus resté dans le panneau (clavier, « précédent » et « suivant ») y revient une fois le neuf posé.
+        const actif = zonePanneau.contains(document.activeElement) ? document.activeElement : null;
+        const avaitFocus = !!actif || (clavier && document.activeElement === document.body);
+        // La flèche tenue (« précédent » ou « suivant »), même posée pendant le chargement, garde le focus.
+        const sens = (actif && actif.dataset.sens) || (bouton ? String(bouton) : "");
+        // L'ancien d'abord retiré : deux fois les mêmes identifiants de champs dans la page ferait écrire dans le mauvais.
+        vider(zonePanneau);
+        const noeud = m.vuePanneau(id, (pieces) => composer(pieces, navigation()));
+        zonePanneau.append(noeud);
+        noeud.scrollTop = defile;
+        dernier = { id, noeud, defile };
+        noeud.addEventListener("scroll", () => dernier && dernier.noeud === noeud && (dernier.defile = noeud.scrollTop), { passive: true });
+        if (sens) (noeud.querySelector(`.pd-voisin[data-sens="${sens}"]:not([disabled])`) || noeud).focus({ preventScroll: true });
+        else if (avaitFocus) noeud.focus({ preventScroll: true });
+        if (service) viserService(noeud, service, geste === "service");
+        else if (geste) {
+          // Le geste choisi dans la colonne « Prochaine étape » : lancé seulement si la fiche propose bien le même (elle relit tout le dossier).
+          const b = noeud.querySelector(`.f-rail [data-geste="${geste}"]`);
+          if (b) b.click();
+        }
+      },
+      (err) => {
+        if (moi !== jeton || !zonePanneau.isConnected) return;
+        dernier = null;
+        zonePanneau.replaceChildren(attente(nomClient(r.client), navigation(), id, err.message, () => montrer()));
+      }
+    );
+  }
+
+  // « Par date » : le service de la ligne choisie se voit dans le panneau ; « À envoyer » ouvre son envoi.
+  function viserService(noeud, service, envoyer) {
+    const ligne = noeud.querySelector(`.f-svc-ligne[data-reservation="${CSS.escape(service)}"]`);
+    if (!ligne) return;
+    const onglet = noeud.querySelector("#f-onglet-services");
+    if (onglet) onglet.click();
+    ligne.classList.add("service-vise");
+    ligne.scrollIntoView({ block: "nearest" });
+    const b = envoyer ? ligne.querySelector(".svc-envoyer") : null;
+    if (b) b.click();
+  }
+
   function fermer() {
-    const ligne = ligneDe(filtre.sel);
+    const ligne = ligneDe(filtre.sel, filtre.service);
     filtre.sel = "";
+    filtre.service = "";
     montrer();
     if (ligne) ligne.focus();
   }
-  function choisir(id) {
+
+  function choisir(id, { service = "", geste = "", bouton = 0, clavier = false } = {}) {
     filtre.sel = id;
+    filtre.service = service;
+    filtre.selFiltre = filtreCourant();
     // Le voisin peut être au-delà de la page affichée : on la prolonge pour que la ligne choisie se voie dans la liste.
     const rang = lignes.findIndex((x) => x.dossier.id === id);
-    if (rang >= limite()) return rallonger(Math.ceil((rang + 1) / page) * page);
-    montrer();
-    const ligne = ligneDe(id);
+    if (!ligneDe(id) && rang >= limite()) rallonger(Math.ceil((rang + 1) / page) * page);
+    montrer({ geste, service, bouton, clavier });
+    const ligne = ligneDe(id, service);
     if (ligne) ligne.scrollIntoView({ block: "nearest" });
   }
-  // Un seul écouteur par type pour toutes les lignes. Les cases, liens et boutons d'une ligne gardent leur geste ; le nom du client ouvre
-  // le panneau (clic simple), la fiche s'ouvre par « Ouvrir la fiche » ou Ctrl/Cmd + clic.
-  const surZone = (e) => {
-    if (e.key === "Escape") return filtre.sel ? fermer() : undefined;
-    const ligne = bureau.matches ? e.target.closest("tr[data-dossier]") : null;
-    if (!ligne) return;
+
+  // Un seul écouteur pour toutes les lignes. Les cases, boutons et contacts d'une ligne gardent leur geste, les autres liens aussi.
+  function surClic(e) {
+    const ligne = e.target.closest("tr[data-dossier]");
+    if (!ligne || e.defaultPrevented || (e.type === "auxclick" && e.button !== 1)) return;
+    if (e.target.closest("button, input, label, select, .lst-contact")) return;
     const id = ligne.dataset.dossier;
-    if (e.type === "keydown") {
-      if (e.target !== ligne || (e.key !== "Enter" && e.key !== " ")) return;
-      e.preventDefault();
-      clavier = true;
-      return choisir(id);
+    const lien = e.target.closest("a");
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) {
+      if (!lien) (e.preventDefault(), nouvelOnglet(id));
+      return;
     }
-    if (e.target.closest("td.col-client a[href^='#/dossier/']") && !(e.metaKey || e.ctrlKey || e.shiftKey || e.button)) {
-      e.preventDefault();
-      return choisir(id);
+    const geste = (lien && lien.dataset.etape) || "";
+    const href = lien ? lien.getAttribute("href") : "";
+    if (lien && !geste && href !== cheminFiche(id)) return;
+    if (!bureau.matches) {
+      if (!lien) location.hash = cheminFiche(id);
+      return;
     }
-    if (!e.target.closest("a, button, input, label, select")) choisir(id);
-  };
-  zone.addEventListener("click", surZone);
-  zone.addEventListener("keydown", surZone);
+    const service = ligne.dataset.service || "";
+    // Second clic sur la ligne choisie : la fiche (le lien du nom y va de lui-même).
+    if (!geste && ligne.classList.contains("ligne-choisie")) {
+      if (!lien) location.hash = cheminFiche(id);
+      return;
+    }
+    e.preventDefault();
+    choisir(id, { service, geste });
+  }
+
+  function surTouche(e) {
+    if (parti()) return;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector(".modal-fond, .f-menu")) return;
+    const cible = e.target instanceof Element ? e.target : document.body;
+    const ligne = cible.matches("tr[data-dossier]") && zone.contains(cible) ? cible : null;
+    const dansPanneau = cible.matches(".panneau-dossier");
+    if (e.key === "Escape") {
+      if (!ouvert() || (cible !== document.body && !zone.contains(cible))) return;
+      // Dans un champ du panneau, Échap quitte d'abord le champ (la note s'enregistre), un second ferme.
+      if (cible.matches("input, textarea, select")) return cible.blur();
+      return fermer();
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!(ligne || dansPanneau || (cible === document.body && ouvert()))) return;
+      const toutes = lignesDom();
+      const depart = ligne || (ouvert() ? ligneDe(filtre.sel, filtre.service) : null);
+      const suivante = toutes[toutes.indexOf(depart) + (e.key === "ArrowDown" ? 1 : -1)];
+      e.preventDefault();
+      if (!suivante) return;
+      if (ouvert()) choisir(suivante.dataset.dossier, { service: suivante.dataset.service || "" });
+      suivante.focus({ preventScroll: true });
+      suivante.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (dansPanneau && e.key === "Enter" && ouvert()) return void (e.preventDefault(), (location.hash = cheminFiche(filtre.sel)));
+    if (!ligne || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    const id = ligne.dataset.dossier;
+    if (e.key === "Enter" && (!bureau.matches || ligne.classList.contains("ligne-choisie"))) return void (location.hash = cheminFiche(id));
+    if (bureau.matches) choisir(id, { service: ligne.dataset.service || "", clavier: true });
+  }
+
+  function detacher() {
+    document.removeEventListener("keydown", surTouche);
+    window.removeEventListener("scroll", placer);
+    window.removeEventListener("resize", placer);
+  }
+  zone.addEventListener("click", surClic);
+  zone.addEventListener("auxclick", surClic);
+  document.addEventListener("keydown", surTouche);
+  window.addEventListener("scroll", placer, { passive: true });
+  window.addEventListener("resize", placer, { passive: true });
+
   return {
-    maj(nouvelles, pied) {
+    maj(nouvelles) {
       lignes = nouvelles;
-      if (pied) pied.replaceChildren(piedDeListe(lignes));
-      // La ligne choisie se retrouve dans le tableau redessiné (le tableau est refait à chaque recherche ou filtre).
-      // Le dossier du panneau ne reste ouvert que s'il est encore dans la liste (une autre recherche, un autre onglet).
-      if (filtre.sel && !lignes.some((r) => r.dossier.id === filtre.sel)) filtre.sel = "";
+      // Une autre recherche ou un autre filtre ferme un dossier qui n'y est plus. Au redessin après un geste (payé : il quitte « À encaisser »)
+      // ou au retour de la fiche, sous le même filtre, il reste ouvert.
+      if (filtre.sel && !lignes.some((r) => r.dossier.id === filtre.sel) && !(premier && filtre.selFiltre === filtreCourant() && peut("dossiers.lire") && resumeDossier(filtre.sel))) {
+        filtre.sel = "";
+        filtre.service = "";
+      }
       montrer();
-      // De retour de la fiche, la ligne gardée reprend sa place à l'écran.
-      if (premier && filtre.sel) { const ligne = ligneDe(filtre.sel); if (ligne) ligne.scrollIntoView({ block: "nearest" }); }
+      // De retour de la fiche, la ligne gardée reprend sa place à l'écran ; le tableau n'est posé qu'après ce tour.
+      if (premier && filtre.sel) { const ligne = ligneDe(filtre.sel, filtre.service); if (ligne) ligne.scrollIntoView({ block: "nearest" }); }
       premier = false;
+      requestAnimationFrame(placer);
     },
   };
 }

@@ -62,7 +62,9 @@ export function actionSuivante({ annule = false, statut, aEnvoyer = null, aRenvo
   const paiement = droit.paiements && droit.finances && !taxi && (accepte || facture) && reste > 0 && statut !== "sur_place" && statut !== "solde" ? { cle: "paiement" } : null;
   if (excursions) {
     const aVenir = (r) => !aujourdhui || !r.date_service || dateFinService(r) >= aujourdhui;
-    const voucher = droit.finances ? (vouchers || []).find((x) => x.reservation.statut !== "annule" && aVenir(x.reservation) && voucherAEnvoyer(x)) : null;
+    // Le plus proche d'abord (celui d'aujourd'hui avant celui de la semaine prochaine), quel que soit l'ordre de saisie des services.
+    const quand = (x) => `${x.reservation.date_service || "9999"} ${x.reservation.heure_pickup || ""}`;
+    const voucher = droit.finances ? (vouchers || []).filter((x) => x.reservation.statut !== "annule" && aVenir(x.reservation) && voucherAEnvoyer(x)).sort((a, b) => quand(a).localeCompare(quand(b)))[0] : null;
     if (voucher) return { cle: "voucher", voucher };
     if (droit.docs && aEnvoyer && !taxi) return { cle: "envoyer", type: aEnvoyer.type };
     // Une facture partie puis changée (un service annulé ou retiré, un prix corrigé) : le client a encore l'ancienne. À renvoyer avant d'attendre un paiement.

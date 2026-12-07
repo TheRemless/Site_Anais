@@ -183,3 +183,11 @@ test("état de la commission d'un taxi : reçue seulement quand toutes les cours
   ];
   for (const [nets, o, attendu, pourquoi] of cas) assert.equal(etatCommissionCourses(nets, o), attendu, pourquoi);
 });
+
+test("étape suivante : le voucher le plus proche d'abord, quel que soit l'ordre de saisie, et jamais un service passé", async () => {
+  const { actionSuivante } = await load();
+  const v = (id, date_service, heure_pickup = "") => ({ reservation: { id, statut: "confirme", date_service, heure_pickup, details: {} } });
+  const vouchers = [v("loin", "2026-12-20"), v("passe", "2026-12-06"), v("apres-midi", "2026-12-07", "14:00"), v("matin", "2026-12-07", "08:00"), v("sans-date", "")];
+  const s = actionSuivante({ statut: "accepte", excursions: true, vouchers, droit: { finances: true }, aujourdhui: "2026-12-07" });
+  assert.equal(s.voucher.reservation.id, "matin");
+});

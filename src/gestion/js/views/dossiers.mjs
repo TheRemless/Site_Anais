@@ -7,6 +7,7 @@ import { CONTENU_DEFAUT } from "../defauts.mjs";
 import { langueDocuments } from "../documents-reglages-calc.mjs";
 import { vide, voyageTexte } from "./commun.mjs";
 import { selecteurClient } from "./selecteur-client.mjs";
+import { vouchersDuDossier } from "./voucher.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
 import { filtreDeLEntite, filtreDepuisAdresse, adresseListe } from "../filtre-entite-calc.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
@@ -143,12 +144,12 @@ function prochaineEtape(x, services, droit) {
   const excursions = modeExcursions();
   const taxi = modeTaxi();
   // De l'argent à rendre passe avant tout (la fiche le propose dans son paiement).
-  if (aRendre(d) > 0 && droit.paiements && droit.finances && !taxi) return h("a", { class: "lst-etape", href: `#/dossier/${d.id}?paiement=rembourser` }, tr("Rembourser"));
+  if (aRendre(d) > 0 && droit.paiements && droit.finances && !taxi) return h("a", { class: "lst-etape", "data-etape": "rembourser", href: `#/dossier/${d.id}?paiement=rembourser` }, tr("Rembourser"));
   // Acompte reçu : même règle que la fiche (le montant de l'acompte, sinon le premier paiement).
   const acompte = acompteDu(r.total, r.pct ?? reglages().conditions.acompte_pct);
-  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: acompte > 0 ? r.recu >= acompte : r.recu > 0, reservations: services, vouchers: excursions ? services.map((reservation) => ({ reservation })) : [], reste: r.reste, excursions, taxi, droit });
+  const s = actionSuivante({ annule: !!d.annule, statut: r.statut, aEnvoyer, avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), accepte: !!d.accepte_le, facture: !!facture, acompteRecu: acompte > 0 ? r.recu >= acompte : r.recu > 0, reservations: services, vouchers: excursions ? vouchersDuDossier(d.id) : [], reste: r.reste, excursions, taxi, droit, aujourdhui: x.ajd });
   if (!s) return null;
-  const lien = (libelle, suite = "") => h("a", { class: "lst-etape", href: `#/dossier/${d.id}${suite}` }, libelle);
+  const lien = (libelle, suite = "") => h("a", { class: "lst-etape", "data-etape": s.cle, href: `#/dossier/${d.id}${suite}` }, libelle);
   if (s.cle === "voucher") return lien(s.voucher.reservation.date_service ? tr("Voucher {jour}", { jour: jourVoucher(s.voucher.reservation.date_service, x.ajd) }) : tr("Voucher"));
   if (s.cle === "envoyer") return lien(s.type === "devis" ? tr("Envoyer le devis") : tr("Envoyer la facture"));
   if (s.cle === "renvoyer") return lien(tr("Renvoyer la facture"));
@@ -208,7 +209,8 @@ export function listeDossiers() {
   };
   // Le libellé lu par le lecteur d'écran dit tout ce que la recherche trouve, entreprise par entreprise.
   const libelleCherche = taxi ? tr("Client, réf., trajet, téléphone ou hôtel") : excursions ? tr("Client, réf., service, téléphone ou hôtel") : tr("Client, référence ou téléphone");
-  const chercheBureau = vue === "demandes" ? null : champCherche({ id: "filtre-recherche", valeur: filtre.q, placeholder, libelle: libelleCherche, surSaisie });
+  // Fenêtre étroite (tablette) : le champ se resserre, un mot suffit plutôt qu'une liste coupée.
+  const chercheBureau = vue === "demandes" ? null : champCherche({ id: "filtre-recherche", valeur: filtre.q, placeholder: window.matchMedia("(max-width: 1100px)").matches ? tr("Rechercher") : placeholder, libelle: libelleCherche, surSaisie });
   const chercheTel = vue === "demandes" ? null : champCherche({ id: "filtre-recherche-tel", valeur: filtre.q, placeholder, libelle: libelleCherche, surSaisie });
 
   // ---- Sélection multiple (changer de responsable) : derrière « Choisir plusieurs », les cases n'encombrent pas la liste ----
@@ -240,10 +242,9 @@ export function listeDossiers() {
   let limite = PAGE;
   let pilote = null;
   const apresDessin = async (lignes) => {
-    if (vue !== "liste") return;
     const m = await import("./dossiers-panneau.mjs");
     pilote ||= m.piloter({ zone, zonePanneau, filtre, bureau, limite: () => limite, rallonger: (v) => ((limite = v), dessiner()), page: PAGE });
-    pilote.maj(lignes, null);
+    pilote.maj(lignes);
   };
   redessiner = () => racine.isConnected && dessiner();
 
@@ -444,7 +445,7 @@ export function listeDossiers() {
     const parti = vivantes.every((s) => s.details && s.details.envois && s.details.envois.client);
     if (parti) return h("span", { class: "doux" }, tr("Envoyée"));
     const passee = finCourse(x.r) && finCourse(x.r) < x.ajd;
-    return passee ? h("span", { class: "doux" }, tr("Non envoyée")) : h("a", { class: "lst-etape du", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
+    return passee ? h("span", { class: "doux" }, tr("Non envoyée")) : h("a", { class: "lst-etape du", "data-etape": "voucher", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
   }
   // La commission du chauffeur, avec les règles de taxi-calc.mjs (celles de Taxi hier) : seulement une course payée sur place ; avant la course
   // « Après la course » ; reçue ; montant annoncé et pas encore reçu (« À recevoir ») ; demandée ; sinon « À demander », en lien vers
@@ -503,18 +504,26 @@ export function listeDossiers() {
     poserOrigine({ libelle: nomOrigine, href: "#/dossiers?vue=date", ids: [...new Set(items.map((x) => x.r.dossier.id))] });
     if (!items.length) {
       corps.append(h("div", { class: "lst-vide" }, h("p", null, q ? tr("Aucun dossier ne correspond à « {recherche} »", { recherche: q }) : taxi ? tr("Aucune course à venir") : tr("Aucun service à venir")), h("a", { class: "bouton secondaire", href: "#/reservations" }, tr("Toutes les réservations"))));
+      apresDessin([]);
       return;
     }
     const vus = items.slice(0, limite * 4);
     const jours = [...new Set(vus.map((x) => x.s.date_service || ""))];
     const partenaire = (id) => ((etat.db.partenaires || []).find((p) => p.id === id) || {}).nom || "";
     const titreJour = (j) => (j ? (j === ajd || j === demainDe(ajd) ? `${jourRelatif(j, ajd)}, ${jourLong(j)}` : jourRelatif(j, ajd)) : tr("Date à fixer"));
+    // Seuls les services qui ont un voucher (la même liste que la fiche) en annoncent un.
+    const avecVoucher = new Map();
+    const aVoucher = (x) => {
+      if (!avecVoucher.has(x.r.dossier.id)) avecVoucher.set(x.r.dossier.id, new Set(vouchersDuDossier(x.r.dossier.id).map((v) => v.reservation.id)));
+      return avecVoucher.get(x.r.dossier.id).has(x.s.id);
+    };
     const voucher = (x) => {
       if (x.annule) return h("span", { class: "alerte" }, taxi ? tr("Annulée") : tr("Annulé"));
+      if (excursions && !aVoucher(x)) return h("span", { class: "doux" }, "—");
       if (!x.s.date_service) return h("span", { class: "doux" }, tr("Attend la date"));
       if (!x.s.lieu_pickup) return h("span", { class: "du" }, tr("Lieu à préciser"));
       const parti = !!(x.s.details && x.s.details.envois && x.s.details.envois.client);
-      return parti ? h("span", { class: "doux" }, tr("Envoyé")) : h("a", { class: "du lst-lien-voucher", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
+      return parti ? h("span", { class: "doux" }, tr("Envoyé")) : h("a", { class: "du lst-lien-voucher", "data-etape": "service", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
     };
     const prix = (x) => (voir ? [h("span", { class: "num" }, formatMontant(Number(x.s.montant_vente) || 0, x.r.devise)), x.s.paye_sur_place ? h("small", null, tr("sur place")) : null, !taxi && !x.annule && x.r.reste > 0 && accepte(x.r) ? h("small", { class: "du" }, tr("reste {montant}", { montant: chiffre(x.r.reste, x.r.devise) })) : null, aRendre(x.r.dossier) > 0 ? h("small", { class: "alerte" }, tr("À rembourser {montant}", { montant: chiffre(aRendre(x.r.dossier), x.r.devise) })) : null] : []);
     // Taxi : pas de nom à côté du lieu, les chauffeurs ne sont pas connus (Jérémy, 07.12.2026).
@@ -548,7 +557,7 @@ export function listeDossiers() {
           h("thead", null, h("tr", null, h("th", { scope: "col", class: "col-heure" }, tr("Heure")), h("th", { scope: "col" }, taxi ? tr("Course, prise en charge") : tr("Service, lieu, partenaire")), h("th", { scope: "col", class: "col-client" }, tr("Client")), h("th", { scope: "col", class: "col-voucher" }, taxi ? tr("Confirmation") : tr("Voucher")), h("th", { scope: "col", class: "montant col-prix" }, voir ? (taxi ? tr("Prix") : tr("Prix et reste")) : ""), h("th", { scope: "col", class: "col-contact" }, h("span", { class: "visuellement-cache" }, tr("Contact"))))),
           jours.map((j) => h("tbody", null,
             h("tr", { class: "groupe" }, h("th", { colspan: "6", scope: "rowgroup" }, titreJour(j), h("span", { class: "n" }, String(groupe(j).filter((x) => !x.annule).length)))),
-            groupe(j).map((x) => h("tr", { class: `ligne${x.annule ? " annulee" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/dossier/${x.r.dossier.id}`) },
+            groupe(j).map((x) => h("tr", { class: `ligne ligne-dossier${x.annule ? " annulee" : ""}`, "data-dossier": x.r.dossier.id, "data-service": x.s.id },
               h("td", { class: "num col-heure" }, x.s.heure_pickup || ""),
               h("td", null, h("a", { class: "fort", href: `#/dossier/${x.r.dossier.id}` }, x.s.libelle || "—"), h("small", null, detail(x))),
               h("td", { class: "col-client" }, nomClient(x.r.client)),
@@ -562,6 +571,7 @@ export function listeDossiers() {
     }
     if (items.length > vus.length) corps.append(h("p", { class: "lst-plus" }, h("button", { class: "secondaire", type: "button", onclick: () => ((limite += PAGE), dessiner()) }, tr("Afficher plus ({x} restants)", { x: items.length - vus.length }))));
     corps.append(h("p", { class: "lst-plus" }, h("a", { href: "#/reservations" }, tr("Toutes les réservations, passées comprises"))));
+    apresDessin([...new Set(vus.map((x) => x.r))]);
   }
 
   // ---- Demandes du site : l'écran des demandes, dans l'onglet de Dossiers ----

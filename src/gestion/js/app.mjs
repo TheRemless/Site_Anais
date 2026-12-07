@@ -844,7 +844,12 @@ const positions = new Map();
 let compteurHistorique = 0;
 const rs = history.replaceState.bind(history);
 // Les écrans de liste réécrivent l'adresse avec replaceState(null, …) pour garder leurs filtres : on conserve le numéro d'entrée.
-history.replaceState = (etatNeuf, titre, url) => rs(etatNeuf ?? history.state, titre, url);
+// L'écran affiché suit sa nouvelle adresse : sinon son redessin passait pour une autre page (retour en haut), et le retour de la fiche perdait la place.
+history.replaceState = (etatNeuf, titre, url) => {
+  const avant = location.hash;
+  rs(etatNeuf ?? history.state, titre, url);
+  if (derniereVue !== null && avant === derniereVue) derniereVue = location.hash;
+};
 // Rend « retour » (entrée déjà vue : défilement et focus retrouvés), « neuf » (lien neuf : en haut) ou null (même écran redessiné).
 function restaurerDefilement(hash) {
   const changeDePage = hash !== derniereVue;

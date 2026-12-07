@@ -1202,7 +1202,6 @@ export const EN = {
   "Démo réinitialisée.": "Demo reset.",
   "départ": "departure",
   "Départ": "Departure",
-  "Départ {date}": "Departure {date}",
   "Départ dans {jours}, reste {montant} à encaisser": "Departure in {jours}, {montant} still to collect",
   "départs": "departures",
   "Deposit 1,000 THB received, balance at the pier": "Deposit 1,000 THB received, balance at the pier",
