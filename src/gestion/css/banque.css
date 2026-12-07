@@ -373,3 +373,6 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
 }
 .comptabilite .banque-gestes { align-items: center; gap: var(--espace-1) var(--espace-3); }
 .comptabilite .banque-gestes .lien { display: inline-flex; align-items: center; gap: 4px; min-height: var(--cible); padding: 0; font-size: 13px; }
+@media (pointer: coarse) {
+  .comptabilite .banque-filtres :is(.puce, .secondaire, .principal), .comptabilite .banque-recherche input, .comptabilite .banque-entete-integre :is(.secondaire, .principal), .comptabilite .banque-mvt-actions :is(.secondaire, .principal), .comptabilite .banque-onglet { min-height: var(--cible); }
+}

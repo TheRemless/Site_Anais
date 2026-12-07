@@ -176,12 +176,12 @@ export function vueGroupe() {
     // Maquette D : le tableau par société garde ses colonnes courantes et la clôture du mois ; les rares (évolution, devis) se déplient.
     const RARES = [2, 6, 7];
     const tableauSocietes = () => {
-      const table = h("table", { class: `tableau tableau-groupe${etatVue.colonnes ? " toutes-colonnes" : ""}` }, h("thead", null, h("tr", null, [tr("Société"), tr("Facturé"), tr("Évolution"), tr("Part"), tr("Encaissé"), tr("Impayés"), tr("Devis en attente"), tr("Devis acceptés / émis"), tr("Dossiers · clients"), tr("Facture moyenne")].map((t, i) => h("th", { scope: "col", class: i ? "num" : null }, t)), h("th", { scope: "col" }, tr("Clôture")))), h("tbody", null, syntheses.map(ligneSociete), ligneTotal));
+      const table = h("table", { class: `tableau tableau-groupe${colonnesGroupe.toutes ? " toutes-colonnes" : ""}` }, h("thead", null, h("tr", null, [tr("Société"), tr("Facturé"), tr("Évolution"), tr("Part"), tr("Encaissé"), tr("Impayés"), tr("Devis en attente"), tr("Devis acceptés / émis"), tr("Dossiers · clients"), tr("Facture moyenne")].map((t, i) => h("th", { scope: "col", class: i ? "num" : null }, t)), h("th", { scope: "col" }, tr("Clôture")))), h("tbody", null, syntheses.map(ligneSociete), ligneTotal));
       for (const tr_ of table.querySelectorAll("tr")) RARES.forEach((i) => tr_.children[i] && tr_.children[i].classList.add("col-rare"));
       syntheses.forEach((sy, k) => table.tBodies[0].rows[k].append(h("td", { class: "groupe-cloture", "data-label": tr("Clôture"), "data-entite": sy.entite.id }, "…")));
       ligneTotal.append(h("td", { "data-label": tr("Clôture") }));
       remplirClotures(table);
-      const bascule = h("button", { type: "button", class: "lien groupe-colonnes", "aria-pressed": etatVue.colonnes ? "true" : "false", onclick: () => ((etatVue.colonnes = !etatVue.colonnes), table.classList.toggle("toutes-colonnes", etatVue.colonnes), bascule.setAttribute("aria-pressed", String(etatVue.colonnes)), (bascule.textContent = etatVue.colonnes ? tr("Moins de colonnes") : tr("Évolution et devis"))) }, etatVue.colonnes ? tr("Moins de colonnes") : tr("Évolution et devis"));
+      const bascule = h("button", { type: "button", class: "lien groupe-colonnes", "aria-pressed": colonnesGroupe.toutes ? "true" : "false", onclick: () => ((colonnesGroupe.toutes = !colonnesGroupe.toutes), table.classList.toggle("toutes-colonnes", colonnesGroupe.toutes), bascule.setAttribute("aria-pressed", String(colonnesGroupe.toutes)), (bascule.textContent = colonnesGroupe.toutes ? tr("Moins de colonnes") : tr("Évolution et devis"))) }, colonnesGroupe.toutes ? tr("Moins de colonnes") : tr("Évolution et devis"));
       return [h("div", { class: "tableau-defilant" }, table), bascule];
     };
 
@@ -306,6 +306,9 @@ export function vueGroupe() {
     corps
   );
 }
+
+// Les colonnes rares montrées ou non : gardé pour la visite, l'écran se refait à chaque retour.
+const colonnesGroupe = { toutes: false };
 
 // La clôture du mois à boucler, par société où la personne a un accès comptable : lue après le dessin, par le module du mois d'Argent (déjà un
 // fichier à part : aucun découpage nouveau du code de l'ouverture).
