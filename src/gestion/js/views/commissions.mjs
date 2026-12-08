@@ -16,6 +16,8 @@ import { listeFiltrable, nomDuMois, chargerFeuille } from "./liste-filtrable.mjs
 import { lignesCommissions, totauxCommissions, totauxParMois, ORDRE_ETAT } from "../commissions-historique-calc.mjs";
 
 const LIBELLES = { a_demander: N_("À demander"), demandee: N_("Demandée"), recue: N_("Reçue"), prevue: N_("À venir"), aucune: N_("Sans commission") };
+// La hauteur de lecture, reprise quand un geste redessine l'écran : saisir la dernière commission d'une longue liste ne renvoie pas en tête.
+let hauteur = null;
 const PUCES = [["", N_("Toutes")], ["a_demander", N_("À demander")], ["demandee", N_("Demandées")], ["recue", N_("Reçues")], ["prevue", N_("À venir")], ["aucune", N_("Sans commission")]];
 
 // `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par la Comptabilité, { lien(adresse) } pour les liens qui sortent de l'écran.
@@ -76,13 +78,24 @@ export function vueCommissions({ cx = contexteEntreprise(), integre = null } = {
   // ---- Les gestes d'une ligne ----
   // Seulement dans l'entreprise du menu (la demande et la saisie y écrivent), pour qui écrit les dossiers.
   const agit = cx.peut("dossiers.ecrire") && cx.id === etat.entiteId;
-  const rafraichir = () => naviguer(location.hash);
-  const ecartees = cx.dossiersAnnules();
+  // Lue au toucher : l'enregistrement a déjà remis la page en haut quand l'écran demande à se redessiner.
+  let auToucher = 0;
+  const rafraichir = () => {
+    hauteur = auToucher;
+    naviguer(location.hash);
+  };
+  if (hauteur !== null) {
+    const y = hauteur;
+    hauteur = null;
+    // Après la mise en place de l'écran, puis une seconde fois pour une mise en page tardive.
+    for (const ms of [0, 150]) setTimeout(() => window.scrollTo(0, y), ms);
+  }
   // Un second appui pendant le chargement d'une fenêtre n'en ouvre pas une deuxième.
   let ouverture = false;
   const ouvrir = async (faire) => {
     if (ouverture) return;
     ouverture = true;
+    auToucher = window.scrollY;
     try {
       await faire();
     } catch (err) {
@@ -93,11 +106,15 @@ export function vueCommissions({ cx = contexteEntreprise(), integre = null } = {
     }
   };
   const accueil = async () => (await import("./taxi-hier.mjs")).sectionCommissionsHier(rafraichir, { gestesSeuls: true });
+  // La course telle qu'elle est au toucher : elle a pu changer sur un autre appareil depuis le dessin de l'écran.
+  const actuelle = (l) => cx.db.reservations.find((r) => r.id === l.cle) || null;
   // Encaisser, corriger, annuler : les feuilles d'À encaisser, sur ce seul service.
   const argent = async (l, quoi) => {
     const { sectionCommissions } = await import("./encaisser-commissions.mjs");
     const g = sectionCommissions({ rafraichir, ecrit: true, cx, compte: (r) => r.id === l.cle, integre, gestesSeuls: true });
-    const groupes = quoi === "annuler" ? recuesParPartenaire([l.reservation], cx.netReservation, { ecartees }) : aRecevoirParPartenaire([l.reservation], cx.netReservation, { ecartees, ajd });
+    const r = [actuelle(l)].filter(Boolean);
+    const ecartes = cx.dossiersAnnules();
+    const groupes = quoi === "annuler" ? recuesParPartenaire(r, cx.netReservation, { ecartees: ecartes }) : aRecevoirParPartenaire(r, cx.netReservation, { ecartees: ecartes, ajd });
     const d = groupes[0] && groupes[0].dossiers[0];
     // Réglée ou annulée entre-temps sur un autre appareil : l'écran se relit.
     if (!d) return rafraichir();
@@ -106,17 +123,21 @@ export function vueCommissions({ cx = contexteEntreprise(), integre = null } = {
     else await g.annuler(d);
   };
   const bouton = (l, libelle, faire, classe = "secondaire petit") => h("button", { class: classe, type: "button", "aria-label": `${libelle}, ${l.client}`, onclick: () => ouvrir(faire) }, libelle);
-  const demander = (l) => async () => (await accueil()).demander([l.reservation]);
-  const fixer = (l) => async () => (await accueil()).saisir(l.reservation);
+  const demander = (l) => async () => (actuelle(l) ? (await accueil()).demander([actuelle(l)]) : rafraichir());
+  const fixer = (l) => async () => (actuelle(l) ? (await accueil()).saisir(actuelle(l)) : rafraichir());
   const gestes = (l) => {
     const fixee = l.prevue !== null && l.etat !== "aucune";
     const liste = [];
-    if (l.etat === "a_demander") liste.push(bouton(l, l.demandeLe ? tr("Redemander") : tr("Demander"), demander(l)), bouton(l, tr("Fixer"), fixer(l)));
-    else if (l.etat === "recue") liste.push(bouton(l, tr("Annuler la réception"), () => argent(l, "annuler"), "lien"));
-    else if (fixee) {
-      liste.push(bouton(l, tr("Encaisser"), () => argent(l, "encaisser")), bouton(l, tr("Corriger"), () => argent(l, "corriger")));
+    if (l.etat === "recue") liste.push(bouton(l, tr("Annuler la réception"), () => argent(l, "annuler"), "lien"));
+    // Soldée par une correction sans rien de reçu : aucun geste, comme À encaisser qui ne la liste pas.
+    else if (l.etat === "aucune" && l.recueLe) return null;
+    // Une somme déjà reçue, avec ou sans montant prévu : jamais la saisie simple, qui l'effacerait.
+    else if (fixee || l.recu > 0) {
+      liste.push(bouton(l, tr("Encaisser"), () => argent(l, "encaisser")));
+      if (fixee) liste.push(bouton(l, tr("Corriger"), () => argent(l, "corriger")));
       if (l.recu > 0) liste.push(bouton(l, tr("Annuler le versement"), () => argent(l, "annuler"), "lien"));
-    } else liste.push(bouton(l, l.etat === "aucune" ? tr("Modifier") : tr("Fixer"), fixer(l)));
+    } else if (l.etat === "a_demander") liste.push(bouton(l, l.demandeLe ? tr("Redemander") : tr("Demander"), demander(l)), bouton(l, tr("Fixer"), fixer(l)));
+    else liste.push(bouton(l, l.etat === "aucune" ? tr("Modifier") : tr("Fixer"), fixer(l)));
     return h("span", { class: "carte-actions comm-gestes" }, liste);
   };
 

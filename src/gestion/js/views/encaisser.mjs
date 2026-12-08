@@ -63,11 +63,19 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
   // « Relancer » : le message du solde de la fiche, l'Agence seulement, quand le client a versé quelque chose et que l'échéance est passée. La
   // fenêtre lit l'entreprise du menu.
   const relancable = (r) => agence && (!integre || !!integre.duMenu) && soldeEnRetard({ resume: r, reglages: reglages(), aujourdhui: aujourdhui() }).enRetard;
-  const relancer = (r) =>
-    import("./messages-dossier.mjs").then(
-      (m) => m.ouvrirRelanceSolde({ dossierId: r.dossier.id }),
-      () => toast(tr("Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez."), true)
-    );
+  // Un second appui pendant la lecture du dossier n'ouvre pas une deuxième fenêtre.
+  let relanceEnCours = false;
+  const relancer = async (r) => {
+    if (relanceEnCours) return;
+    relanceEnCours = true;
+    try {
+      await (await import("./messages-dossier.mjs")).ouvrirRelanceSolde({ dossierId: r.dossier.id });
+    } catch {
+      toast(tr("Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez."), true);
+    } finally {
+      relanceEnCours = false;
+    }
+  };
   const listeClients = () => {
     const noeud = listeFiltrable({
       id: `encaisser-clients|${cx.id}`,

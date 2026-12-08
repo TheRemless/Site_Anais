@@ -225,7 +225,7 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       : h("button", { class: est_avoir ? "secondaire" : "principal", type: "button", disabled: !!manqueDest || etatEcran.occupe, onclick: () => agir(() => etat.store.fiduciaireEmettre(l.reservation_id, null, l.type), (id) => { const f = etatEcran.liste.find((x) => x.id === id); return t("cree", tr("Facture {numero} créée.", { numero: f ? f.numero : "" }), { numero: f ? f.numero : "" }); }) }, est_avoir ? tr("Émettre l'avoir") : t("creer", tr("Créer la facture")));
     // Cocher quelques factures pour les créer d'un geste (audit argent, n° 10) : seulement celles que le bouton peut créer.
     const caseChoix = !thai && creable(l)
-      ? h("label", { class: "fid-coche fid-coche-prep" }, h("input", { type: "checkbox", "data-prep": cleDe(l), checked: etatEcran.cochesPrep.has(cleDe(l)), disabled: etatEcran.occupe, onchange: (e) => { e.target.checked ? etatEcran.cochesPrep.add(cleDe(l)) : etatEcran.cochesPrep.delete(cleDe(l)); rendre(); racine.querySelector(`input[data-prep="${cleDe(l)}"]`)?.focus(); } }), h("span", { class: "sr-seulement" }, tr("Choisir {service}", { service: l.libelle })))
+      ? h("label", { class: "fid-coche fid-coche-prep" }, h("input", { type: "checkbox", "data-prep": cleDe(l), checked: etatEcran.cochesPrep.has(cleDe(l)), disabled: etatEcran.occupe, onchange: (e) => { e.target.checked ? etatEcran.cochesPrep.add(cleDe(l)) : etatEcran.cochesPrep.delete(cleDe(l)); rendre(); [...racine.querySelectorAll("input[data-prep]")].find((x) => x.dataset.prep === cleDe(l))?.focus(); } }), h("span", { class: "sr-seulement" }, tr("Choisir {service}", { service: l.libelle })))
       : null;
     return h(
       "article",
