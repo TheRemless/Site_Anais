@@ -9,6 +9,7 @@ import { commissionDossier, etatCommissionCourses } from "../src/gestion/js/doss
 import { planArgent } from "../src/gestion/js/agent-argent-calc.mjs";
 import { cibleAgence } from "../src/gestion/js/fiduciaire-calc.mjs";
 import { calculerLigne } from "../src/gestion/js/releves-calc.mjs";
+import { OUTILS_COMPTA, executerCompta } from "../supabase/functions/agent/compta-lecture.js";
 import { etapeCommissions } from "../src/gestion/js/comptabilite-calc.mjs";
 import { lignesCommissions } from "../src/gestion/js/commissions-historique-calc.mjs";
 import { finDeJournee } from "../src/gestion/js/point-soir-calc.mjs";
@@ -108,4 +109,31 @@ test("relevés : une ligne à 0 n'est ni « sans facture » ni en attente", () =
   const vide = calculerLigne({ ...ligne, commission_prevue: null });
   assert.equal(vide.signal, "sans_facture");
   assert.deepEqual(vide.manque, ["commission_non_recue"]);
+});
+
+// Le calcul de la base (migration 222) dit encore « commission_non_recue » pour un 0 : l'Assistant ne le répète pas.
+test("Assistant : le détail d'un service à 0 n'annonce aucune commission à attendre", async () => {
+  const E = "e1";
+  const service = { id: "r1", entite_id: E, dossier_id: "d1", partenaire_id: "p1", libelle: "Sortie bateau", date_service: "2026-12-01", statut: "confirme", paye_sur_place: true, montant_vente: 3000 };
+  const rien = async () => [];
+  const calculDe = async (prevue) => {
+    const source = {
+      permis: true, organisation: "O", outils: OUTILS_COMPTA, executer: executerCompta,
+      entreprises: async () => [{ id: E, slug: "secret", nom: "Excursions", reglages: { fonctionnement: "excursions", devise: "THB", fiduciaire: { actif: true, disponible: true, releves: true } }, permissions: ["dossiers.lire", "partenaires.lire", "partenaires.nets", "finances.voir", "fiduciaire.preparer", "fiduciaire.gerer", "clients.lire", "journal.voir"], voit_tout: true, banque: false }],
+      reservations: async () => [service],
+      nets: async () => [{ id: "n1", entite_id: E, reservation_id: "r1", commission_prevue: prevue, commission_recue: null, commission_recue_le: null }],
+      calcul: async () => ({ cas: "sur_place", cible: 0, deja_facture: 0, pret: false, manque: ["commission_non_recue"], ecart: null, a_revoir: false }),
+      dossiers: async () => [{ id: "d1", entite_id: E, ref: "2026-0001", client_id: "c1", devise: "THB" }],
+      clients: async () => [{ id: "c1", prenom: "A", nom: "Test" }],
+      partenaires: async () => [{ id: "p1", entite_id: E, nom: "Bateaux" }],
+      options: rien, paie: async () => null, comptes: rien, banqueMois: async () => ({}), paiements: rien, imports: rien, partsFiches: rien, contreparties: rien, disparues: rien, reponses: async () => null, sortisBanque: rien, sortiesEnAttente: rien, factures: rien, journal: rien, aPreparer: rien, releveLignes: rien, releveVersions: rien, paiementsDossiers: rien, documents: rien, devisesCachees: rien,
+      faits: async () => ({ nets: true, devise_defaut: "THB", dossiers: [], paiements: [], reservations: [] }),
+    };
+    const definition = OUTILS_COMPTA.find((o) => o.name === "compta_detail");
+    const entree = { ...Object.fromEntries(definition.input_schema.required.map((k) => [k, ""])), recherche: "2026-0001" };
+    const res = await executerCompta("compta_detail", entree, { compta: source, aujourdhui: AJD, permissions: [] });
+    return res.resultat.services[0].calcul_de_la_facture;
+  };
+  assert.equal((await calculDe(0)).ce_qui_manque, undefined);
+  assert.ok((await calculDe(null)).ce_qui_manque.length);
 });

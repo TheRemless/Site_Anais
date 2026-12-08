@@ -5097,6 +5097,7 @@ async function detail(entree, ctx) {
     if (a.gerer && a.netsVus) {
       const c = await ctx.compta.calcul(r.id);
       if (c) {
+        const attend = r.paye_sur_place && commissionNulle(n) && !nombre8(c.deja_facture) ? (c.manque || []).filter((x) => x !== "commission_non_recue") : c.manque || [];
         s.calcul_de_la_facture = {
           cas: c.cas === "sur_place" ? "commission reçue du prestataire" : "marge : prix de vente (moins la remise) moins net payé",
           montant_qui_revient_a_l_agence: nombre8(c.cible),
@@ -5104,7 +5105,7 @@ async function detail(entree, ctx) {
           ...nombre8(c.remise) ? { remise_au_client: nombre8(c.remise) } : {},
           ...c.date ? { date_de_la_facture: c.date } : {},
           ...c.ecart ? { commission_ecart_avec_le_prevu: nombre8(c.ecart) } : {},
-          ...(c.manque || []).length ? { ce_qui_manque: manqueTexte(c.manque, c, d.devise) } : {},
+          ...attend.length ? { ce_qui_manque: manqueTexte(attend, c, d.devise) } : {},
           ...c.a_revoir ? { a_revoir: true, que_faire: queFaireARevoir(c.manque) } : {}
         };
       }
