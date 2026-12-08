@@ -793,17 +793,20 @@ export async function vueBanque({ integre = null } = {}) {
     const agit = ecrit && !m.masque;
     const ouvert = m.statut !== "rapproche" && m.statut !== "ignore";
     const section = sectionPanneau;
+    const preparee = !!prepare && String(m.id).replace(/-/g, "").toLowerCase().startsWith(prepare.ligne) && agit && ouvert;
+    const expliquer = agit && ouvert ? section(valides.length && resteC > 0 ? tr("Expliquer le reste ({n})", { n: argent(resteC / 100) }) : propositions.length ? tr("Expliquer autrement") : tr("Expliquer"), formulaireExpliquer(m), valides.length ? null : h("button", { type: "button", class: "lien banque-ignorer", onclick: () => ignorer(m) }, tr("Ignorer ce mouvement"))) : null;
     return h("div", { class: "banque-panneau-corps" },
       h("dl", { class: "banque-fiche-mvt" },
         h("div", null, h("dt", null, tr("Heure")), h("dd", null, m.heure || "—")),
         h("div", null, h("dt", null, tr("Contrepartie")), h("dd", null, m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : ""].filter(Boolean).join(" · ") || "—")),
         h("div", null, h("dt", null, tr("Libellé du relevé")), h("dd", null, m.masque ? tr(DETAIL_SALAIRE) : `${m.code} · ${masquerNumeros(m.description)}`)),
         h("div", null, h("dt", null, tr("État")), h("dd", null, etiquetteStatut(m)))),
+      preparee ? expliquer : null,
       agit && ouvert && capacite("phrase") ? section(tr("Dites ce que c'est"), blocPhrase(m)) : null,
       blocProposes(m),
       valides.length ? section(tr("Ce qui l'explique"), blocValide(m, valides)) : null,
       m.statut === "ignore" ? section(tr("Ignoré"), h("p", { class: "banque-note" }, m.note || "—", agit ? h("button", { type: "button", class: "lien", onclick: () => agir(() => rpcReleve("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)) : null,
-      agit && ouvert ? section(valides.length && resteC > 0 ? tr("Expliquer le reste ({n})", { n: argent(resteC / 100) }) : propositions.length ? tr("Expliquer autrement") : tr("Expliquer"), formulaireExpliquer(m), valides.length ? null : h("button", { type: "button", class: "lien banque-ignorer", onclick: () => ignorer(m) }, tr("Ignorer ce mouvement"))) : null,
+      preparee ? null : expliquer,
       m.masque || !capacite("justificatifs") ? null : section(tr("Justificatif"), blocJustif(m)),
       valides.length ? section(tr("Historique"), h("ul", { class: "banque-historique" }, valides.map((r) => h("li", null, h("time", null, r.decide_le ? formatDate(r.decide_le.slice(0, 10)) : ""), " ", tr("Validé : {nature} ({origine})", { nature: tr(NOM_CIBLE[r.cible] || r.cible), origine: { regle: tr("règle"), contrepartie: tr("compte connu"), ia: tr("proposition de l'IA"), personne: tr("saisie") }[r.origine] || r.origine }))))) : null);
   }
@@ -1192,13 +1195,14 @@ export async function vueBanque({ integre = null } = {}) {
         return Math.round(lu(part.somme) * 100) > Math.round(libre * 100);
       };
       part.manquante = () => !part.correction && NATURES[part.type.value].fiche === "commission" && !!(fiches.find((x) => x.id === part.fiche) || {}).manquante;
-      // Une seule fiche tombe juste (ou une seule répond à la recherche) : elle est cochée, comme si la personne l'avait touchée.
+      // La recherche désigne quelqu'un et une seule de ses fiches tombe juste : elle est cochée, comme si la personne l'avait touchée. Sinon rien
+      // n'est coché : un montant qui ne colle pas ou une recherche vide ne désignent personne.
       const preselectionner = async () => {
+        const nature = part.type.value;
         await dessiner();
-        const libres = fiches.filter((f) => !epuisee(f) && !f.autreDevise && !liee(f));
-        const justes = libres.filter((f) => f.exact);
-        const f = justes.length === 1 ? justes[0] : !justes.length && libres.length === 1 ? libres[0] : null;
-        const radio = f && [...liste.querySelectorAll("input[type=radio]")].find((x) => x.value === f.id);
+        if (part.type.value !== nature || !recherche.value.trim() || part.fiche) return;
+        const justes = fiches.filter((f) => f.exact && !epuisee(f) && !f.autreDevise && !liee(f));
+        const radio = justes.length === 1 && [...liste.querySelectorAll("input[type=radio]")].find((x) => x.value === justes[0].id);
         if (radio && !radio.disabled) (radio.checked = true), radio.dispatchEvent(new Event("change"));
       };
       return { noeud, dessiner, finir, preselectionner, chercher: (texte) => (recherche.value = texte) };
@@ -1234,7 +1238,9 @@ export async function vueBanque({ integre = null } = {}) {
       if (voulu) {
         type.value = voulu.nature;
         if (voulu.q) choix.chercher(voulu.q);
-        if (voulu.categorie && cats.some((x) => x.cle === voulu.categorie)) cat.value = voulu.categorie;
+        if (cats.some((x) => x.cle === voulu.categorie)) cat.value = voulu.categorie;
+        // Sans catégorie reconnue, la première de la liste (frais bancaires) passerait pour un choix : la personne choisit.
+        else if (voulu.nature === "depense") (cat.prepend(h("option", { value: "" }, tr("Choisir la catégorie"))), (cat.value = ""));
       } else if (!rang && propose && natures.includes(propose.cible)) type.value = propose.cible;
       else if (!rang && partenaireConnu) {
         type.value = entree ? "commission" : "net";
@@ -1244,6 +1250,8 @@ export async function vueBanque({ integre = null } = {}) {
       corps.append(ligne);
       majType();
       if (voulu) {
+        // Une seule fois : après un enregistrement partiel, une réouverture ou un retour sur la ligne, le formulaire repart de zéro.
+        prepare = null;
         corps.prepend(h("p", { class: "aide banque-prepare", role: "status" }, tr("Préparé avec l'Assistant : vérifiez, puis enregistrez.")));
         if (NATURES[voulu.nature].fiche) choix.preselectionner();
       }
@@ -1275,6 +1283,7 @@ export async function vueBanque({ integre = null } = {}) {
         if (parts.some((p) => montantDuChamp(p.somme, lireMontant) === undefined)) return;
         if (parts.some((p) => !(lu(p.somme) > 0))) return toast(tr("Montant manquant"), true);
         if (parts.some((p) => p.depasse())) return toast(tr("Ce montant dépasse celui de la fiche"), true);
+        if (parts.some((p) => p.type.value === "depense" && !p.cat.value)) return toast(tr("Choisissez la catégorie de la dépense."), true);
         const visees = parts.filter((p) => p.fiche).map((p) => `${NATURES[p.type.value].cible}:${p.fiche}`);
         if (new Set(visees).size < visees.length) return toast(tr("La même fiche est choisie dans deux parts : réunissez-les en une seule."), true);
         if (resteCentiemes() < 0) return toast(tr("Les parts validées dépassent le montant du mouvement"), true);
@@ -1720,7 +1729,8 @@ export async function vueBanque({ integre = null } = {}) {
   if (prepare && ecran.d) {
     const visee = (ecran.d.mouvements || []).find((m) => String(m.id).replace(/-/g, "").toLowerCase().startsWith(prepare.ligne));
     // La feuille du téléphone et le panneau du bureau lisent « prepare » au premier dessin du formulaire.
-    if (visee && visee.statut !== "rapproche" && visee.statut !== "ignore") setTimeout(() => (racine.isConnected ? ouvrir(visee.id) : null), 0);
+    const ouvrirAffiche = (essais) => (racine.isConnected ? ouvrir(visee.id) : essais ? setTimeout(() => ouvrirAffiche(essais - 1), 100) : null);
+    if (visee && visee.statut !== "rapproche" && visee.statut !== "ignore") setTimeout(() => ouvrirAffiche(50), 0);
     else toast(tr("Ce mouvement est déjà classé ou introuvable."), true);
     changerAdresse();
   }

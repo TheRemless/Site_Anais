@@ -765,3 +765,9 @@ test("banque_preparer_classement : les natures sont celles de l'écran, le lien 
   assert.match(adresseEcran(lien), /ligne=0a1b2c3d&nature=commission&q=/);
   assert.equal(lireLienEcran(`${lien}&montant=5`), null, "aucun autre paramètre");
 });
+
+test("la recherche préparée garde les noms thaïs et les accents entiers", () => {
+  assert.equal(B.motsDeRecherche("เรือดี ทัวร์"), "เรือดี ทัวร์");
+  assert.equal(B.motsDeRecherche("Cafe\u0301 & Co."), "Café Co");
+  assert.equal([...B.motsDeRecherche("ก".repeat(60))].length, 40);
+});

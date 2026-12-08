@@ -152,7 +152,7 @@ export const OUTILS_BANQUE = [
       mouvement: S("Référence « M-… » de la ligne."),
       nature: { type: "string", enum: ["paiement", "commission", "rembourse_recu", "apport", "pret_recu", "net", "depense", "fiduciaire", "salaire", "rembourse_client", "retrait", "pret_rembourse", "transfert", "erreur", "autre"], description: "paiement : un client a payé. commission : un partenaire nous verse. rembourse_recu : un partenaire rend de l'argent à reverser au client. net : nous payons un partenaire. fiduciaire : facture du comptable. apport, retrait, pret_recu, pret_rembourse : l'associée." },
       recherche: S("Nom du partenaire ou du client, ou référence du dossier, pour trouver la fiche ; \"\" si la nature n'a pas de fiche."),
-      categorie: S("Clé de la catégorie pour une dépense (frais_bancaires, loyer, fournitures…), sinon \"\"."),
+      categorie: S("Pour une dépense, la clé de sa catégorie : frais_bancaires, honoraires_fiduciaire, salaires, loyer, carburant_transport, telephone_internet, publicite, fournitures, impots_taxes, divers. \"\" si aucune ne convient : la personne choisira. \"\" pour toute autre nature."),
     }),
   },
 ];
@@ -609,7 +609,8 @@ export const NATURES_PAR_SENS = {
   entree: ["paiement", "commission", "rembourse_recu", "apport", "pret_recu", "transfert", "erreur", "autre"],
   sortie: ["net", "depense", "fiduciaire", "salaire", "rembourse_client", "retrait", "pret_rembourse", "transfert", "erreur", "autre"],
 };
-const motsDeRecherche = (t) => String(t || "").replace(/[^\p{L}\p{N} -]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+// Les marques (\p{M}) restent : sans elles un nom thaï ou un accent décomposé se casse. Coupé par caractères, jamais au milieu d'un seul.
+export const motsDeRecherche = (t) => [...String(t || "").normalize("NFC").replace(/[^\p{L}\p{M}\p{N} -]+/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 40).join("");
 async function preparerClassement(e, ctx) {
   if (!String(e.mouvement || "").trim()) return { erreur: "precise", conseil: "Donne la référence « M-… » de la ligne (banque_mouvements)." };
   const t = await trouverLigne({ mouvement: e.mouvement }, ctx);

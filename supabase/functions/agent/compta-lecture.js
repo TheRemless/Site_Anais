@@ -2202,7 +2202,7 @@ var OUTILS_BANQUE = [
       mouvement: S("Référence « M-… » de la ligne."),
       nature: { type: "string", enum: ["paiement", "commission", "rembourse_recu", "apport", "pret_recu", "net", "depense", "fiduciaire", "salaire", "rembourse_client", "retrait", "pret_rembourse", "transfert", "erreur", "autre"], description: "paiement : un client a payé. commission : un partenaire nous verse. rembourse_recu : un partenaire rend de l'argent à reverser au client. net : nous payons un partenaire. fiduciaire : facture du comptable. apport, retrait, pret_recu, pret_rembourse : l'associée." },
       recherche: S(`Nom du partenaire ou du client, ou référence du dossier, pour trouver la fiche ; "" si la nature n'a pas de fiche.`),
-      categorie: S('Clé de la catégorie pour une dépense (frais_bancaires, loyer, fournitures…), sinon "".')
+      categorie: S('Pour une dépense, la clé de sa catégorie : frais_bancaires, honoraires_fiduciaire, salaires, loyer, carburant_transport, telephone_internet, publicite, fournitures, impots_taxes, divers. "" si aucune ne convient : la personne choisira. "" pour toute autre nature.')
     })
   }
 ];

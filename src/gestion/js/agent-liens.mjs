@@ -5,7 +5,7 @@
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const MOIS = "20\\d{2}-(?:0[1-9]|1[0-2])";
 // Un classement préparé (banque_preparer_classement) : la ligne, la nature, la recherche et la catégorie, rien d'autre.
-const PREPARE = "(?:&ligne=[0-9a-f]{8}&nature=[a-z_]{3,20}(?:&q=(?:[A-Za-z0-9_~'*()!-]|%[0-9A-Fa-f]{2}){1,120})?(?:&categorie=[a-z0-9_]{2,40})?)?";
+const PREPARE = "(?:&ligne=[0-9a-f]{8}&nature=[a-z_]{3,20}(?:&q=(?:[A-Za-z0-9_~'*()!-]|%[0-9A-Fa-f]{2}){1,480})?(?:&categorie=[a-z0-9_]{2,40})?)?";
 const FORMES = [
   { ecran: "banque", re: `#/banque\\?compte=${UUID}&mois=(${MOIS})&vue=(?:mouvements|depenses)&entite=(${UUID})${PREPARE}`, mois: 1, entite: 2 },
   { ecran: "releves", re: `#/fiduciaire/releves/(${MOIS})(?:/${UUID})?\\?entite=(${UUID})`, mois: 1, entite: 2 },

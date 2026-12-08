@@ -446,4 +446,6 @@ export const EN_BANQUE = {
   "Préparé avec l'Assistant : vérifiez, puis enregistrez.": "Prepared with the Assistant: check, then save.",
   "Ce mouvement est déjà classé ou introuvable.": "This transaction is already classified or cannot be found.",
   "Je prépare le classement": "Preparing the classification",
+  "Choisir la catégorie": "Choose the category",
+  "Choisissez la catégorie de la dépense.": "Choose the expense category.",
 };
