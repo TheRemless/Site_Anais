@@ -4,6 +4,7 @@
 //   entrées : commissions reçues du partenaire ; sorties : nets payés au partenaire ; solde : entrées moins sorties (Jérémy, 01.12.2026) ;
 //   part de l'agence : commission reçue ou marge, calculée comme pour les factures (cibleAgence) ;
 //   reste dû : net prévu non payé et commission prévue non reçue, montrés à part, hors du solde.
+import { commissionNulle } from "./calc.mjs";
 import { cibleAgence, dateCommission } from "./fiduciaire-calc.mjs";
 import { resteNet } from "./paiements-partenaire-calc.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
@@ -50,13 +51,15 @@ export function calculerLigne(l) {
   );
   base.entree = nombre(l.commission_recue) || 0;
   base.sortie = nombre(l.net_paye) || 0;
-  // Annulé chez nous sans facture : plus rien ne revient à l'agence.
-  base.part = cible.pret ? cible.cible : l.annule && !l.sur_place ? 0 : null;
+  // Annulé chez nous sans facture, ou commission notée à 0 : plus rien ne revient à l'agence.
+  const sansRien = l.sur_place && commissionNulle(l) && facture === 0;
+  base.part = cible.pret ? cible.cible : (l.annule && !l.sur_place) || sansRien ? 0 : null;
   base.manque = cible.manque;
   if (!l.annule && l.sur_place && !l.commission_recue_le) base.reste_commission = Math.max(0, arrondi((nombre(l.commission_prevue) || 0) - base.entree));
   if (!l.annule && !l.sur_place) base.reste_net = resteNet(l.net_prevu, base.sortie);
   // Une facture annulée par un avoir sur un service encore bloqué compte comme « sans facture » : le motif reste écrit (R446-04).
-  if (!factures.length || (facture === 0 && base.part === null && base.manque.length)) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
+  if (sansRien) base.signal = null;
+  else if (!factures.length || (facture === 0 && base.part === null && base.manque.length)) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
   else if (base.part !== null ? base.part !== facture : facture !== 0) base.signal = "ecart";
   return base;
 }

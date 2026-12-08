@@ -2,7 +2,7 @@
 // Un partenaire a souvent plusieurs dossiers en cours : Anaïs coche ceux qu'il a payés, voit le total coché et encaisse la sélection d'un geste.
 // Chaque dossier reçoit son propre enregistrement (date, moyen), sur chacun de ses services payés sur place chez ce partenaire.
 // Rien ici ne touche à l'écran ni à la base : les vues appellent ces fonctions puis écrivent les lignes de `reservations_nets` rendues.
-import { arrondi, formatDate } from "./calc.mjs";
+import { arrondi, commissionNulle, formatDate } from "./calc.mjs";
 import { N_, tr } from "./i18n.mjs";
 import { contenuAvecService } from "./operations-calc.mjs";
 import { contenuCourse } from "./taxi-calc.mjs";
@@ -19,15 +19,17 @@ const nombre = (v) => (v === null || v === undefined || v === "" ? null : Number
 const actif = (r, ecartees) => r.paye_sur_place && r.statut !== "annule" && !ecartees.has(r.dossier_id);
 
 // Les dossiers dont la commission reste à recevoir, regroupés par partenaire. Un service dont la réception est datée est réglé : il ne figure plus.
+// Un service à 0 (commissionNulle) n'a rien à encaisser : il n'y figure pas non plus. `avecNulles` : reprendre une réception déjà notée
+// (l'Assistant qui corrige), où le service à 0 fait partie de la fiche.
 // `netDe(r)` : la ligne privée de la réservation ou null. `ajd` : la date du jour (AAAA-MM-JJ).
 // Renvoie [{ partenaire_id, reste, dossiers: [{ dossier_id, partenaire_id, cle, reservations, prevue, dejaRecu, reste, sansCommission, aVenir,
 //   partielLe, date, coche }] }]. Chaque `reste` de partenaire est la somme des `reste` de ses dossiers, au centime : l'écran affiche ces sommes.
-export function aRecevoirParPartenaire(reservations, netDe, { ecartees = new Set(), ajd = "" } = {}) {
+export function aRecevoirParPartenaire(reservations, netDe, { ecartees = new Set(), ajd = "", avecNulles = false } = {}) {
   const parCle = new Map();
   for (const r of reservations || []) {
     if (!actif(r, ecartees)) continue;
     const n = netDe(r) || {};
-    if (n.commission_recue_le) continue;
+    if (n.commission_recue_le || (!avecNulles && commissionNulle(n))) continue;
     const cle = `${r.partenaire_id || ""}|${r.dossier_id}`;
     const d = parCle.get(cle) || { cle, dossier_id: r.dossier_id, partenaire_id: r.partenaire_id || null, reservations: [], prevue: 0, dejaRecu: 0, reste: 0, sansCommission: 0, aVenir: false, partielLe: null, date: null };
     const prevue = nombre(n.commission_prevue);

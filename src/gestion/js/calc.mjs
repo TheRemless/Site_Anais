@@ -467,3 +467,6 @@ export function numeroVolTape(texte) {
   const m = /\b(?:[Vv]ol|[Ff]light)\s+(?:n[°o]\.?\s*)?([A-Z]{2,3}|[A-Z]\d|\d[A-Z])[ -]?(\d{1,4})([A-Z]?)\b/.exec(String(texte || ""));
   return m ? `${m[1]}${m[2]}${m[3]}` : "";
 }
+
+// Une commission notée à 0, sans rien de reçu : ni à recevoir ni à demander (08.12.2026). Une case vide n'est pas 0 : le montant reste à saisir.
+export const commissionNulle = (n) => !!n && n.commission_prevue !== null && n.commission_prevue !== undefined && n.commission_prevue !== "" && Number(n.commission_prevue) === 0 && !Number(n.commission_recue);

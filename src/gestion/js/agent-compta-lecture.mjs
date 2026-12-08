@@ -16,7 +16,7 @@
 // Droits : ctx.compta.entreprises() les relit à CHAQUE appel, entreprise par entreprise, avec la session de la personne. Chaque section a la
 // règle de son écran. La discussion est réservée AVANT la lecture, par outil, à qui tient les mêmes droits (banque-lecture.js,
 // DROITS_PAR_OUTIL, migration 262). Aucune écriture : un test lit ce fichier et sa source de données.
-import { resume, formatMontant } from "./calc.mjs";
+import { resume, formatMontant, commissionNulle } from "./calc.mjs";
 import { tr, N_ } from "./i18n.mjs";
 import { aRecevoirParPartenaire, sommeRestes, derniereCorrection } from "./encaisser-calc.mjs";
 import { duParPartenaire } from "./operations-calc.mjs";
@@ -1217,6 +1217,8 @@ async function detail(entree, ctx) {
       // Le calcul de la base, celui de « Revoir le calcul ».
       const c = await ctx.compta.calcul(r.id);
       if (c) {
+        // La base dit « commission non reçue » aussi pour une commission notée à 0 et jamais facturée : rien n'est attendu (comme cibleAgence).
+        const attend = r.paye_sur_place && commissionNulle(n) && !nombre(c.deja_facture) ? (c.manque || []).filter((x) => x !== "commission_non_recue") : c.manque || [];
         s.calcul_de_la_facture = {
           cas: c.cas === "sur_place" ? "commission reçue du prestataire" : "marge : prix de vente (moins la remise) moins net payé",
           montant_qui_revient_a_l_agence: nombre(c.cible),
@@ -1224,7 +1226,7 @@ async function detail(entree, ctx) {
           ...(nombre(c.remise) ? { remise_au_client: nombre(c.remise) } : {}),
           ...(c.date ? { date_de_la_facture: c.date } : {}),
           ...(c.ecart ? { commission_ecart_avec_le_prevu: nombre(c.ecart) } : {}),
-          ...((c.manque || []).length ? { ce_qui_manque: manqueTexte(c.manque, c, d.devise) } : {}),
+          ...(attend.length ? { ce_qui_manque: manqueTexte(attend, c, d.devise) } : {}),
           ...(c.a_revoir ? { a_revoir: true, que_faire: queFaireARevoir(c.manque) } : {}),
         };
       }

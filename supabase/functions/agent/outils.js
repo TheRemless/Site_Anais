@@ -592,7 +592,7 @@ const AJOUTS = {
   },
   lire_dossier: {
     partenaires: " Chaque service donne son partenaire.",
-    nets: " Avec tes droits, aussi : le règlement de chaque service ; chez nous son net prévu et payé et sa marge ; sur place sa commission prévue, reçue, son état (attendue, partielle, reglee, sans_commission), la date et le moyen de réception, l'écart et son motif ; et les totaux du dossier (marge, commission attendue, reçue et restant à recevoir). Ces chiffres sont pour l'équipe, jamais pour le client.",
+    nets: " Avec tes droits, aussi : le règlement de chaque service ; chez nous son net prévu et payé et sa marge ; sur place sa commission prévue, reçue, son état (attendue, partielle, reglee, sans_commission, rien_a_recevoir), la date et le moyen de réception, l'écart et son motif ; et les totaux du dossier (marge, commission attendue, reçue et restant à recevoir). Ces chiffres sont pour l'équipe, jamais pour le client.",
   },
 };
 // `unifie` : l'espace unifié Secret et Taxi (OUTILS_UNIFIES) ; les droits sont alors ceux tenus dans l'une des deux entreprises
@@ -1064,11 +1064,12 @@ export async function retenirSouvenir(e, ctx) {
 }
 
 // L'état de la commission d'un service payé sur place, d'après reservations_nets (migrations 18 et 57) : « reglee » (réception datée),
-// « partielle » (une partie reçue), « attendue » (prévue, rien reçu), « sans_commission » (aucune commission prévue).
+// « partielle » (une partie reçue), « attendue » (prévue, rien reçu), « rien_a_recevoir » (notée à 0), « sans_commission » (aucune commission prévue).
 function etatCommission(n) {
   if (!n) return "sans_commission";
   if (n.commission_recue_le) return "reglee";
   if (nombre(n.commission_recue) > 0) return "partielle";
+  if (nombre(n.commission_prevue) === 0) return "rien_a_recevoir";
   return nombre(n.commission_prevue) === null ? "sans_commission" : "attendue";
 }
 // Le service vu avec le droit nets : net prévu et payé, marge (réglé chez nous) ou commission (payé sur place) avec son encaissement.
@@ -1149,7 +1150,9 @@ export async function lireDossier(e, ctx) {
         const surPlaceS = actifs.filter((s) => s.reglement === "sur_place");
         const attendue = somme((s) => (s.reglement === "sur_place" ? s.commission_prevue : null));
         const recue = somme((s) => (s.reglement === "sur_place" ? s.commission_recue : null));
-        const etats = new Set(surPlaceS.map((s) => s.commission_etat));
+        // Un service à 0 ne change pas l'état du dossier, sauf s'ils le sont tous.
+        const etats = new Set(surPlaceS.map((s) => s.commission_etat).filter((e) => e !== "rien_a_recevoir"));
+        if (!etats.size && surPlaceS.length) etats.add("rien_a_recevoir");
         const t = {
           marge_chez_nous: somme((s) => (s.reglement === "chez_nous" ? s.marge : null)),
           net_total: somme((s) => s.net_prevu),

@@ -2,7 +2,7 @@ import { etat, resumes, inserer, modifier, nomClient, naviguer, reglages, peut, 
 import { nouveauDossierExcursions } from "./nouveau-excursions.mjs";
 import { h, champ, vider, toast, erreurChamp, icone, ajouter } from "../ui.mjs";
 import { identiteDepuisSaisie, verifierNouveauClient, messageTelephone, numerosClient } from "../client-calc.mjs";
-import { formatMontant, formatDate, aujourdhui, nouvelleRef, sequenceRef, refDepuisNumero, periodeTexte, STATUTS, libelleStatut, aFaire, acompteDu } from "../calc.mjs";
+import { formatMontant, formatDate, aujourdhui, nouvelleRef, sequenceRef, refDepuisNumero, periodeTexte, STATUTS, libelleStatut, aFaire, acompteDu, commissionNulle } from "../calc.mjs";
 import { CONTENU_DEFAUT } from "../defauts.mjs";
 import { langueDocuments } from "../documents-reglages-calc.mjs";
 import { vide, voyageTexte } from "./commun.mjs";
@@ -452,16 +452,17 @@ export function listeDossiers() {
     return passee ? h("span", { class: "doux" }, tr("Non envoyée")) : h("a", { class: "lst-etape du", "data-etape": "voucher", href: `#/dossier/${x.r.dossier.id}` }, tr("À envoyer"));
   }
   // La commission du chauffeur, avec les règles de taxi-calc.mjs (celles de Taxi hier) : seulement une course payée sur place ; avant la course
-  // « Après la course » ; reçue ; montant annoncé et pas encore reçu (« À recevoir ») ; demandée ; sinon « À demander », en lien vers
+  // « Sans commission » quand tout est noté à 0 ; « Après la course » ; reçue ; montant annoncé et pas encore reçu (« À recevoir ») ; demandée ; sinon « À demander », en lien vers
   // Aujourd'hui seulement quand Taxi hier la liste (commissionsADemander, fenêtre de jours des réglages).
   function commissionCourse(x) {
     if (x.r.statut === "annule") return "";
     const courses = x.services.filter((s) => s.statut !== "annule" && s.paye_sur_place);
     if (!courses.length) return "";
     const netDe = (s) => (etat.db.reservations_nets || []).find((y) => y.reservation_id === s.id) || null;
-    if (!courses.every((s) => s.date_service && s.date_service < x.ajd)) return h("span", { class: "doux" }, tr("Après la course"));
     const lignes = courses.map((s) => ({ s, n: netDe(s) || {} }));
-    if (lignes.every(({ n }) => n.commission_recue_le)) return h("span", { class: "doux" }, tr("Reçue"));
+    if (lignes.every(({ n }) => commissionNulle(n) && !n.commission_recue_le)) return h("span", { class: "doux" }, tr("Sans commission"));
+    if (!courses.every((s) => s.date_service && s.date_service < x.ajd)) return h("span", { class: "doux" }, tr("Après la course"));
+    if (lignes.every(({ n }) => n.commission_recue_le || commissionNulle(n))) return h("span", { class: "doux" }, tr("Reçue"));
     if (lignes.every(({ n }) => n.commission_recue_le || (n.commission_prevue !== null && n.commission_prevue !== undefined))) return h("span", { class: "du" }, tr("À recevoir"));
     if (lignes.some(({ s }) => s.details && s.details.commission_demandee_le)) return h("span", { class: "doux" }, tr("Demandée"));
     const listee = commissionsADemander(courses, x.ajd, { netDe, jours: joursCommission(reglages()) }).some((y) => !y.saisie);
