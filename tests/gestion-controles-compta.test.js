@@ -1,7 +1,7 @@
 // Les questions de la comptabilité (03.12.2026) : controles-compta-calc.mjs part de la fiche et cherche le mouvement. Les trois cas d'acceptation, la couverture
 // des relevés (une fausse alerte tue l'écran), chaque sorte de question, et deux propriétés jouées sur la démo avec les vraies fonctions d'écriture :
 // aucune réponse n'écrit dans une autre entreprise que celle de la fiche, et une réponse fait disparaître sa question sans en créer une autre.
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 
 const stock = new Map();
@@ -270,6 +270,20 @@ test("paiement d'un client : reconnu à son nom ; deux virements du même montan
   assert.deepEqual(types(double.map((x) => ({ ...x, moyen: "especes" }))), [], "des espèces ne s'accusent pas");
 });
 
+test("doublon répondu ou retiré : le premier paiement, retenu pendant la question, retrouve la sienne avec le seul virement à rattacher", () => {
+  const p = (id, date) => ({ id, entite_id: "SECRET", dossier_id: "D", montant: 500, date, moyen: "virement", client: "John Smith" });
+  const paiements = [p("1", "2026-11-12"), p("2", "2026-11-13")];
+  const mouvements = [mvt("M", "2026-11-12", 500)];
+  const [d] = monde({ paiements, mouvements });
+  assert.deepEqual([d.type, d.fiche_id, d.autre.fiche_id], ["doublon", "2", "1"]);
+  const deux = { entite_id: "SECRET", cle: d.fiches[0].cle, empreinte: d.empreinte, reponse: "normal" };
+  for (const apres of [{ paiements, mouvements, reponses: [deux] }, { paiements: [paiements[0]], mouvements }]) {
+    const [c, ...reste] = monde(apres);
+    assert.deepEqual([reste.length, c.type, c.fiche_id, relier(c).mouvements[0].mouvement_id, principal(c)], [0, "introuvable", "1", "M", null]);
+    assert.deepEqual(monde({ ...apres, parts: [part("M", "paiement", "1", 500)] }), [], "le virement rattaché, plus rien n'est demandé");
+  }
+});
+
 test("une facture dont le dossier est supprimé, une part qui a perdu sa fiche : « rien à faire » se retient", () => {
   const base = { orphelines: [{ entite_id: "SECRET", reservation_id: "R0", libelle: "Tour", deja_facture: 600, devise: "THB" }], factures: [{ id: "F", entite_id: "SECRET", reservation_id: "R0", numero: "COM-9", montant: 600, date_facture: "2026-11-04" }] };
   const [c] = monde(base);
@@ -340,8 +354,16 @@ const { chargerMois, chargerQuestions } = await import("../src/gestion/js/compta
 const { executer } = await import("../src/gestion/js/controles-compta-actions.mjs");
 const { contexteEntreprise } = await import("../src/gestion/js/contexte-entreprise.mjs");
 const CLE = "gestion-zwald-demo-v13";
-const AJD = new Date().toISOString().slice(0, 10);
-const MOIS = new Date(Date.UTC(+AJD.slice(0, 4), +AJD.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
+// La démo se date par rapport à aujourd'hui et le tirage des variantes suit : sans jour fixe, le calendrier décidait de ce que ces essais jouaient, et la suite
+// tombait certains jours seulement. Début, milieu et fin de mois, changement d'année.
+const JOURS = ["2026-12-01", "2026-12-08", "2026-12-15", "2026-12-31", "2027-01-01"];
+let AJD, MOIS;
+function leJour(jour) {
+  mock.timers.reset();
+  mock.timers.enable({ apis: ["Date"], now: new Date(`${jour}T10:00:00Z`) });
+  AJD = jour;
+  MOIS = new Date(Date.UTC(+jour.slice(0, 4), +jour.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
+}
 async function ouvrir(donnees = null) {
   if (donnees) stock.set(CLE, donnees);
   etat.store = await creer({});
@@ -350,7 +372,7 @@ async function ouvrir(donnees = null) {
 }
 const questions = async () => (await chargerQuestions(await chargerMois({ acces: accesDeLaPersonne(), mois: MOIS, ajd: AJD }))).constats;
 const lire = () => JSON.parse(stock.get(CLE));
-const SAISIE = { moyen: "especes", montant: 1, date: AJD, motif: "Compensé avec un autre service" };
+const SAISIE = { moyen: "especes", montant: 1, motif: "Compensé avec un autre service" };
 
 // Le mois de la démo, puis des variantes : moyens, dates et montants changés, mouvements expliqués vaguement, paiements en double.
 function variante(brut, graine) {
@@ -399,47 +421,56 @@ function variante(brut, graine) {
 }
 
 test("propriétés : une réponse écrit dans l'entreprise de la fiche, fait disparaître sa question et n'en crée aucune autre", { timeout: 240000 }, async () => {
-  await ouvrir();
-  const depart = lire();
-  // Le compte bancaire rangé sous une autre entreprise que les services : le cas réel.
-  const agence = depart.entites.find((e) => e.slug === "agence").id;
-  for (const t of ["banque_comptes", "banque_imports", "banque_mouvements", "banque_rapprochements", "banque_questions"]) for (const x of depart[t]) x.entite_id = agence;
-  const vues = new Map();
-  for (let graine = 0; graine < 6; graine++) {
-    const brut = variante(depart, graine);
-    await ouvrir(brut);
-    const avant = await questions();
-    for (const c of avant) for (const s of c.solutions) {
-      if (["banque", "avoir"].includes(s.code)) continue; // un lien, rien ne s'écrit
-      const cle = `${c.type}/${c.cible}/${s.code}${(s.mouvements || []).some((m) => m.rouvrir) ? "+" : ""}`;
-      if ((vues.get(cle) || 0) >= 2) continue;
-      vues.set(cle, (vues.get(cle) || 0) + 1);
+  const couverts = new Set();
+  for (const jour of JOURS) {
+    leJour(jour);
+    stock.delete(CLE);
+    await ouvrir();
+    const depart = lire();
+    // Le compte bancaire rangé sous une autre entreprise que les services : le cas réel.
+    const agence = depart.entites.find((e) => e.slug === "agence").id;
+    for (const t of ["banque_comptes", "banque_imports", "banque_mouvements", "banque_rapprochements", "banque_questions"]) for (const x of depart[t]) x.entite_id = agence;
+    const vues = new Map();
+    for (let graine = 0; graine < 6; graine++) {
+      const brut = variante(depart, graine);
       await ouvrir(brut);
-      const menu = etat.entiteId;
-      assert.notEqual(menu, c.entite_id, "le menu est sur l'agence");
-      const ici = (await questions()).find((x) => x.id === c.id);
-      await executer(ici, ici.solutions.find((x) => x.code === s.code), { saisie: { ...SAISIE, montant: c.fiches[0].attendu || c.montant }, ajd: AJD });
-      const apres = await questions();
-      const d = lire();
-      const b = JSON.parse(brut);
-      for (const t of ["reservations", "reservations_nets", "paiements", "dossiers", "documents", "fiduciaire_factures", "comptabilite_reponses"]) {
-        const anciennes = new Map((b[t] || []).map((x) => [x.id, JSON.stringify(x)]));
-        for (const x of d[t] || []) if (anciennes.get(x.id) !== JSON.stringify(x)) assert.equal(x.entite_id, c.entite_id, `${cle} : ${t} écrit dans une autre entreprise`);
-        for (const x of (b[t] || []).filter((y) => !(d[t] || []).some((z) => z.id === y.id))) assert.equal(x.entite_id, c.entite_id, `${cle} : ${t} effacé dans une autre entreprise`);
+      const avant = await questions();
+      for (const c of avant) for (const s of c.solutions) {
+        if (["banque", "avoir"].includes(s.code)) continue; // un lien, rien ne s'écrit
+        const cle = `${c.type}/${c.cible}/${s.code}${(s.mouvements || []).some((m) => m.rouvrir) ? "+" : ""}`;
+        if ((vues.get(cle) || 0) >= 2) continue;
+        vues.set(cle, (vues.get(cle) || 0) + 1);
+        await ouvrir(brut);
+        const menu = etat.entiteId;
+        assert.notEqual(menu, c.entite_id, "le menu est sur l'agence");
+        const ici = (await questions()).find((x) => x.id === c.id);
+        await executer(ici, ici.solutions.find((x) => x.code === s.code), { saisie: { ...SAISIE, date: AJD, montant: c.fiches[0].attendu || c.montant }, ajd: AJD });
+        const apres = await questions();
+        const d = lire();
+        const b = JSON.parse(brut);
+        for (const t of ["reservations", "reservations_nets", "paiements", "dossiers", "documents", "fiduciaire_factures", "comptabilite_reponses"]) {
+          const anciennes = new Map((b[t] || []).map((x) => [x.id, JSON.stringify(x)]));
+          for (const x of d[t] || []) if (anciennes.get(x.id) !== JSON.stringify(x)) assert.equal(x.entite_id, c.entite_id, `${cle} : ${t} écrit dans une autre entreprise`);
+          for (const x of (b[t] || []).filter((y) => !(d[t] || []).some((z) => z.id === y.id))) assert.equal(x.entite_id, c.entite_id, `${cle} : ${t} effacé dans une autre entreprise`);
+        }
+        assert.equal(etat.entiteId, menu, "le menu n'a pas bougé");
+        const demandees = (l) => new Set(l.flatMap((x) => x.fiches.map((f) => f.cle)));
+        assert.ok(!c.fiches.some((f) => demandees(apres).has(f.cle)), `${cle} : la question est toujours là`);
+        // Une question de doublon porte DEUX paiements : l'autre, retenu tant qu'elle était ouverte, retrouve ensuite la sienne. Elle seule, et pas un nouveau doublon.
+        const rendue = c.autre ? `paiement:${c.autre.fiche_id}` : null;
+        assert.deepEqual([...demandees(apres)].filter((x) => x !== rendue && !demandees(avant).has(x)), [], `${cle} (${jour}) : une autre question est apparue`);
+        assert.ok(!apres.some((q) => q.type === "doublon" && q.fiches.some((f) => f.cle === rendue)), `${cle} (${jour}) : le doublon se repose à l'envers`);
+        // Le relevé reste juste : aucun mouvement n'est expliqué au-delà de son montant.
+        for (const m of d.banque_mouvements) assert.ok(d.banque_rapprochements.filter((p) => p.mouvement_id === m.id && p.statut === "valide").reduce((t, p) => t + Math.round(p.montant * 100), 0) <= Math.abs(Math.round(m.montant * 100)));
       }
-      assert.equal(etat.entiteId, menu, "le menu n'a pas bougé");
-      const demandees = (l) => new Set(l.flatMap((x) => x.fiches.map((f) => f.cle)));
-      assert.ok(!c.fiches.some((f) => demandees(apres).has(f.cle)), `${cle} : la question est toujours là`);
-      assert.deepEqual([...demandees(apres)].filter((x) => !demandees(avant).has(x)), [], `${cle} : une autre question est apparue`);
-      // Le relevé reste juste : aucun mouvement n'est expliqué au-delà de son montant.
-      for (const m of d.banque_mouvements) assert.ok(d.banque_rapprochements.filter((p) => p.mouvement_id === m.id && p.statut === "valide").reduce((t, p) => t + Math.round(p.montant * 100), 0) <= Math.abs(Math.round(m.montant * 100)));
     }
+    for (const k of vues.keys()) couverts.add(k.split("/")[2]);
   }
-  const couverts = new Set([...vues.keys()].map((k) => k.split("/")[2]));
   for (const code of ["rattacher", "rattacher+", "corriger_montant", "autrement", "pas_recu", "pas_paye", "moyen_especes", "recu_especes", "relancer", "attendre", "normal", "supprimer_paiement"]) assert.ok(couverts.has(code), `${code} jamais essayé`);
 });
 
 test("redécouper un mouvement : tout ou rien, et rien si quelqu'un a bougé entre-temps", async () => {
+  leJour("2026-12-08");
   await ouvrir();
   stock.delete(CLE);
   await ouvrir();
@@ -494,6 +525,7 @@ test("redécouper un mouvement : tout ou rien, et rien si quelqu'un a bougé ent
 });
 
 test("paiement du client : retirer le second seulement si l'autre est encore là, et le total du dossier ne tombe pas à zéro (RC-A01, RC-A06)", async () => {
+  leJour("2026-12-08");
   await ouvrir();
   stock.delete(CLE);
   await ouvrir();
