@@ -138,3 +138,19 @@ test("un mouvement ignoré se range avec sa note, les natures de l'associée en 
   assert.deepEqual(r.sections.map((s) => [s.cle, s.lignes.map((l) => l.libelle)]), [["autres_entrees", ["Money added by the shareholder"]], ["autres_sorties", ["Test transfer", "Withdrawal by the shareholder"]]]);
   assert.equal(r.definitif, true);
 });
+
+test("une vente à zéro ne fait pas une commission négative ; une vraie perte se dit ; la raison d'une commission inconnue est gardée", async () => {
+  const { partAgence, raisonSansPart } = await charger();
+  assert.equal(partAgence({ montant_vente: 0, net_prevu: 500 }), null);
+  assert.deepEqual([null, { cas: "sur_place" }, { devise_vente: "EUR" }, {}].map(raisonSansPart), ["droits", "sur_place", "devise", "prix"]);
+  const perte = await releve({ mouvements: [mv("a", 1, -700)], rapprochements: [part("a", "net", 700, { cible_id: "n3" })], parts: new Map([["n3", -200]]), solde_fin: 300 });
+  assert.deepEqual([perte.definitif, perte.commissions], [true, -200]);
+  assert.deepEqual(perte.manques.map((x) => x.type).sort(), ["adresse", "perte"]);
+});
+
+test("un remboursement de partenaire sans nom visible reste un brouillon", async () => {
+  const C = await charger();
+  const fiches = C.fichesDepuis({ brut: { ...brut, partenaires: [] } });
+  const r = C.releveMouvements({ imp: { solde_debut: 0, solde_fin: 100 }, mouvements: [mv("a", 1, 100)], rapprochements: [part("a", "rembourse_recu", 100, { cible_id: "n1" })], fiches });
+  assert.equal(r.definitif, false);
+});

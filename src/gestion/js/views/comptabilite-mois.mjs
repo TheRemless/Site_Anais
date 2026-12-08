@@ -284,7 +284,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   // Le document de la fiduciaire part de la banque : un accès d'ici, compte par compte, dès que le relevé du mois est importé. Jamais pour le taxi
   // (hors fiduciaire), ni pour une entreprise sans fiduciaire qui ne tient pas le compte.
   const cxIci = contexteEntreprise(ici.id);
-  const comptesReleve = ici.onglets.includes("banque") && !cxIci.modeTaxi() ? (d.comptes.valeur || []).filter((x) => x.valeur && x.valeur.imp && (cxIci.moduleActif("fiduciaire") || x.compte.entite_id === ici.id)) : [];
+  const comptesReleve = ici.onglets.includes("banque") && !cxIci.modeTaxi() ? (d.comptes.valeur || []).filter((x) => x.valeur && x.valeur.imp && !contexteEntreprise(x.compte.entite_id).modeTaxi() && (cxIci.moduleActif("fiduciaire") || x.compte.entite_id === ici.id)) : [];
   const blocReleve = comptesReleve.length
     ? h("section", { class: "compta-releve-fid", "aria-label": tr("Relevé pour la fiduciaire") }, h("ul", { class: "compta-boite" }, comptesReleve.map((x) => h("li", null, h("a", { class: "compta-ligne", href: adresse({ onglet: "banque", extra: { compte: x.compte.id, vue: "mois" } }) }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, tr("Relevé pour la fiduciaire")), comptesReleve.length > 1 ? h("small", { class: "compta-precision" }, nomCompte(x.compte)) : null), icone("chevron-droite", 18))))))
     : null;

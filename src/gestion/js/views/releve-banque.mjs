@@ -6,7 +6,7 @@ import { h, icone, toast } from "../ui.mjs";
 import { construirePdf } from "../pdf-simple.mjs";
 import { formatDate, aujourdhui } from "../calc.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
-import { releveMouvements, fichesDepuis, partAgence, MOTS, BLOQUANTS } from "../releve-banque-calc.mjs";
+import { releveMouvements, fichesDepuis, partAgence, raisonSansPart, MOTS, BLOQUANTS } from "../releve-banque-calc.mjs";
 import { moisEn, montantEn } from "../releves-textes.mjs";
 import { moisVoisin } from "../releves-calc.mjs";
 import { finDe, importPartiel } from "../comptabilite-calc.mjs";
@@ -42,6 +42,7 @@ async function lire({ compte, periode, d }) {
   ]);
   const nets = new Map((brut.reservations_nets || []).map((n) => [n.id, n]));
   const resas = new Map((brut.reservations || []).map((r) => [r.id, r]));
+  const raisons = new Map();
   const parts = new Map(
     await Promise.all(
       idsNets.map(async (id) => {
@@ -53,11 +54,13 @@ async function lire({ compte, periode, d }) {
           if (err.code === "42501" || /insuffisant|insufficient|not allowed|42501/i.test(err.message || "")) return null;
           throw err;
         });
-        return [id, partAgence(calcul, r.statut === "annule")];
+        const part = partAgence(calcul, r.statut === "annule");
+        if (part === null) raisons.set(id, raisonSansPart(calcul));
+        return [id, part];
       })
     )
   );
-  return releveMouvements({ imp: d.imp, mouvements: d.mouvements, rapprochements: d.rapprochements, depenses: [...d.depenses, ...avant], categories: d.categories, fiches: fichesDepuis({ brut, paiements, parts }) });
+  return releveMouvements({ imp: d.imp, mouvements: d.mouvements, rapprochements: d.rapprochements, depenses: [...d.depenses, ...avant], categories: d.categories, fiches: fichesDepuis({ brut, paiements, parts, raisons }) });
 }
 
 // ---- Le document ----------------------------------------------------------------------------------------------------------------------------------
@@ -156,7 +159,11 @@ export async function fabriquerPdf(demande, nom) {
 // ---- L'écran ----------------------------------------------------------------------------------------------------------------------------------------
 const TEXTES = {
   texte: N_("Écrit tel quel dans le document : « {texte} »"),
-  commission: N_("{nom} : commission impossible à calculer, vérifiez le prix de vente du service"),
+  commission_prix: N_("{nom} : commission inconnue, le prix de vente du service manque"),
+  commission_droits: N_("{nom} : commission inconnue, demandez à une personne qui gère la fiduciaire de faire ce relevé"),
+  commission_devise: N_("{nom} : prix de vente en devise étrangère, notez-le converti dans l'écran Fiduciaire"),
+  commission_sur_place: N_("{nom} : service noté payé sur place alors qu'un net est sorti du compte, corrigez le service ou le classement"),
+  perte: N_("{nom} : vendu sous le net, la commission est négative"),
   adresse: N_("{nom} : adresse manquante"),
   partenaire: N_("Partenaire introuvable pour ce mouvement"),
   client: N_("Dossier introuvable pour ce paiement"),
@@ -164,10 +171,12 @@ const TEXTES = {
 
 function ligneManque(x, { argent, ouvrirMouvement }) {
   const m = x.mouvement;
-  const quoi = tr(TEXTES[x.type], { texte: x.texte || "", nom: x.nom || tr("Partenaire") });
+  const quoi = tr(TEXTES[x.type === "commission" ? `commission_${x.raison}` : x.type], { texte: x.texte || "", nom: x.nom || tr("Partenaire") });
   const lien =
     x.type === "adresse" ? h("a", { class: "bouton secondaire petit", href: `#/partenaire/${x.partenaireId}` }, tr("Ouvrir le partenaire"))
-    : x.type === "commission" && x.reservationId ? h("a", { class: "bouton secondaire petit", href: lienService((etat.brut.reservations || []).find((r) => r.id === x.reservationId) || {}) }, tr("Ouvrir le service"))
+    : x.raison === "droits" ? null
+    : x.raison === "devise" ? h("a", { class: "bouton secondaire petit", href: "#/fiduciaire" }, tr("Ouvrir la fiduciaire"))
+    : ["commission", "perte"].includes(x.type) && x.reservationId ? h("a", { class: "bouton secondaire petit", href: lienService((etat.brut.reservations || []).find((r) => r.id === x.reservationId) || {}) }, tr("Ouvrir le service"))
     : m ? h("button", { type: "button", class: "secondaire petit", onclick: () => ouvrirMouvement(m.id) }, tr("Ouvrir"))
     : null;
   return h("li", null, h("span", null, x.type === "adresse" || !m ? null : h("b", null, `${formatDate(m.date)}, ${argent(m.montant)} `), quoi), lien);

@@ -69,16 +69,24 @@ export function partAgence(calcul, annule = false) {
   if (calcul.pret) return Number(calcul.cible) || 0;
   const etrangere = !!calcul.devise_vente;
   const vente = etrangere ? (calcul.vente_convertie_perimee ? null : calcul.vente_convertie) : calcul.montant_vente;
-  if (vente === null || vente === undefined || vente === "") return null;
+  // Vente à zéro : le prix est porté par un autre service, pour Gestion c'est « pas de prix ».
+  if (vente === null || vente === undefined || vente === "" || c2(vente) <= 0) return null;
   // Le prix converti est déjà noté remise déduite.
   return (c2(vente) - (etrangere ? 0 : c2(calcul.remise)) - Math.max(c2(calcul.net_prevu), c2(calcul.net_paye))) / 100;
+}
+
+// Pourquoi la part est inconnue, pour dire quoi faire.
+export function raisonSansPart(calcul) {
+  if (!calcul) return "droits";
+  if (calcul.cas === "sur_place") return "sur_place";
+  return calcul.devise_vente ? "devise" : "prix";
 }
 
 export const initiales = (client) => [client && client.prenom, client && client.nom].map((x) => String(x || "").trim()).filter(Boolean).map((x) => `${[...x][0].toUpperCase()}.`).join("");
 
 // Les fiches que les mouvements visent, lues dans ce que l'écran a déjà : le service et son partenaire, le paiement et son dossier.
 // `parts` : Map(id de la ligne de nets -> part de l'agence ou null), pour les nets payés.
-export function fichesDepuis({ brut, paiements = [], parts = new Map() }) {
+export function fichesDepuis({ brut, paiements = [], parts = new Map(), raisons = new Map() }) {
   const b = brut || {};
   const index = (l) => new Map((l || []).map((x) => [x.id, x]));
   const nets = index(b.reservations_nets);
@@ -100,6 +108,7 @@ export function fichesDepuis({ brut, paiements = [], parts = new Map() }) {
         partenaire: { id: p.id || "", nom: p.nom || "", adresse: String((p.contact || {}).adresse || "").replace(/\s*\n\s*/g, ", ").trim() },
         du: Math.max(c2(n.net_prevu), c2(n.net_paye)) / 100,
         part: parts.has(id) ? parts.get(id) : null,
+        raison: raisons.get(id) || "prix",
       };
     },
     paiement(id) {
@@ -160,7 +169,9 @@ export function releveMouvements({ imp, mouvements = [], rapprochements = [], de
         const du = f ? c2(f.du) : 0;
         // Payé en plusieurs fois : la part de l'agence suit chaque sortie au prorata, la somme reste juste.
         const commission = f && f.part !== null && du ? Math.round((c2(f.part) * montant) / du) : null;
-        if (commission === null) manque("commission", m, { cle: r.cible_id, reservationId: f && f.reservationId, nom: f && f.partenaire.nom });
+        const plus = { cle: r.cible_id, reservationId: f && f.reservationId, nom: f && f.partenaire.nom };
+        if (commission === null) manque("commission", m, { ...plus, raison: (f && f.raison) || "prix" });
+        else if (commission < 0) manque("perte", m, plus);
         chezPartenaire("partenaires", montant, commission, f);
       } else if (r.cible === "paiement") {
         const f = fiches.paiement(r.cible_id);
@@ -172,7 +183,7 @@ export function releveMouvements({ imp, mouvements = [], rapprochements = [], de
         poser("remboursements_clients", montant, { libelle: texteClient(MOTS.remboursementClient, f) });
       } else if (r.cible === "rembourse_recu") {
         const f = r.cible_id ? fiches.net(r.cible_id) : null;
-        if (r.cible_id && !f) manque("partenaire", m);
+        if (r.cible_id && (!f || !f.partenaire.nom)) manque("partenaire", m);
         poser("remboursements_partenaires", montant, { libelle: [MOTS.remboursementService, f && f.partenaire.nom].filter(Boolean).join(", ") });
       } else if (r.cible === "depense") {
         const d = depenseDe.get(r.cible_id) || {};

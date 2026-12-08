@@ -471,6 +471,11 @@ export const EN_BANQUE = {
   "{n} mouvement à expliquer avant le PDF définitif.": "{n} transaction to explain before the final PDF.",
   "{n} mouvements à expliquer avant le PDF définitif.": "{n} transactions to explain before the final PDF.",
   "Les expliquer": "Explain them",
-  "{nom} : commission impossible à calculer, vérifiez le prix de vente du service": "{nom}: commission cannot be worked out, check the sale price of the service",
   "Le PDF reste un brouillon tant qu'un partenaire, un client ou une commission manque.": "The PDF stays a draft while a partner, a client or a commission is missing.",
+  "{nom} : commission inconnue, le prix de vente du service manque": "{nom}: commission unknown, the sale price of the service is missing",
+  "{nom} : commission inconnue, demandez à une personne qui gère la fiduciaire de faire ce relevé": "{nom}: commission unknown, ask someone who manages the accountant screen to make this statement",
+  "{nom} : prix de vente en devise étrangère, notez-le converti dans l'écran Fiduciaire": "{nom}: sale price in a foreign currency, enter the converted amount on the Accountant screen",
+  "{nom} : service noté payé sur place alors qu'un net est sorti du compte, corrigez le service ou le classement": "{nom}: service marked as paid on site but a net left the account, correct the service or the classification",
+  "{nom} : vendu sous le net, la commission est négative": "{nom}: sold below the net price, the commission is negative",
+  "Ouvrir la fiduciaire": "Open the Accountant screen",
 };
