@@ -1154,7 +1154,7 @@ var STATUTS_RESERVATION = { confirme: N_("Confirmée"), annule: N_("Annulée") }
 var MOTIF_FRAIS_PARC = "frais (de|du) parc|frais d['’]entr[ée]e|(national )?park (entrance )?fees?|entrance fees?|droits? (d['’]entr[ée]e|(de|du) parc)";
 var FRAIS_DEBUT = new RegExp(`^\\s*(${MOTIF_FRAIS_PARC})`, "i");
 var FRAIS_PARC = new RegExp(MOTIF_FRAIS_PARC, "i");
-function duParPartenaire(reservations, netDe, ecartees = /* @__PURE__ */ new Set(), venteDe = (r) => Number(r.montant_vente) || 0) {
+function duParPartenaire(reservations, netDe, ecartees = /* @__PURE__ */ new Set(), venteDe = (r, _net) => Number(r.montant_vente) || 0) {
   const groupes2 = /* @__PURE__ */ new Map();
   for (const r of reservations) {
     if (r.statut === "annule" || ecartees.has(r.dossier_id) || r.paye_sur_place) continue;

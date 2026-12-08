@@ -336,7 +336,7 @@ export function agenda(reservations, ajd, ecartees = new Set(), { netDe = () => 
 // La marge n'est calculée que sur les réservations dont le net est connu : une vente sans net ne doit pas gonfler la marge.
 // `venteDe(r, net)` : le prix de vente dans la devise de l'entreprise, ou null quand le dossier est dans une autre devise et que le prix
 // converti manque (migration 285) : le service compte dans le dû, jamais dans « Vendu » ni dans la marge.
-export function duParPartenaire(reservations, netDe, ecartees = new Set(), venteDe = (r) => Number(r.montant_vente) || 0) {
+export function duParPartenaire(reservations, netDe, ecartees = new Set(), venteDe = (r, _net) => Number(r.montant_vente) || 0) {
   const groupes = new Map();
   for (const r of reservations) {
     // Un service payé sur place au prestataire ne lui est rien dû : c'est lui qui nous reverse une commission (voir commissionsARecevoir).
