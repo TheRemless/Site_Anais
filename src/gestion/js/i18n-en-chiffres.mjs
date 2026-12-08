@@ -2,10 +2,10 @@
 export const EN_CHIFFRES = {
   "{n} au prix à convertir": "{n} with a price to convert",
   "{n} à venir, pas encore comptées": "{n} upcoming, not counted yet",
-  "Des paiements sont notés en {devise} dans ce dossier : ce geste changerait leur devise. Retirez-les d'abord (fiche du dossier, onglet Paiements), puis notez-les à nouveau.": "Payments are recorded in {devise} in this file: this would change their currency. Remove them first (file page, Payments tab), then record them again.",
+  "Paiements notés en {devise} : leur devise changerait. Retirez-les d'abord (onglet Paiements).": "Payments noted in {devise}: their currency would change. Remove them first (Payments tab).",
   "Noter le prix converti": "Enter the converted price",
   "Voir le dossier": "View the file",
-  "Le dossier est dans une autre devise : notez ce que ce service a rapporté dans la devise de l'entreprise": "The file is in another currency: enter what this service brought in, in the company currency",
+  "Dossier en autre devise : notez le prix converti": "File in another currency: enter the converted price",
   "Factures à encaisser": "Invoices to collect",
   "Ce que les clients nous doivent encore sur les factures émises, à ce jour. Les devis acceptés pas encore facturés n'y sont pas : Argent, « À encaisser », les compte. Les services payés sur place n'entrent pas dans ce chiffre.": "What clients still owe on issued invoices, to date. Accepted quotes not invoiced yet are not included: Money, “To collect”, counts them. Services paid on site are not part of this figure.",
   "Factures à encaisser, par ancienneté": "Invoices to collect, by age",

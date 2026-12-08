@@ -14,7 +14,6 @@ import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
 import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
-import { estRefusDevise } from "./devise-paiements-calc.mjs";
 import { tr, definirLangue, langueSansChoix, enThai, langueStockee, estLangue, pretLangue, langueChoisie } from "./i18n.mjs";
 import { exempleDe, noterExemples } from "./exemples.mjs";
 import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
@@ -169,11 +168,12 @@ let modifications = 0; // nos propres écritures, pour ne pas annoncer comme ven
 let modificationsVues = 0;
 let ecritures = 0;
 // Toute écriture passe par là : tant qu'une est en cours, ou si une s'est terminée pendant une lecture, la lecture est écartée.
-// La base (et la démo) refusent de changer la devise d'un dossier encaissé avec le code « devise_paiements:CHF » : dit ici en clair.
+// La base (et la démo) refusent de changer la devise d'un dossier encaissé avec le code « devise_paiements:CHF » : dit ici en clair. Le code
+// est lu sur place, sans importer devise-paiements-calc.mjs : ce module ne se charge qu'avec les écrans qui s'en servent (budget de vitesse).
 export function erreurLisible(err) {
-  if (!estRefusDevise(err)) return err;
-  const devise = (String(err.message).match(/devise_paiements:([A-Z]{3})/) || [])[1] || "";
-  return Object.assign(new Error(tr("Des paiements sont notés en {devise} dans ce dossier : ce geste changerait leur devise. Retirez-les d'abord (fiche du dossier, onglet Paiements), puis notez-les à nouveau.", { devise })), { refusDevise: true });
+  const devise = (/devise_paiements:([A-Z]{3})/.exec(String((err && err.message) || "")) || [])[1];
+  if (!devise) return err;
+  return Object.assign(new Error(tr("Paiements notés en {devise} : leur devise changerait. Retirez-les d'abord (onglet Paiements).", { devise })), { refusDevise: true });
 }
 async function ecrire(fn) {
   modifications++;

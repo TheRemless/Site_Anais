@@ -21,10 +21,6 @@ export function refusDevise({ documentsAvant, documentsApres, paiements, deviseE
   return avant === apres ? null : { avant, apres };
 }
 
-// Le code que la base lève (migration 285) : l'écran le traduit.
-export const CODE_REFUS_DEVISE = "devise_paiements";
-export const estRefusDevise = (erreur) => !!erreur && String(erreur.message || erreur).includes(CODE_REFUS_DEVISE);
-
 // Le prix converti d'un service (migration 285, vente_convertie_valable) : seulement s'il vaut encore pour la devise du dossier, le prix de
 // vente et la remise du moment de sa saisie. `remise` non fournie : elle n'est pas contrôlée (écrans qui ne la lisent pas).
 export function venteConvertieValable(net, { vente, devise, remise = null }) {
