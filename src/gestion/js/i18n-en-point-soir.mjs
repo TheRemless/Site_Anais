@@ -29,7 +29,6 @@ const EN_ANCIEN = {
   "WhatsApp a déjà été ouvert pour ce rappel à {heure}. L'envoyer quand même ?": "WhatsApp was already opened for this reminder at {heure}. Send it anyway?",
   "Renvoyer quand même": "Send again anyway",
   "Ce matin": "This morning",
-  "Rappel à {nom} dans le point du soir": "Reminder to {nom} in the evening check",
   // Motif en clair d'un refus du serveur (point du soir et « Proposer une excursion », 22.11.2026)
   "Le montant {montants} est égal à un prix d'achat. Modifiez le message, rien n'est parti.": "The amount {montants} equals a purchase price. Change the message, nothing was sent.",
   "Les montants {montants} sont égaux à des prix d'achat. Modifiez le message, rien n'est parti.": "The amounts {montants} equal purchase prices. Change the message, nothing was sent.",

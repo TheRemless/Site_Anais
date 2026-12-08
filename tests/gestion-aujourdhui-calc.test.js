@@ -115,15 +115,10 @@ test("rappelsDeDemain : un client par dossier, éteint par la trace d'annonce, a
   assert.deepEqual(l.map((x) => x.dossierId).sort(), ["d1", "d5"], "d5 : un service annoncé, un autre pas, le rappel reste à faire");
 });
 
-test("preparePourVous : rappels, vouchers, factures ; rien de vide ; Taxi seulement les confirmations", async () => {
+test("preparePourVous : Agence, les soldes à relancer puis les rappels de demain ; rien de vide", async () => {
   const { preparePourVous } = await load();
   assert.deepEqual(preparePourVous({}), []);
-  const l = preparePourVous({ rappels: 4, vouchers: [{ dossierId: "d1" }, { dossierId: "d2" }], factures: [{ dossierId: "d3" }] });
-  assert.deepEqual(l.map((x) => [x.cle, x.n, x.cible, x.un || null]), [["rappels", 4, "soir", null], ["vouchers", 2, "afaire", null], ["factures", 1, "afaire", "d3"]]);
-  assert.deepEqual(preparePourVous({ taxi: true, confirmations: 3, rappels: 9, vouchers: [{}] }).map((x) => x.cle), ["confirmations"]);
-  assert.deepEqual(preparePourVous({ taxi: true }), []);
-  // Agence : les soldes en retard à relancer, vers « À faire ».
-  assert.deepEqual(preparePourVous({ relances: 2 }).map((x) => [x.cle, x.n, x.cible]), [["relances", 2, "afaire"]]);
+  assert.deepEqual(preparePourVous({ rappels: 4, relances: 2 }).map((x) => [x.cle, x.n, x.cible]), [["relances", 2, "afaire"], ["rappels", 4, "soir"]]);
 });
 
 test("groupesAFaire : un groupe par geste, dans l'ordre d'une journée, un groupe vide n'existe pas", async () => {

@@ -106,28 +106,21 @@ export function rappelsDeDemain(reservations, demain, { ecartes = new Set(), pre
 }
 
 // ---- Préparé pour vous --------------------------------------------------------------------------------------------------------------
-// Ce qui attend un toucher, sans rien envoyer. `n` : rappels (clients), vouchers, factures, confirmations (Taxi : le rappel de la veille).
-// Chaque ligne dit où elle mène : `cible` « soir » (le Point du soir) ou « afaire » (le groupe de À faire), `un` : le dossier quand il n'y en a qu'un.
-// Agence : `relances`, les soldes en retard à relancer (le groupe de À faire).
-export function preparePourVous({ rappels = 0, vouchers = [], factures = [], confirmations = 0, relances = 0, taxi = false } = {}) {
+// Ce qui attend un toucher chez l'Agence, sans rien envoyer : les soldes en retard à relancer (`relances`, le groupe de À faire) et les rappels de
+// demain (`rappels`, clients ; `cible` « soir » : le Point du soir). Secret et Taxi n'ont plus ce bloc (07.12.2026, relevé d'usage).
+export function preparePourVous({ rappels = 0, relances = 0 } = {}) {
   const lignes = [];
   if (relances) lignes.push({ cle: "relances", n: relances, cible: "afaire" });
-  if (taxi) {
-    if (confirmations) lignes.push({ cle: "confirmations", n: confirmations, cible: "soir" });
-    return lignes;
-  }
   if (rappels) lignes.push({ cle: "rappels", n: rappels, cible: "soir" });
-  if (vouchers.length) lignes.push({ cle: "vouchers", n: vouchers.length, cible: "afaire", un: vouchers.length === 1 ? vouchers[0].dossierId : null });
-  if (factures.length) lignes.push({ cle: "factures", n: factures.length, cible: "afaire", un: factures.length === 1 ? factures[0].dossierId : null });
   return lignes;
 }
 
 // ---- À faire ------------------------------------------------------------------------------------------------------------------------
-// Un groupe par sorte de geste, avec son compteur. Un groupe vide n'existe pas. L'ordre est celui d'une journée : prévenir, envoyer, rendre, encaisser.
-// `rappelsDepart` : les rappels avant le départ (client, partenaire) des deux prochaines heures encore à faire, en tête : c'est le plus pressé.
-export const ORDRE_GROUPES = ["rappelsDepart", "vouchers", "factures", "remboursements", "encaissements", "commissions", "confirmations"];
-export function groupesAFaire({ rappelsDepart = [], vouchers = [], factures = [], remboursements = [], encaissements = [], commissions = [], confirmations = [] } = {}) {
-  const tous = { rappelsDepart, vouchers, factures, remboursements, encaissements, commissions, confirmations };
+// Un groupe par sorte de geste, avec son compteur. Un groupe vide n'existe pas. L'ordre est celui d'une journée : prévenir, renvoyer, rendre, encaisser.
+// `rappelsDepart` (Agence) : les rappels avant le départ (client, partenaire) des deux prochaines heures encore à faire, en tête : le plus pressé.
+export const ORDRE_GROUPES = ["rappelsDepart", "vouchers", "remboursements", "encaissements", "commissions"];
+export function groupesAFaire({ rappelsDepart = [], vouchers = [], remboursements = [], encaissements = [], commissions = [] } = {}) {
+  const tous = { rappelsDepart, vouchers, remboursements, encaissements, commissions };
   return ORDRE_GROUPES.map((cle) => ({ cle, items: tous[cle] })).filter((g) => g.items.length);
 }
 

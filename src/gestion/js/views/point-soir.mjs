@@ -1,5 +1,5 @@
 // Point du soir (22.11.2026), refait en V12 (02.12.2026) : une soirée se règle en un contrôle et un envoi.
-// Section de l'accueil de 17h à 6h et écran #/soir. Logique pure dans point-soir-calc.mjs.
+// Écran #/soir, ouvert depuis le menu. La variante « accueil » (onglet d'Aujourd'hui) n'est plus appelée depuis le 07.12.2026. Logique pure dans point-soir-calc.mjs.
 // Une ligne par client du lendemain avec ses envois (rappel, voucher) et leur état. Ce qui est sûr est coché, ce qui a un doute ne l'est pas.
 // Un écran de relecture montre ensemble destinataires, numéros et textes ; un seul bouton envoie ce qui est coché :
 //   - avec l'option WhatsApp (fenêtre de 24 h ouverte) : envoi groupé, progression, reprise sur échec, clé d'envoi unique par envoi ;

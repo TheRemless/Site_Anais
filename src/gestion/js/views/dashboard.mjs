@@ -9,16 +9,16 @@ import { h, icone } from "../ui.mjs";
 import { formatMontant, formatSommes, ajouterJours, joursEntre, acompteDu } from "../calc.mjs";
 import { contratsAEcheance, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { personnesTexte, cleMessageReservation } from "../operations-calc.mjs";
-import { pointSoirVisible, annonceDe, minutesDe } from "../point-soir-calc.mjs";
+import { minutesDe } from "../point-soir-calc.mjs";
 import { tr, N_, pluriel, dateLongue, langueActive } from "../i18n.mjs";
-import { jourLocal, heureMinuteLocale, heureLocale } from "../contexte-org.mjs";
+import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { resumeTrajet } from "../trajet-calc.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
 import * as C from "../aujourdhui-calc.mjs";
 
 // Ce qui survit à un aller-retour dans l'outil (retour du navigateur, fiche ouverte puis refermée) : le jour montré, l'onglet, le passé déplié.
 // Un nouveau jour, ou un rechargement de la page, repart d'aujourd'hui.
-const memoire = { jour: null, onglet: "jour", passes: false, depuis: null, alertes: new Map(), rappels: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false };
+const memoire = { jour: null, onglet: "jour", passes: false, depuis: null, alertes: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false };
 
 // Un reste ne s'encaisse que sur un dossier accepté ou avec acompte (la règle de À encaisser) : un devis sans réponse n'a rien à encaisser.
 const ACCEPTE = new Set(["accepte", "acompte"]);
@@ -50,7 +50,7 @@ function contexte() {
   const sansSuite = new Set(etat.db.dossiers.filter((d) => d.sans_suite_le && !d.annule).map((d) => d.id));
   const reservations = etat.db.reservations.filter((r) => !sansSuite.has(r.dossier_id));
   const prestationDe = (id) => etat.db.prestations.find((p) => p.id === id) || null;
-  return { choisirOnglet: () => {}, liste, reservations, ajd, demain: ajouterJours(ajd, 1), voirArgent, ecrireArgent: voirArgent && peut("paiements.ecrire"), dossiers, clients, rs, echus, ecartes, prestationDe, estTaxi: modeTaxi(), estExcursions: modeExcursions() };
+  return { liste, reservations, ajd, demain: ajouterJours(ajd, 1), voirArgent, ecrireArgent: voirArgent && peut("paiements.ecrire"), dossiers, clients, rs, echus, ecartes, prestationDe, estTaxi: modeTaxi(), estExcursions: modeExcursions() };
 }
 
 // ---- Une ligne de départ -------------------------------------------------------------------------------------------------------------
@@ -59,11 +59,10 @@ function alertesDe(x, cx) {
   const r = x.r;
   const venir = !x.passe;
   const l = [];
-  if (cx.estTaxi) {
-    if (venir && r.date_service <= cx.demain && !annonceDe(r)) l.push(tr("Confirmation à envoyer"));
-    return l;
-  }
+  // Ce qui manque au départ lui-même ; plus d'envoi à faire (relevé d'usage du 07.12.2026).
+  if (venir && !r.heure_pickup) l.push(tr("Heure à préciser"));
   if (venir && !r.lieu_pickup) l.push(tr("Lieu à préciser"));
+  if (cx.estTaxi) return l;
   l.push(...(memoire.alertes.get(r.id) || []));
   if (venir && r.partenaire_id && cx.echus.has(r.partenaire_id)) {
     const fin = cx.echus.get(r.partenaire_id);
@@ -94,11 +93,10 @@ function argentDe(x, cx) {
 }
 
 // WhatsApp : le message prêt d'après la date du service (rappel la veille, confirmation le jour, avis après). Pour demain, le rappel partage la trace
-// du Point du soir : un client ne le reçoit jamais deux fois, et à partir de 17 h le bouton mène au Point du soir qui le prépare.
+// du Point du soir : un client ne le reçoit jamais deux fois.
 function boutonWhatsApp(x, c, cx) {
   const nom = c ? nomClient(c) : "";
   const demain = x.r.date_service === cx.demain;
-  if (demain && moduleActif("reservations") && pointSoirVisible(heureLocale())) return h("button", { type: "button", class: "aj-contact", onclick: () => cx.choisirOnglet("soir"), "aria-label": tr("Rappel à {nom} dans le point du soir", { nom }), title: tr("Point du soir") }, icone("lune", 18));
   return h("button", {
     class: "aj-contact", type: "button", "aria-label": tr("WhatsApp à {nom}", { nom }), title: tr("WhatsApp"),
     onclick: async () => {
@@ -119,8 +117,6 @@ function ligne(x, cx) {
   const trajet = resumeTrajet(r);
   const alertes = alertesDe(x, cx);
   const argent = argentDe(x, cx);
-  // Les rappels avant le départ (client, partenaire) des deux prochaines heures : la colonne les lit, la ligne mène à leur fiche.
-  const rappel = !x.annule && !x.passe && memoire.rappels.get(r.id);
   return h(
     "li",
     { class: `aj-ligne${x.annule ? " annule" : ""}${x.passe ? " passe" : ""}${x.prochain ? " prochain" : ""}`, "data-resa": r.id },
@@ -134,9 +130,8 @@ function ligne(x, cx) {
       trajet ? h("span", { class: "aj-detail" }, trajet) : null,
       x.annule ? h("span", { class: "aj-al alerte" }, modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.length ? h("span", { class: "aj-al" }, alertes.join(" · ")) : null
     ),
-    rappel ? h("a", { class: "aj-rappel", href: `#/reservation/${r.id}` }, rappel, icone("chevron-droite", 14)) : null,
     argent ? h("span", { class: "aj-argent" }, argent) : null,
-    // Un service annulé : seulement Appeler (le message prêt serait celui d'un service qui n'aura pas lieu).
+    // Un service annulé : aucun bouton (le message prêt serait celui d'un service qui n'aura pas lieu).
     c && tel && !x.annule ? h("span", { class: "aj-boutons" }, boutonWhatsApp(x, c, cx)) : null
   );
 }
@@ -201,7 +196,7 @@ const CSS_SEMAINE = `.aj-sem-t{width:100%;table-layout:fixed;border-collapse:col
 const poserCssSemaine = () => document.getElementById("aj-sem-css") || document.head.append(h("style", { id: "aj-sem-css" }, CSS_SEMAINE));
 
 // Une rangée du tableau de la semaine : l'heure ; le service, ses personnes, le lieu, le partenaire et le trajet ; le client ; ce qui reste à faire ;
-// l'argent de la ligne (le même que la journée : Encaisser, Rembourser, À payer sur place, Soldé, au chauffeur, rien sur un annulé) ; Appeler et WhatsApp.
+// l'argent de la ligne (le même que la journée : Encaisser, Rembourser, À payer sur place, Soldé, au chauffeur, rien sur un annulé) ; WhatsApp.
 // Toute la rangée ouvre la fiche (le nom du client est le lien, pour le clavier).
 function rangSemaine(x, cx) {
   const r = x.r;
@@ -310,14 +305,9 @@ const boutonFeuille = (classe = "aj-feuille") => h("a", { class: `bouton seconda
 // ---- L'écran -------------------------------------------------------------------------------------------------------------------------
 export async function tableauDeBord() {
   const memo = contexte();
-  if (memoire.depuis !== memo.ajd) Object.assign(memoire, { jour: null, onglet: "jour", choisi: false, passes: false, depuis: memo.ajd, alertes: new Map(), rappels: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false });
+  if (memoire.depuis !== memo.ajd) Object.assign(memoire, { jour: null, onglet: "jour", passes: false, depuis: memo.ajd, alertes: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false });
   const agence = !modeExcursions();
   const reservationsActives = moduleActif("reservations");
-  const avecSoir = !agence && reservationsActives;
-  // Une entreprise sans point du soir (Agence, ou sans réservations) ne reprend pas l'onglet d'une autre.
-  if (memoire.onglet === "soir" && !avecSoir) memoire.onglet = "jour";
-  // De 17 h à 6 h (heure de l'organisation) l'écran s'ouvre sur le Point du soir, comme l'accueil le montrait avant, tant que personne n'a choisi un onglet.
-  if (avecSoir && !memoire.choisi && pointSoirVisible(heureLocale())) memoire.onglet = "soir";
   const miseEnRoute = zonesMiseEnRoute();
   const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
   const racine = h("div", { "data-titre": tr("Aujourd'hui"), "data-large": true, class: `aj${agence ? " agence" : ""}`, "data-onglet": memoire.onglet });
@@ -326,23 +316,19 @@ export async function tableauDeBord() {
   const prepTel = h("div", { class: "aj-prep-tel" });
   const principal = h("div", { class: "aj-principal" });
   const cote = h("aside", { class: "aj-cote", "aria-label": tr("À faire") });
-  const compteurs = { afaire: null, soir: null };
+  // Le Point du soir n'est plus un onglet d'ici (07.12.2026, relevé d'usage) : il reste dans le menu (#/soir).
+  const compteurs = { afaire: null };
   const onglets = h("nav", { class: "aj-onglets", "aria-label": tr("Aujourd'hui") });
   // Étroit, l'onglet « À faire » existe ; large, la colonne est toujours là et « À faire » n'est pas un choix : il compte pour « Journée ».
   const large = () => racine.clientWidth >= 760;
 
-  const soir = h("div", { class: "aj-soir" });
-  // Le Point du soir est l'écran existant (#/soir), montré ici sous son onglet : il se redessine lui-même après chaque geste.
-  const montrerSoir = () => import("./point-soir.mjs").then((m) => soir.replaceChildren(m.sectionPointSoir({ titre: false, accueil: true }))).catch((e) => soir.replaceChildren(h("p", { class: "erreur-form", role: "alert" }, tr("Le point du soir n'a pas pu se charger : {message}", { message: e.message }))));
-  const choisirOnglet = (cle, { main = true } = {}) => { memoire.onglet = cle; if (main) memoire.choisi = true; racine.dataset.onglet = cle; dessinerOnglets(); dessinerJour(); if (cle === "soir") montrerSoir(); else window.scrollTo(0, 0); };
-  memo.choisirOnglet = choisirOnglet;
+  const choisirOnglet = (cle) => { memoire.onglet = cle; racine.dataset.onglet = cle; dessinerOnglets(); dessinerJour(); window.scrollTo(0, 0); };
   const dessinerOnglets = () => {
     const actif = (cle) => memoire.onglet === cle || (cle === "jour" && memoire.onglet === "afaire" && large());
     const bouton = (cle, nom, n, classe = "") => h("button", { type: "button", class: classe, "aria-pressed": String(actif(cle)), onclick: () => choisirOnglet(cle) }, nom, n ? h("span", { class: "aj-n" }, n) : null);
     onglets.replaceChildren(
       ...[bouton("jour", agence ? tr("Voyages") : tr("Journée"), null),
-      bouton("afaire", tr("À faire"), compteurs.afaire, "aj-onglet-afaire"),
-      avecSoir ? bouton("soir", tr("Point du soir"), compteurs.soir) : null].filter(Boolean)
+      bouton("afaire", tr("À faire"), compteurs.afaire, "aj-onglet-afaire")]
     );
   };
 
@@ -350,23 +336,19 @@ export async function tableauDeBord() {
     const c = memo;
     const ids = [];
     const origine = () => poserOrigine({ libelle: N_("Aujourd'hui"), href: "#/", ids });
-    if (agence) { bandeBox.replaceChildren(); principal.replaceChildren(prepTel, voyages(c, ids), soir); return origine(); }
+    if (agence) { bandeBox.replaceChildren(); principal.replaceChildren(prepTel, voyages(c, ids)); return origine(); }
     // Sans le module des réservations, ni départ ni bande : l'entreprise n'a pas de journée à montrer.
-    if (!reservationsActives) { bandeBox.replaceChildren(); return principal.replaceChildren(soir); }
-    const enSoir = memoire.onglet === "soir";
+    if (!reservationsActives) { bandeBox.replaceChildren(); return principal.replaceChildren(); }
     const jour = C.jourChoisi(memoire.jour, c.ajd);
     memoire.jour = jour === c.ajd ? null : jour;
-    const aller = (iso) => { memoire.jour = iso === c.ajd ? null : iso; memoire.passes = false; if (memoire.onglet === "soir") return choisirOnglet("jour"); dessinerJour(); };
-    // Au Point du soir (bureau), la bande montre demain : c'est le jour qu'il prépare.
-    bandeBox.replaceChildren(bandeJours(enSoir ? c.demain : jour, c, aller));
-    if (enSoir) return principal.replaceChildren(soir);
+    const aller = (iso) => { memoire.jour = iso === c.ajd ? null : iso; memoire.passes = false; dessinerJour(); };
+    bandeBox.replaceChildren(bandeJours(jour, c, aller));
     const items = jour === "semaine" ? null : C.servicesDuJour(c.reservations, jour, { ecartes: c.ecartes, prestationDe: c.prestationDe });
     const r = items ? C.resumeJour(items) : null;
     principal.replaceChildren(...[
       h("div", { class: `aj-jt${jour === c.ajd ? " ajd" : ""}` }, h("h2", null, jour === "semaine" ? tr("Les sept prochains jours") : dateLongue(jour)), r ? h("p", null, r.annules ? `${unite(r.departs)}, ${pluriel(r.annules, modeTaxi() ? N_("annulée") : N_("annulé"), modeTaxi() ? N_("annulées") : N_("annulés"))}` : unite(r.departs)) : null),
       jour === c.ajd ? prepTel : null,
-      jour === "semaine" ? vueSemaine(c, ids, principal.isConnected ? principal.clientWidth : window.innerWidth - 600) : axe(jour, c, dessinerJour, ids),
-      soir
+      jour === "semaine" ? vueSemaine(c, ids, principal.isConnected ? principal.clientWidth : window.innerWidth - 600) : axe(jour, c, dessinerJour, ids)
     ].filter(Boolean));
     origine();
   };
@@ -383,13 +365,12 @@ export async function tableauDeBord() {
   if (feuille && window.G_COQUE) window.G_COQUE.actionHaut(boutonFeuille("aj-feuille-haut"));
   dessinerOnglets();
   dessinerJour();
-  if (memoire.onglet === "soir") montrerSoir();
   // L'heure avance : « maintenant », le passé et « dans 40 min » se refont chaque minute tant que l'écran est là et visible ; à minuit, l'écran repart d'aujourd'hui.
   const minuteur = setInterval(() => {
     if (!racine.isConnected) return clearInterval(minuteur);
     if (document.visibilityState !== "visible") return;
     if (jourLocal() !== memo.ajd) { clearInterval(minuteur); return rafraichir(); }
-    if (memoire.onglet !== "soir") dessinerJour();
+    dessinerJour();
   }, 60000);
 
   // La colonne de droite, son code arrive après l'affichage. Sans lui (coupure), la journée reste entière et l'écran le dit.
