@@ -235,6 +235,7 @@ const ETAPES = {
   banque_mouvement: N_("Je regarde ce mouvement de la Banque"),
   banque_fiches_possibles: N_("Je cherche les fiches que ce montant pourrait régler"),
   banque_nets_sortis: N_("Je compare les nets sortis en banque"),
+  banque_preparer_classement: N_("Je prépare le classement"),
   retenir: N_("Je le note pour les prochaines fois"),
 };
 

@@ -1,11 +1,12 @@
 // Agent de Gestion : l'Assistant lit les relevés de la Banque, en lecture seule (décision de Jérémy du 02.12.2026 : « Oui, lecture seule »,
-// après un incident où il ne pouvait ni régler ni discuter d'un mouvement bloqué). Quatre outils, sans aucun appel à l'IA :
+// après un incident où il ne pouvait ni régler ni discuter d'un mouvement bloqué). Cinq outils, sans aucun appel à l'IA :
 //   - banque_mouvements : les lignes d'un relevé (mois, compte, statut, sens, montant, mots) ;
 //   - banque_mouvement : un mouvement en détail (parts validées, propositions en attente avec leur raison et leur confiance, la fiche visée,
 //     ce que la base refuserait probablement, questions de l'IA de la Banque) ;
 //   - banque_fiches_possibles : les commissions, les nets et les paiements des clients d'un montant et d'une date proches, avec ce qui reste
 //     à rapprocher (les paiements : paiementsCandidats de l'écran « Expliquer », fourni par la source) ;
-//   - banque_nets_sortis : les nets sortis en banque et leur écart avec ce que le dossier note payé (migration 217).
+//   - banque_nets_sortis : les nets sortis en banque et leur écart avec ce que le dossier note payé (migration 217) ;
+//   - banque_preparer_classement : le lien vers l'écran Banque prérempli (08.12.2026) ; il n'écrit rien non plus.
 // L'Assistant ne valide, ne refuse, n'ignore, n'explique et ne modifie rien dans la Banque : aucun outil d'écriture, aucun appel à
 // banque_valider, banque_refuser, banque_classer, banque_ignorer ni banque_rouvrir, aucun insert ni update (un test lit ce fichier et
 // index.ts pour le vérifier). Les gestes se font dans l'écran Banque : l'Assistant dit quel mouvement et quel geste.
@@ -30,7 +31,7 @@
 // src/gestion/js/agent-banque-lecture.mjs (démonstration). Un test vérifie qu'ils sont identiques. Aucun import : il tourne tel quel dans
 // Deno et dans le navigateur.
 
-export const NOMS_OUTILS_BANQUE = ["banque_mouvements", "banque_mouvement", "banque_fiches_possibles", "banque_nets_sortis"];
+export const NOMS_OUTILS_BANQUE = ["banque_mouvements", "banque_mouvement", "banque_fiches_possibles", "banque_nets_sortis", "banque_preparer_classement"];
 // Les outils comptables (compta-lecture.js, 03.12.2026). Ceux-là et ceux de la Banque parlent d'argent : leur résultat brut n'est jamais
 // gardé en base, et la discussion n'est ensuite lisible que par qui tient les mêmes droits.
 export const NOMS_OUTILS_COMPTA = ["compta_dus", "compta_mois", "compta_a_boucler", "compta_fiduciaire", "compta_detail"];
@@ -71,6 +72,7 @@ export const DROITS_PAR_OUTIL = Object.freeze({
   banque_mouvement: [...BANQUE, ...FIDUCIAIRE],
   banque_fiches_possibles: BANQUE,
   banque_nets_sortis: BANQUE,
+  banque_preparer_classement: [...BANQUE, "banque.rapprocher"],
 });
 // `entreprises` : [{ id, permissions, voit_tout }] lus strictement (une panne lève avant d'arriver ici). Rend les éléments à tenir pour relire :
 // « <entreprise>:<droit> », puis « :voit_tout » ou « :portee » (la propriétaire de la discussion, ou qui voit toute l'entreprise).
@@ -141,6 +143,17 @@ export const OUTILS_BANQUE = [
     description:
       "Les nets payés à un partenaire qui figurent sur un relevé de la Banque (rapprochés), comparés à ce que le dossier note payé (lecture seule) : « net_sorti_banque », « net_paye » noté, écart, dernier virement. Par défaut seulement les écarts (virement rapproché mais net pas noté payé, ou noté payé en partie). Sert à « pourquoi ce net est-il noté non payé alors que le virement est sur le relevé ». Rend 20 nets au plus. Sans les droits « banque.voir » et « partenaires.nets » dans l'entreprise, rien." + GESTES,
     input_schema: obj({ tout: B("Vrai pour lister aussi les nets déjà notés payés pour tout leur montant."), recherche: S("Mots du partenaire, du dossier ou du service, ou \"\".") }),
+  },
+  {
+    name: "banque_preparer_classement",
+    description:
+      "Prépare le classement d'un mouvement que la personne vient de t'expliquer, ou que tu connais avec certitude : rend le lien qui ouvre l'écran Banque sur cette ligne, la nature et la recherche déjà posées. N'écrit rien : elle vérifie et enregistre elle-même. En cas de doute sur la nature, demande-lui d'abord.",
+    input_schema: obj({
+      mouvement: S("Référence « M-… » de la ligne."),
+      nature: { type: "string", enum: ["paiement", "commission", "rembourse_recu", "apport", "pret_recu", "net", "depense", "fiduciaire", "salaire", "rembourse_client", "retrait", "pret_rembourse", "transfert", "erreur", "autre"], description: "paiement : un client a payé. commission : un partenaire nous verse. rembourse_recu : un partenaire rend de l'argent à reverser au client. net : nous payons un partenaire. fiduciaire : facture du comptable. apport, retrait, pret_recu, pret_rembourse : l'associée." },
+      recherche: S("Nom du partenaire ou du client, ou référence du dossier, pour trouver la fiche ; \"\" si la nature n'a pas de fiche."),
+      categorie: S("Pour une dépense, la clé de sa catégorie : frais_bancaires, honoraires_fiduciaire, salaires, loyer, carburant_transport, telephone_internet, publicite, fournitures, impots_taxes, divers. \"\" si aucune ne convient : la personne choisira. \"\" pour toute autre nature."),
+    }),
   },
 ];
 
@@ -588,6 +601,33 @@ async function mouvement(e, ctx) {
   return borner({ mouvement: base, parts, ...(questions.length ? { questions_de_la_banque: questions } : {}), ecran: ecranDe(m, compte) }, "parts");
 }
 
+// ---- banque_preparer_classement ---------------------------------------------------------------------------------------------------------
+// N'écrit rien : rend l'adresse de l'écran Banque, ouvert sur la ligne avec la nature et la recherche déjà posées. La personne vérifie la fiche
+// et enregistre elle-même, par le formulaire « Expliquer » (ses droits, ses contrôles, le compte appris). Les natures : celles de l'écran
+// (banque-justif.mjs, un test les compare).
+export const NATURES_PAR_SENS = {
+  entree: ["paiement", "commission", "rembourse_recu", "apport", "pret_recu", "transfert", "erreur", "autre"],
+  sortie: ["net", "depense", "fiduciaire", "salaire", "rembourse_client", "retrait", "pret_rembourse", "transfert", "erreur", "autre"],
+};
+// Les marques (\p{M}) restent : sans elles un nom thaï ou un accent décomposé se casse. Coupé par caractères, jamais au milieu d'un seul.
+export const motsDeRecherche = (t) => [...String(t || "").normalize("NFC").replace(/[^\p{L}\p{M}\p{N} -]+/gu, " ").replace(/\s+/g, " ").trim()].slice(0, 40).join("");
+async function preparerClassement(e, ctx) {
+  if (!String(e.mouvement || "").trim()) return { erreur: "precise", conseil: "Donne la référence « M-… » de la ligne (banque_mouvements)." };
+  const t = await trouverLigne({ mouvement: e.mouvement }, ctx);
+  if (!t.ligne) return t;
+  const { m, compte, parts } = t.ligne;
+  if (estMasquee(m, parts, compte, t.droits)) return { erreur: "ligne_masquee", conseil: DETAIL_RESERVE };
+  if (!droitsDe(t.droits, compte.entite_id).includes("banque.rapprocher")) return { erreur: "droit_manquant", conseil: "Son accès ne permet pas d'expliquer un mouvement (droit « banque.rapprocher »)." };
+  if (m.statut === "rapproche" || m.statut === "ignore") return { erreur: "deja_classe", conseil: "Cette ligne est déjà classée. Pour la changer : l'ouvrir dans l'écran Banque et la rouvrir." };
+  const sens = sensDe(m);
+  const nature = String(e.nature || "");
+  if (!NATURES_PAR_SENS[sens].includes(nature) || (nature === "salaire" && !voitSalaires(t.droits, compte.entite_id))) return { erreur: "nature_impossible", conseil: `Natures possibles pour cette ligne : ${NATURES_PAR_SENS[sens].join(", ")}.` };
+  const q = motsDeRecherche(e.recherche);
+  const categorie = nature === "depense" && /^[a-z0-9_]{2,40}$/.test(String(e.categorie || "")) ? e.categorie : "";
+  const lien = `${lienBanque(compte, m.date)}&ligne=${String(m.id).replace(/-/g, "").slice(0, 8).toLowerCase()}&nature=${nature}${q ? `&q=${encodeURIComponent(q)}` : ""}${categorie ? `&categorie=${categorie}` : ""}`;
+  return { lien, ecran: ecranDe(m, compte), conseil: "Recopie ce lien tel quel. Rien n'est enregistré : la personne vérifie dans l'écran puis touche « Enregistrer ». Ne dis jamais que c'est fait." };
+}
+
 // ---- banque_fiches_possibles ----------------------------------------------------------------------------------------------------------
 const jourNum = (iso) => (iso ? Date.parse(`${String(iso).slice(0, 10)}T00:00:00Z`) / 86400000 : null);
 // Les paiements des clients qu'un dépôt peut régler : le classement de l'écran « Expliquer » (paiementsCandidats, banque-fiches.mjs),
@@ -742,10 +782,10 @@ export async function executerBanque(nom, entree, ctx) {
   if (!NOMS_OUTILS_BANQUE.includes(nom) || !peutLireBanque(ctx)) return { resultat: { erreur: "outil_non_permis" } };
   const droits = (await ctx.banque.droits()) || {};
   if (!Object.keys(droits).some((id) => droitsDe(droits, id).includes(DROIT_BANQUE))) return { resultat: REFUS_DROIT };
-  const f = { banque_mouvements: mouvements, banque_mouvement: mouvement, banque_fiches_possibles: fichesPossibles, banque_nets_sortis: netsSortis }[nom];
+  const f = { banque_mouvements: mouvements, banque_mouvement: mouvement, banque_fiches_possibles: fichesPossibles, banque_nets_sortis: netsSortis, banque_preparer_classement: preparerClassement }[nom];
   const r = await f(entree, ctx);
   // Toute réponse dit son état : jamais un vide qui se lirait comme « rien ».
-  if (r && !r.etat) r.etat = r.erreur ? (["mouvement_introuvable", "compte_inconnu", "precise", "date_invalide", "montant_invalide", "mois_invalide", "mois_ou_dates", "entree_invalide"].includes(r.erreur) ? "introuvable" : "pas_verifiable") : r.plusieurs ? "plusieurs" : r.mouvement || r.masque ? "trouve" : Array.isArray(r.nets) ? (r.nets.length ? "trouve" : r.tronque ? "pas_verifiable" : "zero_verifie") : "pas_verifiable";
+  if (r && !r.etat) r.etat = r.erreur ? (["mouvement_introuvable", "compte_inconnu", "precise", "date_invalide", "montant_invalide", "mois_invalide", "mois_ou_dates", "entree_invalide"].includes(r.erreur) ? "introuvable" : "pas_verifiable") : r.plusieurs ? "plusieurs" : r.mouvement || r.masque || r.lien ? "trouve" : Array.isArray(r.nets) ? (r.nets.length ? "trouve" : r.tronque ? "pas_verifiable" : "zero_verifie") : "pas_verifiable";
   return { resultat: r };
 }
 

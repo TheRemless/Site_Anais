@@ -2129,7 +2129,7 @@ var netAZero = (n) => !!n && n.net_prevu !== null && n.net_prevu !== void 0 && N
 var texteManque = (code, reste = null, aZero = false) => code === "prestataire_partiel" && reste ? tr("Le prestataire n'est noté payé qu'en partie, il manque {montant}", { montant: reste }) : code === "prestataire_non_paye" && aZero ? tr("Le net prévu est à 0 : saisissez le net réel dans la fiche du service") : tr(MANQUE[code] || code);
 
 // src/gestion/js/agent-banque-lecture.mjs
-var NOMS_OUTILS_BANQUE = ["banque_mouvements", "banque_mouvement", "banque_fiches_possibles", "banque_nets_sortis"];
+var NOMS_OUTILS_BANQUE = ["banque_mouvements", "banque_mouvement", "banque_fiches_possibles", "banque_nets_sortis", "banque_preparer_classement"];
 var NOMS_OUTILS_COMPTA = ["compta_dus", "compta_mois", "compta_a_boucler", "compta_fiduciaire", "compta_detail"];
 var NOMS_OUTILS_ECRITURE = ["compta_noter", "compta_repondre"];
 var NOMS_OUTILS_ARGENT = [...NOMS_OUTILS_BANQUE, ...NOMS_OUTILS_COMPTA, ...NOMS_OUTILS_ECRITURE];
@@ -2148,7 +2148,8 @@ var DROITS_PAR_OUTIL = Object.freeze({
   banque_mouvements: BANQUE,
   banque_mouvement: [...BANQUE, ...FIDUCIAIRE],
   banque_fiches_possibles: BANQUE,
-  banque_nets_sortis: BANQUE
+  banque_nets_sortis: BANQUE,
+  banque_preparer_classement: [...BANQUE, "banque.rapprocher"]
 });
 var RESULTAT_RETIRE = JSON.stringify({ retire: true, raison: "relire avec l'outil" });
 var S = (description) => ({ type: "string", description });
@@ -2193,6 +2194,16 @@ var OUTILS_BANQUE = [
     name: "banque_nets_sortis",
     description: "Les nets payés à un partenaire qui figurent sur un relevé de la Banque (rapprochés), comparés à ce que le dossier note payé (lecture seule) : « net_sorti_banque », « net_paye » noté, écart, dernier virement. Par défaut seulement les écarts (virement rapproché mais net pas noté payé, ou noté payé en partie). Sert à « pourquoi ce net est-il noté non payé alors que le virement est sur le relevé ». Rend 20 nets au plus. Sans les droits « banque.voir » et « partenaires.nets » dans l'entreprise, rien." + GESTES,
     input_schema: obj({ tout: B("Vrai pour lister aussi les nets déjà notés payés pour tout leur montant."), recherche: S('Mots du partenaire, du dossier ou du service, ou "".') })
+  },
+  {
+    name: "banque_preparer_classement",
+    description: "Prépare le classement d'un mouvement que la personne vient de t'expliquer, ou que tu connais avec certitude : rend le lien qui ouvre l'écran Banque sur cette ligne, la nature et la recherche déjà posées. N'écrit rien : elle vérifie et enregistre elle-même. En cas de doute sur la nature, demande-lui d'abord.",
+    input_schema: obj({
+      mouvement: S("Référence « M-… » de la ligne."),
+      nature: { type: "string", enum: ["paiement", "commission", "rembourse_recu", "apport", "pret_recu", "net", "depense", "fiduciaire", "salaire", "rembourse_client", "retrait", "pret_rembourse", "transfert", "erreur", "autre"], description: "paiement : un client a payé. commission : un partenaire nous verse. rembourse_recu : un partenaire rend de l'argent à reverser au client. net : nous payons un partenaire. fiduciaire : facture du comptable. apport, retrait, pret_recu, pret_rembourse : l'associée." },
+      recherche: S(`Nom du partenaire ou du client, ou référence du dossier, pour trouver la fiche ; "" si la nature n'a pas de fiche.`),
+      categorie: S('Pour une dépense, la clé de sa catégorie : frais_bancaires, honoraires_fiduciaire, salaires, loyer, carburant_transport, telephone_internet, publicite, fournitures, impots_taxes, divers. "" si aucune ne convient : la personne choisira. "" pour toute autre nature.')
+    })
   }
 ];
 var court = (t, n) => {

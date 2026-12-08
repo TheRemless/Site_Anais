@@ -478,4 +478,9 @@ export const EN_BANQUE = {
   "déjà liée à ce mouvement": "already linked to this transaction",
   "Une explication commencée n'est pas enregistrée. Quitter sans enregistrer ?": "An explanation you started is not saved. Leave without saving?",
   "La connexion a coupé : vérifiez le réseau, puis réessayez.": "The connection dropped: check your network, then try again.",
+  "Préparé avec l'Assistant : vérifiez, puis enregistrez.": "Prepared with the Assistant: check, then save.",
+  "Ce mouvement est déjà classé ou introuvable.": "This transaction is already classified or cannot be found.",
+  "Je prépare le classement": "Preparing the classification",
+  "Choisir la catégorie": "Choose the category",
+  "Choisissez la catégorie de la dépense.": "Choose the expense category.",
 };
