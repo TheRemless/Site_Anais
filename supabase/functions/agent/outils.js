@@ -38,7 +38,7 @@ import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
 import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
-import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus } from "./memoire.js";
+import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus, demandeExplicite, tourAvecContenuExterne } from "./memoire.js";
 import { DROIT_ECRIRE, NOMS_OUTILS_GROUPES, carteAnnulation, carteMeteo, carteRappels, choisirServices, dateDuJour, retourAnnulation, retourMeteo } from "./groupes.js";
 
 // ---- Petits outils de texte -----------------------------------------------------------------------------------------------------------
@@ -1037,14 +1037,20 @@ export const avecSouvenirs = (liste) => (Array.isArray(liste) && liste.length ? 
 export const ESSAIS_MEMOIRE = 5;
 export const RETENUS_PAR_TOUR = 3;
 const refusVus = (ctx) => {
-  let n = (ctx && ctx.refusMemoire) || 0;
+  let n = 0;
   for (const m of (ctx && Array.isArray(ctx.historique) && ctx.historique) || []) {
-    for (const b of Array.isArray(m && m.content) ? m.content : []) if (b && b.type === "tool_result" && String(typeof b.content === "string" ? b.content : JSON.stringify(b.content || "")).includes('"erreur":"souvenir_refuse"')) n++;
+    for (const b of Array.isArray(m && m.content) ? m.content : []) {
+      const texte = b && b.type === "tool_result" ? String(typeof b.content === "string" ? b.content : JSON.stringify(b.content || "")) : "";
+      if (texte.includes("souvenir_refuse") && RAISONS_SONDE.some((r) => texte.includes(r))) n++;
+    }
   }
-  return n;
+  // Le tour en cours est parfois déjà dans l'historique : jamais compté deux fois.
+  return Math.max(n, (ctx && ctx.refusMemoire) || 0);
 };
+// Seuls les refus qui permettraient de sonder un chiffre comptent : un fait mal formulé ne ferme pas la mémoire de la conversation.
+const RAISONS_SONDE = ["montant", "argent", "coordonnees"];
 const refuser = (ctx, raison) => {
-  if (ctx) ctx.refusMemoire = (ctx.refusMemoire || 0) + 1;
+  if (ctx && RAISONS_SONDE.includes(raison)) ctx.refusMemoire = (ctx.refusMemoire || 0) + 1;
   return { resultat: { erreur: "souvenir_refuse", raison, conseil: CONSEILS_REFUS[raison] } };
 };
 export async function retenirSouvenir(e, ctx) {
@@ -1056,7 +1062,7 @@ export async function retenirSouvenir(e, ctx) {
   // Trois souvenirs au plus par message : la mémoire reste faite de ce qui compte.
   if (ctx && (ctx.retenusCeTour || 0) >= RETENUS_PAR_TOUR) return { resultat: { erreur: "souvenir_refuse", raison: "essais", conseil: "Déjà trois souvenirs pour ce message : arrête de retenir." } };
   // R385-01 : seulement les mots de la personne, dans son propre message de ce tour (ctx.demandePersonne).
-  const origine = origineRetenir(t, ctx && ctx.demandePersonne);
+  const origine = origineRetenir(t, ctx && ctx.demandePersonne) || (!demandeExplicite(ctx && ctx.demandePersonne) && tourAvecContenuExterne((ctx && ctx.historique) || []) ? "pas_demande" : null);
   if (origine) return refuser(ctx, origine);
   if (client && !/^[CD]-[0-9a-f]{8}$/i.test(client)) return { resultat: { erreur: "client_introuvable", conseil: "Donne la référence C-… rendue par chercher_clients, ou D-… du dossier." } };
   if (!ctx || typeof ctx.retenir !== "function") return { resultat: { erreur: "memoire_absente" } };

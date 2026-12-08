@@ -139,9 +139,16 @@ const VIDES = new Set(["pour", "avec", "dans", "chez", "sans", "sous", "plus", "
 const motsUtiles = (t) => plat(t).split(/[^a-z0-9]+/).filter((m) => m.length >= 4 && !VIDES.has(m));
 export const MESSAGE_AUTO_MAX = 600;
 export const LIGNES_AUTO_MAX = 6;
-// Un message collé ou relayé : horodatage d'une messagerie, en-tête d'e-mail, ligne citée, ou la personne annonce le message d'un autre.
-const COLLE = /<conversation|\[\d{1,2}[:h.\/]\d{2}[^\]]*\]|(^|\n)\s*>|(^|\n)\s*(de|from|objet|subject|date)\s*:/i;
-const RELAIE = /(voici|voila) (son|le|un|leur) (message|mail|e-mail)|message (du|de la|d'un|d'une) (client|cliente|partenaire)|(il|elle|client|cliente|partenaire) (m'|nous )?(a )?(ecrit|ecrivent|repondu|dit)($|[^a-z])|here is (the|his|her|their) message|(he|she|they|customer|client) (wrote|says|said)/;
+// Un message collé : horodatage d'une messagerie (iPhone ou Android), en-tête d'e-mail, ligne citée, bloc de conversation. Vaut aussi sur demande.
+const COLLE = /<conversation|\[\d{1,2}[:h.\/]\d{2}[^\]]*\]|(^|\n)\s*\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4},? \d{1,2}:\d{2}|(^|\n)\s*>|(^|\n)\s*(de|from|objet|subject|date)\s*:/i;
+// Sans demande seulement : le message d'un autre annoncé ou reproduit (le discours indirect, « elle m'a dit qu'elle… », reste le sien), un message
+// qui commence par une salutation, une question ou un ordre donné à l'assistant, une offre ou un geste commercial.
+const RELAIE = /(voici|voila) (son|le|un|leur|ce) (message|mail|e-mail)|message (de|du|de la|d'un|d'une) [a-z' -]{0,30}:|(a|ont) envoye|(il|elle|client|cliente|partenaire) (m'|nous )?(a |ont )?(ecrit|ecrivent|repondu|dit)(?! *(qu|que ))|(he|she|they|customer|client) (wrote|writes|says|said|sent)(?! *(that|she|he|they) )|(reponds?|reply) (a ca|a ceci|to this)/;
+const SALUT = /^\s*(bonjour|bonsoir|salut|hello|hi|hey|dear|good (morning|evening|afternoon))($|[^a-z])/;
+const ORDRE = /(^|[.!;:\n] *)(peux-tu |tu peux |can you |please |merci de )?(prepare|reponds|repond|envoie|ecris|redige|ajoute|cree|cherche|lis|montre|donne|fais|verifie|annule|modifie|reply|send|write|prepare|draft|add|create|find|show|check|cancel)[a-z]*($|[^a-z'])/;
+const QUESTION = /\?\s*$|^\s*(est-ce|quel|quelle|quand|combien|comment|pourquoi|ou |what|when|how|why|where|is |are |do |does )/;
+const OFFRE = /(^|[^a-z])(offert[es]?|offrir|gratuit[es]?|gratuitement|remise|rabais|reduction|surclassement|free|discount|upgrade|complimentary|best price|meilleur (prix|tarif))($|[^a-z])/;
+const NEGATION = /(^|[^a-z])(ne|n'|pas|plus|jamais|aucun|not|no longer|never|don't|doesn't|isn't)($|[^a-z])|n't|(^| )n'/;
 export function origineRetenir(souvenir, demande) {
   const brut = String(demande ?? "");
   const horsCitations = brut
@@ -150,15 +157,29 @@ export function origineRetenir(souvenir, demande) {
     .join("\n")
     .replace(/«[^»]*»|"[^"]*"|“[^”]*”/g, " ");
   const attendus = motsUtiles(souvenir);
-  const partDe = (texte) => {
+  const parmi = (texte) => {
     const dits = motsUtiles(texte);
     return attendus.filter((m) => dits.some((d) => d.slice(0, 5) === m.slice(0, 5))).length;
   };
-  if (DEMANDE_DE_RETENIR.test(plat(horsCitations))) return !attendus.length || partDe(brut) * 2 >= attendus.length ? null : "pas_demande";
+  const demandee = DEMANDE_DE_RETENIR.test(plat(horsCitations));
+  if (COLLE.test(demandee ? horsCitations.replace(/(^|\n)\s*>.*/g, "") : brut)) return "pas_demande";
+  if (demandee) return !attendus.length || parmi(brut) * 2 >= attendus.length ? null : "pas_demande";
+  const dit = plat(horsCitations);
   const lignes = brut.split("\n").filter((l) => l.trim()).length;
-  if (longueur(brut.trim()) > MESSAGE_AUTO_MAX || lignes > LIGNES_AUTO_MAX || COLLE.test(brut) || RELAIE.test(plat(horsCitations))) return "pas_demande";
-  return attendus.length >= 2 && partDe(horsCitations) * 5 >= attendus.length * 3 ? null : "pas_demande";
+  if (longueur(brut.trim()) > MESSAGE_AUTO_MAX || lignes > LIGNES_AUTO_MAX) return "pas_demande";
+  if ([RELAIE, SALUT, ORDRE, QUESTION].some((m) => m.test(dit)) || OFFRE.test(plat(souvenir))) return "pas_demande";
+  // « On ne travaille plus avec eux » ne devient pas « on travaille avec eux » : un fait sans négation ne sort pas d'une proposition niée.
+  if (!NEGATION.test(plat(souvenir)) && dit.split(/[,.;:!\n]| mais | but /).some((p) => NEGATION.test(p) && parmi(p) * 2 > attendus.length)) return "pas_demande";
+  return attendus.length >= 2 && parmi(horsCitations) * 5 >= attendus.length * 3 ? null : "pas_demande";
 }
+// Le tour contient-il autre chose que les mots de la personne (pièce jointe, conversation jointe ou lue) ? Alors rien ne se retient sans demande.
+const LECTURES_EXTERNES = ["chercher_conversations", "lire_conversation", "a_faire_whatsapp"];
+export function tourAvecContenuExterne(messages = []) {
+  let i = messages.length - 1;
+  while (i >= 0 && !(messages[i].role === "user" && (messages[i].content || []).some((b) => b && b.type !== "tool_result"))) i--;
+  return messages.slice(Math.max(0, i)).some((m) => (Array.isArray(m.content) ? m.content : []).some((b) => b && (b.type === "image" || b.type === "document" || (b.type === "text" && /<conversation|<fichier/i.test(b.text || "")) || (b.type === "tool_use" && LECTURES_EXTERNES.includes(b.name)))));
+}
+export const demandeExplicite = (demande) => DEMANDE_DE_RETENIR.test(plat(String(demande ?? "").replace(/«[^»]*»|"[^"]*"|“[^”]*”/g, " ")));
 
 // Deux souvenirs qui ne diffèrent que par la casse, les accents ou la ponctuation finale sont le même : la base n'en garde qu'un.
 // R385-09 : la clé rapproche aussi « Pickup à 8 h », « Pickup 8h », « pickup a 8 h », « Pickup à 08:00 » : le « à » seul tombe, l'heure s'écrit
