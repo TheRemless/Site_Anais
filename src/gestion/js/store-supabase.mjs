@@ -2012,6 +2012,12 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async paiementsPeriode({ entiteId, du, au }) {
       return verifie(await sb.from("paiements").select("*").eq("entite_id", entiteId).gte("date", du).lte("date", au).order("date"));
     },
+    // Des paiements précis (le relevé de la fiduciaire) : par identifiant, sans fenêtre de dates qui en oublierait un ancien.
+    async paiementsParIds(ids) {
+      const out = [];
+      for (let i = 0; i < ids.length; i += 100) out.push(...(verifie(await sb.from("paiements").select("*").in("id", ids.slice(i, i + 100))) || []));
+      return out;
+    },
     async tousDocuments(entiteId) {
       const lignes = [];
       for (let debut = 0; ; debut += PAGE) {

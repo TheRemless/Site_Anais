@@ -376,3 +376,39 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
 @media (pointer: coarse) {
   .comptabilite .banque-filtres :is(.puce, .secondaire, .principal), .comptabilite .banque-recherche input, .comptabilite .banque-entete-integre :is(.secondaire, .principal), .comptabilite .banque-mvt-actions :is(.secondaire, .principal), .comptabilite .banque-onglet { min-height: var(--cible); }
 }
+
+/* Relevé pour la fiduciaire : le bloc dans « Vue du mois », puis les feuilles A4 du PDF (794 × 1123 px, fabriquées hors écran). */
+.banque .rb-bloc { border: 1px solid var(--bord); border-radius: var(--rayon-carte); padding: var(--espace-3); margin-bottom: var(--espace-3); }
+.banque .rb-bloc h2 { margin: 0; }
+.banque .rb-resume { font-variant-numeric: tabular-nums; }
+.banque .rb-avertissement { display: flex; gap: var(--espace-2); align-items: flex-start; color: var(--banque-propose); }
+.banque .rb-manques summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.banque .rb-manques ul { list-style: none; margin: 0 0 var(--espace-3); padding: 0; }
+.banque .rb-manques li { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: center; justify-content: space-between; padding: var(--espace-2) 0; border-top: 1px solid var(--bord); }
+.banque .rb-manques li > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.banque .rb-manques li > a, .banque .rb-manques li > button { min-height: 44px; display: inline-flex; align-items: center; }
+@media print { .banque .rb-bloc { display: none; } }
+
+.rb-page { box-sizing: border-box; position: relative; width: 794px; height: 1123px; overflow: hidden; padding: 42px 60px 48px; background: #fff; color: #111; font: 12px/1.2 Helvetica, Arial, sans-serif; text-align: left; }
+.rb-page header { display: flex; justify-content: space-between; gap: 20px; margin: 0 0 12px; }
+.rb-page header strong { font-size: 15px; }
+.rb-page header h1 { margin: 0 0 4px; font: 700 19px/1.2 Helvetica, Arial, sans-serif; color: #111; text-transform: none; }
+.rb-page .rb-droite { text-align: right; }
+.rb-page .rb-brouillon { margin-top: 4px; font-weight: 700; }
+.rb-page table { width: 100%; margin: 0; border-collapse: collapse; table-layout: fixed; font: inherit; }
+.rb-page th, .rb-page td { padding: 1.5px 3px; border: 0; background: none; vertical-align: top; text-align: left; color: #111; overflow-wrap: anywhere; }
+.rb-page th { font-weight: 400; font-size: 11px; color: #444; text-transform: none; letter-spacing: 0; }
+.rb-page th:nth-child(1) { width: 52%; }
+.rb-page th:nth-child(2) { width: 22%; }
+.rb-page .rb-num { text-align: right; font-variant-numeric: tabular-nums; }
+.rb-page tbody { border-bottom: 1px solid #bbb; }
+.rb-page small { display: block; font-size: 10px; color: #444; }
+.rb-page .rb-sous { color: #111; font-weight: 700; }
+.rb-page .rb-section { border-bottom: 0; }
+.rb-page .rb-section td { padding-top: 9px; border-bottom: 1.6px solid #111; font-weight: 700; font-size: 13px; }
+.rb-page .rb-pied-totaux { border-bottom: 0; }
+.rb-page .rb-pied-totaux td { font-weight: 700; padding-top: 3px; }
+.rb-page .rb-pied-totaux tr:first-child td { padding-top: 12px; }
+.rb-page .rb-numero { position: absolute; right: 60px; bottom: 20px; font-size: 10px; color: #444; }
+.banque .rb-a-expliquer { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: center; }
+.banque .rb-a-expliquer button { min-height: 44px; }

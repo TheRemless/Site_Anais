@@ -281,7 +281,14 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
         return h("li", null, h("a", { class: "compta-ligne", href: `${adresse({ onglet: null, extra: {} }).split("?")[0]}?entite=${e.id}`, onclick: remplacer }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, e.nom)), h("span", { class: "compta-somme compta-doux" }, n ? pluriel(n, N_("{n} étape à finir"), N_("{n} étapes à finir")) : utiles(e.etapes).length ? (questions.erreur || nonVerifiable ? tr("Étapes faites") : tr("Tout est fait")) : tr("Rien ce mois-ci")), icone("chevron-droite", 18)));
       })))
     : null;
-  if (!etapesIci.length && !passages.length && !nbQ && !blocAutres) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
+  // Le document de la fiduciaire part de la banque : un accès d'ici, compte par compte, dès que le relevé du mois est importé. Jamais pour le taxi
+  // (hors fiduciaire), ni pour une entreprise sans fiduciaire qui ne tient pas le compte.
+  const cxIci = contexteEntreprise(ici.id);
+  const comptesReleve = ici.onglets.includes("banque") && !cxIci.modeTaxi() ? (d.comptes.valeur || []).filter((x) => x.valeur && x.valeur.imp && !contexteEntreprise(x.compte.entite_id).modeTaxi() && (cxIci.moduleActif("fiduciaire") || x.compte.entite_id === ici.id)) : [];
+  const blocReleve = comptesReleve.length
+    ? h("section", { class: "compta-releve-fid", "aria-label": tr("Relevé pour la fiduciaire") }, h("ul", { class: "compta-boite" }, comptesReleve.map((x) => h("li", null, h("a", { class: "compta-ligne", href: adresse({ onglet: "banque", extra: { compte: x.compte.id, vue: "mois" } }) }, h("span", { class: "compta-e-t" }, h("strong", { class: "compta-quoi" }, tr("Relevé pour la fiduciaire")), comptesReleve.length > 1 ? h("small", { class: "compta-precision" }, nomCompte(x.compte)) : null), icone("chevron-droite", 18))))))
+    : null;
+  if (!etapesIci.length && !passages.length && !nbQ && !blocAutres && !blocReleve) return vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois."));
   // ---- Le panneau de droite (bureau) : le corps de l'étape choisie, la première ouverte par défaut. ----------------------------------------
   const cleVue = `${ici.id}|${mois}`;
   if (choix.vue !== cleVue) Object.assign(choix, { vue: cleVue, cle: null });
@@ -325,6 +332,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
       !c.fini ? h("p", { class: "aide compta-etat" }, tr("Le mois n'est pas fini : les chiffres vont encore bouger.")) : null,
       etapesIci.length || nbQ ? liste : vide(tr("Rien à clôturer en {mois}", { mois: nom }), tr("Aucun service, aucun paiement et aucun relevé ne concernent ce mois.")),
       !nbQ && blocQ ? h("div", { class: "compta-questions-seules" }, blocQ) : null,
+      blocReleve,
       cIci.plusTard ? h("p", { class: "aide" }, pluriel(cIci.plusTard, N_("{n} montant noté dans les derniers jours du mois se vérifiera avec le relevé suivant."), N_("{n} montants notés dans les derniers jours du mois se vérifieront avec le relevé suivant."))) : null,
       blocPassages,
       blocBouge,
