@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456). Puis 03.12.2026, master 09ce0ecd : 236 et 237 (sixième mise en ligne, PR 423). Puis 03.12.2026 : 222 et 255 (septième et huitième mises en ligne, PR 476 et 465). Puis 05.12.2026 : 263 (PR 478 avec la 479, cartes d argent de l Assistant). Puis 07.12.2026, master 486200ca : 265 à 271, 275 à 278 et 280 (refonte, PR 490).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456). Puis 03.12.2026, master 09ce0ecd : 236 et 237 (sixième mise en ligne, PR 423). Puis 03.12.2026 : 222 et 255 (septième et huitième mises en ligne, PR 476 et 465). Puis 05.12.2026 : 263 (PR 478 avec la 479, cartes d argent de l Assistant). Puis 07.12.2026, master 486200ca : 265 à 271, 275 à 278 et 280 (refonte, PR 490). Puis 08.12.2026, master 30da551c : 285 (devises justes, PR 504).",
  "numeros": [
   2,
   3,
@@ -173,7 +173,8 @@
   276,
   277,
   278,
-  280
+  280,
+  285
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -459,6 +460,8 @@
   "retour-276-usage.sql": "175abbb3d843aea5f406adaa6f7a30a651d4593708906dbea17246092346b300",
   "retour-277-usage-lecture.sql": "8f225c0e1adef18e2e31586b3168ae6b767428ab6d66afbad7c075f8c35867c8",
   "retour-278-effacement-signaler.sql": "35c63f0f1ca6035915e5adf26b38f91052f35dacad7bde79699284c45f52e736",
-  "retour-280-demande-rouvrir.sql": "289b9b694cf06836cc2f872ebc2bdf8e65f11868c47c6ba87d1eda365457586a"
+  "retour-280-demande-rouvrir.sql": "289b9b694cf06836cc2f872ebc2bdf8e65f11868c47c6ba87d1eda365457586a",
+  "migration-285-devises-justes.sql": "f838cf9ed0b810fb61b9d7b0b68076bf7b94a61e4aacfe6c9cce3fc035a172b0",
+  "retour-285-devises-justes.sql": "bf462b26da9a8ad47f0935f034bd54492f29ede0ac9a37271951c09ad28f797d"
  }
 }
