@@ -36,8 +36,6 @@ export const EN_AGIR = {
   "Tout créer pour {mois} ({n})": "Create all for {mois} ({n})",
   "Créer {n} factures, pour {montant} ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.": "Create {n} invoices, for {montant}? Their numbers follow each other and an issued invoice cannot be deleted: a mistake is corrected with a credit note.",
   "Créer la facture de {montant} ? Une facture émise ne se supprime pas : une erreur se corrige par un avoir.": "Create the invoice for {montant}? An issued invoice cannot be deleted: a mistake is corrected with a credit note.",
-  "Créer {n} facture": "Create {n} invoice",
-  "Créer {n} factures": "Create {n} invoices",
   "accepté": "accepted",
   "Hors de ce classement : autre fiche du même nom ou autre devise": "Not in this ranking: another record with the same name, or another currency",
   "pas accepté": "not accepted",

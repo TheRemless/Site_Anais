@@ -17,6 +17,8 @@ import { tr, N_, pluriel } from "../i18n.mjs";
 // Téléphone : l'écran faisait quatorze hauteurs, trois sous-onglets le découpent (08.12.2026). Le choix reste tant que l'outil est ouvert.
 const vueChoisie = new Map();
 let adresseLue = "";
+// Parti ailleurs que sur une fiche : le même lien (« commissions » d'Aujourd'hui, par exemple) rouvrira de nouveau son sous-onglet.
+if (typeof addEventListener === "function") addEventListener("hashchange", () => !/encaisser|#\/dossier\//.test(location.hash) && (adresseLue = ""));
 // « Voir ces services » du bandeau de recalcul, par entreprise : la liste reste ouverte au retour d'une fiche.
 const sansOuverts = new Set();
 

@@ -489,7 +489,8 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       const question = aCreer.length > 1
         ? t("confirmer_tout", tr("Créer {n} factures, pour {montant} ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: aCreer.length, montant: cx.formatSommes(aCreer.map((l) => ({ montant: l.montant, devise: l.devise }))) }), { n: aCreer.length })
         : tr("Créer la facture de {montant} ? Une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { montant: formatMontant(aCreer[0].montant, aCreer[0].devise) });
-      if (!(await confirmer(question, aCreer.length > 1 ? t("creer_tout", pluriel(aCreer.length, N_("Créer {n} facture"), N_("Créer {n} factures")), { n: aCreer.length }) : t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return;
+      // La confirmation reprend le nom du bouton touché, avec le nombre.
+      if (!(await confirmer(question, aCreer.length > 1 ? libelleCreer : t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return;
       creerToutes(aCreer);
     };
     const mois = [...new Set(etatEcran.liste.map((x) => String(x.date_facture).slice(0, 7)))].sort().reverse();

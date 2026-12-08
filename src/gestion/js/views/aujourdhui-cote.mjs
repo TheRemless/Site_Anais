@@ -233,7 +233,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
         // Un prestataire, une ligne : ses mois se cumulent.
         const deja = commissions.find((x) => x.partenaireId === g.partenaire_id);
         if (deja) { deja.n += g.nbARecevoir; deja.reste += g.reste; deja.sous = pluriel(deja.n, N_("commission"), N_("commissions")) + (deja.reste > 0 ? `, ${formatMontant(deja.reste, reglages().devise)}` : ""); continue; }
-        commissions.push({ dossierId: null, partenaireId: g.partenaire_id, n: g.nbARecevoir, reste: g.reste, qui: nomPartenaire(g.partenaire_id) || tr("Sans prestataire"), sous: pluriel(g.nbARecevoir, N_("commission"), N_("commissions")) + (g.reste > 0 ? `, ${formatMontant(g.reste, reglages().devise)}` : ""), bouton: tr("Ouvrir"), href: "#/encaisser" });
+        commissions.push({ dossierId: null, partenaireId: g.partenaire_id, n: g.nbARecevoir, reste: g.reste, qui: nomPartenaire(g.partenaire_id) || tr("Sans prestataire"), sous: pluriel(g.nbARecevoir, N_("commission"), N_("commissions")) + (g.reste > 0 ? `, ${formatMontant(g.reste, reglages().devise)}` : ""), bouton: tr("Ouvrir"), href: "#/encaisser?vue=commissions" });
       }
     }
     const vouchers = lire.vouchers.map((x) => ({ dossierId: x.reservation.dossier_id, qui: nomDe(x.reservation.dossier_id), sous: tr("Voucher, {libelle}, {heure}", { libelle: x.reservation.libelle, heure: x.reservation.heure_pickup || "—" }), bouton: x.envoi && x.envoi.modifie ? tr("Renvoyer") : tr("Envoyer"), href: `#/dossier/${x.reservation.dossier_id}`, reservation: x.reservation, modifie: !!(x.envoi && x.envoi.modifie) }));
