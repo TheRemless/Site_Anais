@@ -1210,12 +1210,12 @@ var MOTIFS_ECART = [
 var NOTE_ECART_MAX = 300;
 var nombre2 = (v) => v === null || v === void 0 || v === "" ? null : Number(v);
 var actif = (r, ecartees) => r.paye_sur_place && r.statut !== "annule" && !ecartees.has(r.dossier_id);
-function aRecevoirParPartenaire(reservations, netDe, { ecartees = /* @__PURE__ */ new Set(), ajd = "" } = {}) {
+function aRecevoirParPartenaire(reservations, netDe, { ecartees = /* @__PURE__ */ new Set(), ajd = "", avecNulles = false } = {}) {
   const parCle2 = /* @__PURE__ */ new Map();
   for (const r of reservations || []) {
     if (!actif(r, ecartees)) continue;
     const n = netDe(r) || {};
-    if (n.commission_recue_le || commissionNulle(n)) continue;
+    if (n.commission_recue_le || !avecNulles && commissionNulle(n)) continue;
     const cle = `${r.partenaire_id || ""}|${r.dossier_id}`;
     const d = parCle2.get(cle) || { cle, dossier_id: r.dossier_id, partenaire_id: r.partenaire_id || null, reservations: [], prevue: 0, dejaRecu: 0, reste: 0, sansCommission: 0, aVenir: false, partielLe: null, date: null };
     const prevue = nombre2(n.commission_prevue);
@@ -1559,8 +1559,9 @@ function cibleAgence(reservation, net, paiement, deja = 0) {
     const recue = nombre4(n.commission_recue);
     const prevue = nombre4(n.commission_prevue);
     const recueLe2 = dateCommission(n);
-    if (!(recue > 0)) sortie.manque.push("commission_non_recue");
-    else if (!recueLe2) sortie.manque.push("date_reception");
+    if (!(recue > 0)) {
+      if (!commissionNulle(n) || dejaFacture) sortie.manque.push("commission_non_recue");
+    } else if (!recueLe2) sortie.manque.push("date_reception");
     else {
       sortie.cible = arrondi2(recue);
       sortie.date = recueLe2;
@@ -1631,11 +1632,13 @@ function calculerLigne(l) {
   );
   base.entree = nombre5(l.commission_recue) || 0;
   base.sortie = nombre5(l.net_paye) || 0;
-  base.part = cible.pret ? cible.cible : l.annule && !l.sur_place ? 0 : null;
+  const sansRien = l.sur_place && commissionNulle(l) && facture === 0;
+  base.part = cible.pret ? cible.cible : l.annule && !l.sur_place || sansRien ? 0 : null;
   base.manque = cible.manque;
   if (!l.annule && l.sur_place && !l.commission_recue_le) base.reste_commission = Math.max(0, arrondi3((nombre5(l.commission_prevue) || 0) - base.entree));
   if (!l.annule && !l.sur_place) base.reste_net = resteNet(l.net_prevu, base.sortie);
-  if (!factures.length || facture === 0 && base.part === null && base.manque.length) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
+  if (sansRien) base.signal = null;
+  else if (!factures.length || facture === 0 && base.part === null && base.manque.length) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
   else if (base.part !== null ? base.part !== facture : facture !== 0) base.signal = "ecart";
   return base;
 }
@@ -3424,7 +3427,7 @@ function planCommission(c, brut) {
   }
   const depart = (r) => c.action === "corriger" ? { ...lu.netDe(r), ...base(r) } : lu.netDe(r);
   const recuDepart = somme4(siens, (r) => depart(r).commission_recue);
-  const dossiers = aRecevoirParPartenaire(siens, depart, { ecartees: lu.ecartees, ajd: lu.ajd }).flatMap((p) => p.dossiers);
+  const dossiers = aRecevoirParPartenaire(siens, depart, { ecartees: lu.ecartees, ajd: lu.ajd, avecNulles: c.action === "corriger" }).flatMap((p) => p.dossiers);
   if (!dossiers.length || dossiers.reduce((s, d) => s + d.reservations.length, 0) !== siens.length) return refus("deja_note", { recu: avant, le: siens.map((r) => lu.netDe(r).commission_recue_le).filter(Boolean).sort().pop() || null });
   const reste = somme4(dossiers, (d) => d.reste);
   if (dossiers.length > 1 && (dossiers.some((d) => d.sansCommission) || c.montant !== null && arrondi(c.montant) !== reste || c.action === "corriger")) return refus("montant_groupe", { total: reste });

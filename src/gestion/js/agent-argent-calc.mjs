@@ -133,7 +133,7 @@ function planCommission(c, brut) {
   // Corriger : repartir de ce que la fiche disait avant la carte corrigée (`base`), sinon d'une fiche sans réception, puis noter le bon montant.
   const depart = (r) => (c.action === "corriger" ? { ...lu.netDe(r), ...base(r) } : lu.netDe(r));
   const recuDepart = somme(siens, (r) => depart(r).commission_recue);
-  const dossiers = aRecevoirParPartenaire(siens, depart, { ecartees: lu.ecartees, ajd: lu.ajd }).flatMap((p) => p.dossiers);
+  const dossiers = aRecevoirParPartenaire(siens, depart, { ecartees: lu.ecartees, ajd: lu.ajd, avecNulles: c.action === "corriger" }).flatMap((p) => p.dossiers);
   if (!dossiers.length || dossiers.reduce((s, d) => s + d.reservations.length, 0) !== siens.length) return refus("deja_note", { recu: avant, le: siens.map((r) => lu.netDe(r).commission_recue_le).filter(Boolean).sort().pop() || null });
   const reste = somme(dossiers, (d) => d.reste);
   if (dossiers.length > 1 && (dossiers.some((d) => d.sansCommission) || (c.montant !== null && arrondi(c.montant) !== reste) || c.action === "corriger")) return refus("montant_groupe", { total: reste });

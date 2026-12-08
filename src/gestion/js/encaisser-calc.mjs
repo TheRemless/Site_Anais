@@ -19,16 +19,17 @@ const nombre = (v) => (v === null || v === undefined || v === "" ? null : Number
 const actif = (r, ecartees) => r.paye_sur_place && r.statut !== "annule" && !ecartees.has(r.dossier_id);
 
 // Les dossiers dont la commission reste à recevoir, regroupés par partenaire. Un service dont la réception est datée est réglé : il ne figure plus.
-// Un service à 0 (commissionNulle) n'a rien à encaisser : il n'y figure pas non plus.
+// Un service à 0 (commissionNulle) n'a rien à encaisser : il n'y figure pas non plus. `avecNulles` : reprendre une réception déjà notée
+// (l'Assistant qui corrige), où le service à 0 fait partie de la fiche.
 // `netDe(r)` : la ligne privée de la réservation ou null. `ajd` : la date du jour (AAAA-MM-JJ).
 // Renvoie [{ partenaire_id, reste, dossiers: [{ dossier_id, partenaire_id, cle, reservations, prevue, dejaRecu, reste, sansCommission, aVenir,
 //   partielLe, date, coche }] }]. Chaque `reste` de partenaire est la somme des `reste` de ses dossiers, au centime : l'écran affiche ces sommes.
-export function aRecevoirParPartenaire(reservations, netDe, { ecartees = new Set(), ajd = "" } = {}) {
+export function aRecevoirParPartenaire(reservations, netDe, { ecartees = new Set(), ajd = "", avecNulles = false } = {}) {
   const parCle = new Map();
   for (const r of reservations || []) {
     if (!actif(r, ecartees)) continue;
     const n = netDe(r) || {};
-    if (n.commission_recue_le || commissionNulle(n)) continue;
+    if (n.commission_recue_le || (!avecNulles && commissionNulle(n))) continue;
     const cle = `${r.partenaire_id || ""}|${r.dossier_id}`;
     const d = parCle.get(cle) || { cle, dossier_id: r.dossier_id, partenaire_id: r.partenaire_id || null, reservations: [], prevue: 0, dejaRecu: 0, reste: 0, sansCommission: 0, aVenir: false, partielLe: null, date: null };
     const prevue = nombre(n.commission_prevue);

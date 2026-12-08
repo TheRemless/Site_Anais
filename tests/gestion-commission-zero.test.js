@@ -5,7 +5,10 @@ import assert from "node:assert/strict";
 import { commissionNulle } from "../src/gestion/js/calc.mjs";
 import { aRecevoirParPartenaire } from "../src/gestion/js/encaisser-calc.mjs";
 import { commissionsARecevoir } from "../src/gestion/js/operations-calc.mjs";
-import { commissionDossier } from "../src/gestion/js/dossier-resume-calc.mjs";
+import { commissionDossier, etatCommissionCourses } from "../src/gestion/js/dossier-resume-calc.mjs";
+import { planArgent } from "../src/gestion/js/agent-argent-calc.mjs";
+import { cibleAgence } from "../src/gestion/js/fiduciaire-calc.mjs";
+import { calculerLigne } from "../src/gestion/js/releves-calc.mjs";
 import { etapeCommissions } from "../src/gestion/js/comptabilite-calc.mjs";
 import { lignesCommissions } from "../src/gestion/js/commissions-historique-calc.mjs";
 import { finDeJournee } from "../src/gestion/js/point-soir-calc.mjs";
@@ -67,4 +70,42 @@ test("fin de journée : un service à 0 n'est pas listé dans les commissions à
   const f = finDeJournee({ reservations: rs, ajd: AJD, commissionDe: (r) => nets[r.id], deviseDe: () => "THB" });
   assert.deepEqual(f.commissions.map((c) => c.reservation.id).sort(), ["b", "c"]);
   assert.deepEqual(f.commissionsTotal, [{ devise: "THB", montant: 400 }]);
+});
+
+test("fiche Taxi : un service à 0 ne retient pas le dossier à « Reçue en partie »", () => {
+  const nul = { commission_prevue: 0 };
+  assert.equal(etatCommissionCourses([nul, { commission_prevue: 400, commission_recue: 400, commission_recue_le: AJD }], { prevue: 400, passe: true }), "recue");
+  assert.equal(etatCommissionCourses([nul, { commission_prevue: 400 }], { prevue: 400, passe: true }), "a_recevoir");
+});
+
+test("Assistant : corriger une réception qui contenait un service à 0 reste possible", () => {
+  const rs = [resa("a"), resa("b")];
+  const date = "2026-12-02";
+  const nets = { a: { id: "na", commission_prevue: 0, commission_recue: 0, commission_recue_le: date }, b: { id: "nb", commission_prevue: 400, commission_recue: 400, commission_recue_le: date } };
+  const lu = { reservations: rs, netDe: netsDe(nets), ecartees: new Set(), ajd: AJD };
+  const plan = planArgent({ sorte: "commission", action: "corriger", reservations: ["a", "b"], montant: 350, date, moyen: "especes", motif: "rabais", suite: "solder" }, lu);
+  assert.equal(plan.erreur, undefined, JSON.stringify(plan));
+  assert.equal(plan.montant, 350);
+});
+
+test("fiduciaire : à 0, aucune commission attendue ; déjà facturée, quelqu'un regarde", () => {
+  const sur = { paye_sur_place: true };
+  assert.deepEqual(cibleAgence(sur, { commission_prevue: 0 }, null, 0).manque, []);
+  assert.equal(cibleAgence(sur, { commission_prevue: 0 }, null, 0).cible, 0);
+  assert.deepEqual(cibleAgence(sur, { commission_prevue: null }, null, 0).manque, ["commission_non_recue"]);
+  const facturee = cibleAgence(sur, { commission_prevue: 0 }, null, 200);
+  assert.deepEqual(facturee.manque, ["commission_non_recue"]);
+  assert.equal(facturee.a_revoir, true);
+});
+
+test("relevés : une ligne à 0 n'est ni « sans facture » ni en attente", () => {
+  const ligne = { origine: "service", sur_place: true, annule: false, vente: 1000, commission_prevue: 0, commission_recue: null, factures: [] };
+  const l = calculerLigne(ligne);
+  assert.equal(l.signal, null);
+  assert.equal(l.part, 0);
+  assert.deepEqual(l.manque, []);
+  assert.equal(l.reste_commission, 0);
+  const vide = calculerLigne({ ...ligne, commission_prevue: null });
+  assert.equal(vide.signal, "sans_facture");
+  assert.deepEqual(vide.manque, ["commission_non_recue"]);
 });
