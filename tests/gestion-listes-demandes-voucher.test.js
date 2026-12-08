@@ -299,6 +299,86 @@ test("écran Demandes du site : aucun bouton Appeler, WhatsApp sur les demandes 
   assert.ok(liens.filter((h) => h.startsWith("https://wa.me/")).length >= 3);
 });
 
+test("écran Demandes du site : la suite d'une demande traitée dit où est le dossier, ce qui a bougé, et que le refus ne se rouvre pas ici", async () => {
+  await E.changerEntite(secret().id, { naviguer: false });
+  const dossier = etat.db.dossiers[0];
+  const base = { entite_id: secret().id, marque: "secret", produit_id: "4-islands", produit: "4 Islands", date_service: "2026-12-12", adultes: 2, enfants: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), decision: {} };
+  const ajout = (o) => etat.db.demandes_site.push({ id: `essai-${o.ref}`, devise: "THB", ...base, ...o });
+  ajout({ ref: "ESSAI-OUVERT", statut: "confirmee", dossier_id: dossier.id, traitee_le: new Date().toISOString(), decision: { final: { date: "2026-12-12" } } });
+  ajout({ ref: "ESSAI-ABSENT", statut: "confirmee", dossier_id: null, traitee_le: new Date().toISOString(), decision: { final: { date: "2026-12-12" } } });
+  ajout({ ref: "ESSAI-REFUS", statut: "refusee", traitee_le: new Date().toISOString(), decision: { motif: "complet" } });
+  ajout({ ref: "ESSAI-CLASSEE", statut: "classee", traitee_le: new Date().toISOString() });
+  ajout({ ref: "ESSAI-SANS-LIEU", statut: "nouvelle", pickup: "  ", nom: "Essai Sans Lieu" });
+  ajout({ ref: "ESSAI-TAXI-SANS-LIEU", statut: "nouvelle", marque: "taxi", entite_id: etat.brut.entites.find((e) => e.slug === "taxi").id, pickup: null, nom: "Essai Taxi" });
+  ajout({ ref: "ESSAI-AVEC-LIEU", statut: "nouvelle", pickup: "Hotel Sunset" });
+  etat.brut.demandes_site = etat.db.demandes_site;
+  const carte = async (ref, onglet = "toutes") => {
+    location.hash = `#/demandes?onglet=${onglet}`;
+    document.body.replaceChildren(await vueDemandesSite());
+    await attendre(80);
+    return [...document.body.querySelectorAll(".dsite-carte")].find((c) => c.textContent.includes(ref));
+  };
+  const ouvert = await carte("ESSAI-OUVERT");
+  assert.match(ouvert.querySelector(".dsite-suite").textContent, new RegExp(`Pour revenir sur cette confirmation, annulez ou corrigez le dossier ${dossier.ref} depuis sa fiche`));
+  assert.equal(ouvert.querySelector(".dsite-suite a.dsite-ouvrir").getAttribute("href"), `#/dossier/${dossier.id}`);
+  assert.ok(ouvert.querySelector(".dsite-trace"), "qui et quand");
+  assert.match(ouvert.querySelector(".dsite-trace").textContent, /^Confirmée le /);
+  assert.equal(ouvert.querySelectorAll("button").filter((b) => /Rouvrir|Remettre en attente|Annuler la confirmation|Défaire/.test(b.textContent)).length, 0, "dossier vivant : l'écran ne défait rien");
+  assert.match((await carte("ESSAI-ABSENT")).querySelector(".dsite-suite").textContent, /n'est plus disponible/);
+  // D18 (b), migration 280 (décision du 06.12.2026) : une demande refusée ou classée se remet en attente.
+  for (const ref of ["ESSAI-REFUS", "ESSAI-CLASSEE"]) {
+    const c = await carte(ref);
+    assert.match(c.querySelector(".dsite-suite").textContent, ref === "ESSAI-REFUS" ? /remettez la demande en attente/ : /classée sans réponse\. Remise en attente/);
+    assert.equal([...c.querySelectorAll(".dsite-suite button")].filter((b) => b.textContent === "Remettre en attente").length, 1, `${ref} : « Remettre en attente »`);
+  }
+  // Le lieu de pickup manquant d'une demande à traiter : dit tout de suite, par entreprise (excursions : pickup ; taxi : prise en charge).
+  assert.match((await carte("ESSAI-SANS-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque").textContent, /Pas d'hôtel ni de lieu de pickup/);
+  assert.equal((await carte("ESSAI-AVEC-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque"), null);
+  await E.changerEntite(etat.brut.entites.find((e) => e.slug === "taxi").id, { naviguer: false });
+  assert.match((await carte("ESSAI-TAXI-SANS-LIEU", "a_traiter")).querySelector(".dsite-lieu-manque").textContent, /Pas de lieu de prise en charge/);
+  await E.changerEntite(secret().id, { naviguer: false });
+  // Une demande refusée : « Revoir la réponse » et « Remettre en attente » (migration 280), aucun geste qui réécrive le refus lui-même.
+  const refus = await carte("ESSAI-REFUS");
+  assert.deepEqual(refus.querySelectorAll(".dsite-actions button").map((b) => b.textContent.trim()), ["Remettre en attente", "Revoir la réponse"]);
+  for (const ref of ["ESSAI-OUVERT", "ESSAI-ABSENT", "ESSAI-CLASSEE"]) assert.equal((await carte(ref)).querySelectorAll(".dsite-actions button").filter((b) => /Confirmer|Refuser|Rouvrir|Classer/.test(b.textContent)).length, 0, `${ref} : rien à refaire d'ici`);
+});
+
+test("fenêtre du voucher : le blocage dit quoi remplir, enregistre le lieu avec le verrou, refuse un lieu fait d'espaces", async () => {
+  await E.changerEntite(secret().id, { naviguer: false });
+  const r = etat.db.reservations.find((x) => x.entite_id === secret().id && x.statut === "confirme" && x.dossier_id);
+  assert.ok(r, "une réservation de la démo");
+  await etat.store.modifier("reservations", r.id, { lieu_pickup: "" });
+  await E.recharger();
+  const noeud = document.createElement("div");
+  document.body.replaceChildren(noeud);
+  const { vouchersDuDossier } = await import("../src/gestion/js/views/voucher.mjs");
+  const dossier = etat.db.dossiers.find((d) => d.id === r.dossier_id);
+  const client = etat.db.clients.find((c) => c.id === dossier.client_id);
+  const x = vouchersDuDossier(r.dossier_id).find((y) => y.reservation.id === r.id);
+  assert.ok(x, "son voucher");
+  let relu = 0;
+  afficherBlocage({ noeud, x: { ...x, reservation: { ...x.reservation, lieu_pickup: "" } }, client: { ...client, adresse: "" }, booking: false, surEnregistre: async () => { relu++; } });
+  assert.equal(noeud.hidden, false);
+  assert.match(noeud.textContent, /Le voucher ne part pas sans lieu de pickup\./);
+  const champ = noeud.querySelector("#voucher-lieu");
+  assert.equal(champ.getAttribute("lang"), "en", "le lieu s'imprime en anglais");
+  const enregistrer = noeud.querySelector("button.principal");
+  assert.equal(enregistrer.textContent, "Enregistrer le lieu");
+  champ.value = "   ";
+  enregistrer.click();
+  await attendre();
+  assert.match(noeud.querySelector(".erreur-form").textContent, /des espaces ou un tiret ne suffisent pas/);
+  assert.equal(etat.db.reservations.find((y) => y.id === r.id).lieu_pickup || "", "", "rien d'écrit");
+  champ.value = "  Hotel   Sunset  ";
+  enregistrer.click();
+  await attendre(120);
+  assert.equal(etat.db.reservations.find((y) => y.id === r.id).lieu_pickup, "Hotel Sunset", "lieu nettoyé et enregistré");
+  assert.equal(relu, 1, "la fenêtre relit le voucher");
+  assert.equal(voucherBloque(etat.db.reservations.find((y) => y.id === r.id), { ...client, adresse: "" }, x.type || ""), false, "le voucher n'est plus bloqué");
+  // Taxi : la phrase parle de prise en charge.
+  assert.match(phraseBlocage(true), /La confirmation de réservation ne part pas sans lieu de prise en charge/);
+});
+
 // Le temps d'un essai, un autre compte de la démo (l'accueil lit les dossiers sans pouvoir les modifier).
 async function enTantQue(nom, fn) {
   const avant = etat.store.utilisateurDemo();

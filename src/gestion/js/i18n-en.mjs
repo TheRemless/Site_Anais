@@ -1283,7 +1283,6 @@ export const EN = {
   "En {devDoc}": "In {devDoc}",
   "En cours": "In progress",
   "En démonstration, les fichiers sont limités à 1,5 Mo.": "In demo mode, files are limited to 1.5 MB.",
-  
   "En pourcentage": "As a percentage",
   "En retard": "Overdue",
   "En-tête": "Header",
@@ -2872,8 +2871,6 @@ export const EN = {
   "{nom} : marquer envoyé": "{nom}: mark as sent",
   "Envois des vouchers": "Voucher sends",
   "{numero} : numéro sans indicatif, WhatsApp indisponible. Ajoutez +41, +33, +66…": "{numero}: number without a country code, WhatsApp unavailable. Add +41, +33, +66…",
-  "Avis demandé le {date}": "Review requested on {date}",
-  "Demander l'avis": "Ask for a review",
   "lien d'avis Google": "Google review link",
   "Avis des clients": "Client reviews",
   "Lien d'avis Google": "Google review link",

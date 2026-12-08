@@ -99,26 +99,10 @@ test("bande : un compte par jour, sans les annulés ni les frais, et seulement l
   assert.deepEqual(b.map((x) => x.n), [2, 0, 1, 0, 0, 0, 0]);
 });
 
-test("rappelsDeDemain : un client par dossier, éteint par la trace d'annonce, annulés et dossiers annulés exclus", async () => {
-  const { rappelsDeDemain } = await load();
-  const D = "2026-12-07";
-  const rs = [
-    resa("a", { date_service: D, dossier_id: "d1" }),
-    resa("b", { date_service: D, dossier_id: "d1" }),
-    resa("c", { date_service: D, dossier_id: "d2", details: { pickup_annonce: { le: "2026-12-06T10:00:00Z", par: "lien" } } }),
-    resa("d", { date_service: D, dossier_id: "d3", statut: "annule" }),
-    resa("e", { date_service: D, dossier_id: "d4" }),
-    resa("f", { date_service: D, dossier_id: "d5", details: { pickup_annonce: { le: "x", par: "lien" } } }),
-    resa("g", { date_service: D, dossier_id: "d5" }),
-  ];
-  const l = rappelsDeDemain(rs, D, { ecartes: new Set(["d4"]) });
-  assert.deepEqual(l.map((x) => x.dossierId).sort(), ["d1", "d5"], "d5 : un service annoncé, un autre pas, le rappel reste à faire");
-});
-
-test("preparePourVous : Agence, les soldes à relancer puis les rappels de demain ; rien de vide", async () => {
+test("preparePourVous : Agence, les soldes à relancer ; rien de vide", async () => {
   const { preparePourVous } = await load();
   assert.deepEqual(preparePourVous({}), []);
-  assert.deepEqual(preparePourVous({ rappels: 4, relances: 2 }).map((x) => [x.cle, x.n, x.cible]), [["relances", 2, "afaire"], ["rappels", 4, "soir"]]);
+  assert.deepEqual(preparePourVous({ relances: 2 }).map((x) => [x.cle, x.n]), [["relances", 2]]);
 });
 
 test("groupesAFaire : un groupe par geste, dans l'ordre d'une journée, un groupe vide n'existe pas", async () => {
@@ -126,8 +110,6 @@ test("groupesAFaire : un groupe par geste, dans l'ordre d'une journée, un group
   assert.deepEqual(groupesAFaire({}), []);
   const g = groupesAFaire({ encaissements: [1, 2, 3], vouchers: [1], commissions: [1, 2], remboursements: [] });
   assert.deepEqual(g.map((x) => [x.cle, x.items.length]), [["vouchers", 1], ["encaissements", 3], ["commissions", 2]]);
-  // Les rappels avant le départ (deux prochaines heures) passent en tête : c'est le plus pressé.
-  assert.deepEqual(groupesAFaire({ vouchers: [1], rappelsDepart: [1, 2] }).map((x) => x.cle), ["rappelsDepart", "vouchers"]);
 });
 
 test("encaissementsDus : un reste dont le premier service est aujourd'hui ou avant ; l'annulé, le soldé et le futur n'y sont pas", async () => {

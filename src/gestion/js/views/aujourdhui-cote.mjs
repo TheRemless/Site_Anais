@@ -3,11 +3,11 @@
 // tâches pour plus tard), puis en pied « Avant de boucler » et « À encaisser ». Chargée après l'affichage de la journée (dashboard.mjs), avec ses
 // styles (ils ne pèsent pas sur la feuille du premier écran). Tout vient des listes qui existent déjà ; rien ne s'écrit ici sans un geste de la
 // personne. Sans le droit de voir l'argent : aucun montant, aucune somme.
-import { etat, modifier, resumes, nomClient, nomPartenaire, reglages, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, paiementsPeriode, chargerDocumentsDe, resumeDossier, organisation } from "../etat.mjs";
+import { etat, resumes, nomClient, nomPartenaire, reglages, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, paiementsPeriode, chargerDocumentsDe, resumeDossier, organisation } from "../etat.mjs";
 import { h, icone, modal, toast } from "../ui.mjs";
 import { aFaire, formatMontant, formatSommes, formatDate, acompteDu, ajouterJours, finDuMois } from "../calc.mjs";
 import { contratsAEcheance } from "../partenaires-calc.mjs";
-import { agenda, avisParClient, commissionsARecevoir, personnesTexte } from "../operations-calc.mjs";
+import { agenda, commissionsARecevoir, personnesTexte } from "../operations-calc.mjs";
 import { envoisAFaire, minutesDe } from "../point-soir-calc.mjs";
 import { clientsQuiDoivent } from "../comptabilite-calc.mjs";
 import { tr, N_, pluriel, moisLong, langueActive, localeActive } from "../i18n.mjs";
@@ -15,8 +15,6 @@ import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { mesTaches, listeTaches, formulaireTache } from "./taches.mjs";
 import { aTraiter, trierDemandes, titreDemande, numeroWhatsApp, lienWhatsAppClient, estCarnet } from "../demandes-site-calc.mjs";
 import { sectionCommissionsHier } from "./taxi-hier.mjs";
-import { lienDossier } from "./commun.mjs";
-import { etatRappel, prochainsServices } from "../rappel-h1-calc.mjs";
 import * as C from "../aujourdhui-calc.mjs";
 
 // La règle de demandes-site.mjs (demandesVisibles), recopiée : importer l'écran des demandes tirerait son code (et celui des listes) dans l'accueil.
@@ -31,10 +29,9 @@ function menuDemande(d) {
   ));
 }
 
-const COURTS = { rappels: [N_("rappel"), N_("rappels")], relances: [N_("relance"), N_("relances")] };
-const LONGS = { rappels: [N_("rappel pour demain"), N_("rappels pour demain")], relances: [N_("solde à relancer"), N_("soldes à relancer")] };
+const COURTS = { relances: [N_("relance"), N_("relances")] };
+const LONGS = { relances: [N_("solde à relancer"), N_("soldes à relancer")] };
 const GROUPES = {
-  rappelsDepart: [N_("rappel avant le départ"), N_("rappels avant le départ")],
   vouchers: [N_("voucher à renvoyer"), N_("vouchers à renvoyer")],
   remboursements: [N_("remboursement"), N_("remboursements")],
   encaissements: [N_("encaissement"), N_("encaissements")],
@@ -219,28 +216,11 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   };
   let encaisseJour = null;
 
-  // Les rappels avant le départ (client, partenaire) des deux prochaines heures : l'Agence les garde. Secret et Taxi ne les ont plus
-  // (07.12.2026, relevé d'usage).
-  let rappelsDepart = [];
-  const noterRappels = () => {
-    const items = [];
-    for (const { reservation: r, minutes } of prochainsServices(etat.db.reservations, Date.now(), { heures: 2, ecartes: dossiersAnnules(), prestationDe, fuseau: (organisation() || {}).fuseau })) {
-      const e = etatRappel(r);
-      const manque = [!e.client ? tr("client") : null, r.partenaire_id && !e.partenaire ? tr("partenaire") : null].filter(Boolean);
-      if (!manque.length) continue;
-      items.push({ dossierId: r.dossier_id, qui: nomDe(r.dossier_id), sous: `${r.libelle}, ${minutes > 0 ? tr("dans {n} min", { n: minutes }) : tr("commencé")} · ${tr("à faire : {qui}", { qui: manque.join(", ") })}`, bouton: tr("Ouvrir"), href: `#/reservation/${r.id}` });
-    }
-    const change = JSON.stringify(items) !== JSON.stringify(rappelsDepart);
-    rappelsDepart = items;
-    if (change) dessiner();
-  };
-
   // ---- Les données, tout de suite : rien n'attend le réseau ----
   const rs = liste || [];
   const sync = () => {
     // Secret et Taxi (07.12.2026, relevé d'usage) : ni envois à faire (rappels, vouchers, confirmations, factures) ni avis à demander. Reste
     // le voucher modifié après son envoi (lire.vouchers), les demandes du site, les commissions et l'argent réellement dû.
-    const rappels = agence && reservationsActives ? C.rappelsDeDemain(etat.db.reservations, demain, { ecartes, prestationDe }) : [];
     const remboursements = voirArgent && !taxi ? C.remboursementsDus(rs).map((x) => ({ dossierId: x.dossier.id, qui: nomClient(x.client), sous: `${tr("À rembourser")} ${formatMontant(Number(x.dossier.a_rembourser), x.devise)}`, bouton: ecrireArgent ? tr("Rembourser") : tr("Ouvrir"), href: `#/dossier/${x.dossier.id}${ecrireArgent ? "?paiement=rembourser" : ""}`, montant: Number(x.dossier.a_rembourser), devise: x.devise })) : [];
     const premier = C.premiersJours(etat.db.reservations, ecartes);
     const encaissements = voirArgent && !taxi && excursions ? C.encaissementsDus(clientsQuiDoivent(rs), ajd, premier).map(({ resume: x, jour }) => ({ dossierId: x.dossier.id, qui: nomClient(x.client), sous: `${jour === ajd ? tr("Départ aujourd'hui") : tr("Sortie du {date}", { date: formatDate(jour) })}, ${formatMontant(x.reste, x.devise)}`, bouton: ecrireArgent ? tr("Encaisser") : tr("Ouvrir"), href: `#/dossier/${x.dossier.id}${ecrireArgent ? "?paiement=1" : ""}`, montant: x.reste, devise: x.devise })) : [];
@@ -257,23 +237,22 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
       }
     }
     const vouchers = lire.vouchers.map((x) => ({ dossierId: x.reservation.dossier_id, qui: nomDe(x.reservation.dossier_id), sous: tr("Voucher, {libelle}, {heure}", { libelle: x.reservation.libelle, heure: x.reservation.heure_pickup || "—" }), bouton: x.envoi && x.envoi.modifie ? tr("Renvoyer") : tr("Envoyer"), href: `#/dossier/${x.reservation.dossier_id}`, reservation: x.reservation, modifie: !!(x.envoi && x.envoi.modifie) }));
-    return { rappels, rappelsDepart, vouchers, remboursements, encaissements, commissions };
+    return { vouchers, remboursements, encaissements, commissions };
   };
 
   // ---- Préparé pour vous : une fois dans la colonne (bureau), une fois en tête de la journée (téléphone) ----
   const resume = (lignes) => lignes.map((l) => pluriel(l.n, ...COURTS[l.cle])).join(", ");
   // Replié au téléphone et sur un écran bas (la colonne reste entière) ; un toucher le déplie, et il le reste.
   const ouvertParDefaut = () => window.matchMedia("(min-width: 900px)").matches && window.innerHeight >= 1000;
-  // « Préparé pour vous » : l'Agence seulement, pour ses soldes à relancer et ses rappels de demain.
+  // « Préparé pour vous » : l'Agence seulement, pour ses soldes à relancer.
   const prepare = (d, relances) => {
     if (!agence) return null;
-    const lignes = C.preparePourVous({ rappels: d.rappels.length, relances });
+    const lignes = C.preparePourVous({ relances });
     if (!lignes.length) return null;
     const ouvert = memoire.preparePlie === null ? ouvertParDefaut() : !memoire.preparePlie;
     const total = lignes.reduce((n, l) => n + l.n, 0);
     const ligneHtml = (l) => {
       const texte = [h("span", null, pluriel(l.n, ...LONGS[l.cle])), icone("chevron-droite", 16)];
-      if (l.cible === "soir") return h("a", { class: "aj-prep-ligne", href: "#/soir" }, ...texte);
       return h("button", { type: "button", class: "aj-prep-ligne", onclick: () => ouvrirGroupe(l.cle) }, ...texte);
     };
     return h("details", { class: "aj-prepare", open: ouvert, ontoggle: (e) => { memoire.preparePlie = !e.target.open; } },
@@ -353,8 +332,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     // « a_rembourser » (dossier annulé à rembourser) est déjà dans le groupe des remboursements : il n'est pas redit ici.
     const suivi = suiviDe().filter((t) => t.type !== "a_rembourser" && (voirArgent || t.type === "devis_relance" || t.type === "facture_a_renvoyer") && !(t.type === "trop_percu" && dejaRendus.has(t.resume.dossier.id)));
     const contrats = peut("partenaires.lire") && moduleActif("partenaires") && !taxi ? contratsAEcheance(etat.db.partenaires, ajd) : [];
-    const av = avis();
-    const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length + av.n;
+    const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length;
     const lignes = [];
     for (const g of groupes) lignes.push(groupeHtml(g));
     const ligneSuivi = (t) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("small", null, t.resume.dossier.ref)), h("small", { class: enRetard(t) || t.type === "trop_percu" ? "alerte" : "" }, phrase(t, reglages()))), gesteSuivi(t));
@@ -370,7 +348,6 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
         ouvert ? h("ul", null, reste.map(ligneSuivi)) : null));
     } else for (const t of reste) lignes.push(ligneSuivi(t));
     for (const c of contrats) lignes.push(h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/partenaire/${c.partenaire.id}`, title: tr("Contrats de partenaires à renouveler") }, h("span", null, c.partenaire.nom), h("small", { class: c.passe ? "alerte" : "" }, c.passe ? tr("Contrat terminé le {date}", { date: formatDate(c.fin) }) : tr("Contrat jusqu'au {date}, à renouveler", { date: formatDate(c.fin) }))), icone("chevron-droite", 16)));
-    lignes.push(...av.lignes);
     const corps = [];
     const ecrireTaches = peut("taches.ecrire");
     if (memoire.formTache && ecrireTaches) corps.push(formulaireTache(null));
@@ -394,24 +371,6 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
       h("div", { class: "aj-bloc-t" }, h("h2", { id: "aj-afaire-t" }, tr("À faire"), h("span", { class: "aj-n" }, n)), ecrireTaches ? h("button", { type: "button", class: "aj-lien", "aria-expanded": String(!!memoire.formTache), onclick: () => { memoire.formTache = !memoire.formTache; dessiner(); } }, tr("Nouvelle tâche")) : h("a", { class: "aj-lien", href: "#/taches" }, tr("Tâches"))),
       ...corps);
     return { noeud, n, relances: suivi.filter(enRetard).length };
-  };
-
-  // Hier : une demande d'avis par client, même avec plusieurs services (Agence seulement depuis le 07.12.2026). « Demander l'avis » ouvre le
-  // message prêt et, une fois parti, note la date sur ses services.
-  const avis = () => {
-    if (!agence || !reservationsActives) return { lignes: [], n: 0 };
-    const hier = agenda(etat.db.reservations, ajd, ecartes, { netDe, prestationDe }).hier;
-    const clientIdDe = (r) => (dossier(r.dossier_id) || {}).client_id || null;
-    const liste_ = avisParClient(hier, clientIdDe);
-    const lignes = liste_.map((g) => {
-      const client = etat.db.clients.find((c) => c.id === g.clientId);
-      return h("li", { class: "aj-item" }, h("span", { class: "aj-item-corps" }, h("span", null, lienDossier(client ? nomClient(client) : tr("Client inconnu"), g.premiere.dossier_id)), h("small", null, tr("Avis à demander (hier)"), " · ", g.reservations.map((x) => x.libelle).join(" · "))),
-        g.demandeLe ? h("small", { class: "aj-fait" }, tr("Avis demandé le {date}", { date: formatDate(g.demandeLe) })) : h("button", { class: "secondaire aj-item-geste", type: "button", onclick: async () => {
-          const m = await import("./reservations.mjs");
-          m.messageClient(g.premiere, "avis", { surEnvoi: async () => { for (const x of g.reservations) await modifier("reservations", x.id, { details: { ...(x.details || {}), avis_demande_le: ajd } }); rafraichir(); } });
-        } }, tr("Demander l'avis")));
-    });
-    return { lignes, n: liste_.filter((g) => !g.demandeLe).length };
   };
 
   // Les locations commencées et pas encore rendues : une ligne chacune, avec la date de retour sur la carte.
@@ -451,12 +410,6 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     if (nAfaire !== dernier) { dernier = nAfaire; compteurs({ afaire: nAfaire || null }); }
   }
   dessiner();
-  if (agence && reservationsActives) {
-    noterRappels();
-    // Ils bougent avec l'heure : relus chaque minute.
-    const minuteur = setInterval(() => (vivante() ? document.visibilityState === "visible" && noterRappels() : clearInterval(minuteur)), 60000);
-  }
-
   // ---- Ce qui demande une lecture : l'argent du jour, les vouchers modifiés, les factures à renvoyer (après l'affichage) ----
   if (voirArgent && !taxi) paiementsPeriode(`${ajd.slice(0, 7)}-01`, finDuMois(ajd)).then((ps) => { encaisseJour = C.encaisseDuJour(ps, ajd, (id) => (resumeDossier(id) || {}).devise || reglages().devise); dessiner(); }).catch(() => {});
   if (excursions && reservationsActives && peut("dossiers.lire")) {

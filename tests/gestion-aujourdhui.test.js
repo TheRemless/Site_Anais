@@ -16,8 +16,6 @@ test("premier écran : l'accueil n'importe pas les gros écrans, ils arrivent à
   assert.match(vue, /import\("\.\/point-soir\.mjs"\)/);
   assert.match(vue, /import\("\.\/reservations\.mjs"\)/);
   assert.match(cote, /await import\("\.\/voucher\.mjs"\)/);
-  // Les rappels avant le départ (Agence) : leur calcul seul (rappel-h1-calc.mjs), pas l'écran de la réservation.
-  assert.match(cote, /from "\.\.\/rappel-h1-calc\.mjs";/);
   assert.doesNotMatch(cote, /^import .* from "\.\/(reservation-rappel|reservations|point-soir|voucher)\.mjs";/m);
 });
 
@@ -63,18 +61,16 @@ test("feuille : annoncée par index.html, regroupée par le build, aucun défile
   assert.match(css, /@container aj \(max-width: 341px\) \{ \.aj-bande \{ grid-template-columns: repeat\(7, minmax\(0, 1fr\)\); \} \.aj-semaine-bt \{ grid-column: 1 \/ -1; min-height: 44px;/);
 });
 
-test("Secret et Taxi (relevé d'usage du 07.12.2026) : ni envois à faire, ni rappels, ni avis, ni point du soir sur l'écran ; l'Agence garde les siens", () => {
+test("Secret et Taxi (relevé d'usage du 07.12.2026) : ni envois à faire, ni rappels, ni avis, ni point du soir sur l'écran", () => {
   // La ligne d'un départ dit ce qui manque au départ lui-même.
-  assert.match(vue, /if \(venir && !r\.heure_pickup\) l\.push\(tr\("Heure à préciser"\)\);\s*if \(venir && !r\.lieu_pickup\) l\.push\(tr\("Lieu à préciser"\)\);\s*if \(cx\.estTaxi\) return l;/);
+  assert.match(vue, /const pickup = venir && typeVoucher\(r, cx\.prestationDe\(r\.prestation_id\)\) !== "location";\s*if \(pickup && !r\.heure_pickup\) l\.push\(tr\("Heure à préciser"\)\);\s*if \(pickup && !r\.lieu_pickup\) l\.push\(tr\("Lieu à préciser"\)\);\s*if \(cx\.estTaxi\) return l;/);
   assert.doesNotMatch(vue, /Confirmation à envoyer|sectionPointSoir|pointSoirVisible|aj-rappel/);
   // Aucune facture à envoyer, et les dossiers ne se chargent plus un par un pour en chercher.
   assert.doesNotMatch(cote, /Facture à envoyer|chargerDossier|aMarquerEnvoye/);
   // Un voucher ne revient que s'il a changé depuis son envoi.
   assert.match(cote, /envoisAFaire\(ids\.flatMap\(\(id\) => vouchersDuDossier\(id\)\), jours\)\.filter\(\(x\) => x\.envoi && x\.envoi\.modifie && /);
-  // Rappels, avis et « Préparé pour vous » : l'Agence seulement.
-  assert.match(cote, /const rappels = agence && reservationsActives \? C\.rappelsDeDemain\(/);
-  assert.match(cote, /if \(agence && reservationsActives\) \{\s*noterRappels\(\);/);
-  assert.match(cote, /if \(!agence \|\| !reservationsActives\) return \{ lignes: \[\], n: 0 \};/);
+  // Ni rappels ni avis ; « Préparé pour vous » reste à l'Agence, pour ses soldes (elle n'a jamais eu le module des réservations).
+  assert.doesNotMatch(cote, /rappelsDeDemain|prochainsServices|avisParClient|Demander l'avis/);
   assert.match(cote, /if \(!agence\) return null;/);
   // « À encaisser » : chez Secret et Taxi, seulement s'il reste vraiment quelque chose.
   assert.match(cote, /if \(agence \|\| dus\.length\) noeuds\.push\(h\("a", \{ class: "aj-a-encaisser"/);
