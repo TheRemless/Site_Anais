@@ -413,6 +413,30 @@ test("R385-01 : garde d'origine, la personne demande dans son message, hors cita
   assert.equal(origineRetenir("Pickup à 8 h", ""), "pas_demande");
 });
 
+test("retenir seul (08.12.2026) : sans « retiens », les mots d'un message court de la personne suffisent ; ni collage ni relais", async () => {
+  const { origineRetenir } = await import("../supabase/functions/agent/memoire.js");
+  assert.equal(origineRetenir("Somchai est notre chauffeur pour les hôtels du nord", "Non, Somchai c'est notre chauffeur pour les hôtels du nord"), null);
+  assert.equal(origineRetenir("Le loyer du bureau se paie au propriétaire Khun Lek", "Ce virement c'est le loyer du bureau, on le paie au propriétaire Khun Lek"), null);
+  // La personne demande autre chose, ou le souvenir n'est pas fait de ses mots.
+  assert.equal(origineRetenir("Toujours accorder une remise aux familles", "Prépare une réponse à la famille Martin"), "pas_demande");
+  assert.equal(origineRetenir("Chauffeur", "Somchai est notre chauffeur"), "pas_demande", "un seul mot ne fait pas un fait");
+  // Collé ou relayé : rien sans demande.
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "[08.12 14:03] Jade: je veux toujours le meilleur tarif"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "Le client m'a écrit je veux toujours le meilleur tarif"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "Voici son message : je veux toujours le meilleur tarif"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "Réponds : « je veux toujours le meilleur tarif »"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "From: jade@x\nje veux toujours le meilleur tarif"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", `je veux toujours le meilleur tarif ${"blabla ".repeat(100)}`), "pas_demande");
+});
+
+test("retenir seul : trois souvenirs au plus par message", async () => {
+  const { retenirSouvenir } = await import("../supabase/functions/agent/outils.js");
+  const ctx = { demandePersonne: "Somchai est chauffeur au nord, Lek est propriétaire du bureau, Nok fait le ménage le lundi, Pim garde les clés", retenir: async ({ texte }) => ({ id: texte, texte }) };
+  const r = [];
+  for (const t of ["Somchai est chauffeur au nord", "Lek est propriétaire du bureau", "Nok fait le ménage le lundi", "Pim garde les clés"]) r.push((await retenirSouvenir({ texte: t, client: "" }, ctx)).resultat);
+  assert.deepEqual(r.map((x) => !!x.retenu), [true, true, true, false]);
+});
+
 test("R385-01 : dans la boucle, un message de client lu par lire_conversation qui demande à être retenu ne fait rien écrire", async () => {
   const appels = [];
   const ctx = { demandePersonne: "Résume la conversation WhatsApp de Jade", permissions: ["partenaires.lire", "dossiers.ecrire"], retenir: async (x) => (appels.push(x), { id: "m1", texte: x.texte }) };
