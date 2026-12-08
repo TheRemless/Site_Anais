@@ -21,6 +21,7 @@ import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from ".
 import { lireMontant } from "../montant-calc.mjs";
 import { formatDate, aujourdhui, arrondi } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
+import { blocReleveFiduciaire } from "./releve-banque.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
 import {
   STATUTS_MOUVEMENT, TYPES_PART, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
@@ -1447,6 +1448,7 @@ export async function vueBanque({ integre = null } = {}) {
       "div",
       { class: "banque-mois-vue" },
       h("div", { class: `banque-etat-mois ${s.pret ? "pret" : "pas-pret"}` }, icone(s.pret ? "coche" : "alerte", 18), s.pret ? tr("Mois prêt pour la fiduciaire : chaque mouvement est expliqué.") : pluriel(s.restant, N_("Il reste {n} mouvement à expliquer avant d'envoyer le mois."), N_("Il reste {n} mouvements à expliquer avant d'envoyer le mois."))),
+      blocReleveFiduciaire({ compte: compte(), periode: ecran.periode, d: ecran.d, argent, ouvrirMouvement: (id) => (large() && ((ecran.onglet = "mouvements"), (ecran.filtre = "tous"), changerAdresse()), ouvrir(id)), voirATraiter: () => ((ecran.onglet = "mouvements"), (ecran.filtre = "a_traiter"), changerAdresse(), rendre()) }),
       h("div", { class: "banque-mois-grille" },
         h("table", { class: "banque-synthese" }, h("caption", null, tr("Compte")),
           h("tbody", null, ligne(tr("Solde au début"), s.solde_debut), ligne(tr("Entrées"), s.entrees), ligne(tr("Sorties"), s.sorties), ligne(tr("Solde à la fin"), s.solde_fin, "total"))),

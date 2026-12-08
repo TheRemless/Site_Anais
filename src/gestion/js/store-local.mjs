@@ -2758,6 +2758,11 @@ export function creer() {
       const ids = new Set(dossiersVisibles().map((d) => d.id));
       return structuredClone(data.paiements.filter((p) => p.entite_id === entiteId && ids.has(p.dossier_id) && p.date >= du && p.date <= au));
     },
+    async paiementsParIds(ids) {
+      const voulus = new Set(ids);
+      const visibles = new Set(dossiersVisibles().map((d) => d.id));
+      return structuredClone(data.paiements.filter((p) => voulus.has(p.id) && visibles.has(p.dossier_id) && financesDe(p.entite_id)));
+    },
     async tousDocuments(entiteId) {
       if (!financesDe(entiteId)) return [];
       const ids = new Set(dossiersVisibles().map((x) => x.id));
