@@ -1,5 +1,5 @@
 // Tâches et rappels : un écran pour toute l'entreprise, une section dans chaque dossier, un résumé sur le tableau de bord.
-import { etat, peut, equipe, modifier, inserer, supprimer, entiteActive, nomClient, dossiersAnnules, tacheActive, tachesASupprimer, cleTachesASupprimer, toutesTaches, synchroniser } from "../etat.mjs";
+import { etat, peut, equipe, modifier, inserer, supprimer, entiteActive, nomClient, dossiersAnnules, tacheActive, tachesASupprimer, cleTachesASupprimer, tachesLaisseesAuLancement, toutesTaches, synchroniser } from "../etat.mjs";
 import { h, champ, modal, toast, vider } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { vide, lienDossier } from "./commun.mjs";
@@ -44,6 +44,7 @@ const garder = {
 };
 const suppressions = suppressionsDifferees({
   garder,
+  auLancement: tachesLaisseesAuLancement,
   supprimer: async (id) => {
     const base = await lireTache(id);
     const vue = vuesSupprimees.get(id);

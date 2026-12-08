@@ -53,6 +53,19 @@ test("pastille des tâches : une suppression qui attend ne compte plus et l'écr
     delete globalThis.localStorage;
   }
   const app = fs.readFileSync(path.join(RACINE, J, "app.mjs"), "utf8");
-  assert.match(app, /if \(aSupprimer\.length\) import\("\.\/views\/taches\.mjs"\)\.then\(\(m\) => m\.mesTaches\(\)\)/);
+  assert.match(app, /if \(tachesLaisseesAuLancement\(\)\.some\(\(id\) => aSupprimer\.includes\(id\)\)\) import\("\.\/views\/taches\.mjs"\)\.then\(\(m\) => m\.mesTaches\(\)\)/);
   assert.match(app, /!aSupprimer\.includes\(t\.id\)/);
+});
+
+test("deux onglets : un écran Tâches chargé tard ne reprend pas la suppression en cours de l'autre onglet", async () => {
+  const { suppressionsDifferees } = await import("../src/gestion/js/taches-calc.mjs");
+  let stockees = [];
+  const garder = { lire: () => stockees, ecrire: (ids) => (stockees = ids) };
+  const lancement = stockees; // rien n'attendait à l'ouverture de ce second onglet
+  const second = suppressionsDifferees({ garder, supprimer: async () => {}, auLancement: () => lancement });
+  stockees = ["t1"]; // le premier onglet supprime ensuite
+  assert.deepEqual(second.laissees(new Set(["t1"])), []);
+  // Ce qui attendait bien au lancement est toujours reproposé.
+  const rouvert = suppressionsDifferees({ garder, supprimer: async () => {}, auLancement: () => ["t1"] });
+  assert.deepEqual(rouvert.laissees(new Set(["t1"])), ["t1"]);
 });

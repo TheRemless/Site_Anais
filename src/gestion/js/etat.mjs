@@ -979,6 +979,10 @@ export function tachesASupprimer() {
     return [];
   }
 }
+// Ce qui attendait au premier affichage du menu : seul cela est repris. Lu plus tard, la liste contiendrait la suppression en cours d'un autre onglet,
+// que son « Annuler » ne pourrait plus empêcher.
+let laissees = null;
+export const tachesLaisseesAuLancement = () => (laissees ||= tachesASupprimer());
 export const partenaireDe = (id) => (id && etat.db.partenaires.find((p) => p.id === id)) || null;
 export const nomPartenaire = (id) => (partenaireDe(id) || {}).nom || "";
 export const netPrestation = (p) => etat.db.prestations_nets.find((n) => n.prestation_id === p.id) || null;

@@ -261,7 +261,7 @@ test("relecture 4 : la création complète contrôle les sièges (10 au plus, ch
   assert.equal(siegesIncomplets([{ ...p[0], sieges: 6, details: { sieges_bebe: 5 } }]).code, "e_sieges_max");
   assert.equal(avecSiegesRequis([tour], [{ ligneIds: ["l3"], details: {} }], { taxi: true })[0].siegesRequis, true, "chez Taxi, toute course");
   assert.match(lire("src/gestion/js/views/nouveau-excursions.mjs"), /for \(const e of erreursServices\(parService\)\) \{[\s\S]{0,700}noter\(/, "câblage : l'écran bloque sur ces erreurs");
-  // La création complète refuse les deux : le trajet de retour incomplet et les sièges à choisir (formulaires-calc.mjs).
+  // La création complète refuse les deux : le trajet de retour incomplet et les sièges à choisir (creation-voucher-calc.mjs).
   const { erreursServices } = await import("../src/gestion/js/creation-voucher-calc.mjs");
   assert.deepEqual(erreursServices([{ ...p[0], ligneIds: ["l1"] }, { ligneIds: ["l2"], details: { type_trajet: "retour_depart" } }]).map((e) => [e.index, e.suffixe, e.code]), [[0, "sieges", "e_sieges_choix"], [1, "programme-trajet", "e_programme"]]);
 });

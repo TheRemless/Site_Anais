@@ -63,7 +63,7 @@ export function pileAnnulable({ afficher }) {
 // (`executer`, appelé par pileAnnulable). « Annuler » avant cela ne perd rien : aucune écriture n'a eu lieu. Un échec la fait revenir.
 // `garder` : là où les suppressions en attente survivent à la fermeture de la page ({ lire(), ecrire(ids) }). Rien n'est écrit en urgence :
 // au lancement suivant elles sont de nouveau proposées, avec « Annuler ».
-export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {}, garder = { lire: () => [], ecrire: () => {} } }) {
+export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = () => {}, garder = { lire: () => [], ecrire: () => {} }, auLancement = null }) {
   const attente = new Map(); // id → { partie }
   let auDepart = null; // ce qui attendait au lancement : un autre onglet ouvert au même moment garde ses propres suppressions
   async function executer(id) {
@@ -102,7 +102,7 @@ export function suppressionsDifferees({ supprimer, reussie = () => {}, echec = (
     // Ce qu'une page précédente a laissé en attente, parmi les tâches connues : à reproposer.
     laissees(connues) {
       const gardees = garder.lire();
-      auDepart ||= gardees;
+      auDepart ||= auLancement ? auLancement() : gardees;
       return auDepart.filter((id) => gardees.includes(id) && !attente.has(id) && connues.has(id));
     },
   };
