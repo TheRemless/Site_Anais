@@ -1,5 +1,5 @@
 // Point du soir (22.11.2026), refait en V12 (02.12.2026) : une soirée se règle en un contrôle et un envoi.
-// Section de l'accueil de 17h à 6h et écran #/soir. Logique pure dans point-soir-calc.mjs.
+// Écran #/soir, ouvert depuis le menu. La variante « accueil » (onglet d'Aujourd'hui) n'est plus appelée depuis le 07.12.2026. Logique pure dans point-soir-calc.mjs.
 // Une ligne par client du lendemain avec ses envois (rappel, voucher) et leur état. Ce qui est sûr est coché, ce qui a un doute ne l'est pas.
 // Un écran de relecture montre ensemble destinataires, numéros et textes ; un seul bouton envoie ce qui est coché :
 //   - avec l'option WhatsApp (fenêtre de 24 h ouverte) : envoi groupé, progression, reprise sur échec, clé d'envoi unique par envoi ;
@@ -822,7 +822,7 @@ function ligneClient(l, maj) {
   // dessous) l'argent du dossier et les gestes Appeler et WhatsApp vers sa conversation (le rappel, lui, part par la relecture).
   const premier = l.services[0] && l.services[0].reservation;
   const tel = l.numero ? String(l.numero).replace(/[^\d+]/g, "") : "";
-  const pied = h("div", { class: "soir-pied" }, argentDuClient(l, joursDuPoint(jourLocal(), ajouterJours(jourLocal(), 1), heureLocale())), tel ? h("span", { class: "soir-contact" }, h("a", { class: "soir-ico", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: l.nom }), title: tr("Appeler") }, icone("telephone", 18)), h("a", { class: "soir-ico", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: l.nom }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
+  const pied = h("div", { class: "soir-pied" }, argentDuClient(l, joursDuPoint(jourLocal(), ajouterJours(jourLocal(), 1), heureLocale())), tel ? h("span", { class: "soir-contact" }, h("a", { class: "soir-ico", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: l.nom }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
   return h("li", { class: "soir-client" }, h("div", { class: "soir-h" }, h("time", null, (premier && premier.heure_pickup) || "—")), h("div", { class: "soir-corps" }, h("div", { class: "soir-client-tete" }, fiche, l.numero ? null : h("span", { class: "soir-numero" }, tr("Sans numéro"))), pied, ...alertes, h("ul", { class: "soir-services" }, ...services)));
 }
 const separerLieu = (t) => String(t).split("\n")[0];

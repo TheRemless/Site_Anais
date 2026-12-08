@@ -62,21 +62,19 @@ for (const { recherche, entreprise, langue, heure } of DEMOS) {
         await page.clock.setFixedTime(new Date(heure));
         await gestion.demo(recherche);
         if (entreprise) await gestion.entreprise(entreprise);
-        await expect(page.locator(".soir-relire")).toBeVisible();
       });
       test.afterEach(({ gestion }) => gestion.sain());
 
-      for (const adresse of ["#/", "#/soir"]) {
-        test(`${adresse} : la barre d'envoi reste entière, avec et sans le bandeau hors connexion`, async ({ gestion, page }) => {
-          await gestion.aller(adresse);
-          await expect(page.locator(".soir-relire")).toBeVisible();
-          await collerLaBarre(page);
-          await barreEntiere(page, "en ligne");
-          await couperLeReseau(page);
-          await pose(page);
-          await barreEntiere(page, "hors connexion");
-        });
-      }
+      // Depuis le 07.12.2026 le Point du soir n'est plus un onglet d'Aujourd'hui : la barre vit sur #/soir seulement.
+      test("#/soir : la barre d'envoi reste entière, avec et sans le bandeau hors connexion", async ({ gestion, page }) => {
+        await gestion.aller("#/soir");
+        await expect(page.locator(".soir-relire")).toBeVisible();
+        await collerLaBarre(page);
+        await barreEntiere(page, "en ligne");
+        await couperLeReseau(page);
+        await pose(page);
+        await barreEntiere(page, "hors connexion");
+      });
     });
   }
 
@@ -90,6 +88,7 @@ for (const { recherche, entreprise, langue, heure } of DEMOS) {
       await page.clock.setFixedTime(new Date(heure));
       await gestion.demo(recherche);
       if (entreprise) await gestion.entreprise(entreprise);
+      await gestion.aller("#/soir");
       await expect(page.locator(".soir-relire")).toBeVisible();
       await collerLaBarre(page);
       const p = await places(page);

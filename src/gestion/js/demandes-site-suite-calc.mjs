@@ -9,23 +9,9 @@
 //   - demande refusée ou classée : elle ne revient PAS à « à traiter » depuis l'application. La base l'interdit (déclencheur demandes_site_une_fois,
 //     migration 72, et règle d'écriture « statut <> nouvelle ») : il faudrait une fonction SQL avec verrou. Voir le rapport du lot Listes.
 
-import { numeroWhatsApp } from "./demandes-site-calc.mjs";
 import { PRODUITS_SITE } from "./site-produits.mjs";
 import { lieuRenseigne } from "./operations-calc.mjs";
 
-// Le numéro du bouton « Appeler » (D18) : celui de la feuille (E.164), sinon le numéro tapé tel quel (carte « à vérifier »), jamais complété ni deviné.
-// « 0041… » devient « +41… » ; ce qui n'est ni chiffre ni « + » de tête s'en va. Moins de 6 chiffres : pas de bouton. Un champ qui porte deux numéros
-// (« 079 123 45 67 / 044 555 66 77 », séparés par « / », « ; », une virgule, un retour à la ligne, « ou », « or » ou « et ») ou plus de 15 chiffres (le plus long
-// numéro international) n'est jamais collé en un seul : pas de bouton, la carte montre le texte tel que le client l'a tapé.
-export function numeroAppel(d) {
-  const n = numeroWhatsApp(d);
-  if (n) return n;
-  const morceaux = String((d && d.telephone_saisi) || "").split(/[/;,\n]|\s(?:ou|or|et|and)\s/i).filter((m) => m.replace(/\D/g, "").length >= 6);
-  if (morceaux.length !== 1) return "";
-  const brut = morceaux[0].replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "").replace(/^00/, "+");
-  const chiffres = brut.replace(/\D/g, "").length;
-  return chiffres >= 6 && chiffres <= 15 ? brut : "";
-}
 // Le voucher de cette demande aura-t-il besoin d'un lieu de pickup (la même règle que operations-calc.mjs, controlesVoucher) ? Pas une location ; pas non plus une
 // activité ni un billet de bateau (speedboat et ferry) sans heure de pickup, qui n'impriment aucune prise en charge. Un tour en bateau, un transfert, un taxi, un produit
 // inconnu : oui.

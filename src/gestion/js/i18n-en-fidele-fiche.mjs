@@ -7,7 +7,7 @@ export const EN_FIDELE_FICHE = {
   "Noter les envois de la confirmation": "Record confirmation sends",
   "Noter les envois des vouchers": "Record voucher sends",
   "Départ le {date}": "Leaving {date}",
-  "Sans numéro : pas d'appel, WhatsApp propose de copier le message.": "No number: no call, WhatsApp offers to copy the message.",
+  "Sans numéro : WhatsApp propose de copier le message.": "No number: WhatsApp offers to copy the message.",
   "Sections du dossier": "File sections",
   // Argent
   "Acompte attendu avant le": "Deposit due before",

@@ -535,8 +535,8 @@ export function listeDossiers() {
     const contact = (x) => {
       const n = x.r.client ? numerosClient(x.r.client.telephone) : { appel: "", whatsapp: "" };
       const nom = nomClient(x.r.client);
-      if (!n.appel && !n.whatsapp) return h("span", { class: "doux lst-sans-num" }, tr("Sans numéro"));
-      return h("span", { class: "lst-contact" }, n.appel ? h("a", { class: "bouton secondaire lst-ico", href: `tel:${n.appel}`, "aria-label": tr("Appeler {nom}", { nom }), title: tr("Appeler") }, icone("telephone", 18)) : null, n.whatsapp ? h("a", { class: "bouton secondaire lst-ico", href: `https://wa.me/${n.whatsapp}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }), title: tr("WhatsApp") }, icone("whatsapp", 18)) : null);
+      if (!n.whatsapp) return h("span", { class: "doux lst-sans-num" }, tr("Sans numéro"));
+      return h("span", { class: "lst-contact" }, n.whatsapp ? h("a", { class: "bouton secondaire lst-ico", href: `https://wa.me/${n.whatsapp}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }), title: tr("WhatsApp") }, icone("whatsapp", 18)) : null);
     };
     const groupe = (j) => vus.filter((x) => (x.s.date_service || "") === j);
     if (mobile()) {

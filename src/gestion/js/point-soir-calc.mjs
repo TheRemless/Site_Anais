@@ -1,4 +1,4 @@
-// Point du soir (22.11.2026, demande de Jérémy) : une section de l'accueil « Aujourd'hui », visible de 17h à 6h à l'heure de
+// Point du soir (22.11.2026, demande de Jérémy). Depuis le 07.12.2026 il n'est plus un onglet d'« Aujourd'hui » (relevé d'usage). Jours à l'heure de
 // l'organisation (organisations.fuseau, lu par contexte-org.mjs), et l'écran #/soir ouvert depuis le menu à toute heure. Rien n'y part tout seul et rien ne sonne sur le
 // téléphone : la notification de 18h (« N services demain ») et le rappel H-1 restent ceux de la fonction « rappels », intacte.
 // Trois listes :

@@ -2,7 +2,7 @@
 // Les données viennent des listes qui existent déjà (agenda, point du soir, À encaisser, Taxi hier, tâches) ; ce module ne fait que les ranger :
 // la journée en créneaux, ce qui est passé, la bande des sept jours, « Préparé pour vous » et les groupes de « À faire ».
 import { ajouterJours, fraisAvec } from "./operations-calc.mjs";
-import { heureNormalisee, minutesDe, annonceDe } from "./point-soir-calc.mjs";
+import { heureNormalisee, minutesDe } from "./point-soir-calc.mjs";
 
 export const NB_JOURS = 7;
 const SANS_HEURE = 24 * 60;
@@ -90,44 +90,16 @@ export function bande(reservations, ajd, { ecartes = new Set(), prestationDe = n
 // avec 0 jour de marge. Rend une Map id du partenaire → date de fin (ou null).
 export const partenairesEchus = (contrats) => new Map((contrats || []).filter((c) => c.passe).map((c) => [c.partenaire.id, c.fin || null]));
 
-// ---- Rappels de demain --------------------------------------------------------------------------------------------------------------
-// Les clients qui partent demain et n'ont pas reçu le rappel : une trace d'annonce (details.pickup_annonce) l'éteint, comme au Point du soir.
-export function rappelsDeDemain(reservations, demain, { ecartes = new Set(), prestationDe = null } = {}) {
-  const frais = fraisAvec(prestationDe);
-  const clients = new Map();
-  for (const r of reservations || []) {
-    if (r.date_service !== demain || r.statut === "annule" || ecartes.has(r.dossier_id) || frais(r)) continue;
-    const cle = r.dossier_id;
-    const g = clients.get(cle) || { dossierId: cle, annonce: true };
-    if (!annonceDe(r)) g.annonce = false;
-    clients.set(cle, g);
-  }
-  return [...clients.values()].filter((g) => !g.annonce);
-}
-
 // ---- Préparé pour vous --------------------------------------------------------------------------------------------------------------
-// Ce qui attend un toucher, sans rien envoyer. `n` : rappels (clients), vouchers, factures, confirmations (Taxi : le rappel de la veille).
-// Chaque ligne dit où elle mène : `cible` « soir » (le Point du soir) ou « afaire » (le groupe de À faire), `un` : le dossier quand il n'y en a qu'un.
-// Agence : `relances`, les soldes en retard à relancer (le groupe de À faire).
-export function preparePourVous({ rappels = 0, vouchers = [], factures = [], confirmations = 0, relances = 0, taxi = false } = {}) {
-  const lignes = [];
-  if (relances) lignes.push({ cle: "relances", n: relances, cible: "afaire" });
-  if (taxi) {
-    if (confirmations) lignes.push({ cle: "confirmations", n: confirmations, cible: "soir" });
-    return lignes;
-  }
-  if (rappels) lignes.push({ cle: "rappels", n: rappels, cible: "soir" });
-  if (vouchers.length) lignes.push({ cle: "vouchers", n: vouchers.length, cible: "afaire", un: vouchers.length === 1 ? vouchers[0].dossierId : null });
-  if (factures.length) lignes.push({ cle: "factures", n: factures.length, cible: "afaire", un: factures.length === 1 ? factures[0].dossierId : null });
-  return lignes;
-}
+// Ce qui attend un toucher chez l'Agence, sans rien envoyer : les soldes en retard à relancer (le groupe de À faire). Secret et Taxi n'ont plus
+// ce bloc (07.12.2026, relevé d'usage).
+export const preparePourVous = ({ relances = 0 } = {}) => (relances ? [{ cle: "relances", n: relances }] : []);
 
 // ---- À faire ------------------------------------------------------------------------------------------------------------------------
-// Un groupe par sorte de geste, avec son compteur. Un groupe vide n'existe pas. L'ordre est celui d'une journée : prévenir, envoyer, rendre, encaisser.
-// `rappelsDepart` : les rappels avant le départ (client, partenaire) des deux prochaines heures encore à faire, en tête : c'est le plus pressé.
-export const ORDRE_GROUPES = ["rappelsDepart", "vouchers", "factures", "remboursements", "encaissements", "commissions", "confirmations"];
-export function groupesAFaire({ rappelsDepart = [], vouchers = [], factures = [], remboursements = [], encaissements = [], commissions = [], confirmations = [] } = {}) {
-  const tous = { rappelsDepart, vouchers, factures, remboursements, encaissements, commissions, confirmations };
+// Un groupe par sorte de geste, avec son compteur. Un groupe vide n'existe pas. L'ordre est celui d'une journée : prévenir, renvoyer, rendre, encaisser.
+export const ORDRE_GROUPES = ["vouchers", "remboursements", "encaissements", "commissions"];
+export function groupesAFaire({ vouchers = [], remboursements = [], encaissements = [], commissions = [] } = {}) {
+  const tous = { vouchers, remboursements, encaissements, commissions };
   return ORDRE_GROUPES.map((cle) => ({ cle, items: tous[cle] })).filter((g) => g.items.length);
 }
 

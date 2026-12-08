@@ -7,7 +7,7 @@ import { chargerListesCss } from "./listes-css.mjs";
 import { tr, localeActive } from "../i18n.mjs";
 import { STATUTS_DEMANDE, titreDemande, chiffresDemandes } from "../demandes-site-calc.mjs";
 import { lieuRenseigne } from "../operations-calc.mjs";
-import { avancementDossier, casDeLaDemande, traceTraitement, numeroAppel, lieuExigePourDemande, refusRouvrir } from "../demandes-site-suite-calc.mjs";
+import { avancementDossier, casDeLaDemande, traceTraitement, lieuExigePourDemande, refusRouvrir } from "../demandes-site-suite-calc.mjs";
 
 const RAISONS = { paiement: () => tr("paiement reçu"), voucher: () => tr("voucher envoyé"), devis: () => tr("devis envoyé") };
 
@@ -20,13 +20,6 @@ function trace(d) {
   const nom = profil ? profil.nom || profil.email || "" : "";
   const statut = tr(STATUTS_DEMANDE[d.statut]);
   return h("p", { class: "aide dsite-trace" }, nom ? tr("{statut} le {quand} par {nom}", { statut, quand, nom }) : tr("{statut} le {quand}", { statut, quand }));
-}
-
-// « Appeler » : le même geste que sur Aujourd'hui et la fiche client (lien tel:, 44 px). Le numéro tapé sans indicatif (« à vérifier ») s'appelle tel qu'il est écrit.
-function appeler(d) {
-  const numero = numeroAppel(d);
-  // Dans la ligne de la maquette : une icône de 44 px, le mot « Appeler » reste pour le lecteur d'écran.
-  return numero ? h("p", { class: "dsite-joindre" }, h("a", { class: "bouton secondaire petit dsite-ico", href: `tel:${numero}`, "aria-label": tr("Appeler {nom}", { nom: d.nom || titreDemande(d) }), title: tr("Appeler") }, icone("telephone", 18), h("span", { class: "visuellement-cache" }, tr("Appeler")))) : null;
 }
 
 // Le lieu de pickup que le client n'a pas donné : sans lui, le voucher ne partira pas (D20). Dit dès la demande, pour le demander au client avant de confirmer.
@@ -57,7 +50,7 @@ export function suiteCarte(d) {
   const dossier = d.dossier_id ? ((etat.db && etat.db.dossiers) || []).find((x) => x.id === d.dossier_id) || null : null;
   const reservations = (etat.db && etat.db.reservations) || [];
   const cas = casDeLaDemande(d, { dossier, reservations });
-  return [appeler(d), lieuManquant(d), trace(d), ...(cas ? phrase(cas, dossier, reservations) : []), boutonRouvrir(d, dossier)].filter(Boolean);
+  return [lieuManquant(d), trace(d), ...(cas ? phrase(cas, dossier, reservations) : []), boutonRouvrir(d, dossier)].filter(Boolean);
 }
 
 // D18 (b) : « Remettre en attente » (maquette, demande traitée). La base relit la demande et son dossier sous verrou (migration 280) ; l'écran ne
