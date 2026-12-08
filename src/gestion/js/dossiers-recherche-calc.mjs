@@ -2,6 +2,8 @@
 
 const sansAccents = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const chiffres = (s) => String(s || "").replace(/\D/g, "");
+// Un numéro de vol ou une référence s'écrit avec ou sans espace ni tiret (« FD 3217 », « FD3217 », « LT-2211 », « lt2211 »).
+const serre = (s) => sansAccents(s).replace(/[\s.\/_-]+/g, "");
 
 // Les mots de la recherche, dans n'importe quel ordre : « keller scuba », « scuba keller » et « 0136 keller » trouvent le même dossier.
 export function motsRecherche(q) {
@@ -14,19 +16,26 @@ const FORME_TELEPHONE = /^[\d+().-]+$/;
 
 // Ce qu'on peut chercher dans un dossier : un texte (nom, référence, pays, intitulé, services, hôtels) et les chiffres de ses téléphones.
 // Aucun e-mail ni adresse complète : la recherche porte sur ce qu'on tape d'habitude, et rien de plus n'est gardé en mémoire.
-export function fondDeRecherche({ nom = "", ref = "", pays = "", bandeau = "", services = [], hotels = [], telephones = [] } = {}) {
+export function fondDeRecherche({ nom = "", ref = "", pays = "", bandeau = "", services = [], hotels = [], telephones = [], codes = [] } = {}) {
   return {
-    texte: sansAccents([nom, ref, pays, bandeau, ...services, ...hotels].filter(Boolean).join(" ")),
+    texte: sansAccents([nom, ref, pays, bandeau, ...services, ...hotels, ...codes].filter(Boolean).join(" ")),
     chiffres: telephones.map(chiffres).filter(Boolean),
+    codes: codes.map(serre).filter(Boolean),
   };
 }
+
+// Un code (vol, référence du prestataire) se retrouve écrit autrement : trois caractères au moins, pour qu'un tiret seul ne trouve pas tout.
+const dansCodes = (codes, mot) => {
+  const m = serre(mot);
+  return m.length >= 3 && (codes || []).some((c) => c.includes(m));
+};
 
 // Tous les mots doivent se retrouver (texte ou téléphone). Un numéro écrit avec le 0 national (« 079… ») retrouve le « +41 79… ».
 // Des morceaux de numéro séparés par des espaces (« 79 123 ») se lisent aussi d'un seul tenant, comme dans le téléphone ; ils se lisent
 // toujours un à un dans le texte (« 2026 0136 » retrouve la référence EX-2026-0136).
 export function dossierCorrespond(fond, mots) {
   if (!mots.length) return true;
-  const dansTexte = (mot) => fond.texte.includes(mot);
+  const dansTexte = (mot) => fond.texte.includes(mot) || dansCodes(fond.codes, mot);
   // Un numéro se cherche à partir de 5 chiffres (« 79 123 », « 0791234 ») ou par son indicatif (« +41 », « +66 8 »), jamais avec 3 ou 4
   // chiffres seuls : « 0136 » est une référence, pas un bout de téléphone. Le 0 national est retiré (« 079… » retrouve « +41 79… »).
   const dansTelephone = (brut) => {
@@ -73,6 +82,22 @@ export function recherchePartenaire(p, international = () => "") {
   };
 }
 
+// Ce qu'un client ou un prestataire cite d'un service : le numéro de vol et la référence donnée par le partenaire.
+const volsDe = (x) => (x.details && x.details.vol ? [String(x.details.vol)] : []);
+const referencesDe = (x) => (x.reference_partenaire ? [String(x.reference_partenaire)] : []);
+
+// Pourquoi un dossier est sorti : le vol ou la référence qui répond à la saisie, quand le nom et la référence du dossier ne suffisent pas.
+// Rend { type: "vol" | "reference", valeur } ou null.
+export function codeTrouve(reservations, q, dejaVisible = "") {
+  const mots = motsRecherche(q).filter((m) => !sansAccents(dejaVisible).includes(m));
+  if (!mots.length) return null;
+  for (const [type, lire] of [["vol", volsDe], ["reference", referencesDe]])
+    for (const x of reservations)
+      for (const valeur of lire(x))
+        if (mots.some((m) => sansAccents(valeur).includes(m) || dansCodes([serre(valeur)], m))) return { type, valeur };
+  return null;
+}
+
 // Les dossiers qui répondent à la recherche, tous onglets confondus. Les services et l'hôtel ne se lisent qu'une fois par appel.
 export function lignesTrouvees(resumes, q, { reservations = [], avecLieux = false, entiteId = null, nomClient = () => "" } = {}) {
   const mots = motsRecherche(q);
@@ -85,6 +110,6 @@ export function lignesTrouvees(resumes, q, { reservations = [], avecLieux = fals
     const rs = parDossier.get(r.dossier.id) || [];
     // L'adresse d'une fiche partagée d'une autre entreprise n'est pas un hôtel d'ici.
     const adresse = avecLieux && r.client && r.client.adresse && !(r.client.entite_id && r.client.entite_id !== entiteId) ? String(r.client.adresse).split("\n")[0] : "";
-    return dossierCorrespond(fondDeRecherche({ nom: nomClient(r.client), ref: r.dossier.ref, pays: r.dossier.pays, bandeau: r.dossier.bandeau, services: rs.map((x) => x.libelle), hotels: avecLieux ? [adresse, ...rs.map((x) => x.lieu_pickup)] : [], telephones: [r.client && r.client.telephone] }), mots);
+    return dossierCorrespond(fondDeRecherche({ nom: nomClient(r.client), ref: r.dossier.ref, pays: r.dossier.pays, bandeau: r.dossier.bandeau, services: rs.map((x) => x.libelle), codes: rs.flatMap((x) => [...volsDe(x), ...referencesDe(x)]), hotels: avecLieux ? [adresse, ...rs.flatMap((x) => [x.lieu_pickup, x.details && x.details.drop_off])] : [], telephones: [r.client && r.client.telephone] }), mots);
   });
 }

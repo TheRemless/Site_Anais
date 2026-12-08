@@ -330,7 +330,8 @@ function rebatir() {
 }
 
 // `naviguer: false` : l'adresse demandée est gardée (une notification qui ouvre un dossier d'une autre entreprise, « ?entite=… »).
-export function changerEntite(id, { naviguer = true } = {}) {
+// `vers` : l'écran à ouvrir dans la nouvelle entreprise (le sélecteur reste sur la liste ouverte, adresseApresEntreprise).
+export function changerEntite(id, { naviguer = true, vers = "#/" } = {}) {
   etat.entiteId = id;
   // Un changement d'entreprise choisi dans le bandeau quitte le voucher fait sous un autre logo.
   etat.voucherDepuis = null;
@@ -343,8 +344,8 @@ export function changerEntite(id, { naviguer = true } = {}) {
   }
   rebatir();
   if (!naviguer) return;
-  // Un dossier ouvert appartient à l'ancienne entreprise : on revient au tableau de bord.
-  if (location.hash && location.hash !== "#/") location.hash = "#/";
+  // Un dossier ouvert appartient à l'ancienne entreprise : on ouvre `vers`, le tableau de bord par défaut.
+  if ((location.hash || "#/") !== vers) location.hash = vers;
   else window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 

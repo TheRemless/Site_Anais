@@ -3,6 +3,7 @@
 import { etat, entitesAccessibles, changerEntite, moduleActif, modeExcursions, modeTaxi } from "./etat.mjs";
 import { h, modal, icone } from "./ui.mjs";
 import { tr } from "./i18n.mjs";
+import { adresseApresEntreprise } from "./coque-calc.mjs";
 
 // Feuille « Plus » du téléphone, fidèle à la maquette D (07.12.2026) : Clients, Partenaires, Conversations, Ce que l'Assistant a fait, Réglages,
 // Feuille du jour, Mon compte ; puis Mes retours et Ce que l'outil note ; puis les autres écrans ouverts à la personne (aucune entrée ne se perd) ;
@@ -52,7 +53,7 @@ function choixEntreprise(apres, peutQuitter) {
     h("div", { class: "plus-cases" }, liste.map((e) => h("label", { class: "plus-case" }, h("input", { type: "radio", name: "plus-entreprise", value: e.id, checked: e.id === etat.entiteId || null, onchange: async (ev) => {
       if (!(await peutQuitter())) return void (ev.target.checked = false);
       apres();
-      changerEntite(e.id);
+      changerEntite(e.id, { vers: adresseApresEntreprise(location.hash) });
     } }), h("span", null, e.nom))))
   );
 }

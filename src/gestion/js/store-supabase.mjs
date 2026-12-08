@@ -2069,11 +2069,15 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie(await sb.rpc("analyse_faits", { e: entiteId, debut, fin, jour, parties: parties || null }));
     },
     // Journal d'activité : les plus récentes d'abord, par pages (le journal peut devenir très long).
-    async journal({ entiteId, table, userId, avant, limite = 50 }) {
-      let q = sb.from("journal").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).limit(limite);
+    // `depuis` et `jusque` bornent les dates. La suite repart de la dernière ligne lue (instant et numéro) : un import ou une transaction
+    // donnent le même instant à plusieurs lignes, l'instant seul en sautait à la coupure d'une page.
+    async journal({ entiteId, table, userId, depuis, jusque, avant, avantId, limite = 50 }) {
+      let q = sb.from("journal").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limite);
       if (table) q = q.eq("table_name", table);
       if (userId) q = q.eq("user_id", userId);
-      if (avant) q = q.lt("created_at", avant);
+      if (depuis) q = q.gte("created_at", depuis);
+      if (jusque) q = q.lt("created_at", jusque);
+      if (avant) q = avantId == null ? q.lt("created_at", avant) : q.or(`created_at.lt."${avant}",and(created_at.eq."${avant}",id.lt.${Number(avantId)})`);
       const lignes = verifie(await q);
       const noms = new Map((await sb.rpc("equipe_de", { e: entiteId })).data?.map((p) => [p.user_id, p.nom || p.email]) || []);
       return lignes.map((l) => ({ ...l, auteur: noms.get(l.user_id) || null }));
