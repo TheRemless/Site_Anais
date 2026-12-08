@@ -416,3 +416,17 @@ export function detailDu(reservations, netDe) {
     .map((r) => ligneAPayer(r, netDe(r)))
     .sort((a, b) => Number(b.reste > 0) - Number(a.reste > 0) || String(a.reservation.date_service || "9999").localeCompare(String(b.reservation.date_service || "9999")));
 }
+
+// Le moyen du versement le plus récent fait à ce partenaire, parmi ceux encore proposés (`proposes`) ; "" quand rien ne le dit.
+export function dernierMoyen(reservations, netDe, partenaireId, proposes) {
+  if (!partenaireId) return "";
+  const faits = [];
+  for (const r of reservations || []) {
+    if (r.partenaire_id !== partenaireId) continue;
+    const n = netDe(r);
+    if (!n) continue;
+    const versements = versementsDe(n);
+    for (const v of versements.length ? versements : [{ date: n.paye_le, moyen: n.paye_moyen }]) if (v.moyen && proposes.includes(v.moyen)) faits.push({ date: String(v.date || ""), moyen: v.moyen });
+  }
+  return faits.sort((a, b) => a.date.localeCompare(b.date)).map((v) => v.moyen).pop() || "";
+}

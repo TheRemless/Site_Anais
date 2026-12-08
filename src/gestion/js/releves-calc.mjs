@@ -41,9 +41,10 @@ export function calculerLigne(l) {
   const base = { ...l, factures, facture, entree: 0, sortie: 0, part: null, reste_net: 0, reste_commission: 0, manque: [], signal: null };
   // Ligne qui ne porte que des factures : le prestataire a changé, ou le service est supprimé. Un total non nul reste à annuler par un avoir.
   if (l.origine !== "service") return { ...base, part: 0, signal: facture !== 0 ? "ecart" : null };
+  // Dossier en devise étrangère (migration 285) : « vente » est déjà le prix converti (vide tant qu'il n'est pas noté).
   const cible = cibleAgence(
-    { statut: l.annule ? "annule" : "", paye_sur_place: l.sur_place, montant_vente: l.vente, remise: l.remise },
-    l,
+    { statut: l.annule ? "annule" : "", paye_sur_place: l.sur_place, montant_vente: l.vente, remise: l.remise, devise_etrangere: l.devise_vente || null },
+    l.devise_vente ? { ...l, vente_convertie: l.vente } : l,
     { regle: l.client_regle, date: l.client_regle_le },
     facture
   );

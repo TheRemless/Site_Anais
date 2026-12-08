@@ -217,6 +217,7 @@
   "commencer_import(uuid,text,text,text,integer)": [
    "authenticated"
   ],
+  "commissions_sur_vente(uuid,boolean)": [],
   "comptabilite_reponses_nettoyer()": [],
   "conservation_jours(uuid,text)": [],
   "conservation_lire(uuid)": [
@@ -277,13 +278,13 @@
    "authenticated"
   ],
   "demande_essai_suivre()": [],
-  "demande_site_rouvrir(uuid)": [
-   "authenticated"
-  ],
   "demande_site_delier(uuid)": [
    "authenticated"
   ],
   "demande_site_relier(uuid,uuid)": [
+   "authenticated"
+  ],
+  "demande_site_rouvrir(uuid)": [
    "authenticated"
   ],
   "demander_fermeture(text)": [
@@ -293,6 +294,8 @@
   "deposer_demande_essai(jsonb,text,uuid)": [
    "service_role"
   ],
+  "devise_entreprise(uuid)": [],
+  "devise_vente_etrangere(uuid)": [],
   "documents_supprimes(uuid)": [
    "authenticated"
   ],
@@ -426,6 +429,9 @@
   "fiduciaire_releve_voit(uuid)": [
    "authenticated"
   ],
+  "fiduciaire_vente_convertie(uuid,numeric,numeric)": [
+   "authenticated"
+  ],
   "fiduciaire_voit(uuid,uuid)": [
    "authenticated"
   ],
@@ -439,6 +445,7 @@
   "garder_agent_brouillon(uuid,uuid,text,integer,bigint)": [
    "authenticated"
   ],
+  "garder_devise_dossier()": [],
   "garder_entite_client()": [
    "anon",
    "authenticated",
@@ -769,6 +776,7 @@
   "rejouer_effacements(jsonb,boolean,text)": [
    "service_role"
   ],
+  "releve_vente_convertie(uuid,numeric)": [],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
   "reserver_agent_conversation(uuid,text[])": [
@@ -839,6 +847,7 @@
    "service_role"
   ],
   "suivre_acces()": [],
+  "suivre_devise_dossier()": [],
   "suivre_nets_options_document()": [],
   "suivre_profil()": [],
   "suivre_role()": [],
@@ -872,6 +881,7 @@
    "authenticated"
   ],
   "valider_cartes_ameliorations_envoyees()": [],
+  "vente_convertie_valable(uuid)": [],
   "verifier_acces_partenaire()": [],
   "verifier_droits_role()": [],
   "voit_tout(uuid)": [

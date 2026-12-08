@@ -1,5 +1,7 @@
 // Démonstration : ce que font les fonctions de la migration 207 (fiduciaire_releve_lignes, preparer_releve_fiduciaire,
 // envoyer_releves_fiduciaire, retirer_envoi_releve_fiduciaire), sur les données du navigateur. Mêmes règles, mêmes messages d'erreur.
+import { venteConvertieValable } from "./devise-paiements-calc.mjs";
+import { deviseEtrangere } from "./fiduciaire-local.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 import { partRemise, initiales, cleDestinataire } from "./fiduciaire-calc.mjs";
 import { relevesAllumes } from "./releves-calc.mjs";
@@ -20,6 +22,12 @@ function remiseDe(data, r) {
     .sort((a, b) => String(b.date_emission || "").localeCompare(String(a.date_emission || "")) || String(b.created_at || "").localeCompare(String(a.created_at || "")))[0];
   return doc ? partRemise(doc.contenu, ids, r.montant_vente) : 0;
 }
+
+// Comme releve_vente_convertie (migration 285) : rien de plus sur les lignes des dossiers dans la devise de l'entreprise.
+const venteDansLAutreDevise = (data, ctx, r, n) => {
+  const devise = deviseEtrangere(data, ctx.resumeDe, r);
+  return devise ? { vente: venteConvertieValable(n, { vente: r.montant_vente, devise, remise: remiseDe(data, r) }), vente_origine: r.montant_vente ?? null, devise_vente: devise, remise: 0 } : {};
+};
 
 export function releveLignesLocales(data, ctx, entiteId, mois) {
   exiger(ctx, entiteId);
@@ -66,6 +74,7 @@ export function releveLignesLocales(data, ctx, entiteId, mois) {
         client_regle: !!rs && Number(rs.total) > 0 && Number(rs.recu) >= Number(rs.total),
         client_regle_le: paiements.length ? paiements.map((x) => x.date).sort().at(-1) : null,
         factures: g ? g.factures : [],
+        ...venteDansLAutreDevise(data, ctx, r, n),
       },
     });
   }

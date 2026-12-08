@@ -15,6 +15,8 @@ const PAR_MOTIF = {
   commission_non_recue: { type: "lien", vers: "encaisser", libelle: N_("Encaisser la commission") },
   date_reception: { type: "lien", vers: "encaisser", libelle: N_("Compléter la date de réception") },
   prix_vente: { type: "lien", vers: "dossier", libelle: N_("Compléter le prix de vente") },
+  // Dossier en devise étrangère (migration 285) : la saisie se fait ici ; sans les droits, le dossier montre la devise.
+  prix_vente_devise: { type: "convertir", libelle: N_("Noter le prix converti") },
   marge_nulle: { type: "lien", vers: "dossier", libelle: N_("Revoir le prix de vente et le net") },
   service_supprime: { type: "lien", vers: "fiduciaire", libelle: N_("Voir les factures à annuler") },
   partenaire_change: { type: "lien", vers: "fiduciaire", libelle: N_("Voir les factures à annuler") },
@@ -34,13 +36,13 @@ export function avecMotifSortie(l, attend) {
 // `ctx` : { dossierId (du service, ou null s'il n'est pas chargé), nets (droit « prix nets »), ecrit (droit d'écrire les dossiers),
 //   reste (ce qui reste à payer au prestataire, null si inconnu), banque (l'écran Banque est visible), sortiBanque (montant déjà sorti
 //   en banque pour ce net), sortiLe (date de cette sortie), aNoter (sortie en attente à laquelle on peut répondre ici),
-//   question (ce qui est noté à la main en fait-il partie ? les deux réponses se donnent ici aussi) }.
+//   question (ce qui est noté à la main en fait-il partie ? les deux réponses se donnent ici aussi), gere (droit « fiduciaire.gerer ») }.
 // Renvoie [{ code, type, libelle, href?, secondaire? }], sans doublon : deux motifs qui mènent au même écran font un seul bouton.
 export function actionsManque(l, ctx = {}) {
   const sortie = [];
   const vus = new Set();
   const ajouter = (a) => {
-    const cle = a.type === "payer" ? "payer" : a.href;
+    const cle = a.type === "lien" ? a.href : a.type;
     if (vus.has(cle)) return;
     vus.add(cle);
     sortie.push(a);
@@ -63,6 +65,11 @@ export function actionsManque(l, ctx = {}) {
         const m = mois(ctx.sortiLe) || mois(l.date_service);
         ajouter({ code, type: "lien", secondaire: true, href: m ? `#/banque?mois=${m}` : "#/banque", libelle: N_("Voir la sortie dans la Banque") });
       }
+      continue;
+    }
+    if (regle.type === "convertir") {
+      if (ctx.nets && ctx.gere) ajouter({ code, type: "convertir", libelle: regle.libelle });
+      else if (dossier) ajouter({ code, type: "lien", href: dossier, libelle: N_("Voir le dossier") });
       continue;
     }
     if (regle.type === "payer") {

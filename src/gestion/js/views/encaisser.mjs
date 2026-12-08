@@ -3,7 +3,7 @@
 // Les commissions se rapprochent dossier par dossier : Anaïs coche ce que le partenaire a payé et encaisse la sélection (encaisser-commissions.mjs).
 import { naviguer, nomClient } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
-import { clientsQuiDoivent, departDe } from "../comptabilite-calc.mjs";
+import { clientsQuiDoivent, departDe, aRendreAuClient } from "../comptabilite-calc.mjs";
 import { h } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { vide } from "./commun.mjs";
@@ -30,7 +30,7 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
   const devise = reglages().devise;
   // Remboursements à traiter (migration 131) : ce que la base a compté au-delà de ce qui reste dû après une annulation
   // (dossiers_resume.a_rembourser), pour tous les dossiers, ouverts ou non. Chacun dans la devise de son dossier.
-  const aRembourser = voitClients ? resumes().filter((r) => Number(r.dossier.a_rembourser) > 0).map((r) => ({ dossier: r.dossier, client: r.client, montant: Number(r.dossier.a_rembourser), devise: r.devise || devise })) : [];
+  const aRembourser = voitClients ? resumes().filter((r) => aRendreAuClient(r) > 0).map((r) => ({ dossier: r.dossier, client: r.client, montant: aRendreAuClient(r), devise: r.devise || devise, annule: Number(r.dossier.a_rembourser) > 0 })) : [];
 
   // ---- Les commissions : par partenaire puis par dossier, voir encaisser-commissions.mjs ----
   const commissions = voitCommissions ? sectionCommissions({ rafraichir, ecrit, cx, compte: (r) => dans(r.date_service), integre }) : null;
@@ -71,6 +71,7 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
     }).noeud;
 
   const chiffre = (libelle, valeur, detail) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, libelle), h("p", { class: "chiffre-valeur" }, valeur), h("p", { class: "chiffre-detail" }, detail || " "));
+  const sansFacture = modeExcursions() ? [] : dus.filter((r) => !r.dossier.a_facture);
   const rienADire = !dus.length && !aRembourser.length && (!commissions || commissions.rien);
 
   const racine = h(
@@ -80,15 +81,20 @@ export function vueEncaisser({ cx = contexteEntreprise(), integre = null } = {})
     h(
       "div",
       { class: "chiffres compacts" },
-      voitClients ? chiffre(tr("Clients"), formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), devise), pluriel(dus.length, N_("dossier à régler"), N_("dossiers à régler"))) : null,
-      commissions ? chiffre(tr("Commissions"), prix(commissions.total), pluriel(commissions.nbPartenaires, N_("partenaire doit une commission"), N_("partenaires doivent une commission"))) : null
+      // Statistiques et la vue d'ensemble ne comptent que les factures : l'écart avec ce total se lit ici (audit argent du 07.12.2026).
+      voitClients ? chiffre(tr("Clients"), formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), devise), [pluriel(dus.length, N_("dossier à régler"), N_("dossiers à régler")), sansFacture.length ? tr("dont {montant} pas encore facturés", { montant: formatSommes(sansFacture.map((r) => ({ montant: r.reste, devise: r.devise })), devise) }) : null].filter(Boolean).join(", ")) : null,
+      commissions ? chiffre(tr("Commissions"), prix(commissions.total), commissions.nbVenir ? tr("{faits} à encaisser, {venir} à venir", { faits: commissions.nbFaits, venir: commissions.nbVenir }) : pluriel(commissions.nbPartenaires, N_("partenaire doit une commission"), N_("partenaires doivent une commission"))) : null
     ),
     // Toujours là, même sans commission en attente : une règle de partenaire posée ou changée après coup se rattrape d'ici (pas en Taxi, où la commission se saisit à la main).
     voitCommissions && ecrit && !modeTaxi() ? bandeauRecalcul(rafraichir, cx) : null,
     rienADire ? vide(tr("Rien à encaisser"), modeTaxi() ? tr("Aucune commission n'est en attente.") : modeExcursions() ? tr("Les clients ont tout payé et aucune commission n'est en attente.") : tr("Les clients ont tout payé.")) : null,
     dus.length ? h("section", null, h("h2", null, tr("Les clients doivent")), listeClients()) : null,
     aRembourser.length
-      ? h("section", null, h("h2", null, tr("Remboursements à traiter")), h("p", { class: "aide" }, tr("Reçu au-delà de ce qui reste dû après une annulation : à rembourser au client, puis à enregistrer comme remboursement dans le dossier.")), h("ul", { class: "liste-simple" }, aRembourser.map((x) => h("li", null, h("a", { href: lien(`#/dossier/${x.dossier.id}`) }, `${x.dossier.ref} · ${nomClient(x.client)}`), " · ", h("strong", null, formatMontant(x.montant, x.devise))))))
+      ? h("section", { class: "a-rembourser" }, h("h2", null, tr("Remboursements à traiter")), h("p", { class: "aide" }, tr("Reçu en trop, ou avant une annulation : à rembourser au client, puis à noter comme remboursement.")),
+          h("ul", { class: "a-rendre" }, aRembourser.map((x) => h("li", null,
+            h("div", null, h("a", { href: lien(`#/dossier/${x.dossier.id}`) }, `${x.dossier.ref} · ${nomClient(x.client)}`), h("span", { class: "aide" }, x.annule ? tr("annulation") : tr("payé en trop"))),
+            h("strong", null, formatMontant(x.montant, x.devise)),
+            peut("paiements.ecrire") ? h("a", { class: "bouton secondaire petit", href: lien(`#/dossier/${x.dossier.id}?paiement=rembourser`), "aria-label": tr("Noter le remboursement de {client}", { client: nomClient(x.client) }) }, tr("Noter le remboursement")) : null))))
       : null,
     commissions ? commissions.noeud : null
   );

@@ -186,8 +186,9 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   const M263 = "migration-263-cartes-argent.sql"; // demande la 255 et la 261
   const M270 = "migration-270-annulation-groupee.sql"; // demande la 263 (et la 271 la 270)
   const M271 = "migration-271-defaire-cartes.sql";
+  const M285 = "migration-285-devises-justes.sql"; // complète les fonctions de la 222 en place
   const M255 = "migration-255-nets-suivi-banque.sql";
-  for (const f of migrations.filter((n) => ![M222, M255, M261, M263, M270, M271].includes(n))) await a.exec(lire(f));
+  for (const f of migrations.filter((n) => ![M222, M255, M261, M263, M270, M271, M285].includes(n))) await a.exec(lire(f));
   const q = async (sql, p = []) => (await a.query(sql, p)).rows[0];
   const e = (await q("select id from entites where slug = 'secret' and organisation_id = $1", [ZWALD])).id;
   await a.query("insert into reglages (entite_id, valeur) values ($1, $2) on conflict (entite_id) do update set valeur = excluded.valeur", [e, JSON.stringify({ fonctionnement: "excursions", devise: "EUR", emetteur: { nom: "Example Agency" }, fiduciaire: { disponible: true, actif: true, releves: true } })]);
@@ -212,7 +213,7 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   await a.exec(lire(M255));
   await a.exec(lire(M261));
   await a.exec(lire(M263));
-  for (const f of [M270, M271].filter((x) => migrations.includes(x))) await a.exec(lire(f));
+  for (const f of [M270, M271, M285].filter((x) => migrations.includes(x))) await a.exec(lire(f));
   // La comparaison d'envoyer_releves_fiduciaire, lue directement (fonction interne : jouée par le propriétaire, au nom de la personne).
   await a.exec(`select set_config('request.jwt.claim.sub', '${root}', false)`);
   const memes = (await q("select (contenu -> 'lignes') = fiduciaire_releve_partenaire(entite_id, partenaire_cle, mois) m from fiduciaire_releves where id = $1", [id])).m;

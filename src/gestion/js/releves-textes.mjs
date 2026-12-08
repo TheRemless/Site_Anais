@@ -56,6 +56,7 @@ const RAISONS = {
   commission_non_recue: "commission not received yet",
   date_reception: "reception date missing",
   prix_vente: "sale price missing",
+  prix_vente_devise: "sale price in company currency missing",
   client_non_solde: "client has not paid in full",
   prestataire_non_paye: "no payment to the provider recorded",
   prestataire_partiel: "provider recorded as paid in part",
@@ -73,6 +74,8 @@ export function notesLigne(l) {
   const notes = [];
   if (l.origine === "autre") notes.push("Provider changed on this service: only the documents issued to you are listed");
   if (l.origine === "supprime") notes.push("Service deleted: only the documents issued are listed");
+  // Dossier vendu dans une autre devise (migration 285) : la colonne « Sale » porte le prix converti, la note dit le prix d'origine.
+  if (l.devise_vente && l.vente_origine !== null && l.vente_origine !== undefined) notes.push(`Sold ${l.devise_vente} ${montantEn(l.vente_origine)}`);
   // La vente d'un service annulé reste visible, barrée sur le PDF, et la ligne dit qu'elle n'entre pas dans le total (R468-13). Le net et la
   // commission d'un annulé, eux, comptent : la mention ne parle que de la vente.
   if (l.annule) notes.push(l.origine === "service" && l.vente !== null && l.vente !== undefined && l.vente !== "" ? "Cancelled, sale not in the total" : "Cancelled");

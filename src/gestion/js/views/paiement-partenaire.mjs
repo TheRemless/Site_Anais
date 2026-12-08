@@ -8,7 +8,7 @@ import { h, champ, modal, confirmer, toast, erreurChamp } from "../ui.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { uid } from "../defauts.mjs";
-import { aPayerDuDossier, ligneAPayer, compteDansDu, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, attentesParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX } from "../paiements-partenaire-calc.mjs";
+import { aPayerDuDossier, ligneAPayer, compteDansDu, erreurPaiement, totalAPayer, refusPerime, reponsePerdue, conflitPassager, vuPourAnnuler, sortisParNet, attentesParNet, netAvecBanque, payable, dejaNote, reponseSortie, reponseSortieFaite, reponsesSortie, MOYEN_SORTIE_BANQUE, NOTE_PAIEMENT_MAX, dernierMoyen } from "../paiements-partenaire-calc.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
@@ -152,7 +152,7 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
   const dues = (lignes || []).map((l) => (sortieDejaNotee ? dejaNote(l) : l)).filter(payable);
   if (!dues.length) return toast((lignes || []).some((l) => l.aNoter > 0 || l.question) ? ERREURS.sortie() : ERREURS.rien());
   const seul = dues.length === 1;
-  const { prix, reglages, nomPartenaire } = contexteDeLaLigne(dues[0].reservation);
+  const { prix, reglages, nomPartenaire, db, netReservation } = contexteDeLaLigne(dues[0].reservation);
   // Le jour dans le fuseau de l'organisation, pas celui de l'appareil (relecture R404-07) : depuis l'Europe en soirée, la date d'un
   // virement fait le jour même en Thaïlande était refusée comme future. La base contrôle avec le même jour (jour_organisation).
   const ajd = jourLocal();
@@ -169,6 +169,8 @@ export function ouvrirPaiementPartenaire(lignes, { apres = () => {}, sortieDejaN
   const date = h("input", { id: "pp-date", type: "date", value: ajd, max: ajd, required: true });
   const moyens = ((reglages().listes || {}).moyens || []).filter((m) => !m.archive);
   const moyen = h("select", { id: "pp-moyen" }, h("option", { value: "" }, tr("Non précisé")), moyens.map((m) => h("option", { value: m.id }, tr(m.label))));
+  // Le dernier moyen utilisé avec ce partenaire : sans moyen noté, la banque ne retrouve aucun paiement. Il reste modifiable.
+  moyen.value = dernierMoyen(db.reservations, netReservation, dues[0].partenaire_id, moyens.map((m) => m.id));
   const note = h("input", { id: "pp-note", maxlength: NOTE_PAIEMENT_MAX });
   const bouton = h("button", { type: "submit", class: "principal" }, tr("Enregistrer le paiement"));
   const CHAMPS = { montant, date, note };

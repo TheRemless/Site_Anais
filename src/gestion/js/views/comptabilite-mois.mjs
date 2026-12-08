@@ -175,8 +175,13 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
     const textes = TEXTES_POSTES[x.sens];
     const argent = (n) => contexteEntreprise(g.ids[0]).formatMontant(n, g.devise);
     const signe = (n) => (n < 0 ? `− ${argent(-n)}` : `+ ${argent(n)}`);
+    // « Moyen pas noté » : le même moyen pour tous d'un geste, la fenêtre le dit avant d'écrire.
+    const toutNoter = (liste) => {
+      const visees = liste.filter((l) => l.geste && l.reservation && contexteDeLaLigne(l.reservation).peut("dossiers.ecrire"));
+      return visees.length > 1 ? h("button", { class: "bouton secondaire petit compta-tout-noter", type: "button", onclick: async () => (await import("./comptabilite-gestes.mjs")).noterMoyen(visees.map((l) => ({ ...l, sens: x.sens, sans: true })), () => naviguer(location.hash)) }, tr("Noter le même moyen pour les {n}", { n: visees.length })) : null;
+    };
     const ligne = (libelle, valeur, { classe = "", liste = null } = {}) =>
-      h("li", { class: classe }, liste && liste.length ? h("details", null, h("summary", null, h("span", null, libelle, icone("chevron", 16)), h("strong", null, valeur)), listeCourte(liste, (l) => h("li", null, l.reservation ? lienService(l.reservation) : h("span", null, tr("Service supprimé ou hors de vos droits")), l.geste && l.reservation && contexteDeLaLigne(l.reservation).peut("dossiers.ecrire") ? h("button", { class: "lien", type: "button", onclick: async () => (await import("./comptabilite-gestes.mjs")).noterMoyen([{ ...l, sens: x.sens, sans: true }], () => naviguer(location.hash)) }, tr("Noter le moyen")) : null, h("b", null, l.texte || argent(l.montant))))) : h("div", null, h("span", null, libelle), h("strong", null, valeur)));
+      h("li", { class: classe }, liste && liste.length ? h("details", null, h("summary", null, h("span", null, libelle, icone("chevron", 16)), h("strong", null, valeur)), listeCourte(liste, (l) => h("li", null, l.reservation ? lienService(l.reservation) : h("span", null, tr("Service supprimé ou hors de vos droits")), l.geste && l.reservation && contexteDeLaLigne(l.reservation).peut("dossiers.ecrire") ? h("button", { class: "lien", type: "button", onclick: async () => (await import("./comptabilite-gestes.mjs")).noterMoyen([{ ...l, sens: x.sens, sans: true }], () => naviguer(location.hash)) }, tr("Noter le moyen")) : null, h("b", null, l.texte || argent(l.montant)))), toutNoter(liste)) : h("div", null, h("span", null, libelle), h("strong", null, valeur)));
     const ecarts = x.lignes.map((l) => ({ ...l, texte: signe(l.ecart), quoi: tr(TEXTES_ECARTS[x.sens][l.type]) }));
     const restants = x.sens === "commission" ? g.aExpliquer.entrees : g.aExpliquer.sorties;
     const provisoire = g.manquants.length > 0;
@@ -219,10 +224,13 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
       x.sens === "commission"
         ? x.banque === null ? tr("{total} reçues", { total: argent(x.total) }) : tr("{total} reçues, {banque} retrouvées en banque", { total: argent(x.total), banque: argent(x.banque) })
         : x.banque === null ? tr("{total} versés", { total: argent(x.total) }) : tr("{total} versés, {banque} retrouvés en banque", { total: argent(x.total), banque: argent(x.banque) });
+    // Un montant sans moyen noté n'est comparé à rien : « Tout est retrouvé » serait faux (audit argent du 07.12.2026).
+    const sansMoyen = x.apart.filter((p) => p.cle === "sans").reduce((s, p) => s + Math.abs(p.montant), 0);
     const etatSujet = x.ecart
       ? h("span", { class: "compta-attention" }, tr("Écart {montant}", { montant: argent(Math.abs(x.ecart)) }))
       : x.banque === null ? h("span", { class: "compta-doux" }, tr("Rien à comparer"))
-      : x.total || x.banque ? h("span", { class: "compta-ok" }, tr("Tout est retrouvé"))
+      : sansMoyen ? h("span", { class: "compta-attention" }, tr("{montant} sans moyen noté", { montant: argent(sansMoyen) }))
+      : x.banque ? h("span", { class: "compta-ok" }, tr("Tout est retrouvé"))
       : h("span", { class: "compta-doux" }, tr("Rien à retrouver"));
     return h("li", null, h("details", { class: "compta-sujet", open: sujetsOuverts.has(x.sens) || null, ontoggle: (ev) => (ev.target.open ? sujetsOuverts.add(x.sens) : sujetsOuverts.delete(x.sens)) }, h("summary", null, h("span", { class: "compta-s-t" }, h("b", null, x.sens === "commission" ? tr("Commissions") : tr("Partenaires")), h("span", null, phrase)), h("span", { class: "compta-s-e" }, etatSujet), icone("chevron", 18)), tableau(g, x)));
   };

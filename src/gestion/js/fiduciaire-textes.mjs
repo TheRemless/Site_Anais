@@ -50,6 +50,7 @@ export const MANQUE = {
   commission_non_recue: N_("La commission n'est pas encore reçue"),
   date_reception: N_("La date de réception de la commission manque"),
   prix_vente: N_("Le prix de vente du service manque"),
+  prix_vente_devise: N_("Dossier en autre devise : notez le prix converti"),
   client_non_solde: N_("Le client n'a pas encore tout payé"),
   prestataire_non_paye: N_("Le prestataire n'est pas encore payé (net payé et date)"),
   prestataire_partiel: N_("Le prestataire n'est noté payé qu'en partie"),

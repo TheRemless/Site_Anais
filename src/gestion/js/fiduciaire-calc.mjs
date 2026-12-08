@@ -73,12 +73,12 @@ function dernierVersement(n) {
   return liste.length > 1 ? liste.reduce((d, v) => plusTard(d, v.date || null), n.paye_le || null) : n.paye_le || null;
 }
 
-// reservation : { statut, paye_sur_place, montant_vente, remise (part de la remise, 0 par défaut), dossier_annule }
+// reservation : { statut, paye_sur_place, montant_vente, remise (part de la remise, 0 par défaut), dossier_annule, devise_etrangere (devise du dossier si elle n'est pas celle de l'entreprise) }
 // net         : { net_prevu, net_paye, paye_le, paye_versements, commission_prevue, commission_recue, commission_recue_le, commission_partielle_le } (ou null sans le droit « nets » : le calcul se fait alors dans la base)
 // paiement    : { regle, date } pour le client : tout payé, et date du dernier paiement
 // deja        : montant déjà facturé pour ce service au prestataire actuel (factures moins avoirs)
 // Renvoie { cas, cible, date, pret, manque, ecart, a_revoir } : `cible` est le montant total qui doit avoir été facturé pour ce service.
-// `manque` : codes de ce qui empêche de facturer (commission_non_recue, date_reception, prix_vente, client_non_solde, prestataire_non_paye, prestataire_partiel, sortie_banque_attend, marge_nulle), traduits par l'écran.
+// `manque` : codes de ce qui empêche de facturer (commission_non_recue, date_reception, prix_vente, prix_vente_devise, client_non_solde, prestataire_non_paye, prestataire_partiel, sortie_banque_attend, marge_nulle), traduits par l'écran.
 export function cibleAgence(reservation, net, paiement, deja = 0) {
   const r = reservation || {};
   const n = net || {};
@@ -105,10 +105,13 @@ export function cibleAgence(reservation, net, paiement, deja = 0) {
     // Annulé et remboursé (le service ou tout le dossier) : plus de marge. S'il y avait une facture, un avoir la ramène à zéro.
     sortie.pret = dejaFacture > 0;
   } else {
-    const brute = nombre(r.montant_vente);
-    const vente = brute === null ? null : arrondi(brute - (nombre(r.remise) || 0));
+    // Dossier vendu dans une autre devise (migration 285) : le prix de vente est dans la devise du dossier, le net dans celle de
+    // l'entreprise. Seul le prix converti, noté à la main, remise déduite, permet une marge.
+    const etrangere = !!r.devise_etrangere;
+    const brute = nombre(etrangere ? n.vente_convertie : r.montant_vente);
+    const vente = brute === null ? null : arrondi(brute - (etrangere ? 0 : nombre(r.remise) || 0));
     const netPaye = nombre(n.net_paye);
-    if (vente === null) sortie.manque.push("prix_vente");
+    if (vente === null) sortie.manque.push(etrangere ? "prix_vente_devise" : "prix_vente");
     if (!paiement || !paiement.regle) sortie.manque.push("client_non_solde");
     // Payé en partie n'est pas « payé » : la marge calculée sur un acompte serait trop haute.
     const reste = resteNet(n.net_prevu, netPaye);

@@ -46,7 +46,8 @@ export function rolesDuService(lignes, langue = "en") {
   const mots = { driver: fr ? ["conducteur", "conducteurs"] : ["driver", "drivers"], passenger: fr ? ["passager", "passagers"] : ["passenger", "passengers"] };
   return ["driver", "passenger"].filter((k) => compte[k] > 0).map((k) => `${compte[k]} ${mots[k][compte[k] > 1 ? 1 : 0]}`).join(" + ");
 }
-export function reservationsDepuisDocument(doc, { existantes = [], uid = nouvelId, regleDe = null, prestationDe = null } = {}) {
+// `venteEtrangere` : le document est dans une autre devise que l'entreprise, aucune commission ne se calcule d'après son prix (migration 285).
+export function reservationsDepuisDocument(doc, { existantes = [], uid = nouvelId, regleDe = null, prestationDe = null, venteEtrangere = false } = {}) {
   const deja = new Set(existantes.flatMap((r) => [r.ligne_id, ...((r.details && r.details.lignes_ids) || [])]));
   const groupes = new Map();
   const lignesDoc = (doc.contenu && doc.contenu.lignes) || [];
@@ -113,7 +114,7 @@ export function reservationsDepuisDocument(doc, { existantes = [], uid = nouvelI
       // le net prévu reste vide plutôt que la somme des seuls nets connus. Le service apparaît alors dans « À vérifier ».
       net: netCompletDe(g) ? g.net : null,
       // Service payé sur place : la commission attendue se calcule d'après la règle du partenaire (`regleDe(partenaire_id)`), seulement quand elle est connue.
-      ...commissionDuGroupe(g, l, regleDe),
+      ...commissionDuGroupe(venteEtrangere ? { ...g, vente: null } : g, l, regleDe),
       // Les personnes viennent des participants gardés sur la ligne : celles du dossier ne les remplacent pas.
       ...(participants ? { participants: true } : {}),
     };
@@ -333,20 +334,27 @@ export function agenda(reservations, ajd, ecartees = new Set(), { netDe = () => 
 
 // Dû aux partenaires : par partenaire et par mois du service, hors annulées. `netDe(r)` renvoie la ligne de nets ou null.
 // La marge n'est calculée que sur les réservations dont le net est connu : une vente sans net ne doit pas gonfler la marge.
-export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
+// `venteDe(r, net)` : le prix de vente dans la devise de l'entreprise, ou null quand le dossier est dans une autre devise et que le prix
+// converti manque (migration 285) : le service compte dans le dû, jamais dans « Vendu » ni dans la marge.
+export function duParPartenaire(reservations, netDe, ecartees = new Set(), venteDe = (r, _net) => Number(r.montant_vente) || 0) {
   const groupes = new Map();
   for (const r of reservations) {
     // Un service payé sur place au prestataire ne lui est rien dû : c'est lui qui nous reverse une commission (voir commissionsARecevoir).
     if (r.statut === "annule" || ecartees.has(r.dossier_id) || r.paye_sur_place) continue;
     const mois = (r.date_service || "").slice(0, 7) || "sans-date";
     const cle = `${r.partenaire_id || ""}|${mois}`;
-    const g = groupes.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
+    const g = groupes.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, netMarge: 0, autreDevise: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
     const n = netDe(r);
     g.nb++;
-    g.vente += Number(r.montant_vente) || 0;
+    const vente = venteDe(r, n);
+    if (vente === null) g.autreDevise++;
+    else g.vente += vente;
     if (n && n.net_prevu !== null && n.net_prevu !== undefined) {
       g.net_prevu += Number(n.net_prevu);
-      g.venteAvecNet += Number(r.montant_vente) || 0;
+      if (vente !== null) {
+        g.venteAvecNet += vente;
+        g.netMarge += Number(n.net_prevu);
+      }
     } else g.sansNet++;
     // Banque (migration 217, RB-02) : `n.sorti_banque`, ce que la banque a déjà sorti pour ce net. sortieBanque dit ce qui compte comme
     // payé (jamais la somme du noté et de la sortie quand c'est le même argent, jamais la sortie seule quand un paiement d'un autre
@@ -367,7 +375,7 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
     groupes.set(cle, g);
   }
   return [...groupes.values()]
-    .map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), marge: arr(g.venteAvecNet - g.net_prevu) }))
+    .map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), netMarge: arr(g.netMarge), marge: arr(g.venteAvecNet - g.netMarge) }))
     .sort((a, b) => b.mois.localeCompare(a.mois) || (b.reste - a.reste));
 }
 
@@ -452,7 +460,7 @@ export function commissionPrevue(regle, { vente = null, net = null, adultes = 0,
 export const correctionEnVigueur = (n) =>
   !!(n && n.commission_corrigee_le) && n.commission_apres_correction !== null && n.commission_apres_correction !== undefined && n.commission_prevue !== null && n.commission_prevue !== undefined && Math.round(Number(n.commission_prevue) * 100) === Math.round(Number(n.commission_apres_correction) * 100);
 
-export function recalculerCommissions(reservations, { regleDe, netDe = () => null, ecartees = new Set() }, { partenaireId = null, seulementVides = false } = {}) {
+export function recalculerCommissions(reservations, { regleDe, netDe = () => null, ecartees = new Set(), etrangere = () => false }, { partenaireId = null, seulementVides = false } = {}) {
   const changements = [];
   // Commissions déjà reçues dont la valeur prévue s'écarte de la règle : signalées à l'écran, jamais modifiées.
   const ecartsRecus = [];
@@ -466,14 +474,14 @@ export function recalculerCommissions(reservations, { regleDe, netDe = () => nul
     // pas, et ne la signale pas non plus comme un écart, même une fois reçue.
     if (correctionEnVigueur(n)) { inchanges++; continue; }
     if (n.commission_recue_le) {
-      const attendue = commissionPrevue(regleDe(r.partenaire_id || null), { vente: r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number((r.personnes || {}).adultes) || 0, enfants: Number((r.personnes || {}).enfants) || 0 });
+      const attendue = commissionPrevue(regleDe(r.partenaire_id || null), { vente: etrangere(r) ? null : r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number((r.personnes || {}).adultes) || 0, enfants: Number((r.personnes || {}).enfants) || 0 });
       if (attendue !== null && n.commission_prevue !== null && n.commission_prevue !== undefined && Math.round(Number(n.commission_prevue) * 100) !== Math.round(attendue * 100)) ecartsRecus.push({ reservation: r, prevue: Number(n.commission_prevue), attendue, recue: n.commission_recue === null || n.commission_recue === undefined ? null : Number(n.commission_recue) });
       continue;
     }
     const avant = n.commission_prevue === undefined ? null : n.commission_prevue;
     if (seulementVides && avant !== null) continue;
     const p = r.personnes || {};
-    const apres = commissionPrevue(regleDe(r.partenaire_id || null), { vente: r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 });
+    const apres = commissionPrevue(regleDe(r.partenaire_id || null), { vente: etrangere(r) ? null : r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 });
     if (apres === null) { impossibles++; continue; }
     if (avant !== null && Math.round(Number(avant) * 100) === Math.round(apres * 100)) { inchanges++; continue; }
     changements.push({ reservation: r, avant, apres });

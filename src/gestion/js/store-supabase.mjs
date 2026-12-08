@@ -1874,6 +1874,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async fiduciaireCalcul(reservationId) {
       return verifie(await sb.rpc("fiduciaire_calcul", { p_res: reservationId }));
     },
+    // Le prix de vente d'un dossier en devise étrangère, dans la devise de l'entreprise (migration 285). `vu` : ce qui était affiché.
+    async fiduciaireVenteConvertie(reservationId, montant, vu = null) {
+      return verifie(await sb.rpc("fiduciaire_vente_convertie", { p_res: reservationId, p_montant: montant, p_vu: vu }));
+    },
     // Relevés mensuels par partenaire (migration 207). La liste vaut null tant que la migration n'est pas appliquée : l'écran l'explique.
     async relevesListe(entiteId, mois) {
       const { data, error } = await sb.from("fiduciaire_releves").select("*").eq("entite_id", entiteId).eq("mois", `${mois}-01`).order("version", { ascending: false }).limit(1000);

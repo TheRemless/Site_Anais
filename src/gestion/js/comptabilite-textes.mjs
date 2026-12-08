@@ -54,10 +54,13 @@ const RELEVES = {
 export function texteEtape(e) {
   if (e.etat === "illisible") return tr("Lecture impossible");
   if (e.cle === "import") return e.etat === "fait" ? tr(FAIT.import) : e.partiel ? tr("Importé avant la fin du mois") : e.etat === "attente" ? tr("À importer à la fin du mois") : tr("À importer");
+  // Seulement des services pas encore faits : rien à réclamer, mais pas « tout reçu » non plus.
+  if (e.cle === "commissions" && e.etat === "attente") return pluriel(e.aVenir, N_("{n} commission à venir"), N_("{n} commissions à venir"));
   if (e.etat !== "a_faire") return tr(FAIT[e.cle]);
   // Les bloquées sont le vrai travail : au même niveau que celles qu'un clic suffit à créer (RC-C08).
   if (e.cle === "factures") return [e.pretes ? pluriel(e.pretes, ...CREER) : "", e.bloquees ? (e.pretes ? pluriel(e.bloquees, N_("{n} bloquée"), N_("{n} bloquées")) : pluriel(e.bloquees, ...BLOQUEES)) : ""].filter(Boolean).join(", ");
-  if (e.cle === "releves") return ["modifies", "envoyer", "preparer"].filter((k) => e[k]).map((k) => pluriel(e[k], ...RELEVES[k]))[0];
+  // Tout ce qui reste, pas seulement le premier : « 1 relevé à envoyer » à côté d'un compteur 4 cachait les 3 à préparer.
+  if (e.cle === "releves") return ["modifies", "envoyer", "preparer"].filter((k) => e[k]).map((k) => pluriel(e[k], ...RELEVES[k])).join(", ");
   return pluriel(e.n, ...RESTE[e.cle]);
 }
 
@@ -73,6 +76,7 @@ const CAUSES = {
   partenaire_change: N_("{n} dont le prestataire a changé"),
   service_supprime: N_("{n} dont le service est supprimé"),
   avoir: N_("{n} à corriger par un avoir"),
+  prix_vente_devise: N_("{n} au prix à convertir"),
 };
 // Un motif que cet écran ne connaît pas (le calcul de la fiduciaire peut en ajouter) se dit avec les mots de l'écran Fiduciaire.
 const autreMotif = (code, n) => (MANQUE[code] ? tr("{n} : {motif}", { n, motif: tr(MANQUE[code]) }) : tr("{n} au calcul à revoir", { n }));
@@ -117,7 +121,7 @@ export function precisions(e, { nomMois = "", sommes = () => "" } = {}) {
     const bloquees = causesBloquantes(e).slice(0, MOTIFS_VUS);
     if (bloquees.length) t.push(tr("Bloquées : {causes}", { causes: bloquees.join(", ") }));
   }
-  if (e.cle === "releves") t.push(...["modifies", "envoyer", "preparer"].filter((k) => e[k]).slice(1).map((k) => pluriel(e[k], ...RELEVES[k])));
+  if (e.cle === "commissions" && e.aVenir) t.push(tr("{n} à venir, pas encore comptées", { n: e.aVenir }));
   if (e.sansMontant) t.push(tr("{n} sans commission prévue", { n: e.sansMontant }));
   if (e.avant && e.avant === e.lignes.length && e.cle !== "du" && e.cle !== "commissions") t.push(tr("Tout date d'avant {mois}", { mois: nomMois }));
   else if (e.avant && !(e.montantsAvant && !e.montantsAvant.some((m) => Number(m.montant)))) t.push(e.montantsAvant ? tr("Dont {montant} d'avant {mois}", { montant: sommes(e.montantsAvant), mois: nomMois }) : tr("Dont {n} d'avant {mois}", { n: e.avant, mois: nomMois }));
