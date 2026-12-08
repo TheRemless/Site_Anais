@@ -168,7 +168,7 @@ export function vueMemoire() {
         { class: "st-bloc mem-bloc" },
         h("h2", { class: "st-titre" }, tr("Habitudes de l'entreprise"), " ", h("span", { class: "mem-nombre" }, tr("{n} sur {max}", { n: G.nbHabitudes, max: HABITUDES_MAX }))),
         h("p", { class: "mem-place" }, tr("Place utilisée : {place}. Tout ce qui est gardé ici est relu par l'assistant ; quand c'est plein, retirez d'abord une habitude.", { place: placeDite(G.placeHabitudes) })),
-        h("p", { class: "aide" }, tr("Comment l'entreprise travaille d'habitude. L'assistant les relit dans chaque conversation et dans les réponses WhatsApp qu'il prépare ; ce que vous lui dites sur le moment l'emporte toujours.")),
+        h("p", { class: "aide" }, tr("Comment l'entreprise travaille d'habitude. L'assistant les relit dans chaque conversation et dans les réponses WhatsApp qu'il prépare (celles-ci n'utilisent que les faits ajoutés à la main ici) ; ce que vous lui dites sur le moment l'emporte toujours.")),
         filtre ? null : formulaireAjout(G.nbHabitudes, G.placeHabitudes),
         G.habitudes.length ? h("ul", { class: "mem-liste" }, G.habitudes.map(ligneSouvenir)) : h("p", { class: "vide-court" }, filtre ? tr("Aucune habitude ne correspond.") : tr("Aucune habitude pour l'instant. L'assistant note de lui-même ce que vous lui expliquez, et vous pouvez en ajouter ici."))
       ),

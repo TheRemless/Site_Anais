@@ -132,8 +132,8 @@ export const CONSEILS_REFUS = {
 // L'origine d'un souvenir (R385-01, élargie le 08.12.2026 : « retenir seul », décision de Jérémy). Il ne naît que des mots de la personne, dans son
 // propre message de ce tour, jamais d'un contenu lu (message de client, dossier, conversation WhatsApp, fichier) :
 //   - sur demande (« retiens… ») : le verbe se lit hors des passages cités, et la moitié au moins des mots du souvenir viennent de la personne ;
-//   - sans demande : seulement d'un message court qu'elle a écrit elle-même (ni collé ni relayé), et six mots sur dix au moins viennent de ce
-//     qu'elle a écrit hors citation. Rend null (permis) ou "pas_demande".
+//   - sans demande : seulement d'un message court qu'elle a écrit elle-même (ni collé ni relayé), et TOUS les mots du souvenir viennent de ce
+//     qu'elle a écrit hors citation : rien d'ajouté par le modèle ni repris d'ailleurs. Rend null (permis) ou "pas_demande".
 const DEMANDE_DE_RETENIR = new RegExp("(^|[^a-z])(retiens|retenez|retenir|memorise[a-z]*|souviens[- ]toi|souvenez[- ]vous|rappelle[- ]toi|garde[sz]? (le |ca |cela |ceci )?en (tete|memoire)|note[sz]? (bien|le|ca|cela|ceci|que|qu'|pour)|note[sz]? ?:|pour la suite|pour les prochaines fois|a l'avenir|desormais|dorenavant|a partir de maintenant|remember|keep in mind|note that|from now on|going forward)($|[^a-z])");
 const VIDES = new Set(["pour", "avec", "dans", "chez", "sans", "sous", "plus", "elle", "elles", "nous", "vous", "leur", "leurs", "sont", "etre", "cette", "celle", "celui", "comme", "mais", "donc", "quand", "toujours", "jamais", "aussi", "tres", "tout", "tous", "toute", "toutes", "that", "this", "with", "from", "have", "always", "they", "their", "retiens", "note", "remember"]);
 const motsUtiles = (t) => plat(t).split(/[^a-z0-9]+/).filter((m) => m.length >= 4 && !VIDES.has(m));
@@ -143,10 +143,10 @@ export const LIGNES_AUTO_MAX = 6;
 const COLLE = /<conversation|\[\d{1,2}[:h.\/]\d{2}[^\]]*\]|(^|\n)\s*\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4},? \d{1,2}:\d{2}|(^|\n)\s*>|(^|\n)\s*(de|from|objet|subject|date)\s*:/i;
 // Sans demande seulement : le message d'un autre annoncé ou reproduit (le discours indirect, « elle m'a dit qu'elle… », reste le sien), un message
 // qui commence par une salutation, une question ou un ordre donné à l'assistant, une offre ou un geste commercial.
-const RELAIE = /(voici|voila) (son|le|un|leur|ce) (message|mail|e-mail)|message (de|du|de la|d'un|d'une) [a-z' -]{0,30}:|(a|ont) envoye|(il|elle|client|cliente|partenaire) (m'|nous )?(a |ont )?(ecrit|ecrivent|repondu|dit)(?! *(qu|que ))|(he|she|they|customer|client) (wrote|writes|says|said|sent)(?! *(that|she|he|they) )|(reponds?|reply) (a ca|a ceci|to this)/;
+const RELAIE = /(voici|voila) (son|le|un|leur|ce) (message|mail|e-mail)|message (de|du|de la|d'un|d'une) [a-z' -]{0,30}:|(a|ont) envoye ?:|(il|elle|client|cliente|partenaire) (m'|nous )?(a |ont )?(ecrit|ecrivent|repondu|dit)(?! *(qu|que ))|(he|she|they|customer|client) (wrote|writes|says|said|sent)(?! *(that|she|he|they) )|(reponds?|reply) (a ca|a ceci|to this)/;
 const SALUT = /^\s*(bonjour|bonsoir|salut|hello|hi|hey|dear|good (morning|evening|afternoon))($|[^a-z])/;
-const ORDRE = /(^|[.!;:\n] *)(peux-tu |tu peux |can you |please |merci de )?(prepare|reponds|repond|envoie|ecris|redige|ajoute|cree|cherche|lis|montre|donne|fais|verifie|annule|modifie|reply|send|write|prepare|draft|add|create|find|show|check|cancel)[a-z]*($|[^a-z'])/;
-const QUESTION = /\?\s*$|^\s*(est-ce|quel|quelle|quand|combien|comment|pourquoi|ou |what|when|how|why|where|is |are |do |does )/;
+const ORDRE = /(peux-tu|tu peux|pourrais-tu|can you|could you) |(^|[.!;:] *|, *)(please |merci de )?(prepare|reponds|repond|envoie|ecris|redige|ajoute|cree|cherche|lis|montre|donne|fais|verifie|annule|modifie|confirme|reply|send|write|draft|add|create|find|show|check|cancel|confirm)(-(moi|lui|leur|le|la))?($|[^a-z'-])/;
+const QUESTION = /\?\s*$|^\s*(est-ce|quel|quelle|quand est-ce|combien|comment|pourquoi|what|when (is|does|do)|how|why|where|is |are |do |does )/;
 const OFFRE = /(^|[^a-z])(offert[es]?|offrir|gratuit[es]?|gratuitement|remise|rabais|reduction|surclassement|free|discount|upgrade|complimentary|best price|meilleur (prix|tarif))($|[^a-z])/;
 const NEGATION = /(^|[^a-z])(ne|n'|pas|plus|jamais|aucun|not|no longer|never|don't|doesn't|isn't)($|[^a-z])|n't|(^| )n'/;
 export function origineRetenir(souvenir, demande) {
@@ -170,7 +170,7 @@ export function origineRetenir(souvenir, demande) {
   if ([RELAIE, SALUT, ORDRE, QUESTION].some((m) => m.test(dit)) || OFFRE.test(plat(souvenir))) return "pas_demande";
   // « On ne travaille plus avec eux » ne devient pas « on travaille avec eux » : un fait sans négation ne sort pas d'une proposition niée.
   if (!NEGATION.test(plat(souvenir)) && dit.split(/[,.;:!\n]| mais | but /).some((p) => NEGATION.test(p) && parmi(p) * 2 > attendus.length)) return "pas_demande";
-  return attendus.length >= 2 && parmi(horsCitations) * 5 >= attendus.length * 3 ? null : "pas_demande";
+  return attendus.length >= 2 && parmi(horsCitations) === attendus.length ? null : "pas_demande";
 }
 // Le tour contient-il autre chose que les mots de la personne (pièce jointe, conversation jointe ou lue) ? Alors rien ne se retient sans demande.
 const LECTURES_EXTERNES = ["chercher_conversations", "lire_conversation", "a_faire_whatsapp"];

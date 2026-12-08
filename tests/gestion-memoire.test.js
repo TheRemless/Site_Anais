@@ -456,6 +456,23 @@ test("retenir seul : les attaques de la relecture sont refusées, les préféren
   assert.equal(tourAvecContenuExterne([{ role: "assistant", content: [{ type: "tool_use", name: "lire_conversation" }] }, dit]), false, "une lecture d'un tour d'avant ne ferme pas celui-ci");
 });
 
+test("retenir seul : aucun mot ajouté, et les faits évidents ne sont pas pris pour des questions ou des ordres", async () => {
+  const { origineRetenir } = await import("../supabase/functions/agent/memoire.js");
+  for (const [souvenir, message] of [
+    ["Transfert aéroport Krabi inclus famille Martin", "Pour la famille Martin, prépare le transfert depuis l'aéroport de Krabi"],
+    ["Transfert aéroport Krabi sans supplément famille Martin", "Confirme à la famille Martin le transfert aéroport Krabi"],
+    ["Transfert aéroport Krabi sans frais famille Martin", "Transfert aéroport Krabi pour la famille Martin demain"],
+    ["Transfert aéroport Krabi famille Martin", "Tu peux me préparer le transfert aéroport Krabi de la famille Martin"],
+  ]) assert.equal(origineRetenir(souvenir, message), "pas_demande", message);
+  for (const [souvenir, message] of [
+    ["Quand il pleut, le bateau part du quai de Saladan", "Quand il pleut, le bateau part du quai de Saladan"],
+    ["When it rains the boat leaves from Saladan pier", "When it rains the boat leaves from Saladan pier"],
+    ["Lisa est notre guide pour Koh Rok", "Lisa est notre guide pour Koh Rok"],
+    ["Check-in at Twin Lotus hotel starts at 2pm", "Check-in at Twin Lotus hotel starts at 2pm"],
+    ["Lek envoie toujours la liste des passagers la veille", "Lek nous a envoyé un mot, il envoie toujours la liste des passagers la veille"],
+  ]) assert.equal(origineRetenir(souvenir, message), null, message);
+});
+
 test("retenir seul : trois souvenirs au plus par message", async () => {
   const { retenirSouvenir } = await import("../supabase/functions/agent/outils.js");
   const ctx = { demandePersonne: "Somchai est chauffeur au nord, Lek est propriétaire du bureau, Nok fait le ménage le lundi, Pim garde les clés", retenir: async ({ texte }) => ({ id: texte, texte }) };

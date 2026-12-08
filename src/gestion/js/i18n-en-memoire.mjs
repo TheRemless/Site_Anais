@@ -27,7 +27,7 @@ export const EN_MEMOIRE = {
   "Chercher dans la mémoire": "Search the memory",
   "Habitudes de l'entreprise": "Company habits",
   "{n} sur {max}": "{n} of {max}",
-  "Comment l'entreprise travaille d'habitude. L'assistant les relit dans chaque conversation et dans les réponses WhatsApp qu'il prépare ; ce que vous lui dites sur le moment l'emporte toujours.": "How the company usually works. The assistant reads them in every conversation and in the WhatsApp replies it prepares; what you tell it at the time always comes first.",
+  "Comment l'entreprise travaille d'habitude. L'assistant les relit dans chaque conversation et dans les réponses WhatsApp qu'il prépare (celles-ci n'utilisent que les faits ajoutés à la main ici) ; ce que vous lui dites sur le moment l'emporte toujours.": "How the company usually works. The assistant reads them in every conversation and in the WhatsApp replies it prepares (those only use facts added by hand here); what you tell it at the time always comes first.",
   "Aucune habitude ne correspond.": "No habit matches.",
   "Aucune habitude pour l'instant. L'assistant note de lui-même ce que vous lui expliquez, et vous pouvez en ajouter ici.": "No habit yet. The assistant notes by itself what you explain to it, and you can add one here.",
   "Clients": "Clients",
