@@ -57,16 +57,21 @@ const PHRASES = {
 };
 
 const c2 = (n) => Math.round((Number(n) || 0) * 100);
+// Ce qui empêche un document définitif (l'écart de solde aussi).
+export const BLOQUANTS = ["inexplique", "partenaire", "client", "commission"];
 
-// La part de l'agence sur un service payé chez nous : ce qui est facturé à la fiduciaire, sinon vente moins remise moins net. null : on ne peut pas
-// la dire (pas de prix de vente), jamais zéro à sa place. `calcul` : fiduciaireCalcul, ou les mêmes champs lus sur la fiche.
+// La part de l'agence sur un service payé chez nous, d'après la règle de la base (fiduciaireCalcul : droits, remise, devise étrangère). null : on ne
+// peut pas la dire, jamais zéro à sa place. La marge vérifiée d'abord ; sinon la marge des montants d'aujourd'hui, jamais celle d'une vieille facture.
+// Un service payé sur place n'a pas de net à payer : une sortie rattachée à lui se vérifie. Un prix en devise étrangère ne compte que converti.
 export function partAgence(calcul, annule = false) {
   if (annule || (calcul && calcul.dossier_annule)) return 0;
-  if (!calcul) return null;
+  if (!calcul || calcul.cas === "sur_place") return null;
   if (calcul.pret) return Number(calcul.cible) || 0;
-  if (c2(calcul.deja_facture)) return Number(calcul.deja_facture);
-  if (calcul.montant_vente === null || calcul.montant_vente === undefined || calcul.montant_vente === "") return null;
-  return Math.max(0, (c2(calcul.montant_vente) - c2(calcul.remise) - Math.max(c2(calcul.net_prevu), c2(calcul.net_paye))) / 100);
+  const etrangere = !!calcul.devise_vente;
+  const vente = etrangere ? (calcul.vente_convertie_perimee ? null : calcul.vente_convertie) : calcul.montant_vente;
+  if (vente === null || vente === undefined || vente === "") return null;
+  // Le prix converti est déjà noté remise déduite.
+  return (c2(vente) - (etrangere ? 0 : c2(calcul.remise)) - Math.max(c2(calcul.net_prevu), c2(calcul.net_paye))) / 100;
 }
 
 export const initiales = (client) => [client && client.prenom, client && client.nom].map((x) => String(x || "").trim()).filter(Boolean).map((x) => `${[...x][0].toUpperCase()}.`).join("");
@@ -101,7 +106,9 @@ export function fichesDepuis({ brut, paiements = [], parts = new Map() }) {
       const p = payes.get(id);
       if (!p) return null;
       const d = dossiers.get(p.dossier_id) || {};
-      return { dossierId: d.id || "", ref: d.ref || "", initiales: initiales(clients.get(d.client_id)) };
+      const c = clients.get(d.client_id);
+      // Dossier ou client que la personne ne voit pas : la ligne serait anonyme, elle se signale.
+      return { dossierId: d.id || "", ref: d.ref || "", initiales: initiales(c), incomplet: !d.id || (!!d.client_id && !c) };
     },
   };
 }
@@ -157,17 +164,25 @@ export function releveMouvements({ imp, mouvements = [], rapprochements = [], de
         chezPartenaire("partenaires", montant, commission, f);
       } else if (r.cible === "paiement") {
         const f = fiches.paiement(r.cible_id);
-        if (!f) manque("client", m);
+        if (!f || f.incomplet) manque("client", m);
         poser("clients", montant, { libelle: texteClient(MOTS.client, f) });
       } else if (r.cible === "rembourse_client") {
-        poser("remboursements_clients", montant, { libelle: texteClient(MOTS.remboursementClient, r.cible_id ? fiches.paiement(r.cible_id) : null) });
+        const f = r.cible_id ? fiches.paiement(r.cible_id) : null;
+        if (r.cible_id && (!f || f.incomplet)) manque("client", m);
+        poser("remboursements_clients", montant, { libelle: texteClient(MOTS.remboursementClient, f) });
       } else if (r.cible === "rembourse_recu") {
         const f = r.cible_id ? fiches.net(r.cible_id) : null;
+        if (r.cible_id && !f) manque("partenaire", m);
         poser("remboursements_partenaires", montant, { libelle: [MOTS.remboursementService, f && f.partenaire.nom].filter(Boolean).join(", ") });
       } else if (r.cible === "depense") {
         const d = depenseDe.get(r.cible_id) || {};
         const cle = r.categorie || d.categorie || "";
         const cat = categorieDe.get(cle) || {};
+        // Un salaire noté comme dépense reste un salaire : la section des salaires, sans le nom de la personne.
+        if (cle === "salaires") {
+          poser("salaires", montant, { libelle: MOTS.salaire });
+          continue;
+        }
         const fournisseur = String(d.fournisseur || "").trim();
         let nom = cle === "frais_bancaires" && m.frais_de ? MOTS.fraisVirement : cat.libelle_en || "";
         if (!nom) {
@@ -188,8 +203,9 @@ export function releveMouvements({ imp, mouvements = [], rapprochements = [], de
     for (const x of parPartenaire.values()) miennes.push({ ...x, date: m.date, mouvementId: m.id });
     const reste = Math.abs(total) - couvert;
     if (reste > 0) {
-      // Un salaire masqué à la personne (sans « salaires.voir ») reste un salaire. Un mouvement ignoré est expliqué par sa note.
-      if (m.masque) poser("salaires", reste, { libelle: MOTS.salaire });
+      // Un salaire expliqué mais masqué à la personne (sans « salaires.voir ») reste un salaire ; masqué et pas expliqué, rien ne dit ce qu'il est.
+      // Un mouvement ignoré est expliqué par sa note.
+      if (m.masque && m.statut === "rapproche") poser("salaires", reste, { libelle: MOTS.salaire });
       else if (m.statut === "ignore") {
         const texte = String(m.note || "").trim() || MOTS.autre;
         manque("texte", m, { texte });
@@ -209,7 +225,7 @@ export function releveMouvements({ imp, mouvements = [], rapprochements = [], de
   const sections = SECTIONS.map((s) => {
     const dedans = lignes.filter((l) => l.section === s.cle);
     if (!dedans.length) return null;
-    const section = { ...s, total: somme(dedans) / 100, commission: s.partenaires ? somme(dedans, "commission") / 100 : null };
+    const section = { ...s, total: somme(dedans) / 100, commission: s.partenaires && !dedans.some((l) => l.commission === null) ? somme(dedans, "commission") / 100 : null };
     if (s.partenaires) {
       const groupes = new Map();
       for (const l of dedans) {
@@ -238,10 +254,10 @@ export function releveMouvements({ imp, mouvements = [], rapprochements = [], de
     entrees: entrees / 100,
     sorties: sorties / 100,
     soldeFin: fin / 100,
-    commissions: somme(lignes.filter((l) => typeof l.commission === "number"), "commission") / 100,
+    commissions: lignes.some((l) => l.commission === null) ? null : somme(lignes, "commission") / 100,
     mouvements: new Set(lignes.map((l) => l.mouvementId)).size,
     manques,
-    // Définitif : chaque baht est expliqué et le document retombe sur le solde de la banque. Sinon c'est un brouillon, et il le dit.
-    definitif: !ecart && !manques.some((x) => x.type === "inexplique"),
+    // Définitif : chaque baht est expliqué, nommé, avec sa commission, et le document retombe sur le solde de la banque. Sinon c'est un brouillon.
+    definitif: !ecart && !manques.some((x) => BLOQUANTS.includes(x.type)),
   };
 }

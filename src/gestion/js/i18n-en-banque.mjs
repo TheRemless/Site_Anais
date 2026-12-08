@@ -445,7 +445,6 @@ export const EN_BANQUE = {
   "La connexion a coupé : vérifiez le réseau, puis réessayez.": "The connection dropped: check your network, then try again.",
   // Relevé des mouvements pour la fiduciaire (08.12.2026).
   "Écrit tel quel dans le document : « {texte} »": "Written as is in the document: “{texte}”",
-  "{nom} : commission impossible à calculer, le prix de vente manque": "{nom}: commission cannot be worked out, the sale price is missing",
   "{nom} : adresse manquante": "{nom}: address missing",
   "Partenaire introuvable pour ce mouvement": "No partner found for this transaction",
   "Dossier introuvable pour ce paiement": "No file found for this payment",
@@ -453,7 +452,6 @@ export const EN_BANQUE = {
   "Ouvrir le service": "Open the service",
   "Relevé pour la fiduciaire": "Statement for the accountant",
   "Chaque mouvement du compte rangé par catégorie, les commissions, les soldes. Le PDF est en anglais.": "Every account transaction sorted by category, the commissions, the balances. The PDF is in English.",
-  "Vos droits cachent une partie des montants : demandez à une personne qui voit les nets et les paiements de faire ce relevé.": "Your access rights hide some amounts: ask someone who can see net prices and payments to make this statement.",
   "Le total ne retombe pas sur le solde de la banque (écart {montant}) : importez de nouveau le relevé.": "The total does not match the bank balance (difference {montant}): import the statement again.",
   "Le relevé a été importé avant la fin du mois : il peut manquer des lignes.": "The statement was imported before the end of the month: lines may be missing.",
   "Créer un brouillon (PDF)": "Make a draft (PDF)",
@@ -473,4 +471,6 @@ export const EN_BANQUE = {
   "{n} mouvement à expliquer avant le PDF définitif.": "{n} transaction to explain before the final PDF.",
   "{n} mouvements à expliquer avant le PDF définitif.": "{n} transactions to explain before the final PDF.",
   "Les expliquer": "Explain them",
+  "{nom} : commission impossible à calculer, vérifiez le prix de vente du service": "{nom}: commission cannot be worked out, check the sale price of the service",
+  "Le PDF reste un brouillon tant qu'un partenaire, un client ou une commission manque.": "The PDF stays a draft while a partner, a client or a commission is missing.",
 };

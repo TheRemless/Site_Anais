@@ -1,16 +1,17 @@
 // Le relevé des mouvements pour la fiduciaire, dans la Banque (Vue du mois) : ce qu'il faut vérifier avant de l'envoyer, puis le PDF A4.
 // Le calcul est dans releve-banque-calc.mjs ; le document est en anglais, l'écran dans la langue de la personne.
-import { etat, permissionsDe, modeTaxi } from "../etat.mjs";
+import { etat, modeTaxi, reglagesDe } from "../etat.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { h, icone, toast } from "../ui.mjs";
 import { construirePdf } from "../pdf-simple.mjs";
 import { formatDate, aujourdhui } from "../calc.mjs";
 import { tr, N_, pluriel, moisLong } from "../i18n.mjs";
-import { releveMouvements, fichesDepuis, partAgence, MOTS } from "../releve-banque-calc.mjs";
+import { releveMouvements, fichesDepuis, partAgence, MOTS, BLOQUANTS } from "../releve-banque-calc.mjs";
 import { moisEn, montantEn } from "../releves-textes.mjs";
 import { moisVoisin } from "../releves-calc.mjs";
 import { finDe, importPartiel } from "../comptabilite-calc.mjs";
 import { lienService } from "./fiduciaire-onglets.mjs";
-import { reglagesEmetteur } from "./fiduciaire-pdf.mjs";
+import { entiteSecret } from "./fiduciaire-pdf.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 
 const LARGEUR = 794; // A4 à 96 dpi
@@ -18,15 +19,21 @@ const HAUTEUR = 1123;
 const MOIS_COURTS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dateBanque = (iso) => `${iso.slice(8, 10)} ${MOIS_COURTS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 
-// L'en-tête du document : celui qui émet aussi les factures pour la fiduciaire (la même règle, fiduciaire-pdf.mjs).
-const emetteurDe = () => ((reglagesEmetteur() || {}).emetteur || {});
+// L'en-tête du document suit le compte, jamais le menu : l'entreprise qui émet les factures pour la fiduciaire quand le compte est dans sa devise,
+// sinon celle qui tient le compte.
+function emetteurDe(compte) {
+  const s = entiteSecret();
+  const emettrice = s && s.organisation_id === compte.organisation_id ? reglagesDe(s.id) : null;
+  const memeDevise = emettrice && String(emettrice.devise || "").toUpperCase() === String(compte.devise || "").toUpperCase();
+  const r = (memeDevise ? emettrice : reglagesDe(compte.entite_id)) || {};
+  return r.emetteur || {};
+}
 
 // Tout ce que le relevé lit en plus du mois affiché : les paiements visés, la part de l'agence sur chaque net payé, et les dépenses du mois d'avant
 // (une facture du mois passé se paie souvent ce mois-ci : son fournisseur ne doit pas se perdre).
 async function lire({ compte, periode, d }) {
   const brut = etat.brut || {};
   const valides = d.rapprochements.filter((r) => r.statut === "valide" && r.cible_id);
-  const entites = (brut.entites || []).filter((e) => !compte.organisation_id || e.organisation_id === compte.organisation_id).map((e) => e.id);
   const idsPaiements = new Set(valides.filter((r) => ["paiement", "rembourse_client"].includes(r.cible)).map((r) => r.cible_id));
   const idsNets = [...new Set(valides.filter((r) => r.cible === "net").map((r) => r.cible_id))];
   const [paiements, avant] = await Promise.all([
@@ -41,16 +48,16 @@ async function lire({ compte, periode, d }) {
         const n = nets.get(id);
         const r = n && resas.get(n.reservation_id);
         if (!r) return [id, null];
-        // La règle de la fiduciaire d'abord ; sans le droit de la lire, les mêmes montants pris sur la fiche.
-        const calcul = await Promise.resolve().then(() => etat.store.fiduciaireCalcul(r.id)).catch(() => null);
-        return [id, partAgence(calcul || { montant_vente: r.montant_vente, remise: r.remise, net_prevu: n.net_prevu, net_paye: n.net_paye }, r.statut === "annule")];
+        // La règle de la base seule connaît la remise et la devise : sans le droit de la lire, la commission reste inconnue. Une panne, elle, arrête tout.
+        const calcul = await Promise.resolve().then(() => etat.store.fiduciaireCalcul(r.id)).catch((err) => {
+          if (err.code === "42501" || /insuffisant|insufficient|not allowed|42501/i.test(err.message || "")) return null;
+          throw err;
+        });
+        return [id, partAgence(calcul, r.statut === "annule")];
       })
     )
   );
-  const releve = releveMouvements({ imp: d.imp, mouvements: d.mouvements, rapprochements: d.rapprochements, depenses: [...d.depenses, ...avant], categories: d.categories, fiches: fichesDepuis({ brut, paiements, parts }) });
-  // Des fiches introuvables parce que les droits les cachent : le document serait faux, il ne sort pas.
-  const cache = releve.manques.some((x) => ["partenaire", "client", "commission"].includes(x.type)) && entites.some((id) => !["partenaires.nets", "finances.voir"].every((p) => permissionsDe(id).includes(p)));
-  return { releve, cache };
+  return releveMouvements({ imp: d.imp, mouvements: d.mouvements, rapprochements: d.rapprochements, depenses: [...d.depenses, ...avant], categories: d.categories, fiches: fichesDepuis({ brut, paiements, parts }) });
 }
 
 // ---- Le document ----------------------------------------------------------------------------------------------------------------------------------
@@ -149,7 +156,7 @@ export async function fabriquerPdf(demande, nom) {
 // ---- L'écran ----------------------------------------------------------------------------------------------------------------------------------------
 const TEXTES = {
   texte: N_("Écrit tel quel dans le document : « {texte} »"),
-  commission: N_("{nom} : commission impossible à calculer, le prix de vente manque"),
+  commission: N_("{nom} : commission impossible à calculer, vérifiez le prix de vente du service"),
   adresse: N_("{nom} : adresse manquante"),
   partenaire: N_("Partenaire introuvable pour ce mouvement"),
   client: N_("Dossier introuvable pour ce paiement"),
@@ -169,8 +176,8 @@ function ligneManque(x, { argent, ouvrirMouvement }) {
 const gardes = new WeakMap();
 
 export function blocReleveFiduciaire({ compte, periode, d, argent, ouvrirMouvement, voirATraiter }) {
-  // Le taxi reste hors fiduciaire.
-  if (modeTaxi()) return null;
+  // Le taxi reste hors fiduciaire : ni depuis son menu, ni pour un compte qu'il tient.
+  if (modeTaxi() || contexteEntreprise(compte.entite_id).modeTaxi()) return null;
   const nomMois = `${moisLong(`${periode}-01`)} ${periode.slice(0, 4)}`;
   const corps = h("div", { class: "rb-corps" }, h("p", { class: "aide" }, tr("Lecture de la banque…")));
   const bloc = h(
@@ -180,8 +187,7 @@ export function blocReleveFiduciaire({ compte, periode, d, argent, ouvrirMouveme
     h("p", { class: "aide" }, tr("Chaque mouvement du compte rangé par catégorie, les commissions, les soldes. Le PDF est en anglais.")),
     corps
   );
-  const montrer = ({ releve, cache }) => {
-    if (cache) return corps.replaceChildren(h("p", { class: "aide" }, tr("Vos droits cachent une partie des montants : demandez à une personne qui voit les nets et les paiements de faire ce relevé.")));
+  const montrer = (releve) => {
     // Les mouvements à expliquer tiennent en une ligne : la liste existe déjà dans l'onglet Mouvements. Le reste se corrige point par point.
     const aExpliquer = releve.manques.filter((x) => x.type === "inexplique").length;
     const alertes = releve.manques.filter((x) => !["ecart", "inexplique"].includes(x.type));
@@ -201,7 +207,7 @@ export function blocReleveFiduciaire({ compte, periode, d, argent, ouvrirMouveme
       bouton.replaceChildren(tr("Fabrication du PDF…"));
       try {
         const devise = String(compte.devise || "").toUpperCase();
-        const fichier = await fabriquerPdf({ releve, periode, devise, brouillon, emetteur: emetteurDe() }, nom);
+        const fichier = await fabriquerPdf({ releve, periode, devise, brouillon, emetteur: emetteurDe(compte) }, nom);
         // Au téléphone le PDF part par la liste de partage, qui demande un second toucher ; au bureau il s'enregistre.
         if (partageFichiers([fichier]) && !matchMedia("(hover: hover)").matches) {
           zone.replaceChildren(
@@ -222,10 +228,11 @@ export function blocReleveFiduciaire({ compte, periode, d, argent, ouvrirMouveme
     zone.append(bouton);
     corps.replaceChildren(
       ...[
-        h("p", { class: "rb-resume" }, [pluriel(releve.mouvements, N_("{n} mouvement"), N_("{n} mouvements")), tr("entrées {montant}", { montant: argent(releve.entrees) }), tr("sorties {montant}", { montant: argent(releve.sorties) }), tr("commissions {montant}", { montant: argent(releve.commissions) })].join(" · ")),
+        h("p", { class: "rb-resume" }, [pluriel(releve.mouvements, N_("{n} mouvement"), N_("{n} mouvements")), tr("entrées {montant}", { montant: argent(releve.entrees) }), tr("sorties {montant}", { montant: argent(releve.sorties) }), tr("commissions {montant}", { montant: releve.commissions === null ? "—" : argent(releve.commissions) })].join(" · ")),
         ...avertissements.map((t) => h("p", { class: "rb-avertissement", role: "status" }, icone("alerte", 16), t)),
         aExpliquer ? h("p", { class: "rb-a-expliquer" }, h("span", null, pluriel(aExpliquer, N_("{n} mouvement à expliquer avant le PDF définitif."), N_("{n} mouvements à expliquer avant le PDF définitif."))), h("button", { type: "button", class: "secondaire petit", onclick: voirATraiter }, tr("Les expliquer"))) : null,
         releve.mouvements ? zone : h("p", { class: "aide" }, tr("Aucun mouvement en {mois}.", { mois: nomMois })),
+        alertes.some((x) => BLOQUANTS.includes(x.type)) ? h("p", { class: "rb-avertissement" }, icone("alerte", 16), tr("Le PDF reste un brouillon tant qu'un partenaire, un client ou une commission manque.")) : null,
         alertes.length ? h("details", { class: "rb-manques", open: alertes.length <= 6 || null }, h("summary", null, pluriel(alertes.length, N_("{n} point à vérifier avant d'envoyer"), N_("{n} points à vérifier avant d'envoyer"))), h("ul", null, alertes.map((x) => ligneManque(x, { argent, ouvrirMouvement })))) : null,
       ].filter(Boolean)
     );

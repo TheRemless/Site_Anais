@@ -14,12 +14,14 @@ const ECHELLE = 2;
 
 // Réglages d'apparence (logo, couleurs, libellés) de l'entreprise émettrice : celle copiée sur la facture (migration 36),
 // ou Secret pour une facture émise avant (la migration 28 faisait toujours émettre Secret).
+export const entiteSecret = () => ((etat.brut || {}).entites || []).find((e) => e.slug === "secret" || e.slug === "excursions") || null;
+
 export function reglagesEmetteur(facture = null) {
   const brut = etat.brut || {};
   const regl = brut.reglages || {};
   const fige = facture && facture.emetteur && facture.emetteur.entite_id;
   if (fige && regl[fige]) return regl[fige];
-  const secret = (brut.entites || []).find((e) => e.slug === "secret" || e.slug === "excursions");
+  const secret = entiteSecret();
   return (secret && regl[secret.id]) || etat.db.reglages;
 }
 

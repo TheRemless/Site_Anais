@@ -98,14 +98,35 @@ test("un net payé en deux fois répartit la part de l'agence ; sans prix de ven
   assert.ok(sans.manques.some((x) => x.type === "commission" && x.reservationId === "r4"));
 });
 
-test("la part de l'agence : règle de la fiduciaire, sinon vente moins remise moins net", async () => {
+test("la part de l'agence : la marge vérifiée, sinon les montants d'aujourd'hui, jamais une vieille facture ni une devise non convertie", async () => {
   const { partAgence } = await charger();
   assert.equal(partAgence({ pret: true, cible: 250 }), 250);
-  assert.equal(partAgence({ deja_facture: 180 }), 180);
   assert.equal(partAgence({ montant_vente: 1000, remise: 50, net_prevu: 700, net_paye: 720 }), 230);
+  assert.equal(partAgence({ montant_vente: 2000, net_prevu: 1700, net_paye: 1500, deja_facture: 500, a_revoir: true }), 300);
+  assert.equal(partAgence({ montant_vente: 54, devise_vente: "EUR", vente_convertie: null, net_prevu: 1500 }), null);
+  assert.equal(partAgence({ montant_vente: 54, devise_vente: "EUR", vente_convertie: 2000, remise: 100, net_prevu: 1500 }), 500);
+  assert.equal(partAgence({ montant_vente: 54, devise_vente: "EUR", vente_convertie: 2000, vente_convertie_perimee: true, net_prevu: 1500 }), null);
+  assert.equal(partAgence({ montant_vente: 1000, net_prevu: 1200 }), -200, "vendu sous le net : la perte se dit");
+  assert.equal(partAgence({ cas: "sur_place", montant_vente: 1000 }), null);
   assert.equal(partAgence({ montant_vente: null, net_prevu: 700 }), null);
   assert.equal(partAgence({ montant_vente: 1000 }, true), 0);
   assert.equal(partAgence(null), null);
+});
+
+test("ce qui manque ou se cache rend un brouillon : commission inconnue, partenaire, client, salaire masqué non expliqué", async () => {
+  const commission = await releve({ mouvements: [mv("a", 1, -100)], rapprochements: [part("a", "net", 100, { cible_id: "n4" })], parts: new Map([["n4", null]]), solde_fin: 900 });
+  assert.deepEqual([commission.definitif, commission.commissions, commission.sections[0].commission], [false, null, null]);
+  const partenaire = await releve({ mouvements: [mv("a", 1, 100)], rapprochements: [part("a", "commission", 100, { cible_id: "inconnu" })], solde_fin: 1100 });
+  assert.equal(partenaire.definitif, false);
+  const client = await releve({ mouvements: [mv("a", 1, 100)], rapprochements: [part("a", "paiement", 100, { cible_id: "inconnu" })], solde_fin: 1100 });
+  assert.equal(client.definitif, false);
+  const masque = await releve({ mouvements: [mv("a", 1, -100, { masque: true, statut: "a_expliquer" })], rapprochements: [], solde_fin: 900 });
+  assert.deepEqual([masque.definitif, masque.sections[0].cle], [false, "inexplique_sorties"]);
+});
+
+test("un salaire noté en dépense reste dans les salaires, sans nom", async () => {
+  const r = await releve({ mouvements: [mv("a", 1, -100)], rapprochements: [part("a", "depense", 100, { cible_id: "x1", categorie: "salaires" })], depenses: [{ id: "x1", fournisseur: "Somchai" }], solde_fin: 900 });
+  assert.deepEqual(r.sections.map((s) => [s.cle, s.lignes[0].libelle]), [["salaires", "Salary"]]);
 });
 
 test("un mouvement ignoré se range avec sa note, les natures de l'associée en phrases anglaises", async () => {
