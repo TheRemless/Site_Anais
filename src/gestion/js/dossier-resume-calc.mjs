@@ -1,5 +1,6 @@
 // Calculs du résumé en tête de la fiche dossier. Aucun accès au navigateur : chaque chiffre vient des fonctions existantes
 // (resumeDossier pour le total, le reçu, le reste et le sur place ; commissionsARecevoir pour les commissions), rien n'est deviné.
+import { commissionNulle } from "./calc.mjs";
 import { commissionsARecevoir, dateFinService } from "./operations-calc.mjs";
 
 const arr = (n) => Math.round(n * 100) / 100;
@@ -98,8 +99,10 @@ export function varianteFacture(variantes, actuelle) {
 // null tant que rien n'est prévu (« Montant à saisir » le dit déjà).
 export function etatCommissionCourses(nets, { prevue = 0, sansCommission = 0, passe = false } = {}) {
   if (!(prevue > 0)) return null;
-  const datees = (nets || []).filter((n) => n && n.commission_recue_le).length;
-  if (datees && datees === (nets || []).length && !(sansCommission > 0)) return "recue";
+  // Un service à 0 n'attend aucune réception : il ne retient pas le dossier à « Reçue en partie ».
+  const attendus = (nets || []).filter((n) => !commissionNulle(n) || n.commission_recue_le);
+  const datees = attendus.filter((n) => n && n.commission_recue_le).length;
+  if (datees && datees === attendus.length && !(sansCommission > 0)) return "recue";
   if (datees) return "partie";
   return passe ? "a_recevoir" : "apres";
 }

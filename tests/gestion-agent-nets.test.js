@@ -200,3 +200,12 @@ test("fonction : nets lus avec la session et seulement avec le droit, repli sans
   void ENT;
   void collecterInternes;
 });
+
+test("dossier : une commission notée à 0 n'est pas « attendue » et ne change pas l'état des autres", async () => {
+  const avec = (r3) => ({ ...ctxDe(TOUS), charger: async (nom) => (nom === "reservations_nets" ? donnees.reservations_nets.map((n) => (n.reservation_id === R3 ? { reservation_id: R3, ...r3 } : n)) : donnees[nom] || []) });
+  const r = (await executer("lire_dossier", { dossier: refDe("D", D) }, avec({ commission_prevue: 0 }), memoNeuf())).contenu;
+  assert.equal(r.services[2].commission_etat, "rien_a_recevoir");
+  assert.equal(r.commission_etat, "reglee");
+  assert.equal(r.commission_reste, 0);
+  assert.equal(r.services_sans_commission, undefined);
+});

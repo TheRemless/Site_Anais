@@ -417,7 +417,9 @@ export function finDeJournee({ reservations = [], ajd = "", ecartes = new Set(),
     .map((r) => {
       const c = commissionDe(r);
       return { reservation: r, devise: deviseDe(r) || "", montant: c !== null && c !== undefined && Number.isFinite(Number(c)) ? centimes(c) : null };
-    });
+    })
+    // Une commission notée à 0 n'est pas à recevoir ; une commission inconnue, si.
+    .filter((x) => x.montant !== 0);
   const total = (liste, cle) => {
     const m = new Map();
     for (const l of liste) if (l[cle] !== null) m.set(l.devise, (m.get(l.devise) || 0) + l[cle]);

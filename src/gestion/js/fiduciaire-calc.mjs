@@ -14,6 +14,7 @@
 //   « déjà facturé » se compte par destinataire : quand le prestataire d'un service change, l'ancien garde sa facture jusqu'à l'avoir, le nouveau reçoit tout ;
 //   Taxi n'a pas de facture pour la fiduciaire (réglage « actif » de l'entreprise, faux par défaut en mode taxi).
 
+import { commissionNulle } from "./calc.mjs";
 import { fiduciaireActifRepli } from "./documents-reglages-calc.mjs";
 import { imageAffichee } from "./images-entreprise.mjs";
 import { resteNet, versementsDe } from "./paiements-partenaire-calc.mjs";
@@ -93,7 +94,8 @@ export function cibleAgence(reservation, net, paiement, deja = 0) {
     // La date de réception est la plus tardive des deux, comme pour le net : un solde saisi avec une date antérieure ne date pas le
     // complément avant la facture précédente (migration 222, même règle dans fiduciaire_cible).
     const recueLe = dateCommission(n);
-    if (!(recue > 0)) sortie.manque.push("commission_non_recue");
+    // Notée à 0 et jamais facturée : rien n'est attendu. Déjà facturée, le motif reste, pour que quelqu'un regarde.
+    if (!(recue > 0)) { if (!commissionNulle(n) || dejaFacture) sortie.manque.push("commission_non_recue"); }
     else if (!recueLe) sortie.manque.push("date_reception");
     else {
       sortie.cible = arrondi(recue);

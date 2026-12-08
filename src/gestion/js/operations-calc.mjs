@@ -3,7 +3,7 @@
 
 import { langueActive, N_ } from "./i18n.mjs";
 import { chiffres, estLigneSupplement, estLigneOption, ligneOption, prefixeProgramme, libelleClient, libelleUnite, quantiteParDefaut } from "./partenaires-calc.mjs";
-import { SUR_PLACE, CHEZ_NOUS, modeReglement, montantLigne, nombreTexte } from "./calc.mjs";
+import { SUR_PLACE, CHEZ_NOUS, commissionNulle, modeReglement, montantLigne, nombreTexte } from "./calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { sortieBanque } from "./sortie-banque-calc.mjs";
 import { langueDocuments } from "./documents-reglages-calc.mjs";
@@ -400,7 +400,7 @@ export function commissionsARecevoir(reservations, netDe, ecartees = new Set()) 
     g.commission_prevue += prevue || 0;
     g.commission_recue += recue;
     if (reglee) g.ecart += recue - (prevue || 0);
-    else {
+    else if (!commissionNulle(n)) {
       g.reste += (prevue || 0) - recue;
       g.nbARecevoir++;
     }

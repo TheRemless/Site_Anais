@@ -2,7 +2,7 @@
 // Demande de Jérémy : « J'ai du mal à voir les commissions passées de VIP Taxi Lanta. » Avant, « Reçues » s'arrêtait à 90 jours dans À encaisser et la carte
 // « Hier » de l'accueil à 14 jours. Rien ici ne touche à l'écran ni à la base : la vue (views/commissions.mjs) appelle ces fonctions.
 // Règle de l'outil : chaque total affiché est la somme de la liste affichée, jamais celle d'un autre ensemble.
-import { arrondi } from "./calc.mjs";
+import { arrondi, commissionNulle } from "./calc.mjs";
 import { normaliser } from "./mobile-calc.mjs";
 
 const nombre = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
@@ -28,9 +28,9 @@ export function lignesCommissions(reservations, netDe, { ecartees = new Set(), a
     const recueLe = n.commission_recue_le || null;
     let etat;
     if (recueLe) etat = n.commission_soldee_par_correction && !(recu > 0) ? "aucune" : "recue";
+    else if (commissionNulle(n)) etat = "aucune";
     else if (!r.date_service || (ajd && r.date_service >= ajd)) etat = "prevue";
     else if (prevue === null) etat = "a_demander";
-    else if (prevue === 0 && recu === 0) etat = "aucune";
     else etat = "demandee";
     lignes.push({
       cle: r.id,
