@@ -110,9 +110,8 @@
   .aj-tete { position: static; display: flex; align-items: stretch; gap: 24px; min-height: 52px; margin: 0 0 12px; background: none; }
   .aj:not(.agence) .aj-tete-titre, .aj-tete-titre { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; align-items: center; gap: 12px; padding: 0; }
   .aj-tete h1 { font-size: var(--texte-l); }
-  .aj-onglets { align-self: stretch; padding: 0; gap: 2px; }
-  .aj-onglets > button { flex: 0 0 auto; padding: 0 12px; }
-  .aj-onglet-afaire, .aj.agence .aj-onglets { display: none; }
+  /* Large, la colonne « À faire » est toujours là : il ne reste qu'un choix, la barre d'onglets ne sert à rien. */
+  .aj-onglets { display: none; }
   .aj-tete-droite { display: flex; align-items: center; margin-left: auto; }
   .aj-feuille { min-height: 32px; padding: 4px 10px; gap: 6px; font-size: var(--texte-xs); }
   .aj-grille { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }

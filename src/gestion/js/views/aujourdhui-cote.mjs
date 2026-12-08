@@ -376,12 +376,14 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     if (memoire.formTache && ecrireTaches) corps.push(formulaireTache(null));
     if (taches.length) corps.push(listeTaches(taches, { avecDossier: true }));
     if (lignes.length) corps.push(h("ul", { class: "aj-af" }, lignes));
+    let aDemander = false;
     if (moduleActif("commissions")) {
       const s = sectionCommissionsHier(rafraichir);
+      aDemander = !!s;
       if (s) corps.push(h("details", { class: "aj-commissions", open: memoire.groupe === "commissions-taxi", ontoggle: (e) => { memoire.groupe = e.target.open ? "commissions-taxi" : null; } }, h("summary", null, h("h2", null, tr("Commissions à demander")), icone("chevron", 18)), s));
     }
     if (lire.erreur) corps.push(h("p", { class: "aj-note", role: "status" }, tr("Les vouchers envoyés n'ont pas pu être relus. Rechargez la page.")));
-    if (!n && !lire.erreur && !memoire.formTache) corps.push(h("p", { class: "aj-note" }, tr("Rien à faire aujourd'hui.")));
+    if (!n && !lire.erreur && !memoire.formTache && !aDemander) corps.push(h("p", { class: "aj-note" }, tr("Rien à faire aujourd'hui.")));
     if (plusTard.length) {
       corps.push(h("button", { type: "button", class: "aj-tard-b", "aria-expanded": String(!!memoire.tard), onclick: () => { memoire.tard = !memoire.tard; dessiner(); } }, pluriel(plusTard.length, N_("tâche pour plus tard"), N_("tâches pour plus tard"))));
       if (memoire.tard) corps.push(listeTaches(plusTard, { avecDossier: true }));
