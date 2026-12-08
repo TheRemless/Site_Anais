@@ -264,6 +264,14 @@ export async function vueBanque({ integre = null } = {}) {
   // proposition ne peut être validée est « à expliquer » (défaut vu en production : il restait « à valider » sans issue visible).
   function preparer() {
     const d = ecran.d;
+    // La préparation de l'Assistant tient tant que rien n'est enregistré sur sa ligne : un refus ou une pièce déposée la gardent ; un
+    // enregistrement (même partiel), un « Rouvrir » ou « Ignorer » la retirent.
+    const preparee = prepare && d.mouvements.find((m) => String(m.id).replace(/-/g, "").toLowerCase().startsWith(prepare.ligne));
+    if (preparee) {
+      const n = d.rapprochements.filter((r) => r.mouvement_id === preparee.id && r.statut === "valide").length;
+      if (prepare.valides === undefined) prepare.valides = n;
+      else if (prepare.valides !== n || preparee.statut === "rapproche" || preparee.statut === "ignore") prepare = null;
+    }
     const toutes = [...d.rapprochements, ...(d.autresParts || [])];
     restes = restesFiches(toutes, (cible, id) => montantFiche(cible, id, d.depenses, d.paiementsVises));
     const mvts = new Map(d.mouvements.map((m) => [m.id, m]));
@@ -1250,8 +1258,6 @@ export async function vueBanque({ integre = null } = {}) {
       corps.append(ligne);
       majType();
       if (voulu) {
-        // Une seule fois : après un enregistrement partiel, une réouverture ou un retour sur la ligne, le formulaire repart de zéro.
-        prepare = null;
         corps.prepend(h("p", { class: "aide banque-prepare", role: "status" }, tr("Préparé avec l'Assistant : vérifiez, puis enregistrez.")));
         if (NATURES[voulu.nature].fiche) choix.preselectionner();
       }
@@ -1731,7 +1737,7 @@ export async function vueBanque({ integre = null } = {}) {
     // La feuille du téléphone et le panneau du bureau lisent « prepare » au premier dessin du formulaire.
     const ouvrirAffiche = (essais) => (racine.isConnected ? ouvrir(visee.id) : essais ? setTimeout(() => ouvrirAffiche(essais - 1), 100) : null);
     if (visee && visee.statut !== "rapproche" && visee.statut !== "ignore") setTimeout(() => ouvrirAffiche(50), 0);
-    else toast(tr("Ce mouvement est déjà classé ou introuvable."), true);
+    else (prepare = null), toast(tr("Ce mouvement est déjà classé ou introuvable."), true);
     changerAdresse();
   }
   return racine;
