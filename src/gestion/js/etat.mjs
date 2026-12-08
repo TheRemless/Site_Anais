@@ -966,6 +966,19 @@ export function imprimer(feuille, nomFichier) {
 // « partenaires.nets », donc ces listes sont simplement vides pour les autres.
 // Identifiants des dossiers annulés : leurs réservations ne comptent plus dans l'agenda, le dû aux partenaires et la feuille du jour.
 export const dossiersAnnules = () => new Set(etat.db.dossiers.filter((d) => d.annule).map((d) => d.id));
+// Les tâches d'un dossier annulé n'ont plus à être faites : masquées des listes de travail (Mes tâches, Toute l'équipe, tableau de bord, pastille du menu),
+// elles restent sur la fiche du dossier et reviennent si le dossier est rétabli (audit n° 77).
+export const tacheActive = (t, annules) => !t.fait && !(t.dossier_id && annules.has(t.dossier_id));
+// Les suppressions de tâches demandées et pas encore écrites (views/taches.mjs), gardées dans ce navigateur, personne par personne. Ici pour que la
+// pastille du menu les connaisse sans charger l'écran Tâches au démarrage.
+export const cleTachesASupprimer = () => `gestion-taches-a-supprimer:${etat.session ? etat.session.id : ""}`;
+export function tachesASupprimer() {
+  try {
+    return JSON.parse(localStorage.getItem(cleTachesASupprimer()) || "[]");
+  } catch {
+    return [];
+  }
+}
 export const partenaireDe = (id) => (id && etat.db.partenaires.find((p) => p.id === id)) || null;
 export const nomPartenaire = (id) => (partenaireDe(id) || {}).nom || "";
 export const netPrestation = (p) => etat.db.prestations_nets.find((n) => n.prestation_id === p.id) || null;

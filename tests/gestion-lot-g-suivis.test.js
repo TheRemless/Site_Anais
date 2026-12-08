@@ -225,7 +225,8 @@ test("fonction rappels : appel horaire « auto », lieu et langue lus, entrepris
 // ---- Tâches, contrats, journal (audit n° 58, 77, 78, 83) : écrans, vérifiés aussi en démo -------------------------
 test("tâches : un dossier annulé sort des listes de travail ; une tâche se modifie en place", () => {
   const vue = fs.readFileSync("src/gestion/js/views/taches.mjs", "utf8");
-  assert.match(vue, /export const tacheActive = \(t, annules\) => !t\.fait && !\(t\.dossier_id && annules\.has\(t\.dossier_id\)\)/);
+  assert.match(fs.readFileSync("src/gestion/js/etat.mjs", "utf8"), /export const tacheActive = \(t, annules\) => !t\.fait && !\(t\.dossier_id && annules\.has\(t\.dossier_id\)\)/);
+  assert.match(vue, /tacheActive\(t, annules\)/);
   assert.match(vue, /function modifierTache\(t\)/);
   assert.match(vue, /modifier\("taches", t\.id, \{ titre: .*description: .*echeance: .*assignee_id: /);
 });

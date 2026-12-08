@@ -299,3 +299,16 @@ export function champsReservation(r, { heure = "", lieu = "", bebes = 0, dropoff
     ...(Object.keys(details).length || detailsBase !== (r.details || {}) ? { details: { ...detailsBase, ...details } } : {}),
   };
 }
+
+// Les champs du voucher qui bloquent la création, tous les services d'un coup (retour au point de départ, sièges).
+// `parService` : la sortie de avecSiegesRequis. Rend [{ index, ligneIds, suffixe, code }] dans l'ordre des services.
+const SUFFIXES = { programme_trajet: "programme-trajet", duree_h: "duree-h", sieges: "sieges" };
+export function erreursServices(parService = []) {
+  const out = [];
+  parService.forEach((x, index) => {
+    for (const [champ, code] of Object.entries(erreursTrajet(x.details || {}))) out.push({ index, ligneIds: x.ligneIds || [], suffixe: SUFFIXES[champ] || champ, code });
+    const s = siegesIncomplets([x]);
+    if (s) out.push({ index, ligneIds: s.ligneIds, suffixe: "sieges", code: s.code });
+  });
+  return out;
+}

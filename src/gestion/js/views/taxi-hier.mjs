@@ -9,7 +9,7 @@ import { commissionsADemander, commissionsParChauffeur, valeursCommission, varsC
 import { oublierPartiel } from "../encaisser-calc.mjs";
 import { variablesMessage } from "../operations-calc.mjs";
 import { telWhatsApp } from "../partenaires-calc.mjs";
-import { ouvrirMessage } from "./messages.mjs";
+import { messageEchec } from "../formulaires-calc.mjs";
 import { lienDossier } from "./commun.mjs";
 import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { tr } from "../i18n.mjs";
@@ -17,6 +17,9 @@ import { tr } from "../i18n.mjs";
 const champMontant = () => import("./champ-montant.mjs");
 import { lireMontant } from "../montant-calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
+
+// La fenêtre des messages arrive au toucher : importée en tête, elle entrait dans le premier affichage de l'accueil.
+const ouvrirMessage = (options) => import("./messages.mjs").then((m) => m.ouvrirMessage(options)).catch((e) => toast(messageEchec(e), true));
 
 const netDe = (r) => etat.db.reservations_nets.find((n) => n.reservation_id === r.id) || null;
 // Les courses dont la commission a été saisie depuis l'ouverture de l'outil restent à l'écran avec « Modifier » : une faute de frappe se corrige
