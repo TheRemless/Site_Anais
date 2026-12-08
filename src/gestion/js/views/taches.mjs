@@ -1,5 +1,5 @@
 // Tâches et rappels : un écran pour toute l'entreprise, une section dans chaque dossier, un résumé sur le tableau de bord.
-import { etat, peut, equipe, modifier, inserer, supprimer, entiteActive, nomClient, dossiersAnnules, toutesTaches, synchroniser } from "../etat.mjs";
+import { etat, peut, equipe, modifier, inserer, supprimer, entiteActive, nomClient, dossiersAnnules, tacheActive, tachesASupprimer, cleTachesASupprimer, tachesLaisseesAuLancement, toutesTaches, synchroniser } from "../etat.mjs";
 import { h, champ, modal, toast, vider } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { vide, lienDossier } from "./commun.mjs";
@@ -31,20 +31,12 @@ async function changeeAilleurs(ecran) {
 }
 const ecransDeSuppression = new Map(); // id → l'écran d'où la suppression est partie
 const vuesSupprimees = new Map(); // id → la tâche telle qu'elle était à l'écran au moment de « Supprimer »
-// Les suppressions pas encore écrites, gardées dans ce navigateur, personne par personne.
-const cleAttente = () => `gestion-taches-a-supprimer:${etat.session ? etat.session.id : ""}`;
 const garder = {
-  lire() {
-    try {
-      return JSON.parse(localStorage.getItem(cleAttente()) || "[]");
-    } catch {
-      return [];
-    }
-  },
+  lire: tachesASupprimer,
   ecrire(ids) {
     try {
-      if (ids.length) localStorage.setItem(cleAttente(), JSON.stringify(ids));
-      else localStorage.removeItem(cleAttente());
+      if (ids.length) localStorage.setItem(cleTachesASupprimer(), JSON.stringify(ids));
+      else localStorage.removeItem(cleTachesASupprimer());
     } catch {
       // stockage refusé : l'attente ne survit pas à la page, rien d'autre ne change
     }
@@ -52,6 +44,7 @@ const garder = {
 };
 const suppressions = suppressionsDifferees({
   garder,
+  auLancement: tachesLaisseesAuLancement,
   supprimer: async (id) => {
     const base = await lireTache(id);
     const vue = vuesSupprimees.get(id);
@@ -78,9 +71,6 @@ export const tachesDe = (filtre) => {
   reprendreSuppressions();
   return etat.db.taches.filter((t) => !suppressions.masquee(t.id) && filtre(t)).sort(par);
 };
-// Les tâches d'un dossier annulé n'ont plus à être faites : masquées des listes de travail (Mes tâches, Toute l'équipe, tableau de bord, pastille du menu),
-// elles restent sur la fiche du dossier et reviennent si le dossier est rétabli (audit n° 77).
-export const tacheActive = (t, annules) => !t.fait && !(t.dossier_id && annules.has(t.dossier_id));
 export const mesTaches = () => {
   const annules = dossiersAnnules();
   return tachesDe((t) => tacheActive(t, annules) && t.assignee_id === etat.session.id);

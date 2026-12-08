@@ -1,10 +1,9 @@
-import { init, etat, CLE_RETOUR_COMPTA, optionPrise, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
+import { init, etat, CLE_RETOUR_COMPTA, optionPrise, appliquerWhatsApp, choisirLangue, recharger, synchroniser, entitesAccessibles, entiteActive, changerEntite, estAdmin, estSuperAdmin, roleActif, peut, permissionsDe, droitsWhatsAppEnBase, voitToutDans, resumes, nomClient, naviguer, nomPartenaire, entitesAnalysables, moduleActif, modeExcursions, modeTaxi, ecranVoucherSeul, travaillerPourVoucher, clientsProposes, clientEtranger, etiquetteClient, dossiersAnnules, tacheActive, tachesASupprimer, tachesLaisseesAuLancement } from "./etat.mjs";
 import { MODULES, moduleDeLEcran, moduleDeLAdresse } from "./modules.mjs";
 import { CLE_HORS_LIGNE } from "./feuille-hors-ligne-lecture.mjs";
 import { h, vider, toast, modal, icone, saisie, squelette, purgerBrouillons, confirmer, auDessusDesBarres } from "./ui.mjs";
 import { libelleStatut, formatMontant, formatDate, aujourdhui } from "./calc.mjs";
 import { sousTitreDossier, listeClientsPlateforme } from "./views/commun.mjs";
-import { mesTaches } from "./views/taches.mjs";
 import { retirerALaDeconnexion } from "./rappels.mjs";
 import { aTraiter } from "./demarrage-calc.mjs";
 import { ecranDeLecture, TABLES_EN_DIRECT, momentDeRecharger, nouvellesDemandes } from "./direct-calc.mjs";
@@ -322,7 +321,11 @@ const historiqueAssistant = () => typeof window !== "undefined" && !!window.G_AS
 // Écrans ouverts à la personne connectée, groupés comme dans la barre latérale.
 function ecrans() {
   const ajd = aujourdhui();
-  const enRetard = mesTaches().filter((t) => t.echeance && t.echeance <= ajd).length;
+  // La pastille ne charge pas l'écran Tâches. Seulement si une suppression attendait déjà au lancement : il la reprend avec son « Annuler ».
+  const aSupprimer = tachesASupprimer();
+  if (tachesLaisseesAuLancement().some((id) => aSupprimer.includes(id))) import("./views/taches.mjs").then((m) => m.mesTaches()).catch((err) => console.warn(err));
+  const annules = dossiersAnnules();
+  const enRetard = etat.db.taches.filter((t) => tacheActive(t, annules) && t.assignee_id === etat.session.id && !aSupprimer.includes(t.id) && t.echeance && t.echeance <= ajd).length;
   const si = (ok, item) => (ok ? [item] : []);
   const demandes = siteVisible() ? aTraiter(etat.db.demandes_site || []).length : 0;
   const whatsapp = whatsappVisible() ? badgeWhatsApp(etat.brut.whatsapp_conversations || [], etat.brut.whatsapp_propositions || []) : 0;

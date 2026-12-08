@@ -1,8 +1,6 @@
 // Formulaires (MR-14, 29.11.2026) : les règles de validation, la garde de double envoi, la reprise après un échec et le défilement vers un
 // champ en erreur. Logique pure, sans page, testée par tests/gestion-formulaires.test.js ; l'affichage est dans erreurs-formulaire.mjs.
 import { verifierTelephoneClient, messageTelephone } from "./client-calc.mjs";
-import { erreursTrajet } from "./trajet-calc.mjs";
-import { siegesIncomplets } from "./creation-voucher-calc.mjs";
 import { tr } from "./i18n.mjs";
 
 const texte = (x) => String(x ?? "").trim();
@@ -40,19 +38,6 @@ export function erreurNumero(ref, { existe = () => false, manquant = "", refus =
   if (!texte(ref)) return manquant;
   if (refus && texte(refus.valeur) === texte(ref)) return refus.message;
   return existe(ref) ? tr("Ce numéro existe déjà. Modifiez-le.") : "";
-}
-
-// Les champs du voucher qui bloquent la création, tous les services d'un coup (retour au point de départ, sièges).
-// `parService` : la sortie de avecSiegesRequis. Rend [{ index, ligneIds, suffixe, code }] dans l'ordre des services.
-const SUFFIXES = { programme_trajet: "programme-trajet", duree_h: "duree-h", sieges: "sieges" };
-export function erreursServices(parService = []) {
-  const out = [];
-  parService.forEach((x, index) => {
-    for (const [champ, code] of Object.entries(erreursTrajet(x.details || {}))) out.push({ index, ligneIds: x.ligneIds || [], suffixe: SUFFIXES[champ] || champ, code });
-    const s = siegesIncomplets([x]);
-    if (s) out.push({ index, ligneIds: s.ligneIds, suffixe: "sieges", code: s.code });
-  });
-  return out;
 }
 
 // Garde de double envoi : tant qu'un envoi court, les suivants (double clic, Entrée répétée) sont ignorés.
