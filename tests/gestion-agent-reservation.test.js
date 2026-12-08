@@ -45,7 +45,7 @@ function espions() {
   const compta = { permis: true, outils: [...OUTILS_COMPTA, ...OUTILS_ECRITURE], executer: lire("executer"), lies: lire("lies"), cartes: lire("cartes") };
   return { lus, banque, compta };
 }
-const ENTREE = { action: "noter", question: "Q-202611-aaaaaaa", rang: 1, vue: "", mois: "2026-11", partenaire: "", entreprise: "", recherche: "Bateaux", mouvement: "M-00000000", compte: "", du: "", au: "", montant: "200", sens: "", texte: "", statut: "", date: "", sorte: "", tous: false };
+const ENTREE = { action: "noter", question: "Q-202611-aaaaaaa", rang: 1, vue: "", mois: "2026-11", partenaire: "", entreprise: "", recherche: "Bateaux", mouvement: "M-00000000", compte: "", du: "", au: "", montant: "200", sens: "", texte: "", statut: "", date: "", sorte: "", tous: false, nature: "autre", categorie: "" };
 const entreeDe = (nom) => (nom === "compta_noter" ? { ...ENTREE, sorte: "net" } : ENTREE);
 const pannes = {
   "lecture des droits en panne": { droitsStricts: async () => { throw new Error("permissions_dans : panne"); } },

@@ -140,6 +140,8 @@ export async function vueBanque({ integre = null } = {}) {
   const ecran = { ouvert: null, comptes: null, compteId: params.get("compte") || null, periode: integre ? integre.mois : /^\d{4}-\d{2}$/.test(params.get("mois") || "") ? params.get("mois") : moisAvant, onglet: params.get("vue") || "mouvements", filtre: "a_traiter", recherche: "", choisis: new Set(), d: null, occupe: false };
 
   // Quitter l'écran avec une explication commencée (menu, recherche, retour) demande d'abord : app.mjs lit cette garde.
+  // Un classement préparé par l'Assistant : la ligne s'ouvre avec la nature et la recherche posées, une seule fois. Rien n'est enregistré ici.
+  let prepare = params.get("ligne") && params.get("nature") ? { ligne: params.get("ligne").toLowerCase(), nature: params.get("nature"), q: (params.get("q") || "").slice(0, 40), categorie: params.get("categorie") || "" } : null;
   const garde = () => !!ecran.d && saisieEnCours();
   garde.message = N_("Une explication commencée n'est pas enregistrée. Quitter sans enregistrer ?");
   // L'adresse tenue à jour par l'écran (mois, compte) : recliquer « Banque » dans le menu demande aussi, et « Rester » garde le mois affiché.
@@ -1190,7 +1192,16 @@ export async function vueBanque({ integre = null } = {}) {
         return Math.round(lu(part.somme) * 100) > Math.round(libre * 100);
       };
       part.manquante = () => !part.correction && NATURES[part.type.value].fiche === "commission" && !!(fiches.find((x) => x.id === part.fiche) || {}).manquante;
-      return { noeud, dessiner, finir, chercher: (texte) => (recherche.value = texte) };
+      // Une seule fiche tombe juste (ou une seule répond à la recherche) : elle est cochée, comme si la personne l'avait touchée.
+      const preselectionner = async () => {
+        await dessiner();
+        const libres = fiches.filter((f) => !epuisee(f) && !f.autreDevise && !liee(f));
+        const justes = libres.filter((f) => f.exact);
+        const f = justes.length === 1 ? justes[0] : !justes.length && libres.length === 1 ? libres[0] : null;
+        const radio = f && [...liste.querySelectorAll("input[type=radio]")].find((x) => x.value === f.id);
+        if (radio && !radio.disabled) (radio.checked = true), radio.dispatchEvent(new Event("change"));
+      };
+      return { noeud, dessiner, finir, preselectionner, chercher: (texte) => (recherche.value = texte) };
     }
 
     const ajouterPart = (montant) => {
@@ -1219,7 +1230,12 @@ export async function vueBanque({ integre = null } = {}) {
       // La nature la plus probable d'abord : la proposition en tête, sinon une dépense pour une sortie.
       // Sinon, une contrepartie au nom d'un partenaire connu : commission pour une entrée, net pour une sortie, liste filtrée sur lui.
       const propose = (propositionsDe(m)[0] || { parts: [] }).parts[0];
-      if (!rang && propose && natures.includes(propose.cible)) type.value = propose.cible;
+      const voulu = !rang && prepare && String(m.id).replace(/-/g, "").toLowerCase().startsWith(prepare.ligne) && natures.includes(prepare.nature) ? prepare : null;
+      if (voulu) {
+        type.value = voulu.nature;
+        if (voulu.q) choix.chercher(voulu.q);
+        if (voulu.categorie && cats.some((x) => x.cle === voulu.categorie)) cat.value = voulu.categorie;
+      } else if (!rang && propose && natures.includes(propose.cible)) type.value = propose.cible;
       else if (!rang && partenaireConnu) {
         type.value = entree ? "commission" : "net";
         choix.chercher(partenaireConnu.nom);
@@ -1227,6 +1243,10 @@ export async function vueBanque({ integre = null } = {}) {
       parts.push(p);
       corps.append(ligne);
       majType();
+      if (voulu) {
+        corps.prepend(h("p", { class: "aide banque-prepare", role: "status" }, tr("Préparé avec l'Assistant : vérifiez, puis enregistrez.")));
+        if (NATURES[voulu.nature].fiche) choix.preselectionner();
+      }
     };
     function majReste() {
       const r = resteCentiemes();
@@ -1697,5 +1717,12 @@ export async function vueBanque({ integre = null } = {}) {
     return racine;
   }
   rendre();
+  if (prepare && ecran.d) {
+    const visee = (ecran.d.mouvements || []).find((m) => String(m.id).replace(/-/g, "").toLowerCase().startsWith(prepare.ligne));
+    // La feuille du téléphone et le panneau du bureau lisent « prepare » au premier dessin du formulaire.
+    if (visee && visee.statut !== "rapproche" && visee.statut !== "ignore") setTimeout(() => (racine.isConnected ? ouvrir(visee.id) : null), 0);
+    else toast(tr("Ce mouvement est déjà classé ou introuvable."), true);
+    changerAdresse();
+  }
   return racine;
 }

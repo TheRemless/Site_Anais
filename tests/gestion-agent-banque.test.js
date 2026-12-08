@@ -528,7 +528,7 @@ test("consigne : la section Banque seulement avec les outils, lecture seule et r
   const base = { entreprise: "Secret Travel & Tour", reglages: { fonctionnement: "excursions" }, prenomEquipe: "Nani" };
   assert.doesNotMatch(consignes(base), /banque_mouvement/);
   const c = consignes({ ...base, banque: true });
-  assert.match(c, /Relevés de la Banque \(banque_mouvements, banque_mouvement, banque_fiches_possibles, banque_nets_sortis\)/);
+  assert.match(c, /Relevés de la Banque \(banque_mouvements, banque_mouvement, banque_fiches_possibles, banque_nets_sortis, banque_preparer_classement\)/);
   assert.match(c, /en lecture seule/);
   assert.match(c, /Tu ne valides, ne refuses, n'ignores, n'expliques et ne modifies rien dans la Banque/);
   assert.match(c, /dis quel mouvement/);
@@ -542,7 +542,7 @@ test("outilsPour : les outils de la Banque s'ajoutent à la fin, avant la mémoi
   const sans = outilsPour(["partenaires.lire"]).map((o) => o.name);
   assert.ok(!sans.some((x) => x.startsWith("banque_")));
   const avec = outilsPour(["partenaires.lire"], { banque: true, memoire: true }).map((o) => o.name);
-  assert.deepEqual(avec.slice(-5), [...B.NOMS_OUTILS_BANQUE, "retenir"]);
+  assert.deepEqual(avec.slice(-6), [...B.NOMS_OUTILS_BANQUE, "retenir"]);
 });
 
 test("boucle : l'Assistant appelle l'outil, répond, et chaque appel au modèle est compté pour le journal et le plafond de crédit", async () => {
@@ -751,4 +751,17 @@ test("RF-02 : un relevé importé avant la fin du mois, ou une ligne masquée cr
   // Relevé complet, tout lu, rien de masqué : « rien » vérifié.
   r = await appeler("banque_mouvements", liste({ mois: "2026-11", texte: "introuvable-xyz" }), ctxDe(banqueDe()));
   assert.deepEqual([r.contenu.nombre_de_lignes, r.contenu.etat], [0, "zero_verifie"]);
+});
+
+test("banque_preparer_classement : les natures sont celles de l'écran, le lien passe la liste blanche, rien n'est écrit", async () => {
+  const { NATURES, naturesDuSens } = await import("../src/gestion/js/banque-justif.mjs");
+  assert.deepEqual([...B.NATURES_PAR_SENS.entree].sort(), naturesDuSens(1).sort());
+  assert.deepEqual([...B.NATURES_PAR_SENS.sortie].sort(), naturesDuSens(-1).sort());
+  assert.deepEqual([...new Set(Object.values(B.NATURES_PAR_SENS).flat())].sort(), Object.keys(NATURES).sort());
+  const { lireLienEcran, adresseEcran } = await import("../src/gestion/js/agent-liens.mjs");
+  const u = "00000000-0000-4000-8000-000000000001";
+  const lien = `#/banque?compte=${u}&mois=2026-11&vue=mouvements&entite=${u}&ligne=0a1b2c3d&nature=commission&q=${encodeURIComponent("Lanta d'Été & Co")}`;
+  assert.equal(lireLienEcran(lien).ecran, "banque");
+  assert.match(adresseEcran(lien), /ligne=0a1b2c3d&nature=commission&q=/);
+  assert.equal(lireLienEcran(`${lien}&montant=5`), null, "aucun autre paramètre");
 });
