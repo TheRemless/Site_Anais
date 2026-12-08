@@ -9,6 +9,7 @@ import { s, periodes, listeMois, libelleMois, libelleSpecial, barresHorizontales
 import { vide, telecharger } from "./commun.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { enteteArgent } from "./comptabilite-vues.mjs";
+import { finDe } from "../comptabilite-calc.mjs";
 
 const CLE_TAUX = "gestion-groupe-taux";
 const montant = (n, dev) => montantEnDevise(Math.round(Number(n) || 0), dev, { centimes: false });
@@ -136,6 +137,17 @@ export function vueGroupe() {
     const series = seriesMensuelles(brut, etatVue.serie, cible, taux);
     const manquantes = devisesVues.filter((d) => d !== cible && !(Number(taux[d]) > 0));
 
+    // Chaque chiffre ouvre sa liste (audit argent, n° 19). `societes` : les identifiants concernés, toutes par défaut.
+    const toutes = brut.map((x) => x.entite.id);
+    const ouvrirListe = (mesure, titre, { societes = toutes, du = etatVue.du, au = etatVue.au, filtre = null } = {}) =>
+      import("./groupe-listes.mjs").then(
+        (m) => m.ouvrirListeGroupe({ titre, mesure, societes: brut.filter((x) => societes.includes(x.entite.id)).map(({ entite, mode }) => ({ entite, mode })), du, au, jour, cible, taux, filtre }),
+        () => toast(tr("Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez."), true)
+      );
+    // Un chiffre touchable : le même texte, souligné. Sans ligne derrière (`n` à zéro), il reste un texte.
+    const touche = (contenu, n, mesure, titre, options) => (n ? h("button", { class: "gr-chiffre", type: "button", "aria-label": tr("{titre} : voir la liste", { titre }), onclick: () => ouvrirListe(mesure, titre, options) }, contenu) : contenu);
+    const de = (sy) => ({ societes: [sy.entite.id] });
+
     const chiffre = (libelle, valeur, detail) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, libelle), h("p", { class: "chiffre-valeur" }, valeur), h("p", { class: "chiffre-detail" }, detail || " "));
     const pastille = (k) => h("i", { class: `pastille serie-${k % 5}`, "aria-hidden": "true" });
     const num = (v, extra) => h("td", { class: "num", ...extra }, v);
@@ -147,30 +159,30 @@ export function vueGroupe() {
         "tr",
         null,
         h("td", { "data-label": tr("Société") }, pastille(k), " ", h("strong", null, sy.entite.nom), sy.manquantes.length ? h("span", { class: "aide-inline" }, tr(" (hors {liste})", { liste: sy.manquantes.join(", ") })) : null),
-        num(sy.avecFactures ? montant(sy.facture, cible) : sansObjet(), { "data-label": tr("Facturé") }),
+        num(sy.avecFactures ? touche(montant(sy.facture, cible), sy.nbFactures, "facture", tr("Facturé, {nom}", { nom: sy.entite.nom }), de(sy)) : sansObjet(), { "data-label": tr("Facturé") }),
         num(sy.avecFactures ? evol(sy.evolFacture) : sansObjet(), { "data-label": tr("Évolution") }),
         h("td", { class: "num part-cellule", "data-label": tr("Part") }, !sy.avecFactures ? sansObjet() : groupe.parts[k].part === null ? "—" : [h("span", { class: "barre-piste", "aria-hidden": "true" }, h("span", { class: `barre-h serie-${k % 5}`, style: `width:${Math.max(2, groupe.parts[k].part)}%` })), `${groupe.parts[k].part} %`]),
         // Écarts soldés (frais Wise, change) : à part, sous l'encaissé qu'ils ne gonflent pas (lot I).
-        num([montant(sy.encaisse, cible), sy.nbEcarts ? h("span", { class: "sec bloc" }, tr("écarts soldés à part : {montant}", { montant: montant(sy.ecarts, cible) })) : null], { "data-label": tr("Encaissé") }),
-        num(!sy.avecFactures ? sansObjet() : sy.nbImpayes ? montant(sy.impayes, cible) : "—", { "data-label": tr("Impayés") }),
-        num(!sy.avecDevis ? sansObjet() : sy.nbPipeline ? `${montant(sy.pipeline, cible)} (${sy.nbPipeline})` : "—", { "data-label": tr("Devis en attente") }),
-        num(!sy.avecDevis ? sansObjet() : sy.devisEmis ? `${sy.devisAcceptes} / ${sy.devisEmis}${sy.tauxAcceptation !== null ? ` (${sy.tauxAcceptation} %)` : ""}` : "—", { "data-label": tr("Devis acceptés / émis") }),
-        num(`${sy.dossiers} · ${sy.clients}`, { "data-label": tr("Dossiers · clients") }),
-        num(!sy.avecFactures ? sansObjet() : sy.panierMoyen === null ? "—" : montant(sy.panierMoyen, cible), { "data-label": tr("Facture moyenne") })
+        num([touche(montant(sy.encaisse, cible), sy.encaisse, "encaisse", tr("Encaissé, {nom}", { nom: sy.entite.nom }), de(sy)), sy.nbEcarts ? h("span", { class: "sec bloc" }, touche(tr("écarts soldés à part : {montant}", { montant: montant(sy.ecarts, cible) }), sy.nbEcarts, "ecarts", tr("Écarts soldés, {nom}", { nom: sy.entite.nom }), de(sy))) : null], { "data-label": tr("Encaissé") }),
+        num(!sy.avecFactures ? sansObjet() : sy.nbImpayes ? touche(montant(sy.impayes, cible), sy.nbImpayes, "impayes", tr("Impayés, {nom}", { nom: sy.entite.nom }), de(sy)) : "—", { "data-label": tr("Impayés") }),
+        num(!sy.avecDevis ? sansObjet() : sy.nbPipeline ? touche(`${montant(sy.pipeline, cible)} (${sy.nbPipeline})`, sy.nbPipeline, "pipeline", tr("Devis en attente, {nom}", { nom: sy.entite.nom }), de(sy)) : "—", { "data-label": tr("Devis en attente") }),
+        num(!sy.avecDevis ? sansObjet() : sy.devisEmis ? touche(`${sy.devisAcceptes} / ${sy.devisEmis}${sy.tauxAcceptation !== null ? ` (${sy.tauxAcceptation} %)` : ""}`, sy.devisEmis, "devis", tr("Devis émis, {nom}", { nom: sy.entite.nom }), de(sy)) : "—", { "data-label": tr("Devis acceptés / émis") }),
+        num(touche(`${sy.dossiers} · ${sy.clients}`, sy.dossiers, "vendu", tr("Dossiers, {nom}", { nom: sy.entite.nom }), de(sy)), { "data-label": tr("Dossiers · clients") }),
+        num(!sy.avecFactures ? sansObjet() : sy.panierMoyen === null ? "—" : touche(montant(sy.panierMoyen, cible), sy.nbFactures, "facture", tr("Facturé, {nom}", { nom: sy.entite.nom }), de(sy)), { "data-label": tr("Facture moyenne") })
       );
     const ligneTotal = h(
       "tr",
       { class: "total-ligne" },
       h("td", { "data-label": tr("Société") }, h("strong", null, tr("Toutes les sociétés"))),
-      num(h("strong", null, montant(groupe.facture, cible)), { "data-label": tr("Facturé") }),
+      num(touche(h("strong", null, montant(groupe.facture, cible)), groupe.nbFactures, "facture", tr("Facturé, toutes sociétés")), { "data-label": tr("Facturé") }),
       num(evol(groupe.evolFacture), { "data-label": tr("Évolution") }),
       num("100 %", { "data-label": tr("Part") }),
-      num([h("strong", null, montant(groupe.encaisse, cible)), groupe.nbEcarts ? h("span", { class: "sec bloc" }, tr("écarts soldés à part : {montant}", { montant: montant(groupe.ecarts, cible) })) : null], { "data-label": tr("Encaissé") }),
-      num(groupe.nbImpayes ? montant(groupe.impayes, cible) : "—", { "data-label": tr("Impayés") }),
-      num(!groupe.avecDevis ? sansObjet() : groupe.nbPipeline ? `${montant(groupe.pipeline, cible)} (${groupe.nbPipeline})` : "—", { "data-label": tr("Devis en attente") }),
-      num(!groupe.avecDevis ? sansObjet() : groupe.devisEmis ? `${groupe.devisAcceptes} / ${groupe.devisEmis}${groupe.tauxAcceptation !== null ? ` (${groupe.tauxAcceptation} %)` : ""}` : "—", { "data-label": tr("Devis acceptés / émis") }),
-      num(`${groupe.dossiers} · ${groupe.clients}`, { "data-label": tr("Dossiers · clients") }),
-      num(groupe.panierMoyen === null ? "—" : montant(groupe.panierMoyen, cible), { "data-label": tr("Facture moyenne") })
+      num([touche(h("strong", null, montant(groupe.encaisse, cible)), groupe.encaisse, "encaisse", tr("Encaissé, toutes sociétés")), groupe.nbEcarts ? h("span", { class: "sec bloc" }, touche(tr("écarts soldés à part : {montant}", { montant: montant(groupe.ecarts, cible) }), groupe.nbEcarts, "ecarts", tr("Écarts soldés, toutes sociétés"))) : null], { "data-label": tr("Encaissé") }),
+      num(groupe.nbImpayes ? touche(montant(groupe.impayes, cible), groupe.nbImpayes, "impayes", tr("Impayés, toutes sociétés")) : "—", { "data-label": tr("Impayés") }),
+      num(!groupe.avecDevis ? sansObjet() : groupe.nbPipeline ? touche(`${montant(groupe.pipeline, cible)} (${groupe.nbPipeline})`, groupe.nbPipeline, "pipeline", tr("Devis en attente, toutes sociétés")) : "—", { "data-label": tr("Devis en attente") }),
+      num(!groupe.avecDevis ? sansObjet() : groupe.devisEmis ? touche(`${groupe.devisAcceptes} / ${groupe.devisEmis}${groupe.tauxAcceptation !== null ? ` (${groupe.tauxAcceptation} %)` : ""}`, groupe.devisEmis, "devis", tr("Devis émis, toutes sociétés")) : "—", { "data-label": tr("Devis acceptés / émis") }),
+      num(touche(`${groupe.dossiers} · ${groupe.clients}`, groupe.dossiers, "vendu", tr("Dossiers, toutes sociétés")), { "data-label": tr("Dossiers · clients") }),
+      num(groupe.panierMoyen === null ? "—" : touche(montant(groupe.panierMoyen, cible), groupe.nbFactures, "facture", tr("Facturé, toutes sociétés")), { "data-label": tr("Facture moyenne") })
     );
 
     // Maquette D : le tableau par société garde ses colonnes courantes et la clôture du mois ; les rares (évolution, devis) se déplient.
@@ -200,6 +212,9 @@ export function vueGroupe() {
         return h("div", { class: "champ" }, h("label", { for: `gr-taux-${d}` }, `1 ${d} =`), h("div", { class: "taux-ligne" }, input, h("span", null, cible)), h("p", { class: "aide" }, source[d] === "saisi ici" ? tr("Taux saisi ici (remplace celui des réglages).") : source[d] ? tr("D'après les réglages de {x}.", { x: source[d] }) : tr("Aucun taux dans les réglages : à saisir.")));
       });
 
+    const mesureSerie = etatVue.serie === "facture_par_mois" ? "facture" : "encaisse";
+    const bornes = (m) => ({ du: `${m}-01` > etatVue.du ? `${m}-01` : etatVue.du, au: finDe(m) < etatVue.au ? finDe(m) : etatVue.au });
+    const caseMois = (valeur, m, societes, qui) => touche(formatNombre(valeur), valeur, mesureSerie, `${mesureSerie === "facture" ? tr("Facturé") : tr("Encaissé")}, ${qui}, ${nomMois(`${m}-01`)} ${m.slice(0, 4)}`, { societes, ...bornes(m) });
     const tableauMois = h(
       "table",
       { class: "tableau simple" },
@@ -208,15 +223,21 @@ export function vueGroupe() {
         "tbody",
         null,
         mois.map((m) =>
-          h("tr", null, h("td", null, `${nomMois(`${m}-01`)} ${m.slice(0, 4)}`), series.map((x) => h("td", { class: "num" }, formatNombre(x.valeurs[m] || 0))), h("td", { class: "num" }, h("strong", null, formatNombre(series.reduce((t, x) => t + (x.valeurs[m] || 0), 0)))))
+          h("tr", null, h("td", null, `${nomMois(`${m}-01`)} ${m.slice(0, 4)}`), series.map((x) => h("td", { class: "num" }, caseMois(x.valeurs[m] || 0, m, [x.entite.id], x.entite.nom))), h("td", { class: "num" }, h("strong", null, caseMois(series.reduce((t, x) => t + (x.valeurs[m] || 0), 0), m, toutes, tr("Toutes les sociétés")))))
         )
       )
     );
 
-    const topClients = classementGroupe(brut, "top_clients", "client", cible, taux).map((x) => ({ libelle: `${libelleSpecial(x.libelle)} · ${x.entite}`, montant: x.montant, nombre: x.nombre }));
+    // La liste d'une barre. Pour un client, `comptes` dit les rangs que la barre a additionnés (partDuClassement) ; les pays sont tous classés.
+    const ouvrirRang = (x, cle, titre) => () => {
+      const siennes = brut.filter((b) => b.entite.nom === x.entite);
+      const comptes = cle === "client" ? siennes.flatMap((b) => (b.donnees.top_clients || []).filter((l) => (l.client || "—") === x.libelle)) : null;
+      ouvrirListe("vendu", titre, { societes: siennes.map((b) => b.entite.id), filtre: { [cle]: x.libelle, comptes } });
+    };
+    const topClients = classementGroupe(brut, "top_clients", "client", cible, taux).map((x) => ({ libelle: `${libelleSpecial(x.libelle)} · ${x.entite}`, montant: x.montant, nombre: x.nombre, ouvrir: ouvrirRang(x, "client", `${libelleSpecial(x.libelle)}, ${x.entite}`) }));
     // Les destinations n'existent que pour le voyage sur mesure : Secret et Taxi n'ont pas de pays sur leurs dossiers.
     const surMesure = brut.filter((x) => avecDevis(x.mode));
-    const parService = classementGroupe(surMesure, "par_pays", "pays", cible, taux, 10).map((x) => ({ libelle: `${libelleSpecial(x.libelle)} · ${x.entite}`, montant: x.montant, nombre: x.nombre }));
+    const parService = classementGroupe(surMesure, "par_pays", "pays", cible, taux, 10).map((x) => ({ libelle: `${libelleSpecial(x.libelle)} · ${x.entite}`, montant: x.montant, nombre: x.nombre, ouvrir: ouvrirRang(x, "pays", `${libelleSpecial(x.libelle)}, ${x.entite}`) }));
     const meilleureSociete = [...syntheses].sort((a, b) => b.facture - a.facture)[0];
     // Facturé et Part ne comptent que ce qui passe par une facture client : à dire sous le tableau quand une société vend sur place.
     const noms = (f) => syntheses.filter(f).map((sy) => sy.entite.nom).join(", ");
@@ -231,19 +252,19 @@ export function vueGroupe() {
       h(
         "div",
         { class: "chiffres" },
-        chiffre(tr("Facturé, toutes sociétés"), montant(groupe.facture, cible), h("span", null, evol(groupe.evolFacture), tr(" par rapport à la période précédente · {factures}", { factures: pluriel(groupe.nbFactures, N_("{n} facture"), N_("{n} factures")) }))),
-        chiffre(tr("Encaissé"), montant(groupe.encaisse, cible), h("span", null, evol(groupe.evolEncaisse), tr(" par rapport à la période précédente"))),
+        chiffre(tr("Facturé, toutes sociétés"), touche(montant(groupe.facture, cible), groupe.nbFactures, "facture", tr("Facturé, toutes sociétés")), h("span", null, evol(groupe.evolFacture), tr(" par rapport à la période précédente · {factures}", { factures: pluriel(groupe.nbFactures, N_("{n} facture"), N_("{n} factures")) }))),
+        chiffre(tr("Encaissé"), touche(montant(groupe.encaisse, cible), groupe.encaisse, "encaisse", tr("Encaissé, toutes sociétés")), h("span", null, evol(groupe.evolEncaisse), tr(" par rapport à la période précédente"))),
         // Petits restes soldés sans que l'argent arrive (frais Wise, change) : ni dans l'encaissé, ni perdus de vue (lot I, contrôle du 17.11.2026).
-        groupe.nbEcarts ? chiffre(tr("Écarts soldés"), montant(groupe.ecarts, cible), tr("Frais Wise ou de change soldés sans arriver chez nous : hors de l'encaissé.")) : null,
-        chiffre(tr("Factures à encaisser"), groupe.nbImpayes ? montant(groupe.impayes, cible) : "—", groupe.nbImpayes ? pluriel(groupe.nbImpayes, N_("{n} facture non soldée à ce jour, hors devis pas encore facturés"), N_("{n} factures non soldées à ce jour, hors devis pas encore facturés")) : tr("Aucune facture en attente de paiement"))
+        groupe.nbEcarts ? chiffre(tr("Écarts soldés"), touche(montant(groupe.ecarts, cible), groupe.nbEcarts, "ecarts", tr("Écarts soldés, toutes sociétés")), tr("Frais Wise ou de change soldés sans arriver chez nous : hors de l'encaissé.")) : null,
+        chiffre(tr("Factures à encaisser"), groupe.nbImpayes ? touche(montant(groupe.impayes, cible), groupe.nbImpayes, "impayes", tr("Impayés, toutes sociétés")) : "—", groupe.nbImpayes ? pluriel(groupe.nbImpayes, N_("{n} facture non soldée à ce jour, hors devis pas encore facturés"), N_("{n} factures non soldées à ce jour, hors devis pas encore facturés")) : tr("Aucune facture en attente de paiement"))
       ),
       h(
         "div",
         { class: "chiffres" },
         // Les devis n'existent qu'en sur mesure : sans société de ce type, ces deux chiffres n'ont pas lieu d'être.
-        !groupe.avecDevis ? null : chiffre(tr("Devis en attente"), groupe.nbPipeline ? montant(groupe.pipeline, cible) : "—", groupe.nbPipeline ? pluriel(groupe.nbPipeline, N_("{n} devis envoyé sans réponse, chiffre d'affaires possible"), N_("{n} devis envoyés sans réponse, chiffre d'affaires possible")) : tr("Aucun devis en attente")),
-        !groupe.avecDevis ? null : chiffre(tr("Devis acceptés"), groupe.devisEmis ? tr("{acceptes} sur {emis}", { acceptes: groupe.devisAcceptes, emis: groupe.devisEmis }) : "—", groupe.tauxAcceptation !== null ? tr("{taux} % des devis émis sur la période", { taux: groupe.tauxAcceptation }) : tr("Aucun devis émis sur la période")),
-        chiffre(tr("Facture moyenne"), groupe.panierMoyen === null ? "—" : montant(groupe.panierMoyen, cible), tr("{dossiers} pour {clients}", { dossiers: pluriel(groupe.dossiers, N_("dossier"), N_("dossiers")), clients: pluriel(groupe.clients, N_("client"), N_("clients")) }))
+        !groupe.avecDevis ? null : chiffre(tr("Devis en attente"), groupe.nbPipeline ? touche(montant(groupe.pipeline, cible), groupe.nbPipeline, "pipeline", tr("Devis en attente, toutes sociétés")) : "—", groupe.nbPipeline ? pluriel(groupe.nbPipeline, N_("{n} devis envoyé sans réponse, chiffre d'affaires possible"), N_("{n} devis envoyés sans réponse, chiffre d'affaires possible")) : tr("Aucun devis en attente")),
+        !groupe.avecDevis ? null : chiffre(tr("Devis acceptés"), groupe.devisEmis ? touche(tr("{acceptes} sur {emis}", { acceptes: groupe.devisAcceptes, emis: groupe.devisEmis }), groupe.devisEmis, "devis", tr("Devis émis, toutes sociétés")) : "—", groupe.tauxAcceptation !== null ? tr("{taux} % des devis émis sur la période", { taux: groupe.tauxAcceptation }) : tr("Aucun devis émis sur la période")),
+        chiffre(tr("Facture moyenne"), groupe.panierMoyen === null ? "—" : touche(montant(groupe.panierMoyen, cible), groupe.nbFactures, "facture", tr("Facturé, toutes sociétés")), tr("{dossiers} pour {clients}", { dossiers: pluriel(groupe.dossiers, N_("dossier"), N_("dossiers")), clients: pluriel(groupe.clients, N_("client"), N_("clients")) }))
       ),
       h(
         "section",

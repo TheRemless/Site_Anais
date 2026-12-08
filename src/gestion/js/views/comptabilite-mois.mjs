@@ -55,7 +55,7 @@ export async function vueMois({ acces, mois, ajd, adresse, sortie, entite, tous 
   const destination = (e, x) => {
     if (x.cle === "salaires") return sortie(contexteEntreprise(e.id), "#/salaires");
     const o = ONGLET[x.cle];
-    return adresse({ onglet: o, extra: { ...(x.compte ? { compte: x.compte.id } : plusieurs ? { vers: e.id } : {}), ...(x.cle === "envoi" ? { voir: "envoi" } : {}) } });
+    return adresse({ onglet: o, extra: { ...(x.compte ? { compte: x.compte.id } : plusieurs ? { vers: e.id } : {}), ...(x.cle === "envoi" ? { voir: "envoi" } : {}), ...(x.cle === "commissions" ? { vue: "commissions" } : {}) } });
   };
   const nomEtEtat = (x) => tr("{etape} : {etat}", { etape: tr(NOMS_ETAPES[x.cle]), etat: texteEtape(x).toLowerCase() });
   // Maquette D : chaque étape a un corps (trois exemples, ce qui reste à savoir, le geste). Au téléphone il se déplie sous la ligne ; au bureau il

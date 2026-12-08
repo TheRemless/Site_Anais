@@ -29,7 +29,6 @@ export const EN_COMMISSIONS = {
   "Reçu {montant}": "Received {montant}",
   "Client, référence, course, lieu": "Client, reference, ride, place",
   "Rechercher une course": "Search a ride",
-  "Pour demander ou noter une commission, utilisez la carte « Commissions à demander » de l'accueil. Une fois reçue, elle se règle dans À encaisser.": "To ask for or record a commission, use the “Commissions to ask for” card on the home screen. Once received, it is settled in To collect.",
   "Ouvrir À encaisser": "Open To collect",
   "Essayez un autre choix ou « Toutes ».": "Try another choice or “All”.",
   "Client, partenaire, référence": "Client, partner, reference",

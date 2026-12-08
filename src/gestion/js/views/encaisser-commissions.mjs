@@ -87,7 +87,9 @@ const REFUS_CORRECTION = {
 // `cx` : l'entreprise de la section (l'active par défaut). Tout ce qui s'écrit ici part avec elle, même si le menu en montre une autre.
 // `compte(r)` : les services montrés (tous par défaut, ceux jusqu'à la fin du mois dans la Comptabilité). `integre` : posé par la Comptabilité,
 // { seul(section), lien(adresse) } ; la sélection vit dans une section à la fois, la barre du bas est unique.
-export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(), compte = () => true, integre = null }) {
+// `gestesSeuls` : un autre écran (Commissions de Taxi) ne veut que les trois gestes, avec les mêmes feuilles et les mêmes contrôles ; `compte`
+// doit alors viser les services du geste. Rien n'est dessiné, et la note de retour d'À encaisser n'est ni lue ni écrite.
+export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(), compte = () => true, integre = null, gestesSeuls = false }) {
   const { prix, voitNets, reglages, modeTaxi, netReservation, enregistrerLie, dossiersAnnules, dossierDe } = cx;
   const clientDuDossier = (d) => (d ? nomClient(cx.clientDe(d.client_id)) : "");
   const nomDe = (id) => cx.nomPartenaire(id) || tr("Sans partenaire");
@@ -103,7 +105,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
   const partenaires = aRecevoirParPartenaire(cx.db.reservations.filter(compte), netDe, { ecartees, ajd });
   // Corriger une commission (ou le prix et la commission) : la personne voit les nets et écrit dans les dossiers. Jamais Mook, jamais le partenaire.
   const corrige = ecrit && voitNets();
-  const retour = lireRetour(cx.id);
+  const retour = gestesSeuls ? null : lireRetour(cx.id);
   // Toutes les commissions reçues, sans limite de durée (la liste se filtre et se trie, voir plus bas).
   const recues = recuesParPartenaire(cx.db.reservations, netDe, { ecartees });
   const total = sommeRestes(partenaires.flatMap((p) => p.dossiers));
@@ -542,7 +544,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
             } finally {
               envoiEnCours = false;
               // La liste se redessine avec les nouveaux montants : les dossiers cochés et la hauteur restent.
-              noterRetour(null, coches, cx.id);
+              if (!gestesSeuls) noterRetour(null, coches, cx.id);
               rafraichir();
             }
           },
@@ -594,6 +596,7 @@ export function sectionCommissions({ rafraichir, ecrit, cx = contexteEntreprise(
       rafraichir();
     }
   };
+  if (gestesSeuls) return { ouvrirFeuille, ouvrirCorrection, annuler };
   // Une commission reçue (un dossier chez un partenaire) telle que la liste la décrit ; `annuler(d)` défait la réception.
   const decrireRecue = (d, partenaireId) => {
     const dossier = dossierDe(d.dossier_id);

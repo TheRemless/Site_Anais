@@ -28,3 +28,8 @@
 
 /* Banque, mouvements triés : sans titre de jour, chaque ligne porte sa date. */
 .banque-date-plat { display: block; margin: var(--espace-3, 12px) 0 2px; font-size: var(--texte-xs); font-weight: 600; color: var(--texte-2); }
+
+/* Fiduciaire, « À préparer » : la case d'une facture à créer, 44 px au toucher, à gauche du texte. */
+.fid-carte-texte { flex: 1; min-width: 0; }
+.fid-coche-prep { display: inline-flex; flex: none; align-items: flex-start; justify-content: center; min-width: var(--cible); min-height: var(--cible); margin: -4px 0 0 -8px; padding-top: 10px; cursor: pointer; }
+.fid-coche-prep input { width: 20px; height: 20px; }

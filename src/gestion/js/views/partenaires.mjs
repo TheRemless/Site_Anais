@@ -174,7 +174,7 @@ export function listePartenaires() {
     const infos = (p) => {
       const n = etat.db.prestations.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
       const t = etat.db.trajets.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
-      return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : p.role || p.categorie, contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id) };
+      return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : p.role || p.categorie, contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id), duVenir: du && du.venir.get(p.id) };
     };
     if (mobile) {
       corps.append(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
@@ -185,6 +185,7 @@ export function listePartenaires() {
             h("span", { class: "l1" }, h("strong", null, p.nom, x.masque ? h("span", { class: "tag" }, tr("masqué")) : null), h("span", { class: "doux" }, x.compte)),
             x.sous ? h("span", { class: "l2" }, x.sous) : null,
             x.du ? h("span", { class: "l2" }, tr("Dû"), " ", h("strong", { class: "du" }, x.du)) : null,
+            x.duVenir ? h("span", { class: "l2" }, tr("À venir {montant}", { montant: x.duVenir })) : null,
             h("span", { class: "l3" }, x.contrat || h("span"), aVenir.get(p.id) ? h("span", null, tr("{n} à venir", { n: aVenir.get(p.id) })) : null)
           ));
         }),
@@ -203,7 +204,7 @@ export function listePartenaires() {
               h("td", { class: "col-tel num" }, x.tel ? x.tel.numero : "", (p.contact || {}).personne ? h("small", null, p.contact.personne) : null),
               modeTaxi() ? null : h("td", { class: "col-contrat" }, x.contrat),
               h("td", { class: "montant col-n" }, aVenir.get(p.id) ? String(aVenir.get(p.id)) : ""),
-              avecDu ? h("td", { class: "montant col-du" }, x.du || "") : null
+              avecDu ? h("td", { class: "montant col-du" }, x.du || "", x.duVenir ? h("small", null, tr("à venir {montant}", { montant: x.duVenir })) : null) : null
             );
           })
         ))

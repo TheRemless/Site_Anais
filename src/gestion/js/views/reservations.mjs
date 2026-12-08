@@ -117,7 +117,7 @@ function choisirStatut(r, apres) {
 
 // Fenêtre de modification complète de la réservation.
 // `champ` : ce qui manque au service, demandé par un autre écran. Le curseur s'y pose.
-const CHAMPS_VISES = { prix: "r-vente", prestataire: "r-part", net: "r-net", date: "r-date" };
+const CHAMPS_VISES = { prix: "r-vente", prestataire: "r-part", net: "r-net", date: "r-date", commission: "r-com" };
 export function ouvrirModification(r, apres, champ = null) {
   const fermer = modal(tr("Réservation"), formulaireReservation(r, () => (fermer(), apres())), { brouillon: `reservation:${r.id}` });
   const vise = champ && document.getElementById(CHAMPS_VISES[champ]);

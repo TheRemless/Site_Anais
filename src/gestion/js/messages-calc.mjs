@@ -7,7 +7,7 @@
 // D6 : les modèles proposés par le bouton WhatsApp de la fiche. Quel service, quel modèle d'abord, et les variables propres au report ou à
 //   l'annulation pour la météo. Rien n'est inventé : sans date d'origine, la phrase n'en dit pas ; le remboursement n'est dit que si la
 //   personne l'écrit dans le champ prévu.
-import { echeanceSolde, joursEntre, montantEnDevise, devisePar } from "./calc.mjs";
+import { echeanceSolde, echeanceAcompte, acompteDu, joursEntre, montantEnDevise, devisePar } from "./calc.mjs";
 import { dateTexte, estFraisDeParc, cleMessageReservation, variablesMessage } from "./operations-calc.mjs";
 import { N_ } from "./i18n.mjs";
 
@@ -44,6 +44,17 @@ export function soldeEnRetard({ resume, reglages, aujourdhui }) {
   if (!ech || !ech.date) return { enRetard: false, raison: "sans_echeance" };
   if (!(ech.date < aujourdhui)) return { enRetard: false, raison: "pas_echu", echeance: ech.date, source: ech.source };
   return { enRetard: true, raison: "retard", echeance: ech.date, source: ech.source, jours: joursEntre(ech.date, aujourdhui), reste: resume.reste, devise: resume.devise };
+}
+
+// La prochaine échéance d'un dossier qui doit encore (colonne d'À encaisser, 08.12.2026). L'Agence : l'acompte tant qu'il n'est pas couvert, puis le
+// solde, et le solde d'abord quand sa date tombe avant. Les excursions n'ont ni acompte ni solde : le client règle au plus tard le jour du premier service.
+export function echeanceClient(resume, reglages, { depart = null } = {}) {
+  if (!estAgence(reglages)) return depart ? { date: depart, nature: "service" } : null;
+  const solde = echeanceSolde(resume.dossier, reglages);
+  const conditions = (reglages && reglages.conditions) || {};
+  const acompte = resume.recu < acompteDu(resume.total, resume.pct ?? conditions.acompte_pct) ? echeanceAcompte(resume.dossier, reglages) : null;
+  if (acompte && !(solde && solde.date < acompte)) return { date: acompte, nature: "acompte" };
+  return solde ? { date: solde.date, nature: "solde" } : null;
 }
 
 // Les dossiers en retard de solde, le plus ancien d'abord : de quoi garnir la liste d'Aujourd'hui sans refaire le calcul.

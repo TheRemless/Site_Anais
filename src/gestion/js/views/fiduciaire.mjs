@@ -59,13 +59,14 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
   // L'écran simple (sans le droit « gérer ») suit les droits ; sa langue suit le compte (lot L16) : thaï pour une personne en « th »,
   // texte de l'interface sinon (le texte français passe déjà par tr). L'écran complet n'a pas de textes thaïs : anglais en « th ».
   const simple = !peut("fiduciaire.gerer");
-  if (!simple) chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const thai = simple && enThai();
+  // Le choix par mois et par cases (« À préparer ») n'a pas de textes thaïs : l'écran de Mook reste tel quel.
+  if (!thai) chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const t = (cle, traduit, vars) => (thai ? remplir(TH[cle].th, vars) : traduit);
   const date = (iso) => (simple ? jjmmaaaa(iso) : formatDate(iso));
   const titre = t("titre", tr("Factures pour la fiduciaire"));
   const racine = h("div", { "data-titre": titre, "data-large": true, class: "fiduciaire", lang: thai ? "th" : undefined });
-  const etatEcran = { recherchePrep: "", tri: { cle: "", sens: 1 }, filtres: { mois: "", recherche: "", envoyee: simple || (integre && integre.voir === "envoi") ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: integre ? 6 : 12, nbEmises: integre ? 6 : 30, reglagesOuverts: false, m36: null, progres: "" };
+  const etatEcran = { recherchePrep: "", moisPrep: "", cochesPrep: new Set(), tri: { cle: "", sens: 1 }, filtres: { mois: "", recherche: "", envoyee: simple || (integre && integre.voir === "envoi") ? "non" : "" }, choisies: new Set(), liste: [], preparer: [], occupe: false, nbPrep: integre ? 6 : 12, nbEmises: integre ? 6 : 30, reglagesOuverts: false, m36: null, progres: "" };
 
   async function charger() {
     const liste = await etat.store.fiduciaireListe();
@@ -147,6 +148,9 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
     const c = d && cx.clientDe(d.client_id);
     return r ? [h("h3", { title: l.libelle }, r.libelle), h("p", { class: "ligne-service" }, [c && [c.prenom, c.nom].filter(Boolean).join(" "), d && d.ref, r.date_service && formatDate(r.date_service)].filter(Boolean).join(", "))] : h("h3", null, l.libelle);
   };
+  // Une facture que « Créer » peut émettre : complète, et à qui l'adresser.
+  const creable = (l) => l.type === "facture" && !!l.destinataire_nom && !!l.destinataire_adresse;
+  const cleDe = (l) => `${l.reservation_id}|${l.destinataire_cle || ""}`;
   const carteAPreparer = (l) => {
     if (serviceSupprime(l)) return carteServiceSupprime(l, { agir, occupe: etatEcran.occupe, numeroDe: (id) => (etatEcran.liste.find((x) => x.id === id) || {}).numero });
     const manqueDest = !l.destinataire_nom ? t("sans_prestataire", tr("Ce service n'a pas de prestataire : l'ajouter à la réservation.")) : !l.destinataire_adresse ? t("adresse_manque", tr("L'adresse de {nom} manque dans sa fiche partenaire.", { nom: l.destinataire_nom }), { nom: l.destinataire_nom }) : null;
@@ -219,10 +223,14 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
           : null)
       : reparer ? reparer
       : h("button", { class: est_avoir ? "secondaire" : "principal", type: "button", disabled: !!manqueDest || etatEcran.occupe, onclick: () => agir(() => etat.store.fiduciaireEmettre(l.reservation_id, null, l.type), (id) => { const f = etatEcran.liste.find((x) => x.id === id); return t("cree", tr("Facture {numero} créée.", { numero: f ? f.numero : "" }), { numero: f ? f.numero : "" }); }) }, est_avoir ? tr("Émettre l'avoir") : t("creer", tr("Créer la facture")));
+    // Cocher quelques factures pour les créer d'un geste (audit argent, n° 10) : seulement celles que le bouton peut créer.
+    const caseChoix = !thai && creable(l)
+      ? h("label", { class: "fid-coche fid-coche-prep" }, h("input", { type: "checkbox", "data-prep": cleDe(l), checked: etatEcran.cochesPrep.has(cleDe(l)), disabled: etatEcran.occupe, onchange: (e) => { e.target.checked ? etatEcran.cochesPrep.add(cleDe(l)) : etatEcran.cochesPrep.delete(cleDe(l)); rendre(); racine.querySelector(`input[data-prep="${cleDe(l)}"]`)?.focus(); } }), h("span", { class: "sr-seulement" }, tr("Choisir {service}", { service: l.libelle })))
+      : null;
     return h(
       "article",
       { class: `fid-carte${est_avoir ? " avoir" : ""}${revoir ? " a-revoir" : ""}` },
-      h("div", { class: "fid-carte-haut" }, h("div", null, titreCarte(l), detail), h("div", { class: "fid-montant" }, revoir || aConvertir ? null : h("strong", null, formatMontant(est_avoir ? -l.montant : l.montant, l.devise)), est_avoir ? h("span", { class: "tag" }, tr("Avoir")) : null)),
+      h("div", { class: "fid-carte-haut" }, caseChoix, h("div", { class: "fid-carte-texte" }, titreCarte(l), detail), h("div", { class: "fid-montant" }, revoir || aConvertir ? null : h("strong", null, formatMontant(est_avoir ? -l.montant : l.montant, l.devise)), est_avoir ? h("span", { class: "tag" }, tr("Avoir")) : null)),
       revoir && !simple && !ancien ? h("p", { class: "aide" }, tr("L'avoir est définitif : il annule les {montant} facturés et ne se supprime pas.", { montant: formatMontant(l.deja_facture, l.devise) })) : null,
       h("div", { class: "actions" }, bouton, !simple && peut("partenaires.nets") && !ancien && !(l.manque || []).includes("service_supprime") ? h("button", { class: "lien", type: "button", onclick: () => revoirCalcul(l) }, tr("Revoir le calcul")) : null)
     );
@@ -439,17 +447,52 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
     // Mook ne voit ni avoirs à émettre ni services à revoir : ce sont des décisions de responsable.
     const duMois = integre ? facturesAPreparer({ preparer: etatEcran.preparer, id: cx.id, mois: integre.mois }) : etatEcran.preparer;
     const aPreparer = duMois.filter((l) => (l.type === "facture" || !simple) && !(simple && l.a_revoir && !l.type));
-    const factures = aPreparer.filter((l) => l.type === "facture" && l.destinataire_nom && l.destinataire_adresse);
+    const factures = aPreparer.filter(creable);
+    const nomMois = (m) => { const [a, mm] = m.split("-"); if (simple) return `${mm}/${a}`; const x = new Intl.DateTimeFormat(langueActive() === "en" ? "en-GB" : "fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`)); return x.charAt(0).toUpperCase() + x.slice(1); };
     // Recherche dans « À préparer » (pas pour l'écran simple) : service, client, dossier, destinataire. Elle ne change que les cartes montrées ; « Tout créer »
     // disparaît tant qu'elle est active, pour ne jamais créer d'un coup des factures que la personne ne voit pas.
     const rechPrep = simple ? "" : etatEcran.recherchePrep.trim();
     const textePrep = (l) => { const r = cx.db.reservations.find((x) => x.id === l.reservation_id); const d = r && cx.dossierDe(r.dossier_id); const c = d && cx.clientDe(d.client_id); return [l.libelle, l.destinataire_nom, r && r.libelle, c && [c.prenom, c.nom].filter(Boolean).join(" "), d && d.ref].filter(Boolean).join(" "); };
     const motsPrep = normaliser(rechPrep).split(/\s+/).filter(Boolean);
-    const prepVisibles = motsPrep.length ? aPreparer.filter((l) => { const t = normaliser(textePrep(l)); return motsPrep.every((x) => t.includes(x)); }) : aPreparer;
+    // Le mois du service. « sans » : les lignes sans date. Un mois qui n'a plus de ligne revient à « tous ».
+    const moisDe_ = (l) => (l.date_service ? String(l.date_service).slice(0, 7) : "sans");
+    const moisPrep = [...new Set(aPreparer.map(moisDe_))].sort().reverse();
+    if (!moisPrep.includes(etatEcran.moisPrep)) etatEcran.moisPrep = "";
+    const duMoisChoisi = etatEcran.moisPrep ? aPreparer.filter((l) => moisDe_(l) === etatEcran.moisPrep) : aPreparer;
+    const prepVisibles = motsPrep.length ? duMoisChoisi.filter((l) => { const t = normaliser(textePrep(l)); return motsPrep.every((x) => t.includes(x)); }) : duMoisChoisi;
+    // Les cases d'une ligne partie (créée, devenue incomplète) s'effacent. Créer ne prend que des factures affichées par le mois et la recherche.
+    for (const k of etatEcran.cochesPrep) if (!factures.some((l) => cleDe(l) === k)) etatEcran.cochesPrep.delete(k);
+    const creables = prepVisibles.filter(creable);
+    const choisiesPrep = creables.filter((l) => etatEcran.cochesPrep.has(cleDe(l)));
+    const cachees = etatEcran.cochesPrep.size - choisiesPrep.length;
     const idRecherchePrep = id_("fid-f-prep");
-    const champPrep = simple || (aPreparer.length < 2 && !rechPrep) ? null : h("div", { class: "fid-filtres" }, h("label", { class: "fid-filtre fid-recherche", for: idRecherchePrep }, h("span", null, tr("Rechercher")), h("input", { id: idRecherchePrep, type: "search", value: etatEcran.recherchePrep, placeholder: tr("Service, client, dossier, destinataire"), autocomplete: "off", oninput: (e) => { etatEcran.recherchePrep = e.target.value; const pos = e.target.selectionStart; rendre(); const champ = document.getElementById(idRecherchePrep); if (champ) { champ.focus(); try { champ.setSelectionRange(pos, pos); } catch { /* type sans curseur */ } } } })), rechPrep ? h("p", { class: "fid-etat aide", "aria-live": "polite" }, tr("{n} sur {total}", { n: prepVisibles.length, total: aPreparer.length }), " · ", h("button", { class: "lien", type: "button", onclick: () => { etatEcran.recherchePrep = ""; rendre(); } }, tr("Effacer les filtres"))) : null);
+    const champPrep = (aPreparer.length < 2 && !rechPrep && !etatEcran.moisPrep) || thai ? null : h("div", { class: "fid-filtres" },
+      moisPrep.length > 1 ? h("label", { class: "fid-filtre", for: id_("fid-f-prep-mois") }, h("span", null, tr("Mois du service")), h("select", { id: id_("fid-f-prep-mois"), onchange: (e) => { etatEcran.moisPrep = e.target.value; rendre(); document.getElementById(id_("fid-f-prep-mois"))?.focus(); } },
+        h("option", { value: "", selected: !etatEcran.moisPrep }, `${tr("Tous les mois")} (${aPreparer.length})`),
+        moisPrep.map((m) => h("option", { value: m, selected: m === etatEcran.moisPrep }, `${m === "sans" ? tr("Sans date") : nomMois(m)} (${aPreparer.filter((l) => moisDe_(l) === m).length})`)))) : null,
+      simple ? null : h("label", { class: "fid-filtre fid-recherche", for: idRecherchePrep }, h("span", null, tr("Rechercher")), h("input", { id: idRecherchePrep, type: "search", value: etatEcran.recherchePrep, placeholder: tr("Service, client, dossier, destinataire"), autocomplete: "off", oninput: (e) => { etatEcran.recherchePrep = e.target.value; const pos = e.target.selectionStart; rendre(); const champ = document.getElementById(idRecherchePrep); if (champ) { champ.focus(); try { champ.setSelectionRange(pos, pos); } catch { /* type sans curseur */ } } } })),
+      rechPrep || etatEcran.moisPrep ? h("p", { class: "fid-etat aide", "aria-live": "polite" }, tr("{n} sur {total}", { n: prepVisibles.length, total: aPreparer.length }), " · ", h("button", { class: "lien", type: "button", onclick: () => { etatEcran.recherchePrep = ""; etatEcran.moisPrep = ""; rendre(); } }, tr("Effacer les filtres"))) : null);
+    const choixPrep = thai || creables.length < 2 && !etatEcran.cochesPrep.size ? null : h("div", { class: "fid-selection" },
+      choisiesPrep.length < creables.length ? h("button", { class: "lien", type: "button", onclick: () => { for (const l of creables) etatEcran.cochesPrep.add(cleDe(l)); rendre(); } }, creables.length === 1 ? tr("Cocher la facture") : tr("Cocher les {n} factures", { n: creables.length })) : null,
+      etatEcran.cochesPrep.size ? h("button", { class: "lien", type: "button", onclick: () => { etatEcran.cochesPrep.clear(); rendre(); } }, tr("Tout décocher")) : null,
+      choisiesPrep.length ? h("span", { class: "aide", role: "status" }, tr("{n} cochées, {montant}", { n: choisiesPrep.length, montant: cx.formatSommes(choisiesPrep.map((l) => ({ montant: l.montant, devise: l.devise }))) })) : null,
+      cachees ? h("span", { class: "avertissement", role: "status" }, pluriel(cachees, N_("{n} cochée masquée par le filtre ne sera pas créée"), N_("{n} cochées masquées par le filtre ne seront pas créées"))) : null);
+    // Le bouton de tête : les cochées, sinon tout ce qui est affiché. Sous une recherche, seules les cochées se créent : jamais d'un coup des
+    // factures que la personne ne voit pas.
+    const aCreer = choisiesPrep.length ? choisiesPrep : rechPrep || creables.length < 2 ? [] : creables;
+    const libelleCreer = choisiesPrep.length
+      ? (aCreer.length === 1 ? tr("Créer la facture cochée") : tr("Créer les {n} factures cochées", { n: aCreer.length }))
+      : etatEcran.moisPrep && etatEcran.moisPrep !== "sans"
+        ? t("creer_tout", tr("Tout créer pour {mois} ({n})", { n: aCreer.length, mois: langueActive() === "en" ? nomMois(etatEcran.moisPrep) : nomMois(etatEcran.moisPrep).toLowerCase() }), { n: aCreer.length })
+        : t("creer_tout", tr("Tout créer ({n})", { n: aCreer.length }), { n: aCreer.length });
+    const confirmerEtCreer = async () => {
+      const question = aCreer.length > 1
+        ? t("confirmer_tout", tr("Créer {n} factures, pour {montant} ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: aCreer.length, montant: cx.formatSommes(aCreer.map((l) => ({ montant: l.montant, devise: l.devise }))) }), { n: aCreer.length })
+        : tr("Créer la facture de {montant} ? Une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { montant: formatMontant(aCreer[0].montant, aCreer[0].devise) });
+      if (!(await confirmer(question, aCreer.length > 1 ? t("creer_tout", pluriel(aCreer.length, N_("Créer {n} facture"), N_("Créer {n} factures")), { n: aCreer.length }) : t("creer", tr("Créer la facture")), false, simple ? "✕" : tr("Annuler")))) return;
+      creerToutes(aCreer);
+    };
     const mois = [...new Set(etatEcran.liste.map((x) => String(x.date_facture).slice(0, 7)))].sort().reverse();
-    const nomMois = (m) => { const [a, mm] = m.split("-"); if (simple) return `${mm}/${a}`; const x = new Intl.DateTimeFormat(langueActive() === "en" ? "en-GB" : "fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${m}-01T00:00:00Z`)); return x.charAt(0).toUpperCase() + x.slice(1); };
     const choix = (id, libelle, options, valeur, onchange) => h("label", { class: "fid-filtre", for: id }, h("span", null, libelle), h("select", { id, onchange: (e) => onchange(e.target.value) }, options.map(([v, l]) => h("option", { value: v, selected: v === valeur }, l))));
     // La recherche garde le curseur : l'écran se redessine à chaque frappe, le champ reprend le focus au même endroit.
     const idRecherche = id_("fid-f-recherche");
@@ -468,9 +511,9 @@ export async function vueFiduciaire({ cx = contexteEntreprise(), integre = null 
       !actif && !aPreparer.length ? null : h(
         "section",
         { class: "fid-bloc", "aria-labelledby": id_("fid-titre-prep") },
-        h("div", { class: "fid-bloc-tete" }, h("h2", { id: id_("fid-titre-prep") }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), factures.length > 1 && !rechPrep ? h("button", { class: "secondaire", type: "button", disabled: etatEcran.occupe, onclick: async () => { if (!(await confirmer(t("confirmer_tout", tr("Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.", { n: factures.length }), { n: factures.length }), t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length }), false, simple ? "✕" : tr("Annuler")))) return; creerToutes(factures); } }, t("creer_tout", tr("Tout créer ({n})", { n: factures.length }), { n: factures.length })) : null),
+        h("div", { class: "fid-bloc-tete" }, h("h2", { id: id_("fid-titre-prep") }, t("a_preparer", tr("À préparer")), aPreparer.length ? h("span", { class: "badge-compte" }, String(aPreparer.length)) : null), aCreer.length ? h("button", { class: choisiesPrep.length ? "principal" : "secondaire", type: "button", disabled: etatEcran.occupe, onclick: confirmerEtCreer }, libelleCreer) : null),
         blocRefus(),
-        aPreparer.length ? [champPrep, prepVisibles.length ? [h("div", { class: "fid-liste" }, prepVisibles.slice(0, etatEcran.nbPrep).map(carteAPreparer)), plus(prepVisibles.length, etatEcran.nbPrep, () => { etatEcran.nbPrep += 24; rendre(); })] : h("p", { class: "aide" }, tr("Aucun service ne correspond."))] : vide(t("rien", tr("Rien à préparer pour le moment")), simple ? "" : tr("Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés."))
+        aPreparer.length ? [champPrep, choixPrep, prepVisibles.length ? [h("div", { class: "fid-liste" }, prepVisibles.slice(0, etatEcran.nbPrep).map(carteAPreparer)), plus(prepVisibles.length, etatEcran.nbPrep, () => { etatEcran.nbPrep += 24; rendre(); })] : h("p", { class: "aide" }, tr("Aucun service ne correspond."))] : vide(t("rien", tr("Rien à préparer pour le moment")), simple ? "" : tr("Une facture se prépare quand l'agence a reçu de l'argent sur un service : la commission du prestataire, ou la marge une fois le client et le prestataire payés."))
       ),
       h(
         "section",

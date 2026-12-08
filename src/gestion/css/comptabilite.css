@@ -505,3 +505,41 @@
 @media screen and (min-width: 900px) and (max-width: 1179px) {
   .du-mois table.tableau tr > :nth-child(4), .du-mois table.tableau tr > :nth-child(5) { display: none; }
 }
+
+/* À encaisser (08.12.2026) : l'échéance et le retard, la ligne entière cliquable, les sous-onglets du téléphone. */
+.enc-retard { display: block; color: var(--danger); font-size: var(--texte-xs); font-weight: 600; }
+.enc-echeance { color: var(--texte-2); font-size: var(--texte-xs); }
+.enc-clients .tableau tbody tr { cursor: pointer; }
+.enc-sans { margin: 0 0 var(--espace-5, 24px); }
+.enc-sans .lien { min-height: var(--cible); }
+.enc-onglets button { min-height: var(--cible); }
+@media (max-width: 719px) {
+  .enc-vues[data-vue="clients"] [data-sous]:not([data-sous="clients"]),
+  .enc-vues[data-vue="commissions"] [data-sous]:not([data-sous="commissions"]),
+  .enc-vues[data-vue="recues"] [data-sous]:not([data-sous="recues"]) { display: none; }
+}
+
+/* Le nom du mois ouvre le choix d'un mois et d'une année (08.12.2026). */
+.pil-mois-nom { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--cible); padding: 0 8px; border: 0; border-radius: var(--rayon-controle); background: none; color: var(--texte); cursor: pointer; }
+.pil-mois-nom:hover { background: var(--surface-2); }
+.pil-choix-annee { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.pil-choix-annee strong { font-size: var(--texte-l); font-variant-numeric: tabular-nums; }
+.pil-choix-annee .pil-pas { width: var(--cible); height: var(--cible); min-height: var(--cible); padding: 0; }
+.pil-choix-annee .pil-pas:disabled { opacity: 0.4; cursor: default; }
+.pil-choix-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pil-choix-mois { min-height: var(--cible); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); background: var(--surface); color: var(--texte); font: inherit; font-weight: 600; cursor: pointer; }
+.pil-choix-mois[aria-pressed="true"] { background: var(--teal-100); border-color: var(--teal-600); color: var(--teal-700); }
+.pil-choix-mois:disabled { opacity: 0.4; cursor: default; }
+button.st-puce { font-family: inherit; cursor: pointer; }
+
+/* Dû d'un seul partenaire, venu de sa fiche. */
+.du-seul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin: 0 0 var(--espace-3); }
+.du-seul a { display: inline-flex; align-items: center; min-height: var(--cible); }
+
+/* Vue d'ensemble : chaque chiffre ouvre sa liste. Le texte garde sa taille, un soulignement dit qu'il se touche. */
+.gr-chiffre { display: inline-flex; align-items: center; min-height: 32px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: inherit; text-decoration: underline; text-decoration-color: var(--bord-fort); text-underline-offset: 3px; cursor: pointer; }
+.gr-chiffre:hover { color: var(--teal-700); text-decoration-color: var(--teal-600); }
+@media (max-width: 719px) { .gr-chiffre { min-height: var(--cible); } }
+.gr-liste-somme { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.gr-liste-somme strong { font-size: var(--texte-l); font-variant-numeric: tabular-nums; }
+.gr-liste .a-rendre a { display: inline-flex; align-items: center; min-height: var(--cible); }
