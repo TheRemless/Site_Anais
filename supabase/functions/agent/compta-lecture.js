@@ -592,6 +592,7 @@ function resume(dossier, db, reglages) {
     statut: statutDepuis({ annule: dossier.annule, total: total2, recu, accepteLe: dossier.accepte_le, devisEnvoyeLe, pct, surPlace, sansSuite: !!dossier.sans_suite_le })
   };
 }
+var commissionNulle = (n) => !!n && n.commission_prevue !== null && n.commission_prevue !== void 0 && n.commission_prevue !== "" && Number(n.commission_prevue) === 0 && !Number(n.commission_recue);
 
 // src/gestion/js/partenaires-calc.mjs
 var FAMILLES = [
@@ -1214,7 +1215,7 @@ function aRecevoirParPartenaire(reservations, netDe, { ecartees = /* @__PURE__ *
   for (const r of reservations || []) {
     if (!actif(r, ecartees)) continue;
     const n = netDe(r) || {};
-    if (n.commission_recue_le) continue;
+    if (n.commission_recue_le || commissionNulle(n)) continue;
     const cle = `${r.partenaire_id || ""}|${r.dossier_id}`;
     const d = parCle2.get(cle) || { cle, dossier_id: r.dossier_id, partenaire_id: r.partenaire_id || null, reservations: [], prevue: 0, dejaRecu: 0, reste: 0, sansCommission: 0, aVenir: false, partielLe: null, date: null };
     const prevue = nombre2(n.commission_prevue);

@@ -1,0 +1,70 @@
+// tests/gestion-commission-zero.test.js : une commission notée à 0 n'est ni à recevoir ni à demander (08.12.2026).
+// Jérémy voyait encore « à recevoir » une commission qu'il croyait à 0. Une case vide reste « montant à saisir » : elle, se réclame toujours.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { commissionNulle } from "../src/gestion/js/calc.mjs";
+import { aRecevoirParPartenaire } from "../src/gestion/js/encaisser-calc.mjs";
+import { commissionsARecevoir } from "../src/gestion/js/operations-calc.mjs";
+import { commissionDossier } from "../src/gestion/js/dossier-resume-calc.mjs";
+import { etapeCommissions } from "../src/gestion/js/comptabilite-calc.mjs";
+import { lignesCommissions } from "../src/gestion/js/commissions-historique-calc.mjs";
+import { finDeJournee } from "../src/gestion/js/point-soir-calc.mjs";
+
+const AJD = "2026-12-08";
+const resa = (id, date = "2026-12-01", extra = {}) => ({ id, dossier_id: "d1", partenaire_id: "p1", date_service: date, statut: "confirme", montant_vente: 1000, paye_sur_place: true, libelle: id, ...extra });
+const netsDe = (table) => (r) => table[r.id] || null;
+
+test("commission nulle : seulement un 0 noté, sans rien de reçu", () => {
+  for (const n of [{ commission_prevue: 0 }, { commission_prevue: "0.00" }, { commission_prevue: 0, commission_recue: 0 }]) assert.equal(commissionNulle(n), true, JSON.stringify(n));
+  for (const n of [null, undefined, {}, { commission_prevue: null }, { commission_prevue: "" }, { commission_prevue: 400 }, { commission_prevue: 0, commission_recue: 100 }]) assert.equal(commissionNulle(n), false, JSON.stringify(n));
+});
+
+for (const [quand, date] of [["passé", "2026-12-01"], ["à venir", "2026-12-20"], ["sans date", null]]) {
+  test(`service ${quand} à 0 : rien à recevoir dans aucun calcul`, () => {
+    const rs = [resa("a", date)];
+    const netDe = netsDe({ a: { commission_prevue: 0 } });
+    assert.deepEqual(aRecevoirParPartenaire(rs, netDe, { ajd: AJD }), []);
+    const [g] = commissionsARecevoir(rs, netDe);
+    assert.equal(g.nbARecevoir, 0);
+    assert.equal(g.reste, 0);
+    assert.equal(g.sansCommission, 0);
+    assert.equal(commissionDossier(rs, netDe).aRecevoir, 0);
+    assert.equal(lignesCommissions(rs, netDe, { ajd: AJD })[0].etat, "aucune");
+    const etape = etapeCommissions({ reservations: rs, netDe, mois: "2026-12", devise: "THB", ajd: AJD });
+    assert.equal(etape.n, 0);
+    assert.equal(etape.aVenir, 0);
+  });
+}
+
+test("case vide : la commission se réclame toujours", () => {
+  const rs = [resa("a")];
+  for (const netDe of [netsDe({ a: { commission_prevue: null } }), netsDe({})]) {
+    assert.equal(aRecevoirParPartenaire(rs, netDe, { ajd: AJD })[0].dossiers[0].sansCommission, 1);
+    assert.equal(commissionsARecevoir(rs, netDe)[0].nbARecevoir, 1);
+    assert.equal(lignesCommissions(rs, netDe, { ajd: AJD })[0].etat, "a_demander");
+  }
+});
+
+test("0 prévu mais un versement noté sans date : la ligne reste, pour la dater", () => {
+  const netDe = netsDe({ a: { commission_prevue: 0, commission_recue: 100 } });
+  assert.equal(aRecevoirParPartenaire([resa("a")], netDe, { ajd: AJD })[0].dossiers[0].dejaRecu, 100);
+  assert.equal(commissionsARecevoir([resa("a")], netDe)[0].nbARecevoir, 1);
+});
+
+test("dossier à deux services, l'un à 0 : seul l'autre est à recevoir et à encaisser", () => {
+  const rs = [resa("a"), resa("b")];
+  const netDe = netsDe({ a: { commission_prevue: 0 }, b: { commission_prevue: 400 } });
+  const [p] = aRecevoirParPartenaire(rs, netDe, { ajd: AJD });
+  assert.deepEqual(p.dossiers[0].reservations.map((r) => r.id), ["b"]);
+  assert.equal(p.reste, 400);
+  assert.equal(p.dossiers[0].coche, true);
+  assert.equal(commissionsARecevoir(rs, netDe)[0].nbARecevoir, 1);
+});
+
+test("fin de journée : un service à 0 n'est pas listé dans les commissions à recevoir", () => {
+  const rs = [resa("a", AJD), resa("b", AJD), resa("c", AJD)];
+  const nets = { a: 0, b: 400, c: null };
+  const f = finDeJournee({ reservations: rs, ajd: AJD, commissionDe: (r) => nets[r.id], deviseDe: () => "THB" });
+  assert.deepEqual(f.commissions.map((c) => c.reservation.id).sort(), ["b", "c"]);
+  assert.deepEqual(f.commissionsTotal, [{ devise: "THB", montant: 400 }]);
+});
