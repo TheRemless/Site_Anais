@@ -215,7 +215,10 @@ test("fiche du partenaire : « Payer » avec le dû par devise, pour qui a le dr
   const bloc = $(".pf-du");
   assert.ok(bloc, "le bloc « Dû à ce partenaire » est là");
   assert.match(texte(bloc), /Dû à ce partenaire/);
-  assert.match(texte(bloc), new RegExp(`${services.length} services? à payer`));
+  // Le titre est le dû passé, l'à venir dessous (audit argent n° 18) : les deux comptes réunis font tous les services à payer.
+  const passes = Number((texte(bloc).match(/(\d+) services? passés? à payer/) || [])[1] || 0);
+  const venir = Number((texte(bloc).match(/pour (\d+) services? à venir/) || [])[1] || 0);
+  assert.equal(passes + venir, services.length, texte(bloc));
   assert.match(texte(bloc), /THB/);
   const payer = $$("button", bloc).find((b) => texte(b) === "Payer");
   assert.ok(payer, "bouton « Payer »");

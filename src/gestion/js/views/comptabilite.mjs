@@ -115,7 +115,7 @@ export async function vueComptabilite() {
     "div",
     { "data-titre": `${onglet ? nomOnglet(onglet) : titre}, ${nomMois(mois)}`, "data-large": true, class: `comptabilite compta-${onglet || "mois"}` },
     enteteArgent(onglet || (seulOnglet ? seulOnglet : "mois"), { mois }),
-    avecMois ? barreMois({ libelle: majuscule(nomMois(mois)), vers: (n) => (moisVoisin(mois, n) > courant ? null : adresse({ mois: moisVoisin(mois, n) })), avant: tr("Mois précédent, {mois}", { mois: nomMois(moisVoisin(mois, -1)) }), apres: tr("Mois suivant, {mois}", { mois: nomMois(moisVoisin(mois, 1)) }) }) : null,
+    avecMois ? barreMois({ libelle: majuscule(nomMois(mois)), vers: (n) => (moisVoisin(mois, n) > courant ? null : adresse({ mois: moisVoisin(mois, n) })), avant: tr("Mois précédent, {mois}", { mois: nomMois(moisVoisin(mois, -1)) }), apres: tr("Mois suivant, {mois}", { mois: nomMois(moisVoisin(mois, 1)) }), choix: { mois, max: courant, aller: (m) => naviguer(adresse({ mois: m })) } }) : null,
     corps
   );
   const recommencer = (err) => corps.replaceChildren(h("div", { class: "vide", role: "alert" }, h("h2", null, tr("Lecture impossible")), h("p", null, err.message), h("button", { class: "secondaire", type: "button", onclick: () => naviguer(location.hash) }, tr("Réessayer"))));
@@ -175,13 +175,13 @@ async function vueOnglet({ onglet, visibles, acces, mois, entite, tout, adresse,
   const fabriquer = {
     fiduciaire: async (cx) => (await import("./fiduciaire.mjs")).vueFiduciaire({ cx, integre: { ...commun(cx), mois: tout ? null : mois, voir: a.params.get("voir") } }),
     releves: async (cx) => (await import("./releves.mjs")).vueReleves(mois, detail ? encodeURIComponent(detail) : null, { cx, integre: { ...commun(cx), sortie: (adr) => lienSortant(cx, adr), lien: (m, cle) => adresse({ mois: m, detail: cle || null, extra: cle && !entite ? { r: cx.id } : {} }) } }),
-    encaisser: async (cx) => (await import("./encaisser.mjs")).vueEncaisser({ cx, integre: { ...commun(cx), compte: tout ? null : jusquA(mois) } }),
+    encaisser: async (cx) => (await import("./encaisser.mjs")).vueEncaisser({ cx, integre: { ...commun(cx), compte: tout ? null : jusquA(mois), vue: a.params.get("vue"), duMenu: cx.id === entite } }),
     commissions: async (cx) => (await import("./commissions.mjs")).vueCommissions({ cx, integre: commun(cx) }),
     du: async (cx) => (await import("./du.mjs")).vueDu({ cx, integre: { ...commun(cx), mois: tout ? null : mois } }),
   }[onglet];
   blocs.push(...(await Promise.all(concernes.map(async (x) => ({ id: x.id, vue: await fabriquer(contexteEntreprise(x.id)) })))));
   const periode = AVEC_PERIODE.includes(onglet)
-    ? puces({ libelle: tr("Période"), valeur: tout ? "tout" : "", options: [{ valeur: "", libelle: tr("Jusqu'à fin {mois}", { mois: moisLong(`${mois}-01`) }) }, { valeur: "tout", libelle: tr("Tous les mois") }], onchange: (v) => naviguer(adresse({ onglet, extra: { tout: v ? 1 : "" } })) }).noeud
+    ? puces({ libelle: tr("Période"), valeur: tout ? "tout" : "", options: [{ valeur: "", libelle: tr("Jusqu'à fin {mois}", { mois: moisLong(`${mois}-01`) }) }, { valeur: "tout", libelle: tr("Tous les mois") }], onchange: (v) => naviguer(adresse({ onglet, extra: { tout: v ? 1 : "", ...(onglet === "du" ? { partenaire: a.params.get("partenaire") } : {}) } })) }).noeud
     : null;
   if (periode) periode.classList.add("compta-periode");
   // Le nom de l'entreprise au-dessus de son bloc, dès que l'écran pourrait en montrer une autre.

@@ -65,6 +65,9 @@ for (const viewport of [ORDINATEUR, TELEPHONE]) {
     // À encaisser : Excursions ; une seule barre de sélection.
     await gestion.aller(`${MOIS}/encaisser`);
     await geste(async () => {
+      // Au téléphone, les commissions sont dans leur sous-onglet.
+      const sousOnglet = page.locator(".enc-onglets").getByRole("button", { name: "Commissions" });
+      if (await sousOnglet.isVisible()) await sousOnglet.click();
       await page.locator(".enc-pied button").first().click();
       await fenetre().locator("button[type=submit]").click();
     }, { reservations_nets: ["excursions"] }, "Excursions démo");

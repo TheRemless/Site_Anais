@@ -5,7 +5,7 @@ import { tr, N_ } from "../i18n.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { moisVoisin } from "../releves-calc.mjs";
 import { accesDeLaPersonne } from "../comptabilite-personne.mjs";
-import { adresseCompta } from "../comptabilite-calc.mjs";
+import { adresseCompta, finDe } from "../comptabilite-calc.mjs";
 import { enteteSection } from "./pilotage-tete.mjs";
 
 const NOMS = { banque: N_("Banque"), fiduciaire: N_("Fiduciaire"), releves: N_("Relevés"), encaisser: N_("À encaisser"), commissions: N_("Commissions"), du: N_("Dû aux partenaires") };
@@ -26,7 +26,8 @@ export function vuesArgent({ mois = null } = {}) {
   const vues = [];
   if (onglets.length > 1) vues.push({ cle: "mois", href: adresseCompta({ mois: m }), libelle: tr("Le mois") });
   for (const o of onglets) vues.push({ cle: o, href: adresseCompta({ mois: m, onglet: o }), libelle: nomOnglet(o), rare: RARES.includes(o) });
-  if (peut("analytics.voir") && peut("finances.voir")) vues.push({ cle: "statistiques", href: "#/analyses", libelle: tr("Statistiques"), rare: true });
+  // Statistiques reprend le mois montré dans Argent (08.12.2026) : le mois en cours garde « Ce mois-ci ».
+  if (peut("analytics.voir") && peut("finances.voir")) vues.push({ cle: "statistiques", href: mois && mois < jourLocal().slice(0, 7) ? `#/analyses?p=perso&du=${mois}-01&au=${finDe(mois)}` : "#/analyses", libelle: tr("Statistiques"), rare: true });
   if (entitesAnalysables().length > 1) vues.push({ cle: "societes", href: "#/groupe", libelle: tr("Toutes les entreprises"), rare: true });
   return vues;
 }

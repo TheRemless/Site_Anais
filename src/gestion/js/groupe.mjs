@@ -160,3 +160,50 @@ export function classementGroupe(parEntite, cle, champ, cible, taux, limite = 8)
   }
   return [...m.values()].sort((a, b) => b.montant - a.montant || a.libelle.localeCompare(b.libelle)).slice(0, limite);
 }
+
+// Les lignes derrière un chiffre de la vue d'ensemble, tirées des faits des Statistiques (analyseFaits) avec les règles d'analyserLocal et de la
+// fonction SQL `analyse` : la somme de la liste est le chiffre. `mesure` : facture, encaisse, ecarts, impayes, pipeline, devis (émis sur la
+// période), vendu (dossiers de la période). `filtre` : { client } ou { pays }, les libellés des deux classements.
+export function lignesGroupe(mesure, faits, { du, au, jour, mode, filtre = null }) {
+  const dans = (iso) => !!iso && iso >= du && iso <= au;
+  const factures = avecFactures(mode);
+  const devis = avecDevis(mode);
+  const ligne = (x, valeur, date, extra = {}) => ({ dossier_id: x.dossier_id || x.id, client_id: x.client_id || null, ref: x.ref, client: x.client, devise: x.devise, montant: arrondi(valeur), date, ...extra });
+  const ordre = (lignes) => lignes.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(a.ref).localeCompare(String(b.ref)));
+  if (mesure === "encaisse" || mesure === "ecarts") {
+    return ordre((faits.paiements || []).filter((p) => dans(p.date) && (p.type === "ecart") === (mesure === "ecarts")).map((p) => ligne(p, Number(p.montant), p.date)));
+  }
+  const ref = (D) => D.f_date || D.accepte_le || D.v_date;
+  const regles = {
+    facture: [(D) => factures && !D.annule && dans(D.f_date), (D) => Number(D.total), (D) => D.f_date],
+    impayes: [(D) => factures && !D.annule && !!D.f_date && arrondi(D.total - D.recu) > 0, (D) => D.total - D.recu, (D) => D.f_date],
+    pipeline: [(D) => devis && !D.annule && !D.accepte_le && !D.f_date && !!D.v_date && D.v_date <= jour, (D) => Number(D.total), (D) => D.v_date],
+    devis: [(D) => devis && dans(D.v_date), (D) => Number(D.total), (D) => D.v_date],
+    vendu: [(D) => !D.annule && !!(D.accepte_le || D.f_date) && dans(ref(D)), (D) => Number(D.total), ref],
+  }[mesure];
+  if (!regles) return [];
+  const [garde, valeur, date] = regles;
+  const passe = (D) => !filtre || (filtre.client !== undefined ? (D.client || "—") === filtre.client : (D.pays || "Non renseigné") === filtre.pays);
+  return ordre((faits.dossiers || []).filter((D) => garde(D) && passe(D)).map((D) => ligne(D, valeur(D), date(D), mesure === "devis" ? { accepte: !!D.accepte_le } : {})));
+}
+
+// La base classe les clients par fiche et par devise, dix par société : un homonyme ou une autre devise peut rester hors du classement. `comptes` :
+// les rangs que la barre a additionnés [{ devise, montant, nombre }]. Rend les lignes de ces rangs et, à part, les autres du même nom.
+export function partDuClassement(lignes, comptes) {
+  if (!comptes) return { comptees: lignes, autres: [] };
+  const rangs = new Map();
+  for (const l of lignes) {
+    const k = `${l.client_id}\u0000${l.devise}`;
+    rangs.set(k, [...(rangs.get(k) || []), l]);
+  }
+  const restants = [...comptes];
+  const comptees = new Set();
+  for (const groupe of rangs.values()) {
+    const montant = arrondi(groupe.reduce((t, l) => t + l.montant, 0));
+    const i = restants.findIndex((c) => c.devise === groupe[0].devise && Number(c.nombre) === groupe.length && arrondi(Number(c.montant)) === montant);
+    if (i < 0) continue;
+    restants.splice(i, 1);
+    for (const l of groupe) comptees.add(l);
+  }
+  return { comptees: lignes.filter((l) => comptees.has(l)), autres: lignes.filter((l) => !comptees.has(l)) };
+}

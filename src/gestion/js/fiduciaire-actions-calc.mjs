@@ -86,7 +86,7 @@ export function actionsManque(l, ctx = {}) {
       }
       continue;
     }
-    const href = regle.vers === "encaisser" ? "#/encaisser" : regle.vers === "fiduciaire" ? "#/fiduciaire" : regle.vers === "paiement_client" ? (dossier ? `${dossier}?paiement=1` : null) : dossier;
+    const href = regle.vers === "encaisser" ? "#/encaisser?vue=commissions" : regle.vers === "fiduciaire" ? "#/fiduciaire" : regle.vers === "paiement_client" ? (dossier ? `${dossier}?paiement=1` : null) : dossier;
     if (href) ajouter({ code, type: "lien", href, libelle: regle.libelle });
   }
   return sortie;

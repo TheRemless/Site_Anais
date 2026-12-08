@@ -72,13 +72,7 @@ export const EN_LISTES = {
   "Les services pas encore passés, ou sans date, ne sont jamais cochés d'avance. Cochez-les pour les payer quand même.": "Services that have not taken place yet, or have no date, are never ticked in advance. Tick them to pay them anyway.",
   "Pas encore passé": "Not done yet",
   "Dû à ce partenaire": "Owed to this partner",
-  "{n} service à payer": "{n} service to pay",
-  "{n} services à payer": "{n} services to pay",
-  "dont {n} passé": "{n} of them already done",
-  "dont {n} passés": "{n} of them already done",
-  "aucun n'est encore passé": "none has taken place yet",
   "Une sortie en banque attend votre réponse.": "A bank payment is waiting for your answer.",
-  "Voir tout le dû": "See everything owed",
   // D18, D19 et D20 : demandes du site (suite d'une demande traitée, lieu manquant), voucher sans lieu, « Prévenu par l'hôtel ».
   "paiement reçu": "payment received",
   "voucher envoyé": "voucher sent",

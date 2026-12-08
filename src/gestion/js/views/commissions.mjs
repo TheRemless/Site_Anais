@@ -1,12 +1,14 @@
 // Commissions de VIP Taxi Lanta (07.12.2026) : toutes les courses payées sur place, sans limite de durée, avec l'état de leur commission.
 // Jérémy : « J'ai du mal à voir les commissions passées. » À encaisser coupait « Reçues » à 90 jours, la carte « Hier » ne montre que les courses récentes.
 // Ici : recherche, puces avec compte, mois, tri sur chaque colonne, totaux par mois, pied qui additionne la liste affichée. Aucune colonne « chauffeur » :
-// les chauffeurs ne sont pas connus de l'outil. Les gestes existants restent où ils sont (carte « Hier » de l'accueil, À encaisser).
+// les chauffeurs ne sont pas connus de l'outil. Chaque ligne porte ses gestes (demander, fixer, encaisser, corriger, annuler, 08.12.2026) : ce sont
+// les mêmes fenêtres que la carte « Hier » de l'accueil et qu'À encaisser, chargées au toucher.
 // Le calcul vit dans commissions-historique-calc.mjs ; les composants sont ceux des autres listes (barreFiltres, listeAdaptative).
-import { h } from "../ui.mjs";
+import { h, toast, icone } from "../ui.mjs";
+import { aRecevoirParPartenaire, recuesParPartenaire } from "../encaisser-calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { formatDate, aujourdhui } from "../calc.mjs";
-import { nomClient } from "../etat.mjs";
+import { nomClient, naviguer, etat } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { vide } from "./commun.mjs";
@@ -14,6 +16,8 @@ import { listeFiltrable, nomDuMois, chargerFeuille } from "./liste-filtrable.mjs
 import { lignesCommissions, totauxCommissions, totauxParMois, ORDRE_ETAT } from "../commissions-historique-calc.mjs";
 
 const LIBELLES = { a_demander: N_("À demander"), demandee: N_("Demandée"), recue: N_("Reçue"), prevue: N_("À venir"), aucune: N_("Sans commission") };
+// La hauteur de lecture, reprise quand un geste redessine l'écran : saisir la dernière commission d'une longue liste ne renvoie pas en tête.
+let hauteur = null;
 const PUCES = [["", N_("Toutes")], ["a_demander", N_("À demander")], ["demandee", N_("Demandées")], ["recue", N_("Reçues")], ["prevue", N_("À venir")], ["aucune", N_("Sans commission")]];
 
 // `cx` : l'entreprise montrée (l'active par défaut). `integre` : posé par la Comptabilité, { lien(adresse) } pour les liens qui sortent de l'écran.
@@ -71,6 +75,72 @@ export function vueCommissions({ cx = contexteEntreprise(), integre = null } = {
     { cle: "reste", titre: tr("Reste"), num: true, rendu: (l) => (reste(l) ? prix(reste(l)) : null), rendu_mobile: (l) => (reste(l) ? tr("reste {montant}", { montant: prix(reste(l)) }) : null), tri: (l) => l.reste, mobile: "sous" },
   ];
 
+  // ---- Les gestes d'une ligne ----
+  // Seulement dans l'entreprise du menu (la demande et la saisie y écrivent), pour qui écrit les dossiers.
+  const agit = cx.peut("dossiers.ecrire") && cx.id === etat.entiteId;
+  // Lue au toucher : l'enregistrement a déjà remis la page en haut quand l'écran demande à se redessiner.
+  let auToucher = 0;
+  const rafraichir = () => {
+    hauteur = auToucher;
+    naviguer(location.hash);
+  };
+  if (hauteur !== null) {
+    const y = hauteur;
+    hauteur = null;
+    // Après la mise en place de l'écran, puis une seconde fois pour une mise en page tardive.
+    for (const ms of [0, 150]) setTimeout(() => window.scrollTo(0, y), ms);
+  }
+  // Un second appui pendant le chargement d'une fenêtre n'en ouvre pas une deuxième.
+  let ouverture = false;
+  const ouvrir = async (faire) => {
+    if (ouverture) return;
+    ouverture = true;
+    auToucher = window.scrollY;
+    try {
+      await faire();
+    } catch (err) {
+      console.error(err);
+      toast(tr("Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez."), true);
+    } finally {
+      ouverture = false;
+    }
+  };
+  const accueil = async () => (await import("./taxi-hier.mjs")).sectionCommissionsHier(rafraichir, { gestesSeuls: true });
+  // La course telle qu'elle est au toucher : elle a pu changer sur un autre appareil depuis le dessin de l'écran.
+  const actuelle = (l) => cx.db.reservations.find((r) => r.id === l.cle) || null;
+  // Encaisser, corriger, annuler : les feuilles d'À encaisser, sur ce seul service.
+  const argent = async (l, quoi) => {
+    const { sectionCommissions } = await import("./encaisser-commissions.mjs");
+    const g = sectionCommissions({ rafraichir, ecrit: true, cx, compte: (r) => r.id === l.cle, integre, gestesSeuls: true });
+    const r = [actuelle(l)].filter(Boolean);
+    const ecartes = cx.dossiersAnnules();
+    const groupes = quoi === "annuler" ? recuesParPartenaire(r, cx.netReservation, { ecartees: ecartes }) : aRecevoirParPartenaire(r, cx.netReservation, { ecartees: ecartes, ajd });
+    const d = groupes[0] && groupes[0].dossiers[0];
+    // Réglée ou annulée entre-temps sur un autre appareil : l'écran se relit.
+    if (!d) return rafraichir();
+    if (quoi === "encaisser") g.ouvrirFeuille([d]);
+    else if (quoi === "corriger") g.ouvrirCorrection(d);
+    else await g.annuler(d);
+  };
+  const bouton = (l, libelle, faire, classe = "secondaire petit") => h("button", { class: classe, type: "button", "aria-label": `${libelle}, ${l.client}`, onclick: () => ouvrir(faire) }, libelle);
+  const demander = (l) => async () => (actuelle(l) ? (await accueil()).demander([actuelle(l)]) : rafraichir());
+  const fixer = (l) => async () => (actuelle(l) ? (await accueil()).saisir(actuelle(l)) : rafraichir());
+  const gestes = (l) => {
+    const fixee = l.prevue !== null && l.etat !== "aucune";
+    const liste = [];
+    if (l.etat === "recue") liste.push(bouton(l, tr("Annuler la réception"), () => argent(l, "annuler"), "lien"));
+    // Soldée par une correction sans rien de reçu : aucun geste, comme À encaisser qui ne la liste pas.
+    else if (l.etat === "aucune" && l.recueLe) return null;
+    // Une somme déjà reçue, avec ou sans montant prévu : jamais la saisie simple, qui l'effacerait.
+    else if (fixee || l.recu > 0) {
+      liste.push(bouton(l, tr("Encaisser"), () => argent(l, "encaisser")));
+      if (fixee) liste.push(bouton(l, tr("Corriger"), () => argent(l, "corriger")));
+      if (l.recu > 0) liste.push(bouton(l, tr("Annuler le versement"), () => argent(l, "annuler"), "lien"));
+    } else if (l.etat === "a_demander") liste.push(bouton(l, l.demandeLe ? tr("Redemander") : tr("Demander"), demander(l)), bouton(l, tr("Fixer"), fixer(l)));
+    else liste.push(bouton(l, l.etat === "aucune" ? tr("Modifier") : tr("Fixer"), fixer(l)));
+    return h("span", { class: "carte-actions comm-gestes" }, liste);
+  };
+
   // ---- Les totaux par mois (d'après la liste affichée) ----
   const parMois = h("section", { class: "comm-mois", "aria-label": tr("Totaux par mois") });
   // Ouvert au bureau, replié au téléphone (la liste vient d'abord) ; le choix de la personne reste tant que l'écran est ouvert.
@@ -111,6 +181,7 @@ export function vueCommissions({ cx = contexteEntreprise(), integre = null } = {
     date: (l) => l.date,
     libelleMois: tr("Mois de la course"),
     colonnes,
+    actions: agit ? gestes : null,
     tri: { cle: "date", decroissant: true },
     vide: [tr("Aucune course pour l'instant"), tr("Les courses payées sur place par le client apparaissent ici, avec leur commission.")],
     pied: (v) => {
@@ -121,12 +192,20 @@ export function vueCommissions({ cx = contexteEntreprise(), integre = null } = {
     apres: dessinerMois,
   });
 
+  // Un seul message par partenaire pour tout ce qui n'a pas encore été demandé, comme sur l'accueil.
+  const aDemander = new Map();
+  if (agit) for (const l of par("a_demander")) if (!l.demandeLe) aDemander.set(l.reservation.partenaire_id || "", [...(aDemander.get(l.reservation.partenaire_id || "") || []), l.reservation]);
+  const groupees = [...aDemander].filter(([, courses]) => courses.length > 1).map(([id, courses]) => {
+    const p = cx.partenaireDe(id);
+    const qui = (p && ((p.contact || {}).personne || "").trim()) || (p && p.nom) || tr("le partenaire");
+    return h("button", { class: "principal petit", type: "button", onclick: () => ouvrir(async () => (await accueil()).demander(courses)) }, icone("whatsapp", 16), tr("Demander les {n} commissions à {nom}", { n: courses.length, nom: qui }));
+  });
   const aide = h(
     "p",
     { class: "aide comm-aide" },
-    tr("Pour demander ou noter une commission, utilisez la carte « Commissions à demander » de l'accueil. Une fois reçue, elle se règle dans À encaisser."),
+    agit ? tr("« Fixer » note la commission annoncée, « Encaisser » sa réception. Pour en encaisser plusieurs d'un coup, passez par À encaisser.") : null,
     " ",
     h("a", { href: lien("#/comptabilite/encaisser") }, tr("Ouvrir À encaisser"))
   );
-  return enveloppe(resume, liste.noeud, aide);
+  return enveloppe(resume, groupees.length ? h("div", { class: "comm-groupees" }, groupees) : null, liste.noeud, aide);
 }

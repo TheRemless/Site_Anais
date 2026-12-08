@@ -23,10 +23,12 @@ export function blocDuPartenaire(p, apres, cx = contexteEntreprise()) {
   if (!geste) return null;
   const ajd = jourLocal();
   const aPayer = lignes.filter((l) => l.reste > 0);
-  const passes = aPayer.filter((l) => payable(l) && servicePasse(l.reservation, ajd)).length;
+  // Le titre dit ce qui est dû (les services passés), l'à venir vient dessous : le même chiffre qu'Argent (audit argent, n° 18).
+  const passes = aPayer.filter((l) => servicePasse(l.reservation, ajd));
+  const venir = aPayer.filter((l) => !servicePasse(l.reservation, ajd));
   // Par devise : « CHF 550 · THB 1 200 », jamais une addition entre devises.
-  const somme = cx.formatSommes(aPayer.map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste })));
-  const sous = aPayer.length ? [pluriel(aPayer.length, N_("{n} service à payer"), N_("{n} services à payer")), passes ? pluriel(passes, N_("dont {n} passé"), N_("dont {n} passés")) : tr("aucun n'est encore passé")].join(", ") : tr("Une sortie en banque attend votre réponse.");
+  const somme = (liste) => cx.formatSommes(liste.map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste })));
+  const sous = !aPayer.length ? tr("Une sortie en banque attend votre réponse.") : passes.length ? pluriel(passes.length, N_("{n} service passé à payer"), N_("{n} services passés à payer")) : tr("Aucun service passé à payer");
   const ecrit = peutPayer(cx);
   const libelle = geste === "payer" && ecrit ? tr("Payer") : geste === "repondre" && ecrit ? tr("Répondre") : tr("Détail");
   // Un second appui pendant le chargement de la fenêtre n'en ouvre pas une deuxième.
@@ -45,12 +47,12 @@ export function blocDuPartenaire(p, apres, cx = contexteEntreprise()) {
   return h(
     "section",
     { class: "pf-du", "aria-label": tr("Dû à ce partenaire") },
-    h("div", { class: "pf-du-chiffre" }, h("span", { class: "pf-du-libelle" }, tr("Dû à ce partenaire")), h("strong", { class: "pf-du-somme" }, aPayer.length ? somme : "—"), h("span", { class: "pf-du-sous" }, sous)),
+    h("div", { class: "pf-du-chiffre" }, h("span", { class: "pf-du-libelle" }, tr("Dû à ce partenaire")), h("strong", { class: "pf-du-somme" }, passes.length ? somme(passes) : "—"), h("span", { class: "pf-du-sous" }, sous), venir.length ? h("span", { class: "pf-du-venir" }, pluriel(venir.length, N_("Puis {montant} pour {n} service à venir"), N_("Puis {montant} pour {n} services à venir"), { montant: somme(venir) })) : null),
     h(
       "div",
       { class: "pf-du-gestes" },
       h("button", { class: geste !== "detail" && ecrit ? "principal" : "secondaire", type: "button", "aria-label": `${libelle}, ${p.nom}`, onclick: ouvrir }, libelle),
-      cx.moduleActif("du") ? h("a", { href: "#/du" }, tr("Voir tout le dû")) : null
+      cx.moduleActif("du") ? h("a", { href: `#/du?partenaire=${p.id}` }, tr("Voir son dû mois par mois")) : null
     )
   );
 }
@@ -71,13 +73,19 @@ export async function remplirDuPartenaire(zone, p, apres) {
 // `apres` : redessiner la liste quand les sorties en banque sont lues (le dû affiché est alors celui de « Payer » de la fiche).
 export function duParPartenaire(apres = () => {}, cx = contexteEntreprise()) {
   const par = new Map();
-  if (cx.modeTaxi() || !voitAPayer(cx)) return { par, valeurs: new Map(), total: "", somme: () => "" };
+  // L'à venir de chaque partenaire, à part : le dû de la liste est celui de la fiche (services passés).
+  const venir = new Map();
+  if (cx.modeTaxi() || !voitAPayer(cx)) return { par, venir, valeurs: new Map(), total: "", somme: () => "" };
   chargerSortisBanque(apres, cx);
   const toutes = [];
   const valeurs = new Map();
+  const ajd = jourLocal();
   for (const p of cx.db.partenaires || []) {
     if (estApporteur(p)) continue;
-    const aPayer = servicesADuPartenaire(cx.db.reservations, netAvecSortie, p.id, cx.dossiersAnnules()).filter((l) => l.reste > 0).map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste }));
+    const lignes = servicesADuPartenaire(cx.db.reservations, netAvecSortie, p.id, cx.dossiersAnnules()).filter((l) => l.reste > 0).map((l) => ({ devise: contexteDeLaLigne(l.reservation).devise(), montant: l.reste, passe: servicePasse(l.reservation, ajd) }));
+    const aPayer = lignes.filter((l) => l.passe);
+    const apresAujourdhui = lignes.filter((l) => !l.passe);
+    if (apresAujourdhui.length) venir.set(p.id, cx.formatSommes(apresAujourdhui));
     if (!aPayer.length) continue;
     par.set(p.id, cx.formatSommes(aPayer));
     // Pour le tri : la devise puis le montant de cette devise, jamais des devises additionnées.
@@ -88,5 +96,5 @@ export function duParPartenaire(apres = () => {}, cx = contexteEntreprise()) {
     toutes.push(...aPayer.map((x) => ({ ...x, pid: p.id })));
   }
   // `somme(ids)` : le dû des seuls partenaires demandés (la liste affichée), jamais celui des autres.
-  return { par, valeurs, total: toutes.length ? cx.formatSommes(toutes) : "", somme: (ids) => { const l = toutes.filter((x) => ids.has(x.pid)); return l.length ? cx.formatSommes(l) : ""; } };
+  return { par, venir, valeurs, total: toutes.length ? cx.formatSommes(toutes) : "", somme: (ids) => { const l = toutes.filter((x) => ids.has(x.pid)); return l.length ? cx.formatSommes(l) : ""; } };
 }

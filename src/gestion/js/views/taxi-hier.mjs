@@ -34,7 +34,9 @@ const commeSaisie = (r) => {
 const telephone = () => window.matchMedia("(max-width: 719px)").matches;
 const nomContact = (p) => (p && ((p.contact || {}).personne || "").trim()) || (p && p.nom) || tr("le partenaire");
 
-export function sectionCommissionsHier(rafraichir) {
+// `gestesSeuls` : l'écran Commissions ne veut que « demander » et la feuille de saisie, d'une course quelconque (même ancienne ou future) ;
+// la feuille ne passe alors pas à la suivante.
+export function sectionCommissionsHier(rafraichir, { gestesSeuls = false } = {}) {
   // La commission vit dans les données privées des réservations : seule une personne qui voit les nets peut la saisir.
   if (!peut("partenaires.nets")) return null;
   const ajd = aujourdhui();
@@ -47,7 +49,7 @@ export function sectionCommissionsHier(rafraichir) {
     if (r && !deja.has(id) && n && n.commission_prevue !== null && n.commission_prevue !== undefined) liste.push(commeSaisie(r));
   }
   liste.sort((a, b) => String(a.reservation.date_service).localeCompare(String(b.reservation.date_service)));
-  if (!liste.length) return null;
+  if (!liste.length && !gestesSeuls) return null;
   const devise = reglages().devise || "THB";
   const entreprise = { nom: reglages().emetteur.nom || entiteActive().nom, devise };
   const dossierDe = (r) => etat.db.dossiers.find((y) => y.id === r.dossier_id) || {};
@@ -140,7 +142,7 @@ export function sectionCommissionsHier(rafraichir) {
           apres: () => {
             fermer();
             rafraichir();
-            if (edition) return;
+            if (edition || gestesSeuls) return;
             const i = ordre.findIndex((o) => o.x.reservation.id === r.id);
             const suite = ordre.slice(i + 1).find((o) => sansCommission(o.x));
             if (suite) ouvrirFeuille(suite.x, suite.p);
@@ -150,6 +152,13 @@ export function sectionCommissionsHier(rafraichir) {
       { feuille: true }
     );
   };
+  if (gestesSeuls) {
+    const x = (r) => (netDe(r) && netDe(r).commission_prevue !== null && netDe(r).commission_prevue !== undefined ? commeSaisie(r) : { reservation: r, saisie: false, montant: null, recue: false, demandeLe: (r.details && r.details.commission_demandee_le) || null });
+    return {
+      demander: (courses) => demander({ aDemander: courses.map(x) }, partenaireDe(courses[0].partenaire_id)),
+      saisir: (r) => ouvrirFeuille(x(r), partenaireDe(r.partenaire_id), x(r).saisie),
+    };
+  }
   const carte = (x, p) => {
     const r = x.reservation;
     const d = dossierDe(r);

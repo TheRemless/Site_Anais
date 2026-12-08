@@ -1357,7 +1357,7 @@ function ficheDossierVue(id, composer = null) {
       cible.focus({ preventScroll: true });
       cible.scrollIntoView({ block: "center" });
       // « Il manque un prix » : la fiche du service s'ouvre sur le champ à remplir, et l'écran Comptabilité revient une fois enregistré (RC-C05).
-      const champ = (/[?&]modifier=(prix|prestataire|net|date)(&|$)/.exec(location.hash) || [])[1];
+      const champ = (/[?&]modifier=(prix|prestataire|net|date|commission)(&|$)/.exec(location.hash) || [])[1];
       const service = champ && peut("dossiers.ecrire") && etat.db.reservations.find((x) => x.id === vise[1]);
       if (service) ouvrirModification(service, () => revenirALaCompta() || rafraichir(), champ);
     })), 0);

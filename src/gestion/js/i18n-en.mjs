@@ -3030,7 +3030,6 @@ export const EN = {
   "Les factures créées apparaissent ici, à télécharger et à marquer comme envoyées.": "Created invoices appear here, to download and mark as sent.",
   "Cette fonction n'est pas encore prête": "This feature is not ready yet",
   "La migration 28 de la base n'est pas appliquée. Voir docs/gestion/migration-28-fiduciaire.sql.": "Database migration 28 has not been applied. See docs/gestion/migration-28-fiduciaire.sql.",
-  "Créer {n} factures ? Leurs numéros se suivent et une facture émise ne se supprime pas : une erreur se corrige par un avoir.": "Create {n} invoices? Their numbers follow each other and an issued invoice cannot be deleted: a mistake is corrected with a credit note.",
   "Voir la suite ({n})": "Show the rest ({n})",
   "L'action est faite, mais la liste n'a pas pu être rechargée : {erreur}": "The action is done, but the list could not be reloaded: {erreur}",
   "Annuler par un avoir les {montant} déjà facturés pour ce service ? L'avoir est définitif.": "Cancel the {montant} already invoiced for this service with a credit note? The credit note is final.",
@@ -4763,3 +4762,4 @@ import { EN_FIDELE_PILOTAGE } from "./i18n-en-fidele-pilotage.mjs"; for (const [
 import { EN_COMMISSIONS } from "./i18n-en-commissions.mjs"; for (const [k, v] of Object.entries(EN_COMMISSIONS)) if (!(k in EN)) EN[k] = v; // écran Commissions de Taxi et listes filtrables (07.12.2026)
 import { EN_REPERTOIRE } from "./i18n-en-repertoire.mjs"; for (const [k, v] of Object.entries(EN_REPERTOIRE)) if (!(k in EN)) EN[k] = v; // répertoire (07.12.2026)
 import { EN_CHIFFRES } from "./i18n-en-chiffres.mjs"; for (const [k, v] of Object.entries(EN_CHIFFRES)) if (!(k in EN)) EN[k] = v; // audit argent « chiffres justes » (07.12.2026)
+import { EN_AGIR } from "./i18n-en-agir.mjs"; for (const [k, v] of Object.entries(EN_AGIR)) if (!(k in EN)) EN[k] = v; // audit argent « agir depuis la liste » (08.12.2026)

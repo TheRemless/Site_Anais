@@ -29,7 +29,10 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
     if (!d || d === cx.devise()) return Number(r.montant_vente) || 0;
     return venteConvertieValable(n, { vente: r.montant_vente, devise: d });
   };
-  const lignes = duParPartenaire(cx.db.reservations, netAvecSortie, dossiersAnnules(), venteDe).filter((g) => !integre || !integre.mois || (g.mois !== "sans-date" && g.mois <= integre.mois));
+  // Venu de la fiche d'un partenaire (« ?partenaire= ») : tout l'écran, chiffres compris, ne parle que de lui.
+  const seulPartenaire = new URLSearchParams(location.hash.split("?")[1] || "").get("partenaire") || "";
+  const duSien = (x) => !seulPartenaire || x.partenaire_id === seulPartenaire;
+  const lignes = duParPartenaire(cx.db.reservations, netAvecSortie, dossiersAnnules(), venteDe).filter((g) => duSien(g) && (!integre || !integre.mois || (g.mois !== "sans-date" && g.mois <= integre.mois)));
   const rafraichir = () => naviguer(location.hash);
   chargerSortisBanque(rafraichir, cx);
   const ecrit = peut("dossiers.ecrire");
@@ -58,7 +61,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
     import("./du-fenetre.mjs").then((m) => m.ouvrirDetailDu({ lignes, titre: g.ensemble ? tr("Payer {partenaire}", { partenaire: nom(g) }) : tr("{partenaire}, {mois}", { partenaire: nom(g), mois: nomMoisCourt(g.mois) }), cx, ecrit, vers, apres: rafraichir }), () => toast(tr("Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez."), true)).finally(() => (ouverture = false));
   };
   // Les paiements faits : ce qui est sorti du compte, le plus récent d'abord. La recherche et les dates redessinent la liste sans recharger l'écran.
-  const faits = paiementsFaits(cx.db.reservations, netReservation, dossiersAnnules());
+  const faits = paiementsFaits(cx.db.reservations, netReservation, dossiersAnnules()).filter(duSien);
   const clientsDe = (p) => [...new Set(p.lignes.map((l) => clientDuService(l.reservation)).filter(Boolean))];
   // Un dossier une seule fois, même s'il a plusieurs services dans le paiement.
   const dossiersDe = (p) => [...new Map(p.lignes.map((l) => [l.reservation.dossier_id, l.reservation])).values()];
@@ -123,7 +126,7 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
   const moisValide = (g) => (/^\d{4}-\d{2}/.test(String(g.mois)) ? String(g.mois) : "");
   const listeMois = () =>
     listeFiltrable({
-      id: `du-mois|${cx.id}`,
+      id: `du-mois|${cx.id}${seulPartenaire ? `|${seulPartenaire}` : ""}`,
       lignes,
       texte: (g) => [nom(g), nomMoisCourt(g.mois), ...g.reservations.map((r) => [clientDuService(r), refDuService(r), r.libelle].filter(Boolean).join(" "))].join(" "),
       recherche: { placeholder: tr("Partenaire, client, référence"), libelle: tr("Rechercher un partenaire") },
@@ -155,6 +158,9 @@ export function vueDu({ cx = contexteEntreprise(), integre = null } = {}) {
     "div",
     { "data-titre": tr("Dû aux partenaires"), "data-large": true },
     integre ? null : h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Dû aux partenaires")), h("p", { class: "sous" }, tr("Ce qu'on doit à chaque partenaire, par mois du service, pour les services réglés chez nous. Le détail donne les clients."))), faits.length ? h("a", { class: "bouton secondaire", href: "#du-paiements", onclick: (e) => { e.preventDefault(); const c = document.getElementById("du-paiements"); c.scrollIntoView({ behavior: "smooth", block: "start" }); recherche.focus({ preventScroll: true }); } }, tr("Paiements faits")) : null),
+    seulPartenaire
+      ? h("p", { class: "du-seul", role: "status" }, h("strong", null, tr("Seulement {partenaire}", { partenaire: nomPartenaire(seulPartenaire) || tr("ce partenaire") })), h("a", { href: location.hash.replace(/([?&])partenaire=[^&]*&?/, "$1").replace(/[?&]$/, "") }, tr("Voir tous les partenaires")))
+      : null,
     h(
       "div",
       { class: "chiffres compacts" },

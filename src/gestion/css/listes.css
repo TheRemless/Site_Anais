@@ -611,3 +611,6 @@ span.cf-voisin { opacity: 0.35; }
 }
 .lst-tarifs-liste .lst-detail-tel { padding: 0 16px 4px; } .lst-tarifs-liste .lst-detail-tel summary { min-height: 44px; display: flex; align-items: center; }
 .lst-liste > li.l-groupe > a { flex-direction: row; align-items: center; }
+
+/* Fiche partenaire : ce qui viendra, sous le dû passé (08.12.2026). */
+.pf-du-venir { font-size: var(--texte-s); color: var(--texte-2); }

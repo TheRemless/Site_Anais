@@ -3,8 +3,8 @@
 // titre (Argent), sinon les onglets passent sous le titre. Les deux dessins sont posés, la feuille montre l'un ou l'autre : rien ne dépend de la
 // largeur au moment du rendu.
 // `onglets` : [{ href, libelle, n, actif, rare }].
-import { h, icone } from "../ui.mjs";
-import { tr } from "../i18n.mjs";
+import { h, icone, modal } from "../ui.mjs";
+import { tr, moisCourt, moisLong } from "../i18n.mjs";
 import { naviguer } from "../etat.mjs";
 
 // La feuille commune de ces écrans (posée une fois, comme css/banque.css) : ici css/comptabilite.css, qui porte l'en-tête.
@@ -64,12 +64,42 @@ export function enteteSection({ titre, sous = null, onglets = [], droite = null,
   );
 }
 
+const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+// Le choix d'un mois et d'une année (08.12.2026, audit argent n° 14 : vingt-deux flèches pour revenir à janvier 2025). `mois` : celui montré
+// (AAAA-MM), `max` : le dernier qu'on peut choisir, `aller(mois)` : ce qui suit le choix.
+const PREMIERE_ANNEE = 2020;
+export function choisirMois({ mois, max, aller }) {
+  let annee = Number((mois || max).slice(0, 4));
+  const titre = h("strong", { "aria-live": "polite" });
+  const grille = h("div", { class: "pil-choix-grille" });
+  const pas = (n, libelle) => h("button", { class: "pil-pas", type: "button", "aria-label": libelle, title: libelle, onclick: () => ((annee += n), dessiner()) }, icone(n < 0 ? "chevron-gauche" : "chevron-droite", 18));
+  const avant = pas(-1, tr("Année précédente"));
+  const apres = pas(1, tr("Année suivante"));
+  const dessiner = () => {
+    titre.textContent = String(annee);
+    avant.disabled = annee <= PREMIERE_ANNEE;
+    apres.disabled = annee >= Number(max.slice(0, 4));
+    grille.replaceChildren(
+      ...Array.from({ length: 12 }, (_, i) => {
+        const m = `${annee}-${String(i + 1).padStart(2, "0")}`;
+        return h("button", { type: "button", class: "pil-choix-mois", "data-mois": m, disabled: m > max, "aria-pressed": String(m === mois), "aria-label": `${moisLong(`${m}-01`)} ${annee}`, onclick: () => (fermer(), aller(m)) }, majuscule(moisCourt(`${m}-01`)));
+      })
+    );
+  };
+  dessiner();
+  const fermer = modal(tr("Choisir le mois"), h("div", { class: "modal-corps pil-choix" }, h("div", { class: "pil-choix-annee" }, avant, titre, apres), grille), { feuille: true, protege: false });
+  return fermer;
+}
+
 // La barre « ‹ Novembre 2026 › » : deux boutons bordés autour du mois. `vers(n)` : l'adresse du mois voisin, null quand on ne peut pas y aller.
-export function barreMois({ libelle, vers, avant = tr("Mois précédent"), apres = tr("Mois suivant"), suite = null }) {
+// `choix` ({ mois, max, aller }) : toucher le nom du mois ouvre le choix d'un mois et d'une année.
+export function barreMois({ libelle, vers, avant = tr("Mois précédent"), apres = tr("Mois suivant"), suite = null, choix = null }) {
   const pas = (n) => {
     const adresse = vers(n);
     const dessin = icone(n < 0 ? "chevron-gauche" : "chevron-droite", 18);
     return adresse ? h("a", { class: "pil-pas", href: adresse, "aria-label": n < 0 ? avant : apres, title: n < 0 ? avant : apres }, dessin) : h("span", { class: "pil-pas inactif", "aria-hidden": "true" }, dessin);
   };
-  return h("div", { class: "pil-mois-barre" }, h("div", { class: "pil-mois", role: "group", "aria-label": tr("Mois") }, pas(-1), h("strong", { "aria-live": "polite" }, libelle), pas(1)), suite);
+  const nom = h("strong", { "aria-live": "polite" }, libelle);
+  const centre = choix ? h("button", { type: "button", class: "pil-mois-nom", "aria-haspopup": "dialog", title: tr("Choisir le mois"), onclick: () => choisirMois(choix) }, nom, icone("chevron", 14)) : nom;
+  return h("div", { class: "pil-mois-barre" }, h("div", { class: "pil-mois", role: "group", "aria-label": tr("Mois") }, pas(-1), centre, pas(1)), suite);
 }

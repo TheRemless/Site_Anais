@@ -109,7 +109,8 @@ export function ouvrirRecalculCommissions(partenaireId = null, apres = () => {},
 
 // Bandeau toujours visible dans À encaisser : il dit combien de commissions prévues manquent ou s'écartent de la règle de leur partenaire,
 // et ouvre le recalcul même quand tout est à jour (une règle posée ou changée après coup se rattrape d'ici).
-export function bandeauRecalcul(apres = () => {}, cx = contexteEntreprise()) {
+// `voirSans(services)` : donne les services comptés « sans commission ni règle » à l'écran, qui rend le geste « les montrer » (À encaisser).
+export function bandeauRecalcul(apres = () => {}, cx = contexteEntreprise(), voirSans = null) {
   if (!peutRecalculer(cx)) return null;
   const t = recalculerCommissions(cx.db.reservations, contexte(cx));
   const vides = t.changements.filter((x) => x.avant === null).length;
@@ -120,13 +121,17 @@ export function bandeauRecalcul(apres = () => {}, cx = contexteEntreprise()) {
   ].filter(Boolean);
   // Sans règle chiffrée ou sans net, le recalcul ne peut rien : on le dit, pour que la règle se complète sur la fiche du partenaire. Seulement
   // pour les services encore sans commission prévue : une commission saisie à la main n'a pas besoin de règle.
-  const sansCommission = recalculerCommissions(cx.db.reservations, contexte(cx), { seulementVides: true }).impossibles;
+  const c = contexte(cx);
+  const services = cx.db.reservations.filter((r) => recalculerCommissions([r], c, { seulementVides: true }).impossibles > 0);
+  const sansCommission = services.length;
+  const montrer = sansCommission && voirSans ? voirSans(services) : null;
   const sansRegle = sansCommission ? pluriel(sansCommission, N_("{n} service sans commission prévue ni règle pour la calculer : à compléter sur la fiche du partenaire"), N_("{n} services sans commission prévue ni règle pour la calculer : à compléter sur la fiche du partenaire")) : "";
   const texte = [morceaux.length ? morceaux.join(" · ") : sansRegle ? tr("Les autres commissions prévues suivent les règles des partenaires") : tr("Les commissions prévues suivent les règles des partenaires"), sansRegle].filter(Boolean).join(". ") + ".";
   return h(
     "div",
     { class: `bandeau-recalcul${morceaux.length ? " a-faire" : ""}`, role: "status" },
     h("span", null, texte),
+    montrer ? h("button", { class: "secondaire petit", type: "button", onclick: montrer }, sansCommission === 1 ? tr("Voir ce service") : tr("Voir ces {n} services", { n: sansCommission })) : null,
     h("button", { class: morceaux.length ? "principal petit" : "secondaire petit", type: "button", onclick: () => ouvrirRecalculCommissions(null, apres, cx) }, tr("Recalculer les commissions"))
   );
 }

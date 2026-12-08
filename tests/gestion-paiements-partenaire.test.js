@@ -393,8 +393,8 @@ test("Fiduciaire : chaque motif « sans facture » a son action, aucun n'en est 
   assert.deepEqual(une("prestataire_non_paye").map((a) => [a.type, a.href || "", a.libelle]), [["payer", "", "Noter le paiement du prestataire"], ["lien", "#/banque?mois=2026-11", "Chercher la sortie dans la Banque"]]);
   assert.deepEqual(une("prestataire_partiel").map((a) => [a.type, a.href || "", a.libelle]), [["payer", "", "Noter le solde du prestataire"], ["lien", "#/dossier/D1?services=1", "Corriger le net prévu"], ["lien", "#/banque?mois=2026-11", "Chercher la sortie dans la Banque"]]);
   assert.deepEqual(une("client_non_solde").map((a) => [a.type, a.href]), [["lien", "#/dossier/D1?paiement=1"]]);
-  assert.deepEqual(une("commission_non_recue").map((a) => [a.type, a.href]), [["lien", "#/encaisser"]]);
-  assert.deepEqual(une("date_reception").map((a) => [a.type, a.href]), [["lien", "#/encaisser"]]);
+  assert.deepEqual(une("commission_non_recue").map((a) => [a.type, a.href]), [["lien", "#/encaisser?vue=commissions"]]);
+  assert.deepEqual(une("date_reception").map((a) => [a.type, a.href]), [["lien", "#/encaisser?vue=commissions"]]);
   assert.deepEqual(une("prix_vente").map((a) => [a.type, a.href]), [["lien", "#/dossier/D1"]]);
   assert.deepEqual(une("marge_nulle").map((a) => [a.type, a.href]), [["lien", "#/dossier/D1"]]);
   assert.deepEqual(une("service_supprime").map((a) => [a.type, a.href]), [["lien", "#/fiduciaire"]]);
