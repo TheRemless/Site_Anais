@@ -604,6 +604,9 @@ input.couleur { width: 72px; padding: 2px; }
 .carte-regle { padding: 16px 16px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
 .carte-regle h3 { margin: 0 0 8px; font-size: var(--texte-s); }
 .carte-regle p { margin: 0 0 8px; font-size: var(--texte-s); }
+.carte-regle { display: flex; flex-direction: column; }
+.carte-regle-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+@media (pointer: coarse) { .carte-regle-actions button { min-height: var(--cible); } }
 .regles-trajets { margin-top: 28px; }
 .banque .ligne-info { padding: 4px 0; }
 
@@ -835,6 +838,13 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 8px; font: inherit; 
 .filtres { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .filtres .champ { min-width: 200px; }
 @media (min-width: 760px) { .journal-ligne { grid-template-columns: 11rem 1fr; } }
+/* Une ligne qui ouvre son dossier, son client ou son partenaire. */
+a.journal-ligne { color: inherit; text-decoration: none; }
+a.journal-ligne:hover { background: var(--surface-2); }
+a.journal-ligne:focus-visible { outline-offset: -2px; }
+.journal-ouvrir { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; color: var(--teal-700); font-size: var(--texte-s); font-weight: 600; }
+.journal-filtres .champ { min-width: 160px; flex: 1 1 160px; }
+.jr-effacer { min-height: var(--cible); }
 
 /* Analyses */
 .graphique { display: block; width: 100%; height: auto; margin: 8px 0; }

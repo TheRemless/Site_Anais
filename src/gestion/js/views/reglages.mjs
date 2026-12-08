@@ -297,6 +297,8 @@ export function vueReglages() {
   };
   // Quitter avec des modifications non enregistrées (menu, recherche, autre entreprise, retour) demande d'abord : app.mjs lit cette garde (audit n° 38).
   const garde = () => modifie;
+  // La palette « / » change de rubrique sans quitter l'écran : ces adresses-là ne demandent rien et ne perdent rien.
+  garde.adresse = () => (/^#\/reglages\?/.test(location.hash) ? location.hash : "#/reglages");
   poserGarde(garde);
 
   // Champs liés à un chemin des réglages
@@ -1082,7 +1084,37 @@ export function vueReglages() {
   );
   // Retour à l'écran : la dernière rubrique, ouverte comme on l'a laissée.
   const gardee = lireRubrique();
-  montrer(gardee && ONGLETS.some(([k]) => k === gardee.cle) ? gardee.cle : "entreprise", { ouvrir: !!(gardee && gardee.ouvert) });
+  // Une rubrique visée par la palette « / » (#/reglages?r=paiement&c=Devise) : elle s'ouvre, le bloc nommé sous les yeux.
+  let aMontrer = null;
+  const viser = (hash) => {
+    const p = /^#\/reglages\?/.test(hash) ? new URLSearchParams(hash.split("?")[1]) : null;
+    const r = p && p.get("r");
+    if (!r || !ONGLETS.some(([k]) => k === r)) return false;
+    history.replaceState(history.state, "", "#/reglages");
+    montrer(r);
+    // Par le haut, même sans bloc à montrer (Vouchers) : l'écran était peut-être lu plus bas.
+    window.scrollTo(0, 0);
+    const cible = p.get("c");
+    aMontrer = cible ? { r, cible } : null;
+    return true;
+  };
+  // Le bloc visé se montre une fois l'écran en place (apresInsertion, appelé par le routeur).
+  const montrerCible = () => {
+    const v = aMontrer;
+    aMontrer = null;
+    if (!v) return;
+    setTimeout(() => {
+      const titre = [...sections[v.r].querySelectorAll("legend, h2")].find((x) => x.textContent.trim() === tr(v.cible));
+      if (!titre || !titre.isConnected) return;
+      const replie = titre.querySelector('button[aria-expanded="false"]');
+      if (replie) replie.click();
+      titre.style.scrollMarginTop = "72px";
+      titre.scrollIntoView({ block: "start" });
+    }, 30);
+  };
+  if (!viser(location.hash)) montrer(gardee && ONGLETS.some(([k]) => k === gardee.cle) ? gardee.cle : "entreprise", { ouvrir: !!(gardee && gardee.ouvert) });
+  racine.naviguer = (hash) => (viser(hash) ? (poserGarde(garde), true) : false);
+  racine.apresInsertion = montrerCible;
   chargerFeuillePilotage();
   return racine;
 }

@@ -309,8 +309,15 @@ test("routeur : naviguer et actualiser seulement si l'écran monté les définit
   const act = app.slice(app.indexOf("async function actualiserEcran("), app.indexOf("function surveillerDonnees()"));
   assert.match(act, /if \(!vue \|\| typeof vue\.actualiser !== "function"\) return false;/);
   assert.match(act, /return \(await vue\.actualiser\(\{ \.\.\.plan, raison \}\)\) === true;/);
-  // Aucun autre écran que WhatsApp ne définit ces méthodes dans cette PR (l'Assistant les ajoute de son côté).
-  const vues = fs.readdirSync(path.join(RACINE, "src/gestion/js/views")).filter((f) => f.endsWith(".mjs") && !/^whatsapp|^agent/.test(f));
+  // Aucun autre écran que WhatsApp ne définit ces méthodes (l'Assistant les ajoute de son côté). Les Réglages et l'Administration font
+  // exception pour « naviguer » (07.12.2026) : la palette « / » y change de rubrique sans redessiner, pour ne pas perdre une saisie.
+  const vues = fs.readdirSync(path.join(RACINE, "src/gestion/js/views")).filter((f) => f.endsWith(".mjs") && !/^whatsapp|^agent|^reglages\.mjs$|^admin\.mjs$/.test(f));
+  const reglages = source("src/gestion/js/views/reglages.mjs");
+  assert.match(reglages, /racine\.naviguer = \(hash\) => \(viser\(hash\) \? \(poserGarde\(garde\), true\) : false\);/);
+  assert.doesNotMatch(reglages, /\.actualiser = /);
+  const admin = source("src/gestion/js/views/admin.mjs");
+  assert.match(admin, /racine\.naviguer = viser;/);
+  assert.doesNotMatch(admin, /\.actualiser = /);
   for (const f of vues) assert.doesNotMatch(source(`src/gestion/js/views/${f}`), /\.naviguer = |\.actualiser = /, f);
   const vue = source("src/gestion/js/views/whatsapp.mjs");
   assert.match(vue, /vue\.actualiser = \(o = \{\}\) => actualiserWhatsApp\(o\);\n  vue\.naviguer = \(\) => naviguerWhatsApp\(vue\);/);

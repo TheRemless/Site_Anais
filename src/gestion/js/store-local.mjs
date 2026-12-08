@@ -827,7 +827,8 @@ export function creer() {
     // qu'avec le droit « nets » (migration du lot G, 17.11.2026).
     if (PARTENAIRES_NETS.includes(table) && table !== "reservations_nets") return;
     const libelle = { dossiers: ligne.ref, clients: [ligne.prenom, ligne.nom].filter(Boolean).join(" "), catalogue: ligne.libelle, roles: ligne.nom, taches: ligne.titre, pieces_jointes: ligne.nom, partenaires: ligne.nom, prestations: ligne.libelle, trajets: `${ligne.de} → ${ligne.vers}`, reservations: ligne.libelle, reservations_nets: (data.reservations.find((r) => r.id === ligne.reservation_id) || {}).libelle || "", documents: `${ligne.type || ""} ${(data.dossiers.find((d) => d.id === ligne.dossier_id) || {}).ref || ""}`.trim(), paiements: `${ligne.montant} ${(data.dossiers.find((d) => d.id === ligne.dossier_id) || {}).ref || ""}`.trim() }[table] || "";
-    data.journal.unshift({ id: Date.now() + Math.random(), created_at: new Date().toISOString(), entite_id: ligne.entite_id || null, user_id: utilisateur.user_id, table_name: table, action, cible: ligne.id || "", libelle, details });
+    // Comme la base (migration 37) : une ligne de nets vise sa réservation, pas la ligne de nets.
+    data.journal.unshift({ id: Date.now() + Math.random(), created_at: new Date().toISOString(), entite_id: ligne.entite_id || null, user_id: utilisateur.user_id, table_name: table, action, cible: (table === "reservations_nets" && ligne.reservation_id) || ligne.id || "", libelle, details });
     data.journal.length = Math.min(data.journal.length, 500);
   };
 
@@ -2729,12 +2730,15 @@ export function creer() {
       const de = (t) => (data[t] || []).filter((r) => r.entite_id === entiteId);
       return faitsLocal({ dossiers: de("dossiers"), documents: de("documents"), paiements: de("paiements"), clients: de("clients"), profils: data.profils, reglages: data.reglages[entiteId], reservations: de("reservations"), reservations_nets: de("reservations_nets"), partenaires: de("partenaires"), prestations: de("prestations") }, { debut, fin, jour, nets: p.includes("partenaires.nets") });
     },
-    async journal({ entiteId, table, userId, avant, limite = 50 }) {
+    async journal({ entiteId, table, userId, depuis, jusque, avant, avantId, limite = 50 }) {
       if (!permissionsDans(contexte(), entiteId).includes("journal.voir")) return [];
       const nets = permissionsDans(contexte(), entiteId).includes("partenaires.nets");
+      // Comme la base : les plus récentes d'abord, puis le numéro de ligne quand deux lignes ont le même instant.
+      const suite = (l) => !avant || l.created_at < avant || (avantId != null && l.created_at === avant && l.id < avantId);
       return structuredClone(
         data.journal
-          .filter((l) => l.entite_id === entiteId && (!table || l.table_name === table) && (!userId || l.user_id === userId) && (!avant || l.created_at < avant) && (nets || l.table_name !== "reservations_nets"))
+          .filter((l) => l.entite_id === entiteId && (!table || l.table_name === table) && (!userId || l.user_id === userId) && (!depuis || l.created_at >= depuis) && (!jusque || l.created_at < jusque) && suite(l) && (nets || l.table_name !== "reservations_nets"))
+          .sort((a, b) => (a.created_at === b.created_at ? b.id - a.id : a.created_at < b.created_at ? 1 : -1))
           .slice(0, limite)
           .map((l) => ({ ...l, auteur: nomDe(l.user_id) }))
       );
@@ -2799,7 +2803,9 @@ export function creer() {
       const orgs = new Set((data.organisations || []).map((o) => o.id));
       for (const cle of Object.keys(localStorage)) {
         const miseEnRoute = cle.startsWith("gestion-mise-en-route-finie:") && orgs.has(cle.slice("gestion-mise-en-route-finie:".length));
-        if (miseEnRoute || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
+        // Les recherches récentes des comptes de cette démo (« clé:compte:entreprise »), pas celles de l'outil réel.
+        const recherches = cle.startsWith("gestion-recherches-recentes:") && (data.profils || []).some((p) => p.user_id === cle.split(":")[1]);
+        if (miseEnRoute || recherches || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
       }
       charge();
       sauve();
