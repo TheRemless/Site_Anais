@@ -88,4 +88,23 @@ test("un vrai transfert hors catalogue reste un transfert (le mot « tour » ne 
   const c = await carte([service({ texte: "Private transfer from Krabi Airport", lieu_pickup: "Krabi Airport", vers: "Resort Exemple" })]);
   const s = c.donnees.services[0];
   assert.ok(!s.activite, "un transfert n'est pas une activité");
+  assert.ok((s.avertissements || []).length === 0 || !s.avertissements.includes("dropoff_a_verifier"), "la dépose est donnée");
+  // Un trajet dont la dépose porte le mot « tour » reste un trajet : la dépose est distincte du pickup.
+  const c2 = await carte([service({ texte: "Private car to Tour Exemple Hotel", vers: "Tour Exemple Hotel" })]);
+  assert.ok(!c2.donnees.services[0].activite, "une dépose distincte n'est jamais lue comme un tour");
+  assert.equal(c2.donnees.services[0].vers, "Tour Exemple Hotel");
+});
+
+test("chez Taxi, un partenaire nommé hors catalogue n'est ni reconnu ni annoncé : la course va au chauffeur réglé", async () => {
+  const avant = E.etat.entiteId;
+  E.changerEntite(E.etat.brut.entites.find((e) => e.slug === "taxi").id, { naviguer: false });
+  try {
+    await E.inserer("partenaires", { nom: "Chauffeur Exemple", categorie: "", groupe: "", role: "", contact: {}, regles: {}, contrat: {}, notes: "", actif: true });
+    const c = await carte([service({ texte: "Private transfer to Resort Exemple", vers: "Resort Exemple", partenaire: "Chauffeur Exemple" })]);
+    const s = c.donnees.services[0];
+    assert.ok(!s.partenaire_id && !s.partenaire_nom, "aucun partenaire n'est posé chez Taxi");
+    assert.ok(!(s.avertissements || []).includes("partenaire_a_verifier"));
+  } finally {
+    E.changerEntite(avant, { naviguer: false });
+  }
 });
