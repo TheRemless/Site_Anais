@@ -250,6 +250,7 @@ const SERVICE = obj({
   // Deux remarques (Jérémy, 22.11.2026) : le voucher sert au client ET au chauffeur ; la note interne ne sort jamais.
   remarque_voucher: S("\"\" par défaut. EN ANGLAIS, une seule information pratique pour le client ou le chauffeur qu'aucun champ du voucher ne porte (« Meet at the pier exit, the driver holds a name sign. », « One surfboard. »). Jamais ce que le voucher imprime déjà : véhicule, paiement (en espèces au chauffeur), lieux, heure, personnes, sièges, bagages, vol, prix ou ce qu'il comprend (ferry). Jamais un lien, un net, une commission, une marge ni un nom de partenaire."),
   note_interne: S("\"\" par défaut. Une ligne au plus, seulement ce qui reste interne et sert encore après la réservation (net, partenaire, commission, point à vérifier). Jamais l'histoire de la conversation ni un prix déjà sur la carte. Jamais imprimé."),
+  partenaire: S("Pour un service HORS catalogue seulement : le prestataire ou le chauffeur nommé dans la conversation (« avec Mr Palm »), tel qu'il s'écrit au catalogue (cherche-le d'abord avec chercher_catalogue). Il est écrit sur la réservation et règle le paiement (sur place ou chez nous) comme sa fiche. \"\" sans partenaire nommé. Pour un service du catalogue, c'est le partenaire de la ligne qui compte : laisse \"\"."),
 });
 // Espace unifié Secret et Taxi : le service dit son entreprise quand il est hors catalogue (celle de la ligne compte sinon).
 const SERVICE_UNIFIE = obj({
@@ -1778,7 +1779,10 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   const fonctionnement = fonctionnementDuService(ctx, entreprise);
   // Hors catalogue, un libellé de transfert ne devient pas une activité même si le modèle le dit.
   const unTrajetDit = !p && !t && /transfer|transfert|airport|aeroport|minivan/.test(sansAccents(String(s.texte || "")));
-  const activite = estActivite({ p, t, fonctionnement, demandee: s.activite === true && !unTrajetDit });
+  // Un « tour », une « excursion », une « journée complète » hors catalogue est une activité même si le modèle a laissé « activite » à false
+  // (INV-2026-098, 09.12.2026 : « Full day tour en taxi privé » sortait en transfert, aller simple, pickup = dépose, minivan).
+  const unTourDit = !p && !t && /\b(tours?|excursion\w*|day trip|full day|half day|journee|demi-journee|visite)\b/.test(sansAccents(String(s.texte || "")));
+  const activite = estActivite({ p, t, fonctionnement, demandee: (s.activite === true || unTourDit) && !unTrajetDit });
   const exiges = lieuxExigesService({ p, t, fonctionnement, activite });
   // Hors catalogue, ou sans pickup exigé : la dépose est le pickup. Une excursion du catalogue en course aller-retour garde la dépose vide
   // (relecture de la PR 332).
@@ -1816,9 +1820,27 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     ...remarquesDuService(s, memo, avert),
     ...(activite ? { activite: true } : {}),
     ...(aConfirmer ? { confirmer: true } : {}),
+    ...(await partenaireHorsCatalogue(s, { p, t, ctx, entreprise, avert })),
     ...entreprise,
     avertissements: avert,
   };
+}
+
+// Le partenaire nommé d'un service HORS catalogue (09.12.2026, INV-2026-098 : « avec Mr Palm » restait dans une note interne, la réservation n'avait
+// aucun partenaire et se payait « chez nous »). Cherché parmi les partenaires de l'entreprise du service ; un seul, sinon « partenaire_a_verifier ».
+// La carte garde l'identifiant (la fiche en fait le partenaire de la ligne, donc le mode de règlement de sa fiche) ; le nom seulement pour qui voit
+// les partenaires. Un service du catalogue : le partenaire de sa ligne compte, rien n'est posé ici.
+async function partenaireHorsCatalogue(s, { p, t, ctx, entreprise, avert }) {
+  const lu = texte(s.partenaire, 80);
+  if (p || t || !lu) return {};
+  const tous = (await ctx.charger("partenaires")) || [];
+  const cible = (entreprise && entreprise.entite_id) || (entrepriseActive(ctx) || {}).id || null;
+  const trouve = partenaireDepuisNom(lu, tous.filter((x) => x && x.actif !== false && (!cible || x.entite_id === cible)));
+  if (!trouve) {
+    avert.push("partenaire_a_verifier");
+    return { partenaire_lu: lu };
+  }
+  return { partenaire_id: trouve.id, ...((ctx.permissions || []).includes(DROIT_PARTENAIRES) ? { partenaire_nom: texte(trouve.nom, 80) } : {}) };
 }
 
 // Les options demandées pour un service du catalogue (26.11.2026). Seules les options de CE tarif sont gardées (une autre référence :

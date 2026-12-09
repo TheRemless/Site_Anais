@@ -514,7 +514,14 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       return;
     }
     const p = modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null;
-    sv.ligneLibre = ligneTransfertPrive({ ...deVersLibre(sv), prix: sv.prixLibre, date: sv.date, partenaireId: p ? p.id : null, libelle: sv.transfertLibre.libelle || "" }, sv.ligneLibre);
+    // Le partenaire nommé par la carte de l'Assistant (09.12.2026) : celui de la ligne, donc de la réservation, et son mode de règlement (sur place
+    // ou chez nous) est celui de sa fiche. Un chauffeur réglé de Taxi passe avant, comme avant.
+    const nomme = sv.transfertLibre.partenaire_id && partenaireDe(sv.transfertLibre.partenaire_id) ? sv.transfertLibre.partenaire_id : null;
+    const ligne = ligneTransfertPrive({ ...deVersLibre(sv), prix: sv.prixLibre, date: sv.date, partenaireId: p ? p.id : nomme, libelle: sv.transfertLibre.libelle || "" }, sv.ligneLibre);
+    // Une activité hors catalogue (« full day tour ») a le voucher d'une activité, jamais celui d'un transfert que son libellé (« taxi », « → »)
+    // ferait déduire.
+    if (sv.transfertLibre.activite) ligne.modele_voucher = "activite";
+    sv.ligneLibre = nomme && !p && ligne.paye_sur_place === undefined ? appliquerModeParDefaut([ligne], partenaireDe)[0] : ligne;
     sv.lignesCustom = [sv.ligneLibre];
   }
 

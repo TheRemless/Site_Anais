@@ -34,6 +34,7 @@ export const EN = {
   "Cette option est déjà sur le service.": "This option is already on the service.",
   "Un service de la carte est l'option d'un autre : ajoutez-la sous ce service plutôt qu'en service à part.": "A service on the card is an option of another one: add it under that service rather than as a separate service.",
   "Une option proposée n'est pas une option de ce service au catalogue : elle n'est pas reprise.": "A proposed option is not an option of this service in the catalogue: it is not kept.",
+  "Le partenaire nommé n'a pas été reconnu : la réservation n'aura pas de partenaire, ajoutez-le après la création.": "The partner named was not recognised: the booking will have no partner, add it after creation.",
   "les options": "the options",
   "Ajouter l'option": "Add the option",
   "Indiquez le prix de l'option « {nom} », 0 si elle est offerte.": "Enter the price of the option “{nom}”, 0 if it is free.",
