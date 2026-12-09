@@ -57,7 +57,7 @@ test("signature : retirée chez Secret et Taxi, la virgule d'avant devient un po
 
 test("carte météo : un message par client, anglais, sans la signature de l'entreprise ; le même client de deux dossiers ne reçoit qu'un message", async () => {
   const d = await monde();
-  const demain = [...new Set(d.reservations.filter((r) => r.date_service && r.statut !== "annule").map((r) => r.date_service))].sort().find((j) => d.reservations.filter((r) => r.date_service === j).length >= 2);
+  const demain = [...new Set(d.reservations.filter((r) => r.date_service && r.statut !== "annule").map((r) => r.date_service))].sort().find((j) => d.reservations.filter((r) => r.date_service === j && r.statut !== "annule").length >= 2);
   const services = d.reservations.filter((r) => r.date_service === demain && r.statut !== "annule");
   // Deux services du même client, dossiers différents.
   const [a, b] = services;
@@ -80,7 +80,7 @@ test("carte météo : un message par client, anglais, sans la signature de l'ent
 
 test("carte météo : un numéro sans indicatif ne devient pas un lien, un service annulé depuis sort de la liste", async () => {
   const d = await monde();
-  const demain = [...new Set(d.reservations.filter((r) => r.date_service && r.statut !== "annule").map((r) => r.date_service))].sort().find((j) => d.reservations.filter((r) => r.date_service === j).length >= 2);
+  const demain = [...new Set(d.reservations.filter((r) => r.date_service && r.statut !== "annule").map((r) => r.date_service))].sort().find((j) => d.reservations.filter((r) => r.date_service === j && r.statut !== "annule").length >= 2);
   const services = d.reservations.filter((r) => r.date_service === demain && r.statut !== "annule").slice(0, 2);
   const c = carte(d, { jour: demain, services });
   ecrireBrut((x) => {
