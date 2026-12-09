@@ -1435,7 +1435,8 @@ export function totauxDeVente(montants = [], elements = []) {
 // parle de net, de commission, d'achat ou de tarif d'agence, aucun de ses montants ne passe, sauf « prix client » ou « prix de vente ». Les
 // lignes recopiées d'un échange (« [10:12] … », « > … ») ne comptent jamais.
 const COUT_DIT = /(?<![a-z])(?:nets?|nett|netto|costs?|couts?|coutant|commissions?|comm|marges?|margins?|b2b|wholesale|revendeurs?|achat|achete[a-z]*|agen(?:t|cy) (?:rates?|prices?)|price for agen(?:t|cy)|buying price|we pay|contract rates?|tarifs? agences?|prix agences?|we charge|charges? (?:us|you)|price for you|เน็ต)(?![a-z])/;
-const PRIX_CLIENT_DIT = /(?<![a-z])(?:prix (?:client|de vente)|(?:sale|selling|client) price)(?![a-z])/;
+// « 6900 public, 6000 net » (Olivier, 09.12.2026) : public, client, vente et vend/sell disent un prix de vente dans le morceau qui porte le montant.
+const PRIX_CLIENT_DIT = /(?<![a-z])(?:prix (?:client|de vente|public)|(?:sale|selling|client|public|retail) price|tarifs? public|public|publique?s?|retail|rack|pvp|clients?|customers?|vente|vend(?:s|re|u)?|sell(?:ing)?|sold)(?![a-z])/;
 // « J'ai payé Longtail 3000 », « on a viré 2000 », « versé 1500 d'avance » : de l'argent que l'agence a déjà sorti, pas un prix de vente. C'est le cas
 // quand l'agence parle à la première personne, ou quand le verbe ouvre le morceau avec la suite (« versé 1500 », « sent 900 to the captain »).
 // « Le client a payé 3500 », « Mme Durand a payé 3500 », « 3500 déjà payé par le client », « Phi Phi 4500, payé », « payé sur place » restent des prix.
@@ -1472,7 +1473,8 @@ export function montantsAnnonces(brut) {
     return { annonces, couts: new Set([...montantsTapes([tout])].filter((n) => !annonces.has(n))) };
   }
   const annonces = new Set();
-  for (const bout of utiles.split(/\n|[,;.!?]\s+|\s+[-–]\s+/)) {
+  // Un « / » entre espaces ou un « et » séparent aussi deux montants (« 6000 net / 6900 public »).
+  for (const bout of utiles.split(/\n|[,;.!?]\s+|\s+[-–/]\s+|\s+(?:et|and)\s+/i)) {
     const b = sansAccents(bout);
     if (PRIX_CLIENT_DIT.test(b) && !COUT_DIT.test(b)) for (const n of montantsTapes([bout])) annonces.add(n);
   }
@@ -2271,6 +2273,7 @@ const NOTES_CARTE = {
   capacite_a_verifier: "Aucune ligne sœur ne convient exactement au nombre de personnes : dis laquelle tu as prise et pourquoi, et propose l'alternative.",
   prix_egal_net_tape: "Le prix écrit par la personne est égal à un net : il est repris tel quel (c'est son prix). Dis-le en une phrase, sans citer le net.",
   prix_non_tape: "Le prix proposé n'est pas repris : la carte reste à fixer. Dis pourquoi et propose la correction.",
+  prix_egal_net: "Le prix n'est pas repris : ce montant est aussi un net vu dans la conversation et la personne ne l'a pas donné comme prix de vente. Ne dis jamais « je ne sais pas » : dis cette raison en une phrase, sans citer le net, et demande-lui de confirmer par une phrase qui contient « prix de vente » suivi du montant. Ne refais pas la carte avant sa réponse : ça empile des cartes pour rien.",
 };
 const avertissementsDeCarte = (carte) => [...(carte.avertissements || []), ...((carte.donnees && carte.donnees.services) || []).flatMap((s) => s.avertissements || []), ...((carte.donnees && carte.donnees.service && carte.donnees.service.avertissements) || [])];
 
