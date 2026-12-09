@@ -163,6 +163,26 @@ function avecActivite(v) {
   return v;
 }
 
+// Écart voulu du 09.12.2026 : le champ « partenaire » des services hors catalogue (le chauffeur ou prestataire nommé), après « note_interne ».
+function avecPartenaire(v) {
+  const marcher = (x) => {
+    if (!x || typeof x !== "object") return;
+    const p = x.properties;
+    if (p && p.note_interne && p.sieges_bebe && !p.partenaire) {
+      const neuf = {};
+      for (const [k, val] of Object.entries(p)) {
+        neuf[k] = val;
+        if (k === "note_interne") neuf.partenaire = { type: "string", description: "Pour un service HORS catalogue seulement : le prestataire ou le chauffeur nommé dans la conversation (« avec Mr Palm »), tel qu'il s'écrit au catalogue (cherche-le d'abord avec chercher_catalogue). Il est écrit sur la réservation et règle le paiement (sur place ou chez nous) comme sa fiche. \"\" sans partenaire nommé. Pour un service du catalogue, c'est le partenaire de la ligne qui compte : laisse \"\"." };
+      }
+      x.properties = neuf;
+      x.required = x.required.flatMap((k) => (k === "note_interne" ? [k, "partenaire"] : [k]));
+    }
+    Object.values(x).forEach(marcher);
+  };
+  marcher(v);
+  return v;
+}
+
 test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", async () => {
   let attendu = fs.readFileSync(path.join(ICI, "zwald-outils.json"), "utf8");
   for (const [a, b] of JSON.parse(fs.readFileSync(path.join(ICI, "ecarts-outils.json"), "utf8"))) {
@@ -174,7 +194,7 @@ test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", a
   // seulement quand l'entreprise a la mémoire allumée et que l'écran sait montrer « Retenu » : sans cela, les listes sont celles d'avant.
   const listes = JSON.parse(apres);
   for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "retenir"), `${nom} sans retenir`);
-  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecActivite(avecSiegesSansPersonne(JSON.parse(attendu))), null, 1));
+  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecPartenaire(avecActivite(avecSiegesSansPersonne(JSON.parse(attendu)))), null, 1));
   assert.doesNotMatch(apres, /Nani|Ana[iï]s|J[ée]r[ée]my|Zwald|Secret Travel|VIP Taxi|Krabi|Phuket|Phi Phi|Jai Tiki|Mr\. Brown/);
 });
 

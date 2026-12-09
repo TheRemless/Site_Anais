@@ -221,6 +221,8 @@ export function propositionDepuisCarte(donnees = {}) {
       vers: sansLien(s.vers),
       prive: true,
       hors_catalogue: !s.offre,
+      // Le partenaire nommé d'un service hors catalogue (09.12.2026) : il devient celui de la ligne, donc de la réservation et de son règlement.
+      partenaire_id: !s.offre && s.partenaire_id ? s.partenaire_id : null,
       offre: s.offre || null,
       alternatives: [],
       confiance: s.offre ? "haute" : "moyenne",
