@@ -750,6 +750,8 @@ export function typeVoucherDeduit(reservation, prestation, partenaire = null, tr
   // Une excursion à la journée en taxi (VIP Taxi) est une activité, pas un transfert.
   // Un tour par la route (taxi, van, songthaew, voiture) n'est jamais un tour en bateau : le groupe OU le libellé du tarif le dit, ou la fiche de son
   // partenaire (« Land transfers and taxis »). INV-2026-097 (09.12.2026) : « Island Day Tour by private Songthaew » de Mr Palm sortait en voucher de bateau.
+  // Un indice de bateau l'emporte (« Phi Phi by speedboat, hotel pickup by van » reste un bateau).
+  if (f === "excursion" && /speed ?boat|long-?tail|ferry|catamaran|snorkel|\bboat|bateau/i.test(g)) return "bateau";
   if (f === "excursion") return /taxi|\bvan\b|minivan|songthaew|sawngthaew|tuk-?tuk|\bjeep\b/i.test(g) || (partenaire && /land transfer/i.test(String(partenaire.categorie || ""))) ? "activite" : "bateau";
   if (/speedboat|ferry/i.test(reservation.libelle || "")) return "billet";
   return /transfer|taxi|van|→|^round trip from\b/i.test(reservation.libelle || "") ? "transfert" : "activite";

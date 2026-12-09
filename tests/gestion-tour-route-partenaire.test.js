@@ -11,7 +11,7 @@ installerDom();
 globalThis.location.search = "?demo";
 const E = await import("../src/gestion/js/etat.mjs");
 await E.init();
-const { executer, refDe } = await import("../supabase/functions/agent/outils.js");
+const { executer } = await import("../supabase/functions/agent/outils.js");
 const { tempsSimule } = await import("../supabase/functions/agent/planifier.js");
 const V = await import("../src/gestion/js/views/agent-valider.mjs");
 const { ouvrirDemande } = await import("../src/gestion/js/views/demande.mjs");
@@ -19,13 +19,6 @@ const { typeVoucher, typeVoucherDeduit } = await import("../src/gestion/js/opera
 after(() => setTimeout(() => process.exit(process.exitCode || 0), 50).unref());
 
 E.changerEntite(E.etat.brut.entites.find((e) => e.slug === "excursions").id, { naviguer: false });
-const ecrits = [];
-const insererOrigine = E.etat.store.inserer.bind(E.etat.store);
-E.etat.store.inserer = async (table, ...a) => {
-  const r = await insererOrigine(table, ...a);
-  ecrits.push({ table, id: r.id, valeurs: structuredClone(a[0]) });
-  return r;
-};
 const ctx = () => ({ charger: async (n) => E.etat.db[n] || [], reglages: E.reglages(), simule: tempsSimule, permissions: ["partenaires.lire"] });
 const memo = () => ({ prix: new Set(), heures: new Set(), tapes: new Set([6900]), durees: new Set(), estimations: new Map(), signer: false, prestataires: [], entreprise: "Test", textes: ["Full day tour with Driver Exemple, 09h to 16h, 6900 THB"] });
 let n = 0;
@@ -50,6 +43,9 @@ test("excursion par la route : le tarif dit songthaew, taxi ou van (groupe ou li
   assert.equal(typeVoucherDeduit({ libelle: "4 Islands" }, ex("4 Islands by longtail boat", "Koh Lanta, join-in tours")), "bateau");
   assert.equal(typeVoucherDeduit({ libelle: "4 Islands" }, ex("Island Tour"), { nom: "Bateaux Exemple", categorie: "Excursions bateaux" }), "bateau");
   assert.equal(typeVoucherDeduit({ libelle: "Island Tour" }, ex("Island Tour")), "bateau");
+  // Un tour en bateau qui cite le van ou le taxi du pickup reste un bateau.
+  assert.equal(typeVoucherDeduit({ libelle: "Phi Phi" }, ex("Phi Phi by speedboat, hotel pickup by van", "Join-in tours")), "bateau");
+  assert.equal(typeVoucherDeduit({ libelle: "4 Islands" }, ex("4 Islands, taxi pickup included by longtail")), "bateau");
 });
 
 test("tour hors catalogue avec un chauffeur nommé : activité (pas de transfert), partenaire et règlement de sa fiche, voucher d'activité", async () => {
@@ -92,5 +88,4 @@ test("un vrai transfert hors catalogue reste un transfert (le mot « tour » ne 
   const c = await carte([service({ texte: "Private transfer from Krabi Airport", lieu_pickup: "Krabi Airport", vers: "Resort Exemple" })]);
   const s = c.donnees.services[0];
   assert.ok(!s.activite, "un transfert n'est pas une activité");
-  void refDe;
 });
