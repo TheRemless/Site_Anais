@@ -369,7 +369,7 @@ Demande de Jérémy : l'Assistant n'est plus limité aux outils écrits à la ma
 | `vouchers.seul` | Ne lit rien ici |
 | Colonne non permise | Ne sort pas, ne filtre pas et ne trie pas : un montant caché ne se devine pas par un filtre |
 | Jamais | Coordonnées bancaires, texte de paiement et contrat d'un partenaire : pas dans la liste, jamais lus en base |
-| Après WhatsApp | Dans le même échange, nets, commissions et textes libres restent fermés (comme la Banque) |
+| WhatsApp | Discussion liée à WhatsApp, ou conversation lue dans le même échange : nets, commissions et textes libres fermés (comme la Banque) |
 | Réponse au client | Les nets lus rejoignent les montants internes (`controlerReponse`), les prix de vente lus deviennent une source permise |
 | Volume | La base filtre ce qu'elle peut (références, dates, texte en motif large), 5 000 lignes balayées au plus ; au-delà le résultat dit `tronque` |
 

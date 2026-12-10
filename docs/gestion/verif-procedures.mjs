@@ -135,6 +135,8 @@ const plein = await creer("admin", ent.secret, "La cent unième", { actif: false
 ok(!plein.ok && /plein/.test(plein.err), "100 procédures au total au plus");
 ok((await essaie(U.admin, "delete from agent_procedures where titre = 'Rangée'")).n === 1, "l'administratrice supprime");
 
+const ailleurs = await creer("ailleurs", ent.secret, "Une de plus", { actif: false });
+ok(!ailleurs.ok && /row-level security/.test(ailleurs.err), "une entreprise pleine ne dit rien de ses limites à qui n'y écrit pas");
 console.log("Cartes et journal");
 const genres = async () => (await un("select pg_get_constraintdef(oid) as d from pg_constraint where conrelid = 'public.agent_cartes'::regclass and conname = 'agent_cartes_genre_check'")).d.match(/'([a-z_]+)'/g).map((x) => x.slice(1, -1));
 const g = await genres();

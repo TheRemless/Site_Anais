@@ -59,6 +59,8 @@ begin
   end if;
   new.modifie_par := auth.uid();
   new.modifie_le := clock_timestamp();
+  -- Sans le droit d'écrire dans cette entreprise : la politique refuse, sans rien compter ni dire de ses procédures.
+  if auth.uid() is not null and not a_permission(new.entite_id, 'reglages.ecrire') then return new; end if;
   r := procedure_refus(new.titre || E'\n' || new.quand || E'\n' || new.corps);
   if r is not null then raise exception 'procedure_refusee:%', r using errcode = '23514'; end if;
   perform pg_advisory_xact_lock(hashtext('agent_procedures:' || new.entite_id::text));

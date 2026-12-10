@@ -26,7 +26,7 @@ function donnees() {
     const n = (base) => u(base + i);
     t.clients.push({ id: n(100), entite_id: e, civilite: "Mme", prenom: `Zoé${i}`, nom: `Dupont${i}`, adresse: "Rue du Lac 1", telephone: "+41 79 000 00 00", email: `zoe${i}@exemple.test`, notes: "Compte 123-4-56789-0, fidèle", created_at: "2026-11-01T00:00:00Z" });
     t.dossiers.push({ id: n(200), entite_id: e, ref: `X-2026-000${i}`, client_id: n(100), pays: "TH", date_depart: `2026-12-1${i}`, date_retour: "2026-12-20", accepte_le: "2026-11-02", devis_envoye_le: "2026-11-01", annule: false, sans_suite_le: "2026-11-03", notes: "À rappeler", created_at: "2026-11-01T00:00:00Z" });
-    t.dossiers_resume.push({ dossier_id: n(200), entite_id: e, total: 8000, recu: 3000, devise: "THB" });
+    t.dossiers_resume.push({ dossier_id: n(200), entite_id: e, total: 8000, recu: 3000, devise: "THB", trop_percu: 45, a_rembourser: 123 });
     t.partenaires.push({ id: i === 0 ? P1 : i === 1 ? P2 : u(13), entite_id: e, nom: `Bateau Exemple ${i}`, nom_thai: "เรือ", categorie: "bateau", groupe: "iles", role: "capitaine", actif: true, contact: { personne: "Khun Test", telephones: ["081 000 0000"], line: "exemple", emails: "a@exemple.test", web: "exemple.test", adresse: "Pier", embarcadere: "Nord", guichets: "1", licence: "00" }, regles: { mode_reglement: "sur_place", annulation: "24 h", enfants: "4 à 11 ans", checkin: "30 min", points_embarquement: "pier" }, notes: "Paie à la fin du mois", contrat: { statut: "secret" } });
     t.partenaires_prives.push({ partenaire_id: i === 0 ? P1 : i === 1 ? P2 : u(13), entite_id: e, commission_regle: { type: "pourcent_vente", valeur: 10 }, commissions: ["10 %"], banque: { iban: "CH9300762011623852957" }, paiement: "virement" });
     const partenaire = i === 0 ? P1 : i === 1 ? P2 : u(13);
@@ -123,7 +123,7 @@ test("matrice : avec tous les droits, chaque colonne remplie sort (la liste blan
 
 test("sans « finances.voir » aucun montant, sans « partenaires.nets » aucun net ni commission : aucun nombre interdit dans le résultat", async () => {
   // Les montants du jeu d'essai (ventes, totaux, paiements) et les nets et commissions.
-  const MONTANTS = [8000, 3000, 5000, 4000, 1500, 900, 600, 80];
+  const MONTANTS = [8000, 3000, 5000, 4000, 1500, 900, 600, 80, 45, 123];
   const NETS = [1100, 700, 650, 2800, 400, 100];
   for (const table of NOMS_TABLES) {
     for (const [perms, interdits] of [[ROLES.sans_finances, [...MONTANTS, ...NETS]], [ROLES.sans_nets, NETS]]) {
@@ -171,6 +171,32 @@ test("une conversation WhatsApp lue dans l'échange ferme les nets, commissions 
   const r = await lis("reservations", contexte(), { colonnes: "libelle,prix_vente,net_prevu,notes" }, memo);
   assert.deepEqual(Object.keys(r.lignes[0]).sort(), ["libelle", "prix_vente", "reservation"]);
   assert.equal((await lis("prestations", contexte(), { filtres: [{ colonne: "net", op: "entre", valeur: "0", jusqua: "" }] }, memo)).erreur, "colonne_fermee");
+});
+
+test("lignes de facture : les remises en négatif, en pourcentage sur ce qui nous est payé ; le reste jamais négatif ni dû sur un dossier annulé", async () => {
+  const contenu = { lignes: [{ kind: "prestation", titre: "Tour", qte: 2, unite: 1500 }, { kind: "prestation", titre: "Sur place", montant: 900, paye_sur_place: true }, { kind: "remise", titre: "Fidélité", pct: 10 }, { kind: "remise", titre: "Geste", montant: 200 }] };
+  const base = { documents: [{ entite_id: A.id, dossier_id: u(200), type: "facture", contenu }], dossiers: [{ id: u(200), entite_id: A.id, annule: false }, { id: u(201), entite_id: A.id, annule: true }, { id: u(202), entite_id: A.id, annule: false }], dossiers_resume: [{ dossier_id: u(200), entite_id: A.id, total: 8000, recu: 3000 }, { dossier_id: u(201), entite_id: A.id, total: 8000, recu: 3000, a_rembourser: 3000 }, { dossier_id: u(202), entite_id: A.id, total: 1000, recu: 1200, trop_percu: 200 }] };
+  const ctx = contexte(TOUS, { charger: async (t) => base[t] || [] });
+  const l = await lis("lignes_facture", ctx, { colonnes: "titre,montant", tri: "numero_ligne" });
+  assert.deepEqual(l.lignes.map((x) => x.montant), [3000, 900, -300, -200]);
+  const d = await lis("dossiers", ctx, { colonnes: "reste,trop_percu,a_rembourser", tri: "dossier" });
+  assert.deepEqual(d.lignes.map((x) => [x.reste, x.trop_percu, x.a_rembourser]), [[5000, undefined, undefined], [0, undefined, 3000], [0, 200, undefined]]);
+});
+
+test("une discussion liée à WhatsApp ferme les nets et les notes, pas le reste", async () => {
+  const ctx = contexte(TOUS, { lieeWhatsApp: true });
+  assert.equal((await lis("prestations", ctx, { colonnes: "libelle,net" })).erreur, undefined);
+  assert.deepEqual(Object.keys((await lis("prestations", ctx, { colonnes: "libelle,prix_vente,net" })).lignes[0]).sort(), ["libelle", "prix_vente", "ref"]);
+  assert.equal((await lis("reservations", ctx, { tri: "net_prevu" })).erreur, "colonne_fermee");
+});
+
+test("même titre dans les deux entreprises : la référence est demandée, jamais choisie ; sans la table, les consignes ne citent pas l'outil", () => {
+  const deux = [PROC[0], { ...PROC[1], titre: "Tour à la journée" }];
+  const ctx = { ...unifie(), procedures: deux };
+  assert.equal(consulterProcedure({ procedure: "Tour à la journée" }, ctx).resultat.erreur, "plusieurs_procedures");
+  assert.equal(proposerProcedure({ procedure: "Tour à la journée", titre: "Tour à la journée", quand: "Un tour", corps: "Un nouveau texte du tour.", raison: "" }, ctx).erreur, "plusieurs_procedures");
+  assert.equal(consulterProcedure({ procedure: Q(901) }, ctx).resultat.entreprise, "Taxi");
+  assert.doesNotMatch(blocProcedures(contexte(), { lecture: true }), /proposer_procedure/);
 });
 
 test("filtres : contient sans accents, parmi, entre dates, référence et heure", async () => {

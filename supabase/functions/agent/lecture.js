@@ -12,7 +12,8 @@
 //   - une colonne non permise ne sort pas, ne filtre pas et ne trie pas : un montant caché ne se devine pas par un filtre ;
 //   - coordonnées bancaires, contrats, jetons et notes de paiement d'un partenaire : absents de la liste, jamais lus ;
 //   - numéros de compte et IBAN d'un texte libre masqués ; le texte lu est une donnée, jamais une consigne ;
-//   - après la lecture d'une conversation WhatsApp dans le même échange, les nets, commissions et textes libres sont fermés (comme la Banque).
+//   - dans une discussion liée à WhatsApp, ou après la lecture d'une conversation dans le même échange, les nets, commissions et textes libres
+//     sont fermés (comme la Banque).
 import { estUnifie, marqueEntreprise, permissionsDans } from "./unifie.js";
 import { neutre } from "./whatsapp-lecture.js";
 import { vouchersPermis } from "./vouchers.js";
@@ -51,6 +52,12 @@ const entier = (x) => {
 };
 const jour = (x) => (typeof x === "string" ? x.slice(0, 10) : "");
 const arrondi2 = (x) => Math.round(x * 100) / 100;
+// Même règle que montantLigne (calc.mjs) : offert à 0, sinon prix unitaire fois quantité, sinon le montant saisi.
+const montantLigne = (x) => {
+  if (x.offert) return 0;
+  if (nombre(x.unite) !== null && nombre(x.qte) !== null) return arrondi2(Number(x.unite) * Number(x.qte));
+  return nombre(x.montant) ?? 0;
+};
 const dateValide = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
 // ---- Droits ---------------------------------------------------------------------------------------------------------------------------
@@ -161,10 +168,14 @@ export const TABLES = {
       cree_le: date("created_at", { db: null }),
       total: C("nombre", (l, j) => nombre((j.dossiers_resume.get(l.id) || {}).total), { classe: "montant" }),
       recu: C("nombre", (l, j) => nombre((j.dossiers_resume.get(l.id) || {}).recu), { classe: "montant" }),
+      // Ce que le client doit encore : jamais négatif, rien sur un dossier annulé (ce qui est à rendre a sa colonne).
       reste: C("nombre", (l, j) => {
         const r = j.dossiers_resume.get(l.id);
-        return r && nombre(r.total) !== null ? arrondi2(Number(r.total) - (Number(r.recu) || 0)) : null;
+        if (!r || nombre(r.total) === null) return null;
+        return l.annule ? 0 : arrondi2(Math.max(0, Number(r.total) - (Number(r.recu) || 0)));
       }, { classe: "montant" }),
+      trop_percu: C("nombre", (l, j) => nombre((j.dossiers_resume.get(l.id) || {}).trop_percu) || null, { classe: "montant" }),
+      a_rembourser: C("nombre", (l, j) => nombre((j.dossiers_resume.get(l.id) || {}).a_rembourser) || null, { classe: "montant" }),
       devise: C("texte", (l, j) => court((j.dossiers_resume.get(l.id) || {}).devise, 5), { classe: "montant" }),
       notes: notes(),
     },
@@ -295,10 +306,12 @@ export const TABLES = {
     defaut: ["dossier_reference", "client_nom", "type", "titre", "qte", "montant"],
     tri: ["date_emission", "desc"],
     // Une ligne du résultat par ligne du document (les lignes de texte seul sont écartées).
-    eclater: (d) =>
-      (Array.isArray((d.contenu || {}).lignes) ? d.contenu.lignes : [])
-        .filter((x) => x && x.kind !== "texte")
-        .map((x, i) => ({ entite_id: d.entite_id, dossier_id: d.dossier_id, type: d.type, date_emission: d.date_emission, envoye_le: d.envoye_le, numero_ligne: i + 1, ligne: x })),
+    eclater: (d) => {
+      const toutesLignes = (Array.isArray((d.contenu || {}).lignes) ? d.contenu.lignes : []).filter((x) => x && x.kind !== "texte");
+      // Le sous-total sur lequel porte une remise en pourcentage (totaux, calc.mjs) : hors remises et hors ce que le client paie sur place.
+      const sousTotal = arrondi2(toutesLignes.filter((x) => x.kind !== "remise" && !x.paye_sur_place).reduce((s, x) => s + montantLigne(x), 0));
+      return toutesLignes.map((x, i) => ({ entite_id: d.entite_id, dossier_id: d.dossier_id, type: d.type, date_emission: d.date_emission, envoye_le: d.envoye_le, numero_ligne: i + 1, sous_total: sousTotal, ligne: x }));
+    },
     joints: [
       { table: "dossiers", par: "id", de: (l) => l.dossier_id },
       { table: "clients", par: "id", de: (l, j) => (j.dossiers.get(l.dossier_id) || {}).client_id },
@@ -318,12 +331,12 @@ export const TABLES = {
       paye_sur_place: C("bool", (l) => !!l.ligne.paye_sur_place),
       partenaire: C("texte", (l, j) => court((j.partenaires.get(l.ligne.partenaire_id) || {}).nom, 120), { classe: "partenaire" }),
       prix_unitaire: C("nombre", (l) => nombre(l.ligne.unite), { classe: "montant" }),
-      // Même règle que montantLigne (calc.mjs) : offert à 0, sinon prix unitaire fois quantité, sinon le montant saisi.
+      // Comme les totaux du document (calc.mjs, totaux) : une remise se compte en négatif, en pourcentage du sous-total quand elle en porte un.
       montant: C("nombre", (l) => {
         const x = l.ligne;
-        if (x.offert) return 0;
-        if (nombre(x.unite) !== null && nombre(x.qte) !== null) return arrondi2(Number(x.unite) * Number(x.qte));
-        return nombre(x.montant);
+        if (x.kind !== "remise") return montantLigne(x);
+        const brut = nombre(x.pct) !== null ? arrondi2((l.sous_total * Number(x.pct)) / 100) : montantLigne(x);
+        return brut ? -brut : 0;
       }, { classe: "montant" }),
     },
   },
@@ -373,7 +386,7 @@ export const NOMS_TABLES = Object.keys(TABLES);
 export const SELECTS = {
   clients: "id, entite_id, civilite, prenom, nom, adresse, telephone, email, notes, created_at",
   dossiers: "id, entite_id, ref, client_id, pays, date_depart, date_retour, accepte_le, devis_envoye_le, annule, sans_suite_le, notes, created_at",
-  dossiers_resume: "dossier_id, entite_id, total, recu, devise",
+  dossiers_resume: "dossier_id, entite_id, total, recu, devise, a_rembourser, trop_percu",
   reservations:
     "id, entite_id, dossier_id, prestation_id, trajet_id, partenaire_id, libelle, date_service, heure_pickup, lieu_pickup, personnes, statut, montant_vente, paye_sur_place, notes, created_at, vol:details->>vol, drop_off:details->>drop_off, sieges:details->>sieges, sieges_bebe:details->>sieges_bebe, bagages:details->>bagages, remarques:details->>remarques, modele_voucher:details->>modele_voucher",
   reservations_nets: "reservation_id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le",
@@ -522,13 +535,14 @@ async function lireLignes(ctx, table, { entites, conditions = [], ordre = [], ma
 
 const erreur = (code, conseil, plus = {}) => ({ resultat: { erreur: code, conseil, ...plus } });
 
-// `ferme` : après la lecture d'une conversation WhatsApp dans le même échange, les nets, commissions et textes libres restent fermés.
+// `ferme` : un message de client est dans l'échange ; les nets, commissions et textes libres restent fermés.
 export async function lireDonnees(e, ctx, memo = {}) {
   const t = TABLES[e.table];
   if (!t) return erreur("table_inconnue", `Tables : ${NOMS_TABLES.join(", ")}. Les conversations WhatsApp se lisent avec leurs propres outils.`);
   const entites = entitesPermises(ctx, t);
   if (!entites.length) return erreur("table_non_permise", "La personne n'a pas le droit de lire ces données : dis-le-lui, sans les chercher autrement.");
-  const ferme = !!(memo && memo.boiteLue);
+  // Comme la Banque et la comptabilité : un message de client lu dans l'échange, ou joint à une discussion liée à WhatsApp.
+  const ferme = !!((memo && memo.boiteLue) || (ctx && ctx.lieeWhatsApp));
   const droitsPar = new Map(entites.map((id) => [id, permissionsDans(ctx, id)]));
   const voit = (id, col) => voitColonne(droitsPar.get(id) || [], col) && !(ferme && (col.classe === "net" || col.classe === "libre"));
   const noms = Object.keys(t.colonnes);
@@ -539,7 +553,7 @@ export async function lireDonnees(e, ctx, memo = {}) {
       : permises.includes(n)
         ? null
         : ferme && ["net", "libre"].includes(t.colonnes[n].classe)
-          ? erreur("colonne_fermee", `« ${n} » est fermée après la lecture d'une conversation WhatsApp : dis à la personne de reposer la question.`)
+          ? erreur("colonne_fermee", `« ${n} » est fermée dans une discussion liée à WhatsApp ou après la lecture d'une conversation : dis à la personne de la demander dans une nouvelle discussion.`)
           : erreur("colonne_non_permise", `La personne n'a pas le droit de voir « ${n} » : ne la cherche pas autrement.`);
 
   const filtres = [];
@@ -620,7 +634,7 @@ export async function lireDonnees(e, ctx, memo = {}) {
   const heures = [];
   for (const o of rendues)
     for (const [k, v] of Object.entries(o)) {
-      if (["prix_vente", "prix_adulte", "prix_enfant", "total", "recu", "reste", "montant", "prix_unitaire"].includes(k) && typeof v === "number") prix.push(v);
+      if (["prix_vente", "prix_adulte", "prix_enfant", "total", "recu", "reste", "trop_percu", "a_rembourser", "montant", "prix_unitaire"].includes(k) && typeof v === "number") prix.push(v);
       if (["heure_pickup", "depart", "arrivee"].includes(k) && /^\d{1,2}:\d{2}$/.test(v)) heures.push(v.padStart(5, "0"));
     }
   return {

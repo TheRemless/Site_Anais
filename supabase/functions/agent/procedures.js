@@ -53,12 +53,15 @@ const trouver = (liste, demande) => {
   const t = String(demande || "").trim();
   if (/^Q-[0-9a-f]{8}$/i.test(t)) return liste.find((p) => refProcedure(p.id).toLowerCase() === t.toLowerCase()) || null;
   const memes = liste.filter((p) => cleTitre(p.titre) === cleTitre(t));
-  return memes[0] || null;
+  // Le même titre dans les deux entreprises de l'espace unifié : jamais choisi au hasard, la référence Q-… départage.
+  return memes.length > 1 ? { plusieurs: memes } : memes[0] || null;
 };
+const lesquelles = (ctx, memes) => ({ erreur: "plusieurs_procedures", procedures: memes.map((x) => ({ procedure: refProcedure(x.id), titre: ligne(x.titre, TITRE_MAX), ...marqueEntreprise(ctx, x.entite_id) })), conseil: "Ce titre existe dans les deux entreprises : reprends la référence Q-… de celle qui correspond au service." });
 
 export function consulterProcedure(e, ctx) {
   const liste = actives(ctx);
   const p = trouver(liste, e.procedure);
+  if (p && p.plusieurs) return { resultat: lesquelles(ctx, p.plusieurs) };
   if (!p) return { resultat: { erreur: "procedure_introuvable", procedures: liste.slice(0, ACTIVES_MAX).map((x) => ({ procedure: refProcedure(x.id), titre: ligne(x.titre, TITRE_MAX), ...marqueEntreprise(ctx, x.entite_id) })) } };
   return { resultat: { procedure: refProcedure(p.id), ...marqueEntreprise(ctx, p.entite_id), titre: ligne(p.titre, TITRE_MAX), quand: ligne(p.quand, QUAND_MAX), corps: String(p.corps || "").slice(0, CORPS_MAX) } };
 }
@@ -79,6 +82,7 @@ export function proposerProcedure(e, ctx, memo = {}) {
   const toutes = proceduresVisibles(ctx);
   const demande = String(e.procedure || "").trim();
   const ancienne = demande ? trouver(toutes, demande) : null;
+  if (ancienne && ancienne.plusieurs) return lesquelles(ctx, ancienne.plusieurs);
   if (demande && !ancienne) return { erreur: "procedure_introuvable", conseil: "Reprends la référence Q-… de la liste, ou laisse \"\" pour une nouvelle procédure." };
   const choisie = estUnifie(ctx) ? entrepriseParSlug(ctx, e.entreprise) : null;
   const entiteId = ancienne ? ancienne.entite_id : (choisie ? choisie.id : entitesDe(ctx)[0]);
@@ -110,7 +114,8 @@ export function proposerProcedure(e, ctx, memo = {}) {
 // Le bloc ajouté aux consignes : lire avant d'agir, et la liste des procédures actives (titre et « quand » seulement).
 export function blocProcedures(ctx, { lecture = false } = {}) {
   const liste = actives(ctx);
-  const peutProposer = entitesProposition(ctx).length > 0;
+  // L'outil n'existe qu'avec la table (ctx.procedures) : sans elle, les consignes n'en parlent pas.
+  const peutProposer = Array.isArray(ctx && ctx.procedures) && entitesProposition(ctx).length > 0;
   if (!lecture && !liste.length && !peutProposer) return "";
   const lignes = [
     "## Lire avant d'agir",

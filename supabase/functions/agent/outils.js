@@ -2611,7 +2611,7 @@ export async function executer(nom, entree, ctx, memo) {
   try {
     if (OUTILS_PROPOSITION.includes(nom)) {
       const carte = await proposer(nom, entree, ctx, memo);
-      if (carte.erreur) return { contenu: { erreur: carte.erreur, ...(carte.dossiers ? { dossiers: carte.dossiers } : {}), ...(carte.conseil ? { conseil: carte.conseil } : {}), ...(carte.plus || {}) }, erreur: true };
+      if (carte.erreur) return { contenu: { erreur: carte.erreur, ...(carte.dossiers ? { dossiers: carte.dossiers } : {}), ...(carte.procedures ? { procedures: carte.procedures } : {}), ...(carte.conseil ? { conseil: carte.conseil } : {}), ...(carte.plus || {}) }, erreur: true };
       // Cartes de groupe : un résultat sans carte (aucun bateau ce jour-là) se rend tel quel, sans erreur.
       if (carte.sans_carte) return { contenu: carte.sans_carte };
       // Ce qui repart chez Claude : la carte est affichée, rien n'est fait. Les prix retenus, pour qu'il ne les répète pas faux.
