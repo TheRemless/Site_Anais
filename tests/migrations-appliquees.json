@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456). Puis 03.12.2026, master 09ce0ecd : 236 et 237 (sixième mise en ligne, PR 423). Puis 03.12.2026 : 222 et 255 (septième et huitième mises en ligne, PR 476 et 465). Puis 05.12.2026 : 263 (PR 478 avec la 479, cartes d argent de l Assistant). Puis 07.12.2026, master 486200ca : 265 à 271, 275 à 278 et 280 (refonte, PR 490). Puis 08.12.2026, master 30da551c : 285 (devises justes, PR 504).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456). Puis 03.12.2026, master 09ce0ecd : 236 et 237 (sixième mise en ligne, PR 423). Puis 03.12.2026 : 222 et 255 (septième et huitième mises en ligne, PR 476 et 465). Puis 05.12.2026 : 263 (PR 478 avec la 479, cartes d argent de l Assistant). Puis 07.12.2026, master 486200ca : 265 à 271, 275 à 278 et 280 (refonte, PR 490). Puis 08.12.2026, master 30da551c : 285 (devises justes, PR 504). Puis 10.12.2026, master ec86bf69 : 238, 281, 290, 300 à 302 et 310 (Assistant et anciennes PR, PR 525).",
  "numeros": [
   2,
   3,
@@ -150,6 +150,7 @@
   234,
   236,
   237,
+  238,
   240,
   241,
   242,
@@ -174,7 +175,13 @@
   277,
   278,
   280,
-  285
+  281,
+  285,
+  290,
+  300,
+  301,
+  302,
+  310
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -462,6 +469,20 @@
   "retour-278-effacement-signaler.sql": "35c63f0f1ca6035915e5adf26b38f91052f35dacad7bde79699284c45f52e736",
   "retour-280-demande-rouvrir.sql": "289b9b694cf06836cc2f872ebc2bdf8e65f11868c47c6ba87d1eda365457586a",
   "migration-285-devises-justes.sql": "f838cf9ed0b810fb61b9d7b0b68076bf7b94a61e4aacfe6c9cce3fc035a172b0",
-  "retour-285-devises-justes.sql": "bf462b26da9a8ad47f0935f034bd54492f29ede0ac9a37271951c09ad28f797d"
+  "retour-285-devises-justes.sql": "bf462b26da9a8ad47f0935f034bd54492f29ede0ac9a37271951c09ad28f797d",
+  "migration-238-bandeau-liens-libres.sql": "45fb46639dcaa9cb722300a6f5574c319fc88abc9ad61093e9abe4633beb900e",
+  "retour-238-bandeau-liens-libres.sql": "47738f2b7a908a24509b1e2b60d5b161588ec385c120755ed1ebf1083a5a5d59",
+  "migration-281-resume-envois.sql": "903e4de87d586feaabdd06cb2c5fef0244df9a719fea66d643f2bac5540a49af",
+  "retour-281-resume-envois.sql": "b7c8bbd3018813f5ee846aa5121e159888f7d758923869082dc7849934477724",
+  "migration-290-incidents-assistant.sql": "57097960b9980396e9218400458fdb62c3a995bf423c39dd7cd173d93f70fa49",
+  "retour-290-incidents-assistant.sql": "71249e33de14e099c4a84007fe22b1b8f0ca02efbbc5c2667eafc283e72ac6e2",
+  "migration-300-cartes-corrections.sql": "c57b1b74599c7c34643e3a2e4ca2c9b04dcadea6f43bf6567212263ba53f00e8",
+  "retour-300-cartes-corrections.sql": "d432d97aed46f99b8b3ffb4777bd762db3b41584f8f88b8e1fc3c844f7bca265",
+  "migration-301-correction.sql": "7068e1dbaaada4738e8b8071c63cfb653ed9115b6e260c885e041a14a256a3fd",
+  "retour-301-correction.sql": "ccac338adc2e85219794caba2f3740cb7b1d473c3b49bd25891ed0b5ce08a32c",
+  "migration-302-fusion-carte.sql": "cc31852cb617919cdd28df873643c6d5bd6ccb0eea27ad43c867c2ec765e03cf",
+  "retour-302-fusion-carte.sql": "16caf7eb86d7f7bf36667ba74a4545a6a5efc917f770887eb2dad9fabfcc0fdf",
+  "migration-310-procedures-assistant.sql": "17fb8d7fc2ef0df855d135d86b9cf1a805cf73863e327749e6cef7fc072034a1",
+  "retour-310-procedures-assistant.sql": "1306f470870f34aff6ff35481fe7b10be640591909f59205d7a68d6622d8d50b"
  }
 }
