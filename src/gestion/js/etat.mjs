@@ -6,19 +6,19 @@ import { estTaxi } from "./taxi-calc.mjs";
 import { creerStore } from "./store.mjs";
 import { thaiUtile, lineUtile } from "./pays.mjs";
 import { suivreIdentite } from "./identite.mjs";
-import { resume, setDevise, setMasquerMontants, aujourdhui, reglerFormat } from "./calc.mjs";
+import { resume, setDevise, setMasquerMontants, aujourdhui, finDuMois, reglerFormat } from "./calc.mjs";
 import { contexteDe } from "./defauts-organisation.mjs";
-import { reglerLieuBase } from "./demande-calc.mjs";
+import { reglerLieuBase } from "./demande-base.mjs";
 import { construireCopie, CLE_HORS_LIGNE } from "./feuille-hors-ligne-calc.mjs";
 import { completerReglages, ROLES_SYSTEME } from "./defauts.mjs";
 import { codeCourt, departModele } from "./modeles-metier.mjs";
 import { permissionsDans, roleDans, voitTout } from "./droits.mjs";
 import { fusionner, appliquerChoix } from "./conflit-calc.mjs";
-import { tr, definirLangue, langueStockee, estLangue, pretLangue, langueChoisie } from "./i18n.mjs";
+import { tr, definirLangue, langueSansChoix, enThai, langueStockee, estLangue, pretLangue, langueChoisie } from "./i18n.mjs";
 import { exempleDe, noterExemples } from "./exemples.mjs";
 import { resoudreImages, deresoudreImages, cheminsStockage, cheminsASigner, noterAdresses } from "./images-entreprise.mjs";
 import { appliquerTextesThai } from "./textes-thai.mjs";
-import { reglerCompagnies } from "./partenaires-calc.mjs";
+import { reglerCompagnies, peutPorterOptions } from "./partenaires-calc.mjs";
 import { hotelConnu } from "./itineraire-calc.mjs";
 import { responsableDe, libelleAdmin } from "./noms-calc.mjs";
 import { entreprisesVoucher } from "./voucher-rapide-calc.mjs";
@@ -30,6 +30,7 @@ import { entreprisesDuNumero } from "./whatsapp-comptes-calc.mjs";
 
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "taches", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "demandes_site", "bandeaux_site"];
 const CLE_ENTITE = "gestion-zwald-entite";
+export const CLE_RETOUR_COMPTA = "gestion-compta-entite";
 
 // `documentsOuverts` : documents en cours d'édition. La synchronisation ne leur retire pas leur copie en mémoire, l'éditeur en a besoin.
 // `retour` : ce qu'a demandé le lien qui a ouvert l'outil (invitation, mot de passe oublié) ou son erreur (lien expiré), voir compte-calc.mjs.
@@ -37,6 +38,16 @@ const CLE_ENTITE = "gestion-zwald-entite";
 // `voucherDepuis` : l'entreprise Taxi de l'écran « Nouveau voucher » quand ce voucher se fait sous le logo d'une autre entreprise (Secret,
 // 18.11.2026) ; l'entreprise active est alors celle du logo. Null partout ailleurs. Jamais gardé dans ce navigateur : un rechargement revient à Taxi.
 export const etat = { store: null, brut: null, db: null, session: null, moi: null, entiteId: null, voucherDepuis: null, documentsOuverts: new Set(), retour: { type: null, erreur: null }, garde: null };
+
+// Un écran qui a quelque chose à perdre pose sa garde : quitter par le menu demande d'abord (app.mjs), fermer l'onglet aussi. Une seule écoute pour
+// tout l'outil : une par visite gardait en mémoire chaque écran quitté (4 000 éléments par visite de Réglages, 550 de Banque).
+let ecouteFermeture = false;
+export function poserGarde(garde) {
+  etat.garde = garde;
+  if (ecouteFermeture) return;
+  ecouteFermeture = true;
+  window.addEventListener("beforeunload", (e) => etat.garde && etat.garde() && e.preventDefault());
+}
 
 export async function init() {
   // La langue de ce navigateur sert dès l'écran de connexion ; celle du compte la remplace après la connexion.
@@ -46,6 +57,7 @@ export async function init() {
   if (etat.store.retourLien) etat.retour = etat.store.retourLien();
   etat.session = await etat.store.session();
   if (!etat.session) return void (await pretLangue());
+  avancerPaiements();
   try {
     await recharger();
   } catch (err) {
@@ -97,6 +109,27 @@ async function signerImages() {
 // Sans ce signal, le logo restait sur le repli jusqu'au changement d'entreprise (défaut du 02.12.2026).
 const apresSignature = (signees) => signees && etat.entiteId && (rebatir(), typeof window !== "undefined" && window.dispatchEvent(new Event("gestion:images")));
 
+// L'accueil attend les paiements du mois de l'entreprise ouverte : à l'ouverture de l'outil, ils partent avec le reste, pour l'entreprise gardée
+// dans ce navigateur, au lieu d'attendre la fin de la lecture (un aller-retour de moins avant l'accueil). Servis une fois, dans la minute,
+// à la même demande exactement ; une erreur ou une autre entreprise, et la lecture se refait comme avant.
+let avance = null;
+// La clé porte la personne : une déconnexion ou un autre compte n'hérite de rien.
+const cleAvance = (entiteId, du, au) => `${(etat.session || {}).id}|${entiteId}|${du}|${au}`;
+function avancerPaiements() {
+  avance = null;
+  if (etat.store.mode !== "supabase" || !/^#?\/?$/.test(location.hash)) return;
+  let entiteId = null;
+  try {
+    entiteId = localStorage.getItem(CLE_ENTITE);
+  } catch {
+    // stockage refusé : pas d'avance
+  }
+  if (!entiteId) return;
+  const ajd = aujourdhui();
+  const [du, au] = [`${ajd.slice(0, 7)}-01`, finDuMois(ajd)];
+  avance = { cle: cleAvance(entiteId, du, au), le: Date.now(), lecture: etat.store.paiementsPeriode({ entiteId, du, au }).catch(() => null) };
+}
+
 export async function recharger() {
   etat.brut = await etat.store.charger();
   signerImages().then(apresSignature);
@@ -135,11 +168,20 @@ let modifications = 0; // nos propres écritures, pour ne pas annoncer comme ven
 let modificationsVues = 0;
 let ecritures = 0;
 // Toute écriture passe par là : tant qu'une est en cours, ou si une s'est terminée pendant une lecture, la lecture est écartée.
+// La base (et la démo) refusent de changer la devise d'un dossier encaissé avec le code « devise_paiements:CHF » : dit ici en clair. Le code
+// est lu sur place, sans importer devise-paiements-calc.mjs : ce module ne se charge qu'avec les écrans qui s'en servent (budget de vitesse).
+export function erreurLisible(err) {
+  const devise = (/devise_paiements:([A-Z]{3})/.exec(String((err && err.message) || "")) || [])[1];
+  if (!devise) return err;
+  return Object.assign(new Error(tr("Paiements notés en {devise} : leur devise changerait. Retirez-les d'abord (onglet Paiements).", { devise })), { refusDevise: true });
+}
 async function ecrire(fn) {
   modifications++;
   ecritures++;
   try {
     return await fn();
+  } catch (err) {
+    throw erreurLisible(err);
   } finally {
     ecritures--;
     modifications++;
@@ -217,19 +259,21 @@ export function appliquerWhatsApp(neuf) {
 
 // Langue de l'interface : celle du compte (elle suit la personne d'un appareil à l'autre). Un compte qui n'en a pas encore
 // reprend celle de ce navigateur, y compris un choix fait sur l'écran de connexion, et l'enregistre.
+// Sauf le thaï : il se choisit pour un compte et ne s'hérite pas de la personne d'avant sur le même appareil.
 export const connexion = { langueChoisie: false };
 // Un compte de partenaire chauffeur sans langue lit le thaï (règle de languePartenaire, rappels/partenaire.js), sans rien enregistrer.
 export function adopterLangue({ partenaire = false } = {}) {
   const compte = etat.moi.langue;
-  const locale = langueStockee();
+  const stockee = langueStockee();
+  const locale = stockee === "th" ? null : stockee;
   if (estLangue(compte) && !connexion.langueChoisie) return void definirLangue(compte);
   // Un choix fait sur l'écran de connexion reste prioritaire (il s'enregistre plus bas, comme pour tout compte).
-  if (partenaire && !estLangue(compte) && !connexion.langueChoisie) return void definirLangue("th");
+  if (partenaire && !estLangue(compte) && !connexion.langueChoisie) return void definirLangue("th", { garder: false });
   connexion.langueChoisie = false;
   if (locale) {
     definirLangue(locale);
     if (locale !== compte) enregistrerLangue(locale);
-  }
+  } else if (enThai()) definirLangue(langueSansChoix(), { garder: false });
 }
 async function enregistrerLangue(code) {
   etat.moi.langue = code;
@@ -262,16 +306,20 @@ export const entitesAccessibles = () => [...etat.brut.entites].filter((e) => e.a
 export const entiteActive = () => etat.brut.entites.find((e) => e.id === etat.entiteId) || null;
 
 // Une copie de travail limitée à l'entreprise active : les écrans lisent etat.db sans se soucier des autres.
-function rebatir() {
-  const e = etat.entiteId;
+// `donneesDe` : la même copie pour une autre entreprise accessible (écran Comptabilité, contexte-entreprise.mjs).
+export function donneesDe(e) {
   const db = {};
   // Les tables du site (migration 30) peuvent manquer dans une copie ancienne : liste vide.
   for (const t of TABLES) db[t] = (etat.brut[t] || []).filter((r) => r.entite_id === e);
   // Fiches partagées (migration 46) : une fiche d'une autre entreprise utilisée par un dossier d'ici se lit comme les autres (son nom sur
   // le dossier, le voucher, la feuille du jour). Elle reste la fiche de son entreprise : voir clientEtranger.
   db.clients = clientsDeLEntreprise({ clients: etat.brut.clients || [], dossiers: db.dossiers, entiteId: e });
-  db.reglages = resoudreImages(completerReglages(etat.brut.reglages[e], { langue: langueOrganisation() }));
+  db.reglages = reglagesDe(e);
   db.roles = etat.brut.roles.filter((r) => r.entite_id === e);
+  return db;
+}
+function rebatir() {
+  const db = donneesDe(etat.entiteId);
   // Exemples en gris de l'organisation (lot L3) : ceux de l'île si ses réglages le disent (exemples.mjs).
   noterExemples(organisationActiveId(), db.reglages.exemples);
   etat.db = db;
@@ -291,19 +339,22 @@ function rebatir() {
 }
 
 // `naviguer: false` : l'adresse demandée est gardée (une notification qui ouvre un dossier d'une autre entreprise, « ?entite=… »).
-export function changerEntite(id, { naviguer = true } = {}) {
+// `vers` : l'écran à ouvrir dans la nouvelle entreprise (le sélecteur reste sur la liste ouverte, adresseApresEntreprise).
+export function changerEntite(id, { naviguer = true, vers = "#/" } = {}) {
   etat.entiteId = id;
   // Un changement d'entreprise choisi dans le bandeau quitte le voucher fait sous un autre logo.
   etat.voucherDepuis = null;
+  // L'aller-retour depuis la Comptabilité (app.mjs) ne survit pas à un changement d'entreprise choisi.
   try {
+    sessionStorage.removeItem(CLE_RETOUR_COMPTA);
     localStorage.setItem(CLE_ENTITE, id);
   } catch {
     // sans importance
   }
   rebatir();
   if (!naviguer) return;
-  // Un dossier ouvert appartient à l'ancienne entreprise : on revient au tableau de bord.
-  if (location.hash && location.hash !== "#/") location.hash = "#/";
+  // Un dossier ouvert appartient à l'ancienne entreprise : on ouvre `vers`, le tableau de bord par défaut.
+  if ((location.hash || "#/") !== vers) location.hash = vers;
   else window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
@@ -403,12 +454,22 @@ export function travaillerPourVoucher(id) {
 
 // ---- Chargement à la demande ---------------------------------------------------------------------------------
 // Documents et paiements ne sont pas chargés avec les listes : on les charge à l'ouverture d'un dossier.
-function fusionnerDossier({ dossier, documents, paiements }) {
+// Les paiements retirés (gardés barrés, migration 265) et la trace des annulations (migration 267), par dossier : lus avec le dossier, jamais avec la liste.
+const annexesDe = { retires: new Map(), annulations: new Map(), garde: new Map() };
+export const paiementsRetiresDe = (dossierId) => annexesDe.retires.get(dossierId) || [];
+export const annulationsDe = (dossierId) => annexesDe.annulations.get(dossierId) || [];
+// La décision « Garder le reste » du dossier ({ montant, motif, garde_le }), lue avec le droit « finances » ; null sans décision.
+export const gardeDe = (dossierId) => annexesDe.garde.get(dossierId) || null;
+function fusionnerDossier({ dossier, documents, paiements, retires = [], annulations = [], garde = null }) {
   if (!dossier) return null;
+  annexesDe.retires.set(dossier.id, retires);
+  annexesDe.annulations.set(dossier.id, annulations);
+  annexesDe.garde.set(dossier.id, garde);
   const i = etat.brut.dossiers.findIndex((x) => x.id === dossier.id);
   if (i >= 0) etat.brut.dossiers[i] = dossier;
   else etat.brut.dossiers.push(dossier);
   etat.brut.documents = etat.brut.documents.filter((d) => d.dossier_id !== dossier.id).concat(documents);
+  lusPourListes.delete(dossier.id);
   etat.brut.paiements = etat.brut.paiements.filter((p) => p.dossier_id !== dossier.id).concat(paiements);
   rebatir();
   return dossier;
@@ -422,6 +483,61 @@ export async function chargerDossier(id) {
 export async function chargerDocument(docId) {
   const r = await etat.store.documentComplet(docId);
   return r ? fusionnerDossier(r) : null;
+}
+
+// Les options d'un service et ce qu'imprime son voucher sont sur sa facture : une liste qui les montre la lit d'abord, en une fois pour tous les
+// dossiers concernés (peutPorterOptions), jamais tous les documents. `sansDocument` : demandés sans rien en retour (rôle sans les finances).
+const enLecture = new Map(); // dossier → lecture en cours
+const sansDocument = new WeakMap(); // copie de la base → dossiers
+const lusPourListes = new Set(); // documents lus pour une liste seulement : pas un dossier ouvert
+// Les documents en mémoire viennent d'une ouverture du dossier : un formulaire peut partir d'eux sans les relire.
+export const dossierCharge = (id) => etat.brut.documents.some((x) => x.dossier_id === id) && !lusPourListes.has(id);
+const principal = (x) => x.type === "facture" || x.type === "devis";
+export function dossiersSansDocuments(reservations) {
+  const lus = new Set(etat.brut.documents.filter(principal).map((x) => x.dossier_id));
+  const vides = sansDocument.get(etat.brut);
+  return [...new Set(reservations.filter((r) => r && r.dossier_id && !lus.has(r.dossier_id) && !(vides && vides.has(r.dossier_id)) && peutPorterOptions(r, etat.brut.prestations || [])).map((r) => r.dossier_id))];
+}
+async function lireDocuments(ids) {
+  let brut, avant, lu;
+  // Base relue ou écriture pendant la lecture : on relit, sinon une copie plus ancienne ramènerait par exemple un paiement supprimé.
+  do (brut = etat.brut), (avant = modifications), (lu = await etat.store.documentsDesDossiers(ids));
+  while (brut !== etat.brut || avant !== modifications);
+  for (const id of ids) if (!brut.documents.some((x) => x.dossier_id === id)) lusPourListes.add(id);
+  const la = new Set([...brut.documents, ...brut.paiements].map((x) => x.id));
+  // Documents et paiements ensemble : les totaux préfèrent les copies locales au résumé de la base.
+  brut.documents = brut.documents.concat(lu.documents.filter((x) => !la.has(x.id)));
+  brut.paiements = brut.paiements.concat(lu.paiements.filter((x) => !la.has(x.id)));
+  const rendus = new Set(lu.documents.filter(principal).map((x) => x.dossier_id));
+  sansDocument.set(brut, new Set([...(sansDocument.get(brut) || []), ...ids.filter((id) => !rendus.has(id))]));
+  rebatir();
+}
+// Rend les dossiers qu'il a fallu attendre (vide : tout était déjà là).
+export async function chargerDocumentsDe(reservations) {
+  const ids = dossiersSansDocuments(reservations);
+  const neufs = ids.filter((id) => !enLecture.has(id));
+  if (neufs.length) {
+    const lecture = lireDocuments(neufs).finally(() => neufs.forEach((id) => enLecture.delete(id)));
+    neufs.forEach((id) => enLecture.set(id, lecture));
+  }
+  await Promise.all(ids.map((id) => enLecture.get(id)));
+  return new Set(ids);
+}
+// `fn` une fois la facture des services lue, dans l'entreprise de l'appel : on a pu en changer pendant la lecture (voucher sous l'autre logo, fenêtre
+// fermée). Rien à lire : tout de suite.
+export function apresDocumentsDe(reservations, fn) {
+  if (!dossiersSansDocuments(reservations).length) return fn();
+  const appel = { entiteId: etat.entiteId, voucherDepuis: etat.voucherDepuis };
+  return chargerDocumentsDe(reservations).then(() => {
+    const ici = { entiteId: etat.entiteId, voucherDepuis: etat.voucherDepuis };
+    const poser = (x) => (Object.assign(etat, x), rebatir());
+    poser(appel);
+    try {
+      return fn();
+    } finally {
+      poser(ici);
+    }
+  });
 }
 
 // Après une modification de documents ou de paiements, la base a recalculé le résumé du dossier : on le relit.
@@ -438,7 +554,7 @@ async function actualiserResume(dossierId) {
 // sinon la fiche garde l'ancien net jusqu'à la prochaine synchronisation (contrôle du 17.11.2026, D2). Seulement pour qui voit les nets.
 // Pendant avecNetsGroupes (création de plusieurs services d'un coup), la relecture attend la fin : une seule requête et un seul rebatir.
 let netsDifferes = null;
-async function actualiserNets(ids) {
+export async function actualiserNets(ids) {
   const liste = [].concat(ids).filter(Boolean);
   if (!liste.length || !peut("partenaires.nets") || typeof etat.store.netsReservations !== "function") return;
   if (netsDifferes) return void liste.forEach((id) => netsDifferes.add(id));
@@ -484,7 +600,13 @@ export async function restaurerDossier(id) {
   return dossierId;
 }
 
-export const paiementsPeriode = (du, au) => (peut("finances.voir") ? etat.store.paiementsPeriode({ entiteId: etat.entiteId, du, au }) : Promise.resolve([]));
+export async function paiementsPeriode(du, au) {
+  const prise = avance;
+  avance = null;
+  if (!peut("finances.voir")) return [];
+  const lus = prise && prise.cle === cleAvance(etat.entiteId, du, au) && Date.now() - prise.le < 60_000 ? await prise.lecture : null;
+  return lus || etat.store.paiementsPeriode({ entiteId: etat.entiteId, du, au });
+}
 export const piecesDossier = (id) => etat.store.piecesDossier(id);
 export const lienPiece = (p) => etat.store.lienPiece(p);
 export async function ajouterPiece(dossierId, fichier) {
@@ -604,13 +726,13 @@ export const supprimer = (...a) => ecrire(() => supprimerBrut(...a));
 
 // `versionLue` : la version des réglages au moment où l'écran s'est ouvert. La synchronisation a pu apporter une version plus récente
 // entre-temps : c'est bien celle que la personne a vue qui sert de référence, sinon son enregistrement écraserait l'autre sans le dire.
-async function enregistrerReglagesBrut(valeur, versionLue) {
-  const avant = versionLue ?? (etat.brut.reglages_maj || {})[etat.entiteId];
+async function enregistrerReglagesBrut(valeur, versionLue, id = etat.entiteId) {
+  const avant = versionLue ?? (etat.brut.reglages_maj || {})[id];
   // Images (lot L3) : aucune adresse signée ni de repli n'entre en base, une image inchangée garde sa valeur et sa référence Storage.
-  valeur = deresoudreImages(valeur, etat.brut.reglages[etat.entiteId]);
-  const maj = await etat.store.enregistrerReglages(etat.entiteId, valeur, avant);
-  etat.brut.reglages[etat.entiteId] = valeur;
-  if (maj) (etat.brut.reglages_maj ||= {})[etat.entiteId] = maj;
+  valeur = deresoudreImages(valeur, etat.brut.reglages[id]);
+  const maj = await etat.store.enregistrerReglages(id, valeur, avant);
+  etat.brut.reglages[id] = valeur;
+  if (maj) (etat.brut.reglages_maj ||= {})[id] = maj;
   rebatir();
 }
 export const enregistrerReglages = (...a) => ecrire(() => enregistrerReglagesBrut(...a));
@@ -772,11 +894,13 @@ export async function chercherClients(q, limite = 8) {
     // Sans saisie : les clients récents d'ici seulement. Les fiches partagées viennent quand on tape un nom.
     return etat.db.clients.filter((c) => !c.nom_seul).sort((a, b) => (dernier.get(b.id) || "").localeCompare(dernier.get(a.id) || "") || nomClient(a).localeCompare(nomClient(b))).slice(0, limite);
   }
+  // Chargé à la première lettre : rien de plus au premier écran. Sans lui (coupure), la recherche mot à mot d'avant.
+  const regle = await import("./dossiers-recherche-calc.mjs").then((m) => m.clientCorrespond, () => null);
   return clientsProposes()
     .map((c) => {
       const nom = sansAccents(nomClient(c));
-      const tout = `${nom} ${sansAccents(`${c.telephone} ${c.email} ${c.adresse}`)}`;
-      if (!mots.every((m) => tout.includes(m))) return null;
+      const trouve = regle ? regle({ nom: nomClient(c), telephone: c.telephone, autres: [c.email, c.adresse] }, q) : mots.every((m) => `${nom} ${sansAccents(`${c.telephone} ${c.email} ${c.adresse}`)}`.includes(m));
+      if (!trouve) return null;
       return { c, rang: mots.every((m) => nom.startsWith(m) || nom.includes(` ${m}`)) ? 0 : 1 };
     })
     .filter(Boolean)
@@ -842,6 +966,23 @@ export function imprimer(feuille, nomFichier) {
 // « partenaires.nets », donc ces listes sont simplement vides pour les autres.
 // Identifiants des dossiers annulés : leurs réservations ne comptent plus dans l'agenda, le dû aux partenaires et la feuille du jour.
 export const dossiersAnnules = () => new Set(etat.db.dossiers.filter((d) => d.annule).map((d) => d.id));
+// Les tâches d'un dossier annulé n'ont plus à être faites : masquées des listes de travail (Mes tâches, Toute l'équipe, tableau de bord, pastille du menu),
+// elles restent sur la fiche du dossier et reviennent si le dossier est rétabli (audit n° 77).
+export const tacheActive = (t, annules) => !t.fait && !(t.dossier_id && annules.has(t.dossier_id));
+// Les suppressions de tâches demandées et pas encore écrites (views/taches.mjs), gardées dans ce navigateur, personne par personne. Ici pour que la
+// pastille du menu les connaisse sans charger l'écran Tâches au démarrage.
+export const cleTachesASupprimer = () => `gestion-taches-a-supprimer:${etat.session ? etat.session.id : ""}`;
+export function tachesASupprimer() {
+  try {
+    return JSON.parse(localStorage.getItem(cleTachesASupprimer()) || "[]");
+  } catch {
+    return [];
+  }
+}
+// Ce qui attendait au premier affichage du menu : seul cela est repris. Lu plus tard, la liste contiendrait la suppression en cours d'un autre onglet,
+// que son « Annuler » ne pourrait plus empêcher.
+let laissees = null;
+export const tachesLaisseesAuLancement = () => (laissees ||= tachesASupprimer());
 export const partenaireDe = (id) => (id && etat.db.partenaires.find((p) => p.id === id)) || null;
 export const nomPartenaire = (id) => (partenaireDe(id) || {}).nom || "";
 export const netPrestation = (p) => etat.db.prestations_nets.find((n) => n.prestation_id === p.id) || null;
@@ -916,20 +1057,42 @@ const poserNets = (lus) => {
 export async function payerNets(paiement) {
   poserNets(await etat.store.netsPayer(paiement));
 }
+// La réponse à une sortie en banque en attente sur un service : { reservation_id, vu, meme } (nets_trancher_sorties, migration 255).
+// Rend les lignes de nets après l'appel : l'écran les compare à ce qu'il affichait pour dire si la réponse a écrit quelque chose.
+export async function trancherSortiesNets(reponse) {
+  const lus = await etat.store.netsTrancherSorties(reponse);
+  poserNets(lus);
+  return lus || [];
+}
+// Rend les lignes de nets après l'appel : l'écran compare au montant vu pour dire si quelque chose a vraiment été annulé (R404-20).
 export async function annulerPaiementNets(vus) {
-  poserNets(await etat.store.netsAnnulerPaiement(vus));
+  const lus = await etat.store.netsAnnulerPaiement(vus);
+  poserNets(lus);
+  return lus || [];
 }
 // Relit les nets de ces services en base : après un refus « ce service a changé », ou une réponse perdue, l'écran montre ce qui est vrai.
+// Rend faux quand la lecture a échoué, ou quand une ligne demandée n'est pas revenue : avant un paiement, l'écran ne s'appuie pas sur ce qu'il
+// avait (R465-C07, E01).
 export async function relireNets(reservationIds) {
-  if (typeof etat.store.netsReservations !== "function") return;
+  if (typeof etat.store.netsReservations !== "function") return true;
   try {
-    poserNets(await etat.store.netsReservations([].concat(reservationIds).filter(Boolean)));
+    const ids = [].concat(reservationIds).filter(Boolean);
+    const lus = (await etat.store.netsReservations(ids)) || [];
+    poserNets(lus);
+    return ids.every((id) => lus.some((n) => n.reservation_id === id));
   } catch {
     // Hors ligne : la prochaine synchronisation relira.
+    return false;
   }
 }
 
+// Pour les modules d'écran chargés à la demande qui corrigent une copie en mémoire (views/etat-reservations.mjs) : refait `etat.db`.
+export const rebatirDonnees = () => rebatir();
+
+// Dans l'entreprise de la fiche, pas dans celle du menu : revenir à la Comptabilité pendant l'enregistrement change le menu entre deux écritures.
 export async function enregistrerLie(table, cle, parentId, valeurs) {
-  const existante = etat.db[table].find((r) => r[cle] === parentId);
-  return existante ? modifier(table, existante.id, valeurs) : inserer(table, { [cle]: parentId, ...valeurs });
+  const existante = etat.brut[table].find((r) => r[cle] === parentId);
+  if (existante) return modifier(table, existante.id, valeurs);
+  const parent = (etat.brut[{ reservation_id: "reservations", partenaire_id: "partenaires", prestation_id: "prestations", trajet_id: "trajets" }[cle]] || []).find((r) => r.id === parentId);
+  return inserer(table, { [cle]: parentId, ...valeurs, ...(parent && parent.entite_id ? { entite_id: parent.entite_id } : {}) });
 }

@@ -23,7 +23,7 @@ const GROUPES = {
   assistant_voix: N_("Voix de l'assistant IA"),
   responsable: N_("Personne responsable"),
   voucher: N_("Vouchers"),
-  taxi: N_("Booking confirmation"),
+  taxi: N_("Confirmation de réservation"),
   fiduciaire: N_("Fiduciaire"),
   textes_thai: N_("Textes thaïs de l'écran simple"),
 };

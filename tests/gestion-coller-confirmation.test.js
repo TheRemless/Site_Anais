@@ -231,14 +231,18 @@ test("plus d'entrée « Coller une confirmation » ni « Coller une demande » :
   assert.match(lire("etat.mjs"), /export const confirmationPermise = \(\) => !!etat\.brut && \(estSuperAdmin\(\) \|\| estAdmin\(\)\)/);
   assert.match(lire("views/agent.mjs"), /estCourse\(c\)\) r = !confirmationPermise\(\) \? \{ ok: false/);
   assert.match(lire("views/agent.mjs"), /!ressembleAConfirmation\(c\.donnees\.course\.texte/);
-  for (const f of ["views/dashboard.mjs", "views/dossiers.mjs"]) assert.match(lire(f), /boutonAssistant\(\), h\("a"/, f);
+  // Refonte fidèle (07.12.2026, maquette D) : ni Aujourd'hui ni Dossiers n'ont plus de bouton Assistant ; l'Assistant s'ouvre par « Dire ou coller »
+  // de la coque, présent sur chaque écran.
+  for (const f of ["views/dashboard.mjs", "views/dossiers.mjs"]) assert.doesNotMatch(lire(f), /Coller une confirmation|Coller une demande/, f);
   assert.match(lire("views/commun.mjs"), /export const boutonAssistant = \(\) =>/);
   assert.doesNotMatch(lire("views/commun.mjs"), /boutonConfirmation/);
   const app = lire("app.mjs");
   assert.doesNotMatch(app, /Coller une confirmation|Coller une demande|ouvrirConfirmation|k === "b"/);
-  // Le « + » met l'Assistant en premier.
-  const plus = app.slice(app.indexOf("function ouvrirNouveau()"), app.indexOf("function coqueSimple()"));
-  assert.ok(plus.indexOf('tr("Assistant")') > 0 && plus.indexOf('tr("Assistant")') < plus.indexOf('tr("Nouveau dossier")'));
+  // Refonte de la coque (06.12.2026) : la feuille Dire remplace le « + » ; le champ envoyé à l'Assistant et « Nouveau dossier » y vivent.
+  assert.doesNotMatch(app, /function ouvrirNouveau\(\)|bouton-plus/);
+  const dire = lire("dire.mjs");
+  assert.match(dire, /etat\.store\.agentEnvoyer\(corps, surEvenement\)/);
+  assert.match(dire, /tr\("Nouveau dossier"\)/);
   assert.match(lire("views/confirmation.mjs"), /export function ouvrirConfirmation\(texteInitial = "", options = \{\}\)/);
   assert.doesNotMatch(lire("views/demande.mjs"), /ressembleAConfirmation|ouvrirConfirmation|navigator\.clipboard\.readText|boutonLireIA/);
 });

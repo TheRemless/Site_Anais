@@ -6,13 +6,16 @@ import { etat, peut, entiteActive, reglages, entitesAnalysables, modeExcursions,
 import { h, vider, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate, formatMontant } from "../calc.mjs";
 import { vide, telecharger } from "./commun.mjs";
-import { tr, moisCourt, N_, pluriel } from "../i18n.mjs";
+import { tr, moisCourt, moisLong, N_, pluriel } from "../i18n.mjs";
 import * as S from "../stats-calc.mjs";
 import { resumeMois } from "../analyses-resume.mjs";
 import { SECTIONS, liste, sectionVisible } from "./analyses-sections.mjs";
 import { squelette, s } from "./analyses-widgets.mjs";
 import { apporteursActifs } from "./apporteurs.mjs";
 import { apporteursDe } from "../apporteurs-calc.mjs";
+import { enteteArgent } from "./comptabilite-vues.mjs";
+import { choisirMois } from "./pilotage-tete.mjs";
+import { finDe } from "../comptabilite-calc.mjs";
 
 // Clients envoyés par apporteur (migration 68) : quel dossier vient de quel apporteur, d'après les dossiers chargés de l'entreprise.
 // L'argent (chiffre d'affaires) seulement avec le droit « nets ».
@@ -70,7 +73,7 @@ export function barresHorizontales(lignes, devise) {
   return h(
     "table",
     { class: "tableau simple analyse-table" },
-    h("tbody", null, lignes.map((l) => h("tr", null, h("td", { "data-label": tr("Libellé") }, l.libelle), h("td", { class: "barre-cellule", "aria-hidden": "true" }, h("span", { class: "barre-h", style: `width:${Math.max(2, (l.montant / max) * 100)}%` })), h("td", { class: "num", "data-label": tr("Montant") }, formatMontant(l.montant, devise)), h("td", { class: "num sec", "data-label": tr("Dossiers") }, pluriel(l.nombre, N_("dossier"), N_("dossiers"))))))
+    h("tbody", null, lignes.map((l) => h("tr", null, h("td", { "data-label": tr("Libellé") }, l.ouvrir ? h("button", { class: "gr-chiffre", type: "button", onclick: l.ouvrir }, l.libelle) : l.libelle), h("td", { class: "barre-cellule", "aria-hidden": "true" }, h("span", { class: "barre-h", style: `width:${Math.max(2, (l.montant / max) * 100)}%` })), h("td", { class: "num", "data-label": tr("Montant") }, formatMontant(l.montant, devise)), h("td", { class: "num sec", "data-label": tr("Dossiers") }, pluriel(l.nombre, N_("dossier"), N_("dossiers"))))))
   );
 }
 
@@ -108,6 +111,10 @@ window.addEventListener("hashchange", (e) => {
 });
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const libelleLong = (m) => {
+  const t = `${moisLong(`${m}-01`)} ${m.slice(0, 4)}`;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
 const BASE = "#/analyses";
 
 // Adresse d'une page : section, période, comparaison, devise, et (pour une liste) la mesure et son filtre.
@@ -154,13 +161,17 @@ export function vueAnalyses(sectionArg) {
   // ---- En-tête, sections, période --------------------------------------------------------------------------------------------------
   const nav = h("nav", { class: "st-nav", "aria-label": tr("Sections des statistiques") }, h("ul", null, sections.map(([k, v]) => h("li", null, h("a", { href: lien(k), class: "st-onglet", "aria-current": k === section ? "page" : null }, tr(titreSection(v)))))));
   // « Dates au choix » garde les dates en cours : sans elles, l'adresse retomberait sur « Ce mois ».
-  const puce = (k, libelle) => h("a", { class: "st-puce", href: adresse(section, { ...base, p: k, du: k === "perso" ? du : null, au: k === "perso" ? au : null, g: null }), "aria-current": cle === k ? "true" : null }, tr(libelle));
+  const puce = (k, libelle) => h("a", { class: "st-puce", href: adresse(section, { ...base, p: k, du: k === "perso" ? du : null, au: k === "perso" ? au : null, g: null }), "aria-current": cle === k && !(k === "perso" && du.endsWith("-01") && au === (finDe(du.slice(0, 7)) > jour ? jour : finDe(du.slice(0, 7)))) ? "true" : null }, tr(libelle));
+  // Un mois entier (choisi ici ou repris d'Argent) se nomme sur sa puce.
+  const finDuMois = (m) => (finDe(m) > jour ? jour : finDe(m));
+  const moisPlein = cle === "perso" && du.endsWith("-01") && au === finDuMois(du.slice(0, 7)) ? du.slice(0, 7) : null;
+  const puceMois = h("button", { type: "button", class: "st-puce st-un-mois", "aria-current": moisPlein ? "true" : null, "aria-haspopup": "dialog", onclick: () => choisirMois({ mois: moisPlein || du.slice(0, 7), max: jour.slice(0, 7), aller: (m) => (location.hash = adresse(section, { ...base, p: "perso", du: `${m}-01`, au: finDuMois(m), g: null })) }) }, moisPlein ? `${libelleLong(moisPlein)}` : tr("Un mois"));
   const dateDu = h("input", { id: "st-du", type: "date", value: du, max: au, onchange: (e) => (location.hash = adresse(section, { ...base, p: "perso", du: e.target.value, au })) });
   const dateAu = h("input", { id: "st-au", type: "date", value: au, min: du, onchange: (e) => (location.hash = adresse(section, { ...base, p: "perso", du, au: e.target.value })) });
   const selCmp = h("select", { id: "st-cmp", onchange: (e) => (location.hash = adresse(section, { ...base, cmp: e.target.value === "prec" ? null : e.target.value })) }, S.COMPARAISONS.map(([k, l]) => h("option", { value: k, selected: k === cmpMode }, tr(l))));
   const barre = def.futur
     ? h("p", { class: "aide st-barre-futur" }, tr("Cette section regarde devant, la période choisie ailleurs ne s'applique pas."))
-    : h("div", { class: "st-barre" }, h("div", { class: "st-puces", role: "group", "aria-label": tr("Période") }, S.PERIODES.map(([k, l]) => puce(k, l))), h("div", { class: "st-reglages" }, cle === "perso" ? [h("div", { class: "champ" }, h("label", { for: "st-du" }, tr("Du")), dateDu), h("div", { class: "champ" }, h("label", { for: "st-au" }, tr("Au")), dateAu)] : null, h("div", { class: "champ" }, h("label", { for: "st-cmp" }, h("span", { class: "st-long" }, tr("Comparer à")), h("span", { class: "st-court", "aria-hidden": "true" }, "vs")), selCmp), choixDevise));
+    : h("div", { class: "st-barre" }, h("div", { class: "st-puces", role: "group", "aria-label": tr("Période") }, S.PERIODES.map(([k, l]) => (k === "perso" ? [puceMois, puce(k, l)] : puce(k, l)))), h("div", { class: "st-reglages" }, cle === "perso" ? [h("div", { class: "champ" }, h("label", { for: "st-du" }, tr("Du")), dateDu), h("div", { class: "champ" }, h("label", { for: "st-au" }, tr("Au")), dateAu)] : null, h("div", { class: "champ" }, h("label", { for: "st-cmp" }, h("span", { class: "st-long" }, tr("Comparer à")), h("span", { class: "st-court", "aria-hidden": "true" }, "vs")), selCmp), choixDevise));
   const periodeTexte = def.futur ? null : h("p", { class: "aide st-periode" }, du === au ? formatDate(du) : tr("du {du} au {au}", { du: formatDate(du), au: formatDate(au) }), cmp ? ` ${tr("comparé à la période du {du} au {au}", { du: formatDate(cmp[0]), au: formatDate(cmp[1]) })}` : null);
 
   const exporter = () => {
@@ -274,5 +285,6 @@ export function vueAnalyses(sectionArg) {
     const racine = document.querySelector(".st");
     if (racine) racine.style.setProperty("--st-haut", `${barreHaut ? Math.round(barreHaut.getBoundingClientRect().height) : 0}px`);
   });
-  return h("div", { class: `st${mesure ? " st-en-liste" : ""}`, "data-titre": tr("Statistiques"), "data-large": "1" }, h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Statistiques")), h("p", { class: "sous" }, `${entiteActive().nom} · ${tr(def.complet || titreSection(def))}`)), outilsDroite), nav, barre, periodeTexte, corps, outilsBas);
+  // Maquette D : Statistiques est une vue d'Argent ; ses sections et les deux boutons sur une ligne sous l'en-tête.
+  return h("div", { class: `st st-argent${mesure ? " st-en-liste" : ""}`, "data-titre": `${tr("Statistiques")}, ${entiteActive().nom}`, "data-large": "1" }, enteteArgent("statistiques", { mois: moisPlein }), h("div", { class: "st-sous-tete" }, nav, outilsDroite), barre, periodeTexte, corps, outilsBas);
 }

@@ -56,7 +56,7 @@ test("numéro : manquant, déjà pris, refusé par la base tant qu'il n'a pas ch
 });
 
 test("services : tous les champs bloquants de tous les services, dans l'ordre", async () => {
-  const { erreursServices } = await calc();
+  const { erreursServices } = await import("../src/gestion/js/creation-voucher-calc.mjs");
   const r = erreursServices([
     { ligneIds: ["a"], details: {} },
     { ligneIds: ["b"], details: { type_trajet: "retour_depart", duree_h: "trois" } },

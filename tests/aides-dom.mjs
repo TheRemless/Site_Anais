@@ -188,6 +188,14 @@ class Element extends Noeud {
   get children() {
     return this.childNodes.filter((n) => n instanceof Element);
   }
+  get nextElementSibling() {
+    const l = this.parentNode ? this.parentNode.childNodes : [];
+    return l.slice(l.indexOf(this) + 1).find((n) => n instanceof Element) || null;
+  }
+  get previousElementSibling() {
+    const l = this.parentNode ? this.parentNode.childNodes : [];
+    return l.slice(0, Math.max(0, l.indexOf(this))).reverse().find((n) => n instanceof Element) || null;
+  }
   get firstChild() {
     return this.childNodes[0] || null;
   }

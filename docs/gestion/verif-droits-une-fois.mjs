@@ -1,7 +1,7 @@
-// Migrations 245 et 246 : les droits calculés une fois par requête ne changent rien à qui voit quoi. Postgres en mémoire (PGlite).
+// Migrations 320 et 321 : les droits calculés une fois par requête ne changent rien à qui voit quoi. Postgres en mémoire (PGlite).
 // La base est montée jusqu'à la migration d'avant, remplie de trois organisations, puis chaque table est lue, modifiée, supprimée et recopiée
-// par chaque profil. La 245 passe, on recommence, et les deux relevés doivent être identiques ligne à ligne (contenu compris, pas seulement le
-// nombre). De même pour les fonctions que la 246 réécrit.
+// par chaque profil. La 320 passe, on recommence, et les deux relevés doivent être identiques ligne à ligne (contenu compris, pas seulement le
+// nombre). De même pour les fonctions que la 321 réécrit.
 // Les profils couvrent les branches des droits : administrateur, « tous droits », employé, « ses dossiers », sans permission, fiduciaire,
 // sans membre, partenaire, compte désactivé, compte sans organisation, éditeur, membre d'une entreprise d'une autre organisation, visiteur.
 // Les lignes aussi : chaque entreprise, aucune entreprise, une entreprise d'une autre organisation, option coupée, auteur ou non.
@@ -14,14 +14,14 @@ const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const M245 = "migration-245-droits-une-fois.sql";
-const M246 = "migration-246-chemins-chauds.sql";
+const M320 = "migration-320-droits-une-fois.sql";
+const M321 = "migration-321-chemins-chauds.sql";
 
 const db = new PGlite();
 const q = async (s) => (await db.query(s)).rows;
 await db.exec(HARNAIS_SUPABASE);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const { avant, apres } = autour(migrationsDuDepot(), M245);
+const { avant, apres } = autour(migrationsDuDepot(), M320);
 for (const f of avant) await db.exec(lire(f));
 
 // ---------- Jeu de données ----------
@@ -80,6 +80,13 @@ const VALEURS = {
   "reservations_nets.net_paye_le": "current_date - 3", "reservations_nets.commission_recue_le": "current_date - 3", "reservations.statut": "'confirme'", "dossiers.annule": "false",
   // Des factures dont le service n'existe plus : fiduciaire_a_preparer les rend toutes, à qui gère la fiduciaire.
   "fiduciaire_factures.reservation_id": "case when k % 2 = 0 then zz('fantome', o, k) else zz('reservations', o, k) end", "fiduciaire_factures.montant": "1 + k",
+  // Discussions réservées (migration 262) : libres, ou demandant un droit, la portée ou « voit tout » d'une entreprise.
+  "agent_conversations.droits_requis": "case k % 4 when 2 then array[zz('ent', o, 1 + k % 3) || ':finances.voir'] when 3 then array[zz('ent', o, 1 + k % 3) || ':portee', zz('ent', o, 1 + k % 3) || ':partenaires.nets'] else '{}'::text[] end",
+  // Une réponse par sorte de fiche (migration 261). Les parts de la Banque (k % 4 = 2) visent l'entreprise 3, dont seul l'administrateur est
+  // membre : la réponse se lit par qui lit le rapprochement, sans être membre de l'entreprise visée.
+  "comptabilite_reponses.cle": "case k % 4 when 0 then 'paiement:' || zz('paiements', o, k) when 1 then 'facture:' || zz('reservations', o, k) when 2 then 'part:' || zz('banque_rapprochements', o, k) else 'net:' || zz('reservations_nets', o, k) end",
+  "comptabilite_reponses.entite_id": "case when k % 4 = 2 then zz('ent', o, 3) else zz('ent', o, 1 + k % 3) end",
+  "banque_rapprochements.cible_entite_id": "case when k % 4 = 2 then zz('ent', o, 3) end",
   // Le même nom dans deux entreprises : des doublons entre fiches partagées.
   "clients.nom": "'Martin' || chr(97 + k / 3)", "clients.prenom": "'Anna'",
 };
@@ -125,6 +132,8 @@ const rates = await semer();
 ok(rates.length === 0, `toutes les tables remplies${rates.length ? " : " + rates.join(" | ") : ""}`);
 
 const tables = [...new Set(colonnes.map((c) => c.t))];
+// Les tables dont la 320 change la lecture doivent toutes porter des lignes, sinon la comparaison ne dirait rien d'elles.
+const CONVERTIES = [...lire(M320).matchAll(/^alter policy (?:"(?:[^"]|"")*") on ([a-z_]+) /gm)].map((m) => m[1]);
 const COMPTES = [];
 for (const o of [1, 2, 3]) for (const [nom, k] of Object.entries(PROFILS)) if (o === 1 || [0, 1, 11].includes(k)) COMPTES.push([`${nom} ${o}`, `zz('user', ${o}, ${k})`]);
 COMPTES.push(["visiteur", null]);
@@ -192,16 +201,19 @@ const comparer = (a, b, quoi) => {
 
 const politiques = async () => (await q("select md5(string_agg(tablename || policyname || coalesce(qual, '') || coalesce(with_check, ''), '' order by tablename, policyname)) v from pg_policies"))[0].v;
 const origine = await politiques();
-console.log("== Migration 245 : chaque table, chaque profil ==");
+console.log("== Migration 320 : chaque table, chaque profil ==");
 const l1 = await releve(), i1 = await releveInsertions();
 await db.exec("reset session_replication_role");
-await db.exec(lire(M245));
+await db.exec(lire(M320));
 const l2 = await releve(), i2 = await releveInsertions();
 comparer(new Map([...l1].filter(([k]) => / lit /.test(k))), new Map([...l2].filter(([k]) => / lit /.test(k))), "lectures (lignes entières)");
 comparer(new Map([...l1].filter(([k]) => !/ lit /.test(k))), new Map([...l2].filter(([k]) => !/ lit /.test(k))), "modifications et suppressions (lignes touchées)");
 comparer(i1, i2, "insertions sous une politique ALL");
 
 // Le relevé discrimine : une politique ouverte à tous ou fermée à tous ferait passer la comparaison sans rien prouver.
+const vides = [];
+for (const t of new Set(CONVERTIES)) if ((await q(`select count(*)::int n from "${t}"`))[0].n === 0) vides.push(t);
+ok(CONVERTIES.length > 100 && vides.length === 0, `les ${new Set(CONVERTIES).size} tables converties portent des lignes${vides.length ? " ; vides : " + vides.join(", ") : ""}`);
 const muettes = [], ouvertes = [];
 const SANS_LECTURE = new Set((await q("select c.relname t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname and p.permissive = 'PERMISSIVE' and p.cmd in ('SELECT', 'ALL') and p.qual <> 'true')")).map((x) => x.t));
 for (const t of tables) {
@@ -213,41 +225,46 @@ for (const t of tables) {
 ok(muettes.length === 0, `chaque table à politique de lecture est lue par au moins un profil${muettes.length ? " ; jamais lue : " + muettes.join(", ") : ""}`);
 ok(ouvertes.length === 0, `et refusée à au moins un autre${ouvertes.length ? " ; toujours lue : " + ouvertes.join(", ") : ""}`);
 
-console.log("== Rejeu et retour de la 245 ==");
+// La branche « part de la Banque » de la lecture des réponses : sans elle, le filtre par entreprise cacherait ces lignes et la comparaison
+// ci-dessus ne le verrait que si un compte en lit vraiment une.
+const hors = await sous(`zz('user', 1, ${PROFILS.fiduciaire})`, async () => (await q("select count(*)::int n from comptabilite_reponses where cle like 'part:%' and not (entite_id = any (entites_membre()))"))[0].n);
+ok(hors > 0, `témoin : une réponse sur une part de la Banque se lit sans être membre de l'entreprise visée (${hors})`);
+
+console.log("== Rejeu et retour de la 320 ==");
 const pose = await politiques();
-await db.exec(lire(M245));
-ok((await politiques()) === pose, "rejouée, la 245 ne change rien");
-horsEtatFinal("retours de la 245 et de la 246, garde de leur ordre, politique changée exprès", 5);
-await db.exec(lire("retour-245-droits-une-fois.sql"));
+await db.exec(lire(M320));
+ok((await politiques()) === pose, "rejouée, la 320 ne change rien");
+horsEtatFinal("retours de la 320 et de la 321, garde de leur ordre, politique changée exprès", 5);
+await db.exec(lire("retour-320-droits-une-fois.sql"));
 ok((await politiques()) === origine, "le retour remet chaque politique dans son écriture d'avant, au caractère près");
 ok((await q("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace and proname in ('entites_avec', 'entites_voit_tout', 'entites_membre', 'entites_administrees', 'entites_banque', 'entites_organisation', 'whatsapp_organisation_lue')"))[0].n === 0, "le retour retire les sept fonctions");
-// R440-04 : avec la 246 en place, le retour de la 245 refuse au lieu de casser l'ouverture de l'écran.
-await db.exec(lire(M245) + lire(M246));
+// R440-04 : avec la 321 en place, le retour de la 320 refuse au lieu de casser l'ouverture de l'écran.
+await db.exec(lire(M320) + lire(M321));
 let refus = null;
-try { await db.exec(lire("retour-245-droits-une-fois.sql")); } catch (e) { refus = e.message; await db.exec("rollback"); }
-ok(/jouer d'abord retour-246/.test(refus || "") && (await politiques()) === pose, "R440-04 : retour-245 avant retour-246 refusé, rien ne change");
-await db.exec(lire("retour-246-chemins-chauds.sql") + lire("retour-245-droits-une-fois.sql"));
+try { await db.exec(lire("retour-320-droits-une-fois.sql")); } catch (e) { refus = e.message; await db.exec("rollback"); }
+ok(/jouer d'abord retour-321/.test(refus || "") && (await politiques()) === pose, "R440-04 : retour-320 avant retour-321 refusé, rien ne change");
+await db.exec(lire("retour-321-chemins-chauds.sql") + lire("retour-320-droits-une-fois.sql"));
 ok((await politiques()) === origine, "dans l'ordre, les deux retours passent");
 await db.exec(`create policy zz_temoin on trajets_ors for select to authenticated using (true)`);
 await db.exec("drop policy zz_temoin on trajets_ors; alter policy \"lire les trajets ORS\" on trajets_ors using (false)");
 let garde = null;
-try { await db.exec(lire(M245)); } catch (e) { garde = e.message; await db.exec("rollback"); }
+try { await db.exec(lire(M320)); } catch (e) { garde = e.message; await db.exec("rollback"); }
 ok(/ont changé depuis son écriture/.test(garde || ""), "une politique de lecture changée entre-temps arrête la migration au lieu d'être défaite");
 await db.exec(`alter policy "lire les trajets ORS" on trajets_ors using (a_permission(entite_id, 'partenaires.lire'))`);
-await db.exec(lire(M245));
+await db.exec(lire(M320));
 ok((await politiques()) === pose, "remise en place après le retour : mêmes politiques");
 
-console.log("== Les suivantes, 246 comprise ==");
+console.log("== Les suivantes, 321 comprise ==");
 const f1 = await releveFonctions();
 for (const f of apres) {
   await db.exec(lire(f));
-  if (f === M246) comparer(f1, await releveFonctions(), "fonctions réécrites par la 246");
+  if (f === M321) comparer(f1, await releveFonctions(), "fonctions réécrites par la 321");
 }
 const nonVides = FONCTIONS.filter((f) => !COMPTES.some(([n]) => !/^(0 |refus)/.test(f1.get(`${n} appelle ${f}`))));
 ok(nonVides.length === 0, `chaque fonction comparée rend des lignes à quelqu'un${nonVides.length ? " ; vide pour tous : " + nonVides.join(" | ") : ""}`);
 
 console.log("== Les listes disent la même chose que les fonctions de droit, sur la base finale ==");
-// La règle est écrite deux fois (migration 245) : changer permissions_dans, voit_tout, est_membre, admin_de ou banque_peut sans la liste échoue ici.
+// La règle est écrite deux fois (migration 320) : changer permissions_dans, voit_tout, est_membre, admin_de ou banque_peut sans la liste échoue ici.
 const ENTREPRISES = "(select zz('ent', o, e) id from generate_series(1, 3) o, generate_series(1, 3) e) x";
 const PERMISES = [...(await q("select unnest(toutes_permissions()) p")).map((x) => x.p), "vouchers.seul", "inconnue"];
 const LISTES = [["entites_voit_tout()", "voit_tout(x.id)"], ["entites_membre()", "est_membre(x.id)"], ["entites_administrees()", "admin_de(x.id)"],

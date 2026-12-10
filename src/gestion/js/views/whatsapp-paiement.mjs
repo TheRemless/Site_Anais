@@ -4,9 +4,12 @@
 // près, type acompte ou solde (typePaiement), premier paiement qui vaut acceptation. Un paiement reçu seulement : un remboursement se fait
 // depuis le dossier. Le signal de la conversation tombe une fois le paiement noté.
 import { etat, inserer, modifier, chargerDossier, resumeDossierDans, reglagesDe } from "../etat.mjs";
-import { h, champ, modal, confirmer, toast, num } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui, arrondi, acceptationAuPaiement, acompteDu } from "../calc.mjs";
+import { h, champ, modal, confirmer, toast, erreurChamp } from "../ui.mjs";
+import { formatMontant, formatDate, arrondi, acceptationAuPaiement, acompteDu } from "../calc.mjs";
 import { typePaiement, paiementEnDouble } from "../dossier-gestes-calc.mjs";
+import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
+import { entreeMontant, montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { tr } from "../i18n.mjs";
 
 // Le montant proposé : l'acompte qui manque, sinon le reste à payer (comme le dossier).
@@ -33,8 +36,8 @@ export async function noterPaiementWhatsApp({ conversation, dossier, preuve = nu
   const paiements = r.paiements || [];
   const acompte = acompteDu(r.total, r.pct ?? (regl.conditions && regl.conditions.acompte_pct));
   const moyens = ((regl.listes && regl.listes.moyens) || []).filter((m) => !m.archive);
-  const dateP = h("input", { id: "wap-date", type: "date", value: aujourdhui(), required: true });
-  const montantP = h("input", { id: "wap-montant", type: "number", step: "0.01", min: "0", required: true, inputmode: "decimal" });
+  const dateP = h("input", { id: "wap-date", type: "date", value: jourLocal(), max: jourLocal(), required: true, onchange: () => erreurChamp(dateP, null) });
+  const montantP = entreeMontant({ id: "wap-montant", required: true });
   const propose = montantPropose(r, Number(acompte) || 0);
   if (propose > 0) montantP.value = propose;
   const moyenP = h("select", { id: "wap-moyen" }, moyens.map((m) => h("option", { value: m.id }, tr(m.label))));
@@ -45,10 +48,19 @@ export async function noterPaiementWhatsApp({ conversation, dossier, preuve = nu
     "form",
     {
       class: "formulaire wa-paiement",
+      novalidate: true,
       onsubmit: async (e) => {
         e.preventDefault();
-        const montant = num(montantP.value);
-        if (!montant || montant <= 0) return toast(tr("Indiquez un montant supérieur à zéro."), true);
+        // Mêmes refus que le formulaire du dossier : date jamais dans le futur, montant lu par lireMontant.
+        [dateP, montantP].forEach((c) => erreurChamp(c, null));
+        const quand = erreurDatePaiement(dateP.value, jourLocal());
+        if (quand) {
+          erreurChamp(dateP, quand === "futur" ? tr("La date du paiement ne peut pas être dans le futur.") : tr("Indiquez la date de réception."));
+          return dateP.focus();
+        }
+        const lu = lireMontant(montantP.value);
+        if (!(lu.valeur > 0)) return refuserMontant(montantP, lu.erreur && lu.erreur !== "vide" ? refusMontant(lu.erreur) : tr("Indiquez un montant supérieur à zéro."));
+        const montant = lu.valeur;
         if (r.total > 0 && arrondi(montant - Math.max(0, r.reste)) > 0 && !(await confirmer(tr("Ce montant dépasse le reste à payer ({reste}). L'enregistrer quand même ?", { reste: fm(Math.max(0, r.reste)) }), tr("Enregistrer quand même")))) return;
         const double = paiementEnDouble(paiements, { date: dateP.value, montant });
         if (double && !(await confirmer(tr("Un paiement de {montant} du {date} est déjà enregistré sur ce dossier. Enregistrer ce second paiement quand même ?", { montant: fm(double.montant), date: formatDate(double.date) }), tr("Enregistrer quand même")))) return;
@@ -77,4 +89,5 @@ export async function noterPaiementWhatsApp({ conversation, dossier, preuve = nu
     h("div", { class: "barre-modal" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), bouton)
   );
   fermer = modal(tr("Noter un paiement"), h("div", { class: "modal-corps" }, form), { protege: false });
+  montrerCompris(montantP, devise, lireMontant);
 }

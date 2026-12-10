@@ -46,7 +46,7 @@ export function resultatFin(statut) {
 // La langue de l'écran de la personne (AS-11) : en anglais, l'agent lui répond en anglais, cartes et titres compris. Les messages au client
 // suivent leur règle (langue du client). Seulement « en » : le français est la langue des consignes, rien à ajouter.
 export function ligneLangue(langue) {
-  return langue === "en" ? "\nLangue de l'écran de la personne : anglais. Réponds-lui en anglais, titres des cartes compris ; un message au client garde sa règle de langue." : "";
+  return langue === "en" ? "\nLangue de l'écran de la personne : anglais. Réponds dans la langue de son dernier message (français, anglais ou autre), en anglais seulement si ce message n'a pas de langue claire. Titres des cartes compris ; un message au client garde sa règle de langue." : "";
 }
 
 // Les données de la notification de fin de réponse pour notifier() du socle (PR 382) : textes en français et en anglais, sans rien de la

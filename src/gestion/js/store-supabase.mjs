@@ -11,6 +11,7 @@ import { estCoupure, delaiReabonnement, doitReabonner } from "./direct-reprise-c
 import { FENETRE_MESSAGE, fusionnerFenetre } from "./whatsapp-relie-calc.mjs";
 import { filtreAvant } from "./whatsapp-direct-calc.mjs";
 import { ageFrappe } from "./whatsapp-brouillons-calc.mjs";
+import { boiteComplete, PAGE_CONVERSATIONS } from "./whatsapp-pages.mjs";
 
 // La copie de la feuille du jour gardée sur ce téléphone ne survit pas à une déconnexion.
 const effacerCopieHorsLigne = () => {
@@ -31,6 +32,9 @@ const CHARGEES = ["clients", "dossiers", "catalogue", "partenaires", "partenaire
 const LIMITE_FICHIER = 10 * 1024 * 1024;
 const PAGE = 1000;
 // Colonne de tri de chaque table (toutes n'ont pas de created_at).
+// L'identifiant départage toujours les lignes à égalité : sans lui, deux pages pouvaient sauter ou répéter des lignes (594 trajets pour 26 dates de
+// création). Trois tables n'ont pas de colonne `id` : leur tri est déjà unique (dossiers_resume, reglages), ou se complète par la personne (membres).
+const DEPARTAGE = { dossiers_resume: null, reglages: null, membres: "user_id", profils: "user_id" };
 const TRI = { membres: "entite_id", reglages: "entite_id", dossiers_resume: "dossier_id", partenaires_prives: "partenaire_id", prestations_nets: "prestation_id", trajets_nets: "trajet_id", reservations_nets: "reservation_id" };
 
 // Modification refusée : la ligne a été modifiée par quelqu'un d'autre depuis qu'on l'a lue (son `updated_at` a changé).
@@ -57,7 +61,8 @@ const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schem
 // Les montants à confirmer d'un refus « montant_a_confirmer » de whatsapp-envoi (nombres seulement).
 const montantsLus = (lu) => (lu && Array.isArray(lu.a_confirmer) ? lu.a_confirmer.map(Number).filter((x) => Number.isFinite(x) && x > 0) : []);
 // `parts`, `a_rembourser`, `trop_percu` (migration 131) : la part du reçu imputée à chaque service payé sur place, calculée par la base.
-const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0 } : dossier);
+// `devis_a_envoyer`, `facture_a_envoyer` (migration 281) : le dernier devis, la dernière facture ne sont pas encore partis (la liste n'a pas les documents).
+const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0, garde: Number(r.garde) || 0, devis_a_envoyer: !!r.devis_a_envoyer, facture_a_envoyer: !!r.facture_a_envoyer } : dossier);
 
 // Le catalogue (partenaires, tarifs, trajets et leurs nets) pèse l'essentiel de la lecture et ne change presque jamais : à la synchronisation de chaque minute on ne le relit
 // que s'il a changé (nombre de lignes, ou dernière modification des tables qui en ont une), ou au plus tard après un quart d'heure (les nets n'ont pas de date de modification).
@@ -71,6 +76,8 @@ const CATALOGUE_AGE_MAX = 15 * 60 * 1000;
 export const COLONNES_ORGANISATION = "id, nom, fuseau, langue, statut, options, created_at";
 // Une fonction SQL pas encore créée (migration pas appliquée) : PostgREST rend PGRST202, Postgres 42883.
 export const fonctionAbsente = (error) => !!error && (error.code === "PGRST202" || error.code === "42883" || /does not exist|Could not find the function/i.test(error.message || ""));
+// Le code seul, sans lire le message : une table ou une colonne manquante dit aussi « does not exist » et reste une erreur (R465-E02).
+export const fonctionInexistante = (error) => !!error && ["PGRST202", "42883"].includes(error.code);
 export const colonneAbsente = (error, colonne) => !!error && (error.code === "42703" || error.code === "PGRST204" || new RegExp(`column [^ ]*${colonne}[^ ]* does not exist|Could not find the '${colonne}' column`, "i").test(error.message || ""));
 
 export function creer(config, { client, maintenant = () => Date.now() } = {}) {
@@ -137,6 +144,9 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if ("net" in l) { if (nets[l.id] !== undefined) aEcrire[l.id] = nets[l.id]; }
         else if (ancien[l.id] !== undefined && ancien[l.id] !== null) aEcrire[l.id] = ancien[l.id];
       }
+      // Une ligne sortie du document (service annulé avec retrait de la facture, migration 267) garde son net : « Rétablir » la remet avec lui.
+      const presentes = new Set((contenuComplet.lignes || []).map((l) => l && l.id));
+      for (const [id, net] of Object.entries(ancien)) if (!presentes.has(id) && net !== null && net !== undefined && !(id in aEcrire)) aEcrire[id] = net;
     }
     if (aEcrire) {
       verifie(await sb.from("documents_nets").upsert({ document_id: ligne.id, entite_id: ligne.entite_id, nets: aEcrire }).select());
@@ -153,15 +163,34 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     ]));
     return parties.join("|");
   }
+  // Le même marqueur, tiré des lignes qu'on vient de lire : à l'ouverture tout le catalogue arrive de toute façon, le redemander à la base coûtait
+  // huit requêtes de plus sur quarante-deux. Comme elle : le nombre de lignes lues, et la plus récente modification (une date vide passe devant,
+  // comme dans un tri décroissant de Postgres). S'il différait quand même, la synchronisation suivante relirait le catalogue, sans rien manquer.
+  function empreinteDesLignes(lu) {
+    const instant = (d) => [Date.parse(d), String(d).replace(/[+Z].*$/, "").padEnd(32, "0")];
+    const apres = (a, b) => a[0] - b[0] || (a[1] > b[1] ? 1 : a[1] < b[1] ? -1 : 0);
+    return CATALOGUE.flatMap((t) => {
+      const dates = AVEC_DATE.includes(t) ? lu[t].map((r) => r.updated_at) : [];
+      const derniere = dates.some((d) => !d) ? "" : dates.reduce((m, d) => (m === "" || apres(instant(d), instant(m)) > 0 ? d : m), "");
+      return [`${t}:${lu[t].length}`, ...(AVEC_DATE.includes(t) ? [`${t}@${derniere}`] : [])];
+    }).join("|");
+  }
+  // Lue en plusieurs pages, une table peut avoir changé entre deux : une modification de la seconde page, plus récente, cacherait celle de la
+  // première (R438-01). Le marqueur reste alors inconnu, et la synchronisation suivante relit le catalogue avec un marqueur pris avant lui.
+  const luEnUneFois = (lu) => CATALOGUE.every((t) => lu[t].length < PAGE);
   let empreinte = null;
   let catalogueLuA = 0;
   let catalogueAChange = true;
   let enDeconnexion = false;
 
+  const parPages = (requete, table, tri) => {
+    const second = table in DEPARTAGE ? DEPARTAGE[table] : "id";
+    return second ? requete.order(tri).order(second) : requete.order(tri);
+  };
   async function toutes(table) {
     const lignes = [];
     for (let debut = 0; ; debut += PAGE) {
-      const page = verifie(await sb.from(table).select("*").order(TRI[table] || "created_at").range(debut, debut + PAGE - 1));
+      const page = verifie(await parPages(sb.from(table).select("*"), table, TRI[table] || "created_at").range(debut, debut + PAGE - 1));
       lignes.push(...page);
       if (page.length < PAGE) return lignes;
     }
@@ -191,6 +220,26 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   // seules lui sont rendues).
   let optionsLues = null;
   const optionLue = (cle) => optionsLues === null || optionsLues.includes(cle);
+  // L'option « whatsapp » trouvée à la lecture d'avant, dans ce navigateur : la boîte part alors avec les autres lectures à l'ouverture, sans
+  // attendre l'organisation (un aller-retour de moins). L'organisation relue décide toujours : option retirée, ce qui a été lu est jeté.
+  // Sans ce repère (première ouverture, organisation sans l'option), rien ne change : aucune requête vers ces tables.
+  const CLE_WHATSAPP = "gestion-option-whatsapp";
+  const whatsappVu = () => {
+    try {
+      return localStorage.getItem(CLE_WHATSAPP) === "1";
+    } catch {
+      return false;
+    }
+  };
+  const noterWhatsapp = (oui) => {
+    try {
+      if (oui === whatsappVu()) return;
+      if (oui) localStorage.setItem(CLE_WHATSAPP, "1");
+      else localStorage.removeItem(CLE_WHATSAPP);
+    } catch {
+      // stockage refusé : la boîte attend l'organisation, comme avant
+    }
+  };
   const optionsDe = (organisations) => [...new Set((organisations || []).flatMap((o) => (Array.isArray(o.options) ? o.options : [])))];
   const SANS_WHATSAPP = Object.freeze({ whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [], whatsapp_disponible: false, whatsapp_droits_en_base: null, whatsapp_propositions_disponible: false, whatsapp_tri_disponible: false, whatsapp_suivi_disponible: false, whatsapp_contacts_disponible: false, whatsapp_nom_disponible: false, whatsapp_rangement_disponible: false, whatsapp_attribution_disponible: false, whatsapp_pret_disponible: false, whatsapp_etapes_disponible: false });
   const sansWhatsApp = () => ({ ...SANS_WHATSAPP, whatsapp_conversations: [], whatsapp_propositions: [], whatsapp_reglages: [], whatsapp_compte_entites: [], whatsapp_comptes: [] });
@@ -198,7 +247,54 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
   // Boîte WhatsApp (migrations 58 et 59) : conversations, propositions de l'agent et réglage de réception. La base ne rend rien à qui n'est pas
   // administrateur de Secret ou de Taxi. Tant qu'une migration manque, on le dit à l'écran (`whatsapp_disponible`, `whatsapp_propositions_disponible`)
   // au lieu d'échouer. Les messages se lisent à l'ouverture d'une conversation (whatsappMessages), comme les documents d'un dossier.
+  // Au-delà de 500 conversations, les suivantes arrivent en arrière-plan (whatsapp-pages.mjs). Les colonnes sont celles de la dernière lecture réussie.
+  let colonnesConversations = null;
+  let rappelWhatsApp = null;
+  let conversationsCompletees = false;
+  const pageConversations = (colonnes, debut = 0) => sb.from("whatsapp_conversations").select(colonnes).order("dernier_message_le", { ascending: false, nullsFirst: false }).order("id").range(debut, debut + PAGE_CONVERSATIONS - 1);
+  const boite = boiteComplete({
+    lirePage: async (debut) => verifie(await pageConversations(colonnesConversations, debut)),
+    // Toutes, par pages : un changement en masse (ménage, reclassement) peut en toucher plus de 500.
+    lireChangees: async (depuis) => {
+      const lues = [];
+      for (;;) {
+        const l = verifie(await sb.from("whatsapp_conversations").select(colonnesConversations).gte("updated_at", depuis).order("updated_at", { ascending: false }).order("id").range(lues.length, lues.length + PAGE_CONVERSATIONS - 1));
+        lues.push(...l);
+        if (l.length < PAGE_CONVERSATIONS) return lues;
+      }
+    },
+    // Les identifiants que la personne lit maintenant (règles de la base), par pages de 1 000 et par curseur : rien n'est sauté si une ligne part.
+    lireIdentifiants: async () => {
+      const ids = [];
+      for (;;) {
+        const q = sb.from("whatsapp_conversations").select("id").order("id").limit(PAGE);
+        const dernier = ids[ids.length - 1];
+        const l = verifie(await (dernier === undefined ? q : q.gt("id", dernier)));
+        // Une réponse qui n'avance pas ne tournerait jamais en rond : la lecture échoue, comme une panne.
+        if (dernier !== undefined && l.length && !(l[0].id > dernier)) throw new Error("whatsapp_conversations : lecture qui n'avance pas");
+        ids.push(...l.map((x) => x.id));
+        if (l.length < PAGE) return ids;
+      }
+    },
+    // La boîte est complète : l'outil la relit comme à l'arrivée d'un message (écran, badge et filtres mis à jour sur place).
+    surComplet: () => (rappelWhatsApp ? rappelWhatsApp("whatsapp_conversations", {}) : (conversationsCompletees = true)),
+  });
+  // La personne connectée, lue sur l'appareil : la mémoire de la boîte lui appartient (R438-04).
+  const proprietaire = async () => {
+    if (!sb.auth || !sb.auth.getSession) return null;
+    const { data } = await sb.auth.getSession().catch(() => ({ data: null }));
+    return (data && data.session && data.session.user && data.session.user.id) || null;
+  };
+  // Déconnexion (bouton, partout, ou session perdue) : rien de ce qui a été lu ne reste, ni le repère de l'option dans ce navigateur.
+  function oublierLaPersonne() {
+    boite.oublier();
+    noterWhatsapp(false);
+    empreinte = null;
+    catalogueAChange = true;
+    optionsLues = null;
+  }
   async function lireWhatsApp() {
+    boite.pour(await proprietaire());
     const lire = async (table, requete) => {
       const { data, error } = await requete;
       if (!error) return data || [];
@@ -243,7 +339,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     const ATTRIBUTION = "assigne_a, assigne_le";
     let attributionDisponible = true;
     const lireConversations = async () => {
-      const requete = (colonnes) => sb.from("whatsapp_conversations").select([colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : "", attributionDisponible ? ATTRIBUTION : ""].filter(Boolean).join(", ")).order("dernier_message_le", { ascending: false, nullsFirst: false }).limit(500);
+      let colonnesLues = null;
+      const requete = (colonnes) => pageConversations((colonnesLues = [colonnes, pretDisponible ? PRET : "", pretDisponible && etapesDisponible ? ETAPES : "", typeDisponible ? TYPE : "", rangementDisponible ? RANGEMENT : "", attributionDisponible ? ATTRIBUTION : ""].filter(Boolean).join(", ")));
       const BASE = `${COLONNES}, reponses, tri, ${SUIVI}, ${APERCU}, ${CONTACTS}, nom_source`;
       const lireBase = () => requete(manquesDisponible ? `${BASE}, manque_le, bsuid, meme_client_que` : BASE);
       let r = await lireBase();
@@ -279,10 +376,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         triDisponible = false;
         return lire("whatsapp_conversations", requete(COLONNES));
       }
+      if (!r.error) colonnesConversations = colonnesLues;
       return lire("whatsapp_conversations", Promise.resolve(r));
     };
+    const complement = boite.complement();
+    complement.catch(() => {});
     const [conversations, propositions, reglages, droitsEnBase, compteEntites, comptesWa] = await Promise.all([
-      lireConversations(),
+      lireConversations().then(async (recentes) => {
+        const suite = await complement;
+        // Le compte a changé pendant la lecture : ces lignes sont celles de l'un ou de l'autre, elles ne complètent aucune mémoire.
+        if (!colonnesConversations || boite.pour(await proprietaire())) return recentes;
+        return boite.completer(recentes, suite);
+      }),
       lire("whatsapp_propositions", sb.from("whatsapp_propositions").select("id, cree_le, conversation_id, message_id, entite_id, statut, texte, langue, avertissements, entreprise_proposee, erreur, traitee_le, traitee_par_quoi").order("cree_le", { ascending: false }).limit(1000)),
       // Message de nuit (migration 132) : relu sans ses colonnes tant que la migration n'est pas appliquée.
       (async () => {
@@ -482,14 +587,18 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     if (canalWhatsApp) canalWhatsApp.arreter();
     const moi = canalFiable("gestion-whatsapp", tables, rappel, surEtat);
     canalWhatsApp = moi;
+    rappelWhatsApp = rappel;
+    if (conversationsCompletees) (conversationsCompletees = false), setTimeout(() => rappelWhatsApp === rappel && rappel("whatsapp_conversations", {}), 0);
     return () => {
       moi.arreter();
-      if (canalWhatsApp === moi) canalWhatsApp = null;
+      if (canalWhatsApp === moi) (canalWhatsApp = null), (rappelWhatsApp = null);
     };
   }
 
   return {
     mode: "supabase",
+    // Les gestes de la fiche dossier (migrations 265 à 267) : le code se charge à l'ouverture d'une fiche, pas au démarrage.
+    ...Object.fromEntries(["paiementRetirer", "paiementRetablir", "resteGarder", "resteRouvrir", "servicesAnnuler", "annulationDefaire", "annulationPrevenue", "servicesRetablir", "annexesDossier"].map((nom) => [nom, async (...a) => (await import("./store-supabase-fiche.mjs")).methodesFicheBase({ sb, verifie })[nom](...a)])),
     ecouter,
     ecouterWhatsApp,
     // L'Assistant en équipe (migration 133) : les conversations et les cartes de l'équipe en direct, sur un canal à part. Seul le nom de la
@@ -785,6 +894,15 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data || null;
     },
+    // D18 (b), migration 280 : remettre en attente une demande traitée. { ok, motif, demande } ; null si la base n'a pas encore la fonction.
+    async demandeSiteRouvrir(demandeId) {
+      const { data, error } = await sb.rpc("demande_site_rouvrir", { p_demande: demandeId });
+      if (error) {
+        if (error.code === "PGRST202" || error.code === "42883" || /does not exist|Could not find the function/i.test(error.message || "")) return null;
+        throw new Error(error.message);
+      }
+      return data || null;
+    },
     async whatsappRelierApresDemande(demandeId) {
       const { data, error } = await sb.rpc("whatsapp_relier_apres_demande", { p_demande: demandeId });
       if (error) {
@@ -867,6 +985,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         if (error && /fetch|network|retryable/i.test(`${error.name} ${error.message}`)) throw new Error(error.message);
         // Plus de session (jeton refusé, déconnexion depuis un autre appareil, mot de passe changé) : la copie ne doit plus être lisible par personne.
         effacerCopieHorsLigne();
+        oublierLaPersonne();
       }
       return data.session ? { id: data.session.user.id, email: data.session.user.email } : null;
     },
@@ -944,8 +1063,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const cartes = (cols) => sb.from("agent_cartes").select(cols).eq("conversation_id", id).order("cree_le", { ascending: true });
       const COL_CARTE = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le";
       const avecCartes = avant === null || avant === undefined;
-      let [m, c] = await Promise.all([messages("id, role, contenu, cree_le, auteur_id"), avecCartes ? cartes(`${COL_CARTE}, decide_par`) : { data: [], error: null }]);
+      let [m, c] = await Promise.all([messages("id, role, contenu, cree_le, auteur_id"), avecCartes ? cartes(`${COL_CARTE}, decide_par, resultat`) : { data: [], error: null }]);
       if (colonneAbsente(m.error, "auteur_id")) m = await messages("id, role, contenu, cree_le");
+      // `resultat` (migration 263) : ce qu'il faut pour annuler une carte d'argent.
+      if (avecCartes && colonneAbsente(c.error, "resultat")) c = await cartes(`${COL_CARTE}, decide_par`);
       if (avecCartes && colonneAbsente(c.error, "decide_par")) c = await cartes(COL_CARTE);
       if (m.error || c.error) throw new Error((m.error || c.error).message);
       const lus = m.data || [];
@@ -997,6 +1118,21 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error) return fonctionAbsente(error) ? { ok: true } : { ok: false, raison: "erreur" };
       return data || { ok: false };
     },
+    // Les problèmes de l'Assistant (migration 290) : lus selon la base (l'éditeur tout, les autres leurs discussions). { absente: true } tant que la
+    // migration manque, null si la lecture échoue.
+    async incidentsAssistant() {
+      const { data, error } = await sb.from("assistant_incidents").select("*").order("cree_le", { ascending: false }).limit(300);
+      if (error) return error.code === "42P01" || error.code === "PGRST205" ? { absente: true } : null;
+      return data || [];
+    },
+    async incidentAssistantNoter(id, { etat = null, cause = null, pr = null } = {}) {
+      const { data, error } = await sb.rpc("incident_assistant_noter", { p_id: id, p_etat: etat, p_cause: cause, p_pr: pr });
+      return error ? { erreur: error.code === "42501" ? "droit" : "base" } : data || { erreur: "base" };
+    },
+    async incidentAssistantSupprimer(id) {
+      const { data, error } = await sb.rpc("incident_assistant_supprimer", { p_id: id });
+      return error ? { erreur: error.code === "42501" ? "droit" : "base" } : data || { erreur: "base" };
+    },
     // « Écarter » : seulement une carte encore proposée, que personne d'autre ne valide en ce moment. Sans la migration : la mise à jour d'avant.
     async agentEcarterCarte(id) {
       const { data, error } = await sb.rpc("ecarter_agent_carte", { p_carte: id });
@@ -1006,9 +1142,50 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data || { ok: false };
     },
+    // Une carte d'argent (migration 263) : l'argent et la carte s'écrivent ensemble ou pas du tout. Sans `geste` : annuler ce que la carte a écrit.
+    async agentArgent(id, geste = null, defaire = null) {
+      return verifieAvecCode(await sb.rpc("agent_argent", { p_carte: id, p_geste: geste, p_defaire: defaire }));
+    },
+    // Une carte d'annulation (migration 270, au-dessus de services_annuler de la 267) : les services, la facture et le dossier s'écrivent ensemble ou pas du tout.
+    // `geste` : { motif, services: [{ id, vu, lignes }], documents: [{ id, vu, contenu }] } ; les contenus partent SANS prix nets (comme tout document). Sans `geste` : défaire.
+    async agentAnnulation(id, geste = null) {
+      const sans = geste && Array.isArray(geste.documents) ? { ...geste, documents: geste.documents.map((x) => ({ ...x, contenu: separerNets(x.contenu).contenu })) } : geste;
+      return verifieAvecCode(await sb.rpc("agent_annulation", { p_carte: id, p_geste: sans }));
+    },
+    // Les services d'un dossier tels qu'ils sont en base maintenant (statut, version) : la carte d'annulation les relit avant d'écrire.
+    async reservationsDuDossier(dossierId) {
+      return verifie(await sb.from("reservations").select("*").eq("dossier_id", dossierId));
+    },
+    // Défaire une carte hors argent (migration 271) : garder de quoi revenir en arrière à la validation, puis marquer la carte défaite.
+    // Les cartes de correction et de fusion (migrations 301 et 302) : écrire, ou défaire sans geste.
+    async agentCorrection(id, geste = null) {
+      return verifieAvecCode(await sb.rpc("agent_correction", { p_carte: id, p_geste: geste }));
+    },
+    async agentFusion(id, geste = null) {
+      return verifieAvecCode(await sb.rpc("agent_fusion", { p_carte: id, p_geste: geste }));
+    },
+    async agentNoterDefaire(id, defaire) {
+      return verifieAvecCode(await sb.rpc("agent_noter_defaire", { p_carte: id, p_defaire: defaire }));
+    },
+    async agentMarquerDefait(id) {
+      return verifieAvecCode(await sb.rpc("agent_marquer_defait", { p_carte: id }));
+    },
+    // « Ce que l'Assistant a fait » (#/agent/historique) : les cartes validées de l'entreprise que la base laisse voir (les miennes, ou celles de l'équipe pour l'administration),
+    // les plus récentes d'abord. Aucune migration : agent_cartes garde déjà qui a décidé, quand, et ce qui a été écrit (resultat).
+    async agentHistorique(entiteId, limite = 100) {
+      const cols = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le, decide_par, resultat, agent_conversations!inner(entite_id)";
+      let r = await sb.from("agent_cartes").select(cols).eq("statut", "validee").eq("agent_conversations.entite_id", entiteId).order("decide_le", { ascending: false, nullsFirst: false }).limit(limite);
+      if (colonneAbsente(r.error, "resultat")) r = await sb.from("agent_cartes").select(cols.replace(", resultat", "")).eq("statut", "validee").eq("agent_conversations.entite_id", entiteId).order("decide_le", { ascending: false, nullsFirst: false }).limit(limite);
+      return (verifie(r) || []).map(({ agent_conversations: _, ...carte }) => carte);
+    },
+    // Le message au client est ouvert : l'annulation ne se défait plus d'un clic.
+    async agentAnnulationMessage(id) {
+      return verifieAvecCode(await sb.rpc("agent_annulation_message", { p_carte: id }));
+    },
     async agentCarte(id, statut) {
       const COL_CARTE = "id, conversation_id, genre, titre, donnees, avertissements, statut, cree_le, decide_le";
-      let r = await sb.from("agent_cartes").update({ statut }).eq("id", id).select(`${COL_CARTE}, decide_par`).single();
+      let r = await sb.from("agent_cartes").update({ statut }).eq("id", id).select(`${COL_CARTE}, decide_par, resultat`).single();
+      if (colonneAbsente(r.error, "resultat")) r = await sb.from("agent_cartes").update({ statut }).eq("id", id).select(`${COL_CARTE}, decide_par`).single();
       if (colonneAbsente(r.error, "decide_par")) r = await sb.from("agent_cartes").update({ statut }).eq("id", id).select(COL_CARTE).single();
       return verifie(r);
     },
@@ -1063,6 +1240,42 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.rpc("memoire_oublier", { p_id: id });
       if (error) throw new Error(error.message);
       return data;
+    },
+    // ---- Procédures de l'assistant (migration 310) ----
+    // Écran et carte de l'Assistant, avec la session (RLS : lecture par qui utilise l'Assistant, écriture par l'administratrice). null sans la
+    // migration.
+    async proceduresLister(entiteId) {
+      if (!optionLue("assistant")) return [];
+      const { data, error } = await sb.from("agent_procedures").select("id, entite_id, titre, quand, corps, actif, source, cree_le, modifie_le").eq("entite_id", entiteId).order("titre", { ascending: true }).limit(300);
+      if (error) return /agent_procedures|schema cache|does not exist/i.test(error.message || "") ? null : verifie({ data, error });
+      return data || [];
+    },
+    async procedureCreer(entiteId, valeurs, source = "ecran") {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
+      const { titre, quand, corps, actif = true } = valeurs;
+      const { data, error } = await sb.from("agent_procedures").insert({ entite_id: entiteId, titre, quand, corps, actif, source }).select("id").single();
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    // `vuLe` : la version lue. Changée entre-temps : rien n'est écrasé.
+    async procedureModifier(id, valeurs, vuLe = null) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
+      const patch = Object.fromEntries(["titre", "quand", "corps", "actif"].filter((k) => valeurs[k] !== undefined).map((k) => [k, valeurs[k]]));
+      let q = sb.from("agent_procedures").update(patch).eq("id", id);
+      if (vuLe) q = q.eq("modifie_le", vuLe);
+      const { data, error } = await q.select("id, modifie_le");
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) {
+        const { data: la } = await sb.from("agent_procedures").select("modifie_le").eq("id", id).maybeSingle();
+        throw new Error(la && vuLe && la.modifie_le !== vuLe ? "procedure_refusee:changee" : "procedure_non_permise");
+      }
+      return data[0];
+    },
+    async procedureSupprimer(id) {
+      const { data, error } = await sb.from("agent_procedures").delete().eq("id", id).select("id");
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) throw new Error("procedure_non_permise");
+      return true;
     },
     // ---- Salaires (migrations 211 et 212) ----
     // Données personnelles : lues à l'ouverture de l'écran seulement, jamais avec le reste. null sans les migrations.
@@ -1156,6 +1369,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         return { erreur: "hors_ligne" };
       }
     },
+    // Signaler, retours et journal d'usage (lot du 06.12.2026, migrations 275 à 277) : l'accès se charge à la demande, avec le client de la session.
+    retoursAcces: async () => (await import("./retours-acces.mjs")).creerAcces({ sb, config }),
     // Table des temps de trajet de référence (migration 52). null tant que la table manque.
     async tempsTrajets(entiteId) {
       const { data, error } = await sb.from("temps_trajets").select("id, entite_id, de, vers, cle, mode, duree_min, ferry, marge_min, source, source_date, a_verifier, origine, maj_le").eq("entite_id", entiteId).order("de").limit(2000);
@@ -1372,6 +1587,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async deconnecter() {
       enDeconnexion = true;
+      oublierLaPersonne();
       effacerCopieHorsLigne();
       try {
         verifie(await sb.auth.signOut({ scope: "local" }).then(({ error }) => ({ data: null, error })));
@@ -1383,6 +1599,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // « Déconnecter tous mes appareils » : un geste à part, pour un téléphone perdu ou un compte utilisé sur un appareil prêté.
     async deconnecterPartout() {
       enDeconnexion = true;
+      oublierLaPersonne();
       effacerCopieHorsLigne();
       // signOut ne lève pas d'exception sur une erreur réseau : il renvoie `error`. On la lève, sinon le bouton ferait croire que les appareils sont fermés.
       try {
@@ -1399,18 +1616,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       let nouvelle = empreinte;
       // Marqueur lu avant le catalogue : un changement survenu pendant la lecture sera vu à la synchronisation suivante.
       // Un marqueur illisible (coupure, droit retiré) ne fait pas échouer la synchronisation : on relit simplement le catalogue.
-      // Au premier chargement, tout est relu de toute façon : le marqueur part en même temps que les tables (un aller-retour de moins à
-      // l'ouverture, 19.11.2026), toujours lancé avant elles.
-      const marqueur = empreinteCatalogue().then((e) => e, () => null);
+      // Au premier chargement, tout est relu de toute façon : le marqueur se tire des lignes lues, sans rien demander à la base (empreinteDesLignes).
       const ouverture = !reutilisable;
       if (!ouverture) {
-        nouvelle = await marqueur;
+        nouvelle = await empreinteCatalogue().then((e) => e, () => null);
         relire = relire || nouvelle === null || nouvelle !== empreinte;
       }
       const tables = ["entites", "profils", "roles", "membres", ...CHARGEES.filter((t) => relire || !CATALOGUE.includes(t))];
       // Toutes les lectures partent ensemble (elles étaient faites l'une après l'autre).
       // WhatsApp attend l'organisation (une lecture courte, en même temps que les autres) : sans l'option, la boîte n'est pas demandée.
       const organisationsLues = lireOrganisations();
+      const whatsappAvance = optionsLues === null && whatsappVu() ? lireWhatsApp().catch(() => null) : null;
       const [lues, resumeLignes, taches, reglagesLignes, site, organisations, partages, whatsapp] = await Promise.all([
         Promise.all(tables.map((t) => toutes(t))),
         toutes("dossiers_resume"),
@@ -1423,9 +1639,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         lireSite(),
         organisationsLues,
         lirePartages(),
-        organisationsLues.then((orgs) => {
+        organisationsLues.then(async (orgs) => {
           optionsLues = optionsDe(orgs);
-          return optionLue("whatsapp") ? lireWhatsApp() : sansWhatsApp();
+          noterWhatsapp(optionLue("whatsapp"));
+          return optionLue("whatsapp") ? (await whatsappAvance) || lireWhatsApp() : sansWhatsApp();
         }),
       ]);
       tables.forEach((t, i) => (out[t] = lues[i]));
@@ -1433,7 +1650,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       out.partages_clients = partages.partages_clients;
       out.clients = avecNomsLies(out.clients, partages.lies);
       Object.assign(out, site, whatsapp);
-      if (ouverture) nouvelle = await marqueur;
+      if (ouverture) nouvelle = luEnUneFois(out) ? empreinteDesLignes(out) : null;
       if (!relire) for (const t of CATALOGUE) out[t] = ancien[t];
       else {
         empreinte = nouvelle;
@@ -1542,6 +1759,59 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // ni l'autre tant que la capacité n'est pas là : aucun geste sans effet.
       return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
     },
+    // Toutes les parts validées sur des fiches, tous relevés confondus (colonnes lisibles en direct, migration 205) : les questions de la comptabilité
+    // partent de la fiche et demandent si la banque la prouve.
+    async banquePartsFiches(organisationId) {
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const page = verifie(await sb.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").eq("organisation_id", organisationId).eq("statut", "valide").not("cible_id", "is", null).order("id").range(debut, debut + 999)) || [];
+        lignes.push(...page);
+        if (page.length < 1000) return lignes;
+      }
+    },
+    // Réponses gardées (migration 261). null : table pas encore là, l'écran ne propose ni « C'est normal » ni « Pas encore ».
+    async comptaReponses(entiteIds) {
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const { data, error } = await sb.from("comptabilite_reponses").select("*").in("entite_id", entiteIds).order("id").range(debut, debut + 999);
+        if (error) {
+          if (error.code === "42P01" || error.code === "PGRST205") return null;
+          throw new Error(error.message);
+        }
+        lignes.push(...data);
+        if (data.length < 1000) return lignes;
+      }
+    },
+    // Une réponse entière en une transaction (migration 261) : mouvements, fiches et réponses gardées, ou rien. « compta_change » : quelqu'un a changé ce que la
+    // personne regardait.
+    async comptaRepondre(p) {
+      return verifieAvecCode(await sb.rpc("compta_repondre", { p_reponse: p }));
+    },
+    // Refusé ou pas encore installé : null, on ne sait pas, donc rien n'est « introuvable ». Une lecture ratée est une erreur, pas un manque de droits.
+    async banqueDevisesCachees(organisationId) {
+      const { data, error } = await sb.rpc("banque_devises_cachees", { p_organisation: organisationId });
+      if (fonctionInexistante(error) || (error && error.code === "42501")) return null;
+      return verifie({ data, error }) || [];
+    },
+    // Redemander : la réponse gardée s'efface, la question revient. Une ligne que le rôle ne peut pas effacer ne disparaît pas en silence.
+    async comptaRedemander(entiteId, cle) {
+      const lignes = verifie(await sb.from("comptabilite_reponses").delete().eq("entite_id", entiteId).eq("cle", cle).select("id"));
+      if (!lignes.length) throw new Error("compta_change");
+    },
+    async banquePartsDisparues(organisationId) {
+      const { data, error } = await sb.rpc("banque_parts_disparues", { p_organisation: organisationId });
+      if (fonctionInexistante(error)) return [];
+      return (verifie({ data, error }) || []).map((x) => (typeof x === "string" ? x : x.banque_parts_disparues));
+    },
+    // Ce que la Banque a appris d'un compte ou d'un nom (migration 203) : à qui il est.
+    async banqueContreparties(organisationId) {
+      const lignes = [];
+      for (let debut = 0; ; debut += 1000) {
+        const page = verifie(await sb.from("banque_contreparties").select("id, banque, compte, nom_cle, genre, client_id, partenaire_id").eq("organisation_id", organisationId).order("id").range(debut, debut + 999)) || [];
+        lignes.push(...page);
+        if (page.length < 1000) return lignes;
+      }
+    },
     // Écrit sur une ligne privée (commission, reçu) seulement si elle est encore telle que l'écran l'a lue : la table n'a pas de version, la
     // condition porte sur les montants et la date de solde. Un encaissement noté entre-temps n'est jamais écrasé. Trace : journal (migration 37).
     async modifierNetSi(id, patch, lu) {
@@ -1553,7 +1823,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async banqueRpc(nom, args) {
       if (!/^banque_[a-z_]+$/.test(nom)) throw new Error("rpc");
-      return verifie(await sb.rpc(nom, args));
+      return verifieAvecCode(await sb.rpc(nom, args));
     },
     // La fonction « banque » : { action, compte_id, ... }. Rend { statut, corps } sans lever pour un refus attendu (contrôles, alertes).
     async banqueFonction(corps) {
@@ -1612,14 +1882,30 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
       return verifieAvecCode(await sb.rpc("nets_payer", { p_lignes: lignes, p_lot: lot, p_date: date, p_moyen: moyen, p_note: note })) || [];
     },
+    // La réponse à une sortie en banque en attente sur un service (migration 255) : « même paiement » ou « autre paiement ».
+    // `rapprochement` : la sortie à laquelle la personne répond (R462-09) ; absent, toutes celles qui attendent sur le service.
+    async netsTrancherSorties({ reservation_id, vu, meme, rapprochement = null }) {
+      return verifieAvecCode(await sb.rpc("nets_trancher_sorties", { p_reservation: reservation_id, p_vu: vu, p_meme: !!meme, p_rapprochement: rapprochement })) || [];
+    },
+    // Les sorties en attente des nets de l'entreprise, une par une (migration 255) : [{ net_id, rapprochement, montant, date_sortie }].
+    // null seulement quand la fonction n'existe pas : l'écran retombe sur le total de banque_nets_sortis. Une lecture ratée est une erreur, jamais
+    // « rien n'attend » : « Payer » s'ouvrirait alors qu'une sortie attend (R465-D02).
+    async netsSortiesEnAttente(entiteId) {
+      const { data, error } = await sb.rpc("nets_sorties_en_attente", { p_entite: entiteId });
+      if (error) {
+        if (fonctionInexistante(error)) return null;
+        throw Object.assign(new Error(error.message), { code: error.code || "" });
+      }
+      return data || [];
+    },
     // Ce que la banque a déjà sorti pour les nets de l'entreprise (migration 217, banque_nets_sortis) : [{ net_id, montant, dernier }].
-    // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) ou refus : aucune sortie, l'écran du
-    // dû s'affiche comme sans la Banque.
+    // La base ne rend que les nets que la personne lit déjà. Fonction absente (base sans la 217) : aucune sortie, l'écran du dû s'affiche comme
+    // sans la Banque. Toute autre erreur remonte : une lecture ratée ne veut pas dire « rien n'est sorti » (R465-D02).
     async banqueNetsSortis(entiteId) {
       const { data, error } = await sb.rpc("banque_nets_sortis", { p_entite: entiteId });
       if (error) {
-        if (!fonctionAbsente(error)) console.warn("banque_nets_sortis", error.message);
-        return [];
+        if (fonctionInexistante(error)) return [];
+        throw Object.assign(new Error(error.message), { code: error.code || "" });
       }
       return data || [];
     },
@@ -1646,6 +1932,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     },
     async fiduciaireCalcul(reservationId) {
       return verifie(await sb.rpc("fiduciaire_calcul", { p_res: reservationId }));
+    },
+    // Le prix de vente d'un dossier en devise étrangère, dans la devise de l'entreprise (migration 285). `vu` : ce qui était affiché.
+    async fiduciaireVenteConvertie(reservationId, montant, vu = null) {
+      return verifie(await sb.rpc("fiduciaire_vente_convertie", { p_res: reservationId, p_montant: montant, p_vu: vu }));
     },
     // Relevés mensuels par partenaire (migration 207). La liste vaut null tant que la migration n'est pas appliquée : l'écran l'explique.
     async relevesListe(entiteId, mois) {
@@ -1743,14 +2033,36 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       for (let i = 0; i < ids.length; i += 100) out.push(...(verifie(await sb.from("reservations_nets").select("*").in("reservation_id", ids.slice(i, i + 100))) || []));
       return out;
     },
+    // L'état de ces services en base (annulé, payé sur place, dossier annulé), relu avant d'ouvrir la fenêtre « Payer » (refonte D17) : un collègue a pu
+    // annuler le service depuis l'affichage. Les droits de la personne s'appliquent comme pour toute lecture.
+    async etatReservations(ids) {
+      const lignes = [];
+      for (let i = 0; i < ids.length; i += 100) lignes.push(...(verifie(await sb.from("reservations").select("id, statut, paye_sur_place, dossier_id").in("id", ids.slice(i, i + 100))) || []));
+      const dossiers = [...new Set(lignes.map((x) => x.dossier_id))];
+      const annules = new Map();
+      for (let i = 0; i < dossiers.length; i += 100) for (const d of verifie(await sb.from("dossiers").select("id, annule").in("id", dossiers.slice(i, i + 100))) || []) annules.set(d.id, !!d.annule);
+      return lignes.map((x) => ({ ...x, paye_sur_place: !!x.paye_sur_place, dossier_annule: annules.get(x.dossier_id) === true }));
+    },
     async resumeDossier(id) {
       const d = verifie(await sb.from("dossiers").select("*").eq("id", id).maybeSingle());
       if (!d) return null;
       return fusion(d, verifie(await sb.from("dossiers_resume").select("*").eq("dossier_id", id).maybeSingle()));
     },
     async dossierComplet(id) {
-      const [dossier, documents, paiements] = await Promise.all([this.resumeDossier(id), sb.from("documents").select("*").eq("dossier_id", id).order("created_at"), sb.from("paiements").select("*").eq("dossier_id", id).order("date")]);
-      return { dossier, documents: await avecNets(verifie(documents)), paiements: verifie(paiements) };
+      const [dossier, documents, paiements, annexes] = await Promise.all([this.resumeDossier(id), sb.from("documents").select("*").eq("dossier_id", id).order("created_at"), sb.from("paiements").select("*").eq("dossier_id", id).order("date"), this.annexesDossier(id)]);
+      return { dossier, documents: await avecNets(verifie(documents)), paiements: verifie(paiements), ...annexes };
+    },
+    // Documents et paiements de plusieurs dossiers d'un coup (options des services listés), avec les mêmes nets que dossierComplet.
+    async documentsDesDossiers(ids) {
+      const documents = [];
+      const paiements = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const lot = ids.slice(i, i + 50);
+        const [d, p] = await Promise.all([sb.from("documents").select("*").in("dossier_id", lot).order("created_at"), sb.from("paiements").select("*").in("dossier_id", lot).order("date")]);
+        documents.push(...verifie(d));
+        paiements.push(...verifie(p));
+      }
+      return { documents: await avecNets(documents), paiements };
     },
     async documentComplet(docId) {
       const doc = verifie(await sb.from("documents").select("dossier_id").eq("id", docId).maybeSingle());
@@ -1759,10 +2071,16 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async paiementsPeriode({ entiteId, du, au }) {
       return verifie(await sb.from("paiements").select("*").eq("entite_id", entiteId).gte("date", du).lte("date", au).order("date"));
     },
+    // Des paiements précis (le relevé de la fiduciaire) : par identifiant, sans fenêtre de dates qui en oublierait un ancien.
+    async paiementsParIds(ids) {
+      const out = [];
+      for (let i = 0; i < ids.length; i += 100) out.push(...(verifie(await sb.from("paiements").select("*").in("id", ids.slice(i, i + 100))) || []));
+      return out;
+    },
     async tousDocuments(entiteId) {
       const lignes = [];
       for (let debut = 0; ; debut += PAGE) {
-        const page = verifie(await sb.from("documents").select("*").eq("entite_id", entiteId).order("created_at").range(debut, debut + PAGE - 1));
+        const page = verifie(await sb.from("documents").select("*").eq("entite_id", entiteId).order("created_at").order("id").range(debut, debut + PAGE - 1));
         lignes.push(...(await avecNets(page)));
         if (page.length < PAGE) return lignes;
       }
@@ -1770,7 +2088,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     async tousPaiements(entiteId) {
       const lignes = [];
       for (let debut = 0; ; debut += PAGE) {
-        const page = verifie(await sb.from("paiements").select("*").eq("entite_id", entiteId).order("date").range(debut, debut + PAGE - 1));
+        const page = verifie(await sb.from("paiements").select("*").eq("entite_id", entiteId).order("date").order("id").range(debut, debut + PAGE - 1));
         lignes.push(...page);
         if (page.length < PAGE) return lignes;
       }
@@ -1820,11 +2138,15 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie(await sb.rpc("analyse_faits", { e: entiteId, debut, fin, jour, parties: parties || null }));
     },
     // Journal d'activité : les plus récentes d'abord, par pages (le journal peut devenir très long).
-    async journal({ entiteId, table, userId, avant, limite = 50 }) {
-      let q = sb.from("journal").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).limit(limite);
+    // `depuis` et `jusque` bornent les dates. La suite repart de la dernière ligne lue (instant et numéro) : un import ou une transaction
+    // donnent le même instant à plusieurs lignes, l'instant seul en sautait à la coupure d'une page.
+    async journal({ entiteId, table, userId, depuis, jusque, avant, avantId, limite = 50 }) {
+      let q = sb.from("journal").select("*").eq("entite_id", entiteId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limite);
       if (table) q = q.eq("table_name", table);
       if (userId) q = q.eq("user_id", userId);
-      if (avant) q = q.lt("created_at", avant);
+      if (depuis) q = q.gte("created_at", depuis);
+      if (jusque) q = q.lt("created_at", jusque);
+      if (avant) q = avantId == null ? q.lt("created_at", avant) : q.or(`created_at.lt."${avant}",and(created_at.eq."${avant}",id.lt.${Number(avantId)})`);
       const lignes = verifie(await q);
       const noms = new Map((await sb.rpc("equipe_de", { e: entiteId })).data?.map((p) => [p.user_id, p.nom || p.email]) || []);
       return lignes.map((l) => ({ ...l, auteur: noms.get(l.user_id) || null }));
@@ -2017,6 +2339,72 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.from("quotas_journal").select("id, organisation_id, le, par, avant, apres").order("le", { ascending: false }).limit(limite);
       if (error && (error.code === "42P01" || error.code === "PGRST205")) return [];
       return verifie({ data, error }) || [];
+    },
+    // ---- Effacer une personne, conservation, départ (migrations 248 et 249) ----
+    // { clients, conversations, distincts, noms, saisi, choix, essai, jeton } → l'aperçu ou le reçu, ou { refus }. null sans la migration.
+    async effacerPersonne({ clients = [], conversations = [], distincts = [], noms = [], saisi = null, choix = {}, essai = true, jeton = null }) {
+      const { data, error } = await sb.rpc("effacer_personne", { p_clients: clients, p_conversations: conversations, p_distincts: distincts, p_essai: essai, p_jeton: jeton, p_noms: noms, p_saisi: saisi, p_choix: choix });
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    // { dossiers, documents } : combien de jours ils se restaurent vraiment. 90 avant la migration 248, ou si la lecture échoue : la durée la plus longue ne fait perdre personne.
+    async delaisCorbeille(entiteId) {
+      const { data, error } = await sb.rpc("delais_corbeille", { p_entite: entiteId });
+      return error ? { dossiers: 90, documents: 90 } : data;
+    },
+    // Pour la confirmation de suppression : { jours en corbeille, factures: [numéro], releves: [AAAA-MM] } déjà émis pour la fiduciaire. null avant la migration 248.
+    async dossierSuppression(dossierId) {
+      const { data, error } = await sb.rpc("dossier_suppression", { p_dossier: dossierId });
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    async effacementsFaits() {
+      const { data, error } = await sb.rpc("effacements_faits");
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    // Les fichiers effacés en base attendent dans une file que personne ne peut lire. L'API du stockage les efface d'ici, par lots, puis la base vérifie
+    // elle-même ce qu'il en reste. S'arrête quand un tour n'avance plus : l'écran le dit et propose de réessayer.
+    async viderFichiers(organisationId = null) {
+      let effaces = 0;
+      for (let tour = 0; tour < 100; tour++) {
+        const liste = avecCode(await sb.rpc("fichiers_a_vider", { p_org: organisationId })) || [];
+        if (!liste.length) return { effaces, restent: 0 };
+        for (const seau of [...new Set(liste.map((f) => f.seau))]) await sb.storage.from(seau).remove(liste.filter((f) => f.seau === seau).map((f) => f.chemin));
+        const b = avecCode(await sb.rpc("fichiers_vides", { p_fichiers: liste, p_org: organisationId }));
+        effaces += b.effaces;
+        if (!b.effaces) return { effaces, restent: b.restent };
+      }
+      return { effaces, restent: -1 };
+    },
+    async conservationLire() {
+      const { data, error } = await sb.rpc("conservation_lire");
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    async conservationRegler({ durees = {}, active = null }) {
+      return avecCode(await sb.rpc("conservation_regler", { p_durees: durees, p_active: active }));
+    },
+    async fermetureEtat() {
+      const { data, error } = await sb.rpc("fermeture_etat");
+      return fonctionAbsente(error) ? null : avecCode({ data, error });
+    },
+    async demanderFermeture(nom) {
+      return avecCode(await sb.rpc("demander_fermeture", { p_nom: nom }));
+    },
+    async annulerFermeture() {
+      return avecCode(await sb.rpc("annuler_fermeture"));
+    },
+    async exportTables() {
+      return avecCode(await sb.rpc("export_tables"));
+    },
+    async exportPage(table, depuis, lignes) {
+      return avecCode(await sb.rpc("export_page", { p_table: table, p_depuis: depuis, p_lignes: lignes })) || [];
+    },
+    async exportFichier(seau, chemin) {
+      return avecCode(await sb.storage.from(seau).download(chemin));
+    },
+    async noterExport(manquants) {
+      return avecCode(await sb.rpc("noter_export", { p_manquants: manquants }));
+    },
+    async effacerOrganisation({ organisation, nom = null, essai = true, jeton = null, sansExport = false }) {
+      return avecCode(await sb.rpc("effacer_organisation", { p_org: organisation, p_nom: nom, p_essai: essai, p_jeton: jeton, p_sans_export: sansExport }));
     },
   };
 }

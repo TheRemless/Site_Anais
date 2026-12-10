@@ -181,7 +181,7 @@ test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le
   const racine = new URL("../supabase/functions/", import.meta.url);
   const tous = (dossier) => fs.readdirSync(dossier, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tous(new URL(`${e.name}/`, dossier)) : /\.(ts|js|mjs)$/.test(e.name) ? [new URL(e.name, dossier)] : []));
   const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const RECOIT_LE_CLIENT = { "agent/boucle.js": "client passé par agent/index.ts et whatsapp/reponse.ts" };
+  const RECOIT_LE_CLIENT = { "agent/boucle.js": "client passé par agent/index.ts et whatsapp/reponse.ts", "agent/relecture.js": "client passé par agent/boucle.js, après le quota et le plafond du mois (agent/index.ts)" };
   const appelants = [];
   const fautifs = [];
   for (const u of tous(racine)) {
@@ -195,7 +195,7 @@ test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le
   }
   assert.deepEqual(fautifs, [], "appel au fournisseur sans contrôle du quota (_socle/quota.js)");
   // Le relevé : si un nouveau fichier appelle le fournisseur, il apparaît ici et la liste se met à jour consciemment.
-  assert.deepEqual(appelants.sort(), ["agent/boucle.js", "agent/index.ts", "assistant/index.ts", "banque/index.ts", "whatsapp/reponse.ts", "whatsapp/suivi.ts"]);
+  assert.deepEqual(appelants.sort(), ["agent/boucle.js", "agent/index.ts", "agent/relecture.js", "assistant/index.ts", "banque/index.ts", "retours/index.ts", "whatsapp/reponse.ts", "whatsapp/suivi.ts"]);
   // Le témoin : le contrôle reconnaît bien un appel sans quota.
   assert.ok(/new Anthropic\s*\(/.test("const a = new Anthropic({ apiKey })") && !/\b(reserverQuota|quotaWhatsapp)\s*\(/.test("const a = new Anthropic({ apiKey })"));
   // Le témoin de la mutation de la relecture : un fetch vers une adresse en variable, avec la clé lue dans l'environnement, est repéré.
@@ -213,7 +213,7 @@ test("R399-05 : un compte éditeur sans entreprise règle les quotas sous « Opt
 // R399-07 : les fonctions à redéployer avec ce lot sont toutes celles dont l'empaquetage contient _socle/quota.js (par les imports, de
 // proche en proche). La liste est celle de l'ordre de mise en ligne de la PR : une fonction oubliée (whatsapp-preparer) garderait l'ancien
 // contrôle, sans quota d'agence.
-export const FONCTIONS_A_DEPLOYER_L9 = ["agent", "ameliorations", "assistant", "banque", "rappels", "whatsapp", "whatsapp-preparer"];
+export const FONCTIONS_A_DEPLOYER_L9 = ["agent", "ameliorations", "assistant", "banque", "rappels", "retours", "whatsapp", "whatsapp-preparer"];
 test("R399-07 : chaque fonction qui embarque _socle/quota.js est dans la liste à déployer, et rien d'autre", () => {
   const racine = new URL("../supabase/functions/", import.meta.url);
   const vus = new Map();

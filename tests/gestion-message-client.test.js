@@ -61,7 +61,8 @@ test("fiche du dossier : « Demande du site du {date} » et le bouton, seulement
   assert.match(bloc, /demandesDuDossier\(etat\.db\.demandes_site, d\.id\)/);
   assert.match(bloc, /tr\("Demande du site du \{date\}"/);
   assert.match(bloc, /boutonMessageClient\(x\)/);
-  assert.match(v, /blocDemandesSite\(d\),\n\s+resume,/);
+  // Refonte fidèle (07.12.2026) : sous la tête de la fiche, avant le bandeau d'annulation et la grille.
+  assert.match(v, /blocDemandesSite\(d\),\n\s+bandeauAnnule,/);
   assert.ok(FR_EN["Demande du site du {date}"]);
   // La fiche ne charge pas tout l'écran des demandes.
   assert.doesNotMatch(v, /from "\.\/demandes-site\.mjs"/);

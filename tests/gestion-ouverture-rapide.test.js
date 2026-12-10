@@ -28,11 +28,16 @@ test("build : la page annonce un point d'entrée regroupé et ses morceaux, tous
   for (const css of ["app", "document"]) assert.match(index, new RegExp(`<link rel="stylesheet" href="b/${css}-[0-9a-f]{10}\\.css">`));
 });
 
-test("build : un nom empreinté porte le contenu exact de sa source (feuilles de style), les adresses relatives restent justes", () => {
+test("build : la feuille publiée dit exactement les règles de sa source, sans ses commentaires ni ses blancs ; les adresses relatives restent justes", () => {
   construit();
   const index = lire("index.html");
   const app = index.match(/href="(b\/app-[0-9a-f]{10}\.css)"/)[1];
-  assert.equal(lire(app), fs.readFileSync(path.join(RACINE, "src/gestion/css/app.css"), "utf8"));
+  // Les deux, réécrites par esbuild sans rien optimiser : mêmes règles, même ordre, mêmes valeurs.
+  const esbuild = createRequire(import.meta.url)("esbuild");
+  const aPlat = (css) => esbuild.transformSync(css, { loader: "css", legalComments: "none" }).code;
+  const source = fs.readFileSync(path.join(RACINE, "src/gestion/css/app.css"), "utf8");
+  assert.equal(aPlat(lire(app)), aPlat(source));
+  assert.ok(lire(app).length < source.length * 0.85, "commentaires et blancs retirés");
   for (const u of lire(app).matchAll(/url\(["']?(\.\.\/[^"')]+)["']?\)/g)) assert.ok(fs.existsSync(path.join(SITE, "b", u[1])), u[1]);
 });
 
@@ -48,10 +53,22 @@ test("build : le service worker reçoit la liste exacte des fichiers regroupés 
   construit();
   const sw = lire("sw.js");
   const liste = JSON.parse(sw.match(/const PRECHARGE = (\[[^\]]*\]);/)[1]);
-  // Gardé d'avance : exactement ce que la page charge pour le premier écran. Les écrans à la demande se gardent la première fois qu'ils servent.
+  // Gardé d'avance : ce que la page annonce, plus le code de l'accueil, chargé pendant la lecture de la base (import() de app.mjs), et rien d'autre.
+  // Les autres écrans se gardent la première fois qu'ils servent.
   const index = lire("index.html");
-  const premier = [...index.matchAll(/(?:href|src)="(b\/[^"]+)"/g)].map((m) => m[1]).sort();
-  assert.deepEqual([...liste].sort(), premier);
+  const premier = [...index.matchAll(/(?:href|src)="(b\/[^"]+)"/g)].map((m) => m[1]);
+  for (const f of premier) assert.ok(liste.includes(f), `${f} gardé`);
+  const importes = (f) => [...lire(f).matchAll(/(?:from|import)"\.\/([^"]+\.js)"/g)].map((m) => `b/${m[1]}`);
+  const accueil = liste.find((f) => /^b\/dashboard-/.test(f));
+  assert.ok(accueil, "l'accueil est gardé d'avance");
+  // La colonne de droite d'Aujourd'hui (06.12.2026) s'importe après l'affichage de la journée : son code est gardé d'avance avec celui de l'accueil.
+  const cote = liste.find((f) => /^b\/aujourdhui-cote-/.test(f));
+  assert.ok(cote, "la colonne d'Aujourd'hui est gardée d'avance");
+  const deLAccueil = new Set([accueil, cote]);
+  for (const f of deLAccueil) importes(f).forEach((i) => deLAccueil.add(i));
+  assert.deepEqual(liste.filter((f) => !premier.includes(f) && !deLAccueil.has(f)), liste.filter((f) => /formulaires-taches-/.test(f)), "rien d'un autre écran");
+  for (const f of deLAccueil) assert.ok(liste.includes(f), `${f}, importé par l'accueil, gardé`);
+  assert.equal(new Set(liste).size, liste.length, "une fois chacun");
   assert.ok(!liste.some((f) => /html2canvas|analyses-|admin-/.test(f)), "pas d'écran rare téléchargé d'avance");
   const { empreinteRegroupes } = createRequire(import.meta.url)("../scripts/regrouper-gestion.cjs");
   assert.match(sw, new RegExp(`const VERSION_APP = "${empreinteRegroupes(SITE).version}";`), "la version du service worker suit tous les fichiers regroupés");
@@ -100,10 +117,10 @@ test("sources : imports écrits en entier (le regroupement les suit), service wo
   assert.match(fs.readFileSync(path.join(RACINE, ".eleventy.js"), "utf8"), /await regrouperGestion\(\{ source: path\.join\(__dirname, "src\/gestion"\), sortie: path\.join\(dir\.output, "gestion"\) \}\);/);
 });
 
-test("données : à l'ouverture, le marqueur du catalogue part avec les tables (un aller-retour de moins) ; le journal n'est jamais lu au démarrage", () => {
+test("données : à l'ouverture, aucune requête de marqueur du catalogue (tiré des lignes lues) ; le journal n'est jamais lu au démarrage", () => {
   const store = fs.readFileSync(path.join(RACINE, "src/gestion/js/store-supabase.mjs"), "utf8");
-  assert.match(store, /const marqueur = empreinteCatalogue\(\)\.then\(\(e\) => e, \(\) => null\);/);
-  assert.match(store, /if \(!ouverture\) \{\n\s+nouvelle = await marqueur;/);
+  assert.match(store, /if \(!ouverture\) \{\n\s+nouvelle = await empreinteCatalogue\(\)/);
+  assert.match(store, /if \(ouverture\) nouvelle = luEnUneFois\(out\) \? empreinteDesLignes\(out\) : null;/);
   const charger = store.slice(store.indexOf("async charger("), store.indexOf("async inserer("));
   assert.ok(!/journal/.test(charger), "le journal se lit à l'écran Journal seulement");
 });

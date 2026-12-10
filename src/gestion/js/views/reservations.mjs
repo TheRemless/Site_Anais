@@ -1,33 +1,36 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
-import { messageRefus } from "./paiement-partenaire.mjs";
-import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
+import { messageRefus } from "../refus-paiement.mjs";
+import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres } from "./champs.mjs";
 import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { estRetourDepart, resumeTrajet, libelleSelonTrajet } from "../trajet-calc.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
-import { h, champ, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE } from "../calc.mjs";
+import { h, champ, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone, entreeMontant } from "../ui.mjs";
+import { formatMontant, formatNombre, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE } from "../calc.mjs";
 import { MODELES_VOUCHER, SANS_VOUCHER, modeleChoisi, typeVoucherDeduit, typeTransfert, valeursFigees } from "../operations-calc.mjs";
 import { SIEGES_MAX } from "../creation-voucher-calc.mjs";
 import { siegesLus, siegesTotal, siegesChoisis, detailsAvecSieges, siegesAChoisir } from "../sieges-calc.mjs";
-import { commissionDuPartenaire } from "../courses-partenaire-calc.mjs";
+import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { STATUTS_RESERVATION, statutReservation, reservationsDepuisDocument, rattachementsDepuisDocument, rolesDuService, variablesMessage, personnesTexte, dateTexte, typeVoucher, champsVoucherDe, bebesDemandes, TITRES_VOUCHER, datesDepuisReservations, descriptionService, ecartReservation, contenuSansReservation, contenuAvecSurPlace, contenuAvecReservation, contenuAvecServiceDuplique, hotelEtChambre, attenduDepuisFacture, modeParDefaut, commissionPrevue as commissionPrevue_, lieuParDefaut, notePasseport, alerteAvantVeille, dateFinService, locationEnCours, cleMessageReservation, langueClient, optionsDuService, texteOptionService } from "../operations-calc.mjs";
 import { personnesSelonDossier, personnesPourService } from "../dossier-gestes-calc.mjs";
-import { venteDuTarif } from "../demande-calc.mjs";
-import { choisirPrestation } from "./choix-prestation.mjs";
+import { venteDuTarif } from "../demande-base.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { CONTENU_DEFAUT, messagesDefautPour } from "../defauts.mjs";
 import { vide, barreFiltres, lienDossier } from "./commun.mjs";
 import { ouvrirMessage } from "./messages.mjs";
-import { prix, voitNets } from "./partenaires.mjs";
-import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
+import { prix, voitNets } from "./prix.mjs";
+import { tr, N_, pluriel, langueActive, localeActive } from "../i18n.mjs";
 import { commissionsPartenaire, libelleClient, libelleUnite, quantiteParDefaut, prixVenteFige, estPrestationOption } from "../partenaires-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
 import { puceMode, regleCommissionDe } from "./mode-reglement.mjs";
 import { champsNetsChanges } from "../nets-reservation-calc.mjs";
-import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, appliquerChangements, questionAnnulation, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
+// Le montant compris et les phrases de refus se chargent à l'ouverture du formulaire : le premier écran n'a pas de place pour eux.
+const champMontant = () => import("./champ-montant.mjs");
+import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
+import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, appliquerChangements, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
 export { synchroniserDatesDossier };
 import { ouvrirFeuilleDuJour } from "./feuille-jour.mjs";
 import { gestesPrestataire } from "./prestataire.mjs";
@@ -37,7 +40,7 @@ import { gestePrincipal, entreesMenu, groupesMenu, comparaisonEnregistrement } f
 import { commissionARecalculer, recalculerUneCommission, ecartCommissionRecue } from "./recalcul-commission.mjs";
 import { saisieRapideNet } from "./saisie-net.mjs";
 import { texteCorrection } from "../encaisser-calc.mjs";
-import { proposerAnnulationDossier } from "./annulation-dossier.mjs";
+import { oublierPartiel } from "../encaisser-calc.mjs";
 import { blocOptionsReservation } from "./options-reservation.mjs";
 
 export const pastilleReservation = (code) => h("span", { class: `statut r-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), (STATUTS_RESERVATION[code] ? tr(STATUTS_RESERVATION[code]) : code));
@@ -61,27 +64,20 @@ export function messageClient(r, cle = "confirmation", { surEnvoi = null } = {})
 
 // Le service a eu lieu : il sort des retards et des à confirmer (confirmée, avec la date de ce constat).
 // Changer le statut d'une réservation d'un geste, sans ouvrir le formulaire complet.
-// Annuler un service d'un geste : la facture est mise à jour (ou laissée telle quelle, au choix) et le prestataire peut être prévenu. Renvoie true si c'est fait.
+// Annuler un service : une seule fenêtre (services au choix, motif, lignes de la facture, nouveau total avant de valider), chargée à la demande. Rend true quand elle s'ouvre.
 async function annulerService(r, apres) {
   try {
-    let retirer = false;
-    if (lieeFacture(r)) {
-      await chargerDossier(r.dossier_id);
-      const choix = await questionAnnulation(r, etat.db.documents.filter((x) => x.dossier_id === r.dossier_id));
-      if (choix === null) return false;
-      retirer = choix === "retirer";
-    }
-    if (retirer) {
-      const suivi = await suivreFacture(r, { statut: "annule" }, { avant: {}, apres: {}, retirer: true, dejaConfirme: true });
-      if (!suivi) return false;
-      await appliquerChangements(suivi.changements);
-    }
-    await modifier("reservations", r.id, { statut: "annule" });
-    await synchroniserDatesDossier(r.dossier_id);
-    // Dernier service actif du dossier : le dossier lui-même est proposé à l'annulation.
-    await proposerAnnulationDossier(r);
-    apres();
-    return true;
+    return !!(await (await import("./annuler-services.mjs")).ouvrirAnnulation({ dossierId: r.dossier_id, cible: r.id, apres }));
+  } catch (err) {
+    toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+    return false;
+  }
+}
+
+// Rétablir un service annulé : la même fenêtre, avec ce service déjà coché (ses lignes reviennent sur la facture).
+async function retablirService(r, apres) {
+  try {
+    return !!(await (await import("./annuler-services.mjs")).ouvrirRetablissement({ dossierId: r.dossier_id, cible: r.id, apres }));
   } catch (err) {
     toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
     return false;
@@ -92,6 +88,8 @@ async function annulerService(r, apres) {
 async function appliquerStatut(r, valeur, apres) {
   if (valeur === statutReservation(r.statut)) return true;
   if (valeur === "annule") return annulerService(r, apres);
+  // Un service annulé qui reprend passe par « Rétablir » : sans cela ses lignes restaient hors de la facture.
+  if (statutReservation(r.statut) === "annule") return retablirService(r, apres);
   try {
     await modifier("reservations", r.id, { statut: valeur });
     apres();
@@ -118,8 +116,16 @@ function choisirStatut(r, apres) {
 }
 
 // Fenêtre de modification complète de la réservation.
-function ouvrirModification(r, apres) {
+// `champ` : ce qui manque au service, demandé par un autre écran. Le curseur s'y pose.
+const CHAMPS_VISES = { prix: "r-vente", prestataire: "r-part", net: "r-net", date: "r-date", commission: "r-com" };
+export function ouvrirModification(r, apres, champ = null) {
   const fermer = modal(tr("Réservation"), formulaireReservation(r, () => (fermer(), apres())), { brouillon: `reservation:${r.id}` });
+  const vise = champ && document.getElementById(CHAMPS_VISES[champ]);
+  if (!vise) return;
+  const replie = vise.closest("details");
+  if (replie) replie.open = true;
+  vise.focus();
+  vise.scrollIntoView({ block: "center" });
 }
 
 // Menu « … » d'une carte : les gestes qui ne sont pas le geste principal.
@@ -205,7 +211,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const er = r.statut !== "annule" && r.paye_sur_place ? ecartCommissionRecue(r) : null;
   // Partenaire payé d'avance (case de sa fiche) : à reverser au prestataire avant la veille du départ, sauf départ d'un lieu exclu sur la fiche.
   const trajetBateau = r.trajet_id ? etat.db.trajets.find((t) => t.id === r.trajet_id) : null;
-  const enCours = r.statut !== "annule" && locationEnCours(r, aujourdhui());
+  const enCours = r.statut !== "annule" && locationEnCours(r, jourLocal());
   const avantVeille = alerteAvantVeille(r, { partenaire: partenaireDe(r.partenaire_id), trajet: trajetBateau, paye: !!(n && n.net_prevu !== null && n.net_prevu !== undefined && Number(n.net_paye || 0) >= Number(n.net_prevu)) });
   // Un seul geste principal par carte (l'étape suivante) ; le reste est dans le menu « … ».
   const gestes = ecrit ? gestesPrestataire(r, { apres }) : { faire: {} };
@@ -218,11 +224,13 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const GESTES = {
     changer: [tr("Changer le jour, l'heure ou les personnes"), gestes.faire.changer],
     rappel: [tr("Rappels avant le départ"), () => naviguer(`#/reservation/${r.id}`)],
-    message_client: [tr("Message client"), () => messageClient(r, cleMessageReservation(r, aujourdhui()))],
+    message_client: [tr("Message client"), () => messageClient(r, cleMessageReservation(r, jourLocal()))],
     modifier: [tr("Modifier"), () => ouvrirModification(r, apres)],
     dupliquer: [tr("Dupliquer"), () => dupliquerService(r, apres)],
     // Taxi : la Booking confirmation (D12).
-    voucher: [modeTaxi() ? (voucherEnvoye ? tr("Renvoyer la Booking confirmation") : tr("Envoyer la Booking confirmation")) : voucherEnvoye ? tr("Renvoyer le voucher") : tr("Envoyer le voucher"), () => vx && envoyerVoucher(vx)],
+    voucher: [modeTaxi() ? (voucherEnvoye ? tr("Renvoyer la confirmation de réservation") : tr("Envoyer la confirmation de réservation")) : voucherEnvoye ? tr("Renvoyer le voucher") : tr("Envoyer le voucher"), () => vx && envoyerVoucher(vx)],
+    annuler: [tr("Annuler le service"), () => annulerService(r, apres)],
+    retablir: [tr("Rétablir le service"), () => retablirService(r, apres)],
     statut: [tr("Changer le statut"), () => choisirStatut(r, apres)],
   };
   const principal = gestePrincipal(ctx);
@@ -238,25 +246,25 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
         boutonMenu
       )
     : null;
-  return h(
-    "div",
-    { class: !principal && boutonMenu ? "carte-lien statique menu-en-haut" : "carte-lien statique" },
-    h("span", { class: "carte-titre" }, avecDossier ? lienDossier(r.libelle, r.dossier_id) : r.libelle),
-    // Groupée sous le titre de son jour, la carte ne répète pas la date (audit mobile n° 19).
-    h("span", { class: "carte-droite" }, jourEnTitre ? null : h("strong", null, r.date_service ? formatDate(r.date_service) : tr("Date à fixer")), r.heure_pickup ? h("span", null, tr("à {heure_pickup}", { heure_pickup: r.heure_pickup })) : null),
-    principal ? null : boutonMenu,
-    h("span", { class: "carte-sous" }, [avecDossier && c ? nomClient(c) : "", nomPartenaire(r.partenaire_id), personnesTexte(r.personnes, langueActive()), r.lieu_pickup, resumeTrajet(r)].filter(Boolean).join(" · ")),
+  // Ce que la carte dit sous le service (options, note, motif d'annulation, location en cours, écart avec la facture, voucher modifié, à payer
+  // avant la veille, commission) : le même dans la liste des réservations et dans la fiche du dossier.
+  const alertes = [
     // Les options du service (Koh Ha extension…) : leur nom, le nombre et le prix client, jamais le net.
     ...optionsDuService(r, etat.db.documents, (id) => etat.db.prestations.find((x) => x.id === id) || null).map((o) => h("span", { class: "carte-sous carte-option" }, texteOptionService(o, (n) => formatMontant(n, o.devise || reglages().devise || ""), tr("offert")))),
     r.notes ? h("span", { class: "carte-sous" }, r.notes) : null,
+    // Annulé : le motif noté à l'annulation (fenêtre « Annuler »).
+    r.statut === "annule" && r.details && r.details.annule_motif ? h("span", { class: "carte-sous carte-annule" }, tr("Annulé : {motif}", { motif: r.details.annule_motif })) : null,
     // Une location commencée et pas encore rendue : ni en retard ni à confirmer, l'avis et la commission attendent le retour.
-    enCours ? h("div", { class: "etat-en-cours", role: "status" }, dateFinService(r) === aujourdhui() ? tr("Location en cours, retour aujourd'hui") : tr("Location en cours jusqu'au {date}", { date: formatDate(dateFinService(r)) })) : null,
+    enCours ? h("div", { class: "etat-en-cours", role: "status" }, dateFinService(r) === jourLocal() ? tr("Location en cours, retour aujourd'hui") : tr("Location en cours jusqu'au {date}", { date: formatDate(dateFinService(r)) })) : null,
     !e
       ? null
       : e.retiree
         ? h("div", { class: "ecart-facture", role: "status" }, tr("La ligne de cette réservation a été retirée du document."))
-        : h("div", { class: "ecart-facture", role: "status" }, h("ul", null, e.champs.map((c) => h("li", null, texteEcart(c, ((etat.db.documents.find((x) => x.dossier_id === r.dossier_id && x.type === "facture") || {}).contenu || {}).devise || reglages().devise || "")))), ecrit ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: () => aligner(r, e, apres) }, tr("Aligner sur la facture")), peut("documents.ecrire") && e.champs.length ? h("button", { class: "secondaire petit", type: "button", onclick: () => alignerFacture(r, e, apres) }, tr("Mettre la facture comme la réservation")) : null) : null),
-    voucherModifie ? h("div", { class: "ecart-facture", role: "status" }, modeTaxi() ? tr("Booking confirmation modifiée depuis l'envoi du {date} : renvoyez-la au client.", { date: formatDate(vx.envoi.le) }) : tr("Voucher modifié depuis l'envoi du {date} : renvoyez-le au client.", { date: formatDate(vx.envoi.le) })) : null,
+        : avecDossier
+          ? h("div", { class: "ecart-facture", role: "status" }, h("ul", null, e.champs.map((c) => h("li", null, texteEcart(c, ((etat.db.documents.find((x) => x.dossier_id === r.dossier_id && x.type === "facture") || {}).contenu || {}).devise || reglages().devise || "")))), ecrit ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: () => aligner(r, e, apres) }, tr("Aligner sur la facture")), peut("documents.ecrire") && e.champs.length ? h("button", { class: "secondaire petit", type: "button", onclick: () => alignerFacture(r, e, apres) }, tr("Mettre la facture comme la réservation")) : null) : null)
+          // Dans la fiche du dossier (maquette D) : une ligne « Différent de la facture · Voir », le détail et les deux gestes dedans.
+          : h("details", { class: "ecart-facture svc-ecart" }, h("summary", null, h("span", null, tr("Différent de la facture")), h("span", { class: "svc-ecart-voir" }, tr("Voir"))), h("ul", null, e.champs.map((c) => h("li", null, texteEcart(c, ((etat.db.documents.find((x) => x.dossier_id === r.dossier_id && x.type === "facture") || {}).contenu || {}).devise || reglages().devise || "")))), ecrit ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: () => aligner(r, e, apres) }, tr("Aligner sur la facture")), peut("documents.ecrire") && e.champs.length ? h("button", { class: "secondaire petit", type: "button", onclick: () => alignerFacture(r, e, apres) }, tr("Mettre la facture comme la réservation")) : null) : null),
+    voucherModifie ? h("div", { class: "ecart-facture", role: "status" }, modeTaxi() ? tr("Confirmation de réservation modifiée depuis l'envoi du {date} : renvoyez-la au client.", { date: formatDate(vx.envoi.le) }) : tr("Voucher modifié depuis l'envoi du {date} : renvoyez-le au client.", { date: formatDate(vx.envoi.le) })) : null,
     avantVeille ? h("div", { class: "ecart-facture", role: "status" }, tr("À payer au prestataire avant le {date} (la veille du départ) : {partenaire} peut annuler si ce n'est pas payé.", { date: formatDate(avantVeille.avant), partenaire: nomPartenaire(r.partenaire_id) })) : null,
     er ? h("div", { class: "ecart-facture", role: "status" }, tr("Commission reçue {recue} (prévue {prevue}), mais la règle du partenaire donne {attendue}. Les montants reçus ne sont pas modifiés : vérifiez le net du tarif ou la règle.", { recue: prix(er.recue === null ? er.prevue : er.recue), prevue: prix(er.prevue), attendue: prix(er.attendue) })) : null,
     n && n.commission_corrigee_le ? h("p", { class: "carte-sous mention-correction" }, texteCorrection(n, prix)) : null,
@@ -264,15 +272,87 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     // Net ou commission manquants : un champ et Enregistrer, sans ouvrir la fiche (17.11.2026). Quand la règle du partenaire donne la commission,
     // « Recalculer la commission » ci-dessus suffit. Seulement dans le dossier : l'agenda et la liste des réservations restent des listes de travail.
     cc || avecDossier ? null : saisieRapideNet(r, { apres }),
+  ].filter(Boolean);
+  const carte = h(
+    "div",
+    { class: !principal && boutonMenu ? "carte-lien statique menu-en-haut" : "carte-lien statique" },
+    h("span", { class: "carte-titre" }, avecDossier ? lienDossier(r.libelle, r.dossier_id) : r.libelle),
+    // Groupée sous le titre de son jour, la carte ne répète pas la date (audit mobile n° 19).
+    h("span", { class: "carte-droite" }, jourEnTitre ? null : h("strong", null, r.date_service ? formatDate(r.date_service) : tr("Date à fixer")), r.heure_pickup ? h("span", null, tr("à {heure_pickup}", { heure_pickup: r.heure_pickup })) : null),
+    principal ? null : boutonMenu,
+    h("span", { class: "carte-sous" }, [avecDossier && c ? nomClient(c) : "", nomPartenaire(r.partenaire_id), personnesTexte(r.personnes, langueActive()), r.lieu_pickup, resumeTrajet(r)].filter(Boolean).join(" · ")),
+    ...alertes,
     h(
       "span",
       { class: "carte-pied" },
-      h("span", null, r.statut === "annule" ? pastilleReservation("annule") : null, r.reference_partenaire ? h("span", { class: "tag" }, r.reference_partenaire) : null, r.paye_sur_place ? h("span", { class: "tag" }, tr("Sur place")) : null, !r.paye_sur_place && n && n.net_prevu != null ? h("span", { class: "tag" }, n.net_paye != null ? tr("net {prix}, payé", { prix: prix(n.net_prevu) }) : tr("net {prix}", { prix: prix(n.net_prevu) })) : null, voucherEnvoye ? h("span", { class: "tag" }, tr("Voucher envoyé")) : null, avecDossier && d ? h("a", { class: "tag", href: `#/dossier/${d.id}` }, d.ref) : null)
+      h("span", null, r.statut === "annule" ? pastilleReservation("annule") : null, r.reference_partenaire ? h("span", { class: "tag" }, r.reference_partenaire) : null, r.paye_sur_place ? h("span", { class: "tag" }, tr("Sur place")) : null, !r.paye_sur_place && n && n.net_prevu != null ? h("span", { class: "tag" }, n.net_paye != null ? tr("net {prix}, payé", { prix: prix(n.net_prevu) }) : tr("net {prix}", { prix: prix(n.net_prevu) })) : null, voucherEnvoye ? h("span", { class: "tag" }, tr("Voucher envoyé")) : null, vx && r.details && r.details.prevenu_hotel ? apresLazy((m) => m.pastilleDeListe(r, voucherModifie)) : null, avecDossier && d ? h("a", { class: "tag", href: `#/dossier/${d.id}` }, d.ref) : null)
     ),
     barre
   );
+  if (avecDossier) return carte;
+  // Dans la fiche d'un dossier (refonte fidèle à la maquette, 07.12.2026) : une ligne par service. Le jour et l'heure en gras, le prix à droite
+  // avec le net ou la commission pour qui voit les nets, le titre souligné qui ouvre les gestes du service (modifier, changer le jour, annuler…),
+  // les personnes et le lieu, le prestataire et le règlement, puis l'état du voucher, qui est lui-même le geste. Les alertes de la carte restent dessous.
+  const annule = statutReservation(r.statut) === "annule";
+  const fait = !!r.date_service && dateFinService(r) < jourLocal();
+  const netPrevu = voitNets() && n && n.net_prevu !== null && n.net_prevu !== undefined ? n.net_prevu : null;
+  const comPrevue = voitNets() && n && n.commission_prevue !== null && n.commission_prevue !== undefined ? n.commission_prevue : null;
+  const vente = r.montant_vente !== null && r.montant_vente !== undefined && Number(r.montant_vente) > 0 && peut("finances.voir") ? r.montant_vente : null;
+  const menuGestes = Object.fromEntries(menu.map((k) => [k, GESTES[k]]));
+  const libelleConf = (envoye, aRenvoyer) => (modeTaxi() ? (aRenvoyer ? tr("Confirmation à renvoyer") : envoye ? tr("Confirmation envoyée") : tr("Confirmation à envoyer")) : aRenvoyer ? tr("Voucher à renvoyer") : envoye ? tr("Voucher envoyé") : tr("Voucher à envoyer"));
+  // L'état du voucher en couleur (à envoyer, envoyé, non envoyé, annulé) et, tant qu'il est à envoyer, le bouton qui l'envoie.
+  // Le bouton d'envoi reste là tant que le voucher est dû, même sans date ou une fois le service passé : le menu du titre ne le porte pas
+  // (c'est le geste principal de la carte, retiré du menu par entreesMenu).
+  const du = !!vx && !annule && (!voucherEnvoye || voucherModifie);
+  const boutonEnvoi = du && ecrit ? h("button", { class: "secondaire petit svc-envoyer", type: "button", onclick: () => envoyerVoucher(vx) }, voucherModifie ? (modeTaxi() ? tr("Renvoyer la confirmation de réservation") : tr("Renvoyer le voucher")) : modeTaxi() ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")) : null;
+  const etatVoucher = annule
+    ? h("span", { class: "svc-etat-t alerte" }, tr("Annulé"))
+    : !vx
+      ? null
+      : !r.date_service
+        ? [h("span", { class: "svc-etat-t attention" }, tr("Date à fixer")), boutonEnvoi]
+        : fait
+          ? [h("span", { class: "svc-etat-t doux" }, voucherEnvoye && !voucherModifie ? libelleConf(true, false) : modeTaxi() ? tr("Confirmation non envoyée") : tr("Voucher non envoyé")), boutonEnvoi]
+          : voucherEnvoye && !voucherModifie
+            ? h("span", { class: "svc-etat-t ok" }, libelleConf(true, false))
+            : [h("span", { class: "svc-etat-t attention" }, libelleConf(false, voucherModifie)), boutonEnvoi];
+  // Sans voucher (agence) : le geste principal de la carte, en petit, à la place de l'état.
+  const geste = !vx && principal && !annule ? h("button", { class: "secondaire petit", type: "button", onclick: GESTES[principal][1] }, GESTES[principal][0]) : null;
+  const reglement = modeExcursions() && !modeTaxi() ? (r.paye_sur_place ? tr("paiement sur place") : tr("payé chez nous")) : "";
+  return h(
+    "div",
+    { class: `svc${annule ? " annulee" : ""}${fait ? " passe" : ""}` },
+    h("span", { class: "svc-quand" }, h("strong", null, r.date_service ? jourRelatif(r.date_service) : h("span", { class: "attention" }, tr("Date à fixer"))), r.heure_pickup ? h("small", { class: "num" }, String(r.heure_pickup).slice(0, 5)) : null),
+    h(
+      "span",
+      { class: "svc-prix num" },
+      vente !== null ? h("strong", null, formatNombre(vente)) : null,
+      vente !== null && r.paye_sur_place && !modeTaxi() ? h("small", null, tr("sur place")) : null,
+      netPrevu !== null && !r.paye_sur_place ? h("small", { class: "svc-net" }, n.net_paye != null ? tr("net {montant}, payé", { montant: formatNombre(netPrevu) }) : tr("net {montant}", { montant: formatNombre(netPrevu) })) : null,
+      comPrevue !== null && r.paye_sur_place ? h("small", { class: "svc-net" }, tr("commission {montant}", { montant: formatNombre(comPrevue) })) : null
+    ),
+    h(
+      "span",
+      { class: "svc-corps" },
+      menu.length
+        ? h("button", { class: "svc-titre", type: "button", "aria-haspopup": "dialog", "aria-label": tr("Plus d'actions : {libelle}", { libelle: r.libelle }), title: tr("Modifier ou annuler ce service"), onclick: () => ouvrirMenu(r, menuGestes) }, r.libelle)
+        : h("span", { class: "svc-titre statique" }, r.libelle),
+      h("small", { class: "svc-lieux" }, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup, resumeTrajet(r)].filter(Boolean).join(" · ") || null),
+      h("small", { class: "svc-qui" }, [nomPartenaire(r.partenaire_id), reglement].filter(Boolean).join(", "), r.reference_partenaire ? h("span", { class: "tag" }, r.reference_partenaire) : null),
+      vx && r.details && r.details.prevenu_hotel ? apresLazy((m) => m.pastilleDeListe(r, voucherModifie)) : null,
+      alertes.length ? h("span", { class: "svc-alertes" }, alertes) : null
+    ),
+    h("span", { class: "svc-etat" }, etatVoucher, geste)
+  );
 }
 
+
+// D19 : « Prévenu par l'hôtel, à confirmer » à côté du voucher d'un client sans numéro tant qu'il n'est pas parti (la note n'est pas un envoi : l'alerte reste), chargé à la demande.
+const apresLazy = (f) => {
+  const zone = h("span", null);
+  import("./voucher-envoi-blocage.mjs").then((m) => zone.append(f(m)));
+  return zone;
+};
 
 // Dupliquer un service : une fenêtre demande le jour du double, puis ses lignes sont copiées sur la facture (ou le devis qui les porte) avec ce jour, et sa
 // réservation est une copie de l'originale (même prestataire, pickup, net et commission prévus), avec les personnes et le prix que portent
@@ -333,11 +413,25 @@ export async function dupliquerService(r, apres) {
   );
 }
 
-export const listeReservations = (rs, opts) => h("ul", { class: "cartes" }, rs.map((r) => h("li", { class: "carte" }, carteReservation(r, opts))));
+// Les options et « Voucher modifié depuis l'envoi » se lisent sur la facture, que les listes ne chargent pas : elle est lue après l'affichage, puis
+// les cartes des dossiers lus sont redessinées. Lecture ratée : la carte reste sans options, l'envoi du voucher et la feuille du jour réessaient.
+export function listeReservations(rs, opts) {
+  const ul = h("ul", { class: "cartes" }, rs.map((r) => h("li", { class: "carte", "data-reservation": r.id }, carteReservation(r, opts))));
+  chargerDocumentsDe(rs).then((lus) => {
+    if (lus.size) [...ul.children].forEach((li, i) => lus.has(rs[i].dossier_id) && li.replaceChildren(carteReservation(rs[i], opts)));
+  }).catch((err) => console.warn("options des services", err));
+  return ul;
+}
 
 // Supprime une réservation. En mode excursions la facture est la source du dossier : les lignes du service en sortent aussi, sinon elles
 // resteraient facturées et affichées (date, prestataire, note sur place) pour un service qui n'existe plus. Renvoie true si c'est fait.
 async function supprimerReservation(r) {
+  // Relue avant d'être réécrite : la copie en mémoire (lue pour les options des listes) peut dater.
+  try {
+    if (modeExcursions()) await chargerDossier(r.dossier_id);
+  } catch (err) {
+    return toast(tr("Suppression impossible : {message}", { message: err.message }), true), false;
+  }
   const factures = modeExcursions() ? etat.db.documents.filter((x) => x.dossier_id === r.dossier_id && (x.type === "facture" || x.type === "facture_locale")) : [];
   const changements = factures.map((doc) => ({ doc, suite: contenuSansReservation(doc.contenu, r, { nomPartenaire }) })).filter((x) => x.suite);
   const principale = changements.find((x) => x.doc.type === "facture");
@@ -364,6 +458,8 @@ async function supprimerReservation(r) {
 
 // Nombre saisi au clavier du téléphone : la virgule décimale est acceptée.
 const nb = (v) => num(String(v ?? "").trim().replace(",", "."));
+// Un montant (vente, net, commission) : « 1.800 » et « 1,800 » sont mille huit cents (montant-calc.mjs). null : vide ou illisible.
+const argent = (v) => lireMontant(v).valeur ?? null;
 
 // Deux personnes sur la même réservation : les champs changés d'un seul côté se gardent, un champ changé des deux côtés est soumis au choix.
 const ETIQUETTES_RESERVATION = { libelle: N_("Prestation"), partenaire_id: N_("Partenaire"), prestation_id: N_("Tarif du catalogue"), statut: N_("Statut"), reference_partenaire: N_("Référence du partenaire"), date_service: N_("Date du service"), heure_pickup: N_("Heure de pickup"), lieu_pickup: N_("Lieu de pickup"), personnes: N_("Personnes"), notes: N_("Notes"), montant_vente: N_("Montant vendu"), paye_sur_place: N_("Paiement") };
@@ -408,8 +504,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const statut = h("select", { id: "r-statut" }, Object.entries(STATUTS_RESERVATION).map(([v, l]) => h("option", { value: v }, tr(l))));
   statut.value = statutReservation(r.statut);
   const reference = h("input", { id: "r-ref", value: r.reference_partenaire || "", placeholder: tr("Numéro donné par le partenaire") });
-  const vente = saisie(h("input", { id: "r-vente", value: r.montant_vente ?? "" }), "montant");
+  const vente = entreeMontant({ id: "r-vente", value: r.montant_vente ?? "" });
   const venteInitiale = vente.value;
+  // Le montant compris sous les quatre champs : posé en fin de formulaire, rappelé quand le code remplit un champ.
+  let majCompris = () => {};
   // Les options du service (26.11.2026) : leur prix se change ici, comme celui du service ; « Vendu au client » suit.
   // Taxi : la course suit sa propre facture (suivreCourseTaxi), sans options à modifier ici.
   const blocOptions = modeExcursions() && !modeTaxi() && (peut("finances.voir") || (Array.isArray(r.options_ajout) && r.options_ajout.length)) ? blocOptionsReservation(r, { vente, personnes: () => ({ adultes: num(adultes.value) || 0, enfants: num(enfants.value) || 0 }), devise: reglages().devise || "THB" }) : null;
@@ -460,13 +558,13 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
       // Une location « par jour » se compte en jours, pas en personnes.
       const quantite = choisi.unite === "day" ? Math.max(1, Number((r.details || {}).jours) || 1) : quantiteParDefaut(choisi.unite, { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
       // « Vendu au client » compte le service et ses options (relecture de la PR 359) : le nouveau tarif, plus les options gardées.
-      if ((!venteSaisie || !peut("partenaires.prix")) && choisi.prix_vente !== null && choisi.prix_vente !== undefined) vente.value = String(Math.round((Number(choisi.prix_vente) * quantite + (blocOptions ? blocOptions.somme() : 0)) * 100) / 100);
+      if ((!venteSaisie || !peut("partenaires.prix")) && choisi.prix_vente !== null && choisi.prix_vente !== undefined) (vente.value = String(Math.round((Number(choisi.prix_vente) * quantite + (blocOptions ? blocOptions.somme() : 0)) * 100) / 100)), majCompris();
       proposerCommission();
     }
     if (blocOptions) blocOptions.tarif(choisi ? choisi.id : null);
     majAideTarif();
   });
-  const netPrevu = saisie(h("input", { id: "r-net", value: n && n.net_prevu != null ? n.net_prevu : "" }), "montant");
+  const netPrevu = entreeMontant({ id: "r-net", value: n && n.net_prevu != null ? n.net_prevu : "" });
   // Le net payé ne se saisit plus ici (relecture R404-14) : payer et annuler passent par « À payer aux partenaires », où la base
   // vérifie ce que la personne a vu, verrouille le service et garde chaque versement. Ici, on le lit.
   const netPayeLu = n && n.net_paye != null ? tr("{montant}, payé le {date}", { montant: prix(n.net_paye), date: n.paye_le ? formatDate(n.paye_le) : tr("date non notée") }) : tr("Rien de payé");
@@ -475,17 +573,17 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const liee = !!(r.ligne_id || (r.details && r.details.lignes_ids && r.details.lignes_ids.length));
   const surPlace = puceMode({ id: "r-place", valeur: modeReglement(r), onchange: () => (majCommission(), proposerCommission()) });
   const estSurPlace = () => surPlace.valeur() === SUR_PLACE;
-  const commissionPrevue = saisie(h("input", { id: "r-com", value: n && n.commission_prevue != null ? n.commission_prevue : "" }), "montant");
-  const commissionRecue = saisie(h("input", { id: "r-com-recue", value: n && n.commission_recue != null ? n.commission_recue : "" }), "montant");
-  const commissionLe = h("input", { id: "r-com-le", type: "date", value: (n && n.commission_recue_le) || "" });
+  const commissionPrevue = entreeMontant({ id: "r-com", value: n && n.commission_prevue != null ? n.commission_prevue : "" });
+  const commissionRecue = entreeMontant({ id: "r-com-recue", value: n && n.commission_recue != null ? n.commission_recue : "" });
+  const commissionLe = h("input", { id: "r-com-le", type: "date", max: jourLocal(), value: (n && n.commission_recue_le) || "", onchange: () => erreurChamp(commissionLe, null) });
   const regleCommission = h("span", null);
   // La commission attendue se calcule d'après la règle chiffrée du partenaire tant qu'on ne l'a pas saisie soi-même.
   let commissionSaisie = commissionPrevue.value !== "";
   commissionPrevue.addEventListener("input", () => (commissionSaisie = commissionPrevue.value !== ""));
   const proposerCommission = () => {
     if (!nets || !estSurPlace() || commissionSaisie) return;
-    const c = commissionPrevue_(regleCommissionDe(partenaire.value || null), { vente: nb(vente.value), net: nb(netPrevu.value), adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
-    if (c !== null) commissionPrevue.value = String(c);
+    const c = commissionPrevue_(regleCommissionDe(partenaire.value || null), { vente: argent(vente.value), net: argent(netPrevu.value), adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
+    if (c !== null) (commissionPrevue.value = String(c)), majCompris();
   };
   const majCommission = () => {
     const p = partenaireDe(partenaire.value);
@@ -543,7 +641,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const prestation = tarif.value.startsWith("p:") ? etat.db.prestations.find((x) => x.id === tarif.value.slice(2)) || null : null;
     const trajet = tarif.value.startsWith("t:") ? etat.db.trajets.find((x) => x.id === tarif.value.slice(2)) || null : null;
     const v = venteDuTarif({ prestation, trajet, adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, jours: details().jours, prestations: etat.db.prestations });
-    if (v !== null) vente.value = String(v);
+    if (v !== null) (vente.value = String(v)), majCompris();
   };
   for (const x of [adultes, enfants]) x.addEventListener("input", venteSelonPersonnes);
   tarif.addEventListener("change", venteSelonPersonnes);
@@ -670,29 +768,36 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const tid = tarif.value.startsWith("t:") ? tarif.value.slice(2) : null;
     const change = (partenaire.value || null) !== (r.partenaire_id || null) || pid !== (r.prestation_id || null) || tid !== (r.trajet_id || null);
     const indication = tr("Recalculé à l'enregistrement, d'après le nouveau tarif");
-    if (change && netLibre && !netTape) (netPrevu.value = ""), (netPrevu.placeholder = indication);
-    if (change && commissionLibre && !commissionTapee) (commissionPrevue.value = ""), (commissionPrevue.placeholder = indication), (commissionSaisie = false);
+    if (change && netLibre && !netTape) (netPrevu.value = ""), (netPrevu.placeholder = indication), majCompris();
+    if (change && commissionLibre && !commissionTapee) (commissionPrevue.value = ""), (commissionPrevue.placeholder = indication), (commissionSaisie = false), majCompris();
   };
   for (const x of [tarif, partenaire]) x.addEventListener("change", majNetsAvantChangement);
   let siegesConfirmes = "";
   const blocVoucher = modeTaxi()
-    ? h("fieldset", null, h("legend", null, "Booking confirmation"), h("p", { class: "aide" }, tr("Ce qui s'imprime sur la Booking confirmation en plus de la course.")), h("div", { class: "grille-form" }, CHAMPS.type_trajet(), CHAMPS.drop_off(), CHAMPS.programme_trajet(), CHAMPS.duree_h(), CHAMPS.vol(), CHAMPS.bagages(), CHAMPS.sieges()), CHAMPS.remarques())
+    ? h("fieldset", null, h("legend", null, tr("Confirmation de réservation")), h("p", { class: "aide" }, tr("Ce qui s'imprime sur la confirmation de réservation en plus de la course.")), h("div", { class: "grille-form" }, CHAMPS.type_trajet(), CHAMPS.drop_off(), CHAMPS.programme_trajet(), CHAMPS.duree_h(), CHAMPS.vol(), CHAMPS.bagages(), CHAMPS.sieges()), CHAMPS.remarques())
     : avecVoucher
     ? h("fieldset", null, legende, champ(tr("Modèle de voucher"), modele, tr("Automatique : déduit de la prestation et du libellé. Choisissez-le quand la déduction se trompe, ou « Pas de voucher » pour une option.")), propositionModele, champsDuModele)
     : null;
-  return h(
+  const formulaire = h(
     "form",
     {
       class: "modal-corps formulaire-reservation",
       novalidate: true,
       onsubmit: async (e) => {
         e.preventDefault();
+        const { refusMontant } = await champMontant();
         // Les erreurs s'affichent sous le champ concerné, le premier champ en erreur prend le focus.
         const champsNombres = [adultes, enfants, bebes, vente, netPrevu, commissionPrevue, commissionRecue];
         for (const c of [libelle, ...champsNombres]) erreurChamp(c, null);
         if (!libelle.value.trim()) erreurChamp(libelle, tr("Indiquez la prestation."));
+        const montants = [vente, netPrevu, commissionPrevue, commissionRecue];
         for (const c of champsNombres) {
           if (c.value.trim() === "") continue;
+          if (montants.includes(c)) {
+            const { erreur } = lireMontant(c.value);
+            if (erreur) erreurChamp(c, refusMontant(erreur));
+            continue;
+          }
           const v = nb(c.value);
           if (v === null) erreurChamp(c, tr("Saisissez un nombre."));
           else if (v < 0) erreurChamp(c, tr("Le nombre ne peut pas être négatif."));
@@ -717,14 +822,23 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
             erreurChamp(champSieges, tr("Plus de sièges que d'enfants et de bébés : vérifiez, puis enregistrez de nouveau pour confirmer."));
           }
         }
+        // Commission reçue : pas à une date future. Seule une date changée ici est refusée, une ancienne n'empêche pas de corriger le reste.
+        erreurChamp(commissionLe, null);
+        if (commissionLe.value && commissionLe.value !== ((n && n.commission_recue_le) || "") && erreurDatePaiement(commissionLe.value, jourLocal()) === "futur") erreurChamp(commissionLe, tr("La date du paiement ne peut pas être dans le futur."));
         propresR.verifier();
         if (focusPremiereErreur(e.target)) return;
         if (blocOptions && blocOptions.erreur()) return toast(blocOptions.erreur(), true);
         const tarifPrestation = tarif.value.startsWith("p:") ? tarif.value.slice(2) : null;
         const tarifTrajet = tarif.value.startsWith("t:") ? tarif.value.slice(2) : null;
         const tarifChange = tarifTouche && ((tarifPrestation || null) !== (r.prestation_id || null) || (tarifTrajet || null) !== (r.trajet_id || null));
-        const valeurs = { ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), libelle: libelle.value.trim(), partenaire_id: partenaire.value || null, date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, bebes: nb(bebes.value) || 0 }, statut: statut.value, reference_partenaire: reference.value.trim(), montant_vente: nb(vente.value), paye_sur_place: estSurPlace(), notes: notes.value.trim(), details: details() };
+        const valeurs = { ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), libelle: libelle.value.trim(), partenaire_id: partenaire.value || null, date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, bebes: nb(bebes.value) || 0 }, statut: statut.value, reference_partenaire: reference.value.trim(), montant_vente: argent(vente.value), paye_sur_place: estSurPlace(), notes: notes.value.trim(), details: details() };
         Object.assign(valeurs, propresR.valeurs());
+        // Annuler le service passe par SA fenêtre (une seule pour tout le dossier) : le reste du formulaire s'enregistre d'abord, le statut ne change pas ici.
+        const veutAnnuler = !!r.id && statutReservation(valeurs.statut) === "annule" && statutReservation(base.statut) !== "annule";
+        if (veutAnnuler) valeurs.statut = base.statut;
+        // Et un service annulé qui reprend passe par « Rétablir » (ses lignes reviennent sur la facture, ses marques d'annulation partent), pas par un simple statut.
+        const veutRetablir = !!r.id && statutReservation(base.statut) === "annule" && statutReservation(valeurs.statut) !== "annule";
+        if (veutRetablir) valeurs.statut = base.statut;
         // Service sans ligne de facture (ajouté par carte) : ses options vont sur la réservation, leur prix est déjà dans « Vendu au client ».
         const optionsDetails = blocOptions ? blocOptions.detailsOptions() : null;
         if (optionsDetails) valeurs.details = { ...valeurs.details, options: optionsDetails };
@@ -744,17 +858,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           // Tout se compare à la ligne d'origine (`base`), pas à `r` déjà modifiée par une carte de l'Assistant (relecture de la PR 315) : la
           // date, les personnes et l'annulation proposées font suivre la facture comme une saisie à la main.
           const cmp = comparaisonEnregistrement(base, valeurs, { surPlace: estSurPlace() });
-          const { modeChange, dateChangee, annulee } = cmp;
-          let retirer = false;
-          if (annulee && lieeFacture(base)) {
-            await chargerDossier(r.dossier_id);
-            const choix = await questionAnnulation(base, etat.db.documents.filter((x) => x.dossier_id === r.dossier_id));
-            if (choix === null) return;
-            retirer = choix === "retirer";
-          }
+          const { modeChange, dateChangee } = cmp;
           // Libellé, partenaire, tarif et prix changés ici : les lignes de la facture (et du devis) suivent, avec le même avertissement (16.11.2026).
           const service = r.id ? { ...(valeurs.libelle !== (r.libelle || "").trim() ? { libelle: valeurs.libelle } : {}), ...((valeurs.partenaire_id || null) !== (r.partenaire_id || null) ? { partenaire_id: valeurs.partenaire_id } : {}), ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), ...(vente.value !== venteInitiale && valeurs.montant_vente !== null ? { montant_vente: valeurs.montant_vente } : {}), ...(blocOptions && blocOptions.voulues() ? { options: blocOptions.voulues(), ...(valeurs.montant_vente !== null ? { montant_vente: valeurs.montant_vente } : {}) } : {}) } : {};
-          const suivi = await suivreFacture(base, valeurs, { avant: cmp.avant, apres: cmp.apres, mode: modeChange ? { surPlace: estSurPlace() } : null, retirer, dejaConfirme: retirer, montantSuit: vente.value === venteInitiale, service });
+          const suivi = await suivreFacture(base, valeurs, { avant: cmp.avant, apres: cmp.apres, mode: modeChange ? { surPlace: estSurPlace() } : null, montantSuit: vente.value === venteInitiale, service });
           if (!suivi) return;
           const { changements, ecartRestant } = suivi;
           if (suivi.montantVente !== null) valeurs.montant_vente = suivi.montantVente;
@@ -775,16 +882,16 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
           if (!r.id) await rattacherCourseTaxi(res);
           // Seuls les champs changés ici s'écrivent : la base recalcule le net et la commission prévus quand le tarif, les personnes ou le mode changent
           // (migration 32), et la valeur lue à l'ouverture ne doit pas écraser ce recalcul.
-          const netsChanges = nets ? champsNetsChanges(n, { net_prevu: nb(netPrevu.value), commission_prevue: nb(commissionPrevue.value), commission_recue: nb(commissionRecue.value), commission_recue_le: commissionLe.value || null }) : {};
+          const netsChanges = nets ? oublierPartiel(n, champsNetsChanges(n, { net_prevu: argent(netPrevu.value), commission_prevue: argent(commissionPrevue.value), commission_recue: argent(commissionRecue.value), commission_recue_le: commissionLe.value || null })) : {};
           // Ce que la base vient de recalculer n'est pas réécrit par le champ vidé (ou rempli d'après la règle) du formulaire.
           if (serviceChange && !netTape) delete netsChanges.net_prevu;
           if (serviceChange && !commissionTapee) delete netsChanges.commission_prevue;
           if (Object.keys(netsChanges).length) await enregistrerLie("reservations_nets", "reservation_id", res.id, netsChanges);
-          if (r.id && (dateChangee || annulee)) await synchroniserDatesDossier(r.dossier_id);
+          if (r.id && dateChangee) await synchroniserDatesDossier(r.dossier_id);
           toast(ecartRestant && ecartRestant.length ? `${tr("Réservation enregistrée.")} ${tr("La facture garde l'ancienne valeur, à corriger dans la facture :")} ${ecartRestant.join(" ; ")}` : tr("Réservation enregistrée."));
-          // Dernier service actif du dossier : le dossier lui-même est proposé à l'annulation (après le message de l'enregistrement).
-          if (annulee) await proposerAnnulationDossier(res);
           apres(res);
+          if (veutAnnuler) await annulerService(res, () => {});
+          if (veutRetablir) await retablirService(res, () => {});
         } catch (err) {
           if (nouvelEssaiNets) await enregistrerLie("reservations_nets", "reservation_id", r.id, nouvelEssaiNets).catch(() => {});
           toast(tr("Enregistrement impossible : {message}", { message: messageRefus(err) }), true);
@@ -809,6 +916,11 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     r.id && peut("dossiers.ecrire") ? h("div", { class: "actions gauche" }, h("button", { class: "danger", type: "button", onclick: async () => { if (await supprimerReservation(r)) apres(null); } }, tr("Supprimer"))) : null,
     h("div", { class: "actions" }, h("button", { class: "secondaire", type: "button", onclick: () => apres(null) }, tr("Annuler")), h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
+  champMontant().then(({ montrerCompris }) => {
+    const majs = [vente, netPrevu, commissionPrevue, commissionRecue].map((x) => montrerCompris(x, () => reglages().devise, lireMontant));
+    majCompris = () => majs.forEach((f) => f());
+  });
+  return formulaire;
 }
 
 // Crée une réservation par ligne de partenaire du document qui n'en a pas encore.
@@ -843,7 +955,7 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
     }
   }
   const existantes = etat.db.reservations.filter((r) => r.dossier_id === doc.dossier_id);
-  const nouvelles = reservationsDepuisDocument(doc, { existantes, regleDe: regleCommissionDe, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null });
+  const nouvelles = reservationsDepuisDocument(doc, { existantes, venteEtrangere: !!doc.contenu.devise && doc.contenu.devise !== reglages().devise, regleDe: regleCommissionDe, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null });
   const dossier = etat.db.dossiers.find((d) => d.id === doc.dossier_id);
   const clientDuDossier = (dossier && etat.db.clients.find((c) => c.id === dossier.client_id)) || {};
   if (!nouvelles.length) {
@@ -875,7 +987,7 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
 
 
 // Ajouter des services à un dossier existant : les lignes vont dans la facture (créée si besoin), puis chacune a sa réservation.
-export function ajouterServices(d, doc, apres) {
+export async function ajouterServices(d, doc, apres) {
   const regl = reglages();
   const langue = langueClient(regl) === "en" ? "en" : "";
   let cibleId = doc ? doc.id : null;
@@ -900,27 +1012,46 @@ export function ajouterServices(d, doc, apres) {
       toast(tr("Ajout impossible : {message}", { message: err.message }), true);
     }
   }
+  // La fenêtre du catalogue se charge au clic : les cartes de service de l'accueil n'en ont pas besoin.
+  const { choisirPrestation } = await import("./choix-prestation.mjs");
   choisirPrestation({ langue, devise: regl.devise, sansCompagnie: true, dossierId: d.id, onAjout: (nouvelles) => (file = file.then(() => ajouter(nouvelles))) });
 }
 
+// Le jour d'un service comme la maquette : « Aujourd'hui », « Demain », « Hier », sinon « lun. 7 déc. » (l'année seulement si ce n'est pas celle-ci).
+export function jourRelatif(iso, ajd = jourLocal()) {
+  if (!iso) return "";
+  const utc = (x) => Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10));
+  const ecart = Math.round((utc(iso) - utc(ajd)) / 86400000);
+  if (ecart === 0) return tr("Aujourd'hui");
+  if (ecart === 1) return tr("Demain");
+  if (ecart === -1) return tr("Hier");
+  const autreAnnee = iso.slice(0, 4) !== ajd.slice(0, 4);
+  return new Intl.DateTimeFormat(localeActive(), { weekday: "short", day: "numeric", month: "short", ...(autreAnnee ? { year: "numeric" } : {}), timeZone: "UTC" }).format(new Date(utc(iso)));
+}
+
+// Les services d'un dossier, dans sa fiche : une ligne par service (carteReservation sans dossier), puis « Ajouter un service » comme la
+// maquette, avec la réservation à la main et la création depuis le document à côté. Le titre vient du groupe de la fiche (Services, Course, Devis).
 export function sectionReservationsDossier(d, doc) {
-  const rs = etat.db.reservations.filter((r) => r.dossier_id === d.id).sort((a, b) => (a.date_service || "9999").localeCompare(b.date_service || "9999"));
+  const rs = etat.db.reservations.filter((r) => r.dossier_id === d.id).sort((a, b) => (a.date_service || "9999").localeCompare(b.date_service || "9999") || (a.heure_pickup || "99").localeCompare(b.heure_pickup || "99"));
   const ecrit = peut("dossiers.ecrire");
   const rafraichir = () => naviguer(location.hash);
   const manquantes = doc ? reservationsDepuisDocument(doc, { existantes: rs, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null }).length : 0;
+  const ecart = doc && !modeTaxi() ? (r) => ecartReservation(r, doc) : null;
   return h(
-    "section",
-    null,
-    h(
-      "div",
-      { class: "entete petit-entete" },
-      // « Services » (audit n° 54, contrôle du 17.11.2026, D12), comme dans Nouveau dossier.
-      h("h2", null, tr("Services")),
-      ecrit
-        ? h("div", { class: "entete-actions" }, manquantes ? h("button", { class: "principal petit", type: "button", onclick: async () => (await creerReservations(doc, { personnesDuDossier: true }), rafraichir()) }, (doc.type === "devis" ? pluriel(manquantes, N_("Créer {n} réservation depuis le devis"), N_("Créer {n} réservations depuis le devis")) : pluriel(manquantes, N_("Créer {n} réservation depuis la facture"), N_("Créer {n} réservations depuis la facture")))) : null, modeExcursions() ? h("button", { class: "secondaire petit", type: "button", onclick: () => ajouterServices(d, doc, rafraichir) }, tr("Ajouter un service")) : null, h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Nouvelle réservation"), formulaireReservation({ dossier_id: d.id, date_service: d.date_depart || "" }, () => (fermer(), rafraichir())), { brouillon: `reservation-nouvelle:${d.id}` }); } }, modeExcursions() ? tr("Réservation à la main") : tr("Nouvelle réservation")))
-        : null
-    ),
-    rs.length ? listeReservations(rs, { avecDossier: false, apres: rafraichir, ecart: doc && !modeTaxi() ? (r) => ecartReservation(r, doc) : null }) : h("p", { class: "vide-court" }, doc && manquantes ? tr("Les lignes de partenaires du document peuvent devenir des réservations en un clic.") : tr(reservationsVides(reglages()).fiche))
+    "div",
+    { class: "f-services", id: "services" },
+    rs.length
+      ? h("ul", { class: "f-svc" }, rs.map((r) => h("li", { class: "f-svc-ligne", "data-reservation": r.id }, carteReservation(r, { avecDossier: false, apres: rafraichir, ecart }))))
+      : h("p", { class: "vide-court" }, doc && manquantes ? tr("Les lignes de partenaires du document peuvent devenir des réservations en un clic.") : tr(reservationsVides(reglages()).fiche)),
+    ecrit
+      ? h(
+          "p",
+          { class: "f-gestes f-gestes-services" },
+          modeExcursions() && !d.annule ? h("button", { class: "lien f-ajout", type: "button", onclick: () => ajouterServices(d, doc, rafraichir) }, icone("ajouter", 18), h("span", null, tr("Ajouter un service"))) : null,
+          manquantes ? h("button", { class: "principal petit", type: "button", onclick: async () => (await creerReservations(doc, { personnesDuDossier: true }), rafraichir()) }, doc.type === "devis" ? pluriel(manquantes, N_("Créer {n} réservation depuis le devis"), N_("Créer {n} réservations depuis le devis")) : pluriel(manquantes, N_("Créer {n} réservation depuis la facture"), N_("Créer {n} réservations depuis la facture"))) : null,
+          d.annule ? null : h("button", { class: "lien", type: "button", onclick: () => { const fermer = modal(tr("Nouvelle réservation"), formulaireReservation({ dossier_id: d.id, date_service: d.date_depart || "" }, () => (fermer(), rafraichir())), { brouillon: `reservation-nouvelle:${d.id}` }); } }, modeExcursions() ? tr("Réservation à la main") : tr("Nouvelle réservation"))
+        )
+      : null
   );
 }
 
@@ -933,11 +1064,15 @@ function menuEntete() {
 
 export function vueReservations() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
-  const ajd = aujourdhui();
+  // Le jour de l'organisation, pas celui de l'appareil : « À venir » compte comme la fiche du partenaire, même consulté depuis la Suisse.
+  const ajd = jourLocal();
   // Recherche collante, période en puces, statut et partenaire dans la feuille « Filtrer » (à plat sur ordinateur).
-  const filtre = { periode: params.get("periode") || "avenir", statut: params.get("statut") || "", partenaire: params.get("partenaire") || "", q: "" };
+  // La recherche tapée revient avec le retour (audit du 07.12.2026). Elle vit dans l'entrée d'historique, pas dans l'adresse : un nom de
+  // client n'a rien à faire dans une adresse. Arrivé par le menu, l'écran repart vide ; une autre entreprise ne la reprend pas.
+  const memo = (history.state || {}).rechercheReservations;
+  const filtre = { periode: params.get("periode") || "avenir", statut: params.get("statut") || "", partenaire: params.get("partenaire") || "", q: memo && memo.entite === etat.entiteId ? memo.q : "" };
   const barre = barreFiltres({
-    recherche: { valeur: "", placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
+    recherche: { valeur: filtre.q, placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
     puces: { options: [{ valeur: "avenir", libelle: tr("À venir et sans date") }, { valeur: "passees", libelle: tr("Passées") }, { valeur: "toutes", libelle: tr("Toutes") }], valeur: filtre.periode, libelle: tr("Période") },
     filtres: [
       { cle: "statut", libelle: tr("Statut"), type: "select", neutre: "", valeur: filtre.statut, options: [{ valeur: "", libelle: tr("Tous les statuts") }, ...Object.entries(STATUTS_RESERVATION).map(([v, l]) => ({ valeur: v, libelle: tr(l) }))] },
@@ -954,7 +1089,7 @@ export function vueReservations() {
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["periode", filtre.periode], ["statut", filtre.statut], ["partenaire", filtre.partenaire]]) if (v && !(k === "periode" && v === "avenir")) p.set(k, v);
-    history.replaceState(null, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
+    history.replaceState({ ...(history.state || {}), rechercheReservations: { entite: etat.entiteId, q: filtre.q } }, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
     const mots = sans(filtre.q).split(/\s+/).filter(Boolean);
     // Une réservation d'un dossier annulé s'affiche comme annulée, même si on ne l'a pas encore marquée.
     const annules = dossiersAnnules();
@@ -968,6 +1103,8 @@ export function vueReservations() {
     corps.replaceChildren();
     if (!rs.length) return corps.append(vide(tr("Aucune réservation ne correspond"), etat.db.reservations.length ? tr("Changez la période, le statut ou le partenaire.") : tr(reservationsVides(reglages()).liste)));
     const jours = [...new Set(rs.map((r) => r.date_service || ""))];
+    // Une seule lecture pour toute la liste : les listes de chaque jour attendent la même.
+    chargerDocumentsDe(rs).catch(() => {});
     for (const jour of jours) {
       const du = rs.filter((r) => (r.date_service || "") === jour);
       const titre = jour === "" ? tr("Sans date") : jour === ajd ? tr("Aujourd'hui, {dateTexte}", { dateTexte: dateTexte(jour) }) : jour === ajouter(ajd, 1) ? tr("Demain, {dateTexte}", { dateTexte: dateTexte(jour) }) : dateTexte(jour);

@@ -1,4 +1,4 @@
-// Garde-fou de vitesse de la base (migrations 245 et 246, 02.12.2026), sur un Postgres en mémoire après toutes les migrations.
+// Garde-fou de vitesse de la base (migrations 320 et 321), sur un Postgres en mémoire après toutes les migrations.
 // 1. Aucune politique de lecture n'appelle une fonction à chaque ligne. a_permission(entite_id, …) dans une politique relit les droits pour
 //    chaque ligne de la table, celles des autres agences comprises : c'est ce qui rendait l'écran 20 fois plus lent à 20 agences. La forme
 //    permise est un (select …) sans colonne de la ligne, évalué une fois par requête :
@@ -8,7 +8,8 @@
 //    Seules les politiques qui servent à lire (SELECT et ALL) sont jugées : celles d'écriture voient une ligne à la fois.
 //    Une exception s'inscrit dans EXCEPTIONS avec sa raison ; une exception qui ne sert plus fait échouer.
 // 2. Chaque clé étrangère d'une table qui n'est pas dans tables-petites.json a un index : sans lui, supprimer la ligne
-//    visée relit toute la table. Un index partiel « … is not null » convient.
+//    visée relit toute la table. Un index partiel « … is not null » convient. Une clé vers une liste fixe dont aucune ligne ne se supprime
+//    s'inscrit dans CLES_FIXES avec sa raison.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-performance-base.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
@@ -27,7 +28,16 @@ const EXCEPTIONS = {
   "storage.objects / banque : salaires, pièces : banque_piece_masquee": "idem, et seulement pour le panier de la Banque",
   "storage.objects / images : lire dans son organisation : organisation_de": "idem, seulement pour le panier des images",
   "storage.objects / images : lire dans son organisation : mon_organisation": "idem",
-  "storage.objects / lire les médias WhatsApp : whatsapp_lit_chemin": "idem ; la fonction lit la conversation par sa clé primaire depuis la 246",
+  "public.comptabilite_reponses / lire les réponses de la comptabilité : comptabilite_fiche_visible": "la fiche visée dépend de la clé de chaque réponse ; jugée après le filtre par entreprise (hors les parts de la Banque)",
+  "public.comptabilite_reponses / répondre aux questions de la comptabilité : comptabilite_fiche_visible": "idem, après le filtre par entreprise",
+  "storage.objects / lire les médias WhatsApp : whatsapp_lit_chemin": "idem ; la fonction lit la conversation par sa clé primaire depuis la 321",
+};
+
+// « table (colonnes) » → pourquoi la clé reste sans index. Une clé qui ne sert plus fait échouer.
+const CLES_FIXES = {
+  "usage_evenements (g_ecran, ecran)": "vers usage_codes, liste fixe : aucune ligne ne s'en supprime, un index alourdirait chaque écriture du journal",
+  "usage_evenements (g_geste, code)": "idem",
+  "usage_taches (g_tache, type)": "idem",
 };
 
 const db = new PGlite();
@@ -50,7 +60,8 @@ function sansEnveloppes(texte) {
   // Seulement à l'intérieur d'un SELECT : on réduit chaque « ( SELECT … ) » à part.
   return t.replace(/\( ?SELECT ((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)\)/g, (tout, dedans) => {
     if (/\b(?:FROM|WHERE)\b/.test(dedans)) return `(SELECT ${sansEnveloppes(dedans)})`;
-    let d = dedans.replace(/ AS [a-z_0-9]+$/, ""), avant;
+    // Un (SELECT …) constant emboîté, « (select f((select g()), true)) », se réduit d'abord : il ne dépend pas de la ligne non plus.
+    let d = sansEnveloppes(dedans).replace(/ AS [a-z_0-9]+$/, ""), avant;
     do { avant = d; d = d.replace(appel, "@"); } while (d !== avant);
     return /^\(?@(?: [<>=]+ \d+)?\)?$/.test(d.trim()) ? "@" : tout;
   });
@@ -83,6 +94,8 @@ for (const [forme, mauvaise] of [
   ["exists (select 1 from dossiers d where d.id = temoin.dossier_id and d.cree_par = (select auth.uid()))", false],
   ["(select cardinality(entites_banque('banque.voir')) > 0)", false],
   ["not (entite_id in (select banque_mouvements_masques()))", false],
+  ["user_id = any ((select agent_mes_droits((select mon_organisation()), true))::uuid[])", false],
+  ["user_id = any ((select agent_mes_droits(organisation_de(entite_id), true))::uuid[])", true],
 ]) {
   await db.exec(`begin; create table temoin (entite_id uuid, user_id uuid, dossier_id uuid); create policy temoin on temoin for select to authenticated using (${forme})`);
   const vue = (await fautives()).some((x) => x.startsWith("public.temoin"));
@@ -95,7 +108,7 @@ const PETITES = JSON.parse(fs.readFileSync(W + "tables-petites.json", "utf8")).p
 const existantes = new Set((await q("select relname t from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')")).map((x) => x.t));
 const disparues = PETITES.filter((t) => !existantes.has(t));
 ok(disparues.length === 0, `tables-petites.json ne nomme que des tables existantes${disparues.length ? " ; à retirer : " + disparues.join(", ") : ""}`);
-async function sansIndex() {
+async function sansIndex(toutes = false) {
   // Couverte : un index, entier ou partiel « is not null », dont la première colonne est une colonne de la clé. Pour une clé à deux colonnes
   // (dossier_id, entite_id), celle qui choisit la ligne, pas l'entreprise.
   return (await q(`select c.conrelid::regclass::text t, (select string_agg(a.attname, ', ' order by k.o) from unnest(c.conkey) with ordinality k(n, o) join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.n) cols
@@ -103,8 +116,11 @@ async function sansIndex() {
       select 1 from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
       where i.indrelid = c.conrelid and a.attnum = any (c.conkey) and (cardinality(c.conkey) = 1 or a.attname not in ('entite_id', 'organisation_id'))
         and (i.indpred is null or pg_get_expr(i.indpred, i.indrelid) = '(' || a.attname || ' IS NOT NULL)'))
-    order by 1, 2`)).filter((x) => !PETITES.includes(x.t)).map((x) => `${x.t} (${x.cols})`);
+    order by 1, 2`)).filter((x) => !PETITES.includes(x.t)).map((x) => `${x.t} (${x.cols})`).filter((x) => toutes || !(x in CLES_FIXES));
 }
+const perimees = Object.keys(CLES_FIXES).filter((x) => !PETITES.includes(x.split(" ")[0]));
+const vraiment = await sansIndex(true);
+ok(perimees.every((x) => vraiment.includes(x)), `chaque clé dispensée sert encore${perimees.filter((x) => !vraiment.includes(x)).map((x) => " ; à retirer : " + x).join("")}`);
 const nues = await sansIndex();
 ok(nues.length === 0, `chaque clé étrangère a un index, hors ${PETITES.length} tables qui restent petites (tables-petites.json)${nues.length ? ` ; manquent : ${nues.join(" | ")}` : ""}`);
 await db.exec("begin; create table temoin (id uuid primary key, dossier_id uuid references dossiers (id))");

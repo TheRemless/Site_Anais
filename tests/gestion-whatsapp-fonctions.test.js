@@ -174,7 +174,7 @@ test("branchement : boutons de l'en-tête, Assistant, voucher, paiement, résum�
   assert.match(agent, /await modifier\("whatsapp_conversations", waId, patch\);/);
   assert.match(agent, /const wc = etat\.store\.whatsappConversation \? await etat\.store\.whatsappConversation\(waId\) : null;/, "relue en base, pas dans etat.brut");
   assert.match(agent, /if \(action === "demander" && !\(await confirmer\(tr\("Remplacer le dossier relié \?/);
-  assert.match(source("views/dossier.mjs"), /\[\?&\]paiement=1\(&\|\$\)/, "le dossier ouvre le formulaire de paiement");
+  assert.match(source("views/dossier.mjs"), /\[\?&\]paiement=\(1\|rembourser\)\(&\|\$\)/, "le dossier ouvre le formulaire de paiement (ou de remboursement)");
   const sb = source("store-supabase.mjs");
   assert.match(sb, /resume, resume_le, paiement_signale, promesse_le/);
   // Migration 133 : relue d'abord avec le verrou de réponse, puis sans lui, puis sans la colonne de la migration 61.

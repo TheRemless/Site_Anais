@@ -62,7 +62,7 @@ test("n° 35 : À encaisser sur téléphone, un bouton « … » de 44 px par li
   // Le lien du nom garde une cible de 44 px sans agrandir la ligne.
   assert.match(css, /\.enc-texte a\.enc-client-lien \{ display: inline-flex; align-items: center; align-self: center; min-height: 44px; margin: -12px 0; \}/); // -12 px depuis le pas de 4 px du lot L12 (44 - 20 = 24, la moitié de chaque côté)
   const vue = lire("js/views/encaisser-commissions.mjs");
-  assert.match(vue, /geste\(tr\("Ouvrir le dossier"\), \(\) => \(ouvrir\(\), naviguer\(`#\/dossier\/\$\{d\.dossier_id\}`\)\)\)/);
+  assert.match(vue, /geste\(tr\("Ouvrir le dossier"\), \(\) => \(ouvrir\(\), naviguer\(lien\(`#\/dossier\/\$\{d\.dossier_id\}`\)\)\)\)/);
   assert.match(lire("js/i18n-en.mjs"), /"Plus d'actions : \{client\}": "More actions: \{client\}"/);
   // Un iPhone en paysage (720 à 960 px) garde la variante du doigt, malgré .seulement-mobile qui s'arrête à 720 px.
   assert.match(css, new RegExp(`@media ${echapper(P)} \\{\\s*\\.enc-dossier \\.seulement-bureau \\{ display: none !important; \\}`));
@@ -108,12 +108,21 @@ test("tableaux larges : sur ordinateur, défilement dans la boîte avec le filet
 
 test("Dossiers de 900 à 1 000 px : la colonne Intitulé se masque, statut, total et reste visibles sans défiler", () => {
   assert.match(lire("css/app.css"), /@media screen and \(min-width: 900px\) and \(max-width: 1000px\) \{ \.tableau-dossiers \.col-intitule \{ display: none; \} \}/);
+  // Refonte fidèle (07.12.2026) : le tableau dense de la maquette garde la classe col-intitule ; sous 1 180 px la colonne « Prochaine étape »
+  // s'efface, sous 1 040 px la référence, avant le statut, le total et le reste.
   const vue = lire("js/views/dossiers.mjs");
-  assert.match(vue, /class: i >= 4 \? "num" : i === 1 \? "col-intitule" : null/);
-  assert.match(vue, /h\("td", \{ "data-label": tr\("Intitulé"\), class: "col-intitule" \}/);
+  assert.match(vue, /h\("th", \{ scope: "col", class: "col-intitule" \}/);
+  assert.match(vue, /h\("td", \{ class: "col-intitule" \}/);
+  const css = lire("css/listes.css");
+  assert.match(css, /@media \(max-width: 1180px\) \{ \.tableau-dossiers \.col-etape \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 1040px\) \{ \.tableau-dossiers \.col-ref \{ display: none; \}/);
 });
 
-test("accueil Agence de 720 à 1 100 px : le statut passe à la ligne, « Reste à payer » visible sans défiler", () => {
-  assert.match(lire("css/app.css"), /@media screen and \(min-width: 720px\) and \(max-width: 1100px\) \{ \.tableau-accueil \.statut \{ white-space: normal; \} \}/);
-  assert.match(lire("js/views/dashboard.mjs"), /class: "tableau simple seulement-bureau tableau-accueil"/);
+test("accueil Agence : des lignes de voyage sans tableau (aucun défilement horizontal), le reste à payer et « Encaisser » sur la ligne", () => {
+  // Refonte d'Aujourd'hui (06.12.2026) : le tableau « Départs dans les 60 prochains jours » est remplacé par des lignes qui passent à la ligne d'elles-mêmes.
+  const vue = lire("js/views/dashboard.mjs");
+  assert.doesNotMatch(vue, /tableau-accueil|class: "tableau simple/);
+  assert.match(vue, /function voyages\(cx, ids\)/);
+  assert.match(vue, /tr\("Encaisser"\)[\s\S]*tr\("Reste"\)/);
+  assert.match(lire("css/aujourdhui.css"), /\.aj-ligne \{ display: grid;/);
 });

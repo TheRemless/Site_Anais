@@ -8,7 +8,7 @@
 // Champs d'une offre dont le navigateur a besoin : calcul, contrôle de la feuille, messages. Les textes d'affichage (faits, inclus, programme…) n'y sont pas.
 const GARDER = [
   "produit", "titre", "titreMeta", "type", "variantes", "variantesLabel", "adulte", "adulteRegle", "enfant", "bebe", "paliers", "capacite",
-  "creneaux", "creneauxLabel", "creneauxLabelEn", "choix", "extras", "lignes", "lignesLabel", "lignesLabelEn", "base", "supplement",
+  "creneaux", "creneauxLabel", "creneauxLabelEn", "choix", "extras", "lignes", "lignesLabel", "lignesLabelEn",
   "jours", "joursTexte", "seuilGroupe", "ageMin", "messageObligatoire", "messageAide", "transfert", "pickupLabel", "notePickup", "parc", "fermeture", "angThong", "gestion"
 ];
 
@@ -19,8 +19,7 @@ function prixMinimum(o) {
   const ajoute = (n) => { if (typeof n === "number" && n > 0) prix.push(n); };
   if (o.type === "surDemande" || o.wa) return null;
   if (o.type === "lignes") (o.lignes || []).filter((l) => !l.role || l.role === "adulte").forEach((l) => ajoute(l.prix));
-  else if (o.type === "radeau") ajoute(o.base && o.base.prix);
-  else if (o.type === "bateau") { (o.variantes || []).forEach((v) => ajoute(v.prix)); (o.paliers || []).forEach((t) => ajoute(t.prix)); }
+  else if (o.type === "bateau" || o.type === "radeau") { (o.variantes || []).forEach((v) => ajoute(v.prix)); (o.paliers || []).forEach((t) => ajoute(t.prix)); }
   else { ajoute(o.adulte); (o.variantes || []).forEach((v) => ajoute(v.adulte)); }
   return prix.length ? Math.min(...prix) : null;
 }

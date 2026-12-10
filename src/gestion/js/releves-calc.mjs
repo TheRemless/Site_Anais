@@ -4,12 +4,17 @@
 //   entrées : commissions reçues du partenaire ; sorties : nets payés au partenaire ; solde : entrées moins sorties (Jérémy, 01.12.2026) ;
 //   part de l'agence : commission reçue ou marge, calculée comme pour les factures (cibleAgence) ;
 //   reste dû : net prévu non payé et commission prévue non reçue, montrés à part, hors du solde.
-import { cibleAgence } from "./fiduciaire-calc.mjs";
+import { commissionNulle } from "./calc.mjs";
+import { cibleAgence, dateCommission } from "./fiduciaire-calc.mjs";
+import { resteNet } from "./paiements-partenaire-calc.mjs";
 import { fiduciaireDisponible } from "./documents-reglages-calc.mjs";
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nombre = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const somme = (liste, f) => arrondi(liste.reduce((s, x) => s + (nombre(f(x)) || 0), 0));
+
+// La date montrée sur la ligne est celle que prend la facture (relecture R446-B02).
+export { dateCommission };
 
 export const relevesAllumes = (reglages) => ((reglages || {}).fiduciaire || {}).releves === true;
 // Comme la base (fiduciaire_releve_voit, preparer_releve_fiduciaire) : les deux droits, la vue de tous les dossiers de l'entreprise et
@@ -37,20 +42,24 @@ export function calculerLigne(l) {
   const base = { ...l, factures, facture, entree: 0, sortie: 0, part: null, reste_net: 0, reste_commission: 0, manque: [], signal: null };
   // Ligne qui ne porte que des factures : le prestataire a changé, ou le service est supprimé. Un total non nul reste à annuler par un avoir.
   if (l.origine !== "service") return { ...base, part: 0, signal: facture !== 0 ? "ecart" : null };
+  // Dossier en devise étrangère (migration 285) : « vente » est déjà le prix converti (vide tant qu'il n'est pas noté).
   const cible = cibleAgence(
-    { statut: l.annule ? "annule" : "", paye_sur_place: l.sur_place, montant_vente: l.vente, remise: l.remise },
-    l,
+    { statut: l.annule ? "annule" : "", paye_sur_place: l.sur_place, montant_vente: l.vente, remise: l.remise, devise_etrangere: l.devise_vente || null },
+    l.devise_vente ? { ...l, vente_convertie: l.vente } : l,
     { regle: l.client_regle, date: l.client_regle_le },
     facture
   );
   base.entree = nombre(l.commission_recue) || 0;
   base.sortie = nombre(l.net_paye) || 0;
-  // Annulé chez nous sans facture : plus rien ne revient à l'agence.
-  base.part = cible.pret ? cible.cible : l.annule && !l.sur_place ? 0 : null;
+  // Annulé chez nous sans facture, ou commission notée à 0 : plus rien ne revient à l'agence.
+  const sansRien = l.sur_place && commissionNulle(l) && facture === 0;
+  base.part = cible.pret ? cible.cible : (l.annule && !l.sur_place) || sansRien ? 0 : null;
   base.manque = cible.manque;
   if (!l.annule && l.sur_place && !l.commission_recue_le) base.reste_commission = Math.max(0, arrondi((nombre(l.commission_prevue) || 0) - base.entree));
-  if (!l.annule && !l.sur_place && nombre(l.net_prevu) !== null) base.reste_net = Math.max(0, arrondi(Number(l.net_prevu) - base.sortie));
-  if (!factures.length) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
+  if (!l.annule && !l.sur_place) base.reste_net = resteNet(l.net_prevu, base.sortie);
+  // Une facture annulée par un avoir sur un service encore bloqué compte comme « sans facture » : le motif reste écrit (R446-04).
+  if (sansRien) base.signal = null;
+  else if (!factures.length || (facture === 0 && base.part === null && base.manque.length)) base.signal = l.annule && !(base.part > 0) ? null : "sans_facture";
   else if (base.part !== null ? base.part !== facture : facture !== 0) base.signal = "ecart";
   return base;
 }
@@ -79,7 +88,8 @@ const valeurSuivie = (l, champ) => {
   if (champ === "paiements") return versementsDe(l).map((v) => `${v.date || ""} ${v.montant}`).join(" + ");
   if (champ === "factures") return (l.factures || []).map((f) => `${f.numero} ${Number(f.montant)}`).join(" + ");
   if (champ === "annule" || champ === "sur_place") return !!l[champ];
-  if (champ === "date_service" || champ === "dossier" || champ === "libelle" || champ === "commission_recue_le") return l[champ] || "";
+  if (champ === "commission_recue_le") return dateCommission(l) || ""; // la date que la ligne montre (relecture R446-B16)
+  if (champ === "date_service" || champ === "dossier" || champ === "libelle") return l[champ] || "";
   return nombre(l[champ]);
 };
 const cleLigne = (l) => `${l.reservation_id}`;
@@ -134,11 +144,13 @@ export function relevesDuMois(lignes, versions) {
   // Un partenaire sans plus aucun service ne reste que si un relevé est parti : un brouillon vidé n'a plus rien à dire.
   const releves = [...groupes.values()].filter((g) => g.brutes.length || g.versions.some((v) => v.envoye_le)).map((g) => {
     const tri = [...g.versions].sort((x, y) => y.version - x.version);
-    const qui = g.brutes[0] ? { nom: g.brutes[0].partenaire, adresse: g.brutes[0].adresse } : (tri[0] && tri[0].contenu.partenaire) || { nom: "", adresse: "" };
+    // La première ligne qui porte le nom : une facture ancienne sans destinataire ne rend pas muet un partenaire nommé ailleurs.
+    const ligne = g.brutes.find((l) => String(l.partenaire || "").trim()) || g.brutes[0];
+    const qui = ligne ? { nom: ligne.partenaire, adresse: ligne.adresse } : (tri[0] && tri[0].contenu.partenaire) || { nom: "", adresse: "" };
     const calculees = g.brutes.map(calculerLigne);
-    return { cle: g.cle, nom: qui.nom || "", adresse: qui.adresse || "", brutes: g.brutes, lignes: calculees, totaux: totaux(calculees), versions: tri, etat: g.cle ? etatReleve(g.brutes, g.versions) : { code: "sans_partenaire", changements: [], pret: null, envoyee: null, brouillon: null } };
+    return { cle: g.cle, nom: String(qui.nom || "").trim(), adresse: qui.adresse || "", brutes: g.brutes, lignes: calculees, totaux: totaux(calculees), versions: tri, etat: g.cle ? etatReleve(g.brutes, g.versions) : { code: "sans_partenaire", changements: [], pret: null, envoyee: null, brouillon: null } };
   });
-  return releves.sort((x, y) => (!x.cle) - (!y.cle) || x.nom.localeCompare(y.nom, "en", { sensitivity: "base" }));
+  return releves.sort((x, y) => Number(!x.cle) - Number(!y.cle) || x.nom.localeCompare(y.nom, "en", { sensitivity: "base" }));
 }
 
 export const totauxDuMois = (releves) => totaux(releves.flatMap((r) => r.lignes));

@@ -87,7 +87,7 @@ const enMinutes = (h) => {
 };
 const versHeure = (m) => heure(Math.floor((((m % 1440) + 1440) % 1440) / 60), ((m % 60) + 60) % 60);
 
-async function itineraire({ aujourdhui, entreprise, signer, lignes, liaisons, hotels }) {
+async function itineraire({ aujourdhui, lignes, liaisons, hotels }) {
   const ev = [{ t: "etape", outil: "temps_trajet", texte: tr("Je calcule les temps de trajet") }];
   const lignesMsg = [];
   const lignesTexte = [];
@@ -112,14 +112,14 @@ async function itineraire({ aujourdhui, entreprise, signer, lignes, liaisons, ho
     ].join("\n"),
   });
   ev.push({ t: "etape", outil: "proposer_reponse", texte: tr("Je prépare la réponse") });
-  const message = ["Hello,", "", "Thank you for your message 😊 Here are your transfers:", "", ...lignesMsg, "", "I'll send you the prices shortly.", ...(signer ? ["", `Have a nice day, ${entreprise}`] : [])].join("\n");
+  const message = ["Hello,", "", "Thank you for your message 😊 Here are your transfers:", "", ...lignesMsg, "", "I'll send you the prices shortly."].join("\n");
   ev.push({ t: "carte", carte: { genre: "reponse", titre: tr("Horaires des trajets, prix à suivre"), donnees: { langue: "en", message }, avertissements: [] } });
   return ev;
 }
 
 // Décaler le pickup : la course de la conversation si la démo en a lu une, sinon celle de l'exemple. Le vrai assistant retrouve le dossier
 // et propose la modification du service ; la démo prépare le message au client.
-function decalage(texte, { course, plan, entreprise, signer }) {
+function decalage(texte, { course, plan }) {
   const m = /(\d+)\s*(min|h)/i.exec(texte);
   const ecart = m ? Number(m[1]) * (/h/i.test(m[2]) ? 60 : 1) : 30;
   // Plus tôt par défaut : un pickup plus tard ferait arriver après le rendez-vous calculé.
@@ -135,7 +135,7 @@ function decalage(texte, { course, plan, entreprise, signer }) {
     ].join("\n"),
   });
   ev.push({ t: "etape", outil: "proposer_reponse", texte: tr("Je prépare la réponse") });
-  const message = ["Hello,", "", `Small change for ${dateAnglaise(course.date)}: your pickup at ${course.pickup} is now at ${nouveau} instead of ${ancien}.`, "", "Thank you for your understanding 😊", ...(signer ? ["", `Have a nice day, ${entreprise}`] : [])].join("\n");
+  const message = ["Hello,", "", `Small change for ${dateAnglaise(course.date)}: your pickup at ${course.pickup} is now at ${nouveau} instead of ${ancien}.`, "", "Thank you for your understanding 😊"].join("\n");
   ev.push({ t: "carte", carte: { genre: "reponse", titre: tr("Pickup décalé à {heure}", { heure: nouveau }), donnees: { langue: "en", message }, avertissements: [] } });
   return ev;
 }
@@ -159,7 +159,8 @@ async function planDe(course, comp, opts) {
 // Un tour de conversation simulé. `etat` : ce que la démo a retenu de la conversation (course lue, compléments). Rend les événements et le
 // nouvel état. Les cartes rendues n'ont pas encore d'identifiant : le magasin de démo les enregistre. Les textes à la personne sont dans sa
 // langue (tr, AS-11) ; le message au client reste en anglais, comme celui du vrai assistant.
-export async function repondreDemo(texte, { aujourdhui, etat = {}, entreprise = "", signer = false, lignes = [], liaisons = [], hotels = [] } = {}) {
+// Les réponses préparées au client ne sont pas signées (décision du 06.12.2026, D22).
+export async function repondreDemo(texte, { aujourdhui, etat = {}, lignes = [], liaisons = [], hotels = [] } = {}) {
   const ev = [];
   let course = etat.course || null;
   const nouvelle = lireCourse(texte, aujourdhui);
@@ -171,9 +172,9 @@ export async function repondreDemo(texte, { aujourdhui, etat = {}, entreprise = 
   if (!lue && DECALER.test(texte)) {
     const c = course || courseExemple(aujourdhui);
     const { plan } = await planDe(c, comp, opts);
-    if (plan && plan.ok) return { evenements: decalage(texte, { course: c, plan, entreprise, signer }), etat: { ...etat, course: c, complements: comp } };
+    if (plan && plan.ok) return { evenements: decalage(texte, { course: c, plan }), etat: { ...etat, course: c, complements: comp } };
   }
-  if (!lue && ITINERAIRE.test(texte)) return { evenements: await itineraire({ aujourdhui, entreprise, signer, ...opts }), etat: { ...etat, complements: comp } };
+  if (!lue && ITINERAIRE.test(texte)) return { evenements: await itineraire({ aujourdhui, ...opts }), etat: { ...etat, complements: comp } };
 
   if (!course) {
     ev.push({
@@ -244,7 +245,6 @@ export async function repondreDemo(texte, { aujourdhui, etat = {}, entreprise = 
       ...(course.aeroport ? [`→ Departure to the airport at ${rdv.depart.heure}, arrival around ${fin.arrivee_prevue.heure}`] : []),
       "",
       "I'll send you the price for this private transfer shortly.",
-      ...(signer ? ["", `Have a nice day, ${entreprise}`] : []),
     ].join("\n");
     ev.push({ t: "carte", carte: { genre: "reponse", titre: tr("Plan de la course, prix à suivre"), donnees: { langue: "en", message }, avertissements: [] } });
     ev.push({ t: "texte", delta: "\n\n" + tr("Dossier (prix à fixer) et réponse au client prêts, à valider.") });

@@ -46,10 +46,26 @@ export function defautsMenu(sections) {
   return defauts;
 }
 
+// ---- Changer d'entreprise (07.12.2026) ---------------------------------------------------------------------------
+// On reste sur le même écran pour comparer ; une fiche (dossier, client, partenaire, service, document, conversation) appartient à
+// l'entreprise quittée : on ouvre sa liste. Les filtres de l'adresse visent aussi des objets de là-bas, ils ne suivent pas.
+const LISTE_DE_LA_FICHE = { dossier: "dossiers", doc: "dossiers", client: "clients", partenaire: "partenaires", reservation: "reservations" };
+export function adresseApresEntreprise(hash) {
+  const parties = String(hash || "").split("?")[0].split("/").slice(1);
+  const ecran = parties[0] || "";
+  // La boîte WhatsApp ramène d'elle-même dans une entreprise du numéro (app.mjs) : y rester annulerait le choix qu'on vient de faire.
+  if (!ecran || ecran === "whatsapp") return "#/";
+  if (LISTE_DE_LA_FICHE[ecran]) return `#/${LISTE_DE_LA_FICHE[ecran]}`;
+  // Une rubrique n'est pas un objet : elle reste (Statistiques, Mes retours, relevés de la Comptabilité sans leur mois).
+  if (ecran === "analyses" || ecran === "retours") return `#/${parties.join("/")}`;
+  if (ecran === "fiduciaire" && parties[1] === "releves") return "#/fiduciaire/releves";
+  return `#/${ecran}`;
+}
+
 // ---- Écrans ouverts par leur adresse (FI-16) ---------------------------------------------------------------------
 // Clés de route qui ont une entrée au menu : leur adresse ne s'ouvre que si la personne a cette entrée (rôle, modèle métier, options).
 // Les autres (fiche d'un dossier, d'un client, d'un document, nouveau dossier, composants) suivent leur propre règle.
-export const CLES_DU_MENU = ["tableau", "reservations", "soir", "taches", "whatsapp", "messages", "demandes", "bandeau", "agent", "dossiers", "clients", "encaisser", "fiduciaire", "catalogue", "partenaires", "tarifs", "trajets", "regles", "temps-trajets", "du", "analyses", "groupe", "a-verifier", "journal", "reglages", "import", "champs", "admin", "salaires", "banque"];
+export const CLES_DU_MENU = ["tableau", "reservations", "soir", "taches", "whatsapp", "messages", "demandes", "bandeau", "agent", "dossiers", "clients", "catalogue", "partenaires", "tarifs", "trajets", "regles", "temps-trajets", "analyses", "groupe", "a-verifier", "journal", "reglages", "import", "champs", "admin", "salaires", "comptabilite", "agent-historique", "retours", "retours-notes"];
 
 // Décision pour une adresse : { ouvrir: true } ou { ouvrir: false, raison } (« inconnue », « option », « entreprise », « compte »).
 // `route` : la clé de route trouvée (null : aucune route). `moduleFerme` : le module de l'écran n'existe pas ou est éteint ici.
@@ -108,3 +124,31 @@ export const porteeJournal = (v) => (PORTEES[v] ? tr(PORTEES[v]) : null);
 // Liste de droits d'un rôle (codes de defauts.mjs, PERMISSIONS) : leurs libellés, comme dans l'écran des rôles. Un code inconnu reste tel quel.
 const LIBELLES_DROITS = new Map(PERMISSIONS.map((p) => [p.code, p.libelle]));
 export const droitsJournal = (v) => (Array.isArray(v) && v.every((x) => typeof x === "string" && LIBELLES_DROITS.has(x)) ? (v.length ? v.map((x) => tr(LIBELLES_DROITS.get(x))).join(", ") : tr("vide")) : null);
+
+// ---- Barre du bas du téléphone (refonte de la coque, 06.12.2026) -------------------------------------------------------------------------
+// Toujours cinq places : Aujourd'hui, Dossiers, Dire (au centre), Argent, Plus. Sans droit de voir l'argent, Clients prend la place d'Argent
+// (le taxi sans droit comptable d'abord, mais toute personne sans ce droit : une place vide au pouce ne sert à rien).
+export function ongletsBarre({ voitArgent = false } = {}) {
+  return ["tableau", "dossiers", "dire", voitArgent ? "argent" : "clients", "plus"];
+}
+
+
+// ---- Menu fidèle à la maquette D (07.12.2026) ------------------------------------------------------------------------------------------
+// La barre latérale ne garde que les écrans de tous les jours : Aujourd'hui, Dossiers (Courses en taxi), Clients, Partenaires (Catalogue en
+// agence), Argent, Assistant, puis Réglages sous un trait. Tout le reste des écrans ouverts à la personne passe dans « Plus » (dépliable sous
+// Réglages au bureau, feuille au téléphone) : aucune entrée ne disparaît.
+// `groupes` : les sections de ecrans() ({ titre, items: [{ cle, … }] }). `agence` : Catalogue avant Partenaires.
+export function partagerMenu(groupes, { agence = false } = {}) {
+  const items = groupes.flatMap((g) => g.items);
+  const a = (cle) => items.find((e) => e.cle === cle) || null;
+  const repertoire = agence ? a("catalogue") || a("partenaires") : a("partenaires") || a("catalogue");
+  const principales = [a("tableau"), a("dossiers"), a("clients"), repertoire, a("comptabilite"), a("agent")].filter(Boolean);
+  const reglages = a("reglages");
+  const pris = new Set([...principales, reglages].filter(Boolean).map((e) => e.cle));
+  const autres = groupes.map((g) => ({ ...g, items: g.items.filter((e) => !pris.has(e.cle)) })).filter((g) => g.items.length);
+  return { principales, reglages, autres };
+}
+
+// L'écran de tous les jours qui porte un écran secondaire : il reste allumé dans la barre (Tarifs sous Partenaires, Demandes du site sous Dossiers…).
+const PARENTS = { soir: "tableau", taches: "tableau", feuille: "tableau", reservations: "dossiers", demandes: "dossiers", tarifs: "partenaires", trajets: "partenaires", regles: "partenaires", "temps-trajets": "partenaires", analyses: "comptabilite", groupe: "comptabilite", salaires: "comptabilite" };
+export const parentDe = (cle) => PARENTS[cle] || null;

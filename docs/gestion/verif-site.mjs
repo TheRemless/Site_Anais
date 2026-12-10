@@ -136,10 +136,12 @@ ok((await comme("ztp", bandeau("ztp"))).ok === false, "ni chez Zwald : seules Se
 ok((await comme("root", bandeau("ztp"))).ok === false, "même l'administratrice générale ne publie pas depuis Zwald");
 ok((await comme("stagiaire", bandeau("secret"))).ok === false, "un rôle limité à ses dossiers ne publie pas sur le site");
 ok((await comme("mook", bandeau("taxi"))).ok === false, "l'écran « Nouveau voucher » seul ne publie pas sur le site");
-// Migration 126 (24.11.2026) : 600 caractères au plus, retours à la ligne permis, valeurs jusqu'à 2500 caractères.
+// Migration 126 (24.11.2026) : 600 caractères au plus, retours à la ligne permis. Migration 238 (liens libres) : valeurs jusqu'à 4000 caractères.
 ok(migrations.includes("migration-126-bandeau-long.sql"), "la migration 126 est appliquée");
 await db.exec(fs.readFileSync(W + "migration-126-bandeau-long.sql", "utf8"));
 ok(true, "la migration 126 se rejoue sans erreur");
+// La 126 repose la limite de 2500 : la 238, qui la porte à 4000, se rejoue à sa place.
+await db.exec(fs.readFileSync(W + "migration-238-bandeau-liens-libres.sql", "utf8"));
 const contraintes = (await db.query("select conname from pg_constraint where conrelid = 'bandeaux_site'::regclass and conname in ('bandeaux_site_texte_check', 'bandeaux_site_valeurs_check') order by 1")).rows.map((r) => r.conname);
 ok(contraintes.join() === "bandeaux_site_texte_check,bandeaux_site_valeurs_check", "les deux contraintes gardent leur nom, sans doublon");
 const b600 = await comme("anais", bandeau("secret", { texte: "x".repeat(600) }));
@@ -149,7 +151,7 @@ ok(await db.query(`insert into bandeaux_site (entite_id, marques, type, modele, 
 const bLignes = await comme("anais", `insert into bandeaux_site (entite_id, marques, type, modele, texte, valeurs) values ('${ent.secret}', '{secret}', 'info', 'libre', E'Christmas week\\nTransfers run as usual.', jsonb_build_object('texte', repeat('"', 600) || E'\\n')) returning id`);
 ok(bLignes.ok, "un texte avec retour à la ligne passe, et 600 guillemets dans valeurs (1200 caractères en JSON) aussi");
 ok((await un(`select texte from bandeaux_site where id = '${bLignes.rows[0].id}'`)).texte === "Christmas week\nTransfers run as usual.", "le retour à la ligne est gardé tel quel");
-ok((await comme("anais", `insert into bandeaux_site (entite_id, marques, type, modele, texte, valeurs) values ('${ent.secret}', '{secret}', 'info', 'libre', 'y', jsonb_build_object('texte', repeat('z', 2600)))`)).ok === false, "valeurs de plus de 2500 caractères refusées");
+ok((await comme("anais", `insert into bandeaux_site (entite_id, marques, type, modele, texte, valeurs) values ('${ent.secret}', '{secret}', 'info', 'libre', 'y', jsonb_build_object('texte', repeat('z', 4100)))`)).ok === false, "valeurs de plus de 4000 caractères refusées");
 await db.query(`delete from bandeaux_site where id in ('${b600.rows[0].id}', '${bLignes.rows[0].id}')`);
 ok((await comme("anais", bandeau("secret", { marques: "secret,ztp" }))).ok === false, "une marque inconnue est refusée");
 ok((await comme("anais", bandeau("secret", { lien: "page", page: "https://ailleurs.example/" }))).ok === false, "un lien vers un autre site est refusé (chemin du site seulement)");

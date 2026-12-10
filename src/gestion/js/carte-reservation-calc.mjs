@@ -23,6 +23,8 @@ export function entreesMenu(ctx) {
     if (liee) l.push("dupliquer");
     if (aPartenaire && statut !== "annule") l.push("changer");
     if (statut !== "annule" && voucher) l.push("voucher");
+    // Annuler et rétablir ont leur fenêtre (annuler-services.mjs) : un service annulé se rétablit d'ici, sans passer par « Changer le statut ».
+    l.push(statut === "annule" ? "retablir" : "annuler");
     l.push("statut");
   }
   return [...new Set(l)].filter((k) => k !== principal);
@@ -34,7 +36,7 @@ export function entreesMenu(ctx) {
 export const GROUPES_MENU = [
   [null, ["voucher"]],
   ["Client", ["message_client", "rappel"]],
-  ["Réservation", ["modifier", "changer", "dupliquer", "statut"]],
+  ["Réservation", ["modifier", "changer", "dupliquer", "annuler", "retablir", "statut"]],
 ];
 // Les groupes d'une liste de clés, sans groupe vide, dans l'ordre ci-dessus.
 export const groupesMenu = (cles) => GROUPES_MENU.map(([titre, liste]) => [titre, liste.filter((k) => cles.includes(k))]).filter(([, liste]) => liste.length);

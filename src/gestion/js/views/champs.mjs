@@ -8,6 +8,7 @@ import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
 import { OBJETS_CHAMPS, TYPES_CHAMPS, PLAFOND_ACTIFS, actives, masquees, valeurDepuisSaisie, texteValeur, champsAEcrire, aCompleter, erreursDefinition, cleDepuisLibelle, choixDepuisTexte, deplacerChamp, texteRecherche, LONGUEUR_TEXTE, LONGUEUR_LIBELLE } from "../champs-calc.mjs";
 import { vide } from "./commun.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 // ---- Cache des définitions de l'organisation ------------------------------------------------------------------------------------
 let cache = { cle: null, defs: null, promesse: null };
@@ -70,6 +71,7 @@ export function blocChampsPropres(objet, ligne, { ancre, position = "avant", lec
     defsVues = actives(defs, objet);
     const manquants = ligne && ligne.id ? aCompleter(defs, objet, avant) : [];
     controles = defsVues.map((d) => ({ d, c: controle(d, avant[d.cle], { lectureSeule, prefixe: `cp-${objet}` }) }));
+    for (const x of controles) x.depart = x.c.value;
     return h(
       "fieldset",
       { class: "champs-propres", "data-objet": objet },
@@ -91,6 +93,8 @@ export function blocChampsPropres(objet, ligne, { ancre, position = "avant", lec
     return { saisies, erreurs };
   };
   return {
+    // Une saisie dans ces champs depuis leur pose (ils arrivent après le formulaire : leur état de départ ne se lit qu'ici).
+    modifie: () => controles.some((x) => x.c.value !== x.depart),
     verifier() {
       if (!controles.length) return true;
       const { erreurs } = lire();
@@ -143,8 +147,9 @@ export function ficheChampsPropres(objet, ligne, { ancre }) {
 
 // ---- Écran de réglage -----------------------------------------------------------------------------------------------------------
 export async function vueChamps() {
+  chargerFeuillePilotage();
   chargerFeuilleImport();
-  const racine = h("div", { class: "champs-ecran", "data-titre": tr("Champs de l'agence") });
+  const racine = h("div", { class: "champs-ecran pil-ecran", "data-titre": tr("Champs de l'agence") });
   if (!estSuperAdmin()) return vide(tr("Réservé à l'administratrice"), tr("Les champs de l'agence se règlent par l'administratrice de l'organisation."));
   const zone = h("div", { "aria-live": "polite" }, squelette(3, { cartes: false }));
   racine.append(

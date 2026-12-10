@@ -72,13 +72,14 @@ export function lot(liste, premiere, derniere) {
   return liste.slice(i, j + 1);
 }
 
-// La 245 réécrit les politiques de lecture de presque toutes les tables. Un contrôle qui rejoue ou défait une migration plus ancienne qu'elle
+// La 320 réécrit les politiques de lecture de presque toutes les tables. Un contrôle qui rejoue ou défait une migration plus ancienne qu'elle
 // sur la base finale la défait d'abord (SANS_LISTES), puis la repose (AVEC_LISTES) : sinon l'ancienne politique reviendrait par-dessus la
-// nouvelle, et la garde de la 245 refuserait. Quand c'est possible, rejouer à sa place avec avecRejeu plutôt.
-export const SANS_LISTES = Object.freeze(["retour-246-chemins-chauds.sql", "retour-245-droits-une-fois.sql"]);
-export const AVEC_LISTES = Object.freeze(["migration-245-droits-une-fois.sql", "migration-246-chemins-chauds.sql"]);
+// nouvelle, et la garde de la 320 refuserait. Une chaîne volontairement incomplète (une migration plus ancienne écartée) ne les joue pas, ou
+// les joue à la fin, une fois l'écartée posée. Quand c'est possible, rejouer à sa place avec avecRejeu plutôt.
+export const SANS_LISTES = Object.freeze(["retour-321-chemins-chauds.sql", "retour-320-droits-une-fois.sql"]);
+export const AVEC_LISTES = Object.freeze(["migration-320-droits-une-fois.sql", "migration-321-chemins-chauds.sql"]);
 
-// Les retours à jouer avant celui de « nom » : ceux des migrations suivantes, du plus grand numéro au plus petit (règle des retours,
+// Les retours à jouer avant celui de « nom »: ceux des migrations suivantes, du plus grand numéro au plus petit (règle des retours,
 // exploitation.md). Tirés du dépôt : une liste écrite à la main se trompe d'ordre à la migration d'après (verif-salaires, 02.12.2026 :
 // la 216 ajoutée en fin de liste, son retour joué après celui de la 213 dont il dépend).
 export function retoursApres(liste, nom, W = process.env.GESTION_SQL || "./") {
@@ -160,6 +161,9 @@ export function horsEtatFinal(raison, nombre) {
 }
 
 const lance = path.basename(process.argv[1] || "");
+// La lecture d'origine, pour ce que le chargeur lit lui-même : passées par la lecture surveillée, toutes les migrations paraîtraient lues par le contrôle, et un contrôle
+// qui en saute une sortait vert (RG-01, 03.12.2026).
+const lireSansNoter = fs.readFileSync;
 if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !process.env.GESTION_MAX) {
   const lues = new Map();
   const lire = fs.readFileSync;
@@ -200,7 +204,7 @@ if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !proces
     const W = process.env.GESTION_SQL || "./";
     const nettoyer = (t) => t.replace("create extension if not exists pgcrypto;", "").trim();
     const textes = new Map();
-    for (const n of fs.existsSync(W) ? fs.readdirSync(W) : []) if (/^(migration|retour)-\d+-.*\.sql$/.test(n)) textes.set(nettoyer(fs.readFileSync(W + n, "utf8")), n);
+    for (const n of fs.existsSync(W) ? fs.readdirSync(W) : []) if (/^(migration|retour)-\d+-.*\.sql$/.test(n)) textes.set(nettoyer(lireSansNoter(W + n, "utf8")), n);
     // Les fichiers joués par une instruction : un fichier entier, ou plusieurs mis bout à bout.
     const fichiersDe = (sql) => {
       const t = nettoyer(String(sql));
@@ -208,8 +212,11 @@ if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !proces
       if (t.length < 400) return [];
       return [...textes].map(([x, n]) => [t.indexOf(x), n]).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]).map(([, n]) => n);
     };
-    const { exec, query } = PGlite.prototype;
+    const { exec, query, close } = PGlite.prototype;
     const bases = new Map();
+    // Une base fermée sort de la liste, sinon sa mémoire (plus de cent mégaoctets) n'est jamais rendue : un contrôle qui en ouvre une centaine a tué la machine de la CI
+    // (R451-B42, 03.12.2026). Son état reste jusqu'à la vérification suivante, qui peut encore parler d'elle.
+    const fermees = new Set();
     const etat = (db) => { if (!bases.has(db)) bases.set(db, { enPlace: new Set(), vues: new Set(), reference: null, douteuse: false, defaite: false, cause: "", touchee: false }); return bases.get(db); };
     const photo = async (db) => JSON.stringify(Object.entries(await empreinte({ query: (...a) => query.apply(db, a) }, { donnees: false })).sort());
     // La base est-elle redevenue celle d'avant le retour ou le rejeu ? Regardé au premier usage suivant, une seule fois par série.
@@ -247,13 +254,20 @@ if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !proces
       e.touchee = true;
       return query.apply(this, a);
     };
+    PGlite.prototype.close = async function (...a) {
+      const e = bases.get(this);
+      bases.delete(this);
+      if (e && e.touchee && e.defaite) fermees.add(e);
+      return close.apply(this, a);
+    };
     const horsSection = [];
     const ecrire = console.log;
     console.log = (...a) => {
       ecrire(...a);
       if (typeof a[0] !== "string" || !/^\s*(ok|ECHEC)\b/.test(a[0])) return;
-      const fautive = [...bases.values()].find((e) => e.touchee && e.defaite);
+      const fautive = [...bases.values(), ...fermees].find((e) => e.touchee && e.defaite);
       for (const e of bases.values()) e.touchee = false;
+      fermees.clear();
       if (!fautive) return;
       const s = sections.at(-1);
       if (s) s.faites++; else horsSection.push(`« ${a.join(" ").replace(/^\s*(ok|ECHEC)\s*:?\s*/, "").slice(0, 90)} » (${fautive.cause})`);

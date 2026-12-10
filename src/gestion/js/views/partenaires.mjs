@@ -1,15 +1,20 @@
 // Partenaires : la liste, la fiche d'un partenaire (contact, tarifs, règles, contrat, banque, tâches) et les formulaires.
-import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent } from "../etat.mjs";
+import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent, dossiersAnnules } from "../etat.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
-import { h, champ, modal, confirmer, toast, icone, num } from "../ui.mjs";
-import { formatMontant, formatDate, aujourdhui } from "../calc.mjs";
+import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
+import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
+import { formatDate } from "../calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
 import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operations-calc.mjs";
-import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, correspond, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
-import { prestationEnfantSeparee } from "../demande-calc.mjs";
+import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
+import { prestationEnfantSeparee } from "../demande-base.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
 import { vide, cartes, introuvable } from "./commun.mjs";
+import { teteSection, champCherche, ongletsPartenaires } from "./listes-commun.mjs";
+import { triColonnes } from "./tri-colonnes.mjs";
 import { listeTaches } from "./taches.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { CATEGORIE_APPORTEUR, estApporteur, prestataires } from "../apporteurs-calc.mjs";
@@ -17,7 +22,14 @@ import { apporteursActifs, blocsFicheApporteur } from "./apporteurs.mjs";
 
 // Une fiche apporteur (migration 68) : sa catégorie technique « apporteur » se lit « Apporteur d'affaires ».
 const libelleCategorie = (p) => (estApporteur(p) ? tr("Apporteur d'affaires") : p.categorie);
+import { prix, voitNets } from "./prix.mjs";
 import { ouvrirRecalculCommissions } from "./recalcul-commission.mjs";
+import { etatContratCalc } from "../contrat-calc.mjs";
+import { ficheCorrespond, recherchePartenaire } from "../dossiers-recherche-calc.mjs";
+import { dateFinService } from "../operations-calc.mjs";
+import { chargerListesCss } from "./listes-css.mjs";
+import { copier } from "./copier.mjs";
+import { blocBanque } from "./banque-partenaire.mjs";
 
 export const GROUPES = [
   ["mer", N_("Bateaux et excursions en mer")],
@@ -27,31 +39,22 @@ export const GROUPES = [
   ["autre", N_("Autres")],
 ];
 
-export const prix = (n) => (n === null || n === undefined || n === "" ? "—" : formatMontant(n));
-export const voitNets = () => peut("partenaires.nets");
+export { prix, voitNets };
 // Nets et marges des tarifs : jamais en Taxi, où le chauffeur n'est pas payé par l'agence et aucun tarif n'a de net.
 // `voitNets` reste le droit seul : il ouvre aussi les commissions de Taxi (À encaisser, Commission calculée).
 const voitNetsTarifs = () => voitNets() && !modeTaxi();
 
 // Marge affichée : montant puis pourcentage. Rouge quand nulle ou négative, orange sous le seuil de l'entreprise (`partenaires.seuil_marge`,
 // lot L7, 12 % par défaut).
-export function margeNoeud(vente, net) {
+// `cx` : l'entreprise de la ligne quand ce n'est pas celle du menu (écran Comptabilité) : sa devise et son seuil de marge.
+export function margeNoeud(vente, net, cx = { prix, reglages }) {
   const m = marge(vente, net);
   if (!m) return h("span", { class: "sec" }, "—");
-  return h("span", { class: `marge ${m.montant <= 0 ? "marge-nulle" : m.pct < seuilMarge(reglages()) ? "marge-basse" : ""}` }, prix(m.montant), " ", h("span", { class: "tag" }, `${m.pct} %`));
+  return h("span", { class: `marge ${m.montant <= 0 ? "marge-nulle" : m.pct < seuilMarge(cx.reglages()) ? "marge-basse" : ""}` }, cx.prix(m.montant), " ", h("span", { class: "tag" }, `${m.pct} %`));
 }
 
 // `chiffres` (numéro en format international) est dans partenaires-calc ; ré-exporté pour les écrans qui l'importent d'ici.
 export { chiffres };
-
-async function copier(texte) {
-  try {
-    await navigator.clipboard.writeText(texte);
-    toast(tr("Copié."));
-  } catch {
-    toast(tr("Copie impossible dans ce navigateur."), true);
-  }
-}
 
 export function telephone(t) {
   const d = chiffres(t.numero, { thaiLocal: true });
@@ -68,100 +71,157 @@ export function telephone(t) {
 
 export function etatContrat(p) {
   const c = p.contrat || {};
-  const ajd = aujourdhui();
-  const fini = c.fin && c.fin < ajd;
-  const bientot = c.fin && !fini && c.fin <= ajouterJours(ajd, 30);
-  const code = fini ? "fini" : bientot || c.etat === "attention" ? "attention" : "ok";
+  const { fini, bientot, code } = etatContratCalc(p, jourLocal());
   const texte = fini ? tr("Contrat terminé le {date}", { date: formatDate(c.fin) }) : bientot ? tr("Expire le {date}", { date: formatDate(c.fin) }) : c.statut || (c.fin ? tr("Jusqu'au {date}", { date: formatDate(c.fin) }) : tr("Sans date de fin"));
   return h("span", { class: `statut etat-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), texte);
 }
-const ajouterJours = (iso, n) => {
-  const d = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) + n * 86400000);
-  return d.toISOString().slice(0, 10);
-};
 
 // Un bloc de texte multi-lignes, chaque ligne devient un paragraphe.
 const paragraphes = (texte) => String(texte || "").split("\n").filter((l) => l.trim()).map((l) => h("p", null, l));
 const liste = (items) => (items && items.length ? h("ul", { class: "liste-regles" }, items.map((x) => h("li", null, x))) : null);
 
+// Les services à venir de chaque partenaire, comme « À venir et sans date » des Réservations : sans date, pas encore passé ou en cours.
+// Les annulés (service ou dossier) sont comptés à part : la liste ouverte les montre aussi.
+function servicesAVenir() {
+  const ajd = jourLocal();
+  const annules = dossiersAnnules();
+  const par = new Map();
+  for (const s of etat.db.reservations || []) {
+    if (!s.partenaire_id || (s.date_service && dateFinService(s) < ajd)) continue;
+    const x = par.get(s.partenaire_id) || { actifs: 0, annules: 0 };
+    x[s.statut === "annule" || annules.has(s.dossier_id) ? "annules" : "actifs"] += 1;
+    par.set(s.partenaire_id, x);
+  }
+  return par;
+}
+
 // ---- Liste --------------------------------------------------------------------------------------------------
+// Dessinée comme la maquette D (refonte fidèle, 07.12.2026) : en-tête « Partenaires » et ses onglets (Liste, Tarifs, Trajets, Règles, Temps
+// de trajet), recherche et « Nouveau partenaire », ligne « 10 partenaires, 12 tarifs · Dû aux partenaires », puis une ligne dense par partenaire,
+// groupée par catégorie (tableau au bureau : Partenaire, Téléphone, Contrat, À venir, Dû).
 // Un partenaire masqué (inactif) reste dans la liste, en gris, quand on coche « Afficher les masqués » : on le retrouve et on le réactive sans l'URL (audit n° 5).
+const TELEPHONE_MQ = "not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)";
 export function listePartenaires() {
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
-  const corps = h("div");
-  const q = h("input", { id: "rech-partenaires", type: "search", value: params.get("q") || "", placeholder: tr("Nom, catégorie, personne"), oninput: () => dessiner() });
+  const corps = h("div", { class: "lst-corps" });
+  const mobile = matchMedia(TELEPHONE_MQ).matches;
+  let texte = params.get("q") || "";
   const nbMasques = etat.db.partenaires.filter((p) => p.actif === false).length;
   const masques = h("input", { id: "voir-masques", type: "checkbox", checked: params.get("masques") === "1", onchange: () => dessiner() });
-  const caseMasques = nbMasques ? h("label", { class: "case", for: "voir-masques" }, masques, pluriel(nbMasques, N_("Afficher le partenaire masqué ({n})"), N_("Afficher les partenaires masqués ({n})"))) : null;
-  const texteDe = (p) => `${p.nom} ${p.nom_thai} ${p.categorie} ${p.role} ${(p.contact || {}).personne || ""}`;
+  const caseMasques = () => (nbMasques ? h("label", { class: "case lst-masques", for: "voir-masques" }, masques, pluriel(nbMasques, N_("Afficher le partenaire masqué ({n})"), N_("Afficher les partenaires masqués ({n})"))) : null);
+  const trouve = (p) => ficheCorrespond(recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true })), texte);
+  const cherche = (id) => champCherche({ id, valeur: texte, placeholder: tr("Nom, personne, téléphone"), libelle: tr("Rechercher un partenaire"), surSaisie: (v) => ((texte = v), dessiner()) });
+  const aVenir = new Map([...servicesAVenir()].map(([id, x]) => [id, x.actifs]));
+  // Le dû à chaque partenaire, lu après l'affichage (même calcul que « Payer » de la fiche), pour qui voit les nets, jamais en Taxi.
+  const avecDu = voitNets() && !modeTaxi();
+  let du = null;
+  if (avecDu) import("./partenaire-du.mjs").then((m) => {
+    const lire = () => ((du = m.duParPartenaire(() => corps.isConnected && lire())), dessiner());
+    lire();
+  }, () => {});
+  // Le pied compte ce qui est affiché : les partenaires de la liste, leurs tarifs et trajets proposés (ceux d'un partenaire masqué ne comptent plus), leur dû.
+  const proposes = (p, liste) => liste.filter((x) => x.partenaire_id === p.id && proposable(x, etat.db.partenaires)).length;
+  const resume = (affiches) => {
+    const ids = new Set(affiches.map((p) => p.id));
+    const nbTarifs = affiches.reduce((t, p) => t + proposes(p, etat.db.prestations), 0);
+    const nbTrajets = affiches.reduce((t, p) => t + proposes(p, etat.db.trajets), 0);
+    const dus = du && du.somme ? du.somme(ids) : "";
+    return [
+      h("span", { class: "lst-nb" }, [pluriel(affiches.length, N_("{n} partenaire"), N_("{n} partenaires")), pluriel(nbTarifs, N_("{n} tarif"), N_("{n} tarifs")), !moduleActif("trajets") ? "" : pluriel(nbTrajets, N_("{n} trajet"), N_("{n} trajets"))].filter(Boolean).join(", ")),
+      dus ? h("span", { class: "du" }, tr("Dû aux partenaires"), " ", h("strong", null, dus)) : null,
+    ].filter(Boolean);
+  };
+  // Tri par en-tête (07.12.2026) : une colonne triée défait les groupes ; au téléphone, « Trier par ». Le dû seulement avec le droit des nets.
+  const premierTel = (p) => (((p.contact || {}).telephones || [])[0] || {}).numero || null;
+  const tri = triColonnes({
+    id: `partenaires|${etat.entiteId}`,
+    colonnes: [
+      { cle: "nom", titre: tr("Partenaire"), valeur: (p) => p.nom },
+      { cle: "tel", titre: tr("Téléphone"), valeur: premierTel },
+      ...(modeTaxi() ? [] : [{ cle: "contrat", titre: tr("Contrat"), valeur: (p) => (p.contrat || {}).fin || null }]),
+      { cle: "avenir", titre: tr("À venir"), valeur: (p) => aVenir.get(p.id) || 0 },
+      ...(avecDu ? [{ cle: "du", titre: tr("Dû"), valeur: (p) => (du && du.valeurs.get(p.id)) || null }] : []),
+    ],
+    surChangement: () => dessiner(),
+  });
+  const outils = h("div", { class: "lst-outils" });
+  const pied = h("div", { class: "lst-pied", role: "status" });
+  // Créé une fois : redessiner la liste à chaque lettre ne doit pas faire perdre le champ (et le clavier) au téléphone.
+  const chercheTel = cherche("rech-partenaires-tel");
   function dessiner() {
     const u = new URLSearchParams();
-    if (q.value) u.set("q", q.value);
+    if (texte) u.set("q", texte);
     if (masques.checked) u.set("masques", "1");
     history.replaceState(null, "", `#/partenaires${u.toString() ? `?${u}` : ""}`);
     corps.replaceChildren();
     const tous = etat.db.partenaires.filter((p) => masques.checked || p.actif !== false).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || a.nom.localeCompare(b.nom));
-    const visibles = tous.filter((p) => correspond(texteDe(p), q.value));
+    const visibles = tri.trier(tous.filter(trouve));
+    outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), h("div", { class: "lst-somme" }, ...resume(visibles)));
+    pied.replaceChildren(...resume(visibles));
     // La recherche ne trouve qu'un partenaire masqué : on le dit, plutôt que « aucun partenaire ».
-    const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && correspond(texteDe(p), q.value)).length;
+    const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && trouve(p)).length;
     if (!visibles.length) {
       corps.append(
         masquesTrouves
           ? vide(pluriel(masquesTrouves, N_("{n} partenaire masqué correspond"), N_("{n} partenaires masqués correspondent")), tr("Cochez « Afficher les partenaires masqués » pour les voir et les réactiver."))
           : tous.length
             ? vide(tr("Aucun partenaire ne correspond"), tr("Essayez une autre recherche."))
-            : vide(tr("Aucun partenaire pour l'instant"), tr("Un partenaire regroupe ses contacts, ses tarifs, ses trajets, ses règles et son contrat."), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => ouvrirFormulaire({}) }, tr("Ajouter le premier partenaire")) : null)
+            : vide(tr("Aucun partenaire pour l'instant"), tr("Un partenaire regroupe ses contacts, ses tarifs, ses trajets, ses règles et son contrat."), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: ouvrirNouveauPartenaire }, tr("Ajouter le premier partenaire")) : null)
       );
       return;
     }
-    for (const [code, titre] of GROUPES) {
-      const du = visibles.filter((p) => (p.groupe || "autre") === code || (!GROUPES.some(([c]) => c === p.groupe) && code === "autre"));
-      if (!du.length) continue;
-      corps.append(
-        h(
-          "section",
-          null,
-          h("h2", null, tr(titre)),
-          h(
-            "ul",
-            { class: "cartes grille" },
-            du.map((p) => {
-              const n = etat.db.prestations.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
-              const t = etat.db.trajets.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
-              const tel = ((p.contact || {}).telephones || [])[0];
-              const masque = p.actif === false;
-              return h(
-                "li",
-                { class: masque ? "carte inactif" : "carte" },
-                h(
-                  "a",
-                  { class: "carte-lien", href: `#/partenaire/${p.id}` },
-                  h("span", { class: "carte-titre" }, p.nom, masque ? h("span", { class: "tag" }, tr("masqué")) : null),
-                  h("span", { class: "carte-droite" }, tel ? h("span", null, tel.numero) : null),
-                  h("span", { class: "carte-sous" }, estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : p.role || p.categorie),
-                  h("span", { class: "carte-pied" }, modeTaxi() || masque || estApporteur(p) ? h("span") : etatContrat(p), h("span", { class: "ref" }, [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(" · ")))
-                )
-              );
-            })
-          )
-        )
-      );
+    const groupes = tri.actif() ? [[null, visibles]] : GROUPES.map(([code, titre]) => [titre, visibles.filter((p) => (p.groupe || "autre") === code || (!GROUPES.some(([c]) => c === p.groupe) && code === "autre"))]).filter(([, l]) => l.length);
+    const infos = (p) => {
+      const n = etat.db.prestations.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
+      const t = etat.db.trajets.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
+      return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : p.role || p.categorie, contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id), duVenir: du && du.venir.get(p.id) };
+    };
+    if (mobile) {
+      corps.append(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
+        titre ? h("li", { class: "l-groupe" }, tr(titre)) : null,
+        l.map((p) => {
+          const x = infos(p);
+          return h("li", { class: x.masque ? "inactif" : null }, h("a", { href: `#/partenaire/${p.id}` },
+            h("span", { class: "l1" }, h("strong", null, p.nom, x.masque ? h("span", { class: "tag" }, tr("masqué")) : null), h("span", { class: "doux" }, x.compte)),
+            x.sous ? h("span", { class: "l2" }, x.sous) : null,
+            x.du ? h("span", { class: "l2" }, tr("Dû"), " ", h("strong", { class: "du" }, x.du)) : null,
+            x.duVenir ? h("span", { class: "l2" }, tr("À venir {montant}", { montant: x.duVenir })) : null,
+            h("span", { class: "l3" }, x.contrat || h("span"), aVenir.get(p.id) ? h("span", null, tr("{n} à venir", { n: aVenir.get(p.id) })) : null)
+          ));
+        }),
+      ])));
+      return;
     }
+    corps.append(
+      h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-partenaires" },
+        h("thead", null, h("tr", null, tri.entete("nom", tr("Partenaire")), tri.entete("tel", tr("Téléphone"), "col-tel"), modeTaxi() ? null : tri.entete("contrat", tr("Contrat"), "col-contrat"), tri.entete("avenir", tr("À venir"), "montant col-n"), avecDu ? tri.entete("du", tr("Dû {devise}", { devise: reglages().devise || "" }), "montant col-du") : null)),
+        groupes.map(([titre, l]) => h("tbody", null,
+          titre ? h("tr", { class: "groupe" }, h("th", { colspan: String(3 + (modeTaxi() ? 0 : 1) + (avecDu ? 1 : 0)), scope: "rowgroup" }, tr(titre), h("span", { class: "n" }, String(l.length)))) : null,
+          l.map((p) => {
+            const x = infos(p);
+            return h("tr", { class: `ligne${x.masque ? " inactif" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/partenaire/${p.id}`) },
+              h("td", null, h("a", { class: "fort", href: `#/partenaire/${p.id}` }, p.nom), x.masque ? h("span", { class: "tag" }, tr("masqué")) : null, x.sous ? h("small", null, x.sous) : null),
+              h("td", { class: "col-tel num" }, x.tel ? x.tel.numero : "", (p.contact || {}).personne ? h("small", null, p.contact.personne) : null),
+              modeTaxi() ? null : h("td", { class: "col-contrat" }, x.contrat),
+              h("td", { class: "montant col-n" }, aVenir.get(p.id) ? String(aVenir.get(p.id)) : ""),
+              avecDu ? h("td", { class: "montant col-du" }, x.du || "", x.duVenir ? h("small", null, tr("à venir {montant}", { montant: x.duVenir })) : null) : null
+            );
+          })
+        ))
+      )),
+      pied
+    );
   }
-  const ouvrirFormulaire = (p) => {
-    const fermer = modal(p.id ? tr("Modifier le partenaire") : tr("Nouveau partenaire"), formulairePartenaire(p, (r) => (fermer(), naviguer(`#/partenaire/${r.id}`))), { large: true });
-  };
+  const nouveau = () => (peut("partenaires.ecrire") ? h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: ouvrirNouveauPartenaire }, tr("Nouveau partenaire")) : h("span"));
   dessiner();
-  const nbActifs = etat.db.partenaires.filter((p) => p.actif !== false).length;
-  // Les tarifs et trajets proposés : ceux d'un partenaire masqué ne comptent plus.
-  const nbTarifs = etat.db.prestations.filter((x) => proposable(x, etat.db.partenaires)).length;
-  const nbTrajets = etat.db.trajets.filter((t) => proposable(t, etat.db.partenaires)).length;
   return h(
     "div",
-    { "data-titre": tr("Partenaires") },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Partenaires")), h("p", { class: "sous" }, [pluriel(nbActifs, N_("{n} partenaire"), N_("{n} partenaires")), pluriel(nbTarifs, N_("{n} tarif"), N_("{n} tarifs")), !moduleActif("trajets") ? "" : pluriel(nbTrajets, N_("{n} trajet"), N_("{n} trajets"))].filter(Boolean).join(", "))), h("div", { class: "entete-actions" }, h("a", { class: "bouton secondaire", href: "#/tarifs" }, tr("Tarifs")), !moduleActif("trajets") ? null : h("a", { class: "bouton secondaire", href: "#/trajets" }, tr("Trajets")), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => ouvrirFormulaire({}) }, tr("Nouveau partenaire")) : null)),
-    h("div", { class: "barre-outils" }, h("div", { class: "champ recherche" }, h("label", { for: "rech-partenaires" }, tr("Rechercher")), q), caseMasques),
-    corps
+    { class: "lst lst-partenaires-ecran", "data-titre": tr("Partenaires"), "data-large": "1" },
+    teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("liste") }),
+    outils,
+    h("div", { class: "lst-filtres-zone lst-barre-bureau" }, cherche("rech-partenaires"), h("span", { class: "lst-espace" }), nouveau()),
+    corps,
+    caseMasques()
   );
 }
 
@@ -179,6 +239,28 @@ export function fichePartenaire(id) {
   const trajetsActifs = trajets.filter((x) => x.actif !== false);
   const taches = etat.db.taches.filter((t) => t.partenaire_id === p.id && !t.fait);
   const rafraichir = () => naviguer(location.hash);
+  chargerListesCss();
+  // Joindre le partenaire en un appui, sans faire défiler jusqu'au contact : le premier numéro, WhatsApp s'il y répond, l'e-mail.
+  const numeros = (c.telephones || []).map((t) => ({ ...t, international: chiffres(t.numero, { thaiLocal: true }) })).filter((t) => t.international);
+  const surWhatsApp = numeros.find((t) => t.whatsapp);
+  const courriel = (c.emails || [])[0];
+  const joindre = surWhatsApp || courriel
+    ? h("div", { class: "cf-joindre pf-joindre" },
+        surWhatsApp ? h("a", { class: "bouton secondaire", href: `https://wa.me/${surWhatsApp.international.replace("+", "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: p.nom }) }, icone("whatsapp", 18), tr("WhatsApp")) : null,
+        courriel ? h("a", { class: "bouton secondaire", href: `mailto:${courriel}`, "aria-label": tr("E-mail à {nom}", { nom: p.nom }) }, icone("envoyer", 18), tr("E-mail")) : null)
+    : null;
+  const suite = moduleActif("reservations") ? servicesAVenir().get(p.id) : null;
+  const aDesServices = moduleActif("reservations") && etat.db.reservations.some((s) => s.partenaire_id === p.id);
+  const lienServices = !aDesServices
+    ? null
+    : h("p", { class: "pf-services" },
+        suite && suite.actifs
+          ? h("a", { href: `#/reservations?partenaire=${p.id}` }, pluriel(suite.actifs, N_("{n} service à venir"), N_("{n} services à venir")), suite.annules ? `, ${pluriel(suite.annules, N_("{n} annulé"), N_("{n} annulés"))}` : "")
+          : h("a", { href: `#/reservations?periode=toutes&partenaire=${p.id}` }, tr("Rien à venir. Voir ses réservations passées")));
+  // Payer depuis la fiche (D17) : « Dû à ce partenaire » et « Payer », chargés après l'ouverture de la fiche (partenaire-du.mjs). Rien pour qui ne voit
+  // pas les nets, en Taxi (le chauffeur est payé par le client) ni pour un apporteur.
+  const zoneDu = h("div", { class: "pf-du-zone" });
+  if (voitNets() && !modeTaxi() && !estApporteur(p)) import("./partenaire-du.mjs").then((m) => m.remplirDuPartenaire(zoneDu, p, rafraichir), () => {}); // hors connexion : la fiche reste sans ce bloc, sans message
   const bloc = (titre, ...contenu) => (contenu.flat().some(Boolean) ? h("section", { class: "bloc" }, h("h2", null, tr(titre)), ...contenu) : null);
   const ligne = (libelle, valeur) => (valeur ? h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(libelle)), h("span", null, valeur)) : null);
 
@@ -190,7 +272,7 @@ export function fichePartenaire(id) {
 
   return h(
     "div",
-    { "data-titre": p.nom, "data-large": true },
+    { class: "lst lst-fiche", "data-titre": p.nom, "data-large": "1" },
     h("a", { class: "retour", href: "#/partenaires" }, tr("Partenaires")),
     h(
       "div",
@@ -198,7 +280,10 @@ export function fichePartenaire(id) {
       h("div", null, h("h1", null, p.nom), h("p", { class: "sous" }, [p.role, libelleCategorie(p)].filter(Boolean).join(" · "), p.nom_thai ? h("span", { class: "sous-ligne", lang: "th" }, p.nom_thai) : null)),
       h("div", { class: "entete-actions" }, modeTaxi() || estApporteur(p) ? null : etatContrat(p), ecrit ? h("button", { class: "secondaire", type: "button", onclick: () => { const fermer = modal(tr("Modifier le partenaire"), formulairePartenaire(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier")) : null)
     ),
+    joindre,
+    lienServices,
     p.actif === false ? h("div", { class: "bandeau-info" }, tr("Ce partenaire est masqué : ni lui, ni ses tarifs, ni ses trajets ne sont proposés pour les nouvelles saisies. Les services déjà enregistrés, leurs factures et leurs vouchers ne changent pas."), ecrit ? h("div", { class: "actions gauche" }, h("button", { class: "principal petit", type: "button", onclick: () => basculerPartenaire(p, true, rafraichir) }, tr("Réactiver ce partenaire"))) : null) : null,
+    zoneDu,
     h(
       "div",
       { class: "deux-colonnes fiche" },
@@ -236,7 +321,7 @@ export function fichePartenaire(id) {
               N_("Paiement et coordonnées bancaires"),
               h("p", { class: "aide" }, tr("Visible seulement avec le droit « prix nets ». Ne figure jamais sur un document client.")),
               prive && prive.paiement ? paragraphes(prive.paiement) : null,
-              prive && prive.banque && Object.keys(prive.banque).length ? h("div", { class: "banque" }, Object.entries(prive.banque).map(([k, v]) => ligne(k.charAt(0).toUpperCase() + k.slice(1), typeof v === "string" ? v : JSON.stringify(v)))) : null,
+              blocBanque(prive),
               ecrit && voitNets() ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Paiement et banque"), formulairePrive(p, prive, () => (fermer(), rafraichir()))); } }, prive ? tr("Modifier") : tr("Renseigner"))) : null
             )
           : null
@@ -374,6 +459,16 @@ async function nouvelleTache(p, apres) {
 // ---- Tableau de prestations (fiche, écran Tarifs) ---------------------------------------------------------------
 // Tableau sur grand écran, cartes sur téléphone. Les colonnes net et marge n'existent qu'avec le droit.
 // `ordonnable` : flèches pour monter ou descendre un tarif dans son groupe (fiche du partenaire, audit n° 82).
+// Le détail d'une prestation (horaires, durée, capacité, inclus, conditions…), dépliable ; null quand il n'y a rien. Aussi pour l'écran Tarifs.
+export function detailPrestation(x) {
+  const d = x.details || {};
+  const items = [[N_("Horaires"), d.horaires], [N_("Durée"), d.duree], [N_("Capacité"), d.capacite], [N_("Bateau"), d.bateau], [N_("Pour qui"), d.qui], [N_("Inclus"), d.inclus], [N_("Frais de parc"), d.parc], [N_("Conditions"), d.conditions], [N_("Remarque"), d.note], [N_("Moteur"), d.moteur], [N_("Montant en thaï"), d.montant_thai], [N_("Prix affiché"), d.vente_texte]].filter(([, v]) => v !== undefined && v !== null && v !== "");
+  if (d.enfant !== undefined) items.push([N_("Enfant"), prix(d.enfant) + (d.thai_adulte ? tr(" (tarif thaï {adulte} adulte, {enfant} enfant)", { adulte: prix(d.thai_adulte), enfant: prix(d.thai_enfant) }) : "")]);
+  if (d.partenaires) items.push([N_("Concerne"), d.partenaires]);
+  if (!items.length) return null;
+  return h("details", { class: "detail-prestation" }, h("summary", null, tr("Détail")), items.map(([k, v]) => h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(k)), h("span", null, paragraphes(String(v))))));
+}
+
 export function tableauPrestations(lignes, { avecPartenaire = true, apres = () => {}, ordonnable = false } = {}) {
   const nets = voitNetsTarifs();
   const ecrit = peut("partenaires.ecrire");
@@ -388,14 +483,8 @@ export function tableauPrestations(lignes, { avecPartenaire = true, apres = () =
     }
   };
   const fleches = (x, i) => (ordonnable && ecrit && lignes.length > 1 ? h("span", { class: "ordre-tarif" }, h("button", { class: "bouton-icone secondaire", type: "button", disabled: i === 0, "aria-label": tr("Monter « {libelle} »", { libelle: x.libelle }), title: tr("Monter"), onclick: () => deplacerTarif(x, -1) }, "↑"), h("button", { class: "bouton-icone secondaire", type: "button", disabled: i === lignes.length - 1, "aria-label": tr("Descendre « {libelle} »", { libelle: x.libelle }), title: tr("Descendre"), onclick: () => deplacerTarif(x, 1) }, "↓")) : null);
-  const detail = (x) => {
-    const d = x.details || {};
-    const items = [[N_("Horaires"), d.horaires], [N_("Durée"), d.duree], [N_("Capacité"), d.capacite], [N_("Bateau"), d.bateau], [N_("Pour qui"), d.qui], [N_("Inclus"), d.inclus], [N_("Frais de parc"), d.parc], [N_("Conditions"), d.conditions], [N_("Remarque"), d.note], [N_("Moteur"), d.moteur], [N_("Montant en thaï"), d.montant_thai], [N_("Prix affiché"), d.vente_texte]].filter(([, v]) => v !== undefined && v !== null && v !== "");
-    if (d.enfant !== undefined) items.push([N_("Enfant"), prix(d.enfant) + (d.thai_adulte ? tr(" (tarif thaï {adulte} adulte, {enfant} enfant)", { adulte: prix(d.thai_adulte), enfant: prix(d.thai_enfant) }) : "")]);
-    if (d.partenaires) items.push([N_("Concerne"), d.partenaires]);
-    if (!items.length) return null;
-    return h("details", { class: "detail-prestation" }, h("summary", null, tr("Détail")), items.map(([k, v]) => h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(k)), h("span", null, paragraphes(String(v))))));
-  };
+  const detail = detailPrestation;
+
   const modif = (x) => (ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation(x, apres) }, tr("Modifier")) : null);
   const sousTexte = (x) => [x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, libelleUnite(x.unite), x.sur_place ? tr("à payer sur place") : ""].filter(Boolean).join(" · ");
   return [
@@ -482,6 +571,13 @@ function ligneTelephone(t = {}) {
   };
 }
 
+// « Nouveau partenaire » : le bouton de la liste, la palette « / » et la touche « n » (coque-actions.mjs).
+export function ouvrirNouveauPartenaire() {
+  if (!peut("partenaires.ecrire") || document.querySelector(".modal-fond")) return;
+  chargerListesCss();
+  const fermer = modal(tr("Nouveau partenaire"), formulairePartenaire({}, (r) => (fermer(), naviguer(`#/partenaire/${r.id}`))), { large: true });
+}
+
 export function formulairePartenaire(p, apres) {
   const c = p.contact || {};
   const r = p.regles || {};
@@ -513,6 +609,9 @@ export function formulairePartenaire(p, apres) {
   // Consigne de check-in imprimée sur le voucher, en anglais (lue par le voucher, lot B) : la règle « Check-in » ci-dessus reste une note interne en français.
   const checkinVoucher = h("textarea", { id: "p-checkin-voucher", rows: 2, lang: "en", placeholder: "Check-in opens 45 minutes before departure." });
   checkinVoucher.value = r.checkin_voucher || "";
+  // La même consigne en français, pour les vouchers français (V3) : sans elle, le voucher français imprime celle-ci telle quelle.
+  const checkinVoucherFr = h("textarea", { id: "p-checkin-voucher-fr", rows: 2, lang: "fr" });
+  checkinVoucherFr.value = r.checkin_voucher_fr || "";
   const statut = h("input", { id: "p-statut", value: ct.statut || "", placeholder: tr("Tarifs nets confirmés, contrat à signer…") });
   const saison = h("input", { id: "p-saison", value: ct.saison || "" });
   const validite = h("input", { id: "p-validite", value: ct.validite || "", placeholder: tr("Tarifs valables jusqu'au 30 avril 2027…") });
@@ -528,6 +627,8 @@ export function formulairePartenaire(p, apres) {
   const avanceSauf = h("input", { id: "p-avance-sauf", value: p.payer_avant_veille_sauf || "", placeholder: tr("Lieux séparés par des virgules") });
   const checkinPasseport = h("textarea", { id: "p-checkin-passeport", rows: 2, lang: "en", placeholder: "Check-in 90 minutes before departure. Passport of each passenger required." });
   checkinPasseport.value = p.checkin_passeport || "";
+  const checkinPasseportFr = h("textarea", { id: "p-checkin-passeport-fr", rows: 2, lang: "fr" });
+  checkinPasseportFr.value = r.checkin_passeport_fr || "";
   const tarifZone = h("input", { id: "p-tarif-zone", type: "checkbox", checked: !!p.tarif_zone });
   const taxiDefaut = h("input", { id: "p-taxi-defaut", type: "checkbox", checked: !!p.taxi_defaut });
   const taxi = modeTaxi();
@@ -552,7 +653,7 @@ export function formulairePartenaire(p, apres) {
           role: role.value.trim(),
           contact: { ...c, personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
           // Taxi : le client paie toujours le chauffeur, le menu n'y est pas montré et le mode enregistré ne change pas (audit n° 55).
-          regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim() },
+          regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim(), checkin_voucher_fr: taxi ? r.checkin_voucher_fr : checkinVoucherFr.value.trim() || undefined, checkin_passeport_fr: taxi ? r.checkin_passeport_fr : checkinPasseportFr.value.trim() || undefined },
           contrat: { ...ct, statut: statut.value.trim(), saison: saison.value.trim(), validite: validite.value.trim(), etat: etatC.value || undefined, fin: fin.value || null, documents: documents.value.split(",").map((x) => x.trim()).filter(Boolean) },
           notes: notes.value.trim(),
           actif: actif.checked,
@@ -582,17 +683,18 @@ export function formulairePartenaire(p, apres) {
     h("div", { class: "grille-form" }, champ(tr("Adresse"), adresse), taxi ? null : champ(tr("Embarcadère ou point de départ"), embarcadere), champ(tr("Licence"), licence)),
     h("h3", null, tr("Règles")),
     taxi ? null : champ(tr("Règlement par les clients"), mode, tr("Les nouveaux services de ce partenaire prennent ce mode. Chaque service peut ensuite être changé d'un tap.")),
-    h("div", { class: "grille-form" }, champ(tr("Annulation"), annulation), champ(tr("Enfants, une règle par ligne"), enfants), taxi ? null : champ(tr("Check-in, une règle par ligne"), checkin), taxi ? null : champ(tr("Consigne de check-in sur le voucher (anglais)"), checkinVoucher, tr("Imprimée telle quelle sur le voucher du client. Quelques lignes au plus."))),
+    h("div", { class: "grille-form" }, champ(tr("Annulation"), annulation), champ(tr("Enfants, une règle par ligne"), enfants), taxi ? null : champ(tr("Check-in, une règle par ligne"), checkin), taxi ? null : champ(tr("Consigne de check-in sur le voucher (anglais)"), checkinVoucher, tr("Imprimée telle quelle sur le voucher du client. Quelques lignes au plus.")), taxi ? null : champ(tr("Consigne de check-in sur le voucher (français)"), checkinVoucherFr, tr("Pour les vouchers français. Vide : le voucher français imprime la consigne anglaise telle quelle."))),
     h(
       "div",
       { class: "regles-partenaire" },
       taxi ? null : h("label", { class: "case", for: "p-avance" }, avance, tr("À payer au prestataire avant la veille du départ")),
       taxi ? null : champ(tr("Sauf départ de"), avanceSauf, tr("Pas d'alerte pour un départ de ces lieux. Vide : tous les départs.")),
       taxi ? null : champ(tr("Consigne de check-in avec passeport (anglais)"), checkinPasseport, tr("Pour un trajet vers ou depuis une destination à passeport (Réglages). Vide : la consigne générale de l'immigration.")),
+      taxi ? null : champ(tr("Consigne de check-in avec passeport (français)"), checkinPasseportFr, tr("Pour les vouchers français. Vide : la consigne anglaise telle quelle, sinon la consigne générale.")),
       h("label", { class: "case", for: "p-tarif-zone" }, tarifZone, tr("Tarifs par zone, sans départ fixe")),
       h("p", { class: "aide" }, tr("Le voucher laisse le pickup et le drop-off à remplir pour un tarif sans « A → B ».")),
       taxi ? h("label", { class: "case", for: "p-taxi-defaut" }, taxiDefaut, tr("Partenaire taxi par défaut")) : null,
-      taxi ? h("p", { class: "aide" }, tr("Reçoit les courses quand aucun chauffeur n'est choisi dans Réglages > Booking confirmation.")) : null
+      taxi ? h("p", { class: "aide" }, tr("Reçoit les courses quand aucun chauffeur n'est choisi dans Réglages > Confirmation de réservation.")) : null
     ),
     taxi ? null : h("h3", null, tr("Contrat")),
     taxi ? null : h("div", { class: "grille-form" }, champ(tr("Statut"), statut), champ(tr("Saison"), saison), champ(tr("Validité"), validite), champ(tr("État"), etatC, tr("« À surveiller » met le contrat en orange dans la liste.")), champ(tr("Fin du contrat"), fin, tr("Un rappel apparaît dans Aujourd'hui trente jours avant.")), champ(tr("Documents, séparés par des virgules"), documents, tr("Les noms des documents seulement : le fichier lui-même se garde hors de l'outil pour l'instant."))),
@@ -708,7 +810,8 @@ export function ouvrirPrestation(x, apres = () => naviguer(location.hash), optio
 }
 
 const AUCUN = "aucun";
-const nombreOuNul = (v) => (String(v ?? "").trim() === "" ? null : num(v));
+// Un montant du formulaire, lu comme partout ; null : vide (un texte illisible est refusé avant, par enregistrer).
+const nombreOuNul = (v) => lireMontant(v).valeur ?? null;
 
 // `options.netsDepart` : les nets à proposer (copie d'une prestation) ; `options.rouvrir(y, o)` : ferme cette fiche et en ouvre une autre (Dupliquer).
 export function formulairePrestation(x, apres, options = {}) {
@@ -732,8 +835,9 @@ export function formulairePrestation(x, apres, options = {}) {
   const groupe = h("input", { id: "x-groupe", value: x.groupe || "", list: "x-groupes", placeholder: tr("Excursions en groupe, Minivan privé…") });
   const groupes = h("datalist", { id: "x-groupes" }, [...new Set(etat.db.prestations.map((p) => p.groupe).filter(Boolean))].map((g) => h("option", { value: g })));
   const libelle = h("input", { id: "x-lib", value: x.libelle || "", required: true });
+  const libelleFr = h("input", { id: "x-lib-fr", value: d.libelle_fr || "", placeholder: tr("Pour les vouchers français, si le catalogue n'est pas en français") });
   const libelleEn = h("input", { id: "x-lib-en", value: x.libelle_en || "", placeholder: taxi ? tr("Pour les vouchers") : modeExcursions() ? tr("Pour les factures et les vouchers") : tr("Pour les devis en anglais") });
-  const nombre = (id, v) => h("input", { id, type: "number", step: "1", min: "0", value: v ?? "", inputmode: "numeric" });
+  const nombre = (id, v) => entreeMontant({ id, value: v ?? "" });
   const prixVente = nombre("x-prix", x.prix_vente);
   const prixEnfant = nombre("x-prix-enf", d.enfant);
   const unite = h("select", { id: "x-unite" }, Object.keys(UNITES).map((k) => h("option", { value: k }, k ? libelleUnite(k) : tr("sans unité"))));
@@ -820,13 +924,24 @@ export function formulairePrestation(x, apres, options = {}) {
     // Les nombres vides disparaissent des détails (un « 0 » reste : prix enfant gratuit). Les textes vides absents au départ ne s'ajoutent pas.
     for (const [k, v] of Object.entries(nombres)) if (v === null) delete details[k]; else details[k] = v;
     for (const k of ["duree", "qui", "bateau", "parc", "moteur", "montant_thai"]) if (details[k] === "" && !(k in d)) delete details[k];
-    return { partenaire_id: partenaire.value === AUCUN ? null : partenaire.value, famille: famille.value, groupe: groupe.value.trim(), libelle: libelle.value.trim(), libelle_en: libelleEn.value.trim(), prix_vente: num(prixVente.value), unite: unite.value, sur_place: surPlacePossible(famille.value) && surPlace.checked, actif: actif.checked, details };
+    // Libellé français (V3) : seulement quand il est rempli.
+    if (libelleFr.value.trim()) details.libelle_fr = libelleFr.value.trim();
+    else delete details.libelle_fr;
+    return { partenaire_id: partenaire.value === AUCUN ? null : partenaire.value, famille: famille.value, groupe: groupe.value.trim(), libelle: libelle.value.trim(), libelle_en: libelleEn.value.trim(), prix_vente: nombreOuNul(prixVente.value), unite: unite.value, sur_place: surPlacePossible(famille.value) && surPlace.checked, actif: actif.checked, details };
   };
   const ecrit = peut("partenaires.ecrire");
+  const montants = [prixVente, prixEnfant, net, netEnfant, thaiAdulte, thaiEnfant];
+  const depart = new Map(montants.map((c) => [c, c.value]));
+  // Dans un bloc masqué (propriété hidden d'un parent, comme le pose le navigateur).
+  const masque = (c) => { for (let n = c; n; n = n.parentElement) if (n.hidden) return true; return false; };
   // Enregistre la fiche ; rend la prestation enregistrée, ou null (erreur dite à la personne).
   const enregistrer = async () => {
     erreur.textContent = "";
     if (!partenaire.value) return (erreur.textContent = tr("Choisissez le partenaire, ou « Sans partenaire » pour un frais de parc ou un divers.")), partenaire.focus(), null;
+    // Un champ masqué (tarif thaï d'une autre famille) au texte illisible retrouve sa valeur d'ouverture : il n'écrase pas l'ancienne.
+    for (const c of montants) if (masque(c) && lireMontant(c.value).erreur && lireMontant(c.value).erreur !== "vide") c.value = depart.get(c);
+    // Un montant illisible garde le focus avec sa raison : rien ne s'enregistre.
+    if (montants.some((c) => c.parentNode && !c.disabled && !c.readOnly && !masque(c) && montantDuChamp(c, lireMontant) === undefined)) return null;
     const valeurs = valeursSaisies();
     // Sans le droit « prix de vente », les prix repartent exactement comme en base (même un prix enfant que le formulaire aurait retiré) :
     // sinon la base refuserait tout l'enregistrement.
@@ -838,7 +953,7 @@ export function formulairePrestation(x, apres, options = {}) {
     }
     try {
       const res = x.id ? await modifier("prestations", x.id, { ...valeurs, updated_at: new Date().toISOString() }) : await inserer("prestations", { ...valeurs, ordre: Math.max(0, ...etat.db.prestations.map((p) => p.ordre || 0)) + 1 });
-      if (nets && ecrit && (net.value !== "" || netEnfant.value !== "" || (x.id && n))) await enregistrerLie("prestations_nets", "prestation_id", res.id, { net: num(net.value), net_enfant: netEnfant.disabled ? null : num(netEnfant.value), note: n ? n.note || "" : "" });
+      if (nets && ecrit && (net.value !== "" || netEnfant.value !== "" || (x.id && n))) await enregistrerLie("prestations_nets", "prestation_id", res.id, { net: nombreOuNul(net.value), net_enfant: netEnfant.disabled ? null : nombreOuNul(netEnfant.value), note: n ? n.note || "" : "" });
       toast(tr("Prestation enregistrée."));
       return res;
     } catch (err) {
@@ -846,7 +961,7 @@ export function formulairePrestation(x, apres, options = {}) {
       return null;
     }
   };
-  return h(
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
@@ -860,6 +975,7 @@ export function formulairePrestation(x, apres, options = {}) {
     aidePartenaire,
     champ(tr("Libellé"), libelle),
     champ(tr("Libellé en anglais"), libelleEn),
+    champ(tr("Libellé en français (vouchers français)"), libelleFr),
     h("div", { class: "grille-form compacte" }, champ(tr("Prix de vente"), prixVente, prixFige ? tr("Prix, prix enfant et unité : réservés à qui a le droit « Modifier les prix de vente ».") : tr("Vide : « prix à saisir » à chaque client. 0 : offert, la ligne s'imprime « Offert » sur la facture.")), champ(tr("Unité"), unite), champ(tr("Prix enfant"), prixEnfant), nets ? champ(tr("Prix net"), net, tr("Ce que le partenaire facture.")) : null, nets ? champ(tr("Net enfant"), netEnfant, tr("Pris pour la ligne enfant.")) : null),
     aideEnfant,
     h("div", { class: "grille-form" }, champ(tr("Horaires"), horaires), champ(tr("Durée"), duree, tr("Imprimée sur le voucher.")), champ(tr("Capacité"), capacite), champ(tr("Pour qui"), qui)),
@@ -884,12 +1000,14 @@ export function formulairePrestation(x, apres, options = {}) {
       x.id && ecrit && options.rouvrir ? h("button", { class: "secondaire", type: "button", onclick: async () => {
         // L'original est d'abord enregistré tel qu'il est à l'écran : rien de ce qu'on vient d'y taper ne se perd en ouvrant la copie.
         const copie = { ...valeursSaisies(), libelle: tr("{libelle} (copie)", { libelle: libelle.value.trim() }) };
-        const netsCopie = nets ? { net: num(net.value), net_enfant: num(netEnfant.value) } : null;
+        const netsCopie = nets ? { net: nombreOuNul(net.value), net_enfant: nombreOuNul(netEnfant.value) } : null;
         if (await enregistrer()) options.rouvrir(copie, { copie: true, netsDepart: netsCopie });
       } }, tr("Dupliquer")) : null,
       h("button", { class: "principal", type: "submit" }, tr("Enregistrer"))
     )
   );
+  for (const c of montants) if (c.parentNode && !c.readOnly) montrerCompris(c, () => reglages().devise, lireMontant);
+  return noeud;
 }
 
 // Supprimer une prestation : refusé si des services l'utilisent (on propose de la masquer), sinon une confirmation qui dit ce qui part avec elle (audit n° 15).
@@ -917,7 +1035,7 @@ async function supprimerPrestation(x, apres) {
   }
 }
 
-function formulairePrive(p, prive, apres) {
+export function formulairePrive(p, prive, apres) {
   const b = (prive && prive.banque) || {};
   const banque = h("input", { id: "b-banque", value: b.banque || b.bank || "" });
   const compte = h("input", { id: "b-compte", value: b.compte || b.account || "" });
@@ -931,23 +1049,45 @@ function formulairePrive(p, prive, apres) {
   const regle = (prive && prive.commission_regle) || {};
   const typeCommission = h("select", { id: "b-com-type" }, h("option", { value: "" }, tr("Pas de règle chiffrée")), Object.entries(TYPES_COMMISSION).map(([v, l]) => h("option", { value: v }, tr(l))));
   typeCommission.value = TYPES_COMMISSION[regle.type] ? regle.type : "";
-  const valeurCommission = h("input", { id: "b-com-valeur", type: "number", min: "0", step: "any", inputmode: "decimal", value: regle.valeur ?? "" });
+  // Un montant fixe se lit comme tout montant ; un pourcentage n'en est pas un (« 7,5 » ou « 7.125 » gardent leurs décimales).
+  const pourcentage = (type) => type.startsWith("pourcent");
+  const valeurCommission = entreeMontant({ id: "b-com-valeur", value: pourcentage(regle.type || "") ? String(regle.valeur ?? "") : regle.valeur ?? "" });
   // « Prix de vente moins net » se calcule seul : le champ valeur n'a pas lieu d'être.
   const champValeur = champ(tr("Valeur"), valeurCommission);
-  const majValeur = () => (champValeur.style.display = typeCommission.value === "vente_moins_net" ? "none" : "");
+  let pourcent = pourcentage(typeCommission.value);
+  const majValeur = () => {
+    // D'un pourcentage à un montant (ou l'inverse), le texte tapé changerait de sens : « 1.800 » vaut 1,8 % ou 1800. Le champ se vide.
+    if (pourcentage(typeCommission.value) !== pourcent && valeurCommission.value) (valeurCommission.value = ""), valeurCommission.dispatchEvent(new Event("valeur-posee"));
+    pourcent = pourcentage(typeCommission.value);
+    champValeur.style.display = typeCommission.value === "vente_moins_net" ? "none" : "";
+    champValeur.classList.toggle("sans-compris", pourcentage(typeCommission.value));
+  };
   typeCommission.addEventListener("change", majValeur);
   majValeur();
-  return h(
+  // La valeur de la règle ; null : pas de valeur ; undefined : refusée, la raison sous le champ.
+  const lireValeur = () => {
+    const type = typeCommission.value;
+    const texte = valeurCommission.value.trim();
+    if (!type || type === "vente_moins_net" || !texte) return null;
+    if (!pourcentage(type)) return montantDuChamp(valeurCommission, lireMontant);
+    // Chiffres et un seul séparateur (« 1e2 » et « 0x10 » se lisaient en nombre), jusqu'à 1000 %.
+    const n = /^\d+([.,]\d+)?$/.test(texte) ? Number(texte.replace(",", ".")) : NaN;
+    if (n >= 0 && n <= 1000) return n;
+    refuserMontant(valeurCommission, tr("Saisissez un nombre."));
+  };
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
       onsubmit: async (e) => {
         e.preventDefault();
+        const valeur = lireValeur();
+        if (valeur === undefined) return;
         try {
           const valeurs = { banque: { banque: banque.value.trim(), compte: compte.value.trim(), titulaire: titulaire.value.trim(), autre: autre.value.trim() }, paiement: paiement.value.trim() };
           try {
             const sansValeur = typeCommission.value === "vente_moins_net";
-            const commission_regle = typeCommission.value && (sansValeur || valeurCommission.value !== "") ? (sansValeur ? { type: typeCommission.value } : { type: typeCommission.value, valeur: Number(valeurCommission.value.replace(",", ".")) }) : null;
+            const commission_regle = typeCommission.value && (sansValeur || valeur !== null) ? (sansValeur ? { type: typeCommission.value } : { type: typeCommission.value, valeur }) : null;
             await enregistrerLie("partenaires_prives", "partenaire_id", p.id, { ...valeurs, commissions: lignesVers(commissions.value), commission_regle });
           } catch (err) {
             // Sans les migrations 16 et 19, la base ne connaît pas encore les colonnes des commissions : le reste s'enregistre quand même.
@@ -969,4 +1109,6 @@ function formulairePrive(p, prive, apres) {
     h("div", { class: "grille-form" }, champ(tr("Commission calculée"), typeCommission, tr("Sert à préremplir la commission des services payés sur place. Laisser vide si la règle n'est pas chiffrée.")), champValeur),
     h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
+  montrerCompris(valeurCommission, () => reglages().devise, lireMontant);
+  return noeud;
 }

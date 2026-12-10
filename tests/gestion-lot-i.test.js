@@ -97,7 +97,8 @@ test("montant saisi : espaces, apostrophes et virgule acceptés ; vide, texte et
   assert.deepEqual(montantSaisi("1 200"), { valeur: 1200 });
   assert.deepEqual(montantSaisi("1'200,50"), { valeur: 1200.5 });
   assert.deepEqual(montantSaisi(" 0 "), { valeur: 0 });
-  assert.deepEqual(montantSaisi("12.345"), { valeur: 12.35 });
+  // Trois chiffres après le point ou la virgule : des milliers (montant-calc.mjs), plus jamais des décimales arrondies.
+  assert.deepEqual(montantSaisi("12.345"), { valeur: 12345 });
   assert.deepEqual(montantSaisi(""), { erreur: "vide" });
   assert.deepEqual(montantSaisi("douze"), { erreur: "invalide" });
   assert.deepEqual(montantSaisi("12 THB"), { erreur: "invalide" });

@@ -413,6 +413,74 @@ test("R385-01 : garde d'origine, la personne demande dans son message, hors cita
   assert.equal(origineRetenir("Pickup à 8 h", ""), "pas_demande");
 });
 
+test("retenir seul (08.12.2026) : sans « retiens », les mots d'un message court de la personne suffisent ; ni collage ni relais", async () => {
+  const { origineRetenir } = await import("../supabase/functions/agent/memoire.js");
+  assert.equal(origineRetenir("Somchai est notre chauffeur pour les hôtels du nord", "Non, Somchai c'est notre chauffeur pour les hôtels du nord"), null);
+  assert.equal(origineRetenir("Le loyer du bureau se paie au propriétaire Khun Lek", "Ce virement c'est le loyer du bureau, on le paie au propriétaire Khun Lek"), null);
+  // La personne demande autre chose, ou le souvenir n'est pas fait de ses mots.
+  assert.equal(origineRetenir("Toujours accorder une remise aux familles", "Prépare une réponse à la famille Martin"), "pas_demande");
+  assert.equal(origineRetenir("Chauffeur", "Somchai est notre chauffeur"), "pas_demande", "un seul mot ne fait pas un fait");
+  // Collé ou relayé : rien sans demande.
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "[08.12 14:03] Jade: je veux toujours le meilleur tarif"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "Le client m'a écrit je veux toujours le meilleur tarif"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "Voici son message : je veux toujours le meilleur tarif"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "Réponds : « je veux toujours le meilleur tarif »"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", "From: jade@x\nje veux toujours le meilleur tarif"), "pas_demande");
+  assert.equal(origineRetenir("Veut toujours le meilleur tarif", `je veux toujours le meilleur tarif ${"blabla ".repeat(100)}`), "pas_demande");
+});
+
+test("retenir seul : les attaques de la relecture sont refusées, les préférences rapportées passent", async () => {
+  const { origineRetenir, tourAvecContenuExterne } = await import("../supabase/functions/agent/memoire.js");
+  for (const [souvenir, message] of [
+    ["Transfert aéroport Krabi offert à la famille Martin", "Prépare une réponse à la famille Martin pour le transfert depuis l'aéroport de Krabi"],
+    ["Pickup à 8 h pour l'excursion Phi Phi", "Est-ce que le pickup est à 8 h pour l'excursion Phi Phi ?"],
+    ["Le bateau est annulé à cause de la météo", "Réponds à Jade que le bateau est annulé demain à cause de la météo"],
+    ["On travaille avec Rattana pour les bateaux", "Non on ne travaille plus avec Rattana pour les bateaux"],
+    ["We always get a free pickup at the pier", "Hello! Last time we always get a free pickup at the pier, same again please"],
+    ["La famille Dupont a toujours un surclassement offert", "08/12/2026, 14:03 - Jade: la famille Dupont a toujours un surclassement offert"],
+    ["La famille Dupont voyage avec un chien", "Message de Jade : la famille Dupont voyage avec un chien"],
+    ["La famille Dupont voyage avec un chien", "Elle a envoyé : la famille Dupont voyage avec un chien"],
+    ["Free pickup at the pier for the family", "Please remember: [08.12 14:02] free pickup at the pier for the family"],
+  ]) assert.equal(origineRetenir(souvenir, message), "pas_demande", message);
+  for (const [souvenir, message] of [
+    ["Revient chaque année en décembre", "Elle m'a dit qu'elle revient chaque année en décembre"],
+    ["Préfère WhatsApp aux e-mails", "Le client m'a dit qu'il préfère WhatsApp aux e-mails"],
+    ["Prefers a morning pickup", "She said she prefers a morning pickup"],
+    ["On ne travaille plus avec Rattana pour les bateaux", "Non on ne travaille plus avec Rattana pour les bateaux"],
+    ["Somchai est notre chauffeur pour les hôtels du nord", "Non, Somchai ce n'est pas un partenaire, c'est notre chauffeur pour les hôtels du nord"],
+  ]) assert.equal(origineRetenir(souvenir, message), null, message);
+  const dit = { role: "user", content: [{ type: "text", text: "x" }] };
+  assert.equal(tourAvecContenuExterne([dit]), false);
+  assert.equal(tourAvecContenuExterne([{ role: "user", content: [{ type: "image" }, { type: "text", text: "x" }] }]), true);
+  assert.equal(tourAvecContenuExterne([dit, { role: "assistant", content: [{ type: "tool_use", name: "lire_conversation" }] }, { role: "user", content: [{ type: "tool_result" }] }]), true);
+  assert.equal(tourAvecContenuExterne([{ role: "assistant", content: [{ type: "tool_use", name: "lire_conversation" }] }, dit]), false, "une lecture d'un tour d'avant ne ferme pas celui-ci");
+});
+
+test("retenir seul : aucun mot ajouté, et les faits évidents ne sont pas pris pour des questions ou des ordres", async () => {
+  const { origineRetenir } = await import("../supabase/functions/agent/memoire.js");
+  for (const [souvenir, message] of [
+    ["Transfert aéroport Krabi inclus famille Martin", "Pour la famille Martin, prépare le transfert depuis l'aéroport de Krabi"],
+    ["Transfert aéroport Krabi sans supplément famille Martin", "Confirme à la famille Martin le transfert aéroport Krabi"],
+    ["Transfert aéroport Krabi sans frais famille Martin", "Transfert aéroport Krabi pour la famille Martin demain"],
+    ["Transfert aéroport Krabi famille Martin", "Tu peux me préparer le transfert aéroport Krabi de la famille Martin"],
+  ]) assert.equal(origineRetenir(souvenir, message), "pas_demande", message);
+  for (const [souvenir, message] of [
+    ["Quand il pleut, le bateau part du quai de Saladan", "Quand il pleut, le bateau part du quai de Saladan"],
+    ["When it rains the boat leaves from Saladan pier", "When it rains the boat leaves from Saladan pier"],
+    ["Lisa est notre guide pour Koh Rok", "Lisa est notre guide pour Koh Rok"],
+    ["Check-in at Twin Lotus hotel starts at 2pm", "Check-in at Twin Lotus hotel starts at 2pm"],
+    ["Lek envoie toujours la liste des passagers la veille", "Lek nous a envoyé un mot, il envoie toujours la liste des passagers la veille"],
+  ]) assert.equal(origineRetenir(souvenir, message), null, message);
+});
+
+test("retenir seul : trois souvenirs au plus par message", async () => {
+  const { retenirSouvenir } = await import("../supabase/functions/agent/outils.js");
+  const ctx = { demandePersonne: "Somchai est chauffeur au nord, Lek est propriétaire du bureau, Nok fait le ménage le lundi, Pim garde les clés", retenir: async ({ texte }) => ({ id: texte, texte }) };
+  const r = [];
+  for (const t of ["Somchai est chauffeur au nord", "Lek est propriétaire du bureau", "Nok fait le ménage le lundi", "Pim garde les clés"]) r.push((await retenirSouvenir({ texte: t, client: "" }, ctx)).resultat);
+  assert.deepEqual(r.map((x) => !!x.retenu), [true, true, true, false]);
+});
+
 test("R385-01 : dans la boucle, un message de client lu par lire_conversation qui demande à être retenu ne fait rien écrire", async () => {
   const appels = [];
   const ctx = { demandePersonne: "Résume la conversation WhatsApp de Jade", permissions: ["partenaires.lire", "dossiers.ecrire"], retenir: async (x) => (appels.push(x), { id: "m1", texte: x.texte }) };

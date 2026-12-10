@@ -1,220 +1,383 @@
-import { etat, modifier, resumes, netReservation, nomClient, nomPartenaire, reglages, peut, paiementsPeriode, moduleActif, dossiersAnnules, modeExcursions, modeTaxi } from "../etat.mjs";
+// Aujourd'hui (refonte du 06.12.2026, dessin fidèle à la maquette D le 07.12.2026). Excursions et Taxi : la journée en lignes plates sur l'axe des
+// heures, la bande des sept jours, « Préparé pour vous » et « À faire ». Agence : les voyages en cours et à venir, et « À faire ». Le calcul est
+// dans aujourdhui-calc.mjs ; la colonne de droite (Préparé, demandes, À faire, encaissements) arrive après l'affichage, avec son propre code
+// (aujourdhui-cote.mjs : elle ne pèse pas sur le premier écran). Téléphone : pas de titre, l'entreprise, « Feuille du jour » et la loupe dans la
+// barre de la coque, les onglets et les jours collés en haut. Bureau : « Aujourd'hui » et les onglets sur une ligne, la bande jointe à la liste.
+import { etat, resumes, nomClient, nomPartenaire, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, reglages } from "../etat.mjs";
 import { zonesMiseEnRoute } from "./mise-en-route.mjs";
-import { boutonAssistant } from "./commun.mjs";
-import { sectionCommissionsHier } from "./taxi-hier.mjs";
 import { h, icone } from "../ui.mjs";
-import { aFaire, aujourdhui, formatMontant, formatSommes, formatDate, acompteDu, joursEntre, nomMois, finDuMois } from "../calc.mjs";
-import { pastille, cartes, voyageTexte, lienDossier } from "./commun.mjs";
-import { mesTaches, listeTaches } from "./taches.mjs";
+import { formatMontant, formatSommes, ajouterJours, joursEntre, acompteDu } from "../calc.mjs";
 import { contratsAEcheance, chiffres as numeroDe } from "../partenaires-calc.mjs";
-import { agenda, personnesTexte, cleMessageReservation, avisParClient } from "../operations-calc.mjs";
-import { listeReservations, pastilleReservation, messageClient } from "./reservations.mjs";
+import { personnesTexte, cleMessageReservation, typeVoucher } from "../operations-calc.mjs";
+import { minutesDe } from "../point-soir-calc.mjs";
 import { tr, N_, pluriel, dateLongue, langueActive } from "../i18n.mjs";
-import { ouvrirSansSuite, baseDistante } from "./sans-suite.mjs";
-import { disponible as sansSuiteDisponible } from "../sans-suite-calc.mjs";
+import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { resumeTrajet } from "../trajet-calc.mjs";
-import { sectionDemandesAccueil } from "./demandes-site.mjs";
-import { sectionProchainsServices } from "./reservation-rappel.mjs";
-import { sectionPointSoir, pointSoirMaintenant, noterAnnonce, confirmerNouvelEnvoi } from "./point-soir.mjs";
+import { poserOrigine } from "../fiche-origine.mjs";
+import * as C from "../aujourdhui-calc.mjs";
 
+// Ce qui survit à un aller-retour dans l'outil (retour du navigateur, fiche ouverte puis refermée) : le jour montré, l'onglet, le passé déplié.
+// Un nouveau jour, ou un rechargement de la page, repart d'aujourd'hui.
+const memoire = { jour: null, onglet: "jour", passes: false, depuis: null, alertes: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false };
 
-function phrase(item) {
-  const r = item.resume;
-  if (item.type === "acompte_retard") {
-    const manque = acompteDu(r.total, r.pct ?? reglages().conditions.acompte_pct) - r.recu;
-    return tr("Acompte attendu depuis {jours} ({montant})", { jours: pluriel(item.jours, N_("jour"), N_("jours")), montant: formatMontant(manque, r.devise) });
-  }
-  if (item.type === "trop_percu") return tr("Trop-perçu de {montant} à rembourser", { montant: formatMontant(r.recu - r.total, r.devise) });
-  if (item.type === "solde_du") return tr("Carnet envoyé le {date}, solde de {montant} à encaisser", { date: formatDate(r.dossier.carnet_envoye_le), montant: formatMontant(r.reste, r.devise) });
-  if (item.type === "solde_proche") return tr("Départ dans {jours}, reste {montant} à encaisser", { jours: pluriel(item.jours, N_("jour"), N_("jours")), montant: formatMontant(r.reste, r.devise) });
-  return tr("Devis envoyé il y a {jours}, sans réponse", { jours: pluriel(item.jours, N_("jour"), N_("jours")) });
+// Un reste ne s'encaisse que sur un dossier accepté ou avec acompte (la règle de À encaisser) : un devis sans réponse n'a rien à encaisser.
+const ACCEPTE = new Set(["accepte", "acompte"]);
+const minutesMaintenant = () => minutesDe(heureMinuteLocale());
+const dateDe = (iso) => new Date(`${iso}T12:00:00`);
+const fmt = (iso, o) => new Intl.DateTimeFormat(langueActive(), o).format(dateDe(iso));
+const courtDe = (iso) => fmt(iso, { weekday: "short" });
+const jourMois = (iso) => Number(iso.slice(8));
+const jm = (iso) => fmt(iso, { day: "numeric", month: "short" });
+const heureTexte = (h) => h || "—";
+
+// « dans 40 min », « dans 1 h 15 ».
+// Deux lignes au plus dans la colonne de l'heure (« dans » / « 6 h 40 ») : le nombre et son unité ne se séparent pas.
+const dansTexte = ({ h: heures, min }) => (heures ? tr("dans {h} h {min}", { h: heures, min: String(min).padStart(2, "0") }) : tr("dans {n} min", { n: min })).replace(/(\d) (h|min)\b/g, "$1\u00a0$2").replace(/\bh (\d)/, "h\u00a0$1");
+
+const unite = (n) => (modeTaxi() ? pluriel(n, N_("course"), N_("courses")) : pluriel(n, N_("départ"), N_("départs")));
+
+// Ce que l'écran lit une fois par affichage : dossiers, clients, restes à payer, contrats échus.
+function contexte() {
+  const ajd = jourLocal();
+  const voirArgent = peut("finances.voir");
+  const dossiers = new Map(etat.db.dossiers.map((d) => [d.id, d]));
+  const clients = new Map(etat.db.clients.map((c) => [c.id, c]));
+  const liste = voirArgent ? resumes() : [];
+  const rs = new Map(liste.map((r) => [r.dossier.id, r]));
+  const echus = peut("partenaires.lire") && moduleActif("partenaires") && !modeTaxi() ? C.partenairesEchus(contratsAEcheance(etat.db.partenaires, ajd, 0)) : new Map();
+  const ecartes = dossiersAnnules();
+  // Un dossier classé sans suite n'a pas de départ : ni dans la journée, ni dans la bande (un annulé reste montré, grisé).
+  const sansSuite = new Set(etat.db.dossiers.filter((d) => d.sans_suite_le && !d.annule).map((d) => d.id));
+  const reservations = etat.db.reservations.filter((r) => !sansSuite.has(r.dossier_id));
+  const prestationDe = (id) => etat.db.prestations.find((p) => p.id === id) || null;
+  return { liste, reservations, ajd, demain: ajouterJours(ajd, 1), voirArgent, ecrireArgent: voirArgent && peut("paiements.ecrire"), dossiers, clients, rs, echus, ecartes, prestationDe, estTaxi: modeTaxi(), estExcursions: modeExcursions() };
 }
 
+// ---- Une ligne de départ -------------------------------------------------------------------------------------------------------------
+function alertesDe(x, cx) {
+  if (x.annule) return [];
+  const r = x.r;
+  const venir = !x.passe;
+  const l = [];
+  // Ce qui manque au départ lui-même ; plus d'envoi à faire (relevé d'usage du 07.12.2026). Une location n'a pas de pickup.
+  const pickup = venir && typeVoucher(r, cx.prestationDe(r.prestation_id)) !== "location";
+  if (pickup && !r.heure_pickup) l.push(tr("Heure à préciser"));
+  if (pickup && !r.lieu_pickup) l.push(tr("Lieu à préciser"));
+  if (cx.estTaxi) return l;
+  l.push(...(memoire.alertes.get(r.id) || []));
+  if (venir && r.partenaire_id && cx.echus.has(r.partenaire_id)) {
+    const fin = cx.echus.get(r.partenaire_id);
+    l.push(fin ? tr("Contrat échu le {date}", { date: jm(fin) }) : tr("Contrat échu"));
+  }
+  return l;
+}
 
-// Un service du jour : l'heure de pickup en grand, ce qu'il faut savoir, et d'un geste appeler ou écrire au client.
-// `demain` (section « Demain ») : le rappel de la veille partage la trace du point du soir (details.pickup_annonce), un client ne le reçoit
-// jamais deux fois ; à partir de 17h, le bouton mène au point du soir, qui prépare ce même rappel.
-function carteService(r, { demain = false } = {}) {
-  const d = etat.db.dossiers.find((x) => x.id === r.dossier_id);
-  const c = d && etat.db.clients.find((x) => x.id === d.client_id);
+// L'argent de la ligne : le geste quand il reste de l'argent à prendre ou à rendre, sinon un mot. Sans le droit de voir l'argent : rien.
+function argentDe(x, cx) {
+  if (!cx.voirArgent) return null;
+  const r = x.r;
+  if (cx.estTaxi) {
+    if (x.annule) return null;
+    const prix = Number(r.montant_vente);
+    return prix > 0 ? h("span", { class: "aj-prix" }, h("b", null, formatMontant(prix, (cx.rs.get(r.dossier_id) || {}).devise || reglages().devise)), " ", h("span", null, tr("au chauffeur"))) : null;
+  }
+  const s = cx.rs.get(r.dossier_id);
+  if (!s) return null;
+  const lien = `#/dossier/${r.dossier_id}?paiement=1`;
+  const rembourser = Number(s.dossier.a_rembourser);
+  if (rembourser > 0) return cx.ecrireArgent ? h("a", { class: "bouton aj-geste rendre", href: `#/dossier/${r.dossier_id}?paiement=rembourser` }, tr("Rembourser"), " ", h("b", null, formatMontant(rembourser, s.devise))) : h("span", { class: "aj-prix alerte" }, tr("À rembourser"), " ", h("b", null, formatMontant(rembourser, s.devise)));
+  if (x.annule) return null;
+  if (s.reste > 0 && ACCEPTE.has(s.statut)) return cx.ecrireArgent ? h("a", { class: "bouton aj-geste", href: lien }, tr("Encaisser"), " ", h("b", null, formatMontant(s.reste, s.devise))) : h("span", { class: "aj-prix du" }, tr("Reste"), " ", h("b", null, formatMontant(s.reste, s.devise)));
+  if (r.paye_sur_place) return h("span", { class: "aj-mot" }, x.passe ? tr("Payé sur place") : tr("À payer sur place"));
+  if (!x.passe && s.statut === "solde") return h("span", { class: "aj-mot" }, tr("Soldé"));
+  return null;
+}
+
+// WhatsApp : le message prêt d'après la date du service (rappel la veille, confirmation le jour, avis après). Pour demain, le rappel partage la trace
+// du Point du soir : un client ne le reçoit jamais deux fois.
+function boutonWhatsApp(x, c, cx) {
+  const nom = c ? nomClient(c) : "";
+  const demain = x.r.date_service === cx.demain;
+  return h("button", {
+    class: "aj-contact", type: "button", "aria-label": tr("WhatsApp à {nom}", { nom }), title: tr("WhatsApp"),
+    onclick: async () => {
+      const [reservations, soir] = await Promise.all([import("./reservations.mjs"), demain ? import("./point-soir.mjs") : null]);
+      if (demain && !(await soir.confirmerNouvelEnvoi(x.r))) return;
+      reservations.messageClient(x.r, cleMessageReservation(x.r, cx.ajd), demain ? { surEnvoi: () => soir.noterAnnonce(x.r, "lien") } : {});
+    },
+  }, icone("whatsapp", 18));
+}
+
+function ligne(x, cx) {
+  const r = x.r;
+  const d = cx.dossiers.get(r.dossier_id);
+  const c = d && cx.clients.get(d.client_id);
   const tel = c ? numeroDe(c.telephone) : "";
-  const wa = tel.replace(/\D/g, "");
-  const detail = [c ? nomClient(c) : "", nomPartenaire(r.partenaire_id), personnesTexte(r.personnes, langueActive())].filter(Boolean).join(" · ");
+  const partenaire = nomPartenaire(r.partenaire_id);
+  // Retour au point de départ, avec la durée (16.11.2026).
+  const trajet = resumeTrajet(r);
+  const alertes = alertesDe(x, cx);
+  const argent = argentDe(x, cx);
   return h(
     "li",
-    { class: "service" },
-    // « départ » en français, « pickup » en anglais : une clé à part (« départ » seul se traduit « departure »), la précision entre
-    // parenthèses ne s'affiche pas (relecture de la PR 361).
-    h("div", { class: "service-heure" }, h("strong", null, r.heure_pickup || "—"), r.heure_pickup ? h("span", null, tr("départ (heure de prise en charge)").replace(/ \(.*\)$/, "")) : null),
+    { class: `aj-ligne${x.annule ? " annule" : ""}${x.passe ? " passe" : ""}${x.prochain ? " prochain" : ""}`, "data-resa": r.id },
     h(
-      "div",
-      { class: "service-corps" },
-      h("div", { class: "service-titre" }, lienDossier(r.libelle, d && d.id)),
-      detail ? h("p", { class: "service-detail" }, detail) : null,
-      r.lieu_pickup ? h("p", { class: "service-detail" }, r.lieu_pickup) : null,
-      // Retour au point de départ : on le voit d'un coup d'œil, avec la durée (16.11.2026).
-      resumeTrajet(r) ? h("p", { class: "service-detail" }, resumeTrajet(r)) : null,
-      h(
-        "div",
-        { class: "service-pied" },
-        r.statut === "annule" ? pastilleReservation("annule") : null,
-        tel ? h("a", { class: "bouton secondaire petit", href: `tel:${tel}`, "aria-label": tr("Appeler {nom}", { nom: nomClient(c) }) }, icone("telephone", 16), tr("Appeler")) : null,
-        // Le message prêt d'après la date du service (rappel la veille, confirmation le jour, avis après) : jamais une conversation vide à rédiger.
-        wa && demain && pointSoirMaintenant()
-          ? h("a", { class: "bouton secondaire petit", href: "#/soir", "aria-label": tr("Rappel à {nom} dans le point du soir", { nom: nomClient(c) }) }, icone("lune", 16), tr("Point du soir"))
-          : wa
-            ? h("button", { class: "secondaire petit", type: "button", onclick: async () => { if (demain && !(await confirmerNouvelEnvoi(r))) return; messageClient(r, cleMessageReservation(r, aujourdhui()), demain ? { surEnvoi: () => noterAnnonce(r, "lien") } : {}); }, "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(c) }) }, icone("whatsapp", 16), tr("WhatsApp"))
-            : null
-      )
-    )
+      "a",
+      { class: "aj-corps", href: `#/dossier/${r.dossier_id}` },
+      h("span", { class: "aj-qui" }, c ? nomClient(c) : tr("Client inconnu")),
+      " ",
+      h("span", { class: "aj-titre" }, r.libelle),
+      h("span", { class: "aj-detail" }, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup].filter(Boolean).join(" · "), partenaire ? h("span", { class: "aj-part" }, ` · ${partenaire}`) : null),
+      trajet ? h("span", { class: "aj-detail" }, trajet) : null,
+      x.annule ? h("span", { class: "aj-al alerte" }, modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.length ? h("span", { class: "aj-al" }, alertes.join(" · ")) : null
+    ),
+    argent ? h("span", { class: "aj-argent" }, argent) : null,
+    // Un service annulé : aucun bouton (le message prêt serait celui d'un service qui n'aura pas lieu).
+    c && tel && !x.annule ? h("span", { class: "aj-boutons" }, boutonWhatsApp(x, c, cx)) : null
   );
 }
-const listeServices = (rs, options = {}) => h("ul", { class: "services" }, rs.map((r) => carteService(r, options)));
 
-export async function tableauDeBord() {
-  const ajd = aujourdhui();
-  // Liste « reste à faire » d'une organisation neuve (migration 176), ou le bandeau des réglages pas terminés.
-  // Le bandeau garde sa place d'avant, au-dessus du titre ; la liste vient sous le titre. Rien n'attend la base : elle remplit après.
-  const miseEnRoute = zonesMiseEnRoute();
-  const rs = resumes();
-  const encaisser = rs.filter((r) => r.statut === "accepte" || r.statut === "acompte");
-  const attente = rs.filter((r) => r.statut === "devis_envoye");
-  const deviseDe = Object.fromEntries(rs.map((r) => [r.dossier.id, r.devise]));
-  const ceMois = await paiementsPeriode(`${ajd.slice(0, 7)}-01`, finDuMois(ajd));
-  const taches = aFaire(rs, ajd, reglages());
-  // Taxi n'a pas de contrat de partenaire (ses champs contrat sont masqués) : un contrat recopié de Secret y ferait un rappel impossible à effacer (audit n° 58).
-  const contrats = peut("partenaires.lire") && moduleActif("partenaires") && !modeTaxi() ? contratsAEcheance(etat.db.partenaires, ajd) : [];
-  const ag = agenda(etat.db.reservations, ajd, dossiersAnnules(), { netDe: netReservation, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null });
-  const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
-  // Hier : une demande d'avis par client, même avec plusieurs services. « Demander l'avis » ouvre le message prêt et, une fois parti, note la date sur ses services.
-  const clientIdDe = (r) => (etat.db.dossiers.find((x) => x.id === r.dossier_id) || {}).client_id || null;
-  const marquerAvis = async (g) => {
-    for (const x of g.reservations) await modifier("reservations", x.id, { details: { ...(x.details || {}), avis_demande_le: ajd } });
-    rafraichir();
+// ---- La journée : l'axe des heures ---------------------------------------------------------------------------------------------------
+function lignePasses(passes, redessiner) {
+  const dus = passes.dus;
+  const somme = formatSommes(dus.map((d) => ({ montant: d.reste, devise: d.devise })), reglages().devise);
+  const quoi = pluriel(passes.nActifs, modeTaxi() ? N_("passée") : N_("passé"), modeTaxi() ? N_("passées") : N_("passés"));
+  return h("button", { type: "button", class: "aj-passes", "aria-expanded": String(memoire.passes), onclick: () => { memoire.passes = !memoire.passes; redessiner(); } },
+    h("span", null, h("b", null, quoi), dus.length ? [", ", tr("{n} à encaisser", { n: dus.length }), ", ", h("span", { class: "du" }, somme)] : null), icone("chevron", 18));
+}
+
+const maintenantNoeud = () => h("div", { class: "aj-maintenant", role: "separator", "aria-label": `${tr("Maintenant")}, ${heureMinuteLocale()}` }, h("span", null, heureMinuteLocale()));
+
+function axe(jour, cx, redessiner, ids) {
+  const brut = C.servicesDuJour(cx.reservations, jour, { ecartes: cx.ecartes, prestationDe: cx.prestationDe });
+  const maintenant = minutesMaintenant();
+  const items = C.marquerJournee(brut, { jour, ajd: cx.ajd, minutesMaintenant: maintenant });
+  if (!items.length) return h("p", { class: "aj-vide" }, modeTaxi() ? tr("Aucune course ce jour-là.") : tr("Aucun départ ce jour-là."));
+  ids.push(...items.map((x) => x.r.dossier_id));
+  const aujourdhui = jour === cx.ajd;
+  const passes = aujourdhui ? C.repliPasses(items, (id) => { const s = cx.rs.get(id); return s && ACCEPTE.has(s.statut) ? { reste: s.reste, devise: s.devise } : null; }) : null;
+  // Au téléphone, la journée s'ouvre sur ce qui vient : le passé est replié dans une bande qui dit son argent. Au bureau, tout est montré, pâle.
+  const repli = aujourdhui && passes.n > 0;
+  const noeuds = [];
+  if (repli) noeuds.push(lignePasses(passes, redessiner));
+  let maintenantPose = !aujourdhui;
+  for (const g of C.creneaux(items)) {
+    if (!maintenantPose && !g.passe) { noeuds.push(maintenantNoeud()); maintenantPose = true; }
+    noeuds.push(
+      h(
+        "div",
+        { class: `aj-creneau${g.passe ? " passe" : ""}${g.proche ? " proche" : ""}` },
+        h("div", { class: "aj-heure" }, h("time", null, heureTexte(g.heure || g.items[0].r.heure_pickup)), g.proche ? h("small", null, dansTexte(C.dans(g.minutes, maintenant))) : null),
+        h("ul", { class: "aj-lignes" }, g.items.map((x) => ligne(x, cx)))
+      )
+    );
+  }
+  // Un dernier séparateur quand toute la journée est passée ; replié, le téléphone le dit au lieu d'un écran vide.
+  if (!maintenantPose) noeuds.push(maintenantNoeud(), h("p", { class: "aj-vide aj-fini" }, modeTaxi() ? tr("Toutes les courses du jour sont passées.") : tr("Tous les départs du jour sont passés.")));
+  return h("div", { class: `aj-axe${repli && !memoire.passes ? " plie" : ""}` }, noeuds);
+}
+
+// Ordinateur (la coque d'ordinateur de app.css) : la semaine en tableau, comme la maquette.
+const surOrdinateur = () => window.matchMedia("(min-width: 900px)").matches && !window.matchMedia("(orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches;
+
+// Les styles du tableau de la semaine : posés au premier tableau (ordinateur seulement), hors de la feuille du premier écran.
+const CSS_SEMAINE = `.aj-sem-t{width:100%;table-layout:fixed;border-collapse:collapse;font-size:var(--texte-s)}
+.aj-sem-t :is(th,td){padding:6px 8px;text-align:left;vertical-align:middle;border-top:1px solid var(--bord);overflow-wrap:anywhere}
+.aj-sem-t thead th{padding-block:4px;background:var(--aj-tete);color:var(--texte-2);font-size:var(--texte-xs);font-weight:500}
+.aj-st-jour th{background:var(--fond);border-top-color:var(--bord-fort);font-weight:600}
+.aj-sem-t small{display:block;color:var(--texte-2);font-size:var(--texte-xs)}
+.aj-sem-t :is(.aj-titre,.aj-qui){display:block;color:var(--texte);font-size:var(--texte-s);text-decoration:none}
+.aj-sem-t tbody tr:not(.aj-st-jour){cursor:pointer}.aj-sem-t tbody tr:not(.aj-st-jour):hover{background:var(--fond)}
+.aj-st-af{color:var(--aj-att);font-size:var(--texte-xs)}.aj-st-af.alerte{color:var(--danger)}
+.aj-st-m{text-align:right!important;font-variant-numeric:tabular-nums}.aj-st-m .aj-geste{white-space:normal;text-align:center}
+.aj-sem-t col.h{width:64px}.aj-sem-t col.c{width:18%}.aj-sem-t col.f{width:20%}.aj-sem-t col.m{width:128px}.aj-sem-t col.k{width:68px}
+.aj-st-h{white-space:nowrap;overflow-wrap:normal!important;font-weight:600;font-variant-numeric:tabular-nums}
+.aj-sem-t tr.passe :is(.aj-titre,.aj-qui,.aj-st-h){color:var(--texte-2)}
+.aj-sem-t tr.annule :is(.aj-titre,.aj-qui){color:var(--texte-2);text-decoration:line-through}`;
+const poserCssSemaine = () => document.getElementById("aj-sem-css") || document.head.append(h("style", { id: "aj-sem-css" }, CSS_SEMAINE));
+
+// Une rangée du tableau de la semaine : l'heure ; le service, ses personnes, le lieu, le partenaire et le trajet ; le client ; ce qui reste à faire ;
+// l'argent de la ligne (le même que la journée : Encaisser, Rembourser, À payer sur place, Soldé, au chauffeur, rien sur un annulé) ; WhatsApp.
+// Toute la rangée ouvre la fiche (le nom du client est le lien, pour le clavier).
+function rangSemaine(x, cx) {
+  const r = x.r;
+  const d = cx.dossiers.get(r.dossier_id);
+  const c = d && cx.clients.get(d.client_id);
+  const tel = c ? numeroDe(c.telephone) : "";
+  const alertes = alertesDe(x, cx);
+  const trajet = resumeTrajet(r);
+  const fiche = `#/dossier/${r.dossier_id}`;
+  return h("tr", { class: `${x.annule ? "annule" : ""}${x.passe ? " passe" : ""}`, onclick: (e) => { if (!e.target.closest("a, button")) location.hash = fiche; } },
+    h("td", { class: "aj-st-h" }, heureTexte(x.heure || r.heure_pickup)),
+    h("td", null, h("span", { class: "aj-titre" }, r.libelle), h("small", null, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup, nomPartenaire(r.partenaire_id)].filter(Boolean).join(" · ")), trajet ? h("small", null, trajet) : null),
+    h("td", null, h("a", { class: "aj-qui", href: fiche }, c ? nomClient(c) : tr("Client inconnu"))),
+    h("td", { class: `aj-st-af${x.annule ? " alerte" : ""}` }, x.annule ? (modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.join(" · ") || "—"),
+    cx.voirArgent ? h("td", { class: "aj-st-m" }, argentDe(x, cx)) : null,
+    h("td", null, c && tel && !x.annule ? h("span", { class: "aj-boutons" }, boutonWhatsApp(x, c, cx)) : null)
+  );
+}
+
+// La semaine : au téléphone, un bandeau par jour et les mêmes lignes ; sur ordinateur, un tableau groupé par jour.
+function vueSemaine(cx, ids, largeur = 0) {
+  const jours = C.semaine(cx.ajd).map((iso) => ({ iso, items: C.marquerJournee(C.servicesDuJour(cx.reservations, iso, { ecartes: cx.ecartes, prestationDe: cx.prestationDe }), { jour: iso, ajd: cx.ajd, minutesMaintenant: minutesMaintenant() }) }));
+  // Le tableau seulement quand la boîte de la journée a la place de ses six colonnes (à 1024 px, la colonne de droite lui en laisse 450) ; sinon les lignes.
+  if (surOrdinateur() && largeur >= 640) {
+    for (const j of jours) ids.push(...j.items.map((x) => x.r.dossier_id));
+    const n = cx.voirArgent ? 6 : 5;
+    poserCssSemaine();
+    return h("table", { class: "aj-sem-t" },
+      h("colgroup", null, h("col", { class: "h" }), h("col"), h("col", { class: "c" }), h("col", { class: "f" }), cx.voirArgent ? h("col", { class: "m" }) : null, h("col", { class: "k" })),
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, tr("Heure")), h("th", { scope: "col" }, tr("Service, lieu, partenaire")), h("th", { scope: "col" }, tr("Client")), h("th", { scope: "col" }, tr("À faire")), cx.voirArgent ? h("th", { scope: "col", class: "aj-st-m" }, tr("Prix et reste")) : null, h("th", { scope: "col" }, h("span", { class: "visuellement-cache" }, tr("Contact"))))),
+      ...jours.map(({ iso, items }) => h("tbody", null, h("tr", { class: "aj-st-jour" }, h("th", { colspan: String(n), scope: "rowgroup" }, titreJour(iso, cx), " ", h("span", { class: "aj-n" }, unite(C.resumeJour(items).departs)))), ...(items.length ? items.map((x) => rangSemaine(x, cx)) : [h("tr", null, h("td", { colspan: String(n), class: "aj-vide" }, modeTaxi() ? tr("Aucune course ce jour-là.") : tr("Aucun départ ce jour-là.")))]))));
+  }
+  return h("div", { class: "aj-semaine" }, jours.map(({ iso }) => {
+    const items = C.marquerJournee(C.servicesDuJour(cx.reservations, iso, { ecartes: cx.ecartes, prestationDe: cx.prestationDe }), { jour: iso, ajd: cx.ajd, minutesMaintenant: minutesMaintenant() });
+    ids.push(...items.map((x) => x.r.dossier_id));
+    return h("section", { class: "aj-jour-sem" }, h("h3", { class: "aj-jt" }, h("span", null, titreJour(iso, cx)), h("span", null, unite(C.resumeJour(items).departs))), items.length ? h("div", { class: "aj-axe" }, C.creneaux(items).map((g) => h("div", { class: "aj-creneau" }, h("div", { class: "aj-heure" }, h("time", null, heureTexte(g.heure || g.items[0].r.heure_pickup))), h("ul", { class: "aj-lignes" }, g.items.map((x) => ligne(x, cx)))))) : h("p", { class: "aj-vide" }, modeTaxi() ? tr("Aucune course ce jour-là.") : tr("Aucun départ ce jour-là.")));
+  }));
+}
+
+function titreJour(iso, cx) {
+  const long = dateLongue(iso);
+  return iso === cx.ajd ? tr("Aujourd'hui, {date}", { date: long }) : iso === cx.demain ? tr("Demain, {date}", { date: long }) : long;
+}
+
+// La bande : une rangée jointe de sept jours et « Semaine ». Téléphone : le jour court et son numéro. Bureau : « Aujourd'hui », « Demain » ou le jour
+// court, le numéro, et le nombre de départs.
+function bandeJours(choisi, cx, aller) {
+  const jours = C.bande(cx.reservations, cx.ajd, { ecartes: cx.ecartes, prestationDe: cx.prestationDe });
+  return h(
+    "nav",
+    { class: "aj-bande", "aria-label": tr("Jours de la semaine") },
+    ...jours.map(({ iso, n }) => {
+      const nom = iso === cx.ajd ? tr("Aujourd'hui") : iso === cx.demain ? tr("Demain") : null;
+      return h("button", { type: "button", class: "aj-jour", "aria-current": choisi === iso ? "date" : null, "aria-label": `${nom ? `${nom}, ` : ""}${dateLongue(iso)}, ${unite(n)}`, onclick: () => aller(iso) },
+        h("span", { class: "aj-j-nom" }, h("span", { class: "aj-j-court" }, courtDe(iso)), h("span", { class: "aj-j-long" }, nom || courtDe(iso))), h("span", { class: "aj-j-num" }, jourMois(iso)), h("span", { class: "aj-j-cpt" }, unite(n)));
+    }),
+    h("button", { type: "button", class: "aj-jour aj-semaine-bt", "aria-current": choisi === "semaine" ? "true" : null, onclick: () => aller("semaine") }, tr("Semaine"))
+  );
+}
+
+// ---- Agence : les voyages ------------------------------------------------------------------------------------------------------------
+// Ce qui est attendu, en un mot coloré ; puis l'argent. Sans le droit de voir l'argent (aucun résumé) : rien.
+function echeanceVoyage(d, s) {
+  if (!s) return ["", ""];
+  if (s.statut === "brouillon") return [tr("Devis à envoyer"), ""];
+  if (s.statut === "devis_envoye") return [tr("Devis envoyé"), ""];
+  if (Number(d.a_rembourser) > 0) return [tr("À rembourser"), "alerte"];
+  if (!(s.reste > 0)) return ["", ""];
+  // L'acompte n'est attendu que s'il en existe un (un pourcentage nul ou un paiement entier n'en demande pas).
+  const acompte = acompteDu(s.total, s.pct ?? reglages().conditions.acompte_pct);
+  if (acompte > 0 && s.recu < acompte) return [tr("Acompte attendu"), "du"];
+  return [tr("Solde à encaisser"), ""];
+}
+function voyages(cx, ids) {
+  const dossiers = etat.db.dossiers.filter((d) => !d.annule && d.date_depart);
+  const sans = (d) => !d.annule && !d.sans_suite_le;
+  const fin = (d) => d.date_retour || d.date_depart;
+  const enVoyage = dossiers.filter((d) => sans(d) && d.date_depart <= cx.ajd && fin(d) >= cx.ajd).sort((a, b) => fin(a).localeCompare(fin(b)));
+  const aVenir = dossiers.filter((d) => sans(d) && d.date_depart > cx.ajd && joursEntre(cx.ajd, d.date_depart) <= 60).sort((a, b) => a.date_depart.localeCompare(b.date_depart));
+  ids.push(...enVoyage.map((d) => d.id), ...aVenir.map((d) => d.id));
+  const annee = (iso) => (iso.slice(0, 4) !== cx.ajd.slice(0, 4) ? ` ${iso.slice(0, 4)}` : "");
+  const ligneVoyage = (d) => {
+    const s = cx.rs.get(d.id);
+    const c = cx.clients.get(d.client_id);
+    const jours = joursEntre(cx.ajd, d.date_depart);
+    const enCours = d.date_depart <= cx.ajd;
+    const quand = enCours ? tr("En voyage jusqu'au {date}", { date: jm(fin(d)) }) : jours === 1 ? tr("Part demain") : tr("Part dans {n} jours", { n: jours });
+    const tel = c ? numeroDe(c.telephone) : "";
+    const [ech, cl] = echeanceVoyage(d, s);
+    const argent = !cx.voirArgent || !s ? null : Number(d.a_rembourser) > 0 ? h("b", { class: "alerte" }, formatMontant(Number(d.a_rembourser), s.devise)) : s.statut === "brouillon" || s.statut === "devis_envoye" ? h("span", { class: "aj-mot" }, formatMontant(s.total, s.devise)) : s.reste > 0 ? h("b", { class: cl || "du" }, formatMontant(s.reste, s.devise)) : h("span", { class: "aj-mot" }, tr("Soldé"));
+    return h("li", { class: "aj-ligne aj-vy" },
+      h("a", { class: "aj-corps", href: `#/dossier/${d.id}` },
+        h("span", { class: "aj-vy-date" }, h("b", null, jourMois(d.date_depart)), h("small", null, fmt(d.date_depart, { month: "short" }) + annee(d.date_depart))),
+        h("span", { class: "aj-vy-quoi" }, h("span", { class: "aj-qui" }, c ? nomClient(c) : tr("Client inconnu")), h("span", { class: "aj-titre" }, [d.bandeau, d.pays].filter(Boolean).join(" · ") || d.ref), h("span", { class: "aj-detail" }, d.date_retour && d.date_retour !== d.date_depart ? tr("Du {debut} au {fin}", { debut: jm(d.date_depart), fin: jm(d.date_retour) + annee(d.date_retour) }) : jm(d.date_depart), " · ", h("span", { class: enCours ? "ok" : "" }, quand)))),
+      ech ? h("span", { class: `aj-vy-ech ${cl}` }, ech) : null,
+      argent ? h("span", { class: "aj-argent" }, argent) : null,
+      tel ? h("span", { class: "aj-boutons" }, h("a", { class: "aj-contact", href: `https://wa.me/${tel.replace(/\D/g, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: nomClient(c) }), title: tr("WhatsApp") }, icone("whatsapp", 18))) : null);
   };
-  const sectionAvis = (titre, rs) => {
-    const demandes = avisParClient(rs, clientIdDe);
-    return h(
-      "section",
-      null,
-      h("h2", null, titre, h("span", { class: "tag" }, demandes.length)),
-      h("ul", { class: "cartes" }, demandes.map((g) => {
-        const client = etat.db.clients.find((c) => c.id === g.clientId);
-        return h("li", { class: "carte" }, h("div", { class: "carte-lien statique" },
-          h("span", { class: "carte-titre" }, lienDossier(client ? nomClient(client) : tr("Client inconnu"), g.premiere.dossier_id)),
-          h("span", { class: "carte-sous" }, g.reservations.map((x) => x.libelle).join(" · ")),
-          h("span", { class: "carte-pied" }, g.demandeLe ? h("span", { class: "tag" }, tr("Avis demandé le {date}", { date: formatDate(g.demandeLe) })) : h("button", { class: "principal petit", type: "button", onclick: () => messageClient(g.premiere, "avis", { surEnvoi: () => marquerAvis(g) }) }, icone("whatsapp", 16), tr("Demander l'avis")))
-        ));
-      }))
+  const bloc = (titre, l) => (l.length ? h("section", { class: "aj-voyages" }, h("h2", { class: "aj-jt" }, h("span", null, titre, " ", h("span", { class: "aj-n" }, l.length))), h("ul", { class: "aj-lignes" }, l.map(ligneVoyage))) : null);
+  return h("div", { class: "aj-axe" }, bloc(tr("En voyage"), enVoyage), bloc(tr("Départs dans les 60 prochains jours"), aVenir), !enVoyage.length && !aVenir.length ? h("p", { class: "aj-vide" }, tr("Aucun voyage en cours ni à venir.")) : null);
+}
+
+// « Feuille du jour » : l'écran des services d'une date par partenaire ou chauffeur (#/feuille, feuille-jour.mjs, chargé à l'ouverture).
+const boutonFeuille = (classe = "aj-feuille") => h("a", { class: `bouton secondaire ${classe}`, href: "#/feuille" }, icone("doc", 16), h("span", null, tr("Feuille du jour")));
+
+// ---- L'écran -------------------------------------------------------------------------------------------------------------------------
+export async function tableauDeBord() {
+  const memo = contexte();
+  if (memoire.depuis !== memo.ajd) Object.assign(memoire, { jour: null, onglet: "jour", passes: false, depuis: memo.ajd, alertes: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false });
+  const agence = !modeExcursions();
+  const reservationsActives = moduleActif("reservations");
+  const miseEnRoute = zonesMiseEnRoute();
+  const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  const racine = h("div", { "data-titre": tr("Aujourd'hui"), "data-large": true, class: `aj${agence ? " agence" : ""}`, "data-onglet": memoire.onglet });
+  const bandeBox = h("div", { class: "aj-bande-box" });
+  // « Préparé pour vous » au téléphone, en tête de la journée (la colonne y pose le sien ; au bureau il est en tête de la colonne).
+  const prepTel = h("div", { class: "aj-prep-tel" });
+  const principal = h("div", { class: "aj-principal" });
+  const cote = h("aside", { class: "aj-cote", "aria-label": tr("À faire") });
+  // Le Point du soir n'est plus un onglet d'ici (07.12.2026, relevé d'usage) : il reste dans le menu (#/soir).
+  const compteurs = { afaire: null };
+  const onglets = h("nav", { class: "aj-onglets", "aria-label": tr("Aujourd'hui") });
+  // Étroit, l'onglet « À faire » existe ; large, la colonne est toujours là et « À faire » n'est pas un choix : il compte pour « Journée ».
+  const large = () => racine.clientWidth >= 760;
+
+  const choisirOnglet = (cle) => { memoire.onglet = cle; racine.dataset.onglet = cle; dessinerOnglets(); dessinerJour(); window.scrollTo(0, 0); };
+  const dessinerOnglets = () => {
+    const actif = (cle) => memoire.onglet === cle || (cle === "jour" && memoire.onglet === "afaire" && large());
+    const bouton = (cle, nom, n, classe = "") => h("button", { type: "button", class: classe, "aria-pressed": String(actif(cle)), onclick: () => choisirOnglet(cle) }, nom, n ? h("span", { class: "aj-n" }, n) : null);
+    onglets.replaceChildren(
+      ...[bouton("jour", agence ? tr("Voyages") : tr("Journée"), null),
+      bouton("afaire", tr("À faire"), compteurs.afaire, "aj-onglet-afaire")]
     );
   };
-  const sectionAgenda = (titre, rs, videTexte) => h("section", null, h("h2", null, titre, h("span", { class: "tag" }, rs.length)), rs.length ? listeReservations(rs, { apres: rafraichir }) : h("p", { class: "vide-court" }, videTexte));
-  const departs = rs
-    .filter((r) => r.dossier.date_depart && r.statut !== "annule" && r.dossier.date_depart >= ajd && joursEntre(ajd, r.dossier.date_depart) <= 60)
-    .sort((a, b) => (a.dossier.date_depart > b.dossier.date_depart ? 1 : -1));
 
-  const chiffre = (valeur, libelle, detail, lien = null) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, lien ? h("a", { class: "chiffre-lien", href: lien }, libelle) : libelle), h("p", { class: "chiffre-valeur" }, valeur), h("p", { class: "chiffre-detail" }, detail));
+  const dessinerJour = () => {
+    const c = memo;
+    const ids = [];
+    const origine = () => poserOrigine({ libelle: N_("Aujourd'hui"), href: "#/", ids });
+    if (agence) { bandeBox.replaceChildren(); principal.replaceChildren(prepTel, voyages(c, ids)); return origine(); }
+    // Sans le module des réservations, ni départ ni bande : l'entreprise n'a pas de journée à montrer.
+    if (!reservationsActives) { bandeBox.replaceChildren(); return principal.replaceChildren(); }
+    const jour = C.jourChoisi(memoire.jour, c.ajd);
+    memoire.jour = jour === c.ajd ? null : jour;
+    const aller = (iso) => { memoire.jour = iso === c.ajd ? null : iso; memoire.passes = false; dessinerJour(); };
+    bandeBox.replaceChildren(bandeJours(jour, c, aller));
+    const items = jour === "semaine" ? null : C.servicesDuJour(c.reservations, jour, { ecartes: c.ecartes, prestationDe: c.prestationDe });
+    const r = items ? C.resumeJour(items) : null;
+    principal.replaceChildren(...[
+      h("div", { class: `aj-jt${jour === c.ajd ? " ajd" : ""}` }, h("h2", null, jour === "semaine" ? tr("Les sept prochains jours") : dateLongue(jour)), r ? h("p", null, r.annules ? `${unite(r.departs)}, ${pluriel(r.annules, modeTaxi() ? N_("annulée") : N_("annulé"), modeTaxi() ? N_("annulées") : N_("annulés"))}` : unite(r.departs)) : null),
+      jour === c.ajd ? prepTel : null,
+      jour === "semaine" ? vueSemaine(c, ids, principal.isConnected ? principal.clientWidth : window.innerWidth - 600) : axe(jour, c, dessinerJour, ids)
+    ].filter(Boolean));
+    origine();
+  };
 
-  return h(
-    "div",
-    { "data-titre": tr("Aujourd'hui") },
-    miseEnRoute.haut,
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Aujourd'hui")), h("p", { class: "sous" }, dateLongue())), peut("dossiers.ecrire") ? h("div", { class: "entete-actions" }, boutonAssistant(), h("a", { class: "bouton principal seulement-bureau", href: "#/dossiers/nouveau" }, tr("Nouveau dossier"))) : null),
-    // Liste « reste à faire » d'une organisation neuve (administrateur seul).
+  const feuille = !agence && reservationsActives && peut("dossiers.lire");
+  racine.append(
+    ...[miseEnRoute.haut,
+    h("div", { class: "aj-tete" }, h("div", { class: "aj-tete-titre" }, h("h1", null, tr("Aujourd'hui")), agence ? h("span", { class: "aj-date" }, dateLongue(memo.ajd)) : null), onglets, feuille ? h("div", { class: "aj-tete-droite" }, boutonFeuille()) : null),
     miseEnRoute.bas,
-    // Demandes arrivées du site (Secret et Taxi) : en tête, c'est ce qui attend une réponse.
-    sectionDemandesAccueil(),
-    // Les services qui partent dans les deux heures, avec l'état de leur rappel (client, partenaire) : la notification « Dans 1 h » y mène aussi.
-    moduleActif("reservations") ? sectionProchainsServices() : null,
-    // Point du soir, à partir de 17h (heure de l'organisation) : pickups et messages de demain, vouchers à envoyer, WhatsApp sans réponse.
-    pointSoirMaintenant() ? sectionPointSoir() : null,
-    moduleActif("reservations") ? h("section", { class: "section-jour" }, h("h2", null, tr("Départs et pickups aujourd'hui"), h("span", { class: "tag" }, ag.aujourdhui.length)), ag.aujourdhui.length ? listeServices(ag.aujourdhui) : h("p", { class: "vide-court" }, tr("Aucun service aujourd'hui."))) : null,
-    // Les locations commencées et pas encore rendues : une ligne chacune, avec la date de retour sur la carte.
-    moduleActif("reservations") && ag.enCours.length ? h("section", { class: "section-jour" }, h("h2", null, tr("Locations en cours"), h("span", { class: "tag" }, ag.enCours.length)), listeReservations(ag.enCours, { apres: rafraichir })) : null,
-    moduleActif("reservations") && ag.demain.length ? h("section", { class: "section-jour" }, h("h2", null, tr("Demain"), h("span", { class: "tag" }, ag.demain.length)), listeServices(ag.demain, { demain: true })) : null,
-    // Taxi : rien ne s'encaisse chez Anaïs (le client paie le chauffeur), ces chiffres resteraient à zéro.
-    peut("finances.voir") && !modeTaxi() ? h(
-      "div",
-      { class: "chiffres rail" },
-      chiffre(formatSommes(encaisser.map((r) => ({ montant: r.reste, devise: r.devise })), reglages().devise), tr("Reste à encaisser"), modeExcursions() ? pluriel(encaisser.length, N_("dossier à régler"), N_("dossiers à régler")) : pluriel(encaisser.length, N_("dossier accepté"), N_("dossiers acceptés")), "#/dossiers?onglet=encaisser&tri=reste"),
-      chiffre(formatSommes(ceMois.map((p) => ({ montant: p.montant, devise: deviseDe[p.dossier_id] })), reglages().devise), tr("Encaissé en {mois}", { mois: nomMois(ajd) }), pluriel(ceMois.length, N_("paiement"), N_("paiements"))),
-      modeExcursions() ? null : chiffre(formatSommes(attente.map((r) => ({ montant: r.total, devise: r.devise })), reglages().devise), tr("Devis en attente de réponse"), pluriel(attente.length, N_("devis envoyé"), N_("devis envoyés")), "#/dossiers?onglet=attente")
-    ) : null,
-    moduleActif("reservations") && ag.hier.length ? sectionAvis(tr("Avis à demander (hier)"), ag.hier) : null,
-    // Taxi : la commission de chaque course d'hier se demande à Mr. Brown puis se saisit (aucune par défaut).
-    moduleActif("commissions") ? sectionCommissionsHier(rafraichir) : null,
-    mesTaches().length
-      ? h("section", null, h("h2", null, tr("Mes tâches")), listeTaches(mesTaches().slice(0, 6)), mesTaches().length > 6 ? h("p", { class: "plus" }, h("a", { href: "#/taches" }, tr("Voir les {n} tâches", { n: mesTaches().length }))) : h("p", { class: "plus" }, h("a", { href: "#/taches" }, tr("Toutes les tâches"))))
-      : null,
-    // Secret et Taxi n'ont ni acompte, ni devis à relancer, ni solde avant départ : la section n'apparaît que si elle a des tâches.
-    taches.length || !modeExcursions() ? h("section", null, h("h2", null, tr("À faire")), taches.length
-      ? h(
-          "ul",
-          { class: "taches" },
-          taches.map((t) =>
-            h(
-              "li",
-              null,
-              h("div", null, h("a", { class: "tache-nom", href: `#/dossier/${t.resume.dossier.id}` }, nomClient(t.resume.client)), h("span", { class: "ref" }, t.resume.dossier.ref)),
-              h("p", null, phrase(t)),
-              h(
-                "div",
-                { class: "tache-actions" },
-                h("a", { class: "bouton secondaire", href: `#/dossier/${t.resume.dossier.id}` }, tr("Ouvrir le dossier")),
-                // Un devis resté sans réponse se classe d'un tap, avec son motif : il sort des relances.
-                t.type === "devis_relance" && peut("dossiers.ecrire") && sansSuiteDisponible(t.resume.dossier, baseDistante()) ? h("button", { class: "secondaire", type: "button", onclick: () => ouvrirSansSuite(t.resume.dossier, rafraichir) }, tr("Sans suite")) : null
-              )
-            )
-          )
-        )
-      : h("p", { class: "vide-court" }, tr("Rien en attente. Les acomptes en retard, devis à relancer et soldes avant départ s'afficheront ici."))) : null,
-    contrats.length
-      ? h(
-          "section",
-          null,
-          h("h2", null, tr("Contrats de partenaires à renouveler")),
-          h("ul", { class: "taches" }, contrats.map((c) => h("li", null, h("div", null, h("a", { class: "tache-nom", href: `#/partenaire/${c.partenaire.id}` }, c.partenaire.nom)), h("p", null, c.passe ? tr("Contrat terminé le {date}", { date: formatDate(c.fin) }) : tr("Contrat jusqu'au {date}, à renouveler", { date: formatDate(c.fin) })), h("a", { class: "bouton secondaire", href: `#/partenaire/${c.partenaire.id}` }, tr("Ouvrir la fiche")))))
-        )
-      : null,
-    // Les départs de voyage (date de départ, voyage, reste à payer) n'existent que pour les voyages sur mesure.
-    modeExcursions() ? null : h(
-      "section",
-      null,
-      h("h2", null, tr("Départs dans les 60 prochains jours")),
-      departs.length
-        ? cartes(departs, (r) =>
-            h(
-              "a",
-              { class: "carte-lien", href: `#/dossier/${r.dossier.id}` },
-              h("span", { class: "carte-titre" }, nomClient(r.client)),
-              h("span", { class: "carte-droite" }, h("strong", null, formatDate(r.dossier.date_depart)), r.reste > 0 ? h("span", null, tr("reste {montant}", { montant: formatMontant(r.reste, r.devise) })) : null),
-              h("span", { class: "carte-sous" }, voyageTexte(r.dossier.bandeau, r.dossier.pays)),
-              h("span", { class: "carte-pied" }, pastille(r.statut))
-            )
-          )
-        : null,
-      departs.length
-        ? h(
-            "table",
-            { class: "tableau simple seulement-bureau tableau-accueil" },
-            h("thead", null, h("tr", null, [tr("Départ"), tr("Client"), tr("Voyage"), tr("Statut"), tr("Reste à payer")].map((t) => h("th", { scope: "col" }, t)))),
-            h(
-              "tbody",
-              null,
-              departs.map((r) =>
-                h(
-                  "tr",
-                  null,
-                  h("td", { "data-label": tr("Départ") }, formatDate(r.dossier.date_depart)),
-                  h("td", { "data-label": tr("Client") }, h("a", { href: `#/dossier/${r.dossier.id}` }, nomClient(r.client))),
-                  h("td", { "data-label": tr("Voyage") }, voyageTexte(r.dossier.bandeau, r.dossier.pays)),
-                  h("td", { "data-label": tr("Statut") }, pastille(r.statut)),
-                  h("td", { class: "num", "data-label": tr("Reste à payer") }, formatMontant(r.reste, r.devise))
-                )
-              )
-            )
-          )
-        : h("p", { class: "vide-court" }, tr("Aucun départ renseigné dans les 60 prochains jours."))
-    )
+    // La journée (bande, en-tête du jour, lignes) dans une boîte, la colonne à côté au bureau ; au téléphone la colonne est l'onglet « À faire ».
+    h("div", { class: "aj-grille" }, h("div", { class: "aj-boite" }, bandeBox, principal), cote)].filter(Boolean)
   );
+  // Téléphone : « Feuille du jour » dans la barre du haut de la coque, entre l'entreprise et la loupe.
+  if (feuille && window.G_COQUE) window.G_COQUE.actionHaut(boutonFeuille("aj-feuille-haut"));
+  dessinerOnglets();
+  dessinerJour();
+  // L'heure avance : « maintenant », le passé et « dans 40 min » se refont chaque minute tant que l'écran est là et visible ; à minuit, l'écran repart d'aujourd'hui.
+  const minuteur = setInterval(() => {
+    if (!racine.isConnected) return clearInterval(minuteur);
+    if (document.visibilityState !== "visible") return;
+    if (jourLocal() !== memo.ajd) { clearInterval(minuteur); return rafraichir(); }
+    dessinerJour();
+  }, 60000);
+
+  // La colonne de droite, son code arrive après l'affichage. Sans lui (coupure), la journée reste entière et l'écran le dit.
+  import("./aujourdhui-cote.mjs").then(
+    (m) => m.monterCote({ liste: memo.liste, cote, prepTel, racine, memoire, rafraichir, redessinerJour: dessinerJour, choisirOnglet, compteurs: (c) => { Object.assign(compteurs, c); dessinerOnglets(); } }),
+    () => cote.replaceChildren(h("p", { class: "aj-vide" }, tr("La colonne « À faire » n'a pas pu se charger. Rechargez la page.")))
+  ).catch((e) => cote.replaceChildren(h("p", { class: "erreur-form", role: "alert" }, tr("La colonne « À faire » n'a pas pu se charger : {message}", { message: e.message }))));
+  return racine;
 }

@@ -6,7 +6,9 @@
   "scripts": {
     "build": "eleventy",
     "serve": "eleventy --serve",
-    "test": "node --test"
+    "test": "node --test",
+    "rejeu": "node --test tests/assistant-rejeu/rejeu.test.mjs",
+    "rejeu:modele": "node tests/assistant-rejeu/modele.mjs"
   },
   "devDependencies": {
     "@11ty/eleventy": "^3.0.0",

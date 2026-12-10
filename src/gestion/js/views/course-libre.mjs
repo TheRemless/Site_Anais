@@ -42,9 +42,9 @@ export function ouvrirCourseLibre({ date = "", onAjout }) {
     prix: saisie(entree("prix"), "montant"),
   };
   for (const x of Object.values(c)) x.addEventListener("input", () => erreurChamp(x, null));
-  const anglais = tr("En anglais, comme sur la Booking confirmation.");
+  const anglais = tr("En anglais, comme sur la confirmation de réservation.");
   const blocDropoff = champ(tr("Drop-off"), c.dropoff, anglais);
-  const blocRetour = h("div", { class: "grille-form" }, champ(tr("Programme"), c.programme, tr("Obligatoire. En anglais, imprimé sur la Booking confirmation : ce que le client veut faire.")), champ(tr("Durée en heures"), c.duree, tr("Facultatif. Vide : non précisée.")));
+  const blocRetour = h("div", { class: "grille-form" }, champ(tr("Programme"), c.programme, tr("Obligatoire. En anglais, imprimé sur la confirmation de réservation : ce que le client veut faire.")), champ(tr("Durée en heures"), c.duree, tr("Facultatif. Vide : non précisée.")));
   const majTrajet = () => {
     const retour = c.trajet.value === RETOUR_DEPART;
     blocDropoff.hidden = retour;

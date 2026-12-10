@@ -1,17 +1,19 @@
 // Réglages de l'entreprise active : tout ce qui apparaît sur les documents et le fonctionnement des dossiers.
 import { modulesReglables, moduleAllume, moduleDe, choixModule } from "../modules.mjs";
 import { rappelAvantActif, modeRappel } from "../rappel-h1-calc.mjs";
-import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe, thaiPresent } from "../etat.mjs";
+import { etat, exemple, moduleActif, enregistrerReglages, corbeilleDossiers, restaurerDossier, recharger, resumes, resumeDossier, nomClient, naviguer, reglages, estAdmin, entiteActive, estSuperAdmin, peut, tousPaiements, tousDocuments, toutesTaches, historiqueReglages, equipe, thaiPresent, poserGarde } from "../etat.mjs";
 import { voucherExemple } from "./voucher.mjs";
 import { sectionVouchers } from "./reglages-vouchers.mjs";
 import { blocReglagesWhatsApp } from "./whatsapp-reglages.mjs";
 import { sectionOptionsAgence } from "./options-organisation.mjs";
 import { sectionDoublons } from "./doublons-unifies.mjs";
-import { h, champ, confirmer, toast, num, chargerImage, slug } from "../ui.mjs";
+import { h, champ, confirmer, toast, num, chargerImage, slug, icone } from "../ui.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 import { aujourdhui, formatDate, STATUTS } from "../calc.mjs";
 import { LIBELLES_FR, LIBELLES_EN, CGV_FACTURE, CONTENU_DEFAUT, nouvelleLigne } from "../defauts.mjs";
 import { CONSIGNES_AGENCE, LIBELLES_ACCORDS_APPORTEUR, LIBELLES_LANGUES_REPONSE, METIERS_LIVRES, VOIX_LIVREES, signerDe } from "../agent-reglages.mjs";
 // Lot C1 (devis et factures) : corbeille des documents, prochain numéro, noms des devises.
+import { delaisCorbeille } from "../delais-corbeille.mjs";
 import { sectionCorbeilleDocuments } from "./corbeille-documents.mjs";
 import { blocProchainNumero } from "./prochain-numero.mjs";
 import { champDevisesNoms } from "./devises-reglages.mjs";
@@ -171,16 +173,19 @@ function blocDestinations(r, marque, uid) {
 }
 
 function sectionCorbeille() {
+  const aideCorbeille = h("p", { class: "aide" });
   const liste = h("div", null, h("p", { class: "aide" }, tr("Chargement…")));
   const dessiner = async () => {
     let lignes;
+    const jours = (await delaisCorbeille()).dossiers;
+    aideCorbeille.textContent = tr("Un dossier supprimé reste récupérable pendant {jours} jours, avec ses documents, ses paiements, ses réservations et ses tâches. Ensuite il disparaît pour de bon, paiements, factures et fichiers joints compris. Les fichiers joints ne reviennent pas à la restauration.", { jours });
     try {
       lignes = await corbeilleDossiers();
     } catch (err) {
       liste.replaceChildren(h("p", { class: "aide" }, tr("Corbeille indisponible : {message}", { message: err.message })));
       return;
     }
-    if (!lignes.length) return liste.replaceChildren(h("p", { class: "vide-court" }, tr("Aucun dossier supprimé ces 90 derniers jours.")));
+    if (!lignes.length) return liste.replaceChildren(h("p", { class: "vide-court" }, tr("Aucun dossier supprimé ces {jours} derniers jours.", { jours })));
     liste.replaceChildren(
       h(
         "ul",
@@ -208,7 +213,7 @@ function sectionCorbeille() {
                       class: "secondaire petit",
                       type: "button",
                       onclick: async () => {
-                        if (!(await confirmer(tr("Restaurer le dossier « {ref} » avec ses documents, paiements et réservations ?", { ref: x.ligne.ref }), tr("Restaurer")))) return;
+                        if (!(await confirmer(tr("Restaurer le dossier « {ref} » avec ses documents, paiements et réservations ? Les fichiers joints ne reviennent pas.", { ref: x.ligne.ref }), tr("Restaurer")))) return;
                         try {
                           const id = await restaurerDossier(x.id);
                           toast(tr("Dossier restauré."));
@@ -229,7 +234,7 @@ function sectionCorbeille() {
     );
   };
   dessiner();
-  return h("section", null, h("h2", null, tr("Dossiers supprimés")), h("p", { class: "aide" }, tr("Un dossier supprimé reste récupérable pendant 90 jours, avec ses documents, ses paiements, ses réservations et ses tâches. Les fichiers joints ne sont pas conservés.")), liste);
+  return h("section", null, h("h2", null, tr("Dossiers supprimés")), aideCorbeille, liste);
 }
 
 // ---- Page de réglages ---------------------------------------------------------------------------------------
@@ -292,8 +297,9 @@ export function vueReglages() {
   };
   // Quitter avec des modifications non enregistrées (menu, recherche, autre entreprise, retour) demande d'abord : app.mjs lit cette garde (audit n° 38).
   const garde = () => modifie;
-  etat.garde = garde;
-  window.addEventListener("beforeunload", (e) => etat.garde === garde && modifie && e.preventDefault());
+  // La palette « / » change de rubrique sans quitter l'écran : ces adresses-là ne demandent rien et ne perdent rien.
+  garde.adresse = () => (/^#\/reglages\?/.test(location.hash) ? location.hash : "#/reglages");
+  poserGarde(garde);
 
   // Champs liés à un chemin des réglages
   let compteur = 0;
@@ -873,7 +879,7 @@ export function vueReglages() {
               const apres = e.target.value;
               e.target.value = avant;
               const ok = await confirmer(
-                tr("Passer « {nom} » de « {avant} » à « {apres} » ? Après l'enregistrement, cela change pour toute l'équipe : les écrans et le menu, les documents créés (devis ou facture directe, vouchers, Booking confirmation), les droits proposés dans les rôles, les messages types et l'écran de saisie des vouchers. Les dossiers et documents existants ne changent pas. À ne faire que pour une entreprise qui change vraiment de métier.", { nom: entiteActive().nom, avant: NOMS[avant], apres: NOMS[apres] }),
+                tr("Passer « {nom} » de « {avant} » à « {apres} » ? Après l'enregistrement, cela change pour toute l'équipe : les écrans et le menu, les documents créés (devis ou facture directe, vouchers, confirmation de réservation), les droits proposés dans les rôles, les messages types et l'écran de saisie des vouchers. Les dossiers et documents existants ne changent pas. À ne faire que pour une entreprise qui change vraiment de métier.", { nom: entiteActive().nom, avant: NOMS[avant], apres: NOMS[apres] }),
                 tr("Changer la façon de travailler"),
                 true
               );
@@ -885,7 +891,7 @@ export function vueReglages() {
             sel.value = ["excursions", "taxi"].includes(r.fonctionnement) ? r.fonctionnement : "sur_mesure";
             return sel;
           })(),
-          tr("En mode excursions, un nouveau dossier crée la facture et les réservations d'un coup, sans devis ni acompte, et chaque réservation a son voucher pour le client et le prestataire. En mode taxi, pas de facture : chaque course a sa « Booking confirmation » et se paie au chauffeur.")
+          tr("En mode excursions, un nouveau dossier crée la facture et les réservations d'un coup, sans devis ni acompte, et chaque réservation a son voucher pour le client et le prestataire. En mode taxi, pas de facture : chaque course a sa « confirmation de réservation » et se paie au chauffeur.")
         )
       ),
       // Rappels avant le service (migration 31), allumés par défaut : Secret et Taxi une heure avant chaque service, ZTP la veille du départ.
@@ -910,7 +916,7 @@ export function vueReglages() {
         h("legend", null, tr("Assistant IA")),
         // Onglet « Assistant » (agent, 19.11.2026) : dans les trois entreprises, ZTP compris.
         h("label", { class: "case", for: "agent-ia" }, h("input", { id: "agent-ia", type: "checkbox", checked: r.agent_ia === true, onchange: (e) => ((r.agent_ia = e.target.checked), marque()) }), tr("Onglet « Assistant » : discuter avec l'assistant, qui planifie et propose dossiers, services et réponses à valider")),
-        h("p", { class: "aide" }, tr("L'assistant lit le catalogue (prix de vente seulement), les horaires, les clients et les dossiers de l'entreprise. Jamais un net, une marge ni un nom de prestataire. Chaque proposition attend votre clic.")),
+        h("p", { class: "aide" }, tr("L'assistant lit le catalogue, les horaires, les clients, les dossiers et, sur demande, la comptabilité. Chacun n'obtient que ce que ses droits lui montrent : les nets, les marges, les commissions, la banque et les noms de partenaires seulement avec le droit correspondant. Ces chiffres ne vont jamais dans une réponse au client. Chaque proposition attend votre clic.")),
         // Boîte WhatsApp (20.11.2026) : réponses sur demande par défaut, pour économiser les crédits.
         ztp ? null : h("label", { class: "case", for: "whatsapp-auto" }, h("input", { id: "whatsapp-auto", type: "checkbox", checked: r.whatsapp_reponses_auto === true, onchange: (e) => ((r.whatsapp_reponses_auto = e.target.checked), marque()) }), tr("Préparer les réponses WhatsApp automatiquement")),
         ztp ? null : h("p", { class: "aide" }, tr("Décoché : l'assistant lit et trie les messages, mais ne rédige une réponse que quand vous touchez « Préparer une réponse ». Coché : il en prépare une dès qu'un client écrit, environ 0,06 $ chacune. « Jamais pour ce contact » reste prioritaire.")),
@@ -923,6 +929,8 @@ export function vueReglages() {
         consignesAgenceChamps(),
         // Mémoire de l'assistant (migration 186) : ce qu'il a retenu de l'entreprise et des clients, pour l'administratrice.
         h("p", null, h("a", { class: "bouton secondaire petit", href: "#/memoire" }, tr("Mémoire de l'assistant : habitudes et clients"))),
+        // Procédures métier (migration 310) : comment l'équipe traite un cas, que l'assistant lit avant d'agir.
+        h("p", null, h("a", { class: "bouton secondaire petit", href: "#/procedures" }, tr("Procédures de l'assistant : comment traiter un cas"))),
         peut("journal.voir") ? h("p", null, h("a", { class: "bouton secondaire petit", href: "#/assistant" }, tr("Suivi de l'assistant : coût, usage et qualité"))) : null
       ),
       // Boîte WhatsApp (migration 58) : réception, état du compte, dernier message. Administrateurs de Secret et de Taxi seulement.
@@ -969,19 +977,23 @@ export function vueReglages() {
     ...(taxi ? [] : [["textes", tr("Textes des documents")]]),
     ["apparence", tr("Apparence")],
     ["ecrans", tr("Écrans")],
-    ...(ztp ? [] : [["vouchers", taxi ? tr("Booking confirmation") : tr("Vouchers")]]),
+    ...(ztp ? [] : [["vouchers", taxi ? tr("Confirmation de réservation") : tr("Vouchers")]]),
     ...(ecransThai.length ? [["thai", tr("Textes en thaï")]] : []),
     ...(peut("exports.faire") ? [["donnees", tr("Sauvegarde")]] : []),
     ["historique", tr("Historique")],
   ];
-  const barre = h("div", { class: "onglets sous-onglets" });
+  // Maquette D : une navigation groupée (colonne de gauche au bureau, liste au téléphone), la rubrique choisie à droite avec son titre.
+  const barre = h("div", { class: "reg-groupe", role: "group", "aria-label": tr("L'entreprise") });
   // Groupes repliables sur téléphone, et recherche d'un réglage dans tous les onglets.
   const groupes = plierGroupes(h("div", null, ...Object.values(sections)));
   const aucun = h("p", { class: "vide-court", hidden: true, role: "status" }, tr("Aucun réglage ne correspond."));
   const recherche = h("input", { type: "search", class: "recherche-reglages", placeholder: tr("Rechercher un réglage"), "aria-label": tr("Rechercher un réglage"), autocomplete: "off", enterkeyhint: "search" });
   recherche.addEventListener("input", () => {
     const q = recherche.value.trim();
-    if (!q) return montrer(ongletCourant);
+    // Au téléphone, la recherche montre ses résultats sous la liste repliée (maquette D : « Chercher un réglage » en tête de la liste).
+    racine.classList.toggle("reg-cherche", !!q);
+    if (!q) return montrer(ongletCourant, { ouvrir: racine.classList.contains("reg-ouvert") });
+    titreRubrique.textContent = tr("Recherche");
     const n = groupes.filtrer(q);
     for (const el of Object.values(sections)) el.hidden = !el.querySelector("fieldset:not([hidden])");
     zoneApercu.hidden = true;
@@ -989,13 +1001,19 @@ export function vueReglages() {
     aucun.hidden = n > 0;
   });
   let ongletCourant = "entreprise";
-  const montrer = (cle) => {
+  const titreRubrique = h("h2", { class: "reg-rubrique" }, tr("Entreprise"));
+  const montrer = (cle, { ouvrir = true } = {}) => {
     ongletCourant = cle;
+    titreRubrique.textContent = (ONGLETS.find(([k]) => k === cle) || [, tr("Réglages")])[1];
+    // Au téléphone, la liste laisse la place à la rubrique ; le choix est gardé pour le retour.
+    if (ouvrir) racine.classList.add("reg-ouvert");
+    garderRubrique(cle, racine.classList.contains("reg-ouvert"));
     recherche.value = "";
     groupes.filtrer("");
     aucun.hidden = true;
     for (const [k, el] of Object.entries(sections)) el.hidden = k !== cle;
-    for (const b of barre.children) b.setAttribute("aria-pressed", b.dataset.cle === cle ? "true" : "false");
+    // Sauvegarde et Historique sont rangées sous « Données » : toutes les rubriques du formulaire, où qu'elles soient.
+    for (const b of racine.querySelectorAll(".reg-lien[data-rubrique]")) b.setAttribute("aria-current", b.dataset.rubrique === cle ? "true" : "false");
     // Taxi n'a aucun document A4 ; ZTP n'a pas de voucher.
     const sansApercu = ["donnees", "ecrans", "vouchers", "thai", "historique"].includes(cle);
     zoneApercu.hidden = taxi || sansApercu;
@@ -1005,7 +1023,7 @@ export function vueReglages() {
     if (cle === "historique") dessinerHistorique();
     if (!sansApercu) redessiner();
   };
-  ONGLETS.forEach(([cle, libelle]) => barre.append(h("button", { type: "button", "data-cle": cle, "aria-pressed": "false", onclick: () => montrer(cle) }, libelle)));
+  ONGLETS.forEach(([cle, libelle]) => barre.append(h("button", { type: "button", class: "reg-lien", "data-rubrique": cle, "aria-current": "false", onclick: () => (montrer(cle), window.scrollTo(0, 0)) }, h("span", null, libelle), icone("chevron-droite", 18))));
 
   const boutonEnregistrer = h("button", { class: "principal", type: "submit" }, tr("Enregistrer les réglages"));
   const enregistrer = async (e) => {
@@ -1033,14 +1051,88 @@ export function vueReglages() {
     }
   };
 
+  // Les autres écrans de réglage, rangés comme dans la maquette : chacun garde son adresse et ses droits.
+  const lien = (href, libelle, titre = null) => h("a", { class: "reg-lien", href, title: titre }, h("span", null, libelle), icone("chevron-droite", 18));
+  const groupe = (titre, liens) => (liens.filter(Boolean).length ? h("div", { class: "reg-groupe", role: "group", "aria-label": titre }, h("p", { class: "reg-groupe-titre" }, titre), liens.filter(Boolean)) : null);
+  const donnees = (cle) => {
+    const b = [...barre.children].find((x) => x.dataset.rubrique === cle);
+    return b || null;
+  };
+  // Sauvegarde et Historique sont des rubriques de ce formulaire : elles passent dans « Données », comme dans la maquette.
+  const sauvegarde = donnees("donnees");
+  const historique = donnees("historique");
+  const navigation = h(
+    "nav",
+    { class: "reg-nav", "aria-label": tr("Réglages") },
+    h("div", { class: "reg-nav-tete" }, h("h1", null, tr("Réglages")), h("span", { class: "pil-sous" }, entiteActive().nom)),
+    recherche,
+    h("p", { class: "reg-groupe-titre" }, tr("L'entreprise")),
+    barre,
+    groupe(tr("Messages et site"), [moduleActif("messages") ? lien("#/messages", tr("Messages types")) : null, moduleActif("bandeau_site") && peut("dossiers.ecrire") ? lien("#/bandeau", tr("Bandeau du site")) : null]),
+    groupe(tr("Données"), [peut("clients.ecrire") || (peut("partenaires.ecrire") && moduleActif("partenaires")) ? lien("#/import", tr("Importer")) : null, estSuperAdmin() ? lien("#/champs", tr("Champs de l'agence")) : null, sauvegarde, historique]),
+    groupe(tr("Contrôle"), [peut("journal.voir") ? lien("#/journal", tr("Journal")) : null, estSuperAdmin() ? lien("#/admin", tr("Administration"), tr("Administration : entreprises et accès")) : null, peut("journal.voir") && moduleActif("assistant") ? lien("#/assistant", tr("Suivi de l'Assistant")) : null])
+  );
+  const retourListe = h("button", { type: "button", class: "lien reg-retour", onclick: () => (racine.classList.remove("reg-ouvert"), garderRubrique(ongletCourant, false), window.scrollTo(0, 0)) }, icone("chevron-gauche", 18), tr("Réglages"));
   const racine = h(
     "div",
-    { "data-titre": tr("Réglages"), "data-large": "1", "data-plein": "1" },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Réglages")), h("p", { class: "sous" }, entiteActive().nom)), h("div", { class: "entete-actions" }, peut("journal.voir") && moduleActif("assistant") ? h("a", { class: "bouton secondaire", href: "#/assistant" }, tr("Suivi de l'assistant")) : null, estSuperAdmin() ? h("a", { class: "bouton secondaire", href: "#/admin" }, tr("Administration : entreprises et accès")) : null)),
-    barre,
-    recherche,
-    h("form", { class: "reglages-grille", onsubmit: enregistrer }, h("div", { class: "reglages-colonne" }, aucun, ...Object.values(sections), h("div", { class: "actions barre-fixe" }, indicateur, boutonEnregistrer)), zoneApercu, zoneVoucher)
+    { "data-titre": tr("Réglages"), "data-large": "1", "data-plein": "1", class: "reglages-fidele" },
+    navigation,
+    h(
+      "div",
+      { class: "reg-contenu" },
+      h("div", { class: "pil-tete reg-tete" }, h("div", { class: "pil-titre" }, retourListe, titreRubrique, h("span", { class: "pil-sous" }, entiteActive().nom))),
+      h("form", { class: "reglages-grille", onsubmit: enregistrer }, h("div", { class: "reglages-colonne" }, aucun, ...Object.values(sections), h("div", { class: "actions barre-fixe" }, indicateur, boutonEnregistrer)), zoneApercu, zoneVoucher)
+    )
   );
-  montrer("entreprise");
+  // Retour à l'écran : la dernière rubrique, ouverte comme on l'a laissée.
+  const gardee = lireRubrique();
+  // Une rubrique visée par la palette « / » (#/reglages?r=paiement&c=Devise) : elle s'ouvre, le bloc nommé sous les yeux.
+  let aMontrer = null;
+  const viser = (hash) => {
+    const p = /^#\/reglages\?/.test(hash) ? new URLSearchParams(hash.split("?")[1]) : null;
+    const r = p && p.get("r");
+    if (!r || !ONGLETS.some(([k]) => k === r)) return false;
+    history.replaceState(history.state, "", "#/reglages");
+    montrer(r);
+    // Par le haut, même sans bloc à montrer (Vouchers) : l'écran était peut-être lu plus bas.
+    window.scrollTo(0, 0);
+    const cible = p.get("c");
+    aMontrer = cible ? { r, cible } : null;
+    return true;
+  };
+  // Le bloc visé se montre une fois l'écran en place (apresInsertion, appelé par le routeur).
+  const montrerCible = () => {
+    const v = aMontrer;
+    aMontrer = null;
+    if (!v) return;
+    setTimeout(() => {
+      const titre = [...sections[v.r].querySelectorAll("legend, h2")].find((x) => x.textContent.trim() === tr(v.cible));
+      if (!titre || !titre.isConnected) return;
+      const replie = titre.querySelector('button[aria-expanded="false"]');
+      if (replie) replie.click();
+      titre.style.scrollMarginTop = "72px";
+      titre.scrollIntoView({ block: "start" });
+    }, 30);
+  };
+  if (!viser(location.hash)) montrer(gardee && ONGLETS.some(([k]) => k === gardee.cle) ? gardee.cle : "entreprise", { ouvrir: !!(gardee && gardee.ouvert) });
+  racine.naviguer = (hash) => (viser(hash) ? (poserGarde(garde), true) : false);
+  racine.apresInsertion = montrerCible;
+  chargerFeuillePilotage();
   return racine;
+}
+
+const CLE_RUBRIQUE = "gestion-reglages-rubrique";
+function garderRubrique(cle, ouvert) {
+  try {
+    sessionStorage.setItem(CLE_RUBRIQUE, JSON.stringify({ cle, ouvert }));
+  } catch {
+    // sans stockage : la liste s'ouvre
+  }
+}
+function lireRubrique() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CLE_RUBRIQUE) || "null");
+  } catch {
+    return null;
+  }
 }
