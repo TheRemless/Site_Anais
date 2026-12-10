@@ -20,34 +20,6 @@ $$;
 revoke all on function agent_service_paye(uuid) from public, anon;
 grant execute on function agent_service_paye(uuid) to authenticated;
 
--- Les colonnes qu'une liste de champs permet d'écrire, par cible. Le geste de l'écran ne vise rien d'autre.
-create or replace function agent_correction_colonnes(p_cible text, p_champs text[]) returns text[]
-language sql immutable set search_path = public, pg_temp as $$
-  select coalesce(array_agg(distinct col), '{}') from (
-    select unnest(case p_cible || '.' || f
-      when 'reservation.partenaire' then array['partenaire_id', 'prestation_id', 'trajet_id', 'paye_sur_place', 'details']
-      when 'reservation.reglement' then array['paye_sur_place']
-      when 'reservation.modele_voucher' then array['details']
-      when 'reservation.sens' then array['details']
-      when 'reservation.lieu_pickup' then array['lieu_pickup']
-      when 'reservation.drop_off' then array['details']
-      when 'reservation.heure_pickup' then array['heure_pickup']
-      when 'reservation.adultes' then array['personnes', 'details', 'montant_vente']
-      when 'reservation.enfants' then array['personnes', 'details', 'montant_vente']
-      when 'reservation.prix' then array['montant_vente']
-      when 'reservation.libelle' then array['libelle']
-      when 'dossier.notes' then array['notes']
-      when 'dossier.date_depart' then array['date_depart']
-      when 'dossier.date_retour' then array['date_retour']
-      when 'dossier.client_id' then array['client_id']
-      when 'client.nom' then array['nom']
-      when 'client.prenom' then array['prenom']
-      when 'client.telephone' then array['telephone']
-      when 'client.hotel' then array['adresse']
-      else array[]::text[] end) as col
-    from unnest(p_champs) f) x
-$$;
-
 create or replace function agent_correction(p_carte uuid, p_geste jsonb default null) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp as $$
 declare
@@ -169,7 +141,30 @@ begin
     raise exception 'Réponse invalide' using errcode = '22023';
   end if;
   select coalesce(array_agg(y ->> 'champ'), '{}') into v_champs from jsonb_array_elements(coalesce(c.donnees -> 'changements', '[]'::jsonb)) y;
-  v_permis := agent_correction_colonnes(v_cible, v_champs);
+  -- Les colonnes qu'une liste de champs permet d'écrire, par cible. Le geste de l'écran ne vise rien d'autre.
+  select coalesce(array_agg(distinct col), '{}') into v_permis from (
+    select unnest(case v_cible || '.' || f
+      when 'reservation.partenaire' then array['partenaire_id', 'prestation_id', 'trajet_id', 'paye_sur_place', 'details']
+      when 'reservation.reglement' then array['paye_sur_place']
+      when 'reservation.modele_voucher' then array['details']
+      when 'reservation.sens' then array['details']
+      when 'reservation.lieu_pickup' then array['lieu_pickup']
+      when 'reservation.drop_off' then array['details']
+      when 'reservation.heure_pickup' then array['heure_pickup']
+      when 'reservation.adultes' then array['personnes', 'details', 'montant_vente']
+      when 'reservation.enfants' then array['personnes', 'details', 'montant_vente']
+      when 'reservation.prix' then array['montant_vente']
+      when 'reservation.libelle' then array['libelle']
+      when 'dossier.notes' then array['notes']
+      when 'dossier.date_depart' then array['date_depart']
+      when 'dossier.date_retour' then array['date_retour']
+      when 'dossier.client_id' then array['client_id']
+      when 'client.nom' then array['nom']
+      when 'client.prenom' then array['prenom']
+      when 'client.telephone' then array['telephone']
+      when 'client.hotel' then array['adresse']
+      else array[]::text[] end) as col
+    from unnest(v_champs) f) x;
   for k in select jsonb_object_keys(v) loop
     if not (k = any (v_permis)) then raise exception 'Réponse invalide' using errcode = '22023'; end if;
   end loop;
@@ -281,7 +276,5 @@ end
 $$;
 revoke all on function agent_correction(uuid, jsonb) from public, anon;
 grant execute on function agent_correction(uuid, jsonb) to authenticated;
-revoke all on function agent_correction_colonnes(text, text[]) from public, anon;
-grant execute on function agent_correction_colonnes(text, text[]) to authenticated;
 
 commit;

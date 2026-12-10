@@ -57,7 +57,7 @@ create or replace function agent_journal_ecrire(p_carte uuid, p_entite uuid, p_c
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if not agent_carte_visible(p_carte) or not exists (select 1 from agent_cartes where id = p_carte and genre in ('correction', 'rattachement') and statut = 'proposee' and prise_par = auth.uid()) then
-    raise exception 'Réponse invalide' using errcode = '22023';
+    raise exception 'Réponse invalide' using errcode = '42501';
   end if;
   update agent_corrections set avant = '{}'::jsonb where cree_le < now() - interval '24 hours' and avant <> '{}'::jsonb;
   insert into agent_corrections (carte_id, entite_id, client_id, dossier_id, avant, apres, par) values (p_carte, p_entite, p_client, p_dossier, p_avant, p_apres, auth.uid());

@@ -1,5 +1,5 @@
 // Cartes « correction » et « rattachement » (lot D) : ce que vaut un champ aujourd'hui, la ligne après correction, et les seules colonnes à
-// écrire (celles que la base accepte pour ces champs, migration 301, agent_correction_colonnes). Pur, testé dans tests/gestion-corrections.test.js.
+// écrire (celles que la base accepte pour ces champs, migration 301, dans agent_correction). Pur, testé dans tests/gestion-corrections.test.js.
 import { modeParDefaut } from "./operations-calc.mjs";
 import { RETOUR_DEPART } from "./trajet-calc.mjs";
 import { tarifDunAutre } from "./decisions-service-calc.mjs";
