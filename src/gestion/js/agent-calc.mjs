@@ -676,6 +676,26 @@ export function dossiersDeLaCarte(carte, { conv = null, dossiers = [], cartes = 
 const PRIX_REFUSES = ["prix_non_tape", "prix_egal_net", "prix_sous_net", "prix_client_sans_net"];
 export const prixRefuse = (s) =>
   !!s && ((s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "") && (s.avertissements || []).some((a) => PRIX_REFUSES.includes(a))) || (s.options || []).some((o) => o && o.refuse === true));
+// Une carte « dossier » en attente que la suivante refait (09.12.2026, conversation d'Olivier : trois cartes pour le même dossier après trois
+// essais). Même client et chaque service de l'ancienne (même offre ou même texte, même jour) repris par la plus récente, qui n'est pas écartée :
+// seule la dernière se valide, comme pour les cartes d'argent. Un autre jour, un autre service ou un autre client ne remplace rien.
+// `toutes` : les cartes de la discussion, dans l'ordre.
+const simple = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const clesServices = (d) => (Array.isArray(d && d.services) ? d.services : []).map((s) => `${(s && s.offre && s.offre.id) || simple(s && (s.texte || s.libelle))}|${(s && s.date) || ""}`);
+export function dossierRemplace(c, toutes = []) {
+  if (!c || c.genre !== "dossier" || c.statut !== "proposee" || !c.donnees || c.donnees.course) return false;
+  const nom = simple(c.donnees.client && c.donnees.client.nom);
+  const siennes = clesServices(c.donnees);
+  if (!nom || !siennes.length || siennes.some((k) => k.startsWith("|"))) return false;
+  const i = toutes.findIndex((x) => x && x.id === c.id);
+  if (i < 0) return false;
+  return toutes.slice(i + 1).some((x) => {
+    if (!x || x.genre !== "dossier" || x.statut === "ecartee" || !x.donnees || x.donnees.course) return false;
+    if (simple(x.donnees.client && x.donnees.client.nom) !== nom) return false;
+    const siennes2 = clesServices(x.donnees);
+    return siennes.every((k) => siennes2.includes(k));
+  });
+}
 // Les prix égaux à un net qu'une carte porte : le bouton les nomme, « Tout valider » ne la prend pas.
 export const prixAConfirmer = (donnees) => {
   const d = donnees || {};
