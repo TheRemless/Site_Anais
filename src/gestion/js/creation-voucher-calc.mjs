@@ -184,7 +184,7 @@ export function courseHorsCatalogue(v, { id, partenaireId = null }) {
 // du catalogue venu d'une carte perdait sa dépose).
 
 // Un service lu (par règles, par l'Assistant, ou une carte « dossier » par propositionVersDemande) tel que la fiche le crée (nouveauService).
-export const serviceDeLecture = (t = {}) => ({ phrase: t.phrase, date: t.date, heure: t.heure, adultes: t.adultes, enfants: t.enfants, vehicule: t.vehicule || "", mode: t.mode || "", copie: !!t.copie, retourDepart: t.retourDepart || null, transfertLibre: t.transfertLibre || null, prixLibre: t.prixLibre ?? null, prixOrigine: t.prixOrigine || null, hotelDepart: t.hotelDepart || "", vol: t.vol || "", dropoff: t.dropoff || "", sieges: Number(t.sieges) || 0, voucherCarte: t.voucherCarte || null, siegesRequis: t.siegesRequis === true, ...(t.offresIA ? { offresIA: t.offresIA, confiance: t.confiance } : {}), ...(t.avertissementPage ? { avertissementPage: t.avertissementPage } : {}) });
+export const serviceDeLecture = (t = {}) => ({ phrase: t.phrase, date: t.date, heure: t.heure, adultes: t.adultes, enfants: t.enfants, vehicule: t.vehicule || "", mode: t.mode || "", copie: !!t.copie, retourDepart: t.retourDepart || null, transfertLibre: t.transfertLibre || null, prixLibre: t.prixLibre ?? null, prixOrigine: t.prixOrigine || null, hotelDepart: t.hotelDepart || "", vol: t.vol || "", dropoff: t.dropoff || "", sieges: Number(t.sieges) || 0, voucherCarte: t.voucherCarte || null, siegesRequis: t.siegesRequis === true, ...(t.decisions ? { decisions: { ...t.decisions }, activite: t.activite === true, texte: t.texte || "" } : {}), ...(t.offresIA ? { offresIA: t.offresIA, confiance: t.confiance } : {}), ...(t.avertissementPage ? { avertissementPage: t.avertissementPage } : {}) });
 
 // La saisie de départ d'un service : ce que la demande ou la carte dit déjà pour le voucher, modifiable dans la fenêtre.
 // `d` : la demande lue ; `excursions` : Secret ou Taxi (sièges) ; `sd` : les sièges du formulaire du site (siegesDemande).
@@ -212,6 +212,11 @@ export function saisieInitiale(sv = {}, { d = {}, excursions = false, sd = { sie
   if (sv.transfertLibre) {
     saisie.lieu = sv.transfertLibre.de || d.hotel || "";
     saisie.details = { ...nonVides({ ...saisie.details, drop_off: sv.transfertLibre.vers || sv.dropoff || "" }) };
+    saisie.ouvert = true;
+  }
+  // Sens « retour au point de départ » décidé sur une carte de l'Assistant (lot D) : pas de dépose, le programme se saisit dans le bloc.
+  if (sv.decisions && sv.decisions.sens === RETOUR_DEPART && !sv.retourDepart) {
+    saisie.details = { ...nonVides({ ...saisie.details, drop_off: "", programme_trajet: sv.decisions.programme_trajet || "" }), type_trajet: RETOUR_DEPART };
     saisie.ouvert = true;
   }
   if (sv.retourDepart) {
@@ -351,7 +356,10 @@ export function lignesDeLOffre(offre, d, { langue = "", devise, netPrestation = 
 // Une activité hors catalogue (« full day tour ») a le voucher d'une activité, jamais celui d'un transfert que son libellé ferait déduire.
 export function ligneHorsCatalogue(sv, { de = "", vers = "", prix, chauffeur = null, partenaireDe = () => null, uid } = {}, ligne = null) {
   const nomme = sv.transfertLibre.partenaire_id && partenaireDe(sv.transfertLibre.partenaire_id) ? sv.transfertLibre.partenaire_id : null;
-  const l = ligneTransfertPrive({ de, vers, prix, date: sv.date, partenaireId: chauffeur ? chauffeur.id : nomme, libelle: sv.transfertLibre.libelle || "" }, ligne, uid ? { uid } : {});
+  // Un retour au point de départ sans libellé : le sien dit le pickup et le programme (lot D).
+  const details = (sv.saisie && sv.saisie.details) || {};
+  const libelle = sv.transfertLibre.libelle || (estRetourDepartDetails(details) ? libelleRetourDepart(de, details.programme_trajet || "") : "");
+  const l = ligneTransfertPrive({ de, vers, prix, date: sv.date, partenaireId: chauffeur ? chauffeur.id : nomme, libelle }, ligne, uid ? { uid } : {});
   if (sv.transfertLibre.activite) l.modele_voucher = "activite";
   return nomme && !chauffeur && l.paye_sur_place === undefined ? appliquerModeParDefaut([l], partenaireDe)[0] : l;
 }

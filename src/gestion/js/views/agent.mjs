@@ -42,7 +42,9 @@ import { ligneSouvenir } from "./agent-souvenir.mjs";
 import { CAPACITE_SOUVENIR } from "../agent-memoire.mjs";
 import { boutonPasBien, boutonCopier } from "./agent-retour.mjs";
 import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
-import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
+import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie, avecDecisions, reservationDeLaCarte } from "./agent-valider.mjs";
+import { donneesDossier, donneesService, blocService } from "./agent-decisions.mjs";
+import { sansProgramme } from "../decisions-champs.mjs";
 import { texteControle } from "../agent-controles-textes.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
 import { suivreFil } from "../fil-defilement.mjs";
@@ -141,6 +143,9 @@ const STATUTS_AMELIORATION = {
 };
 
 const PRIX_A_REDONNER = N_("Un prix a été refusé : redonnez-le à l'Assistant (« prix 3500 »).");
+const PRIX_RETOUR_A_DIRE = N_("Indiquez le prix du retour sur la carte.");
+const retourSansPrix = (r) => !!r && (r.prix === null || r.prix === undefined);
+const PROGRAMME_A_DIRE = N_("Retour au point de départ : indiquez le programme sur la carte.");
 const AVERTISSEMENTS = {
   signature_retiree: N_("La signature en bas a été retirée : la réponse ne signe pas."),
   nom_prestataire: N_("Le message cite un partenaire : à retirer avant d'envoyer."),
@@ -1789,9 +1794,11 @@ const remarquesCarte = (s) => {
         : sv;
     return Array.isArray(donnees.services) ? { ...donnees, services: donnees.services.map(maj) } : donnees.service ? { ...donnees, service: maj(donnees.service, 0) } : donnees;
   };
-  const donneesCarte = (c) => donneesAvecDevis(c.id, avecLieuxSaisis(avecQtes(donneesBrutes(c), qtesSaisies.get(c.id)), "dossier", lieuxSaisis.get(c.id)), { marque: marqueFil() });
-  // Une carte « reservation » avec les lieux remplis sur elle.
-  const donneesReservation = (c) => avecLieuxSaisis(avecQtes(c.donnees, qtesSaisies.get(c.id)), "reservation", lieuxSaisis.get(c.id));
+  // Les choix de partenaire, règlement, voucher et sens faits sur la carte (lot D), puis les lieux des retours ajoutés.
+  const avecLieux = (c, donnees) => avecLieuxSaisis(donnees, "dossier", lieuxSaisis.get(c.id));
+  const donneesCarte = (c) => donneesAvecDevis(c.id, avecLieux(c, donneesDossier(c, avecLieux(c, avecQtes(donneesBrutes(c), qtesSaisies.get(c.id))))), { marque: marqueFil() });
+  // Une carte « reservation » avec les lieux remplis sur elle et ses décisions (et son retour, s'il y en a un).
+  const donneesReservation = (c) => donneesService(c, avecLieuxSaisis(avecQtes(c.donnees, qtesSaisies.get(c.id)), "reservation", lieuxSaisis.get(c.id)), entiteVisee(c));
   // Le champ de quantité d'une option par personne, sur une carte encore proposée.
   const champQteOption = (c, i) => (j, o) => {
     if (c.statut !== "proposee" || !["pp", "ad"].includes(o.unite)) return null;
@@ -1841,7 +1848,7 @@ const remarquesCarte = (s) => {
   // mixte. La valeur, sans lien, ne remplit que ce que la carte n'a pas ; la validation se débloque dès que tout est rempli.
   function champsLieux(c, i) {
     if (!["dossier", "reservation"].includes(c.genre)) return null;
-    const m = lieuxManquants({ ...c, donnees: c.genre === "dossier" ? donneesBrutes(c) : c.donnees }, optionsLieux()).find((x) => x.index === i);
+    const m = lieuxManquants({ ...c, donnees: c.genre === "dossier" ? donneesDossier(c, donneesBrutes(c)) : donneesService(c, c.donnees, entiteVisee(c)) }, optionsLieux()).find((x) => x.index === i);
     if (!m) return null;
     const saisi = (lieuxSaisis.get(c.id) || {})[i] || {};
     const champ = (cle, libelle, aide) => {
@@ -1962,7 +1969,7 @@ const remarquesCarte = (s) => {
       const u = carteUnifiee(d);
       const du = donneesCarte(c);
       corps.push(h("p", { class: "agent-carte-client" }, [d.client && d.client.nom, d.client && d.client.hotel, pluriel(d.adultes || 0, N_("{n} adulte"), N_("{n} adultes")), d.enfants ? pluriel(d.enfants, N_("{n} enfant"), N_("{n} enfants")) : ""].filter(Boolean).join(", ")));
-      corps.push(avecChampsLieux(c, h("ul", { class: "agent-services" }, (du.services || []).map((s, i) => h("li", null, h("span", null, h("strong", null, s.libelle || s.texte), h("small", null, ...[jourCourt(s.date), pickupTexte(s), s.vol && tr("vol {v}", { v: s.vol }), siegesTexte(s, d), bagagesTexte(s)].filter(Boolean).flatMap((x, j) => (j ? [", ", x] : [x]))), u ? badgeEntreprise(c, s, i) : null, optionsCarte_(s, champQteOption(c, i)), remarquesCarte(s)), prixTexte(s))))));
+      corps.push(avecChampsLieux(c, h("ul", { class: "agent-services" }, (du.services || []).map((s, i) => h("li", null, h("span", null, h("strong", null, s.libelle || s.texte), h("small", null, ...[jourCourt(s.date), pickupTexte(s), s.vol && tr("vol {v}", { v: s.vol }), siegesTexte(s, d), bagagesTexte(s)].filter(Boolean).flatMap((x, j) => (j ? [", ", x] : [x]))), u ? badgeEntreprise(c, s, i) : null, optionsCarte_(s, champQteOption(c, i)), remarquesCarte(s)), prixTexte(s), blocService(c, i, s, { services: du.services || [], devise: devise(), redessiner: (x) => (motifs.delete(x.id), redessiner(x)) }))))));
       // Espace unifié : deux entreprises, deux dossiers liés ; une seule autre entreprise, le dossier se crée chez elle.
       const ids = [...new Set((du.services || []).map((s) => s.entite_id).filter(Boolean))];
       const mixte = u && ids.length > 1;
@@ -1973,6 +1980,8 @@ const remarquesCarte = (s) => {
       action = { libelle: mixte ? tr("Créer les deux dossiers") : ailleurs ? tr("Créer le dossier chez {nom}", { nom: libelleEntreprise(ids[0]) }) : tr("Créer le dossier"), faire: () => valider(c), puis: mixte || ailleurs || aChoisir ? null : { libelle: tr("Vérifier avant"), faire: () => ouvrirDossier(c) } };
       // Un lieu exigé qui manque (relecture de la PR 332) : la validation attend le champ rempli sur la carte (« Vérifier avant » reste là).
       if (lieuxCarte(c).length) action = { ...action, bloque: true };
+      // Un retour au point de départ sans programme (lot D) : la fiche le refuserait, le champ est sur la carte.
+      if (sansProgramme(du.services).length) action = { ...action, bloque: true, motifBloque: tr(PROGRAMME_A_DIRE) };
       // Nom du client ou prix hors catalogue absent (AS-08) : la fiche les refuserait après coup. « Compléter » l'ouvre sur le champ et dit
       // ce qui manque ; « Vérifier avant » devient inutile (c'est la même fiche).
       const manques = c.statut === "proposee" && !mixte && !ailleurs && !aChoisir ? manquesDossier(du) : [];
@@ -1991,12 +2000,19 @@ const remarquesCarte = (s) => {
       // « Calculer le devis » (devis-carte.mjs) : lancé par Nani, seulement quand trajet, personnes et date sont connus.
       if (c.statut === "proposee") corps.push(blocDevis(du, { id: c.id, textes: () => textesDeNani(fil.messages, bornesEchange(c, fil.cartes)), marque: marqueFil, auteur: () => auteurDevis(c) }));
     } else if (c.genre === "reservation") {
-      const s = donneesReservation(c).service || {};
-      corps.push(h("p", null, tr("Dossier {ref}", { ref: d.dossier_ref || "" })), avecChampsLieux(c, h("ul", { class: "agent-services" }, h("li", null, h("span", null, h("strong", null, s.libelle || s.texte), h("small", null, ...[jourCourt(s.date), s.heure_pickup && tr("pickup {h}", { h: s.heure_pickup }), s.vol && tr("vol {v}", { v: s.vol }), siegesTexte(s), bagagesTexte(s)].filter(Boolean).flatMap((x, j) => (j ? [", ", x] : [x]))), optionsCarte_(s, champQteOption(c, 0)), remarquesCarte(s)), prixTexte(s)))));
+      const vu = donneesReservation(c);
+      const s = vu.service || {};
+      const entiteId = entiteVisee(c);
+      const decisions = (x, i) => blocService(c, i, x, { services: [s, vu.retour].filter(Boolean), entiteId, devise: devise(), redessiner: (y) => (motifs.delete(y.id), redessiner(y)) });
+      const r = vu.retour;
+      const ligneRetour = r ? h("li", null, h("span", null, h("strong", null, r.libelle || r.texte), h("small", null, [jourCourt(r.date), r.heure_pickup && tr("pickup {h}", { h: r.heure_pickup })].filter(Boolean).join(", ")), remarquesCarte(r)), prixTexte(r), decisions(r, 1)) : null;
+      corps.push(h("p", null, tr("Dossier {ref}", { ref: d.dossier_ref || "" })), avecChampsLieux(c, h("ul", { class: "agent-services" }, h("li", null, h("span", null, h("strong", null, s.libelle || s.texte), h("small", null, ...[jourCourt(s.date), s.heure_pickup && tr("pickup {h}", { h: s.heure_pickup }), s.vol && tr("vol {v}", { v: s.vol }), siegesTexte(s), bagagesTexte(s)].filter(Boolean).flatMap((x, j) => (j ? [", ", x] : [x]))), optionsCarte_(s, champQteOption(c, 0)), remarquesCarte(s)), prixTexte(s), decisions(s, 0)), ligneRetour)));
       // Une option sans prix bloque l'ajout, comme sur la carte « modification » (relecture de la PR 359, N3) : « Vérifier avant » reste là.
       const optionSansPrix = (s.options || []).some((o) => o.prix === null || o.prix === undefined);
       const refuse = prixRefuse(s);
       action = { libelle: tr("Ajouter au dossier"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirReservation(c) }, bloque: lieuxCarte(c).length > 0 || optionSansPrix || refuse, ...(optionSansPrix ? { motifBloque: tr("Le prix d'une option est à saisir : ouvrez « Vérifier avant ».") } : refuse ? { motifBloque: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") } : {}) };
+      if (sansProgramme([s]).length) action = { ...action, bloque: true, motifBloque: tr(PROGRAMME_A_DIRE) };
+      else if (retourSansPrix(r)) action = { ...action, bloque: true, motifBloque: tr(PRIX_RETOUR_A_DIRE) };
       action = avecConfirmation(action, { service: s }, N_("Confirmer {montant} et ajouter"));
     } else if (c.genre === "modification") {
       corps.push(h("p", null, h("strong", null, d.libelle)), h("p", { class: "agent-modif" }, LIBELLES_MODIF[d.champ] ? h("span", null, tr(LIBELLES_MODIF[d.champ]), " ") : null, h("del", null, d.avant || tr("vide")), " ", icone("fleche", 16), " ", h("ins", null, d.valeur)), d.raison ? h("p", { class: "aide" }, d.raison) : null);
@@ -2488,6 +2504,8 @@ const remarquesCarte = (s) => {
       // Plus de sièges que d'enfants et de bébés (relecture de la PR 315) : jamais validé d'un geste, Nani confirme dans la fiche.
       else if (siegesAVerifier(c)) r = { ok: false, motif: tr("Plus de sièges enfant ou bébé que d'enfants et de bébés : vérifiez avec « Vérifier avant ».") };
       // Un enfant ou un bébé sans choix des sièges (Jérémy, 22.11.2026) : jamais validé d'un geste ; la fiche, elle, exige le choix.
+      else if (["dossier", "reservation"].includes(c.genre) && sansProgramme(c.genre === "dossier" ? donneesCarte(c).services : [donneesReservation(c).service]).length) r = { ok: false, motif: tr(PROGRAMME_A_DIRE) };
+      else if (c.genre === "reservation" && retourSansPrix(donneesReservation(c).retour)) r = { ok: false, motif: tr(PRIX_RETOUR_A_DIRE) };
       else if (siegesAChoisir(c)) r = { ok: false, motif: tr("Un enfant ou un bébé voyage : child seat, baby seat ou aucun siège ? Demandez-le au client, ou choisissez avec « Vérifier avant ».") };
       // Un prix du client sous le net (revue de la PR 307) : jamais validé d'un geste.
       // Un transfert sans pickup ou sans dépose (relecture de la PR 332) : jamais validé d'un geste, rien n'est deviné.
@@ -2512,6 +2530,7 @@ const remarquesCarte = (s) => {
       r = { ok: false, motif: err.message };
     }
     lacher(c);
+    if (r && r.ok && r.retourManquant) toast(tr("L'aller est ajouté, pas le retour ({motif}) : ajoutez-le depuis le dossier.", { motif: String(r.retourManquant).replace(/[.\s]+$/, "") }), true);
     if (!r || !r.ok) {
       // Rien n'est enregistré : la carte se rend (seulement si elle est encore à moi), elle peut être validée de nouveau.
       await etat.store.agentRendreCarte(c.id).catch((err) => console.error("agent : rendre la carte", err));
@@ -2696,10 +2715,14 @@ const remarquesCarte = (s) => {
     if (!(await prendrePourFenetre(c))) return;
     return dansFenetre(id, ({ formulaireReservation }, revenir) => {
       // « Annuler » rend null : la carte reste à valider. La fermeture ramène dans l'entreprise de la conversation.
-      const ferme = modal(tr("Nouvelle réservation"), formulaireReservation(reservationDepuisCarte(donneesReservation(c), optionsCarte(c)), async (res) => {
+      const ferme = modal(tr("Nouvelle réservation"), formulaireReservation(avecDecisions(reservationDepuisCarte(donneesReservation(c), optionsCarte(c)), donneesReservation(c)), async (res) => {
+        if (!res) return ferme();
+        // L'aller-retour de la carte : le retour s'écrit ici, tant que la fenêtre est dans l'entreprise du dossier.
+        const vu = donneesReservation(c);
+        const retour = vu.retour ? await enregistrerReservation(reservationDeLaCarte({ ...c, donnees: { ...vu, service: vu.retour } }), tr("Service ajouté au dossier.")) : null;
         ferme();
-        if (!res) return;
-        toast(tr("Service ajouté au dossier."));
+        if (retour && !retour.ok) toast(tr("L'aller est ajouté, pas le retour ({motif}) : ajoutez-le depuis le dossier.", { motif: String(retour.motif).replace(/[.\s]+$/, "") }), true);
+        else toast(tr("Service ajouté au dossier."));
         await noterReussite(c, { ok: true, reservation: res });
       }, { avantEnregistrer: avantFenetre(c) }), { ferme: () => (rendreSiRien(c)(), revenir()) });
       return true;

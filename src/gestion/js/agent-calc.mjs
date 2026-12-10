@@ -7,6 +7,7 @@
 import { souvenirDuResultat } from "./agent-memoire.mjs";
 import { reglesReponse } from "./defauts.mjs";
 import { siegesLus, siegesTotal, detailsAvecSieges, siegesAChoisir as siegesAChoisirCalc } from "./sieges-calc.mjs";
+import { decisionsDe } from "./decisions-champs.mjs";
 
 // L'agent est proposé quand l'entreprise l'a allumé (Réglages), indépendamment de l'assistant de « Coller une demande » ; l'écran vérifie en
 // plus que le rôle peut lire les tarifs et écrire des dossiers.
@@ -154,6 +155,8 @@ export function lieuxExiges(s = {}, { prestations = [], taxi = false } = {}) {
   const transfertSur = !!o && (o.genre === "trajet" || !!(p && p.famille === "transfert"));
   const activite = !transfertSur && (!!(p && p.famille === "excursion") || (!!(s && s.activite === true) && !(course && !o)));
   const transfert = transfertSur || (!o && !activite);
+  // Retour au point de départ (décidé sur la carte) : pas de dépose, le chauffeur ramène le client à son pickup.
+  if (s && s.sens === "retour_depart") return { pickup: transfert || course || !o, dropoff: false };
   if (transfert || (course && !activite)) return { pickup: true, dropoff: true };
   return { pickup: course || !o, dropoff: false };
 }
@@ -223,6 +226,8 @@ export function propositionDepuisCarte(donnees = {}) {
       hors_catalogue: !s.offre,
       // Le partenaire nommé d'un service hors catalogue (09.12.2026) : il devient celui de la ligne, donc de la réservation et de son règlement.
       partenaire_id: !s.offre && s.partenaire_id ? s.partenaire_id : null,
+      // Les quatre décisions de la carte (lot D) : la fiche les montre et les écrit telles quelles. Leur présence dit « service d'une carte ».
+      decisions: decisionsDe(s),
       offre: s.offre || null,
       alternatives: [],
       confiance: s.offre ? "haute" : "moyenne",

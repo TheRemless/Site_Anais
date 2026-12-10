@@ -21,7 +21,11 @@ import { siegesLus, siegesTotal, siegesAChoisir } from "../sieges-calc.mjs";
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { badgeConfiance } from "./assistant-demande.mjs";
 import { offresRecalculees, lignesAuPrixCarte } from "../assistant-calc.mjs";
-import { RETOUR_DEPART, dureeFrancais } from "../trajet-calc.mjs";
+import { RETOUR_DEPART, dureeFrancais, estRetourDepartDetails } from "../trajet-calc.mjs";
+import { valeursService, appliquerAuxLignes, retourDuService, sontAllerRetour } from "../decisions-service-calc.mjs";
+import { blocDecisions } from "./decisions-service.mjs";
+import { propositionDepuisCarte } from "../agent-calc.mjs";
+import { propositionVersDemande } from "../assistant-calc.mjs";
 import { partenaireDeTaxi, chauffeurRegle } from "../voucher-rapide-calc.mjs";
 import { imposerTotal, estCarnet } from "../demandes-site-calc.mjs";
 import { refDeLaPage } from "../carnet-colle.mjs";
@@ -231,7 +235,74 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   // Lignes prises à la main : la date corrigée sur la ligne du service passe aux lignes (elle date la réservation), sauf si le service n'a pas de date.
   // Une offre au prix de la carte (prix venu de la conversation) : ses lignes prennent ce prix (assistant-calc.mjs, lignesAuPrixCarte).
   // Les lignes prises avec « Choisir dans la base » reçoivent aussi le chauffeur réglé chez Taxi (avecChauffeur, relecture de la PR 332).
-  const lignesDuService = (sv, offre) => (sv.lignesCustom ? avecChauffeur(sv.lignesCustom.map((l) => ({ ...l, titre: l.kind === "texte" ? undefined : l.libelle, ...(l.kind !== "texte" && sv.date ? { date_service: sv.date } : {}) }))) : offre ? lignesAuPrixCarte(lignesDe(offre, { date: sv.date, adultes: sv.adultes, enfants: sv.enfants }, langue, devise), offre.prixCarte) : []);
+  const lignesBrutesDuService = (sv, offre) => (sv.lignesCustom ? avecChauffeur(sv.lignesCustom.map((l) => ({ ...l, titre: l.kind === "texte" ? undefined : l.libelle, ...(l.kind !== "texte" && sv.date ? { date_service: sv.date } : {}) }))) : offre ? lignesAuPrixCarte(lignesDe(offre, { date: sv.date, adultes: sv.adultes, enfants: sv.enfants }, langue, devise), offre.prixCarte) : []);
+  const lignesDuService = (sv, offre) => appliquerAuxLignes(lignesBrutesDuService(sv, offre), valeursDeFiche(sv, offre), contexteDecisions());
+
+  // ---- Les décisions d'un service venu d'une carte de l'Assistant (lot D) --------------------------------------------------------
+  const contexteDecisions = () => ({ prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null });
+  // Le service de la fiche vu comme un service de carte : son offre (ou la ligne prise dans la base), ses lieux, son libellé.
+  function serviceCarte(sv, offre) {
+    const ligne = sv.lignesCustom && !sv.ligneLibre && !sv.ligneRetour ? sv.lignesCustom.find((l) => l.prestation_id || l.trajet_id) : null;
+    const o = ligne ? (ligne.trajet_id ? { genre: "trajet", id: ligne.trajet_id } : { genre: "prestation", id: ligne.prestation_id }) : offre && !sv.transfertLibre && !sv.retourDepart && !sv.lignesCustom ? { genre: offre.genre, id: offre.id } : null;
+    const dt = (sv.saisie && sv.saisie.details) || {};
+    const libre = sv.transfertLibre;
+    return { offre: o, activite: sv.activite === true, texte: (libre && libre.libelle) || sv.texte || "", lieu_pickup: (sv.saisie && sv.saisie.lieu) || (libre && libre.de) || "", vers: dt.drop_off || (libre && libre.vers) || "", programme_trajet: dt.programme_trajet || "", adultes: sv.adultes, enfants: sv.enfants, partenaire_id: libre && libre.partenaire_id ? libre.partenaire_id : null };
+  }
+  function valeursDeFiche(sv, offre) {
+    if (!sv.decisions) return null;
+    const dt = (sv.saisie && sv.saisie.details) || {};
+    // Le sens retour au départ se lit dans la saisie (le bloc du voucher peut aussi le porter) ; sinon le choix.
+    const sens = estRetourDepartDetails(dt) ? RETOUR_DEPART : sv.decisions.sens;
+    return valeursService(serviceCarte(sv, offre), contexteDecisions(), { ...sv.decisions, ...(sens ? { sens } : {}) });
+  }
+  function choisirDecision(sv, cle, valeur) {
+    sv.decisions = { ...sv.decisions, [cle]: valeur };
+    if (cle === "sens") {
+      const s = sv.saisie || (sv.saisie = {});
+      const details = { ...(s.details || {}) };
+      if (valeur === RETOUR_DEPART) (details.type_trajet = RETOUR_DEPART), delete details.drop_off;
+      else delete details.type_trajet, delete details.programme_trajet, delete details.duree_h;
+      s.details = details;
+      sv.cleVoucher = null;
+      if (valeur === "aller_retour" && !sv.retourAjoute && !sv.retourDe) ajouterRetour(sv);
+      if (valeur !== "aller_retour") retirerRetour(sv);
+      if (sv.transfertLibre) majLigneLibre(sv);
+    }
+    majService(sv);
+    majTotal();
+  }
+  // Le second trajet d'un aller-retour, comme le ferait la carte : visible, à compléter (date, prix s'il n'y a pas de tarif).
+  function ajouterRetour(sv) {
+    const { offre } = etatDe(sv);
+    const ret = retourDuService({ ...serviceCarte(sv, offre), libelle: "" }, contexteDecisions());
+    const { services: lus } = propositionVersDemande(propositionDepuisCarte({ services: [ret] }), contexte());
+    const neuf = nouveauService({ ...serviceDeLecture({ ...lus[0], offresIA: lus[0].offres }), adultes: sv.adultes, enfants: sv.enfants, retourDe: sv.id });
+    sv.retourAjoute = neuf;
+  }
+  // Les deux trajets d'un aller-retour déjà sur la carte : liés, pour que « Aller simple » retire le retour et n'en ajoute pas un troisième.
+  function lierAllersRetours() {
+    const ar = services.filter((x) => x.decisions && x.decisions.sens === "aller_retour");
+    for (const aller of ar) {
+      if (aller.retourDe || aller.retourAjoute) continue;
+      const retour = ar.find((x) => x !== aller && !x.retourDe && !x.retourAjoute && sontAllerRetour(serviceCarte(aller, etatDe(aller).offre), serviceCarte(x, etatDe(x).offre)));
+      if (retour) (aller.retourAjoute = retour), (retour.retourDe = aller.id);
+    }
+  }
+  function retirerRetour(sv) {
+    const r = sv.retourAjoute;
+    if (!r) return;
+    sv.retourAjoute = null;
+    const i = services.indexOf(r);
+    if (i >= 0) services.splice(i, 1);
+    r.noeuds.li.remove();
+  }
+  function majDecisions(sv, offre) {
+    const n = sv.noeuds.decisions;
+    if (!n) return;
+    const v = valeursDeFiche(sv, offre);
+    if (!v) return;
+    n.replaceChildren(blocDecisions({ v, prefixe: `svc${sv.id}-d`, partenaires: etat.db.partenaires, voirPartenaires: peut("partenaires.lire"), surChoix: (cle, valeur) => choisirDecision(sv, cle, valeur), aide: v.sens === "aller_retour" && sv.retourAjoute ? tr("Le retour est ajouté plus bas : vérifiez sa date et son prix.") : "" }));
+  }
   // Le partenaire du service : celui de l'offre, ou de la première ligne prise dans la base. Sa grille de pickup donne les zones.
   const partenaireDeOffre = (sv, offre) => (sv.lignesCustom ? (sv.lignesCustom.find((l) => l.partenaire_id) || {}).partenaire_id : offre && offre.source && offre.source.partenaire_id) || "";
   const partenaireDuService = (sv) => partenaireDeOffre(sv, sv.lignesCustom ? null : etatDe(sv).offre);
@@ -244,7 +315,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     if (!modeTaxi()) return [];
     const ligne = sv.lignesCustom ? sv.lignesCustom.find((l) => l.prestation_id) : null;
     const o = sv.transfertLibre ? null : ligne ? { genre: "prestation", id: ligne.prestation_id } : offre ? { genre: offre.genre, id: offre.id } : null;
-    const exiges = sv.retourDepart ? { pickup: true, dropoff: false } : lieuxExiges({ offre: o }, { prestations: etat.db.prestations, taxi: true });
+    const exiges = sv.retourDepart || estRetourDepartDetails((sv.saisie && sv.saisie.details) || {}) ? { pickup: true, dropoff: false } : lieuxExiges({ offre: o }, { prestations: etat.db.prestations, taxi: true });
     const entree = reservationDe(sv, offre);
     // Excursion (aller-retour) ou retour au départ : sans autre lieu dit, le pickup est l'hôtel du client, comme sur master (lieuParDefaut) ;
     // un client connu n'est pas bloqué à tort. Jamais pour une course : son pickup vient du message, de la carte ou de Nani.
@@ -340,12 +411,13 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     n.prix.textContent = offre && offre.total !== null && offre.total !== undefined ? formatMontant(offre.total, devise) : "-";
     // Le prix de la conversation l'emporte ; celui du catalogue s'affiche à côté quand il diffère (Jérémy, 22.11.2026).
     if (offre && offre.prixCarte !== undefined && offre.totalCatalogue !== null && offre.totalCatalogue !== undefined && offre.totalCatalogue !== offre.total) n.prix.append(h("small", { class: "dsv-catalogue" }, ` ${tr("catalogue : {prix}", { prix: formatMontant(offre.totalCatalogue, devise) })}`));
+    majDecisions(sv, offre);
     const service = servicesCreation(lignesDuService(sv, offre), { prestations: etat.db.prestations, partenaires: etat.db.partenaires, trajets: etat.db.trajets })[0] || null;
     // Les sièges se choisissent là où la fiche les montre (transfert de Secret, Taxi ; jamais ZTP).
     sv.siegesVisibles = !!service && modeExcursions() && champsCreation(service, { taxi: modeTaxi() }).includes("sieges");
     n.li.classList.toggle("decoche", !sv.coche);
     // Le bloc du voucher suit le modèle du service choisi (billet de bateau, excursion, transfert…) ; la saisie, elle, est gardée.
-    const cle = service ? `${service.type}|${service.personnes.adultes + service.personnes.enfants > 0}|${service.pickup}|${service.dropoff}` : "";
+    const cle = service ? `${(sv.decisions && sv.saisie && (sv.saisie.details || {}).type_trajet) || ""}|${service.type}|${service.personnes.adultes + service.personnes.enfants > 0}|${service.pickup}|${service.dropoff}` : "";
     if (cle !== sv.cleVoucher) {
       sv.cleVoucher = cle;
       // Taxi : sans lieu donné par la demande, le pickup et le drop-off montrent les deux bouts du trajet choisi, dans un champ vide seulement
@@ -353,7 +425,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       if (service && modeTaxi()) boutsDuTrajet(sv.saisie, service, { lieu: !(d.type === "transfer" && d.pickup) });
       // Un lieu qui manque ou un trajet proposé : le bloc s'ouvre, pour que Nani le voie (sauf un repli fait à la main).
       const aOuvrir = !!service && modeTaxi() && (!!propositionDe(sv) || lieuxAVerifierDe(sv, offre).length > 0);
-      n.voucher.replaceChildren(...(service ? [blocServiceCreation({ service, saisie: sv.saisie, taxi: modeTaxi(), prefixe: `svc${sv.id}-v`, sauf: ["heure", "adultes", "enfants"], aideLieu: modeTaxi() ? tr("Recopié d'une ligne « Pickup: » du message, sinon à remplir.") : tr("Vide : celui de la demande, ou l'hôtel."), ouvert: aOuvrir, surSaisie: (s) => {
+      n.voucher.replaceChildren(...(service ? [blocServiceCreation({ service, saisie: sv.saisie, taxi: modeTaxi(), prefixe: `svc${sv.id}-v`, sauf: ["heure", "adultes", "enfants", ...(sv.decisions ? ["type_trajet", ...(estRetourDepartDetails((sv.saisie && sv.saisie.details) || {}) ? ["drop_off"] : [])] : [])], aideLieu: modeTaxi() ? tr("Recopié d'une ligne « Pickup: » du message, sinon à remplir.") : tr("Vide : celui de la demande, ou l'hôtel."), ouvert: aOuvrir, surSaisie: (s) => {
         // Les sièges choisis effacent l'alerte « child seat, baby seat ou aucun siège ».
         majAlertes(sv);
         // Repassé en aller simple : ce n'est plus un retour au départ, les offres de la base et le cas général reviennent.
@@ -386,7 +458,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   }
 
   function construireService(sv) {
-    const noeuds = { titre: h("div", { class: "dsv-titre" }), prix: h("strong", { class: "dsv-prix" }), alertes: h("p", { class: "dsv-alertes" }), voucher: h("div", { class: "dsv-voucher" }) };
+    const noeuds = { decisions: sv.decisions ? h("div", { class: "dsv-decisions" }) : null, titre: h("div", { class: "dsv-titre" }), prix: h("strong", { class: "dsv-prix" }), alertes: h("p", { class: "dsv-alertes" }), voucher: h("div", { class: "dsv-voucher" }) };
     sv.noeuds = noeuds;
     // Ce que la demande dit déjà pour le voucher (un trajet du site donne la dépose, le vol, les bagages et les sièges ; une carte de
     // l'Assistant sa dépose, son vol, ses sièges, ses bagages et sa remarque), modifiable dans la fenêtre : creation-voucher-calc.mjs.
@@ -431,6 +503,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       { class: "dsv" },
       h("div", { class: "dsv-tete" }, h("label", { class: "case-tache" }, coche), noeuds.titre, noeuds.prix),
       noeuds.alertes,
+      noeuds.decisions,
       h("div", { class: "dsv-champs" }, champ4("date", tr("Date du service"), sv.date || "", { type: "date" }), champ4("heure", tr("Heure de pickup"), sv.heure || "", { type: "time" }), champ4("adultes", tr("Adultes"), String(sv.adultes), { type: "number", min: "0", step: "1", inputmode: "numeric" }), champ4("enfants", tr("Enfants"), String(sv.enfants), { type: "number", min: "0", step: "1", inputmode: "numeric" })),
       sv.zones.noeud,
       noeuds.voucher
@@ -531,6 +604,11 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       if (sv.ligneLibre) (sv.lignesCustom = null), (sv.ligneLibre = null), (sv.prixLibre = null);
       sv.prixTexte = null;
       sv.lignesCustom = [...(sv.lignesCustom || []), ...lignes];
+      // Un autre tarif : le partenaire et le voucher décidés pour l'ancien ne le suivent pas.
+      if (sv.decisions) {
+        const { partenaire_id, modele_voucher, ...reste } = sv.decisions;
+        sv.decisions = reste;
+      }
       const premiere = lignes.find((l) => l.date_service);
       if (!sv.date && premiere) {
         sv.date = premiere.date_service;
@@ -935,6 +1013,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     const propose = (i) => (reels.includes(i) ? parService[reels.indexOf(i)] || null : null);
     if (!trouves.length) nouveauService({ phrase: texte.trim().replace(/\s+/g, " ").slice(0, 140), date: d.date || "", heure: d.heure || "", sensLu, proposition: (d.trajetsLus || []).length === 1 ? d.trajetsLus[0] : null });
     trouves.forEach((t, i) => nouveauService({ ...serviceDeLecture(t), ...(ligneEtiquetee(t) ? { coche: false } : { sensLu: reels.length === 1 ? sensLu : null }), proposition: propose(i) }));
+    lierAllersRetours();
     dessinerClient();
     majTotal();
   }
