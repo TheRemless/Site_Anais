@@ -69,7 +69,7 @@ test("Aujourd'hui montre le message du client, et le lieu qui manque seulement q
   // L'alerte arrive après le premier affichage : placée sous les gestes, elle ne fait pas descendre « Confirmer ».
   const enfants = [...bloc.querySelector(".aj-dem").childNodes];
   assert.ok(enfants.indexOf(bloc.querySelector(".aj-dem-act")) < enfants.indexOf(bloc.querySelector(".dsite-lieu-manque")));
-  d.pickup = "Lanta Sand Resort";
+  d.pickup = "Resort Exemple";
   bloc = await aujourdhui();
   assert.equal(bloc.querySelector(".dsite-lieu-manque"), null);
   [...bloc.querySelectorAll("button")].find((b) => b.textContent === "Voir le message du client").click();
