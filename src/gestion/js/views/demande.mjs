@@ -22,7 +22,7 @@ import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { badgeConfiance } from "./assistant-demande.mjs";
 import { offresRecalculees, lignesAuPrixCarte } from "../assistant-calc.mjs";
 import { RETOUR_DEPART, dureeFrancais, estRetourDepartDetails } from "../trajet-calc.mjs";
-import { valeursService, appliquerAuxLignes, retourDuService, sontAllerRetour } from "../decisions-service-calc.mjs";
+import { appliquerAuxLignes, retourDuService, sontAllerRetour, serviceCarteDeFiche, valeursDeFiche } from "../decisions-service-calc.mjs";
 import { blocDecisions } from "./decisions-service.mjs";
 import { propositionDepuisCarte } from "../agent-calc.mjs";
 import { propositionVersDemande } from "../assistant-calc.mjs";
@@ -236,25 +236,11 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   // Une offre au prix de la carte (prix venu de la conversation) : ses lignes prennent ce prix (assistant-calc.mjs, lignesAuPrixCarte).
   // Les lignes prises avec « Choisir dans la base » reçoivent aussi le chauffeur réglé chez Taxi (avecChauffeur, relecture de la PR 332).
   const lignesBrutesDuService = (sv, offre) => (sv.lignesCustom ? avecChauffeur(sv.lignesCustom.map((l) => ({ ...l, titre: l.kind === "texte" ? undefined : l.libelle, ...(l.kind !== "texte" && sv.date ? { date_service: sv.date } : {}) }))) : offre ? lignesAuPrixCarte(lignesDe(offre, { date: sv.date, adultes: sv.adultes, enfants: sv.enfants }, langue, devise), offre.prixCarte) : []);
-  const lignesDuService = (sv, offre) => appliquerAuxLignes(lignesBrutesDuService(sv, offre), valeursDeFiche(sv, offre), contexteDecisions());
+  const lignesDuService = (sv, offre) => appliquerAuxLignes(lignesBrutesDuService(sv, offre), valeursDeLaFiche(sv, offre), contexteDecisions());
 
   // ---- Les décisions d'un service venu d'une carte de l'Assistant (lot D) --------------------------------------------------------
   const contexteDecisions = () => ({ prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null });
-  // Le service de la fiche vu comme un service de carte : son offre (ou la ligne prise dans la base), ses lieux, son libellé.
-  function serviceCarte(sv, offre) {
-    const ligne = sv.lignesCustom && !sv.ligneLibre && !sv.ligneRetour ? sv.lignesCustom.find((l) => l.prestation_id || l.trajet_id) : null;
-    const o = ligne ? (ligne.trajet_id ? { genre: "trajet", id: ligne.trajet_id } : { genre: "prestation", id: ligne.prestation_id }) : offre && !sv.transfertLibre && !sv.retourDepart && !sv.lignesCustom ? { genre: offre.genre, id: offre.id } : null;
-    const dt = (sv.saisie && sv.saisie.details) || {};
-    const libre = sv.transfertLibre;
-    return { offre: o, activite: sv.activite === true, texte: (libre && libre.libelle) || sv.texte || "", lieu_pickup: (sv.saisie && sv.saisie.lieu) || (libre && libre.de) || "", vers: dt.drop_off || (libre && libre.vers) || "", programme_trajet: dt.programme_trajet || "", adultes: sv.adultes, enfants: sv.enfants, partenaire_id: libre && libre.partenaire_id ? libre.partenaire_id : null };
-  }
-  function valeursDeFiche(sv, offre) {
-    if (!sv.decisions) return null;
-    const dt = (sv.saisie && sv.saisie.details) || {};
-    // Le sens retour au départ se lit dans la saisie (le bloc du voucher peut aussi le porter) ; sinon le choix.
-    const sens = estRetourDepartDetails(dt) ? RETOUR_DEPART : sv.decisions.sens;
-    return valeursService(serviceCarte(sv, offre), contexteDecisions(), { ...sv.decisions, ...(sens ? { sens } : {}) });
-  }
+  const valeursDeLaFiche = (sv, offre) => valeursDeFiche(sv, offre, contexteDecisions());
   function choisirDecision(sv, cle, valeur) {
     sv.decisions = { ...sv.decisions, [cle]: valeur };
     if (cle === "sens") {
@@ -274,7 +260,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   // Le second trajet d'un aller-retour, comme le ferait la carte : visible, à compléter (date, prix s'il n'y a pas de tarif).
   function ajouterRetour(sv) {
     const { offre } = etatDe(sv);
-    const ret = retourDuService({ ...serviceCarte(sv, offre), libelle: "" }, contexteDecisions());
+    const ret = retourDuService({ ...serviceCarteDeFiche(sv, offre), libelle: "" }, contexteDecisions());
     const { services: lus } = propositionVersDemande(propositionDepuisCarte({ services: [ret] }), contexte());
     const neuf = nouveauService({ ...serviceDeLecture({ ...lus[0], offresIA: lus[0].offres }), adultes: sv.adultes, enfants: sv.enfants, retourDe: sv.id });
     sv.retourAjoute = neuf;
@@ -284,7 +270,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     const ar = services.filter((x) => x.decisions && x.decisions.sens === "aller_retour");
     for (const aller of ar) {
       if (aller.retourDe || aller.retourAjoute) continue;
-      const retour = ar.find((x) => x !== aller && !x.retourDe && !x.retourAjoute && sontAllerRetour(serviceCarte(aller, etatDe(aller).offre), serviceCarte(x, etatDe(x).offre)));
+      const retour = ar.find((x) => x !== aller && !x.retourDe && !x.retourAjoute && sontAllerRetour(serviceCarteDeFiche(aller, etatDe(aller).offre), serviceCarteDeFiche(x, etatDe(x).offre)));
       if (retour) (aller.retourAjoute = retour), (retour.retourDe = aller.id);
     }
   }
@@ -299,7 +285,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   function majDecisions(sv, offre) {
     const n = sv.noeuds.decisions;
     if (!n) return;
-    const v = valeursDeFiche(sv, offre);
+    const v = valeursDeLaFiche(sv, offre);
     if (!v) return;
     n.replaceChildren(blocDecisions({ v, prefixe: `svc${sv.id}-d`, partenaires: etat.db.partenaires, voirPartenaires: peut("partenaires.lire"), surChoix: (cle, valeur) => choisirDecision(sv, cle, valeur), aide: v.sens === "aller_retour" && sv.retourAjoute ? tr("Le retour est ajouté plus bas : vérifiez sa date et son prix.") : "" }));
   }

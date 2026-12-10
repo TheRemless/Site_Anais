@@ -6,7 +6,7 @@ import { libelleVoucher } from "./controles.js";
 import { voitPartenaires } from "./outils.js";
 import { entrepriseDe, estUnifie } from "./unifie.js";
 
-const SENS = { aller_simple: "aller simple", aller_retour: "aller-retour (retour au point de départ)", activite: "activité (retour au pickup)", location: "location" };
+const SENS = { aller_simple: "aller simple", aller_retour: "un des deux trajets d'un aller-retour", retour_depart: "retour au point de départ (pas de dépose)", activite: "activité (retour au pickup)", location: "location" };
 const MANQUE = {
   offre_introuvable: "le tarif n'a pas été retrouvé au catalogue : le service resterait « à préciser »",
   prix_a_fixer: "prix à fixer",

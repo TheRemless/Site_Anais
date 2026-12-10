@@ -24,10 +24,12 @@ const nom = (t) => mots(t).sort().join(" ");
 const tel = (t) => String(t || "").replace(/\D/g, "").slice(-8);
 const servicesDe = (c) => (c.genre === "reservation" ? [c.donnees.service] : c.donnees.services || []).filter(Boolean);
 const memeJour = (a, b) => servicesDe(a).some((x) => servicesDe(b).some((y) => (x.date || "") === (y.date || "")));
+// L'aller et le retour d'un même jour (lieux inversés, sens « aller_retour ») sont deux services : l'un ne corrige jamais l'autre.
+const inverses = (x, y) => x.sens === "aller_retour" && nom(x.lieu_pickup || x.de) !== "" && nom(x.vers) !== "" && nom(x.lieu_pickup || x.de) === nom(y.vers) && nom(x.vers) === nom(y.lieu_pickup || y.de);
 // Le même service à la même date : la même heure, le même tarif ou le même texte. Deux services différents d'un même jour ne le sont pas.
 const memeService = (a, b) =>
   servicesDe(a).some((x) =>
-    servicesDe(b).some((y) => (x.date || "") === (y.date || "") && ((x.heure_pickup && x.heure_pickup === y.heure_pickup) || (x.offre && y.offre && x.offre.id === y.offre.id) || (nom(x.texte) && nom(x.texte) === nom(y.texte))))
+    servicesDe(b).some((y) => !inverses(x, y) && (x.date || "") === (y.date || "") && ((x.heure_pickup && x.heure_pickup === y.heure_pickup) || (x.offre && y.offre && x.offre.id === y.offre.id) || (nom(x.texte) && nom(x.texte) === nom(y.texte))))
   );
 // Le même client : le même nom, le même téléphone, ou un nom complété (« Camille » puis « Camille Exemple ») pour les mêmes dates.
 function memeClient(a, b) {

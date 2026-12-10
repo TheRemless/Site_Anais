@@ -82,7 +82,7 @@ export const CONTROLES = [
         cites.forEach((p) => dits.add(p.id));
         const qui = x.voitNom(l.entite_id) ? `« ${cites[0].nom} »` : "un partenaire";
         const pose = l.partenaire_id && x.voitNom(l.entite_id) ? x.partenairesDe(l.entite_id).find((p) => p.id === l.partenaire_id) : null;
-        faits.push({ service: l.index, retenir: true, message: `${ou(x, l)}la demande nomme ${qui}, le service a ${pose ? `« ${pose.nom} »` : l.partenaire_id ? "un autre partenaire" : "aucun partenaire"}. Prends la ligne du catalogue de ce partenaire, ou propose le service hors catalogue (« ref » vide) avec son nom dans « partenaire ».` });
+        faits.push({ service: l.index, retenir: true, message: `${ou(x, l)}la demande nomme ${qui}, le service a ${pose ? `« ${pose.nom} »` : l.partenaire_id ? "un autre partenaire" : "aucun partenaire"}. Mets son nom dans « partenaire », ou prends sa ligne du catalogue.` });
       };
       // Un service hors catalogue sans partenaire est jugé par « prestataire_non_pose ».
       for (const l of x.lignes) if (!(l.hors_catalogue && !l.partenaire_id)) juger(l, [texteDe(x.services[l.index]), x.seule ? x.demande : ""].join("\n"));
@@ -108,7 +108,7 @@ export const CONTROLES = [
         else if (l.voucher === "transfert" && MOTS_SORTIE.test(tout) && !MOTS_TRANSFERT.test(tout)) pourquoi = "la demande parle d'un tour ou d'une journée, pas d'un transfert";
         else if ((l.voucher === "bateau" || l.voucher === "activite") && MOTS_TRANSFERT.test(service) && !MOTS_SORTIE.test(service)) pourquoi = "le service est un transfert";
         if (!pourquoi) return [];
-        return [{ service: l.index, retenir: true, valeur: l.voucher, message: `${ou(x, l)}la carte donnerait un voucher « ${libelleVoucher(l.voucher)} » (${l.libelle}) alors que ${pourquoi}. Change de ligne du catalogue, ou propose-le hors catalogue (« ref » vide, « activite » à vrai pour un tour) avec les mots de la personne.` }];
+        return [{ service: l.index, retenir: true, valeur: l.voucher, message: `${ou(x, l)}la carte donnerait un voucher « ${libelleVoucher(l.voucher)} » (${l.libelle}) alors que ${pourquoi}. Prends la bonne ligne du catalogue, pose « modele_voucher », ou propose-le hors catalogue (« ref » vide, « activite » à vrai pour un tour) avec les mots de la personne.` }];
       });
     },
   },
@@ -121,11 +121,25 @@ export const CONTROLES = [
     },
   },
   {
+    // Un aller-retour décidé sur la carte « dossier » sans le trajet du retour (lot D : deux services, un par sens). La carte « reservation » n'a
+    // qu'un service : l'écran propose « Ajouter le retour ».
+    code: "retour_absent",
+    verifier(x) {
+      if (x.carte.genre !== "dossier") return [];
+      const decides = x.lignes.filter((l) => l.sens === "aller_retour");
+      if (decides.length !== 1) return [];
+      const [l] = decides;
+      const inverse = (o) => o !== l && cleHotel(o.lieu_pickup) && cleHotel(o.lieu_pickup) === cleHotel(l.depose) && cleHotel(o.depose) === cleHotel(l.lieu_pickup);
+      if (x.lignes.some(inverse)) return [];
+      return [{ service: l.index, retenir: true, message: `${ou(x, l)}le service est un aller-retour mais le retour n'est pas sur la carte : donne DEUX services, un par sens, avec la date du retour. Date inconnue : dis qu'elle manque.` }];
+    },
+  },
+  {
     code: "reglement_fiche",
     verifier(x) {
       return x.lignes
         .filter((l) => l.reglement === "chez_nous" && l.mode_fiche === "sur_place")
-        .map((l) => ({ service: l.index, retenir: false, message: `${ou(x, l)}le service serait payé « chez nous » alors que la fiche du partenaire dit « sur place ». Dis-le à la personne : elle le change avec « Vérifier avant ».` }));
+        .map((l) => ({ service: l.index, retenir: false, message: `${ou(x, l)}le service serait payé « chez nous » alors que la fiche du partenaire dit « sur place ». Dis-le à la personne : elle le change sur la carte.` }));
     },
   },
   {
@@ -215,3 +229,6 @@ export async function controler(carte, simulation, ctx = {}, memo = {}) {
 
 // Ce qui reste sur la carte pour la personne : le code, avec le voucher prévu quand il est en cause.
 export const codesDeCarte = (faits = []) => [...new Set(faits.map((f) => (f.valeur ? `${f.code}:${f.valeur}` : f.code)))];
+// Les services visés par chaque code : l'écran retire un point quand la personne a corrigé elle-même ce champ sur chacun de ces services.
+export const servicesDesFaits = (faits = []) =>
+  faits.reduce((out, f) => (Number.isInteger(f.service) ? { ...out, [f.code]: [...new Set([...(out[f.code] || []), f.service])] } : out), {});

@@ -7,7 +7,7 @@
 //   Taxi ; `sur_mesure` : agence de voyages, sans voucher ni sens de trajet).
 import { SANS_VOUCHER, typeVoucherDeduit, modeParDefaut } from "./operations-calc.mjs";
 import { decisionsDe, REGLEMENTS, SENS, MODELES_CARTE } from "./decisions-champs.mjs";
-import { libelleRetourDepart, RETOUR_DEPART } from "./trajet-calc.mjs";
+import { libelleRetourDepart, estRetourDepartDetails, RETOUR_DEPART } from "./trajet-calc.mjs";
 import { cleLieu } from "./itineraire-calc.mjs";
 
 export { decisionsDe, REGLEMENTS, SENS, MODELES_CARTE };
@@ -64,6 +64,24 @@ export function valeursService(s = {}, ctx = {}, choix = {}) {
   const modele_voucher = ctx.courses || ctx.sur_mesure ? "" : d.modele_voucher || modeleDeduit(s, ctx, { sens, partenaire });
   const programme_trajet = sens === RETOUR_DEPART ? (d.programme_trajet !== undefined ? d.programme_trajet : "") : "";
   return { partenaire_id, reglement, modele_voucher, sens, programme_trajet, sens_possibles: possibles, reglement_fixe: !!ctx.courses, explicites: d };
+}
+
+// Le service de la fiche de création vu comme un service de carte : son offre (ou la ligne prise dans la base), ses lieux, son libellé.
+// La fiche (views/demande.mjs) et la simulation de l'Assistant (agent-simulation.mjs) passent par ici.
+export function serviceCarteDeFiche(sv = {}, offre = null) {
+  const ligne = sv.lignesCustom && !sv.ligneLibre && !sv.ligneRetour ? sv.lignesCustom.find((l) => l.prestation_id || l.trajet_id) : null;
+  const o = ligne ? (ligne.trajet_id ? { genre: "trajet", id: ligne.trajet_id } : { genre: "prestation", id: ligne.prestation_id }) : offre && !sv.transfertLibre && !sv.retourDepart && !sv.lignesCustom ? { genre: offre.genre, id: offre.id } : null;
+  const dt = (sv.saisie && sv.saisie.details) || {};
+  const libre = sv.transfertLibre;
+  return { offre: o, activite: sv.activite === true, texte: (libre && libre.libelle) || sv.texte || "", lieu_pickup: (sv.saisie && sv.saisie.lieu) || (libre && libre.de) || "", vers: dt.drop_off || (libre && libre.vers) || "", programme_trajet: dt.programme_trajet || "", adultes: sv.adultes, enfants: sv.enfants, partenaire_id: libre && libre.partenaire_id ? libre.partenaire_id : null };
+}
+// Les valeurs d'un service de la fiche venu d'une carte ; null pour un service sans décisions (saisi à la main).
+export function valeursDeFiche(sv = {}, offre = null, ctx = {}) {
+  if (!sv.decisions) return null;
+  const dt = (sv.saisie && sv.saisie.details) || {};
+  // Le sens retour au départ se lit dans la saisie (le bloc du voucher peut aussi le porter) ; sinon le choix.
+  const sens = estRetourDepartDetails(dt) ? RETOUR_DEPART : sv.decisions.sens;
+  return valeursService(serviceCarteDeFiche(sv, offre), ctx, { ...sv.decisions, ...(sens ? { sens } : {}) });
 }
 
 // Le partenaire d'une ligne ou d'une réservation n'est plus celui du tarif du catalogue : le tarif se détache (la base calculerait sinon le

@@ -60,15 +60,18 @@ function deLaReservation(r) {
 }
 const vu = (s) => ({ voucher: s.voucher, libelle: s.libelle, date: s.date, heure_pickup: s.heure_pickup, partenaire_id: s.partenaire_id, reglement: s.reglement, montant: s.montant });
 
-async function valider(c) {
+async function valider(c, quoi = "") {
   const r = c.genre === "dossier" ? await ouvrirDemande(null, V.preparation(c), { auto: true, titre: c.titre, surCree: () => {} }) : await V.ajouterParCarte(c, "Service ajouté au dossier.");
-  assert.equal(r.ok, true, r.motif);
+  assert.equal(r.ok, true, `${quoi} : ${r.motif}`);
   if (c.genre !== "dossier") return [E.etat.brut.reservations.find((x) => x.id === r.reservation.id)];
+  // Sans nom, le numéro « initiales » est celui du jour : une dizaine de suffixes au plus. L'essai en crée davantage, il renomme.
+  const cree = E.etat.db.dossiers.find((d) => d.id === r.dossier.id);
+  if (cree) cree.ref = `ESSAI-${++n}`;
   return E.etat.brut.reservations.filter((x) => x.dossier_id === r.dossier.id);
 }
 async function comparer(c, quoi) {
   const sim = simuler(c);
-  const ecrites = await valider(c);
+  const ecrites = await valider(c, quoi);
   assert.equal(sim.services.length, ecrites.length, `${quoi} : nombre de réservations`);
   const tri = (a, b) => `${a.date}${a.libelle}`.localeCompare(`${b.date}${b.libelle}`);
   const attendu = ecrites.map(deLaReservation).sort(tri);
@@ -150,3 +153,35 @@ test("carte « reservation » : partenaire du catalogue ou nommé, règlement de
     assert.equal(deLaReservation(r).voucher, "activite", `${quoi} : voucher`);
   }
 });
+
+// Les décisions de la carte (règlement, voucher, sens, autre partenaire) : la simulation doit annoncer ce que l'écran écrit, par les mêmes
+// fonctions (decisions-service-calc.mjs).
+const decisions = (c) => [
+  ["règlement « nous » dit par la conversation", [service({ ref: refDe("P", c.route.id), reglement: "nous" })]],
+  ["règlement « sur place » dit pour un partenaire payé chez nous", [service({ ref: refDe("P", c.bateau.id), reglement: "sur_place" })]],
+  ["voucher choisi", [service({ ref: refDe("P", c.bateau.id), modele_voucher: "activite" })]],
+  ["aucun voucher", [service({ ref: refDe("P", c.activite.id), modele_voucher: "aucun", vers: "Resort Exemple" })]],
+  ["autre partenaire que celui de la ligne", [service({ ref: refDe("P", c.route.id), partenaire: "Bateaux Exemple" })]],
+  ["retour au point de départ avec programme", [service({ texte: "Private car, Old Town and back", lieu_pickup: "Resort Exemple", sens: "retour_depart", programme_trajet: "Old Town visit", prix_saisi: String(PRIX) })]],
+  ["aller-retour en deux services", [service({ texte: "Private transfer to Hotel Plage Exemple", lieu_pickup: "Villa Exemple", vers: "Hotel Plage Exemple", sens: "aller_retour", prix_saisi: String(PRIX) }), service({ texte: "Private transfer back to Villa Exemple", date: "2026-12-30", lieu_pickup: "Hotel Plage Exemple", vers: "Villa Exemple", sens: "aller_retour", prix_saisi: String(PRIX) })]],
+];
+for (const slug of ["excursions", "taxi", "agence"]) {
+  test(`simulation = écriture, décisions de la carte « dossier » (${slug})`, async () => {
+    const c = await catalogueDe(slug);
+    for (const [nom, services] of decisions(c)) {
+      dans(slug);
+      const sim = await comparer(await dossierCarte(services), `${slug} ${nom}`);
+      if (nom.startsWith("retour au point") && slug !== "agence") assert.equal(sim.services[0].sens, "retour_depart", `${slug} ${nom}`);
+      if (nom.startsWith("aller-retour") && slug !== "agence") assert.deepEqual(sim.services.map((s) => s.sens), ["aller_retour", "aller_retour"], `${slug} ${nom}`);
+    }
+  });
+  test(`simulation = écriture, décisions de la carte « reservation » (${slug})`, async () => {
+    const c = await catalogueDe(slug);
+    const client = await E.inserer("clients", { civilite: "", prenom: "Client", nom: `Exemple ${++n}`, adresse: "Resort Exemple", telephone: `+4179004${1000 + n}`, email: "", notes: "" });
+    const dossier = await E.inserer("dossiers", { ref: `SIM-DEC-${++n}`, client_id: client.id, pays: "", bandeau: "", accepte_le: "2026-12-01", annule: false, notes: "" });
+    for (const [nom, services] of decisions(c).slice(0, 6)) {
+      dans(slug);
+      await comparer(await carte("proposer_reservation", { titre: "Ajout", dossier: refDe("D", dossier.id), service: services[0] }), `${slug} reservation ${nom}`);
+    }
+  });
+}

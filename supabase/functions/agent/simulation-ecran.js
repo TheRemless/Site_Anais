@@ -2162,6 +2162,115 @@ function ligneHorsCatalogue(sv, { de: de2 = "", vers = "", prix, chauffeur = nul
 }
 var lignesDocument = (lignes, langue2) => lignes.map(({ description, description_fixe, ...l }) => ({ ...l, titre: l.kind === "texte" ? void 0 : l.titre, libelle: l.kind === "texte" ? l.libelle : description_fixe && description.trim() || descriptionService({ ...l, libelle: l.titre }, langue2), intro: "" }));
 
+// src/gestion/js/decisions-service-calc.mjs
+var ligneCatalogue = (s, ctx = {}) => {
+  const o = s && s.offre;
+  if (!o || !o.id) return null;
+  return ((o.genre === "trajet" ? ctx.trajets : ctx.prestations) || []).find((x) => x.id === o.id) || null;
+};
+function sensPossibles(s = {}, ctx = {}) {
+  if (ctx.sur_mesure) return [];
+  const l = ligneCatalogue(s, ctx);
+  if (s.offre && s.offre.genre === "trajet") return ["aller_simple", "aller_retour"];
+  if (l && (l.famille === "location" || l.famille === "frais" || l.famille === "activite")) return [];
+  if (l && l.famille === "excursion") return ctx.courses ? ["aller_simple", RETOUR_DEPART] : [];
+  if (!l && s.activite) return [];
+  if (l && l.famille !== "transfert" && !ctx.courses) return [];
+  return [...SENS];
+}
+function libelleService(s = {}, ctx = {}, sens = "") {
+  const l = ligneCatalogue(s, ctx);
+  if (l) return s.offre.genre === "trajet" ? `${l.de || ""} → ${l.vers || ""}` : l.libelle || "";
+  if (sens === RETOUR_DEPART) return libelleRetourDepart(s.lieu_pickup || s.de || "", s.programme_trajet || "");
+  if (s.activite) return s.texte || s.libelle || "";
+  return `${s.lieu_pickup || s.de || "?"} → ${s.vers || "?"}`;
+}
+function modeleDeduit(s, ctx, { sens, partenaire }) {
+  const l = ligneCatalogue(s, ctx);
+  const trajet = s.offre && s.offre.genre === "trajet" ? l : null;
+  const prestation = s.offre && s.offre.genre === "prestation" ? l : null;
+  if (!l && s.activite) return "activite";
+  const r = { libelle: libelleService(s, ctx, sens), trajet_id: trajet ? trajet.id : null, prestation_id: prestation ? prestation.id : null, details: sens === RETOUR_DEPART ? { type_trajet: RETOUR_DEPART } : {} };
+  return typeVoucherDeduit(r, prestation, partenaire, trajet) || SANS_VOUCHER;
+}
+function valeursService(s = {}, ctx = {}, choix = {}) {
+  const d = decisionsDe(s, choix);
+  const l = ligneCatalogue(s, ctx);
+  const defautPartenaire = l && l.partenaire_id || (ctx.courses && ctx.chauffeur ? ctx.chauffeur.id : null);
+  const partenaire_id = d.partenaire_id !== void 0 ? d.partenaire_id || null : defautPartenaire || null;
+  const partenaire = partenaire_id ? (ctx.partenaires || []).find((p) => p.id === partenaire_id) || null : null;
+  const possibles = sensPossibles(s, ctx);
+  const sens = possibles.length ? possibles.includes(d.sens) ? d.sens : "aller_simple" : "";
+  const reglement = ctx.courses ? "sur_place" : d.reglement || modeParDefaut(partenaire);
+  const modele_voucher = ctx.courses || ctx.sur_mesure ? "" : d.modele_voucher || modeleDeduit(s, ctx, { sens, partenaire });
+  const programme_trajet = sens === RETOUR_DEPART ? d.programme_trajet !== void 0 ? d.programme_trajet : "" : "";
+  return { partenaire_id, reglement, modele_voucher, sens, programme_trajet, sens_possibles: possibles, reglement_fixe: !!ctx.courses, explicites: d };
+}
+function serviceCarteDeFiche(sv = {}, offre = null) {
+  const ligne = sv.lignesCustom && !sv.ligneLibre && !sv.ligneRetour ? sv.lignesCustom.find((l) => l.prestation_id || l.trajet_id) : null;
+  const o = ligne ? ligne.trajet_id ? { genre: "trajet", id: ligne.trajet_id } : { genre: "prestation", id: ligne.prestation_id } : offre && !sv.transfertLibre && !sv.retourDepart && !sv.lignesCustom ? { genre: offre.genre, id: offre.id } : null;
+  const dt = sv.saisie && sv.saisie.details || {};
+  const libre = sv.transfertLibre;
+  return { offre: o, activite: sv.activite === true, texte: libre && libre.libelle || sv.texte || "", lieu_pickup: sv.saisie && sv.saisie.lieu || libre && libre.de || "", vers: dt.drop_off || libre && libre.vers || "", programme_trajet: dt.programme_trajet || "", adultes: sv.adultes, enfants: sv.enfants, partenaire_id: libre && libre.partenaire_id ? libre.partenaire_id : null };
+}
+function valeursDeFiche(sv = {}, offre = null, ctx = {}) {
+  if (!sv.decisions) return null;
+  const dt = sv.saisie && sv.saisie.details || {};
+  const sens = estRetourDepartDetails(dt) ? RETOUR_DEPART : sv.decisions.sens;
+  return valeursService(serviceCarteDeFiche(sv, offre), ctx, { ...sv.decisions, ...sens ? { sens } : {} });
+}
+function tarifDunAutre(partenaireId, ligne) {
+  return !!(ligne && ligne.partenaire_id && ligne.partenaire_id !== (partenaireId || null));
+}
+function appliquerAuxLignes(lignes = [], v = null, ctx = {}) {
+  if (!v) return lignes;
+  const d = v.explicites || {};
+  const tarifs = new Set(lignes.filter((l) => l && l.kind !== "texte" && l.kind !== "remise" && !l.option_de).map((l) => l.trajet_id || l.prestation_id || l.id));
+  const un = tarifs.size <= 1;
+  const poserPartenaire = un || d.partenaire_id !== void 0;
+  const poserReglement = un || d.reglement !== void 0 || d.partenaire_id !== void 0;
+  const poserModele = un || d.modele_voucher !== void 0;
+  return lignes.map((ligne) => {
+    if (!ligne || ligne.kind === "texte" || ligne.kind === "remise") return ligne;
+    const out = { ...ligne };
+    if (poserPartenaire && (out.partenaire_id || null) !== v.partenaire_id) {
+      out.partenaire_id = v.partenaire_id;
+      delete out.net;
+      const tarif = out.trajet_id ? (ctx.trajets || []).find((x) => x.id === out.trajet_id) : out.prestation_id ? (ctx.prestations || []).find((x) => x.id === out.prestation_id) : null;
+      if (!out.option_de && tarifDunAutre(v.partenaire_id, tarif)) {
+        delete out.prestation_id;
+        delete out.trajet_id;
+        out.libre = true;
+        out.titre = out.titre || out.libelle;
+      }
+    }
+    if (poserReglement) {
+      if (v.reglement === "sur_place") out.paye_sur_place = true;
+      else delete out.paye_sur_place;
+    }
+    if (poserModele && v.modele_voucher && !out.option_de) out.modele_voucher = v.modele_voucher;
+    return out;
+  });
+}
+function appliquerAReservation(valeurs, v = null, ctx = {}) {
+  if (!v) return valeurs;
+  const out = { ...valeurs, partenaire_id: v.partenaire_id, paye_sur_place: v.reglement === "sur_place" };
+  const tarif = out.trajet_id ? (ctx.trajets || []).find((x) => x.id === out.trajet_id) : out.prestation_id ? (ctx.prestations || []).find((x) => x.id === out.prestation_id) : null;
+  if (tarifDunAutre(v.partenaire_id, tarif)) {
+    delete out.prestation_id;
+    delete out.trajet_id;
+  }
+  const details = { ...out.details || {} };
+  if (v.modele_voucher) details.modele_voucher = v.modele_voucher;
+  if (v.sens === RETOUR_DEPART) {
+    details.type_trajet = RETOUR_DEPART;
+    if (v.programme_trajet) details.programme_trajet = v.programme_trajet;
+    delete details.drop_off;
+  }
+  if (Object.keys(details).length) out.details = details;
+  return out;
+}
+
 // src/gestion/js/agent-simulation.mjs
 var de = (liste, entiteId) => (liste || []).filter((x) => !entiteId || !x.entite_id || x.entite_id === entiteId);
 function bureau(entiteId, { catalogue = {}, reglagesDe = () => null }) {
@@ -2188,13 +2297,14 @@ function bureau(entiteId, { catalogue = {}, reglagesDe = () => null }) {
     chauffeur: taxi ? partenaireDeTaxi(partenaires, chauffeurRegle(reglages)) : null
   };
 }
-function sensDe(r, type) {
-  if (estRetourDepartDetails(r.details || {})) return "aller_retour";
+var decisionsDans = (b) => ({ prestations: b.prestations, trajets: b.trajets, partenaires: b.partenaires, courses: b.courses, sur_mesure: !b.avecVoucher, chauffeur: b.chauffeur });
+function sensDe(r, type, decide = "") {
+  if (estRetourDepartDetails(r.details || {})) return RETOUR_DEPART;
   if (type === "bateau" || type === "activite") return "activite";
   if (type === "location") return "location";
-  return type ? "aller_simple" : "";
+  return type ? decide === "aller_retour" ? decide : "aller_simple" : "";
 }
-function resultat(b, r, { index, texte = "", montant = void 0, originePrix = "", horsCatalogue = false, bloque = null }) {
+function resultat(b, r, { index, texte = "", montant = void 0, originePrix = "", horsCatalogue = false, bloque = null, sensDecide = "" }) {
   const prestation = r.prestation_id ? b.prestations.find((p) => p.id === r.prestation_id) || null : null;
   const trajet = r.trajet_id ? b.trajets.find((t) => t.id === r.trajet_id) || null : null;
   const partenaire = b.partenaireDe(r.partenaire_id);
@@ -2210,7 +2320,7 @@ function resultat(b, r, { index, texte = "", montant = void 0, originePrix = "",
     date: r.date_service || "",
     heure_pickup: r.heure_pickup || "",
     voucher: type,
-    sens: sensDe(r, type),
+    sens: sensDe(r, type, sensDecide),
     libelle: r.libelle || "",
     lieu_pickup: r.lieu_pickup || (type === "transfert" || type === "billet" ? pickupDepuisLibelle(r, prestation, trajet) : ""),
     depose: details.drop_off || (type === "transfert" || type === "billet" ? dropOffDepuisLibelle(r, prestation, trajet) : ""),
@@ -2235,7 +2345,7 @@ function manqueDe(b, sv, offre, entree, d) {
   const ligne = sv.lignesCustom ? sv.lignesCustom.find((l) => l.prestation_id) : null;
   const o = sv.transfertLibre ? null : ligne ? { genre: "prestation", id: ligne.prestation_id } : offre ? { genre: offre.genre, id: offre.id } : null;
   const { prestations, courses: taxi } = b;
-  const exiges = sv.retourDepart ? { pickup: true, dropoff: false } : lieuxExiges({ offre: o }, { prestations, taxi });
+  const exiges = sv.retourDepart || estRetourDepartDetails(sv.saisie && sv.saisie.details || {}) ? { pickup: true, dropoff: false } : lieuxExiges({ offre: o }, { prestations, taxi });
   const hotel = !exiges.dropoff ? lieuParDefaut([], { adresse: d.hotel || "" }, b.entiteId) : "";
   return lieuxAVerifierFiche({ ...entree, lieu: entree.lieu || hotel }, exiges)[0] || null;
 }
@@ -2274,13 +2384,17 @@ function dossierDansUneEntreprise(b, donnees, indexDe) {
       lus.push({ index, texte: sv.phrase || source.texte || "", bloque: "offre_introuvable" });
       return;
     }
-    const service = servicesCreation(prises, { prestations: b.prestations, partenaires: b.partenaires, trajets: b.trajets })[0] || null;
+    const ctxDecisions = decisionsDans(b);
+    const decidees = () => appliquerAuxLignes(prises, valeursDeFiche(sv, offre, ctxDecisions), ctxDecisions);
+    const service = servicesCreation(decidees(), { prestations: b.prestations, partenaires: b.partenaires, trajets: b.trajets })[0] || null;
     sv.siegesVisibles = !!service && avecVoucher && champsCreation(service, { taxi }).includes("sieges");
     if (service && taxi) boutsDuTrajet(sv.saisie, service, { lieu: !(d.type === "transfer" && d.pickup) });
-    lignes.push(...prises);
-    const entree = { ligneIds: prises.map((l) => l.id), ...reservationDuService(sv, offre, { d, client: null, taxi, entiteId: b.entiteId }) };
+    const posees = decidees();
+    const v = valeursDeFiche(sv, offre, ctxDecisions);
+    lignes.push(...posees);
+    const entree = { ligneIds: posees.map((l) => l.id), ...reservationDuService(sv, offre, { d, client: null, taxi, entiteId: b.entiteId }) };
     parService.push(entree);
-    lus.push({ index, texte: source.texte || sv.phrase || "", montant, originePrix: source.origine_prix || "", horsCatalogue: !source.offre, ids: prises.map((l) => l.id), bloque: montant === null ? "prix_a_fixer" : manqueDe(b, sv, offre, entree, d) });
+    lus.push({ index, texte: source.texte || sv.phrase || "", montant, originePrix: source.origine_prix || "", horsCatalogue: !source.offre, ids: posees.map((l) => l.id), sensDecide: v ? v.sens : "", bloque: montant === null ? "prix_a_fixer" : manqueDe(b, sv, offre, entree, d) });
   });
   const payees = taxi ? lignesSurPlace(lignes) : lignes;
   const titrees = payees.map((l) => l.titre || l.kind === "texte" ? l : { ...l, titre: l.libelle });
@@ -2297,7 +2411,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe) {
   return lus.flatMap((s) => {
     if (!s.ids) return [{ index: s.index, texte: s.texte, entite_id: b.entiteId || null, voucher: null, sens: "", bloque: s.bloque }];
     const siennes = reservations.filter((r) => s.ids.some((id) => r.lies.has(id)));
-    return siennes.map(({ lies, ...r }) => resultat(b, r, { index: s.index, texte: s.texte, montant: siennes.length === 1 ? s.montant : void 0, originePrix: s.originePrix, horsCatalogue: s.horsCatalogue, bloque: s.bloque }));
+    return siennes.map(({ lies, ...r }) => resultat(b, r, { index: s.index, texte: s.texte, montant: siennes.length === 1 ? s.montant : void 0, originePrix: s.originePrix, horsCatalogue: s.horsCatalogue, bloque: s.bloque, sensDecide: s.sensDecide }));
   });
 }
 function simulerCarte(carte, { catalogue = {}, reglagesDe = () => null, entiteId = null } = {}) {
@@ -2318,8 +2432,10 @@ function simulerCarte(carte, { catalogue = {}, reglagesDe = () => null, entiteId
     const s = donnees.service;
     const { prestations, trajets, courses: taxi } = b;
     const partenaireId = chauffeurCarte(s, { taxi, defaut: b.chauffeur, prestations, trajets });
-    const r = reservationDepuisCarte(donnees, { partenaireId, surPlace: payeSurPlaceCarte({ taxi, partenaire: b.partenaireDe(partenaireId), modeDe: modeParDefaut }) });
-    return { services: [resultat(b, r, { index: 0, texte: s.texte || "", originePrix: s.origine_prix || "", horsCatalogue: !s.offre, bloque: r.montant_vente === null ? "prix_a_fixer" : null })] };
+    const ctxDecisions = decisionsDans(b);
+    const v = valeursService(s, ctxDecisions);
+    const r = appliquerAReservation(reservationDepuisCarte(donnees, { partenaireId, surPlace: payeSurPlaceCarte({ taxi, partenaire: b.partenaireDe(partenaireId), modeDe: modeParDefaut }) }), v, ctxDecisions);
+    return { services: [resultat(b, r, { index: 0, texte: s.texte || "", originePrix: s.origine_prix || "", horsCatalogue: !s.offre, bloque: r.montant_vente === null ? "prix_a_fixer" : null, sensDecide: v.sens })] };
   }
   return null;
 }

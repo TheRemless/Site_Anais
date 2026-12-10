@@ -19,6 +19,17 @@ const noter = (c, i, valeurs) => {
 };
 export const oublierChoix = (c) => choix.delete(c.id);
 
+// Les points de la fonction qu'un choix de la personne règle : le champ à avoir choisi sur chaque service visé (donnees.controles_services).
+const CHAMP_DU_POINT = { voucher_sans_rapport: "modele_voucher", prestataire_non_pose: "partenaire_id", prestataire_different: "partenaire_id", reglement_fiche: "reglement", retour_absent: "sens" };
+export function pointCorrige(c, avertissement) {
+  const code = String(avertissement).split(":")[0];
+  const vises = (((c && c.donnees) || {}).controles_services || {})[code];
+  if (!CHAMP_DU_POINT[code] || !Array.isArray(vises) || !vises.length) return false;
+  const x = de(c);
+  // Le retour : ajouté ici, sous ce service. Les autres champs : choisis sur la carte, pour ce service.
+  return vises.every((i) => (code === "retour_absent" ? x.retours.includes(i) : (x.services[i] || {})[CHAMP_DU_POINT[code]] !== undefined));
+}
+
 const entiteDe = (s, entiteId) => (s && s.entite_id) || entiteId || etat.entiteId;
 // La clé des choix d'un service : un retour ajouté suit son aller, même quand un autre retour est retiré avant lui.
 const cleDe = (s, i) => (s && s.retour_de !== undefined ? `r${s.retour_de}` : i);

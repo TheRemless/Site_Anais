@@ -44,7 +44,7 @@ import { CAPACITE_SOUVENIR } from "../agent-memoire.mjs";
 import { boutonPasBien, boutonCopier } from "./agent-retour.mjs";
 import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie, avecDecisions, reservationDeLaCarte } from "./agent-valider.mjs";
-import { donneesDossier, donneesService, blocService } from "./agent-decisions.mjs";
+import { donneesDossier, donneesService, blocService, pointCorrige } from "./agent-decisions.mjs";
 import { sansProgramme } from "../decisions-champs.mjs";
 import { texteControle } from "../agent-controles-textes.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
@@ -1913,7 +1913,7 @@ const remarquesCarte = (s) => {
     // Les lieux manquants se recalculent sur la carte (une carte d'avant la relecture de la PR 332 ne les portait pas) : affichés une fois.
     const lieux = lieuxCarte(c);
     const lieuxManquants = lieux.filter((a) => !(c.avertissements || []).includes(a));
-    return [...(c.avertissements || []).filter((a) => !(resolu && a === "entreprise_a_choisir") && !((a === "pickup_a_verifier" || a === "dropoff_a_verifier") && !lieux.includes(a))), ...lieuxManquants, ...(c.statut === "proposee" && siegesAVerifier(c) ? ["sieges_a_verifier"] : []), ...(c.statut === "proposee" && siegesAChoisir(c) && !(c.avertissements || []).includes("sieges_a_choisir") ? ["sieges_a_choisir"] : [])];
+    return [...(c.avertissements || []).filter((a) => !(c.statut === "proposee" && pointCorrige(c, a)) && !(resolu && a === "entreprise_a_choisir") && !((a === "pickup_a_verifier" || a === "dropoff_a_verifier") && !lieux.includes(a))), ...lieuxManquants, ...(c.statut === "proposee" && siegesAVerifier(c) ? ["sieges_a_verifier"] : []), ...(c.statut === "proposee" && siegesAChoisir(c) && !(c.avertissements || []).includes("sieges_a_choisir") ? ["sieges_a_choisir"] : [])];
   }
   const aCompleter = (c) => (c.genre === "dossier" && prixAConfirmer(donneesCarte(c)).length > 0) || (c.genre === "reservation" && (prixRefuse(donneesReservation(c).service) || prixAConfirmer(donneesReservation(c)).length > 0)) || (c.genre === "modification" && (!!(c.donnees.option && c.donnees.option.refuse) || prixAConfirmer(c.donnees).length > 0)) || (c.genre === "dossier" && !estCourse(c) && ((donneesCarte(c).services || []).some(prixRefuse) || (!carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0)));
   // « nom du client, prix de Krabi → Lanta »
@@ -2026,7 +2026,9 @@ const remarquesCarte = (s) => {
       const vu = donneesReservation(c);
       const s = vu.service || {};
       const entiteId = entiteVisee(c);
-      const decisions = (x, i) => blocService(c, i, x, { services: [s, vu.retour].filter(Boolean), entiteId, devise: devise(), redessiner: (y) => (motifs.delete(y.id), redessiner(y)) });
+      // Un retour porté par une autre carte « reservation » du même dossier n'est pas proposé une seconde fois.
+      const autresCartes = toutesLesCartes().filter((x) => x.id !== c.id && x.genre === "reservation" && x.statut !== "ecartee" && x.donnees && x.donnees.dossier_id === d.dossier_id).map((x) => x.donnees.service);
+      const decisions = (x, i) => blocService(c, i, x, { services: [s, vu.retour, ...autresCartes].filter(Boolean), entiteId, devise: devise(), redessiner: (y) => (motifs.delete(y.id), redessiner(y)) });
       const r = vu.retour;
       const ligneRetour = r ? h("li", null, h("span", null, h("strong", null, r.libelle || r.texte), h("small", null, [jourCourt(r.date), r.heure_pickup && tr("pickup {h}", { h: r.heure_pickup })].filter(Boolean).join(", ")), remarquesCarte(r)), prixTexte(r), decisions(r, 1)) : null;
       corps.push(h("p", null, tr("Dossier {ref}", { ref: d.dossier_ref || "" })), avecChampsLieux(c, h("ul", { class: "agent-services" }, h("li", null, h("span", null, h("strong", null, s.libelle || s.texte), h("small", null, ...[jourCourt(s.date), s.heure_pickup && tr("pickup {h}", { h: s.heure_pickup }), s.vol && tr("vol {v}", { v: s.vol }), siegesTexte(s), bagagesTexte(s)].filter(Boolean).flatMap((x, j) => (j ? [", ", x] : [x]))), optionsCarte_(s, champQteOption(c, 0)), remarquesCarte(s)), prixTexte(s), decisions(s, 0)), ligneRetour)));

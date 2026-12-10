@@ -39,7 +39,7 @@ import { OUTIL_PROBLEME, executerProbleme } from "./incidents.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS_OUTILS_WHATSAPP, aFaireWhatsApp, chercherConversations, lireConversation, marqueWhatsApp, messagesAPrendre } from "./whatsapp-lecture.js";
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
-import { codesDeCarte, controler } from "./controles.js";
+import { codesDeCarte, controler, servicesDesFaits } from "./controles.js";
 import { vuePourModele } from "./simulation-vue.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
 import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
@@ -2703,6 +2703,8 @@ export async function executer(nom, entree, ctx, memo) {
       const v = ["dossier", "reservation"].includes(carte.genre) && (ctx.controles === true || typeof ctx.simuler === "function") ? await verifierCarte(carte, ctx, memo) : null;
       const codes = v ? codesDeCarte(v.faits) : [];
       if (codes.length) carteGardee.avertissements = [...new Set([...(carteGardee.avertissements || []), ...codes])];
+      const vises = v ? servicesDesFaits(v.faits) : {};
+      if (Object.keys(vises).length) carteGardee.donnees = { ...carteGardee.donnees, controles_services: vises };
       return {
         contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(notes.length ? { notes } : {}), ...(retour || {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}), ...(v && v.simulation ? { simulation: v.simulation } : {}), ...(v && v.faits.length ? { controles: ditsAuModele(v.faits) } : {}) },
         carte: carteGardee,
