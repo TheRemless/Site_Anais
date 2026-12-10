@@ -225,8 +225,8 @@ for (const t of tables) {
 ok(muettes.length === 0, `chaque table à politique de lecture est lue par au moins un profil${muettes.length ? " ; jamais lue : " + muettes.join(", ") : ""}`);
 ok(ouvertes.length === 0, `et refusée à au moins un autre${ouvertes.length ? " ; toujours lue : " + ouvertes.join(", ") : ""}`);
 
-// La branche « part de la Banque » de la lecture des réponses : sans elle, le filtre par entreprise cacherait ces lignes et la comparaison
-// ci-dessus ne le verrait que si un compte en lit vraiment une.
+// La réponse sur une part de la Banque vise une entreprise dont le lecteur n'est pas membre : sans une ligne de ce genre lue, la comparaison
+// ci-dessus ne dirait rien de cette branche de la politique.
 const hors = await sous(`zz('user', 1, ${PROFILS.fiduciaire})`, async () => (await q("select count(*)::int n from comptabilite_reponses where cle like 'part:%' and not (entite_id = any (entites_membre()))"))[0].n);
 ok(hors > 0, `témoin : une réponse sur une part de la Banque se lit sans être membre de l'entreprise visée (${hors})`);
 
@@ -285,6 +285,16 @@ for (const [nom, compte] of COMPTES) if (compte) await sous(compte, async () => 
 ok(ecarts.length === 0, `${LISTES.length} listes identiques à leur droit pour ${COMPTES.length - 1} comptes et 9 entreprises${ecarts.length ? ` ; ${ecarts.length} écart(s) : ${ecarts.slice(0, 4).join(" | ")}` : ""}`);
 ok(rendues.size === LISTES.length - 2, `chaque liste est remplie pour quelqu'un, sauf la permission inconnue et un droit qui n'est pas de la Banque (${rendues.size} sur ${LISTES.length})`);
 ok(!rendues.has("entites_avec('inconnue')") && !rendues.has("entites_banque('dossiers.lire')"), "ces deux-là sont vides pour tous");
+// La politique des réponses de la comptabilité recopie comptabilite_fiche_visible : mêmes lignes, compte par compte, sur la base finale.
+const REPONSES = (await q("select id, entite_id, cle from comptabilite_reponses")).map((r) => `('${r.id}'::uuid, '${r.entite_id}'::uuid, '${r.cle}')`);
+const differe = [];
+let lues = 0;
+for (const [nom, compte] of COMPTES) if (compte) await sous(compte, async () => {
+  const r = (await q(`select array(select id from comptabilite_reponses order by 1)::text a, array(select id from (values ${REPONSES.join(",")}) v(id, entite_id, cle) where comptabilite_fiche_visible(v.entite_id, v.cle) order by 1)::text b`))[0];
+  if (r.a !== r.b) differe.push(nom);
+  if (r.a !== "{}") lues++;
+});
+ok(REPONSES.length > 0 && lues > 1 && differe.length === 0, `réponses de la comptabilité : la politique lit les mêmes lignes que comptabilite_fiche_visible, pour ${COMPTES.length - 1} comptes (${lues} en lisent)${differe.length ? " ; écart : " + differe.join(", ") : ""}`);
 // R440-01 : aucune liste n'ouvre à un compte sans droit ce que les tables lui cachent. Chaque type de compte, chaque fonction de liste ; le témoin
 // (administrateur et employé) montre qu'elles se remplissent.
 const ENTIERES = { "entites_avec": PERMISES.map((p) => `entites_avec('${p}')`), entites_voit_tout: ["entites_voit_tout()"], entites_membre: ["entites_membre()"], entites_administrees: ["entites_administrees()"],
