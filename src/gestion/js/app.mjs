@@ -56,6 +56,7 @@ const ROUTES = [
   [/^#\/demandes(?:\?.*)?$/, "demandes", vers(() => import("./views/demandes-site.mjs"), "vueDemandesSite")],
   [/^#\/whatsapp(?:\?.*)?$/, "whatsapp", vers(() => import("./views/whatsapp.mjs"), "vueWhatsApp")],
   [/^#\/bandeau$/, "bandeau", vers(() => import("./views/bandeau-site.mjs"), "vueBandeauSite")],
+  [/^#\/prix-site(?:\?.*)?$/, "prix-site", vers(() => import("./views/prix-site.mjs"), "vuePrixSite")],
   [/^#\/a-verifier$/, "a-verifier", vers(() => import("./views/a-verifier.mjs"), "vueAVerifier")],
   [/^#\/partenaires$/, "partenaires", vers(() => import("./views/partenaires.mjs"), "listePartenaires")],
   [/^#\/partenaire\/([\w-]+)(?:\?.*)?$/, "partenaires", vers(() => import("./views/partenaires.mjs"), "fichePartenaire")],
@@ -303,6 +304,10 @@ const voitLeSite = () => peut("dossiers.lire") && voitToutActif();
 const siteVisible = () => moduleActif("demandes_site") && voitLeSite();
 // Le bandeau du site public ne se change qu'avec « Modifier les réglages » (Jérémy, 17.11.2026 : Mook ne change pas les bandeaux ; migration 40).
 const bandeauVisible = () => moduleActif("bandeau_site") && voitLeSite() && peut("dossiers.ecrire") && peut("reglages.ecrire");
+// Prix du site (migration 330) : dans les seules entreprises dont le site publie sa liste de prix (entites.prix_du_site, posé par la base :
+// jamais Zwald ni une agence sans ce site), et au niveau du bandeau (« Modifier les réglages »), plus la lecture des tarifs.
+const prixSiteIci = () => !!(entiteActive() || {}).prix_du_site && modeExcursions();
+const prixSiteVisible = () => prixSiteIci() && voitLeSite() && peut("dossiers.ecrire") && peut("reglages.ecrire") && peut("partenaires.lire");
 // Boîte WhatsApp (migrations 58 et 59) : le numéro de Nani, pour Secret et Taxi. Seulement pour un administrateur de l'entreprise ouverte qui voit
 // toute l'entreprise (comme whatsapp_admin), jamais pour l'écran « Nouveau voucher » seul (Mook). Le badge compte les conversations qui
 // attendent : des messages non lus ou une réponse prête à copier.
@@ -332,7 +337,7 @@ function ecrans() {
   const whatsapp = whatsappVisible() ? badgeWhatsApp(etat.brut.whatsapp_conversations || [], etat.brut.whatsapp_propositions || []) : 0;
   return [
     { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "calendrier" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages types"), cle: "messages", icone: "messages" })] },
-    { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" })] },
+    { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" }), ...si(prixSiteVisible(), { href: "#/prix-site", libelle: tr("Prix du site"), cle: "prix-site", icone: "tarifs" })] },
     { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), ...si(agentVisible() && historiqueAssistant(), { href: ADRESSE_HISTORIQUE, libelle: tr("Ce que l'Assistant a fait"), cle: "agent-historique", icone: "historique" }), { href: "#/dossiers", libelle: modeTaxi() ? tr("Courses") : tr("Dossiers"), cle: "dossiers", icone: "dossiers", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
     {
       // « Prestataires » : le groupe ne porte plus le nom de sa première entrée (FI-10, « Partners » deux fois).
@@ -770,6 +775,7 @@ function ecranDeLEntreprise(cle, hash = location.hash) {
   if (parAdresse && !moduleActif(parAdresse.id)) return false;
   if (cle === "demandes") return siteVisible();
   if (cle === "bandeau") return bandeauVisible();
+  if (cle === "prix-site") return prixSiteVisible();
   if (cle === "whatsapp") return whatsappVisible();
   const m = moduleDeLEcran(cle);
   return !m || moduleActif(m.id);
@@ -1010,7 +1016,7 @@ function decisionEcran(cleRoute, hash) {
   const m = moduleDeLAdresse(hash) || moduleDeLEcran(cleRoute);
   return ouvertureEcran({
     route: cleRoute,
-    moduleFerme: !ecranDeLEntreprise(cleRoute, hash) && !(m && moduleActif(m.id) && ["demandes", "bandeau", "whatsapp"].includes(cleRoute)),
+    moduleFerme: !ecranDeLEntreprise(cleRoute, hash) && !(m && moduleActif(m.id) && ["demandes", "bandeau", "whatsapp"].includes(cleRoute)) && !(cleRoute === "prix-site" && prixSiteIci()),
     optionAbsente: !!(m && m.option && !optionPrise(m.option)),
     // Les entrées déjà posées dans le menu de la coque (refait quand entreprise, rôle, langue ou modules changent) : rien à recalculer.
     auMenu: [...document.querySelectorAll(".menu .lien-ecran")].map((a) => a.dataset.cle),

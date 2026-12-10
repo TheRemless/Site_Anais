@@ -2,7 +2,7 @@
 // « On request » ou rien). Les choix forment un brouillon partagé ; rien ne change sur le site sans « Publier ». La liste des lignes vient
 // du site (prix-site.json), les tarifs sont ceux déjà lus par l'outil (en lecture seule ici). Les calculs sont dans prix-site-calc.mjs, les
 // écritures dans des fonctions de la base (prix_site_*), qui contrôlent les droits et l'état lu.
-import { etat, poserGarde, synchroniser } from "../etat.mjs";
+import { etat, poserGarde, synchroniser, reglagesDe } from "../etat.mjs";
 import { h, modal, toast, icone, confirmer } from "../ui.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
 import { formatNombre } from "../calc.mjs";
@@ -11,22 +11,19 @@ import { refusSaisie } from "./champ-montant.mjs";
 import { vide } from "./commun.mjs";
 import {
   lireListe, composer, comptes, passeFiltre, passeRecherche, enAttente, bloquees, revue, montantSaisi, tropLoin, etatBuild,
-  lireErreur, raisonPhrase, montantsRetires, memeVisible, PHRASE_MAX,
+  lireErreur, raisonPhrase, montantsRetires, memeVisible, estCourse, PHRASE_MAX,
 } from "../prix-site-calc.mjs";
 
 const CSS = "css/prix-site.css";
 const FILTRES = [["regarder", N_("À regarder")], ["ecarts", N_("Écarts")], ["sansprix", N_("Sans prix")], ["tout", N_("Tout")]];
-const MARQUES = [["", N_("Secret et Taxi")], ["secret", N_("Secret seul")], ["taxi", N_("Taxi seul")]];
 const OU = {
   titre: N_("Titre Google"), meta: N_("Description Google"), chapeau: N_("Chapeau de la page"), accroche: N_("Accroche de la carte"),
   faits: N_("Encadré des faits"), faq: N_("Questions fréquentes"), option: N_("Texte d'une option"), journee: N_("Déroulé de la journée"),
   accueil: N_("Page d'accueil"), texte: N_("Texte de la page"),
 };
-const REFUS_SAISIE = { entier: N_("Un nombre entier en THB, sans centimes."), zero: N_("Le montant doit être plus grand que zéro."), trop_grand: N_("Montant trop grand.") };
+const REFUS_SAISIE = { entier: N_("Un nombre entier, sans centimes."), zero: N_("Le montant doit être plus grand que zéro."), trop_grand: N_("Montant trop grand.") };
 
-const thb = (n) => `${formatNombre(n)} THB`;
-// Ce que le site montre. « On request » et « About » sont les mots du site (en anglais).
-const montre = (v) => (v.t === "demande" ? "On request" : v.t === "masque" ? tr("Masqué") : `${v.about ? "About " : ""}${thb(v.montant)}`);
+const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const quand = (iso) => {
   const d = new Date(iso);
   const t = d.toLocaleString(localeActive(), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -98,6 +95,11 @@ export function vuePrixSite() {
   let enCours = 0;
   let fenetre = null; // { fermer, rafraichir() } de la fenêtre « Revoir »
   let surprise = false; // un collègue a écrit entre deux de nos écritures
+  // La devise des entreprises du site (les montants du site sont dans leur monnaie).
+  let devise = "";
+  const thb = (n) => `${formatNombre(n)} ${devise}`;
+  // Ce que le site montre. « On request » et « About » sont les mots du site (en anglais).
+  const montre = (v) => (v.t === "demande" ? "On request" : v.t === "masque" ? tr("Masqué") : `${v.about ? "About " : ""}${thb(v.montant)}`);
   const mesVersions = new Map(); // versions que nos propres écritures viennent de poser
 
   // ---------- Parties fixes ----------
@@ -105,7 +107,7 @@ export function vuePrixSite() {
   const voirSite = h("a", { class: "px-voir", target: "_blank", rel: "noopener", hidden: true }, tr("Voir le site"));
   const zonePub = h("div", { class: "px-pub", role: "status", "aria-live": "polite" });
   const boutonsFiltre = FILTRES.map(([cle, libelle]) => h("button", { type: "button", "data-filtre": cle, "data-f": `filtre-${cle}`, "aria-pressed": "false", onclick: () => ((m.filtre = cle), dessiner()) }, tr(libelle), h("b", null, "")));
-  const choixMarque = h("select", { class: "px-marque", "aria-label": tr("Marque"), onchange: (e) => ((m.marque = e.target.value), dessiner()) }, MARQUES.map(([v, l]) => h("option", { value: v }, tr(l))));
+  const choixMarque = h("select", { class: "px-marque", "aria-label": tr("Marque"), onchange: (e) => ((m.marque = e.target.value), dessiner()) });
   const recherche = h("input", { class: "px-recherche", type: "search", placeholder: tr("Chercher"), "aria-label": tr("Chercher une ligne"), oninput: (e) => {
     m.q = e.target.value;
     if (m.q && m.filtre !== "tout") m.filtre = "tout";
@@ -294,8 +296,8 @@ export function vuePrixSite() {
     const entree = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", enterkeyhint: "done", value: valeur, "data-f": `montant:${l.cle}`, "aria-invalid": s && s.erreur ? "true" : null, onchange: (e) => saisirMontant(l, e.target), onkeydown: (e) => e.key === "Enter" && e.target.blur() });
     return [
       s && s.erreur ? h("span", { class: "px-message", role: "alert" }, s.erreur) : avert ? h("span", { class: "px-message" }, avert) : null,
-      h("label", null, tr("Prix montré"), " ", entree, " THB"),
-      l.page.marque === "taxi" ? h("label", { class: "case" }, h("input", { type: "checkbox", "data-f": `about:${l.cle}`, checked: l.brouillon.about, disabled: l.affiche.t !== "prix", onchange: (e) => poserChoix([geste(l, "autre", { montant: montantDepart(l), about: e.target.checked })]) }), tr("avec « About »")) : null,
+      h("label", null, tr("Prix montré"), " ", entree, ` ${devise}`),
+      estCourse(l.cle) ? h("label", { class: "case" }, h("input", { type: "checkbox", "data-f": `about:${l.cle}`, checked: l.brouillon.about, disabled: l.affiche.t !== "prix", onchange: (e) => poserChoix([geste(l, "autre", { montant: montantDepart(l), about: e.target.checked })]) }), tr("avec « About »")) : null,
     ];
   }
 
@@ -305,7 +307,7 @@ export function vuePrixSite() {
     const gestionFermee = t.etat !== "ok" || !Number.isInteger(t.prix);
     const raisonFermee = t.etat === "non_relie" ? tr("Cette ligne n'est reliée à aucun tarif.") : t.etat === "efface" ? tr("Ce tarif a été supprimé.") : t.etat === "inactif" ? tr("Ce tarif est désactivé.") : t.etat === "sans_prix" ? tr("Ce tarif n'a pas de prix.") : tr("Le tarif a des centimes.");
     const change = !memeVisible(l.affiche, l.site);
-    const nom = l.page.marque === "taxi" ? [l.option || l.page.nom, l.ligne === "from" ? tr("Prix d'appel") : l.ligne] : [l.ligne, l.option];
+    const nom = estCourse(l.cle) ? [l.option || l.page.nom, l.ligne === "from" ? tr("Prix d'appel") : l.ligne] : [l.ligne, l.option];
     const alerte = alerteDe(l);
     let dessous = null;
     if (alerte) dessous = h("div", { class: "px-sous" }, alerte);
@@ -407,12 +409,18 @@ export function vuePrixSite() {
       zone.replaceChildren(vide(tr("La liste des prix du site n'est pas lisible"), d.listeErreur === "version" ? tr("Le site publie une version de la liste que cet outil ne connaît pas. Rechargez Gestion ; si cela dure, prévenez le support.") : horsLigne() ? tr("Hors connexion : rien ne peut être publié.") : tr("Le site ne publie pas encore sa liste, ou il ne répond pas. Rien ne peut être choisi ni publié tant qu'elle ne se lit pas."), reessayer));
       return;
     }
+    devise = (reglagesDe(d.etat.entites[0]) || {}).devise || "";
     vueCalc = composer({ liste: d.liste, etat: d.etat, tarifs: tarifsDe(d.etat) });
     montrer(true);
     zonePub.replaceChildren(...etatPublication().filter(Boolean));
-    const marques = new Set(vueCalc.pages.map((p) => p.marque));
-    choixMarque.hidden = marques.size < 2;
-    if (marques.size < 2) m.marque = "";
+    // Les marques que le site publie : « Secret et Taxi », puis chacune seule.
+    const marques = [...new Set(vueCalc.pages.map((p) => p.marque).filter(Boolean))];
+    choixMarque.hidden = marques.length < 2;
+    if (!marques.includes(m.marque)) m.marque = "";
+    if (marques.length > 1 && choixMarque.dataset.marques !== marques.join()) {
+      choixMarque.dataset.marques = marques.join();
+      choixMarque.replaceChildren(h("option", { value: "" }, tr("{a} et {b}", { a: majuscule(marques[0]), b: marques.slice(1).map(majuscule).join(", ") })), ...marques.map((x) => h("option", { value: x }, tr("{marque} seul", { marque: majuscule(x) }))));
+    }
     choixMarque.value = m.marque;
     if (recherche.value !== m.q) recherche.value = m.q;
     const n = comptes(vueCalc, m.marque);

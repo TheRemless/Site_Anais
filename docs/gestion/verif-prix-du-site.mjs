@@ -5,7 +5,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-prix-du-site.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu, retoursApres, horsEtatFinal, exige, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, autour, retoursApres, horsEtatFinal, exige, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -277,7 +277,7 @@ await db.exec(retour);
 ok((await un("select count(*) n from pg_proc where proname like 'prix\\_site%'")).n === 0 && !(await q("select 1 from information_schema.columns where table_name = 'entites' and column_name = 'prix_du_site'")).length, "retour (joué deux fois) : plus de fonction ni de colonne");
 ok((await un("select count(*) n from prestations where id = $1", [T.adulte])).n === 1 && (await un("select count(*) n from bandeaux_site")).n >= 0, "les données de l'outil restent");
 ok((await essaie("anon", null, "select prix_site_publies()")).ok === false, "après le retour, le site ne trouve plus la fonction (il reprend ses fichiers)");
-for (const f of avecRejeu(migrations, M).slice(migrations.indexOf(M))) await db.exec(lire(f));
+for (const f of [M, ...autour(migrations, M).apres]) await db.exec(lire(f));
 ok((await q("select 1 from prix_sites")).length === 1 && (await q("select slug from entites where prix_du_site order by slug")).map((x) => x.slug).join(",") === "secret,taxi", "après le retour, la migration se rejoue et repose le site");
 
 console.log(echecs ? `${echecs} ECHEC(S)` : "verif-prix-du-site : tout passe");

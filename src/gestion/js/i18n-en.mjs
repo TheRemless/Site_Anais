@@ -4784,3 +4784,4 @@ import { EN_CARTES_DECISIONS } from "./i18n-en-cartes-decisions.mjs"; for (const
 // Procédures de l'assistant (migration 310) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_PROCEDURES } from "./i18n-en-procedures.mjs";
 for (const [k, v] of Object.entries(EN_PROCEDURES)) if (!(k in EN)) EN[k] = v;
+import { EN_PRIX_SITE } from "./i18n-en-prix-site.mjs"; for (const [k, v] of Object.entries(EN_PRIX_SITE)) if (!(k in EN)) EN[k] = v; // Prix du site (migration 330)

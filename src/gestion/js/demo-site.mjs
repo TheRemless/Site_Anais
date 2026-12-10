@@ -95,3 +95,45 @@ export function bandeauxDemo({ entites, ajd, uid }) {
     { id: uid(), created_at: debut, updated_at: debut, entite_id: secret.id, cree_par: null, marques: ["secret"], type: "season", modele: "season-until", valeurs: { trip: "sunset-dinner-raft", date: `${String(Number(ajd.slice(0, 4)) + 1)}-01-15`, etiquette: "From 15 Jan" }, texte: `Sunset dinner raft does not run until 15 January ${Number(ajd.slice(0, 4)) + 1}.`, lien: "page", lien_page: "/tours/sunset-dinner-raft/", cible: "produits", sections: [], produits: ["sunset-dinner-raft"], debut, fin: `${Number(ajd.slice(0, 4)) + 1}-01-15T00:00:00+07:00`, fermable: true, priorite: 2, actif: true },
   ].map((b) => ({ ...b, valeurs: { ...b.valeurs, lien_libelle: "See Sunset dinner raft" } }));
 }
+
+// « Prix du site » (migration 330) : un site imaginaire et ses lignes de prix.
+// [page, marque, nom, adresse, lignes [option, ligne, montant des fichiers, libellé du tarif, About], phrases].
+const SITE = [
+  ["4-islands", "secret", "4 Islands", "/tours/4-islands/", [
+    ["Join-in longtail", "Adult", 1200, "4 Islands by longtail, full day"],
+    ["Join-in longtail", "Child, 3 to 9", 800, "4 Islands by longtail, child 3 to 9 years"],
+  ], [
+    ["meta", "4 Islands by longtail from Koh Lanta, beach lunch included. From 1,200 THB.", [0]],
+    ["accueil", "Day trips by boat and transfers from Koh Lanta. 4 Islands from 1,200 THB.", [0]],
+  ]],
+  ["koh-phi-phi", "secret", "Koh Phi Phi", "/tours/koh-phi-phi/", [
+    ["Join-in speedboat", "Adult", 2000, "One Day Trip Koh Phi Phi + Bamboo Island"],
+    ["Join-in speedboat", "Child, 4 to 11", 1000, "One Day Trip Koh Phi Phi + Bamboo Island, child (4-11)"],
+    ["Sunset speedboat", "Adult", 2900, "Phi Phi Bamboo Island + Sunset"],
+    ["Sunset speedboat", "Child, 4 to 11", 1900, "Phi Phi Bamboo Island + Sunset, child (4-11)"],
+  ], [
+    ["meta", "Phi Phi by speedboat from 2,000 THB, or stay for the sunset from 2,900 THB.", [0, 2]],
+    ["faq", "The sunset trip costs 2,900 THB for an adult and 1,900 THB for a child.", [2, 3]],
+  ]],
+  ["koh-rok", "secret", "Koh Rok", "/tours/koh-rok/", [
+    ["Private longtail", "1 to 6 people", 6500, "Koh Rok by private longtail, 1 to 6 people"],
+  ], [["chapeau", "Your own longtail to Koh Rok, 6,500 THB for up to six people.", [0]]]],
+  ["sunset", "secret", "Sunset by longtail", "/tours/sunset/", [["Two hours", "Adult", 650, "Sunset by longtail, 2 hours"]], []],
+  ["night-snorkel", "secret", "Night snorkelling", "/tours/night-snorkelling/", [["Join-in", "Adult", 900, "Night snorkelling trip"]], []],
+  ["kayak", "secret", "Mangrove kayaking", "/tours/mangrove-kayaking/", [["Guided", "Adult", 500, null]], []],
+  ["taxi-krabi-airport", "taxi", "Krabi Airport", "/taxi/krabi-airport-koh-lanta/", [["Krabi Airport to Koh Lanta", "from", 2300, "Krabi Airport", true]], [["faq", "A private car from Krabi Airport starts at about 2,300 THB.", [0]]]],
+  ["taxi-ao-nang", "taxi", "Ao Nang", "/taxi/ao-nang-koh-lanta/", [["Ao Nang to Koh Lanta", "from", 2500, "Ao Nang", true]], []],
+  ["taxi-phuket", "taxi", "Phuket", "/taxi/phuket-koh-lanta/", [["Phuket Airport to Koh Lanta", "from", 4500, "Phuket Airport and town"]], []],
+];
+
+// Les pages telles que le site les publierait, chaque ligne reliée au tarif de la démonstration qui porte son libellé.
+export function pagesSitePrixDemo(prestations) {
+  const trouver = (libelle) => (libelle && (prestations.find((p) => p.libelle === libelle) || {}).id) || null;
+  return SITE.map(([id, marque, nom, url, lignes, phrases]) => {
+    const l = lignes.map(([option, ligne, montant, libelle, about = false]) => ({
+      cle: marque === "taxi" ? `taxi|${id.replace("taxi-", "")}|${ligne}` : `${id}|${option}|${ligne}`,
+      option, ligne, montant, about, prestation: trouver(libelle),
+    }));
+    return { id, marque, nom, url, appel: (l[0] || {}).cle || null, lignes: l, phrases: phrases.map(([ou, texte, cles], i) => ({ id: `${id}#${ou}.${i}`, ou, texte, cles: cles.map((n) => l[n].cle) })) };
+  });
+}

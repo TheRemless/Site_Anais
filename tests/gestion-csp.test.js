@@ -22,7 +22,8 @@ test("CSP de /gestion/* : scripts de l'outil seulement, réseau vers Supabase se
   assert.deepEqual(directive("frame-ancestors"), ["'none'"]);
   assert.deepEqual(directive("worker-src"), ["'self'"]);
   const supabase = "https://lkxqcmzeidlyssoqmqkh.supabase.co";
-  assert.deepEqual(directive("connect-src"), ["'self'", supabase, "wss://lkxqcmzeidlyssoqmqkh.supabase.co"]);
+  // « Prix du site » (migration 330) lit la liste des lignes de prix que le site public publie, en lecture seule.
+  assert.deepEqual(directive("connect-src"), ["'self'", supabase, "wss://lkxqcmzeidlyssoqmqkh.supabase.co", "https://secrettravelandtour.com"]);
   assert.ok(directive("img-src").includes("data:") && directive("img-src").includes("blob:"), "aperçus, PDF et captures");
   // L'adresse de Supabase du code est bien celle que la politique autorise.
   const config = fs.readFileSync(new URL("../src/gestion/js/config.mjs", import.meta.url), "utf8");

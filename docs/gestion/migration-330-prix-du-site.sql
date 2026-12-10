@@ -94,16 +94,16 @@ alter table prix_site_phrases enable row level security;
 alter table prix_site_publications enable row level security;
 revoke all on prix_sites, prix_site_choix, prix_site_phrases, prix_site_publications from public, anon, authenticated;
 
--- Le site qui publie sa liste (rien sur une base sans lui) et ses deux entreprises.
+-- Le site qui publie sa liste (rien sur une base sans lui) et les entreprises de ses marques. Zwald (sur mesure) n'en est pas une.
 insert into prix_sites (site_id, organisation_id, liste_url)
-select s.id, s.organisation_id, 'https://secrettravelandtour.com/prix-site.json' -- code-en-dur: reprise Zwald, le site qui publie sa liste
+select s.id, s.organisation_id, 'https://secrettravelandtour.com/prix-site.json'
 from sites s
-where 'https://secrettravelandtour.com' = any (s.origines) -- code-en-dur: reprise Zwald
+where 'https://secrettravelandtour.com' = any (s.origines)
 on conflict (site_id) do nothing;
 
 update entites e set prix_du_site = true
 from prix_sites p join sites s on s.id = p.site_id
-where e.organisation_id = p.organisation_id and e.slug = any (s.marques) and e.slug in ('secret', 'taxi') and not e.prix_du_site; -- code-en-dur: reprise Zwald, les marques du site
+where e.organisation_id = p.organisation_id and e.slug = any (s.marques) and not e.prix_du_site;
 
 -- 4. Les droits ----------------------------------------------------------------------------------------------------------------------------
 -- Les entreprises dont le site publie les prix.

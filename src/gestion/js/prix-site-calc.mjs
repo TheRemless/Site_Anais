@@ -45,7 +45,7 @@ export function lireListe(json) {
       phrases.push({ id: f.id, ou: texte(f.ou), texte: f.texte, publie: typeof f.texte_publie === "string" ? f.texte_publie : f.texte, cles: f.cles.filter((c) => typeof c === "string") });
     }
     if (!lignes.length && !phrases.length) continue;
-    pages.push({ id: texte(p.id), marque: p.marque === "taxi" ? "taxi" : "secret", nom: texte(p.nom) || texte(p.id), url: texte(p.url), appel: typeof p.appel === "string" ? p.appel : null, lignes, phrases });
+    pages.push({ id: texte(p.id), marque: texte(p.marque), nom: texte(p.nom) || texte(p.id), url: texte(p.url), appel: typeof p.appel === "string" ? p.appel : null, lignes, phrases });
   }
   if (!pages.some((p) => p.lignes.length)) return { erreur: "illisible" };
   return { liste: { publication: typeof json.publication === "string" ? json.publication : null, construitLe: texte(json.construit_le), pages } };
@@ -196,6 +196,9 @@ export function suivreMontants(t, lignes) {
   }
   return texte.split("\u0000").map((x, i) => (i % 2 ? { t: nouveaux[Number(x)], neuf: true } : { t: x, neuf: false })).filter((x) => x.t);
 }
+
+// Une ligne de course (transfert) : ses clés commencent par « taxi| » (contrat avec le site).
+export const estCourse = (cle) => cle.startsWith("taxi|");
 
 // ---------- Filtres et comptes ----------
 export const FILTRES = ["regarder", "ecarts", "sansprix", "tout"];

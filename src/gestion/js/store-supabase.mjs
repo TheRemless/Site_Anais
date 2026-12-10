@@ -875,6 +875,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       }
       return data;
     },
+    // Prix du site (migration 330) : l'état et chaque écriture passent par une fonction de la base, qui contrôle le droit et l'état lu.
+    async prixSite(action, args = {}) {
+      return verifieAvecCode(await sb.rpc(`prix_site_${action}`, args));
+    },
     // Demandes du site et WhatsApp reliés (migration 72). La base vérifie tout et rend { relie, motif, demande | conversation } ;
     // null tant que la fonction manque (l'outil ne relie rien et le dit discrètement).
     async demandeSiteRelier(demandeId, dossierId) {
