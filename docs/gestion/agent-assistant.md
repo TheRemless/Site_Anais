@@ -206,6 +206,8 @@ Cause : le type de voucher, le règlement et le sens d'un trajet sont décidés 
 | `tour_sans_heure` | Sortie sans heure de pickup | seulement si la demande donne une heure |
 | `reglement_fiche` | « Chez nous » alors que la fiche du partenaire dit « sur place » | non, la personne corrige |
 
+**« Tout valider »** ne prend que les cartes sans avertissement (tout ce que montre l'encadré de la carte, repères compris) et dit dans sa confirmation combien restent à valider une par une. Un lieu manquant saisi sur la carte la remet dans le compte.
+
 **Relecture.** Modèle `claude-sonnet-5-5` (`AGENT_MODELE_RELECTURE` pour changer, `aucun` pour l'éteindre), effort `low`, sortie JSON imposée. Seulement les cartes qui créent ou changent une réservation ou de l'argent (`dossier`, `reservation`, `modification`, `annulation`, `argent`). Elle reçoit les derniers messages de la personne, les conversations et dossiers lus, la carte sans identifiants et la simulation, numéros de compte masqués. Les pièces jointes ne lui sont pas envoyées. Estimation (non mesurée sur le vrai modèle) : environ 0,01 $ par carte.
 
 **Jamais bloquante.** Panne, refus, JSON illisible, délai dépassé, plafond du mois atteint ou plus assez de temps : la carte part sans relecture.

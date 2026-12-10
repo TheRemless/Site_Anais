@@ -13,4 +13,5 @@ export const EN_CONTROLES = {
   "Voucher prévu « {v} » : il ne correspond pas à la demande. Vérifiez avec « Vérifier avant ».": "Planned voucher \"{v}\": it does not match the request. Use \"Check first\".",
   "Je vérifie ce que la carte donnera": "Checking what the card will create",
   "Je relis la carte": "Taking a second look at the card",
+  "Les cartes avec un avertissement ({n}) restent à valider une par une.": "Cards with a warning ({n}) stay to be approved one by one.",
 };
