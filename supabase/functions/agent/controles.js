@@ -47,6 +47,11 @@ export const servicesDeCarte = (carte) => (carte && carte.donnees ? (carte.genre
 // demande, seule (un seul service : le message entier parle de lui), partenairesDe(entiteId), voitNom(entiteId), clients, memo }.
 const ou = (x, l) => (x.services.length > 1 ? `Service ${l.index + 1} : ` : "");
 const texteDe = (s) => [s && s.texte, s && s.note_interne, s && s.remarque_voucher].filter(Boolean).join(" · ");
+// Les lieux de la carte (hôtel, pickup, dépose) ne désignent pas un prestataire, même quand ils en partagent le nom.
+function sansLieux(texte, carte, services) {
+  const lieux = [((carte.donnees || {}).client || {}).hotel, ...services.flatMap((s) => [s.lieu_pickup, s.de, s.vers])].filter((v) => String(v || "").trim().length >= 4);
+  return lieux.sort((a, b) => b.length - a.length).reduce((t, v) => t.split(plat(v)).join(" "), plat(texte));
+}
 
 export const CONTROLES = [
   {
@@ -56,7 +61,7 @@ export const CONTROLES = [
         const s = x.services[l.index] || {};
         if (!l.hors_catalogue || l.partenaire_id) return [];
         const textes = [texteDe(s), x.seule ? x.demande : ""].join("\n");
-        const cites = prestatairesCites(textes, x.partenairesDe(l.entite_id));
+        const cites = prestatairesCites(sansLieux(textes, x.carte, x.services), x.partenairesDe(l.entite_id));
         const personnes = personnesNommees(textes);
         if (!cites.length && !personnes.length) return [];
         const qui = cites.length ? (x.voitNom(l.entite_id) ? `« ${cites[0].nom} », un partenaire de la liste` : "un partenaire de la liste") : `« ${personnes[0]} »`;
@@ -71,7 +76,7 @@ export const CONTROLES = [
       const faits = [];
       const dits = new Set();
       const juger = (l, texte) => {
-        const cites = prestatairesCites(texte, x.partenairesDe(l.entite_id));
+        const cites = prestatairesCites(sansLieux(texte, x.carte, x.services), x.partenairesDe(l.entite_id));
         if (!cites.length || cites.some((p) => (x.seule || l.partenaire_id ? p.id === l.partenaire_id : poses.has(p.id)))) return;
         if (cites.some((p) => dits.has(p.id))) return;
         cites.forEach((p) => dits.add(p.id));
@@ -88,16 +93,18 @@ export const CONTROLES = [
     code: "voucher_sans_rapport",
     verifier(x) {
       return x.lignes.flatMap((l) => {
-        // Un trajet du catalogue dit lui-même s'il va par l'eau ou par la route.
-        if (!l.voucher || l.famille === "trajet") return [];
+        // Un trajet du catalogue dit lui-même s'il va par l'eau ou par la route. Seulement là où le modèle de voucher s'imprime.
+        if (!l.voucher || l.famille === "trajet" || (l.papier && l.papier !== "voucher")) return [];
         const s = x.services[l.index] || {};
         const service = plat(texteDe(s));
+        const demande = x.seule ? plat(x.demande) : "";
         const tout = plat([x.seule ? x.demande : "", texteDe(s)].join("\n"));
-        // La mer se lit d'abord dans les mots de la personne : une carte qui écrit « boat tour » d'elle-même ne se justifie pas toute seule.
-        const source = x.seule && x.demande.trim() ? plat(x.demande) : service;
-        const parLaRoute = MOTS_ROUTE.test(tout) || prestatairesCites(tout, x.partenairesDe(l.entite_id)).some(roule);
+        const routeDite = (t) => MOTS_ROUTE.test(t) || prestatairesCites(t, x.partenairesDe(l.entite_id)).some(roule);
+        const parLaRoute = routeDite(tout);
+        // Une carte qui écrit « boat tour » d'elle-même ne se justifie pas toute seule quand les mots de la personne parlent de route.
+        const mer = MOTS_BATEAU.test(demande) || (!routeDite(demande) && MOTS_BATEAU.test(service));
         let pourquoi = "";
-        if ((l.voucher === "bateau" || l.voucher === "billet") && parLaRoute && !MOTS_BATEAU.test(source)) pourquoi = "la demande parle de route (chauffeur, taxi, van) et d'aucun bateau";
+        if ((l.voucher === "bateau" || l.voucher === "billet") && parLaRoute && !mer) pourquoi = "la demande parle de route (chauffeur, taxi, van) et d'aucun bateau";
         else if (l.voucher === "transfert" && MOTS_SORTIE.test(tout) && !MOTS_TRANSFERT.test(tout)) pourquoi = "la demande parle d'un tour ou d'une journée, pas d'un transfert";
         else if ((l.voucher === "bateau" || l.voucher === "activite") && MOTS_TRANSFERT.test(service) && !MOTS_SORTIE.test(service)) pourquoi = "le service est un transfert";
         if (!pourquoi) return [];
@@ -139,7 +146,7 @@ export const CONTROLES = [
     code: "tour_sans_heure",
     verifier(x) {
       return x.lignes
-        .filter((l) => (l.voucher === "activite" || l.voucher === "bateau") && !l.heure_pickup)
+        .filter((l) => (l.voucher === "activite" || l.voucher === "bateau") && l.papier !== "aucun" && !l.heure_pickup)
         .map((l) => {
           const retenir = x.seule && /\b(?:[01]?\d|2[0-3])\s?(?:h|:)\s?[0-5]?\d?\b/i.test(x.demande);
           return { service: l.index, retenir, message: `${ou(x, l)}la sortie n'a pas d'heure de pickup. ${retenir ? "La demande donne une heure : reprends-la dans « heure_pickup »." : "Demande-la seulement si elle manque pour le voucher."}` };

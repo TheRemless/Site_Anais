@@ -100,7 +100,7 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
       }
       if (reponse.stop_reason !== "tool_use" || !appelsOutils.length) break;
       // Les outils d'un même tour s'exécutent ensemble ; leurs résultats repartent dans un seul message.
-      const resultats = await Promise.all(
+      const joues = await Promise.all(
         appelsOutils.map(async (b) => {
           if ((outils && !outils.some((o) => o.name === b.name)) || b.name === OUTIL_AMELIORATION) return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify({ erreur: "outil_non_permis" }), is_error: true };
           await envoyer({ t: "etape", outil: b.name });
@@ -111,11 +111,21 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
           if (r.vouchers) await envoyer({ t: "vouchers", vouchers: r.vouchers });
           // Un souvenir retenu (outil retenir, migration 186) : « Retenu : … » sous la réponse, avec Oublier.
           if (r.souvenir) await envoyer({ t: "souvenir", souvenir: r.souvenir });
-          // Une carte passe par le gardien : relue, puis affichée ou retenue pour être corrigée.
-          const sortie = r.carte ? await cartes.carte(r, tour) : r;
-          return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify(sortie.contenu), ...(sortie.erreur ? { is_error: true } : {}) };
+          return { b, r, problemes: r.carte ? await cartes.relire(r) : null };
         })
       );
+      // Les cartes passent par le gardien une à une, dans l'ordre des appels : affichée, ou retenue pour être corrigée.
+      const resultats = [];
+      for (const joue of joues) {
+        // Un outil refusé a déjà son résultat.
+        if (joue.type === "tool_result") {
+          resultats.push(joue);
+          continue;
+        }
+        const { b, r, problemes } = joue;
+        const sortie = r.carte ? await cartes.carte(r, tour, problemes) : r;
+        resultats.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(sortie.contenu), ...(sortie.erreur ? { is_error: true } : {}) });
+      }
       await garder("user", resultats);
     }
     return { statut, dernierTexte };

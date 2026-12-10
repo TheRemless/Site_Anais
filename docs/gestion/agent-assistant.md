@@ -191,13 +191,13 @@ Cause : le type de voucher, le règlement et le sens d'un trajet sont décidés 
 | Résultat de `proposer_dossier` et `proposer_reservation` | La même « simulation » et les « controles », même sans appel à `simuler_creation` |
 | Contrôles (`controles.js`) | Déterministes, un code chacun, repris sur la carte pour la personne |
 | Relecture (`relecture.js`) | Un second modèle compare le message, la carte et la simulation, et rend `{ ok, problemes[] }` |
-| Carte retenue (`retenue.js`) | Une carte à corriger n'est pas montrée : le modèle la refait, la nouvelle la remplace. Jamais refaite, elle s'affiche avec ses points |
+| Carte retenue (`retenue.js`) | Une carte à corriger n'est pas montrée : le modèle la refait, la nouvelle la remplace. Jamais refaite, elle s'affiche avec ses points. Seule sa correction la remplace (même client, ou même dossier, date et service) : dans le doute les deux s'affichent. Les cartes d'argent ne sont jamais retenues. Les cartes s'enregistrent dans l'ordre demandé |
 
 **La simulation ne recopie aucune règle.** `src/gestion/js/agent-simulation.mjs` appelle les fonctions que l'écran appelle, regroupées dans `supabase/functions/agent/simulation-ecran.js` par `node scripts/regrouper-simulation.mjs` (à relancer après tout changement d'un calcul importé, un test le vérifie). `tests/gestion-agent-simulation.test.js` compare, sur la démo, la simulation à la réservation réellement écrite. Elle ne sait pas : la zone de pickup d'après l'hôtel, la fiche d'un client déjà connu, la demande du site liée à un message de page, les corrections faites sur la carte.
 
 | Code | Relevé | Retient la carte |
 |---|---|---|
-| `voucher_sans_rapport` | Bateau pour un tour par la route, transfert pour une journée, sortie pour un transfert | oui |
+| `voucher_sans_rapport` | Bateau pour un tour par la route, transfert pour une journée, sortie pour un transfert. Seulement où le modèle de voucher s'imprime (ni Taxi ni agence) | oui |
 | `prestataire_non_pose` | Chauffeur ou prestataire nommé, service hors catalogue sans partenaire | oui si le partenaire est dans la liste |
 | `prestataire_different` | Le prestataire nommé n'est pas celui du service | oui |
 | `pickup_egal_depose` | Même lieu aux deux bouts d'un transfert | oui |

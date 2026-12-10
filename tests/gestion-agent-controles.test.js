@@ -241,19 +241,55 @@ test("carte retenue : plus de retenue quand le temps manque, la carte part tout 
   assert.equal(j.cartes.length, 1);
 });
 
-test("carte retenue : un dossier remplacé par un ajout au dossier existant ne revient pas", () => {
-  const d = { genre: "dossier", donnees: { client: { nom: "Camille Exemple" }, services: [{ date: "2026-12-27" }] } };
-  assert.equal(remplace({ genre: "reservation", donnees: { dossier_id: "x", service: { date: "2026-12-27" } } }, d, true), true);
-  assert.equal(remplace({ genre: "reservation", donnees: { dossier_id: "x", service: { date: "2026-12-29" } } }, d, true), false);
-  assert.equal(remplace({ genre: "dossier", donnees: { client: { nom: "Exemple Camille" }, services: [] } }, d, false), true);
-  assert.equal(remplace({ genre: "dossier", donnees: { client: { nom: "Une Autre" }, services: [] } }, d, false), false);
+test("carte retenue : seule sa correction la remplace ; dans le doute les deux s'affichent, jamais une carte perdue", () => {
+  const s = (o = {}) => ({ date: "2026-12-27", heure_pickup: "09:00", texte: "Full day tour", ...o });
+  const d = (nom, services = [s()], o = {}) => ({ genre: "dossier", donnees: { client: { nom, telephone: "", ...o }, services } });
+  const r = (dossier_id, service = s()) => ({ genre: "reservation", donnees: { dossier_id, service } });
+  assert.equal(remplace(d("Exemple Camille"), d("Camille Exemple")), true);
+  assert.equal(remplace(d("Camille Exemple"), d("Camille")), true, "nom complété, même date");
+  assert.equal(remplace(d("Camille Autre", [s()], { telephone: "+41 79 000 00 01" }), d("C. A.", [s()], { telephone: "0790000001" })), true);
+  assert.equal(remplace(d("Une Autre"), d("Camille Exemple")), false, "un autre client, même seule retenue");
+  assert.equal(remplace(r("x"), r("x")), true);
+  assert.equal(remplace(r("x", s({ date: "2026-12-29" })), r("x")), false, "un autre jour du même dossier");
+  assert.equal(remplace(r("x", s({ heure_pickup: "15:00", texte: "Transfer" })), r("x")), false, "un autre service du même jour");
+  assert.equal(remplace(r("y"), r("x")), false);
+  assert.equal(remplace(r("x"), d("Camille Exemple"), { dossierExistant: true }), true, "la fiche existait : refait en ajout au dossier");
+  assert.equal(remplace(r("x"), d("Camille Exemple")), false);
+});
+
+test("cartes enregistrées dans l'ordre des appels, même quand la seconde est relue avant la première", async () => {
+  const lent = () => new Promise((ok) => setTimeout(() => ok({ content: [{ type: "text", text: JSON.stringify({ ok: true, problemes: [] }) }], stop_reason: "end_turn", usage: {} }), 40));
+  const vite = () => ({ content: [{ type: "text", text: JSON.stringify({ ok: true, problemes: [] }) }], stop_reason: "end_turn", usage: {} });
+  const premier = seulJuste();
+  premier.content.push(appelOutil("c", "proposer_dossier", dossier([juste()], { client_nom: "Seconde Cliente" })));
+  const j = await jouer([premier, dit("ok")], { verdicts: [lent, vite] });
+  assert.deepEqual(j.cartes.map((k) => k.donnees.client.nom), ["Cliente Relecture", "Seconde Cliente"]);
+});
+
+test("carte retenue que la base refuse à la fin : la personne en est avertie", async () => {
+  const j = await jouer([faux(), dit("ok")], { tourner: { garderCarte: async () => null } });
+  assert.ok(j.evenements.some((e) => e.t === "erreur" && e.erreur === "indisponible"));
+});
+
+test("contrôles : un vrai tour en bateau avec un message court, un hôtel au nom d'un partenaire, Taxi et agence : rien à tort", async () => {
+  const court = await propose([service({ ref: refDe("P", bateau.id), texte: "4 islands boat tour, pickup by van" })], {}, ctx({ demandePersonne: "ok fais le dossier, 6900" }));
+  assert.ok(!codes(court).includes("voucher_sans_rapport"), JSON.stringify(court.contenu.controles));
+  await partenaire("Paradis Tours");
+  const hotel = await propose([service({ ref: refDe("P", bateau.id), texte: "4 islands boat tour", lieu_pickup: "Paradis Resort" })], { hotel: "Paradis Resort" }, ctx({ demandePersonne: "4 islands boat tour from Paradis Resort, 09h, 6900" }));
+  assert.deepEqual(codes(hotel), [], JSON.stringify(hotel.contenu.controles));
+  const carte = { genre: "dossier", donnees: { client: { nom: "Cliente Exemple" }, services: [service()] } };
+  for (const papier of ["confirmation", "aucun"]) {
+    const simulation = { services: [{ index: 0, papier, voucher: "bateau", sens: "activite", heure_pickup: "09:00", montant: 6900, hors_catalogue: false }] };
+    assert.deepEqual(await controler(carte, simulation, ctx({ demandePersonne: "Taxi tour, 09h" }), memo(["Taxi tour"])), [], papier);
+  }
 });
 
 test("carte d'argent : relue, jamais retenue (deux cartes d'argent s'empileraient)", async () => {
   const { gardien } = await import("../supabase/functions/agent/retenue.js");
   const gardees = [];
   const g = gardien({ relecture: { anthropic: { beta: { messages: { create: async () => ({ content: [{ type: "text", text: JSON.stringify({ ok: false, problemes: [{ champ: "montant", message: "Montant différent." }] }) }], stop_reason: "end_turn", usage: {} }) } } } }, messages: [{ role: "user", content: [{ type: "text", text: "x" }] }], appels: [], garderCarte: async (c) => (gardees.push(c), c), envoyer: async () => {}, debut: Date.now(), maintenant: () => Date.now(), toursMax: 10 });
-  const r = await g.carte({ carte: { genre: "argent", titre: "t", donnees: {}, avertissements: [] }, contenu: { etat: "carte_affichee" } }, 0);
+  const joue = { carte: { genre: "argent", titre: "t", donnees: {}, avertissements: [] }, contenu: { etat: "carte_affichee" } };
+  const r = await g.carte(joue, 0, await g.relire(joue));
   assert.equal(gardees.length, 1);
   assert.deepEqual(gardees[0].avertissements, ["relecture:Montant différent."]);
   assert.equal(r.contenu.relecture.length, 1);

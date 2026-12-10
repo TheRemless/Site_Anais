@@ -3767,6 +3767,8 @@ function resultat(b, r, { index, texte = "", montant, originePrix = "", horsCata
     index,
     texte,
     entite_id: b.entiteId || null,
+    // Ce que l'entreprise imprime : un voucher par modèle (Secret), une Booking confirmation pour tout (Taxi), rien (agence).
+    papier: b.courses ? "confirmation" : b.avecVoucher ? "voucher" : "aucun",
     date: r.date_service || "",
     heure_pickup: r.heure_pickup || "",
     voucher: type,

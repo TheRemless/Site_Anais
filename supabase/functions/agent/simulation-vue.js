@@ -25,7 +25,7 @@ export function vuePourModele(simulation, carte, ctx = {}, partenaires = []) {
       service: l.index + 1,
       texte: l.texte,
       ...(entreprise ? { entreprise } : {}),
-      voucher: libelleVoucher(l.voucher),
+      voucher: l.papier === "confirmation" ? "Booking confirmation" : l.papier === "aucun" ? "aucun (cette entreprise n'en imprime pas)" : libelleVoucher(l.voucher),
       ...(SENS[l.sens] ? { sens: SENS[l.sens] } : {}),
       ...(l.libelle !== undefined
         ? {
