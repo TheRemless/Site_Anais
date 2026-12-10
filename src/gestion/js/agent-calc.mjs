@@ -692,6 +692,11 @@ export function dossierRemplace(c, toutes = []) {
   return toutes.slice(i + 1).some((x) => {
     if (!x || x.genre !== "dossier" || x.statut === "ecartee" || !x.donnees || x.donnees.course) return false;
     if (simple(x.donnees.client && x.donnees.client.nom) !== nom) return false;
+    // Deux clients de même prénom : un téléphone ou un hôtel connu des deux côtés et différent dit deux personnes.
+    const a = c.donnees.client || {};
+    const b = x.donnees.client || {};
+    const tel = (t) => String(t || "").replace(/\D/g, "");
+    if ((tel(a.telephone) && tel(b.telephone) && tel(a.telephone) !== tel(b.telephone)) || (simple(a.hotel) && simple(b.hotel) && simple(a.hotel) !== simple(b.hotel))) return false;
     const siennes2 = clesServices(x.donnees);
     return siennes.every((k) => siennes2.includes(k));
   });

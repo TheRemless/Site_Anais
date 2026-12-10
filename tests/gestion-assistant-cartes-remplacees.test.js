@@ -28,6 +28,17 @@ test("un autre jour, un autre service ou un autre client ne remplace rien", () =
     assert.equal(dossierRemplace(base, [base, autre]), false);
 });
 
+test("deux Olivier d'hôtels ou de téléphones différents ne se remplacent pas ; un hôtel ou un numéro inconnu d'un côté ne les sépare pas", () => {
+  const avec = (id, client) => carte(id, { donnees: { client: { nom: "Olivier", ...client }, services: [service()] } });
+  const a = avec("a", { hotel: "Lanta Cottage" });
+  assert.equal(dossierRemplace(a, [a, avec("b", { hotel: "Royal Lanta" })]), false);
+  const t = avec("a", { telephone: "+66 81 234 5678" });
+  assert.equal(dossierRemplace(t, [t, avec("b", { telephone: "+66 81 999 0000" })]), false);
+  assert.equal(dossierRemplace(a, [a, avec("b", { hotel: "lanta cottage" })]), true, "même hôtel, casse différente");
+  assert.equal(dossierRemplace(a, [a, avec("b", {})]), true, "hôtel inconnu sur la plus récente");
+  assert.equal(dossierRemplace(t, [t, avec("b", { telephone: "0066812345678" })]), false, "formats différents du même numéro : prudence, rien n'est bloqué à tort");
+});
+
 test("la plus récente doit reprendre tous les services de l'ancienne", () => {
   const deux = carte("a", { donnees: { client: { nom: "Olivier" }, services: [service(), service({ texte: "Transfer", date: "2026-12-11" })] } });
   const un = carte("b");
