@@ -228,7 +228,7 @@ ok(voit("trajets", id(100), 100), "témoin : sans le déclencheur, la collègue 
 await db.exec("alter table trajets enable trigger tenir_a_jour");
 
 // ---------- 4. L'écran publié avant la migration, ou après son retour ----------
-horsEtatFinal("retour-322 joué : l'écran doit continuer sans la colonne", 3);
+horsEtatFinal("retour-322 joué : l'écran doit continuer sans la colonne", 4);
 await db.exec(lire("retour-322-catalogue-dates.sql"));
 await db.exec(lire("retour-322-catalogue-dates.sql"));
 const clientC = client(id(1));
@@ -242,6 +242,20 @@ ok(clientC.lectures.filter((l) => l.t === "trajets").length === 1, "la colonne a
 await B.inserer("trajets", { entite_id: E.id, partenaire_id: P2, de: "A", vers: "C", prix_adulte: 100 });
 c2 = await C.charger({ ancien: c2 });
 ok(c2.trajets.some((x) => x.vers === "C"), "un trajet ajouté se voit encore au nombre de lignes");
+// L464-02 : une sauvegarde exportée pendant que la 322 était posée porte updated_at sur des tables qui ne l'ont plus.
+const LE = "2026-12-01T00:00:00+00:00", commun = { entite_id: E.id, updated_at: LE };
+const sauvegarde = {
+  partenaires: [{ ...commun, id: id(300), nom: "Restauré", categorie: "bateau" }],
+  partenaires_prives: [{ ...commun, id: id(301), partenaire_id: id(300), paiement: "x" }],
+  prestations: [{ ...commun, id: id(302), partenaire_id: id(300), famille: "excursion", libelle: "Sortie restaurée", prix_vente: 900 }],
+  prestations_nets: [{ ...commun, id: id(303), prestation_id: id(302), net: 600 }],
+  trajets: [{ ...commun, id: id(304), partenaire_id: id(300), de: "A", vers: "Restauré", prix_adulte: 200 }],
+  trajets_nets: [{ ...commun, id: id(305), trajet_id: id(304), net_adulte: 150 }],
+};
+let refusImport = "";
+try { await B.importer(sauvegarde); } catch (e) { refusImport = e.message; }
+const [arrives] = await q("select (select count(*) from partenaires_prives where partenaire_id = $1)::int + (select count(*) from prestations_nets where prestation_id = $2)::int + (select count(*) from trajets_nets where trajet_id = $3)::int n", [id(300), id(302), id(304)]);
+ok(refusImport === "" && arrives.n === 3, `L464-02 : cette sauvegarde s'importe encore après le retour de la 322${refusImport ? " ; " + refusImport : ""}`);
 await db.exec(lire(M));
 ok((await sansSuivi(gardees)).length === 0, "la 322 rejouée après son retour remet le mécanisme");
 

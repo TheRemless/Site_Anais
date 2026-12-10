@@ -69,6 +69,9 @@ const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise
 const CATALOGUE = ["partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets"];
 // Toutes ont une colonne `updated_at` tenue par la base (trajets, nets et données privées : migration 322, vérifié par verif-synchro-catalogue.mjs).
 const AVEC_DATE = CATALOGUE;
+// Ces quatre-là n'ont la colonne qu'avec la migration 322, et la base la remplit seule : l'import ne l'envoie pas. Sans cela, une sauvegarde
+// exportée avec elle serait refusée après un retour de la migration, une table sur deux déjà écrite (L464-02).
+const DATE_DE_LA_BASE = ["partenaires_prives", "prestations_nets", "trajets", "trajets_nets"];
 const CATALOGUE_AGE_MAX = 15 * 60 * 1000;
 // Après un changement vu, le catalogue est relu encore pendant ce temps : une écriture commencée avant lui mais validée après sa lecture (un
 // import) porte une date plus ancienne, que le marqueur ne montre pas (R464-02). Une écriture de l'écran dure au plus 8 s dans la base.
@@ -2203,6 +2206,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       // Ordre imposé par les clés étrangères.
       for (const t of TABLES) {
         let rows = tables[t] || [];
+        if (DATE_DE_LA_BASE.includes(t)) rows = rows.map(({ updated_at: _, ...r }) => r);
         // Une sauvegarde porte les nets dans le contenu des documents : à l'import ils vont dans documents_nets, pas dans le contenu.
         const nets = [];
         if (t === "documents") {
