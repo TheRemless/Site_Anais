@@ -453,14 +453,43 @@ export const lireUnite = (brut) => {
 // Le prix est-il celui d'un groupe ? Lu dans l'en-tête de la colonne du prix (« Price per boat », « Prix par groupe », « Adult price ») : il
 // vaut pour les lignes sans unité. Un en-tête qui ne dit rien (« Price ») ne décide de rien (R445-04).
 export const uniteDeLEntete = (entete) => {
-  const n = ` ${normaliserEntete(entete)} `;
-  for (const [motif, u] of [[/ (adultes?|adults?) /, "pp"], [/ (personnes?|persons?|pers|pax|pp|participants?|head) /, "pp"], [/ (bateau|boat) /, "boat"], [/ (vehicule|vehicle|car|van|minivan|voiture|cab) /, "veh"], [/ (groupe|group|total|prive|private|charter) /, "grp"], [/ (jour|day) /, "day"], [/ session /, "ses"]]) if (motif.test(n)) return u;
+  const n = normaliserEntete(entete);
+  // « Prix pour 2 personnes » n'est pas un prix par personne. « Day tour price », « Boat trip price » nomment la sortie : il faut « par » (R445-11).
+  if (/\d/.test(n)) return "";
+  // « Price per boat (all persons) », « Price/boat (all pax) », « Price per group of persons » disent les deux : on demande plutôt que de multiplier
+  // par les personnes.
+  if (/\b(adultes?|adults?|personnes?|persons?|pers|pax|pp|participants?|head)\b/.test(n) && /\b(bateau|boat|vehicule|vehicle|car|van|minivan|voiture|cab|groupe|group)\b/.test(n)) return "";
+  for (const [motif, u] of [
+    [/\b(adultes?|adults?|personnes?|persons?|pers|pax|pp|participants?|head)\b/, "pp"],
+    [/\b(par|per) (bateau|boat)\b/, "boat"],
+    [/\b(par|per) (vehicule|vehicle|car|van|minivan|voiture|cab)\b/, "veh"],
+    [/\b(par|per) (groupe|group)\b|^(groupe?|total|private) (price|rate)$|^(prix|tarif) (groupe|total|prive)$/, "grp"],
+    [/\b(par|per) (jour|day)\b/, "day"],
+    [/\b(par|per) session\b/, "ses"],
+  ]) if (motif.test(n)) return u;
   return "";
 };
-// Un tarif dont le nom annonce un prix de groupe : une capacité (« 1 to 8 people », « jusqu'à 8 pers ») ou une prestation privée. Il a sa propre
-// question dans l'aperçu, par groupe d'office : multiplié par les personnes, un bateau à 3 500 en coûterait 7 000 à deux.
-const GROUPE_ANNONCE = /\b1 ?(?:to|a|-|–) ?\d{1,2}\b|\b(?:up to|jusqu ?a) \d{1,2}\b|\b(?:private|privee?s?|privatif|privative|charter|exclusive|whole boat|bateau entier)\b/;
-export const annonceUnGroupe = (v) => GROUPE_ANNONCE.test(sansAccents([v.libelle, v.libelle_en, v.groupe].filter(Boolean).join(" ")).toLowerCase().replace(/['’]/g, " "));
+// Un tarif dont le nom annonce un prix de groupe : une capacité (« 1 to 8 people », « jusqu'à 8 pers », « Van up to 6 ») ou une prestation privée. Il a
+// sa propre question dans l'aperçu, par groupe d'office : multiplié par les personnes, un bateau à 3 500 en coûterait 7 000 à deux.
+// Une durée (« 1 to 2 hours », « 1 à 3 jours ») ou une distance n'est pas une capacité : le nombre est suivi de personnes, ou, chez un bateau ou un
+// véhicule, de tout sauf d'une durée, d'une distance, d'un nombre d'îles ou d'un âge (« Longtail up to 6 - Hong Islands » reste un prix de groupe). Dans
+// le doute chez un engin, c'est un groupe : la question reste à l'écran, alors que « par personne » multiplierait sans rien dire.
+const PRIVE = /\b(?:private|privee?s?|privatif|privative|charter|exclusive|whole boat|bateau entier)\b/;
+const ETENDUE = "(?:\\b1 ?(?:to|a|-|–) ?\\d{1,2}|\\b(?:up to|jusqu ?a) \\d{1,2})";
+const CAPACITE = new RegExp(`${ETENDUE} ?(?:people|ppl|persons?|personnes?|pers|pax|guests?|passengers?|passagers?|participants?|adults?|adultes?|voyageurs?|travell?ers?)\\b`);
+// Après le nombre : une durée, une distance, des choses comptées au pluriel ou un âge. Le tiret ne compte que collé au mot (« 2-hour ») : « up to 10 -
+// Day trip » annonce toujours un groupe, comme « up to 6 Island hopping ».
+const PAS_DES_PERSONNES = "h|hr|hrs|hours?|heures?|min|mins|minutes?|days|jours|nights|nuits|weeks|semaines|months|mois|km|kms|m|meters?|metres?|miles?|islands|iles|isles|bays|beaches|plages|stops|spots|sites|dives|plongees|years|yrs|ans";
+const ETENDUE_SEULE = new RegExp(`${ETENDUE}(?![0-9:%]|[.,]\\d|[ -]?(?:${PAS_DES_PERSONNES})\\b)`);
+const ENGIN = /\b(?:boat|speedboat|longtail|catamaran|yacht|bateau|voilier|van|minivan|minibus|car|jeep|voiture|vehicle|vehicule)\b/;
+export const annonceUnGroupe = (v) => {
+  const t = sansAccents([v.libelle, v.libelle_en, v.groupe].filter(Boolean).join(" ; ")).toLowerCase().replace(/['’]/g, " ");
+  return PRIVE.test(t) || CAPACITE.test(t) || (ENGIN.test(t) && ETENDUE_SEULE.test(t));
+};
+// Une location, un transfert ou un frais comptent une fois d'habitude (R445-12) : ils ne suivent pas la réponse donnée pour les excursions. Leur question
+// propose « compté une fois », qui laisse le tarif sans unité, comme ceux qu'on saisit à la main.
+const FAMILLES_UNE_FOIS = ["location", "transfert", "frais"];
+export const UNE_FOIS = "une_fois";
 export const UNITES_IMPORT = ["pp", "ad", "grp", "boat", "veh", "day", "ses"];
 export const uniteProposee = (choisie = "", sinon = "pp") => (UNITES_IMPORT.includes(choisie) ? choisie : sinon);
 
@@ -471,7 +500,7 @@ const LONGUEURS = { nom: 150, prenom: 100, civilite: 30, adresse: 500, notes: 50
 // Prépare chaque ligne du fichier (sans l'en-tête) : { n, valeurs (ce qui part en base), erreurs (codes), resume (pour l'aperçu) }.
 // `n` est le numéro de la ligne dans le tableur (l'en-tête est la ligne 1). Les erreurs viennent des mêmes règles que la base ;
 // la base refait tout à l'envoi et c'est son classement qui compte.
-export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = [], ordres = {}, decalage = 0, uniteDefaut = "", uniteGroupe = "" } = {}) {
+export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = [], ordres = {}, decalage = 0, uniteDefaut = "", uniteGroupe = "", uniteAutres = "" } = {}) {
   const cibles = ciblesImport(objet, defs);
   const colonnes = Object.fromEntries(choix.map((c, i) => [c, i]).filter(([c]) => c));
   // Une apostrophe posée devant « = + - @ » par un export neutralisé (le modèle, un compte rendu) est retirée à la lecture.
@@ -533,11 +562,13 @@ export function preparerLignes(lignes, choix, objet, { indicatif = "", defs = []
       else v.famille = fam;
       const uni = lireUnite(cell(l, "unite"));
       if (uni === null) erreurs.push(["unite", { valeur: cell(l, "unite") }]);
-      else v.unite = uni || (annonceUnGroupe(v) ? uniteProposee(uniteGroupe, "grp") : uniteProposee(uniteDefaut));
+      else {
+        uniteSupposee = uni === "" && (annonceUnGroupe(v) ? "groupe" : FAMILLES_UNE_FOIS.includes(v.famille) ? UNE_FOIS : "personne");
+        v.unite = uni || (uniteSupposee === "groupe" ? uniteProposee(uniteGroupe, "grp") : uniteSupposee === UNE_FOIS ? uniteProposee(uniteAutres, "") : uniteProposee(uniteDefaut));
+      }
       // « personne » : la réponse vient de la question générale. Ni l'en-tête, ni le nom, ni la personne n'ont tranché : l'unité reste à demander, l'écran
       // n'importe pas sans réponse (R445-04). « Par personne » n'est là que pour ne jamais partir vide si un autre appelant l'oubliait.
-      uniteSupposee = uni === "" && (annonceUnGroupe(v) ? "groupe" : "personne");
-      uniteADemander = uniteSupposee === "personne" && !UNITES_IMPORT.includes(uniteDefaut);
+      uniteADemander = (uniteSupposee === "personne" && !UNITES_IMPORT.includes(uniteDefaut)) || (uniteSupposee === UNE_FOIS && ![...UNITES_IMPORT, UNE_FOIS].includes(uniteAutres));
       for (const k2 of ["prix_vente", "prix_enfant", "net", "net_enfant"]) {
         const x = lireNombre(cell(l, k2));
         if (x === null || (typeof x === "number" && (x < 0 || x >= 1e9))) erreurs.push(["montant", { champ: k2, valeur: cell(l, k2) }]);
