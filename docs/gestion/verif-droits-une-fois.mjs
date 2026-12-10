@@ -234,7 +234,7 @@ console.log("== Rejeu et retour de la 320 ==");
 const pose = await politiques();
 await db.exec(lire(M320));
 ok((await politiques()) === pose, "rejouée, la 320 ne change rien");
-horsEtatFinal("retours de la 320 et de la 321, garde de leur ordre, politique changée exprès", 5);
+horsEtatFinal("retours de la 320 et de la 321, leurs gardes : ordre, politiques et fonctions changées exprès", 6);
 await db.exec(lire("retour-320-droits-une-fois.sql"));
 ok((await politiques()) === origine, "le retour remet chaque politique dans son écriture d'avant, au caractère près");
 ok((await q("select count(*)::int n from pg_proc where pronamespace = 'public'::regnamespace and proname in ('entites_avec', 'entites_voit_tout', 'entites_membre', 'entites_administrees', 'entites_banque', 'entites_organisation', 'whatsapp_organisation_lue')"))[0].n === 0, "le retour retire les sept fonctions");
@@ -254,6 +254,43 @@ await db.exec(`alter policy "lire les trajets ORS" on trajets_ors using (a_permi
 await db.exec(lire(M320));
 ok((await politiques()) === pose, "remise en place après le retour : mêmes politiques");
 
+// Une migration ou un retour qui refuse : le message, ou "" s'il passe. La transaction refusée est refermée.
+async function refusDe(f) {
+  try { await db.exec(lire(f)); return ""; } catch (e) { await db.exec("rollback"); return e.message; }
+}
+const qualDe = async (t, n) => (await db.query("select qual from pg_policies where schemaname = 'public' and tablename = $1 and policyname = $2", [t, n])).rows[0].qual;
+const definition = async (f) => (await db.query("select pg_get_functiondef($1::regprocedure) d", [f])).rows[0].d;
+// L440-04 : une fonction posée depuis appelle une liste, le retour la casserait.
+await db.exec(`create function zz_suivante() returns bigint language plpgsql security definer set search_path = public as $$ begin return cardinality(entites_avec('dossiers.lire')); end $$`);
+let message = await refusDe("retour-320-droits-une-fois.sql");
+ok(/zz_suivante/.test(message) && (await politiques()) === pose, "L440-04 : retour-320 refusé tant qu'une fonction posée depuis appelle une liste, rien ne change");
+await db.exec("drop function if exists zz_suivante()");
+// D440-04 : une politique durcie depuis, le retour la remettrait large.
+const joints = await qualDe("pieces_jointes", "lire les pièces jointes");
+await db.exec(`alter policy "lire les pièces jointes" on pieces_jointes using (false)`);
+message = await refusDe("retour-320-droits-une-fois.sql");
+ok(/changé depuis/.test(message) && (await qualDe("pieces_jointes", "lire les pièces jointes")) === "false", "D440-04 : retour-320 refusé si une politique qu'il réécrit a changé depuis");
+await db.exec(`alter policy "lire les pièces jointes" on pieces_jointes using (${joints})`);
+// D440-03 : une fonction de droit durcie avant la 320, les listes ne le sauraient pas.
+if ((await politiques()) !== origine) await db.exec(lire("retour-320-droits-une-fois.sql"));
+const avantDurcie = await definition("permissions_dans(uuid)");
+await db.exec(avantDurcie.replace("admin_de(e) then", "admin_de(e) and exists (select 1 from entites z where z.id = e and z.actif) then"));
+message = await refusDe(M320);
+ok(/fonction de droit/.test(message) && (await politiques()) === origine, "D440-03 : la 320 refusée si une fonction qu'elle recopie a changé depuis, rien ne change");
+await db.exec(avantDurcie);
+if ((await politiques()) !== origine) await db.exec(lire("retour-320-droits-une-fois.sql"));
+await db.exec(lire(M320));
+ok((await politiques()) === pose, "la fonction remise, la 320 repasse");
+// D440-02 : un NULL dans les permissions d'un rôle ouvrirait les demandes du site ; même écrit déclencheurs coupés, il est refusé.
+await db.exec("begin; set local session_replication_role = replica");
+let code = "";
+try { await db.exec("update roles set permissions = permissions || array[null]::text[]"); } catch (e) { code = e.code; }
+await db.exec("rollback");
+ok(code === "23514", `D440-02 : un NULL dans les permissions d'un rôle est refusé par la base (${code || "accepté"})`);
+// L440-01 : chaque fichier abandonne après une seconde d'attente sur une table occupée.
+const sansDelai = [M320, M321, "retour-320-droits-une-fois.sql", "retour-321-chemins-chauds.sql"].filter((f) => !/^begin;\n(?:--.*\n)*set local lock_timeout = '1s';/m.test(lire(f)));
+ok(sansDelai.length === 0, `L440-01 : les deux migrations et leurs retours posent un délai de verrou d'une seconde${sansDelai.length ? " ; sans : " + sansDelai.join(", ") : ""}`);
+
 console.log("== Les suivantes, 321 comprise ==");
 const f1 = await releveFonctions();
 for (const f of apres) {
@@ -270,8 +307,9 @@ const PERMISES = [...(await q("select unnest(toutes_permissions()) p")).map((x) 
 const LISTES = [["entites_voit_tout()", "voit_tout(x.id)"], ["entites_membre()", "est_membre(x.id)"], ["entites_administrees()", "admin_de(x.id)"],
   ...PERMISES.map((p) => [`entites_avec('${p}')`, `a_permission(x.id, '${p}')`]),
   ...["banque.voir", "banque.rapprocher", "banque.regler", "dossiers.lire"].map((p) => [`entites_banque('${p}')`, `banque_peut(x.id, '${p}')`]),
-  // Toutes celles de l'organisation, pour qui lit sa boîte WhatsApp seulement : un chauffeur n'en reçoit aucune (relecture R440-01).
-  ["entites_organisation()", "(select bool_or(a_permission(y.id, 'whatsapp.lire')) from (select zz('ent', o, e) id from generate_series(1, 3) o, generate_series(1, 3) e) y) and organisation_de(x.id) = mon_organisation()"],
+  // Toutes celles de l'organisation, pour qui lit sa boîte WhatsApp seulement : un chauffeur n'en reçoit aucune (relecture R440-01), personne
+  // quand l'option est coupée (D440-01).
+  ["entites_organisation()", "(select bool_or(a_permission(y.id, 'whatsapp.lire')) from (select zz('ent', o, e) id from generate_series(1, 3) o, generate_series(1, 3) e) y) and organisation_de(x.id) = mon_organisation() and exists (select 1 from organisations w where w.id = mon_organisation() and whatsapp_lit(null, w.id))"],
   // Une organisation, pas des entreprises : la même comparaison, sur les trois organisations.
   ["array_remove(array[whatsapp_organisation_lue()], null)", null, "select o.id from (select zz('org', n, 0) id from generate_series(1, 3) n) o where whatsapp_lit(null, o.id)"]];
 const ecarts = [], rendues = new Set();
@@ -306,5 +344,22 @@ ok(!["entites_avec", "entites_banque", "entites_organisation", "whatsapp_organis
 ok(!(await rempli(PROFILS.fiduciaire)).some((x) => /organisation/.test(x)), "R440-01 : fiduciaire sans « whatsapp.lire », rien des autres entreprises de l'agence");
 ok((await rempli(PROFILS.administrateur)).length === Object.keys(ENTIERES).length && (await rempli(PROFILS.employé)).includes("entites_organisation"), "témoin : l'administrateur remplit les sept, l'employé qui lit WhatsApp obtient les entreprises de la boîte");
 
+// En dernier : le corps corrigé est regardé sur une base qui n'est plus celle du dépôt.
+horsEtatFinal("correctifs et politique posés exprès : la 321 et les retours, face à ce qui a changé depuis", 1);
+console.log("== La 321 et son retour ne passent pas par-dessus un correctif ==");
+for (const f of ["clients_lies()", "assistant_journal_lignes(uuid[],timestamptz)", "whatsapp_lit_chemin(text)", "whatsapp_fuseau(uuid)"]) {
+  const corps = await definition(f);
+  const corrige = corps.replace("AS $function$", "AS $function$\n  -- correctif posé depuis\n");
+  await db.exec(corrige);
+  const pose321 = await refusDe(M321), retour321 = await refusDe("retour-321-chemins-chauds.sql");
+  ok(/a changé depuis/.test(pose321) && /a changé depuis/.test(retour321) && (await definition(f)) === corrige, `L440-03 : ${f} corrigée depuis, la 321 et son retour refusent, le correctif reste`);
+  await db.exec(corps);
+}
+
+// Une politique ajoutée par une migration suivante ne bloque pas le retour : il n'écrase que les siennes.
+await db.exec(`create policy zz_ajoutee on trajets_ors as restrictive for all to authenticated using (true)`);
+await db.exec(lire("retour-321-chemins-chauds.sql"));
+const ajoutee = await refusDe("retour-320-droits-une-fois.sql");
+ok(ajoutee === "", `une politique ajoutée depuis ne bloque pas retour-320${ajoutee ? " ; " + ajoutee : ""}`);
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);
