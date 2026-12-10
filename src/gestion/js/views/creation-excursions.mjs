@@ -13,8 +13,9 @@ import { tr } from "../i18n.mjs";
 // Les documents de Secret et de Taxi sont en anglais (d'après le mode de l'entreprise) : les libellés anglais des prestations sont pris quand ils existent.
 export const langueDocuments = (regl = reglages()) => (langueClient(regl) === "en" ? "en" : "");
 
-// Numéro de facture proposé pour le prochain dossier de l'entreprise.
-export const refProposee = (regl = reglages()) => nouvelleRef({ numerotation: regl.numerotation, prenom: "", nom: "", dateIso: aujourdhui(), pays: "", refsExistantes: etat.db.dossiers.map((d) => d.ref) }) || "";
+// Numéro de facture proposé pour le prochain dossier de l'entreprise. `client` ({ prenom, nom }) donne les initiales de la numérotation
+// « initiales » : sans lui, le numéro se réduit à la date. La séquence annuelle ne le lit pas.
+export const refProposee = (regl = reglages(), client = {}) => nouvelleRef({ numerotation: regl.numerotation, prenom: client.prenom || "", nom: client.nom || "", dateIso: aujourdhui(), pays: "", refsExistantes: etat.db.dossiers.map((d) => d.ref) }) || "";
 
 // Vrai si ce numéro est déjà pris par un autre dossier.
 export const refExiste = (ref) => etat.db.dossiers.some((d) => d.ref === String(ref).trim());
