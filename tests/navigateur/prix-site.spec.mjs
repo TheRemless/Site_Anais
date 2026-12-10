@@ -23,7 +23,8 @@ async function mesurer(page, zone = ".px") {
       .filter(([, h]) => h < 44);
     return { debord: document.documentElement.scrollWidth - document.documentElement.clientWidth, petits };
   }, zone);
-  expect(m.debord, "défilement horizontal").toBe(0);
+  // Négatif ou nul : rien à faire défiler (avec une barre de défilement classique, sous Linux, la différence vaut -15).
+  expect(m.debord, "défilement horizontal").toBeLessThanOrEqual(0);
   expect(m.petits, "cibles de moins de 44 px").toEqual([]);
 }
 
