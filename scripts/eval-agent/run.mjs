@@ -109,7 +109,7 @@ async function jouer(c, client) {
   // Ni ORS ni recherche web dans le jeu d'essai : la table du cas, et les temps de démo si le cas le demande.
   const ctx = { charger: async (n) => donnees[n] || [], reglages, ors: null, simule: c.routes === "simule" ? tempsSimule : null, estimerWeb: null, situerWeb: null, maintenant: () => Date.parse(`${c.aujourdhui}T03:00:00Z`) };
   // Comme la fonction « agent » : la simulation et les contrôles des cartes. La relecture par un second modèle n'est pas jouée ici.
-  Object.assign(ctx, { controles: true, permissions: ctx.permissions || [], simuler: simulateurDe({ charger: ctx.charger, reglagesDe: () => reglages, entiteId: null, aujourdhui: c.aujourdhui }) });
+  Object.assign(ctx, { controles: true, permissions: ctx.permissions || [], simuler: simulateurDe({ charger: ctx.charger, reglagesDe: () => reglages, entiteId: null }) });
   const systeme = consignes({ simulation: true, entreprise: regl.nom || "", reglages, lieu: "Koh Lanta (Thaïlande)", prenomEquipe: regl.responsable ? regl.responsable.prenom : "" });
   const contexte = contexteDuJour({ aujourdhui: c.aujourdhui, jour: JOURS[new Date(`${c.aujourdhui}T12:00:00Z`).getUTCDay()], lieuCourt: "Koh Lanta" });
   const messages = [];

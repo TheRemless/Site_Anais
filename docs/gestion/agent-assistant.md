@@ -193,7 +193,9 @@ Cause : le type de voucher, le règlement et le sens d'un trajet sont décidés 
 | Relecture (`relecture.js`) | Un second modèle compare le message, la carte et la simulation, et rend `{ ok, problemes[] }` |
 | Carte retenue (`retenue.js`) | Une carte à corriger n'est pas montrée : le modèle la refait, la nouvelle la remplace. Jamais refaite, elle s'affiche avec ses points. Seule sa correction la remplace (même client, ou même dossier, date et service) : dans le doute les deux s'affichent. Les cartes d'argent ne sont jamais retenues. Les cartes s'enregistrent dans l'ordre demandé |
 
-**La simulation ne recopie aucune règle.** `src/gestion/js/agent-simulation.mjs` appelle les fonctions que l'écran appelle, regroupées dans `supabase/functions/agent/simulation-ecran.js` par `node scripts/regrouper-simulation.mjs` (à relancer après tout changement d'un calcul importé, un test le vérifie). `tests/gestion-agent-simulation.test.js` compare, sur la démo, la simulation à la réservation réellement écrite. Elle ne sait pas : la zone de pickup d'après l'hôtel, la fiche d'un client déjà connu, la demande du site liée à un message de page, les corrections faites sur la carte.
+**La simulation ne recopie aucune règle.** `src/gestion/js/agent-simulation.mjs` appelle les fonctions que l'écran appelle, regroupées dans `supabase/functions/agent/simulation-ecran.js` par `node scripts/regrouper-simulation.mjs` (à relancer après tout changement d'un calcul importé, un test le vérifie). `tests/gestion-agent-simulation.test.js` compare, sur la démo, la simulation à la réservation réellement écrite. Elle ne sait pas : la zone de pickup d'après l'hôtel, la fiche d'un client déjà connu, les corrections faites sur la carte, et le message d'une page du carnet (la fiche y reprend le prix et les extras de la page ; la simulation le dit et `prix_vide` se tait).
+
+**Le fichier regroupé passe aussi `deno check` et `deno lint`** (job « Fonctions edge ») : un module importé par la simulation ne doit pas amener d'affectation dans un `if` ni de type ambigu. C'est pour cela que le lecteur de messages collés n'y entre pas.
 
 | Code | Relevé | Retient la carte |
 |---|---|---|

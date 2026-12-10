@@ -335,7 +335,8 @@ const TRADUCTIONS = [
 ];
 export function libelleClient(libelle) {
   let t = String(libelle || "");
-  for (const [re, par] of TRADUCTIONS) t = t.replace(typeof re === "function" ? re() : re, par);
+  // `par` est toujours un texte : le dire à « deno check », qui lit ce fichier dans la simulation de la fonction « agent ».
+  for (const [re, par] of TRADUCTIONS) t = t.replace(typeof re === "function" ? re() : re, String(par));
   return t.trim();
 }
 

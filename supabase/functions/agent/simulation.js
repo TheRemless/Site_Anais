@@ -3,7 +3,7 @@
 import { simulerCarte } from "./simulation-ecran.js";
 
 // `charger(table)` : la lecture de l'échange (toutes entreprises en espace unifié) ; `reglagesDe(id)` : les réglages bruts d'une entreprise.
-export const simulateurDe = ({ charger, reglagesDe, entiteId, aujourdhui = "" }) => async (carte) => {
+export const simulateurDe = ({ charger, reglagesDe, entiteId }) => async (carte) => {
   const [prestations, trajets, partenaires] = await Promise.all([charger("prestations"), charger("trajets"), charger("partenaires")]);
-  return simulerCarte(carte, { catalogue: { prestations, trajets, partenaires }, reglagesDe, entiteId, aujourdhui });
+  return simulerCarte(carte, { catalogue: { prestations, trajets, partenaires }, reglagesDe, entiteId });
 };

@@ -8,10 +8,11 @@
 // tests/gestion-agent-simulation.test.js compare, sur la démo, ce que la simulation annonce à la réservation que l'écran écrit vraiment.
 //
 // Ce que la simulation ne sait pas, et que la fiche peut changer : la zone de pickup proposée d'après l'hôtel (heure de la grille), la fiche
-// d'un client déjà connu (son hôtel), la demande du site liée à un message de page, ce que la personne corrige sur la carte.
+// d'un client déjà connu (son hôtel), ce que la personne corrige sur la carte, et le message d'une page du carnet (la fiche y reprend le prix
+// et les extras de la page). Le lecteur de messages collés n'est pas embarqué : il ne passe pas les contrôles de la fonction (deno lint).
 import { propositionDepuisCarte, reservationDepuisCarte, chauffeurCarte, payeSurPlaceCarte, lieuxExiges } from "./agent-calc.mjs";
-import { propositionVersDemande, carteAvecLaPage, offresRecalculees, lignesAuPrixCarte } from "./assistant-calc.mjs";
-import { offresDuService, siegesDemande } from "./demande-calc.mjs";
+import { propositionVersDemande, offresRecalculees, lignesAuPrixCarte } from "./assistant-calc.mjs";
+import { siegesDemande } from "./demande-calc.mjs";
 import { servicesCreation, serviceDeLecture, saisieInitiale, reservationDuService, champsReservation, champsCreation, boutsDuTrajet, avecChauffeurLignes, lignesDeLOffre, ligneHorsCatalogue, lignesDocument, lieuxAVerifierFiche, siegesIncomplets } from "./creation-voucher-calc.mjs";
 import { reservationsDepuisDocument, typeVoucher, modeParDefaut, lieuParDefaut, pickupDepuisLibelle, dropOffDepuisLibelle, SANS_VOUCHER } from "./operations-calc.mjs";
 import { completerReglages } from "./defauts.mjs";
@@ -57,7 +58,7 @@ function sensDe(r, type) {
 }
 
 // La ligne de résultat d'une réservation telle que l'écran l'écrira.
-function resultat(b, r, { index, texte = "", montant, originePrix = "", horsCatalogue = false, bloque = null }) {
+function resultat(b, r, { index, texte = "", montant = undefined, originePrix = "", horsCatalogue = false, bloque = null }) {
   const prestation = r.prestation_id ? b.prestations.find((p) => p.id === r.prestation_id) || null : null;
   const trajet = r.trajet_id ? b.trajets.find((t) => t.id === r.trajet_id) || null : null;
   const partenaire = b.partenaireDe(r.partenaire_id);
@@ -106,10 +107,10 @@ function manqueDe(b, sv, offre, entree, d) {
 }
 
 // Les services d'une carte « dossier » d'UNE entreprise, jusqu'aux réservations : la fiche de création, sans la fiche.
-function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {}) {
+function dossierDansUneEntreprise(b, donnees, indexDe) {
   const { prestations, trajets, partenaires, nomPartenaire, courses: taxi, avecVoucher } = b;
   const contexte = { prestations, trajets, partenaires, nomPartenaire, taxi };
-  const prep = carteAvecLaPage({ texte: "", ...propositionVersDemande(propositionDepuisCarte(donnees), contexte) }, donnees.message_page, contexte, { demandes: [], aujourdhui, entiteId: b.entiteId, taxi });
+  const prep = propositionVersDemande(propositionDepuisCarte(donnees), contexte);
   const d = prep.d;
   const parService = [];
   const lignes = [];
@@ -117,7 +118,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {})
   prep.services.forEach((t, i) => {
     const index = indexDe[i] ?? i;
     const source = (donnees.services || [])[i] || {};
-    const sv = { coche: true, phrase: "", date: "", heure: "", adultes: d.adultes, enfants: d.enfants, offreId: null, lignesCustom: null, ...serviceDeLecture(t.depuisPage ? t : { ...t, offresIA: t.offres }) };
+    const sv = { coche: true, phrase: "", date: "", heure: "", adultes: d.adultes, enfants: d.enfants, offreId: null, lignesCustom: null, ...serviceDeLecture({ ...t, offresIA: t.offres }) };
     sv.saisie = saisieInitiale(sv, { d, excursions: avecVoucher, sd: siegesDemande(d) }); // code-en-dur: nom d'un paramètre de saisieInitiale, pas un slug
     let offre = null;
     let montant = null;
@@ -130,7 +131,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {})
       montant = prix;
       prises = avecChauffeurLignes([{ ...ligne, titre: ligne.libelle, ...(sv.date ? { date_service: sv.date } : {}) }], b.chauffeur);
     } else if (!sv.retourDepart) {
-      const offres = sv.offresIA ? offresRecalculees(sv.offresIA, sv, contexte) : offresDuService(d, prep.texte || "", sv, contexte);
+      const offres = offresRecalculees(sv.offresIA, sv, contexte);
       offre = offres[0] || null;
       if (offre) {
         montant = offre.total ?? null;
@@ -171,7 +172,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {})
 // `carte` : { genre: "dossier" | "reservation", donnees } telle que la fonction la propose. `catalogue` : { prestations, trajets, partenaires }
 // (toutes entreprises confondues en espace unifié, chaque ligne avec entite_id) ; `reglagesDe(id)` : les réglages bruts d'une entreprise ;
 // `entiteId` : l'entreprise active. Rend { services: [...] } ; null pour un autre genre de carte.
-export function simulerCarte(carte, { catalogue = {}, reglagesDe = () => null, entiteId = null, aujourdhui = "" } = {}) {
+export function simulerCarte(carte, { catalogue = {}, reglagesDe = () => null, entiteId = null } = {}) {
   const donnees = (carte && carte.donnees) || {};
   if (carte && carte.genre === "dossier" && Array.isArray(donnees.services)) {
     // Une carte de l'espace unifié donne un dossier par entreprise (views/agent-valider.mjs, validerUnifie).
@@ -182,7 +183,7 @@ export function simulerCarte(carte, { catalogue = {}, reglagesDe = () => null, e
       groupes.get(id).services.push(s);
       groupes.get(id).index.push(i);
     });
-    const services = [...groupes].flatMap(([id, g]) => dossierDansUneEntreprise(bureau(id, { catalogue, reglagesDe }), { ...donnees, services: g.services }, g.index, { aujourdhui }));
+    const services = [...groupes].flatMap(([id, g]) => dossierDansUneEntreprise(bureau(id, { catalogue, reglagesDe }), { ...donnees, services: g.services }, g.index));
     return { services: services.sort((a, b) => a.index - b.index) };
   }
   if (carte && carte.genre === "reservation" && donnees.service) {

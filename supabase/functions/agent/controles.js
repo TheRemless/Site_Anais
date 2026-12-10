@@ -131,6 +131,8 @@ export const CONTROLES = [
   {
     code: "prix_vide",
     verifier(x) {
+      // Un message d'une page du carnet : la fiche prend le prix de la page, que la simulation ne lit pas.
+      if ((x.carte.donnees || {}).message_page) return [];
       return x.lignes
         .filter((l) => l.montant === null && !l.bloque_offre)
         .map((l) => {

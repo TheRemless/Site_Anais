@@ -42,6 +42,7 @@ export function vuePourModele(simulation, carte, ctx = {}, partenaires = []) {
           }
         : {}),
       ...(l.bloque ? { manque: MANQUE[l.bloque] || l.bloque } : {}),
+      ...(((carte && carte.donnees) || {}).message_page ? { note: "message d'une page du carnet joint : la fiche reprendra le prix et les extras de la page" } : {}),
     };
   });
 }

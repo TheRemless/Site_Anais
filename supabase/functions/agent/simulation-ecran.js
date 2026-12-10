@@ -712,12 +712,6 @@ var prefixeProgramme = (libelle) => {
 var estLigneSupplement = (l) => !!l && (l.supplement === true || /suppl[ée]mentaire|extra person/i.test(l.intro || ""));
 var libelleUnite = (code, en = langueActive() === "en") => (UNITES[code] || UNITES[""])[en ? 1 : 0];
 var sansAccents = (s) => (s === null || s === void 0 ? "" : String(s)).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-function trajetDisponible(t, dateIso2) {
-  if (!dateIso2) return true;
-  const f = Array.isArray(t.fenetres) ? t.fenetres : [];
-  if (!f.length) return true;
-  return f.some(([debut, fin]) => dateIso2 >= debut && dateIso2 <= fin);
-}
 var partenaireInactif = (id, partenaires = []) => !!id && partenaires.some((p) => p.id === id && p.actif === false);
 var proposable = (x, partenaires = []) => !!x && x.actif !== false && !partenaireInactif(x.partenaire_id, partenaires);
 var TRADUCTIONS = [
@@ -837,7 +831,7 @@ var TRADUCTIONS = [
 ];
 function libelleClient(libelle) {
   let t = String(libelle || "");
-  for (const [re, par] of TRADUCTIONS) t = t.replace(typeof re === "function" ? re() : re, par);
+  for (const [re, par] of TRADUCTIONS) t = t.replace(typeof re === "function" ? re() : re, String(par));
   return t.trim();
 }
 var regexCompagnies = /\bpar (ferry)(?![\p{L}])/giu;
@@ -885,9 +879,6 @@ function lignesDepuisTrajet(t, net, { langue: langue2 = "", date = "", adultes =
   if (Number(adultes) > 0) out.push({ ...base, id: uid(), kind: "ligne", libelle: titre, intro: `(${en ? "per adult" : "par adulte"})`, unite: t.prix_adulte, qte: Number(adultes), net: net && net.net_adulte !== null && net.net_adulte !== void 0 ? Number(net.net_adulte) : null });
   if (Number(enfants) > 0 && t.prix_enfant !== null && t.prix_enfant !== void 0) out.push({ ...base, id: uid(), kind: "ligne", libelle: `${titre}, ${en ? "child" : "enfant"}`, intro: `(${en ? "per child" : "par enfant"})`, unite: t.prix_enfant, qte: Number(enfants), net: net && net.net_enfant !== null && net.net_enfant !== void 0 ? Number(net.net_enfant) : null });
   return out;
-}
-function nettoyerTelephone(brut2) {
-  return String(brut2 || "").replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, "-").replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ").replace(/[\uFF10-\uFF19]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 65296 + 48)).replace(/\uFF0B/g, "+").replace(/(\+\d{1,3})\s*\(\s*0\s*\)/g, "$1 ");
 }
 
 // src/gestion/js/calc.mjs
@@ -1363,99 +1354,19 @@ var estTaxi = (reglages) => !!reglages && reglages.fonctionnement === FONCTIONNE
 var lignesSurPlace = (lignes) => (lignes || []).map((l) => l && l.kind === "ligne" ? { ...l, paye_sur_place: true } : l);
 var PIED_BOOKING = Object.fromEntries(["intro", "paiement", "paiement_wise", "attente", "changement", "merci", "salutation", "signature", "lieu"].map((k) => [k, DEFAUTS_TEXTES[`b_${k}`]]));
 
-// src/gestion/js/a-verifier-calc.mjs
-function minutesDepuisDuree(texte) {
-  const brut2 = String(texte || "").toLowerCase();
-  if (/\d\s*(?:h|min|mn)?\s*(?:-|–|à|to)\s*\d/.test(brut2.replace(/\(.*?\)/g, ""))) return null;
-  const un = (t) => {
-    let m = /(\d+)\s*h(?:eures?|ours?)?\s*(\d{1,2})(?!\d)/.exec(t);
-    if (m) return Number(m[1]) * 60 + Number(m[2]);
-    m = /(\d+(?:[.,]\d+)?)\s*(?:h|heures?|hours?)(?![a-z])/.exec(t);
-    if (m) return Math.round(Number(m[1].replace(",", ".")) * 60);
-    m = /(\d+)\s*(?:min|mn)/.exec(t);
-    return m ? Number(m[1]) : null;
-  };
-  const sansParentheses = brut2.replace(/\(.*?\)/g, " ");
-  const somme = (t) => {
-    const parties = t.split("+").map(un);
-    return parties.length && parties.every((x) => x !== null) ? parties.reduce((s, x) => s + x, 0) : null;
-  };
-  return somme(sansParentheses) ?? somme((/\((.*?)\)/.exec(brut2) || [])[1] || "");
-}
-
 // src/gestion/js/trajet-calc.mjs
 var RETOUR_DEPART = "retour_depart";
 var estRetourDepartDetails = (dt) => !!dt && dt.type_trajet === RETOUR_DEPART;
 var estRetourDepart = (r) => !!r && estRetourDepartDetails(r.details);
-var enHeures = (n) => n > 0 && n <= 24 ? Math.max(0.5, Math.round(n * 2) / 2) : null;
-function lireDuree(v) {
-  if (v === null || v === void 0) return null;
-  if (typeof v === "number") return Number.isFinite(v) ? enHeures(v) : null;
-  const t = String(v).trim().toLowerCase();
-  if (!t) return null;
-  const m = /^(?:about|around|approx\.?|environ|~)?\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:h|hr|hrs|hours?|heures?|ชั่วโมง|ชม\.?)?$/.exec(t);
-  if (m) return enHeures(Number(m[1].replace(",", ".")));
-  const minutes = minutesDepuisDuree(t);
-  return minutes ? enHeures(minutes / 60) : null;
-}
-var propre = (s) => String(s || "").replace(/\s+/g, " ").trim();
-var LIGNE_SITE = /round trip,?\s*back to (?:the )?pick-?up place/i;
-var dureeSite = (v) => /not sure|unsure|don'?t know/i.test(String(v || "")) ? null : lireDuree(String(v || "").replace(/^\s*(?:about|around|approx\.?)\s*/i, ""));
-var SANS_ACC = sansAccents;
 var LIEU_DEPART = "(?:the |our |my )?(?:hotel|resort|villa|bungalows?|guest ?house|homestay|accommodation|room|place|same (?:place|spot|point)|starting point|pick-?up (?:place|point|spot))";
-var ABSOLUS = [
-  /\bwait(?:s|ing)? for (?:us|me)\b/,
-  /\b(?:driver|he|she|taxi|car) (?:can |could |will |would |to )?wait\b/,
-  /\b(?:drive|take|show) (?:us|me) around\b/,
-  /\bdriving (?:us|me) around\b/,
-  /\b(?:same|starting) (?:place|spot|point)\b/,
-  /\bpoint de depart\b/,
-  /\bmeme endroit\b/,
-  /\b(?:nous|m)\s*['’]?\s*attendre\b/,
-  /\b(?:le chauffeur|il) (?:nous |m['’])?attend\w*\b/,
-  /\baller[- ]retour (?:au|a|du) meme\b/
-];
 var RETOURS = [
   new RegExp(`\\b(?:back|return(?:ing)?|come back) to ${LIEU_DEPART}\\b`),
   /\b(?:bring|take|drive) (?:us|me) back\b/,
   /\b(?:nous|me) ramener\b/,
   /\b(?:ramene|ramener|revenir|retour|rentrer)\w* (?:a|à|au) (?:l['’]\s*)?(?:hotel|villa|resort|bungalow|logement)\b/
 ];
-var FAIBLES = [/\band back\b/, /\bround[- ]?trip\b/, /\bcome back\b/, /\baller[- ]?(?:et[- ])?retour\b/, /\bthere and back\b/];
-var BOUT_TRANSFERT = /\b(?:airport|aeroport|pier|ferry|jetty|port|terminal|bus station|gare)\b/;
 var bateauPour = (ile) => new RegExp(`\\b(?:speed ?boats?|boats?|bateaux?|ferry|longtail|islands|island hopping|iles|koh ${ile ? `(?!${ile}\\b)` : ""}\\w+)\\b`);
 var BATEAU = bateauPour("");
-function indiceRetourDepart(texte) {
-  const t = SANS_ACC(texte);
-  if (BATEAU.test(t)) return "";
-  if (ABSOLUS.some((re) => re.test(t))) return "fort";
-  if (BOUT_TRANSFERT.test(t)) return "";
-  if (RETOURS.some((re) => re.test(t))) return "fort";
-  if (FAIBLES.some((re) => re.test(t))) return "faible";
-  return "";
-}
-function dureeLibre(texte) {
-  const t = SANS_ACC(texte);
-  const m = /(\d{1,2}(?:[.,]\d)?)\s*(?:-|to|a|à)\s*(\d{1,2}(?:[.,]\d)?)\s*(?:h\b|hrs?\b|hours?\b|heures?\b)/.exec(t) || /(\d{1,2}(?:[.,]\d)?)()\s*(?:h\b|hrs?\b|hours?\b|heures?\b)(?!\s*\d)/.exec(t);
-  if (!m) return null;
-  const avant = t.slice(Math.max(0, m.index - 4), m.index);
-  if (/\b(?:at|a|à|vers)\s*$/.test(avant)) return null;
-  return lireDuree(m[2] || m[1]);
-}
-function phraseProgramme(texte) {
-  const phrases = String(texte || "").split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
-  const utiles = phrases.filter((p) => indiceRetourDepart(p) || /\b(?:visit|see|tour|go to|stop at|stops?|viewpoint|market|clinic|hospital|temple|shopping|old town|beach|aller voir|visiter|faire le tour)\b/i.test(SANS_ACC(p)));
-  const SALUT = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening)|bonjour|bonsoir|salut)\b[^,.!?\n]{0,20}?[,.!]\s*|^(?:hi|hello|hey|bonjour|bonsoir|salut)\s+/i;
-  const choix = (utiles.length ? utiles : phrases).map((p) => p.replace(SALUT, "").trim()).filter((p) => p && !/^(?:thanks?|thank you|merci|regards|cheers|best)\b/i.test(p));
-  const t = propre(choix.join(" "));
-  return t.length > 200 ? `${t.slice(0, 199).replace(/\s+\S*$/, "")}…` : t;
-}
-function lireRetourDepartLibre(texte, { nbDates = 0 } = {}) {
-  const indice = indiceRetourDepart(texte);
-  if (!indice) return null;
-  if (nbDates > 1) return null;
-  return { programme: phraseProgramme(texte), duree: dureeLibre(texte) };
-}
 
 // src/gestion/js/operations-calc.mjs
 var STATUTS_RESERVATION = { confirme: N_("Confirmée"), annule: N_("Annulée") };
@@ -1561,9 +1472,9 @@ function personnesTexte(p = {}, langue2 = "fr") {
 }
 var MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 var MOIS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-function dateTexte(iso2, langue2 = langueActive()) {
-  if (!iso2) return "";
-  const [a, m, j] = iso2.slice(0, 10).split("-").map(Number);
+function dateTexte(iso, langue2 = langueActive()) {
+  if (!iso) return "";
+  const [a, m, j] = iso.slice(0, 10).split("-").map(Number);
   if (langue2 === "th") return `${j}/${m}/${a}`;
   return langue2 === "en" ? `${j} ${MOIS_EN[m - 1]} ${a}` : `${j} ${MOIS_FR[m - 1]} ${a}`;
 }
@@ -1762,33 +1673,7 @@ var PRODUITS_SITE = [
   { "id": "surat-thani-khao-sok", "nom": "Surat Thani to Khao Sok", "marque": "taxi", "section": "taxi", "url": "/taxi/surat-thani-khao-sok/", "de": "Surat Thani", "vers": "Khao Sok", "options": [], "tarifs": [{ "ligne": "from", "prestation": "94fef2b8-5389-57e0-a07a-38a52b84fcaf", "libelle": "Surat Thani to Khao Sok" }] }
 ];
 
-// src/gestion/js/page-carnet.mjs
-var REFS_CARNET = { SAM: "koh-samui", AON: "aonang", LAN: "koh-lanta" };
-var LIGNE_REF = /^R[ée]f\s*:\s*(([A-Z]{3})-[A-Z0-9]{3,})$/i;
-var LIGNE_DEMANDE = /^(?:Booking request:|Demande de réservation\s*:)/i;
-var ACCUEIL = /^Bonjour [^,\n]{1,40}, voici ma demande de réservation\.?$/i;
-function blocDeLaPage(texte) {
-  const lignes = String(texte || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const debut = lignes.length && ACCUEIL.test(lignes[0]) ? 1 : 0;
-  const ref = lignes.length ? LIGNE_REF.exec(lignes[lignes.length - 1]) : null;
-  if (!ref || lignes.length - debut < 2 || !LIGNE_DEMANDE.test(lignes[debut])) return null;
-  const prefixe = ref[2].toUpperCase();
-  if (!Object.prototype.hasOwnProperty.call(REFS_CARNET, prefixe)) return null;
-  return { lignes: lignes.slice(debut), ref: ref[1].toUpperCase(), prefixe, guide: REFS_CARNET[prefixe] };
-}
-
 // src/gestion/js/carnet-produits.mjs
-var CHEMIN_CARNET = "/carnet/";
-var ORIGINES_CARNET = ["https://zwaldtravelplanner.com", "https://www.zwaldtravelplanner.com"];
-var SORTIES_KOH_LANTA = ["4-islands", "koh-rok-koh-haa", "koh-phi-phi", "mangroves", "fishing-trip", "sunrise-raft", "sunset-dinner-raft", "atv", "batik", "cooking-class", "elephant-sanctuary", "go-kart", "kayak", "mangrove-kayaking", "scuba-diving", "rental", "speedboat-ferry"];
-var AONANG_VIP_MINI = ["aonang-vip-4-islands", "aonang-vip-hong", "aonang-vip-phi-phi", "aonang-mini-luxury-4-islands", "aonang-mini-luxury-hong", "aonang-mini-luxury-phi-phi"];
-var AONANG_ECONOMIQUE = ["aonang-economique-4-islands", "aonang-economique-hong-lagoon", "aonang-economique-hong-autres-iles"];
-var EXTRAS_DU_SITE = [
-  { produits: ["4-islands"], option: "private-longtail", ligne: "Add Koh Kradan", cle: "4-islands|private-longtail|Add Koh Kradan", par: "bateau" },
-  { produits: AONANG_VIP_MINI, option: "standard", ligne: "Lunch box", cle: "aonang-option-lunch-box|standard|Per person, VIP, Mini Luxury or Luxury boat", par: "personne" },
-  { produits: AONANG_ECONOMIQUE, option: "standard", ligne: "Lunch box", cle: "aonang-option-lunch-box|standard|Per person, Economy boat", par: "personne" },
-  { produits: AONANG_ECONOMIQUE, option: "standard", ligne: "VIP Set", cle: "aonang-option-vip-set|standard|Per boat", par: "bateau" }
-];
 var PRODUITS_CARNET = [
   { "id": "ang-thong-big-boat", "nom": "Ang Thong Marine Park by big boat", "nomPage": "Ang Thong en big boat, journée en groupe", "marque": "secret", "section": "carnet", "guide": "koh-samui", "enfant": { "min": 4, "max": 11 }, "options": [{ "id": "with-kayak", "titre": "With kayak", "alias": ["avec-kayak", "avec kayak"], "tarifs": [{ "ligne": "Adult", "cle": "ang-thong-big-boat|with-kayak|Adult", "prestation": "56441dce-841f-f083-15c8-d94359b593c0", "libelle": "Ang Thong Marine Park by big boat, full day, with kayak" }] }, { "id": "without-kayak", "titre": "Without kayak", "alias": ["sans-kayak", "sans kayak"], "tarifs": [{ "ligne": "Adult", "cle": "ang-thong-big-boat|without-kayak|Adult", "prestation": "b11330fd-9cc0-c708-6a64-1728fa557dc6", "libelle": "Ang Thong Marine Park by big boat, full day, without kayak" }] }] },
   { "id": "ang-thong-speedboat-groupe", "nom": "Ang Thong Marine Park by speedboat", "nomPage": "Ang Thong en speedboat, journée en groupe", "marque": "secret", "section": "carnet", "guide": "koh-samui", "enfant": { "min": 4, "max": 10 }, "options": [{ "id": "standard", "titre": "Full day", "tarifs": [{ "ligne": "Adult", "cle": "ang-thong-speedboat-groupe|standard|Adult", "prestation": "a0099444-a063-eb2c-dc96-a8a9bbcea7a8", "libelle": "Ang Thong Marine Park by speedboat, full day" }] }] },
@@ -1817,370 +1702,16 @@ var PRODUITS_CARNET = [
   { "id": "aonang-option-lunch-box", "nom": "Lunch box", "marque": "secret", "section": "carnet", "guide": "aonang", "options": [{ "id": "standard", "titre": "Lunch box", "tarifs": [{ "ligne": "Per person, VIP, Mini Luxury or Luxury boat", "cle": "aonang-option-lunch-box|standard|Per person, VIP, Mini Luxury or Luxury boat", "prestation": "6c578603-c8aa-bab2-da8e-6003fe29cb63", "libelle": "Option: lunch box, per person" }, { "ligne": "Per person, Economy boat", "cle": "aonang-option-lunch-box|standard|Per person, Economy boat", "prestation": "2afec5a3-a0b9-53aa-f25f-1253f957a33a", "libelle": "Option: lunch box, per person" }] }] },
   { "id": "aonang-option-vip-set", "nom": "VIP Set", "marque": "secret", "section": "carnet", "guide": "aonang", "options": [{ "id": "standard", "titre": "VIP Set", "tarifs": [{ "ligne": "Per boat", "cle": "aonang-option-vip-set|standard|Per boat", "prestation": "208d312e-0ee3-fcdc-8eb5-0e2f8081f267", "libelle": "Option: VIP Set (cushions, snacks, drink)" }] }] }
 ];
-var guideDeSortie = (id) => (PRODUITS_CARNET.find((p) => p.id === id) || {}).guide || (SORTIES_KOH_LANTA.includes(id) ? "koh-lanta" : null);
-var extrasDuGuide = (guide) => guide ? EXTRAS_DU_SITE.filter((x) => x.produits.some((p) => guideDeSortie(p) === guide)) : [];
 
 // src/gestion/js/carnet-ages.mjs
-function invitesDe(adultes, nombre, ages) {
-  const enfants = ages.length ? ages.filter((a) => a >= 3).length : nombre;
-  return { adultes, enfants, bebes: ages.filter((a) => a < 3).length, ages };
-}
-function lireInvites(v) {
-  const adultes = Number((/(\d+)\s+adults?/i.exec(v) || [])[1] || 0);
-  const m = /(\d+)\s+child(?:ren)?(?:\s*\(ages?\s*([^)]*)\))?/i.exec(v);
-  const ages = m && m[2] ? m[2].split(/,|\band\b/).map((x) => x.trim()).filter(Boolean).map((x) => /under\s*1/i.test(x) ? 0 : parseInt(x, 10)).filter((n) => Number.isFinite(n)) : [];
-  return invitesDe(adultes, m ? Number(m[1]) : 0, ages);
-}
-function lireInvitesFrancais(v) {
-  const adultes = Number((/(\d+)\s+adultes?/i.exec(v) || [])[1] || 0);
-  const m = /(\d+)\s+enfants?(?:\s*\(([^)]*)\))?/i.exec(v);
-  const ages = m && m[2] ? m[2].split(",").map((x) => x.trim()).filter(Boolean).map((x) => /moins\s+d.?\s*1/i.test(x) ? 0 : parseInt(x, 10)).filter((n) => Number.isFinite(n)) : [];
-  return invitesDe(adultes, m ? Number(m[1]) : 0, ages);
-}
-var sortieParId = (id) => PRODUITS_CARNET.find((p) => p.id === id) || PRODUITS_SITE.find((p) => p.id === id) || null;
 var cleTexte = (s) => String(s === null || s === void 0 ? "" : s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
-function extrasEnElements(texte) {
-  const morceaux = String(texte || "").split(/(\s*[,;|]\s*)/);
-  const elements = [];
-  for (let i = 0; i < morceaux.length; i += 2) {
-    const t = morceaux[i].trim();
-    if (!t) continue;
-    if (/^per (boat|van|person)$/i.test(t) && elements.length) elements[elements.length - 1].precisions.push({ texte: t, sep: morceaux[i - 1] || ", " });
-    else elements.push({ texte: t, sep: i ? morceaux[i - 1] : "", precisions: [] });
-  }
-  return elements;
-}
 var IDS_TARIFS = new Map(PRODUITS_CARNET.flatMap((p) => p.options.flatMap((o) => o.tarifs.map((t) => [t.cle, t.prestation]))));
-var estLExtra = (p, x) => {
-  if (!p) return false;
-  if (p.details && p.details.cle_carnet === x.cle) return true;
-  const id = IDS_TARIFS.get(x.cle);
-  return !!id && p.id === id;
-};
-var LIGNE_ENFANT = /^child\b/i;
-function resoudreProduit(d) {
-  const c = d && d.carnet;
-  const produit = c && c.produit ? sortieParId(c.produit) : null;
-  return produit && produit.marque === "secret" ? produit : null;
-}
-var nomsDeOption = (o) => [o.id, o.titre, ...o.alias || []].map(cleTexte);
-function resoudreSortie(d) {
-  const produit = resoudreProduit(d);
-  if (!produit) return null;
-  const titre = cleTexte(d.option);
-  const parTitre = titre ? produit.options.find((o) => nomsDeOption(o).includes(titre)) || produit.options.find((o) => (o.anciens || []).some((a) => cleTexte(a) === titre)) : null;
-  const id = cleTexte(d.carnet.option);
-  const option = parTitre || (id ? produit.options.find((o) => nomsDeOption(o).includes(id)) : null) || (produit.options.length === 1 ? produit.options[0] : null);
-  return option ? { produit, option } : null;
-}
-function baremeEnfant(produit, option) {
-  if (!produit) return null;
-  if (produit.enfant) return produit.enfant;
-  return option && option.enfant || null;
-}
-function ajusterAgesCarnet(d) {
-  const produit = resoudreProduit(d);
-  const r = produit ? resoudreSortie(d) : null;
-  const bareme = produit && baremeEnfant(produit, r && r.option);
-  if (!bareme || d.plusGrands !== void 0 || !(d.ages || []).length) return d;
-  const plus = Math.min(d.enfants || 0, d.ages.filter((a) => a > bareme.max).length);
-  if (!plus) return { ...d, plusGrands: 0 };
-  return { ...d, adultes: (d.adultes || 0) + plus, enfants: (d.enfants || 0) - plus, ages: d.ages.filter((a) => a <= bareme.max), agesDeclares: d.ages, plusGrands: plus, plusGrandsMax: bareme.max };
-}
 
 // src/gestion/js/demandes-site-calc.mjs
 var STATUTS_DEMANDE = { nouvelle: N_("À traiter"), confirmee: N_("Confirmée"), refusee: N_("Refusée"), classee: N_("Classée") };
 var MOTIFS_REFUS = { complet: N_("Complet ce jour-là"), mer: N_("Mer trop agitée"), indisponible: N_("Pas possible ce jour-là"), autre: N_("Sans motif") };
-var JOURS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-var MOIS2 = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-var utc = (iso2) => /* @__PURE__ */ new Date(`${iso2.slice(0, 10)}T00:00:00Z`);
-var dateDuSite = (iso2) => {
-  const d = utc(iso2);
-  return `${JOURS[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()} ${MOIS2[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
-};
-var montantAnglais = (n, devise = "THB") => `${Math.round(Number(n) * 100) / 100 === Math.round(Number(n)) ? Math.round(Number(n)).toLocaleString("en-US") : Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${devise}`;
-var lireLigne = (message, re) => (re.exec(message || "") || [])[1];
-var extrasDuMessage = (message) => (lireLigne(message, /^Extras\s*:\s*(.+)$/im) || "").trim();
-var UNITES_TRANSFERT = { "par van": "per van", "par personne": "per person", "par pers": "per person", "/pers": "per person", "par bateau": "per boat", "par groupe": "per group", "par vehicule": "per vehicle", "par voiture": "per car" };
-function transfertDuMessage(message) {
-  const v = lireLigne(message, /^Transfert depuis l.hôtel\s*:\s*(oui.*)$/im);
-  if (!v) return "";
-  const reste = v.replace(/^oui\s*/i, "").trim();
-  if (!reste) return "requested";
-  const dedans = /^\((.*)\)$/.exec(reste);
-  if (!dedans) return `requested, "${v.trim()}"`;
-  const indicatif = /(?:^|,)\s*indicatif\s*$/i.test(dedans[1]);
-  const corps = dedans[1].replace(/(?:^|,)\s*indicatif\s*$/i, "").trim();
-  let dit = "";
-  if (corps) {
-    const m = /^(.*?\bTHB)\s*(.*)$/i.exec(corps.replace(/\s+/g, " "));
-    const unite = m ? m[2] ? UNITES_TRANSFERT[cleTexte(m[2]).replace(/^par (\w+)$/, "par $1").replace(/^pers$/, "/pers")] || UNITES_TRANSFERT[m[2].toLowerCase()] : "" : void 0;
-    if (!m || unite === void 0) return `requested, "${v.trim()}"`;
-    dit = [m[1], unite].filter(Boolean).join(" ");
-  }
-  return `requested (${[indicatif ? "indicative" : "", dit].filter(Boolean).join(" ")})`;
-}
-function lignesDuRecapitulatif(message) {
-  const lire = (re) => lireLigne(message, re);
-  const formule = lire(/^Formule\s*:\s*(.+)$/im);
-  const creneau = lire(/^Créneau\s*:\s*(.+)$/im);
-  const parc = lire(/^Entrée du parc à payer sur place\s*:\s*(.+)$/im);
-  const parcApprox = /^environ\s+/i.test(parc || "");
-  const client = lire(/^Message\s*:\s*(.+)$/im);
-  const extras = extrasDuMessage(message);
-  const transfert = transfertDuMessage(message);
-  return [formule ? `Formula: ${formule.trim()}` : "", creneau ? `Slot: ${creneau.trim()}` : "", extras ? `Extras: ${extras}` : "", transfert ? `Hotel transfer: ${transfert}` : "", parc ? `Park fee: ${parcApprox ? "about " : ""}${parc.trim().replace(/^environ\s+/i, "")}` : "", client ? `Message: ${client.trim()}` : ""].filter(Boolean);
-}
-function invitesAnglais({ adultes = 0, enfants = 0, bebes = 0, ages = [] }) {
-  const enfantsTous = ages.length || enfants + bebes;
-  const age = (a) => a === 0 ? "under 1" : String(a);
-  const liste = ages.length ? ` (age${ages.length > 1 ? "s" : ""} ${ages.length > 1 ? `${ages.slice(0, -1).map(age).join(", ")} and ${age(ages[ages.length - 1])}` : age(ages[0])})` : "";
-  return [adultes ? `${adultes} adult${adultes > 1 ? "s" : ""}` : "", enfantsTous ? `${enfantsTous} ${enfantsTous > 1 ? "children" : "child"}${liste}` : ""].filter(Boolean).join(", ");
-}
-var parAdresse = (d) => {
-  try {
-    const u = new URL(d && d.page_url);
-    return ORIGINES_CARNET.includes(u.origin) && u.pathname.startsWith(CHEMIN_CARNET);
-  } catch {
-    return false;
-  }
-};
-var libelleLu = (d) => d && typeof d.page_privee === "string" ? d.page_privee.trim() : "";
-var estCarnet = (d) => !!libelleLu(d) || parAdresse(d);
-
-// src/gestion/js/carnet-correspondance.mjs
-var CORRESPONDANCE_CARNET = [
-  { "guide": "aonang", "id": "ao-nang-vip", "titre": "Ao Nang, long tail boat privé, option VIP", "type": "bateau", "variantesLabel": "Destination", "variantes": [{ "label": "4 Islands", "produit": "aonang-vip-4-islands", "produitNom": "4 Islands from Ao Nang, VIP option", "option": "standard", "optionTitre": "VIP option" }, { "label": "Hong Islands", "produit": "aonang-vip-hong", "produitNom": "Hong Islands from Ao Nang, VIP option", "option": "standard", "optionTitre": "VIP option" }, { "label": "Phi Phi Islands", "produit": "aonang-vip-phi-phi", "produitNom": "Phi Phi Islands from Ao Nang, VIP option", "option": "standard", "optionTitre": "VIP option" }], "creneauxLabel": "Heure de départ", "creneauxLabelEn": "Departure", "creneaux": [{ "label": "8h à 14h", "en": "8am to 2pm" }, { "label": "14h30 au coucher du soleil", "en": "2:30pm to sunset" }], "extras": [{ "label": "Lunch box au choix", "en": "Lunch box" }] },
-  { "guide": "aonang", "id": "ao-nang-mini-luxury", "titre": "Ao Nang, long tail boat privé, option Mini Luxury", "type": "bateau", "variantesLabel": "Destination", "variantes": [{ "label": "4 Islands", "produit": "aonang-mini-luxury-4-islands", "produitNom": "4 Islands from Ao Nang, Mini Luxury option", "option": "standard", "optionTitre": "Mini Luxury option" }, { "label": "Hong Islands", "produit": "aonang-mini-luxury-hong", "produitNom": "Hong Islands from Ao Nang, Mini Luxury option", "option": "standard", "optionTitre": "Mini Luxury option" }, { "label": "Phi Phi Islands", "produit": "aonang-mini-luxury-phi-phi", "produitNom": "Phi Phi Islands from Ao Nang, Mini Luxury option", "option": "standard", "optionTitre": "Mini Luxury option" }], "creneauxLabel": "Heure de départ", "creneauxLabelEn": "Departure", "creneaux": [{ "label": "8h à 14h", "en": "8am to 2pm" }, { "label": "14h30 au coucher du soleil", "en": "2:30pm to sunset" }], "extras": [{ "label": "Lunch box au choix", "en": "Lunch box" }] },
-  { "guide": "aonang", "id": "ao-nang-luxury", "titre": "Ao Nang, long tail boat privé, option Luxury", "type": "bateau", "variantesLabel": "Destination", "variantes": [{ "label": "4 Islands", "produit": "aonang-luxury-4-islands", "produitNom": "4 Islands from Ao Nang, Luxury option", "option": "standard", "optionTitre": "Luxury option" }, { "label": "Hong Islands", "produit": "aonang-luxury-hong", "produitNom": "Hong Islands from Ao Nang, Luxury option", "option": "standard", "optionTitre": "Luxury option" }, { "label": "Phi Phi Islands", "produit": "aonang-luxury-phi-phi", "produitNom": "Phi Phi Islands from Ao Nang, Luxury option", "option": "standard", "optionTitre": "Luxury option" }], "creneauxLabel": "Heure de départ", "creneauxLabelEn": "Departure", "creneaux": [{ "label": "8h à 14h", "en": "8am to 2pm" }, { "label": "14h30 au coucher du soleil", "en": "2:30pm to sunset" }] },
-  { "guide": "aonang", "id": "ao-nang-economique", "titre": "Ao Nang, bateau privé, option plus économique", "type": "bateau", "variantesLabel": "Destination", "variantes": [{ "label": "4 Islands, 8h à 14h", "produit": "aonang-economique-4-islands", "produitNom": "4 Islands from Ao Nang, Economy option", "option": "standard", "optionTitre": "Economy option" }, { "label": "Hong Island et lagon, 8h à 15h", "produit": "aonang-economique-hong-lagoon", "produitNom": "Hong Island and Lagoon from Ao Nang, Economy option", "option": "standard", "optionTitre": "Economy option" }, { "label": "Hong Island et autres îles, 8h à 15h", "produit": "aonang-economique-hong-autres-iles", "produitNom": "Hong Island and other islands (Koh Pak Bia, Koh Lao Lading) from Ao Nang, Economy option", "option": "standard", "optionTitre": "Economy option" }], "extras": [{ "label": "Lunch box au choix", "en": "Lunch box" }, { "label": "« VIP Set » : coussins, snacks et une boisson", "en": "VIP Set" }] },
-  { "guide": "aonang", "id": "ao-nang-luxe", "titre": "Ao Nang, bateau privé de luxe", "type": "bateau", "variantesLabel": "Destination", "variantes": [{ "label": "Hong Islands, 6 h", "produit": "aonang-prestige-hong", "produitNom": "Hong Islands from Ao Nang, Prestige option", "option": "standard", "optionTitre": "Prestige option" }, { "label": "4 Islands, 6 h", "produit": "aonang-prestige-4-islands", "produitNom": "4 Islands from Ao Nang, Prestige option", "option": "standard", "optionTitre": "Prestige option" }, { "label": "Phi Phi, 7h30 à 16h", "produit": "aonang-prestige-phi-phi", "produitNom": "Phi Phi Islands from Ao Nang, Prestige option", "option": "standard", "optionTitre": "Prestige option" }] },
-  { "guide": "koh-lanta", "id": "4-islands--join-in-longtail", "titre": "4 Islands, longtail partagé", "type": "personne", "gestion": { "produit": "4-islands", "produitNom": "4 Islands", "option": "join-in-longtail", "optionTitre": "Join-in longtail" } },
-  { "guide": "koh-lanta", "id": "4-islands--join-in-speedboat", "titre": "4 Islands, speedboat partagé", "type": "personne", "gestion": { "produit": "4-islands", "produitNom": "4 Islands", "option": "join-in-speedboat", "optionTitre": "Join-in speedboat" } },
-  { "guide": "koh-lanta", "id": "4-islands--private-longtail", "titre": "4 Islands, longtail privé", "type": "bateau", "gestion": { "produit": "4-islands", "produitNom": "4 Islands", "option": "private-longtail", "optionTitre": "Private longtail" }, "extras": [{ "label": "Ajouter Koh Kradan à la journée", "en": "Add Koh Kradan" }] },
-  { "guide": "koh-lanta", "id": "4-islands--private-speedboat", "titre": "4 Islands, speedboat privé", "type": "surDemande", "gestion": { "produit": "4-islands", "produitNom": "4 Islands", "option": "private-speedboat", "optionTitre": "Private speedboat" } },
-  { "guide": "koh-lanta", "id": "koh-rok-koh-haa--join-in-speedboat", "titre": "Koh Rok et Koh Haa, journée en speedboat partagé", "type": "personne", "gestion": { "produit": "koh-rok-koh-haa", "produitNom": "Koh Rok & Koh Haa", "option": "join-in-speedboat", "optionTitre": "Day trip" } },
-  { "guide": "koh-lanta", "id": "koh-rok-koh-haa--sunset", "titre": "Koh Rok et Koh Haa, sortie jusqu’au coucher du soleil", "type": "personne", "gestion": { "produit": "koh-rok-koh-haa", "produitNom": "Koh Rok & Koh Haa", "option": "sunset", "optionTitre": "Sunset trip" } },
-  { "guide": "koh-lanta", "id": "koh-rok-koh-haa--private-longtail", "titre": "Koh Rok et Koh Haa, longtail privé", "type": "bateau", "gestion": { "produit": "koh-rok-koh-haa", "produitNom": "Koh Rok & Koh Haa", "option": "private-longtail", "optionTitre": "Private longtail" } },
-  { "guide": "koh-lanta", "id": "koh-rok-koh-haa--private-speedboat", "titre": "Koh Rok et Koh Haa, speedboat privé", "type": "surDemande", "gestion": { "produit": "koh-rok-koh-haa", "produitNom": "Koh Rok & Koh Haa", "option": "private-speedboat", "optionTitre": "Private speedboat" } },
-  { "guide": "koh-lanta", "id": "koh-phi-phi--join-in-speedboat", "titre": "Koh Phi Phi, journée en speedboat partagé", "type": "personne", "gestion": { "produit": "koh-phi-phi", "produitNom": "Koh Phi Phi", "option": "join-in-speedboat", "optionTitre": "Day trip" } },
-  { "guide": "koh-lanta", "id": "koh-phi-phi--sunset", "titre": "Koh Phi Phi, sortie jusqu’au coucher du soleil", "type": "personne", "gestion": { "produit": "koh-phi-phi", "produitNom": "Koh Phi Phi", "option": "sunset", "optionTitre": "Sunset trip" } },
-  { "guide": "koh-lanta", "id": "koh-phi-phi--private-longtail", "titre": "Koh Phi Phi, longtail privé", "type": "surDemande", "gestion": { "produit": "koh-phi-phi", "produitNom": "Koh Phi Phi", "option": "private-longtail", "optionTitre": "Private longtail" } },
-  { "guide": "koh-lanta", "id": "koh-phi-phi--private-speedboat", "titre": "Koh Phi Phi, speedboat privé", "type": "surDemande", "gestion": { "produit": "koh-phi-phi", "produitNom": "Koh Phi Phi", "option": "private-speedboat", "optionTitre": "Private speedboat" } },
-  { "guide": "koh-lanta", "id": "mangroves--longtail-half-day", "titre": "Mangroves, demi-journée en longtail avec déjeuner", "type": "personne", "gestion": { "produit": "mangroves", "produitNom": "Mangroves by longtail", "option": "longtail-half-day", "optionTitre": "Half day by longtail, with lunch" }, "choix": [{ "label": "Horaire", "en": "Time", "valeurs": [{ "label": "Matin, de 9h30 à 12h30", "en": "Morning, 09:30–12:30" }, { "label": "Après-midi, de 14h à 17h", "en": "Afternoon, 14:00–17:00" }] }] },
-  { "guide": "koh-lanta", "id": "mangroves--longtail-old-town-viewpoint", "titre": "Mangroves, longtail puis vieille ville et point de vue", "type": "personne", "gestion": { "produit": "mangroves", "produitNom": "Mangroves by longtail", "option": "longtail-old-town-viewpoint", "optionTitre": "Longtail through the mangrove, then Old Town and a viewpoint" }, "choix": [{ "label": "Horaire", "en": "Time", "valeurs": [{ "label": "Matin, de 9h30 à 12h30", "en": "Morning, 09:30–12:30" }, { "label": "Après-midi, de 14h à 17h", "en": "Afternoon, 14:00–17:00" }] }] },
-  { "guide": "koh-lanta", "id": "mangroves--fishing-park", "titre": "Mangroves, kayak ou longtail puis parc de pêche", "type": "personne", "gestion": { "produit": "mangroves", "produitNom": "Mangroves by longtail", "option": "fishing-park", "optionTitre": "Mangrove by kayak or longtail, then a fishing park" }, "choix": [{ "label": "Horaire", "en": "Time", "valeurs": [{ "label": "Matin, de 9h30 à 12h30", "en": "Morning, 09:30–12:30" }, { "label": "Après-midi, de 14h à 17h", "en": "Afternoon, 14:00–17:00" }] }, { "label": "En kayak ou en longtail", "en": "By", "valeurs": [{ "label": "En kayak", "en": "Kayak" }, { "label": "En longtail", "en": "Longtail" }] }] },
-  { "guide": "koh-lanta", "id": "fishing-trip--private-raft", "titre": "Pêche sur un radeau privé et déjeuner de fruits de mer", "type": "radeau", "gestion": { "produit": "fishing-trip", "produitNom": "Fishing trip", "option": "private-raft", "optionTitre": "Private raft, fishing and seafood lunch" } },
-  { "guide": "koh-lanta", "id": "fishing-trip--private-raft-no-lunch", "titre": "Pêche sur un radeau privé, sans repas", "type": "radeau", "gestion": { "produit": "fishing-trip", "produitNom": "Fishing trip", "option": "private-raft-no-lunch", "optionTitre": "Private raft, fishing without lunch" } },
-  { "guide": "koh-lanta", "id": "sunrise-raft--raft-sunrise", "titre": "Radeau privé au lever du soleil", "type": "radeau", "gestion": { "produit": "sunrise-raft", "produitNom": "Sunrise raft", "option": "raft-sunrise", "optionTitre": "Private raft at sunrise" } },
-  { "guide": "koh-lanta", "id": "sunset-dinner-raft--raft-sunset-dinner", "titre": "Radeau privé, dîner au coucher du soleil", "type": "radeau", "gestion": { "produit": "sunset-dinner-raft", "produitNom": "Sunset dinner raft", "option": "raft-sunset-dinner", "optionTitre": "Private raft, sunset dinner" } },
-  { "guide": "koh-lanta", "id": "sunset-dinner-raft--raft-sunset-no-dinner", "titre": "Radeau privé au coucher du soleil, sans repas", "type": "radeau", "gestion": { "produit": "sunset-dinner-raft", "produitNom": "Sunset dinner raft", "option": "raft-sunset-no-dinner", "optionTitre": "Private raft, sunset without dinner" } },
-  { "guide": "koh-lanta", "id": "speedboat-ferry", "titre": "Speedboat et ferry depuis Koh Lanta", "type": "surDemande", "gestion": { "produit": "speedboat-ferry", "produitNom": "Speedboat and ferry" } },
-  { "guide": "koh-lanta", "id": "atv--track-30-min", "titre": "Quad, 30 minutes sur une piste fermée", "type": "lignes", "gestion": { "produit": "atv", "produitNom": "ATV (quad bike)", "option": "track-30-min", "optionTitre": "30 minutes on a closed track" }, "lignesLabel": "Pilotes et passagers", "lignesLabelEn": "Riders and passengers", "lignes": [{ "label": "Adulte pilote", "en": "Adult rider", "role": "adulte" }, { "label": "Adulte passager", "en": "Adult passenger", "role": "adulte" }, { "label": "Enfant pilote", "en": "Child rider", "role": "enfant" }, { "label": "Enfant passager", "en": "Child passenger", "role": "enfant" }] },
-  { "guide": "koh-lanta", "id": "atv--forest-1-hr", "titre": "Quad, 1 heure jusqu’à la plage de Lung Sod", "type": "lignes", "gestion": { "produit": "atv", "produitNom": "ATV (quad bike)", "option": "forest-1-hr", "optionTitre": "1 hour to Lung Sod Beach" }, "lignesLabel": "Pilotes et passagers", "lignesLabelEn": "Riders and passengers", "lignes": [{ "label": "Adulte pilote", "en": "Adult rider", "role": "adulte" }, { "label": "Adulte passager", "en": "Adult passenger", "role": "adulte" }, { "label": "Enfant pilote", "en": "Child rider", "role": "enfant" }, { "label": "Enfant passager", "en": "Child passenger", "role": "enfant" }] },
-  { "guide": "koh-lanta", "id": "atv--beach-bridge-2-hr", "titre": "Quad, 2 heures, la plage et le pont", "type": "lignes", "gestion": { "produit": "atv", "produitNom": "ATV (quad bike)", "option": "beach-bridge-2-hr", "optionTitre": "2 hours, beach and bridge" }, "lignesLabel": "Pilotes et passagers", "lignesLabelEn": "Riders and passengers", "lignes": [{ "label": "Adulte pilote", "en": "Adult rider", "role": "adulte" }, { "label": "Adulte passager", "en": "Adult passenger", "role": "adulte" }, { "label": "Enfant pilote", "en": "Child rider", "role": "enfant" }, { "label": "Enfant passager", "en": "Child passenger", "role": "enfant" }] },
-  { "guide": "koh-lanta", "id": "atv--atv-kayak-2-hr", "titre": "Quad, 1 heure de quad et 1 heure de kayak", "type": "lignes", "gestion": { "produit": "atv", "produitNom": "ATV (quad bike)", "option": "atv-kayak-2-hr", "optionTitre": "1 hour of ATV and 1 hour of kayak" }, "lignesLabel": "Pilotes et passagers", "lignesLabelEn": "Riders and passengers", "lignes": [{ "label": "Adulte pilote", "en": "Adult rider", "role": "adulte" }, { "label": "Adulte passager", "en": "Adult passenger", "role": "adulte" }, { "label": "Enfant pilote", "en": "Child rider", "role": "enfant" }, { "label": "Enfant passager", "en": "Child passenger", "role": "enfant" }] },
-  { "guide": "koh-lanta", "id": "batik--morning-or-afternoon", "titre": "Batik, cours du matin ou de l’après-midi", "type": "personne", "gestion": { "produit": "batik", "produitNom": "Batik painting", "option": "morning-or-afternoon", "optionTitre": "Morning or afternoon course" }, "choix": [{ "label": "Cours", "en": "Course", "valeurs": [{ "label": "Matin, prise en charge entre 8h et 9h, retour vers 13h", "en": "Morning course, pickup 08:00–09:00, back around 13:00" }, { "label": "Après-midi, prise en charge entre 12h et 13h, retour avant 17h", "en": "Afternoon course, pickup 12:00–13:00, back by 17:00" }] }] },
-  { "guide": "koh-lanta", "id": "batik--kayak-and-painting", "titre": "Batik, kayak et peinture", "type": "personne", "gestion": { "produit": "batik", "produitNom": "Batik painting", "option": "kayak-and-painting", "optionTitre": "Kayaking and painting" } },
-  { "guide": "koh-lanta", "id": "batik--private-course", "titre": "Batik, cours privé", "type": "surDemande", "gestion": { "produit": "batik", "produitNom": "Batik painting", "option": "private-course", "optionTitre": "Private course, your group only" } },
-  { "guide": "koh-lanta", "id": "go-kart--10-minutes", "titre": "Go-kart électrique, 10 minutes", "type": "lignes", "gestion": { "produit": "go-kart", "produitNom": "Electric go-kart", "option": "10-minutes", "optionTitre": "10 minutes" }, "lignesLabel": "Karts", "lignesLabelEn": "Karts", "lignes": [{ "label": "Petit, une place", "en": "Small single seat", "places": 1 }, { "label": "Petit, deux places", "en": "Small double seat", "places": 2 }, { "label": "Grand, une place", "en": "Large single seat", "places": 1 }, { "label": "Grand, deux places", "en": "Large double seat", "places": 2 }] },
-  { "guide": "koh-lanta", "id": "go-kart--15-minutes", "titre": "Go-kart électrique, 15 minutes", "type": "lignes", "gestion": { "produit": "go-kart", "produitNom": "Electric go-kart", "option": "15-minutes", "optionTitre": "15 minutes" }, "lignesLabel": "Karts", "lignesLabelEn": "Karts", "lignes": [{ "label": "Petit, une place", "en": "Small single seat", "places": 1 }, { "label": "Petit, deux places", "en": "Small double seat", "places": 2 }, { "label": "Grand, une place", "en": "Large single seat", "places": 1 }, { "label": "Grand, deux places", "en": "Large double seat", "places": 2 }] },
-  { "guide": "koh-lanta", "id": "elephant-sanctuary--programme-a", "titre": "Sanctuaire d’éléphants, programme A, 1 h 30 à 2 h avec les éléphants", "type": "personne", "gestion": { "produit": "elephant-sanctuary", "produitNom": "Elephant sanctuary", "option": "programme-a", "optionTitre": "Programme A, 1 hr 30 min to 2 hours with the elephants" }, "choix": [{ "label": "Séance", "en": "Session", "valeurs": [{ "label": "9h, prise en charge entre 8h et 9h", "en": "9am, pickup between 8am and 9am" }, { "label": "12h, prise en charge entre 11h et 12h", "en": "12 noon, pickup between 11am and 12 noon" }, { "label": "15h, prise en charge entre 14h et 15h", "en": "3pm, pickup between 2pm and 3pm" }] }] },
-  { "guide": "koh-lanta", "id": "elephant-sanctuary--programme-b", "titre": "Sanctuaire d’éléphants, programme B, les éléphants et la plage de Klong Jark", "type": "personne", "gestion": { "produit": "elephant-sanctuary", "produitNom": "Elephant sanctuary", "option": "programme-b", "optionTitre": "Programme B, the elephants and Klong Jark beach" }, "choix": [{ "label": "Séance", "en": "Session", "valeurs": [{ "label": "9h", "en": "9am" }, { "label": "12h", "en": "12 noon" }] }] },
-  { "guide": "koh-lanta", "id": "elephant-sanctuary--programme-c", "titre": "Sanctuaire d’éléphants, programme C, les éléphants, une cascade et une grotte cachée", "type": "personne", "gestion": { "produit": "elephant-sanctuary", "produitNom": "Elephant sanctuary", "option": "programme-c", "optionTitre": "Programme C, the elephants, a waterfall and a hidden cave" }, "choix": [{ "label": "Séance", "en": "Session", "valeurs": [{ "label": "9h", "en": "9am" }, { "label": "12h", "en": "12 noon" }] }] },
-  { "guide": "koh-lanta", "id": "elephant-sanctuary--programme-d", "titre": "Sanctuaire d’éléphants, programme D, une journée sur Koh Lanta avec les éléphants", "type": "personne", "gestion": { "produit": "elephant-sanctuary", "produitNom": "Elephant sanctuary", "option": "programme-d", "optionTitre": "Programme D, a day on Koh Lanta with the elephants" } },
-  { "guide": "koh-lanta", "id": "mangrove-kayaking--mangrove-kayak-half-day", "titre": "Kayak dans la mangrove, demi-journée avec déjeuner", "type": "personne", "gestion": { "produit": "mangrove-kayaking", "produitNom": "Mangrove kayaking", "option": "mangrove-kayak-half-day", "optionTitre": "Mangrove kayaking with lunch, half day" }, "choix": [{ "label": "Horaire", "en": "Time", "valeurs": [{ "label": "Matin, de 9h30 à 12h30", "en": "Morning, 09:30–12:30" }, { "label": "Après-midi, de 14h à 17h", "en": "Afternoon, 14:00–17:00" }] }] },
-  { "guide": "koh-lanta", "id": "kayak--sea-cave-island-hopping-1-day", "titre": "Kayak, grottes marines et îles, 1 jour", "type": "personne", "gestion": { "produit": "kayak", "produitNom": "Sea cave kayaking", "option": "sea-cave-island-hopping-1-day", "optionTitre": "Sea cave kayaking and island hopping, 1 day" } },
-  { "guide": "koh-lanta", "id": "kayak--love-kayak-1-day", "titre": "Kayak, deux lieux, 1 jour", "type": "personne", "gestion": { "produit": "kayak", "produitNom": "Sea cave kayaking", "option": "love-kayak-1-day", "optionTitre": "Love kayak, two places, 1 day" } },
-  { "guide": "koh-lanta", "id": "kayak--sea-cave-mangrove-half-day", "titre": "Kayak, grottes marines et mangrove, demi-journée", "type": "personne", "gestion": { "produit": "kayak", "produitNom": "Sea cave kayaking", "option": "sea-cave-mangrove-half-day", "optionTitre": "Sea cave kayaking and mangrove, half day" }, "choix": [{ "label": "Horaire", "en": "Time", "valeurs": [{ "label": "Matin, de 9h30 à 12h30", "en": "Morning, 09:30–12:30" }, { "label": "Après-midi, de 14h à 17h", "en": "Afternoon, 14:00–17:00" }] }] },
-  { "guide": "koh-lanta", "id": "cooking-class--single-chef", "titre": "Cours de cuisine thaïe, un cuisinier pour vous", "type": "personne", "gestion": { "produit": "cooking-class", "produitNom": "Thai cooking class", "option": "single-chef", "optionTitre": "Single chef" }, "choix": [{ "label": "Cours", "en": "Class", "valeurs": [{ "label": "Marché et déjeuner, lundi, mercredi et samedi, de 9h à 14h", "en": "Market tour and lunch, Monday, Wednesday, Saturday, 09:00–14:00" }, { "label": "Dîner, mardi, jeudi et vendredi, de 16h à 21h", "en": "Dinner, Tuesday, Thursday, Friday, 16:00–21:00" }] }] },
-  { "guide": "koh-lanta", "id": "cooking-class--partner-chef", "titre": "Cours de cuisine thaïe, un cuisinier pour plusieurs personnes", "type": "personne", "gestion": { "produit": "cooking-class", "produitNom": "Thai cooking class", "option": "partner-chef", "optionTitre": "Partner chef" }, "choix": [{ "label": "Cours", "en": "Class", "valeurs": [{ "label": "Marché et déjeuner, lundi, mercredi et samedi, de 9h à 14h", "en": "Market tour and lunch, Monday, Wednesday, Saturday, 09:00–14:00" }, { "label": "Dîner, mardi, jeudi et vendredi, de 16h à 21h", "en": "Dinner, Tuesday, Thursday, Friday, 16:00–21:00" }] }] },
-  { "guide": "koh-lanta", "id": "cooking-class--carving", "titre": "Cours de cuisine thaïe, sculpture de fruits et légumes", "type": "personne", "gestion": { "produit": "cooking-class", "produitNom": "Thai cooking class", "option": "carving", "optionTitre": "Fruit and vegetable carving" }, "choix": [{ "label": "Cours", "en": "Class", "valeurs": [{ "label": "Après-midi, lundi, mercredi et samedi, de 15h à 18h", "en": "Afternoon carving, Monday, Wednesday, Saturday, 15:00–18:00" }, { "label": "Matin, mardi, jeudi et vendredi, de 9h à 12h", "en": "Morning carving, Tuesday, Thursday, Friday, 09:00–12:00" }] }] },
-  { "guide": "koh-lanta", "id": "scuba-diving--one-day-experience", "titre": "Plongée, journée découverte, 2 plongées", "type": "personne", "gestion": { "produit": "scuba-diving", "produitNom": "Scuba diving", "option": "one-day-experience", "optionTitre": "One-day experience, 2 dives" }, "choix": [{ "label": "Formule", "en": "Programme", "valeurs": [{ "label": "Scuba Explorer, dès 8 ans", "en": "Scuba Explorer, from age 8" }, { "label": "Discover Basic Diver, dès 10 ans", "en": "Discover Basic Diver, from age 10" }] }] },
-  { "guide": "koh-lanta", "id": "scuba-diving--fun-dives", "titre": "Plongée, 2 plongées pour plongeurs certifiés", "type": "personne", "gestion": { "produit": "scuba-diving", "produitNom": "Scuba diving", "option": "fun-dives", "optionTitre": "Fun dives for certified divers" }, "choix": [{ "label": "Lieu", "en": "Site", "valeurs": [{ "label": "Koh Haa", "en": "Koh Haa" }, { "label": "Phi Phi et Koh Bida", "en": "Phi Phi and Koh Bida" }] }] },
-  { "guide": "koh-lanta", "id": "scuba-diving--snorkelling-on-dive-boat", "titre": "Plongée, snorkeling sur le bateau de plongée", "type": "personne", "gestion": { "produit": "scuba-diving", "produitNom": "Scuba diving", "option": "snorkelling-on-dive-boat", "optionTitre": "Snorkelling on the dive boat" } },
-  { "guide": "koh-lanta", "id": "scuba-diving--catamaran-special-trips", "titre": "Plongée, sorties spéciales en catamaran, 3 plongées", "type": "surDemande", "gestion": { "produit": "scuba-diving", "produitNom": "Scuba diving", "option": "catamaran-special-trips", "optionTitre": "Special trips by catamaran, 3 dives" } },
-  { "guide": "koh-lanta", "id": "scuba-diving--courses", "titre": "Plongée, formations", "type": "surDemande", "gestion": { "produit": "scuba-diving", "produitNom": "Scuba diving", "option": "courses", "optionTitre": "Courses" } },
-  { "guide": "koh-lanta", "id": "scuba-diving--rentals-and-discounts", "titre": "Plongée, location de matériel et forfaits", "type": "surDemande", "gestion": { "produit": "scuba-diving", "produitNom": "Scuba diving", "option": "rentals-and-discounts", "optionTitre": "Rentals and discounts" } },
-  { "guide": "koh-lanta", "id": "rental--cars-and-pick-ups", "titre": "Location, voitures et pick-up", "type": "surDemande", "gestion": { "produit": "rental", "produitNom": "Car and scooter rental", "option": "cars-and-pick-ups", "optionTitre": "Cars and pick-ups" } },
-  { "guide": "koh-lanta", "id": "rental--big-bikes", "titre": "Location, grosses motos", "type": "surDemande", "gestion": { "produit": "rental", "produitNom": "Car and scooter rental", "option": "big-bikes", "optionTitre": "Big bikes" } },
-  { "guide": "koh-lanta", "id": "rental--scooters-and-small-bikes", "titre": "Location, scooters et petites motos", "type": "surDemande", "gestion": { "produit": "rental", "produitNom": "Car and scooter rental", "option": "scooters-and-small-bikes", "optionTitre": "Scooters and small bikes" } }
-];
-
-// src/gestion/js/carnet-colle.mjs
-function guideDeLaRef(texte) {
-  const bloc2 = blocDeLaPage(texte);
-  return bloc2 ? bloc2.guide : null;
-}
-function refDeLaPage(texte) {
-  const bloc2 = blocDeLaPage(texte);
-  return bloc2 && guideDeLaRef(texte) ? bloc2.ref.toUpperCase() : null;
-}
-var sortiesDuGuide = (guide) => guide === "koh-lanta" ? SORTIES_KOH_LANTA.map((id) => PRODUITS_SITE.find((p) => p.id === id)).filter((p) => p && p.marque === "secret") : PRODUITS_CARNET.filter((p) => p.guide === guide);
-function montantFrancais(v) {
-  const t = String(v ?? "").replace(/[\s\u00a0\u202f'\u2019]/g, "");
-  if (/^\d{1,3}([.,]\d{3})+([.,]\d{1,2})?$/.test(t)) {
-    const decimale = /[.,]\d{1,2}$/.exec(t);
-    const entier3 = decimale ? t.slice(0, decimale.index) : t;
-    return Number(`${entier3.replace(/[.,]/g, "")}${decimale ? `.${decimale[0].slice(1)}` : ""}`);
-  }
-  return /^\d+([.,]\d{1,2})?$/.test(t) ? Number(t.replace(",", ".")) : 0;
-}
-var MOIS3 = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-var dateFrancaise = (v) => {
-  const m = /(\d{1,2})\s+([a-zéû]+)\s+(\d{4})/i.exec(v || "");
-  const mois = m ? MOIS3.indexOf(m[2].toLowerCase()) : -1;
-  return mois < 0 ? "" : `${m[3]}-${String(mois + 1).padStart(2, "0")}-${String(Number(m[1])).padStart(2, "0")}`;
-};
-function anglaisDuRecapitulatif(texte, produit, option, ref) {
-  const lire = (re) => ((re.exec(texte) || [])[1] || "").trim();
-  const iso2 = dateFrancaise(lire(/^Date\s*:\s*(.+)$/im));
-  const personnes = lire(/^Personnes\s*:\s*(.+)$/im);
-  const total = montantFrancais((/^Estimation\s*:\s*([\d\s\u00a0\u202f'\u2019.,]+?)\s*THB/im.exec(texte) || [])[1]);
-  const pickup = lire(/^Prise en charge\s*:\s*(.+)$/im);
-  const nom = lire(/^Nom\s*:\s*(.+)$/im);
-  return [
-    `Booking request: ${produit.nom}${option ? ` – ${option}` : ""}`,
-    iso2 ? `Date: ${dateDuSite(iso2)}` : "",
-    personnes ? `Guests: ${invitesAnglais(lireInvitesFrancais(personnes))}` : "",
-    pickup ? `Pickup: ${pickup}` : "",
-    nom ? `Name: ${nom}` : "",
-    total ? `Estimated total: ${montantAnglais(total)}` : "",
-    ...lignesDuRecapitulatif(texte),
-    `Ref: ${ref}`
-  ].filter(Boolean).join("\n");
-}
-var lignesFrancaises = (lignes) => lignes.slice(1).map((l) => {
-  const m = /^(.+?) : (.*)$/.exec(l);
-  return m ? { cle: m[1].trim(), valeur: m[2].trim() } : null;
-}).filter(Boolean);
-function offreDeLaPage(guide, titre, lignes = []) {
-  const trouvees = CORRESPONDANCE_CARNET.filter((o) => o.guide === guide && cleTexte(o.titre) === cleTexte(titre));
-  if (trouvees.length !== 1) return null;
-  const offre = trouvees[0];
-  if (!offre.variantes) return { offre, ids: offre.gestion || null };
-  const v = (lignesFrancaises(lignes).find((l) => l.cle === offre.variantesLabel) || {}).valeur;
-  const variante = offre.variantes.find((x) => cleTexte(x.label) === cleTexte(v));
-  return variante ? { offre, ids: variante } : null;
-}
-function anglaisDeLaPage({ offre, ids }, lignes, ref) {
-  const fr = lignesFrancaises(lignes);
-  const val = (cle) => (fr.find((l) => l.cle === cle) || {}).valeur;
-  const sorties = [`Booking request: ${ids.produitNom}${ids.optionTitre ? ` – ${ids.optionTitre}` : ""}`];
-  if ((offre.creneaux || []).length > 1) {
-    const c = offre.creneaux.find((x) => cleTexte(x.label) === cleTexte(val(offre.creneauxLabel)));
-    if (c) sorties.push(`${offre.creneauxLabelEn}: ${c.en || c.label}`);
-  }
-  for (const g of offre.choix || []) {
-    const v = (g.valeurs || []).find((x) => cleTexte(x.label) === cleTexte(val(g.label)));
-    if (v) sorties.push(`${g.en || g.label}: ${v.en || v.label}`);
-  }
-  const iso2 = dateFrancaise(val("Date"));
-  if (iso2) sorties.push(`Date: ${dateDuSite(iso2)}`);
-  if ((offre.lignes || []).length) {
-    const choisies = [];
-    for (const l of offre.lignes) {
-      const m = new RegExp(`(\\d+) × ${l.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:,|$)`).exec(val(offre.lignesLabel) || "");
-      if (m) choisies.push({ ligne: l, q: Number(m[1]) });
-    }
-    if (choisies.length) {
-      sorties.push(`${offre.lignesLabelEn}: ${choisies.map((x) => `${x.q} × ${x.ligne.en || x.ligne.label}`).join(", ")}`);
-      let adultes = 0;
-      let enfants = 0;
-      for (const x of choisies) {
-        if (x.ligne.role === "enfant") enfants += x.q;
-        else adultes += x.q * (x.ligne.role === "adulte" ? 1 : x.ligne.places || 1);
-      }
-      sorties.push(`Guests: ${[adultes ? `${adultes} adult${adultes > 1 ? "s" : ""}` : "", enfants ? `${enfants} ${enfants > 1 ? "children" : "child"}` : ""].filter(Boolean).join(", ")}`);
-    }
-  } else if (val("Personnes")) sorties.push(`Guests: ${invitesAnglais(lireInvitesFrancais(val("Personnes")))}`);
-  const options = val("Options");
-  const extras = options ? (offre.extras || []).filter((x) => options.includes(x.label)).map((x) => x.en || x.label) : [];
-  if (extras.length) sorties.push(`Extras: ${extras.join(", ")}`);
-  if (val("Prise en charge")) sorties.push(`Pickup: ${val("Prise en charge")}`);
-  if (val("Nom")) sorties.push(`Name: ${val("Nom")}`);
-  if (val("WhatsApp")) sorties.push(`WhatsApp: ${val("WhatsApp")}`);
-  if (/^sur demande/i.test(val("Prix") || "")) sorties.push("Price: on request");
-  else {
-    const total = montantFrancais((/^([\d\s\u00a0\u202f'\u2019.,]+?)\s*THB/.exec(val("Estimation") || "") || [])[1]);
-    if (total) sorties.push(`Estimated total: ${montantAnglais(total)}`);
-  }
-  const partielle = /^le tarif de (\d+) enfants? est à confirmer/i.exec(val("Estimation partielle") || "");
-  if (partielle) sorties.push(`Partial estimate: the price of ${partielle[1]} ${Number(partielle[1]) > 1 ? "children" : "child"} is to be confirmed`);
-  const parc = val("Entrée du parc à payer sur place");
-  const droit = parc ? /^(environ\s+)?([\d\s\u00a0\u202f'\u2019.,]+?)\s*THB/i.exec(parc) : null;
-  if (droit) sorties.push(`Park fee: ${droit[1] ? "about " : ""}${montantAnglais(montantFrancais(droit[2]))}`);
-  if (val("Message")) sorties.push(`Message: ${val("Message")}`);
-  sorties.push(`Ref: ${ref}`);
-  return sorties.join("\n");
-}
-function lireParTitre(bloc2, guide) {
-  const sorties = sortiesDuGuide(guide);
-  const demande = bloc2.lignes[0];
-  const en = /^Booking request:\s*(.+)$/i.exec(demande);
-  const fr = en ? null : /^Demande de réservation\s*:\s*(.+)$/i.exec(demande);
-  let produit = null;
-  let titre = "";
-  if (en) {
-    const [nom, ...option] = en[1].split(/\s+[–—]\s+/);
-    produit = sorties.find((p) => cleTexte(p.nom) === cleTexte(nom)) || null;
-    titre = option.join(" – ").trim();
-  } else if (fr && guide !== "koh-samui") {
-    const page = offreDeLaPage(guide, fr[1], bloc2.lignes);
-    if (!page || !page.ids || !page.ids.produit) return null;
-    return { carnet: { produit: page.ids.produit, option: page.ids.option || "" }, texte: anglaisDeLaPage(page, bloc2.lignes, bloc2.ref) };
-  } else if (fr) {
-    produit = sorties.find((p) => p.nomPage && cleTexte(p.nomPage) === cleTexte(fr[1])) || null;
-    titre = ((/^Formule\s*:\s*(.+)$/im.exec(bloc2.lignes.join("\n")) || [])[1] || "").trim();
-  }
-  if (!produit) return null;
-  const r = resoudreSortie({ carnet: { produit: produit.id, option: "" }, option: titre });
-  return { carnet: { produit: produit.id, option: r ? r.option.id : "" }, texte: en ? bloc2.lignes.join("\n") : anglaisDuRecapitulatif(bloc2.lignes.join("\n"), produit, r ? r.option.titre : titre, bloc2.ref) };
-}
-var MOIS_ANGLAIS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function dateIso(v) {
-  const m = /(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/.exec(v || "");
-  const mois = m ? MOIS_ANGLAIS.indexOf(m[2][0].toUpperCase() + m[2].slice(1).toLowerCase()) : -1;
-  return mois < 0 ? "" : `${m[3]}-${String(mois + 1).padStart(2, "0")}-${String(Number(m[1])).padStart(2, "0")}`;
-}
-function concorde(texteAnglais, demande) {
-  const date = dateIso((/^Date:\s*(.+)$/im.exec(texteAnglais) || [])[1]);
-  const gens = lireInvites((/^Guests:\s*(.+)$/im.exec(texteAnglais) || [])[1] || "");
-  const personnes = gens.adultes + gens.enfants + gens.bebes;
-  return !!date && date === String(demande.date_service || "").slice(0, 10) && personnes > 0 && personnes === (Number(demande.adultes) || 0) + (Number(demande.enfants) || 0);
-}
-function lireParDemande(bloc2, guide, demande) {
-  const ids = { produit: demande.produit_id, option: demande.option_id || "" };
-  if (!ids.produit || guideDeSortie(ids.produit) !== guide) return null;
-  let anglais = null;
-  if (/^Booking request:/i.test(bloc2.lignes[0])) anglais = bloc2.lignes.join("\n");
-  else if (guide === "koh-samui") {
-    const produit = PRODUITS_CARNET.find((p) => p.id === ids.produit);
-    const option = produit && produit.options.find((o) => o.id === ids.option);
-    if (produit) anglais = anglaisDuRecapitulatif(bloc2.lignes.join("\n"), produit, option ? option.titre : "", bloc2.ref);
-  } else {
-    const offres = CORRESPONDANCE_CARNET.filter((o) => o.guide === guide && (o.variantes ? o.variantes.some((v) => v.produit === ids.produit && (v.option || "") === ids.option) : o.gestion && o.gestion.produit === ids.produit && (o.gestion.option || "") === ids.option));
-    if (offres.length === 1) {
-      const o = offres[0];
-      const x = o.variantes ? o.variantes.find((v) => v.produit === ids.produit && (v.option || "") === ids.option) : o.gestion;
-      anglais = anglaisDeLaPage({ offre: o, ids: x }, bloc2.lignes, bloc2.ref);
-    }
-  }
-  return anglais && concorde(anglais, demande) ? { carnet: ids, texte: anglais } : null;
-}
-function carnetDuMessage(texte, { demande = null } = {}) {
-  const bloc2 = blocDeLaPage(texte);
-  if (!bloc2) return null;
-  const lu = lireParTitre(bloc2, bloc2.guide) || (demande ? lireParDemande(bloc2, bloc2.guide, demande) : null);
-  return lu ? { guide: bloc2.guide, ...lu } : null;
-}
 
 // src/gestion/js/demande-base.mjs
-var sansAcc = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-var MOTS_VIDES = /* @__PURE__ */ new Set(["the", "a", "an", "and", "to", "from", "of", "with", "in", "at", "by", "for", "on", "per", "or", "into", "par", "pour", "sur", "aeroport", "aeroports", "de", "du", "la", "le", "les", "et", "en", "tour", "trip", "airport", "pier"]);
-var SYNONYMES = { islands: "iles", island: "ile", boat: "bateau", sunset: "coucher", mangroves: "mangrove", diving: "plongee", scuba: "plongee", cooking: "cuisine", elephant: "elephant", rental: "location", scooter: "scooter" };
-var mots3 = (texte) => sansAccents(texte).replace(/[^a-z0-9]+/g, " ").split(" ").filter((m) => m && !MOTS_VIDES.has(m)).map((m) => SYNONYMES[m] || m);
-var MAISON = /* @__PURE__ */ new Set();
 var nomCourt = (l) => sansAccents(l).split(",")[0].trim();
 var prixEnfantDe = (p) => {
   const v = p && p.details ? p.details.enfant : null;
@@ -2214,50 +1745,15 @@ var PAR_ID = new Map(TARIFS_RADEAU.map((t) => [t.prestation, t]));
 var PAR_LIBELLE = new Map(TARIFS_RADEAU.map((t) => [cleTexte(t.libelle), t]));
 var MAXIMUM = new Map(TARIFS_RADEAU.map((t) => [t.page, Math.max(...TARIFS_RADEAU.filter((x) => x.page === t.page).map((x) => x.max))]));
 var tarifRadeau = (p) => p ? PAR_ID.get(p.id) || PAR_ID.get(p.details && p.details.copie_de) || PAR_LIBELLE.get(cleTexte(p.libelle_en)) || PAR_LIBELLE.get(cleTexte(p.libelle)) || null : null;
-var formuleRadeau = (page, option) => {
-  const t = TARIFS_RADEAU.find((x) => x.page === page && x.option === option);
-  return t ? t.repas : null;
-};
 var PLATS = "(?:lunch|dinner|meals?|food|repas|dejeuner|diner|sea ?food)";
 var PLATS_REFUSES = "(?:lunch|dinner|meals?|food(?!\\s+(?:allerg|restriction|intoleran|preference|problem))|repas|dejeuner|diner)";
 var LIAISONS = "(?:\\s+(?:a|an|the|any|our|fresh|sea ?food|le|la|les|un|une|de|des))*";
-var AU_CHOIX = /\b(?:with|avec)\b[^.!?\n]{0,24}\b(?:or|ou|and|et)\s+(?:without|sans)\b|\b(?:without|sans)\b[^.!?\n]{0,24}\b(?:or|ou)\s+(?:with|avec)\b/;
 var REFUS = new RegExp(
   `\\b(?:without|no need (?:for|of)|no|sans|pas de|pas besoin d[e']?|aucun|(?:don ?t|do not|not) (?:want|need|wish|include)\\w*|pas (?:inclure|vouloir))${LIAISONS}\\s+${PLATS_REFUSES}\\b|\\b(?:lunch|dinner|meals?|food) (?:is )?not (?:needed|included|wanted)\\b`,
   "g"
 );
 var VOULU = new RegExp(`\\b(?:with|incl\\w*|avec|plus|and|et)${LIAISONS}\\s+${PLATS}\\b|\\b(?:lunch|dinner|meals?|food|repas|dejeuner|diner) (?:is )?(?:included|compris|inclus)\\b|\\bsea ?food (?:lunch|dinner)\\b`);
-var PROPOSITIONS = /[.!;,\n]+/;
 var REPAS_NOMME = new RegExp(`\\b(?:${PLATS_REFUSES}|sea ?food)\\b`);
-var NEGATION = /\b(?:not|no|non|pas|never|jamais|without|sans|cannot|dont (?=want|need|wish|think|like|mind)|doesnt|didnt|wont|cant|isnt|(?:don|doesn|didn|won|wouldn|can|couldn|isn|aren|wasn|shouldn|haven) t)\b/;
-function lireProposition(p) {
-  const refus = new RegExp(REFUS.source).exec(p);
-  const reste = p.replace(REFUS, " ");
-  if (refus) return NEGATION.test(p.slice(0, refus.index)) || VOULU.test(reste) ? { ouvert: true } : { sans: true };
-  return NEGATION.test(p) ? { ouvert: true } : { avec: VOULU.test(p) };
-}
-function lireRepas(texte) {
-  const t = ` ${sansAcc(texte).replace(/[-'’]/g, " ")} `;
-  const vide = { repas: "", tete: "", ouvert: true };
-  if (AU_CHOIX.test(t)) return vide;
-  const lues = t.split(PROPOSITIONS).filter((p) => REPAS_NOMME.test(p)).map((p) => lireProposition(` ${p} `));
-  const [sans, avec, ouvert] = ["sans", "avec", "ouvert"].map((cle) => lues.some((x) => x[cle]));
-  if (sans && avec) return vide;
-  if (sans) return { repas: ouvert ? "" : "sans", tete: "sans", ouvert };
-  return { repas: avec && !ouvert ? "avec" : "", tete: "", ouvert };
-}
-var repasDemande = (texte) => lireRepas(texte).repas;
-var SORTES = [/\b(?:fishing|peche)\b/, /\b(?:sunset|coucher)\b/, /\b(?:sunrise|lever)\b/];
-function repasLibre(phrase, message = "") {
-  const rien = { repas: "", tete: "" };
-  const tout = lireRepas(message || phrase);
-  const ici = lireRepas(phrase);
-  const seule = SORTES.filter((x) => x.test(sansAcc(message))).length <= 1;
-  const lu = seule && (tout.repas || tout.tete) ? tout : ici.repas || ici.tete || ici.ouvert ? ici : seule ? tout : rien;
-  if (lu.tete === "sans") return { repas: lu.repas, tete: lu.tete };
-  return tout.ouvert && !tout.tete ? rien : { repas: lu.repas, tete: "" };
-}
-var MOT_ENFANT = /\b(?:child(?:ren)?|kids?|enfants?|son|daughter|boy|girl|toddler|fils|fille|teens?|teenagers?|ados?)\b/;
 var LISTE = "\\d{1,2}(?:\\s*(?:,|and|et|&|\\/)\\s*\\d{1,2})*";
 var MOTIFS_AGES = [
   [new RegExp(`\\b(?:aged?|ages)(?:\\s+de)?\\s*:?\\s*(${LISTE})(?!\\d|\\s*(?:months?|mois))`, "g"), 1],
@@ -2265,26 +1761,6 @@ var MOTIFS_AGES = [
   [new RegExp(`\\b(?:child(?:ren)?|kids?|enfants?)\\s*\\(\\s*(?:de\\s+)?(${LISTE})\\s*\\)`, "g"), 1],
   [/\b(\d{1,2})[ -]?(?:months?|mois)\b/g, 12]
 ];
-function agesLibres(texte) {
-  const ages = [];
-  for (const phrase of sansAcc(texte).split(/(?<=[!?\n])|(?<=\.)\s+/)) {
-    if (!MOT_ENFANT.test(phrase) && !/\b(?:baby|babies|bebes?|infants?)\b/.test(phrase)) continue;
-    const vus = /* @__PURE__ */ new Map();
-    for (const [motif, diviseur] of MOTIFS_AGES) {
-      for (const m of phrase.matchAll(motif)) {
-        const debut = m.index + m[0].indexOf(m[1]);
-        for (const n of m[1].matchAll(/\d{1,2}/g)) if (!vus.has(debut + n.index)) vus.set(debut + n.index, Math.floor(Number(n[0]) / diviseur));
-      }
-    }
-    ages.push(...[...vus.values()].filter((a) => a <= 17));
-  }
-  return ages;
-}
-function groupeLibre({ adultes = 0, enfants = 0, lus = 0, texte = "" }) {
-  const ages = enfants && enfants === lus ? agesLibres(texte) : [];
-  const comptes = enfants && ages.length === enfants ? ages.filter((a) => a >= 3).length : enfants;
-  return (adultes || (comptes ? 0 : 1)) + comptes;
-}
 var hors = (groupe, t) => groupe > MAXIMUM.get(t.page) ? "groupe_hors_tranche" : groupe < t.min || groupe > t.max ? "radeau_autre_tranche" : "";
 var avertie = (offre, codes) => {
   const deja = offre.avertissement === "sur_place" ? ["sur_place"] : [];
@@ -2297,830 +1773,23 @@ function avertirTranche(offre, groupe) {
   const code = t ? hors(groupe, t) : "";
   return code ? avertie(offre, [code]) : offre;
 }
-function reglerRadeaux(offres, { groupe, repas = "", tete = "", doutes = [], libre = false, construire }) {
-  const infos = offres.map((o) => o.genre === "prestation" ? tarifRadeau(o.source) : null);
-  const premier = infos.findIndex(Boolean);
-  if (premier < 0) return offres;
-  const pages = [...new Set(infos.filter(Boolean).map((t) => t.page))];
-  const voulue = (t) => !repas || !t.repas || t.repas === repas;
-  const rang = (t) => tete === "sans" && t.repas ? Number(t.repas !== "sans") : t.rang;
-  const bloc2 = pages.flatMap((page) => {
-    const presentes = offres.map((o, i) => ({ o, t: infos[i] })).filter((x) => x.t && x.t.page === page);
-    const manquantes = TARIFS_RADEAU.filter((t) => t.page === page && voulue(t) && !presentes.some((x) => x.t === t)).map((t) => ({ t, o: construire ? construire(t, presentes[0].o) : null })).filter((x) => x.o);
-    return [...presentes.filter((x) => voulue(x.t)), ...manquantes].map((x) => ({ ...x, cle: groupe > MAXIMUM.get(page) ? [1, -x.t.min, rang(x.t)] : groupe >= x.t.min && groupe <= x.t.max ? [0, rang(x.t), 0] : [1, rang(x.t), x.t.min] })).sort((a, b) => a.cle[0] - b.cle[0] || a.cle[1] - b.cle[1] || a.cle[2] - b.cle[2]).map(({ o, t }) => avertie(o, [hors(groupe, t), ...libre ? ["radeau_libre"] : [!repas && t.repas ? "radeau_repas" : "", ...doutes]]));
-  });
-  return [...offres.slice(0, premier), ...bloc2, ...offres.slice(premier).filter((_, i) => !infos[premier + i])];
-}
 
 // src/gestion/js/demande-calc.mjs
-var MOIS4 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-var iso = (a, m, j) => `${a}-${String(m).padStart(2, "0")}-${String(j).padStart(2, "0")}`;
-var jourPlus = (isoDate, n) => new Date(Date.UTC(+isoDate.slice(0, 4), +isoDate.slice(5, 7) - 1, +isoDate.slice(8, 10)) + n * 864e5).toISOString().slice(0, 10);
-function lireDate(texte, aujourdhui) {
-  const m = /(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+(20\d\d))?/i.exec(String(texte || ""));
-  if (!m) return "";
-  const mois = MOIS4.indexOf(m[2].toLowerCase()) + 1;
-  const jour = Number(m[1]);
-  let annee = m[3] ? Number(m[3]) : Number(aujourdhui.slice(0, 4));
-  let resultat2 = iso(annee, mois, jour);
-  if (!m[3] && resultat2 < jourPlus(aujourdhui, -7)) resultat2 = iso(++annee, mois, jour);
-  const d = /* @__PURE__ */ new Date(`${resultat2}T00:00:00Z`);
-  return d.getUTCMonth() + 1 === mois && d.getUTCDate() === jour ? resultat2 : "";
-}
-var entier2 = (v) => Number(v) > 0 ? Math.floor(Number(v)) : 0;
-var ENTETES_SITE = [
-  [/^booking request:\s*(.+)$/i, "tour"],
-  [/^transfer request:\s*(.+)$/i, "transfert"],
-  [/^shared minivan request\s*\((.+?)\):\s*(.+)$/i, "partage"],
-  [/^rental request:\s*(.+)$/i, "location"],
-  [/^speedboat request:\s*(.+)$/i, "speedboat"],
-  [/^trip list:\s*(\d+)/i, "liste"],
-  // Retour au point de départ (formulaire taxi du site, 16.11.2026) : « Round trip, back to the pickup place », puis Pickup, Plan, Time needed.
-  [/^round trip,?\s*back to (?:the )?pick-?up place\b\s*:?\s*(.*)$/i, "retour"]
-];
-var SEP2 = /\s+[–—]\s+/;
-var heureDe = (v) => {
-  const m = /(\d{1,2}):(\d{2})/.exec(v || "");
-  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : "";
-};
-var BOUT_SANS_HOTEL = /\b(?:airport|pier|ferry|bus|terminal|KBV|HKT|port)\b/i;
-function trajetDe(texte) {
-  const m = /^(.+?) to (.+)$/.exec(texte.trim());
-  return m ? { de: m[1].trim(), vers: m[2].trim() } : { de: "", vers: texte.trim() };
-}
-function lireSite(lignes, aujourdhui, apresVide = /* @__PURE__ */ new Set()) {
-  let genre = "";
-  let m = null;
-  for (const [re, g] of ENTETES_SITE) if (m = re.exec(lignes[0])) {
-    genre = g;
-    break;
-  }
-  if (!genre) return null;
-  const d = { site: true, marque: "", type: "", nom: "", prestation: "", option: "", de: "", vers: "", date: "", dateTexte: "", heure: "", adultes: 0, enfants: 0, bebes: 0, ages: [], vehicule: "", mode: "", siegeEnfant: false, siegeBebe: false, sieges: 0, hotel: "", pickup: "", dropoff: "", vol: "", bagages: 0, extras: "", depart: "", billet: "", retour: "", saison: "", vehiculeNom: "", vehicules: 0, jusqua: "", prixSite: "", transfertHotel: "", extrasListe: "", sorties: [] };
-  const optionVers = (txt) => {
-    if (/join/i.test(txt)) d.mode = "join";
-    else if (/private/i.test(txt)) d.mode = "private";
-    else if (/shared/i.test(txt)) d.mode = "shared";
-    if (/speed\s*boat/i.test(txt)) d.vehicule = "speedboat";
-    else if (/van|taxi|car\b/i.test(txt)) d.vehicule = "minivan";
-  };
-  if (genre === "tour") {
-    d.type = "tour";
-    const [produit, ...option] = m[1].split(SEP2);
-    d.prestation = produit.trim();
-    d.option = option.join(" – ").trim();
-    optionVers(d.option);
-  } else if (genre === "transfert" || genre === "partage" || genre === "speedboat") {
-    d.type = "transfer";
-    let route = genre === "partage" ? m[2] : m[1];
-    if (genre === "partage") {
-      d.marque = m[1].trim();
-      d.mode = "shared";
-      d.vehicule = "minivan";
-    } else if (genre === "speedboat") d.vehicule = "speedboat";
-    const sep = SEP2.exec(route);
-    const paren = /^(.*?)\s*\((.+)\)$/.exec(route);
-    if (sep) {
-      d.option = route.slice(sep.index + sep[0].length).trim();
-      route = route.slice(0, sep.index);
-    } else if (paren) {
-      route = paren[1];
-      d.option = paren[2].trim();
-    }
-    if (d.option) optionVers(d.option);
-    Object.assign(d, trajetDe(route));
-  } else if (genre === "retour") {
-    d.type = "transfer";
-  } else if (genre === "location") {
-    d.type = "location";
-    d.prestation = m[1].trim();
-  } else if (genre === "liste") d.type = "tour";
-  const sorties = [];
-  let sortie = null;
-  d.lignesService = genre === "liste" ? [] : lignes.slice(1);
-  for (const [rang, l] of lignes.slice(1).entries()) {
-    if (genre === "liste") {
-      const jour = /^(?:[A-Za-z]{3} \d{1,2} [A-Za-z]{3} \d{4}|Date to choose)$/.exec(l);
-      if (jour) {
-        sortie = { date: /^Date/.test(l) ? "" : lireDate(l, aujourdhui), texte: l, titre: "", lignes: [] };
-        sorties.push(sortie);
-        continue;
-      }
-      if (sortie) sortie.lignes.push(l);
-      if (sortie && !sortie.titre && !/^[A-Za-z ,]+:\s/.test(l)) {
-        sortie.titre = l;
-        continue;
-      }
-    }
-    const k = /^([^:]+):\s*(.*)$/.exec(l);
-    if (!k) continue;
-    const cle = k[1].trim().toLowerCase();
-    const v = k[2].trim();
-    if (cle === "date") {
-      d.dateTexte = v;
-      d.date = lireDate(v, aujourdhui);
-    } else if (cle === "pickup time" || cle === "preferred pickup time") d.heure = heureDe(v) || d.heure;
-    else if (cle === "flight or ferry") d.vol = v;
-    else if (cle === "guests") Object.assign(d, lireInvites(v));
-    else if (cle === "child seats") {
-      d.siegeEnfant = Number(v) > 0 || d.siegeEnfant;
-      d.sieges = Number(v) || 0;
-    } else if (cle === "bags") d.bagages = Number(v) || 0;
-    else if (cle === "pickup") {
-      d.pickup = v;
-      if (genre === "tour" || genre === "liste") d.hotel = v;
-    } else if (cle === "drop-off") d.dropoff = v;
-    else if (cle === "hotel on koh lanta") d.hotel = v;
-    else if (cle === "name") d.nom = v;
-    else if (cle === "extras") {
-      if (genre === "liste" && (!sortie || apresVide.has(rang + 1))) d.extrasListe = [d.extrasListe, v].filter(Boolean).join(", ");
-      else if (sortie) sortie.extras = v;
-      else d.extras = v;
-    } else if (cle === "hotel transfer") d.transfertHotel = v;
-    else if (cle === "formula") d.formule = v;
-    else if (cle === "slot") d.creneau = v;
-    else if (cle === "park fee") d.parc = v;
-    else if (cle === "message") d.remarque = v;
-    else if (cle === "departure") {
-      d.depart = v;
-      if (genre === "speedboat") d.heure = heureDe(v) || d.heure;
-    } else if (cle === "ticket") d.billet = /^return/i.test(v) ? "return" : "one way";
-    else if (cle === "return") d.retour = v;
-    else if (cle === "season") d.saison = v;
-    else if (cle === "vehicle") d.vehiculeNom = v;
-    else if (cle === "vehicles") d.vehicules = Number(v) || 0;
-    else if (cle === "from" && genre === "location") {
-      d.dateTexte = v;
-      d.date = lireDate(v, aujourdhui);
-      d.heure = heureDe(v) || d.heure;
-    } else if (cle === "to" && genre === "location") d.jusqua = lireDate(v, aujourdhui);
-    else if (cle.startsWith("estimated total")) d.prixSite = v;
-    else if ((cle === "price on the site" || cle === "price") && !d.prixSite) d.prixSite = v;
-    else if (cle === "plan") d.programme = v;
-    else if (cle === "time needed") {
-      d.dureeTexte = v;
-      d.duree = dureeSite(v);
-    }
-  }
-  if (genre === "retour" || genre === "transfert" && lignes.some((l) => LIGNE_SITE.test(l))) {
-    d.type = "transfer";
-    d.retourDepart = { programme: d.programme || "", duree: d.duree || null };
-    d.de = d.pickup || d.de;
-    d.vers = "";
-    d.dropoff = "";
-    d.option = "";
-  }
-  if (genre === "liste" && sorties.length) {
-    const [premiere, ...autres] = sorties;
-    const [produit, ...option] = (premiere.titre || "").split(SEP2);
-    d.prestation = (produit || "").trim();
-    d.option = option.join(" – ").trim();
-    optionVers(d.option);
-    d.date = premiere.date;
-    d.dateTexte = premiere.texte;
-    d.lignesService = premiere.lignes;
-    d.extras = premiere.extras || "";
-    d.sorties = autres.map((x) => `${x.texte}: ${x.titre}${x.extras ? ` (Extras: ${x.extras})` : ""}`.trim());
-  }
-  if (genre === "liste" && !sorties.length && d.extrasListe) [d.extras, d.extrasListe] = [d.extrasListe, ""];
-  if (!d.hotel && genre !== "tour" && genre !== "liste") {
-    const bouts = [d.pickup, d.dropoff].filter(Boolean);
-    const hotels = bouts.filter((b) => !BOUT_SANS_HOTEL.test(b));
-    if (hotels.length === 1) d.hotel = hotels[0];
-  }
-  return d;
-}
-function lireDemande(texte, aujourdhui) {
-  const lignes = [];
-  const apresVide = /* @__PURE__ */ new Set();
-  let vide = false;
-  for (const brute of String(texte || "").split(/\r?\n/)) {
-    const l = brute.trim();
-    if (!l) vide = true;
-    else {
-      if (vide && lignes.length) apresVide.add(lignes.length);
-      lignes.push(l);
-      vide = false;
-    }
-  }
-  if (!lignes.length) return null;
-  const site = lireSite(lignes, aujourdhui, apresVide);
-  if (site) return site;
-  const d = { marque: "", type: "", nom: "", prestation: "", de: "", vers: "", date: "", dateTexte: "", heure: "", adultes: 0, enfants: 0, bebes: 0, vehicule: "", mode: "", siegeEnfant: false, siegeBebe: false, hotel: "" };
-  for (const l of lignes) {
-    let m;
-    if (m = /^hi\s+(.+?)\s*!?$/i.exec(l)) d.marque = m[1].replace(/!$/, "").trim();
-    else if (/price for a transfer/i.test(l)) d.type = "transfer";
-    else if (m = /boat tour:\s*(.+?)\.?$/i.exec(l)) d.type = "boat", d.prestation = m[1].trim();
-    else if (m = /an activity:\s*(.+?)\.?$/i.exec(l)) d.type = "activity", d.prestation = m[1].trim();
-    else if (m = /^name:\s*(.*)$/i.exec(l)) d.nom = m[1].trim();
-    else if (m = /^from:\s*(.*)$/i.exec(l)) d.de = m[1].trim();
-    else if (m = /^to:\s*(.*)$/i.exec(l)) d.vers = m[1].trim();
-    else if (m = /^date:\s*(.*)$/i.exec(l)) d.dateTexte = m[1].trim(), d.date = lireDate(m[1], aujourdhui);
-    else if (m = /^pickup time:\s*(.*)$/i.exec(l)) d.heure = m[1].trim();
-    else if (m = /^adults:\s*(\d+)/i.exec(l)) d.adultes = entier2(m[1]);
-    else if (m = /^children[^:]*:\s*(\d+)/i.exec(l)) d.enfants = entier2(m[1]);
-    else if (m = /^babies[^:]*:\s*(\d+)/i.exec(l)) d.bebes = entier2(m[1]);
-    else if (m = /^people:\s*(\d+)/i.exec(l)) d.adultes = entier2(m[1]);
-    else if (m = /^hotel[^:]*:\s*(.*)$/i.exec(l)) d.hotel = m[1].trim();
-    else if (/child seat needed/i.test(l)) d.siegeEnfant = true;
-    else if (/baby seat needed/i.test(l)) d.siegeBebe = true;
-    else if (/join-in/i.test(l)) d.mode = "join";
-    else if (/^(shared|private)\b/i.test(l)) {
-      d.mode = /^shared/i.test(l) ? "shared" : "private";
-      d.vehicule = /speedboat/i.test(l) ? "speedboat" : /minivan/i.test(l) ? "minivan" : "";
-    } else if (/^private boat/i.test(l)) d.mode = "private";
-  }
-  return d.type || d.de || d.vers || d.prestation ? d : null;
-}
-var MOIS_TXT = "janvier|january|jan|fevrier|february|feb|fev|mars|march|mar|avril|april|apr|avr|mai|may|juin|june|jun|juillet|july|jul|juil|aout|august|aug|septembre|september|sept|sep|octobre|october|oct|novembre|november|nov|decembre|december|dec";
-var NUM_MOIS = { jan: 1, fev: 2, feb: 2, mar: 3, avr: 4, apr: 4, mai: 5, may: 5, jui: 6, aou: 8, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-var numeroMois = (t) => t === "juin" || t === "june" || t === "jun" ? 6 : t === "juillet" || t === "july" || t === "jul" || t === "juil" ? 7 : NUM_MOIS[t.slice(0, 3)];
-var TELEPHONE = /(?:\+|00)?\d[\d\s().-]{7,}\d/g;
-var dateValide = (annee, mois, jour) => {
-  const d = /* @__PURE__ */ new Date(`${iso(annee, mois, jour)}T00:00:00Z`);
-  return d.getUTCFullYear() === annee && d.getUTCMonth() + 1 === mois && d.getUTCDate() === jour;
-};
-var avecAnnee = (jour, mois, anneeTxt, aujourdhui) => {
-  let annee = anneeTxt ? anneeTxt.length === 2 ? 2e3 + Number(anneeTxt) : Number(anneeTxt) : Number(aujourdhui.slice(0, 4));
-  if (!dateValide(annee, mois, jour)) return "";
-  let r = iso(annee, mois, jour);
-  if (!anneeTxt && r < jourPlus(aujourdhui, -7)) r = dateValide(annee + 1, mois, jour) ? iso(annee + 1, mois, jour) : "";
-  return r;
-};
-function lireDateLibre(texte, aujourdhui, reference = "") {
-  const t = sansAcc(nettoyerTelephone(texte)).replace(TELEPHONE, " ");
-  if (/\bapres[- ]?demain\b|day after tomorrow/.test(t)) return jourPlus(aujourdhui, 2);
-  if (/\bdemain\b|\btomorrow\b/.test(t)) return jourPlus(aujourdhui, 1);
-  if (/\baujourd'?hui\b|\btoday\b|\bce soir\b|\btonight\b/.test(t)) return aujourdhui;
-  const TROP_AMBIGU = /^(?:be|have|not|i|we|you|get|also|take|do|like|help|come)\b/;
-  let m;
-  const a = new RegExp(`(\\d{1,2})(?:st|nd|rd|th|er)?\\s*(?:of\\s+|de\\s+)?(${MOIS_TXT})\\b(?:\\.?\\s*,?\\s*(20\\d\\d))?`, "g");
-  while (m = a.exec(t)) {
-    if (m[2] === "may" && TROP_AMBIGU.test(t.slice(m.index + m[0].length).trim())) continue;
-    const r = avecAnnee(Number(m[1]), numeroMois(m[2]), m[3], aujourdhui);
-    if (r) return r;
-  }
-  const b = new RegExp(`\\b(${MOIS_TXT})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:\\s*,?\\s*(20\\d\\d))?`, "g");
-  while (m = b.exec(t)) {
-    const r = avecAnnee(Number(m[2]), numeroMois(m[1]), m[3], aujourdhui);
-    if (r) return r;
-  }
-  const c = /(?<![\d/])(\d{1,2})\/(\d{1,2})(?:\/(20\d\d|\d\d))?(?![\d/])/g;
-  while (m = c.exec(t)) {
-    const r = avecAnnee(Number(m[1]), Number(m[2]), m[3], aujourdhui);
-    if (r) return r;
-  }
-  if (reference) {
-    const o = /\b(?:the\s+|le\s+)?(\d{1,2})(?:st|nd|rd|th|er)\b/.exec(t);
-    if (o && dateValide(Number(reference.slice(0, 4)), Number(reference.slice(5, 7)), Number(o[1]))) return iso(Number(reference.slice(0, 4)), Number(reference.slice(5, 7)), Number(o[1]));
-  }
-  return "";
-}
 var NOMBRES = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, sept: 7, huit: 8, neuf: 9, dix: 10 };
 var UNITES_PERSONNES = "adults?|adultes?|children|child|kids?|enfants?|babies|baby|bebes?|infants?|people|persons?|personnes?|pax|ppl|guests?";
-var chiffresPourMots = (t) => t.replace(new RegExp(`\\b(${Object.keys(NOMBRES).join("|")})\\s+(?=(?:${UNITES_PERSONNES})\\b)`, "g"), (_, w) => `${NOMBRES[w]} `);
 var MAJ = "A-ZÀ-ÖØ-Ý";
 var MOT_NOM = `[${MAJ}][\\p{L}'’-]+`;
-var DEBUTS_PHRASE = /^(?:hi|hello|hey|dear|we|our|my|the|at|from|in|to|near|pickup|pick|staying|stay|please|also|and|then|bonjour|nous|notre|le|la|au|chez|dans)$/i;
-var NON_NOMS_FIXES = /^(merci|thanks?|thank|hello|hi|hey|bonjour|bonsoir|salut|cordialement|regards|best|cheers|hotel|hôtel|resort|villa|bungalow)\b/i;
-var NON_NOMS = { test: (x) => NON_NOMS_FIXES.test(x) || motDeBase(sansAcc(String(x).trim()).split(/[\s,.!?]+/)[0] || "") };
-function lireHeureLibre(texte) {
-  const t = sansAcc(nettoyerTelephone(texte)).replace(TELEPHONE, " ").replace(/\b20\d\d-\d{2}-\d{2}\b/g, " ");
-  const deux = (n) => String(n).padStart(2, "0");
-  let m = /(?<![\d.:/])(\d{1,2})(?:[:.h]([0-5]\d))?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])/.exec(t);
-  if (m) {
-    let h = Number(m[1]);
-    if (h < 1 || h > 12) return "";
-    const pm = m[3].startsWith("p");
-    h = pm ? h === 12 ? 12 : h + 12 : h === 12 ? 0 : h;
-    return `${deux(h)}:${m[2] || "00"}`;
-  }
-  m = /(?<![\d.:/])([01]?\d|2[0-3])\s*h\s*([0-5]\d)?(?![a-z\d])/.exec(t);
-  if (m && (m[2] || Number(m[1]) >= 5)) return `${deux(m[1])}:${m[2] || "00"}`;
-  m = /(?<![\d.:/])([01]?\d|2[0-3]):([0-5]\d)(?!\d)/.exec(t);
-  return m ? `${deux(m[1])}:${m[2]}` : "";
-}
 var SIEGE_BEBE = "(?:baby|infant)(?:['’]?s)?[\\s-]*(?:car[\\s-]*)?seats?|car[\\s-]*seats?(?=\\s+for\\s+(?:(?:a|the|our|my|1|one)\\s+)?(?:baby|infant)\\b)|sieges?(?:[\\s-]*auto)?(?:\\s+pour)?(?:\\s+(?:le|un|notre))?[\\s-]*bebes?";
 var SIEGE_ENFANT = "(?:child(?:ren)?|kids?|toddler)(?:['’]?s['’]?)?[\\s-]*(?:car[\\s-]*)?seats?|car[\\s-]*seats?|boosters?(?:[\\s-]*seats?)?|sieges?(?:[\\s-]*auto)?(?:\\s+pour)?(?:\\s+(?:le|un|notre))?[\\s-]*enfants?|sieges?[\\s-]*autos?|rehausseurs?";
-var SIEGE_REFUS = "no need (?:for|of)|(?:don['’]?t|do not|doesn['’]?t|does not) need|pas (?:besoin )?(?:de|d['’])|no|without|sans|aucun";
 var SIEGE_NOMBRE = `\\d{1,2}|a|an|${Object.keys(NOMBRES).join("|")}`;
 var SIEGE_APRES = `(\\d{1,2})(?![\\d:.h/])(?!\\s*(?:${UNITES_PERSONNES}|days?|nights?|jours?|nuits?)\\b)`;
 var SIEGE_PAS_APRES_LIBELLE = `(?<!\\b(?:seats?|${UNITES_PERSONNES})[^\\S\\n]*:[^\\S\\n]*)`;
 var SIEGE_PAIRE = `(?:${SIEGE_BEBE}|${SIEGE_ENFANT})[^\\S\\n]+\\d{1,2}(?![\\d:.h/])`;
 var SIEGE_LISTE = `(?<!(?:\\d|\\ba|\\ban|\\bun|\\bune)[^\\S\\n]*(?:x[^\\S\\n]*)?)\\b(?:${SIEGE_PAIRE})(?:[^\\S\\n]+(?:${SIEGE_PAIRE}))+`;
-var listeDeSieges = (t) => t.replace(new RegExp(SIEGE_LISTE, "g"), (liste) => liste.replace(new RegExp(`(${SIEGE_BEBE}|${SIEGE_ENFANT})[^\\S\\n]+(\\d{1,2})`, "g"), "$1: $2,"));
-function lireSieges(t) {
-  let reste = listeDeSieges(t);
-  const lire = (phrase) => {
-    const re = new RegExp(`(?:\\b(${SIEGE_REFUS})\\s+(?:(?:a|an|any|the)\\s+)?)?(?:${SIEGE_PAS_APRES_LIBELLE}\\b(${SIEGE_NOMBRE})(?:[^\\S\\n]*x[^\\S\\n]*|[^\\S\\n]+))?\\b(${phrase})(?![a-z])(\\s*(?::\\s*(?:no|none)\\b|(?:(?:is|are)\\s+)?not\\s+(?:needed|required)))?(?:[^\\S\\n]*(?::|x)[^\\S\\n]*${SIEGE_APRES})?`, "g");
-    const nombres = /* @__PURE__ */ new Map();
-    let sansNombre = false;
-    reste = reste.replace(re, (tout, refus, avant, mot, refusApres, apres, debut, texte) => {
-      const question = /^\s*\?/.test(texte.slice(debut + tout.length));
-      if (refus && !question || refusApres) return " , ";
-      const n = avant === void 0 ? apres : avant;
-      const v = n === void 0 ? 0 : /^\d/.test(n) ? Number(n) : n === "a" || n === "an" ? 1 : NOMBRES[n];
-      const cle = mot.replace(/s\b/g, "").replace(/[\s'’-]/g, "");
-      if (n === void 0) sansNombre = true;
-      else nombres.set(cle, Math.max(v, nombres.get(cle) || 0));
-      return " , ";
-    });
-    return nombres.size ? [...nombres.values()].reduce((a, b) => a + b, 0) : sansNombre ? 1 : 0;
-  };
-  const bebe = lire(SIEGE_BEBE);
-  const enfant = lire(SIEGE_ENFANT);
-  return { enfant, bebe, reste };
-}
-function lirePersonnes(brut2) {
-  const { adultes, enfants, bebes } = personnesDetail(brut2);
-  return { adultes, enfants, bebes };
-}
-function personnesDetail(brut2) {
-  const t = chiffresPourMots(lireSieges(sansAcc(brut2)).reste);
-  const nb = (re) => {
-    const x = re.exec(t);
-    return x ? Number(x[1]) : 0;
-  };
-  const enfants = nb(/(\d{1,2})\s*(?:children|child|kids?|enfants?)\b/);
-  const bebes = nb(/(\d{1,2})\s*(?:babies|baby|bebes?|infants?)\b/);
-  let adultes = nb(/(\d{1,2})\s*(?:adults?|adultes?)\b/);
-  const total = nb(/(\d{1,2})\s*(?:people|persons?|personnes?|pax|ppl|guests?|voyageurs?)\b/);
-  const apresMois = `(?!\\d|\\s*(?:st|nd|rd|th|er)?\\s*(?:${MOIS_TXT})\\b|\\s*[/:h]\\d?)`;
-  const pour = nb(new RegExp(`(?:\\bfor|\\bpour|we are|we're|nous sommes|on est|party of|group of|groupe de)\\s+(\\d{1,2})\\b${apresMois}`));
-  const nousSommes = nb(/(\d{1,2})\s+of us\b/);
-  let seulTotal = 0;
-  if (!adultes) {
-    const base = total || pour || nousSommes;
-    const dont = /(?:dont|including|of whom|of which|whom)\s+\d/.test(t);
-    adultes = base ? dont && enfants < base ? base - enfants : base : 0;
-    if (base && !enfants && !bebes) seulTotal = base;
-  }
-  return { adultes, enfants, bebes, total: seulTotal };
-}
-var MOTS_QUARTIER = /\b(?:old town|town|village|market|beach|bay|centre|center|viewpoint|night market|walking street)\b/i;
-function lieuSansHebergement(nom, motsHebergement) {
-  if (new RegExp(`\\b(?:${motsHebergement})\\b`, "i").test(nom)) return false;
-  const premier = sansAcc(nom).split(/\s+/)[0];
-  return motDeBase(premier) || MOTS_QUARTIER.test(nom);
-}
-function modeEtVehicule(brut2) {
-  const t = sansAcc(brut2);
-  const out = { vehicule: "", mode: "" };
-  if (/speed ?boat/.test(t)) out.vehicule = "speedboat";
-  else if (/\bferry\b/.test(t)) out.vehicule = "ferry";
-  else if (/minivan|mini van|minibus|\bvan\b|\btaxi\b/.test(t)) out.vehicule = "minivan";
-  if (/\bprivate\b|\bprive\b|\bprivatif/.test(t)) out.mode = "private";
-  else if (/join[- ]?in|collectif|shared|partage|group tour/.test(t)) out.mode = "join";
-  return out;
-}
-function lireLibre(texte, aujourdhui) {
-  const brut2 = String(texte || "").trim();
-  if (!brut2) return null;
-  const t = chiffresPourMots(sansAcc(brut2));
-  const d = { libre: true, marque: "", type: "", nom: "", prestation: "", de: "", vers: "", date: lireDateLibre(brut2, aujourdhui), dateTexte: "", heure: "", adultes: 0, enfants: 0, bebes: 0, vehicule: "", mode: "", siegeEnfant: false, siegeBebe: false, hotel: "", telephone: "" };
-  for (const m of nettoyerTelephone(brut2).matchAll(TELEPHONE)) {
-    const n = m[0].replace(/\D/g, "").length;
-    if (n >= 8 && n <= 15 && !/\d{4}-\d{2}-\d{2}/.test(m[0]) && (/^(\+|00|0)/.test(m[0].trim()) || n >= 9)) {
-      d.telephone = m[0].trim().replace(/[\s.-]+$/, "");
-      break;
-    }
-  }
-  Object.assign(d, lirePersonnes(brut2));
-  const sieges = lireSieges(sansAcc(brut2));
-  d.siegeEnfant = sieges.enfant > 0;
-  d.siegeBebe = sieges.bebe > 0;
-  if (sieges.enfant) d.sieges = sieges.enfant;
-  if (sieges.bebe) d.siegesBebe = sieges.bebe;
-  d.heure = lireHeureLibre(brut2);
-  Object.assign(d, modeEtVehicule(brut2));
-  const cap = `${MOT_NOM}(?:[ \\t]+${MOT_NOM})*`;
-  const suite = `(?:,[ \\t]*${cap})?`;
-  const capEn = new RegExp(cap, "uy");
-  const apres = (intro) => {
-    for (const m of brut2.matchAll(intro)) {
-      capEn.lastIndex = m.index + m[0].length;
-      const x = capEn.exec(brut2);
-      if (x) return { texte: x[0], debut: m.index };
-    }
-    return null;
-  };
-  const MOT_HEBERGEMENT = "hotel|hôtel|resort|bungalows?|villa|guest ?house|homestay|lodge|hostel|apartments?";
-  const mot = apres(new RegExp(`\\b(?:${MOT_HEBERGEMENT})[ \\t]+(?=[${MAJ}])`, "giu"));
-  let hote = "";
-  if (mot) {
-    const debut = mot.debut;
-    const reste = new RegExp(`${cap}${suite}`, "uy");
-    const motTxt = /^\S+\s+/.exec(brut2.slice(debut))[0];
-    reste.lastIndex = debut + motTxt.length;
-    const x = reste.exec(brut2);
-    hote = x ? `${motTxt}${x[0]}`.trim() : "";
-  }
-  if (!hote) {
-    const h2 = apres(/(?:staying|stay|stayed|logeons|loge|hébergés?|hebergés?)[ \t]+(?:at|in|à|au|chez|dans)[ \t]+(?:the[ \t]+|l['’][ \t]*|le[ \t]+|la[ \t]+)?/giu);
-    if (h2) {
-      const reste = new RegExp(`${cap}${suite}`, "uy");
-      const fin = /(?:staying|stay|stayed|logeons|loge|hébergés?|hebergés?)[ \t]+(?:at|in|à|au|chez|dans)[ \t]+(?:the[ \t]+|l['’][ \t]*|le[ \t]+|la[ \t]+)?/giu;
-      fin.lastIndex = h2.debut;
-      const mm = fin.exec(brut2);
-      reste.lastIndex = mm.index + mm[0].length;
-      const x = reste.exec(brut2);
-      hote = x ? x[0].trim() : "";
-    }
-  }
-  if (!hote) {
-    const c = /\bh[oô]tel[ \t]*:[ \t]*([^\n]+?)(?=\.[ \t]+\S|\.[ \t]*$|\n|$)/iu.exec(brut2);
-    if (c) hote = c[1].trim().replace(/\.$/, "");
-  }
-  if (!hote) {
-    for (const m of brut2.matchAll(/\bpick(?:[- ]?up|[ \t]+(?:me|us)[ \t]+up)[ \t]+(?:at|from)[ \t]+(?:the[ \t]+)?/giu)) {
-      capEn.lastIndex = m.index + m[0].length;
-      const x = capEn.exec(brut2);
-      if (x && !BOUT_SANS_HOTEL.test(x[0]) && !estMaison(x[0]) && !lieuSansHebergement(x[0], MOT_HEBERGEMENT)) {
-        hote = x[0].trim();
-        break;
-      }
-    }
-  }
-  if (!hote) {
-    const re = new RegExp(`((?:${MOT_NOM}[ \\t]+){1,4})(?:Resort|Hotel|Bungalows?|Villas?|Lodge|Guest ?house|Hostel|Homestay|Residence)(?:[ \\t]*&[ \\t]*Spa)?(?![\\p{L}])`, "gu");
-    for (const m of brut2.matchAll(re)) {
-      const mots1 = m[1].trim().split(/[ \t]+/);
-      while (mots1.length && (DEBUTS_PHRASE.test(mots1[0]) || /['’]/.test(mots1[0]))) mots1.shift();
-      if (!mots1.length) continue;
-      const nom = `${mots1.join(" ")} ${m[0].slice(m[1].length)}`;
-      if (!estMaison(nom)) {
-        hote = nom;
-        break;
-      }
-    }
-  }
-  if (!hote) {
-    const STOP = /* @__PURE__ */ new Set(["on", "for", "from", "and", "the", "with", "at", "to", "please", "tomorrow", "demain", "le", "la", "les", "pour", "du", "de", "et", "avec", "dans", "since", "until", "till", "we", "i", "nous", "je", "is", "est", "are", "pickup", "pick", "pick-up", "transfer", "transfers", "near", "nearby", "close", "proche", "navette", "ramassage", "tour", "trip", "booking", "reservation", "address", "adresse", "room", "chambre"]);
-    const k = new RegExp(`\\b(?:${MOT_HEBERGEMENT})[ \\t]+((?:[\\p{L}'’-]+[ \\t]*){1,5})`, "iu").exec(brut2);
-    if (k) {
-      const mots4 = [];
-      for (const w of k[1].trim().split(/[ \t]+/)) {
-        if (STOP.has(w.toLowerCase()) || mots4.length >= 4) break;
-        mots4.push(w);
-      }
-      if (mots4.length) hote = `${/^\S+/.exec(k[0])[0]} ${mots4.join(" ")}`;
-    }
-  }
-  d.hotel = hote;
-  const n1 = apres(/(?:my name is|i am|i'm|je m['’]appelle|je suis|this is|c['’]est|name:)[ \t]+/giu);
-  if (n1 && !NON_NOMS.test(n1.texte)) d.nom = n1.texte.trim();
-  else {
-    const sansTel = d.telephone ? brut2.split(d.telephone).join(" ").trim() : brut2;
-    const politesse = new RegExp(`(?:merci|thanks?|thank you|cordialement|regards|best regards|best wishes|best|cheers|bien à vous|salutations)\\s*[,.!]?\\s+(${cap})\\s*$`, "iu");
-    const m = politesse.exec(sansTel);
-    const fin = m ? m[1] : sansTel.split(/[\n.!?]\s*/).map((x) => x.trim()).filter(Boolean).pop() || "";
-    if (new RegExp(`^${cap}$`, "u").test(fin) && fin.split(/\s+/).length <= 3 && !NON_NOMS.test(fin)) d.nom = fin;
-  }
-  const reconnu = d.date || d.adultes || d.enfants || d.telephone || d.hotel || d.nom;
-  if (!reconnu && brut2.split(/\s+/).length < 4) return null;
-  return d;
-}
-function lireMessage(texte, aujourdhui, { detecterCarnet = true, demande = null } = {}) {
-  const c = detecterCarnet ? carnetDuMessage(texte, { demande }) : null;
-  const lu = lireDemande(c ? c.texte : texte, aujourdhui) || lireLibre(texte, aujourdhui);
-  const d = lu && c ? ajusterAgesCarnet({ ...lu, carnet: c.carnet }) : lu;
-  if (d && !d.site) {
-    d.sens = lireLieuxEtiquetes(texte);
-    d.trajetsLus = lireTrajetsLibres(texte);
-  }
-  return d;
-}
 var ESP = "[ \\t]+";
 var FIN_LIEU = `(?=$|[.,;!?\\n]|${ESP}(?:(?:on|for|tomorrow|today|tonight|next|this|with|please|by|and|around|then|le|pour|avec|demain|ce|cet|cette|et|puis|svp|merci|thanks?)\\b|(?:at|vers|à|a)[ \\t]+\\d)|${ESP}\\d{1,2}[ \\t]*(?:adults?|adultes?|pax|people|persons?|personnes?)\\b)`;
 var FIN_BOUT = `(?=${ESP}(?:(?:to|vers)\\b|→|->)|${FIN_LIEU.slice(3)}`;
-var LIEU = "([^\\n.,;!?]+?)";
-var MOTS_COURSE = "taxi|cab|transfer|transfert|ride|car|minivan|van|course|navette|trajet|voiture|speedboat|boat|bateau";
-var DEBUT = "(?:^|[\\n.!?:]|[\\n.!?:][ \\t]*(?:hi|hello|hey|bonjour|salut)?[ \\t,]*)";
-var LIEU_VAGUE = /^(?:(?:our|my|your|the|this|that|notre|mon|ma|votre|l['’]|le|la|cet|cette)[ \t]*)?(?:hotel|hôtel|hotels|resort|villa|place|accommodation|room|house|home|airport|aéroport|aeroport|pier|port|jetty|harbou?r|embarcad[èe]re|station|gare|terminal|beach|plage)?$|^(?:here|there|ici|là|la|chez nous)$/iu;
-var PAS_UN_LIEU = /(?:^|[\s'’])(?:i|i'm|i’m|im|we|we're|you|your|he|she|they|them|us|me|my|our|it|want|wants|wanted|need|needs|go|goes|going|went|come|coming|like|would|could|can|will|shall|should|hear|hearing|looking|forward|book|booking|is|are|am|was|were|be|been|have|has|had|do|does|get|take|stay|staying|arrive|arrives|je|nous|vous|on|veux|voulons|voudrions|aller|allons|sommes|suis|est)(?=$|[\s'’])/iu;
-function nettoyerLieu(x, { libre = false } = {}) {
-  let t = sansLien(x).replace(new RegExp(`^(?:(?:private|shared|priv[ée]e?)${ESP})?(?:${MOTS_COURSE})(?:${ESP}|$)`, "iu"), "").replace(/^(?:the|a)[ \t]+(?=\p{Lu})/u, "").replace(/[ \t]*(?:please|svp|s'il vous plaît|stp)$/iu, "").replace(/[ \t:–-]+$/u, "").trim();
-  if (!t || LIEU_VAGUE.test(t) || /^\d/.test(t) || lireHeureLibre(t) || lireDateLibre(t, "2026-01-01")) return "";
-  if (libre && PAS_UN_LIEU.test(t)) return "";
-  return t;
-}
-function valeurEtiquetee(v) {
-  const t = sansLien(v).split(",")[0];
-  if (/[@＠]/.test(t)) return "";
-  return nettoyerLieu(t, { libre: true });
-}
-var ETIQUETTE_PICKUP = /^[ \t]*(?:pick[- ]?up(?:[ \t]+(?:location|place|point|address))?|(?:lieu de )?prise en charge)[ \t]*:[ \t]*(.+)$/iu;
-var ETIQUETTE_DROPOFF = /^[ \t]*(?:drop[- ]?off(?:[ \t]+(?:location|place|point|address))?|(?:lieu de )?d[ée]pose)[ \t]*:[ \t]*(.+)$/iu;
-function lireLieuxEtiquetes(texte) {
-  const out = { pickup: "", dropoff: "" };
-  for (const l of String(texte || "").split(/\r?\n/)) {
-    let m;
-    if (m = ETIQUETTE_PICKUP.exec(l)) out.pickup = out.pickup || valeurEtiquetee(m[1]);
-    else if (m = ETIQUETTE_DROPOFF.exec(l)) out.dropoff = out.dropoff || valeurEtiquetee(m[1]);
-  }
-  return out;
-}
-function trajetDesEtiquettes(texte) {
-  const lignes = String(texte || "").split(/\r?\n/);
-  const enTete = /* @__PURE__ */ new Set();
-  let debutBloc = 0;
-  for (let i = 0; i <= lignes.length; i++) {
-    if (i === lignes.length || !lignes[i].trim()) {
-      const bloc2 = lignes.slice(debutBloc, i);
-      if (bloc2.some((l) => /^[ \t]*(?:subject|objet|date|sent|envoyé)[ \t]*:/iu.test(l))) for (let k = debutBloc; k < i; k++) enTete.add(k);
-      debutBloc = i + 1;
-    }
-  }
-  const t = { pickup: "", dropoff: "", debut: -1 };
-  let position = 0;
-  lignes.forEach((l, i) => {
-    let m;
-    const depart = /^[ \t]*(from|d[ée]part)[ \t]*:[ \t]*(.+)$/iu.exec(l);
-    const arrivee = !depart && /^[ \t]*(to|destination)[ \t]*:[ \t]*(.+)$/iu.exec(l);
-    if ((m = depart || arrivee) && !(enTete.has(i) && /^(?:from|to)$/i.test(m[1]))) {
-      const v = valeurEtiquetee(m[2]);
-      if (v && depart && !t.pickup) t.pickup = v;
-      if (v && arrivee && !t.dropoff) t.dropoff = v;
-      if (v && t.debut < 0) t.debut = position;
-    }
-    position += l.length + 1;
-  });
-  return t.pickup || t.dropoff ? t : null;
-}
-function lireTrajetsLibres(texte) {
-  const brut2 = String(texte || "").replace(/(?:\bhttps?:\/\/|\bwww\.)\S+/gi, "\n");
-  const libre = brut2.split(/\r?\n/).filter((l) => !/^[ \t]*[\p{L} -]{2,30}:[ \t]*\S/u.test(l) || /\b(?:taxi|transfer|from|to)\b.*\b(?:to|→)\b/i.test(l.split(":").slice(1).join(":"))).join("\n");
-  const AVANT = `(?:${DEBUT}[ \\t]*|\\b(?:${MOTS_COURSE}|and|et|then|puis)\\b[ \\t]*(?:(?:priv[ée]e?|private)[ \\t]+)?)`;
-  const motifs = [
-    // « Taxi from Krabi Airport to Resort Exemple », « From Krabi Airport to … » en début de phrase
-    new RegExp(`${AVANT}(?:from|depuis)${ESP}${LIEU}${ESP}(?:to|→|->|à|a|au|aux|vers|jusqu['’]à|jusqu['’]au)${ESP}${LIEU}${FIN_LIEU}`, "giu"),
-    // « taxi de l'aéroport de Krabi à l'hôtel … »
-    new RegExp(`\\b(?:${MOTS_COURSE})${ESP}(?:priv[ée]e?${ESP})?(?:de|du|des|d['’])[ \\t]*${LIEU}${ESP}(?:à|a|au|aux|vers|jusqu['’]à|jusqu['’]au)${ESP}${LIEU}${FIN_LIEU}`, "giu"),
-    // « Krabi Airport → Resort Exemple »
-    new RegExp(`(?:${DEBUT}|\\b(?:${MOTS_COURSE})\\b)[ \\t]*${LIEU}[ \\t]*(?:→|->)[ \\t]*${LIEU}${FIN_LIEU}`, "giu"),
-    // « Taxi Krabi Airport to Resort Exemple », « Krabi Airport to Resort Exemple » en tête de ligne : deux noms propres.
-    new RegExp(`(?:^|[:\\n]|\\b(?:${MOTS_COURSE})${ESP})[ \\t]*((?:\\p{Lu}[\\p{L}\\d'’()&-]*[ \\t]+){0,5}\\p{Lu}[\\p{L}\\d'’()&-]*)${ESP}to${ESP}((?:the${ESP})?(?:\\p{Lu}[\\p{L}\\d'’()&-]*)(?:[ \\t]+(?:\\p{Lu}[\\p{L}\\d'’()&-]*|de|du|of|la|le))*)${FIN_LIEU}`, "gmu")
-  ];
-  const trouves = [];
-  for (const re of motifs)
-    for (const m of libre.matchAll(re)) {
-      const pickup = nettoyerLieu(m[1], { libre: true });
-      const dropoff = nettoyerLieu(m[2], { libre: true });
-      const fin = m.index + m[0].length;
-      if ((pickup || dropoff) && !trouves.some((t) => t.debut < fin && m.index < t.fin)) trouves.push({ pickup, dropoff, debut: m.index, fin });
-    }
-  const etiquettes = trajetDesEtiquettes(texte);
-  if (etiquettes) trouves.push({ ...etiquettes, fin: etiquettes.debut });
-  if (trouves.length) return trouves.sort((a, b) => a.debut - b.debut).map(({ pickup, dropoff }) => ({ pickup, dropoff }));
-  const un = { pickup: "", dropoff: "" };
-  const premier = (res, { libre: l = true } = {}) => {
-    for (const re of res) {
-      const m = re.exec(libre);
-      const v = m ? nettoyerLieu(m[1], { libre: l }) : "";
-      if (v) return v;
-    }
-    return "";
-  };
-  un.pickup = premier([new RegExp(`\\bpick(?:[- ]?up|${ESP}(?:me|us|them)${ESP}up)${ESP}(?:at|from)${ESP}${LIEU}${FIN_LIEU}`, "iu"), new RegExp(`${AVANT}(?:from|depuis)${ESP}${LIEU}${FIN_BOUT}`, "iu")]);
-  un.dropoff = premier([new RegExp(`\\bdrop(?:[- ]?off)?(?:${ESP}(?:me|us|them)(?:${ESP}off)?)?${ESP}(?:at|in)${ESP}${LIEU}${FIN_LIEU}`, "iu"), new RegExp(`\\b(?:${MOTS_COURSE})${ESP}(?:back${ESP})?to${ESP}${LIEU}${FIN_LIEU}`, "iu"), new RegExp(`${DEBUT}[ \\t]*to${ESP}${LIEU}${FIN_LIEU}`, "iu")]);
-  return un.pickup || un.dropoff ? [un] : [];
-}
-var motDeBase = (w) => MAISON.has(w);
-var estMaison = (lieu) => mots3(lieu).length > 0 && mots3(lieu).every((w) => MAISON.has(w));
-var recouvrementSansMaison = (lib, texte) => {
-  const utiles = mots3(lib).filter((w) => !MAISON.has(w));
-  if (!utiles.length || utiles.length === mots3(lib).length) return 0;
-  return recouvrement(utiles.join(" "), texte);
-};
-var motsLieu = (lieu) => {
-  const m = mots3(lieu);
-  const utiles = m.filter((w) => w !== "koh" && w !== "ko");
-  return utiles.length ? utiles : m;
-};
-var memeMot = (x, m) => x === m || x.length > 3 && m.length > 3 && (x.startsWith(m) || m.startsWith(x));
-var lieuCite = (lieu, texte) => {
-  const a = motsLieu(lieu);
-  if (!a.length) return false;
-  const t = mots3(texte);
-  return a.filter((m) => t.some((x) => memeMot(x, m))).length / a.length >= 0.5;
-};
-var boutsLibelle = (lib) => {
-  const b = String(lib || "").split(/\s*(?:→|->|\bto\b|\bvers\b)\s*/i).map((x) => x.trim()).filter(Boolean);
-  return b.length === 2 ? { de: b[0], vers: b[1] } : null;
-};
-var boutsCites = (de2, vers, texte, contexte) => {
-  const cDe = lieuCite(de2, texte);
-  const cVers = lieuCite(vers, texte);
-  const ok = (cite, lieu, autre) => cite || !!contexte && autre && (estMaison(lieu) || lieuCite(lieu, contexte));
-  return { ok: ok(cDe, de2, cVers) && ok(cVers, vers, cDe), lesDeux: cDe && cVers };
-};
-var DEPUIS = /* @__PURE__ */ new Set(["from", "depuis"]);
-var VERS_MOTS = /* @__PURE__ */ new Set(["to", "vers", "towards", "au"]);
-var ENTRE_MOT_ET_LIEU = /* @__PURE__ */ new Set(["the", "l", "le", "la", "les", "de", "du", "d", "of", "airport", "aeroport", "pier", "port", "jetty", "terminal", "koh", "ko"]);
-function sensTrajet(de2, vers, texte) {
-  const jetons = sansAccents(texte).replace(/[^a-z0-9]+/g, " ").split(" ").filter(Boolean).map((m) => SYNONYMES[m] || m);
-  const position = (lieu) => {
-    const cles = motsLieu(lieu);
-    const i = jetons.findIndex((x) => cles.some((m) => memeMot(x, m)));
-    if (i < 0) return null;
-    let j = i - 1;
-    while (j >= 0 && ENTRE_MOT_ET_LIEU.has(jetons[j])) j--;
-    return { i, avant: j >= 0 ? jetons[j] : "" };
-  };
-  const a = position(de2);
-  const b = position(vers);
-  const unSeul = (bout, depuis) => DEPUIS.has(bout.avant) ? depuis : VERS_MOTS.has(bout.avant) ? depuis === "direct" ? "inverse" : "direct" : "";
-  if (a && !b) return unSeul(a, "direct");
-  if (b && !a) return unSeul(b, "inverse");
-  if (!a || !b || a.i === b.i) return "";
-  const direct = DEPUIS.has(a.avant) || VERS_MOTS.has(b.avant);
-  const inverse = DEPUIS.has(b.avant) || VERS_MOTS.has(a.avant);
-  if (direct !== inverse) return direct ? "direct" : "inverse";
-  return a.i < b.i ? "direct" : "inverse";
-}
-var construireRadeau = (pax, { prestations = [], partenaires = [], nomPartenaire = () => "" }) => (t, modele2) => {
-  const p = prestations.find((x) => tarifRadeau(x) === t && x.partenaire_id === modele2.source.partenaire_id && proposable(x, partenaires));
-  return p ? { genre: "prestation", id: p.id, source: p, titre: p.libelle_en || libelleClient(p.libelle), detail: [p.groupe, libelleUnite(p.unite, true), nomPartenaire(p.partenaire_id)].filter(Boolean).join(" · "), total: prixPrestation(p, pax), avertissement: "", score: modele2.score } : null;
-};
-function proposerOffresLibres(d, texte, { prestations = [], trajets = [], nomPartenaire = () => "", contexte = "", partenaires = [] } = {}) {
-  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants };
-  const offres = [];
-  for (const x of [d.hotel, d.nom, d.telephone]) if (x) texte = texte.replace(new RegExp(`(?<![\\p{L}\\d])${x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\d])`, "gu"), " ");
-  const mt = mots3(texte);
-  const rang = (mot) => mt.findIndex((x) => x === mot || x.length > 3 && mot.length > 3 && (x.startsWith(mot) || mot.startsWith(x)));
-  for (const t of trajets) {
-    if (!proposable(t, partenaires) || d.date && !trajetDisponible(t, d.date)) continue;
-    const de2 = mots3(t.de);
-    const vers = mots3(t.vers);
-    let rDe = recouvrement(t.de, texte);
-    let rVers = recouvrement(t.vers, texte);
-    if (contexte && Math.max(rDe, rVers) >= 0.5 && Math.min(rDe, rVers) < 0.5) {
-      const ensemble = `${texte} ${contexte}`;
-      if (rDe < 0.5) rDe = Math.max(recouvrement(t.de, ensemble), estMaison(t.de) ? 0.5 : 0);
-      else rVers = Math.max(recouvrement(t.vers, ensemble), estMaison(t.vers) ? 0.5 : 0);
-    }
-    if (!de2.length || !vers.length || Math.min(rDe, rVers) < 0.5) continue;
-    const bouts = boutsCites(t.de, t.vers, texte, contexte);
-    if (!bouts.ok || sensTrajet(t.de, t.vers, texte) === "inverse") continue;
-    let score = Math.min(rDe, rVers);
-    const iDe = Math.min(...de2.map(rang).filter((i) => i >= 0), 1e9);
-    const iVers = Math.min(...vers.map(rang).filter((i) => i >= 0), 1e9);
-    if (iDe > iVers) score -= 0.1;
-    const mode = sansAccents(t.mode);
-    if (d.vehicule === "speedboat") score += /speed/.test(mode) ? 0.3 : /bateau|boat|ferry/.test(mode) ? 0.1 : -0.6;
-    if (d.vehicule === "ferry") score += /ferry/.test(mode) ? 0.3 : /bateau|boat/.test(mode) ? 0.1 : -0.6;
-    if (d.vehicule === "minivan") score += /van|minibus|voiture|car|taxi/.test(mode) ? 0.3 : -0.6;
-    if (score < 0.5) continue;
-    if (d.mode === "join" && /partag|shared/.test(mode)) score += 0.1;
-    if (d.mode === "private" && /priv/.test(mode)) score += 0.1;
-    const { total, avertissement } = prixTrajet(t, pax);
-    offres.push({ genre: "trajet", id: t.id, source: t, titre: `${t.de} → ${t.vers}${t.depart ? `, ${t.depart}` : ""}`, detail: [t.mode, nomPartenaire(t.partenaire_id)].filter(Boolean).join(" · "), total, avertissement, score });
-  }
-  for (const p of prestations) {
-    if (!proposable(p, partenaires) || p.famille === "option" || p.famille === "frais" || p.sur_place || p.unite === "ch" || p.unite === "sup" || Array.isArray(p.option_de) && p.option_de.length) continue;
-    const groupe2 = sansAccents(p.groupe || p.libelle);
-    let score = 0;
-    let motsCommuns = 0;
-    for (const lib of [p.libelle_en, p.libelle]) {
-      if (!lib) continue;
-      let r = recouvrement(lib, texte);
-      if (contexte && p.famille === "transfert" && r < 0.5) r = Math.max(r, r > 0 ? recouvrement(lib, `${texte} ${contexte}`) : 0, recouvrementSansMaison(lib, texte) >= 1 ? 0.6 : 0);
-      if (r > score) {
-        score = r;
-        motsCommuns = Math.round(r * mots3(lib).length);
-      }
-    }
-    if (score < 0.5 || motsCommuns < 2 && !(mots3(p.libelle_en || p.libelle).length === 1 && mots3(p.libelle_en || p.libelle)[0].length >= 5)) continue;
-    const bouts = p.famille === "transfert" ? boutsLibelle(p.libelle_en) || boutsLibelle(p.libelle) : null;
-    if (bouts) {
-      if ((d.vehicule === "speedboat" || d.vehicule === "ferry") && !/speed|boat|bateau|ferry/.test(sansAccents(`${p.groupe} ${p.libelle} ${p.libelle_en}`))) continue;
-      const c = boutsCites(bouts.de, bouts.vers, texte, contexte);
-      if (!c.ok || sensTrajet(bouts.de, bouts.vers, texte) === "inverse") continue;
-    }
-    if (d.mode === "join") score += groupeJoin(groupe2) ? 0.2 : -0.1;
-    if (d.mode === "private") score += groupePrive(groupe2) ? 0.2 : -0.1;
-    offres.push({ genre: "prestation", id: p.id, source: p, titre: p.libelle_en || libelleClient(p.libelle), detail: [p.groupe, libelleUnite(p.unite, true), nomPartenaire(p.partenaire_id)].filter(Boolean).join(" · "), total: prixPrestation(p, pax), avertissement: p.sur_place ? "sur_place" : "", score });
-  }
-  const triees = offres.map((o) => completerSupplement(completerEnfant(o, pax, prestations), pax, prestations)).sort((a, b) => b.score - a.score || (a.total ?? Infinity) - (b.total ?? Infinity));
-  const groupe = groupeLibre({ adultes: d.adultes, enfants: d.enfants || 0, lus: d.enfantsLus ?? d.enfants ?? 0, texte: contexte || texte });
-  return reglerRadeaux(triees, { groupe, ...repasLibre(texte, contexte), libre: true, construire: construireRadeau(pax, { prestations, partenaires, nomPartenaire }) }).slice(0, 6);
-}
-var VERBES_DEMANDE = /\b(?:want|wants|would like|we'd like|i'd like|need|book|reserve|looking for|interested|price|quote|how much|souhait\w*|voudr\w*|aimer\w*|besoin|r[ée]serv\w*|cherch\w*|int[ée]ress\w*|prix|tarif|devis|combien)/i;
-var COUPURES = /\s*(?:[,;]|\b(?:and|et|then|puis|plus|also|aussi)\b)\s*/i;
-function sansIdentite(texte, d) {
-  let t = texte;
-  for (const x of [d.hotel, d.nom, d.telephone]) if (x) t = t.replace(new RegExp(`(?<![\\p{L}\\d])${x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\d])`, "gu"), " ");
-  return t.replace(/\bh[oô]tel[ \t]*:?/giu, " ");
-}
-var MARQUES_REPETITION = /\b(?:again|also|same|once more|encore|aussi|de nouveau|idem|pareil|egalement)\b/i;
 var MOTS_COMPLEMENT = new RegExp(`\\b(?:${UNITES_PERSONNES}|years?|yrs?|y\\.?o|old|aged?|ages|ans|months?|mois|with|avec|pour|including|dont|only|just|seulement|more|morning|afternoon|evening|night|matin|soir|apres-midi|tomorrow|demain|today|tonight|please|thanks?)\\b`, "g");
-function estRepetition(fragment) {
-  if (MARQUES_REPETITION.test(sansAcc(fragment))) return true;
-  const reste = sansAcc(fragment).replace(new RegExp(`\\b(?:${MOIS_TXT})\\b`, "g"), " ").replace(MOTS_COMPLEMENT, " ").replace(/\b\d+(?:st|nd|rd|th|er)?\b/g, " ");
-  return !mots3(reste).some((m) => m.length >= 4);
-}
-var PRISE_EN_CHARGE = /^(?:please\s+|can you\s+|could you\s+)?pick(?:[- ]?up|\s+(?:me|us)\s+up)\s+(?:at|from)\s+(.+)$/;
-var SALUTATION = /^(?:hi|hello|hey|dear|bonjour|bonsoir|salut|hola|good (?:morning|afternoon|evening))[\s!.,]*$/i;
-var RETOUR = /\b(?:back|return(?:ing)?|retour|revenir|rentrer)\b/;
-var MOTS_SERVICE = /\b(?:transfers?|transferts?|taxi|minivan|van|ferry|speed ?boat|boat|bateau|tour|trip|excursion|activity|activite|navette|shuttle|ride|rental|location|scooter)\b/;
-function offresDuService(d, texte, service, contexte) {
-  if (!d.libre && d.retourDepart) return [];
-  if (!d.libre) return offresPour({ ...d, date: service.date, adultes: service.adultes, enfants: service.enfants }, texte, contexte).slice(0, 4);
-  const base = { adultes: service.adultes, enfants: service.enfants, enfantsLus: d.enfants, bebes: d.bebes, date: service.date || "", hotel: "", nom: "", telephone: "" };
-  const propres = modeEtVehicule(service.phrase);
-  const choix = { vehicule: propres.vehicule || service.vehicule || "", mode: propres.mode || service.mode || "" };
-  return proposerOffresLibres({ ...base, ...choix }, service.phrase, { ...contexte, contexte: sansIdentite(texte, d) }).slice(0, 4);
-}
-function decouperServices(texte, d, contexte, aujourdhui) {
-  if (!d) return [];
-  const offresDe = (phrase, sur = {}) => offresDuService(d, texte, { phrase, adultes: d.adultes, enfants: d.enfants, date: "", ...sur }, contexte);
-  if (!d.libre) return [{ phrase: texte, date: d.date || "", heure: d.heure || "", adultes: d.adultes, enfants: d.enfants, offres: offresDuService(d, texte, { phrase: texte, date: d.date || "", adultes: d.adultes, enfants: d.enfants }, contexte), copie: false, retourDepart: d.retourDepart || null }];
-  const sans = sansIdentite(texte, d);
-  const phrases = sans.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
-  const dateDe = (t, ref = "") => lireDateLibre(t, aujourdhui, ref);
-  const groupes = [];
-  for (const phrase of phrases) {
-    const frags = phrase.split(COUPURES).map((x) => x.trim()).filter(Boolean);
-    const dansPhrase = [];
-    const libres = [];
-    const enAttente = [];
-    frags.forEach((f, i) => {
-      const lieu = PRISE_EN_CHARGE.exec(sansAcc(f));
-      if (lieu && !dateDe(f) && !MOTS_SERVICE.test(sansAcc(f)) && !BOUT_SANS_HOTEL.test(lieu[1])) {
-        libres.push({ f, i });
-        return;
-      }
-      const offres = offresDe(f);
-      if (offres.length) dansPhrase.push({ texte: f, i, copie: false });
-      else libres.push({ f, i });
-    });
-    for (const { f, i } of libres) {
-      const avant = dansPhrase.filter((g) => g.i < i).sort((a, b) => b.i - a.i)[0];
-      const apres = dansPhrase.filter((g) => g.i > i).sort((a, b) => a.i - b.i)[0];
-      const dateF = dateDe(f);
-      if (avant) {
-        if (VERBES_DEMANDE.test(f) || dateF && !estRepetition(f)) dansPhrase.push({ texte: f, i, inconnu: true });
-        else if (dateF && (avant.dateFixe || dateDe(avant.texte)) && (avant.dateFixe || dateDe(avant.texte)) !== dateF) dansPhrase.push({ texte: `${avant.base || avant.texte} ${f}`, base: avant.base || avant.texte, i, copie: true, dateFixe: dateF, heureFixe: lireHeureLibre(f) });
-        else avant.texte += ` ${f}`;
-      } else if (apres && !(dateF && !estRepetition(f) && MOTS_SERVICE.test(sansAcc(f)))) {
-        const n = apres.devant || 0;
-        apres.texte = `${apres.texte.slice(0, n)}${f} ${apres.texte.slice(n)}`;
-        apres.devant = n + f.length + 1;
-      } else if (VERBES_DEMANDE.test(f) || dateF && MOTS_SERVICE.test(sansAcc(f))) dansPhrase.push({ texte: [...enAttente.splice(0), f].join(" "), i, inconnu: true });
-      else if (!SALUTATION.test(f)) enAttente.push(f);
-    }
-    dansPhrase.sort((a, b) => a.i - b.i);
-    for (const g of dansPhrase) g.source = phrase, g.nbDansPhrase = dansPhrase.length;
-    const datesPhrase = [...new Set(dansPhrase.map((g) => g.dateFixe || dateDe(g.texte)).filter(Boolean))];
-    for (const g of dansPhrase) {
-      g.dateSurPhrase = datesPhrase.length === 1 ? datesPhrase[0] : "";
-      groupes.push(g);
-    }
-  }
-  if (!groupes.length) {
-    const r = retourDuService({ nbDansPhrase: 1, source: texte, texte }, { texte, nbServices: 1, dateDe, taxi: !!(contexte && contexte.taxi), offres: [] });
-    return r ? [{ phrase: sans.replace(/\s{2,}/g, " ").trim(), date: d.date || "", heure: d.heure || "", adultes: d.adultes, enfants: d.enfants, vehicule: "", mode: "", offres: [], copie: false, retourDepart: r }] : [];
-  }
-  const toutesDates = [...new Set(groupes.map((g) => g.dateFixe || dateDe(g.texte) || g.dateSurPhrase).filter(Boolean))];
-  let derniere = "";
-  let precedent = null;
-  return groupes.map((g) => {
-    const propre2 = g.dateFixe || dateDe(g.texte, derniere) || g.dateSurPhrase;
-    const date = propre2 || (toutesDates.length === 1 ? toutesDates[0] : "");
-    if (date) derniere = date;
-    const gens = personnesDetail(g.texte);
-    const memeGroupe = gens.total && (gens.total === d.adultes + d.enfants || gens.total === d.adultes + d.enfants + d.bebes);
-    const adultes = memeGroupe ? d.adultes : gens.adultes || d.adultes;
-    const enfants = memeGroupe ? d.enfants : gens.enfants || (gens.adultes && gens.adultes !== d.adultes ? 0 : d.enfants);
-    const heure = g.heureFixe || lireHeureLibre(g.texte) || (groupes.length === 1 ? d.heure : "");
-    const propres = modeEtVehicule(g.texte);
-    const herite = precedent && RETOUR.test(sansAcc(g.texte)) ? { vehicule: propres.vehicule ? "" : precedent.vehicule, mode: propres.mode ? "" : precedent.mode } : { vehicule: "", mode: "" };
-    precedent = { vehicule: propres.vehicule || herite.vehicule, mode: propres.mode || herite.mode };
-    const offres = g.inconnu ? [] : offresDe(g.texte, { date, adultes, enfants, ...herite });
-    const retourDepart = retourDuService(g, { texte, nbServices: groupes.length, dateDe, taxi: !!(contexte && contexte.taxi), offres });
-    return { phrase: g.texte.replace(/\s+([.,!?])/g, "$1").replace(/\s{2,}/g, " ").trim(), date, heure, adultes, enfants, ...herite, offres: retourDepart ? [] : offres, copie: !!g.copie, retourDepart };
-  });
-}
-var MOTS_VOITURE = /\b(?:taxi|transfers?|transferts?|driver|chauffeur|car|voiture|van|minivan|songthaew|tuk ?tuk|ride|drive|driving|take (?:us|me)|emmener|nous conduire)\b/;
-function retourDuService(g, { texte, nbServices, dateDe, taxi, offres }) {
-  const seul = g.nbDansPhrase === 1;
-  const zone = seul ? g.source : g.texte;
-  if (offres.some((o) => o.genre === "trajet" || o.source && o.source.famille && o.source.famille !== "transfert")) return null;
-  const nbDates = (t) => new Set(t.split(COUPURES).map((f) => dateDe(f)).filter(Boolean)).size;
-  const voiture = (t) => taxi || MOTS_VOITURE.test(sansAcc(t));
-  let r = voiture(zone) ? lireRetourDepartLibre(zone, { nbDates: nbDates(zone) }) : null;
-  if (!r && nbServices === 1 && voiture(texte)) r = lireRetourDepartLibre(texte, { nbDates: nbDates(texte) });
-  if (!r) return null;
-  return nbServices === 1 ? { ...r, programme: phraseProgramme(texte) } : r;
-}
-var offresPour = (d, texte, contexte) => d.libre ? proposerOffresLibres(d, texte, contexte) : proposerOffres(d, contexte);
-var recouvrement = (cherche, texte) => {
-  const a = mots3(cherche);
-  if (!a.length) return 0;
-  const t = new Set(mots3(texte));
-  return a.filter((m) => t.has(m) || [...t].some((x) => x.length > 3 && m.length > 3 && (x.startsWith(m) || m.startsWith(x)))).length / a.length;
-};
 function prixPrestation(p, { adultes, enfants }) {
   if (p.sur_place || p.prix_vente === null || p.prix_vente === void 0) return null;
   const prix = Number(p.prix_vente);
@@ -3144,8 +1813,6 @@ function prixTrajet(t, { adultes, enfants }) {
   if (enfants > 0 && enfantPrix === null) return { total: adulte * adultes, avertissement: "sans_tarif_enfant" };
   return { total: adulte * adultes + (enfantPrix || 0) * enfants, avertissement: "" };
 }
-var groupeJoin = (groupe) => /join|collectif|partag|shared/.test(groupe);
-var groupePrive = (groupe) => /priv/.test(groupe);
 function completerEnfant(offre, pax, prestations) {
   const p = offre.source;
   if (offre.genre !== "prestation" || !pax.enfants || p.sur_place) return offre;
@@ -3169,247 +1836,6 @@ function completerSupplement(offre, pax, prestations) {
   if (!s || !qte) return offre;
   if (s.prix_vente === null || s.prix_vente === void 0 || offre.total === null) return { ...offre, avertissement: offre.avertissement || "supplement_a_definir" };
   return { ...offre, supplement: { source: s, qte }, total: offre.total + Number(s.prix_vente) * qte };
-}
-var LIGNE_A_PART = /^(?:add\b|each extra person\b|extra\b)/i;
-var trancheGroupe = (ligne) => {
-  const m = /^(\d+)\s*(?:to|or|-|–)\s*(\d+)\s+(?:people|persons?|pax)\b/i.exec(ligne || "");
-  return m ? [Number(m[1]), Number(m[2])] : null;
-};
-var fondLigne = (l) => cleTexte(l).replace(/\b(?:adults?|child(?:ren)?|from|age|to|and|per|person|\d+)\b/g, " ").replace(/\s+/g, " ").trim();
-function optionDuSite(d) {
-  if (!d || !d.site || d.libre) return null;
-  if (d.carnet && d.carnet.produit) {
-    return resoudreSortie(d) || (sortieParId(d.carnet.produit) ? null : optionParNom(d, PRODUITS_CARNET));
-  }
-  if (!d.prestation) return null;
-  return optionParNom(d, PRODUITS_SITE);
-}
-function optionParNom(d, catalogue) {
-  if (!d.prestation) return null;
-  const location = d.type === "location";
-  if (!location && d.type !== "tour") return null;
-  const nom = cleTexte(d.prestation);
-  const produits = location ? catalogue.filter((p) => p.section === "rental") : catalogue.filter((p) => p.marque === "secret" && cleTexte(p.nom) === nom);
-  const titre = location ? nom : cleTexte(d.option);
-  for (const produit of produits) {
-    if (!titre && produit.options.length === 1) return { produit, option: produit.options[0] };
-    const option = produit.options.find((o) => cleTexte(o.titre) === titre) || produit.options.find((o) => (o.anciens || []).some((a) => cleTexte(a) === titre));
-    if (titre && option) return { produit, option };
-  }
-  return null;
-}
-function tarifDeLigne(t, prestations, partenaires) {
-  const parId = prestations.find((p) => p.id === t.prestation) || prestations.find((p) => p.details && p.details.copie_de === t.prestation);
-  if (parId) return proposable(parId, partenaires) ? parId : null;
-  const l = cleTexte(t.libelle);
-  const memes = l ? prestations.filter((p) => proposable(p, partenaires) && (cleTexte(p.libelle_en) === l || cleTexte(p.libelle) === l)) : [];
-  return memes.length === 1 ? memes[0] : null;
-}
-function tarifsDuSite(d, { prestations = [], partenaires = [], nomPartenaire = () => "" } = {}) {
-  const trouve = optionDuSite(d);
-  if (!trouve || !(trouve.option.tarifs || []).length) return [];
-  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants || 0 };
-  const bareme = d.carnet ? baremeEnfant(trouve.produit, trouve.option) : null;
-  const seuil = trouve.option.groupeDes ?? (bareme ? bareme.min : 4);
-  const parAges = !!(d.ages && d.ages.length) && pax.enfants === d.ages.filter((a) => a >= 3).length;
-  const groupe = pax.adultes + (parAges ? d.ages.filter((a) => a >= seuil).length : pax.enfants);
-  const cite = ` ${cleTexte([...d.lignesService || [], d.vehiculeNom || ""].join(" "))} `;
-  const lignes = trouve.option.tarifs;
-  const enfants = lignes.filter((t) => LIGNE_ENFANT.test(t.ligne));
-  const offres = [];
-  lignes.forEach((t, i) => {
-    if (LIGNE_ENFANT.test(t.ligne) || LIGNE_A_PART.test(t.ligne)) return;
-    const p = tarifDeLigne(t, prestations, partenaires);
-    if (!p || p.unite === "ch" || p.unite === "sup" || offres.some((o) => o.id === p.id)) return;
-    const citee = cite.includes(` ${cleTexte(t.ligne)} `);
-    if (d.type === "location" && !citee) return;
-    const tranche = trancheGroupe(t.ligne);
-    const ligneEnfant = enfants.length === 1 ? enfants[0] : enfants.find((e) => fondLigne(e.ligne) === fondLigne(t.ligne));
-    const enfant = ligneEnfant ? tarifDeLigne(ligneEnfant, prestations, partenaires) : null;
-    const score = 10 + (citee ? 1 : 0) + (tranche && groupe >= tranche[0] && groupe <= tranche[1] ? 0.5 : 0) - i / 1e3;
-    offres.push(offreSite(p, t, score, pax, nomPartenaire, { ...tranche ? { tranche } : {}, ...enfant && enfant.unite === "ch" ? { enfantSite: enfant } : {} }));
-  });
-  if (offres.length && offres.every((o) => o.tranche) && !offres.some((o) => groupe >= o.tranche[0] && groupe <= o.tranche[1])) {
-    for (const o of offres) {
-      o.avertissement = o.avertissement || "groupe_hors_tranche";
-      if (groupe > o.tranche[1]) o.score += o.tranche[1] / 1e3;
-    }
-  }
-  if (bareme && (d.enfants || 0) > (d.ages || []).filter((a) => a >= 3).length) {
-    for (const o of offres) o.avertissement = o.avertissement || "ages_manquants", o.bareme = bareme;
-  } else if (bareme && (d.ages || []).some((a) => a >= 3 && a < bareme.min)) {
-    for (const o of offres) {
-      const sansEnfant = !o.enfantSite && !prestationEnfant(o.source, prestations);
-      o.avertissement = o.avertissement || (sansEnfant ? "age_enfant_sans_tarif" : "age_enfant");
-      o.bareme = bareme;
-    }
-  }
-  if (!parAges && pax.enfants && (d.ages || []).some((a) => a >= 3 && a < seuil)) {
-    for (const o of offres) if (o.tranche) o.avertissement = o.avertissement || "compte_modifie";
-  }
-  return offres.sort((a, b) => b.score - a.score);
-}
-var VIDES_BOUT = /* @__PURE__ */ new Set(["koh", "ko", "and", "the", "of", "to", "on", "in", "at", "your", "kbv", "hkt", "urt"]);
-var motsBout = (lieu) => cleTexte(String(lieu || "")).split(" ").filter((w) => w && !VIDES_BOUT.has(w));
-var GENERIQUES_BOUT = /* @__PURE__ */ new Set(["airport", "pier", "town", "station", "terminal", "bus", "city", "international"]);
-function citeBout(lieu, texte) {
-  const a = motsBout(lieu);
-  const t = motsBout(texte);
-  if (!a.length || !t.length) return null;
-  const trouves = a.filter((m) => t.some((x) => memeMot(x, m)));
-  if (!trouves.some((m) => !GENERIQUES_BOUT.has(m))) return null;
-  const part = trouves.length / a.length;
-  const couvert = t.filter((x) => a.some((m) => memeMot(x, m))).length / t.length;
-  return part >= 0.5 ? { part, couvert } : null;
-}
-var scoreBout = (lieu, ligne, titre) => {
-  const l = citeBout(lieu, ligne);
-  const t = citeBout(lieu, titre);
-  return Math.max(l ? 2 + l.part + l.couvert / 100 : 0, t ? 1 + t.part + t.couvert / 100 : 0);
-};
-function pageTaxiDuSite(d) {
-  if (!d || !d.site || d.libre || d.type !== "transfer" || d.retourDepart || d.mode === "shared" || d.vehicule === "speedboat" || /songthaew/i.test(d.option || "")) return null;
-  const journee = /\bday trip\b/i.test(d.option || "");
-  const titre = cleTexte(`${d.de} ${d.vers}`);
-  let meilleure = null;
-  for (const page of PRODUITS_SITE) {
-    if (page.marque !== "taxi" || !page.de || !page.vers || !!page.journee !== journee) continue;
-    for (const [a, b] of [[page.de, page.vers], [page.vers, page.de]]) {
-      const sa = scoreBout(a, d.pickup, d.de);
-      const sb = scoreBout(b, d.dropoff, d.vers);
-      if (!sa || !sb) continue;
-      const score = sa + sb + (titre === cleTexte(`${a} ${b}`) ? 0.5 : 0);
-      if (!meilleure || score > meilleure.score) meilleure = { page, score };
-    }
-  }
-  return meilleure ? meilleure.page : null;
-}
-var offreSite = (p, t, score, pax, nomPartenaire, extra = {}) => ({
-  genre: "prestation",
-  id: p.id,
-  source: p,
-  titre: p.libelle_en || libelleClient(p.libelle),
-  detail: [p.groupe, libelleUnite(p.unite, true), nomPartenaire(p.partenaire_id)].filter(Boolean).join(" · "),
-  total: prixPrestation(p, pax),
-  avertissement: p.sur_place ? "sur_place" : "",
-  score,
-  ligneSite: t.ligne,
-  ...extra
-});
-function tarifsTaxiDuSite(d, { prestations = [], partenaires = [], nomPartenaire = () => "" } = {}) {
-  const page = pageTaxiDuSite(d);
-  if (!page || !(page.tarifs || []).length) return [];
-  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants || 0 };
-  const lieux = motsBout(`${d.pickup} ${d.dropoff}`);
-  const titre = motsBout(`${d.de} ${d.vers}`);
-  const cites = (ligne, dans) => motsBout(ligne).filter((m) => !GENERIQUES_BOUT.has(m) && dans.some((x) => memeMot(x, m))).length;
-  const offres = [];
-  page.tarifs.forEach((t, i) => {
-    const p = tarifDeLigne(t, prestations, partenaires);
-    if (!p || offres.some((o) => o.id === p.id)) return;
-    const score = t.ligne === "from" ? 0 : cites(t.ligne, lieux) / 100 + cites(t.ligne, titre) / 1e4;
-    offres.push(offreSite(p, t, 10 + score - i / 1e5, pax, nomPartenaire, { pageSite: page.id }));
-  });
-  return offres.sort((a, b) => b.score - a.score);
-}
-function demandeEnregistree(texte, demandes = [], { entiteId = null } = {}) {
-  const ref = refDeLaPage(texte);
-  if (!ref) return null;
-  const memes = (demandes || []).filter((x) => x && estCarnet(x) && String(x.ref || "").toUpperCase() === ref && (!entiteId || x.entite_id === entiteId));
-  return memes.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))[0] || null;
-}
-function lireDuTexte(texte, aujourdhui, depuisSite = null, { demandes = [], entiteId = null } = {}) {
-  const carnet = depuisSite && depuisSite.carnet ? depuisSite.carnet : null;
-  const demande = carnet ? null : demandeEnregistree(texte, demandes, { entiteId });
-  const lu = lireMessage(texte, aujourdhui, { detecterCarnet: !carnet, demande });
-  return lu && carnet ? ajusterAgesCarnet({ ...lu, carnet }) : lu;
-}
-function extrasDeLaDemande(d) {
-  const vide = { voulus: [], impossibles: [] };
-  if (!d || !d.carnet || !d.extras) return vide;
-  const connus = extrasDuGuide(guideDeSortie(d.carnet.produit));
-  if (!connus.length) return vide;
-  const trouve = optionDuSite(d);
-  const demandes = extrasEnElements(d.extras).map((x) => cleTexte(x.texte));
-  const nommes = [...new Set(connus.map((x) => x.ligne))].filter((l) => demandes.includes(cleTexte(l)));
-  const voulus = [];
-  const impossibles = [];
-  for (const ligne of nommes) {
-    const possible = trouve ? connus.find((x) => x.ligne === ligne && x.option === trouve.option.id && x.produits.includes(trouve.produit.id)) : null;
-    if (possible) voulus.push(possible);
-    else impossibles.push(ligne);
-  }
-  return { voulus, impossibles };
-}
-function ajouterExtras(offre, { voulus, impossibles }, personnes, { prestations, partenaires }) {
-  if (!voulus.length && !impossibles.length) return offre;
-  if (offre.genre !== "prestation" || offre.ligneSite === void 0) return { ...offre, extrasManquants: [...offre.extrasManquants || [], ...voulus.map((x) => x.ligne), ...impossibles] };
-  let sortie = impossibles.length ? { ...offre, extrasManquants: [...offre.extrasManquants || [], ...impossibles] } : offre;
-  for (const x of voulus) {
-    const tarif = prestations.find((p) => estLExtra(p, x) && proposable(p, partenaires));
-    if (!tarif) {
-      sortie = { ...sortie, extrasManquants: [...sortie.extrasManquants || [], x.ligne] };
-      continue;
-    }
-    const deja = tarif.id === sortie.source.id || sortie.supplement && sortie.supplement.source.id === tarif.id || (sortie.extras || []).some((e) => e.source.id === tarif.id);
-    if (deja) continue;
-    const qte = x.par === "personne" ? personnes : 1;
-    const prix = tarif.sur_place || tarif.prix_vente === null || tarif.prix_vente === void 0 ? null : Number(tarif.prix_vente) * qte;
-    sortie = { ...sortie, extras: [...sortie.extras || [], { source: tarif, qte, ligne: x.ligne }], total: sortie.total === null || sortie.total === void 0 || prix === null ? sortie.total : sortie.total + prix };
-  }
-  return sortie;
-}
-function proposerOffres(d, { prestations = [], trajets = [], nomPartenaire = () => "", partenaires = [] } = {}) {
-  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants };
-  const offres = [];
-  if (d.type === "transfer" || d.de && d.vers) {
-    const site = tarifsTaxiDuSite(d, { prestations, partenaires, nomPartenaire });
-    offres.push(...site);
-    const deja = new Set(site.map((o) => o.id));
-    for (const t of trajets) {
-      if (!proposable(t, partenaires) || d.date && !trajetDisponible(t, d.date)) continue;
-      const direct = Math.min(recouvrement(d.de, t.de), recouvrement(d.vers, t.vers));
-      const inverse = Math.min(recouvrement(d.de, t.vers), recouvrement(d.vers, t.de));
-      let score = Math.max(direct, inverse);
-      if (score < 0.5) continue;
-      if (inverse > direct) score -= 0.1;
-      const mode = sansAccents(t.mode);
-      if (d.vehicule === "speedboat") score += /speed|bateau|boat|ferry/.test(mode) ? 0.3 : -0.6;
-      if (d.vehicule === "minivan") score += /van|minibus|voiture|car|taxi/.test(mode) ? 0.3 : -0.6;
-      if (score < 0.5) continue;
-      if (d.mode === "shared" && /partag|shared/.test(mode)) score += 0.1;
-      if (d.mode === "private" && /priv/.test(mode)) score += 0.1;
-      const { total, avertissement } = prixTrajet(t, pax);
-      offres.push({ genre: "trajet", id: t.id, source: t, titre: `${t.de} → ${t.vers}${t.depart ? `, ${t.depart}` : ""}`, detail: [t.mode, nomPartenaire(t.partenaire_id)].filter(Boolean).join(" · "), total, avertissement, score });
-    }
-    for (const p of prestations) {
-      if (deja.has(p.id) || !proposable(p, partenaires) || p.famille !== "transfert" || p.unite === "sup") continue;
-      const texte = `${p.libelle} ${p.libelle_en || ""} ${p.groupe || ""}`;
-      const score = Math.min(recouvrement(d.de, texte), recouvrement(d.vers, texte));
-      if (score < 0.5) continue;
-      offres.push({ genre: "prestation", id: p.id, source: p, titre: p.libelle_en || libelleClient(p.libelle), detail: [libelleUnite(p.unite, true), nomPartenaire(p.partenaire_id)].filter(Boolean).join(" · "), total: prixPrestation(p, pax), avertissement: p.sur_place ? "sur_place" : "", score });
-    }
-  } else if (d.prestation) {
-    const site = tarifsDuSite(d, { prestations, partenaires, nomPartenaire });
-    offres.push(...site);
-    const deja = new Set(site.map((o) => o.id));
-    for (const p of prestations) {
-      if (deja.has(p.id) || !proposable(p, partenaires) || p.unite === "sup" || p.unite === "ch") continue;
-      const texte = `${p.libelle} ${p.libelle_en || ""} ${p.groupe || ""}`;
-      let score = recouvrement(d.type === "location" && d.vehiculeNom ? `${d.prestation} ${d.vehiculeNom}` : d.prestation, texte);
-      if (score < 0.5) continue;
-      const groupe = sansAccents(p.groupe || p.libelle);
-      if (d.mode === "join") score += groupeJoin(groupe) ? 0.2 : -0.1;
-      if (d.mode === "private") score += groupePrive(groupe) ? 0.2 : -0.1;
-      offres.push({ genre: "prestation", id: p.id, source: p, titre: p.libelle_en || libelleClient(p.libelle), detail: [p.groupe, libelleUnite(p.unite, true), nomPartenaire(p.partenaire_id)].filter(Boolean).join(" · "), total: prixPrestation(p, pax), avertissement: p.sur_place ? "sur_place" : "", score });
-    }
-  }
-  const extrasVoulus = extrasDeLaDemande(d);
-  const triees = offres.map((o) => ajouterExtras(completerSupplement(completerEnfant(o, pax, prestations), pax, prestations), extrasVoulus, Math.max(1, (d.adultes || 0) + (d.enfants || 0) + (d.bebes || 0)), { prestations, partenaires })).sort((a, b) => b.score - a.score || (a.total ?? Infinity) - (b.total ?? Infinity));
-  const coche = optionDuSite(d);
-  const formule = coche ? formuleRadeau(coche.produit.id, coche.option.id) : null;
-  const doutes = [d.enfants > 0 && !(d.ages || []).length ? "radeau_ages" : "", !d.adultes && !d.enfants ? "radeau_personnes" : ""].filter(Boolean);
-  return reglerRadeaux(triees, { groupe: pax.adultes + (pax.enfants || 0), repas: formule ?? repasDemande(`${d.prestation || ""} ${d.option || ""}`), doutes, libre: !d.site || !coche, construire: construireRadeau(pax, { prestations, partenaires, nomPartenaire }) }).slice(0, 6);
 }
 var siegesDemande = (d = {}) => ({ sieges: Number(d.sieges) || (d.siegeEnfant ? 1 : 0), sieges_bebe: Number(d.siegesBebe) || (d.siegeBebe ? 1 : 0) });
 
@@ -3528,35 +1954,6 @@ function propositionVersDemande(p, contexte) {
     remarquesIA: p.remarques || ""
   };
   return { d, services };
-}
-var premiereExcursion = (services) => Math.max(0, services.findIndex((s) => {
-  const o = (s.offres || [])[0];
-  return !!o && o.genre === "prestation" && !!o.source && o.source.famille === "excursion";
-}));
-function carteAvecLaPage(prep, messagePage, contexte, { demandes = [], aujourdhui = "", entiteId = null, taxi = false } = {}) {
-  if (taxi || typeof messagePage !== "string" || !blocDeLaPage(messagePage)) return prep;
-  const lu = lireDuTexte(messagePage, aujourdhui, null, { demandes, entiteId });
-  const services = prep.services || [];
-  if (!services.length) return prep;
-  const [page] = lu && lu.carnet ? decouperServices(messagePage, lu, contexte, aujourdhui) : [];
-  if (!page) return { ...prep, services: services.map((s, k) => k === premiereExcursion(services) ? { ...s, avertissementPage: "page_non_rattachee" } : s) };
-  const resolu = resoudreSortie(lu);
-  const tarifs = /* @__PURE__ */ new Set([...resolu ? resolu.option.tarifs.map((t) => t.prestation) : [], ...(page.offres || [])[0] ? [page.offres[0].id] : []]);
-  const titrePage = cleTexte(((page.offres || [])[0] || {}).titre);
-  const designe = (s) => {
-    const o = (s.offres || [])[0];
-    return !!o && o.genre === "prestation" && (tarifs.has(o.id) || !!titrePage && cleTexte(o.titre) === titrePage);
-  };
-  let candidats = services.map((s, j) => j).filter((j) => designe(services[j]));
-  if (candidats.length > 1 && page.date) candidats = candidats.filter((j) => services[j].date === page.date);
-  if (candidats.length !== 1) {
-    return { ...prep, services: services.map((s, k) => k === premiereExcursion(services) ? { ...s, avertissementPage: "page_non_rattachee" } : s) };
-  }
-  const i = candidats[0];
-  const base = services[i];
-  const service = { ...base, phrase: page.phrase, date: page.date || base.date || "", heure: base.heure || page.heure || "", adultes: page.adultes, enfants: page.enfants, offres: page.offres, inconnu: !(page.offres || []).length, confiance: (page.offres || []).length ? "haute" : "basse", depuisPage: true };
-  const d = { ...prep.d, ...lu, nom: prep.d.nom || lu.nom || "", telephone: prep.d.telephone || "", hotel: prep.d.hotel || lu.hotel || "", langue: prep.d.langue || "", remarquesIA: prep.d.remarquesIA || "", ia: true, libre: false };
-  return { ...prep, texte: messagePage, d, services: services.map((s, j) => j === i ? service : s) };
 }
 
 // src/gestion/js/apporteurs-calc.mjs
@@ -3756,7 +2153,7 @@ function sensDe(r, type) {
   if (type === "location") return "location";
   return type ? "aller_simple" : "";
 }
-function resultat(b, r, { index, texte = "", montant, originePrix = "", horsCatalogue = false, bloque = null }) {
+function resultat(b, r, { index, texte = "", montant = void 0, originePrix = "", horsCatalogue = false, bloque = null }) {
   const prestation = r.prestation_id ? b.prestations.find((p) => p.id === r.prestation_id) || null : null;
   const trajet = r.trajet_id ? b.trajets.find((t) => t.id === r.trajet_id) || null : null;
   const partenaire = b.partenaireDe(r.partenaire_id);
@@ -3801,10 +2198,10 @@ function manqueDe(b, sv, offre, entree, d) {
   const hotel = !exiges.dropoff ? lieuParDefaut([], { adresse: d.hotel || "" }, b.entiteId) : "";
   return lieuxAVerifierFiche({ ...entree, lieu: entree.lieu || hotel }, exiges)[0] || null;
 }
-function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {}) {
+function dossierDansUneEntreprise(b, donnees, indexDe) {
   const { prestations, trajets, partenaires, nomPartenaire, courses: taxi, avecVoucher } = b;
   const contexte = { prestations, trajets, partenaires, nomPartenaire, taxi };
-  const prep = carteAvecLaPage({ texte: "", ...propositionVersDemande(propositionDepuisCarte(donnees), contexte) }, donnees.message_page, contexte, { demandes: [], aujourdhui, entiteId: b.entiteId, taxi });
+  const prep = propositionVersDemande(propositionDepuisCarte(donnees), contexte);
   const d = prep.d;
   const parService = [];
   const lignes = [];
@@ -3812,7 +2209,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {})
   prep.services.forEach((t, i) => {
     const index = indexDe[i] ?? i;
     const source = (donnees.services || [])[i] || {};
-    const sv = { coche: true, phrase: "", date: "", heure: "", adultes: d.adultes, enfants: d.enfants, offreId: null, lignesCustom: null, ...serviceDeLecture(t.depuisPage ? t : { ...t, offresIA: t.offres }) };
+    const sv = { coche: true, phrase: "", date: "", heure: "", adultes: d.adultes, enfants: d.enfants, offreId: null, lignesCustom: null, ...serviceDeLecture({ ...t, offresIA: t.offres }) };
     sv.saisie = saisieInitiale(sv, { d, excursions: avecVoucher, sd: siegesDemande(d) });
     let offre = null;
     let montant = null;
@@ -3825,7 +2222,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {})
       montant = prix;
       prises = avecChauffeurLignes([{ ...ligne, titre: ligne.libelle, ...sv.date ? { date_service: sv.date } : {} }], b.chauffeur);
     } else if (!sv.retourDepart) {
-      const offres = sv.offresIA ? offresRecalculees(sv.offresIA, sv, contexte) : offresDuService(d, prep.texte || "", sv, contexte);
+      const offres = offresRecalculees(sv.offresIA, sv, contexte);
       offre = offres[0] || null;
       if (offre) {
         montant = offre.total ?? null;
@@ -3852,8 +2249,8 @@ function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {})
   const reservations = reservationsDepuisDocument({ dossier_id: "simulation", contenu }, { uid: () => `sim-${++n}`, prestationDe }).map(({ reservation: r }) => {
     const lies = /* @__PURE__ */ new Set([r.ligne_id, ...r.details && r.details.lignes_ids || []]);
     const complete = { ...r, lieu_pickup: r.lieu_pickup || lieuParDefaut([], { adresse: d.hotel || "" }, b.entiteId) };
-    const propre2 = parService.find((sv) => sv.ligneIds.some((id) => lies.has(id)));
-    const champs = propre2 ? champsReservation(complete, propre2) : {};
+    const propre = parService.find((sv) => sv.ligneIds.some((id) => lies.has(id)));
+    const champs = propre ? champsReservation(complete, propre) : {};
     return { ...complete, ...champs, lies };
   });
   return lus.flatMap((s) => {
@@ -3862,7 +2259,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe, { aujourdhui = "" } = {})
     return siennes.map(({ lies, ...r }) => resultat(b, r, { index: s.index, texte: s.texte, montant: siennes.length === 1 ? s.montant : void 0, originePrix: s.originePrix, horsCatalogue: s.horsCatalogue, bloque: s.bloque }));
   });
 }
-function simulerCarte(carte, { catalogue = {}, reglagesDe = () => null, entiteId = null, aujourdhui = "" } = {}) {
+function simulerCarte(carte, { catalogue = {}, reglagesDe = () => null, entiteId = null } = {}) {
   const donnees = carte && carte.donnees || {};
   if (carte && carte.genre === "dossier" && Array.isArray(donnees.services)) {
     const groupes = /* @__PURE__ */ new Map();
@@ -3872,7 +2269,7 @@ function simulerCarte(carte, { catalogue = {}, reglagesDe = () => null, entiteId
       groupes.get(id).services.push(s);
       groupes.get(id).index.push(i);
     });
-    const services = [...groupes].flatMap(([id, g]) => dossierDansUneEntreprise(bureau(id, { catalogue, reglagesDe }), { ...donnees, services: g.services }, g.index, { aujourdhui }));
+    const services = [...groupes].flatMap(([id, g]) => dossierDansUneEntreprise(bureau(id, { catalogue, reglagesDe }), { ...donnees, services: g.services }, g.index));
     return { services: services.sort((a, b) => a.index - b.index) };
   }
   if (carte && carte.genre === "reservation" && donnees.service) {
