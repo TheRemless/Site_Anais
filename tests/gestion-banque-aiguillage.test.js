@@ -45,3 +45,24 @@ test("le solde rapproché avant le versement noté : la sortie du versement dés
   assert.deepEqual(montantsReconnus(40000, 60000, 40000), [20000, 20000, 40000]);
   assert.deepEqual(montantsReconnus(25000, 60000, 60000), [25000, 35000]);
 });
+test("les parts d'une même proposition s'ajoutent, une proposition devenue impossible à valider ne compte pas", async () => {
+  const { dejaRapproche } = await MOD();
+  const part = (lot, montant, x = {}) => ({ mouvement_id: "m1", lot, cible: "commission", cible_id: "c1", montant, statut: "propose", ...x });
+  // Deux parts de 100 du même lot sur une fiche de 200 : la fiche est prise en entier.
+  assert.equal(dejaRapproche([part("a", 100), part("a", 100)]).get("commission:c1"), 20000);
+  assert.deepEqual((await jouer([mvt("m2", 200)], [commission("c1", 200)], [part("a", 100), part("a", 100)])).p, []);
+  // Deux lots concurrents du même mouvement : le plus grand seul.
+  assert.equal(dejaRapproche([part("a", 100), part("a", 100), part("b", 150)]).get("commission:c1"), 20000);
+  // Le mouvement est déjà validé sur la fiche pour 50 : sa vieille proposition ne bloque plus le reste.
+  assert.equal(dejaRapproche([part("v", 50, { statut: "valide" }), part("a", 200)]).get("commission:c1"), 5000);
+  assert.match(INDEX, /select\("id, mouvement_id, lot, cible, cible_id, montant, statut"\)/);
+});
+test("réglé en partie : la consigne dit les montants sans les répéter", async () => {
+  const { preparerCandidats, promptRapprochement, dejaRapproche } = await MOD();
+  const texte = (extra, deja = []) => {
+    const candidats = preparerCandidats({ devise: "THB", commissions: [commission("c1", 600, extra)], deja: dejaRapproche(deja) });
+    return promptRapprochement({ mouvements: [], candidats }).messages[0].content;
+  };
+  assert.match(texte({ commission_recue: 250 }), /\(réglé en partie : 250\.00 déjà noté et pas encore rapproché, solde 350\.00\)/);
+  assert.match(texte({ commission_recue: 400 }, [{ mouvement_id: "m0", cible: "commission", cible_id: "c1", montant: 200, statut: "valide" }]), /\(réglé en partie : un versement de 200\.00 ou de 400\.00 la désigne\)/);
+});

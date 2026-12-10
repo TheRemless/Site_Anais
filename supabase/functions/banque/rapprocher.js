@@ -54,18 +54,21 @@ const majuscules = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "
 // Un net et une commission partagent l'identifiant de reservations_nets : la clé porte la sorte (relecture R407-04).
 export const cleCible = (sorte, id) => `${sorte}:${id}`;
 // Les propositions encore à valider d'autres mouvements comptent aussi : sans elles, un second passage redonnait à un autre virement une fiche déjà
-// proposée (défaut vu en production le 02.12.2026). Plusieurs propositions d'un même mouvement sur une fiche ne comptent qu'une fois, la plus grande.
+// proposée (défaut vu en production le 02.12.2026). Les parts d'une même proposition (lot) s'ajoutent ; plusieurs propositions d'un même mouvement sur
+// une fiche ne comptent qu'une fois, la plus grande. Une proposition dont le mouvement est déjà validé sur la fiche ne peut plus l'être (index unique de
+// la migration 205) : elle ne compte pas.
 export function dejaRapproche(lignes = []) {
-  const attente = new Map();
-  const reste = [];
+  const de = (d) => `${d.mouvement_id}|${d.cible}|${d.cible_id}`;
+  const reste = lignes.filter((d) => d && d.statut !== "propose");
+  const valides = new Set(reste.map(de));
+  const lots = new Map();
   for (const d of lignes) {
-    if (!d || d.statut !== "propose") {
-      reste.push(d);
-      continue;
-    }
-    const lot = `${d.mouvement_id}|${d.cible}|${d.cible_id}`;
-    if (!attente.has(lot) || c2(d.montant) > c2(attente.get(lot).montant)) attente.set(lot, d);
+    if (!d || d.statut !== "propose" || valides.has(de(d))) continue;
+    const lot = `${de(d)}|${d.lot || `seule-${lots.size}`}`;
+    lots.set(lot, { ...d, montant: (c2(d.montant) + c2(lots.get(lot)?.montant || 0)) / 100 });
   }
+  const attente = new Map();
+  for (const d of lots.values()) if (!attente.has(de(d)) || c2(d.montant) > c2(attente.get(de(d)).montant)) attente.set(de(d), d);
   return totalParCible([...reste, ...attente.values()]);
 }
 // Un service annulé, ou d'un dossier annulé, n'attend plus ni net ni commission.
@@ -373,7 +376,12 @@ export function promptRapprochement({ mouvements, candidats, connues = [], compt
   blocs.push(`Relevé ${periode}, devise ${devise}.`);
   blocs.push(`MOUVEMENTS À EXPLIQUER (${mouvements.length})\n${mouvements.map(ligneMouvement).join("\n")}`);
   // Une fiche réglée en partie : l'IA voit les deux montants qui la désignent.
-  const dejaRegle = (x) => (x.reconnus && x.reconnus.length > 1 ? ` (réglé en partie : ${x.reconnus.map(montantTexte).join(" déjà noté et pas encore rapproché, solde ")})` : "");
+  const dejaRegle = (x) => {
+    if (!x.reconnus || x.reconnus.length < 2) return "";
+    const [note, solde, entier] = x.reconnus.map(montantTexte);
+    // Trois montants : le solde est peut-être ce qui a déjà été rapproché, et le versement noté entier reste alors libre.
+    return entier ? ` (réglé en partie : un versement de ${solde} ou de ${entier} la désigne)` : ` (réglé en partie : ${note} déjà noté et pas encore rapproché, solde ${solde})`;
+  };
   blocs.push(`PAIEMENTS DE CLIENTS (P)\n${candidats.P.map((p) => `${p.ref} | ${p.date} | ${montantTexte(p.libreC)}${p.libreC !== p.montantC ? ` libre sur ${montantTexte(p.montantC)}` : ""} | ${p.moyen || "?"} | ${p.dossier || ""} | ${p.client || ""} | ${p.entreprise || ""}`).join("\n") || "aucun"}`);
   blocs.push(`NETS DES PARTENAIRES (N)\n${candidats.N.map((n) => `${n.ref} | service ${n.date_service || "?"} | ${montantTexte(n.libreC)}${dejaRegle(n)} | ${n.paye_le ? `payé le ${n.paye_le}` : "pas encore marqué payé"} | ${n.partenaire || ""} | ${n.prestation || ""} | ${n.dossier || ""}`).join("\n") || "aucun"}`);
   blocs.push(`COMMISSIONS DES PARTENAIRES (C)\n${candidats.C.map((c) => `${c.ref} | service ${c.date_service || "?"} | ${montantTexte(c.libreC)}${dejaRegle(c)} | ${c.commission_recue_le ? `reçue le ${c.commission_recue_le}` : "attendue"} | ${c.partenaire || ""} | ${c.prestation || ""} | ${c.dossier || ""}`).join("\n") || "aucune"}`);

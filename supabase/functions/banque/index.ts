@@ -332,7 +332,7 @@ Deno.serve(async (req) => {
       sb.from("partenaires_prives").select("partenaire_id, entite_id, banque, partenaires(nom)").in("entite_id", idsEntites),
       sb.from("banque_questions").select("question, reponse").eq("statut", "repondue").eq("organisation_id", compte.organisation_id).order("repondu_le", { ascending: false }).limit(40),
       // Clé de service : les montants déjà validés, et ceux proposés qui attendent encore la personne, comptent aussi pour les lignes masquées à cette personne (salaires, migration 213).
-      toutLire(() => admin.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").in("statut", ["valide", "propose"]).not("cible_id", "is", null).eq("organisation_id", compte.organisation_id).order("id"), 50000),
+      toutLire(() => admin.from("banque_rapprochements").select("id, mouvement_id, lot, cible, cible_id, montant, statut").in("statut", ["valide", "propose"]).not("cible_id", "is", null).eq("organisation_id", compte.organisation_id).order("id"), 50000),
       // Ce que la personne a déjà refusé pour ce relevé : ni les règles ni l'IA ne le proposent de nouveau.
       sb.from("banque_rapprochements").select("mouvement_id, cible, cible_id, categorie, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "refuse").eq("banque_mouvements.import_id", importId),
       // Les devises (clé de service : un code à trois lettres, jamais montré) : celle de l'entreprise, et celle du dossier pour un paiement. Une
