@@ -43,3 +43,29 @@ test("préparation WhatsApp : un appel qui ne répond plus est coupé à la fin 
   const r = await tourner({ anthropic: { beta: { messages: { stream: () => flux } } }, modele: "claude-opus-5-5", systeme: "s", contexte: "c", messages: [{ role: "user", content: [{ type: "text", text: "essai" }] }], ctx: {}, memo: {}, outils: [], garder: async () => {}, garderCarte: async () => null, envoyer: async (e) => evenements.push(e), appels: [], debut, limiteMur: DUREE_MAX_MS - DUREE_BOITE_MS + 1040 });
   assert.equal(r.statut, "trop_long");
 });
+
+// Un appel au modèle ajouté plus tard sans borne de durée fait échouer ce test : « timeout » ne borne qu'un essai, et le SDK suit sans
+// maximum l'attente demandée par l'API. La boucle de l'Assistant est coupée par sa minuterie (limiteMur, boucle.js).
+test("aucun appel au modèle sans borne de durée dans supabase/functions", () => {
+  const tous = (d) => fs.readdirSync(new URL(`../${d}/`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tous(`${d}/${e.name}`) : /\.(ts|js|mjs)$/.test(e.name) ? [`${d}/${e.name}`] : []));
+  const sans = [];
+  let vus = 0;
+  for (const f of tous("supabase/functions")) {
+    lire(f).split("\n").forEach((l, i) => {
+      if (/^\s*\/\//.test(l) || !/\.messages\.(create|stream)\s*\(/.test(l)) return;
+      vus++;
+      const bornee = /\bsignal\b|essaisAppelCourt\(|borneOutil\(\)|\bborne\b/.test(l) || (f.endsWith("agent/boucle.js") && /stream\(\{ \.\.\.p,/.test(l));
+      if (!bornee) sans.push(`${f}:${i + 1}`);
+    });
+  }
+  assert.ok(vus >= 13, String(vus));
+  assert.deepEqual(sans, []);
+});
+
+test("agent : un journal refusé ou une panne d'échange rend la place du quota ; la Banque prend sa place après ses lectures", () => {
+  const agent = lire("supabase/functions/agent/index.ts");
+  assert.match(agent, /if \(errJ\) \{[^}]*await libererQuota\(admin, place\.reservation\);\s*\} else journalEcrit = true;/);
+  assert.match(agent, /await signalerFin\("echec"\);\n\s+if \(!journalEcrit\) await libererQuota\(admin, place\.reservation\)/);
+  const banque = lire("supabase/functions/banque/index.ts");
+  assert.ok(banque.indexOf("const prompt = promptRapprochement(") < banque.lastIndexOf("await controlerBudget()"));
+});

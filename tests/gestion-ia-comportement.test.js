@@ -10,7 +10,7 @@ const TRI = JSON.stringify({ preparer: true, motif: "demande_client", entreprise
 const PROMESSE = JSON.stringify({ promesse: true, quoi: "confirmer le bateau", echeance: null });
 const attendre = { "retry-after": "900" };
 const BORNE = 300_000; // sans signal, deux attentes de 900 s ; large, pour une machine lente (la borne exacte se lit dans `signaux`)
-let S, WA, BANQUE, erreurs;
+let S, WA, BANQUE, ASSISTANT, RETOURS, RELECTURE, erreurs;
 
 before(async () => {
   accelerer();
@@ -25,6 +25,11 @@ before(async () => {
   WA = await charger('export { apresMessageClient, preparerALaDemande } from "./whatsapp/reponse.ts"; export { suiviApresMessage } from "./whatsapp/suivi.ts";');
   await charger('import "./banque/index.ts";');
   BANQUE = servi;
+  await charger('import "./assistant/index.ts";');
+  ASSISTANT = servi;
+  await charger('import "./retours/index.ts";');
+  RETOURS = servi;
+  RELECTURE = await charger('export { relire } from "./agent/relecture.js"; export { default as Anthropic } from "npm:@anthropic-ai/sdk@1.3.0";');
 });
 after(() => {
   S.fermer();
@@ -283,4 +288,68 @@ test("Banque : journal refusé par la base, la place part quand même ; les lect
   } finally {
     Date.now = vrai;
   }
+});
+
+// ---- Assistant (usages sans flux), retours, relecture d'une carte -------------------------------------------------------------------
+const ENTITE = "00000000-0000-4000-8000-0000000000e1";
+const agence = () =>
+  base({
+    entites: [{ id: ENTITE, organisation_id: "o1", slug: "a", nom: "Agence Essai" }],
+    reglages: [{ entite_id: ENTITE, valeur: { assistant_ia: true, agent_ia: true, assistant_voix: {} } }],
+    organisations: [{ id: "o1", pays: "TH" }],
+  });
+async function appelerFonction(fonction, corps, pas, regler = () => {}) {
+  const b = agence();
+  regler(b);
+  globalThis.__base = b;
+  S.jouer(...pas);
+  const req = new Request("http://f/", { method: "POST", headers: { Authorization: "Bearer x", "content-type": "application/json" }, body: JSON.stringify(corps) });
+  let r, statut;
+  const ms = await duree(async () => {
+    const x = await fonction(req);
+    statut = x.status;
+    r = await x.json();
+  });
+  return { b, r, statut, ms };
+}
+const ITINERAIRE = { usage: "itineraire", entite_id: ENTITE, texte: "Two adults, island tour on 12.03" };
+const RETOUR = { action: "questions", entite_id: ENTITE, texte: "Le bouton ne répond plus", contexte: {}, langue: "fr" };
+const QUESTIONS = JSON.stringify({ questions: [] });
+const lignes = (b) => (b.tables.assistant_journal || []).map((l) => l.statut);
+
+test("Assistant : refus puis réponse ; 900 s d'attente demandée, coupée à 130 s au plus ; journal écrit ou non, la place est rendue", async () => {
+  const bien = await appelerFonction(ASSISTANT, ITINERAIRE, [surcharge, texte("{}")]);
+  assert.deepEqual([S.corps.length, lignes(bien.b).length, bien.b.prises, bien.b.places.length], [2, 1, 1, 0], JSON.stringify(bien.r));
+  const long = await appelerFonction(ASSISTANT, ITINERAIRE, [refus(429, "rate_limit_error", attendre)]);
+  assert.ok(long.ms < BORNE, `${long.ms} ms`);
+  assert.ok(signaux[0] <= 130_000 && signaux[0] > 120_000, String(signaux));
+  assert.deepEqual([long.statut, S.corps.length, lignes(long.b), long.b.places.length], [504, 1, ["delai"], 0]);
+  const sans = await appelerFonction(ASSISTANT, ITINERAIRE, [texte("{}")], (b) => b.refus.add("assistant_journal"));
+  assert.deepEqual([sans.b.prises, sans.b.places.length], [1, 0]);
+});
+
+test("retours : deux refus puis des questions ; une surcharge qui dure dit « très demandé » ; 900 s d'attente restent sous les 20 s", async () => {
+  const bien = await appelerFonction(RETOURS, RETOUR, [surcharge, surcharge, texte(QUESTIONS)]);
+  assert.deepEqual([bien.statut, S.corps.length, lignes(bien.b), bien.b.places.length], [200, 3, ["ok"], 0], JSON.stringify(bien.r));
+  const dure = await appelerFonction(RETOURS, RETOUR, [surcharge]);
+  assert.deepEqual([dure.statut, dure.r.erreur, S.corps.length, lignes(dure.b), dure.b.places.length], [429, "occupe", 3, ["occupe"], 0]);
+  const long = await appelerFonction(RETOURS, RETOUR, [refus(429, "rate_limit_error", attendre)]);
+  assert.ok(long.ms < BORNE, `${long.ms} ms`);
+  assert.deepEqual([signaux, S.corps.length, lignes(long.b), long.b.places.length], [[20_000], 1, ["delai"], 0]);
+});
+
+const CARTE = { genre: "reservation", titre: "t", donnees: {} };
+const relire = () => RELECTURE.relire({ anthropic: new RELECTURE.Anthropic({ apiKey: "essai" }), source: { texte: "m", pieces: false }, carte: CARTE, simulation: null });
+
+test("relecture d'une carte : deux refus puis un verdict, compté une fois ; aucun appel ne part après son délai", async () => {
+  S.jouer(surcharge, surcharge, texte(JSON.stringify({ ok: true, problemes: [] })));
+  const r = await relire();
+  assert.deepEqual([r.problemes, r.appel.usage.input_tokens, S.corps.length], [[], 1000, 3]);
+  S.jouer(refus(429, "rate_limit_error", attendre));
+  let long;
+  const ms = await duree(async () => (long = await relire()));
+  assert.ok(ms < BORNE, `${ms} ms`);
+  assert.deepEqual([long.problemes, long.appel], [null, null]);
+  await new Promise((ok) => setTimeout(ok, 5000)); // 5 s à l'horloge de la fonction
+  assert.equal(S.corps.length, 1);
 });

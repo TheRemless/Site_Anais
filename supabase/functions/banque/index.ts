@@ -168,7 +168,7 @@ Deno.serve(async (req) => {
     } catch (err) {
       statut = "erreur_api";
       // Un flux coupé en route est facturé : ce qu'il a déjà consommé va au journal, donc au quota (R431-03). L'appelant, lui, ne reçoit rien.
-      message = messagePartiel(flux?.currentMessage);
+      message = message || messagePartiel(flux?.currentMessage);
       console.error("banque : appel à Claude", (err as any)?.status || "", String((err as any)?.message || "").slice(0, 200));
       return { message: null, lu: { ok: false, statut } };
     } finally {
@@ -382,8 +382,6 @@ Deno.serve(async (req) => {
     let ia: any = { propositions: [], questions: [], ecartes: [] };
     let statutIa = "sans_ia";
     if (avecIa && restants.length) {
-      const refus = await controlerBudget();
-      if (refus) return { reponse: refus };
       const aEnvoyer = restants.slice(0, MAX_MOUVEMENTS_IA).map((m: any, i: number) => ({ ...m, ref: `M${i + 1}` }));
       // Ce que l'équipe a expliqué à l'Assistant sert aussi ici. Lu avec la session (la base vérifie les droits) ; sans eux ou sans la table, rien.
       // Une mémoire éteinte pour une entreprise n'est pas relue ici non plus.
@@ -391,6 +389,9 @@ Deno.serve(async (req) => {
       const memo = await sb.rpc("memoire_pour_assistant", { p_entites: idsEntites.filter((id: string) => !eteintes.has(id)), p_clients: [], p_habitudes: true }).then((r: any) => r, () => ({ error: true }));
       const souvenirs = memo.error ? [] : choisirSouvenirs((memo.data || []).filter((x: any) => !x.client_id));
       const prompt = promptRapprochement({ mouvements: aEnvoyer, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], reponses: reps.data || [], souvenirs, devise: compte.devise, periode, refusees: dejaRefusees });
+      // La place se prend en dernier : une lecture ou une consigne qui lève avant ne la laisse pas prise.
+      const refus = await controlerBudget();
+      if (refus) return { reponse: refus };
       const { lu } = await appelerClaude("banque", parametresAppel(prompt));
       statutIa = lu.ok ? "ok" : lu.statut;
       if (lu.ok) ia = validerRapprochement(lu.valeur, { mouvements: aEnvoyer, candidats, categories: cats.data || [], utilise, refusees: interdits });

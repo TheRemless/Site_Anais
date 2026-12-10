@@ -177,7 +177,8 @@ function base(tables) {
   b.rpc = async (nom, p) => {
     if (nom === "quota_ia_reserver") return b.places.push(`place-${++b.prises}`), { data: { ok: true, reservation: b.places.at(-1), en_vol_personne: 1 }, error: null };
     if (nom === "quota_ia_liberer") return (b.places = b.places.filter((x) => x !== p.p_reservation)), { data: null, error: null };
-    if (["option_active", "banque_peut", "a_permission"].includes(nom)) return { data: true, error: null };
+    if (["option_active", "banque_peut", "a_permission", "est_membre"].includes(nom)) return { data: true, error: null };
+    if (nom === "permissions_dans") return { data: ["partenaires.lire", "dossiers.ecrire"], error: null };
     return { data: nom === "banque_budget" ? { appels_jour: 0 } : nom === "banque_masques_liste" ? [] : null, error: null };
   };
   return b;

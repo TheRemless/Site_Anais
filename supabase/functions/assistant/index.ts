@@ -74,6 +74,7 @@ function additionner(a: Record<string, any> = {}, b: Record<string, any> = {}) {
 }
 
 Deno.serve(async (req) => {
+  const debutRequete = Date.now();
   const h = entetes(req);
   const json = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status, headers: h });
   if (req.method === "OPTIONS") return new Response("ok", { headers: h });
@@ -254,6 +255,10 @@ Deno.serve(async (req) => {
   let code = 200;
   const arret = usage === "brochure" ? new AbortController() : null;
   const minuterie = arret ? setTimeout(() => arret.abort(), delaiBrochure) : null;
+  // Les autres usages : « timeout » ne borne que chaque essai, et le SDK suit sans maximum l'attente demandée par l'API (retry-after). Le
+  // signal borne le tout (essais et reprise « pause_turn » compris) à 130 s du début de la requête, pour que le journal s'écrive et que la
+  // place du quota soit rendue avant la fin de la fonction (150 s), comme la Banque.
+  const borne = arret ? null : AbortSignal.timeout(Math.max(1, debutRequete + 130_000 - Date.now()));
   let flux: ReturnType<typeof anthropic.beta.messages.stream> | null = null;
   // Les jetons de la première réponse quand la demande de correction est arrêtée en route : ils comptent aussi dans le journal.
   let usageAvant: Record<string, unknown> | null = null;
@@ -263,7 +268,7 @@ Deno.serve(async (req) => {
     if (usage === "brochure" && arret) {
       flux = anthropic.beta.messages.stream(parametres as unknown as Parameters<typeof anthropic.beta.messages.stream>[0], { signal: arret.signal });
       reponseClaude = await flux.finalMessage();
-    } else reponseClaude = await anthropic.beta.messages.create(parametres as Anthropic.Beta.MessageCreateParamsNonStreaming);
+    } else reponseClaude = await anthropic.beta.messages.create(parametres as Anthropic.Beta.MessageCreateParamsNonStreaming, { signal: borne! });
     let lu = lire(reponseClaude);
     // Brochure : un JSON illisible (texte complet mais mal formé), une seule demande de correction, sur le même délai (même AbortSignal).
     if (!lu.ok && lu.statut === "json_invalide" && usage === "brochure" && arret && !arret.signal.aborted) {
@@ -282,7 +287,7 @@ Deno.serve(async (req) => {
     if (!lu.ok && lu.statut === "pause") {
       const p = parametres as { messages: unknown[] };
       const premier = reponseClaude;
-      reponseClaude = await anthropic.beta.messages.create({ ...parametres, messages: [...p.messages, { role: "assistant", content: premier.content }] } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+      reponseClaude = await anthropic.beta.messages.create({ ...parametres, messages: [...p.messages, { role: "assistant", content: premier.content }] } as Anthropic.Beta.MessageCreateParamsNonStreaming, borne ? { signal: borne } : undefined);
       // Les jetons et recherches du premier passage comptent aussi dans le journal.
       reponseClaude = { ...reponseClaude, usage: additionner(premier.usage, reponseClaude.usage) } as Anthropic.Beta.BetaMessage;
       const avant = lu.sources || [];
@@ -333,7 +338,7 @@ Deno.serve(async (req) => {
       statut = "cle_refusee";
       reponse = { erreur: "non_configure" };
       code = 503;
-    } else if (err instanceof Anthropic.APIConnectionTimeoutError) {
+    } else if (borne?.aborted || err instanceof Anthropic.APIConnectionTimeoutError) {
       // Une brochure trop longue pour une passe : l'écran propose de l'envoyer en deux fois.
       statut = "delai";
       reponse = { erreur: usage === "brochure" ? "trop_long" : "indisponible" };
@@ -355,6 +360,10 @@ Deno.serve(async (req) => {
   }
 
   const { error: errJournal } = await admin.from("assistant_journal").insert(ligneJournal({ userId, entiteId, usage, statut, message: reponseClaude, modeleDemande: String((parametres as { model?: string }).model || ""), dureeMs: Date.now() - debut }));
-  if (errJournal) console.error("journal de l'assistant non écrit :", errJournal.message);
+  // La ligne du journal rend la place du quota ; refusée par la base, la place est rendue ici.
+  if (errJournal) {
+    console.error("journal de l'assistant non écrit :", errJournal.message);
+    await libererQuota(admin, place.reservation);
+  }
   return json(reponse, code);
 });
