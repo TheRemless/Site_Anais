@@ -186,7 +186,11 @@ begin
        and (c.user_id = v_uid or agent_voit_equipe(c.entite_id)) and c.id <> all (agent_conversations_fermees())) then
     return jsonb_build_object('ok', false, 'erreur', 'conversation_refusee');
   end if;
-  select * into v_carte from agent_cartes where conversation_id = p_conversation and cree_le > now() - interval '7 days' order by cree_le desc, id limit 1;
+  -- La carte contestée est la dernière proposée AVANT ce que la personne vient d'écrire : jamais la correction que le modèle propose ensuite.
+  select * into v_carte from agent_cartes where conversation_id = p_conversation and cree_le > now() - interval '7 days'
+    and cree_le <= coalesce((select max(m.cree_le) from agent_messages m where m.conversation_id = p_conversation and m.role = 'user'
+      and not (case when jsonb_typeof(m.contenu) = 'array' then m.contenu @> '[{"type":"tool_result"}]' else false end)), now())
+    order by cree_le desc, id limit 1;
   if p_source = 'desaccord' and v_carte.id is null then return jsonb_build_object('ok', false, 'erreur', 'sans_carte'); end if;
   if v_carte.statut = 'validee' then v_source := 'validee_contestee'; end if;
   v_id := assistant_incident_ecrire(p_conversation, v_uid, v_source, p_message, p_constat, v_carte.id);

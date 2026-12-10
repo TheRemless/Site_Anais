@@ -38,6 +38,7 @@ const ORDINAIRE = [
   "Je veux un champ numéro de vol, mais il n'existe pas déjà ?",
   "Oui fais moi une nouvelle réservation",
   "Non merci",
+  "Tu es sur place demain ?",
   "Pas de problème, c'est pas grave",
   "Ce n'est pas urgent, demain suffit",
   "Pourquoi le ferry de 14h est-il plus cher ?",

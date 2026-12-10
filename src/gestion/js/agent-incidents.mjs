@@ -56,7 +56,7 @@ const SIGNES = [
   /\b(c'?est|ce n'?est|ca n'?est|c'?etait|ce n'?etait) (toujours )?pas\b/,
   /\bc'?est (faux|fausse|errone|incorrect|n'?importe quoi)\b/,
   /(^|[.!?] ?)(non|mais non)[ ,!.]+(ca|c'?est|ce n'?est|il|elle|je (ne )?(veux|voulais|demande)|pas)\b/,
-  /\b(t'?es|tu es|etes[- ]vous) s[u]r(e)?\b/,
+  /\b(t'?es|tu es|etes[- ]vous) sure?\b(?! place)/,
   /\bcorrige[rz]?\b/,
   /\b(tu t'?es trompe|tu te trompes|vous vous etes trompe)/,
   /\b(faux|fausse|erreur|errone|incorrecte?|toujours pas|pas correcte?|pas bonn?e?)\b/,

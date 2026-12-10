@@ -116,6 +116,14 @@ await appel(u.v1, "noter_incident_assistant", c1, "desaccord", "Le voucher est f
 l = await incidents();
 ok(l.length === 1 && l[0].source === "validee_contestee" && l[0].cartes[0].statut === "validee", "source « validée puis contestée »");
 
+await vider();
+c1 = await conversation(u.v1, ent.secret);
+k1 = await carte(u.v1, c1);
+await comme(u.v1, "insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[{\"type\":\"text\",\"text\":\"hm\"}]')", [c1]);
+await carte(u.v1, c1);
+await appel(u.v1, "noter_incident_assistant", c1, "outil", "hm", "z");
+ok((await incidents())[0].carte_id === k1, "la correction proposée après le message n'est pas prise pour la carte contestée");
+
 console.log("== Ce qui est refusé ==");
 await vider();
 c1 = await conversation(u.v1, ent.secret);

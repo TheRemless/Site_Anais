@@ -126,7 +126,8 @@ export function fabriqueMontants() {
   return {
     fictif,
     // Ni les dates (2026-12-27), ni les heures, ni les durées : seulement un nombre isolé de 100 ou plus, avec ou sans séparateur de milliers.
-    texte: (t) => String(t).replace(/(?<![\w:.\/+-])(\d{1,3}(?:[ ’',]\d{3})+|\d{3,7})(?![\w:\/-]|\.\d)/g, (m) => {
+    // « 6000net », « 6900THB » : un montant collé à une devise ou à un mot reste un montant.
+    texte: (t) => String(t).replace(/(?<![\p{L}\d_:.\/+])(\d{1,3}(?:[ ’',]\d{3})+|\d{3,7})(?!\d|[:\/]\d|h(?!\p{L})|\.\d)/gu, (m) => {
       const n = Number(m.replace(/[ ’',]/g, ""));
       return n >= 100 && !(n >= 2020 && n <= 2040) ? String(fictif(n)) : m;
     }),
@@ -160,7 +161,8 @@ const PRIVE = (t) => t
   .replace(/https?:\/\/\S+/g, "https://maps.app.goo.gl/exemple")
   .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "client@exemple.test")
   .replace(/\+\d[\d ()-]{6,}\d/g, "+41790000000")
-  .replace(/\b0\d{8,11}\b/g, "0810000000")
+  // Un numéro local, collé ou espacé (« 081 234 5678 »).
+  .replace(/(?<![\d.:\/-])0\d{1,2}(?:[ .-]?\d){6,9}(?!\d)/g, "0810000000")
   .replace(/\bINV-\d{4}-\d+(-\d+)?\b/g, "INV-2000-001")
   .replace(/\b([A-Z]{2}|[A-Z]\d|\d[A-Z]) ?\d{3,4}\b/g, "XX100");
 const jours = (iso, base) => Math.round((Date.parse(`${iso}T12:00:00Z`) - Date.parse(`${base}T12:00:00Z`)) / 86400000);
@@ -224,5 +226,8 @@ export function casDepuis({ incident, messages, cartes }, { catalogue = [], noms
   const valeurs = (v) => (Array.isArray(v) ? v.flatMap(valeurs) : v && typeof v === "object" ? Object.values(v).flatMap(valeurs) : typeof v === "string" ? [v] : []);
   const tout = valeurs(cas).join("\n");
   const restes = [...N.restes(tout.replace(/(Cliente|Resort|Partenaire) Exemple [A-Z]\d*/g, "")), ...(tout.match(/https?:\/\/(?!maps\.app\.goo\.gl\/exemple)[^\s"]+/g) || []), ...(tout.match(/[\w.+-]+@(?!exemple\.test)[\w-]+\.\w+/g) || [])];
+  // Une longue suite de chiffres qui n'est pas l'un des numéros inventés : on n'écrit rien.
+  const sansConnus = tout.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}|\+41790000\d{3}|0810000000/gi, " | ");
+  restes.push(...(sansConnus.match(/\d(?:[ .-]?\d){8,}/g) || []));
   return { cas, restes: [...new Set(restes)] };
 }

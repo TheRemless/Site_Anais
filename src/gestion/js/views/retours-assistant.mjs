@@ -83,12 +83,14 @@ export async function vueIncidents(deja = undefined) {
       (c.avertissements || []).length ? h("p", { class: "rt-doux" }, `${tr("Avertissements")} : ${c.avertissements.join(", ")}`) : null);
 
   function detail(x) {
-    const etats = h("div", { class: "rt-etats", role: "group", "aria-label": tr("État") }, ETATS_MODIFIABLES.map((v) => h("button", { type: "button", "aria-pressed": String(x.etat === v), onclick: () => x.etat !== v && noter(x, { etat: v }, tr("État changé")) }, tr(LIBELLE_ETAT[v]))));
+    const etats = h("div", { class: "rt-etats", role: "group", "aria-label": tr("État") }, ETATS_MODIFIABLES.map((v) => h("button", { type: "button", "aria-pressed": String(x.etat === v), onclick: () => x.etat !== v && noter(x, { etat: v, ...saisie() }, tr("État changé")) }, tr(LIBELLE_ETAT[v]))));
     const cause = h("textarea", { name: "cause", rows: "3", maxlength: "2000", "aria-label": tr("Cause présumée"), placeholder: tr("Cause présumée : le code ou la consigne en cause") });
     cause.value = x.cause || "";
     const pr = h("input", { name: "pr", type: "url", inputmode: "url", maxlength: "200", "aria-label": tr("Lien de la PR"), placeholder: tr("Lien de la PR (…/pull/12)") });
     pr.value = x.pr || "";
     const err = h("p", { class: "rt-erreur", role: "alert" });
+    // Ce qui est tapé et pas encore enregistré part avec le changement d'état : l'écran se redessine.
+    const saisie = () => ({ cause: cause.value.trim(), ...(!pr.value.trim() || PR_VALIDE.test(pr.value.trim()) ? { pr: pr.value.trim() } : {}) });
     const autres = (x.signaux || []).filter((s) => s.message && s.message !== x.message);
     return h("div", { class: "rt-detail-j" },
       h("p", { class: "rt-meta" }, h("span", { class: "rt-grav" }, tr(LIBELLE_SOURCE[x.source] || x.source)), h("span", null, [x.auteur ? `${tr("de")} ${x.auteur}` : null, x.entreprise || null].filter(Boolean).join(", "), ", ", h("span", { class: "num" }, quand(x.cree_le)))),

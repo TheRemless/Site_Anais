@@ -14,8 +14,8 @@ import { masquerNumeros } from "../src/gestion/js/incidents-calc.mjs";
 
 const args = lireArgs(process.argv.slice(2));
 const sortie = typeof args.sortie === "string" ? args.sortie : path.join(os.homedir(), "Desktop/Claude Plugins/assistant-incidents");
-const racine = path.resolve(path.join(path.dirname(new URL(import.meta.url).pathname), ".."));
-if (path.resolve(sortie).startsWith(racine + path.sep)) arreter("La sortie contient des données de clients : jamais dans le dépôt.");
+// Aucun dossier d'un dépôt git (ce clone, un autre, un autre projet) : un fichier de clients ne doit pas pouvoir être committé.
+for (let d = path.resolve(sortie); d !== path.dirname(d); d = path.dirname(d)) if (fs.existsSync(path.join(d, ".git"))) arreter(`La sortie contient des données de clients : jamais dans un dépôt (${d}).`);
 
 let liste;
 try {

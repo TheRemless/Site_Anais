@@ -40,6 +40,15 @@ test("le dossier d'enquête montre la discussion, les cartes et les réservation
   for (const x of [INCIDENT.incident.id, "proposer_dossier", "Réservations écrites", "full day boat tour", "2026-12-09 08:00"]) assert.ok(md.includes(x), x);
 });
 
+test("montants collés à une devise et numéros espacés sont remplacés ; dates et heures restent", async () => {
+  const { casDepuis } = await lib();
+  const messages = [{ role: "user", le: "2026-12-09T08:00:00Z", contenu: [{ type: "text", text: "6900THB public, 6000net, appelle le 081 234 5678 le 2026-12-27 à 09:00, 16h" }] }];
+  const { cas, restes } = casDepuis({ ...INCIDENT, messages, cartes: [] }, { noms: NOMS });
+  assert.deepEqual(restes, []);
+  assert.doesNotMatch(cas.messages[0], /6900|6000|234 5678/);
+  assert.match(cas.messages[0], /2026-12-27 à 09:00, 16h/);
+});
+
 test("le cas fictif ne garde rien de réel et se rejoue au format du banc", async () => {
   const { casDepuis } = await lib();
   const { defautsDuCas } = await banc();

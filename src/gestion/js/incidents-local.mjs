@@ -11,7 +11,9 @@ export function noterIncidentLocal(data, { conversationId, userId, source, messa
   const conv = (data.agent_conversations || []).find((c) => c.id === conversationId);
   if (!conv) return { ok: false, erreur: "conversation_refusee" };
   const cartes = (data.agent_cartes || []).filter((c) => c.conversation_id === conversationId);
-  const carte = carteId ? cartes.find((c) => c.id === carteId) || null : [...cartes].filter((c) => maintenant - Date.parse(c.cree_le) < 7 * UN_JOUR).sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le)))[0] || null;
+  // La carte contestée est la dernière proposée avant ce que la personne vient d'écrire, comme la base.
+  const dernierDit = (data.agent_messages || []).filter((m) => m.conversation_id === conversationId && m.role === "user" && !(Array.isArray(m.contenu) && m.contenu.some((b) => b.type === "tool_result"))).map((m) => m.cree_le || "").sort().pop() || new Date(maintenant).toISOString();
+  const carte = carteId ? cartes.find((c) => c.id === carteId) || null : [...cartes].filter((c) => maintenant - Date.parse(c.cree_le) < 7 * UN_JOUR && c.cree_le <= dernierDit).sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le)))[0] || null;
   if (source === "desaccord" && !carte) return { ok: false, erreur: "sans_carte" };
   const vraie = source !== "ecartee" && carte && carte.statut === "validee" ? "validee_contestee" : source;
   const iso = new Date(maintenant).toISOString();
