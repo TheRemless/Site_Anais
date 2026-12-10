@@ -207,7 +207,7 @@ function tarifEnfantDans({ db }, l) {
 
 // Ce que deviennent les documents du dossier quand la réservation change : date, personnes (ligne enfant comprise), mode de règlement, service.
 // Sans effet de bord : sert à l'enregistrement comme à l'aperçu du nouveau total. Renvoie { changements, ajoutees, raisonEnfant }.
-function suitesDocuments(documents, r, { avant, apres, mode = null, service = null }) {
+export function suitesDocuments(documents, r, { avant, apres, mode = null, service = null }) {
   const dateChangee = (apres.date_service || null) !== (avant.date_service || null);
   const pa = avant.personnes || {};
   const pb = apres.personnes || {};

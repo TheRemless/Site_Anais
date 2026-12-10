@@ -1,0 +1,287 @@
+-- Gestion : migration 301 (10.12.2026), valider et défaire une carte « correction » ou « rattachement » : une réservation, un dossier ou une
+-- fiche cliente, sur une liste blanche de champs. Après la 300. Idempotente. Retour : retour-301-correction.sql. Contrôle : verif-agent-corrections.mjs.
+--
+-- SECURITY INVOKER : les politiques des tables décident, comme à l'écran. La fonction ajoute : la carte prise par moi, la cible et les colonnes
+-- NOMMÉES PAR LA CARTE seulement, la version vue (updated_at) de chaque ligne écrite, le droit sur l'argent, et le journal pour défaire.
+-- Aucun paiement n'est lu pour être écrit, aucun n'est supprimé.
+begin;
+
+do $$
+begin
+  if to_regclass('public.agent_corrections') is null then raise exception 'migration 301 : jouer d''abord la migration 300'; end if;
+end $$;
+
+-- Un net ou une commission déjà payés sur ce service ? Oui ou non seulement (la ligne des nets n'est pas lisible sans le droit).
+create or replace function agent_service_paye(p_reservation uuid) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from reservations r join reservations_nets n on n.reservation_id = r.id
+    where r.id = p_reservation and a_permission(r.entite_id, 'dossiers.lire') and (coalesce(n.net_paye, 0) <> 0 or coalesce(n.commission_recue, 0) <> 0))
+$$;
+revoke all on function agent_service_paye(uuid) from public, anon;
+grant execute on function agent_service_paye(uuid) to authenticated;
+
+-- Les colonnes qu'une liste de champs permet d'écrire, par cible. Le geste de l'écran ne vise rien d'autre.
+create or replace function agent_correction_colonnes(p_cible text, p_champs text[]) returns text[]
+language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(array_agg(distinct col), '{}') from (
+    select unnest(case p_cible || '.' || f
+      when 'reservation.partenaire' then array['partenaire_id', 'prestation_id', 'trajet_id', 'paye_sur_place', 'details']
+      when 'reservation.reglement' then array['paye_sur_place']
+      when 'reservation.modele_voucher' then array['details']
+      when 'reservation.sens' then array['details']
+      when 'reservation.lieu_pickup' then array['lieu_pickup']
+      when 'reservation.drop_off' then array['details']
+      when 'reservation.heure_pickup' then array['heure_pickup']
+      when 'reservation.adultes' then array['personnes', 'details', 'montant_vente']
+      when 'reservation.enfants' then array['personnes', 'details', 'montant_vente']
+      when 'reservation.prix' then array['montant_vente']
+      when 'reservation.libelle' then array['libelle']
+      when 'dossier.notes' then array['notes']
+      when 'dossier.date_depart' then array['date_depart']
+      when 'dossier.date_retour' then array['date_retour']
+      when 'dossier.client_id' then array['client_id']
+      when 'client.nom' then array['nom']
+      when 'client.prenom' then array['prenom']
+      when 'client.telephone' then array['telephone']
+      when 'client.hotel' then array['adresse']
+      else array[]::text[] end) as col
+    from unnest(p_champs) f) x
+$$;
+
+create or replace function agent_correction(p_carte uuid, p_geste jsonb default null) returns jsonb
+language plpgsql security invoker set search_path = public, pg_temp as $$
+declare
+  c agent_cartes;
+  v_cible text;
+  v_id uuid;
+  v_champs text[];
+  v_permis text[];
+  v jsonb;
+  k text;
+  r reservations;
+  d dossiers;
+  cl clients;
+  doc documents;
+  x jsonb;
+  v_entite uuid;
+  v_dossier uuid;
+  v_client uuid;
+  v_avant jsonb;
+  v_avant_doc jsonb := '[]'::jsonb;
+  v_apres_doc jsonb := '{}'::jsonb;
+  v_apres timestamptz;
+  v_res jsonb;
+  v_journal jsonb;
+  v_argent boolean;
+  v_det_permis text[] := '{}';
+begin
+  select * into c from agent_cartes where id = p_carte and genre in ('correction', 'rattachement') for update;
+  if not found then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
+  v_cible := c.donnees ->> 'cible';
+  v_id := (c.donnees ->> 'cible_id')::uuid;
+  if v_cible not in ('reservation', 'dossier', 'client') or v_id is null then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
+
+  -- ---- Défaire ------------------------------------------------------------------------------------------------------------------------------------
+  if p_geste is null then
+    if c.statut <> 'validee' or c.resultat is null then return jsonb_build_object('ok', false, 'raison', 'decidee', 'statut', c.statut, 'par', c.decide_par); end if;
+    if c.resultat ? 'defait_le' then return jsonb_build_object('ok', true, 'deja', true, 'defait', true, 'resultat', c.resultat); end if;
+    if (c.resultat ->> 'fait_le')::timestamptz < now() - interval '60 minutes' then return jsonb_build_object('ok', false, 'raison', 'delai'); end if;
+    v_journal := agent_journal_lire(p_carte);
+    if v_journal is null or v_journal -> 'avant' = '{}'::jsonb then return jsonb_build_object('ok', false, 'raison', 'ecran'); end if;
+    v := v_journal -> 'avant' -> 'ligne';
+    begin
+      -- La ligne et les documents doivent être exactement ceux que la correction a laissés.
+      for x in select e from jsonb_array_elements(coalesce(v_journal -> 'avant' -> 'documents', '[]'::jsonb)) e order by e ->> 'id' loop
+        select * into doc from documents where id = (x ->> 'id')::uuid for update;
+        if not found or doc.updated_at is distinct from ((v_journal -> 'apres' -> 'documents') ->> (x ->> 'id'))::timestamptz then return jsonb_build_object('ok', false, 'raison', 'change_document'); end if;
+      end loop;
+      if v_cible = 'reservation' then
+        select * into r from reservations where id = v_id for update;
+        if not found or r.updated_at is distinct from (v_journal -> 'apres' ->> 'vu')::timestamptz then return jsonb_build_object('ok', false, 'raison', 'change'); end if;
+        v_entite := r.entite_id;
+      elsif v_cible = 'dossier' then
+        select * into d from dossiers where id = v_id for update;
+        if not found or d.updated_at is distinct from (v_journal -> 'apres' ->> 'vu')::timestamptz then return jsonb_build_object('ok', false, 'raison', 'change'); end if;
+        v_entite := d.entite_id;
+      else
+        select * into cl from clients where id = v_id for update;
+        if not found or cl.updated_at is distinct from (v_journal -> 'apres' ->> 'vu')::timestamptz then return jsonb_build_object('ok', false, 'raison', 'change'); end if;
+        v_entite := cl.entite_id;
+      end if;
+      if not a_permission(v_entite, case when v_cible = 'client' then 'clients.ecrire' else 'dossiers.ecrire' end) then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+      if (v ? 'montant_vente' or v ? 'paye_sur_place') and not a_permission(v_entite, 'finances.voir') then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+      -- Un paiement reçu depuis la correction d'un montant : le remettre en arrière laisserait un trop-perçu ou un reste faux.
+      if (v ? 'montant_vente' or v ? 'paye_sur_place') and exists (select 1 from paiements p join reservations z on z.dossier_id = p.dossier_id
+          where z.id = v_id and greatest(p.created_at, p.updated_at) > (c.resultat ->> 'fait_le')::timestamptz) then
+        return jsonb_build_object('ok', false, 'raison', 'paiement');
+      end if;
+      for x in select e from jsonb_array_elements(coalesce(v_journal -> 'avant' -> 'documents', '[]'::jsonb)) e order by e ->> 'id' loop
+        update documents set contenu = x -> 'contenu' where id = (x ->> 'id')::uuid;
+        if not found then raise exception 'carte_refus:droit' using errcode = 'P0001'; end if;
+      end loop;
+      if v_cible = 'reservation' then
+        update reservations set
+          partenaire_id = case when v ? 'partenaire_id' then (v ->> 'partenaire_id')::uuid else partenaire_id end,
+          prestation_id = case when v ? 'prestation_id' then (v ->> 'prestation_id')::uuid else prestation_id end,
+          trajet_id = case when v ? 'trajet_id' then (v ->> 'trajet_id')::uuid else trajet_id end,
+          paye_sur_place = case when v ? 'paye_sur_place' then (v ->> 'paye_sur_place')::boolean else paye_sur_place end,
+          lieu_pickup = case when v ? 'lieu_pickup' then coalesce(v ->> 'lieu_pickup', '') else lieu_pickup end,
+          heure_pickup = case when v ? 'heure_pickup' then coalesce(v ->> 'heure_pickup', '') else heure_pickup end,
+          personnes = case when v ? 'personnes' then v -> 'personnes' else personnes end,
+          montant_vente = case when v ? 'montant_vente' then (v ->> 'montant_vente')::numeric else montant_vente end,
+          libelle = case when v ? 'libelle' then v ->> 'libelle' else libelle end,
+          details = case when v ? 'details' then v -> 'details' else details end
+        where id = v_id returning updated_at into v_apres;
+      elsif v_cible = 'dossier' then
+        update dossiers set
+          notes = case when v ? 'notes' then v ->> 'notes' else notes end,
+          date_depart = case when v ? 'date_depart' then (v ->> 'date_depart')::date else date_depart end,
+          date_retour = case when v ? 'date_retour' then (v ->> 'date_retour')::date else date_retour end,
+          client_id = case when v ? 'client_id' then (v ->> 'client_id')::uuid else client_id end
+        where id = v_id returning updated_at into v_apres;
+      else
+        update clients set
+          nom = case when v ? 'nom' then v ->> 'nom' else nom end,
+          prenom = case when v ? 'prenom' then v ->> 'prenom' else prenom end,
+          telephone = case when v ? 'telephone' then v ->> 'telephone' else telephone end,
+          adresse = case when v ? 'adresse' then v ->> 'adresse' else adresse end
+        where id = v_id returning updated_at into v_apres;
+      end if;
+      if v_apres is null then raise exception 'carte_refus:droit' using errcode = 'P0001'; end if;
+    exception when others then
+      if sqlerrm like 'carte_refus:%' then return jsonb_build_object('ok', false, 'raison', substr(sqlerrm, 13)); end if;
+      raise;
+    end;
+    perform set_config('gestion.agent_argent', '1', true);
+    update agent_cartes set resultat = resultat || jsonb_build_object('defait_le', now(), 'defait_par', auth.uid()) where id = c.id returning resultat into v_res;
+    perform set_config('gestion.agent_argent', '', true);
+    return jsonb_build_object('ok', true, 'defait', true, 'resultat', v_res);
+  end if;
+
+  -- ---- Écrire -------------------------------------------------------------------------------------------------------------------------------------
+  if c.statut = 'validee' and c.resultat is not null then return jsonb_build_object('ok', true, 'deja', true, 'resultat', c.resultat); end if;
+  if c.statut <> 'proposee' then return jsonb_build_object('ok', false, 'raison', 'decidee', 'statut', c.statut, 'par', c.decide_par); end if;
+  if c.prise_le is null or c.prise_par is distinct from auth.uid() then
+    return jsonb_build_object('ok', false, 'raison', case when c.prise_le is null then 'libre' else 'reprise' end, 'par', c.prise_par);
+  end if;
+  v := p_geste -> 'valeurs';
+  if jsonb_typeof(v) is distinct from 'object' or v = '{}'::jsonb or coalesce(p_geste ->> 'vu', '') = '' or jsonb_typeof(coalesce(p_geste -> 'documents', '[]'::jsonb)) is distinct from 'array' then
+    raise exception 'Réponse invalide' using errcode = '22023';
+  end if;
+  select coalesce(array_agg(y ->> 'champ'), '{}') into v_champs from jsonb_array_elements(coalesce(c.donnees -> 'changements', '[]'::jsonb)) y;
+  v_permis := agent_correction_colonnes(v_cible, v_champs);
+  for k in select jsonb_object_keys(v) loop
+    if not (k = any (v_permis)) then raise exception 'Réponse invalide' using errcode = '22023'; end if;
+  end loop;
+  begin
+    if v_cible = 'reservation' then
+      select * into r from reservations where id = v_id for update;
+      if not found then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
+      v_entite := r.entite_id; v_dossier := r.dossier_id;
+      if not a_permission(v_entite, 'dossiers.ecrire') then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+      if r.statut = 'annule' then return jsonb_build_object('ok', false, 'raison', 'annule'); end if;
+      if r.updated_at is distinct from (p_geste ->> 'vu')::timestamptz then return jsonb_build_object('ok', false, 'raison', 'change'); end if;
+      -- Les clés de « details » changées doivent être celles des champs de la carte.
+      select coalesce(array_agg(distinct cle), '{}') into v_det_permis from (
+        select unnest(case f when 'modele_voucher' then array['modele_voucher'] when 'sens' then array['type_trajet', 'programme_trajet', 'duree_h', 'drop_off']
+          when 'drop_off' then array['drop_off'] when 'partenaire' then array['pickup_zone'] when 'adultes' then array['lignes_ids'] when 'enfants' then array['lignes_ids'] else array[]::text[] end) cle
+        from unnest(v_champs) f) q;
+      if v ? 'details' then
+        for k in select key from jsonb_each(coalesce(r.details, '{}'::jsonb)) union select key from jsonb_each(v -> 'details') loop
+          if (r.details -> k) is distinct from (v -> 'details' -> k) and not (k = any (v_det_permis)) then raise exception 'Réponse invalide' using errcode = '22023'; end if;
+        end loop;
+      end if;
+      -- Un autre partenaire ou un autre mode de règlement sur un service dont de l'argent est déjà noté payé : à reprendre à la main.
+      if ((v ? 'partenaire_id' and (v ->> 'partenaire_id')::uuid is distinct from r.partenaire_id) or (v ? 'paye_sur_place' and (v ->> 'paye_sur_place')::boolean is distinct from r.paye_sur_place))
+         and agent_service_paye(r.id) then return jsonb_build_object('ok', false, 'raison', 'paiement'); end if;
+      v_argent := (v ? 'montant_vente' and (v ->> 'montant_vente')::numeric is distinct from r.montant_vente) or (v ? 'paye_sur_place' and (v ->> 'paye_sur_place')::boolean is distinct from r.paye_sur_place);
+    elsif v_cible = 'dossier' then
+      select * into d from dossiers where id = v_id for update;
+      if not found then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
+      v_entite := d.entite_id; v_dossier := d.id;
+      if not a_permission(v_entite, 'dossiers.ecrire') then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+      if d.annule then return jsonb_build_object('ok', false, 'raison', 'annule'); end if;
+      if d.updated_at is distinct from (p_geste ->> 'vu')::timestamptz then return jsonb_build_object('ok', false, 'raison', 'change'); end if;
+      -- Un autre client : celui que la carte nomme, lisible par la personne.
+      if v ? 'client_id' then
+        if (v ->> 'client_id') is distinct from (select y ->> 'valeur' from jsonb_array_elements(c.donnees -> 'changements') y where y ->> 'champ' = 'client_id') then raise exception 'Réponse invalide' using errcode = '22023'; end if;
+        if not exists (select 1 from clients where id = (v ->> 'client_id')::uuid) then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+      end if;
+      v_argent := false;
+    else
+      select * into cl from clients where id = v_id for update;
+      if not found then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
+      v_entite := cl.entite_id; v_client := cl.id;
+      if not a_permission(v_entite, 'clients.ecrire') then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+      if cl.updated_at is distinct from (p_geste ->> 'vu')::timestamptz then return jsonb_build_object('ok', false, 'raison', 'change'); end if;
+      if v ? 'nom' and btrim(coalesce(v ->> 'nom', '')) = '' then raise exception 'Réponse invalide' using errcode = '22023'; end if;
+      v_argent := false;
+    end if;
+    -- L'argent : le droit de le voir, et les documents avec le droit de les écrire.
+    if (v_argent or jsonb_array_length(coalesce(p_geste -> 'documents', '[]'::jsonb)) > 0) and not a_permission(v_entite, 'finances.voir') then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+    if jsonb_array_length(coalesce(p_geste -> 'documents', '[]'::jsonb)) > 0 then
+      if v_cible <> 'reservation' or not a_permission(v_entite, 'documents.ecrire') then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
+    end if;
+    for x in select e from jsonb_array_elements(coalesce(p_geste -> 'documents', '[]'::jsonb)) e order by e ->> 'id' loop
+      select * into doc from documents where id = (x ->> 'id')::uuid and dossier_id = v_dossier for update;
+      if not found then return jsonb_build_object('ok', false, 'raison', 'introuvable'); end if;
+      if coalesce(x ->> 'vu', '') = '' or doc.updated_at is distinct from (x ->> 'vu')::timestamptz then return jsonb_build_object('ok', false, 'raison', 'change_document'); end if;
+      if jsonb_typeof(x -> 'contenu') is distinct from 'object' then raise exception 'Réponse invalide' using errcode = '22023'; end if;
+      v_avant_doc := v_avant_doc || jsonb_build_array(jsonb_build_object('id', doc.id, 'contenu', doc.contenu));
+    end loop;
+    -- Ce qu'il y avait, colonne par colonne écrite.
+    v_avant := (select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) from jsonb_each(case v_cible when 'reservation' then to_jsonb(r) when 'dossier' then to_jsonb(d) else to_jsonb(cl) end) where v ? key);
+    for x in select e from jsonb_array_elements(coalesce(p_geste -> 'documents', '[]'::jsonb)) e order by e ->> 'id' loop
+      update documents set contenu = x -> 'contenu' where id = (x ->> 'id')::uuid and dossier_id = v_dossier returning * into doc;
+      if not found then raise exception 'carte_refus:droit' using errcode = 'P0001'; end if;
+      v_apres_doc := v_apres_doc || jsonb_build_object(doc.id::text, doc.updated_at);
+    end loop;
+    if v_cible = 'reservation' then
+      update reservations set
+        partenaire_id = case when v ? 'partenaire_id' then (v ->> 'partenaire_id')::uuid else partenaire_id end,
+        prestation_id = case when v ? 'prestation_id' then (v ->> 'prestation_id')::uuid else prestation_id end,
+        trajet_id = case when v ? 'trajet_id' then (v ->> 'trajet_id')::uuid else trajet_id end,
+        paye_sur_place = case when v ? 'paye_sur_place' then (v ->> 'paye_sur_place')::boolean else paye_sur_place end,
+        lieu_pickup = case when v ? 'lieu_pickup' then coalesce(v ->> 'lieu_pickup', '') else lieu_pickup end,
+        heure_pickup = case when v ? 'heure_pickup' then coalesce(v ->> 'heure_pickup', '') else heure_pickup end,
+        personnes = case when v ? 'personnes' then v -> 'personnes' else personnes end,
+        montant_vente = case when v ? 'montant_vente' then (v ->> 'montant_vente')::numeric else montant_vente end,
+        libelle = case when v ? 'libelle' then v ->> 'libelle' else libelle end,
+        details = case when v ? 'details' then v -> 'details' else details end
+      where id = v_id returning updated_at into v_apres;
+    elsif v_cible = 'dossier' then
+      update dossiers set
+        notes = case when v ? 'notes' then v ->> 'notes' else notes end,
+        date_depart = case when v ? 'date_depart' then (v ->> 'date_depart')::date else date_depart end,
+        date_retour = case when v ? 'date_retour' then (v ->> 'date_retour')::date else date_retour end,
+        client_id = case when v ? 'client_id' then (v ->> 'client_id')::uuid else client_id end
+      where id = v_id returning updated_at into v_apres;
+    else
+      update clients set
+        nom = case when v ? 'nom' then v ->> 'nom' else nom end,
+        prenom = case when v ? 'prenom' then v ->> 'prenom' else prenom end,
+        telephone = case when v ? 'telephone' then v ->> 'telephone' else telephone end,
+        adresse = case when v ? 'adresse' then v ->> 'adresse' else adresse end
+      where id = v_id returning updated_at into v_apres;
+    end if;
+    if v_apres is null then raise exception 'carte_refus:droit' using errcode = 'P0001'; end if;
+    -- La ligne du journal suit la fiche cliente : effacée avec elle (effacement d'une personne).
+    if v_client is null and v_dossier is not null then select client_id into v_client from dossiers where id = v_dossier; end if;
+    perform agent_journal_ecrire(c.id, v_entite, v_client, v_dossier, jsonb_build_object('ligne', v_avant, 'documents', v_avant_doc), jsonb_build_object('vu', v_apres, 'documents', v_apres_doc));
+  exception when others then
+    if sqlerrm like 'carte_refus:%' then return jsonb_build_object('ok', false, 'raison', substr(sqlerrm, 13)); end if;
+    raise;
+  end;
+  perform set_config('gestion.agent_argent', '1', true);
+  update agent_cartes set statut = 'validee', resultat = jsonb_build_object('fait_le', now(), 'fait_par', auth.uid(), 'dossier_id', v_dossier, 'defaire', jsonb_build_object('journal', true))
+   where id = c.id returning resultat into v_res;
+  perform set_config('gestion.agent_argent', '', true);
+  return jsonb_build_object('ok', true, 'resultat', v_res);
+end
+$$;
+revoke all on function agent_correction(uuid, jsonb) from public, anon;
+grant execute on function agent_correction(uuid, jsonb) to authenticated;
+revoke all on function agent_correction_colonnes(text, text[]) from public, anon;
+grant execute on function agent_correction_colonnes(text, text[]) to authenticated;
+
+commit;

@@ -16,7 +16,22 @@
   "agent_carte_envoyee(uuid)": [
    "authenticated"
   ],
+  "agent_carte_visible(uuid)": [
+   "authenticated"
+  ],
   "agent_conversations_fermees()": [
+   "authenticated"
+  ],
+  "agent_fusion(uuid,jsonb)": [
+   "authenticated"
+  ],
+  "agent_fusion_droit(uuid,uuid)": [
+   "authenticated"
+  ],
+  "agent_journal_ecrire(uuid,uuid,uuid,uuid,jsonb,jsonb)": [
+   "authenticated"
+  ],
+  "agent_journal_lire(uuid)": [
    "authenticated"
   ],
   "agent_ma_conversation(uuid)": [
@@ -26,6 +41,9 @@
    "authenticated"
   ],
   "agent_mes_droits(uuid,boolean)": [
+   "authenticated"
+  ],
+  "agent_service_paye(uuid)": [
    "authenticated"
   ],
   "agent_voit_equipe(uuid)": [

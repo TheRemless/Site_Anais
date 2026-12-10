@@ -34,6 +34,7 @@ import { texteDuree } from "./planifier.js";
 import { OUTILS_AMELIORER, PROPOSITIONS_AMELIORER, lireReglages, proposerReglage, proposerAmelioration } from "./ameliorer.js";
 import { apporteurDeCarte } from "./apporteur.js";
 import { CHAMPS_DECISIONS, decisionsDuService } from "./decisions-service.js";
+import { NOMS_OUTILS_CORRECTIONS, OUTILS_CORRECTIONS, proposerCorrectionOutil } from "./corrections.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS_OUTILS_WHATSAPP, aFaireWhatsApp, chercherConversations, lireConversation, marqueWhatsApp, messagesAPrendre } from "./whatsapp-lecture.js";
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
@@ -612,7 +613,7 @@ export function outilsPour(permissions = [], { unifie = false, whatsapp = false,
   const base = avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur);
   const ctx = { permissions };
   const outilVouchers = vouchers === true ? [unifie ? { ...OUTIL_VOUCHERS, description: OUTIL_VOUCHERS.description + UNIFIE_VOUCHERS } : OUTIL_VOUCHERS] : [];
-  const outilsGroupes = permissions.includes(DROIT_ECRIRE) ? (unifie ? OUTILS_GROUPES_UNIFIES : OUTILS_GROUPES) : [];
+  const outilsGroupes = permissions.includes(DROIT_ECRIRE) ? [...(unifie ? OUTILS_GROUPES_UNIFIES : OUTILS_GROUPES), ...OUTILS_CORRECTIONS] : [];
   const avecWa = (liste) => [...liste, ...outilsGroupes, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(Array.isArray(compta) ? compta : []), ...(memoire === true ? [OUTIL_RETENIR] : [])];
   if (!voitPartenaires(ctx)) return avecWa(base);
   return avecWa(base.map((o) => (AJOUTS[o.name] ? { ...o, description: o.description + AJOUTS[o.name].partenaires + (voitNets(ctx) ? AJOUTS[o.name].nets : "") } : o)));
@@ -621,7 +622,7 @@ export function outilsPour(permissions = [], { unifie = false, whatsapp = false,
 export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null });
 // Les outils comptables : proposés quand la fonction les a posés (droits lus avec la session, discussion réservable).
 export const peutCompter = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && Array.isArray(ctx.compta.outils) && typeof ctx.compta.executer === "function");
-export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course", ...NOMS_OUTILS_GROUPES];
+export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course", ...NOMS_OUTILS_GROUPES, ...NOMS_OUTILS_CORRECTIONS];
 
 // La confirmation de course dont parle l'agent : le message de la personne qui commence par `debut` (espaces et casse ignorés), sinon le seul
 // message qui ressemble à une confirmation. Le texte part tel que la personne l'a collé, jamais réécrit par le modèle.
@@ -669,7 +670,7 @@ function normaliser(schema, v, oublie = false) {
   return VIDE;
 }
 export function normaliserEntree(nom, e, { unifie = false, apporteur = false, autres = [] } = {}) {
-  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), ...OUTILS_GROUPES, OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR].find((o) => o.name === nom);
+  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), ...OUTILS_GROUPES, ...OUTILS_CORRECTIONS, OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR].find((o) => o.name === nom);
   if (!def || !e || typeof e !== "object" || Array.isArray(e)) return null;
   const r = normaliser(def.input_schema, e);
   return r === VIDE ? null : r;
@@ -2435,6 +2436,7 @@ export async function proposer(nom, e, ctx, memo) {
   if (nom === "proposer_annulation") return proposerAnnulation(e, ctx);
   if (nom === "proposer_avis_meteo") return proposerAvisMeteo(e, ctx);
   if (nom === "proposer_rappels") return proposerRappels(e, ctx);
+  if (NOMS_OUTILS_CORRECTIONS.includes(nom)) return proposerCorrectionOutil(nom, e, ctx, memo, { texte, trouverRef, candidatsDossier, choisirLigne, plusieursDossiers, permissionsDans, entrepriseDe, partenaireDepuisNom, dateValide, heureValide, refDe, annonceParLaPersonne, netsDuControle, estEntrepriseDeCourses: (c, id) => { const ent = estUnifie(c) ? entrepriseDe(c, id) : null; return estCourse(fonctionnementDuService(c, ent ? { entreprise: ent.slug } : {})); }, DROIT_ECRIRE, DROIT_PARTENAIRES, SANS_DROIT });
   return { erreur: "outil_inconnu" };
 }
 
@@ -2591,7 +2593,8 @@ export async function executer(nom, entree, ctx, memo) {
   // les droits d'écriture (ctx.compta.outils).
   const ecriture = NOMS_OUTILS_ECRITURE.includes(nom);
   const compta = ecriture || NOMS_OUTILS_COMPTA.includes(nom);
-  const groupes = NOMS_OUTILS_GROUPES.includes(nom);
+  // Les cartes de correction suivent la même porte que les cartes de groupe : « dossiers.ecrire ».
+  const groupes = NOMS_OUTILS_GROUPES.includes(nom) || NOMS_OUTILS_CORRECTIONS.includes(nom);
   if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && !whatsapp && !voucher && !banque && !compta && !groupes) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
   // Cartes de groupe (groupes.js) : refusées à l'exécution aussi sans « dossiers.ecrire » (dans l'une des entreprises en espace unifié).
   if (groupes && !permissionsOutils(ctx).includes(DROIT_ECRIRE)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };

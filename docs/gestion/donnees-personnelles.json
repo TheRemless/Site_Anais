@@ -74,6 +74,18 @@
   "auth.identities": "identité du compte : équipe"
  },
  "tables": {
+  "agent_corrections": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "carte_id (le fil de la personne), client_id ou dossier_id : la ligne part avec eux ; les valeurs d'avant sont vidées après 24 heures",
+   "colonnes": {
+    "avant": "efface",
+    "apres": "efface"
+   },
+   "neutres": []
+  },
   "usage_pauses": {
    "personnes": [
     "employé"
