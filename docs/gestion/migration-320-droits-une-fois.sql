@@ -33,6 +33,7 @@
 -- elle-même prend moins de 0,2 s, quel que soit le nombre d'agences. lock_timeout vaut pour chaque attente : à 1 s, une lecture longue en cours
 -- fait échouer la migration au lieu de bloquer l'écran, elle se rejoue alors telle quelle. À poser quand personne ne travaille.
 -- Aucune ligne n'est réécrite.
+-- La garde refuse si une politique de lecture visée, ou une fonction de droit recopiée, a changé depuis l'écriture.
 -- Retour : retour-320-droits-une-fois.sql.
 begin;
 set local lock_timeout = '1s';
@@ -54,7 +55,21 @@ begin
   if vu is distinct from 'f05f11d9aad6ad29a25b' and vu is distinct from '34b3509f32de135f79bf' then
     raise exception 'Migration 320 : les politiques de lecture ont changé depuis son écriture (empreinte %). Régénérer la migration, ne rien forcer.', vu;
   end if;
+  -- Les fonctions dont les listes et les politiques recopient la règle (relecture D440-03) : durcie depuis, la copie ne le saurait pas.
+  -- Celles que les listes appellent (mon_organisation, est_super_admin, option_active, toutes_permissions) n'y sont pas : elles en héritent.
+  vu := (select left(md5(string_agg(p.proname || '(' || oidvectortypes(p.proargtypes) || '):' || regexp_replace(p.prosrc, '\s+', ' ', 'g'), E'\n' order by p.proname collate "C", oidvectortypes(p.proargtypes) collate "C")), 20)
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (array['a_permission', 'admin_de', 'agent_ma_conversation', 'agent_voit_equipe', 'banque_peut',
+      'comptabilite_fiche_visible', 'est_membre', 'fiduciaire_releve_voit', 'lit_demandes_site', 'permissions_dans', 'voit_tout', 'whatsapp_compte_visible', 'whatsapp_lit', 'whatsapp_peut']));
+  if vu is distinct from '5b9ea9bbba6c65355129' then
+    raise exception 'Migration 320 : une fonction de droit recopiée a changé depuis son écriture (empreinte %). Reprendre ce changement dans les listes, ne rien forcer.', vu;
+  end if;
 end $$;
+
+-- Un NULL dans les permissions d'un rôle rendrait « la permission n'y est pas » inconnu pour les fonctions et vrai pour les listes : les demandes
+-- du site s'ouvriraient à ce rôle (relecture D440-02). L'écran n'en écrit pas (migration 256) ; la base le refuse maintenant aussi à une ligne
+-- écrite déclencheurs coupés. Aucun rôle n'en portait en production le 10.12.2026.
+alter table roles drop constraint if exists roles_permissions_sans_null;
+alter table roles add constraint roles_permissions_sans_null check (array_position(permissions, null) is null);
 
 -- Les entreprises où la personne a la permission « p » (même règle que permissions_dans : administration, rôle « tous droits », rôle).
 create or replace function entites_avec(p text) returns uuid[]
@@ -110,12 +125,12 @@ language sql stable security definer set search_path = public, pg_temp as $$
       and est_entite_whatsapp(x.id))
 $$;
 
--- Toutes les entreprises de l'organisation, pour qui a « whatsapp.lire » quelque part : une conversation rangée dans l'une d'elles se lit avec la
--- boîte. Un chauffeur ou un employé sans WhatsApp reçoit une liste vide (relecture R440-01).
+-- Toutes les entreprises de l'organisation, pour qui lit sa boîte WhatsApp : une conversation rangée dans l'une d'elles se lit avec la boîte.
+-- Un chauffeur ou un employé sans WhatsApp reçoit une liste vide (relecture R440-01), tout le monde quand l'option est coupée (D440-01).
 create or replace function entites_organisation() returns uuid[]
 language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce(array_agg(e.id), '{}') from entites e
-  where e.organisation_id = (select mon_organisation())
+  where e.organisation_id = (select mon_organisation()) and (select whatsapp_organisation_lue()) is not null
     and ((select est_super_admin()) or (select exists (select 1 from membres m join roles r on r.id = m.role_id join entites x on x.id = m.entite_id
       where m.user_id = (select auth.uid()) and x.organisation_id = (select mon_organisation()) and (coalesce(r.tous_droits, false) or 'whatsapp.lire' = any (r.permissions)))))
 $$;

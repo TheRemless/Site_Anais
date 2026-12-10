@@ -1,6 +1,25 @@
 -- Retour en arrière de la migration 321 : les six fonctions reprennent leur écriture d'avant, les index ajoutés sont retirés. Aucune donnée
 -- touchée, mêmes résultats, seulement plus lents. Se rejoue sans effet. À jouer avant retour-320.
 begin;
+-- Une seconde d'attente au plus par verrou (relecture L440-01) : les « drop index » gardent le leur jusqu'à la fin, et ce retour se joue en
+-- urgence, en journée. Il abandonne sans rien changer, il se rejoue.
+set local lock_timeout = '1s';
+
+-- Garde (relecture L440-03) : ces quatre fonctions sont réécrites en entier. Le corps en place est celui d'avant la 321 ou le sien, sinon un
+-- correctif posé depuis disparaîtrait sans un mot.
+do $$
+declare
+  vu text;
+begin
+  select string_agg(p.proname, ', ' order by p.proname) into vu from pg_proc p join (values
+    ('clients_lies', '02d9094a29c4736957eb', '541cad72d9d70e3d54f8'), ('assistant_journal_lignes', 'a73b274ee324da1168eb', '258f4e08445ccd6fe63f'),
+    ('whatsapp_lit_chemin', 'a381ce3ae1bf0170f3e8', '29e38380c59f76dae33a'), ('whatsapp_fuseau', 'b5f2d3464e078b33aade', 'd0de976099e63b560deb')) v(nom, avant, apres) on v.nom = p.proname
+  where p.pronamespace = 'public'::regnamespace and left(md5(regexp_replace(p.prosrc, '\s+', ' ', 'g')), 20) not in (v.avant, v.apres);
+  if vu is not null then
+    raise exception 'Retour 321 : % a changé depuis son écriture. Reprendre ce changement dans le fichier, ne rien forcer.', vu;
+  end if;
+end $$;
+
 create or replace function clients_lies()
  RETURNS TABLE(id uuid, entite_id uuid, civilite text, prenom text, nom text)
  LANGUAGE sql

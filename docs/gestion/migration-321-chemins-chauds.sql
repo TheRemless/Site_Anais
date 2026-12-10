@@ -31,6 +31,21 @@ begin
   end if;
 end $$;
 
+-- Garde (relecture L440-03) : ces quatre fonctions sont réécrites en entier. Le corps en place est celui d'avant la 321 ou le sien, sinon un
+-- correctif posé depuis disparaîtrait sans un mot.
+do $$
+declare
+  vu text;
+begin
+  select string_agg(p.proname, ', ' order by p.proname) into vu from pg_proc p join (values
+    ('clients_lies', '02d9094a29c4736957eb', '541cad72d9d70e3d54f8'), ('assistant_journal_lignes', 'a73b274ee324da1168eb', '258f4e08445ccd6fe63f'),
+    ('whatsapp_lit_chemin', 'a381ce3ae1bf0170f3e8', '29e38380c59f76dae33a'), ('whatsapp_fuseau', 'b5f2d3464e078b33aade', 'd0de976099e63b560deb')) v(nom, avant, apres) on v.nom = p.proname
+  where p.pronamespace = 'public'::regnamespace and left(md5(regexp_replace(p.prosrc, '\s+', ' ', 'g')), 20) not in (v.avant, v.apres);
+  if vu is not null then
+    raise exception 'Migration 321 : % a changé depuis son écriture. Reprendre ce changement dans le fichier, ne rien forcer.', vu;
+  end if;
+end $$;
+
 create or replace function clients_lies()
  RETURNS TABLE(id uuid, entite_id uuid, civilite text, prenom text, nom text)
  LANGUAGE sql
@@ -76,7 +91,8 @@ $function$;
 
 -- Le fuseau se vérifie à la conversion, comme dans notification_fin_silence : lire pg_timezone_names ouvre 600 fichiers (237 ms en production).
 -- Un fuseau inconnu ne s'écrit plus depuis la 157 (organisations_fuseau_valide) ; s'il en restait un, la réponse est « UTC ».
--- Seule différence, hors d'atteinte par ce déclencheur : une abréviation que Postgres comprend (« ICT ») est rendue telle quelle au lieu d'« UTC ».
+-- Différences, hors d'atteinte par ce déclencheur (nom exact exigé) : ce que Postgres comprend sans que ce soit un nom de sa liste (« ICT »,
+-- « asia/bangkok », « +07 », « 7 ») est rendu tel quel au lieu d'« UTC ».
 create or replace function whatsapp_fuseau(p_org uuid)
  RETURNS text
  LANGUAGE plpgsql
