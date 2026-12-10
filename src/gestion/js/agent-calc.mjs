@@ -264,18 +264,19 @@ function detailsDeCarte(s) {
   const depose = sansLien(s.vers);
   const options = optionsDeLaCarte(s);
   const details = detailsAvecSieges(
-    { ...(options.length ? { options } : {}), ...(depose ? { drop_off: depose } : {}), ...(s.vol ? { vol: s.vol } : {}), ...(bagagesCarte(s) ? { bagages: bagagesCarte(s) } : {}), ...(String(s.remarque_voucher || "").trim() ? { remarques: String(s.remarque_voucher).trim() } : {}), ...(s.origine_prix === "client_non_corrige" ? { prix_origine: "client_non_corrige" } : {}) },
+    // Une activité hors catalogue garde son voucher d'activité (comme la carte « dossier ») : « taxi » dans le libellé n'en fait pas un transfert.
+    { ...(s.activite === true && !s.offre ? { modele_voucher: "activite" } : {}), ...(options.length ? { options } : {}), ...(depose ? { drop_off: depose } : {}), ...(s.vol ? { vol: s.vol } : {}), ...(bagagesCarte(s) ? { bagages: bagagesCarte(s) } : {}), ...(String(s.remarque_voucher || "").trim() ? { remarques: String(s.remarque_voucher).trim() } : {}), ...(s.origine_prix === "client_non_corrige" ? { prix_origine: "client_non_corrige" } : {}) },
     siegesDeCarte(s),
   );
   return Object.keys(details).length ? { details } : {};
 }
-// Le partenaire d'une course de Taxi ajoutée par carte : celui de sa ligne du catalogue s'il en a un, sinon le chauffeur réglé de l'entreprise
-// (`defaut`, partenaireDeTaxi). Hors mode taxi : aucun. Rend un id ou null.
+// Le partenaire d'un service ajouté par carte « reservation » : celui de sa ligne du catalogue s'il en a un ; chez Taxi, sinon, le chauffeur réglé
+// de l'entreprise (`defaut`, partenaireDeTaxi) ; hors catalogue, sinon, le partenaire nommé par la carte (10.12.2026 : un service ajouté perdait
+// son partenaire et se payait « chez nous », alors que la carte « dossier » et l'ajout à la main le gardent). Rien n'est deviné. Rend un id ou null.
 export function chauffeurCarte(service = {}, { taxi = false, defaut = null, prestations = [], trajets = [] } = {}) {
-  if (!taxi) return null;
   const o = (service && service.offre) || null;
   const ligne = o ? (o.genre === "trajet" ? trajets : prestations).find((x) => x && x.id === o.id) : null;
-  return (ligne && ligne.partenaire_id) || (defaut && defaut.id) || null;
+  return (ligne && ligne.partenaire_id) || (taxi && defaut && defaut.id) || (!o && service && service.partenaire_id) || null;
 }
 // Payée sur place ? Toute course de Taxi, ou un partenaire dont le mode de règlement par défaut est « sur place » (operations-calc.mjs,
 // modeParDefaut, passé par `modeDe`).

@@ -43,6 +43,7 @@ import { CAPACITE_SOUVENIR } from "../agent-memoire.mjs";
 import { boutonPasBien, boutonCopier } from "./agent-retour.mjs";
 import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
+import { texteControle } from "../agent-controles-textes.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
 import { suivreFil } from "../fil-defilement.mjs";
 import { creerSynchro, depotDuMagasin } from "../agent-brouillon.mjs";
@@ -183,6 +184,9 @@ const AVERTISSEMENTS = {
 };
 function texteAvertissement(a) {
   const [code, valeur] = String(a).split(/:(.*)/s);
+  // Contrôles automatiques et relecture (agent-controles-textes.mjs).
+  const controle = texteControle(code, valeur);
+  if (controle) return controle;
   if (code === "montant_non_source") return tr("Montant sans source dans la conversation : {v}. À vérifier.", { v: valeur });
   if (code === "heure_non_source") return tr("Heure sans source dans la conversation : {v}. À vérifier.", { v: valeur });
   if (code === "mot_interne") return tr("Mot interne dans la réponse : « {v} ». À retirer.", { v: valeur });
@@ -217,6 +221,8 @@ const ETAPES = {
   compta_detail: N_("Je reprends le calcul"),
   compta_noter: N_("Je prépare la carte"),
   compta_repondre: N_("Je prépare la réponse à cette question"),
+  simuler_creation: N_("Je vérifie ce que la carte donnera"),
+  relecture: N_("Je relis la carte"),
   proposer_dossier: N_("Je prépare le dossier"),
   proposer_reservation: N_("Je prépare le service"),
   proposer_modification: N_("Je prépare la modification"),

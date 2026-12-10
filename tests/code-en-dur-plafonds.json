@@ -693,6 +693,9 @@
   "src/gestion/js/calc.mjs": {
    "ternaire de langue": 4
   },
+  "src/gestion/js/creation-voucher-calc.mjs": {
+   "ternaire de langue": 2
+  },
   "src/gestion/js/demande-calc.mjs": {
    "ternaire de langue": 1
   },
@@ -732,7 +735,6 @@
    "attribut hors tr()": 1
   },
   "src/gestion/js/views/demande.mjs": {
-   "ternaire de langue": 2,
    "attribut hors tr()": 2
   },
   "src/gestion/js/views/document-envoi.mjs": {
@@ -866,6 +868,9 @@
    }
   },
   "G2": {
+   "src/gestion/js/agent-simulation.mjs": {
+    "slug écrit": 2
+   },
    "src/gestion/js/excursion-proposee-calc.mjs": {
     "uuid": 1
    },

@@ -63,12 +63,14 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { estEditriceLue, lireOrganisationEditrice } from "./editrice.js";
 import { lireReprise, attendReponse, lireEnvoi, dejaRecu, resultatFin, ligneLangue, donneesFin } from "./reprise.js";
 import { SANS_AMELIORATION, AMELIORATION_PAR_SIGNALER } from "./editrice.js";
-import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis } from "./prompt.js";
+import { LIMITE_JOUR_DEFAUT, LONGUEUR_MAX, MODELE_DEFAUT, blocApprentissages, consignes, contexteDuJour, controlerAcces, completerOrphelins, sansReflexionPassee, debutValide, historique, ligneJournal, signe, titreDepuis, coutEchange } from "./prompt.js";
 import { lireApprentissages } from "./apprentissages.js";
 import { blocMemoireEntreprise, ecranMontreSouvenir, memoireAllumee, souvenirsPourClient } from "./memoire.js";
 import { lireMemoire, retenirAvec, souvenirsAvec } from "./memoire-lecture.js";
 import { ajouterNoms, choisirLigne, clesHotelPossibles, memoDepuis, motifNom, motifTelephone, netsPourControle, peutTrouverVouchers, prefixeRef, refDe, retenirLectures, sansAccents, dossierPourControle, clientConfirme, clientPourPrixDeNani, clientProbable, prixClientValides, MESSAGES_PRIX_CLIENT, tempsSimule, lieuxMapsPourCtx, telephoneDeConversation } from "./outils.js";
 import { tourner } from "./boucle.js";
+import { simulateurDe } from "./simulation.js";
+import { MODELE_RELECTURE_DEFAUT } from "./relecture.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
 import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, outilsEcriture, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
@@ -660,7 +662,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de, capacite:details->>capacite, formule:details->>formule, parc:details->>parc",
     trajets: "id, de, vers, mode, depart, arrivee, duree, prix_adulte, prix_enfant, bebe, periode, fenetres, actif, partenaire_id, entite_id",
     // regles : le mode de règlement du partenaire (« sur place » ou chez nous), lu par les outils, jamais renvoyé tel quel.
-    partenaires: "id, nom, actif, regles, entite_id, categorie",
+    // taxi_defaut : le chauffeur d'une course de Taxi, comme l'écran (la simulation des cartes).
+    partenaires: "id, nom, actif, regles, entite_id, categorie, taxi_defaut",
     // Les nets et la règle de commission : vides pour qui n'a pas le droit « partenaires.nets » (RLS), et les outils ne les lisent qu'avec ce
     // droit (outils.js, voitNets). Avec lui, ils partent chez Claude (décision de Jérémy du 20.11.2026), jamais vers un client.
     prestations_nets: "prestation_id, net, net_enfant",
@@ -1270,7 +1273,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const memoireOn = memoireAllumee(reglages);
   const memoireLue = memoireOn ? await lireMemoire(sb, { entites: [entiteId], nets: lusNets }) : { habitudes: [], parClient: new Map(), erreur: false };
   const memoire = blocMemoireEntreprise(memoireLue.habitudes.filter((l) => l.entite_id === entiteId), { qui: ra.responsable || "l'équipe" });
-  const systemeBase = consignes({ banque: !!banque, compta: !!compta, ecritArgent, entreprise: ent.data?.nom || "", reglages, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, groupes: droits.includes("dossiers.ecrire"), vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
+  const systemeBase = consignes({ banque: !!banque, compta: !!compta, ecritArgent, entreprise: ent.data?.nom || "", reglages, simulation: true, lieu: ra.lieu, prenomEquipe: ra.responsable, partenaires: droits.includes("partenaires.lire"), nets: droits.includes("partenaires.lire") && droits.includes("partenaires.nets"), unifie: entreprisesUnifiees, groupes: droits.includes("dossiers.ecrire"), vouchers: avecVouchers, whatsapp: !!whatsapp, langueLocale: marcheDe(paysOrg).langue, memoire });
   const systeme = systemeBase + blocApporteur(apporteur, { qui: ra.responsable || "l'équipe", unifie: !!unifie, accordDefaut: accordApporteurDefaut(reglages) });
   const lignesAppris = lus.lignes;
   // Chez Secret et Taxi, les réponses corrigées perdent leur signature avant de servir d'exemple (prompt.js, blocApprentissages).
@@ -1341,6 +1344,10 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? AMELIORATION_PAR_SIGNALER : SANS_AMELIORATION);
   const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), servicesDuJour, entiteId, vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
+  // Avant de répondre (10.12.2026) : ce que chaque carte créera (simulation.js, les calculs de l'écran) et les contrôles (controles.js).
+  Object.assign(ctx, { controles: true, simuler: simulateurDe({ charger, reglagesDe: (id: string) => (id === entiteId ? reglages : reglagesAutre), entiteId, aujourdhui }) });
+  // La relecture d'une carte par un second modèle (relecture.js) ; « aucun » l'éteint.
+  const modeleRelecture = Deno.env.get("AGENT_MODELE_RELECTURE") || MODELE_RELECTURE_DEFAUT;
 
   const debut = Date.now();
   const flux = new TransformStream<Uint8Array, Uint8Array>();
@@ -1454,7 +1461,10 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
           await envoyer({ t: "erreur", erreur: "indisponible" });
         }
       } else {
-        const r = await tourner({ anthropic, modele, systeme, appris, contexte: contexteEcran, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret, limiteMur });
+        // La relecture compte dans le plafond du mois : plus rien à dépenser, pas de relecture (la carte part quand même).
+        const peutPayer = (faits: { usage: Record<string, unknown>; modele: string }[]) => !etatBudget({ cout: (Number(place.cout) || 0) + coutEchange(faits), plafond: Number(place.plafond), seuil: Number(place.seuil) || undefined }).atteint;
+        const relecture = modeleRelecture === "aucun" ? null : { modele: modeleRelecture, peutPayer };
+        const r = await tourner({ anthropic, modele, systeme, appris, contexte: contexteEcran, messages, ctx, memo, garder, garderCarte, envoyer, appels, debut, arret, limiteMur, relecture });
         statut = r.statut;
         dernierTexte = r.dernierTexte;
       }

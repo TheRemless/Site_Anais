@@ -7,15 +7,15 @@ import { etat, exemple, entiteActive, reglages, modeExcursions, modeTaxi, nomPar
 import { h, modal, toast, champ } from "../ui.mjs";
 import { aujourdhui, formatMontant } from "../calc.mjs";
 import { lireDuTexte, demandeEnregistree, serviceCree, offresDuService, decouperServices, varsReponse, langueReponse, notesDemande, siegesDemande, separerNom, clientsProches } from "../demande-calc.mjs";
-import { lignesDepuisTrajet, ligneDepuisPrestation, chiffres, quantiteParDefaut, nettoyerTelephone, libelleUnite } from "../partenaires-calc.mjs";
-import { appliquerModeParDefaut, lieuParDefaut } from "../operations-calc.mjs";
+import { chiffres, nettoyerTelephone, libelleUnite } from "../partenaires-calc.mjs";
+import { lieuParDefaut } from "../operations-calc.mjs";
 import { ouvrirMessage } from "./messages.mjs";
 import { choisirPrestation } from "./choix-prestation.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
 import { creerDossierExcursions, langueDocuments, refProposee, refExiste, refDefinitive } from "./creation-excursions.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { servicesCreation, serviceDeLecture, saisieInitiale, reservationDuService, hotelDuClient as hotelDuClientCalc, boutsDuTrajet, trajetIncomplet, siegesIncomplets, siegesEnTrop, ligneRetourDepart, ligneTransfertPrive, champsCreation, avecSensLu, lieuxAVerifierFiche } from "../creation-voucher-calc.mjs";
+import { servicesCreation, serviceDeLecture, saisieInitiale, reservationDuService, hotelDuClient as hotelDuClientCalc, boutsDuTrajet, trajetIncomplet, siegesIncomplets, siegesEnTrop, ligneRetourDepart, champsCreation, avecSensLu, lieuxAVerifierFiche, avecChauffeurLignes, lignesDeLOffre, ligneHorsCatalogue } from "../creation-voucher-calc.mjs";
 import { lieuxExiges } from "../agent-calc.mjs";
 import { siegesLus, siegesTotal, siegesAChoisir } from "../sieges-calc.mjs";
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
@@ -108,38 +108,13 @@ const ERREURS_LIEUX = {
 };
 
 // Quantité d'une prestation selon son unité (les bébés ne comptent pas).
-const quantite = (p, d) => quantiteParDefaut(p.unite, d);
-
-// Chaque service prend le mode de règlement habituel de son partenaire (chez nous ou sur place).
+// Chaque service prend le mode de règlement habituel de son partenaire (chez nous ou sur place). Les lignes se construisent dans
+// creation-voucher-calc.mjs (lignesDeLOffre), que la simulation de l'Assistant appelle aussi.
 // Chez Taxi, une ligne du catalogue sans partenaire est une course du chauffeur réglé, comme un transfert hors catalogue de cette fiche et une
 // carte « reservation » (chauffeurCarte) : relecture de la PR 332, la carte « dossier » créait la course sans chauffeur.
-function avecChauffeur(lignes) {
-  const p = modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null;
-  return p ? lignes.map((l) => (l && l.kind === "ligne" && !l.partenaire_id ? { ...l, partenaire_id: p.id } : l)) : lignes;
-}
-function lignesDe(offre, d, langue, devise) {
-  return appliquerModeParDefaut(avecChauffeur(lignesBrutes(offre, d, langue, devise)), partenaireDe);
-}
-
-function lignesBrutes(offre, d, langue, devise) {
-  if (offre.genre === "trajet") return lignesDepuisTrajet(offre.source, netTrajet(offre.source), { langue, date: d.date, adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants, compagnie: "" });
-  // Les véhicules du devis calculé par Nani (offre.vehicules, assistant-calc.mjs avecVehicules) : la ligne en prend la quantité.
-  const adulte = ligneDepuisPrestation(offre.source, netPrestation(offre.source), { langue, date: d.date, qte: offre.vehicules || (offre.enfant ? d.adultes || 1 : quantite(offre.source, d)), devise });
-  // Prix de base pour 1 ou 2 personnes, puis une ligne de supplément par personne en plus (aucune ligne à une ou deux personnes).
-  const supplement = offre.supplement ? [ligneDepuisPrestation(offre.supplement.source, netPrestation(offre.supplement.source), { langue, date: d.date, qte: offre.supplement.qte, devise })] : [];
-  // Extras du site qui ont un tarif (Add Koh Kradan) et options de la carte de l'Assistant (26.11.2026) : une ligne chacun, rattachée à la
-  // ligne du service (`option_de`) : une seule réservation, un seul voucher. Un prix venu de la carte remplace le prix unitaire du catalogue.
-  const extras = (offre.extras || []).map((x) => {
-    const l = ligneDepuisPrestation(x.source, netPrestation(x.source), { langue, date: d.date, qte: x.qte, devise });
-    const prix = x.unitaire !== null && x.unitaire !== undefined && x.unitaire !== "" && Number.isFinite(Number(x.unitaire)) ? { unite: Math.round(Number(x.unitaire) * 100) / 100 } : {};
-    return { ...l, ...prix, option_de: adulte.id };
-  });
-  if (!offre.enfant) return [adulte, ...supplement, ...extras];
-  // Une ligne par adulte et une ligne enfant au même nom : elles donnent une seule réservation, comme pour un trajet.
-  const en = langue === "en";
-  const e = ligneDepuisPrestation(offre.enfant, netPrestation(offre.enfant), { langue, date: d.date, qte: d.enfants, devise });
-  return [adulte, { ...e, libelle: `${adulte.libelle}, ${en ? "child" : "enfant"}`, intro: `(${en ? "per child" : "par enfant"})` }, ...supplement, ...extras];
-}
+const chauffeurDeTaxi = () => (modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null);
+const avecChauffeur = (lignes) => avecChauffeurLignes(lignes, chauffeurDeTaxi());
+const lignesDe = (offre, d, langue, devise) => lignesDeLOffre(offre, d, { langue, devise, netPrestation, netTrajet, partenaireDe, chauffeur: chauffeurDeTaxi() });
 
 // L'hôtel du client connu : la première ligne de son adresse (« Hotel Sunset, Room 12 » → « Hotel Sunset »).
 // L'hôtel noté sur la fiche. Une fiche partagée par une autre entreprise (ZTP) porte une adresse postale : pas d'hôtel.
@@ -513,15 +488,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       sv.ligneLibre = null;
       return;
     }
-    const p = modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null;
-    // Le partenaire nommé par la carte de l'Assistant (09.12.2026) : celui de la ligne, donc de la réservation, et son mode de règlement (sur place
-    // ou chez nous) est celui de sa fiche. Un chauffeur réglé de Taxi passe avant, comme avant.
-    const nomme = sv.transfertLibre.partenaire_id && partenaireDe(sv.transfertLibre.partenaire_id) ? sv.transfertLibre.partenaire_id : null;
-    const ligne = ligneTransfertPrive({ ...deVersLibre(sv), prix: sv.prixLibre, date: sv.date, partenaireId: p ? p.id : nomme, libelle: sv.transfertLibre.libelle || "" }, sv.ligneLibre);
-    // Une activité hors catalogue (« full day tour ») a le voucher d'une activité, jamais celui d'un transfert que son libellé (« taxi », « → »)
-    // ferait déduire.
-    if (sv.transfertLibre.activite) ligne.modele_voucher = "activite";
-    sv.ligneLibre = nomme && !p && ligne.paye_sur_place === undefined ? appliquerModeParDefaut([ligne], partenaireDe)[0] : ligne;
+    sv.ligneLibre = ligneHorsCatalogue(sv, { ...deVersLibre(sv), prix: sv.prixLibre, chauffeur: chauffeurDeTaxi(), partenaireDe }, sv.ligneLibre);
     sv.lignesCustom = [sv.ligneLibre];
   }
 

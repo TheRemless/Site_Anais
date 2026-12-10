@@ -36,6 +36,8 @@ import { apporteurDeCarte } from "./apporteur.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS_OUTILS_WHATSAPP, aFaireWhatsApp, chercherConversations, lireConversation, marqueWhatsApp, messagesAPrendre } from "./whatsapp-lecture.js";
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
+import { codesDeCarte, controler } from "./controles.js";
+import { vuePourModele } from "./simulation-vue.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
 import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
 import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus, demandeExplicite, tourAvecContenuExterne } from "./memoire.js";
@@ -553,6 +555,15 @@ async function executerVouchers(e, ctx) {
   return trouverVouchersLus(e, { ...(lus || {}), aujourdhui, permises: new Set(ids), marque: (id) => marqueEntreprise(ctx, id), noms: [...nomsPrestataires(partenaires), ...compagnies] });
 }
 
+// La simulation (10.12.2026) : la même entrée que proposer_dossier, et ce que l'écran créerait, sans carte ni écriture. Proposé quand la
+// fonction pose son simulateur (ctx.simuler, simulation.js) ; la boîte WhatsApp ne l'a pas.
+export const OUTIL_SIMULER = {
+  name: "simuler_creation",
+  description:
+    "Dit ce que l'écran créerait si la personne validait ce dossier, sans rien afficher ni écrire : pour chaque service le type de voucher, le partenaire, le règlement (sur place ou chez nous), le sens, le libellé, le pickup, la dépose, le prix et son origine, avec les points à corriger (« controles »). Même entrée que proposer_dossier. Appelle-le avant proposer_dossier, corrige ce qui ne correspond pas à la demande, puis propose.",
+  input_schema: OUTILS.find((o) => o.name === "proposer_dossier").input_schema,
+};
+
 // Les mêmes outils en mode unifié (Secret et Taxi) : les recherches couvrent les deux entreprises et un service porte son entreprise.
 const UNIFIE = {
   chercher_catalogue: " Cherche dans les deux catalogues, Secret et Taxi : chaque ligne donne son entreprise (champ « entreprise »).",
@@ -605,8 +616,10 @@ const AJOUTS = {
 // avant les outils WhatsApp. Sinon il n'existe pas pour le modèle.
 // `compta` : les outils comptables (compta-lecture.js), passés par la fonction avec leur exécuteur : ce fichier ne les importe pas, les
 // autres fonctions qui l'embarquent (boîte WhatsApp) ne les portent pas.
-export function outilsPour(permissions = [], { unifie = false, whatsapp = false, apporteur = false, vouchers = false, memoire = false, banque = false, compta = null } = {}) {
-  const base = avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur);
+export function outilsPour(permissions = [], { unifie = false, whatsapp = false, apporteur = false, vouchers = false, memoire = false, banque = false, compta = null, simulation = false } = {}) {
+  const liste = avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur);
+  // « simuler_creation » juste avant « proposer_dossier », avec la même entrée.
+  const base = simulation === true ? liste.flatMap((o) => (o.name === "proposer_dossier" ? [{ ...OUTIL_SIMULER, input_schema: o.input_schema }, o] : [o])) : liste;
   const ctx = { permissions };
   const outilVouchers = vouchers === true ? [unifie ? { ...OUTIL_VOUCHERS, description: OUTIL_VOUCHERS.description + UNIFIE_VOUCHERS } : OUTIL_VOUCHERS] : [];
   const outilsGroupes = permissions.includes(DROIT_ECRIRE) ? (unifie ? OUTILS_GROUPES_UNIFIES : OUTILS_GROUPES) : [];
@@ -615,7 +628,7 @@ export function outilsPour(permissions = [], { unifie = false, whatsapp = false,
   return avecWa(base.map((o) => (AJOUTS[o.name] ? { ...o, description: o.description + AJOUTS[o.name].partenaires + (voitNets(ctx) ? AJOUTS[o.name].nets : "") } : o)));
 }
 // Les outils d'un échange, d'après le contexte (droits, mode unifié, boîte WhatsApp). Utilisé par la boucle (boucle.js).
-export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null });
+export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null, simulation: typeof ctx?.simuler === "function" });
 // Les outils comptables : proposés quand la fonction les a posés (droits lus avec la session, discussion réservable).
 export const peutCompter = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && Array.isArray(ctx.compta.outils) && typeof ctx.compta.executer === "function");
 export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course", ...NOMS_OUTILS_GROUPES];
@@ -666,7 +679,7 @@ function normaliser(schema, v, oublie = false) {
   return VIDE;
 }
 export function normaliserEntree(nom, e, { unifie = false, apporteur = false, autres = [] } = {}) {
-  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), ...OUTILS_GROUPES, OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR].find((o) => o.name === nom);
+  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), ...OUTILS_GROUPES, OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR, { ...OUTIL_SIMULER, input_schema: (unifie ? OUTILS_UNIFIES : OUTILS).find((o) => o.name === "proposer_dossier").input_schema }].find((o) => o.name === nom);
   if (!def || !e || typeof e !== "object" || Array.isArray(e)) return null;
   const r = normaliser(def.input_schema, e);
   return r === VIDE ? null : r;
@@ -2560,6 +2573,22 @@ const NON_VERIFIE = { erreur: "discussion_non_reservee", conseil: "Les droits n'
 export const APPELS_ARGENT_MAX = 8;
 const RESULTAT_ARGENT_MAX = 24000;
 
+// Ce que la carte donnera (ctx.simuler) et ce que les contrôles y voient (ctx.controles). Une simulation en panne n'arrête rien.
+async function verifierCarte(carte, ctx, memo) {
+  let brute = null;
+  if (typeof ctx.simuler === "function") {
+    try {
+      brute = await ctx.simuler(carte);
+    } catch (err) {
+      console.error("agent : simulation", err instanceof Error ? err.message : err);
+    }
+  }
+  const faits = ctx.controles === true ? await controler(carte, brute, ctx, memo) : [];
+  const simulation = brute ? vuePourModele(brute, carte, ctx, (await ctx.charger("partenaires")) || []) : null;
+  return { simulation, faits };
+}
+const ditsAuModele = (faits) => faits.map(({ code, message }) => ({ code, message }));
+
 // Exécute un appel d'outil. Rend { contenu (ce qui repart chez Claude, en JSON), carte? (proposition à afficher), memo mis à jour }.
 // Une erreur d'outil n'arrête pas la conversation : elle repart chez Claude marquée comme telle.
 export async function executer(nom, entree, ctx, memo) {
@@ -2571,7 +2600,8 @@ export async function executer(nom, entree, ctx, memo) {
   const ecriture = NOMS_OUTILS_ECRITURE.includes(nom);
   const compta = ecriture || NOMS_OUTILS_COMPTA.includes(nom);
   const groupes = NOMS_OUTILS_GROUPES.includes(nom);
-  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && !whatsapp && !voucher && !banque && !compta && !groupes) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
+  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && nom !== OUTIL_SIMULER.name && !whatsapp && !voucher && !banque && !compta && !groupes) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
+  if (nom === OUTIL_SIMULER.name && typeof ctx.simuler !== "function") return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Cartes de groupe (groupes.js) : refusées à l'exécution aussi sans « dossiers.ecrire » (dans l'une des entreprises en espace unifié).
   if (groupes && !permissionsOutils(ctx).includes(DROIT_ECRIRE)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Boîte WhatsApp : refusée à l'exécution aussi pour qui ne la lit pas, ou hors de Secret et Taxi (ZTP, Mook, boîte de préparation).
@@ -2596,6 +2626,15 @@ export async function executer(nom, entree, ctx, memo) {
     for (const h of r.heures || []) memo.heures.add(h);
   };
   try {
+    // La simulation : la carte que proposer_dossier ferait, jamais affichée ni gardée.
+    if (nom === OUTIL_SIMULER.name) {
+      const brouillon = await proposer("proposer_dossier", entree, ctx, memo);
+      if (brouillon.erreur) return { contenu: { erreur: brouillon.erreur, ...(brouillon.conseil ? { conseil: brouillon.conseil } : {}) }, erreur: true };
+      const v = await verifierCarte(brouillon, ctx, memo);
+      const avert = [...new Set(avertissementsDeCarte(brouillon))];
+      const notes = avert.map((a) => NOTES_CARTE[a]).filter(Boolean);
+      return { contenu: { rien_n_est_cree: true, simulation: v.simulation, ...(v.faits.length ? { controles: ditsAuModele(v.faits) } : {}), ...(notes.length ? { notes } : {}), ...(avert.length ? { avertissements: avert } : {}) } };
+    }
     if (OUTILS_PROPOSITION.includes(nom)) {
       const carte = await proposer(nom, entree, ctx, memo);
       if (carte.erreur) return { contenu: { erreur: carte.erreur, ...(carte.dossiers ? { dossiers: carte.dossiers } : {}), ...(carte.conseil ? { conseil: carte.conseil } : {}), ...(carte.plus || {}) }, erreur: true };
@@ -2615,7 +2654,15 @@ export async function executer(nom, entree, ctx, memo) {
       if (!Array.isArray(memo.prixCarte)) memo.prixCarte = [];
       for (const p of prix || []) if (["catalogue", "saisi"].includes(p.origine) && Number(p.prix) > 0 && memo.prixCarte.length < 40) memo.prixCarte.push(Number(p.prix));
       const notes = [...new Set(avertissementsDeCarte(carte))].map((a) => NOTES_CARTE[a]).filter(Boolean);
-      return { contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(notes.length ? { notes } : {}), ...(retour || {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}) }, carte: carteGardee };
+      // Une carte qui crée une réservation : ce qu'elle donnera et ses points à corriger repartent au modèle ; les codes restent sur la carte.
+      const v = ["dossier", "reservation"].includes(carte.genre) && (ctx.controles === true || typeof ctx.simuler === "function") ? await verifierCarte(carte, ctx, memo) : null;
+      const codes = v ? codesDeCarte(v.faits) : [];
+      if (codes.length) carteGardee.avertissements = [...new Set([...(carteGardee.avertissements || []), ...codes])];
+      return {
+        contenu: { carte_affichee: true, etat: "en attente de validation par la personne", ...connu, ...(prix ? { prix } : {}), ...(notes.length ? { notes } : {}), ...(retour || {}), ...(resumeApporteur ? { apporteur: resumeApporteur } : {}), ...(carte.avertissements && carte.avertissements.length ? { avertissements: carte.avertissements } : {}), ...(v && v.simulation ? { simulation: v.simulation } : {}), ...(v && v.faits.length ? { controles: ditsAuModele(v.faits) } : {}) },
+        carte: carteGardee,
+        ...(v ? { verification: { retenir: v.faits.some((f) => f.retenir), simulation: v.simulation } } : {}),
+      };
     }
     // Argent (Banque et comptabilité) : la discussion est réservée AVANT la lecture ; sinon rien n'est lu.
     if (banque || compta) {
