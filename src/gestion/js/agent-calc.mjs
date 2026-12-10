@@ -707,6 +707,23 @@ export function dossierRemplace(c, toutes = []) {
     return siennes.every((k) => siennes2.includes(k));
   });
 }
+// Deux cartes en attente pour un même service (relecture argent du 10.12.2026 : une carte refaite sans un service, avec une autre date, ou
+// affichée après sa correction restait validable, et « Tout valider » créait deux fois). Même client (carte « dossier ») ou même dossier
+// (carte « reservation »), un service au même tarif ou au même texte. L'aller et le retour (lieux inversés) ne sont pas un doublon. Les deux
+// cartes le disent et se valident une par une.
+const bouts = (s) => [simple(s.lieu_pickup || s.de), simple(s.vers)];
+const memeServiceDe = (a, b) => {
+  const [ad, av] = bouts(a);
+  const [bd, bv] = bouts(b);
+  if (ad && av && ad === bv && av === bd && ad !== av) return false;
+  return !!((a.offre && b.offre && a.offre.id === b.offre.id) || (simple(a.texte || a.libelle) && simple(a.texte || a.libelle) === simple(b.texte || b.libelle)));
+};
+const servicesDe = (c) => (c.genre === "reservation" ? [c.donnees.service, c.donnees.retour] : c.donnees.services || []).filter(Boolean);
+const memeCible = (a, b) => (a.genre === "reservation" ? a.donnees.dossier_id === b.donnees.dossier_id : !!simple(a.donnees.client && a.donnees.client.nom) && simple(a.donnees.client && a.donnees.client.nom) === simple(b.donnees.client && b.donnees.client.nom));
+export function doublonPossible(c, toutes = []) {
+  if (!c || !["dossier", "reservation"].includes(c.genre) || c.statut !== "proposee" || !c.donnees || c.donnees.course) return false;
+  return toutes.some((x) => x && x.id !== c.id && x.genre === c.genre && x.statut !== "ecartee" && x.donnees && !x.donnees.course && !dossierRemplace(x, toutes) && memeCible(c, x) && servicesDe(c).some((a) => servicesDe(x).some((b) => memeServiceDe(a, b))));
+}
 // Les prix égaux à un net qu'une carte porte : le bouton les nomme, « Tout valider » ne la prend pas.
 export const prixAConfirmer = (donnees) => {
   const d = donnees || {};

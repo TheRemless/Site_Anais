@@ -11,6 +11,7 @@ export const EN_CONTROLES = {
   "Une sortie n'a pas d'heure de pickup.": "A trip has no pickup time.",
   "Une fiche client porte déjà ce nom : pour la reprendre, choisissez-la avec « Vérifier avant ».": "A client file already has this name: to reuse it, pick it with \"Check first\".",
   "Relecture : {v}": "Second look: {v}",
+  "Une autre carte porte le même service : ne validez que la bonne.": "Another card holds the same service: only confirm the right one.",
   "Voucher prévu « {v} » : il ne correspond pas à la demande. Corrigez-le sur la carte.": "Planned voucher \"{v}\": it does not match the request. Fix it on the card.",
   "Je vérifie ce que la carte donnera": "Checking what the card will create",
   "Je relis la carte": "Taking a second look at the card",

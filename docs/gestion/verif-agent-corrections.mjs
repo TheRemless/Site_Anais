@@ -219,6 +219,55 @@ const DOC = (await un("insert into documents (entite_id, dossier_id, type, date_
 ok(!(await essaie(lea, "select * from agent_corrections")).ok, "le journal n'est pas lisible directement");
 ok(!(await essaie(lea, "update agent_corrections set avant = '{}'")).ok, "ni modifiable");
 ok(!(await essaie(null, "select agent_correction($1, null)", [C1])).ok, "rien sans compte");
+// ---- Nets d'un partenaire changé, annulation après paiement, droits du journal (relecture de l'assemblage, 10.12.2026) -----------------------
+{
+  await db.exec("delete from paiements");
+  const nets = (R) => un("select net_prevu, commission_prevue, net_paye from reservations_nets where reservation_id = $1", [R]);
+  const poser = (R) => db.query("insert into reservations_nets (reservation_id, entite_id, net_prevu, commission_prevue) values ($1, $2, 2400, 300) on conflict (reservation_id) do update set net_prevu = 2400, net_prevu_auto = null, commission_prevue = 300, commission_prevue_auto = null, net_paye = null, paye_le = null", [R, SECRET]);
+  const changerPartenaire = async (qui) => {
+    const R = await reservation(D1, P1);
+    await poser(R);
+    const id = await carte(qui, "correction", { cible: "reservation", cible_id: R, entite_id: SECRET, changements: [{ champ: "partenaire", valeur: P2 }] });
+    await prendre(qui, id);
+    const fait = r1(await corriger(qui, id, { vu: await vu("reservations", R), valeurs: { partenaire_id: P2 } }));
+    return { R, id, fait };
+  };
+  const a = await changerPartenaire(lea);
+  ok(a.fait.ok === true && (await nets(a.R)).net_prevu === null && (await nets(a.R)).commission_prevue === null, `un autre partenaire ne garde ni le net ni la commission de l'ancien (${JSON.stringify(a.fait)})`);
+  ok(r1(await corriger(lea, a.id, null)).defait === true && Number((await nets(a.R)).net_prevu) === 2400 && Number((await nets(a.R)).commission_prevue) === 300, "défaire les remet");
+  ok(!(await essaie(lea, "select agent_nets_partenaire($1, false)", [a.id])).ok, "la fonction des nets ne s'appelle pas hors d'une correction en cours");
+  const b = await changerPartenaire(sansFinances);
+  ok(b.fait.ok === true && (await nets(b.R)).net_prevu === null, "même sans le droit de voir les nets, ceux de l'ancien partenaire sont vidés");
+  const c = await changerPartenaire(lea);
+  await db.query("update reservations_nets set net_paye = 2000, paye_le = current_date where reservation_id = $1", [c.R]);
+  ok(r1(await corriger(lea, c.id, null)).raison === "paiement", "un net payé depuis la correction : elle ne se défait plus");
+  ok((await un("select partenaire_id p from reservations where id = $1", [c.R])).p === P2, "et le partenaire reste celui qui a été payé");
+
+  const R = await reservation(D1, P1);
+  const id = await carte(lea, "correction", { cible: "reservation", cible_id: R, entite_id: SECRET, changements: [{ champ: "partenaire", valeur: P2 }] });
+  await prendre(lea, id);
+  ok((await corriger(lea, id, { vu: await vu("reservations", R), valeurs: { partenaire_id: P2, montant_vente: 1 } })).err, "avec un partenaire changé, un montant sans lignes d'option retirées est refusé");
+
+  const prix = await carte(lea, "correction", { cible: "reservation", cible_id: R, entite_id: SECRET, changements: [{ champ: "prix", valeur: 3200 }] });
+  await prendre(lea, prix);
+  await corriger(lea, prix, { vu: await vu("reservations", R), valeurs: { montant_vente: 3200 } });
+  const lu = async (qui) => (await essaie(qui, "select agent_journal_lire($1) r", [prix])).rows?.[0]?.r ?? null;
+  ok((await lu(lea)) !== null, "qui peut corriger lit le journal");
+  await db.query("update agent_conversations set user_id = $2 where id = (select conversation_id from agent_cartes where id = $1)", [prix, sansFinances]);
+  ok((await lu(sansFinances)) === null, "sans le droit de voir les montants, le journal d'un prix ne se lit pas");
+  await db.query("update agent_conversations set user_id = $2 where id = (select conversation_id from agent_cartes where id = $1)", [prix, lea]);
+  await db.query("update agent_corrections set cree_le = now() - interval '2 hours' where carte_id = $1", [prix]);
+  ok((await lu(lea)) === null, "après l'heure pour défaire, il ne se lit plus");
+  await db.query("update agent_corrections set cree_le = now() - interval '25 hours' where carte_id = $1", [prix]);
+  await db.query("insert into agent_messages (conversation_id, role, contenu) values ($1, 'user', '[]')", [await conv(lea)]);
+  ok((await un("select avant = '{}'::jsonb v from agent_corrections where carte_id = $1", [prix])).v, "après 24 heures, un message de l'Assistant vide les valeurs d'avant");
+
+  const ailleurs = (await un("insert into organisations (nom, fuseau, langue) values ('Agence Voisine', 'Europe/Lisbon', 'en') returning id")).id;
+  const voisine = (await un("insert into entites (nom, slug, organisation_id) values ('Voisine', 'voisine', $1) returning id", [ailleurs])).id;
+  const mienne = await carte(lea, "correction", { cible: "reservation", cible_id: R, entite_id: SECRET, changements: [{ champ: "heure_pickup", valeur: "07:00" }] });
+  await prendre(lea, mienne);
+  ok(!(await essaie(lea, "select agent_journal_ecrire($1, $2, null, null, '{}'::jsonb, '{}'::jsonb)", [mienne, voisine])).ok, "le journal ne s'écrit jamais chez une autre organisation");
+}
 // ---- Retours, puis rejouées dans l'autre ordre qu'un genre ajouté ailleurs ----------------------------------------------------------------------------------
 horsEtatFinal("retour arrière des migrations 300 à 302, puis remise", 3);
 for (const f of RETOURS) await db.exec(lire(f));

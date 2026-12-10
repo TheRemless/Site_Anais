@@ -39,6 +39,8 @@ create table if not exists agent_corrections (
   dossier_id uuid references dossiers (id) on delete cascade,
   avant jsonb not null,
   apres jsonb not null,
+  -- Nets et commission d'avant un changement de partenaire (migration 301) : jamais rendus à l'écran.
+  nets jsonb,
   par uuid,
   cree_le timestamptz not null default now()
 );
@@ -55,20 +57,59 @@ grant execute on function agent_carte_visible(uuid) to authenticated;
 
 create or replace function agent_journal_ecrire(p_carte uuid, p_entite uuid, p_client uuid, p_dossier uuid, p_avant jsonb, p_apres jsonb) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_org uuid;
 begin
   if not agent_carte_visible(p_carte) or not exists (select 1 from agent_cartes where id = p_carte and genre in ('correction', 'rattachement') and statut = 'proposee' and prise_par = auth.uid()) then
     raise exception 'Réponse invalide' using errcode = '42501';
   end if;
-  update agent_corrections set avant = '{}'::jsonb where cree_le < now() - interval '24 hours' and avant <> '{}'::jsonb;
+  -- La ligne reste dans l'organisation de la discussion, dans une entreprise où la personne écrit ; sa fiche cliente et son dossier aussi.
+  select e.organisation_id into v_org from agent_cartes k join agent_conversations c on c.id = k.conversation_id join entites e on e.id = c.entite_id where k.id = p_carte;
+  if not exists (select 1 from entites where id = p_entite and organisation_id = v_org)
+     or not (a_permission(p_entite, 'dossiers.ecrire') or a_permission(p_entite, 'clients.ecrire'))
+     or (p_client is not null and not exists (select 1 from clients x join entites e on e.id = x.entite_id where x.id = p_client and e.organisation_id = v_org))
+     or (p_dossier is not null and not exists (select 1 from dossiers x where x.id = p_dossier and x.entite_id = p_entite)) then
+    raise exception 'Réponse invalide' using errcode = '42501';
+  end if;
+  perform agent_journal_purger();
   insert into agent_corrections (carte_id, entite_id, client_id, dossier_id, avant, apres, par) values (p_carte, p_entite, p_client, p_dossier, p_avant, p_apres, auth.uid());
 end
 $$;
+
+-- Les valeurs d'avant ne servent qu'à défaire dans l'heure : vidées après 24 heures, à chaque correction et à chaque message de l'Assistant
+-- (déclencheur). Aucun compte ne l'appelle directement.
+create or replace function agent_journal_purger() returns void
+language sql security definer set search_path = public, pg_temp as $$
+  update agent_corrections set avant = '{}'::jsonb, nets = null where cree_le < now() - interval '24 hours' and (avant <> '{}'::jsonb or nets is not null)
+$$;
+revoke all on function agent_journal_purger() from public, anon, authenticated;
+create or replace function agent_journal_purger_message() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform agent_journal_purger();
+  return null;
+end
+$$;
+revoke all on function agent_journal_purger_message() from public, anon, authenticated;
+drop trigger if exists agent_journal_purger on agent_messages;
+create trigger agent_journal_purger after insert on agent_messages for each statement execute function agent_journal_purger_message();
 revoke all on function agent_journal_ecrire(uuid, uuid, uuid, uuid, jsonb, jsonb) from public, anon;
 grant execute on function agent_journal_ecrire(uuid, uuid, uuid, uuid, jsonb, jsonb) to authenticated;
 
+-- Ce qu'il faut pour défaire, rendu seulement à qui pourrait le faire, et dans l'heure : écrire les dossiers (ou les clients), voir les
+-- montants quand la correction en portait, lire les fiches clientes des deux entreprises d'une fusion.
 create or replace function agent_journal_lire(p_carte uuid) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $$
-  select jsonb_build_object('avant', j.avant, 'apres', j.apres) from agent_corrections j where j.carte_id = p_carte and agent_carte_visible(p_carte)
+  select jsonb_build_object('avant', j.avant, 'apres', j.apres) from agent_corrections j join agent_cartes k on k.id = j.carte_id
+  where j.carte_id = p_carte and agent_carte_visible(p_carte) and j.cree_le > now() - interval '60 minutes'
+    and case
+      when k.genre = 'fusion_clients' then not exists (
+        select 1 from (select j.entite_id as entite union select (x ->> 'entite_id')::uuid from jsonb_each(j.avant) e(cle, x) where jsonb_typeof(x) = 'object' and x ? 'entite_id') q
+        where not (a_permission(q.entite, 'clients.lire') and a_permission(q.entite, 'clients.ecrire')))
+      when k.donnees ->> 'cible' = 'client' then a_permission(j.entite_id, 'clients.ecrire')
+      else a_permission(j.entite_id, 'dossiers.ecrire')
+        and (not (coalesce(j.avant -> 'ligne', '{}'::jsonb) ?| array['montant_vente', 'paye_sur_place'] or jsonb_array_length(coalesce(j.avant -> 'documents', '[]'::jsonb)) > 0)
+             or a_permission(j.entite_id, 'finances.voir'))
+    end
 $$;
 revoke all on function agent_journal_lire(uuid) from public, anon;
 grant execute on function agent_journal_lire(uuid) to authenticated;

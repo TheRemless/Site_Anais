@@ -7,7 +7,7 @@ import { etat, reglages, permissionsDe, chargerDossier, recharger, nomClient } f
 import { formatMontant, formatDate, totaux } from "../calc.mjs";
 import { attenduDepuisFacture } from "../operations-calc.mjs";
 import { valeurActuelle, dejaFait, apresReservation, colonnesChangees, colonnesSimples, argentDe } from "../agent-corrections-calc.mjs";
-import { suitesDocuments, lieeFacture } from "./suivi-facture.mjs";
+import { suitesDocuments, lieeFacture, resteApresCorrection } from "./suivi-facture.mjs";
 import { libelleModele, LIBELLES_REGLEMENT, LIBELLES_SENS } from "./decisions-service.mjs";
 import { verifierTelephoneClient, messageTelephone } from "../client-calc.mjs";
 
@@ -73,7 +73,7 @@ export function carteCorrection(c, ctx) {
   const apres = r ? apresDe(c, r) : null;
   const argent = r ? argentDe(d.changements, r, apres) : null;
   const partis = r ? envoyes(r) : [];
-  if (partis.length) corps.push(h("p", { class: "agent-carte-manque" }, tr("La facture a déjà été envoyée le {date} : il faudra renvoyer la nouvelle version au client.", { date: formatDate(partis[0].envoye_le) })));
+  if (partis.length) corps.push(h("p", { class: "agent-carte-manque" }, tr("La facture a déjà été envoyée le {date} : regardez ce qui y change, et renvoyez-la si elle change.", { date: formatDate(partis[0].envoye_le) })));
   let bloque = null;
   if (!permis(entiteId, d.cible === "client" ? "clients.ecrire" : "dossiers.ecrire")) bloque = tr("Votre rôle ne permet pas cette modification.");
   else if (argent && !permis(entiteId, "finances.voir")) bloque = tr("Un montant change : votre rôle ne permet pas de le corriger.");
@@ -81,7 +81,10 @@ export function carteCorrection(c, ctx) {
   if (dejaFait(d.changements.filter((x) => x.champ !== "client_id"), ligne) && d.changements.every((x) => x.champ !== "client_id") || (c.genre === "rattachement" && ligne.client_id === d.changements[0].valeur)) bloque = tr("Déjà corrigé : vous pouvez écarter la carte.");
   const libelle = argent && argent.montant !== null ? tr("Confirmer {montant} et corriger", { montant: formatMontant(Number(argent.montant), reglages().devise) }) : c.genre === "rattachement" ? tr("Rattacher à ce client") : tr("Corriger");
   // Les personnes d'un service facturé : le montant suit la facture, on le voit et on le confirme dans la vérification.
-  if (r && lieeFacture(r) && d.changements.some((x) => x.champ === "adultes" || x.champ === "enfants") && !d.changements.some((x) => x.champ === "prix")) return { corps, action: { libelle: tr("Vérifier et corriger"), faire: () => verifier(c, ctx, libelle), ...(bloque ? { bloque: true, motifBloque: bloque } : {}) } };
+  // Ce que la facture peut ne pas prendre se vérifie avant d'écrire : personnes, prix, nom de la ligne, et un autre partenaire quand le service
+  // a plusieurs lignes (adulte et enfant, options).
+  const lignesMultiples = !!r && (((r.details || {}).lignes_ids || []).length > 1);
+  if (r && lieeFacture(r) && d.changements.some((x) => ["adultes", "enfants", "prix", "libelle"].includes(x.champ) || (x.champ === "partenaire" && lignesMultiples))) return { corps, action: { libelle: tr("Vérifier et corriger"), faire: () => verifier(c, ctx, libelle), ...(bloque ? { bloque: true, motifBloque: bloque } : {}) } };
   return { corps, action: { libelle, faire: () => ctx.valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => verifier(c, ctx, libelle) }, ...(bloque ? { bloque: true, motifBloque: bloque } : {}) } };
 }
 
@@ -94,6 +97,8 @@ async function verifier(c, ctx, libelle) {
     corps.append(...(c.donnees.changements || []).map((x) => ligneAvantApres(x.champ, x.champ === "client_id" ? preparation.ligne.client_id : valeurActuelle(x.champ, preparation.ligne), x.valeur, x.affiche)));
     for (const { avant, apres, type, envoye } of preparation.factures) corps.append(h("p", null, avant === apres ? tr("{document} : mise à jour, total inchangé ({avant})", { document: type === "devis" ? tr("Devis") : tr("Facture"), avant }) : tr("{document} : total {avant} → {apres}", { document: type === "devis" ? tr("Devis") : tr("Facture"), avant, apres }), " ", envoye ? h("span", { class: "tag attention" }, tr("déjà envoyée")) : null));
     if (!preparation.factures.length) corps.append(h("p", { class: "aide" }, tr("Aucun document n'est modifié. Aucun paiement n'est touché.")));
+    const { ecarts, raisons } = preparation.reste;
+    if (ecarts.length || raisons.length) corps.append(h("div", { class: "agent-carte-manque", role: "alert" }, h("p", null, h("strong", null, tr("La facture ne prendra pas tout :"))), ecarts.length ? h("ul", null, ecarts.map((x) => h("li", null, x))) : null, raisons.map((x) => h("p", null, x))));
   }
   // Le montant qui suit la facture est nommé par le bouton.
   const montant = preparation.ok ? preparation.geste.valeurs.montant_vente : undefined;
@@ -114,7 +119,7 @@ export async function preparer(c) {
       if (!v.ok) return { ok: false, motif: tr("Téléphone du client : {message}", { message: messageTelephone(v.raison, v.proposition) }) };
       valeurs.telephone = v.valeur;
     }
-    return { ok: true, ligne, factures: [], geste: { vu: ligne.updated_at || "-", valeurs, documents: [] } };
+    return { ok: true, ligne, factures: [], reste: { ecarts: [], raisons: [] }, geste: { vu: ligne.updated_at || "-", valeurs, documents: [] } };
   }
   await chargerDossier(ligne.dossier_id);
   ligne = cibleDe(c);
@@ -123,6 +128,7 @@ export async function preparer(c) {
   const apres = apresDe(c, ligne);
   const factures = [];
   let documents = [];
+  let reste = { ecarts: [], raisons: [] };
   const change = colonnesChangees(ligne, apres);
   const service = Object.fromEntries(["libelle", "partenaire_id", "prestation_id", "trajet_id", "montant_vente"].filter((k) => k in change).map((k) => [k, change[k]]));
   if (lieeFacture(ligne) && ("personnes" in change || "paye_sur_place" in change || Object.keys(service).length)) {
@@ -132,19 +138,20 @@ export async function preparer(c) {
       const ids = [...new Set([...((apres.details || {}).lignes_ids || [ligne.ligne_id]), ...s.ajoutees])].filter((id) => !s.retirees.includes(id));
       apres.details = { ...apres.details, lignes_ids: ids };
     }
-    // Les personnes changées : le montant vendu suit la facture, comme dans la fiche de la réservation.
+    // Les personnes changées, ou des options retirées avec l'ancien partenaire : le montant vendu suit la facture, comme dans la fiche.
     const principale = s.changements.find((x) => x.doc.type !== "devis");
-    if ("personnes" in change && !("montant_vente" in change) && principale) {
+    if (("personnes" in change || s.retirees.length) && !("montant_vente" in change) && principale) {
       const attendu = attenduDepuisFacture(apres, { contenu: principale.suite });
       if (attendu && !attendu.retiree && attendu.montant_vente !== null) apres.montant_vente = attendu.montant_vente;
     }
     documents = s.changements.map(({ doc, suite }) => ({ id: doc.id, vu: doc.updated_at || "-", contenu: suite }));
+    reste = resteApresCorrection(docs, ligne, colonnesChangees(ligne, apres), s, Object.keys(service));
     for (const { doc, suite } of s.changements) factures.push({ type: doc.type, envoye: !!doc.envoye_le, avant: formatMontant(totaux(doc.contenu).net, doc.contenu.devise || reglages().devise), apres: formatMontant(totaux(suite).net, doc.contenu.devise || reglages().devise) });
     if (documents.length && !permis(ligne.entite_id, "documents.ecrire")) return { ok: false, motif: tr("Ce service figure sur la facture, et votre rôle ne permet pas de la modifier : la modification n'est pas enregistrée.") };
   }
   const valeurs = colonnesChangees(ligne, apres);
   if (!Object.keys(valeurs).length) return { ok: false, motif: tr("Déjà corrigé : vous pouvez écarter la carte.") };
-  return { ok: true, ligne, factures, geste: { vu: ligne.updated_at || "-", valeurs, documents } };
+  return { ok: true, ligne, factures, reste, geste: { vu: ligne.updated_at || "-", valeurs, documents } };
 }
 
 const RAISONS = {
@@ -178,6 +185,8 @@ export async function ecrireCorrection(c, ctx) {
     const p = await ctx.dansEntreprise(ctx.entiteVisee(c), () => preparer(c));
     if (!p.ok) return p;
     r = await appeler(() => etat.store.agentCorrection(c.id, p.geste));
+    // Écrit, mais la facture n'a pas tout pris : c'est dit, avec la raison (comme depuis la fiche).
+    if (r.ok && (p.reste.ecarts.length || p.reste.raisons.length)) toast([tr("La facture ne prendra pas tout :"), ...p.reste.ecarts, ...p.reste.raisons].join(" "), true);
   }
   if (!r.ok) return { ...r, motif: r.motif || motifDe(r, ctx) };
   c.resultat = r.resultat;

@@ -201,6 +201,24 @@ ok((await appel(u.v1, "ecarter_agent_carte", k1)).ok === true && (await un("sele
 await db.exec("alter table assistant_incidents drop constraint panne");
 
 console.log("== Retour arrière ==");
+console.log("== Ce qui ne sort jamais ==");
+await vider();
+c1 = await conversation(u.v1, ent.secret);
+k1 = await carte(u.v1, c1, "dossier", { client: { nom: "Cliente Exemple" }, services: [{ libelle: "Tour Exemple", prix: 6900, note_interne: "net 5000, compte 1234567890123", remarque_voucher: "IBAN CH93 0076 2011 6238 5295 7" }] });
+await appel(u.v1, "ecarter_agent_carte", k1);
+l = await incidents();
+const texte = JSON.stringify(l[0].cartes);
+ok(!texte.includes("note_interne") && !texte.includes("1234567890123") && !texte.includes("5295"), "ni note interne ni numéro de compte dans la copie");
+await vider();
+const cb = await conversation(u.b, ent.b1);
+const kb = (await comme(u.b, "insert into agent_cartes (conversation_id, genre, titre, donnees, avertissements) values ($1, 'dossier', 'Cliente Voisine', $2, $3) returning id", [cb, JSON.stringify({ client: { nom: "Cliente Voisine", telephone: "+41790000000" }, services: [{ libelle: "Tour Voisin", prix: 4321 }] }), JSON.stringify(["relecture:Cliente Voisine paie 4321"])])).rows[0].id;
+await appel(u.b, "noter_incident_assistant", cb, "desaccord", "Cliente Voisine : ce n'est pas ça", "");
+await appel(u.b, "ecarter_agent_carte", kb);
+l = await incidents();
+const tout = JSON.stringify(l);
+ok(l.length === 1 && !tout.includes("Cliente") && !tout.includes("4321") && !tout.includes("+41790000000") && !tout.includes("Tour Voisin"), "d'une autre organisation : ni nom, ni numéro, ni montant, ni message");
+ok(l[0].cartes[0].genre === "dossier" && l[0].cartes[0].avertissements[0] === "relecture", "le genre et les codes relevés restent");
+
 horsEtatFinal("retour arrière de la migration 290, puis rejeu", 2);
 for (const f of retoursApres(migrations, M, W)) await db.exec(lire(f));
 await db.exec(lire(R));

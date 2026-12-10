@@ -5,11 +5,11 @@ const TABLES = { reservation: "reservations", dossier: "dossiers", client: "clie
 const DELAI = 60 * 60000;
 const version = (l) => (l && l.updated_at) || "-";
 const COLONNES = {
-  reservation: { partenaire: ["partenaire_id", "prestation_id", "trajet_id", "paye_sur_place", "details"], reglement: ["paye_sur_place"], modele_voucher: ["details"], sens: ["details"], lieu_pickup: ["lieu_pickup"], drop_off: ["details"], heure_pickup: ["heure_pickup"], adultes: ["personnes", "details", "montant_vente"], enfants: ["personnes", "details", "montant_vente"], prix: ["montant_vente"], libelle: ["libelle"] },
+  reservation: { partenaire: ["partenaire_id", "prestation_id", "trajet_id", "paye_sur_place", "details", "montant_vente"], reglement: ["paye_sur_place"], modele_voucher: ["details"], sens: ["details"], lieu_pickup: ["lieu_pickup"], drop_off: ["details"], heure_pickup: ["heure_pickup"], adultes: ["personnes", "details", "montant_vente"], enfants: ["personnes", "details", "montant_vente"], prix: ["montant_vente"], libelle: ["libelle"] },
   dossier: { notes: ["notes"], date_depart: ["date_depart"], date_retour: ["date_retour"], client_id: ["client_id"] },
   client: { nom: ["nom"], prenom: ["prenom"], telephone: ["telephone"], hotel: ["adresse"] },
 };
-const CLES_DETAILS = { modele_voucher: ["modele_voucher"], sens: ["type_trajet", "programme_trajet", "duree_h", "drop_off"], drop_off: ["drop_off"], partenaire: ["pickup_zone"], adultes: ["lignes_ids"], enfants: ["lignes_ids"] };
+const CLES_DETAILS = { modele_voucher: ["modele_voucher"], sens: ["type_trajet", "programme_trajet", "duree_h", "drop_off"], drop_off: ["drop_off"], partenaire: ["pickup_zone", "lignes_ids"], adultes: ["lignes_ids"], enfants: ["lignes_ids"] };
 
 const priseParMoi = (c, utilisateur) => {
   if (c.statut === "validee" && c.resultat) return { ok: true, deja: true, resultat: copie(c.resultat) };
@@ -31,6 +31,25 @@ const defaisable = (c) => {
 const journal = (data) => (data.agent_corrections = data.agent_corrections || {});
 const toucher = (ligne, patch) => Object.assign(ligne, copie(patch), { updated_at: new Date(Math.max(Date.now(), Date.parse(ligne.updated_at || 0) + 1)).toISOString() });
 const droitCible = (cible) => (cible === "client" ? "clients.ecrire" : "dossiers.ecrire");
+// Un net ou une commission déjà payés sur ce service (agent_service_paye).
+const servicePaye = (data, id) => (data.reservations_nets || []).some((n) => n.reservation_id === id && (Number(n.net_paye) || Number(n.commission_recue)));
+// Partenaire ou tarif changé (agent_nets_partenaire) : le net et la commission de l'ancien ne le suivent pas ; rend ce qu'il y avait.
+const CHAMPS_NETS = ["net_prevu", "net_prevu_auto", "commission_prevue", "commission_prevue_auto"];
+const changeDeTarif = (colonnes) => ["partenaire_id", "prestation_id", "trajet_id"].some((k) => k in colonnes);
+function viderNets(data, id) {
+  const n = (data.reservations_nets || []).find((x) => x.reservation_id === id);
+  if (!n) return null;
+  const avant = Object.fromEntries(CHAMPS_NETS.map((k) => [k, n[k] ?? null]));
+  if (n.net_paye == null && !n.paye_le) (n.net_prevu = null), (n.net_prevu_auto = null);
+  if (n.commission_recue == null && !n.commission_recue_le) (n.commission_prevue = null), (n.commission_prevue_auto = null);
+  return avant;
+}
+function rendreNets(data, id, avant) {
+  const n = (data.reservations_nets || []).find((x) => x.reservation_id === id);
+  if (!n || !avant) return;
+  if (n.net_paye == null && !n.paye_le) Object.assign(n, { net_prevu: avant.net_prevu, net_prevu_auto: avant.net_prevu_auto });
+  if (n.commission_recue == null && !n.commission_recue_le) Object.assign(n, { commission_prevue: avant.commission_prevue, commission_prevue_auto: avant.commission_prevue_auto });
+}
 
 export function agentCorrectionLocal(data, { carte: c, utilisateur, droit, sauve }, geste) {
   if (!c || !["correction", "rattachement"].includes(c.genre)) return { ok: false, raison: "introuvable" };
@@ -47,9 +66,11 @@ export function agentCorrectionLocal(data, { carte: c, utilisateur, droit, sauve
     const docs = j.avant.documents.map((x) => ({ avant: x, doc: data.documents.find((y) => y.id === x.id) }));
     if (docs.some(({ avant, doc }) => !doc || version(doc) !== j.apres.documents[avant.id])) return { ok: false, raison: "change_document" };
     if (!droit(ligne.entite_id, droitCible(d.cible)) || (("montant_vente" in j.avant.ligne || "paye_sur_place" in j.avant.ligne) && !droit(ligne.entite_id, "finances.voir"))) return { ok: false, raison: "droit" };
+    if (("partenaire_id" in j.avant.ligne || "paye_sur_place" in j.avant.ligne) && servicePaye(data, ligne.id)) return { ok: false, raison: "paiement" };
     if (("montant_vente" in j.avant.ligne || "paye_sur_place" in j.avant.ligne) && (data.paiements || []).some((p) => p.dossier_id === ligne.dossier_id && Date.parse(p.updated_at || p.created_at) > Date.parse(c.resultat.fait_le))) return { ok: false, raison: "paiement" };
     for (const { avant, doc } of docs) toucher(doc, { contenu: avant.contenu });
     toucher(ligne, j.avant.ligne);
+    if (d.cible === "reservation" && changeDeTarif(j.avant.ligne)) rendreNets(data, ligne.id, j.nets);
     marquerDefait(c, utilisateur);
     sauve();
     return { ok: true, defait: true, resultat: copie(c.resultat) };
@@ -70,6 +91,11 @@ export function agentCorrectionLocal(data, { carte: c, utilisateur, droit, sauve
   if (d.cible === "reservation") {
     const cles = new Set(champs.flatMap((f) => CLES_DETAILS[f] || []));
     if ("details" in v) for (const k of new Set([...Object.keys(ligne.details || {}), ...Object.keys(v.details || {})])) if (JSON.stringify((ligne.details || {})[k]) !== JSON.stringify((v.details || {})[k]) && !cles.has(k)) throw invalide();
+    // Un montant sans que la carte change le prix ou les personnes : seulement des lignes d'option retirées avec le partenaire, jamais plus.
+    const avantIds = (ligne.details || {}).lignes_ids;
+    const apresIds = (v.details || {}).lignes_ids;
+    const retirees = Array.isArray(avantIds) && Array.isArray(apresIds) && apresIds.length < avantIds.length && apresIds.every((x) => avantIds.includes(x));
+    if ("montant_vente" in v && !champs.some((f) => ["prix", "adultes", "enfants"].includes(f)) && Number(v.montant_vente) !== Number(ligne.montant_vente) && !(retirees && Number(v.montant_vente) <= Number(ligne.montant_vente))) throw invalide();
     const partenaire = "partenaire_id" in v && (v.partenaire_id || null) !== (ligne.partenaire_id || null);
     const mode = "paye_sur_place" in v && !!v.paye_sur_place !== !!ligne.paye_sur_place;
     if ((partenaire || mode) && data.reservations_nets.some((n) => n.reservation_id === ligne.id && (Number(n.net_paye) || Number(n.commission_recue)))) return { ok: false, raison: "paiement" };
@@ -92,7 +118,7 @@ export function agentCorrectionLocal(data, { carte: c, utilisateur, droit, sauve
   const avant = { ligne: copie(Object.fromEntries(Object.keys(v).map((k) => [k, ligne[k] ?? null]))), documents: docs.map(({ doc }) => ({ id: doc.id, contenu: copie(doc.contenu) })) };
   for (const x of docs) toucher(x.doc, { contenu: x.contenu });
   toucher(ligne, v);
-  journal(data)[c.id] = { avant, apres: { vu: version(ligne), documents: Object.fromEntries(docs.map(({ doc }) => [doc.id, version(doc)])) } };
+  journal(data)[c.id] = { nets: d.cible === "reservation" && changeDeTarif(v) ? viderNets(data, ligne.id) : null, avant, apres: { vu: version(ligne), documents: Object.fromEntries(docs.map(({ doc }) => [doc.id, version(doc)])) } };
   valider(c, utilisateur, { dossier_id: d.cible === "reservation" ? ligne.dossier_id : d.cible === "dossier" ? ligne.id : null });
   sauve();
   return { ok: true, resultat: copie(c.resultat) };

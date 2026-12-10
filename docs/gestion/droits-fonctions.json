@@ -34,6 +34,8 @@
   "agent_journal_lire(uuid)": [
    "authenticated"
   ],
+  "agent_journal_purger()": [],
+  "agent_journal_purger_message()": [],
   "agent_ma_conversation(uuid)": [
    "authenticated"
   ],
@@ -41,6 +43,9 @@
    "authenticated"
   ],
   "agent_mes_droits(uuid,boolean)": [
+   "authenticated"
+  ],
+  "agent_nets_partenaire(uuid,boolean)": [
    "authenticated"
   ],
   "agent_service_paye(uuid)": [
@@ -95,6 +100,7 @@
   "assistant_cout_depuis(uuid,timestamp with time zone)": [
    "service_role"
   ],
+  "assistant_incident_ailleurs(uuid)": [],
   "assistant_incident_ecrire(uuid,uuid,text,text,text,uuid)": [],
   "assistant_incident_notifier(assistant_incidents)": [],
   "assistant_journal_lignes(uuid[],timestamp with time zone)": [
@@ -574,8 +580,8 @@
   "nets_sorties_libres(uuid)": [],
   "nets_suivre_rapprochement()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
-  "noter_carte_ecartee()": [],
   "noter_agent_procedure()": [],
+  "noter_carte_ecartee()": [],
   "noter_dossier_disparu()": [],
   "noter_effacement(uuid,text,jsonb,jsonb)": [],
   "noter_essai(text)": [

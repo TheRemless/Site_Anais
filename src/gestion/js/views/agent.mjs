@@ -10,7 +10,7 @@ import { enteteSection } from "./pilotage-tete.mjs";
 import { tr, N_, pluriel, langueActive, moisLong } from "../i18n.mjs";
 import { morceauxLiens, adresseEcran } from "../agent-liens.mjs";
 import { estOutilArgent, suggestionsArgent } from "../agent-argent-ecran.mjs";
-import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier, prixRefuse, prixAConfirmer, dossierRemplace } from "../agent-calc.mjs";
+import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier, prixRefuse, prixAConfirmer, dossierRemplace, doublonPossible } from "../agent-calc.mjs";
 import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
 // Le même découpage que la recherche de WhatsApp : chaque mot qui commence par un mot cherché est marqué (AS-06).
 import { morceauxSurlignes } from "../whatsapp-relie-calc.mjs";
@@ -148,6 +148,7 @@ const PRIX_RETOUR_A_DIRE = N_("Indiquez le prix du retour sur la carte.");
 const retourSansPrix = (r) => !!r && (r.prix === null || r.prix === undefined);
 const PROGRAMME_A_DIRE = N_("Retour au point de départ : indiquez le programme sur la carte.");
 const AVERTISSEMENTS = {
+  doublon_possible: N_("Une autre carte porte le même service : ne validez que la bonne."),
   signature_retiree: N_("La signature en bas a été retirée : la réponse ne signe pas."),
   nom_prestataire: N_("Le message cite un partenaire : à retirer avant d'envoyer."),
   prenom_equipe: N_("Le message nomme quelqu'un de l'équipe : à retirer, la réponse ne signe pas."),
@@ -1913,7 +1914,7 @@ const remarquesCarte = (s) => {
     // Les lieux manquants se recalculent sur la carte (une carte d'avant la relecture de la PR 332 ne les portait pas) : affichés une fois.
     const lieux = lieuxCarte(c);
     const lieuxManquants = lieux.filter((a) => !(c.avertissements || []).includes(a));
-    return [...(c.avertissements || []).filter((a) => !(c.statut === "proposee" && pointCorrige(c, a)) && !(resolu && a === "entreprise_a_choisir") && !((a === "pickup_a_verifier" || a === "dropoff_a_verifier") && !lieux.includes(a))), ...lieuxManquants, ...(c.statut === "proposee" && siegesAVerifier(c) ? ["sieges_a_verifier"] : []), ...(c.statut === "proposee" && siegesAChoisir(c) && !(c.avertissements || []).includes("sieges_a_choisir") ? ["sieges_a_choisir"] : [])];
+    return [...(c.avertissements || []).filter((a) => !(c.statut === "proposee" && pointCorrige(c, a)) && !(resolu && a === "entreprise_a_choisir") && !((a === "pickup_a_verifier" || a === "dropoff_a_verifier") && !lieux.includes(a))), ...lieuxManquants, ...(c.statut === "proposee" && siegesAVerifier(c) ? ["sieges_a_verifier"] : []), ...(c.statut === "proposee" && !dossierDepasse(c) && doublonPossible(c, toutesLesCartes()) ? ["doublon_possible"] : []), ...(c.statut === "proposee" && siegesAChoisir(c) && !(c.avertissements || []).includes("sieges_a_choisir") ? ["sieges_a_choisir"] : [])];
   }
   const aCompleter = (c) => (c.genre === "dossier" && prixAConfirmer(donneesCarte(c)).length > 0) || (c.genre === "reservation" && (prixRefuse(donneesReservation(c).service) || prixAConfirmer(donneesReservation(c)).length > 0)) || (c.genre === "modification" && (!!(c.donnees.option && c.donnees.option.refuse) || prixAConfirmer(c.donnees).length > 0)) || (c.genre === "dossier" && !estCourse(c) && ((donneesCarte(c).services || []).some(prixRefuse) || (!carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0)));
   // « nom du client, prix de Krabi → Lanta »
@@ -2748,6 +2749,10 @@ const remarquesCarte = (s) => {
   async function ouvrirReservation(c) {
     const id = entiteVisee(c);
     if (id && id !== etat.entiteId && !permissionsDe(id).includes("dossiers.ecrire")) return void toast(refusDroit(id).motif, true);
+    // Le retour d'un aller-retour s'écrit après l'aller, sans fenêtre : son prix et son programme se disent sur la carte d'abord.
+    const vuAvant = donneesReservation(c);
+    const manqueRetour = retourSansPrix(vuAvant.retour) ? tr(PRIX_RETOUR_A_DIRE) : vuAvant.retour && sansProgramme([vuAvant.retour]).length ? tr(PROGRAMME_A_DIRE) : "";
+    if (manqueRetour) return void toast(manqueRetour, true);
     if (!(await prendrePourFenetre(c))) return;
     return dansFenetre(id, ({ formulaireReservation }, revenir) => {
       // « Annuler » rend null : la carte reste à valider. La fermeture ramène dans l'entreprise de la conversation.

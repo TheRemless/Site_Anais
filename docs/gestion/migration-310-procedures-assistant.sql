@@ -37,8 +37,8 @@ begin
   if t ~ '(^|[^a-z0-9])[a-z]{2}[0-9]{2}( ?[a-z0-9]{4}){2,7}( ?[a-z0-9]{1,4})?($|[^a-z0-9])' then return 'coordonnees'; end if;
   if c ~ '([0-9][ ./()+-]?){8}[0-9]' then return 'coordonnees'; end if;
   if t ~ '(^|[^a-z0-9])(iban|swift|bic|mot de passe|password|code pin|pin code|api key|cle api|token|jeton d.acces)($|[^a-z0-9])' then return 'identifiant'; end if;
-  if t ~ '(^|[^a-z0-9])(nets?|nett|netto|commissions?|marges?|margins?)($|[^a-z0-9])[^a-z0-9]{0,4}((de|of|is|a) )?[^a-z0-9]{0,3}[0-9]{2,}' then return 'montant_interne'; end if;
-  if t ~ '[0-9]{2,}( ?%| ?[a-z]{3,4})? ?(de )?(nets?|nett|commissions?|marges?|margins?)($|[^a-z0-9])' then return 'montant_interne'; end if;
+  if t ~ '(^|[^a-z0-9])(nets?|nett|netto|commissions?|marges?|margins?)($|[^a-z0-9])[^a-z0-9]{0,4}((de|of|is|a) )?[^a-z0-9]{0,3}([0-9]([ .,''’]?[0-9])+|[0-9]+ ?%)' then return 'montant_interne'; end if;
+  if t ~ '([0-9]([ .,''’]?[0-9])+( ?%| ?[a-z]{3,4})?|[0-9]+ ?%) ?(de )?(nets?|nett|commissions?|marges?|margins?)($|[^a-z0-9])' then return 'montant_interne'; end if;
   return null;
 end
 $$;

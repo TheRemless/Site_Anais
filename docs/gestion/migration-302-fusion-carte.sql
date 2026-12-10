@@ -107,7 +107,7 @@ begin
   update banque_contreparties set client_id = g.id where client_id = a.id;
   perform fusionner_clients(g.id, a.id);
   select updated_at into v_apres from clients where id = g.id;
-  update agent_corrections set avant = '{}'::jsonb where cree_le < now() - interval '24 hours' and avant <> '{}'::jsonb;
+  perform agent_journal_purger();
   insert into agent_corrections (carte_id, entite_id, client_id, avant, apres, par)
   values (c.id, g.entite_id, g.id, jsonb_build_object('garde', to_jsonb(g), 'absorbe', to_jsonb(a), 'dossiers', v_dossiers, 'whatsapp', v_wa, 'memoire', v_mem, 'copies', v_copies, 'banque', v_ban), jsonb_build_object('vu', v_apres), auth.uid());
   perform set_config('gestion.agent_argent', '1', true);

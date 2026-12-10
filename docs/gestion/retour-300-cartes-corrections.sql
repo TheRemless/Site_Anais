@@ -14,6 +14,9 @@ begin
 end
 $$;
 drop function if exists agent_journal_lire(uuid);
+drop trigger if exists agent_journal_purger on agent_messages;
+drop function if exists agent_journal_purger_message();
+drop function if exists agent_journal_purger();
 drop function if exists agent_journal_ecrire(uuid, uuid, uuid, uuid, jsonb, jsonb);
 drop function if exists agent_carte_visible(uuid);
 drop table if exists agent_corrections;

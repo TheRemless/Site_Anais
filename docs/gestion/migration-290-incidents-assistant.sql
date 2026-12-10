@@ -12,8 +12,9 @@
 --
 -- Qui voit quoi : l'éditeur (peut_voir_retours()) lit tout, comme les retours de Signaler ; les autres lisent un incident seulement s'ils
 -- lisent sa conversation (la politique repasse par agent_conversations : mêmes droits, mêmes discussions réservées, mêmes options).
--- La copie d'une carte ne garde ni net, ni commission, ni marge ; d'une carte d'argent, seulement le titre. Aucune coordonnée bancaire :
--- les suites de chiffres et les IBAN des textes sont masqués. Conservation : un incident part avec sa conversation (90 jours sans message,
+-- La copie d'une carte ne garde ni net, ni commission, ni marge, ni note interne ; d'une carte d'argent, seulement le titre. Aucune coordonnée
+-- bancaire : les suites de chiffres et les IBAN des textes sont masqués. D'une AUTRE organisation que l'éditeur, rien qui désigne un client :
+-- ni message, ni constat, ni contenu de carte, seulement son genre, son statut et les codes relevés. Conservation : un incident part avec sa conversation (90 jours sans message,
 -- effacement d'un client, suppression de la discussion). Ce qui doit durer devient un cas du banc de rejeu (fictif, dans le dépôt).
 begin;
 
@@ -67,15 +68,18 @@ create policy "incidents : l'éditeur, ou qui lit la conversation" on assistant_
   using ((select peut_voir_retours()) or exists (select 1 from agent_conversations c where c.id = assistant_incidents.conversation_id));
 
 -- ---- 2. Ce qu'un incident ne garde jamais -------------------------------------------------------------------------------------------
--- Les clés de net, de commission, de marge, de gain et de coût partent, à toute profondeur.
+-- Les clés de net, de commission, de marge, de gain, de coût et la note interne partent, à toute profondeur ; les numéros des textes restants
+-- sont masqués (jamais les identifiants).
 create or replace function assistant_incident_filtrer(p jsonb) returns jsonb language plpgsql immutable set search_path = public, pg_temp as $$
 begin
   if p is null then return null; end if;
   if jsonb_typeof(p) = 'object' then
-    return coalesce((select jsonb_object_agg(k, assistant_incident_filtrer(v)) from jsonb_each(p) e(k, v)
-      where k !~* '(^|_)(net|nets|commission|commissions|marge|marges|gain|gains|cout|couts)($|_)'), '{}'::jsonb);
+    return coalesce((select jsonb_object_agg(k, case when k ~* '(^|_)ids?$' then v else assistant_incident_filtrer(v) end) from jsonb_each(p) e(k, v)
+      where k !~* '(^|_)(net|nets|commission|commissions|marge|marges|gain|gains|cout|couts)($|_)|^note_interne$'), '{}'::jsonb);
   elsif jsonb_typeof(p) = 'array' then
     return coalesce((select jsonb_agg(assistant_incident_filtrer(v) order by n) from jsonb_array_elements(p) with ordinality t(v, n)), '[]'::jsonb);
+  elsif jsonb_typeof(p) = 'string' then
+    return to_jsonb(assistant_incident_masquer(p #>> '{}'));
   end if;
   return p;
 end
@@ -87,12 +91,18 @@ create or replace function assistant_incident_masquer(p text) returns text langu
     -- Jamais une date (« 2026-12-27 09:00 ») : la suite commence ailleurs qu'après un chiffre ou un tiret.
     '(^|[^+0-9-])(?!(19|20)[0-9]{2}-[0-9]{2}-[0-9]{2})([0-9]([ -]?[0-9]){9,})', '\1[numéro masqué]', 'g')
 $$;
-create or replace function assistant_incident_copie(c agent_cartes) returns jsonb language sql stable set search_path = public, pg_temp as $$
-  select jsonb_build_object('id', c.id, 'genre', c.genre, 'titre', c.titre, 'statut', c.statut, 'cree_le', c.cree_le,
-    'avertissements', c.avertissements,
-    'donnees', case when c.genre = 'argent' or pg_column_size(c.donnees) > 24000 then '{}'::jsonb else assistant_incident_filtrer(c.donnees) end)
+-- La discussion est-elle d'une autre organisation que celle de l'éditeur ?
+create or replace function assistant_incident_ailleurs(p_entite uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select (select organisation_id from entites where id = p_entite) is distinct from organisation_editrice()
 $$;
-revoke all on function assistant_incident_filtrer(jsonb), assistant_incident_masquer(text), assistant_incident_copie(agent_cartes) from public, anon, authenticated;
+create or replace function assistant_incident_copie(c agent_cartes, p_ailleurs boolean) returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object('id', c.id, 'genre', c.genre, 'titre', case when p_ailleurs then '' else assistant_incident_masquer(c.titre) end, 'statut', c.statut, 'cree_le', c.cree_le,
+    -- Un avertissement peut porter une phrase ou un montant après « : » : d'ailleurs, seul son code reste.
+    'avertissements', case when p_ailleurs then coalesce((select jsonb_agg(split_part(a, ':', 1)) from jsonb_array_elements_text(to_jsonb(c.avertissements)) a), '[]'::jsonb)
+      else assistant_incident_filtrer(to_jsonb(c.avertissements)) end,
+    'donnees', case when p_ailleurs or c.genre = 'argent' or pg_column_size(c.donnees) > 24000 then '{}'::jsonb else assistant_incident_filtrer(c.donnees) end)
+$$;
+revoke all on function assistant_incident_filtrer(jsonb), assistant_incident_masquer(text), assistant_incident_ailleurs(uuid), assistant_incident_copie(agent_cartes, boolean) from public, anon, authenticated;
 
 -- ---- 3. La notification à l'éditeur -------------------------------------------------------------------------------------------------
 insert into notifications_types (type, categorie, urgence, push, email, fenetre, ttl, absence, groupe_type) values
@@ -127,9 +137,12 @@ declare
   v_message text := left(assistant_incident_masquer(btrim(coalesce(p_message, ''))), 2000);
   v_constat text := left(assistant_incident_masquer(btrim(coalesce(p_constat, ''))), 1200);
   v_signal jsonb;
+  v_ailleurs boolean;
 begin
   select * into conv from agent_conversations where id = p_conversation;
   if not found then return null; end if;
+  v_ailleurs := assistant_incident_ailleurs(conv.entite_id);
+  if v_ailleurs then v_message := ''; v_constat := ''; end if;
   if p_carte is not null then select * into carte from agent_cartes where id = p_carte and conversation_id = p_conversation; end if;
   v_signal := jsonb_build_object('source', p_source, 'le', now(), 'user_id', p_user, 'carte_id', carte.id, 'carte_statut', carte.statut, 'message', v_message, 'constat', v_constat);
   -- Deux appareils, ou l'outil pendant la capture : un seul incident.
@@ -146,8 +159,8 @@ begin
       -- La copie la plus fraîche de chaque carte (statut compris), cinq cartes au plus.
       cartes = case when carte.id is null then cartes
         when exists (select 1 from jsonb_array_elements(cartes) x where x ->> 'id' = carte.id::text)
-          then (select jsonb_agg(case when x ->> 'id' = carte.id::text then assistant_incident_copie(carte) else x end order by n) from jsonb_array_elements(cartes) with ordinality t(x, n))
-        when jsonb_array_length(cartes) < 5 then cartes || assistant_incident_copie(carte)
+          then (select jsonb_agg(case when x ->> 'id' = carte.id::text then assistant_incident_copie(carte, v_ailleurs) else x end order by n) from jsonb_array_elements(cartes) with ordinality t(x, n))
+        when jsonb_array_length(cartes) < 5 then cartes || assistant_incident_copie(carte, v_ailleurs)
         else cartes end,
       maj_le = now()
     where id = v.id;
@@ -157,10 +170,10 @@ begin
   if (select count(*) from assistant_incidents where user_id = p_user and cree_le > now() - interval '24 hours') >= 40 then return null; end if;
   insert into assistant_incidents (entite_id, conversation_id, carte_id, user_id, auteur, entreprise, source, message, constat, cartes, signaux)
   values (conv.entite_id, conv.id, carte.id, p_user,
-    left(coalesce(nullif(split_part(btrim(coalesce((select nom from profils where user_id = p_user), '')), ' ', 1), ''), ''), 80),
+    case when v_ailleurs then '' else left(coalesce(nullif(split_part(btrim(coalesce((select nom from profils where user_id = p_user), '')), ' ', 1), ''), ''), 80) end,
     left(coalesce((select nom from entites where id = conv.entite_id), ''), 120),
     p_source, v_message, v_constat,
-    case when carte.id is null then '[]'::jsonb else jsonb_build_array(assistant_incident_copie(carte)) end,
+    case when carte.id is null then '[]'::jsonb else jsonb_build_array(assistant_incident_copie(carte, v_ailleurs)) end,
     jsonb_build_array(v_signal))
   returning * into v;
   perform assistant_incident_notifier(v);
@@ -266,9 +279,10 @@ grant execute on function incident_assistant_supprimer(uuid) to authenticated;
 -- ---- 8. Effacer une personne ---------------------------------------------------------------------------------------------------------
 -- La carte de l'effacement (migration 278) avec une ligne de plus : un incident qui cite la personne part, comme sa carte. Seule
 -- carte_effacement change.
+-- Les tables des migrations 300 et 310 y sont déjà, et ne comptent qu'une fois créées : l'ordre des migrations et leurs retours ne changent rien.
 create or replace function carte_effacement() returns table (rang integer, nom_table text, colonnes text[], sort text, condition text)
-language sql immutable set search_path = public, pg_temp as $$
-  values
+language sql stable set search_path = public, pg_temp as $$
+  select * from (values
     (1, 'agent_memoire', array['texte'], 'ligne', null),
     (2, 'agent_memoire_journal', array['avant', 'apres'], 'ligne', null),
     (3, 'agent_apprentissages', array['contexte', 'avant', 'apres'], 'ligne', null),
@@ -322,7 +336,13 @@ language sql immutable set search_path = public, pg_temp as $$
     (61, 'notifications_evenements', array['details'], 'ligne', null),
     (62, 'documents_historique', array['ligne'], 'mots', 'not historique_comptable(x.document_id, x.ligne)'),
     (63, 'corbeille', array['ligne', 'liees'], 'mots', null),
-    (64, 'journal', array['libelle', 'details'], 'mots', null)
+    (64, 'journal', array['libelle', 'details'], 'mots', null),
+    -- Les valeurs d'avant d'une correction de l'Assistant (migration 300) : la ligne part, la correction ne se défait plus.
+    (52, 'agent_corrections', array['avant', 'apres'], 'ligne', null),
+    -- Une procédure de l'Assistant (migration 310) qui nomme la personne part entière : réécrite, elle ne tiendrait plus ses limites.
+    (53, 'agent_procedures', array['titre', 'quand', 'corps'], 'ligne', null)
+  ) t(rang, nom_table, colonnes, sort, condition)
+  where to_regclass('public.' || t.nom_table) is not null
 $$;
 revoke all on function carte_effacement() from public, anon, authenticated;
 

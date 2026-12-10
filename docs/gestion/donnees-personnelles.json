@@ -84,7 +84,9 @@
     "avant": "efface",
     "apres": "efface"
    },
-   "neutres": []
+   "neutres": [
+    "nets"
+   ]
   },
   "assistant_incidents": {
    "personnes": [
@@ -310,13 +312,14 @@
   },
   "agent_procedures": {
    "personnes": [
-    "employé"
+    "employé",
+    "client"
    ],
-   "rattachement": "règles de travail de l'agence, écrites par l'administratrice (l'écran et l'Assistant demandent de n'y nommer aucun client)",
+   "rattachement": "règles de travail de l'agence ; l'écran et l'Assistant demandent de n'y nommer aucun client, une procédure qui nommerait la personne part entière (migration 290, carte_effacement)",
    "colonnes": {
-    "titre": "reglage",
-    "quand": "reglage",
-    "corps": "reglage"
+    "titre": "ligne",
+    "quand": "ligne",
+    "corps": "ligne"
    },
    "neutres": [
     "source"

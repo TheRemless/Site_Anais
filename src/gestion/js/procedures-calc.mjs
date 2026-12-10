@@ -28,8 +28,9 @@ export function raisonRefus(texte) {
   if (/(^|[^a-z0-9])[a-z]{2}[0-9]{2}( ?[a-z0-9]{4}){2,7}( ?[a-z0-9]{1,4})?($|[^a-z0-9])/.test(t)) return "coordonnees";
   if (/([0-9][ ./()+-]?){8}[0-9]/.test(c)) return "coordonnees";
   if (/(^|[^a-z0-9])(iban|swift|bic|mot de passe|password|code pin|pin code|api key|cle api|token|jeton d.acces)($|[^a-z0-9])/.test(t)) return "identifiant";
-  if (/(^|[^a-z0-9])(nets?|nett|netto|commissions?|marges?|margins?)($|[^a-z0-9])[^a-z0-9]{0,4}((de|of|is|a) )?[^a-z0-9]{0,3}[0-9]{2,}/.test(t)) return "montant_interne";
-  if (/[0-9]{2,}( ?%| ?[a-z]{3,4})? ?(de )?(nets?|nett|commissions?|marges?|margins?)($|[^a-z0-9])/.test(t)) return "montant_interne";
+  // Un montant s'écrit aussi « 1 500 », « 1'500 », « 1,500 » ; un pourcentage n'a parfois qu'un chiffre (« 8 % »).
+  if (/(^|[^a-z0-9])(nets?|nett|netto|commissions?|marges?|margins?)($|[^a-z0-9])[^a-z0-9]{0,4}((de|of|is|a) )?[^a-z0-9]{0,3}([0-9]([ .,'’]?[0-9])+|[0-9]+ ?%)/.test(t)) return "montant_interne";
+  if (/([0-9]([ .,'’]?[0-9])+( ?%| ?[a-z]{3,4})?|[0-9]+ ?%) ?(de )?(nets?|nett|commissions?|marges?|margins?)($|[^a-z0-9])/.test(t)) return "montant_interne";
   return null;
 }
 

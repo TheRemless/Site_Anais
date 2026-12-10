@@ -306,3 +306,53 @@ test("de bout en bout : une carte fausse validée (sans partenaire, payée chez 
   assert.deepEqual([apres.partenaire_id, apres.paye_sur_place], [m.partenaire.id, true]);
   assert.deepEqual({ dossiers: brut().dossiers.length, clients: brut().clients.length, reservations: brut().reservations.length }, avant);
 });
+
+// ---- Relecture « argent » de l'assemblage (10.12.2026) -------------------------------------------------------------------------------------
+const nets = (id) => brut().reservations_nets.find((n) => n.reservation_id === id);
+async function autrePartenaire(m, { paye = null } = {}) {
+  const autre = await inserer("partenaires", { nom: "Bateaux Exemple", categorie: "", groupe: "", role: "", contact: {}, regles: {}, contrat: {}, notes: "", actif: true });
+  ecrireBrut((x) => {
+    x.reservations.find((r) => r.id === m.resa.id).partenaire_id = m.partenaire.id;
+    x.reservations_nets = (x.reservations_nets || []).filter((n) => n.reservation_id !== m.resa.id);
+    x.reservations_nets.push({ id: "net-essai", entite_id: m.resa.entite_id, reservation_id: m.resa.id, net_prevu: 2400, net_prevu_auto: null, commission_prevue: null, commission_prevue_auto: null, net_paye: paye, paye_le: null });
+  });
+  await relancer();
+  return autre;
+}
+
+test("un autre partenaire ne garde pas le net de l'ancien ; défaire le remet ; un net payé depuis empêche de défaire", async () => {
+  const m = await monde();
+  await autrePartenaire(m);
+  const r = await proposer("proposer_correction", correction({ ref: ref("R", m.resa.id), changements: [{ champ: "partenaire", valeur: "Bateaux Exemple" }] }));
+  const c = await poser(r.carte);
+  assert.equal((await V.ecrireCorrection(c, ctxEcran)).ok, true);
+  assert.equal(nets(m.resa.id).net_prevu, null);
+  assert.equal((await store.agentCorrection(c.id)).ok, true);
+  assert.equal(nets(m.resa.id).net_prevu, 2400);
+
+  await relancer();
+  const r2 = await proposer("proposer_correction", correction({ ref: ref("R", m.resa.id), changements: [{ champ: "partenaire", valeur: "Bateaux Exemple" }] }));
+  assert.ok(r2.carte, JSON.stringify(r2.contenu));
+  const c2 = await poser(r2.carte);
+  assert.equal((await V.ecrireCorrection(c2, ctxEcran)).ok, true);
+  ecrireBrut((x) => (x.reservations_nets.find((n) => n.reservation_id === m.resa.id).net_paye = 2000));
+  await relancer();
+  assert.equal((await store.agentCorrection(c2.id)).raison, "paiement");
+});
+
+test("un prix que la facture ne peut pas prendre (adulte et enfant) est dit avant d'écrire", async () => {
+  const m = await monde();
+  ecrireBrut((x) => {
+    x.documents.find((y) => y.id === m.doc.id).contenu.lignes = [
+      { id: "l1", kind: "ligne", libelle: "Tour", titre: "Tour", unite: 1000, qte: 2, par: "pp", date_service: "2026-12-27" },
+      { id: "l2", kind: "ligne", libelle: "Tour, enfant", titre: "Tour, enfant", unite: 1000, qte: 1, par: "ch", date_service: "2026-12-27" },
+    ];
+    Object.assign(x.reservations.find((y) => y.id === m.resa.id), { montant_vente: 3000, personnes: { adultes: 2, enfants: 1 }, details: { lignes_ids: ["l1", "l2"] } });
+  });
+  await relancer();
+  const r = await proposer("proposer_correction", correction({ ref: ref("R", m.resa.id), changements: [{ champ: "prix", valeur: "2500" }] }), ctx(), memo(2500));
+  const c = await poser(r.carte);
+  assert.equal(V.carteCorrection(c, ctxEcran).action.libelle, "Vérifier et corriger", "jamais d'un geste quand la facture peut rester en retard");
+  const prep = await V.preparer(c);
+  assert.ok(prep.reste.raisons.length > 0, JSON.stringify(prep.reste));
+});

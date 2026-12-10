@@ -61,7 +61,8 @@ export function sqlIncidents({ id = null, tous = false } = {}) {
   'dossier', (select coalesce(jsonb_agg(${resa}), '[]') from reservations r ${jointures} where r.dossier_id = c.dossier_id)
 ) j
 from assistant_incidents i join agent_conversations c on c.id = i.conversation_id
-where ${ou}
+-- Seulement les discussions de l'organisation de l'éditeur : celles des autres agences ne sortent jamais de la base.
+where (${ou}) and c.entite_id in (select id from entites where organisation_id = organisation_editrice())
 order by i.cree_le`;
 }
 
