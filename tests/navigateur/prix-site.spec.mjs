@@ -160,3 +160,29 @@ test("hors connexion rien ne part ; les autres comptes n'ont pas l'écran", asyn
   }
   await gestion.sain();
 });
+
+test("un collègue change un choix pendant « Revoir » : refus clair, la fenêtre montre son changement, rien n'est parti", async ({ gestion, page }) => {
+  await page.setViewportSize(ORDINATEUR);
+  await ouvrirEcran(gestion);
+  await f(page, `prendre:${ENFANT}`).click();
+  await f(page, "revoir").click();
+  await expect(gestion.dialogue().locator(".px-chg")).toHaveCount(1);
+  // La démo écrite « dans un autre onglet » : une collègue masque une autre ligne.
+  await page.evaluate((cle) => {
+    const k = "gestion-zwald-demo-v13";
+    const d = JSON.parse(localStorage.getItem(k));
+    d.prix_site.rev += 1;
+    d.prix_site.choix.push({ cle, mode: "masque", montant: null, about: false, prestation: null, vu_gestion: null, vu_actif: null, version: d.prix_site.rev, modifie_par: "collegue", le: new Date().toISOString() });
+    localStorage.setItem(k, JSON.stringify(d));
+    window.dispatchEvent(new StorageEvent("storage", { key: k }));
+  }, ADULTE);
+  gestion.admis.push(gestion.t("Un collègue a changé quelque chose entre-temps. La liste est relue : vérifiez, puis recommencez."), gestion.t("Un collègue a changé un choix : revoyez avant de publier."));
+  await f(page, "publier").click();
+  await expect(gestion.dialogue()).toContainText(gestion.t("Un collègue a changé un choix : revoyez avant de publier."));
+  await expect(gestion.dialogue().locator(".px-chg")).toHaveCount(2);
+  expect((await gestion.donnees()).prix_site.publications.length).toBe(0);
+  // La ligne masquée par la collègue retire un montant : sa phrase se réécrit avant de publier.
+  await expect(f(page, "publier")).toBeDisabled();
+  await expect(gestion.dialogue().locator("textarea")).not.toHaveCount(0);
+  await gestion.sain();
+});
