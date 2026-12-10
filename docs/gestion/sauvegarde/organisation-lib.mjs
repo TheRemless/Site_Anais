@@ -11,6 +11,9 @@
 //   3. sinon elle est à la plateforme (PLATEFORME), jamais exportée.
 // Une table qui n'entre dans aucun cas arrête l'export : mieux vaut un refus qu'un client à qui il manque des données.
 import crypto from "node:crypto";
+// La liste de ce qui n'est jamais remis est celle de l'écran de l'agence (export dans le navigateur) : un seul endroit.
+import { TABLES_JAMAIS_REMISES } from "../../../src/gestion/js/export-organisation-calc.mjs";
+export { TABLES_JAMAIS_REMISES };
 
 const sha256 = (texte) => crypto.createHash("sha256").update(texte).digest("hex");
 const ident = (s) => `"${String(s).replaceAll('"', '""')}"`;
@@ -62,6 +65,7 @@ export const PLATEFORME = {
   "public.essai_reglages": "une seule ligne : réglages du formulaire « Demander un essai » (migration 194)",
   "public.plateforme_reglages": "réglages de l'éditeur (contact pour une option), migration 162",
   "public.whatsapp_fonctions_vues": "témoin de version des fonctions edge WhatsApp, migration 233",
+  "public.usage_codes": "liste des écrans, gestes et tâches du journal d'usage, posée par la migration 276, sans donnée d'un client",
 };
 
 // Tables de la plateforme dont certaines lignes sont à un client : leur clé commence par son identifiant (« <uuid>:… », migration 156).
@@ -248,10 +252,7 @@ export function comparerExports(origine, restauree) {
     .map((t) => ({ table: t, origine: (origine.tables[t] || []).length, restauree: (restauree.tables[t] || []).length }));
 }
 
-// Copie lisible à remettre au client : sans les comptes de connexion (mots de passe hachés), les clés de notification de ses appareils,
-// le coût et le modèle de l'IA, ni les événements bruts du fournisseur WhatsApp (ses messages sont dans whatsapp_messages).
-// Lot L9 (migration 231) : les réservations du quota IA, éphémères (dix minutes au plus), ne sont jamais remises non plus.
-export const TABLES_JAMAIS_REMISES = ["auth.users", "auth.identities", "public.abonnements_push", "public.assistant_journal", "public.whatsapp_evenements", "public.quotas_reservations"];
+// Copie lisible à remettre au client, sans les tables de TABLES_JAMAIS_REMISES (leurs raisons sont avec la liste).
 export function copiePourLeClient(export_) {
   const garder = ([nom]) => !TABLES_JAMAIS_REMISES.includes(nom);
   const { date, organisation, fichiers, fichiers_absents_du_stockage } = export_.manifest;

@@ -3,6 +3,8 @@
 import { etat } from "../etat.mjs";
 import { h } from "../ui.mjs";
 import { renderDocument } from "../document.mjs";
+import { setMasquerMontants } from "../calc.mjs";
+import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { contenuDepuisFacture, reglagesFiduciaire } from "../fiduciaire-calc.mjs";
 import { construirePdf, decouperPages, hauteurPage } from "../pdf-simple.mjs";
 import { tr } from "../i18n.mjs";
@@ -12,18 +14,27 @@ const ECHELLE = 2;
 
 // Réglages d'apparence (logo, couleurs, libellés) de l'entreprise émettrice : celle copiée sur la facture (migration 36),
 // ou Secret pour une facture émise avant (la migration 28 faisait toujours émettre Secret).
+export const entiteSecret = () => ((etat.brut || {}).entites || []).find((e) => e.slug === "secret" || e.slug === "excursions") || null;
+
 export function reglagesEmetteur(facture = null) {
   const brut = etat.brut || {};
   const regl = brut.reglages || {};
   const fige = facture && facture.emetteur && facture.emetteur.entite_id;
   if (fige && regl[fige]) return regl[fige];
-  const secret = (brut.entites || []).find((e) => e.slug === "secret" || e.slug === "excursions");
+  const secret = entiteSecret();
   return (secret && regl[secret.id]) || etat.db.reglages;
 }
 
 export function feuilleFacture(facture) {
   const { doc, client, dossier } = contenuDepuisFacture(facture);
-  return renderDocument({ type: "facture", doc, dossier, client, reglages: reglagesFiduciaire(reglagesEmetteur(facture), facture), recu: 0 });
+  // Les montants se montrent ou se masquent selon les droits dans l'entreprise de la facture, pas dans celle du menu (écran Comptabilité).
+  const masque = (id) => setMasquerMontants(!contexteEntreprise(id).peut("finances.voir"));
+  if (facture.entite_id) masque(facture.entite_id);
+  try {
+    return renderDocument({ type: "facture", doc, dossier, client, reglages: reglagesFiduciaire(reglagesEmetteur(facture), facture), recu: 0 });
+  } finally {
+    masque(etat.entiteId);
+  }
 }
 
 export const nomFichierFacture = (facture) => `${facture.numero}.pdf`;

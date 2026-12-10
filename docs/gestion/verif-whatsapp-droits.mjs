@@ -181,8 +181,8 @@ ok(r.ok && r.rows[0].r !== null, "qui règle le voit");
 
 // ---- Retour en arrière : comme avant (administrateurs seulement)
 horsEtatFinal("retour arrière et rejeu de la migration 146", 4);
-// Les listes de la 245 recopient la règle de la boîte : leurs retours passent d'abord (ordre inverse des numéros, exploitation.md).
-for (const f of ["retour-246-chemins-chauds.sql", "retour-245-droits-une-fois.sql"]) await db.exec(lire(f));
+// Les listes de la 320 recopient la règle de la boîte : leurs retours passent d'abord (ordre inverse des numéros, exploitation.md).
+for (const f of ["retour-321-chemins-chauds.sql", "retour-320-droits-une-fois.sql"]) await db.exec(lire(f));
 await db.exec(lire("retour-146-whatsapp-droits.sql"));
 ok(await lit("admin") && await lit("ancienAdmin") && !(await lit("lecteur")) && !(await lit("employe")), "retour : seuls les administrateurs lisent, comme avant");
 ok(!(await perms("Admin manuel")).some((p) => p.startsWith("whatsapp.")), "retour : les droits WhatsApp sont retirés des rôles");

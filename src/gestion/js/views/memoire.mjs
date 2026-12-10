@@ -8,6 +8,7 @@ import { formatDate, formatNombre } from "../calc.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
 import { HABITUDES_MAX, MESSAGES_REFUS, SOURCES, TEXTE_MAX, grouperMemoire, longueur, raisonErreur, refusAvantEnvoi, texteSouvenir } from "../memoire-calc.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 const jour = (iso) => formatDate(String(iso || "").slice(0, 10));
 const messageErreur = (err) => {
@@ -16,6 +17,7 @@ const messageErreur = (err) => {
 };
 
 export function vueMemoire() {
+  chargerFeuillePilotage();
   const ent = entiteActive();
   if (!ent || !peut("reglages.ecrire")) return vide(tr("Accès réservé"), tr("La mémoire de l'assistant est réservée à l'administratrice de l'entreprise."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   let lignes = [];
@@ -166,9 +168,9 @@ export function vueMemoire() {
         { class: "st-bloc mem-bloc" },
         h("h2", { class: "st-titre" }, tr("Habitudes de l'entreprise"), " ", h("span", { class: "mem-nombre" }, tr("{n} sur {max}", { n: G.nbHabitudes, max: HABITUDES_MAX }))),
         h("p", { class: "mem-place" }, tr("Place utilisée : {place}. Tout ce qui est gardé ici est relu par l'assistant ; quand c'est plein, retirez d'abord une habitude.", { place: placeDite(G.placeHabitudes) })),
-        h("p", { class: "aide" }, tr("Comment l'entreprise travaille d'habitude. L'assistant les relit dans chaque conversation et dans les réponses WhatsApp qu'il prépare ; ce que vous lui dites sur le moment l'emporte toujours.")),
+        h("p", { class: "aide" }, tr("Comment l'entreprise travaille d'habitude. L'assistant les relit dans chaque conversation et dans les réponses WhatsApp qu'il prépare (celles-ci n'utilisent que les faits ajoutés à la main ici) ; ce que vous lui dites sur le moment l'emporte toujours.")),
         filtre ? null : formulaireAjout(G.nbHabitudes, G.placeHabitudes),
-        G.habitudes.length ? h("ul", { class: "mem-liste" }, G.habitudes.map(ligneSouvenir)) : h("p", { class: "vide-court" }, filtre ? tr("Aucune habitude ne correspond.") : tr("Aucune habitude pour l'instant. Dites « Retiens : … » à l'assistant, ou ajoutez-en une ici."))
+        G.habitudes.length ? h("ul", { class: "mem-liste" }, G.habitudes.map(ligneSouvenir)) : h("p", { class: "vide-court" }, filtre ? tr("Aucune habitude ne correspond.") : tr("Aucune habitude pour l'instant. L'assistant note de lui-même ce que vous lui expliquez, et vous pouvez en ajouter ici."))
       ),
       h(
         "section",
@@ -181,7 +183,7 @@ export function vueMemoire() {
               { class: "mem-clients" },
               G.clients.map((g) => h("div", { class: "mem-client" }, h("h3", null, g.nom ? h("a", { href: `#/client/${g.client_id}` }, g.nom) : tr("Client")), h("p", { class: "mem-place" }, placeDite(g.place)), h("ul", { class: "mem-liste" }, g.souvenirs.map(ligneSouvenir))))
             )
-          : h("p", { class: "vide-court" }, filtre ? tr("Aucun souvenir de client ne correspond.") : tr("Aucun souvenir de client pour l'instant. Dans l'Assistant, après avoir trouvé le client, dites par exemple « Retiens qu'il revient chaque année en décembre »."))
+          : h("p", { class: "vide-court" }, filtre ? tr("Aucun souvenir de client ne correspond.") : tr("Aucun souvenir de client pour l'instant. L'assistant note de lui-même ce que vous lui dites d'un client quand il travaille sur son dossier."))
       )
     );
   }
@@ -193,7 +195,7 @@ export function vueMemoire() {
     const actuels = () => (etat.brut && etat.brut.reglages && etat.brut.reglages[ent.id]) || {};
     const caseMemoire = h("input", { id: "mem-active", type: "checkbox", checked: memoireAllumee(actuels()) });
     const etatTexte = h("p", { class: "aide", role: "status" });
-    const dire = () => (etatTexte.textContent = caseMemoire.checked ? tr("Allumée : l'assistant retient ce que vous lui demandez de retenir et relit cette mémoire.") : tr("Éteinte : l'assistant ne retient plus rien et ne relit plus cette mémoire. Rien n'est effacé."));
+    const dire = () => (etatTexte.textContent = caseMemoire.checked ? tr("Allumée : l'assistant retient de lui-même ce que vous lui expliquez et relit cette mémoire.") : tr("Éteinte : l'assistant ne retient plus rien et ne relit plus cette mémoire. Rien n'est effacé."));
     caseMemoire.addEventListener("change", async () => {
       const v = structuredClone(actuels());
       v.assistant_voix = { ...(v.assistant_voix && typeof v.assistant_voix === "object" ? v.assistant_voix : {}) };
@@ -218,7 +220,7 @@ export function vueMemoire() {
   charger();
   return h(
     "div",
-    { class: "st memoire", "data-titre": tr("Mémoire de l'assistant") },
+    { class: "st memoire pil-ecran", "data-titre": tr("Mémoire de l'assistant") },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Mémoire de l'assistant")), h("p", { class: "sous" }, ent.nom)), h("a", { class: "bouton secondaire petit", href: "#/reglages" }, tr("Réglages"))),
     interrupteur(),
     bilan,

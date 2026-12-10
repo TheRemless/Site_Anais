@@ -5,6 +5,9 @@ import { h } from "../ui.mjs";
 import { relevesAllumes, peutVoirReleves } from "../releves-calc.mjs";
 import { tr } from "../i18n.mjs";
 
+// Le service dans son dossier, depuis la fiduciaire (relecture R446-03) : la fiche amène à sa ligne et la met en évidence.
+export const lienService = (r) => `#/dossier/${r.dossier_id}?service=${r.id}`;
+
 export function ongletsFiduciaire(actif) {
   if (!peutVoirReleves(peut, { voitTout: voitToutDans(etat.entiteId), reglages: reglages() }) || !relevesAllumes(reglages())) return null;
   const lien = (id, href, libelle) => h("a", { href, "aria-current": actif === id ? "page" : null }, libelle);

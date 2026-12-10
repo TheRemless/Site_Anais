@@ -8,6 +8,7 @@ import { vide } from "./commun.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { saisieRapideNet, reservationParId } from "./saisie-net.mjs";
 import { boutonsUnite } from "./unite-tarif.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 // Contrôles dont chaque ligne se complète sur place, un champ puis Enregistrer (Jérémy, 17.11.2026).
 const SAISIE_RAPIDE = new Set(["services_sans_net", "services_sans_commission"]);
@@ -88,6 +89,7 @@ function ouvrirReglagesVerification(apres) {
 }
 
 export async function vueAVerifier() {
+  chargerFeuillePilotage();
   if (!peutVerifier()) return vide(tr("Accès réservé"), tr("Cet écran est réservé aux rôles qui peuvent corriger les fiches."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   // Les factures ne sont en mémoire que pour les dossiers ouverts : l'écran les charge toutes (sans le droit de les voir, la base n'en renvoie aucune).
   let documents = [];
@@ -105,7 +107,7 @@ export async function vueAVerifier() {
   const total = controles.reduce((s, c) => s + c.elements.length, 0);
   return h(
     "div",
-    { "data-titre": tr("À vérifier") },
+    { "data-titre": tr("À vérifier"), class: "pil-ecran" },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("À vérifier")), h("p", { class: "sous" }, entiteActive().nom)), estAdmin() ? h("div", { class: "entete-actions" }, h("button", { class: "secondaire", type: "button", onclick: () => ouvrirReglagesVerification(rafraichir) }, tr("Régler les contrôles"))) : null),
     h("p", { class: "aide" }, tr("Les cas qui se règlent mieux au calme que devant un client. L'outil ne corrige rien tout seul : chaque ligne ouvre la fiche à corriger.")),
     coupes ? h("p", { class: "aide" }, pluriel(coupes, N_("{n} contrôle est coupé dans les réglages de cet écran."), N_("{n} contrôles sont coupés dans les réglages de cet écran."))) : null,

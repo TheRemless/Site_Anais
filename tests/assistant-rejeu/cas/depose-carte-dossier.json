@@ -1,0 +1,22 @@
+{
+  "id": "depose-carte-dossier",
+  "titre": "un service du catalogue validé par une carte « dossier » garde sa dépose, son vol, ses sièges et sa remarque",
+  "origine": "PR 332",
+  "incident": "",
+  "entreprise": "excursions",
+  "catalogue": {
+    "prestations": [{ "alias": "transfert", "famille": "transfert", "groupe": "Taxi", "libelle": "Ao Rejeu", "prix_vente": 2500, "unite": "veh" }]
+  },
+  "messages": ["Taxi pour Dan Rejeu (+41790000001) le {J+3} à 09:15 de Villa Rejeu à Hotel Plage Rejeu https://maps.app.goo.gl/rejeu, flight FD3217, 3000 THB, 2 adults, 1 child, 1 baby, 1 child seat, 1 baby seat, 2 bags. Remarque voucher : Driver waits in the lobby with a name sign."],
+  "etapes": [
+    {
+      "outil": "proposer_dossier",
+      "entree": {
+        "titre": "Dossier", "client_nom": "Client Rejeu Dépose", "client_telephone": "+41790000001", "hotel": "", "langue": "en", "adultes": 2, "enfants": 1, "bebes": 1, "apporteur": "",
+        "services": [{ "ref": "@transfert", "texte": "Taxi to Ville Rejeu", "date": "J+3", "heure_pickup": "09:15", "lieu_pickup": "Villa Rejeu", "de": "Koh Rejeu", "vers": "Hotel Plage Rejeu https://maps.app.goo.gl/rejeu", "adultes": 2, "enfants": 1, "sieges": 1, "sieges_bebe": 1, "bagages": 2, "prix_saisi": "3000", "vol": "FD3217", "remarque_voucher": "Driver waits in the lobby with a name sign." }]
+      },
+      "reservations": [{ "prestation": "@transfert", "drop_off": "Hotel Plage Rejeu", "lieu_pickup": "Villa Rejeu", "heure_pickup": "09:15", "vol": "FD3217", "sieges": 1, "sieges_bebe": 1, "bagages": "2", "remarques": "Driver waits in the lobby with a name sign.", "adultes": 2, "enfants": 1, "bebes": 1, "montant_vente": 3000, "voucher": "transfert" }]
+    }
+  ],
+  "modele": { "outil": "proposer_dossier" }
+}

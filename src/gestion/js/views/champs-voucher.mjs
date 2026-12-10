@@ -223,14 +223,14 @@ export function blocServiceCreation({ service, saisie: s, taxi = false, prefixe,
     resume.textContent = resumeSaisie(s);
     if (surSaisie) surSaisie(s);
   };
-  const titre = taxi ? "Booking confirmation" : TITRES_VOUCHER[service.type] || tr("Réservation");
+  const titre = taxi ? tr("Confirmation de réservation") : TITRES_VOUCHER[service.type] || tr("Réservation");
   // Replié, le bloc dit ce qui est déjà rempli : « 08:30 · Lanta Sand Resort ».
   const resume = h("span", { class: "creation-voucher-resume" }, resumeSaisie(s));
   const bloc = h(
     "details",
     { class: "creation-voucher", ...((s.ouvert ?? ouvert) ? { open: true } : {}), oninput: lire, onchange: lire },
     h("summary", null, titre, resume),
-    h("p", { class: "aide" }, taxi ? tr("Ce qui s'imprime sur la Booking confirmation. Modifiable ensuite dans la réservation.") : tr("Ce qui s'imprime sur le voucher. Modifiable ensuite dans la réservation.")),
+    h("p", { class: "aide" }, taxi ? tr("Ce qui s'imprime sur la confirmation de réservation. Modifiable ensuite dans la réservation.") : tr("Ce qui s'imprime sur le voucher. Modifiable ensuite dans la réservation.")),
     h("div", { class: "grille-form compacte" }, champsCourts(cles).map(noeud)),
     champsLongs(cles).map(noeud)
   );

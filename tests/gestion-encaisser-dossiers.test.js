@@ -114,6 +114,8 @@ test("moins que prévu : il faut choisir, puis « le reste viendra plus tard » 
   assert.equal(encore.reste, 200, "le dossier reste dans la liste avec ce qu'il manque");
   assert.equal(encore.dejaRecu, 100);
   assert.equal(encore.partielLe, "2026-11-18");
+  // Un second versement partiel saisi avec une date plus ancienne : la date notée reste la plus tardive (R446-B02).
+  assert.equal(ecrituresEncaissement(encore, b.netDe, { montant: 50, date: "2026-11-10", suite: "plus_tard" }).ecritures[0].valeurs.commission_partielle_le, "2026-11-18");
   // Le résumé du dossier et les statistiques comptent le même reste à recevoir.
   assert.equal(commissionsARecevoir(b.reservations.filter((x) => x.dossier_id === "D2"), b.netDe)[0].reste, 200);
   // Le reste arrive : le dossier se solde, le reçu s'additionne, sans écart.
@@ -203,7 +205,7 @@ test("reçues ces derniers jours : réglées et versements partiels, avec moyen,
 test("l'écran : nets et commissions seulement avec le droit, encaissement seulement avec l'écriture, un seul envoi à la fois", () => {
   const vue = source("views/encaisser.mjs");
   assert.match(vue, /const voitCommissions = voitNets\(\) && modeExcursions\(\);/, "les commissions demandent le droit nets (et Secret ou Taxi, jamais ZTP)");
-  assert.match(vue, /voitCommissions \? sectionCommissions\(\{ rafraichir, ecrit \}\) : null/);
+  assert.match(vue, /voitCommissions \? sectionCommissions\(\{ rafraichir, ecrit, cx, compte: \(r\) => dans\(r\.date_service\), integre \}\) : null/);
   const s = source("views/encaisser-commissions.mjs");
   assert.match(s, /if \(!ecrit\) return h\("li"/, "sans le droit d'écrire, pas de case à cocher");
   assert.match(s, /ecrit \? barre : null/, "ni de barre « Encaisser la sélection »");
@@ -211,7 +213,8 @@ test("l'écran : nets et commissions seulement avec le droit, encaissement seule
   assert.match(s, /if \(envoiEnCours\) return;/, "un second envoi pendant le premier est ignoré");
   assert.match(s, /bouton\.disabled = true;/, "le bouton est bloqué pendant l'envoi");
   assert.match(s, /if \(n && n\.commission_recue_le\) continue;/, "un service réglé entre-temps n'est pas encaissé une seconde fois");
-  assert.match(s, /if \(etat\.entiteId !== entite\) \{/, "une feuille ouverte dans une entreprise n'écrit jamais dans une autre");
+  assert.match(s, /const perimee = \(\) => \(integre \? !cx\.accessible\(\) : etat\.entiteId !== cx\.id\);/);
+  assert.equal(s.match(/if \(perimee\(\)\) \{/g).length, 2, "une feuille ouverte dans une entreprise n'écrit jamais dans une autre");
   assert.match(s, /f\.reste !== b\.d\.reste \|\| f\.dejaRecu !== b\.d\.dejaRecu/, "un dossier qui a bougé depuis l'ouverture n'est pas encaissé sur des chiffres périmés");
   assert.match(s, /if \(ecrites\) faits\+\+;/, "un dossier dont rien n'a été écrit n'est pas annoncé encaissé");
   assert.match(s, /\{ ecartees, ajd \}/, "les dossiers annulés sont écartés");

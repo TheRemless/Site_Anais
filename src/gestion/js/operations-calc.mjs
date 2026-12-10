@@ -3,8 +3,9 @@
 
 import { langueActive, N_ } from "./i18n.mjs";
 import { chiffres, estLigneSupplement, estLigneOption, ligneOption, prefixeProgramme, libelleClient, libelleUnite, quantiteParDefaut } from "./partenaires-calc.mjs";
-import { SUR_PLACE, CHEZ_NOUS, modeReglement, montantLigne, nombreTexte } from "./calc.mjs";
+import { SUR_PLACE, CHEZ_NOUS, commissionNulle, modeReglement, montantLigne, nombreTexte } from "./calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
+import { sortieBanque } from "./sortie-banque-calc.mjs";
 import { langueDocuments } from "./documents-reglages-calc.mjs";
 import { estRetourDepart, trajetPourChauffeur, DROPOFF_RETOUR } from "./trajet-calc.mjs";
 import { siegesLus, siegesAnglais } from "./sieges-calc.mjs";
@@ -45,7 +46,8 @@ export function rolesDuService(lignes, langue = "en") {
   const mots = { driver: fr ? ["conducteur", "conducteurs"] : ["driver", "drivers"], passenger: fr ? ["passager", "passagers"] : ["passenger", "passengers"] };
   return ["driver", "passenger"].filter((k) => compte[k] > 0).map((k) => `${compte[k]} ${mots[k][compte[k] > 1 ? 1 : 0]}`).join(" + ");
 }
-export function reservationsDepuisDocument(doc, { existantes = [], uid = nouvelId, regleDe = null, prestationDe = null } = {}) {
+// `venteEtrangere` : le document est dans une autre devise que l'entreprise, aucune commission ne se calcule d'après son prix (migration 285).
+export function reservationsDepuisDocument(doc, { existantes = [], uid = nouvelId, regleDe = null, prestationDe = null, venteEtrangere = false } = {}) {
   const deja = new Set(existantes.flatMap((r) => [r.ligne_id, ...((r.details && r.details.lignes_ids) || [])]));
   const groupes = new Map();
   const lignesDoc = (doc.contenu && doc.contenu.lignes) || [];
@@ -112,7 +114,7 @@ export function reservationsDepuisDocument(doc, { existantes = [], uid = nouvelI
       // le net prévu reste vide plutôt que la somme des seuls nets connus. Le service apparaît alors dans « À vérifier ».
       net: netCompletDe(g) ? g.net : null,
       // Service payé sur place : la commission attendue se calcule d'après la règle du partenaire (`regleDe(partenaire_id)`), seulement quand elle est connue.
-      ...commissionDuGroupe(g, l, regleDe),
+      ...commissionDuGroupe(venteEtrangere ? { ...g, vente: null } : g, l, regleDe),
       // Les personnes viennent des participants gardés sur la ligne : celles du dossier ne les remplacent pas.
       ...(participants ? { participants: true } : {}),
     };
@@ -155,6 +157,9 @@ export function dateTexte(iso, langue = langueActive()) {
 // Langue de ce que voit le client : la langue des documents de l'entreprise (réglage `documents.langue`, lot L7), jamais déduite du
 // libellé de la facture.
 export const langueClient = (regl) => langueDocuments(regl);
+// La langue d'un message au client qui dit ce qui arrive à son voyage (annulation de la fiche et de l'Assistant) : celle de l'entreprise, comme les modèles
+// WhatsApp (décision du 06.12.2026). Agence (sur mesure) en français, excursions et taxi en anglais, quelle que soit la langue réglée pour les documents.
+export const langueMessageEntreprise = (regl) => (!regl || !regl.fonctionnement || regl.fonctionnement === "sur_mesure" ? "fr" : "en");
 
 // Remplit les {variables} d'un gabarit ; une variable inconnue reste telle quelle, une variable vide disparaît.
 export function remplirGabarit(texte, vars = {}) {
@@ -329,28 +334,38 @@ export function agenda(reservations, ajd, ecartees = new Set(), { netDe = () => 
 
 // Dû aux partenaires : par partenaire et par mois du service, hors annulées. `netDe(r)` renvoie la ligne de nets ou null.
 // La marge n'est calculée que sur les réservations dont le net est connu : une vente sans net ne doit pas gonfler la marge.
-export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
+// `venteDe(r, net)` : le prix de vente dans la devise de l'entreprise, ou null quand le dossier est dans une autre devise et que le prix
+// converti manque (migration 285) : le service compte dans le dû, jamais dans « Vendu » ni dans la marge.
+export function duParPartenaire(reservations, netDe, ecartees = new Set(), venteDe = (r, _net) => Number(r.montant_vente) || 0) {
   const groupes = new Map();
   for (const r of reservations) {
     // Un service payé sur place au prestataire ne lui est rien dû : c'est lui qui nous reverse une commission (voir commissionsARecevoir).
     if (r.statut === "annule" || ecartees.has(r.dossier_id) || r.paye_sur_place) continue;
     const mois = (r.date_service || "").slice(0, 7) || "sans-date";
     const cle = `${r.partenaire_id || ""}|${mois}`;
-    const g = groupes.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
+    const g = groupes.get(cle) || { partenaire_id: r.partenaire_id || null, mois, nb: 0, vente: 0, venteAvecNet: 0, netMarge: 0, autreDevise: 0, net_prevu: 0, net_paye: 0, sansNet: 0, reste: 0, trop: 0, payeSansNet: 0, sorti_banque: 0, reservations: [] };
     const n = netDe(r);
     g.nb++;
-    g.vente += Number(r.montant_vente) || 0;
+    const vente = venteDe(r, n);
+    if (vente === null) g.autreDevise++;
+    else g.vente += vente;
     if (n && n.net_prevu !== null && n.net_prevu !== undefined) {
       g.net_prevu += Number(n.net_prevu);
-      g.venteAvecNet += Number(r.montant_vente) || 0;
+      if (vente !== null) {
+        g.venteAvecNet += vente;
+        g.netMarge += Number(n.net_prevu);
+      }
     } else g.sansNet++;
-    // Banque (migration 217, RB-02) : `n.sorti_banque`, ce que la banque a déjà sorti pour ce net. Le payé montré est le PLUS GRAND du
-    // net noté payé et de la sortie en banque, jamais leur somme. `sorti_banque` : ce que la banque prouve là où elle dépasse le noté.
-    const note = n && n.net_paye !== null && n.net_paye !== undefined ? Number(n.net_paye) : 0;
-    const sorti = (n && Number(n.sorti_banque)) || 0;
-    const montre = Math.max(note, sorti);
+    // Banque (migration 217, RB-02) : `n.sorti_banque`, ce que la banque a déjà sorti pour ce net. sortieBanque dit ce qui compte comme
+    // payé (jamais la somme du noté et de la sortie quand c'est le même argent, jamais la sortie seule quand un paiement d'un autre
+    // montant est noté à la main) ; `sorti_banque` : la part de la sortie que rien de noté n'explique.
+    const sb = sortieBanque(n);
+    const montre = sb.montre;
     g.net_paye += montre;
-    if (sorti > note) g.sorti_banque += sorti;
+    // Comme la ligne du service (ligneAPayer) : une sortie qui ne fait que confirmer un service soldé ne se signale pas.
+    const prevuN = n && n.net_prevu !== null && n.net_prevu !== undefined ? Number(n.net_prevu) : null;
+    const muette = sb.question && (prevuN === null || (prevuN - montre <= 0 && Math.min(sb.attend, prevuN - sb.banque) - sb.main <= 0));
+    if (!muette) g.sorti_banque += sb.attend;
     // Le reste se compte service par service : un service payé plus que son net ne masque pas ce qui reste dû sur un autre.
     if (n && n.net_prevu !== null && n.net_prevu !== undefined) g.reste += Math.max(0, Number(n.net_prevu) - montre);
     // Ce qui ne rentre plus dans le reste (relecture R404-03) : payé au-delà du net prévu, ou payé sans net prévu. Montré à part.
@@ -360,7 +375,7 @@ export function duParPartenaire(reservations, netDe, ecartees = new Set()) {
     groupes.set(cle, g);
   }
   return [...groupes.values()]
-    .map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), marge: arr(g.venteAvecNet - g.net_prevu) }))
+    .map((g) => ({ ...g, vente: arr(g.vente), net_prevu: arr(g.net_prevu), net_paye: arr(g.net_paye), reste: arr(g.reste), trop: arr(g.trop), payeSansNet: arr(g.payeSansNet), sorti_banque: arr(g.sorti_banque), netMarge: arr(g.netMarge), marge: arr(g.venteAvecNet - g.netMarge) }))
     .sort((a, b) => b.mois.localeCompare(a.mois) || (b.reste - a.reste));
 }
 
@@ -385,7 +400,7 @@ export function commissionsARecevoir(reservations, netDe, ecartees = new Set()) 
     g.commission_prevue += prevue || 0;
     g.commission_recue += recue;
     if (reglee) g.ecart += recue - (prevue || 0);
-    else {
+    else if (!commissionNulle(n)) {
       g.reste += (prevue || 0) - recue;
       g.nbARecevoir++;
     }
@@ -445,7 +460,7 @@ export function commissionPrevue(regle, { vente = null, net = null, adultes = 0,
 export const correctionEnVigueur = (n) =>
   !!(n && n.commission_corrigee_le) && n.commission_apres_correction !== null && n.commission_apres_correction !== undefined && n.commission_prevue !== null && n.commission_prevue !== undefined && Math.round(Number(n.commission_prevue) * 100) === Math.round(Number(n.commission_apres_correction) * 100);
 
-export function recalculerCommissions(reservations, { regleDe, netDe = () => null, ecartees = new Set() }, { partenaireId = null, seulementVides = false } = {}) {
+export function recalculerCommissions(reservations, { regleDe, netDe = () => null, ecartees = new Set(), etrangere = () => false }, { partenaireId = null, seulementVides = false } = {}) {
   const changements = [];
   // Commissions déjà reçues dont la valeur prévue s'écarte de la règle : signalées à l'écran, jamais modifiées.
   const ecartsRecus = [];
@@ -459,14 +474,14 @@ export function recalculerCommissions(reservations, { regleDe, netDe = () => nul
     // pas, et ne la signale pas non plus comme un écart, même une fois reçue.
     if (correctionEnVigueur(n)) { inchanges++; continue; }
     if (n.commission_recue_le) {
-      const attendue = commissionPrevue(regleDe(r.partenaire_id || null), { vente: r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number((r.personnes || {}).adultes) || 0, enfants: Number((r.personnes || {}).enfants) || 0 });
+      const attendue = commissionPrevue(regleDe(r.partenaire_id || null), { vente: etrangere(r) ? null : r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number((r.personnes || {}).adultes) || 0, enfants: Number((r.personnes || {}).enfants) || 0 });
       if (attendue !== null && n.commission_prevue !== null && n.commission_prevue !== undefined && Math.round(Number(n.commission_prevue) * 100) !== Math.round(attendue * 100)) ecartsRecus.push({ reservation: r, prevue: Number(n.commission_prevue), attendue, recue: n.commission_recue === null || n.commission_recue === undefined ? null : Number(n.commission_recue) });
       continue;
     }
     const avant = n.commission_prevue === undefined ? null : n.commission_prevue;
     if (seulementVides && avant !== null) continue;
     const p = r.personnes || {};
-    const apres = commissionPrevue(regleDe(r.partenaire_id || null), { vente: r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 });
+    const apres = commissionPrevue(regleDe(r.partenaire_id || null), { vente: etrangere(r) ? null : r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 });
     if (apres === null) { impossibles++; continue; }
     if (avant !== null && Math.round(Number(avant) * 100) === Math.round(apres * 100)) { inchanges++; continue; }
     changements.push({ reservation: r, avant, apres });
@@ -733,7 +748,11 @@ export function typeVoucherDeduit(reservation, prestation, partenaire = null, tr
   if (f === "location") return "location";
   if (f === "activite") return "activite";
   // Une excursion à la journée en taxi (VIP Taxi) est une activité, pas un transfert.
-  if (f === "excursion") return /taxi|van/i.test((prestation && prestation.groupe) || "") ? "activite" : "bateau";
+  // Un tour par la route (taxi, van, songthaew, voiture) n'est jamais un tour en bateau : le groupe OU le libellé du tarif le dit, ou la fiche de son
+  // partenaire (« Land transfers and taxis »). INV-2026-097 (09.12.2026) : « Island Day Tour by private Songthaew » de Mr Palm sortait en voucher de bateau.
+  // Un indice de bateau l'emporte (« Phi Phi by speedboat, hotel pickup by van » reste un bateau).
+  if (f === "excursion" && /speed ?boat|long-?tail|ferry|catamaran|snorkel|\bboat|bateau/i.test(g)) return "bateau";
+  if (f === "excursion") return /taxi|\bvan\b|minivan|songthaew|sawngthaew|tuk-?tuk|\bjeep\b/i.test(g) || (partenaire && /land transfer/i.test(String(partenaire.categorie || ""))) ? "activite" : "bateau";
   if (/speedboat|ferry/i.test(reservation.libelle || "")) return "billet";
   return /transfer|taxi|van|→|^round trip from\b/i.test(reservation.libelle || "") ? "transfert" : "activite";
 }
@@ -776,7 +795,7 @@ export function statutPaiementVoucher({ total = 0, recu = 0, surPlace = false } 
 //      Un remboursement saisi baisse le reçu : l'alerte disparaît, le reste ne devient jamais négatif.
 // `reservations` : celles du dossier. Rend { parts: { [id]: { verse, reste } }, excedent, a_rembourser, trop_percu }.
 const arr2 = (x) => Math.round(x * 100) / 100;
-export function imputationDossier({ total = 0, recu = 0, reservations = [], annule = false } = {}) {
+export function imputationDossier({ total = 0, recu = 0, reservations = [], annule = false, garde = 0 } = {}) {
   let libre = arr2(Math.max(0, (Number(recu) || 0) - Math.max(0, Number(total) || 0)));
   const parts = {};
   // Dossier annulé (même sans annuler ses services) : rien n'est imputé, tout ce qui dépasse est à rembourser.
@@ -790,6 +809,8 @@ export function imputationDossier({ total = 0, recu = 0, reservations = [], annu
     parts[r.id] = { verse, reste: arr2(prix - verse) };
   }
   const annulation = !!annule || (reservations || []).some((r) => r && statutReservation(r.statut) === "annule");
+  // Le montant que la personne a décidé de garder (migration 266, « Garder le reste ») sort de l'alerte, jamais du reçu.
+  libre = arr2(Math.max(0, libre - (Number(garde) || 0)));
   return { parts, excedent: libre, a_rembourser: annulation ? libre : 0, trop_percu: annulation ? 0 : libre };
 }
 
@@ -1809,20 +1830,29 @@ export function contenuSansReservation(contenu, r, { nomPartenaire = () => "" } 
 }
 
 // ---- Contrôles avant d'envoyer un voucher ------------------------------------------------------------------------
-// Ce qui manque ou reste à vérifier sur la réservation. Renvoie des codes ; l'écran les traduit. Un voucher peut être envoyé quand même.
+// Ce qui manque ou reste à vérifier sur la réservation. Renvoie des codes ; l'écran les traduit. Un voucher peut être envoyé quand même, sauf s'il porte
+// « sans_lieu » (D20, 06.12.2026) : le lieu de pickup manque et rien ne s'imprimerait à sa place. « Rempli » veut dire au moins une lettre ou un chiffre (ni
+// espaces, ni tiret, ni caractère invisible). « lieu_adresse_client » (le voucher imprime l'hôtel de la fiche) reste un avertissement. Une location n'a pas de
+// pickup ; un billet ou une activité sans heure de pickup n'en imprime aucun : rien ne manque, « sans_heure » le dit. Une seule lecture pour tous les chemins.
+export const lieuRenseigne = (v) => /[\p{L}\p{N}]/u.test(String(v ?? ""));
 export function controlesVoucher(r, client = {}, type = "") {
   const codes = [];
   if (r.statut !== "confirme") codes.push("non_confirmee");
   if (!r.date_service) codes.push("sans_date");
   if (type !== "location") {
-    if (!String(r.heure_pickup || "").trim()) codes.push("sans_heure");
+    if (!lieuRenseigne(r.heure_pickup)) codes.push("sans_heure");
     // L'adresse d'une fiche partagée par une autre entreprise (ZTP) n'est pas un hôtel : le voucher n'a alors pas de lieu.
-    if (!String(r.lieu_pickup || "").trim()) codes.push(adresseHotel(client, r.entite_id).trim() ? "lieu_adresse_client" : "sans_lieu");
+    if (!lieuRenseigne(r.lieu_pickup)) {
+      if (lieuRenseigne(adresseHotel(client, r.entite_id))) codes.push("lieu_adresse_client");
+      else if (!((type === "billet" || type === "activite") && codes.includes("sans_heure"))) codes.push("sans_lieu");
+    }
   }
   // Retour au point de départ sans programme : le chauffeur ne saurait pas ce qui est prévu.
   if (estRetourDepart(r) && !String((r.details || {}).programme_trajet || "").trim()) codes.push("sans_programme");
   return codes;
 }
+// Le voucher est-il bloqué (D20) ? Vrai quand le lieu de pickup manque.
+export const voucherBloque = (r, client = {}, type = "") => controlesVoucher(r, client, type).includes("sans_lieu");
 
 // ---- Feuille du jour ---------------------------------------------------------------------------------------------
 // Les réservations d'une date, par partenaire, pour le chauffeur ou le capitaine : heure, client, téléphone, hôtel, personnes, prestation.

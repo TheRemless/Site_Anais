@@ -286,7 +286,8 @@ export function lireConfirmation(texte, { aujourdhui = "" } = {}) {
     else if (champ === "prix") {
       // Un seul montant : lu. Plusieurs nombres (« 2 cars x 1500 THB ») : gardé tel quel, l'écran demande le total au lieu de deviner.
       const nombres = v.match(/\d[\d.,'’]*/g) || [];
-      const n = nombres.length === 1 ? prixSaisi(nombres[0]) : null;
+      // La ponctuation qui suit le nombre dans la phrase (« 2,700. », « 2700.- ») n'en fait pas partie.
+      const n = nombres.length === 1 ? prixSaisi(nombres[0].replace(/[.,'’]+$/, "")) : null;
       valeurs.prix = n === null ? v : String(n);
     } else if (champ === "dropoff") {
       const r = lireAllerRetour(v);

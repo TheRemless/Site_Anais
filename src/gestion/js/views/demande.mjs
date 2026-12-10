@@ -7,25 +7,33 @@ import { etat, exemple, entiteActive, reglages, modeExcursions, modeTaxi, nomPar
 import { h, modal, toast, champ } from "../ui.mjs";
 import { aujourdhui, formatMontant } from "../calc.mjs";
 import { lireDuTexte, demandeEnregistree, serviceCree, offresDuService, decouperServices, varsReponse, langueReponse, notesDemande, siegesDemande, separerNom, clientsProches } from "../demande-calc.mjs";
-import { lignesDepuisTrajet, ligneDepuisPrestation, chiffres, quantiteParDefaut, nettoyerTelephone, libelleUnite } from "../partenaires-calc.mjs";
-import { appliquerModeParDefaut, lieuParDefaut } from "../operations-calc.mjs";
+import { chiffres, nettoyerTelephone, libelleUnite } from "../partenaires-calc.mjs";
+import { lieuParDefaut } from "../operations-calc.mjs";
 import { ouvrirMessage } from "./messages.mjs";
 import { choisirPrestation } from "./choix-prestation.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
 import { creerDossierExcursions, langueDocuments, refProposee, refExiste, refDefinitive } from "./creation-excursions.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { servicesCreation, serviceDeLecture, saisieInitiale, reservationDuService, hotelDuClient as hotelDuClientCalc, boutsDuTrajet, trajetIncomplet, siegesIncomplets, siegesEnTrop, ligneRetourDepart, ligneTransfertPrive, champsCreation, avecSensLu, lieuxAVerifierFiche } from "../creation-voucher-calc.mjs";
+import { servicesCreation, serviceDeLecture, saisieInitiale, reservationDuService, hotelDuClient as hotelDuClientCalc, boutsDuTrajet, trajetIncomplet, siegesIncomplets, siegesEnTrop, ligneRetourDepart, champsCreation, avecSensLu, lieuxAVerifierFiche, avecChauffeurLignes, lignesDeLOffre, ligneHorsCatalogue } from "../creation-voucher-calc.mjs";
 import { lieuxExiges } from "../agent-calc.mjs";
 import { siegesLus, siegesTotal, siegesAChoisir } from "../sieges-calc.mjs";
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { badgeConfiance } from "./assistant-demande.mjs";
 import { offresRecalculees, lignesAuPrixCarte } from "../assistant-calc.mjs";
-import { RETOUR_DEPART, dureeFrancais } from "../trajet-calc.mjs";
+import { RETOUR_DEPART, dureeFrancais, estRetourDepartDetails } from "../trajet-calc.mjs";
+import { appliquerAuxLignes, retourDuService, sontAllerRetour, serviceCarteDeFiche, valeursDeFiche } from "../decisions-service-calc.mjs";
+import { blocDecisions } from "./decisions-service.mjs";
+import { propositionDepuisCarte } from "../agent-calc.mjs";
+import { propositionVersDemande } from "../assistant-calc.mjs";
 import { partenaireDeTaxi, chauffeurRegle } from "../voucher-rapide-calc.mjs";
 import { imposerTotal, estCarnet } from "../demandes-site-calc.mjs";
 import { refDeLaPage } from "../carnet-colle.mjs";
 import { telephoneDepuisWhatsApp, entreprisesVoisines } from "../telephone-carte-calc.mjs";
+import { entreeMontant, montrerCompris } from "./champ-montant.mjs";
+// La fenêtre « Modifier » d'une demande du site arrive avec celle-ci : un fichier à part, pas un point de chargement de plus.
+export { ouvrirModifier } from "./demandes-site-modifier.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { verifierTelephoneClient, messageTelephone } from "../client-calc.mjs";
 
 // Le plus long qu'une validation d'un geste attend la liste des hôtels situés avant de créer le dossier.
@@ -53,6 +61,13 @@ const AVERTISSEMENTS = {
   enfant_non_compte: N_("Tarif par adulte sans prix enfant : les enfants ne sont pas comptés."),
   supplement_a_definir: N_("Prix de la personne supplémentaire à définir dans la base : le prix ne compte que la base."),
   groupe_hors_tranche: N_("Le groupe ne tient dans aucune tranche de ce tarif : prix à vérifier avec le prestataire."),
+  // Radeaux privés (radeaux-calc.mjs) et compte d'enfants corrigé à la main.
+  radeau_libre: N_("Message libre : vérifiez la taille du groupe et le repas."),
+  radeau_autre_tranche: N_("Ce prix de radeau ne couvre pas la taille du groupe : choisissez la bonne tranche."),
+  radeau_repas: N_("Avec ou sans repas : le message n'est pas clair pour ce radeau, vérifiez avec le client."),
+  radeau_ages: N_("Âges des enfants à vérifier : sur un radeau, un enfant de moins de 3 ans ne compte pas."),
+  radeau_personnes: N_("Nombre de personnes inconnu : le prix d'un radeau dépend de la taille du groupe."),
+  compte_modifie: N_("Nombre d'enfants corrigé : les âges du message ne comptent plus, vérifiez la tranche."),
   // Revue de la PR 307 : le prix de la carte valait pour d'autres personnes.
   extra_sans_tarif: N_("Extra demandé mais aucune ligne créée (tarif absent de la base ou extra impossible pour cette sortie). Vérifiez, puis ajoutez-le à la main avec « Ajouter un service » si besoin."),
   prix_carte_personnes: N_("Le nombre de personnes a changé : le prix repart du catalogue. Vérifiez le prix convenu dans la conversation."),
@@ -97,38 +112,13 @@ const ERREURS_LIEUX = {
 };
 
 // Quantité d'une prestation selon son unité (les bébés ne comptent pas).
-const quantite = (p, d) => quantiteParDefaut(p.unite, d);
-
-// Chaque service prend le mode de règlement habituel de son partenaire (chez nous ou sur place).
+// Chaque service prend le mode de règlement habituel de son partenaire (chez nous ou sur place). Les lignes se construisent dans
+// creation-voucher-calc.mjs (lignesDeLOffre), que la simulation de l'Assistant appelle aussi.
 // Chez Taxi, une ligne du catalogue sans partenaire est une course du chauffeur réglé, comme un transfert hors catalogue de cette fiche et une
 // carte « reservation » (chauffeurCarte) : relecture de la PR 332, la carte « dossier » créait la course sans chauffeur.
-function avecChauffeur(lignes) {
-  const p = modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null;
-  return p ? lignes.map((l) => (l && l.kind === "ligne" && !l.partenaire_id ? { ...l, partenaire_id: p.id } : l)) : lignes;
-}
-function lignesDe(offre, d, langue, devise) {
-  return appliquerModeParDefaut(avecChauffeur(lignesBrutes(offre, d, langue, devise)), partenaireDe);
-}
-
-function lignesBrutes(offre, d, langue, devise) {
-  if (offre.genre === "trajet") return lignesDepuisTrajet(offre.source, netTrajet(offre.source), { langue, date: d.date, adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants, compagnie: "" });
-  // Les véhicules du devis calculé par Nani (offre.vehicules, assistant-calc.mjs avecVehicules) : la ligne en prend la quantité.
-  const adulte = ligneDepuisPrestation(offre.source, netPrestation(offre.source), { langue, date: d.date, qte: offre.vehicules || (offre.enfant ? d.adultes || 1 : quantite(offre.source, d)), devise });
-  // Prix de base pour 1 ou 2 personnes, puis une ligne de supplément par personne en plus (aucune ligne à une ou deux personnes).
-  const supplement = offre.supplement ? [ligneDepuisPrestation(offre.supplement.source, netPrestation(offre.supplement.source), { langue, date: d.date, qte: offre.supplement.qte, devise })] : [];
-  // Extras du site qui ont un tarif (Add Koh Kradan) et options de la carte de l'Assistant (26.11.2026) : une ligne chacun, rattachée à la
-  // ligne du service (`option_de`) : une seule réservation, un seul voucher. Un prix venu de la carte remplace le prix unitaire du catalogue.
-  const extras = (offre.extras || []).map((x) => {
-    const l = ligneDepuisPrestation(x.source, netPrestation(x.source), { langue, date: d.date, qte: x.qte, devise });
-    const prix = x.unitaire !== null && x.unitaire !== undefined && x.unitaire !== "" && Number.isFinite(Number(x.unitaire)) ? { unite: Math.round(Number(x.unitaire) * 100) / 100 } : {};
-    return { ...l, ...prix, option_de: adulte.id };
-  });
-  if (!offre.enfant) return [adulte, ...supplement, ...extras];
-  // Une ligne par adulte et une ligne enfant au même nom : elles donnent une seule réservation, comme pour un trajet.
-  const en = langue === "en";
-  const e = ligneDepuisPrestation(offre.enfant, netPrestation(offre.enfant), { langue, date: d.date, qte: d.enfants, devise });
-  return [adulte, { ...e, libelle: `${adulte.libelle}, ${en ? "child" : "enfant"}`, intro: `(${en ? "per child" : "par enfant"})` }, ...supplement, ...extras];
-}
+const chauffeurDeTaxi = () => (modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null);
+const avecChauffeur = (lignes) => avecChauffeurLignes(lignes, chauffeurDeTaxi());
+const lignesDe = (offre, d, langue, devise) => lignesDeLOffre(offre, d, { langue, devise, netPrestation, netTrajet, partenaireDe, chauffeur: chauffeurDeTaxi() });
 
 // L'hôtel du client connu : la première ligne de son adresse (« Hotel Sunset, Room 12 » → « Hotel Sunset »).
 // L'hôtel noté sur la fiche. Une fiche partagée par une autre entreprise (ZTP) porte une adresse postale : pas d'hôtel.
@@ -245,7 +235,60 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   // Lignes prises à la main : la date corrigée sur la ligne du service passe aux lignes (elle date la réservation), sauf si le service n'a pas de date.
   // Une offre au prix de la carte (prix venu de la conversation) : ses lignes prennent ce prix (assistant-calc.mjs, lignesAuPrixCarte).
   // Les lignes prises avec « Choisir dans la base » reçoivent aussi le chauffeur réglé chez Taxi (avecChauffeur, relecture de la PR 332).
-  const lignesDuService = (sv, offre) => (sv.lignesCustom ? avecChauffeur(sv.lignesCustom.map((l) => ({ ...l, titre: l.kind === "texte" ? undefined : l.libelle, ...(l.kind !== "texte" && sv.date ? { date_service: sv.date } : {}) }))) : offre ? lignesAuPrixCarte(lignesDe(offre, { date: sv.date, adultes: sv.adultes, enfants: sv.enfants }, langue, devise), offre.prixCarte) : []);
+  const lignesBrutesDuService = (sv, offre) => (sv.lignesCustom ? avecChauffeur(sv.lignesCustom.map((l) => ({ ...l, titre: l.kind === "texte" ? undefined : l.libelle, ...(l.kind !== "texte" && sv.date ? { date_service: sv.date } : {}) }))) : offre ? lignesAuPrixCarte(lignesDe(offre, { date: sv.date, adultes: sv.adultes, enfants: sv.enfants }, langue, devise), offre.prixCarte) : []);
+  const lignesDuService = (sv, offre) => appliquerAuxLignes(lignesBrutesDuService(sv, offre), valeursDeLaFiche(sv, offre), contexteDecisions());
+
+  // ---- Les décisions d'un service venu d'une carte de l'Assistant (lot D) --------------------------------------------------------
+  const contexteDecisions = () => ({ prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null });
+  const valeursDeLaFiche = (sv, offre) => valeursDeFiche(sv, offre, contexteDecisions());
+  function choisirDecision(sv, cle, valeur) {
+    sv.decisions = { ...sv.decisions, [cle]: valeur };
+    if (cle === "sens") {
+      const s = sv.saisie || (sv.saisie = {});
+      const details = { ...(s.details || {}) };
+      if (valeur === RETOUR_DEPART) (details.type_trajet = RETOUR_DEPART), delete details.drop_off;
+      else delete details.type_trajet, delete details.programme_trajet, delete details.duree_h;
+      s.details = details;
+      sv.cleVoucher = null;
+      if (valeur === "aller_retour" && !sv.retourAjoute && !sv.retourDe) ajouterRetour(sv);
+      if (valeur !== "aller_retour") retirerRetour(sv);
+      if (sv.transfertLibre) majLigneLibre(sv);
+    }
+    majService(sv);
+    majTotal();
+  }
+  // Le second trajet d'un aller-retour, comme le ferait la carte : visible, à compléter (date, prix s'il n'y a pas de tarif).
+  function ajouterRetour(sv) {
+    const { offre } = etatDe(sv);
+    const ret = retourDuService({ ...serviceCarteDeFiche(sv, offre), libelle: "" }, contexteDecisions());
+    const { services: lus } = propositionVersDemande(propositionDepuisCarte({ services: [ret] }), contexte());
+    const neuf = nouveauService({ ...serviceDeLecture({ ...lus[0], offresIA: lus[0].offres }), adultes: sv.adultes, enfants: sv.enfants, retourDe: sv.id });
+    sv.retourAjoute = neuf;
+  }
+  // Les deux trajets d'un aller-retour déjà sur la carte : liés, pour que « Aller simple » retire le retour et n'en ajoute pas un troisième.
+  function lierAllersRetours() {
+    const ar = services.filter((x) => x.decisions && x.decisions.sens === "aller_retour");
+    for (const aller of ar) {
+      if (aller.retourDe || aller.retourAjoute) continue;
+      const retour = ar.find((x) => x !== aller && !x.retourDe && !x.retourAjoute && sontAllerRetour(serviceCarteDeFiche(aller, etatDe(aller).offre), serviceCarteDeFiche(x, etatDe(x).offre)));
+      if (retour) (aller.retourAjoute = retour), (retour.retourDe = aller.id);
+    }
+  }
+  function retirerRetour(sv) {
+    const r = sv.retourAjoute;
+    if (!r) return;
+    sv.retourAjoute = null;
+    const i = services.indexOf(r);
+    if (i >= 0) services.splice(i, 1);
+    r.noeuds.li.remove();
+  }
+  function majDecisions(sv, offre) {
+    const n = sv.noeuds.decisions;
+    if (!n) return;
+    const v = valeursDeLaFiche(sv, offre);
+    if (!v) return;
+    n.replaceChildren(blocDecisions({ v, prefixe: `svc${sv.id}-d`, partenaires: etat.db.partenaires, voirPartenaires: peut("partenaires.lire"), surChoix: (cle, valeur) => choisirDecision(sv, cle, valeur), aide: v.sens === "aller_retour" && sv.retourAjoute ? tr("Le retour est ajouté plus bas : vérifiez sa date et son prix.") : "" }));
+  }
   // Le partenaire du service : celui de l'offre, ou de la première ligne prise dans la base. Sa grille de pickup donne les zones.
   const partenaireDeOffre = (sv, offre) => (sv.lignesCustom ? (sv.lignesCustom.find((l) => l.partenaire_id) || {}).partenaire_id : offre && offre.source && offre.source.partenaire_id) || "";
   const partenaireDuService = (sv) => partenaireDeOffre(sv, sv.lignesCustom ? null : etatDe(sv).offre);
@@ -258,7 +301,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     if (!modeTaxi()) return [];
     const ligne = sv.lignesCustom ? sv.lignesCustom.find((l) => l.prestation_id) : null;
     const o = sv.transfertLibre ? null : ligne ? { genre: "prestation", id: ligne.prestation_id } : offre ? { genre: offre.genre, id: offre.id } : null;
-    const exiges = sv.retourDepart ? { pickup: true, dropoff: false } : lieuxExiges({ offre: o }, { prestations: etat.db.prestations, taxi: true });
+    const exiges = sv.retourDepart || estRetourDepartDetails((sv.saisie && sv.saisie.details) || {}) ? { pickup: true, dropoff: false } : lieuxExiges({ offre: o }, { prestations: etat.db.prestations, taxi: true });
     const entree = reservationDe(sv, offre);
     // Excursion (aller-retour) ou retour au départ : sans autre lieu dit, le pickup est l'hôtel du client, comme sur master (lieuParDefaut) ;
     // un client connu n'est pas bloqué à tort. Jamais pour une course : son pickup vient du message, de la carte ou de Nani.
@@ -315,6 +358,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     else if (offre && offre.avertissement === "age_enfant_sans_tarif" && offre.bareme) alertes.push(tr("Cette sortie n'a pas de tarif enfant : un enfant de moins de {min} ans n'a aucun tarif propre. Vérifiez avec le partenaire.", { min: offre.bareme.min }));
     else if (offre && offre.avertissement === "age_enfant" && offre.bareme) alertes.push(tr("Âge d'un enfant hors du barème de cette sortie ({min} à {max} ans) : vérifiez le tarif avec le partenaire.", { min: offre.bareme.min, max: offre.bareme.max }));
     else if (offre && offre.avertissement && AVERTISSEMENTS[offre.avertissement]) alertes.push(tr(AVERTISSEMENTS[offre.avertissement]));
+    for (const code of (offre && offre.aussi) || []) if (AVERTISSEMENTS[code]) alertes.push(tr(AVERTISSEMENTS[code]));
     // Un extra demandé qui ne crée aucune ligne (sans tarif en base, ou impossible pour la sortie) : dit EN PLUS de l'avertissement ci-dessus (un groupe hors tranche ne le cache pas).
     if (offre && offre.extrasManquants && offre.extrasManquants.length) alertes.push(tr(AVERTISSEMENTS.extra_sans_tarif));
     if (sv.copie) alertes.push(tr("Même service, autre date."));
@@ -339,7 +383,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     // Retour au point de départ à prix tapé : le titre garde le champ du prix (les lignes prises dans la base, elles, ont le cas général).
     if (sv.retourDepart && (!sv.lignesCustom || sv.ligneRetour)) n.titre.append(h("strong", null, tr("Retour au point de départ")), h("span", { class: "dsv-detail" }, texteRetour(sv)), prixRetour(sv), h("button", { class: "lien", type: "button", onclick: () => choisirDansBase(sv) }, tr("Choisir dans la base")));
     // Transfert privé hors catalogue lu par l'assistant : départ et arrivée déjà posés, le prix convenu se tape ici.
-    else if (sv.transfertLibre && (!sv.lignesCustom || sv.ligneLibre)) n.titre.append(h("strong", null, tr("Transfert privé hors catalogue")), h("span", { class: "dsv-detail" }, texteLibre(sv)), prixLibre(sv), h("button", { class: "lien", type: "button", onclick: () => choisirDansBase(sv) }, tr("Choisir dans la base")));
+    else if (sv.transfertLibre && (!sv.lignesCustom || sv.ligneLibre)) n.titre.append(h("strong", null, sv.transfertLibre.activite ? tr("Activité hors catalogue") : tr("Transfert privé hors catalogue")), h("span", { class: "dsv-detail" }, texteLibre(sv)), prixLibre(sv), h("button", { class: "lien", type: "button", onclick: () => choisirDansBase(sv) }, tr("Choisir dans la base")));
     else if (sv.lignesCustom) n.titre.append(h("strong", null, offre.titre), h("button", { class: "lien", type: "button", onclick: () => choisirDansBase(sv) }, tr("Ajouter une ligne")));
     else if (!offres.length) n.titre.append(h("strong", { class: "a-preciser" }, tr("À préciser")), h("span", { class: "dsv-phrase" }, `« ${sv.phrase.length > 90 ? `${sv.phrase.slice(0, 90)}…` : sv.phrase} »`), h("button", { class: "secondaire petit", type: "button", onclick: () => choisirDansBase(sv) }, tr("Choisir dans la base")));
     else if (offres.length === 1) n.titre.append(h("strong", null, offres[0].titre), h("span", { class: "dsv-detail" }, offres[0].detail));
@@ -353,12 +397,13 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     n.prix.textContent = offre && offre.total !== null && offre.total !== undefined ? formatMontant(offre.total, devise) : "-";
     // Le prix de la conversation l'emporte ; celui du catalogue s'affiche à côté quand il diffère (Jérémy, 22.11.2026).
     if (offre && offre.prixCarte !== undefined && offre.totalCatalogue !== null && offre.totalCatalogue !== undefined && offre.totalCatalogue !== offre.total) n.prix.append(h("small", { class: "dsv-catalogue" }, ` ${tr("catalogue : {prix}", { prix: formatMontant(offre.totalCatalogue, devise) })}`));
+    majDecisions(sv, offre);
     const service = servicesCreation(lignesDuService(sv, offre), { prestations: etat.db.prestations, partenaires: etat.db.partenaires, trajets: etat.db.trajets })[0] || null;
     // Les sièges se choisissent là où la fiche les montre (transfert de Secret, Taxi ; jamais ZTP).
     sv.siegesVisibles = !!service && modeExcursions() && champsCreation(service, { taxi: modeTaxi() }).includes("sieges");
     n.li.classList.toggle("decoche", !sv.coche);
     // Le bloc du voucher suit le modèle du service choisi (billet de bateau, excursion, transfert…) ; la saisie, elle, est gardée.
-    const cle = service ? `${service.type}|${service.personnes.adultes + service.personnes.enfants > 0}|${service.pickup}|${service.dropoff}` : "";
+    const cle = service ? `${(sv.decisions && sv.saisie && (sv.saisie.details || {}).type_trajet) || ""}|${service.type}|${service.personnes.adultes + service.personnes.enfants > 0}|${service.pickup}|${service.dropoff}` : "";
     if (cle !== sv.cleVoucher) {
       sv.cleVoucher = cle;
       // Taxi : sans lieu donné par la demande, le pickup et le drop-off montrent les deux bouts du trajet choisi, dans un champ vide seulement
@@ -366,7 +411,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       if (service && modeTaxi()) boutsDuTrajet(sv.saisie, service, { lieu: !(d.type === "transfer" && d.pickup) });
       // Un lieu qui manque ou un trajet proposé : le bloc s'ouvre, pour que Nani le voie (sauf un repli fait à la main).
       const aOuvrir = !!service && modeTaxi() && (!!propositionDe(sv) || lieuxAVerifierDe(sv, offre).length > 0);
-      n.voucher.replaceChildren(...(service ? [blocServiceCreation({ service, saisie: sv.saisie, taxi: modeTaxi(), prefixe: `svc${sv.id}-v`, sauf: ["heure", "adultes", "enfants"], aideLieu: modeTaxi() ? tr("Recopié d'une ligne « Pickup: » du message, sinon à remplir.") : tr("Vide : celui de la demande, ou l'hôtel."), ouvert: aOuvrir, surSaisie: (s) => {
+      n.voucher.replaceChildren(...(service ? [blocServiceCreation({ service, saisie: sv.saisie, taxi: modeTaxi(), prefixe: `svc${sv.id}-v`, sauf: ["heure", "adultes", "enfants", ...(sv.decisions ? ["type_trajet", ...(estRetourDepartDetails((sv.saisie && sv.saisie.details) || {}) ? ["drop_off"] : [])] : [])], aideLieu: modeTaxi() ? tr("Recopié d'une ligne « Pickup: » du message, sinon à remplir.") : tr("Vide : celui de la demande, ou l'hôtel."), ouvert: aOuvrir, surSaisie: (s) => {
         // Les sièges choisis effacent l'alerte « child seat, baby seat ou aucun siège ».
         majAlertes(sv);
         // Repassé en aller simple : ce n'est plus un retour au départ, les offres de la base et le cas général reviennent.
@@ -399,7 +444,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   }
 
   function construireService(sv) {
-    const noeuds = { titre: h("div", { class: "dsv-titre" }), prix: h("strong", { class: "dsv-prix" }), alertes: h("p", { class: "dsv-alertes" }), voucher: h("div", { class: "dsv-voucher" }) };
+    const noeuds = { decisions: sv.decisions ? h("div", { class: "dsv-decisions" }) : null, titre: h("div", { class: "dsv-titre" }), prix: h("strong", { class: "dsv-prix" }), alertes: h("p", { class: "dsv-alertes" }), voucher: h("div", { class: "dsv-voucher" }) };
     sv.noeuds = noeuds;
     // Ce que la demande dit déjà pour le voucher (un trajet du site donne la dépose, le vol, les bagages et les sièges ; une carte de
     // l'Assistant sa dépose, son vol, ses sièges, ses bagages et sa remarque), modifiable dans la fenêtre : creation-voucher-calc.mjs.
@@ -444,6 +489,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       { class: "dsv" },
       h("div", { class: "dsv-tete" }, h("label", { class: "case-tache" }, coche), noeuds.titre, noeuds.prix),
       noeuds.alertes,
+      noeuds.decisions,
       h("div", { class: "dsv-champs" }, champ4("date", tr("Date du service"), sv.date || "", { type: "date" }), champ4("heure", tr("Heure de pickup"), sv.heure || "", { type: "time" }), champ4("adultes", tr("Adultes"), String(sv.adultes), { type: "number", min: "0", step: "1", inputmode: "numeric" }), champ4("enfants", tr("Enfants"), String(sv.enfants), { type: "number", min: "0", step: "1", inputmode: "numeric" })),
       sv.zones.noeud,
       noeuds.voucher
@@ -468,35 +514,32 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
 
   // Retour au point de départ : le prix convenu, tapé ici, devient la ligne du service (« Round trip from Lanta Sand Resort: Old Town tour »).
   // Le libellé suit le lieu et le programme saisis dans le bloc du voucher ; chez Taxi, la course est celle du chauffeur de l'entreprise.
-  function prixRetour(sv) {
-    const input = h("input", { id: `svc${sv.id}-prix`, type: "number", min: "0", step: "any", inputmode: "decimal", placeholder: tr("Prix ({devise})", { devise }), "aria-label": tr("Prix convenu ({devise})", { devise }), value: sv.prixRetour ?? "", onchange: (e) => {
-      const v = e.target.value.trim();
-      sv.prixRetour = v === "" ? null : Number(v);
-      majLigneRetour(sv);
+  // Le prix convenu tapé, lu comme partout. Refusé : le service reste sans prix (la création s'arrête dessus) et le texte reste au champ.
+  function champPrix(sv, cle, appliquer) {
+    const input = entreeMontant({ id: `svc${sv.id}-prix`, placeholder: tr("Prix ({devise})", { devise }), "aria-label": tr("Prix convenu ({devise})", { devise }), value: sv.prixTexte ?? sv[cle] ?? "", onchange: () => {
+      const lu = lireMontant(input.value);
+      sv[cle] = lu.erreur ? null : lu.valeur;
+      sv.prixTexte = lu.erreur && lu.erreur !== "vide" ? input.value : null;
+      appliquer(sv);
       majService(sv);
       majTotal();
     } });
-    return input;
+    const bloc = h("span", { class: "montant-bloc" }, input);
+    montrerCompris(input, devise, lireMontant);
+    return bloc;
   }
+  const prixRetour = (sv) => champPrix(sv, "prixRetour", majLigneRetour);
   // Transfert privé hors catalogue : « Lanta Sand Resort → The Scene, Ao Nang · Hors catalogue : indiquez le prix convenu. »
   const deVersLibre = (sv) => ({ de: ((sv.saisie && sv.saisie.lieu) || sv.transfertLibre.de || "").trim(), vers: (((sv.saisie && sv.saisie.details) || {}).drop_off || sv.transfertLibre.vers || "").trim() });
   const texteLibre = (sv) => {
     const { de, vers } = deVersLibre(sv);
-    return [`${de || tr("Départ à préciser")} → ${vers || tr("Arrivée à préciser")}`, sv.prixLibre === null || sv.prixLibre === undefined ? tr("Hors catalogue : indiquez le prix convenu.") : ""].filter(Boolean).join(" · ");
+    return [sv.transfertLibre.libelle || `${de || tr("Départ à préciser")} → ${vers || tr("Arrivée à préciser")}`, sv.prixLibre === null || sv.prixLibre === undefined ? tr("Hors catalogue : indiquez le prix convenu.") : ""].filter(Boolean).join(" · ");
   };
   const majTitreLibre = (sv) => {
     const n = sv.noeuds && sv.noeuds.titre && sv.noeuds.titre.querySelector(".dsv-detail");
     if (n && sv.transfertLibre && (!sv.lignesCustom || sv.ligneLibre)) n.textContent = texteLibre(sv);
   };
-  function prixLibre(sv) {
-    return h("input", { id: `svc${sv.id}-prix`, type: "number", min: "0", step: "any", inputmode: "decimal", placeholder: tr("Prix ({devise})", { devise }), "aria-label": tr("Prix convenu ({devise})", { devise }), value: sv.prixLibre ?? "", onchange: (e) => {
-      const v = e.target.value.trim();
-      sv.prixLibre = v === "" ? null : Number(v);
-      majLigneLibre(sv);
-      majService(sv);
-      majTotal();
-    } });
-  }
+  const prixLibre = (sv) => champPrix(sv, "prixLibre", majLigneLibre);
   function majLigneLibre(sv) {
     if (!sv.transfertLibre || (sv.lignesCustom && !sv.ligneLibre)) return;
     if (sv.prixLibre === null || sv.prixLibre === undefined || !(sv.prixLibre >= 0)) {
@@ -504,8 +547,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       sv.ligneLibre = null;
       return;
     }
-    const p = modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null;
-    sv.ligneLibre = ligneTransfertPrive({ ...deVersLibre(sv), prix: sv.prixLibre, date: sv.date, partenaireId: p ? p.id : null }, sv.ligneLibre);
+    sv.ligneLibre = ligneHorsCatalogue(sv, { ...deVersLibre(sv), prix: sv.prixLibre, chauffeur: chauffeurDeTaxi(), partenaireDe }, sv.ligneLibre);
     sv.lignesCustom = [sv.ligneLibre];
   }
 
@@ -518,7 +560,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     sv.retourDepart = null;
     if (sv.ligneRetour) sv.lignesCustom = null;
     sv.ligneRetour = null;
-    sv.prixRetour = null;
+    sv.prixRetour = sv.prixTexte = null;
     // Le bloc du voucher se refait sur la nouvelle offre (après l'événement en cours) ; la saisie (lieu, drop-off, aller simple) est gardée.
     setTimeout(() => (majService(sv), majTotal()));
   }
@@ -546,7 +588,13 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
       // Une ligne prise dans la base remplace le prix tapé d'un retour au point de départ ou d'un transfert hors catalogue.
       if (sv.ligneRetour) (sv.lignesCustom = null), (sv.ligneRetour = null), (sv.prixRetour = null);
       if (sv.ligneLibre) (sv.lignesCustom = null), (sv.ligneLibre = null), (sv.prixLibre = null);
+      sv.prixTexte = null;
       sv.lignesCustom = [...(sv.lignesCustom || []), ...lignes];
+      // Un autre tarif : le partenaire et le voucher décidés pour l'ancien ne le suivent pas.
+      if (sv.decisions) {
+        const { partenaire_id, modele_voucher, ...reste } = sv.decisions;
+        sv.decisions = reste;
+      }
       const premiere = lignes.find((l) => l.date_service);
       if (!sv.date && premiere) {
         sv.date = premiere.date_service;
@@ -706,7 +754,8 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     if (b.manque && b.manque.transfertLibre) return (erreur.textContent = tr("Indiquez le prix du transfert privé, ou décochez cette ligne.")), (document.getElementById(`svc${b.manque.id}-prix`) || {}).focus?.();
     if (b.manque) return (erreur.textContent = tr("Choisissez le service de « {phrase} » ou décochez cette ligne.", { phrase: b.manque.phrase.slice(0, 60) }));
     if (b.incomplet) return montrerIncomplet(b);
-    const ref = refProposee(regl);
+    // Les initiales de la fiche choisie, sinon du nom écrit dans la demande, comme « Nouveau dossier ».
+    const ref = refProposee(regl, (clientId && clientParId(clientId)) || b);
     if (!ref.trim() || refExiste(ref)) return (erreur.textContent = tr("Le numéro de facture n'a pas pu être proposé : créez le dossier depuis « Nouveau dossier »."));
     // `options.essai` (espace unifié, migration 63) : passe à blanc, tous les contrôles ont passé, rien n'est écrit.
     if (options.essai) {
@@ -951,6 +1000,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     const propose = (i) => (reels.includes(i) ? parService[reels.indexOf(i)] || null : null);
     if (!trouves.length) nouveauService({ phrase: texte.trim().replace(/\s+/g, " ").slice(0, 140), date: d.date || "", heure: d.heure || "", sensLu, proposition: (d.trajetsLus || []).length === 1 ? d.trajetsLus[0] : null });
     trouves.forEach((t, i) => nouveauService({ ...serviceDeLecture(t), ...(ligneEtiquetee(t) ? { coche: false } : { sensLu: reels.length === 1 ? sensLu : null }), proposition: propose(i) }));
+    lierAllersRetours();
     dessinerClient();
     majTotal();
   }

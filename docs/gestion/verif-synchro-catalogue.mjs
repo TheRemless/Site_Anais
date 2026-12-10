@@ -1,4 +1,4 @@
-// Synchronisation de l'écran et dates de modification (migration 260, 03.12.2026), sur un Postgres en mémoire après toutes les migrations.
+// Synchronisation de l'écran et dates de modification (migration 322), sur un Postgres en mémoire après toutes les migrations.
 // Le vrai magasin de l'écran (store-supabase.mjs) lit et écrit dans cette base par un petit PostgREST, avec le compte et les règles de lecture de
 // chaque personne. Deux sessions : ce que l'une change, l'autre doit le voir à sa synchronisation suivante, sans attendre les quinze minutes.
 // 1. Les tables gardées en mémoire d'une synchronisation à l'autre ne sont pas écrites ici : on regarde lesquelles l'écran ne relit pas. Une table
@@ -17,14 +17,14 @@ const { creer } = await import(new URL("store-supabase.mjs", SRC));
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
-const M = "migration-260-catalogue-dates.sql";
+const M = "migration-322-catalogue-dates.sql";
 
 const db = new PGlite();
 const q = async (s, p) => (await db.query(s, p)).rows;
 await db.exec(HARNAIS_SUPABASE);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 for (const f of avecRejeu(migrationsDuDepot(), M)) await db.exec(lire(f));
-ok(true, "toutes les migrations jouées, la 260 deux fois de suite");
+ok(true, "toutes les migrations jouées, la 322 deux fois de suite");
 
 // ---------- Un petit PostgREST : chaque requête dans sa transaction, avec le compte de la session ----------
 let file = Promise.resolve();
@@ -116,7 +116,7 @@ const oubliees = [...lues].filter((t) => !relues.has(t) && !gardees.includes(t))
 ok(oubliees.length === 0, `les ${relues.size} autres tables lues à l'ouverture sont relues à chaque synchronisation${oubliees.length ? " ; ni relues ni suivies : " + oubliees.join(", ") : ""}`);
 
 // ---------- 2. Le mécanisme, dans le catalogue de Postgres ----------
-const AIDE = "ajouter la colonne et le déclencheur tenir_a_jour(), comme la migration 260";
+const AIDE = "ajouter la colonne et le déclencheur tenir_a_jour(), comme la migration 322";
 // Bits de tgtype : 1 par ligne, 2 avant, 4 à l'ajout, 16 à la modification.
 async function sansSuivi(tables, bits = 23) {
   const manque = [];
@@ -224,13 +224,13 @@ await db.exec("alter table trajets disable trigger tenir_a_jour");
 ok((await sansSuivi(["trajets"])).length === 1, "témoin : un déclencheur coupé est vu");
 await B.modifier("trajets", id(100), { prix_adulte: 101 });
 await synchro();
-ok(voit("trajets", id(100), 100), "témoin : sans le déclencheur, la collègue garde l'ancien prix (le défaut d'avant la 260)");
+ok(voit("trajets", id(100), 100), "témoin : sans le déclencheur, la collègue garde l'ancien prix (le défaut d'avant la 322)");
 await db.exec("alter table trajets enable trigger tenir_a_jour");
 
 // ---------- 4. L'écran publié avant la migration, ou après son retour ----------
-horsEtatFinal("retour-260 joué : l'écran doit continuer sans la colonne", 3);
-await db.exec(lire("retour-260-catalogue-dates.sql"));
-await db.exec(lire("retour-260-catalogue-dates.sql"));
+horsEtatFinal("retour-322 joué : l'écran doit continuer sans la colonne", 3);
+await db.exec(lire("retour-322-catalogue-dates.sql"));
+await db.exec(lire("retour-322-catalogue-dates.sql"));
 const clientC = client(id(1));
 const C = creer({}, { client: clientC, maintenant: () => horloge });
 let c1 = await C.charger();
@@ -243,7 +243,7 @@ await B.inserer("trajets", { entite_id: E.id, partenaire_id: P2, de: "A", vers: 
 c2 = await C.charger({ ancien: c2 });
 ok(c2.trajets.some((x) => x.vers === "C"), "un trajet ajouté se voit encore au nombre de lignes");
 await db.exec(lire(M));
-ok((await sansSuivi(gardees)).length === 0, "la 260 rejouée après son retour remet le mécanisme");
+ok((await sansSuivi(gardees)).length === 0, "la 322 rejouée après son retour remet le mécanisme");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon.");
 process.exit(echecs ? 1 : 0);

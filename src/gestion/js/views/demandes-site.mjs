@@ -5,17 +5,16 @@
 // écrite (lien wa.me, Anaïs relit et envoie elle-même), et « Il n'a pas écrit » prépare un mot quand son message n'est jamais arrivé.
 // Sans numéro (demande plus ancienne), la réponse se copie et la référence en grand sert à retrouver la conversation.
 // Rien ne part tout seul, ni au client ni au prestataire (règle du 14.11.2026). Module « Demandes du site » ; chaque entreprise ne voit que ses demandes.
-import { etat, modifier, peut, modeTaxi, naviguer, recharger, moduleActif, entiteActive, appliquerLignes, clientsProposes, nomClient, etiquetteClient } from "../etat.mjs";
+import { etat, modifier, peut, modeTaxi, modeExcursions, naviguer, recharger, moduleActif, entiteActive, appliquerLignes, clientsProposes, nomClient, etiquetteClient } from "../etat.mjs";
 import { h, modal, toast, champ, puces, confirmer, icone } from "../ui.mjs";
 import { aujourdhui, formatMontant } from "../calc.mjs";
 import { tr, N_, pluriel, localeActive } from "../i18n.mjs";
-import { ouvrirDemande } from "./demande.mjs";
-import { fichesParNumero } from "../demande-calc.mjs";
+import { fichesParNumero } from "../demande-base.mjs";
 import { copierTexte } from "./partage.mjs";
 import { vide } from "./commun.mjs";
 import {
-  STATUTS_DEMANDE, MOTIFS_REFUS, titreDemande, titreOption, optionsModifiables, optionModifiee, texteDemande, changements, finalDeConfirmation, reponseConfirmation, reponseRefus,
-  trierDemandes, aTraiter, chiffresDemandes, cheminPage, numeroWhatsApp, lienWhatsAppClient, numeroAffiche, reponseSansMessage,
+  STATUTS_DEMANDE, MOTIFS_REFUS, titreDemande, titreOption, texteDemande, changements, finalDeConfirmation, reponseConfirmation, reponseRefus,
+  trierDemandes, aTraiter, cheminPage, numeroWhatsApp, lienWhatsAppClient, numeroAffiche, reponseSansMessage,
   estCarnet, libelleCarnet, carnetDeLaDemande, titreCarnet, champsCarnet, autresSorties,
 } from "../demandes-site-calc.mjs";
 import { boutonMessageClient } from "./message-client.mjs";
@@ -26,6 +25,14 @@ let periode = "30";
 const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
 // Module « Demandes du site » (entreprise qui publie sur le site), pour qui lit les dossiers (comme la base : lit_demandes_site).
+// Les gestes d'une demande, pour la demande dépliée d'Aujourd'hui (refonte fidèle, 07.12.2026) : mêmes fenêtres, mêmes gardes, même menu « … ».
+export const gestesDemande = { confirmer: (d) => confirmer_(d), menu: (bouton, d) => ouvrirMenuDemande(bouton, d, autresGestes(d)) };
+// Ce qui se lit avant de répondre, sur Aujourd'hui comme sur la ligne : le dossier récent du même numéro, le lieu qui manque, le message du client.
+export async function reperesDemande() {
+  const [{ lieuManquant }, { chargerListesCss }] = await Promise.all([import("./demandes-site-suite.mjs"), import("./listes-css.mjs")]);
+  chargerListesCss();
+  return (d) => [avertissementDossier(d), lieuManquant(d), boutonMessageClient(d, { classe: "aj-lien" })].filter(Boolean);
+}
 export const demandesVisibles = () => moduleActif("demandes_site") && peut("dossiers.lire");
 
 // « mar. 18 nov. » dans la langue de l'interface.
@@ -110,6 +117,8 @@ async function dejaTraiteeEnBase(d) {
 async function confirmer_(d, modifs = {}) {
   const ref = d.ref || titreDemande(d);
   if (dejaTraitee(d) || (await dejaTraiteeEnBase(d))) return void (toast(tr("Cette demande a déjà été traitée."), true), rafraichir());
+  // La fenêtre de création et la lecture des messages se chargent au moment de confirmer : l'accueil, qui montre ces demandes, n'en a pas besoin.
+  const { ouvrirDemande } = await import("./demande.mjs");
   ouvrirDemande({
     titre: Object.keys(modifs).length ? tr("Confirmer {ref} avec les changements", { ref }) : tr("Confirmer {ref}", { ref }),
     texte: texteDemande(d, modifs),
@@ -142,50 +151,11 @@ async function confirmer_(d, modifs = {}) {
   });
 }
 
-// « Modifier » : date, heure, option ou prix, puis la création comme pour « Confirmer ». La réponse dira ce qui a changé.
-function ouvrirModifier(d) {
+// « Modifier » : sa fenêtre ne se charge qu'au clic, avec celle de la création (l'accueil, qui montre ces demandes, n'en a pas besoin).
+async function ouvrirModifier(d) {
   if (dejaTraitee(d)) return void (toast(tr("Cette demande a déjà été traitée."), true), rafraichir());
-  const date = h("input", { type: "date", value: d.date_service || "", min: aujourdhui() });
-  const heure = h("input", { type: "time", value: d.heure || "" });
-  // Les options de la sortie, sans doublon : l'option de la demande y est déjà (résolue par identifiant, titre ou alias), montrée sous son titre canonique. Elle n'est ajoutée que si elle
-  // n'est aucune d'elles (un nom qui a changé depuis sur le site).
-  const { options, courante } = optionsModifiables(d);
-  const option = options.length ? h("select", null, options.map((o) => h("option", { value: o.titre }, o.titre))) : h("input", { type: "text", value: titreOption(d), lang: "en" });
-  option.value = courante;
-  const devise = (etat.db.reglages && etat.db.reglages.devise) || d.devise || "THB";
-  const prix = h("input", { type: "number", inputmode: "numeric", min: "0", step: "1", placeholder: d.total_estime ? String(d.total_estime) : "" });
-  const erreur = h("p", { class: "erreur-form", role: "alert" });
-  let fermer;
-  const continuer = () => {
-    const modifs = {};
-    if (date.value && date.value !== d.date_service) modifs.date = date.value;
-    if (heure.value && heure.value !== (d.heure || "")) modifs.heure = heure.value;
-    // Choisir la même option n'est pas un changement (« With kayak » pour « avec kayak ») : le titre n'est posé que si l'option résolue change.
-    const autre = optionModifiee(d, option.value);
-    if (autre) modifs.option_titre = autre;
-    if (prix.value !== "") {
-      const n = Number(prix.value);
-      if (!(n >= 0)) return (erreur.textContent = tr("Indiquez un prix positif."));
-      if (n !== Number(d.total_estime)) modifs.prix = n;
-    }
-    if (!Object.keys(modifs).length) return (erreur.textContent = tr("Rien n'a changé : utilisez « Confirmer »."));
-    fermer();
-    confirmer_(d, modifs);
-  };
-  fermer = modal(
-    tr("Modifier {ref}", { ref: d.ref || titreDemande(d) }),
-    h(
-      "div",
-      { class: "modal-corps dsite-modifier" },
-      h("p", { class: "aide" }, tr("Changez ce qui ne va pas, puis créez la réservation. La réponse au client dira ce qui a changé.")),
-      h("div", { class: "grille-form compacte" }, champ(tr("Date"), date), champ(tr("Heure de pickup"), heure)),
-      champ(tr("Option"), option, options.length ? null : tr("Nom de l'option en anglais, tel qu'il apparaîtra dans la réponse.")),
-      champ(tr("Prix total ({devise})", { devise }), prix, d.total_estime ? tr("Prix indiqué sur le site : {prix}. Laissez vide pour garder le prix de la base.", { prix: formatMontant(d.total_estime, d.devise || "THB") }) : tr("Laissez vide pour garder le prix de la base.")),
-      erreur,
-      h("div", { class: "barre-modal" }, h("button", { class: "principal", type: "button", onclick: continuer }, tr("Continuer vers la réservation")))
-    ),
-    { protege: false }
-  );
+  const { ouvrirModifier: fenetre } = await import("./demande.mjs");
+  fenetre(d, confirmer_, (etat.db.reglages && etat.db.reglages.devise) || d.devise || "THB", d.total_estime ? formatMontant(d.total_estime, d.devise || "THB") : "");
 }
 
 // « Refuser ou proposer autre chose » : un motif, une autre date ou une autre sortie, et la réponse se rédige à mesure.
@@ -273,12 +243,6 @@ function ouvrirSansMessage(d) {
   );
 }
 
-async function classer(d) {
-  if (!(await confirmer(tr("Classer cette demande sans réponse ? Elle sort de la liste et des chiffres (essai, doublon, message déjà traité ailleurs)."), tr("Classer")))) return;
-  await modifier("demandes_site", d.id, { statut: "classee" });
-  rafraichir();
-}
-
 // Réponse déjà envoyée : on la retrouve, avec la décision gardée.
 function revoirReponse(d) {
   const dec = d.decision || {};
@@ -322,103 +286,134 @@ function champsDuCarnet(d) {
 // (fichesParNumero), dont l'index n'est construit qu'à la première demande du carnet rencontrée.
 const ficheConnue = (d, trouverFiche) => (numeroWhatsApp(d) ? trouverFiche(numeroWhatsApp(d)) : null);
 
+// Sous la carte, chargé à la demande (demandes-site-suite.mjs) : qui a traité la demande et quand, ce que devient le dossier créé, le lieu de
+// pickup qui manque.
+function suiteDeLaCarte(d) {
+  const zone = h("div", { class: "dsite-suite" });
+  import("./demandes-site-suite.mjs").then((m) => zone.replaceChildren(...m.suiteCarte(d)), (err) => console.error("demandes du site : suite de la carte", err));
+  return zone;
+}
+
+// Une demande = une ligne dense de la maquette D (refonte fidèle, 07.12.2026) : réf., client et l'heure de réception, prestation, date voulue,
+// personnes, WhatsApp, puis « Confirmer » et « … » (Modifier, Refuser, Il n'a pas écrit, Classer). Au bureau les cellules s'alignent en
+// colonnes sous un en-tête ; au téléphone elles s'empilent comme la ligne de la maquette. Ce qui ne tient pas dans une cellule (fiche retrouvée,
+// champs du carnet, état d'une demande traitée, dossier récent du même numéro, suite D18) passe dans la ligne du dessous, en petit.
+const demainDe = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+function quandDemande(d) {
+  if (!d.date_service) return h("span", { class: "du" }, tr("Date à préciser"));
+  const ajd = aujourdhui();
+  if (d.date_service === ajd) return h("span", { class: "alerte" }, tr("Part aujourd'hui"));
+  if (d.date_service === demainDe(ajd)) return h("span", { class: "alerte" }, tr("Part demain"));
+  return h("span", null, jourCourt(d.date_service));
+}
+// Les gestes derrière « … » : une seule liste, pour la ligne de cet écran et pour Aujourd'hui.
+function autresGestes(d) {
+  const numero = numeroWhatsApp(d);
+  const classer = () => import("./demandes-site-suite.mjs").then((m) => m.classer(d, async () => dejaTraitee(d) || (await dejaTraiteeEnBase(d)), rafraichir));
+  return [
+    [tr("Modifier"), () => ouvrirModifier(d)],
+    [tr("Refuser"), () => ouvrirRefus(d)],
+    ...(numero ? [[tr("Il n'a pas écrit"), () => ouvrirSansMessage(d)]] : []),
+    [tr("Classer"), classer],
+  ];
+}
+// Le menu « … » de la ligne : ancré sous le bouton à la souris, en feuille au doigt (même règle que les menus de l'Assistant).
+async function ouvrirMenuDemande(bouton, d, entrees) {
+  const titre = tr("Plus d'actions : {libelle}", { libelle: d.nom || titreDemande(d) });
+  // La feuille des listes porte le style du menu : sur Aujourd'hui, elle n'est pas forcément posée.
+  const [m, { chargerListesCss }] = await Promise.all([import("./agent-menu.mjs"), import("./listes-css.mjs")]);
+  chargerListesCss();
+  // Bouton remplacé pendant le chargement (la colonne d'Aujourd'hui s'est redessinée) : ancré sur lui, le menu s'ouvrirait hors de l'écran.
+  if (m.menuAncrePossible() && bouton.isConnected) {
+    let fermer = () => {};
+    const contenu = h("div", null, entrees.map(([libelle, faire]) => h("button", { type: "button", onclick: () => (fermer(), faire()) }, libelle)));
+    fermer = m.menuAncre(bouton, titre, contenu);
+    return;
+  }
+  let fermer = () => {};
+  fermer = modal(titre, h("div", { class: "modal-corps dsite-menu" }, entrees.map(([libelle, faire]) => h("button", { class: "secondaire", type: "button", onclick: () => (fermer(), faire()) }, libelle))), { feuille: true, protege: false });
+}
+
 function carte(d, trouverFiche) {
   const ecrit = peut("dossiers.ecrire");
   const carnet = estCarnet(d);
   const connue = carnet && d.statut === "nouvelle" ? ficheConnue(d, trouverFiche) : null;
   const option = titreOption(d);
   const dossier = d.dossier_id ? etat.db.dossiers.find((x) => x.id === d.dossier_id) : null;
-  const quand = [jourCourt(d.date_service), d.heure].filter(Boolean).join(" · ");
   const changes = (d.decision && d.decision.changements) || [];
-  return h(
-    "li",
-    { class: `dsite-carte s-${d.statut}`, "data-id": d.id },
-    h("div", { class: "dsite-tete" }, blocReference(d), h("span", { class: "dsite-recue" }, carnet ? h("span", { class: "tag dsite-source" }, libelleAffiche(d)) : null, recue(d.created_at))),
-    h("h3", { class: "dsite-produit" }, titreDemande(d), option ? h("span", null, option) : null),
-    // Une demande du carnet montre tous ses champs dans la liste ci-dessous : pas de doublon en tête de carte.
-    carnet ? null : h("p", { class: "dsite-quand" }, [quand || tr("Date à préciser"), personnes(d)].filter(Boolean).join(" · ")),
-    carnet ? null : h("p", { class: "dsite-client" }, [d.nom, d.pickup].filter(Boolean).join(" · ") || tr("Nom non donné")),
-    carnet ? champsDuCarnet(d) : null,
-    connue ? h("p", { class: "dsite-detail dsite-fiche" }, tr("Fiche retrouvée par son numéro : {nom}", { nom: nomClient(connue) }), etiquetteClient(connue) ? ` (${etiquetteClient(connue)})` : "") : null,
-    !carnet && d.total_estime ? h("p", { class: "dsite-detail" }, tr("Prix indiqué sur le site : {prix}", { prix: formatMontant(d.total_estime, d.devise || "THB") })) : null,
-    d.page_url ? h("p", { class: "dsite-detail" }, tr("Page : {page}", { page: carnet ? titreCarnet(d) : cheminPage(d.page_url) })) : null,
-    // Carnet : Nani valide d'abord avec le partenaire, en dehors de l'outil ; la demande reste une demande tant que le dossier n'est pas créé.
-    carnet && d.statut === "nouvelle" ? h("p", { class: "aide dsite-carnet-aide" }, tr("Validez d'abord avec le partenaire, en dehors de l'outil. La demande reste à traiter tant que le dossier n'est pas créé.")) : null,
-    // Sur chaque carte, traitée ou non : le message du client tel qu'il l'a envoyé (Jérémy, 19.11.2026).
-    h("p", { class: "dsite-voir-message" }, boutonMessageClient(d)),
-    d.statut !== "nouvelle"
-      ? h(
-          "p",
-          { class: "dsite-etat" },
-          h("span", { class: `tag dsite-statut s-${d.statut}` }, tr(STATUTS_DEMANDE[d.statut])),
-          dossier ? h("a", { href: `#/dossier/${dossier.id}` }, tr("Dossier {ref}", { ref: dossier.ref })) : null,
-          changes.length ? h("span", { class: "dsite-detail" }, pluriel(changes.length, N_("changement"), N_("changements"))) : null,
-          // Reliée par le dossier créé depuis WhatsApp ou l'Assistant (migration 72) : pas de réponse préparée ici.
-          d.decision && d.decision.relie ? h("span", { class: "dsite-detail" }, tr("Reliée au dossier créé depuis WhatsApp ou l'Assistant")) : null
-        )
-      : null,
-    // Avant « Confirmer » : le même numéro a déjà un dossier récent dans cette entreprise (migration 72).
-    d.statut === "nouvelle" ? avertissementDossier(d) : null,
+  const numero = numeroWhatsApp(d);
+  const nom = d.nom || tr("Nom non donné");
+  // Le détail de la prestation en petit : lieu de pickup, prix indiqué sur le site, page, le message du client.
+  const detail = [!carnet && d.pickup ? d.pickup : "", !carnet && d.total_estime ? tr("Prix indiqué sur le site : {prix}", { prix: formatMontant(d.total_estime, d.devise || "THB") }) : "", d.page_url ? tr("Page : {page}", { page: carnet ? titreCarnet(d) : cheminPage(d.page_url) }) : ""].filter(Boolean);
+  // Le message du client tel qu'il l'a envoyé, sur chaque ligne, traitée ou non, quel que soit le droit d'écrire (Jérémy, 19.11.2026).
+  const voirMessage = h("p", { class: "dsite-voir-message" }, boutonMessageClient(d));
+  const actions =
     d.statut === "nouvelle" && ecrit
       ? h(
           "div",
           { class: "dsite-actions" },
-          h("button", { class: "principal", type: "button", onclick: () => confirmer_(d) }, carnet ? tr("Créer le dossier") : tr("Confirmer")),
-          h("button", { class: "secondaire", type: "button", onclick: () => ouvrirModifier(d) }, tr("Modifier")),
-          h("button", { class: "secondaire", type: "button", onclick: () => ouvrirRefus(d) }, tr("Refuser")),
-          numeroWhatsApp(d) ? h("button", { class: "secondaire", type: "button", onclick: () => ouvrirSansMessage(d) }, icone("whatsapp", 16), tr("Il n'a pas écrit")) : null,
-          h("button", { class: "lien", type: "button", onclick: () => classer(d) }, tr("Classer"))
+          h("button", { class: "principal petit", type: "button", onclick: () => confirmer_(d) }, carnet ? tr("Créer le dossier") : tr("Confirmer")),
+          h("button", { class: "secondaire petit bouton-menu dsite-plus-gestes", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: nom }), title: tr("Plus d'actions"), onclick: (e) => gestesDemande.menu(e.currentTarget, d) }, icone("ellipsis", 20))
         )
       : d.statut === "confirmee" && d.decision && d.decision.relie && boutonDelier(d)
         ? h("div", { class: "dsite-actions" }, boutonDelier(d))
-      : (d.statut === "confirmee" && d.decision && d.decision.final) || d.statut === "refusee"
-        ? h("div", { class: "dsite-actions" }, h("button", { class: "secondaire petit", type: "button", onclick: () => revoirReponse(d) }, icone("copier", 16), tr("Revoir la réponse")))
-        : null
+        : (d.statut === "confirmee" && d.decision && d.decision.final) || d.statut === "refusee"
+          ? h("div", { class: "dsite-actions" }, h("button", { class: "secondaire petit", type: "button", onclick: () => revoirReponse(d) }, icone("copier", 16), tr("Revoir la réponse")))
+          : null;
+  const contact = h("div", { class: "dsite-contact" }, numero ? h("a", { class: "bouton secondaire dsite-ico", href: `https://wa.me/${numero.replace(/^\+/, "")}`, target: "_blank", rel: "noopener", "aria-label": tr("Écrire à {nom} sur WhatsApp", { nom }), title: tr("WhatsApp") }, icone("whatsapp", 18)) : null);
+  const suite = suiteDeLaCarte(d);
+  return h(
+    "li",
+    { class: `dsite-carte s-${d.statut}`, "data-id": d.id },
+    h("div", { class: "dsite-c-ref" }, blocRef(d), blocNumero(d)),
+    h("div", { class: "dsite-c-client" }, h("strong", { class: "dsite-nom" }, nom), h("small", null, carnet ? h("span", { class: "tag dsite-source" }, libelleAffiche(d)) : null, tr("reçue {quand}", { quand: recue(d.created_at) }))),
+    h("div", { class: "dsite-c-quoi" }, h("h3", { class: "dsite-produit" }, titreDemande(d), option ? h("span", null, option) : null), detail.length ? h("small", { class: "dsite-detail" }, detail.join(" · ")) : null),
+    carnet ? h("div", { class: "dsite-c-date" }) : h("div", { class: "dsite-c-date" }, quandDemande(d), d.heure ? h("small", null, d.heure) : null, personnes(d) ? h("small", { class: "dsite-eff-tel" }, personnes(d)) : null),
+    h("div", { class: "dsite-c-eff" }, carnet ? null : personnes(d)),
+    contact,
+    h(
+      "div",
+      { class: "dsite-c-plus" },
+      // Le message du client tel qu'il l'a envoyé, sur chaque ligne, traitée ou non (Jérémy, 19.11.2026).
+      voirMessage,
+      carnet ? champsDuCarnet(d) : null,
+      connue ? h("p", { class: "dsite-detail dsite-fiche" }, tr("Fiche retrouvée par son numéro : {nom}", { nom: nomClient(connue) }), etiquetteClient(connue) ? ` (${etiquetteClient(connue)})` : "") : null,
+      // Carnet : Nani valide d'abord avec le partenaire, en dehors de l'outil ; la demande reste une demande tant que le dossier n'est pas créé.
+      carnet && d.statut === "nouvelle" ? h("p", { class: "aide dsite-carnet-aide" }, tr("Validez d'abord avec le partenaire, en dehors de l'outil. La demande reste à traiter tant que le dossier n'est pas créé.")) : null,
+      d.statut !== "nouvelle"
+        ? h(
+            "p",
+            { class: "dsite-etat" },
+            h("span", { class: `tag dsite-statut s-${d.statut}` }, tr(STATUTS_DEMANDE[d.statut])),
+            dossier ? h("a", { href: `#/dossier/${dossier.id}` }, tr("Dossier {ref}", { ref: dossier.ref })) : null,
+            changes.length ? h("span", { class: "dsite-detail" }, pluriel(changes.length, N_("changement"), N_("changements"))) : null,
+            // Reliée par le dossier créé depuis WhatsApp ou l'Assistant (migration 72) : pas de réponse préparée ici.
+            d.decision && d.decision.relie ? h("span", { class: "dsite-detail" }, tr("Reliée au dossier créé depuis WhatsApp ou l'Assistant")) : null
+          )
+        : null,
+      // Avant « Confirmer » : le même numéro a déjà un dossier récent dans cette entreprise (migration 72).
+      d.statut === "nouvelle" ? avertissementDossier(d) : null,
+      suite
+    ),
+    actions || h("div", { class: "dsite-actions" })
   );
 }
 
 // Les cartes d'une liste, avec la recherche de fiche partagée.
 const carteAvec = (trouverFiche) => (d) => carte(d, trouverFiche);
 
-// ---- Chiffres -------------------------------------------------------------------------------------------------------------
-function blocChiffres(demandes) {
-  const depuis = periode === "tout" ? "" : new Date(Date.now() - Number(periode) * 86400000).toISOString().slice(0, 10);
-  const c = chiffresDemandes(demandes, { depuis });
-  const tuile = (valeur, libelle) => h("div", { class: "chiffre" }, h("p", { class: "chiffre-libelle" }, libelle), h("p", { class: "chiffre-valeur" }, valeur));
-  const tableau = (titre, lignes, nomCol) =>
-    h(
-      "section",
-      { class: "dsite-tableau" },
-      h("h2", null, titre),
-      lignes.length
-        ? h(
-            "table",
-            { class: "tableau simple" },
-            h("thead", null, h("tr", null, [nomCol, tr("Reçues"), tr("Confirmées"), tr("Refusées")].map((t, i) => h("th", { scope: "col", class: i ? "num" : "" }, t)))),
-            h("tbody", null, lignes.map((l) => h("tr", null, h("td", null, l.nom), h("td", { class: "num" }, l.recues), h("td", { class: "num" }, l.confirmees), h("td", { class: "num" }, l.refusees))))
-          )
-        : h("p", { class: "vide-court" }, tr("Aucune demande sur cette période."))
-    );
-  const choixPeriode = puces({ libelle: tr("Période"), valeur: periode, options: [{ valeur: "30", libelle: tr("30 jours") }, { valeur: "90", libelle: tr("90 jours") }, { valeur: "tout", libelle: tr("Depuis le début") }], onchange: (v) => ((periode = v), rafraichir()) });
-  return h(
-    "div",
-    { class: "dsite-chiffres" },
-    choixPeriode.noeud,
-    h("div", { class: "chiffres compacts" }, tuile(c.recues, tr("Reçues")), tuile(c.confirmees, tr("Confirmées")), tuile(c.refusees, tr("Refusées")), tuile(c.taux === null ? "-" : `${c.taux} %`, tr("Taux de confirmation"))),
-    h("p", { class: "aide" }, tr("Le taux compte les demandes confirmées parmi celles qui ont reçu une réponse. Les demandes classées ne comptent pas.")),
-    tableau(modeTaxi() ? tr("Par trajet") : tr("Par sortie"), c.parProduit, modeTaxi() ? tr("Trajet") : tr("Sortie")),
-    tableau(tr("Par page d'origine"), c.parPage, tr("Page"))
-  );
-}
+// ---- Chiffres : l'onglet vit dans demandes-site-suite.mjs (blocChiffres), chargé à la demande : cet écran est dans le code de l'accueil ----
 
 // ---- Écran ------------------------------------------------------------------------------------------------------------------
-export async function vueDemandesSite() {
+// `dansDossiers` : l'onglet « Demandes » de Dossiers (refonte fidèle, 07.12.2026) l'appelle sans son en-tête ; l'adresse #/demandes garde
+// l'écran entier, sous le même en-tête de section que Dossiers (titre et onglets « Dossiers / Par date / Demandes »).
+export async function vueDemandesSite({ dansDossiers = false } = {}) {
   // « Voir la demande » (toast après un lien posé depuis l'Assistant) : « ?onglet=traitees », pris une fois puis retiré de l'adresse.
   const voulu = new URLSearchParams(location.hash.split("?")[1] || "").get("onglet");
   if (["a_traiter", "traitees", "toutes"].includes(voulu)) {
     onglet = voulu;
     try {
-      history.replaceState(null, "", "#/demandes");
+      history.replaceState(null, "", dansDossiers ? "#/dossiers?vue=demandes" : "#/demandes");
     } catch {
       // adresse non modifiable : l'onglet reste choisi pour cet affichage
     }
@@ -435,7 +430,7 @@ export async function vueDemandesSite() {
   });
   const simuler =
     etat.store.mode === "demo" && etat.store.simulerDemandeSite
-      ? h("button", { class: "secondaire petit", type: "button", onclick: async () => {
+      ? h("button", { class: "lien dsite-simuler", type: "button", onclick: async () => {
           await etat.store.simulerDemandeSite(etat.entiteId);
           await recharger();
           onglet = "a_traiter";
@@ -443,16 +438,33 @@ export async function vueDemandesSite() {
           toast(tr("Nouvelle demande du site (démonstration)."));
         } }, tr("Simuler une demande"))
       : null;
+  const explication = h("p", { class: "sous dsite-explication" }, tr("Demandes envoyées par le formulaire du site pour « {nom} ». Le client a aussi écrit sur WhatsApp.", { nom: (entiteActive() || {}).nom || "" }));
+  // L'en-tête de Dossiers, chargé à la demande (listes-commun.mjs n'est pas dans le code de l'accueil, qui importe ce fichier).
+  const tete = dansDossiers ? null : (await import("./listes-commun.mjs")).teteSection({
+    titre: modeTaxi() ? tr("Courses") : tr("Dossiers"),
+    onglets: [
+      { libelle: modeTaxi() ? tr("Liste") : tr("Dossiers"), href: "#/dossiers" },
+      ...(modeTaxi() || modeExcursions() ? [{ libelle: tr("Par date"), href: "#/dossiers?vue=date" }] : []),
+      { libelle: tr("Demandes"), href: "#/demandes", actif: true, n: nouvelles.length },
+    ],
+  });
   return h(
     "div",
-    { "data-titre": tr("Demandes du site"), class: "dsite" },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Demandes du site")), h("p", { class: "sous" }, tr("Demandes envoyées par le formulaire du site pour « {nom} ». Le client a aussi écrit sur WhatsApp.", { nom: (entiteActive() || {}).nom || "" }))), simuler ? h("div", { class: "entete-actions" }, simuler) : null),
+    { "data-titre": tr("Demandes du site"), class: `dsite lst${dansDossiers ? " dsite-integre" : ""}`, ...(dansDossiers ? {} : { "data-large": "1" }) },
+    tete,
+    h("div", { class: "dsite-haut" }, choix.noeud, simuler),
+    explication,
     etat.brut.site_disponible === false ? h("p", { class: "bandeau-info", role: "status" }, tr("La base n'a pas encore les demandes du site (migration 30 à appliquer).")) : null,
-    choix.noeud,
     onglet === "chiffres"
-      ? blocChiffres(demandes)
+      ? (await import("./demandes-site-suite.mjs")).blocChiffres(demandes, periode, (v) => ((periode = v), rafraichir()))
       : liste.length
-        ? h("ul", { class: "dsite-liste" }, liste.map(carteAvec(fichesParNumero(clientsProposes))))
+        ? h(
+            "ul",
+            { class: "dsite-liste" },
+            // Les titres de colonnes du bureau (la maquette) ; masqués au téléphone, et pour le lecteur d'écran chaque cellule dit déjà ce qu'elle est.
+            h("li", { class: "dsite-entetes", "aria-hidden": "true" }, [tr("Réf."), tr("Client"), tr("Prestation"), tr("Date voulue"), tr("Personnes"), tr("Contacter"), tr("Répondre")].map((t) => h("span", null, t))),
+            liste.map(carteAvec(fichesParNumero(clientsProposes)))
+          )
         : vide(onglet === "a_traiter" ? tr("Aucune demande à traiter") : tr("Aucune demande"), onglet === "a_traiter" ? tr("Les demandes envoyées depuis le site arrivent ici, avec une notification sur le téléphone si la cloche est activée.") : tr("Les demandes traitées apparaîtront ici."))
   );
 }

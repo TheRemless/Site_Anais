@@ -168,6 +168,31 @@ test("un pickup explicite égal ou proche du drop-off n'est jamais vidé ni remp
   }
 });
 
+test("« Tout valider » ne prend que les cartes sans avertissement, dit combien restent, et reprend une carte dont le lieu vient d'être saisi", async () => {
+  const p = await catalogueProd("taxi");
+  const carteDe2 = (lib, o = {}) => carteDe("proposer_dossier", dossierCarte([service({ ref: refDe("P", p[lib].id), lieu_pickup: "Resort Exemple", de: "", vers: "Hotel Plage Exemple", ...o })], { hotel: "Resort Exemple" }));
+  const nette = await carteDe2("Ao Nang");
+  const autre = await carteDe2("Krabi Airport", { vers: "Krabi Airport" });
+  const signalee = { ...(await carteDe2("Pakbara Pier")), avertissements: ["voucher_sans_rapport:bateau"] };
+  const o = await ongletAvec([nette, autre, signalee]);
+  try {
+    const barre = o.vue.querySelector(".agent-tout-valider");
+    assert.equal(barre.hidden, false);
+    assert.match(barre.textContent, /Tout valider \(2\)/);
+    const avant = ecrits.length;
+    barre.querySelector("button").click();
+    await dom.attendre(20);
+    assert.match(dom.document.body.textContent, /Les cartes avec un avertissement \(1\) restent à valider une par une\./);
+    dom.boutons("Tout valider").slice(-1)[0].click();
+    await dom.attendre(250);
+    assert.equal(ecrits.slice(avant).filter((e) => e.op === "inserer" && e.table === "dossiers").length, 2);
+    assert.deepEqual(o.cartes.map((x) => x.statut), ["validee", "validee", "proposee"]);
+    assert.equal(o.principal(signalee).disabled, false, "elle se valide sur elle-même");
+  } finally {
+    o.fin();
+  }
+});
+
 // L'onglet Assistant (views/agent.mjs) tel quel, avec une conversation de test et ses cartes, servies par le magasin de démo comme celles de
 // la base ; le statut d'une carte décidée y est noté. Rend { vue, cartes, carteVue, fin }.
 let convs = 0;
@@ -230,16 +255,14 @@ test("carte sans pickup ou sans drop-off : la fonction et l'écran le disent, ri
     assert.ok(dom.boutons("Vérifier avant", o.carteVue(sansPickup)).length, "« Vérifier avant » reste disponible");
     assert.equal(o.principal(ajoutSans).disabled, true);
     assert.equal(o.principal(complete).disabled, false);
-    // « Tout valider » avant la saisie : la carte complète crée son dossier, les cartes sans lieu restent à valider, avec le motif, sans rien écrire.
+    // « Tout valider » (10.12.2026) laisse les cartes avec un avertissement : une seule carte reste sans, la barre ne s'affiche pas. La carte
+    // complète se valide sur elle-même, les cartes sans lieu restent à valider sans rien écrire.
+    assert.equal(o.vue.querySelector(".agent-tout-valider").hidden, true);
     const avant = ecrits.length;
-    dom.boutons("Tout valider").slice(-1)[0].click();
-    // AS-08 (29.11.2026) : « Tout valider » confirme avec la liste ; le bouton de la fenêtre lance la création.
-    await dom.attendre(20);
-    dom.boutons("Tout valider").slice(-1)[0].click();
+    o.principal(complete).click();
     await dom.attendre(120);
     assert.equal(ecrits.slice(avant).filter((e) => e.op === "inserer" && e.table === "dossiers").length, 1, "seule la carte complète crée un dossier");
     assert.equal(ecrits.slice(avant).filter((e) => e.op === "inserer" && e.table === "reservations").length, 1, "aucune réservation pour les cartes sans lieu");
-    assert.match(o.carteVue(sansPickup).textContent, /Pickup ou drop-off à compléter/);
     assert.deepEqual(o.cartes.map((x) => x.statut), ["proposee", "proposee", "validee", "proposee"]);
     // La saisie débloque la carte simple : le lien est retiré, le dossier se crée avec le pickup tapé.
     dom.saisir(o.champ(sansPickup, "lieu_pickup"), "Villa Exemple https://maps.app.goo.gl/exemple3");

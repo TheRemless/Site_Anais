@@ -95,6 +95,25 @@ export const CATALOGUE = {
     categorie: "amelioration", urgence: "normale", push: true, email: false, fenetre: 0, ttl: 86400,
     resume: { fr: (n) => `${n} demandes d'amélioration ont avancé`, en: (n) => `${n} improvement requests updated` },
   },
+  // Migration 275 (lot Signaler, 06.12.2026) : un retour de l'équipe à l'éditeur, une précision de l'auteur, la réponse de l'éditeur. Les textes sont écrits par
+  // les fonctions SQL des retours ; aucun mot du retour ne figure dans le push.
+  "retour.recu": {
+    categorie: "retour", urgence: "normale", push: true, email: false, fenetre: 0, ttl: 86400,
+    resume: { fr: (n) => `${n} nouveaux retours`, en: (n) => `${n} new reports` },
+  },
+  "retour.precision": {
+    categorie: "retour", urgence: "normale", push: true, email: false, fenetre: 0, ttl: 86400,
+    resume: { fr: (n) => `${n} retours précisés`, en: (n) => `${n} reports updated` },
+  },
+  "retour.reponse": {
+    categorie: "retour", urgence: "normale", push: true, email: false, fenetre: 0, ttl: 86400,
+    resume: { fr: (n) => `${n} réponses à vos retours`, en: (n) => `${n} answers to your reports` },
+  },
+  // Migration 290 (lot A) : un problème de l'Assistant noté, à l'éditeur seul. Textes écrits par la base, sans message ni nom de client.
+  "retour.assistant": {
+    categorie: "retour", urgence: "normale", push: true, email: false, fenetre: 120, ttl: 86400,
+    resume: { fr: (n) => `${n} problèmes de l'Assistant à regarder`, en: (n) => `${n} Assistant problems to look at` },
+  },
   "plateforme.budget": {
     categorie: "plateforme", urgence: "urgente", push: true, email: false, fenetre: 0, ttl: 86400,
     resume: { fr: (n) => `${n} alertes de budget`, en: (n) => `${n} budget alerts` },

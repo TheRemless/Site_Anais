@@ -128,8 +128,7 @@ Payment will be collected in cash directly by the driver (or you can pay through
 
 If you have any changes, please inform us as soon as possible.
 
-Have a nice day ☀️
-VIP TAXI LANTA 🌴`;
+Have a nice day ☀️`;
 const SECRET_JEREMY = `Thank you for booking with Secret Travel & Tour. ✨
 
 Please find your voucher attached and keep it on your phone for the day of your activity.
@@ -139,8 +138,7 @@ Your pickup will be at 08:30 at Lanta Resort.
 
 If anything changes, please let us know as soon as possible.
 
-Have a nice day ☀️
-Secret Travel & Tour 🌴`;
+Have a nice day ☀️`;
 // Le même chemin que l'écran (views/voucher-envoi.mjs, messageClientVoucher) : le modèle de l'entreprise, ses variables, sans ligne vide.
 // Lot L7 : la phrase sur le paiement au chauffeur se règle (clé « m_paiement ») ; celle de Zwald, avec Wise, est dans ses réglages (migration
 // 190) et dans HISTORIQUE_190 tant que la démo n'a pas la reprise. Le chemin de l'écran la lit par textesVoucher.
@@ -157,7 +155,7 @@ export const EXEMPLES = {
 };
 
 test("Taxi : le modèle de Jérémy mot pour mot ; déjà payé ou acompte, la phrase de paiement change", () => {
-  assert.equal(EXEMPLES.taxi_paye_chauffeur, TAXI_JEREMY, "mot pour mot, signature comprise");
+  assert.equal(EXEMPLES.taxi_paye_chauffeur, TAXI_JEREMY, "mot pour mot, sans la signature (D22, 06.12.2026)");
   assert.equal(rendu(TAXI, { entreprise: "VIP Taxi Lanta", type: "transfert", paiement: "en_attente" }), TAXI_JEREMY, "rien reçu : la phrase de Jérémy telle quelle");
   assert.equal(EXEMPLES.taxi_deja_paye, TAXI_JEREMY.replace(HISTORIQUE_190.m_paiement, DEJA_PAYE));
   assert.doesNotMatch(EXEMPLES.taxi_deja_paye, /cash|Wise/);
@@ -179,7 +177,7 @@ test("Taxi : le modèle de Jérémy mot pour mot ; déjà payé ou acompte, la p
 });
 
 test("Secret : le modèle de Jérémy mot pour mot ; le pickup de la réservation seulement, comme le voucher l'imprime", () => {
-  assert.equal(EXEMPLES.secret_excursion, SECRET_JEREMY, "mot pour mot, signature comprise");
+  assert.equal(EXEMPLES.secret_excursion, SECRET_JEREMY, "mot pour mot, sans la signature (D22, 06.12.2026)");
   assert.match(EXEMPLES.secret_transfert, /for the day of your transfer\.\n/);
   assert.match(EXEMPLES.secret_transfert, /\n\nYour pickup will be at 09:15 at Fictive Palms Hotel\.\n\n/);
   // Rien sur la réservation : pas de ligne, jamais l'hôtel de la fiche client (le calcul ne reçoit que la réservation).
@@ -206,7 +204,7 @@ test("Secret : le modèle de Jérémy mot pour mot ; le pickup de la réservatio
 test("message avec le voucher : l'envoi direct, le lien wa.me et les cartes de l'Assistant ; une réservation par voucher", () => {
   const vue = lire("src/gestion/js/views/voucher-envoi.mjs");
   assert.match(vue, /const src = sourcesVoucher\(r, x\.prestation \|\| null\);\n  const trajet = !!src\.trajet;/);
-  assert.match(vue, /\.\.\.variablesVoucher\(\{ reservation: r, type: x\.type, trajet, partage, mot: textesVoucher\(reglages\(\)\)\("environ"\), phrase: textesVoucher\(reglages\(\)\)\("phrase_ramassage"\), paiement, solde: pay\.surPlace \|\| pay\.verse !== null \? pay\.reste : res\.reste > 0 \? res\.reste : null, devise, entreprise: nomEntreprise, chauffeur: textesVoucher\(reglages\(\)\)\("m_paiement"\) \}\)/);
+  assert.match(vue, /\.\.\.variablesVoucher\(\{ reservation: r, type: x\.type, trajet, partage, mot: t\("environ"\), phrase: t\("phrase_ramassage"\), paiement, solde: pay\.surPlace \|\| pay\.verse !== null \? pay\.reste : res\.reste > 0 \? res\.reste : null, devise, entreprise: nomEntreprise, chauffeur: t\("m_paiement"\), langue, t \}\)/);
   assert.match(vue, /const pay = paiementDuService\(r, \{ resume: res \}\);\n  const paiement = pay\.statut;/);
   assert.doesNotMatch(vue, /hotelEtChambre/, "jamais l'hôtel de la fiche client pour le pickup");
   assert.doesNotMatch(vue, /x\.reservations/, "plus de code pour un voucher à plusieurs réservations : vouchersDuDossier en rend une par voucher");

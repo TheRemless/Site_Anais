@@ -173,13 +173,13 @@ test("plus d'organisation ni d'adresse de Zwald dans la fonction : tout vient de
 test("demande-site : la notification dit Carnet ZTP pour une demande du carnet, sans nom ni hôtel", () => {
   const n = notification(lire({}), AJD, "Secret Travel & Tour");
   assert.equal(n.titre, "Nouvelle demande Secret Travel & Tour");
-  assert.match(n.corps, /^Carnet ZTP, Pig Island and Koh Tan by private longtail, 4 hours \(Whole boat\), 2 adultes, 2 enfants, dimanche 20$/);
+  assert.match(n.corps, /^Carnet ZTP, Pig Island and Koh Tan by private longtail, 4 hours \(Whole boat\), 2 adultes, 2 enfants, dimanche 20 décembre$/);
   assert.ok(!/Anna|Keller|Chaweng|\+41/.test(JSON.stringify(n)));
   assert.equal(lire({}).page_privee, "Carnet ZTP", "le libellé de la page privée est écrit avec la demande");
   assert.doesNotMatch(notification({ ...lire({}), page_privee: null }, AJD, "Secret").corps, /Carnet/);
   assert.equal(lire({ page_url: "https://secrettravelandtour.com/tours/4-islands/" }, "https://secrettravelandtour.com").page_privee, null);
   // Dans la langue de la personne : l'anglais pour un profil anglais.
-  assert.match(notification(lire({}), AJD, "Secret Travel & Tour", { langue: "en" }).corps, /^Carnet ZTP, Pig Island and Koh Tan by private longtail, 4 hours \(Whole boat\), 2 adults, 2 children, Sunday 20$/);
+  assert.match(notification(lire({}), AJD, "Secret Travel & Tour", { langue: "en" }).corps, /^Carnet ZTP, Pig Island and Koh Tan by private longtail, 4 hours \(Whole boat\), 2 adults, 2 children, Sunday 20 December$/);
 });
 
 // ---- Le catalogue et ses identifiants -------------------------------------------------------------------------------------------------

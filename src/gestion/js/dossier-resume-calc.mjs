@@ -1,6 +1,7 @@
 // Calculs du résumé en tête de la fiche dossier. Aucun accès au navigateur : chaque chiffre vient des fonctions existantes
 // (resumeDossier pour le total, le reçu, le reste et le sur place ; commissionsARecevoir pour les commissions), rien n'est deviné.
-import { commissionsARecevoir } from "./operations-calc.mjs";
+import { commissionNulle } from "./calc.mjs";
+import { commissionsARecevoir, dateFinService } from "./operations-calc.mjs";
 
 const arr = (n) => Math.round(n * 100) / 100;
 const actives = (reservations) => (reservations || []).filter((r) => r.statut !== "annule");
@@ -50,26 +51,56 @@ export function commissionDossier(reservations, netDe) {
 const envoye = (r, cle) => !!(r.details && r.details.envois && r.details.envois[cle]);
 const voucherAEnvoyer = (x) => !envoye(x.reservation, "client") || !!(x.envoi && x.envoi.modifie);
 
+// Devis et facture d'un dossier, pour la liste, qui n'a pas ses documents (ils se chargent à l'ouverture du dossier). Sans eux : ce que la base
+// tient (dossiers.devis_envoye_le et a_facture ; dossiers_resume.devis_a_envoyer et facture_a_envoyer, migration 281). Dossier déjà ouvert : les
+// documents chargés, plus récents que le résumé lu à l'ouverture. Dans les deux cas, le DERNIER devis et la DERNIÈRE facture, comme la base.
+// `r` : le résumé de calc.mjs. Avant la migration 281, les deux colonnes manquent : aucun envoi n'est proposé, mais une facture existante compte.
+export function piecesDossier(r) {
+  const d = r.dossier;
+  if (r.documents.length || r.paiements.length) {
+    const rang = (x) => `${x.date_emission || ""} ${x.created_at || ""}`;
+    const dernier = (type) => r.documents.filter((x) => x.type === type).sort((a, b) => rang(a).localeCompare(rang(b))).pop() || null;
+    const devis = dernier("devis");
+    const facture = dernier("facture");
+    const aEnvoyer = [devis, facture].find((x) => x && !x.envoye_le);
+    return { avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), facture: !!facture, aEnvoyer: aEnvoyer ? { type: aEnvoyer.type } : null };
+  }
+  const devisEnvoye = !!d.devis_envoye_le;
+  const aEnvoyer = d.devis_a_envoyer ? "devis" : d.facture_a_envoyer ? "facture" : null;
+  return { avecDevis: devisEnvoye || !!d.devis_a_envoyer, devisEnvoye, facture: !!d.a_facture, aEnvoyer: aEnvoyer ? { type: aEnvoyer } : null };
+}
+
 // La prochaine chose à faire, une seule, dans l'ordre où elle se présente.
-//   ZTP : envoyer le document pas encore envoyé, noter l'acceptation du devis, créer la facture dès l'acompte reçu, enregistrer un paiement.
+//   ZTP : envoyer le document pas encore envoyé, renvoyer la facture modifiée depuis son envoi, noter l'acceptation du devis, créer la facture dès l'acompte reçu, enregistrer un paiement.
 //   Secret et Taxi (`excursions`) : envoyer le voucher, puis envoyer la facture et enregistrer un paiement. Le dossier n'entre dans l'outil
 //         qu'une fois la place prise chez le prestataire et le client d'accord (Jérémy, 14.11.2026) : plus d'étapes « demander » ni « confirmer ».
 // Un dossier « tout sur place » n'a rien à encaisser : jamais d'invitation à enregistrer un paiement. Taxi n'a ni facture ni paiement.
-export function actionSuivante({ annule = false, statut, aEnvoyer = null, avecDevis = false, devisEnvoye = false, accepte = false, facture = false, acompteRecu = false, reservations = [], vouchers = [], reste = 0, excursions = false, taxi = false, droit = {} }) {
+// `aujourdhui` (jour de l'organisation, facultatif) : un service déjà passé n'appelle plus l'envoi de son voucher (maquette D, 07.12.2026) ; il reste « non envoyé » sur sa ligne.
+export function actionSuivante({ annule = false, statut, aEnvoyer = null, aRenvoyer = null, avecDevis = false, devisEnvoye = false, accepte = false, facture = false, acompteRecu = false, reservations = [], vouchers = [], reste = 0, excursions = false, taxi = false, droit = {}, aujourdhui = null }) {
   // Un devis classé sans suite n'a plus de prochaine étape : seule la réouverture est proposée.
   if (annule || statut === "sans_suite") return null;
   const paiement = droit.paiements && droit.finances && !taxi && (accepte || facture) && reste > 0 && statut !== "sur_place" && statut !== "solde" ? { cle: "paiement" } : null;
   if (excursions) {
-    const voucher = droit.finances ? (vouchers || []).find((x) => x.reservation.statut !== "annule" && voucherAEnvoyer(x)) : null;
+    const aVenir = (r) => !aujourdhui || !r.date_service || dateFinService(r) >= aujourdhui;
+    // Le plus proche d'abord (celui d'aujourd'hui avant celui de la semaine prochaine), quel que soit l'ordre de saisie des services.
+    const quand = (x) => `${x.reservation.date_service || "9999"} ${x.reservation.heure_pickup || ""}`;
+    const voucher = droit.finances ? (vouchers || []).filter((x) => x.reservation.statut !== "annule" && aVenir(x.reservation) && voucherAEnvoyer(x)).sort((a, b) => quand(a).localeCompare(quand(b)))[0] : null;
     if (voucher) return { cle: "voucher", voucher };
     if (droit.docs && aEnvoyer && !taxi) return { cle: "envoyer", type: aEnvoyer.type };
+    // Une facture partie puis changée (un service annulé ou retiré, un prix corrigé) : le client a encore l'ancienne. À renvoyer avant d'attendre un paiement.
+    if (droit.docs && aRenvoyer && !taxi) return { cle: "renvoyer", type: aRenvoyer.type };
     return paiement;
   }
   if (droit.docs && aEnvoyer) return { cle: "envoyer", type: aEnvoyer.type };
+  if (droit.docs && aRenvoyer) return { cle: "renvoyer", type: aRenvoyer.type };
   if (droit.dossiers && avecDevis && devisEnvoye && !accepte) return { cle: "accepter" };
   if (droit.docs && !facture && acompteRecu) return { cle: "facture" };
   return paiement;
 }
+
+// La facture à renvoyer : envoyée au client, puis modifiée depuis (même règle que le tag « modifié depuis l'envoi » de Documents). `etat` : etatEnvoi du document.
+// Seulement la facture : un devis modifié se renvoie par l'écran du devis, une facture locale suit la facture.
+export const factureARenvoyer = (documents, etatEnvoi) => (documents || []).filter((x) => x && x.type === "facture" && x.envoye_le && etatEnvoi(x).modifie).pop() || null;
 
 // Conditions de paiement d'une facture créée depuis le devis. Les variantes des réglages servent aux devis et aux factures ; celle du devis
 // parle de « la signature du devis ». Une variante dont le nom dit « facture » est prise à sa place ; sans elle, la facture garde la variante
@@ -79,4 +110,18 @@ export function varianteFacture(variantes, actuelle) {
   const sansAccent = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const pourFacture = (variantes || []).find((v) => /\b(facture|invoice)\b/.test(sansAccent(v.nom)));
   return pourFacture ? { variante: pourFacture.id, manque: false } : { variante: actuelle || "", manque: true };
+}
+
+// État de la commission d'un dossier de taxi (fiche, carte d'argent). Une seule règle, celle de taxi-calc.mjs (commissionsADemander) : la
+// commission d'une course est reçue quand sa réception est datée (`commission_recue_le`), même notée à 0. `nets` : les lignes privées des
+// courses payées sur place, non annulées. « recue » seulement quand toutes sont datées et qu'aucune n'attend son montant (`sansCommission`).
+// null tant que rien n'est prévu (« Montant à saisir » le dit déjà).
+export function etatCommissionCourses(nets, { prevue = 0, sansCommission = 0, passe = false } = {}) {
+  if (!(prevue > 0)) return null;
+  // Un service à 0 n'attend aucune réception : il ne retient pas le dossier à « Reçue en partie ».
+  const attendus = (nets || []).filter((n) => !commissionNulle(n) || n.commission_recue_le);
+  const datees = attendus.filter((n) => n && n.commission_recue_le).length;
+  if (datees && datees === attendus.length && !(sansCommission > 0)) return "recue";
+  if (datees) return "partie";
+  return passe ? "a_recevoir" : "apres";
 }

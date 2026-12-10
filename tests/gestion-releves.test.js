@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { calculerLigne, totaux, comparer, etatReleve, relevesDuMois, moisVoisin, relevesAllumes, totauxSynthese } from "../src/gestion/js/releves-calc.mjs";
+import { calculerLigne, totaux, comparer, etatReleve, relevesDuMois, moisVoisin, relevesAllumes, totauxSynthese, dateCommission } from "../src/gestion/js/releves-calc.mjs";
 import { releveLignesLocales, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, relevesListe } from "../src/gestion/js/releves-local.mjs";
 import { feuillesDuMois, classeur, csv, crc32 } from "../src/gestion/js/releves-tableur.mjs";
 import { changementsEn, notesLigne, moisEn, montantEn } from "../src/gestion/js/releves-textes.mjs";
@@ -226,7 +226,7 @@ test("R405-02 : une version téléchargée n'est plus réécrite ; préparer à 
   assert.equal(relevesListe(d, ctx(), "e1", "2026-11").find((x) => x.id === v1).contenu.lignes[0].commission_recue, 300);
   assert.throws(() => L.noterTelechargementLocal(d, ctx(false), v2), /Droit insuffisant/);
   const vue = fs.readFileSync(new URL("../src/gestion/js/views/releves.mjs", import.meta.url), "utf8");
-  assert.equal((vue.match(/await noterTelecharges\(/g) || []).length, 2, "le PDF d'un partenaire et le PDF du mois notent le téléchargement");
+  assert.equal((vue.match(/await noterTelecharges\(/g) || []).length, 2, "le PDF d'un partenaire, et le mois (PDF ou archive) par « figer »");
 });
 
 test("R405-05 : l'onglet et l'écran demandent aussi la vue de tous les dossiers et l'écran Fiduciaire disponible", async () => {
@@ -257,4 +257,77 @@ test("R405-06 : la date d'envoi et le mois proposés suivent le jour de l'organi
   assert.match(vue, /import \{ jourLocal \} from "\.\.\/contexte-org\.mjs"/);
   assert.match(vue, /const courant = jourLocal\(\)\.slice\(0, 7\)/);
   assert.match(vue, /value: jour, max: jour/);
+});
+
+test("commission partielle datée par son dernier versement : le relevé la compte et ne la signale pas en écart", () => {
+  // Un encaissement partiel ou un virement validé dans Banque note commission_partielle_le, jamais commission_recue_le (migration 222).
+  const l = calculerLigne(surPlace({ commission_prevue: 400, commission_recue: 200, commission_recue_le: null, commission_partielle_le: "2026-11-20", factures: [facture("COM-1", 200)] }));
+  assert.deepEqual([l.entree, l.part, l.facture, l.signal], [200, 200, 200, null]);
+  assert.equal(l.reste_commission, 200, "il reste 200 à recevoir tant que le solde n'est pas noté");
+  const sans = calculerLigne(surPlace({ commission_prevue: 400, commission_recue: 200, commission_recue_le: null, factures: [facture("COM-1", 200)] }));
+  assert.equal(sans.signal, "ecart", "sans aucune date, rien ne se date : un écart est signalé");
+});
+
+
+test("net payé en partie : le relevé le dit avec le reste, à l'écran comme dans le PDF, sans part de l'agence", () => {
+  const l = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11", factures: [] }));
+  assert.deepEqual([l.signal, l.part, l.manque, l.reste_net, l.sortie], ["sans_facture", null, ["prestataire_partiel"], 1500, 1000]);
+  assert.deepEqual(notesLigne(l), ["No invoice yet: provider recorded as paid in part, 1,500.00 not recorded as paid"]);
+  // Versement annulé après la facture : la ligne est à revoir, jamais une part inventée.
+  const apres = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11" }));
+  assert.deepEqual([apres.signal, apres.part, apres.facture], ["ecart", null, 500]);
+});
+
+test("R446-01 : sans versement partiel, la ligne n'a pas la clé commission_partielle_le, un relevé déjà préparé reste le même", () => {
+  const sans = releveLignesLocales(base(), ctx(), "e1", "2026-11");
+  assert.ok(sans.length > 0 && sans.every((l) => !("commission_partielle_le" in l)));
+  const data = base();
+  data.reservations_nets[0] = { ...data.reservations_nets[0], commission_partielle_le: "2026-11-20" };
+  const avec = releveLignesLocales(data, ctx(), "e1", "2026-11").filter((l) => "commission_partielle_le" in l);
+  assert.deepEqual(avec.map((l) => l.commission_partielle_le), ["2026-11-20"]);
+});
+
+test("R446-04 : facture annulée par un avoir sur un net payé en partie, le motif reste écrit", () => {
+  const l = calculerLigne(chezNous({ vente: 3000, net_prevu: 2500, net_paye: 1000, paye_le: "2026-11-11", factures: [facture("COM-2", 500), facture("CN-1", -500, "avoir")] }));
+  assert.deepEqual([l.signal, l.part, l.facture, l.manque], ["sans_facture", null, 0, ["prestataire_partiel"]]);
+  // Annulé et ramené à zéro : plus rien à dire.
+  assert.equal(calculerLigne(chezNous({ annule: true, factures: [facture("COM-2", 500), facture("CN-1", -500, "avoir")] })).signal, null);
+});
+
+test("R446-05 : net prévu à 0 sans rien de noté, le relevé dit quoi corriger", () => {
+  const l = calculerLigne(chezNous({ net_prevu: 0, net_paye: null, paye_le: null, factures: [] }));
+  assert.deepEqual(l.manque, ["prestataire_non_paye"]);
+  assert.deepEqual(notesLigne(l), ["No invoice yet: net agreed is 0, to be confirmed"]);
+});
+
+test("R446-B01 et B02 : partiel puis soldé, la clé reste absente ; solde daté avant le partiel, elle est là et la date est la plus tardive", () => {
+  const ligne = (extra) => {
+    const data = base();
+    data.reservations_nets[0] = { ...data.reservations_nets[0], commission_recue_le: "2026-11-12", ...extra };
+    return releveLignesLocales(data, ctx(), "e1", "2026-11").find((l) => l.reservation_id === data.reservations_nets[0].reservation_id);
+  };
+  assert.ok(!("commission_partielle_le" in ligne({ commission_partielle_le: "2026-11-05" })));
+  assert.ok(!("commission_partielle_le" in ligne({ commission_partielle_le: "2026-11-12" })));
+  const desordre = ligne({ commission_partielle_le: "2026-11-20" });
+  assert.equal(desordre.commission_partielle_le, "2026-11-20");
+  assert.equal(dateCommission(desordre), "2026-11-20");
+  assert.equal(dateCommission({ commission_recue_le: "2026-11-12" }), "2026-11-12");
+  assert.equal(dateCommission({ commission_partielle_le: "2026-11-20" }), "2026-11-20");
+});
+
+test("relevé révisé : la liste des changements dit la même date de commission que la ligne (R446-B16)", () => {
+  const base = { reservation_id: "r1", origine: "service", sur_place: true, commission_prevue: 400, commission_recue: 200, commission_recue_le: null, commission_partielle_le: "2026-11-20", factures: [], manque: [] };
+  const solde = { ...base, commission_recue: 400, commission_recue_le: "2026-11-10" };
+  const dates = (a, b) => comparer([a], [b]).flatMap((x) => x.champs).filter((c) => c.champ === "commission_recue_le");
+  assert.deepEqual(dates(base, solde), [], "la date montrée est restée le 20.11");
+  assert.deepEqual(dates({ ...solde, commission_partielle_le: undefined }, solde), [{ champ: "commission_recue_le", avant: "2026-11-10", apres: "2026-11-20" }]);
+});
+
+test("net prévu à 0 : le motif demande le net seulement si rien n'est noté payé (R446-B14)", async () => {
+  const { netAZero } = await import("../src/gestion/js/fiduciaire-textes.mjs");
+  assert.equal(netAZero({ net_prevu: 0, net_paye: null }), true);
+  assert.equal(netAZero({ net_prevu: "0", net_paye: 0 }), true);
+  assert.equal(netAZero({ net_prevu: 0, net_paye: 300 }), false);
+  assert.equal(netAZero({ net_prevu: null }), false);
+  assert.equal(netAZero(null), false);
 });

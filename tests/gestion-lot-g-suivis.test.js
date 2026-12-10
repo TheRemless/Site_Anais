@@ -225,13 +225,16 @@ test("fonction rappels : appel horaire « auto », lieu et langue lus, entrepris
 // ---- Tâches, contrats, journal (audit n° 58, 77, 78, 83) : écrans, vérifiés aussi en démo -------------------------
 test("tâches : un dossier annulé sort des listes de travail ; une tâche se modifie en place", () => {
   const vue = fs.readFileSync("src/gestion/js/views/taches.mjs", "utf8");
-  assert.match(vue, /export const tacheActive = \(t, annules\) => !t\.fait && !\(t\.dossier_id && annules\.has\(t\.dossier_id\)\)/);
+  assert.match(fs.readFileSync("src/gestion/js/etat.mjs", "utf8"), /export const tacheActive = \(t, annules\) => !t\.fait && !\(t\.dossier_id && annules\.has\(t\.dossier_id\)\)/);
+  assert.match(vue, /tacheActive\(t, annules\)/);
   assert.match(vue, /function modifierTache\(t\)/);
   assert.match(vue, /modifier\("taches", t\.id, \{ titre: .*description: .*echeance: .*assignee_id: /);
 });
 
 test("rappel « Contrats à renouveler » : jamais en Taxi", () => {
-  assert.match(fs.readFileSync("src/gestion/js/views/dashboard.mjs", "utf8"), /moduleActif\("partenaires"\) && !modeTaxi\(\) \? contratsAEcheance/);
+  // Aujourd'hui refait (06.12.2026) : le rappel est dans la colonne de droite, et le contrat échu sur la ligne du départ jamais en Taxi non plus.
+  assert.match(fs.readFileSync("src/gestion/js/views/aujourdhui-cote.mjs", "utf8"), /moduleActif\("partenaires"\) && !taxi \? contratsAEcheance/);
+  assert.match(fs.readFileSync("src/gestion/js/views/dashboard.mjs", "utf8"), /moduleActif\("partenaires"\) && !modeTaxi\(\) \? C\.partenairesEchus/);
 });
 
 test("journal : réservations, partenaires, prestations, trajets, et nets seulement avec le droit", () => {

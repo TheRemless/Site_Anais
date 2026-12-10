@@ -6,6 +6,7 @@ import { libelleClient, libelleUnite, proposable, optionsDe } from "./partenaire
 import { horairesTexte, dureeTexte, fraisDeParc } from "./operations-calc.mjs";
 import { sansLien, optionAssistantPrise } from "./agent-calc.mjs";
 import { cleTexte, resoudreSortie } from "./carnet-ages.mjs";
+import { avertirTranche } from "./radeaux-calc.mjs";
 import { blocDeLaPage } from "./page-carnet.mjs";
 
 // L'assistant est éteint tant que l'entreprise ne l'a pas allumé dans Réglages (case « Assistant IA »).
@@ -26,7 +27,7 @@ export function offreDepuisBase(ref, pax, { prestations = [], trajets = [], nomP
   const p = prestations.find((x) => x.id === ref.id && proposable(x, partenaires));
   if (!p) return null;
   const offre = { genre: "prestation", id: p.id, source: p, titre: p.libelle_en || libelleClient(p.libelle), detail: [p.groupe, libelleUnite(p.unite, true), nomPartenaire(p.partenaire_id)].filter(Boolean).join(" · "), total: prixPrestation(p, pax), avertissement: p.sur_place ? "sur_place" : "", score: 1 };
-  return completerSupplement(completerEnfant(offre, pax, prestations), pax, prestations);
+  return avertirTranche(completerSupplement(completerEnfant(offre, pax, prestations), pax, prestations), (pax.adultes || 0) + (pax.enfants || 0));
 }
 
 // Les offres retenues par l'assistant, recalculées pour les personnes actuelles : une correction du nombre d'adultes refait le prix comme
@@ -137,8 +138,10 @@ export function propositionVersDemande(p, contexte) {
       ...(Number(s.bagages) > 0 ? { bagages: String(Number(s.bagages)) } : {}),
       ...(String(s.remarque_voucher || "").trim() ? { remarques: String(s.remarque_voucher).trim() } : {}),
     };
-    const sieges = { ...(Number(s.sieges) > 0 ? { sieges: Number(s.sieges) } : {}), ...(Object.keys(voucherCarte).length ? { voucherCarte } : {}), ...(s.sieges_requis === true ? { siegesRequis: true } : {}) };
-    if (s.hors_catalogue) return { ...sieges, phrase: s.texte || "", date: s.date || "", heure: s.heure || "", adultes: pax.adultes, enfants: pax.enfants, offres: [], copie: false, inconnu: false, transfertLibre: { de: s.lieu_pickup || de, vers: depose }, prixLibre: s.prix_libre ?? null, prixOrigine: s.prix_libre !== null && s.prix_libre !== undefined ? s.prix_origine || null : null, confiance: s.confiance || "moyenne", ...vol, ...dropoff };
+    // Un service d'une carte de l'Assistant porte ses décisions (partenaire, règlement, voucher, sens : lot D) jusqu'à la fiche.
+    const decisions = s.decisions ? { decisions: s.decisions, activite: s.activite === true, texte: s.texte || "" } : {};
+    const sieges = { ...decisions, ...(Number(s.sieges) > 0 ? { sieges: Number(s.sieges) } : {}), ...(Object.keys(voucherCarte).length ? { voucherCarte } : {}), ...(s.sieges_requis === true ? { siegesRequis: true } : {}) };
+    if (s.hors_catalogue) return { ...sieges, phrase: s.texte || "", date: s.date || "", heure: s.heure || "", adultes: pax.adultes, enfants: pax.enfants, offres: [], copie: false, inconnu: false, transfertLibre: { de: s.lieu_pickup || de, vers: depose, ...(s.activite && s.texte ? { activite: true, libelle: s.texte } : {}), ...(s.partenaire_id ? { partenaire_id: s.partenaire_id } : {}) }, prixLibre: s.prix_libre ?? null, prixOrigine: s.prix_libre !== null && s.prix_libre !== undefined ? s.prix_origine || null : null, confiance: s.confiance || "moyenne", ...vol, ...dropoff };
     // La première offre garde le prix de la carte quand il vient de la conversation (prix_carte) ; les autres restent au catalogue.
     // Elle garde aussi les véhicules du devis (s.vehicules, « Calculer le devis ») : le dossier reprend le devis.
     const offres = [s.offre, ...(s.alternatives || [])].map((r, i) => (i === 0 ? avecOptionsCarte(avecVehicules(auPrixCarte(offreDepuisBase(r, pax, contexte), s.prix_carte, { pax, origine: s.prix_origine || null }), s.vehicules, pax), s.options, pax, contexte) : avecOptionsCarte(offreDepuisBase(r, pax, contexte), s.options, pax, contexte))).filter(Boolean);
@@ -267,15 +270,14 @@ export function simulerLecture(texte, contexte, aujourdhui) {
 
 const fmt = (n, devise) => `${Number(n).toLocaleString("en-US")} ${devise}`;
 
-// `signature` : le prénom de la personne responsable (réglages de l'entreprise), sinon le nom de l'entreprise des faits.
-export function simulerRedaction(faits, langue, signature = "") {
-  const qui = signature || faits.entreprise || "";
+// Sans signature : un message au client n'en porte pas (décision du 06.12.2026, D22). Le troisième argument (ancienne signature) est ignoré.
+export function simulerRedaction(faits, langue) {
   const en = langue === "en";
   const lignes = faits.services.map((s) => `→ ${s.libelle}${s.date ? `, ${s.date}` : ""}${s.heure ? ` ${en ? "at" : "à"} ${s.heure}` : ""}${en ? ":" : " :"} ${s.prix === null ? (en ? "price to confirm" : "prix à confirmer") : fmt(s.prix, faits.devise)}`);
   const total = faits.total !== null && faits.services.length > 1 ? [`Total${en ? ":" : " :"} ${fmt(faits.total, faits.devise)}`] : [];
   const prenom = faits.prenom ? ` ${faits.prenom}` : "";
   const message = en
-    ? [`Hello${prenom},`, "", "Thank you for your message 😊", "", ...lignes, ...total, "", "I'll confirm availability with our partner and get back to you. Could you send me your hotel name?", "", `Have a lovely day, ${qui}`].join("\n")
-    : [`Bonjour${prenom},`, "", "Merci beaucoup pour votre message 😊", "", ...lignes, ...total, "", "Je vérifie la disponibilité auprès de notre partenaire et je reviens vers vous. Pouvez-vous m'indiquer le nom de votre hôtel ?", "", `Belle journée, ${qui}`].join("\n");
+    ? [`Hello${prenom},`, "", "Thank you for your message 😊", "", ...lignes, ...total, "", "I'll confirm availability with our partner and get back to you. Could you send me your hotel name?", "", "Have a lovely day!"].join("\n")
+    : [`Bonjour${prenom},`, "", "Merci beaucoup pour votre message 😊", "", ...lignes, ...total, "", "Je vérifie la disponibilité auprès de notre partenaire et je reviens vers vous. Pouvez-vous m'indiquer le nom de votre hôtel ?", "", "Belle journée !"].join("\n");
   return { ok: true, usage: "rediger", modele: "simulation", langue: en ? "en" : "fr", message, manques: [en ? "hotel name" : "nom de l'hôtel"], avertissements: [] };
 }

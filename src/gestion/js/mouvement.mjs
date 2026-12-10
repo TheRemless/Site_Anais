@@ -220,9 +220,12 @@ export function poidsTexte(octets) {
   return octets < MO ? tr("{n} Ko", { n }) : tr("{n} Mo", { n: String(n) });
 }
 // Formats lisibles tirés de `accept`.
+const TYPES_LISIBLES = { "text/tab-separated-values": "TSV", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX", "image/jpeg": "JPG" };
 export function formatsTexte(accept) {
   if (!accept) return tr("Tous les fichiers");
-  const noms = accept.split(",").map((x) => x.trim()).filter(Boolean).map((x) => (x === "image/*" ? tr("images (PNG, JPG, SVG…)") : x === "application/pdf" || x === ".pdf" ? "PDF" : x === "application/json" || x === ".json" ? "JSON" : x.replace(/^\./, "").toUpperCase()));
+  // Un type MIME ne se montre jamais tel quel : « text/csv » est un CSV, le long type d'Excel un XLSX.
+  const nom = (x) => TYPES_LISIBLES[x] || (x.includes("/") ? x.split("/").pop() : x.replace(/^\./, "")).toUpperCase();
+  const noms = accept.split(",").map((x) => x.trim()).filter(Boolean).map((x) => (x === "image/*" ? tr("images (PNG, JPG, SVG…)") : nom(x)));
   return [...new Set(noms)].join(", ");
 }
 // Le fichier passe-t-il `accept` et le poids maximal ? Rend null ou le message d'erreur.
@@ -239,7 +242,7 @@ export function refusFichier(f, { accept = "", max = 0 } = {}) {
 const poidsMax = (input) => Number(input.dataset.poidsMax) || (/(^|,)\s*image\/\*/.test(input.accept || "") ? 5 * MO : 0);
 
 export function habillerFichier(input) {
-  if (!input || input.closest(".depot") || input.hidden || input.classList.contains("visuellement-cache") || input.tabIndex < 0) return null;
+  if (!input || input.closest(".depot, .import-depot") || input.hidden || input.classList.contains("visuellement-cache") || input.tabIndex < 0) return null;
   const max = poidsMax(input);
   const plusieurs = input.multiple;
   const consigne = [formatsTexte(input.accept), max ? tr("{max} au plus", { max: poidsTexte(max) }) : null].filter(Boolean).join(" · ");

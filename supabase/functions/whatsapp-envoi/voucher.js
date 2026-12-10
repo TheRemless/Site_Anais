@@ -25,7 +25,7 @@
 import { fenetreOuverte } from "../whatsapp/proposer.js";
 import {
   lireReponseTelnyx, contactVoucher, numeroDifferent, corpsTelnyxImage, lienAvecVersion, lireCoexistence, lireFenetreTelnyx, adresseCoexistence,
-  adresseFenetre, cheminSortant, cheminSortantValide, mediaVoucher, cleVerrouVoucher, refusEnvoi, BUCKET_SORTANT, URL_SIGNEE_S, COEXISTENCE_CACHE_MS,
+  adresseFenetre, lieuAbsentAvecHeure, lieuManquant, cheminSortant, cheminSortantValide, mediaVoucher, cleVerrouVoucher, refusEnvoi, BUCKET_SORTANT, URL_SIGNEE_S, COEXISTENCE_CACHE_MS,
 } from "./calc.js";
 
 // État de coexistence par numéro, relu au plus toutes les 3 minutes par instance. Une lecture en échec n'est jamais gardée.
@@ -84,7 +84,7 @@ export async function envoyerVoucherImage(ctx, demande) {
 
   // 2. La réservation, son dossier et la fiche client, lus avec la session : la personne voit ce voucher. Administrer l'entreprise de la
   //    réservation (whatsapp_admin : Secret ou Taxi, réglages et toute l'entreprise) écarte ZTP et Mook.
-  const r = await sb.from("reservations").select("id, entite_id, dossier_id, statut").eq("id", demande.reservation_id).maybeSingle();
+  const r = await sb.from("reservations").select("id, entite_id, dossier_id, statut, lieu_pickup, heure_pickup, prestation_id, details").eq("id", demande.reservation_id).maybeSingle();
   if (r.error) return rep(500, { erreur: "base" });
   if (!r.data) return rep(403, { erreur: "droit_manquant" });
   const adm = await sb.rpc("whatsapp_admin", { e: r.data.entite_id });
@@ -104,10 +104,23 @@ export async function envoyerVoucherImage(ctx, demande) {
   const contact = contactVoucher(conv, d.data, r.data.entite_id);
   if (!contact.ok) return rep(403, { erreur: contact.erreur });
   let telFiche = null;
+  let adresseFiche = "";
   if (d.data.client_id) {
-    const fiche = await sb.from("clients").select("telephone").eq("id", d.data.client_id).maybeSingle();
+    const fiche = await sb.from("clients").select("telephone, adresse, entite_id").eq("id", d.data.client_id).maybeSingle();
     if (fiche.error) return rep(500, { erreur: "base" });
     telFiche = fiche.data ? fiche.data.telephone : null;
+    // D20 : l'adresse d'une fiche partagée par une autre entreprise n'est pas un hôtel ; une fiche sans entreprise connue en est un (comme l'écran, adresseEstHotel).
+    adresseFiche = fiche.data && !(fiche.data.entite_id && r.data.entite_id && fiche.data.entite_id !== r.data.entite_id) ? fiche.data.adresse : "";
+  }
+  // D20 : le voucher d'un service qui a une heure de pickup mais aucun lieu ne part pas (la famille de la prestation n'est lue que dans ce cas : une location n'a pas de pickup).
+  if (lieuAbsentAvecHeure(r.data)) {
+    let famille = "";
+    if (r.data.prestation_id) {
+      const p = await sb.from("prestations").select("famille").eq("id", r.data.prestation_id).maybeSingle();
+      if (p.error) return rep(500, { erreur: "base" });
+      famille = (p.data && p.data.famille) || "";
+    }
+    if (lieuManquant({ reservation: r.data, adresseFiche, famille })) return rep(409, { erreur: "lieu_manquant" });
   }
   if (numeroDifferent(conv.telephone, telFiche) && demande.numero_confirme !== conv.telephone) return rep(409, { erreur: "numero_a_confirmer" });
 

@@ -60,12 +60,13 @@ test("motifs : chaque phrase possible a sa traduction anglaise", () => {
 
 test("écrans : motif affiché, texte modifiable, « Envoyer quand même » seulement pour le 409 et pour le texte refusé tel quel", () => {
   const soir = lire("src/gestion/js/views/point-soir.mjs");
+  // V12 : le motif en clair, le message modifiable, « Envoyer quand même » seulement pour le texte refusé tel quel.
   assert.match(soir, /const motif = motifRefusEnvoi\(res, \{ texte: envoye,/);
-  assert.match(soir, /if \(code === "contenu_interne" \|\| code === "montant_a_confirmer"\) \{\n\s+refuse = envoye;/);
-  assert.match(soir, /edition = h\("textarea", \{ class: "point-soir-edition"/);
-  assert.match(soir, /if \(motif && motif\.confirmer\) \{\n\s+const liste = motif\.confirmer;\n\s+confirmation = h\("button", [^\n]*partir\(\{ dejaConfirme: true, confirmes: liste \}\)[^\n]*tr\("Envoyer quand même"\)\);/);
-  assert.match(soir, /if \(confirmes && texteEnvoye\(\) !== refuse\) return;/);
-  assert.match(soir, /if \(confirmation\) confirmation\.hidden = refuse === null \|\| texteEnvoye\(\) !== refuse;/);
+  assert.match(soir, /editable: code === "contenu_interne" \|\| code === "montant_a_confirmer"/);
+  assert.match(soir, /if \(e\.etat === "echec" && e\.confirmer && \(edition \|\| x\.envoi\.genre === "voucher"\)\) \{/);
+  assert.match(soir, /if \(edition && edition\.value\.trim\(\) !== e\.refuse\) return;/);
+  assert.match(soir, /if \(edition\) edition\.addEventListener\("input", \(\) => \(encore\.hidden = edition\.value\.trim\(\) !== e\.refuse\)\);/);
+  assert.match(soir, /envoyerDirect\(x, \{ texte: e\.refuse, confirmes: e\.confirmer \}\)/);
   const exc = lire("src/gestion/js/views/proposer-excursion.mjs");
   assert.match(exc, /motif = motifRefusEnvoi\(res, \{ texte,/);
   assert.match(exc, /\? tr\(motif\.texte, motif\.vars\)/);

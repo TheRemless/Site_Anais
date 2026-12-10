@@ -49,12 +49,13 @@ export function langueStockee() {
   }
 }
 
-export function definirLangue(code) {
+// `garder` faux : la langue vaut pour cette visite, sans rester dans le navigateur (seul un choix, ou la langue d'un compte, y est gardé).
+export function definirLangue(code, { garder = true } = {}) {
   if (!estLangue(code)) return false;
   langue = code;
   if (langueActive() === "en") chargerAnglais();
   try {
-    localStorage.setItem(CLE_STOCKAGE, code);
+    if (garder) localStorage.setItem(CLE_STOCKAGE, code);
   } catch {
     // stockage refusé : la langue vaut pour cette visite seulement
   }
@@ -83,8 +84,10 @@ export function langueDuNavigateur(preferences = []) {
 // seul un choix de la personne est gardé.
 // Dans un navigateur seulement : sous Node (logique pure, tests, même avec une page simulée), la langue reste le français.
 const dansUnNavigateur = typeof document !== "undefined" && typeof navigator !== "undefined" && !String(navigator.userAgent || "Node.js").startsWith("Node.js");
+// La langue de quelqu'un qui n'a rien choisi.
+export const langueSansChoix = () => (dansUnNavigateur ? langueDuNavigateur(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) : "fr");
 if (dansUnNavigateur) {
-  langue = langueStockee() || langueDuNavigateur(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+  langue = langueStockee() || langueSansChoix();
   if (document.documentElement) document.documentElement.lang = langueActive();
 }
 
@@ -124,9 +127,10 @@ const enUtc = (iso) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1,
 const format = (iso, options) => enUtc(iso).toLocaleDateString(localeActive(), { ...options, timeZone: "UTC" });
 export const moisLong = (iso) => format(iso, { month: "long" });
 export const moisCourt = (iso) => format(iso, { month: "short" });
-// « mercredi 29 octobre » / « Wednesday 29 October », avec une majuscule initiale.
+// « mercredi 29 octobre » / « Wednesday 29 October », avec une majuscule initiale. Un jour « AAAA-MM-JJ » (jourLocal, le fuseau de l'entreprise) se lit
+// à minuit UTC et s'écrit en UTC : aucun fuseau de l'appareil ne le décale. Une date (objet) garde la lecture de l'appareil.
 export function dateLongue(d = new Date()) {
-  const t = d.toLocaleDateString(localeActive(), { weekday: "long", day: "numeric", month: "long" });
+  const t = typeof d === "string" ? format(d, { weekday: "long", day: "numeric", month: "long" }) : d.toLocaleDateString(localeActive(), { weekday: "long", day: "numeric", month: "long" });
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 // « 29 octobre 2026 » / « 29 October 2026 ».

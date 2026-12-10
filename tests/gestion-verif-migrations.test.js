@@ -152,6 +152,7 @@ test("garde d'ordre : une vérification après un retour ou un rejeu qui défait
     fs.writeFileSync(path.join(paquet, "dist", "index.js"), `export class PGlite {
       f = {};
       async exec(sql) { for (const [, k, v] of sql.matchAll(/^pose (\\w+) (\\w+)$/gm)) this.f[k] = v; for (const [, k] of sql.matchAll(/^retire (\\w+)$/gm)) delete this.f[k]; }
+      async close() {}
       async query(sql) { return { rows: /from pg_proc/.test(sql) ? Object.entries(this.f).map(([k, d]) => ({ k, d, a: "", t: false })) : [] }; }
     }\n`);
     const fichiers = { "migration-17-a.sql": "pose peut v17", "migration-18-b.sql": "pose autre v18", "migration-19-c.sql": "pose peut v19", "retour-19-c.sql": "pose peut v17", "retour-18-b.sql": "retire autre" };
@@ -183,6 +184,16 @@ process.exit(0);
     assert.match(r.dit, /garde d'ordre, verif-essai\.mjs : 1 vérification\(s\).*« le défaut des cinq contrôles » \(migration-17-a\.sql, ligne \d+\)/);
     r = lancer(tout + 'await jouer(["retour-19-c.sql"]);\nawait essai("après un retour");');
     assert.equal(r.code, 1, "retour : échoue");
+    // Une base fermée sort de la garde pour rendre sa mémoire (R451-B42), pas avant la vérification qui parle d'elle.
+    const fermee = 'await jouer(["retour-19-c.sql"]);\nawait db.query("select 1");\nawait db.close();\nok(true, "après la fermeture");';
+    r = lancer(tout + fermee);
+    assert.equal(r.code, 1, "base défaite, lue puis fermée avant la vérification : échoue\n" + r.dit);
+    r = lancer(tout + 'await db.query("select 1");\nawait db.close();\nok(true, "base saine fermée");');
+    assert.equal(r.code, 0, "base saine, fermée : passe\n" + r.dit);
+    // La garde d'ordre lit toutes les migrations pour les reconnaître : cela ne vaut pas lecture par le contrôle (RG-01).
+    r = lancer('await jouer(migrations().filter((f) => f !== "migration-18-b.sql"));\nawait essai("une migration sautée");');
+    assert.equal(r.code, 1, "une migration sautée, garde d'ordre en place : échoue\n" + r.dit);
+    assert.match(r.dit, /n'a pas lu 1 migration\(s\) du dépôt : migration-18-b\.sql/);
     r = lancer(tout + 'await jouer(["retour-19-c.sql", "migration-19-c.sql"]);\nawait essai("remise en état");');
     assert.equal(r.code, 0, "retour puis migration, base redevenue la même : passe\n" + r.dit);
     r = lancer(tout + 'await jouer(["migration-17-a.sql"]);\nawait db.exec("-- create\\npose peut v19");\nawait essai("remise à la main");');

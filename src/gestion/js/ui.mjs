@@ -305,7 +305,22 @@ const CHAMPS = "input:not([type=hidden]):not([type=button]):not([type=submit]):n
 // `cache` : la fenêtre travaille sans se montrer (une carte de l'agent validée d'un geste passe par la fiche de création sans l'afficher).
 // `plein` (26.11.2026) : sur téléphone, une feuille plein écran au-dessus du clavier ; le contenu gère lui-même ce qui défile (une liste
 // longue qui défile seule sous une recherche fixe, comme l'ajout d'un service). Sur ordinateur, une grande fenêtre de hauteur fixe.
-export function modal(titre, contenu, { large = false, feuille = false, plein = false, protege = true, brouillon = null, ferme: apres = null, cache = false } = {}) {
+
+// Téléphone : remonte la page de ce qu'il faut pour qu'un champ passe au-dessus de la barre d'action collante et de la barre du bas (constat du
+// 06.12.2026, fiche de l'agence). La partie visible est celle du viewport visuel (clavier de l'iPhone ouvert : décalée de offsetTop). Sans barre fixe
+// (ordinateur), seul le bas de l'écran compte. Ne fait rien pour un champ déjà visible ou dont le haut est hors de l'écran.
+export function auDessusDesBarres(champ) {
+  if (!champ || !champ.getBoundingClientRect) return;
+  const vv = window.visualViewport;
+  const barres = [...document.querySelectorAll(".barre-action, .barre-onglets")].filter((n) => n.getClientRects().length && getComputedStyle(n).position === "fixed");
+  const haut = vv ? vv.offsetTop : 0;
+  const bas = Math.min(vv ? vv.offsetTop + vv.height : innerHeight, ...barres.map((n) => n.getBoundingClientRect().top));
+  const r = champ.getBoundingClientRect();
+  if (r.bottom > bas - 8 && r.top > haut) window.scrollBy({ top: Math.min(r.bottom - bas + 16, r.top - haut - 8), behavior: "instant" });
+}
+
+// `classe` (06.12.2026) : une classe de plus sur la fenêtre et « <classe>-fond » sur son fond (la feuille Dire, dire.mjs, se place autrement).
+export function modal(titre, contenu, { large = false, feuille = false, plein = false, protege = true, brouillon = null, ferme: apres = null, cache = false, retenue = null, classe = "" } = {}) {
   const precedent = document.activeElement;
   let close = false;
   let touche = false;
@@ -328,7 +343,10 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     if (precedent && precedent.focus && document.contains(precedent)) precedent.focus();
     if (apres) apres();
   };
-  const modifie = () => protege && touche && aChange(depart, champs().map(valeurDe));
+  // `retenue` : la fenêtre sait elle-même qu'elle a quelque chose à perdre. `attend()` le dit, `demander()` pose sa question et rend vrai
+  // quand la fermeture peut se faire.
+  const retient = () => !!retenue && retenue.attend();
+  const modifie = () => retient() || (protege && touche && aChange(depart, champs().map(valeurDe)));
   const effacer = () => {
     try {
       sessionStorage.removeItem(clesBrouillon(brouillon));
@@ -349,6 +367,17 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     if (close || confirmation) return;
     if (!modifie()) return fermer();
     confirmation = true;
+    if (retient()) {
+      let libre = false;
+      try {
+        libre = await retenue.demander();
+      } finally {
+        // Même si la réponse échoue, la croix doit rester utilisable.
+        confirmation = false;
+      }
+      if (libre) fermer();
+      return;
+    }
     const ok = await confirmer(tr("Vous avez commencé à remplir cette fenêtre. Fermer sans enregistrer ?"), tr("Fermer sans enregistrer"), true, tr("Continuer la saisie"));
     confirmation = false;
     if (!ok) return;
@@ -411,12 +440,12 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
   const corps = h("div", { class: "modal-defile" }, contenu);
   const boite = h(
     "div",
-    { class: ["modal", large && "large", feuille && "feuille", plein && "plein"].filter(Boolean).join(" "), role: "dialog", "aria-modal": "true", "aria-label": titre },
+    { class: ["modal", large && "large", feuille && "feuille", plein && "plein", classe].filter(Boolean).join(" "), role: "dialog", "aria-modal": "true", "aria-label": titre },
     poignee,
     h("div", { class: "modal-tete" }, h("h2", null, titre), h("button", { class: "bouton-icone lien", type: "button", onclick: demanderFermeture, "aria-label": tr("Fermer"), title: tr("Fermer") }, icone("fermer", 20))),
     corps
   );
-  const fond = h("div", { class: "modal-fond", onmousedown: (e) => e.target === fond && demanderFermeture() }, boite);
+  const fond = h("div", { class: ["modal-fond", classe && `${classe}-fond`].filter(Boolean).join(" "), onmousedown: (e) => e.target === fond && demanderFermeture() }, boite);
   if (cache) fond.hidden = true;
   document.body.append(fond);
   if (!cache) document.documentElement.classList.add("modal-ouverte");
@@ -429,6 +458,12 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
   };
   boite.addEventListener("input", marquer);
   boite.addEventListener("change", marquer);
+  // Reprise d'un brouillon : « valeur-posee » prévient ce qui lit le champ (le montant compris), sans passer pour une frappe.
+  const poser = (valeurs) =>
+    champs().forEach((c, i) => {
+      if (c.type === "checkbox" || c.type === "radio") c.checked = valeurs[i] === "1";
+      else (c.value = valeurs[i]), c.dispatchEvent(new Event("valeur-posee"));
+    });
   if (brouillon) {
     let brut = null;
     try {
@@ -438,16 +473,13 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
     }
     const valeurs = brut ? lireBrouillon(brut, depart.length) : null;
     if (valeurs) {
-      champs().forEach((c, i) => {
-        if (c.type === "checkbox" || c.type === "radio") c.checked = valeurs[i] === "1";
-        else c.value = valeurs[i];
-      });
+      poser(valeurs);
       touche = true;
       const note = h(
         "p",
         { class: "brouillon-note", role: "status" },
         tr("Votre saisie précédente a été reprise."),
-        h("button", { class: "lien", type: "button", onclick: () => (champs().forEach((c, i) => (c.type === "checkbox" || c.type === "radio" ? (c.checked = depart[i] === "1") : (c.value = depart[i]))), effacer(), (touche = false), note.remove()) }, tr("Repartir de zéro"))
+        h("button", { class: "lien", type: "button", onclick: () => (poser(depart), effacer(), (touche = false), note.remove()) }, tr("Repartir de zéro"))
       );
       corps.prepend(note);
     }
@@ -525,6 +557,31 @@ export function focusPremiereErreur(racine) {
   return c;
 }
 
+// ---- Suivre la largeur de la fenêtre ------------------------------------------------------------------------------
+// Un morceau d'écran à redessiner quand la largeur passe un seuil (rotation, fenêtre élargie). Une seule écoute par seuil pour tout l'outil, et une
+// référence faible vers le morceau : écouté un par un, chaque écran quitté restait en mémoire jusqu'à la rotation suivante (Réglages et
+// Administration gardaient 4 000 éléments par visite, mesuré le 02.12.2026). Un morceau sorti de la page n'est plus suivi.
+const seuils = new Map();
+const suites = new WeakMap();
+export function suivreLargeur(requete, noeud, maj) {
+  let suivis = seuils.get(requete);
+  if (!suivis) {
+    seuils.set(requete, (suivis = new Set()));
+    const deCeSeuil = suivis;
+    window.matchMedia(requete).addEventListener("change", () => {
+      for (const ref of [...deCeSeuil]) {
+        const n = ref.deref();
+        if (n && n.isConnected) (suites.get(n) || []).forEach((x) => x.requete === requete && x.maj());
+        else deCeSeuil.delete(ref);
+      }
+    });
+  }
+  for (const ref of suivis) if (!ref.deref()) suivis.delete(ref);
+  const deja = suites.get(noeud) || [];
+  if (!deja.some((x) => x.requete === requete)) suivis.add(new WeakRef(noeud));
+  suites.set(noeud, [...deja, { requete, maj }]);
+}
+
 // ---- Barre d'action collante ------------------------------------------------------------------------------------
 // Enregistrer, Annuler : toujours visible en bas d'un écran de saisie. Au téléphone elle est fixée au-dessus de la barre d'onglets,
 // et quand le clavier s'ouvre elle monte juste au-dessus de lui (la barre d'onglets se cache). Un espace est réservé à la fin
@@ -539,8 +596,7 @@ export function barreAction(...enfants) {
     const groupe = h("div", { class: "barre-action-groupe seulement-mobile" }, h("div", { class: "barre-action", role: "group", "aria-label": tr("Actions") }, enfants), h("div", { class: "barre-action-espace", "aria-hidden": "true" }));
     const poser = () => document.documentElement.classList.toggle("a-barre-action", etroit.matches);
     // Écran quitté (app.mjs retire déjà la classe à la navigation) : on cesse d'écouter sans toucher à la classe.
-    const surChangement = () => (groupe.isConnected ? poser() : etroit.removeEventListener("change", surChangement));
-    etroit.addEventListener("change", surChangement);
+    suivreLargeur("(max-width: 719px)", groupe, poser);
     poser();
     return groupe;
   }
@@ -618,6 +674,10 @@ export function inline(texte) {
 
 export const num = (v) => (v === "" || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 
+// Un champ de montant (le reste est dans views/champ-montant.mjs, chargé à la demande par les écrans de l'accueil) : jamais type="number", qui lisait
+// « 1.800 » comme 1,8. Un nombre passé en valeur est arrondi au centime : « 33.333 » prérempli se relirait trente-trois mille.
+export const entreeMontant = (attrs) => h("input", { type: "text", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done", ...attrs, ...(typeof attrs.value === "number" ? { value: String(Math.round(attrs.value * 100) / 100) } : {}) });
+
 // Champ de fichier au style de l'outil (FI-15) : zone de dépôt, formats et poids admis, nom et poids du fichier choisi, retrait,
 // erreur de type ou de poids, utilisable au clavier. Les champs de fichier visibles déjà écrits par les écrans sont habillés de même
 // (mouvement.mjs) ; un écran neuf appelle depot(). `max` en octets.
@@ -665,7 +725,7 @@ const ICONES = {
   soleil: ["M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8", "M12 2v2", "M12 20v2", "m4.93 4.93 1.41 1.41", "m17.66 17.66 1.41 1.41", "M2 12h2", "M20 12h2", "m6.34 17.66-1.41 1.41", "m19.07 4.93-1.41 1.41"],
   dossiers: ["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"],
   clients: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"],
-  partenaires: ["m11 17 2 2a1 1 0 1 0 3-3", "m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4", "m21 3 1 11h-2", "M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3", "M3 4h8"],
+  partenaires: ["M4 20V8l8-4 8 4v12", "M2.5 20h19", "M9.5 20v-5h5v5", "M9 10.5h.01", "M15 10.5h.01"],
   plus: ["M3 3h7v7H3z", "M14 3h7v7h-7z", "M14 14h7v7h-7z", "M3 14h7v7H3z"],
   recherche: ["M11 3a8 8 0 1 0 0 16 8 8 0 1 0 0-16", "m21 21-4.3-4.3"],
   taches: ["m9 11 3 3L22 4", "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"],
@@ -683,7 +743,14 @@ const ICONES = {
   ajouter: ["M5 12h14", "M12 5v14"],
   fleche: ["M5 12h14", "m12 5 7 7-7 7"],
   ecran: ["M3 4h18v12H3z", "M8 21h8", "M12 17v4"],
-  whatsapp: ["M7.9 20A9 9 0 1 0 4 16.1L2 22Z"],
+  // Refonte fidèle à la maquette D (07.12.2026) : le logo WhatsApp, le calendrier d'Aujourd'hui, les trois traits de Plus, le billet d'Argent.
+  whatsapp: ["M4 20.5l1.2-4.1A8.3 8.3 0 1 1 8.1 19.2Z", "M9 8.5c-.5 3 3 6.8 6.5 6.8l.8-1.8-2.3-1-.9 1c-1.2-.5-2.3-1.6-2.8-2.8l1-.9-1-2.3Z"],
+  calendrier: ["M5.5 5h13a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z", "M3.5 10h17", "M8 3v4", "M16 3v4"],
+  menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
+  personne: ["M12 4a4 4 0 1 0 0 8 4 4 0 1 0 0-8", "M5 20.5c.6-3.4 3.4-5.5 7-5.5s6.4 2.1 7 5.5"],
+  historique: ["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5", "M12 7v5l4 2"],
+  doc: ["M6 3.5h8l4 4v13H6Z", "M14 3.5v4h4", "M9 12h6", "M9 15.5h6"],
+  argent: ["M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z", "M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 1 0 0-5.6", "M6.5 9.5v.01", "M17.5 14.5v.01"],
   tarifs: ["M12.59 2.59a2 2 0 0 0-1.41-.59H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l9.41 9.41a2 2 0 0 0 2.83 0l7.17-7.17a2 2 0 0 0 0-2.83z", "M7 7h.01"],
   bateau: ["M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1", "M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76", "M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6", "M12 10v4", "M12 2v3"],
   reservations: ["M8 2v4", "M16 2v4", "M21 14V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8", "M3 10h18", "m16 20 2 2 4-4"],
@@ -718,6 +785,10 @@ const ICONES = {
   // Lot C, point 3 : épingle et archives.
   epingle: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   archive: ["M3 4h18v4H3z", "M5 8v12h14V8", "M10 12h4"],
+  // Refonte de la coque (06.12.2026) : « Dire » (une bulle et un plus), « Coller » (un presse-papiers), « Ce truc ne va pas » (un drapeau).
+  dire: ["M4 5.5h16v11H10l-4.5 3.5v-3.5H4Z", "M12 8v5.5", "M9.25 10.75h5.5"],
+  coller: ["M9 4h6v3H9z", "M15 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2", "M9 12h6", "M9 16h4"],
+  drapeau: ["M5 21V4", "M5 4h11l-2 4 2 4H5"],
 };
 export function icone(nom, taille = 18) {
   const ns = "http://www.w3.org/2000/svg";

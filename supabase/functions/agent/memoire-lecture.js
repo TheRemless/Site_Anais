@@ -14,6 +14,7 @@ export function sansNetsMemoire(lignes = [], nets = null) {
   return (lignes || []).filter((l) => garde.has(l.id));
 }
 
+// Ce que l'Assistant a noté seul n'atteint jamais une réponse préparée pour un client : seul l'écran « Mémoire » y met un fait (08.12.2026).
 // Les habitudes et souvenirs relus. `db` : la session de la personne (Assistant, memoire_pour_assistant vérifie ses droits) ou, avec
 // `service`, la clé de service (WhatsApp : la table lue directement, bornée de la même façon). Rend { habitudes, parClient, erreur }.
 export async function lireMemoire(db, { entites = [], clients = [], nets = null, service = false, habitudes = true } = {}) {
@@ -24,8 +25,8 @@ export async function lireMemoire(db, { entites = [], clients = [], nets = null,
   let lignes = [];
   if (service) {
     const [h, c] = await Promise.all([
-      habitudes ? db.from("agent_memoire").select("id, entite_id, client_id, texte, cree_le").in("entite_id", ids).is("client_id", null).order("cree_le", { ascending: false }).limit(HABITUDES_MAX) : Promise.resolve({ data: [] }),
-      cl.length ? db.from("agent_memoire").select("id, entite_id, client_id, texte, cree_le").in("entite_id", ids).in("client_id", cl).order("cree_le", { ascending: false }).limit(SOUVENIRS_CLIENT_MAX * cl.length) : Promise.resolve({ data: [] }),
+      habitudes ? db.from("agent_memoire").select("id, entite_id, client_id, texte, cree_le").in("entite_id", ids).eq("source", "ecran").is("client_id", null).order("cree_le", { ascending: false }).limit(HABITUDES_MAX) : Promise.resolve({ data: [] }),
+      cl.length ? db.from("agent_memoire").select("id, entite_id, client_id, texte, cree_le").in("entite_id", ids).eq("source", "ecran").in("client_id", cl).order("cree_le", { ascending: false }).limit(SOUVENIRS_CLIENT_MAX * cl.length) : Promise.resolve({ data: [] }),
     ]);
     const err = h.error || c.error;
     if (err) {

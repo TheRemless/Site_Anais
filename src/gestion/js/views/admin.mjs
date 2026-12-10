@@ -13,8 +13,10 @@ import { DEFAUTS_ORGANISATION, indicatifDuPays, indicatifValide } from "../defau
 import { PAYS, LOCALES_PROPOSEES, devisesProposees, localeDuPays, propositionsDuPays, exempleDeFormat } from "../pays.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 import { sectionOptionsEditeur } from "./options-organisation.mjs";
+import { sectionDonnees } from "./donnees-conservation.mjs";
 import { NOM_MAX, ACTIVITES, activite, modeleDeLActivite, codeLibre, erreursEntreprise, deviseProposee, rolePropose, resumeRole, droitsOuverts, nettoyer, refusCreation, codePris, adresseConnue, emailPlausible, etatInvitation } from "../admin-calc.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 // Contrôle d'un champ à sa sortie, sans déplacer la page sous un clic en cours : un message d'erreur qui apparaît pendant l'appui
 // pousserait le bouton visé et le clic tomberait à côté. Pendant un appui, le contrôle attend que le doigt ou la souris se lève.
@@ -934,21 +936,57 @@ function dessinerUtilisateurs(zone, attente, rafraichir) {
   zone.replaceChildren(h("table", { class: "tableau simple" }, h("thead", null, h("tr", null, [tr("Personne"), tr("Accès"), tr("Statut"), ""].map((t) => h("th", { scope: "col" }, t)))), h("tbody", null, etat.brut.profils.map(ligne))));
 }
 
+// Sommaire (audit du 07.12.2026 : la page faisait 6 000 px sans repère) : un lien par section, celle qu'on lit est marquée, comme dans les
+// Réglages. Au téléphone les sections sont repliées et leurs titres servent de sommaire. `#/admin?s=utilisateurs` (palette « / ») vise l'une d'elles.
+function sommaireAdmin(corps) {
+  const nav = h("nav", { class: "adm-sommaire", "aria-label": tr("Sommaire") });
+  let gele = 0;
+  const entrees = [...corps.querySelectorAll(":scope > section")].map((section) => {
+    const titre = section.querySelector(":scope > h2, :scope > .petit-entete > h2, h2");
+    if (!titre) return null;
+    const bouton = h("button", { type: "button", class: "reg-lien", "aria-current": "false", onclick: () => aller(section) }, h("span", null, titre.textContent.trim()));
+    nav.append(bouton);
+    return { section, bouton };
+  }).filter(Boolean);
+  const marquer = (section) => entrees.forEach((e) => e.bouton.setAttribute("aria-current", e.section === section ? "true" : "false"));
+  function aller(section) {
+    if (section._repli && !section._repli.estOuvert()) section._repli.ouvrir(true);
+    // Le défilement demandé ne doit pas déplacer la marque : les dernières sections n'atteignent pas le haut de la page.
+    gele = Date.now() + 600;
+    marquer(section);
+    section.style.scrollMarginTop = "72px";
+    section.scrollIntoView({ block: "start" });
+  }
+  const suivre = () => {
+    if (!nav.isConnected) return void window.removeEventListener("scroll", suivre);
+    if (Date.now() < gele || !entrees.length) return;
+    const aLaFin = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+    const lues = entrees.filter((e) => e.section.getBoundingClientRect().top <= 140);
+    marquer((aLaFin ? entrees[entrees.length - 1] : lues[lues.length - 1] || entrees[0]).section);
+  };
+  if (entrees.length) marquer(entrees[0].section);
+  // `ecouter` : à appeler une fois l'écran affiché ; l'écoute se retire au premier défilement d'après son départ.
+  return { nav, aller, ecouter: () => window.addEventListener("scroll", suivre, { passive: true }) };
+}
+
 export function vueAdmin() {
   if (!estSuperAdmin()) return vide(tr("Accès réservé"), tr("Cet écran est réservé à l'administration de l'agence."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
+  chargerFeuillePilotage();
+  feuilleAdmin();
   const rafraichir = () => naviguer(location.hash);
   const entites = [...etat.brut.entites].sort((a, b) => a.ordre - b.ordre);
   const nbMembres = (id) => etat.brut.membres.filter((m) => m.entite_id === id).length;
   const zoneUtilisateurs = h("div", { class: "zone-utilisateurs" });
 
-  const racine = h(
+  const organisationBloc = blocOrganisation(rafraichir);
+  if (organisationBloc) organisationBloc.dataset.section = "organisation";
+  const corps = h(
     "div",
-    { "data-titre": tr("Administration") },
-    h("div", { class: "entete" }, h("h1", null, tr("Administration"))),
-    blocOrganisation(rafraichir),
+    { class: "adm-corps" },
+    organisationBloc,
     h(
       "section",
-      null,
+      { "data-section": "entreprises" },
       h("div", { class: "entete petit-entete" }, h("h2", null, tr("Entreprises")), h("div", { class: "entete-actions" }, etat.moi && etat.moi.plateforme ? h("button", { class: "secondaire", type: "button", onclick: () => nouveauClientModal(rafraichir) }, tr("Nouveau client")) : null, h("button", { class: "secondaire", type: "button", onclick: () => nouvelleEntiteModal((e) => (e && e.id ? changerEntite(e.id) : rafraichir())) }, tr("Nouvelle entreprise")))),
       h("p", { class: "aide" }, tr("Chaque entreprise a ses propres clients, dossiers, paiements, catalogue, réglages, logo et devise. Personne ne voit une entreprise sans y avoir accès.")),
       h(
@@ -964,7 +1002,7 @@ export function vueAdmin() {
     sectionOptionsEditeur(rafraichir),
     h(
       "section",
-      null,
+      { "data-section": "roles" },
       h("h2", null, tr("Rôles et droits")),
       h("p", { class: "aide" }, tr("Un rôle est un ensemble de droits, défini pour chaque entreprise. Vous pouvez en créer autant que nécessaire (comptable, chauffeur, stagiaire…) et décider précisément ce que chacun voit et peut faire. Les droits d'un rôle s'appliquent tout de suite à toutes les personnes qui l'ont.")),
       ...entites.map((e) => {
@@ -1006,12 +1044,13 @@ export function vueAdmin() {
     ),
     h(
       "section",
-      null,
+      { "data-section": "utilisateurs" },
       h("div", { class: "entete petit-entete" }, h("h2", null, tr("Utilisateurs")), h("div", { class: "entete-actions" }, h("button", { class: "secondaire", type: "button", onclick: () => inviterModal(rafraichir, attenteLue || []) }, tr("Inviter une personne")))),
       h("p", { class: "aide" }, tr("« Inviter une personne » crée son compte avec ses accès et vous donne un lien à lui envoyer : elle y choisit son mot de passe. Tant qu'elle ne s'est pas connectée, l'invitation reste en attente : renvoyez un lien ou annulez-la. « Gérer l'accès » change ses rôles et sa langue, coupe ou supprime le compte.")),
       zoneUtilisateurs
     )
   );
+  corps.append(sectionDonnees() || "");
   // Invitations en attente (migration 230) : la liste s'affiche tout de suite, puis se complète. Sans la fonction : comme avant.
   dessinerUtilisateurs(zoneUtilisateurs, attenteLue || [], rafraichir);
   if (etat.store.invitationsEnAttente)
@@ -1023,5 +1062,27 @@ export function vueAdmin() {
       })
       .catch(() => null);
   // Trois sections longues : repliées sur téléphone, avec le titre comme bouton.
-  return plierSections(racine, { cle: "admin", ouverts: new Set([tr("Entreprises")]) });
+  plierSections(corps, { cle: "admin", ouverts: new Set([tr("Entreprises")]) });
+  const { nav, aller, ecouter } = sommaireAdmin(corps);
+  const racine = h("div", { "data-titre": tr("Administration"), "data-large": "1", class: "pil-ecran" }, h("div", { class: "entete" }, h("h1", null, tr("Administration"))), h("div", { class: "adm-grille" }, nav, corps));
+  // La section visée se montre une fois l'écran en place (apresInsertion, appelé par le routeur). Depuis l'Administration, l'écran n'est
+  // pas refait : une saisie en cours (Organisation) reste.
+  let aMontrer = null;
+  const viser = (hash) => {
+    const cle = /^#\/admin\?/.test(hash) && new URLSearchParams(hash.split("?")[1]).get("s");
+    const section = cle && corps.querySelector(`:scope > section[data-section="${CSS.escape(cle)}"]`);
+    if (!section) return false;
+    history.replaceState(history.state, "", "#/admin");
+    aMontrer = section;
+    return true;
+  };
+  viser(location.hash);
+  racine.naviguer = viser;
+  racine.apresInsertion = () => {
+    ecouter();
+    const section = aMontrer;
+    aMontrer = null;
+    if (section) setTimeout(() => section.isConnected && aller(section), 30);
+  };
+  return racine;
 }

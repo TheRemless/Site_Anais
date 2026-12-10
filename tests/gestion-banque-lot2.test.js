@@ -165,3 +165,16 @@ test("reprise après une coupure : une correction de service soldé déjà écri
   // Après une coupure, l'état réel du mouvement est lu avant de recommencer.
   assert.ok(corps.indexOf("if (dejaClasse(d, m)) return finirEnregistrement") < corps.indexOf('"banque_classer"'));
 });
+test("une proposition bloquée montre « Expliquer » et « Ignorer » à côté de « Refuser » (jamais « Ignorer » sur un mouvement expliqué en partie)", () => {
+  const i = VUE.indexOf("function blocProposition(");
+  const corps = VUE.slice(i, VUE.indexOf("function allerExpliquer", i));
+  assert.match(corps, /const issue = bloque && m\.bloque && !rang;/);
+  assert.match(corps, /!issue \? null : h\("button"[^\n]*allerExpliquer/);
+  assert.match(corps, /!issue \|\| validesDe\(m\)\.length \? null : h\("button"[^\n]*ignorer\(m\)/);
+});
+test("un avertissement qui laisse une commission à vérifier ou un enregistrement à reprendre ne part pas avec un geste sur un autre mouvement", () => {
+  assert.match(VUE, /avertissements\.filter\(\(x\) => !x\.mouvement \|\| x\.mouvement === mouvement\)/);
+  assert.equal((VUE.match(/aReprendre: m\.id/g) || []).length, 3, "coupure, remise en état échouée, commission corrigée sans classement");
+  assert.match(VUE, /toast\(tr\(refusLisible\(err\.message \|\| String\(err\)\)\), true, err\.aReprendre \|\| null\);/);
+  assert.match(VUE, /incertains\.delete\(m\.id\);\s+retirerAvertissements\(m\.id\);/);
+});

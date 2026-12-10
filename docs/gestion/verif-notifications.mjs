@@ -44,7 +44,8 @@ for (const f of avecRejeu(migrations, "migration-177-notifications.sql", "migrat
 ok(true, "les migrations 177 et 178 se rejouent sans erreur");
 // La reprise de la 178 sur des réglages changés depuis : la 178, puis toutes les suivantes dans l'ordre (la 242 remplace
 // notification_canal_actif). La garde d'ordre du chargeur vérifie que la base est bien revenue à son état d'aujourd'hui avant la suite.
-const rejouer178 = async () => { for (const f of [...SANS_LISTES, M178, ...autour(migrations, M178).apres]) await db.exec(lire(f)); };
+// La 255 se retire d'abord : la 222 refuse de passer par-dessus elle. Elle revient à sa place dans la suite.
+const rejouer178 = async () => { for (const f of [...SANS_LISTES, "retour-255-nets-suivi-banque.sql", M178, ...autour(migrations, M178).apres]) await db.exec(lire(f)); };
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const tous = async (sql, p = []) => (await db.query(sql, p)).rows;

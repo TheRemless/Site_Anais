@@ -10,7 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-217.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -34,6 +34,20 @@ const lire = (f, dossier = W) => fs.readFileSync(dossier + f, "utf8").replace("c
 const M217 = "migration-217-banque-plafonds.sql";
 const R217 = "retour-217-banque-plafonds.sql";
 const M236 = "migration-236-paiements-partenaires.sql";
+// La 255 (la Banque note le paiement du partenaire) demande la 217 et la 236 : elle se joue après les deux, quel que soit leur ordre.
+const M255 = "migration-255-nets-suivi-banque.sql";
+// La 261 (réponses de la comptabilité) demande la 255 : elle la suit partout, ou reste dehors avec elle.
+const M261 = "migration-261-comptabilite-reponses.sql";
+// La 263 (cartes d'argent de l'Assistant) demande la 255 et la 261 : elle les suit aussi.
+const M263 = "migration-263-cartes-argent.sql";
+// La 270 et la 271 (carte d'annulation de l'Assistant, défaire) demandent la 263 : elles la suivent aussi.
+const M270 = "migration-270-annulation-groupee.sql";
+const M271 = "migration-271-defaire-cartes.sql";
+// Les 300 à 302 (cartes de correction de l'Assistant) demandent la 263 : elles la suivent aussi.
+const M300 = "migration-300-cartes-corrections.sql";
+const M301 = "migration-301-correction.sql";
+const M302 = "migration-302-fusion-carte.sql";
+const CORRECTIONS = [M300, M301, M302];
 const migrations = migrationsDuDepot();
 const W236 = [W, process.env.GESTION_SQL_236].find((d) => d && fs.existsSync(d + M236));
 
@@ -44,9 +58,13 @@ async function scenario(nom, ordre) {
   await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
   // Dans l'ordre des numéros, la 217 deux fois à sa place. « 236 puis 217 » : la 217 jouée en dernier, sur une base qui a déjà la 236.
   const derniere = ordre.join() === "236,217";
-  const sans = [...(ordre.includes(217) && !derniere ? [] : [M217]), ...(ordre.includes(236) ? [] : [M236])];
+  const avec255 = ordre.includes(217) && ordre.includes(236) && migrations.includes(M255);
+  const sans = [...(ordre.includes(217) && !derniere ? [] : [M217]), ...(ordre.includes(236) ? [] : [M236]), ...(avec255 && !derniere ? [] : [M255, M261, M263, M270, M271, ...CORRECTIONS])];
+  // Chaîne incomplète ou dans un autre ordre : les 320 et 321, qui demandent toutes les précédentes, n'y entrent qu'en dernier.
+  if (sans.length) sans.push(...AVEC_LISTES);
   for (const f of avecRejeu(migrations, M217).filter((x) => !sans.includes(x))) await db.exec(lire(f, f === M236 ? W236 : W));
   if (derniere) for (let i = 0; i < 2; i++) await db.exec(lire(M217));
+  if (derniere && avec255) for (const f of [M255, M261, M263, M270, M271, ...CORRECTIONS, ...AVEC_LISTES].filter((x) => migrations.includes(x))) await db.exec(lire(f));
   const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
   async function essaie(userId, sql, params = []) {
     await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
@@ -175,7 +193,11 @@ async function scenario(nom, ordre) {
     const annulerTout = async () => essaie(admin, "select nets_annuler_paiement($1)", [[{ reservation_id: resa, vu: await vu(), lots: await lots() }]]);
     r = await payer(250); ok(r.ok, `236 : 250 notés payés sur 600 (${r.err || "ok"})`);
     const b1 = await classer(-350, "net", V); ok(b1.ok, `236 : la sortie du solde de 350 se rapproche avant d'être notée (${b1.err || "ok"})`);
-    r = await payer(350); ok(r.ok, `236 : le solde se note ensuite (${r.err || "ok"})`);
+    // Avec la 255 : 250 sont notés à la main, la base ne sait pas si la sortie de 350 est un autre paiement. Elle n'ajoute rien, refuse
+    // de payer encore tant que la personne n'a pas répondu, puis écrit sa réponse.
+    ok((await vu()) === 250, "255 : la sortie de 350 validée attend la réponse, net payé toujours 250");
+    r = await payer(350); ok(!r.ok && /Une sortie en banque attend/.test(r.err), "255 : payer encore à la main est refusé tant que la sortie attend, rien ne double");
+    r = await essaie(admin, "select nets_trancher_sorties($1, $2, false)", [resa, await vu()]); ok(r.ok && (await vu()) === 600, `255 : « autre paiement », la sortie de 350 est notée, net payé 600 (${r.err || "ok"})`);
     const b2 = await classer(-250, "net", V); ok(b2.ok, "236 : puis la sortie de 250");
     const v = await un("select net_paye::float p from reservations_nets where id = $1", [V]); ok(v.p === 600, "236 : payé 600, rien de double");
     r = await annulerTout(); ok(!r.ok && /rapproché d'une ligne de banque/.test(r.err), "236 : la garde tient, un paiement rapproché ne s'annule pas");

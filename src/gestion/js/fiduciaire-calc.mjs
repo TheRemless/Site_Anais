@@ -4,7 +4,8 @@
 //
 // Règles (Jérémy, 12.11.2026) :
 //   service payé sur place    -> la commission reçue du prestataire (reservations_nets.commission_recue), datée du jour de réception ;
-//   service payé chez nous    -> la marge : prix de vente moins net payé au prestataire, datée du plus tardif du paiement du client et du paiement du prestataire ;
+//   service payé chez nous    -> la marge : prix de vente moins net payé au prestataire, datée du plus tardif du paiement du client et du dernier versement au prestataire ;
+//                                rien tant qu'il reste à payer au prestataire (resteNet, la règle de l'écran Dû et de nets_payer) ;
 //   rien n'est facturé tant que rien n'est reçu ; une commission partielle se facture pour ce qui est reçu, le complément plus tard ;
 //   un montant déjà facturé n'est jamais modifié : un écart se corrige par une facture de complément ou par un avoir.
 // Règles (Jérémy, 17.11.2026, lot H) :
@@ -13,8 +14,10 @@
 //   « déjà facturé » se compte par destinataire : quand le prestataire d'un service change, l'ancien garde sa facture jusqu'à l'avoir, le nouveau reçoit tout ;
 //   Taxi n'a pas de facture pour la fiduciaire (réglage « actif » de l'entreprise, faux par défaut en mode taxi).
 
+import { commissionNulle } from "./calc.mjs";
 import { fiduciaireActifRepli } from "./documents-reglages-calc.mjs";
 import { imageAffichee } from "./images-entreprise.mjs";
+import { resteNet, versementsDe } from "./paiements-partenaire-calc.mjs";
 
 const arrondi = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const nombre = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -61,12 +64,22 @@ export function partRemise(contenu, ids, vente) {
   return Math.min(v, arrondi((v * remises) / sousTotal));
 }
 
-// reservation : { statut, paye_sur_place, montant_vente, remise (part de la remise, 0 par défaut), dossier_annule }
-// net         : { net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le } (ou null sans le droit « nets » : le calcul se fait alors dans la base)
+// La date de réception d'une commission : la plus tardive entre le solde et le dernier versement partiel.
+export const dateCommission = (n) => plusTard(n.commission_recue_le || null, n.commission_partielle_le || null);
+
+// La date du dernier versement au prestataire : la plus tardive quand le net a été payé en plusieurs fois (migration 236), même saisie
+// dans le désordre ; sinon la date notée. Le relevé passe les versements sous « versements ».
+function dernierVersement(n) {
+  const liste = versementsDe({ net_paye: n.net_paye, paye_versements: n.paye_versements ?? n.versements });
+  return liste.length > 1 ? liste.reduce((d, v) => plusTard(d, v.date || null), n.paye_le || null) : n.paye_le || null;
+}
+
+// reservation : { statut, paye_sur_place, montant_vente, remise (part de la remise, 0 par défaut), dossier_annule, devise_etrangere (devise du dossier si elle n'est pas celle de l'entreprise) }
+// net         : { net_prevu, net_paye, paye_le, paye_versements, commission_prevue, commission_recue, commission_recue_le, commission_partielle_le } (ou null sans le droit « nets » : le calcul se fait alors dans la base)
 // paiement    : { regle, date } pour le client : tout payé, et date du dernier paiement
 // deja        : montant déjà facturé pour ce service au prestataire actuel (factures moins avoirs)
 // Renvoie { cas, cible, date, pret, manque, ecart, a_revoir } : `cible` est le montant total qui doit avoir été facturé pour ce service.
-// `manque` : codes de ce qui empêche de facturer (commission_non_recue, date_reception, prix_vente, client_non_solde, prestataire_non_paye, marge_nulle), traduits par l'écran.
+// `manque` : codes de ce qui empêche de facturer (commission_non_recue, date_reception, prix_vente, prix_vente_devise, client_non_solde, prestataire_non_paye, prestataire_partiel, sortie_banque_attend, marge_nulle), traduits par l'écran.
 export function cibleAgence(reservation, net, paiement, deja = 0) {
   const r = reservation || {};
   const n = net || {};
@@ -77,11 +90,16 @@ export function cibleAgence(reservation, net, paiement, deja = 0) {
     // Ce que le prestataire a reversé fait foi, même si le service a été annulé ensuite.
     const recue = nombre(n.commission_recue);
     const prevue = nombre(n.commission_prevue);
-    if (!(recue > 0)) sortie.manque.push("commission_non_recue");
-    else if (!n.commission_recue_le) sortie.manque.push("date_reception");
+    // Un versement partiel (encaissement, Banque) note sa date dans commission_partielle_le : « commission_recue_le » ne se remplit qu'au solde.
+    // La date de réception est la plus tardive des deux, comme pour le net : un solde saisi avec une date antérieure ne date pas le
+    // complément avant la facture précédente (migration 222, même règle dans fiduciaire_cible).
+    const recueLe = dateCommission(n);
+    // Notée à 0 et jamais facturée : rien n'est attendu. Déjà facturée, le motif reste, pour que quelqu'un regarde.
+    if (!(recue > 0)) { if (!commissionNulle(n) || dejaFacture) sortie.manque.push("commission_non_recue"); }
+    else if (!recueLe) sortie.manque.push("date_reception");
     else {
       sortie.cible = arrondi(recue);
-      sortie.date = n.commission_recue_le;
+      sortie.date = recueLe;
       sortie.pret = true;
       if (prevue !== null) sortie.ecart = arrondi(recue - prevue);
     }
@@ -89,18 +107,27 @@ export function cibleAgence(reservation, net, paiement, deja = 0) {
     // Annulé et remboursé (le service ou tout le dossier) : plus de marge. S'il y avait une facture, un avoir la ramène à zéro.
     sortie.pret = dejaFacture > 0;
   } else {
-    const brute = nombre(r.montant_vente);
-    const vente = brute === null ? null : arrondi(brute - (nombre(r.remise) || 0));
+    // Dossier vendu dans une autre devise (migration 285) : le prix de vente est dans la devise du dossier, le net dans celle de
+    // l'entreprise. Seul le prix converti, noté à la main, remise déduite, permet une marge.
+    const etrangere = !!r.devise_etrangere;
+    const brute = nombre(etrangere ? n.vente_convertie : r.montant_vente);
+    const vente = brute === null ? null : arrondi(brute - (etrangere ? 0 : nombre(r.remise) || 0));
     const netPaye = nombre(n.net_paye);
-    if (vente === null) sortie.manque.push("prix_vente");
+    if (vente === null) sortie.manque.push(etrangere ? "prix_vente_devise" : "prix_vente");
     if (!paiement || !paiement.regle) sortie.manque.push("client_non_solde");
-    if (netPaye === null || !n.paye_le) sortie.manque.push("prestataire_non_paye");
+    // Payé en partie n'est pas « payé » : la marge calculée sur un acompte serait trop haute.
+    const reste = resteNet(n.net_prevu, netPaye);
+    if (netPaye > 0 && reste > 0) sortie.manque.push("prestataire_partiel");
+    else if (netPaye === null || !n.paye_le || reste > 0) sortie.manque.push("prestataire_non_paye");
+    // Comme la base (migration 255, nets_sortie_attend) : une sortie validée dans Banque attend sa réponse sur ce net (`sortie_attend`).
+    // Le net payé peut encore changer (« autre paiement ») : rien ne se facture avant la réponse.
+    if (n.sortie_attend) sortie.manque.push("sortie_banque_attend");
     if (!sortie.manque.length) {
       const marge = arrondi(vente - netPaye);
       if (marge <= 0) sortie.manque.push("marge_nulle");
       else {
         sortie.cible = marge;
-        sortie.date = plusTard(paiement.date, n.paye_le);
+        sortie.date = plusTard(paiement.date, dernierVersement(n));
         sortie.pret = true;
       }
     }
