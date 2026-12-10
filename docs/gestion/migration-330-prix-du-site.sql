@@ -551,7 +551,11 @@ create or replace function prix_site_publies(p_site uuid default null) returns j
 declare
   pub prix_site_publications;
 begin
-  -- Le build du site appelle avec la clé publique, sans compte : le site configuré en premier. Une personne connectée ne lit que le sien.
+  -- Le build du site appelle avec la clé publique, sans compte : le site configuré en premier. Une personne connectée ne lit que celui de
+  -- son organisation (rien du tout si elle n'en a pas).
+  if auth.uid() is not null and not exists (select 1 from prix_sites s where (p_site is null or s.site_id = p_site) and s.organisation_id = mon_organisation()) then
+    return null;
+  end if;
   select x.* into pub from prix_site_publications x
   where x.id = (select s.publication_id from prix_sites s
                 where (p_site is null or s.site_id = p_site) and (auth.uid() is null or s.organisation_id = mon_organisation())

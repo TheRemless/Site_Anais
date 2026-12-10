@@ -258,7 +258,7 @@ r = await poser("nani", [{ cle: K.taxi, lu: t.version, geste: "oublier" }]);
 ok(r.ok && !r.v.choix.length, "oublier une ligne disparue");
 
 // ---------- Étanchéité ----------
-ok((await essaie("authenticated", U.ailleurs, "select prix_site_publies()")).v.publication === null, "connectée à une autre agence, prix_site_publies() ne rend pas le site d'ici");
+ok((await essaie("authenticated", U.ailleurs, "select prix_site_publies()")).v === null && (await essaie("authenticated", U.ailleurs, "select prix_site_publies($1)", [S])).v === null, "connectée à une autre agence, prix_site_publies() ne rend rien du site d'ici");
 const autreSite = (await un(`select id from sites where organisation_id = '${AUTRE}'`)).id;
 ok(!(await poser("nani", [{ cle: K.adulte, lu: 0, mode: "masque" }], autreSite)).ok, "une administratrice d'ici n'écrit pas sur le site d'une autre agence");
 await db.exec(`insert into prix_sites (site_id, organisation_id, liste_url) values ('${autreSite}', '${AUTRE}', 'https://exemple.com/prix-site.json'); update entites set prix_du_site = true where id = '${eAutre}'`);

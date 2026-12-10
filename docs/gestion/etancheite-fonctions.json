@@ -1159,7 +1159,7 @@
   "prix_site_revenir": {"appel": "select prix_site_revenir('{A.sites}', null, 0)", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')"},
   "prix_site_publier": {"appel": "select prix_site_publier('{A.sites}', 0, null, '{A.admin}', '{}')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}'); delete from prix_site_publications where site_id = '{A.sites}'"},
   "prix_site_reconstruire": {"appel": "select prix_site_reconstruire('{A.sites}')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}'); update prix_sites set publication_id = '{A.prix_site_publications}' where site_id = '{A.sites}'"},
-  "prix_site_publies": {"appel": "select prix_site_publies('{A.sites}')", "attendu": "libre", "temoin": "accepte", "pourquoi": "publique par construction : ce que le site montre à tout visiteur (mode, montant, phrases) ; une personne connectée ne reçoit que le site de son organisation (verif-prix-du-site.mjs)"},
+  "prix_site_publies": {"appel": "select prix_site_publies('{A.sites}')", "attendu": "vide", "temoin": "accepte", "lu": "publique pour le build du site (sans compte) ; une personne connectée ne reçoit rien d'un site qui n'est pas de son organisation"},
   "publie_sur_le_site": {
    "appel": "select publie_sur_le_site('{A.entite}')",
    "attendu": "vide",
