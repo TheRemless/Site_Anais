@@ -14,11 +14,7 @@
 --   select conname, pg_get_constraintdef(oid) from pg_constraint
 --   where conrelid = 'bandeaux_site'::regclass and conname in ('bandeaux_site_lien_check', 'bandeaux_site_valeurs_check');
 --
--- Retour en arrière (seulement si aucun bandeau n'a lien = 'url' ni valeurs de plus de 2500 caractères) :
---   alter table bandeaux_site drop constraint bandeaux_site_lien_check,
---     add constraint bandeaux_site_lien_check check (lien in ('aucun', 'page', 'whatsapp'));
---   alter table bandeaux_site drop constraint bandeaux_site_valeurs_check,
---     add constraint bandeaux_site_valeurs_check check (jsonb_typeof(valeurs) = 'object' and length(valeurs::text) <= 2500);
+-- Retour : retour-238-bandeau-liens-libres.sql. Contrôle : verif-bandeau-liens-libres.mjs.
 
 begin;
 

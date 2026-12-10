@@ -598,3 +598,9 @@ test("liens libres du bandeau : libellé et message WhatsApp écrits, lien https
   assert.equal(bandeauPublic({ ...url, id: "b3", valeurs: { ...url.valeurs, lien_url: "javascript:alert(1)" } }).link, null);
   assert.equal(bandeauPublic({ ...url, id: "b3", valeurs: { ...url.valeurs, lien_url: "http://example.com" } }).link, null);
 });
+
+test("bandeau : un libellé d'émojis accepté par Gestion arrive entier sur le site", async () => {
+  const { bandeauPublic } = await import("../supabase/functions/bandeau-site/calc.js");
+  const lien = bandeauPublic({ lien: "url", texte: "x", debut: "2026-12-10T00:00:00Z", valeurs: { lien_url: "https://example.com/", lien_libelle: "🌊".repeat(40) } }).link;
+  assert.equal(lien.label, "🌊".repeat(40));
+});

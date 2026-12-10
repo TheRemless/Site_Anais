@@ -332,6 +332,7 @@ function ouvrirSaisie(existant = null) {
     if (erreurs.length) {
       const e = erreurs[0];
       erreur.textContent = tr(ERREURS[e.code], { champs: (e.champs || []).map((c) => tr(CHAMPS_LIBELLES[c] || c).toLowerCase()).join(", "), n: e.longueur, max: TEXTE_MAX });
+      erreur.scrollIntoView({ block: "nearest" });
       return;
     }
     erreur.textContent = "";
@@ -345,6 +346,7 @@ function ouvrirSaisie(existant = null) {
       rafraichir();
     } catch (err) {
       erreur.textContent = err.message;
+      erreur.scrollIntoView({ block: "nearest" });
       btn.disabled = false;
     }
   };
