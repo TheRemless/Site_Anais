@@ -348,13 +348,16 @@ Deno.serve(async (req) => {
     // Par sorte et fiche : un net et une commission partagent l'identifiant de reservations_nets (relecture R407-04).
     const dejaMap = dejaRapproche(deja.data || []);
     // Sans le droit des nets dans une entreprise, ses nets ne se lisent pas (RLS) : la liste est simplement plus courte.
-    const lesNets = (nets.error ? [] : nets.data || []).filter((n: any) => serviceActif(n.reservations));
+    const tousNets = nets.error ? [] : nets.data || [];
+    const lesNets = tousNets.filter((n: any) => serviceActif(n.reservations));
+    const annulees = tousNets.filter((n: any) => !serviceActif(n.reservations)).flatMap((n: any) => [`net:${n.id}`, `commission:${n.id}`]);
     const candidats = preparerCandidats({
       devise: compte.devise,
       paiements: (pai.data || []).map((p: any) => ({ devise: devDossier.get(p.dossier_id) || devEnt.get(p.entite_id) || "", id: p.id, entite_id: p.entite_id, entreprise: nomEnt.get(p.entite_id) || "", date: p.date, montant: p.montant, moyen: p.moyen, dossier: p.dossiers?.ref || "", client: [p.dossiers?.clients?.prenom, p.dossiers?.clients?.nom].filter(Boolean).join(" "), client_id: p.dossiers?.client_id || null })),
       nets: lesNets.filter((n: any) => n.net_paye || n.net_prevu).map((n: any) => ({ devise: devEnt.get(n.entite_id) || "", id: n.id, entite_id: n.entite_id, entreprise: nomEnt.get(n.entite_id) || "", partenaire: n.reservations?.partenaires?.nom || "", partenaire_id: n.reservations?.partenaire_id || null, prestation: n.reservations?.libelle || "", dossier: n.reservations?.dossiers?.ref || "", date_service: n.reservations?.date_service || "", net_prevu: n.net_prevu, net_paye: n.net_paye, paye_le: n.paye_le })),
       commissions: lesNets.filter((n: any) => n.commission_recue || n.commission_prevue).map((n: any) => ({ devise: devEnt.get(n.entite_id) || "", id: n.id, entite_id: n.entite_id, entreprise: nomEnt.get(n.entite_id) || "", partenaire: n.reservations?.partenaires?.nom || "", partenaire_id: n.reservations?.partenaire_id || null, prestation: n.reservations?.libelle || "", dossier: n.reservations?.dossiers?.ref || "", date_service: n.reservations?.date_service || "", commission_prevue: n.commission_prevue, commission_recue: n.commission_recue, commission_recue_le: n.commission_recue_le })),
       deja: dejaMap,
+      annulees,
     });
     const comptesPartenaires = (prives.error ? [] : prives.data || []).map((p: any) => ({ partenaire_id: p.partenaire_id, partenaire: p.partenaires?.nom || "", chiffres: chiffresDe(p.banque) })).filter((p: any) => p.chiffres);
     const mouvements = resteDesMouvements((mv.data || []).map((m: any) => ({ ...m, montant: Number(m.montant) })), deja.data || []);

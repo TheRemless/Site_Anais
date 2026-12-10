@@ -55,30 +55,38 @@ const majuscules = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "
 export const cleCible = (sorte, id) => `${sorte}:${id}`;
 // Les propositions encore à valider d'autres mouvements comptent aussi : sans elles, un second passage redonnait à un autre virement une fiche déjà
 // proposée (défaut vu en production le 02.12.2026). Les parts d'une même proposition (lot) s'ajoutent ; plusieurs propositions d'un même mouvement sur
-// une fiche ne comptent qu'une fois, la plus grande. Une proposition dont le mouvement est déjà validé sur la fiche ne peut plus l'être (index unique de
-// la migration 205) : elle ne compte pas. De même une proposition plus grande que ce qui reste à expliquer sur son mouvement (une autre part classée
-// entre-temps) : l'écran la bloque. Le total rendu garde à part les montants en attente (attente), pour écarter aussi ceux qui ne tiennent plus sur la fiche.
+// une fiche ne comptent qu'une fois, la plus grande. Une proposition que l'écran bloque ne retient rien : son mouvement est déjà validé sur la fiche
+// (index unique de la migration 205), elle dépasse ce qui reste à expliquer sur son mouvement, ou l'une de ses fiches ne la reçoit plus (preparerCandidats).
+// Rend Map cle → total validé et en attente ; `valide` (validé seul) et `attente` (cle → [{ mouvement, lot, montantC }]) servent à écarter ces dernières.
 export function dejaRapproche(lignes = []) {
   const de = (d) => `${d.mouvement_id}|${d.cible}|${d.cible_id}`;
   const reste = lignes.filter((d) => d && d.statut !== "propose");
   const valides = new Set(reste.map(de));
-  const lots = new Map();
-  for (const d of lignes) {
-    if (!d || d.statut !== "propose" || valides.has(de(d))) continue;
-    const lot = `${de(d)}|${d.lot || `seule-${lots.size}`}`;
-    lots.set(lot, { ...d, montant: (c2(d.montant) + c2(lots.get(lot)?.montant || 0)) / 100 });
-  }
-  const valide = validesParMouvement(reste);
+  const explique = validesParMouvement(reste);
   const totalDuLot = new Map();
-  for (const d of lignes) if (d && d.statut === "propose") totalDuLot.set(d.lot, (totalDuLot.get(d.lot) || 0) + c2(d.montant));
-  const tient = (d) => !d.banque_mouvements || (totalDuLot.get(d.lot) || 0) <= Math.abs(c2(d.banque_mouvements.montant)) - (valide.get(d.mouvement_id) || 0);
+  for (const d of lignes) if (d && d.statut === "propose" && d.lot) totalDuLot.set(d.lot, (totalDuLot.get(d.lot) || 0) + c2(d.montant));
+  const tient = (d) => !d.lot || !d.banque_mouvements || totalDuLot.get(d.lot) <= Math.abs(c2(d.banque_mouvements.montant)) - (explique.get(d.mouvement_id) || 0);
+  const parts = new Map();
+  let seule = 0;
+  for (const d of lignes) {
+    if (!d || d.statut !== "propose" || !d.cible_id || valides.has(de(d)) || !tient(d)) continue;
+    const lot = d.lot || `seule-${seule++}`;
+    const cle = `${de(d)}|${lot}`;
+    parts.set(cle, { cle: cleCible(d.cible, d.cible_id), mouvement: d.mouvement_id, lot, montantC: c2(d.montant) + (parts.get(cle)?.montantC || 0) });
+  }
+  const valide = totalParCible(reste);
   const attente = new Map();
-  for (const d of lots.values()) if (tient(d) && (!attente.has(de(d)) || c2(d.montant) > c2(attente.get(de(d)).montant))) attente.set(de(d), d);
-  const total = totalParCible([...reste, ...attente.values()]);
-  total.attente = new Map();
-  for (const d of attente.values()) if (d.cible_id) total.attente.set(cleCible(d.cible, d.cible_id), [...(total.attente.get(cleCible(d.cible, d.cible_id)) || []), c2(d.montant)]);
-  return total;
+  for (const p of parts.values()) attente.set(p.cle, [...(attente.get(p.cle) || []), p]);
+  const total = new Map(valide);
+  for (const [cle, liste] of attente) total.set(cle, (total.get(cle) || 0) + retenu(liste));
+  return Object.assign(total, { valide, attente });
 }
+// Ce que des propositions en attente retiennent d'une fiche : la plus grande de chaque mouvement.
+const retenu = (liste) => {
+  const parMouvement = new Map();
+  for (const p of liste) parMouvement.set(p.mouvement, Math.max(p.montantC, parMouvement.get(p.mouvement) || 0));
+  return [...parMouvement.values()].reduce((t, n) => t + n, 0);
+};
 const validesParMouvement = (lignes) => lignes.reduce((t, d) => (d && d.statut !== "propose" ? t.set(d.mouvement_id, (t.get(d.mouvement_id) || 0) + c2(d.montant)) : t), new Map());
 // Ce qui reste à expliquer de chaque mouvement : un virement dont une part est déjà classée ne se propose que pour le reste, sinon la proposition
 // dépasse et l'écran la bloque. Le montant garde son signe.
@@ -112,26 +120,32 @@ export function montantsReconnus(regleC, prevuC, libreC, soldee = false) {
   return enPartie && dejaC < regleC ? [regleC - dejaC, prevuC - regleC, ...(dejaC > 0 && dejaC === prevuC - regleC ? [libreC] : [])] : [libreC];
 }
 const plafond = (regle, prevu) => Math.max(Number(regle ?? 0), Number(prevu ?? 0));
-export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNets = [], commissions: toutesCommissions = [], deja = new Map(), devise = "" }) {
+// annulees : les clés (net:id, commission:id) des services annulés, écartés de `nets` et `commissions` par l'appelant.
+export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNets = [], commissions: toutesCommissions = [], deja = new Map(), devise = "", annulees = [] }) {
   const code = (x) => String(x || "").trim().toUpperCase();
   const memeDevise = (x) => !code(devise) || code(x.devise) === code(devise);
   const [paiements, nets, commissions] = [tousPaiements, tousNets, toutesCommissions].map((l) => l.filter(memeDevise));
-  // Une proposition en attente plus grande que ce qu'il reste sur la fiche ne se validera plus : elle ne la retient pas.
-  const reste = (cle, total) => {
-    const attente = (deja.attente && deja.attente.get(cle)) || [];
-    const somme = (l) => l.reduce((t, n) => t + n, 0);
-    const libre = total - ((deja.get(cle) || 0) - somme(attente));
-    return libre - somme(attente.filter((n) => n <= libre));
-  };
+  const totalPaiement = (p) => c2(p.montant);
+  const totalNet = (n) => c2(plafond(n.net_paye, n.net_prevu));
+  const totalCommission = (c) => c2(c.commission_recue_le && c.commission_recue != null ? c.commission_recue : plafond(c.commission_recue, c.commission_prevue));
+  // Une proposition dont une seule fiche ne la reçoit plus (réglée ailleurs, annulée, autre devise) est bloquée tout entière à l'écran : elle ne
+  // retient aucune de ses fiches. Une fiche non lue (hors de la période) ne se juge pas.
+  const totaux = new Map([...paiements.map((p) => [cleCible("paiement", p.id), totalPaiement(p)]), ...nets.map((n) => [cleCible("net", n.id), totalNet(n)]), ...commissions.map((c) => [cleCible("commission", c.id), totalCommission(c)])]);
+  const fermees = new Set([...annulees, ...[["paiement", tousPaiements], ["net", tousNets], ["commission", toutesCommissions]].flatMap(([sorte, l]) => l.filter((x) => !memeDevise(x)).map((x) => cleCible(sorte, x.id)))]);
+  const valide = deja.valide || deja;
+  const attente = deja.attente || new Map();
+  const bloques = new Set();
+  for (const [cle, liste] of attente) for (const p of liste) if (fermees.has(cle) || (totaux.has(cle) && p.montantC > totaux.get(cle) - (valide.get(cle) || 0))) bloques.add(p.lot);
+  const reste = (cle, total) => total - (valide.get(cle) || 0) - retenu((attente.get(cle) || []).filter((p) => !bloques.has(p.lot)));
   const P = paiements
     .filter((p) => c2(p.montant) > 0)
-    .map((p) => ({ ...p, cle: cleCible("paiement", p.id), montantC: c2(p.montant) }))
+    .map((p) => ({ ...p, cle: cleCible("paiement", p.id), montantC: totalPaiement(p) }))
     .map((p) => ({ ...p, libreC: reste(p.cle, p.montantC) }))
     .filter((p) => p.libreC > 0)
     .slice(0, MAX_CANDIDATS)
     .map((p, i) => ({ ...p, ref: `P${i + 1}` }));
   const N = nets
-    .map((n) => ({ ...n, cle: cleCible("net", n.id), montantC: c2(plafond(n.net_paye, n.net_prevu)) }))
+    .map((n) => ({ ...n, cle: cleCible("net", n.id), montantC: totalNet(n) }))
     .filter((n) => n.montantC > 0)
     .map((n) => ({ ...n, libreC: reste(n.cle, n.montantC) }))
     .filter((n) => n.libreC > 0)
@@ -139,7 +153,7 @@ export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNet
     .slice(0, MAX_CANDIDATS)
     .map((n, i) => ({ ...n, ref: `N${i + 1}` }));
   const C = commissions
-    .map((c) => ({ ...c, cle: cleCible("commission", c.id), montantC: c2(c.commission_recue_le && c.commission_recue != null ? c.commission_recue : plafond(c.commission_recue, c.commission_prevue)) }))
+    .map((c) => ({ ...c, cle: cleCible("commission", c.id), montantC: totalCommission(c) }))
     .filter((c) => c.montantC > 0)
     .map((c) => ({ ...c, libreC: reste(c.cle, c.montantC) }))
     .filter((c) => c.libreC > 0)

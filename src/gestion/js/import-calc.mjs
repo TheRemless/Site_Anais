@@ -456,8 +456,9 @@ export const uniteDeLEntete = (entete) => {
   const n = normaliserEntete(entete);
   // « Prix pour 2 personnes » n'est pas un prix par personne. « Day tour price », « Boat trip price » nomment la sortie : il faut « par » (R445-11).
   if (/\d/.test(n)) return "";
-  // « Price per boat (all persons) », « Price per group of persons » disent les deux : on demande plutôt que de multiplier par les personnes.
-  if (/\b(adultes?|adults?|personnes?|persons?|pers|pax|pp|participants?|head)\b/.test(n) && /\b(par|per) (bateau|boat|vehicule|vehicle|car|van|minivan|voiture|cab|groupe|group)\b/.test(n)) return "";
+  // « Price per boat (all persons) », « Price/boat (all pax) », « Price per group of persons » disent les deux : on demande plutôt que de multiplier
+  // par les personnes.
+  if (/\b(adultes?|adults?|personnes?|persons?|pers|pax|pp|participants?|head)\b/.test(n) && /\b(bateau|boat|vehicule|vehicle|car|van|minivan|voiture|cab|groupe|group)\b/.test(n)) return "";
   for (const [motif, u] of [
     [/\b(adultes?|adults?|personnes?|persons?|pers|pax|pp|participants?|head)\b/, "pp"],
     [/\b(par|per) (bateau|boat)\b/, "boat"],
@@ -476,8 +477,10 @@ export const uniteDeLEntete = (entete) => {
 const PRIVE = /\b(?:private|privee?s?|privatif|privative|charter|exclusive|whole boat|bateau entier)\b/;
 const ETENDUE = "(?:\\b1 ?(?:to|a|-|–) ?\\d{1,2}|\\b(?:up to|jusqu ?a) \\d{1,2})";
 const CAPACITE = new RegExp(`${ETENDUE} ?(?:people|ppl|persons?|personnes?|pers|pax|guests?|passengers?|passagers?|participants?|adults?|adultes?|voyageurs?|travell?ers?)\\b`);
-const PAS_DES_PERSONNES = "h|hr|hrs|hours?|heures?|min|mins|minutes?|days?|jours?|nights?|nuits?|weeks?|semaines?|months?|mois|km|kms|m|meters?|metres?|miles?|islands?|iles?|isles?|bays?|beach|beaches|plages?|stops?|spots?|sites?|dives?|plongees?|years?|yrs?|ans|am|pm";
-const ETENDUE_SEULE = new RegExp(`${ETENDUE}(?![0-9:%]|[.,]\\d| ?-? ?(?:${PAS_DES_PERSONNES})\\b)`);
+// Après le nombre : une durée, une distance, des choses comptées au pluriel ou un âge. Le tiret ne compte que collé au mot (« 2-hour ») : « up to 10 -
+// Day trip » annonce toujours un groupe, comme « up to 6 Island hopping ».
+const PAS_DES_PERSONNES = "h|hr|hrs|hours?|heures?|min|mins|minutes?|days|jours|nights|nuits|weeks|semaines|months|mois|km|kms|m|meters?|metres?|miles?|islands|iles|isles|bays|beaches|plages|stops|spots|sites|dives|plongees|years|yrs|ans";
+const ETENDUE_SEULE = new RegExp(`${ETENDUE}(?![0-9:%]|[.,]\\d|[ -]?(?:${PAS_DES_PERSONNES})\\b)`);
 const ENGIN = /\b(?:boat|speedboat|longtail|catamaran|yacht|bateau|voilier|van|minivan|minibus|car|jeep|voiture|vehicle|vehicule)\b/;
 export const annonceUnGroupe = (v) => {
   const t = sansAccents([v.libelle, v.libelle_en, v.groupe].filter(Boolean).join(" ; ")).toLowerCase().replace(/['’]/g, " ");

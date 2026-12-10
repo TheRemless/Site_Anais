@@ -87,3 +87,16 @@ test("un virement en partie classé ne se propose que pour son reste", async () 
   assert.deepEqual((await jouer(resteDesMouvements([mvt("m1", 300), mvt("m2", 300)], classe), [commission("c", 500)])).p, [["m1", "c", 200, 75], ["m2", "c", 300, 75]]);
   assert.match(INDEX, /const mouvements = resteDesMouvements\(/);
 });
+test("une proposition bloquée par une seule de ses fiches n'en retient aucune", async () => {
+  const { preparerCandidats, dejaRapproche, cleCible } = await MOD();
+  const part = (cible_id, montant) => ({ mouvement_id: "m1", lot: "a", cible: "commission", cible_id, montant, statut: "propose", banque_mouvements: { montant: 800 } });
+  const libres = (deja, extra = {}) => preparerCandidats({ devise: "THB", commissions: [commission("c1", 500), commission("c2", 300)], deja: dejaRapproche(deja), ...extra }).C.map((c) => [c.id, c.libreC / 100]);
+  // Les deux fiches sont retenues tant que la proposition tient.
+  assert.deepEqual(libres([part("c1", 500), part("c2", 300)]), []);
+  // c1 réglée par un autre virement : la proposition est bloquée, c2 redevient libre.
+  assert.deepEqual(libres([part("c1", 500), part("c2", 300), { mouvement_id: "m0", lot: "z", cible: "commission", cible_id: "c1", montant: 500, statut: "valide" }]), [["c2", 300]]);
+  // Une part sur un service annulé, ou sur une fiche d'une autre devise : pareil.
+  assert.deepEqual(libres([part("c9", 500), part("c2", 300)], { annulees: [cleCible("commission", "c9")] }), [["c1", 500], ["c2", 300]]);
+  assert.deepEqual(libres([part("c3", 500), part("c2", 300)], { commissions: [commission("c2", 300), commission("c3", 500, { devise: "CHF" })] }), [["c2", 300]]);
+  assert.match(INDEX, /deja: dejaMap,\s+annulees,/);
+});

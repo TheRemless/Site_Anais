@@ -54,7 +54,7 @@ test("V-12 : clients et partenaires ne reçoivent pas d'unité", () => {
 // ---- Relecture de la PR 445 (R445-03, R445-04, R445-08) ----
 test("R445-04 : l'en-tête du prix dit l'unité, et « Prix par groupe » est un prix, pas la colonne Groupe", () => {
   const cas = { "Price per boat": ["boat", 3500], "Prix par groupe": ["grp", 3500], "Price per vehicle": ["veh", 3500], "Adult price": ["pp", 7000], "Prix par personne": ["pp", 7000], "Price": ["", 7000], "Price per day": ["day", 3500],
-    "Day tour price": ["", 7000], "Full day price": ["", 7000], "Boat trip price": ["", 7000], "Prix pour 2 personnes": ["", 7000], "Price per boat (all persons)": ["", 7000], "Price per group of persons": ["", 7000] };
+    "Day tour price": ["", 7000], "Full day price": ["", 7000], "Boat trip price": ["", 7000], "Prix pour 2 personnes": ["", 7000], "Price per boat (all persons)": ["", 7000], "Price per group of persons": ["", 7000], "Price/boat (all pax)": ["", 7000] };
   for (const [entete, [unite, total]] of Object.entries(cas)) {
     const entetes = ["Partner", "Tour", entete, "Child price", "Net price"];
     const choix = devinerCorrespondance(entetes, "tarifs");
@@ -66,10 +66,16 @@ test("R445-04 : l'en-tête du prix dit l'unité, et « Prix par groupe » est un
   assert.deepEqual(devinerCorrespondance(["Partner", "Tour", "Group", "Price", "Basis"], "tarifs"), ["partenaire", "libelle", "groupe", "prix_vente", "unite"], "une vraie colonne Groupe le reste");
 });
 
+test("un en-tête qui nomme les personnes et le bateau ou le groupe ne décide de rien", () => {
+  for (const e of ["Boat price (all persons)", "Price/boat (all pax)", "Price per car, up to 4 persons"]) assert.equal(uniteDeLEntete(e), "", e);
+  assert.equal(uniteDeLEntete("Adult price"), "pp");
+});
+
 test("R445-04 : un nom qui annonce un groupe ou un privé a sa propre réponse, par groupe d'office", () => {
   const unite = (libelle, o) => prepare(o, ENTETES, [["Rio Boats", libelle, "3500", "", ""]])[0];
   for (const l of ["Private boat, 1 to 8 people", "Boat 1-8 pax", "Bateau jusqu'à 8 personnes", "Visite privée de Porto", "Charter day", "Van up to 6", "Speedboat (1-8)", "Boat up to 12 guests",
-    "Longtail boat up to 6 - Hong Islands", "Speedboat up to 10 - 4 Islands", "Longtail 1-6 Hong Islands", "Longtail boat 1 to 6 half day", "Bateau jusqu'à 8 - Phi Phi", "Van up to 6 / Krabi airport", "Boat 1-8 ppl"]) {
+    "Longtail boat up to 6 - Hong Islands", "Speedboat up to 10 - 4 Islands", "Longtail 1-6 Hong Islands", "Longtail boat 1 to 6 half day", "Bateau jusqu'à 8 - Phi Phi", "Van up to 6 / Krabi airport", "Boat 1-8 ppl",
+    "Speedboat up to 10 - Day trip", "Longtail up to 6 - Island hopping", "Longtail 1-6 - Beach tour", "Longtail up to 6 Island hopping"]) {
     assert.equal(unite(l).valeurs.unite, "grp", l);
     assert.equal(unite(l).uniteSupposee, "groupe", l);
     assert.equal(facture(unite(l).valeurs), 3500, l);
