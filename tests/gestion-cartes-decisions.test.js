@@ -214,3 +214,50 @@ test("chez Taxi : tout se paie au chauffeur, aucun voucher, un nom lu hors catal
     E.changerEntite(SECRET, { naviguer: false });
   }
 });
+
+test("un service à plusieurs tarifs garde le partenaire et le net de chaque ligne ; une décision explicite s'impose", () => {
+  const lignes = [{ id: "l1", kind: "ligne", prestation_id: "p1", partenaire_id: "a", net: 10 }, { id: "l2", kind: "ligne", prestation_id: "p2", partenaire_id: "b", net: 20 }];
+  const v = K.valeursService({ offre: null }, { partenaires: [], prestations: [] });
+  assert.deepEqual(K.appliquerAuxLignes(lignes, v).map((l) => [l.partenaire_id, l.net]), [["a", 10], ["b", 20]]);
+  const decide = K.valeursService({ offre: null, partenaire_id: "a" }, { partenaires: [], prestations: [] });
+  assert.deepEqual(K.appliquerAuxLignes(lignes, decide).map((l) => [l.partenaire_id, l.net]), [["a", 10], ["a", undefined]]);
+});
+
+test("deux allers-retours : retirer le premier retour ne déplace pas les choix du second ; une paire proposée n'est pas doublée", () => {
+  const svc = (de, vers) => ({ offre: null, texte: `${de} ${vers}`, lieu_pickup: de, vers, adultes: 2, prix: 1000 });
+  const c = { id: "carte-deux", statut: "proposee", donnees: { services: [svc("Pier A", "Resort"), svc("Pier B", "Resort")] } };
+  const racine = document.createElement("div");
+  const dessiner = () => {
+    const vu = D.donneesDossier(c, c.donnees);
+    racine.replaceChildren(...vu.services.map((s, i) => D.blocService(c, i, s, { services: vu.services, devise: "THB", redessiner: dessiner })));
+  };
+  dessiner();
+  const choisirSens = (i, v) => {
+    const x = racine.querySelectorAll('select[data-decision="sens"]')[i];
+    x.value = v;
+    x.dispatchEvent({ type: "change" });
+  };
+  choisirSens(0, "aller_retour");
+  choisirSens(1, "aller_retour");
+  const date = racine.querySelector("#d-carte-deux-3-date");
+  date.value = "2027-02-02";
+  date.dispatchEvent({ type: "change" });
+  choisirSens(0, "aller_simple");
+  const vu = D.donneesDossier(c, c.donnees);
+  assert.deepEqual(vu.services.slice(2).map((s) => [s.lieu_pickup, s.date]), [["Resort", "2027-02-02"]]);
+  D.oublierChoix(c);
+
+  const paire = { id: "carte-paire", statut: "proposee", donnees: { services: [{ ...svc("Pier", "Resort"), sens: "aller_retour" }, { ...svc("Resort", "Pier"), sens: "aller_retour" }] } };
+  const bloc = document.createElement("div");
+  const redessiner = () => {
+    const x = D.donneesDossier(paire, paire.donnees);
+    bloc.replaceChildren(...x.services.map((s, i) => D.blocService(paire, i, s, { services: x.services, devise: "THB", redessiner })));
+  };
+  redessiner();
+  for (const v of ["aller_simple", "aller_retour"]) {
+    const x = bloc.querySelector('select[data-decision="sens"]');
+    x.value = v;
+    x.dispatchEvent({ type: "change" });
+  }
+  assert.equal(D.donneesDossier(paire, paire.donnees).services.length, 2);
+});

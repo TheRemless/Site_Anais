@@ -42,7 +42,7 @@ import { ligneSouvenir } from "./agent-souvenir.mjs";
 import { CAPACITE_SOUVENIR } from "../agent-memoire.mjs";
 import { boutonPasBien, boutonCopier } from "./agent-retour.mjs";
 import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
-import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie, avecDecisions } from "./agent-valider.mjs";
+import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie, avecDecisions, reservationDeLaCarte } from "./agent-valider.mjs";
 import { donneesDossier, donneesService, blocService } from "./agent-decisions.mjs";
 import { sansProgramme } from "../decisions-champs.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
@@ -142,6 +142,8 @@ const STATUTS_AMELIORATION = {
 };
 
 const PRIX_A_REDONNER = N_("Un prix a été refusé : redonnez-le à l'Assistant (« prix 3500 »).");
+const PRIX_RETOUR_A_DIRE = N_("Indiquez le prix du retour sur la carte.");
+const retourSansPrix = (r) => !!r && (r.prix === null || r.prix === undefined);
 const PROGRAMME_A_DIRE = N_("Retour au point de départ : indiquez le programme sur la carte.");
 const AVERTISSEMENTS = {
   signature_retiree: N_("La signature en bas a été retirée : la réponse ne signe pas."),
@@ -1991,6 +1993,7 @@ const remarquesCarte = (s) => {
       const refuse = prixRefuse(s);
       action = { libelle: tr("Ajouter au dossier"), faire: () => valider(c), puis: { libelle: tr("Vérifier avant"), faire: () => ouvrirReservation(c) }, bloque: lieuxCarte(c).length > 0 || optionSansPrix || refuse, ...(optionSansPrix ? { motifBloque: tr("Le prix d'une option est à saisir : ouvrez « Vérifier avant ».") } : refuse ? { motifBloque: tr("Un prix a été refusé : ouvrez « Vérifier avant ».") } : {}) };
       if (sansProgramme([s]).length) action = { ...action, bloque: true, motifBloque: tr(PROGRAMME_A_DIRE) };
+      else if (retourSansPrix(r)) action = { ...action, bloque: true, motifBloque: tr(PRIX_RETOUR_A_DIRE) };
       action = avecConfirmation(action, { service: s }, N_("Confirmer {montant} et ajouter"));
     } else if (c.genre === "modification") {
       corps.push(h("p", null, h("strong", null, d.libelle)), h("p", { class: "agent-modif" }, LIBELLES_MODIF[d.champ] ? h("span", null, tr(LIBELLES_MODIF[d.champ]), " ") : null, h("del", null, d.avant || tr("vide")), " ", icone("fleche", 16), " ", h("ins", null, d.valeur)), d.raison ? h("p", { class: "aide" }, d.raison) : null);
@@ -2487,6 +2490,7 @@ const remarquesCarte = (s) => {
       else if (siegesAVerifier(c)) r = { ok: false, motif: tr("Plus de sièges enfant ou bébé que d'enfants et de bébés : vérifiez avec « Vérifier avant ».") };
       // Un enfant ou un bébé sans choix des sièges (Jérémy, 22.11.2026) : jamais validé d'un geste ; la fiche, elle, exige le choix.
       else if (["dossier", "reservation"].includes(c.genre) && sansProgramme(c.genre === "dossier" ? donneesCarte(c).services : [donneesReservation(c).service]).length) r = { ok: false, motif: tr(PROGRAMME_A_DIRE) };
+      else if (c.genre === "reservation" && retourSansPrix(donneesReservation(c).retour)) r = { ok: false, motif: tr(PRIX_RETOUR_A_DIRE) };
       else if (siegesAChoisir(c)) r = { ok: false, motif: tr("Un enfant ou un bébé voyage : child seat, baby seat ou aucun siège ? Demandez-le au client, ou choisissez avec « Vérifier avant ».") };
       // Un prix du client sous le net (revue de la PR 307) : jamais validé d'un geste.
       // Un transfert sans pickup ou sans dépose (relecture de la PR 332) : jamais validé d'un geste, rien n'est deviné.
@@ -2695,9 +2699,13 @@ const remarquesCarte = (s) => {
     return dansFenetre(id, ({ formulaireReservation }, revenir) => {
       // « Annuler » rend null : la carte reste à valider. La fermeture ramène dans l'entreprise de la conversation.
       const ferme = modal(tr("Nouvelle réservation"), formulaireReservation(avecDecisions(reservationDepuisCarte(donneesReservation(c), optionsCarte(c)), donneesReservation(c)), async (res) => {
+        if (!res) return ferme();
+        // L'aller-retour de la carte : le retour s'écrit ici, tant que la fenêtre est dans l'entreprise du dossier.
+        const vu = donneesReservation(c);
+        const retour = vu.retour ? await enregistrerReservation(reservationDeLaCarte({ ...c, donnees: { ...vu, service: vu.retour } }), tr("Service ajouté au dossier.")) : null;
         ferme();
-        if (!res) return;
-        toast(tr("Service ajouté au dossier."));
+        if (retour && !retour.ok) toast(tr("L'aller est ajouté, pas le retour ({motif}) : ajoutez-le depuis le dossier.", { motif: String(retour.motif).replace(/[.\s]+$/, "") }), true);
+        else toast(tr("Service ajouté au dossier."));
         await noterReussite(c, { ok: true, reservation: res });
       }, { avantEnregistrer: avantFenetre(c) }), { ferme: () => (rendreSiRien(c)(), revenir()) });
       return true;

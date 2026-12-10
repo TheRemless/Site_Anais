@@ -70,13 +70,28 @@ export function tarifDunAutre(partenaireId, ligne) {
   return !!(ligne && ligne.partenaire_id && ligne.partenaire_id !== (partenaireId || null));
 }
 
+// Deux services sont l'aller et le retour l'un de l'autre : lieux inversés.
+export function sontAllerRetour(a = {}, b = {}) {
+  const bouts = (x) => [cleLieu(x.lieu_pickup || x.de || ""), cleLieu(x.vers || "")];
+  const [ad, av] = bouts(a);
+  const [bd, bv] = bouts(b);
+  return !!(ad && av) && ad === bv && av === bd;
+}
+
 // Les décisions appliquées aux lignes d'un service avant la création (fiche de création) : partenaire, mode de règlement, modèle de voucher.
+// Un service fait de plusieurs tarifs (lignes ajoutées à la main) garde les valeurs propres de chaque ligne : seul ce qui est DÉCIDÉ s'impose.
 export function appliquerAuxLignes(lignes = [], v = null, ctx = {}) {
   if (!v) return lignes;
+  const d = v.explicites || {};
+  const tarifs = new Set(lignes.filter((l) => l && l.kind !== "texte" && l.kind !== "remise" && !l.option_de).map((l) => l.trajet_id || l.prestation_id || l.id));
+  const un = tarifs.size <= 1;
+  const poserPartenaire = un || d.partenaire_id !== undefined;
+  const poserReglement = un || d.reglement !== undefined || d.partenaire_id !== undefined;
+  const poserModele = un || d.modele_voucher !== undefined;
   return lignes.map((ligne) => {
     if (!ligne || ligne.kind === "texte" || ligne.kind === "remise") return ligne;
     const out = { ...ligne };
-    if ((out.partenaire_id || null) !== v.partenaire_id) {
+    if (poserPartenaire && (out.partenaire_id || null) !== v.partenaire_id) {
       out.partenaire_id = v.partenaire_id;
       // Le net était celui de l'autre partenaire.
       delete out.net;
@@ -88,9 +103,11 @@ export function appliquerAuxLignes(lignes = [], v = null, ctx = {}) {
         out.titre = out.titre || out.libelle;
       }
     }
-    if (v.reglement === "sur_place") out.paye_sur_place = true;
-    else delete out.paye_sur_place;
-    if (v.modele_voucher && !out.option_de) out.modele_voucher = v.modele_voucher;
+    if (poserReglement) {
+      if (v.reglement === "sur_place") out.paye_sur_place = true;
+      else delete out.paye_sur_place;
+    }
+    if (poserModele && v.modele_voucher && !out.option_de) out.modele_voucher = v.modele_voucher;
     return out;
   });
 }

@@ -22,7 +22,7 @@ import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { badgeConfiance } from "./assistant-demande.mjs";
 import { offresRecalculees, lignesAuPrixCarte } from "../assistant-calc.mjs";
 import { RETOUR_DEPART, dureeFrancais, estRetourDepartDetails, libelleRetourDepart } from "../trajet-calc.mjs";
-import { valeursService, appliquerAuxLignes, retourDuService } from "../decisions-service-calc.mjs";
+import { valeursService, appliquerAuxLignes, retourDuService, sontAllerRetour } from "../decisions-service-calc.mjs";
 import { blocDecisions } from "./decisions-service.mjs";
 import { propositionDepuisCarte } from "../agent-calc.mjs";
 import { propositionVersDemande } from "../assistant-calc.mjs";
@@ -307,7 +307,11 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   // Les deux trajets d'un aller-retour déjà sur la carte : liés, pour que « Aller simple » retire le retour et n'en ajoute pas un troisième.
   function lierAllersRetours() {
     const ar = services.filter((x) => x.decisions && x.decisions.sens === "aller_retour");
-    for (let i = 0; i + 1 < ar.length; i += 2) (ar[i].retourAjoute = ar[i + 1]), (ar[i + 1].retourDe = ar[i].id);
+    for (const aller of ar) {
+      if (aller.retourDe || aller.retourAjoute) continue;
+      const retour = ar.find((x) => x !== aller && !x.retourDe && !x.retourAjoute && sontAllerRetour(serviceCarte(aller, etatDe(aller).offre), serviceCarte(x, etatDe(x).offre)));
+      if (retour) (aller.retourAjoute = retour), (retour.retourDe = aller.id);
+    }
   }
   function retirerRetour(sv) {
     const r = sv.retourAjoute;

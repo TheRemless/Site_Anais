@@ -6,6 +6,7 @@ export const EN_CARTES_DECISIONS = {
   "Retour au point de départ : indiquez le programme sur la carte.": "Back to the pickup place: enter the plan on the card.",
   "Ce que le client veut faire, en anglais": "What the client wants to do, in English",
   "Programme (imprimé)": "Plan (printed)",
+  "Indiquez le prix du retour sur la carte.": "Enter the return price on the card.",
   "Retirer le retour": "Remove the return",
   "Ajouter le retour": "Add the return",
   "Vérifiez que le prix de l'aller n'est pas celui des deux trajets.": "Check that the outbound price is not the price of both journeys.",
