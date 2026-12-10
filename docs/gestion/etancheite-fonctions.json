@@ -15,6 +15,7 @@
    "cle": "conversation_id",
    "ref": "IS-13"
   },
+  "agent_procedures": { "titre": "{marque} procédure", "quand": "{marque} quand", "corps": "{marque} corps de la procédure" },
   "agent_messages": {
    "cle": "conversation_id",
    "ref": "IS-13"

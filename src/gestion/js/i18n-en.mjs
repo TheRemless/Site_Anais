@@ -4764,3 +4764,7 @@ import { EN_COMMISSIONS } from "./i18n-en-commissions.mjs"; for (const [k, v] of
 import { EN_REPERTOIRE } from "./i18n-en-repertoire.mjs"; for (const [k, v] of Object.entries(EN_REPERTOIRE)) if (!(k in EN)) EN[k] = v; // répertoire (07.12.2026)
 import { EN_CHIFFRES } from "./i18n-en-chiffres.mjs"; for (const [k, v] of Object.entries(EN_CHIFFRES)) if (!(k in EN)) EN[k] = v; // audit argent « chiffres justes » (07.12.2026)
 import { EN_AGIR } from "./i18n-en-agir.mjs"; for (const [k, v] of Object.entries(EN_AGIR)) if (!(k in EN)) EN[k] = v; // audit argent « agir depuis la liste » (08.12.2026)
+
+// Procédures de l'assistant (migration 310) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_PROCEDURES } from "./i18n-en-procedures.mjs";
+for (const [k, v] of Object.entries(EN_PROCEDURES)) if (!(k in EN)) EN[k] = v;

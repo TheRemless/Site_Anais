@@ -548,6 +548,7 @@
   "nets_sorties_libres(uuid)": [],
   "nets_suivre_rapprochement()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
+  "noter_agent_procedure()": [],
   "noter_dossier_disparu()": [],
   "noter_effacement(uuid,text,jsonb,jsonb)": [],
   "noter_essai(text)": [

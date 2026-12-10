@@ -2,6 +2,8 @@
 // l'écran sont passés en paramètres. Le même code sert à la fonction Supabase (index.ts) et au jeu d'essai (scripts/eval-agent).
 import { DUREE_MAX_MS, TOURS_MAX, parametres, texteVisible } from "./prompt.js";
 import { executer, outilsDuContexte } from "./outils.js";
+import { peutLireDonnees } from "./lecture.js";
+import { blocProcedures } from "./procedures.js";
 import { OUTIL_AMELIORATION, outilsSelonEditrice } from "./editrice.js";
 
 // anthropic : le client du SDK (anthropic.beta.messages.stream).
@@ -25,6 +27,8 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     await envoyer({ t: "erreur", erreur: "arret" });
     return { statut: "arret", dernierTexte };
   };
+  // « Lire avant d'agir » et les titres des procédures (lot C, procedures.js), ajoutés aux consignes quand la fonction a posé ces outils.
+  const consignesLot = blocProcedures(ctx, { lecture: peutLireDonnees(ctx) });
   for (let tour = 0; tour < TOURS_MAX; tour++) {
     const fin = await arrete();
     if (fin) return fin;
@@ -36,6 +40,7 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     // unifié Secret et Taxi, celle des deux entreprises (outils.js, outilsDuContexte).
     // La demande d'amélioration de l'outil n'existe plus, éditrice comprise : elle passe par Signaler (editrice.js, AS-01, refonte du 06.12.2026).
     const p = parametres({ modele, systeme, appris, contexte, messages, outils: outilsDuContexte(ctx), ...(outils ? { outils } : {}) });
+    if (consignesLot) p.system[0] = { ...p.system[0], text: p.system[0].text + consignesLot };
     const stream = anthropic.beta.messages.stream({ ...p, tools: outilsSelonEditrice(p.tools, ctx?.editrice !== false) });
     let coupe = null;
     // R372-06 : une minuterie indépendante coupe aussi le flux qui n'envoie plus rien (attente du premier morceau, réflexion longue).

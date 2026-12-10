@@ -1218,6 +1218,42 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error) throw new Error(error.message);
       return data;
     },
+    // ---- Procédures de l'assistant (migration 310) ----
+    // Écran et carte de l'Assistant, avec la session (RLS : lecture par qui utilise l'Assistant, écriture par l'administratrice). null sans la
+    // migration.
+    async proceduresLister(entiteId) {
+      if (!optionLue("assistant")) return [];
+      const { data, error } = await sb.from("agent_procedures").select("id, entite_id, titre, quand, corps, actif, source, cree_le, modifie_le").eq("entite_id", entiteId).order("titre", { ascending: true }).limit(300);
+      if (error) return /agent_procedures|schema cache|does not exist/i.test(error.message || "") ? null : verifie({ data, error });
+      return data || [];
+    },
+    async procedureCreer(entiteId, valeurs, source = "ecran") {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
+      const { titre, quand, corps, actif = true } = valeurs;
+      const { data, error } = await sb.from("agent_procedures").insert({ entite_id: entiteId, titre, quand, corps, actif, source }).select("id").single();
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    // `vuLe` : la version lue. Changée entre-temps : rien n'est écrasé.
+    async procedureModifier(id, valeurs, vuLe = null) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
+      const patch = Object.fromEntries(["titre", "quand", "corps", "actif"].filter((k) => valeurs[k] !== undefined).map((k) => [k, valeurs[k]]));
+      let q = sb.from("agent_procedures").update(patch).eq("id", id);
+      if (vuLe) q = q.eq("modifie_le", vuLe);
+      const { data, error } = await q.select("id, modifie_le");
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) {
+        const { data: la } = await sb.from("agent_procedures").select("modifie_le").eq("id", id).maybeSingle();
+        throw new Error(la && vuLe && la.modifie_le !== vuLe ? "procedure_refusee:changee" : "procedure_non_permise");
+      }
+      return data[0];
+    },
+    async procedureSupprimer(id) {
+      const { data, error } = await sb.from("agent_procedures").delete().eq("id", id).select("id");
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) throw new Error("procedure_non_permise");
+      return true;
+    },
     // ---- Salaires (migrations 211 et 212) ----
     // Données personnelles : lues à l'ouverture de l'écran seulement, jamais avec le reste. null sans les migrations.
     async paieEmployes(entiteId) {
