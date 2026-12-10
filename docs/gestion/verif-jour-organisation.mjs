@@ -426,6 +426,8 @@ const INSTANT = {
   alerter_compte: "purge",
   // Migrations 270 et 271 (carte d'annulation de l'Assistant, défaire) : l'heure de la décision d'une carte et la fenêtre d'une heure pour défaire, en temps absolu.
   agent_annulation: "horodatage", agent_annulation_message: "horodatage", agent_noter_defaire: "horodatage", agent_marquer_defait: "horodatage",
+  // Migrations 300 à 302 (cartes de correction) : l'heure de la décision, la fenêtre d'une heure pour défaire, et le journal vidé après 24 heures.
+  agent_correction: "horodatage", agent_fusion: "horodatage", agent_journal_ecrire: "purge",
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",

@@ -11,6 +11,7 @@ import { modeUnifie } from "../supabase/functions/agent/unifie.js";
 import { consignes } from "../supabase/functions/agent/prompt.js";
 import { outilsWhatsapp } from "../supabase/functions/whatsapp/proposer.js";
 
+const { NOMS_OUTILS_CORRECTIONS } = await import("../supabase/functions/agent/corrections.js");
 const lire = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 const u = (n) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
 const SECRET = { id: u(100), slug: "secret", nom: "Secret Exemple", organisation_id: u(1) };
@@ -409,13 +410,13 @@ test("droits : sans « dossiers.ecrire », les trois outils ne sont ni proposés
       assert.equal(r.contenu.erreur, "outil_non_permis", nom);
     }
   }
-  assert.deepEqual(noms(outilsPour(["dossiers.ecrire"])), [...noms(OUTILS), ...NOMS_OUTILS_GROUPES]);
-  assert.deepEqual(noms(outilsDuContexte({ permissions: ECRIRE })), [...noms(OUTILS), ...NOMS_OUTILS_GROUPES]);
+  assert.deepEqual(noms(outilsPour(["dossiers.ecrire"])), [...noms(OUTILS), ...NOMS_OUTILS_GROUPES, ...NOMS_OUTILS_CORRECTIONS]);
+  assert.deepEqual(noms(outilsDuContexte({ permissions: ECRIRE })), [...noms(OUTILS), ...NOMS_OUTILS_GROUPES, ...NOMS_OUTILS_CORRECTIONS]);
   // Avant les autres outils qui s'ajoutent (vouchers, WhatsApp, mémoire).
   assert.deepEqual(noms(outilsPour(["dossiers.ecrire"], { vouchers: true, whatsapp: true, memoire: true })).slice(OUTILS.length, OUTILS.length + 3), NOMS_OUTILS_GROUPES);
   assert.equal(noms(outilsPour(["dossiers.ecrire"], { memoire: true })).at(-1), "retenir");
   // Espace unifié : le droit tenu dans l'une des deux entreprises suffit pour proposer ; l'écriture se contrôle ensuite par entreprise.
-  assert.deepEqual(noms(outilsDuContexte(unifie(["dossiers.lire"], ECRIRE_U))).slice(-3), NOMS_OUTILS_GROUPES);
+  assert.deepEqual(noms(outilsDuContexte(unifie(["dossiers.lire"], ECRIRE_U))).slice(-6), [...NOMS_OUTILS_GROUPES, ...NOMS_OUTILS_CORRECTIONS]);
   assert.match(outilsDuContexte(unifie()).find((o) => o.name === "proposer_avis_meteo").description, /Secret seulement/);
   assert.match(outilsPour(ECRIRE, { unifie: true }).find((o) => o.name === "proposer_annulation").description, /Secret ou de Taxi/);
   assert.equal(OUTILS_GROUPES_UNIFIES.length, 3);
@@ -462,7 +463,7 @@ test("consigne : une ligne dans « Actions » seulement quand les cartes sont pr
   assert.match(avec, /proposer_annulation, UNE carte[\s\S]*pas une proposer_modification par service/);
   assert.match(avec, /proposer_avis_meteo/);
   assert.match(avec, /proposer_rappels/);
-  assert.equal(avec.replace(/\n- Annuler un ou plusieurs services[^\n]*/, ""), sans, "une seule ligne ajoutée");
+  assert.equal(avec.replace(/\n- Annuler un ou plusieurs services[^\n]*/, "").replace(/\n- Ce qui est déjà créé se corrige[^\n]*/, ""), sans, "deux lignes ajoutées : l'annulation groupée et la correction (lot D)");
 });
 
 test("le contrôle de la réponse au client n'est pas touché : une carte de groupe n'ajoute aucun montant ni nom interne à la mémoire de l'échange", async () => {

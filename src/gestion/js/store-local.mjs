@@ -79,6 +79,7 @@ import { questionCompta, sourceComptaDemo, repondreComptaDemo } from "./agent-co
 import { repondreArgentDemo } from "./agent-argent-demo.mjs";
 import { agentArgentLocal } from "./agent-argent-local.mjs";
 import { agentAnnulationLocal, agentAnnulationMessageLocal, agentNoterDefaireLocal, agentMarquerDefaitLocal } from "./agent-annulation-local.mjs";
+import { agentCorrectionLocal, agentFusionLocal } from "./agent-corrections-local.mjs";
 import { questionsDemo } from "./demo-questions.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
 
@@ -1825,6 +1826,13 @@ export function creer() {
       return structuredClone(data.reservations.filter((r) => r.dossier_id === dossierId));
     },
     // Défaire une carte hors argent, comme agent_noter_defaire et agent_marquer_defait (migration 271).
+    // Les cartes de correction et de fusion, comme agent_correction et agent_fusion (migrations 301 et 302).
+    async agentCorrection(id, geste = null) {
+      return agentCorrectionLocal(data, { carte: carteVisible(id), utilisateur, droit, sauve }, geste);
+    },
+    async agentFusion(id, geste = null) {
+      return agentFusionLocal(data, { carte: carteVisible(id), utilisateur, sauve, store: this }, geste);
+    },
     async agentNoterDefaire(id, defaire) {
       return agentNoterDefaireLocal({ carte: carteVisible(id), utilisateur, sauve }, defaire);
     },

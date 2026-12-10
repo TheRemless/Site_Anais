@@ -43,6 +43,11 @@ const M263 = "migration-263-cartes-argent.sql";
 // La 270 et la 271 (carte d'annulation de l'Assistant, défaire) demandent la 263 : elles la suivent aussi.
 const M270 = "migration-270-annulation-groupee.sql";
 const M271 = "migration-271-defaire-cartes.sql";
+// Les 300 à 302 (cartes de correction de l'Assistant) demandent la 263 : elles la suivent aussi.
+const M300 = "migration-300-cartes-corrections.sql";
+const M301 = "migration-301-correction.sql";
+const M302 = "migration-302-fusion-carte.sql";
+const CORRECTIONS = [M300, M301, M302];
 const migrations = migrationsDuDepot();
 const W236 = [W, process.env.GESTION_SQL_236].find((d) => d && fs.existsSync(d + M236));
 
@@ -54,10 +59,10 @@ async function scenario(nom, ordre) {
   // Dans l'ordre des numéros, la 217 deux fois à sa place. « 236 puis 217 » : la 217 jouée en dernier, sur une base qui a déjà la 236.
   const derniere = ordre.join() === "236,217";
   const avec255 = ordre.includes(217) && ordre.includes(236) && migrations.includes(M255);
-  const sans = [...(ordre.includes(217) && !derniere ? [] : [M217]), ...(ordre.includes(236) ? [] : [M236]), ...(avec255 && !derniere ? [] : [M255, M261, M263, M270, M271])];
+  const sans = [...(ordre.includes(217) && !derniere ? [] : [M217]), ...(ordre.includes(236) ? [] : [M236]), ...(avec255 && !derniere ? [] : [M255, M261, M263, M270, M271, ...CORRECTIONS])];
   for (const f of avecRejeu(migrations, M217).filter((x) => !sans.includes(x))) await db.exec(lire(f, f === M236 ? W236 : W));
   if (derniere) for (let i = 0; i < 2; i++) await db.exec(lire(M217));
-  if (derniere && avec255) for (const f of [M255, M261, M263, M270, M271].filter((x) => migrations.includes(x))) await db.exec(lire(f));
+  if (derniere && avec255) for (const f of [M255, M261, M263, M270, M271, ...CORRECTIONS].filter((x) => migrations.includes(x))) await db.exec(lire(f));
   const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
   async function essaie(userId, sql, params = []) {
     await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);

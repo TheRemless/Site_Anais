@@ -17,12 +17,12 @@ export function groupesParJour(cartes = []) {
 
 // Faut-il montrer « Défaire » ? Le contrôle d'au-dessus : la fenêtre et ce que la base a gardé ; le contrôle fin (fiche retouchée, message parti, paiement noté) se refait au clic,
 // avec les fiches relues, et dit pourquoi quand il refuse. Une carte d'argent se défait sans limite de temps (agent_argent), une annulation dans l'heure et tant que le message
-// n'est pas préparé, une modification ou un dossier créé dans l'heure.
+// n'est pas préparé, une modification, un dossier créé, une correction ou une fusion dans l'heure.
 export function defairePermis(c, maintenant = Date.now()) {
   const r = c && c.resultat;
   if (!r || !r.defaire || r.defait_le) return false;
   if (c.genre === "argent") return true;
-  if (!["annulation", "modification", "dossier"].includes(c.genre)) return false;
+  if (!["annulation", "modification", "dossier", "correction", "rattachement", "fusion_clients"].includes(c.genre)) return false;
   if (c.genre === "annulation" && r.message_ouvert_le) return false;
   return maintenant - Date.parse(r.fait_le) <= FENETRE_DEFAIRE_MIN * 60000;
 }

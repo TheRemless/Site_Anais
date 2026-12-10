@@ -1141,6 +1141,13 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie(await sb.from("reservations").select("*").eq("dossier_id", dossierId));
     },
     // Défaire une carte hors argent (migration 271) : garder de quoi revenir en arrière à la validation, puis marquer la carte défaite.
+    // Les cartes de correction et de fusion (migrations 301 et 302) : écrire, ou défaire sans geste.
+    async agentCorrection(id, geste = null) {
+      return verifieAvecCode(await sb.rpc("agent_correction", { p_carte: id, p_geste: geste }));
+    },
+    async agentFusion(id, geste = null) {
+      return verifieAvecCode(await sb.rpc("agent_fusion", { p_carte: id, p_geste: geste }));
+    },
     async agentNoterDefaire(id, defaire) {
       return verifieAvecCode(await sb.rpc("agent_noter_defaire", { p_carte: id, p_defaire: defaire }));
     },

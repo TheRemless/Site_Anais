@@ -33,6 +33,10 @@ test("historique : « Défaire » seulement dans l'heure, tant que rien n'est pa
   assert.equal(defairePermis(carte("a", "reponse", {}, res())), false, "une réponse au client ne se défait pas");
   assert.equal(defairePermis(carte("a", "modification", {}, null)), false, "rien de gardé");
   assert.equal(defairePermis(carte("a", "modification", {}, { fait_le: il_y_a(1) })), false, "sans de quoi défaire");
+  for (const g of ["correction", "rattachement", "fusion_clients"]) {
+    assert.equal(defairePermis(carte("a", g, {}, res())), true, g);
+    assert.equal(defairePermis(carte("a", g, {}, res({ fait_le: il_y_a(61) }))), false, `${g} après une heure`);
+  }
   assert.equal(etatCarte(carte("a", "argent", {}, res({ defait_le: il_y_a(1) }))), "defaite");
   assert.equal(etatCarte(carte("a", "argent", {}, res())), "fait");
 });

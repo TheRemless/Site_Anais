@@ -408,3 +408,21 @@ Une carte « dossier » ou « reservation » montre sous chaque service, et lais
 - **Autre partenaire que celui du tarif** : le tarif se détache et le net de l'ancien partenaire n'est pas repris, comme dans la fenêtre de la réservation.
 - La fonction « agent » pose ces champs quand la conversation les dit (`reglement`, `modele_voucher`, `sens`, `programme_trajet`, `partenaire`, `decisions-service.js`). Chez Taxi elle ne pose ni règlement, ni voucher, ni partenaire hors catalogue.
 - Les choix faits sur une carte restent à l'écran, comme les lieux saisis : un rechargement les efface, la carte enregistrée ne change pas.
+
+## Corriger après validation (10.12.2026, migrations 300 à 302)
+
+Une carte validée par erreur ne se refait pas : l'Assistant la corrige. Aucune écriture sans carte validée.
+
+| Carte | Outil | Ce qu'elle change |
+|---|---|---|
+| Correction | `proposer_correction` | un service : partenaire, règlement, voucher, sens, pickup, drop-off, heure, adultes, enfants, prix, libellé. Un dossier : notes, date de départ, date de retour. Une fiche : nom, prénom, téléphone, hôtel |
+| Rattachement | `proposer_rattachement` | le client d'un dossier |
+| Fusion de deux fiches | `proposer_fusion_clients` | la fusion de l'écran Clients (`fusionner_clients`) ; sur la carte, la personne peut échanger la fiche gardée |
+| Dossier en double | `proposer_annulation` (existante) | annule ses services, donc le dossier |
+
+- Les trois outils sont proposés à qui a « Créer et modifier les dossiers ». Un montant ou un règlement demande « Voir les finances » ; une facture à modifier, « Modifier les documents » ; une fiche, « Modifier les clients » ; une fusion, le droit de fusionner.
+- La base (`agent_correction`, `agent_fusion`) n'écrit que les colonnes des champs nommés par la carte, sur la version vue (`updated_at`), carte prise par la personne. Aucun paiement n'est lu pour être écrit ni supprimé. Un net ou une commission déjà payés bloquent le changement de partenaire ou de règlement.
+- La facture suit comme dans la fiche de la réservation (`suitesDocuments`). Un montant qui change se confirme par un bouton qui le nomme ; une facture déjà envoyée est signalée. Jamais « Tout valider ».
+- « Annuler la correction » pendant une heure, refusé si la fiche ou la facture a changé depuis. Les valeurs d'avant sont gardées dans `agent_corrections` (aucun droit direct) et vidées après 24 heures à la prochaine correction ; la ligne part avec la carte, la fiche ou le dossier.
+- Fusion : les souvenirs de la fiche en trop sont recopiés sur la fiche gardée (sans la migration, l'écran Clients les efface avec la fiche). Les dossiers de la corbeille restent sur la fiche gardée après un « Annuler ».
+- Mise en ligne : migrations 300, 301, 302 puis fonction `agent` puis site. Retours : 302, 301, 300.
