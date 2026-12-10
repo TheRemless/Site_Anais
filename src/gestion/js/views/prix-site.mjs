@@ -475,7 +475,7 @@ export function vuePrixSite() {
       barre.replaceChildren(
         h("strong", null, tr("{n} à publier", { n: att.n })),
         h("button", { type: "button", "data-f": "annuler-tout", onclick: annulerTout }, tr("Annuler")),
-        h("button", { type: "button", class: "fort", "data-f": "revoir", "aria-label": tr("Revoir et publier"), onclick: () => ouvrirRevue() }, tr("Revoir"), h("span", { class: "px-long" }, tr("et publier")))
+        h("button", { type: "button", class: "fort", "data-f": "revoir", "aria-label": tr("Revoir et publier"), onclick: () => ouvrirRevue() }, tr("Revoir"), h("span", { class: "px-long" }, ` ${tr("et publier")}`))
       );
     }
     if (actif) zone.parentNode.querySelector(`[data-f="${CSS_echappe(actif)}"]`)?.focus({ preventScroll: true });

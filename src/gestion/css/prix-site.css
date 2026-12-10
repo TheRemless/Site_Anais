@@ -64,6 +64,7 @@
 .px-sous button { min-height: var(--cible); padding: 0 var(--espace-4); border-radius: var(--rayon-controle); font-size: var(--texte-s); border: 1px solid var(--bord-champ); background: var(--surface); color: var(--texte); }
 .px-sous button.fort { background: var(--teal-700); border-color: var(--teal-700); color: #fff; }
 .px-par { justify-content: space-between; color: var(--texte-2); font-size: var(--texte-xs); }
+.px-par button { border: 0; background: none; padding: 0 4px; color: var(--teal-700); text-decoration: underline; text-underline-offset: 3px; font-size: var(--texte-xs); }
 .px-disparues .px-ligne .px-nom { grid-column: 1 / 4; }
 .px-disparues .px-sous { grid-column: 4; }
 
@@ -72,6 +73,7 @@
 .px-barre strong { flex: 1 1 180px; }
 .px-barre button { min-height: var(--cible); padding: 0 var(--espace-4); border: 1px solid rgba(255, 255, 255, 0.5); border-radius: var(--rayon-controle); background: transparent; color: #fff; font-weight: 700; }
 .px-barre button.fort { background: #fff; border-color: #fff; color: var(--teal-700); }
+.px-barre button.fort { gap: 0; }
 .px-barre button .px-long { white-space: pre; }
 
 /* ---------- Fenêtres : revoir avant de publier, publications précédentes ---------- */
