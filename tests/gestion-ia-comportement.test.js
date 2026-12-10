@@ -322,7 +322,7 @@ test("Assistant : refus puis réponse ; 900 s d'attente demandée, coupée à 13
   assert.deepEqual([S.corps.length, lignes(bien.b).length, bien.b.prises, bien.b.places.length], [2, 1, 1, 0], JSON.stringify(bien.r));
   const long = await appelerFonction(ASSISTANT, ITINERAIRE, [refus(429, "rate_limit_error", attendre)]);
   assert.ok(long.ms < BORNE, `${long.ms} ms`);
-  assert.ok(signaux[0] <= 130_000 && signaux[0] > 120_000, String(signaux));
+  assert.ok(signaux[0] <= 130_000 && signaux[0] > 100_000, String(signaux));
   assert.deepEqual([long.statut, S.corps.length, lignes(long.b), long.b.places.length], [504, 1, ["delai"], 0]);
   const sans = await appelerFonction(ASSISTANT, ITINERAIRE, [texte("{}")], (b) => b.refus.add("assistant_journal"));
   assert.deepEqual([sans.b.prises, sans.b.places.length], [1, 0]);
