@@ -71,7 +71,7 @@ test("sans nom de client, sans service ou sans jour : jamais remplacée (pas de 
 
 test("l'écran retire la carte remplacée de « Tout valider », du bouton et de la validation", () => {
   const src = readFileSync(new URL("../src/gestion/js/views/agent.mjs", import.meta.url), "utf8");
-  assert.match(src, /!aCompleter\(c\) && !dossierRemplace\(c, toutes\)/);
+  assert.match(src, /!aCompleter\(c\) && !avertissementsDe\(c\)\.length && !dossierRemplace\(c, toutes\)/);
   assert.match(src, /if \(dossierDepasse\(c\)\) \(corps\.push\(.*Remplacée par une carte plus récente\.[\s\S]*?\(action = null\)\)/);
   assert.match(src, /c\.genre === "dossier" && dossierDepasse\(c\)\) r = \{ ok: false/);
   assert.match(src, /\$\{marqueFil\(\)\}\$\{dossierDepasse\(c\)\}/);

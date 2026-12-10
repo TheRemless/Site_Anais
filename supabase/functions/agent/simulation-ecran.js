@@ -358,6 +358,25 @@ function detailsAvecSieges(details = {}, s = {}) {
 }
 var siegesAChoisir = ({ enfants = 0, bebes = 0, sieges = null } = {}) => entier(enfants) + entier(bebes) > 0 && !siegesChoisis(sieges || {});
 
+// src/gestion/js/decisions-champs.mjs
+var REGLEMENTS = ["sur_place", "nous"];
+var SENS = ["aller_simple", "aller_retour", "retour_depart"];
+var MODELES_CARTE = ["billet", "bateau", "transfert", "activite", "location", "aucun"];
+function decisionsDe(s = {}, choix = {}) {
+  const lu = {};
+  for (const k of ["partenaire_id", "reglement", "modele_voucher", "sens"]) {
+    const v = choix[k] !== void 0 && choix[k] !== null ? choix[k] : s[k];
+    if (v === void 0 || v === null) continue;
+    if (k === "partenaire_id") lu[k] = String(v);
+    else if (k === "reglement" && REGLEMENTS.includes(v)) lu[k] = v;
+    else if (k === "modele_voucher" && MODELES_CARTE.includes(v)) lu[k] = v;
+    else if (k === "sens" && SENS.includes(v)) lu[k] = v;
+  }
+  const programme = choix.programme_trajet !== void 0 && choix.programme_trajet !== null ? choix.programme_trajet : s.programme_trajet;
+  if (typeof programme === "string") lu.programme_trajet = programme.replace(/\s+/g, " ").trim().slice(0, 200);
+  return lu;
+}
+
 // src/gestion/js/agent-calc.mjs
 var siegesCarte = (s) => Math.max(0, Math.floor(Number(s && s.sieges) || 0));
 var siegesBebeCarte = (s) => Math.max(0, Math.floor(Number(s && s.sieges_bebe) || 0));
@@ -369,6 +388,7 @@ function lieuxExiges(s = {}, { prestations = [], taxi = false } = {}) {
   const transfertSur = !!o && (o.genre === "trajet" || !!(p && p.famille === "transfert"));
   const activite = !transfertSur && (!!(p && p.famille === "excursion") || !!(s && s.activite === true) && !(course && !o));
   const transfert = transfertSur || !o && !activite;
+  if (s && s.sens === "retour_depart") return { pickup: transfert || course || !o, dropoff: false };
   if (transfert || course && !activite) return { pickup: true, dropoff: true };
   return { pickup: course || !o, dropoff: false };
 }
@@ -400,6 +420,8 @@ function propositionDepuisCarte(donnees = {}) {
       hors_catalogue: !s.offre,
       // Le partenaire nommé d'un service hors catalogue (09.12.2026) : il devient celui de la ligne, donc de la réservation et de son règlement.
       partenaire_id: !s.offre && s.partenaire_id ? s.partenaire_id : null,
+      // Les quatre décisions de la carte (lot D) : la fiche les montre et les écrit telles quelles. Leur présence dit « service d'une carte ».
+      decisions: decisionsDe(s),
       offre: s.offre || null,
       alternatives: [],
       confiance: s.offre ? "haute" : "moyenne",
@@ -1358,6 +1380,18 @@ var PIED_BOOKING = Object.fromEntries(["intro", "paiement", "paiement_wise", "at
 var RETOUR_DEPART = "retour_depart";
 var estRetourDepartDetails = (dt) => !!dt && dt.type_trajet === RETOUR_DEPART;
 var estRetourDepart = (r) => !!r && estRetourDepartDetails(r.details);
+var propre = (s) => String(s || "").replace(/\s+/g, " ").trim();
+function libelleRetourDepart(lieu, programme = "", max = 90) {
+  const brut2 = propre(lieu);
+  const l = brut2.length > 40 ? `${brut2.slice(0, 39).replace(/[\s,]+\S*$/, "")}…` : brut2;
+  const tete = l ? `Round trip from ${l}` : "Round trip";
+  const p = propre(programme);
+  if (!p) return tete;
+  const reste = max - tete.length - 2;
+  if (p.length <= reste) return `${tete}: ${p}`;
+  const coupe = p.slice(0, Math.max(0, reste - 1)).replace(/\s+\S*$/, "");
+  return `${tete}: ${coupe || p.slice(0, Math.max(0, reste - 1))}…`;
+}
 var LIEU_DEPART = "(?:the |our |my )?(?:hotel|resort|villa|bungalows?|guest ?house|homestay|accommodation|room|place|same (?:place|spot|point)|starting point|pick-?up (?:place|point|spot))";
 var RETOURS = [
   new RegExp(`\\b(?:back|return(?:ing)?|come back) to ${LIEU_DEPART}\\b`),
@@ -1922,7 +1956,8 @@ function propositionVersDemande(p, contexte) {
       ...Number(s.bagages) > 0 ? { bagages: String(Number(s.bagages)) } : {},
       ...String(s.remarque_voucher || "").trim() ? { remarques: String(s.remarque_voucher).trim() } : {}
     };
-    const sieges = { ...Number(s.sieges) > 0 ? { sieges: Number(s.sieges) } : {}, ...Object.keys(voucherCarte).length ? { voucherCarte } : {}, ...s.sieges_requis === true ? { siegesRequis: true } : {} };
+    const decisions = s.decisions ? { decisions: s.decisions, activite: s.activite === true, texte: s.texte || "" } : {};
+    const sieges = { ...decisions, ...Number(s.sieges) > 0 ? { sieges: Number(s.sieges) } : {}, ...Object.keys(voucherCarte).length ? { voucherCarte } : {}, ...s.sieges_requis === true ? { siegesRequis: true } : {} };
     if (s.hors_catalogue) return { ...sieges, phrase: s.texte || "", date: s.date || "", heure: s.heure || "", adultes: pax.adultes, enfants: pax.enfants, offres: [], copie: false, inconnu: false, transfertLibre: { de: s.lieu_pickup || de2, vers: depose, ...s.activite && s.texte ? { activite: true, libelle: s.texte } : {}, ...s.partenaire_id ? { partenaire_id: s.partenaire_id } : {} }, prixLibre: s.prix_libre ?? null, prixOrigine: s.prix_libre !== null && s.prix_libre !== void 0 ? s.prix_origine || null : null, confiance: s.confiance || "moyenne", ...vol, ...dropoff };
     const offres = [s.offre, ...s.alternatives || []].map((r, i) => i === 0 ? avecOptionsCarte(avecVehicules(auPrixCarte(offreDepuisBase(r, pax, contexte), s.prix_carte, { pax, origine: s.prix_origine || null }), s.vehicules, pax), s.options, pax, contexte) : avecOptionsCarte(offreDepuisBase(r, pax, contexte), s.options, pax, contexte)).filter(Boolean);
     return { ...sieges, phrase: s.texte || "", date: s.date || "", heure: s.heure || "", adultes: pax.adultes, enfants: pax.enfants, offres, copie: false, inconnu: !offres.length, confiance: offres.length ? s.confiance : "basse", ...lieu, ...vol, ...dropoff };
@@ -2023,7 +2058,7 @@ function ligneTransfertPrive({ de: de2 = "", vers = "", prix, date = "", partena
   const base = ligne || ligneLibre({ libelle: "-", prix, qte: 1, partenaire_id: partenaireId, date }, uid ? { uid } : {});
   return Object.assign(base, { libelle: libelle || libelleTrajet(de2 || "?", vers || "?"), unite: Number(prix), qte: 1, date_service: date || null, par: "veh" });
 }
-var serviceDeLecture = (t = {}) => ({ phrase: t.phrase, date: t.date, heure: t.heure, adultes: t.adultes, enfants: t.enfants, vehicule: t.vehicule || "", mode: t.mode || "", copie: !!t.copie, retourDepart: t.retourDepart || null, transfertLibre: t.transfertLibre || null, prixLibre: t.prixLibre ?? null, prixOrigine: t.prixOrigine || null, hotelDepart: t.hotelDepart || "", vol: t.vol || "", dropoff: t.dropoff || "", sieges: Number(t.sieges) || 0, voucherCarte: t.voucherCarte || null, siegesRequis: t.siegesRequis === true, ...t.offresIA ? { offresIA: t.offresIA, confiance: t.confiance } : {}, ...t.avertissementPage ? { avertissementPage: t.avertissementPage } : {} });
+var serviceDeLecture = (t = {}) => ({ phrase: t.phrase, date: t.date, heure: t.heure, adultes: t.adultes, enfants: t.enfants, vehicule: t.vehicule || "", mode: t.mode || "", copie: !!t.copie, retourDepart: t.retourDepart || null, transfertLibre: t.transfertLibre || null, prixLibre: t.prixLibre ?? null, prixOrigine: t.prixOrigine || null, hotelDepart: t.hotelDepart || "", vol: t.vol || "", dropoff: t.dropoff || "", sieges: Number(t.sieges) || 0, voucherCarte: t.voucherCarte || null, siegesRequis: t.siegesRequis === true, ...t.decisions ? { decisions: { ...t.decisions }, activite: t.activite === true, texte: t.texte || "" } : {}, ...t.offresIA ? { offresIA: t.offresIA, confiance: t.confiance } : {}, ...t.avertissementPage ? { avertissementPage: t.avertissementPage } : {} });
 function saisieInitiale(sv = {}, { d = {}, excursions = false, sd = { sieges: 0, sieges_bebe: 0 } } = {}) {
   const site = d.type === "transfer";
   const carteSieges = Number(sv.sieges) > 0 || !!(sv.voucherCarte && (sv.voucherCarte.sieges_bebe || sv.voucherCarte.sans_siege));
@@ -2043,6 +2078,10 @@ function saisieInitiale(sv = {}, { d = {}, excursions = false, sd = { sieges: 0,
   if (sv.transfertLibre) {
     saisie.lieu = sv.transfertLibre.de || d.hotel || "";
     saisie.details = { ...nonVides({ ...saisie.details, drop_off: sv.transfertLibre.vers || sv.dropoff || "" }) };
+    saisie.ouvert = true;
+  }
+  if (sv.decisions && sv.decisions.sens === RETOUR_DEPART && !sv.retourDepart) {
+    saisie.details = { ...nonVides({ ...saisie.details, drop_off: "", programme_trajet: sv.decisions.programme_trajet || "" }), type_trajet: RETOUR_DEPART };
     saisie.ouvert = true;
   }
   if (sv.retourDepart) {
@@ -2115,7 +2154,9 @@ function lignesDeLOffre(offre, d, { langue: langue2 = "", devise, netPrestation 
 }
 function ligneHorsCatalogue(sv, { de: de2 = "", vers = "", prix, chauffeur = null, partenaireDe = () => null, uid } = {}, ligne = null) {
   const nomme = sv.transfertLibre.partenaire_id && partenaireDe(sv.transfertLibre.partenaire_id) ? sv.transfertLibre.partenaire_id : null;
-  const l = ligneTransfertPrive({ de: de2, vers, prix, date: sv.date, partenaireId: chauffeur ? chauffeur.id : nomme, libelle: sv.transfertLibre.libelle || "" }, ligne, uid ? { uid } : {});
+  const details = sv.saisie && sv.saisie.details || {};
+  const libelle = sv.transfertLibre.libelle || (estRetourDepartDetails(details) ? libelleRetourDepart(de2, details.programme_trajet || "") : "");
+  const l = ligneTransfertPrive({ de: de2, vers, prix, date: sv.date, partenaireId: chauffeur ? chauffeur.id : nomme, libelle }, ligne, uid ? { uid } : {});
   if (sv.transfertLibre.activite) l.modele_voucher = "activite";
   return nomme && !chauffeur && l.paye_sur_place === void 0 ? appliquerModeParDefaut([l], partenaireDe)[0] : l;
 }
@@ -2249,8 +2290,8 @@ function dossierDansUneEntreprise(b, donnees, indexDe) {
   const reservations = reservationsDepuisDocument({ dossier_id: "simulation", contenu }, { uid: () => `sim-${++n}`, prestationDe }).map(({ reservation: r }) => {
     const lies = /* @__PURE__ */ new Set([r.ligne_id, ...r.details && r.details.lignes_ids || []]);
     const complete = { ...r, lieu_pickup: r.lieu_pickup || lieuParDefaut([], { adresse: d.hotel || "" }, b.entiteId) };
-    const propre = parService.find((sv) => sv.ligneIds.some((id) => lies.has(id)));
-    const champs = propre ? champsReservation(complete, propre) : {};
+    const propre2 = parService.find((sv) => sv.ligneIds.some((id) => lies.has(id)));
+    const champs = propre2 ? champsReservation(complete, propre2) : {};
     return { ...complete, ...champs, lies };
   });
   return lus.flatMap((s) => {
