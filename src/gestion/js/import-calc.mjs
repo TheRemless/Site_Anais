@@ -456,6 +456,8 @@ export const uniteDeLEntete = (entete) => {
   const n = normaliserEntete(entete);
   // « Prix pour 2 personnes » n'est pas un prix par personne. « Day tour price », « Boat trip price » nomment la sortie : il faut « par » (R445-11).
   if (/\d/.test(n)) return "";
+  // « Price per boat (all persons) », « Price per group of persons » disent les deux : on demande plutôt que de multiplier par les personnes.
+  if (/\b(adultes?|adults?|personnes?|persons?|pers|pax|pp|participants?|head)\b/.test(n) && /\b(par|per) (bateau|boat|vehicule|vehicle|car|van|minivan|voiture|cab|groupe|group)\b/.test(n)) return "";
   for (const [motif, u] of [
     [/\b(adultes?|adults?|personnes?|persons?|pers|pax|pp|participants?|head)\b/, "pp"],
     [/\b(par|per) (bateau|boat)\b/, "boat"],
@@ -468,11 +470,14 @@ export const uniteDeLEntete = (entete) => {
 };
 // Un tarif dont le nom annonce un prix de groupe : une capacité (« 1 to 8 people », « jusqu'à 8 pers », « Van up to 6 ») ou une prestation privée. Il a
 // sa propre question dans l'aperçu, par groupe d'office : multiplié par les personnes, un bateau à 3 500 en coûterait 7 000 à deux.
-// Une durée (« 1 to 2 hours », « 1 à 3 jours ») n'est pas une capacité : le nombre est suivi de personnes, ou de rien chez un bateau ou un véhicule.
+// Une durée (« 1 to 2 hours », « 1 à 3 jours ») ou une distance n'est pas une capacité : le nombre est suivi de personnes, ou, chez un bateau ou un
+// véhicule, de tout sauf d'une durée, d'une distance, d'un nombre d'îles ou d'un âge (« Longtail up to 6 - Hong Islands » reste un prix de groupe). Dans
+// le doute chez un engin, c'est un groupe : la question reste à l'écran, alors que « par personne » multiplierait sans rien dire.
 const PRIVE = /\b(?:private|privee?s?|privatif|privative|charter|exclusive|whole boat|bateau entier)\b/;
 const ETENDUE = "(?:\\b1 ?(?:to|a|-|–) ?\\d{1,2}|\\b(?:up to|jusqu ?a) \\d{1,2})";
-const CAPACITE = new RegExp(`${ETENDUE} ?(?:people|persons?|personnes?|pers|pax|guests?|passengers?|passagers?|participants?|adults?|adultes?|voyageurs?|travell?ers?)\\b`);
-const ETENDUE_SEULE = new RegExp(`${ETENDUE}(?! ?[a-z0-9:/-])`);
+const CAPACITE = new RegExp(`${ETENDUE} ?(?:people|ppl|persons?|personnes?|pers|pax|guests?|passengers?|passagers?|participants?|adults?|adultes?|voyageurs?|travell?ers?)\\b`);
+const PAS_DES_PERSONNES = "h|hr|hrs|hours?|heures?|min|mins|minutes?|days?|jours?|nights?|nuits?|weeks?|semaines?|months?|mois|km|kms|m|meters?|metres?|miles?|islands?|iles?|isles?|bays?|beach|beaches|plages?|stops?|spots?|sites?|dives?|plongees?|years?|yrs?|ans|am|pm";
+const ETENDUE_SEULE = new RegExp(`${ETENDUE}(?![0-9:%]|[.,]\\d| ?-? ?(?:${PAS_DES_PERSONNES})\\b)`);
 const ENGIN = /\b(?:boat|speedboat|longtail|catamaran|yacht|bateau|voilier|van|minivan|minibus|car|jeep|voiture|vehicle|vehicule)\b/;
 export const annonceUnGroupe = (v) => {
   const t = sansAccents([v.libelle, v.libelle_en, v.groupe].filter(Boolean).join(" ; ")).toLowerCase().replace(/['’]/g, " ");

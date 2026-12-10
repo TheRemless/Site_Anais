@@ -54,7 +54,7 @@ test("V-12 : clients et partenaires ne reçoivent pas d'unité", () => {
 // ---- Relecture de la PR 445 (R445-03, R445-04, R445-08) ----
 test("R445-04 : l'en-tête du prix dit l'unité, et « Prix par groupe » est un prix, pas la colonne Groupe", () => {
   const cas = { "Price per boat": ["boat", 3500], "Prix par groupe": ["grp", 3500], "Price per vehicle": ["veh", 3500], "Adult price": ["pp", 7000], "Prix par personne": ["pp", 7000], "Price": ["", 7000], "Price per day": ["day", 3500],
-    "Day tour price": ["", 7000], "Full day price": ["", 7000], "Boat trip price": ["", 7000], "Prix pour 2 personnes": ["", 7000] };
+    "Day tour price": ["", 7000], "Full day price": ["", 7000], "Boat trip price": ["", 7000], "Prix pour 2 personnes": ["", 7000], "Price per boat (all persons)": ["", 7000], "Price per group of persons": ["", 7000] };
   for (const [entete, [unite, total]] of Object.entries(cas)) {
     const entetes = ["Partner", "Tour", entete, "Child price", "Net price"];
     const choix = devinerCorrespondance(entetes, "tarifs");
@@ -68,14 +68,16 @@ test("R445-04 : l'en-tête du prix dit l'unité, et « Prix par groupe » est un
 
 test("R445-04 : un nom qui annonce un groupe ou un privé a sa propre réponse, par groupe d'office", () => {
   const unite = (libelle, o) => prepare(o, ENTETES, [["Rio Boats", libelle, "3500", "", ""]])[0];
-  for (const l of ["Private boat, 1 to 8 people", "Boat 1-8 pax", "Bateau jusqu'à 8 personnes", "Visite privée de Porto", "Charter day", "Van up to 6", "Speedboat (1-8)", "Boat up to 12 guests"]) {
+  for (const l of ["Private boat, 1 to 8 people", "Boat 1-8 pax", "Bateau jusqu'à 8 personnes", "Visite privée de Porto", "Charter day", "Van up to 6", "Speedboat (1-8)", "Boat up to 12 guests",
+    "Longtail boat up to 6 - Hong Islands", "Speedboat up to 10 - 4 Islands", "Longtail 1-6 Hong Islands", "Longtail boat 1 to 6 half day", "Bateau jusqu'à 8 - Phi Phi", "Van up to 6 / Krabi airport", "Boat 1-8 ppl"]) {
     assert.equal(unite(l).valeurs.unite, "grp", l);
     assert.equal(unite(l).uniteSupposee, "groupe", l);
     assert.equal(facture(unite(l).valeurs), 3500, l);
     assert.equal(facture(unite(l, { uniteGroupe: "pp", uniteDefaut: "boat" }).valeurs), 7000, `${l} : la réponse donnée l'emporte`);
   }
   for (const l of ["Douro cruise, 6 bridges", "Boat trip to the island", "Small group walking tour, max 8", "Day 1 city tour",
-    "Snorkelling, 1 to 2 hours", "Kayak 1-2 h", "Trek 1 à 3 jours", "Boat trip, 1 to 3 islands", "Longtail 1-2h", "Up to 6 hours on the river", "Boat tour up to 5 km"]) assert.equal(unite(l).valeurs.unite, "pp", l);
+    "Snorkelling, 1 to 2 hours", "Kayak 1-2 h", "Trek 1 à 3 jours", "Boat trip, 1 to 3 islands", "Longtail 1-2h", "Up to 6 hours on the river", "Boat tour up to 5 km",
+    "Longtail 1 to 2 hours", "Speedboat 1-2 days", "Boat 1 to 2.5 hours", "Van up to 500 m walk", "Longtail 1 to 2-hour ride", "Boat 1-3 isles"]) assert.equal(unite(l).valeurs.unite, "pp", l);
 });
 
 test("R445-08 : les façons courantes d'écrire « par personne » sont lues", () => {

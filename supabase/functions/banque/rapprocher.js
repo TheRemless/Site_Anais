@@ -56,7 +56,8 @@ export const cleCible = (sorte, id) => `${sorte}:${id}`;
 // Les propositions encore à valider d'autres mouvements comptent aussi : sans elles, un second passage redonnait à un autre virement une fiche déjà
 // proposée (défaut vu en production le 02.12.2026). Les parts d'une même proposition (lot) s'ajoutent ; plusieurs propositions d'un même mouvement sur
 // une fiche ne comptent qu'une fois, la plus grande. Une proposition dont le mouvement est déjà validé sur la fiche ne peut plus l'être (index unique de
-// la migration 205) : elle ne compte pas.
+// la migration 205) : elle ne compte pas. De même une proposition plus grande que ce qui reste à expliquer sur son mouvement (une autre part classée
+// entre-temps) : l'écran la bloque. Le total rendu garde à part les montants en attente (attente), pour écarter aussi ceux qui ne tiennent plus sur la fiche.
 export function dejaRapproche(lignes = []) {
   const de = (d) => `${d.mouvement_id}|${d.cible}|${d.cible_id}`;
   const reste = lignes.filter((d) => d && d.statut !== "propose");
@@ -67,9 +68,25 @@ export function dejaRapproche(lignes = []) {
     const lot = `${de(d)}|${d.lot || `seule-${lots.size}`}`;
     lots.set(lot, { ...d, montant: (c2(d.montant) + c2(lots.get(lot)?.montant || 0)) / 100 });
   }
+  const valide = validesParMouvement(reste);
+  const totalDuLot = new Map();
+  for (const d of lignes) if (d && d.statut === "propose") totalDuLot.set(d.lot, (totalDuLot.get(d.lot) || 0) + c2(d.montant));
+  const tient = (d) => !d.banque_mouvements || (totalDuLot.get(d.lot) || 0) <= Math.abs(c2(d.banque_mouvements.montant)) - (valide.get(d.mouvement_id) || 0);
   const attente = new Map();
-  for (const d of lots.values()) if (!attente.has(de(d)) || c2(d.montant) > c2(attente.get(de(d)).montant)) attente.set(de(d), d);
-  return totalParCible([...reste, ...attente.values()]);
+  for (const d of lots.values()) if (tient(d) && (!attente.has(de(d)) || c2(d.montant) > c2(attente.get(de(d)).montant))) attente.set(de(d), d);
+  const total = totalParCible([...reste, ...attente.values()]);
+  total.attente = new Map();
+  for (const d of attente.values()) if (d.cible_id) total.attente.set(cleCible(d.cible, d.cible_id), [...(total.attente.get(cleCible(d.cible, d.cible_id)) || []), c2(d.montant)]);
+  return total;
+}
+const validesParMouvement = (lignes) => lignes.reduce((t, d) => (d && d.statut !== "propose" ? t.set(d.mouvement_id, (t.get(d.mouvement_id) || 0) + c2(d.montant)) : t), new Map());
+// Ce qui reste à expliquer de chaque mouvement : un virement dont une part est déjà classée ne se propose que pour le reste, sinon la proposition
+// dépasse et l'écran la bloque. Le montant garde son signe.
+export function resteDesMouvements(mouvements, lignes = []) {
+  const valide = validesParMouvement(lignes.filter((d) => d && d.statut === "valide"));
+  return mouvements
+    .map((m) => ({ ...m, montant: (Math.sign(Number(m.montant)) * Math.max(0, Math.abs(c2(m.montant)) - (valide.get(m.id) || 0))) / 100 }))
+    .filter((m) => m.montant !== 0);
 }
 // Un service annulé, ou d'un dossier annulé, n'attend plus ni net ni commission.
 export const serviceActif = (r) => !!r && r.statut !== "annule" && !(r.dossiers && r.dossiers.annule);
@@ -99,7 +116,13 @@ export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNet
   const code = (x) => String(x || "").trim().toUpperCase();
   const memeDevise = (x) => !code(devise) || code(x.devise) === code(devise);
   const [paiements, nets, commissions] = [tousPaiements, tousNets, toutesCommissions].map((l) => l.filter(memeDevise));
-  const reste = (cle, total) => total - (deja.get(cle) || 0);
+  // Une proposition en attente plus grande que ce qu'il reste sur la fiche ne se validera plus : elle ne la retient pas.
+  const reste = (cle, total) => {
+    const attente = (deja.attente && deja.attente.get(cle)) || [];
+    const somme = (l) => l.reduce((t, n) => t + n, 0);
+    const libre = total - ((deja.get(cle) || 0) - somme(attente));
+    return libre - somme(attente.filter((n) => n <= libre));
+  };
   const P = paiements
     .filter((p) => c2(p.montant) > 0)
     .map((p) => ({ ...p, cle: cleCible("paiement", p.id), montantC: c2(p.montant) }))

@@ -55,7 +55,8 @@ test("les parts d'une même proposition s'ajoutent, une proposition devenue impo
   assert.equal(dejaRapproche([part("a", 100), part("a", 100), part("b", 150)]).get("commission:c1"), 20000);
   // Le mouvement est déjà validé sur la fiche pour 50 : sa vieille proposition ne bloque plus le reste.
   assert.equal(dejaRapproche([part("v", 50, { statut: "valide" }), part("a", 200)]).get("commission:c1"), 5000);
-  assert.match(INDEX, /select\("id, mouvement_id, lot, cible, cible_id, montant, statut"\)/);
+  // Toutes les parts validées sont lues, celles sans fiche aussi (« autre ») : elles disent ce qui reste du mouvement.
+  assert.match(INDEX, /select\("id, mouvement_id, lot, cible, cible_id, montant, statut, banque_mouvements\(montant\)"\)\.in\("statut", \["valide", "propose"\]\)\.eq\(/);
 });
 test("réglé en partie : la consigne dit les montants sans les répéter", async () => {
   const { preparerCandidats, promptRapprochement, dejaRapproche } = await MOD();
@@ -65,4 +66,24 @@ test("réglé en partie : la consigne dit les montants sans les répéter", asyn
   };
   assert.match(texte({ commission_recue: 250 }), /\(réglé en partie : 250\.00 déjà noté et pas encore rapproché, solde 350\.00\)/);
   assert.match(texte({ commission_recue: 400 }, [{ mouvement_id: "m0", cible: "commission", cible_id: "c1", montant: 200, statut: "valide" }]), /\(réglé en partie : un versement de 200\.00 ou de 400\.00 la désigne\)/);
+});
+test("une proposition que l'écran bloque ne retient pas la fiche", async () => {
+  const mvtM1 = { banque_mouvements: { montant: 400 } };
+  const attente = { mouvement_id: "m1", lot: "a", cible: "commission", cible_id: "c1", montant: 400, statut: "propose", ...mvtM1 };
+  const c = [commission("c1", 400)];
+  assert.deepEqual((await jouer([mvt("m2", 400)], c, [attente])).p, []);
+  // 100 de m1 classés en « autre » : la proposition de 400 dépasse le reste de m1, la fiche revient à m2.
+  const autre = { mouvement_id: "m1", lot: "b", cible: "autre", cible_id: null, montant: 100, statut: "valide", ...mvtM1 };
+  assert.deepEqual((await jouer([mvt("m2", 400)], c, [attente, autre])).p, [["m2", "c1", 400, 90]]);
+  // La fiche a reçu 200 d'un autre virement : la proposition de 400 ne tient plus, les 200 restants se proposent.
+  const ailleurs = { mouvement_id: "m0", lot: "z", cible: "commission", cible_id: "c1", montant: 200, statut: "valide" };
+  assert.deepEqual((await jouer([mvt("m2", 200)], c, [attente, ailleurs])).p, [["m2", "c1", 200, 90]]);
+});
+test("un virement en partie classé ne se propose que pour son reste", async () => {
+  const { resteDesMouvements } = await MOD();
+  const classe = [{ mouvement_id: "m1", cible: "autre", montant: 100, statut: "valide" }, { mouvement_id: "m3", cible: "autre", montant: 50, statut: "valide" }, { mouvement_id: "m2", cible: "autre", montant: 90, statut: "propose" }];
+  assert.deepEqual(resteDesMouvements([mvt("m1", 300), mvt("m2", 200), mvt("m3", -50)], classe).map((m) => [m.id, m.montant]), [["m1", 200], ["m2", 200]]);
+  assert.deepEqual(resteDesMouvements([mvt("m1", -300)], classe).map((m) => m.montant), [-200]);
+  assert.deepEqual((await jouer(resteDesMouvements([mvt("m1", 300), mvt("m2", 300)], classe), [commission("c", 500)])).p, [["m1", "c", 200, 75], ["m2", "c", 300, 75]]);
+  assert.match(INDEX, /const mouvements = resteDesMouvements\(/);
 });
