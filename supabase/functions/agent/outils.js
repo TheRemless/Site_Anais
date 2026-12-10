@@ -1807,7 +1807,9 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   const unTrajetDit = !p && !t && /transfer|transfert|airport|aeroport|minivan/.test(sansAccents(String(s.texte || "")));
   // Un « tour », une « excursion », une « journée complète » hors catalogue est une activité même si le modèle a laissé « activite » à false
   // (INV-2026-098, 09.12.2026 : « Full day tour en taxi privé » sortait en transfert, aller simple, pickup = dépose, minivan).
-  const unTourDit = !p && !t && /\b(tours?|excursion\w*|day trip|full day|half day|journee|demi-journee|visite)\b/.test(sansAccents(String(s.texte || "")));
+  // Sans lieu de dépose distinct : « Private car to Tour Exemple Hotel » (une dépose) reste un trajet.
+  const deposeDistincte = !!texte(s.vers, 120) && texte(s.vers, 120) !== texte(s.lieu_pickup, 120);
+  const unTourDit = !p && !t && !deposeDistincte && /\b(tours?|excursion\w*|day trip|full day|half day|journee|demi-journee|visite)\b/.test(sansAccents(String(s.texte || "")));
   const activite = estActivite({ p, t, fonctionnement, demandee: (s.activite === true || unTourDit) && !unTrajetDit });
   const exiges = lieuxExigesService({ p, t, fonctionnement, activite });
   // Hors catalogue, ou sans pickup exigé : la dépose est le pickup. Une excursion du catalogue en course aller-retour garde la dépose vide
@@ -1860,6 +1862,8 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
 async function partenaireHorsCatalogue(s, { p, t, ctx, entreprise, avert }) {
   const lu = texte(s.partenaire, 80);
   if (p || t || !lu) return {};
+  // Chez Taxi la course va au chauffeur réglé (l'écran ne prend jamais un autre partenaire) : rien n'est reconnu ni annoncé sur la carte.
+  if (estCourse(fonctionnementDuService(ctx, entreprise))) return {};
   const tous = (await ctx.charger("partenaires")) || [];
   const cible = (entreprise && entreprise.entite_id) || (entrepriseActive(ctx) || {}).id || null;
   const trouve = partenaireDepuisNom(lu, tous.filter((x) => x && x.actif !== false && (!cible || x.entite_id === cible)));
