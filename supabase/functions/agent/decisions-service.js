@@ -16,14 +16,14 @@ export const CHAMPS_DECISIONS = {
 };
 
 // Ce qui part sur la carte pour un service. `courses` : entreprise de courses (tout se paie au chauffeur réglé, jamais un autre partenaire ni
-// un voucher). `partenaire` : la fiche nommée par la conversation, déjà reconnue pour un service du catalogue.
-export function decisionsDuService(s = {}, { courses = false, partenaire = null, ligne = null, voitPartenaires = false } = {}) {
+// un voucher). `surMesure` : agence de voyages, ni voucher ni sens de trajet. `partenaire` : la fiche nommée par la conversation, déjà reconnue pour un service du catalogue.
+export function decisionsDuService(s = {}, { courses = false, surMesure = false, partenaire = null, ligne = null, voitPartenaires = false } = {}) {
   const out = {};
   if (!courses && REGLEMENTS.includes(s.reglement)) out.reglement = s.reglement;
-  if (!courses && MODELES_CARTE.includes(s.modele_voucher)) out.modele_voucher = s.modele_voucher;
-  if (SENS.includes(s.sens)) out.sens = s.sens;
+  if (!courses && !surMesure && MODELES_CARTE.includes(s.modele_voucher)) out.modele_voucher = s.modele_voucher;
+  if (!surMesure && SENS.includes(s.sens)) out.sens = s.sens;
   const programme = typeof s.programme_trajet === "string" ? s.programme_trajet.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-  if (s.sens === "retour_depart" && programme) out.programme_trajet = programme;
+  if (out.sens === "retour_depart" && programme) out.programme_trajet = programme;
   // Un autre partenaire que celui de la ligne (« le tour 4 îles, avec Mr X ») : lui qui compte, pour le règlement aussi.
   if (!courses && partenaire && ligne && partenaire.id !== (ligne.partenaire_id || null)) {
     out.partenaire_id = partenaire.id;

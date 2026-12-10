@@ -3,7 +3,8 @@
 // UNE SEULE FONCTION (valeursService) calcule ce qui est affiché sur la carte, dans la fiche « Vérifier avant » et ce qui est écrit : rien
 // n'est créé qui n'ait été montré. Les décisions explicites (posées par la fonction ou choisies par la personne) passent avant les défauts.
 // Logique pure, sans DOM ni magasin, testée dans tests/gestion-cartes-decisions.test.js.
-//   ctx : { prestations, trajets, partenaires, courses, chauffeur } de l'entreprise DU SERVICE (`courses` : entreprise de courses, Taxi).
+//   ctx : { prestations, trajets, partenaires, courses, chauffeur, sur_mesure } de l'entreprise DU SERVICE (`courses` : entreprise de courses,
+//   Taxi ; `sur_mesure` : agence de voyages, sans voucher ni sens de trajet).
 import { SANS_VOUCHER, typeVoucherDeduit, modeParDefaut } from "./operations-calc.mjs";
 import { decisionsDe, REGLEMENTS, SENS, MODELES_CARTE } from "./decisions-champs.mjs";
 import { libelleRetourDepart, RETOUR_DEPART } from "./trajet-calc.mjs";
@@ -20,6 +21,7 @@ export const ligneCatalogue = (s, ctx = {}) => {
 // Les sens proposés pour un service. Une excursion, un billet à la journée, une location ou une activité n'en ont pas ([]). Un trajet du
 // catalogue est une traversée : aller simple ou aller-retour. Un transfert (et toute course de Taxi hors excursion) : les trois.
 export function sensPossibles(s = {}, ctx = {}) {
+  if (ctx.sur_mesure) return [];
   const l = ligneCatalogue(s, ctx);
   if (s.offre && s.offre.genre === "trajet") return ["aller_simple", "aller_retour"];
   if (l && (l.famille === "location" || l.famille === "frais" || l.famille === "activite")) return [];
@@ -59,7 +61,7 @@ export function valeursService(s = {}, ctx = {}, choix = {}) {
   const possibles = sensPossibles(s, ctx);
   const sens = possibles.length ? (possibles.includes(d.sens) ? d.sens : "aller_simple") : "";
   const reglement = ctx.courses ? "sur_place" : d.reglement || modeParDefaut(partenaire);
-  const modele_voucher = ctx.courses ? "" : d.modele_voucher || modeleDeduit(s, ctx, { sens, partenaire });
+  const modele_voucher = ctx.courses || ctx.sur_mesure ? "" : d.modele_voucher || modeleDeduit(s, ctx, { sens, partenaire });
   const programme_trajet = sens === RETOUR_DEPART ? (d.programme_trajet !== undefined ? d.programme_trajet : "") : "";
   return { partenaire_id, reglement, modele_voucher, sens, programme_trajet, sens_possibles: possibles, reglement_fixe: !!ctx.courses, explicites: d };
 }

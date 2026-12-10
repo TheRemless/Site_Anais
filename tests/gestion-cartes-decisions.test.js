@@ -261,3 +261,21 @@ test("deux allers-retours : retirer le premier retour ne déplace pas les choix 
   }
   assert.equal(D.donneesDossier(paire, paire.donnees).services.length, 2);
 });
+
+test("agence de voyages (sur mesure) : ni voucher ni sens de trajet, ni sur la carte ni sur la réservation", async () => {
+  const AGENCE = E.etat.brut.entites.find((e) => e.slug === "agence").id;
+  const hors = V.contexteDecisions(AGENCE);
+  assert.equal(hors.sur_mesure, true);
+  const v = K.valeursService({ offre: null, lieu_pickup: "Pier", vers: "Resort" }, hors);
+  assert.deepEqual([v.modele_voucher, v.sens, v.sens_possibles], ["", "", []]);
+  assert.equal(V.contexteDecisions(SECRET).sur_mesure, false);
+  E.changerEntite(AGENCE, { naviguer: false });
+  try {
+    assert.equal(V.contexteDecisions().sur_mesure, true);
+    const c = await carte([service({ texte: "Private transfer", activite: false, lieu_pickup: "Pier Exemple", vers: "Resort Exemple", sens: "retour_depart", programme_trajet: "Visit", modele_voucher: "bateau" })], { ...ctx(), reglages: E.reglages() });
+    const s = c.donnees.services[0];
+    assert.deepEqual([s.sens, s.modele_voucher, s.programme_trajet], [undefined, undefined, undefined]);
+  } finally {
+    E.changerEntite(SECRET, { naviguer: false });
+  }
+});
