@@ -42,6 +42,8 @@ begin
   return null;
 end
 $$;
+-- Appelée par le déclencheur seul (qui s'exécute avec les droits de son propriétaire) : aucun compte ne l'appelle directement.
+revoke all on function procedure_refus(text) from public, anon, authenticated;
 
 -- Date, auteur, entreprise figée, refus et limites. Deux écritures en même temps pour la même entreprise passent l'une après l'autre.
 create or replace function noter_agent_procedure() returns trigger language plpgsql security definer set search_path = public as $$

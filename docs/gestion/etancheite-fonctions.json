@@ -962,12 +962,6 @@
    "temoin": "agit",
    "lu": "a_permission « reglages.ecrire » sur l'entreprise, client de la même entreprise"
   },
-  "procedure_refus": {
-   "appel": "select procedure_refus('essai')",
-   "attendu": "libre",
-   "temoin": "aucun",
-   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
-  },
   "memoire_cle": {
    "appel": "select memoire_cle('A 1')",
    "attendu": "libre",
