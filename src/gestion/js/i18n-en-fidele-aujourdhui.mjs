@@ -15,7 +15,6 @@ export const EN_FIDELE_AUJ = {
   "hier {heure}": "yesterday {heure}",
   "Part aujourd'hui": "Leaves today",
   "Toutes les demandes": "All requests",
-  "Modifier ou refuser la demande": "Edit or decline the request",
   "tâche pour plus tard": "task for later",
   "tâches pour plus tard": "tasks for later",
   "Avant de boucler {mois}, voir les étapes": "Before closing {mois}, see the steps",
