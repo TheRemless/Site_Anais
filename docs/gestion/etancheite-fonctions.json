@@ -15,7 +15,6 @@
    "cle": "conversation_id",
    "ref": "IS-13"
   },
-  "agent_procedures": { "titre": "{marque} procédure", "quand": "{marque} quand", "corps": "{marque} corps de la procédure" },
   "agent_messages": {
    "cle": "conversation_id",
    "ref": "IS-13"
@@ -103,6 +102,7 @@
   }
  },
  "semis": {
+  "agent_procedures": { "titre": "{marque} procédure", "quand": "{marque} quand", "corps": "{marque} corps de la procédure" },
   "usage_pauses": {"du": "2026-11-20 09:00:00+00", "au": "2026-11-20 09:30:00+00"},
   "retours_actes": {"genre": "envoi"},
   "usage_codes": {"_globale": true, "_catalogue": true},
@@ -957,6 +957,12 @@
    "attendu": "refus",
    "temoin": "agit",
    "lu": "a_permission « reglages.ecrire » sur l'entreprise, client de la même entreprise"
+  },
+  "procedure_refus": {
+   "appel": "select procedure_refus('essai')",
+   "attendu": "libre",
+   "temoin": "aucun",
+   "pourquoi": "calcul sur les seules valeurs passées, aucune donnée lue"
   },
   "memoire_cle": {
    "appel": "select memoire_cle('A 1')",
