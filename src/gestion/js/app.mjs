@@ -1031,7 +1031,7 @@ const ROUTE_ESSAI = /^#\/essai(?:\?.*)?$/;
 const ROUTE_DEMANDES_ESSAI = /^#\/demandes-essai(?:\?.*)?$/;
 // Les retours reçus de Signaler et l'usage : réservés au compte plateforme (migration 275, décision du 06.12.2026). Sans entreprise à lui, il les ouvre
 // depuis sa page, comme les demandes d'essai.
-const ROUTE_RETOURS_EDITEUR = /^#\/retours\/(boite|usage)(?:\?.*)?$/;
+const ROUTE_RETOURS_EDITEUR = /^#\/retours\/(boite|assistant|usage)(?:\?.*)?$/;
 async function afficherSeul(charge, titre) {
   quitterPartenaire();
   const moi = ++rendu;

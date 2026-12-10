@@ -108,6 +108,7 @@
   "usage_codes": {"_globale": true, "_catalogue": true},
   "retours": {"mots": ["ZZ{marque} mot"], "lu_par_auteur": false, "etat": "fait", "gravite": "genant"},
   "retours_fil": {"de": "auteur"},
+  "assistant_incidents": {"source": "outil", "etat": "nouveau", "pr": "", "cas": ""},
   "usage_accords": {"accepte_le": "2026-11-20 10:00:00+00"},
   "usage_evenements": {"ecran": "tableau", "genre": "ecran", "appareil": "tel"},
   "usage_taches": {"type": "nouveau", "issue": "fini", "secondes": 30},
@@ -512,6 +513,9 @@
   ]
  },
  "fonctions": {
+  "noter_incident_assistant": {"appel": "select noter_incident_assistant('{A.agent_conversations}', 'outil', 'message', 'constat')", "attendu": "non", "temoin": "agit", "lu": "une conversation que l'appelant lit et dont il écrit les dossiers seulement (migration 290)"},
+  "incident_assistant_noter": {"appel": "select incident_assistant_noter('{A.assistant_incidents}', 'analyse')", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "incident_assistant_supprimer": {"appel": "select incident_assistant_supprimer('{A.assistant_incidents}')", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
   "retour_supprimer": {"appel": "select retour_supprimer('{A.retours}')", "avant": "update profils set plateforme = true where user_id = '{A.admin}'", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "touche": ["retours", "retours_fil", "notifications"]},
   "usage_retirer": {"appel": "select usage_retirer()", "attendu": "libre", "pourquoi": "n'efface et ne retire que l'accord et les lignes de l'appelant (user_id = auth.uid())", "temoin": "agit", "touche": ["usage_accords", "usage_evenements", "usage_taches", "usage_assistant", "usage_pauses"]},
   "peut_voir_retours": {"appel": "select peut_voir_retours()", "attendu": "vide", "temoin": "non-vide", "lu": "vrai seulement pour l'administration (ou le compte plateforme) de l'organisation éditrice", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},

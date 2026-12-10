@@ -35,6 +35,7 @@ import { OUTILS_AMELIORER, PROPOSITIONS_AMELIORER, lireReglages, proposerReglage
 import { apporteurDeCarte } from "./apporteur.js";
 import { CHAMPS_DECISIONS, decisionsDuService } from "./decisions-service.js";
 import { NOMS_OUTILS_CORRECTIONS, OUTILS_CORRECTIONS, proposerCorrectionOutil } from "./corrections.js";
+import { OUTIL_PROBLEME, executerProbleme } from "./incidents.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS_OUTILS_WHATSAPP, aFaireWhatsApp, chercherConversations, lireConversation, marqueWhatsApp, messagesAPrendre } from "./whatsapp-lecture.js";
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
@@ -624,7 +625,7 @@ const AJOUTS = {
 // autres fonctions qui l'embarquent (boîte WhatsApp) ne les portent pas.
 // `lecture` : lire_donnees (lecture.js), avec les droits ; `procedures` : consulter_procedure et, avec « reglages.ecrire », proposer_procedure
 // (procedures.js). La fonction « agent » les allume ; la boîte WhatsApp ne les a pas.
-export function outilsPour(permissions = [], { unifie = false, whatsapp = false, apporteur = false, vouchers = false, memoire = false, banque = false, compta = null, simulation = false, lecture = false, procedures = false } = {}) {
+export function outilsPour(permissions = [], { unifie = false, whatsapp = false, apporteur = false, vouchers = false, memoire = false, banque = false, compta = null, simulation = false, lecture = false, procedures = false, probleme = false } = {}) {
   const liste = avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur);
   // « simuler_creation » juste avant « proposer_dossier », avec la même entrée.
   const base = simulation === true ? liste.flatMap((o) => (o.name === "proposer_dossier" ? [{ ...OUTIL_SIMULER, input_schema: o.input_schema }, o] : [o])) : liste;
@@ -633,12 +634,12 @@ export function outilsPour(permissions = [], { unifie = false, whatsapp = false,
   const outilsGroupes = permissions.includes(DROIT_ECRIRE) ? [...(unifie ? OUTILS_GROUPES_UNIFIES : OUTILS_GROUPES), ...OUTILS_CORRECTIONS] : [];
   const lire = lecture === true ? outilLecture(permissions, { vouchers: vouchers === true, whatsapp: whatsapp === true }) : null;
   const outilsLot = [...(lire ? [lire] : []), ...(procedures === true ? outilsProcedures(permissions, { unifie }) : [])];
-  const avecWa = (liste) => [...liste, ...outilsLot, ...outilsGroupes, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(Array.isArray(compta) ? compta : []), ...(memoire === true ? [OUTIL_RETENIR] : [])];
+  const avecWa = (liste) => [...liste, ...outilsLot, ...outilsGroupes, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(Array.isArray(compta) ? compta : []), ...(memoire === true ? [OUTIL_RETENIR] : []), ...(probleme === true ? [OUTIL_PROBLEME] : [])];
   if (!voitPartenaires(ctx)) return avecWa(base);
   return avecWa(base.map((o) => (AJOUTS[o.name] ? { ...o, description: o.description + AJOUTS[o.name].partenaires + (voitNets(ctx) ? AJOUTS[o.name].nets : "") } : o)));
 }
 // Les outils d'un échange, d'après le contexte (droits, mode unifié, boîte WhatsApp). Utilisé par la boucle (boucle.js).
-export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null, simulation: typeof ctx?.simuler === "function", lecture: peutLireDonnees(ctx), procedures: Array.isArray(ctx && ctx.procedures) });
+export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", probleme: !!ctx && typeof ctx.noterProbleme === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null, simulation: typeof ctx?.simuler === "function", lecture: peutLireDonnees(ctx), procedures: Array.isArray(ctx && ctx.procedures) });
 // Les outils comptables : proposés quand la fonction les a posés (droits lus avec la session, discussion réservable).
 export const peutCompter = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && Array.isArray(ctx.compta.outils) && typeof ctx.compta.executer === "function");
 export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course", ...NOMS_OUTILS_GROUPES, ...NOMS_OUTILS_CORRECTIONS, "proposer_procedure"];
@@ -689,7 +690,7 @@ function normaliser(schema, v, oublie = false) {
   return VIDE;
 }
 export function normaliserEntree(nom, e, { unifie = false, apporteur = false, autres = [] } = {}) {
-  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), ...OUTILS_GROUPES, ...OUTILS_CORRECTIONS, OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR, { ...OUTIL_SIMULER, input_schema: (unifie ? OUTILS_UNIFIES : OUTILS).find((o) => o.name === "proposer_dossier").input_schema }].find((o) => o.name === nom);
+  const def = [...avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur), ...OUTILS_GROUPES, ...OUTILS_CORRECTIONS, OUTIL_VOUCHERS, ...OUTILS_WHATSAPP_LECTURE, ...OUTILS_BANQUE, ...autres, OUTIL_RETENIR, OUTIL_PROBLEME, { ...OUTIL_SIMULER, input_schema: (unifie ? OUTILS_UNIFIES : OUTILS).find((o) => o.name === "proposer_dossier").input_schema }].find((o) => o.name === nom);
   if (!def || !e || typeof e !== "object" || Array.isArray(e)) return null;
   const r = normaliser(def.input_schema, e);
   return r === VIDE ? null : r;
@@ -2634,12 +2635,14 @@ export async function executer(nom, entree, ctx, memo) {
   const groupes = NOMS_OUTILS_GROUPES.includes(nom) || NOMS_OUTILS_CORRECTIONS.includes(nom);
   const lecture = nom === NOM_OUTIL_LECTURE;
   const procedure = NOMS_OUTILS_PROCEDURES.includes(nom);
-  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && nom !== OUTIL_SIMULER.name && !whatsapp && !voucher && !banque && !compta && !groupes && !lecture && !procedure) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
+  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && nom !== OUTIL_SIMULER.name && nom !== OUTIL_PROBLEME.name && !whatsapp && !voucher && !banque && !compta && !groupes && !lecture && !procedure) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
   if (nom === OUTIL_SIMULER.name && typeof ctx.simuler !== "function") return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // lire_donnees et les procédures : refusés à l'exécution aussi quand la fonction ne les a pas posés (lecture.js, procedures.js).
   if ((lecture && !peutLireDonnees(ctx)) || (procedure && !Array.isArray(ctx && ctx.procedures))) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Cartes de groupe (groupes.js) : refusées à l'exécution aussi sans « dossiers.ecrire » (dans l'une des entreprises en espace unifié).
   if (groupes && !permissionsOutils(ctx).includes(DROIT_ECRIRE)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  // Le carnet des problèmes (incidents.js) : seulement quand la fonction l'a posé.
+  if (nom === OUTIL_PROBLEME.name && typeof ctx?.noterProbleme !== "function") return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Boîte WhatsApp : refusée à l'exécution aussi pour qui ne la lit pas, ou hors de Secret et Taxi (ZTP, Mook, boîte de préparation).
   if (whatsapp && !peutLireWhatsApp(ctx)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Vouchers : refusés à l'exécution aussi hors de Secret et Taxi, sans le droit de lire les réservations, ou avec « vouchers.seul ».
@@ -2724,7 +2727,7 @@ export async function executer(nom, entree, ctx, memo) {
       if (memo.internes) montantsArgent(r.resultat, memo.internes);
       return { contenu: r.resultat, ...(r.carte ? { carte: r.carte } : {}), erreur: !!(r.resultat && r.resultat.erreur) };
     }
-    const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers, lire_donnees: lireDonnees, consulter_procedure: consulterProcedure }[nom];
+    const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers, lire_donnees: lireDonnees, consulter_procedure: consulterProcedure, [OUTIL_PROBLEME.name]: executerProbleme }[nom];
     const r = await f(entree, ctx, memo);
     ajouter(r);
     // Les vols déjà notés sur les réservations du dossier lu : une source pour une carte (« même vol que l'aller »).

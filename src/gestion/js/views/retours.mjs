@@ -54,24 +54,27 @@ export function imageDe(r) {
 // Le compte plateforme sans entreprise à lui (page de l'éditeur) n'a ni retours à lui ni journal d'usage : seulement la boîte et l'usage.
 const ONGLETS = (voit, sansEntreprise = false) => [
   ...(sansEntreprise ? [] : [["", tr("Mes retours")], ["notes", tr("Ce que l'outil note")]]),
-  ...(voit ? [["boite", tr("Boîte")], ["usage", tr("Utilisation de l'outil")]] : []),
+  ...(voit ? [["boite", tr("Boîte")], ["assistant", tr("Assistant")], ["usage", tr("Utilisation de l'outil")]] : []),
 ];
 
 export async function vueRetours(arg) {
   chargerStyle();
   const a = await acces();
   const voit = await a.peutVoir(etat.session.id).catch(() => false);
-  const onglet = ["notes", "boite", "usage"].includes(arg) ? arg : "";
+  const onglet = ["notes", "boite", "assistant", "usage"].includes(arg) ? arg : "";
+  // Les problèmes de l'Assistant (migration 290) : leur nombre de nouveaux s'affiche sur l'onglet, et en tête de la Boîte.
+  const incidents = voit ? await (await import("./retours-assistant.mjs")).lireIncidents() : null;
+  const nouveaux = Array.isArray(incidents) ? incidents.filter((x) => x.etat === "nouveau").length : 0;
   const sansEntreprise = !etat.entiteId || !(etat.brut && (etat.brut.entites || []).some((e) => e.id === etat.entiteId));
-  const racine = h("div", { class: "st rt-ecran", "data-titre": onglet === "boite" ? tr("Boîte des retours") : onglet === "usage" ? tr("Utilisation de l'outil") : onglet === "notes" ? tr("Ce que l'outil note") : tr("Mes retours"), "data-large": onglet === "boite" || onglet === "usage" ? true : null });
+  const racine = h("div", { class: "st rt-ecran", "data-titre": onglet === "boite" ? tr("Boîte des retours") : onglet === "assistant" ? tr("Problèmes de l'Assistant") : onglet === "usage" ? tr("Utilisation de l'outil") : onglet === "notes" ? tr("Ce que l'outil note") : tr("Mes retours"), "data-large": onglet === "boite" || onglet === "assistant" || onglet === "usage" ? true : null });
   const corps = h("div", { class: "rt-contenu" });
   // Maquette D : le titre moyen et les onglets sur la même ligne. « Signaler » reste à droite (la maquette l'ouvre depuis la feuille Dire seulement).
-  const editeur = onglet === "boite" || onglet === "usage";
+  const editeur = onglet === "boite" || onglet === "assistant" || onglet === "usage";
   racine.append(
     enteteSection({
       titre: editeur ? tr("Retours reçus") : tr("Mes retours"),
       sous: editeur ? tr("Visible de l'éditeur seul") : null,
-      onglets: ONGLETS(voit, sansEntreprise).map(([id, nom]) => ({ href: id ? `#/retours/${id}` : "#/retours", libelle: nom, actif: id === onglet })),
+      onglets: ONGLETS(voit, sansEntreprise).map(([id, nom]) => ({ href: id ? `#/retours/${id}` : "#/retours", libelle: nom, actif: id === onglet, n: id === "assistant" ? nouveaux : 0 })),
       droite: sansEntreprise ? null : h("button", { type: "button", class: "secondaire petit", onclick: () => window.G_SIGNALER && window.G_SIGNALER.ouvrir({ ecran: location.hash, dossierId: null }) }, tr("Signaler")),
     }),
     corps
@@ -79,12 +82,16 @@ export async function vueRetours(arg) {
   // Le nom d'avant des onglets, que les essais et les retours de l'éditeur citent.
   const ongletsRt = racine.querySelector(".pil-onglets");
   if (ongletsRt) ongletsRt.classList.add("rt-onglets");
-  if ((onglet === "boite" || onglet === "usage") && !voit) {
+  if (editeur && !voit) {
     corps.append(vide(tr("Accès réservé"), tr("Cet écran est réservé au compte éditeur de l'outil.")));
     return racine;
   }
   if (onglet === "notes") corps.append(await (await import("./retours-notes.mjs")).vueNotes());
-  else if (onglet === "boite") corps.append(await (await import("./retours-boite.mjs")).vueBoite(racine));
+  else if (onglet === "assistant") corps.append(await (await import("./retours-assistant.mjs")).vueIncidents(incidents));
+  else if (onglet === "boite") {
+    if (nouveaux) corps.append(h("p", { class: "rt-bandeau rt-inc-bandeau" }, h("a", { href: "#/retours/assistant" }, nouveaux > 1 ? tr("{n} problèmes de l'Assistant à regarder", { n: nouveaux }) : tr("1 problème de l'Assistant à regarder"))));
+    corps.append(await (await import("./retours-boite.mjs")).vueBoite(racine));
+  }
   else if (onglet === "usage") corps.append(await (await import("./retours-usage.mjs")).vueUsage());
   else corps.append(await mesRetours(racine));
   return racine;

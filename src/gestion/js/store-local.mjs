@@ -83,6 +83,8 @@ import { agentAnnulationLocal, agentAnnulationMessageLocal, agentNoterDefaireLoc
 import { agentCorrectionLocal, agentFusionLocal } from "./agent-corrections-local.mjs";
 import { questionsDemo } from "./demo-questions.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
+import { desaccordClair } from "./agent-incidents.mjs";
+import { noterIncidentLocal, incidentsLocaux, noterEtatLocal, supprimerIncidentLocal } from "./incidents-local.mjs";
 
 // v13 (lot D, 17.11.2026) : rôle Administrateur calculé (tous_droits), droit « partenaires.prix », historique des réglages.
 // /gestion/?demo=agence (19.11.2026) : la démo des prospects, une agence fictive sans rien de Koh Lanta (demo-agence.mjs), gardée à part.
@@ -1838,6 +1840,8 @@ export function creer() {
       // Comme agent_carte_envoyee : une demande d'amélioration partie sur GitHub ne s'écarte plus.
       if ((data.ameliorations || []).some((a) => a.carte_id === c.id && a.issue_numero)) return { ok: false, raison: "envoyee" };
       Object.assign(c, { statut: "ecartee", decide_le: new Date().toISOString(), decide_par: utilisateur.user_id, prise_le: null, prise_par: null });
+      // Comme le déclencheur de la migration 290.
+      noterIncidentLocal(data, { conversationId: c.conversation_id, userId: utilisateur.user_id, source: "ecartee", carteId: c.id });
       sauve();
       return { ok: true, statut: "ecartee" };
     },
@@ -2000,12 +2004,28 @@ export function creer() {
         for (const b of data.agent_brouillons) if (b.user_id === utilisateur.user_id && b.entite_id === corps.entite_id && ((id && b.conversation_id === id) || (!id && !b.conversation_id))) Object.assign(b, { texte: "", pieces: 0, maj_le: quand, frappe_le: quand });
         sauve();
       }
+      // Comme la fonction « agent » (migration 290) : un désaccord clair dans une discussion qui a une carte est noté.
+      if (c && !corps.reprendre && desaccordClair(corps.texte)) noterIncidentLocal(data, { conversationId: c.id, userId: utilisateur.user_id, source: "desaccord", message: corps.texte }), sauve();
       try {
         return await this.agentEnvoyerDemo(corps, surEvenement);
       } finally {
         const apres = c ? data.agent_conversations.find((x) => x.id === c.id) : null;
         if (apres) (apres.reponse_par = null), (apres.reponse_le = null), sauve();
       }
+    },
+    // Les problèmes de l'Assistant (migration 290, Boîte de l'éditeur).
+    async incidentsAssistant() {
+      return incidentsLocaux(data, { editeur: !!utilisateur.plateforme, lisible: convAgentVisible });
+    },
+    async incidentAssistantNoter(id, patch) {
+      const r = noterEtatLocal(data, id, patch, { editeur: !!utilisateur.plateforme });
+      if (r.ok) sauve();
+      return r;
+    },
+    async incidentAssistantSupprimer(id) {
+      const r = supprimerIncidentLocal(data, id, { editeur: !!utilisateur.plateforme });
+      if (r.ok) sauve();
+      return r;
     },
     ecouterAgent(rappel) {
       return this.ecouter(["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"], rappel);

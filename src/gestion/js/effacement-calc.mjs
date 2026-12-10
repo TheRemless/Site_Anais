@@ -7,7 +7,7 @@ const FAMILLES = [
   [N_("Fiches clients"), ["clients"]],
   [N_("Dossiers, devis et services"), ["dossiers", "documents", "reservations", "reservations_nets", "paiements", "paiements_retires", "dossier_annulations"]],
   [N_("Conversations WhatsApp et messages"), ["whatsapp_conversations", "whatsapp_messages", "whatsapp_notes", "whatsapp_propositions", "whatsapp_brouillons", "whatsapp_evenements", "whatsapp_evenements_ignores"]],
-  [N_("Assistant : conversations et mémoire"), ["agent_conversations", "agent_messages", "agent_cartes", "agent_fichiers", "agent_memoire", "agent_memoire_journal", "agent_apprentissages", "agent_brouillons", "ameliorations"]],
+  [N_("Assistant : conversations et mémoire"), ["agent_conversations", "agent_messages", "agent_cartes", "agent_fichiers", "agent_memoire", "agent_memoire_journal", "agent_apprentissages", "agent_brouillons", "ameliorations", "assistant_incidents"]],
   [N_("Demandes du site"), ["demandes_site"]],
   [N_("Tâches et notifications"), ["taches", "notifications", "notifications_evenements", "partenaires_notifs_courses"]],
   [N_("Pièces jointes"), ["pieces_jointes"]],

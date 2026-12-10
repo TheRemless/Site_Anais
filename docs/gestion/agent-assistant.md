@@ -220,6 +220,10 @@ Cause : le type de voucher, le règlement et le sens d'un trajet sont décidés 
 
 **La boîte WhatsApp** n'a ni simulation, ni contrôles, ni relecture (elle ne propose que des réponses).
 
+## Problèmes signalés (migration 290, 10.12.2026)
+
+Outil `noter_probleme`, capture d'un désaccord et carte écartée : voir « Quand on lui dit qu'il se trompe » dans `assistant-ia.md` et la méthode de correction dans `assistant-incidents.md`. Code : `supabase/functions/agent/incidents.js` (copie `src/gestion/js/agent-incidents.mjs`).
+
 ## Fichiers
 
 | Fichier | Rôle |

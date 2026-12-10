@@ -86,6 +86,28 @@
    },
    "neutres": []
   },
+  "assistant_incidents": {
+   "personnes": [
+    "employé",
+    "client"
+   ],
+   "rattachement": "conversation_id, qui l'emporte ; entite_id ; user_id, la personne qui l'a signalé. Copie d'un message et d'une carte, un client peut y être cité : la ligne part (migration 290)",
+   "colonnes": {
+    "auteur": "equipe",
+    "entreprise": "reglage",
+    "message": "ligne",
+    "constat": "ligne",
+    "cartes": "ligne",
+    "signaux": "ligne",
+    "cause": "ligne"
+   },
+   "neutres": [
+    "source",
+    "etat",
+    "pr",
+    "cas"
+   ]
+  },
   "usage_pauses": {
    "personnes": [
     "employé"

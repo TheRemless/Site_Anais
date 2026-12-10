@@ -84,6 +84,7 @@ import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAI
 import { lireEstimation, parametresEstimation } from "./estimation.js";
 import { estCreditEpuise, etatBudget } from "../assistant/budget.js";
 import { alerteAPropos, depasseLimiteDuJour, libererQuota, limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
+import { desaccordClair } from "./incidents.js";
 import { blocApporteur, contactApporteur, infoApporteur, nomsABloquer } from "./apporteur.js";
 import { dernierPrixAccepte, discussionPleine, resumeReport } from "./discussion-pleine.js";
 import { MESSAGES_MAX as MESSAGES_MAX_WA, MODES_DEMANDE as MODES_WA, QUESTION_MAX as QUESTION_MAX_WA, cartesRefuseesAutreEntreprise, conversationDansEntreprise, mediasAJoindre, texteDepuisWhatsApp, titreWhatsApp } from "./whatsapp.js";
@@ -1351,9 +1352,16 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   // AS-11 : la langue de l'écran de la personne (envoyée par l'écran) ; les messages au client gardent leur propre règle. AS-01 : hors
   // organisation éditrice, les consignes (prompt.js, lot L5) parlent encore des demandes d'amélioration : une ligne dit qu'il n'y en a pas.
   const contexteEcran = contexte + ligneLangue(demande.langue) + (editrice ? AMELIORATION_PAR_SIGNALER : SANS_AMELIORATION);
+  // Les problèmes de l'Assistant (migration 290, incidents.js) : notés avec la session de la personne. Sans la migration : rien, et
+  // l'outil le dit. Jamais bloquant.
+  const noterProbleme = async ({ source, message: dit, constat }: { source: string; message: string; constat: string }) => {
+    const r = await sb.rpc("noter_incident_assistant", { p_conversation: conv!.id, p_source: source, p_message: String(dit || "").slice(0, 2000), p_constat: String(constat || "").slice(0, 1200) });
+    if (r.error && !/noter_incident_assistant|PGRST202|42883/.test(`${r.error.code} ${r.error.message}`)) console.error("agent : problème non noté", r.error.message);
+    return r.error ? null : r.data;
+  };
   // Les procédures de l'entreprise (lot C, procedures.js), lues avec la session ; null tant que la migration 310 n'est pas passée.
   const procedures = await lireProcedures(sb, idsEntites);
-  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", lecture: true, lieeWhatsApp, lireTable: creerLireTable(sb), ...(procedures ? { procedures } : {}), fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, clientParRef, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), servicesDuJour, entiteId, vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}) };
+  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", lecture: true, lieeWhatsApp, lireTable: creerLireTable(sb), ...(procedures ? { procedures } : {}), fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, clientParRef, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), servicesDuJour, entiteId, vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}), noterProbleme };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
   // Avant de répondre (10.12.2026) : ce que chaque carte créera (simulation.js, les calculs de l'écran) et les contrôles (controles.js).
   Object.assign(ctx, { controles: true, simuler: simulateurDe({ charger, reglagesDe: (id: string) => (id === entiteId ? reglages : reglagesAutre), entiteId }) });
@@ -1438,6 +1446,8 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       const contenuPersonne = [...blocsNouveaux, ...(message ? [{ type: "text", text: message }] : [])];
       // Une reprise repart de l'historique gardé : le message de la personne y est déjà (reprise.js).
       if (!reprise) await garder("user", contenuPersonne, contenuPourClaude(contenuPersonne, donnees), envoiId);
+      // Un désaccord clair dans une discussion qui a une carte : noté avant que le modèle réponde, la carte contestée est encore la dernière.
+      if (!reprise && conversationId && desaccordClair(demande.texte)) await noterProbleme({ source: "desaccord", message: demande.texte, constat: "" });
       noterEtape("reflechir");
       const garderCarte = async (carte: { genre: string; titre: string; donnees: unknown; avertissements?: string[] }) => {
         const c = await sb.from("agent_cartes").insert({ conversation_id: conv!.id, genre: carte.genre, titre: carte.titre, donnees: carte.donnees, avertissements: carte.avertissements || [] }).select("id, genre, titre, donnees, avertissements, statut, cree_le").single();

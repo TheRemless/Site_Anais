@@ -32,6 +32,7 @@ const migrations = migrationsDuDepot();
 const MIGS = [265, 266, 267, 268].map((n) => migrations.find((f) => f.startsWith(`migration-${n}-`)));
 const M278 = migrations.find((f) => f.startsWith("migration-278-"));
 const M269 = migrations.find((f) => f.startsWith("migration-269-"));
+const M290 = migrations.find((f) => f.startsWith("migration-290-"));
 const nouvelleBase = async () => {
   const db = new PGlite();
   await db.exec(harnais);
@@ -591,8 +592,8 @@ horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base 
   const sansTable = await bun("select to_regclass('public.paiements_retires') t");
   void sansTable;
   await base.query("insert into paiements_retires (entite_id, dossier_id, paiement_id, date, montant, motif) values ($1, $2, gen_random_uuid(), current_date, 70, 'Doublon')", [e, d]);
-  // La 269 et la 278 (assemblage) redéfinissent après la 268 la corbeille et la carte de l'effacement : leurs retours passent d'abord, elles se reposent en dernier.
-  await base.exec(lire("retour-278-effacement-signaler.sql") + lire("retour-269-corbeille-fiche.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-267-annuler-services.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-265-paiements-retires.sql"));
+  // La 269, la 278 (assemblage) et la 290 redéfinissent après la 268 la corbeille et la carte de l'effacement : leurs retours passent d'abord, elles se reposent en dernier.
+  await base.exec(lire("retour-290-incidents-assistant.sql") + lire("retour-278-effacement-signaler.sql") + lire("retour-269-corbeille-fiche.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-267-annuler-services.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-265-paiements-retires.sql"));
   ok(!(await bun("select count(*)::int n from pg_proc where proname in ('services_annuler','annulation_defaire','services_retablir','reste_garder','paiement_retirer')")).n, "retour : les fonctions des trois migrations disparaissent");
   ok((await bun("select to_regclass('public.paiements_retires') t")).t === null && (await bun("select to_regclass('public.dossier_annulations') t")).t === null, "retour : les deux tables disparaissent");
   ok((await bun("select to_regclass('public.dossiers_gardes') t")).t === null && !(await bun("select count(*)::int n from information_schema.columns where table_name = 'dossiers_resume' and column_name = 'garde'")).n, "retour : la table du montant gardé et la colonne du résumé disparaissent");
@@ -602,7 +603,7 @@ horsEtatFinal("retour arrière et rejeu des migrations 265 à 268, sur une base 
   ok(num((await bun("select a_rembourser from dossiers_resume where dossier_id = $1", [d])).a_rembourser) === 500, "retour : le calcul de la 131 revient (500 à rembourser : 1500 reçus, 1000 dus), sans le montant gardé qui le baissait");
   await base.exec(lire("retour-265-paiements-retires.sql") + lire("retour-266-garder-le-reste.sql") + lire("retour-267-annuler-services.sql") + lire("retour-268-carte-effacement-fiche.sql") + lire("retour-269-corbeille-fiche.sql") + lire("retour-278-effacement-signaler.sql"));
   ok(true, "les retours se rejouent sans erreur");
-  for (const m of [...MIGS, M269, M278]) await base.exec(lire(m));
+  for (const m of [...MIGS, M269, M278, M290]) await base.exec(lire(m));
   ok((await bun("select count(*)::int n from pg_proc where proname in ('services_annuler','annulation_defaire','services_retablir','reste_garder','paiement_retirer')")).n === 5, "et les trois migrations se reposent après le retour");
   for (const m of MIGS) await base.exec(lire(m));
   void p;
