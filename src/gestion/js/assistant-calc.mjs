@@ -138,7 +138,9 @@ export function propositionVersDemande(p, contexte) {
       ...(Number(s.bagages) > 0 ? { bagages: String(Number(s.bagages)) } : {}),
       ...(String(s.remarque_voucher || "").trim() ? { remarques: String(s.remarque_voucher).trim() } : {}),
     };
-    const sieges = { ...(Number(s.sieges) > 0 ? { sieges: Number(s.sieges) } : {}), ...(Object.keys(voucherCarte).length ? { voucherCarte } : {}), ...(s.sieges_requis === true ? { siegesRequis: true } : {}) };
+    // Un service d'une carte de l'Assistant porte ses décisions (partenaire, règlement, voucher, sens : lot D) jusqu'à la fiche.
+    const decisions = s.decisions ? { decisions: s.decisions, activite: s.activite === true, texte: s.texte || "" } : {};
+    const sieges = { ...decisions, ...(Number(s.sieges) > 0 ? { sieges: Number(s.sieges) } : {}), ...(Object.keys(voucherCarte).length ? { voucherCarte } : {}), ...(s.sieges_requis === true ? { siegesRequis: true } : {}) };
     if (s.hors_catalogue) return { ...sieges, phrase: s.texte || "", date: s.date || "", heure: s.heure || "", adultes: pax.adultes, enfants: pax.enfants, offres: [], copie: false, inconnu: false, transfertLibre: { de: s.lieu_pickup || de, vers: depose, ...(s.activite && s.texte ? { activite: true, libelle: s.texte } : {}), ...(s.partenaire_id ? { partenaire_id: s.partenaire_id } : {}) }, prixLibre: s.prix_libre ?? null, prixOrigine: s.prix_libre !== null && s.prix_libre !== undefined ? s.prix_origine || null : null, confiance: s.confiance || "moyenne", ...vol, ...dropoff };
     // La première offre garde le prix de la carte quand il vient de la conversation (prix_carte) ; les autres restent au catalogue.
     // Elle garde aussi les véhicules du devis (s.vehicules, « Calculer le devis ») : le dossier reprend le devis.

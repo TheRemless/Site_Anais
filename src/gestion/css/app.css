@@ -2504,6 +2504,20 @@ h1 .etiquette-partage { font-size: var(--texte-xs); vertical-align: 4px; }
 .agent-services li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-top: 1px solid var(--bord); }
 .agent-services li > span:first-child { display: grid; gap: 2px; min-width: 0; }
 .agent-services small { color: var(--texte-2); }
+/* Les quatre listes d'un service (lot D) : sous le service, en grille ; la fiche « Vérifier avant » les reprend. */
+.agent-services li { flex-wrap: wrap; }
+.agent-services li > span:first-child { flex: 1 1 0%; }
+.agent-decisions { flex: 1 0 100%; display: grid; gap: 8px; min-width: 0; }
+.decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 8px; min-width: 0; }
+.decisions .decision { display: grid; gap: 4px; min-width: 0; margin: 0; font-size: var(--texte-s); color: var(--texte-2); }
+.decisions select, .decisions input { color: var(--texte); }
+.decisions .decision-fixe { margin: 0; min-height: 44px; display: flex; align-items: center; color: var(--texte); }
+.decisions > .aide { grid-column: 1 / -1; margin: 0; }
+/* Sur téléphone, les noms longs (partenaire, voucher) prennent la ligne entière. */
+@media (max-width: 640px) { .decisions .decision.large { grid-column: 1 / -1; } }
+.agent-decisions > .lien, .agent-decisions > .petit { justify-self: start; }
+.agent-decisions > .aide { margin: 0; }
+.dsv-decisions { margin: 4px 0 8px; }
 /* Relecture de la PR 332 : le pickup ou le drop-off qu'une carte n'a pas, à remplir sous le service (cible tactile de 44 px). */
 .agent-services li.agent-lieux { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; padding-top: 0; border-top: 0; }
 .agent-lieu-saisie { display: grid; gap: 4px; font-size: var(--texte-s); color: var(--texte-2); }

@@ -33,6 +33,7 @@ import { dureeAvecFerry, clePaire, dureesTapees, detailMorceaux } from "./temps.
 import { texteDuree } from "./planifier.js";
 import { OUTILS_AMELIORER, PROPOSITIONS_AMELIORER, lireReglages, proposerReglage, proposerAmelioration } from "./ameliorer.js";
 import { apporteurDeCarte } from "./apporteur.js";
+import { CHAMPS_DECISIONS, decisionsDuService } from "./decisions-service.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MESSAGES_DEFAUT, MESSAGES_MAX, NOMS_OUTILS_WHATSAPP, aFaireWhatsApp, chercherConversations, lireConversation, marqueWhatsApp, messagesAPrendre } from "./whatsapp-lecture.js";
 import { contientLien, lieuSansLien, sansLiens, sessionMaps } from "./maps.js";
 import { messageDeLaPage } from "./page-carnet.js";
@@ -250,7 +251,9 @@ const SERVICE = obj({
   // Deux remarques (Jérémy, 22.11.2026) : le voucher sert au client ET au chauffeur ; la note interne ne sort jamais.
   remarque_voucher: S("\"\" par défaut. EN ANGLAIS, une seule information pratique pour le client ou le chauffeur qu'aucun champ du voucher ne porte (« Meet at the pier exit, the driver holds a name sign. », « One surfboard. »). Jamais ce que le voucher imprime déjà : véhicule, paiement (en espèces au chauffeur), lieux, heure, personnes, sièges, bagages, vol, prix ou ce qu'il comprend (ferry). Jamais un lien, un net, une commission, une marge ni un nom de partenaire."),
   note_interne: S("\"\" par défaut. Une ligne au plus, seulement ce qui reste interne et sert encore après la réservation (net, partenaire, commission, point à vérifier). Jamais l'histoire de la conversation ni un prix déjà sur la carte. Jamais imprimé."),
-  partenaire: S("Pour un service HORS catalogue seulement : le prestataire ou le chauffeur nommé dans la conversation (« avec Mr Palm »), tel qu'il s'écrit au catalogue (cherche-le d'abord avec chercher_catalogue). Il est écrit sur la réservation et règle le paiement (sur place ou chez nous) comme sa fiche. \"\" sans partenaire nommé. Pour un service du catalogue, c'est le partenaire de la ligne qui compte : laisse \"\"."),
+  partenaire: S("Pour un service HORS catalogue seulement : le prestataire ou le chauffeur nommé dans la conversation (« avec Mr Palm »), tel qu'il s'écrit au catalogue (cherche-le d'abord avec chercher_catalogue). Il est écrit sur la réservation et règle le paiement (sur place ou chez nous) comme sa fiche. \"\" sans partenaire nommé. Pour un service du catalogue, c'est le partenaire de la ligne qui compte, sauf si la conversation en nomme un autre : écris-le alors."),
+  // Les décisions que la carte montre et que la personne peut changer (lot D, decisions-service.js).
+  ...CHAMPS_DECISIONS,
 });
 // Espace unifié Secret et Taxi : le service dit son entreprise quand il est hors catalogue (celle de la ligne compte sinon).
 const SERVICE_UNIFIE = obj({
@@ -1823,6 +1826,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     ...(activite ? { activite: true } : {}),
     ...(aConfirmer ? { confirmer: true } : {}),
     ...(await partenaireHorsCatalogue(s, { p, t, ctx, entreprise, avert })),
+    ...(await decisionsDeLaCarte(s, { p, t, ctx, entreprise, avert })),
     ...entreprise,
     avertissements: avert,
   };
@@ -1843,6 +1847,23 @@ async function partenaireHorsCatalogue(s, { p, t, ctx, entreprise, avert }) {
     return { partenaire_lu: lu };
   }
   return { partenaire_id: trouve.id, ...((ctx.permissions || []).includes(DROIT_PARTENAIRES) ? { partenaire_nom: texte(trouve.nom, 80) } : {}) };
+}
+
+// Les décisions de la carte (lot D) : règlement, voucher, sens, et pour un service du catalogue le partenaire nommé quand ce n'est pas
+// celui de sa ligne. Un nom introuvable est dit sur la carte, jamais deviné.
+async function decisionsDeLaCarte(s, { p, t, ctx, entreprise, avert }) {
+  const ligne = p || t;
+  const lu = texte(s.partenaire, 80);
+  const courses = estCourse(fonctionnementDuService(ctx, entreprise));
+  let partenaire = null;
+  if (ligne && lu && !courses) {
+    const cible = (entreprise && entreprise.entite_id) || ligne.entite_id || (entrepriseActive(ctx) || {}).id || null;
+    partenaire = partenaireDepuisNom(lu, ((await ctx.charger("partenaires")) || []).filter((x) => x && x.actif !== false && (!cible || x.entite_id === cible)));
+    if (!partenaire) avert.push("partenaire_a_verifier");
+  }
+  const decisions = decisionsDuService(s, { courses, partenaire, ligne, voitPartenaires: (ctx.permissions || []).includes(DROIT_PARTENAIRES) });
+  // Chez Taxi, hors catalogue : la course est celle du chauffeur réglé, un nom lu dans la conversation n'est pas une décision.
+  return courses && !ligne ? { ...decisions, partenaire_id: undefined, partenaire_nom: undefined } : decisions;
 }
 
 // Les options demandées pour un service du catalogue (26.11.2026). Seules les options de CE tarif sont gardées (une autre référence :

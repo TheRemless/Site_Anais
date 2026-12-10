@@ -1,7 +1,7 @@
 // Validation des cartes de l'onglet Assistant (sorti de views/agent.mjs, relecture de la PR 332, pour que les tests passent par ce code) :
 // la préparation d'une carte « dossier » pour la fiche de création, le chauffeur, le règlement et le lieu d'une carte « reservation »,
 // l'enregistrement d'une réservation par la fenêtre habituelle (cachée), et la carte « dossier » de l'espace unifié (deux dossiers liés).
-import { etat, reglages, nomPartenaire, modeTaxi, modifier, chargerDossier, supprimer as supprimerLigne, changerEntite, permissionsDe, partageClientsPermis } from "../etat.mjs";
+import { etat, reglages, reglagesDe, nomPartenaire, modeTaxi, modifier, chargerDossier, supprimer as supprimerLigne, changerEntite, permissionsDe, partageClientsPermis } from "../etat.mjs";
 import { modal, toast } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { propositionDepuisCarte, reservationDepuisCarte, chauffeurCarte, payeSurPlaceCarte } from "../agent-calc.mjs";
@@ -12,6 +12,8 @@ import { aujourdhui } from "../calc.mjs";
 import { modeParDefaut } from "../operations-calc.mjs";
 import { partenaireDeTaxi, chauffeurRegle } from "../voucher-rapide-calc.mjs";
 import { planCreation, creerDossiersLies, lierDossiers } from "../espace-unifie-calc.mjs";
+import { valeursService, appliquerAReservation } from "../decisions-service-calc.mjs";
+import { estTaxi } from "../taxi-calc.mjs";
 
 const changerSansNaviguer = (id) => etat.entiteId !== id && changerEntite(id, { naviguer: false });
 
@@ -155,5 +157,29 @@ export async function validerUnifie(c, { donnees = c.donnees, libelleEntreprise 
 }
 
 
-// Carte « reservation » validée d'un geste : la fenêtre habituelle, cachée, avec le chauffeur et le règlement de la course.
-export const ajouterParCarte = (c, message, options = {}) => enregistrerReservation(reservationDepuisCarte(c.donnees, optionsCarte(c)), message, null, options);
+// Le contexte des décisions d'une carte (lot D), dans une entreprise : la sienne quand elle n'est pas l'active (carte unifiée, service d'un
+// dossier de l'autre entreprise).
+export function contexteDecisions(entiteId = null) {
+  if (!entiteId || entiteId === etat.entiteId) return { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null };
+  const de = (n) => (etat.brut[n] || []).filter((x) => !x.entite_id || x.entite_id === entiteId);
+  const r = reglagesDe(entiteId) || {};
+  const courses = estTaxi(r);
+  const partenaires = de("partenaires");
+  return { prestations: de("prestations"), trajets: de("trajets"), partenaires, courses, chauffeur: courses ? partenaireDeTaxi(partenaires, chauffeurRegle(r)) : null };
+}
+
+// La réservation d'une carte « reservation », avec les décisions qu'elle montre (`donnees` : celles de la carte telle que l'écran la montre).
+export const avecDecisions = (valeurs, donnees = {}) => {
+  const ctx = contexteDecisions();
+  return appliquerAReservation(valeurs, valeursService(donnees.service || {}, ctx), ctx);
+};
+export const reservationDeLaCarte = (c) => avecDecisions(reservationDepuisCarte(c.donnees, optionsCarte(c)), c.donnees);
+
+// Carte « reservation » validée d'un geste : la fenêtre habituelle, cachée, avec ce que la carte montre. Un aller-retour (`donnees.retour`)
+// écrit l'aller puis le retour ; un retour refusé est dit (`retourManquant`), l'aller reste.
+export async function ajouterParCarte(c, message, options = {}) {
+  const r = await enregistrerReservation(reservationDeLaCarte(c), message, null, options);
+  if (!r.ok || !c.donnees.retour) return r;
+  const retour = await enregistrerReservation(reservationDeLaCarte({ ...c, donnees: { ...c.donnees, service: c.donnees.retour } }), message, null, {});
+  return retour.ok ? r : { ...r, retourManquant: retour.motif };
+}

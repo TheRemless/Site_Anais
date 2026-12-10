@@ -349,3 +349,20 @@ Limites assumées : l'annulation d'UN service par `proposer_modification` (champ
 ### L'annulation de la carte s'appuie sur celle de la fiche (06.12.2026)
 Il n'y a qu'une fonction qui annule des services : `services_annuler` de la migration 267 (PR 487, fiche dossier), avec sa trace `dossier_annulations`, `annulation_defaire`, `annulation_prevenue` et `services_retablir`. La migration 270 n'écrit aucune annulation : `agent_annulation` verrouille la carte, appelle `services_annuler` et note la carte validée dans la même transaction (un refus de la fiche laisse la carte à décider) ; « Défaire » appelle `annulation_defaire` (dans l'heure, tant que le message n'est pas préparé) ; « Préparer le message » appelle aussi `annulation_prevenue`. **Ordre : 263, 267, 270, 271.** La carte ne garde plus aucun contenu de facture (la trace est celle de la fiche, avec ses droits et son effacement). Les dates du dossier (mode excursions) se recalculent après l'écriture, par l'écran, comme pour l'annulation de la fiche. Les services annulés par la carte se rétablissent depuis la fiche (« Rétablir »), leurs lignes de facture reviennent à leur place.
 Écarts avec ce que la carte avait avant, à connaître : le motif est obligatoire dans la 267 (la carte envoie celui que l'Assistant a compris, sinon « Annulé depuis l'Assistant ») ; les dates du dossier ne sont plus écrites dans la même transaction ; après « Défaire », le net prévu d'un service ne revient pas tout seul (annulation_defaire remet les services avant les documents : à remettre dans l'autre ordre dans la 267).
+
+## Les décisions d'un service sur la carte (10.12.2026, cas d'un tour à la journée mal créé)
+
+Une carte « dossier » ou « reservation » montre sous chaque service, et laisse changer, quatre choix. Ce qui est affiché est ce qui est écrit : une seule fonction (`decisions-service-calc.mjs`, `valeursService`) sert à la carte, à la fiche « Vérifier avant » et à la création.
+
+| Choix | Valeurs | Défaut montré |
+|---|---|---|
+| Partenaire | partenaires de l'entreprise du service, ou « Sans partenaire » (droit `partenaires.lire`) | celui de la ligne du catalogue ; le chauffeur réglé chez Taxi |
+| Règlement | payé sur place, payé chez nous | la fiche du partenaire (`mode_reglement`) ; toujours « au chauffeur » chez Taxi |
+| Voucher | billet, bateau, transfert, activité, location, aucun | celui que l'écran des réservations déduirait ; aucun choix chez Taxi |
+| Sens du trajet | aller simple, aller-retour, retour au point de départ | aller simple ; transferts, trajets et courses seulement |
+
+- **Aller-retour** : deux services, un par sens. Choisi sur la carte, le retour apparaît sous l'aller, avec sa date, son heure et son prix (jamais repris de l'aller, sauf tarif de transfert du catalogue ou trajet inverse de la même compagnie). « Retirer le retour » l'enlève.
+- **Retour au point de départ** : le programme (imprimé sur le voucher) est obligatoire, la carte ne se valide pas sans lui.
+- **Autre partenaire que celui du tarif** : le tarif se détache et le net de l'ancien partenaire n'est pas repris, comme dans la fenêtre de la réservation.
+- La fonction « agent » pose ces champs quand la conversation les dit (`reglement`, `modele_voucher`, `sens`, `programme_trajet`, `partenaire`, `decisions-service.js`). Chez Taxi elle ne pose ni règlement, ni voucher, ni partenaire hors catalogue.
+- Les choix faits sur une carte restent à l'écran, comme les lieux saisis : un rechargement les efface, la carte enregistrée ne change pas.
