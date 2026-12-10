@@ -28,8 +28,6 @@ const EXCEPTIONS = {
   "storage.objects / banque : salaires, pièces : banque_piece_masquee": "idem, et seulement pour le panier de la Banque",
   "storage.objects / images : lire dans son organisation : organisation_de": "idem, seulement pour le panier des images",
   "storage.objects / images : lire dans son organisation : mon_organisation": "idem",
-  "public.comptabilite_reponses / lire les réponses de la comptabilité : comptabilite_fiche_visible": "la fiche visée dépend de la clé de chaque réponse ; jugée après le filtre par entreprise (hors les parts de la Banque)",
-  "public.comptabilite_reponses / répondre aux questions de la comptabilité : comptabilite_fiche_visible": "idem, après le filtre par entreprise",
   "storage.objects / lire les médias WhatsApp : whatsapp_lit_chemin": "idem ; la fonction lit la conversation par sa clé primaire depuis la 321",
 };
 

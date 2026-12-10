@@ -21,9 +21,10 @@
 -- leur conversation : pouvoir la lire suffit, sa propre politique la porte (comme un document suit son dossier).
 --
 -- Les politiques posées depuis la 245 d'origine (comptabilité 261, annulations et montants gardés 265 à 267, procédures 310) sont converties
--- avec les autres. Les réponses de la comptabilité gardent comptabilite_fiche_visible, qui dépend de la clé de chaque ligne : elle n'est plus
--- appelée que sur les lignes des entreprises de la personne (la fiche visée exige un droit dans cette entreprise ; seule une « part » de la
--- Banque peut viser une entreprise dont on n'est pas membre, elle reste jugée sur toutes ses lignes).
+-- avec les autres. Les réponses de la comptabilité appelaient comptabilite_fiche_visible à chaque ligne, et chaque appel refaisait quatre
+-- lectures : la même règle est écrite dans la politique, les droits des tables visées se calculent une fois (200 réponses : 125 ms avant,
+-- 1,5 ms après, sur Mac). La fonction reste, pour les écritures : qui la change change aussi ces deux politiques, verif-droits-une-fois.mjs
+-- compare les deux.
 --
 -- Seule la condition de lecture (USING des politiques SELECT et ALL) change. Les politiques d'écriture gardent leur forme : elles jugent la
 -- ligne écrite, une à la fois. Les WITH CHECK écrits restent tels quels.
@@ -50,7 +51,7 @@ begin
   end if;
   vu := (select left(md5(string_agg(p.tablename || '/' || p.policyname || ':' || regexp_replace(p.qual, '\s+', ' ', 'g'), E'\n' order by p.tablename collate "C", p.policyname collate "C")), 20)
     from pg_policies p where p.schemaname = 'public' and p.cmd in ('SELECT', 'ALL') and p.tablename = any (tables));
-  if vu is distinct from 'f05f11d9aad6ad29a25b' and vu is distinct from '461eb1544a92001c0f94' then
+  if vu is distinct from 'f05f11d9aad6ad29a25b' and vu is distinct from '34b3509f32de135f79bf' then
     raise exception 'Migration 320 : les politiques de lecture ont changé depuis son écriture (empreinte %). Régénérer la migration, ne rien forcer.', vu;
   end if;
 end $$;
@@ -179,8 +180,8 @@ alter policy "lire les champs de son organisation" on champs_definitions using (
 
 alter policy "lire les clients" on clients using ((entite_id = any ((select entites_avec('clients.lire'))::uuid[])) and ((entite_id = any ((select entites_voit_tout())::uuid[])) or (cree_par = (select auth.uid())) or (exists (select 1 from dossiers d where (d.client_id = clients.id)))));
 
-alter policy "lire les réponses de la comptabilité" on comptabilite_reponses using (((entite_id = any ((select entites_membre())::uuid[])) or (split_part(cle, ':', 1) = 'part')) and comptabilite_fiche_visible(entite_id, cle));
-alter policy "répondre aux questions de la comptabilité" on comptabilite_reponses using ((entite_id = any ((select entites_avec('dossiers.ecrire'))::uuid[])) and comptabilite_fiche_visible(entite_id, cle));
+alter policy "lire les réponses de la comptabilité" on comptabilite_reponses using ((case split_part(cle, ':', 1) when 'paiement' then exists (select 1 from paiements p where p.id = split_part(comptabilite_reponses.cle, ':', 2)::uuid and p.entite_id = comptabilite_reponses.entite_id) when 'facture' then exists (select 1 from fiduciaire_factures f where f.reservation_id = split_part(comptabilite_reponses.cle, ':', 2)::uuid and f.entite_id = comptabilite_reponses.entite_id) when 'part' then exists (select 1 from banque_rapprochements b where b.id = split_part(comptabilite_reponses.cle, ':', 2)::uuid and coalesce(b.cible_entite_id, b.entite_id) = comptabilite_reponses.entite_id) else exists (select 1 from reservations_nets n where n.id = split_part(comptabilite_reponses.cle, ':', 2)::uuid and n.entite_id = comptabilite_reponses.entite_id) end));
+alter policy "répondre aux questions de la comptabilité" on comptabilite_reponses using ((entite_id = any ((select entites_avec('dossiers.ecrire'))::uuid[])) and (case split_part(cle, ':', 1) when 'paiement' then exists (select 1 from paiements p where p.id = split_part(comptabilite_reponses.cle, ':', 2)::uuid and p.entite_id = comptabilite_reponses.entite_id) when 'facture' then exists (select 1 from fiduciaire_factures f where f.reservation_id = split_part(comptabilite_reponses.cle, ':', 2)::uuid and f.entite_id = comptabilite_reponses.entite_id) when 'part' then exists (select 1 from banque_rapprochements b where b.id = split_part(comptabilite_reponses.cle, ':', 2)::uuid and coalesce(b.cible_entite_id, b.entite_id) = comptabilite_reponses.entite_id) else exists (select 1 from reservations_nets n where n.id = split_part(comptabilite_reponses.cle, ':', 2)::uuid and n.entite_id = comptabilite_reponses.entite_id) end));
 
 alter policy "lire la corbeille" on corbeille using (entite_id = any ((select entites_avec('dossiers.supprimer'))::uuid[]));
 
