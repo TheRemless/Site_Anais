@@ -61,7 +61,8 @@ const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schem
 // Les montants à confirmer d'un refus « montant_a_confirmer » de whatsapp-envoi (nombres seulement).
 const montantsLus = (lu) => (lu && Array.isArray(lu.a_confirmer) ? lu.a_confirmer.map(Number).filter((x) => Number.isFinite(x) && x > 0) : []);
 // `parts`, `a_rembourser`, `trop_percu` (migration 131) : la part du reçu imputée à chaque service payé sur place, calculée par la base.
-const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0, garde: Number(r.garde) || 0 } : dossier);
+// `devis_a_envoyer`, `facture_a_envoyer` (migration 281) : le dernier devis, la dernière facture ne sont pas encore partis (la liste n'a pas les documents).
+const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0, garde: Number(r.garde) || 0, devis_a_envoyer: !!r.devis_a_envoyer, facture_a_envoyer: !!r.facture_a_envoyer } : dossier);
 
 // Le catalogue (partenaires, tarifs, trajets et leurs nets) pèse l'essentiel de la lecture et ne change presque jamais : à la synchronisation de chaque minute on ne le relit
 // que s'il a changé (nombre de lignes, ou dernière modification des tables qui en ont une), ou au plus tard après un quart d'heure (les nets n'ont pas de date de modification).
