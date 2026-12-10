@@ -191,7 +191,8 @@ function ouvrirSaisie(existant = null) {
     ? { ...structuredClone(existant), valeurs: { ...(existant.valeurs || {}) } }
     : { type: depart.type, modele: depart.modele, valeurs: {}, marques: [marqueEntreprise], cible: "tout", sections: [], produits: [], lien: "aucun", lien_page: null, debut: new Date().toISOString(), fin: finProposee(depart.modele, {}, ajd), fermable: true, priorite: 2, actif: true };
   // Le libellé d'un lien vers une page est enregistré même quand il vient de la sortie : il ne compte comme écrit que s'il en diffère.
-  if (b.lien === "page" && b.valeurs.lien_libelle === libelleLien(b.lien_page, marques)) delete b.valeurs.lien_libelle;
+  if (b.lien === "page" && (b.valeurs.lien_auto || b.valeurs.lien_libelle === libelleLien(b.lien_page, marques))) delete b.valeurs.lien_libelle;
+  delete b.valeurs.lien_auto;
   let finManuelle = !!existant;
   const zoneApercu = h("div");
   // Seul le compteur est annoncé au lecteur d'écran ; l'aperçu, recréé à chaque frappe, ne l'est pas.

@@ -100,3 +100,10 @@ test("une proposition bloquée par une seule de ses fiches n'en retient aucune",
   assert.deepEqual(libres([part("c3", 500), part("c2", 300)], { commissions: [commission("c2", 300), commission("c3", 500, { devise: "CHF" })] }), [["c2", 300]]);
   assert.match(INDEX, /deja: dejaMap,\s+annulees,/);
 });
+
+test("la part d'un virement déjà validée sur une fiche ne se repropose pas sur la même fiche", async () => {
+  const { couplesValides, cleRefus } = await MOD();
+  assert.deepEqual(couplesValides([{ mouvement_id: "m1", cible: "commission", cible_id: "c", statut: "valide" }, { mouvement_id: "m2", cible: "commission", cible_id: "c", statut: "propose" }, { mouvement_id: "m3", cible: null, cible_id: null, statut: "valide" }]), [cleRefus("m1", "commission", "c")]);
+  assert.match(INDEX, /const interdits = new Set\(\[\.\.\.dejaRefusees, \.\.\.couplesValides\(deja\.data \|\| \[\]\)\]\);/);
+  assert.match(INDEX, /reglesDuCode\(\{[^}]*refusees: interdits \}\)/);
+});

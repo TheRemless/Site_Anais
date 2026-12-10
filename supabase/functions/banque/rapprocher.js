@@ -96,6 +96,8 @@ export function resteDesMouvements(mouvements, lignes = []) {
     .map((m) => ({ ...m, montant: (Math.sign(Number(m.montant)) * Math.max(0, Math.abs(c2(m.montant)) - (valide.get(m.id) || 0))) / 100 }))
     .filter((m) => m.montant !== 0);
 }
+// Les couples mouvement et fiche déjà validés : la base n'en accepte pas un second (migration 205), ils ne se proposent plus.
+export const couplesValides = (lignes = []) => lignes.filter((d) => d && d.statut === "valide" && d.cible_id).map((d) => cleRefus(d.mouvement_id, d.cible, d.cible_id));
 // Un service annulé, ou d'un dossier annulé, n'attend plus ni net ni commission.
 export const serviceActif = (r) => !!r && r.statut !== "annule" && !(r.dossiers && r.dossiers.annule);
 function totalParCible(lignes) {

@@ -190,8 +190,12 @@ export function ligneBandeau(b, aujourdhui, noms = {}) {
   const valeurs = { ...b.valeurs };
   // Libellé : celui d'Anaïs, sinon (page) celui de la sortie ; message WhatsApp et adresse libre seulement pour leur sorte de lien.
   const perso = String(valeurs.lien_libelle || "").trim();
-  if (b.lien === "page") valeurs.lien_libelle = perso || libelleLien(b.lien_page, noms);
-  else if (b.lien === "whatsapp" || b.lien === "url") perso ? (valeurs.lien_libelle = perso) : delete valeurs.lien_libelle;
+  // `lien_auto` : le libellé vient de la page, pas d'Anaïs. Une sortie renommée ou une autre page choisie ensuite le remplace.
+  delete valeurs.lien_auto;
+  if (b.lien === "page") {
+    valeurs.lien_libelle = perso || libelleLien(b.lien_page, noms);
+    if (!perso) valeurs.lien_auto = true;
+  } else if (b.lien === "whatsapp" || b.lien === "url") perso ? (valeurs.lien_libelle = perso) : delete valeurs.lien_libelle;
   else delete valeurs.lien_libelle;
   const msg = String(valeurs.lien_texte || "").trim();
   if (b.lien === "whatsapp" && msg) valeurs.lien_texte = msg;

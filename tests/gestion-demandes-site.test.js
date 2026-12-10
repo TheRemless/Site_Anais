@@ -604,3 +604,12 @@ test("bandeau : un libellé d'émojis accepté par Gestion arrive entier sur le 
   const lien = bandeauPublic({ lien: "url", texte: "x", debut: "2026-12-10T00:00:00Z", valeurs: { lien_url: "https://example.com/", lien_libelle: "🌊".repeat(40) } }).link;
   assert.equal(lien.label, "🌊".repeat(40));
 });
+
+test("bandeau : le libellé venu de la page se reconnaît, celui d'Anaïs reste le sien", () => {
+  const base = { type: "info", modele: "libre", valeurs: { texte_libre: "News" }, marques: ["secret"], cible: "tout", sections: [], produits: [], lien: "page", lien_page: "/tours/4-islands/", debut: "2026-12-10T00:00:00Z", fin: null, fermable: true, priorite: 2, actif: true };
+  const auto = ligneBandeau(base, AJD);
+  assert.equal(auto.valeurs.lien_auto, true);
+  const sien = ligneBandeau({ ...base, valeurs: { ...base.valeurs, lien_libelle: "Book now", lien_auto: true } }, AJD);
+  assert.ok(!("lien_auto" in sien.valeurs) && sien.valeurs.lien_libelle === "Book now");
+  assert.ok(!("lien_auto" in ligneBandeau({ ...base, lien: "aucun", valeurs: { ...base.valeurs, lien_auto: true } }, AJD).valeurs));
+});

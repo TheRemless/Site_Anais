@@ -19,7 +19,7 @@ import { debutMois } from "../assistant/budget.js";
 import { depasseLimiteDuJour, libererQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { ErreurXls, lireXls } from "./xls.js";
 import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
-import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, resteDesMouvements, serviceActif, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
+import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, resteDesMouvements, couplesValides, serviceActif, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
 import { choisirSouvenirs } from "../agent/memoire.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
 import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide, sceller } from "./secret.js";
@@ -362,7 +362,9 @@ Deno.serve(async (req) => {
     const comptesPartenaires = (prives.error ? [] : prives.data || []).map((p: any) => ({ partenaire_id: p.partenaire_id, partenaire: p.partenaires?.nom || "", chiffres: chiffresDe(p.banque) })).filter((p: any) => p.chiffres);
     const mouvements = resteDesMouvements((mv.data || []).map((m: any) => ({ ...m, montant: Number(m.montant) })), deja.data || []);
     const dejaRefusees = new Set((refusees.data || []).map((x: any) => cleRefus(x.mouvement_id, x.cible, x.cible_id || x.categorie)));
-    const { propositions, restants, utilise } = reglesDuCode({ mouvements, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], refusees: dejaRefusees });
+    // Ni refusé, ni déjà validé en partie sur le même mouvement : l'écran bloquerait la proposition et l'IA ne recevrait plus le virement.
+    const interdits = new Set([...dejaRefusees, ...couplesValides(deja.data || [])]);
+    const { propositions, restants, utilise } = reglesDuCode({ mouvements, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], refusees: interdits });
     let ia: any = { propositions: [], questions: [], ecartes: [] };
     let statutIa = "sans_ia";
     if (avecIa && restants.length) {
@@ -377,7 +379,7 @@ Deno.serve(async (req) => {
       const prompt = promptRapprochement({ mouvements: aEnvoyer, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], reponses: reps.data || [], souvenirs, devise: compte.devise, periode, refusees: dejaRefusees });
       const { lu } = await appelerClaude("banque", parametresAppel(prompt));
       statutIa = lu.ok ? "ok" : lu.statut;
-      if (lu.ok) ia = validerRapprochement(lu.valeur, { mouvements: aEnvoyer, candidats, categories: cats.data || [], utilise, refusees: dejaRefusees });
+      if (lu.ok) ia = validerRapprochement(lu.valeur, { mouvements: aEnvoyer, candidats, categories: cats.data || [], utilise, refusees: interdits });
     }
     // Écriture : un lot par proposition, puis le statut « propose » sur les mouvements concernés.
     const lignes: any[] = [];
