@@ -194,6 +194,9 @@ test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", a
   // seulement quand l'entreprise a la mémoire allumée et que l'écran sait montrer « Retenu » : sans cela, les listes sont celles d'avant.
   const listes = JSON.parse(apres);
   for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "retenir"), `${nom} sans retenir`);
+  // Écart voulu du 10.12.2026 (problèmes de l'Assistant, migration 290) : l'outil noter_probleme, ajouté de la même façon par outilsPour,
+  // seulement quand la fonction pose le carnet (ctx.noterProbleme). Les listes de base restent celles d'avant.
+  for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "noter_probleme"), `${nom} sans noter_probleme`);
   assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecPartenaire(avecActivite(avecSiegesSansPersonne(JSON.parse(attendu)))), null, 1));
   assert.doesNotMatch(apres, /Nani|Ana[iï]s|J[ée]r[ée]my|Zwald|Secret Travel|VIP Taxi|Krabi|Phuket|Phi Phi|Jai Tiki|Mr\. Brown/);
 });

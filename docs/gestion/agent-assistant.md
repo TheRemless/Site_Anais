@@ -181,6 +181,10 @@ Droits : la carte se propose avec `partenaires.ecrire` et `partenaires.prix` (si
 
 Les fichiers ne sont pas dans les messages : ils vivent dans la table `agent_fichiers` (migration 55), une ligne par fichier, lisible seulement par la personne de la conversation (mêmes règles que la conversation). Le message garde un bloc `{ type: "fichier", id, nom, media_type, taille }` : le fil s'affiche sans télécharger les fichiers et un clic sur une vignette ouvre le fichier. Un fichier est supprimé **au plus tard 30 jours après l'envoi** (`purger_agent_fichiers`, appelée à chaque échange) ou avec sa conversation (90 jours sans message, ou « Supprimer »), au premier des deux. Passé ce délai, l'agent sait qu'il y avait un fichier mais ne le voit plus. La sauvegarde automatique de la base (copie locale chiffrée) contient les fichiers présents le jour de la sauvegarde. En démonstration, seuls le nom et le type sont gardés.
 
+## Problèmes signalés (migration 290, 10.12.2026)
+
+Outil `noter_probleme`, capture d'un désaccord et carte écartée : voir « Quand on lui dit qu'il se trompe » dans `assistant-ia.md` et la méthode de correction dans `assistant-incidents.md`. Code : `supabase/functions/agent/incidents.js` (copie `src/gestion/js/agent-incidents.mjs`).
+
 ## Fichiers
 
 | Fichier | Rôle |

@@ -1117,6 +1117,21 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error) return fonctionAbsente(error) ? { ok: true } : { ok: false, raison: "erreur" };
       return data || { ok: false };
     },
+    // Les problèmes de l'Assistant (migration 290) : lus selon la base (l'éditeur tout, les autres leurs discussions). { absente: true } tant que la
+    // migration manque, null si la lecture échoue.
+    async incidentsAssistant() {
+      const { data, error } = await sb.from("assistant_incidents").select("*").order("cree_le", { ascending: false }).limit(300);
+      if (error) return error.code === "42P01" || error.code === "PGRST205" ? { absente: true } : null;
+      return data || [];
+    },
+    async incidentAssistantNoter(id, { etat = null, cause = null, pr = null } = {}) {
+      const { data, error } = await sb.rpc("incident_assistant_noter", { p_id: id, p_etat: etat, p_cause: cause, p_pr: pr });
+      return error ? { erreur: error.code === "42501" ? "droit" : "base" } : data || { erreur: "base" };
+    },
+    async incidentAssistantSupprimer(id) {
+      const { data, error } = await sb.rpc("incident_assistant_supprimer", { p_id: id });
+      return error ? { erreur: error.code === "42501" ? "droit" : "base" } : data || { erreur: "base" };
+    },
     // « Écarter » : seulement une carte encore proposée, que personne d'autre ne valide en ce moment. Sans la migration : la mise à jour d'avant.
     async agentEcarterCarte(id) {
       const { data, error } = await sb.rpc("ecarter_agent_carte", { p_carte: id });

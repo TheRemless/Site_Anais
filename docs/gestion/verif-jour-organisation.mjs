@@ -436,6 +436,9 @@ const INSTANT = {
   retour_envoyer: "horodatage", retour_etat: "horodatage", retour_notifier: "horodatage", retour_preciser: "horodatage", retour_regle: "horodatage", retour_repondre: "horodatage",
   retour_ticket: "horodatage", usage_accepter: "horodatage", usage_effacer: "horodatage", usage_envoyer: "horodatage", usage_pause: "horodatage", usage_retirer: "horodatage",
   usage_synthese: "purge", purger_usage: "purge",
+  // Problèmes de l'Assistant (migration 290) : horodatage d'un incident et de son état ; fenêtre de 2 heures qui regroupe les signaux et
+  // 40 incidents par personne sur 24 heures, en temps absolu.
+  assistant_incident_ecrire: "purge", noter_incident_assistant: "purge", incident_assistant_noter: "horodatage",
   banque_redecouper: "horodatage",
   banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   // Migration 215 : la même borne de 365 jours que la purge de l'assistant, pour ne pas archiver ce que la purge supprime.

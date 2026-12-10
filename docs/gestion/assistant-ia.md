@@ -98,6 +98,30 @@ Pour mesurer l'assistant avant et après chaque changement, et demain l'agent co
 
 Les résultats et transcriptions sont dans `~/Desktop/Gestion-Test/eval-assistant/resultats/` (`report.html`).
 
+## Quand on lui dit qu'il se trompe (migration 290, 10.12.2026)
+
+L'Assistant garde chaque problème pour qu'il soit corrigé. Trois entrées, un seul **incident** (les signaux d'une même discussion à moins de 2 heures les uns des autres se regroupent) :
+
+| Entrée | Ce qui la déclenche | Source notée |
+|---|---|---|
+| Outil `noter_probleme` | La personne dit qu'une carte ou une réponse est fausse, ou l'Assistant le voit lui-même. Il note ce qui était faux et ce qui était attendu, le dit en une phrase puis corrige | « Signalé à l'Assistant » |
+| Capture du serveur | Un message court qui conteste clairement (« ce n'est pas un bateau », « pourquoi tu n'as pas mis le prix »), dans une discussion qui a une carte de moins de 7 jours (`desaccordClair`, `supabase/functions/agent/incidents.js`) | « Contesté dans la discussion » |
+| Carte écartée | Quel que soit le chemin (Écarter, Réessayer), un déclencheur de la base | « Carte écartée » |
+
+Une carte déjà validée puis contestée prend la source « Validée puis contestée ». L'Assistant n'écrit toujours rien d'autre sans carte validée : l'incident est une note sur ses propres fautes.
+
+**Ce qui est gardé** : la personne, l'entreprise, ses premiers mots, ce que l'Assistant a compris, une copie des cartes concernées et de leurs avertissements (sans net, commission ni marge ; d'une carte d'argent, le titre seul), les IBAN et longs numéros masqués. 40 incidents par personne et par jour au plus.
+
+**Qui le voit** : l'éditeur (`peut_voir_retours()`), dans **Boîte > Assistant** avec un compteur, et une notification « Un problème de l'Assistant à regarder » (l'entreprise seulement, jamais le message ; pas à l'auteur). Les autres ne lisent un incident que s'ils lisent sa discussion. L'incident part avec sa discussion (90 jours, effacement d'un client, suppression).
+
+**Corriger** : `docs/gestion/assistant-incidents.md` (export, enquête, cas de rejeu, « Vérifié » seulement quand le cas passe). Rien ne part vers GitHub.
+
+**Banc de rejeu** : `tests/assistant-rejeu/`, `npm run rejeu` (aussi dans `npm test`). Chaque cas part du message d'une personne, passe par `executer`, l'écran réel sur la démonstration et compare la réservation écrite champ par champ. Quatre cas de départ : le tour par la route avec chauffeur (PR 517), la dépose perdue d'une carte « dossier » (PR 332), « 6900 public, 6000 net » (PR 516), le siège bébé qui ajoutait un bébé (PR 402). Avec le vrai modèle, à la main : `ANTHROPIC_API_KEY=… npm run rejeu:modele` (1 $ au plus, `--plafond`, `--cas`, `--modele`).
+
+**Mise en service**, avec le oui de Jérémy, dans cet ordre : migration 290 (après les 133, 177, 262, 275 et 278), déploiement des fonctions `agent` et de celles qui embarquent son code (`scripts/deployer-gestion.sh --essai` en dit la liste), puis le site. Sans la migration, rien n'est noté et l'Assistant le dit.
+
+Pour la démonstration : une carte écartée ou un message de reproche créent l'incident dans le navigateur ; la Boîte se voit avec « Éditeur du logiciel ».
+
 ## Données qui partent chez Anthropic
 
 | Usage | Envoyé | Jamais envoyé |

@@ -4754,6 +4754,7 @@ import { EN_AUJOURDHUI } from "./i18n-en-aujourdhui.mjs"; for (const [k, v] of O
 import { EN_FICHE } from "./i18n-en-fiche.mjs"; for (const [k, v] of Object.entries(EN_FICHE)) if (!(k in EN)) EN[k] = v; // fiche dossier : annulation en une fenêtre, argent (06.12.2026)
 import { EN_ASSISTANT_REFONTE } from "./i18n-en-assistant-refonte.mjs"; for (const [k, v] of Object.entries(EN_ASSISTANT_REFONTE)) if (!(k in EN)) EN[k] = v; // Assistant : annulation groupée, rappels de demain, avis de météo, défaire (refonte du 06.12.2026)
 import { EN_RETOURS } from "./i18n-en-retours.mjs"; for (const [k, v] of Object.entries(EN_RETOURS)) if (!(k in EN)) EN[k] = v; // Signaler, retours et journal d'usage (06.12.2026)
+import { EN_INCIDENTS } from "./i18n-en-incidents.mjs"; for (const [k, v] of Object.entries(EN_INCIDENTS)) if (!(k in EN)) EN[k] = v; // problèmes de l'Assistant (migration 290)
 import { EN_LISTES } from "./i18n-en-listes.mjs"; for (const [k, v] of Object.entries(EN_LISTES)) if (!(k in EN)) EN[k] = v; // listes et écrans secondaires (refonte, 06.12.2026)
 import { EN_FIDELE_COQUE } from "./i18n-en-fidele-coque.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_COQUE)) if (!(k in EN)) EN[k] = v; // refonte fidèle : coque, barre latérale, barres du haut et du bas, Plus
 import { EN_FIDELE_AUJ } from "./i18n-en-fidele-aujourdhui.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_AUJ)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Aujourd'hui, Feuille du jour, Semaine, Point du soir

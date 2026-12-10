@@ -121,7 +121,7 @@ export function effacementLocal({ data, utilisateur, organisation, editrice, res
     for (const p of (copie.pieces || []).filter((x) => ids.has(x.dossier_id))) delete (copie.fichiers || {})[p.chemin];
     retirer("pieces", (p) => ids.has(p.dossier_id));
     for (const t of ["whatsapp_messages", "whatsapp_notes", "whatsapp_propositions", "whatsapp_brouillons"]) retirer(t, (l) => vs.has(l.conversation_id));
-    for (const t of ["agent_messages", "agent_cartes", "agent_fichiers"]) retirer(t, (l) => fils.has(l.conversation_id));
+    for (const t of ["agent_messages", "agent_cartes", "agent_fichiers", "assistant_incidents"]) retirer(t, (l) => fils.has(l.conversation_id));
     retirer("agent_conversations", (c) => fils.has(c.id));
     retirer("agent_memoire", (m) => cs.has(m.client_id));
     retirer("demandes_site", (d) => ids.has(d.dossier_id) || (ents.has(d.entite_id) && ((telsSeuls.some((t) => memeTel(t, d.telephone)) && mots(d.nom).length > 1 && nomme(d.nom)) || noms.some((n) => simple(n) === simple(d.nom)))));
