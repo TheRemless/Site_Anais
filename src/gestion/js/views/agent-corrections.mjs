@@ -148,7 +148,8 @@ export async function preparer(c) {
       if (attendu && !attendu.retiree && attendu.montant_vente !== null) apres.montant_vente = attendu.montant_vente;
     }
     documents = s.changements.map(({ doc, suite }) => ({ id: doc.id, vu: doc.updated_at || "-", contenu: suite }));
-    reste = resteApresCorrection(docs, ligne, colonnesChangees(ligne, apres), s, Object.keys(service));
+    // Une option retirée change le total : un écart avec le montant vendu est dit aussi.
+    reste = resteApresCorrection(docs, ligne, colonnesChangees(ligne, apres), s, [...Object.keys(service), ...(s.retirees.length ? ["montant_vente"] : [])]);
     for (const { doc, suite } of s.changements) factures.push({ type: doc.type, envoye: !!doc.envoye_le, avant: formatMontant(totaux(doc.contenu).net, doc.contenu.devise || reglages().devise), apres: formatMontant(totaux(suite).net, doc.contenu.devise || reglages().devise) });
     if (documents.length && !permis(ligne.entite_id, "documents.ecrire")) return { ok: false, motif: tr("Ce service figure sur la facture, et votre rôle ne permet pas de la modifier : la modification n'est pas enregistrée.") };
   }

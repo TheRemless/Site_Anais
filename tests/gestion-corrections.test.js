@@ -373,6 +373,8 @@ test("autre partenaire avec une option retirée : le montant suit la facture seu
     const r = await proposer("proposer_correction", correction({ ref: ref("R", m.resa.id), changements: [{ champ: "partenaire", valeur: autre.nom }] }));
     assert.ok(r.carte, JSON.stringify(r.contenu));
     const c = await poser(r.carte);
+    const prep = await V.preparer(c);
+    assert.equal(prep.reste.ecarts.some((x) => /6.000/.test(x) && /6.900/.test(x)), montant === 6000, `${quoi} : l'écart restant est dit (${JSON.stringify(prep.reste)})`);
     const fait = await V.ecrireCorrection(c, ctxEcran);
     assert.equal(fait.ok, true, `${quoi} : ${fait.motif}`);
     assert.equal(brut().reservations.find((y) => y.id === m.resa.id).montant_vente, attendu, quoi);
