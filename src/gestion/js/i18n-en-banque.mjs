@@ -278,7 +278,7 @@ export const EN_BANQUE = {
   "La base a refusé l'enregistrement : rien n'a été changé. Rechargez l'écran et réessayez.": "The database refused the save: nothing was changed. Reload the screen and try again.",
   "compte de {entreprise}": "account of {entreprise}",
   "Chercher une fiche": "Search for a record",
-  "Partenaire, dossier, client ou montant": "Partner, booking, client or amount",
+  "Partenaire, dossier, montant…": "Partner, booking, amount…",
   "Lecture des paiements…": "Reading payments…",
   "Aucune fiche ne correspond à cette recherche.": "No record matches this search.",
   "Aucun paiement de client enregistré autour de cette date. Enregistrez-le dans le dossier, puis revenez ici.": "No client payment recorded around this date. Record it in the booking, then come back here.",

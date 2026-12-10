@@ -51,6 +51,25 @@ export function commissionDossier(reservations, netDe) {
 const envoye = (r, cle) => !!(r.details && r.details.envois && r.details.envois[cle]);
 const voucherAEnvoyer = (x) => !envoye(x.reservation, "client") || !!(x.envoi && x.envoi.modifie);
 
+// Devis et facture d'un dossier, pour la liste, qui n'a pas ses documents (ils se chargent à l'ouverture du dossier). Sans eux : ce que la base
+// tient (dossiers.devis_envoye_le et a_facture ; dossiers_resume.devis_a_envoyer et facture_a_envoyer, migration 281). Dossier déjà ouvert : les
+// documents chargés, plus récents que le résumé lu à l'ouverture. Dans les deux cas, le DERNIER devis et la DERNIÈRE facture, comme la base.
+// `r` : le résumé de calc.mjs. Avant la migration 281, les deux colonnes manquent : aucun envoi n'est proposé, mais une facture existante compte.
+export function piecesDossier(r) {
+  const d = r.dossier;
+  if (r.documents.length || r.paiements.length) {
+    const rang = (x) => `${x.date_emission || ""} ${x.created_at || ""}`;
+    const dernier = (type) => r.documents.filter((x) => x.type === type).sort((a, b) => rang(a).localeCompare(rang(b))).pop() || null;
+    const devis = dernier("devis");
+    const facture = dernier("facture");
+    const aEnvoyer = [devis, facture].find((x) => x && !x.envoye_le);
+    return { avecDevis: !!devis, devisEnvoye: !!(devis && devis.envoye_le), facture: !!facture, aEnvoyer: aEnvoyer ? { type: aEnvoyer.type } : null };
+  }
+  const devisEnvoye = !!d.devis_envoye_le;
+  const aEnvoyer = d.devis_a_envoyer ? "devis" : d.facture_a_envoyer ? "facture" : null;
+  return { avecDevis: devisEnvoye || !!d.devis_a_envoyer, devisEnvoye, facture: !!d.a_facture, aEnvoyer: aEnvoyer ? { type: aEnvoyer } : null };
+}
+
 // La prochaine chose à faire, une seule, dans l'ordre où elle se présente.
 //   ZTP : envoyer le document pas encore envoyé, renvoyer la facture modifiée depuis son envoi, noter l'acceptation du devis, créer la facture dès l'acompte reçu, enregistrer un paiement.
 //   Secret et Taxi (`excursions`) : envoyer le voucher, puis envoyer la facture et enregistrer un paiement. Le dossier n'entre dans l'outil
