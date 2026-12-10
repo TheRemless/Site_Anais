@@ -1855,14 +1855,15 @@ async function partenaireHorsCatalogue(s, { p, t, ctx, entreprise, avert }) {
 async function decisionsDeLaCarte(s, { p, t, ctx, entreprise, avert }) {
   const ligne = p || t;
   const lu = texte(s.partenaire, 80);
-  const courses = estCourse(fonctionnementDuService(ctx, entreprise));
+  const fonctionnement = fonctionnementDuService(ctx, entreprise);
+  const courses = estCourse(fonctionnement);
   let partenaire = null;
   if (ligne && lu && !courses) {
     const cible = (entreprise && entreprise.entite_id) || ligne.entite_id || (entrepriseActive(ctx) || {}).id || null;
     partenaire = partenaireDepuisNom(lu, ((await ctx.charger("partenaires")) || []).filter((x) => x && x.actif !== false && (!cible || x.entite_id === cible)));
     if (!partenaire) avert.push("partenaire_a_verifier");
   }
-  const decisions = decisionsDuService(s, { courses, partenaire, ligne, voitPartenaires: (ctx.permissions || []).includes(DROIT_PARTENAIRES) });
+  const decisions = decisionsDuService(s, { courses, surMesure: fonctionnement === "sur_mesure", partenaire, ligne, voitPartenaires: (ctx.permissions || []).includes(DROIT_PARTENAIRES) });
   // Chez Taxi, hors catalogue : la course est celle du chauffeur réglé, un nom lu dans la conversation n'est pas une décision.
   return courses && !ligne ? { ...decisions, partenaire_id: undefined, partenaire_nom: undefined } : decisions;
 }

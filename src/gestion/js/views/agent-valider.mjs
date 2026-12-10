@@ -1,7 +1,7 @@
 // Validation des cartes de l'onglet Assistant (sorti de views/agent.mjs, relecture de la PR 332, pour que les tests passent par ce code) :
 // la préparation d'une carte « dossier » pour la fiche de création, le chauffeur, le règlement et le lieu d'une carte « reservation »,
 // l'enregistrement d'une réservation par la fenêtre habituelle (cachée), et la carte « dossier » de l'espace unifié (deux dossiers liés).
-import { etat, reglages, reglagesDe, nomPartenaire, modeTaxi, modifier, chargerDossier, supprimer as supprimerLigne, changerEntite, permissionsDe, partageClientsPermis } from "../etat.mjs";
+import { etat, reglages, reglagesDe, nomPartenaire, modeTaxi, modifier, chargerDossier, supprimer as supprimerLigne, changerEntite, permissionsDe, partageClientsPermis, modeExcursions } from "../etat.mjs";
 import { modal, toast } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { propositionDepuisCarte, reservationDepuisCarte, chauffeurCarte, payeSurPlaceCarte } from "../agent-calc.mjs";
@@ -14,6 +14,7 @@ import { partenaireDeTaxi, chauffeurRegle } from "../voucher-rapide-calc.mjs";
 import { planCreation, creerDossiersLies, lierDossiers } from "../espace-unifie-calc.mjs";
 import { valeursService, appliquerAReservation } from "../decisions-service-calc.mjs";
 import { estTaxi } from "../taxi-calc.mjs";
+import { departModele } from "../modeles-metier.mjs";
 
 const changerSansNaviguer = (id) => etat.entiteId !== id && changerEntite(id, { naviguer: false });
 
@@ -157,15 +158,17 @@ export async function validerUnifie(c, { donnees = c.donnees, libelleEntreprise 
 }
 
 
+// Une agence d'excursions (le fonctionnement du modèle « tour_agency »), pour l'entreprise qui n'est pas à l'écran.
+const faitDesExcursions = (r) => r.fonctionnement === departModele("tour_agency").reglages.fonctionnement;
 // Le contexte des décisions d'une carte (lot D), dans une entreprise : la sienne quand elle n'est pas l'active (carte unifiée, service d'un
 // dossier de l'autre entreprise).
 export function contexteDecisions(entiteId = null) {
-  if (!entiteId || entiteId === etat.entiteId) return { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null };
+  if (!entiteId || entiteId === etat.entiteId) return { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null };
   const de = (n) => (etat.brut[n] || []).filter((x) => !x.entite_id || x.entite_id === entiteId);
   const r = reglagesDe(entiteId) || {};
   const courses = estTaxi(r);
   const partenaires = de("partenaires");
-  return { prestations: de("prestations"), trajets: de("trajets"), partenaires, courses, chauffeur: courses ? partenaireDeTaxi(partenaires, chauffeurRegle(r)) : null };
+  return { prestations: de("prestations"), trajets: de("trajets"), partenaires, courses, sur_mesure: !courses && !faitDesExcursions(r), chauffeur: courses ? partenaireDeTaxi(partenaires, chauffeurRegle(r)) : null };
 }
 
 // La réservation d'une carte « reservation », avec les décisions qu'elle montre (`donnees` : celles de la carte telle que l'écran la montre).

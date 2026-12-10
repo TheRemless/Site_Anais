@@ -264,7 +264,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   const lignesDuService = (sv, offre) => appliquerAuxLignes(lignesBrutesDuService(sv, offre), valeursDeFiche(sv, offre), contexteDecisions());
 
   // ---- Les décisions d'un service venu d'une carte de l'Assistant (lot D) --------------------------------------------------------
-  const contexteDecisions = () => ({ prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null });
+  const contexteDecisions = () => ({ prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null });
   // Le service de la fiche vu comme un service de carte : son offre (ou la ligne prise dans la base), ses lieux, son libellé.
   function serviceCarte(sv, offre) {
     const ligne = sv.lignesCustom && !sv.ligneLibre && !sv.ligneRetour ? sv.lignesCustom.find((l) => l.prestation_id || l.trajet_id) : null;
