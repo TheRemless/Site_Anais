@@ -677,6 +677,35 @@
   "preparer_releve_fiduciaire(uuid,text,date)": [
    "authenticated"
   ],
+  "prix_site_ecrire(uuid,jsonb)": [
+   "authenticated"
+  ],
+  "prix_site_entites(uuid)": [],
+  "prix_site_gere(uuid)": [],
+  "prix_site_hook(text)": [],
+  "prix_site_lancer(uuid)": [],
+  "prix_site_nom(uuid)": [],
+  "prix_site_ouvrir()": [
+   "authenticated"
+  ],
+  "prix_site_publier(uuid,bigint,uuid,uuid,text[])": [
+   "authenticated"
+  ],
+  "prix_site_publies(uuid)": [
+   "anon",
+   "authenticated"
+  ],
+  "prix_site_reconstruire(uuid)": [
+   "authenticated"
+  ],
+  "prix_site_reecrire(uuid,jsonb)": [
+   "authenticated"
+  ],
+  "prix_site_reponse(bigint)": [],
+  "prix_site_revenir(uuid,uuid,bigint)": [
+   "authenticated"
+  ],
+  "prix_site_verrou(uuid)": [],
   "prochain_numero_ref(uuid,integer,integer)": [
    "authenticated"
   ],
