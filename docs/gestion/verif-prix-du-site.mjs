@@ -49,12 +49,12 @@ const U = {};
 const ORG = "00000000-0000-0000-0000-00000000a000";
 const AUTRE = "00000000-0000-0000-0000-00000000b000";
 await db.exec(`insert into organisations (id, nom) values ('${AUTRE}', 'Autre agence')`);
-for (const k of ["nani", "admin2", "root", "secretSeul", "editrice", "fiduciaire", "ztp", "ailleurs"]) U[k] = (await un("insert into auth.users (email) values ($1) returning id", [k + "@test"])).id;
+for (const k of ["admin1", "admin2", "root", "secretSeul", "editrice", "fiduciaire", "ztp", "ailleurs"]) U[k] = (await un("insert into auth.users (email) values ($1) returning id", [k + "@test"])).id;
 await db.exec(`update profils set organisation_id = '${ORG}', nom = split_part(email, '@', 1) where user_id <> '${U.ailleurs}'`);
 await db.exec(`update profils set super_admin = true where user_id = '${U.root}'`);
 await db.exec(`insert into roles (entite_id, nom, portee, permissions) values ('${ent.secret}', 'Fiduciaire', 'toute', array['clients.lire','dossiers.lire','dossiers.ecrire','partenaires.lire','fiduciaire.preparer'])`);
 const membre = (u, s, role) => db.exec(`insert into membres values ('${U[u]}', '${ent[s]}', (select id from roles where entite_id = '${ent[s]}' and nom = '${role}'))`);
-for (const u of ["nani", "admin2"]) { await membre(u, "secret", "Administrateur"); await membre(u, "taxi", "Administrateur"); }
+for (const u of ["admin1", "admin2"]) { await membre(u, "secret", "Administrateur"); await membre(u, "taxi", "Administrateur"); }
 await membre("secretSeul", "secret", "Administrateur");
 await membre("editrice", "secret", "Éditeur"); await membre("editrice", "taxi", "Éditeur");
 await membre("fiduciaire", "secret", "Fiduciaire"); await membre("fiduciaire", "taxi", "Éditeur");
@@ -97,7 +97,7 @@ const version = (etat, cle) => (etat.choix.find((c) => c.cle === cle) || {}).ver
 
 ok(JSON.stringify(await publies()) === JSON.stringify({ version: 1, lignes: {}, phrases: {}, publication: null }) || ((await publies()).publication === null && Object.keys((await publies()).lignes).length === 0), "jamais publié : le public reçoit une publication vide");
 for (const t of ["prix_sites", "prix_site_choix", "prix_site_phrases", "prix_site_publications"]) {
-  ok((await essaie("anon", null, `select 1 from ${t}`)).ok === false && (await essaie("authenticated", U.nani, `select 1 from ${t}`)).ok === false, `${t} : ni le public ni une administratrice ne lisent la table`);
+  ok((await essaie("anon", null, `select 1 from ${t}`)).ok === false && (await essaie("authenticated", U.admin1, `select 1 from ${t}`)).ok === false, `${t} : ni le public ni une administratrice ne lisent la table`);
 }
 ok((await essaie("anon", null, "select prix_site_ouvrir()")).ok === false, "anon n'ouvre pas l'écran");
 for (const [u, quoi] of [["secretSeul", "administratrice de Secret seulement"], ["editrice", "éditrice (sans « Modifier les réglages »)"], ["fiduciaire", "rôle qui prépare la fiduciaire"], ["ztp", "administratrice de Zwald"], ["ailleurs", "autre agence"]]) {
@@ -105,18 +105,18 @@ for (const [u, quoi] of [["secretSeul", "administratrice de Secret seulement"], 
   const r = await poser(u, [{ cle: K.adulte, lu: 0, mode: "masque" }]);
   ok(!r.ok && r.code === "42501", `${quoi} : écriture refusée (${r.err})`);
 }
-ok((await essaie("authenticated", U.nani, "select prix_site_gere($1)", [S])).ok === false && (await essaie("authenticated", U.nani, "select prix_site_lancer(gen_random_uuid())")).ok === false, "les fonctions internes ne s'appellent pas par l'API");
-let e = await ouvrir("nani");
+ok((await essaie("authenticated", U.admin1, "select prix_site_gere($1)", [S])).ok === false && (await essaie("authenticated", U.admin1, "select prix_site_lancer(gen_random_uuid())")).ok === false, "les fonctions internes ne s'appellent pas par l'API");
+let e = await ouvrir("admin1");
 ok(e && e.site === S && e.rev === 0 && e.publication === null && e.entites.length === 2 && e.choix.length === 0 && e.branche === false, "l'administratrice des deux entreprises ouvre le site, brouillon vide, build non branché");
 ok((await ouvrir("root")).site === S, "l'administratrice générale aussi");
 
 // ---------- Choisir : la base relit le tarif ----------
-let r = await poser("nani", [{ cle: K.adulte, lu: 0, mode: "gestion", prestation: T.adulte, attendu: 1000, montant: 1 }]);
+let r = await poser("admin1", [{ cle: K.adulte, lu: 0, mode: "gestion", prestation: T.adulte, attendu: 1000, montant: 1 }]);
 ok(r.ok && r.v.rev === 1 && r.v.rev_avant === 0, `choisir « Gestion » (${r.err || ""})`);
 e = r.v;
-ok(e.choix[0].montant === 1000 && e.choix[0].vu_gestion === 1000 && e.choix[0].par === "nani" && e.choix[0].a_moi === true, "le montant vient du tarif, pas de l'écran, « modifié par » est noté");
+ok(e.choix[0].montant === 1000 && e.choix[0].vu_gestion === 1000 && e.choix[0].par === "admin1" && e.choix[0].a_moi === true, "le montant vient du tarif, pas de l'écran, « modifié par » est noté");
 const refus = async (geste, motif, msg) => {
-  const x = await poser("nani", [{ cle: "ile-test|Refus|Adult", lu: 0, ...geste }]);
+  const x = await poser("admin1", [{ cle: "ile-test|Refus|Adult", lu: 0, ...geste }]);
   ok(!x.ok && x.err.includes(motif), `${msg} (${x.err || "accepté"})`);
 };
 await refus({ mode: "gestion", prestation: T.adulte, attendu: 900 }, "tarif_bouge", "tarif différent de ce que l'écran montrait");
@@ -129,48 +129,48 @@ await refus({ mode: "gestion", prestation: T.ailleurs, attendu: 1000 }, "tarif_a
 await refus({ mode: "gestion", attendu: 1000 }, "tarif_absent", "ligne sans tarif");
 for (const m of [0, -5, 12.5, "1000", null, 10000001]) await refus({ mode: "autre", montant: m }, "montant", `montant ${JSON.stringify(m)} refusé`);
 await refus({ mode: "gratuit" }, "demande", "mode inconnu");
-r = await poser("nani", [{ cle: "sans-barre", lu: 0, mode: "masque" }]);
+r = await poser("admin1", [{ cle: "sans-barre", lu: 0, mode: "masque" }]);
 ok(!r.ok && r.err.includes("demande"), "clé mal formée refusée");
-r = await poser("nani", [{ cle: K.autre, lu: 0, mode: "autre", montant: 6500 }, { cle: "ile-test|Refus|Adult", lu: 0, mode: "autre", montant: -1 }]);
-ok(!r.ok && !(await ouvrir("nani")).choix.some((c) => c.cle === K.autre), "un seul refus dans un envoi : rien n'est écrit");
+r = await poser("admin1", [{ cle: K.autre, lu: 0, mode: "autre", montant: 6500 }, { cle: "ile-test|Refus|Adult", lu: 0, mode: "autre", montant: -1 }]);
+ok(!r.ok && !(await ouvrir("admin1")).choix.some((c) => c.cle === K.autre), "un seul refus dans un envoi : rien n'est écrit");
 
 // ---------- Brouillon partagé et collègue ----------
-e = (await poser("nani", [{ cle: K.enfant, lu: 0, mode: "autre", montant: 650, prestation: T.enfant }, { cle: K.taxi, lu: 0, mode: "autre", montant: 2500, about: true, prestation: T.taxi }])).v;
+e = (await poser("admin1", [{ cle: K.enfant, lu: 0, mode: "autre", montant: 650, prestation: T.enfant }, { cle: K.taxi, lu: 0, mode: "autre", montant: 2500, about: true, prestation: T.taxi }])).v;
 const vuParAdmin2 = await ouvrir("admin2");
-ok(vuParAdmin2.choix.length === 3 && vuParAdmin2.choix.every((c) => c.par === "nani" && c.a_moi === false), "l'autre administratrice voit le même brouillon, « modifié par » nani");
+ok(vuParAdmin2.choix.length === 3 && vuParAdmin2.choix.every((c) => c.par === "admin1" && c.a_moi === false), "l'autre administratrice voit le même brouillon, « modifié par » admin1");
 r = await poser("admin2", [{ cle: K.enfant, lu: version(vuParAdmin2, K.enfant), mode: "demande" }]);
 ok(r.ok, "l'autre administratrice change une ligne");
-r = await poser("nani", [{ cle: K.enfant, lu: version(e, K.enfant), mode: "autre", montant: 700 }]);
+r = await poser("admin1", [{ cle: K.enfant, lu: version(e, K.enfant), mode: "autre", montant: 700 }]);
 ok(!r.ok && r.err.includes("prix_site:collegue"), "la première, qui n'a pas vu ce changement, est refusée avec la raison");
-r = await poser("nani", [{ cle: K.adulte, lu: version(e, K.adulte), mode: "gestion", prestation: T.adulte, attendu: 1000 }]);
+r = await poser("admin1", [{ cle: K.adulte, lu: version(e, K.adulte), mode: "gestion", prestation: T.adulte, attendu: 1000 }]);
 ok(r.ok && r.v.rev_avant !== e.rev, "une autre ligne passe, et la réponse dit qu'un collègue est passé entre-temps");
 e = r.v;
 ok(e.choix.find((c) => c.cle === K.enfant).par === "admin2" && e.choix.find((c) => c.cle === K.enfant).montant === null, "sur demande : aucun montant gardé");
-r = await publier("nani", vuParAdmin2);
+r = await publier("admin1", vuParAdmin2);
 ok(!r.ok && r.err.includes("collegue"), "publier un état dépassé est refusé");
 
 // ---------- Phrases ----------
 const P1 = { id: "ile-test#seo.metaDescription", source: "Island trip. From 700 THB." };
-r = await reecrire("nani", [{ ...P1, texte: "Island trip, price on request.", lu: 0 }]);
-ok(r.ok && r.v.phrases.length === 1 && r.v.phrases[0].par === "nani", `phrase réécrite (${r.err || ""})`);
+r = await reecrire("admin1", [{ ...P1, texte: "Island trip, price on request.", lu: 0 }]);
+ok(r.ok && r.v.phrases.length === 1 && r.v.phrases[0].par === "admin1", `phrase réécrite (${r.err || ""})`);
 e = r.v;
 ok(!(await reecrire("admin2", [{ ...P1, texte: "Autre", lu: 0 }])).ok, "phrase déjà réécrite par un collègue : refusée sans la bonne version");
-r = await reecrire("nani", [{ id: "x#lead", source: "Même texte.", texte: "Même texte.", lu: 0 }]);
+r = await reecrire("admin1", [{ id: "x#lead", source: "Même texte.", texte: "Même texte.", lu: 0 }]);
 ok(r.ok && r.v.phrases.length === 1, "un texte identique à l'original n'est pas une réécriture");
-const trop = await reecrire("nani", [{ id: "y#lead", source: "From 700 THB.", texte: "x".repeat(1001), lu: 0 }]);
+const trop = await reecrire("admin1", [{ id: "y#lead", source: "From 700 THB.", texte: "x".repeat(1001), lu: 0 }]);
 ok(!trop.ok && trop.err.includes("phrase_longue"), "au-delà de 1 000 caractères : refusée (le site l'écarterait)");
 e = r.v;
 
 // ---------- Publier ----------
-r = await publier("nani", e, { phrases: [P1.id, "absente#lead"] });
+r = await publier("admin1", e, { phrases: [P1.id, "absente#lead"] });
 ok(!r.ok && r.err.includes("prix_site:phrase:absente#lead"), "une phrase à réécrire non réécrite bloque la publication");
 ok((await publies()).publication === null && (await appels()) === 0, "rien n'est parti");
 const D1 = demande();
-r = await publier("nani", e, { phrases: [P1.id], d: D1 });
+r = await publier("admin1", e, { phrases: [P1.id], d: D1 });
 ok(r.ok && r.v.publication && r.v.publication.build === "non_branche" && (await appels()) === 0, `publication enregistrée, build non branché sans secret (${r.err || ""})`);
 const pub1 = r.v;
-ok(pub1.publication.par === "nani" && pub1.historique.length === 1 && pub1.historique[0].changements.length === 4, "historique : qui, quand, quoi (3 lignes et une phrase)");
-r = await publier("nani", e, { phrases: [P1.id], d: D1 });
+ok(pub1.publication.par === "admin1" && pub1.historique.length === 1 && pub1.historique[0].changements.length === 4, "historique : qui, quand, quoi (3 lignes et une phrase)");
+r = await publier("admin1", e, { phrases: [P1.id], d: D1 });
 ok(r.ok && r.v.publication.id === pub1.publication.id && r.v.historique.length === 1, "double clic : la même publication, pas une seconde");
 r = await publier("admin2", e, { phrases: [P1.id] });
 ok(!r.ok && r.err.includes("collegue"), "un second « Publier » sur le même état est refusé");
@@ -180,94 +180,94 @@ ok(Object.values(pu.lignes).every((l) => Object.keys(l).sort().join() === "about
 ok(pu.lignes[K.adulte].montant === 1000 && pu.lignes[K.adulte].mode === "gestion" && pu.lignes[K.enfant].mode === "demande" && pu.lignes[K.enfant].montant === null && pu.lignes[K.taxi].about === true, "montants figés à la publication");
 ok(pu.phrases[P1.id].texte === "Island trip, price on request." && pu.phrases[P1.id].source === P1.source, "la phrase part avec son texte d'origine");
 const brut = JSON.stringify(pu);
-ok(![...Object.values(T), "777", "nani", "prestation", "vu_gestion", "Sortie test"].some((x) => brut.includes(x)), "aucun tarif, net, nom ni identifiant dans ce que lit le public");
-r = await publier("nani", await ouvrir("nani"), { phrases: [P1.id] });
+ok(![...Object.values(T), "777", "admin1", "prestation", "vu_gestion", "Sortie test"].some((x) => brut.includes(x)), "aucun tarif, net, nom ni identifiant dans ce que lit le public");
+r = await publier("admin1", await ouvrir("admin1"), { phrases: [P1.id] });
 ok(!r.ok && r.err.includes("rien"), "rien de changé : pas de publication");
 
 // ---------- Un prix changé dans Gestion ne part jamais seul ----------
 await db.exec(`update prestations set prix_vente = 1100 where id = '${T.adulte}'`);
 ok((await publies()).lignes[K.adulte].montant === 1000, "le tarif change : le public ne bouge pas");
-e = (await poser("nani", [{ cle: K.autre, lu: 0, mode: "autre", montant: 6500 }])).v;
-r = await publier("nani", e, { phrases: [P1.id] });
+e = (await poser("admin1", [{ cle: K.autre, lu: 0, mode: "autre", montant: 6500 }])).v;
+r = await publier("admin1", e, { phrases: [P1.id] });
 ok(r.ok && (await publies()).lignes[K.adulte].montant === 1000, "publier autre chose : la ligne « Gestion » déjà publiée garde son montant");
 e = r.v;
-e = (await poser("nani", [{ cle: K.adulte, lu: version(e, K.adulte), mode: "gestion", prestation: T.adulte, attendu: 1100 }])).v;
+e = (await poser("admin1", [{ cle: K.adulte, lu: version(e, K.adulte), mode: "gestion", prestation: T.adulte, attendu: 1100 }])).v;
 await db.exec(`update prestations set prix_vente = 1200 where id = '${T.adulte}'`);
-r = await publier("nani", e, { phrases: [P1.id] });
+r = await publier("admin1", e, { phrases: [P1.id] });
 ok(!r.ok && r.err.includes("tarif_bouge:" + K.adulte), "le tarif a bougé entre le choix et « Publier » : refusé avec la ligne");
 await db.exec(`update prestations set actif = false, prix_vente = 1100 where id = '${T.adulte}'`);
-r = await publier("nani", e, { phrases: [P1.id] });
+r = await publier("admin1", e, { phrases: [P1.id] });
 ok(!r.ok && r.err.includes("tarif_inactif"), "le tarif désactivé entre-temps : refusé");
 await db.exec(`update prestations set actif = true where id = '${T.adulte}'`);
 
 // ---------- Le build hook ----------
 await db.exec("select vault.create_secret('https://exemple.com/pas-un-hook', 'netlify_build_hook_stt')");
-ok((await ouvrir("nani")).branche === false, "secret mal formé : construction non branchée");
+ok((await ouvrir("admin1")).branche === false, "secret mal formé : construction non branchée");
 await db.exec("update vault.secrets set secret = 'https://api.netlify.com/build_hooks/abc123' where name = 'netlify_build_hook_stt'");
-ok((await ouvrir("nani")).branche === true, "secret bien formé : branché, sa valeur n'est pas rendue");
-r = await publier("nani", e, { phrases: [P1.id] });
+ok((await ouvrir("admin1")).branche === true, "secret bien formé : branché, sa valeur n'est pas rendue");
+r = await publier("admin1", e, { phrases: [P1.id] });
 ok(r.ok && r.v.publication.build === "demande" && (await appels()) === 1, `une publication, un appel au build hook (${r.err || ""})`);
 ok((await un("select url, params from net.appels")).url === "https://api.netlify.com/build_hooks/abc123", "l'adresse vient du coffre");
 ok(!JSON.stringify(r.v).includes("build_hooks"), "l'adresse du hook ne sort jamais");
 ok((await publies()).lignes[K.adulte].montant === 1100, "le nouveau montant est public");
 e = r.v;
-r = await essaie("authenticated", U.nani, "select prix_site_reconstruire($1)", [S]);
+r = await essaie("authenticated", U.admin1, "select prix_site_reconstruire($1)", [S]);
 ok(!r.ok && r.err.includes("trop_tot"), "relancer tout de suite : refusé");
 await db.exec(`insert into net._http_response values ((select max(id) from net.appels), 500)`);
-ok((await ouvrir("nani")).publication.build === "refuse", "Netlify répond 500 : l'écran le sait");
+ok((await ouvrir("admin1")).publication.build === "refuse", "Netlify répond 500 : l'écran le sait");
 await db.exec("update prix_site_publications set demande_le = now() - interval '11 minutes'");
-r = await essaie("authenticated", U.nani, "select prix_site_reconstruire($1)", [S]);
+r = await essaie("authenticated", U.admin1, "select prix_site_reconstruire($1)", [S]);
 ok(r.ok && (await appels()) === 2 && r.v.publication.id === e.publication.id, "relancer plus tard : un appel, la même publication");
 ok(!(await essaie("authenticated", U.editrice, "select prix_site_reconstruire($1)", [S])).ok, "relancer demande les mêmes droits");
 await db.exec("update vault.secrets set secret = 'https://api.netlify.com/build_hooks/Panne' where name = 'netlify_build_hook_stt'");
-e = (await poser("nani", [{ cle: K.autre, lu: version(await ouvrir("nani"), K.autre), mode: "autre", montant: 7000 }])).v;
-r = await publier("nani", e, { phrases: [P1.id] });
+e = (await poser("admin1", [{ cle: K.autre, lu: version(await ouvrir("admin1"), K.autre), mode: "autre", montant: 7000 }])).v;
+r = await publier("admin1", e, { phrases: [P1.id] });
 ok(r.ok && r.v.publication.build === "echec" && (await publies()).lignes[K.autre].montant === 7000, "pg_net en panne : la publication est gardée, l'écran dit l'échec");
 
 // ---------- Revenir ----------
 e = r.v;
 const premiere = pub1.publication.id;
-r = await essaie("authenticated", U.nani, "select prix_site_revenir($1, $2, $3)", [S, premiere, e.rev - 1]);
+r = await essaie("authenticated", U.admin1, "select prix_site_revenir($1, $2, $3)", [S, premiere, e.rev - 1]);
 ok(!r.ok && r.err.includes("collegue"), "revenir sur un état dépassé : refusé");
-r = await essaie("authenticated", U.nani, "select prix_site_revenir($1, $2, $3)", [S, premiere, e.rev]);
+r = await essaie("authenticated", U.admin1, "select prix_site_revenir($1, $2, $3)", [S, premiere, e.rev]);
 ok(r.ok, `revenir à la première publication (${r.err || ""})`);
 e = r.v;
 const adulte = e.choix.find((c) => c.cle === K.adulte);
 ok(adulte.mode === "autre" && adulte.montant === 1000 && e.choix.length === 3 && e.phrases.length === 1, "elle redevient le brouillon ; le tarif a bougé, le montant d'alors est repris tel quel");
 ok((await publies()).lignes[K.adulte].montant === 1100, "rien n'est public tant qu'on n'a pas publié");
-r = await publier("nani", e, { phrases: [P1.id] });
+r = await publier("admin1", e, { phrases: [P1.id] });
 ok(r.ok && (await publies()).lignes[K.adulte].montant === 1000 && !(K.autre in (await publies()).lignes), "publiée : les montants d'avant reviennent, la ligne ajoutée depuis reprend les fichiers");
 e = r.v;
-r = await essaie("authenticated", U.nani, "select prix_site_revenir($1, null, $2)", [S, e.rev]);
-r = r.ok ? await publier("nani", r.v) : r;
+r = await essaie("authenticated", U.admin1, "select prix_site_revenir($1, null, $2)", [S, e.rev]);
+r = r.ok ? await publier("admin1", r.v) : r;
 ok(r.ok && Object.keys((await publies()).lignes).length === 0 && (await publies()).publication !== null, "revenir aux prix des fichiers : publication sans ligne");
 e = r.v;
-r = await essaie("authenticated", U.nani, "select prix_site_revenir($1, gen_random_uuid(), $2)", [S, e.rev]);
+r = await essaie("authenticated", U.admin1, "select prix_site_revenir($1, gen_random_uuid(), $2)", [S, e.rev]);
 ok(!r.ok && r.err.includes("publication"), "publication inconnue : refusée");
 
 // ---------- Annuler et oublier ----------
-e = (await poser("nani", [{ cle: K.adulte, lu: 0, mode: "masque", prestation: T.adulte }])).v;
-r = await poser("nani", [{ cle: K.adulte, lu: version(e, K.adulte), geste: "annuler" }]);
+e = (await poser("admin1", [{ cle: K.adulte, lu: 0, mode: "masque", prestation: T.adulte }])).v;
+r = await poser("admin1", [{ cle: K.adulte, lu: version(e, K.adulte), geste: "annuler" }]);
 ok(r.ok && !r.v.choix.some((c) => c.cle === K.adulte), "annuler une ligne jamais publiée : plus de choix");
-e = (await publier("nani", (await poser("nani", [{ cle: K.taxi, lu: 0, mode: "autre", montant: 2600, about: true }])).v)).v;
-e = (await poser("nani", [{ cle: K.taxi, lu: version(e, K.taxi), mode: "masque" }])).v;
-r = await poser("nani", [{ cle: K.taxi, lu: version(e, K.taxi), geste: "annuler" }]);
+e = (await publier("admin1", (await poser("admin1", [{ cle: K.taxi, lu: 0, mode: "autre", montant: 2600, about: true }])).v)).v;
+e = (await poser("admin1", [{ cle: K.taxi, lu: version(e, K.taxi), mode: "masque" }])).v;
+r = await poser("admin1", [{ cle: K.taxi, lu: version(e, K.taxi), geste: "annuler" }]);
 const t = r.v.choix.find((c) => c.cle === K.taxi);
 ok(r.ok && t.montant === 2600 && t.about === true, "annuler : le choix publié revient, avec son « About »");
-r = await poser("nani", [{ cle: K.taxi, lu: t.version, geste: "oublier" }]);
+r = await poser("admin1", [{ cle: K.taxi, lu: t.version, geste: "oublier" }]);
 ok(r.ok && !r.v.choix.length, "oublier une ligne disparue");
 
 // ---------- Étanchéité ----------
 ok((await essaie("authenticated", U.ailleurs, "select prix_site_publies()")).v === null && (await essaie("authenticated", U.ailleurs, "select prix_site_publies($1)", [S])).v === null, "connectée à une autre agence, prix_site_publies() ne rend rien du site d'ici");
 const autreSite = (await un(`select id from sites where organisation_id = '${AUTRE}'`)).id;
-ok(!(await poser("nani", [{ cle: K.adulte, lu: 0, mode: "masque" }], autreSite)).ok, "une administratrice d'ici n'écrit pas sur le site d'une autre agence");
+ok(!(await poser("admin1", [{ cle: K.adulte, lu: 0, mode: "masque" }], autreSite)).ok, "une administratrice d'ici n'écrit pas sur le site d'une autre agence");
 await db.exec(`insert into prix_sites (site_id, organisation_id, liste_url) values ('${autreSite}', '${AUTRE}', 'https://exemple.com/prix-site.json'); update entites set prix_du_site = true where id = '${eAutre}'`);
 const chez = await ouvrir("ailleurs");
 ok(chez && chez.site === autreSite && chez.choix.length === 0 && chez.historique.length === 0, "l'autre agence, une fois configurée, ne voit que son site");
 const chezR = await essaie("authenticated", U.ailleurs, "select prix_site_revenir($1, $2, $3)", [autreSite, premiere, chez.rev]);
 ok(!chezR.ok && chezR.err.includes("publication"), "elle ne reprend pas une publication d'ici");
 ok(!(await essaie("authenticated", U.ailleurs, "select prix_site_publier($1, $2, null, gen_random_uuid(), '{}')", [S, 0])).ok, "ni ne publie ici");
-ok((await essaie("authenticated", U.ailleurs, "select prix_site_publies()")).v.lignes && (await ouvrir("nani")).site === S, "chacune garde le sien");
+ok((await essaie("authenticated", U.ailleurs, "select prix_site_publies()")).v.lignes && (await ouvrir("admin1")).site === S, "chacune garde le sien");
 
 // ---------- Retour puis rejeu ----------
 const retour = lire(M.replace("migration-", "retour-"));
