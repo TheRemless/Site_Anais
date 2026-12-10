@@ -172,12 +172,15 @@ Deno.serve(async (req) => {
       console.error("banque : appel à Claude", (err as any)?.status || "", String((err as any)?.message || "").slice(0, 200));
       return { message: null, lu: { ok: false, statut } };
     } finally {
-      // La ligne rend déjà la place ; si la base l'a refusée, la place part quand même.
+      // La ligne écrite rend elle-même une place (la plus ancienne de la personne, migration 231) : en rendre une seconde découvrirait un
+      // autre appel en cours (R431-20). Sans ligne écrite, la place part ici.
+      let ecrite = false;
       try {
         const { error } = await admin.from("assistant_journal").insert(ligneJournal({ userId, entiteId: compte.entite_id, usage, statut, message, dureeMs: Date.now() - debut, modeleDemande: MODELE }));
         if (error) console.error("banque : journal non écrit", error.message);
+        else ecrite = true;
       } finally {
-        await libererQuota(admin, placeBanque);
+        if (!ecrite) await libererQuota(admin, placeBanque);
       }
     }
   }

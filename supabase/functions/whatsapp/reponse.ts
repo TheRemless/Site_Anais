@@ -90,8 +90,8 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
         console.error("whatsapp : tri en panne", err instanceof Error ? err.message.slice(0, 200) : "");
         decision = { preparer: false, motif: "tri_illisible" };
       }
-      // Dans tous les cas (appel abandonné, journal refusé par la base, ligne qui a rendu la place d'un autre message), la place part ici.
-      await j.noter(conv.entite_id, decision.motif === "tri_illisible" ? "tri_illisible" : "tri").finally(() => libererQuota(db, placeTri));
+      // La ligne du tri rend la place. Sans ligne (appel abandonné, journal refusé par la base), la place part ici.
+      await j.noter(conv.entite_id, decision.motif === "tri_illisible" ? "tri_illisible" : "tri").finally(() => (j.inseree ? undefined : libererQuota(db, placeTri)));
     }
     await garderTri(db, conv.id, decision);
     // Migration 110 : la décision « type du contact » du même tri (aucun autre appel), puis le type « partenaire » déduit si la règle le dit.
@@ -113,10 +113,13 @@ export async function apresMessageClient(db: SupabaseClient, conversationId: str
     // R399-02 : la préparation (plusieurs appels) a sa propre place ; la ligne du tri a déjà rendu la sienne. Rendue après la préparation.
     const placePreparation = await quotaWhatsapp(db, conv);
     if (!placePreparation) return;
+    // Après la ligne du tri, la préparation ne fait que la mettre à jour : sa place se rend ici. Sans elle (tri sans appel ou journal
+    // refusé), la préparation insère la ligne, qui rend la place elle-même.
+    const dejaInseree = j.inseree;
     await preparer(db, conv, messages, messageId, t0, { anthropic: anthropic!, appels, j, suggestion: decision.entreprise || null }).catch((err) => {
       console.error("whatsapp : réponse non préparée", String(err?.message || err).slice(0, 200));
       return false;
-    }).finally(() => libererQuota(db, placePreparation));
+    }).finally(() => (dejaInseree || !j.inseree ? libererQuota(db, placePreparation) : undefined));
   } catch (err) {
     console.error("whatsapp : après message", String((err as Error)?.message || err).slice(0, 200));
   }
@@ -190,8 +193,8 @@ export async function preparerALaDemande(db: SupabaseClient, conversationId: str
       console.error("whatsapp : préparation à la demande", String(err?.message || err).slice(0, 200));
       return false;
     })
-    // La ligne du journal a pu rendre la place d'un autre message : la sienne part toujours ici.
-    .finally(() => libererQuota(db, place));
+    // La ligne du journal rend la place ; sans ligne (panne avant le premier appel, journal refusé), elle part ici.
+    .finally(() => (j.inseree ? undefined : libererQuota(db, place)));
   return { tache };
 }
 
@@ -497,6 +500,11 @@ export function journalEnCours(db: SupabaseClient, appels: { usage: Record<strin
   const t0 = Date.now();
   let id: number | null = null;
   return {
+    // Une ligne insérée a rendu une place (déclencheur de la 231) : l'appelant ne rend alors pas la sienne (R431-20). Les mises à jour qui
+    // suivent n'en rendent aucune.
+    get inseree() {
+      return id !== null;
+    },
     async noter(entiteId: string | null, statut: string) {
       if (!appels.length) return;
       const ligne = { ...ligneJournal({ userId: AUCUN, entiteId, statut, appels, dureeMs: Date.now() - t0 }), usage: "whatsapp" };

@@ -88,14 +88,14 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
   const avant = conv.promesse_le ?? null;
   let jourPris = false;
   let tachePosee = false;
-  // Bloc de sortie : appel abandonné, réponse sans promesse, journal ou tâche refusés par la base. La place part toujours, le jour aussi tant
-  // qu'aucune tâche n'est posée (sans cela, la prochaine promesse du jour était ignorée).
+  const appels: { usage: Record<string, unknown>; modele: string }[] = [];
+  const j = journalEnCours(db, appels, conv.organisation_id);
+  // Bloc de sortie : appel abandonné, réponse sans promesse, journal ou tâche refusés par la base. La place part si aucune ligne du journal ne
+  // l'a rendue, le jour aussi tant qu'aucune tâche n'est posée (sans cela, la prochaine promesse du jour était ignorée).
   try {
     const { data: reserve } = await db.from("whatsapp_conversations").update({ promesse_le: ajd }).eq("id", conv.id).or(`promesse_le.is.null,promesse_le.neq.${ajd}`).select("id");
     if (!reserve || !reserve.length) return;
     jourPris = true;
-    const appels: { usage: Record<string, unknown>; modele: string }[] = [];
-    const j = journalEnCours(db, appels, conv.organisation_id);
     // deno-lint-ignore no-explicit-any
     const r = await anthropic.messages.create(parametresPromesse(message.texte, ajd, { qui }) as any, essaisAppelCourt(debut));
     appels.push({ usage: r.usage as unknown as Record<string, unknown>, modele: r.model });
@@ -116,7 +116,7 @@ async function promesse(db: SupabaseClient, anthropic: Anthropic, conv: Record<s
     try {
       if (jourPris && !tachePosee) await db.from("whatsapp_conversations").update({ promesse_le: avant }).eq("id", conv.id).eq("promesse_le", ajd);
     } finally {
-      await libererQuota(db, place);
+      if (!j.inseree) await libererQuota(db, place);
     }
   }
 }
@@ -138,7 +138,7 @@ async function resumer(db: SupabaseClient, anthropic: Anthropic, conv: Record<st
     resume = lireResume(r);
     arret = r.stop_reason;
   } finally {
-    await libererQuota(db, place);
+    if (!j.inseree) await libererQuota(db, place);
   }
   if (!resume) return console.error("whatsapp : résumé vide", arret);
   // Écrit seulement si aucun résumé plus récent n'est arrivé entre-temps (un traitement plus lent ne remplace pas un résumé plus complet).

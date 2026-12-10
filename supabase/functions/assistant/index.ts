@@ -144,7 +144,9 @@ Deno.serve(async (req) => {
   // Le « timeout » du client borne l'attente des en-têtes, pas un flux qui continue d'arriver : une passe de brochure s'arrête aussi par un
   // AbortSignal posé sur le flux (24.11.2026, revue des PR 346 et 347). Arrêtée : « trop_long » à l'écran, et le journal s'écrit quand même.
   const delaiBrochure = delaiPasse(Deno.env.get("ASSISTANT_BROCHURE_DELAI_MS"));
-  const anthropic = new Anthropic({ apiKey: cle, timeout: usage === "brochure" ? delaiBrochure : 65_000, maxRetries: usage === "situer" || usage === "brochure" ? 0 : 1 });
+  // Le dernier statut reçu : coupé pendant l'attente d'un rappel, un 429 ou un 529 reste « très demandé » (R431-21).
+  let recu = 0;
+  const anthropic = new Anthropic({ apiKey: cle, timeout: usage === "brochure" ? delaiBrochure : 65_000, maxRetries: usage === "situer" || usage === "brochure" ? 0 : 1, fetch: async (u: string | URL | Request, o?: RequestInit) => { const r = await fetch(u, o); recu = r.status; return r; } });
 
   const aujourdhui = dateOrganisation(contexteJour);
   const message = typeof demande.texte === "string" ? demande.texte.trim() : "";
@@ -256,9 +258,9 @@ Deno.serve(async (req) => {
   const arret = usage === "brochure" ? new AbortController() : null;
   const minuterie = arret ? setTimeout(() => arret.abort(), delaiBrochure) : null;
   // Les autres usages : « timeout » ne borne que chaque essai, et le SDK suit sans maximum l'attente demandée par l'API (retry-after). Le
-  // signal borne le tout (essais et reprise « pause_turn » compris) à 130 s du début de la requête, pour que le journal s'écrive et que la
-  // place du quota soit rendue avant la fin de la fonction (150 s), comme la Banque.
-  const borne = arret ? null : AbortSignal.timeout(Math.max(1, debutRequete + 130_000 - Date.now()));
+  // signal borne le tout (essais et reprise « pause_turn » compris) à 140 s du début de la requête : les deux passages de 65 s et les lectures
+  // d'avant tiennent, et il reste de quoi écrire le journal avant la fin de la fonction (150 s).
+  const borne = arret ? null : AbortSignal.timeout(Math.max(1, debutRequete + 140_000 - Date.now()));
   let flux: ReturnType<typeof anthropic.beta.messages.stream> | null = null;
   // Les jetons de la première réponse quand la demande de correction est arrêtée en route : ils comptent aussi dans le journal.
   let usageAvant: Record<string, unknown> | null = null;
@@ -330,7 +332,7 @@ Deno.serve(async (req) => {
       statut = "credit_epuise";
       reponse = { erreur: "credit_epuise" };
       code = 503;
-    } else if (err instanceof Anthropic.RateLimitError || estSurcharge(err)) {
+    } else if (err instanceof Anthropic.RateLimitError || estSurcharge(err) || (borne?.aborted && (recu === 429 || recu === 529))) {
       statut = "occupe";
       reponse = { erreur: "occupe" };
       code = 429;

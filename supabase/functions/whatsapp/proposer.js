@@ -231,12 +231,13 @@ Réponds uniquement par un objet JSON sur une ligne : {"preparer": true|false, "
 // Une surcharge d'Anthropic (529), une limite de débit (429) ou une coupure dure souvent une seconde : le SDK rappelle deux fois (son délai,
 // ou celui demandé par l'API) avant d'abandonner. Un appel refusé n'est pas facturé. Ces appels courts (99 % sous 4 s sur Haiku, relevé du
 // 02.12.2026) tournent en tâche de fond : le message du client est déjà rangé, rien ne l'attend.
+// Chaque essai garde 40 s, comme avant les rappels : une réponse lente pendant une surcharge aboutit toujours (R431-22).
 // `timeout` ne borne que chaque essai, et le SDK suit l'attente demandée par l'API (retry-after) sans maximum : le signal borne le tout, pour
 // que la place du quota et le jour d'une promesse soient rendus avant la fin de la fonction (R431-01). Une fonction et pas une constante : un
 // signal partagé expirerait une fois pour toutes.
 export const BORNE_APPEL_COURT_MS = 45_000;
 // `debut` : le départ de l'exécution. L'appel s'arrête aussi à FIN_BOITE_MS de ce départ, quoi qu'aient duré les lectures et l'appel d'avant.
-export const essaisAppelCourt = (debut = Date.now()) => ({ timeout: 15_000, maxRetries: 2, signal: AbortSignal.timeout(Math.max(1, Math.min(BORNE_APPEL_COURT_MS, debut + FIN_BOITE_MS - Date.now()))) });
+export const essaisAppelCourt = (debut = Date.now()) => ({ timeout: 40_000, maxRetries: 2, signal: AbortSignal.timeout(Math.max(1, Math.min(BORNE_APPEL_COURT_MS, debut + FIN_BOITE_MS - Date.now()))) });
 // L'appel du tri par Claude Haiku 5.5. Bug du 20.11.2026 (07:32 UTC) : avec max_tokens à 10, la réflexion adaptative de Haiku 5.5 (active
 // par défaut) a consommé les 10 jetons, le texte est revenu vide et la fonction est sortie sans trace. Ici : réflexion coupée (permis par
 // Haiku 5.5 à l'effort par défaut), effort bas et assez de jetons pour l'objet JSON.

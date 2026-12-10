@@ -10,7 +10,7 @@ const TRI = JSON.stringify({ preparer: true, motif: "demande_client", entreprise
 const PROMESSE = JSON.stringify({ promesse: true, quoi: "confirmer le bateau", echeance: null });
 const attendre = { "retry-after": "900" };
 const BORNE = 300_000; // sans signal, deux attentes de 900 s ; large, pour une machine lente (la borne exacte se lit dans `signaux`)
-let S, WA, BANQUE, ASSISTANT, RETOURS, RELECTURE, erreurs;
+let S, WA, BANQUE, ASSISTANT, RETOURS, AGENT, RELECTURE, erreurs;
 
 before(async () => {
   accelerer();
@@ -29,6 +29,8 @@ before(async () => {
   ASSISTANT = servi;
   await charger('import "./retours/index.ts";');
   RETOURS = servi;
+  await charger('import "./agent/index.ts";');
+  AGENT = servi;
   RELECTURE = await charger('export { relire } from "./agent/relecture.js"; export { default as Anthropic } from "npm:@anthropic-ai/sdk@1.3.0";');
 });
 after(() => {
@@ -162,13 +164,15 @@ test("promesse sans suite (pas de promesse dans la réponse, réponse illisible,
   }
 });
 
-test("deux messages croisés, l'un en rappel puis en échec, l'autre réussi : aucune place ne reste prise (R431-04)", async () => {
+// R431-04 : la ligne du journal ne dit pas quelle place elle rend. Quand l'appel réussi prend la place de celui qui échoue, il en reste une,
+// comptée en trop pendant 10 minutes au plus (le bon côté). L'identifiant de la place sur la ligne demande une migration.
+test("deux messages croisés, l'un en rappel puis en échec, l'autre réussi : au plus une place comptée en trop (R431-04)", async () => {
   const b = boite();
   b.tables.whatsapp_conversations.push({ ...conv(b), id: "c2" });
   b.tables.whatsapp_messages.push({ ...message(11, "entrant", "Second client"), id: "autre", conversation_id: "c2" });
   S.jouer((r, c) => (JSON.stringify(c).includes("Second client") ? texte(TRI) : refus(429, "rate_limit_error", attendre))(r, c));
   await Promise.all([WA.apresMessageClient(b, "c1", "m11"), WA.apresMessageClient(b, "c2", "autre")]);
-  assert.deepEqual([b.prises, b.places.length], [2, 0]);
+  assert.deepEqual([b.prises, b.places.length], [2, 1]);
 });
 
 const REPONSE = { name: "proposer_reponse", input: { titre: "Réponse", langue: "en", message: "Hello! Which day would you like?" } };
@@ -317,13 +321,13 @@ const RETOUR = { action: "questions", entite_id: ENTITE, texte: "Le bouton ne r�
 const QUESTIONS = JSON.stringify({ questions: [] });
 const lignes = (b) => (b.tables.assistant_journal || []).map((l) => l.statut);
 
-test("Assistant : refus puis réponse ; 900 s d'attente demandée, coupée à 130 s au plus ; journal écrit ou non, la place est rendue", async () => {
+test("Assistant : refus puis réponse ; 900 s d'attente demandée, coupée à 140 s au plus ; journal écrit ou non, la place est rendue", async () => {
   const bien = await appelerFonction(ASSISTANT, ITINERAIRE, [surcharge, texte("{}")]);
   assert.deepEqual([S.corps.length, lignes(bien.b).length, bien.b.prises, bien.b.places.length], [2, 1, 1, 0], JSON.stringify(bien.r));
   const long = await appelerFonction(ASSISTANT, ITINERAIRE, [refus(429, "rate_limit_error", attendre)]);
   assert.ok(long.ms < BORNE, `${long.ms} ms`);
-  assert.ok(signaux[0] <= 130_000 && signaux[0] > 100_000, String(signaux));
-  assert.deepEqual([long.statut, S.corps.length, lignes(long.b), long.b.places.length], [504, 1, ["delai"], 0]);
+  assert.ok(signaux[0] <= 140_000 && signaux[0] > 110_000, String(signaux));
+  assert.deepEqual([long.statut, S.corps.length, lignes(long.b), long.b.places.length], [429, 1, ["occupe"], 0]);
   const sans = await appelerFonction(ASSISTANT, ITINERAIRE, [texte("{}")], (b) => b.refus.add("assistant_journal"));
   assert.deepEqual([sans.b.prises, sans.b.places.length], [1, 0]);
 });
@@ -335,7 +339,7 @@ test("retours : deux refus puis des questions ; une surcharge qui dure dit « tr
   assert.deepEqual([dure.statut, dure.r.erreur, S.corps.length, lignes(dure.b), dure.b.places.length], [429, "occupe", 3, ["occupe"], 0]);
   const long = await appelerFonction(RETOURS, RETOUR, [refus(429, "rate_limit_error", attendre)]);
   assert.ok(long.ms < BORNE, `${long.ms} ms`);
-  assert.deepEqual([signaux, S.corps.length, lignes(long.b), long.b.places.length], [[20_000], 1, ["delai"], 0]);
+  assert.deepEqual([long.r.erreur, signaux, S.corps.length, lignes(long.b), long.b.places.length], ["occupe", [20_000], 1, ["occupe"], 0]);
 });
 
 const CARTE = { genre: "reservation", titre: "t", donnees: {} };
@@ -353,4 +357,149 @@ test("relecture d'une carte : deux refus puis un verdict, compté une fois ; auc
   assert.deepEqual([long.problemes, long.appel], [null, null]);
   await new Promise((ok) => setTimeout(ok, 15_000)); // à l'horloge de la fonction : au-delà des 25 s demandées
   assert.equal(S.corps.length, 1);
+});
+
+// ---- Les places du quota (R431-20) : une seule propriété, sur chaque chemin de sortie ------------------------------------------------
+// Un autre appel de la même personne est en cours (sa place est la plus ancienne). Quoi qu'il arrive au mien, il reste ensuite exactement
+// une place. La ligne du journal en rend une (la plus ancienne, comme le déclencheur de la 231) : en rendre une seconde découvre l'autre appel.
+const AUTRE = "autre-en-cours";
+const fautive = () => refus(400, "invalid_request_error");
+const sansJournal = (b) => b.refus.add("assistant_journal");
+const limiteDuJour = (b) => {
+  const rpc = b.rpc;
+  b.rpc = async (n, p) => {
+    const r = await rpc(n, p);
+    return n === "quota_ia_reserver" ? { ...r, data: { ...r.data, en_vol_personne: 100_000 } } : r;
+  };
+};
+const refusee = (table) => (b) => b.refus.add(table);
+// La première ligne du journal refusée, les suivantes acceptées.
+const sansPremiereLigne = (b) => {
+  let faite = false;
+  b.refus = { has: (t) => t === "assistant_journal" && !faite && (faite = true) };
+};
+const les = (...r) => (b) => r.forEach((f) => f(b));
+
+const AUTO = { ...reglages, whatsapp_reponses_auto: true };
+const TRI_SEUL = JSON.stringify({ preparer: false, motif: "remerciement", entreprise: "a", nom_client: "", type_contact: "client", raison_type: "essai" });
+async function boiteJouee(jouer, dernier, pas, regler = () => {}) {
+  const b = boite(dernier ? { dernier } : {});
+  b.places.push(AUTRE);
+  regler(b);
+  S.jouer(...pas);
+  await jouer(b);
+  return b;
+}
+const tri = (b) => WA.apresMessageClient(b, "c1", "m11");
+const demande = async (b) => (await WA.preparerALaDemande(b, "c1")).tache;
+const suivi = (b) => WA.suiviApresMessage(b, "c1", "m11");
+const PROMIS = ["sortant", "I will confirm tomorrow"];
+const REMERCIE = ["sortant", "Thank you!"];
+const auto = (b) => (b.tables.reglages[0].valeur = AUTO);
+const banqueJouee = async (regler, ...pas) => (await rapprocherSur(les((b) => b.places.push(AUTRE), regler), ...pas)).b;
+const fonctionJouee = async (fonction, corps, pas, regler = () => {}) => (await appelerFonction(fonction, corps, pas, les((b) => b.places.push(AUTRE), regler))).b;
+async function agentJoue(pas, regler = () => {}) {
+  const b = agence();
+  b.places.push(AUTRE);
+  regler(b);
+  globalThis.__base = b;
+  S.jouer(...pas);
+  const req = new Request("http://f/", { method: "POST", headers: { Authorization: "Bearer x", "content-type": "application/json" }, body: JSON.stringify({ entite_id: ENTITE, texte: "Bonjour, que sais-tu faire ?" }) });
+  await (await AGENT(req)).text();
+  return b;
+}
+const apercuRefuse = (b) => {
+  const from = b.from;
+  b.from = (t) => {
+    const q = from(t);
+    if (t === "agent_conversations") {
+      const update = q.update;
+      q.update = () => {
+        throw new Error("base");
+      };
+      void update;
+    }
+    return q;
+  };
+};
+
+// Chaque ligne : [appelant, point de sortie, ce qui le joue]. `null` à la place d'une préparation : aucun appel avant le refus.
+const CHEMINS = () => [
+  ["tri", "réussi", () => boiteJouee(tri, null, [texte(TRI_SEUL)])],
+  ["tri", "appel refusé", () => boiteJouee(tri, null, [fautive()])],
+  ["tri", "coupé", () => boiteJouee(tri, null, [refus(429, "rate_limit_error", attendre)])],
+  ["tri", "journal refusé", () => boiteJouee(tri, null, [texte(TRI_SEUL)], sansJournal)],
+  ["tri puis préparation", "réussis", () => boiteJouee(tri, null, [texte(TRI), flux(REPONSE), flux("Prêt.")], auto)],
+  ["tri puis préparation", "préparation refusée", () => boiteJouee(tri, null, [texte(TRI), fautive()], auto)],
+  ["tri puis préparation", "journal refusé", () => boiteJouee(tri, null, [texte(TRI), flux(REPONSE), flux("Prêt.")], les(auto, sansJournal))],
+  ["tri puis préparation", "journal refusé pour le tri seul", () => boiteJouee(tri, null, [texte(TRI), flux(REPONSE), flux("Prêt.")], les(auto, sansPremiereLigne))],
+  ["tri puis préparation", "panne avant l'appel", () => boiteJouee(tri, null, [texte(TRI)], les(auto, refusee("whatsapp_propositions")))],
+  ["préparation à la demande", "réussie", () => boiteJouee(demande, null, [flux(REPONSE), flux("Prêt.")])],
+  ["préparation à la demande", "appel refusé", () => boiteJouee(demande, null, [fautive()])],
+  ["préparation à la demande", "journal refusé", () => boiteJouee(demande, null, [flux(REPONSE), flux("Prêt.")], sansJournal)],
+  ["préparation à la demande", "panne avant l'appel", () => boiteJouee(demande, null, [fautive()], refusee("whatsapp_propositions"))],
+  ["promesse", "réussie", () => boiteJouee(suivi, PROMIS, [texte(PROMESSE), fautive()])],
+  ["promesse", "tâche refusée", () => boiteJouee(suivi, PROMIS, [texte(PROMESSE), fautive()], refusee("taches"))],
+  ["promesse", "journal refusé", () => boiteJouee(suivi, PROMIS, [texte(PROMESSE), fautive()], sansJournal)],
+  ["promesse", "jour déjà pris", () => boiteJouee(suivi, PROMIS, [fautive()], (b) => (conv(b).promesse_le = "2999-01-01"))],
+  ["résumé", "réussi", () => boiteJouee(suivi, REMERCIE, [texte("Un")])],
+  ["résumé", "appel refusé", () => boiteJouee(suivi, REMERCIE, [fautive()])],
+  ["résumé", "réponse vide", () => boiteJouee(suivi, REMERCIE, [texte("")])],
+  ["résumé", "journal refusé", () => boiteJouee(suivi, REMERCIE, [texte("Un")], sansJournal)],
+  ["Banque", "réussie", () => banqueJouee(() => {}, flux(VIDE))],
+  ["Banque", "appel refusé", () => banqueJouee(() => {}, fautive())],
+  ["Banque", "coupée", () => banqueJouee(() => {}, refus(429, "rate_limit_error", attendre))],
+  ["Banque", "journal refusé", () => banqueJouee(sansJournal, flux(VIDE))],
+  ["Banque", "limite du jour", () => banqueJouee(limiteDuJour, flux(VIDE))],
+  ["Assistant (écrans)", "réussi", () => fonctionJouee(ASSISTANT, ITINERAIRE, [texte("{}")])],
+  ["Assistant (écrans)", "appel refusé", () => fonctionJouee(ASSISTANT, ITINERAIRE, [fautive()])],
+  ["Assistant (écrans)", "coupé", () => fonctionJouee(ASSISTANT, ITINERAIRE, [refus(429, "rate_limit_error", attendre)])],
+  ["Assistant (écrans)", "journal refusé", () => fonctionJouee(ASSISTANT, ITINERAIRE, [texte("{}")], sansJournal)],
+  ["Assistant (écrans)", "limite du jour", () => fonctionJouee(ASSISTANT, ITINERAIRE, [texte("{}")], limiteDuJour)],
+  ["Signaler", "réussi", () => fonctionJouee(RETOURS, RETOUR, [texte(QUESTIONS)])],
+  ["Signaler", "appel refusé", () => fonctionJouee(RETOURS, RETOUR, [fautive()])],
+  ["Signaler", "journal refusé", () => fonctionJouee(RETOURS, RETOUR, [texte(QUESTIONS)], sansJournal)],
+  ["Signaler", "limite du jour", () => fonctionJouee(RETOURS, RETOUR, [texte(QUESTIONS)], limiteDuJour)],
+  ["Assistant", "réussi", () => agentJoue([flux("Bonjour.")])],
+  ["Assistant", "appel refusé", () => agentJoue([fautive()])],
+  ["Assistant", "journal refusé", () => agentJoue([flux("Bonjour.")], sansJournal)],
+  ["Assistant", "panne avant le journal", () => agentJoue([flux("Bonjour.")], apercuRefuse)],
+  ["Assistant", "limite du jour", () => agentJoue([flux("Bonjour.")], limiteDuJour)],
+];
+
+test("après tout chemin de sortie, il reste exactement la place de l'autre appel en cours", { timeout: 120_000 }, async () => {
+  const faux = [];
+  for (const [appelant, sortie, jouer] of CHEMINS()) {
+    const b = await jouer();
+    if (b.places.length !== 1) faux.push(`${appelant}, ${sortie} : ${b.places.length}`);
+    if (!b.prises) faux.push(`${appelant}, ${sortie} : aucune place prise`);
+  }
+  assert.deepEqual(faux, []);
+});
+
+// R431-21 : le SDK attend ce que l'API demande ; coupé par le signal, le 429 ou le 529 reçu ne doit pas devenir « indisponible ».
+test("Signaler et les écrans de l'Assistant : coupés pendant l'attente d'un 429 ou d'un 529, ils disent « très demandé »", async () => {
+  for (const [statut, type] of [[429, "rate_limit_error"], [529, "overloaded_error"]]) {
+    for (const [fonction, corps, apres] of [[RETOURS, RETOUR, "30"], [ASSISTANT, ITINERAIRE, "900"]]) {
+      const r = await appelerFonction(fonction, corps, [refus(statut, type, { "retry-after": apres })]);
+      assert.deepEqual([r.statut, r.r.erreur, lignes(r.b), r.b.places.length], [429, "occupe", ["occupe"], 0], `${corps.action || corps.usage} ${statut}`);
+    }
+  }
+  // Sans refus reçu (API muette), la coupure reste un délai.
+  const muet = await appelerFonction(RETOURS, RETOUR, [() => {}]);
+  assert.deepEqual([muet.r.erreur, lignes(muet.b)], ["indisponible", ["delai"]]);
+});
+
+// R431-22 : une réponse lente aboutit comme avant (le tri avait 40 s, la promesse et le résumé 30 s).
+test("WhatsApp : une réponse qui arrive en 25 s est reçue au premier essai (tri, résumé)", async () => {
+  // 25 s à l'horloge de la fonction ; le serveur de l'essai attend avec la même horloge accélérée.
+  const lent = (rendre) => (r, c) => setTimeout(() => rendre(r, c), 25_000);
+  const b = boite();
+  S.jouer(lent(texte(TRI_SEUL)));
+  await WA.apresMessageClient(b, "c1", "m11");
+  assert.deepEqual([S.corps.length, conv(b).tri.motif, journal(b).length], [1, "remerciement", 1]);
+  const s = boite({ dernier: REMERCIE });
+  S.jouer(lent(texte("Un")));
+  await WA.suiviApresMessage(s, "c1", "m11");
+  assert.deepEqual([S.corps.length, conv(s).resume, journal(s).length], [1, "Un", 1]);
 });

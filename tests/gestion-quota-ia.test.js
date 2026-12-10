@@ -262,6 +262,9 @@ test("R399-10 : aucune place sans appel ne reste 10 minutes (clé absente, tri o
   assert.ok(r.indexOf('const cle = Deno.env.get("ANTHROPIC_API_KEY");') < r.indexOf("const placeTri = decision ? null : await budgetOuvert(db, conv);"), "la clé avant la place");
   const demande = r.slice(r.indexOf("export async function preparerALaDemande"), r.indexOf("export async function iaOuverte"));
   assert.ok(demande.indexOf('return { erreur: "agent_eteint" }') < demande.indexOf("const place = await budgetOuvert(db, lu.conv);"), "la place après les refus");
+  assert.match(demande, /j\.inseree \? undefined : libererQuota\(db, place\)/, "rendue sans ligne seulement");
+  assert.match(r, /j\.inseree \? undefined : libererQuota\(db, placeTri\)/);
+  assert.equal((lire("supabase/functions/whatsapp/suivi.ts").match(/if \(!j\.inseree\) await libererQuota\(db, place\);/g) || []).length, 2);
   // La place rendue dans chaque sortie (tri, promesse, résumé, préparation, Banque) est jouée dans gestion-ia-comportement.test.js.
 });
 

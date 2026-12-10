@@ -25,15 +25,15 @@ class RateLimitError extends APIError {} class AuthenticationError extends APIEr
 class APIConnectionError extends APIError {} class APIUserAbortError extends APIError {}
 const dormir = (ms, signal) => new Promise((ok, non) => { const t = setTimeout(ok, ms); signal && signal.addEventListener("abort", () => (clearTimeout(t), non(new APIUserAbortError(undefined, null, "abandon")))); });
 export default class Anthropic {
-  constructor({ apiKey, timeout = 600000, maxRetries = 2 }) { this.o = { timeout, maxRetries }; this.messages = { create: (p, o) => this.creer(p, o), stream: (p, o) => this.flux(p, o) }; this.beta = { messages: this.messages }; }
+  constructor({ apiKey, timeout = 600000, maxRetries = 2, fetch: appeler = fetch }) { this.o = { timeout, maxRetries, appeler }; this.messages = { create: (p, o) => this.creer(p, o), stream: (p, o) => this.flux(p, o) }; this.beta = { messages: this.messages }; }
   async requete(corps, o = {}) {
-    const { timeout, maxRetries, signal } = { ...this.o, ...o };
+    const { timeout, maxRetries, signal, appeler } = { ...this.o, ...o };
     for (let essai = 0; ; essai++) {
       if (signal && signal.aborted) throw new APIUserAbortError(undefined, null, "abandon");
       const c = new AbortController(); const couper = () => c.abort(); signal && signal.addEventListener("abort", couper);
       const t = setTimeout(couper, timeout);
       let r = null;
-      try { r = await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps), signal: c.signal }); } catch { /* coupure ou délai */ } finally { clearTimeout(t); }
+      try { r = await appeler(process.env.ANTHROPIC_BASE_URL + "/v1/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corps), signal: c.signal }); } catch { /* coupure ou délai */ } finally { clearTimeout(t); }
       if (signal && signal.aborted) throw new APIUserAbortError(undefined, null, "abandon");
       if (r && r.ok) return r;
       if (essai >= maxRetries || (r && ![408, 409, 429].includes(r.status) && r.status < 500)) {
@@ -152,7 +152,7 @@ function base(tables) {
       gte: (c, v) => (c.includes(".") ? q : f((l) => l[c] >= v)), lte: (c, v) => (c.includes(".") ? q : f((l) => l[c] <= v)), gt: (c, v) => f((l) => l[c] > v),
       order: (c, o = {}) => ((tri ||= [c, o.ascending === false ? -1 : 1]), q), limit: (x) => ((max = x), q),
       single: () => ((un = true), q), maybeSingle: () => ((un = true), q),
-      insert: (x) => ((action = "inserer"), (corps = x), q), update: (x) => ((action = "modifier"), (corps = x), q),
+      insert: (x) => ((action = "inserer"), (corps = x), q), update: (x) => ((action = "modifier"), (corps = x), q), delete: () => ((action = "effacer"), q),
       then: (ok, non) => Promise.resolve().then(jouer).then(ok, non),
     });
     const jouer = () => {
@@ -165,6 +165,7 @@ function base(tables) {
       } else {
         l = t.filter((x) => filtres.every((g) => g(x)));
         if (action === "modifier") l.forEach((x) => Object.assign(x, corps));
+        if (action === "effacer") tables[nom].splice(0, tables[nom].length, ...t.filter((x) => !l.includes(x)));
         if (tri) l = [...l].sort((x, y) => (x[tri[0]] < y[tri[0]] ? -1 : x[tri[0]] > y[tri[0]] ? 1 : 0) * tri[1]);
         l = l.slice(0, max);
       }
@@ -179,6 +180,7 @@ function base(tables) {
     if (nom === "quota_ia_liberer") return (b.places = b.places.filter((x) => x !== p.p_reservation)), { data: null, error: null };
     if (["option_active", "banque_peut", "a_permission", "est_membre"].includes(nom)) return { data: true, error: null };
     if (nom === "permissions_dans") return { data: ["partenaires.lire", "dossiers.ecrire"], error: null };
+    if (nom === "prendre_agent_conversation") return { data: { ok: true, jeton: "00000000-0000-4000-8000-0000000000f1" }, error: null };
     return { data: nom === "banque_budget" ? { appels_jour: 0 } : nom === "banque_masques_liste" ? [] : null, error: null };
   };
   return b;

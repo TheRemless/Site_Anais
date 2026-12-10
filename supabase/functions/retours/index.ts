@@ -190,7 +190,9 @@ Deno.serve(async (req) => {
 
   // Une surcharge ou une limite de débit se rappelle deux fois ; le signal borne le tout (rappels et attente demandée compris) au même délai
   // qu'avant : l'écran n'attend pas plus longtemps.
-  const anthropic = new Anthropic({ apiKey: cle, timeout: DELAI_MODELE_MS, maxRetries: 2 });
+  // Le dernier statut reçu : coupé pendant l'attente d'un rappel, un 429 ou un 529 reste « très demandé » (R431-21).
+  let recu = 0;
+  const anthropic = new Anthropic({ apiKey: cle, timeout: DELAI_MODELE_MS, maxRetries: 2, fetch: async (u: string | URL | Request, o?: RequestInit) => { const r = await fetch(u, o); recu = r.status; return r; } });
   const parametres = parametresAppel(demande.action, invite(demande));
   const borne = AbortSignal.timeout(DELAI_MODELE_MS);
   const debut = Date.now();
@@ -213,9 +215,9 @@ Deno.serve(async (req) => {
       statut = "credit_epuise";
       reponse = { erreur: "credit_epuise" };
       code = 503;
-    } else if (borne.aborted) {
+    } else if (borne.aborted && recu !== 429 && recu !== 529) {
       statut = "delai";
-    } else if (err instanceof Anthropic.RateLimitError || estSurcharge(err)) {
+    } else if (borne.aborted || err instanceof Anthropic.RateLimitError || estSurcharge(err)) {
       statut = "occupe";
       reponse = { erreur: "occupe" };
       code = 429;
