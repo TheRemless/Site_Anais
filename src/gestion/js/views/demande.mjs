@@ -723,7 +723,8 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     if (b.manque && b.manque.transfertLibre) return (erreur.textContent = tr("Indiquez le prix du transfert privé, ou décochez cette ligne.")), (document.getElementById(`svc${b.manque.id}-prix`) || {}).focus?.();
     if (b.manque) return (erreur.textContent = tr("Choisissez le service de « {phrase} » ou décochez cette ligne.", { phrase: b.manque.phrase.slice(0, 60) }));
     if (b.incomplet) return montrerIncomplet(b);
-    const ref = refProposee(regl);
+    // Les initiales de la fiche choisie, sinon du nom écrit dans la demande, comme « Nouveau dossier ».
+    const ref = refProposee(regl, (clientId && clientParId(clientId)) || b);
     if (!ref.trim() || refExiste(ref)) return (erreur.textContent = tr("Le numéro de facture n'a pas pu être proposé : créez le dossier depuis « Nouveau dossier »."));
     // `options.essai` (espace unifié, migration 63) : passe à blanc, tous les contrôles ont passé, rien n'est écrit.
     if (options.essai) {
