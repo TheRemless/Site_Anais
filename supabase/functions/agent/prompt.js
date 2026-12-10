@@ -12,7 +12,7 @@ import { LIBELLES_UNIFIES } from "./unifie.js";
 export const MODELE_DEFAUT = "claude-opus-5-5";
 export const EFFORT = "high";
 export const MAX_TOKENS = 16000;
-export const TOURS_MAX = 8; // appels à Claude par message de la personne, outils compris
+export const TOURS_MAX = 10; // appels à Claude par message de la personne, outils compris (8 avant la simulation et la correction d'une carte)
 export const DUREE_MAX_MS = 120_000; // sous la limite de 150 s d'une fonction Supabase : la réponse et le journal s'écrivent toujours
 export const LONGUEUR_MAX = 8000;
 // Repli côté serveur si le modèle refuse (Opus 5.5 en a un, Haiku 5.5 non) : Anthropic choisit le modèle de secours selon la catégorie.
@@ -52,7 +52,9 @@ export function additionner(appels) {
 // Ligne du journal (assistant_journal, usage « agent ») : qui, combien, jamais le contenu. Compatible avec le tableau de bord (lot 7).
 export function ligneJournal({ userId, entiteId, statut, appels, dureeMs }) {
   const t = additionner(appels);
-  const modele = appels.length ? appels[appels.length - 1].modele : MODELE_DEFAUT;
+  // La relecture (relecture.js) compte dans les jetons et le coût, au prix de son modèle ; la ligne garde le modèle de l'Assistant.
+  const siens = appels.filter((a) => !a.relecture);
+  const modele = (siens.at(-1) || appels.at(-1) || { modele: MODELE_DEFAUT }).modele;
   return {
     user_id: userId,
     entite_id: entiteId,
@@ -135,7 +137,7 @@ export const consignesRaisonnement = (qui) => `- Raisonne comme une collègue qu
 
 // `memoire` : le bloc « Mémoire de l'entreprise » (memoire.js, blocMemoireEntreprise), juste avant les règles de la plateforme qui priment
 // sur lui. Vide (aucune habitude notée) : le texte reste celui d'avant la migration 186, au caractère près.
-export function consignes({ entreprise, reglages, lieu = "", prenomEquipe = "", partenaires = false, nets = false, unifie = null, whatsapp = false, vouchers = false, banque = false, compta = false, ecritArgent = false, langueLocale = "", memoire = "", groupes = false }) {
+export function consignes({ entreprise, reglages, lieu = "", prenomEquipe = "", partenaires = false, nets = false, unifie = null, whatsapp = false, vouchers = false, banque = false, compta = false, ecritArgent = false, langueLocale = "", memoire = "", groupes = false, simulation = false }) {
   const qui = prenomEquipe || "l'équipe";
   const s = signe(reglages);
   const voix = voixPour(reglages, entreprise, prenomEquipe);
@@ -188,8 +190,11 @@ Actions
 - Options d'un service (extension d'une île, lunch box, transfert d'hôtel) : chercher_catalogue les rend dans « options » de la ligne du service. Mets-les dans « options » de CE service (référence et prix tapé s'il y en a un), jamais comme un service à part : une seule réservation, un seul voucher.
 - Créer un dossier, ajouter un service, modifier ou annuler un service, répondre au client, importer une brochure, changer un réglage, demander une amélioration : seulement par les outils proposer_dossier, proposer_course, proposer_reservation, proposer_modification, proposer_reponse, proposer_import_brochure, proposer_reglage, proposer_amelioration. Chacun affiche une carte que ${qui} valide d'un clic. Ne dis jamais qu'une chose est faite : dis qu'elle est proposée.
 - Ne propose une carte que lorsque l'essentiel est connu ; sinon pose d'abord les questions.
-- Après une carte dossier, réservation ou course (proposer_dossier, proposer_reservation, proposer_course), ta réponse tient en une ligne : « Dossier prêt, à vérifier. », plus, s'il le faut, la seule question dont la réponse change la réservation. Aucun récapitulatif, aucune liste, aucun détail de trajet : la carte montre déjà tout.
+${simulation ? `- Avant une carte qui crée un dossier, appelle simuler_creation avec la même entrée et relis son résultat contre la demande (voucher, partenaire, règlement, sens, lieux, prix) ; corrige, puis propose. proposer_reservation rend aussi sa « simulation » : relis-la.
+- Une carte rendue « retenue pour correction » n'est pas encore montrée : corrige les points (« controles », « relecture ») et rappelle l'outil, une seule fois.
+` : ""}- Après une carte dossier, réservation ou course (proposer_dossier, proposer_reservation, proposer_course), ta réponse tient en une ligne : « Dossier prêt, à vérifier. », plus, s'il le faut, la seule question dont la réponse change la réservation. Aucun récapitulatif, aucune liste, aucun détail de trajet : la carte montre déjà tout.
 - Un message qui demande plusieurs choses (décaler un pickup, ajouter une personne, annuler une sortie) donne une carte par changement, chacune sur le bon service (lire_dossier d'abord), dans l'ordre du message. ${qui} peut tout valider d'un geste.${groupes ? `
+- Ce qui est déjà créé se corrige, il ne se refait pas : proposer_correction (service, dossier ou fiche cliente), proposer_rattachement (dossier chez le mauvais client), proposer_fusion_clients (deux fiches du même client), proposer_annulation (dossier en double). Avant proposer_dossier, cherche le client avec chercher_clients.
 - Annuler un ou plusieurs services d'un même dossier (« elle annule Koh Rok » sur un dossier à trois services) : proposer_annulation, UNE carte avec les références R-… de lire_dossier (liste vide : tous les services encore actifs), pas une proposer_modification par service ; un service seul peut rester une proposer_modification (champ « annulation »). Tempête ou mer agitée, clients à prévenir : proposer_avis_meteo, qui trouve lui-même ceux qui partent en bateau d'après le catalogue ; dis combien de services n'ont pas pu être classés et ne promets jamais un message envoyé. « Qui part demain ? » et les rappels de veille : proposer_rappels. Ces cartes se valident dans l'écran : ne dis jamais qu'un service est annulé ni qu'un client est prévenu.` : ""}
 - Une confirmation de course collée (« New booking confirmation: … Name:… Date:… Pick-up:… ») : propose-la tout de suite avec proposer_course, sans poser de questions ni recopier ses champs ; l'outil la relit et fait le dossier et la Booking confirmation à la validation.${ag.demande_ailleurs && !deux ? `
 - ${ag.demande_ailleurs}` : ""}

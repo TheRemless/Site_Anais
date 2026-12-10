@@ -147,6 +147,20 @@ export async function suivreFacture(r, valeurs, { avant, apres, mode = null, ret
   return resultat;
 }
 
+// Ce que la facture ne prendra pas d'une correction de l'Assistant (lot D) : les mêmes écarts et les mêmes raisons que la fiche de la
+// réservation donne après « Mettre la facture comme la réservation ». `s` : le résultat de suitesDocuments ; `cles` : ce qui devait suivre.
+export function resteApresCorrection(documents, r, valeurs, s, cles = []) {
+  const chFacture = s.changements.find((x) => x.doc.type !== "devis") || null;
+  const facture = chFacture ? chFacture.doc : documents.find((x) => x.type !== "devis") || null;
+  const contenu = chFacture ? chFacture.suite : facture && facture.contenu;
+  if (!contenu) return { ecarts: [], raisons: [] };
+  const suivis = new Set(["date_service", "personnes", ...cles]);
+  const ecart = ecartReservation({ ...r, ...valeurs }, { contenu });
+  const devise = contenu.devise || reglages().devise;
+  const nonAlignes = ecart && ecart.champs.length ? ecart.champs.filter((c) => suivis.has(c.cle)).map((c) => ({ cle: c.cle, texte: texteEcart(c, devise) })) : [];
+  return raisonsNonAlignees({ nonAlignes, reste: (s.restes && s.restes.get(facture)) || [], lignes: lignesDuService(contenu, r), raisonEnfant: s.raisonEnfant });
+}
+
 // Le nombre de lignes de prix du service sur un document (adulte, enfant, supplément).
 function lignesDuService(contenu, r) {
   const ids = new Set([r.ligne_id, ...((r.details && r.details.lignes_ids) || [])].filter(Boolean));
@@ -207,7 +221,7 @@ function tarifEnfantDans({ db }, l) {
 
 // Ce que deviennent les documents du dossier quand la réservation change : date, personnes (ligne enfant comprise), mode de règlement, service.
 // Sans effet de bord : sert à l'enregistrement comme à l'aperçu du nouveau total. Renvoie { changements, ajoutees, raisonEnfant }.
-function suitesDocuments(documents, r, { avant, apres, mode = null, service = null }) {
+export function suitesDocuments(documents, r, { avant, apres, mode = null, service = null }) {
   const dateChangee = (apres.date_service || null) !== (avant.date_service || null);
   const pa = avant.personnes || {};
   const pb = apres.personnes || {};

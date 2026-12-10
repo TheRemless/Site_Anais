@@ -109,6 +109,11 @@ export const CATALOGUE = {
     categorie: "retour", urgence: "normale", push: true, email: false, fenetre: 0, ttl: 86400,
     resume: { fr: (n) => `${n} réponses à vos retours`, en: (n) => `${n} answers to your reports` },
   },
+  // Migration 290 (lot A) : un problème de l'Assistant noté, à l'éditeur seul. Textes écrits par la base, sans message ni nom de client.
+  "retour.assistant": {
+    categorie: "retour", urgence: "normale", push: true, email: false, fenetre: 120, ttl: 86400,
+    resume: { fr: (n) => `${n} problèmes de l'Assistant à regarder`, en: (n) => `${n} Assistant problems to look at` },
+  },
   "plateforme.budget": {
     categorie: "plateforme", urgence: "urgente", push: true, email: false, fenetre: 0, ttl: 86400,
     resume: { fr: (n) => `${n} alertes de budget`, en: (n) => `${n} budget alerts` },

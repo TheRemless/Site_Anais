@@ -2203,6 +2203,7 @@ a.dsite-wa { min-height: 44px; display: inline-flex; align-items: center; justif
 .dsite-deja { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; padding: 8px 12px; background: #fff4d6; border: 1px solid #e8d49a; border-radius: var(--rayon-controle); color: #5a4300; font-size: var(--texte-s); overflow-wrap: anywhere; }
 .dsite-deja svg { flex: none; margin-top: 2px; }
 .dsite-deja a { color: #5a4300; font-weight: 700; white-space: nowrap; }
+@media (pointer: coarse) { .dsite-deja a { display: inline-block; min-width: 44px; padding: 12px 4px; } }
 .dwa-liste { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
 .dwa-case { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; padding: 12px 12px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); cursor: pointer; }
 .dwa-case input[type="checkbox"] { width: 22px; height: 22px; margin: 2px 0 0; }
@@ -2504,6 +2505,20 @@ h1 .etiquette-partage { font-size: var(--texte-xs); vertical-align: 4px; }
 .agent-services li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-top: 1px solid var(--bord); }
 .agent-services li > span:first-child { display: grid; gap: 2px; min-width: 0; }
 .agent-services small { color: var(--texte-2); }
+/* Les quatre listes d'un service (lot D) : sous le service, en grille ; la fiche « Vérifier avant » les reprend. */
+.agent-services li { flex-wrap: wrap; }
+.agent-services li > span:first-child { flex: 1 1 0%; }
+.agent-decisions { flex: 1 0 100%; display: grid; gap: 8px; min-width: 0; }
+.decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 8px; min-width: 0; }
+.decisions .decision { display: grid; gap: 4px; min-width: 0; margin: 0; font-size: var(--texte-s); color: var(--texte-2); }
+.decisions select, .decisions input { color: var(--texte); }
+.decisions .decision-fixe { margin: 0; min-height: 44px; display: flex; align-items: center; color: var(--texte); }
+.decisions > .aide { grid-column: 1 / -1; margin: 0; }
+/* Sur téléphone, les noms longs (partenaire, voucher) prennent la ligne entière. */
+@media (max-width: 640px) { .decisions .decision.large { grid-column: 1 / -1; } }
+.agent-decisions > .lien, .agent-decisions > .petit { justify-self: start; }
+.agent-decisions > .aide { margin: 0; }
+.dsv-decisions { margin: 4px 0 8px; }
 /* Relecture de la PR 332 : le pickup ou le drop-off qu'une carte n'a pas, à remplir sous le service (cible tactile de 44 px). */
 .agent-services li.agent-lieux { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; padding-top: 0; border-top: 0; }
 .agent-lieu-saisie { display: grid; gap: 4px; font-size: var(--texte-s); color: var(--texte-2); }
@@ -3719,6 +3734,12 @@ a:not(.bouton):active { color: var(--teal-700); }
 .mem-meta { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0 0; color: var(--texte-2); font-size: var(--texte-xs); }
 .mem-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
 .mem-actions button { min-height: var(--cible); min-width: var(--cible); }
+/* Procédures de l'assistant (migration 310) : mêmes blocs que la mémoire, le texte garde ses retours à la ligne. */
+.mem-ajout-pli { margin: 12px 0; }
+.mem-ajout-pli > summary { display: inline-flex; align-items: center; min-height: var(--cible); cursor: pointer; }
+.proc-champs { display: grid; gap: 8px; }
+.proc-champs input, .proc-champs textarea { width: 100%; }
+.proc-texte { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-clients { display: grid; gap: 20px; margin-top: 12px; }
 .mem-client h3 { margin: 0; font-size: var(--texte-m); }
 .mem-client h3 a { display: inline-flex; align-items: center; min-height: var(--cible); }

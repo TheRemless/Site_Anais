@@ -183,6 +183,34 @@ function avecPartenaire(v) {
   return v;
 }
 
+// Écart voulu du 10.12.2026 (lot D) : les décisions de la carte (« reglement », « modele_voucher », « sens », « programme_trajet ») après « partenaire », qui vaut
+// aussi pour un service du catalogue quand la conversation en nomme un autre.
+function avecDecisions(v) {
+  const choix = (valeurs, description) => ({ type: "string", enum: ["", ...valeurs], description });
+  const marcher = (x) => {
+    if (!x || typeof x !== "object") return;
+    const p = x.properties;
+    if (p && p.partenaire && p.note_interne && !p.sens) {
+      const neuf = {};
+      for (const [k, val] of Object.entries(p)) {
+        neuf[k] = val;
+        if (k === "partenaire") {
+          neuf[k] = { ...val, description: "Pour un service HORS catalogue seulement : le prestataire ou le chauffeur nommé dans la conversation (« avec Mr Palm »), tel qu'il s'écrit au catalogue (cherche-le d'abord avec chercher_catalogue). Il est écrit sur la réservation et règle le paiement (sur place ou chez nous) comme sa fiche. \"\" sans partenaire nommé. Pour un service du catalogue, c'est le partenaire de la ligne qui compte, sauf si la conversation en nomme un autre : écris-le alors." };
+          neuf.reglement = choix(["sur_place", "nous"], "Qui encaisse, seulement si la conversation le dit : « sur_place » quand le client paie le prestataire ou le chauffeur, « nous » quand il nous paie. \"\" sinon : la fiche du partenaire décide.");
+          neuf.modele_voucher = choix(["billet", "bateau", "transfert", "activite", "location", "aucun"], "Le voucher, seulement si la personne le dit ou si le service ne s'imprimerait pas comme il est : bateau, billet (traversée), transfert (route), activite (tour ou journée par la route), location, aucun. \"\" sinon : l'écran le déduit et le montre.");
+          neuf.sens = choix(["aller_simple", "aller_retour", "retour_depart"], "Pour un transfert ou une course : « aller_retour » quand le trajet se fait dans les deux sens (donne alors DEUX services, un par sens), « retour_depart » quand le chauffeur ramène le client où il l'a pris (un seul service, pas de dépose). \"\" pour un aller simple ou une excursion.");
+          neuf.programme_trajet = { type: "string", description: "Seulement avec « retour_depart » : ce que le client veut faire, en anglais, court (« Old Town visit »), imprimé sur le voucher. \"\" sinon." };
+        }
+      }
+      x.properties = neuf;
+      x.required = x.required.flatMap((k) => (k === "partenaire" ? [k, "reglement", "modele_voucher", "sens", "programme_trajet"] : [k]));
+    }
+    Object.values(x).forEach(marcher);
+  };
+  marcher(v);
+  return v;
+}
+
 test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", async () => {
   let attendu = fs.readFileSync(path.join(ICI, "zwald-outils.json"), "utf8");
   for (const [a, b] of JSON.parse(fs.readFileSync(path.join(ICI, "ecarts-outils.json"), "utf8"))) {
@@ -194,7 +222,10 @@ test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", a
   // seulement quand l'entreprise a la mémoire allumée et que l'écran sait montrer « Retenu » : sans cela, les listes sont celles d'avant.
   const listes = JSON.parse(apres);
   for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "retenir"), `${nom} sans retenir`);
-  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecPartenaire(avecActivite(avecSiegesSansPersonne(JSON.parse(attendu)))), null, 1));
+  // Écart voulu du 10.12.2026 (problèmes de l'Assistant, migration 290) : l'outil noter_probleme, ajouté de la même façon par outilsPour,
+  // seulement quand la fonction pose le carnet (ctx.noterProbleme). Les listes de base restent celles d'avant.
+  for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "noter_probleme"), `${nom} sans noter_probleme`);
+  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecDecisions(avecPartenaire(avecActivite(avecSiegesSansPersonne(JSON.parse(attendu))))), null, 1));
   assert.doesNotMatch(apres, /Nani|Ana[iï]s|J[ée]r[ée]my|Zwald|Secret Travel|VIP Taxi|Krabi|Phuket|Phi Phi|Jai Tiki|Mr\. Brown/);
 });
 
@@ -271,4 +302,16 @@ test("L5 : l'écran n'écrit aucune clé vide avant une saisie (la reprise de la
   assert.doesNotMatch(v, /regles_reponse = reglesReponse\(r\)/);
   assert.doesNotMatch(v, /: \(av\[dans\] = \{\}\)\) : av\)/);
   assert.match(v, /objet\(dans, true\)\[cle\] = el\.value/);
+});
+
+// Écart voulu du 10.12.2026 (lot C) : trois outils ajoutés, seulement quand la fonction les pose (jamais dans la préparation WhatsApp) :
+// lire_donnees, consulter_procedure et proposer_procedure. Les listes d'avant (instantané ci-dessus) ne changent pas.
+test("L5 : les outils du lot C sont les seuls ajouts et ne portent rien de Zwald", async () => {
+  const { outilsPour } = await import("../supabase/functions/agent/outils.js");
+  const droits = ["partenaires.lire", "partenaires.nets", "dossiers.lire", "dossiers.ecrire", "clients.lire", "finances.voir", "reglages.ecrire"];
+  const avant = outilsPour(droits).map((o) => o.name);
+  const apres = outilsPour(droits, { lecture: true, procedures: true });
+  const neufs = apres.filter((o) => !avant.includes(o.name));
+  assert.deepEqual(neufs.map((o) => o.name), ["lire_donnees", "consulter_procedure", "proposer_procedure"]);
+  assert.doesNotMatch(JSON.stringify(neufs), ZWALD);
 });

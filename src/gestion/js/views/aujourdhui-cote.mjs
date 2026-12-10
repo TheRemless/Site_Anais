@@ -4,7 +4,7 @@
 // styles (ils ne pèsent pas sur la feuille du premier écran). Tout vient des listes qui existent déjà ; rien ne s'écrit ici sans un geste de la
 // personne. Sans le droit de voir l'argent : aucun montant, aucune somme.
 import { etat, resumes, nomClient, nomPartenaire, reglages, peut, moduleActif, dossiersAnnules, modeExcursions, modeTaxi, paiementsPeriode, chargerDocumentsDe, resumeDossier, organisation } from "../etat.mjs";
-import { h, icone, modal, toast } from "../ui.mjs";
+import { h, icone, toast } from "../ui.mjs";
 import { aFaire, formatMontant, formatSommes, formatDate, acompteDu, ajouterJours, finDuMois } from "../calc.mjs";
 import { contratsAEcheance } from "../partenaires-calc.mjs";
 import { agenda, commissionsARecevoir, personnesTexte } from "../operations-calc.mjs";
@@ -19,15 +19,7 @@ import * as C from "../aujourdhui-calc.mjs";
 
 // La règle de demandes-site.mjs (demandesVisibles), recopiée : importer l'écran des demandes tirerait son code (et celui des listes) dans l'accueil.
 const demandesVisibles = () => moduleActif("demandes_site") && peut("dossiers.lire");
-const gesteDemande = (geste, d) => import("./demandes-site.mjs").then((m) => m.gestesDemande[geste](d)).catch((e) => toast(e.message, true));
-// « … » de la demande dépliée : Modifier ou Refuser, les mêmes fenêtres que l'écran des demandes.
-function menuDemande(d) {
-  const fermer = modal(d.nom || d.ref || tr("Demandes du site"), h("div", { class: "modal-corps menu-gestes" },
-    h("button", { class: "secondaire menu-geste", type: "button", onclick: () => (fermer(), gesteDemande("modifier", d)) }, tr("Modifier")),
-    h("button", { class: "secondaire menu-geste", type: "button", onclick: () => (fermer(), gesteDemande("refuser", d)) }, tr("Refuser")),
-    h("a", { class: "bouton secondaire menu-geste", href: "#/dossiers?vue=demandes", onclick: () => fermer() }, tr("Toutes les demandes"))
-  ));
-}
+const gesteDemande = (geste, ...args) => import("./demandes-site.mjs").then((m) => m.gestesDemande[geste](...args)).catch((e) => toast(e.message, true));
 
 const COURTS = { relances: [N_("relance"), N_("relances")] };
 const LONGS = { relances: [N_("solde à relancer"), N_("soldes à relancer")] };
@@ -102,6 +94,7 @@ const CSS = `
 .aj-dem-qui small { color: var(--texte-2); font-size: var(--texte-xs); white-space: nowrap; }
 .aj-dem p { color: var(--texte-2); }
 .aj-dem .alerte { color: var(--danger); font-weight: 600; }
+.aj-dem .dsite-deja, .aj-dem .dsite-lieu-manque { margin-top: 8px; color: #5a4300; }
 .aj-dem-act { display: flex; gap: 8px; margin-top: 8px; }
 .aj-dem-act a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 16px; }
 .aj-dem-act .ton { color: var(--teal-700); border-color: var(--teal-700); }
@@ -143,12 +136,15 @@ const CSS = `
   .aj-dem-act a { min-height: 30px; padding: 0 12px; font-size: var(--texte-xs); }
   .aj-ico { width: 30px; height: 30px; border-color: transparent; background: none; }
   .aj-bas a { min-height: 44px; padding: 8px 12px; }
-}`;
+}
+@media (pointer: coarse) { .aj-dem > .aj-lien { min-height: 44px; } }`;
 function poserStyles() {
   if (document.getElementById("aj-cote-css")) return;
   document.head.append(h("style", { id: "aj-cote-css" }, CSS));
 }
 
+// Gardés d'un affichage à l'autre : sans cela, « Confirmer » descendrait sous le doigt à chaque réaffichage d'Aujourd'hui.
+let reperes = null;
 // Chaque ouverture de l'écran lance sa propre colonne ; une plus ancienne, encore en train de lire, ne doit rien écrire après la plus récente.
 let generation = 0;
 
@@ -200,6 +196,11 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   Promise.all([import("./voucher-envoi-blocage.mjs"), import("./messages-dossier.mjs"), import("./listes-css.mjs")])
     .then(([v, m, css]) => { listes = { pastillePrevenu: v.pastillePrevenu, soldeEnRetard: m.soldeEnRetard, chargerListesCss: css.chargerListesCss }; dessiner(); })
     .catch(() => {});
+  // La demande dépliée dit la même chose que sa ligne de « Demandes du site » : son code arrive après le premier affichage, puis la colonne se redessine.
+  const chargerReperes = () => {
+    if (reperes) return;
+    import("./demandes-site.mjs").then((m) => m.reperesDemande()).then((f) => { reperes = f; dessiner(); }).catch((e) => console.error("Aujourd'hui : repères de la demande", e));
+  };
   // D5 (fiche dossier, PR 487) : une facture partie puis modifiée revient dans « À faire ». Seulement avec le droit d'écrire les documents, comme
   // « Renvoyer la facture » de la fiche ; jamais en Taxi (pas de facture). Lue dans les documents déjà en mémoire (ceux des départs proches,
   // chargés plus bas, et ceux des dossiers ouverts) : le code qui la reconnaît se charge à la demande, hors du premier écran.
@@ -267,6 +268,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     const nouvelles = trierDemandes(aTraiter(etat.db.demandes_site || []));
     if (!nouvelles.length) return { noeud: null, n: 0 };
     const d = nouvelles[0];
+    chargerReperes();
     const wa = numeroWhatsApp(d);
     const personnes = personnesTexte({ adultes: d.adultes, enfants: d.enfants }, langueActive());
     const quand = d.date_service === demain ? h("span", { class: "alerte" }, tr("Part demain")) : d.date_service === ajd ? h("span", { class: "alerte" }, tr("Part aujourd'hui")) : d.date_service ? new Intl.DateTimeFormat(localeActive(), { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${d.date_service}T00:00:00Z`)) : tr("Date à préciser");
@@ -277,9 +279,11 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
           wa ? h("a", { class: "aj-ico", href: lienWhatsAppClient(d, ""), target: "_blank", rel: "noopener", "aria-label": tr("WhatsApp à {nom}", { nom: d.nom || "" }), title: tr("WhatsApp") }, icone("whatsapp", 16)) : null),
         h("p", null, titreDemande(d)),
         h("p", null, quand, [d.heure, personnes].filter(Boolean).map((x) => ` · ${x}`).join("")),
-        // Confirmer, modifier ou refuser, comme la maquette : les fenêtres de l'écran des demandes (demandes-site.mjs, chargé au toucher), qui
+        // Confirmer et « … », comme la maquette : les fenêtres et le menu de l'écran des demandes (demandes-site.mjs), qui
         // préparent la réponse au client (rien ne part d'ici sans elle).
-        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("button", { class: "secondaire ton", type: "button", onclick: () => gesteDemande("confirmer", d) }, estCarnet(d) ? tr("Créer le dossier") : tr("Confirmer")), h("button", { class: "secondaire", type: "button", "aria-label": tr("Modifier ou refuser la demande"), onclick: () => menuDemande(d) }, "…")) : null
+        peut("dossiers.ecrire") ? h("div", { class: "aj-dem-act" }, h("button", { class: "secondaire ton", type: "button", onclick: () => gesteDemande("confirmer", d) }, estCarnet(d) ? tr("Créer le dossier") : tr("Confirmer")), h("button", { class: "secondaire aj-dem-plus", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: d.nom || titreDemande(d) }), title: tr("Plus d'actions"), onclick: (e) => gesteDemande("menu", e.currentTarget, d) }, icone("ellipsis", 20))) : null,
+        // Sous les gestes, comme la ligne de l'écran des demandes : ils arrivent après le premier affichage et ne doivent pas faire descendre « Confirmer ».
+        reperes ? reperes(d) : null
       ))
     );
     return { noeud, n: nouvelles.length };

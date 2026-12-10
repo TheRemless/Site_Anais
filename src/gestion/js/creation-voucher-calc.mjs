@@ -1,8 +1,8 @@
 // Création d'un dossier de Secret ou de Taxi avec tout ce que le voucher dit, service par service (13.11.2026) : la logique pure, sans DOM,
 // testée dans tests/gestion-creation-voucher.test.js. Avant, il fallait créer le dossier, y revenir et éditer chaque réservation
 // (heure et lieu de pickup, drop-off, vol, bagages, type de tour, remarques…).
-import { reservationsDepuisDocument, typeVoucher, typeTransfert, champsVoucherDe, bebesDemandes, pickupDepuisLibelle, dropOffDepuisLibelle, adresseEstHotel } from "./operations-calc.mjs";
-import { libelleClient, ligneLibre } from "./partenaires-calc.mjs";
+import { reservationsDepuisDocument, typeVoucher, typeTransfert, champsVoucherDe, bebesDemandes, pickupDepuisLibelle, dropOffDepuisLibelle, adresseEstHotel, appliquerModeParDefaut, descriptionService } from "./operations-calc.mjs";
+import { libelleClient, ligneLibre, ligneDepuisPrestation, lignesDepuisTrajet, quantiteParDefaut } from "./partenaires-calc.mjs";
 import { erreursVoucher, donneesVoucher, ligneVoucher, reservationVoucher, libelleTrajet } from "./voucher-rapide-calc.mjs";
 import { estRetourDepartDetails, libelleRetourDepart, dureeFrancais, erreursTrajet, RETOUR_DEPART } from "./trajet-calc.mjs";
 import { tr } from "./i18n.mjs";
@@ -184,7 +184,7 @@ export function courseHorsCatalogue(v, { id, partenaireId = null }) {
 // du catalogue venu d'une carte perdait sa dépose).
 
 // Un service lu (par règles, par l'Assistant, ou une carte « dossier » par propositionVersDemande) tel que la fiche le crée (nouveauService).
-export const serviceDeLecture = (t = {}) => ({ phrase: t.phrase, date: t.date, heure: t.heure, adultes: t.adultes, enfants: t.enfants, vehicule: t.vehicule || "", mode: t.mode || "", copie: !!t.copie, retourDepart: t.retourDepart || null, transfertLibre: t.transfertLibre || null, prixLibre: t.prixLibre ?? null, prixOrigine: t.prixOrigine || null, hotelDepart: t.hotelDepart || "", vol: t.vol || "", dropoff: t.dropoff || "", sieges: Number(t.sieges) || 0, voucherCarte: t.voucherCarte || null, siegesRequis: t.siegesRequis === true, ...(t.offresIA ? { offresIA: t.offresIA, confiance: t.confiance } : {}), ...(t.avertissementPage ? { avertissementPage: t.avertissementPage } : {}) });
+export const serviceDeLecture = (t = {}) => ({ phrase: t.phrase, date: t.date, heure: t.heure, adultes: t.adultes, enfants: t.enfants, vehicule: t.vehicule || "", mode: t.mode || "", copie: !!t.copie, retourDepart: t.retourDepart || null, transfertLibre: t.transfertLibre || null, prixLibre: t.prixLibre ?? null, prixOrigine: t.prixOrigine || null, hotelDepart: t.hotelDepart || "", vol: t.vol || "", dropoff: t.dropoff || "", sieges: Number(t.sieges) || 0, voucherCarte: t.voucherCarte || null, siegesRequis: t.siegesRequis === true, ...(t.decisions ? { decisions: { ...t.decisions }, activite: t.activite === true, texte: t.texte || "" } : {}), ...(t.offresIA ? { offresIA: t.offresIA, confiance: t.confiance } : {}), ...(t.avertissementPage ? { avertissementPage: t.avertissementPage } : {}) });
 
 // La saisie de départ d'un service : ce que la demande ou la carte dit déjà pour le voucher, modifiable dans la fenêtre.
 // `d` : la demande lue ; `excursions` : Secret ou Taxi (sièges) ; `sd` : les sièges du formulaire du site (siegesDemande).
@@ -212,6 +212,11 @@ export function saisieInitiale(sv = {}, { d = {}, excursions = false, sd = { sie
   if (sv.transfertLibre) {
     saisie.lieu = sv.transfertLibre.de || d.hotel || "";
     saisie.details = { ...nonVides({ ...saisie.details, drop_off: sv.transfertLibre.vers || sv.dropoff || "" }) };
+    saisie.ouvert = true;
+  }
+  // Sens « retour au point de départ » décidé sur une carte de l'Assistant (lot D) : pas de dépose, le programme se saisit dans le bloc.
+  if (sv.decisions && sv.decisions.sens === RETOUR_DEPART && !sv.retourDepart) {
+    saisie.details = { ...nonVides({ ...saisie.details, drop_off: "", programme_trajet: sv.decisions.programme_trajet || "" }), type_trajet: RETOUR_DEPART };
     saisie.ouvert = true;
   }
   if (sv.retourDepart) {
@@ -312,3 +317,53 @@ export function erreursServices(parService = []) {
   });
   return out;
 }
+
+// ---- Les lignes d'un service (views/demande.mjs et la simulation de l'Assistant, agent-simulation.mjs) ----------------------------
+// Les mêmes fonctions pour la fiche qui crée et pour la simulation qui dit ce qu'elle créera : une règle changée ici vaut pour les deux.
+
+// Chez Taxi, une ligne du catalogue sans partenaire est une course du chauffeur réglé (relecture de la PR 332). `chauffeur` : sa fiche, ou null.
+export const avecChauffeurLignes = (lignes, chauffeur = null) => (chauffeur ? lignes.map((l) => (l && l.kind === "ligne" && !l.partenaire_id ? { ...l, partenaire_id: chauffeur.id } : l)) : lignes);
+
+// Les lignes d'une offre du catalogue (assistant-calc.mjs, offreDepuisBase) pour ses personnes et sa date, chacune avec le mode de règlement
+// habituel de son partenaire. `netPrestation`, `netTrajet` : les nets du catalogue (jamais lus par la simulation).
+export function lignesDeLOffre(offre, d, { langue = "", devise, netPrestation = () => null, netTrajet = () => null, partenaireDe = () => null, chauffeur = null, uid } = {}) {
+  const avecUid = uid ? { uid } : {};
+  const brutes = () => {
+    if (offre.genre === "trajet") return lignesDepuisTrajet(offre.source, netTrajet(offre.source), { langue, date: d.date, adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants, compagnie: "", ...avecUid });
+    const ligne = (x, qte) => ligneDepuisPrestation(x, netPrestation(x), { langue, date: d.date, qte, devise, ...avecUid });
+    // Les véhicules du devis calculé par Nani (offre.vehicules, assistant-calc.mjs avecVehicules) : la ligne en prend la quantité.
+    const adulte = ligne(offre.source, offre.vehicules || (offre.enfant ? d.adultes || 1 : quantiteParDefaut(offre.source.unite, d)));
+    // Prix de base pour 1 ou 2 personnes, puis une ligne de supplément par personne en plus (aucune ligne à une ou deux personnes).
+    const supplement = offre.supplement ? [ligne(offre.supplement.source, offre.supplement.qte)] : [];
+    // Extras du site qui ont un tarif (Add Koh Kradan) et options de la carte de l'Assistant (26.11.2026) : une ligne chacun, rattachée à la
+    // ligne du service (`option_de`) : une seule réservation, un seul voucher. Un prix venu de la carte remplace le prix unitaire du catalogue.
+    const extras = (offre.extras || []).map((x) => {
+      const l = ligne(x.source, x.qte);
+      const prix = x.unitaire !== null && x.unitaire !== undefined && x.unitaire !== "" && Number.isFinite(Number(x.unitaire)) ? { unite: Math.round(Number(x.unitaire) * 100) / 100 } : {};
+      return { ...l, ...prix, option_de: adulte.id };
+    });
+    if (!offre.enfant) return [adulte, ...supplement, ...extras];
+    // Une ligne par adulte et une ligne enfant au même nom : elles donnent une seule réservation, comme pour un trajet.
+    const en = langue === "en";
+    const e = ligne(offre.enfant, d.enfants);
+    return [adulte, { ...e, libelle: `${adulte.libelle}, ${en ? "child" : "enfant"}`, intro: `(${en ? "per child" : "par enfant"})` }, ...supplement, ...extras];
+  };
+  return appliquerModeParDefaut(avecChauffeurLignes(brutes(), chauffeur), partenaireDe);
+}
+
+// La ligne d'un service hors catalogue lu par l'Assistant, au prix convenu. `sv` : le service (transfertLibre, date, prix) ; `chauffeur` : le
+// chauffeur réglé de Taxi, qui passe avant ; sinon le partenaire nommé par la carte (09.12.2026), dont la fiche donne le mode de règlement.
+// Une activité hors catalogue (« full day tour ») a le voucher d'une activité, jamais celui d'un transfert que son libellé ferait déduire.
+export function ligneHorsCatalogue(sv, { de = "", vers = "", prix, chauffeur = null, partenaireDe = () => null, uid } = {}, ligne = null) {
+  const nomme = sv.transfertLibre.partenaire_id && partenaireDe(sv.transfertLibre.partenaire_id) ? sv.transfertLibre.partenaire_id : null;
+  // Un retour au point de départ sans libellé : le sien dit le pickup et le programme (lot D).
+  const details = (sv.saisie && sv.saisie.details) || {};
+  const libelle = sv.transfertLibre.libelle || (estRetourDepartDetails(details) ? libelleRetourDepart(de, details.programme_trajet || "") : "");
+  const l = ligneTransfertPrive({ de, vers, prix, date: sv.date, partenaireId: chauffeur ? chauffeur.id : nomme, libelle }, ligne, uid ? { uid } : {});
+  if (sv.transfertLibre.activite) l.modele_voucher = "activite";
+  return nomme && !chauffeur && l.paye_sur_place === undefined ? appliquerModeParDefaut([l], partenaireDe)[0] : l;
+}
+
+// Les lignes telles qu'elles entrent dans la facture (views/creation-excursions.mjs) : le texte de description devient leur libellé, c'est lui
+// qui nomme la réservation.
+export const lignesDocument = (lignes, langue) => lignes.map(({ description, description_fixe, ...l }) => ({ ...l, titre: l.kind === "texte" ? undefined : l.titre, libelle: l.kind === "texte" ? l.libelle : (description_fixe && description.trim()) || descriptionService({ ...l, libelle: l.titre }, langue), intro: "" }));

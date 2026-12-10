@@ -74,6 +74,42 @@
   "auth.identities": "identité du compte : équipe"
  },
  "tables": {
+  "agent_corrections": {
+   "personnes": [
+    "client",
+    "voyageur"
+   ],
+   "rattachement": "carte_id (le fil de la personne), client_id ou dossier_id : la ligne part avec eux ; les valeurs d'avant sont vidées après 24 heures",
+   "colonnes": {
+    "avant": "efface",
+    "apres": "efface"
+   },
+   "neutres": [
+    "nets"
+   ]
+  },
+  "assistant_incidents": {
+   "personnes": [
+    "employé",
+    "client"
+   ],
+   "rattachement": "conversation_id, qui l'emporte ; entite_id ; user_id, la personne qui l'a signalé. Copie d'un message et d'une carte, un client peut y être cité : la ligne part (migration 290)",
+   "colonnes": {
+    "auteur": "equipe",
+    "entreprise": "reglage",
+    "message": "ligne",
+    "constat": "ligne",
+    "cartes": "ligne",
+    "signaux": "ligne",
+    "cause": "ligne"
+   },
+   "neutres": [
+    "source",
+    "etat",
+    "pr",
+    "cas"
+   ]
+  },
   "usage_pauses": {
    "personnes": [
     "employé"
@@ -272,6 +308,21 @@
    },
    "neutres": [
     "media_type"
+   ]
+  },
+  "agent_procedures": {
+   "personnes": [
+    "employé",
+    "client"
+   ],
+   "rattachement": "règles de travail de l'agence ; l'écran et l'Assistant demandent de n'y nommer aucun client, une procédure qui nommerait la personne part entière (migration 290, carte_effacement)",
+   "colonnes": {
+    "titre": "ligne",
+    "quand": "ligne",
+    "corps": "ligne"
+   },
+   "neutres": [
+    "source"
    ]
   },
   "agent_memoire": {

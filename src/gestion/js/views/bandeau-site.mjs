@@ -8,9 +8,8 @@ import { aujourdhui } from "../calc.mjs";
 import { tr, N_, localeActive } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
 import {
-  bandeauDepart, TEXTE_MAX, estLong, longueurTexte, TYPES_BANDEAU, SECTIONS_SITE, nomSection, MODELES, modele, modelesDuType, texteBandeau, verifierBandeau, finProposee, ligneBandeau, etatBandeau,
-  ETATS_BANDEAU, pagesLien, libelleLien, produitSite, produitsDeMarques, ordreAffichage,
-} from "../bandeau-calc.mjs";
+  bandeauDepart, TEXTE_MAX, estLong, longueurTexte, TYPES_BANDEAU, SECTIONS_SITE, nomSection, MODELES, modele, modelesDuType, texteBandeau, verifierBandeau, finProposee, ligneBandeau, etatBandeau, libelleAffiche, LIEN_LIBELLE_MAX, LIEN_TEXTE_MAX,
+  ETATS_BANDEAU, pagesLien, libelleLien, produitSite, produitsDeMarques, ordreAffichage, EXEMPLE_ADRESSE_LIEN, EXEMPLE_MESSAGE_WHATSAPP } from "../bandeau-calc.mjs";
 
 const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 // Marques du site : les entreprises de l'organisation qui publient sur le site (entites.publie_site), par slug.
@@ -31,6 +30,10 @@ const ERREURS = {
   produits: N_("Choisissez au moins une sortie."),
   sections: N_("Choisissez au moins une section."),
   lien: N_("Choisissez la page du lien."),
+  lien_libelle_long: N_("Le texte du lien fait plus de {max} caractères."),
+  lien_libelle_vide: N_("Écrivez le texte du lien libre."),
+  lien_url: N_("L'adresse du lien libre doit commencer par https:// et ne pas contenir d'espace."),
+  lien_texte_long: N_("Le message WhatsApp fait plus de {max} caractères."),
   dates: N_("La fin doit venir après le début."),
   date2: N_("La nouvelle date doit venir après la première."),
 };
@@ -60,7 +63,7 @@ function svgIcone(type) {
 export function noeudBandeau(b, marque, { ouvert = false } = {}) {
   const texte = b.texte || "…";
   const long = estLong(texte);
-  const lien = b.lien === "page" && b.lien_page ? h("a", { class: "site-notice__link", href: "#", tabindex: "-1", onclick: (e) => e.preventDefault() }, libelleLien(b.lien_page, marques)) : b.lien === "whatsapp" ? h("a", { class: "site-notice__link", href: "#", tabindex: "-1", onclick: (e) => e.preventDefault() }, "Ask on WhatsApp") : null;
+  const lien = (b.lien === "page" && b.lien_page) || b.lien === "whatsapp" || b.lien === "url" ? h("a", { class: "site-notice__link", href: "#", tabindex: "-1", onclick: (e) => e.preventDefault() }, libelleAffiche(b, marques)) : null;
   const croix = b.fermable !== false ? h("span", { class: "site-notice__close", "aria-hidden": "true" }, "×") : null;
   if (!long) return h("div", { class: `site-notice site-notice--${b.type} marque-${marque}`, lang: "en" }, h("div", { class: "site-notice__inner" }, svgIcone(b.type), h("p", { class: "site-notice__text" }, texte, lien ? " " : null, lien), croix));
   const boite = h("div", { class: `site-notice site-notice--${b.type} site-notice--long marque-${marque}${ouvert ? " is-open" : ""}`, lang: "en" });
@@ -187,6 +190,9 @@ function ouvrirSaisie(existant = null) {
   const b = existant
     ? { ...structuredClone(existant), valeurs: { ...(existant.valeurs || {}) } }
     : { type: depart.type, modele: depart.modele, valeurs: {}, marques: [marqueEntreprise], cible: "tout", sections: [], produits: [], lien: "aucun", lien_page: null, debut: new Date().toISOString(), fin: finProposee(depart.modele, {}, ajd), fermable: true, priorite: 2, actif: true };
+  // Le libellé d'un lien vers une page est enregistré même quand il vient de la sortie : il ne compte comme écrit que s'il en diffère.
+  if (b.lien === "page" && (b.valeurs.lien_auto || b.valeurs.lien_libelle === libelleLien(b.lien_page, marques))) delete b.valeurs.lien_libelle;
+  delete b.valeurs.lien_auto;
   let finManuelle = !!existant;
   const zoneApercu = h("div");
   // Seul le compteur est annoncé au lecteur d'écran ; l'aperçu, recréé à chaque frappe, ne l'est pas.
@@ -303,13 +309,21 @@ function ouvrirSaisie(existant = null) {
     if (b.lien === "page" && !pages.some((p) => p.href === b.lien_page)) b.lien_page = (b.valeurs.trip && (produitSite(b.valeurs.trip) || {}).url) || (pages[0] || {}).href || null;
     blocLien.replaceChildren(
       ...[
-      b.lien === "page" ? champ(tr("Page du site"), h("select", { onchange: (e) => ((b.lien_page = e.target.value), maj()) }, pages.map((p) => h("option", { value: p.href, selected: p.href === b.lien_page }, p.section ? tr(p.nom, { marque: nomMarque(p.marque || "") }) : p.nom))), tr("Le lien s'appellera « {libelle} ».", { libelle: libelleLien(b.lien_page, marques) })) : null,
-      b.lien === "whatsapp" ? h("p", { class: "aide" }, tr("Le lien « Ask on WhatsApp » ouvre la conversation avec {responsable}.", { responsable: responsableEntite().prenom || tr("la personne responsable") })) : null,
+      b.lien === "page" ? champ(tr("Page du site"), h("select", { onchange: (e) => ((b.lien_page = e.target.value), dessinerLien(), maj()) }, pages.map((p) => h("option", { value: p.href, selected: p.href === b.lien_page }, p.section ? tr(p.nom, { marque: nomMarque(p.marque || "") }) : p.nom)))) : null,
+      b.lien === "url" ? champ(tr("Adresse du lien"), h("input", { type: "url", inputmode: "url", placeholder: EXEMPLE_ADRESSE_LIEN, value: b.valeurs.lien_url || "", oninput: (e) => ((b.valeurs.lien_url = e.target.value.trim() || undefined), maj()) }), tr("Une adresse complète qui commence par https://. Elle s'ouvre dans un nouvel onglet.")) : null,
+      b.lien !== "aucun" ? champ(tr("Texte du lien (anglais)"), h("input", { type: "text", lang: "en", placeholder: libelleAffiche({ ...b, valeurs: { ...b.valeurs, lien_libelle: "" } }, marques), value: b.valeurs.lien_libelle || "", oninput: (e) => ((b.valeurs.lien_libelle = e.target.value || undefined), maj()) }), b.lien === "url" ? tr("Obligatoire : c'est ce que le visiteur lit et touche.") : tr("Vide : le texte de départ, en grisé. Écrivez le vôtre pour le remplacer.")) : null,
+      b.lien === "whatsapp" ? champ(tr("Message WhatsApp prérempli (anglais)"), h("textarea", { rows: 3, lang: "en", placeholder: EXEMPLE_MESSAGE_WHATSAPP, oninput: (e) => ((b.valeurs.lien_texte = e.target.value || undefined), maj()) }, b.valeurs.lien_texte || ""), tr("Vide : « Hi, I have a question about this: » suivi du début du texte du bandeau. Le visiteur peut le modifier avant d'envoyer.")) : null,
+      b.lien === "whatsapp" ? h("p", { class: "aide" }, tr("Le lien ouvre la conversation avec {responsable}.", { responsable: responsableEntite().prenom || tr("la personne responsable") })) : null,
       ].filter(Boolean)
     );
     choixLien.definir(b.lien);
   }
-  const choixLien = puces({ libelle: tr("Lien"), valeur: b.lien, options: [{ valeur: "aucun", libelle: tr("Aucun") }, { valeur: "page", libelle: tr("Une page du site") }, { valeur: "whatsapp", libelle: "Ask on WhatsApp" }], onchange: (v) => ((b.lien = v), dessinerLien(), maj()) });
+  const choixLien = puces({ libelle: tr("Lien"), valeur: b.lien, options: [{ valeur: "aucun", libelle: tr("Aucun") }, { valeur: "page", libelle: tr("Une page du site") }, { valeur: "whatsapp", libelle: "WhatsApp" }, { valeur: "url", libelle: tr("Un lien libre") }], onchange: (v) => {
+    if (v !== b.lien) for (const k of ["lien_libelle", "lien_texte", "lien_url"]) delete b.valeurs[k];
+    b.lien = v;
+    dessinerLien();
+    maj();
+  } });
   const choixPriorite = puces({ libelle: tr("Priorité"), valeur: String(b.priorite), options: Object.entries(PRIORITES).map(([valeur, l]) => ({ valeur, libelle: tr(l) })), onchange: (v) => ((b.priorite = Number(v)), maj()) });
   const fermable = h("label", { class: "case" }, h("input", { type: "checkbox", checked: b.fermable !== false, onchange: (e) => ((b.fermable = e.target.checked), maj()) }), tr("Le visiteur peut le fermer"));
 
@@ -319,6 +333,7 @@ function ouvrirSaisie(existant = null) {
     if (erreurs.length) {
       const e = erreurs[0];
       erreur.textContent = tr(ERREURS[e.code], { champs: (e.champs || []).map((c) => tr(CHAMPS_LIBELLES[c] || c).toLowerCase()).join(", "), n: e.longueur, max: TEXTE_MAX });
+      erreur.scrollIntoView({ block: "nearest" });
       return;
     }
     erreur.textContent = "";
@@ -332,6 +347,7 @@ function ouvrirSaisie(existant = null) {
       rafraichir();
     } catch (err) {
       erreur.textContent = err.message;
+      erreur.scrollIntoView({ block: "nearest" });
       btn.disabled = false;
     }
   };

@@ -18,6 +18,7 @@ export const USAGES_SUIVIS = [
   ["repondre_itineraire", N_("Itinéraire : rédiger la réponse")],
   ["trier", N_("Trier")],
   ["brochure", N_("Brochure")],
+  ["procedure", N_("Procédure")],
   ["agent", N_("Onglet Assistant (conversation)")],
   ["whatsapp", N_("Boîte WhatsApp (réponses préparées)")],
   ["rediger", N_("Rédiger (retiré le 19.11.2026)")],

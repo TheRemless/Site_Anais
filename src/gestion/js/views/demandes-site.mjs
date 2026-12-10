@@ -25,8 +25,14 @@ let periode = "30";
 const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
 // Module « Demandes du site » (entreprise qui publie sur le site), pour qui lit les dossiers (comme la base : lit_demandes_site).
-// Les trois gestes d'une demande, pour la demande dépliée d'Aujourd'hui (refonte fidèle, 07.12.2026) : mêmes fenêtres, mêmes gardes.
-export const gestesDemande = { confirmer: (d) => confirmer_(d), modifier: (d) => ouvrirModifier(d), refuser: (d) => ouvrirRefus(d) };
+// Les gestes d'une demande, pour la demande dépliée d'Aujourd'hui (refonte fidèle, 07.12.2026) : mêmes fenêtres, mêmes gardes, même menu « … ».
+export const gestesDemande = { confirmer: (d) => confirmer_(d), menu: (bouton, d) => ouvrirMenuDemande(bouton, d, autresGestes(d)) };
+// Ce qui se lit avant de répondre, sur Aujourd'hui comme sur la ligne : le dossier récent du même numéro, le lieu qui manque, le message du client.
+export async function reperesDemande() {
+  const [{ lieuManquant }, { chargerListesCss }] = await Promise.all([import("./demandes-site-suite.mjs"), import("./listes-css.mjs")]);
+  chargerListesCss();
+  return (d) => [avertissementDossier(d), lieuManquant(d), boutonMessageClient(d, { classe: "aj-lien" })].filter(Boolean);
+}
 export const demandesVisibles = () => moduleActif("demandes_site") && peut("dossiers.lire");
 
 // « mar. 18 nov. » dans la langue de l'interface.
@@ -300,11 +306,25 @@ function quandDemande(d) {
   if (d.date_service === demainDe(ajd)) return h("span", { class: "alerte" }, tr("Part demain"));
   return h("span", null, jourCourt(d.date_service));
 }
+// Les gestes derrière « … » : une seule liste, pour la ligne de cet écran et pour Aujourd'hui.
+function autresGestes(d) {
+  const numero = numeroWhatsApp(d);
+  const classer = () => import("./demandes-site-suite.mjs").then((m) => m.classer(d, async () => dejaTraitee(d) || (await dejaTraiteeEnBase(d)), rafraichir));
+  return [
+    [tr("Modifier"), () => ouvrirModifier(d)],
+    [tr("Refuser"), () => ouvrirRefus(d)],
+    ...(numero ? [[tr("Il n'a pas écrit"), () => ouvrirSansMessage(d)]] : []),
+    [tr("Classer"), classer],
+  ];
+}
 // Le menu « … » de la ligne : ancré sous le bouton à la souris, en feuille au doigt (même règle que les menus de l'Assistant).
 async function ouvrirMenuDemande(bouton, d, entrees) {
   const titre = tr("Plus d'actions : {libelle}", { libelle: d.nom || titreDemande(d) });
-  const m = await import("./agent-menu.mjs");
-  if (m.menuAncrePossible()) {
+  // La feuille des listes porte le style du menu : sur Aujourd'hui, elle n'est pas forcément posée.
+  const [m, { chargerListesCss }] = await Promise.all([import("./agent-menu.mjs"), import("./listes-css.mjs")]);
+  chargerListesCss();
+  // Bouton remplacé pendant le chargement (la colonne d'Aujourd'hui s'est redessinée) : ancré sur lui, le menu s'ouvrirait hors de l'écran.
+  if (m.menuAncrePossible() && bouton.isConnected) {
     let fermer = () => {};
     const contenu = h("div", null, entrees.map(([libelle, faire]) => h("button", { type: "button", onclick: () => (fermer(), faire()) }, libelle)));
     fermer = m.menuAncre(bouton, titre, contenu);
@@ -325,13 +345,6 @@ function carte(d, trouverFiche) {
   const nom = d.nom || tr("Nom non donné");
   // Le détail de la prestation en petit : lieu de pickup, prix indiqué sur le site, page, le message du client.
   const detail = [!carnet && d.pickup ? d.pickup : "", !carnet && d.total_estime ? tr("Prix indiqué sur le site : {prix}", { prix: formatMontant(d.total_estime, d.devise || "THB") }) : "", d.page_url ? tr("Page : {page}", { page: carnet ? titreCarnet(d) : cheminPage(d.page_url) }) : ""].filter(Boolean);
-  const classer = () => import("./demandes-site-suite.mjs").then((m) => m.classer(d, async () => dejaTraitee(d) || (await dejaTraiteeEnBase(d)), rafraichir));
-  const autres = [
-    [tr("Modifier"), () => ouvrirModifier(d)],
-    [tr("Refuser"), () => ouvrirRefus(d)],
-    ...(numero ? [[tr("Il n'a pas écrit"), () => ouvrirSansMessage(d)]] : []),
-    [tr("Classer"), classer],
-  ];
   // Le message du client tel qu'il l'a envoyé, sur chaque ligne, traitée ou non, quel que soit le droit d'écrire (Jérémy, 19.11.2026).
   const voirMessage = h("p", { class: "dsite-voir-message" }, boutonMessageClient(d));
   const actions =
@@ -340,7 +353,7 @@ function carte(d, trouverFiche) {
           "div",
           { class: "dsite-actions" },
           h("button", { class: "principal petit", type: "button", onclick: () => confirmer_(d) }, carnet ? tr("Créer le dossier") : tr("Confirmer")),
-          h("button", { class: "secondaire petit bouton-menu dsite-plus-gestes", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: nom }), title: tr("Plus d'actions"), onclick: (e) => ouvrirMenuDemande(e.currentTarget, d, autres) }, icone("ellipsis", 20))
+          h("button", { class: "secondaire petit bouton-menu dsite-plus-gestes", type: "button", "aria-haspopup": "menu", "aria-label": tr("Plus d'actions : {libelle}", { libelle: nom }), title: tr("Plus d'actions"), onclick: (e) => gestesDemande.menu(e.currentTarget, d) }, icone("ellipsis", 20))
         )
       : d.statut === "confirmee" && d.decision && d.decision.relie && boutonDelier(d)
         ? h("div", { class: "dsite-actions" }, boutonDelier(d))

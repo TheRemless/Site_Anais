@@ -426,6 +426,8 @@ const INSTANT = {
   alerter_compte: "purge",
   // Migrations 270 et 271 (carte d'annulation de l'Assistant, défaire) : l'heure de la décision d'une carte et la fenêtre d'une heure pour défaire, en temps absolu.
   agent_annulation: "horodatage", agent_annulation_message: "horodatage", agent_noter_defaire: "horodatage", agent_marquer_defait: "horodatage",
+  // Migrations 300 à 302 (cartes de correction) : l'heure de la décision, la fenêtre d'une heure pour défaire, et le journal vidé après 24 heures.
+  agent_correction: "horodatage", agent_fusion: "horodatage", agent_journal_purger: "purge", agent_journal_ecrire: "horodatage", agent_journal_lire: "horodatage",
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
@@ -436,6 +438,9 @@ const INSTANT = {
   retour_envoyer: "horodatage", retour_etat: "horodatage", retour_notifier: "horodatage", retour_preciser: "horodatage", retour_regle: "horodatage", retour_repondre: "horodatage",
   retour_ticket: "horodatage", usage_accepter: "horodatage", usage_effacer: "horodatage", usage_envoyer: "horodatage", usage_pause: "horodatage", usage_retirer: "horodatage",
   usage_synthese: "purge", purger_usage: "purge",
+  // Problèmes de l'Assistant (migration 290) : horodatage d'un incident et de son état ; fenêtre de 2 heures qui regroupe les signaux et
+  // 40 incidents par personne sur 24 heures, en temps absolu.
+  assistant_incident_ecrire: "purge", noter_incident_assistant: "purge", incident_assistant_noter: "horodatage",
   banque_redecouper: "horodatage",
   banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   // Migration 215 : la même borne de 365 jours que la purge de l'assistant, pour ne pas archiver ce que la purge supprime.
@@ -474,6 +479,8 @@ const INSTANT = {
   // Migration 194 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
   // Salaires (migration 211) : date de modification d'un salarié, en UTC.
   paie_employe_suivre: "horodatage",
+  // Procédures de l'Assistant (migration 310) : dates de création et de modification, en UTC.
+  noter_agent_procedure: "horodatage",
   // Effacement d'une personne, conservation et départ (migrations 248 et 249) : dates d'action et de passage, âge des lignes en jours, en UTC.
   eff_avant: "horodatage",
   effacer_personne: "horodatage", rejouer_effacements: "horodatage", conservation_regler: "horodatage", purger_conservation: "horodatage", demander_fermeture: "horodatage", export_tables: "horodatage",

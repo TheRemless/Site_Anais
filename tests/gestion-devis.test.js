@@ -266,7 +266,7 @@ test("dossier = devis : la carte, la validation et la fiche de création reprenn
   assert.match(agent, /const donneesCarte = \(c\) => donneesAvecDevis\(c\.id, .*\{ marque: marqueFil\(\) \}\);/);
   assert.match(agent, /preparationComplete\(\{ \.\.\.c, donnees: donneesCarte\(c\) \}\)/);
   assert.match(agent, /blocDevis\(du, \{ id: c\.id, textes: \(\) => textesDeNani\(fil\.messages, bornesEchange\(c, fil\.cartes\)\), marque: marqueFil, auteur: \(\) => auteurDevis\(c\) \}\)/);
-  assert.match(lire("views/demande.mjs"), /qte: offre\.vehicules \|\| \(offre\.enfant/);
+  assert.match(lire("creation-voucher-calc.mjs"), /offre\.vehicules \|\| \(offre\.enfant/);
   assert.match(lire("views/devis-carte.mjs"), /noter\(CLE_DEVIS, id, resumeDevis\(devis, \{ marque \}\)\)/);
 });
 

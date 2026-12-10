@@ -216,8 +216,10 @@ test("fiche du partenaire : « Payer » avec le dû par devise, pour qui a le dr
   assert.ok(bloc, "le bloc « Dû à ce partenaire » est là");
   assert.match(texte(bloc), /Dû à ce partenaire/);
   // Le titre est le dû passé, l'à venir dessous (audit argent n° 18) : les deux comptes réunis font tous les services à payer.
-  const passes = Number((texte(bloc).match(/(\d+) services? passés? à payer/) || [])[1] || 0);
-  const venir = Number((texte(bloc).match(/pour (\d+) services? à venir/) || [])[1] || 0);
+  // Chaque compte se lit dans sa propre ligne : le texte du bloc colle le montant au compte (« 17'500 » puis « 10 services » se lisait 50 010).
+  const lu = (selecteur, motif) => Number((($(selecteur, bloc) ? texte($(selecteur, bloc)) : "").match(motif) || [])[1] || 0);
+  const passes = lu(".pf-du-sous", /(\d+) services? passés? à payer/);
+  const venir = lu(".pf-du-venir", /pour (\d+) services? à venir/);
   assert.equal(passes + venir, services.length, texte(bloc));
   assert.match(texte(bloc), /THB/);
   const payer = $$("button", bloc).find((b) => texte(b) === "Payer");

@@ -42,6 +42,7 @@ export const EN_CARTES_ARGENT = {
   "Je prépare la réponse à cette question": "Preparing the answer to this question",
   "Écriture annulée.": "Entry cancelled.",
   "Remplacée par une carte plus récente.": "Replaced by a more recent card.",
+  "Cette carte est remplacée par une carte plus récente : validez la dernière.": "This card is replaced by a more recent one: confirm the latest.",
   "Argent": "Money",
   "Cette écriture a été notée dans l'écran puis corrigée ici : la carte l'annule en entier, pas seulement la correction.": "This entry was recorded in the screen, then corrected here: the card cancels all of it, not just the correction.",
   "Cette écriture a été notée dans l'écran : la carte l'annule en entier.": "This entry was recorded in the screen: the card cancels all of it.",

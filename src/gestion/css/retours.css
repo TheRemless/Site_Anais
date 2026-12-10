@@ -145,6 +145,20 @@
 .rt-jamais { display: flex; flex-wrap: wrap; gap: var(--espace-2); margin: 0; padding: 0; list-style: none; }
 .rt-jamais del { color: var(--danger); }
 
+/* La page de l'éditeur sans entreprise à lui n'a pas la marge de l'outil : rien ne touche les bords du téléphone. */
+.seul-editeur { padding: 0 var(--espace-4); }
+
+/* ---------- Problèmes de l'Assistant ---------- */
+.rt-inc-bandeau a { display: inline-flex; align-items: center; min-height: var(--cible); color: inherit; }
+.rt-inc-extrait { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rt-inc-titre { overflow-wrap: anywhere; }
+.rt-inc-carte { margin: 0 0 var(--espace-2); padding: var(--espace-3); background: var(--surface-2); border-radius: var(--rayon-controle); }
+.rt-inc-carte ul { margin: 0; padding-left: var(--espace-4); overflow-wrap: anywhere; }
+.rt-inc-lien, .rt-inc-retour { display: inline-flex; align-items: center; min-height: var(--cible); }
+.rt-inc-suivi { display: flex; flex-direction: column; gap: var(--espace-2); }
+.rt-inc-suivi input, .rt-inc-suivi textarea { width: 100%; }
+.rt-inc-suivi button { align-self: flex-start; min-height: var(--cible); }
+
 /* ---------- Usage ---------- */
 .rt-filtre-ent { display: flex; align-items: center; gap: var(--espace-2); }
 .rt-bandeau { margin: 0; padding: var(--espace-3) var(--espace-4); background: var(--rt-attention-fond); border-radius: var(--rayon-controle); color: var(--rt-attention); font-weight: 600; }

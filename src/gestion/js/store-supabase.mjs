@@ -61,7 +61,8 @@ const paieAbsente = (error) => /42P01|PGRST205/.test(error.code || "") || /schem
 // Les montants à confirmer d'un refus « montant_a_confirmer » de whatsapp-envoi (nombres seulement).
 const montantsLus = (lu) => (lu && Array.isArray(lu.a_confirmer) ? lu.a_confirmer.map(Number).filter((x) => Number.isFinite(x) && x > 0) : []);
 // `parts`, `a_rembourser`, `trop_percu` (migration 131) : la part du reçu imputée à chaque service payé sur place, calculée par la base.
-const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0, garde: Number(r.garde) || 0 } : dossier);
+// `devis_a_envoyer`, `facture_a_envoyer` (migration 281) : le dernier devis, la dernière facture ne sont pas encore partis (la liste n'a pas les documents).
+const fusion = (dossier, r) => (r ? { ...dossier, total: Number(r.total), devise: r.devise, recu: Number(r.recu), sur_place: Number(r.sur_place) || 0, parts: r.parts || {}, a_rembourser: Number(r.a_rembourser) || 0, trop_percu: Number(r.trop_percu) || 0, garde: Number(r.garde) || 0, devis_a_envoyer: !!r.devis_a_envoyer, facture_a_envoyer: !!r.facture_a_envoyer } : dossier);
 
 // Le catalogue (partenaires, tarifs, trajets et leurs nets) pèse l'essentiel de la lecture et ne change presque jamais : à la synchronisation de chaque minute on ne le relit
 // que s'il a changé (nombre de lignes, ou dernière modification des tables qui en ont une), ou au plus tard après un quart d'heure (les nets n'ont pas de date de modification).
@@ -1117,6 +1118,21 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       if (error) return fonctionAbsente(error) ? { ok: true } : { ok: false, raison: "erreur" };
       return data || { ok: false };
     },
+    // Les problèmes de l'Assistant (migration 290) : lus selon la base (l'éditeur tout, les autres leurs discussions). { absente: true } tant que la
+    // migration manque, null si la lecture échoue.
+    async incidentsAssistant() {
+      const { data, error } = await sb.from("assistant_incidents").select("*").order("cree_le", { ascending: false }).limit(300);
+      if (error) return error.code === "42P01" || error.code === "PGRST205" ? { absente: true } : null;
+      return data || [];
+    },
+    async incidentAssistantNoter(id, { etat = null, cause = null, pr = null } = {}) {
+      const { data, error } = await sb.rpc("incident_assistant_noter", { p_id: id, p_etat: etat, p_cause: cause, p_pr: pr });
+      return error ? { erreur: error.code === "42501" ? "droit" : "base" } : data || { erreur: "base" };
+    },
+    async incidentAssistantSupprimer(id) {
+      const { data, error } = await sb.rpc("incident_assistant_supprimer", { p_id: id });
+      return error ? { erreur: error.code === "42501" ? "droit" : "base" } : data || { erreur: "base" };
+    },
     // « Écarter » : seulement une carte encore proposée, que personne d'autre ne valide en ce moment. Sans la migration : la mise à jour d'avant.
     async agentEcarterCarte(id) {
       const { data, error } = await sb.rpc("ecarter_agent_carte", { p_carte: id });
@@ -1141,6 +1157,13 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       return verifie(await sb.from("reservations").select("*").eq("dossier_id", dossierId));
     },
     // Défaire une carte hors argent (migration 271) : garder de quoi revenir en arrière à la validation, puis marquer la carte défaite.
+    // Les cartes de correction et de fusion (migrations 301 et 302) : écrire, ou défaire sans geste.
+    async agentCorrection(id, geste = null) {
+      return verifieAvecCode(await sb.rpc("agent_correction", { p_carte: id, p_geste: geste }));
+    },
+    async agentFusion(id, geste = null) {
+      return verifieAvecCode(await sb.rpc("agent_fusion", { p_carte: id, p_geste: geste }));
+    },
     async agentNoterDefaire(id, defaire) {
       return verifieAvecCode(await sb.rpc("agent_noter_defaire", { p_carte: id, p_defaire: defaire }));
     },
@@ -1217,6 +1240,42 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const { data, error } = await sb.rpc("memoire_oublier", { p_id: id });
       if (error) throw new Error(error.message);
       return data;
+    },
+    // ---- Procédures de l'assistant (migration 310) ----
+    // Écran et carte de l'Assistant, avec la session (RLS : lecture par qui utilise l'Assistant, écriture par l'administratrice). null sans la
+    // migration.
+    async proceduresLister(entiteId) {
+      if (!optionLue("assistant")) return [];
+      const { data, error } = await sb.from("agent_procedures").select("id, entite_id, titre, quand, corps, actif, source, cree_le, modifie_le").eq("entite_id", entiteId).order("titre", { ascending: true }).limit(300);
+      if (error) return /agent_procedures|schema cache|does not exist/i.test(error.message || "") ? null : verifie({ data, error });
+      return data || [];
+    },
+    async procedureCreer(entiteId, valeurs, source = "ecran") {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
+      const { titre, quand, corps, actif = true } = valeurs;
+      const { data, error } = await sb.from("agent_procedures").insert({ entite_id: entiteId, titre, quand, corps, actif, source }).select("id").single();
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    // `vuLe` : la version lue. Changée entre-temps : rien n'est écrasé.
+    async procedureModifier(id, valeurs, vuLe = null) {
+      if (!optionLue("assistant")) throw new Error("option_inactive:assistant");
+      const patch = Object.fromEntries(["titre", "quand", "corps", "actif"].filter((k) => valeurs[k] !== undefined).map((k) => [k, valeurs[k]]));
+      let q = sb.from("agent_procedures").update(patch).eq("id", id);
+      if (vuLe) q = q.eq("modifie_le", vuLe);
+      const { data, error } = await q.select("id, modifie_le");
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) {
+        const { data: la } = await sb.from("agent_procedures").select("modifie_le").eq("id", id).maybeSingle();
+        throw new Error(la && vuLe && la.modifie_le !== vuLe ? "procedure_refusee:changee" : "procedure_non_permise");
+      }
+      return data[0];
+    },
+    async procedureSupprimer(id) {
+      const { data, error } = await sb.from("agent_procedures").delete().eq("id", id).select("id");
+      if (error) throw new Error(error.message);
+      if (!data || !data.length) throw new Error("procedure_non_permise");
+      return true;
     },
     // ---- Salaires (migrations 211 et 212) ----
     // Données personnelles : lues à l'ouverture de l'écran seulement, jamais avec le reste. null sans les migrations.

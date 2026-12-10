@@ -1,0 +1,24 @@
+{
+  "id": "siege-bebe-sans-personne",
+  "titre": "« 2 adults, 2 children, 1 baby seat » : un siège bébé n'ajoute aucun bébé",
+  "origine": "PR 402",
+  "incident": "",
+  "entreprise": "excursions",
+  "catalogue": {
+    "prestations": [{ "alias": "transfert", "famille": "transfert", "groupe": "Taxi", "libelle": "Airport Rejeu", "prix_vente": 2500, "unite": "veh" }]
+  },
+  "messages": ["Taxi pour Sam Rejeu le {J+5} à 10:00 from Airport Rejeu to Resort Rejeu, 2 adults, 2 children, 1 baby seat, 2500 THB"],
+  "lecture": { "texte": "Taxi from Airport Rejeu to Resort Rejeu, 2 adults, 2 children, 1 baby seat", "attendu": { "adultes": 2, "enfants": 2, "bebes": 0, "sieges": 0, "sieges_bebe": 1 } },
+  "etapes": [
+    {
+      "outil": "proposer_dossier",
+      "entree": {
+        "titre": "Dossier", "client_nom": "Client Rejeu Siège", "client_telephone": "", "hotel": "Resort Rejeu", "langue": "en", "adultes": 2, "enfants": 2, "bebes": 0, "apporteur": "",
+        "services": [{ "ref": "@transfert", "texte": "Taxi from Airport Rejeu", "date": "J+5", "heure_pickup": "10:00", "lieu_pickup": "Airport Rejeu", "vers": "Resort Rejeu", "adultes": 2, "enfants": 2, "sieges": 0, "sieges_bebe": 1, "prix_saisi": "2500" }]
+      },
+      "carte": { "avertissements_absents": ["sieges_a_choisir"] },
+      "reservations": [{ "adultes": 2, "enfants": 2, "bebes": 0, "sieges_bebe": 1, "drop_off": "Resort Rejeu", "montant_vente": 2500 }]
+    }
+  ],
+  "modele": { "outil": "proposer_dossier" }
+}

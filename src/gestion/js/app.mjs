@@ -75,6 +75,7 @@ const ROUTES = [
   [/^#\/reglages(?:\?.*)?$/, "reglages", vers(() => import("./views/reglages.mjs"), "vueReglages")],
   [/^#\/assistant(?:\?.*)?$/, "reglages", vers(() => import("./views/assistant-suivi.mjs"), "vueAssistantSuivi")],
   [/^#\/memoire(?:\?.*)?$/, "reglages", vers(() => import("./views/memoire.mjs"), "vueMemoire")],
+  [/^#\/procedures(?:\?.*)?$/, "reglages", vers(() => import("./views/procedures.mjs"), "vueProcedures")],
   [/^#\/admin(?:\?.*)?$/, "admin", vers(() => import("./views/admin.mjs"), "vueAdmin")],
   [/^#\/journal$/, "journal", vers(() => import("./views/journal.mjs"), "vueJournal")],
   [/^#\/analyses(?:\/([a-z]+))?(?:\?.*)?$/, "analyses", vers(() => import("./views/analyses.mjs"), "vueAnalyses")],
@@ -1030,7 +1031,7 @@ const ROUTE_ESSAI = /^#\/essai(?:\?.*)?$/;
 const ROUTE_DEMANDES_ESSAI = /^#\/demandes-essai(?:\?.*)?$/;
 // Les retours reçus de Signaler et l'usage : réservés au compte plateforme (migration 275, décision du 06.12.2026). Sans entreprise à lui, il les ouvre
 // depuis sa page, comme les demandes d'essai.
-const ROUTE_RETOURS_EDITEUR = /^#\/retours\/(boite|usage)(?:\?.*)?$/;
+const ROUTE_RETOURS_EDITEUR = /^#\/retours\/(boite|assistant|usage)(?:\?.*)?$/;
 async function afficherSeul(charge, titre) {
   quitterPartenaire();
   const moi = ++rendu;

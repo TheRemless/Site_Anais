@@ -45,7 +45,7 @@ GET https://lkxqcmzeidlyssoqmqkh.supabase.co/functions/v1/bandeau-site
 | `brands` | `["secret"]`, `["taxi"]` ou `["secret","taxi"]`. `taxi` = les pages VIP Taxi Lanta (`/taxi/…`), `secret` = toutes les autres |
 | `type` | `info`, `sea`, `season`, `new`, `urgent` (voir les styles) |
 | `text` | anglais, 600 caractères au plus (140 jusqu'à la migration 126 du 24.11.2026), déjà prêt : l'afficher tel quel (texte, jamais HTML). Peut contenir des retours à la ligne (`\n`, deux de suite au plus), à garder à l'écran. Au-delà de 140 caractères ou avec un retour à la ligne, le site le replie (voir « Texte long ») |
-| `link` | `null`, `{ "kind": "page", "href": "/chemin/", "label": "…" }` (toujours un chemin du site) ou `{ "kind": "whatsapp", "label": "Ask on WhatsApp", "text": "…" }` (le site construit le lien `wa.me` avec son propre numéro et ce texte ; pour un texte long, `text` ne reprend que sa première ligne, coupée à 140 caractères avec « … ») |
+| `link` | `null`, `{ "kind": "page", "href": "/chemin/", "label": "…" }` (toujours un chemin du site), `{ "kind": "whatsapp", "label": "Ask on WhatsApp", "text": "…" }` (le site construit le lien `wa.me` avec son propre numéro et ce texte) ou `{ "kind": "url", "href": "https://…", "label": "…" }` (lien libre : adresse `https://` seulement, ouvert dans un nouvel onglet avec `rel="noopener noreferrer"`). `label` : 40 caractères au plus, écrit par Anaïs ou, à défaut, « See … » (page), « Ask on WhatsApp » (WhatsApp). `text` WhatsApp : 300 caractères au plus, écrit par Anaïs ou, à défaut, « Hi, I have a question about this: » et le début du texte. Un site qui ne connaît pas une sorte de lien l'ignore : le bandeau reste affiché, sans lien |
 | `target` | `{ "kind": "all" }`, `{ "kind": "sections", "sections": [...] }` ou `{ "kind": "products", "products": [slug...] }` |
 | `sections` | `islands` (fiches `tours/`, gabarit `boat`), `activities` (fiches `activities/`), `transfers` (`/transfers/`, `/tours/speedboat/`), `rental` (`/tours/rental/`), `taxi` (fiches `taxi/`, hub `/taxi/`) |
 | `closable` | le visiteur peut le fermer (croix) ; fermé = plus affiché pour ce visiteur |
@@ -99,6 +99,7 @@ Juste après l'en-tête du site, avant le contenu. Un bandeau, jamais plus.
 - Pas de bouton de fermeture si `closable` vaut `false`.
 - Icônes (traits de 1,8 px, 24 × 24) : `info` cercle et « i », `sea` trois vagues, `season` calendrier, `new` étoile, `urgent` triangle. Les tracés sont dans `src/gestion/js/views/bandeau-site.mjs` (`ICONES`), à recopier.
 - Lien WhatsApp : `https://wa.me/<numéro du site>?text=` + `encodeURIComponent(link.text)`, ouvert dans un nouvel onglet.
+- Lien libre (`kind: "url"`) : le site n'accepte que `https://` (jamais `http:`, `javascript:` ni `//`), sans espace ; sinon pas de lien.
 
 ## CSS attendu
 

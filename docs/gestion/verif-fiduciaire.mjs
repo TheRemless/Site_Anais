@@ -47,7 +47,10 @@ const M270 = "migration-270-annulation-groupee.sql";
 const M271 = "migration-271-defaire-cartes.sql";
 // La 285 (devises) complète la fonction de la 222 en place : elle la suit.
 const M285 = "migration-285-devises-justes.sql";
-const AVANT_222 = migrations.filter((f) => ![M222, M255, M261, M263, M270, M271, M285].includes(f));
+const M300 = "migration-300-cartes-corrections.sql"; // 300 à 302 : les cartes de correction, elles demandent la 263
+const M301 = "migration-301-correction.sql";
+const M302 = "migration-302-fusion-carte.sql";
+const AVANT_222 = migrations.filter((f) => ![M222, M255, M261, M263, M270, M271, M285, M300, M301, M302].includes(f));
 console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236 et les suivantes");
 {
   const prod = await nouvelleBase(AVANT_222);
@@ -56,7 +59,7 @@ console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236
   await prod.exec(fs.readFileSync(W + M255, "utf8"));
   await prod.exec(fs.readFileSync(W + M261, "utf8"));
   await prod.exec(fs.readFileSync(W + M263, "utf8"));
-  for (const f of [M270, M271, M285].filter((x) => migrations.includes(x))) await prod.exec(fs.readFileSync(W + f, "utf8"));
+  for (const f of [M270, M271, M285, M300, M301, M302].filter((x) => migrations.includes(x))) await prod.exec(fs.readFileSync(W + f, "utf8"));
   const photo = async (base) => JSON.stringify(Object.entries(await empreinte(base, { donnees: false })).sort());
   const [a, b] = [await photo(prod), await photo(db)];
   ok(a === b, "236, 222 (deux fois), 255 puis 261 : le même schéma que dans l'ordre des numéros");

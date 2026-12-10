@@ -32,10 +32,11 @@ const sansNavigateur = {
   },
 };
 
-export async function regrouper(racine = RACINE) {
+// `source`, `entete` : un autre point d'entrée regroupé de la même façon (scripts/regrouper-simulation.mjs).
+export async function regrouper(racine = RACINE, { source = SOURCE, entete = ENTETE } = {}) {
   const esbuild = createRequire(path.join(racine, "package.json"))("esbuild");
   const r = await esbuild.build({
-    entryPoints: [path.join(racine, SOURCE)],
+    entryPoints: [path.join(racine, source)],
     absWorkingDir: racine,
     bundle: true,
     write: false,
@@ -47,7 +48,7 @@ export async function regrouper(racine = RACINE) {
     plugins: [sansNavigateur],
     logLevel: "silent",
   });
-  return ENTETE + r.outputFiles[0].text;
+  return entete + r.outputFiles[0].text;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

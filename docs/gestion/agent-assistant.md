@@ -181,6 +181,60 @@ Droits : la carte se propose avec `partenaires.ecrire` et `partenaires.prix` (si
 
 Les fichiers ne sont pas dans les messages : ils vivent dans la table `agent_fichiers` (migration 55), une ligne par fichier, lisible seulement par la personne de la conversation (mêmes règles que la conversation). Le message garde un bloc `{ type: "fichier", id, nom, media_type, taille }` : le fil s'affiche sans télécharger les fichiers et un clic sur une vignette ouvre le fichier. Un fichier est supprimé **au plus tard 30 jours après l'envoi** (`purger_agent_fichiers`, appelée à chaque échange) ou avec sa conversation (90 jours sans message, ou « Supprimer »), au premier des deux. Passé ce délai, l'agent sait qu'il y avait un fichier mais ne le voit plus. La sauvegarde automatique de la base (copie locale chiffrée) contient les fichiers présents le jour de la sauvegarde. En démonstration, seuls le nom et le type sont gardés.
 
+## Avant de répondre : simulation, contrôles, relecture (10.12.2026)
+
+Cause : le type de voucher, le règlement et le sens d'un trajet sont décidés par le code de l'écran, que le modèle ne voyait pas. Il livrait une carte sans savoir ce qu'elle donnerait (cas du 09.12 : un tour par la route sorti en voucher de bateau).
+
+| Étape | Ce qui se passe |
+|---|---|
+| Outil `simuler_creation` | Même entrée que `proposer_dossier`, rien n'est créé. Rend par service le voucher, le sens, le libellé, le pickup, la dépose, le prix et son origine, le règlement, le partenaire et ce qui arrêterait la création |
+| Résultat de `proposer_dossier` et `proposer_reservation` | La même « simulation » et les « controles », même sans appel à `simuler_creation` |
+| Contrôles (`controles.js`) | Déterministes, un code chacun, repris sur la carte pour la personne |
+| Relecture (`relecture.js`) | Un second modèle compare le message, la carte et la simulation, et rend `{ ok, problemes[] }` |
+| Carte retenue (`retenue.js`) | Une carte à corriger n'est pas montrée : le modèle la refait, la nouvelle la remplace. Jamais refaite, elle s'affiche avec ses points. Seule sa correction la remplace (même client, ou même dossier, date et service) : dans le doute les deux s'affichent. Les cartes d'argent ne sont jamais retenues. Les cartes s'enregistrent dans l'ordre demandé |
+
+**La simulation ne recopie aucune règle.** `src/gestion/js/agent-simulation.mjs` appelle les fonctions que l'écran appelle, regroupées dans `supabase/functions/agent/simulation-ecran.js` par `node scripts/regrouper-simulation.mjs` (à relancer après tout changement d'un calcul importé, un test le vérifie). `tests/gestion-agent-simulation.test.js` compare, sur la démo, la simulation à la réservation réellement écrite. Elle ne sait pas : la zone de pickup d'après l'hôtel, la fiche d'un client déjà connu, les corrections faites sur la carte, et le message d'une page du carnet (la fiche y reprend le prix et les extras de la page ; la simulation le dit et `prix_vide` se tait).
+
+**Le fichier regroupé passe aussi `deno check` et `deno lint`** (job « Fonctions edge ») : un module importé par la simulation ne doit pas amener d'affectation dans un `if` ni de type ambigu. C'est pour cela que le lecteur de messages collés n'y entre pas.
+
+| Code | Relevé | Retient la carte |
+|---|---|---|
+| `voucher_sans_rapport` | Bateau pour un tour par la route, transfert pour une journée, sortie pour un transfert. Seulement où le modèle de voucher s'imprime (ni Taxi ni agence) | oui |
+| `prestataire_non_pose` | Chauffeur ou prestataire nommé, service hors catalogue sans partenaire | oui si le partenaire est dans la liste |
+| `prestataire_different` | Le prestataire nommé n'est pas celui du service | oui |
+| `pickup_egal_depose` | Même lieu aux deux bouts d'un transfert | oui |
+| `client_existant` | Une fiche porte déjà ce nom, avec un autre téléphone ou sans | oui |
+| `prix_vide` | Service sans prix | seulement si la personne a écrit un montant |
+| `tour_sans_heure` | Sortie sans heure de pickup | seulement si la demande donne une heure |
+| `reglement_fiche` | « Chez nous » alors que la fiche du partenaire dit « sur place » | non, la personne corrige |
+
+**« Tout valider »** ne prend que les cartes sans avertissement (tout ce que montre l'encadré de la carte, repères compris) et dit dans sa confirmation combien restent à valider une par une. Un lieu manquant saisi sur la carte la remet dans le compte.
+
+**Relecture.** Modèle `claude-sonnet-5-5` (`AGENT_MODELE_RELECTURE` pour changer, `aucun` pour l'éteindre), effort `low`, sortie JSON imposée. Seulement les cartes qui créent ou changent une réservation ou de l'argent (`dossier`, `reservation`, `modification`, `annulation`, `argent`). Elle reçoit les derniers messages de la personne, les conversations et dossiers lus, la carte sans identifiants et la simulation, numéros de compte masqués. Les pièces jointes ne lui sont pas envoyées. Estimation (non mesurée sur le vrai modèle) : environ 0,01 $ par carte.
+
+**Jamais bloquante.** Panne, refus, JSON illisible, délai dépassé, plafond du mois atteint ou plus assez de temps : la carte part sans relecture.
+
+**Limites d'un échange** : 10 appels à Claude (`TOURS_MAX`, 8 avant), 120 s pour lancer un tour, coupure à 135 s. Une carte n'est retenue qu'une fois, trois cartes au plus par message, jamais après 70 s ni dans les deux derniers tours. La relecture a 20 s au plus et laisse 30 s avant la coupure. Le journal garde une ligne par échange, au modèle de l'Assistant, avec le coût et les jetons des deux modèles.
+
+**Carte « reservation »** : elle garde maintenant le partenaire (ligne du catalogue ou chauffeur nommé), son règlement et le voucher d'activité, comme la carte « dossier ». Avant, le service ajouté partait sans partenaire et « chez nous ».
+
+**La boîte WhatsApp** n'a ni simulation, ni contrôles, ni relecture (elle ne propose que des réponses).
+
+## Problèmes signalés (migration 290, 10.12.2026)
+
+Outil `noter_probleme`, capture d'un désaccord et carte écartée : voir « Quand on lui dit qu'il se trompe » dans `assistant-ia.md` et la méthode de correction dans `assistant-incidents.md`. Code : `supabase/functions/agent/incidents.js` (copie `src/gestion/js/agent-incidents.mjs`).
+
+## Les lots ensemble (assemblage du 10.12.2026)
+
+| Raccord | Ce qui se passe |
+|---|---|
+| Simulation et décisions des cartes | `agent-simulation.mjs` applique partenaire, règlement, voucher et sens par les fonctions de l'écran (`decisions-service-calc.mjs` : `valeursDeFiche`, `appliquerAuxLignes`, `appliquerAReservation`) |
+| Point relevé puis corrigé | Les contrôles notent les services visés (`donnees.controles_services`). Le point disparaît quand la personne a choisi elle-même le champ sur chacun d'eux |
+| Aller-retour | Contrôle `retour_absent` sur une carte « dossier » avec un seul des deux trajets. Une carte retenue pour l'aller n'est jamais remplacée par le retour |
+| Relecture | Elle relit aussi les cartes « correction » et reçoit ce que `lire_donnees` a rendu |
+| « Tout valider » | Ni les cartes avec un avertissement, ni les cartes remplacées, ni les corrections, ni les procédures |
+| Deux cartes pour un même service | Même client ou même dossier, même tarif ou même texte (aller et retour exceptés) : les deux le disent (`doublon_possible`) et se valident une par une |
+
 ## Fichiers
 
 | Fichier | Rôle |
@@ -188,6 +242,9 @@ Les fichiers ne sont pas dans les messages : ils vivent dans la table `agent_fic
 | `supabase/functions/agent/index.ts` | Fonction : session de la personne, droits, limites, conversation, flux NDJSON, journal |
 | `supabase/functions/agent/boucle.js` | La boucle d'outils d'un échange (aussi utilisée par le jeu d'essai) |
 | `supabase/functions/agent/outils.js` | Les outils, leurs contrôles, les cartes (dont `proposer_import_brochure`) |
+| `supabase/functions/agent/controles.js`, `retenue.js`, `relecture.js` | Contrôles d'une carte, carte retenue pour correction, relecture par un second modèle |
+| `supabase/functions/agent/simulation.js`, `simulation-vue.js`, `simulation-ecran.js` | Simulateur de l'échange, ce que le modèle en lit, calculs de l'écran regroupés (fabriqué) |
+| `src/gestion/js/agent-simulation.mjs`, `agent-controles-textes.mjs` | Ce que l'écran créerait pour une carte, textes des points affichés sur la carte |
 | `supabase/functions/agent/fichiers.js` | Pièces jointes : limites, blocs image et document, budget d'un appel |
 | `supabase/functions/agent/prompt.js` | Consignes, voix, modèle, coût, accès |
 | `supabase/functions/agent/unifie.js` | Espace unifié Secret et Taxi : détection du mode, droits par entreprise, entreprise d'une ligne |
@@ -349,3 +406,77 @@ Limites assumées : l'annulation d'UN service par `proposer_modification` (champ
 ### L'annulation de la carte s'appuie sur celle de la fiche (06.12.2026)
 Il n'y a qu'une fonction qui annule des services : `services_annuler` de la migration 267 (PR 487, fiche dossier), avec sa trace `dossier_annulations`, `annulation_defaire`, `annulation_prevenue` et `services_retablir`. La migration 270 n'écrit aucune annulation : `agent_annulation` verrouille la carte, appelle `services_annuler` et note la carte validée dans la même transaction (un refus de la fiche laisse la carte à décider) ; « Défaire » appelle `annulation_defaire` (dans l'heure, tant que le message n'est pas préparé) ; « Préparer le message » appelle aussi `annulation_prevenue`. **Ordre : 263, 267, 270, 271.** La carte ne garde plus aucun contenu de facture (la trace est celle de la fiche, avec ses droits et son effacement). Les dates du dossier (mode excursions) se recalculent après l'écriture, par l'écran, comme pour l'annulation de la fiche. Les services annulés par la carte se rétablissent depuis la fiche (« Rétablir »), leurs lignes de facture reviennent à leur place.
 Écarts avec ce que la carte avait avant, à connaître : le motif est obligatoire dans la 267 (la carte envoie celui que l'Assistant a compris, sinon « Annulé depuis l'Assistant ») ; les dates du dossier ne sont plus écrites dans la même transaction ; après « Défaire », le net prévu d'un service ne revient pas tout seul (annulation_defaire remet les services avant les documents : à remettre dans l'autre ordre dans la 267).
+
+## Les décisions d'un service sur la carte (10.12.2026, cas d'un tour à la journée mal créé)
+
+Une carte « dossier » ou « reservation » montre sous chaque service, et laisse changer, quatre choix. Ce qui est affiché est ce qui est écrit : une seule fonction (`decisions-service-calc.mjs`, `valeursService`) sert à la carte, à la fiche « Vérifier avant » et à la création.
+
+| Choix | Valeurs | Défaut montré |
+|---|---|---|
+| Partenaire | partenaires de l'entreprise du service, ou « Sans partenaire » (droit `partenaires.lire`) | celui de la ligne du catalogue ; le chauffeur réglé chez Taxi |
+| Règlement | payé sur place, payé chez nous | la fiche du partenaire (`mode_reglement`) ; toujours « au chauffeur » chez Taxi |
+| Voucher | billet, bateau, transfert, activité, location, aucun | celui que l'écran des réservations déduirait ; aucun choix chez Taxi |
+| Sens du trajet | aller simple, aller-retour, retour au point de départ | aller simple ; transferts, trajets et courses seulement |
+
+- **Aller-retour** : deux services, un par sens. Choisi sur la carte, le retour apparaît sous l'aller, avec sa date, son heure et son prix (jamais repris de l'aller, sauf tarif de transfert du catalogue ou trajet inverse de la même compagnie). « Retirer le retour » l'enlève.
+- **Retour au point de départ** : le programme (imprimé sur le voucher) est obligatoire, la carte ne se valide pas sans lui.
+- **Autre partenaire que celui du tarif** : le tarif se détache et le net de l'ancien partenaire n'est pas repris, comme dans la fenêtre de la réservation.
+- La fonction « agent » pose ces champs quand la conversation les dit (`reglement`, `modele_voucher`, `sens`, `programme_trajet`, `partenaire`, `decisions-service.js`). Chez Taxi elle ne pose ni règlement, ni voucher, ni partenaire hors catalogue.
+- Les choix faits sur une carte restent à l'écran, comme les lieux saisis : un rechargement les efface, la carte enregistrée ne change pas.
+
+## Corriger après validation (10.12.2026, migrations 300 à 302)
+
+Une carte validée par erreur ne se refait pas : l'Assistant la corrige. Aucune écriture sans carte validée.
+
+| Carte | Outil | Ce qu'elle change |
+|---|---|---|
+| Correction | `proposer_correction` | un service : partenaire, règlement, voucher, sens, pickup, drop-off, heure, adultes, enfants, prix, libellé. Un dossier : notes, date de départ, date de retour. Une fiche : nom, prénom, téléphone, hôtel |
+| Rattachement | `proposer_rattachement` | le client d'un dossier |
+| Fusion de deux fiches | `proposer_fusion_clients` | la fusion de l'écran Clients (`fusionner_clients`) ; sur la carte, la personne peut échanger la fiche gardée |
+| Dossier en double | `proposer_annulation` (existante) | annule ses services, donc le dossier |
+
+- Les trois outils sont proposés à qui a « Créer et modifier les dossiers ». Un montant ou un règlement demande « Voir les finances » ; une facture à modifier, « Modifier les documents » ; une fiche, « Modifier les clients » ; une fusion, le droit de fusionner.
+- La base (`agent_correction`, `agent_fusion`) n'écrit que les colonnes des champs nommés par la carte, sur la version vue (`updated_at`), carte prise par la personne. Aucun paiement n'est lu pour être écrit ni supprimé. Un net ou une commission déjà payés bloquent le changement de partenaire ou de règlement, et « Annuler la correction » ensuite. Un autre partenaire ne garde ni le net ni la commission de l'ancien (`agent_nets_partenaire`, comme la fiche).
+- La facture suit comme dans la fiche de la réservation (`suitesDocuments`) ; ce qu'elle ne peut pas prendre est dit avant et après l'écriture (`resteApresCorrection`). Un montant qui change se confirme par un bouton qui le nomme ; une facture déjà envoyée est signalée. Jamais « Tout valider ».
+- « Annuler la correction » pendant une heure, refusé si la fiche ou la facture a changé depuis. Les valeurs d'avant sont gardées dans `agent_corrections` (aucun droit direct), rendues pendant une heure à qui a les droits sur la donnée, et vidées après 24 heures au message ou à la correction qui suit ; la ligne part avec la carte, la fiche, le dossier ou l'effacement de la personne.
+- Fusion : les souvenirs de la fiche en trop sont recopiés sur la fiche gardée (sans la migration, l'écran Clients les efface avec la fiche). Les dossiers de la corbeille restent sur la fiche gardée après un « Annuler ».
+- Mise en ligne : migrations 300, 301, 302 puis fonction `agent` puis site. Retours : 302, 301, 300.
+
+## Lire les données et suivre des procédures (10.12.2026, lot C, migration 310)
+
+Demande de Jérémy : l'Assistant n'est plus limité aux outils écrits à la main, sauf pour écrire. Rien ne s'écrit sans une carte validée.
+
+### `lire_donnees` : la lecture générique
+
+| Point | Règle |
+|---|---|
+| Tables | `clients`, `dossiers`, `reservations`, `partenaires`, `prestations`, `trajets`, `lignes_facture`, `paiements`, `vouchers`. Liste blanche de tables et de colonnes dans `agent/lecture.js` (`TABLES`, `SELECTS`). Jamais de SQL libre |
+| WhatsApp | Pas dans `lire_donnees` : les trois outils existants (`chercher_conversations`, `lire_conversation`, `a_faire_whatsapp`) gardent leurs règles (contact personnel, masquage, retrait de l'historique) |
+| Demande | filtres `egal`, `contient` (sans accents), `parmi`, `entre`, tri, colonnes, 50 lignes au plus, `suite` pour la page d'après |
+| Session | Toujours celle de la personne (`agent/lecture-source.js`) : les règles RLS décident d'abord, dont la portée « mes dossiers » |
+| Entreprises | Une entreprise n'en voit jamais une autre ; en espace unifié Secret et Taxi, chaque ligne porte son entreprise et les droits sont ceux de CETTE entreprise |
+| Montants | Seulement avec `finances.voir`, y compris les prix de vente (plus strict que `chercher_catalogue`) |
+| Nets, commissions, notes libres | `partenaires.lire` + `partenaires.nets` + `finances.voir`. Rendus seulement si l'Assistant les demande par leur nom |
+| Noms de partenaires | `partenaires.lire` |
+| `vouchers.seul` | Ne lit rien ici |
+| Colonne non permise | Ne sort pas, ne filtre pas et ne trie pas : un montant caché ne se devine pas par un filtre |
+| Jamais | Coordonnées bancaires, texte de paiement et contrat d'un partenaire : pas dans la liste, jamais lus en base |
+| WhatsApp | Discussion liée à WhatsApp, ou conversation lue dans le même échange : nets, commissions et textes libres fermés (comme la Banque) |
+| Réponse au client | Les nets lus rejoignent les montants internes (`controlerReponse`), les prix de vente lus deviennent une source permise |
+| Volume | La base filtre ce qu'elle peut (références, dates, texte en motif large), 5 000 lignes balayées au plus ; au-delà le résultat dit `tronque` |
+
+### Procédures métier
+
+- Table `agent_procedures` (migration 310), par entreprise : titre (80), « quand l'utiliser » (160, une ligne), texte (2 000), active ou non. 30 actives et 100 au total au plus, titre unique.
+- Le prompt ne reçoit que les titres et la ligne « quand » (`blocProcedures`, ajouté par `boucle.js`). Le texte se lit avec `consulter_procedure`.
+- `proposer_procedure` n'existe que pour qui a `reglages.ecrire` : carte `procedure`, relue et retouchée, écrite par l'écran avec la session de la personne. Une correction refuse si la procédure a changé depuis la proposition.
+- Écran Réglages > Assistant IA > « Procédures de l'assistant » (`#/procedures`) : ajouter, modifier, activer, désactiver, supprimer.
+- Refus identiques en base (`procedure_refus`) et dans le code (`procedures-regles.js`) : numéros de compte ou de téléphone, IBAN, mots de passe, nets et commissions chiffrés.
+- Une procédure n'est jamais une source de prix ni d'heure et ne permet aucune écriture sans carte.
+- Départ : `donnees-procedures-depart.sql`, à coller une fois après la migration. Anglais pour les excursions et le taxi, français pour le sur mesure.
+
+Contrôles : `docs/gestion/verif-procedures.mjs`, `tests/gestion-lecture-procedures.test.js`.
+
+Mise en ligne : migration 310, puis `donnees-procedures-depart.sql`, puis la fonction `agent`, puis l'écran. Sans la migration, la fonction n'offre ni les procédures ni leur bloc ; `lire_donnees` marche sans elle.
+
+Pas fait dans ce lot : `taches`, demandes du site, journal et temps de trajet ne sont pas dans `lire_donnees`. La boîte WhatsApp (préparation automatique des réponses) ne lit ni les données ni les procédures.

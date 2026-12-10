@@ -3659,6 +3659,19 @@ export const EN = {
   "Choisissez au moins une sortie.": "Choose at least one trip.",
   "Choisissez au moins une section.": "Choose at least one section.",
   "Choisissez la page du lien.": "Choose the page for the link.",
+  "Le texte du lien fait plus de {max} caractères.": "The link text is longer than {max} characters.",
+  "Écrivez le texte du lien libre.": "Write the text of the custom link.",
+  "L'adresse du lien libre doit commencer par https:// et ne pas contenir d'espace.": "The custom link address must start with https:// and contain no spaces.",
+  "Le message WhatsApp fait plus de {max} caractères.": "The WhatsApp message is longer than {max} characters.",
+  "Adresse du lien": "Link address",
+  "Une adresse complète qui commence par https://. Elle s'ouvre dans un nouvel onglet.": "A full address starting with https://. It opens in a new tab.",
+  "Texte du lien (anglais)": "Link text (English)",
+  "Obligatoire : c'est ce que le visiteur lit et touche.": "Required: this is what the visitor reads and taps.",
+  "Vide : le texte de départ, en grisé. Écrivez le vôtre pour le remplacer.": "Empty: the default text, shown in grey. Write your own to replace it.",
+  "Message WhatsApp prérempli (anglais)": "Prefilled WhatsApp message (English)",
+  "Vide : « Hi, I have a question about this: » suivi du début du texte du bandeau. Le visiteur peut le modifier avant d'envoyer.": "Empty: “Hi, I have a question about this:” followed by the start of the banner text. The visitor can edit it before sending.",
+  "Le lien ouvre la conversation avec {responsable}.": "The link opens the chat with {responsable}.",
+  "Un lien libre": "A custom link",
   "La fin doit venir après le début.": "The end must come after the start.",
   "La nouvelle date doit venir après la première.": "The new date must come after the first one.",
   "Modèle": "Template",
@@ -3681,7 +3694,6 @@ export const EN = {
   "Une section": "A section",
   "Des sorties choisies": "Chosen trips",
   "Page du site": "Site page",
-  "Le lien s'appellera « {libelle} ».": "The link will read “{libelle}”.",
   "Lien": "Link",
   "Aucun": "None",
   "Une page du site": "A site page",
@@ -3924,7 +3936,6 @@ export const EN = {
   "Personne responsable": "Person in charge",
   "{role} : voit toutes les entreprises et gère les accès": "{role}: sees all companies and manages access",
   "Administration de l'organisation": "Organisation administrator",
-  "Le lien « Ask on WhatsApp » ouvre la conversation avec {responsable}.": "The “Ask on WhatsApp” link opens the chat with {responsable}.",
   "la personne responsable": "the person in charge",
   "WhatsApp d'{responsable} (reçoit les vouchers saisis)": "{responsable}'s WhatsApp (receives the entered vouchers)",
   "WhatsApp de {responsable} (reçoit les vouchers saisis)": "{responsable}'s WhatsApp (receives the entered vouchers)",
@@ -4754,6 +4765,7 @@ import { EN_AUJOURDHUI } from "./i18n-en-aujourdhui.mjs"; for (const [k, v] of O
 import { EN_FICHE } from "./i18n-en-fiche.mjs"; for (const [k, v] of Object.entries(EN_FICHE)) if (!(k in EN)) EN[k] = v; // fiche dossier : annulation en une fenêtre, argent (06.12.2026)
 import { EN_ASSISTANT_REFONTE } from "./i18n-en-assistant-refonte.mjs"; for (const [k, v] of Object.entries(EN_ASSISTANT_REFONTE)) if (!(k in EN)) EN[k] = v; // Assistant : annulation groupée, rappels de demain, avis de météo, défaire (refonte du 06.12.2026)
 import { EN_RETOURS } from "./i18n-en-retours.mjs"; for (const [k, v] of Object.entries(EN_RETOURS)) if (!(k in EN)) EN[k] = v; // Signaler, retours et journal d'usage (06.12.2026)
+import { EN_INCIDENTS } from "./i18n-en-incidents.mjs"; for (const [k, v] of Object.entries(EN_INCIDENTS)) if (!(k in EN)) EN[k] = v; // problèmes de l'Assistant (migration 290)
 import { EN_LISTES } from "./i18n-en-listes.mjs"; for (const [k, v] of Object.entries(EN_LISTES)) if (!(k in EN)) EN[k] = v; // listes et écrans secondaires (refonte, 06.12.2026)
 import { EN_FIDELE_COQUE } from "./i18n-en-fidele-coque.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_COQUE)) if (!(k in EN)) EN[k] = v; // refonte fidèle : coque, barre latérale, barres du haut et du bas, Plus
 import { EN_FIDELE_AUJ } from "./i18n-en-fidele-aujourdhui.mjs"; for (const [k, v] of Object.entries(EN_FIDELE_AUJ)) if (!(k in EN)) EN[k] = v; // refonte fidèle : Aujourd'hui, Feuille du jour, Semaine, Point du soir
@@ -4764,3 +4776,11 @@ import { EN_COMMISSIONS } from "./i18n-en-commissions.mjs"; for (const [k, v] of
 import { EN_REPERTOIRE } from "./i18n-en-repertoire.mjs"; for (const [k, v] of Object.entries(EN_REPERTOIRE)) if (!(k in EN)) EN[k] = v; // répertoire (07.12.2026)
 import { EN_CHIFFRES } from "./i18n-en-chiffres.mjs"; for (const [k, v] of Object.entries(EN_CHIFFRES)) if (!(k in EN)) EN[k] = v; // audit argent « chiffres justes » (07.12.2026)
 import { EN_AGIR } from "./i18n-en-agir.mjs"; for (const [k, v] of Object.entries(EN_AGIR)) if (!(k in EN)) EN[k] = v; // audit argent « agir depuis la liste » (08.12.2026)
+
+// Points relevés sur une carte de l'Assistant (10.12.2026) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_CONTROLES } from "./i18n-en-controles.mjs";
+for (const [k, v] of Object.entries(EN_CONTROLES)) if (!(k in EN)) EN[k] = v;
+import { EN_CARTES_DECISIONS } from "./i18n-en-cartes-decisions.mjs"; for (const [k, v] of Object.entries(EN_CARTES_DECISIONS)) if (!(k in EN)) EN[k] = v; // cartes de l'Assistant, décisions des services (10.12.2026)
+// Procédures de l'assistant (migration 310) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_PROCEDURES } from "./i18n-en-procedures.mjs";
+for (const [k, v] of Object.entries(EN_PROCEDURES)) if (!(k in EN)) EN[k] = v;

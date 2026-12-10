@@ -16,9 +16,26 @@
   "agent_carte_envoyee(uuid)": [
    "authenticated"
   ],
+  "agent_carte_visible(uuid)": [
+   "authenticated"
+  ],
   "agent_conversations_fermees()": [
    "authenticated"
   ],
+  "agent_fusion(uuid,jsonb)": [
+   "authenticated"
+  ],
+  "agent_fusion_droit(uuid,uuid)": [
+   "authenticated"
+  ],
+  "agent_journal_ecrire(uuid,uuid,uuid,uuid,jsonb,jsonb)": [
+   "authenticated"
+  ],
+  "agent_journal_lire(uuid)": [
+   "authenticated"
+  ],
+  "agent_journal_purger()": [],
+  "agent_journal_purger_message()": [],
   "agent_ma_conversation(uuid)": [
    "authenticated"
   ],
@@ -26,6 +43,12 @@
    "authenticated"
   ],
   "agent_mes_droits(uuid,boolean)": [
+   "authenticated"
+  ],
+  "agent_nets_partenaire(uuid,text)": [
+   "authenticated"
+  ],
+  "agent_service_paye(uuid)": [
    "authenticated"
   ],
   "agent_voit_equipe(uuid)": [
@@ -77,6 +100,9 @@
   "assistant_cout_depuis(uuid,timestamp with time zone)": [
    "service_role"
   ],
+  "assistant_incident_ailleurs(uuid)": [],
+  "assistant_incident_ecrire(uuid,uuid,text,text,text,uuid)": [],
+  "assistant_incident_notifier(assistant_incidents)": [],
   "assistant_journal_lignes(uuid[],timestamp with time zone)": [
    "authenticated"
   ],
@@ -462,6 +488,12 @@
   "importer_tarifs(uuid,uuid,jsonb)": [
    "authenticated"
   ],
+  "incident_assistant_noter(uuid,text,text,text)": [
+   "authenticated"
+  ],
+  "incident_assistant_supprimer(uuid)": [
+   "authenticated"
+  ],
   "installer_entreprise(uuid,text,text,jsonb,jsonb,jsonb)": [
    "authenticated"
   ],
@@ -548,12 +580,17 @@
   "nets_sorties_libres(uuid)": [],
   "nets_suivre_rapprochement()": [],
   "nettoyer_reference(jsonb,text,text,text)": [],
+  "noter_agent_procedure()": [],
+  "noter_carte_ecartee()": [],
   "noter_dossier_disparu()": [],
   "noter_effacement(uuid,text,jsonb,jsonb)": [],
   "noter_essai(text)": [
    "service_role"
   ],
   "noter_export(integer,uuid)": [
+   "authenticated"
+  ],
+  "noter_incident_assistant(uuid,text,text,text)": [
    "authenticated"
   ],
   "noter_telechargement_releve_fiduciaire(uuid)": [
