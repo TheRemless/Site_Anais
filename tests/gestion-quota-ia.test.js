@@ -181,7 +181,7 @@ test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le
   const racine = new URL("../supabase/functions/", import.meta.url);
   const tous = (dossier) => fs.readdirSync(dossier, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tous(new URL(`${e.name}/`, dossier)) : /\.(ts|js|mjs)$/.test(e.name) ? [new URL(e.name, dossier)] : []));
   const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const RECOIT_LE_CLIENT = { "agent/boucle.js": "client passé par agent/index.ts et whatsapp/reponse.ts" };
+  const RECOIT_LE_CLIENT = { "agent/boucle.js": "client passé par agent/index.ts et whatsapp/reponse.ts", "agent/relecture.js": "client passé par agent/boucle.js, après le quota et le plafond du mois (agent/index.ts)" };
   const appelants = [];
   const fautifs = [];
   for (const u of tous(racine)) {
@@ -195,7 +195,7 @@ test("aucun appel au fournisseur d'IA dans supabase/functions sans passer par le
   }
   assert.deepEqual(fautifs, [], "appel au fournisseur sans contrôle du quota (_socle/quota.js)");
   // Le relevé : si un nouveau fichier appelle le fournisseur, il apparaît ici et la liste se met à jour consciemment.
-  assert.deepEqual(appelants.sort(), ["agent/boucle.js", "agent/index.ts", "assistant/index.ts", "banque/index.ts", "retours/index.ts", "whatsapp/reponse.ts", "whatsapp/suivi.ts"]);
+  assert.deepEqual(appelants.sort(), ["agent/boucle.js", "agent/index.ts", "agent/relecture.js", "assistant/index.ts", "banque/index.ts", "retours/index.ts", "whatsapp/reponse.ts", "whatsapp/suivi.ts"]);
   // Le témoin : le contrôle reconnaît bien un appel sans quota.
   assert.ok(/new Anthropic\s*\(/.test("const a = new Anthropic({ apiKey })") && !/\b(reserverQuota|quotaWhatsapp)\s*\(/.test("const a = new Anthropic({ apiKey })"));
   // Le témoin de la mutation de la relecture : un fetch vers une adresse en variable, avec la clé lue dans l'environnement, est repéré.

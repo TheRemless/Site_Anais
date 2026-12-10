@@ -43,6 +43,7 @@ import { CAPACITE_SOUVENIR } from "../agent-memoire.mjs";
 import { boutonPasBien, boutonCopier } from "./agent-retour.mjs";
 import { blocDevis, donneesAvecDevis } from "./devis-carte.mjs";
 import { preparation, preparationComplete, optionsCarte, enregistrerReservation, ajouterParCarte, validerUnifie } from "./agent-valider.mjs";
+import { texteControle } from "../agent-controles-textes.mjs";
 import { textesDeNani, bornesEchange, auteursDesTextes } from "../devis-calc.mjs";
 import { suivreFil } from "../fil-defilement.mjs";
 import { creerSynchro, depotDuMagasin } from "../agent-brouillon.mjs";
@@ -183,6 +184,9 @@ const AVERTISSEMENTS = {
 };
 function texteAvertissement(a) {
   const [code, valeur] = String(a).split(/:(.*)/s);
+  // Contrôles automatiques et relecture (agent-controles-textes.mjs).
+  const controle = texteControle(code, valeur);
+  if (controle) return controle;
   if (code === "montant_non_source") return tr("Montant sans source dans la conversation : {v}. À vérifier.", { v: valeur });
   if (code === "heure_non_source") return tr("Heure sans source dans la conversation : {v}. À vérifier.", { v: valeur });
   if (code === "mot_interne") return tr("Mot interne dans la réponse : « {v} ». À retirer.", { v: valeur });
@@ -217,6 +221,8 @@ const ETAPES = {
   compta_detail: N_("Je reprends le calcul"),
   compta_noter: N_("Je prépare la carte"),
   compta_repondre: N_("Je prépare la réponse à cette question"),
+  simuler_creation: N_("Je vérifie ce que la carte donnera"),
+  relecture: N_("Je relis la carte"),
   proposer_dossier: N_("Je prépare le dossier"),
   proposer_reservation: N_("Je prépare le service"),
   proposer_modification: N_("Je prépare la modification"),
@@ -1879,9 +1885,22 @@ const remarquesCarte = (s) => {
   const enAttente = () => {
     const vivantes = vivant ? vivant.items.filter((it) => it.genre === "carte").map((it) => it.carte) : [];
     const toutes = [...fil.cartes, ...vivantes.filter((v) => !fil.cartes.some((c) => c.id === v.id))];
-    // Une carte à compléter (AS-08) ne se valide pas d'un geste : elle ne compte pas.
-    return toutes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre) && !aCompleter(c));
+    // Une carte à compléter (AS-08) ne se valide pas d'un geste : elle ne compte pas. Une carte avec un avertissement non plus : elle se
+    // valide sur elle-même, après l'avoir lu (décision du 10.12.2026).
+    return toutes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre) && !aCompleter(c) && !avertissementsDe(c).length);
   };
+  // Les cartes que « Tout valider » laisse à cause de leur avertissement : dites avant de confirmer.
+  const averties = () => fil.cartes.filter((c) => c.statut === "proposee" && VALIDABLES.includes(c.genre) && !aCompleter(c) && avertissementsDe(c).length);
+  // L'encadré d'une carte : les avertissements de la fonction, sans ceux qu'une correction sur la carte a levés, et ceux calculés ici.
+  function avertissementsDe(c) {
+    const d = c.donnees || {};
+    // Espace unifié : « entreprise à choisir » tombe dès que chaque service a son entreprise (corrigée d'un tap).
+    const resolu = c.genre === "dossier" && carteUnifiee(d) && (c.statut !== "proposee" || (donneesCarte(c).services || []).every((s) => s.entite_id));
+    // Les lieux manquants se recalculent sur la carte (une carte d'avant la relecture de la PR 332 ne les portait pas) : affichés une fois.
+    const lieux = lieuxCarte(c);
+    const lieuxManquants = lieux.filter((a) => !(c.avertissements || []).includes(a));
+    return [...(c.avertissements || []).filter((a) => !(resolu && a === "entreprise_a_choisir") && !((a === "pickup_a_verifier" || a === "dropoff_a_verifier") && !lieux.includes(a))), ...lieuxManquants, ...(c.statut === "proposee" && siegesAVerifier(c) ? ["sieges_a_verifier"] : []), ...(c.statut === "proposee" && siegesAChoisir(c) && !(c.avertissements || []).includes("sieges_a_choisir") ? ["sieges_a_choisir"] : [])];
+  }
   const aCompleter = (c) => (c.genre === "dossier" && prixAConfirmer(donneesCarte(c)).length > 0) || (c.genre === "reservation" && (prixRefuse(donneesReservation(c).service) || prixAConfirmer(donneesReservation(c)).length > 0)) || (c.genre === "modification" && (!!(c.donnees.option && c.donnees.option.refuse) || prixAConfirmer(c.donnees).length > 0)) || (c.genre === "dossier" && !estCourse(c) && ((donneesCarte(c).services || []).some(prixRefuse) || (!carteUnifiee(c.donnees || {}) && manquesDossier(donneesCarte(c)).length > 0)));
   // « nom du client, prix de Krabi → Lanta »
   const texteManques = (manques, d) =>
@@ -2046,11 +2065,7 @@ const remarquesCarte = (s) => {
       corps.push(...b.corps);
       action = b.action;
     }
-    // Espace unifié : « entreprise à choisir » tombe dès que chaque service a son entreprise (corrigée d'un tap).
-    const resolu = c.genre === "dossier" && carteUnifiee(d) && (c.statut !== "proposee" || (donneesCarte(c).services || []).every((s) => s.entite_id));
-    // Les lieux manquants se recalculent sur la carte (une carte d'avant la relecture de la PR 332 ne les portait pas) : affichés une fois.
-    const lieuxManquants = lieuxCarte(c).filter((a) => !(c.avertissements || []).includes(a));
-    const avertissements = [...(c.avertissements || []).filter((a) => !(resolu && a === "entreprise_a_choisir") && !((a === "pickup_a_verifier" || a === "dropoff_a_verifier") && !lieuxCarte(c).includes(a))), ...lieuxManquants, ...(c.statut === "proposee" && siegesAVerifier(c) ? ["sieges_a_verifier"] : []), ...(c.statut === "proposee" && siegesAChoisir(c) && !(c.avertissements || []).includes("sieges_a_choisir") ? ["sieges_a_choisir"] : [])];
+    const avertissements = avertissementsDe(c);
     const avert = avertissements.length && c.genre !== "amelioration" ? h("ul", { class: "assistant-avertissements" }, avertissements.map((a) => h("li", null, texteAvertissement(a)))) : null;
     const libelles = { dossier: estCourse(c) ? N_("Course") : N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: c.genre === "reponse" && d.destinataire === "apporteur" ? N_("Réponse à l'apporteur") : N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: c.genre === "argent" && moduleArgent ? moduleArgent.genreArgent(c) : N_("Argent"), annulation: N_("Annulation"), meteo: N_("Avis de météo"), rappels: N_("Rappels de demain") };
     // Une demande envoyée montre son suivi (envoyée, PR prête, en ligne, refusée).
@@ -2612,7 +2627,9 @@ const remarquesCarte = (s) => {
     // AS-08 : la liste de ce qui sera créé, avant de créer plusieurs dossiers ou services d'un coup.
     const listees = enAttente();
     const liste = listees.map((c) => c.titre || tr("Proposition"));
-    if (!(await confirmer(tr("Valider ces {n} propositions ? {liste}.", { n: liste.length, liste: liste.join(", ") }), tr("Tout valider")))) return;
+    const aPart = averties().length;
+    const reste = aPart ? ` ${tr("Les cartes avec un avertissement ({n}) restent à valider une par une.", { n: aPart })}` : "";
+    if (!(await confirmer(tr("Valider ces {n} propositions ? {liste}.", { n: liste.length, liste: liste.join(", ") }) + reste, tr("Tout valider")))) return;
     btn.disabled = true;
     let faites = 0;
     let echecs = 0;

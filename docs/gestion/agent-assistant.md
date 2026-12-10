@@ -181,6 +181,45 @@ Droits : la carte se propose avec `partenaires.ecrire` et `partenaires.prix` (si
 
 Les fichiers ne sont pas dans les messages : ils vivent dans la table `agent_fichiers` (migration 55), une ligne par fichier, lisible seulement par la personne de la conversation (mêmes règles que la conversation). Le message garde un bloc `{ type: "fichier", id, nom, media_type, taille }` : le fil s'affiche sans télécharger les fichiers et un clic sur une vignette ouvre le fichier. Un fichier est supprimé **au plus tard 30 jours après l'envoi** (`purger_agent_fichiers`, appelée à chaque échange) ou avec sa conversation (90 jours sans message, ou « Supprimer »), au premier des deux. Passé ce délai, l'agent sait qu'il y avait un fichier mais ne le voit plus. La sauvegarde automatique de la base (copie locale chiffrée) contient les fichiers présents le jour de la sauvegarde. En démonstration, seuls le nom et le type sont gardés.
 
+## Avant de répondre : simulation, contrôles, relecture (10.12.2026)
+
+Cause : le type de voucher, le règlement et le sens d'un trajet sont décidés par le code de l'écran, que le modèle ne voyait pas. Il livrait une carte sans savoir ce qu'elle donnerait (cas du 09.12 : un tour par la route sorti en voucher de bateau).
+
+| Étape | Ce qui se passe |
+|---|---|
+| Outil `simuler_creation` | Même entrée que `proposer_dossier`, rien n'est créé. Rend par service le voucher, le sens, le libellé, le pickup, la dépose, le prix et son origine, le règlement, le partenaire et ce qui arrêterait la création |
+| Résultat de `proposer_dossier` et `proposer_reservation` | La même « simulation » et les « controles », même sans appel à `simuler_creation` |
+| Contrôles (`controles.js`) | Déterministes, un code chacun, repris sur la carte pour la personne |
+| Relecture (`relecture.js`) | Un second modèle compare le message, la carte et la simulation, et rend `{ ok, problemes[] }` |
+| Carte retenue (`retenue.js`) | Une carte à corriger n'est pas montrée : le modèle la refait, la nouvelle la remplace. Jamais refaite, elle s'affiche avec ses points. Seule sa correction la remplace (même client, ou même dossier, date et service) : dans le doute les deux s'affichent. Les cartes d'argent ne sont jamais retenues. Les cartes s'enregistrent dans l'ordre demandé |
+
+**La simulation ne recopie aucune règle.** `src/gestion/js/agent-simulation.mjs` appelle les fonctions que l'écran appelle, regroupées dans `supabase/functions/agent/simulation-ecran.js` par `node scripts/regrouper-simulation.mjs` (à relancer après tout changement d'un calcul importé, un test le vérifie). `tests/gestion-agent-simulation.test.js` compare, sur la démo, la simulation à la réservation réellement écrite. Elle ne sait pas : la zone de pickup d'après l'hôtel, la fiche d'un client déjà connu, les corrections faites sur la carte, et le message d'une page du carnet (la fiche y reprend le prix et les extras de la page ; la simulation le dit et `prix_vide` se tait).
+
+**Le fichier regroupé passe aussi `deno check` et `deno lint`** (job « Fonctions edge ») : un module importé par la simulation ne doit pas amener d'affectation dans un `if` ni de type ambigu. C'est pour cela que le lecteur de messages collés n'y entre pas.
+
+| Code | Relevé | Retient la carte |
+|---|---|---|
+| `voucher_sans_rapport` | Bateau pour un tour par la route, transfert pour une journée, sortie pour un transfert. Seulement où le modèle de voucher s'imprime (ni Taxi ni agence) | oui |
+| `prestataire_non_pose` | Chauffeur ou prestataire nommé, service hors catalogue sans partenaire | oui si le partenaire est dans la liste |
+| `prestataire_different` | Le prestataire nommé n'est pas celui du service | oui |
+| `pickup_egal_depose` | Même lieu aux deux bouts d'un transfert | oui |
+| `client_existant` | Une fiche porte déjà ce nom, avec un autre téléphone ou sans | oui |
+| `prix_vide` | Service sans prix | seulement si la personne a écrit un montant |
+| `tour_sans_heure` | Sortie sans heure de pickup | seulement si la demande donne une heure |
+| `reglement_fiche` | « Chez nous » alors que la fiche du partenaire dit « sur place » | non, la personne corrige |
+
+**« Tout valider »** ne prend que les cartes sans avertissement (tout ce que montre l'encadré de la carte, repères compris) et dit dans sa confirmation combien restent à valider une par une. Un lieu manquant saisi sur la carte la remet dans le compte.
+
+**Relecture.** Modèle `claude-sonnet-5-5` (`AGENT_MODELE_RELECTURE` pour changer, `aucun` pour l'éteindre), effort `low`, sortie JSON imposée. Seulement les cartes qui créent ou changent une réservation ou de l'argent (`dossier`, `reservation`, `modification`, `annulation`, `argent`). Elle reçoit les derniers messages de la personne, les conversations et dossiers lus, la carte sans identifiants et la simulation, numéros de compte masqués. Les pièces jointes ne lui sont pas envoyées. Estimation (non mesurée sur le vrai modèle) : environ 0,01 $ par carte.
+
+**Jamais bloquante.** Panne, refus, JSON illisible, délai dépassé, plafond du mois atteint ou plus assez de temps : la carte part sans relecture.
+
+**Limites d'un échange** : 10 appels à Claude (`TOURS_MAX`, 8 avant), 120 s pour lancer un tour, coupure à 135 s. Une carte n'est retenue qu'une fois, trois cartes au plus par message, jamais après 70 s ni dans les deux derniers tours. La relecture a 20 s au plus et laisse 30 s avant la coupure. Le journal garde une ligne par échange, au modèle de l'Assistant, avec le coût et les jetons des deux modèles.
+
+**Carte « reservation »** : elle garde maintenant le partenaire (ligne du catalogue ou chauffeur nommé), son règlement et le voucher d'activité, comme la carte « dossier ». Avant, le service ajouté partait sans partenaire et « chez nous ».
+
+**La boîte WhatsApp** n'a ni simulation, ni contrôles, ni relecture (elle ne propose que des réponses).
+
 ## Fichiers
 
 | Fichier | Rôle |
@@ -188,6 +227,9 @@ Les fichiers ne sont pas dans les messages : ils vivent dans la table `agent_fic
 | `supabase/functions/agent/index.ts` | Fonction : session de la personne, droits, limites, conversation, flux NDJSON, journal |
 | `supabase/functions/agent/boucle.js` | La boucle d'outils d'un échange (aussi utilisée par le jeu d'essai) |
 | `supabase/functions/agent/outils.js` | Les outils, leurs contrôles, les cartes (dont `proposer_import_brochure`) |
+| `supabase/functions/agent/controles.js`, `retenue.js`, `relecture.js` | Contrôles d'une carte, carte retenue pour correction, relecture par un second modèle |
+| `supabase/functions/agent/simulation.js`, `simulation-vue.js`, `simulation-ecran.js` | Simulateur de l'échange, ce que le modèle en lit, calculs de l'écran regroupés (fabriqué) |
+| `src/gestion/js/agent-simulation.mjs`, `agent-controles-textes.mjs` | Ce que l'écran créerait pour une carte, textes des points affichés sur la carte |
 | `supabase/functions/agent/fichiers.js` | Pièces jointes : limites, blocs image et document, budget d'un appel |
 | `supabase/functions/agent/prompt.js` | Consignes, voix, modèle, coût, accès |
 | `supabase/functions/agent/unifie.js` | Espace unifié Secret et Taxi : détection du mode, droits par entreprise, entreprise d'une ligne |
