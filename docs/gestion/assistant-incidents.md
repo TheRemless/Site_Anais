@@ -10,7 +10,7 @@ Règles : la production est lue en **lecture seule** ; rien n'est fusionné, mig
 node scripts/exporter-incidents-assistant.mjs --id <uuid>
 ```
 
-Écrit `~/Desktop/Claude Plugins/assistant-incidents/AAAA-MM-JJ-<début de l'id>.md` : la discussion entière (messages et appels d'outils), les cartes, ce qui a été validé, les réservations créées et le dossier relié. Sans `--id` : tous les « nouveau » et « analyse ». Ce fichier contient des données réelles : il ne quitte pas la machine.
+Écrit `~/Desktop/Claude Plugins/assistant-incidents/AAAA-MM-JJ-<début de l'id>.md` : la discussion entière (messages et appels d'outils), les cartes, ce qui a été validé, les réservations créées et le dossier relié. Sans `--id` : tous les « nouveau » et « analyse ». Ce fichier contient des données réelles : il ne quitte pas la machine. Seules les discussions de l'organisation de l'éditeur sont exportées. D'une autre organisation, l'incident ne garde ni message, ni nom, ni contenu de carte : seulement le genre, le statut et les codes relevés.
 
 Passer l'incident « En analyse » dans la Boîte.
 
