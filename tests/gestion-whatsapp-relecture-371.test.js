@@ -176,7 +176,8 @@ test("R371-12 : verif-equipe-reglages et verif-partenaires-supprimer comparent l
     const v = lire(f);
     assert.doesNotMatch(v, /TOUTES_PERMISSIONS\.filter\(\(p\) => !p\.startsWith\("whatsapp\."\)\)/, f);
     assert.match(v, /JSON\.stringify\(\[\.\.\.TOUTES_PERMISSIONS\]\.sort\(\)\)/, f);
-    assert.match(v, /(1|\[12\])\\d\\d/, `${f} : les migrations 100 et suivantes sont lues`);
+    // Depuis le 02.12.2026, toutes les migrations du dépôt par le chargeur partagé (tests/gestion-verif-migrations.test.js), plus de plage.
+    assert.match(v, /from "\.\/verif-migrations\.mjs"/, `${f} : les migrations 100 et suivantes sont lues (chargeur partagé)`);
     assert.match(v, /ok\((migsSuite|migs)\.includes\("migration-146-whatsapp-droits\.sql"\), "la migration 146 est jouée"\);/, f);
   }
 });

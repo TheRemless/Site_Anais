@@ -1,9 +1,10 @@
 // Vérifie la migration 69 (l'IA lit tous les contacts WhatsApp sauf le contact personnel) sur un Postgres en mémoire : schema.sql puis
-// toutes les migrations. Un partenaire, un chauffeur ou un hôtel « jamais » repasse à « auto » malgré le classement protégé ; un contact
+// toutes les migrations. Un partenaire « jamais » (chauffeur et hôtel sont des partenaires depuis la migration 110) repasse à « auto » malgré le classement protégé ; un contact
 // « Personnel », un client et un apporteur ne bougent pas ; le déclencheur revient actif ; la migration se rejoue ; retour en arrière.
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-ia-tous-contacts.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -27,7 +28,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 for (const f of migrations) await db.exec(lire(f));
 ok(migrations.indexOf("migration-69-ia-tous-contacts.sql") > migrations.indexOf("migration-68-contacts-apporteurs.sql"), "la migration 69 passe après la 68, sur une base vide");
 
@@ -49,10 +50,10 @@ for (const e of [ent.secret, ent.taxi]) await db.exec(`insert into membres value
 // ---- Les conversations d'avant, typées par Nani avec l'ancien couplage de l'écran --------------------------------------------------------
 let n = 0;
 const msg = () => JSON.stringify({ evenement_id: `e${++n}`, telnyx_id: `tx-${n}`, meta_id: `wamid.${n}`, sens: "entrant", origine: "client", type: "text", texte: "Hello Nani", medias: [], envoye_le: new Date(Date.now() - (100 - n) * 60000).toISOString() });
+// Les types « chauffeur » et « hotel » n'existent plus depuis la migration 110 (demande de Jérémy du 22.11.2026 : « nos chauffeurs sont des
+// partenaires […] on ne parle pas avec les hôtels ») : la contrainte n'accepte que client, apporteur, partenaire. Le partenaire les remplace.
 const contacts = {
   partenaire: { tel: "+66810000001", type: "partenaire", reponses: "jamais", attendu: "auto" },
-  chauffeur: { tel: "+66810000002", type: "chauffeur", reponses: "jamais", attendu: "auto" },
-  hotel: { tel: "+66810000003", type: "hotel", reponses: "jamais", attendu: "auto" },
   personnel: { tel: "+66810000004", type: null, reponses: "jamais", attendu: "jamais" },
   apporteur: { tel: "+66810000005", type: "apporteur", reponses: "jamais", attendu: "jamais" },
   client: { tel: "+66810000006", type: "client", reponses: "jamais", attendu: "jamais" },
@@ -75,7 +76,7 @@ const sql69 = lire("migration-69-ia-tous-contacts.sql");
 const comptage = "select type_contact, count(*) from whatsapp_conversations where type_contact in ('partenaire','chauffeur','hotel') and reponses = 'jamais' group by 1;";
 ok(sql69.includes(comptage), "la requête de comptage est en tête de la migration");
 const avant = (await db.query(comptage)).rows.map((x) => `${x.type_contact}:${x.count}`).sort();
-ok(JSON.stringify(avant) === JSON.stringify(["chauffeur:1", "hotel:1", "partenaire:1"]), `comptage avant : ${avant.join(", ")}`);
+ok(JSON.stringify(avant) === JSON.stringify(["partenaire:1"]), `comptage avant : ${avant.join(", ")}`);
 
 // ---- La migration 69 ----------------------------------------------------------------------------------------------------------------
 await db.exec(sql69);
@@ -97,15 +98,15 @@ await db.exec(sql69);
 ok((await photo()) === p1, "la migration 69 se rejoue sans effet (aucune ligne touchée)");
 
 // Après la 69, Nani peut toujours régler un partenaire « rien envoyé à l'IA » (menu « … ») ; la fonction ne le rouvre pas.
-let r = await essaie(nani, `update whatsapp_conversations set reponses = 'jamais' where id = '${contacts.chauffeur.id}' returning reponses`);
-ok(r.ok && r.rows[0].reponses === "jamais", "Nani règle encore un chauffeur « rien envoyé à l'IA »");
-await db.query("update whatsapp_conversations set reponses = 'auto' where id = $1", [contacts.chauffeur.id]);
-ok((await etat(contacts.chauffeur)).reponses === "jamais", "… et la fonction ne le rouvre pas");
-await essaie(nani, `update whatsapp_conversations set reponses = 'auto' where id = '${contacts.chauffeur.id}'`);
+let r = await essaie(nani, `update whatsapp_conversations set reponses = 'jamais' where id = '${contacts.partenaire.id}' returning reponses`);
+ok(r.ok && r.rows[0].reponses === "jamais", "Nani règle encore un partenaire « rien envoyé à l'IA »");
+await db.query("update whatsapp_conversations set reponses = 'auto' where id = $1", [contacts.partenaire.id]);
+ok((await etat(contacts.partenaire)).reponses === "jamais", "… et la fonction ne le rouvre pas");
+exige(await essaie(nani, `update whatsapp_conversations set reponses = 'auto' where id = '${contacts.partenaire.id}'`), "ligne 105 : nani, `update whatsapp_conversations set reponses = 'auto' where id = '${contacts.partenai", true);
 
 // ---- Retour en arrière -------------------------------------------------------------------------------------------------------------
 await db.exec(lire("retour-69-ia-tous-contacts.sql"));
-for (const nom of ["partenaire", "chauffeur", "hotel", "partenaireOuvert"]) ok((await etat(contacts[nom])).reponses === "jamais", `retour : « ${nom} » est fermé (le retour ne sait pas lesquels l'étaient)`);
+for (const nom of ["partenaire", "partenaireOuvert"]) ok((await etat(contacts[nom])).reponses === "jamais", `retour : « ${nom} » est fermé (le retour ne sait pas lesquels l'étaient)`);
 for (const nom of ["personnel", "apporteur", "client"]) ok((await etat(contacts[nom])).reponses === "jamais", `retour : « ${nom} » ne change pas`);
 ok((await etat(contacts.sansType)).reponses === "auto", "retour : une conversation sans type reste ouverte");
 const d2 = await un("select tgenabled from pg_trigger where tgname = 'whatsapp_proteger_classement' and tgrelid = 'whatsapp_conversations'::regclass");

@@ -1,13 +1,20 @@
 // Trajets : le chercheur de liaisons (départ, arrivée, date, compagnie), les horaires, prix, nets et périodes.
-import { etat, peut, naviguer, nomPartenaire, partenaireDe, netTrajet, inserer, modifier, supprimer, enregistrerLie } from "../etat.mjs";
-import { h, champ, modal, confirmer, toast, icone, num } from "../ui.mjs";
+import { etat, peut, naviguer, nomPartenaire, partenaireDe, netTrajet, inserer, modifier, supprimer, enregistrerLie, reglages } from "../etat.mjs";
+import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
+import { entreeMontant, montrerCompris, montantDuChamp } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
 import { filtrerTrajets, lieux, meilleursNets, resumeParCompagnie, periodeSpecifique, PERIODE_TOUTE, lireFenetres, utilisations, proposable } from "../partenaires-calc.mjs";
 import { vide, cartes } from "./commun.mjs";
 import { prix, margeNoeud, voitNets } from "./partenaires.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { lireArrivee, arriveeTexte } from "../brochure-calc.mjs";
+import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
+import { triColonnes } from "./tri-colonnes.mjs";
+import { minutesDeDuree } from "../liste-filtrable-calc.mjs";
+import { chargerFeuille } from "./liste-filtrable.mjs";
 
 export function vueTrajets() {
+  chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const places = lieux(etat.db.trajets);
   const compagnies = [...new Set(etat.db.trajets.map((t) => t.partenaire_id))].map((id) => ({ id, nom: nomPartenaire(id) || tr("Sans compagnie") })).sort((a, b) => a.nom.localeCompare(b.nom));
@@ -26,13 +33,28 @@ export function vueTrajets() {
   const caseMasques = nbMasques ? h("label", { class: "case", for: "t-masques" }, masques, pluriel(nbMasques, N_("Afficher le trajet masqué ({n})"), N_("Afficher les trajets masqués ({n})"))) : null;
   const resume = h("div", { class: "resume-cies" });
   const corps = h("div");
+  // Tri par en-tête (07.12.2026) : au téléphone le même choix passe par « Trier par ». Net et marge seulement avec le droit des nets.
+  const tri = triColonnes({
+    id: `trajets|${etat.entiteId}`,
+    colonnes: [
+      { cle: "cie", titre: tr("Compagnie"), valeur: (t) => nomPartenaire(t.partenaire_id) },
+      { cle: "trajet", titre: tr("Trajet"), valeur: (t) => `${t.de} ${t.vers}` },
+      { cle: "depart", titre: tr("Départ"), valeur: (t) => t.depart },
+      { cle: "arrivee", titre: tr("Arrivée"), valeur: (t) => t.arrivee },
+      { cle: "duree", titre: tr("Durée"), valeur: (t) => minutesDeDuree(t.duree) },
+      { cle: "adulte", titre: tr("Adulte"), valeur: (t) => (t.prix_adulte == null ? null : Number(t.prix_adulte)) },
+      ...(nets ? [{ cle: "net", titre: tr("Net"), valeur: netDe }, { cle: "marge", titre: tr("Marge"), valeur: (t) => { const n = netDe(t); return n == null || t.prix_adulte == null ? null : Number(t.prix_adulte) - Number(n); } }] : []),
+      { cle: "enfant", titre: tr("Enfant"), valeur: (t) => (t.prix_enfant == null ? null : Number(t.prix_enfant)) },
+    ],
+    surChangement: () => dessiner(),
+  });
   const rafraichir = () => naviguer(location.hash);
 
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["de", de.value], ["vers", vers.value], ["partenaire", cie.value], ["date", date.value], ["q", q.value], ["masques", masques.checked ? "1" : ""]]) if (v) p.set(k, v);
     history.replaceState(null, "", `#/trajets${p.toString() ? `?${p}` : ""}`);
-    const lignes = filtrerTrajets(etat.db.trajets, { de: de.value, vers: vers.value, partenaireId: cie.value, date: date.value, q: q.value, nomPartenaire, partenaires: etat.db.partenaires, avecInactifs: masques.checked });
+    const lignes = tri.trier(filtrerTrajets(etat.db.trajets, { de: de.value, vers: vers.value, partenaireId: cie.value, date: date.value, q: q.value, nomPartenaire, partenaires: etat.db.partenaires, avecInactifs: masques.checked }));
     const actifs = lignes.filter((t) => !masque(t));
     resume.replaceChildren();
     corps.replaceChildren();
@@ -59,6 +81,7 @@ export function vueTrajets() {
     const cieNom = (t) => h("span", { class: "tag cie" }, nomPartenaire(t.partenaire_id).split(" ")[0]);
     corps.append(
       h("p", { class: "aide", "aria-live": "polite" }, pluriel(actifs.length, N_("{n} départ."), N_("{n} départs.")), lignes.length > actifs.length ? [" ", pluriel(lignes.length - actifs.length, N_("{n} masqué, en gris."), N_("{n} masqués, en gris."))] : null),
+      tri.selecteur(),
       cartes(lignes, (t) => {
         const n = netTrajet(t);
         return h(
@@ -70,10 +93,11 @@ export function vueTrajets() {
           h("span", { class: "carte-pied" }, h("span", null, cieNom(t), meilleurs.has(t.id) ? h("span", { class: "tag meilleur" }, tr("meilleur net")) : null, t.fenetres && t.fenetres.length ? h("span", { class: "tag" }, t.periode) : null), modif(t))
         );
       }),
-      h(
+      // Le tableau de la maquette D (refonte fidèle, 07.12.2026), dans sa boîte : la période et le net enfant passent en petit sous leur colonne.
+      h("div", { class: "lst-boite seulement-bureau" }, h(
         "table",
-        { class: "tableau seulement-bureau trajets" },
-        h("thead", null, h("tr", null, [N_("Compagnie"), N_("Trajet"), N_("Départ"), N_("Arrivée"), N_("Durée"), N_("Adulte"), nets ? N_("Net") : null, nets ? N_("Marge") : null, N_("Enfant"), nets ? N_("Net enfant") : null, N_("Période"), ""].filter((x) => x !== null).map((x) => h("th", { scope: "col", class: ["Adulte", "Net", "Marge", "Enfant", "Net enfant"].includes(x) ? "num" : null }, x ? tr(x) : x)))),
+        { class: "lst-table lst-trajets" },
+        h("thead", null, h("tr", null, tri.entete("cie", tr("Compagnie")), tri.entete("trajet", tr("Trajet")), tri.entete("depart", tr("Départ")), tri.entete("arrivee", tr("Arrivée")), tri.entete("duree", tr("Durée")), tri.entete("adulte", tr("Adulte"), "montant"), nets ? tri.entete("net", tr("Net"), "montant") : null, nets ? tri.entete("marge", tr("Marge"), "montant") : null, tri.entete("enfant", tr("Enfant"), "montant"), h("th", { scope: "col" }))),
         h(
           "tbody",
           null,
@@ -82,22 +106,21 @@ export function vueTrajets() {
             return h(
               "tr",
               { class: masque(t) ? "inactif" : null },
-              h("td", null, h("a", { href: `#/partenaire/${t.partenaire_id}` }, nomPartenaire(t.partenaire_id))),
-              h("td", null, h("strong", null, t.de), " ", icone("fleche", 14), " ", h("strong", null, t.vers), tagMasque(t), detail(t) ? h("span", { class: "sous-ligne" }, detail(t)) : null),
-              h("td", { class: "num" }, t.depart),
-              h("td", { class: "num sec" }, t.arrivee),
-              h("td", { class: "sec" }, t.duree),
-              h("td", { class: "num" }, prix(t.prix_adulte)),
-              nets ? h("td", { class: "num net" }, n && n.net_adulte != null ? prix(n.net_adulte) : "n/d", meilleurs.has(t.id) ? h("span", { class: "tag meilleur" }, tr("meilleur net")) : null) : null,
-              nets ? h("td", { class: "num" }, margeNoeud(t.prix_adulte, n && n.net_adulte)) : null,
-              h("td", { class: "num" }, prix(t.prix_enfant)),
-              nets ? h("td", { class: "num net" }, n && n.net_enfant != null ? prix(n.net_enfant) : "n/d") : null,
-              h("td", { class: "sec" }, t.periode || tr("Toute la période")),
-              h("td", { class: "action-cellule" }, modif(t))
+              h("td", { class: "col-cie" }, h("a", { class: "fort lst-cie", href: `#/partenaire/${t.partenaire_id}` }, nomPartenaire(t.partenaire_id))),
+              // La période ne s'écrit que si elle limite le trajet ; sinon l'infobulle le dit.
+              h("td", { title: periodeSpecifique(t.periode) ? null : tr("Toute la période") }, h("span", { class: "fort" }, t.de, " ", icone("fleche", 14), " ", t.vers), tagMasque(t), detail(t) ? h("small", null, detail(t)) : null),
+              h("td", { class: "num fort" }, t.depart),
+              h("td", { class: "num" }, t.arrivee),
+              h("td", null, t.duree),
+              h("td", { class: "montant" }, prix(t.prix_adulte)),
+              nets ? h("td", { class: "montant" }, n && n.net_adulte != null ? prix(n.net_adulte) : "n/d", meilleurs.has(t.id) ? h("small", { class: "ok" }, tr("meilleur net")) : null) : null,
+              nets ? h("td", { class: "montant" }, margeNoeud(t.prix_adulte, n && n.net_adulte)) : null,
+              h("td", { class: "montant" }, prix(t.prix_enfant), nets && n && n.net_enfant != null ? h("small", null, tr("net {prix}", { prix: prix(n.net_enfant) })) : null),
+              h("td", { class: "col-act" }, modif(t))
             );
           })
         )
-      )
+      ))
     );
   }
   const inverser = h("button", { class: "bouton-icone secondaire", type: "button", "aria-label": tr("Inverser départ et arrivée"), title: tr("Inverser"), onclick: () => { const a = de.value; de.value = vers.value; vers.value = a; dessiner(); } }, icone("inverser"));
@@ -105,7 +128,8 @@ export function vueTrajets() {
   const regles = etat.db.partenaires.filter((p) => etat.db.trajets.some((t) => t.partenaire_id === p.id) && p.regles && (p.regles.checkin || p.regles.annulation));
   return h(
     "div",
-    { "data-titre": tr("Trajets"), "data-large": true },
+    { class: "lst lst-sec", "data-titre": tr("Trajets"), "data-large": "1" },
+    teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("trajets") }),
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Trajets en bateau")), h("p", { class: "sous" }, tr("{n} départs. Choisissez un départ et une arrivée pour comparer les compagnies.", { n: etat.db.trajets.filter((t) => !masque(t)).length }))), peut("partenaires.ecrire") ? h("button", { class: "principal", type: "button", onclick: () => ouvrirTrajet({ partenaire_id: cie.value || null }, rafraichir) }, tr("Nouveau trajet")) : null),
     h("div", { class: "barre-outils chercheur" }, h("div", { class: "champ" }, h("label", { for: "t-de" }, tr("Départ")), de), h("div", { class: "champ inverser" }, inverser), h("div", { class: "champ" }, h("label", { for: "t-vers" }, tr("Arrivée")), vers), h(
       "details",
@@ -171,7 +195,7 @@ function formulaireTrajet(t, apres, options = {}) {
   for (const c of [arrivee, lendemain]) c.addEventListener("input", () => (arriveeTouchee = true));
   const arriveeSaisie = () => (arrivee.value ? arriveeTexte(arrivee.value, lendemain.checked) : arriveeTouchee ? "" : arr.autre);
   const duree = h("input", { id: "f-duree", value: t.duree || "", placeholder: "1 h 30" });
-  const nombre = (id, v) => h("input", { id, type: "number", min: "0", step: "1", value: v ?? "", inputmode: "numeric" });
+  const nombre = (id, v) => entreeMontant({ id, value: v ?? "" });
   const ad = nombre("f-ad", t.prix_adulte);
   const ch = nombre("f-ch", t.prix_enfant);
   // Décision 3 (lot D) : sans le droit « prix de vente », les prix du trajet ne se changent pas ; un trajet créé ou dupliqué naît sans prix.
@@ -185,17 +209,21 @@ function formulaireTrajet(t, apres, options = {}) {
   const actif = h("input", { id: "f-actif", type: "checkbox", checked: t.actif !== false });
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   const ecrit = peut("partenaires.ecrire");
-  const valeursSaisies = (fen) => ({ partenaire_id: cie.value, de: de.value.trim(), vers: vers.value.trim(), mode: mode.value.trim(), depart: departSaisi(), arrivee: arriveeSaisie(), duree: duree.value.trim(), prix_adulte: num(ad.value), prix_enfant: num(ch.value), bebe: bebe.value.trim(), periode: periode.value.trim() || (fen.length ? "" : PERIODE_TOUTE[1]), fenetres: fen, actif: actif.checked });
+  // Les quatre montants du trajet, lus comme partout. Le premier illisible garde le focus, et rien ne s'enregistre.
+  const lu = (c) => lireMontant(c.value).valeur ?? null;
+  const illisible = () => [ad, ch, adn, chn].some((c) => !c.readOnly && c.parentNode && montantDuChamp(c, lireMontant) === undefined);
+  const valeursSaisies = (fen) => ({ partenaire_id: cie.value, de: de.value.trim(), vers: vers.value.trim(), mode: mode.value.trim(), depart: departSaisi(), arrivee: arriveeSaisie(), duree: duree.value.trim(), prix_adulte: lu(ad), prix_enfant: lu(ch), bebe: bebe.value.trim(), periode: periode.value.trim() || (fen.length ? "" : PERIODE_TOUTE[1]), fenetres: fen, actif: actif.checked });
   const messageFenetre = (lu) => ({ incomplete: tr("Fenêtre n° {n} : indiquez la date de début et la date de fin, ou retirez la ligne.", { n: lu.ligne + 1 }), ordre: tr("Fenêtre n° {n} : la date de fin est avant la date de début.", { n: lu.ligne + 1 }), date: tr("Fenêtre n° {n} : date illisible.", { n: lu.ligne + 1 }) })[lu.erreur];
   // Enregistre le trajet ; rend le trajet enregistré, ou null (erreur dite à la personne).
   const enregistrer = async () => {
     erreur.textContent = "";
     if (!cie.value) return (erreur.textContent = tr("Choisissez la compagnie du trajet.")), cie.focus(), null;
-    const lu = lireFenetres(fenetres.valeurs());
-    if (lu.erreur) return (erreur.textContent = messageFenetre(lu)), null;
+    const fen = lireFenetres(fenetres.valeurs());
+    if (fen.erreur) return (erreur.textContent = messageFenetre(fen)), null;
+    if (illisible()) return null;
     try {
-      const res = t.id ? await modifier("trajets", t.id, { ...valeursSaisies(lu.fenetres), ...(prixFige ? { prix_adulte: t.prix_adulte ?? null, prix_enfant: t.prix_enfant ?? null } : {}) }) : await inserer("trajets", { ...valeursSaisies(lu.fenetres), numero: Math.max(0, ...etat.db.trajets.map((x) => x.numero || 0)) + 1 });
-      if (nets && ecrit && (adn.value !== "" || chn.value !== "" || (t.id && n))) await enregistrerLie("trajets_nets", "trajet_id", res.id, { net_adulte: num(adn.value), net_enfant: num(chn.value) });
+      const res = t.id ? await modifier("trajets", t.id, { ...valeursSaisies(fen.fenetres), ...(prixFige ? { prix_adulte: t.prix_adulte ?? null, prix_enfant: t.prix_enfant ?? null } : {}) }) : await inserer("trajets", { ...valeursSaisies(fen.fenetres), numero: Math.max(0, ...etat.db.trajets.map((x) => x.numero || 0)) + 1 });
+      if (nets && ecrit && (adn.value !== "" || chn.value !== "" || (t.id && n))) await enregistrerLie("trajets_nets", "trajet_id", res.id, { net_adulte: lu(adn), net_enfant: lu(chn) });
       toast(tr("Trajet enregistré."));
       return res;
     } catch (err) {
@@ -203,7 +231,7 @@ function formulaireTrajet(t, apres, options = {}) {
       return null;
     }
   };
-  return h(
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
@@ -233,13 +261,15 @@ function formulaireTrajet(t, apres, options = {}) {
         ? h("button", { class: "secondaire", type: "button", onclick: async () => {
             // L'original est d'abord enregistré tel qu'il est à l'écran : rien de ce qu'on vient d'y taper ne se perd en ouvrant la copie.
             const copie = { ...valeursSaisies(lireFenetres(fenetres.valeurs()).fenetres), depart: "", arrivee: "" };
-            const netsCopie = nets ? { net_adulte: num(adn.value), net_enfant: num(chn.value) } : null;
+            const netsCopie = nets ? { net_adulte: lu(adn), net_enfant: lu(chn) } : null;
             if (await enregistrer()) options.rouvrir(copie, { copie: true, netsDepart: netsCopie });
           } }, tr("Dupliquer"))
         : null,
       h("button", { class: "principal", type: "submit" }, tr("Enregistrer"))
     )
   );
+  for (const c of [ad, ch, adn, chn]) if (!c.readOnly && c.parentNode) montrerCompris(c, () => reglages().devise, lireMontant);
+  return noeud;
 }
 
 // Supprimer un trajet : refusé s'il est utilisé (on propose de le masquer), sinon une confirmation qui le dit (audit n° 15).

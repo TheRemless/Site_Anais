@@ -1,7 +1,8 @@
 // Logique pure du module Partenaires : familles, unités, marges, recherche de trajets.
 // Aucune dépendance au navigateur pour pouvoir la tester avec node --test.
 import { N_, tr, langueActive } from "./i18n.mjs";
-import { contexteHistorique, formatMontant, numeroLocal } from "./defauts-organisation.mjs";
+import { contexteHistorique, numeroLocal } from "./defauts-organisation.mjs";
+import { montantDuContexte } from "./pays.mjs";
 
 // Contexte de l'organisation (indicatif et pays des numéros locaux de partenaires, locale des montants) : donné par contexte-org.mjs au
 // chargement de l'écran. Sans lui (tests, outils), le repli historique de defauts-organisation.mjs.
@@ -61,6 +62,9 @@ export const prefixeProgramme = (libelle) => {
 // Une ligne de supplément (« par personne supplémentaire ») se reconnaît à son drapeau `supplement`, ou à son unité écrite dans l'intro (l'intro est vidée quand la ligne
 // entre dans une facture : le drapeau seul survit).
 export const estLigneSupplement = (l) => !!l && (l.supplement === true || /suppl[ée]mentaire|extra person/i.test(l.intro || ""));
+// Un tarif vendu par personne, en général, et sans unité : son prix compterait une fois pour tout le monde (V-12). Une location, un transfert ou un
+// frais comptent une fois sans que ce soit une erreur.
+export const uniteManquante = (x) => !!x && !x.unite && !x.sur_place && Number(x.prix_vente) > 0 && ["excursion", "activite", "autre"].includes(x.famille || "autre");
 export const libelleUnite = (code, en = langueActive() === "en") => (UNITES[code] || UNITES[""])[en ? 1 : 0];
 
 // La période d'un trajet quand elle couvre tout le contrat : rien à afficher. Les anciens trajets la disent en français, les nouveaux en anglais.
@@ -331,7 +335,8 @@ const TRADUCTIONS = [
 ];
 export function libelleClient(libelle) {
   let t = String(libelle || "");
-  for (const [re, par] of TRADUCTIONS) t = t.replace(typeof re === "function" ? re() : re, par);
+  // `par` est toujours un texte : le dire à « deno check », qui lit ce fichier dans la simulation de la fonction « agent ».
+  for (const [re, par] of TRADUCTIONS) t = t.replace(typeof re === "function" ? re() : re, String(par));
   return t.trim();
 }
 
@@ -349,7 +354,7 @@ export function reglerCompagnies(noms = []) {
 // La ligne garde la prestation, le partenaire, le net et la date du service : le document reste lisible seul
 // (le net n'est visible que par qui lit le document, donc qui a déjà le droit « montants »).
 const nouvelId = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
-const texteMontant = (n, devise) => formatMontant(n, devise, contextePartenaires());
+const texteMontant = (n, devise) => montantDuContexte(n, devise, contextePartenaires(), { apres: true });
 
 // Note « à régler sur place » d'un frais que le client paie lui-même (droit de parc, entrée). Le montant n'est écrit que s'il est connu, avec l'unité
 // du tarif (par adulte, par personne, par véhicule…) ; le prix enfant (`details.enfant`) ne s'ajoute qu'à un tarif par adulte ou par personne.
@@ -389,6 +394,12 @@ export function ligneDepuisPrestation(x, net, { langue = "", date = "", qte = 1,
 // cette ligne) : une seule réservation, un seul voucher, le total du service = base + options.
 export const estPrestationOption = (p) => !!p && Array.isArray(p.option_de) && p.option_de.length > 0;
 export const estLigneOption = (l) => !!l && typeof l.option_de === "string" && l.option_de !== "";
+// Ce service peut-il avoir sur sa facture ce que sa réservation ne dit pas (option vendue, composition conducteur et passager) ? Seulement lié à
+// des lignes : plusieurs, ou un tarif qui a des options au catalogue. Les listes ne lisent les documents que de ces services-là.
+export function peutPorterOptions(r, prestations = []) {
+  const ids = new Set([r.ligne_id, ...((r.details && r.details.lignes_ids) || [])].filter(Boolean));
+  return ids.size > 1 || (ids.size === 1 && !!r.prestation_id && prestations.some((o) => estPrestationOption(o) && o.option_de.includes(r.prestation_id)));
+}
 // Les options proposables d'une prestation, dans l'ordre du catalogue.
 export const optionsDe = (prestationId, prestations = [], partenaires = []) =>
   !prestationId ? [] : (prestations || []).filter((o) => estPrestationOption(o) && o.option_de.includes(prestationId) && proposable(o, partenaires)).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || String(a.libelle).localeCompare(String(b.libelle)));

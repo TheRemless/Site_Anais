@@ -1,0 +1,28 @@
+{
+  "id": "prix-public-et-net",
+  "titre": "« 6900 public, 6000 net » : 6900 est le prix de vente, même si un net du catalogue vaut 6900",
+  "origine": "PR 516",
+  "incident": "",
+  "entreprise": "excursions",
+  "permissions": ["partenaires.lire", "partenaires.nets", "dossiers.ecrire"],
+  "catalogue": {
+    "partenaires": [{ "alias": "bateaux", "nom": "Bateaux Rejeu", "categorie": "Excursions bateaux" }],
+    "prestations": [
+      { "alias": "a", "famille": "excursion", "groupe": "Private boat", "libelle": "Rejeu private island tour", "prix_vente": 7900, "partenaire": "@bateaux", "net": 6900 },
+      { "alias": "b", "famille": "excursion", "groupe": "Private boat", "libelle": "Rejeu private island tour", "prix_vente": 6900, "partenaire": "@bateaux", "net": 6000 }
+    ]
+  },
+  "messages": ["Long tail boat privé pour Olly Rejeu le {J+1}, 4 islands, 4 adultes. 6900 public, 6000 net. Pickup au Resort Rejeu à 08:00."],
+  "etapes": [
+    {
+      "outil": "proposer_dossier",
+      "entree": {
+        "titre": "Dossier", "client_nom": "Client Rejeu Public", "client_telephone": "", "hotel": "Resort Rejeu", "langue": "fr", "adultes": 4, "enfants": 0, "bebes": 0, "apporteur": "",
+        "services": [{ "ref": "", "texte": "4 islands en long tail privé", "activite": true, "date": "J+1", "heure_pickup": "08:00", "lieu_pickup": "Resort Rejeu", "vers": "", "adultes": 4, "enfants": 0, "prix_saisi": "6900" }]
+      },
+      "carte": { "avertissements_absents": ["prix_egal_net"], "services": [{ "prix": 6900, "origine_prix": "saisi" }] },
+      "reservations": [{ "montant_vente": 6900, "lieu_pickup": "Resort Rejeu", "heure_pickup": "08:00", "adultes": 4 }]
+    }
+  ],
+  "modele": { "outil": "proposer_dossier" }
+}

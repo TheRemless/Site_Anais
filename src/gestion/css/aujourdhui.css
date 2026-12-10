@@ -1,0 +1,155 @@
+/* Aujourd'hui, dessin de la maquette D (07.12.2026). Feuille du PREMIER écran : seulement la tête, la bande et la journée ; la colonne de droite,
+   « Préparé pour vous » et « À faire » ont leurs styles avec leur code (aujourdhui-cote.mjs). L'écran choisit sa mise en page d'après SA largeur
+   (container query) : étroit, trois onglets collés en haut avec les jours ; large, le titre et les onglets sur une ligne, la journée dans une boîte
+   avec sa bande jointe, la colonne à droite. Jetons de app.css ; --aj-att : le brun « à encaisser » de la maquette (5,9 pour 1 sur blanc). */
+
+.aj { container: aj / inline-size; min-width: 0; --aj-att: #8a5200; --aj-tete: #eef4f4; --aj-col-h: 58px; --aj-colle: var(--haut-barre); }
+.aj *, .aj *::before, .aj *::after { box-sizing: border-box; }
+.aj :is(h1, h2, h3, p) { margin: 0; }
+.aj .du { color: var(--aj-att); font-weight: 600; }
+.aj .alerte { color: var(--danger); font-weight: 600; }
+.aj .ok { color: var(--teal-700); }
+.aj-vide { color: var(--texte-2); padding: 24px 16px; }
+.aj-n { margin-left: 6px; color: var(--texte-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* ---- Tête : téléphone, les onglets seuls (la coque porte l'entreprise, « Feuille du jour » et la loupe) ---- */
+.aj-tete { position: sticky; top: var(--aj-colle); z-index: 6; margin: 0 -16px; background: var(--surface); border-bottom: 1px solid var(--bord-fort); }
+.aj-tete-titre { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 16px 0; }
+.aj-tete h1 { font-size: var(--texte-l); font-weight: 600; }
+.aj:not(.agence) .aj-tete-titre { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.aj-date { color: var(--texte-2); font-size: var(--texte-xs); }
+.aj-tete-droite { display: none; }
+.aj-onglets { display: flex; padding: 0 4px; }
+.aj-onglets > button { position: relative; flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 6px; background: none; border: 0; border-radius: 0; color: var(--texte-2); font-weight: 500; font-size: var(--texte-s); white-space: nowrap; }
+.aj-onglets > button[aria-pressed="true"] { color: var(--texte); font-weight: 600; background: none; }
+.aj-onglets > button[aria-pressed="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--teal-600); }
+.aj-onglets .aj-n { margin-left: 4px; }
+
+/* « Feuille du jour » dans la barre du haut de la coque (téléphone) : un bouton contour, sans icône. */
+.aj-feuille-haut { min-height: 44px; padding: 0 12px; color: var(--teal-700); font-weight: 600; font-size: var(--texte-s); white-space: nowrap; }
+.aj-feuille-haut svg { display: none; }
+
+/* ---- La boîte de la journée et la bande des jours ---- */
+.aj-grille { min-width: 0; }
+.aj-boite { container: ajb / inline-size; min-width: 0; margin: 0 -16px; background: var(--surface); }
+.aj-bande-box { position: sticky; top: calc(var(--aj-colle) + 45px); z-index: 5; background: var(--surface); }
+.aj-bande { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 1.5fr); border-bottom: 1px solid var(--bord-fort); }
+.aj-jour { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 52px; padding: 4px 1px; background: none; border: 0; border-left: 1px solid var(--bord); border-radius: 0; color: var(--texte); font-weight: 400; line-height: 1.2; }
+.aj-jour:first-child { border-left: 0; }
+.aj-jour[aria-current] { background: var(--teal-100); color: var(--teal-700); box-shadow: inset 0 -3px 0 var(--teal-600); }
+.aj-j-nom { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.aj-j-long, .aj-j-cpt { display: none; }
+.aj-j-num { font-size: var(--texte-l); font-weight: 600; font-variant-numeric: tabular-nums; }
+.aj-semaine-bt { flex-direction: row; font-size: var(--texte-xs); font-weight: 500; }
+/* Très étroit : chaque jour garde ses 44 px, « Semaine » passe sur sa ligne plutôt que de faire défiler. */
+@container aj (max-width: 341px) { .aj-bande { grid-template-columns: repeat(7, minmax(0, 1fr)); } .aj-semaine-bt { grid-column: 1 / -1; min-height: 44px; border-left: 0; border-top: 1px solid var(--bord); } }
+
+/* ---- En-tête d'un jour, la journée en lignes plates ---- */
+.aj-jt { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; padding: 8px 16px; background: var(--aj-tete); border-bottom: 1px solid var(--bord-fort); font-size: var(--texte-s); }
+.aj-jt h2, .aj-jt > span:first-child { font-size: var(--texte-s); font-weight: 600; }
+.aj-jt p, .aj-jt > span + span { font-size: var(--texte-xs); color: var(--texte-2); font-weight: 400; }
+.aj-jt.ajd { display: none; }
+.aj-passes { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 6px 16px; background: var(--fond); border: 0; border-bottom: 1px solid var(--bord-fort); border-radius: 0; color: var(--texte); font-weight: 400; font-size: var(--texte-s); text-align: left; }
+.aj-passes svg { flex: none; color: var(--texte-2); }
+.aj-passes[aria-expanded="true"] svg { transform: rotate(180deg); }
+.aj-axe.plie .aj-creneau.passe { display: none; }
+.aj-creneau { display: grid; grid-template-columns: var(--aj-col-h) minmax(0, 1fr); }
+.aj-creneau + .aj-creneau > ul, .aj-maintenant + .aj-creneau > ul { border-top: 1px solid var(--bord); }
+.aj-heure { display: flex; flex-direction: column; padding: 11px 6px 0 12px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.aj-heure time { font-size: var(--texte-s); font-weight: 600; }
+.aj-heure small { font-size: 12px; color: var(--texte-2); }
+.aj-creneau.proche .aj-heure { color: var(--teal-700); }
+.aj-creneau.proche .aj-heure small { color: var(--teal-700); font-weight: 600; }
+.aj-creneau.passe .aj-heure time { font-weight: 400; color: var(--texte-2); }
+.aj-lignes { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.aj-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "corps corps" "argent boutons"; column-gap: 8px; align-items: center; min-height: 58px; padding: 9px 8px 9px 4px; }
+.aj-ligne + .aj-ligne { border-top: 1px solid var(--bord); }
+.aj-corps { grid-area: corps; display: block; min-width: 0; color: var(--texte); text-decoration: none; line-height: 1.35; overflow-wrap: anywhere; }
+.aj-corps:hover .aj-qui { text-decoration: underline; text-underline-offset: 3px; }
+.aj-qui { display: block; font-weight: 600; font-size: var(--texte-m); }
+.aj-titre { display: block; font-size: var(--texte-s); }
+.aj-detail { display: block; font-size: var(--texte-xs); color: var(--texte-2); }
+.aj-part { display: none; }
+.aj-al { display: block; margin-top: 2px; font-size: var(--texte-xs); font-weight: 500; color: var(--aj-att); }
+.aj-al.alerte { color: var(--danger); }
+.aj-ligne.passe :is(.aj-qui, .aj-titre) { color: var(--texte-2); }
+.aj-ligne.annule :is(.aj-qui, .aj-titre) { color: var(--texte-2); text-decoration: line-through; }
+.aj-argent { grid-area: argent; min-width: 0; font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
+.aj-mot { color: var(--texte-2); }
+.aj-geste { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 14px; background: var(--surface); border: 1px solid var(--aj-att); color: var(--aj-att); font-weight: 600; white-space: nowrap; text-decoration: none; }
+.aj-geste.rendre { border-color: var(--danger); color: var(--danger); }
+.aj-geste b, .aj-prix b { font-weight: 600; }
+.aj-boutons { grid-area: boutons; display: flex; gap: 8px; justify-self: end; align-self: end; }
+.aj-contact { display: inline-grid; place-items: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon-controle); color: var(--teal-700); }
+.aj-maintenant { display: grid; grid-template-columns: var(--aj-col-h) minmax(0, 1fr) auto; align-items: center; height: 24px; padding-right: 8px; }
+.aj-maintenant::before { content: ""; grid-column: 2; height: 1px; background: var(--texte); }
+.aj-maintenant span { grid-column: 3; padding: 0 6px; background: var(--texte); color: #fff; border-radius: 4px; font-size: var(--texte-xs); font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; }
+
+/* La semaine, les voyages de l'agence */
+.aj-jour-sem + .aj-jour-sem .aj-jt { border-top: 1px solid var(--bord-fort); }
+.aj-voyages + .aj-voyages .aj-jt { border-top: 1px solid var(--bord-fort); }
+.aj-vy { grid-template-areas: "corps corps" "ech boutons" "argent boutons"; }
+.aj-vy .aj-corps { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+.aj-vy-date { display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.aj-vy-date b { font-size: var(--texte-l); font-weight: 600; font-variant-numeric: tabular-nums; }
+.aj-vy-date small { font-size: 12px; color: var(--texte-2); }
+.aj-vy-ech, .aj-vy .aj-argent { padding-left: 44px; font-size: var(--texte-xs); color: var(--texte-2); }
+.aj-vy-ech.alerte { color: var(--danger); }
+.aj-vy-ech.du { color: var(--aj-att); }
+
+/* ---- Onglets au téléphone : Journée, À faire (la colonne) ---- */
+.aj-cote { display: none; min-width: 0; }
+.aj[data-onglet="afaire"] .aj-boite { display: none; }
+.aj[data-onglet="afaire"] .aj-cote { display: block; margin: 0 -16px; }
+
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .aj { --aj-colle: 0px; } } }
+
+/* ---- Large : « Aujourd'hui » et les onglets sur une ligne, la boîte de la journée, la colonne à droite ---- */
+@container aj (min-width: 760px) {
+  .aj-grille { --aj-col-h: 84px; }
+  .aj-tete { position: static; display: flex; align-items: stretch; gap: 24px; min-height: 52px; margin: 0 0 12px; background: none; }
+  .aj:not(.agence) .aj-tete-titre, .aj-tete-titre { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; align-items: center; gap: 12px; padding: 0; }
+  .aj-tete h1 { font-size: var(--texte-l); }
+  /* Large, la colonne « À faire » est toujours là : il ne reste qu'un choix, la barre d'onglets ne sert à rien. */
+  .aj-onglets { display: none; }
+  .aj-tete-droite { display: flex; align-items: center; margin-left: auto; }
+  .aj-feuille { min-height: 32px; padding: 4px 10px; gap: 6px; font-size: var(--texte-xs); }
+  .aj-grille { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+  .aj-boite { margin: 0; border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: clip; }
+  .aj-bande-box { position: static; }
+  .aj-bande { grid-template-columns: minmax(0, 1.3fr) repeat(6, minmax(0, 1fr)) 72px; }
+  .aj-jour { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nom num" "cpt cpt"; align-content: center; column-gap: 4px; min-height: 54px; padding: 8px 8px 8px 10px; text-align: left; }
+  .aj-j-nom { grid-area: nom; }
+  .aj-j-court { display: none; }
+  .aj-j-long { display: inline; }
+  .aj-j-num { grid-area: num; font-size: var(--texte-m); line-height: 1; }
+  .aj-j-cpt { grid-area: cpt; display: block; margin-top: 2px; font-size: 12px; color: var(--texte-2); white-space: nowrap; }
+  .aj-jour[aria-current] .aj-j-cpt { color: var(--teal-700); font-weight: 600; }
+  .aj-semaine-bt { display: flex; justify-content: center; padding: 0; }
+  .aj-jt.ajd { display: flex; }
+  .aj-passes, .aj-fini { display: none; }
+  .aj-axe.plie .aj-creneau.passe { display: grid; }
+  .aj-ligne { grid-template-columns: minmax(0, 1fr) auto 44px; grid-template-areas: "corps argent boutons"; column-gap: 14px; padding: 8px 12px 8px 4px; }
+  .aj-qui { display: inline; margin-right: 8px; font-size: var(--texte-s); }
+  .aj-titre { display: inline; }
+  .aj-part { display: inline; }
+  .aj-argent { text-align: right; }
+  .aj-geste { min-height: 30px; padding: 2px 10px; font-size: var(--texte-xs); }
+  .aj-boutons { align-self: center; gap: 4px; }
+  .aj-contact { width: 30px; min-width: 30px; height: 30px; min-height: 30px; border-color: transparent; background: none; }
+  .aj-contact:hover { background: var(--teal-100); border-color: var(--teal-700); }
+  .aj-ligne.prochain .aj-contact { border-color: var(--bord-champ); background: var(--surface); }
+  .aj-maintenant { height: 18px; padding-right: 12px; }
+  .aj-vy { grid-template-columns: minmax(0, 1fr) 170px auto 44px; grid-template-areas: "corps ech argent boutons"; }
+  .aj-vy .aj-corps { grid-template-columns: 48px minmax(0, 1fr); }
+  .aj-vy-ech, .aj-vy .aj-argent { padding-left: 0; }
+  .aj-cote, .aj[data-onglet="afaire"] .aj-cote { display: block; margin: 0; }
+  .aj[data-onglet="afaire"] .aj-boite { display: block; }
+  .aj-prep-tel { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .aj svg { transition: none !important; } }
+/* Écran tactile large (tablette, téléphone couché) : les gestes denses du bureau reprennent 44 px (relecture du 07.12.2026). */
+@media (pointer: coarse) { .aj .aj-geste { min-height: var(--cible); } .aj .aj-contact { width: var(--cible); min-width: var(--cible); height: var(--cible); min-height: var(--cible); } }
+@media (pointer: coarse) { .aj :is(button, .bouton) { min-height: var(--cible); } }
+/* Boîte étroite (ordinateur de 1024 px) : la bande ne garde que le jour court et son numéro, comme au téléphone. */
+@container ajb (max-width: 760px) { .aj-jour { display: flex; flex-direction: column; align-items: center; padding: 4px 2px; } .aj-j-cpt, .aj-j-long { display: none; } .aj-j-court { display: inline; } }

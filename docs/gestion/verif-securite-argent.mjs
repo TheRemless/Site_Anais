@@ -6,6 +6,7 @@
 //   cp <repo>/docs/gestion/verif-securite-argent.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-securite-argent.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -25,7 +26,7 @@ alter default privileges in schema public grant execute on functions to anon, au
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-for (const f of fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]))) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of migrationsDuDepot()) await db.exec(fs.readFileSync(W + f, "utf8"));
 // Droits de table comme en production (migration 16 puis 3 : tout est fermé à anon, les politiques font le tri).
 await db.exec("revoke execute on all functions in schema public from public, anon; grant execute on all functions in schema public to authenticated;");
 // La migration 32 passe en production après ces droits par défaut : ses fonctions internes (qui lisent les nets) restent fermées à l'API.
@@ -205,31 +206,31 @@ console.log("Migration 32 : net et commission prévus remplis par la base (lot F
   ok((await netsDe(id(55))).length === 0, "service hors catalogue avec une règle en % du net : rien n'est deviné");
 
   // 2. Changements de la réservation : la valeur calculée suit, la valeur saisie reste.
-  await essaie(U.mook, `update reservations set personnes = '{"adultes": 3, "enfants": 1}' where id = '${id(51)}'`);
+  exige(await essaie(U.mook, `update reservations set personnes = '{"adultes": 3, "enfants": 1}' where id = '${id(51)}'`), "ligne 207 : U.mook, `update reservations set personnes = '{\"adultes\": 3, \"enfants\": 1}' where id = '${", true);
   ok((await netsDe(id(51)))[0].net === 2800, "Mook change les personnes : le net calculé suit");
-  await essaie(U.anais, `update reservations_nets set net_prevu = 2500 where reservation_id = '${id(51)}'`);
-  await essaie(U.mook, `update reservations set personnes = '{"adultes": 4, "enfants": 1}', prestation_id = '${X}' where id = '${id(51)}'`);
+  exige(await essaie(U.anais, `update reservations_nets set net_prevu = 2500 where reservation_id = '${id(51)}'`), "ligne 209 : U.anais, `update reservations_nets set net_prevu = 2500 where reservation_id = '${id(51)}'", true);
+  exige(await essaie(U.mook, `update reservations set personnes = '{"adultes": 4, "enfants": 1}', prestation_id = '${X}' where id = '${id(51)}'`), "ligne 210 : U.mook, `update reservations set personnes = '{\"adultes\": 4, \"enfants\": 1}', prestation_id", true);
   ok((await netsDe(id(51)))[0].net === 2500, "un net saisi à la main par Anaïs n'est jamais écrasé");
-  await essaie(U.mook, `update reservations set montant_vente = 3200, personnes = '{"adultes": 3}' where id = '${id(53)}'`);
+  exige(await essaie(U.mook, `update reservations set montant_vente = 3200, personnes = '{"adultes": 3}' where id = '${id(53)}'`), "ligne 212 : U.mook, `update reservations set montant_vente = 3200, personnes = '{\"adultes\": 3}' where ", true);
   ok(JSON.stringify(await netsDe(id(53))) === JSON.stringify([{ net: 3300, com: 330, net_auto: 3300, com_auto: 330 }]), "net et commission calculés suivent les personnes");
-  await essaie(U.anais, `update reservations_nets set commission_prevue = 300 where reservation_id = '${id(53)}'`);
-  await essaie(U.mook, `update reservations set personnes = '{"adultes": 4}' where id = '${id(53)}'`);
+  exige(await essaie(U.anais, `update reservations_nets set commission_prevue = 300 where reservation_id = '${id(53)}'`), "ligne 214 : U.anais, `update reservations_nets set commission_prevue = 300 where reservation_id = '${i", true);
+  exige(await essaie(U.mook, `update reservations set personnes = '{"adultes": 4}' where id = '${id(53)}'`), "ligne 215 : U.mook, `update reservations set personnes = '{\"adultes\": 4}' where id = '${id(53)}'`", true);
   const n53 = (await netsDe(id(53)))[0];
   ok(n53.net === 4400 && n53.com === 300, "une commission saisie à la main reste, le net calculé suit");
-  await essaie(U.mook, `update reservations set paye_sur_place = false where id = '${id(52)}'`);
-  await essaie(U.anais, `update reservations_nets set commission_recue = 50, commission_recue_le = '2026-11-20' where reservation_id = '${id(53)}'`);
-  await essaie(U.anais, `update reservations_nets set commission_prevue = commission_prevue_auto where reservation_id = '${id(53)}'`);
-  await essaie(U.mook, `update reservations set personnes = '{"adultes": 1}' where id = '${id(53)}'`);
+  exige(await essaie(U.mook, `update reservations set paye_sur_place = false where id = '${id(52)}'`), "ligne 218 : U.mook, `update reservations set paye_sur_place = false where id = '${id(52)}'`", true);
+  exige(await essaie(U.anais, `update reservations_nets set commission_recue = 50, commission_recue_le = '2026-11-20' where reservation_id = '${id(53)}'`), "ligne 219 : U.anais, `update reservations_nets set commission_recue = 50, commission_recue_le = '2026-", true);
+  exige(await essaie(U.anais, `update reservations_nets set commission_prevue = commission_prevue_auto where reservation_id = '${id(53)}'`), "ligne 220 : U.anais, `update reservations_nets set commission_prevue = commission_prevue_auto where re", true);
+  exige(await essaie(U.mook, `update reservations set personnes = '{"adultes": 1}' where id = '${id(53)}'`), "ligne 221 : U.mook, `update reservations set personnes = '{\"adultes\": 1}' where id = '${id(53)}'`", true);
   ok((await netsDe(id(53)))[0].com === 330, "une commission reçue ne bouge plus");
-  await essaie(U.anais, `update reservations_nets set net_paye = 1000, paye_le = '2026-11-20' where reservation_id = '${id(52)}'`);
-  await essaie(U.mook, `update reservations set personnes = '{"adultes": 5}' where id = '${id(52)}'`);
+  exige(await essaie(U.anais, `update reservations_nets set net_paye = 1000, paye_le = '2026-11-20' where reservation_id = '${id(52)}'`), "ligne 223 : U.anais, `update reservations_nets set net_paye = 1000, paye_le = '2026-11-20' where reser", true);
+  exige(await essaie(U.mook, `update reservations set personnes = '{"adultes": 5}' where id = '${id(52)}'`), "ligne 224 : U.mook, `update reservations set personnes = '{\"adultes\": 5}' where id = '${id(52)}'`", true);
   ok((await netsDe(id(52)))[0].net === 4000, "un net payé ne bouge plus");
   // Le net ne suit que ce qui le fait (tarif, personnes, jours, lignes) : un prix vendu changé ne reprend pas un net du catalogue modifié depuis.
   await insererPar("mook", base(id(59), { prestation_id: X, partenaire_id: P_NOUS, personnes: { adultes: 2 }, montant_vente: 2000 }));
   await db.exec(`update prestations_nets set net = 750 where prestation_id = '${X}'`);
-  await essaie(U.mook, `update reservations set montant_vente = 2100, paye_sur_place = false where id = '${id(59)}'`);
+  exige(await essaie(U.mook, `update reservations set montant_vente = 2100, paye_sur_place = false where id = '${id(59)}'`), "ligne 229 : U.mook, `update reservations set montant_vente = 2100, paye_sur_place = false where id = '", true);
   ok((await netsDe(id(59)))[0].net === 1400, "prix vendu changé : le net calculé reste celui de la vente");
-  await essaie(U.mook, `update reservations set personnes = '{"adultes": 3}' where id = '${id(59)}'`);
+  exige(await essaie(U.mook, `update reservations set personnes = '{"adultes": 3}' where id = '${id(59)}'`), "ligne 231 : U.mook, `update reservations set personnes = '{\"adultes\": 3}' where id = '${id(59)}'`", true);
   ok((await netsDe(id(59)))[0].net === 2250, "personnes changées : le net suit le catalogue du jour");
   await db.exec(`update prestations_nets set net = 700 where prestation_id = '${X}'`);
 
@@ -252,7 +253,7 @@ console.log("Migration 32 : net et commission prévus remplis par la base (lot F
 
   // L'interface qui insère ses nets sur une ligne déjà créée par la base : l'identifiant de la ligne ne change pas.
   const idAvant = (await db.query(`select id from reservations_nets where reservation_id = '${id(59)}'`)).rows[0].id;
-  await essaie(U.anais, `insert into reservations_nets (entite_id, reservation_id, commission_recue) values ('${S}', '${id(59)}', 1)`);
+  exige(await essaie(U.anais, `insert into reservations_nets (entite_id, reservation_id, commission_recue) values ('${S}', '${id(59)}', 1)`), "ligne 254 : U.anais, `insert into reservations_nets (entite_id, reservation_id, commission_recue) valu", true);
   ok((await db.query(`select id from reservations_nets where reservation_id = '${id(59)}'`)).rows[0].id === idAvant, "la ligne complétée garde son identifiant (un autre appareil peut toujours la modifier)");
 
   // 3. Taxi, annulations : rien.
@@ -435,7 +436,7 @@ console.log("Migration 32 : net et commission prévus remplis par la base (lot F
   // 8. Corbeille : restaurer un dossier de Secret remet ses nets tels quels (la ligne créée par le déclencheur à la réinsertion est complétée).
   await db.exec(`insert into dossiers (id, entite_id, ref, client_id) values ('${id(81)}', '${S}', 'S3', '${id(41)}')`);
   await insererPar("mook", base(id(82), { dossier_id: id(81), prestation_id: Y, partenaire_id: P_PLACE, personnes: { adultes: 2 }, montant_vente: 3000, paye_sur_place: true }));
-  await essaie(U.anais, `update reservations_nets set net_prevu = 2000 where reservation_id = '${id(82)}'`);
+  exige(await essaie(U.anais, `update reservations_nets set net_prevu = 2000 where reservation_id = '${id(82)}'`), "ligne 435 : U.anais, `update reservations_nets set net_prevu = 2000 where reservation_id = '${id(82)}'", true);
   const avantCorbeille = JSON.stringify(await netsDe(id(82)));
   ok((await essaie(U.admin, `delete from dossiers where id = '${id(81)}'`)).n === 1, "(contexte) le dossier part à la corbeille");
   const restau = await essaie(U.admin, `select restaurer_dossier(id) from corbeille where (ligne->>'id') = '${id(81)}'`);

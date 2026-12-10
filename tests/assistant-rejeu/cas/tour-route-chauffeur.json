@@ -1,0 +1,33 @@
+{
+  "id": "tour-route-chauffeur",
+  "titre": "tour à la journée par la route avec un chauffeur : deux cartes, voucher d'activité, partenaire et paiement de sa fiche",
+  "origine": "PR 517",
+  "incident": "",
+  "entreprise": "excursions",
+  "catalogue": {
+    "partenaires": [{ "alias": "chauffeur", "nom": "Driver Rejeu", "categorie": "Land transfers and taxis", "regles": { "mode_reglement": "sur_place" } }],
+    "prestations": [{ "alias": "songthaew", "famille": "excursion", "libelle": "Rejeu Day Tour by private Songthaew", "prix_vente": 6900, "partenaire": "@chauffeur" }]
+  },
+  "messages": ["Full day tour avec Driver Rejeu pour Isa Rejeu le {J+18}, 09h à 16h, 2 adultes, pickup et drop-off au Resort Rejeu, 6900 THB", "C'est pas un boat tour, c'est un tour en taxi avec Driver Rejeu"],
+  "etapes": [
+    {
+      "outil": "proposer_dossier",
+      "entree": {
+        "titre": "Dossier", "client_nom": "Cliente Rejeu Un", "client_telephone": "", "hotel": "Resort Rejeu", "langue": "en", "adultes": 2, "enfants": 0, "bebes": 0, "apporteur": "",
+        "services": [{ "ref": "@songthaew", "texte": "Full day tour with Driver Rejeu, 09h-16h", "date": "J+18", "heure_pickup": "09:00", "lieu_pickup": "Resort Rejeu", "vers": "Resort Rejeu", "adultes": 2, "enfants": 0, "activite": true, "prix_saisi": "6900" }]
+      },
+      "carte": { "avertissements_absents": ["dropoff_a_verifier", "partenaire_a_verifier"] },
+      "reservations": [{ "voucher": "activite", "partenaire": "@chauffeur", "paye_sur_place": true, "montant_vente": 6900, "lieu_pickup": "Resort Rejeu", "heure_pickup": "09:00", "date": "J+18", "libelle_sans": "→", "adultes": 2 }]
+    },
+    {
+      "outil": "proposer_dossier",
+      "entree": {
+        "titre": "Dossier", "client_nom": "Cliente Rejeu Deux", "client_telephone": "", "hotel": "Resort Rejeu", "langue": "en", "adultes": 2, "enfants": 0, "bebes": 0, "apporteur": "",
+        "services": [{ "ref": "", "texte": "Full day tour en taxi privé, 09h-16h", "date": "J+18", "heure_pickup": "09:00", "lieu_pickup": "Resort Rejeu", "de": "", "vers": "", "adultes": 2, "enfants": 0, "activite": false, "prix_saisi": "6900", "partenaire": "Driver Rejeu" }]
+      },
+      "carte": { "avertissements_absents": ["dropoff_a_verifier", "partenaire_a_verifier"], "services": [{ "activite": true, "offre": null }] },
+      "reservations": [{ "voucher": "activite", "partenaire": "@chauffeur", "paye_sur_place": true, "montant_vente": 6900, "libelle_sans": "→", "libelle_contient": "Full day tour", "lieu_pickup": "Resort Rejeu" }]
+    }
+  ],
+  "modele": { "outil": "proposer_dossier" }
+}

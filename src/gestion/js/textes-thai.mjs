@@ -2,89 +2,90 @@
 // Les textes de départ restent dans leur fichier (voucher-rapide-calc.mjs, fiduciaire-textes.mjs). Une entreprise peut en remplacer : ils sont
 // enregistrés dans reglages.textes_thai = { voucher: { cle: texte }, fiduciaire: { cle: texte } } et posés sur les textes de départ à chaque
 // changement d'entreprise (etat.mjs). Un texte vide ou qui perd une {variable} garde le texte de départ.
-import { TH as TH_VOUCHER } from "./voucher-rapide-calc.mjs";
+import { TH as TH_VOUCHER, dateCourteTh } from "./voucher-rapide-calc.mjs";
 import { TH as TH_FIDUCIAIRE } from "./fiduciaire-textes.mjs";
-import { N_ } from "./i18n.mjs";
+import { N_, tr, enThai, localeActive } from "./i18n.mjs";
 import { remplirResponsable } from "./noms-calc.mjs";
 
-// Le français de chaque texte de l'écran « Nouveau voucher » (les commentaires de voucher-rapide-calc.mjs).
+// Le français de chaque texte de l'écran « Nouveau voucher » (les commentaires de voucher-rapide-calc.mjs), marqué N_ : il s'affiche
+// traduit par tr pour une personne qui n'est pas en thaï (lot L16).
 const FR_VOUCHER = {
-  titre: "Nouveau voucher",
-  titre_modif: "Modifier le voucher",
-  marque: "Logo sur le voucher",
-  marque_aide: "Choisir l'entreprise qui figure sur le voucher. Dans les deux cas, le client paie le chauffeur",
-  nom: "Nom du client",
-  telephone: "WhatsApp du client",
-  telephone_aide: "Facultatif, avec l'indicatif du pays, par exemple +44 7700 900123",
-  client_connu: "Client déjà connu",
-  utiliser_client: "Utiliser ce client",
-  date: "Date",
-  pickup: "Lieu de prise en charge",
-  heure: "Heure de prise en charge",
-  dropoff: "Lieu de dépose",
-  trajet: "Type de trajet",
-  trajet_simple: "Aller simple, dépose ailleurs",
-  trajet_retour: "Aller puis retour au lieu de prise en charge",
-  trajet_aide: "Le client fait un tour ou une course, puis le chauffeur le ramène au même endroit",
-  programme: "Programme",
-  programme_aide: "Où va le client, ce qu'il fait, en anglais, par exemple…",
-  duree: "Environ combien d'heures",
-  duree_aide: "Facultatif, un nombre, par exemple 3. Si on ne sait pas, laisser vide",
-  vol: "Numéro de vol ou de bateau",
-  vol_aide: "Si prise en charge ou dépose à l'aéroport ou au port, par exemple FD3217. Sinon, laisser vide",
-  adultes: "Adultes",
-  enfants: "Enfants",
-  bagages: "Bagages",
-  bagages_aide: "Un nombre, par exemple 3",
-  sieges: "Sièges enfant (child seats)",
-  sieges_aide: "Nombre de sièges enfant",
-  sieges_bebe: "Sièges bébé (baby seats)",
-  sieges_bebe_aide: "Nombre de sièges bébé",
-  sans_siege: "Aucun siège enfant ni bébé",
-  prix: "Prix total (bahts)",
-  prix_aide: "Le client paie en espèces au chauffeur",
-  anglais_aide: "Écrire en anglais",
-  apercu: "Voir l'aperçu",
-  modifier: "Modifier",
-  creer: "Créer et envoyer à {responsable}",
-  enregistrer: "Enregistrer et envoyer à {responsable}",
-  envoyer: "Envoyer l'image à {responsable}",
-  enregistrer_image: "Enregistrer l'image",
-  ouvrir_chat: "Ouvrir la conversation {de_responsable}",
-  nouveau: "Faire un nouveau voucher",
-  annuler: "Annuler",
-  retour: "Retour",
-  derniers: "Derniers vouchers",
-  aucun: "Pas encore de voucher",
-  renvoyer: "Renvoyer",
-  annule: "Annulé",
-  creation: "Création…",
-  preparation: "Préparation de l'image…",
-  cree: "Voucher créé",
-  modifie: "Enregistré",
-  choisir_anais: "Dans WhatsApp, choisir {responsable} puis envoyer",
-  partage_impossible: "Ce téléphone ne peut pas envoyer l'image directement : enregistrer l'image puis l'envoyer dans WhatsApp",
-  partage_echec: "L'envoi de l'image a échoué : enregistrer l'image puis l'envoyer dans WhatsApp",
-  image_copiee: "Image copiée, la coller dans la conversation {de_responsable}",
-  echec: "Échec, réessayer",
-  image_echec: "L'image n'a pas pu être faite",
-  reessayer: "Refaire l'image",
-  deconnexion: "Se déconnecter",
-  e_vide: "Remplir ce champ",
-  e_thai: "Écrire en anglais : le client ne lit pas le thaï",
-  e_date: "Choisir la date",
-  e_heure: "Choisir l'heure",
-  e_adultes: "Au moins 1 personne",
-  e_nombre: "Écrire un nombre",
-  e_prix: "Écrire le prix en chiffres",
-  e_sieges: "Plus de sièges que d'enfants",
-  e_sieges_choix: "Un enfant : nombre de sièges enfant ou bébé, ou « aucun siège »",
-  e_tel: "Numéro incorrect",
-  e_duree: "Écrire le nombre d'heures en chiffres, par exemple 3",
-  remarques: "Remarque sur la Booking confirmation",
-  remarques_aide: "Facultatif. Le client la voit. Écrire en anglais, par exemple 50th birthday",
-  notes: "Note interne",
-  notes_aide: "Facultatif. Jamais imprimée, le client ne la voit pas. Le thaï est accepté",
+  titre: N_("Nouveau voucher"),
+  titre_modif: N_("Modifier le voucher"),
+  marque: N_("Logo sur le voucher"),
+  marque_aide: N_("Choisir l'entreprise qui figure sur le voucher. Dans les deux cas, le client paie le chauffeur"),
+  nom: N_("Nom du client"),
+  telephone: N_("WhatsApp du client"),
+  telephone_aide: N_("Facultatif, avec l'indicatif du pays, par exemple +44 7700 900123"),
+  client_connu: N_("Client déjà connu"),
+  utiliser_client: N_("Utiliser ce client"),
+  date: N_("Date"),
+  pickup: N_("Lieu de prise en charge"),
+  heure: N_("Heure de prise en charge"),
+  dropoff: N_("Lieu de dépose"),
+  trajet: N_("Type de trajet"),
+  trajet_simple: N_("Aller simple, dépose ailleurs"),
+  trajet_retour: N_("Aller puis retour au lieu de prise en charge"),
+  trajet_aide: N_("Le client fait un tour ou une course, puis le chauffeur le ramène au même endroit"),
+  programme: N_("Programme"),
+  programme_aide: N_("Où va le client, ce qu'il fait, en anglais, par exemple…"),
+  duree: N_("Environ combien d'heures"),
+  duree_aide: N_("Facultatif, un nombre, par exemple 3. Si on ne sait pas, laisser vide"),
+  vol: N_("Numéro de vol ou de bateau"),
+  vol_aide: N_("Si prise en charge ou dépose à l'aéroport ou au port, par exemple FD3217. Sinon, laisser vide"),
+  adultes: N_("Adultes"),
+  enfants: N_("Enfants"),
+  bagages: N_("Bagages"),
+  bagages_aide: N_("Un nombre, par exemple 3"),
+  sieges: N_("Sièges enfant (child seats)"),
+  sieges_aide: N_("Nombre de sièges enfant"),
+  sieges_bebe: N_("Sièges bébé (baby seats)"),
+  sieges_bebe_aide: N_("Nombre de sièges bébé"),
+  sans_siege: N_("Aucun siège enfant ni bébé"),
+  prix: N_("Prix total (bahts)"),
+  prix_aide: N_("Le client paie en espèces au chauffeur"),
+  anglais_aide: N_("Écrire en anglais"),
+  apercu: N_("Voir l'aperçu"),
+  modifier: N_("Modifier"),
+  creer: N_("Créer et envoyer à {responsable}"),
+  enregistrer: N_("Enregistrer et envoyer à {responsable}"),
+  envoyer: N_("Envoyer l'image à {responsable}"),
+  enregistrer_image: N_("Enregistrer l'image"),
+  ouvrir_chat: "Ouvrir la conversation {de_responsable}", // colonne française des Réglages seulement (FR_ECRAN à l'écran)
+  nouveau: N_("Faire un nouveau voucher"),
+  annuler: N_("Annuler"),
+  retour: N_("Retour"),
+  derniers: N_("Derniers vouchers"),
+  aucun: N_("Pas encore de voucher"),
+  renvoyer: N_("Renvoyer"),
+  annule: N_("Annulé"),
+  creation: N_("Création…"),
+  preparation: N_("Préparation de l'image…"),
+  cree: N_("Voucher créé"),
+  modifie: N_("Enregistré"),
+  choisir_anais: N_("Dans WhatsApp, choisir {responsable} puis envoyer"),
+  partage_impossible: N_("Ce téléphone ne peut pas envoyer l'image directement : enregistrer l'image puis l'envoyer dans WhatsApp"),
+  partage_echec: N_("L'envoi de l'image a échoué : enregistrer l'image puis l'envoyer dans WhatsApp"),
+  image_copiee: "Image copiée, la coller dans la conversation {de_responsable}", // idem
+  echec: N_("Échec, réessayer"),
+  image_echec: N_("L'image n'a pas pu être faite"),
+  reessayer: N_("Refaire l'image"),
+  deconnexion: N_("Se déconnecter"),
+  e_vide: N_("Remplir ce champ"),
+  e_thai: N_("Écrire en anglais : le client ne lit pas le thaï"),
+  e_date: N_("Choisir la date"),
+  e_heure: N_("Choisir l'heure"),
+  e_adultes: N_("Au moins 1 personne"),
+  e_nombre: N_("Écrire un nombre"),
+  e_prix: N_("Écrire le prix en chiffres"),
+  e_sieges: N_("Plus de sièges que d'enfants"),
+  e_sieges_choix: N_("Un enfant : nombre de sièges enfant ou bébé, ou « aucun siège »"),
+  e_tel: N_("Numéro incorrect"),
+  e_duree: N_("Écrire le nombre d'heures en chiffres, par exemple 3"),
+  remarques: N_("Remarque sur la confirmation de réservation"),
+  remarques_aide: N_("Facultatif. Le client la voit. Écrire en anglais, par exemple 50th birthday"),
+  notes: N_("Note interne"),
+  notes_aide: N_("Facultatif. Jamais imprimée, le client ne la voit pas. Le thaï est accepté"),
 };
 
 // Textes de départ, relevés une fois au chargement, avant tout changement.
@@ -118,6 +119,7 @@ export const prenomThai = (resp) => resp && { ...resp, prenom: resp.prenom_th ||
 // `responsable` : { prenom, prenom_th } de responsableDe (noms-calc.mjs), inséré à la place de {responsable} ({de_responsable} :
 // « d'Anaïs »). L'écran du voucher écrit le prénom en lettres latines, celui de la fiduciaire en thaï.
 export function appliquerTextesThai(textes, responsable = null) {
+  responsableVoucher = responsable;
   const v = (textes && textes.voucher) || {};
   const f = (textes && textes.fiduciaire) || {};
   for (const [cle, depart] of Object.entries(DEPART_VOUCHER)) TH_VOUCHER[cle] = remplirResponsable(texteValide(depart, v[cle]) ?? depart, responsable, { thai: true });
@@ -127,3 +129,28 @@ export function appliquerTextesThai(textes, responsable = null) {
     TH_FIDUCIAIRE[cle].fr = remplirResponsable(FR_FIDUCIAIRE[cle], responsable);
   }
 }
+
+// ---- Langue de la personne (lot L16) --------------------------------------------------------------------------------------------------
+// L'écran « Nouveau voucher » suit profils.langue et plus le droit « vouchers.seul » : en thaï pour une personne en « th » (les textes
+// réglables ci-dessus), sinon le français de FR_VOUCHER passé par tr (anglais dans i18n-en-thai.mjs). Une clé inconnue rend undefined.
+let responsableVoucher = null;
+// À l'écran, deux textes disent « avec {responsable} » : « {de_responsable} » (« d'Anaïs ») ne se traduit pas en anglais. La colonne
+// française des Réglages (FR_VOUCHER) reste telle quelle.
+const FR_ECRAN = { ouvrir_chat: N_("Ouvrir la conversation avec {responsable}"), image_copiee: N_("Image copiée, la coller dans la conversation avec {responsable}") };
+export const TEXTES_VOUCHER = new Proxy(
+  {},
+  {
+    get: (_, cle) => {
+      if (typeof cle !== "string" || !(cle in DEPART_VOUCHER)) return undefined;
+      return enThai() ? TH_VOUCHER[cle] : remplirResponsable(tr(FR_ECRAN[cle] || FR_VOUCHER[cle]), responsableVoucher);
+    },
+  }
+);
+// Le français de chaque texte de l'écran « Nouveau voucher » (pour la couverture et les tests de traduction).
+export const FRANCAIS_VOUCHER = { ...FR_VOUCHER, ...FR_ECRAN };
+// La date courte de la liste des derniers vouchers : « 14 พ.ย. » en thaï, « 14 nov. » ou « 14 Nov » dans la langue de l'interface.
+export const dateCourteVoucher = (iso) => {
+  if (enThai()) return dateCourteTh(iso);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(localeActive(), { day: "numeric", month: "short", timeZone: "UTC" }) : "";
+};

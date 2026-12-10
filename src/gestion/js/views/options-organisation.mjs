@@ -9,6 +9,8 @@ import { h, champ, confirmer, toast } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
 import { formatDate, formatHeure } from "../contexte-org.mjs";
 import { blocQuotaEditeur } from "./quota-ia-editeur.mjs";
+import { blocDroitsSensibles } from "./droits-sensibles-editeur.mjs";
+import { blocFermeturesEditeur } from "./donnees-conservation.mjs";
 
 const OPTIONS_VENDUES = MODULES.filter((m) => m.option);
 const nomOption = (option) => tr((moduleDeLOption(option) || { nom: option }).nom);
@@ -185,6 +187,8 @@ export function sectionOptionsEditeur(apres = () => {}) {
     journal,
     h("h3", null, tr("Contact pour une option")),
     contact,
-    quotas || ""
+    quotas || "",
+    blocDroitsSensibles() || "",
+    blocFermeturesEditeur()
   );
 }

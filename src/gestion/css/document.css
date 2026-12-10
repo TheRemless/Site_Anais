@@ -182,6 +182,7 @@
 .rel-page .rel-emetteur strong { display: block; font-size: 14px; }
 .rel-page .rel-titre { text-align: right; }
 .rel-page .rel-periode { font-size: 14px; font-weight: 700; }
+.rel-page .rel-partielle { font-weight: 700; color: #6b4600; }
 .rel-page .rel-mention { color: #4d5b5b; }
 .rel-page .rel-partenaire { grid-column: 1 / -1; padding: 8px 12px; border-left: 4px solid #086b6b; background: #f5f8f8; }
 .rel-page .rel-partenaire span { font-size: 9px; color: #4d5b5b; }
@@ -196,7 +197,10 @@
 .rel-page .pc-num.pc-court { width: 64px; }
 .rel-page .pc-ref { width: 90px; }
 .rel-page .pc-factures { width: 170px; }
-.rel-page .rel-pf { display: flex; justify-content: space-between; gap: 8px; }
+.rel-page .rel-pf { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+/* Un montant ne se coupe jamais (R468-12) : à côté d'un long numéro, il passe entier à la ligne suivante, à droite. */
+.rel-page td.pc-num, .rel-page td.pc-num *, .rel-page .rel-pf span { white-space: nowrap; overflow-wrap: normal; }
+.rel-page .rel-pf span + span { margin-left: auto; }
 .rel-page .rel-pf span:first-child { font-weight: 600; white-space: nowrap; }
 .rel-page .rel-client { color: #4d5b5b; }
 .rel-page .rel-pnote { margin: 2px 0 0; font-size: 8.5px; color: #6b4600; font-weight: 600; }
@@ -206,6 +210,28 @@
 .rel-page tr.rel-total td { border-top: 1.5px solid #1f2a2a; border-bottom: 0; font-weight: 700; }
 .rel-page .rel-table-changements th.pc-ref { width: 100px; }
 .rel-page .rel-totaux { margin-top: 16px; }
+.rel-condense { padding: 32px 40px 40px; }
+.rel-condense .rel-tete { margin-bottom: 0; align-items: end; padding-bottom: 8px; }
+.rel-condense h1 { font-size: 14px; }
+.rel-condense th { padding-bottom: 4px; }
+.rel-condense td { padding: 2px 4px 4px; }
+.rel-page .rel-regle { position: absolute; left: 40px; bottom: 20px; font-size: 9px; color: #4d5b5b; }
+.rel-page .rel-continu td { padding: 2px 4px 3px; }
+.rel-page .rel-continu .pc-date { width: 78px; white-space: nowrap; }
+.rel-page .rel-continu .pc-ref { width: 84px; }
+.rel-page .rel-continu .pc-factures { width: 170px; }
+.rel-page .rel-continu .pc-num { width: 86px; }
+.rel-page .rel-continu .pc-num.pc-date-montant { width: 124px; }
+.rel-page .rel-continu td small, .rel-page .rel-continu td.pc-service > div, .rel-page .rel-continu td.pc-service .rel-pnote { display: inline; }
+.rel-page .rel-continu td small, .rel-page .rel-continu td.pc-service .rel-pnote { margin-left: 8px; }
+/* « Net paid » et « Commission received » : la date avant le montant, les montants alignés à droite sous le total du partenaire. */
+.rel-page .rel-continu td:nth-child(6) > div, .rel-page .rel-continu td:nth-child(7) > div { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: 0 8px; }
+.rel-page .rel-continu td:nth-child(6) small, .rel-page .rel-continu td:nth-child(7) small { margin-left: 0; }
+.rel-page .rel-continu tr.rel-groupe td { padding-top: 6px; border-top: 2px solid #086b6b; font-size: 10px; }
+.rel-page .rel-continu .rel-groupe-haut { display: flex; justify-content: space-between; gap: 16px; }
+.rel-page .rel-continu .rel-groupe strong { font-size: 12px; }
+.rel-page .rel-continu tr.rel-groupe-total td { border-bottom: 0; font-weight: 700; }
+.rel-page .rel-continu tr.rel-suivi td { font-weight: 700; }
 .rel-page .rel-chiffres { display: flex; gap: 8px; margin-bottom: 8px; }
 .rel-page .rel-chiffre { flex: 1; padding: 8px; border: 1px solid #d6e0e0; }
 .rel-page .rel-chiffre span { display: block; font-size: 9px; color: #4d5b5b; }
@@ -213,3 +239,34 @@
 .rel-page .rel-chiffre strong small { display: inline; }
 .rel-page .rel-chiffre.fort { border: 2px solid #086b6b; background: #e2f1f1; }
 .rel-page .rel-alerte { margin: 4px 0; padding: 0; background: none; color: #6b4600; font-weight: 700; }
+
+/* Montants avec leurs centimes (« 12 345,00 € ») : une colonne plus large que celle de « CHF 12'345 », qui reste celle du format suisse. */
+.sheet.centimes .bandeau,
+.sheet.centimes .ligne { grid-template-columns: minmax(0, 1fr) 40mm; }
+.sheet.centimes.detail .bandeau,
+.sheet.centimes.detail .ligne { grid-template-columns: minmax(0, 1fr) 30mm 12mm 38mm; }
+.sheet.centimes .montant,
+.sheet.centimes .barre { letter-spacing: 0.06em; }
+
+/* ---- En-tête en flux (V-03, 02.12.2026) -------------------------------------------------------------------------------------------
+   Les positions d'origine restent, au dixième de millimètre : ce sont les hauteurs minimales des rangées. Un bloc plus haut que prévu
+   (adresse de cinq lignes, téléphone, licence, numéro fiscal, nom long) pousse la suite au lieu de passer dessous. Mesuré sur toutes les
+   combinaisons par scripts/gestion-entete-documents.mjs. Les centièmes de pixel rendent ce que l'addition des rangées perd à l'arrondi du
+   navigateur : sans eux, une ligne sur dix bougeait d'un demi-pixel sur les documents déjà en usage. La fiche de salaire (.paie) a déjà son en-tête en flux. */
+.sheet:not(.paie) > .sheet-tete { display: grid; height: auto; min-height: 86mm; box-sizing: border-box; padding: 0 15mm; grid-template-columns: auto auto; grid-template-rows: minmax(38mm, auto) minmax(14.5mm, auto) minmax(26.5mm, auto) minmax(7mm, auto); justify-content: space-between; column-gap: 8mm; align-items: start; }
+.sheet:not(.paie) > .sheet-tete > .sheet-ref { max-width: 150mm; overflow-wrap: anywhere; }
+.sheet:not(.paie) > .sheet-tete > .sheet-titre-texte { position: static; grid-area: 1 / 1 / auto / -1; width: 100%; box-sizing: border-box; margin: 24mm 0 0; padding-bottom: 4mm; overflow-wrap: anywhere; }
+.sheet:not(.paie) > .sheet-tete > .sheet-type-texte { position: static; grid-area: 2 / 1 / auto / -1; width: 100%; box-sizing: border-box; }
+.sheet:not(.paie) > .sheet-tete > .sheet-emetteur { position: static; grid-area: 3 / 1; overflow-wrap: anywhere; }
+.sheet:not(.paie) > .sheet-tete > .sheet-client { position: static; grid-area: 3 / 2 / span 2; margin-top: calc(3.5mm + 0.03px); padding-bottom: 1.4mm; overflow-wrap: anywhere; }
+.sheet:not(.paie) > .sheet-tete > .sheet-date,
+.sheet:not(.paie) > .sheet-tete > .sheet-refdate { position: static; grid-area: 4 / 1; margin-top: 0.04px; }
+.sheet:not(.paie) > .sheet-tete.long > .sheet-emetteur { padding-bottom: 2mm; }
+/* Un logo large garde ses proportions (pas d'object-fit : html2canvas, qui fabrique le PDF, l'ignore et l'étirait) ; un nom long passe à la ligne avant lui. */
+.sheet > .sheet-tete > .sheet-logo { width: auto; height: auto; max-width: 25.5mm; max-height: 25.5mm; }
+.sheet > .sheet-tete.centre > .sheet-logo { max-width: 36mm; max-height: 36mm; }
+.sheet:not(.paie) > .sheet-tete > .sheet-logo ~ .sheet-titre-texte { padding: 0 24mm 4mm; }
+/* Titre du document en image sous un logo centré : dans la rangée du titre, jamais sous le logo (R445-06). */
+.sheet:not(.paie) > .sheet-tete.centre > .sheet-type { top: 43.5mm; }
+/* En-tête centré : le logo d'abord, puis le titre du document, la référence et la date sous l'adresse. */
+.sheet:not(.paie) > .sheet-tete.centre { min-height: 93mm; grid-template-rows: minmax(40mm, auto) minmax(12.5mm, auto) minmax(27.5mm, auto) minmax(13mm, auto); }

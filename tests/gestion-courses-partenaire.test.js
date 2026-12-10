@@ -6,6 +6,9 @@ import fs from "node:fs";
 import { TH, parJour, totalDu, resteDu, verrouillee, lireMontant, erreurMontant, montantTh, personnesTh, destinationTh, dateTh, titreJour, jourSuivant, accesLocal, coursesLocales, saisieLocale, commissionDuPartenaire, suivreRetour, plafond } from "../src/gestion/js/courses-partenaire-calc.mjs";
 import { donneesDemo } from "../src/gestion/js/demo-anais.mjs";
 import { ajouterJours } from "../src/gestion/js/calc.mjs";
+// Lot L16 : l'écran du chauffeur suit la langue du compte ; ces tests lisent le thaï, celui des comptes de Zwald (migration 237).
+import { forcerLangue } from "../src/gestion/js/i18n.mjs";
+forcerLangue("th");
 
 const AJD = "2026-11-25"; // un mercredi
 
@@ -33,7 +36,10 @@ test("montants : lecture du champ et affichage en bahts", () => {
   assert.equal(lireMontant("1 200"), 1200);
   assert.equal(lireMontant("250.5"), 250.5);
   assert.equal(lireMontant("300 บาท"), 300);
-  for (const x of ["abc", "-5", "1.234", "3e2", "1.2.3"]) assert.equal(lireMontant(x), undefined, x);
+  // Lu comme partout (06.12.2026) : « 12,50 » valait 1250 ; « 1.234 » est mille deux cent trente-quatre.
+  assert.equal(lireMontant("12,50"), 12.5);
+  assert.equal(lireMontant("1.234"), 1234);
+  for (const x of ["abc", "-5", "3e2", "1.2.3", "0.800"]) assert.equal(lireMontant(x), undefined, x);
   assert.equal(montantTh(1800), "1,800 บาท");
   assert.equal(montantTh(250.5), "250.50 บาท");
   assert.equal(montantTh(10, "EUR"), "10 EUR");

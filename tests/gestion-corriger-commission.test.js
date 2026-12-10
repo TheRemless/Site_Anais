@@ -216,11 +216,11 @@ test("point 4 et 9 : le nom coche la case, « Dossier » ouvre la fiche ; la not
   const vue = source("views/encaisser-commissions.mjs");
   // Ordinateur : le nom est le texte de la case, « Dossier » ouvre la fiche.
   assert.match(vue, /h\("span", \{ class: "enc-client seulement-bureau" \}, nom\)/, "le nom est le texte de la case, pas un lien");
-  assert.match(vue, /class: "bouton secondaire petit enc-ouvrir seulement-bureau", href: `#\/dossier\/\$\{d\.dossier_id\}`/);
+  assert.match(vue, /class: "bouton secondaire petit enc-ouvrir seulement-bureau", href: lien\(`#\/dossier\/\$\{d\.dossier_id\}`\)/);
   // Téléphone (audit mobile n° 35) : le nom est le lien vers le dossier, sans bouton « Dossier » sur la ligne.
-  assert.match(vue, /h\("a", \{ class: "enc-client enc-client-lien seulement-mobile", href: `#\/dossier\/\$\{d\.dossier_id\}`/);
-  assert.match(vue, /const ouvrir = \(\) => noterRetour\(d\.dossier_id, coches\);/);
-  assert.match(vue, /noterRetour\(null, coches\);\s+rafraichir\(\);/, "après une correction, la sélection et la hauteur restent");
+  assert.match(vue, /h\("a", \{ class: "enc-client enc-client-lien seulement-mobile", href: lien\(`#\/dossier\/\$\{d\.dossier_id\}`\)/);
+  assert.match(vue, /const ouvrir = \(\) => noterRetour\(d\.dossier_id, coches, cx\.id\);/);
+  assert.match(vue, /noterRetour\(null, coches, cx\.id\);\s+rafraichir\(\);/, "après une correction, la sélection et la hauteur restent");
   assert.match(vue, /const coches = new Set\(\(\(retour && retour\.coches\) \|\| \[\]\)\.filter/);
   const t0 = Date.parse(MAINTENANT);
   const note = JSON.stringify({ t: t0, y: 640, coches: ["bateau|D1"], dossierId: "D1" });
@@ -229,7 +229,8 @@ test("point 4 et 9 : le nom coche la case, « Dossier » ouvre la fiche ; la not
   assert.equal(retourEncaisser(note, { maintenant: t0 + 60000, dossierId: "D2" }), null, "un autre dossier");
   assert.ok(retourEncaisser(note, { maintenant: t0 + 60000, dossierId: "D1" }), "même après un passage par un document du dossier");
   assert.equal(retourEncaisser("pas du json", { maintenant: t0 }), null);
-  assert.match(source("views/dossier.mjs"), /retourVersEncaisser\(d\.id\) \? h\("a", \{ class: "retour", href: "#\/encaisser" \}/);
+  // Refonte fidèle (07.12.2026) : le retour de la barre de la fiche y ramène, « ‹ À encaisser ».
+  assert.match(source("views/dossier.mjs"), /retourVersEncaisser\(d\.id\) \? \{ libelle: N_\("À encaisser"\), href: "#\/encaisser" \}/);
 });
 
 test("point 5 : l'aperçu de facture vient d'apercuFacture et dit pourquoi une facture garde l'ancien prix", () => {

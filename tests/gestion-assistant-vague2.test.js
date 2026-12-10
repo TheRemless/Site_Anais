@@ -41,7 +41,8 @@ function fauxClaude(reponses) {
   };
 }
 
-test("AS-01 : hors organisation éditrice, proposer_amelioration n'est pas envoyé à Claude et un appel est refusé", async () => {
+// Refonte du 06.12.2026 : la carte « Amélioration de l'outil » disparaît au profit de Signaler, aussi dans l'organisation éditrice.
+test("AS-01 : proposer_amelioration n'est plus envoyé à Claude, éditrice comprise, et un appel est refusé", async () => {
   const { tourner } = await import("../supabase/functions/agent/boucle.js");
   const appel = { type: "tool_use", id: "t1", name: "proposer_amelioration", input: { titre: "x", besoin: "y", changements: ["z"] } };
   const fin = { content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: {}, model: "m" };
@@ -60,10 +61,9 @@ test("AS-01 : hors organisation éditrice, proposer_amelioration n'est pas envoy
       envoyer: async () => {},
       appels: [],
     });
-    assert.equal(anthropic.vus[0].includes("proposer_amelioration"), editrice, `outil envoyé quand editrice=${editrice}`);
+    assert.equal(anthropic.vus[0].includes("proposer_amelioration"), false, `outil envoyé quand editrice=${editrice}`);
     const resultat = gardes.find((g) => g.role === "user").contenu[0];
-    if (!editrice) assert.match(resultat.content, /outil_non_permis/);
-    else assert.doesNotMatch(resultat.content, /outil_non_permis/);
+    assert.match(resultat.content, /outil_non_permis/);
   }
 });
 
@@ -318,7 +318,7 @@ test("fin de réponse : un seul appel à assistant_signaler_fin, à la fin de l'
   assert.deepEqual(["ok", "arret", "trop_long", "refus", "credit_epuise", "erreur_api500", undefined].map(resultatFin), ["ok", "arret", "trop_long", "echec", "echec", "echec", "echec"]);
   const { donneesFin } = await import("../supabase/functions/agent/reprise.js");
   const d = donneesFin({ conversationId: "c1", entiteId: "e1", resultat: "ok" });
-  assert.deepEqual([d.lien, d.entite, d.resultat, Object.keys(d.textes).sort().join()], ["#/agent/c1", "e1", "ok", "en,fr"]);
+  assert.deepEqual([d.lien, d.entite, d.resultat, Object.keys(d.textes).sort().join()], ["#/agent/c1", "e1", "ok", "en,fr,th"]); // th = en (lot L16, R421-04)
   const i = lire("supabase/functions/agent/index.ts");
   assert.equal((i.match(/admin\.rpc\("assistant_signaler_fin"/g) || []).length, 1, "un seul point de passage pour la pastille, clé de service (R372-04)");
   assert.equal((i.match(/admin\.rpc\("notifier"/g) || []).length, 1, "la notification par le socle (PR 382)");
@@ -424,9 +424,9 @@ test("AS-11 : la langue de l'écran part avec la demande et devient une ligne du
   const { ligneLangue } = await import("../supabase/functions/agent/reprise.js");
   assert.equal(ligneLangue("fr"), "");
   assert.equal(ligneLangue(undefined), "");
-  assert.match(ligneLangue("en"), /Réponds-lui en anglais, titres des cartes compris ; un message au client garde sa règle de langue\./);
+  assert.match(ligneLangue("en"), /Réponds dans la langue de son dernier message .*Titres des cartes compris ; un message au client garde sa règle de langue\./);
   assert.match(lire("src/gestion/js/views/agent.mjs"), /if \(langueActive\(\) === "en"\) corps\.langue = "en";/);
-  assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\) \+ \(editrice \? "" : SANS_AMELIORATION\);[\s\S]*contexte: contexteEcran,/);
+  assert.match(lire("supabase/functions/agent/index.ts"), /const contexteEcran = contexte \+ ligneLangue\(demande\.langue\) \+ \(editrice \? AMELIORATION_PAR_SIGNALER : SANS_AMELIORATION\);[\s\S]*contexte: contexteEcran,/);
 });
 
 // ---- Finition : D2, D3, D4, D8, D10 --------------------------------------------------------------------------------------------

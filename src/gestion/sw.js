@@ -54,6 +54,11 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// L'icône de l'application de cet appareil, notée par js/identite.mjs après la connexion. Sans note, celle d'origine : un appareil qui reçoit
+// déjà des rappels avant ce changement garde la sienne ; un autre a forcément ouvert l'outil pour activer ses rappels.
+const iconeApplication = () =>
+  caches.match("/gestion/identite").then((r) => (r ? r.text() : "")).then((t) => (/^\/gestion\/assets\/[\w.-]+\.png$/.test(t) ? t : "/gestion/assets/zwald-192.png")).catch(() => "/gestion/assets/zwald-192.png");
+
 self.addEventListener("push", (event) => {
   let rappel = {};
   try {
@@ -64,16 +69,16 @@ self.addEventListener("push", (event) => {
   // Notifications du partenaire chauffeur (tags « p- », migration 123) : la même course garde son tag (la dernière remplace la précédente),
   // renotify la fait sonner de nouveau (une annulation n'arrive pas en silence), et l'icône de VIP Taxi Lanta, une adresse de ce site seulement.
   const partenaire = typeof rappel.tag === "string" && rappel.tag.startsWith("p-");
-  const icone = partenaire && typeof rappel.icone === "string" && /^\/gestion\/assets\/[\w.-]+\.png$/.test(rappel.icone) ? rappel.icone : "/gestion/assets/zwald-192.png";
+  const icone = partenaire && typeof rappel.icone === "string" && /^\/gestion\/assets\/[\w.-]+\.png$/.test(rappel.icone) ? rappel.icone : "";
   event.waitUntil(
-    self.registration.showNotification(rappel.titre || "Gestion", {
+    iconeApplication().then((application) => self.registration.showNotification(rappel.titre || "Gestion", {
       body: rappel.corps || "",
       tag: rappel.tag || "gestion",
-      icon: icone,
-      badge: "/gestion/assets/zwald-192.png",
+      icon: icone || application,
+      badge: application,
       data: { url: rappel.url || "/gestion/" },
       ...(partenaire ? { renotify: true } : {}),
-    })
+    }))
   );
 });
 
@@ -85,6 +90,14 @@ self.addEventListener("notificationclick", (event) => {
   // Le lien d'une PR (demande d'amélioration) s'ouvre à part, sans quitter l'outil ; aucune autre adresse extérieure n'est suivie.
   const externe = !url.startsWith(`${self.location.origin}/`);
   if (externe && !url.startsWith("https://github.com/")) url = racine;
+  // Refonte de la coque (06.12.2026) : l'outil s'ouvre toujours sur Aujourd'hui, qui montre le travail du moment. L'adresse précise n'est pas
+  // fiable sur iPhone (l'application installée rouvre souvent l'accueil) : un seul comportement partout. L'entreprise visée (« ?entite= »)
+  // est gardée, app.mjs y passe puis efface le paramètre.
+  if (url.startsWith(racine)) {
+    const u = new URL(url);
+    const entite = new URLSearchParams(u.hash.split("?")[1] || "").get("entite");
+    url = `${racine}${u.search}#/${entite ? `?entite=${encodeURIComponent(entite)}` : ""}`;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((fenetres) => {
       const ouverte = fenetres.find((f) => f.url.startsWith(racine));

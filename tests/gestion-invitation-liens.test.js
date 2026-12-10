@@ -74,7 +74,7 @@ test("un lien créé pour une autre personne prévient l'administration, jamais 
   assert.equal(await alerterLien({ ...base, dejaConnecte: true }), true);
   assert.equal(await alerterLien({ ...base, dejaConnecte: false }), true);
   assert.equal(await alerterLien({ ...base, compte: ADMIN, dejaConnecte: true }), false);
-  assert.deepEqual(appels, [["alerter_compte", { p_org: ORG, p_evenement: "lien", p_sauf: [ADMIN] }], ["alerter_compte", { p_org: ORG, p_evenement: "lien", p_sauf: [ADMIN, U] }]]);
+  assert.deepEqual(appels, [["alerter_compte", { p_org: ORG, p_evenement: "lien", p_sauf: [ADMIN], p_compte: U }], ["alerter_compte", { p_org: ORG, p_evenement: "lien", p_sauf: [ADMIN, U], p_compte: U }]]);
   const muet = console.error; console.error = () => {};
   try {
     assert.equal(await alerterLien({ ...base, service: { rpc: async () => ({ error: { code: "PGRST202" } }) } }), false);
@@ -84,4 +84,5 @@ test("un lien créé pour une autre personne prévient l'administration, jamais 
   assert.equal((src.match(/await alerterLien\(\{/g) || []).length, 2);
   assert.match(src, /noter\("lien_mot_de_passe", r\.nom, r\.compte, \{ expire_le \}\)/);
   assert.match(src, /noterClient\("lien_mot_de_passe", r\.nom, r\.compte\)/);
+  assert.doesNotMatch(src, /noter(Client)?\([^;]*(email|\.email)/, "aucune adresse au journal des comptes");
 });

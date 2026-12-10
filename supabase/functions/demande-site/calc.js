@@ -251,22 +251,24 @@ const TEXTES = {
     mois: ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
     adulte: ["adulte", "adultes"], enfant: ["enfant", "enfants"], aujourdhui: "aujourd'hui", demain: "demain",
     titre: (e) => `Nouvelle demande ${e}`, titreSite: "Nouvelle demande du site",
-    date: (jour, n, mois) => `${jour} ${n}${mois ? ` ${mois}` : ""}`,
+    date: (jour, n, mois, annee) => `${jour} ${n} ${mois}${annee ? ` ${annee}` : ""}`,
   },
   en: {
     jours: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
     mois: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
     adulte: ["adult", "adults"], enfant: ["child", "children"], aujourdhui: "today", demain: "tomorrow",
     titre: (e) => `New request ${e}`, titreSite: "New website request",
-    date: (jour, n, mois) => `${jour} ${n}${mois ? ` ${mois}` : ""}`,
+    date: (jour, n, mois, annee) => `${jour} ${n} ${mois}${annee ? ` ${annee}` : ""}`,
   },
 };
 export const LANGUES_NOTIFICATION = Object.keys(TEXTES);
-export const langueNotification = (langue) => (TEXTES[langue] ? langue : "fr");
+// La règle de tous les comptes (langueDesTextes, rappels/calc.js ; lot L16, R421-04) : la langue du compte si les textes existent, l'anglais
+// pour une langue choisie sans textes (le thaï), le français pour un compte sans langue.
+export const langueNotification = (langue) => (TEXTES[langue] ? langue : langue && TEXTES.en ? "en" : "fr");
 const pluriel = (n, [un, plusieurs]) => `${n} ${n > 1 ? plusieurs : un}`;
 
 // Notification envoyée à l'équipe : la sortie, les personnes, le jour. Jamais le nom ni l'hôtel du client (elle passe par Apple et Google).
-// « 4 Islands, 2 adultes, mardi 18 » ; le mois est ajouté quand la date n'est pas dans les 30 prochains jours.
+// « 4 Islands, 2 adultes, mardi 18 décembre » ; le mois est toujours dit (7.12.2026 : « mardi 18 » ne dit pas quel mois), l'année seulement si elle n'est pas l'année en cours.
 // Le titre nomme l'entreprise qui reçoit la demande (entites.nom), pour qu'une organisation à plusieurs marques sache laquelle.
 // Une demande d'une page privée a son libellé en tête (page_privee, « Carnet ZTP » chez Zwald). `langue` : celle de la personne.
 export function notification(ligne, aujourdhui, entreprise = "", { langue = "fr" } = {}) {
@@ -278,7 +280,7 @@ export function notification(ligne, aujourdhui, entreprise = "", { langue = "fr"
   if (ligne.date_service) {
     const d = new Date(`${ligne.date_service}T00:00:00Z`);
     const ecart = (d - new Date(`${aujourdhui}T00:00:00Z`)) / 86400000;
-    morceaux.push(ecart === 0 ? t.aujourdhui : ecart === 1 ? t.demain : t.date(t.jours[d.getUTCDay()], d.getUTCDate(), ecart < 0 || ecart > 30 ? t.mois[d.getUTCMonth()] : ""));
+    morceaux.push(ecart === 0 ? t.aujourdhui : ecart === 1 ? t.demain : t.date(t.jours[d.getUTCDay()], d.getUTCDate(), t.mois[d.getUTCMonth()], d.getUTCFullYear() !== Number(aujourdhui.slice(0, 4)) ? d.getUTCFullYear() : ""));
   }
   // Une demande d'une page privée le dit en tête du texte (la notification va à l'équipe seulement).
   const tete = typeof ligne.page_privee === "string" ? ligne.page_privee.trim().slice(0, 40) : "";

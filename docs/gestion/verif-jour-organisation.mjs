@@ -11,6 +11,7 @@
 // définitions sont recopiées dans le schéma « ancien » avec current_date lu sur la même horloge, en UTC comme le serveur Supabase.
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0, oks = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else { oks++; console.log("  ok:", msg); } };
@@ -34,12 +35,12 @@ const MIG = "migration-174-jour-organisation.sql";
 const RETOUR = "retour-174-jour-organisation.sql";
 const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
 const num = (n) => parseInt(n.split("-")[1]);
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|\d{3,})-.*\.sql$/.test(n)).sort((a, b) => num(a) - num(b) || a.localeCompare(b));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG), "la migration 174 est dans la liste");
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations.filter((n) => num(n) < 174)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).avant) await db.exec(lire(f));
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -105,6 +106,7 @@ ok(/depend/i.test(err157) && apres157["jour_organisation(uuid)"] && REDEFINIES.e
   `retour-157 passé avant retour-174 : refusé (« ${err157.slice(0, 80)}… »), jour_organisation et les sept fonctions intactes`);
 ok((await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name = 'devise'")).n === 1, "ce refus laisse aussi les colonnes de la 157 en place");
 
+horsEtatFinal("retour de la 174, puis retours 160 et 157 essayés et annulés", 2);
 await db.exec(lire(RETOUR));
 const retour = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => retour[s].def === avant[s].def && retour[s].acl === avant[s].acl) && retour["jour_organisation(uuid)"].def === avant["jour_organisation(uuid)"].def, "retour-174 : les sept définitions d'avant, mot pour mot, mêmes droits ; jour_organisation intacte");
@@ -121,7 +123,7 @@ ok(ok157 === "retiree" && sansEspaces(await photo())["jour_organisation(uuid)"],
 await db.exec(lire(MIG)); await db.exec(lire(MIG));
 const rejeu = sansEspaces(await photo());
 ok(REDEFINIES.every((s) => rejeu[s].def === apres[s].def && rejeu[s].acl === apres[s].acl), "174 rejouée deux fois après le retour : mêmes définitions, mêmes droits");
-for (const f of migrations.filter((n) => num(n) > 174)) await db.exec(lire(f));
+for (const f of autour(migrations, MIG).apres) await db.exec(lire(f));
 
 // ---------------------------------------------------------------- 2. Horloge simulée et anciennes définitions
 const defJO = (await un("select pg_get_functiondef('jour_organisation(uuid)'::regprocedure) d")).d;
@@ -151,7 +153,7 @@ const comme = async (qui, sql, params = []) => {
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [sub]);
   if (enTransaction) await db.exec("savepoint appel");
   if (role) await db.exec(`set role ${role}`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { if (enTransaction) await db.exec("rollback to savepoint appel"); return { ok: false, err: e.message, code: e.code }; }
   finally { await db.exec("reset role"); await db.query("select set_config('request.jwt.claim.sub', '', false)"); }
 };
@@ -408,6 +410,9 @@ const JOUR_ORG = {
   paie_emettre: "migration 212 : bornes de la date de paiement et de la période, jour d'émission",
   paie_annuler: "migration 212 : jour d'annulation imprimé, plus l'horodatage",
   envoyer_releves_fiduciaire: "migration 207 : borne « dans le futur » de la date d'envoi d'un relevé",
+  effacer_personne_interne: "migration 248 : un voyage est en cours ou à venir au jour de l'agence",
+  agent_argent: "migration 263 : borne « dans le futur » d'une commission ou d'un paiement de client, plus l'horodatage de la carte",
+  nets_payer: "migration 236 : borne « dans le futur » de la date d'un paiement au partenaire",
   partenaire_acces_de: "migration 174 : jour de l'accès chauffeur", retour_174_avant_retour_157: "migration 174 : garde de l'ordre des retours, n'est appelée par personne",
 };
 const INSTANT_RAISONS = {
@@ -417,14 +422,31 @@ const INSTANT_RAISONS = {
   file: "file d'attente technique (reprise, retard de traitement)",
 };
 const INSTANT = {
+  // Migration 244 : fenêtre de dix minutes, en temps absolu, qui regroupe les alertes d'un même compte.
+  alerter_compte: "purge",
+  // Migrations 270 et 271 (carte d'annulation de l'Assistant, défaire) : l'heure de la décision d'une carte et la fenêtre d'une heure pour défaire, en temps absolu.
+  agent_annulation: "horodatage", agent_annulation_message: "horodatage", agent_noter_defaire: "horodatage", agent_marquer_defait: "horodatage",
+  // Migrations 300 à 302 (cartes de correction) : l'heure de la décision, la fenêtre d'une heure pour défaire, et le journal vidé après 24 heures.
+  agent_correction: "horodatage", agent_fusion: "horodatage", agent_journal_purger: "purge", agent_journal_ecrire: "horodatage", agent_journal_lire: "horodatage",
   // Module Banque (migrations 201 à 206) : décisions horodatées en UTC, et les appels de la personne à l'IA depuis 24 heures.
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
+  comptabilite_reponse_signer: "horodatage",
+  // Fiche dossier (migrations 265 à 267) : l'instant exact d'un retrait, d'une décision, d'une annulation, d'un message au client ou d'un « Défaire ».
+  paiement_retablir: "horodatage", paiements_retires_signer: "horodatage", dossiers_gardes_signer: "horodatage", services_annuler: "horodatage", annulation_defaire: "horodatage", annulation_prevenue: "horodatage", dossier_annulations_signer: "horodatage",
+  // Signaler (migrations 275 à 277) : horodatage d'un retour, d'une réponse, d'un accord ou d'un paquet du journal ; limites par heure ou par jour glissants ; purge à 90 jours.
+  retour_envoyer: "horodatage", retour_etat: "horodatage", retour_notifier: "horodatage", retour_preciser: "horodatage", retour_regle: "horodatage", retour_repondre: "horodatage",
+  retour_ticket: "horodatage", usage_accepter: "horodatage", usage_effacer: "horodatage", usage_envoyer: "horodatage", usage_pause: "horodatage", usage_retirer: "horodatage",
+  usage_synthese: "purge", purger_usage: "purge",
+  // Problèmes de l'Assistant (migration 290) : horodatage d'un incident et de son état ; fenêtre de 2 heures qui regroupe les signaux et
+  // 40 incidents par personne sur 24 heures, en temps absolu.
+  assistant_incident_ecrire: "purge", noter_incident_assistant: "purge", incident_assistant_noter: "horodatage",
+  banque_redecouper: "horodatage",
   banque_repondre: "horodatage", banque_rouvrir: "horodatage", banque_valider_ligne: "horodatage", banque_budget: "purge",
   // Migration 215 : la même borne de 365 jours que la purge de l'assistant, pour ne pas archiver ce que la purge supprime.
   journaux_archiver: "purge",
   agent_conversation_libre: "verrou", agent_reponses_en_cours: "verrou", archiver_document: "purge", archiver_dossier: "purge", archiver_nets_document: "purge",
-  brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_relier: "horodatage",
+  brochure_ecrire_ligne: "horodatage", controler_agent_carte: "verrou", demande_site_delier: "purge", demande_site_rouvrir: "horodatage", demande_site_relier: "horodatage",
   demandes_site_figer: "horodatage", documents_supprimes: "purge", ecarter_agent_carte: "verrou", figer_agent_carte: "verrou", noter_agent_apprentissage: "horodatage",
   noter_agent_message: "verrou", noter_assistant_retouche: "horodatage", noter_hotel_lieu: "horodatage", noter_temps_trajet: "horodatage",
   partenaire_notifs_changements: "purge", partenaire_saisir_commission: "horodatage", noter_telechargement_releve_fiduciaire: "horodatage", preparer_releve_fiduciaire: "horodatage", prendre_agent_carte_equipe: "verrou", prendre_agent_conversation: "verrou",
@@ -457,6 +479,12 @@ const INSTANT = {
   // Migration 194 (demandes d'essai) : quotas par fenêtre en heures, purge à 90 et 180 jours, dates d'état et de réglage, en UTC.
   // Salaires (migration 211) : date de modification d'un salarié, en UTC.
   paie_employe_suivre: "horodatage",
+  // Procédures de l'Assistant (migration 310) : dates de création et de modification, en UTC.
+  noter_agent_procedure: "horodatage",
+  // Effacement d'une personne, conservation et départ (migrations 248 et 249) : dates d'action et de passage, âge des lignes en jours, en UTC.
+  eff_avant: "horodatage",
+  effacer_personne: "horodatage", rejouer_effacements: "horodatage", conservation_regler: "horodatage", purger_conservation: "horodatage", demander_fermeture: "horodatage", export_tables: "horodatage",
+  annuler_fermeture: "horodatage", effacer_organisation: "horodatage", conservation_passer: "purge",
   deposer_demande_essai: "purge", purger_demandes_essai: "purge", demande_essai_suivre: "horodatage", essai_reglages_dater: "horodatage", noter_essai: "purge",
 };
 console.log("\n== Cliquet : qui lit l'horloge ==");
@@ -496,6 +524,21 @@ const DYNAMIQUE = {
   notifications_reveiller: "PR 382 (migration 177) : texte fixe, le || est dans les paramètres (jeton), sans horloge",
   purger_champ: "PR 388 (migration 187) : format() sur un nom de table fixe (clients, dossiers ou reservations), sans horloge",
   fiche_liee: "PR 388 (migration 188) : format() sur une table et une colonne lues dans pg_constraint (clés étrangères), sans horloge",
+  eff_passer: "migration 248 : format() sur les tables et colonnes écrites dans carte_effacement(), le texte cherché passe en paramètre, sans horloge",
+  eff_chercher: "migration 248 : les mêmes tables et colonnes de carte_effacement(), en lecture, le motif en paramètre",
+  eff_phrases: "migration 248 : table de carte_effacement(), colonnes de eff_colonnes, clé de eff_cle et dossier de eff_dossier (pg_attribute, pg_index), l'organisation et le motif en paramètre",
+  noter_dossier_disparu: "migration 248 : une mise à jour écrite en entier sur comptabilite_reponses, construite seulement parce que la table arrive avec la 261, sans horloge",
+  eff_composes: "migration 248 : table et colonnes de carte_effacement(), l'organisation et les motifs en paramètre",
+  eff_retirer: "migration 248 : les mêmes, en écriture, ligne par ligne, toujours avec la condition d'organisation",
+  effacer_personne_interne: "migration 248 : format() sur les colonnes de reservations_nets écrites dans carte_effacement(), le motif et les dossiers en paramètre",
+  eff_est_lieu: "migration 248 : deux tables écrites dans la fonction (hotels_lieux, lieux_geo), le nom en paramètre",
+  eff_balayer: "migration 248 : format() sur les tables et colonnes lues dans pg_class, le texte cherché passe en paramètre, sans horloge",
+  conservation_passer: "migration 249 : format() sur les conditions écrites dans conservation_familles(), la date limite passe en paramètre",
+  export_tables: "migration 249 : format() sur les tables lues dans pg_class et le filtre de filtre_organisation(), sans horloge",
+  export_page: "migration 249 : format() sur une table vérifiée dans pg_class et sa clé primaire, sans horloge",
+  travail_depuis: "migration 249 : format() sur les tables et les dates de création lues dans pg_class et pg_attribute, la date en paramètre, sans horloge",
+  references_orphelines: "migration 249 : format() sur les clés étrangères lues dans pg_constraint, sans horloge",
+  effacer_organisation_interne: "migration 249 : format() sur les tables lues dans pg_class et les clés étrangères lues dans pg_constraint, sans horloge",
 };
 const dynNonListees = [...new Set(fns.filter((f) => DYNAMIQUE_RE.test(sansCommentaires(f.def))).map((f) => f.nom))].filter((n) => !DYNAMIQUE[n]);
 ok(dynNonListees.length === 0, "chaque fonction qui exécute du SQL construit est listée avec ce qu'elle construit" + (dynNonListees.length ? " ; manquent : " + dynNonListees.join(", ") : ""));

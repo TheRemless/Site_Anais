@@ -4,17 +4,18 @@ import { etat, inserer, modifier, reglages, nomPartenaire, numeroSuivant } from 
 import { estTaxi, lignesSurPlace } from "../taxi-calc.mjs";
 import { aujourdhui, nouvelleRef, sequenceRef, refDepuisNumero } from "../calc.mjs";
 import { CONTENU_DEFAUT } from "../defauts.mjs";
-import { descriptionService, langueClient, nomSansEnfant } from "../operations-calc.mjs";
+import { langueClient, nomSansEnfant } from "../operations-calc.mjs";
 import { creerReservations } from "./reservations.mjs";
-import { champsReservation } from "../creation-voucher-calc.mjs";
+import { champsReservation, lignesDocument } from "../creation-voucher-calc.mjs";
 import { verifierTelephoneClient, messageTelephone } from "../client-calc.mjs";
 import { tr } from "../i18n.mjs";
 
 // Les documents de Secret et de Taxi sont en anglais (d'après le mode de l'entreprise) : les libellés anglais des prestations sont pris quand ils existent.
 export const langueDocuments = (regl = reglages()) => (langueClient(regl) === "en" ? "en" : "");
 
-// Numéro de facture proposé pour le prochain dossier de l'entreprise.
-export const refProposee = (regl = reglages()) => nouvelleRef({ numerotation: regl.numerotation, prenom: "", nom: "", dateIso: aujourdhui(), pays: "", refsExistantes: etat.db.dossiers.map((d) => d.ref) }) || "";
+// Numéro de facture proposé pour le prochain dossier de l'entreprise. `client` ({ prenom, nom }) donne les initiales de la numérotation
+// « initiales » : sans lui, le numéro se réduit à la date. La séquence annuelle ne le lit pas.
+export const refProposee = (regl = reglages(), client = {}) => nouvelleRef({ numerotation: regl.numerotation, prenom: client.prenom || "", nom: client.nom || "", dateIso: aujourdhui(), pays: "", refsExistantes: etat.db.dossiers.map((d) => d.ref) }) || "";
 
 // Vrai si ce numéro est déjà pris par un autre dossier.
 export const refExiste = (ref) => etat.db.dossiers.some((d) => d.ref === String(ref).trim());
@@ -33,7 +34,7 @@ export async function refDefinitive(ref, propose, regl = reglages()) {
 // ce qui concerne SON service (dates, heures et lieux différents dans un même dossier). Sans lui, `reservation` vaut pour toutes.
 // `statut` : le statut de départ de la réservation (une course Taxi saisie à la main naît « confirme »), sinon celui de la création.
 // `details` : les champs du voucher saisis à la création (chambre, type de tour, remarques…, voir champs-voucher.mjs), posés tels quels s'ils sont remplis.
-// `silencieux` : pas de message de réussite (l'écran « Nouveau voucher », en thaï, dit lui-même ce qui s'est passé).
+// `silencieux` : pas de message de réussite (l'écran « Nouveau voucher » dit lui-même ce qui s'est passé).
 // `personnes` : { adultes, enfants } du dossier (Nouveau dossier de Secret) : les services sans ligne enfant ou sans personnes les reprennent.
 export async function creerDossierExcursions({ client, lignes: brutes, notes = "", ref, reservation = {}, parService = null, silencieux = false, personnes = null }) {
   const regl = reglages();
@@ -59,7 +60,7 @@ export async function creerDossierExcursions({ client, lignes: brutes, notes = "
   const services = lignes.filter((l) => l.kind !== "texte");
   const partenaires = [...new Set(services.map((l) => nomPartenaire(l.partenaire_id)).filter(Boolean))];
   const d = await inserer("dossiers", { ref: ref.trim(), client_id: clientId, pays: "", bandeau: [...new Set(services.map((l) => nomSansEnfant({ libelle: l.libelle }) || l.libelle))].join(" · ").slice(0, 120), date_depart: dates[0] || null, date_retour: dates.length > 1 ? dates[dates.length - 1] : null, accepte_le: aujourdhui(), annule: false, notes: notes.trim() });
-  const contenu = { ...CONTENU_DEFAUT(), bandeau: "", colonnes: "total", langue, prestataire: partenaires.join(", "), variante: (regl.textes.variantes[0] || {}).id || "", equivalents: { actif: false }, lignes: lignes.map(({ description, description_fixe, ...l }) => ({ ...l, titre: l.kind === "texte" ? undefined : l.titre, libelle: l.kind === "texte" ? l.libelle : (description_fixe && description.trim()) || descriptionService({ ...l, libelle: l.titre }, langue), intro: "" })) };
+  const contenu = { ...CONTENU_DEFAUT(), bandeau: "", colonnes: "total", langue, prestataire: partenaires.join(", "), variante: (regl.textes.variantes[0] || {}).id || "", equivalents: { actif: false }, lignes: lignesDocument(lignes, langue) };
   const doc = await inserer("documents", { dossier_id: d.id, type: "facture", date_emission: aujourdhui(), envoye_le: null, updated_at: new Date().toISOString(), contenu });
   await creerReservations(doc, { silencieux, personnesDossier: personnes });
   // Heure, lieu de pickup, dépose, vol, bagages et bébés donnés par le client : posés sur les réservations qui viennent d'être créées

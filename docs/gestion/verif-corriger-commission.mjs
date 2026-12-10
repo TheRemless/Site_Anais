@@ -4,6 +4,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-corriger-commission.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, horsEtatFinal } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,7 +29,7 @@ const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d|1\d\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+const migrations = migrationsDuDepot();
 ok(migrations.includes(MIG) && migrations.indexOf(MIG) > migrations.indexOf("migration-118-sieges-par-type.sql"), "la migration 119 passe après la 118, sur une base vide");
 for (const f of migrations) await db.exec(lire(f));
 
@@ -40,7 +41,7 @@ async function essaie(userId, sql, params = []) {
 }
 async function anonyme(sql) {
   await db.exec("set role anon; select set_config('request.jwt.claim.sub', '', false);");
-  try { const r = await db.query(sql); return { ok: true, rows: r.rows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
+  try { const r = await db.query(sql); return { ok: true, rows: r.rows, n: r.affectedRows }; } catch (e) { return { ok: false, err: e.message }; } finally { await db.exec("reset role;"); }
 }
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 
@@ -113,7 +114,7 @@ ok(!r.ok && /corrigée par l'équipe/.test(r.err) && Number((await com(R.taxi)).
 r = await essaie(u.brown, "select par_moi, modifiable from partenaire_courses() where id = $1", [R.taxi]);
 ok(r.ok && r.rows[0] && r.rows[0].par_moi === false && r.rows[0].modifiable === false, "partenaire_courses : la course corrigée n'est pas modifiable");
 // Garde de la base même si sa saisie n'avait pas été effacée : la date de correction suffit (liste et saisie).
-await essaie(u.brown, "select partenaire_saisir_commission($1, 300) v", [R.taxiSien]);
+exige(await essaie(u.brown, "select partenaire_saisir_commission($1, 300) v", [R.taxiSien]), "ligne 117 : u.brown, \"select partenaire_saisir_commission($1, 300) v\", [R.taxiSien]");
 await db.query("update reservations_nets set commission_corrigee_le = now(), commission_corrigee_motif = 'erreur_saisie' where reservation_id = $1", [R.taxiSien]);
 r = await essaie(u.brown, "select modifiable from partenaire_courses() where id = $1", [R.taxiSien]);
 ok(r.ok && r.rows[0].modifiable === false, "partenaire_courses : corrigée sans effacer sa saisie, toujours verrouillée");
@@ -122,7 +123,7 @@ ok(!r.ok && Number((await com(R.taxiSien)).commission_prevue) === 300, "partenai
 
 // ---- Concurrence : un encaissement noté entre l'ouverture et l'enregistrement ----------------------------------------------------------
 const luAvant = await lu(R.partiel);
-await essaie(u.nani, "update reservations_nets set commission_recue = 250, commission_partielle_le = $2 where reservation_id = $1", [R.partiel, await jour(0)]);
+exige(await essaie(u.nani, "update reservations_nets set commission_recue = 250, commission_partielle_le = $2 where reservation_id = $1", [R.partiel, await jour(0)]), "ligne 126 : u.nani, \"update reservations_nets set commission_recue = 250, commission_partielle_le = $2", true);
 r = await corriger("nani", R.partiel, { entite: ent.taxi, commission: 100, luJson: luAvant });
 n = await com(R.partiel);
 ok(!r.ok && code(r) === "change" && Number(n.commission_recue) === 250 && Number(n.commission_prevue) === 400 && !n.commission_recue_le, "écriture concurrente refusée : l'encaissement de 250 reste, rien n'est corrigé");
@@ -185,7 +186,7 @@ r = await corriger("nani", R.secret, { entite: ent.secret, commission: 300, prix
 n = await com(R.secret);
 ok(r.ok && Number(n.commission_prevue) === 300 && n.commission_prevue_auto === null && Number((await resa(R.secret)).montant_vente) === 1800, "prix 1 800 et commission 300 (la règle aurait donné 360) " + (r.err || ""));
 ok(Number((await un("select contenu->'lignes'->0->>'unite' u from documents where id = $1", [facture.id])).u) === 1800 && r.rows[0].v.documents.length === 1, "la facture suit dans la même transaction");
-await essaie(u.nani, "update reservations set montant_vente = 1500 where id = $1", [R.secret]);
+exige(await essaie(u.nani, "update reservations set montant_vente = 1500 where id = $1", [R.secret]), "ligne 189 : u.nani, \"update reservations set montant_vente = 1500 where id = $1\", [R.secret]", true);
 ok(Number((await com(R.secret)).commission_prevue) === 300, "le prix change ensuite : la commission corrigée reste 300");
 const jr = await un("select details from journal where table_name = 'reservations' and cible = $1 and details ? 'montant_vente' order by created_at asc limit 1 offset 1", [R.secret]);
 ok(jr && Number(jr.details.montant_vente.avant) === 2100, "le journal des réservations garde l'ancien prix");
@@ -199,6 +200,7 @@ r = await corriger("autre", R.secret, { entite: ent.secret, commission: 250, pri
 ok(!r.ok && code(r) === "documents" && Number((await resa(R.secret)).montant_vente) === 1500, "sans le droit des factures : la facture ne suit pas, rien n'est écrit");
 
 // ---- Rejouée, puis retour en arrière ---------------------------------------------------------------------------------------------------
+horsEtatFinal("retour arrière et rejeu de la migration 119", 5);
 await db.exec(lire(MIG));
 ok(Number((await com(R.taxi)).commission_prevue) === 500, "la migration se rejoue sans rien changer");
 await db.exec(lire("retour-119-corriger-commission.sql"));

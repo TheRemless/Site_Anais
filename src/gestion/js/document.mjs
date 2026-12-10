@@ -1,16 +1,18 @@
 // Rendu du devis ou de la facture au format A4. Le même rendu sert à l'aperçu et au PDF.
 // Tout ce qui est propre à une entreprise (textes, logo, couleurs, coordonnées) vient de ses réglages.
 import { libelleLicence } from "./noms-calc.mjs";
-import { totaux, afficherSousTotal, formatMontant, formatDate, equivalents, lignesEquivalents, formatNombre, acompteDu, montantLigne, montantSurPlace } from "./calc.mjs";
+import { totaux, afficherSousTotal, montantDeDocument as formatMontant, formatSuisse, formatDate, equivalents, lignesEquivalents, formatNombre, montantEnDevise, acompteDu, montantLigne, montantSurPlace } from "./calc.mjs";
 import { h, markup, inline } from "./ui.mjs";
 import { LIBELLES_EN, LIBELLES_FR, phraseCgv, conditionsDocument, mentionTva } from "./defauts.mjs";
 import { reglagesDuDocument, paiementDuDocument, infoDevise, texteOffert } from "./documents-calc.mjs";
-import { langueDuDocument, civiliteImprimee } from "./documents-reglages-calc.mjs";
+import { langueDuDocument, civiliteImprimee, numeroFiscalImprime } from "./documents-reglages-calc.mjs";
 
 const CIVILITES_EN = { Madame: "Mrs", Monsieur: "Mr", Mademoiselle: "Ms" };
 const lignes = (texte) => (texte || "").split("\n").filter((l) => l.trim() !== "");
 
-export function renderDocument({ type, doc, dossier, client, reglages: reglagesDuJour, recu, nomPartenaire = () => "" }) {
+export function renderDocument({ type, doc, dossier, client: clientDuJour, reglages: reglagesDuJour, recu, nomPartenaire = () => "" }) {
+  // Personne effacée (migration 248) : la facture émise garde le nom et l'adresse qui y étaient imprimés, la fiche ne les a plus.
+  const client = (doc && doc.contenu && doc.contenu.client_fige) || clientDuJour;
   const c = doc.contenu;
   // Un document envoyé garde l'émetteur, la banque, la devise et l'acompte du jour de son envoi (contenu.fige) : changer les réglages ne le redessine pas.
   const reglages = reglagesDuDocument(reglagesDuJour, c);
@@ -49,7 +51,7 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
     acompte: pct,
     solde: 100 - pct,
     delai: reglages.conditions.delai_jours,
-    total: `${formatNombre(t.net)} ${dev}`.trim(),
+    total: montantEnDevise(t.net, dev, { apres: true }),
     indicatif: eq.length ? (en ? ` (approx. ${eq.map(texteEq).join(", approx. ")}, for reference only)` : ` (soit ${eq.map(texteEq).join(", soit ")}, à titre indicatif)`) : "",
     acompte_chf: formatMontant(acompteDu(t.net, pct), dev),
     entreprise: e.nom,
@@ -136,6 +138,9 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
   const cgvTexte = c.cgv === false || !phraseDesCgv ? null : h("div", { class: "cgv" }, markup(phraseDesCgv, vars));
 
   const centre = ap.entete === "centre";
+  const fiscal = numeroFiscalImprime(reglages, c, enClient);
+  // Au-delà de ce que l'en-tête tient à sa hauteur d'origine, la référence et la date suivent l'adresse avec un blanc (document.css).
+  const lignesEmetteur = lignes(e.adresse).length + [e.telephone, e.licence, fiscal, e.sous_titre].filter(Boolean).length;
   const refTexte = `${estFacture ? lb.ref_facture : lb.ref_devis} ${numero}`;
   const dateTexte = `${lb.date_emission} ${formatDate(doc.date_emission)}`;
   // Civilité imprimée ou non : réglage `documents.civilite` de l'entreprise (lot L7). Sans civilité, une valeur laissée par l'ancien
@@ -148,10 +153,10 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
 
   return h(
     "div",
-    { class: `sheet ${detail ? "detail" : "total"}${centre ? " entete-centre" : ""}`, style: `--teal: ${ap.couleur}; --teal-clair: ${ap.couleur_clair}` },
+    { class: `sheet ${detail ? "detail" : "total"}${centre ? " entete-centre" : ""}${formatSuisse() ? "" : " centimes"}`, style: `--teal: ${ap.couleur}; --teal-clair: ${ap.couleur_clair}` },
     h(
       "header",
-      { class: `sheet-tete${centre ? " centre" : ""}` },
+      { class: `sheet-tete${centre ? " centre" : ""}${lignesEmetteur > 4 ? " long" : ""}` },
       centre ? null : h("p", { class: "sheet-ref" }, refTexte),
       ap.logo ? h("img", { class: "sheet-logo", src: ap.logo, alt: e.nom }) : null,
       centre ? null : ap.titre_image ? h("img", { class: "sheet-titre", src: ap.titre_image, alt: e.nom }) : h("p", { class: "sheet-titre-texte" }, ap.titre_texte || e.nom),
@@ -163,7 +168,8 @@ export function renderDocument({ type, doc, dossier, client, reglages: reglagesD
         e.sous_titre ? h("span", { class: "sous-titre" }, e.sous_titre.toUpperCase()) : null,
         lignes(e.adresse).map((l) => h("p", null, l)),
         e.telephone ? h("p", null, e.telephone) : null,
-        e.licence ? h("p", { class: "sheet-licence" }, `${libelleLicence(e, enClient)}: ${e.licence}`) : null
+        e.licence ? h("p", { class: "sheet-licence" }, `${libelleLicence(e, enClient)}: ${e.licence}`) : null,
+        fiscal ? h("p", { class: "sheet-fiscal" }, fiscal) : null
       ),
       h(
         "div",

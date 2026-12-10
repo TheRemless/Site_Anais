@@ -142,7 +142,7 @@ test("« Aujourd'hui » de Taxi (Jérémy, 19.11.2026) : la date « Reçue le »
   // tant que « Déjà reçue » n'est pas cochée. L'ancienne règle comparait à defaultValue (vide) sans regarder la visibilité : l'accueil de Taxi
   // comptait comme une saisie en cours dès qu'une commission était à demander.
   const taxi = fs.readFileSync(new URL("../src/gestion/js/views/taxi-hier.mjs", import.meta.url), "utf8");
-  assert.match(taxi, /const date = h\("input", \{ id: `com-le-\$\{r\.id\}`, type: "date", value: \(edition && x\.recueLe\) \|\| ajd/);
+  assert.match(taxi, /const date = h\("input", \{ id: `com-le-\$\{r\.id\}`, type: "date", value: \(edition && x\.recueLe\) \|\| jour/);
   assert.match(taxi, /h\("label", \{ class: "taxi-commission-champ", hidden: !recue\.checked \}/);
   const { champsModifies } = await import("../src/gestion/js/saisie.mjs");
   const date = new El("input", { id: "com-le-r1", type: "date", value: "2026-11-19" });

@@ -131,9 +131,10 @@ test("variables d'un message depuis une réservation", async () => {
   const { varsEnvoi } = await import("../src/gestion/js/documents-calc.mjs");
   // Le message avec le voucher ajoute {pickup}, {jour}, {paiement} et {ENTREPRISE} (message-voucher-calc.mjs, 22.11.2026).
   const { variablesVoucher } = await import("../src/gestion/js/message-voucher-calc.mjs");
-  const connues = { ...v, ...varsReponse({ d: { nom: "A" }, services: [], entreprise: {} }), ...varsCommissions([v]), ...varsEnvoi({ en: true }), ...variablesVoucher({}) };
+  const connues = { ...v, ...varsReponse({ d: { nom: "A" }, services: [], entreprise: {} }), ...varsCommissions([v]), ...varsEnvoi({ en: true }), ...variablesVoucher({}), ...{ reste: "", echeance: "", moyens: "", signature: "", le_date: "", raison: "", remboursement: "" } }; // relance du solde (D21) et report ou annulation pour la météo (D6) : messages-calc.mjs
   const { MESSAGES_VOUCHER_EXCURSIONS } = await import("../src/gestion/js/defauts.mjs");
-  for (const m of [...MESSAGES_DEFAUT, ...MESSAGES_TAXI, ...MESSAGES_VOUCHER_EXCURSIONS]) for (const k of m.corps.match(/\{(\w+)\}/g) || []) assert.ok(k.slice(1, -1) in connues, `${m.id} utilise une variable connue : ${k}`);
+  const { MESSAGES_METEO_EN, MESSAGE_RELANCE_SOLDE } = await import("../src/gestion/js/messages-calc.mjs");
+  for (const m of [...MESSAGES_DEFAUT, ...MESSAGES_TAXI, ...MESSAGES_VOUCHER_EXCURSIONS, ...MESSAGES_METEO_EN, MESSAGE_RELANCE_SOLDE]) for (const k of m.corps.match(/\{(\w+)\}/g) || []) assert.ok(k.slice(1, -1) in connues, `${m.id} utilise une variable connue : ${k}`);
   // Taxi : la personne du partenaire, la dépose et le prix de la course.
   const t = variablesMessage({ reservation: { libelle: "Private minivan: Koh Lanta → Krabi Airport", montant_vente: 2700, details: { drop_off: "Krabi Airport" } }, partenaire: { nom: "VIP Taxi Lanta", contact: { personne: "Mr. Brown" } }, entreprise: { nom: "VIP Taxi Lanta", devise: "THB" }, langue: "th" });
   assert.equal(t.contact, "Mr. Brown");
@@ -167,7 +168,7 @@ test("dû aux partenaires par mois : net prévu, payé, reste, marge, lignes san
   const nets = { 1: { net_prevu: 1600 }, 2: null, 3: { net_prevu: 4050, net_paye: 4050 } };
   const d = duParPartenaire(R, (r) => nets[r.id] || null);
   assert.equal(d.length, 2);
-  assert.deepEqual(d[0], { partenaire_id: "p1", mois: "2026-12", nb: 2, vente: 3600, venteAvecNet: 2400, net_prevu: 1600, net_paye: 0, sansNet: 1, reservations: [R[0], R[1]], reste: 1600, marge: 800 }, "la marge ne compte que la vente dont le net est connu (2400 moins 1600), pas la vente sans net");
+  assert.deepEqual(d[0], { partenaire_id: "p1", mois: "2026-12", nb: 2, vente: 3600, venteAvecNet: 2400, netMarge: 1600, autreDevise: 0, net_prevu: 1600, net_paye: 0, sansNet: 1, reservations: [R[0], R[1]], reste: 1600, trop: 0, payeSansNet: 0, sorti_banque: 0, marge: 800 }, "la marge ne compte que la vente dont le net est connu (2400 moins 1600), pas la vente sans net");
   assert.equal(d[1].reste, 0);
   assert.equal(nomMoisCourt("2026-12"), "Décembre 2026");
   assert.equal(dateTexte("2026-12-10", "th"), "10/12/2026");
@@ -376,4 +377,12 @@ test("feuille du jour : par partenaire, triée par heure, sans les annulées, av
   assert.equal(f[0].lignes[0].chambre, "12");
   assert.deepEqual(feuilleDuJour(R, "2026-12-10", contexte, new Set(["B"]))[0].lignes.map((l) => l.client), ["Anna Keller"], "un dossier annulé n'est plus sur la feuille");
   assert.equal(texteFeuille(f[0], "2026-12-10"), "Longtail démo: 10 December 2026, 4 adults, 1 child\n08:00 · 4 Islands · Anna Keller · +49 160 123 · Hotel Sunset, room 12 · 2 adults, 1 child\n08:30 · 4 Islands · Ben Walker · +44 7000 · Lanta Sand Resort · 2 adults");
+});
+
+test("dû aux partenaires : un dossier en devise étrangère sans prix converti compte dans le dû, ni dans « Vendu » ni dans la marge", async () => {
+  const { duParPartenaire } = await import("../src/gestion/js/operations-calc.mjs");
+  const rs = [{ id: "a", partenaire_id: "p", dossier_id: "d1", date_service: "2026-11-10", montant_vente: 2400 }, { id: "b", partenaire_id: "p", dossier_id: "d2", date_service: "2026-11-12", montant_vente: 165 }];
+  const netDe = () => ({ net_prevu: 1600, net_paye: 0 });
+  const [g] = duParPartenaire(rs, netDe, new Set(), (r) => (r.id === "b" ? null : r.montant_vente));
+  assert.deepEqual([g.net_prevu, g.reste, g.vente, g.marge, g.autreDevise], [3200, 3200, 2400, 800, 1]);
 });

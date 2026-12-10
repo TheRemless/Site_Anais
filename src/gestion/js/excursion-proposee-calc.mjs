@@ -11,7 +11,7 @@
 import { PRODUITS_SITE } from "./site-produits.mjs";
 import { resteBloque } from "./agent-calc.mjs";
 import { libelleClient } from "./partenaires-calc.mjs";
-import { prestationEnfant } from "./demande-calc.mjs";
+import { prestationEnfant } from "./demande-base.mjs";
 import { nomsInterdits as nomsCommuns, nomCourt } from "./noms-interdits-calc.mjs";
 
 // ---- Familles ------------------------------------------------------------------------------------------------------------------------
@@ -104,23 +104,24 @@ export const agesDe = (x) => {
   return m ? `${m[1]} to ${m[2]}` : "";
 };
 
-// ---- Radeaux privés (réponse de Jérémy à la question 3 de la PR 310) --------------------------------------------------------------------
-// Un radeau se vend pour le radeau (1 ou 2 personnes), puis par personne en plus, puis par enfant : trois lignes de la même option du site.
-// Seule la première ligne (le radeau) se propose ; les deux autres donnent leurs prix, lus dans le catalogue par leur identifiant. Sans page
-// du site reliée, pas de radeau (on ne sait pas lire ses lignes).
+// ---- Radeaux privés (grille du 27.11.2026) -------------------------------------------------------------------------------------------
+// Un seul prix pour tout le radeau, selon la taille du groupe : les lignes « 1 to 2 people » à « 7 to 8 people » d'une même option du site.
+// Seule la première (1 à 2) se propose ; les autres donnent leurs prix, lus dans le catalogue par leur identifiant (une ligne absente ou
+// masquée n'est pas écrite). Sans page du site reliée, pas de radeau (on ne sait pas lire ses lignes). `rang` : place de l'option sur la
+// page, la formule avec repas est la première.
 export const PAGES_RADEAU = ["sunrise-raft", "sunset-dinner-raft", "fishing-trip"];
 export function radeauDe(p, prestations = []) {
   const page = pageDe(p);
   if (!page || !PAGES_RADEAU.includes(page.id)) return null;
-  const option = (page.options || []).find((o) => o.id === page.optionId);
-  const tarifs = (option && option.tarifs) || [];
+  const rang = (page.options || []).findIndex((o) => o.id === page.optionId);
+  const tarifs = (rang >= 0 && page.options[rang].tarifs) || [];
   if (!tarifs.length || tarifs[0].prestation !== p.id) return null;
-  const ligne = (re) => {
-    const t = tarifs.find((x) => re.test(x.ligne || ""));
-    const q = t ? (prestations || []).find((y) => y.id === t.prestation) : null;
-    return q && q.actif !== false && Number(q.prix_vente) > 0 ? q : null;
-  };
-  return { extra: ligne(/extra/i), enfant: ligne(/^child/i) };
+  const paliers = tarifs.flatMap((t) => {
+    const m = /^(\d+) to (\d+) people$/i.exec(t.ligne || "");
+    const q = t.prestation === p.id ? p : (prestations || []).find((y) => y.id === t.prestation);
+    return m && q && q.actif !== false && Number(q.prix_vente) > 0 ? [{ min: Number(m[1]), max: Number(m[2]), prestation: q }] : [];
+  });
+  return paliers.length ? { rang, paliers } : null;
 }
 const radeauProposable = (p, prestations, { noms = [] } = {}) =>
   !!p && p.actif !== false && ["excursion", "activite"].includes(p.famille) && Number(p.prix_vente) > 0 && !p.sur_place && !resteBloque(`${p.libelle_en || ""} ${p.libelle || ""}`, { noms }).length && !!radeauDe(p, prestations);
@@ -140,9 +141,9 @@ export function possibilites(prestations = [], { noms = [], deja = { prestations
     .map((p) => ({ prestation: p, famille: familleDe(p), page: pageDe(p), radeau: radeauDe(p, prestations) }))
     .filter((x) => !(enfants > 0 && x.famille === "plongee"))
     .filter((x) => !jours || enSaison(x, jours))
-    .map((x) => ({ ...x, enfant: x.famille === "quad" || !(enfants > 0) ? null : x.radeau ? x.radeau.enfant : ligneEnfant(x.prestation, prestations) }))
+    .map((x) => ({ ...x, enfants, enfant: x.famille === "quad" || x.radeau || !(enfants > 0) ? null : ligneEnfant(x.prestation, prestations) }))
     .filter((x) => !deja.familles.has(x.famille))
-    .sort((a, b) => rang(a.famille) - rang(b.famille) || (a.prestation.ordre || 0) - (b.prestation.ordre || 0) || Number(a.prestation.prix_vente) - Number(b.prestation.prix_vente))
+    .sort((a, b) => rang(a.famille) - rang(b.famille) || (a.prestation.ordre || 0) - (b.prestation.ordre || 0) || ((a.radeau && a.radeau.rang) || 0) - ((b.radeau && b.radeau.rang) || 0) || Number(a.prestation.prix_vente) - Number(b.prestation.prix_vente))
     // Un même nom affiché (karting de deux tailles, cours en duo saisi deux fois) ne se propose qu'une fois : le premier du catalogue.
     .filter((x, i, tous) => tous.findIndex((y) => nomService(y.prestation, y.page) === nomService(x.prestation, x.page)) === i);
 }
@@ -351,12 +352,11 @@ const montant = (n, devise) => `${new Intl.NumberFormat("en-US", { maximumFracti
 // « 1,200 THB per person » ; avec la ligne enfant : « 2,000 THB per adult, 1,000 THB per child aged 4 to 11 ».
 export function prixTexte(x, devise = "THB") {
   const p = x.prestation;
-  // Radeau : « 3,500 THB for 1 or 2 people, 1,800 THB for each extra person, 1,500 THB per child aged 3 to 9 » (lignes du site).
+  // Radeau : « 3,900 THB for 1 or 2 people, 5,900 THB for 3 or 4, …, one price for the whole raft », puis la règle des enfants du site.
   if (x.radeau) {
-    const morceaux = [`${montant(p.prix_vente, devise)} for 1 or 2 people`];
-    if (x.radeau.extra) morceaux.push(`${montant(x.radeau.extra.prix_vente, devise)} for each extra person`);
-    if (x.enfant) morceaux.push(`${montant(x.enfant.prix_vente, devise)} per child${agesDe(x.enfant) ? ` aged ${agesDe(x.enfant)}` : ""}`);
-    return morceaux.join(", ");
+    const prix = x.radeau.paliers.map((t, i) => `${montant(t.prestation.prix_vente, devise)} for ${t.min} or ${t.max}${i ? "" : " people"}`);
+    const regle = x.enfants > 0 ? ". Children under 3 are free, from age 3 each child counts as one person" : "";
+    return `${prix.join(", ")}, one price for the whole raft${regle}`;
   }
   // Quad : le prix du conducteur (le passager a sa ligne à part, jamais proposée seule).
   const unite = /\bdriver\b/i.test(`${p.libelle_en || ""} ${p.libelle || ""}`) ? "per driver" : p.unite === "ad" || x.enfant ? "per adult" : "per person";

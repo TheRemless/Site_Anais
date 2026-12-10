@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { estTaxi, lignesSurPlace, dateBookingTexte, dateBooking, heureBooking, passagersBooking, prixBooking, champsBooking, commissionsADemander, commissionsParChauffeur, ligneCommission, varsCommissions, JOURS_COMMISSION, valeursCommission, PIED_BOOKING, lignesEnPlus } from "../src/gestion/js/taxi-calc.mjs";
 import { textesVoucher } from "../src/gestion/js/textes-voucher.mjs";
-import { MESSAGES_TAXI, MESSAGES_DEFAUT, MESSAGES_VOUCHER_EXCURSIONS, messagesDefautPour, completerReglages } from "../src/gestion/js/defauts.mjs";
+import { MESSAGES_TAXI, MESSAGES_DEFAUT, MESSAGES_VOUCHER_EXCURSIONS, sansSignature, messagesDefautPour, completerReglages } from "../src/gestion/js/defauts.mjs";
 
 test("mode taxi : réglé par l'entreprise, toutes les lignes payées au chauffeur", () => {
   assert.equal(estTaxi({ fonctionnement: "taxi" }), true);
@@ -104,9 +104,10 @@ test("messages de Taxi : les deux textes de Jérémy mot pour mot, messages à M
   const de = (id) => MESSAGES_TAXI.find((m) => m.id === id);
   assert.equal(de("taxi-confirmation-en").cle, "confirmation");
   assert.ok(de("taxi-confirmation-en").corps.startsWith("Thank you for choosing {entreprise}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up."));
-  assert.ok(de("taxi-confirmation-en").corps.endsWith("Have a nice day ☀️\n{entreprise} 🌴"));
+  // D22 (06.12.2026) : plus de signature « {entreprise} 🌴 » sous le message.
+  assert.ok(de("taxi-confirmation-en").corps.endsWith("Have a nice day ☀️"));
   assert.ok(de("taxi-avis-en").corps.includes("You can leave your review here:\n{lien_avis}\n"));
-  assert.ok(de("taxi-avis-en").corps.endsWith("Safe travels ✨🌴\n{entreprise}"), "défaut neutre : sans le nom du partenaire (Taxi d'Anaïs a son message enregistré)");
+  assert.ok(de("taxi-avis-en").corps.endsWith("Safe travels ✨🌴"), "sans signature (D22) ni nom du partenaire (Taxi d'Anaïs a son message enregistré)");
   for (const cle of ["partenaire", "relance", "modification", "annulation", "commission"]) {
     for (const langue of ["en", "th"]) assert.ok(MESSAGES_TAXI.some((m) => m.cle === cle && m.langue === langue && m.pour === "partenaire"), `${cle} en ${langue}`);
   }
@@ -117,8 +118,8 @@ test("messages de Taxi : les deux textes de Jérémy mot pour mot, messages à M
   assert.deepEqual(messagesDefautPour({ fonctionnement: "taxi" }).map((m) => m.id), [...MESSAGES_TAXI.filter((m) => m.langue !== "th").map((m) => m.id), "reponse-en"]);
   // Secret écrit à ses clients en anglais seulement : aucun modèle français par défaut. ZTP garde les modèles généraux.
   // Plus le message sous le voucher (22.11.2026, MESSAGES_VOUCHER_EXCURSIONS), propre aux excursions.
-  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions", options: { thai: true } }), [...MESSAGES_DEFAUT.filter((m) => m.langue !== "fr"), ...MESSAGES_VOUCHER_EXCURSIONS]);
-  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions" }), [...MESSAGES_DEFAUT.filter((m) => m.langue === "en"), ...MESSAGES_VOUCHER_EXCURSIONS], "sans textes thaïs allumés");
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions", options: { thai: true } }), [...sansSignature(MESSAGES_DEFAUT.filter((m) => m.langue !== "fr")), ...MESSAGES_VOUCHER_EXCURSIONS]); // D22 : sans signature
+  assert.deepEqual(messagesDefautPour({ fonctionnement: "excursions" }), [...sansSignature(MESSAGES_DEFAUT.filter((m) => m.langue === "en")), ...MESSAGES_VOUCHER_EXCURSIONS], "sans textes thaïs allumés");
   assert.ok(!messagesDefautPour({ fonctionnement: "excursions" }).some((m) => m.langue === "fr"));
   assert.equal(messagesDefautPour({ fonctionnement: "sur_mesure", options: { thai: true } }), MESSAGES_DEFAUT);
   assert.deepEqual(messagesDefautPour({ fonctionnement: "sur_mesure" }), MESSAGES_DEFAUT.filter((m) => m.langue !== "th"));
@@ -206,7 +207,7 @@ test("pied jamais coupé (18.11.2026) : la Booking confirmation se resserre à l
   const lire = (f) => readFileSync(new URL(`../src/gestion/${f}`, import.meta.url), "utf8");
   assert.match(lire("js/views/voucher-envoi.mjs"), /ajusterBooking\(hote\);\n\s+const canvas = await html2canvas/, "mesure avant de fabriquer l'image");
   const voucher = lire("js/views/voucher.mjs");
-  assert.match(voucher, /imprimer\(ajusterHorsEcran\(renderVoucher\(x\)\)/, "impression d'un voucher");
+  assert.match(voucher, /imprimer\(ajusterHorsEcran\(renderVoucher\(x(?:, [^)]*)?\)\)/, "impression d'un voucher");
   assert.match(voucher, /imprimer\(ajusterHorsEcran\(h\("div", \{ class: "vouchers" \}/, "impression de tous les vouchers");
   const taxi = lire("js/views/voucher-taxi.mjs");
   assert.match(taxi, /const CRANS = \["vt-serre", "vt-serre-fort", "vt-serre-max", "vt-serre-ultra"\];/);

@@ -4,6 +4,7 @@
 //   cp <repo>/docs/gestion/verif-fiduciaire.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, exige, autour, empreinte } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { cibleAgence, aEmettre, libelleFacture, formaterNumero, parDestinataire, partRemise } = await import(SRC + "fiduciaire-calc.mjs");
@@ -22,21 +23,52 @@ grant usage on schema public, auth to authenticated, anon;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 `;
-// Une base neuve avec les migrations 18 à `jusqua` (toutes par défaut).
-const migrations = fs.readdirSync(W).filter((n) => /^migration-(1[89]|[2-9]\d)-.*\.sql$/.test(n)).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
-async function nouvelleBase(jusqua = Infinity) {
+// Une base neuve avec les migrations du chargeur partagé (toutes par défaut, ou celles d'une liste : la base « ancienne » plus bas).
+const migrations = migrationsDuDepot();
+const M36 = migrations.find((n) => n.startsWith("migration-36-"));
+async function nouvelleBase(liste = migrations) {
   const base = new PGlite();
   await base.exec(harnais);
   await base.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-  for (const f of migrations.filter((n) => parseInt(n.split("-")[1]) <= jusqua)) await base.exec(fs.readFileSync(W + f, "utf8"));
+  for (const f of liste) await base.exec(fs.readFileSync(W + f, "utf8"));
   return base;
 }
 const db = await nouvelleBase();
+
+// Ordre de la production : 236, 222, 255. La 255 (une sortie en banque attend) s'insère dans la fonction de la 222 et se joue donc après elle.
+const M222 = "migration-222-fiduciaire-commission-partielle.sql";
+const M255 = "migration-255-nets-suivi-banque.sql";
+// La 261 (réponses de la comptabilité) demande la 255 : elle se joue après elle.
+const M261 = "migration-261-comptabilite-reponses.sql";
+// La 263 (cartes d'argent de l'Assistant) demande la 255 et la 261 : après elles.
+const M263 = "migration-263-cartes-argent.sql";
+// La 270 et la 271 (carte d'annulation de l'Assistant, défaire) demandent la 263 : elles la suivent.
+const M270 = "migration-270-annulation-groupee.sql";
+const M271 = "migration-271-defaire-cartes.sql";
+// La 285 (devises) complète la fonction de la 222 en place : elle la suit.
+const M285 = "migration-285-devises-justes.sql";
+const M300 = "migration-300-cartes-corrections.sql"; // 300 à 302 : les cartes de correction, elles demandent la 263
+const M301 = "migration-301-correction.sql";
+const M302 = "migration-302-fusion-carte.sql";
+const AVANT_222 = migrations.filter((f) => ![M222, M255, M261, M263, M270, M271, M285, M300, M301, M302].includes(f));
+console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236 et les suivantes");
+{
+  const prod = await nouvelleBase(AVANT_222);
+  await prod.exec(fs.readFileSync(W + M222, "utf8"));
+  await prod.exec(fs.readFileSync(W + M222, "utf8"));
+  await prod.exec(fs.readFileSync(W + M255, "utf8"));
+  await prod.exec(fs.readFileSync(W + M261, "utf8"));
+  await prod.exec(fs.readFileSync(W + M263, "utf8"));
+  for (const f of [M270, M271, M285, M300, M301, M302].filter((x) => migrations.includes(x))) await prod.exec(fs.readFileSync(W + f, "utf8"));
+  const photo = async (base) => JSON.stringify(Object.entries(await empreinte(base, { donnees: false })).sort());
+  const [a, b] = [await photo(prod), await photo(db)];
+  ok(a === b, "236, 222 (deux fois), 255 puis 261 : le même schéma que dans l'ordre des numéros");
+}
 // Pas de « grant execute on all functions » ici : il masquerait les revoke de la migration 28 (le contrôle des fonctions internes en dépend).
 
 const essaie = async (userId, sql, params = []) => {
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
-  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows, n: r.affectedRows }; }
   catch (e) { return { ok: false, err: e.message }; }
   finally { await db.exec("reset role;"); }
 };
@@ -44,9 +76,11 @@ const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const ent = {};
 for (const s of ["ztp", "secret", "taxi"]) ent[s] = (await un("select id from entites where slug = $1", [s])).id;
 
-// Réglages de Secret : de faux coordonnées bancaires, jamais les vraies.
-await db.exec(`update reglages set valeur = valeur || '{"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour","sous_titre":"by Zwald Travel Planner Co., Ltd.","adresse":"292 Moo 2, 81150, Koh Lanta, Krabi","telephone":"+66 00 000 0000","licence":"34/04000"},"paiement":{"texte":"**Account Name:** Zwald Travel Planner Co., Ltd.\\n**Account Number:** 000-0-00000-0"}}'::jsonb where entite_id = '${ent.secret}'`);
-await db.exec(`update reglages set valeur = valeur || '{"devise":"THB","fonctionnement":"taxi","emetteur":{"nom":"VIP Taxi Lanta","adresse":"Koh Lanta"}}'::jsonb where entite_id = '${ent.taxi}'`);
+// Réglages de Secret : de faux coordonnées bancaires, jamais les vraies. Le bloc « fiduciaire » est celui que la reprise de la migration 191
+// a écrit en production (disponible si excursions ou taxi, actif si excursions) : ici les réglages arrivent après les migrations, la reprise
+// a donc vu des entreprises sans mode et les a laissées indisponibles.
+await db.exec(`update reglages set valeur = valeur || '{"fiduciaire":{"disponible":true,"actif":true},"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour","sous_titre":"by Zwald Travel Planner Co., Ltd.","adresse":"292 Moo 2, 81150, Koh Lanta, Krabi","telephone":"+66 00 000 0000","licence":"34/04000"},"paiement":{"texte":"**Account Name:** Zwald Travel Planner Co., Ltd.\\n**Account Number:** 000-0-00000-0"}}'::jsonb where entite_id = '${ent.secret}'`);
+await db.exec(`update reglages set valeur = valeur || '{"fiduciaire":{"disponible":true,"actif":false},"devise":"THB","fonctionnement":"taxi","emetteur":{"nom":"VIP Taxi Lanta","adresse":"Koh Lanta"}}'::jsonb where entite_id = '${ent.taxi}'`);
 
 // Personnes : Mook (prépare, ne voit pas les nets), Anaïs (gère, voit les nets), un lecteur sans droit, une personne limitée à Taxi.
 const U = {};
@@ -90,6 +124,9 @@ const resa = async (e, d, p, libelle, o = {}) => {
 const R = {};
 R.surPlace = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Longtail 4 Islands", { surPlace: true, comPrevue: 300, comRecue: 300, comLe: "2026-11-12" });
 R.partielle = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Koh Rok", { surPlace: true, comPrevue: 300, comRecue: 200, comLe: "2026-11-10" });
+// Migration 222 : un versement partiel (encaissement, Banque) ne note que commission_partielle_le, jamais commission_recue_le.
+R.partielleDate = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Koh Ngai", { surPlace: true, comPrevue: 400, comRecue: 200 });
+await db.exec(`update reservations_nets set commission_partielle_le = '2026-11-20' where reservation_id = '${R.partielleDate}'`);
 R.pasRecue = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Phi Phi", { surPlace: true, comPrevue: 300 });
 R.sansDate = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Hong Islands", { surPlace: true, comPrevue: 300, comRecue: 300 });
 R.chezNous = await resa("secret", await dossier("secret", cli, 3000, 3000, "2026-11-08"), rattana, "Private longtail", { netPrevu: 2400, netPaye: 2500, payeLe: "2026-11-09" });
@@ -118,7 +155,7 @@ const entreeJs = async (id) => {
   const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
   const vente = r.montant_vente === null ? null : Number(r.montant_vente);
   const reservation = { statut: r.statut, paye_sur_place: r.paye_sur_place, montant_vente: vente, remise: doc ? partRemise(doc.contenu, ids, vente) : 0, dossier_annule: annule };
-  const net = { net_paye: n.net_paye === null ? null : Number(n.net_paye), paye_le: iso(n.paye_le), commission_prevue: n.commission_prevue === null ? null : Number(n.commission_prevue), commission_recue: n.commission_recue === null ? null : Number(n.commission_recue), commission_recue_le: iso(n.commission_recue_le) };
+  const net = { net_prevu: n.net_prevu === null ? null : Number(n.net_prevu), net_paye: n.net_paye === null ? null : Number(n.net_paye), paye_le: iso(n.paye_le), paye_versements: n.paye_versements ?? null, commission_prevue: n.commission_prevue === null ? null : Number(n.commission_prevue), commission_recue: n.commission_recue === null ? null : Number(n.commission_recue), commission_recue_le: iso(n.commission_recue_le), commission_partielle_le: iso(n.commission_partielle_le) };
   const paiement = rs ? { regle: Number(rs.total) > 0 && Number(rs.recu) >= Number(rs.total), date: dp.d } : null;
   return { reservation, net, paiement, deja };
 };
@@ -132,7 +169,7 @@ const compare = async (nom) => {
   ok(memes, `${nom} : ${JSON.stringify({ cas: b.cas, cible: Number(b.cible), date: iso(b.date_cible), pret: b.pret, manque: b.manque })}${memes ? "" : " / code : " + JSON.stringify(js)}`);
   return { js, b };
 };
-const attendu = { surPlace: [300, true], partielle: [200, true], pasRecue: [0, false], sansDate: [0, false], chezNous: [500, true], nonSolde: [0, false], prestaPasPaye: [0, false], perte: [0, false], annule: [0, false], aucunNet: [0, false], taxi: [100, true] };
+const attendu = { surPlace: [300, true], partielle: [200, true], partielleDate: [200, true], pasRecue: [0, false], sansDate: [0, false], chezNous: [500, true], nonSolde: [0, false], prestaPasPaye: [0, false], perte: [0, false], annule: [0, false], aucunNet: [0, false], taxi: [100, true] };
 for (const nom of Object.keys(attendu)) {
   const { b } = await compare(nom);
   ok(Number(b.cible) === attendu[nom][0] && b.pret === attendu[nom][1], `${nom} : montant ${attendu[nom][0]}, prêt ${attendu[nom][1]}`);
@@ -317,7 +354,7 @@ ok((await essaie(U.anais, `select annuler_facture_fiduciaire('${R.reprise}')`)).
 
 // Service supprimé alors qu'il était facturé.
 R.supprime = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Service supprimé", { surPlace: true, comPrevue: 80, comRecue: 80, comLe: await J(-2) });
-await essaie(U.mook, `select emettre_facture_fiduciaire('${R.supprime}')`);
+exige(await essaie(U.mook, `select emettre_facture_fiduciaire('${R.supprime}')`), "ligne 324 : U.mook, `select emettre_facture_fiduciaire('${R.supprime}')`");
 await db.exec(`delete from reservations where id = '${R.supprime}'`);
 const orphelin = (await essaie(U.anais, "select * from fiduciaire_a_preparer()")).rows.find((x) => x.reservation_id === R.supprime);
 ok(orphelin && orphelin.a_revoir && orphelin.manque.includes("service_supprime") && Number(orphelin.deja_facture) === 80, "un service supprimé encore facturé est listé pour les responsables");
@@ -384,9 +421,137 @@ ok(await fige(`update fiduciaire_factures set destinataire_id = null where id = 
 ok((await un("select fiduciaire_texte(E'\\n SEC\\t \\n', 'COM') t")).t === "SEC" && (await un("select fiduciaire_texte(E' \\n ', 'COM') t")).t === "COM", "les blancs (retours à la ligne compris) se retirent comme trim() dans l'outil");
 ok(Object.prototype.hasOwnProperty.call(fSq.emetteur.paiement, "texte"), "le texte du compte est toujours copié, même vide");
 
+console.log("Net payé en partie : rien à facturer tant qu'il reste à payer (règle B de la 222)");
+{
+  const jour = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+  const netDe = async (id) => un("select net_prevu::float8 net_prevu, net_paye::float8 net_paye, paye_le::text, paye_versements from reservations_nets where reservation_id = $1", [id]);
+  // Les paiements passent par les fonctions de l'écran (nets_payer, nets_annuler_paiement), avec les droits d'Anaïs.
+  const payer = async (id, montant, date) => {
+    const lot = (await un("select gen_random_uuid() id")).id;
+    const r = await essaie(U.anais, "select * from nets_payer($1::jsonb, $2, $3, null, null)", [JSON.stringify([{ reservation_id: id, vu: (await netDe(id)).net_paye ?? 0, montant }]), lot, date]);
+    return { ...r, lot };
+  };
+  const annulerLot = async (id, lot) => essaie(U.anais, "select * from nets_annuler_paiement($1::jsonb)", [JSON.stringify([{ reservation_id: id, vu: (await netDe(id)).net_paye, lots: [lot] }])]);
+  const service = async (nom, o) => { R[nom] = await resa("secret", await dossier("secret", cli, 3000, 3000, "2026-11-08"), rattana, nom, o); return R[nom]; };
+  const attend = async (nom, cible, pret, manque, date, texte) => {
+    const { b } = await compare(nom);
+    ok(Number(b.cible) === cible && b.pret === pret && JSON.stringify(b.manque) === JSON.stringify(manque) && (date === undefined || jour(b.date_cible) === date), texte);
+  };
+
+  // Le cas de l'alerte : vente 3 000, net prévu 2 500.
+  const a = await service("deuxMois", { netPrevu: 2500 });
+  await attend("deuxMois", 0, false, ["prestataire_non_paye"], null, "rien de versé : « pas encore payé »");
+  const p1 = await payer(a, 1000, "2026-11-15");
+  exige(p1, "nets_payer 1000");
+  await attend("deuxMois", 0, false, ["prestataire_partiel"], null, "1 000 versés sur 2 500 : rien à facturer, motif « payé en partie »");
+  const refus = await essaie(U.mook, `select emettre_facture_fiduciaire('${a}')`);
+  ok(refus.ok === false && /prestataire_partiel/.test(refus.err), "l'émission est refusée sur un net payé en partie");
+  ok(!(await essaie(U.mook, "select * from fiduciaire_a_preparer()")).rows.some((x) => x.reservation_id === a), "et rien ne se propose dans la liste");
+  ok((await payer(a, 1500.01, "2026-12-02")).ok === false, "le reste est celui de nets_payer : 1 500,01 est refusé");
+  const p2 = await payer(a, 1500, "2026-12-02");
+  ok(p2.ok, "et 1 500 solde le service");
+  await attend("deuxMois", 500, true, [], "2026-12-02", "soldé en deux fois sur deux mois : 500, daté du dernier versement");
+  ok((await essaie(U.mook, `select emettre_facture_fiduciaire('${a}')`)).ok, "la facture de 500 s'émet");
+
+  // Versement annulé après la facture : à revoir, ni avoir ni complément tout seul.
+  exige(await annulerLot(a, p2.lot), "annulation du second versement");
+  await attend("deuxMois", 0, false, ["prestataire_partiel"], null, "versement annulé après la facture : plus prêt");
+  const revoir = (await essaie(U.anais, "select * from fiduciaire_a_preparer()")).rows.find((x) => x.reservation_id === a);
+  ok(revoir && revoir.a_revoir === true && revoir.type === null && Number(revoir.montant) === 0 && Number(revoir.deja_facture) === 500, "la ligne est « à revoir » : aucun avoir proposé d'office");
+  ok((await essaie(U.anais, `select emettre_facture_fiduciaire('${a}')`)).ok === false, "et rien ne s'émet");
+  exige(await payer(a, 1500, "2026-12-02"), "nouveau solde");
+  ok(!(await essaie(U.anais, "select * from fiduciaire_a_preparer()")).rows.some((x) => x.reservation_id === a), "le paiement renoté, la facture redevient juste : plus rien à préparer");
+
+  // Saisi dans le désordre : la date est celle du versement le plus tardif, pas du dernier saisi.
+  const o = await service("desordre", { netPrevu: 2500 });
+  exige(await payer(o, 1500, "2026-12-02"), "1500"); exige(await payer(o, 1000, "2026-11-28"), "1000");
+  await attend("desordre", 500, true, [], "2026-12-02", "versements saisis dans le désordre : daté du plus tardif");
+
+  // Net prévu baissé après un versement partiel : plus rien ne reste.
+  const bs = await service("baisse", { netPrevu: 2500 });
+  exige(await payer(bs, 1000, "2026-11-15"), "1000");
+  await db.exec(`update reservations_nets set net_prevu = 1000 where reservation_id = '${bs}'`);
+  await attend("baisse", 2000, true, [], "2026-11-15", "net prévu baissé à 1 000 : soldé, marge sur ce qui est sorti");
+
+  await service("sansPrevu", { netPaye: 2500, payeLe: "2026-11-09" });
+  await attend("sansPrevu", 500, true, [], "2026-11-09", "net prévu vide : ce qui est noté payé solde le service");
+  await service("auDela", { netPrevu: 2400, netPaye: 2500, payeLe: "2026-11-09" });
+  await attend("auDela", 500, true, [], "2026-11-09", "payé au-delà du prévu : marge sur le montant sorti");
+  // Ancienne saisie sans versements.
+  await service("ancienSolde", { netPrevu: 2500, netPaye: 2500, payeLe: "2026-11-09" });
+  await attend("ancienSolde", 500, true, [], "2026-11-09", "ancien net sans versements, soldé : inchangé");
+  const ap = await service("ancienPartiel", { netPrevu: 2500, netPaye: 1000, payeLe: "2026-11-09" });
+  await attend("ancienPartiel", 0, false, ["prestataire_partiel"], null, "ancien net sans versements, en partie : bloqué");
+  exige(await payer(ap, 1500, "2026-11-20"), "solde de l'ancien");
+  await attend("ancienPartiel", 500, true, [], "2026-11-20", "puis soldé : daté du solde");
+  await service("annulePartiel", { netPrevu: 2500, netPaye: 1000, payeLe: "2026-11-09", statut: "annule" });
+  await attend("annulePartiel", 0, false, [], null, "service annulé sans facture : rien, sans motif");
+}
+
+console.log("Commission soldée dans le désordre : la facture n'est jamais datée avant le versement partiel (R446-B02)");
+{
+  R.desordreCom = await resa("secret", await dossier("secret", cli, 0, 0), rattana, "Koh Kradan", { surPlace: true, comPrevue: 400, comRecue: 200 });
+  await db.exec(`update reservations_nets set commission_partielle_le = '2026-12-01' where reservation_id = '${R.desordreCom}'`);
+  exige(await essaie(U.mook, `select emettre_facture_fiduciaire('${R.desordreCom}')`), "première facture de 200");
+  await db.exec(`update reservations_nets set commission_recue = 400, commission_recue_le = '2026-11-28' where reservation_id = '${R.desordreCom}'`);
+  const { b } = await compare("desordreCom");
+  ok(new Date(b.date_cible).toISOString().slice(0, 10) === "2026-12-01", "solde daté du 28.11 après un partiel du 01.12 : daté du 01.12");
+  exige(await essaie(U.mook, `select emettre_facture_fiduciaire('${R.desordreCom}')`), "complément");
+  const dates = (await db.query("select date_facture::text d from fiduciaire_factures where reservation_id = $1 order by numero", [R.desordreCom])).rows.map((x) => x.d);
+  ok(dates.join() === "2026-12-01,2026-12-01", `le complément n'est pas daté avant la première facture (${dates.join()})`);
+}
+
+console.log("La 222 et son retour refusent de passer par-dessus la règle de la 255 (R446-B03)");
+{
+  const b = await nouvelleBase();
+  for (const f of ["migration-222-fiduciaire-commission-partielle.sql", "retour-222-fiduciaire-commission-partielle.sql"]) {
+    let message = "";
+    try { await b.exec(fs.readFileSync(W + f, "utf8")); } catch (e) { message = e.message; await b.exec("rollback"); }
+    const garde = (await b.query("select pg_get_functiondef('public.fiduciaire_cible(uuid)'::regprocedure) d")).rows[0].d.includes("sortie_banque_attend");
+    ok(/255/.test(message) && garde, `${f} : refus clair, la fonction en place reste (${message.slice(0, 60)})`);
+  }
+}
+
+console.log("Quatre factures déjà émises (nets payés égaux au prévu) : ni avoir ni complément après la 222 puis la 255");
+{
+  const b = await nouvelleBase(AVANT_222);
+  const q1 = async (sql, p = []) => (await b.query(sql, p)).rows[0];
+  const sec = (await q1("select id from entites where slug = 'secret'")).id;
+  await b.exec(`update reglages set valeur = valeur || '{"fiduciaire":{"disponible":true,"actif":true},"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour"},"paiement":{"texte":"x"}}'::jsonb where entite_id = '${sec}'`);
+  const c = (await q1("insert into clients (entite_id, prenom, nom) values ($1, 'Jane', 'Example') returning id", [sec])).id;
+  const p = (await q1("insert into partenaires (entite_id, nom, contact) values ($1, 'Example Boats', '{\"adresse\":\"1 Moo 2\"}') returning id", [sec])).id;
+  const root = (await q1("insert into auth.users (email) values ('root@test') returning id")).id;
+  await b.exec(`insert into profils (user_id, email, nom, super_admin, actif) values ('${root}', 'root@test', 'Root', true, true) on conflict (user_id) do update set super_admin = true, actif = true`);
+  const commeRoot = async (sql) => { await b.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${root}', false);`); try { return (await b.query(sql)).rows; } finally { await b.exec("reset role;"); } };
+  const ids = [];
+  const lot = (await q1("select gen_random_uuid() id")).id;
+  // Deux saisies anciennes (sans versements), une payée d'un versement, une payée en deux versements.
+  const nets = [[2500, "2026-11-09", null], [1800, "2026-11-12", null], [2000, "2026-11-20", [{ date: "2026-11-20", montant: 2000, lot }]], [2200, "2026-11-28", [{ date: "2026-11-15", montant: 1000, lot }, { date: "2026-11-28", montant: 1200, lot }]]];
+  for (const [i, [net, le, versements]] of nets.entries()) {
+    const d = (await q1("insert into dossiers (entite_id, ref, client_id) values ($1, $2, $3) returning id", [sec, `INV-2026-90${i}`, c])).id;
+    await b.exec(`insert into documents (entite_id, dossier_id, type, date_emission, contenu) values ('${sec}', '${d}', 'facture', '2026-11-01', '{"devise":"THB","lignes":[{"id":"l1","kind":"ligne","libelle":"x","unite":3000,"qte":1}]}')`);
+    await b.exec(`insert into paiements (entite_id, dossier_id, date, montant) values ('${sec}', '${d}', '2026-11-08', 3000)`);
+    const r = (await q1("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, montant_vente) values ($1, $2, $3, 'Longtail', '2026-11-10', 3000) returning id", [sec, d, p])).id;
+    await b.query("insert into reservations_nets (entite_id, reservation_id, net_prevu, net_paye, paye_le, paye_versements) values ($1, $2, $3, $3, $4, $5)", [sec, r, net, le, versements ? JSON.stringify(versements) : null]);
+    await commeRoot(`select emettre_facture_fiduciaire('${r}')`);
+    ids.push(r);
+  }
+  const avant = (await q1("select count(*)::int n, sum(montant)::float8 s from fiduciaire_factures"));
+  ok(avant.n === 4 && (await commeRoot("select * from fiduciaire_a_preparer()")).length === 0, `avant la 222 : quatre factures, rien à préparer (${avant.s})`);
+  await b.exec("select set_config('request.jwt.claim.sub', '', false)");
+  await b.exec(fs.readFileSync(W + M222, "utf8"));
+  await b.exec(fs.readFileSync(W + M255, "utf8"));
+  const apres = await commeRoot("select * from fiduciaire_a_preparer()");
+  ok(apres.length === 0, `après la 222 et la 255 : ni avoir ni complément (${apres.length} ligne)`);
+  let justes = 0;
+  for (const r of ids) { const x = await q1("select * from fiduciaire_cible($1)", [r]); if (x.pret && !x.a_revoir && Number(x.cible) === Number(x.deja)) justes++; }
+  ok(justes === 4, "les quatre sont prêtes et exactement au montant déjà facturé");
+}
+
 console.log("Migration 36 sur une base qui a déjà des factures (comme la production)");
 {
-  const ancienne = await nouvelleBase(35);
+  // La base d'avant la 36 (comme la production le 16.11.2026), puis la 36, puis toutes les suivantes du dépôt.
+  const ancienne = await nouvelleBase(autour(migrations, M36).avant);
   const q1 = async (sql, p = []) => (await ancienne.query(sql, p)).rows[0];
   const sec = (await q1("select id from entites where slug = 'secret'")).id;
   await ancienne.exec(`update reglages set valeur = valeur || '{"devise":"THB","fonctionnement":"excursions","emetteur":{"nom":"Secret Travel & Tour"},"paiement":{"texte":"x"}}'::jsonb where entite_id = '${sec}'`);
@@ -400,7 +565,7 @@ console.log("Migration 36 sur une base qui a déjà des factures (comme la produ
   await ancienne.exec(`insert into profils (user_id, email, nom, super_admin, actif) values ('${root}', 'root@test', 'Root', true, true) on conflict (user_id) do update set super_admin = true, actif = true`);
   const commeRoot = async (sql) => { await ancienne.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${root}', false);`); try { return (await ancienne.query(sql)).rows[0]; } finally { await ancienne.exec("reset role;"); } };
   const f0 = (await commeRoot(`select emettre_facture_fiduciaire('${r0}') id`)).id;
-  await ancienne.exec(fs.readFileSync(W + migrations.find((n) => n.startsWith("migration-36-")), "utf8"));
+  await ancienne.exec(fs.readFileSync(W + M36, "utf8"));
   const apres = await q1("select destinataire_id, numero, emetteur from fiduciaire_factures where id = $1", [f0]);
   ok(apres.destinataire_id === p0 && apres.numero === "COM-2026-001", "la facture existante reçoit son destinataire, sans changer de numéro");
   ok((await q1("select prefixe from fiduciaire_compteurs where type = 'facture'")).prefixe === "COM", "le compteur existant devient la série COM");
@@ -408,6 +573,12 @@ console.log("Migration 36 sur une base qui a déjà des factures (comme la produ
   const f1b = (await commeRoot(`select emettre_facture_fiduciaire('${r0}') id`)).id;
   const comp = await q1("select numero, montant from fiduciaire_factures where id = $1", [f1b]);
   ok(comp.numero === "COM-2026-002" && Number(comp.montant) === 50, "la série continue (COM-2026-002) et le complément tient compte de l'ancienne facture");
+  const suite = autour(migrations, M36).apres;
+  // Les migrations se jouent comme dans l'éditeur SQL, sans personne connectée (commeRoot a laissé son identifiant dans la session).
+  await ancienne.exec("select set_config('request.jwt.claim.sub', '', false)");
+  for (const f of suite) await ancienne.exec(fs.readFileSync(W + f, "utf8"));
+  const numeros = (await ancienne.query("select numero from fiduciaire_factures order by numero")).rows.map((r) => r.numero).join(",");
+  ok(numeros === "COM-2026-001,COM-2026-002", `puis les ${suite.length} migrations suivantes, jusqu'à ${suite.at(-1)} : les deux factures gardent leur numéro (${numeros})`);
 }
 
 console.log(echecs ? `${echecs} échec(s)` : "tout est ok");

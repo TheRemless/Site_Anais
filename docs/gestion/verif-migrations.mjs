@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { syncBuiltinESMExports } from "node:module";
+import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 
 // Numéro d'une migration (« migration-137-whatsapp-pieces.sql » → 137).
@@ -71,6 +72,13 @@ export function lot(liste, premiere, derniere) {
   return liste.slice(i, j + 1);
 }
 
+// Les retours à jouer avant celui de « nom » : ceux des migrations suivantes, du plus grand numéro au plus petit (règle des retours,
+// exploitation.md). Tirés du dépôt : une liste écrite à la main se trompe d'ordre à la migration d'après (verif-salaires, 02.12.2026 :
+// la 216 ajoutée en fin de liste, son retour joué après celui de la 213 dont il dépend).
+export function retoursApres(liste, nom, W = process.env.GESTION_SQL || "./") {
+  return autour(liste, nom).apres.map((f) => f.replace("migration-", "retour-")).filter((f) => fs.existsSync(W + f)).reverse();
+}
+
 // La dernière migration du dépôt, exclusions comprises : un contrôle qui ne la joue pas ne voit pas l'état réel de la base.
 export function derniere(W = process.env.GESTION_SQL || "./") {
   return lister(W).at(-1);
@@ -111,7 +119,7 @@ alter default privileges in schema public grant execute on functions to anon, au
 `;
 
 // Empreinte du schéma : ce qu'un retour puis la migration doivent rendre à l'identique.
-export async function empreinte(db) {
+export async function empreinte(db, { donnees = true } = {}) {
   const q = async (s) => (await db.query(s)).rows;
   const o = {};
   // Corps sans commentaires ni blancs : un retour qui remet la même fonction avec d'autres commentaires la rend à l'identique. Les droits
@@ -122,7 +130,7 @@ export async function empreinte(db) {
   if (o["fonction toutes_permissions()"]) o["fonction toutes_permissions()"] = "valeur " + JSON.stringify((await q("select toutes_permissions() t"))[0].t.slice().sort()) + " " + o["fonction toutes_permissions()"].split(" ").slice(1).join(" ");
   for (const r of await q("select c.relname k, md5(pg_get_viewdef(c.oid)) v from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm')")) o["vue " + r.k] = r.v;
   // Données de référence (relecture R420-08) : rôles et réglages, sans identifiants ni horodatages qu'un rejeu renouvelle.
-  for (const t of ["roles", "reglages"]) o["données " + t] = (await q(`select md5(coalesce(string_agg(x, ';' order by x), '')) v from (select (to_jsonb(r) - 'id' - 'created_at' - 'updated_at')::text x from ${t} r) s`))[0].v;
+  if (donnees) for (const t of ["roles", "reglages"]) o["données " + t] = (await q(`select md5(coalesce(string_agg(x, ';' order by x), '')) v from (select (to_jsonb(r) - 'id' - 'created_at' - 'updated_at')::text x from ${t} r) s`))[0].v;
   for (const r of await q("select schemaname || '.' || tablename || ' ' || policyname k, md5(coalesce(qual, '') || coalesce(with_check, '') || cmd || permissive || array_to_string(roles::text[], ',')) v from pg_policies")) o["politique " + r.k] = r.v;
   for (const r of await q("select tgrelid::regclass || ' ' || tgname k, md5(pg_get_triggerdef(oid)) || tgenabled::text v from pg_trigger where not tgisinternal")) o["déclencheur " + r.k] = r.v;
   for (const r of await q("select conrelid::regclass || ' ' || conname k, md5(pg_get_constraintdef(oid)) v from pg_constraint where connamespace = 'public'::regnamespace")) o["contrainte " + r.k] = r.v;
@@ -136,7 +144,19 @@ export async function empreinte(db) {
 // la sortie, s'il en a lu au moins une, il doit les avoir toutes lues, de la 17 à la dernière du dépôt, sinon il échoue (code 1). Un filtre,
 // une coupe de la liste ou une liste écrite à la main ne passent donc plus, quelle que soit leur écriture. GESTION_MAX (verif-sauvegarde,
 // essai à la main) l'éteint.
+// Section d'un contrôle qui vérifie exprès une base défaite : un retour, un rejeu hors de l'ordre. Elle se déclare juste avant le premier
+// retour ou rejeu, avec sa raison et le nombre exact de vérifications qu'elle fait sur cette base (voir la garde d'ordre plus bas). Tout le
+// reste se vérifie sur la base d'aujourd'hui. Un nombre qui change fait échouer : une vérification ne s'y glisse pas sans être vue.
+const sections = [];
+export function horsEtatFinal(raison, nombre) {
+  if (typeof raison !== "string" || raison.trim().length < 15 || !Number.isInteger(nombre) || nombre < 1) throw new Error("horsEtatFinal : une raison écrite et le nombre de vérifications de la section");
+  sections.push({ raison, nombre, faites: 0 });
+}
+
 const lance = path.basename(process.argv[1] || "");
+// La lecture d'origine, pour ce que le chargeur lit lui-même : passées par la lecture surveillée, toutes les migrations paraîtraient lues par le contrôle, et un contrôle
+// qui en saute une sortait vert (RG-01, 03.12.2026).
+const lireSansNoter = fs.readFileSync;
 if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !process.env.GESTION_MAX) {
   const lues = new Map();
   const lire = fs.readFileSync;
@@ -155,6 +175,104 @@ if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !proces
       process.exitCode = 1;
     }
   });
+}
+
+// Garde d'ordre (02.12.2026) : lire toutes les migrations ne prouve pas qu'on vérifie leur résultat. Cinq contrôles verts rejouaient une
+// ancienne migration après les autres, qui défaisait une plus récente, puis vérifiaient cette base-là (verif-banque sans la 216,
+// verif-whatsapp-droits sans la garde d'option de la 162). La garde suit, base par base, les migrations et les retours vraiment exécutés.
+// Avant un retour, ou le rejeu d'une migration quand une plus récente est en place, elle garde l'empreinte du schéma ; la base est « défaite »
+// tant que son empreinte n'est pas redevenue celle-là. Une vérification (ligne « ok » ou « ECHEC ») faite après une requête sur une base
+// défaite fait échouer le contrôle, hors d'une section déclarée par horsEtatFinal. Un rejeu sans effet et un rejeu à sa place ne comptent pas.
+// GARDE_DETAIL=1 : écrit chaque vérification faite sur une base défaite, avec la ligne du retour ou du rejeu.
+async function classePGlite() {
+  for (let d = path.dirname(fs.realpathSync(process.argv[1])); ; d = path.dirname(d)) {
+    const paquet = path.join(d, "node_modules", "@electric-sql", "pglite");
+    if (fs.existsSync(path.join(paquet, "package.json"))) return (await import(pathToFileURL(path.join(fs.realpathSync(paquet), "dist", "index.js")).href)).PGlite;
+    if (d === path.dirname(d)) return null;
+  }
+}
+if (/^verif-.*\.mjs$/.test(lance) && lance !== "verif-migrations.mjs" && !process.env.GESTION_MAX) {
+  const PGlite = await classePGlite();
+  if (PGlite) {
+    const W = process.env.GESTION_SQL || "./";
+    const nettoyer = (t) => t.replace("create extension if not exists pgcrypto;", "").trim();
+    const textes = new Map();
+    for (const n of fs.existsSync(W) ? fs.readdirSync(W) : []) if (/^(migration|retour)-\d+-.*\.sql$/.test(n)) textes.set(nettoyer(lireSansNoter(W + n, "utf8")), n);
+    // Les fichiers joués par une instruction : un fichier entier, ou plusieurs mis bout à bout.
+    const fichiersDe = (sql) => {
+      const t = nettoyer(String(sql));
+      if (textes.has(t)) return [textes.get(t)];
+      if (t.length < 400) return [];
+      return [...textes].map(([x, n]) => [t.indexOf(x), n]).filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]).map(([, n]) => n);
+    };
+    const { exec, query, close } = PGlite.prototype;
+    const bases = new Map();
+    // Une base fermée sort de la liste, sinon sa mémoire (plus de cent mégaoctets) n'est jamais rendue : un contrôle qui en ouvre une centaine a tué la machine de la CI
+    // (R451-B42, 03.12.2026). Son état reste jusqu'à la vérification suivante, qui peut encore parler d'elle.
+    const fermees = new Set();
+    const etat = (db) => { if (!bases.has(db)) bases.set(db, { enPlace: new Set(), vues: new Set(), reference: null, douteuse: false, defaite: false, cause: "", touchee: false }); return bases.get(db); };
+    const photo = async (db) => JSON.stringify(Object.entries(await empreinte({ query: (...a) => query.apply(db, a) }, { donnees: false })).sort());
+    // La base est-elle redevenue celle d'avant le retour ou le rejeu ? Regardé au premier usage suivant, une seule fois par série.
+    const regarder = async (db, e) => {
+      if (!e.douteuse) return;
+      let p;
+      try { p = await photo(db); } catch { return; }
+      e.douteuse = false;
+      e.defaite = p !== e.reference;
+      if (!e.defaite) e.reference = null;
+    };
+    const ligne = () => (new Error().stack.split("\n").find((l) => l.includes(lance)) || "").match(/:(\d+):\d+\)?$/)?.[1] || "?";
+    PGlite.prototype.exec = async function (sql, ...reste) {
+      const ou = ligne(), e = etat(this), fichiers = fichiersDe(sql);
+      if (!fichiers.length) {
+        if (!/^\s*(rollback|commit)\b/i.test(String(sql))) await regarder(this, e);
+        e.touchee = true;
+        const r = await exec.call(this, sql, ...reste);
+        // Le contrôle a pu remettre lui-même la base en état (une définition reposée à la main) : elle est regardée de nouveau.
+        if (e.reference && /\b(create|drop|alter|grant|revoke)\b/i.test(String(sql))) e.douteuse = true;
+        return r;
+      }
+      const max = Math.max(0, ...e.enPlace);
+      const defait = fichiers.filter((f) => f.startsWith("retour-") || (e.vues.has(numero(f)) && numero(f) < max));
+      if (defait.length || fichiers.some((f) => !e.vues.has(numero(f)))) await regarder(this, e);
+      if (defait.length && !e.reference) { e.reference = await photo(this).catch(() => "illisible"); e.cause = `${defait[0]}, ligne ${ou}`; }
+      if (e.reference) e.douteuse = true;
+      const r = await exec.call(this, sql, ...reste);
+      for (const f of fichiers) { const n = numero(f); if (f.startsWith("retour-")) e.enPlace.delete(n); else { e.enPlace.add(n); e.vues.add(n); } }
+      return r;
+    };
+    PGlite.prototype.query = async function (...a) {
+      const e = etat(this);
+      await regarder(this, e);
+      e.touchee = true;
+      return query.apply(this, a);
+    };
+    PGlite.prototype.close = async function (...a) {
+      const e = bases.get(this);
+      bases.delete(this);
+      if (e && e.touchee && e.defaite) fermees.add(e);
+      return close.apply(this, a);
+    };
+    const horsSection = [];
+    const ecrire = console.log;
+    console.log = (...a) => {
+      ecrire(...a);
+      if (typeof a[0] !== "string" || !/^\s*(ok|ECHEC)\b/.test(a[0])) return;
+      const fautive = [...bases.values(), ...fermees].find((e) => e.touchee && e.defaite);
+      for (const e of bases.values()) e.touchee = false;
+      fermees.clear();
+      if (!fautive) return;
+      const s = sections.at(-1);
+      if (s) s.faites++; else horsSection.push(`« ${a.join(" ").replace(/^\s*(ok|ECHEC)\s*:?\s*/, "").slice(0, 90)} » (${fautive.cause})`);
+      if (process.env.GARDE_DETAIL) ecrire(`  DÉFAITE [${fautive.cause}]${s ? " [section : " + s.raison + "]" : ""}`);
+    };
+    process.on("exit", (code) => {
+      const fautes = sections.filter((s) => s.faites !== s.nombre).map((s) => `section « ${s.raison} » : ${s.nombre} vérification(s) déclarée(s) sur une base défaite, ${s.faites} faite(s)`);
+      if (horsSection.length) fautes.push(`${horsSection.length} vérification(s) sur une base où une migration est défaite, la première : ${horsSection[0]}. Rejouer la migration à sa place (avecRejeu), vérifier avant le retour, ou déclarer la section (horsEtatFinal)`);
+      for (const f of fautes) ecrire(`  ECHEC: garde d'ordre, ${lance} : ${f}`);
+      if (fautes.length && code === 0) process.exitCode = 1;
+    });
+  }
 }
 
 // Lancé seul : vérifie la liste.

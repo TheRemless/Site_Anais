@@ -7,6 +7,8 @@ import { aVerifier, CONTROLES, reglageAVerifier } from "../a-verifier-calc.mjs";
 import { vide } from "./commun.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { saisieRapideNet, reservationParId } from "./saisie-net.mjs";
+import { boutonsUnite } from "./unite-tarif.mjs";
+import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 // Contrôles dont chaque ligne se complète sur place, un champ puis Enregistrer (Jérémy, 17.11.2026).
 const SAISIE_RAPIDE = new Set(["services_sans_net", "services_sans_commission"]);
@@ -21,6 +23,7 @@ const TITRES = {
   services_sans_commission: [N_("Services à venir sans commission"), N_("Payés sur place au prestataire, sans commission prévue : rien ne rappellera de la lui demander. Saisissez-la ici.")],
   clients_en_double: [N_("Clients peut-être en double"), N_("Même téléphone, même e-mail ou même prénom et nom. Si c'est la même personne, gardez une fiche et rattachez-y ses dossiers.")],
   trajets_sans_prix: [N_("Trajets sans prix de vente"), N_("Ces trajets actifs ne peuvent pas être vendus tant que leur prix de vente manque ou vaut zéro.")],
+  prestations_sans_unite: [N_("Tarifs sans unité"), N_("Leur prix compte une seule fois, même pour quatre personnes. Ouvrez le tarif et choisissez « par personne », « par groupe » ou une autre unité.")],
   prestations_prix_en_texte: [N_("Prix écrit seulement en texte"), N_("Le prix de vente est vide mais un prix figure dans le texte de la prestation : à reporter dans le champ du prix.")],
   prestations_sur_place_hors_frais: [N_("Prestations notées « frais réglé sur place » sans être des frais"), N_("Elles entrent dans les dossiers comme une note hors total au lieu d'un service avec son prix. Ouvrez la prestation et enregistrez-la : elle redevient un service normal.")],
   notes_sur_place_hors_frais: [N_("Notes « à régler sur place » qui ne sont pas des frais"), N_("Laissées sur une facture ou un devis par une prestation mal cochée. Ouvrez le document et supprimez la ligne de note.")],
@@ -86,6 +89,7 @@ function ouvrirReglagesVerification(apres) {
 }
 
 export async function vueAVerifier() {
+  chargerFeuillePilotage();
   if (!peutVerifier()) return vide(tr("Accès réservé"), tr("Cet écran est réservé aux rôles qui peuvent corriger les fiches."), h("a", { class: "bouton secondaire", href: "#/" }, tr("Retour au tableau de bord")));
   // Les factures ne sont en mémoire que pour les dossiers ouverts : l'écran les charge toutes (sans le droit de les voir, la base n'en renvoie aucune).
   let documents = [];
@@ -103,7 +107,7 @@ export async function vueAVerifier() {
   const total = controles.reduce((s, c) => s + c.elements.length, 0);
   return h(
     "div",
-    { "data-titre": tr("À vérifier") },
+    { "data-titre": tr("À vérifier"), class: "pil-ecran" },
     h("div", { class: "entete" }, h("div", null, h("h1", null, tr("À vérifier")), h("p", { class: "sous" }, entiteActive().nom)), estAdmin() ? h("div", { class: "entete-actions" }, h("button", { class: "secondaire", type: "button", onclick: () => ouvrirReglagesVerification(rafraichir) }, tr("Régler les contrôles"))) : null),
     h("p", { class: "aide" }, tr("Les cas qui se règlent mieux au calme que devant un client. L'outil ne corrige rien tout seul : chaque ligne ouvre la fiche à corriger.")),
     coupes ? h("p", { class: "aide" }, pluriel(coupes, N_("{n} contrôle est coupé dans les réglages de cet écran."), N_("{n} contrôles sont coupés dans les réglages de cet écran."))) : null,
@@ -120,7 +124,7 @@ export async function vueAVerifier() {
               { class: "controle", open: controles.length <= 3 || ouverts.has(c.cle), ontoggle: (e) => (e.target.open ? ouverts.add(c.cle) : ouverts.delete(c.cle)) },
               h("summary", null, h("strong", null, tr(titre)), " ", h("span", { class: "tag" }, String(c.elements.length)), c.aRelire ? h("span", { class: "tag" }, tr("à relire")) : null),
               h("p", { class: "aide" }, tr(aide)),
-              h("ul", { class: "cartes" }, c.elements.slice(0, regle.lignes_max).map((e) => h("li", { class: "carte" }, h("a", { class: "carte-lien", href: e.lien }, h("span", { class: "carte-titre" }, e.texte), e.detail ? h("span", { class: "carte-sous" }, e.detail) : null), SAISIE_RAPIDE.has(c.cle) ? ((r) => (r ? saisieRapideNet(r, { apres: rafraichir }) : null))(reservationParId(e.id)) : null))),
+              h("ul", { class: "cartes" }, c.elements.slice(0, regle.lignes_max).map((e) => h("li", { class: "carte", style: c.cle === "prestations_sans_unite" ? "flex-wrap: wrap" : null }, h("a", { class: "carte-lien", href: e.lien }, h("span", { class: "carte-titre" }, e.texte), e.detail ? h("span", { class: "carte-sous" }, e.detail) : null), SAISIE_RAPIDE.has(c.cle) ? ((r) => (r ? saisieRapideNet(r, { apres: rafraichir }) : null))(reservationParId(e.id)) : c.cle === "prestations_sans_unite" ? boutonsUnite({ id: e.id, libelle: e.texte }, rafraichir, { style: "flex: 1 1 100%; margin: 0; padding: 0 16px 12px" }) : null))),
               c.elements.length > regle.lignes_max ? h("p", { class: "aide" }, tr("Les {max} premiers sont affichés ({n} au total).", { max: regle.lignes_max, n: c.elements.length })) : null
             );
           })

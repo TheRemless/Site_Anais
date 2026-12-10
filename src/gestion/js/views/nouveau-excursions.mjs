@@ -11,20 +11,29 @@ import { estTaxi } from "../taxi-calc.mjs";
 import { prixVenteFige } from "../partenaires-calc.mjs";
 import { creerDossierExcursions, langueDocuments, refProposee as refPropose, refExiste, refDefinitive } from "./creation-excursions.mjs";
 import { lireBrouillon, viderBrouillon } from "./demande.mjs";
-import { clientsProches } from "../demande-calc.mjs";
+import { entreeMontant, montrerCompris, refusMontant } from "./champ-montant.mjs";
+import { lireMontant } from "../montant-calc.mjs";
+import { clientsProches } from "../demande-base.mjs";
 import { tr } from "../i18n.mjs";
 import { identiteDepuisSaisie, verifierTelephoneClient } from "../client-calc.mjs";
-import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreation, blocOuvert, libelleCourseSuivi, boutsDuTrajet, avecSiegesRequis } from "../creation-voucher-calc.mjs";
+import { servicesCreation, saisieDepuisDemande, saisieDuService, parServiceCreation, blocOuvert, libelleCourseSuivi, boutsDuTrajet, avecSiegesRequis, erreursServices } from "../creation-voucher-calc.mjs";
 import { blocServiceCreation, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { ouvrirCourseLibre } from "./course-libre.mjs";
 import { suivreErreurs, boutonEnCours, apresLeClic } from "../erreurs-formulaire.mjs";
-import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, erreursServices, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment, avecDelai, ATTENTE, ecrireUneFois, envoiGarde, identifiantPour } from "../formulaires-calc.mjs";
+import { erreurClient, erreurNomClient, erreurTelephone, erreurNombre, erreurNavigateur, erreurNumero, gardeEnvoi, aReprendre, estDoublonNumero, messageEchec, relireVraiment, avecDelai, ATTENTE, ecrireUneFois, envoiGarde, identifiantPour } from "../formulaires-calc.mjs";
 import { libellesDossier } from "../libelles-modele.mjs";
+import { teteSection } from "./listes-commun.mjs";
+import { brouillonEcran } from "../brouillon-ecran.mjs";
+import { noteBrouillon } from "./brouillon-note.mjs";
 
 export function nouveauDossierExcursions() {
   if (!peut("dossiers.ecrire")) return vide(tr("Accès réservé"), tr("Votre rôle ne permet pas de créer un dossier."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const regl = reglages();
+  // Prévenir sans bloquer (D15) : le code des avertissements arrive juste après l'ouverture de l'écran (le premier écran n'en porte rien) ; les lignes
+  // déjà posées (demande collée) sont alors redessinées avec leurs avertissements.
+  let avertir = null;
+  import("./avertissements-saisie.mjs").then((m) => ((avertir = m), lignes.length && dessiner()));
   const langue = langueDocuments(regl);
   // Taxi : pas de facture, une course payée au chauffeur ; les mots de l'écran suivent le modèle métier (libelles-modele.mjs).
   const taxi = estTaxi(regl);
@@ -52,10 +61,17 @@ export function nouveauDossierExcursions() {
   };
   for (const i of [nvPrenom, nvNom, nvTel]) i.addEventListener("input", chercherDoublon);
   let controle = null; // l'affichage des erreurs, posé une fois le formulaire construit
+  // Brouillon : quitter l'écran n'efface plus rien (audit du 07.12.2026). Branché une fois l'écran construit.
+  let noterBrouillon = null;
+  function noter() {
+    if (noterBrouillon) noterBrouillon();
+  }
   const majClient = () => {
     blocNouveau.hidden = !selClient.nouveau;
     // Après le choix : les erreurs des champs masqués s'en vont, celle du choix aussi.
     if (controle) queueMicrotask(controle.rafraichir);
+    // Un client choisi ou retiré d'un clic ne passe par aucune frappe dans le formulaire.
+    queueMicrotask(noter);
     if (!selClient.nouveau) return void (doublon.hidden = true);
     // Le nom tapé dans la recherche est repris (prénom et nom séparés), sans écraser ce qui est déjà écrit dans ces champs.
     if (!nvPrenom.value && !nvNom.value && selClient.texteSaisi) {
@@ -131,6 +147,20 @@ export function nouveauDossierExcursions() {
     else delete l.personnes;
     redessiner();
   };
+  // Le prix d'une ligne, lu comme partout. Refusé : la ligne reste sans prix, le texte revient à chaque redessin avec sa raison.
+  const champPrix = (l, i) => {
+    const fige = prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") });
+    const entree = entreeMontant({ id: `s${i}-p`, enterkeyhint: "go", value: refusees.get(`${l.id}-p`) ?? l.unite ?? "", disabled: fige, title: fige ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : null, onchange: () => {
+      const lu = lireMontant(entree.value);
+      if (lu.erreur && lu.erreur !== "vide") refusees.set(`${l.id}-p`, entree.value);
+      else refusees.delete(`${l.id}-p`);
+      l.unite = lu.erreur ? null : lu.valeur;
+      redessiner();
+    } });
+    const bloc = champ(parGroupeLibre(l) ? tr("Prix du groupe ({devise})", { devise: regl.devise }) : tr("Prix ({devise})", { devise: regl.devise }), entree);
+    if (!fige) montrerCompris(entree, regl.devise, lireMontant);
+    return bloc;
+  };
   const liste = h("div");
   const total = h("p", { class: "total-edition" });
   // Redessin après une saisie dans une ligne : au tour suivant (le focus a fini de se déplacer), et pour une date en cours de frappe, quand
@@ -179,7 +209,7 @@ export function nouveauDossierExcursions() {
           l.kind === "texte"
             ? h("p", { class: "aide" }, l.libelle)
             : [
-                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.date_service = e.target.value || null; redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.qte = e.target.value === "" ? 1 : Number(e.target.value); redessiner(); } })), champ(parGroupeLibre(l) ? tr("Prix du groupe ({devise})", { devise: regl.devise }) : tr("Prix ({devise})", { devise: regl.devise }), nombre({ id: `s${i}-p`, step: "any", inputmode: "decimal", value: l.unite ?? "", disabled: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }), title: prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }) ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : null, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.unite = e.target.value === "" ? null : Number(e.target.value); redessiner(); } }))),
+                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.date_service = e.target.value || null; redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.qte = e.target.value === "" ? 1 : Number(e.target.value); redessiner(); } })), champPrix(l, i)),
                 l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nombre({ id: `s${i}-a`, value: participant(l, "adultes"), onchange: (e) => changerParticipants(l, "adultes", e.target) })), champ(tr("Enfants"), nombre({ id: `s${i}-e`, value: participant(l, "enfants"), onchange: (e) => changerParticipants(l, "enfants", e.target) }))) : null,
                 champ(tr(mots.libelleLigne), h("input", { id: `s${i}-desc`, autocomplete: "off", enterkeyhint: "go", value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", langue === "en" ? tr("Texte vu par le client, en anglais. Modifiable.") : tr("Texte vu par le client. Modifiable.")].filter(Boolean).join(" · ")),
                 blocVoucher(l),
@@ -187,6 +217,8 @@ export function nouveauDossierExcursions() {
         )
       )
     );
+    // Date passée, net au-dessus du prix, contrat échu (D15) : le net ne se compare qu'avec le droit des nets, jamais en Taxi.
+    if (avertir) avertir.poserAvertissements(liste, lignes, { voitNets: peut("partenaires.nets"), taxi, devise: regl.devise });
     const somme = lignes.filter((l) => l.kind !== "texte").reduce((s, l) => s + (Number(l.unite) || 0) * (Number(l.qte) || 0), 0);
     total.textContent = !lignes.length ? "" : tr(mots.total, { montant: formatMontant(somme) });
     // Les champs partagés du voucher : pas de remplissage automatique (ce sont les données d'un client), Entrée envoie le formulaire.
@@ -199,6 +231,8 @@ export function nouveauDossierExcursions() {
       if (x) x.focus({ preventScroll: true });
     }
     if (controle) controle.rafraichir();
+    // Un service ajouté depuis une fenêtre, ou retiré, ne passe par aucune frappe dans le formulaire.
+    noter();
   }
   // Service retiré : le focus passe au suivant, sinon au précédent, sinon au bouton d'ajout.
   function retirer(i) {
@@ -243,7 +277,8 @@ export function nouveauDossierExcursions() {
       if (illisible(`s${i}-d`)) noter(`s${i}-d`, erreurNavigateur({ type: "date", illisible: true }), titre);
       // La valeur à l'écran, avant même que la ligne la reprenne (à la sortie du champ) : l'erreur part dès qu'elle est valide.
       noter(`s${i}-q`, erreurNombre(saisi(`s${i}-q`) ?? l.qte, { min: 1, entier: true, illisible: illisible(`s${i}-q`) }), titre);
-      if (!prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") })) noter(`s${i}-p`, erreurNombre(saisi(`s${i}-p`) ?? l.unite ?? "", { illisible: illisible(`s${i}-p`) }), titre);
+      const prix = lireMontant(saisi(`s${i}-p`) ?? l.unite ?? "");
+      if (!prixVenteFige(l, etat.db, { droitPrix: peut("partenaires.prix") }) && prix.erreur && prix.erreur !== "vide") noter(`s${i}-p`, refusMontant(prix.erreur), titre);
       for (const k of ["a", "e"]) noter(`s${i}-${k}`, erreurNombre(saisi(`s${i}-${k}`), { entier: true, illisible: illisible(`s${i}-${k}`) }), titre);
     });
     if (!lignes.some((l) => l.kind !== "texte")) noter("nd-ajouter", tr(mots.serviceManquant));
@@ -277,6 +312,7 @@ export function nouveauDossierExcursions() {
     if (r.clientId && selClient.nouveau) selClient.choisirId(r.clientId);
     if (!r.dossier) return false;
     viderBrouillon();
+    oublierBrouillon();
     // Le numéro est désormais celui de ce dossier : plus d'erreur à montrer sur ce formulaire.
     controle.oublier();
     const lien = h("a", { class: "bouton principal", href: `#/dossier/${r.dossier.id}` }, tr("Ouvrir le dossier {ref}", { ref: r.dossier.ref }));
@@ -303,6 +339,7 @@ export function nouveauDossierExcursions() {
   const ouvrir = (d) => ({ action: tr("Ouvrir"), faire: () => naviguer(`#/dossier/${d.id}`) });
   function reussie(d) {
     viderBrouillon();
+    oublierBrouillon();
     // La personne est partie ailleurs : on le lui dit sans la ramener de force.
     if (!formulaire.isConnected) return toast(tr("Dossier {ref} créé.", { ref: d.ref }), false, ouvrir(d));
     naviguer(`#/dossier/${d.id}`);
@@ -311,12 +348,16 @@ export function nouveauDossierExcursions() {
     console.warn(err);
     if (!formulaire.isConnected) {
       const r = aReprendre({ avant: avantEnvoi, clients: etat.db.clients, dossiers: etat.db.dossiers, clientChoisi: selClient.valeur, nouveau: selClient.nouveau ? nouveauSaisi : null, ref: refEnvoyee || ref.value });
+      if (r.dossier) oublierBrouillon();
+      else reprendreLaGarde();
       if (r.dossier) return toast(tr("Le dossier {ref} est créé, mais l'enregistrement s'est interrompu. Ouvrez-le pour le compléter.", { ref: r.dossier.ref }), true, ouvrir(r.dossier));
       const reste = r.clientId && selClient.nouveau ? tr("Seul le client a été enregistré.") : "";
       return toast([tr("Le dossier n'a pas été créé."), reste, messageEchec(err)].filter(Boolean).join(" "), true);
     }
     // Le client a pu être écrit avant le refus : on le reprend dans tous les cas, jamais un second.
     aEchoue = true;
+    // Le brouillon revient ; la reprise l'efface de nouveau si le dossier a bien été créé.
+    reprendreLaGarde();
     if (reprendre()) return;
     if (estDoublonNumero(err)) {
       refusNumero = { valeur: ref.value, message: tr("Ce numéro existe déjà. Modifiez-le.") };
@@ -396,6 +437,7 @@ export function nouveauDossierExcursions() {
       }
       erreur.replaceChildren();
       if (!controle.soumettre()) return;
+      suspendreBrouillon();
       const attente = boutonEnCours(bouton, { attente: tr("Création…") });
       avantEnvoi ||= { clients: new Set(etat.db.clients.map((c) => c.id)), dossiers: new Set(etat.db.dossiers.map((d) => d.id)) };
       if (selClient.nouveau) nouveauSaisi = { prenom: nvPrenom.value, nom: nvNom.value, telephone: nvTel.value };
@@ -422,14 +464,68 @@ export function nouveauDossierExcursions() {
     h("fieldset", null, h("legend", null, tr(mots.document)), h("div", { class: "grille-form" }, champ(tr("Numéro"), ref, tr("Numéro suivant de l'année pour cette entreprise, modifiable.")), champ(tr("Note interne du dossier (jamais imprimée)"), notes, tr(mots.aideNote)))),
     erreur,
     patience,
-    h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Annuler")), bouton)
+    h("div", { class: "actions" }, h("a", { class: "bouton secondaire", href: "#/dossiers", onclick: () => oublierBrouillon() }, tr("Annuler")), bouton)
   );
   controle = suivreErreurs(formulaire, collecter, { titreResume: (n) => tr("{n} points à corriger avant de créer", { n }) });
 
+  const brouillon = brouillonEcran(`nouveau:${etat.session.id}:${etat.entiteId}:${location.hash.split("?")[1] || ""}`, demande ? JSON.stringify(demande) : "");
+  const champsGardes = { prenom: nvPrenom, nom: nvNom, telephone: nvTel, hotel: nvHotel, chambre: nvChambre, adultes: nbAdultes, enfants: nbEnfants, notes };
+  const saisieEnCours = () => ({
+    client: selClient.valeur,
+    nouveau: selClient.nouveau,
+    recherche: selClient.valeur ? "" : selClient.nouveau ? selClient.texteSaisi : saisieClient ? saisieClient.value : "",
+    ...Object.fromEntries(Object.entries(champsGardes).map(([k, c]) => [k, c.value])),
+    lignes,
+    saisies: [...saisies],
+    coursesLibres: [...coursesLibres],
+    refusees: [...refusees],
+    // Le numéro proposé n'est pas gardé : un autre dossier a pu le prendre entre-temps.
+    ref: ref.value === refProposee ? null : ref.value,
+  });
+  function reprendreBrouillon(v) {
+    if (saisieClient) saisieClient.value = v.recherche || "";
+    if (v.nouveau) selClient.nouveauClient();
+    else if (v.client) selClient.choisirId(v.client);
+    for (const [k, c] of Object.entries(champsGardes)) if (typeof v[k] === "string") c.value = v[k];
+    lignes.splice(0, lignes.length, ...v.lignes);
+    saisies.clear();
+    for (const [k, s] of v.saisies) saisies.set(k, s);
+    coursesLibres.clear();
+    for (const id of v.coursesLibres) coursesLibres.add(id);
+    refusees.clear();
+    for (const [k, t] of v.refusees) refusees.set(k, t);
+    if (typeof v.ref === "string") ref.value = v.ref;
+    majClient();
+    dessiner();
+  }
+  // Une copie : les lignes et leurs saisies sont modifiées sur place pendant la saisie.
+  let auDepart = JSON.parse(JSON.stringify(saisieEnCours()));
+  const oublierBrouillon = () => ((auDepart = null), brouillon.oublier());
+  // Pendant l'envoi, pas de brouillon : revenir sur l'écran ne doit pas permettre de créer le dossier deux fois. Il revient si rien n'est créé,
+  // sauf quand un brouillon plus récent a été commencé entre-temps.
+  let departSuspendu = null;
+  const suspendreBrouillon = () => ((departSuspendu = auDepart || departSuspendu), oublierBrouillon());
+  const reprendreLaGarde = () => {
+    if (!departSuspendu || (!formulaire.isConnected && brouillon.lire())) return;
+    auDepart = departSuspendu;
+    noter();
+  };
+  const garde_ = brouillon.lire();
+  if (garde_) {
+    reprendreBrouillon(garde_);
+    formulaire.prepend(noteBrouillon(() => (oublierBrouillon(), naviguer(location.hash))));
+  }
+  noterBrouillon = () => auDepart && brouillon.garder(saisieEnCours(), auDepart);
+  formulaire.addEventListener("input", noter);
+  formulaire.addEventListener("change", noter);
+
+  // Dessiné comme la maquette D (refonte fidèle, 07.12.2026) : titre moyen, une boîte par partie (Client, Services, Dossier), la barre du bas
+  // avec le total et « Créer » (listes.css).
   const racine = h(
     "div",
-    { "data-titre": tr("Nouveau dossier") },
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Nouveau dossier")), h("p", { class: "sous" }, tr(mots.presentation)))),
+    { class: "lst lst-nouveau-ecran", "data-titre": tr("Nouveau dossier") },
+    teteSection({ titre: tr("Nouveau dossier") }),
+    h("p", { class: "aide lst-aide-cat" }, tr(mots.presentation)),
     formulaire
   );
   return racine;

@@ -1,6 +1,8 @@
 {
  "lire": "Garde-fou G3 (verif-etancheite.mjs). « fonctions » : chaque fonction ouverte aux connectés, son appel d'attaque (identifiants de A passés par B), « attendu » (refus, vide, non, libre) et « temoin » (le même appel chez A : non-vide, agit, accepte, aucun). « a_corriger » et « constat » (motif du problème toléré) : fuite connue, affichée sans faire échouer ; « corrige_depuis » : la migration qui la ferme, à partir de laquelle l'attendu s'applique. La migration 156 (PR 374) ferme IS-1, IS-2, IS-4 et IS-7 à IS-9 ; le budget par organisation (IS-3, table assistant_budget) reste au lot L9.",
  "tables_sans_cle": {
+  "usage_codes": {"plateforme": true, "raison": "liste des écrans, gestes et tâches que le journal d'usage accepte (migration 276), sans donnée d'un client : lue par tous les connectés, écrite par personne"},
+  "langues_avant_237": {"cle": "user_id", "ref": "L16", "raison": "langue d'avant des comptes repris par la migration 237, lue par le retour seul : RLS sans politique, droits retirés à anon et authenticated"},
   "abonnements_push": {
    "cle": "user_id",
    "ref": "IS-13"
@@ -100,6 +102,18 @@
   }
  },
  "semis": {
+  "agent_procedures": { "titre": "{marque} procédure", "quand": "{marque} quand", "corps": "{marque} corps de la procédure" },
+  "usage_pauses": {"du": "2026-11-20 09:00:00+00", "au": "2026-11-20 09:30:00+00"},
+  "retours_actes": {"genre": "envoi"},
+  "usage_codes": {"_globale": true, "_catalogue": true},
+  "retours": {"mots": ["ZZ{marque} mot"], "lu_par_auteur": false, "etat": "fait", "gravite": "genant"},
+  "retours_fil": {"de": "auteur"},
+  "assistant_incidents": {"source": "outil", "etat": "nouveau", "pr": "", "cas": ""},
+  "usage_accords": {"accepte_le": "2026-11-20 10:00:00+00"},
+  "usage_evenements": {"ecran": "tableau", "genre": "ecran", "appareil": "tel"},
+  "usage_taches": {"type": "nouveau", "issue": "fini", "secondes": 30},
+  "usage_assistant": {"issue": "telle"},
+  "langues_avant_237": {"regle": "voucher_seul", "langue": "fr"},
   "journaux_archives": {
    "journal": "options_journal",
    "ligne": {
@@ -440,6 +454,7 @@
    "lot": "{admin}",
    "statut": "propose"
   },
+  "comptabilite_reponses": {"cle": "paiement:{paiements}", "empreinte": "{marque}", "reponse": "normal", "jusqua": null},
   "banque_questions": {
    "mouvements": [
     "{banque_mouvements}"
@@ -459,6 +474,20 @@
   },
   "whatsapp_fonctions_vues": {
    "_globale": true
+  },
+  "conservation_durees": {
+   "famille": "journal",
+   "jours": 1000
+  },
+  "conservation_etat": {
+   "active": false
+  },
+  "effacements": {
+   "genre": "personne"
+  },
+  "fichiers_a_effacer": {
+   "seau": "pieces",
+   "chemin": "{org}/{marque}.pdf"
   }
  },
  "lignes_globales": {
@@ -484,6 +513,25 @@
   ]
  },
  "fonctions": {
+  "noter_incident_assistant": {"appel": "select noter_incident_assistant('{A.agent_conversations}', 'outil', 'message', 'constat')", "attendu": "non", "temoin": "agit", "lu": "une conversation que l'appelant lit et dont il écrit les dossiers seulement (migration 290)"},
+  "incident_assistant_noter": {"appel": "select incident_assistant_noter('{A.assistant_incidents}', 'analyse')", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "incident_assistant_supprimer": {"appel": "select incident_assistant_supprimer('{A.assistant_incidents}')", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "retour_supprimer": {"appel": "select retour_supprimer('{A.retours}')", "avant": "update profils set plateforme = true where user_id = '{A.admin}'", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "touche": ["retours", "retours_fil", "notifications"]},
+  "usage_retirer": {"appel": "select usage_retirer()", "attendu": "libre", "pourquoi": "n'efface et ne retire que l'accord et les lignes de l'appelant (user_id = auth.uid())", "temoin": "agit", "touche": ["usage_accords", "usage_evenements", "usage_taches", "usage_assistant", "usage_pauses"]},
+  "peut_voir_retours": {"appel": "select peut_voir_retours()", "attendu": "vide", "temoin": "non-vide", "lu": "vrai seulement pour l'administration (ou le compte plateforme) de l'organisation éditrice", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "retour_envoyer": {"appel": "select retour_envoyer(jsonb_build_object('id', gen_random_uuid(), 'entite_id', '{A.entite}', 'titre', 't', 'passe', 'p', 'mots', jsonb_build_array('m')))", "attendu": "non", "temoin": "agit", "lu": "membre de l'entreprise, dans l'organisation de l'appelant", "touche": ["retours", "notifications"]},
+  "retour_preciser": {"appel": "select retour_preciser('{A.retours}', 'une précision', false)", "attendu": "non", "temoin": "agit", "lu": "un retour de l'appelant seulement", "touche": ["retours", "retours_fil", "notifications"]},
+  "retour_regle": {"appel": "select retour_regle('{A.retours}')", "attendu": "non", "temoin": "agit", "lu": "un retour de l'appelant seulement", "touche": ["retours", "retours_fil"]},
+  "retour_retirer": {"appel": "select retour_retirer('{A.retours}')", "avant": "update retours set etat = 'nouveau'", "attendu": "non", "temoin": "agit", "lu": "un retour de l'appelant seulement, encore nouveau et sans réponse", "touche": ["retours"]},
+  "retours_lus": {"appel": "select retours_lus(array['{A.retours}']::uuid[])", "attendu": "vide", "temoin": "agit", "lu": "les retours de l'appelant seulement", "touche": ["retours"]},
+  "retour_etat": {"appel": "select retour_etat('{A.retours}', 'encours')", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "touche": ["retours"], "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "retour_repondre": {"appel": "select retour_repondre('{A.retours}', 'Une réponse', null)", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "touche": ["retours", "retours_fil", "notifications"], "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
+  "usage_etat": {"appel": "select usage_etat()", "attendu": "libre", "temoin": "non-vide", "pourquoi": "ne rend que l'état et les lignes de l'appelant (user_id = auth.uid()), jamais celles d'une autre personne"},
+  "usage_accepter": {"appel": "select usage_accepter()", "attendu": "libre", "pourquoi": "n'écrit que la ligne de l'appelant (user_id = auth.uid())", "temoin": "agit", "touche": ["usage_accords"]},
+  "usage_pause": {"appel": "select usage_pause(true)", "attendu": "libre", "temoin": "agit", "touche": ["usage_accords"], "pourquoi": "ne change que l'accord de l'appelant (user_id = auth.uid())"},
+  "usage_effacer": {"appel": "select usage_effacer()", "attendu": "libre", "temoin": "agit", "touche": ["usage_evenements", "usage_taches", "usage_assistant", "usage_paquets", "usage_accords"], "pourquoi": "n'efface que les lignes de l'appelant (user_id = auth.uid())"},
+  "usage_envoyer": {"appel": "select usage_envoyer(gen_random_uuid(), jsonb_build_array(jsonb_build_object('entite_id', '{A.entite}', 'cree_le', now()::text, 'ecran', 'tableau', 'genre', 'ecran', 'appareil', 'tel')), '[]'::jsonb, '[]'::jsonb)", "attendu": "non", "temoin": "agit", "lu": "accord de l'appelant, puis entreprises dont il est membre", "touche": ["usage_evenements", "usage_paquets"]},
+  "usage_synthese": {"appel": "select usage_synthese(null, now() - interval '28 days')", "attendu": "refus", "temoin": "non-vide", "lu": "peut_voir_retours() : l'éditeur seul", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
   "a_permission": {
    "appel": "select a_permission('{A.entite}', 'clients.lire')",
    "attendu": "vide",
@@ -520,6 +568,12 @@
    "raison": "répond vrai ou faux pour toute carte, sans contrôle d'organisation.",
    "constat": "\"agent_carte_envoyee\":true"
   },
+  "agent_conversations_fermees": {
+   "appel": "select agent_conversations_fermees()",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "avant": "select set_config('gestion.agent_reserve', '1', false); update agent_conversations set droits_requis = array['{B.entite}:dossiers.lire'] where id = '{A.agent_conversations}'; select set_config('gestion.agent_reserve', '', false)"
+  },
   "agent_envoi_connu": {
    "appel": "select agent_envoi_connu('{A.org}')",
    "attendu": "vide",
@@ -534,6 +588,11 @@
   },
   "agent_membre_de": {
    "appel": "select agent_membre_de('{A.admin}', '{A.entite}')",
+   "attendu": "vide",
+   "temoin": "non-vide"
+  },
+  "agent_mes_droits": {
+   "appel": "select agent_mes_droits('{A.org}', true)",
    "attendu": "vide",
    "temoin": "non-vide"
   },
@@ -661,6 +720,12 @@
    "temoin": "aucun",
    "pourquoi": "réservée à l'éditeur du logiciel : un administrateur d'organisation est refusé"
   },
+  "choisir_ma_langue": {
+   "appel": "select choisir_ma_langue('en')",
+   "attendu": "libre",
+   "temoin": "agit",
+   "pourquoi": "ne change que le profil de l'appelant (migration 237)"
+  },
   "definir_ma_langue": {
    "appel": "select definir_ma_langue('en')",
    "attendu": "libre",
@@ -678,6 +743,13 @@
    "attendu": "non",
    "temoin": "agit",
    "avant": "update demandes_site set statut = 'confirmee', decision = jsonb_build_object('relie', jsonb_build_object('le', now())) where id = '{A.demandes_site}'"
+  },
+  "demande_site_rouvrir": {
+   "depuis": "migration-280-demande-rouvrir.sql",
+   "appel": "select demande_site_rouvrir('{A.demandes_site}')",
+   "attendu": "non",
+   "temoin": "agit",
+   "avant": "update demandes_site set statut = 'refusee' where id = '{A.demandes_site}'"
   },
   "demande_site_relier": {
    "appel": "select demande_site_relier('{A.demandes_site}', '{A.dossiers}')",
@@ -769,6 +841,13 @@
    "appel": "select fiduciaire_releve_voit('{A.entite}')",
    "attendu": "vide",
    "temoin": "non-vide"
+  },
+  "fiduciaire_vente_convertie": {
+   "depuis": "migration-285-devises-justes.sql",
+   "appel": "select fiduciaire_vente_convertie('{A.reservations}', 100, null)",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update dossiers_resume set devise = 'EUR' where dossier_id = '{A.dossiers}'; update reservations set dossier_id = '{A.dossiers}' where id = '{A.reservations}'; update reservations_nets set vente_convertie = null where reservation_id = '{A.reservations}'; update reglages set valeur = valeur || jsonb_build_object('devise', 'THB') where entite_id = '{A.entite}'"
   },
   "fiduciaire_voit": {
    "appel": "select fiduciaire_voit('{A.entite}', '{A.dossiers}')",
@@ -1076,18 +1155,16 @@
    "temoin": "non-vide"
   },
   "purger_agent_conversations": {
-   "appel": "select purger_agent_conversations(7)",
-   "attendu": "libre",
+   "appel": "select purger_agent_conversations(90)",
+   "attendu": "vide",
    "temoin": "agit",
-   "pourquoi": "n'efface que les conversations de l'appelant",
-   "avant": "update agent_conversations set maj_le = '2020-01-01' where user_id = '{A.admin}'"
+   "avant": "update agent_conversations set user_id = '{A.admin}', maj_le = now() - interval '200 days' where id = '{A.agent_conversations}'"
   },
   "purger_agent_fichiers": {
-   "appel": "select purger_agent_fichiers(7)",
-   "attendu": "libre",
+   "appel": "select purger_agent_fichiers(30)",
+   "attendu": "vide",
    "temoin": "agit",
-   "pourquoi": "n'efface que les fichiers de l'appelant",
-   "avant": "update agent_fichiers set cree_le = '2020-01-01'; update agent_conversations set user_id = '{A.admin}' where id = '{A.agent_conversations}'"
+   "avant": "update agent_conversations set user_id = '{A.admin}' where id = '{A.agent_conversations}'; update agent_fichiers set cree_le = now() - interval '200 days' where conversation_id = '{A.agent_conversations}'"
   },
   "purger_champ": {
    "appel": "select purger_champ('{A.champs_definitions}')",
@@ -1150,6 +1227,12 @@
    "temoin": "agit",
    "avant": "update agent_conversations set reponse_le = now(), reponse_par = '{A.admin}', reponse_jeton = '{A.org}' where id = '{A.agent_conversations}'"
   },
+  "reserver_agent_conversation": {
+   "appel": "select reserver_agent_conversation('{A.agent_conversations}', array['{A.entite}:dossiers.ecrire'])",
+   "attendu": "vide",
+   "temoin": "agit",
+   "lu": "agent_ma_conversation et agent_droits_tenus (permission dans l'entreprise de la conversation)"
+  },
   "restaurer_document": {
    "appel": "select restaurer_document('{A.documents}')",
    "attendu": "refus",
@@ -1168,6 +1251,43 @@
    "temoin": "agit",
    "avant": "update fiduciaire_releves set envoye_le = '2026-11-20' where id = '{A.fiduciaire_releves}'"
   },
+  "nets_annuler_paiement": {"depuis": "migration-236-paiements-partenaires.sql", "appel": "select nets_annuler_paiement('[{\"reservation_id\": \"{A.reservations}\", \"vu\": 40, \"lots\": [null]}]'::jsonb)", "attendu": "refus", "temoin": "agit", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = 100, net_paye = 40, paye_le = current_date - 1, paye_versements = null, paye_lot = null where reservation_id = '{A.reservations}'", "lu": "security invoker : les politiques de reservations_nets décident, la ligne d'une autre organisation n'est pas trouvée (migration 236)"},
+  "nets_payer": {"depuis": "migration-236-paiements-partenaires.sql", "appel": "select nets_payer('[{\"reservation_id\": \"{A.reservations}\", \"vu\": 0, \"montant\": 10}]'::jsonb, gen_random_uuid(), current_date - 1)", "attendu": "refus", "temoin": "agit", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = 100, net_paye = null, paye_le = null, paye_versements = null, paye_lot = null where reservation_id = '{A.reservations}'", "lu": "security invoker : les politiques de reservations_nets décident, la ligne d'une autre organisation n'est pas trouvée (migration 236)"},
+  "banque_devises_cachees": {"depuis": "migration-261-comptabilite-reponses.sql", "appel": "select banque_devises_cachees('{A.org}')", "attendu": "refus", "temoin": "accepte", "lu": "banque.voir dans une entreprise de l'organisation ; des devises seulement, jamais un compte (migration 261)"},
+  "agent_argent": {"depuis": "migration-263-cartes-argent.sql", "appel": "select agent_argent('{A.agent_cartes}', '{\"compta\": {\"reponses\": [{\"entite_id\": \"{A.entite}\", \"cle\": \"paiement:{A.paiements}\", \"empreinte\": \"essai\", \"reponse\": \"normal\"}]}}'::jsonb)", "attendu": "non", "temoin": "agit", "avant": "alter table agent_cartes disable trigger figer_agent_carte; update agent_cartes set genre = 'argent', statut = 'proposee', prise_le = now(), prise_par = '{A.admin}' where id = '{A.agent_cartes}'; alter table agent_cartes enable trigger figer_agent_carte", "lu": "security invoker : la carte d'une autre organisation n'est pas trouvée, et les politiques des fiches décident (migration 263)"},
+  "agent_argent_cibles": {"depuis": "migration-263-cartes-argent.sql", "appel": "select agent_argent_cibles('{\"rouvrir\": [\"00000000-0000-4000-8000-000000000263\"]}'::jsonb)", "attendu": "libre", "temoin": "non-vide", "pourquoi": "pure et sans lecture : rend les identifiants qu'on lui passe, jamais une ligne de la base (migration 263)", "lu": "aucune table lue"},
+  "banque_rouvrir_parts": {"depuis": "migration-263-cartes-argent.sql", "appel": "select banque_rouvrir_parts('{A.banque_mouvements}', array(select cible_id from banque_rapprochements where id = '{A.banque_rapprochements}' union select '{A.reservations}'::uuid where not exists (select 1 from banque_rapprochements where id = '{A.banque_rapprochements}')))", "attendu": "refus", "temoin": "agit", "avant": "update banque_rapprochements set statut = 'refuse' where mouvement_id = '{A.banque_mouvements}'; update banque_rapprochements set cible = 'net', cible_id = '{A.reservations}', statut = 'valide' where id = '{A.banque_rapprochements}'", "lu": "banque_peut sur l'entreprise du mouvement, redemandé par banque_rouvrir (migration 263)"},
+  "agent_annulation": {"depuis": "migration-270-annulation-groupee.sql", "appel": "select agent_annulation('{A.agent_cartes}', jsonb_build_object('motif', 'essai', 'services', jsonb_build_array(jsonb_build_object('id', '{A.reservations}', 'vu', (select updated_at from reservations where id = '{A.reservations}')))))", "attendu": "non", "temoin": "agit", "avant": "update reservations set statut = 'confirme' where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update agent_cartes set genre = 'annulation', statut = 'proposee', prise_le = now(), prise_par = '{A.admin}', resultat = null, donnees = jsonb_build_object('dossier_id', (select dossier_id from reservations where id = '{A.reservations}'), 'reservation_ids', jsonb_build_array('{A.reservations}'::text)) where id = '{A.agent_cartes}'", "lu": "security invoker : la carte d'une autre organisation n'est pas trouvée, et les politiques des fiches décident (migration 270)"},
+  "agent_annulation_message": {"depuis": "migration-270-annulation-groupee.sql", "appel": "select agent_annulation_message('{A.agent_cartes}')", "attendu": "non", "temoin": "agit", "avant": "update agent_cartes set genre = 'annulation', statut = 'validee', resultat = jsonb_build_object('fait_le', now(), 'defaire', jsonb_build_object('dossier_id', (select dossier_id from reservations where id = '{A.reservations}'))) where id = '{A.agent_cartes}'"},
+  "agent_annulation_lignes": {"depuis": "migration-270-annulation-groupee.sql", "appel": "select agent_annulation_lignes('{A.agent_cartes}')", "attendu": "vide", "temoin": "non-vide", "avant": "update agent_cartes set genre = 'annulation', donnees = jsonb_build_object('dossier_id', (select dossier_id from reservations where id = '{A.reservations}'), 'reservation_ids', jsonb_build_array('{A.reservations}'::text)) where id = '{A.agent_cartes}'", "lu": "le statut et la version des services de la carte, chez qui lit la carte et ses services"},
+  "agent_noter_defaire": {"depuis": "migration-271-defaire-cartes.sql", "appel": "select agent_noter_defaire('{A.agent_cartes}', jsonb_build_object('type', 'modification', 'reservation_id', '{A.reservations}'::text, 'champ', 'heure_pickup', 'avant', '08:00', 'valeur', '09:00', 'version', 'v'))", "attendu": "non", "temoin": "agit", "avant": "update agent_cartes set genre = 'modification', statut = 'validee', decide_par = '{A.admin}', resultat = null, donnees = jsonb_build_object('reservation_id', '{A.reservations}'::text) where id = '{A.agent_cartes}'"},
+  "agent_carte_visible": {"depuis": "migration-300-cartes-corrections.sql", "appel": "select agent_carte_visible('{A.agent_cartes}')", "attendu": "vide", "temoin": "non-vide", "lu": "agent_ma_conversation et la discussion non fermée : un booléen seulement (migration 300)"},
+  "agent_journal_ecrire": {"depuis": "migration-300-cartes-corrections.sql", "appel": "select agent_journal_ecrire('{A.agent_cartes}', '{A.entite}', null, null, '{\"ligne\": {}}'::jsonb, '{}'::jsonb)", "attendu": "refus", "temoin": "agit", "avant": "delete from agent_corrections where carte_id = '{A.agent_cartes}'; update agent_cartes set genre = 'correction', statut = 'proposee', prise_le = now(), prise_par = '{A.admin}', resultat = null where id = '{A.agent_cartes}'", "lu": "seulement pour une carte de correction proposée, à moi et prise par moi (migration 300)"},
+  "agent_journal_lire": {"depuis": "migration-300-cartes-corrections.sql", "appel": "select agent_journal_lire('{A.agent_cartes}')", "attendu": "vide", "temoin": "non-vide", "avant": "delete from agent_corrections where carte_id = '{A.agent_cartes}'; insert into agent_corrections (carte_id, entite_id, avant, apres) values ('{A.agent_cartes}', '{A.entite}', '{\"ligne\": {\"heure_pickup\": \"08:00\"}}'::jsonb, '{}'::jsonb)", "lu": "la carte doit être visible par la personne (migration 300)"},
+  "agent_nets_partenaire": {"depuis": "migration-301-correction.sql", "appel": "select set_config('gestion.agent_nets', '{A.agent_cartes}', true), agent_nets_partenaire('{A.agent_cartes}', 'garder')", "attendu": "refus", "temoin": "agit", "avant": "delete from agent_corrections where carte_id = '{A.agent_cartes}'; update agent_cartes set genre = 'correction', statut = 'proposee', prise_le = now(), prise_par = '{A.admin}', resultat = null, donnees = jsonb_build_object('cible', 'reservation', 'cible_id', '{A.reservations}'::text) where id = '{A.agent_cartes}'; update reservations_nets set net_prevu = 10 where reservation_id = '{A.reservations}'", "lu": "seulement dans la transaction d'agent_correction, avec la carte visible et « dossiers.ecrire » sur le service (migration 301)"},
+  "agent_service_paye": {"depuis": "migration-301-correction.sql", "appel": "select agent_service_paye('{A.reservations}')", "attendu": "vide", "temoin": "non-vide", "avant": "update reservations_nets set net_paye = 5 where reservation_id = '{A.reservations}'", "lu": "a_permission « dossiers.lire » sur l'entreprise du service : un oui ou un non (migration 301)"},
+  "agent_correction": {"depuis": "migration-301-correction.sql", "appel": "select agent_correction('{A.agent_cartes}', jsonb_build_object('vu', (select updated_at from reservations where id = '{A.reservations}'), 'valeurs', jsonb_build_object('heure_pickup', '07:07')))", "attendu": "non", "temoin": "agit", "avant": "delete from agent_corrections where carte_id = '{A.agent_cartes}'; update reservations set statut = 'confirme', heure_pickup = '08:00' where id = '{A.reservations}'; update agent_cartes set genre = 'correction', statut = 'proposee', prise_le = now(), prise_par = '{A.admin}', resultat = null, donnees = jsonb_build_object('cible', 'reservation', 'cible_id', '{A.reservations}'::text, 'changements', jsonb_build_array(jsonb_build_object('champ', 'heure_pickup', 'valeur', '07:07'))) where id = '{A.agent_cartes}'", "lu": "security invoker : la carte d'une autre organisation n'est pas trouvée, et les politiques des fiches décident (migration 301)"},
+  "agent_fusion_droit": {"depuis": "migration-302-fusion-carte.sql", "appel": "select agent_fusion_droit('{A.entite}', '{A.entite}')", "attendu": "vide", "temoin": "non-vide", "lu": "a_permission et voit_tout de la personne : un booléen seulement (migration 302)"},
+  "agent_fusion": {"depuis": "migration-302-fusion-carte.sql", "appel": "select agent_fusion('{A.agent_cartes}', jsonb_build_object('vu_garder', (select updated_at from clients where id = '{A.clients}'), 'vu_absorbe', (select updated_at from clients where id = '00000000-0000-4000-8000-000000000302')))", "attendu": "non", "temoin": "agit", "avant": "delete from agent_corrections where carte_id = '{A.agent_cartes}'; insert into clients (id, entite_id, nom) select '00000000-0000-4000-8000-000000000302', entite_id, 'Double essai' from clients where id = '{A.clients}' on conflict (id) do nothing; update agent_cartes set genre = 'fusion_clients', statut = 'proposee', prise_le = now(), prise_par = '{A.admin}', resultat = null, donnees = jsonb_build_object('garder_id', '{A.clients}'::text, 'absorbe_id', '00000000-0000-4000-8000-000000000302') where id = '{A.agent_cartes}'", "lu": "security definer : la carte doit être visible, puis les droits de fusion des deux fiches et l'organisation de la personne (migration 302)"},
+  "agent_marquer_defait": {"depuis": "migration-271-defaire-cartes.sql", "appel": "select agent_marquer_defait('{A.agent_cartes}')", "attendu": "non", "temoin": "agit", "avant": "update agent_cartes set genre = 'modification', statut = 'validee', resultat = jsonb_build_object('fait_le', now(), 'defaire', jsonb_build_object('type', 'modification')) where id = '{A.agent_cartes}'"},
+  "banque_parts_disparues": {"depuis": "migration-261-comptabilite-reponses.sql", "appel": "select * from banque_parts_disparues('{A.org}')", "attendu": "vide", "temoin": "non-vide", "avant": "update banque_rapprochements set cible = 'net', cible_id = gen_random_uuid(), statut = 'valide' where id = '{A.banque_rapprochements}'", "lu": "banque.voir dans l'entreprise de chaque part ; des identifiants seulement (migration 261)"},
+  "banque_rattache": {"depuis": "migration-261-comptabilite-reponses.sql", "appel": "select banque_rattache('commission', (select cible_id from banque_rapprochements where id = '{A.banque_rapprochements}'))", "attendu": "vide", "temoin": "non-vide", "avant": "update reservations set statut = 'confirme', paye_sur_place = true where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set commission_prevue = 5, commission_recue = null, commission_recue_le = null where reservation_id = '{A.reservations}'; update banque_rapprochements set cible = 'commission', cible_id = (select id from reservations_nets where reservation_id = '{A.reservations}'), statut = 'valide' where id = '{A.banque_rapprochements}'", "lu": "banque_fiche_visible : le droit sur la fiche dans son entreprise et la portée du rôle (migration 261)"},
+  "banque_redecouper": {"depuis": "migration-261-comptabilite-reponses.sql", "appel": "select banque_redecouper('{A.banque_mouvements}', '[]'::jsonb, jsonb_build_array(jsonb_build_object('cible', 'commission', 'cible_id', '{A.reservations}', 'montant', 1)))", "attendu": "refus", "temoin": "agit", "avant": "update reservations set statut = 'confirme', paye_sur_place = true where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set commission_prevue = 5, commission_recue = null, commission_recue_le = null where reservation_id = '{A.reservations}'; update reservations_nets set id = '{A.reservations}' where reservation_id = '{A.reservations}'; update banque_rapprochements set statut = 'refuse' where mouvement_id = '{A.banque_mouvements}'; update banque_imports set statut = 'garde' where id = (select import_id from banque_mouvements where id = '{A.banque_mouvements}'); update banque_mouvements set montant = 5, statut = 'a_expliquer', contrepartie = '{}' where id = '{A.banque_mouvements}'; update banque_comptes set devise = 'THB'; update reglages set valeur = valeur || '{\"devise\": \"THB\"}'", "lu": "banque.rapprocher dans l'entreprise du mouvement, puis le droit et la portée sur chaque fiche (migration 261)"},
+  "compta_repondre": {"depuis": "migration-261-comptabilite-reponses.sql", "appel": "select compta_repondre('{\"reponses\": [{\"entite_id\": \"{A.entite}\", \"cle\": \"paiement:{A.paiements}\", \"empreinte\": \"essai\", \"reponse\": \"normal\"}]}'::jsonb)", "attendu": "refus", "temoin": "agit", "lu": "security invoker : les politiques des paiements, des nets et des réponses décident ; les mouvements passent par banque_redecouper (migration 261)"},
+  "paiement_retirer": {"depuis": "migration-265-paiements-retires.sql", "appel": "select paiement_retirer('{A.paiements}', 'essai', null)", "attendu": "non", "temoin": "agit", "lu": "security invoker : les politiques des tables décident (lire, écrire) ; la fonction ne rend que { ok: false, raison } à qui ne voit pas la ligne (migration 265)"},
+  "paiement_retablir": {"depuis": "migration-265-paiements-retires.sql", "appel": "select paiement_retablir('{A.paiements_retires}')", "attendu": "non", "temoin": "agit", "lu": "security invoker : les politiques des tables décident (lire, écrire) ; la fonction ne rend que { ok: false, raison } à qui ne voit pas la ligne (migration 265)"},
+  "reste_garder": {"depuis": "migration-266-garder-le-reste.sql", "appel": "select reste_garder('{A.dossiers}', 'essai', 1)", "attendu": "non", "temoin": "agit", "avant": "update dossiers_resume set a_rembourser = 1 where dossier_id = '{A.dossiers}'", "lu": "security invoker : les politiques des tables décident (lire, écrire) ; la fonction ne rend que { ok: false, raison } à qui ne voit pas la ligne (migration 266)"},
+  "reste_rouvrir": {"depuis": "migration-266-garder-le-reste.sql", "appel": "select reste_rouvrir('{A.dossiers}')", "attendu": "non", "temoin": "agit", "avant": "insert into dossiers_gardes (dossier_id, entite_id, montant, motif) select id, entite_id, 1, 'essai' from dossiers where id = '{A.dossiers}' on conflict (dossier_id) do nothing", "lu": "security invoker : les politiques des tables décident (lire, écrire) ; la fonction ne rend que { ok: false, raison } à qui ne voit pas la ligne (migration 266)"},
+  "services_annuler": {"depuis": "migration-267-annuler-services.sql", "appel": "select services_annuler((select dossier_id from reservations where id = '{A.reservations}'), jsonb_build_array(jsonb_build_object('id', '{A.reservations}')), 'essai', '[]'::jsonb, false)", "attendu": "non", "temoin": "agit", "lu": "security invoker : les politiques des tables décident (lire, écrire) ; la fonction ne rend que { ok: false, raison } à qui ne voit pas la ligne (migration 267)"},
+  "annulation_defaire": {"depuis": "migration-267-annuler-services.sql", "appel": "select annulation_defaire('{A.dossier_annulations}')", "attendu": "non", "temoin": "agit", "avant": "update dossier_annulations set fait_le = now() + interval '1 day' where id = '{A.dossier_annulations}'; delete from dossier_annulations_documents where annulation_id = '{A.dossier_annulations}'", "lu": "security invoker : les politiques des tables décident (lire, écrire) ; la fonction ne rend que { ok: false, raison } à qui ne voit pas la ligne (migration 267)"},
+  "annulation_prevenue": {"depuis": "migration-267-annuler-services.sql", "appel": "select annulation_prevenue('{A.dossier_annulations}')", "attendu": "non", "temoin": "agit", "lu": "security invoker : les politiques des tables décident (lire, écrire) ; la fonction ne rend que { ok: false, raison } à qui ne voit pas la ligne (migration 267)"},
+  "services_retablir": {"depuis": "migration-267-annuler-services.sql", "appel": "select services_retablir((select dossier_id from reservations where id = '{A.reservations}'), jsonb_build_array(jsonb_build_object('id', '{A.reservations}')), '[]'::jsonb, false)", "attendu": "non", "temoin": "agit", "avant": "update reservations set statut = 'annule' where id = '{A.reservations}'", "lu": "security invoker : les politiques des tables décident (lire, écrire) ; la fonction ne rend que { ok: false, raison } à qui ne voit pas la ligne (migration 267)"},
+  "comptabilite_fiche_visible": {"depuis": "migration-261-comptabilite-reponses.sql", "appel": "select comptabilite_fiche_visible('{A.entite}', 'paiement:{A.paiements}')", "attendu": "vide", "temoin": "non-vide", "lu": "security invoker : vrai seulement si les politiques de la table rendent la fiche (migration 261)"},
+  "nets_libre_service": {"depuis": "migration-255-nets-suivi-banque.sql", "appel": "select 1 where nets_libre_service('{A.reservations}') > 0", "attendu": "vide", "temoin": "non-vide", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = 99999999, net_paye = 40, paye_le = current_date - 1, paye_versements = null, paye_liens = null, paye_lot = null where reservation_id = '{A.reservations}'; update banque_rapprochements set cible = 'net', cible_id = (select id from reservations_nets where reservation_id = '{A.reservations}'), statut = 'valide' where id = '{A.banque_rapprochements}'", "lu": "ce qui est noté à la main et sans preuve, un nombre ; mêmes conditions que nets_sorties_a_trancher (migration 255)"},
+  "nets_sorties_a_trancher": {"depuis": "migration-255-nets-suivi-banque.sql", "appel": "select * from nets_sorties_a_trancher('{A.reservations}')", "attendu": "vide", "temoin": "non-vide", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = null, net_paye = null, paye_le = null, paye_versements = null, paye_liens = null, paye_lot = null where reservation_id = '{A.reservations}'; update banque_rapprochements set cible = 'net', cible_id = (select id from reservations_nets where reservation_id = '{A.reservations}'), statut = 'valide' where id = '{A.banque_rapprochements}'", "lu": "mêmes conditions que banque_nets_sortis : partenaires.nets, dossiers.lire, portée du rôle ; identifiant, montant et date de la sortie seulement (migration 255)"},
+  "nets_sorties_en_attente": {"depuis": "migration-255-nets-suivi-banque.sql", "appel": "select * from nets_sorties_en_attente('{A.entites}')", "attendu": "vide", "temoin": "non-vide", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = null, net_paye = null, paye_le = null, paye_versements = null, paye_liens = null, paye_lot = null where reservation_id = '{A.reservations}'; update banque_rapprochements set cible = 'net', cible_id = (select id from reservations_nets where reservation_id = '{A.reservations}'), statut = 'valide' where id = '{A.banque_rapprochements}'", "lu": "mêmes conditions que banque_nets_sortis : partenaires.nets, dossiers.lire, portée du rôle ; identifiant, montant et date de la sortie seulement (migration 255)"},
+  "nets_trancher_sorties": {"depuis": "migration-255-nets-suivi-banque.sql", "appel": "select nets_trancher_sorties('{A.reservations}', 0, false)", "attendu": "refus", "temoin": "agit", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update banque_rapprochements set statut = 'refuse' where cible = 'net' and cible_id = (select id from reservations_nets where reservation_id = '{A.reservations}'); update reservations_nets set net_prevu = null, net_paye = null, paye_le = null, paye_versements = null, paye_liens = null, paye_lot = null where reservation_id = '{A.reservations}'; update banque_rapprochements set cible = 'net', cible_id = (select id from reservations_nets where reservation_id = '{A.reservations}'), statut = 'valide' where id = '{A.banque_rapprochements}'; update reservations_nets set net_prevu = 99999999 where reservation_id = '{A.reservations}'", "lu": "security invoker : les politiques de reservations_nets décident, la ligne d'une autre organisation n'est pas trouvée (migration 255)"},
+  "nets_versements": {"depuis": "migration-236-paiements-partenaires.sql", "appel": "select nets_versements(n) from reservations_nets n where n.reservation_id = '{A.reservations}'", "attendu": "vide", "temoin": "non-vide", "avant": "update reservations set statut = 'confirme', paye_sur_place = false where id = '{A.reservations}'; update dossiers set annule = false where id = (select dossier_id from reservations where id = '{A.reservations}'); update reservations_nets set net_prevu = 100, net_paye = 40, paye_le = current_date - 1, paye_versements = null, paye_lot = null where reservation_id = '{A.reservations}'", "lu": "calcul sur une ligne passée par l'appelant : il ne lit que ce que les politiques de reservations_nets lui rendent (migration 236)"},
   "sauvegarde_etat": {
    "appel": "select sauvegarde_etat()",
    "attendu": "vide",
@@ -1356,6 +1476,13 @@
    "temoin": "non-vide",
    "avant": "update organisations set options = array['whatsapp'] where id = '{A.org}'",
    "lu": "son organisation seule (mon_organisation), sauf éditeur et clé de service : false pour une autre (migration 162)"
+  },
+  "regler_contexte_client": {
+   "appel": "select regler_contexte_client('{A.org}', 'PT', '+351', 'pt-PT', 'EUR')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'; delete from dossiers where entite_id in (select id from entites where organisation_id = '{A.org}'); delete from clients where entite_id in (select id from entites where organisation_id = '{A.org}')",
+   "lu": "réservée à l'éditeur du logiciel, sur un client neuf (migration 243) : un administrateur d'organisation est refusé"
   },
   "regler_option_organisation": {
    "appel": "select regler_option_organisation('{A.org}', 'ameliorations', true)",
@@ -1616,6 +1743,145 @@
    "temoin": "agit",
    "avant": "update profils set plateforme = true where user_id = '{A.admin}'; insert into whatsapp_comptes (organisation_id) select '{A.org}' where not exists (select 1 from whatsapp_comptes where organisation_id = '{A.org}' and statut <> 'retire'); insert into whatsapp_compte_entites (compte_id, entite_id) select c.id, '{A.entite}' from whatsapp_comptes c where c.organisation_id = '{A.org}' and c.statut <> 'retire' on conflict do nothing",
    "lu": "réservé à l'éditeur (est_plateforme) : une agence ne renomme pas les entreprises de son numéro (migration 233)"
+  },
+  "fichier_en_effacement": {
+   "appel": "select fichier_en_effacement('pieces', '{A.org}/ZZA.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "file de son organisation (migration 248)"
+  },
+  "fichiers_caches": {
+   "appel": "select f from fichiers_caches() f where f = md5('pieces/{A.org}/ZZA.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "file de son organisation (migration 248)"
+  },
+  "fichiers_vidables": {
+   "appel": "select f from fichiers_vidables() f where f = md5('pieces/{A.org}/ZZA.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "delais_corbeille": {
+   "appel": "select delais_corbeille('{A.entite}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "qui lit les dossiers de cette entreprise (dossiers.lire), migration 248"
+  },
+  "dossier_argent_bouge_depuis": {
+   "depuis": "migration-267-annuler-services.sql",
+   "appel": "select dossier_argent_bouge_depuis('{A.dossiers}', timestamptz '1970-01-01')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "security definer : ne rend qu'un oui ou un non, faux sans le droit « dossiers.ecrire » sur l'entreprise du dossier (a_permission) ; un autre compte ou une autre organisation ne lit rien (migration 267)"
+  },
+  "dossier_argent_empreinte": {
+   "depuis": "migration-267-annuler-services.sql",
+   "appel": "select dossier_argent_empreinte('{A.dossiers}')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "security definer : une empreinte opaque (md5) des paiements du dossier, null sans le droit « dossiers.ecrire » sur l'entreprise du dossier (a_permission) ; un autre compte ou une autre organisation ne lit rien (relecture de l'assemblage)"
+  },
+  "dossier_suppression": {
+   "appel": "select dossier_suppression('{A.dossiers}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "qui peut supprimer ce dossier (dossiers.supprimer et fiduciaire_voit), migration 248"
+  },
+  "peut_vider_fichier": {
+   "appel": "select peut_vider_fichier('pieces', '{A.org}/ZZA.pdf')",
+   "attendu": "vide",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "fichiers_a_vider": {
+   "appel": "select fichiers_a_vider('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "fichiers_vides": {
+   "appel": "select fichiers_vides('[{\"seau\": \"pieces\", \"chemin\": \"{A.org}/ZZA.pdf\"}]', '{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "effacer_personne": {
+   "appel": "select effacer_personne(array['{A.clients}']::uuid[])",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248 ; une fiche d'une autre agence est introuvable"
+  },
+  "effacements_faits": {
+   "appel": "select effacements_faits('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 248"
+  },
+  "conservation_lire": {
+   "appel": "select conservation_lire('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "conservation_regler": {
+   "appel": "select conservation_regler('{\"journal\": 400}', null, false, '{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249 ; le défaut de la plateforme est à l'éditeur"
+  },
+  "fermeture_en_cours": {
+   "appel": "select fermeture_en_cours('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update fermetures_organisation set annulee_le = null where organisation_id = '{A.org}'",
+   "lu": "l'éditeur, ou l'administration générale de cette agence (migration 249)"
+  },
+  "fermeture_etat": {
+   "appel": "select fermeture_etat('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "demander_fermeture": {
+   "appel": "select demander_fermeture('ZZA organisation')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "delete from fermetures_organisation; update profils set plateforme = true where user_id = '{B.admin}'",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249 ; le nom tapé doit être celui de l'agence de l'appelant"
+  },
+  "annuler_fermeture": {
+   "appel": "select annuler_fermeture('{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update fermetures_organisation set annulee_le = null where organisation_id = '{A.org}'",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "export_tables": {
+   "appel": "select export_tables('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "export_page": {
+   "appel": "select export_page('clients', 0, 10, '{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
+  },
+  "effacer_organisation": {
+   "appel": "select effacer_organisation('{A.org}')",
+   "attendu": "refus",
+   "temoin": "non-vide",
+   "avant": "update profils set plateforme = true where user_id = '{A.admin}'",
+   "lu": "réservé à l'éditeur (est_plateforme), migration 249"
+  },
+  "noter_export": {
+   "appel": "select noter_export(0, '{A.org}')",
+   "attendu": "refus",
+   "temoin": "agit",
+   "avant": "update fermetures_organisation set annulee_le = null, export_debuts = jsonb_build_object('{A.admin}', now()) where organisation_id = '{A.org}'",
+   "lu": "administration générale de cette agence (est_super_admin), migration 249"
   }
  },
  "hors_base": [

@@ -746,3 +746,9 @@ test("cas réel : une durée non marquée calculée (« 22 h » pour 08:00 → 0
   assert.deepEqual(B.champsChanges(premiere.trajets[0], { ...premiere.trajets[0], duree: "" }), []);
   assert.deepEqual(B.champsChanges(premiere.trajets[0], { ...premiere.trajets[0], duree: "22 h" }), []);
 });
+
+test("brochure : un prix corrigé à la main « 1.800 » ou « 1,800 » vaut 1800, « 12,50 » vaut 12,5", () => {
+  const ligne = { brut: {}, lu: {}, type: "trajet" };
+  for (const [saisi, lu] of [["1.800", 1800], ["1,800", 1800], ["12,50", 12.5]]) assert.equal(C.completerLigne(ligne, { prix_adulte: saisi }, { partenaireId: PART }).brut.prix_adulte, lu, saisi);
+});
+

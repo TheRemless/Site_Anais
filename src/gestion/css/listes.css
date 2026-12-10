@@ -1,0 +1,616 @@
+/* Listes et écrans secondaires (refonte, lot Listes). Chargé à la demande par chargerListesCss() (views/listes-css.mjs).
+   Une section par geste, titrée par son numéro (D13, D16…). */
+
+/* D13 : panneau à droite de la liste des dossiers (bureau, 1240 px et plus) : la fiche en colonne (css/fiche.css, « Panneau »). Ici, sa place :
+   posé PAR-DESSUS la droite du tableau, rien ne se recompose (le titre, la recherche, les filtres et chaque ligne restent à leur place). */
+.pd-barre { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 4px 8px 4px 10px; border-bottom: 1px solid var(--bord-fort); position: sticky; top: 0; z-index: 3; background: var(--surface); }
+.pd-nav, .pd-actions { display: inline-flex; align-items: center; gap: 4px; }
+.pd-nav .num { margin-left: 6px; font-size: 13px; color: var(--texte-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pd-voisin svg { display: block; }
+.pd-voisin:first-child svg { transform: rotate(180deg); }
+.lst-table tr.ligne-dossier { cursor: pointer; }
+.lst-table tr.ligne-dossier:focus-visible { outline: 2px solid var(--teal-700); outline-offset: -2px; }
+
+/* D16 (avant la refonte fidèle) : pied de liste, gardé pour les écrans qui l'appellent encore. */
+.pied-liste:not(.lst-pied) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 12px 8px; margin-top: 8px; border-top: 1px solid var(--bord); font-size: var(--texte-s); }
+.pied-somme { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; }
+.pied-reste { color: var(--texte-2); }
+
+/* D15 : avertissements de saisie (date passée, net au-dessus du prix, contrat échu), à côté de la ligne concernée. Jamais un blocage. */
+.nd-avert { list-style: none; margin: 4px 0 12px; padding: 8px 12px; display: grid; gap: 4px; background: #fff4d6; border: 1px solid #e8d49a; border-radius: var(--rayon); color: #5a4300; font-size: var(--texte-s); line-height: 1.4; overflow-wrap: anywhere; }
+.nd-avert strong { font-weight: 700; }
+.champ + .nd-avert { margin-top: 0; }
+
+/* D17 : « Dû à ce partenaire » et « Payer » sur la fiche du partenaire ; fenêtre de paiement : services pas encore passés. */
+.pf-du { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface-2); }
+.pf-du-chiffre { display: grid; gap: 2px; min-width: 0; }
+.pf-du-libelle { font-size: var(--texte-xs); font-weight: 700; color: var(--texte-2); }
+.pf-du-somme { font-size: var(--texte-l, 1.125rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pf-du-sous { font-size: var(--texte-s); color: var(--texte-2); }
+.pf-du-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.pf-du-gestes a { min-height: var(--cible); display: inline-flex; align-items: center; }
+.pp-avenir { margin: 0 0 12px; font-size: var(--texte-s); color: var(--texte-2); }
+.pp-pourquoi { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--rayon); background: #fff4d6; border: 1px solid #e8d49a; color: #5a4300; font-size: var(--texte-s); }
+.pp-pourquoi:empty { display: none; }
+@media (max-width: 719px) { .pf-du { flex-direction: column; align-items: stretch; } .pf-du-gestes .principal { flex: 1 1 100%; } }
+
+/* D18, D19 et D20 : demandes du site (Appeler, suite d'une demande traitée, lieu manquant), voucher sans lieu et « Prévenu par l'hôtel ». */
+.dsite-suite { display: grid; gap: 4px; margin: 8px 0 0; }
+.dsite-suite:empty { display: none; }
+.dsite-suite .aide { margin: 0; }
+.dsite-suite a.dsite-ouvrir { min-height: var(--cible); display: inline-flex; align-items: center; justify-self: start; }
+.dsite-lieu-manque { margin: 4px 0 0; padding: 8px 12px; border-radius: var(--rayon-controle); background: #fff4d6; border: 1px solid #e8d49a; color: #5a4300; font-size: var(--texte-s); overflow-wrap: anywhere; }
+.envoi-blocage { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px 16px; border-radius: var(--rayon-carte); background: #fff4d6; border: 1px solid #e8d49a; color: #5a4300; }
+.envoi-blocage[hidden], .envoi-prevenu[hidden] { display: none; }
+.envoi-blocage p, .envoi-prevenu p { margin: 0; overflow-wrap: anywhere; }
+.envoi-blocage .champ { margin: 0; }
+.envoi-blocage input { width: 100%; }
+.envoi-blocage-gestes, .envoi-prevenu-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.envoi-blocage-gestes button, .envoi-prevenu-gestes button { min-height: var(--cible); }
+.envoi-prevenu { display: grid; gap: 8px; margin: 12px 0 0; padding: 12px 16px; border-radius: var(--rayon-carte); background: var(--surface-2); border: 1px solid var(--bord); }
+.tag.prevenu-hotel { background: #fff4d6; color: #5a4300; font-weight: 600; }
+@media (max-width: 719px) { .envoi-blocage-gestes .principal, .envoi-prevenu-gestes .principal { flex: 1 1 100%; } }
+
+/* ===== Refonte fidèle à la maquette D (07.12.2026) : listes et répertoire ===========================================================
+   Jetons de la maquette, posés sur les écrans du lot seulement (pas de couleur nouvelle dans l'outil : ce sont celles de la maquette validée).
+   Téléphone = même requête que la coque (app.css) : moins de 900 px, ou téléphone tenu en paysage. */
+.lst { --l-sep: var(--bord); --l-sep-fort: var(--bord-fort); --l-doux: var(--texte-2); --l-attention: #8a5200; --l-attention-pale: #fdf0dc; --l-tete: #eef4f4; --l-survol: #f2f8f8; --l-ok: var(--teal-700); }
+.lst .num, .lst-num { font-variant-numeric: tabular-nums; }
+.lst .doux { color: var(--l-doux); }
+.lst .du { color: var(--l-attention); }
+.lst .alerte { color: var(--danger); }
+.lst .ok { color: var(--l-ok); }
+.jauge { width: 11px; height: 11px; flex: none; }
+
+/* En-tête de section : titre moyen ; au bureau les onglets sur la ligne du titre et la recherche à droite. */
+.lst-tete { display: flex; align-items: stretch; gap: 24px; min-height: 52px; margin: 0 0 12px; border-bottom: 1px solid var(--bord-fort); }
+.lst-titre { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.lst-titre h1 { font-size: 20px; font-weight: 600; line-height: 1.2; letter-spacing: -0.005em; margin: 0; }
+.lst-sous { color: var(--texte-2); font-size: 13px; }
+.lst-onglets { display: flex; gap: 2px; align-self: stretch; }
+.lst-onglets a { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 44px; color: var(--texte-2); font-size: 14px; font-weight: 500; text-decoration: none; border-radius: var(--rayon) var(--rayon) 0 0; white-space: nowrap; }
+.lst-onglets a:hover { color: var(--texte); background: #f2f8f8; }
+.lst-onglets a.actif { color: var(--texte); font-weight: 600; }
+.lst-onglets a.actif::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; background: var(--teal-600); }
+.lst-onglets .n, .lst-filtres .n, .lst-choix .n { font-size: 12px; font-weight: 500; color: var(--texte-2); font-variant-numeric: tabular-nums; }
+.lst-droite { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+/* Recherche à loupe. */
+.lst-ch { position: relative; display: flex; align-items: center; min-width: 0; }
+.lst-ch > svg { position: absolute; left: 10px; color: var(--texte-2); pointer-events: none; }
+.lst-ch input { width: 260px; min-height: 36px; padding: 6px 36px 6px 32px; font-size: 14px; border: 1px solid var(--bord-champ); border-radius: var(--rayon); background: var(--surface); }
+.lst-ch input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.lst-croix { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; min-height: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--texte-2); }
+.lst-croix[hidden] { display: none; }
+
+/* Filtres du bureau : petits boutons avec leur compte, « Autres » en liste. */
+.lst-filtres { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 8px; }
+.lst-filtres button, .lst-autres select { min-height: 30px; padding: 0 9px; background: var(--surface); border: 1px solid var(--bord-champ); border-radius: var(--rayon); color: var(--texte); font-size: 12.5px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.lst-filtres button:hover { border-color: var(--teal-700); }
+.lst-filtres button[aria-pressed="true"], .lst-autres.actif select { background: var(--teal-100); border-color: var(--teal-700); color: var(--teal-700); }
+.lst-filtres button[aria-pressed="true"] .n { color: var(--teal-700); }
+.lst-autres select { width: auto; max-width: 220px; padding: 0 24px 0 9px; height: 30px; }
+
+/* Sélecteur du téléphone : le libellé choisi et son compte, le <select> natif posé dessus. */
+.lst-choix { position: relative; display: flex; min-width: 0; min-height: 44px; background: var(--surface); border: 1px solid var(--bord-champ); border-radius: var(--rayon); cursor: pointer; }
+.lst-choix.actif { background: var(--teal-100); border-color: var(--teal-700); color: var(--teal-700); }
+.lst-choix:focus-within { outline: 2px solid var(--teal-700); outline-offset: 2px; }
+.lst-choix-vu { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 10px 2px 12px; font-size: 14px; font-weight: 600; line-height: 1.2; }
+.lst-choix-vu .lib { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lst-choix-vu svg { flex: none; }
+.lst-choix select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+
+/* Ligne des totaux (téléphone) et pied de la boîte (bureau). */
+.lst-somme { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 13px; color: var(--texte-2); }
+.lst-somme strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lst-somme .du { color: var(--l-attention, #8a5200); font-weight: 600; }
+.lst-somme .alerte { color: var(--danger); font-weight: 600; }
+
+/* Tableau dense du bureau, dans sa boîte : en-tête gris collant, lignes de 40 px, filets fins, groupes par jour. */
+.lst-boite { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: clip; }
+.lst-boite.avec-pied { border-radius: var(--rayon-carte) var(--rayon-carte) 0 0; border-bottom: 0; }
+table.lst-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 16px; table-layout: fixed; }
+.lst-table th, .lst-table td { padding: 4px 8px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--bord); overflow-wrap: anywhere; }
+.lst-table th:first-child, .lst-table td:first-child { padding-left: 14px; }
+.lst-table th:last-child, .lst-table td:last-child { padding-right: 14px; }
+.lst-table thead th { position: sticky; top: 0; z-index: 2; height: 34px; background: #eef4f4; font-size: 12px; font-weight: 600; color: var(--texte-2); border-bottom-color: var(--bord-fort); white-space: nowrap; overflow-wrap: normal; }
+.lst-table tbody td { height: 40px; }
+.lst-table td small { display: block; color: var(--texte-2); font-size: 12px; }
+.lst-table .montant { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lst-table td.montant { font-size: 13.5px; }
+.lst-table tr.groupe th { position: static; height: 28px; padding-top: 0; padding-bottom: 0; background: var(--fond); color: var(--texte); font-size: 12.5px; font-weight: 600; border-bottom-color: var(--bord); }
+.lst-table tr.groupe th .n { margin-left: 6px; font-weight: 500; color: var(--texte-2); }
+.lst-table tbody tr:last-child td { border-bottom: 0; }
+.lst-table tr.ligne { cursor: pointer; }
+.lst-table tr.ligne:hover td { background: #f2f8f8; }
+.lst-table tr.ligne-choisie td, .lst-table tr.ligne-choisie:hover td { background: var(--teal-100); }
+.lst-table tr.ligne:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.lst-table td a.fort, .lst-table td .fort { color: var(--texte); font-weight: 600; text-decoration: none; }
+.lst-table td a.fort:hover { text-decoration: underline; }
+.lst-table tr.annulee td, .lst-table tr.annulee td a.fort { color: var(--texte-2); }
+.lst-tri { display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.lst-tri:hover { color: var(--texte); }
+th.montant .lst-tri { margin-left: auto; }
+th.montant { text-align: right; }
+.lst-statut { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.lst-statut.du, .lst-statut.attention { color: #8a5200; }
+.lst-statut.ok { color: var(--teal-700); }
+.lst-statut.alerte { color: var(--danger); }
+.lst-statut.doux { color: var(--texte-2); }
+.lst-pied { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 24px; min-height: 36px; padding: 4px 14px; background: #eef4f4; border: 1px solid var(--bord); border-radius: 0 0 var(--rayon-carte) var(--rayon-carte); font-size: 13px; }
+.lst-pied > :first-child { margin-right: auto; color: var(--texte-2); font-weight: 600; }
+.lst-pied .du { color: #8a5200; font-weight: 600; }
+.lst-pied .alerte { color: var(--danger); font-weight: 600; }
+.lst-pied strong { font-variant-numeric: tabular-nums; }
+.lst-plus { margin: 12px 0 0; text-align: center; }
+.lst-vide { padding: 32px 16px; text-align: center; color: var(--texte-2); }
+.lst-vide p { margin: 0 0 12px; }
+
+/* Liste dense du téléphone : une ligne par élément, filets fins, aucune carte. */
+.lst-liste { list-style: none; margin: 0; padding: 0; background: var(--surface); border-top: 1px solid var(--bord); }
+.lst-liste > li > a, .lst-liste > li > .lst-ligne { display: flex; flex-direction: column; gap: 1px; padding: 7px 16px; border-bottom: 1px solid var(--bord); color: var(--texte); line-height: 1.3; text-decoration: none; min-height: 44px; }
+.lst-liste > li > a:active { background: var(--teal-100); }
+.lst-liste .l1 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.lst-liste .l1 > strong { font-size: 15px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.lst-liste .l2 { font-size: 13.5px; overflow-wrap: anywhere; }
+.lst-liste .l3 { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; font-size: 13px; color: var(--texte-2); }
+.lst-liste .l3-g { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-width: 0; }
+.lst-liste .tot { margin-left: auto; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lst-liste a.annulee .l1 > strong { text-decoration: line-through; color: var(--texte-2); }
+.lst-am { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap; flex: none; }
+.lst-am b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lst-am.du { color: #8a5200; }
+.lst-am.ok { color: var(--teal-700); }
+.lst-am.alerte { color: var(--danger); }
+.lst-am.doux { color: var(--texte-2); }
+.lst-am.encre { color: var(--texte); font-size: 15px; font-weight: 500; }
+.lst-liste .l-groupe { padding: 6px 16px; background: var(--fond); border-bottom: 1px solid var(--bord); font-size: 13px; font-weight: 600; }
+.lst-liste .l-groupe .n { margin-left: 6px; color: var(--texte-2); font-weight: 500; }
+
+/* Zone liste + panneau (bureau) : la liste prend la place, le panneau colle à droite quand un dossier est choisi. */
+.lst-zone { display: block; }
+.lst-zone .dossiers-panneau:empty { display: none; }
+
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-tete { flex-direction: column; gap: 0; margin: 0 -16px; background: var(--surface); }
+  .lst-titre { padding: 8px 16px 8px; }
+  .lst-tete.avec-onglets .lst-titre { padding-bottom: 0; }
+  .lst-onglets { padding: 0 4px; }
+  .lst-onglets a { flex: 1 0 auto; justify-content: center; min-width: 48px; padding: 0 8px; }
+  .lst-droite { margin: 0; padding: 0 16px 8px; }
+  .lst-outils { position: sticky; top: var(--haut-barre); z-index: 9; display: flex; flex-direction: column; gap: 6px; margin: 0 -16px; padding: 8px 16px 6px; background: var(--fond); border-bottom: 1px solid var(--bord-fort); }
+  .lst-outils .lst-ch input { width: 100%; min-height: 44px; font-size: 16px; padding-left: 36px; }
+  .lst-outils .lst-ch > svg { left: 12px; }
+  .lst-outils .lst-croix { width: 44px; height: 44px; }
+  .lst-rangee { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 8px; }
+  .lst-rangee.seul { grid-template-columns: minmax(0, 1fr) auto; }
+  .lst-liste { margin: 0 -16px; }
+  .lst-pied { display: none; }
+}
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-outils { display: none; }
+} }
+
+/* Dossiers : largeurs de colonnes de la maquette, colonnes qui s'effacent quand le panneau est ouvert ou la place manque. */
+.lst-dossiers .lst-tete .lst-droite-bureau { display: flex; align-items: center; gap: 8px; }
+/* « Client, réf., téléphone, hôtel » tient entier dans le champ. */
+.lst-dossiers .lst-tete .lst-ch input { width: 284px; max-width: 100%; }
+.lst-filtres-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lst-plusieurs { min-height: var(--cible); font-size: 13px; white-space: nowrap; }
+.lst-aide { margin: 0 0 8px; }
+.lst-dossiers .barre-selection:not([hidden]) { margin: 0 0 8px; }
+.tableau-dossiers .col-case { width: 44px; }
+.tableau-dossiers .col-ref { width: 112px; font-size: 12px; white-space: nowrap; }
+.tableau-dossiers .col-client { width: 22%; }
+.tableau-dossiers .col-date { width: 96px; }
+.tableau-dossiers .col-statut { width: 150px; }
+.tableau-dossiers .col-total { width: 96px; }
+.tableau-dossiers .col-reste { width: 112px; }
+.tableau-dossiers .col-etape { width: 160px; }
+.tableau-dossiers.type-ag .col-statut { width: 200px; }
+.tableau-dossiers.type-ag .col-date { width: 104px; white-space: nowrap; }
+.tableau-dossiers.type-ag .col-total, .tableau-dossiers.type-ag .col-reste { width: 116px; }
+.tableau-dossiers .ref-sous { font-variant-numeric: tabular-nums; }
+.tableau-dossiers .col-reste strong { font-weight: 700; }
+.tableau-dossiers .col-statut .lst-statut { white-space: normal; }
+.plus-n { font-size: 12px; color: var(--texte-2); white-space: nowrap; }
+.lst-etape { font-weight: 600; color: var(--teal-700); text-decoration: none; }
+.lst-etape:hover { text-decoration: underline; }
+@media (max-width: 1180px) { .tableau-dossiers .col-etape { display: none; } .tableau-dossiers th.col-etape, .tableau-dossiers td.col-etape { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } }
+@media (max-width: 1040px) { .tableau-dossiers .col-ref { display: none; } .tableau-dossiers th.col-ref, .tableau-dossiers td.col-ref { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } .tableau-dossiers .col-statut { width: 120px; } }
+
+/* Par date : jours, heure, service, client, voucher, prix, contact. */
+.lst-services .col-heure { width: 62px; font-weight: 600; font-size: 13.5px; }
+.lst-services .col-client { width: 200px; }
+.lst-services .col-voucher { width: 130px; }
+.lst-services .col-prix { width: 140px; }
+.lst-services .col-contact { width: 104px; }
+.lst-services tr.annulee .fort { text-decoration: line-through; color: var(--texte-2); }
+.lst-contact { display: inline-flex; gap: 6px; }
+.lst-ico { width: 44px; min-height: var(--cible); padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.lst-table .lst-ico { width: 36px; min-height: 32px; }
+.lst-jour { margin: 0 -16px; padding: 8px 16px 6px; font-size: 14px; font-weight: 600; background: var(--fond); }
+.lst-jour .n, .lst-services tr.groupe .n { margin-left: 6px; font-weight: 500; color: var(--texte-2); }
+.lst-dep > li > .lst-ligne { gap: 4px; padding: 8px 12px; }
+.lst-dep .dep-corps { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 8px; align-items: start; color: var(--texte); text-decoration: none; }
+.lst-dep .dep-h { font-weight: 600; font-size: 14px; }
+.lst-dep .dep-t { display: flex; flex-direction: column; min-width: 0; font-size: 13.5px; }
+.lst-dep .dep-t strong { font-size: 15px; }
+.lst-dep .dep-t small, .lst-dep .dep-p small { display: block; font-size: 12.5px; color: var(--texte-2); overflow-wrap: anywhere; }
+.lst-dep .dep-p { text-align: right; white-space: nowrap; font-size: 13.5px; }
+.lst-dep .dep-p small.du { color: #8a5200; }
+.lst-dep .dep-p small.alerte { color: var(--danger); }
+.lst-dep .dep-bas { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 54px; }
+.lst-dep .dep-v { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 13px; color: var(--texte-2); }
+.lst-dep li.annulee .dep-t strong { text-decoration: line-through; color: var(--texte-2); }
+
+/* Liste du téléphone avec cases (« Choisir plusieurs »). */
+.lst-liste > li.avec-case { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--bord); }
+.lst-liste > li.avec-case > a { border-bottom: 0; padding-left: 0; }
+.lst-liste > li.avec-case .case-zone { display: flex; justify-content: center; }
+
+/* Demandes du site, onglet de Dossiers : des lignes denses à filets (la maquette), plus de cartes. Les gestes restent sur la ligne. */
+.dsite-haut { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 8px; }
+.dsite-explication { margin: 0; font-size: 13px; color: var(--texte-2); }
+.lst.dsite > .puces, .lst .dsite .puces, .lst.dsite .puces { margin: 0 0 8px; }
+/* Une demande = une ligne (maquette D) : au bureau des cellules en colonnes sous un en-tête, au téléphone la ligne empilée. */
+.lst .dsite-liste { margin: 0; display: block; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: clip; }
+.lst .dsite-entetes { display: none; }
+.lst .dsite-carte { padding: 8px 14px; border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; background: var(--surface); font-size: 13px; line-height: 1.35; }
+.lst .dsite-carte:last-child { border-bottom: 0; }
+.lst .dsite-carte.s-confirmee, .lst .dsite-carte.s-refusee, .lst .dsite-carte.s-classee { background: #fbfcfc; }
+.lst .dsite-carte small { display: block; font-size: 12px; color: var(--texte-2); overflow-wrap: anywhere; }
+.lst .dsite-carte .du { color: #8a5200; font-weight: 600; }
+.lst .dsite-carte .alerte { color: var(--danger); font-weight: 600; }
+.lst .dsite-c-ref .dsite-ref { margin: 0; display: block; }
+.lst .dsite-c-ref .dsite-ref-libelle { display: none; }
+.lst .dsite-c-ref .dsite-ref strong { font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: var(--texte-2); }
+.lst .dsite-c-ref .dsite-ref.sans strong { font-weight: 500; }
+.lst .dsite-c-ref .dsite-numero { margin: 0; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--texte-2); }
+.lst .dsite-nom { font-size: 13.5px; font-weight: 600; }
+.lst .dsite-produit { margin: 0; font-size: 13px; font-weight: 400; }
+.lst .dsite-produit span { display: inline; margin-left: 6px; font-size: 12px; color: var(--texte-2); }
+.lst .dsite-voir-message { display: block; }
+.lst .dsite-voir-message .lien { min-height: 0; padding: 0; font-size: 12px; }
+.lst .dsite-contact { display: flex; align-items: center; gap: 6px; }
+.lst .dsite-ico { width: 44px; min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.lst .dsite-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.lst .dsite-actions button { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+.lst .dsite-actions .dsite-plus-gestes { width: 44px; padding: 0; justify-content: center; }
+.lst .dsite-c-plus:empty { display: none; }
+.lst .dsite-c-plus { display: grid; gap: 4px; }
+.lst .dsite-c-plus > :not(.dsite-suite) { margin: 0; }
+.lst .dsite-c-plus .dsite-suite { margin: 0; }
+.lst .dsite-c-plus .dsite-suite:empty { display: none; }
+.lst .dsite-etat { margin: 0; font-size: 12.5px; }
+.lst .dsite-simuler { min-height: 44px; font-size: 13px; }
+.dsite-menu { display: grid; gap: 8px; }
+.dsite-menu button { min-height: 44px; justify-content: flex-start; }
+/* Demandes du site : la ligne empilée partout (téléphone, tablette, bureau étroit) ; le tableau de la maquette seulement quand la liste a la
+   place de ses sept colonnes (requête de conteneur), jamais coupé ni défilant (relecture du 07.12.2026, 900 à 1239 px). */
+.lst .dsite-liste { container: dsite / inline-size; }
+.lst .dsite-carte { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "client contact" "quoi quoi" "date date" "actions actions" "plus plus" "ref ref"; column-gap: 8px; row-gap: 2px; padding: 10px 16px; }
+.lst .dsite-c-client { grid-area: client; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.lst .dsite-c-client small { display: inline; white-space: nowrap; }
+.lst .dsite-nom { font-size: 15px; }
+.lst .dsite-contact { grid-area: contact; }
+.lst .dsite-c-quoi { grid-area: quoi; }
+.lst .dsite-produit { font-size: 14px; }
+.lst .dsite-c-date { grid-area: date; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; font-size: 13.5px; }
+.lst .dsite-c-date small { display: inline; font-size: 13.5px; color: inherit; }
+.lst .dsite-c-date small::before { content: "· "; }
+.lst .dsite-c-eff { display: none; }
+.lst .dsite-actions { grid-area: actions; margin-top: 4px; }
+.lst .dsite-c-plus { grid-area: plus; }
+.lst .dsite-c-ref { grid-area: ref; display: flex; gap: 8px; align-items: baseline; }
+.lst .dsite-c-ref .dsite-ref strong, .lst .dsite-c-ref .dsite-numero { font-size: 12px; }
+.lst .dsite-carte small.dsite-eff-tel { display: inline; }
+@container dsite (min-width: 1000px) {
+  .lst .dsite-entetes, .lst .dsite-carte { display: grid; grid-template-columns: 118px minmax(120px, 1.1fr) minmax(160px, 2fr) 100px 120px 100px max-content; column-gap: 12px; align-items: center; }
+  .lst .dsite-entetes { padding: 0 14px; height: 32px; background: #eef4f4; border-bottom: 1px solid var(--bord-fort); font-size: 12px; font-weight: 600; color: var(--texte-2); }
+  .lst .dsite-c-plus { grid-column: 2 / -1; }
+  .lst .dsite-c-plus:not(:empty) { padding-top: 4px; }
+  .lst .dsite-actions { justify-content: flex-end; flex-wrap: nowrap; }
+  .lst .dsite-contact .dsite-ico { width: 40px; min-width: 40px; min-height: 44px; }
+  .lst .dsite-carte > :not(.dsite-c-plus) { grid-row: 1; }
+  .lst .dsite-c-ref { grid-column: 1; } .lst .dsite-c-client { grid-column: 2; } .lst .dsite-c-quoi { grid-column: 3; } .lst .dsite-c-date { grid-column: 4; } .lst .dsite-c-eff { grid-column: 5; } .lst .dsite-contact { grid-column: 6; } .lst .dsite-carte > .dsite-actions { grid-column: 7; }
+  .lst .dsite-c-plus { grid-row: 2; }
+  .lst .dsite-carte { grid-template-areas: none; row-gap: 0; padding: 8px 14px; }
+  .lst .dsite-c-client { display: block; }
+  .lst .dsite-c-client small { display: block; white-space: normal; }
+  .lst .dsite-nom { font-size: 13.5px; }
+  .lst .dsite-produit { font-size: 13px; }
+  .lst .dsite-c-date { display: block; font-size: 13px; }
+  .lst .dsite-c-date small { display: block; font-size: 12px; color: var(--texte-2); }
+  .lst .dsite-c-date small::before { content: none; }
+  .lst .dsite-carte small.dsite-eff-tel { display: none; }
+  .lst .dsite-c-eff { display: block; }
+  .lst .dsite-actions { margin-top: 0; }
+  .lst .dsite-c-ref { display: block; }
+  .lst .dsite-c-ref .dsite-ref strong { font-size: 12.5px; }
+}
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst .dsite-liste { margin: 0 -16px; border-left: 0; border-right: 0; border-radius: 0; }
+}
+.lst .lst-ch input { width: 260px; min-height: 36px; padding: 6px 36px 6px 32px; }
+.lst-somme-ligne { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.lst-somme-ligne .lst-plusieurs { min-height: var(--cible); padding: 0; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-droite-bureau, .lst-filtres-zone { display: none !important; }
+  .lst .lst-outils .lst-ch input { width: 100%; min-height: 44px; padding-left: 36px; padding-right: 44px; }
+  .lst-dossiers .barre-selection:not([hidden]) { margin: 8px 0; }
+}
+.lst .lst-autres select { width: auto; }
+.lst-pied { position: sticky; bottom: 0; z-index: 2; }
+.dsite-haut .puces { margin: 0; flex: 1 1 auto; min-width: 0; }
+.lst .dsite-explication { margin: 0 0 8px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst .dsite-explication { display: none; }
+  .dsite-haut { margin-top: 8px; }
+  .lst .dsite-reperes .dsite-ref-libelle { display: none; }
+}
+
+/* Clients : tableau (Client + hôtel, Téléphone, Dossiers, Prochaine date, Reste à payer) ; au téléphone les filtres en boutons de 44 px. */
+.lst-clients .col-tel { width: 170px; }
+.lst-clients .col-n { width: 90px; }
+.lst-clients .col-date { width: 140px; }
+.lst-clients .col-reste { width: 150px; }
+.lst-clients .col-reste .du { color: #8a5200; }
+.lst-clients .col-reste .alerte { color: var(--danger); }
+.lst-nouveau { white-space: nowrap; }
+.lst-rangee.seul .lst-nouveau { min-height: 44px; }
+.lst-boutons-tel .lst-filtres { margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.lst-boutons-tel .lst-filtres button { min-height: 44px; padding: 0 12px; font-size: 14px; flex: 1 0 auto; }
+.lst-liste .l3 .tot { color: var(--texte); }
+
+/* Fiche client : nom moyen, Appeler / WhatsApp, l'argent en encadré, « Nouveau dossier », onglets Dossiers / Coordonnées. */
+.cf { max-width: 760px; }
+.cf-retour { display: inline-flex; align-items: center; min-height: 44px; }
+.cf-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 10px; }
+.cf-tete h1 { font-size: 20px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+.cf-tel { display: inline-flex; align-items: center; gap: 2px; color: var(--texte-2); font-size: 14px; }
+.bouton-copier { flex: none; width: var(--cible); height: var(--cible); display: inline-flex; align-items: center; justify-content: center; }
+.cf-infos { margin: 0 0 12px; padding: 4px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.cf-infos dl { margin: 0; }
+.cf-infos dl > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 2px 0; }
+.cf-infos dl > div + div { border-top: 1px solid var(--bord); }
+.cf-infos dt { color: var(--texte-2); }
+.cf-infos dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.cf-infos .aide { margin: 8px 0 0; }
+.cf-modifier { min-height: var(--cible); }
+.pf-joindre { max-width: 420px; }
+.pf-services { margin: 0 0 12px; }
+.pf-services a { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
+@media (min-width: 1100px) {
+  .cf.avec-infos { display: grid; max-width: 1084px; grid-template-columns: minmax(0, 1fr) 280px; grid-template-rows: auto auto auto 1fr; grid-template-areas: "barre barre" "tete tete" "joindre infos" "principal infos"; column-gap: 24px; align-content: start; }
+  .cf.avec-infos > .cf-barre { grid-area: barre; }
+  .cf.avec-infos > .cf-tete { grid-area: tete; }
+  .cf.avec-infos > .cf-joindre { grid-area: joindre; }
+  .cf.avec-infos > .cf-infos { grid-area: infos; align-self: start; }
+  .cf.avec-infos > .cf-principal { grid-area: principal; min-width: 0; }
+}
+.cf-joindre { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 0 0 10px; }
+.cf-joindre .bouton { justify-content: center; gap: 6px; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+.cf-joindre .bouton svg { flex: none; }
+.cf-argent { margin: 0 0 10px; padding: 4px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.cf-argent > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.cf-argent > div + div { border-top: 1px solid var(--texte); }
+.cf-argent dt { color: var(--texte-2); }
+.cf-argent dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cf-argent .cf-reste dt { color: var(--texte); font-weight: 600; }
+.cf-argent dd.du { color: #8a5200; }
+.cf-argent dd.ok { color: var(--teal-700); }
+.cf-nouveau { display: flex; width: 100%; justify-content: center; margin: 0 0 12px; }
+.cf .doublons-client { margin: 0 0 12px; }
+.cf-onglets { border-bottom: 1px solid var(--bord-fort); margin: 0 0 0; }
+.cf-onglets a { flex: 1 1 0; justify-content: center; }
+.cf-zone { padding: 0 0 16px; }
+.cf-dossiers { margin: 0; }
+.cf-dossiers .l1 > strong { font-size: 14px; }
+.cf-dossiers .l3 { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.cf-dossiers .l3 .tot small { display: block; }
+.cf-deja p { margin: 0 0 var(--esp-2); padding: 8px 12px; border-radius: var(--rayon); background: #fdf0dc; color: #5a4300; font-size: 13.5px; }
+.cf-deja .lien { min-height: var(--cible); }
+.cf-deja:not(:empty) { margin-bottom: var(--esp-3); }
+.formulaire.lecture-seule :is(input[readonly], textarea[readonly], select:disabled) { background: transparent; border-style: dashed; }
+.cf-coord { padding: 12px 0 0; }
+.cf-coord > section { margin-top: 24px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .cf-onglets { margin: 0 -16px; padding: 0 4px; background: var(--surface); }
+  .cf-dossiers { margin: 0 -16px; }
+}
+.lst-droite-bureau { display: flex; align-items: center; gap: 8px; }
+.cf-doublons { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--rayon); background: #fdf0dc; color: #5a4300; font-size: 13.5px; }
+.cf-doublons .lien { min-height: 32px; }
+.cf-retour { color: var(--teal-700); text-decoration: none; font-weight: 600; }
+.cf-retour::before { content: "‹\00a0"; }
+
+/* Écrans secondaires du répertoire (Tarifs, Trajets, Règles, Temps de trajet) sous l'en-tête « Partenaires » : le titre de l'écran devient
+   l'onglet, son en-tête une barre d'outils (texte d'aide et gestes) ; tableaux et cartes resserrés comme la maquette. */
+.lst-sec > .entete { margin: 0 0 8px; align-items: center; }
+.lst-sec > .entete h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lst-sec > .entete .sous { margin: 0; font-size: 13px; color: var(--texte-2); }
+.lst-sec > .entete .bouton, .lst-sec > .entete button { min-height: 36px; padding: 0 12px; font-size: 13.5px; }
+.lst .sous-onglets { gap: 4px; margin: 0 0 8px; border: 0; }
+.lst .sous-onglets button { min-height: 30px; padding: 0 9px; border: 1px solid var(--bord-champ); border-radius: var(--rayon); background: var(--surface); color: var(--texte); font-size: 12.5px; font-weight: 600; }
+.lst .sous-onglets button[aria-pressed="true"] { background: var(--teal-100); border-color: var(--teal-700); color: var(--teal-700); }
+.lst .barre-outils { gap: 8px 12px; margin: 0 0 8px; align-items: flex-end; }
+.lst .barre-outils .champ { margin: 0; }
+.lst .barre-outils .champ label { font-size: 12.5px; }
+.lst .barre-outils input, .lst .barre-outils select { min-height: 36px; font-size: 14px; }
+.lst h2 { font-size: 15px; }
+.lst .bloc-tarifs h2, .lst section > h2 { margin: 16px 0 6px; }
+.lst .groupe-tarifs h3 { margin: 8px 0 4px; font-size: 13px; color: var(--texte-2); }
+.lst table.tableau { font-size: 13px; }
+.lst table.tableau th { padding: 6px 8px; font-size: 12px; background: #eef4f4; color: var(--texte-2); }
+.lst table.tableau td { padding: 5px 8px; vertical-align: middle; }
+.lst table.tableau .sous-ligne { font-size: 12px; }
+.lst table.tableau button.petit, .lst table.tableau .bouton.petit { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+.lst .lst-masques { margin: 8px 0 0; font-size: 13px; }
+.lst .lst-barre-bureau { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.lst .lst-espace { flex: 1; }
+.lst-partenaires .col-tel { width: 180px; }
+.lst-partenaires .col-contrat { width: 230px; }
+.lst-partenaires .col-n { width: 80px; }
+.lst-partenaires .col-du { width: 120px; }
+.lst-partenaires tr.inactif td { color: var(--texte-2); }
+.lst-partenaires .statut, .lst-partenaires-liste .statut { font-size: 12.5px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst .cartes { gap: 0; margin: 0 -16px; background: var(--surface); border-top: 1px solid var(--bord); }
+  .lst .cartes > .carte { border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; box-shadow: none; padding: 0; }
+  .lst .cartes .carte-lien { padding: 8px 16px; }
+  .lst-sec > .entete { gap: 8px; }
+}
+.lst-boite-catalogue { max-width: 1040px; }
+.lst-catalogue .col-prix { width: 100px; }
+.lst-catalogue .col-ed { width: 120px; }
+.lst-catalogue .col-act { width: 100px; text-align: right; }
+.lst-catalogue .col-act button { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+.lst-aide-cat { margin: 0 0 8px; font-size: 13px; }
+.lst-cat .l3 { align-items: center; }
+.lst-cat .l3 button { min-height: 44px; }
+.lst-fiche > .entete h1 { font-size: 20px; font-weight: 600; }
+.lst-fiche .retour::before { content: "‹\00a0"; }
+.lst-fiche .retour { color: var(--teal-700); text-decoration: none; font-weight: 600; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-tete .lst-droite:has(> button) { position: absolute; right: 16px; top: 6px; padding: 0; }
+  .lst-tete { position: relative; }
+}
+.lst-barre-tarifs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
+.lst-barre-tarifs .sous-onglets { margin: 0; }
+.lst-barre-tarifs .sous-onglets .n { margin-left: 6px; font-weight: 500; color: var(--texte-2); }
+.lst-tarifs-outils { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lst-tarifs-outils select { width: auto; min-height: 36px; max-width: 220px; font-size: 14px; }
+.lst-tarifs-outils .lst-ch input { width: 220px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-barre-tarifs { margin-top: 8px; }
+  .lst-barre-tarifs .sous-onglets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%; }
+  .lst-barre-tarifs .sous-onglets button { min-height: 44px; flex: 0 0 auto; }
+  .lst-tarifs-outils { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .lst-tarifs-outils .lst-ch { grid-column: 1 / -1; }
+  .lst-tarifs-outils .lst-ch input { width: 100%; min-height: 44px; font-size: 16px; }
+  .lst-tarifs-outils select, .lst-tarifs-outils button { min-height: 44px; max-width: none; width: 100%; }
+  .lst-sec > .entete .sous, .lst-aide-cat { display: none; }
+}
+
+/* Nouveau dossier : une boîte par partie, titres de partie discrets, la barre du bas collée avec « Créer ». */
+.lst-nouveau-ecran { max-width: 980px; }
+.lst-nouveau-ecran .formulaire fieldset { margin: 0 0 12px; padding: 12px 14px 14px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.lst-nouveau-ecran .formulaire legend { float: left; width: 100%; margin: 0 0 8px; padding: 0; font-size: 15px; font-weight: 600; }
+.lst-nouveau-ecran .formulaire legend + * { clear: both; }
+.lst-nouveau-ecran .champ { margin-bottom: 10px; }
+.lst-nouveau-ecran .champ label { font-size: 13px; }
+.lst-nouveau-ecran .aide { font-size: 12.5px; }
+.lst-nouveau-ecran .formulaire > .actions { position: sticky; bottom: 0; z-index: 5; margin: 0 -16px; padding: 10px 16px; background: var(--surface); border-top: 1px solid var(--bord-fort); display: flex; justify-content: flex-end; gap: 8px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst-nouveau-ecran .formulaire fieldset { margin-left: -16px; margin-right: -16px; border-left: 0; border-right: 0; border-radius: 0; }
+  .lst-nouveau-ecran .formulaire > .actions { bottom: var(--barre-basse); }
+  .lst-nouveau-ecran .lst-aide-cat { display: block; margin: 8px 0; }
+}
+@media screen and (min-width: 900px) and (max-width: 1000px) { .lst .tableau-dossiers th.col-intitule, .lst .tableau-dossiers td.col-intitule { display: table-cell; width: 0; padding: 0 !important; border-left: 0; border-right: 0; overflow: hidden; visibility: hidden; font-size: 0; white-space: nowrap; } }
+/* Le titre de la boîte dit déjà « Client » : le libellé du champ de recherche reste pour le lecteur d'écran seulement. */
+.lst-nouveau-ecran .formulaire fieldset:first-of-type > .champ:first-of-type > label[for="client"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tableau-dossiers .col-ref { width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tableau-dossiers.type-ag .col-statut { width: 210px; }
+.tableau-dossiers.type-ag .col-ref { width: 120px; }
+.tableau-dossiers.type-ag .col-client { width: 17%; }
+.tableau-dossiers.type-ag .col-statut { width: 160px; }
+.tableau-dossiers.type-ag .col-total, .tableau-dossiers.type-ag .col-reste { width: 100px; }
+.tableau-dossiers.type-ag .col-etape { width: 140px; }
+.tableau-dossiers.type-ag .col-date { width: 96px; }
+/* Relecture du 07.12.2026 : texte de 12 px au moins (le <small> du navigateur tombait à 10,8 px), 44 px au doigt sur un écran tactile large. */
+.lst-liste .tot small { font-size: 12px; }
+@media (pointer: coarse) { .lst-filtres button, .lst-autres select, .lst-table .lst-ico, .lst .lst-ch input { min-height: var(--cible); height: auto; } .lst-table .lst-ico { width: var(--cible); } }
+.lst-lien-voucher { display: inline-flex; align-items: center; min-height: var(--cible); margin-block: -12px; }
+@media (pointer: coarse) { .lst :is(button, .bouton, select, input:not([type=checkbox], [type=radio])) { min-height: var(--cible); height: auto; } }
+.lst-colonne { min-width: 0; }
+/* Panneau des dossiers : fixe au bord droit, il commence au haut du tableau (--pd-haut, posé par dossiers-panneau.mjs) et monte avec le
+   défilement jusqu'au haut de la fenêtre. Ouvert, la liste garde sa mise en page : seul le pied des totaux se décale pour rester lisible. */
+@media (min-width: 1240px) {
+  .lst-zone { --pd-large: 420px; }
+  .lst-zone.avec-panneau > .dossiers-panneau { position: fixed; z-index: 20; top: var(--pd-haut, 0px); right: 0; bottom: 0; width: var(--pd-large); }
+  .lst-zone.avec-panneau .panneau-dossier { height: 100%; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border-left: 1px solid var(--bord-fort); border-top: 1px solid var(--bord-fort); box-shadow: var(--ombre-forte); }
+  .lst-zone.avec-panneau .lst-pied { padding-right: calc(var(--pd-large) - 10px); }
+  .lst-zone.avec-panneau .lst-corps { min-height: 70vh; }
+}
+@media (min-width: 1440px) { .lst-zone { --pd-large: 460px; } }
+@media (min-width: 1800px) { .lst-zone { --pd-large: 540px; } }
+
+/* Tarifs : un tableau groupé par « Partenaire · groupe » (maquette D) ; la ligne ouvre la prestation. */
+.lst-tarifs .col-unite { width: 130px; }
+.lst-tarifs .col-vente, .lst-tarifs .col-net { width: 100px; }
+.lst-tarifs .col-marge { width: 120px; }
+.lst-tarifs .col-marge small { display: inline; font-size: 12px; color: var(--texte-2); }
+.lst-tarifs tr.groupe th a { color: var(--teal-700); font-weight: 600; text-decoration: none; }
+.lst-tarifs tr.groupe th a:hover { text-decoration: underline; }
+.lst-tarifs tr.inactif td { color: var(--texte-2); }
+.lst-tarifs .detail-prestation { margin-top: 2px; font-size: 12px; }
+.lst-tarifs-liste .l-groupe a { color: var(--teal-700); text-decoration: none; }
+.lst-liste .lst-ligne-bouton { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 7px 16px; min-height: 44px; border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; background: none; color: var(--texte); text-align: left; font: inherit; font-weight: 400; line-height: 1.3; }
+.lst-liste .lst-ligne-bouton:active { background: var(--teal-100); }
+
+/* Trajets : le tableau dans sa boîte (maquette D), compagnie en couleur, période et net enfant en petit. */
+table.lst-table.lst-trajets { table-layout: auto; }
+.lst-trajets .lst-cie { color: var(--teal-700) !important; }
+.lst-trajets .col-act { text-align: right; white-space: nowrap; }
+.lst-trajets .col-act button { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+.lst-trajets tr.inactif td { color: var(--texte-2); }
+.lst-trajets .marge .tag { font-size: 11.5px; }
+.tableau-dossiers .col-conf { width: 120px; } .tableau-dossiers .col-com { width: 130px; }
+
+/* Fiche client : sa barre propre (maquette D). Au téléphone elle remplace la barre du haut de la coque, collée en haut, pleine largeur. */
+.cf-barre { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
+.cf-barre .cf-retour { margin: 0; }
+.cf-barre-droite { display: inline-flex; align-items: center; gap: 2px; }
+.cf-voisin, .cf-menu { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--texte-2); }
+span.cf-voisin { opacity: 0.35; }
+.lst-menu { display: grid; gap: 8px; }
+.lst-menu button { min-height: 44px; justify-content: flex-start; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .cf-barre { position: sticky; top: 0; z-index: 12; margin: -16px -16px 8px; padding: env(safe-area-inset-top) 4px 0 8px; min-height: calc(52px + env(safe-area-inset-top)); background: var(--surface); border-bottom: 1px solid var(--bord); }
+}
+
+/* Tableau Dossiers : le statut en encre (la jauge dit l'état), le rouge pour l'annulé seulement ; colonnes d'argent plus larges quand la devise
+   est écrite sur chaque ligne (liste en plusieurs devises). */
+.tableau-dossiers .lst-statut:not(.alerte) { color: var(--texte); font-weight: 500; }
+.tableau-dossiers .lst-statut.du .jauge { color: #8a5200; }
+.tableau-dossiers .lst-statut.ok .jauge { color: var(--texte); }
+.tableau-dossiers.multi-devise .col-total, .tableau-dossiers.multi-devise .col-reste { width: 124px; }
+.tableau-dossiers .col-total small { white-space: normal; }
+.lst-liste > li.l-groupe > a { display: inline; padding: 0; border: 0; min-height: 0; }
+.lst .dsite-actions { flex-wrap: nowrap; }
+.lst .dsite-actions .principal, .lst .dsite-actions .secondaire { flex: 0 0 auto; }
+.lst .dsite-c-plus .dsite-voir-message { margin: 0; }
+.lst-trajets td:nth-child(2) { min-width: 280px; }
+.lst-trajets td.montant, .lst-trajets th.montant, .lst-trajets td.num { width: 1%; white-space: nowrap; }
+.lst-trajets td.col-cie { min-width: 150px; }
+.lst-trajets td:nth-child(5) { white-space: nowrap; }
+
+/* Relecture du 07.12.2026 : cibles de 44 px au doigt, texte de 12 px au moins, en-têtes sans débordement de 900 à 1 180 px. */
+.lst-aide-discrete { margin: -4px 0 8px; font-size: 12.5px; color: var(--texte-2); }
+.lst .dsite-voir-message .lien { display: inline-flex; align-items: center; min-height: 24px; }
+.lst-tarifs-liste > li:not(.l-groupe) { border-bottom: 1px solid var(--bord); }
+.lst-tarifs-liste .lst-ligne-bouton, .lst-tarifs-liste .lst-ligne { border-bottom: 0; }
+.lst-tarifs-liste .lst-detail-tel { padding: 0 16px 8px; font-size: 12.5px; }
+.lst-tarifs-liste small, .lst-tarifs small { font-size: 12px; }
+.lst-trajets .lst-cie { display: inline-flex; align-items: center; min-height: 36px; }
+.lst-trajets .marge .tag { font-size: 12px; }
+@media not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .lst .dsite-voir-message .lien, .lst-liste > li.l-groupe > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .lst .dsite-voir-message .lien, .lst-liste > li.l-groupe > a, .lst-tarifs tr.groupe th a, .lst-trajets .lst-cie { display: inline-flex; align-items: center; min-height: 44px; }
+}
+.lst-tarifs-liste > li.l-groupe { display: flex; flex-wrap: nowrap; align-items: center; gap: 0 6px; min-width: 0; }
+@media (min-width: 900px) and (max-width: 1239px) {
+  .lst-tete { flex-wrap: wrap; row-gap: 0; }
+  .lst-tete .lst-droite { margin-left: auto; flex: 0 1 auto; min-width: 0; }
+  .lst .lst-tete .lst-ch input { width: 190px; }
+  .lst-onglets a { padding: 0 8px; }
+  .lst-filtres-ligne { flex-wrap: wrap; }
+}
+.lst-tarifs-liste .lst-detail-tel { padding: 0 16px 4px; } .lst-tarifs-liste .lst-detail-tel summary { min-height: 44px; display: flex; align-items: center; }
+.lst-liste > li.l-groupe > a { flex-direction: row; align-items: center; }
+
+/* Fiche partenaire : ce qui viendra, sous le dû passé (08.12.2026). */
+.pf-du-venir { font-size: var(--texte-s); color: var(--texte-2); }

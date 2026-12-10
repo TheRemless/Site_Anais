@@ -15,11 +15,11 @@
 <p class="cg-surdemande">{{ o.prixTexte or "Prix sur demande : je vous le confirme dans ma réponse." }}</p>
 {%- elif o.type == "radeau" %}
 <table class="cg-tarifs">
-  <caption class="sr-only">Prix du radeau</caption>
+  <caption>Prix pour tout le radeau</caption>
   <tbody>
-    <tr><th scope="row">Radeau privé, jusqu’à {{ o.base.max }} personnes</th><td><span class="cg-price">{{ thb(o.base.prix) }}</span></td></tr>
-    <tr><th scope="row">Adulte en plus</th><td><span class="cg-price">{{ thb(o.supplement.adulte) }}</span></td></tr>
-    <tr><th scope="row">{{ o.supplement.enfant.regle }}, en plus</th><td><span class="cg-price">{{ thb(o.supplement.enfant.prix) }}</span></td></tr>
+    {%- for t in o.paliers %}
+    <tr><th scope="row">{{ t.min }} à {{ t.max }} personnes</th><td><span class="cg-price">{{ thb(t.prix) }}</span></td></tr>
+    {%- endfor %}
   </tbody>
 </table>
 {%- elif o.type == "lignes" %}
@@ -111,7 +111,9 @@ Entrée du parc national, en plus du prix{% for v in o.variantes %}{% if loop.fi
     <div class="cg-slot" data-cg-slot="{{ o.id }}"><noscript><a class="btn btn-teal cg-reserver" href="https://wa.me/{{ business.telephone | replace('+', '') }}?text={{ ('Bonjour Anaïs, je souhaite réserver : ' + o.produit) | urlencode }}" target="_blank" rel="noopener"><span>Réserver sur WhatsApp<span class="sr-only"> : {{ o.produit }}</span></span></a></noscript></div>
   </div>
   <div class="cg-f-x">
-  {%- if o.seuilGroupe %}
+  {%- if o.type == "radeau" %}
+  <p class="cg-droits">Moins de {{ o.seuilGroupe }} ans : gratuit. Dès {{ o.seuilGroupe }} ans, un enfant compte pour une personne. Au-delà de {{ o.capacite }} personnes, prix sur demande.</p>
+  {%- elif o.seuilGroupe %}
   <p class="cg-droits">Les enfants de moins de {{ o.seuilGroupe }} ans ne comptent pas dans le nombre de personnes du bateau privé.</p>
   {%- endif %}
   {%- if parcIci %}{% set parc = parcTexte(o) | trim %}{% if parc %}

@@ -13,7 +13,10 @@ import { lireConfirmation, erreursConfirmation, entreprisesConfirmation, clients
 import { donneesVoucher, valeursVides } from "../voucher-rapide-calc.mjs";
 import { RETOUR_DEPART } from "../trajet-calc.mjs";
 import { estBookingConfirmation } from "../taxi-calc.mjs";
-import { nomFichierVoucher, numeroVoucher } from "../operations-calc.mjs";
+import { numeroVoucher } from "../operations-calc.mjs";
+import { textesVoucher } from "../textes-voucher.mjs";
+import { nomFichierLangue } from "../voucher-langue-calc.mjs";
+import { langueDeLaReservation } from "./voucher.mjs";
 import { creerCourse } from "./creation-course.mjs";
 import { imageVoucher } from "./voucher-envoi.mjs";
 import { moyen, partager, enregistrer, copierImage } from "./partage.mjs";
@@ -87,7 +90,7 @@ export function ouvrirConfirmation(texteInitial = "", options = {}) {
     champ("sieges_bebe", tr("Sièges bébé"), nombre()),
     champ("sans_siege", tr("Aucun siège"), h("input", { type: "checkbox" }), "cc-case"),
     champ("prix", tr("Prix (payé au chauffeur)"), h("input", { type: "text", inputmode: "decimal", autocomplete: "off" })),
-    champ("remarques", tr("Remarque imprimée sur la Booking confirmation"), h("textarea", { rows: 2 }), "cc-large"),
+    champ("remarques", tr("Remarque imprimée sur la confirmation de réservation"), h("textarea", { rows: 2 }), "cc-large"),
     champ("notes", tr("Note interne du dossier (jamais imprimée)"), h("textarea", { rows: 2 }), "cc-large")
   );
   const majTrajet = () => {
@@ -155,7 +158,7 @@ export function ouvrirConfirmation(texteInitial = "", options = {}) {
 
   const ignorees = h("div", { class: "cc-ignorees" });
   const etatCreation = h("div", { class: "cc-etat", role: "status" });
-  const bouton = h("button", { class: "principal", type: "button", onclick: () => creer() }, tr("Créer le dossier et la Booking confirmation"));
+  const bouton = h("button", { class: "principal", type: "button", onclick: () => creer() }, tr("Créer le dossier et la confirmation de réservation"));
 
   // ---- Lecture du texte ---------------------------------------------------------------------------------------------------
   function lire() {
@@ -256,7 +259,7 @@ export function ouvrirConfirmation(texteInitial = "", options = {}) {
       const nom = (entitesAccessibles().find((x) => x.id === cible) || {}).nom || "";
       etatCreation.replaceChildren(h("p", { class: "cc-erreur" }, tr("La création dans {entreprise} n'a pas abouti : {message}. Rien n'est créé deux fois : réessayez.", { entreprise: nom, message: err.message })));
       bouton.disabled = false;
-      bouton.textContent = tr("Créer le dossier et la Booking confirmation");
+      bouton.textContent = tr("Créer le dossier et la confirmation de réservation");
       return { ok: false, motif: tr("La création dans {entreprise} n'a pas abouti : {message}.", { entreprise: nom, message: err.message }) };
     }
   }
@@ -316,10 +319,10 @@ export function blocBookingConfirmation(v) {
   const message = h("div", { role: "status" });
   imageVoucher({ reservation: v.reservation, prestation: null, type: v.type || "transfert", index: v.index || 1, numero: v.numero }, { client: v.client, dossier: d, resume: null })
     .then((blob) => {
-      const nom = nomFichierVoucher(v.numero || numeroVoucher(d.ref || "", v.index || 1), nomClient(v.client), { taxi: estBookingConfirmation(v.reservation, v.type, etat.db.reglages) });
+      const nom = nomFichierLangue(v.numero || numeroVoucher(d.ref || "", v.index || 1), nomClient(v.client), estBookingConfirmation(v.reservation, v.type, etat.db.reglages), textesVoucher(etat.db.reglages, langueDeLaReservation(v.reservation, etat.db.reglages)));
       const fichier = new File([blob], nom, { type: "image/png" });
       const url = URL.createObjectURL(blob);
-      image.replaceChildren(h("img", { src: url, alt: "Booking confirmation" }));
+      image.replaceChildren(h("img", { src: url, alt: tr("Confirmation de réservation") }));
       const chemin = moyen([fichier]);
       const dire = (t, erreur = false) => message.replaceChildren(h("p", { class: erreur ? "cc-erreur" : "aide" }, t));
       // replaceChildren écrirait « null » : seulement les boutons qui ont un sens sur cet appareil.

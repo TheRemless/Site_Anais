@@ -1,0 +1,450 @@
+// Vérifie la migration 236 (payer les partenaires) sur un Postgres en mémoire : schema.sql, données de départ, toutes les migrations.
+// Données inventées. Relecture R404-01 et R404-02 : le paiement se fait en base, d'un bloc.
+//   * deux paiements calculés sur la même lecture de l'écran gardent tous deux leur versement, ou le second est refusé : rien n'est écrasé ;
+//   * un lot de plusieurs services est tout ou rien ;
+//   * montant nul après arrondi, trop-perçu, date future dans le fuseau de l'organisation, 51e versement, service annulé ou sur place : refus ;
+//   * le même lot rejoué est sans effet, annuler deux fois aussi ; rejoué avec un autre montant ou une autre date, il est refusé ;
+//   * « ce que j'ai vu » : payer et annuler portent le net payé affiché, la base refuse s'il a changé ; on annule des versements précis ;
+//   * droits : sans « partenaires.nets » et « dossiers.ecrire », ou depuis une autre organisation, rien ne s'écrit ;
+//   * Banque : un net rapproché ne s'annule pas et son service ne se supprime pas ; le versement que la banque prouve est gardé, même
+//     quand un autre versement couvrirait le total (RB-03).
+// PGlite n'a qu'une connexion : la concurrence est montrée en rejouant deux appels préparés sur la même lecture. Le verrou lui-même
+// (`for update`, attente de la seconde connexion) se prouve sur un vrai Postgres, voir la PR 404.
+// Le suivi de la Banque (une sortie validée note le paiement, migration 255) a son contrôle : verif-nets-suivi-banque-255.mjs. Ici la base
+// est celle d'aujourd'hui, 255 comprise : un rapprochement validé posé par ce contrôle relie ou attend selon sa règle.
+//   mkdir /tmp/verif && cd /tmp/verif && npm init -y && npm i @electric-sql/pglite@0.2.17
+//   GESTION_SQL=<repo>/docs/gestion/ node verif-paiements-partenaires.mjs
+import { PGlite } from "@electric-sql/pglite";
+import fs from "node:fs";
+import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
+const W = process.env.GESTION_SQL || "./";
+let echecs = 0;
+const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
+const harnais = `
+create role anon; create role authenticated; create role service_role bypassrls;
+create schema auth;
+create table auth.users (id uuid primary key default gen_random_uuid(), email text, created_at timestamptz default now(), raw_user_meta_data jsonb, raw_app_meta_data jsonb, last_sign_in_at timestamptz);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select string_to_array(name, '/') $$;
+grant usage on schema public, auth, storage to authenticated, anon, service_role;
+grant all on all tables in schema storage to authenticated;
+grant execute on function auth.uid() to authenticated, anon, service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant execute on functions to anon, authenticated;
+`;
+const lire = (f) => fs.readFileSync(W + f, "utf8").replace("create extension if not exists pgcrypto;", "");
+const NUM = (n) => parseInt(n.split("-")[1]);
+const migrations = migrationsDuDepot();
+const NOTRE = "migration-236-paiements-partenaires.sql";
+const RETOUR = "retour-236-paiements-partenaires.sql";
+const SUIVI = "migration-255-nets-suivi-banque.sql";
+const RETOUR_SUIVI = "retour-255-nets-suivi-banque.sql";
+ok(migrations.includes(NOTRE), "la migration 236 est dans la liste");
+
+const db = new PGlite();
+await db.exec(harnais);
+await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+// La 236 deux fois de suite À SA PLACE : rejouée après la 255, elle remettrait son nets_payer et sa garde, sans le suivi de la Banque.
+for (const f of avecRejeu(migrations, NOTRE)) await db.exec(lire(f));
+ok(true, "toutes les migrations passent, et la 236 se rejoue sans erreur");
+
+const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+async function essaie(userId, sql, params = []) {
+  await db.exec(`set role ${userId ? "authenticated" : "anon"}; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);
+  try { const r = await db.query(sql, params); return { ok: true, rows: r.rows }; }
+  catch (e) { return { ok: false, err: e.message }; }
+  finally { await db.exec("reset role; select set_config('request.jwt.claim.sub', '', false);"); }
+}
+const refuse = (r, motif) => !r.ok && r.err.includes(motif);
+
+// ---- Organisations, entreprises, comptes -------------------------------------------------------------------------------------------
+const Z = (await un("select organisation_editrice() id")).id;
+await db.query("update organisations set fuseau = 'Asia/Bangkok' where id = $1", [Z]);
+const SECRET = (await un("select id from entites where organisation_id = $1 and slug = 'secret'", [Z])).id;
+const A = (await un("insert into organisations (nom, fuseau, langue, options) values ('Agence Essai', 'Europe/Lisbon', 'en', '{}') returning id")).id;
+const ENT_A = (await un("insert into entites (nom, slug, organisation_id) values ('Entreprise A', 'essai-a', $1) returning id", [A])).id;
+const compte = async (email, org, admin = false) => {
+  const id = (await un("insert into auth.users (email) values ($1) returning id", [email])).id;
+  await db.query("update profils set organisation_id = $2, super_admin = $3, actif = true where user_id = $1", [id, org, admin]);
+  return id;
+};
+const role = async (ent, nom, permissions) => (await un("insert into roles (entite_id, nom, portee, permissions) values ($1, $2, 'toute', $3) returning id", [ent, nom, permissions])).id;
+const membre = async (u, ent, r) => db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [u, ent, r]);
+const editeur = await compte("editeur@essai.local", Z);
+await membre(editeur, SECRET, await role(SECRET, "Éditeur nets", ["dossiers.lire", "dossiers.ecrire", "partenaires.lire", "partenaires.nets"]));
+const collegue = await compte("collegue@essai.local", Z);
+await membre(collegue, SECRET, (await un("select id from roles where entite_id = $1 and nom = 'Éditeur nets'", [SECRET])).id);
+const comptable = await compte("comptable@essai.local", Z);
+await membre(comptable, SECRET, await role(SECRET, "Comptable", ["dossiers.lire", "partenaires.lire", "partenaires.nets"]));
+const assistante = await compte("assistante@essai.local", Z);
+await membre(assistante, SECRET, await role(SECRET, "Assistante", ["dossiers.lire", "dossiers.ecrire"]));
+const ailleurs = await compte("admin@ailleurs.local", A, true);
+
+// ---- Données : un partenaire, un dossier, des services réglés chez nous ----------------------------------------------------------------
+const P = (await un("insert into partenaires (entite_id, nom) values ($1, 'Bateau Essai') returning id", [SECRET])).id;
+const C = (await un("insert into clients (entite_id, nom) values ($1, 'Client Essai') returning id", [SECRET])).id;
+const D = (await un("insert into dossiers (entite_id, ref, client_id) values ($1, 'ESSAI-236', $2) returning id", [SECRET, C])).id;
+const D2 = (await un("insert into dossiers (entite_id, ref, client_id, annule) values ($1, 'ESSAI-236-B', $2, true) returning id", [SECRET, C])).id;
+const service = async (libelle, net, extra = {}) => {
+  const r = (await un("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, statut, montant_vente, paye_sur_place) values ($1, $2, $3, $4, current_date - 5, $5, 1000, $6) returning id",
+    [SECRET, extra.dossier || D, P, libelle, extra.statut || "confirme", !!extra.surPlace])).id;
+  await db.query("insert into reservations_nets (entite_id, reservation_id, net_prevu) values ($1, $2, $3) on conflict (reservation_id) do update set net_prevu = excluded.net_prevu", [SECRET, r, net]);
+  if (extra.paye) await db.query("update reservations_nets set net_paye = $2, paye_le = current_date - 9 where reservation_id = $1", [r, extra.paye]);
+  return r;
+};
+const net = async (r) => un("select net_prevu::float8 net_prevu, net_paye::float8 net_paye, paye_le::text, paye_moyen, paye_note, paye_lot, paye_versements, paye_liens from reservations_nets where reservation_id = $1", [r]);
+const montants = (n) => (n.paye_versements || []).map((v) => Number(v.montant));
+const lot = async () => (await un("select gen_random_uuid() id")).id;
+// « Ce que j'ai vu » (R404-14 à R404-16) : chaque appel porte le net payé que l'écran affiche. Ici, sauf mention, une lecture fraîche.
+const vuDe = async (id) => Number(((await un("select coalesce(net_paye, 0)::float8 v from reservations_nets where reservation_id = $1", [id])) || { v: 0 }).v);
+const lotsDe = async (id) => { const x = await net(id); return x && x.paye_versements && x.paye_versements.length ? x.paye_versements.map((v) => v.lot) : [null]; };
+const payer = async (qui, lignes, l, { date = "current_date - 1", moyen = null, note = null } = {}) =>
+  essaie(qui, `select * from nets_payer($1::jsonb, $2, ${date}, $3, $4)`, [JSON.stringify(await Promise.all(lignes.map(async (x) => ("vu" in x ? x : { ...x, vu: await vuDe(x.reservation_id) })))), l, moyen, note]);
+// Sans lot : les versements affichés du service (tous ceux qu'une lecture fraîche montre), comme le bouton du dossier.
+const annuler = async (qui, ids, l = null) =>
+  essaie(qui, "select * from nets_annuler_paiement($1::jsonb)", [JSON.stringify(await Promise.all(ids.map(async (id) => ({ reservation_id: id, vu: await vuDe(id), lots: l ? [l] : await lotsDe(id) }))))]);
+const annulerVu = (qui, vus) => essaie(qui, "select * from nets_annuler_paiement($1::jsonb)", [JSON.stringify(vus)]);
+
+// ---- Un paiement simple, un versement partiel ----------------------------------------------------------------------------------------------
+const S1 = await service("Tour essai", 600);
+const L1 = await lot();
+let r = await payer(editeur, [{ reservation_id: S1, montant: 250 }], L1, { moyen: "virement", note: "  REF-0001 " });
+let n = await net(S1);
+ok(r.ok && r.rows.length === 1 && n.net_paye === 250 && n.paye_moyen === "virement" && n.paye_note === "REF-0001" && n.paye_lot === L1 && montants(n).join() === "250", "versement partiel de 250 sur 600 : net payé, moyen, référence, lot et versement écrits");
+r = await payer(editeur, [{ reservation_id: S1, montant: 250 }], L1, { moyen: "virement", note: "REF-0001" });
+ok(r.ok && (await net(S1)).net_paye === 250, "le même lot rejoué (double envoi) est sans effet");
+
+// ---- R404-01 : deux personnes sur la même lecture ---------------------------------------------------------------------------------------------
+// L'écran des deux affichait « déjà payé 250, reste 350 ». A paie 100, B paie 350 : avant, B écrasait A (700 sortis, 600 en base).
+const LA = await lot();
+const LB = await lot();
+r = await payer(editeur, [{ reservation_id: S1, montant: 100 }], LA);
+ok(r.ok, "A paie 100");
+r = await payer(collegue, [{ reservation_id: S1, montant: 350 }], LB);
+ok(refuse(r, "Le montant dépasse ce qui reste à payer"), "B paie 350 sur sa lecture périmée : refusé, le reste est recalculé en base (250)");
+n = await net(S1);
+ok(n.net_paye === 350 && montants(n).join() === "250,100", "les 100 de A sont gardés : net payé 350, versements 250 et 100");
+r = await payer(collegue, [{ reservation_id: S1, montant: 250 }], LB);
+n = await net(S1);
+ok(r.ok && n.net_paye === 600 && montants(n).join() === "250,100,250", "B paie le vrai reste : trois versements, 600 en base pour 600 sortis");
+r = await payer(editeur, [{ reservation_id: S1 }], await lot());
+ok(refuse(r, "Rien à payer"), "un second solde simultané ne paie pas une seconde fois");
+ok(/for update/.test((await un("select prosrc from pg_proc where proname = 'nets_payer'")).prosrc) && /for update/.test((await un("select prosrc from pg_proc where proname = 'nets_annuler_paiement'")).prosrc), "les deux fonctions verrouillent la ligne de nets (for update)");
+ok(/order by rn\.id for update/.test((await un("select prosrc from pg_proc where proname = 'nets_payer'")).prosrc) && /order by rn\.id for update/.test((await un("select prosrc from pg_proc where proname = 'nets_annuler_paiement'")).prosrc), "les deux prennent d'abord tous leurs verrous dans l'ordre de reservations_nets.id (pas d'interblocage entre deux lots)");
+
+// ---- Refus : montant, date, limite ------------------------------------------------------------------------------------------------------------------
+const S2 = await service("Coucher de soleil essai", 999.99);
+ok(refuse(await payer(editeur, [{ reservation_id: S2, montant: 0.004 }], await lot()), "Rien à payer"), "0,004 arrondi à zéro : refusé (R404-04)");
+ok(refuse(await payer(editeur, [{ reservation_id: S2, montant: 0 }], await lot()), "Rien à payer"), "montant nul : refusé");
+ok(refuse(await payer(editeur, [{ reservation_id: S2, montant: -5 }], await lot()), "Rien à payer"), "montant négatif : refusé");
+ok(refuse(await payer(editeur, [{ reservation_id: S2, montant: 1000 }], await lot()), "Le montant dépasse"), "trop-perçu de 0,01 : refusé");
+ok(refuse(await payer(editeur, [{ reservation_id: S2, montant: 10 }], await lot(), { date: `jour_organisation('${Z}') + 1` }), "futur"), "date du lendemain dans le fuseau de l'organisation : refusée");
+r = await payer(editeur, [{ reservation_id: S2, montant: 12.345 }], await lot(), { date: `jour_organisation('${Z}')` });
+ok(r.ok && (await net(S2)).net_paye === 12.35, "date du jour de l'organisation acceptée, 12,345 arrondi à 12,35");
+ok(refuse(await payer(editeur, [{ reservation_id: S2, montant: 1 }], await lot(), { note: "x".repeat(201) }), "Référence trop longue"), "référence de 201 caractères : refusée");
+ok(refuse(await payer(editeur, [], await lot()), "Choix vide"), "aucun service : refusé");
+for (let i = 0; i < 49; i++) await payer(editeur, [{ reservation_id: S2, montant: 0.01 }], await lot());
+n = await net(S2);
+ok(montants(n).length === 50, "50 versements sur un service");
+ok(refuse(await payer(editeur, [{ reservation_id: S2, montant: 0.01 }], await lot()), "50 versements au plus"), "51e versement : refusé avec un message lisible (R404-05)");
+ok(Math.round((await net(S2)).net_paye * 100) === 1284, "aucune dérive d'arrondi : 12,35 + 49 x 0,01 = 12,84");
+
+// ---- R404-02 : un lot est tout ou rien ----------------------------------------------------------------------------------------------------------------
+const S3 = await service("Plongée essai", 800);
+const S4 = await service("Kayak essai", 400);
+const LL = await lot();
+r = await payer(editeur, [{ reservation_id: S3 }, { reservation_id: S2, montant: 0.01 }], LL);
+ok(refuse(r, "50 versements au plus") && (await net(S3)).net_paye === null, "lot dont un service est refusé : rien n'est écrit, S3 reste à payer");
+r = await payer(editeur, [{ reservation_id: S3 }, { reservation_id: S4 }], LL, { moyen: "virement", note: "LOT" });
+ok(r.ok && r.rows.length === 2 && (await net(S3)).net_paye === 800 && (await net(S4)).net_paye === 400 && (await net(S4)).paye_lot === LL, "lot de deux services : 800 + 400 écrits d'un bloc, même lot");
+const Sx = await service("Annulé essai", 300, { statut: "annule" });
+const Sp = await service("Sur place essai", 300, { surPlace: true });
+const Sd = await service("Dossier annulé essai", 300, { dossier: D2 });
+for (const [s, quoi] of [[Sx, "service annulé"], [Sp, "service payé sur place"], [Sd, "service d'un dossier annulé"]]) ok(refuse(await payer(editeur, [{ reservation_id: s }], await lot()), "ne compte plus dans le dû"), `${quoi} : refusé`);
+const S5 = (await un("insert into reservations (entite_id, dossier_id, partenaire_id, libelle, date_service, statut, montant_vente) values ($1, $2, $3, 'Sans net', current_date, 'confirme', 100) returning id", [SECRET, D, P])).id;
+await db.query("update reservations_nets set net_prevu = null where reservation_id = $1", [S5]);
+ok(!(await payer(editeur, [{ reservation_id: S5, montant: 10 }], await lot())).ok, "service sans net prévu : refusé");
+
+// ---- Ancien net payé (avant la migration) ------------------------------------------------------------------------------------------------------------
+const S6 = await service("Ancien essai", 500, { paye: 200 });
+const L6 = await lot();
+r = await payer(editeur, [{ reservation_id: S6, montant: 100 }], L6);
+n = await net(S6);
+ok(r.ok && n.net_paye === 300 && montants(n).join() === "200,100" && n.paye_versements[0].lot && n.paye_versements[0].lot !== L6, "ancien net payé de 200 : devient le premier versement, à sa date, avec un lot à lui");
+
+// ---- Annuler -----------------------------------------------------------------------------------------------------------------------------------------------
+r = await annuler(editeur, [S6], L6);
+n = await net(S6);
+ok(r.ok && n.net_paye === 200 && montants(n).join() === "200", "annuler le lot de 100 : seul ce versement part, l'ancien de 200 reste");
+r = await annuler(editeur, [S6], L6);
+ok(r.ok && (await net(S6)).net_paye === 200, "annuler deux fois le même lot : sans effet");
+r = await annuler(editeur, [S3, S4], LL);
+ok(r.ok && (await net(S3)).net_paye === null && (await net(S4)).net_paye === null && (await net(S4)).paye_versements === null, "annuler un lot de deux services : les deux repassent à payer, d'un bloc");
+r = await annuler(editeur, [S1], LA);
+n = await net(S1);
+ok(r.ok && n.net_paye === 500 && montants(n).join() === "250,250" && n.paye_lot === LB, "annuler le versement du milieu : les deux autres restent, le dernier versement redevient celui de B");
+r = await annuler(editeur, [S1]);
+n = await net(S1);
+ok(r.ok && n.net_paye === null && n.paye_le === null && n.paye_lot === null && n.paye_versements === null && n.net_prevu === 600, "annuler sans lot : tout ce qui dit payé s'efface, le net prévu reste");
+ok((await annuler(editeur, [S1])).ok && (await net(S1)).net_paye === null, "annuler un service déjà à payer : sans effet");
+
+// ---- Droits ----------------------------------------------------------------------------------------------------------------------------------------------------
+const LD = await lot();
+for (const [qui, nom] of [[comptable, "comptable (nets, sans écrire)"], [assistante, "assistante (écrire, sans nets)"], [ailleurs, "administratrice d'une autre organisation"]]) {
+  r = await payer(qui, [{ reservation_id: S3 }], LD);
+  ok(!r.ok && (await net(S3)).net_paye === null, `${nom} : payer est refusé, rien n'est écrit`);
+}
+await payer(editeur, [{ reservation_id: S3 }], LD);
+for (const [qui, nom] of [[comptable, "comptable"], [assistante, "assistante"], [ailleurs, "autre organisation"]]) {
+  r = await annuler(qui, [S3]);
+  ok(!r.ok && (await net(S3)).net_paye === 800, `${nom} : annuler est refusé, le paiement reste`);
+}
+ok(!(await payer(null, [{ reservation_id: S4 }], await lot())).ok && !(await annuler(null, [S3])).ok, "sans compte (anon) : les deux fonctions sont fermées");
+const journal = await un("select count(*)::int n from journal where table_name = 'reservations_nets' and user_id = $1 and cible = $2", [editeur, S3]);
+ok(journal.n >= 1, "le journal note le paiement au nom de la personne");
+
+// ---- Banque : un net rapproché ne s'annule pas, son service ne se supprime pas ------------------------------------------------------------------
+const NET3 = (await un("select id from reservations_nets where reservation_id = $1", [S3])).id;
+const CPT = (await un("insert into banque_comptes (organisation_id, entite_id, numero, devise) values ($1, $2, '1234567890', 'THB') returning id", [Z, SECRET])).id;
+const IMP = (await un("insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, empreinte, solde_debut, solde_fin) values ($1, $2, $3, '2026-11', 'pdf', repeat('a', 64), 1000, 200) returning id", [Z, SECRET, CPT])).id;
+const MVT = (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, 1, current_date - 1, -800, 200, 'm1') returning id", [IMP, CPT, Z, SECRET])).id;
+await db.query("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'net', $4, 800, 'personne', 'valide')", [Z, SECRET, MVT, NET3]);
+ok(refuse(await annuler(editeur, [S3]), "rapproché d'une ligne de banque") && (await net(S3)).net_paye === 800, "annuler un paiement rapproché : refusé, le paiement reste");
+ok(refuse(await annuler(editeur, [S3], LD), "rapproché d'une ligne de banque"), "annuler son lot : refusé aussi");
+ok(refuse(await essaie(editeur, "update reservations_nets set net_paye = 700 where reservation_id = $1", [S3]), "rapproché d'une ligne de banque"), "baisser le net payé dans la fiche du service : refusé");
+r = await essaie(editeur, "delete from reservations where id = $1", [S3]);
+ok(refuse(r, "rapproché d'une ligne de banque") && (await un("select count(*)::int n from reservations where id = $1", [S3])).n === 1, "supprimer le service rapproché : refusé (R404-10)");
+await db.query("update banque_rapprochements set statut = 'refuse' where cible_id = $1", [NET3]);
+ok((await annuler(editeur, [S3])).ok && (await net(S3)).net_paye === null, "rapprochement retiré : l'annulation passe");
+ok((await essaie(editeur, "delete from reservations where id = $1", [S4])).ok, "un service sans rapprochement se supprime comme avant");
+
+// ---- Banque, RB-03 : la garde protège LE versement rapproché, pas seulement le total ---------------------------------------------------------
+// Net de 600 payé en deux fois, 250 puis 350. La banque rapproche la sortie de 250.
+const S7 = await service("Deux versements essai", 600);
+const NET7 = (await un("select id from reservations_nets where reservation_id = $1", [S7])).id;
+const L250 = await lot();
+const L350 = await lot();
+await payer(editeur, [{ reservation_id: S7, montant: 250 }], L250, { note: "V-250" });
+await payer(editeur, [{ reservation_id: S7, montant: 350 }], L350, { note: "V-350" });
+// Avec la migration 255, une sortie validée sur un net où quelque chose est noté à la main attend une réponse, et rien ne se paie d'ici
+// là. Ce contrôle prouve la 236 : la personne répond « c'est le même argent » (la sortie est reliée, les montants de ces essais ne
+// changent pas), comme elle le ferait à l'écran. La réponse elle-même est prouvée dans verif-nets-suivi-banque-255.mjs.
+const memeArgent = async (resa) => essaie(editeur, "select * from nets_trancher_sorties($1, $2, true)", [resa, await vuDe(resa)]);
+const rapprocher = async (montant, rang) => {
+  const m = (await un("insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, montant, solde, empreinte) values ($1, $2, $3, $4, $5, current_date - 1, $6, 0, $7) returning id", [IMP, CPT, Z, SECRET, rang, -montant, "rb03-" + rang])).id;
+  const id = (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, $3, gen_random_uuid(), 'net', $4, $5, 'personne', 'valide') returning id", [Z, SECRET, m, NET7, montant])).id;
+  await memeArgent(S7);
+  return id;
+};
+const R250 = await rapprocher(250, 2);
+r = await annuler(editeur, [S7], L250);
+n = await net(S7);
+ok(refuse(r, "rapproché d'une ligne de banque") && n.net_paye === 600 && montants(n).join() === "250,350", "250 rapproché, 350 non : annuler le 250 est refusé, alors que 350 resteraient (RB-03)");
+r = await annuler(editeur, [S7]);
+ok(refuse(r, "rapproché d'une ligne de banque") && (await net(S7)).net_paye === 600, "annuler tout le service : refusé");
+r = await essaie(editeur, "update reservations_nets set net_paye = 500, paye_versements = null, paye_lot = null where reservation_id = $1", [S7]);
+ok(refuse(r, "rapproché d'une ligne de banque") && (await net(S7)).net_paye === 600, "réduire à la main le net payé à 500 : refusé, le versement de 250 ne se retrouverait plus");
+r = await annuler(editeur, [S7], L350);
+n = await net(S7);
+ok(r.ok && n.net_paye === 250 && montants(n).join() === "250" && n.paye_note === "V-250", "annuler le 350, non rapproché : accepté, le 250 reste avec sa référence");
+// Le service n'est plus soldé (250 notés sur 600) : la sortie de 250 pose maintenant la question, la personne répond.
+await memeArgent(S7);
+const L350b = await lot();
+r = await payer(editeur, [{ reservation_id: S7 }], L350b, { note: "V-350-B" });
+ok(r.ok && (await net(S7)).net_paye === 600, "payer de nouveau le solde de 350 sur un net rapproché en partie : accepté, rien n'est retiré");
+const R350 = await rapprocher(350, 3);
+for (const [l, quoi] of [[L250, "le 250"], [L350b, "le 350"], [null, "tout"]]) ok(refuse(await annuler(editeur, [S7], l), "rapproché d'une ligne de banque") && (await net(S7)).net_paye === 600, `tout est rapproché : annuler ${quoi} est refusé`);
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R350]);
+r = await annuler(editeur, [S7], L350b);
+ok(r.ok && (await net(S7)).net_paye === 250, "rapprochement du 350 rouvert : son annulation passe, le 250 toujours gardé");
+ok(refuse(await annuler(editeur, [S7], L250), "rapproché d'une ligne de banque"), "le 250 reste rapproché : toujours refusé");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R250]);
+r = await annuler(editeur, [S7], L250);
+ok(r.ok && (await net(S7)).net_paye === null, "rapprochement du 250 rouvert : l'annulation passe");
+// Deux versements du même montant, un seul rapproché : il doit en rester un, n'importe lequel (le rapprochement ne dit pas lequel).
+const La = await lot();
+const Lb = await lot();
+await payer(editeur, [{ reservation_id: S7, montant: 300 }], La);
+await payer(editeur, [{ reservation_id: S7, montant: 300 }], Lb);
+const R300 = await rapprocher(300, 4);
+ok((await annuler(editeur, [S7], La)).ok && (await net(S7)).net_paye === 300, "deux versements de 300, un rapproché : le premier s'annule, il en reste un");
+ok(refuse(await annuler(editeur, [S7], Lb), "rapproché d'une ligne de banque"), "le dernier versement de 300 ne s'annule plus");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R300]);
+await annuler(editeur, [S7]);
+// Un ancien net payé sans versement noté, rapproché pour une partie seulement (montant différent) : la règle du total s'applique.
+await db.query("update reservations_nets set net_paye = 600, paye_le = current_date - 9 where id = $1", [NET7]);
+const R200 = await rapprocher(200, 5);
+ok(refuse(await essaie(editeur, "update reservations_nets set net_paye = 400 where reservation_id = $1", [S7]), "rapproché d'une ligne de banque") && (await net(S7)).net_paye === 600, "ancien net de 600 rapproché pour 200 : baisser à 400 est refusé, on ne sait pas ce que la banque prouve (R404-18)");
+ok(refuse(await essaie(editeur, "update reservations_nets set net_paye = 100 where reservation_id = $1", [S7]), "rapproché d'une ligne de banque"), "baisser à 100 : refusé");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R200]);
+
+// ---- R404-18 : un rapprochement dont le montant ne correspond à aucun versement fige les versements du service -----------------------------
+await db.query("update reservations_nets set net_paye = null, paye_le = null where id = $1", [NET7]);
+const Lx = await lot();
+const Ly = await lot();
+await payer(editeur, [{ reservation_id: S7, montant: 250 }], Lx);
+await payer(editeur, [{ reservation_id: S7, montant: 350 }], Ly);
+const R200b = await rapprocher(200, 6);
+ok(refuse(await annuler(editeur, [S7], Lx), "rapproché d'une ligne de banque") && refuse(await annuler(editeur, [S7], Ly), "rapproché d'une ligne de banque") && (await net(S7)).net_paye === 600, "250 + 350, 200 rapprochés : ni le 250 ni le 350 ne s'annulent (R404-18)");
+// R404-17 : une écriture directe qui remplace les versements, même à la hausse, est refusée quand le versement rapproché ne s'y retrouve plus.
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R200b]);
+const R250c = await rapprocher(250, 7);
+ok(refuse(await essaie(editeur, "update reservations_nets set net_paye = 650, paye_versements = null, paye_lot = null where reservation_id = $1", [S7]), "rapproché d'une ligne de banque"), "écriture directe de 650 qui efface les versements : refusée, le 250 rapproché ne s'y retrouve plus (R404-17)");
+// RB-02 : ce que l'écran du dû lit pour montrer « sorti en banque » (banque_nets_sortis, migration 217). Rendu à qui lit déjà les nets.
+const sortisDe = async (qui, ent = SECRET) => { const x = await essaie(qui, "select net_id, montant::float8 montant from banque_nets_sortis($1)", [ent]); return x.ok ? x.rows : null; };
+const vus7 = (await sortisDe(editeur)) || [];
+ok(vus7.some((x) => x.net_id === NET7 && x.montant === 250), "banque_nets_sortis rend à l'éditrice les 250 sortis en banque pour ce net (noté payé 600 : l'écran garde 600, le plus grand)");
+ok(((await sortisDe(assistante)) || []).length === 0, "sans « partenaires.nets » : aucune sortie rendue, donc aucun montant à l'écran");
+ok(((await sortisDe(ailleurs)) || []).length === 0 && ((await sortisDe(editeur, ENT_A)) || []).length === 0, "autre organisation, ou entreprise d'une autre organisation : aucune sortie rendue");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R250c]);
+ok((await annuler(editeur, [S7])).ok && (await net(S7)).net_paye === null, "rapprochements rouverts : les versements s'annulent");
+
+// ---- R404-14 : annuler ce que la personne a vu, jamais tout ce qui est en base -----------------------------------------------------------------
+const S8 = await service("Écran périmé essai", 600);
+const LA1 = await lot();
+const LB1 = await lot();
+await payer(editeur, [{ reservation_id: S8, montant: 250 }], LA1, { note: "A-250" });
+// L'écran de A reste ouvert sur « payé 250 ». Un collègue paie le solde.
+await payer(collegue, [{ reservation_id: S8 }], LB1, { note: "B-350" });
+r = await annulerVu(editeur, [{ reservation_id: S8, vu: 250, lots: [LA1] }]);
+n = await net(S8);
+ok(refuse(r, "Ce service a changé depuis son affichage") && n.net_paye === 600 && montants(n).join() === "250,350", "écran resté sur 250, un collègue paie 350, « Annuler le paiement » : refusé, les 600 restent (avant : net payé 0)");
+ok(refuse(await annulerVu(editeur, [{ reservation_id: S8, vu: 600, lots: [] }]), "versements à retirer manquants") && refuse(await annulerVu(editeur, [{ reservation_id: S8, vu: 600 }]), "versements à retirer manquants"), "annuler sans désigner de versement : refusé, « tout » n'existe plus");
+ok(refuse(await annulerVu(editeur, [{ reservation_id: S8, lots: [LA1] }]), "net payé affiché manquant") && (await net(S8)).net_paye === 600, "annuler sans dire ce qu'on a vu : refusé");
+r = await annulerVu(editeur, [{ reservation_id: S8, vu: 600, lots: [LA1] }]);
+n = await net(S8);
+ok(r.ok && n.net_paye === 350 && n.paye_note === "B-350" && montants(n).join() === "350", "écran relu (600) : annuler le versement de 250 passe, celui du collègue reste");
+r = await annulerVu(editeur, [{ reservation_id: S8, vu: 600, lots: [LA1] }]);
+ok(r.ok && (await net(S8)).net_paye === 350, "la même annulation rejouée (versement déjà retiré) : sans effet, même avec un « vu » périmé");
+// Un lot de deux services dont un a changé : rien ne s'annule (tout ou rien).
+const S9 = await service("Écran périmé essai 2", 100);
+const LC1 = await lot();
+await payer(editeur, [{ reservation_id: S9 }], LC1);
+r = await annulerVu(editeur, [{ reservation_id: S9, vu: 100, lots: [LC1] }, { reservation_id: S8, vu: 250, lots: [LB1] }]);
+ok(refuse(r, "Ce service a changé depuis son affichage") && (await net(S9)).net_paye === 100 && (await net(S8)).net_paye === 350, "annulation de deux services dont un a changé : rien n'est annulé");
+
+// ---- R404-15 et R404-16 : réponse perdue, fenêtre corrigée ou rouverte -----------------------------------------------------------------------------
+const S10 = await service("Réponse perdue essai", 600);
+const LK = await lot();
+ok((await payer(editeur, [{ reservation_id: S10, montant: 250, vu: 0 }], LK)).ok, "premier envoi de 250 passé en base (la réponse se perd, l'écran croit toujours « payé 0 »)");
+ok(refuse(await payer(editeur, [{ reservation_id: S10, montant: 350, vu: 0 }], LK), "déjà enregistré avec un autre montant") && (await net(S10)).net_paye === 250, "même fenêtre, montant corrigé à 350 : refusé et dit, plus « enregistré » à tort (R404-15)");
+ok(refuse(await payer(editeur, [{ reservation_id: S10, montant: 250, vu: 0 }], LK, { date: "current_date - 2" }), "déjà enregistré avec un autre montant ou une autre date"), "même fenêtre, date corrigée : refusé");
+ok((await payer(editeur, [{ reservation_id: S10, montant: 250, vu: 0 }], LK)).ok && montants(await net(S10)).join() === "250", "même fenêtre, même envoi : sans effet");
+r = await payer(editeur, [{ reservation_id: S10, montant: 250, vu: 0 }], await lot());
+ok(refuse(r, "Ce service a changé depuis son affichage") && (await net(S10)).net_paye === 250, "fenêtre rouverte, clé neuve, 250 ressaisis sur un écran qui affiche 0 : refusé, 250 en base pour 250 sortis (avant : 500) (R404-16)");
+r = await essaie(editeur, "select * from nets_payer($1::jsonb, $2, current_date - 1)", [JSON.stringify([{ reservation_id: S10, montant: 100 }]), await lot()]);
+ok(refuse(r, "net payé affiché manquant"), "payer sans dire ce qu'on a vu : refusé");
+ok((await payer(editeur, [{ reservation_id: S10, vu: 250 }], await lot())).ok && (await net(S10)).net_paye === 600, "écran relu (250) : le solde passe");
+
+// ---- Écran Banque (PR 434, modifierNetSi) : un update direct des seules colonnes de commission, sous condition de ce qui a été lu ---------
+// Les gardes de la 236 n'écoutent que net_paye, paye_versements, paye_le et paye_lot : elles ne doivent ni refuser cet update ni toucher
+// au net payé. Et « ce que j'ai vu » (R404-14) ne compare que le net payé : une commission qui change ne périme pas l'écran de paiement.
+const S11 = await service("Commission et net essai", 600);
+const NET11 = (await un("select id from reservations_nets where reservation_id = $1", [S11])).id;
+const L11 = await lot();
+await payer(editeur, [{ reservation_id: S11, montant: 250 }], L11, { note: "N-250" });
+const R11 = (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, (select id from banque_mouvements where import_id = $3 limit 1), gen_random_uuid(), 'net', $4, 250, 'personne', 'valide') returning id", [Z, SECRET, IMP, NET11])).id;
+await memeArgent(S11);
+const colonnesNet = "net_prevu, net_paye, paye_le, paye_moyen, paye_note, paye_lot, paye_versements";
+const avant11 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET11]);
+// Comme modifierNetSi : par l'identifiant, seulement si les trois colonnes de commission sont encore celles lues.
+const modifierNetSi = (qui, id, lu, valeurs) => essaie(qui, `update reservations_nets set ${Object.keys(valeurs).map((k, i) => `${k} = $${i + 5}`).join(", ")}
+  where id = $1 and commission_prevue is not distinct from $2 and commission_recue is not distinct from $3 and commission_recue_le is not distinct from $4 returning id`, [id, lu.commission_prevue, lu.commission_recue, lu.commission_recue_le, ...Object.values(valeurs)]);
+const luCom = () => un("select commission_prevue, commission_recue, commission_recue_le from reservations_nets where id = $1", [NET11]);
+let lu11 = await luCom();
+r = await modifierNetSi(editeur, NET11, lu11, { commission_prevue: 120, commission_prevue_auto: 120 });
+ok(r.ok && r.rows.length === 1, `commission prévue posée sur un net payé ET rapproché en banque : les gardes de la 236 ne refusent pas (${r.err || "ok"})`);
+lu11 = await luCom();
+r = await modifierNetSi(editeur, NET11, lu11, { commission_recue: 120, commission_recue_le: "2026-11-30", commission_partielle_le: null, commission_ecart_motif: null, commission_ecart_note: null });
+ok(r.ok && r.rows.length === 1, `commission reçue et sa date : acceptées (${r.err || "ok"})`);
+const apres11 = await un(`select ${colonnesNet} from reservations_nets where id = $1`, [NET11]);
+ok(JSON.stringify(apres11) === JSON.stringify(avant11), "net prévu, net payé, date, moyen, référence, lot et versements : identiques avant et après, rien n'est recalculé");
+r = await modifierNetSi(editeur, NET11, lu11, { commission_recue: 999 });
+ok(r.ok && r.rows.length === 0, "sa règle « ce que j'ai lu » tient : une lecture périmée de la commission ne change aucune ligne");
+// Les deux règles sur la même ligne, dans les deux ordres : aucune ne bloque l'autre.
+r = await payer(editeur, [{ reservation_id: S11, vu: 250 }], await lot(), { note: "N-350" });
+ok(r.ok && (await net(S11)).net_paye === 600, "payer avec « vu 250 » après un changement de commission : accepté, le net payé n'avait pas bougé");
+r = await modifierNetSi(editeur, NET11, await luCom(), { commission_recue: 100, commission_recue_le: "2026-12-01" });
+ok(r.ok && r.rows.length === 1 && (await net(S11)).net_paye === 600, "changer la commission après un paiement : accepté, le net payé reste 600");
+const com11 = await un("select commission_prevue::float8 p, commission_recue::float8 r, commission_recue_le::text le from reservations_nets where id = $1", [NET11]);
+ok(com11.p === 120 && com11.r === 100 && com11.le === "2026-12-01", "nets_payer n'a touché aucune colonne de commission");
+ok(refuse(await annuler(editeur, [S11], L11), "rapproché d'une ligne de banque"), "la garde tient toujours sur le versement rapproché");
+// Un update qui toucherait aussi le net payé reste gardé : la garde ne dépend pas de la présence d'une colonne de commission.
+r = await essaie(editeur, "update reservations_nets set commission_recue = 90, net_paye = 100 where id = $1", [NET11]);
+ok(refuse(r, "rapproché d'une ligne de banque") && (await net(S11)).net_paye === 600, "un update qui baisserait aussi le net payé d'un net rapproché : refusé en entier");
+// Suppression : sans rapprochement validé, la ligne part avec son service, commission comprise.
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R11]);
+ok((await essaie(editeur, "delete from reservations where id = $1", [S11])).ok, "service sans rapprochement validé : supprimé, la garde de suppression ne regarde pas les commissions");
+
+// ---- Migration 221 à venir de la Banque : un déclencheur de banque_rapprochements écrit des colonnes de commission sur le net ----------
+// Simulée ici par un déclencheur d'essai : il écrit commission_recue, commission_recue_le et commission_partielle_le, jamais net_paye,
+// depuis un autre déclencheur (profondeur supérieure à 1 dans ceux de reservations_nets) et sans session (auth.uid() vide). Les gardes
+// de la 236 doivent le laisser passer et ne rien recalculer du net payé.
+const S12 = await service("Commission par déclencheur essai", 600);
+const NET12 = (await un("select id from reservations_nets where reservation_id = $1", [S12])).id;
+const L12 = await lot();
+await payer(editeur, [{ reservation_id: S12, montant: 250 }], L12, { note: "D-250" });
+const R12 = (await un("insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, montant, origine, statut) values ($1, $2, (select id from banque_mouvements where import_id = $3 limit 1), gen_random_uuid(), 'net', $4, 250, 'personne', 'propose') returning id", [Z, SECRET, IMP, NET12])).id;
+await db.exec(`
+  create table essai_profondeurs (ou text, profondeur int, session uuid);
+  create function essai_commission_par_declencheur() returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+  begin
+    insert into essai_profondeurs values ('rapprochement', pg_trigger_depth(), auth.uid());
+    update reservations_nets set commission_recue = 75, commission_recue_le = current_date - 1, commission_partielle_le = null where id = new.cible_id;
+    return new;
+  end $f$;
+  create trigger essai_commission after update of statut on banque_rapprochements for each row when (new.statut = 'valide') execute function essai_commission_par_declencheur();
+  create function essai_note_profondeur() returns trigger language plpgsql as $f$
+  begin insert into essai_profondeurs values ('net', pg_trigger_depth(), auth.uid()); return new; end $f$;
+  create trigger essai_profondeur before update on reservations_nets for each row execute function essai_note_profondeur();
+`);
+// Depuis le suivi de la Banque, valider relie le versement de 250 au rapprochement (deux clés en plus dans le versement) : on compare le fond.
+const fondNet = `net_prevu, net_paye, paye_le, paye_moyen, paye_note, paye_lot, (select jsonb_agg(jsonb_build_object('d', v -> 'date', 'm', v -> 'montant', 'l', v -> 'lot')) from jsonb_array_elements(paye_versements) v) versements`;
+const avant12 = await un(`select ${fondNet} from reservations_nets where id = $1`, [NET12]);
+// Sans session : comme un déclencheur lancé par une fonction de service, ou par une tâche.
+let erreur12 = null;
+try { await db.query("update banque_rapprochements set statut = 'valide' where id = $1", [R12]); } catch (e) { erreur12 = e.message; }
+await memeArgent(S12);
+ok(erreur12 === null, `le déclencheur écrit la commission sur un net payé et rapproché : aucune garde de la 236 ne refuse (${erreur12 || "ok"})`);
+const prof = (await db.query("select ou, profondeur, session from essai_profondeurs order by profondeur")).rows;
+ok(prof.some((x) => x.ou === "net" && x.profondeur > 1 && x.session === null), `l'écriture arrive bien d'un déclencheur, profondeur ${(prof.find((x) => x.ou === "net") || {}).profondeur}, sans session`);
+const apres12 = await un(`select ${fondNet} from reservations_nets where id = $1`, [NET12]);
+ok(JSON.stringify(apres12) === JSON.stringify(avant12), "net prévu, net payé, date, moyen, référence, lot et versements : identiques, rien n'est recalculé");
+const com12 = await un("select commission_recue::float8 r, commission_recue_le is not null le from reservations_nets where id = $1", [NET12]);
+ok(com12.r === 75 && com12.le === true, "la commission reçue et sa date sont écrites");
+ok(refuse(await annuler(editeur, [S12], L12), "rapproché d'une ligne de banque") && (await net(S12)).net_paye === 250, "après cette écriture, la garde tient toujours : le versement rapproché ne s'annule pas");
+ok((await payer(editeur, [{ reservation_id: S12, vu: 250 }], await lot())).ok && (await net(S12)).net_paye === 600, "et « ce que j'ai vu » n'est pas périmé par elle : le solde se paie avec vu 250");
+// Le même déclencheur qui écrirait AUSSI le net payé à la baisse serait refusé, session ou non : la garde ne regarde pas qui écrit.
+await db.exec(`create or replace function essai_commission_par_declencheur() returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+  begin update reservations_nets set commission_recue = 80, net_paye = 100 where id = new.cible_id; return new; end $f$;`);
+await db.query("update banque_rapprochements set statut = 'propose' where id = $1", [R12]);
+let refus12 = null;
+try { await db.query("update banque_rapprochements set statut = 'valide' where id = $1", [R12]); } catch (e) { refus12 = e.message; }
+ok(/rapproché d'une ligne de banque/.test(refus12 || "") && (await net(S12)).net_paye === 600, "un déclencheur qui baisserait le net payé sous le rapproché : refusé comme pour une personne, rien n'est écrit");
+await db.exec("drop trigger essai_commission on banque_rapprochements; drop trigger essai_profondeur on reservations_nets; drop function essai_commission_par_declencheur(); drop function essai_note_profondeur(); drop table essai_profondeurs;");
+await db.query("update banque_rapprochements set statut = 'refuse' where id = $1", [R12]);
+
+// ---- Module Banque retiré sans le retour de la 236 : les gardes se taisent, les nets s'écrivent toujours ------------------------------------
+await db.exec("begin; alter table banque_rapprochements rename to banque_rapprochements_absente;");
+const sansBanque = await essaie(editeur, "update reservations_nets set net_paye = 50 where reservation_id = $1", [S7]);
+await db.exec("rollback;");
+ok(sansBanque.ok, "table des rapprochements absente : baisser un net payé ne lève pas d'erreur de la garde");
+
+// ---- Retour puis migration rejouée ------------------------------------------------------------------------------------------------------------------------------
+// Règle des retours : celui de la 255 (qui redéfinit nets_payer et la garde de la 236) passe avant celui de la 236.
+const avant = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s from reservations_nets");
+horsEtatFinal("retour de la 255 puis retour arrière et rejeu de la migration 236", 1);
+await db.exec(lire(RETOUR_SUIVI));
+await db.exec(lire(RETOUR)); await db.exec(lire(RETOUR));
+const apresRetour = await un("select count(*)::int n, coalesce(sum(net_paye), 0)::float8 s, (select count(*)::int from pg_proc where proname in ('nets_payer', 'nets_annuler_paiement', 'nets_versements', 'nets_garde_rapprochement', 'nets_garde_suppression')) f, (select count(*)::int from information_schema.columns where table_name = 'reservations_nets' and column_name in ('paye_moyen', 'paye_note', 'paye_lot', 'paye_versements')) c from reservations_nets");
+ok(apresRetour.n === avant.n && apresRetour.s === avant.s && apresRetour.f === 0 && apresRetour.c === 0, "retour rejoué deux fois : fonctions et colonnes retirées, montants payés et lignes intacts");
+await db.exec(lire(NOTRE)); await db.exec(lire(NOTRE));
+await db.exec(lire(SUIVI));
+ok((await payer(editeur, [{ reservation_id: S3, montant: 1 }], await lot())).ok, "migrations rejouées après le retour : payer fonctionne");
+
+console.log(echecs ? `\n${echecs} échec(s).` : "\nTout est bon.");
+process.exit(echecs ? 1 : 0);

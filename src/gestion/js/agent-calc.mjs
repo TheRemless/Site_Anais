@@ -7,6 +7,7 @@
 import { souvenirDuResultat } from "./agent-memoire.mjs";
 import { reglesReponse } from "./defauts.mjs";
 import { siegesLus, siegesTotal, detailsAvecSieges, siegesAChoisir as siegesAChoisirCalc } from "./sieges-calc.mjs";
+import { decisionsDe } from "./decisions-champs.mjs";
 
 // L'agent est proposé quand l'entreprise l'a allumé (Réglages), indépendamment de l'assistant de « Coller une demande » ; l'écran vérifie en
 // plus que le rôle peut lire les tarifs et écrire des dossiers.
@@ -98,6 +99,12 @@ export function listeConversations(conversations = [], { enAttente = new Map(), 
     .sort((a, b) => String(b.maj_le).localeCompare(String(a.maj_le)));
 }
 
+// Créer un formateur de date coûte plus que l'utiliser mille fois : un par langue, gardé (la liste WhatsApp en demandait un par ligne).
+const JOUR_MOIS = new Map();
+const jourMois = (locale) => {
+  if (!JOUR_MOIS.has(locale)) JOUR_MOIS.set(locale, new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "Asia/Bangkok" }));
+  return JOUR_MOIS.get(locale);
+};
 // « 14:05 » aujourd'hui, « hier », sinon la date courte. `maintenant` : pour les tests.
 export function quand(iso, { maintenant = new Date(), langue = "fr" } = {}) {
   const d = new Date(iso);
@@ -105,7 +112,7 @@ export function quand(iso, { maintenant = new Date(), langue = "fr" } = {}) {
   const jour = (x) => new Date(x.getTime() + 7 * 3600000).toISOString().slice(0, 10);
   if (jour(d) === jour(maintenant)) return new Date(d.getTime() + 7 * 3600000).toISOString().slice(11, 16);
   if (jour(new Date(maintenant.getTime() - 86400000)) === jour(d)) return langue === "en" ? "yesterday" : "hier";
-  return d.toLocaleDateString(langue === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short", timeZone: "Asia/Bangkok" });
+  return jourMois(langue === "en" ? "en-GB" : "fr-FR").format(d);
 }
 
 // ---- Cartes ---------------------------------------------------------------------------------------------------------------------
@@ -143,9 +150,15 @@ export function lieuxExiges(s = {}, { prestations = [], taxi = false } = {}) {
   const p = o && o.genre === "prestation" ? prestations.find((x) => x.id === o.id) || null : null;
   // Espace unifié : l'entreprise du service décide (un tour de Secret dans une carte mixte n'est pas une course).
   const course = s && s.entreprise ? s.entreprise === "taxi" : taxi;
-  const transfert = !o || o.genre === "trajet" || !!(p && p.famille === "transfert");
-  if (transfert || (course && !(p && p.famille === "excursion"))) return { pickup: true, dropoff: true };
-  return course ? { pickup: true, dropoff: false } : { pickup: false, dropoff: false };
+  // Une activité (excursion, bateau, tour) : la dépose est le pickup, jamais à remplir (Jérémy, 04.12.2026). La fonction pose `activite`.
+  // Jamais un trajet ni un transfert du catalogue, ni un service hors catalogue d'une entreprise de courses (outils.js, estActivite).
+  const transfertSur = !!o && (o.genre === "trajet" || !!(p && p.famille === "transfert"));
+  const activite = !transfertSur && (!!(p && p.famille === "excursion") || (!!(s && s.activite === true) && !(course && !o)));
+  const transfert = transfertSur || (!o && !activite);
+  // Retour au point de départ (décidé sur la carte) : pas de dépose, le chauffeur ramène le client à son pickup.
+  if (s && s.sens === "retour_depart") return { pickup: transfert || course || !o, dropoff: false };
+  if (transfert || (course && !activite)) return { pickup: true, dropoff: true };
+  return { pickup: course || !o, dropoff: false };
 }
 // Les lieux qui manquent, service par service : [{ index, pickup, dropoff }] (vrai : à remplir). Une carte décidée ou une course : rien.
 export function lieuxManquants(carte, options = {}) {
@@ -192,6 +205,7 @@ export function propositionDepuisCarte(donnees = {}) {
   return {
     client: { nom: c.nom || "", telephone: c.telephone || "", hotel: c.hotel || "", langue: c.langue || "", adultes: donnees.adultes || 0, enfants: donnees.enfants || 0, ages_enfants: [], bebes: donnees.bebes || 0 },
     services: (donnees.services || []).map((s) => ({
+      activite: s.activite === true,
       texte: s.texte || s.libelle || "",
       date: s.date || "",
       heure: s.heure_pickup || "",
@@ -210,6 +224,10 @@ export function propositionDepuisCarte(donnees = {}) {
       vers: sansLien(s.vers),
       prive: true,
       hors_catalogue: !s.offre,
+      // Le partenaire nommé d'un service hors catalogue (09.12.2026) : il devient celui de la ligne, donc de la réservation et de son règlement.
+      partenaire_id: !s.offre && s.partenaire_id ? s.partenaire_id : null,
+      // Les quatre décisions de la carte (lot D) : la fiche les montre et les écrit telles quelles. Leur présence dit « service d'une carte ».
+      decisions: decisionsDe(s),
       offre: s.offre || null,
       alternatives: [],
       confiance: s.offre ? "haute" : "moyenne",
@@ -251,18 +269,19 @@ function detailsDeCarte(s) {
   const depose = sansLien(s.vers);
   const options = optionsDeLaCarte(s);
   const details = detailsAvecSieges(
-    { ...(options.length ? { options } : {}), ...(depose ? { drop_off: depose } : {}), ...(s.vol ? { vol: s.vol } : {}), ...(bagagesCarte(s) ? { bagages: bagagesCarte(s) } : {}), ...(String(s.remarque_voucher || "").trim() ? { remarques: String(s.remarque_voucher).trim() } : {}), ...(s.origine_prix === "client_non_corrige" ? { prix_origine: "client_non_corrige" } : {}) },
+    // Une activité hors catalogue garde son voucher d'activité (comme la carte « dossier ») : « taxi » dans le libellé n'en fait pas un transfert.
+    { ...(s.activite === true && !s.offre ? { modele_voucher: "activite" } : {}), ...(options.length ? { options } : {}), ...(depose ? { drop_off: depose } : {}), ...(s.vol ? { vol: s.vol } : {}), ...(bagagesCarte(s) ? { bagages: bagagesCarte(s) } : {}), ...(String(s.remarque_voucher || "").trim() ? { remarques: String(s.remarque_voucher).trim() } : {}), ...(s.origine_prix === "client_non_corrige" ? { prix_origine: "client_non_corrige" } : {}) },
     siegesDeCarte(s),
   );
   return Object.keys(details).length ? { details } : {};
 }
-// Le partenaire d'une course de Taxi ajoutée par carte : celui de sa ligne du catalogue s'il en a un, sinon le chauffeur réglé de l'entreprise
-// (`defaut`, partenaireDeTaxi). Hors mode taxi : aucun. Rend un id ou null.
+// Le partenaire d'un service ajouté par carte « reservation » : celui de sa ligne du catalogue s'il en a un ; chez Taxi, sinon, le chauffeur réglé
+// de l'entreprise (`defaut`, partenaireDeTaxi) ; hors catalogue, sinon, le partenaire nommé par la carte (10.12.2026 : un service ajouté perdait
+// son partenaire et se payait « chez nous », alors que la carte « dossier » et l'ajout à la main le gardent). Rien n'est deviné. Rend un id ou null.
 export function chauffeurCarte(service = {}, { taxi = false, defaut = null, prestations = [], trajets = [] } = {}) {
-  if (!taxi) return null;
   const o = (service && service.offre) || null;
   const ligne = o ? (o.genre === "trajet" ? trajets : prestations).find((x) => x && x.id === o.id) : null;
-  return (ligne && ligne.partenaire_id) || (defaut && defaut.id) || null;
+  return (ligne && ligne.partenaire_id) || (taxi && defaut && defaut.id) || (!o && service && service.partenaire_id) || null;
 }
 // Payée sur place ? Toute course de Taxi, ou un partenaire dont le mode de règlement par défaut est « sur place » (operations-calc.mjs,
 // modeParDefaut, passé par `modeDe`).
@@ -658,13 +677,66 @@ export function dossiersDeLaCarte(carte, { conv = null, dossiers = [], cartes = 
 // Ce qui manque à une carte « dossier » pour se créer d'un geste (audit produit AS-08, 29.11.2026) : la fiche refuse un nouveau client sans
 // nom et un service hors catalogue sans prix (demande.mjs, « Indiquez le nom du client », « Indiquez le prix du transfert privé »). La carte
 // le dit avant le clic, ouvre la fiche sur le champ et ne compte pas dans « Tout valider ». Rend [{ champ: "nom" } | { champ: "prix", i }].
+// Un prix refusé par la fonction sur un service du catalogue : à la validation, le dossier prenait le prix du catalogue sans le dire
+// (04.12.2026). La carte est « à compléter » : la fiche montre le prix avant de créer.
+const PRIX_REFUSES = ["prix_non_tape", "prix_egal_net", "prix_sous_net", "prix_client_sans_net"];
+export const prixRefuse = (s) =>
+  !!s && ((s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "") && (s.avertissements || []).some((a) => PRIX_REFUSES.includes(a))) || (s.options || []).some((o) => o && o.refuse === true));
+// Une carte « dossier » en attente que la suivante refait (09.12.2026, une même discussion : trois cartes pour le même dossier après trois
+// essais). Même client et chaque service de l'ancienne (même offre ou même texte, même jour) repris par la plus récente, qui n'est pas écartée :
+// seule la dernière se valide, comme pour les cartes d'argent. Un autre jour, un autre service ou un autre client ne remplace rien.
+// `toutes` : les cartes de la discussion, dans l'ordre.
+const simple = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const clesServices = (d) => (Array.isArray(d && d.services) ? d.services : []).map((s) => `${(s && s.offre && s.offre.id) || simple(s && (s.texte || s.libelle))}|${(s && s.date) || ""}`);
+export function dossierRemplace(c, toutes = []) {
+  if (!c || c.genre !== "dossier" || c.statut !== "proposee" || !c.donnees || c.donnees.course) return false;
+  const nom = simple(c.donnees.client && c.donnees.client.nom);
+  const siennes = clesServices(c.donnees);
+  if (!nom || !siennes.length || siennes.some((k) => k.startsWith("|"))) return false;
+  const i = toutes.findIndex((x) => x && x.id === c.id);
+  if (i < 0) return false;
+  return toutes.slice(i + 1).some((x) => {
+    if (!x || x.genre !== "dossier" || x.statut === "ecartee" || !x.donnees || x.donnees.course) return false;
+    if (simple(x.donnees.client && x.donnees.client.nom) !== nom) return false;
+    // Deux clients de même prénom : un téléphone ou un hôtel connu des deux côtés et différent dit deux personnes.
+    const a = c.donnees.client || {};
+    const b = x.donnees.client || {};
+    const tel = (t) => String(t || "").replace(/\D/g, "");
+    if ((tel(a.telephone) && tel(b.telephone) && tel(a.telephone) !== tel(b.telephone)) || (simple(a.hotel) && simple(b.hotel) && simple(a.hotel) !== simple(b.hotel))) return false;
+    const siennes2 = clesServices(x.donnees);
+    return siennes.every((k) => siennes2.includes(k));
+  });
+}
+// Deux cartes en attente pour un même service (relecture argent du 10.12.2026 : une carte refaite sans un service, avec une autre date, ou
+// affichée après sa correction restait validable, et « Tout valider » créait deux fois). Même client (carte « dossier ») ou même dossier
+// (carte « reservation »), un service au même tarif ou au même texte. L'aller et le retour (lieux inversés) ne sont pas un doublon. Les deux
+// cartes le disent et se valident une par une.
+const bouts = (s) => [simple(s.lieu_pickup || s.de), simple(s.vers)];
+const memeServiceDe = (a, b) => {
+  const [ad, av] = bouts(a);
+  const [bd, bv] = bouts(b);
+  if (ad && av && ad === bv && av === bd && ad !== av) return false;
+  return !!((a.offre && b.offre && a.offre.id === b.offre.id) || (simple(a.texte || a.libelle) && simple(a.texte || a.libelle) === simple(b.texte || b.libelle)));
+};
+const servicesDe = (c) => (c.genre === "reservation" ? [c.donnees.service, c.donnees.retour] : c.donnees.services || []).filter(Boolean);
+const memeCible = (a, b) => (a.genre === "reservation" ? a.donnees.dossier_id === b.donnees.dossier_id : !!simple(a.donnees.client && a.donnees.client.nom) && simple(a.donnees.client && a.donnees.client.nom) === simple(b.donnees.client && b.donnees.client.nom));
+export function doublonPossible(c, toutes = []) {
+  if (!c || !["dossier", "reservation"].includes(c.genre) || c.statut !== "proposee" || !c.donnees || c.donnees.course) return false;
+  return toutes.some((x) => x && x.id !== c.id && x.genre === c.genre && x.statut !== "ecartee" && x.donnees && !x.donnees.course && !dossierRemplace(x, toutes) && memeCible(c, x) && servicesDe(c).some((a) => servicesDe(x).some((b) => memeServiceDe(a, b))));
+}
+// Les prix égaux à un net qu'une carte porte : le bouton les nomme, « Tout valider » ne la prend pas.
+export const prixAConfirmer = (donnees) => {
+  const d = donnees || {};
+  const services = Array.isArray(d.services) ? d.services : d.service ? [d.service] : [];
+  return [...services.flatMap((s) => [s && s.confirmer ? s.prix : null, ...((s && s.options) || []).map((o) => (o && o.confirmer ? o.prix : null))]), d.option && d.option.confirmer ? d.option.prix : null].filter((x) => x !== null && x !== undefined);
+};
 export function manquesDossier(donnees) {
   const d = donnees || {};
   const manques = [];
   const client = d.client || {};
   if (!d.client_id && !client.id && !String(client.nom || "").trim()) manques.push({ champ: "nom" });
   (d.services || []).forEach((s, i) => {
-    if (s && !s.offre && s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "")) manques.push({ champ: "prix", i });
+    if (prixRefuse(s) || (s && !s.offre && s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === ""))) manques.push({ champ: "prix", i });
   });
   return manques;
 }

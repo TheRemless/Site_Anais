@@ -19,7 +19,8 @@ import { debutMois } from "../assistant/budget.js";
 import { depasseLimiteDuJour, libererQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { ErreurXls, lireXls } from "./xls.js";
 import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
-import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, ligneJournal, messagePartiel, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
+import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, resteDesMouvements, couplesValides, serviceActif, ligneJournal, messagePartiel, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
+import { choisirSouvenirs } from "../agent/memoire.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
 import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide, sceller } from "./secret.js";
 
@@ -310,6 +311,10 @@ Deno.serve(async (req) => {
       const an = await sb.rpc("banque_import_remplacer", { p_ancien: r.dejaImporte.id, p_nouveau: imp.data.id });
       if (an.error) {
         await retirerNouveau();
+        // Migration 255 : l'ancien relevé concerne un service dont la personne ne voit pas les prix nets. Rien n'a été écrit.
+        if (an.error.code === "42501") return json({ erreur: /prix nets/.test(an.error.message || "") ? "nets_invisibles" : "droit" }, 403);
+        // Un collègue validait ou annulait ce relevé au même instant (R465-D01) : la base a tout annulé, la personne recommence.
+        if (["40P01", "40001"].includes(an.error.code)) return json({ erreur: "occupe" }, 409);
         return json({ erreur: "base" }, 500);
       }
     }
@@ -335,18 +340,18 @@ Deno.serve(async (req) => {
     const [mv, pai, nets, connues, cats, prives, reps, deja, refusees, regl, resumes] = await Promise.all([
       sb.from("banque_mouvements").select("id, rang, date, heure, code, description, montant, contrepartie, frais_de").eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "a_expliquer").order("rang"),
       toutLire(() => sb.from("paiements").select("id, entite_id, dossier_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").in("entite_id", idsEntites).gte("date", debut).lte("date", fin).gt("montant", 0).order("id"), 2000),
-      toutLire(() => sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).order("id"), 3000),
+      toutLire(() => sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(statut, date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref, annule))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).order("id"), 3000),
       sb.from("banque_contreparties").select("banque, compte, nom_cle, nom, genre, client_id, partenaire_id, categorie, libelle").eq("organisation_id", compte.organisation_id),
       sb.from("banque_categories").select("cle, libelle").eq("organisation_id", compte.organisation_id).eq("actif", true).order("ordre"),
       sb.from("partenaires_prives").select("partenaire_id, entite_id, banque, partenaires(nom)").in("entite_id", idsEntites),
       sb.from("banque_questions").select("question, reponse").eq("statut", "repondue").eq("organisation_id", compte.organisation_id).order("repondu_le", { ascending: false }).limit(40),
-      // Clé de service : les montants déjà validés comptent aussi pour les lignes masquées à cette personne (salaires, migration 213).
-      toutLire(() => admin.from("banque_rapprochements").select("id, cible, cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id).order("id"), 50000),
+      // Clé de service : les montants déjà validés, et ceux proposés qui attendent encore la personne, comptent aussi pour les lignes masquées à cette personne (salaires, migration 213).
+      toutLire(() => admin.from("banque_rapprochements").select("id, mouvement_id, lot, cible, cible_id, montant, statut, banque_mouvements(montant)").in("statut", ["valide", "propose"]).eq("organisation_id", compte.organisation_id).order("id"), 50000),
       // Ce que la personne a déjà refusé pour ce relevé : ni les règles ni l'IA ne le proposent de nouveau.
       sb.from("banque_rapprochements").select("mouvement_id, cible, cible_id, categorie, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "refuse").eq("banque_mouvements.import_id", importId),
       // Les devises (clé de service : un code à trois lettres, jamais montré) : celle de l'entreprise, et celle du dossier pour un paiement. Une
       // fiche dans une autre devise que le compte n'est ni proposée ni envoyée à l'IA ; la base la refuserait (migration 217).
-      admin.from("reglages").select("entite_id, devise:valeur->>devise").in("entite_id", idsEntites),
+      admin.from("reglages").select("entite_id, devise:valeur->>devise, memoire:valeur->assistant_voix->>memoire").in("entite_id", idsEntites),
       toutLire(() => admin.from("dossiers_resume").select("dossier_id, devise").in("entite_id", idsEntites).not("devise", "is", null).order("dossier_id"), 50000),
     ]);
     const erreurs = [mv, pai, connues, cats, deja, refusees, regl, resumes].find((x) => x.error);
@@ -357,28 +362,38 @@ Deno.serve(async (req) => {
     // Par sorte et fiche : un net et une commission partagent l'identifiant de reservations_nets (relecture R407-04).
     const dejaMap = dejaRapproche(deja.data || []);
     // Sans le droit des nets dans une entreprise, ses nets ne se lisent pas (RLS) : la liste est simplement plus courte.
-    const lesNets = nets.error ? [] : nets.data || [];
+    const tousNets = nets.error ? [] : nets.data || [];
+    const lesNets = tousNets.filter((n: any) => serviceActif(n.reservations));
+    const annulees = tousNets.filter((n: any) => !serviceActif(n.reservations)).flatMap((n: any) => [`net:${n.id}`, `commission:${n.id}`]);
     const candidats = preparerCandidats({
       devise: compte.devise,
       paiements: (pai.data || []).map((p: any) => ({ devise: devDossier.get(p.dossier_id) || devEnt.get(p.entite_id) || "", id: p.id, entite_id: p.entite_id, entreprise: nomEnt.get(p.entite_id) || "", date: p.date, montant: p.montant, moyen: p.moyen, dossier: p.dossiers?.ref || "", client: [p.dossiers?.clients?.prenom, p.dossiers?.clients?.nom].filter(Boolean).join(" "), client_id: p.dossiers?.client_id || null })),
       nets: lesNets.filter((n: any) => n.net_paye || n.net_prevu).map((n: any) => ({ devise: devEnt.get(n.entite_id) || "", id: n.id, entite_id: n.entite_id, entreprise: nomEnt.get(n.entite_id) || "", partenaire: n.reservations?.partenaires?.nom || "", partenaire_id: n.reservations?.partenaire_id || null, prestation: n.reservations?.libelle || "", dossier: n.reservations?.dossiers?.ref || "", date_service: n.reservations?.date_service || "", net_prevu: n.net_prevu, net_paye: n.net_paye, paye_le: n.paye_le })),
       commissions: lesNets.filter((n: any) => n.commission_recue || n.commission_prevue).map((n: any) => ({ devise: devEnt.get(n.entite_id) || "", id: n.id, entite_id: n.entite_id, entreprise: nomEnt.get(n.entite_id) || "", partenaire: n.reservations?.partenaires?.nom || "", partenaire_id: n.reservations?.partenaire_id || null, prestation: n.reservations?.libelle || "", dossier: n.reservations?.dossiers?.ref || "", date_service: n.reservations?.date_service || "", commission_prevue: n.commission_prevue, commission_recue: n.commission_recue, commission_recue_le: n.commission_recue_le })),
       deja: dejaMap,
+      annulees,
     });
     const comptesPartenaires = (prives.error ? [] : prives.data || []).map((p: any) => ({ partenaire_id: p.partenaire_id, partenaire: p.partenaires?.nom || "", chiffres: chiffresDe(p.banque) })).filter((p: any) => p.chiffres);
-    const mouvements = (mv.data || []).map((m: any) => ({ ...m, montant: Number(m.montant) }));
+    const mouvements = resteDesMouvements((mv.data || []).map((m: any) => ({ ...m, montant: Number(m.montant) })), deja.data || []);
     const dejaRefusees = new Set((refusees.data || []).map((x: any) => cleRefus(x.mouvement_id, x.cible, x.cible_id || x.categorie)));
-    const { propositions, restants, utilise } = reglesDuCode({ mouvements, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], refusees: dejaRefusees });
+    // Ni refusé, ni déjà validé en partie sur le même mouvement : l'écran bloquerait la proposition et l'IA ne recevrait plus le virement.
+    const interdits = new Set([...dejaRefusees, ...couplesValides(deja.data || [])]);
+    const { propositions, restants, utilise } = reglesDuCode({ mouvements, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], refusees: interdits });
     let ia: any = { propositions: [], questions: [], ecartes: [] };
     let statutIa = "sans_ia";
     if (avecIa && restants.length) {
       const refus = await controlerBudget();
       if (refus) return { reponse: refus };
       const aEnvoyer = restants.slice(0, MAX_MOUVEMENTS_IA).map((m: any, i: number) => ({ ...m, ref: `M${i + 1}` }));
-      const prompt = promptRapprochement({ mouvements: aEnvoyer, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], reponses: reps.data || [], devise: compte.devise, periode, refusees: dejaRefusees });
+      // Ce que l'équipe a expliqué à l'Assistant sert aussi ici. Lu avec la session (la base vérifie les droits) ; sans eux ou sans la table, rien.
+      // Une mémoire éteinte pour une entreprise n'est pas relue ici non plus.
+      const eteintes = new Set((regl.data || []).filter((x: any) => x.memoire === "false").map((x: any) => x.entite_id));
+      const memo = await sb.rpc("memoire_pour_assistant", { p_entites: idsEntites.filter((id: string) => !eteintes.has(id)), p_clients: [], p_habitudes: true }).then((r: any) => r, () => ({ error: true }));
+      const souvenirs = memo.error ? [] : choisirSouvenirs((memo.data || []).filter((x: any) => !x.client_id));
+      const prompt = promptRapprochement({ mouvements: aEnvoyer, candidats, connues: connues.data || [], comptesPartenaires, categories: cats.data || [], reponses: reps.data || [], souvenirs, devise: compte.devise, periode, refusees: dejaRefusees });
       const { lu } = await appelerClaude("banque", parametresAppel(prompt));
       statutIa = lu.ok ? "ok" : lu.statut;
-      if (lu.ok) ia = validerRapprochement(lu.valeur, { mouvements: aEnvoyer, candidats, categories: cats.data || [], utilise, refusees: dejaRefusees });
+      if (lu.ok) ia = validerRapprochement(lu.valeur, { mouvements: aEnvoyer, candidats, categories: cats.data || [], utilise, refusees: interdits });
     }
     // Écriture : un lot par proposition, puis le statut « propose » sur les mouvements concernés.
     const lignes: any[] = [];

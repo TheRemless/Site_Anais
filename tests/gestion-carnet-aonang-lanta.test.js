@@ -39,8 +39,8 @@ const prestations = [
   // Koh Lanta : les tranches des bateaux privés du site Secret, à des prix fictifs ; groupe et enfants à un tarif fictif.
   ...[["4-islands", "private-longtail", { "1 to 2 people": 6110, "3 to 4 people": 6620, "5 to 6 people": 7130 }], ["koh-rok-koh-haa", "private-longtail", { "1 to 3 people": 7250, "4 to 6 people": 7760, "7 to 8 people": 8270, "9 to 10 people": 8780 }]]
     .flatMap(([id, opt, prix]) => PRODUITS_SITE.find((p) => p.id === id).options.find((o) => o.id === opt).tarifs.map((t) => ({ id: t.prestation, partenaire_id: "p-c", famille: "excursion", groupe: "Private", libelle: t.libelle, libelle_en: t.libelle, prix_vente: prix[t.ligne], unite: "boat", details: { capacite: t.ligne }, actif: true }))),
-  // Radeau privé (pêche) : sa ligne « 1 or 2 people, the raft », une tranche de 1 à 2 personnes, au prix fictif d'un radeau.
-  ...PRODUITS_SITE.find((p) => p.id === "fishing-trip").options[0].tarifs.slice(0, 1).map((t) => ({ id: t.prestation, partenaire_id: "p-c", famille: "excursion", groupe: "Private", libelle: t.libelle, libelle_en: t.libelle, prix_vente: 2330, unite: "boat", details: {}, actif: true })),
+  // Radeau privé (pêche, avec et sans repas) : les quatre tranches de chaque option, à des prix fictifs.
+  ...PRODUITS_SITE.find((p) => p.id === "fishing-trip").options.flatMap((o, i) => o.tarifs.map((t, j) => ({ id: t.prestation, partenaire_id: "p-c", famille: "excursion", groupe: "Rafts", libelle: t.libelle, libelle_en: t.libelle, prix_vente: 2330 + 400 * j - 170 * i, unite: "grp", details: {}, actif: true }))),
   ...PRODUITS_SITE.find((p) => p.id === "4-islands").options.filter((o) => o.id.startsWith("join-in")).flatMap((o) => o.tarifs.map((t, i) => ({ id: t.prestation, partenaire_id: "p-c", famille: "excursion", groupe: "Join-in", libelle: t.libelle, libelle_en: t.libelle, prix_vente: i === 0 ? 1010 : 610, unite: i === 0 ? "pp" : "ch", details: {}, actif: true }))),
 ];
 // L'extension de Koh Kradan du catalogue fictif : une ligne du partenaire des tranches, au prix FICTIF d'un bateau, que Gestion retrouve par sa clé stable (details.cle_carnet).
@@ -168,9 +168,11 @@ test("Koh Lanta : le barème d'âge d'une OPTION vient de l'âge structuré de s
   assert.deepEqual(bareme("mangrove-kayaking", "mangrove-kayak-half-day"), { min: 4, max: 11 });
   assert.deepEqual(bareme("elephant-sanctuary", "programme-b"), { min: 4, max: 10 });
   assert.deepEqual(bareme("batik", "morning-or-afternoon"), { min: 3, max: 10 });
-  assert.deepEqual(bareme("fishing-trip", "private-raft"), { min: 3, max: 9 });
-  assert.deepEqual(bareme("sunrise-raft", "raft-sunrise"), { min: 3, max: 9 });
-  assert.deepEqual(bareme("sunset-dinner-raft", "raft-sunset-dinner"), { min: 3, max: 9 });
+  // Radeaux (grille du 27.11.2026) : plus de tarif enfant, donc aucun barème ; l'option dit à partir de quel âge un enfant compte dans le groupe.
+  for (const [id, option] of [["fishing-trip", "private-raft"], ["fishing-trip", "private-raft-no-lunch"], ["sunrise-raft", "raft-sunrise"], ["sunset-dinner-raft", "raft-sunset-dinner"], ["sunset-dinner-raft", "raft-sunset-no-dinner"]]) {
+    assert.equal(bareme(id, option), null, `${id} / ${option}`);
+    assert.equal(produit(id).options.find((o) => o.id === option).groupeDes, 3, `${id} / ${option}`);
+  }
   assert.deepEqual(bareme("scuba-diving", "snorkelling-on-dive-boat"), { min: 5, max: 11 });
   // Une option sans ligne enfant (bateau privé, cours privé, plongée) : aucun barème, même quand une autre option de la sortie en a un.
   for (const [id, option] of [["4-islands", "private-longtail"], ["4-islands", "private-speedboat"], ["koh-rok-koh-haa", "private-longtail"], ["batik", "private-course"], ["scuba-diving", "one-day-experience"], ["scuba-diving", "fun-dives"], ["scuba-diving", "courses"]]) assert.equal(bareme(id, option), null, `${id} / ${option}`);
@@ -442,10 +444,20 @@ test("« Proposer une autre sortie » : le guide de Koh Lanta a sa propre liste,
 
 test("groupe d'un bateau privé : l'âge minimum de la sortie dit à partir de quand un enfant compte (radeau : 3 ans), 4 ans sinon, comme sur le site", () => {
   const radeau = (invites) => offres("fishing-trip", "private-raft", "Private raft", invites, { nom: "Fishing trip" })[0];
-  // Radeau de 1 ou 2 personnes, barème 3 à 9 ans : à 3 ans un enfant compte (3 personnes : hors tranche), à 2 ans c'est un bébé.
-  assert.equal(radeau("2 adults, 1 child (age 3)").avertissement, "groupe_hors_tranche");
-  assert.equal(radeau("2 adults, 1 child (age 2)").avertissement, "");
-  assert.equal(radeau("2 adults").avertissement, "");
+  // Radeau : à 3 ans un enfant compte (3 personnes, tranche 3 à 4), à 2 ans c'est un bébé qui ne compte pas.
+  assert.equal(radeau("2 adults, 1 child (age 3)").ligneSite, "3 to 4 people");
+  assert.equal(radeau("2 adults, 1 child (age 3)").total, 2730);
+  assert.equal(radeau("2 adults, 1 child (age 2)").ligneSite, "1 to 2 people");
+  assert.equal(radeau("2 adults").ligneSite, "1 to 2 people");
+  assert.equal(radeau("4 adults").total, 2730);
+  assert.equal(radeau("8 adults").total, 3530);
+  assert.equal(radeau("8 adults").avertissement, "");
+  assert.equal(radeau("9 adults").avertissement, "groupe_hors_tranche");
+  assert.equal(radeau("2 adults, 2 children (ages 5 and 12)").total, 2730, "aucun tarif enfant, aucun supplément");
+  // L'option sans repas est reconnue par son titre et son identifiant : ses propres tranches.
+  const sansRepas = offres("fishing-trip", "private-raft-no-lunch", "Private raft, fishing without lunch", "4 adults", { nom: "Fishing trip" })[0];
+  assert.equal(sansRepas.ligneSite, "3 to 4 people");
+  assert.equal(sansRepas.total, 2560);
   // Bateau privé sans barème (4 Islands) : seuil de 4 ans, un enfant de 3 ans ne compte pas dans la tranche.
   const prive = (invites) => offres("4-islands", "private-longtail", "Private longtail", invites, { nom: "4 Islands" })[0];
   assert.equal(prive("2 adults, 1 child (age 3)").ligneSite, "1 to 2 people", "3 ans : pas compté");
@@ -612,7 +624,7 @@ test("« Modifier » : pas de doublon d'option, choisir la même option n'est pa
   assert.equal(optionsModifiables(perdu).courante, "Ancien nom");
   assert.equal(optionModifiee(perdu, "Ancien nom"), null);
   // La vue : liste et choix passent par ces fonctions, plus de comparaison de texte.
-  const vue = lireFichier("src/gestion/js/views/demandes-site.mjs");
+  const vue = lireFichier("src/gestion/js/views/demandes-site-modifier.mjs");
   assert.match(vue, /optionsModifiables\(d\)/);
   assert.match(vue, /optionModifiee\(d, option\.value\)/);
   assert.doesNotMatch(vue, /option\.value\.trim\(\) !== titreOption\(d\)/);
@@ -1291,4 +1303,33 @@ test("estimation écrite avec l'apostrophe typographique de la page (« 5’000 
   const cle = /extra_sans_tarif: N_\("([^"]+)"\)/.exec(vue)[1];
   assert.doesNotMatch(cle, /, et |:/);
   assert.match(lireFichier("src/gestion/js/i18n-en-carnet.mjs"), new RegExp(`"${cle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}": "[^"]+"`));
+});
+
+// Bout en bout (03.12.2026) : le message que la feuille du carnet envoie pour chaque radeau, relu par Gestion, donne le même prix que la page,
+// pour les quatre tranches, avec un bébé (hors groupe) et un enfant de 3 ans (compté). Prix publics de la grille, identifiants de site-produits.
+test("radeaux : le prix que la page du carnet estime est celui que Gestion propose, pour chaque formule et chaque tranche", async () => {
+  const B = (await import("../src/js/carnet-booking.js")).default;
+  const la = (await import("../src/carnet/koh-lanta-excursions-activites.11tydata.js")).default;
+  const config = la.eleventyComputed.carnetConfig({ business: { telephone: "+66000000000" } });
+  const radeaux = Object.values(config.offres).filter((o) => o.type === "radeau");
+  assert.equal(radeaux.length, 5);
+  const tarifs = radeaux.flatMap((o) => {
+    const option = sortieParId(o.gestion.produit).options.find((x) => x.id === o.gestion.option);
+    assert.equal(option.titre, o.gestion.optionTitre, o.id);
+    assert.deepEqual(option.tarifs.map((t) => t.ligne), o.paliers.map((p) => `${p.min} to ${p.max} people`), o.id);
+    return option.tarifs.map((t, i) => ({ id: t.prestation, partenaire_id: "p-r", famille: "excursion", groupe: "Rafts", libelle: t.libelle, libelle_en: t.libelle, prix_vente: o.paliers[i].prix, unite: "grp", details: {}, actif: true }));
+  });
+  const ctx = { prestations: tarifs, trajets: [], partenaires: [{ id: "p-r", actif: true }], nomPartenaire: () => "" };
+  const groupes = [[1, []], [2, []], [4, []], [6, []], [8, []], [2, ["2"]], [2, ["3"]], [4, ["0", "7", "12"]]];
+  for (const o of radeaux) for (const [adults, ages] of groupes) {
+    const raw = { variante: "", date: "2026-12-22", creneau: "", adults, ages, pickup: "Hotel Example", name: "Anna Keller", whatsapp: "+41 79 123 45 67", message: "", openedAt: 0 };
+    const est = B.estimate(o, raw);
+    const message = B.buildGestionMessage(o, raw, est, "LAN-TEST");
+    const d = ajusterAgesCarnet({ ...lireMessage(message, AJD), carnet: { produit: o.gestion.produit, option: o.gestion.option } });
+    const offre = offresDuService(d, message, { phrase: message, date: d.date, adultes: d.adultes, enfants: d.enfants }, ctx)[0];
+    const cas = `${o.id}, ${adults} adultes, âges [${ages}]`;
+    assert.ok(offre, cas);
+    assert.equal(offre.total, est.total, cas);
+    assert.equal(offre.avertissement, "", cas);
+  }
 });

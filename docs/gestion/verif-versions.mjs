@@ -2,6 +2,7 @@
 //   (même mise en place que verif-securite.mjs : GESTION_SQL=<repo>/docs/gestion/ node verif-versions.mjs)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, autour } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -23,7 +24,10 @@ const lire = (f) => fs.readFileSync(f, "utf8").replace("create extension if not 
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire(W + "schema.sql")); await db.exec(lire(W + "donnees-ztp-depart.sql"));
-for (const f of ["migration-18-sur-place.sql", "migration-19-paiements.sql", "migration-20-statistiques.sql", "migration-21-analyses-portee.sql", "migration-22-restauration.sql", "migration-23-suivi-rappels.sql"]) await db.exec(lire(W + f));
+// Les migrations d'avant la 24 (chargeur partagé), une base qui a servi, la 24 deux fois, puis toutes les suivantes du dépôt.
+const migrations = migrationsDuDepot();
+const M24 = "migration-24-versions.sql";
+for (const f of autour(migrations, M24).avant) await db.exec(lire(W + f));
 
 const E = (await db.query("select id from entites where slug = 'ztp'")).rows[0].id;
 const C = (await db.query("insert into clients (entite_id, prenom, nom) values ($1, 'A', 'B') returning id", [E])).rows[0].id;
@@ -36,6 +40,8 @@ await db.exec(lire(W + "migration-24-versions.sql"));
 ok((await col("dossiers")) === 1 && (await col("paiements")) === 1, "la migration 24 ajoute la colonne updated_at aux deux tables");
 await db.exec(lire(W + "migration-24-versions.sql"));
 ok(true, "elle se rejoue sans erreur (idempotente)");
+for (const f of autour(migrations, M24).apres) await db.exec(lire(W + f));
+ok(true, `puis les migrations suivantes, jusqu'à ${migrations.at(-1)}`);
 
 const v = async (t, id) => (await db.query(`select updated_at::text u from ${t} where id = $1`, [id])).rows[0].u;
 const v0 = await v("dossiers", D);

@@ -12,6 +12,7 @@
 //     Ni prix ni net : le tarif lui-même reste dans la base.
 //     Une option sans ligne de prix (« Price on WhatsApp ») prend ses tarifs dans docs/gestion/cles-options-site.json de ce dépôt
 //     (clé « slug|identifiant de l'option »), où `ligne` est la tranche de groupe du tarif.
+//   - `groupeDes` : l'âge à partir duquel un enfant compte dans la taille du groupe, quand l'option le dit (`groupFrom` du site : radeaux, 3 ans).
 //   - `anciens` : les titres que l'option a portés avant (historique git du site), pour lire un message envoyé avant un changement de nom.
 // Les pages taxi n'ont pas d'option : chacune porte ses `tarifs` et les deux bouts de son trajet (voir pagesTaxi plus bas).
 import { execFileSync } from "node:child_process";
@@ -116,7 +117,7 @@ const produits = fichiers.filter((f) => !f.startsWith(`${DOSSIER_TAXI}/`)).map((
         else tarifs.push(...cleOption.map((x) => ({ ligne: x.ligne, prestation: x.prestation, libelle: x.libelle || "" })));
       }
       const anciens = [...(titresPasses.get(`${p.slug}|${o.id}`) || [])].filter((t) => t !== titre && !titres.includes(t) && porteurs.get(t) === 1).sort();
-      return { id: o.id, titre, ...(bareme ? { enfant: bareme } : {}), ...(tarifs.length ? { tarifs } : {}), ...(anciens.length ? { anciens } : {}) };
+      return { id: o.id, titre, ...(bareme ? { enfant: bareme } : {}), ...(Number.isFinite(o.groupFrom) ? { groupeDes: o.groupFrom } : {}), ...(tarifs.length ? { tarifs } : {}), ...(anciens.length ? { anciens } : {}) };
     }),
   };
 });
@@ -133,6 +134,7 @@ writeFileSync(
 // marque : « secret » (Secret Travel & Tour) ou « taxi » (VIP Taxi Lanta, /taxi/). section : islands, activities, transfers, rental, taxi.
 // options[].tarifs : chaque ligne de prix du site et le tarif de Gestion qui lui correspond (src/_data/gestion-keys.json du site), sans prix ni net.
 // options[].anciens : les titres que l'option a portés avant sur le site.
+// options[].groupeDes : âge dès lequel un enfant compte dans la taille du groupe (radeaux).
 // Pages taxi : de et vers (les deux bouts du trajet), tarifs au niveau de la page (« from » ou le lieu de la ligne de prix), journee pour l'excursion.
 export const PRODUITS_SITE = [
 ${produits.map((p) => `  ${JSON.stringify(p)},`).join("\n")}

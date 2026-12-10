@@ -11,9 +11,6 @@
    "GitHub": 3,
    "Nani": 1
   },
-  "src/gestion/js/views/catalogue.mjs": {
-   "CHF": 1
-  },
   "src/gestion/js/views/confirmation.mjs": {
    "Secret Travel": 1,
    "VIP Taxi": 1,
@@ -29,9 +26,7 @@
    "+66": 1
   },
   "src/gestion/js/views/reglages.mjs": {
-   "Thaïlande": 3,
-   "THB": 2,
-   "CHF": 2
+   "Thaïlande": 3
   },
   "src/gestion/js/views/temps-trajets.mjs": {
    "Lanta": 1
@@ -252,7 +247,7 @@
    "CHF": 1
   },
   "src/gestion/index.html": {
-   "Zwald": 3
+   "Zwald": 2
   },
   "src/gestion/manifest.webmanifest": {
    "Zwald": 6
@@ -405,7 +400,7 @@
    "THB": 1
   },
   "src/gestion/js/views/courses-partenaire.mjs": {
-   "THB": 2
+   "THB": 1
   },
   "src/gestion/js/views/demande.mjs": {
    "THB": 1
@@ -546,8 +541,8 @@
    "slug écrit": 1
   },
   "src/gestion/js/site-produits.mjs": {
-   "slug écrit": 56,
-   "uuid": 160
+   "slug écrit": 58,
+   "uuid": 171
   },
   "src/gestion/js/taxi-calc.mjs": {
    "slug écrit": 1
@@ -567,9 +562,6 @@
   "src/gestion/js/views/admin.mjs": {
    "slug écrit": 2
   },
-  "src/gestion/js/views/agent-cartes-voucher.mjs": {
-   "slug écrit": 1
-  },
   "src/gestion/js/views/agent-valider.mjs": {
    "slug écrit": 4
   },
@@ -583,9 +575,6 @@
    "slug écrit": 3
   },
   "src/gestion/js/views/champs-voucher.mjs": {
-   "slug écrit": 1
-  },
-  "src/gestion/js/views/confirmation.mjs": {
    "slug écrit": 1
   },
   "src/gestion/js/views/demande.mjs": {
@@ -608,7 +597,7 @@
    "slug écrit": 21
   },
   "src/gestion/js/views/point-soir.mjs": {
-   "slug écrit": 2
+   "slug écrit": 1
   },
   "src/gestion/js/views/proposer-excursion.mjs": {
    "slug écrit": 10
@@ -617,12 +606,6 @@
    "slug écrit": 12
   },
   "src/gestion/js/views/saisie-net.mjs": {
-   "slug écrit": 1
-  },
-  "src/gestion/js/views/voucher-envoi.mjs": {
-   "slug écrit": 2
-  },
-  "src/gestion/js/views/voucher-rapide.mjs": {
    "slug écrit": 1
   },
   "src/gestion/js/views/voucher.mjs": {
@@ -710,6 +693,9 @@
   "src/gestion/js/calc.mjs": {
    "ternaire de langue": 4
   },
+  "src/gestion/js/creation-voucher-calc.mjs": {
+   "ternaire de langue": 2
+  },
   "src/gestion/js/demande-calc.mjs": {
    "ternaire de langue": 1
   },
@@ -736,31 +722,26 @@
    "texte hors tr()": 1
   },
   "src/gestion/js/views/bandeau-site.mjs": {
-   "texte hors tr()": 3,
+   "texte hors tr()": 2,
    "attribut hors tr()": 2
   },
   "src/gestion/js/views/brochure.mjs": {
    "texte hors tr()": 2
   },
   "src/gestion/js/views/catalogue.mjs": {
-   "attribut hors tr()": 1,
-   "texte hors tr()": 1
+   "attribut hors tr()": 1
   },
   "src/gestion/js/views/course-libre.mjs": {
    "attribut hors tr()": 1
   },
-  "src/gestion/js/views/courses-partenaire.mjs": {
-   "texte hors tr()": 1
-  },
   "src/gestion/js/views/demande.mjs": {
-   "ternaire de langue": 2,
    "attribut hors tr()": 2
   },
   "src/gestion/js/views/document-envoi.mjs": {
    "ternaire de langue": 1
   },
   "src/gestion/js/views/dossier.mjs": {
-   "texte hors tr()": 3
+   "texte hors tr()": 2
   },
   "src/gestion/js/views/editeur.mjs": {
    "attribut hors tr()": 1
@@ -776,7 +757,7 @@
    "attribut hors tr()": 3
   },
   "src/gestion/js/views/trajets.mjs": {
-   "texte hors tr()": 2
+   "texte hors tr()": 1
   }
  },
  "G7": {
@@ -868,14 +849,28 @@
    },
    "src/gestion/js/views/quota-ia-editeur.mjs": {
     "Anthropic": 1
+   },
+   "supabase/functions/retours/calc.js": {
+    "THB": 1,
+    "CHF": 1
+   },
+   "supabase/functions/retours/index.ts": {
+    "GitHub": 3
    }
   },
   "G1b": {
    "src/gestion/js/defauts-organisation.mjs": {
     "+66": 1
+   },
+   "src/gestion/js/agent-argent-calc.mjs": {
+    "CHF": 1,
+    "THB": 1
    }
   },
   "G2": {
+   "src/gestion/js/agent-simulation.mjs": {
+    "slug écrit": 2
+   },
    "src/gestion/js/excursion-proposee-calc.mjs": {
     "uuid": 1
    },
@@ -905,6 +900,18 @@
    "docs/gestion/migration-233-whatsapp-comptes.sql": {
     "slug en SQL": 2,
     "slug écrit": 4
+   },
+   "docs/gestion/migration-237-langue-thai.sql": {
+    "slug écrit": 1
+   },
+   "supabase/functions/agent/groupes.js": {
+    "slug écrit": 1
+   },
+   "src/gestion/js/agent-groupes.mjs": {
+    "slug écrit": 1
+   },
+   "src/gestion/js/agent-groupes-demo.mjs": {
+    "slug écrit": 1
    }
   },
   "G4": {},

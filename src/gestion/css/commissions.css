@@ -1,0 +1,56 @@
+/* Commissions de Taxi : chargée par views/commissions.mjs à la première visite. Jetons de app.css seulement. */
+.commissions .comm-resume { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--espace-3, 12px); margin: 0 0 var(--espace-4, 16px); }
+.comm-case { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-controle); }
+.comm-case-nom { font-size: var(--texte-xs); font-weight: 600; color: var(--texte-2); }
+.comm-case strong { font-size: var(--texte-l); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.comm-case-detail { font-size: var(--texte-xs); color: var(--texte-2); }
+
+
+/* Les totaux mois par mois : une ligne par mois, un clic filtre sur ce mois. */
+.comm-mois { margin: 0 0 var(--espace-4, 16px); }
+.comm-mois-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--cible); margin: 0; font-size: var(--texte-m); font-weight: 700; cursor: pointer; }
+.comm-mois-compte { color: var(--texte-2); font-size: var(--texte-s); font-weight: 400; }
+.comm-mois-liste { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-controle); overflow: hidden; }
+.comm-mois-ligne { display: grid; grid-template-columns: minmax(9rem, 1.2fr) minmax(5rem, 0.8fr) minmax(8rem, 1fr) minmax(8rem, 1fr); gap: 4px 12px; align-items: center; min-height: var(--cible); padding: 8px 14px; border: 0; border-bottom: 1px solid var(--bord); border-radius: 0; background: var(--surface); color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.comm-mois-ligne:last-child { border-bottom: 0; }
+.comm-mois-ligne[aria-pressed="true"] { background: var(--teal-100); color: var(--teal-700); }
+.comm-mois-nom { font-weight: 700; }
+.comm-mois-n { color: var(--texte-2); font-size: var(--texte-s); }
+.comm-mois-recu, .comm-mois-attendu { font-variant-numeric: tabular-nums; text-align: right; }
+.comm-mois-attendu { color: var(--compta-attente, #8a5a00); }
+
+.comm-lieu { display: block; color: var(--texte-2); font-size: var(--texte-xs); }
+.comm-etat { display: inline-block; padding: 1px 8px; border-radius: var(--rayon-puce); background: var(--surface-2); color: var(--texte-2); font-size: var(--texte-xs); font-weight: 600; white-space: nowrap; }
+.comm-etat.e-a_demander { background: #fff4d6; color: #5a4300; }
+.comm-etat.e-demandee { background: var(--teal-100); color: var(--teal-700); }
+.comm-etat.e-recue { background: #e3f3e8; color: #25653d; }
+.comm-etat .doux, .commissions .doux { color: var(--texte-2); }
+
+.comm-aide { margin-top: var(--espace-3, 12px); }
+.comm-aide a { display: inline-flex; align-items: center; min-height: var(--cible); }
+
+@media (max-width: 719px) {
+  .commissions .comm-resume { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .comm-case { padding: 8px 12px; }
+  .comm-case-detail { display: none; }
+  .comm-mois-ligne { grid-template-columns: minmax(0, 1fr) auto; }
+  .comm-mois-n { grid-column: 1; }
+  .comm-mois-recu { grid-column: 2; grid-row: 1; }
+  .comm-mois-attendu { grid-column: 2; grid-row: 2; }
+}
+
+/* Les colonnes de texte gardent de quoi respirer, la date et les montants ne se coupent pas. */
+.commissions .tableau td:first-child, .commissions .tableau td.num { white-space: nowrap; }
+.commissions .tableau td:nth-child(2) { min-width: 13rem; }
+.commissions .tableau td:nth-child(3) { min-width: 8rem; }
+
+/* Les gestes d'une ligne (08.12.2026) : empilés au bureau pour que le tableau tienne à 1280 px, côte à côte au téléphone. */
+.commissions .comm-gestes { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.commissions .comm-gestes button { min-height: var(--cible); margin: 0; white-space: nowrap; }
+.comm-groupees { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 var(--espace-4, 16px); }
+.comm-groupees button { display: inline-flex; align-items: center; gap: 6px; min-height: var(--cible); }
+@media (max-width: 719px) {
+  .commissions .comm-gestes { flex-direction: row; flex-wrap: wrap; width: 100%; }
+  .commissions .comm-gestes button { flex: 1 1 8rem; }
+  .comm-groupees button { flex: 1 1 100%; justify-content: center; }
+}

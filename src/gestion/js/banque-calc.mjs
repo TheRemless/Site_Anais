@@ -106,12 +106,12 @@ export function lotsIaAffiches(parMouvement, mouvements = [], restes = null) {
 }
 
 // Fiches qu'une part rapproche jusqu'à son montant (même liste que banque_valider_ligne, migration 206).
-const FICHES_PLAFONNEES = ["paiement", "net", "commission", "depense"];
+const FICHES_PLAFONNEES = ["paiement", "net", "commission", "depense", "rembourse_client"];
 const cleFiche = (r) => (FICHES_PLAFONNEES.includes(r.cible) && r.cible_id ? `${r.cible}:${r.cible_id}` : "");
 
 // Ce qui reste à rapprocher, en centimes, de chaque fiche visée par une proposition : son montant (totalDe(cible, id), null si l'écran
 // ne la connaît pas) moins les parts déjà validées de ce relevé. Une fiche inconnue de l'écran n'y figure pas : la base reste juge.
-// Les parts validées sur un autre relevé ne sont pas lues ici : la base les compte et refuse alors, message traduit par l'écran.
+// L'écran passe aussi les parts validées des autres relevés : la base les compte.
 export function restesFiches(rapprochements, totalDe) {
   const restes = new Map();
   const liste = rapprochements || [];
@@ -141,6 +141,32 @@ const partsParFiche = (lot) => {
 export const lotEpuise = (lot, restes) => [...partsParFiche(lot)].some(([cle, n]) => restes.has(cle) && n > restes.get(cle));
 function consommer(lot, restes) {
   for (const [cle, n] of partsParFiche(lot)) if (restes.has(cle)) restes.set(cle, restes.get(cle) - n);
+}
+
+// Vrai si ces lots peuvent être validés ensemble : deux propositions sur la même fiche n'y vont que si la fiche les couvre toutes les deux.
+export function lotsCompatibles(lots, restes) {
+  const reste = new Map(restes);
+  return lots.every((p) => !lotEpuise(p, reste) && (consommer(p, reste), true));
+}
+// Ce qui reste à expliquer d'un mouvement, en centièmes : son montant moins ses parts déjà validées.
+export const resteMouvement = (m, valides = []) => Math.abs(c2(m.montant)) - valides.reduce((t, r) => t + c2(r.montant), 0);
+
+// Pourquoi une proposition ne peut pas être validée (nul si elle le peut). Une seule raison, la première qui compte :
+//   { code: "devise" | "liee" | "annule" | "epuise" | "reste" | "mouvement", part?, par?: mouvements déjà rapprochés à la fiche, reste?: centièmes }.
+// `ctx` : { restes (restesFiches), autreDevise(p), annule(part), parFiche: Map("cible:id" → parts validées), resteMvt }.
+export function blocageProposition(p, { restes, autreDevise = () => false, annule = () => false, parFiche = new Map(), resteMvt = Infinity, liees = new Set() }) {
+  if (autreDevise(p)) return { code: "devise" };
+  // La fiche explique déjà une partie du même mouvement : la base n'en accepte pas une seconde part (index de la migration 205).
+  if (p.parts.some((r) => r.cible_id && liees.has(`${r.cible}:${r.cible_id}`))) return { code: "liee" };
+  const part = p.parts.find((r) => annule(r));
+  if (part) return { code: "annule", part };
+  for (const [cle, n] of partsParFiche(p)) {
+    if (!restes.has(cle) || n <= restes.get(cle)) continue;
+    const reste = Math.max(0, restes.get(cle));
+    return { code: reste ? "reste" : "epuise", part: p.parts.find((r) => cleFiche(r) === cle), par: parFiche.get(cle) || [], reste };
+  }
+  if (p.parts.reduce((t, r) => t + c2(r.montant), 0) > resteMvt) return { code: "mouvement", reste: resteMvt };
+  return null;
 }
 
 // Contrat avec le module Salaires (session « compta-salaires », 01.12.2026) : la fiche de salaire se crée depuis le mouvement.

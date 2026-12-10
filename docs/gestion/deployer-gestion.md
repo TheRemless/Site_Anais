@@ -1,6 +1,8 @@
 # Déployer les fonctions de Gestion (`scripts/deployer-gestion.sh`)
 
-Créé le 20.11.2026 après l'audit dev (B1 et I26). Les fonctions s'importent entre elles : `whatsapp-envoi` embarque `agent/outils.js`, `whatsapp` et `whatsapp-preparer` embarquent tout `agent/`, `agent` embarque une partie d'`assistant/`, `rappels` embarque `ameliorations/`. Déployer une seule fonction à la main laissait les autres sur un vieux code de l'agent. Le 20.11, `whatsapp-preparer` et `whatsapp-envoi` tournaient ainsi sur le code d'avant l'espace unifié.
+Créé le 20.11.2026 après l'audit dev (B1 et I26). Les fonctions s'importent entre elles : `whatsapp-envoi` embarque `agent/outils.js`, `whatsapp` et `whatsapp-preparer` embarquent tout `agent/`, `agent` embarque une partie d'`assistant/`, `rappels` embarque `ameliorations/`, `retours` (Signaler, 06.12.2026) embarque `ameliorations/calc.js`, une partie d'`assistant/` et `_socle/` : un changement du contrôle du texte public ou du quota le fait repartir aussi. Déployer une seule fonction à la main laissait les autres sur un vieux code de l'agent. Le 20.11, `whatsapp-preparer` et `whatsapp-envoi` tournaient ainsi sur le code d'avant l'espace unifié.
+
+Avant la fusion, la CI écrit en commentaire de la PR les fonctions qu'elle changera. Entre deux commits quelconques : `node scripts/fonctions-a-redeployer.mjs 74db4701 eee0c3dd`. Même graphe d'imports que ce script, mais un changement de `supabase/config.toml` n'y compte que pour la fonction dont le bloc a changé.
 
 ## Ce que fait le script
 

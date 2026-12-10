@@ -90,7 +90,7 @@ export function repriseZwald(brut) {
 export const completerZwald = (brut) => completerReglages(repriseZwald(brut));
 
 // Messages du mode taxi de la démo : ceux de defauts.mjs, la confirmation avec la phrase Wise de VIP Taxi Lanta (12.11.2026).
-const CONFIRMATION_TAXI_ANAIS = "Thank you for choosing {entreprise}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\nPayment will be collected in cash directly by the driver (or you can pay through Wise before your transfer (3% fee), please let us know before.)\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️\n{entreprise} 🌴";
+const CONFIRMATION_TAXI_ANAIS = "Thank you for choosing {entreprise}. ✨\n\nPlease see the attached confirmation and show it to the driver at pick-up.\nLet us know if everything is correct\n\nPayment will be collected in cash directly by the driver (or you can pay through Wise before your transfer (3% fee), please let us know before.)\n\nIf you have any changes, please inform us as soon as possible.\n\nHave a nice day ☀️";
 export const MESSAGES_TAXI_ANAIS = MESSAGES_TAXI.map((m) => (m.id === "taxi-confirmation-en" ? { ...m, corps: CONFIRMATION_TAXI_ANAIS } : m));
 
 // ---------------------------------------------------------------------------------------------

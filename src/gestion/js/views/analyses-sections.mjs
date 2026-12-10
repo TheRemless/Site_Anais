@@ -212,7 +212,7 @@ export function encaissements(X) {
     tuiles(T(X, "encaisse", { grande: true }), T(X, "facture"), T(X, "a_encaisser"), avecEcarts ? T(X, "ecart_solde") : null),
     X.excursions ? h("p", { class: "aide st-note" }, tr("Les services payés sur place au prestataire ne passent pas par nous, ils ne sont ni facturés ni à encaisser. Ils figurent dans le volume vendu.")) : null,
     graphe(X, [{ id: "facture", nom: N_("Facturé"), classe: "s1" }, { id: "encaisse", nom: N_("Encaissé chez nous"), classe: "s2" }], N_("Facturé et encaissé")),
-    bloc(titre(N_("Reste à encaisser, par ancienneté")), rang(X, "a_encaisser", "tranche", { tri: "cle" }), h("p", { class: "aide" }, tr("L'ancienneté se compte depuis la date de la facture."))),
+    bloc(titre(N_("Factures à encaisser, par ancienneté")), rang(X, "a_encaisser", "tranche", { tri: "cle" }), h("p", { class: "aide" }, tr("L'ancienneté se compte depuis la date de la facture."))),
     bloc(titre(N_("Plus gros restes à encaisser")), gros.length ? classement({ lignes: gros.map((l) => ({ libelle: l.titre, valeur: l.montant, texte: m$(X, l.montant), detail: tr("facture de {n} jours", { n: l.age }), href: `#/dossier/${l.dossier_id}` })), max: 5 }) : h("p", { class: "vide-court" }, tr("Aucun reste à encaisser."))),
     bloc(titre(N_("Encaissé par moyen de paiement")), rang(X, "encaisse", "moyen")),
     blocDefinitions(["encaisse", "facture", "a_encaisser", ...(avecEcarts ? ["ecart_solde"] : [])], S.DEFINITIONS),

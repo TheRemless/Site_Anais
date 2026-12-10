@@ -1,5 +1,10 @@
 // Stockage de démonstration : tout reste dans le navigateur (localStorage), rien n'est envoyé.
 // Il reproduit les droits de la vraie base : l'utilisateur de démo ne reçoit que ce que son rôle lui montre.
+import { refusDevise, deviseDuDossier } from "./devise-paiements-calc.mjs";
+import { commissionPrevue } from "./operations-calc.mjs";
+import { methodesFiche } from "./store-local-fiche.mjs";
+import { contexteDe, jourLocal as jourLocalDe } from "./defauts-organisation.mjs";
+import { ecrituresPaiement, ecrituresAnnulation, ecrituresReponseSortie } from "./paiements-partenaire-calc.mjs";
 import { aujourdhui, ajouterJours, totalDossier, sommePaiements, montantSurPlace, numeroVolTape } from "./calc.mjs";
 import { uid, completerReglages } from "./defauts.mjs";
 import { nettoyerSaisie } from "./essai-calc.mjs";
@@ -7,8 +12,8 @@ import { HEURES_LIEN } from "./compte-calc.mjs";
 import { permissionsDans, voitTout } from "./droits.mjs";
 import { voitEquipe, reponseEnCours } from "./agent-equipe-calc.mjs";
 import { analyserLocal, faitsLocal } from "./analyses.mjs";
-import { tr } from "./i18n.mjs";
-import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles } from "./fiduciaire-local.mjs";
+import { tr, langueActive } from "./i18n.mjs";
+import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles, venteConvertieLocale } from "./fiduciaire-local.mjs";
 import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, noterTelechargementLocal } from "./releves-local.mjs";
 import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
 import { imputationDossier } from "./operations-calc.mjs";
@@ -19,9 +24,11 @@ import { donneesDemoAgence, ORG_AGENCE } from "./demo-agence.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { memoireLocale, souvenirDemande, souvenirsDemo } from "./memoire-local.mjs";
+import { procedureDemandee, proceduresDemo, proceduresLocales } from "./procedures-local.mjs";
 import { salairesLocaux, salairesDemo } from "./salaires-local.mjs";
+import { effacementLocal } from "./effacement-local.mjs";
 import { memoireAllumee } from "./agent-memoire.mjs";
-import { whatsappDemo, conversationJade } from "./demo-whatsapp.mjs";
+import { whatsappDemo, conversationJade, numeroDemo } from "./demo-whatsapp.mjs";
 import { conversationPhotos, imagePhotoDemo } from "./demo-photos.mjs";
 // Vocal de la démonstration (WA-23) : deux secondes de son fabriquées en WAV, sans fichier ni réseau.
 let vocalDemoUrl = null;
@@ -59,11 +66,25 @@ import { avantCurseur, ordreMessages } from "./whatsapp-direct-calc.mjs";
 import { estApporteur, estTypeStocke } from "./apporteurs-calc.mjs";
 import { lireReglageNuit } from "./whatsapp-nuit-calc.mjs";
 import { refusLienDemande, refusDelier, liaisonApresDemande, conversationsDuNumero, telephonesDuDossier } from "./demandes-whatsapp-calc.mjs";
+import { refusRouvrir } from "./demandes-site-suite-calc.mjs";
 // Import de tableurs et champs propres (29.11.2026) : les règles de la base, rejouées sur les données de la démo.
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
+import { comptaRepondreLocal, partDisparue } from "./compta-local.mjs";
 import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
 import { banqueDemo } from "./banque-demo.mjs";
+import { contenuSansLecturesBanque, droitsAReserver } from "./agent-banque-lecture.mjs";
+// Les outils d'argent de la démonstration, importés avec elle : un import à la demande de plus découpait le code du démarrage en morceaux
+// (budget « fichiers annoncés »). Ce fichier n'est chargé qu'en mode démonstration.
+import { questionBanque, sourceBanqueDemo, repondreBanqueDemo } from "./agent-banque-demo.mjs";
+import { questionCompta, sourceComptaDemo, repondreComptaDemo } from "./agent-compta-demo.mjs";
+import { repondreArgentDemo } from "./agent-argent-demo.mjs";
+import { agentArgentLocal } from "./agent-argent-local.mjs";
+import { agentAnnulationLocal, agentAnnulationMessageLocal, agentNoterDefaireLocal, agentMarquerDefaitLocal } from "./agent-annulation-local.mjs";
+import { agentCorrectionLocal, agentFusionLocal } from "./agent-corrections-local.mjs";
+import { questionsDemo } from "./demo-questions.mjs";
 import { erreursDefinition } from "./champs-calc.mjs";
+import { desaccordClair } from "./agent-incidents.mjs";
+import { noterIncidentLocal, incidentsLocaux, noterEtatLocal, supprimerIncidentLocal } from "./incidents-local.mjs";
 
 // v13 (lot D, 17.11.2026) : rôle Administrateur calculé (tous_droits), droit « partenaires.prix », historique des réglages.
 // /gestion/?demo=agence (19.11.2026) : la démo des prospects, une agence fictive sans rien de Koh Lanta (demo-agence.mjs), gardée à part.
@@ -179,7 +200,24 @@ export function creer() {
       }
       data.banque_200 = true;
     }
+    // Comptabilité : la clôture d'un mois de la démo va jusqu'aux relevés par partenaire, allumés chez l'entreprise d'excursions.
+    const sansCompta = data.demo_comptabilite !== 1;
+    if (sansCompta) {
+      for (const e of data.entites) {
+        const r = data.reglages[e.id];
+        if (e.organisation_id === ORG_DEMO && r && r.fonctionnement === "excursions" && (r.fiduciaire || {}).releves === undefined) r.fiduciaire = { ...(r.fiduciaire || {}), releves: true };
+      }
+      data.demo_comptabilite = 1;
+    }
+    // Questions de la comptabilité (migration 261) : la table des réponses, et trois cas inventés dans le mois du relevé.
+    data.comptabilite_reponses = data.comptabilite_reponses || [];
+    const sansQuestions = data.demo_questions !== 1;
+    if (sansQuestions) {
+      questionsDemo(data, { uid, maintenant: new Date().toISOString() });
+      data.demo_questions = 1;
+    }
     data.plateforme_reglages = data.plateforme_reglages || {};
+    if (!data.plateforme_reglages.application) data.plateforme_reglages.application = { origine: ORG_DEMO }; // migration 243 ; la démo des prospects est une autre agence
     // Dernière connexion (auth.users.last_sign_in_at) : l'équipe de démo travaille déjà ; un client neuf n'a encore personne de connecté.
     for (const p of data.profils) if (!("connecte_le" in p)) p.connecte_le = p.organisation_id === ORG_DEMO ? aujourdhui() : null;
     // Fiches clients partagées (migration 46) : l'agence (voyages sur mesure) partage ses clients avec les entreprises d'excursions et de taxi
@@ -212,6 +250,10 @@ export function creer() {
       Object.assign(data, wa);
       data.taches = [...(data.taches || []).filter((t) => !String(t.titre || "").startsWith("WhatsApp, ")), ...tachesWa];
     }
+    // Numéro de la démo (lot L10) : une démo enregistrée avant le lot a ses conversations mais aucun numéro ; sans lui, la boîte et le
+    // menu WhatsApp disparaissent (mise en ligne du 02.12.2026). Posé une fois, comme les conversations.
+    const sansNumero = !AGENCE && !sansWhatsApp && !data.whatsapp_comptes;
+    if (sansNumero) Object.assign(data, numeroDemo({ entites: data.entites, uid, organisation: ORG_DEMO }));
     for (const t of TABLES_WHATSAPP_DEMO) data[t] = data[t] || [];
     // Jade, travel planner (PR A du 21.11.2026) : ajoutée une fois aussi à une démo déjà enregistrée.
     const sansJade = !AGENCE && !data.demo_jade;
@@ -288,6 +330,13 @@ export function creer() {
         data.agent_memoire = [...(data.agent_memoire || []), ...souvenirsDemo({ entiteId: entM.id, clientId: clientM ? clientM.id : null, uid })];
       }
     }
+    // Procédures de l'assistant (migration 310) : trois exemples fictifs par entreprise, posés une fois.
+    const sansProcedures = data.demo_procedures !== 1;
+    if (sansProcedures) {
+      data.demo_procedures = 1;
+      const deja = new Set((data.agent_procedures || []).map((p) => p.entite_id));
+      for (const entP of data.entites.filter((e) => !deja.has(e.id))) data.agent_procedures = [...(data.agent_procedures || []), ...proceduresDemo({ entiteId: entP.id, uid })];
+    }
     // Salaires : la démonstration d'agence allume le module sur sa première entreprise, avec des salariés et des fiches inventés.
     const sansSalaires = AGENCE && !data.demo_salaires;
     if (sansSalaires) {
@@ -300,7 +349,7 @@ export function creer() {
         Object.assign(data, salairesDemo({ entiteId: entP.id, organisationId: entP.organisation_id || null, devise: r.devise, uid, aujourdhui: aujourdhui(), reglages: r }));
       }
     }
-    if (neuve || sansWhatsApp || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires) sauve();
+    if (neuve || sansWhatsApp || sansNumero || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires || sansCompta || sansQuestions || sansProcedures) sauve();
   };
   // Le partage réciproque Secret et Taxi (migration 63) : posé par la base pour l'organisation de Zwald seulement. La démonstration le pose à la
   // première carte mixte, comme une organisation qui l'a coché dans ses réglages ; l'outil le relit aussitôt.
@@ -410,11 +459,14 @@ export function creer() {
     const base = { ...d, devis_envoye_le: (devis && devis.envoye_le) || null, a_facture: docs.some((x) => x.type === "facture") };
     if (!finances) return base;
     const doc = docs.filter((x) => x.type === "facture").pop() || devis;
+    // Comme la migration 281 : le dernier devis, la dernière facture ne sont pas encore partis.
+    const facture = docs.filter((x) => x.type === "facture").sort((a, b) => (a.date_emission + a.created_at < b.date_emission + b.created_at ? -1 : 1)).pop();
+    const aEnvoyer = { devis_a_envoyer: !!devis && !devis.envoye_le, facture_a_envoyer: !!facture && !facture.envoye_le };
     const total = totalDossier(docs);
     const recu = sommePaiements(data.paiements.filter((p) => p.dossier_id === d.id));
     // Comme recalculer_dossier (migration 131) : la part du reçu imputée à chaque service payé sur place, et ce qui dépasse.
-    const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule });
-    return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu };
+    const imp = imputationDossier({ total, recu, reservations: data.reservations.filter((x) => x.dossier_id === d.id), annule: !!d.annule, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0 });
+    return { ...base, total, devise: (doc && doc.contenu.devise) || null, recu, sur_place: doc ? montantSurPlace(doc.contenu) : 0, parts: imp.parts, a_rembourser: imp.a_rembourser, trop_percu: imp.trop_percu, garde: Number(((data.dossiers_gardes || []).find((g) => g.dossier_id === d.id) || {}).montant) || 0, ...aEnvoyer };
   };
   const dossiersVisibles = () => {
     const ctx = contexte();
@@ -426,6 +478,13 @@ export function creer() {
   const resumeDe = (d) => avecResume(d, true);
   // Même périmètre que les dossiers : « toute » voit tout, « mes dossiers » les dossiers créés ou dont la personne est responsable.
   const voit = (entiteId, dossierId) => voitTout(contexte(), entiteId) || data.dossiers.some((d) => d.id === dossierId && (d.cree_par === utilisateur.user_id || d.responsable_id === utilisateur.user_id));
+  const voitFiche = (x) => {
+    const [genre, id] = x.cle.split(":");
+    if (genre === "facture") return droit(x.entite_id, "fiduciaire.gerer") && data.fiduciaire_factures.some((y) => y.reservation_id === id && y.entite_id === x.entite_id);
+    if (genre === "part") return data.banque_rapprochements.some((y) => y.id === id && (y.cible_entite_id || y.entite_id) === x.entite_id && droit(y.entite_id, "banque.voir"));
+    const fiche = (genre === "paiement" ? data.paiements : data.reservations_nets).find((y) => y.id === id && y.entite_id === x.entite_id);
+    return !!fiche && droit(x.entite_id, genre === "paiement" ? "finances.voir" : "partenaires.nets");
+  };
   const contexteReleves = () => ({ droit, voitTout: (entiteId) => voitTout(contexte(), entiteId), resumeDe, utilisateurId: utilisateur.user_id, aujourdhui: aujourdhui(), maintenant: new Date().toISOString() });
   const financesDe = (entiteId) => permissionsDans(contexte(), entiteId).includes("finances.voir");
   // Boîte WhatsApp, comme whatsapp_admin et whatsapp_lit (migration 58) : un administrateur de Secret ou de Taxi lit les conversations de son
@@ -582,8 +641,12 @@ export function creer() {
   const contexte = () => ({ profil: utilisateur, membres: data.membres, roles: data.roles });
   // La mémoire de l'assistant (migration 186) : mêmes règles que la base (memoire-local.mjs).
   const memoire = () => memoireLocale({ data, permsDe: (e) => permissionsDans(contexte(), e), userId: () => utilisateur.user_id, uid });
+  // Les procédures de l'assistant (migration 310) : mêmes règles que la base (procedures-local.mjs).
+  const procedures = () => proceduresLocales({ data, permsDe: (e) => permissionsDans(contexte(), e), userId: () => utilisateur.user_id, uid });
   // Salaires (migrations 211 et 212) : mêmes règles que la base (salaires-local.mjs).
   const salaires = () => salairesLocaux({ data, permsDe: (e) => permissionsDans(contexte(), e), reglagesDe: (e) => data.reglages[e], organisationDe: (e) => (data.entites.find((x) => x.id === e) || {}).organisation_id || null, userId: () => utilisateur.user_id, uid, aujourdhui: () => aujourdhui() });
+  // Effacement, conservation et départ (migrations 248 et 249) : mêmes refus que la base (effacement-local.mjs).
+  const effacement = () => effacementLocal({ data, utilisateur: () => utilisateur, organisation: () => monOrg(), editrice: AGENCE ? null : ORG_DEMO, resumeDe, aujourdhui, uid, langue: langueActive });
   // Une conversation de l'Assistant lisible, comme la base (migration 133, agent_ma_conversation) : la mienne, ou celle de l'équipe pour
   // l'administration de son entreprise, toujours dans une entreprise où j'écris des dossiers.
   const priseRecente = (c) => !!c.prise_le && Date.now() - Date.parse(c.prise_le) < 2 * 60 * 1000;
@@ -591,10 +654,53 @@ export function creer() {
     const c = data.agent_cartes.find((x) => x.id === id);
     return c && data.agent_conversations.some((v) => v.id === c.conversation_id && convAgentVisible(v)) ? c : null;
   };
+  // Les outils d'argent de la démonstration : la comptabilité d'abord, la Banque pour un mouvement précis.
+  async function argentDemo(store, entiteId, texte, perms, conv = null) {
+    const ajd = aujourdhui();
+    const optionBanque = optionDemo("banque");
+    const permissions = (id) => permissionsDans(contexte(), id);
+    const banqueDans = (id) => optionBanque && permissions(id).includes("banque.voir");
+    // « J'ai payé… », « … m'a viré 600 », « non, c'était 500 » : les vrais outils des cartes d'argent (agent-argent.mjs), sur la démonstration.
+    if (conv) {
+      const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
+      const textes = data.agent_messages.filter((x) => x.conversation_id === conv.id && x.role === "user" && Array.isArray(x.contenu)).flatMap((x) => x.contenu.filter((b) => b.type === "text").map((b) => b.text));
+      const cartes = data.agent_cartes.filter((c) => c.conversation_id === conv.id && c.genre === "argent" && c.statut !== "ecartee").reverse();
+      const lue = source && (await repondreArgentDemo(texte, source, ajd, { textes, cartes: structuredClone(cartes), memoire: (conv.demo_argent = conv.demo_argent || {}) }));
+      if (lue) return { ...lue, droits: await droitsDemo(lue.appel.name) };
+    }
+    // Une question sur un virement ou un mouvement précis est de la Banque ; le reste, de la comptabilité.
+    const precise = /\bentr[ée]e de \d|\bM-[0-9a-f]{8}\b|\b(?:virement|mouvement|transfer|transaction)\b|net[s]? (?:sorti|pay[ée] alors|non pay)/i.test(texte);
+    if (!precise && questionCompta(texte, ajd)) {
+      const source = await sourceComptaDemo({ store, data, organisation: monOrg(), permissions, voitTout: (id) => voitTout(contexte(), id), banque: banqueDans, options: (data.organisations.find((o) => o.id === monOrg()) || {}).options || [] });
+      if (source) {
+        const lue = await repondreComptaDemo(texte, source, ajd);
+        // Le constat dit : « pas encore » ou « c'est ce virement » y répondra.
+        if (conv && lue) conv.demo_argent = { ...(conv.demo_argent || {}), constat: ((lue.resultat || {}).constats || [])[0] || null };
+        return lue && { ...lue, droits: await droitsDemo(lue.appel.name) };
+      }
+    }
+    if (!questionBanque(texte)) return null;
+    const source = data.entites.some((x) => x.organisation_id === monOrg() && banqueDans(x.id)) ? sourceBanqueDemo({ data, organisation: monOrg(), permissions, optionPrise: optionBanque, mois: (c, p) => store.banqueMois(c, p) }) : null;
+    const lue = source ? await repondreBanqueDemo(texte, source, ajd, perms.includes("banque.voir") ? perms : [...perms, "banque.voir"]) : null;
+    if (!lue) return null;
+    return { ...lue, droits: await droitsDemo(lue.appel.name) };
+  }
+  // La réservation de la discussion, par outil, comme la fonction (banque-lecture.js, droitsAReserver).
+  async function droitsDemo(nom) {
+    return droitsAReserver(nom, data.entites.filter((x) => x.organisation_id === monOrg()).map((x) => ({ id: x.id, permissions: permissionsDans(contexte(), x.id), voit_tout: voitTout(contexte(), x.id) })));
+  }
   const convAgentVisible = (c) => {
     if (!c) return false;
     const p = permissionsDans(contexte(), c.entite_id);
-    return p.includes("dossiers.ecrire") && (c.user_id === utilisateur.user_id || voitEquipe(p, voitTout(contexte(), c.entite_id)));
+    // Discussions réservées (comme la migration 262) : qui parle d'argent ne se relit que par qui tient les mêmes droits. « portee » : la
+    // propriétaire de la discussion, ou qui voit toute l'entreprise.
+    const tenus = (c.droits_requis || []).every((d) => {
+      const [e, code] = d.split(":");
+      if (code === "voit_tout") return voitTout(contexte(), e);
+      if (code === "portee") return voitTout(contexte(), e) || c.user_id === utilisateur.user_id;
+      return permissionsDans(contexte(), e).includes(code);
+    });
+    return tenus && p.includes("dossiers.ecrire") && (c.user_id === utilisateur.user_id || voitEquipe(p, voitTout(contexte(), c.entite_id)));
   };
   // La carte mixte de la démonstration : seulement quand la personne travaille dans les deux entreprises (comme modeUnifie) et que la demande
   // cite une excursion en bateau et un transfert.
@@ -691,6 +797,39 @@ export function creer() {
     if (table === "bandeaux_site" && !(droit(entiteId, "dossiers.ecrire") && droit(entiteId, "reglages.ecrire"))) throw new Error(tr("Le bandeau du site est réservé aux personnes qui ont le droit « Modifier les réglages de l'entreprise »."));
   };
 
+  // Comme le déclencheur de la migration 285 : la devise d'un dossier encaissé ne change plus, quel que soit le geste sur ses documents.
+  const garderDeviseDossier = (dossierId, apres) => {
+    const avant = data.documents.filter((d) => d.dossier_id === dossierId);
+    const d = data.dossiers.find((x) => x.id === dossierId);
+    if (!d) return;
+    const refus = refusDevise({ documentsAvant: avant, documentsApres: apres(avant), paiements: data.paiements.filter((p) => p.dossier_id === dossierId), deviseEntreprise: (data.reglages[d.entite_id] || {}).devise || "CHF" });
+    if (refus) throw new Error(`devise_paiements:${refus.avant}`);
+  };
+
+  // Comme commissions_sur_vente et le déclencheur suivre_devise (migration 285) : les commissions calculées d'après la vente se retirent quand
+  // le dossier passe en devise étrangère et reviennent (vides seulement) quand il revient dans celle de l'entreprise.
+  const deviseEtrangereDe = (dossierId) => {
+    const d = data.dossiers.find((x) => x.id === dossierId);
+    const entreprise = d ? (data.reglages[d.entite_id] || {}).devise || "" : "";
+    return !!entreprise && deviseDuDossier(data.documents.filter((x) => x.dossier_id === dossierId), entreprise) !== entreprise;
+  };
+  const suivreDevise = (dossierId, avant) => {
+    const etranger = deviseEtrangereDe(dossierId);
+    if (etranger === avant) return;
+    for (const r of data.reservations.filter((x) => x.dossier_id === dossierId && x.paye_sur_place)) {
+      const regle = ((data.partenaires_prives || []).find((x) => x.partenaire_id === r.partenaire_id && x.entite_id === r.entite_id) || {}).commission_regle;
+      const n = data.reservations_nets.find((x) => x.reservation_id === r.id);
+      if (!n || !regle || !["pourcent_vente", "vente_moins_net"].includes(regle.type) || n.commission_recue_le || (n.commission_recue ?? null) !== null) continue;
+      if (etranger) {
+        if ((n.commission_prevue ?? null) !== null && Number(n.commission_prevue) === Number(n.commission_prevue_auto)) n.commission_prevue = n.commission_prevue_auto = null;
+      } else if ((n.commission_prevue ?? null) === null && r.statut !== "annule") {
+        const p = r.personnes || {};
+        const c = commissionPrevue(regle, { vente: r.montant_vente ?? null, net: n.net_prevu ?? null, adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 });
+        if (c !== null) n.commission_prevue = n.commission_prevue_auto = c;
+      }
+    }
+  };
+
   // Comme le déclencheur garder_prix_vente (migration 38) : sans le droit « partenaires.prix », un prix de vente ne change pas et un tarif ou un
   // trajet créé naît sans prix.
   const garderPrix = (table, avant, apres) => {
@@ -723,17 +862,30 @@ export function creer() {
   };
 
   // Journal tenu à la main, comme le fait le déclencheur de la vraie base.
+  // Écrit des valeurs dans des lignes de nets et le note au journal, comme une mise à jour en base. Rend les lignes des services demandés.
+  const ecrireNetsLocal = (ecritures, ids) => {
+    for (const { reservation_id, valeurs } of ecritures) {
+      const n = data.reservations_nets.find((x) => x.reservation_id === reservation_id);
+      const details = Object.fromEntries(Object.entries(valeurs).filter(([k, v]) => JSON.stringify(n[k] ?? null) !== JSON.stringify(v ?? null)).map(([k, v]) => [k, { avant: n[k] ?? null, apres: v ?? null }]));
+      Object.assign(n, valeurs);
+      if (Object.keys(details).length) journaliser("reservations_nets", "update", n, details);
+    }
+    if (ecritures.length) sauve();
+    return data.reservations_nets.filter((x) => ids.includes(x.reservation_id)).map((x) => structuredClone(x));
+  };
   const journaliser = (table, action, ligne, details = {}) => {
     // Les tables de nets ne passent pas par le journal, comme dans la vraie base, sauf les nets et commissions des réservations : ceux-là n'y sont lisibles
     // qu'avec le droit « nets » (migration du lot G, 17.11.2026).
     if (PARTENAIRES_NETS.includes(table) && table !== "reservations_nets") return;
     const libelle = { dossiers: ligne.ref, clients: [ligne.prenom, ligne.nom].filter(Boolean).join(" "), catalogue: ligne.libelle, roles: ligne.nom, taches: ligne.titre, pieces_jointes: ligne.nom, partenaires: ligne.nom, prestations: ligne.libelle, trajets: `${ligne.de} → ${ligne.vers}`, reservations: ligne.libelle, reservations_nets: (data.reservations.find((r) => r.id === ligne.reservation_id) || {}).libelle || "", documents: `${ligne.type || ""} ${(data.dossiers.find((d) => d.id === ligne.dossier_id) || {}).ref || ""}`.trim(), paiements: `${ligne.montant} ${(data.dossiers.find((d) => d.id === ligne.dossier_id) || {}).ref || ""}`.trim() }[table] || "";
-    data.journal.unshift({ id: Date.now() + Math.random(), created_at: new Date().toISOString(), entite_id: ligne.entite_id || null, user_id: utilisateur.user_id, table_name: table, action, cible: ligne.id || "", libelle, details });
+    // Comme la base (migration 37) : une ligne de nets vise sa réservation, pas la ligne de nets.
+    data.journal.unshift({ id: Date.now() + Math.random(), created_at: new Date().toISOString(), entite_id: ligne.entite_id || null, user_id: utilisateur.user_id, table_name: table, action, cible: (table === "reservations_nets" && ligne.reservation_id) || ligne.id || "", libelle, details });
     data.journal.length = Math.min(data.journal.length, 500);
   };
 
   return {
     mode: "demo",
+    ...methodesFiche({ data: () => data, sauve: () => sauve(), droit: (e, code) => droit(e, code), journaliser: (...a) => journaliser(...a), uid, utilisateur: () => utilisateur }),
     ...methodesBanque({ data: () => data, sauve: () => sauve(), uid, droit: (e, c) => droit(e, c), optionPrise: () => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque"), utilisateur: () => utilisateur }),
     async session() {
       return { id: utilisateur.user_id, email: utilisateur.email };
@@ -822,6 +974,16 @@ export function creer() {
       sauve();
       return e.id;
     },
+    // Pays d'un client neuf (comme regler_contexte_client, migration 243) : l'éditeur seul, jamais par-dessus une valeur déjà là.
+    async reglerContexteClient(organisation, champs) {
+      if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      const o = data.organisations.find((x) => x.id === organisation);
+      if (!o) throw new Error(tr("Organisation inconnue"));
+      if (!organisationNeuve(organisation)) throw new Error(tr("Client déjà en service ou suspendu : son administrateur règle la suite"));
+      for (const k of ["pays", "indicatif", "locale", "devise"]) o[k] = o[k] || String(champs[k] || "").trim() || null;
+      sauve();
+      return true;
+    },
     // Créer une entreprise d'un seul geste (comme creer_entreprise, migration 230) : administration de l'organisation, code libre, clé
     // d'envoi idempotente (un double clic rend la même entreprise).
     async creerEntreprise({ nom, slug, reglages, roles, catalogue, cle }) {
@@ -865,6 +1027,11 @@ export function creer() {
     async fiduciaireListe() {
       return structuredClone(facturesVisibles(data, { droit, voit }));
     },
+    async delaisCorbeille() { const c = effacement().conservation; const r = (() => { try { return c(); } catch { return null; } })(), j = (f) => (r && r.active ? Math.min(90, r.familles.find((x) => x.famille === f).jours) : 90); return { dossiers: j("corbeille"), documents: j("documents_historique") }; },
+    async dossierSuppression(dossierId) {
+      const rs = new Set(data.reservations.filter((r) => r.dossier_id === dossierId).map((r) => r.id));
+      return { jours: (await this.delaisCorbeille()).dossiers, factures: data.fiduciaire_factures.filter((f) => rs.has(f.reservation_id)).map((f) => f.numero).sort(), releves: [...new Set(data.fiduciaire_releves.filter((x) => (x.envoye_le || x.telecharge_le) && ((x.contenu || {}).lignes || []).some((l) => rs.has(l.reservation_id))).map((x) => String(x.mois).slice(0, 7)))].sort() };
+    },
     async fiduciaireMigration36() {
       return true;
     },
@@ -884,6 +1051,30 @@ export function creer() {
       else if (montant !== null) data.reservations_nets.push({ id: uid(), entite_id: r.entite_id, reservation_id: r.id, net_prevu: null, net_paye: null, paye_le: null, net_prevu_auto: null, commission_prevue_auto: null, commission_recue: null, commission_recue_le: null, ...valeurs });
       sauve();
       return montant;
+    },
+    // Payer un partenaire et annuler un paiement (migration 236), avec les règles de nets_payer et de nets_annuler_paiement
+    // (paiements-partenaire-calc.mjs) : tout est contrôlé avant la première écriture.
+    async netsPayer({ lignes, lot, date, moyen = null, note = null }) {
+      const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null, ecartees: new Set(data.dossiers.filter((d) => d.annule).map((d) => d.id)), ajd: jourLocalDe(contexteDe((data.organisations || []).find((o) => o.id === utilisateur.organisation_id) || null)), lotAncien: uid };
+      return ecrireNetsLocal(ecrituresPaiement({ lignes, lot, date, moyen, note }, outils), lignes.map((x) => x.reservation_id));
+    },
+    // Démonstration : pas de sortie en banque à lire (comme une base sans la migration 217).
+    async banqueNetsSortis() {
+      return [];
+    },
+    // Démonstration : pas de liste de sorties en attente, l'écran calcule sur le total.
+    async netsSortiesEnAttente() {
+      return null;
+    },
+    // Comme nets_trancher_sorties. La démonstration n'a pas de sortie en banque : sans rien en attente, la réponse est sans effet.
+    async netsTrancherSorties(reponse) {
+      const sortis = new Map((await this.banqueNetsSortis()).map((x) => [x.net_id, x]));
+      const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null, sortieDe: (n) => sortis.get(n.id) || null, identifiant: uid };
+      return ecrireNetsLocal(ecrituresReponseSortie(reponse, outils), [reponse.reservation_id]);
+    },
+    async netsAnnulerPaiement(vus) {
+      const outils = { reservationDe: (id) => data.reservations.find((x) => x.id === id) || null, netDe: (r) => data.reservations_nets.find((x) => x.reservation_id === r.id) || null };
+      return ecrireNetsLocal(ecrituresAnnulation(vus, outils), vus.map((x) => x.reservation_id));
     },
     // Corriger une commission (migration 119), avec les contrôles de corriger_commission : tout est vérifié avant la première écriture.
     async corrigerCommission(args) {
@@ -911,6 +1102,37 @@ export function creer() {
     },
     async fiduciaireCalcul(reservationId) {
       return calculLocal(data, { droit, resumeDe, voit }, reservationId);
+    },
+    async fiduciaireVenteConvertie(reservationId, montant, vu = null) {
+      const v = venteConvertieLocale(data, { droit, resumeDe, voit }, reservationId, montant, vu);
+      sauve();
+      return v;
+    },
+    // Réponses aux questions de la comptabilité (migration 261) : lire et écrire demandent de voir la fiche, dans son entreprise.
+    async comptaReponses(entiteIds) {
+      return structuredClone(data.comptabilite_reponses.filter((x) => entiteIds.includes(x.entite_id) && voitFiche(x)));
+    },
+    async comptaRepondre(p) {
+      return comptaRepondreLocal(data, { droit, voitFiche, sauve, redecouper: this.redecouper, signer: (x) => ({ id: uid(), ...x, cree_le: new Date().toISOString(), cree_par: utilisateur.user_id }) }, p);
+    },
+    async banqueDevisesCachees(organisationId) {
+      if (!data.entites.some((e) => e.organisation_id === organisationId && droit(e.id, "banque.voir"))) return null;
+      return [...new Set(data.banque_comptes.filter((c) => c.actif && c.organisation_id === organisationId && !droit(c.entite_id, "banque.voir")).map((c) => String(c.devise).toUpperCase()))].sort();
+    },
+    async comptaRedemander(entiteId, cle) {
+      const x = data.comptabilite_reponses.find((y) => y.entite_id === entiteId && y.cle === cle);
+      if (!x || !droit(entiteId, "dossiers.ecrire") || !voitFiche(x)) throw new Error("compta_change");
+      data.comptabilite_reponses = data.comptabilite_reponses.filter((y) => y !== x);
+      sauve();
+    },
+    async banquePartsDisparues(organisationId) {
+      return data.banque_rapprochements.filter((x) => x.statut === "valide" && x.organisation_id === organisationId && droit(x.entite_id, "banque.voir") && partDisparue(data, x)).map((x) => x.id);
+    },
+    async banqueContreparties(organisationId) {
+      return structuredClone(data.banque_contreparties.filter((x) => x.organisation_id === organisationId));
+    },
+    async banquePartsFiches(organisationId) {
+      return structuredClone(data.banque_rapprochements.filter((x) => x.statut === "valide" && x.cible_id && x.organisation_id === organisationId && droit(x.entite_id, "banque.voir")).map(({ id, mouvement_id, cible, cible_id, montant, statut }) => ({ id, mouvement_id, cible, cible_id, montant, statut })));
     },
     // Relevés mensuels par partenaire (migration 207), mêmes règles que la base (releves-local.mjs).
     async relevesListe(entiteId, mois) {
@@ -1119,6 +1341,23 @@ export function creer() {
       sauve();
       setTimeout(() => ecouteurs.forEach((f) => f()), 0);
       return { delie: true, motif: "delie", demande: structuredClone(d) };
+    },
+    // Comme demande_site_rouvrir (migration 280) : refusée ou classée, ou confirmée sans dossier vivant, la demande redevient « nouvelle ».
+    async demandeSiteRouvrir(demandeId) {
+      const d = demandeLue(demandeId);
+      const dossier = d && d.dossier_id ? data.dossiers.find((x) => x.id === d.dossier_id) || null : null;
+      const motif = refusRouvrir(d, { lit: !!d, ecrit: !!d && droit(d.entite_id, "dossiers.ecrire"), dossier });
+      if (motif) return { ok: false, motif };
+      const le = new Date().toISOString();
+      const reste = { ...(d.decision || {}) };
+      delete reste.final;
+      delete reste.relie;
+      const avant = { statut: d.statut, dossier_id: d.dossier_id };
+      Object.assign(d, { statut: "nouvelle", dossier_id: null, decision: { ...reste, rouvertes: [...(Array.isArray(reste.rouvertes) ? reste.rouvertes : []), { le, par: utilisateur.user_id, statut: avant.statut, dossier_id: avant.dossier_id }] }, traitee_le: null, traitee_par: null, updated_at: le });
+      journaliser("demandes_site", "update", d, { statut: { avant: avant.statut, apres: "nouvelle" }, dossier_id: { avant: avant.dossier_id, apres: null } });
+      sauve();
+      setTimeout(() => ecouteurs.forEach((f) => f()), 0);
+      return { ok: true, motif: "rouverte", demande: structuredClone(d) };
     },
     async whatsappRelierApresDemande(demandeId) {
       const d = demandeLue(demandeId);
@@ -1482,6 +1721,28 @@ export function creer() {
       salaires().annuler(id, motif);
       sauve();
     },
+    // Procédures de l'assistant (migration 310), même forme que store-supabase.mjs.
+    async proceduresLister(entiteId) {
+      if (!optionDemo("assistant")) return [];
+      return procedures().lister(entiteId);
+    },
+    async procedureCreer(entiteId, valeurs, source = "ecran") {
+      if (!optionDemo("assistant")) throw new Error("option_inactive:assistant");
+      const r = procedures().creer(entiteId, valeurs, source);
+      sauve();
+      return r;
+    },
+    async procedureModifier(id, valeurs, vuLe = null) {
+      if (!optionDemo("assistant")) throw new Error("option_inactive:assistant");
+      const r = procedures().modifier(id, valeurs, vuLe);
+      sauve();
+      return r;
+    },
+    async procedureSupprimer(id) {
+      const r = procedures().supprimer(id);
+      sauve();
+      return r;
+    },
     // Mémoire de l'assistant (migration 186), même forme que store-supabase.mjs.
     async memoireLister(entiteId) {
       if (!optionDemo("assistant")) return [];
@@ -1582,6 +1843,8 @@ export function creer() {
       // Comme agent_carte_envoyee : une demande d'amélioration partie sur GitHub ne s'écarte plus.
       if ((data.ameliorations || []).some((a) => a.carte_id === c.id && a.issue_numero)) return { ok: false, raison: "envoyee" };
       Object.assign(c, { statut: "ecartee", decide_le: new Date().toISOString(), decide_par: utilisateur.user_id, prise_le: null, prise_par: null });
+      // Comme le déclencheur de la migration 290.
+      noterIncidentLocal(data, { conversationId: c.conversation_id, userId: utilisateur.user_id, source: "ecartee", carteId: c.id });
       sauve();
       return { ok: true, statut: "ecartee" };
     },
@@ -1589,6 +1852,39 @@ export function creer() {
     async agentRendreCarte(id) {
       const c = data.agent_cartes.find((x) => x.id === id);
       if (c && c.statut === "proposee" && c.prise_le && (!c.prise_par || c.prise_par === utilisateur.user_id)) (c.prise_le = null), (c.prise_par = null), sauve();
+    },
+    // Une carte d'argent, comme agent_argent (migration 263) : l'argent et la carte ensemble, ou rien.
+    async agentArgent(id, geste = null, defaire = null) {
+      return agentArgentLocal(data, { carte: carteVisible(id), utilisateur, droit, ajd: aujourdhui(), sauve, store: this }, geste, defaire);
+    },
+    // Une carte d'annulation, comme agent_annulation (migration 270) : services, facture et dossier ensemble, ou rien.
+    async agentAnnulation(id, geste = null) {
+      return agentAnnulationLocal(data, { carte: carteVisible(id), utilisateur, droit, sauve, store: this }, geste);
+    },
+    async reservationsDuDossier(dossierId) {
+      return structuredClone(data.reservations.filter((r) => r.dossier_id === dossierId));
+    },
+    // Défaire une carte hors argent, comme agent_noter_defaire et agent_marquer_defait (migration 271).
+    // Les cartes de correction et de fusion, comme agent_correction et agent_fusion (migrations 301 et 302).
+    async agentCorrection(id, geste = null) {
+      return agentCorrectionLocal(data, { carte: carteVisible(id), utilisateur, droit, sauve }, geste);
+    },
+    async agentFusion(id, geste = null) {
+      return agentFusionLocal(data, { carte: carteVisible(id), utilisateur, sauve, store: this }, geste);
+    },
+    async agentNoterDefaire(id, defaire) {
+      return agentNoterDefaireLocal({ carte: carteVisible(id), utilisateur, sauve }, defaire);
+    },
+    async agentMarquerDefait(id) {
+      return agentMarquerDefaitLocal({ carte: carteVisible(id), sauve });
+    },
+    // « Ce que l'Assistant a fait » : les cartes validées des conversations lisibles, les plus récentes d'abord (comme agentHistorique de la base).
+    async agentHistorique(entiteId, limite = 100) {
+      const vues = new Set(data.agent_conversations.filter((c) => c.entite_id === entiteId && convAgentVisible(c)).map((c) => c.id));
+      return structuredClone(data.agent_cartes.filter((c) => vues.has(c.conversation_id) && c.statut === "validee")).sort((a, b) => String(b.decide_le || b.cree_le).localeCompare(String(a.decide_le || a.cree_le))).slice(0, limite);
+    },
+    async agentAnnulationMessage(id) {
+      return agentAnnulationMessageLocal(data, { carte: carteVisible(id), sauve, store: this });
     },
     async agentCarte(id, statut) {
       const c = data.agent_cartes.find((x) => x.id === id);
@@ -1623,6 +1919,12 @@ export function creer() {
     },
     async reglerPlateforme(cle, valeur) {
       if (!utilisateur.plateforme) throw new Error(tr("Réservé à l'éditeur du logiciel"));
+      // Droits sensibles (migration 256) : la démo garde la liste ; les alertes elles-mêmes n'existent qu'en base.
+      if (cle === "droits_sensibles") {
+        if (valeur && Object.keys(valeur).length) data.plateforme_reglages[cle] = structuredClone(valeur);
+        else delete data.plateforme_reglages[cle];
+        return sauve();
+      }
       if (cle !== "contact_options") throw new Error(tr("Réglage inconnu"));
       const libelle = String((valeur && valeur.libelle) || "").trim();
       const lien = String((valeur && valeur.lien) || "").trim();
@@ -1705,12 +2007,28 @@ export function creer() {
         for (const b of data.agent_brouillons) if (b.user_id === utilisateur.user_id && b.entite_id === corps.entite_id && ((id && b.conversation_id === id) || (!id && !b.conversation_id))) Object.assign(b, { texte: "", pieces: 0, maj_le: quand, frappe_le: quand });
         sauve();
       }
+      // Comme la fonction « agent » (migration 290) : un désaccord clair dans une discussion qui a une carte est noté.
+      if (c && !corps.reprendre && desaccordClair(corps.texte)) noterIncidentLocal(data, { conversationId: c.id, userId: utilisateur.user_id, source: "desaccord", message: corps.texte }), sauve();
       try {
         return await this.agentEnvoyerDemo(corps, surEvenement);
       } finally {
         const apres = c ? data.agent_conversations.find((x) => x.id === c.id) : null;
         if (apres) (apres.reponse_par = null), (apres.reponse_le = null), sauve();
       }
+    },
+    // Les problèmes de l'Assistant (migration 290, Boîte de l'éditeur).
+    async incidentsAssistant() {
+      return incidentsLocaux(data, { editeur: !!utilisateur.plateforme, lisible: convAgentVisible });
+    },
+    async incidentAssistantNoter(id, patch) {
+      const r = noterEtatLocal(data, id, patch, { editeur: !!utilisateur.plateforme });
+      if (r.ok) sauve();
+      return r;
+    },
+    async incidentAssistantSupprimer(id) {
+      const r = supprimerIncidentLocal(data, id, { editeur: !!utilisateur.plateforme });
+      if (r.ok) sauve();
+      return r;
     },
     ecouterAgent(rappel) {
       return this.ecouter(["agent_conversations", "agent_cartes", "agent_brouillons", "agent_reponses_non_vues"], rappel);
@@ -1877,6 +2195,50 @@ export function creer() {
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
         return { ok: true };
       }
+      // « Ajoute la procédure : … » (migration 310) : la carte proposer_procedure sur les données de la démo ; rien n'est écrit avant le clic.
+      const demandeProc = !wc && procedureDemandee(texte);
+      if (demandeProc) {
+        const permis = perms.includes("reglages.ecrire");
+        const phrase = permis ? "Voici la procédure proposée : relisez-la et corrigez-la avant de l'ajouter." : "Seule une administratrice peut ajouter une procédure : demandez-le-lui.";
+        surEvenement({ t: "etape", outil: "proposer_procedure" });
+        await new Promise((ok) => setTimeout(ok, 400));
+        surEvenement({ t: "texte", delta: phrase });
+        message("assistant", [{ type: "text", text: phrase }]);
+        if (permis) {
+          const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, genre: "procedure", titre: demandeProc.titre.slice(0, 120), donnees: { procedure_id: null, entite_id: e, ...demandeProc, raison: "Demandé dans la conversation." }, avertissements: [] };
+          data.agent_cartes.push(carte);
+          surEvenement({ t: "carte", carte: structuredClone(carte) });
+        }
+        conv.apercu = phrase.slice(0, 200);
+        conv.maj_le = maintenant();
+        sauve();
+        surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+        return { ok: true };
+      }
+      // Argent (Banque et comptabilité), en lecture seule : les vrais outils sur les données de la démo, avec ses droits. Rien ne s'écrit que
+      // la réservation de la discussion ; le résultat brut n'est pas gardé. Jamais dans une discussion liée à WhatsApp, comme la fonction.
+      if (!wc && !conv.whatsapp_conversation_id) {
+        const lue = await argentDemo(this, e, texte, perms, conv);
+        if (lue) {
+          surEvenement({ t: "etape", outil: lue.appel.name });
+          await new Promise((ok) => setTimeout(ok, 400));
+          conv.droits_requis = [...new Set([...(conv.droits_requis || []), ...lue.droits])].sort();
+          message("assistant", [lue.appel]);
+          message("user", contenuSansLecturesBanque([{ type: "tool_result", tool_use_id: lue.appel.id, content: JSON.stringify(lue.resultat), ...(lue.resultat.erreur ? { is_error: true } : {}) }], [{ role: "assistant", content: [lue.appel] }]));
+          if (lue.carte) {
+            const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, avertissements: [], ...lue.carte };
+            data.agent_cartes.push(carte);
+            surEvenement({ t: "carte", carte: structuredClone(carte) });
+          }
+          surEvenement({ t: "texte", delta: lue.phrase });
+          message("assistant", [{ type: "text", text: lue.phrase }]);
+          conv.apercu = lue.phrase.replace(/[*]|#\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 200);
+          conv.maj_le = maintenant();
+          sauve();
+          surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+          return { ok: true };
+        }
+      }
       // L'Assistant donne les vouchers (21.11.2026) : le vrai outil (agent-vouchers.mjs) sur les données de la démo, avec ses droits ; les
       // cartes se refont dans l'écran depuis le résultat gardé dans le fil, comme avec la fonction.
       const { questionVouchers, repondreVouchersDemo } = await import("./agent-vouchers-demo.mjs");
@@ -1961,9 +2323,31 @@ export function creer() {
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "simulation" });
         return { ok: true };
       }
+      // Annulation d'un dossier, avis de météo, « qui part demain » (refonte du 06.12.2026) : les cartes se fabriquent d'après les données de la démo.
+      const evsGroupes = (await import("./agent-groupes-demo.mjs")).repondreGroupesDemo(texte, { data, entiteId: e, aujourdhui: aujourdhui() });
+      if (evsGroupes) {
+        let dernierG = "";
+        for (const ev of evsGroupes) {
+          await new Promise((ok) => setTimeout(ok, ev.t === "etape" ? 400 : 150));
+          if (ev.t === "texte") {
+            message("assistant", [{ type: "text", text: ev.delta }]);
+            dernierG = ev.delta;
+          }
+          if (ev.t === "carte") {
+            const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, ...ev.carte };
+            data.agent_cartes.push(carte);
+            ev.carte = structuredClone(carte);
+          }
+          surEvenement(ev);
+        }
+        conv.apercu = (dernierG || texte).replace(/\s+/g, " ").slice(0, 200);
+        conv.maj_le = maintenant();
+        sauve();
+        surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "simulation" });
+        return { ok: true };
+      }
       const { repondreDemo } = await import("./agent-demo.mjs");
-      const entite = data.entites.find((x) => x.id === e) || {};
-      const r = await repondreDemo(texteGuide, { aujourdhui: aujourdhui(), etat: conv.demo_etat || {}, entreprise: entite.nom || "", signer: !regl.fonctionnement || regl.fonctionnement === "sur_mesure", lignes: data.temps_trajets.filter((l) => l.entite_id === e), liaisons: data.liaisons_ferry.filter((l) => l.entite_id === e), hotels: data.hotels_lieux.filter((l) => l.entite_id === e) });
+      const r = await repondreDemo(texteGuide, { aujourdhui: aujourdhui(), etat: conv.demo_etat || {}, lignes: data.temps_trajets.filter((l) => l.entite_id === e), liaisons: data.liaisons_ferry.filter((l) => l.entite_id === e), hotels: data.hotels_lieux.filter((l) => l.entite_id === e) });
       conv.demo_etat = r.etat;
       let dernier = "";
       for (const ev of r.evenements) {
@@ -2159,6 +2543,8 @@ export function creer() {
       garderBandeau(table, ligne.entite_id);
       // Comme la base (migration 34) : un document écrit toujours sa devise, un dossier a sa colonne d'acompte figé.
       if (table === "documents" && ligne.contenu && !ligne.contenu.devise) ligne.contenu = { ...ligne.contenu, devise: (data.reglages[ligne.entite_id] || {}).devise || "CHF" };
+      if (table === "documents") garderDeviseDossier(ligne.dossier_id, (avant) => [...avant, ligne]);
+      const etaitEtranger = table === "documents" ? deviseEtrangereDe(ligne.dossier_id) : false;
       if (table === "dossiers" && !("acompte_pct" in ligne)) ligne.acompte_pct = null;
       if (table === "dossiers") ligne.responsable_id = ligne.responsable_id || utilisateur.user_id;
       if (TABLES.includes(table) && !["catalogue", "trajets", ...PARTENAIRES_NETS].includes(table)) ligne.cree_par = utilisateur.user_id;
@@ -2186,6 +2572,7 @@ export function creer() {
       // Comme le déclencheur de la base : la création d'un net ou d'une commission note les valeurs saisies.
       const saisies = table === "reservations_nets" ? Object.fromEntries(Object.entries(ligne).filter(([k, v]) => !["id", "entite_id", "reservation_id", "created_at"].includes(k) && v !== null && v !== undefined && v !== "").map(([k, v]) => [k, { avant: null, apres: v }])) : {};
       journaliser(table, "insert", ligne, saisies);
+      if (table === "documents") suivreDevise(ligne.dossier_id, etaitEtranger);
       sauve();
       return structuredClone(ligne);
     },
@@ -2200,6 +2587,8 @@ export function creer() {
       garderApporteurDossier(table, ligne, { ...ligne, ...patch });
       garderBandeau(table, ligne.entite_id);
       garderDemande(table, ligne, patch);
+      if (table === "documents") garderDeviseDossier(ligne.dossier_id, (avant) => avant.map((d) => (d.id === ligne.id ? { ...ligne, ...patch } : d)));
+      const etaitEtranger = table === "documents" ? deviseEtrangereDe(ligne.dossier_id) : false;
       delete patch.updated_at;
       if (VERSIONNEES.includes(table)) patch.updated_at = new Date().toISOString();
       // Comme le déclencheur de la migration 30 : un changement de statut note qui et quand.
@@ -2230,12 +2619,14 @@ export function creer() {
             else data.reservations_nets.push({ id: uid(), created_at: aujourdhui(), entite_id: r.entite_id, reservation_id: r.id, net_paye: null, paye_le: null, commission_recue: null, commission_recue_le: null, commission_recue_moyen: null, commission_partielle_le: null, commission_ecart_motif: null, commission_ecart_note: null, ...valeurs });
           }
       }
+      if (table === "documents") suivreDevise(ligne.dossier_id, etaitEtranger);
       sauve();
       return structuredClone(ligne);
     },
     async supprimer(table, id) {
       const ligne = data[table].find((r) => r.id === id);
       if (ligne) garderBandeau(table, ligne.entite_id);
+      if (table === "documents" && ligne) garderDeviseDossier(ligne.dossier_id, (avant) => avant.filter((d) => d.id !== id));
       // Un devis ou une facture supprimé seul reste 90 jours restaurable (comme documents_historique en base).
       if (table === "documents" && ligne) data.corbeille_documents = [{ ligne: structuredClone(ligne), supprime_le: new Date().toISOString() }, ...data.corbeille_documents.filter((x) => x.ligne.id !== id)];
       data[table] = data[table].filter((r) => r.id !== id);
@@ -2249,6 +2640,11 @@ export function creer() {
       if (table === "dossiers") {
         data.documents = data.documents.filter((d) => d.dossier_id !== id);
         data.paiements = data.paiements.filter((p) => p.dossier_id !== id);
+        // Comme la base (migrations 265 et 267, on delete cascade) : un dossier supprimé emporte ses paiements retirés et la trace de ses annulations.
+        data.paiements_retires = (data.paiements_retires || []).filter((p) => p.dossier_id !== id);
+        data.dossier_annulations = (data.dossier_annulations || []).filter((a) => a.dossier_id !== id);
+        data.dossier_annulations_documents = (data.dossier_annulations_documents || []).filter((a) => a.dossier_id !== id);
+        data.dossiers_gardes = (data.dossiers_gardes || []).filter((g) => g.dossier_id !== id);
         // Comme la base (migration 11, on delete cascade) : les réservations du dossier et leurs nets partent avec lui.
         const resas = new Set(data.reservations.filter((r) => r.dossier_id === id).map((r) => r.id));
         data.reservations = data.reservations.filter((r) => !resas.has(r.id));
@@ -2287,8 +2683,9 @@ export function creer() {
     },
     async restaurerDocument(documentId) {
       const x = data.corbeille_documents.find((c) => c.ligne.id === documentId);
-      if (!x) throw new Error(tr("Document introuvable dans la corbeille (plus de 90 jours, ou déjà restauré)."));
+      if (!x) throw new Error(tr("Document introuvable dans la corbeille (délai passé, ou déjà restauré)."));
       if (!data.dossiers.some((d) => d.id === x.ligne.dossier_id)) throw new Error(tr("Le dossier de ce document a été supprimé : restaurez d'abord le dossier."));
+      garderDeviseDossier(x.ligne.dossier_id, (avant) => [...avant, x.ligne]);
       data.documents.push(structuredClone(x.ligne));
       data.corbeille_documents = data.corbeille_documents.filter((c) => c !== x);
       journaliser("documents", "insert", x.ligne);
@@ -2367,13 +2764,13 @@ export function creer() {
       if (m) m.role_id = roleId;
       else data.membres.push({ user_id: userId, entite_id: entiteId, role_id: roleId });
       journaliser("membres", "update", { entite_id: entiteId, id: `${entiteId}:${userId}` }, { role_id: { apres: roleId } });
-      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).email || "";
+      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).nom || "";
       sauve();
     },
     async retirerAcces(userId, entiteId) {
       data.membres = data.membres.filter((x) => !(x.user_id === userId && x.entite_id === entiteId));
       journaliser("membres", "delete", { entite_id: entiteId, id: `${entiteId}:${userId}` });
-      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).email || "";
+      data.journal[0].libelle = (data.profils.find((p) => p.user_id === userId) || {}).nom || "";
       sauve();
     },
     // Les collègues d'une entreprise, pour choisir un responsable de dossier.
@@ -2415,15 +2812,25 @@ export function creer() {
       const set = new Set(ids);
       return data.reservations_nets.filter((x) => set.has(x.reservation_id) && droit(x.entite_id, "partenaires.nets")).map((x) => structuredClone(x));
     },
+    // L'état de ces services (annulé, payé sur place, dossier annulé), relu avant d'ouvrir la fenêtre « Payer » (refonte D17).
+    async etatReservations(ids) {
+      const set = new Set(ids);
+      return data.reservations.filter((x) => set.has(x.id) && droit(x.entite_id, "dossiers.lire")).map((x) => ({ id: x.id, statut: x.statut, paye_sur_place: !!x.paye_sur_place, dossier_id: x.dossier_id, dossier_annule: !!(data.dossiers.find((d) => d.id === x.dossier_id) || {}).annule }));
+    },
     async resumeDossier(id) {
       const d = dossiersVisibles().find((x) => x.id === id);
       return d ? structuredClone(avecResume(d, financesDe(d.entite_id))) : null;
     },
     async dossierComplet(id) {
       const dossier = await this.resumeDossier(id);
-      if (!dossier) return { dossier: null, documents: [], paiements: [] };
+      if (!dossier) return { dossier: null, documents: [], paiements: [], retires: [], annulations: [] };
       const f = financesDe(dossier.entite_id);
-      return structuredClone({ dossier, documents: f ? data.documents.filter((x) => x.dossier_id === id) : [], paiements: f ? data.paiements.filter((x) => x.dossier_id === id) : [] });
+      return structuredClone({ dossier, documents: f ? data.documents.filter((x) => x.dossier_id === id) : [], paiements: f ? data.paiements.filter((x) => x.dossier_id === id) : [], ...(await this.annexesDossier(id)) });
+    },
+    async documentsDesDossiers(ids) {
+      const voulus = new Set(ids);
+      const permis = new Set(dossiersVisibles().filter((d) => voulus.has(d.id) && financesDe(d.entite_id)).map((d) => d.id));
+      return structuredClone({ documents: data.documents.filter((x) => permis.has(x.dossier_id)), paiements: data.paiements.filter((x) => permis.has(x.dossier_id)) });
     },
     async documentComplet(docId) {
       const doc = data.documents.find((x) => x.id === docId);
@@ -2433,6 +2840,11 @@ export function creer() {
       if (!financesDe(entiteId)) return [];
       const ids = new Set(dossiersVisibles().map((d) => d.id));
       return structuredClone(data.paiements.filter((p) => p.entite_id === entiteId && ids.has(p.dossier_id) && p.date >= du && p.date <= au));
+    },
+    async paiementsParIds(ids) {
+      const voulus = new Set(ids);
+      const visibles = new Set(dossiersVisibles().map((d) => d.id));
+      return structuredClone(data.paiements.filter((p) => voulus.has(p.id) && visibles.has(p.dossier_id) && financesDe(p.entite_id)));
     },
     async tousDocuments(entiteId) {
       if (!financesDe(entiteId)) return [];
@@ -2454,12 +2866,15 @@ export function creer() {
       const de = (t) => (data[t] || []).filter((r) => r.entite_id === entiteId);
       return faitsLocal({ dossiers: de("dossiers"), documents: de("documents"), paiements: de("paiements"), clients: de("clients"), profils: data.profils, reglages: data.reglages[entiteId], reservations: de("reservations"), reservations_nets: de("reservations_nets"), partenaires: de("partenaires"), prestations: de("prestations") }, { debut, fin, jour, nets: p.includes("partenaires.nets") });
     },
-    async journal({ entiteId, table, userId, avant, limite = 50 }) {
+    async journal({ entiteId, table, userId, depuis, jusque, avant, avantId, limite = 50 }) {
       if (!permissionsDans(contexte(), entiteId).includes("journal.voir")) return [];
       const nets = permissionsDans(contexte(), entiteId).includes("partenaires.nets");
+      // Comme la base : les plus récentes d'abord, puis le numéro de ligne quand deux lignes ont le même instant.
+      const suite = (l) => !avant || l.created_at < avant || (avantId != null && l.created_at === avant && l.id < avantId);
       return structuredClone(
         data.journal
-          .filter((l) => l.entite_id === entiteId && (!table || l.table_name === table) && (!userId || l.user_id === userId) && (!avant || l.created_at < avant) && (nets || l.table_name !== "reservations_nets"))
+          .filter((l) => l.entite_id === entiteId && (!table || l.table_name === table) && (!userId || l.user_id === userId) && (!depuis || l.created_at >= depuis) && (!jusque || l.created_at < jusque) && suite(l) && (nets || l.table_name !== "reservations_nets"))
+          .sort((a, b) => (a.created_at === b.created_at ? b.id - a.id : a.created_at < b.created_at ? 1 : -1))
           .slice(0, limite)
           .map((l) => ({ ...l, auteur: nomDe(l.user_id) }))
       );
@@ -2524,7 +2939,9 @@ export function creer() {
       const orgs = new Set((data.organisations || []).map((o) => o.id));
       for (const cle of Object.keys(localStorage)) {
         const miseEnRoute = cle.startsWith("gestion-mise-en-route-finie:") && orgs.has(cle.slice("gestion-mise-en-route-finie:".length));
-        if (miseEnRoute || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
+        // Les recherches récentes des comptes de cette démo (« clé:compte:entreprise »), pas celles de l'outil réel.
+        const recherches = cle.startsWith("gestion-recherches-recentes:") && (data.profils || []).some((p) => p.user_id === cle.split(":")[1]);
+        if (miseEnRoute || recherches || [CLE, CLE_UTILISATEUR, "gestion-zwald-entite", "gestion-recherches-recentes"].includes(cle)) localStorage.removeItem(cle);
       }
       charge();
       sauve();
@@ -2719,6 +3136,20 @@ export function creer() {
       if (!utilisateur.plateforme) return [];
       return structuredClone((data.quotas_journal || []).slice(0, limite));
     },
+    // ---- Effacer une personne, conservation, départ (migrations 248 et 249, effacement-local.mjs) ----
+    async effacerPersonne(choix) { const r = effacement().effacer(choix); if (r.recu) sauve(); return r; },
+    async effacementsFaits() { return structuredClone(effacement().faits()); },
+    async viderFichiers() { return { effaces: 0, restent: 0 }; },
+    async conservationLire() { return effacement().conservation(); },
+    async conservationRegler(x) { const r = effacement().regler(x); sauve(); return r; },
+    async fermetureEtat() { return effacement().fermeture(); },
+    async demanderFermeture(nom) { const r = effacement().demander(nom); sauve(); return r; },
+    async annulerFermeture() { const r = effacement().annuler(); sauve(); return r; },
+    async exportTables() { return effacement().tables(); },
+    async exportPage(table, depuis, lignes) { return effacement().page(table, depuis, lignes); },
+    async exportFichier(seau, chemin) { const c = (data.fichiers || {})[chemin]; if (!c) throw new Error("fichier absent"); return (await fetch(c)).blob(); },
+    async noterExport(n) { const r = effacement().noterExport(n); sauve(); return r; },
+    async effacerOrganisation(x) { const r = effacement().effacerOrganisation(x); if (r.recu) sauve(); return r; },
   };
 
   // Le quota d'une organisation de démonstration et sa dépense du mois, comptée dans le fuseau de l'organisation.

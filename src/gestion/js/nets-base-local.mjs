@@ -2,6 +2,7 @@
 // remplir_nets_reservation), pour la démo (store-local.mjs) : sans ce miroir, la démo ne recalculait rien et un enfant ajouté après coup laissait
 // le net prévu à l'ancien montant (contrôle du 17.11.2026, D2). Logique pure, testée avec node --test et comparée à la base dans
 // verif-securite-argent.mjs. Toute règle changée ici doit l'être aussi dans la migration (et l'inverse).
+import { deviseDuDossier } from "./devise-paiements-calc.mjs";
 import { commissionPrevue } from "./operations-calc.mjs";
 import { quantiteParDefaut } from "./partenaires-calc.mjs";
 
@@ -119,7 +120,10 @@ export function calculerNets(r, n, db, { videsSeulement = false, suivreNet = tru
       const regle = ((db.partenaires_prives || []).find((x) => x.partenaire_id === r.partenaire_id && x.entite_id === r.entite_id) || {}).commission_regle || null;
       const netPourCom = netGere ? (c.complet ? c.net : null) : n.net_prevu ?? null;
       const p = r.personnes || {};
-      v = commissionPrevue(regle, { vente: vide(r.montant_vente) ? null : Number(r.montant_vente), net: vide(netPourCom) ? null : Number(netPourCom), adultes: nombre(p.adultes) || 0, enfants: nombre(p.enfants) || 0 });
+      // Dossier en devise étrangère (migration 285) : la vente n'est pas dans la monnaie des commissions, rien ne se calcule d'après elle.
+      const entreprise = (((db.reglages || {})[r.entite_id]) || {}).devise || "";
+      const etrangere = !!entreprise && deviseDuDossier((db.documents || []).filter((x) => x.dossier_id === r.dossier_id), entreprise) !== entreprise;
+      v = commissionPrevue(regle, { vente: etrangere || vide(r.montant_vente) ? null : Number(r.montant_vente), net: vide(netPourCom) ? null : Number(netPourCom), adultes: nombre(p.adultes) || 0, enfants: nombre(p.enfants) || 0 });
     }
     com = comAuto = v ?? null;
   }

@@ -27,7 +27,9 @@ test("défaut 2 : l'adresse de l'écran ne porte jamais « compte=null »", asyn
   assert.equal(adresseBanque({ compteId: null, periode: "2026-11", onglet: "mouvements" }), "#/banque?mois=2026-11&vue=mouvements");
   assert.equal(adresseBanque({ compteId: "c-1", periode: "2026-11", onglet: "questions" }), "#/banque?compte=c-1&mois=2026-11&vue=questions");
   // Fermer « Comptes » après le premier compte : l'écran prend ce compte, l'adresse le dit.
-  assert.match(VUE, /ferme: \(\) => \(\(ecran\.compteId = ecran\.compteId \|\| premierCompte\(\)\), naviguer\(adresse\(\)\)\)/);
+  // (depuis le lot 2 : seulement si un compte a été ajouté, jamais par-dessus une explication commencée).
+  assert.match(VUE, /ferme: \(\) => \{[\s\S]{0,200}ecran\.compteId = ecran\.compteId \|\| premierCompte\(\);\s+if \(change && !\(ecran\.d && saisieEnCours\(\)\)\) naviguer\(adresse\(\)\);/);
+  assert.match(VUE, /change = true;\s+retirerAvertissements\(\);\s+toast\(tr\("Compte ajouté"\)\)/);
 });
 
 test("défaut 3 : les dates AAAA-MM-JJ écrites par l'IA s'affichent au format de l'outil", async () => {
@@ -48,7 +50,7 @@ test("défaut 8a : la devise proposée pour un nouveau compte vient des comptes 
   assert.equal(deviseCompteProposee([{ devise: "usd", actif: true }], reglages), "USD");
   assert.equal(deviseCompteProposee([], { devise: "CHF" }), "", "rien de sûr : à choisir");
   assert.ok(!/value: \(etat\.db\.reglages \|\| \{\}\)\.devise/.test(VUE));
-  assert.ok(VUE.includes("deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === etat.entiteId), ...ecran.comptes]"), "l'entreprise courante d'abord");
+  assert.ok(VUE.includes("deviseCompteProposee([...ecran.comptes.filter((c) => c.entite_id === entreprise.value), ...ecran.comptes]"), "l'entreprise choisie d'abord");
 });
 
 test("défaut 8b : la fiche de salaire créée depuis une ligne du relevé prend la devise du compte", async () => {
@@ -60,5 +62,5 @@ test("défaut 8b : la fiche de salaire créée depuis une ligne du relevé prend
   assert.deepEqual(lireParametres("#/salaires/nouveau?devise=xx1").ignores, ["devise"]);
   const salaires = fs.readFileSync(require.resolve("../src/gestion/js/views/salaires.mjs"), "utf8");
   assert.match(salaires, /devise: params\.devise \|\| modele\?\.devise \|\| regl\.devise/);
-  assert.ok(VUE.includes(".reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise()) }"), "le lien porte la devise du compte");
+  assert.ok(VUE.includes(".reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise())) }"), "le lien porte la devise du compte");
 });

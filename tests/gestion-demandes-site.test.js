@@ -83,10 +83,13 @@ test("demande-site : la notification dit la sortie, les personnes et le jour, ja
   const l = lireDemande(corps(), { aujourdhui: AJD, site: SITE });
   const n = notification(l, AJD);
   assert.equal(n.titre, "Nouvelle demande du site");
-  assert.equal(n.corps, "4 Islands (Join-in longtail), 2 adultes, 1 enfant, mercredi 18");
+  assert.equal(n.corps, "4 Islands (Join-in longtail), 2 adultes, 1 enfant, mercredi 18 novembre");
   assert.ok(!/Anna|Keller|Lanta Sand/.test(JSON.stringify(n)));
   assert.equal(notification({ ...l, date_service: AJD }, AJD).corps.endsWith("aujourd'hui"), true);
-  assert.match(notification({ ...l, date_service: "2027-01-05", option_titre: null }, AJD).corps, /mardi 5 janvier$/);
+  assert.match(notification({ ...l, date_service: "2027-01-05", option_titre: null }, AJD).corps, /mardi 5 janvier 2027$/);
+  // 7.12.2026 : le mois est toujours dit, même pour une date proche (« mardi 18 » ne dit pas si c'est décembre ou janvier).
+  assert.match(notification({ ...l, date_service: "2026-11-20" }, AJD).corps, /vendredi 20 novembre$/);
+  assert.match(notification({ ...l, date_service: "2026-12-04" }, AJD).corps, /vendredi 4 décembre$/);
   assert.equal(notification({ marque: "taxi", produit_id: "x", produit: "Krabi Airport to Koh Lanta", adultes: 1, date_service: "2026-11-17" }, AJD, "VIP Taxi Lanta").titre, "Nouvelle demande VIP Taxi Lanta");
   assert.equal(notification({ marque: "ride-co", produit_id: "x", adultes: 1 }, AJD, "Ride Co").titre, "Nouvelle demande Ride Co", "le titre vient du nom de l'entreprise, pas de la marque");
 });
@@ -284,7 +287,8 @@ test("ligne enregistrée, puis JSON public : texte, lien, cible, étiquette ; ri
   const pub = bandeauPublic(ligne);
   assert.deepEqual(pub, { id: "b1", brands: ["secret"], type: "season", text: "Sunset dinner raft does not run until 1 December.", link: { kind: "page", href: "/tours/sunset-dinner-raft/", label: "See Sunset dinner raft" }, target: { kind: "products", products: ["sunset-dinner-raft"] }, closable: true, priority: 2, starts_at: "2026-11-16T01:00:00.000Z", ends_at: "2026-11-30T17:00:00.000Z", card_label: "From 1 Dec" });
   assert.ok(!/SECRET|u1|entite|cree_par|valeurs/.test(JSON.stringify(pub)));
-  assert.deepEqual(bandeauPublic({ ...ligne, lien: "whatsapp", lien_page: null }).link, { kind: "whatsapp", label: "Ask on WhatsApp", text: "Hi, I have a question about this: Sunset dinner raft does not run until 1 December." });
+  const sansLibelle = { ...ligne, valeurs: {}, lien: "whatsapp", lien_page: null };
+  assert.deepEqual(bandeauPublic(sansLibelle).link, { kind: "whatsapp", label: "Ask on WhatsApp", text: "Hi, I have a question about this: Sunset dinner raft does not run until 1 December." });
 });
 
 test("en ligne : allumé, commencé, pas fini ; la réponse publique ne garde que ceux-là, triés", () => {
@@ -385,11 +389,13 @@ test("demande-site : clé Turnstile par site (Vault), le secret d'environnement 
 
 test("demande-site : notification dans la langue de la personne", () => {
   const l = lireDemande(corps(), { aujourdhui: AJD, site: SITE });
-  assert.deepEqual(notification(l, AJD, "Ride Co", { langue: "en" }), { titre: "New request Ride Co", corps: "4 Islands (Join-in longtail), 2 adults, 1 child, Wednesday 18", tag: "demande-site-secret" });
+  assert.deepEqual(notification(l, AJD, "Ride Co", { langue: "en" }), { titre: "New request Ride Co", corps: "4 Islands (Join-in longtail), 2 adults, 1 child, Wednesday 18 November", tag: "demande-site-secret" });
   assert.equal(notification({ ...l, date_service: "2026-11-17" }, AJD, "", { langue: "en" }).corps.endsWith("tomorrow"), true);
   assert.equal(notification(l, AJD, "", { langue: "en" }).titre, "New website request");
-  assert.equal(notification(l, AJD, "Ride Co", { langue: "th" }).titre, "Nouvelle demande Ride Co", "une langue sans texte : le français");
-  assert.match(notification({ ...l, date_service: "2027-01-05" }, AJD, "", { langue: "en" }).corps, /Tuesday 5 January$/);
+  // Lot L16 (R421-04) : une langue choisie sans texte (le thaï) lit l'anglais, comme son interface ; sans langue, le français.
+  assert.equal(notification(l, AJD, "Ride Co", { langue: "th" }).titre, "New request Ride Co", "une langue sans texte : l'anglais");
+  assert.equal(notification(l, AJD, "Ride Co", { langue: null }).titre, "Nouvelle demande Ride Co", "sans langue : le français");
+  assert.match(notification({ ...l, date_service: "2027-01-05" }, AJD, "", { langue: "en" }).corps, /Tuesday 5 January 2027$/);
   const src = fs.readFileSync("supabase/functions/demande-site/serveur.js", "utf8");
   assert.match(src, /select\("user_id, actif, super_admin, langue"\)\.eq\("organisation_id", organisation\)/, "la langue est lue avec le profil, dans l'organisation du site");
 });
@@ -559,4 +565,51 @@ test("R378-09 : bandeau-site sans paramètre ni origine connue, avant et après 
   assert.equal(organisationDeRepli({}, { avant159: false }), null, "après, sans secret : liste vide (à relever avant le déploiement)");
   const src = fs.readFileSync("supabase/functions/bandeau-site/serveur.js", "utf8");
   assert.match(src, /organisationDeRepli\(env, \{ avant159: tableAbsente\(lu\.error\) \}\)/);
+});
+
+test("liens libres du bandeau : libellé et message WhatsApp écrits, lien https:// libre, sinon valeurs de départ", () => {
+  const base = { id: "b2", modele: "libre", valeurs: { texte: "Boat trips are moved to tomorrow." }, marques: ["secret"], cible: "tout", sections: [], produits: [], debut: "2026-11-16T00:00:00Z" };
+  // WhatsApp : libellé et message écrits.
+  const wa = ligneBandeau({ ...base, type: "info", lien: "whatsapp", valeurs: { ...base.valeurs, lien_libelle: "  Message Nani  ", lien_texte: " Hello, is the 4 islands trip still on? " } }, AJD);
+  assert.equal(wa.valeurs.lien_libelle, "Message Nani");
+  assert.deepEqual(bandeauPublic({ ...wa, id: "b2" }).link, { kind: "whatsapp", label: "Message Nani", text: "Hello, is the 4 islands trip still on?" });
+  // WhatsApp sans rien d'écrit : libellé et message de départ.
+  const wa0 = ligneBandeau({ ...base, type: "info", lien: "whatsapp" }, AJD);
+  assert.ok(!("lien_libelle" in wa0.valeurs) && !("lien_texte" in wa0.valeurs));
+  assert.equal(bandeauPublic(wa0).link.label, "Ask on WhatsApp");
+  // Page : libellé écrit, sinon celui de la sortie.
+  const pg = ligneBandeau({ ...base, type: "info", lien: "page", lien_page: "/tours/4-islands/", valeurs: { ...base.valeurs, lien_libelle: "Book now" } }, AJD);
+  assert.equal(bandeauPublic(pg).link.label, "Book now");
+  // Lien libre : https seulement, libellé obligatoire ; message WhatsApp et page ne suivent pas.
+  const ok = { ...base, type: "info", lien: "url", valeurs: { ...base.valeurs, lien_libelle: "Weather forecast", lien_url: " https://www.tmd.go.th/en " } };
+  assert.deepEqual(verifierBandeau(ok, AJD), []);
+  const url = ligneBandeau({ ...ok, valeurs: { ...ok.valeurs, lien_texte: "x" } }, AJD);
+  assert.equal(url.valeurs.lien_url, "https://www.tmd.go.th/en");
+  assert.ok(!("lien_texte" in url.valeurs));
+  assert.deepEqual(bandeauPublic(url).link, { kind: "url", href: "https://www.tmd.go.th/en", label: "Weather forecast" });
+  const codes = (v) => verifierBandeau({ ...ok, valeurs: { ...ok.valeurs, ...v } }, AJD).map((e) => e.code);
+  assert.deepEqual(codes({ lien_url: "http://example.com" }), ["lien_url"]);
+  assert.deepEqual(codes({ lien_url: "javascript:alert(1)" }), ["lien_url"]);
+  assert.deepEqual(codes({ lien_url: "https://exa mple.com" }), ["lien_url"]);
+  assert.deepEqual(codes({ lien_libelle: "" }), ["lien_libelle_vide"]);
+  assert.deepEqual(codes({ lien_libelle: "x".repeat(41) }), ["lien_libelle_long"]);
+  assert.deepEqual(verifierBandeau({ ...base, type: "info", lien: "whatsapp", valeurs: { ...base.valeurs, lien_texte: "x".repeat(301) } }, AJD).map((e) => e.code), ["lien_texte_long"]);
+  // La fonction publique ne laisse jamais passer une adresse qui n'est pas https://, même écrite en base.
+  assert.equal(bandeauPublic({ ...url, id: "b3", valeurs: { ...url.valeurs, lien_url: "javascript:alert(1)" } }).link, null);
+  assert.equal(bandeauPublic({ ...url, id: "b3", valeurs: { ...url.valeurs, lien_url: "http://example.com" } }).link, null);
+});
+
+test("bandeau : un libellé d'émojis accepté par Gestion arrive entier sur le site", async () => {
+  const { bandeauPublic } = await import("../supabase/functions/bandeau-site/calc.js");
+  const lien = bandeauPublic({ lien: "url", texte: "x", debut: "2026-12-10T00:00:00Z", valeurs: { lien_url: "https://example.com/", lien_libelle: "🌊".repeat(40) } }).link;
+  assert.equal(lien.label, "🌊".repeat(40));
+});
+
+test("bandeau : le libellé venu de la page se reconnaît, celui d'Anaïs reste le sien", () => {
+  const base = { type: "info", modele: "libre", valeurs: { texte_libre: "News" }, marques: ["secret"], cible: "tout", sections: [], produits: [], lien: "page", lien_page: "/tours/4-islands/", debut: "2026-12-10T00:00:00Z", fin: null, fermable: true, priorite: 2, actif: true };
+  const auto = ligneBandeau(base, AJD);
+  assert.equal(auto.valeurs.lien_auto, true);
+  const sien = ligneBandeau({ ...base, valeurs: { ...base.valeurs, lien_libelle: "Book now", lien_auto: true } }, AJD);
+  assert.ok(!("lien_auto" in sien.valeurs) && sien.valeurs.lien_libelle === "Book now");
+  assert.ok(!("lien_auto" in ligneBandeau({ ...base, lien: "aucun", valeurs: { ...base.valeurs, lien_auto: true } }, AJD).valeurs));
 });

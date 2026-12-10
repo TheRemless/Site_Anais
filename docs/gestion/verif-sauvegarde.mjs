@@ -5,6 +5,7 @@
 //   (GESTION_MAX=21 pour rejouer sans la migration 22 : les contrôles 2 et 3 doivent alors échouer)
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
+import { migrations as migrationsDuDepot, numero, exige } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const MAX = Number(process.env.GESTION_MAX || 999);
@@ -28,7 +29,9 @@ async function base() {
   const db = new PGlite();
   await db.exec(harnais);
   await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
-  const migs = fs.readdirSync(W).filter((n) => /^migration-(1[89]|2\d)-.*\.sql$/.test(n) && parseInt(n.split("-")[1]) <= MAX).sort((a, b) => parseInt(a.split("-")[1]) - parseInt(b.split("-")[1]));
+  // Toutes les migrations du dépôt (chargeur partagé). GESTION_MAX=<numéro> s'arrête à ce numéro, pour l'essai décrit en tête seulement.
+  const toutes = migrationsDuDepot();
+  const migs = process.env.GESTION_MAX ? toutes.filter((n) => numero(n) <= MAX) : toutes;
   for (const f of migs) await db.exec(fs.readFileSync(W + f, "utf8"));
   return db;
 }
@@ -37,7 +40,11 @@ const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "p
 
 const A = await base();
 const E = (await A.query("select id from entites where slug = 'ztp'")).rows[0].id;
-const admin = (await A.query("insert into auth.users (email) values ('admin@test') returning id")).rows[0].id; // premier compte = administratrice générale
+const admin = (await A.query("insert into auth.users (email) values ('admin@test') returning id")).rows[0].id;
+// « Le tout premier compte créé ne devient plus administrateur automatiquement » (migration 42) : l'administratrice générale l'est ici
+// explicitement, sur les deux bases.
+const generale = async (db) => exige({ ok: (await db.query("update profils set super_admin = true where user_id = $1", [admin])).affectedRows === 1 }, "administratrice générale");
+await generale(A);
 await A.exec(`select set_config('request.jwt.claim.sub', '${admin}', false)`);
 const U = (s) => s.replaceAll("{E}", E);
 await A.exec(U(`
@@ -67,6 +74,7 @@ ok(fichier.taches.length === 2, "toutes les tâches sont dans le fichier, la ter
 const B = await base();
 // L'entreprise cible a ses comptes (profils) : les dossiers pointent vers leur responsable.
 await B.query("insert into auth.users (id, email) values ($1, 'admin@test')", [admin]);
+await generale(B);
 let refus = null;
 const colonnes = {};
 for (const t of TABLES) colonnes[t] = new Set((await B.query("select column_name from information_schema.columns where table_schema = 'public' and table_name = $1", [t])).rows.map((r) => r.column_name));

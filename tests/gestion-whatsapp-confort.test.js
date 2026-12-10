@@ -217,10 +217,13 @@ test("Assistant : titre au nom du client, recherche, échange WhatsApp à gauche
   assert.match(vue, /squelette\(3, \{ cartes: false \}\)/, "squelette pendant la lecture du fil");
 });
 
-test("barre du bas : WhatsApp a son onglet et son badge pour qui a la boîte, Réservations passe dans Plus", () => {
+// Refonte de la coque (06.12.2026, maquette D validée par Jérémy) : la barre du bas est la même pour tous (Aujourd'hui, Dossiers, Dire, Argent
+// ou Clients, Plus). WhatsApp passe dans « Plus », son badge compte dans celui de « Plus » (avant : son propre onglet, design n° 1 du 20.11.2026).
+test("barre du bas : WhatsApp dans « Plus », son badge compté sur « Plus »", () => {
   const app = source("src/gestion/js/app.mjs");
-  assert.match(app, /whatsappVisible\(\)\n\s+\? \["tableau", "whatsapp", agentVisible\(\) \? "agent" : null, "dossiers"/);
-  assert.match(app, /const badgePlus = tous\.filter\(\(e\) => !onglets\.includes\(e\.cle\)\)/, "le badge de Plus ne compte plus WhatsApp");
+  assert.match(app, /const ongletsMobiles = \(\) => ongletsBarre\(\{ voitArgent: voitArgent\(\) \}\)/);
+  assert.doesNotMatch(app.slice(app.indexOf("const ongletsMobiles"), app.indexOf("const tousEcrans")), /whatsapp/);
+  assert.match(app, /const badgePlus = tous\.filter\(\(e\) => !onglets\.includes\(e\.cle\)\)/, "le badge de Plus compte WhatsApp");
 });
 
 test("clavier iPhone, texte de 13 px au moins, un seul mot « assistant »", () => {

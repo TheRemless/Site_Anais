@@ -2,7 +2,8 @@
 // Aucune dépendance au navigateur pour pouvoir la tester avec node --test.
 
 import { moisLong, tr, N_ } from "./i18n.mjs";
-import { formatNombre as nombreOrganisation, contexteHistorique } from "./defauts-organisation.mjs";
+import { contexteHistorique } from "./defauts-organisation.mjs";
+import { nombreDuContexte, montantDuContexte, dateDuContexte, jourMoisDuContexte } from "./pays.mjs";
 
 export const STATUTS = {
   brouillon: N_("Brouillon"),
@@ -61,7 +62,7 @@ export function reglerFormat(ctx) {
 }
 // Valeur absolue arrondie au centime (le signe est écrit par formatMontant), entière sans décimales, sinon deux décimales.
 export function formatNombre(n) {
-  return nombreOrganisation(Math.abs(arrondi(n)), contexteFormat);
+  return nombreDuContexte(Math.abs(arrondi(n)), contexteFormat);
 }
 // Un montant dans le texte d'un message, selon la langue du texte et non celle de l'organisation : « 2,700.5 » en anglais, « 2 700,5 » en
 // français. Un seul endroit pour les messages de voucher, de devis, de réponse et de commission (lot L7, AR-13).
@@ -84,8 +85,15 @@ export function setMasquerMontants(oui) {
 export function formatMontant(n, code) {
   if (masquer) return "—";
   const v = arrondi(n);
-  return `${v < 0 ? "- " : ""}${code || devise} ${formatNombre(v)}`;
+  return `${v < 0 ? "- " : ""}${montantEnDevise(v, code || devise, { centimes: false })}`;
 }
+// Le montant et sa devise dans le format de l'organisation, sans signe et sans masquage (un voucher imprime son prix à qui a le droit de
+// l'imprimer). Lot V0 : la place de la devise suit la locale, « 3 200 € » en France, « CHF 1'234.50 » chez qui l'écrivait déjà ainsi.
+// C'est celui des documents (facture, voucher, Booking confirmation) : toujours les centimes. Un écran passe par formatMontant.
+export const montantEnDevise = (n, code, options) => montantDuContexte(Math.abs(arrondi(n)), code, contexteFormat, { centimes: true, ...options });
+// Le même, avec le signe et le masquage de formatMontant : les lignes et les totaux d'une facture.
+export const montantDeDocument = (n, code) => (masquer ? "—" : `${arrondi(n) < 0 ? "- " : ""}${montantEnDevise(n, code || devise)}`);
+export const formatSuisse = () => /-CH$/.test(contexteFormat.locale);
 
 export const devisePar = () => devise;
 
@@ -100,11 +108,9 @@ export function formatSommes(paires, defaut) {
   return [...sommes].map(([code, v]) => formatMontant(v, code)).join(" · ");
 }
 
-export function formatDate(iso) {
-  if (!iso) return "";
-  const [a, m, j] = iso.slice(0, 10).split("-");
-  return `${j}/${m}/${a}`;
-}
+// La date dans le format de l'organisation (lot V0) : « 02/12/2026 » en France et en Suisse romande, « 02.12.2026 » en Allemagne, « 12/02/2026 » aux États-Unis.
+export const formatDate = (iso) => dateDuContexte(iso, contexteFormat);
+export const formatJourMois = (iso) => jourMoisDuContexte(iso, contexteFormat);
 
 export function aujourdhui(d = new Date()) {
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -176,7 +182,8 @@ export function totaux(contenu, recu = 0) {
   const net = arrondi(sousTotal + remises);
   const r = arrondi(recu);
   // Le reste imprimé ne devient jamais négatif (migration 131) : un reçu au-delà du dû chez nous paie les services sur place (leurs vouchers).
-  return { sousTotal, remises, net, recu: r, reste: arrondi(Math.max(0, net - r)), montants };
+  // Un avoir (ses lignes sont négatives, rien n'est reçu) garde son montant. Des remises plus grandes que les lignes, elles, restent bornées à zéro.
+  return { sousTotal, remises, net, recu: r, reste: sousTotal < 0 && r === 0 ? net : arrondi(Math.max(0, net - r)), montants };
 }
 
 export function afficherSousTotal(contenu, recu = 0) {
@@ -325,9 +332,13 @@ export function joursSolde(conditions) {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? n : JOURS_SOLDE_AVANT_DEPART;
 }
+// La plus proche des deux dates (décision du 06.12.2026, D21) : l'envoi du carnet ou le départ moins le délai des conditions. Un carnet daté à venir ne
+// repousse donc pas une échéance déjà fixée par le départ ; un carnet envoyé plus tôt l'avance.
 export function echeanceSolde(dossier, reglages = null) {
-  if (dossier.carnet_envoye_le) return { date: dossier.carnet_envoye_le, source: "carnet" };
-  if (dossier.date_depart) return { date: ajouterJours(dossier.date_depart, -joursSolde(reglages && reglages.conditions)), source: "depart" };
+  const depart = dossier.date_depart ? ajouterJours(dossier.date_depart, -joursSolde(reglages && reglages.conditions)) : null;
+  const carnet = dossier.carnet_envoye_le || null;
+  if (carnet && (!depart || carnet <= depart)) return { date: carnet, source: "carnet" };
+  if (depart) return { date: depart, source: "depart" };
   return null;
 }
 
@@ -385,7 +396,10 @@ export function resume(dossier, db, reglages) {
 }
 
 // Ce qui demande une action, du plus urgent au moins urgent.
-export function aFaire(resumes, today, reglages) {
+// `options.fiche` : les gestes de la refonte de la fiche (06.12.2026). « a_rembourser » : un dossier annulé dont la base dit qu'il reste de l'argent à rendre (le montant
+// gardé avec « Garder le reste » en est déjà retiré, migration 266) ; « facture_a_renvoyer » : une facture partie puis modifiée (`options.facturesARenvoyer` : les
+// factures concernées, fournies par l'écran qui a chargé les documents). Éteint par défaut : l'écran qui n'affiche pas ces deux phrases ne les reçoit pas.
+export function aFaire(resumes, today, reglages, options = {}) {
   const relance = joursRelance(reglages.conditions);
   const avantDepart = joursSolde(reglages.conditions);
   const items = [];
@@ -393,7 +407,10 @@ export function aFaire(resumes, today, reglages) {
     const d = r.dossier;
     // Argent à rendre : un dossier payé au-delà de son total. (Un dossier annulé avec un acompte conservé reste hors de la liste : on ne
     // peut pas distinguer l'acompte gardé d'un remboursement oublié, la fiche du dossier le rappelle.)
-    if (r.statut !== "annule" && r.total > 0 && arrondi(r.recu - r.total) > 0) items.push({ type: "trop_percu", resume: r, jours: 0 });
+    // Ce que la personne a décidé de garder (« Garder le reste », migration 266) n'est plus à rendre.
+    const garde = Number(d.garde) || 0;
+    if (r.statut !== "annule" && r.total > 0 && arrondi(r.recu - r.total - garde) > 0) items.push({ type: "trop_percu", resume: r, jours: 0 });
+    if (options.fiche && r.statut === "annule" && Number(d.a_rembourser) > 0) items.push({ type: "a_rembourser", resume: r, jours: 0 });
     if (r.statut === "accepte" && acompteDu(r.total, r.pct ?? reglages.conditions.acompte_pct) > 0) {
       const ech = echeanceAcompte(d, reglages);
       if (ech && ech < today) items.push({ type: "acompte_retard", resume: r, jours: joursEntre(ech, today) });
@@ -411,7 +428,13 @@ export function aFaire(resumes, today, reglages) {
       }
     }
   }
-  const ordre = { trop_percu: 0, acompte_retard: 1, solde_du: 1, solde_proche: 2, devis_relance: 3 };
+  if (options.fiche) {
+    for (const doc of options.facturesARenvoyer || []) {
+      const r = resumes.find((x) => x.dossier.id === doc.dossier_id);
+      if (r && r.statut !== "sans_suite") items.push({ type: "facture_a_renvoyer", resume: r, document: doc, jours: 0 });
+    }
+  }
+  const ordre = { trop_percu: 0, a_rembourser: 0, facture_a_renvoyer: 1, acompte_retard: 1, solde_du: 1, solde_proche: 2, devis_relance: 3 };
   return items.sort((a, b) => ordre[a.type] - ordre[b.type] || b.jours - a.jours);
 }
 
@@ -444,3 +467,6 @@ export function numeroVolTape(texte) {
   const m = /\b(?:[Vv]ol|[Ff]light)\s+(?:n[°o]\.?\s*)?([A-Z]{2,3}|[A-Z]\d|\d[A-Z])[ -]?(\d{1,4})([A-Z]?)\b/.exec(String(texte || ""));
   return m ? `${m[1]}${m[2]}${m[3]}` : "";
 }
+
+// Une commission notée à 0, sans rien de reçu : ni à recevoir ni à demander (08.12.2026). Une case vide n'est pas 0 : le montant reste à saisir.
+export const commissionNulle = (n) => !!n && n.commission_prevue !== null && n.commission_prevue !== undefined && n.commission_prevue !== "" && Number(n.commission_prevue) === 0 && !Number(n.commission_recue);
