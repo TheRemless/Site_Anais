@@ -572,7 +572,7 @@ export function vuePrixSite() {
       if (r) {
         blocs.push(...r.changements.map(({ ligne: l, avant, apres }) => h("div", { class: "px-chg" }, h("span", null, nomLigne(l.cle)), h("b", null, `${montre(avant)} → ${montre(apres)}`))));
         const retenues = bloquees(vueCalc);
-        if (retenues.length) blocs.push(h("div", { class: "px-alerte-bloc", role: "alert" }, h("strong", null, tr("À décider avant de publier")), h("ul", null, retenues.map((l) => h("li", null, nomLigne(l.cle), " : ", l.bloque === "tarif_bouge" ? tr("le tarif de Gestion a changé") : l.bloque === "tarif_inactif" ? tr("le tarif est désactivé") : l.bloque === "tarif_sans_prix" ? tr("le tarif n'a plus de prix") : tr("le tarif n'existe plus"))))));
+        if (retenues.length) blocs.push(h("div", { class: "px-alerte-bloc", role: "alert" }, h("strong", null, tr("À décider avant de publier")), h("ul", null, retenues.map((l) => h("li", null, nomLigne(l.cle), " : ", l.bloque === true ? tr("elle n'est plus sur le site : touchez « Oublier » dans la liste") : l.bloque === "tarif_bouge" ? tr("le tarif de Gestion a changé") : l.bloque === "tarif_inactif" ? tr("le tarif est désactivé") : l.bloque === "tarif_sans_prix" ? tr("le tarif n'a plus de prix") : tr("le tarif n'existe plus"))))));
         for (const a of r.avertissements) {
           const texte = a.genre === "option" ? tr("« {option} » n'aura plus aucune ligne : l'option disparaît de la page {page}.", { option: a.option, page: a.page.nom })
             : a.genre === "page" ? tr("La page {page} n'aura plus aucun prix : le site la garde avec « Price on WhatsApp ».", { page: a.page.nom })

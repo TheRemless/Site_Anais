@@ -170,6 +170,10 @@ test("toute la page retirée : un seul avertissement, le site la garde", () => {
 test("lignes disparues du site : gardées à part, avec leur choix", () => {
   const vue = composeDe(etatVide({ choix: [choix("ancienne|o|l", "autre", 500)] }));
   assert.deepEqual(vue.disparues.map((d) => d.cle), ["ancienne|o|l"]);
+  assert.equal(bloquees(vue).length, 0);
+  // Un choix « Gestion » resté sur une ligne disparue, au tarif qui a bougé : « Publier » serait refusé, l'écran le dit.
+  const perdu = composeDe(etatVide({ choix: [choix("ancienne|o|l", "gestion", 500, { prestation: "t-parti" })] }));
+  assert.deepEqual(bloquees(perdu).map((d) => d.cle), ["ancienne|o|l"]);
 });
 
 test("recherche et filtres", () => {

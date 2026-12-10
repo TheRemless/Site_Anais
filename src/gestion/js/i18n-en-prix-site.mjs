@@ -129,6 +129,7 @@ export const EN_PRIX_SITE = {
   "Un collègue a changé un choix : revoyez avant de publier.": "A colleague changed a choice: review before publishing.",
   "À décider avant de publier": "To decide before publishing",
   "le tarif de Gestion a changé": "the Gestion rate has changed",
+  "elle n'est plus sur le site : touchez « Oublier » dans la liste": "it is no longer on the website: tap “Forget” in the list",
   "le tarif est désactivé": "the rate is deactivated",
   "le tarif n'a plus de prix": "the rate no longer has a price",
   "le tarif n'existe plus": "the rate no longer exists",

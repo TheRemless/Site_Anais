@@ -162,9 +162,15 @@ export function composer({ liste, etat, tarifs }) {
     }
   for (const f of phrases.values()) if (f.requise && f.raison) for (const l of f.lignes) if (l.affiche.t !== "prix") l.phraseAFaire = true;
 
-  // Lignes qui ont un choix (ou publié) mais que le site n'a plus.
+  // Lignes qui ont un choix mais que le site n'a plus. La base relit quand même le tarif d'un choix « Gestion » qui part : s'il a bougé,
+  // « Publier » serait refusé pour une ligne qu'on ne voit plus, à oublier d'abord.
   const disparues = [];
-  for (const cle of new Set([...choix.keys(), ...Object.keys(publies)])) if (!parCle.has(cle) && choix.has(cle)) disparues.push({ cle, row: choix.get(cle), version: Number(choix.get(cle).version), affiche: visible(choix.get(cle)) });
+  for (const [cle, row] of choix) {
+    if (parCle.has(cle)) continue;
+    const tarif = row.mode === "gestion" ? tarifDe(row.prestation, tarifs) : null;
+    const bloque = !!tarif && !memeProjection(publies[cle], row) && (tarif.etat !== "ok" || tarif.prix !== Number(row.montant));
+    disparues.push({ cle, row, version: Number(row.version), affiche: visible(row), bloque });
+  }
 
   return { pages, lignes: pages.flatMap((p) => p.lignes), phrases: [...phrases.values()], parCle, disparues: disparues.sort((a, b) => a.cle.localeCompare(b.cle)) };
 }
@@ -240,7 +246,7 @@ export function enAttente(vue) {
   return { lignes, phrases, n: lignes.length + phrases.length };
 }
 // Les lignes dont « Publier » serait refusé.
-export const bloquees = (vue) => vue.lignes.filter((l) => l.bloque);
+export const bloquees = (vue) => [...vue.lignes, ...vue.disparues].filter((l) => l.bloque);
 
 // ---------- La relecture avant publication ----------
 export function revue(vue) {
