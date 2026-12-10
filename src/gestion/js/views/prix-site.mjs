@@ -97,7 +97,9 @@ export function vuePrixSite() {
   const thb = (n) => `${formatNombre(n)}\u00a0${devise}`;
   // Ce que le site montre. « On request » et « About » sont les mots du site (en anglais).
   const montre = (v) => (v.t === "demande" ? "On request" : v.t === "masque" ? tr("Masqué") : `${v.about ? "About " : ""}${thb(v.montant)}`);
-  const mesVersions = new Map(); // versions que nos écritures en file viennent de poser
+  // Versions posées par nos écritures depuis le dernier dessin : l'écran montre encore les anciennes.
+  const mesVersions = new Map();
+  const enFile = new Map(); // phrases dont l'enregistrement attend son tour
   // Un redessin pendant un appui (la saisie enregistrée à la sortie du champ) remplacerait le bouton visé : le clic serait perdu.
   let appui = false;
   let aDessiner = false;
@@ -130,6 +132,7 @@ export function vuePrixSite() {
       const d = await lireDonnees();
       m.donnees = d;
       m.luLe = Date.now();
+      calculer();
     } catch (err) {
       // Une relecture silencieuse qui échoue garde ce qui est à l'écran.
       if (silencieux && m.donnees && m.donnees.acces) return;
@@ -142,6 +145,7 @@ export function vuePrixSite() {
     if (!m.donnees || !m.donnees.etat) return;
     const r = await lireLaListe(m.donnees.etat);
     if (r.liste) ((m.donnees.liste = r.liste), delete m.donnees.listeErreur);
+    calculer();
     dessiner();
   }
 
@@ -172,10 +176,19 @@ export function vuePrixSite() {
     };
     return phrases[e.code] || tr("La demande a été refusée.");
   }
+  // L'état composé suit chaque réponse, même quand le dessin attend (un appui en cours).
+  function calculer() {
+    const d = m.donnees;
+    vueCalc = null;
+    if (!d || !d.etat || !d.liste) return;
+    devise = (reglagesDe(d.etat.entites[0]) || {}).devise || "";
+    vueCalc = composer({ liste: d.liste, etat: d.etat, tarifs: tarifsDe(d.etat) });
+  }
   function appliquer(r) {
     const avant = m.donnees.etat.rev;
     if (r.rev_avant !== undefined && r.rev_avant !== avant) surprise = true;
     m.donnees.etat = r;
+    calculer();
   }
   // Une écriture à la fois ; `faire` est appelée à son tour, avec l'état d'alors.
   function ecrire(faire, { succes = null, silencieux = false } = {}) {
@@ -201,10 +214,7 @@ export function vuePrixSite() {
         return false;
       }
     }).finally(() => {
-      if (!--enCours) {
-        delete racine.dataset.occupe;
-        mesVersions.clear();
-      }
+      if (!--enCours) delete racine.dataset.occupe;
       if (fenetre) fenetre.majPied();
       dessiner();
     });
@@ -213,14 +223,18 @@ export function vuePrixSite() {
   }
   const site = () => m.donnees.etat.site;
   const lu = (cle, vue) => (mesVersions.has(cle) ? mesVersions.get(cle) : vue);
+  // `gestes` : une liste, ou une fonction qui la fabrique à son tour (un montant tapé juste avant est alors pris en compte).
   async function poserChoix(gestes, options) {
     return ecrire(async () => {
-      const r = await etat.store.prixSite("ecrire", { p_site: site(), p_gestes: gestes.map((g) => ({ ...g, lu: lu(g.cle, g.lu) })) });
-      for (const g of gestes) mesVersions.set(g.cle, ((r.choix || []).find((c) => c.cle === g.cle) || {}).version || 0);
+      const liste = (typeof gestes === "function" ? gestes() : gestes).map((g) => ({ ...g, lu: lu(g.cle, g.lu) }));
+      const r = await etat.store.prixSite("ecrire", { p_site: site(), p_gestes: liste });
+      for (const g of liste) mesVersions.set(g.cle, ((r.choix || []).find((c) => c.cle === g.cle) || {}).version || 0);
       return r;
     }, options);
   }
+  // `l` : la ligne que la personne a touchée (la version qu'elle a vue, le tarif qu'elle a vu).
   const geste = (l, mode, extra = {}) => ({ cle: l.cle, lu: l.version, mode, prestation: l.prestation, ...extra });
+  const alors = (l) => (vueCalc && vueCalc.parCle.get(l.cle)) || l;
 
   // Le montant à reprendre quand on passe à « Autre » : celui montré, sinon le publié, sinon celui des fichiers, sinon le tarif.
   const montantDepart = (l) => (l.affiche.t === "prix" ? l.affiche.montant : l.publie.t === "prix" ? l.publie.montant : l.montantFichier ?? (l.tarif.prix && Number.isInteger(l.tarif.prix) ? l.tarif.prix : null));
@@ -229,17 +243,22 @@ export function vuePrixSite() {
     m.saisies.delete(l.cle);
     if (mode === "gestion") return poserChoix([geste(l, "gestion", { attendu: l.tarif.prix })]);
     if (mode === "autre") {
-      const montant = montantDepart(l);
-      if (montant === null) {
+      if (montantDepart(alors(l)) === null) {
         m.saisies.set(l.cle, { ouvert: true, texte: "" });
         dessiner();
         return zone.querySelector(`[data-f="montant:${CSS_echappe(l.cle)}"]`)?.focus();
       }
-      return poserChoix([geste(l, "autre", { montant, about: l.affiche.t === "prix" && l.affiche.about })]);
+      return poserChoix(() => {
+        const x = alors(l);
+        return [geste(l, "autre", { montant: montantDepart(x), about: x.affiche.t === "prix" && x.affiche.about })];
+      });
     }
     return poserChoix([geste(l, mode)]);
   }
-  const garder = (l) => poserChoix([geste(l, "autre", { montant: l.affiche.montant, about: l.affiche.about })]);
+  const garder = (l) => poserChoix(() => {
+    const x = alors(l);
+    return [geste(l, "autre", { montant: montantDepart(x), about: x.affiche.t === "prix" && x.affiche.about })];
+  });
   const annulerLigne = (l) => (m.saisies.delete(l.cle), poserChoix([{ cle: l.cle, lu: l.version, geste: "annuler" }]));
   async function annulerTout() {
     const lignes = vueCalc.lignes.filter((l) => l.attente);
@@ -263,7 +282,7 @@ export function vuePrixSite() {
     }
     m.saisies.delete(l.cle);
     if (l.row && l.row.mode === "autre" && Number(l.row.montant) === r.valeur) return dessiner();
-    return poserChoix([geste(l, "autre", { montant: r.valeur, about: l.brouillon.about })]);
+    return poserChoix(() => [geste(l, "autre", { montant: r.valeur, about: alors(l).brouillon.about })]);
   }
 
   // ---------- Une ligne ----------
@@ -307,7 +326,10 @@ export function vuePrixSite() {
     return [
       s && s.erreur ? h("span", { class: "px-message", role: "alert" }, s.erreur) : avert ? h("span", { class: "px-message" }, avert) : null,
       h("label", null, tr("Prix montré"), " ", entree, ` ${devise}`),
-      estCourse(l.cle) ? h("label", { class: "case" }, h("input", { type: "checkbox", "data-f": `about:${l.cle}`, checked: l.brouillon.about, disabled: l.affiche.t !== "prix", onchange: (e) => poserChoix([geste(l, "autre", { montant: montantDepart(l), about: e.target.checked })]) }), tr("avec « About »")) : null,
+      estCourse(l.cle) ? h("label", { class: "case" }, h("input", { type: "checkbox", "data-f": `about:${l.cle}`, checked: l.brouillon.about, disabled: l.affiche.t !== "prix", onchange: (e) => {
+        const coche = e.target.checked;
+        poserChoix(() => [geste(l, "autre", { montant: montantDepart(alors(l)), about: coche })]);
+      } }), tr("avec « About »")) : null,
     ];
   }
 
@@ -420,8 +442,8 @@ export function vuePrixSite() {
       zone.replaceChildren(vide(tr("La liste des prix du site n'est pas lisible"), d.listeErreur === "version" ? tr("Le site publie une version de la liste que cet outil ne connaît pas. Rechargez Gestion ; si cela dure, prévenez le support.") : horsLigne() ? tr("Hors connexion : rien ne peut être publié.") : tr("Le site ne publie pas encore sa liste, ou il ne répond pas. Rien ne peut être choisi ni publié tant qu'elle ne se lit pas."), reessayer));
       return;
     }
-    devise = (reglagesDe(d.etat.entites[0]) || {}).devise || "";
-    vueCalc = composer({ liste: d.liste, etat: d.etat, tarifs: tarifsDe(d.etat) });
+    calculer();
+    mesVersions.clear();
     montrer(true);
     zonePub.replaceChildren(...[horsLigne() ? h("span", { class: "px-attention" }, tr("Hors connexion : rien ne peut être publié.")) : null, ...etatPublication()].filter(Boolean));
     // Les marques que le site publie : « Secret et Taxi », puis chacune seule.
@@ -497,15 +519,17 @@ export function vuePrixSite() {
     };
 
     function enregistrerPhrase(f, valeur) {
-      const brouillon = (vueCalc.phrases.find((x) => x.id === f.id) || f).brouillon;
-      if (brouillon ? brouillon.texte === valeur.trim() && brouillon.source === f.texte : !valeur.trim() || valeur.trim() === f.texte.trim()) return void (textes.delete(f.id), majPied());
+      if (enFile.get(f.id) === valeur) return;
+      const brouillon = ((vueCalc && vueCalc.phrases.find((x) => x.id === f.id)) || f).brouillon;
+      if (!enFile.has(f.id) && (brouillon ? brouillon.texte === valeur.trim() && brouillon.source === f.texte : !valeur.trim() || valeur.trim() === f.texte.trim())) return void (textes.delete(f.id), majPied());
       textes.set(f.id, valeur);
+      enFile.set(f.id, valeur);
       return ecrire(async () => {
-        const actuel = vueCalc.phrases.find((x) => x.id === f.id) || f;
+        const actuel = (vueCalc && vueCalc.phrases.find((x) => x.id === f.id)) || f;
         const r = await etat.store.prixSite("reecrire", { p_site: site(), p_phrases: [{ id: f.id, texte: valeur, source: f.texte, lu: actuel.version }] });
-        textes.delete(f.id);
+        if (textes.get(f.id) === valeur) textes.delete(f.id);
         return r;
-      }, { silencieux: true });
+      }, { silencieux: true }).finally(() => enFile.get(f.id) === valeur && enFile.delete(f.id));
     }
 
     function blocPhrase(f) {
@@ -562,7 +586,7 @@ export function vuePrixSite() {
       // Les textes encore dans la fenêtre sont enregistrés d'abord.
       for (const zoneTexte of corps.querySelectorAll("textarea[data-phrase]")) {
         const f = vueCalc.phrases.find((x) => x.id === zoneTexte.dataset.phrase);
-        if (f && textes.has(f.id)) await enregistrerPhrase(f, zoneTexte.value);
+        if (f && textes.has(f.id)) enregistrerPhrase(f, zoneTexte.value);
       }
       await file;
       if (surprise || manque()) {
