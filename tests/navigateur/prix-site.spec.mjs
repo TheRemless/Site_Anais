@@ -159,6 +159,8 @@ test("hors connexion rien ne part ; les autres comptes n'ont pas l'écran", asyn
     expect(await menu(), u.nom).not.toContain("#/prix-site");
   }
   await gestion.sain();
+  // La coupure voulue interrompt les fichiers que l'outil téléchargeait d'avance pour d'autres écrans (app.mjs) : ces échecs-là sont attendus.
+  gestion.incidents = gestion.incidents.filter((x) => !/ERR_INTERNET_DISCONNECTED|requête en échec \S+\/gestion\/b\//.test(x));
 });
 
 test("un collègue change un choix pendant « Revoir » : refus clair, la fenêtre montre son changement, rien n'est parti", async ({ gestion, page }) => {
