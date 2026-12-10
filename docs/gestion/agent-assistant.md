@@ -224,6 +224,16 @@ Cause : le type de voucher, le règlement et le sens d'un trajet sont décidés 
 
 Outil `noter_probleme`, capture d'un désaccord et carte écartée : voir « Quand on lui dit qu'il se trompe » dans `assistant-ia.md` et la méthode de correction dans `assistant-incidents.md`. Code : `supabase/functions/agent/incidents.js` (copie `src/gestion/js/agent-incidents.mjs`).
 
+## Les lots ensemble (assemblage du 10.12.2026)
+
+| Raccord | Ce qui se passe |
+|---|---|
+| Simulation et décisions des cartes | `agent-simulation.mjs` applique partenaire, règlement, voucher et sens par les fonctions de l'écran (`decisions-service-calc.mjs` : `valeursDeFiche`, `appliquerAuxLignes`, `appliquerAReservation`) |
+| Point relevé puis corrigé | Les contrôles notent les services visés (`donnees.controles_services`). Le point disparaît quand la personne a choisi elle-même le champ sur chacun d'eux |
+| Aller-retour | Contrôle `retour_absent` sur une carte « dossier » avec un seul des deux trajets. Une carte retenue pour l'aller n'est jamais remplacée par le retour |
+| Relecture | Elle relit aussi les cartes « correction » et reçoit ce que `lire_donnees` a rendu |
+| « Tout valider » | Ni les cartes avec un avertissement, ni les cartes remplacées, ni les corrections, ni les procédures |
+
 ## Fichiers
 
 | Fichier | Rôle |
