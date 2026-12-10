@@ -598,8 +598,9 @@ export function vuePrixSite() {
         return etat.store.prixSite("publier", { p_site: e.site, p_rev: e.rev, p_publication: e.publication ? e.publication.id : null, p_demande: demande, p_phrases: revue(vueCalc).requises });
       }, { silencieux: true });
       envoi = false;
+      // Refusée par la base : la fenêtre a déjà été redessinée avec l'état relu et sa raison.
+      if (!ok) return majPied();
       surprise = false;
-      if (!ok) return remplir();
       textes.clear();
       fenetre.fermer();
       const pub = m.donnees.etat.publication;
