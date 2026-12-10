@@ -192,6 +192,29 @@ const DOC = (await un("insert into documents (entite_id, dossier_id, type, date_
   const e = r1(await fusion(lea, id2, { echange: true, vu_garder: await vu("clients", A), vu_absorbe: await vu("clients", G) }));
   ok(e.ok === true && e.resultat.garder_id === A, "la fiche gardée peut être l'autre des deux, jamais une troisième");
 }
+// ---- Fusion de deux fiches partagées entre entreprises (migration 46 : ZTP partage ses clients avec Secret) ---------------------------------------------
+{
+  const ZTP = await ent("ztp");
+  await db.query("insert into partages_clients (source_id, cible_id, organisation_id) values ($1, $2, $3) on conflict do nothing", [ZTP, SECRET, Z]);
+  const admin = await compte("ada@essai.local");
+  await donner(admin, SECRET, TOUT);
+  await donner(admin, ZTP, TOUT);
+  const G = await client("Client Partagé", ZTP, "+66800000009");
+  const A = await client("Client Partagé", SECRET, "");
+  const DA = await dossier(A, "EX-9");
+  const donnees = { garder_id: G, absorbe_id: A, entite_id: SECRET };
+  const sans = await carte(lea, "fusion_clients", donnees);
+  await prendre(lea, sans);
+  ok(r1(await fusion(lea, sans, { vu_garder: await vu("clients", G), vu_absorbe: await vu("clients", A) })).ok === false, "qui n'a pas l'entreprise de la fiche gardée ne rattache pas la fiche");
+  ok(!!(await un("select 1 x from clients where id = $1", [A])), "et la fiche reste");
+  const id = await carte(admin, "fusion_clients", donnees);
+  await prendre(admin, id);
+  const fait = r1(await fusion(admin, id, { vu_garder: await vu("clients", G), vu_absorbe: await vu("clients", A) }));
+  ok(fait.ok === true, `fusion entre deux entreprises (${JSON.stringify(fait)})`);
+  ok((await un("select client_id c from dossiers where id = $1", [DA])).c === G && !(await un("select 1 x from clients where id = $1", [A])), "le dossier de Secret suit la fiche partagée, la fiche en trop part");
+  const d = r1(await fusion(admin, id, null));
+  ok(d.defait === true && (await un("select client_id c from dossiers where id = $1", [DA])).c === A && (await un("select entite_id e from clients where id = $1", [A])).e === SECRET, `défaire rend la fiche à son entreprise (${JSON.stringify(d)})`);
+}
 // ---- Journal : ni lu ni écrit à la main -------------------------------------------------------------------------------------------------------------------
 ok(!(await essaie(lea, "select * from agent_corrections")).ok, "le journal n'est pas lisible directement");
 ok(!(await essaie(lea, "update agent_corrections set avant = '{}'")).ok, "ni modifiable");

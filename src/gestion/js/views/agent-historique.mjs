@@ -12,7 +12,7 @@ import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 poserFeuille();
 
-const GENRES = { dossier: N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: N_("Argent"), annulation: N_("Annulation"), meteo: N_("Avis de météo"), rappels: N_("Rappels de demain") };
+const GENRES = { dossier: N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: N_("Argent"), annulation: N_("Annulation"), meteo: N_("Avis de météo"), rappels: N_("Rappels de demain"), correction: N_("Correction"), rattachement: N_("Rattachement"), fusion_clients: N_("Fusion de deux fiches") };
 const heure = (iso) => {
   try {
     return new Intl.DateTimeFormat(localeActive(), { hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
@@ -25,6 +25,7 @@ const resume = (c) => {
   if (c.genre === "annulation") return [d.dossier_ref, pluriel((d.services || []).length, N_("{n} service"), N_("{n} services"))].filter(Boolean).join(", ");
   if (c.genre === "modification") return [d.libelle, [d.avant, d.valeur].filter((x) => x !== undefined && x !== "").join(" → ")].filter(Boolean).join(" : ");
   if (c.genre === "meteo" || c.genre === "rappels") return d.date ? formatDate(d.date) : "";
+  if (c.genre === "correction" || c.genre === "rattachement") return [d.libelle, c.titre].filter(Boolean).join(", ");
   return c.titre || "";
 };
 
@@ -53,6 +54,10 @@ export async function vueHistorique(aides = {}) {
       if (c.genre === "annulation") {
         const m = await import("./agent-annulation.mjs");
         await m.defaireCarte(c, { enValidation: enCours, finir: () => {} });
+      } else if (["correction", "rattachement", "fusion_clients"].includes(c.genre)) {
+        enCours.add(c.id);
+        const m = await import("./agent-corrections.mjs");
+        await m.defaireCorrection(c, { motifCarte: () => tr("Rien n'a été défait.") });
       } else if (c.genre === "argent") {
         enCours.add(c.id);
         const m = await import("./agent-argent.mjs");

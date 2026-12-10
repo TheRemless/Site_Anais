@@ -213,20 +213,22 @@ function carteFusion(c, ctx) {
 }
 
 // ---- Défaire ----------------------------------------------------------------------------------------------------------------------------------
+const libelleDefaire = (c) => (c.genre === "fusion_clients" ? tr("Annuler la fusion") : tr("Annuler la correction"));
+// Après confirmation, dans la carte comme dans « Ce que l'Assistant a fait ». Rend true quand la fiche est redevenue comme avant.
+export async function defaireCorrection(c, ctx) {
+  const fusion = c.genre === "fusion_clients";
+  if (!(await confirmer(fusion ? tr("Annuler cette fusion ? La fiche supprimée revient avec ses dossiers.") : tr("Annuler cette correction ? La fiche redevient comme avant."), libelleDefaire(c), true, tr("Garder")))) return false;
+  const x = await appeler(() => (fusion ? etat.store.agentFusion(c.id) : etat.store.agentCorrection(c.id)));
+  if (!x.ok) return (toast(x.motif || motifDe(x, ctx), true), false);
+  c.resultat = x.resultat;
+  await relire(c);
+  toast(fusion ? tr("Fusion annulée.") : tr("Correction annulée."));
+  return true;
+}
 export function suiteCorrection(c, ctx) {
   const r = c.resultat;
   // « Annulée » est déjà dit par la carte.
   if (!r || r.defait_le || !r.defaire || Date.parse(r.fait_le) < Date.now() - 3600000) return null;
-  const fusion = c.genre === "fusion_clients";
-  const bouton = fusion ? tr("Annuler la fusion") : tr("Annuler la correction");
-  const defaire = async () => {
-    if (!(await confirmer(fusion ? tr("Annuler cette fusion ? La fiche supprimée revient avec ses dossiers.") : tr("Annuler cette correction ? La fiche redevient comme avant."), bouton, true, tr("Garder")))) return;
-    const x = await appeler(() => (c.genre === "fusion_clients" ? etat.store.agentFusion(c.id) : etat.store.agentCorrection(c.id)));
-    if (!x.ok) return void toast(x.motif || motifDe(x, ctx), true);
-    c.resultat = x.resultat;
-    await relire(c);
-    toast(fusion ? tr("Fusion annulée.") : tr("Correction annulée."));
-    ctx.redessiner(c);
-  };
-  return h("div", { class: "actions gauche agent-suite" }, h("button", { class: "secondaire", type: "button", onclick: (e) => ctx.agir(e.currentTarget, { faire: defaire }) }, bouton));
+  const defaire = async () => (await defaireCorrection(c, ctx)) && ctx.redessiner(c);
+  return h("div", { class: "actions gauche agent-suite" }, h("button", { class: "secondaire", type: "button", onclick: (e) => ctx.agir(e.currentTarget, { faire: defaire }) }, libelleDefaire(c)));
 }

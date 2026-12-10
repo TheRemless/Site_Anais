@@ -42,6 +42,8 @@ await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
 // La 270 et la 271 (carte d'annulation de l'Assistant, défaire) demandent la 263.
 const APRES = ["migration-261-comptabilite-reponses.sql", "migration-263-cartes-argent.sql"];
 APRES.push("migration-270-annulation-groupee.sql", "migration-271-defaire-cartes.sql");
+// Les 300 à 302 (cartes de correction de l'Assistant) demandent la 263 : elles la suivent aussi.
+APRES.push("migration-300-cartes-corrections.sql", "migration-301-correction.sql", "migration-302-fusion-carte.sql");
 for (const f of migrationsDuDepot().filter((x) => x !== NOTRE && !APRES.includes(x))) await db.exec(lire(f));
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const un = async (sql, p) => (await q(sql, p))[0];

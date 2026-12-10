@@ -13,6 +13,9 @@ const V = await import("../src/gestion/js/views/agent-corrections.mjs");
 const C = await import("../src/gestion/js/agent-corrections-calc.mjs");
 const { executer, outilsPour } = await import("../supabase/functions/agent/outils.js");
 const { OUTILS_CORRECTIONS, CHAMPS_CORRECTION } = await import("../supabase/functions/agent/corrections.js");
+const { tempsSimule } = await import("../supabase/functions/agent/planifier.js");
+const Valider = await import("../src/gestion/js/views/agent-valider.mjs");
+const { ouvrirDemande } = await import("../src/gestion/js/views/demande.mjs");
 
 let store;
 let rang = 0;
@@ -255,4 +258,45 @@ test("les personnes corrigées font suivre la facture et le prix ; un paiement r
     assert.ok(!x.carte, champ);
     assert.match(JSON.stringify(x.contenu), /champ_non_corrigeable/);
   }
+});
+
+test("fiches partagées entre entreprises : la fiche en trop d'Excursions passe sur la fiche partagée, puis revient", async () => {
+  const m = await monde();
+  const source = etat.brut.partages_clients.find((p) => p.cible_id === m.dossier.entite_id);
+  if (!source) await store.partagerClients(etat.brut.entites.find((e) => e.slug === "agence").id, m.dossier.entite_id, true);
+  await relancer();
+  const entite = etat.brut.partages_clients.find((p) => p.cible_id === m.dossier.entite_id).source_id;
+  ecrireBrut((x) => x.clients.push({ id: "77777777-7777-4777-8777-777777777777", entite_id: entite, civilite: "", prenom: "Client", nom: "Fictif", adresse: "", telephone: "+41790000000", email: "", notes: "", updated_at: new Date().toISOString(), created_at: new Date().toISOString() }));
+  await relancer();
+  const r = await proposer("proposer_fusion_clients", { titre: "Fusion", garder: ref("C", "77777777-7777-4777-8777-777777777777"), absorbe: ref("C", m.client.id), raison: "" }, { ...ctx(), clientParRef: async () => brut().clients });
+  assert.ok(r.carte, JSON.stringify(r.contenu || r));
+  const c = await poser({ ...r.carte, donnees: { ...r.carte.donnees, entite_id: m.dossier.entite_id } });
+  const e = await V.ecrireCorrection(c, ctxEcran);
+  assert.equal(e.ok, true, e.motif);
+  assert.equal(brut().dossiers.find((x) => x.id === m.dossier.id).client_id, "77777777-7777-4777-8777-777777777777");
+  assert.ok(!brut().clients.some((x) => x.id === m.client.id));
+  assert.equal((await store.agentFusion(c.id)).defait, true);
+  assert.equal(brut().dossiers.find((x) => x.id === m.dossier.id).client_id, m.client.id);
+  assert.equal(brut().clients.find((x) => x.id === m.client.id).entite_id, m.dossier.entite_id);
+});
+
+test("de bout en bout : une carte fausse validée (sans partenaire, payée chez nous) se corrige par une carte, sans second dossier ni seconde fiche", async () => {
+  const m = await monde();
+  const service = { texte: "Full day tour with driver", ref: "", date: "2026-12-29", heure_pickup: "09:00", lieu_pickup: "Resort Exemple", de: "", vers: "", adultes: 2, enfants: 0, sieges: 0, sieges_bebe: 0, sans_siege: false, bagages: 0, prix_saisi: "6900", vol: "", remarque_voucher: "", note_interne: "", activite: true, options: [], partenaire: "", reglement: "", modele_voucher: "", sens: "", programme_trajet: "" };
+  const fausse = await executer("proposer_dossier", { titre: "Dossier", client_nom: "Autre Fictive", client_telephone: "", hotel: "Resort Exemple", langue: "en", adultes: 2, enfants: 0, bebes: 0, services: [service], apporteur: "" }, { ...ctx(), reglages: {}, simule: tempsSimule }, memo(6900));
+  assert.ok(fausse.carte, JSON.stringify(fausse.contenu || fausse));
+  const cree = await ouvrirDemande(null, Valider.preparation({ ...fausse.carte, id: "carte-fausse" }), { auto: true, titre: "Dossier", surCree: () => {} });
+  assert.equal(cree.ok, true, cree.motif);
+  await relancer();
+  const avant = { dossiers: brut().dossiers.length, clients: brut().clients.length, reservations: brut().reservations.length };
+  const resa = brut().reservations.find((x) => x.dossier_id === cree.dossier.id);
+  assert.deepEqual([resa.partenaire_id, !!resa.paye_sur_place], [null, false], "la carte fausse a bien créé un service sans partenaire, payé chez nous");
+  const r = await proposer("proposer_correction", correction({ ref: ref("R", resa.id), changements: [{ champ: "partenaire", valeur: "Chauffeur Exemple" }] }));
+  assert.ok(r.carte, JSON.stringify(r.contenu || r));
+  const c = await poser(r.carte);
+  const e = await V.ecrireCorrection(c, ctxEcran);
+  assert.equal(e.ok, true, e.motif);
+  const apres = brut().reservations.find((x) => x.id === resa.id);
+  assert.deepEqual([apres.partenaire_id, apres.paye_sur_place], [m.partenaire.id, true]);
+  assert.deepEqual({ dossiers: brut().dossiers.length, clients: brut().clients.length, reservations: brut().reservations.length }, avant);
 });
