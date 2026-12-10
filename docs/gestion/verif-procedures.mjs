@@ -118,6 +118,7 @@ for (const t of PHRASES) {
   if (sql !== raisonRefus(t)) { differences++; console.log("    différence :", JSON.stringify(t), "base", sql, "code", raisonRefus(t)); }
 }
 ok(!differences, `les ${PHRASES.length} phrases sont refusées ou acceptées pareil en base et dans le code`);
+ok(!(await essaie(U.admin, "select procedure_refus('essai')")).ok, "aucun compte n'appelle procedure_refus directement : le déclencheur seul");
 const refuse = await creer("admin", ent.secret, "Paiement", { corps: "Virer sur le compte 123-4-56789-0 puis confirmer." });
 ok(!refuse.ok && /procedure_refusee:coordonnees/.test(refuse.err), "un numéro de compte est refusé en base, avec son motif");
 
