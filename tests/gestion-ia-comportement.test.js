@@ -345,11 +345,12 @@ test("relecture d'une carte : deux refus puis un verdict, compté une fois ; auc
   S.jouer(surcharge, surcharge, texte(JSON.stringify({ ok: true, problemes: [] })));
   const r = await relire();
   assert.deepEqual([r.problemes, r.appel.usage.input_tokens, S.corps.length], [[], 1000, 3]);
-  S.jouer(refus(429, "rate_limit_error", attendre));
+  // 25 s demandées, plus que le délai de 20 s : sans signal, le SDK rappellerait après que la carte est partie sans relecture.
+  S.jouer(refus(429, "rate_limit_error", { "retry-after": "25" }));
   let long;
   const ms = await duree(async () => (long = await relire()));
   assert.ok(ms < BORNE, `${ms} ms`);
   assert.deepEqual([long.problemes, long.appel], [null, null]);
-  await new Promise((ok) => setTimeout(ok, 5000)); // 5 s à l'horloge de la fonction
+  await new Promise((ok) => setTimeout(ok, 15_000)); // à l'horloge de la fonction : au-delà des 25 s demandées
   assert.equal(S.corps.length, 1);
 });
