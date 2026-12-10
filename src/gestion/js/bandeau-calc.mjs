@@ -106,6 +106,19 @@ export function texteBandeau(idModele, valeurs = {}, aujourdhui = "") {
   return { texte, manque };
 }
 
+// Lien du bandeau : libellé de 40 caractères au plus, message WhatsApp de 300, adresse libre en https:// seulement (même règle que la fonction publique et le site).
+export const LIEN_LIBELLE_MAX = 40;
+export const LIEN_TEXTE_MAX = 300;
+export const urlLienValide = (u) => typeof u === "string" && /^https:\/\/[^\s"'<>\\]{3,300}$/.test(u.trim());
+// Libellé du lien tel que le site l'affiche : celui qu'Anaïs a écrit, sinon celui de départ de la sorte de lien.
+export function libelleAffiche(b, noms = {}) {
+  const perso = String((b.valeurs || {}).lien_libelle || "").trim();
+  if (b.lien === "page") return perso || libelleLien(b.lien_page, noms);
+  if (b.lien === "whatsapp") return perso || "Ask on WhatsApp";
+  if (b.lien === "url") return perso || "Open the link";
+  return "";
+}
+
 // Erreurs à montrer avant d'enregistrer (codes ; l'écran les traduit).
 export function verifierBandeau(b, aujourdhui) {
   const erreurs = [];
@@ -116,6 +129,11 @@ export function verifierBandeau(b, aujourdhui) {
   if (b.cible === "produits" && !(b.produits || []).length) erreurs.push({ code: "produits" });
   if (b.cible === "sections" && !(b.sections || []).length) erreurs.push({ code: "sections" });
   if (b.lien === "page" && !/^\/[a-z0-9/-]{0,120}$/.test(b.lien_page || "")) erreurs.push({ code: "lien" });
+  const v = b.valeurs || {};
+  if (b.lien !== "aucun" && longueurTexte(String(v.lien_libelle || "").trim()) > LIEN_LIBELLE_MAX) erreurs.push({ code: "lien_libelle_long", max: LIEN_LIBELLE_MAX });
+  if (b.lien === "url" && !String(v.lien_libelle || "").trim()) erreurs.push({ code: "lien_libelle_vide" });
+  if (b.lien === "url" && !urlLienValide(v.lien_url)) erreurs.push({ code: "lien_url" });
+  if (b.lien === "whatsapp" && longueurTexte(String(v.lien_texte || "").trim()) > LIEN_TEXTE_MAX) erreurs.push({ code: "lien_texte_long", max: LIEN_TEXTE_MAX });
   if (b.fin && b.debut && Date.parse(b.fin) <= Date.parse(b.debut)) erreurs.push({ code: "dates" });
   if (b.valeurs && b.valeurs.date2 && b.valeurs.date && b.valeurs.date2 <= b.valeurs.date) erreurs.push({ code: "date2" });
   return erreurs;
@@ -167,8 +185,16 @@ export function ligneBandeau(b, aujourdhui, noms = {}) {
   const m = modele(b.modele);
   const { texte } = texteBandeau(b.modele, b.valeurs, aujourdhui);
   const valeurs = { ...b.valeurs };
-  if (b.lien === "page") valeurs.lien_libelle = libelleLien(b.lien_page, noms);
+  // Libellé : celui d'Anaïs, sinon (page) celui de la sortie ; message WhatsApp et adresse libre seulement pour leur sorte de lien.
+  const perso = String(valeurs.lien_libelle || "").trim();
+  if (b.lien === "page") valeurs.lien_libelle = perso || libelleLien(b.lien_page, noms);
+  else if (b.lien === "whatsapp" || b.lien === "url") perso ? (valeurs.lien_libelle = perso) : delete valeurs.lien_libelle;
   else delete valeurs.lien_libelle;
+  const msg = String(valeurs.lien_texte || "").trim();
+  if (b.lien === "whatsapp" && msg) valeurs.lien_texte = msg;
+  else delete valeurs.lien_texte;
+  if (b.lien === "url" && urlLienValide(valeurs.lien_url)) valeurs.lien_url = String(valeurs.lien_url).trim();
+  else delete valeurs.lien_url;
   const etiquette = etiquetteCarte(b.modele, b.valeurs);
   if (etiquette) valeurs.etiquette = etiquette;
   else delete valeurs.etiquette;
