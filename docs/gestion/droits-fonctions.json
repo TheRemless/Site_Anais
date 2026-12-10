@@ -45,7 +45,7 @@
   "agent_mes_droits(uuid,boolean)": [
    "authenticated"
   ],
-  "agent_nets_partenaire(uuid,boolean)": [
+  "agent_nets_partenaire(uuid,text)": [
    "authenticated"
   ],
   "agent_service_paye(uuid)": [

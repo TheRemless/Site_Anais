@@ -72,7 +72,9 @@ begin
     raise exception 'Réponse invalide' using errcode = '42501';
   end if;
   perform agent_journal_purger();
-  insert into agent_corrections (carte_id, entite_id, client_id, dossier_id, avant, apres, par) values (p_carte, p_entite, p_client, p_dossier, p_avant, p_apres, auth.uid());
+  -- La ligne peut déjà tenir les nets d'avant (migration 301, avant l'écriture) : ils restent.
+  insert into agent_corrections (carte_id, entite_id, client_id, dossier_id, avant, apres, par) values (p_carte, p_entite, p_client, p_dossier, p_avant, p_apres, auth.uid())
+  on conflict (carte_id) do update set entite_id = excluded.entite_id, client_id = excluded.client_id, dossier_id = excluded.dossier_id, avant = excluded.avant, apres = excluded.apres, par = excluded.par, cree_le = now();
 end
 $$;
 
@@ -99,17 +101,19 @@ grant execute on function agent_journal_ecrire(uuid, uuid, uuid, uuid, jsonb, js
 -- montants quand la correction en portait, lire les fiches clientes des deux entreprises d'une fusion.
 create or replace function agent_journal_lire(p_carte uuid) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $$
-  select jsonb_build_object('avant', j.avant, 'apres', j.apres) from agent_corrections j join agent_cartes k on k.id = j.carte_id
+  select case when
+      case
+        when k.genre = 'fusion_clients' then not exists (
+          select 1 from (select j.entite_id as entite union select (x ->> 'entite_id')::uuid from jsonb_each(j.avant) e(cle, x) where jsonb_typeof(x) = 'object' and x ? 'entite_id') q
+          where not (a_permission(q.entite, 'clients.lire') and a_permission(q.entite, 'clients.ecrire')))
+        when k.donnees ->> 'cible' = 'client' then a_permission(j.entite_id, 'clients.ecrire')
+        else a_permission(j.entite_id, 'dossiers.ecrire')
+          and (not (coalesce(j.avant -> 'ligne', '{}'::jsonb) ?| array['montant_vente', 'paye_sur_place'] or jsonb_array_length(coalesce(j.avant -> 'documents', '[]'::jsonb)) > 0)
+               or a_permission(j.entite_id, 'finances.voir'))
+      end
+    then jsonb_build_object('avant', j.avant, 'apres', j.apres) else jsonb_build_object('refus', 'droit') end
+  from agent_corrections j join agent_cartes k on k.id = j.carte_id
   where j.carte_id = p_carte and agent_carte_visible(p_carte) and j.cree_le > now() - interval '60 minutes'
-    and case
-      when k.genre = 'fusion_clients' then not exists (
-        select 1 from (select j.entite_id as entite union select (x ->> 'entite_id')::uuid from jsonb_each(j.avant) e(cle, x) where jsonb_typeof(x) = 'object' and x ? 'entite_id') q
-        where not (a_permission(q.entite, 'clients.lire') and a_permission(q.entite, 'clients.ecrire')))
-      when k.donnees ->> 'cible' = 'client' then a_permission(j.entite_id, 'clients.ecrire')
-      else a_permission(j.entite_id, 'dossiers.ecrire')
-        and (not (coalesce(j.avant -> 'ligne', '{}'::jsonb) ?| array['montant_vente', 'paye_sur_place'] or jsonb_array_length(coalesce(j.avant -> 'documents', '[]'::jsonb)) > 0)
-             or a_permission(j.entite_id, 'finances.voir'))
-    end
 $$;
 revoke all on function agent_journal_lire(uuid) from public, anon;
 grant execute on function agent_journal_lire(uuid) to authenticated;

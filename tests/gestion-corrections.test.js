@@ -356,3 +356,26 @@ test("un prix que la facture ne peut pas prendre (adulte et enfant) est dit avan
   const prep = await V.preparer(c);
   assert.ok(prep.reste.raisons.length > 0, JSON.stringify(prep.reste));
 });
+
+test("autre partenaire avec une option retirée : le montant suit la facture seulement s'il la suivait, et ne monte jamais", async () => {
+  for (const [quoi, montant, attendu] of [["il suivait la facture", 7400, 6900], ["il divergeait déjà", 6000, 6000]]) {
+    const m = await monde();
+    const autre = await inserer("partenaires", { nom: "Bateaux Exemple", categorie: "", groupe: "", role: "", contact: {}, regles: {}, contrat: {}, notes: "", actif: true });
+    const tarif = await inserer("prestations", { famille: "frais", groupe: "", libelle: "Masque", libelle_en: "Mask", prix_vente: 500, unite: "grp", actif: true, partenaire_id: m.partenaire.id });
+    ecrireBrut((x) => {
+      x.documents.find((y) => y.id === m.doc.id).contenu.lignes = [
+        { id: "l1", kind: "ligne", libelle: "Full day tour", titre: "Full day tour", unite: 6900, qte: 1, date_service: "2026-12-27", partenaire_id: m.partenaire.id },
+        { id: "o1", kind: "ligne", libelle: "Masque", titre: "Masque", unite: 500, qte: 1, option_de: "l1", prestation_id: tarif.id, partenaire_id: m.partenaire.id, date_service: "2026-12-27" },
+      ];
+      Object.assign(x.reservations.find((y) => y.id === m.resa.id), { partenaire_id: m.partenaire.id, montant_vente: montant, details: { lignes_ids: ["l1", "o1"] } });
+    });
+    await relancer();
+    const r = await proposer("proposer_correction", correction({ ref: ref("R", m.resa.id), changements: [{ champ: "partenaire", valeur: autre.nom }] }));
+    assert.ok(r.carte, JSON.stringify(r.contenu));
+    const c = await poser(r.carte);
+    const fait = await V.ecrireCorrection(c, ctxEcran);
+    assert.equal(fait.ok, true, `${quoi} : ${fait.motif}`);
+    assert.equal(brut().reservations.find((y) => y.id === m.resa.id).montant_vente, attendu, quoi);
+    assert.deepEqual(brut().documents.find((y) => y.id === m.doc.id).contenu.lignes.map((l) => l.id), ["l1"], `${quoi} : l'option de l'ancien partenaire a quitté la facture`);
+  }
+});

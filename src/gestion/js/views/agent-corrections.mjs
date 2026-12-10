@@ -140,7 +140,10 @@ export async function preparer(c) {
     }
     // Les personnes changées, ou des options retirées avec l'ancien partenaire : le montant vendu suit la facture, comme dans la fiche.
     const principale = s.changements.find((x) => x.doc.type !== "devis");
-    if (("personnes" in change || s.retirees.length) && !("montant_vente" in change) && principale) {
+    // Options retirées : seulement si le montant vendu suivait la facture, et jamais à la hausse (sinon l'écart est dit, rien n'est deviné).
+    const suivait = principale && s.retirees.length ? attenduDepuisFacture(ligne, { contenu: principale.doc.contenu }) : null;
+    const optionsSuivies = !!suivait && !suivait.retiree && Number(suivait.montant_vente) === Number(ligne.montant_vente);
+    if (("personnes" in change || optionsSuivies) && !("montant_vente" in change) && principale) {
       const attendu = attenduDepuisFacture(apres, { contenu: principale.suite });
       if (attendu && !attendu.retiree && attendu.montant_vente !== null) apres.montant_vente = attendu.montant_vente;
     }

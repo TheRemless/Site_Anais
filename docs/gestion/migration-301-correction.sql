@@ -20,10 +20,12 @@ $$;
 revoke all on function agent_service_paye(uuid) from public, anon;
 grant execute on function agent_service_paye(uuid) to authenticated;
 
--- Les nets d'un service dont le partenaire ou le tarif change : ceux de l'ancien sont vidés (jamais un montant déjà payé ou reçu) et la base
--- les recalcule ; « défaire » les remet. SECURITY DEFINER : la personne qui corrige n'a pas toujours le droit de voir les nets. Les valeurs
--- d'avant restent dans le journal, que personne ne lit directement. Rien sans une carte de correction à moi, son journal et un vrai changement.
-create or replace function agent_nets_partenaire(p_carte uuid, p_defaire boolean) returns void
+-- Les nets d'un service dont le partenaire ou le tarif change, en trois temps menés par agent_correction seule (le drapeau « gestion.agent_nets »
+-- de la transaction : aucun appel direct) : « garder » les valeurs AVANT l'écriture (le déclencheur des nets les recalcule à l'écriture),
+-- « vider » celles de l'ancien partenaire après (jamais un montant déjà payé ou reçu) et laisser la base les recalculer, « rendre » quand on
+-- défait. SECURITY DEFINER : la personne qui corrige n'a pas toujours le droit de voir les nets ; les valeurs restent dans le journal, que
+-- personne ne lit directement.
+create or replace function agent_nets_partenaire(p_carte uuid, p_etape text) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   c agent_cartes;
@@ -32,18 +34,32 @@ declare
   n reservations_nets;
   v_avant jsonb;
 begin
+  if coalesce(current_setting('gestion.agent_nets', true), '') <> p_carte::text or p_etape not in ('garder', 'vider', 'rendre') then
+    raise exception 'Réponse invalide' using errcode = '42501';
+  end if;
   select * into c from agent_cartes where id = p_carte and genre = 'correction' and donnees ->> 'cible' = 'reservation';
-  select * into j from agent_corrections where carte_id = p_carte;
-  if c.id is null or j.carte_id is null or not agent_carte_visible(p_carte) then raise exception 'Réponse invalide' using errcode = '42501'; end if;
-  select * into r from reservations where id = (c.donnees ->> 'cible_id')::uuid and entite_id = j.entite_id;
+  if c.id is null or not agent_carte_visible(p_carte) then raise exception 'Réponse invalide' using errcode = '42501'; end if;
+  select * into r from reservations where id = (c.donnees ->> 'cible_id')::uuid;
   if r.id is null or not a_permission(r.entite_id, 'dossiers.ecrire') then raise exception 'Réponse invalide' using errcode = '42501'; end if;
-  v_avant := j.avant -> 'ligne';
-  if not p_defaire then
-    if c.statut <> 'proposee' or c.prise_par is distinct from auth.uid() or j.nets is not null then raise exception 'Réponse invalide' using errcode = '42501'; end if;
-    select * into n from reservations_nets where reservation_id = r.id for update;
+  if (p_etape = 'rendre' and (c.statut <> 'validee' or c.resultat ? 'defait_le'))
+     or (p_etape <> 'rendre' and (c.statut <> 'proposee' or c.prise_par is distinct from auth.uid())) then
+    raise exception 'Réponse invalide' using errcode = '42501';
+  end if;
+  select * into n from reservations_nets where reservation_id = r.id for update;
+  if p_etape = 'garder' then
     if n.id is not null then
-      update agent_corrections set nets = jsonb_build_object('net_prevu', n.net_prevu, 'net_prevu_auto', n.net_prevu_auto,
-        'commission_prevue', n.commission_prevue, 'commission_prevue_auto', n.commission_prevue_auto) where carte_id = p_carte;
+      insert into agent_corrections (carte_id, entite_id, avant, apres, nets, par)
+      values (p_carte, r.entite_id, '{}'::jsonb, '{}'::jsonb, jsonb_build_object('net_prevu', n.net_prevu, 'net_prevu_auto', n.net_prevu_auto,
+        'commission_prevue', n.commission_prevue, 'commission_prevue_auto', n.commission_prevue_auto), auth.uid())
+      on conflict (carte_id) do update set nets = excluded.nets;
+    end if;
+    return;
+  end if;
+  select * into j from agent_corrections where carte_id = p_carte and entite_id = r.entite_id;
+  v_avant := j.avant -> 'ligne';
+  if j.carte_id is null then raise exception 'Réponse invalide' using errcode = '42501'; end if;
+  if p_etape = 'vider' then
+    if n.id is not null then
       update reservations_nets set
         net_prevu = case when net_paye is null and paye_le is null then null else net_prevu end,
         net_prevu_auto = case when net_paye is null and paye_le is null then null else net_prevu_auto end,
@@ -52,27 +68,24 @@ begin
       where id = n.id;
     end if;
     perform calculer_nets_reservation(r.id);
-  else
-    -- Seulement une fois le service revenu à son partenaire et à son tarif d'avant, par la fonction qui défait la carte.
-    if c.statut <> 'validee' or c.resultat ? 'defait_le'
-       or (v_avant ? 'partenaire_id' and r.partenaire_id is distinct from (v_avant ->> 'partenaire_id')::uuid)
+  elsif j.nets is not null then
+    -- Seulement une fois le service revenu à son partenaire et à son tarif d'avant.
+    if (v_avant ? 'partenaire_id' and r.partenaire_id is distinct from (v_avant ->> 'partenaire_id')::uuid)
        or (v_avant ? 'prestation_id' and r.prestation_id is distinct from (v_avant ->> 'prestation_id')::uuid)
        or (v_avant ? 'trajet_id' and r.trajet_id is distinct from (v_avant ->> 'trajet_id')::uuid) then
       raise exception 'Réponse invalide' using errcode = '42501';
     end if;
-    if j.nets is not null then
-      update reservations_nets set
-        net_prevu = case when net_paye is null and paye_le is null then (j.nets ->> 'net_prevu')::numeric else net_prevu end,
-        net_prevu_auto = case when net_paye is null and paye_le is null then (j.nets ->> 'net_prevu_auto')::numeric else net_prevu_auto end,
-        commission_prevue = case when commission_recue is null and commission_recue_le is null then (j.nets ->> 'commission_prevue')::numeric else commission_prevue end,
-        commission_prevue_auto = case when commission_recue is null and commission_recue_le is null then (j.nets ->> 'commission_prevue_auto')::numeric else commission_prevue_auto end
-      where reservation_id = r.id;
-    end if;
+    update reservations_nets set
+      net_prevu = case when net_paye is null and paye_le is null then (j.nets ->> 'net_prevu')::numeric else net_prevu end,
+      net_prevu_auto = case when net_paye is null and paye_le is null then (j.nets ->> 'net_prevu_auto')::numeric else net_prevu_auto end,
+      commission_prevue = case when commission_recue is null and commission_recue_le is null then (j.nets ->> 'commission_prevue')::numeric else commission_prevue end,
+      commission_prevue_auto = case when commission_recue is null and commission_recue_le is null then (j.nets ->> 'commission_prevue_auto')::numeric else commission_prevue_auto end
+    where reservation_id = r.id;
   end if;
 end
 $$;
-revoke all on function agent_nets_partenaire(uuid, boolean) from public, anon;
-grant execute on function agent_nets_partenaire(uuid, boolean) to authenticated;
+revoke all on function agent_nets_partenaire(uuid, text) from public, anon;
+grant execute on function agent_nets_partenaire(uuid, text) to authenticated;
 
 create or replace function agent_correction(p_carte uuid, p_geste jsonb default null) returns jsonb
 language plpgsql security invoker set search_path = public, pg_temp as $$
@@ -113,6 +126,7 @@ begin
     if c.resultat ? 'defait_le' then return jsonb_build_object('ok', true, 'deja', true, 'defait', true, 'resultat', c.resultat); end if;
     if (c.resultat ->> 'fait_le')::timestamptz < now() - interval '60 minutes' then return jsonb_build_object('ok', false, 'raison', 'delai'); end if;
     v_journal := agent_journal_lire(p_carte);
+    if v_journal ? 'refus' then return jsonb_build_object('ok', false, 'raison', 'droit'); end if;
     if v_journal is null or v_journal -> 'avant' = '{}'::jsonb then return jsonb_build_object('ok', false, 'raison', 'ecran'); end if;
     v := v_journal -> 'avant' -> 'ligne';
     begin
@@ -176,7 +190,11 @@ begin
         where id = v_id returning updated_at into v_apres;
       end if;
       if v_apres is null then raise exception 'carte_refus:droit' using errcode = 'P0001'; end if;
-      if v_cible = 'reservation' and (v ? 'partenaire_id' or v ? 'prestation_id' or v ? 'trajet_id') then perform agent_nets_partenaire(p_carte, true); end if;
+      if v_cible = 'reservation' and (v ? 'partenaire_id' or v ? 'prestation_id' or v ? 'trajet_id') then
+        perform set_config('gestion.agent_nets', p_carte::text, true);
+        perform agent_nets_partenaire(p_carte, 'rendre');
+        perform set_config('gestion.agent_nets', '', true);
+      end if;
     exception when others then
       if sqlerrm like 'carte_refus:%' then return jsonb_build_object('ok', false, 'raison', substr(sqlerrm, 13)); end if;
       raise;
@@ -297,6 +315,10 @@ begin
       if not found then raise exception 'carte_refus:droit' using errcode = 'P0001'; end if;
       v_apres_doc := v_apres_doc || jsonb_build_object(doc.id::text, doc.updated_at);
     end loop;
+    if v_cible = 'reservation' and (v ? 'partenaire_id' or v ? 'prestation_id' or v ? 'trajet_id') then
+      perform set_config('gestion.agent_nets', c.id::text, true);
+      perform agent_nets_partenaire(c.id, 'garder');
+    end if;
     if v_cible = 'reservation' then
       update reservations set
         partenaire_id = case when v ? 'partenaire_id' then (v ->> 'partenaire_id')::uuid else partenaire_id end,
@@ -330,7 +352,10 @@ begin
     if v_client is null and v_dossier is not null then select client_id into v_client from dossiers where id = v_dossier; end if;
     perform agent_journal_ecrire(c.id, v_entite, v_client, v_dossier, jsonb_build_object('ligne', v_avant, 'documents', v_avant_doc), jsonb_build_object('vu', v_apres, 'documents', v_apres_doc));
     -- Partenaire ou tarif changé : le net et la commission de l'ancien ne le suivent pas (même règle que la fiche de la réservation).
-    if v_cible = 'reservation' and (v ? 'partenaire_id' or v ? 'prestation_id' or v ? 'trajet_id') then perform agent_nets_partenaire(c.id, false); end if;
+    if v_cible = 'reservation' and (v ? 'partenaire_id' or v ? 'prestation_id' or v ? 'trajet_id') then
+      perform agent_nets_partenaire(c.id, 'vider');
+      perform set_config('gestion.agent_nets', '', true);
+    end if;
   exception when others then
     if sqlerrm like 'carte_refus:%' then return jsonb_build_object('ok', false, 'raison', substr(sqlerrm, 13)); end if;
     raise;
