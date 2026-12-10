@@ -109,6 +109,9 @@ export function texteBandeau(idModele, valeurs = {}, aujourdhui = "") {
 // Lien du bandeau : libellé de 40 caractères au plus, message WhatsApp de 300, adresse libre en https:// seulement (même règle que la fonction publique et le site).
 export const LIEN_LIBELLE_MAX = 40;
 export const LIEN_TEXTE_MAX = 300;
+// Exemples affichés dans les champs vides : une adresse, et le début du message que le visiteur envoie, en anglais comme le site.
+export const EXEMPLE_ADRESSE_LIEN = "https://…";
+export const EXEMPLE_MESSAGE_WHATSAPP = "Hi, I have a question about this: …";
 export const urlLienValide = (u) => typeof u === "string" && /^https:\/\/[^\s"'<>\\]{3,300}$/.test(u.trim());
 // Libellé du lien tel que le site l'affiche : celui qu'Anaïs a écrit, sinon celui de départ de la sorte de lien.
 export function libelleAffiche(b, noms = {}) {

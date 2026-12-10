@@ -9,8 +9,7 @@ import { tr, N_, localeActive } from "../i18n.mjs";
 import { vide } from "./commun.mjs";
 import {
   bandeauDepart, TEXTE_MAX, estLong, longueurTexte, TYPES_BANDEAU, SECTIONS_SITE, nomSection, MODELES, modele, modelesDuType, texteBandeau, verifierBandeau, finProposee, ligneBandeau, etatBandeau, libelleAffiche, LIEN_LIBELLE_MAX, LIEN_TEXTE_MAX,
-  ETATS_BANDEAU, pagesLien, libelleLien, produitSite, produitsDeMarques, ordreAffichage,
-} from "../bandeau-calc.mjs";
+  ETATS_BANDEAU, pagesLien, libelleLien, produitSite, produitsDeMarques, ordreAffichage, EXEMPLE_ADRESSE_LIEN, EXEMPLE_MESSAGE_WHATSAPP } from "../bandeau-calc.mjs";
 
 const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 // Marques du site : les entreprises de l'organisation qui publient sur le site (entites.publie_site), par slug.
@@ -310,9 +309,9 @@ function ouvrirSaisie(existant = null) {
     blocLien.replaceChildren(
       ...[
       b.lien === "page" ? champ(tr("Page du site"), h("select", { onchange: (e) => ((b.lien_page = e.target.value), dessinerLien(), maj()) }, pages.map((p) => h("option", { value: p.href, selected: p.href === b.lien_page }, p.section ? tr(p.nom, { marque: nomMarque(p.marque || "") }) : p.nom)))) : null,
-      b.lien === "url" ? champ(tr("Adresse du lien"), h("input", { type: "url", inputmode: "url", placeholder: "https://…", value: b.valeurs.lien_url || "", oninput: (e) => ((b.valeurs.lien_url = e.target.value.trim() || undefined), maj()) }), tr("Une adresse complète qui commence par https://. Elle s'ouvre dans un nouvel onglet.")) : null, // code-en-dur: exemple d'adresse et message anglais, tels que le visiteur les verra
+      b.lien === "url" ? champ(tr("Adresse du lien"), h("input", { type: "url", inputmode: "url", placeholder: EXEMPLE_ADRESSE_LIEN, value: b.valeurs.lien_url || "", oninput: (e) => ((b.valeurs.lien_url = e.target.value.trim() || undefined), maj()) }), tr("Une adresse complète qui commence par https://. Elle s'ouvre dans un nouvel onglet.")) : null,
       b.lien !== "aucun" ? champ(tr("Texte du lien (anglais)"), h("input", { type: "text", lang: "en", placeholder: libelleAffiche({ ...b, valeurs: { ...b.valeurs, lien_libelle: "" } }, marques), value: b.valeurs.lien_libelle || "", oninput: (e) => ((b.valeurs.lien_libelle = e.target.value || undefined), maj()) }), b.lien === "url" ? tr("Obligatoire : c'est ce que le visiteur lit et touche.") : tr("Vide : le texte de départ, en grisé. Écrivez le vôtre pour le remplacer.")) : null,
-      b.lien === "whatsapp" ? champ(tr("Message WhatsApp prérempli (anglais)"), h("textarea", { rows: 3, lang: "en", placeholder: "Hi, I have a question about this: …", oninput: (e) => ((b.valeurs.lien_texte = e.target.value || undefined), maj()) }, b.valeurs.lien_texte || ""), tr("Vide : « Hi, I have a question about this: » suivi du début du texte du bandeau. Le visiteur peut le modifier avant d'envoyer.")) : null, // code-en-dur: exemple d'adresse et message anglais, tels que le visiteur les verra
+      b.lien === "whatsapp" ? champ(tr("Message WhatsApp prérempli (anglais)"), h("textarea", { rows: 3, lang: "en", placeholder: EXEMPLE_MESSAGE_WHATSAPP, oninput: (e) => ((b.valeurs.lien_texte = e.target.value || undefined), maj()) }, b.valeurs.lien_texte || ""), tr("Vide : « Hi, I have a question about this: » suivi du début du texte du bandeau. Le visiteur peut le modifier avant d'envoyer.")) : null,
       b.lien === "whatsapp" ? h("p", { class: "aide" }, tr("Le lien ouvre la conversation avec {responsable}.", { responsable: responsableEntite().prenom || tr("la personne responsable") })) : null,
       ].filter(Boolean)
     );
