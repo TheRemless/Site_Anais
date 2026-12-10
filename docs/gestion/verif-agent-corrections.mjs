@@ -226,9 +226,9 @@ ok(!(await un("select 1 x from pg_proc where proname in ('agent_correction', 'ag
 ok(!/correction|fusion_clients/.test((await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'agent_cartes_genre_check'")).d), "et les genres");
 await db.exec(`do $$ declare g text; begin select pg_get_constraintdef(oid) into g from pg_constraint where conname = 'agent_cartes_genre_check';
   alter table agent_cartes drop constraint agent_cartes_genre_check;
-  execute 'alter table agent_cartes add constraint agent_cartes_genre_check ' || replace(g, 'ARRAY[', 'ARRAY[''procedure''::text, '); end $$;`);
+  execute 'alter table agent_cartes add constraint agent_cartes_genre_check ' || replace(g, 'ARRAY[', 'ARRAY[''genre_d_un_autre_lot''::text, '); end $$;`);
 for (const f of NOTRES) await db.exec(lire(f));
 const def = (await un("select pg_get_constraintdef(oid) d from pg_constraint where conname = 'agent_cartes_genre_check'")).d;
-ok(/procedure/.test(def) && /correction/.test(def) && /rattachement/.test(def) && /annulation/.test(def), "un genre ajouté par une autre migration est gardé, dans les deux ordres");
+ok(/genre_d_un_autre_lot/.test(def) && /procedure/.test(def) && /correction/.test(def) && /rattachement/.test(def) && /annulation/.test(def), "un genre ajouté par une autre migration est gardé, dans les deux ordres");
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout passe.");
 process.exit(echecs ? 1 : 0);
