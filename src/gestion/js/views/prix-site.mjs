@@ -687,12 +687,6 @@ export function vuePrixSite() {
     else if (enConstruction) relireListe();
   }, etat.store.mode === "demo" ? 2000 : 10000);
   for (const [type, f] of ecoutes) window.addEventListener(type, f, true);
-  // Une relecture de la base (un tarif changé ailleurs) redessine sur place, jamais sous le curseur.
-  racine.actualiser = () => {
-    if (racine.contains(document.activeElement) && document.activeElement.matches("input, textarea")) return false;
-    dessiner();
-    return true;
-  };
 
   dessiner();
   // Une fois dans la page : la mémoire a montré l'écran tout de suite, la relecture suit (et la hauteur de lecture revient).
