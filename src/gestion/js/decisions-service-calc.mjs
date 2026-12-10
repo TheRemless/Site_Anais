@@ -1,4 +1,4 @@
-// Les quatre décisions d'un service d'une carte de l'Assistant (lot D, 10.12.2026, cas Hauer) : partenaire, mode de règlement, modèle de
+// Les quatre décisions d'un service d'une carte de l'Assistant (lot D, 10.12.2026, cas d'un tour à la journée) : partenaire, mode de règlement, modèle de
 // voucher, sens du trajet. Avant, la carte ne les portait pas et l'écran les déduisait en silence à la création.
 // UNE SEULE FONCTION (valeursService) calcule ce qui est affiché sur la carte, dans la fiche « Vérifier avant » et ce qui est écrit : rien
 // n'est créé qui n'ait été montré. Les décisions explicites (posées par la fonction ou choisies par la personne) passent avant les défauts.

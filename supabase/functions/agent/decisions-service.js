@@ -1,4 +1,4 @@
-// Les décisions qu'une carte « dossier » ou « reservation » porte pour un service (lot D, 10.12.2026, cas Hauer) : mode de règlement,
+// Les décisions qu'une carte « dossier » ou « reservation » porte pour un service (lot D, 10.12.2026, cas d'un tour à la journée) : mode de règlement,
 // modèle de voucher, sens du trajet, et un autre partenaire que celui de la ligne du catalogue. L'écran les montre, la personne les change
 // (src/gestion/js/decisions-service-calc.mjs, mêmes listes : un test les compare). "" : rien n'est dit, l'écran montre le défaut et l'écrit.
 export const REGLEMENTS = ["sur_place", "nous"];

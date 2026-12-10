@@ -682,7 +682,7 @@ export function dossiersDeLaCarte(carte, { conv = null, dossiers = [], cartes = 
 const PRIX_REFUSES = ["prix_non_tape", "prix_egal_net", "prix_sous_net", "prix_client_sans_net"];
 export const prixRefuse = (s) =>
   !!s && ((s.origine_prix === "a_fixer" && (s.prix === null || s.prix === undefined || s.prix === "") && (s.avertissements || []).some((a) => PRIX_REFUSES.includes(a))) || (s.options || []).some((o) => o && o.refuse === true));
-// Une carte « dossier » en attente que la suivante refait (09.12.2026, conversation d'Olivier : trois cartes pour le même dossier après trois
+// Une carte « dossier » en attente que la suivante refait (09.12.2026, une même discussion : trois cartes pour le même dossier après trois
 // essais). Même client et chaque service de l'ancienne (même offre ou même texte, même jour) repris par la plus récente, qui n'est pas écartée :
 // seule la dernière se valide, comme pour les cartes d'argent. Un autre jour, un autre service ou un autre client ne remplace rien.
 // `toutes` : les cartes de la discussion, dans l'ordre.

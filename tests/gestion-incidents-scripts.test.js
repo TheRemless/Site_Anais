@@ -8,7 +8,7 @@ const banc = () => import(path.join(__dirname, "assistant-rejeu/banc.mjs"));
 
 const INCIDENT = {
   incident: { id: "12345678-1234-4234-8234-123456789012", entite_id: "e", cree_le: "2026-12-09T08:00:00Z", maj_le: "2026-12-09T08:05:00Z", message: "faux", constat: "Voucher de bateau pour Mr. Durand", etat: "nouveau", source: "outil", entreprise: "Secret", auteur: "Vendeuse", cause: "", pr: "" },
-  conversation: { titre: "Zoé Marchand", dossier_ref: "INV-2026-097" },
+  conversation: { titre: "Zoé Marchand", dossier_ref: "INV-2026-001" },
   messages: [
     { role: "user", le: "2026-12-09T08:00:00Z", contenu: [{ type: "text", text: "Marchand Zoé, full day boat tour avec Mr. Durand le 27 décembre, 09h à 16h, Pickup Bellevue Palace https://maps.app.goo.gl/vraiLien, zoe@vraie.fr +33 6 12 34 56 78. 6 900 THB public, 6000 net" }] },
     { role: "assistant", le: "2026-12-09T08:01:00Z", contenu: [{ type: "tool_use", id: "t1", name: "proposer_dossier", input: { titre: "Dossier Zoé Marchand", client_nom: "Zoé Marchand", hotel: "Bellevue Palace", services: [{ ref: "P-abcdef12", texte: "Tour avec Mr Durand", date: "2026-12-27", lieu_pickup: "Bellevue Palace", prix_saisi: "6900" }] } }] },
