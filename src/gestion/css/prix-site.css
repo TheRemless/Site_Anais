@@ -18,7 +18,7 @@
 .px-outils select.px-marque[hidden] { display: none; }
 .px-outils input.px-recherche { flex: 1 1 200px; width: auto; min-width: 0; min-height: var(--cible); margin: 0; }
 
-.px-colonnes, .px-ligne { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 112px 372px; gap: var(--espace-4); align-items: center; }
+.px-colonnes, .px-ligne { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 132px 372px; gap: var(--espace-4); align-items: center; }
 .px-colonnes { padding: 0 var(--espace-4) var(--espace-2); font-size: var(--texte-xs); font-weight: 700; color: var(--texte-2); }
 .px-groupe { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); margin: 0 0 var(--espace-3); overflow: hidden; }
 .px-groupe h2 { margin: 0; padding: var(--espace-3) var(--espace-4); font-size: var(--texte-m); }
@@ -41,7 +41,7 @@
 .px-val { display: block; min-width: 0; font-variant-numeric: tabular-nums; }
 .px a.px-tarif { display: flex; flex-direction: column; justify-content: center; min-height: var(--cible); color: inherit; text-decoration: none; border-radius: var(--rayon-controle); }
 .px a.px-tarif > span:last-child { text-decoration: underline; text-decoration-color: var(--bord-fort); text-underline-offset: 3px; }
-.px-val em { font-style: normal; font-weight: 700; font-size: var(--texte-m); display: block; white-space: nowrap; }
+.px-val em { font-style: normal; font-weight: 700; font-size: var(--texte-m); display: block; overflow-wrap: anywhere; }
 .px-val span { display: block; font-size: var(--texte-xs); color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-val em.vide-prix { color: var(--texte-2); font-weight: 500; font-size: var(--texte-s); }
 .px-val em.ecart { color: #7a4d00; }

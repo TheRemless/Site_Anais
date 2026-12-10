@@ -24,11 +24,7 @@ const OU = {
 const REFUS_SAISIE = { entier: N_("Un nombre entier, sans centimes."), zero: N_("Le montant doit être plus grand que zéro."), trop_grand: N_("Montant trop grand.") };
 
 const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-const quand = (iso) => {
-  const d = new Date(iso);
-  const t = d.toLocaleString(localeActive(), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-  return t.charAt(0).toUpperCase() + t.slice(1);
-};
+const quand = (iso) => new Date(iso).toLocaleString(localeActive(), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const horsLigne = () => typeof navigator !== "undefined" && navigator.onLine === false;
 const identifiant = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
 
@@ -97,10 +93,19 @@ export function vuePrixSite() {
   let surprise = false; // un collègue a écrit entre deux de nos écritures
   // La devise des entreprises du site (les montants du site sont dans leur monnaie).
   let devise = "";
-  const thb = (n) => `${formatNombre(n)} ${devise}`;
+  // Le montant et sa devise ne se coupent jamais à la ligne.
+  const thb = (n) => `${formatNombre(n)}\u00a0${devise}`;
   // Ce que le site montre. « On request » et « About » sont les mots du site (en anglais).
   const montre = (v) => (v.t === "demande" ? "On request" : v.t === "masque" ? tr("Masqué") : `${v.about ? "About " : ""}${thb(v.montant)}`);
-  const mesVersions = new Map(); // versions que nos propres écritures viennent de poser
+  const mesVersions = new Map(); // versions que nos écritures en file viennent de poser
+  // Un redessin pendant un appui (la saisie enregistrée à la sortie du champ) remplacerait le bouton visé : le clic serait perdu.
+  let appui = false;
+  let aDessiner = false;
+  const appuyer = () => (appui = true);
+  const relacher = () => setTimeout(() => {
+    appui = false;
+    if (aDessiner) dessiner();
+  }, 0);
 
   // ---------- Parties fixes ----------
   const sous = h("p", { class: "sous" });
@@ -191,10 +196,15 @@ export function vuePrixSite() {
         if (e && e.code.startsWith("tarif")) await synchroniser().catch(() => {});
         if (e) await recharger({ silencieux: true });
         if (e && e.code === "collegue") surprise = true;
+        // La fenêtre « Revoir » montre l'état relu (ce que la personne a tapé reste dans ses champs).
+        if (e && fenetre) fenetre.remplir();
         return false;
       }
     }).finally(() => {
-      if (!--enCours) delete racine.dataset.occupe;
+      if (!--enCours) {
+        delete racine.dataset.occupe;
+        mesVersions.clear();
+      }
       if (fenetre) fenetre.majPied();
       dessiner();
     });
@@ -277,7 +287,7 @@ export function vuePrixSite() {
       const prix = thb(l.tarif.prix);
       const passe = l.vuGestion !== null && l.vuGestion !== l.tarif.prix;
       const phrase = l.attente
-        ? passe ? tr("Gestion est passé à {prix}. Votre choix montre {montant}.", { prix, montant }) : tr("Gestion dit {prix}. Votre choix montre {montant}.", { prix, montant })
+        ? passe ? tr("Gestion est passé à {prix}. Après publication : {montant}.", { prix, montant }) : tr("Gestion dit {prix}. Après publication : {montant}.", { prix, montant })
         : passe ? tr("Gestion est passé à {prix}. Le site montre encore {montant}.", { prix, montant }) : tr("Gestion dit {prix}. Le site montre {montant}.", { prix, montant });
       const entier = Number.isInteger(l.tarif.prix);
       return [message(entier ? phrase : tr("{phrase} Le tarif a des centimes : le site ne montre que des nombres entiers.", { phrase })), entier ? fort(tr("Prendre {montant}", { montant: prix }), () => choisir(l, "gestion"), "prendre") : null, doux(tr("Garder {montant}", { montant }), () => garder(l), "garder")];
@@ -293,7 +303,7 @@ export function vuePrixSite() {
     const valeur = s ? s.texte : l.affiche.t === "prix" ? formatNombre(l.affiche.montant) : "";
     const lue = s ? null : l.affiche.t === "prix" ? l.affiche.montant : null;
     const avert = lue !== null && l.tarif.prix && tropLoin(lue, l.tarif.prix) ? tr("Plus du double ou moins de la moitié du prix de Gestion. À vérifier.") : null;
-    const entree = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", enterkeyhint: "done", value: valeur, "data-f": `montant:${l.cle}`, "aria-invalid": s && s.erreur ? "true" : null, onchange: (e) => saisirMontant(l, e.target), onkeydown: (e) => e.key === "Enter" && e.target.blur() });
+    const entree = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", enterkeyhint: "done", value: valeur, "data-avant": valeur, "data-f": `montant:${l.cle}`, "aria-invalid": s && s.erreur ? "true" : null, onchange: (e) => saisirMontant(l, e.target), onkeydown: (e) => e.key === "Enter" && e.target.blur() });
     return [
       s && s.erreur ? h("span", { class: "px-message", role: "alert" }, s.erreur) : avert ? h("span", { class: "px-message" }, avert) : null,
       h("label", null, tr("Prix montré"), " ", entree, ` ${devise}`),
@@ -313,12 +323,12 @@ export function vuePrixSite() {
     if (alerte) dessous = h("div", { class: "px-sous" }, alerte);
     else if (l.phraseAFaire && !l.attente) dessous = h("div", { class: "px-sous" }, h("span", { class: "px-message" }, tr("Une phrase du site cite encore un montant : à réécrire.")), h("button", { type: "button", class: "fort", "data-f": `reecrire:${l.cle}`, onclick: () => ouvrirRevue() }, tr("Réécrire")));
     const saisie = !alerte && (l.bouton === "autre" || m.saisies.has(l.cle)) ? h("div", { class: "px-sous saisie" }, saisieDe(l)) : null;
-    const pied = l.attente && l.row
-      ? h("div", { class: "px-sous px-par" }, h("span", null, tr("Modifié par {nom}, {quand}", { nom: l.row.par || tr("quelqu'un"), quand: quand(l.row.le) })), h("button", { type: "button", "data-f": `annuler:${l.cle}`, onclick: () => annulerLigne(l) }, tr("Annuler cette ligne")))
+    const pied = l.attente
+      ? h("div", { class: "px-sous px-par" }, h("span", null, l.row ? tr("Modifié par {nom}, {quand}", { nom: l.row.par || tr("quelqu'un"), quand: quand(l.row.le) }) : ""), h("button", { type: "button", "data-f": `annuler:${l.cle}`, onclick: () => annulerLigne(l) }, tr("Annuler cette ligne")))
       : null;
     return h(
       "div",
-      { class: `px-ligne${alerte || l.phraseAFaire ? " alerte" : ""}${l.attente ? " attente" : ""}`, "data-cle": l.cle },
+      { class: `px-ligne${alerte || (l.phraseAFaire && !l.attente) ? " alerte" : ""}${l.attente ? " attente" : ""}`, "data-cle": l.cle },
       h("div", { class: "px-nom" }, h("b", null, nom[0] || nom[1]), nom[0] && nom[1] ? h("span", null, nom[1]) : null),
       celluleGestion(l),
       h("div", { class: "px-val" }, h("span", { class: "px-etiq" }, tr("Sur le site")), h("em", null, montre(l.site)), change ? h("span", { class: "px-suite" }, tr("puis {montant}", { montant: montre(l.affiche) })) : null),
@@ -332,7 +342,7 @@ export function vuePrixSite() {
   // ---------- Les pages ----------
   function pageDe(p, lignes) {
     const ouvert = m.filtre === "regarder" || !!m.q || m.ouverts.has(p.id);
-    const alertes = lignes.filter((l) => l.alerte || l.phraseAFaire).length;
+    const alertes = lignes.filter((l) => l.alerte || (l.phraseAFaire && !l.attente)).length;
     const attentes = lignes.filter((l) => l.attente).length;
     const tete = h("button", { type: "button", class: "px-tete", "data-f": `page:${p.id}`, "aria-expanded": String(ouvert), onclick: () => {
       if (m.filtre === "regarder" || m.q) return;
@@ -375,7 +385,8 @@ export function vuePrixSite() {
 
   // ---------- Dessin ----------
   function dessiner() {
-    if (!racine.isConnected && racine.dataset.monte) return;
+    if (appui) return void (aDessiner = true);
+    aDessiner = false;
     const actif = document.activeElement && racine.contains(document.activeElement) ? document.activeElement.dataset.f : null;
     const d = m.donnees;
     const url = d && d.etat ? d.etat.liste_url : "";
@@ -412,7 +423,7 @@ export function vuePrixSite() {
     devise = (reglagesDe(d.etat.entites[0]) || {}).devise || "";
     vueCalc = composer({ liste: d.liste, etat: d.etat, tarifs: tarifsDe(d.etat) });
     montrer(true);
-    zonePub.replaceChildren(...etatPublication().filter(Boolean));
+    zonePub.replaceChildren(...[horsLigne() ? h("span", { class: "px-attention" }, tr("Hors connexion : rien ne peut être publié.")) : null, ...etatPublication()].filter(Boolean));
     // Les marques que le site publie : « Secret et Taxi », puis chacune seule.
     const marques = [...new Set(vueCalc.pages.map((p) => p.marque).filter(Boolean))];
     choixMarque.hidden = marques.length < 2;
@@ -437,11 +448,12 @@ export function vuePrixSite() {
     zone.replaceChildren(...[...pages.map(([p, l]) => pageDe(p, l)), pages.length ? null : aucune, disparues()].filter(Boolean));
     const att = enAttente(vueCalc);
     barre.hidden = !att.n;
+    document.documentElement.classList.toggle("a-barre-action", racine.isConnected && !barre.hidden);
     if (att.n) {
       barre.replaceChildren(
         h("strong", null, tr("{n} à publier", { n: att.n })),
         h("button", { type: "button", "data-f": "annuler-tout", onclick: annulerTout }, tr("Annuler")),
-        h("button", { type: "button", class: "fort", "data-f": "revoir", "aria-label": tr("Revoir et publier"), onclick: () => ouvrirRevue() }, tr("Revoir"), h("span", { class: "px-long" }, ` ${tr("et publier")}`))
+        h("button", { type: "button", class: "fort", "data-f": "revoir", "aria-label": tr("Revoir et publier"), onclick: () => ouvrirRevue() }, tr("Revoir"), h("span", { class: "px-long" }, tr("et publier")))
       );
     }
     if (actif) zone.parentNode.querySelector(`[data-f="${CSS_echappe(actif)}"]`)?.focus({ preventScroll: true });
@@ -497,7 +509,8 @@ export function vuePrixSite() {
     }
 
     function blocPhrase(f) {
-      const retenue = f.brouillon && f.brouillon.source === f.texte ? f.brouillon.texte : f.texte;
+      const enregistree = f.brouillon && f.brouillon.source === f.texte ? f.brouillon.texte : f.texte;
+      const retenue = textes.has(f.id) ? textes.get(f.id) : enregistree;
       const raison = h("p", { class: "px-raison", role: "status" });
       const dire = (r) => {
         const disparus = montantsRetires(f);
@@ -513,7 +526,8 @@ export function vuePrixSite() {
         },
         onchange: (e) => enregistrerPhrase(f, e.target.value),
       }, retenue);
-      return h("div", { class: "px-phrase a-reecrire" }, h("small", null, libelleOu(f)), f.publie !== retenue ? h("p", { class: "px-avant", lang: "en" }, tr("Aujourd'hui : {texte}", { texte: f.publie })) : null, zoneTexte, raison, f.brouillon && f.brouillon.par ? h("small", null, tr("Réécrite par {nom}", { nom: f.brouillon.par })) : null);
+      const auteur = f.brouillon && f.brouillon.par ? (retenue === enregistree ? tr("Réécrite par {nom}", { nom: f.brouillon.par }) : tr("Texte enregistré par {nom} : {texte}", { nom: f.brouillon.par, texte: f.brouillon.texte })) : null;
+      return h("div", { class: "px-phrase a-reecrire" }, h("small", null, libelleOu(f)), f.publie !== retenue ? h("p", { class: "px-avant", lang: "en" }, tr("Aujourd'hui : {texte}", { texte: f.publie })) : null, zoneTexte, raison, auteur ? h("small", null, auteur) : null);
     }
     const libelleOu = (f) => [f.ou === "accueil" ? null : f.page, OU[f.ou] ? tr(OU[f.ou]) : tr("Texte de la page")].filter(Boolean).join(", ");
 
@@ -564,7 +578,6 @@ export function vuePrixSite() {
       if (!ok) return remplir();
       textes.clear();
       fenetre.fermer();
-      mesVersions.clear();
       const pub = m.donnees.etat.publication;
       toast(pub && pub.build === "demande" ? tr("Publication partie. Le site se reconstruit, environ 2 minutes.") : tr("Publication enregistrée."));
       dessiner();
@@ -601,7 +614,6 @@ export function vuePrixSite() {
       if (!(await confirmer(tr("Le brouillon actuel sera remplacé. Rien ne change sur le site tant que vous n'avez pas publié."), tr("Préparer ce retour")))) return;
       fermer();
       m.saisies.clear();
-      mesVersions.clear();
       const ok = await ecrire(() => etat.store.prixSite("revenir", { p_site: m.donnees.etat.site, p_publication: id, p_rev: m.donnees.etat.rev }), { silencieux: true });
       surprise = false;
       if (!ok) return;
@@ -611,25 +623,26 @@ export function vuePrixSite() {
       const n = enAttente(vueCalc).n;
       toast(n ? tr("Le retour est prêt : revoyez et publiez.") : tr("Rien ne change : le site montre déjà ces prix."));
     };
-    const entrees = (e.historique || []).map((h_) => h("li", { class: "px-version" }, h("strong", null, quand(h_.le)), h("span", null, tr("par {nom}", { nom: h_.par || tr("quelqu'un") })), resume(h_), h_.id === courante ? h("span", { class: "px-puce attente" }, tr("En cours")) : h("button", { type: "button", class: "secondaire", onclick: () => revenir(h_.id) }, tr("Revenir à celle-ci"))));
+    const entrees = (e.historique || []).map((h_) => h("li", { class: "px-version" }, h("strong", null, majuscule(quand(h_.le))), h("span", null, tr("par {nom}", { nom: h_.par || tr("quelqu'un") })), resume(h_), h_.id === courante ? h("span", { class: "px-puce attente" }, tr("Publication actuelle")) : h("button", { type: "button", class: "secondaire", onclick: () => revenir(h_.id) }, tr("Revenir à celle-ci"))));
     // La plus ancienne gardée est la première publication : avant elle, le site montrait ses fichiers.
     if ((e.historique || []).length < 20) entrees.push(h("li", { class: "px-version" }, h("strong", null, tr("Avant la première publication")), h("span", null, tr("les prix des fichiers du site")), h("button", { type: "button", class: "secondaire", onclick: () => revenir(null) }, tr("Revenir à celle-ci"))));
     fermer = modal(tr("Publications précédentes"), h("div", { class: "modal-corps px-historique" }, h("ul", null, entrees)), { large: true, protege: false });
   }
 
   // ---------- Vie de l'écran ----------
-  const garde = () => racine.isConnected && (enCours > 0 || [...m.saisies.values()].some((s) => s.erreur));
+  const saisieEnCours = () => [...racine.querySelectorAll('input[type="text"]')].some((i) => i.value !== i.dataset.avant);
+  const garde = () => racine.isConnected && (enCours > 0 || [...m.saisies.values()].some((s) => s.erreur) || saisieEnCours());
   garde.message = N_("Un montant du prix du site n'est pas enregistré. Quitter sans enregistrer ?");
   poserGarde(garde);
   // Hors connexion, retour du réseau, retour sur l'onglet, et toutes les quelques secondes : l'écran se relit tant qu'il est affiché.
   let tic = 0;
   const reseau = () => (dessiner(), fenetre && fenetre.majPied());
+  const ecoutes = [["online", reseau], ["offline", reseau], ["pointerdown", appuyer], ["pointerup", relacher], ["pointercancel", relacher]];
   const visible = () => document.visibilityState === "visible" && racine.isConnected && !enCours && !fenetre && !document.querySelector(".modal-fond") && !racine.contains(document.activeElement && document.activeElement.matches("input, textarea") ? document.activeElement : null);
   const horloge = setInterval(() => {
     if (!racine.isConnected) {
       clearInterval(horloge);
-      window.removeEventListener("online", reseau);
-      window.removeEventListener("offline", reseau);
+      for (const [type, f] of ecoutes) window.removeEventListener(type, f, true);
       return;
     }
     tic++;
@@ -639,16 +652,20 @@ export function vuePrixSite() {
     if (tic % 6 === 0) recharger({ silencieux: true });
     else if (enConstruction) relireListe();
   }, etat.store.mode === "demo" ? 2000 : 10000);
-  window.addEventListener("online", reseau);
-  window.addEventListener("offline", reseau);
+  for (const [type, f] of ecoutes) window.addEventListener(type, f, true);
+  // Une relecture de la base (un tarif changé ailleurs) redessine sur place, jamais sous le curseur.
+  racine.actualiser = () => {
+    if (racine.contains(document.activeElement) && document.activeElement.matches("input, textarea")) return false;
+    dessiner();
+    return true;
+  };
 
   dessiner();
-  // Après l'affichage : la mémoire montre l'écran tout de suite, la relecture suit.
-  queueMicrotask(() => {
-    racine.dataset.monte = "1";
+  // Une fois dans la page : la mémoire a montré l'écran tout de suite, la relecture suit (et la hauteur de lecture revient).
+  setTimeout(() => {
     if (!m.donnees || Date.now() - m.luLe > 5000) recharger({ silencieux: true });
     else dessiner();
-  });
+  }, 0);
   return racine;
 }
 
