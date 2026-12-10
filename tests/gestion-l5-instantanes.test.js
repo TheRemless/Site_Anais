@@ -300,3 +300,15 @@ test("L5 : l'écran n'écrit aucune clé vide avant une saisie (la reprise de la
   assert.doesNotMatch(v, /: \(av\[dans\] = \{\}\)\) : av\)/);
   assert.match(v, /objet\(dans, true\)\[cle\] = el\.value/);
 });
+
+// Écart voulu du 10.12.2026 (lot C) : trois outils ajoutés, seulement quand la fonction les pose (jamais dans la préparation WhatsApp) :
+// lire_donnees, consulter_procedure et proposer_procedure. Les listes d'avant (instantané ci-dessus) ne changent pas.
+test("L5 : les outils du lot C sont les seuls ajouts et ne portent rien de Zwald", async () => {
+  const { outilsPour } = await import("../supabase/functions/agent/outils.js");
+  const droits = ["partenaires.lire", "partenaires.nets", "dossiers.lire", "dossiers.ecrire", "clients.lire", "finances.voir", "reglages.ecrire"];
+  const avant = outilsPour(droits).map((o) => o.name);
+  const apres = outilsPour(droits, { lecture: true, procedures: true });
+  const neufs = apres.filter((o) => !avant.includes(o.name));
+  assert.deepEqual(neufs.map((o) => o.name), ["lire_donnees", "consulter_procedure", "proposer_procedure"]);
+  assert.doesNotMatch(JSON.stringify(neufs), ZWALD);
+});

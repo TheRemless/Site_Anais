@@ -3733,6 +3733,12 @@ a:not(.bouton):active { color: var(--teal-700); }
 .mem-meta { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0 0; color: var(--texte-2); font-size: var(--texte-xs); }
 .mem-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
 .mem-actions button { min-height: var(--cible); min-width: var(--cible); }
+/* Procédures de l'assistant (migration 310) : mêmes blocs que la mémoire, le texte garde ses retours à la ligne. */
+.mem-ajout-pli { margin: 12px 0; }
+.mem-ajout-pli > summary { display: inline-flex; align-items: center; min-height: var(--cible); cursor: pointer; }
+.proc-champs { display: grid; gap: 8px; }
+.proc-champs input, .proc-champs textarea { width: 100%; }
+.proc-texte { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-clients { display: grid; gap: 20px; margin-top: 12px; }
 .mem-client h3 { margin: 0; font-size: var(--texte-m); }
 .mem-client h3 a { display: inline-flex; align-items: center; min-height: var(--cible); }

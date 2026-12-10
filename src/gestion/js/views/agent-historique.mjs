@@ -12,7 +12,7 @@ import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
 poserFeuille();
 
-const GENRES = { dossier: N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: N_("Argent"), annulation: N_("Annulation"), meteo: N_("Avis de météo"), rappels: N_("Rappels de demain"), correction: N_("Correction"), rattachement: N_("Rattachement"), fusion_clients: N_("Fusion de deux fiches") };
+const GENRES = { dossier: N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: N_("Argent"), annulation: N_("Annulation"), meteo: N_("Avis de météo"), rappels: N_("Rappels de demain"), correction: N_("Correction"), rattachement: N_("Rattachement"), fusion_clients: N_("Fusion de deux fiches"), procedure: N_("Procédure") };
 const heure = (iso) => {
   try {
     return new Intl.DateTimeFormat(localeActive(), { hour: "2-digit", minute: "2-digit" }).format(new Date(iso));

@@ -929,6 +929,8 @@ export function vueReglages() {
         consignesAgenceChamps(),
         // Mémoire de l'assistant (migration 186) : ce qu'il a retenu de l'entreprise et des clients, pour l'administratrice.
         h("p", null, h("a", { class: "bouton secondaire petit", href: "#/memoire" }, tr("Mémoire de l'assistant : habitudes et clients"))),
+        // Procédures métier (migration 310) : comment l'équipe traite un cas, que l'assistant lit avant d'agir.
+        h("p", null, h("a", { class: "bouton secondaire petit", href: "#/procedures" }, tr("Procédures de l'assistant : comment traiter un cas"))),
         peut("journal.voir") ? h("p", null, h("a", { class: "bouton secondaire petit", href: "#/assistant" }, tr("Suivi de l'assistant : coût, usage et qualité"))) : null
       ),
       // Boîte WhatsApp (migration 58) : réception, état du compte, dernier message. Administrateurs de Secret et de Taxi seulement.

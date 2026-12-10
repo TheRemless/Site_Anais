@@ -426,3 +426,42 @@ Une carte validée par erreur ne se refait pas : l'Assistant la corrige. Aucune 
 - « Annuler la correction » pendant une heure, refusé si la fiche ou la facture a changé depuis. Les valeurs d'avant sont gardées dans `agent_corrections` (aucun droit direct) et vidées après 24 heures à la prochaine correction ; la ligne part avec la carte, la fiche ou le dossier.
 - Fusion : les souvenirs de la fiche en trop sont recopiés sur la fiche gardée (sans la migration, l'écran Clients les efface avec la fiche). Les dossiers de la corbeille restent sur la fiche gardée après un « Annuler ».
 - Mise en ligne : migrations 300, 301, 302 puis fonction `agent` puis site. Retours : 302, 301, 300.
+
+## Lire les données et suivre des procédures (10.12.2026, lot C, migration 310)
+
+Demande de Jérémy : l'Assistant n'est plus limité aux outils écrits à la main, sauf pour écrire. Rien ne s'écrit sans une carte validée.
+
+### `lire_donnees` : la lecture générique
+
+| Point | Règle |
+|---|---|
+| Tables | `clients`, `dossiers`, `reservations`, `partenaires`, `prestations`, `trajets`, `lignes_facture`, `paiements`, `vouchers`. Liste blanche de tables et de colonnes dans `agent/lecture.js` (`TABLES`, `SELECTS`). Jamais de SQL libre |
+| WhatsApp | Pas dans `lire_donnees` : les trois outils existants (`chercher_conversations`, `lire_conversation`, `a_faire_whatsapp`) gardent leurs règles (contact personnel, masquage, retrait de l'historique) |
+| Demande | filtres `egal`, `contient` (sans accents), `parmi`, `entre`, tri, colonnes, 50 lignes au plus, `suite` pour la page d'après |
+| Session | Toujours celle de la personne (`agent/lecture-source.js`) : les règles RLS décident d'abord, dont la portée « mes dossiers » |
+| Entreprises | Une entreprise n'en voit jamais une autre ; en espace unifié Secret et Taxi, chaque ligne porte son entreprise et les droits sont ceux de CETTE entreprise |
+| Montants | Seulement avec `finances.voir`, y compris les prix de vente (plus strict que `chercher_catalogue`) |
+| Nets, commissions, notes libres | `partenaires.lire` + `partenaires.nets` + `finances.voir`. Rendus seulement si l'Assistant les demande par leur nom |
+| Noms de partenaires | `partenaires.lire` |
+| `vouchers.seul` | Ne lit rien ici |
+| Colonne non permise | Ne sort pas, ne filtre pas et ne trie pas : un montant caché ne se devine pas par un filtre |
+| Jamais | Coordonnées bancaires, texte de paiement et contrat d'un partenaire : pas dans la liste, jamais lus en base |
+| WhatsApp | Discussion liée à WhatsApp, ou conversation lue dans le même échange : nets, commissions et textes libres fermés (comme la Banque) |
+| Réponse au client | Les nets lus rejoignent les montants internes (`controlerReponse`), les prix de vente lus deviennent une source permise |
+| Volume | La base filtre ce qu'elle peut (références, dates, texte en motif large), 5 000 lignes balayées au plus ; au-delà le résultat dit `tronque` |
+
+### Procédures métier
+
+- Table `agent_procedures` (migration 310), par entreprise : titre (80), « quand l'utiliser » (160, une ligne), texte (2 000), active ou non. 30 actives et 100 au total au plus, titre unique.
+- Le prompt ne reçoit que les titres et la ligne « quand » (`blocProcedures`, ajouté par `boucle.js`). Le texte se lit avec `consulter_procedure`.
+- `proposer_procedure` n'existe que pour qui a `reglages.ecrire` : carte `procedure`, relue et retouchée, écrite par l'écran avec la session de la personne. Une correction refuse si la procédure a changé depuis la proposition.
+- Écran Réglages > Assistant IA > « Procédures de l'assistant » (`#/procedures`) : ajouter, modifier, activer, désactiver, supprimer.
+- Refus identiques en base (`procedure_refus`) et dans le code (`procedures-regles.js`) : numéros de compte ou de téléphone, IBAN, mots de passe, nets et commissions chiffrés.
+- Une procédure n'est jamais une source de prix ni d'heure et ne permet aucune écriture sans carte.
+- Départ : `donnees-procedures-depart.sql`, à coller une fois après la migration. Anglais pour les excursions et le taxi, français pour le sur mesure.
+
+Contrôles : `docs/gestion/verif-procedures.mjs`, `tests/gestion-lecture-procedures.test.js`.
+
+Mise en ligne : migration 310, puis `donnees-procedures-depart.sql`, puis la fonction `agent`, puis l'écran. Sans la migration, la fonction n'offre ni les procédures ni leur bloc ; `lire_donnees` marche sans elle.
+
+Pas fait dans ce lot : `taches`, demandes du site, journal et temps de trajet ne sont pas dans `lire_donnees`. La boîte WhatsApp (préparation automatique des réponses) ne lit ni les données ni les procédures.

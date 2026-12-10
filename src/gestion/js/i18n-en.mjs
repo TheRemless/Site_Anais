@@ -4769,3 +4769,6 @@ import { EN_AGIR } from "./i18n-en-agir.mjs"; for (const [k, v] of Object.entrie
 import { EN_CONTROLES } from "./i18n-en-controles.mjs";
 for (const [k, v] of Object.entries(EN_CONTROLES)) if (!(k in EN)) EN[k] = v;
 import { EN_CARTES_DECISIONS } from "./i18n-en-cartes-decisions.mjs"; for (const [k, v] of Object.entries(EN_CARTES_DECISIONS)) if (!(k in EN)) EN[k] = v; // cartes de l'Assistant, décisions des services (10.12.2026)
+// Procédures de l'assistant (migration 310) : traductions à part, ajoutées sans remplacer une clé déjà là.
+import { EN_PROCEDURES } from "./i18n-en-procedures.mjs";
+for (const [k, v] of Object.entries(EN_PROCEDURES)) if (!(k in EN)) EN[k] = v;

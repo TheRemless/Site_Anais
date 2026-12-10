@@ -286,6 +286,20 @@
     "media_type"
    ]
   },
+  "agent_procedures": {
+   "personnes": [
+    "employé"
+   ],
+   "rattachement": "règles de travail de l'agence, écrites par l'administratrice (l'écran et l'Assistant demandent de n'y nommer aucun client)",
+   "colonnes": {
+    "titre": "reglage",
+    "quand": "reglage",
+    "corps": "reglage"
+   },
+   "neutres": [
+    "source"
+   ]
+  },
   "agent_memoire": {
    "personnes": [
     "client"

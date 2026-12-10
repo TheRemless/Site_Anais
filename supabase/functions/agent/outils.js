@@ -44,6 +44,8 @@ import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers a
 import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
 import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus, demandeExplicite, tourAvecContenuExterne } from "./memoire.js";
 import { DROIT_ECRIRE, NOMS_OUTILS_GROUPES, carteAnnulation, carteMeteo, carteRappels, choisirServices, dateDuJour, retourAnnulation, retourMeteo } from "./groupes.js";
+import { NOM_OUTIL_LECTURE, lireDonnees, outilLecture, peutLireDonnees } from "./lecture.js";
+import { NOMS_OUTILS_PROCEDURES, consulterProcedure, outilsProcedures, proposerProcedure } from "./procedures.js";
 
 // ---- Petits outils de texte -----------------------------------------------------------------------------------------------------------
 
@@ -620,22 +622,26 @@ const AJOUTS = {
 // avant les outils WhatsApp. Sinon il n'existe pas pour le modèle.
 // `compta` : les outils comptables (compta-lecture.js), passés par la fonction avec leur exécuteur : ce fichier ne les importe pas, les
 // autres fonctions qui l'embarquent (boîte WhatsApp) ne les portent pas.
-export function outilsPour(permissions = [], { unifie = false, whatsapp = false, apporteur = false, vouchers = false, memoire = false, banque = false, compta = null, simulation = false } = {}) {
+// `lecture` : lire_donnees (lecture.js), avec les droits ; `procedures` : consulter_procedure et, avec « reglages.ecrire », proposer_procedure
+// (procedures.js). La fonction « agent » les allume ; la boîte WhatsApp ne les a pas.
+export function outilsPour(permissions = [], { unifie = false, whatsapp = false, apporteur = false, vouchers = false, memoire = false, banque = false, compta = null, simulation = false, lecture = false, procedures = false } = {}) {
   const liste = avecDestinataire(unifie ? OUTILS_UNIFIES : OUTILS, apporteur);
   // « simuler_creation » juste avant « proposer_dossier », avec la même entrée.
   const base = simulation === true ? liste.flatMap((o) => (o.name === "proposer_dossier" ? [{ ...OUTIL_SIMULER, input_schema: o.input_schema }, o] : [o])) : liste;
   const ctx = { permissions };
   const outilVouchers = vouchers === true ? [unifie ? { ...OUTIL_VOUCHERS, description: OUTIL_VOUCHERS.description + UNIFIE_VOUCHERS } : OUTIL_VOUCHERS] : [];
   const outilsGroupes = permissions.includes(DROIT_ECRIRE) ? [...(unifie ? OUTILS_GROUPES_UNIFIES : OUTILS_GROUPES), ...OUTILS_CORRECTIONS] : [];
-  const avecWa = (liste) => [...liste, ...outilsGroupes, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(Array.isArray(compta) ? compta : []), ...(memoire === true ? [OUTIL_RETENIR] : [])];
+  const lire = lecture === true ? outilLecture(permissions, { vouchers: vouchers === true, whatsapp: whatsapp === true }) : null;
+  const outilsLot = [...(lire ? [lire] : []), ...(procedures === true ? outilsProcedures(permissions, { unifie }) : [])];
+  const avecWa = (liste) => [...liste, ...outilsLot, ...outilsGroupes, ...outilVouchers, ...(whatsapp === true ? OUTILS_WHATSAPP_LECTURE : []), ...(banque === true ? OUTILS_BANQUE : []), ...(Array.isArray(compta) ? compta : []), ...(memoire === true ? [OUTIL_RETENIR] : [])];
   if (!voitPartenaires(ctx)) return avecWa(base);
   return avecWa(base.map((o) => (AJOUTS[o.name] ? { ...o, description: o.description + AJOUTS[o.name].partenaires + (voitNets(ctx) ? AJOUTS[o.name].nets : "") } : o)));
 }
 // Les outils d'un échange, d'après le contexte (droits, mode unifié, boîte WhatsApp). Utilisé par la boucle (boucle.js).
-export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null, simulation: typeof ctx?.simuler === "function" });
+export const outilsDuContexte = (ctx) => outilsPour(permissionsOutils(ctx), { unifie: estUnifie(ctx), whatsapp: peutLireWhatsApp(ctx), apporteur: !!(ctx && ctx.apporteur), vouchers: peutTrouverVouchers(ctx), memoire: !!ctx && typeof ctx.retenir === "function", banque: peutLireBanque(ctx), compta: peutCompter(ctx) ? ctx.compta.outils : null, simulation: typeof ctx?.simuler === "function", lecture: peutLireDonnees(ctx), procedures: Array.isArray(ctx && ctx.procedures) });
 // Les outils comptables : proposés quand la fonction les a posés (droits lus avec la session, discussion réservable).
 export const peutCompter = (ctx) => !!(ctx && ctx.compta && ctx.compta.permis === true && Array.isArray(ctx.compta.outils) && typeof ctx.compta.executer === "function");
-export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course", ...NOMS_OUTILS_GROUPES, ...NOMS_OUTILS_CORRECTIONS];
+export const OUTILS_PROPOSITION = ["proposer_dossier", "proposer_reservation", "proposer_modification", "proposer_reponse", "proposer_temps_trajet", "proposer_import_brochure", ...PROPOSITIONS_AMELIORER, "proposer_course", ...NOMS_OUTILS_GROUPES, ...NOMS_OUTILS_CORRECTIONS, "proposer_procedure"];
 
 // La confirmation de course dont parle l'agent : le message de la personne qui commence par `debut` (espaces et casse ignorés), sinon le seul
 // message qui ressemble à une confirmation. Le texte part tel que la personne l'a collé, jamais réécrit par le modèle.
@@ -2447,6 +2453,7 @@ export async function proposer(nom, e, ctx, memo) {
   }
   if (nom === "proposer_reglage") return proposerReglage(e, ctx, memo);
   if (nom === "proposer_amelioration") return proposerAmelioration(e, ctx);
+  if (nom === "proposer_procedure") return proposerProcedure(e, ctx, memo);
   if (nom === "proposer_annulation") return proposerAnnulation(e, ctx);
   if (nom === "proposer_avis_meteo") return proposerAvisMeteo(e, ctx);
   if (nom === "proposer_rappels") return proposerRappels(e, ctx);
@@ -2625,8 +2632,12 @@ export async function executer(nom, entree, ctx, memo) {
   const compta = ecriture || NOMS_OUTILS_COMPTA.includes(nom);
   // Les cartes de correction suivent la même porte que les cartes de groupe : « dossiers.ecrire ».
   const groupes = NOMS_OUTILS_GROUPES.includes(nom) || NOMS_OUTILS_CORRECTIONS.includes(nom);
-  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && nom !== OUTIL_SIMULER.name && !whatsapp && !voucher && !banque && !compta && !groupes) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
+  const lecture = nom === NOM_OUTIL_LECTURE;
+  const procedure = NOMS_OUTILS_PROCEDURES.includes(nom);
+  if (!NOMS_OUTILS.includes(nom) && nom !== OUTIL_RETENIR.name && nom !== OUTIL_SIMULER.name && !whatsapp && !voucher && !banque && !compta && !groupes && !lecture && !procedure) return { contenu: { erreur: "outil_inconnu" }, erreur: true };
   if (nom === OUTIL_SIMULER.name && typeof ctx.simuler !== "function") return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  // lire_donnees et les procédures : refusés à l'exécution aussi quand la fonction ne les a pas posés (lecture.js, procedures.js).
+  if ((lecture && !peutLireDonnees(ctx)) || (procedure && !Array.isArray(ctx && ctx.procedures))) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Cartes de groupe (groupes.js) : refusées à l'exécution aussi sans « dossiers.ecrire » (dans l'une des entreprises en espace unifié).
   if (groupes && !permissionsOutils(ctx).includes(DROIT_ECRIRE)) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Boîte WhatsApp : refusée à l'exécution aussi pour qui ne la lit pas, ou hors de Secret et Taxi (ZTP, Mook, boîte de préparation).
@@ -2640,7 +2651,9 @@ export async function executer(nom, entree, ctx, memo) {
   if ((banque || compta) && (typeof ctx.reserver !== "function" || typeof ctx.droitsStricts !== "function")) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
   // Un message de client lu dans cet échange ne doit pas pouvoir faire sortir des chiffres internes à la suite (RD-09).
   if ((banque || compta) && memo.boiteLue) return { contenu: { erreur: "argent_ferme_apres_whatsapp", conseil: "Une conversation WhatsApp vient d'être lue : la banque et la comptabilité sont fermées jusqu'au message suivant. Dis de reposer la question." }, erreur: true };
-  const propre = normaliserEntree(nom, entree, { unifie: estUnifie(ctx), apporteur: !!ctx.apporteur, autres: compta ? ctx.compta.outils : [] });
+  const duLot = lecture || procedure ? outilsDuContexte(ctx).filter((o) => o.name === nom) : [];
+  if ((lecture || procedure) && !duLot.length) return { contenu: { erreur: "outil_non_permis" }, erreur: true };
+  const propre = normaliserEntree(nom, entree, { unifie: estUnifie(ctx), apporteur: !!ctx.apporteur, autres: compta ? ctx.compta.outils : duLot });
   if (!propre) return { contenu: { erreur: "entree_invalide", conseil: "Reprends l'appel avec des valeurs au bon format (textes, nombres entiers positifs, valeurs des listes fermées)." }, erreur: true };
   entree = propre;
   // Itinéraire sur demande (itineraire.js) : le seul refus, planifier_course qui recalculerait un pickup déjà donné pour ce service pendant
@@ -2662,7 +2675,7 @@ export async function executer(nom, entree, ctx, memo) {
     }
     if (OUTILS_PROPOSITION.includes(nom)) {
       const carte = await proposer(nom, entree, ctx, memo);
-      if (carte.erreur) return { contenu: { erreur: carte.erreur, ...(carte.dossiers ? { dossiers: carte.dossiers } : {}), ...(carte.conseil ? { conseil: carte.conseil } : {}), ...(carte.plus || {}) }, erreur: true };
+      if (carte.erreur) return { contenu: { erreur: carte.erreur, ...(carte.dossiers ? { dossiers: carte.dossiers } : {}), ...(carte.procedures ? { procedures: carte.procedures } : {}), ...(carte.conseil ? { conseil: carte.conseil } : {}), ...(carte.plus || {}) }, erreur: true };
       // Cartes de groupe : un résultat sans carte (aucun bateau ce jour-là) se rend tel quel, sans erreur.
       if (carte.sans_carte) return { contenu: carte.sans_carte };
       // Ce qui repart chez Claude : la carte est affichée, rien n'est fait. Les prix retenus, pour qu'il ne les répète pas faux.
@@ -2711,7 +2724,7 @@ export async function executer(nom, entree, ctx, memo) {
       if (memo.internes) montantsArgent(r.resultat, memo.internes);
       return { contenu: r.resultat, ...(r.carte ? { carte: r.carte } : {}), erreur: !!(r.resultat && r.resultat.erreur) };
     }
-    const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers }[nom];
+    const f = { chercher_conversations: executerWhatsApp.bind(null, "chercher_conversations"), lire_conversation: executerWhatsApp.bind(null, "lire_conversation"), a_faire_whatsapp: executerWhatsApp.bind(null, "a_faire_whatsapp"), lire_reglages: (e, c) => lireReglages(e, c), chercher_catalogue: chercherCatalogue, horaires_trajet: horairesTrajet, situer_hotels: situerHotels, temps_de_route: tempsDeRoute, estimer_temps_web: estimerTempsWeb, planifier_course: planifier, chercher_clients: chercherClients, lire_dossier: lireDossier, retenir: retenirSouvenir, [NOM_OUTIL_VOUCHERS]: executerVouchers, lire_donnees: lireDonnees, consulter_procedure: consulterProcedure }[nom];
     const r = await f(entree, ctx, memo);
     ajouter(r);
     // Les vols déjà notés sur les réservations du dossier lu : une source pour une carte (« même vol que l'aller »).

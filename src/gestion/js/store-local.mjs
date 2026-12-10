@@ -24,6 +24,7 @@ import { donneesDemoAgence, ORG_AGENCE } from "./demo-agence.mjs";
 import { avecNomsLies } from "./partage-clients-calc.mjs";
 import { journalAssistantDemo } from "./demo-assistant.mjs";
 import { memoireLocale, souvenirDemande, souvenirsDemo } from "./memoire-local.mjs";
+import { procedureDemandee, proceduresDemo, proceduresLocales } from "./procedures-local.mjs";
 import { salairesLocaux, salairesDemo } from "./salaires-local.mjs";
 import { effacementLocal } from "./effacement-local.mjs";
 import { memoireAllumee } from "./agent-memoire.mjs";
@@ -327,6 +328,13 @@ export function creer() {
         data.agent_memoire = [...(data.agent_memoire || []), ...souvenirsDemo({ entiteId: entM.id, clientId: clientM ? clientM.id : null, uid })];
       }
     }
+    // Procédures de l'assistant (migration 310) : trois exemples fictifs par entreprise, posés une fois.
+    const sansProcedures = data.demo_procedures !== 1;
+    if (sansProcedures) {
+      data.demo_procedures = 1;
+      const deja = new Set((data.agent_procedures || []).map((p) => p.entite_id));
+      for (const entP of data.entites.filter((e) => !deja.has(e.id))) data.agent_procedures = [...(data.agent_procedures || []), ...proceduresDemo({ entiteId: entP.id, uid })];
+    }
     // Salaires : la démonstration d'agence allume le module sur sa première entreprise, avec des salariés et des fiches inventés.
     const sansSalaires = AGENCE && !data.demo_salaires;
     if (sansSalaires) {
@@ -339,7 +347,7 @@ export function creer() {
         Object.assign(data, salairesDemo({ entiteId: entP.id, organisationId: entP.organisation_id || null, devise: r.devise, uid, aujourdhui: aujourdhui(), reglages: r }));
       }
     }
-    if (neuve || sansWhatsApp || sansNumero || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires || sansCompta || sansQuestions) sauve();
+    if (neuve || sansWhatsApp || sansNumero || sansUnifie || sansJade || sansApporteurs || sansDemandesWa || sansPhotos || sansMemoire || sansSalaires || sansCompta || sansQuestions || sansProcedures) sauve();
   };
   // Le partage réciproque Secret et Taxi (migration 63) : posé par la base pour l'organisation de Zwald seulement. La démonstration le pose à la
   // première carte mixte, comme une organisation qui l'a coché dans ses réglages ; l'outil le relit aussitôt.
@@ -628,6 +636,8 @@ export function creer() {
   const contexte = () => ({ profil: utilisateur, membres: data.membres, roles: data.roles });
   // La mémoire de l'assistant (migration 186) : mêmes règles que la base (memoire-local.mjs).
   const memoire = () => memoireLocale({ data, permsDe: (e) => permissionsDans(contexte(), e), userId: () => utilisateur.user_id, uid });
+  // Les procédures de l'assistant (migration 310) : mêmes règles que la base (procedures-local.mjs).
+  const procedures = () => proceduresLocales({ data, permsDe: (e) => permissionsDans(contexte(), e), userId: () => utilisateur.user_id, uid });
   // Salaires (migrations 211 et 212) : mêmes règles que la base (salaires-local.mjs).
   const salaires = () => salairesLocaux({ data, permsDe: (e) => permissionsDans(contexte(), e), reglagesDe: (e) => data.reglages[e], organisationDe: (e) => (data.entites.find((x) => x.id === e) || {}).organisation_id || null, userId: () => utilisateur.user_id, uid, aujourdhui: () => aujourdhui() });
   // Effacement, conservation et départ (migrations 248 et 249) : mêmes refus que la base (effacement-local.mjs).
@@ -1706,6 +1716,28 @@ export function creer() {
       salaires().annuler(id, motif);
       sauve();
     },
+    // Procédures de l'assistant (migration 310), même forme que store-supabase.mjs.
+    async proceduresLister(entiteId) {
+      if (!optionDemo("assistant")) return [];
+      return procedures().lister(entiteId);
+    },
+    async procedureCreer(entiteId, valeurs, source = "ecran") {
+      if (!optionDemo("assistant")) throw new Error("option_inactive:assistant");
+      const r = procedures().creer(entiteId, valeurs, source);
+      sauve();
+      return r;
+    },
+    async procedureModifier(id, valeurs, vuLe = null) {
+      if (!optionDemo("assistant")) throw new Error("option_inactive:assistant");
+      const r = procedures().modifier(id, valeurs, vuLe);
+      sauve();
+      return r;
+    },
+    async procedureSupprimer(id) {
+      const r = procedures().supprimer(id);
+      sauve();
+      return r;
+    },
     // Mémoire de l'assistant (migration 186), même forme que store-supabase.mjs.
     async memoireLister(entiteId) {
       if (!optionDemo("assistant")) return [];
@@ -2131,6 +2163,26 @@ export function creer() {
         message("assistant", [{ type: "text", text: phrase }]);
         for (const x of cartesApp) {
           const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, ...x };
+          data.agent_cartes.push(carte);
+          surEvenement({ t: "carte", carte: structuredClone(carte) });
+        }
+        conv.apercu = phrase.slice(0, 200);
+        conv.maj_le = maintenant();
+        sauve();
+        surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+        return { ok: true };
+      }
+      // « Ajoute la procédure : … » (migration 310) : la carte proposer_procedure sur les données de la démo ; rien n'est écrit avant le clic.
+      const demandeProc = !wc && procedureDemandee(texte);
+      if (demandeProc) {
+        const permis = perms.includes("reglages.ecrire");
+        const phrase = permis ? "Voici la procédure proposée : relisez-la et corrigez-la avant de l'ajouter." : "Seule une administratrice peut ajouter une procédure : demandez-le-lui.";
+        surEvenement({ t: "etape", outil: "proposer_procedure" });
+        await new Promise((ok) => setTimeout(ok, 400));
+        surEvenement({ t: "texte", delta: phrase });
+        message("assistant", [{ type: "text", text: phrase }]);
+        if (permis) {
+          const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, genre: "procedure", titre: demandeProc.titre.slice(0, 120), donnees: { procedure_id: null, entite_id: e, ...demandeProc, raison: "Demandé dans la conversation." }, avertissements: [] };
           data.agent_cartes.push(carte);
           surEvenement({ t: "carte", carte: structuredClone(carte) });
         }
