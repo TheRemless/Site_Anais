@@ -2437,7 +2437,7 @@ export async function proposer(nom, e, ctx, memo) {
   if (nom === "proposer_annulation") return proposerAnnulation(e, ctx);
   if (nom === "proposer_avis_meteo") return proposerAvisMeteo(e, ctx);
   if (nom === "proposer_rappels") return proposerRappels(e, ctx);
-  if (NOMS_OUTILS_CORRECTIONS.includes(nom)) return proposerCorrectionOutil(nom, e, ctx, memo, { texte, trouverRef, candidatsDossier, choisirLigne, plusieursDossiers, permissionsDans, entrepriseDe, partenaireDepuisNom, dateValide, heureValide, refDe, annonceParLaPersonne, netsDuControle, estEntrepriseDeCourses: (c, id) => { const ent = estUnifie(c) ? entrepriseDe(c, id) : null; return estCourse(fonctionnementDuService(c, ent ? { entreprise: ent.slug } : {})); }, DROIT_ECRIRE, DROIT_PARTENAIRES, SANS_DROIT });
+  if (NOMS_OUTILS_CORRECTIONS.includes(nom)) return proposerCorrectionOutil(nom, e, ctx, memo, { texte, trouverRef, candidatsDossier, choisirLigne, plusieursDossiers, permissionsDans, entrepriseDe, partenaireDepuisNom, dateValide, heureValide, refDe, annonceParLaPersonne, netsDuControle, estEntrepriseDeCourses: (c, id) => { const ent = estUnifie(c) ? entrepriseDe(c, id) : null; return estCourse(fonctionnementDuService(c, ent ? { entreprise: ent.slug } : {})); }, estSurMesure: (c, id) => { const ent = estUnifie(c) ? entrepriseDe(c, id) : null; return fonctionnementDuService(c, ent ? { entreprise: ent.slug } : {}) === "sur_mesure"; }, DROIT_ECRIRE, DROIT_PARTENAIRES, SANS_DROIT });
   return { erreur: "outil_inconnu" };
 }
 

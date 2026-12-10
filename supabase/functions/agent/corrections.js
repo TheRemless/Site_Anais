@@ -43,7 +43,7 @@ export const OUTILS_CORRECTIONS = [
 const nomDe = (c) => [c && c.prenom, c && c.nom].filter(Boolean).join(" ");
 
 export async function proposerCorrectionOutil(nom, e, ctx, memo, deps) {
-  const { texte, trouverRef, candidatsDossier, choisirLigne, plusieursDossiers, permissionsDans, entrepriseDe, partenaireDepuisNom, dateValide, heureValide, refDe, annonceParLaPersonne, netsDuControle, estEntrepriseDeCourses, DROIT_ECRIRE, DROIT_PARTENAIRES, SANS_DROIT } = deps;
+  const { texte, trouverRef, candidatsDossier, choisirLigne, plusieursDossiers, permissionsDans, entrepriseDe, partenaireDepuisNom, dateValide, heureValide, refDe, annonceParLaPersonne, netsDuControle, estEntrepriseDeCourses, estSurMesure, DROIT_ECRIRE, DROIT_PARTENAIRES, SANS_DROIT } = deps;
   const droit = (entiteId, p) => permissionsDans(ctx, entiteId).includes(p);
   const entite = (id) => {
     const x = entrepriseDe(ctx, id);
@@ -111,11 +111,13 @@ export async function proposerCorrectionOutil(nom, e, ctx, memo, deps) {
   const pers = ligne.personnes || {};
   const changements = [];
   const courses = cible === "reservation" && estEntrepriseDeCourses(ctx, ligne.entite_id);
+  const surMesure = cible === "reservation" && estSurMesure(ctx, ligne.entite_id);
   for (const x of voulus) {
     const champ = texte(x && x.champ, 30);
     if (!CHAMPS_CORRECTION[cible].includes(champ)) return { erreur: "champ_non_corrigeable", conseil: `Champs possibles : ${CHAMPS_CORRECTION[cible].join(", ")}.` };
     if (changements.some((y) => y.champ === champ)) return { erreur: "champ_en_double" };
     if (courses && (champ === "reglement" || champ === "modele_voucher")) return { erreur: "champ_non_corrigeable", conseil: "Une course se paie au chauffeur et n'a pas de voucher." };
+    if (surMesure && (champ === "modele_voucher" || champ === "sens")) return { erreur: "champ_non_corrigeable", conseil: "Cette entreprise n'a ni voucher ni sens de trajet." };
     const lu = texte(x.valeur, champ === "notes" ? 1000 : 200);
     let valeur = lu;
     let affiche;

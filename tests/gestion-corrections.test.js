@@ -59,7 +59,7 @@ async function poser(carte) {
   await store.agentPrendreCarteEquipe(id);
   return c;
 }
-const ctx = (permissions) => ({ charger: async (n) => etat.db[n] || [], reglages: {}, permissions: permissions || ["partenaires.lire", "dossiers.ecrire", "clients.ecrire", "clients.fusionner", "finances.voir"] });
+const ctx = (permissions) => ({ charger: async (n) => etat.db[n] || [], reglages: { fonctionnement: "excursions" }, permissions: permissions || ["partenaires.lire", "dossiers.ecrire", "clients.ecrire", "clients.fusionner", "finances.voir"] });
 const memo = (...tapes) => ({ prix: new Set(), heures: new Set(), tapes: new Set(tapes), durees: new Set(), estimations: new Map(), signer: false, prestataires: [], entreprise: "Test", textes: [] });
 const ref = (l, g) => `${l}-${g.replace(/-/g, "").slice(0, 8)}`;
 const correction = (e) => ({ titre: "Correction", cible: "reservation", raison: "", ...e });
@@ -258,6 +258,12 @@ test("les personnes corrigées font suivre la facture et le prix ; un paiement r
     assert.ok(!x.carte, champ);
     assert.match(JSON.stringify(x.contenu), /champ_non_corrigeable/);
   }
+  // L'agence de voyages n'a ni voucher ni sens de trajet.
+  for (const [champ, valeur] of [["modele_voucher", "bateau"], ["sens", "retour_depart"]]) {
+    const x = await proposer("proposer_correction", correction({ ref: ref("R", resa.id), changements: [{ champ, valeur }] }), { ...c2, reglages: { fonctionnement: "sur_mesure" } });
+    assert.ok(!x.carte, champ);
+    assert.match(JSON.stringify(x.contenu), /champ_non_corrigeable/);
+  }
 });
 
 test("fiches partagées entre entreprises : la fiche en trop d'Excursions passe sur la fiche partagée, puis revient", async () => {
@@ -283,7 +289,7 @@ test("fiches partagées entre entreprises : la fiche en trop d'Excursions passe 
 test("de bout en bout : une carte fausse validée (sans partenaire, payée chez nous) se corrige par une carte, sans second dossier ni seconde fiche", async () => {
   const m = await monde();
   const service = { texte: "Full day tour with driver", ref: "", date: "2026-12-29", heure_pickup: "09:00", lieu_pickup: "Resort Exemple", de: "", vers: "", adultes: 2, enfants: 0, sieges: 0, sieges_bebe: 0, sans_siege: false, bagages: 0, prix_saisi: "6900", vol: "", remarque_voucher: "", note_interne: "", activite: true, options: [], partenaire: "", reglement: "", modele_voucher: "", sens: "", programme_trajet: "" };
-  const fausse = await executer("proposer_dossier", { titre: "Dossier", client_nom: "Autre Fictive", client_telephone: "", hotel: "Resort Exemple", langue: "en", adultes: 2, enfants: 0, bebes: 0, services: [service], apporteur: "" }, { ...ctx(), reglages: {}, simule: tempsSimule }, memo(6900));
+  const fausse = await executer("proposer_dossier", { titre: "Dossier", client_nom: "Autre Fictive", client_telephone: "", hotel: "Resort Exemple", langue: "en", adultes: 2, enfants: 0, bebes: 0, services: [service], apporteur: "" }, { ...ctx(), simule: tempsSimule }, memo(6900));
   assert.ok(fausse.carte, JSON.stringify(fausse.contenu || fausse));
   const cree = await ouvrirDemande(null, Valider.preparation({ ...fausse.carte, id: "carte-fausse" }), { auto: true, titre: "Dossier", surCree: () => {} });
   assert.equal(cree.ok, true, cree.motif);
