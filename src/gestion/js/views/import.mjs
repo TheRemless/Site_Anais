@@ -134,6 +134,8 @@ export async function vueImport() {
         s.resultats = new Map();
         s.importId = null;
         s.fin = null;
+        // Les réponses sur l'unité des prix valent pour le fichier qu'on avait sous les yeux : un autre fichier les repose.
+        s.uniteDefaut = s.uniteGroupe = s.uniteAutres = "";
         aller(2);
       } catch (e) {
         erreur.textContent = tr("Le fichier n'a pas pu être lu : enregistrez-le de nouveau en CSV ou en Excel (.xlsx).");

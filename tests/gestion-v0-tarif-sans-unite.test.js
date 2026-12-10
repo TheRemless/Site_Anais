@@ -105,3 +105,9 @@ test("R445-12 : dans un fichier mêlé, une location, un transfert ou un frais n
   assert.deepEqual(une.map((l) => l.valeurs.unite), ["pp", "", "", "grp", ""], "compté une fois : sans unité, comme les tarifs saisis à la main");
   assert.deepEqual(lignes({ uniteAutres: "day" }).map((l) => l.valeurs.unite), ["pp", "day", "day", "grp", "day"]);
 });
+
+test("un autre fichier repose les questions sur l'unité : les réponses du précédent sont oubliées", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vue = readFileSync(new URL("../src/gestion/js/views/import.mjs", import.meta.url), "utf8");
+  assert.match(vue, /s\.uniteDefaut = s\.uniteGroupe = s\.uniteAutres = "";\s+aller\(2\);/);
+});
