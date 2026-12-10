@@ -130,8 +130,17 @@ export function preparerCandidats({ paiements: tousPaiements = [], nets: tousNet
   const totalCommission = (c) => c2(c.commission_recue_le && c.commission_recue != null ? c.commission_recue : plafond(c.commission_recue, c.commission_prevue));
   // Une proposition dont une seule fiche ne la reçoit plus (réglée ailleurs, annulée, autre devise) est bloquée tout entière à l'écran : elle ne
   // retient aucune de ses fiches. Une fiche non lue (hors de la période) ne se juge pas.
-  const totaux = new Map([...paiements.map((p) => [cleCible("paiement", p.id), totalPaiement(p)]), ...nets.map((n) => [cleCible("net", n.id), totalNet(n)]), ...commissions.map((c) => [cleCible("commission", c.id), totalCommission(c)])]);
-  const fermees = new Set([...annulees, ...[["paiement", tousPaiements], ["net", tousNets], ["commission", toutesCommissions]].flatMap(([sorte, l]) => l.filter((x) => !memeDevise(x)).map((x) => cleCible(sorte, x.id)))]);
+  const totaux = new Map();
+  const fermees = new Set(annulees);
+  const noter = (sorte, liste, total) => {
+    for (const x of liste) {
+      if (memeDevise(x)) totaux.set(cleCible(sorte, x.id), total(x));
+      else fermees.add(cleCible(sorte, x.id));
+    }
+  };
+  noter("paiement", tousPaiements, totalPaiement);
+  noter("net", tousNets, totalNet);
+  noter("commission", toutesCommissions, totalCommission);
   const valide = deja.valide || deja;
   const attente = deja.attente || new Map();
   const bloques = new Set();
