@@ -19,7 +19,7 @@ import { debutMois } from "../assistant/budget.js";
 import { depasseLimiteDuJour, libererQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { ErreurXls, lireXls } from "./xls.js";
 import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
-import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
+import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, serviceActif, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
 import { choisirSouvenirs } from "../agent/memoire.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
 import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide, sceller } from "./secret.js";
@@ -326,13 +326,13 @@ Deno.serve(async (req) => {
     const [mv, pai, nets, connues, cats, prives, reps, deja, refusees, regl, resumes] = await Promise.all([
       sb.from("banque_mouvements").select("id, rang, date, heure, code, description, montant, contrepartie, frais_de").eq("organisation_id", compte.organisation_id).eq("import_id", importId).eq("statut", "a_expliquer").order("rang"),
       toutLire(() => sb.from("paiements").select("id, entite_id, dossier_id, date, montant, moyen, dossiers(ref, client_id, clients(prenom, nom))").in("entite_id", idsEntites).gte("date", debut).lte("date", fin).gt("montant", 0).order("id"), 2000),
-      toutLire(() => sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).order("id"), 3000),
+      toutLire(() => sb.from("reservations_nets").select("id, entite_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le, reservations!inner(statut, date_service, libelle, partenaire_id, partenaires(nom), dossiers(ref, annule))").in("entite_id", idsEntites).gte("reservations.date_service", debut).lte("reservations.date_service", fin).order("id"), 3000),
       sb.from("banque_contreparties").select("banque, compte, nom_cle, nom, genre, client_id, partenaire_id, categorie, libelle").eq("organisation_id", compte.organisation_id),
       sb.from("banque_categories").select("cle, libelle").eq("organisation_id", compte.organisation_id).eq("actif", true).order("ordre"),
       sb.from("partenaires_prives").select("partenaire_id, entite_id, banque, partenaires(nom)").in("entite_id", idsEntites),
       sb.from("banque_questions").select("question, reponse").eq("statut", "repondue").eq("organisation_id", compte.organisation_id).order("repondu_le", { ascending: false }).limit(40),
-      // Clé de service : les montants déjà validés comptent aussi pour les lignes masquées à cette personne (salaires, migration 213).
-      toutLire(() => admin.from("banque_rapprochements").select("id, cible, cible_id, montant").eq("statut", "valide").not("cible_id", "is", null).eq("organisation_id", compte.organisation_id).order("id"), 50000),
+      // Clé de service : les montants déjà validés, et ceux proposés qui attendent encore la personne, comptent aussi pour les lignes masquées à cette personne (salaires, migration 213).
+      toutLire(() => admin.from("banque_rapprochements").select("id, mouvement_id, cible, cible_id, montant, statut").in("statut", ["valide", "propose"]).not("cible_id", "is", null).eq("organisation_id", compte.organisation_id).order("id"), 50000),
       // Ce que la personne a déjà refusé pour ce relevé : ni les règles ni l'IA ne le proposent de nouveau.
       sb.from("banque_rapprochements").select("mouvement_id, cible, cible_id, categorie, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "refuse").eq("banque_mouvements.import_id", importId),
       // Les devises (clé de service : un code à trois lettres, jamais montré) : celle de l'entreprise, et celle du dossier pour un paiement. Une
@@ -348,7 +348,7 @@ Deno.serve(async (req) => {
     // Par sorte et fiche : un net et une commission partagent l'identifiant de reservations_nets (relecture R407-04).
     const dejaMap = dejaRapproche(deja.data || []);
     // Sans le droit des nets dans une entreprise, ses nets ne se lisent pas (RLS) : la liste est simplement plus courte.
-    const lesNets = nets.error ? [] : nets.data || [];
+    const lesNets = (nets.error ? [] : nets.data || []).filter((n: any) => serviceActif(n.reservations));
     const candidats = preparerCandidats({
       devise: compte.devise,
       paiements: (pai.data || []).map((p: any) => ({ devise: devDossier.get(p.dossier_id) || devEnt.get(p.entite_id) || "", id: p.id, entite_id: p.entite_id, entreprise: nomEnt.get(p.entite_id) || "", date: p.date, montant: p.montant, moyen: p.moyen, dossier: p.dossiers?.ref || "", client: [p.dossiers?.clients?.prenom, p.dossiers?.clients?.nom].filter(Boolean).join(" "), client_id: p.dossiers?.client_id || null })),
