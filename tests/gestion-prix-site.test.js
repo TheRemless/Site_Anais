@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   lireListe, composer, comptes, enAttente, bloquees, revue, passeFiltre, passeRecherche, montantSaisi, tropLoin, etatBuild, lireErreur,
-  suivreMontants, citeMontant, raisonPhrase, tarifDe,
+  suivreMontants, citeMontant, raisonPhrase, tarifDe, refuseParLeSite,
 } from "../src/gestion/js/prix-site-calc.mjs";
 import { lireMontant } from "../src/gestion/js/montant-calc.mjs";
 
@@ -103,8 +103,6 @@ test("revue : prix d'appel, option qui perd toutes ses lignes, page sans prix", 
   const genres = revue(vue).avertissements.map((a) => a.genre + (a.option || ""));
   assert.deepEqual(genres, ["optionJoin-in", "appel_disparait"]);
   assert.deepEqual(revue(composeDe(etatVide({ choix: [choix(A, "autre", 1100)] }))).avertissements.map((a) => [a.genre, a.avant, a.apres]), [["appel", 1000, 1100]]);
-  const tout = composeDe(etatVide({ choix: [choix(A, "masque"), choix(E, "masque"), choix(P, "masque")] }), {}, undefined, []);
-  assert.ok(revue(tout).avertissements.some((a) => a.genre === "page"));
 });
 
 test("revue : les phrases suivent les montants, celles dont le montant disparaît sont à réécrire", () => {
@@ -141,6 +139,32 @@ test("une phrase publiée puis corrigée compte comme un changement à publier, 
   assert.equal(enAttente(corrige).n, 1);
   assert.equal(revue(corrige).changements.length, 0);
   assert.equal(revue(corrige).aReecrire.length, 1);
+});
+
+test("une réécriture que le site écarterait bloque ; écartée après construction, elle se signale", () => {
+  assert.equal(refuseParLeSite("Discover our paradise"), "Discover");
+  assert.equal(refuseParLeSite("Discover Basic Diver course"), "");
+  assert.equal(refuseParLeSite("Price on request."), "");
+  const f = { texte: "From 700 THB." };
+  const b = (texte) => ({ texte, source: f.texte });
+  assert.equal(raisonPhrase(f, b("Book now, price on request."), [700]), "refusee");
+  assert.equal(raisonPhrase(f, b("<b>Price on request</b>"), [700]), "refusee");
+  assert.equal(raisonPhrase(f, b("x".repeat(1001)), [700]), "longue");
+  const publication = { id: "p", le: "2026-12-10T08:00:00Z", lignes: { [E]: { mode: "demande", montant: null, about: false } }, phrases: { "ile#faq": { texte: "Children: on request.", source: PHRASES[1].texte } } };
+  const etat = etatVide({ publication, choix: [choix(E, "demande")], phrases: [{ id: "ile#faq", texte: "Children: on request.", source: PHRASES[1].texte, version: 3 }] });
+  const phrases = (publie) => [{ ...PHRASES[1], texte_publie: publie }];
+  const compose = (publie, construite) => {
+    const { liste } = lireListe(listeBrute([ligne(A, 1000), ligne(E, 700), ligne(P, 6500)], phrases(publie), { publication: construite }));
+    return composer({ liste, etat, tarifs: tarifs(liste) });
+  };
+  assert.equal(revue(compose("", null)).manquantes.length, 0, "pas encore construit : rien à dire");
+  assert.equal(revue(compose("Children: on request.", "p")).manquantes.length, 0);
+  assert.equal(revue(compose("", "p")).manquantes[0].raison, "ecartee");
+});
+
+test("toute la page retirée : un seul avertissement, le site la garde", () => {
+  const tout = composeDe(etatVide({ choix: [choix(A, "masque"), choix(E, "masque"), choix(P, "masque")] }), {}, undefined, []);
+  assert.deepEqual(revue(tout).avertissements.map((a) => a.genre), ["page", "appel_disparait"]);
 });
 
 test("lignes disparues du site : gardées à part, avec leur choix", () => {

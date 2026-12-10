@@ -60,7 +60,8 @@ create table if not exists prix_site_phrases (
   site_id uuid not null references prix_sites (site_id) on delete cascade,
   organisation_id uuid not null references organisations (id) on delete cascade,
   phrase_id text not null check (length(phrase_id) between 1 and 200 and phrase_id !~ '[[:cntrl:]]'),
-  texte text not null check (length(btrim(texte)) between 1 and 4000 and length(texte) <= 4000),
+  -- Au-delà de 1 000 caractères, le site écarte la réécriture.
+  texte text not null check (length(btrim(texte)) between 1 and 1000 and length(texte) <= 1000),
   -- Le texte des fichiers au moment de la réécriture : le site ignore une réécriture dont le texte d'origine a changé.
   source text not null check (length(source) between 1 and 4000),
   version bigint not null,
@@ -351,7 +352,7 @@ begin
     if v_id is null or length(v_id) not between 1 and 200 or v_id ~ '[[:cntrl:]]' then raise exception 'prix_site:demande' using errcode = 'P0001'; end if;
     v_texte := btrim(coalesce(g->>'texte', ''), E' \t\r\n');
     v_source := coalesce(g->>'source', '');
-    if length(v_texte) > 4000 or length(v_source) > 4000 then raise exception 'prix_site:phrase_longue:%', v_id using errcode = 'P0001'; end if;
+    if length(v_texte) > 1000 or length(v_source) > 4000 then raise exception 'prix_site:phrase_longue:%', v_id using errcode = 'P0001'; end if;
     v_lu := coalesce(nullif(g->>'lu', '')::bigint, 0);
     select version into v_version from prix_site_phrases where site_id = p_site and phrase_id = v_id;
     if coalesce(v_version, 0) <> v_lu and coalesce(v_version, 0) <> v_rev then

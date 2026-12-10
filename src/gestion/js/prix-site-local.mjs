@@ -133,7 +133,7 @@ export function prixSiteLocal({ data, action, args = {}, userId, nomDe, droit, v
       if (version !== (g.lu || 0) && version !== rev) return refus("collegue", g.id);
       if (i >= 0) phrases.splice(i, 1);
       const texte = String(g.texte || "").trim();
-      if (texte.length > 4000) return refus("phrase_longue", g.id);
+      if (texte.length > 1000) return refus("phrase_longue", g.id);
       if (texte && texte !== String(g.source || "").trim()) phrases.push({ id: g.id, texte, source: g.source, version: rev, modifie_par: userId, le });
     }
     p.phrases = phrases;

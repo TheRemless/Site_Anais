@@ -7,7 +7,20 @@
 export const VERSION_LISTE = 1;
 export const MODES = ["gestion", "autre", "demande", "masque"];
 export const MONTANT_PLUS_HAUT = 10000000;
-export const PHRASE_MAX = 4000;
+// Le site écarte une réécriture plus longue, avec « < » ou « > », ou avec une tournure que son contrôle refuse : la phrase qui citait un
+// montant retiré disparaîtrait alors de la page. Mêmes règles que scripts/prix-site/phrases.mjs et scripts/mots-bannis.mjs du dépôt du site
+// (les tournures propres à un lieu ou à une marque ne sont pas recopiées : « écartée » se voit après la construction).
+export const PHRASE_MAX = 1000;
+const REFUSES = [
+  /[<>]/, /TODO\(client\)|\[À (CONFIRMER|VÉRIFIER)/, /\bno hidden fees\b/i, /\bdiscover(?! basic diver)\w*/i, /\bexplor(?:e|es|ed|ing|ation)\b/i,
+  /\b(?:unforgettable|breathtaking|stunning|paradise|nestled|vibrant|curated|memories|nobody)\b/i, /\bhidden gems?\b/i, /\bcrystal[- ]clear\b/i,
+  /\bimmers(?:e|es|ed|ing|ive|ion)\b/i, /\bembark\w*/i, /\bseamless\w*/i, /\b(?:hassle|stress)[- ]free\b/i, /\bworld[- ]class\b/i, /\bdream\w*/i,
+  /\bwhether you(?:'|’)re\b/i, /\blook no further\b/i, /\bready to [^?.!<]{1,60}\?/i, /\bplanning a [^?.!<]{1,60}\?/i, /\bsomething else in mind\b/i,
+  /\ba bit of everything\b/i, /\btime to do nothing\b/i, /\bthe way the island does it\b/i, /\blearn more\b/i, /\bquestions we get about this trip\b/i,
+  /\b\d{1,2}h\d{2}\b/, /\bbook now\b/i, /→/, /——/,
+];
+// La tournure refusée par le site, ou "".
+export const refuseParLeSite = (t) => (REFUSES.map((re) => re.exec(String(t))).find(Boolean) || [""])[0];
 // Une construction du site prend quelques minutes : au-delà, l'écran le dit et propose de relancer.
 export const ATTENTE_BUILD_MS = 10 * 60 * 1000;
 
@@ -130,6 +143,7 @@ export function composer({ liste, etat, tarifs }) {
   });
 
   // ---- Les phrases qui citent un montant ----
+  const construit = !!etat.publication && liste.publication === etat.publication.id;
   const phrases = new Map();
   for (const p of pages)
     for (const f of p.phrases) {
@@ -138,8 +152,11 @@ export function composer({ liste, etat, tarifs }) {
       const sansPrix = lignes.filter((l) => l.affiche.t !== "prix");
       const brouillon = reecrites.get(f.id) || null;
       const requise = sansPrix.length > 0;
-      const raison = requise ? raisonPhrase(f, brouillon, montantsDisparus(lignes)) : null;
       const pub = phrasesPubliees[f.id] || null;
+      // Le site a construit cette publication et ne montre pas la réécriture : il l'a écartée.
+      const ecartee = !!pub && construit && pub.source === f.texte && f.publie.trim() !== pub.texte.trim();
+      let raison = requise ? raisonPhrase(f, brouillon, montantsDisparus(lignes)) : null;
+      if (requise && !raison && ecartee && brouillon.texte === pub.texte) raison = "ecartee";
       const changee = requise && !raison && (!pub || pub.texte !== brouillon.texte || pub.source !== brouillon.source);
       phrases.set(f.id, { ...f, page: p.nom, lignes, requise, raison, brouillon, version: brouillon ? Number(brouillon.version) : 0, changee });
     }
@@ -160,12 +177,14 @@ function montantsDisparus(lignes) {
 }
 
 // Pourquoi une phrase n'est pas réécrite : "vide", "perimee" (le texte du site a changé depuis), "montant" (elle cite encore un montant
-// retiré) ou null.
+// retiré), "longue" ou "refusee" (le site l'écarterait) ; null quand elle est prête.
 export function raisonPhrase(f, brouillon, disparus) {
   if (!brouillon || !String(brouillon.texte).trim()) return "vide";
   if (brouillon.source !== f.texte) return "perimee";
   if (String(brouillon.texte).trim() === f.texte.trim()) return "vide";
-  return disparus.some((m) => citeMontant(brouillon.texte, m)) ? "montant" : null;
+  if (disparus.some((m) => citeMontant(brouillon.texte, m))) return "montant";
+  if (String(brouillon.texte).trim().length > PHRASE_MAX) return "longue";
+  return refuseParLeSite(brouillon.texte) ? "refusee" : null;
 }
 export const montantsRetires = (phrase) => montantsDisparus(phrase.lignes);
 
@@ -230,12 +249,13 @@ export function revue(vue) {
 
   const avertissements = [];
   for (const p of vue.pages) {
-    const options = [...new Set(p.lignes.map((l) => l.option))];
-    for (const o of options) {
+    const videe = p.lignes.length > 0 && p.lignes.every((l) => l.affiche.t === "masque");
+    for (const o of new Set(p.lignes.map((l) => l.option))) {
       const ls = p.lignes.filter((l) => l.option === o);
-      if (ls.some((l) => l.attente) && ls.every((l) => l.affiche.t === "masque")) avertissements.push({ genre: "option", page: p, option: o });
+      if (!videe && ls.some((l) => l.attente) && ls.every((l) => l.affiche.t === "masque")) avertissements.push({ genre: "option", page: p, option: o });
     }
-    if (p.lignes.some((l) => l.attente) && p.lignes.length && p.lignes.every((l) => l.affiche.t === "masque")) avertissements.push({ genre: "page", page: p });
+    // Toute la page retirée : le site la garde, avec « Price on WhatsApp ».
+    if (videe && p.lignes.some((l) => l.attente)) avertissements.push({ genre: "page", page: p });
     const appel = p.appel ? p.lignes.find((l) => l.cle === p.appel) : null;
     if (appel && appel.attente && appel.publie.t === "prix") avertissements.push(appel.affiche.t === "prix" ? { genre: "appel", page: p, avant: appel.publie.montant, apres: appel.affiche.montant } : { genre: "appel_disparait", page: p, avant: appel.publie.montant });
   }

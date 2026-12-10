@@ -186,3 +186,22 @@ test("un collègue change un choix pendant « Revoir » : refus clair, la fenêt
   await expect(gestion.dialogue().locator("textarea")).not.toHaveCount(0);
   await gestion.sain();
 });
+
+test("liste du site illisible : rien ne se choisit ni ne se publie, et c'est dit", async ({ gestion, page }) => {
+  await page.setViewportSize(TELEPHONE);
+  await ouvrirEcran(gestion);
+  // Le site imaginaire cesse de publier ses lignes (démo écrite « dans un autre onglet »).
+  await page.evaluate(() => {
+    const k = "gestion-zwald-demo-v13";
+    const d = JSON.parse(localStorage.getItem(k));
+    d.prix_site.pages = [];
+    localStorage.setItem(k, JSON.stringify(d));
+  });
+  await page.reload();
+  await expect(page.locator("main")).toContainText(gestion.t("La liste des prix du site n'est pas lisible"));
+  await expect(page.locator(".px-ligne")).toHaveCount(0);
+  await expect(page.locator(".px-barre")).toBeHidden();
+  await expect(gestion.bouton("Réessayer")).toBeVisible();
+  await mesurer(page);
+  await gestion.sain();
+});

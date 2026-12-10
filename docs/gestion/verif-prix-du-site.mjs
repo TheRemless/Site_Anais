@@ -157,6 +157,8 @@ e = r.v;
 ok(!(await reecrire("admin2", [{ ...P1, texte: "Autre", lu: 0 }])).ok, "phrase déjà réécrite par un collègue : refusée sans la bonne version");
 r = await reecrire("nani", [{ id: "x#lead", source: "Même texte.", texte: "Même texte.", lu: 0 }]);
 ok(r.ok && r.v.phrases.length === 1, "un texte identique à l'original n'est pas une réécriture");
+const trop = await reecrire("nani", [{ id: "y#lead", source: "From 700 THB.", texte: "x".repeat(1001), lu: 0 }]);
+ok(!trop.ok && trop.err.includes("phrase_longue"), "au-delà de 1 000 caractères : refusée (le site l'écarterait)");
 e = r.v;
 
 // ---------- Publier ----------

@@ -11,7 +11,7 @@ import { refusSaisie } from "./champ-montant.mjs";
 import { vide } from "./commun.mjs";
 import {
   lireListe, composer, comptes, passeFiltre, passeRecherche, enAttente, bloquees, revue, montantSaisi, tropLoin, etatBuild,
-  lireErreur, raisonPhrase, montantsRetires, memeVisible, estCourse, PHRASE_MAX,
+  lireErreur, raisonPhrase, montantsRetires, memeVisible, estCourse, refuseParLeSite, PHRASE_MAX,
 } from "../prix-site-calc.mjs";
 
 const CSS = "css/prix-site.css";
@@ -343,7 +343,7 @@ export function vuePrixSite() {
     const alerte = alerteDe(l);
     let dessous = null;
     if (alerte) dessous = h("div", { class: "px-sous" }, alerte);
-    else if (l.phraseAFaire && !l.attente) dessous = h("div", { class: "px-sous" }, h("span", { class: "px-message" }, tr("Une phrase du site cite encore un montant : à réécrire.")), h("button", { type: "button", class: "fort", "data-f": `reecrire:${l.cle}`, onclick: () => ouvrirRevue() }, tr("Réécrire")));
+    else if (l.phraseAFaire && !l.attente) dessous = h("div", { class: "px-sous" }, h("span", { class: "px-message" }, tr("Une phrase du site est à réécrire.")), h("button", { type: "button", class: "fort", "data-f": `reecrire:${l.cle}`, onclick: () => ouvrirRevue() }, tr("Réécrire")));
     const saisie = !alerte && (l.bouton === "autre" || m.saisies.has(l.cle)) ? h("div", { class: "px-sous saisie" }, saisieDe(l)) : null;
     const pied = l.attente
       ? h("div", { class: "px-sous px-par" }, h("span", null, l.row ? tr("Modifié par {nom}, {quand}", { nom: l.row.par || tr("quelqu'un"), quand: quand(l.row.le) }) : ""), h("button", { type: "button", "data-f": `annuler:${l.cle}`, onclick: () => annulerLigne(l) }, tr("Annuler cette ligne")))
@@ -538,11 +538,19 @@ export function vuePrixSite() {
       const raison = h("p", { class: "px-raison", role: "status" });
       const dire = (r) => {
         const disparus = montantsRetires(f);
-        raison.textContent = r === "vide" ? tr("Le montant disparaît : réécrivez la phrase sans lui.") : r === "perimee" ? tr("Le texte du site a changé depuis votre réécriture : à reprendre.") : r === "montant" ? tr("La phrase cite encore un montant retiré ({montants}).", { montants: disparus.map((n) => thb(n)).join(", ") }) : tr("Phrase prête.");
+        const dit = {
+          vide: tr("Le montant disparaît : réécrivez la phrase sans lui."),
+          perimee: tr("Le texte du site a changé depuis votre réécriture : à reprendre."),
+          montant: tr("La phrase cite encore un montant retiré ({montants}).", { montants: disparus.map((n) => thb(n)).join(", ") }),
+          longue: tr("Au plus {max} caractères : le site écarterait la phrase.", { max: PHRASE_MAX }),
+          refusee: tr("Le site refuse « {mot} » : choisissez d'autres mots.", { mot: refuseParLeSite((textes.get(f.id) ?? (f.brouillon || {}).texte) || "") }),
+          ecartee: tr("Le site a écarté cette réécriture : changez-la."),
+        };
+        raison.textContent = dit[r] || tr("Phrase prête.");
         raison.classList.toggle("pret", !r);
       };
       dire(f.raison);
-      const zoneTexte = h("textarea", { rows: 4, lang: "en", maxlength: PHRASE_MAX, "aria-label": tr("Nouvelle phrase, {ou}", { ou: libelleOu(f) }), "data-phrase": f.id,
+      const zoneTexte = h("textarea", { rows: 4, lang: "en", "aria-label": tr("Nouvelle phrase, {ou}", { ou: libelleOu(f) }), "data-phrase": f.id,
         oninput: (e) => {
           textes.set(f.id, e.target.value);
           dire(raisonPhrase(f, { texte: e.target.value, source: f.texte }, montantsRetires(f)));
@@ -551,7 +559,8 @@ export function vuePrixSite() {
         onchange: (e) => enregistrerPhrase(f, e.target.value),
       }, retenue);
       const auteur = f.brouillon && f.brouillon.par ? (retenue === enregistree ? tr("Réécrite par {nom}", { nom: f.brouillon.par }) : tr("Texte enregistré par {nom} : {texte}", { nom: f.brouillon.par, texte: f.brouillon.texte })) : null;
-      return h("div", { class: "px-phrase a-reecrire" }, h("small", null, libelleOu(f)), f.publie !== retenue ? h("p", { class: "px-avant", lang: "en" }, tr("Aujourd'hui : {texte}", { texte: f.publie })) : null, zoneTexte, raison, auteur ? h("small", null, auteur) : null);
+      const aujourdhui = !f.publie ? h("p", { class: "px-avant" }, tr("Aujourd'hui le site retire cette phrase.")) : f.publie !== retenue ? h("p", { class: "px-avant", lang: "en" }, tr("Aujourd'hui : {texte}", { texte: f.publie })) : null;
+      return h("div", { class: "px-phrase a-reecrire" }, h("small", null, libelleOu(f)), aujourdhui, zoneTexte, raison, auteur ? h("small", null, auteur) : null);
     }
     const libelleOu = (f) => [f.ou === "accueil" ? null : f.page, OU[f.ou] ? tr(OU[f.ou]) : tr("Texte de la page")].filter(Boolean).join(", ");
 
@@ -566,7 +575,7 @@ export function vuePrixSite() {
         if (retenues.length) blocs.push(h("div", { class: "px-alerte-bloc", role: "alert" }, h("strong", null, tr("À décider avant de publier")), h("ul", null, retenues.map((l) => h("li", null, nomLigne(l.cle), " : ", l.bloque === "tarif_bouge" ? tr("le tarif de Gestion a changé") : l.bloque === "tarif_inactif" ? tr("le tarif est désactivé") : l.bloque === "tarif_sans_prix" ? tr("le tarif n'a plus de prix") : tr("le tarif n'existe plus"))))));
         for (const a of r.avertissements) {
           const texte = a.genre === "option" ? tr("« {option} » n'aura plus aucune ligne : l'option disparaît de la page {page}.", { option: a.option, page: a.page.nom })
-            : a.genre === "page" ? tr("La page {page} n'aura plus aucun prix.", { page: a.page.nom })
+            : a.genre === "page" ? tr("La page {page} n'aura plus aucun prix : le site la garde avec « Price on WhatsApp ».", { page: a.page.nom })
             : a.genre === "appel" ? tr("Prix d'appel de la page {page} : {avant} → {apres}.", { page: a.page.nom, avant: thb(a.avant), apres: thb(a.apres) })
             : tr("Le prix d'appel de la page {page} ({avant}) disparaît avec sa ligne : le site prendra la première autre ligne adulte, ou n'affichera plus de prix d'appel.", { page: a.page.nom, avant: thb(a.avant) });
           blocs.push(h("p", { class: "px-avert" }, texte));
