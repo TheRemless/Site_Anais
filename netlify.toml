@@ -21,7 +21,9 @@
     # par attribut (largeurs, variables). Toute nouvelle origine (autre API, CDN, police) doit être ajoutée ici, sinon le navigateur la bloque.
     # Migration 194 (« Demander un essai ») : le script et le cadre de Cloudflare Turnstile (challenges.cloudflare.com), chargés par l'écran #/essai seulement,
     # quand la plateforme a posé sa clé. Aucun autre écran ne les appelle.
-    Content-Security-Policy = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lkxqcmzeidlyssoqmqkh.supabase.co; font-src 'self'; connect-src 'self' https://lkxqcmzeidlyssoqmqkh.supabase.co wss://lkxqcmzeidlyssoqmqkh.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    # Migration 330 (« Prix du site ») : l'écran lit la liste des lignes de prix que le site publie (https://secrettravelandtour.com/prix-site.json),
+    # en lecture seule, sans cookie ni identifiant.
+    Content-Security-Policy = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lkxqcmzeidlyssoqmqkh.supabase.co; font-src 'self'; connect-src 'self' https://lkxqcmzeidlyssoqmqkh.supabase.co wss://lkxqcmzeidlyssoqmqkh.supabase.co https://secrettravelandtour.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
 
 # Pages de carnet : guides réservés aux clients, ouverts depuis le PDF du carnet. Jamais indexées ni archivées, adresse jamais transmise en référent.

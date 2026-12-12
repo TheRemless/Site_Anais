@@ -112,8 +112,8 @@ test("build : la feuille d'un seul écran porte l'empreinte de son contenu, comm
   const feuilles = [...new Set([...code.matchAll(/"(b\/[\w-]+-[0-9a-f]{10}\.css)"/g)].map((m) => m[1]))];
   // Sept feuilles d'écran, plus css/fiche.css (fiche dossier, 06.12.2026), css/assistant.css (cartes d'annulation, de météo et de rappels, historique),
   // css/retours.css (lot Signaler), css/listes.css (lot Listes) et css/liste-filtrable.css (listes filtrables, 07.12.2026) : posées par le code des écrans,
-  // jamais annoncées par la page.
-  assert.equal(feuilles.length, 13, feuilles.join(", "));
+  // jamais annoncées par la page. css/prix-site.css (« Prix du site », 10.12.2026) de même.
+  assert.equal(feuilles.length, 14, feuilles.join(", "));
   for (const f of feuilles) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 

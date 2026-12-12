@@ -102,6 +102,10 @@
   }
  },
  "semis": {
+  "prix_sites": {"site_id": "{sites}", "liste_url": "https://{org}.example/prix-site.json"},
+  "prix_site_choix": {"site_id": "{sites}", "cle": "{marque}|option|ligne", "mode": "demande"},
+  "prix_site_phrases": {"site_id": "{sites}", "phrase_id": "{marque}#lead", "texte": "{marque} phrase réécrite", "source": "{marque} phrase"},
+  "prix_site_publications": {"site_id": "{sites}"},
   "agent_procedures": { "titre": "{marque} procédure", "quand": "{marque} quand", "corps": "{marque} corps de la procédure" },
   "usage_pauses": {"du": "2026-11-20 09:00:00+00", "au": "2026-11-20 09:30:00+00"},
   "retours_actes": {"genre": "envoi"},
@@ -1149,6 +1153,13 @@
    "attendu": "refus",
    "temoin": "agit"
   },
+  "prix_site_ouvrir": {"appel": "select prix_site_ouvrir()", "attendu": "vide", "temoin": "non-vide", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')", "lu": "le seul site de l'organisation de l'appelant, après le droit sur chacune de ses entreprises"},
+  "prix_site_ecrire": {"appel": "select prix_site_ecrire('{A.sites}', '[{\"cle\":\"a|b|c\",\"mode\":\"demande\",\"lu\":0}]')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')"},
+  "prix_site_reecrire": {"appel": "select prix_site_reecrire('{A.sites}', '[{\"id\":\"page#lead\",\"texte\":\"un texte\",\"source\":\"un autre\",\"lu\":0}]')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')"},
+  "prix_site_revenir": {"appel": "select prix_site_revenir('{A.sites}', null, 0)", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')"},
+  "prix_site_publier": {"appel": "select prix_site_publier('{A.sites}', 0, null, '{A.admin}', '{}')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}'); delete from prix_site_publications where site_id = '{A.sites}'"},
+  "prix_site_reconstruire": {"appel": "select prix_site_reconstruire('{A.sites}')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}'); update prix_sites set publication_id = '{A.prix_site_publications}' where site_id = '{A.sites}'"},
+  "prix_site_publies": {"appel": "select prix_site_publies('{A.sites}')", "attendu": "vide", "temoin": "accepte", "lu": "publique pour le build du site (sans compte) ; une personne connectée ne reçoit rien d'un site qui n'est pas de son organisation"},
   "publie_sur_le_site": {
    "appel": "select publie_sur_le_site('{A.entite}')",
    "attendu": "vide",

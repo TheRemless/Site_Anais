@@ -481,6 +481,8 @@ const INSTANT = {
   paie_employe_suivre: "horodatage",
   // Procédures de l'Assistant (migration 310) : dates de création et de modification, en UTC.
   noter_agent_procedure: "horodatage",
+  // Prix du site (migration 330) : dates de modification et de demande de build, et deux minutes entre deux relances, en temps absolu.
+  prix_site_ecrire: "horodatage", prix_site_reecrire: "horodatage", prix_site_lancer: "horodatage", prix_site_reconstruire: "verrou",
   // Effacement d'une personne, conservation et départ (migrations 248 et 249) : dates d'action et de passage, âge des lignes en jours, en UTC.
   eff_avant: "horodatage",
   effacer_personne: "horodatage", rejouer_effacements: "horodatage", conservation_regler: "horodatage", purger_conservation: "horodatage", demander_fermeture: "horodatage", export_tables: "horodatage",

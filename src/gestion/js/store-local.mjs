@@ -126,6 +126,8 @@ export function creer() {
     for (const t of TABLES) data[t] = data[t] || [];
     data.fiduciaire_factures = data.fiduciaire_factures || [];
     data.fiduciaire_releves = data.fiduciaire_releves || [];
+    // Prix du site (migration 330) : Excursions et Taxi de la démo publient leurs prix sur un site imaginaire, jamais l'agence des prospects.
+    if (!AGENCE) for (const e of data.entites) if (e.prix_du_site === undefined && ["excursions", "taxi"].includes(e.slug)) e.prix_du_site = true;
     // Partenaire chauffeur (migration 115) : posé aussi dans une démo déjà enregistrée, sur le premier partenaire d'une entreprise en mode taxi.
     if (!data.partenaires_acces) {
       data.partenaires_acces = [];
@@ -1302,6 +1304,15 @@ export function creer() {
       return c ? { id: c.id, entite_id: c.entite_id, client_id: c.client_id, dossier_id: c.dossier_id, telephone: c.telephone || "", nom: c.nom || "", partenaire_id: c.partenaire_id || null, ...(c.type_contact ? { type_contact: c.type_contact } : {}), ...(c.reponses ? { reponses: c.reponses } : {}) } : null;
     },
     // Demandes du site et WhatsApp reliés (migration 72), avec les contrôles de demande_site_relier et whatsapp_relier_apres_demande.
+    // Prix du site (migration 330) : mêmes règles que la base, sur les données du navigateur (prix-site-local.mjs, chargé à la demande).
+    async prixSite(action, args = {}) {
+      const { prixSiteLocal } = await import("./prix-site-local.mjs");
+      const ctx = contexte();
+      const nomDe = (id) => ((data.profils.find((p) => p.user_id === id) || {}).nom || "");
+      const r = prixSiteLocal({ data, action, args, userId: utilisateur.user_id, nomDe, droit, voitTout: (e) => voitTout(ctx, e), uid });
+      sauve();
+      return r;
+    },
     async demandeSite(id) {
       const d = demandeLue(id);
       return d ? { id: d.id, statut: d.statut, dossier_id: d.dossier_id, updated_at: d.updated_at } : null;
