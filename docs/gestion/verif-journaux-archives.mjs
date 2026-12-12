@@ -6,7 +6,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-journaux-archives.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -53,7 +53,7 @@ async function remplir(db) {
   return { org, ent, u };
 }
 horsEtatFinal("effet des retours Banque sur les journaux, sans puis avec la 215 : c'est le sujet du contrôle", 8);
-const retourBanque = async (db) => { for (const f of RETOURS) await db.exec(lire(f)); };
+const retourBanque = async (db) => { for (const f of [...SANS_LISTES, ...RETOURS]) await db.exec(lire(f)); };
 
 // ---- Rouge : sans la 215, les retours effacent la trace ------------------------------------------------------------------------
 {
@@ -116,7 +116,7 @@ ok(lu === "refus" || lu === 0, `une session connectée ne lit pas l'archive (${l
 for (const f of BANQUE) await db.exec(lire(f));
 // Le retour 205 emporte le déclencheur que la 255 pose sur les rapprochements (suivi des nets payés) : après un retour puis un rejeu de la
 // Banque, la 255 se rejoue aussi (mise-en-route.md). Sans cela la base ne redevient pas celle d'aujourd'hui.
-for (const f of migrations.filter((n) => [255, 261].includes(NUM(n)))) await db.exec(lire(f));
+for (const f of [...migrations.filter((n) => [255, 261].includes(NUM(n))), ...AVEC_LISTES]) await db.exec(lire(f));
 for (let i = 0; i < 2; i++) await db.exec(lire("retour-215-journaux-archives.sql"));
 ok((await un(db, "select count(*)::int n from pg_trigger where tgname = 'journaux_archiver'")).n === 0, "retour-215 retire les déclencheurs, rejoué sans erreur");
 ok((await un(db, "select count(*)::int n from journaux_archives")).n === 3, "retour-215 garde l'archive");

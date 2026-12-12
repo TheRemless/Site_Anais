@@ -8,7 +8,7 @@ import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 const W = process.env.GESTION_SQL || fileURLToPath(new URL("./", import.meta.url));
-const { migrations: migrationsDuDepot, avecRejeu, horsEtatFinal } = await import(pathToFileURL(W + "verif-migrations.mjs").href);
+const { migrations: migrationsDuDepot, avecRejeu, horsEtatFinal, SANS_LISTES, AVEC_LISTES } = await import(pathToFileURL(W + "verif-migrations.mjs").href);
 const { raisonRefus, validerProcedure } = await import(pathToFileURL(W + "../../supabase/functions/agent/procedures-regles.js").href);
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -159,12 +159,14 @@ ok(depart.every((p) => p.corps.length <= 2000 && !/Zwald|Secret|Taxi Lanta|Nani|
 
 console.log("Retour");
 horsEtatFinal("retour arrière de la migration 310", 2);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire("retour-310-procedures-assistant.sql"));
 await db.exec(lire("retour-310-procedures-assistant.sql"));
 const g2 = await genres();
 ok(!g2.includes("procedure") && g2.includes("dossier") && g2.includes("argent"), "le retour retire le genre, pas les autres, et se rejoue");
 ok((await un("select to_regclass('public.agent_procedures') as t")).t === null, "la table est partie");
 await db.exec(lire(MIG));
+for (const f of AVEC_LISTES) await db.exec(lire(f));
 ok((await genres()).includes("procedure"), "la migration repasse après le retour");
 
 console.log(echecs ? `${echecs} ECHEC(S)` : "Tout passe.");

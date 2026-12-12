@@ -72,7 +72,14 @@ export function lot(liste, premiere, derniere) {
   return liste.slice(i, j + 1);
 }
 
-// Les retours à jouer avant celui de « nom » : ceux des migrations suivantes, du plus grand numéro au plus petit (règle des retours,
+// La 320 réécrit les politiques de lecture de presque toutes les tables. Un contrôle qui rejoue ou défait une migration plus ancienne qu'elle
+// sur la base finale la défait d'abord (SANS_LISTES), puis la repose (AVEC_LISTES) : sinon l'ancienne politique reviendrait par-dessus la
+// nouvelle, et la garde de la 320 refuserait. Une chaîne volontairement incomplète (une migration plus ancienne écartée) ne les joue pas, ou
+// les joue à la fin, une fois l'écartée posée. Quand c'est possible, rejouer à sa place avec avecRejeu plutôt.
+export const SANS_LISTES = Object.freeze(["retour-321-chemins-chauds.sql", "retour-320-droits-une-fois.sql"]);
+export const AVEC_LISTES = Object.freeze(["migration-320-droits-une-fois.sql", "migration-321-chemins-chauds.sql"]);
+
+// Les retours à jouer avant celui de « nom »: ceux des migrations suivantes, du plus grand numéro au plus petit (règle des retours,
 // exploitation.md). Tirés du dépôt : une liste écrite à la main se trompe d'ordre à la migration d'après (verif-salaires, 02.12.2026 :
 // la 216 ajoutée en fin de liste, son retour joué après celui de la 213 dont il dépend).
 export function retoursApres(liste, nom, W = process.env.GESTION_SQL || "./") {

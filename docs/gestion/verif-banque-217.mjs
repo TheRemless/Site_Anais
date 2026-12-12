@@ -10,7 +10,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-banque-217.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, horsEtatFinal, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -60,9 +60,11 @@ async function scenario(nom, ordre) {
   const derniere = ordre.join() === "236,217";
   const avec255 = ordre.includes(217) && ordre.includes(236) && migrations.includes(M255);
   const sans = [...(ordre.includes(217) && !derniere ? [] : [M217]), ...(ordre.includes(236) ? [] : [M236]), ...(avec255 && !derniere ? [] : [M255, M261, M263, M270, M271, ...CORRECTIONS])];
+  // Chaîne incomplète ou dans un autre ordre : les 320 et 321, qui demandent toutes les précédentes, n'y entrent qu'en dernier.
+  if (sans.length) sans.push(...AVEC_LISTES);
   for (const f of avecRejeu(migrations, M217).filter((x) => !sans.includes(x))) await db.exec(lire(f, f === M236 ? W236 : W));
   if (derniere) for (let i = 0; i < 2; i++) await db.exec(lire(M217));
-  if (derniere && avec255) for (const f of [M255, M261, M263, M270, M271, ...CORRECTIONS].filter((x) => migrations.includes(x))) await db.exec(lire(f));
+  if (derniere && avec255) for (const f of [M255, M261, M263, M270, M271, ...CORRECTIONS, ...AVEC_LISTES].filter((x) => migrations.includes(x))) await db.exec(lire(f));
   const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
   async function essaie(userId, sql, params = []) {
     await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${userId || ""}', false);`);

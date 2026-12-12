@@ -3,7 +3,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-releves-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal, avecRejeu } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal, avecRejeu, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -171,6 +171,7 @@ try { await db.exec(lire("retour-207-releves-partenaires.sql")); } catch (e) { r
 ok(refuse, "retour refusé avec un relevé envoyé");
 await db.exec("alter table fiduciaire_releves disable trigger figer; update fiduciaire_releves set envoye_le = null; alter table fiduciaire_releves enable trigger figer;");
 horsEtatFinal("retour arrière et rejeu de la migration 207", 1);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 await db.exec(lire("retour-207-releves-partenaires.sql"));
 ok((await un("select to_regclass('public.fiduciaire_releves') t")).t === null, "retour : table retirée, rejouable");
@@ -191,7 +192,8 @@ console.log("Un relevé préparé et téléchargé avant la 222 reste identique 
   const M301 = "migration-301-correction.sql";
   const M302 = "migration-302-fusion-carte.sql";
   const M255 = "migration-255-nets-suivi-banque.sql";
-  for (const f of migrations.filter((n) => ![M222, M255, M261, M263, M270, M271, M285, M300, M301, M302].includes(n))) await a.exec(lire(f));
+  // Les 320 et 321 demandent toutes les précédentes : elles n'entrent pas dans cette base à l'ordre d'avant elles.
+  for (const f of migrations.filter((n) => ![M222, M255, M261, M263, M270, M271, M285, M300, M301, M302, ...AVEC_LISTES].includes(n))) await a.exec(lire(f));
   const q = async (sql, p = []) => (await a.query(sql, p)).rows[0];
   const e = (await q("select id from entites where slug = 'secret' and organisation_id = $1", [ZWALD])).id;
   await a.query("insert into reglages (entite_id, valeur) values ($1, $2) on conflict (entite_id) do update set valeur = excluded.valeur", [e, JSON.stringify({ fonctionnement: "excursions", devise: "EUR", emetteur: { nom: "Example Agency" }, fiduciaire: { disponible: true, actif: true, releves: true } })]);

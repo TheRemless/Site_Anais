@@ -16,7 +16,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-nets-suite-banque.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, HARNAIS_SUPABASE } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, HARNAIS_SUPABASE, AVEC_LISTES, SANS_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || new URL("../../src/gestion/js/", import.meta.url).href;
 const { calculerNets } = await import(`${SRC}sortie-banque-calc.mjs`);
@@ -44,6 +44,8 @@ const APRES = ["migration-261-comptabilite-reponses.sql", "migration-263-cartes-
 APRES.push("migration-270-annulation-groupee.sql", "migration-271-defaire-cartes.sql");
 // Les 300 à 302 (cartes de correction de l'Assistant) demandent la 263 : elles la suivent aussi.
 APRES.push("migration-300-cartes-corrections.sql", "migration-301-correction.sql", "migration-302-fusion-carte.sql");
+// Les 320 et 321 demandent toutes les précédentes : elles passent en dernier.
+APRES.push(...AVEC_LISTES);
 for (const f of migrationsDuDepot().filter((x) => x !== NOTRE && !APRES.includes(x))) await db.exec(lire(f));
 const q = async (sql, p = []) => (await db.query(sql, p)).rows;
 const un = async (sql, p) => (await q(sql, p))[0];
@@ -310,6 +312,8 @@ ok(!fautes.length, `${gestes} gestes au hasard après la 255 : versements d'une 
 for (const passage of [1, 2]) {
   const avant = new Map();
   for (const s of services) avant.set(s.n, await ligne(s));
+  // Les 320 et 321 s'enlèvent d'abord (ordre inverse des numéros) ; jouer255 les repose après les autres.
+  for (const f of SANS_LISTES) await db.exec(lire(f));
   await db.exec(lire(RETOUR));
   for (const s of services) if (c2((await ligne(s)).net_paye || 0) !== c2(avant.get(s.n).net_paye || 0)) faute(s, "le retour a changé un net payé");
   // Pendant le retour : l'outil d'avant, nets_payer de la 236, et la Banque qui ne suit plus rien.

@@ -4,7 +4,7 @@
 //   cp <repo>/docs/gestion/verif-fiduciaire.mjs . && GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=file://<repo>/src/gestion/js/ node verif-fiduciaire.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, autour, empreinte } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour, empreinte, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC || "../src/gestion/js/";
 const { cibleAgence, aEmettre, libelleFacture, formaterNumero, parDestinataire, partRemise } = await import(SRC + "fiduciaire-calc.mjs");
@@ -50,7 +50,8 @@ const M285 = "migration-285-devises-justes.sql";
 const M300 = "migration-300-cartes-corrections.sql"; // 300 à 302 : les cartes de correction, elles demandent la 263
 const M301 = "migration-301-correction.sql";
 const M302 = "migration-302-fusion-carte.sql";
-const AVANT_222 = migrations.filter((f) => ![M222, M255, M261, M263, M270, M271, M285, M300, M301, M302].includes(f));
+// Les 320 et 321 demandent toutes les précédentes : écartées de cette chaîne, rejouées en dernier.
+const AVANT_222 = migrations.filter((f) => ![M222, M255, M261, M263, M270, M271, M285, M300, M301, M302, ...AVEC_LISTES].includes(f));
 console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236 et les suivantes");
 {
   const prod = await nouvelleBase(AVANT_222);
@@ -59,7 +60,7 @@ console.log("Migrations 222 et 255 dans l'ordre de la production : après la 236
   await prod.exec(fs.readFileSync(W + M255, "utf8"));
   await prod.exec(fs.readFileSync(W + M261, "utf8"));
   await prod.exec(fs.readFileSync(W + M263, "utf8"));
-  for (const f of [M270, M271, M285, M300, M301, M302].filter((x) => migrations.includes(x))) await prod.exec(fs.readFileSync(W + f, "utf8"));
+  for (const f of [M270, M271, M285, M300, M301, M302, ...AVEC_LISTES].filter((x) => migrations.includes(x))) await prod.exec(fs.readFileSync(W + f, "utf8"));
   const photo = async (base) => JSON.stringify(Object.entries(await empreinte(base, { donnees: false })).sort());
   const [a, b] = [await photo(prod), await photo(db)];
   ok(a === b, "236, 222 (deux fois), 255 puis 261 : le même schéma que dans l'ordre des numéros");
