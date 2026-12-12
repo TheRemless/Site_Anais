@@ -82,7 +82,7 @@ import { creerSourceBanque } from "./banque-source.js";
 import { CONTACTS_INTERNES, CONTACTS_NOMMES, MARQUE_PROMESSE, borneJour, dateBangkok as jourBangkok, retirerConversationsJointes, retirerLecturesWhatsApp, whatsappPermis } from "./whatsapp-lecture.js";
 import { NOMINATIM_BASE, ORGANISATIONS_OSRM, ORS_BASE, ORS_GEOCODE, ORS_ITINERAIRE, OSRM_BASE, USER_AGENT, cheminOsrm, cleItineraire, cleZone, corpsItineraire, delaiAvant, lireGeocode, lireItineraire, lireNominatim, lireOsrm, parametresGeocode, parametresNominatim, situerLieu, VALIDITE_JOURS, VALIDITE_GOOGLE_JOURS, GOOGLE_PLACES, GOOGLE_ROUTES, CHAMPS_PLACES, CHAMPS_ROUTES, corpsPlaces, corpsRoutes, lirePlaces, lireRoutes } from "./temps.js";
 import { lireEstimation, parametresEstimation } from "./estimation.js";
-import { estCreditEpuise, etatBudget } from "../assistant/budget.js";
+import { estCreditEpuise, estSurcharge, etatBudget } from "../assistant/budget.js";
 import { alerteAPropos, depasseLimiteDuJour, libererQuota, limiteRetenue, lireQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { desaccordClair } from "./incidents.js";
 import { blocApporteur, contactApporteur, infoApporteur, nomsABloquer } from "./apporteur.js";
@@ -1148,10 +1148,14 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       }
     : null;
 
+  // Les recherches web des outils : « timeout » ne borne que chaque essai, et le SDK suit sans maximum l'attente demandée par l'API
+  // (retry-after). Le signal les arrête à la limite au mur de l'échange : l'outil rend alors une panne, et l'échange se termine normalement.
+  const borneOutil = () => ({ signal: AbortSignal.timeout(Math.max(1, debut + (Number(Deno.env.get("AGENT_LIMITE_MUR_MS")) || 135_000) - Date.now())) });
+
   // Dernier recours : une durée trouvée par la recherche web (Haiku, sources contrôlées), toujours marquée estimation.
   const estimerWeb = async (de: string, vers: string) => {
     const p = parametresEstimation(de, vers);
-    const m = await anthropic.beta.messages.create(p as Anthropic.Beta.MessageCreateParamsNonStreaming);
+    const m = await anthropic.beta.messages.create(p as Anthropic.Beta.MessageCreateParamsNonStreaming, borneOutil());
     appels.push({ usage: m.usage as unknown as Record<string, unknown>, modele: m.model });
     return lireEstimation(m);
   };
@@ -1165,12 +1169,12 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (!hotels.length) return null;
     const ra = reglagesAssistant(reglages);
     const p = parametresSituer(promptSituer({ hotels, lieux, lieu: ra.lieu }), hotels.length);
-    let m = await anthropic.beta.messages.create(p as Anthropic.Beta.MessageCreateParamsNonStreaming);
+    let m = await anthropic.beta.messages.create(p as Anthropic.Beta.MessageCreateParamsNonStreaming, borneOutil());
     appels.push({ usage: m.usage as unknown as Record<string, unknown>, modele: m.model });
     let lu = lireSituer(m);
     if (!lu.ok && lu.statut === "pause") {
       const avant = lu.sources || [];
-      m = await anthropic.beta.messages.create({ ...p, messages: [...(p.messages as unknown[]), { role: "assistant", content: m.content }] } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+      m = await anthropic.beta.messages.create({ ...p, messages: [...(p.messages as unknown[]), { role: "assistant", content: m.content }] } as Anthropic.Beta.MessageCreateParamsNonStreaming, borneOutil());
       appels.push({ usage: m.usage as unknown as Record<string, unknown>, modele: m.model });
       lu = lireSituer(m);
       lu.sources = [...avant, ...(lu.sources || [])];
@@ -1437,6 +1441,9 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
       : Promise.resolve();
     return Promise.all([pastille, avis]);
   };
+  // La ligne du journal rend la place du quota. Tant qu'elle n'est pas écrite (panne avant, base qui la refuse), la place est rendue à la
+  // sortie : jamais en plus d'une ligne écrite, qui rendrait alors la place d'un autre échange de la personne.
+  let journalEcrit = false;
   const echange = async () => {
     let statut = "ok";
     let dernierTexte = "";
@@ -1492,7 +1499,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     } catch (err) {
       // Crédit d'Anthropic épuisé (HTTP 402, « billing_error ») : un message clair à l'écran et une alerte aux administratrices.
       if (estCreditEpuise(err)) statut = "credit_epuise";
-      else if (err instanceof Anthropic.RateLimitError) statut = "occupe";
+      else if (err instanceof Anthropic.RateLimitError || estSurcharge(err)) statut = "occupe";
       else if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) statut = "cle_refusee";
       else if (err instanceof Anthropic.APIError) statut = "erreur_api";
       else statut = "erreur";
@@ -1513,7 +1520,10 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     await signalerFin(statutFin);
     const ligne = ligneJournal({ userId, entiteId, statut, appels, dureeMs: Date.now() - debut });
     const { error: errJ } = await admin.from("assistant_journal").insert(ligne);
-    if (errJ) console.error("journal de l'agent non écrit :", errJ.message);
+    if (errJ) {
+      console.error("journal de l'agent non écrit :", errJ.message);
+      await libererQuota(admin, place.reservation);
+    } else journalEcrit = true;
     // Seuil d'alerte passé avec cet échange (ou crédit épuisé) : la fonction « rappels » prévient, une fois par alerte, en tâche de fond.
     if (statut === "credit_epuise") alerterEnFond({ credit_epuise: true });
     else if (etatBudget({ cout: (Number(place.cout) || 0) + (Number(ligne.cout_estime_usd) || 0), plafond: Number(place.plafond), seuil: Number(place.seuil) || undefined }).alerte && alerteAPropos(optionAssistant.organisation)) alerterEnFond({});
@@ -1541,7 +1551,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     if (!verrou) return;
     // R372-06 : l'appel arrêté par la limite compte aussi dans le journal (et le plafond du mois).
     const ligneArret = ligneJournal({ userId, entiteId, statut: "trop_long", appels, dureeMs: Date.now() - debut });
-    enFond(Promise.all([sb.from("agent_conversations").update({ maj_le: new Date().toISOString(), apercu: "Erreur : réponse arrêtée par la limite de durée, à relancer." }).eq("id", conv!.id), liberer(), signalerFin("trop_long"), admin.from("assistant_journal").insert(ligneArret)]).catch(() => {}));
+    enFond(Promise.all([sb.from("agent_conversations").update({ maj_le: new Date().toISOString(), apercu: "Erreur : réponse arrêtée par la limite de durée, à relancer." }).eq("id", conv!.id), liberer(), signalerFin("trop_long"), admin.from("assistant_journal").insert(ligneArret).then((r: { error: unknown }) => (r.error ? libererQuota(admin, place.reservation) : void (journalEcrit = true)))]).catch(() => {}));
   };
   try {
     globalThis.addEventListener("beforeunload", surArret);
@@ -1556,6 +1566,7 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     } catch (err) {
       console.error("agent : fin d'échange", err instanceof Error ? err.message.replace(/\s+/g, " ").slice(0, 300) : "inconnue");
       await signalerFin("echec");
+      if (!journalEcrit) await libererQuota(admin, place.reservation).catch(() => {});
     } finally {
       if (etapeEnVol) await etapeEnVol.catch(() => {});
       await liberer().catch(() => {});

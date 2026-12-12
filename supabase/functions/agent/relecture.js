@@ -106,7 +106,9 @@ export async function relire({ anthropic, modele = MODELE_RELECTURE_DEFAUT, sour
   try {
     const arret = new AbortController();
     const echeance = new Promise((ok) => (minuterie = setTimeout(() => (arret.abort(), ok(null)), delaiMs)));
-    const appel = anthropic.beta.messages.create(requete({ modele, source, carte, simulation }), { timeout: delaiMs, maxRetries: 0, signal: arret.signal });
+    // Une surcharge ou une limite de débit se rappelle deux fois (un appel refusé n'est pas facturé). Le signal et l'échéance bornent le tout
+    // au même délai qu'avant : après lui, plus aucun appel ne part, et une attente demandée par l'API (retry-after) est écourtée.
+    const appel = anthropic.beta.messages.create(requete({ modele, source, carte, simulation }), { timeout: delaiMs, maxRetries: 2, signal: arret.signal });
     const reponse = await Promise.race([appel, echeance]);
     // L'appel abandonné qui échoue après coup ne doit pas lever hors de la boucle.
     Promise.resolve(appel).catch(() => {});
