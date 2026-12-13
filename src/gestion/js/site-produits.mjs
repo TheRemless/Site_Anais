@@ -1,4 +1,4 @@
-// Pages produit du site secrettravelandtour.com, recopiées par docs/gestion/regenerer-produits-site.mjs (around-koh-lanta 6b30cea). Ne pas modifier à la main.
+// Pages produit du site secrettravelandtour.com, recopiées par docs/gestion/regenerer-produits-site.mjs (origin/main ca57655). Ne pas modifier à la main.
 // marque : « secret » (Secret Travel & Tour) ou « taxi » (VIP Taxi Lanta, /taxi/). section : islands, activities, transfers, rental, taxi.
 // options[].tarifs : chaque ligne de prix du site et le tarif de Gestion qui lui correspond (src/_data/gestion-keys.json du site), sans prix ni net.
 // options[].anciens : les titres que l'option a portés avant sur le site.
