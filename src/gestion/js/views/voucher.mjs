@@ -381,8 +381,8 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const pickupTransfert = r.lieu_pickup || (estRetourDepart(r) ? hotel : lc(pickupDepuisLibelle(r, p, trajet)) || (tarifZone ? "" : hotel));
   // Un trajet du catalogue : son heure de départ s'imprime sur une ligne à part (« Departure Time »), jamais à la place de l'heure de
   // pickup (contre-relecture de la PR 337 : INV-2026-047 partait à 08:00 avec un pickup à 07:15). Sans heure saisie, « Pickup Time » reste
-  // vide et la fiche le signale.
-  const departTrajet = r.trajet_id && trajet && trajet.depart ? trajet.depart : "";
+  // vide et la fiche le signale. Minivan partagé : aucune ligne de départ, deux heures sur le voucher perdaient le client (13.12.2026).
+  const departTrajet = r.trajet_id && trajet && trajet.depart && transfert !== "partage" ? trajet.depart : "";
   // Retour au point de départ (16.11.2026) : « Pickup and return », le programme et la durée à la place du drop-off, jamais « From X to X ».
   const retourDepart = estRetourDepart(r);
   const programmeTrajet = retourDepart ? String(dt.programme_trajet || "").trim() : "";

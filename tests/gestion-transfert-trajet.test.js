@@ -113,30 +113,34 @@ test("voucher : chaque trajet reçoit son modèle et son type, sans rien choisir
   assert.match(texte(renderVoucher(voucherDe(resa.bateau.id))), /Boat Ticket Voucher/);
 });
 
-test("voucher d'un trajet sans heure de pickup : « Pickup Time » reste vide, le départ s'imprime à part, la fiche le signale", async () => {
+test("voucher d'un minivan partagé : « Pickup Time » seul, jamais de « Departure Time » ; en privé le départ s'imprime à part", async () => {
   const lignes = () => renderVoucher(voucherDe(resa.partage.id)).querySelectorAll("p").map((p) => p.textContent.replace(/\s+/g, " ").trim());
   await E.modifier("reservations", resa.partage.id, { heure_pickup: "" });
   const sans = lignes();
   const pickup = sans.find((l) => l.startsWith("Pickup Time"));
   assert.ok(pickup, "la ligne Pickup Time reste, à remplir");
   assert.doesNotMatch(pickup, /\d{2}:\d{2}/, "jamais l'heure de départ à la place du pickup");
-  assert.ok(sans.some((l) => /^Departure Time: ?08:00/.test(l)), sans.join(" | "));
+  assert.ok(!sans.some((l) => l.startsWith("Departure Time")), sans.join(" | "));
   // La fiche le signale.
   const form = formulaireReservation(E.etat.db.reservations.find((r) => r.id === resa.partage.id), () => {});
   dom.document.body.append(form);
   await dom.attendre(5);
   const alerte = form.querySelector(".alerte-heure");
   assert.equal(alerte.hidden, false);
-  assert.match(alerte.textContent, /Heure de pickup à vérifier.*08:00/);
+  assert.match(alerte.textContent, /Heure de pickup à vérifier : rien ne s'imprime/);
   dom.saisir(form.querySelector("#r-heure"), "07:15");
   assert.equal(alerte.hidden, true, "l'alerte tombe dès qu'une heure est saisie");
   form.remove();
-  // Pickup à 07:15 et départ à 08:00 (cas d'INV-2026-047) : les deux, chacun sur sa ligne.
+  // Pickup à 07:15 et départ à 08:00 (cas d'INV-2026-047) : seul le pickup s'imprime sur un minivan partagé.
   await E.modifier("reservations", resa.partage.id, { heure_pickup: "07:15" });
   const avec = lignes();
-  // Trajet partagé de Secret : l'heure de pickup est approximative (29.11.2026, gestion-pickup-approximatif.test.js), le départ reste ferme.
+  // Trajet partagé de Secret : l'heure de pickup est approximative (29.11.2026, gestion-pickup-approximatif.test.js).
   assert.ok(avec.some((l) => /^Pickup Time: ?around 07:15/.test(l)));
-  assert.ok(avec.some((l) => /^Departure Time: ?08:00/.test(l)));
+  assert.ok(!avec.some((l) => l.startsWith("Departure Time")), avec.join(" | "));
+  // Le même trajet passé en minivan privé sur la réservation garde son départ.
+  await E.modifier("reservations", resa.partage.id, { details: { type_transfert: "minivan" } });
+  assert.ok(lignes().some((l) => /^Departure Time: ?08:00/.test(l)));
+  await E.modifier("reservations", resa.partage.id, { details: {} });
   // Hors trajet : pas de ligne Departure.
   assert.ok(!renderVoucher(voucherDe(resa.bateau.id)).querySelectorAll("p").some((p) => p.textContent.startsWith("Departure Time") && /Transfer/.test(p.textContent)));
   await E.modifier("reservations", resa.partage.id, { heure_pickup: "07:30" });

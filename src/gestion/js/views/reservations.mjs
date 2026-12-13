@@ -486,7 +486,13 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const date = h("input", { id: "r-date", type: "date", value: r.date_service || "" });
   const heure = h("input", { id: "r-heure", type: "time", value: r.heure_pickup || "" });
   // Trajet du catalogue sans heure de pickup (contre-relecture de la PR 337) : le voucher imprime l'heure de départ à part, jamais comme pickup.
-  const departTrajetR = (r.trajet_id && (etat.db.trajets.find((t) => t.id === r.trajet_id) || {}).depart) || "";
+  // Un minivan partagé n'imprime aucun départ (13.12.2026) : l'alerte ne doit pas l'annoncer.
+  const sansDepart = () => {
+    const tj = etat.db.trajets.find((t) => t.id === r.trajet_id) || null;
+    const pr = r.prestation_id ? etat.db.prestations.find((p) => p.id === r.prestation_id) || null : null;
+    return typeVoucher(r, pr, partenaireDe(r.partenaire_id), tj) === "transfert" && ((r.details || {}).type_transfert || typeTransfert(pr, r, tj)) === "partage";
+  };
+  const departTrajetR = (r.trajet_id && !sansDepart() && (etat.db.trajets.find((t) => t.id === r.trajet_id) || {}).depart) || "";
   const alerteHeure = h("p", { class: "aide alerte-heure", role: "status" });
   const majAlerteHeure = () => {
     const manque = !!r.trajet_id && !heure.value;
