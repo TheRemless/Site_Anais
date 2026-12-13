@@ -1,4 +1,4 @@
-// Pages produit du site secrettravelandtour.com, recopiées par docs/gestion/regenerer-produits-site.mjs (origin/sunset-mangrove-kayak a890cb1). Ne pas modifier à la main.
+// Pages produit du site secrettravelandtour.com, recopiées par docs/gestion/regenerer-produits-site.mjs (origin/main 0f7b2c2). Ne pas modifier à la main.
 // marque : « secret » (Secret Travel & Tour) ou « taxi » (VIP Taxi Lanta, /taxi/). section : islands, activities, transfers, rental, taxi.
 // options[].tarifs : chaque ligne de prix du site et le tarif de Gestion qui lui correspond (src/_data/gestion-keys.json du site), sans prix ni net.
 // options[].anciens : les titres que l'option a portés avant sur le site.
