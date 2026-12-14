@@ -1,5 +1,4 @@
-// @ts-self-types="./pdf-lib.d.ts"
-// @ts-nocheck : code tiers, ses types sont dans pdf-lib.d.ts
+// @ts-nocheck : code tiers. Pas de renvoi vers un fichier de types : la fonction ne le recevait pas et ne démarrait pas (essai du 14.12.2026).
 // Code tiers, à ne pas modifier à la main : PDFDocument de @cantoo/pdf-lib 2.11.1 (MIT, https://github.com/cantoo-scribe/pdf-lib), réduit à un
 // fichier. Le paquet entier (29 Mo avec ses dépendances) dépasse la taille permise d'une fonction. Sert à ouvrir un relevé PDF protégé
 // (banque/pdf-ouvrir.js). Embarque aussi pdf-lib, @pdf-lib/*, pako, culori, fflate, node-html-better-parser (MIT ou Zlib) et tslib (0BSD).
