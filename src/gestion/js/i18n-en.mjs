@@ -4800,3 +4800,4 @@ for (const [k, v] of Object.entries(EN_DOCS_CORRECTIONS)) if (!(k in EN)) EN[k] 
 // Corriger ses erreurs (déplacer, fusionner, corbeille, modifier plusieurs tarifs) : traductions à part, sans remplacer une clé déjà là.
 import { EN_ERREURS } from "./i18n-en-erreurs.mjs";
 for (const [k, v] of Object.entries(EN_ERREURS)) if (!(k in EN)) EN[k] = v;
+import { EN_PRIX_SITE } from "./i18n-en-prix-site.mjs"; for (const [k, v] of Object.entries(EN_PRIX_SITE)) if (!(k in EN)) EN[k] = v; // Prix du site (migration 330)
