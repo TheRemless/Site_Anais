@@ -2563,13 +2563,18 @@ export function creer() {
           const envoyees = Object.fromEntries(Object.entries(row).filter(([k, v]) => v !== null && v !== undefined && k !== "id"));
           const details = Object.fromEntries(Object.entries(envoyees).filter(([k, v]) => !["entite_id", "reservation_id"].includes(k) && JSON.stringify(existante[k] ?? null) !== JSON.stringify(v)).map(([k, v]) => [k, { avant: existante[k] ?? null, apres: v }]));
           Object.assign(existante, envoyees);
+          corrections.ligneChangee(existante.reservation_id);
           if (Object.keys(details).length) journaliser(table, "update", existante, details);
           sauve();
           return structuredClone(existante);
         }
       }
       data[table].push(ligne);
-      if (table === "reservations") remplirNets(ligne, null);
+      if (table === "reservations") {
+        remplirNets(ligne, null);
+        corrections.temoinRetrait(table, ligne.id);
+      }
+      if (table === "reservations_nets") corrections.ligneChangee(ligne.reservation_id);
       // Une entreprise créée en démo (MR-09) : dans l'organisation de la personne connectée, comme installer_entreprise en base, avec les
       // réglages de départ de la langue de cette organisation (etat.mjs les remplace ensuite par ceux du modèle choisi).
       if (table === "entites") {
@@ -2611,6 +2616,7 @@ export function creer() {
       const copie = table === "reservations" ? structuredClone(ligne) : null;
       const contenuAvant = table === "documents" && "contenu" in patch ? structuredClone(ligne.contenu) : null;
       Object.assign(ligne, patch);
+      if (table === "reservations" || table === "reservations_nets") corrections.ligneChangee(table === "reservations" ? ligne.id : ligne.reservation_id);
       if (Object.keys(details).length) journaliser(table, "update", ligne, details);
       if (copie) remplirNets(ligne, copie);
       // Comme suivre_nets_options_document (migration 130) : une ligne d'option changée sur la facture ou le devis fait suivre le net.

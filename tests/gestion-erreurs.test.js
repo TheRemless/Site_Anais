@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { nouveauPrix, preparerLot, inverserLot } from "../src/gestion/js/lot-tarifs-calc.mjs";
-import { fusionFiches, fusionPrive, fusionListes, doublonsPartenaire } from "../src/gestion/js/fusion-partenaires-calc.mjs";
+import { fusionFiches, fusionPrive, fusionListes, doublonsPartenaire, lignesRattachees } from "../src/gestion/js/fusion-partenaires-calc.mjs";
 import { methodesCorrections } from "../src/gestion/js/store-local-corrections.mjs";
 
 const regle = (o) => ({ sens: 1, mode: "pct", valeur: 10, pas: 0.01, haut: false, ...o });
@@ -247,6 +247,7 @@ test("démo : « Annuler » rend le net d'un service supprimé, et la mémoire e
   d().reservations = [];
   assert.equal(d().reservations_nets.length, 0);
   d().reservations.push(r);
+  m.temoinRetrait("reservations", "r");
   await m.rpc("rendre_retrait", { p_id: "r" });
   assert.equal(d().reservations_nets[0].net_prevu, 70);
   d().agent_memoire = [{ id: "m", client_id: "c" }];
@@ -259,4 +260,75 @@ test("démo : « Annuler » rend le net d'un service supprimé, et la mémoire e
   d().clients = [{ id: "c" }];
   await m.rpc("rendre_retrait", { p_id: "c" });
   assert.deepEqual([d().agent_memoire.length, d().agent_memoire_journal.length, d().whatsapp_conversations[0].client_id, d().banque_contreparties[0].client_id], [1, 1, "c", "c"]);
+});
+
+test("démo : un tarif utilisé comme option d'un service, corbeille comprise, ne change pas d'entreprise", async () => {
+  const { m, d } = monde();
+  d().partenaires.push({ id: "p3", entite_id: "T", nom: "Autre", contact: {}, regles: {}, contrat: {}, notes: "", ordre: 2, actif: true });
+  d().prestations.push({ id: "opt", entite_id: "S", partenaire_id: "p2", libelle: "Déjeuner", details: {}, option_de: [] });
+  d().reservations = [{ id: "r", entite_id: "S", dossier_id: "d1", partenaire_id: "p9", prestation_id: "autre", details: { options: [{ prestation_id: "opt", qte: 2 }] } }];
+  const apercu = () => m.rpc("transferer_tarifs", { p_ids: ["opt"], p_vers: "p3", p_apercu: true });
+  assert.ok((await apercu()).deplacer.some((b) => b.code === "reservations"));
+  assert.ok((await m.rpc("transferer_partenaire", { p_partenaire: "p2", p_vers: "T", p_apercu: true })).deplacer.some((b) => b.code === "reservations"));
+  m.garderDossier("d1");
+  d().reservations = [];
+  assert.ok((await apercu()).deplacer.some((b) => b.code === "reservations"), "dossier en corbeille");
+  assert.ok((await m.rpc("transferer_partenaire", { p_partenaire: "p2", p_vers: "T", p_apercu: true })).deplacer.some((b) => b.code === "corbeille"));
+});
+
+test("démo : la fusion ne récrit pas les lignes d'un document envoyé qui ont leur service", async () => {
+  const { m, d } = monde();
+  d().partenaires.push({ id: "p3", entite_id: "T", nom: "Gardée", contact: {}, regles: {}, contrat: {}, notes: "", ordre: 2, actif: true });
+  d().documents = [{ id: "doc", entite_id: "T", dossier_id: "d1", type: "facture", envoye_le: "2026-12-01", contenu: { lignes: [{ id: "l1", partenaire_id: "p1" }, { id: "l2", partenaire_id: "p1" }] } }];
+  d().reservations = [{ id: "r", entite_id: "T", dossier_id: "d1", ligne_id: "l1", partenaire_id: "p1", details: {} }];
+  const r = await m.rpc("fusionner_partenaires", { p_garder: "p3", p_absorbe: "p1" });
+  assert.deepEqual(d().documents[0].contenu.lignes.map((l) => l.partenaire_id), ["p1", "p3"]);
+  await m.rpc("restaurer_catalogue", { p_id: r.corbeille });
+  assert.deepEqual(d().documents[0].contenu.lignes.map((l) => l.partenaire_id), ["p1", "p1"]);
+});
+
+test("démo : « Annuler » ne rejoue pas un ancien paiement", async () => {
+  const { m, d } = monde();
+  service(d(), {});
+  const r = d().reservations[0];
+  // Comme la démo : supprimer met les nets de côté, recréer note l'état de la ligne.
+  const supprimer = () => (m.retirerService(r), (d().reservations = []));
+  const recreer = (nets) => {
+    d().reservations.push(r);
+    d().reservations_nets.push({ reservation_id: "r", ...nets });
+    m.temoinRetrait("reservations", "r");
+  };
+  const paye = { net_prevu: 70, net_paye: 70, paye_le: "2026-12-01" };
+  d().reservations_nets[0] = { reservation_id: "r", ...paye };
+  supprimer();
+  recreer({ net_prevu: 70, net_paye: null });
+  d().reservations_nets[0].net_paye = 30;
+  await assert.rejects(m.rpc("rendre_retrait", { p_id: "r" }), /corbeille:change/);
+  assert.equal(d().reservations_nets[0].net_paye, 30, "le paiement noté depuis reste");
+  d().reservations_nets[0].net_paye = null;
+  // Noté puis annulé : les mêmes valeurs, mais la ligne a été récrite.
+  m.ligneChangee("r");
+  await assert.rejects(m.rpc("rendre_retrait", { p_id: "r" }), /corbeille:change/);
+  // Une nouvelle suppression oublie l'instantané d'avant.
+  supprimer();
+  recreer({ net_prevu: 70, net_paye: null });
+  assert.equal(await m.rpc("rendre_retrait", { p_id: "r" }), true);
+  assert.equal(d().reservations_nets[0].net_paye, null);
+  // Cinq minutes, pas plus.
+  d().reservations_nets[0] = { reservation_id: "r", ...paye };
+  supprimer();
+  recreer({ net_prevu: 70, net_paye: null });
+  d().retraits[0].le = Date.now() - 6 * 60000;
+  assert.equal(await m.rpc("rendre_retrait", { p_id: "r" }), false);
+});
+
+test("une ligne envoyée restée sur la fiche fusionnée garde un nom imprimé et se réserve sur une fiche qui existe", async () => {
+  const { partenaireDeLigne } = await import("../src/gestion/js/document.mjs");
+  const reservations = [{ dossier_id: "d", partenaire_id: "g", details: { lignes_ids: ["l1"] } }];
+  const l = { id: "l1", partenaire_id: "a", prestation_id: "t" };
+  const existe = (id) => id === "g";
+  assert.equal(partenaireDeLigne(l, "d", reservations, existe), "g");
+  assert.equal(partenaireDeLigne(l, "autre", reservations, existe), "a");
+  const db = { partenaires: [{ id: "g" }], prestations: [{ id: "t", partenaire_id: "g" }] };
+  assert.deepEqual(lignesRattachees([l, { id: "l2", partenaire_id: "a" }, { id: "l3", partenaire_id: "g" }], db).map((x) => x.partenaire_id), ["g", null, "g"]);
 });

@@ -1,6 +1,8 @@
 -- Retour de la migration 340 : la corbeille ne garde plus le catalogue. À exécuter APRÈS les retours 341 à 343.
 -- Les partenaires, tarifs et trajets encore dans la corbeille sont perdus : les récupérer avant.
 begin;
+drop trigger if exists zz_temoigner_retrait on reservations;
+drop function if exists temoigner_retrait();
 drop trigger if exists garder_retrait_service on reservations;
 drop trigger if exists garder_retrait_client on clients;
 drop function if exists garder_retrait_service();

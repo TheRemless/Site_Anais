@@ -14,6 +14,7 @@ import { heureAPoser } from "../pickup-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone, entreeMontant } from "../ui.mjs";
 import { formatMontant, formatNombre, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE } from "../calc.mjs";
 import { MODELES_VOUCHER, SANS_VOUCHER, modeleChoisi, typeVoucherDeduit, typeTransfert, valeursFigees } from "../operations-calc.mjs";
+import { lignesRattachees } from "../fusion-partenaires-calc.mjs";
 import { SIEGES_MAX } from "../creation-voucher-calc.mjs";
 import { siegesLus, siegesTotal, siegesChoisis, detailsAvecSieges, siegesAChoisir } from "../sieges-calc.mjs";
 import { commissionDuPartenaire } from "../demarrage-calc.mjs";
@@ -1131,7 +1132,7 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
     }
   }
   const existantes = etat.db.reservations.filter((r) => r.dossier_id === doc.dossier_id);
-  const nouvelles = reservationsDepuisDocument(doc, { existantes, venteEtrangere: !!doc.contenu.devise && doc.contenu.devise !== reglages().devise, regleDe: regleCommissionDe, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null });
+  const nouvelles = reservationsDepuisDocument({ ...doc, contenu: { ...doc.contenu, lignes: lignesRattachees(doc.contenu.lignes, etat.db) } }, { existantes, venteEtrangere: !!doc.contenu.devise && doc.contenu.devise !== reglages().devise, regleDe: regleCommissionDe, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null });
   const dossier = etat.db.dossiers.find((d) => d.id === doc.dossier_id);
   const clientDuDossier = (dossier && etat.db.clients.find((c) => c.id === dossier.client_id)) || {};
   if (!nouvelles.length) {

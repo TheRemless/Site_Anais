@@ -1,6 +1,7 @@
 import { variantesProposees } from "../reglages-calc.mjs";
 import { etat, modifier, nomClient, reglages, naviguer, peut, chargerDocument, moduleActif, versionsDocument, estAdmin, netPrestation } from "../etat.mjs";
 import { redaterLignes } from "../redatage-calc.mjs";
+import { netPaye } from "../nets-base-local.mjs";
 import { h, champ, toast, num, vider, icone, modal, confirmer, barreAction } from "../ui.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusSaisie } from "./champ-montant.mjs";
 import { refusDevise } from "../devise-paiements-calc.mjs";
@@ -543,15 +544,19 @@ function editeurVue(id) {
 
   // La date ou la quantité d'une ligne changent : le prix et le net venus du catalogue suivent (périodes et paliers), un montant tapé reste.
   // Un document déjà envoyé ne change pas son prix seul : le prix du catalogue est proposé.
+  const serviceDeLigne = (l) => etat.db.reservations.find((x) => x.dossier_id === dossier.id && x.statut !== "annule" && (x.ligne_id === l.id || ((x.details && x.details.lignes_ids) || []).includes(l.id)));
   const groupeDuService = (l) => {
-    const r = etat.db.reservations.find((x) => x.dossier_id === dossier.id && x.statut !== "annule" && (x.ligne_id === l.id || ((x.details && x.details.lignes_ids) || []).includes(l.id)));
+    const r = serviceDeLigne(l);
     const p = (r && r.personnes) || {};
     return (Number(p.adultes) || 0) + (Number(p.enfants) || 0) || null;
   };
   const copieLignes = () => c.lignes.map((x) => ({ ...x }));
   // `avant` : les lignes d'avant la modification (copieLignes).
   function suivreCatalogue(avant) {
-    const faites = redaterLignes(avant, c.lignes, { prestations: etat.db.prestations, netDe: netPrestation, groupeAvant: groupeDuService, groupeApres: groupeDuService, prixSuit: !doc.envoye_le });
+    const faites = redaterLignes(avant, c.lignes, { prestations: etat.db.prestations, netDe: netPrestation, groupeAvant: groupeDuService, groupeApres: groupeDuService, prixSuit: !doc.envoye_le, serviceDe: (l) => {
+      const r = serviceDeLigne(l);
+      return r ? { paye: netPaye(etat.db.reservations_nets, r.id), date: r.date_service || "" } : null;
+    } });
     const poser = (id, v) => {
       const x = listeLignes.querySelector(`#${CSS.escape(id)}`);
       if (!x) return;
@@ -562,6 +567,8 @@ function editeurVue(id) {
       if (prix) poser(`l${ligne.id}-u`, ligne.unite);
       if (net) poser(`l${ligne.id}-net`, ligne.net);
     }
+    const gardees = faites.filter((x) => x.garde);
+    if (gardees.length) toast(tr("Pas de prix au catalogue à cette date, le prix de la ligne est gardé ({lignes}).", { lignes: gardees.map((x) => x.ligne.libelle).join(", ") }));
     const proposees = faites.filter((x) => x.propose !== null);
     if (!proposees.length) return faites;
     const message = tr("Au catalogue : {prix}. Ce document est déjà envoyé, son prix ne change pas seul.", { prix: proposees.map((x) => `${x.ligne.libelle}, ${formatMontant(x.propose, devDoc())}`).join(" ; ") });

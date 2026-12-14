@@ -8,8 +8,8 @@ const uniques = (l) => [...new Set(l)];
 const refus = (code) => Object.assign(new Error(code), { code: "42501" });
 const bloc = (code, n) => (n === undefined ? { code } : { code, n });
 const JOURS = 90;
-// Ce que la base garde une heure pour « Annuler » la suppression d'un service ou d'un client.
-const HEURE = 3600000;
+// Ce que la base garde pour « Annuler » la suppression d'un service ou d'un client reste reprenable cinq minutes.
+const REPRISE = 5 * 60000;
 const NETS_PREVUS = ["net_prevu", "net_prevu_auto", "commission_prevue", "commission_prevue_auto"];
 
 export function methodesCorrections({ data, remplacer, sauve, uid, contexte, journaliser, utilisateur, remplirNets = () => {} }) {
@@ -85,7 +85,17 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
   }
 
   // ---- « Annuler » la suppression d'un service ou d'un client (ce que la base efface avec eux) ----------------------
-  const retraits = () => (d().retraits = (d().retraits || []).filter((x) => x.le > Date.now() - HEURE));
+  const retraits = () => (d().retraits = (d().retraits || []).filter((x) => x.le > Date.now() - REPRISE));
+  // Toute suppression oublie les instantanés d'avant de cette ligne (retraits() a déjà écarté les expirés).
+  const oublier = (table, id) => (d().retraits = retraits().filter((x) => x.table !== table || x.id !== id));
+  const etatNets = (id) => JSON.stringify((d().reservations_nets || []).filter((n) => n.reservation_id === id));
+  // Comme temoigner_retrait : l'état de la ligne remise est noté ; la base voit toute réécriture (xmin), la démo l'apprend par ligneChangee.
+  function temoinRetrait(table, id) {
+    if (table === "reservations") for (const x of retraits()) if (x.table === table && x.id === id && x.temoin === undefined) x.temoin = etatNets(id);
+  }
+  const ligneChangee = (id) => {
+    for (const x of d().retraits || []) if (x.table === "reservations" && x.id === id && x.temoin !== undefined) x.temoin = null;
+  };
   const retrouver = (table, id) => {
     const x = retraits().find((y) => y.table === table && y.id === id);
     if (x) d().retraits = d().retraits.filter((y) => y !== x);
@@ -94,6 +104,7 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
   function retirerService(r) {
     const nets = (d().reservations_nets || []).filter((n) => n.reservation_id === r.id);
     d().reservations_nets = (d().reservations_nets || []).filter((n) => n.reservation_id !== r.id);
+    oublier("reservations", r.id);
     if (nets.length) retraits().push({ table: "reservations", id: r.id, le: Date.now(), cle: cleService(r), nets: clone(nets) });
   }
   const cleService = (r) => JSON.stringify([r.dossier_id, r.partenaire_id || null, r.prestation_id || null, r.trajet_id || null]);
@@ -103,6 +114,7 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
     if (r) {
       const x = retrouver("reservations", id);
       if (!x || x.cle !== cleService(r)) return false;
+      if (x.temoin !== etatNets(id)) throw new Error("corbeille:change");
       d().reservations_nets = [...(d().reservations_nets || []).filter((n) => n.reservation_id !== id), ...x.nets];
       return true;
     }
@@ -122,6 +134,7 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
     const siens = (table) => (d()[table] || []).filter((x) => x.client_id === id);
     const garde = { table: "clients", id, le: Date.now(), memoire: clone(siens("agent_memoire")), journal: clone(siens("agent_memoire_journal")), conversations: siens("whatsapp_conversations").map((x) => x.id), contreparties: siens("banque_contreparties").map((x) => x.id) };
     for (const t of ["whatsapp_conversations", "banque_contreparties"]) for (const x of siens(t)) x.client_id = null;
+    oublier("clients", id);
     if (garde.memoire.length || garde.journal.length || garde.conversations.length || garde.contreparties.length) retraits().push(garde);
   }
   function rendreClient(c) {
@@ -313,6 +326,8 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
   }
 
   // ---- Déplacer ou copier -----------------------------------------------------------------------------------------
+  // Un tarif pris en option par un service (details.options) est utilisé au même titre que son tarif principal.
+  const tarifsDe = (r) => [r.prestation_id, ...(Array.isArray((r.details || {}).options) ? r.details.options : []).map((o) => o && o.prestation_id)].filter(Boolean);
   const chiffre = (prest, traj) => prest.some((p) => (p.prix_vente !== null && p.prix_vente !== undefined) || (p.details || {}).enfant !== undefined) || traj.some((t) => (t.prix_adulte ?? null) !== null || (t.prix_enfant ?? null) !== null);
   const aDesNets = (ip, it) => nets("prestations_nets", "prestation_id", ip).some((n) => (n.net ?? null) !== null || (n.net_enfant ?? null) !== null) || nets("trajets_nets", "trajet_id", it).some((n) => (n.net_adulte ?? null) !== null || (n.net_enfant ?? null) !== null);
   const devise = (e) => reglagesDe(e).devise || "";
@@ -344,7 +359,8 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
     if (!droit(p_vers, "partenaires.ecrire")) commun.push(bloc("droit_cible"));
     if (chiffre(prest, traj) && !droit(p_vers, "partenaires.prix")) commun.push(bloc("droit_prix"));
     if ((avecNets || avecPrive) && !(droit(e, "partenaires.nets") && droit(p_vers, "partenaires.nets"))) commun.push(bloc("droit_nets"));
-    const services = d().reservations.filter((r) => r.partenaire_id === p.id || ip.has(r.prestation_id) || it.has(r.trajet_id)).length;
+    const sert = (r) => r.partenaire_id === p.id || tarifsDe(r).some((i) => ip.has(i)) || it.has(r.trajet_id);
+    const services = d().reservations.filter(sert).length;
     const deplacer = [...commun];
     const copier = [...commun];
     if (!(droit(e, "partenaires.ecrire") && droit(e, "partenaires.supprimer"))) deplacer.push(bloc("droit_deplacer"));
@@ -355,7 +371,7 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
     if (taches.length > sansDossier.length) deplacer.push(bloc("taches_dossier", taches.length - sansDossier.length));
     const releves = (d().fiduciaire_releves || []).filter((r) => r.partenaire_cle === p.id).length;
     if (releves) deplacer.push(bloc("releves", releves));
-    const supprimes = enCorbeille(e).filter(({ reservation: r }) => r.partenaire_id === p.id || ip.has(r.prestation_id) || it.has(r.trajet_id)).length;
+    const supprimes = enCorbeille(e).filter(({ reservation: r }) => sert(r)).length;
     if (supprimes) deplacer.push(bloc("corbeille", supprimes));
     const devis = devisEnAttente(e, new Set([p.id, ...ip, ...it]));
     if (devis) deplacer.push(bloc("devis", devis));
@@ -471,7 +487,8 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
     const copier = [...commun];
     if (!(droit(e, "partenaires.ecrire") && (!autre || droit(e, "partenaires.supprimer")))) deplacer.push(bloc("droit_deplacer"));
     if (p_masquer && !droit(e, "partenaires.ecrire")) copier.push(bloc("droit_masquer"));
-    const utilises = partent.filter((x) => d().reservations.some((r) => r.prestation_id === x.id)).map((x) => x.libelle).sort();
+    const pris = new Set([...d().reservations, ...enCorbeille(e).map((x) => x.reservation)].flatMap(tarifsDe));
+    const utilises = partent.filter((x) => pris.has(x.id)).map((x) => x.libelle).sort();
     if (utilises.length) deplacer.push(bloc("reservations", utilises.length));
     const devis = devisEnAttente(e, ids);
     if (devis) deplacer.push(bloc("devis", devis));
@@ -521,10 +538,12 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
     // Les lignes de devis et de factures : un service créé ensuite doit désigner la fiche gardée.
     const documents = [];
     for (const doc of (d().documents || []).filter((x) => x.entite_id === g.entite_id)) {
-      const citent = ((doc.contenu || {}).lignes || []).filter((l) => l.partenaire_id === a.id).map((l) => l.id);
+      // Sauf, sur un document envoyé, les lignes qui ont déjà leur service : les récrire le ferait ressortir « à renvoyer » sans rien de visible.
+      const servie = (l) => d().reservations.some((r) => r.dossier_id === doc.dossier_id && (r.ligne_id === l.id || ((r.details || {}).lignes_ids || []).includes(l.id)));
+      const citent = ((doc.contenu || {}).lignes || []).filter((l) => l.partenaire_id === a.id && !(doc.envoye_le && servie(l))).map((l) => l.id);
       if (!citent.length) continue;
       documents.push({ id: doc.id, lignes: citent });
-      doc.contenu = { ...doc.contenu, lignes: doc.contenu.lignes.map((l) => (l.partenaire_id === a.id ? { ...l, partenaire_id: g.id } : l)) };
+      doc.contenu = { ...doc.contenu, lignes: doc.contenu.lignes.map((l) => (l.partenaire_id === a.id && citent.includes(l.id) ? { ...l, partenaire_id: g.id } : l)) };
     }
     const chauffeur = (reglagesDe(g.entite_id).taxi || {}).chauffeur_id === a.id;
     if (chauffeur) d().reglages[g.entite_id].taxi.chauffeur_id = g.id;
@@ -609,6 +628,8 @@ export function methodesCorrections({ data, remplacer, sauve, uid, contexte, jou
     archiver,
     retirerService,
     retirerClient,
+    temoinRetrait,
+    ligneChangee,
     garderDossier,
     // Comme en base : tout ou rien, une seule transaction.
     async rpc(nom, args) {

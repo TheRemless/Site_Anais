@@ -4,7 +4,7 @@
 --
 --   * Déplacer : la fiche garde son identifiant ; ses tarifs, trajets, nets, coordonnées bancaires et tâches partent avec elle, en une seule
 --     transaction. Refusé si quelque chose de l'ancienne entreprise s'en sert (service, dossier, relevé, compte chauffeur) : on copie alors,
---     et l'ancienne fiche est masquée. Rien de ce qui existe ne change.
+--     et l'ancienne fiche est masquée. Rien de ce qui existe ne change. Un tarif pris en option par un service (details.options) est utilisé.
 --   * `p_apercu` : rien n'est écrit, la fonction dit ce qui partirait et ce qui bloque (codes, traduits par l'écran).
 --   * « Chauffeur par défaut » ne suit pas : chaque entreprise choisit le sien. Les comptes bancaires appris par la Banque ne désignent plus
 --     la fiche ; un numéro de trajet déjà pris à l'arrivée est remplacé par le suivant.
@@ -85,7 +85,8 @@ begin
   if (nets or prive) and not coalesce(a_permission(de, 'partenaires.nets') and a_permission(p_vers, 'partenaires.nets'), false) then commun := commun || 'droit_nets'::text; end if;
 
   select count(*) into n_services from reservations r where r.partenaire_id = p.id
-    or r.prestation_id in (select id from prestations where partenaire_id = p.id) or r.trajet_id in (select id from trajets where partenaire_id = p.id);
+    or r.prestation_id in (select id from prestations where partenaire_id = p.id) or r.trajet_id in (select id from trajets where partenaire_id = p.id)
+    or exists (select 1 from prestations o where o.partenaire_id = p.id and r.details -> 'options' @> jsonb_build_array(jsonb_build_object('prestation_id', o.id)));
   b_deplacer := coalesce((select jsonb_agg(jsonb_build_object('code', c)) from unnest(commun) c), '[]'::jsonb);
   b_copier := b_deplacer;
   if not coalesce(a_permission(de, 'partenaires.ecrire') and a_permission(de, 'partenaires.supprimer'), false) then b_deplacer := b_deplacer || '[{"code":"droit_deplacer"}]'::jsonb; end if;
@@ -100,7 +101,8 @@ begin
   select count(*) into n from corbeille c where c.table_name = 'dossiers' and c.entite_id = de and exists (
     select 1 from jsonb_array_elements(case when jsonb_typeof(c.liees -> 'reservations') = 'array' then c.liees -> 'reservations' else '[]'::jsonb end) r
     where r ->> 'partenaire_id' = p.id::text or r ->> 'prestation_id' in (select id::text from prestations where partenaire_id = p.id)
-      or r ->> 'trajet_id' in (select id::text from trajets where partenaire_id = p.id) or c.ligne ->> 'apporteur_id' = p.id::text);
+      or r ->> 'trajet_id' in (select id::text from trajets where partenaire_id = p.id) or c.ligne ->> 'apporteur_id' = p.id::text
+      or exists (select 1 from prestations o where o.partenaire_id = p.id and r #> '{details,options}' @> jsonb_build_array(jsonb_build_object('prestation_id', o.id))));
   if n > 0 then b_deplacer := b_deplacer || jsonb_build_object('code', 'corbeille', 'n', n); end if;
   n := devis_en_attente(de, array(select p.id union all select id from prestations where partenaire_id = p.id union all select id from trajets where partenaire_id = p.id));
   if n > 0 then b_deplacer := b_deplacer || jsonb_build_object('code', 'devis', 'n', n); end if;
@@ -284,10 +286,10 @@ begin
   end if;
   if p_masquer and not coalesce(a_permission(de, 'partenaires.ecrire'), false) then b_copier := b_copier || '[{"code":"droit_masquer"}]'::jsonb; end if;
   utilises := coalesce((select jsonb_agg(a.libelle order by a.libelle) from prestations a where a.id = any (ids) and (
-      exists (select 1 from reservations r where r.prestation_id = a.id)
+      exists (select 1 from reservations r where r.prestation_id = a.id or r.details -> 'options' @> jsonb_build_array(jsonb_build_object('prestation_id', a.id)))
       or exists (select 1 from corbeille c where c.table_name = 'dossiers' and c.entite_id = de and exists (
         select 1 from jsonb_array_elements(case when jsonb_typeof(c.liees -> 'reservations') = 'array' then c.liees -> 'reservations' else '[]'::jsonb end) r
-        where r ->> 'prestation_id' = a.id::text)))), '[]'::jsonb);
+        where r ->> 'prestation_id' = a.id::text or r #> '{details,options}' @> jsonb_build_array(jsonb_build_object('prestation_id', a.id)))))), '[]'::jsonb);
   if jsonb_array_length(utilises) > 0 then b_deplacer := b_deplacer || jsonb_build_object('code', 'reservations', 'n', jsonb_array_length(utilises)); end if;
   n := devis_en_attente(de, ids);
   if n > 0 then b_deplacer := b_deplacer || jsonb_build_object('code', 'devis', 'n', n); end if;

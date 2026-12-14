@@ -158,3 +158,44 @@ test("6. une période annuelle de plus de six mois est signalée", async () => {
   assert.equal(periodeTropLongue({ du: "11-01", au: "04-30", annuel: true }), false);
   assert.equal(periodeTropLongue({ du: "2026-01-01", au: "2026-12-31", annuel: false }), false);
 });
+
+test("4. éditeur : le net d'un service payé ne bouge pas, sinon la date de la réservation passe avant celle de la ligne", async () => {
+  const { redaterLignes } = await charge("redatage-calc.mjs");
+  const dater = (service) => {
+    const lignes = [ligne()];
+    const avant = lignes.map((l) => ({ ...l }));
+    lignes[0].date_service = "2026-12-20";
+    redaterLignes(avant, lignes, { prestations: [TOUR], netDe, serviceDe: () => service });
+    return lignes[0];
+  };
+  assert.deepEqual([dater({ paye: true, date: "2026-10-15" }).net, dater({ paye: true, date: "" }).net], [800, 800]);
+  assert.equal(dater({ paye: false, date: "2026-10-15" }).net, 800, "la réservation reste au 15.10");
+  assert.equal(dater({ paye: false, date: "2026-10-15" }).unite, 2000, "le prix de vente suit la ligne");
+  assert.equal(dater({ paye: false, date: "" }).net, 1200);
+  assert.equal(dater(null).net, 1200);
+  // La quantité change le palier : le net d'un service non payé suit, à la date de la réservation.
+  const lignes = [ligne({ qte: 2 })];
+  const avant = lignes.map((l) => ({ ...l }));
+  lignes[0].qte = 6;
+  redaterLignes(avant, lignes, { prestations: [TOUR], netDe, serviceDe: () => ({ paye: true, date: "2026-10-15" }) });
+  assert.deepEqual([lignes[0].unite, lignes[0].net], [1100, 800]);
+});
+
+test("6. un tarif sans prix habituel qui sort de sa période garde le prix de la ligne", async () => {
+  const { redaterLignes } = await charge("redatage-calc.mjs");
+  const tarif = { ...TOUR, prix_vente: null, details: { saisons: [FETES] } };
+  const lignes = [ligne({ date_service: "2026-12-20", unite: 2000, net: 1200 })];
+  const avant = lignes.map((l) => ({ ...l }));
+  lignes[0].date_service = "2027-02-10";
+  const [fait] = redaterLignes(avant, lignes, { prestations: [tarif], netDe });
+  assert.equal(lignes[0].unite, 2000);
+  assert.equal(fait.garde, true, "l'écran le signale");
+});
+
+test("4. le net laissé à la réservation suit quand elle prend la date de la ligne", async () => {
+  const { suivreNetsReservation } = await charge("nets-base-local.mjs");
+  const l = ligne({ date_service: "2026-12-20", unite: 2000 });
+  const db = { prestations: [TOUR], prestations_nets: [NET], reservations_nets: [], documents: [{ dossier_id: "d", entite_id: "e", type: "facture", contenu: { lignes: [l] } }] };
+  assert.equal(suivreNetsReservation(resa(), resa({ date_service: "2026-12-20" }), db), true);
+  assert.equal(db.documents[0].contenu.lignes[0].net, 1200);
+});

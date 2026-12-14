@@ -12,8 +12,10 @@
 --   * Les services qui utilisaient l'élément (dossiers en corbeille compris) retrouvent leur lien et leur net prévu à la récupération, sauf
 --     si autre chose a été choisi depuis.
 --   * « Annuler » après la suppression d'un service ou d'un client : ce que la base efface avec eux (net payé, mémoire de l'assistant, liens
---     WhatsApp et banque) est gardé une heure, sans lecture possible ; la même personne le reprend par rendre_retrait après avoir remis la
---     ligne.
+--     WhatsApp et banque) est gardé à part, sans lecture possible ; la même personne le reprend par rendre_retrait pendant cinq minutes, après
+--     avoir remis la ligne. Un service modifié depuis sa remise (paiement noté ou annulé compris) ne reprend rien. Il n'y a pas d'effacement à
+--     heure fixe : la copie expirée est effacée à la prochaine suppression d'un service ou d'un client, toutes entreprises confondues, et
+--     celle d'une même ligne à chacune de ses suppressions.
 begin;
 
 do $$
@@ -432,14 +434,15 @@ revoke all on function restaurer_catalogue(uuid) from public, anon;
 grant execute on function restaurer_catalogue(uuid) to authenticated;
 
 -- « Annuler » après la suppression d'un service : son net (payé, prévu, commission) part avec lui en cascade, et la personne qui annule n'a
--- pas forcément le droit de le voir ni de le récrire. Gardé une heure dans la corbeille (personne ne lit `liees`), remis quand elle remet
--- la même ligne. Un dossier supprimé a sa propre corbeille : rien à garder ici.
+-- pas forcément le droit de le voir ni de le récrire. Gardé dans la corbeille (personne ne lit `liees`), remis quand elle remet la même
+-- ligne dans les cinq minutes. Un dossier supprimé a sa propre corbeille : rien à garder ici.
 create or replace function garder_retrait_service() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   n jsonb;
 begin
+  -- Toute suppression oublie les instantanés d'avant de cette ligne, et ceux de tous qui ont expiré.
+  delete from corbeille where table_name in ('retrait_service', 'retrait_client') and (ligne ->> 'id' = old.id::text or supprime_le < now() - interval '5 minutes');
   if coalesce(current_setting('gestion.effacement', true), '') = 'oui' or not exists (select 1 from dossiers where id = old.dossier_id) then return old; end if;
-  delete from corbeille where table_name in ('retrait_service', 'retrait_client') and entite_id = old.entite_id and supprime_le < now() - interval '1 hour';
   select to_jsonb(x) into n from reservations_nets x where x.reservation_id = old.id;
   if n is not null then
     insert into corbeille (entite_id, table_name, ligne, liees, supprime_par) values (old.entite_id, 'retrait_service',
@@ -459,8 +462,8 @@ create or replace function garder_retrait_client() returns trigger language plpg
 declare
   x jsonb;
 begin
+  delete from corbeille where table_name in ('retrait_service', 'retrait_client') and (ligne ->> 'id' = old.id::text or supprime_le < now() - interval '5 minutes');
   if coalesce(current_setting('gestion.effacement', true), '') = 'oui' or not exists (select 1 from entites where id = old.entite_id) then return old; end if;
-  delete from corbeille where table_name in ('retrait_service', 'retrait_client') and entite_id = old.entite_id and supprime_le < now() - interval '1 hour';
   x := jsonb_build_object(
     'memoire', coalesce((select jsonb_agg(to_jsonb(a)) from agent_memoire a where a.client_id = old.id), '[]'::jsonb),
     'journal', coalesce((select jsonb_agg(to_jsonb(a)) from agent_memoire_journal a where a.client_id = old.id), '[]'::jsonb),
@@ -481,9 +484,23 @@ revoke all on function garder_retrait_client() from public, anon, authenticated;
 drop trigger if exists garder_retrait_client on clients;
 create trigger garder_retrait_client before delete on clients for each row execute function garder_retrait_client();
 
+-- À la remise d'un service, l'état de la ligne et de ses nets est noté (xmin : toute réécriture le change, même vers les mêmes valeurs).
+-- Le nom « zz_ » le fait passer après remplir_nets.
+create or replace function temoigner_retrait() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update corbeille set liees = liees || jsonb_build_object('temoin', jsonb_build_object(
+      'ligne', (select x.xmin::text from reservations x where x.id = new.id), 'nets', (select x.xmin::text from reservations_nets x where x.reservation_id = new.id)))
+    where table_name = 'retrait_service' and ligne ->> 'id' = new.id::text and not liees ? 'temoin';
+  return null;
+end
+$$;
+revoke all on function temoigner_retrait() from public, anon, authenticated;
+drop trigger if exists zz_temoigner_retrait on reservations;
+create trigger zz_temoigner_retrait after insert on reservations for each row execute function temoigner_retrait();
+
 -- La remise est un geste voulu (le bouton « Annuler », après que la ligne a été recréée) : une autre fonction qui réinsère le même
 -- identifiant (l'annulation d'une fusion de clients par l'assistant) remet elle-même ce qu'elle avait pris. Seulement pour la personne
--- qui a supprimé, dans l'heure, et avec son droit d'écrire. Rend vrai si quelque chose a été remis.
+-- qui a supprimé, dans les cinq minutes, et avec son droit d'écrire. Rend vrai si quelque chose a été remis.
 create or replace function rendre_retrait(p_id uuid) returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   c corbeille;
@@ -491,7 +508,7 @@ declare
   l jsonb;
 begin
   select * into c from corbeille x where x.table_name in ('retrait_service', 'retrait_client') and x.ligne ->> 'id' = p_id::text
-    and x.supprime_par is not distinct from auth.uid() and x.supprime_le > now() - interval '1 hour' order by x.supprime_le desc limit 1 for update;
+    and x.supprime_par is not distinct from auth.uid() and x.supprime_le > now() - interval '5 minutes' order by x.supprime_le desc limit 1 for update;
   if c.id is null then return false; end if;
   if not coalesce(a_permission(c.entite_id, case when c.table_name = 'retrait_service' then 'dossiers.ecrire' else 'clients.ecrire' end), false) then
     raise exception 'corbeille:droit' using errcode = '42501';
@@ -503,6 +520,11 @@ begin
     if (c.ligne ->> 'dossier_id', c.ligne ->> 'partenaire_id', c.ligne ->> 'prestation_id', c.ligne ->> 'trajet_id')
        is distinct from (r.dossier_id::text, r.partenaire_id::text, r.prestation_id::text, r.trajet_id::text) then
       return false;
+    end if;
+    -- Récrite depuis sa remise (paiement noté ou annulé, service modifié) : l'ancien net ne passe pas par-dessus.
+    if c.liees -> 'temoin' is distinct from jsonb_build_object('ligne', (select x.xmin::text from reservations x where x.id = r.id),
+        'nets', (select x.xmin::text from reservations_nets x where x.reservation_id = r.id)) then
+      raise exception 'corbeille:change';
     end if;
     delete from reservations_nets where reservation_id = r.id;
     perform restaurer_lignes('reservations_nets', c.liees -> 'reservations_nets');

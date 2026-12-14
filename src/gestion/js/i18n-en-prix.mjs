@@ -1,5 +1,6 @@
 // Anglais du lot « prix » (14.12.2026) : prix par saison, paliers de groupe, âges, champs de l'agence sur les partenaires et les tarifs.
 export const EN_PRIX = {
+  "Pas de prix au catalogue à cette date, le prix de la ligne est gardé ({lignes}).": "No catalogue price on that date, the line keeps its price ({lignes}).",
   "Champs des partenaires": "Partner fields",
   "Champs des tarifs": "Rate fields",
   "Deux champs portent le même libellé.": "Two fields have the same label.",

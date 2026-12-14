@@ -486,10 +486,99 @@ console.log("== 9. « Annuler » un client supprimé rend tout ==");
   ok(!(await un("select 1 from corbeille where table_name = 'retrait_client' and ligne ->> 'id' = $1", [c])), "un effacement de personne ne garde rien");
 }
 
+console.log("== un tarif utilisé comme option d'un service ne change pas d'entreprise ==");
+{
+  const pa = await partenaire(S, {}), base = await tarif(S, pa, { net: 700 }), opt = await tarif(S, pa, { net: 100, option_de: [base] });
+  const s = await service(S, pa, base);
+  await db.query("update reservations set details = jsonb_build_object('options', jsonb_build_array(jsonb_build_object('prestation_id', $2::text, 'qte', 2))) where id = $1", [s.r, opt]);
+  const pb = await partenaire(T, {});
+  const essaieT = (apercu) => rpc("admin", "transferer_tarifs", [`{${opt}}`, pb, false, "{}", true, apercu]);
+  let r = await essaieT(true);
+  ok(r.ok && codes(r.val.deplacer).includes("reservations") && r.val.utilises.length === 1, "l'aperçu compte l'option d'un service : " + (r.err || JSON.stringify(r.val.deplacer)));
+  r = await essaieT(false);
+  ok(!r.ok && /transfert:reservations/.test(r.err) && (await entites("prestations", [opt]))[0] === S, "le déplacement est refusé");
+  await effacerDossier(s.d);
+  r = await essaieT(true);
+  ok(r.ok && codes(r.val.deplacer).includes("reservations"), "de même quand le dossier est dans la corbeille");
+  // La fiche dont un service d'un autre prestataire cite un tarif en option ne part pas non plus.
+  const pc = await partenaire(S, {}), extra = await tarif(S, pc, {}), pd = await partenaire(S, {}), s2 = await service(S, pd, await tarif(S, pd, {}));
+  await db.query("update reservations set details = jsonb_build_object('options', jsonb_build_array(jsonb_build_object('prestation_id', $2::text, 'qte', 1))) where id = $1", [s2.r, extra]);
+  r = await transferer("admin", pc, T, { apercu: true });
+  ok(r.ok && codes(r.val.deplacer).includes("reservations"), "la fiche entière non plus");
+  await effacerDossier(s2.d);
+  r = await transferer("admin", pc, T, { apercu: true });
+  ok(r.ok && codes(r.val.deplacer).includes("corbeille"), "même dossier en corbeille");
+}
+
+console.log("== la fusion ne récrit pas les lignes d'un document envoyé qui ont leur service ==");
+{
+  const G = await partenaire(S, {}), A = await partenaire(S, {});
+  const lignes = [{ id: "fx1", kind: "ligne", partenaire_id: A, qte: 1 }, { id: "fx2", kind: "ligne", partenaire_id: A, qte: 1 }];
+  const envoye = await devisDe(S, lignes, "facture");
+  const brouillon = await devisDe(S, [{ id: "fx3", kind: "ligne", partenaire_id: A, qte: 1 }]);
+  await db.query("update documents set envoye_le = '2026-12-01' where id = $1", [envoye.doc]);
+  for (const [dos, ligne] of [[envoye.d, "fx1"], [brouillon.d, "fx3"]]) await db.query("insert into reservations (entite_id, dossier_id, partenaire_id, ligne_id, libelle) values ($1, $2, $3, $4, 'fait')", [S, dos, A, ligne]);
+  const trace = (await rpc("admin", "fusionner_partenaires", [G, A, false])).val.corbeille;
+  let l = await lignesDe(envoye.doc);
+  ok(l[0].partenaire_id === A, "la ligne envoyée qui a son service reste telle quelle");
+  ok(l[1].partenaire_id === G, "celle qui n'a pas encore de service désigne la fiche gardée");
+  ok((await lignesDe(brouillon.doc))[0].partenaire_id === G, "un brouillon suit, service ou non");
+  await rpc("admin", "restaurer_catalogue", [trace]);
+  l = await lignesDe(envoye.doc);
+  ok(l[0].partenaire_id === A && l[1].partenaire_id === A, "l'annulation rend les lignes");
+}
+
+console.log("== « Annuler » ne rejoue pas un ancien paiement ==");
+{
+  const p = await partenaire(S, {}), a = await tarif(S, p, { net: 500 });
+  const nets = async (r) => un("select net_paye::float p, paye_le::text l from reservations_nets where reservation_id = $1", [r]);
+  const preparer = async () => {
+    const s = await service(S, p, a);
+    await db.query("update reservations_nets set net_paye = 1000, paye_le = '2026-12-01' where reservation_id = $1", [s.r]);
+    const ligne = JSON.stringify((await un("select to_jsonb(r) j from reservations r where id = $1", [s.r])).j);
+    const supprimer = () => essaie(U.admin, "delete from reservations where id = $1", [s.r]);
+    const recreer = () => essaie(U.admin, "insert into reservations select * from jsonb_populate_record(null::reservations, $1::jsonb)", [ligne]);
+    await supprimer();
+    await recreer();
+    return { ...s, supprimer, recreer };
+  };
+  let s = await preparer();
+  await db.query("update reservations_nets set net_paye = 1000, paye_le = '2026-12-02' where reservation_id = $1", [s.r]);
+  await db.query("update reservations_nets set net_paye = null, paye_le = null where reservation_id = $1", [s.r]);
+  let r = await rpc("admin", "rendre_retrait", [s.r]);
+  ok(!r.ok && /corbeille:change/.test(r.err) && (await nets(s.r)).p === null, "un paiement noté puis annulé entre-temps ne revient pas : " + (r.err || r.val));
+  s = await preparer();
+  await db.query("update reservations_nets set net_paye = 400, paye_le = '2026-12-03' where reservation_id = $1", [s.r]);
+  r = await rpc("admin", "rendre_retrait", [s.r]);
+  ok(!r.ok && (await nets(s.r)).p === 400, "un paiement noté depuis n'est pas effacé : " + (r.err || r.val));
+  s = await preparer();
+  await db.query("update reservations set libelle = 'changé' where id = $1", [s.r]);
+  r = await rpc("admin", "rendre_retrait", [s.r]);
+  ok(!r.ok, "un service modifié depuis ne reprend rien : " + (r.err || r.val));
+  s = await preparer();
+  await s.supprimer();
+  await s.recreer();
+  r = await rpc("admin", "rendre_retrait", [s.r]);
+  ok(r.ok && r.val === true && (await nets(s.r)).p === null, "une nouvelle suppression oublie l'instantané d'avant : " + (r.err || r.val));
+  ok((await un("select count(*)::int n from corbeille where table_name = 'retrait_service' and ligne ->> 'id' = $1", [s.r])).n === 0, "il n'en reste aucun");
+  s = await preparer();
+  await db.query("update corbeille set supprime_le = now() - interval '6 minutes' where table_name = 'retrait_service' and ligne ->> 'id' = $1", [s.r]);
+  r = await rpc("admin", "rendre_retrait", [s.r]);
+  ok(r.ok && r.val === false && (await nets(s.r)).p === null, "après cinq minutes, plus de reprise : " + (r.err || r.val));
+  // La suppression suivante, même d'une autre entreprise, efface ce qui a expiré.
+  const c = (await un("insert into clients (entite_id, nom) values ($1, 'Ailleurs') returning id", [T])).id;
+  await db.query("insert into agent_memoire (entite_id, client_id, texte) values ($1, $2, 'note')", [T, c]);
+  await essaie(U.admin, "delete from clients where id = $1", [c]);
+  await db.query("update corbeille set supprime_le = now() - interval '6 minutes' where table_name = 'retrait_client' and ligne ->> 'id' = $1", [c]);
+  const autre = await service(S, p, a);
+  await essaie(U.admin, "delete from reservations where id = $1", [autre.r]);
+  ok(!(await un("select 1 from corbeille where table_name = 'retrait_client' and ligne ->> 'id' = $1", [c])), "la mémoire d'un client supprimé part à la suppression suivante, quelle que soit l'entreprise");
+}
+
 console.log("== retours ==");
 horsEtatFinal("retours des migrations 340 à 343", 1);
 for (const f of ["retour-343-tarifs-en-lot.sql", "retour-342-fusion-partenaires.sql", "retour-341-transferer-catalogue.sql", "retour-340-corbeille-catalogue.sql"]) await db.exec(lire(f));
-ok(!(await un("select 1 from pg_proc where proname in ('transferer_partenaire', 'transferer_tarifs', 'fusionner_partenaires', 'restaurer_catalogue', 'corbeille_catalogue', 'tarifs_en_lot', 'archiver_catalogue', 'annuler_transfert', 'devis_en_attente', 'services_lies', 'relier_services', 'changer_partenaire_corbeille', 'garder_retrait_service', 'garder_retrait_client', 'rendre_retrait')")), "les retours retirent tout");
+ok(!(await un("select 1 from pg_proc where proname in ('transferer_partenaire', 'transferer_tarifs', 'fusionner_partenaires', 'restaurer_catalogue', 'corbeille_catalogue', 'tarifs_en_lot', 'archiver_catalogue', 'annuler_transfert', 'devis_en_attente', 'services_lies', 'relier_services', 'changer_partenaire_corbeille', 'garder_retrait_service', 'garder_retrait_client', 'rendre_retrait', 'temoigner_retrait')")), "les retours retirent tout");
 
 console.log(echecs ? `== ${echecs} ECHEC(S) ==` : "== tout est bon ==");
 process.exit(echecs ? 1 : 0);

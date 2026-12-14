@@ -23,8 +23,11 @@ export function catalogueDeLigne(l, quand, { prestations = [], netDe = () => nul
 // Après un changement de date, de quantité ou de groupe : les lignes `lignes` (modifiées sur place) comparées à `avant` (leur copie d'avant).
 // Un prix ou un net égal au catalogue d'avant prend celui d'après ; tapé à la main, il reste. `groupeAvant(l)` / `groupeApres(l)` : le groupe
 // dit ailleurs (dossier, réservation) ou null. `prixSuit` faux (document envoyé) : le prix ne change pas, il est seulement proposé.
-// Rend les lignes touchées : [{ ligne, prix, net, propose }] (`propose` : le prix du catalogue non appliqué).
-export function redaterLignes(avant, lignes, { prestations = [], netDe = () => null, groupeAvant = () => null, groupeApres = () => null, prixSuit = true } = {}) {
+// `serviceDe(l)` : { paye, date } du service réservé sur la ligne, ou null. Payé au partenaire, son net ne bouge pas ; sinon sa date passe
+// avant celle de la ligne pour le net (le prix de vente, lui, est celui du document).
+// Rend les lignes touchées : [{ ligne, prix, net, propose, garde }] (`propose` : le prix du catalogue non appliqué ; `garde` : le catalogue
+// n'a pas de prix à cette date, la ligne garde le sien).
+export function redaterLignes(avant, lignes, { prestations = [], netDe = () => null, groupeAvant = () => null, groupeApres = () => null, prixSuit = true, serviceDe = () => null } = {}) {
   const out = [];
   for (const l of lignes) {
     const o = (avant || []).find((x) => x.id === l.id);
@@ -36,10 +39,12 @@ export function redaterLignes(avant, lignes, { prestations = [], netDe = () => n
     const c0 = catalogueDeLigne(o, q0, { prestations, netDe });
     const c1 = catalogueDeLigne(l, q1, { prestations, netDe });
     if (!c0 || !c1) continue;
-    const fait = { ligne: l, prix: false, net: false, propose: null };
+    const fait = { ligne: l, prix: false, net: false, propose: null, garde: false };
     // Un montant écrit à la place du prix unitaire est une saisie à la main.
     if (vide(l.montant) && meme(l.unite, c0.prix) && !meme(c0.prix, c1.prix)) {
-      if (!prixSuit) fait.propose = c1.prix;
+      // Pas de prix au catalogue à la nouvelle date : la ligne n'est jamais vidée.
+      if (c1.prix === null) fait.garde = true;
+      else if (!prixSuit) fait.propose = c1.prix;
       else {
         l.unite = c1.prix;
         fait.prix = true;
@@ -48,8 +53,14 @@ export function redaterLignes(avant, lignes, { prestations = [], netDe = () => n
         else if (c0.prix === 0) delete l.offert;
       }
     }
-    if (c1.net !== null && meme(l.net, c0.net) && !meme(l.net, c1.net)) (l.net = c1.net), (fait.net = true);
-    if (fait.prix || fait.net || fait.propose !== null) out.push(fait);
+    const service = serviceDe(l);
+    if (!(service && service.paye)) {
+      const au = (ligne, q) => (service && service.date ? catalogueDeLigne(ligne, { ...q, date: service.date }, { prestations, netDe }) : null);
+      const n0 = (au(o, q0) || c0).net;
+      const n1 = (au(l, q1) || c1).net;
+      if (n1 !== null && meme(l.net, n0) && !meme(l.net, n1)) (l.net = n1), (fait.net = true);
+    }
+    if (fait.prix || fait.net || fait.garde || fait.propose !== null) out.push(fait);
   }
   return out;
 }

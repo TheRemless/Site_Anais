@@ -171,7 +171,8 @@ for (const [ecran, viewport] of [["ordinateur", ORDINATEUR], ["téléphone", TEL
     await page.locator(`#l${ligne.id}-ds`).fill("2027-07-01");
     await page.locator(`#l${ligne.id}-ds`).blur();
     await expect(page.locator(`[data-calc="${ligne.id}"]`)).toContainText(/3.000/);
-    await expect(page.locator(`#l${ligne.id}-net`)).toHaveValue("800");
+    // Le net d'une ligne qui a son service reste à la date de la réservation (20.12), comme en base ; il suivra quand elle changera.
+    await expect(page.locator(`#l${ligne.id}-net`)).toHaveValue("1200");
     await expect.poll(async () => (await gestion.donnees(DEMO)).documents.find((d) => d.id === facture.id).contenu.lignes.find((l) => l.id === ligne.id).unite).toBe(1500);
     await gestion.sain();
   });

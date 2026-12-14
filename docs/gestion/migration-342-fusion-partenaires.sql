@@ -94,6 +94,7 @@ declare
   dans_corbeille jsonb;
   documents_lus jsonb := '[]'::jsonb;
   d record;
+  citees jsonb;
   chauffeur boolean;
 begin
   select * into g from partenaires where id = p_garder for update;
@@ -149,9 +150,14 @@ begin
   relier := relier || jsonb_build_object('reservations', (relier -> 'reservations') || (dans_corbeille -> 'reservations'),
     'taches', (relier -> 'taches') || (dans_corbeille -> 'taches'), 'apporteurs', (relier -> 'apporteurs') || (dans_corbeille -> 'apporteurs'));
   -- Les lignes de devis et de factures qui citent la fiche retirée : un service créé ensuite doit désigner la fiche gardée.
-  for d in select id, contenu from documents where entite_id = g.entite_id and contenu -> 'lignes' @> jsonb_build_array(jsonb_build_object('partenaire_id', a.id)) for update loop
-    documents_lus := documents_lus || jsonb_build_object('id', d.id, 'lignes', (select jsonb_agg(l -> 'id') from jsonb_array_elements(d.contenu -> 'lignes') l where l ->> 'partenaire_id' = a.id::text));
-    update documents set contenu = jsonb_set(d.contenu, '{lignes}', (select jsonb_agg(case when x.l ->> 'partenaire_id' = a.id::text then jsonb_set(x.l, '{partenaire_id}', to_jsonb(g.id::text)) else x.l end order by x.o)
+  -- Sauf, sur un document envoyé, celles qui ont déjà leur service : les récrire le ferait ressortir « à renvoyer » sans rien de visible.
+  for d in select id, dossier_id, envoye_le, contenu from documents where entite_id = g.entite_id and contenu -> 'lignes' @> jsonb_build_array(jsonb_build_object('partenaire_id', a.id)) for update loop
+    select jsonb_agg(l -> 'id') into citees from jsonb_array_elements(d.contenu -> 'lignes') l where l ->> 'partenaire_id' = a.id::text
+      and (d.envoye_le is null or not exists (select 1 from reservations r where r.dossier_id = d.dossier_id
+        and (r.ligne_id::text = l ->> 'id' or coalesce(r.details -> 'lignes_ids', '[]'::jsonb) ? (l ->> 'id'))));
+    if citees is null then continue; end if;
+    documents_lus := documents_lus || jsonb_build_object('id', d.id, 'lignes', citees);
+    update documents set contenu = jsonb_set(d.contenu, '{lignes}', (select jsonb_agg(case when x.l ->> 'partenaire_id' = a.id::text and citees ? (x.l ->> 'id') then jsonb_set(x.l, '{partenaire_id}', to_jsonb(g.id::text)) else x.l end order by x.o)
       from jsonb_array_elements(d.contenu -> 'lignes') with ordinality x(l, o))) where id = d.id;
   end loop;
   update reglages set valeur = jsonb_set(valeur, '{taxi,chauffeur_id}', to_jsonb(g.id::text)) where entite_id = g.entite_id and valeur #>> '{taxi,chauffeur_id}' = a.id::text;

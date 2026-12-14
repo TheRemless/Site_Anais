@@ -67,3 +67,15 @@ export function doublonsPartenaire(p, partenaires) {
     .map((x) => ({ partenaire: x, raison: nom && nomSimple(x.nom) === nom ? "nom" : numeros(x).some((n) => tels.has(n)) ? "telephone" : null }))
     .filter((x) => x.raison);
 }
+
+// ---- Services recréés depuis les lignes d'un document ----------------------------------------------------------
+// Avant de recréer un service depuis des lignes : une fiche qui n'existe plus est remplacée par celle du tarif ou du trajet, sinon retirée.
+export function lignesRattachees(lignes, { partenaires = [], prestations = [], trajets = [] }) {
+  const fiches = new Set(partenaires.map((p) => p.id));
+  if (!fiches.size) return lignes || [];
+  return (lignes || []).map((l) => {
+    if (!l.partenaire_id || fiches.has(l.partenaire_id)) return l;
+    const tarif = prestations.find((p) => p.id === l.prestation_id) || trajets.find((t) => t.id === l.trajet_id);
+    return { ...l, partenaire_id: (tarif && tarif.partenaire_id) || null };
+  });
+}
