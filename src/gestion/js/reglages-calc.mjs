@@ -29,6 +29,8 @@ const GROUPES = {
   textes_thai: N_("Textes thaïs de l'écran simple"),
   partenaires: N_("Partenaires"),
   catalogue: N_("Genres de service"),
+  automatismes: N_("Mes automatismes"),
+  automatismes_integres: N_("Rappels automatiques"),
 };
 export const nomGroupe = (cle) => GROUPES[cle] || cle;
 

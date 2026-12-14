@@ -3008,6 +3008,25 @@ export function creer() {
       return pose;
     },
     // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) : comme la base, sur les données du navigateur -------
+    // « Mes automatismes » (migration 355), avec les droits de la base : lire demande « dossiers.lire », noter et reprendre « dossiers.ecrire ».
+    async automatismesFaits(entiteId, cles) {
+      if (!droit(entiteId, "dossiers.lire")) return [];
+      const voulues = new Set(cles);
+      return (data.automatismes_faits || []).filter((x) => x.entite_id === entiteId && voulues.has(x.cle)).map((x) => ({ cle: x.cle, statut: x.statut }));
+    },
+    async noterAutomatisme(ligne) {
+      if (!droit(ligne.entite_id, "dossiers.ecrire") || !data.dossiers.some((d) => d.id === ligne.dossier_id && d.entite_id === ligne.entite_id)) throw Object.assign(new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas.")), { code: "42501" });
+      data.automatismes_faits = (data.automatismes_faits || []).filter((x) => !(x.entite_id === ligne.entite_id && x.cle === ligne.cle));
+      data.automatismes_faits.push({ ...ligne, le: new Date().toISOString(), par: utilisateur.user_id });
+      sauve();
+      return true;
+    },
+    async oublierAutomatisme(entiteId, cle) {
+      if (!droit(entiteId, "dossiers.ecrire")) throw Object.assign(new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas.")), { code: "42501" });
+      data.automatismes_faits = (data.automatismes_faits || []).filter((x) => !(x.entite_id === entiteId && x.cle === cle));
+      sauve();
+      return true;
+    },
     async champsDefinitions() {
       return structuredClone((data.champs_definitions || []).filter((d) => d.organisation_id === monOrg()));
     },

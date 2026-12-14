@@ -2245,6 +2245,29 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) -------------------------------------------------
     // Comme verifie(), mais le code SQL de l'erreur suit (42501 : refus de droit), pour que l'écran dise lequel.
     // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.
+    // « Mes automatismes » (migration 355) : ce qui a été fait ou écarté. null tant que la migration n'est pas appliquée (l'écran le garde
+    // alors sur l'appareil). Par paquets : les clés sont longues et vont dans l'adresse.
+    async automatismesFaits(entiteId, cles) {
+      const out = [];
+      for (let i = 0; i < cles.length; i += 60) {
+        const { data, error } = await sb.from("automatismes_faits").select("cle, statut").eq("entite_id", entiteId).in("cle", cles.slice(i, i + 60));
+        if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+        out.push(...verifie({ data, error }));
+      }
+      return out;
+    },
+    async noterAutomatisme(ligne) {
+      const { error } = await sb.from("automatismes_faits").upsert(ligne, { onConflict: "entite_id,cle" });
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+      verifieAvecCode({ data: true, error });
+      return true;
+    },
+    async oublierAutomatisme(entiteId, cle) {
+      const { error } = await sb.from("automatismes_faits").delete().eq("entite_id", entiteId).eq("cle", cle);
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+      verifie({ data: true, error });
+      return true;
+    },
     async champsDefinitions() {
       const { data, error } = await sb.from("champs_definitions").select("*").order("objet").order("ordre").order("libelle");
       if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return [];
