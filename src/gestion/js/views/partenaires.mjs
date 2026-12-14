@@ -1,16 +1,20 @@
 // Partenaires : la liste, la fiche d'un partenaire (contact, tarifs, règles, contrat, banque, tâches) et les formulaires.
-import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent, dossiersAnnules } from "../etat.mjs";
+import { etat, peut, inserer, modifier, supprimer, recharger, naviguer, entitesAccessibles, permissionsDe, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent, dossiersAnnules, clientParId, nomClient } from "../etat.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
-import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
+import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs";
 import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
-import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operations-calc.mjs";
+import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut, MODELES_VOUCHER, SANS_VOUCHER, TITRES_VOUCHER, typeVoucherDeduit } from "../operations-calc.mjs";
 import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
-import { prestationEnfantSeparee } from "../demande-base.mjs";
+import { prestationEnfantSeparee, prestationSupplement } from "../demande-base.mjs";
+import { tarifAu, saisonsDe, paliersDe, nombrePrix } from "../prix-calc.mjs";
+import { agesDuTarif, texteAges, lireAges, datesDePeriode, mentionDuJour, resumeVariantes, periodesDuSupplement } from "../tarif-infos-calc.mjs";
+import { editeurVariantes } from "./tarif-periodes.mjs";
+import { saisieFiche, lignesLecture, ouvrirChampsFiches } from "./champs-fiches.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
 import { vide, cartes, introuvable } from "./commun.mjs";
 import { teteSection, champCherche, ongletsPartenaires } from "./listes-commun.mjs";
@@ -28,16 +32,15 @@ import { etatContratCalc } from "../contrat-calc.mjs";
 import { ficheCorrespond, recherchePartenaire } from "../dossiers-recherche-calc.mjs";
 import { dateFinService } from "../operations-calc.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
+import { genresService, genresProposes } from "../genres-service-calc.mjs";
+import { typesPartenaires, nomType, typeDuPartenaire, zoneDe, zonesDe, memeZone, nouvelleCleType, suiviCategorie, LONGUEUR_NOM_TYPE } from "../types-partenaires-calc.mjs";
 import { copier } from "./copier.mjs";
+import { doublonsPartenaire } from "../fusion-partenaires-calc.mjs";
 import { blocBanque } from "./banque-partenaire.mjs";
-
-export const GROUPES = [
-  ["mer", N_("Bateaux et excursions en mer")],
-  ["activite", N_("Activités et expériences")],
-  ["location", N_("Locations")],
-  ["transport", N_("Transferts et taxis")],
-  ["autre", N_("Autres")],
-];
+import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
+import { champsFournis } from "../ecrans-formulaires-calc.mjs";
+import { colonnesDe, colonnesChoisies, triDeDepart } from "../ecrans-listes-calc.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
 
 export { prix, voitNets };
 // Nets et marges des tarifs : jamais en Taxi, où le chauffeur n'est pas payé par l'agence et aucun tarif n'a de net.
@@ -102,6 +105,7 @@ function servicesAVenir() {
 // Un partenaire masqué (inactif) reste dans la liste, en gris, quand on coche « Afficher les masqués » : on le retrouve et on le réactive sans l'URL (audit n° 5).
 const TELEPHONE_MQ = "not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)";
 export function listePartenaires() {
+  vueSelonAdresse("partenaires");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const corps = h("div", { class: "lst-corps" });
   const mobile = matchMedia(TELEPHONE_MQ).matches;
@@ -109,7 +113,30 @@ export function listePartenaires() {
   const nbMasques = etat.db.partenaires.filter((p) => p.actif === false).length;
   const masques = h("input", { id: "voir-masques", type: "checkbox", checked: params.get("masques") === "1", onchange: () => dessiner() });
   const caseMasques = () => (nbMasques ? h("label", { class: "case lst-masques", for: "voir-masques" }, masques, pluriel(nbMasques, N_("Afficher le partenaire masqué ({n})"), N_("Afficher les partenaires masqués ({n})"))) : null);
-  const trouve = (p) => ficheCorrespond(recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true })), texte);
+  const types = typesPartenaires(reglages());
+  let filtreType = types.some((t) => t.cle === params.get("type")) ? params.get("type") : "";
+  let filtreZone = params.get("zone") || "";
+  const trouve = (p) => {
+    const fond = recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true }));
+    return (!filtreType || typeDuPartenaire(p, types).cle === filtreType) && (!filtreZone || memeZone(p, filtreZone)) && ficheCorrespond({ ...fond, textes: [...fond.textes, zoneDe(p), nomType(typeDuPartenaire(p, types))] }, texte);
+  };
+  const filtre = (id, libelle, tous, options, valeur, choisir) => {
+    // Les deux séries (téléphone, bureau) portent la même valeur.
+    const s = h("select", { id, "aria-label": libelle, onchange: () => (choisir(s.value), dessiner()) }, h("option", { value: "" }, tous), options.map(([v, l]) => h("option", { value: v }, l)));
+    s.value = valeur;
+    return s;
+  };
+  // Un filtre ne paraît que s'il sépare quelque chose : au moins deux types ou deux zones parmi les partenaires.
+  const filtres = (suffixe = "") => {
+    const vus = new Set(etat.db.partenaires.map((p) => typeDuPartenaire(p, types).cle));
+    const zones = zonesDe(etat.db.partenaires);
+    return [
+      vus.size > 1 ? filtre(`pf-type${suffixe}`, tr("Type de partenaire"), tr("Tous les types"), types.filter((t) => vus.has(t.cle)).map((t) => [t.cle, nomType(t)]), filtreType, (v) => (filtreType = v)) : null,
+      zones.length > 1 ? filtre(`pf-zone${suffixe}`, tr("Zone"), tr("Toutes les zones"), zones.map((z) => [z, z]), zones.find((z) => z === filtreZone) || "", (v) => (filtreZone = v)) : null,
+    ].filter(Boolean);
+  };
+  const reglerTypes = () => (peut("reglages.ecrire") && peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./types-partenaires.mjs")).ouvrirTypesPartenaires(() => naviguer(location.hash)) }, tr("Types")) : null);
+  const reglerChamps = () => (peut("reglages.ecrire") && peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirChampsFiches("partenaire", () => naviguer(location.hash)) }, tr("Champs")) : null);
   const cherche = (id) => champCherche({ id, valeur: texte, placeholder: tr("Nom, personne, téléphone"), libelle: tr("Rechercher un partenaire"), surSaisie: (v) => ((texte = v), dessiner()) });
   const aVenir = new Map([...servicesAVenir()].map(([id, x]) => [id, x.actifs]));
   // Le dû à chaque partenaire, lu après l'affichage (même calcul que « Payer » de la fiche), pour qui voit les nets, jamais en Taxi.
@@ -133,14 +160,22 @@ export function listePartenaires() {
   };
   // Tri par en-tête (07.12.2026) : une colonne triée défait les groupes ; au téléphone, « Trier par ». Le dû seulement avec le droit des nets.
   const premierTel = (p) => (((p.contact || {}).telephones || [])[0] || {}).numero || null;
+  const spec = colonnesDe("partenaires", contexteListes());
+  const colonnes = () => colonnesChoisies(cleListe(), "partenaires", contexteListes());
+  const triReglage = () => {
+    const t = triDeDepart(cleListe(), "partenaires", contexteListes());
+    return t ? { cle: t.cle, decroissant: t.sens < 0 } : null;
+  };
   const tri = triColonnes({
     id: `partenaires|${etat.entiteId}`,
+    depart: triReglage(),
     colonnes: [
       { cle: "nom", titre: tr("Partenaire"), valeur: (p) => p.nom },
       { cle: "tel", titre: tr("Téléphone"), valeur: premierTel },
       ...(modeTaxi() ? [] : [{ cle: "contrat", titre: tr("Contrat"), valeur: (p) => (p.contrat || {}).fin || null }]),
       { cle: "avenir", titre: tr("À venir"), valeur: (p) => aVenir.get(p.id) || 0 },
       ...(avecDu ? [{ cle: "du", titre: tr("Dû"), valeur: (p) => (du && du.valeurs.get(p.id)) || null }] : []),
+      ...spec.filter((c) => c.extra).map((c) => ({ cle: c.cle, titre: c.titre, valeur: c.valeur })),
     ],
     surChangement: () => dessiner(),
   });
@@ -148,15 +183,18 @@ export function listePartenaires() {
   const pied = h("div", { class: "lst-pied", role: "status" });
   // Créé une fois : redessiner la liste à chaque lettre ne doit pas faire perdre le champ (et le clavier) au téléphone.
   const chercheTel = cherche("rech-partenaires-tel");
+  const filtresTel = h("div", { class: "lst-filtres-types tel" }, ...filtres("-tel"), reglerTypes(), reglerChamps());
   function dessiner() {
     const u = new URLSearchParams();
     if (texte) u.set("q", texte);
     if (masques.checked) u.set("masques", "1");
+    if (filtreType) u.set("type", filtreType);
+    if (filtreZone) u.set("zone", filtreZone);
     history.replaceState(null, "", `#/partenaires${u.toString() ? `?${u}` : ""}`);
     corps.replaceChildren();
     const tous = etat.db.partenaires.filter((p) => masques.checked || p.actif !== false).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || a.nom.localeCompare(b.nom));
     const visibles = tri.trier(tous.filter(trouve));
-    outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), h("div", { class: "lst-somme" }, ...resume(visibles)));
+    outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), filtresTel, h("div", { class: "lst-somme" }, ...resume(visibles)));
     pied.replaceChildren(...resume(visibles));
     // La recherche ne trouve qu'un partenaire masqué : on le dit, plutôt que « aucun partenaire ».
     const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && trouve(p)).length;
@@ -170,20 +208,25 @@ export function listePartenaires() {
       );
       return;
     }
-    const groupes = tri.actif() ? [[null, visibles]] : GROUPES.map(([code, titre]) => [titre, visibles.filter((p) => (p.groupe || "autre") === code || (!GROUPES.some(([c]) => c === p.groupe) && code === "autre"))]).filter(([, l]) => l.length);
+    const groupes = tri.actif() ? [[null, visibles]] : types.map((t) => [nomType(t), visibles.filter((p) => typeDuPartenaire(p, types).cle === t.cle)]).filter(([, l]) => l.length);
     const infos = (p) => {
       const n = etat.db.prestations.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
       const t = etat.db.trajets.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
-      return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : p.role || p.categorie, contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id), duVenir: du && du.venir.get(p.id) };
+      return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : [p.role, zoneDe(p)].filter(Boolean).join(" · "), contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id), duVenir: du && du.venir.get(p.id) };
+    };
+    const ajouts = (p) => {
+      const textes = colonnes().filter((c) => c.extra).map((c) => texteCourt(c, p)).filter(Boolean);
+      return textes.length ? h("span", { class: "l2 doux" }, textes.join(" · ")) : null;
     };
     if (mobile) {
       corps.append(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
-        titre ? h("li", { class: "l-groupe" }, tr(titre)) : null,
+        titre ? h("li", { class: "l-groupe" }, titre) : null,
         l.map((p) => {
           const x = infos(p);
           return h("li", { class: x.masque ? "inactif" : null }, h("a", { href: `#/partenaire/${p.id}` },
             h("span", { class: "l1" }, h("strong", null, p.nom, x.masque ? h("span", { class: "tag" }, tr("masqué")) : null), h("span", { class: "doux" }, x.compte)),
             x.sous ? h("span", { class: "l2" }, x.sous) : null,
+            ajouts(p),
             x.du ? h("span", { class: "l2" }, tr("Dû"), " ", h("strong", { class: "du" }, x.du)) : null,
             x.duVenir ? h("span", { class: "l2" }, tr("À venir {montant}", { montant: x.duVenir })) : null,
             h("span", { class: "l3" }, x.contrat || h("span"), aVenir.get(p.id) ? h("span", null, tr("{n} à venir", { n: aVenir.get(p.id) })) : null)
@@ -192,36 +235,56 @@ export function listePartenaires() {
       ])));
       return;
     }
+    const ouvrir = (p) => ({ href: `#/partenaire/${p.id}` });
+    const dispo = {
+      nom: [tri.entete("nom", tr("Partenaire")), (p, x) => h("td", null, h("a", { class: "fort", ...ouvrir(p) }, p.nom), x.masque ? h("span", { class: "tag" }, tr("masqué")) : null, x.sous ? h("small", null, x.sous) : null)],
+      tel: [tri.entete("tel", tr("Téléphone"), "col-tel"), (p, x) => h("td", { class: "col-tel num" }, x.tel ? x.tel.numero : "", (p.contact || {}).personne ? h("small", null, p.contact.personne) : null)],
+      contrat: modeTaxi() ? null : [tri.entete("contrat", tr("Contrat"), "col-contrat"), (p, x) => h("td", { class: "col-contrat" }, x.contrat)],
+      avenir: [tri.entete("avenir", tr("À venir"), "montant col-n"), (p) => h("td", { class: "montant col-n" }, aVenir.get(p.id) ? String(aVenir.get(p.id)) : "")],
+      du: avecDu ? [tri.entete("du", tr("Dû {devise}", { devise: reglages().devise || "" }), "montant col-du"), (p, x) => h("td", { class: "montant col-du" }, x.du || "", x.duVenir ? h("small", null, tr("à venir {montant}", { montant: x.duVenir })) : null)] : null,
+    };
+    // Les colonnes choisies, dans leur ordre.
+    const cols = colonnes().map((c) => (c.extra ? [tri.entete(c.cle, c.titre, "col-extra"), (p) => h("td", { class: "col-extra" }, c.texte(p))] : dispo[c.cle])).filter(Boolean);
     corps.append(
       h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-partenaires" },
-        h("thead", null, h("tr", null, tri.entete("nom", tr("Partenaire")), tri.entete("tel", tr("Téléphone"), "col-tel"), modeTaxi() ? null : tri.entete("contrat", tr("Contrat"), "col-contrat"), tri.entete("avenir", tr("À venir"), "montant col-n"), avecDu ? tri.entete("du", tr("Dû {devise}", { devise: reglages().devise || "" }), "montant col-du") : null)),
+        h("thead", null, h("tr", null, cols.map(([th]) => th))),
         groupes.map(([titre, l]) => h("tbody", null,
-          titre ? h("tr", { class: "groupe" }, h("th", { colspan: String(3 + (modeTaxi() ? 0 : 1) + (avecDu ? 1 : 0)), scope: "rowgroup" }, tr(titre), h("span", { class: "n" }, String(l.length)))) : null,
+          titre ? h("tr", { class: "groupe" }, h("th", { colspan: String(cols.length), scope: "rowgroup" }, titre, h("span", { class: "n" }, String(l.length)))) : null,
           l.map((p) => {
             const x = infos(p);
-            return h("tr", { class: `ligne${x.masque ? " inactif" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/partenaire/${p.id}`) },
-              h("td", null, h("a", { class: "fort", href: `#/partenaire/${p.id}` }, p.nom), x.masque ? h("span", { class: "tag" }, tr("masqué")) : null, x.sous ? h("small", null, x.sous) : null),
-              h("td", { class: "col-tel num" }, x.tel ? x.tel.numero : "", (p.contact || {}).personne ? h("small", null, p.contact.personne) : null),
-              modeTaxi() ? null : h("td", { class: "col-contrat" }, x.contrat),
-              h("td", { class: "montant col-n" }, aVenir.get(p.id) ? String(aVenir.get(p.id)) : ""),
-              avecDu ? h("td", { class: "montant col-du" }, x.du || "", x.duVenir ? h("small", null, tr("à venir {montant}", { montant: x.duVenir })) : null) : null
-            );
+            return h("tr", { class: `ligne${x.masque ? " inactif" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/partenaire/${p.id}`) }, cols.map(([, td]) => td(p, x)));
           })
         ))
       )),
       pied
     );
   }
+  // Caché tant que la base n'a pas la corbeille (migration 340).
+  const lienCorbeille = peut("partenaires.supprimer") ? h("div", { class: "cr-liens", hidden: true }, h("button", { class: "lien", type: "button", onclick: async () => (await import("./corrections.mjs")).ouvrirCorbeille() }, tr("Corbeille des partenaires"))) : null;
+  if (lienCorbeille) import("./corrections.mjs").then((m) => (m.chargerStyle(), m.montrerSiDisponible(lienCorbeille)), () => {});
   const nouveau = () => (peut("partenaires.ecrire") ? h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: ouvrirNouveauPartenaire }, tr("Nouveau partenaire")) : h("span"));
+  const barreV = barreVues({
+    liste: "partenaires",
+    filtres: () => ({ q: texte, type: filtreType, zone: filtreZone, masques: masques.checked ? "1" : "", tri: tri.actif() ? { cle: tri.ordre().cle, sens: tri.ordre().decroissant ? -1 : 1 } : null }),
+    appliquer: (v) => {
+      tri.poser(triReglage());
+      const u = new URLSearchParams(Object.entries((v && v.filtres) || {}).filter(([k, x]) => k !== "tri" && x));
+      naviguer(`#/partenaires${u.toString() ? `?${u}` : ""}`);
+    },
+    apres: () => (tri.poser(triReglage()), naviguer(location.hash)),
+  });
   dessiner();
+  quandChampsPrets("partenaires", () => corps.isConnected && naviguer(location.hash));
   return h(
     "div",
     { class: "lst lst-partenaires-ecran", "data-titre": tr("Partenaires"), "data-large": "1" },
     teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("liste") }),
     outils,
-    h("div", { class: "lst-filtres-zone lst-barre-bureau" }, cherche("rech-partenaires"), h("span", { class: "lst-espace" }), nouveau()),
+    h("div", { class: "lst-filtres-zone lst-barre-bureau" }, cherche("rech-partenaires"), h("div", { class: "lst-filtres-types" }, ...filtres(), reglerTypes(), reglerChamps()), h("span", { class: "lst-espace" }), nouveau()),
+    barreV.noeud,
     corps,
-    caseMasques()
+    caseMasques(),
+    lienCorbeille
   );
 }
 
@@ -240,6 +303,8 @@ export function fichePartenaire(id) {
   const taches = etat.db.taches.filter((t) => t.partenaire_id === p.id && !t.fait);
   const rafraichir = () => naviguer(location.hash);
   chargerListesCss();
+  const champsDeLaFiche = lignesLecture("partenaire", p);
+  const agesDeLaFiche = texteAges(agesDuTarif(null, p));
   // Joindre le partenaire en un appui, sans faire défiler jusqu'au contact : le premier numéro, WhatsApp s'il y répond, l'e-mail.
   const numeros = (c.telephones || []).map((t) => ({ ...t, international: chiffres(t.numero, { thaiLocal: true }) })).filter((t) => t.international);
   const surWhatsApp = numeros.find((t) => t.whatsapp);
@@ -261,14 +326,45 @@ export function fichePartenaire(id) {
   // pas les nets, en Taxi (le chauffeur est payé par le client) ni pour un apporteur.
   const zoneDu = h("div", { class: "pf-du-zone" });
   if (voitNets() && !modeTaxi() && !estApporteur(p)) import("./partenaire-du.mjs").then((m) => m.remplirDuPartenaire(zoneDu, p, rafraichir), () => {}); // hors connexion : la fiche reste sans ce bloc, sans message
+  // Corriger une erreur (14.12.2026) : mauvaise entreprise, fiche saisie deux fois.
+  const ailleurs = entitesAccessibles().some((e) => e.id !== p.entite_id && permissionsDe(e.id).includes("partenaires.ecrire"));
+  const peutFusionner = ecrit && peut("partenaires.supprimer") && etat.db.partenaires.length > 1;
+  const doublons = peutFusionner ? doublonsPartenaire(p, etat.db.partenaires) : [];
+  const corriger = async (nom, ...args) => {
+    const m = await import("./corrections-partenaire.mjs");
+    m[nom](p, ...args);
+  };
+  const fusionner = (autre) => corriger("ouvrirFusionPartenaire", autre);
+  // Ces gestes apparaissent quand la base les connaît (migrations 340 à 343).
+  const gestes = [];
+  const geste = (noeud) => (noeud && ((noeud.hidden = true), gestes.push(noeud)), noeud);
+  if (ecrit || doublons.length || ailleurs) import("./corrections.mjs").then((m) => (m.chargerStyle(), gestes.forEach(m.montrerSiDisponible)), () => {});
   const bloc = (titre, ...contenu) => (contenu.flat().some(Boolean) ? h("section", { class: "bloc" }, h("h2", null, tr(titre)), ...contenu) : null);
   const ligne = (libelle, valeur) => (valeur ? h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(libelle)), h("span", null, valeur)) : null);
 
+  const ajouteTarif = ecrit && !estApporteur(p);
+  const brochure = !estApporteur(p) && assistantActif(reglages()) && DROITS_BROCHURE.every((d) => peut(d));
+  const reserve = moduleActif("reservations") && modeExcursions() && peut("dossiers.ecrire") && p.actif !== false && !estApporteur(p);
+  const nouveauTrajet = ecrit && moduleActif("trajets") && p.actif !== false && !estApporteur(p);
   const groupes = [...new Set(prestations.map((x) => x.groupe || nomFamille(x.famille)))];
   const tarifs = groupes.map((g) => {
     const lignes = prestations.filter((x) => (x.groupe || nomFamille(x.famille)) === g);
     return h("div", { class: "groupe-tarifs" }, h("h3", null, g), tableauPrestations(lignes, { avecPartenaire: false, apres: rafraichir, ordonnable: ecrit }));
   });
+  // Au-delà d'une douzaine de tarifs, on en trouve un en tapant : les lignes qui ne répondent pas se cachent, leur groupe avec elles.
+  const chercheTarif = prestations.length > 12 ? champCherche({ id: "pf-tarif", placeholder: tr("Nom, horaire, île"), libelle: tr("Rechercher un tarif"), surSaisie: (v) => {
+    const simple = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const mots = simple(v).split(/\s+/).filter(Boolean);
+    for (const groupe of tarifs) {
+      let visibles = 0;
+      for (const ligne of groupe.querySelectorAll("ul.cartes > li, tbody > tr")) {
+        const texte = simple(`${groupe.querySelector("h3").textContent} ${ligne.textContent}`);
+        ligne.hidden = !mots.every((m) => texte.includes(m));
+        if (!ligne.hidden) visibles++;
+      }
+      groupe.hidden = !visibles;
+    }
+  } }) : null;
 
   return h(
     "div",
@@ -277,11 +373,12 @@ export function fichePartenaire(id) {
     h(
       "div",
       { class: "entete" },
-      h("div", null, h("h1", null, p.nom), h("p", { class: "sous" }, [p.role, libelleCategorie(p)].filter(Boolean).join(" · "), p.nom_thai ? h("span", { class: "sous-ligne", lang: "th" }, p.nom_thai) : null)),
-      h("div", { class: "entete-actions" }, modeTaxi() || estApporteur(p) ? null : etatContrat(p), ecrit ? h("button", { class: "secondaire", type: "button", onclick: () => { const fermer = modal(tr("Modifier le partenaire"), formulairePartenaire(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier")) : null)
+      h("div", null, h("h1", null, p.nom), h("p", { class: "sous" }, [p.role, estApporteur(p) ? libelleCategorie(p) : nomType(typeDuPartenaire(p, typesPartenaires(reglages()))), zoneDe(p)].filter(Boolean).join(" · "), p.nom_thai ? h("span", { class: "sous-ligne", lang: "th" }, p.nom_thai) : null)),
+      h("div", { class: "entete-actions" }, modeTaxi() || estApporteur(p) ? null : etatContrat(p), reserve ? h("button", { class: "principal", type: "button", onclick: () => reserverChez(p, rafraichir) }, tr("Nouvelle réservation")) : null, ecrit ? h("button", { class: "secondaire", type: "button", onclick: () => { const fermer = modal(tr("Modifier le partenaire"), formulairePartenaire(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier")) : null)
     ),
     joindre,
     lienServices,
+    peutFusionner && doublons.length ? geste(h("div", { class: "bandeau-info cr-doublon" }, h("span", null, tr("Doublon possible : « {nom} » ({raison}).", { nom: doublons[0].partenaire.nom, raison: doublons[0].raison === "nom" ? tr("même nom") : tr("même numéro") })), h("button", { class: "secondaire petit", type: "button", onclick: () => fusionner(doublons[0].partenaire.id) }, tr("Fusionner les deux fiches")))) : null,
     p.actif === false ? h("div", { class: "bandeau-info" }, tr("Ce partenaire est masqué : ni lui, ni ses tarifs, ni ses trajets ne sont proposés pour les nouvelles saisies. Les services déjà enregistrés, leurs factures et leurs vouchers ne changent pas."), ecrit ? h("div", { class: "actions gauche" }, h("button", { class: "principal petit", type: "button", onclick: () => basculerPartenaire(p, true, rafraichir) }, tr("Réactiver ce partenaire"))) : null) : null,
     zoneDu,
     h(
@@ -352,8 +449,9 @@ export function fichePartenaire(id) {
               ecrit && !modeTaxi() ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: () => { const fermer = modal(tr("Pickups et points d'embarquement"), formulaireEmbarquementPickup(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier les pickups"))) : null
             )
           : null,
+        champsDeLaFiche.length || agesDeLaFiche ? h("section", { class: "bloc" }, h("h2", null, tr("Informations")), agesDeLaFiche ? h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr("Âges")), h("span", null, agesDeLaFiche)) : null, champsDeLaFiche.map(([k, v]) => h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, k), h("span", null, v)))) : null,
         p.notes ? bloc(N_("Notes"), paragraphes(p.notes)) : null,
-        trajets.length && moduleActif("trajets") ? bloc(N_("Trajets"), h("p", null, pluriel(trajetsActifs.length, N_("{n} trajet proposé"), N_("{n} trajets proposés")), trajets.length > trajetsActifs.length ? [", ", pluriel(trajets.length - trajetsActifs.length, N_("{n} masqué"), N_("{n} masqués"))] : "", ". ", h("a", { href: `#/trajets?partenaire=${p.id}${trajets.length > trajetsActifs.length ? "&masques=1" : ""}` }, tr("Voir les trajets")))) : null
+        (trajets.length && moduleActif("trajets")) || nouveauTrajet ? bloc(N_("Trajets"), trajets.length ? h("p", null, pluriel(trajetsActifs.length, N_("{n} trajet proposé"), N_("{n} trajets proposés")), trajets.length > trajetsActifs.length ? [", ", pluriel(trajets.length - trajetsActifs.length, N_("{n} masqué"), N_("{n} masqués"))] : "", ". ", h("a", { href: `#/trajets?partenaire=${p.id}${trajets.length > trajetsActifs.length ? "&masques=1" : ""}` }, tr("Voir les trajets"))) : h("p", { class: "vide-court" }, tr("Aucun trajet. Un trajet donne le départ, l'arrivée, l'heure et le prix d'un transfert.")), nouveauTrajet ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./trajets.mjs")).ouvrirTrajet({ partenaire_id: p.id }, rafraichir) }, tr("Nouveau trajet"))) : null) : null
       )
     ),
     h(
@@ -363,15 +461,17 @@ export function fichePartenaire(id) {
         "div",
         { class: "entete petit-entete" },
         h("h2", null, tr("Tarifs")),
-        // Sans bouton, pas de bloc d'actions (une section repliable sur téléphone cache alors l'en-tête vide).
-        (assistantActif(reglages()) && DROITS_BROCHURE.every((d) => peut(d))) || ecrit ? h(
+        // Sans bouton, pas de bloc d'actions (une section repliable sur téléphone cache alors l'en-tête vide). Un apporteur ne vend rien.
+        brochure || ajouteTarif ? h(
           "span",
           { class: "entete-actions" },
           // Importer une brochure (assistant allumé, droit « Modifier les prix de vente ») : tarifs et horaires lus sur la brochure, à cocher.
-          assistantActif(reglages()) && DROITS_BROCHURE.every((d) => peut(d)) ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./brochure.mjs")).ouvrirImportBrochure(p, rafraichir) }, tr("Importer une brochure")) : null,
-          ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ partenaire_id: p.id }, rafraichir) }, tr("Nouvelle prestation")) : null
+          brochure ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./brochure.mjs")).ouvrirImportBrochure(p, rafraichir) }, tr("Importer une brochure")) : null,
+          ajouteTarif ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ partenaire_id: p.id }, rafraichir) }, tr("Nouvelle prestation")) : null,
+          ecrit && prestations.length > 1 ? geste(h("a", { class: "bouton secondaire petit", href: `#/tarifs?partenaire=${p.id}&choisir=1` }, tr("Modifier plusieurs"))) : null
         ) : null
       ),
+      chercheTarif,
       prestations.length ? tarifs : h("p", { class: "vide-court" }, tr("Aucun tarif enregistré pour ce partenaire."))
     ),
     h(
@@ -380,10 +480,12 @@ export function fichePartenaire(id) {
       h("div", { class: "entete petit-entete" }, h("h2", null, tr("À régler avec ce partenaire")), peut("taches.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => nouvelleTache(p, rafraichir) }, tr("Nouvelle tâche")) : null),
       taches.length ? listeTaches(taches, { avecDossier: false }) : h("p", { class: "vide-court" }, tr("Rien en attente. Les points à clarifier avec le partenaire s'ajoutent ici comme des tâches."))
     ),
-    ecrit || peut("partenaires.supprimer")
+    ecrit || peut("partenaires.supprimer") || ailleurs
       ? h(
           "div",
-          { class: "zone-danger" },
+          { class: "zone-danger cr-liens" },
+          ailleurs ? geste(h("button", { class: "lien", type: "button", onclick: () => corriger("ouvrirDeplacerPartenaire") }, tr("Changer d'entreprise"))) : null,
+          peutFusionner ? geste(h("button", { class: "lien", type: "button", onclick: () => fusionner(null) }, tr("Fusionner avec une autre fiche"))) : null,
           ecrit && p.actif !== false ? h("button", { class: "lien", type: "button", onclick: () => basculerPartenaire(p, false, rafraichir) }, tr("Masquer ce partenaire")) : null,
           peut("partenaires.supprimer") ? h("button", { class: "lien danger-texte", type: "button", onclick: () => supprimerPartenaire(p, prestations, trajets, rafraichir) }, tr("Supprimer ce partenaire")) : null
         )
@@ -412,12 +514,20 @@ async function supprimerPartenaire(p, prestations, trajets, apres) {
     return;
   }
   const taches = etat.db.taches.filter((t) => t.partenaire_id === p.id).length;
-  const message = tr("Supprimer définitivement « {nom} » ? Partent avec lui : {tarifs}, {trajets}, leurs prix nets, ses coordonnées bancaires et ses commissions. {taches} Aucun service n'est enregistré avec lui. Cette suppression ne peut pas être annulée : pour le garder sans le proposer, masquez-le.", { nom: p.nom, tarifs: pluriel(prestations.length, N_("{n} tarif"), N_("{n} tarifs")), trajets: pluriel(trajets.length, N_("{n} trajet"), N_("{n} trajets")), taches: taches ? pluriel(taches, N_("Sa tâche reste, sans partenaire."), N_("Ses {n} tâches restent, sans partenaire.")) : "" });
-  if (!(await confirmer(message, tr("Supprimer définitivement"), true))) return;
+  const partent = { nom: p.nom, tarifs: pluriel(prestations.length, N_("{n} tarif"), N_("{n} tarifs")), trajets: pluriel(trajets.length, N_("{n} trajet"), N_("{n} trajets")), taches: taches ? pluriel(taches, N_("{n} tâche reste, sans partenaire."), N_("Ses {n} tâches restent, sans partenaire.")) : "" };
+  const { corbeilleDisponible, toastSupprime } = await import("./corrections.mjs");
+  const recuperable = await corbeilleDisponible();
+  const message = recuperable
+    ? tr("Supprimer « {nom} » ? Partent avec lui : {tarifs}, {trajets}, leurs prix nets, ses coordonnées bancaires et ses commissions. {taches} Aucun service n'est enregistré avec lui. Vous pourrez le récupérer pendant 90 jours dans la corbeille des partenaires.", partent)
+    : tr("Supprimer définitivement « {nom} » ? Partent avec lui : {tarifs}, {trajets}, leurs prix nets, ses coordonnées bancaires et ses commissions. {taches} Aucun service n'est enregistré avec lui. Cette suppression ne peut pas être annulée : pour le garder sans le proposer, masquez-le.", partent);
+  if (!(await confirmer(message, recuperable ? tr("Supprimer") : tr("Supprimer définitivement"), true))) return;
   try {
     await supprimer("partenaires", p.id);
-    toast(tr("Partenaire supprimé."));
+    // La base a effacé ses tarifs et ses trajets avec lui : la copie en mémoire suit.
+    await recharger();
     naviguer("#/partenaires");
+    if (recuperable) toastSupprime(tr("Partenaire supprimé."), p.id, () => naviguer(`#/partenaire/${p.id}`));
+    else toast(tr("Partenaire supprimé."));
   } catch (err) {
     toast(tr("Suppression impossible : {message}", { message: err.message }), true);
   }
@@ -465,8 +575,30 @@ export function detailPrestation(x) {
   const items = [[N_("Horaires"), d.horaires], [N_("Durée"), d.duree], [N_("Capacité"), d.capacite], [N_("Bateau"), d.bateau], [N_("Pour qui"), d.qui], [N_("Inclus"), d.inclus], [N_("Frais de parc"), d.parc], [N_("Conditions"), d.conditions], [N_("Remarque"), d.note], [N_("Moteur"), d.moteur], [N_("Montant en thaï"), d.montant_thai], [N_("Prix affiché"), d.vente_texte]].filter(([, v]) => v !== undefined && v !== null && v !== "");
   if (d.enfant !== undefined) items.push([N_("Enfant"), prix(d.enfant) + (d.thai_adulte ? tr(" (tarif thaï {adulte} adulte, {enfant} enfant)", { adulte: prix(d.thai_adulte), enfant: prix(d.thai_enfant) }) : "")]);
   if (d.partenaires) items.push([N_("Concerne"), d.partenaires]);
-  if (!items.length) return null;
-  return h("details", { class: "detail-prestation" }, h("summary", null, tr("Détail")), items.map(([k, v]) => h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(k)), h("span", null, paragraphes(String(v))))));
+  const ages = texteAges(agesDuTarif(x, partenaireDe(x.partenaire_id)));
+  if (ages) items.push([N_("Âges"), ages]);
+  const periodes = lignesPeriodes(x);
+  if (periodes.length) items.push([N_("Périodes et groupes"), periodes.join("\n")]);
+  // Les champs de l'agence gardent leur libellé, sans traduction.
+  const propres = lignesLecture("tarif", x);
+  if (!items.length && !propres.length) return null;
+  return h("details", { class: "detail-prestation" }, h("summary", null, tr("Détail")), [...items.map(([k, v]) => [tr(k), v]), ...propres].map(([k, v]) => h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, k), h("span", null, paragraphes(String(v))))));
+}
+
+// Les périodes et les paliers d'un tarif, une phrase chacun.
+function lignesPeriodes(x) {
+  const enfant = (v) => (nombrePrix(v) === null ? "" : `, ${tr("enfant {prix}", { prix: prix(v) })}`);
+  const palier = (t) => `${pluriel(Number(t.de), N_("à partir de {n} personne"), N_("à partir de {n} personnes"))} : ${nombrePrix(t.prix) === null ? tr("prix habituel") : prix(t.prix)}${enfant(t.enfant)}`;
+  return [
+    ...saisonsDe(x).map((s) => [`${s.nom ? `${s.nom}, ` : ""}${datesDePeriode(s)} : ${nombrePrix(s.prix) === null ? tr("prix habituel") : prix(s.prix)}${enfant(s.enfant)}`, ...paliersDe(s).map(palier)].join(", ")),
+    ...paliersDe(x.details).map(palier),
+  ];
+}
+// Le prix d'aujourd'hui quand une période en cours change le prix habituel : « Haute saison : 1 800 ».
+export function mentionAujourdhui(x, montant = prix) {
+  const jour = tarifAu(x, { date: jourLocal() });
+  if (jour === x || jour.prix_vente === null || jour.prix_vente === undefined || Number(jour.prix_vente) === Number(x.prix_vente ?? NaN)) return "";
+  return `${mentionDuJour(x, { date: jourLocal() })} : ${montant(jour.prix_vente)}`;
 }
 
 export function tableauPrestations(lignes, { avecPartenaire = true, apres = () => {}, ordonnable = false } = {}) {
@@ -486,7 +618,8 @@ export function tableauPrestations(lignes, { avecPartenaire = true, apres = () =
   const detail = detailPrestation;
 
   const modif = (x) => (ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation(x, apres) }, tr("Modifier")) : null);
-  const sousTexte = (x) => [x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, libelleUnite(x.unite), x.sur_place ? tr("à payer sur place") : ""].filter(Boolean).join(" · ");
+  const nomGenre = (x) => (genresProposes(genresService(reglages())).find((g) => g.cle === (x.details || {}).genre) || {}).nom;
+  const sousTexte = (x) => [nomGenre(x), x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, libelleUnite(x.unite), x.sur_place ? tr("à payer sur place") : "", resumeVariantes(x), mentionAujourdhui(x)].filter(Boolean).join(" · ");
   return [
     cartes(lignes, (x, i) => {
       const n = nets ? netPrestation(x) : null;
@@ -571,6 +704,32 @@ function ligneTelephone(t = {}) {
   };
 }
 
+// Réserver chez ce partenaire : on choisit d'abord le dossier (en tapant le nom du client), puis le formulaire de réservation s'ouvre
+// avec le partenaire déjà mis.
+async function reserverChez(p, apres) {
+  const dossiers = etat.db.dossiers.filter((d) => !d.annule && d.entite_id === etat.entiteId).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  if (!dossiers.length) return toast(tr("Aucun dossier ouvert : créez d'abord le dossier du client."), true);
+  const { formulaireReservation } = await import("./reservations.mjs");
+  const choix = h("select", { id: "rp-dossier" }, h("option", { value: "" }, tr("Choisir le dossier")), dossiers.map((d) => h("option", { value: d.id }, [nomClient(clientParId(d.client_id)), d.ref, d.date_depart ? formatDate(d.date_depart) : ""].filter(Boolean).join(" · "))));
+  const fermer = modal(
+    tr("Nouvelle réservation chez {nom}", { nom: p.nom }),
+    h("form", {
+      class: "modal-corps",
+      onsubmit: (e) => {
+        e.preventDefault();
+        const d = dossiers.find((x) => x.id === choix.value);
+        if (!d) return erreurChamp(choix, tr("Choisissez le dossier."));
+        fermer();
+        const formulaire = formulaireReservation({ dossier_id: d.id, partenaire_id: p.id, date_service: d.date_depart || "" }, () => (suite(), apres()));
+        formulaire.querySelector("#r-part").dispatchEvent(new Event("change"));
+        const suite = modal(tr("Nouvelle réservation"), formulaire, { brouillon: `reservation-nouvelle:${d.id}:${p.id}` });
+      },
+    },
+    champ(tr("Dossier"), choix),
+    h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Continuer"))))
+  );
+}
+
 // « Nouveau partenaire » : le bouton de la liste, la palette « / » et la touche « n » (coque-actions.mjs).
 export function ouvrirNouveauPartenaire() {
   if (!peut("partenaires.ecrire") || document.querySelector(".modal-fond")) return;
@@ -584,10 +743,21 @@ export function formulairePartenaire(p, apres) {
   const ct = p.contrat || {};
   const nom = h("input", { id: "p-nom", value: p.nom || "", required: true });
   const nomThai = h("input", { id: "p-thai", value: p.nom_thai || "", lang: "th" });
-  const categorie = h("input", { id: "p-cat", value: p.categorie || "", list: "p-cats", placeholder: tr("Excursions bateaux, Ferries et speedboats…") });
-  const cats = h("datalist", { id: "p-cats" }, [...new Set(etat.db.partenaires.map((x) => x.categorie).filter(Boolean))].map((x) => h("option", { value: x })));
-  const groupe = h("select", { id: "p-groupe" }, GROUPES.map(([v, l]) => h("option", { value: v }, tr(l))));
-  groupe.value = GROUPES.some(([v]) => v === p.groupe) ? p.groupe : "autre";
+  // Le type est celui de la liste de l'agence ; la zone dit où le partenaire travaille.
+  const types = typesPartenaires(reglages());
+  const NOUVEAU = "__nouveau";
+  const peutCreerType = peut("reglages.ecrire");
+  const groupe = h("select", { id: "p-groupe" }, types.map((t) => h("option", { value: t.cle }, nomType(t))), peutCreerType ? h("option", { value: NOUVEAU }, tr("Nouveau type…")) : null);
+  groupe.value = typeDuPartenaire(p, types).cle;
+  const nomNouveau = h("input", { id: "p-type-nom", maxlength: LONGUEUR_NOM_TYPE, placeholder: tr("Plongée, Spa, Location de scooters…") });
+  const blocNouveau = champ(tr("Nom du nouveau type"), nomNouveau);
+  blocNouveau.hidden = true;
+  groupe.addEventListener("change", () => {
+    blocNouveau.hidden = groupe.value !== NOUVEAU;
+    if (!blocNouveau.hidden) nomNouveau.focus();
+  });
+  const zone = h("input", { id: "p-zone", value: zoneDe(p), list: "p-zones", maxlength: 60, placeholder: tr("Île, ville, région…") });
+  const zones = h("datalist", { id: "p-zones" }, zonesDe(etat.db.partenaires).map((z) => h("option", { value: z })));
   const role = h("input", { id: "p-role", value: p.role || "", placeholder: tr("Ce que fait ce partenaire, en une ligne") });
   const personne = h("input", { id: "p-personne", value: c.personne || "" });
   const tels = lignesRepetees((c.telephones || []).length ? c.telephones : [{}], ligneTelephone, { ajouter: tr("Ajouter un numéro") });
@@ -633,25 +803,57 @@ export function formulairePartenaire(p, apres) {
   const taxiDefaut = h("input", { id: "p-taxi-defaut", type: "checkbox", checked: !!p.taxi_defaut });
   const taxi = modeTaxi();
   // Apporteur d'affaires (migration 68) : la catégorie « apporteur », Secret et Taxi seulement.
-  const apporteur = apporteursActifs() ? h("input", { id: "p-apporteur", type: "checkbox", checked: estApporteur(p), onchange: () => (categorie.disabled = apporteur.checked) }) : null;
-  if (apporteur) categorie.disabled = apporteur.checked;
+  const apporteur = apporteursActifs() ? h("input", { id: "p-apporteur", type: "checkbox", checked: estApporteur(p),  }) : null;
   const erreur = h("p", { class: "erreur-form", role: "alert" });
-  return h(
+  // Âges du partenaire : ceux de ses tarifs qui n'en disent pas d'autres.
+  const ageEnfant = h("input", { id: "p-age-enfant", inputmode: "numeric", autocomplete: "off", value: (r.ages || {}).enfant_max ?? "" });
+  const ageGratuit = h("input", { id: "p-age-gratuit", inputmode: "numeric", autocomplete: "off", value: (r.ages || {}).gratuit_sous ?? "" });
+  // Les champs ajoutés par l'agence.
+  const fiche = saisieFiche("partenaire", p);
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
       onsubmit: async (e) => {
         e.preventDefault();
         erreur.textContent = "";
+        const ages = lireAges(ageEnfant.value, ageGratuit.value);
+        if (ages.erreur) {
+          erreur.textContent = ages.erreur === "ordre" ? tr("La gratuité s'arrête avant l'âge enfant : vérifiez les deux âges.") : tr("Un âge est un nombre entier d'années.");
+          return (ages.erreur === "ordre" ? ageGratuit : ageEnfant).focus();
+        }
+        const champs = fiche.lire();
+        if (!champs) return;
         const telephones = tels.valeurs().filter((t) => t.numero || t.libelle);
         if (telephones.some((t) => !t.numero)) return (erreur.textContent = tr("Un numéro de téléphone est vide : remplissez-le ou retirez la ligne."));
+        // « Nouveau type… » : il entre dans la liste de l'agence avant la fiche.
+        const actuels = typesPartenaires(reglages());
+        let listeTypes = actuels;
+        let cleType = groupe.value;
+        if (cleType === NOUVEAU) {
+          const nomType_ = nomNouveau.value.trim();
+          if (!nomType_) return erreurChamp(nomNouveau, tr("Donnez un nom au type."));
+          const deja = actuels.find((t) => nomType(t).toLowerCase() === nomType_.toLowerCase());
+          cleType = deja ? deja.cle : nouvelleCleType(actuels);
+          if (!deja) {
+            listeTypes = [...actuels.slice(0, -1), { cle: cleType, nom: nomType_, route: false }, actuels[actuels.length - 1]];
+            try {
+              await (await import("./types-partenaires.mjs")).enregistrerTypes(listeTypes);
+            } catch (err) {
+              return toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+            }
+          }
+        }
+        const estUnApporteur = !!(apporteur && apporteur.checked);
+        const base = estApporteur(p) ? { ...p, categorie: "" } : p;
+        const suivi = estUnApporteur ? null : suiviCategorie(base, p.id ? typeDuPartenaire(p, listeTypes) : null, listeTypes.find((t) => t.cle === cleType));
         const valeurs = {
           nom: nom.value.trim(),
           nom_thai: nomThai.value.trim(),
-          categorie: apporteur && apporteur.checked ? CATEGORIE_APPORTEUR : apporteur && estApporteur(p) && categorie.value.trim() === CATEGORIE_APPORTEUR ? "" : categorie.value.trim(),
-          groupe: groupe.value,
+          groupe: cleType,
+          categorie: estUnApporteur ? CATEGORIE_APPORTEUR : suivi ? suivi.categorie : base.categorie || "",
           role: role.value.trim(),
-          contact: { ...c, personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
+          contact: { ...(suivi ? suivi.contact : c), zone: zone.value.trim(), personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
           // Taxi : le client paie toujours le chauffeur, le menu n'y est pas montré et le mode enregistré ne change pas (audit n° 55).
           regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim(), checkin_voucher_fr: taxi ? r.checkin_voucher_fr : checkinVoucherFr.value.trim() || undefined, checkin_passeport_fr: taxi ? r.checkin_passeport_fr : checkinPasseportFr.value.trim() || undefined },
           contrat: { ...ct, statut: statut.value.trim(), saison: saison.value.trim(), validite: validite.value.trim(), etat: etatC.value || undefined, fin: fin.value || null, documents: documents.value.split(",").map((x) => x.trim()).filter(Boolean) },
@@ -664,6 +866,11 @@ export function formulairePartenaire(p, apres) {
           tarif_zone: tarifZone.checked,
           taxi_defaut: taxi ? taxiDefaut.checked : !!p.taxi_defaut,
         };
+        // Sans âge ni champ rempli, les clés n'existent pas.
+        if (ages.valeurs) valeurs.regles.ages = ages.valeurs;
+        else delete valeurs.regles.ages;
+        if (Object.keys(champs).length) valeurs.contact.champs = champs;
+        else delete valeurs.contact.champs;
         try {
           const res = p.id ? await modifier("partenaires", p.id, { ...valeurs, updated_at: new Date().toISOString() }) : await inserer("partenaires", { ...valeurs, ordre: Math.max(0, ...etat.db.partenaires.map((x) => x.ordre || 0)) + 1 });
           toast(tr("Partenaire enregistré."));
@@ -673,8 +880,10 @@ export function formulairePartenaire(p, apres) {
         }
       },
     },
-    h("div", { class: "grille-form" }, champ(tr("Nom"), nom), thaiPresent() || p.nom_thai ? champ(tr("Nom en thaï"), nomThai) : null, champ(tr("Catégorie"), categorie), cats, champ(tr("Groupe"), groupe)),
+    !p.id && entitesAccessibles().length > 1 ? h("p", { class: "aide" }, tr("Cette fiche sera créée dans {entreprise}.", { entreprise: (etat.brut.entites.find((e) => e.id === etat.entiteId) || {}).nom })) : null,
+    h("div", { class: "grille-form" }, champ(tr("Nom"), nom), thaiPresent() || p.nom_thai ? champ(tr("Nom en thaï"), nomThai) : null, champ(tr("Type"), groupe), blocNouveau, champ(tr("Zone"), zone), zones),
     champ(tr("Rôle"), role),
+    fiche.noeud,
     apporteur ? h("label", { class: "case", for: "p-apporteur" }, apporteur, tr("Apporteur d'affaires : envoie des clients (travel planner, agence)")) : null,
     h("h3", null, tr("Contact")),
     h("div", { class: "grille-form" }, champ(tr("Personne"), personne), champ(tr("E-mails, séparés par des virgules"), emails), linePresent() || c.line ? champ(tr("Line"), line) : null, champ(tr("Site"), web)),
@@ -683,6 +892,7 @@ export function formulairePartenaire(p, apres) {
     h("div", { class: "grille-form" }, champ(tr("Adresse"), adresse), taxi ? null : champ(tr("Embarcadère ou point de départ"), embarcadere), champ(tr("Licence"), licence)),
     h("h3", null, tr("Règles")),
     taxi ? null : champ(tr("Règlement par les clients"), mode, tr("Les nouveaux services de ce partenaire prennent ce mode. Chaque service peut ensuite être changé d'un tap.")),
+    h("div", { class: "grille-form compacte" }, champ(tr("Tarif enfant jusqu'à (ans, compris)"), ageEnfant), champ(tr("Gratuit en dessous de (ans)"), ageGratuit)),
     h("div", { class: "grille-form" }, champ(tr("Annulation"), annulation), champ(tr("Enfants, une règle par ligne"), enfants), taxi ? null : champ(tr("Check-in, une règle par ligne"), checkin), taxi ? null : champ(tr("Consigne de check-in sur le voucher (anglais)"), checkinVoucher, tr("Imprimée telle quelle sur le voucher du client. Quelques lignes au plus.")), taxi ? null : champ(tr("Consigne de check-in sur le voucher (français)"), checkinVoucherFr, tr("Pour les vouchers français. Vide : le voucher français imprime la consigne anglaise telle quelle."))),
     h(
       "div",
@@ -704,6 +914,8 @@ export function formulairePartenaire(p, apres) {
     erreur,
     h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
+  appliquerFormulaire("partenaire", noeud, { nouveau: !p.id, fournis: champsFournis("partenaire", p) });
+  return noeud;
 }
 
 // Points d'embarquement et grilles de pickup du partenaire (audit n° 8). Une grille : un titre, ses départs (colonnes) et, pour chaque zone,
@@ -832,6 +1044,18 @@ export function formulairePrestation(x, apres, options = {}) {
   partenaire.value = x.partenaire_id && actuel ? x.partenaire_id : x.id || options.copie ? AUCUN : "";
   const famille = h("select", { id: "x-famille" }, FAMILLES.map(([v, l]) => h("option", { value: v }, tr(l))));
   famille.value = familleInitiale(x, taxi);
+  // Genre de service de l'agence : il donne la famille et l'unité, et dira quelles informations demander à la réservation.
+  const NOUVEAU_GENRE = "__nouveau";
+  const selGenre = h("select", { id: "x-genre" });
+  const remplirGenres = (cle) => {
+    selGenre.replaceChildren(h("option", { value: "" }, tr("Aucun genre particulier")), ...genresProposes(genresService(reglages())).map((g) => h("option", { value: g.cle }, g.nom)), ...(peut("reglages.ecrire") ? [h("option", { value: NOUVEAU_GENRE }, tr("Nouveau genre…"))] : []));
+    selGenre.value = genresProposes(genresService(reglages())).some((g) => g.cle === cle) ? cle : "";
+  };
+  remplirGenres(d.genre || "");
+  let genreAvant = selGenre.value;
+  // Le modèle de voucher de ce tarif (14.12.2026) : choisi ici, il n'est plus deviné d'après les mots du libellé ou du partenaire.
+  const avecModele = modeExcursions() && !taxi;
+  const selModele = h("select", { id: "x-modele" });
   const groupe = h("input", { id: "x-groupe", value: x.groupe || "", list: "x-groupes", placeholder: tr("Excursions en groupe, Minivan privé…") });
   const groupes = h("datalist", { id: "x-groupes" }, [...new Set(etat.db.prestations.map((p) => p.groupe).filter(Boolean))].map((g) => h("option", { value: g })));
   const libelle = h("input", { id: "x-lib", value: x.libelle || "", required: true });
@@ -911,38 +1135,148 @@ export function formulairePrestation(x, apres, options = {}) {
             ? tr("Vide : les enfants paient le prix adulte.")
             : tr("Les enfants ont leur ligne à ce prix sur la facture.");
   };
+  // « Automatique » dit ce que ce serait : le modèle du genre, sinon celui que les mots du tarif donnent.
+  const majModele = () => {
+    if (!avecModele) return;
+    const garde = selModele.childNodes.length ? selModele.value : d.modele_voucher || "";
+    const essai = { famille: famille.value, unite: unite.value, groupe: groupe.value.trim(), libelle: libelle.value.trim(), details: selGenre.value ? { genre: selGenre.value } : {} };
+    const auto = essai.libelle || essai.groupe ? typeVoucherDeduit({ libelle: essai.libelle, details: {} }, essai, partenaireDe(partenaire.value && partenaire.value !== AUCUN ? partenaire.value : null), null, genresService(reglages())) : null;
+    selModele.replaceChildren(h("option", { value: "" }, auto ? tr("Automatique : {modele}", { modele: TITRES_VOUCHER[auto] }) : tr("Automatique")), ...MODELES_VOUCHER.map((m) => h("option", { value: m }, TITRES_VOUCHER[m])), h("option", { value: SANS_VOUCHER }, tr("Pas de voucher")));
+    selModele.value = garde;
+  };
+  for (const c of [famille, groupe, libelle, unite, partenaire, selGenre]) c.addEventListener("change", majModele);
   famille.addEventListener("change", majSurPlace);
+  const suivreGenre = () => {
+    const g = genresService(reglages()).find((y) => y.cle === selGenre.value);
+    genreAvant = selGenre.value;
+    if (!g) return;
+    famille.value = g.base;
+    famille.dispatchEvent(new Event("change"));
+    if (!unite.disabled && !x.id) (unite.value = g.unite), unite.dispatchEvent(new Event("change"));
+  };
+  selGenre.addEventListener("change", async () => {
+    if (selGenre.value !== NOUVEAU_GENRE) return suivreGenre();
+    selGenre.value = genreAvant;
+    const { ouvrirGenresService } = await import("./genres-service.mjs");
+    ouvrirGenresService({ ajouter: true, apres: (cle) => (remplirGenres(cle || genreAvant), suivreGenre()) });
+  });
   partenaire.addEventListener("change", majSurPlace);
   unite.addEventListener("change", majSurPlace);
   prixEnfant.addEventListener("input", majSurPlace);
   majSurPlace();
+  majModele();
+  // Âges : jusqu'où le prix enfant, sous quel âge c'est gratuit. Vides : ceux du partenaire.
+  const agesPartenaire = () => texteAges(agesDuTarif(null, partenaireDe(partenaire.value && partenaire.value !== AUCUN ? partenaire.value : null)));
+  const ageEnfant = h("input", { id: "x-age-enfant", inputmode: "numeric", autocomplete: "off", value: (d.ages || {}).enfant_max ?? "" });
+  const ageGratuit = h("input", { id: "x-age-gratuit", inputmode: "numeric", autocomplete: "off", value: (d.ages || {}).gratuit_sous ?? "" });
+  const aideAges = h("p", { class: "aide" });
+  const majAges = () => (aideAges.textContent = agesPartenaire() ? tr("Vides : les âges du partenaire ({ages}).", { ages: agesPartenaire() }) : tr("Ils s'affichent à la saisie d'un service."));
+  partenaire.addEventListener("change", majAges);
+  majAges();
+  // Prix par saison et selon le groupe (views/tarif-periodes.mjs).
+  const commeSaisi = () => ({ ...x, id: x.id || "neuf", unite: unite.value, partenaire_id: partenaire.value === AUCUN ? null : partenaire.value || null, famille: famille.value, groupe: groupe.value.trim(), libelle: libelle.value });
+  const variantes = editeurVariantes({
+    x, net: n, nets, fige: prixFige,
+    unite: () => unite.value,
+    autres: [...etat.db.prestations].sort((a, b) => (b.partenaire_id === x.partenaire_id) - (a.partenaire_id === x.partenaire_id) || a.libelle.localeCompare(b.libelle)),
+    supplement: () => prestationSupplement(commeSaisi(), etat.db.prestations),
+    netDe: (p) => (nets ? netPrestation(p) : null),
+    base: () => ({ prix: prixVente.value, enfant: prixEnfant.value, net: net.value, netEnfant: netEnfant.value }),
+    devise: () => reglages().devise,
+    ajd: jourLocal(),
+  });
+  unite.addEventListener("change", () => variantes.majUnite());
+  for (const c of [prixVente, prixEnfant, net, netEnfant]) c.addEventListener("input", () => variantes.majBase());
+  const fiche = saisieFiche("tarif", x);
   const erreur = h("p", { class: "erreur-form", role: "alert" });
-  const valeursSaisies = () => {
+  // `lu` : ce que rendent les périodes, les âges et les champs de l'agence (lireAutres).
+  const valeursSaisies = (lu) => {
     // Prix enfant grisé (tarif ni par personne ni par adulte) : il ne s'enregistre pas, plutôt que de rester caché en base.
     const nombres = { enfant: prixEnfant.disabled ? null : nombreOuNul(prixEnfant.value), thai_adulte: nombreOuNul(thaiAdulte.value), thai_enfant: nombreOuNul(thaiEnfant.value) };
     const details = { ...d, horaires: horaires.value.trim(), duree: duree.value.trim(), capacite: capacite.value.trim(), qui: qui.value.trim(), bateau: bateau.value.trim(), parc: parc.value.trim(), moteur: moteur.value.trim(), montant_thai: montantThai.value.trim(), inclus: inclus.value.trim(), conditions: conditions.value.trim(), note: note.value.trim() };
     // Les nombres vides disparaissent des détails (un « 0 » reste : prix enfant gratuit). Les textes vides absents au départ ne s'ajoutent pas.
     for (const [k, v] of Object.entries(nombres)) if (v === null) delete details[k]; else details[k] = v;
     for (const k of ["duree", "qui", "bateau", "parc", "moteur", "montant_thai"]) if (details[k] === "" && !(k in d)) delete details[k];
+    if (selGenre.value && selGenre.value !== NOUVEAU_GENRE) details.genre = selGenre.value;
+    else delete details.genre;
+    // Le modèle de voucher : sans la liste (taxi, agence), ce qui est enregistré reste.
+    if (avecModele) {
+      if (selModele.value) details.modele_voucher = selModele.value;
+      else delete details.modele_voucher;
+    }
     // Libellé français (V3) : seulement quand il est rempli.
     if (libelleFr.value.trim()) details.libelle_fr = libelleFr.value.trim();
     else delete details.libelle_fr;
+    // Sans période ni palier, ces clés n'existent pas. Sans le droit des prix, ceux d'avant restent tels quels.
+    delete details.saisons;
+    delete details.paliers;
+    Object.assign(details, prixFige ? { ...(x.id && d.saisons ? { saisons: d.saisons } : {}), ...(x.id && d.paliers ? { paliers: d.paliers } : {}) } : lu.variantes.details);
+    if (lu.ages) details.ages = lu.ages;
+    else delete details.ages;
+    if (lu.champs && Object.keys(lu.champs).length) details.champs = lu.champs;
+    else delete details.champs;
     return { partenaire_id: partenaire.value === AUCUN ? null : partenaire.value, famille: famille.value, groupe: groupe.value.trim(), libelle: libelle.value.trim(), libelle_en: libelleEn.value.trim(), prix_vente: nombreOuNul(prixVente.value), unite: unite.value, sur_place: surPlacePossible(famille.value) && surPlace.checked, actif: actif.checked, details };
   };
   const ecrit = peut("partenaires.ecrire");
+  // Périodes, âges, champs de l'agence : null quand l'un ne se lit pas (sa raison est à l'écran).
+  const lireAutres = () => {
+    const lues = variantes.lire();
+    if (!lues) return null;
+    const ages = lireAges(ageEnfant.value, ageGratuit.value);
+    if (ages.erreur) {
+      erreur.textContent = ages.erreur === "ordre" ? tr("La gratuité s'arrête avant l'âge enfant : vérifiez les deux âges.") : tr("Un âge est un nombre entier d'années.");
+      return (ages.erreur === "ordre" ? ageGratuit : ageEnfant).focus(), null;
+    }
+    const champs = fiche.lire();
+    if (!champs) return null;
+    return { variantes: lues, ages: ages.valeurs, champs };
+  };
+  // Les nets des périodes et des paliers vont dans la ligne de nets, sans toucher à ce qu'elle porte d'autre.
+  const detailsNets = (lu) => {
+    const d2 = { ...((n && n.details) || {}) };
+    delete d2.saisons;
+    delete d2.paliers;
+    return Object.assign(d2, lu.variantes.netDetails);
+  };
+  const aDesNetsVariables = (d2) => !!(d2 && (d2.saisons || d2.paliers));
+  // Le supplément par personne en plus reçoit les mêmes périodes, sur son propre tarif.
+  const enregistrerSupplement = async (res, lu) => {
+    const sup = lu.variantes.supplement && !prixFige ? prestationSupplement(res, etat.db.prestations) : null;
+    if (!sup) return;
+    const netSup = nets ? netPrestation(sup) : null;
+    const suite = periodesDuSupplement(sup, netSup, lu.variantes.supplement, [...lu.variantes.departIds], { nets });
+    if (!suite) return;
+    try {
+      const details = { ...(sup.details || {}), saisons: suite.saisons };
+      if (!suite.saisons.length) delete details.saisons;
+      await modifier("prestations", sup.id, { details, updated_at: new Date().toISOString() });
+      if (nets && (netSup || suite.netSaisons.length)) {
+        const dn = { ...((netSup && netSup.details) || {}), saisons: suite.netSaisons };
+        if (!suite.netSaisons.length) delete dn.saisons;
+        await enregistrerLie("prestations_nets", "prestation_id", sup.id, { details: dn });
+      }
+    } catch (err) {
+      toast(tr("Le tarif est enregistré, mais pas le supplément « {libelle} » : {message}", { libelle: sup.libelle, message: err.message }), true);
+    }
+  };
   const montants = [prixVente, prixEnfant, net, netEnfant, thaiAdulte, thaiEnfant];
   const depart = new Map(montants.map((c) => [c, c.value]));
   // Dans un bloc masqué (propriété hidden d'un parent, comme le pose le navigateur).
   const masque = (c) => { for (let n = c; n; n = n.parentElement) if (n.hidden) return true; return false; };
+  // Les réglages de l'agence sur ce formulaire (« Personnaliser »), posés une fois le formulaire construit.
+  let ecran = null;
   // Enregistre la fiche ; rend la prestation enregistrée, ou null (erreur dite à la personne).
   const enregistrer = async () => {
     erreur.textContent = "";
+    if (ecran && !ecran.verifier()) return null;
     if (!partenaire.value) return (erreur.textContent = tr("Choisissez le partenaire, ou « Sans partenaire » pour un frais de parc ou un divers.")), partenaire.focus(), null;
     // Un champ masqué (tarif thaï d'une autre famille) au texte illisible retrouve sa valeur d'ouverture : il n'écrase pas l'ancienne.
     for (const c of montants) if (masque(c) && lireMontant(c.value).erreur && lireMontant(c.value).erreur !== "vide") c.value = depart.get(c);
     // Un montant illisible garde le focus avec sa raison : rien ne s'enregistre.
     if (montants.some((c) => c.parentNode && !c.disabled && !c.readOnly && !masque(c) && montantDuChamp(c, lireMontant) === undefined)) return null;
-    const valeurs = valeursSaisies();
+    const lu = lireAutres();
+    if (!lu) return null;
+    const valeurs = valeursSaisies(lu);
     // Sans le droit « prix de vente », les prix repartent exactement comme en base (même un prix enfant que le formulaire aurait retiré) :
     // sinon la base refuserait tout l'enregistrement.
     if (prixFige && x.id) {
@@ -953,14 +1287,20 @@ export function formulairePrestation(x, apres, options = {}) {
     }
     try {
       const res = x.id ? await modifier("prestations", x.id, { ...valeurs, updated_at: new Date().toISOString() }) : await inserer("prestations", { ...valeurs, ordre: Math.max(0, ...etat.db.prestations.map((p) => p.ordre || 0)) + 1 });
-      if (nets && ecrit && (net.value !== "" || netEnfant.value !== "" || (x.id && n))) await enregistrerLie("prestations_nets", "prestation_id", res.id, { net: nombreOuNul(net.value), net_enfant: netEnfant.disabled ? null : nombreOuNul(netEnfant.value), note: n ? n.note || "" : "" });
+      const dn = detailsNets(lu);
+      const nouveauxDetails = aDesNetsVariables(dn) || aDesNetsVariables(n && n.details);
+      if (nets && ecrit && (net.value !== "" || netEnfant.value !== "" || (x.id && n) || nouveauxDetails)) await enregistrerLie("prestations_nets", "prestation_id", res.id, { net: nombreOuNul(net.value), net_enfant: netEnfant.disabled ? null : nombreOuNul(netEnfant.value), note: n ? n.note || "" : "", ...(nouveauxDetails ? { details: dn } : {}) });
       toast(tr("Prestation enregistrée."));
+      await enregistrerSupplement(res, lu);
       return res;
     } catch (err) {
       toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
       return null;
     }
   };
+  // Le tarif saisi chez le mauvais partenaire (migration 341) : montré quand la base connaît le geste.
+  const deplacerAilleurs = x.id && ecrit ? h("button", { class: "secondaire", type: "button", hidden: true, onclick: async () => (await import("./tarifs-lot.mjs")).ouvrirDeplacerTarifs(new Set([x.id]), () => apres(null)) }, tr("Déplacer ou copier")) : null;
+  if (deplacerAilleurs) import("./corrections.mjs").then((m) => m.montrerSiDisponible(deplacerAilleurs), () => {});
   const noeud = h(
     "form",
     {
@@ -971,13 +1311,17 @@ export function formulairePrestation(x, apres, options = {}) {
         if (res) apres(res);
       },
     },
-    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champ(tr("Famille"), famille), champ(tr("Groupe"), groupe), groupes),
+    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champ(tr("Genre de service"), selGenre), champ(tr("Famille"), famille), champ(tr("Groupe"), groupe), groupes),
     aidePartenaire,
     champ(tr("Libellé"), libelle),
     champ(tr("Libellé en anglais"), libelleEn),
     champ(tr("Libellé en français (vouchers français)"), libelleFr),
+    avecModele ? champ(tr("Modèle de voucher"), selModele, tr("Pour les prochains vouchers de ce tarif. Un voucher déjà envoyé garde le sien.")) : null,
     h("div", { class: "grille-form compacte" }, champ(tr("Prix de vente"), prixVente, prixFige ? tr("Prix, prix enfant et unité : réservés à qui a le droit « Modifier les prix de vente ».") : tr("Vide : « prix à saisir » à chaque client. 0 : offert, la ligne s'imprime « Offert » sur la facture.")), champ(tr("Unité"), unite), champ(tr("Prix enfant"), prixEnfant), nets ? champ(tr("Prix net"), net, tr("Ce que le partenaire facture.")) : null, nets ? champ(tr("Net enfant"), netEnfant, tr("Pris pour la ligne enfant.")) : null),
     aideEnfant,
+    h("div", { class: "grille-form compacte" }, champ(tr("Tarif enfant jusqu'à (ans, compris)"), ageEnfant), champ(tr("Gratuit en dessous de (ans)"), ageGratuit)),
+    aideAges,
+    variantes.noeud,
     h("div", { class: "grille-form" }, champ(tr("Horaires"), horaires), champ(tr("Durée"), duree, tr("Imprimée sur le voucher.")), champ(tr("Capacité"), capacite), champ(tr("Pour qui"), qui)),
     champBateau,
     champParc,
@@ -987,6 +1331,7 @@ export function formulairePrestation(x, apres, options = {}) {
     champ(tr("Inclus"), inclus),
     champ(tr("Conditions"), conditions),
     champ(tr("Remarque interne"), note),
+    fiche.noeud,
     // Taxi : pas de frais de parc. La case n'apparaît que pour la famille « Frais de parc ».
     caseSurPlace,
     avertSurPlace,
@@ -997,15 +1342,19 @@ export function formulairePrestation(x, apres, options = {}) {
       "div",
       { class: "actions" },
       x.id && peut("partenaires.supprimer") ? h("button", { class: "danger", type: "button", onclick: () => supprimerPrestation(x, apres) }, tr("Supprimer")) : null,
+      deplacerAilleurs,
       x.id && ecrit && options.rouvrir ? h("button", { class: "secondaire", type: "button", onclick: async () => {
         // L'original est d'abord enregistré tel qu'il est à l'écran : rien de ce qu'on vient d'y taper ne se perd en ouvrant la copie.
-        const copie = { ...valeursSaisies(), libelle: tr("{libelle} (copie)", { libelle: libelle.value.trim() }) };
-        const netsCopie = nets ? { net: nombreOuNul(net.value), net_enfant: nombreOuNul(netEnfant.value) } : null;
+        const lu = lireAutres();
+        if (!lu) return;
+        const copie = { ...valeursSaisies(lu), libelle: tr("{libelle} (copie)", { libelle: libelle.value.trim() }) };
+        const netsCopie = nets ? { net: nombreOuNul(net.value), net_enfant: nombreOuNul(netEnfant.value), details: detailsNets(lu) } : null;
         if (await enregistrer()) options.rouvrir(copie, { copie: true, netsDepart: netsCopie });
       } }, tr("Dupliquer")) : null,
       h("button", { class: "principal", type: "submit" }, tr("Enregistrer"))
     )
   );
+  ecran = appliquerFormulaire("tarif", noeud, { nouveau: !x.id && !options.copie, fournis: champsFournis("tarif", x) });
   for (const c of montants) if (c.parentNode && !c.readOnly) montrerCompris(c, () => reglages().devise, lireMontant);
   return noeud;
 }
@@ -1025,11 +1374,17 @@ async function supprimerPrestation(x, apres) {
     }
     return;
   }
-  if (!(await confirmer(tr("Supprimer définitivement « {libelle} » et son prix net ? Aucun service ne l'utilise. Cette suppression ne peut pas être annulée.", { libelle: x.libelle }), tr("Supprimer définitivement"), true))) return;
+  const { corbeilleDisponible, toastSupprime } = await import("./corrections.mjs");
+  const recuperable = await corbeilleDisponible();
+  const message = recuperable
+    ? tr("Supprimer « {libelle} » et son prix net ? Aucun service ne l'utilise. Vous pourrez le récupérer pendant 90 jours dans la corbeille des partenaires.", { libelle: x.libelle })
+    : tr("Supprimer définitivement « {libelle} » et son prix net ? Aucun service ne l'utilise. Cette suppression ne peut pas être annulée.", { libelle: x.libelle });
+  if (!(await confirmer(message, recuperable ? tr("Supprimer") : tr("Supprimer définitivement"), true))) return;
   try {
     await supprimer("prestations", x.id);
-    toast(tr("Prestation supprimée."));
     apres(null);
+    if (recuperable) toastSupprime(tr("Prestation supprimée."), x.id);
+    else toast(tr("Prestation supprimée."));
   } catch (err) {
     toast(tr("Suppression impossible : {message}", { message: err.message }), true);
   }

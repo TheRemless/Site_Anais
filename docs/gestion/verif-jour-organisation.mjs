@@ -422,6 +422,9 @@ const INSTANT_RAISONS = {
   file: "file d'attente technique (reprise, retard de traitement)",
 };
 const INSTANT = {
+  // Migrations 340, 341 et 343 (corriger ses erreurs) : la corbeille du catalogue garde 90 jours en temps absolu, comme celle des dossiers ; une
+  // copie, un déplacement ou une modification en lot note l'heure de l'écriture.
+  archiver_catalogue: "purge", corbeille_catalogue: "purge", garder_retrait_service: "purge", garder_retrait_client: "purge", temoigner_retrait: "purge", rendre_retrait: "purge", transferer_partenaire: "horodatage", transferer_tarifs: "horodatage", tarifs_en_lot: "horodatage",
   // Migration 244 : fenêtre de dix minutes, en temps absolu, qui regroupe les alertes d'un même compte.
   alerter_compte: "purge",
   // Migrations 270 et 271 (carte d'annulation de l'Assistant, défaire) : l'heure de la décision d'une carte et la fenêtre d'une heure pour défaire, en temps absolu.
@@ -432,6 +435,7 @@ const INSTANT = {
   banque_apprendre: "horodatage", banque_compte_enregistrer: "horodatage", banque_depense_annuler: "horodatage", banque_depense_enregistrer: "horodatage",
   banque_ignorer: "horodatage", banque_import_annuler: "horodatage", banque_import_annuler_interne: "horodatage",banque_mouvement_recalculer: "horodatage", banque_refuser: "horodatage",
   comptabilite_reponse_signer: "horodatage",
+  automatismes_faits_signer: "horodatage",
   // Fiche dossier (migrations 265 à 267) : l'instant exact d'un retrait, d'une décision, d'une annulation, d'un message au client ou d'un « Défaire ».
   paiement_retablir: "horodatage", paiements_retires_signer: "horodatage", dossiers_gardes_signer: "horodatage", services_annuler: "horodatage", annulation_defaire: "horodatage", annulation_prevenue: "horodatage", dossier_annulations_signer: "horodatage",
   // Signaler (migrations 275 à 277) : horodatage d'un retour, d'une réponse, d'un accord ou d'un paquet du journal ; limites par heure ou par jour glissants ; purge à 90 jours.
@@ -481,6 +485,8 @@ const INSTANT = {
   paie_employe_suivre: "horodatage",
   // Procédures de l'Assistant (migration 310) : dates de création et de modification, en UTC.
   noter_agent_procedure: "horodatage",
+  // Prix du site (migration 330) : dates de modification et de demande de build, et deux minutes entre deux relances, en temps absolu.
+  prix_site_ecrire: "horodatage", prix_site_reecrire: "horodatage", prix_site_lancer: "horodatage", prix_site_reconstruire: "verrou",
   // Effacement d'une personne, conservation et départ (migrations 248 et 249) : dates d'action et de passage, âge des lignes en jours, en UTC.
   eff_avant: "horodatage",
   effacer_personne: "horodatage", rejouer_effacements: "horodatage", conservation_regler: "horodatage", purger_conservation: "horodatage", demander_fermeture: "horodatage", export_tables: "horodatage",
@@ -517,6 +523,7 @@ const fns = await q(`select p.proname nom, pg_get_functiondef(p.oid) def from pg
 const lus = new Map();
 for (const f of fns) { const t = sansCommentaires(f.def); if (HORLOGE.test(t) || JOUR_RE.test(t)) lus.set(f.nom, (lus.get(f.nom) || false) || JOUR_RE.test(t)); }
 const DYNAMIQUE = {
+  remettre_catalogue: "migration 340 : format() sur une liste fermée de tables du catalogue et leurs colonnes (restauration), sans horloge",
   nettoyer_reference: "format() sur des noms de table et de colonne (restauration), sans horloge",
   restaurer_lignes: "format() sur des noms de table et de colonne (restauration), sans horloge",
   sauvegarde_table: "format() sur un nom de schéma et de table (sauvegarde), sans horloge",

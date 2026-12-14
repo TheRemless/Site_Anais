@@ -1,0 +1,26 @@
+/* Choix avec recherche (liste-cherchable.mjs), chargé à la première longue liste affichée. */
+.liste-bouton { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; min-height: var(--cible); margin: 0; padding: 8px 12px; background: var(--surface); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle); color: var(--texte); font: inherit; font-weight: 400; text-align: left; }
+.liste-bouton::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 2px 0 0; border: solid var(--texte-2); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.liste-bouton:hover { background: var(--fond); color: var(--texte); }
+.liste-bouton[aria-invalid="true"] { border-color: var(--danger); }
+.liste-bouton:disabled { opacity: 0.55; cursor: default; }
+.liste-bouton.vide .liste-bouton-texte { color: var(--texte-2); }
+.liste-bouton-texte { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.liste-fond { position: fixed; inset: 0; z-index: 160; }
+.liste-panneau { position: fixed; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon); box-shadow: var(--ombre-forte); }
+.liste-panneau input.liste-recherche { box-sizing: border-box; flex: none; width: auto; min-width: 0; margin: 8px 8px 4px; }
+.liste-choix { flex: 1; min-height: 0; margin: 0; padding: 0 4px 4px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.liste-choix [role="option"] { display: flex; align-items: center; min-height: var(--cible); padding: 8px 12px; border-radius: var(--rayon-controle); cursor: pointer; overflow-wrap: anywhere; }
+.liste-choix [role="option"]:hover, .liste-choix [role="option"].actif { background: var(--teal-100); }
+.liste-choix [role="option"][aria-selected="true"] { font-weight: 600; }
+.liste-choix [role="option"][aria-disabled="true"] { color: var(--texte-2); cursor: default; }
+.liste-groupe { padding: 8px 12px 4px; color: var(--texte-2); font-size: var(--texte-xs); font-weight: 600; }
+.liste-vide { padding: 12px; color: var(--texte-2); }
+.liste-compte { flex: none; margin: 0; padding: 4px 12px 8px; color: var(--texte-2); font-size: var(--texte-xs); }
+.liste-compte:empty { display: none; }
+.liste-fond.feuille { display: flex; flex-direction: column; justify-content: flex-end; bottom: var(--clavier, 0px); background: rgba(20, 30, 30, 0.5); }
+.liste-fond.feuille .liste-panneau { position: static; height: min(80dvh, calc(var(--vv, 100dvh) - 8px)); border-width: 0; border-radius: var(--rayon-carte) var(--rayon-carte) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+.liste-tete { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 0; }
+.liste-fermer { min-width: var(--cible); min-height: var(--cible); margin: 0; }
+.liste-choix [role="option"] { flex-wrap: wrap; column-gap: 8px; }
+.liste-choix [role="option"] small { color: var(--texte-2); font-size: var(--texte-xs); font-weight: 400; }

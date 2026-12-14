@@ -8,6 +8,7 @@ import { tr, localeActive } from "../i18n.mjs";
 import { STATUTS_DEMANDE, titreDemande, chiffresDemandes } from "../demandes-site-calc.mjs";
 import { lieuRenseigne } from "../operations-calc.mjs";
 import { avancementDossier, casDeLaDemande, traceTraitement, lieuExigePourDemande, refusRouvrir } from "../demandes-site-suite-calc.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
 
 const RAISONS = { paiement: () => tr("paiement reçu"), voucher: () => tr("voucher envoyé"), devis: () => tr("devis envoyé") };
 
@@ -18,7 +19,7 @@ function trace(d) {
   const quand = new Date(t.le).toLocaleString(localeActive(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const profil = t.par ? ((etat.brut && etat.brut.profils) || []).find((p) => p.user_id === t.par) : null;
   const nom = profil ? profil.nom || profil.email || "" : "";
-  const statut = tr(STATUTS_DEMANDE[d.statut]);
+  const statut = statutRenomme("demande", d.statut) || tr(STATUTS_DEMANDE[d.statut]);
   return h("p", { class: "aide dsite-trace" }, nom ? tr("{statut} le {quand} par {nom}", { statut, quand, nom }) : tr("{statut} le {quand}", { statut, quand }));
 }
 

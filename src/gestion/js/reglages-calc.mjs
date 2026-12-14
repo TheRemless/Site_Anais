@@ -17,6 +17,7 @@ const GROUPES = {
   libelles_en: N_("Textes des documents en anglais"),
   textes: N_("Conditions de paiement proposées"),
   messages: N_("Messages types"),
+  usages_messages: N_("Usages des messages"),
   modules: N_("Écrans"),
   fonctionnement: N_("Façon de travailler"),
   assistant_ia: N_("Assistant IA"),
@@ -26,6 +27,13 @@ const GROUPES = {
   taxi: N_("Confirmation de réservation"),
   fiduciaire: N_("Fiduciaire"),
   textes_thai: N_("Textes thaïs de l'écran simple"),
+  partenaires: N_("Partenaires"),
+  catalogue: N_("Genres de service"),
+  automatismes: N_("Mes automatismes"),
+  automatismes_integres: N_("Rappels automatiques"),
+  champs_fiches: N_("Champs des fiches"),
+  assistant_reglages: N_("Réglages faits par l'Assistant"),
+  ecrans: N_("Écrans, listes et statuts"),
 };
 export const nomGroupe = (cle) => GROUPES[cle] || cle;
 
@@ -33,7 +41,10 @@ export const nomGroupe = (cle) => GROUPES[cle] || cle;
 const stable = (v) => (v && typeof v === "object" ? (Array.isArray(v) ? `[${v.map(stable).join(",")}]` : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}`) : JSON.stringify(v ?? null));
 export function groupesModifies(a, b) {
   const cles = [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])];
-  return cles.filter((k) => stable((a || {})[k]) !== stable((b || {})[k])).sort((x, y) => Object.keys(GROUPES).indexOf(x) - Object.keys(GROUPES).indexOf(y));
+  const changes = cles.filter((k) => stable((a || {})[k]) !== stable((b || {})[k]));
+  // Le journal des cartes de l'Assistant accompagne chaque réglage qu'il fait : il n'est nommé que s'il a changé seul (une période de prix).
+  const utiles = changes.filter((k) => k !== "assistant_reglages");
+  return (utiles.length ? utiles : changes).sort((x, y) => Object.keys(GROUPES).indexOf(x) - Object.keys(GROUPES).indexOf(y));
 }
 
 // Reprendre une version ou un fichier de réglages remplace tout : le nom que le partenaire chauffeur lit (migration 166), qu'aucun champ ne

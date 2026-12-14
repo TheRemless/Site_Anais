@@ -17,6 +17,7 @@ import { servicesCreation, serviceDeLecture, saisieInitiale, reservationDuServic
 import { reservationsDepuisDocument, typeVoucher, modeParDefaut, lieuParDefaut, pickupDepuisLibelle, dropOffDepuisLibelle, SANS_VOUCHER } from "./operations-calc.mjs";
 import { completerReglages } from "./defauts.mjs";
 import { langueDocuments } from "./documents-reglages-calc.mjs";
+import { genresService } from "./genres-service-calc.mjs";
 import { estTaxi, lignesSurPlace } from "./taxi-calc.mjs";
 import { partenaireDeTaxi, chauffeurRegle } from "./voucher-rapide-calc.mjs";
 import { estRetourDepartDetails, RETOUR_DEPART } from "./trajet-calc.mjs";
@@ -51,7 +52,7 @@ function bureau(entiteId, { catalogue = {}, reglagesDe = () => null }) {
 }
 
 // Le contexte des décisions d'une carte (views/agent-valider.mjs, contexteDecisions) : une agence de voyages n'a ni voucher ni sens.
-const decisionsDans = (b) => ({ prestations: b.prestations, trajets: b.trajets, partenaires: b.partenaires, courses: b.courses, sur_mesure: !b.avecVoucher, chauffeur: b.chauffeur });
+const decisionsDans = (b) => ({ prestations: b.prestations, trajets: b.trajets, partenaires: b.partenaires, courses: b.courses, sur_mesure: !b.avecVoucher, chauffeur: b.chauffeur, genres: genresService(b.reglages) });
 
 // Le sens que le voucher dira : un retour au point de départ, une activité (aller et retour), une location, un trajet d'un aller-retour
 // décidé sur la carte, sinon un aller simple.
@@ -67,7 +68,7 @@ function resultat(b, r, { index, texte = "", montant = undefined, originePrix = 
   const prestation = r.prestation_id ? b.prestations.find((p) => p.id === r.prestation_id) || null : null;
   const trajet = r.trajet_id ? b.trajets.find((t) => t.id === r.trajet_id) || null : null;
   const partenaire = b.partenaireDe(r.partenaire_id);
-  const lu = typeVoucher(r, prestation, partenaire, trajet);
+  const lu = typeVoucher(r, prestation, partenaire, trajet, genresService(b.reglages));
   const type = lu === SANS_VOUCHER ? null : lu;
   const details = r.details || {};
   return {
@@ -150,7 +151,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe) {
     // Les décisions de la carte (partenaire, règlement, voucher, sens) passent sur les lignes comme dans la fiche (lignesDuService).
     const ctxDecisions = decisionsDans(b);
     const decidees = () => appliquerAuxLignes(prises, valeursDeFiche(sv, offre, ctxDecisions), ctxDecisions);
-    const service = servicesCreation(decidees(), { prestations: b.prestations, partenaires: b.partenaires, trajets: b.trajets })[0] || null;
+    const service = servicesCreation(decidees(), { prestations: b.prestations, partenaires: b.partenaires, trajets: b.trajets, genres: genresService(b.reglages) })[0] || null;
     sv.siegesVisibles = !!service && avecVoucher && champsCreation(service, { taxi }).includes("sieges");
     if (service && taxi) boutsDuTrajet(sv.saisie, service, { lieu: !(d.type === "transfer" && d.pickup) });
     const posees = decidees();

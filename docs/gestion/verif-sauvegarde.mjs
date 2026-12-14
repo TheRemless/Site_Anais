@@ -99,7 +99,7 @@ await A.exec("alter table reservations add column ajoutee_apres boolean not null
 await A.exec("alter table paiements add column note_apres text not null default ''");
 // Le partenaire et le tarif de la réservation archivée disparaissent aussi (« remplacer la base partenaires ») : la restauration doit passer quand même.
 await A.exec("delete from partenaires where id = '00000000-0000-4000-8000-0000000000b1'");
-const id = (await A.query("select id from corbeille limit 1")).rows[0].id;
+const id = (await A.query("select id from corbeille where table_name = 'dossiers' limit 1")).rows[0].id;
 let r;
 try { r = await A.query("select restaurer_dossier($1) as d", [id]); } catch (e) { r = { err: e.message }; }
 ok(!r.err && r.rows[0].d === "00000000-0000-4000-8000-0000000000d1", "restaurer_dossier réussit malgré les colonnes NOT NULL ajoutées depuis" + (r.err ? ` (${r.err})` : ""));

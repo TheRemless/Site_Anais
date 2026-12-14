@@ -21,7 +21,11 @@ export const minutesDe = (heure) => {
 };
 export const annonceDe = (r) => {
   const a = r && r.details && r.details.pickup_annonce;
-  return a && typeof a.le === "string" ? a : null;
+  if (!a || typeof a.le !== "string") return null;
+  const jour = r.date_service;
+  if (!jour) return a;
+  if (a.pour) return a.pour === jour ? a : null;
+  return Date.parse(jour) - Date.parse(a.le.slice(0, 10)) > 2 * 86400000 ? null : a;
 };
 
 // Les services d'UN jour qui partent : comme pickupsDuPoint (sans le filtre des heures passées d'aujourd'hui), triés en vraies heures.

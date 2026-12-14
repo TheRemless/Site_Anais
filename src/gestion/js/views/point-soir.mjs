@@ -6,6 +6,7 @@
 //   - sans l'option (ou fenêtre fermée) : file guidée, un client à la fois, WhatsApp s'ouvre avec le message prêt (image à joindre par le partage).
 // Rien ne part sans la relecture. Aucun message vers le prestataire. Chaque entreprise garde ses éléments (etat.db est celle de l'entreprise ouverte).
 // Un client ne reçoit jamais deux rappels : la trace details.pickup_annonce est partagée avec le bouton WhatsApp de « Demain » (dashboard).
+import { coordonnees } from "../variables-agence-calc.mjs";
 import { etat, chargerDossier, recharger, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe, resumeDossier, zoneDeHotel } from "../etat.mjs";
 import { h, icone, toast, confirmer, modal } from "../ui.mjs";
 import { tr, N_, langueActive, pluriel, dateLongue } from "../i18n.mjs";
@@ -29,6 +30,7 @@ import { conversationPourVoucher, adminsWhatsApp, noterEnvoiClient } from "./vou
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { imageVoucher, messageClientVoucher, AVERTISSEMENTS } from "./voucher-envoi.mjs";
 import { partager, copierImage, copierTexte, enregistrer, moyen } from "./partage.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
 
 // La feuille de style du Point du soir est à part (point-soir-style.mjs) : posée une seule fois avec l'écran.
 if (typeof document !== "undefined" && !document.getElementById("css-point-soir")) {
@@ -54,7 +56,7 @@ export const pointSoirMaintenant = () => moduleActif("reservations") && pointSoi
 const noms = () => nomsInterdits({ partenaires: etat.brut.partenaires, conversations: etat.brut.whatsapp_conversations });
 const whatsappEcrit = () => !!etat.brut && etat.brut.whatsapp_disponible === true && adminsWhatsApp().includes(etat.entiteId);
 const heureCourte = (iso) => formatHeure(iso);
-const entreprise = () => ({ nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
+const entreprise = () => ({ ...coordonnees(reglages()), nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
 const courante = (r) => etat.db.reservations.find((x) => x.id === r.id) || r;
 
 // ---- Trace d'un rappel (partagée avec « Demain ») ---------------------------------------------------------------------------------------
@@ -67,7 +69,7 @@ export async function noterAnnonce(r, par) {
   const le = new Date().toISOString();
   if (peut("dossiers.ecrire")) {
     try {
-      await modifier("reservations", r.id, { details: detailsAvecAnnonce(courante(r).details, { le, par }) });
+      await modifier("reservations", r.id, { details: detailsAvecAnnonce(courante(r).details, { le, par, pour: courante(r).date_service }) });
       tracesLocales.delete(r.id);
       return true;
     } catch (err) {
@@ -841,7 +843,7 @@ function argentDuClient(l, jours) {
   if (!rs.length) return null;
   const dus = rs.filter((r) => r.reste > 0 && ["accepte", "acompte"].includes(r.statut));
   if (dus.length) return h("span", { class: "soir-argent du" }, tr("Reste"), " ", h("b", null, formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), reglages().devise)));
-  return rs.every((r) => r.statut === "solde") ? h("span", { class: "soir-argent ok" }, tr("Soldé")) : null;
+  return rs.every((r) => r.statut === "solde") ? h("span", { class: "soir-argent ok" }, statutRenomme("dossier", "solde") || tr("Soldé")) : null;
 }
 
 // ---- À compléter, fin de journée, WhatsApp sans réponse ------------------------------------------------------------------------------------

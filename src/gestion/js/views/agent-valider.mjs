@@ -1,6 +1,7 @@
 // Validation des cartes de l'onglet Assistant (sorti de views/agent.mjs, relecture de la PR 332, pour que les tests passent par ce code) :
 // la préparation d'une carte « dossier » pour la fiche de création, le chauffeur, le règlement et le lieu d'une carte « reservation »,
 // l'enregistrement d'une réservation par la fenêtre habituelle (cachée), et la carte « dossier » de l'espace unifié (deux dossiers liés).
+import { genresService } from "../genres-service-calc.mjs";
 import { etat, reglages, reglagesDe, nomPartenaire, modeTaxi, modifier, chargerDossier, supprimer as supprimerLigne, changerEntite, permissionsDe, partageClientsPermis, modeExcursions } from "../etat.mjs";
 import { modal, toast } from "../ui.mjs";
 import { tr } from "../i18n.mjs";
@@ -79,7 +80,7 @@ export async function enregistrerReservation(valeurs, message, ancienne = null, 
       ferme();
       fin(r);
     };
-    const form = formulaireReservation(valeurs, (res) => terminer(res ? (toast(message), { ok: true, reservation: { ...res, dossier_id: res.dossier_id || (ancienne && ancienne.dossier_id) || valeurs.dossier_id } }) : { ok: false, motif: tr("Rien n'a été enregistré.") }), { base: ancienne || valeurs, avantEnregistrer: avantEnregistrer ? async () => { const arret = await avantEnregistrer(); if (arret) terminer({ ok: false, motif: arret }); return arret; } : null });
+    const form = formulaireReservation(valeurs, (res) => terminer(res ? (toast(message), { ok: true, reservation: { ...res, dossier_id: res.dossier_id || (ancienne && ancienne.dossier_id) || valeurs.dossier_id } }) : { ok: false, motif: tr("Rien n'a été enregistré.") }), { base: ancienne || valeurs, avantEnregistrer: avantEnregistrer ? async () => { const arret = await avantEnregistrer(); if (arret) terminer({ ok: false, motif: arret }); return arret; } : null, carte: true, cachee: true });
     ferme = modal(tr("Réservation"), form, { cache: true });
     minuterie = setTimeout(() => terminer({ ok: false, motif: tr("Rien n'a été enregistré : ouvrez « Vérifier avant ».") }), 60_000);
     form.requestSubmit();
@@ -163,12 +164,12 @@ const faitDesExcursions = (r) => r.fonctionnement === departModele("tour_agency"
 // Le contexte des décisions d'une carte (lot D), dans une entreprise : la sienne quand elle n'est pas l'active (carte unifiée, service d'un
 // dossier de l'autre entreprise).
 export function contexteDecisions(entiteId = null) {
-  if (!entiteId || entiteId === etat.entiteId) return { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null };
+  if (!entiteId || entiteId === etat.entiteId) return { prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null, genres: genresService(reglages()) };
   const de = (n) => (etat.brut[n] || []).filter((x) => !x.entite_id || x.entite_id === entiteId);
   const r = reglagesDe(entiteId) || {};
   const courses = estTaxi(r);
   const partenaires = de("partenaires");
-  return { prestations: de("prestations"), trajets: de("trajets"), partenaires, courses, sur_mesure: !courses && !faitDesExcursions(r), chauffeur: courses ? partenaireDeTaxi(partenaires, chauffeurRegle(r)) : null };
+  return { prestations: de("prestations"), trajets: de("trajets"), partenaires, courses, sur_mesure: !courses && !faitDesExcursions(r), chauffeur: courses ? partenaireDeTaxi(partenaires, chauffeurRegle(r)) : null, genres: genresService(r) };
 }
 
 // La réservation d'une carte « reservation », avec les décisions qu'elle montre (`donnees` : celles de la carte telle que l'écran la montre).

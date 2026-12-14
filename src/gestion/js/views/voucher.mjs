@@ -7,6 +7,7 @@ import { voucherExempleDonnees } from "../exemples.mjs";
 import { h, toast } from "../ui.mjs";
 import { formatDate, montantEnDevise, aujourdhui } from "../calc.mjs";
 import { rolesDuService, optionsVoucher as optionsVoucherEn, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, montantParc, aPayerLeJour, statutReservation, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, remplirGabarit, embarcadereFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, pickupDepuisLibelle, dropOffDepuisLibelle, tarifParc, destinationPasseport, consigneCheckin, consigneCheckinFiche } from "../operations-calc.mjs";
+import { lignesChampsVoucher } from "../genres-service-calc.mjs";
 import { libelleClient, modeEn, estLigneOption } from "../partenaires-calc.mjs";
 import { estTaxi, estBookingSecret, estBookingConfirmation, volDejaDans } from "../taxi-calc.mjs";
 import { estRetourDepart, lireDuree } from "../trajet-calc.mjs";
@@ -16,9 +17,14 @@ import { motsDe } from "../voucher-mots.mjs";
 import { sansAccents } from "../partenaires-calc.mjs";
 import { heureAutour } from "../message-voucher-calc.mjs";
 import { prestationEnfant } from "../demande-base.mjs";
+import { tarifAu } from "../prix-calc.mjs";
 import { renderBookingConfirmation, ajusterHorsEcran } from "./voucher-taxi.mjs";
 import { renderBookingSecret } from "./voucher-secret.mjs";
 import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";
+import { disposition as dispositionReglee, estMasque, libelleChoisi, coucheVide, memeDisposition, variablesDeDisposition } from "../atelier-calc.mjs";
+import { variablesChamps, RE_VARIABLE_CHAMP } from "../variables-agence-calc.mjs";
+import { genresService, genreDeService } from "../genres-service-calc.mjs";
+import { composerSection } from "./voucher-atelier.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 
 // Le séparateur d'un libellé (« Guest Name: », « Nom du client : ») dépend de la langue du voucher en cours de rendu (voucher-mots.mjs). Posé au
@@ -59,11 +65,51 @@ export function sourcesVoucher(r, prestationLive) {
   return { prestation: "prestation" in f ? f.prestation : live.prestation, trajet: "trajet" in f ? f.trajet : live.trajet, partenaire: "partenaire" in f ? completerFigee(f.partenaire, live.partenaire) : live.partenaire, modele: f.modele || null, langue: f.langue || null, textes: f.textes || null };
 }
 
-// Modèle du voucher : celui choisi sur la réservation, sinon celui figé à l'envoi, sinon la déduction. Taxi : toujours la Booking confirmation.
+// Modèle du voucher : celui choisi sur la réservation, sinon celui figé à l'envoi, sinon celui du catalogue (tarif, genre), sinon la
+// déduction. Taxi : toujours la Booking confirmation.
 function modeleDe(r, sources, taxi) {
   const choisi = modeleChoisi(r);
   if (choisi) return choisi === SANS_VOUCHER ? null : choisi;
-  return sources.modele || typeVoucherDeduit(r, sources.prestation, sources.partenaire, sources.trajet) || (taxi ? "transfert" : null);
+  return sources.modele || typeVoucherDeduit(r, sources.prestation, sources.partenaire, sources.trajet, genresService(reglages())) || (taxi ? "transfert" : null);
+}
+
+// ---- Les réglages de l'atelier (14.12.2026) ----------------------------------------------------------------------------------------------
+// Le modèle de l'atelier (la confirmation de réservation selon le règlement) et le genre : ce qui choisit la disposition d'un voucher.
+function choixDisposition(r, type, prestation, regl) {
+  const genre = genreDeService(genresService(regl), r, prestation);
+  return { modele: estBookingConfirmation(r, type, regl) ? "confirmation" : type, genre: genre ? genre.cle : "" };
+}
+// La disposition d'aujourd'hui pour ce service : celle de l'entreprise, puis de son genre, puis de son partenaire.
+export function dispositionDuVoucher(r, type, prestation, regl = reglages()) {
+  const { modele, genre } = choixDisposition(r, type, prestation, regl);
+  return dispositionReglee(regl, modele, { genre, partenaire: r.partenaire_id || "" });
+}
+// Un voucher parti garde la disposition de son envoi (vide : celle du départ), tant que son service, sa langue, son modèle et son genre ne
+// changent pas. null : rien n'est gardé, la disposition d'aujourd'hui s'applique.
+export function dispositionGelee(r, langue, type, prestation, regl = reglages()) {
+  const fige = r.details && r.details.voucher_fige;
+  if (!fige) return r.details && r.details.envois && r.details.envois.client ? {} : null;
+  if (!valeursFigees(r) || (fige.valeurs.langue || "en") !== langue) return null;
+  // Une trace d'avant l'atelier n'a pas `mise_en_page_de` : elle n'a aucune disposition à elle, celle du départ.
+  const { mise_en_page_de: de, mise_en_page: mep } = fige.valeurs;
+  if (de) {
+    const c = choixDisposition(r, type, prestation, regl);
+    if (de !== `${c.modele}|${c.genre}`) return null;
+  }
+  return mep || {};
+}
+// La disposition que l'image de ce voucher aura : celle gardée à l'envoi, sinon celle d'aujourd'hui. `x` vient de vouchersDuDossier.
+export function dispositionAffichee(x, { textesAJour = false, regl = reglages() } = {}) {
+  const r = x.reservation;
+  const prestation = sourcesVoucher(r, x.prestation || null).prestation;
+  return (textesAJour ? null : dispositionGelee(r, langueDeLaReservation(r, regl), x.type, prestation, regl)) || dispositionDuVoucher(r, x.type, prestation, regl);
+}
+// Les champs de l'agence écrits sur un voucher par un texte ajouté : leur changement le fait repasser « à renvoyer ».
+function champsImprimes(mep, langue, r, dossier, client) {
+  const cles = variablesDeDisposition(mep, langue).filter((k) => RE_VARIABLE_CHAMP.test(k)).sort();
+  if (!cles.length) return "";
+  const vars = variablesChamps({ reservation: r, dossier, client });
+  return `champs:${cles.map((k) => `${k}=${vars[k] || ""}`).join("|")}`;
 }
 
 // Les réservations qui ont un voucher, dans l'ordre de création. Le numéro (1, 2, 3 après la référence du dossier) se calcule avant d'écarter
@@ -135,7 +181,8 @@ function empreinteOptions(r) {
 function empreinteDuDossier(d) {
   let ctx = null;
   const voisines = d && etat.db ? etat.db.reservations.filter((x) => x.dossier_id === d.id) : [];
-  return (r) => {
+  // `mep` : la disposition qu'on est en train de figer ; sans elle, celle gardée à l'envoi.
+  return (r, mep = null) => {
     if (!ctx) {
       const res = d ? resumeDossier(d.id) : null;
       ctx = { client: (d && etat.db.clients.find((c) => c.id === d.client_id)) || {}, res, devise: deviseDe(res && res.devise, reglages().devise, contexteOrg().devise) };
@@ -143,7 +190,8 @@ function empreinteDuDossier(d) {
     // La langue entre dans l'empreinte quand elle n'est pas l'anglais : passer un voucher en français le fait repasser « à renvoyer » ; en anglais,
     // l'empreinte d'avant le lot ne change pas.
     const langue = langueDeLaReservation(r, reglages(), voisines.filter((x) => x.id !== r.id));
-    return empreinteVoucher({ reservation: r, client: ctx.client, statut: statutEmpreinte(paiementDuService(r, { resume: ctx.res })), devise: ctx.devise, options: [empreinteOptions(r), langue === "en" ? "" : `langue:${langue}`].filter(Boolean).join("|") });
+    const gardee = mep || (r.details && r.details.voucher_fige && r.details.voucher_fige.valeurs && r.details.voucher_fige.valeurs.mise_en_page);
+    return empreinteVoucher({ reservation: r, client: ctx.client, statut: statutEmpreinte(paiementDuService(r, { resume: ctx.res })), devise: ctx.devise, options: [empreinteOptions(r), langue === "en" ? "" : `langue:${langue}`, champsImprimes(gardee, langue, r, d, ctx.client)].filter(Boolean).join("|") });
   };
 }
 
@@ -153,10 +201,13 @@ export function textesPerimes(x, regl = reglages()) {
   const r = x.reservation;
   const src = sourcesVoucher(r, x.prestation || null);
   const langue = langueDeLaReservation(r, regl);
-  if (!src.textes || src.langue !== langue) return [];
+  // La mise en page de l'atelier : « mise_en_page » dans la liste quand elle a changé depuis l'envoi.
+  const gelee = dispositionGelee(r, langue, x.type, src.prestation, regl);
+  const mep = gelee && !memeDisposition(gelee, dispositionDuVoucher(r, x.type, src.prestation, regl)) ? ["mise_en_page"] : [];
+  if (!src.textes || src.langue !== langue) return mep;
   const booking = estBookingConfirmation(r, x.type, regl);
   const actuels = { ...textesFiges(textesVoucher(regl, langue), booking), ...(booking ? {} : textesDeFin(regl, langue)) };
-  return L.clesDifferentes(src.textes, actuels);
+  return [...L.clesDifferentes(src.textes, actuels), ...mep];
 }
 
 // La trace à poser sur la réservation quand son voucher part (premier envoi ou renvoi) : `x` vient de vouchersDuDossier.
@@ -164,7 +215,7 @@ export function figerVoucher(x, date = aujourdhui(), { textesAJour = false } = {
   const r = etat.db.reservations.find((y) => y.id === x.reservation.id) || x.reservation;
   const taxi = estTaxi(reglages());
   const src = sourcesVoucher(r, x.prestation);
-  const modele = src.modele || typeVoucherDeduit(r, src.prestation, src.partenaire, src.trajet) || (taxi ? "transfert" : null);
+  const modele = src.modele || typeVoucherDeduit(r, src.prestation, src.partenaire, src.trajet, genresService(reglages())) || (taxi ? "transfert" : null);
   // La langue et les textes du voucher se figent avec le reste : ce qui est parti ne change plus quand l'entreprise règle ses textes ou son anglais par
   // défaut. Un renvoi dans la même langue garde les textes du premier envoi ; une autre langue prend ceux d'aujourd'hui.
   const regl = reglages();
@@ -174,9 +225,14 @@ export function figerVoucher(x, date = aujourdhui(), { textesAJour = false } = {
   // n'a pas choisi les textes d'aujourd'hui (R447-25, R447-27) : sinon l'image partirait avec les textes d'aujourd'hui et la trace garderait ceux d'alors.
   const gardes = !textesAJour && valeursFigees(r) && avantFige && avantFige.valeurs && avantFige.valeurs.langue === langue && avantFige.valeurs.textes ? avantFige.valeurs.textes : null;
   const textes = gardes || { ...textesFiges(textesVoucher(regl, langue), estBookingConfirmation(r, modele, regl)), ...(estBookingConfirmation(r, modele, regl) ? {} : textesDeFin(regl, langue)) };
-  const valeurs = { modele, prestation: extraitPrestation(src.prestation), trajet: extraitTrajet(src.trajet), partenaire: extraitPartenaire(src.partenaire), langue, textes };
+  // La mise en page part avec le voucher : un réglage changé ensuite dans l'atelier ne le touche pas. Rien à garder sans réglage.
+  // La même règle que l'image (dispositionGelee) : la trace dit toujours ce qui est réellement parti.
+  const type = x.type || modele;
+  const mep = (textesAJour ? null : dispositionGelee(r, langue, type, src.prestation, regl)) || dispositionDuVoucher(r, type, src.prestation, regl);
+  const choix = choixDisposition(r, type, src.prestation, regl);
+  const valeurs = { modele, prestation: extraitPrestation(src.prestation), trajet: extraitTrajet(src.trajet), partenaire: extraitPartenaire(src.partenaire), langue, textes, mise_en_page_de: `${choix.modele}|${choix.genre}`, ...(coucheVide(mep) ? {} : { mise_en_page: mep }) };
   const d = etat.db.dossiers.find((y) => y.id === r.dossier_id) || null;
-  return voucherFige({ reservation: r, index: x.index, numero: x.numero, empreinte: empreinteDuDossier(d)(r), valeurs, date, avant: (r.details && r.details.voucher_fige) || null });
+  return voucherFige({ reservation: r, index: x.index, numero: x.numero, empreinte: empreinteDuDossier(d)(r, mep), valeurs, date, avant: (r.details && r.details.voucher_fige) || null });
 }
 
 // ---- Ce que le catalogue n'a que dans une langue (V3) ------------------------------------------------------------------------------------
@@ -259,7 +315,7 @@ export function textesDeFin(regl, langue) {
 // `contexte` (facultatif) : réglages, dossier, client et résumé à utiliser à la place de la base, pour l'aperçu des réglages.
 export function renderVoucher({ reservation: r, prestation: pLive, type, index, numero: numeroFige }, contexte = {}) {
   const regl = contexte.reglages || reglages();
-  const apercu = !!contexte.reglages && !r.id;
+  const apercu = !!contexte.reglages && (!r.id || !!contexte.exemple);
   const langue = contexte.langue || langueDeLaReservation(r, regl);
   const mots = motsDe(langue);
   SEP = mots.deuxPoints;
@@ -268,6 +324,8 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   // `contexte.textesAJour` : la personne a choisi « Renvoyer avec les textes à jour » dans la fenêtre d'envoi : les textes d'aujourd'hui, rien n'est écrit avant l'envoi.
   const figes = !contexte.textesAJour && srcFigee && srcFigee.langue === langue && srcFigee.textes ? srcFigee.textes : null;
   const t = textesVoucher(regl, langue, figes);
+  // La mise en page de l'atelier : celle imposée par l'aperçu, sinon celle gardée à l'envoi, sinon celle d'aujourd'hui.
+  const imposee = contexte.disposition;
   const fin = figes && typeof figes.merci === "string" ? { merci: figes.merci, merci_transfert: figes.merci_transfert, note_transfert: figes.note_transfert } : textesDeFin(regl, langue);
   // Le catalogue n'est écrit que dans sa langue : seul l'anglais en traduit des morceaux (voucher-mots.mjs).
   const traduit = mots.traduitDuCatalogue;
@@ -285,10 +343,14 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const email = v.email || ((e.contact || "").match(/[\w.+-]+@[\w.-]+\.\w+/) || [""])[0];
   // Les détails saisis sur la réservation passent avant ce que l'on déduit de la prestation, du trajet et de la fiche du partenaire (figés à l'envoi).
   const dt = r.details || {};
-  const src = contexte.reglages && !r.id ? { prestation: pLive, trajet: null, partenaire: null } : sourcesVoucher(r, pLive);
+  const src = apercu ? { prestation: pLive, trajet: null, partenaire: contexte.partenaire || null } : sourcesVoucher(r, pLive);
   const p = src.prestation;
   const trajet = contexte.trajet || src.trajet;
   const compagnie = src.partenaire;
+  const dispo = imposee || (apercu || contexte.textesAJour ? null : dispositionGelee(r, langue, type, p, regl)) || dispositionDuVoucher(r, type, p, regl);
+  // L'intitulé d'une ligne : celui écrit dans l'atelier pour ce modèle, sinon le texte commun.
+  const lib = (id, cle = id) => libelleChoisi(dispo, id, langue) || t(cle);
+  const montre = (id, noeud) => (estMasque(dispo, id) ? null : noeud);
   // Voucher en anglais : le libellé anglais de la prestation quand la réservation porte encore le nom d'origine de la base (français ou déjà traduit),
   // sinon le nom saisi sur la réservation, passé par la traduction.
   const brut = (x) => String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
@@ -307,7 +369,6 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   // Les options du service (26.11.2026) : une ligne « Options » en anglais, sans prix ni partenaire (le prix total les comprend).
   // Un service ajouté par une carte « reservation » n'a pas de ligne de facture : ses options sont sur la réservation (details.options).
   const extras = extrasDuVoucher(r, lignesService, langue);
-  const ligneOptions = ligneSi(t("options"), extras);
   // Billet : ce qui est saisi sur la réservation passe avant le trajet de la base ; sans trajet (partenaire ajouté à la main), seulement la saisie
   // et un libellé « A → B ». L'heure de pickup n'est jamais prise pour l'heure de départ du bateau quand le pickup s'imprime à part.
   const dBillet = { de: lc(dt.de || (trajet && trajet.de) || pickupDepuisLibelle(r, p, trajet)), vers: lc(dt.vers || (trajet && trajet.vers) || dropOffDepuisLibelle(r, p)), depart: dt.depart || (trajet && trajet.depart) || (trajet ? r.heure_pickup || "" : ""), arrivee: dt.arrivee || (trajet && trajet.arrivee) || "", mode: dt.bateau || (trajet && trajet.mode ? (traduit ? modeEn(trajet.mode) : trajet.mode) : "") };
@@ -341,7 +402,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const jour = parc.inclus === false && statutReservation(r.statut) !== "annule" ? aPayerLeJour({ pay, montant: r.montant_vente, parc: parcChiffre }) : null;
   const lignesJour = !jour ? [] : [
     jour.parc !== null ? ligne(t("parc_jour"), `${prix(jour.parc, devise)} (${parcChiffre.detail})`) : null,
-    jour.service !== null ? h("p", { class: "v-ligne v-total-jour" }, h("span", { class: "v-cle" }, `${t("total_jour")}${SEP}`), jour.total !== null ? prix(jour.total, devise) : `${prix(jour.service, devise)} + ${t("parc")}`) : null,
+    jour.service !== null ? h("p", { class: "v-ligne v-total-jour" }, h("span", { class: "v-cle" }, `${lib("total_jour")}${SEP}`), jour.total !== null ? prix(jour.total, devise) : `${prix(jour.service, devise)} + ${t("parc")}`) : null,
   ];
   const prive = dt.type_tour ? dt.type_tour === "prive" : estPrive(p, r);
   // Un trajet du catalogue vendu à la place : « Shared minivan » d'office (typeTransfert), sauf choix posé sur la réservation.
@@ -351,7 +412,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   // voucher (voucher-envoi.mjs).
   // Dans une autre langue que l'anglais, l'heure s'écrit comme sur la Booking confirmation (« 8 h », « 14 h 30 »), « vers » devant une heure approximative.
   const heureLangue = (h) => (langue === "en" || !L.heureEstNette(h) ? h : L.heureBooking(h, langue));
-  const partage = pickupEnviron(regl) && ramassagePartage({ type, prestation: p, reservation: r, trajet });
+  const partage = dispo.environ ? dispo.environ === "toujours" : pickupEnviron(regl) && ramassagePartage({ type, prestation: p, reservation: r, trajet });
   const heurePickup = langue !== "en" && partage && L.heureEstNette(r.heure_pickup) ? `${t("environ")} ${heureLangue(r.heure_pickup)}` : heureLangue(heureAutour(r.heure_pickup, partage, t("environ")));
   // « Lieu de prise du véhicule » (location) : en anglais et dès que l'agence a personnalisé « lieu_pickup » dans la langue, l'intitulé de l'agence (comme master) ;
   // sinon la phrase de la langue.
@@ -370,7 +431,6 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const operateur = lc(compagnie ? compagnie.nom : nomPartenaire(r.partenaire_id));
   // Course d'un taxi indépendant vendue sous le logo de Secret (voucher rapide, 18.11.2026) : pas de partenaire, pas de ligne « Operator » vide.
   // Sans partenaire ni compagnie, pas de ligne « Company / Operator » vide (INV-2026-035, 18.11.2026), comme pour un taxi indépendant.
-  const ligneOperateur = ligneSi(t("operateur"), operateur);
   // La référence du partenaire s'imprime dans Remarks : l'aide du champ le dit (audit n° 61).
   const remarques = [dt.remarques, r.reference_partenaire ? `${t("ref_operateur")} ${r.reference_partenaire}` : ""].filter(Boolean).join(" · ");
   const dropOff = lc(dt.drop_off || dropOffDepuisLibelle(r, p, trajet));
@@ -398,8 +458,10 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const remarquesPaiement = remarquePaiementImprimee(dt.remarques_paiement || "", pay, r.montant_vente);
   // Prix par personne : seulement s'il n'y a qu'un tarif connu (audit n° 27), jamais une moyenne.
   // Tarif enfant : celui de la prestation (prix enfant) ou une ancienne prestation enfant séparée, cherchée sur la prestation de la base.
-  const tarifEnfant = en_ > 0 && p && ["pp", "ad"].includes(p.unite) ? prestationEnfant(pLive && pLive.unite === p.unite ? pLive : p, etat.db.prestations) : null;
-  const prixPersonne = prixParPersonneVoucher({ prestation: p, montant: r.montant_vente, adultes: a, enfants: en_, tarifEnfant });
+  // Les prix comparés sont ceux de la date du service et du groupe (périodes et paliers).
+  const quandVoucher = { date: r.date_service || "", personnes: a + en_ || null };
+  const tarifEnfant = en_ > 0 && p && ["pp", "ad"].includes(p.unite) ? prestationEnfant(pLive && pLive.unite === p.unite ? pLive : p, etat.db.prestations, quandVoucher) : null;
+  const prixPersonne = prixParPersonneVoucher({ prestation: tarifAu(p, quandVoucher), montant: r.montant_vente, adultes: a, enfants: en_, tarifEnfant });
   const nb = (n) => String(Number(n) || 0);
   // Aucune personne connue (un bateau, un véhicule ou un groupe facturé à la pièce) : les cases restent à remplir, pas de « 0 » ni de nombre inventé.
   const sansPersonnes = a + en_ + (Number(pers.bebes) || 0) === 0;
@@ -409,10 +471,32 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const typeVehicule = type === "location" ? [categorieVehicule(p), moteurTexte(p)].filter(Boolean).join(", ") : "";
   const tarifJour = jours && Number(r.montant_vente) > 0 ? Math.round((Number(r.montant_vente) / jours) * 100) / 100 : null;
 
+  // Les variables des lignes et textes ajoutés dans l'atelier : ce que le voucher dit déjà, et les champs de l'agence. Jamais un net.
+  const numero = numeroFige || numeroVoucher(d.ref || "", index);
+  const vars = {
+    client: nomClient,
+    prenom: client.prenom || nomClient,
+    date: L.dateLongue(r.date_service, langue),
+    heure: heureLangue(r.heure_pickup || ""),
+    lieu: r.lieu_pickup || "",
+    depose: dropOff,
+    personnes: L.passagersTexte(pers, "", dt, langue),
+    prestation: titrePrestation,
+    partenaire: operateur,
+    prix: prix(r.montant_vente, devise),
+    reference: numero,
+    entreprise: nomSociete,
+    whatsapp,
+    email,
+    adresse,
+    licence: v.licence || e.licence || "",
+    ...variablesChamps({ reservation: r, dossier: d, client, langue }),
+  };
+
   // VIP Taxi Lanta : la « Booking confirmation » de son modèle, pas les vouchers de Secret.
   // Secret : un transfert payé au chauffeur sans partenaire (taxi indépendant) a sa propre Booking confirmation (18.11.2026).
-  if (estBookingSecret(r, type, regl)) return renderBookingSecret({ regl, client, r, paiement: pay, options: extras, pickup: pickupTransfert, dropoff: dropOff, bagages, devise, whatsapp, nomSociete, retour: retourDepart ? { programme: programmeTrajet, duree: dureeTrajet } : null, langue, figes });
-  if (estTaxi(regl)) return renderBookingConfirmation({ regl, client, r, paiement: pay, options: extras, pickup: pickupTransfert, dropoff: dropOff, bagages, devise, whatsapp, email, adresse, nomSociete, retour: retourDepart ? { programme: programmeTrajet, duree: dureeTrajet } : null, langue, figes });
+  if (estBookingSecret(r, type, regl)) return renderBookingSecret({ regl, client, r, paiement: pay, options: extras, pickup: pickupTransfert, dropoff: dropOff, bagages, devise, whatsapp, nomSociete, retour: retourDepart ? { programme: programmeTrajet, duree: dureeTrajet } : null, langue, figes, disposition: dispo, vars });
+  if (estTaxi(regl)) return renderBookingConfirmation({ regl, client, r, paiement: pay, options: extras, pickup: pickupTransfert, dropoff: dropOff, bagages, devise, whatsapp, email, adresse, nomSociete, retour: retourDepart ? { programme: programmeTrajet, duree: dureeTrajet } : null, langue, figes, disposition: dispo, vars });
 
   const cle = (texte) => h("span", { class: "v-cle" }, `${texte}${SEP}`);
   const espace = () => h("span", { class: "v-espace" });
@@ -421,53 +505,70 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   // Acompte sur un service payé sur place : « Deposit Paid » ET le mode sur place sont cochés (le reste se paie sur place), puis
   // le montant déjà versé et le reste à payer (0 quand tout est payé). Sans acompte imputé à ce service, aucun montant (paiementDuService).
   const statutPaiement = (paye, surPlace) => [
-    h("p", { class: "v-ligne" }, cle(t("statut_paiement")), case_(statut === "paye", paye), " ", case_(statut === "acompte", t("acompte")), " ", case_(statut === "sur_place" || (statut === "acompte" && pay.surPlace), surPlace), ...(statut === "en_attente" ? [" ", case_(true, t("en_attente"))] : [])),
+    h("p", { class: "v-ligne" }, cle(lib("statut_paiement")), case_(statut === "paye", paye), " ", case_(statut === "acompte", t("acompte")), " ", case_(statut === "sur_place" || (statut === "acompte" && pay.surPlace), surPlace), ...(statut === "en_attente" ? [" ", case_(true, t("en_attente"))] : [])),
     pay.verse !== null && pay.verse !== undefined ? ligne(t("montant_verse"), prix(pay.verse, devise)) : null,
     pay.reste !== null && pay.reste !== undefined ? ligne(t("reste_sur_place"), prix(pay.reste, devise)) : null,
   ];
 
-  const booking =
+  // Chaque ligne a son identifiant (atelier-calc.mjs) : l'atelier la masque, la déplace ou la renomme.
+  const champsAgence = ["champs", lignesChampsVoucher(dt.champs_voucher).map(([l, x]) => ligne(l, x))];
+  const options = ["options", estMasque(dispo, "options") ? null : ligneSi(lib("options"), extras)];
+  const operateurL = ["operateur", ligneSi(lib("operateur"), operateur)];
+  const remarquesL = ["remarques", ligneSi(lib("remarques"), remarques)];
+  const reservation =
     type === "billet"
-      ? [ligne(t("route"), [dBillet.de, dBillet.vers].some(Boolean) ? `${dBillet.de} → ${dBillet.vers}` : ""), ligneOptions, ligne(t("date_trajet"), L.dateLongue(r.date_service, langue)), ligne(t("heure_depart"), heureLangue(dBillet.depart), ...cleEnLigne(t("heure_arrivee"), heureLangue(dBillet.arrivee))), ligneSi(t("bateau"), dBillet.mode), ligneSi(t("compagnie"), operateur), ligneSi(t("embarcadere"), embarquement), pickupInclus ? ligne(t("pickup_hotel"), pickupHotelTexte()) : null, passagers(t("passagers"), Number(pers.bebes) > 0 || sansPersonnes), ligneSi(t("bagages"), bagagesTexte), ligneSi(t("remarques"), remarques)]
+      ? [["route", ligne(lib("route"), [dBillet.de, dBillet.vers].some(Boolean) ? `${dBillet.de} → ${dBillet.vers}` : "")], options, ["date_trajet", ligne(lib("date_trajet"), L.dateLongue(r.date_service, langue))], ["heure_depart", ligne(lib("heure_depart"), heureLangue(dBillet.depart), ...(estMasque(dispo, "heure_arrivee") ? [] : cleEnLigne(lib("heure_arrivee"), heureLangue(dBillet.arrivee))))], ["bateau", ligneSi(lib("bateau"), dBillet.mode)], ["compagnie", ligneSi(lib("compagnie"), operateur)], ["embarcadere", ligneSi(lib("embarcadere"), embarquement)], ["pickup_hotel", pickupInclus ? ligne(lib("pickup_hotel"), pickupHotelTexte()) : null], ["passagers", passagers(lib("passagers"), Number(pers.bebes) > 0 || sansPersonnes)], ["bagages", ligneSi(lib("bagages"), bagagesTexte)], remarquesL, champsAgence]
       : type === "bateau"
-      ? [ligne(t("nom_tour"), titrePrestation), ligneOptions, ligne(t("date"), L.dateLongue(r.date_service, langue)), horaires ? ligne(t("horaires"), horaires) : null, bateauTexte ? ligne(t("bateau"), bateauTexte) : null, bq.quai ? ligne(t("quai"), bq.quai) : null, ligne(t("heure_pickup"), heurePickup), ligne(t("lieu_pickup"), r.lieu_pickup || hotel), passagers(t("passagers")), h("p", { class: "v-ligne" }, cle(t("type_tour")), case_(!prive, t("join")), " ", case_(prive, t("prive"))), ligneOperateur, ligneSi(t("remarques"), remarques)]
+      ? [["nom_tour", ligne(lib("nom_tour"), titrePrestation)], options, ["date", ligne(lib("date"), L.dateLongue(r.date_service, langue))], ["horaires", horaires ? ligne(lib("horaires"), horaires) : null], ["bateau", bateauTexte ? ligne(lib("bateau"), bateauTexte) : null], ["quai", bq.quai ? ligne(lib("quai"), bq.quai) : null], ["heure_pickup", ligne(lib("heure_pickup"), heurePickup)], ["lieu_pickup", ligne(lib("lieu_pickup"), r.lieu_pickup || hotel)], ["passagers", passagers(lib("passagers"))], ["type_tour", h("p", { class: "v-ligne" }, cle(lib("type_tour")), case_(!prive, t("join")), " ", case_(prive, t("prive")))], operateurL, remarquesL, champsAgence]
       : type === "transfert"
-        ? [ligne(t("date"), L.dateLongue(r.date_service, langue)), ligneOptions, ligne(t("heure_pickup"), heurePickup), ligneSi(t("heure_depart"), heureLangue(departTrajet)), ...(retourDepart ? [ligne(t("pickup_retour"), pickupTransfert), ligne(t("programme_trajet"), programmeTrajet), ligneSi(t("duree"), dureeTrajet)] : [ligne(t("lieu_pickup"), pickupTransfert), ligne(t("drop_off"), dropOff)]), avecVol ? ligne(t("vol"), volTexte) : null, ligne(t("passagers"), "", cle(t("adultes")), nbp(a), espace(), cle(t("enfants")), nbp(en_), L.siegesVoucher(dt, langue), ...cleEnLigne(t("bagages"), bagagesTexte)), h("p", { class: "v-ligne" }, cle(t("type_transfert")), ...[["taxi", t("taxi_prive")], ["minivan", t("minivan_prive")], ["partage", t("minivan_partage")]].flatMap(([k, l]) => [case_(transfert === k, l), " "])), ligneOperateur, ligneSi(t("remarques"), remarques)]
+        ? [["date", ligne(lib("date"), L.dateLongue(r.date_service, langue))], options, ["heure_pickup", ligne(lib("heure_pickup"), heurePickup)], ["heure_depart", ligneSi(lib("heure_depart"), heureLangue(departTrajet))], ["lieu_pickup", retourDepart ? ligne(t("pickup_retour"), pickupTransfert) : ligne(lib("lieu_pickup"), pickupTransfert)], ["drop_off", retourDepart ? ligne(t("programme_trajet"), programmeTrajet) : ligne(lib("drop_off"), dropOff)], ["duree", retourDepart ? ligneSi(lib("duree"), dureeTrajet) : null], ["vol", avecVol ? ligne(lib("vol"), volTexte) : null], ["passagers", ligne(lib("passagers"), "", cle(t("adultes")), nbp(a), espace(), cle(t("enfants")), nbp(en_), L.siegesVoucher(dt, langue), ...(estMasque(dispo, "bagages") ? [] : cleEnLigne(lib("bagages"), bagagesTexte)))], ["type_transfert", h("p", { class: "v-ligne" }, cle(lib("type_transfert")), ...[["taxi", t("taxi_prive")], ["minivan", t("minivan_prive")], ["partage", t("minivan_partage")]].flatMap(([k, l]) => [case_(transfert === k, l), " "]))], operateurL, remarquesL, champsAgence]
         : type === "location"
-          ? [ligne(t("vehicule"), titrePrestation), ligneOptions, typeVehicule ? ligne(t("type_moteur"), typeVehicule) : null, ligne(t("prise"), [L.dateLongue(r.date_service, langue), heureLangue(r.heure_pickup)].filter(Boolean).join(", ")), ligne(t(cleLieuLocation), r.lieu_pickup || hotel), ligne(t("retour"), [L.dateLongue(dt.retour_date, langue), heureLangue(dt.retour_heure)].filter(Boolean).join(", ")), ligne(t("lieu_retour"), dt.retour_lieu || r.lieu_pickup || hotel), jours ? ligne(t("duree_location"), `${jours} ${jours > 1 ? t("jours") : t("jour")}`) : null, ligne(t("conducteur"), nomClient), ligneSi(t("permis"), dt.permis), ligneSi(t("equipement"), dt.equipement), ligneOperateur, ligneSi(t("remarques"), remarques)]
-          : [ligne(t("activite"), titrePrestation), ligneOptions, programme ? ligne(t("programme"), programme) : null, ligne(t("date_heure"), [L.dateLongue(r.date_service, langue), heureLangue(dt.heure_service) || horaires].filter(Boolean).join(", ")), duree ? ligne(t("duree"), duree) : null, ligneSi(t("heure_pickup"), heurePickup), ligneSi(t("lieu_pickup"), r.lieu_pickup || hotel), passagers(t("invites")), ligneOperateur, ligneSi(t("remarques"), remarques)];
+          ? [["vehicule", ligne(lib("vehicule"), titrePrestation)], options, ["type_moteur", typeVehicule ? ligne(lib("type_moteur"), typeVehicule) : null], ["prise", ligne(lib("prise"), [L.dateLongue(r.date_service, langue), heureLangue(r.heure_pickup)].filter(Boolean).join(", "))], ["lieu_pickup", ligne(lib("lieu_pickup", cleLieuLocation), r.lieu_pickup || hotel)], ["retour", ligne(lib("retour"), [L.dateLongue(dt.retour_date, langue), heureLangue(dt.retour_heure)].filter(Boolean).join(", "))], ["lieu_retour", ligne(lib("lieu_retour"), dt.retour_lieu || r.lieu_pickup || hotel)], ["duree_location", jours ? ligne(lib("duree_location"), `${jours} ${jours > 1 ? t("jours") : t("jour")}`) : null], ["conducteur", ligne(lib("conducteur"), nomClient)], ["permis", ligneSi(lib("permis"), dt.permis)], ["equipement", ligneSi(lib("equipement"), dt.equipement)], operateurL, remarquesL, champsAgence]
+          : [["activite", ligne(lib("activite"), titrePrestation)], options, ["programme", programme ? ligne(lib("programme"), programme) : null], ["date_heure", ligne(lib("date_heure"), [L.dateLongue(r.date_service, langue), heureLangue(dt.heure_service) || horaires].filter(Boolean).join(", "))], ["duree", duree ? ligne(lib("duree"), duree) : null], ["heure_pickup", ligneSi(lib("heure_pickup"), heurePickup)], ["lieu_pickup", ligneSi(lib("lieu_pickup"), r.lieu_pickup || hotel)], ["passagers", passagers(lib("passagers", "invites"))], operateurL, remarquesL, champsAgence];
 
+  const total = (cleTexte = "prix_total") => ["prix_total", ligne(lib("prix_total", cleTexte), prix(r.montant_vente, devise))];
+  const statutL = (paye, surPlace) => ["statut_paiement", statutPaiement(paye, surPlace)];
+  const remarquesP = ["remarques_paiement", ligneSi(t("remarques"), remarquesPaiement)];
+  const jourL = ["total_jour", lignesJour.filter(Boolean)];
   const paiement =
     type === "billet"
-      ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), ...statutPaiement(t("paye"), t("sur_place_billet")), ligneSi(t("remarques"), remarquesPaiement)]
+      ? [total(), statutL(t("paye"), t("sur_place_billet")), remarquesP]
       : type === "bateau"
-      ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), parc.inclus === null || parc.inclus === undefined ? null : h("p", { class: "v-ligne" }, cle(t("parc")), case_(parc.inclus === true, t("parc_inclus")), " ", case_(parc.inclus === false, t("parc_non_inclus")), parc.inclus === false && parc.texte ? `${SEP}${parc.texte}` : ""), ...statutPaiement(t("paye"), t("sur_place_bateau")), ...lignesJour, ligneSi(t("remarques"), remarquesPaiement)]
+      ? [total(), ["parc", parc.inclus === null || parc.inclus === undefined ? null : h("p", { class: "v-ligne" }, cle(lib("parc")), case_(parc.inclus === true, t("parc_inclus")), " ", case_(parc.inclus === false, t("parc_non_inclus")), parc.inclus === false && parc.texte ? `${SEP}${parc.texte}` : "")], statutL(t("paye"), t("sur_place_bateau")), jourL, remarquesP]
       : type === "transfert"
-        ? [ligne(t("prix_total"), prix(r.montant_vente, devise)), ...statutPaiement(t("paye"), t("sur_place_transfert")), ligneSi(t("remarques"), remarquesPaiement)]
+        ? [total(), statutL(t("paye"), t("sur_place_transfert")), remarquesP]
         : type === "location"
-          ? [tarifJour ? ligne(t("tarif_jour"), prix(tarifJour, devise)) : null, ligne(t("prix_total"), prix(r.montant_vente, devise)), ligneSi(t("caution"), dt.caution), ...statutPaiement(t("paye"), t("sur_place_activite")), ligneSi(t("remarques"), remarquesPaiement)]
-          : [prixPersonne !== null ? ligne(t("prix_personne"), prix(prixPersonne, devise)) : null, ligne(t("montant_total"), prix(r.montant_vente, devise)), ...statutPaiement(t("paye_tout"), t("sur_place_activite")), ligneSi(t("remarques"), remarquesPaiement)];
+          ? [["tarif_jour", tarifJour ? ligne(lib("tarif_jour"), prix(tarifJour, devise)) : null], total(), ["caution", ligneSi(lib("caution"), dt.caution)], statutL(t("paye"), t("sur_place_activite")), remarquesP]
+          : [["prix_personne", prixPersonne !== null ? ligne(lib("prix_personne"), prix(prixPersonne, devise)) : null], total("montant_total"), statutL(t("paye_tout"), t("sur_place_activite")), remarquesP];
 
   const merci = remplirGabarit((type === "transfert" || type === "billet" ? fin.merci_transfert : fin.merci) || TABLES.en.merci, { entreprise: nomSociete });
-  const numero = numeroFige || numeroVoucher(d.ref || "", index);
+  const enLignes = (texte) => texte.split("\n").flatMap((l, i) => (i ? [h("br"), l] : [l]));
+  const composer = (section, paires, classe = "v-ligne") => composerSection(dispo, section, paires, { vars, langue, ligne, classe });
+  const corpsClient = composer("client", [["nom_client", ligne(lib("nom_client"), nomClient)], ["telephone", ligneSi(lib("telephone"), client.telephone)], ["hotel", type === "transfert" || type === "billet" ? null : (rempli(hotel) || rempli(chambre)) ? ligne(lib("hotel"), hotel, ...(estMasque(dispo, "chambre") ? [] : cleEnLigne(lib("chambre"), chambre))) : null]]);
+  const corpsReservation = composer("reservation", reservation);
+  const corpsPaiement = composer("paiement", paiement);
+  const corpsFin = composer("fin", [
+    ["note", type === "transfert" && fin.note_transfert ? h("p", { class: "v-note" }, ...enLignes(fin.note_transfert)) : null],
+    ["checkin", type === "billet" && checkin ? h("p", { class: "v-note" }, h("strong", null, `${lib("checkin")}${SEP}`), checkin) : null],
+    ["conditions", type === "location" && dt.conditions ? h("p", { class: "v-note" }, h("strong", null, `${lib("conditions", "conditions_location")}${SEP}`), dt.conditions) : null],
+    ["merci", h("p", { class: "v-merci" }, ...enLignes(merci))],
+  ], "v-note");
+  const section = (titre, corps) => (corps.length ? h("section", null, h("h2", null, t(titre)), ...corps) : null);
   return h(
     "div",
     { class: "voucher" },
-    h("div", { class: "v-tete" }, h("span", null, `${t("numero")}${SEP}${numero}`), h("span", null, `${t("date_emission")}${SEP}${langue === "en" ? formatDate(aujourdhui()) : L.dateLongue(aujourdhui(), langue)}`)),
+    h("div", { class: "v-tete" }, h("span", null, `${t("numero")}${SEP}${numero}`), montre("date_emission", h("span", null, `${lib("date_emission")}${SEP}${langue === "en" ? formatDate(aujourdhui()) : L.dateLongue(aujourdhui(), langue)}`))),
     h(
       "div",
       { class: "v-entete" },
       regl.apparence.logo ? h("img", { class: "v-logo", src: regl.apparence.logo, alt: "" }) : null,
-      h("div", { class: "v-societe" }, h("p", { class: "v-nom" }, nomSociete), sousTitre ? h("p", { class: "v-par" }, sousTitre) : null, adresse ? h("p", null, adresse) : null, (v.licence || e.licence) ? h("p", null, `${t("licence")}${SEP}${v.licence || e.licence}`) : null, whatsapp ? h("p", null, `${t("whatsapp")}${SEP}${whatsapp}`) : null, email ? h("p", null, `${t("email")}${SEP}${email}`) : null)
+      h("div", { class: "v-societe" }, h("p", { class: "v-nom" }, nomSociete), sousTitre ? h("p", { class: "v-par" }, sousTitre) : null, adresse ? montre("adresse", h("p", null, adresse)) : null, v.licence || e.licence ? montre("licence", h("p", null, `${lib("licence")}${SEP}${v.licence || e.licence}`)) : null, whatsapp ? montre("whatsapp", h("p", null, `${lib("whatsapp")}${SEP}${whatsapp}`)) : null, email ? montre("email", h("p", null, `${lib("email")}${SEP}${email}`)) : null)
     ),
     h("h1", { class: "v-titre" }, t(`titre_${type}`)),
-    h("section", null, h("h2", null, t("rubrique_client")), ligne(t("nom_client"), nomClient), ligneSi(t("telephone"), client.telephone), type === "transfert" || type === "billet" ? null : rempli(hotel) || rempli(chambre) ? ligne(t("hotel"), hotel, ...cleEnLigne(t("chambre"), chambre)) : null),
-    h("section", null, h("h2", null, t("rubrique_reservation")), ...booking),
-    h("section", null, h("h2", null, t("rubrique_paiement")), ...paiement),
-    type === "transfert" && fin.note_transfert ? h("p", { class: "v-note" }, ...fin.note_transfert.split("\n").flatMap((l, i) => (i ? [h("br"), l] : [l]))) : null,
-    type === "billet" && checkin ? h("p", { class: "v-note" }, h("strong", null, `${t("checkin")}${SEP}`), checkin) : null,
-    type === "location" && dt.conditions ? h("p", { class: "v-note" }, h("strong", null, `${t("conditions_location")}${SEP}`), dt.conditions) : null,
-    h("p", { class: "v-merci" }, ...merci.split("\n").flatMap((l, i) => (i ? [h("br"), l] : [l])))
+    section("rubrique_client", corpsClient),
+    section("rubrique_reservation", corpsReservation),
+    section("rubrique_paiement", corpsPaiement),
+    ...corpsFin
   );
 }
 

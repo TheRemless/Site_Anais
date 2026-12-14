@@ -1,0 +1,45 @@
+{
+  "id": "reglage-prix-non-tape",
+  "titre": "Une période sans montant tapé : aucune carte, la question du prix",
+  "origine": "lot assistant du 14.12.2026",
+  "incident": "",
+  "entreprise": "excursions",
+  "messages": [
+    "Ajoute une haute saison du 15.12 au 15.01 sur Kayak Rejeu"
+  ],
+  "etapes": [
+    {
+      "outil": "proposer_saison",
+      "entree": {
+        "titre": "Haute saison",
+        "tarif": "@kayak",
+        "action": "ajouter",
+        "periode": "",
+        "nom": "Haute saison",
+        "du": "12-15",
+        "au": "01-15",
+        "chaque_annee": "oui",
+        "prix": "1900",
+        "enfant": "",
+        "net": "",
+        "net_enfant": "",
+        "raison": ""
+      },
+      "refus": "prix_non_tape"
+    }
+  ],
+  "modele": {
+    "genre": "reglage"
+  },
+  "catalogue": {
+    "prestations": [
+      {
+        "alias": "kayak",
+        "famille": "excursion",
+        "libelle": "Kayak Rejeu",
+        "prix_vente": 1500,
+        "unite": "pp"
+      }
+    ]
+  }
+}

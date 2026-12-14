@@ -1,7 +1,7 @@
 // Demande d'un client reçue par WhatsApp : lecture du message que rédigent les formulaires des sites Secret et Taxi, propositions de prix
 // d'après la base partenaires, et réponse prête à envoyer. Logique pure, testée avec node --test.
 // Rien n'est inventé : un prix vient d'une ligne de la base, et sans correspondance on propose seulement de chercher à la main.
-import { sansAccents, trajetDisponible, libelleUnite, libelleClient, personnesSupplementaires, prefixeProgramme, proposable, nettoyerTelephone } from "./partenaires-calc.mjs";
+import { sansAccents, trajetDisponible, libelleUnite, libelleClient, personnesSupplementaires, proposable, nettoyerTelephone } from "./partenaires-calc.mjs";
 import { dateTexte, personnesTexte, notePasseport } from "./operations-calc.mjs";
 import { nombreTexte } from "./calc.mjs";
 import { LIGNE_SITE, dureeSite, lireRetourDepartLibre, phraseProgramme } from "./trajet-calc.mjs";
@@ -12,8 +12,9 @@ import { estCarnet } from "./demandes-site-calc.mjs";
 import { lireInvites, ajusterAgesCarnet, baremeEnfant, resoudreSortie, sortieParId, cleTexte, extrasEnElements, estLExtra, LIGNE_ENFANT } from "./carnet-ages.mjs";
 import { sansLien } from "./agent-calc.mjs";
 import { reglerRadeaux, formuleRadeau, repasDemande, repasLibre, groupeLibre, tarifRadeau } from "./radeaux-calc.mjs";
-import { sansAcc, SYNONYMES, mots, MAISON, nomCourt, reglerLieuBase, prixEnfantDe, prestationEnfant } from "./demande-base.mjs";
-export { reglerLieuBase, indexClientsParTelephone, clientParTelephone, fichesParNumero, clientsProches, prixEnfantDe, prestationEnfant, prestationEnfantSeparee, venteDuTarif, separerNom } from "./demande-base.mjs";
+import { sansAcc, SYNONYMES, mots, MAISON, nomCourt, reglerLieuBase, prixEnfantDe, prestationEnfant, prestationSupplement } from "./demande-base.mjs";
+import { tarifAu } from "./prix-calc.mjs";
+export { reglerLieuBase, indexClientsParTelephone, clientParTelephone, fichesParNumero, clientsProches, prixEnfantDe, prestationEnfant, prestationEnfantSeparee, prestationSupplement, venteDuTarif, separerNom } from "./demande-base.mjs";
 
 const MOIS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const iso = (a, m, j) => `${a}-${String(m).padStart(2, "0")}-${String(j).padStart(2, "0")}`;
@@ -746,7 +747,7 @@ const construireRadeau = (pax, { prestations = [], partenaires = [], nomPartenai
 // Offres de la base citées dans un message libre : tous les mots distinctifs d'un tarif (ou les deux bouts d'un trajet) doivent apparaître.
 // `contexte` : le reste du message, qui complète une phrase où un seul bout du trajet est cité (« un taxi vers l'aéroport de Phuket » : l'autre bout est l'hôtel).
 export function proposerOffresLibres(d, texte, { prestations = [], trajets = [], nomPartenaire = () => "", contexte = "", partenaires = [] } = {}) {
-  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants };
+  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants, date: d.date || "" };
   const offres = [];
   // L'hôtel et le nom du client ne désignent pas le service : « Klong Dao » dans l'adresse ne doit pas faire trouver un trajet.
   for (const x of [d.hotel, d.nom, d.telephone]) if (x) texte = texte.replace(new RegExp(`(?<![\\p{L}\\d])${x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\d])`, "gu"), " ");
@@ -1027,8 +1028,13 @@ const recouvrement = (cherche, texte) => {
   return a.filter((m) => t.has(m) || [...t].some((x) => x.length > 3 && m.length > 3 && (x.startsWith(m) || m.startsWith(x)))).length / a.length;
 };
 
+// La date du service (`pax.date`) et le groupe choisissent la période et le palier du tarif (prix-calc.mjs).
+const quandDe = (pax) => ({ date: pax.date || "", personnes: (Number(pax.adultes) || 0) + (Number(pax.enfants) || 0) || null });
+
 // Prix total d'une prestation selon son unité. Les bébés ne comptent pas. `null` : prix à définir ou à payer sur place.
-export function prixPrestation(p, { adultes, enfants }) {
+export function prixPrestation(tarif, pax) {
+  const { adultes, enfants } = pax;
+  const p = tarifAu(tarif, quandDe(pax));
   if (p.sur_place || p.prix_vente === null || p.prix_vente === undefined) return null;
   const prix = Number(p.prix_vente);
   switch (p.unite) {
@@ -1059,21 +1065,14 @@ export function completerEnfant(offre, pax, prestations) {
   if (offre.genre !== "prestation" || !pax.enfants || p.sur_place) return offre;
   // Le « Prix enfant » de la prestation d'abord (décision du 17.11.2026), puis le tarif enfant que le site relie à l'option cochée, puis le nom.
   const site = offre.enfantSite && ["pp", "ad"].includes(p.unite) ? offre.enfantSite : null;
-  const e = (prixEnfantDe(p) !== null ? prestationEnfant(p, prestations) : null) || site || prestationEnfant(p, prestations);
-  if (e && e.prix_vente !== null && e.prix_vente !== undefined && offre.total !== null) return { ...offre, enfant: e, total: Number(p.prix_vente) * pax.adultes + Number(e.prix_vente) * pax.enfants };
+  const quand = quandDe(pax);
+  const jour = tarifAu(p, quand);
+  const e = (prixEnfantDe(jour) !== null ? prestationEnfant(p, prestations, quand) : null) || (site && tarifAu(site, quand)) || prestationEnfant(p, prestations, quand);
+  if (e && e.prix_vente !== null && e.prix_vente !== undefined && offre.total !== null) return { ...offre, enfant: e, total: Number(jour.prix_vente) * pax.adultes + Number(e.prix_vente) * pax.enfants };
   if (!e && p.unite === "pp" && offre.total !== null) return { ...offre, avertissement: offre.avertissement || "enfant_plein_tarif" };
   // Tarif par adulte sans tarif enfant : les enfants ne sont pas comptés. On le dit (audit n° 18), sans rien deviner.
   if (!e && p.unite === "ad" && offre.total !== null) return { ...offre, avertissement: offre.avertissement || "enfant_non_compte" };
   return offre;
-}
-
-// Supplément « par personne supplémentaire » d'une excursion : la prestation du même partenaire, du même groupe et du même nom avant la virgule
-// (« Programme B : Private Fishing & Seafood, Base 1-2 pers » et « …, Personne supplémentaire »).
-export function prestationSupplement(p, prestations = []) {
-  if (p.unite !== "grp") return null;
-  const memes = prestations.filter((q) => q.id !== p.id && q.actif !== false && q.unite === "sup" && q.partenaire_id === p.partenaire_id && q.famille === p.famille && (q.groupe || "") === (p.groupe || ""));
-  // Le même nom avant la virgule d'abord, le nom du programme (« Programme B ») seulement à défaut.
-  return memes.find((q) => nomCourt(q.libelle) === nomCourt(p.libelle)) || memes.find((q) => prefixeProgramme(q.libelle) && prefixeProgramme(q.libelle) === prefixeProgramme(p.libelle)) || null;
 }
 
 // Prix de base pour 1 ou 2 personnes, puis le supplément pour chaque personne en plus : le total de l'offre les additionne, `supplement` garde la
@@ -1084,8 +1083,9 @@ export function completerSupplement(offre, pax, prestations) {
   const s = prestationSupplement(p, prestations);
   const qte = personnesSupplementaires(pax);
   if (!s || !qte) return offre;
-  if (s.prix_vente === null || s.prix_vente === undefined || offre.total === null) return { ...offre, avertissement: offre.avertissement || "supplement_a_definir" };
-  return { ...offre, supplement: { source: s, qte }, total: offre.total + Number(s.prix_vente) * qte };
+  const jour = tarifAu(s, quandDe(pax));
+  if (jour.prix_vente === null || jour.prix_vente === undefined || offre.total === null) return { ...offre, avertissement: offre.avertissement || "supplement_a_definir" };
+  return { ...offre, supplement: { source: s, qte }, total: offre.total + Number(jour.prix_vente) * qte };
 }
 
 // ---- Tarif de l'option cochée sur le site ----------------------------------------------------------------------------
@@ -1156,7 +1156,7 @@ function tarifDeLigne(t, prestations, partenaires) {
 export function tarifsDuSite(d, { prestations = [], partenaires = [], nomPartenaire = () => "" } = {}) {
   const trouve = optionDuSite(d);
   if (!trouve || !(trouve.option.tarifs || []).length) return [];
-  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants || 0 };
+  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants || 0, date: d.date || "" };
   // Le barème d'âge de la sortie (demande du carnet) : son âge minimum dit à partir de quel âge un enfant compte dans le groupe d'un tarif par tranche (radeaux : 3 ans) ;
   // sans barème, comme sur le site : à partir de 4 ans. Une option qui le dit elle-même (`groupeDes`, radeaux : 3 ans) passe avant.
   const bareme = d.carnet ? baremeEnfant(trouve.produit, trouve.option) : null;
@@ -1274,7 +1274,7 @@ const offreSite = (p, t, score, pax, nomPartenaire, extra = {}) => ({
 export function tarifsTaxiDuSite(d, { prestations = [], partenaires = [], nomPartenaire = () => "" } = {}) {
   const page = pageTaxiDuSite(d);
   if (!page || !(page.tarifs || []).length) return [];
-  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants || 0 };
+  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants || 0, date: d.date || "" };
   // Les lieux de la prise en charge et de la dépose comptent avant ceux du titre (« Koh Lanta to Phuket » cite Phuket, la dépose cite Patong).
   const lieux = motsBout(`${d.pickup} ${d.dropoff}`);
   const titre = motsBout(`${d.de} ${d.vers}`);
@@ -1354,7 +1354,7 @@ export function serviceCree(base, lignes, prestations = []) {
 // Pas de doublon : un extra déjà porté par l'offre (tranche, supplément ou extra déjà ajouté) n'est pas ajouté deux fois. Sans tarif en base (SQL du guide pas encore passé) ou impossible pour
 // la sortie : l'offre le dit dans `extrasManquants`, EN PLUS de son avertissement principal (un groupe hors tranche ne cache pas un extra manquant). Un extra « par personne » compte
 // toutes les personnes (adultes, enfants et bébés, au moins une : comme l'estimation de la page), une seule ligne de cette quantité ; un extra « par bateau » une seule fois.
-function ajouterExtras(offre, { voulus, impossibles }, personnes, { prestations, partenaires }) {
+function ajouterExtras(offre, { voulus, impossibles }, personnes, { prestations, partenaires }, quand = {}) {
   if (!voulus.length && !impossibles.length) return offre;
   // Une offre qui n'est pas celle d'une option du site (recouvrement de mots, trajet) ne peut porter aucune ligne d'extra : l'offre le dit, l'extra ne disparaît pas en silence.
   if (offre.genre !== "prestation" || offre.ligneSite === undefined) return { ...offre, extrasManquants: [...(offre.extrasManquants || []), ...voulus.map((x) => x.ligne), ...impossibles] };
@@ -1368,7 +1368,8 @@ function ajouterExtras(offre, { voulus, impossibles }, personnes, { prestations,
     const deja = tarif.id === sortie.source.id || (sortie.supplement && sortie.supplement.source.id === tarif.id) || (sortie.extras || []).some((e) => e.source.id === tarif.id);
     if (deja) continue;
     const qte = x.par === "personne" ? personnes : 1;
-    const prix = tarif.sur_place || tarif.prix_vente === null || tarif.prix_vente === undefined ? null : Number(tarif.prix_vente) * qte;
+    const jour = tarifAu(tarif, quand);
+    const prix = jour.sur_place || jour.prix_vente === null || jour.prix_vente === undefined ? null : Number(jour.prix_vente) * qte;
     sortie = { ...sortie, extras: [...(sortie.extras || []), { source: tarif, qte, ligne: x.ligne }], total: sortie.total === null || sortie.total === undefined || prix === null ? sortie.total : sortie.total + prix };
   }
   return sortie;
@@ -1378,7 +1379,7 @@ function ajouterExtras(offre, { voulus, impossibles }, personnes, { prestations,
 // `nomPartenaire(id)` renvoie le nom du partenaire.
 // `partenaires` : un partenaire masqué ne se propose plus (ses tarifs et trajets non plus).
 export function proposerOffres(d, { prestations = [], trajets = [], nomPartenaire = () => "", partenaires = [] } = {}) {
-  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants };
+  const pax = { adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants, date: d.date || "" };
   const offres = [];
   if (d.type === "transfer" || (d.de && d.vers)) {
     // Demande d'une page taxi du site : son tarif passe devant, les autres offres viennent après (sans doublon).
@@ -1427,7 +1428,7 @@ export function proposerOffres(d, { prestations = [], trajets = [], nomPartenair
     }
   }
   const extrasVoulus = extrasDeLaDemande(d);
-  const triees = offres.map((o) => ajouterExtras(completerSupplement(completerEnfant(o, pax, prestations), pax, prestations), extrasVoulus, Math.max(1, (d.adultes || 0) + (d.enfants || 0) + (d.bebes || 0)), { prestations, partenaires })).sort((a, b) => b.score - a.score || (a.total ?? Infinity) - (b.total ?? Infinity));
+  const triees = offres.map((o) => ajouterExtras(completerSupplement(completerEnfant(o, pax, prestations), pax, prestations), extrasVoulus, Math.max(1, (d.adultes || 0) + (d.enfants || 0) + (d.bebes || 0)), { prestations, partenaires }, quandDe(pax))).sort((a, b) => b.score - a.score || (a.total ?? Infinity) - (b.total ?? Infinity));
   // Radeaux : la formule de l'option cochée, sinon celle que disent le nom et l'option. `enfants` compte dès 3 ans (les bébés sont à part).
   // Hors du format du site, ou sans option reconnue, tout radeau est à vérifier comme en message libre.
   const coche = optionDuSite(d);

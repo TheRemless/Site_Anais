@@ -10,10 +10,14 @@ import { tr, pluriel, N_ } from "../i18n.mjs";
 import { lireArrivee, arriveeTexte } from "../brochure-calc.mjs";
 import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 import { triColonnes } from "./tri-colonnes.mjs";
+import { TRANCHE, boutonPlus } from "./plus.mjs";
 import { minutesDeDuree } from "../liste-filtrable-calc.mjs";
 import { chargerFeuille } from "./liste-filtrable.mjs";
+import { colonnesDe, colonnesChoisies, triDeDepart } from "../ecrans-listes-calc.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, texteCourt } from "./ecrans-listes.mjs";
 
 export function vueTrajets() {
+  vueSelonAdresse("trajets");
   chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const places = lieux(etat.db.trajets);
@@ -34,8 +38,15 @@ export function vueTrajets() {
   const resume = h("div", { class: "resume-cies" });
   const corps = h("div");
   // Tri par en-tête (07.12.2026) : au téléphone le même choix passe par « Trier par ». Net et marge seulement avec le droit des nets.
+  const spec = colonnesDe("trajets", contexteListes());
+  const colonnes = () => colonnesChoisies(cleListe(), "trajets", contexteListes());
+  const triReglage = () => {
+    const t = triDeDepart(cleListe(), "trajets", contexteListes());
+    return t ? { cle: t.cle, decroissant: t.sens < 0 } : null;
+  };
   const tri = triColonnes({
     id: `trajets|${etat.entiteId}`,
+    depart: triReglage(),
     colonnes: [
       { cle: "cie", titre: tr("Compagnie"), valeur: (t) => nomPartenaire(t.partenaire_id) },
       { cle: "trajet", titre: tr("Trajet"), valeur: (t) => `${t.de} ${t.vers}` },
@@ -45,15 +56,20 @@ export function vueTrajets() {
       { cle: "adulte", titre: tr("Adulte"), valeur: (t) => (t.prix_adulte == null ? null : Number(t.prix_adulte)) },
       ...(nets ? [{ cle: "net", titre: tr("Net"), valeur: netDe }, { cle: "marge", titre: tr("Marge"), valeur: (t) => { const n = netDe(t); return n == null || t.prix_adulte == null ? null : Number(t.prix_adulte) - Number(n); } }] : []),
       { cle: "enfant", titre: tr("Enfant"), valeur: (t) => (t.prix_enfant == null ? null : Number(t.prix_enfant)) },
+      ...spec.filter((c) => c.extra).map((c) => ({ cle: c.cle, titre: c.titre, valeur: c.valeur })),
     ],
     surChangement: () => dessiner(),
   });
   const rafraichir = () => naviguer(location.hash);
 
+  let limite = TRANCHE;
+  let filtresVus = "";
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["de", de.value], ["vers", vers.value], ["partenaire", cie.value], ["date", date.value], ["q", q.value], ["masques", masques.checked ? "1" : ""]]) if (v) p.set(k, v);
     history.replaceState(null, "", `#/trajets${p.toString() ? `?${p}` : ""}`);
+    // Un filtre changé repart de la première tranche.
+    if (filtresVus !== p.toString()) (limite = TRANCHE), (filtresVus = p.toString());
     const lignes = tri.trier(filtrerTrajets(etat.db.trajets, { de: de.value, vers: vers.value, partenaireId: cie.value, date: date.value, q: q.value, nomPartenaire, partenaires: etat.db.partenaires, avecInactifs: masques.checked }));
     const actifs = lignes.filter((t) => !masque(t));
     resume.replaceChildren();
@@ -74,15 +90,33 @@ export function vueTrajets() {
       corps.append(caches ? vide(pluriel(caches, N_("{n} trajet masqué correspond"), N_("{n} trajets masqués correspondent")), tr("Cochez « Afficher les trajets masqués » pour les voir et les réactiver.")) : vide(tr("Aucun départ ne correspond"), etat.db.trajets.length ? tr("Essayez sans date, avec toutes les compagnies ou dans l'autre sens.") : tr("Les trajets des compagnies s'importent depuis Réglages, Sauvegarde, ou se créent ici.")));
       return;
     }
+    const ajouts = (t) => {
+      const textes = colonnes().filter((c) => c.extra).map((c) => texteCourt(c, t)).filter(Boolean);
+      return textes.length ? h("span", { class: "carte-sous" }, textes.join(" · ")) : null;
+    };
     const meilleurs = de.value && vers.value && nets ? meilleursNets(actifs, netDe) : new Set();
     const tagMasque = (t) => (masque(t) ? h("span", { class: "tag" }, t.actif === false ? tr("masqué") : tr("partenaire masqué")) : null);
     const detail = (t) => [t.mode ? `${t.mode}. ` : "", t.bebe ? `Bébé : ${t.bebe}. ` : "", t.numero ? `Ligne n°${t.numero}. ` : "", periodeSpecifique(t.periode) ? `Période : ${t.periode}.` : ""].join("").trim();
     const modif = (t) => (peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirTrajet(t, rafraichir) }, tr("Modifier")) : null);
     const cieNom = (t) => h("span", { class: "tag cie" }, nomPartenaire(t.partenaire_id).split(" ")[0]);
+    const dispo = {
+      cie: [tri.entete("cie", tr("Compagnie")), (t) => h("td", { class: "col-cie" }, h("a", { class: "fort lst-cie", href: `#/partenaire/${t.partenaire_id}` }, nomPartenaire(t.partenaire_id)))],
+      // La période ne s'écrit que si elle limite le trajet ; sinon l'infobulle le dit.
+      trajet: [tri.entete("trajet", tr("Trajet")), (t) => h("td", { title: periodeSpecifique(t.periode) ? null : tr("Toute la période") }, h("span", { class: "fort" }, t.de, " ", icone("fleche", 14), " ", t.vers), tagMasque(t), detail(t) ? h("small", null, detail(t)) : null)],
+      depart: [tri.entete("depart", tr("Départ")), (t) => h("td", { class: "num fort" }, t.depart)],
+      arrivee: [tri.entete("arrivee", tr("Arrivée")), (t) => h("td", { class: "num" }, t.arrivee)],
+      duree: [tri.entete("duree", tr("Durée")), (t) => h("td", null, t.duree)],
+      adulte: [tri.entete("adulte", tr("Adulte"), "montant"), (t) => h("td", { class: "montant" }, prix(t.prix_adulte))],
+      net: nets ? [tri.entete("net", tr("Net"), "montant"), (t, n) => h("td", { class: "montant" }, n && n.net_adulte != null ? prix(n.net_adulte) : "n/d", meilleurs.has(t.id) ? h("small", { class: "ok" }, tr("meilleur net")) : null)] : null,
+      marge: nets ? [tri.entete("marge", tr("Marge"), "montant"), (t, n) => h("td", { class: "montant" }, margeNoeud(t.prix_adulte, n && n.net_adulte))] : null,
+      enfant: [tri.entete("enfant", tr("Enfant"), "montant"), (t, n) => h("td", { class: "montant" }, prix(t.prix_enfant), nets && n && n.net_enfant != null ? h("small", null, tr("net {prix}", { prix: prix(n.net_enfant) })) : null)],
+    };
+    // Les colonnes choisies, dans leur ordre.
+    const cols = colonnes().map((c) => (c.extra ? [tri.entete(c.cle, c.titre, "col-extra"), (t) => h("td", { class: "col-extra" }, c.texte(t))] : dispo[c.cle])).filter(Boolean);
     corps.append(
       h("p", { class: "aide", "aria-live": "polite" }, pluriel(actifs.length, N_("{n} départ."), N_("{n} départs.")), lignes.length > actifs.length ? [" ", pluriel(lignes.length - actifs.length, N_("{n} masqué, en gris."), N_("{n} masqués, en gris."))] : null),
       tri.selecteur(),
-      cartes(lignes, (t) => {
+      cartes(lignes.slice(0, limite), (t) => {
         const n = netTrajet(t);
         return h(
           "div",
@@ -90,6 +124,7 @@ export function vueTrajets() {
           h("span", { class: "carte-titre" }, t.de, " ", icone("fleche", 14), " ", t.vers, tagMasque(t)),
           h("span", { class: "carte-droite" }, h("strong", null, prix(t.prix_adulte)), nets ? h("span", { class: "net" }, n && n.net_adulte != null ? tr("net {prix}", { prix: prix(n.net_adulte) }) : tr("net n/d")) : h("span", null, t.prix_enfant != null ? tr("enfant {prix}", { prix: prix(t.prix_enfant) }) : "")),
           h("span", { class: "carte-sous" }, `${t.depart} → ${t.arrivee}${t.duree ? ` · ${t.duree}` : ""}${t.mode ? ` · ${t.mode}` : ""}`),
+          ajouts(t),
           h("span", { class: "carte-pied" }, h("span", null, cieNom(t), meilleurs.has(t.id) ? h("span", { class: "tag meilleur" }, tr("meilleur net")) : null, t.fenetres && t.fenetres.length ? h("span", { class: "tag" }, t.periode) : null), modif(t))
         );
       }),
@@ -97,32 +132,30 @@ export function vueTrajets() {
       h("div", { class: "lst-boite seulement-bureau" }, h(
         "table",
         { class: "lst-table lst-trajets" },
-        h("thead", null, h("tr", null, tri.entete("cie", tr("Compagnie")), tri.entete("trajet", tr("Trajet")), tri.entete("depart", tr("Départ")), tri.entete("arrivee", tr("Arrivée")), tri.entete("duree", tr("Durée")), tri.entete("adulte", tr("Adulte"), "montant"), nets ? tri.entete("net", tr("Net"), "montant") : null, nets ? tri.entete("marge", tr("Marge"), "montant") : null, tri.entete("enfant", tr("Enfant"), "montant"), h("th", { scope: "col" }))),
+        h("thead", null, h("tr", null, cols.map(([th]) => th), h("th", { scope: "col" }))),
         h(
           "tbody",
           null,
-          lignes.map((t) => {
+          lignes.slice(0, limite).map((t) => {
             const n = netTrajet(t);
-            return h(
-              "tr",
-              { class: masque(t) ? "inactif" : null },
-              h("td", { class: "col-cie" }, h("a", { class: "fort lst-cie", href: `#/partenaire/${t.partenaire_id}` }, nomPartenaire(t.partenaire_id))),
-              // La période ne s'écrit que si elle limite le trajet ; sinon l'infobulle le dit.
-              h("td", { title: periodeSpecifique(t.periode) ? null : tr("Toute la période") }, h("span", { class: "fort" }, t.de, " ", icone("fleche", 14), " ", t.vers), tagMasque(t), detail(t) ? h("small", null, detail(t)) : null),
-              h("td", { class: "num fort" }, t.depart),
-              h("td", { class: "num" }, t.arrivee),
-              h("td", null, t.duree),
-              h("td", { class: "montant" }, prix(t.prix_adulte)),
-              nets ? h("td", { class: "montant" }, n && n.net_adulte != null ? prix(n.net_adulte) : "n/d", meilleurs.has(t.id) ? h("small", { class: "ok" }, tr("meilleur net")) : null) : null,
-              nets ? h("td", { class: "montant" }, margeNoeud(t.prix_adulte, n && n.net_adulte)) : null,
-              h("td", { class: "montant" }, prix(t.prix_enfant), nets && n && n.net_enfant != null ? h("small", null, tr("net {prix}", { prix: prix(n.net_enfant) })) : null),
-              h("td", { class: "col-act" }, modif(t))
-            );
+            return h("tr", { class: masque(t) ? "inactif" : null }, cols.map(([, td]) => td(t, n)), h("td", { class: "col-act" }, modif(t)));
           })
         )
       ))
     );
+    const suite = boutonPlus(lignes.length - limite, () => ((limite += TRANCHE), dessiner()));
+    if (suite) corps.append(suite);
   }
+  const barreV = barreVues({
+    liste: "trajets",
+    filtres: () => ({ de: de.value, vers: vers.value, partenaire: cie.value, q: q.value, masques: masques.checked ? "1" : "", tri: tri.actif() ? { cle: tri.ordre().cle, sens: tri.ordre().decroissant ? -1 : 1 } : null }),
+    appliquer: (v) => {
+      tri.poser(triReglage());
+      const u = new URLSearchParams(Object.entries((v && v.filtres) || {}).filter(([k, x]) => k !== "tri" && x));
+      naviguer(`#/trajets${u.toString() ? `?${u}` : ""}`);
+    },
+    apres: () => (tri.poser(triReglage()), naviguer(location.hash)),
+  });
   const inverser = h("button", { class: "bouton-icone secondaire", type: "button", "aria-label": tr("Inverser départ et arrivée"), title: tr("Inverser"), onclick: () => { const a = de.value; de.value = vers.value; vers.value = a; dessiner(); } }, icone("inverser"));
   dessiner();
   const regles = etat.db.partenaires.filter((p) => etat.db.trajets.some((t) => t.partenaire_id === p.id) && p.regles && (p.regles.checkin || p.regles.annulation));
@@ -139,6 +172,7 @@ export function vueTrajets() {
     )
   ),
     resume,
+    barreV.noeud,
     corps,
     regles.length
       ? h("section", { class: "regles-trajets" }, h("h2", null, tr("À savoir")), h("div", { class: "grille-regles" }, regles.map((p) => h("div", { class: "carte-regle" }, h("h3", null, p.nom), p.regles.checkin ? h("p", null, h("strong", null, tr("Check-in ")), p.regles.checkin.join(" ")) : null, p.regles.annulation ? h("p", null, h("strong", null, tr("Annulation ")), p.regles.annulation) : null))), h("p", { class: "aide" }, h("a", { href: "#/regles" }, tr("Toutes les règles"))))
@@ -147,7 +181,7 @@ export function vueTrajets() {
 }
 
 // Ouvre un trajet dans une fenêtre ; `apres` rafraîchit l'écran.
-function ouvrirTrajet(t, apres, options = {}) {
+export function ouvrirTrajet(t, apres, options = {}) {
   const fermer = modal(t.id ? tr("Modifier le trajet") : options.copie ? tr("Copie du trajet") : tr("Nouveau trajet"), formulaireTrajet(t, () => (fermer(), apres()), { ...options, rouvrir: (y, o) => (fermer(), apres(), ouvrirTrajet(y, apres, o)) }), { large: true });
 }
 
@@ -287,11 +321,18 @@ async function supprimerTrajet(t, apres) {
     }
     return;
   }
-  if (!(await confirmer(tr("Supprimer définitivement le trajet {de} → {vers} de {depart} et ses prix nets ? Aucun service ne l'utilise. Cette suppression ne peut pas être annulée.", { de: t.de, vers: t.vers, depart: t.depart || "—" }), tr("Supprimer définitivement"), true))) return;
+  const { corbeilleDisponible, toastSupprime } = await import("./corrections.mjs");
+  const recuperable = await corbeilleDisponible();
+  const quoi = { de: t.de, vers: t.vers, depart: t.depart || "—" };
+  const message = recuperable
+    ? tr("Supprimer le trajet {de} → {vers} de {depart} et ses prix nets ? Aucun service ne l'utilise. Vous pourrez le récupérer pendant 90 jours dans la corbeille des partenaires.", quoi)
+    : tr("Supprimer définitivement le trajet {de} → {vers} de {depart} et ses prix nets ? Aucun service ne l'utilise. Cette suppression ne peut pas être annulée.", quoi);
+  if (!(await confirmer(message, recuperable ? tr("Supprimer") : tr("Supprimer définitivement"), true))) return;
   try {
     await supprimer("trajets", t.id);
-    toast(tr("Trajet supprimé."));
     apres(null);
+    if (recuperable) toastSupprime(tr("Trajet supprimé."), t.id);
+    else toast(tr("Trajet supprimé."));
   } catch (err) {
     toast(tr("Suppression impossible : {message}", { message: err.message }), true);
   }

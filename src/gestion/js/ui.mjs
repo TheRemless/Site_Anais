@@ -301,7 +301,8 @@ if (navigateur) {
 }
 
 const valeurDe = (c) => (c.type === "checkbox" || c.type === "radio" ? (c.checked ? "1" : "0") : c.value);
-const CHAMPS = "input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=file]):not([type=search]), textarea, select";
+// `data-sans-garde` : un champ d'essai (« Vérifier un prix ») qui ne s'enregistre pas, et dont la saisie n'est pas à protéger.
+const CHAMPS = "input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=file]):not([type=search]):not([data-sans-garde]), textarea, select";
 // `cache` : la fenêtre travaille sans se montrer (une carte de l'agent validée d'un geste passe par la fiche de création sans l'afficher).
 // `plein` (26.11.2026) : sur téléphone, une feuille plein écran au-dessus du clavier ; le contenu gère lui-même ce qui défile (une liste
 // longue qui défile seule sous une recherche fixe, comme l'ajout d'un service). Sur ordinateur, une grande fenêtre de hauteur fixe.
@@ -454,7 +455,7 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
   // Ce que la personne a modifié elle-même : un champ rempli par le code à l'ouverture n'est pas une saisie à protéger.
   depart = champs().map(valeurDe);
   const marquer = (e) => {
-    if (e.isTrusted && e.target.matches && e.target.matches(CHAMPS)) touche = true;
+    if ((e.isTrusted || e.choixPersonne) && e.target.matches && e.target.matches(CHAMPS)) touche = true;
   };
   boite.addEventListener("input", marquer);
   boite.addEventListener("change", marquer);

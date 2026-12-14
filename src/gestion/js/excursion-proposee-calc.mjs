@@ -12,6 +12,7 @@ import { PRODUITS_SITE } from "./site-produits.mjs";
 import { resteBloque } from "./agent-calc.mjs";
 import { libelleClient } from "./partenaires-calc.mjs";
 import { prestationEnfant } from "./demande-base.mjs";
+import { tarifAu, saisonsDe } from "./prix-calc.mjs";
 import { nomsInterdits as nomsCommuns, nomCourt } from "./noms-interdits-calc.mjs";
 
 // ---- Familles ------------------------------------------------------------------------------------------------------------------------
@@ -90,10 +91,29 @@ export function proposable(p, { noms = [] } = {}) {
 
 // Le prix enfant d'une sortie : celui du devis (demande-calc.mjs, prestationEnfant) : le champ « Prix enfant » de la prestation, sinon la
 // prestation enfant séparée au même nom avant la virgule.
-export const ligneEnfant = (p, prestations = []) => {
-  const e = prestationEnfant(p, prestations);
+export const ligneEnfant = (p, prestations = [], quand = {}) => {
+  const e = prestationEnfant(p, prestations, quand);
   return e && Number(e.prix_vente) > 0 ? e : null;
 };
+// Tarif à périodes (prix-calc.mjs) : le prix est celui d'un jour libre du séjour. Les prix diffèrent d'un jour libre à l'autre : le moins
+// cher, annoncé « from » (`aPartirDe`). Sans période ou sans jour connu, rien ne change.
+function aUnJourLibre(x, prestations, jours) {
+  const tous = [x.prestation, x.enfant, ...(x.radeau ? x.radeau.paliers.map((t) => t.prestation) : [])];
+  if (!(jours || []).length || !tous.some((p) => p && saisonsDe(p.tarif_brut || p).length)) return x;
+  // Le prix enfant peut n'exister qu'en saison.
+  const avecEnfant = x.enfants > 0 && x.famille !== "quad" && !x.radeau;
+  const le = (date) => {
+    const prestation = tarifAu(x.prestation, { date });
+    const radeau = x.radeau ? { ...x.radeau, paliers: x.radeau.paliers.map((t) => ({ ...t, prestation: tarifAu(t.prestation, { date }) })) } : x.radeau;
+    const enfant = avecEnfant ? ligneEnfant(x.prestation, prestations, { date }) : x.enfant;
+    const cout = [prestation, enfant, ...(radeau ? radeau.paliers.map((t) => t.prestation) : [])].reduce((t, p) => t + (p ? Number(p.prix_vente) || 0 : 0), 0);
+    return { ...x, prestation, radeau, enfant, cout };
+  };
+  const vus = jours.map(le);
+  const moins = vus.reduce((a, b) => (b.cout < a.cout ? b : a));
+  const { cout, ...reste } = moins;
+  return { ...reste, ...(vus.some((v) => v.cout !== cout) ? { aPartirDe: true } : {}) };
+}
 // Les âges du prix enfant, lus seulement dans la ligne enfant elle-même (« …, child (4-11) ») : un prix enfant tiré du champ « Prix enfant »
 // de la prestation adulte (enfant_de) n'a pas d'âges, et un nombre du libellé adulte (« 1 hr 30 min to 2 hours ») n'en est pas un.
 // Sans âges sûrs : « per child ».
@@ -142,6 +162,7 @@ export function possibilites(prestations = [], { noms = [], deja = { prestations
     .filter((x) => !(enfants > 0 && x.famille === "plongee"))
     .filter((x) => !jours || enSaison(x, jours))
     .map((x) => ({ ...x, enfants, enfant: x.famille === "quad" || x.radeau || !(enfants > 0) ? null : ligneEnfant(x.prestation, prestations) }))
+    .map((x) => aUnJourLibre(x, prestations, jours))
     .filter((x) => !deja.familles.has(x.famille))
     .sort((a, b) => rang(a.famille) - rang(b.famille) || (a.prestation.ordre || 0) - (b.prestation.ordre || 0) || ((a.radeau && a.radeau.rang) || 0) - ((b.radeau && b.radeau.rang) || 0) || Number(a.prestation.prix_vente) - Number(b.prestation.prix_vente))
     // Un même nom affiché (karting de deux tailles, cours en duo saisi deux fois) ne se propose qu'une fois : le premier du catalogue.
@@ -351,6 +372,9 @@ export const MODELES = {
 const montant = (n, devise) => `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(Number(n))} ${devise}`;
 // « 1,200 THB per person » ; avec la ligne enfant : « 2,000 THB per adult, 1,000 THB per child aged 4 to 11 ».
 export function prixTexte(x, devise = "THB") {
+  return `${x.aPartirDe ? "from " : ""}${prixSansDebut(x, devise)}`;
+}
+function prixSansDebut(x, devise) {
   const p = x.prestation;
   // Radeau : « 3,900 THB for 1 or 2 people, 5,900 THB for 3 or 4, …, one price for the whole raft », puis la règle des enfants du site.
   if (x.radeau) {

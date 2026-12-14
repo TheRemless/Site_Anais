@@ -6,7 +6,7 @@ import { etat, estSuperAdmin, organisationActiveId } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, erreurChamp, focusPremiereErreur, squelette } from "../ui.mjs";
 import { tr, N_, pluriel, langueActive } from "../i18n.mjs";
 import { formatDate } from "../calc.mjs";
-import { OBJETS_CHAMPS, TYPES_CHAMPS, PLAFOND_ACTIFS, actives, masquees, valeurDepuisSaisie, texteValeur, champsAEcrire, aCompleter, erreursDefinition, cleDepuisLibelle, choixDepuisTexte, deplacerChamp, texteRecherche, LONGUEUR_TEXTE, LONGUEUR_LIBELLE } from "../champs-calc.mjs";
+import { OBJETS_CHAMPS, TYPES_CHAMPS, PLAFOND_ACTIFS, actives, masquees, valeurDepuisSaisie, texteValeur, champsAEcrire, aCompleter, champRempli, erreursDefinition, cleDepuisLibelle, choixDepuisTexte, deplacerChamp, texteRecherche, LONGUEUR_TEXTE, LONGUEUR_LIBELLE } from "../champs-calc.mjs";
 import { vide } from "./commun.mjs";
 import { chargerFeuillePilotage } from "./pilotage-tete.mjs";
 
@@ -63,36 +63,54 @@ export function chargerFeuilleImport() {
 // Bloc de saisie des champs propres d'une fiche (client, dossier, réservation). `ancre` : contrôle du formulaire près duquel il se place.
 // Rend { valeurs(), verifier() } : `valeurs()` → { champs } seulement si quelque chose a changé ; `verifier()` → faux et focus sur la
 // première erreur (champ obligatoire vide, nombre ou date illisible).
-export function blocChampsPropres(objet, ligne, { ancre, position = "avant", lectureSeule = false } = {}) {
+// `visible(def, valeur)` et `requis(def)` : les champs d'un genre de service ne se montrent que pour lui. `actualiser()` les rejoue quand le genre change.
+export function blocChampsPropres(objet, ligne, { ancre, position = "avant", lectureSeule = false, visible = () => true, requis = (d) => !!d.obligatoire } = {}) {
   const avant = (ligne && ligne.champs) || {};
   let controles = [];
   let defsVues = [];
+  let cadre = null;
+  const montre = (d) => visible(d, avant[d.cle]);
+  const actualiser = () => {
+    if (!cadre) return;
+    for (const { d, c } of controles) {
+      const boite = c.closest(".champ");
+      if (boite) boite.hidden = !montre(d);
+      const etiquette = boite && boite.querySelector("label");
+      if (etiquette) etiquette.textContent = requis(d) ? tr("{libelle} (obligatoire)", { libelle: d.libelle }) : d.libelle;
+      c.setAttribute("aria-required", requis(d) ? "true" : "false");
+    }
+    cadre.hidden = !controles.some(({ d }) => montre(d));
+  };
   placer(objet, ancre, (defs) => {
     defsVues = actives(defs, objet);
-    const manquants = ligne && ligne.id ? aCompleter(defs, objet, avant) : [];
+    const manquants = ligne && ligne.id ? defsVues.filter((d) => montre(d) && requis(d) && !champRempli(avant[d.cle])) : [];
     controles = defsVues.map((d) => ({ d, c: controle(d, avant[d.cle], { lectureSeule, prefixe: `cp-${objet}` }) }));
     for (const x of controles) x.depart = x.c.value;
-    return h(
+    cadre = h(
       "fieldset",
       { class: "champs-propres", "data-objet": objet },
       h("legend", null, tr("Champs de l'agence")),
       manquants.length ? h("p", { class: "aide champs-propres-manque", role: "note" }, tr("À compléter : {champs}.", { champs: manquants.map((d) => d.libelle).join(", ") })) : null,
-      h("div", { class: "grille-form" }, controles.map(({ d, c }) => champ(d.obligatoire ? tr("{libelle} (obligatoire)", { libelle: d.libelle }) : d.libelle, c, d.type === "liste" && avant[d.cle] && !(d.choix || []).includes(avant[d.cle]) ? tr("« {valeur} » n'est plus dans la liste.", { valeur: avant[d.cle] }) : null)))
+      h("div", { class: "grille-form" }, controles.map(({ d, c }) => champ(d.libelle, c, d.type === "liste" && avant[d.cle] && !(d.choix || []).includes(avant[d.cle]) ? tr("« {valeur} » n'est plus dans la liste.", { valeur: avant[d.cle] }) : null)))
     );
+    actualiser();
+    return cadre;
   }, position);
   const lire = () => {
     const saisies = {};
     const erreurs = [];
     for (const { d, c } of controles) {
       erreurChamp(c, null);
+      if (!montre(d)) continue;
       const r = valeurDepuisSaisie(d, c.value);
       if (r.erreur) erreurs.push([c, phrase(tr(r.erreur))]);
-      else if (d.obligatoire && (r.valeur === null || r.valeur === undefined)) erreurs.push([c, tr("Champ obligatoire.")]);
+      else if (requis(d) && (r.valeur === null || r.valeur === undefined)) erreurs.push([c, tr("Champ obligatoire.")]);
       else saisies[d.cle] = r.valeur;
     }
     return { saisies, erreurs };
   };
   return {
+    actualiser,
     // Une saisie dans ces champs depuis leur pose (ils arrivent après le formulaire : leur état de départ ne se lit qu'ici).
     modifie: () => controles.some((x) => x.c.value !== x.depart),
     verifier() {
@@ -115,7 +133,7 @@ export function blocChampsPropres(objet, ligne, { ancre, position = "avant", lec
 const phrase = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}.`;
 const masqueesDe = (objet) => masquees(definitionsConnues() || [], objet);
 
-function controle(d, v, { lectureSeule, prefixe }) {
+export function controle(d, v, { lectureSeule, prefixe }) {
   const id = `${prefixe}-${d.cle}`;
   const commun = { id, disabled: lectureSeule, "aria-required": d.obligatoire ? "true" : null };
   if (d.type === "oui_non") return h("select", { ...commun, value: v === true ? "oui" : v === false ? "non" : "" }, h("option", { value: "" }, "—"), h("option", { value: "oui" }, tr("Oui")), h("option", { value: "non" }, tr("Non")));
@@ -278,8 +296,9 @@ function editer(d, defs, enregistrer) {
   choix.value = (d.choix || []).join("\n");
   const zoneChoix = h("div", null, champ(tr("Choix, un par ligne"), choix, tr("Retirer un choix ne change pas les fiches qui l'ont déjà : elles le gardent.")));
   const obligatoire = h("input", { id: "cp-obligatoire", type: "checkbox", checked: !!d.obligatoire });
-  // « Visible sur les documents » : cachée tant que rien ne l'imprime (décision de Jérémy, relecture R388-13). La colonne sur_documents reste
-  // en base, fausse par défaut ; la case reviendra avec l'impression dans document.mjs.
+  // « Imprimé sur le voucher » (14.12.2026) : les champs de réservation s'impriment sur le voucher et la confirmation. La fiche client et le
+  // dossier n'impriment rien : la case ne s'y montre pas (décision R388-13).
+  const imprime = d.objet === "reservation" ? h("input", { id: "cp-imprime", type: "checkbox", checked: !!d.sur_documents }) : null;
   const majType = () => (zoneChoix.hidden = type.value !== "liste");
   type.addEventListener("change", majType);
   majType();
@@ -293,7 +312,7 @@ function editer(d, defs, enregistrer) {
         onsubmit: async (e) => {
           e.preventDefault();
           erreur.textContent = "";
-          const def = { ...(creation ? { objet: d.objet, type: type.value, cle: cleDepuisLibelle(libelle.value, defs.filter((x) => x.objet === d.objet).map((x) => x.cle)), ordre: (Math.max(0, ...actives(defs, d.objet).map((x) => x.ordre || 0)) + 10) } : { id: d.id }), libelle: libelle.value.trim(), choix: (creation ? type.value : d.type) === "liste" ? choixDepuisTexte(choix.value) : [], obligatoire: obligatoire.checked };
+          const def = { ...(creation ? { objet: d.objet, type: type.value, cle: cleDepuisLibelle(libelle.value, defs.filter((x) => x.objet === d.objet).map((x) => x.cle)), ordre: (Math.max(0, ...actives(defs, d.objet).map((x) => x.ordre || 0)) + 10) } : { id: d.id }), libelle: libelle.value.trim(), choix: (creation ? type.value : d.type) === "liste" ? choixDepuisTexte(choix.value) : [], obligatoire: obligatoire.checked, ...(imprime ? { sur_documents: imprime.checked } : {}) };
           const erreurs = erreursDefinition({ ...d, ...def }, defs, { creation });
           if (erreurs.length) {
             erreur.textContent = tr(erreurs[0]);
@@ -307,6 +326,7 @@ function editer(d, defs, enregistrer) {
       champ(tr("Type"), type, creation ? tr("Le type ne change plus après la création.") : tr("Le type ne change plus : créez un autre champ pour un autre type.")),
       zoneChoix,
       h("div", { class: "champs-case" }, h("label", { class: "case", for: "cp-obligatoire" }, obligatoire, tr("Obligatoire")), h("p", { class: "aide" }, tr("Exigé à l'enregistrement d'un formulaire et à l'import. Une fiche créée depuis WhatsApp ou l'Assistant le montre « à compléter »."))),
+      imprime ? h("div", { class: "champs-case" }, h("label", { class: "case", for: "cp-imprime" }, imprime, tr("Imprimé sur le voucher")), h("p", { class: "aide" }, tr("Les réservations déjà enregistrées l'impriment après leur prochain enregistrement."))) : null,
       erreur,
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), h("button", { type: "submit", class: "principal" }, creation ? tr("Ajouter le champ") : tr("Enregistrer")))
     )

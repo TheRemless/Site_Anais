@@ -410,6 +410,41 @@
     "usage"
    ]
   },
+  "prix_sites": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "liste_url",
+    "hook_secret"
+   ]
+  },
+  "prix_site_choix": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "cle",
+    "mode"
+   ]
+  },
+  "prix_site_phrases": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "phrase_id",
+    "texte",
+    "source"
+   ]
+  },
+  "prix_site_publications": {
+   "personnes": [],
+   "colonnes": {},
+   "neutres": [
+    "lignes",
+    "phrases",
+    "changements",
+    "build"
+   ]
+  },
   "bandeaux_site": {
    "personnes": [
     "client"
@@ -1632,6 +1667,18 @@
     "apres": "efface"
    },
    "neutres": []
+  },
+  "automatismes_faits": {
+   "personnes": [
+    "client",
+    "employé"
+   ],
+   "rattachement": "dossier_id (la marque part avec son dossier) ; cree_par : qui a noté fait ou écarté",
+   "colonnes": {},
+   "neutres": [
+    "cle",
+    "statut"
+   ]
   },
   "comptabilite_reponses": {
    "personnes": [

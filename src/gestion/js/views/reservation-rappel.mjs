@@ -11,6 +11,7 @@ import { copierTexte } from "./partage.mjs";
 import { vide, lienDossier, introuvable } from "./commun.mjs";
 import { chiffres } from "../partenaires-calc.mjs";
 import { personnesTexte, langueClient, hotelEtChambre } from "../operations-calc.mjs";
+import { genresService } from "../genres-service-calc.mjs";
 import { heureService, etatRappel, texteRappelClient, aPrevoir, detailsPartenaire, prochainsServices } from "../rappel-h1-calc.mjs";
 
 const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -44,7 +45,7 @@ export function blocRappel(r) {
   const regl = reglages();
   const langue = langueClient(regl);
   const lieu = (r.lieu_pickup || "").trim() || (c ? hotelEtChambre(c, r).hotel : "");
-  const texte = texteRappelClient(r, { prenom: c ? c.prenom || nomClient(c) : "", lieu, entreprise: (regl.emetteur && regl.emetteur.nom) || entiteActive().nom, langue, prevoir: langue === "en" ? aPrevoir(r, { prestation, partenaire, trajet, destinations: regl.destinations_passeport }) : [] });
+  const texte = texteRappelClient(r, { prenom: c ? c.prenom || nomClient(c) : "", lieu, entreprise: (regl.emetteur && regl.emetteur.nom) || entiteActive().nom, langue, prevoir: langue === "en" ? aPrevoir(r, { prestation, partenaire, trajet, destinations: regl.destinations_passeport, genres: genresService(regl) }) : [] });
   const zone = h("textarea", { id: `rappel-${r.id}`, rows: 9, lang: langue });
   zone.value = texte;
   const tel = c ? chiffres(c.telephone).replace(/\D/g, "") : "";

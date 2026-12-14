@@ -211,6 +211,20 @@ function avecDecisions(v) {
   return v;
 }
 
+// Écart voulu du 14.12.2026 (prix par saison et paliers) : « date » et « personnes » de chercher_catalogue, pour calculer à ce jour-là.
+function avecDateCatalogue(v) {
+  for (const liste of Object.values(v))
+    for (const o of Array.isArray(liste) ? liste : []) {
+      if (o.name !== "chercher_catalogue" || o.input_schema.properties.date) continue;
+      Object.assign(o.input_schema.properties, {
+        date: { type: "string", description: "La date du service (AAAA-MM-JJ) quand elle est connue : les prix peuvent changer avec la saison. \"\" sinon." },
+        personnes: { type: "integer", description: "Adultes et enfants du service quand ils sont connus (certains prix changent avec la taille du groupe), 0 sinon." },
+      });
+      o.input_schema.required.push("date", "personnes");
+    }
+  return v;
+}
+
 test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", async () => {
   let attendu = fs.readFileSync(path.join(ICI, "zwald-outils.json"), "utf8");
   for (const [a, b] of JSON.parse(fs.readFileSync(path.join(ICI, "ecarts-outils.json"), "utf8"))) {
@@ -225,7 +239,7 @@ test("L5 : outils envoyés à Claude identiques, sauf leurs exemples neutres", a
   // Écart voulu du 10.12.2026 (problèmes de l'Assistant, migration 290) : l'outil noter_probleme, ajouté de la même façon par outilsPour,
   // seulement quand la fonction pose le carnet (ctx.noterProbleme). Les listes de base restent celles d'avant.
   for (const nom of Object.keys(listes)) assert.ok(!listes[nom].some((o) => o.name === "noter_probleme"), `${nom} sans noter_probleme`);
-  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecDecisions(avecPartenaire(avecActivite(avecSiegesSansPersonne(JSON.parse(attendu))))), null, 1));
+  assert.equal(JSON.stringify(listes, null, 1), JSON.stringify(avecDateCatalogue(avecDecisions(avecPartenaire(avecActivite(avecSiegesSansPersonne(JSON.parse(attendu)))))), null, 1));
   assert.doesNotMatch(apres, /Nani|Ana[iï]s|J[ée]r[ée]my|Zwald|Secret Travel|VIP Taxi|Krabi|Phuket|Phi Phi|Jai Tiki|Mr\. Brown/);
 });
 

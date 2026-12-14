@@ -1,5 +1,7 @@
 import { variantesProposees } from "../reglages-calc.mjs";
-import { etat, modifier, nomClient, reglages, naviguer, peut, chargerDocument, moduleActif, versionsDocument, estAdmin } from "../etat.mjs";
+import { etat, modifier, nomClient, reglages, naviguer, peut, chargerDocument, moduleActif, versionsDocument, estAdmin, netPrestation } from "../etat.mjs";
+import { redaterLignes } from "../redatage-calc.mjs";
+import { netPaye } from "../nets-base-local.mjs";
 import { h, champ, toast, num, vider, icone, modal, confirmer, barreAction } from "../ui.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusSaisie } from "./champ-montant.mjs";
 import { refusDevise } from "../devise-paiements-calc.mjs";
@@ -540,6 +542,44 @@ function editeurVue(id) {
     change();
   }
 
+  // La date ou la quantité d'une ligne changent : le prix et le net venus du catalogue suivent (périodes et paliers), un montant tapé reste.
+  // Un document déjà envoyé ne change pas son prix seul : le prix du catalogue est proposé.
+  const serviceDeLigne = (l) => etat.db.reservations.find((x) => x.dossier_id === dossier.id && x.statut !== "annule" && (x.ligne_id === l.id || ((x.details && x.details.lignes_ids) || []).includes(l.id)));
+  const groupeDuService = (l) => {
+    const r = serviceDeLigne(l);
+    const p = (r && r.personnes) || {};
+    return (Number(p.adultes) || 0) + (Number(p.enfants) || 0) || null;
+  };
+  const copieLignes = () => c.lignes.map((x) => ({ ...x }));
+  // `avant` : les lignes d'avant la modification (copieLignes).
+  function suivreCatalogue(avant) {
+    const faites = redaterLignes(avant, c.lignes, { prestations: etat.db.prestations, netDe: netPrestation, groupeAvant: groupeDuService, groupeApres: groupeDuService, prixSuit: !doc.envoye_le, serviceDe: (l) => {
+      const r = serviceDeLigne(l);
+      return r ? { paye: netPaye(etat.db.reservations_nets, r.id), date: r.date_service || "" } : null;
+    } });
+    const poser = (id, v) => {
+      const x = listeLignes.querySelector(`#${CSS.escape(id)}`);
+      if (!x) return;
+      x.value = v ?? "";
+      x.dispatchEvent(new Event("valeur-posee"));
+    };
+    for (const { ligne, prix, net } of faites) {
+      if (prix) poser(`l${ligne.id}-u`, ligne.unite);
+      if (net) poser(`l${ligne.id}-net`, ligne.net);
+    }
+    const gardees = faites.filter((x) => x.garde);
+    if (gardees.length) toast(tr("Pas de prix au catalogue à cette date, le prix de la ligne est gardé ({lignes}).", { lignes: gardees.map((x) => x.ligne.libelle).join(", ") }));
+    const proposees = faites.filter((x) => x.propose !== null);
+    if (!proposees.length) return faites;
+    const message = tr("Au catalogue : {prix}. Ce document est déjà envoyé, son prix ne change pas seul.", { prix: proposees.map((x) => `${x.ligne.libelle}, ${formatMontant(x.propose, devDoc())}`).join(" ; ") });
+    toast(message, false, peut("partenaires.prix") ? { action: tr("Prendre ce prix"), faire: () => {
+      for (const x of proposees) if (c.lignes.includes(x.ligne)) (x.ligne.unite = x.propose), poser(`l${x.ligne.id}-u`, x.propose);
+      majMontants();
+      change();
+    } } : undefined);
+    return faites;
+  }
+
   function editeurLigne(l, i) {
     const detail = c.colonnes === "detail";
     const maj = (champNom, conv = (v) => v) => (e) => ((l[champNom] = conv(e.target.value)), change());
@@ -552,7 +592,13 @@ function editeurVue(id) {
         h(
           "div",
           { class: "ligne-partenaire" },
-          champ(tr("Date du service"), h("input", { id: `l${l.id}-ds`, type: "date", value: l.date_service || "", onchange: (e) => ((l.date_service = e.target.value || null), change()) })),
+          champ(tr("Date du service"), h("input", { id: `l${l.id}-ds`, type: "date", value: l.date_service || "", onchange: (e) => {
+            const avant = copieLignes();
+            l.date_service = e.target.value || null;
+            suivreCatalogue(avant);
+            majMontants();
+            change();
+          } })),
           // Net de la ligne, par unité : saisi ici quand il manque (ligne tapée par Mook, sans droit « nets », ou prestation sans net au catalogue).
           // Il ne compte pas dans l'empreinte d'envoi : le compléter ne marque pas la facture « modifiée depuis l'envoi » (17.11.2026).
           peut("partenaires.nets") && l.kind === "ligne" && !l.paye_sur_place
@@ -612,7 +658,15 @@ function editeurVue(id) {
     if (l.kind !== "texte" && l.pct == null && !l.offert) {
       if (detail) {
         montants.push(champMontant(tr("Prix unitaire ({devDoc})", { devDoc: devDoc() }), prixDeLigne("u", "unite")));
-        montants.push(champ(tr("Quantité"), h("input", { id: `l${l.id}-q`, type: "number", step: "1", value: l.qte ?? "", oninput: maj("qte", num) })));
+        // Le prix suit la quantité quand on quitte le champ (palier de groupe), pas à chaque chiffre tapé.
+        let lignesAvant = null;
+        montants.push(champ(tr("Quantité"), h("input", { id: `l${l.id}-q`, type: "number", step: "1", value: l.qte ?? "", oninput: (e) => ((lignesAvant ||= copieLignes()), maj("qte", num)(e)), onchange: () => {
+          if (!lignesAvant) return;
+          const suivies = suivreCatalogue(lignesAvant);
+          lignesAvant = null;
+          // Un prix ou un net qui a suivi s'enregistre ; sinon la saisie l'a déjà fait.
+          if (suivies.length) (majMontants(), change());
+        } })));
       }
       // Ligne au prix total (« Mettre la facture comme la réservation », 23.11.2026) : une quantité, pas de prix unitaire, un montant.
       const prixTotal = (l.unite === null || l.unite === undefined || l.unite === "") && l.montant !== null && l.montant !== undefined && l.montant !== "" && l.qte !== null && l.qte !== undefined && l.qte !== "";

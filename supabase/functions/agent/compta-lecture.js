@@ -1150,6 +1150,81 @@ var RETOURS = [
 var bateauPour = (ile) => new RegExp(`\\b(?:speed ?boats?|boats?|bateaux?|ferry|longtail|islands|island hopping|iles|koh ${ile ? `(?!${ile}\\b)` : ""}\\w+)\\b`);
 var BATEAU = bateauPour("");
 
+// src/gestion/js/variables-agence-calc.mjs
+var NOMS = {
+  client: N_("Nom du client"),
+  prenom: N_("Prénom"),
+  date: N_("Date"),
+  heure: N_("Heure de pickup"),
+  a_heure: N_("« à » et l'heure"),
+  hotel: N_("Hôtel"),
+  lieu: N_("Lieu de pickup"),
+  depose: N_("Lieu de dépose"),
+  dropoff: N_("Lieu de dépose"),
+  personnes: N_("Personnes"),
+  prestation: N_("Service"),
+  partenaire: N_("Partenaire"),
+  contact: N_("Contact du partenaire"),
+  prix: N_("Prix"),
+  reference: N_("Référence"),
+  numero: N_("Numéro"),
+  entreprise: N_("Nom de l'entreprise"),
+  ENTREPRISE: N_("Entreprise en majuscules"),
+  telephone: N_("Téléphone"),
+  whatsapp: N_("WhatsApp"),
+  email: N_("E-mail"),
+  adresse: N_("Adresse"),
+  licence: N_("Licence"),
+  lien_avis: N_("Lien d'avis Google"),
+  pickup: N_("Phrase de pickup"),
+  jour: N_("« trip », « transfer » ou « activity »"),
+  paiement: N_("Phrase de paiement"),
+  bonjour: N_("Formule d'appel"),
+  total: N_("Total"),
+  services: N_("Services"),
+  reste: N_("Montant restant"),
+  echeance: N_("Échéance du solde"),
+  moyens: N_("Moyens de paiement"),
+  signature: N_("Signature"),
+  le_date: N_("« le » et la date d'origine"),
+  raison: N_("Raison"),
+  remboursement: N_("Remboursement"),
+  courses: N_("Liste des courses")
+};
+var CLIENT = ["prenom", "client"];
+var SERVICE = ["prestation", "date", "heure", "a_heure", "hotel", "dropoff", "personnes", "prix", "reference", "partenaire", "contact"];
+var AGENCE = ["entreprise", "telephone", "whatsapp", "email", "adresse", "lien_avis"];
+var FACTURE = ["bonjour", "prenom", "client", "numero", "total", "entreprise"];
+var PAR_USAGE = {
+  voucher: [...CLIENT, "pickup", "jour", "paiement", "prestation", "date", "heure", "reference", "entreprise", "ENTREPRISE", "telephone", "whatsapp", "email"],
+  reponse: ["bonjour", ...CLIENT, "services", "total", "entreprise", "telephone"],
+  envoi_facture: FACTURE,
+  objet_facture: FACTURE,
+  renvoi_facture: FACTURE,
+  objet_renvoi_facture: FACTURE,
+  envoi_devis: FACTURE,
+  objet_devis: FACTURE,
+  relance_solde: ["bonjour", ...CLIENT, "reste", "reference", "echeance", "moyens", "signature"],
+  commission: ["contact", "date", "prestation", "client", "prix", "entreprise"],
+  commissions: ["contact", "courses", "entreprise"],
+  report_meteo: [...CLIENT, "prestation", "le_date", "raison", "remboursement", "reference", "entreprise"],
+  annulation_meteo: [...CLIENT, "prestation", "le_date", "raison", "remboursement", "reference", "entreprise"]
+};
+var GENERAL = [...CLIENT, ...SERVICE, ...AGENCE];
+var METEO = [...GENERAL, "le_date", "raison", "remboursement"];
+var SANS_CHAMPS = {
+  envoi_facture: FACTURE,
+  objet_facture: FACTURE,
+  renvoi_facture: FACTURE,
+  objet_renvoi_facture: FACTURE,
+  envoi_devis: FACTURE,
+  objet_devis: FACTURE,
+  reponse: PAR_USAGE.reponse,
+  commissions: PAR_USAGE.commissions,
+  relance_solde: [...PAR_USAGE.relance_solde, "entreprise", "telephone"]
+};
+var AVEC = { voucher: [...GENERAL, "pickup", "jour", "paiement", "ENTREPRISE"], report_meteo: METEO, annulation_meteo: METEO, automatisme: [...GENERAL, "bonjour", "reste", "services"] };
+
 // src/gestion/js/operations-calc.mjs
 var STATUTS_RESERVATION = { confirme: N_("Confirmée"), annule: N_("Annulée") };
 var MOTIF_FRAIS_PARC = "frais (de|du) parc|frais d['’]entr[ée]e|(national )?park (entrance )?fees?|entrance fees?|droits? (d['’]entr[ée]e|(de|du) parc)";
@@ -1198,7 +1273,7 @@ var CHAMPS_VOUCHER = {
   activite: ["hotel", "chambre", "type_tour", "programme", "heure_service", "remarques", "remarques_paiement"],
   location: ["hotel", "chambre", "retour_date", "retour_heure", "retour_lieu", "permis", "equipement", "caution", "conditions", "remarques", "remarques_paiement"]
 };
-var CHAMPS_EMPREINTE_DETAILS = [.../* @__PURE__ */ new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours"])];
+var CHAMPS_EMPREINTE_DETAILS = [.../* @__PURE__ */ new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours", "champs_voucher"])];
 var arr = (n) => Math.round(n * 100) / 100;
 
 // src/gestion/js/encaisser-calc.mjs

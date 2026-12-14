@@ -20,6 +20,7 @@ const ECRITURES = {
   "views/comptabilite-gestes.mjs": "le moyen de paiement seulement, jamais un montant ni une date",
   "views/saisie-net.mjs": "net prévu ou commission prévue seulement",
   "banque-local.mjs": "démo : écrit ce que planCorrection a rendu",
+  "views/annuler-suppression.mjs": "« Annuler » d'une suppression : la ligne de nets revient entière, telle qu'elle était (reçu et date partielle ensemble)",
 };
 const ECRIT = /(enregistrerLie|inserer|modifier|modifierNetSi|ecrireNet)\(\s*("reservations_nets"|n\.id)|etat\.store\.(corrigerCommission|netsPayer|netsAnnulerPaiement|netsTrancherSorties)\(/;
 

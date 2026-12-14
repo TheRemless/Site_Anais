@@ -12,6 +12,9 @@ import { chargerListesCss } from "./listes-css.mjs";
 import { copier } from "./copier.mjs";
 import { aRetirer, fraisPourClient, nomFrais, texteRegle } from "../regles-calc.mjs";
 import { langueMessageEntreprise } from "../operations-calc.mjs";
+import { jourLocal } from "../contexte-org.mjs";
+import { tarifAu } from "../prix-calc.mjs";
+import { mentionDuJour, resumeVariantes } from "../tarif-infos-calc.mjs";
 
 const rafraichir = () => naviguer(location.hash);
 
@@ -76,19 +79,23 @@ export function vueRegles() {
       : null;
   const texte = (v) => (Array.isArray(v) ? v.map((x) => h("p", null, x)) : h("p", null, v));
   const carteFrais = (f) => {
-    const d = f.details || {};
+    // Le prix d'aujourd'hui, quand le frais change avec la saison (prix-calc.mjs).
+    const jour = tarifAu(f, { date: jourLocal() });
+    const d = jour.details || {};
+    const periode = mentionDuJour(f, { date: jourLocal() });
     const nom = nomFrais(f);
     const avecEnfant = d.enfant !== undefined && d.enfant !== null && d.enfant !== "";
     return h(
       "div",
       { class: "carte-regle" },
       h("h3", null, h("a", { href: `#/tarifs?famille=frais&q=${encodeURIComponent(f.libelle)}` }, nom)),
-      h("p", null, h("strong", null, prix(f.prix_vente)), tr(" par adulte"), avecEnfant ? [", ", h("strong", null, prix(d.enfant)), tr(" par enfant")] : null),
+      h("p", null, h("strong", null, prix(jour.prix_vente)), tr(" par adulte"), avecEnfant ? [", ", h("strong", null, prix(d.enfant)), tr(" par enfant")] : null),
+      resumeVariantes(f) ? h("p", { class: "aide" }, periode ? tr("Aujourd'hui : {mention}. {resume}.", { mention: periode, resume: resumeVariantes(f) }) : `${resumeVariantes(f)}.`) : null,
       d.thai_adulte ? h("p", { class: "aide" }, tr("Tarif thaï {prix} et {prix2}.", { prix: prix(d.thai_adulte), prix2: prix(d.thai_enfant) })) : null,
       d.partenaires ? h("p", { class: "aide" }, tr("Concerne : {partenaires}", { partenaires: d.partenaires })) : null,
       d.note ? h("p", { class: "aide" }, d.note) : null,
       // Sans le droit de voir l'argent, les montants sont masqués : rien à copier, le client recevrait « — ».
-      actions(nom, ecrit ? () => ouvrirPrestation(f, rafraichir) : null, !peut("finances.voir") ? "" : fraisPourClient({ libelle: f.libelle, groupe: f.groupe, adulte: f.prix_vente == null || f.prix_vente === "" ? "" : prix(f.prix_vente), enfant: avecEnfant ? prix(d.enfant) : "" }, langueMessageEntreprise(reglages())))
+      actions(nom, ecrit ? () => ouvrirPrestation(f, rafraichir) : null, !peut("finances.voir") ? "" : fraisPourClient({ libelle: f.libelle, groupe: f.groupe, adulte: jour.prix_vente == null || jour.prix_vente === "" ? "" : prix(jour.prix_vente), enfant: avecEnfant ? prix(d.enfant) : "" }, langueMessageEntreprise(reglages())))
     );
   };
   if (!partenaires.length) return h("div", { class: "lst lst-sec", "data-titre": tr("Règles") }, teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("regles") }), vide(tr("Rien à afficher"), tr("Les règles se remplissent depuis la fiche de chaque partenaire.")));

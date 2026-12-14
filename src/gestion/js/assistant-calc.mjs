@@ -8,11 +8,13 @@ import { sansLien, optionAssistantPrise } from "./agent-calc.mjs";
 import { cleTexte, resoudreSortie } from "./carnet-ages.mjs";
 import { avertirTranche } from "./radeaux-calc.mjs";
 import { blocDeLaPage } from "./page-carnet.mjs";
+import { tarifAu } from "./prix-calc.mjs";
 
 // L'assistant est éteint tant que l'entreprise ne l'a pas allumé dans Réglages (case « Assistant IA »).
 export const assistantActif = (regl) => !!(regl && regl.assistant_ia === true) && optionAssistantPrise();
 
-const paxDe = (s) => ({ adultes: s.adultes || (s.enfants ? 0 : 1), enfants: s.enfants || 0 });
+// La date du service suit les personnes : elle choisit la période du tarif (prix-calc.mjs).
+const paxDe = (s) => ({ adultes: s.adultes || (s.enfants ? 0 : 1), enfants: s.enfants || 0, ...(s.date ? { date: s.date } : {}) });
 
 // Une offre de la base, dans la forme de la lecture par règles : titre, détail, prix calculé, tarif enfant et supplément rattachés.
 // Un tarif masqué, ou d'un partenaire masqué, ne se propose pas (`partenaires`, audit n° 16).
@@ -66,7 +68,8 @@ export function avecOptionsCarte(offre, options, pax, { prestations = [], parten
     const qte = Number(o.qte) > 0 ? Math.round(Number(o.qte)) : ["pp", "ad"].includes(p.unite) ? nbPers : 1;
     const prixCarte = o.prix !== null && o.prix !== undefined && o.prix !== "" && Number(o.prix) >= 0 ? Number(o.prix) : null;
     // Le prix de la carte est le total de l'option : le prix unitaire en vient.
-    const unitaire = prixCarte !== null ? Math.round((prixCarte / qte) * 100) / 100 : p.prix_vente === null || p.prix_vente === undefined ? null : Number(p.prix_vente);
+    const duJour = tarifAu(p, { date: (pax && pax.date) || "", personnes: nbPers }).prix_vente;
+    const unitaire = prixCarte !== null ? Math.round((prixCarte / qte) * 100) / 100 : duJour === null || duJour === undefined ? null : Number(duJour);
     extras.push({ source: p, qte, unitaire, ligne: p.libelle_en || libelleClient(p.libelle), option: true });
     total = total === null || total === undefined || unitaire === null ? total : Math.round((Number(total) + unitaire * qte) * 100) / 100;
   }
@@ -118,7 +121,7 @@ export function propositionVersDemande(p, contexte) {
   const c = p.client || {};
   const services = (p.services || []).map((s) => {
     // Les personnes du service si le message les donne, sinon celles du groupe.
-    const pax = paxDe(s.adultes || s.enfants ? s : c);
+    const pax = { ...paxDe(s.adultes || s.enfants ? s : c), ...(s.date ? { date: s.date } : {}) };
     // Transfert privé hors catalogue (« Lanta Sand → The Scene, Ao Nang ») : pas de ligne de la base, un prix à taper dans l'écran.
     // Carte de l'agent : un prix tapé par la personne (prix_libre) et le lieu de pickup proposé (lieu_pickup) passent à la fiche.
     // La dépose (« vers ») va dans le drop-off du voucher, que le service soit du catalogue ou un transfert libre (23.11.2026 : un service du

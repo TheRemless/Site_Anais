@@ -599,6 +599,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     mode: "supabase",
     // Les gestes de la fiche dossier (migrations 265 à 267) : le code se charge à l'ouverture d'une fiche, pas au démarrage.
     ...Object.fromEntries(["paiementRetirer", "paiementRetablir", "resteGarder", "resteRouvrir", "servicesAnnuler", "annulationDefaire", "annulationPrevenue", "servicesRetablir", "annexesDossier"].map((nom) => [nom, async (...a) => (await import("./store-supabase-fiche.mjs")).methodesFicheBase({ sb, verifie })[nom](...a)])),
+    // Corriger ses erreurs (migrations 340 à 343) : le catalogue est relu ensuite. L'appel garde le code SQL (fonction absente : PGRST202).
+    async rpc(nom, args) {
+      catalogueAChange = true;
+      return verifieAvecCode(await sb.rpc(nom, args));
+    },
     ecouter,
     ecouterWhatsApp,
     // L'Assistant en équipe (migration 133) : les conversations et les cartes de l'équipe en direct, sur un canal à part. Seul le nom de la
@@ -874,6 +879,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         throw new Error(error.message);
       }
       return data;
+    },
+    // Prix du site (migration 330) : l'état et chaque écriture passent par une fonction de la base, qui contrôle le droit et l'état lu.
+    async prixSite(action, args = {}) {
+      return verifieAvecCode(await sb.rpc(`prix_site_${action}`, args));
     },
     // Demandes du site et WhatsApp reliés (migration 72). La base vérifie tout et rend { relie, motif, demande | conversation } ;
     // null tant que la fonction manque (l'outil ne relie rien et le dit discrètement).
@@ -2247,6 +2256,34 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) -------------------------------------------------
     // Comme verifie(), mais le code SQL de l'erreur suit (42501 : refus de droit), pour que l'écran dise lequel.
     // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.
+    // « Mes automatismes » (migration 355) : ce qui a été fait ou écarté. null tant que la migration n'est pas appliquée (l'écran le garde
+    // alors sur l'appareil). Par paquets : les clés sont longues et vont dans l'adresse.
+    // Lecture bornée par les marques de l'entreprise, jamais par le nombre de réservations : les plus récentes, mille par requête, dix au plus.
+    async automatismesFaits(entiteId, cles) {
+      if (!cles.length) return [];
+      const voulues = new Set(cles);
+      const out = [];
+      for (let page = 0; page < 10; page++) {
+        const { data, error } = await sb.from("automatismes_faits").select("cle, statut").eq("entite_id", entiteId).order("cree_le", { ascending: false }).order("id").range(page * 1000, page * 1000 + 999);
+        if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+        const lot = verifie({ data, error });
+        out.push(...lot.filter((x) => voulues.has(x.cle)));
+        if (lot.length < 1000) break;
+      }
+      return out;
+    },
+    async noterAutomatisme(ligne) {
+      const { error } = await sb.from("automatismes_faits").upsert(ligne, { onConflict: "entite_id,cle" });
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+      verifieAvecCode({ data: true, error });
+      return true;
+    },
+    async oublierAutomatisme(entiteId, cle) {
+      const { error } = await sb.from("automatismes_faits").delete().eq("entite_id", entiteId).eq("cle", cle);
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+      verifie({ data: true, error });
+      return true;
+    },
     async champsDefinitions() {
       const { data, error } = await sb.from("champs_definitions").select("*").order("objet").order("ordre").order("libelle");
       if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return [];

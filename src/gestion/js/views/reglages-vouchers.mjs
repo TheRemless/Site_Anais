@@ -161,7 +161,9 @@ export function sectionVouchers({ r, taxi, texte, image, marque, choixApercuVouc
     taxi ? image(N_("Photo du bandeau"), "voucher.bandeau", { maxPx: 1400, aide: tr("En haut de la confirmation de réservation. Sans photo, celle du modèle par défaut.") }) : null
   );
 
-  return h("div", null, entete, taxi ? blocCourses({ r, marque }) : null, blocTextes(taxi ? GROUPES_BOOKING : [...GROUPES_VOUCHER, ...groupesBookingSecret()]));
+  // L'atelier : les lignes de chaque modèle (afficher, déplacer, renommer), ses propres textes, par genre de service ou partenaire.
+  const atelier = h("fieldset", null, h("legend", null, tr("Lignes et textes à vous")), h("p", { class: "aide" }, taxi ? tr("Affichez, déplacez ou renommez chaque ligne de la confirmation de réservation, ajoutez vos phrases.") : tr("Affichez, déplacez ou renommez chaque ligne de chaque modèle, ajoutez vos phrases, pour toute l'entreprise ou pour un genre de service ou un partenaire.")), h("p", null, h("a", { class: "bouton secondaire", href: "#/atelier" }, taxi ? tr("Composer la confirmation") : tr("Composer les vouchers"))));
+  return h("div", null, atelier, entete, taxi ? blocCourses({ r, marque }) : null, blocTextes(taxi ? GROUPES_BOOKING : [...GROUPES_VOUCHER, ...groupesBookingSecret()]));
 }
 
 // Taxi : à qui vont les courses saisies (et leur commission), et jusqu'où remontent les commissions à demander.

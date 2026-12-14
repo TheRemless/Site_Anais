@@ -15,7 +15,7 @@ import { analyserLocal, faitsLocal } from "./analyses.mjs";
 import { tr, langueActive } from "./i18n.mjs";
 import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles, venteConvertieLocale } from "./fiduciaire-local.mjs";
 import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, noterTelechargementLocal } from "./releves-local.mjs";
-import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
+import { calculerNets, suiviDeclencheur, lignesOptionChangees, suivreNetsReservation, suivreNetsDocument } from "./nets-base-local.mjs";
 import { imputationDossier } from "./operations-calc.mjs";
 import { accesLocal, coursesLocales, saisieLocale } from "./courses-partenaire-calc.mjs";
 import { corrigerLocal } from "./encaisser-calc.mjs";
@@ -71,6 +71,7 @@ import { refusRouvrir } from "./demandes-site-suite-calc.mjs";
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
 import { comptaRepondreLocal, partDisparue } from "./compta-local.mjs";
 import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
+import { methodesCorrections } from "./store-local-corrections.mjs";
 import { banqueDemo } from "./banque-demo.mjs";
 import { contenuSansLecturesBanque, droitsAReserver } from "./agent-banque-lecture.mjs";
 // Les outils d'argent de la démonstration, importés avec elle : un import à la demande de plus découpait le code du démarrage en morceaux
@@ -126,6 +127,8 @@ export function creer() {
     for (const t of TABLES) data[t] = data[t] || [];
     data.fiduciaire_factures = data.fiduciaire_factures || [];
     data.fiduciaire_releves = data.fiduciaire_releves || [];
+    // Prix du site (migration 330) : Excursions et Taxi de la démo publient leurs prix sur un site imaginaire, jamais l'agence des prospects.
+    if (!AGENCE) for (const e of data.entites) if (e.prix_du_site === undefined && ["excursions", "taxi"].includes(e.slug)) e.prix_du_site = true;
     // Partenaire chauffeur (migration 115) : posé aussi dans une démo déjà enregistrée, sur le premier partenaire d'une entreprise en mode taxi.
     if (!data.partenaires_acces) {
       data.partenaires_acces = [];
@@ -836,15 +839,19 @@ export function creer() {
     if (!["prestations", "trajets"].includes(table) || droit(apres.entite_id, "partenaires.prix")) return;
     const n = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
     const enfant = (x) => n(((x && x.details) || {}).enfant);
-    const prix = table === "prestations" ? (x) => [n(x.prix_vente), enfant(x), x.unite || ""] : (x) => [n(x.prix_adulte), n(x.prix_enfant)];
-    const change = avant ? JSON.stringify(prix(avant)) !== JSON.stringify(prix(apres)) : prix(apres).slice(0, 2).some((v) => v !== null);
+    // Les prix des périodes et des paliers sont des prix de vente (migration 350).
+    const variantes = (x) => ["saisons", "paliers"].map((k) => ((x && x.details) || {})[k] ?? null);
+    const prix = table === "prestations" ? (x) => [n(x.prix_vente), enfant(x), ...variantes(x), x.unite || ""] : (x) => [n(x.prix_adulte), n(x.prix_enfant)];
+    const change = avant ? JSON.stringify(prix(avant)) !== JSON.stringify(prix(apres)) : prix(apres).slice(0, table === "prestations" ? 4 : 2).some((v) => v !== null);
     if (change) throw new Error(tr("Le prix de vente est réservé aux personnes qui ont le droit « Modifier les prix de vente ». Laissez le prix tel quel, ou demandez à l'administratrice."));
   };
 
   // Comme le déclencheur remplir_nets (migration 32) : après l'écriture d'une réservation de Secret, le net et la commission prévus suivent le tarif,
   // les personnes et les lignes de facture, sans jamais écraser une valeur saisie à la main (contrôle du 17.11.2026, D2).
   const remplirNets = (r, avant) => {
-    const suivi = suiviDeclencheur(avant, r);
+    // Les nets écrits sur les lignes d'abord (migration 350) : un net qui a suivi fait recalculer celui du service.
+    const lignesSuivies = suivreNetsReservation(avant, r, data);
+    const suivi = lignesSuivies ? { suivreNet: true } : suiviDeclencheur(avant, r, data);
     if (!suivi) return;
     const n = data.reservations_nets.find((x) => x.reservation_id === r.id) || null;
     const excursions = (entiteId) => ((data.reglages || {})[entiteId] || {}).fonctionnement === "excursions";
@@ -883,8 +890,11 @@ export function creer() {
     data.journal.length = Math.min(data.journal.length, 500);
   };
 
+  // Corriger ses erreurs : corbeille du catalogue, déplacer, fusionner, modifier en lot (migrations 340 à 343).
+  const corrections = methodesCorrections({ data: () => data, remplacer: (d) => (data = d), sauve: () => sauve(), uid, contexte: () => contexte(), journaliser: (...a) => journaliser(...a), utilisateur: () => utilisateur, remplirNets });
   return {
     mode: "demo",
+    rpc: corrections.rpc,
     ...methodesFiche({ data: () => data, sauve: () => sauve(), droit: (e, code) => droit(e, code), journaliser: (...a) => journaliser(...a), uid, utilisateur: () => utilisateur }),
     ...methodesBanque({ data: () => data, sauve: () => sauve(), uid, droit: (e, c) => droit(e, c), optionPrise: () => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque"), utilisateur: () => utilisateur }),
     async session() {
@@ -1302,6 +1312,15 @@ export function creer() {
       return c ? { id: c.id, entite_id: c.entite_id, client_id: c.client_id, dossier_id: c.dossier_id, telephone: c.telephone || "", nom: c.nom || "", partenaire_id: c.partenaire_id || null, ...(c.type_contact ? { type_contact: c.type_contact } : {}), ...(c.reponses ? { reponses: c.reponses } : {}) } : null;
     },
     // Demandes du site et WhatsApp reliés (migration 72), avec les contrôles de demande_site_relier et whatsapp_relier_apres_demande.
+    // Prix du site (migration 330) : mêmes règles que la base, sur les données du navigateur (prix-site-local.mjs, chargé à la demande).
+    async prixSite(action, args = {}) {
+      const { prixSiteLocal } = await import("./prix-site-local.mjs");
+      const ctx = contexte();
+      const nomDe = (id) => ((data.profils.find((p) => p.user_id === id) || {}).nom || "");
+      const r = prixSiteLocal({ data, action, args, userId: utilisateur.user_id, nomDe, droit, voitTout: (e) => voitTout(ctx, e), uid });
+      sauve();
+      return r;
+    },
     async demandeSite(id) {
       const d = demandeLue(id);
       return d ? { id: d.id, statut: d.statut, dossier_id: d.dossier_id, updated_at: d.updated_at } : null;
@@ -2195,6 +2214,39 @@ export function creer() {
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
         return { ok: true };
       }
+      // « Demande la taille des palmes pour la plongée », « ajoute un type de partenaire Spa »… (agent-outil-demo.mjs) : la même carte de
+      // réglage que la vraie version, avec ses contrôles ; rien n'est écrit avant « Appliquer ».
+      if (!wc && !conv.whatsapp_conversation_id) {
+        const { repondreOutilDemo } = await import("./agent-demo.mjs");
+        const regle = repondreOutilDemo(texte, {
+          entiteId: e,
+          reglages: (data.reglages || {})[e] || {},
+          champs: (data.champs_definitions || []).filter((d) => d.organisation_id === (data.entites.find((x) => x.id === e) || {}).organisation_id),
+          prestations: data.prestations.filter((p) => p.entite_id === e),
+          nets: data.prestations_nets || [],
+          partenaires: data.partenaires.filter((p) => p.entite_id === e),
+          permissions: perms,
+          superAdmin: !!utilisateur.super_admin,
+          publieSite: (data.entites.find((x) => x.id === e) || {}).publie_site,
+          aujourdhui: aujourdhui(),
+        });
+        if (regle) {
+          if (regle.outil) surEvenement({ t: "etape", outil: regle.outil });
+          await new Promise((ok) => setTimeout(ok, 300));
+          surEvenement({ t: "texte", delta: regle.phrase });
+          message("assistant", [{ type: "text", text: regle.phrase }]);
+          if (regle.carte) {
+            const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, ...regle.carte };
+            data.agent_cartes.push(carte);
+            surEvenement({ t: "carte", carte: structuredClone(carte) });
+          }
+          conv.apercu = regle.phrase.slice(0, 200);
+          conv.maj_le = maintenant();
+          sauve();
+          surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+          return { ok: true };
+        }
+      }
       // « Ajoute la procédure : … » (migration 310) : la carte proposer_procedure sur les données de la démo ; rien n'est écrit avant le clic.
       const demandeProc = !wc && procedureDemandee(texte);
       if (demandeProc) {
@@ -2555,13 +2607,18 @@ export function creer() {
           const envoyees = Object.fromEntries(Object.entries(row).filter(([k, v]) => v !== null && v !== undefined && k !== "id"));
           const details = Object.fromEntries(Object.entries(envoyees).filter(([k, v]) => !["entite_id", "reservation_id"].includes(k) && JSON.stringify(existante[k] ?? null) !== JSON.stringify(v)).map(([k, v]) => [k, { avant: existante[k] ?? null, apres: v }]));
           Object.assign(existante, envoyees);
+          corrections.ligneChangee(existante.reservation_id);
           if (Object.keys(details).length) journaliser(table, "update", existante, details);
           sauve();
           return structuredClone(existante);
         }
       }
       data[table].push(ligne);
-      if (table === "reservations") remplirNets(ligne, null);
+      if (table === "reservations") {
+        remplirNets(ligne, null);
+        corrections.temoinRetrait(table, ligne.id);
+      }
+      if (table === "reservations_nets") corrections.ligneChangee(ligne.reservation_id);
       // Une entreprise créée en démo (MR-09) : dans l'organisation de la personne connectée, comme installer_entreprise en base, avec les
       // réglages de départ de la langue de cette organisation (etat.mjs les remplace ensuite par ceux du modèle choisi).
       if (table === "entites") {
@@ -2603,10 +2660,12 @@ export function creer() {
       const copie = table === "reservations" ? structuredClone(ligne) : null;
       const contenuAvant = table === "documents" && "contenu" in patch ? structuredClone(ligne.contenu) : null;
       Object.assign(ligne, patch);
+      if (table === "reservations" || table === "reservations_nets") corrections.ligneChangee(table === "reservations" ? ligne.id : ligne.reservation_id);
       if (Object.keys(details).length) journaliser(table, "update", ligne, details);
       if (copie) remplirNets(ligne, copie);
       // Comme suivre_nets_options_document (migration 130) : une ligne d'option changée sur la facture ou le devis fait suivre le net.
       if (contenuAvant && ["facture", "devis"].includes(ligne.type)) {
+        suivreNetsDocument(contenuAvant, ligne, data);
         const ids = lignesOptionChangees(contenuAvant, ligne.contenu);
         if (ids.size)
           for (const r of data.reservations.filter((x) => x.dossier_id === ligne.dossier_id && x.statut !== "annule" && [x.ligne_id, ...((x.details && x.details.lignes_ids) || [])].some((id) => ids.has(id)))) {
@@ -2626,6 +2685,8 @@ export function creer() {
     async supprimer(table, id) {
       const ligne = data[table].find((r) => r.id === id);
       if (ligne) garderBandeau(table, ligne.entite_id);
+      // Comme la base (migration 340) : un partenaire, un tarif ou un trajet va dans la corbeille avec ce qui part avec lui.
+      if (ligne && ["partenaires", "prestations", "trajets"].includes(table)) corrections.archiver(table, ligne);
       if (table === "documents" && ligne) garderDeviseDossier(ligne.dossier_id, (avant) => avant.filter((d) => d.id !== id));
       // Un devis ou une facture supprimé seul reste 90 jours restaurable (comme documents_historique en base).
       if (table === "documents" && ligne) data.corbeille_documents = [{ ligne: structuredClone(ligne), supprime_le: new Date().toISOString() }, ...data.corbeille_documents.filter((x) => x.ligne.id !== id)];
@@ -2636,8 +2697,13 @@ export function creer() {
         for (const c of data.whatsapp_conversations || []) if (c.partenaire_id === id) c.partenaire_id = null;
       }
       // Comme la base (migration 186, on delete cascade) : la fiche emporte les souvenirs de l'assistant sur ce client et leur journal.
-      if (table === "clients") memoire().clientSupprime(id);
+      if (table === "clients") {
+        if (ligne) corrections.retirerClient(id);
+        memoire().clientSupprime(id);
+      }
+      if (table === "reservations" && ligne) corrections.retirerService(ligne);
       if (table === "dossiers") {
+        corrections.garderDossier(id);
         data.documents = data.documents.filter((d) => d.dossier_id !== id);
         data.paiements = data.paiements.filter((p) => p.dossier_id !== id);
         // Comme la base (migrations 265 et 267, on delete cascade) : un dossier supprimé emporte ses paiements retirés et la trace de ses annulations.
@@ -3008,6 +3074,25 @@ export function creer() {
       return pose;
     },
     // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) : comme la base, sur les données du navigateur -------
+    // « Mes automatismes » (migration 355), avec les droits de la base : lire demande « dossiers.lire », noter et reprendre « dossiers.ecrire ».
+    async automatismesFaits(entiteId, cles) {
+      if (!droit(entiteId, "dossiers.lire")) return [];
+      const voulues = new Set(cles);
+      return (data.automatismes_faits || []).filter((x) => x.entite_id === entiteId && voulues.has(x.cle)).map((x) => ({ cle: x.cle, statut: x.statut }));
+    },
+    async noterAutomatisme(ligne) {
+      if (!droit(ligne.entite_id, "dossiers.ecrire") || !data.dossiers.some((d) => d.id === ligne.dossier_id && d.entite_id === ligne.entite_id)) throw Object.assign(new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas.")), { code: "42501" });
+      data.automatismes_faits = (data.automatismes_faits || []).filter((x) => !(x.entite_id === ligne.entite_id && x.cle === ligne.cle));
+      data.automatismes_faits.push({ ...ligne, le: new Date().toISOString(), par: utilisateur.user_id });
+      sauve();
+      return true;
+    },
+    async oublierAutomatisme(entiteId, cle) {
+      if (!droit(entiteId, "dossiers.ecrire")) throw Object.assign(new Error(tr("Modification refusée : la fiche n'existe plus ou vos droits ne la permettent pas.")), { code: "42501" });
+      data.automatismes_faits = (data.automatismes_faits || []).filter((x) => !(x.entite_id === entiteId && x.cle === cle));
+      sauve();
+      return true;
+    },
     async champsDefinitions() {
       return structuredClone((data.champs_definitions || []).filter((d) => d.organisation_id === monOrg()));
     },

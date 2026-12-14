@@ -73,6 +73,10 @@
   "annuler_import(uuid,boolean)": [
    "authenticated"
   ],
+  "annuler_transfert(uuid)": [
+   "authenticated"
+  ],
+  "archiver_catalogue()": [],
   "archiver_document()": [
    "authenticated"
   ],
@@ -231,6 +235,8 @@
   "banque_voit_tous_salaires()": [],
   "calculer_nets_reservation(uuid,boolean,boolean)": [],
   "champs_import(uuid,text,jsonb)": [],
+  "changer_partenaire_corbeille(uuid,uuid,uuid,jsonb,jsonb,jsonb)": [],
+  "changer_partenaire_services(uuid[],uuid)": [],
   "choisir_ma_langue(text)": [
    "authenticated"
   ],
@@ -291,6 +297,9 @@
   "controler_service_avec_options()": [],
   "controler_service_sur_place()": [],
   "controler_site()": [],
+  "corbeille_catalogue(uuid)": [
+   "authenticated"
+  ],
   "creer_entreprise(text,text,jsonb,jsonb,jsonb,uuid)": [
    "authenticated"
   ],
@@ -326,6 +335,7 @@
   "deposer_demande_essai(jsonb,text,uuid)": [
    "service_role"
   ],
+  "devis_en_attente(uuid,uuid[])": [],
   "devise_entreprise(uuid)": [],
   "devise_vente_etrangere(uuid)": [],
   "documents_supprimes(uuid)": [
@@ -474,6 +484,9 @@
    "authenticated"
   ],
   "fusionner_nets_reservation()": [],
+  "fusionner_partenaires(uuid,uuid,boolean)": [
+   "authenticated"
+  ],
   "garder_agent_brouillon(uuid,uuid,text,integer,bigint)": [
    "authenticated"
   ],
@@ -483,7 +496,10 @@
    "authenticated",
    "service_role"
   ],
+  "garder_retrait_client()": [],
+  "garder_retrait_service()": [],
   "garder_une_administration()": [],
+  "groupe_ligne(uuid,jsonb,jsonb)": [],
   "historique_comptable(uuid,jsonb)": [],
   "importer_clients(uuid,uuid,jsonb)": [
    "authenticated"
@@ -564,8 +580,9 @@
   "mon_organisation()": [
    "authenticated"
   ],
-  "net_catalogue_ligne(uuid,text,text,boolean)": [],
+  "net_catalogue_ligne(uuid,text,text,boolean,date,numeric)": [],
   "net_reservation_calcule(reservations)": [],
+  "net_suivi(uuid,jsonb,numeric,date,numeric,date,numeric)": [],
   "nets_garde_liens()": [],
   "nets_garde_rapprochement()": [],
   "nets_garde_suppression()": [],
@@ -683,6 +700,35 @@
   "preparer_releve_fiduciaire(uuid,text,date)": [
    "authenticated"
   ],
+  "prix_site_ecrire(uuid,jsonb)": [
+   "authenticated"
+  ],
+  "prix_site_entites(uuid)": [],
+  "prix_site_gere(uuid)": [],
+  "prix_site_hook(text)": [],
+  "prix_site_lancer(uuid)": [],
+  "prix_site_nom(uuid)": [],
+  "prix_site_ouvrir()": [
+   "authenticated"
+  ],
+  "prix_site_publier(uuid,bigint,uuid,uuid,text[])": [
+   "authenticated"
+  ],
+  "prix_site_publies(uuid)": [
+   "anon",
+   "authenticated"
+  ],
+  "prix_site_reconstruire(uuid)": [
+   "authenticated"
+  ],
+  "prix_site_reecrire(uuid,jsonb)": [
+   "authenticated"
+  ],
+  "prix_site_reponse(bigint)": [],
+  "prix_site_revenir(uuid,uuid,bigint)": [
+   "authenticated"
+  ],
+  "prix_site_verrou(uuid)": [],
   "prochain_numero_ref(uuid,integer,integer)": [
    "authenticated"
   ],
@@ -820,9 +866,18 @@
    "service_role"
   ],
   "releve_vente_convertie(uuid,numeric)": [],
+  "relier_services(uuid,jsonb)": [],
+  "remettre_catalogue(text,jsonb)": [],
+  "remettre_options(jsonb)": [],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
+  "rendre_retrait(uuid)": [
+   "authenticated"
+  ],
   "reserver_agent_conversation(uuid,text[])": [
+   "authenticated"
+  ],
+  "restaurer_catalogue(uuid)": [
    "authenticated"
   ],
   "restaurer_document(uuid)": [
@@ -873,6 +928,7 @@
   "sauvegarde_schema()": [],
   "sauvegarde_table(text,text)": [],
   "sauvegarde_tables()": [],
+  "services_lies(uuid,uuid,uuid[],uuid[])": [],
   "signaler_presence()": [
    "authenticated"
   ],
@@ -891,14 +947,23 @@
   ],
   "suivre_acces()": [],
   "suivre_devise_dossier()": [],
+  "suivre_nets_lignes_document()": [],
   "suivre_nets_options_document()": [],
+  "suivre_nets_reservation(reservations,date,numeric)": [],
   "suivre_profil()": [],
   "suivre_role()": [],
   "tableau_analytique(uuid,date,date,date)": [
    "authenticated"
   ],
   "taches_whatsapp_lien()": [],
+  "temoigner_retrait()": [],
   "terminer_import(uuid)": [
+   "authenticated"
+  ],
+  "transferer_partenaire(uuid,uuid,boolean,text,jsonb,boolean,boolean)": [
+   "authenticated"
+  ],
+  "transferer_tarifs(uuid[],uuid,boolean,jsonb,boolean,boolean)": [
    "authenticated"
   ],
   "travail_depuis(uuid,timestamp with time zone)": [],

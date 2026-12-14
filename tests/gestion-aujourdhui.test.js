@@ -63,7 +63,7 @@ test("feuille : annoncée par index.html, regroupée par le build, aucun défile
 
 test("Secret et Taxi (relevé d'usage du 07.12.2026) : ni envois à faire, ni rappels, ni avis, ni point du soir sur l'écran", () => {
   // La ligne d'un départ dit ce qui manque au départ lui-même.
-  assert.match(vue, /const pickup = venir && typeVoucher\(r, cx\.prestationDe\(r\.prestation_id\)\) !== "location";\s*if \(pickup && !r\.heure_pickup\) l\.push\(tr\("Heure à préciser"\)\);\s*if \(pickup && !r\.lieu_pickup\) l\.push\(tr\("Lieu à préciser"\)\);\s*if \(cx\.estTaxi\) return l;/);
+  assert.match(vue, /const pickup = venir && typeVoucher\(r, cx\.prestationDe\(r\.prestation_id\), null, null, genresService\(reglages\(\)\)\) !== "location";\s*if \(pickup && !r\.heure_pickup\) l\.push\(tr\("Heure à préciser"\)\);\s*if \(pickup && !r\.lieu_pickup\) l\.push\(tr\("Lieu à préciser"\)\);\s*if \(cx\.estTaxi\) return l;/);
   assert.doesNotMatch(vue, /Confirmation à envoyer|sectionPointSoir|pointSoirVisible|aj-rappel/);
   // Aucune facture à envoyer, et les dossiers ne se chargent plus un par un pour en chercher.
   assert.doesNotMatch(cote, /Facture à envoyer|chargerDossier|aMarquerEnvoye/);

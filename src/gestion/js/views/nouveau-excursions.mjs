@@ -1,6 +1,8 @@
 // Nouveau dossier en mode excursions (Secret Travel & Tour) : le client, ses services pris dans la base partenaires,
 // et la facture créée dans la foulée avec une réservation par service. Pas de devis, pas d'acompte.
-import { etat, exemple, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser, inserer } from "../etat.mjs";
+import { genresService } from "../genres-service-calc.mjs";
+import { etat, exemple, naviguer, reglages, peut, nomPartenaire, netPrestation, nomClient, clientsProposes, synchroniser, inserer } from "../etat.mjs";
+import { redaterLignes } from "../redatage-calc.mjs";
 import { h, champ, vider, toast } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { descriptionService, personnesTexte } from "../operations-calc.mjs";
@@ -25,6 +27,7 @@ import { libellesDossier } from "../libelles-modele.mjs";
 import { teteSection } from "./listes-commun.mjs";
 import { brouillonEcran } from "../brouillon-ecran.mjs";
 import { noteBrouillon } from "./brouillon-note.mjs";
+import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
 
 export function nouveauDossierExcursions() {
   if (!peut("dossiers.ecrire")) return vide(tr("Accès réservé"), tr("Votre rôle ne permet pas de créer un dossier."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
@@ -95,7 +98,7 @@ export function nouveauDossierExcursions() {
   // lignes. Une demande collée en a déjà lu une partie : prérempli, et modifiable.
   const saisies = new Map();
   if (demande) for (const e of demande.parService || (demande.reservation ? [{ ...demande.reservation, ligneIds: lignes.map((l) => l.id) }] : [])) if (e.ligneIds && e.ligneIds.length) saisies.set(e.ligneIds[0], saisieDepuisDemande(e));
-  const services = () => servicesCreation(lignes, { prestations: etat.db.prestations, partenaires: etat.db.partenaires, trajets: etat.db.trajets });
+  const services = () => servicesCreation(lignes, { prestations: etat.db.prestations, partenaires: etat.db.partenaires, trajets: etat.db.trajets, genres: genresService(reglages()) });
   // Courses Taxi hors catalogue : leur libellé suit le pickup et le drop-off, tant qu'il n'a pas été réécrit à la main (`description_fixe`).
   // Le service ajouté en dernier reste déplié sur téléphone.
   const coursesLibres = new Set();
@@ -124,6 +127,17 @@ export function nouveauDossierExcursions() {
     const e = Math.max(0, Math.floor(Number(nbEnfants.value) || 0));
     return taxi || !(a + e) ? null : { adultes: a, enfants: e };
   };
+  // Une date ou un groupe qui changent : le prix et le net venus du catalogue suivent (périodes et paliers), un montant tapé reste.
+  const totalSaisi = () => { const p = personnesSaisies(); return p ? p.adultes + p.enfants : null; };
+  let groupeVu = totalSaisi();
+  const suivreCatalogue = (modifier) => {
+    const avant = lignes.map((x) => ({ ...x }));
+    const ancien = groupeVu;
+    if (modifier) modifier();
+    groupeVu = totalSaisi();
+    for (const x of redaterLignes(avant, lignes, { prestations: etat.db.prestations, netDe: netPrestation, groupeAvant: () => ancien, groupeApres: () => groupeVu })) if (x.prix) refusees.delete(`${x.ligne.id}-p`);
+  };
+  for (const x of [nbAdultes, nbEnfants]) x.addEventListener("change", () => (suivreCatalogue(), dessiner()));
   // Le service suivant se fait en général le même jour et pour les mêmes personnes que le précédent.
   const defautsAjout = () => {
     const l = [...lignes].reverse().find((x) => x.date_service);
@@ -209,7 +223,7 @@ export function nouveauDossierExcursions() {
           l.kind === "texte"
             ? h("p", { class: "aide" }, l.libelle)
             : [
-                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.date_service = e.target.value || null; redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.qte = e.target.value === "" ? 1 : Number(e.target.value); redessiner(); } })), champPrix(l, i)),
+                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; suivreCatalogue(() => (l.date_service = e.target.value || null)); redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; suivreCatalogue(() => (l.qte = e.target.value === "" ? 1 : Number(e.target.value))); redessiner(); } })), champPrix(l, i)),
                 l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nombre({ id: `s${i}-a`, value: participant(l, "adultes"), onchange: (e) => changerParticipants(l, "adultes", e.target) })), champ(tr("Enfants"), nombre({ id: `s${i}-e`, value: participant(l, "enfants"), onchange: (e) => changerParticipants(l, "enfants", e.target) }))) : null,
                 champ(tr(mots.libelleLigne), h("input", { id: `s${i}-desc`, autocomplete: "off", enterkeyhint: "go", value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", langue === "en" ? tr("Texte vu par le client, en anglais. Modifiable.") : tr("Texte vu par le client. Modifiable.")].filter(Boolean).join(" · ")),
                 blocVoucher(l),
@@ -468,6 +482,9 @@ export function nouveauDossierExcursions() {
   );
   controle = suivreErreurs(formulaire, collecter, { titreResume: (n) => tr("{n} points à corriger avant de créer", { n }) });
 
+  // Les réglages de l'agence (« Personnaliser ») : le dossier, et la fiche du client créée ici. Avant le brouillon, qui passe après.
+  appliquerFormulaire("dossier", formulaire, { nouveau: true });
+  appliquerFormulaire("client", blocNouveau, { nouveau: true, lien: false });
   const brouillon = brouillonEcran(`nouveau:${etat.session.id}:${etat.entiteId}:${location.hash.split("?")[1] || ""}`, demande ? JSON.stringify(demande) : "");
   const champsGardes = { prenom: nvPrenom, nom: nvNom, telephone: nvTel, hotel: nvHotel, chambre: nvChambre, adultes: nbAdultes, enfants: nbEnfants, notes };
   const saisieEnCours = () => ({
@@ -495,6 +512,7 @@ export function nouveauDossierExcursions() {
     refusees.clear();
     for (const [k, t] of v.refusees) refusees.set(k, t);
     if (typeof v.ref === "string") ref.value = v.ref;
+    groupeVu = totalSaisi();
     majClient();
     dessiner();
   }

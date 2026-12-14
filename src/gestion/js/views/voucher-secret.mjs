@@ -5,8 +5,11 @@
 // dans Réglages > Vouchers ; le logo, la photo et le WhatsApp des réglages de l'entreprise.
 import { h } from "../ui.mjs";
 import { champsBooking, lignesEnPlus } from "../taxi-calc.mjs";
+import { lignesChampsVoucher } from "../genres-service-calc.mjs";
 import { textesVoucher } from "../textes-voucher.mjs";
-import { photoBandeau, styleBooking, hautVide, STYLE_HAUT_VIDE } from "./voucher-taxi.mjs";
+import { photoBandeau, styleBooking, hautVide, STYLE_HAUT_VIDE, heureApprox } from "./voucher-taxi.mjs";
+import { composerRubriques, composerPied } from "./voucher-atelier.mjs";
+import { estMasque } from "../atelier-calc.mjs";
 import { imageBookingDirect } from "../documents-reglages-calc.mjs";
 import { siegesLus } from "../sieges-calc.mjs";
 
@@ -27,9 +30,15 @@ function iconeWhatsapp() {
   return svg;
 }
 
+// Les trois points : paiement, point de rencontre, assistance, chacun masquable dans l'atelier.
+function pointsDe(disposition, paiement, t, remplir) {
+  const points = [["paiement", paiement && paiement.statut === "paye" ? "bs_paiement_paye" : "bs_paiement"], ["rencontre", "bs_rencontre"], ["assistance", "bs_assistance"]].filter(([id]) => !estMasque(disposition, id));
+  return points.length ? h("ul", { class: "vs-points" }, points.map(([, k]) => h("li", null, remplir(t(k))))) : null;
+}
+
 // `regl` : réglages de l'entreprise ; le reste vient de renderVoucher (pickup et dépose déjà déduits de la réservation).
 // `nomSociete` : le nom de l'entreprise (bloc Vouchers des réglages, sinon l'émetteur) ; `retour` : { programme, duree } ou null.
-export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", nomSociete = "", retour = null, paiement = null, options = "", langue = "en", figes = null }) {
+export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", nomSociete = "", retour = null, paiement = null, options = "", langue = "en", figes = null, disposition = {}, vars = {} }) {
   const v = regl.voucher || {};
   const textes = textesVoucher(regl, langue, figes);
   // Le modèle de Secret n'écrit rien après le prix (pas de « (all fees included) »).
@@ -38,7 +47,9 @@ export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff
   const remplir = (s) => String(s || "").replaceAll("{ENTREPRISE}", marque);
   const nom = [client.prenom, client.nom].filter(Boolean).join(" ");
   const dt = r.details || {};
-  const champs = champsBooking({ nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
+  const rubriques = champsBooking({ supplements: lignesChampsVoucher(dt.champs_voucher), nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
+  const champs = composerRubriques(disposition, heureApprox(rubriques, disposition, textes), { vars, langue, retour: !!retour });
+  const montre = (id, ...n) => (estMasque(disposition, id) ? [] : n);
   const valeur = (c) => (c.date ? [c.date.avant, ...(c.date.suffixe ? [h("sup", null, c.date.suffixe)] : []), c.date.apres] : c.valeur);
   const logo = (regl.apparence && regl.apparence.logo) || "";
   const serre = lignesEnPlus(champs.map((c) => (c.date ? "" : c.valeur))) + Math.max(0, champs.length - 7);
@@ -55,7 +66,7 @@ export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff
       logo ? h("div", { class: "vt-sceau" }, h("img", { src: logo, alt: nomSociete || "" })) : null
     ),
     h("h1", { class: "vt-titre" }, t("b_titre_1"), h("br"), t("b_titre_2")),
-    h("p", { class: "vt-intro" }, t("bs_intro")),
+    montre("intro", h("p", { class: "vt-intro" }, t("bs_intro"))),
     h("div", { class: "vt-cadre" }, champs.map((c) => h("div", { class: "vt-rang" }, h("p", { class: "vt-cle" }, c.cle), h("p", { class: "vt-valeur" }, valeur(c))))),
     h(
       "div",
@@ -63,12 +74,14 @@ export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff
       h(
         "div",
         { class: "vt-pied" },
-        h("p", { class: "vs-info" }, t("bs_info")),
-        h("ul", { class: "vs-points" }, [paiement && paiement.statut === "paye" ? "bs_paiement_paye" : "bs_paiement", "bs_rencontre", "bs_assistance"].map((k) => h("li", null, remplir(t(k))))),
-        h("p", null, ...lignes(t("bs_merci"))),
-        h("p", null, remplir(t("bs_signature")))
+        composerPied(disposition, [
+          ["info", h("p", { class: "vs-info" }, t("bs_info"))],
+          ["consignes", pointsDe(disposition, paiement, t, remplir)],
+          ["merci", h("p", null, ...lignes(t("bs_merci")))],
+          ["signature", h("p", null, remplir(t("bs_signature")))],
+        ], { vars, langue })
       ),
-      whatsapp ? h("div", { class: "vt-contact" }, h("p", { class: "vt-contact-titre" }, t("b_contact")), h("p", { class: "vs-tel" }, iconeWhatsapp(), whatsapp)) : null
+      whatsapp && !estMasque(disposition, "contact") ? h("div", { class: "vt-contact" }, h("p", { class: "vt-contact-titre" }, t("b_contact")), h("p", { class: "vs-tel" }, iconeWhatsapp(), whatsapp)) : null
     )
   );
 }
