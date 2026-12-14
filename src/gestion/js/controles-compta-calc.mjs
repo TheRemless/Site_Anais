@@ -183,7 +183,8 @@ function preparerMouvements(x, partenaireDeFiche) {
   const disparues = new Set(x.disparues || []);
   const aQui = reconnaissance({ ...x, parts: valides, mouvements: bruts, partenaireDeFiche });
   return bruts.map((m) => {
-    const siennes = parMvt.get(m.id) || [];
+    // Triées aussi : ce qu'on prend sur une explication vague suit cet ordre.
+    const siennes = [...(parMvt.get(m.id) || [])].sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const explique = siennes.reduce((s, p) => s + c2(p.montant), 0);
     // Une part dont la fiche n'existe plus n'explique plus rien : elle se redécoupe comme une part « autre ».
     const vagues = siennes.filter((p) => disparues.has(p.id) || (VAGUES.includes(p.cible) && !p.cible_id));
@@ -285,7 +286,8 @@ export const constats = (x) => controler(x).constats;
 // questions de ce mois à l'écart, pour pouvoir revenir dessus.
 export function controler(x) {
   const { mois, ajd, entreprises = [], comptes = [] } = x;
-  const toutes = fiches(x);
+  // Le même ordre quel que soit celui de la lecture : l'Assistant et l'écran ne trient pas pareil, et l'empreinte d'une carte en dépend (14.12.2026).
+  const toutes = fiches(x).sort(parService);
   const valides = (x.parts || []).filter((p) => p.statut === "valide");
   const rattaches = new Map();
   for (const p of valides) if (p.cible_id) rattaches.set(`${p.cible}:${p.cible_id}`, (rattaches.get(`${p.cible}:${p.cible_id}`) || 0) + c2(p.montant));
@@ -396,8 +398,10 @@ export function controler(x) {
 // Une fiche en une ligne, pour la nommer sans en faire une question.
 const ligneDe = (f) => ({ entite_id: f.entite_id, cle: f.cle, cible: f.cible, fiche_id: f.id, reservation_id: f.reservation ? f.reservation.id : null, dossier_id: f.dossier_id || null, partenaire_id: f.partenaire_id, libelle: f.libelle, date: f.jour, montant: rond(f.centimes || f.attendu), devise: f.devise, moyen: f.moyen, attendu: !f.centimes });
 
+const parService = (a, b) => String(a.date_service || a.date).localeCompare(String(b.date_service || b.date)) || a.id.localeCompare(b.id);
+
 function assembler(lot, c) {
-  const tri = [...lot].sort((a, b) => String(a.date_service || a.date).localeCompare(String(b.date_service || b.date)) || a.id.localeCompare(b.id));
+  const tri = [...lot].sort(parService);
   const f = tri[0];
   return {
     id: tri.length === 1 ? `${f.entite_id}:${f.cle}` : `${f.entite_id}:${c.type}:${f.cle}+${tri.length}`,

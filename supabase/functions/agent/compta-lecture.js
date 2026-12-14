@@ -2619,7 +2619,7 @@ function preparerMouvements(x, partenaireDeFiche) {
   const disparues = new Set(x.disparues || []);
   const aQui = reconnaissance({ ...x, parts: valides, mouvements: bruts, partenaireDeFiche });
   return bruts.map((m) => {
-    const siennes = parMvt.get(m.id) || [];
+    const siennes = [...parMvt.get(m.id) || []].sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const explique = siennes.reduce((s, p) => s + c24(p.montant), 0);
     const vagues = siennes.filter((p) => disparues.has(p.id) || VAGUES.includes(p.cible) && !p.cible_id);
     return { ...m, a: aQui(m), valides: siennes, vagues, propose: proposees.has(m.id), centimes: Math.abs(c24(m.montant)), sens: c24(m.montant) < 0 ? -1 : 1, libre: Math.abs(c24(m.montant)) - explique, vague: vagues.reduce((s, p) => s + c24(p.montant), 0) };
@@ -2687,7 +2687,7 @@ var TYPES = ["doublon", "facture_introuvable", "introuvable", "montant", "mouvem
 var argent = (centimes, devise2) => ({ montant: rond2(centimes), devise: devise2 });
 function controler(x) {
   const { mois, ajd, entreprises = [], comptes = [] } = x;
-  const toutes = fiches(x);
+  const toutes = fiches(x).sort(parService);
   const valides = (x.parts || []).filter((p) => p.statut === "valide");
   const rattaches = /* @__PURE__ */ new Map();
   for (const p of valides) if (p.cible_id) rattaches.set(`${p.cible}:${p.cible_id}`, (rattaches.get(`${p.cible}:${p.cible_id}`) || 0) + c24(p.montant));
@@ -2786,8 +2786,9 @@ function controler(x) {
   };
 }
 var ligneDe2 = (f) => ({ entite_id: f.entite_id, cle: f.cle, cible: f.cible, fiche_id: f.id, reservation_id: f.reservation ? f.reservation.id : null, dossier_id: f.dossier_id || null, partenaire_id: f.partenaire_id, libelle: f.libelle, date: f.jour, montant: rond2(f.centimes || f.attendu), devise: f.devise, moyen: f.moyen, attendu: !f.centimes });
+var parService = (a, b) => String(a.date_service || a.date).localeCompare(String(b.date_service || b.date)) || a.id.localeCompare(b.id);
 function assembler(lot, c) {
-  const tri = [...lot].sort((a, b) => String(a.date_service || a.date).localeCompare(String(b.date_service || b.date)) || a.id.localeCompare(b.id));
+  const tri = [...lot].sort(parService);
   const f = tri[0];
   return {
     id: tri.length === 1 ? `${f.entite_id}:${f.cle}` : `${f.entite_id}:${c.type}:${f.cle}+${tri.length}`,
