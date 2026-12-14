@@ -2519,7 +2519,7 @@ export async function proposer(nom, e, ctx, memo) {
     const pour = ctx.apporteur ? { destinataire: versApporteur ? "apporteur" : "client", ...(versApporteur && ctx.apporteur.nom ? { apporteur_nom: texte(ctx.apporteur.nom, 80) } : {}) } : {};
     return { genre: "reponse", titre: texte(e.titre, 120), donnees: { langue: e.langue, message: c.message, ...pour }, avertissements: c.avertissements };
   }
-  if (nom === "proposer_reglage") return proposerReglage(e, ctx, memo);
+  if (nom === "proposer_reglage") return proposerReglage(e, ctx, { ...memo, externe: !!(memo.boiteLue || ctx.lieeWhatsApp || (ctx.fichiers || []).length || tourAvecContenuExterne(ctx.historique || [])) });
   if (nom === "proposer_amelioration") return proposerAmelioration(e, ctx);
   if (nom === "proposer_procedure") return proposerProcedure(e, ctx, memo);
   if (nom === "proposer_annulation") return proposerAnnulation(e, ctx);
