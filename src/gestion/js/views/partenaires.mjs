@@ -1,9 +1,9 @@
 // Partenaires : la liste, la fiche d'un partenaire (contact, tarifs, règles, contrat, banque, tâches) et les formulaires.
-import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent, dossiersAnnules } from "../etat.mjs";
+import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent, dossiersAnnules, clientParId, nomClient } from "../etat.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
-import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
+import { h, champ, modal, confirmer, toast, icone, erreurChamp } from "../ui.mjs";
 import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { formatDate } from "../calc.mjs";
@@ -264,6 +264,10 @@ export function fichePartenaire(id) {
   const bloc = (titre, ...contenu) => (contenu.flat().some(Boolean) ? h("section", { class: "bloc" }, h("h2", null, tr(titre)), ...contenu) : null);
   const ligne = (libelle, valeur) => (valeur ? h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(libelle)), h("span", null, valeur)) : null);
 
+  const ajouteTarif = ecrit && !estApporteur(p);
+  const brochure = !estApporteur(p) && assistantActif(reglages()) && DROITS_BROCHURE.every((d) => peut(d));
+  const reserve = moduleActif("reservations") && modeExcursions() && peut("dossiers.ecrire") && p.actif !== false && !estApporteur(p);
+  const nouveauTrajet = ecrit && moduleActif("trajets") && p.actif !== false && !estApporteur(p);
   const groupes = [...new Set(prestations.map((x) => x.groupe || nomFamille(x.famille)))];
   const tarifs = groupes.map((g) => {
     const lignes = prestations.filter((x) => (x.groupe || nomFamille(x.famille)) === g);
@@ -278,7 +282,7 @@ export function fichePartenaire(id) {
       "div",
       { class: "entete" },
       h("div", null, h("h1", null, p.nom), h("p", { class: "sous" }, [p.role, libelleCategorie(p)].filter(Boolean).join(" · "), p.nom_thai ? h("span", { class: "sous-ligne", lang: "th" }, p.nom_thai) : null)),
-      h("div", { class: "entete-actions" }, modeTaxi() || estApporteur(p) ? null : etatContrat(p), ecrit ? h("button", { class: "secondaire", type: "button", onclick: () => { const fermer = modal(tr("Modifier le partenaire"), formulairePartenaire(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier")) : null)
+      h("div", { class: "entete-actions" }, modeTaxi() || estApporteur(p) ? null : etatContrat(p), reserve ? h("button", { class: "principal", type: "button", onclick: () => reserverChez(p, rafraichir) }, tr("Nouvelle réservation")) : null, ecrit ? h("button", { class: "secondaire", type: "button", onclick: () => { const fermer = modal(tr("Modifier le partenaire"), formulairePartenaire(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier")) : null)
     ),
     joindre,
     lienServices,
@@ -353,7 +357,7 @@ export function fichePartenaire(id) {
             )
           : null,
         p.notes ? bloc(N_("Notes"), paragraphes(p.notes)) : null,
-        trajets.length && moduleActif("trajets") ? bloc(N_("Trajets"), h("p", null, pluriel(trajetsActifs.length, N_("{n} trajet proposé"), N_("{n} trajets proposés")), trajets.length > trajetsActifs.length ? [", ", pluriel(trajets.length - trajetsActifs.length, N_("{n} masqué"), N_("{n} masqués"))] : "", ". ", h("a", { href: `#/trajets?partenaire=${p.id}${trajets.length > trajetsActifs.length ? "&masques=1" : ""}` }, tr("Voir les trajets")))) : null
+        (trajets.length && moduleActif("trajets")) || nouveauTrajet ? bloc(N_("Trajets"), trajets.length ? h("p", null, pluriel(trajetsActifs.length, N_("{n} trajet proposé"), N_("{n} trajets proposés")), trajets.length > trajetsActifs.length ? [", ", pluriel(trajets.length - trajetsActifs.length, N_("{n} masqué"), N_("{n} masqués"))] : "", ". ", h("a", { href: `#/trajets?partenaire=${p.id}${trajets.length > trajetsActifs.length ? "&masques=1" : ""}` }, tr("Voir les trajets"))) : h("p", { class: "vide-court" }, tr("Aucun trajet. Un trajet donne le départ, l'arrivée, l'heure et le prix d'un transfert.")), nouveauTrajet ? h("div", { class: "actions gauche" }, h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./trajets.mjs")).ouvrirTrajet({ partenaire_id: p.id }, rafraichir) }, tr("Nouveau trajet"))) : null) : null
       )
     ),
     h(
@@ -363,13 +367,13 @@ export function fichePartenaire(id) {
         "div",
         { class: "entete petit-entete" },
         h("h2", null, tr("Tarifs")),
-        // Sans bouton, pas de bloc d'actions (une section repliable sur téléphone cache alors l'en-tête vide).
-        (assistantActif(reglages()) && DROITS_BROCHURE.every((d) => peut(d))) || ecrit ? h(
+        // Sans bouton, pas de bloc d'actions (une section repliable sur téléphone cache alors l'en-tête vide). Un apporteur ne vend rien.
+        brochure || ajouteTarif ? h(
           "span",
           { class: "entete-actions" },
           // Importer une brochure (assistant allumé, droit « Modifier les prix de vente ») : tarifs et horaires lus sur la brochure, à cocher.
-          assistantActif(reglages()) && DROITS_BROCHURE.every((d) => peut(d)) ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./brochure.mjs")).ouvrirImportBrochure(p, rafraichir) }, tr("Importer une brochure")) : null,
-          ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ partenaire_id: p.id }, rafraichir) }, tr("Nouvelle prestation")) : null
+          brochure ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./brochure.mjs")).ouvrirImportBrochure(p, rafraichir) }, tr("Importer une brochure")) : null,
+          ajouteTarif ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ partenaire_id: p.id }, rafraichir) }, tr("Nouvelle prestation")) : null
         ) : null
       ),
       prestations.length ? tarifs : h("p", { class: "vide-court" }, tr("Aucun tarif enregistré pour ce partenaire."))
@@ -569,6 +573,30 @@ function ligneTelephone(t = {}) {
     noeud: h("div", { class: "ligne-saisie tel-ligne" }, numero, libelle, h("label", { class: "case", for: wa.id }, wa, tr("WhatsApp")), linePresent() || t.line ? h("label", { class: "case", for: line.id }, line, "LINE") : null),
     valeur: () => ({ numero: numero.value.trim(), libelle: libelle.value.trim(), whatsapp: wa.checked, ...(line.checked ? { line: true } : {}) }),
   };
+}
+
+// Réserver chez ce partenaire : on choisit d'abord le dossier (en tapant le nom du client), puis le formulaire de réservation s'ouvre
+// avec le partenaire déjà mis.
+async function reserverChez(p, apres) {
+  const dossiers = etat.db.dossiers.filter((d) => !d.annule && d.entite_id === etat.entiteId).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  if (!dossiers.length) return toast(tr("Aucun dossier ouvert : créez d'abord le dossier du client."), true);
+  const { formulaireReservation } = await import("./reservations.mjs");
+  const choix = h("select", { id: "rp-dossier" }, h("option", { value: "" }, tr("Choisir le dossier")), dossiers.map((d) => h("option", { value: d.id }, [nomClient(clientParId(d.client_id)), d.ref, d.date_depart ? formatDate(d.date_depart) : ""].filter(Boolean).join(" · "))));
+  const fermer = modal(
+    tr("Nouvelle réservation chez {nom}", { nom: p.nom }),
+    h("form", {
+      class: "modal-corps",
+      onsubmit: (e) => {
+        e.preventDefault();
+        const d = dossiers.find((x) => x.id === choix.value);
+        if (!d) return erreurChamp(choix, tr("Choisissez le dossier."));
+        fermer();
+        const suite = modal(tr("Nouvelle réservation"), formulaireReservation({ dossier_id: d.id, partenaire_id: p.id, date_service: d.date_depart || "" }, () => (suite(), apres())), { brouillon: `reservation-nouvelle:${d.id}` });
+      },
+    },
+    champ(tr("Dossier"), choix),
+    h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Continuer"))))
+  );
 }
 
 // « Nouveau partenaire » : le bouton de la liste, la palette « / » et la touche « n » (coque-actions.mjs).

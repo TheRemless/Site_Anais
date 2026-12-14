@@ -52,6 +52,7 @@ export function triColonnes({ id, colonnes, depart = null, surChangement = () =>
           "select",
           {
             id: idSelecteur,
+            "data-natif": true,
             onchange: (e) => {
               const v = e.target.value;
               choisir(v ? v.split(":")[0] : null, v.endsWith(":desc"));

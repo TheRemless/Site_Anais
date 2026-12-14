@@ -147,7 +147,7 @@ export function vueTrajets() {
 }
 
 // Ouvre un trajet dans une fenêtre ; `apres` rafraîchit l'écran.
-function ouvrirTrajet(t, apres, options = {}) {
+export function ouvrirTrajet(t, apres, options = {}) {
   const fermer = modal(t.id ? tr("Modifier le trajet") : options.copie ? tr("Copie du trajet") : tr("Nouveau trajet"), formulaireTrajet(t, () => (fermer(), apres()), { ...options, rouvrir: (y, o) => (fermer(), apres(), ouvrirTrajet(y, apres, o)) }), { large: true });
 }
 

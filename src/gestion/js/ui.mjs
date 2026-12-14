@@ -454,7 +454,7 @@ export function modal(titre, contenu, { large = false, feuille = false, plein = 
   // Ce que la personne a modifié elle-même : un champ rempli par le code à l'ouverture n'est pas une saisie à protéger.
   depart = champs().map(valeurDe);
   const marquer = (e) => {
-    if (e.isTrusted && e.target.matches && e.target.matches(CHAMPS)) touche = true;
+    if ((e.isTrusted || e.choixPersonne) && e.target.matches && e.target.matches(CHAMPS)) touche = true;
   };
   boite.addEventListener("input", marquer);
   boite.addEventListener("change", marquer);

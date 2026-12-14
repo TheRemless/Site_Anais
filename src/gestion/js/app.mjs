@@ -27,6 +27,7 @@ import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertur
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
 import { pastilleAssistant, ecouterPastille, chargerPastille } from "./agent-envois.mjs";
 import { marqueUnifiee } from "./espace-unifie-calc.mjs";
+import { surveillerListes } from "./liste-cherchable.mjs";
 // Les entreprises dont la pastille compte (R372-02) : l'active, et l'autre de Secret et Taxi quand l'active en est une.
 const entitesPastille = () => {
   const active = entitesAccessibles().find((x) => x.id === etat.entiteId);
@@ -682,6 +683,8 @@ const suiviTaille = typeof ResizeObserver !== "undefined" ? new ResizeObserver((
 if (typeof window !== "undefined" && typeof MutationObserver !== "undefined") {
   let prevu = false;
   envelopperTableaux(document.body);
+  // Toute longue liste déroulante se choisit en tapant (liste-cherchable.mjs).
+  surveillerListes(document.body);
   new MutationObserver((changements) => {
     const aRevoir = new Set();
     for (const c of changements) for (const n of c.addedNodes) {
