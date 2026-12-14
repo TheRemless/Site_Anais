@@ -16,6 +16,7 @@ import { mesTaches, listeTaches, formulaireTache } from "./taches.mjs";
 import { aTraiter, trierDemandes, titreDemande, numeroWhatsApp, lienWhatsAppClient, estCarnet } from "../demandes-site-calc.mjs";
 import { sectionCommissionsHier } from "./taxi-hier.mjs";
 import * as C from "../aujourdhui-calc.mjs";
+import { blocVisible, ordreBlocs } from "../ecrans-calc.mjs";
 
 // La règle de demandes-site.mjs (demandesVisibles), recopiée : importer l'écran des demandes tirerait son code (et celui des listes) dans l'accueil.
 const demandesVisibles = () => moduleActif("demandes_site") && peut("dossiers.lire");
@@ -252,6 +253,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   // « Préparé pour vous » : l'Agence seulement, pour ses soldes à relancer.
   const prepare = (d, relances) => {
     if (!agence) return null;
+    if (!blocVisible("prepare")) return null;
     const lignes = C.preparePourVous({ relances });
     if (!lignes.length) return null;
     const ouvert = memoire.preparePlie === null ? ouvertParDefaut() : !memoire.preparePlie;
@@ -268,7 +270,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
 
   // ---- Demandes du site : la plus urgente dépliée, les autres derrière « Voir les N autres » ----
   const demandes = () => {
-    if (!demandesVisibles()) return { noeud: null, n: 0 };
+    if (!demandesVisibles() || !blocVisible("demandes")) return { noeud: null, n: 0 };
     const nouvelles = trierDemandes(aTraiter(etat.db.demandes_site || []));
     if (!nouvelles.length) return { noeud: null, n: 0 };
     const d = nouvelles[0];
@@ -365,8 +367,9 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     let aDemander = false;
     if (moduleActif("commissions")) {
       const s = sectionCommissionsHier(rafraichir);
-      aDemander = !!s;
-      if (s) corps.push(h("details", { class: "aj-commissions", open: memoire.groupe === "commissions-taxi", ontoggle: (e) => { memoire.groupe = e.target.open ? "commissions-taxi" : null; } }, h("summary", null, h("h2", null, tr("Commissions à demander")), icone("chevron", 18)), s));
+      const montree = blocVisible("commissions") ? s : null;
+      aDemander = !!montree;
+      if (montree) corps.push(h("details", { class: "aj-commissions", open: memoire.groupe === "commissions-taxi", ontoggle: (e) => { memoire.groupe = e.target.open ? "commissions-taxi" : null; } }, h("summary", null, h("h2", null, tr("Commissions à demander")), icone("chevron", 18)), montree));
     }
     if (lire.erreur) corps.push(h("p", { class: "aj-note", role: "status" }, tr("Les vouchers envoyés n'ont pas pu être relus. Rechargez la page.")));
     if (!n && !lire.erreur && !memoire.formTache && !aDemander) corps.push(h("p", { class: "aj-note" }, tr("Rien à faire aujourd'hui.")));
@@ -384,7 +387,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
 
   // Les locations commencées et pas encore rendues : une ligne chacune, avec la date de retour sur la carte.
   const locations = () => {
-    if (!reservationsActives) return null;
+    if (!reservationsActives || !blocVisible("locations")) return null;
     const l = agenda(etat.db.reservations, ajd, ecartes, { netDe, prestationDe }).enCours;
     if (!l.length) return null;
     const noeud = h("section", { class: "aj-bloc aj-locations" }, h("div", { class: "aj-bloc-t" }, h("h2", null, tr("Locations en cours"), h("span", { class: "aj-n" }, l.length))));
@@ -397,12 +400,12 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     if (!voirArgent || taxi) return null;
     const noeuds = [];
     // Les quinze premiers jours, le mois passé reste à boucler dans Argent (ses étapes y sont comptées).
-    if (Number(ajd.slice(8)) <= 15) noeuds.push(h("a", { class: "aj-boucler", href: "#/comptabilite" }, h("span", null, tr("Avant de boucler {mois}, voir les étapes", { mois: moisLong(ajouterJours(`${ajd.slice(0, 8)}01`, -1)) })), icone("chevron-droite", 16)));
-    if (encaisseJour && encaisseJour.n) noeuds.push(h("p", { class: "aj-encaisse-jour" }, h("span", null, tr("Encaissé aujourd'hui"), " · ", pluriel(encaisseJour.n, N_("paiement"), N_("paiements"))), h("b", null, formatSommes(encaisseJour.sommes.map((s) => ({ montant: s.montant, devise: s.devise })), reglages().devise))));
+    if (Number(ajd.slice(8)) <= 15 && blocVisible("boucler")) noeuds.push(h("a", { class: "aj-boucler", href: "#/comptabilite" }, h("span", null, tr("Avant de boucler {mois}, voir les étapes", { mois: moisLong(ajouterJours(`${ajd.slice(0, 8)}01`, -1)) })), icone("chevron-droite", 16)));
+    if (encaisseJour && encaisseJour.n && blocVisible("encaisse")) noeuds.push(h("p", { class: "aj-encaisse-jour" }, h("span", null, tr("Encaissé aujourd'hui"), " · ", pluriel(encaisseJour.n, N_("paiement"), N_("paiements"))), h("b", null, formatSommes(encaisseJour.sommes.map((s) => ({ montant: s.montant, devise: s.devise })), reglages().devise))));
     const dus = clientsQuiDoivent(rs);
     // Chez Secret et Taxi tout se paie sur place : la ligne ne paraît que s'il reste vraiment quelque chose à encaisser.
     if (agence || dus.length) noeuds.push(h("a", { class: "aj-a-encaisser", href: "#/encaisser" }, h("span", null, tr("À encaisser"), h("small", null, pluriel(dus.length, N_("dossier"), N_("dossiers")))), h("strong", null, dus.length ? formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), reglages().devise) : "0")));
-    return h("div", { class: "aj-bas" }, ...noeuds);
+    return h("div", { class: "aj-bas" }, ...noeuds.filter((n) => blocVisible("aencaisser") || !n.classList.contains("aj-a-encaisser")));
   };
 
   let dernier = "";
@@ -411,11 +414,14 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     const d = sync();
     const af = blocAFaire(d);
     const dem = demandes();
-    const p = prepare(d, agence ? af.relances : 0);
-    const pt = prepare(d, agence ? af.relances : 0);
+    const p = prepare(d, agence && blocVisible("afaire") ? af.relances : 0);
+    const pt = prepare(d, agence && blocVisible("afaire") ? af.relances : 0);
     if (prepTel) prepTel.replaceChildren(...(pt ? [pt] : []));
-    cote.replaceChildren(h("div", { class: "aj-defil" }, ...[p, dem.noeud, af.noeud, locations()].filter(Boolean)), ...[bas()].filter(Boolean));
-    const nAfaire = af.n + dem.n;
+    // Les blocs dans l'ordre choisi (ecrans-calc.mjs) ; « À faire » masqué ne compte pas dans son onglet.
+    const afaire = blocVisible("afaire");
+    const blocs = { prepare: p, demandes: dem.noeud, afaire: afaire ? af.noeud : null, locations: locations() };
+    cote.replaceChildren(h("div", { class: "aj-defil" }, ...ordreBlocs().map((b) => blocs[b]).filter(Boolean), h("p", { class: "aj-bloc" }, h("a", { class: "aj-lien", href: "#/personnaliser?s=accueil" }, tr("Personnaliser cet écran")))), ...[bas()].filter(Boolean));
+    const nAfaire = (afaire ? af.n : 0) + dem.n;
     if (nAfaire !== dernier) { dernier = nAfaire; compteurs({ afaire: nAfaire || null }); }
   }
   dessiner();

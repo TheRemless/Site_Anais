@@ -1,0 +1,63 @@
+/* « Personnaliser » : la rangée des vues sur les listes, le lien au bas des formulaires et l'écran de réglage. Chargée à la demande. */
+.ec-barre { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0; }
+.ec-barre:has(.ec-vues) { margin: 4px 0 8px; }
+.ec-vues { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ec-vues .ec-vue { min-height: 44px; margin: 0; padding: 0 16px; border: 1px solid var(--bord-fort); border-radius: 22px; background: var(--surface); color: var(--texte); font-weight: 500; font-size: var(--texte-s); }
+.ec-vues .ec-vue[aria-pressed="true"] { background: var(--teal-700); border-color: var(--teal-700); color: #fff; font-weight: 600; }
+button.lien.ec-personnaliser { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 0 0 auto; padding: 0 4px; font-size: var(--texte-s); }
+.ec-lien { display: flex; justify-content: flex-start; margin: 8px 0 0; }
+.ec-lien button.lien.ec-personnaliser { margin: 0; }
+.lst-table th.col-extra, .lst-table td.col-extra { width: 128px; }
+
+.ec-ecran { max-width: 960px; }
+.ec-onglets { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 16px; padding: 4px 0; scrollbar-width: none; }
+.ec-onglets button { flex: none; min-height: 44px; margin: 0; padding: 0 16px; border: 1px solid var(--bord-fort); border-radius: 22px; background: var(--surface); color: var(--texte); font-weight: 500; }
+.ec-onglets button[aria-pressed="true"] { background: var(--teal-700); border-color: var(--teal-700); color: #fff; font-weight: 600; }
+
+.ec-editeur { display: grid; gap: 16px; }
+.ec-editeur > * { min-width: 0; margin: 0; }
+.ec-editeur fieldset { margin: 0; padding: 0; border: 0; background: transparent; }
+.ec-editeur fieldset.ec-portee { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.ec-portee legend { margin: 0 0 4px; padding: 0; font-weight: 600; font-size: var(--texte-s); }
+.ec-portee label, .ec-case { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; }
+.ec-portee input, .ec-case input { flex: none; width: 20px; height: 20px; margin: 0; }
+.ec-groupe { min-width: 0; }
+.ec-groupe > h3 { margin: 0 0 4px; padding: 0; font-size: var(--texte-s); font-weight: 700; color: var(--texte-2); }
+.ec-lignes { list-style: none; margin: 0; padding: 0; border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.ec-lignes > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px; min-width: 0; }
+.ec-lignes > li + li { border-top: 1px solid var(--bord); }
+.ec-lignes > li.ec-eteint .ec-nom { color: var(--texte-2); }
+.ec-nom { flex: 1 1 96px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ec-nom small { display: block; color: var(--texte-2); font-weight: 400; font-size: var(--texte-xs); }
+.ec-lignes input[type="text"], .ec-lignes input[type="number"], .ec-lignes input:not([type]), .ec-lignes select { flex: 1 1 160px; width: auto; min-width: 0; min-height: 44px; margin: 0; }
+.ec-ordre { display: flex; gap: 4px; flex: none; }
+.ec-ordre button { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; }
+.ec-ordre button svg.ec-haut { transform: rotate(180deg); }
+.ec-champ { display: grid !important; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.ec-champ .ec-champ-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.ec-champ .ec-champ-options input[type="text"], .ec-champ .ec-champ-options input[type="number"], .ec-champ .ec-champ-options select { flex: 1 1 180px; }
+.ec-raison { color: var(--texte-2); font-size: var(--texte-xs); }
+
+.ec-apercu { padding: 12px; border: 1px dashed var(--bord-fort); border-radius: var(--rayon-carte); background: var(--fond); }
+.ec-apercu > h3 { margin: 0 0 8px; font-size: var(--texte-s); font-weight: 700; color: var(--texte-2); }
+.ec-menu-apercu { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--texte-s); }
+.ec-menu-apercu li.ec-trait { border-top: 1px solid var(--bord-fort); margin: 4px 0; }
+.ec-menu-apercu li.ec-titre { color: var(--texte-2); font-weight: 700; font-size: var(--texte-xs); }
+.ec-barre-apercu { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin: 8px 0 0; padding: 4px; max-width: 390px; border: 1px solid var(--bord-fort); border-radius: var(--rayon); background: var(--surface); text-align: center; font-size: var(--texte-xs); }
+.ec-barre-apercu span { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 2px; overflow-wrap: anywhere; line-height: 1.2; }
+.ec-table-apercu { display: block; overflow-x: auto; border-collapse: collapse; font-size: var(--texte-xs); }
+.ec-table-apercu :is(th, td) { padding: 4px 12px 4px 0; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--bord); }
+.ec-pastilles { display: flex; flex-wrap: wrap; gap: 8px; }
+.ec-pastilles span { padding: 4px 12px; border: 1px solid var(--bord-fort); border-radius: 16px; background: var(--surface); font-size: var(--texte-s); }
+.ec-vues-gestion input { font-weight: 600; }
+.ec-lignes button.lien { min-height: 44px; margin: 0; padding: 0 4px; }
+.ec-menu-apercu.ec-deux { display: block; columns: 2 140px; }
+.ec-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; position: sticky; bottom: 0; z-index: 5; padding: 8px 0; background: var(--surface); border-top: 1px solid var(--bord); }
+.ec-ecran .ec-actions { bottom: var(--barre-basse); background: var(--fond); }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { .ec-ecran .ec-actions { bottom: 0; } } }
+.ec-actions button { min-height: 44px; margin: 0; }
+.ec-actions .ec-depart { margin-right: auto; }
+@media (max-width: 600px) {
+  .ec-actions button { flex: 1 1 0; padding: 0 8px; }
+  .ec-actions .ec-depart { margin-right: 0; }
+}

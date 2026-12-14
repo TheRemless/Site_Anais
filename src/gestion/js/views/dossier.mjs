@@ -51,6 +51,8 @@ import { retourEncaisser, CLE_RETOUR } from "../encaisser-calc.mjs";
 import { revenirALaCompta, CLE_ADRESSE_COMPTA } from "../retour-compta.mjs";
 import { alertesPaiementsDossier } from "./paiement-service.mjs";
 import { sectionAPayerDossier, TITRE_A_PAYER, messageRefus } from "./paiement-partenaire.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
+import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
 
 // Paiement d'une course de taxi (MR-03) : un moyen accepté à l'avance et ses frais viennent des réglages (paiement_chauffeur), vides au départ.
 const avanceChauffeur = (regl) => {
@@ -351,6 +353,7 @@ function ficheDossierVue(id, composer = null) {
     );
   };
 
+  const avecReglages = (f) => (appliquerFormulaire("dossier", f), f);
   const modifierDossier = () => {
     // « Modifier la fiche client » suit le client choisi : corrigé sur place, sans quitter le dossier ni perdre la saisie (Jérémy, 18.11.2026).
     let ficheModifiee = false;
@@ -398,7 +401,7 @@ function ficheDossierVue(id, composer = null) {
     const propresD = blocChampsPropres("dossier", d, { ancre: respSel, position: "apres" });
     const fermer = modal(
       tr("Modifier le dossier"),
-      h(
+      avecReglages(h(
         "form",
         {
           class: "modal-corps",
@@ -421,7 +424,7 @@ function ficheDossierVue(id, composer = null) {
         blocFiche,
         excursions ? h("div", { class: "grille-form" }, h("div", null, champ(taxi ? tr("Numéro de réservation") : tr("Numéro de facture"), ref, aideRef), deverrouiller), champ(tr("Responsable"), respSel), apporteur ? apporteur.noeud : null, h("p", { class: "aide pleine-largeur" }, tr("Les dates du dossier sont celles de ses réservations, elles se mettent à jour toutes seules."))) : h("div", { class: "grille-form" }, champ(regl.dossier.libelle_pays || tr("Pays"), pays), h("div", null, champ(tr("Référence"), ref, aideRef), deverrouiller), champ(tr("Début"), depart), champ(tr("Fin"), retour), champ(tr("Date d'acceptation du devis"), accepte, tr("Laissez vide si le client n'a pas encore accepté.")), champ(tr("Responsable du dossier"), respSel, tr("Avec un rôle limité à « ses dossiers », la personne ne voit que ceux dont elle est responsable."))),
         h("div", { class: "actions" }, h("button", { type: "button", class: "secondaire", onclick: () => fermer() }, tr("Annuler")), h("button", { type: "submit", class: "principal" }, tr("Enregistrer")))
-      ),
+      )),
       { ferme: () => ficheModifiee && rafraichir() }
     );
   };
@@ -803,7 +806,7 @@ function ficheDossierVue(id, composer = null) {
       ? h(
           "div",
           { class: "resume-action resume-sans-suite" },
-          h("p", { class: "resume-libelle" }, tr("Sans suite")),
+          h("p", { class: "resume-libelle" }, statutRenomme("dossier", "sans_suite") || tr("Sans suite")),
           h("p", { class: "resume-valeur" }, d.sans_suite_motif ? tr("Classé sans suite le {date} : {motif}", { date: formatDate(d.sans_suite_le), motif: tr(d.sans_suite_motif) }) : tr("Classé sans suite le {date}", { date: formatDate(d.sans_suite_le) })),
           sansSuiteOk ? h("button", { class: "principal", type: "button", onclick: () => rouvrirDevis(d, rafraichir) }, tr("Rouvrir le devis")) : null
         )
@@ -878,7 +881,7 @@ function ficheDossierVue(id, composer = null) {
     else {
       if (aRendre > 0) l.push(ligne(tr("À rembourser"), fm(aRendre), "resume-reste resume-rembourser"));
       else if (r.reste > 0 && !ferme) { if (!sansReste) l.push(ligne(tr("Reste à payer"), fm(r.reste), "resume-reste")); }
-      else if (!ferme && r.total > 0) l.push(ligne(tr("Soldé"), fm(r.recu), "resume-reste resume-solde"));
+      else if (!ferme && r.total > 0) l.push(ligne(statutRenomme("dossier", "solde") || tr("Soldé"), fm(r.recu), "resume-reste resume-solde"));
       else if (ferme && rendu > 0) l.push(ligne(tr("Remboursé"), fm(rendu), "resume-reste resume-solde"));
       else if (ferme) l.push(ligne(tr("Argent"), r.recu > 0 ? tr("Rien à rendre") : tr("Rien à encaisser"), "resume-reste resume-solde"));
       // Ce qui est reçu sur le total (une seule ligne) ; tout reçu, le montant est déjà sur la ligne du haut.
@@ -1282,7 +1285,7 @@ function ficheDossierVue(id, composer = null) {
             ? [tr("À payer sur place"), fm(sp.reste || r.surPlace), ""]
             : ferme
               ? rendu > 0 ? [tr("Remboursé"), fm(rendu), ""] : null
-              : r.total > 0 ? ["", tr("Soldé"), "solde"] : null;
+              : r.total > 0 ? ["", statutRenomme("dossier", "solde") || tr("Soldé"), "solde"] : null;
   const principalPied = rembourserIci
     ? h("button", { class: "principal", type: "button", onclick: actionsRemboursement.rembourser }, tr("Rembourser"))
     : gesteSuivant

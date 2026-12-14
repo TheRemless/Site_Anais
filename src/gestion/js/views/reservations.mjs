@@ -49,8 +49,13 @@ import { saisieRapideNet } from "./saisie-net.mjs";
 import { texteCorrection } from "../encaisser-calc.mjs";
 import { oublierPartiel } from "../encaisser-calc.mjs";
 import { blocOptionsReservation } from "./options-reservation.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
+import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
+import { extrasChoisis } from "../ecrans-listes-calc.mjs";
+import { contexteListes, cleListe, barreVues, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
 
-export const pastilleReservation = (code) => h("span", { class: `statut r-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), (STATUTS_RESERVATION[code] ? tr(STATUTS_RESERVATION[code]) : code));
+const nomStatutResa = (code) => statutRenomme("reservation", code) || (STATUTS_RESERVATION[code] ? tr(STATUTS_RESERVATION[code]) : code);
+export const pastilleReservation = (code) => h("span", { class: `statut r-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), nomStatutResa(code));
 const dossierDe = (r) => etat.db.dossiers.find((d) => d.id === r.dossier_id) || null;
 const clientDe = (r) => { const d = dossierDe(r); return d ? etat.db.clients.find((c) => c.id === d.client_id) || null : null; };
 const entreprise = () => ({ ...coordonnees(reglages()), nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
@@ -208,7 +213,7 @@ async function aligner(r, ecart, apres) {
   }
 }
 
-export function carteReservation(r, { avecDossier = true, apres = () => {}, ecart = null, jourEnTitre = false } = {}) {
+export function carteReservation(r, { avecDossier = true, apres = () => {}, ecart = null, jourEnTitre = false, ajouts = null } = {}) {
   const c = clientDe(r);
   const d = dossierDe(r);
   const n = voitNets() ? netReservation(r) : null;
@@ -299,6 +304,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     h("span", { class: "carte-droite" }, jourEnTitre ? null : h("strong", null, r.date_service ? formatDate(r.date_service) : tr("Date à fixer")), r.heure_pickup ? h("span", null, tr("à {heure_pickup}", { heure_pickup: r.heure_pickup })) : null),
     principal ? null : boutonMenu,
     h("span", { class: "carte-sous" }, [avecDossier && c ? nomClient(c) : "", nomPartenaire(r.partenaire_id), personnesTexte(r.personnes, langueActive()), r.lieu_pickup, resumeTrajet(r)].filter(Boolean).join(" · ")),
+    ajouts ? ajouts(r) : null,
     ...alertes,
     h(
       "span",
@@ -324,7 +330,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const du = !!vx && !annule && (!voucherEnvoye || voucherModifie);
   const boutonEnvoi = du && ecrit ? h("button", { class: "secondaire petit svc-envoyer", type: "button", onclick: () => envoyerVoucher(vx) }, voucherModifie ? (modeTaxi() ? tr("Renvoyer la confirmation de réservation") : tr("Renvoyer le voucher")) : modeTaxi() ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")) : null;
   const etatVoucher = annule
-    ? h("span", { class: "svc-etat-t alerte" }, tr("Annulé"))
+    ? h("span", { class: "svc-etat-t alerte" }, statutRenomme("reservation", "annule") || tr("Annulé"))
     : !vx
       ? null
       : !r.date_service
@@ -496,7 +502,7 @@ const arbitrerReservation = (r) => ({ conflits, courante, par }) =>
   demanderArbitrage({
     conflits, par, titreFiche: tr("La réservation « {libelle} »", { libelle: r.libelle || "" }),
     etiquettes: Object.fromEntries(Object.entries(ETIQUETTES_RESERVATION).map(([k, v]) => [k, tr(v)])),
-    format: (cle, v) => (cle === "partenaire_id" ? (v ? nomPartenaire(v) : tr("Sans partenaire")) : cle === "prestation_id" ? (v ? ((etat.db.prestations.find((x) => x.id === v) || {}).libelle || "") : tr("Hors catalogue")) : cle === "statut" ? tr(STATUTS_RESERVATION[statutReservation(v)]) : cle === "date_service" ? (v ? formatDate(v) : tr("Date à fixer")) : cle === "paye_sur_place" ? (v ? tr("sur place") : tr("chez nous")) : cle.startsWith("personnes.") ? (v === null || v === undefined ? "0" : String(v)) : null),
+    format: (cle, v) => (cle === "partenaire_id" ? (v ? nomPartenaire(v) : tr("Sans partenaire")) : cle === "prestation_id" ? (v ? ((etat.db.prestations.find((x) => x.id === v) || {}).libelle || "") : tr("Hors catalogue")) : cle === "statut" ? nomStatutResa(statutReservation(v)) : cle === "date_service" ? (v ? formatDate(v) : tr("Date à fixer")) : cle === "paye_sur_place" ? (v ? tr("sur place") : tr("chez nous")) : cle.startsWith("personnes.") ? (v === null || v === undefined ? "0" : String(v)) : null),
   });
 
 // `base` : la ligne telle qu'elle est en base, quand `r` arrive déjà modifiée (carte « Modification » de l'Assistant) : la fusion d'une
@@ -536,7 +542,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const adultes = saisie(h("input", { id: "r-ad", value: p.adultes ?? 1 }), "entier");
   const enfants = saisie(h("input", { id: "r-enf", value: p.enfants ?? 0 }), "entier");
   const bebes = saisie(h("input", { id: "r-beb", value: p.bebes ?? 0 }), "entier");
-  const statut = h("select", { id: "r-statut" }, Object.entries(STATUTS_RESERVATION).map(([v, l]) => h("option", { value: v }, tr(l))));
+  const statut = h("select", { id: "r-statut" }, Object.keys(STATUTS_RESERVATION).map((v) => h("option", { value: v }, nomStatutResa(v))));
   statut.value = statutReservation(r.statut);
   const reference = h("input", { id: "r-ref", value: r.reference_partenaire || "", placeholder: tr("Numéro donné par le partenaire") });
   const vente = entreeMontant({ id: "r-vente", value: r.montant_vente ?? "" });
@@ -1096,6 +1102,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const majs = [vente, netPrevu, commissionPrevue, commissionRecue].map((x) => montrerCompris(x, () => reglages().devise, lireMontant));
     majCompris = () => majs.forEach((f) => f());
   });
+  // Les réglages de l'agence sur ce formulaire (« Personnaliser »).
+  appliquerFormulaire("reservation", formulaire, { nouveau: !r.id });
   return formulaire;
 }
 
@@ -1275,7 +1283,7 @@ export function vueReservations() {
     recherche: { valeur: filtre.q, placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
     puces: { options: [{ valeur: "avenir", libelle: tr("À venir et sans date") }, { valeur: "passees", libelle: tr("Passées") }, { valeur: "toutes", libelle: tr("Toutes") }], valeur: filtre.periode, libelle: tr("Période") },
     filtres: [
-      { cle: "statut", libelle: tr("Statut"), type: "select", neutre: "", valeur: filtre.statut, options: [{ valeur: "", libelle: tr("Tous les statuts") }, ...Object.entries(STATUTS_RESERVATION).map(([v, l]) => ({ valeur: v, libelle: tr(l) }))] },
+      { cle: "statut", libelle: tr("Statut"), type: "select", neutre: "", valeur: filtre.statut, options: [{ valeur: "", libelle: tr("Tous les statuts") }, ...Object.keys(STATUTS_RESERVATION).map((v) => ({ valeur: v, libelle: nomStatutResa(v) }))] },
       { cle: "partenaire", libelle: tr("Partenaire"), type: "select", neutre: "", valeur: filtre.partenaire, options: [{ valeur: "", libelle: tr("Tous les partenaires") }, ...etat.db.partenaires.filter((p) => etat.db.reservations.some((r) => r.partenaire_id === p.id)).sort((a, b) => a.nom.localeCompare(b.nom)).map((p) => ({ valeur: p.id, libelle: p.nom }))] },
     ],
     onchange: (v) => {
@@ -1286,6 +1294,20 @@ export function vueReservations() {
   });
   const corps = h("div");
   const rafraichir = () => naviguer(location.hash);
+  // Les lignes ajoutées dans « Personnaliser » sous chaque service (zone, référence, champs de l'agence…).
+  const ajouts = (r) => {
+    const textes = extrasChoisis(cleListe(), "reservations", contexteListes()).map((c) => texteCourt(c, r)).filter(Boolean);
+    return textes.length ? h("span", { class: "carte-sous" }, textes.join(" · ")) : null;
+  };
+  const barreV = barreVues({
+    liste: "reservations",
+    filtres: () => ({ periode: filtre.periode, statut: filtre.statut, partenaire: filtre.partenaire, q: filtre.q }),
+    appliquer: (v) => {
+      const f = (v && v.filtres) || {};
+      barre.definir({ recherche: f.q || "", puces: f.periode || "avenir", statut: f.statut || "", partenaire: f.partenaire || "" });
+    },
+    apres: () => dessiner(),
+  });
   const sans = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   function dessiner() {
     const p = new URLSearchParams();
@@ -1314,12 +1336,13 @@ export function vueReservations() {
     for (const jour of vus) {
       const du = parJour.get(jour);
       const titre = jour === "" ? tr("Sans date") : jour === ajd ? tr("Aujourd'hui, {dateTexte}", { dateTexte: dateTexte(jour) }) : jour === ajouter(ajd, 1) ? tr("Demain, {dateTexte}", { dateTexte: dateTexte(jour) }) : dateTexte(jour);
-      corps.append(h("section", { class: "jour" }, h("h2", { class: "jour-titre" }, titre, h("span", { class: "tag" }, du.length)), listeReservations(du, { apres: rafraichir, jourEnTitre: true })));
+      corps.append(h("section", { class: "jour" }, h("h2", { class: "jour-titre" }, titre, h("span", { class: "tag" }, du.length)), listeReservations(du, { apres: rafraichir, jourEnTitre: true, ajouts })));
     }
     const suite = boutonPlus(rs.length - dessinees, () => ((limite += TRANCHE), dessiner()));
     if (suite) corps.append(suite);
   }
   dessiner();
+  quandChampsPrets("reservations", () => corps.isConnected && dessiner());
   return h(
     "div",
     { "data-titre": tr("Réservations") },
@@ -1333,6 +1356,7 @@ export function vueReservations() {
       )
     ),
     barre.noeud,
+    barreV.noeud,
     corps
   );
 }

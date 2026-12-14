@@ -16,10 +16,11 @@ import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
 import { resumeTrajet } from "../trajet-calc.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
 import * as C from "../aujourdhui-calc.mjs";
+import { blocVisible, ongletDepart, statutRenomme, BLOCS_COTE, BLOCS_PIED } from "../ecrans-calc.mjs";
 
 // Ce qui survit à un aller-retour dans l'outil (retour du navigateur, fiche ouverte puis refermée) : le jour montré, l'onglet, le passé déplié.
 // Un nouveau jour, ou un rechargement de la page, repart d'aujourd'hui.
-const memoire = { jour: null, onglet: "jour", passes: false, depuis: null, alertes: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false };
+const memoire = { jour: null, onglet: "jour", defaut: null, passes: false, depuis: null, alertes: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false };
 
 // Un reste ne s'encaisse que sur un dossier accepté ou avec acompte (la règle de À encaisser) : un devis sans réponse n'a rien à encaisser.
 const ACCEPTE = new Set(["accepte", "acompte"]);
@@ -90,7 +91,7 @@ function argentDe(x, cx) {
   if (x.annule) return null;
   if (s.reste > 0 && ACCEPTE.has(s.statut)) return cx.ecrireArgent ? h("a", { class: "bouton aj-geste", href: lien }, tr("Encaisser"), " ", h("b", null, formatMontant(s.reste, s.devise))) : h("span", { class: "aj-prix du" }, tr("Reste"), " ", h("b", null, formatMontant(s.reste, s.devise)));
   if (r.paye_sur_place) return h("span", { class: "aj-mot" }, x.passe ? tr("Payé sur place") : tr("À payer sur place"));
-  if (!x.passe && s.statut === "solde") return h("span", { class: "aj-mot" }, tr("Soldé"));
+  if (!x.passe && s.statut === "solde") return h("span", { class: "aj-mot" }, statutRenomme("dossier", "solde") || tr("Soldé"));
   return null;
 }
 
@@ -130,7 +131,7 @@ function ligne(x, cx) {
       h("span", { class: "aj-titre" }, r.libelle),
       h("span", { class: "aj-detail" }, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup].filter(Boolean).join(" · "), partenaire ? h("span", { class: "aj-part" }, ` · ${partenaire}`) : null),
       trajet ? h("span", { class: "aj-detail" }, trajet) : null,
-      x.annule ? h("span", { class: "aj-al alerte" }, modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.length ? h("span", { class: "aj-al" }, alertes.join(" · ")) : null
+      x.annule ? h("span", { class: "aj-al alerte" }, statutRenomme("reservation", "annule") || (modeTaxi() ? tr("Annulée") : tr("Annulé"))) : alertes.length ? h("span", { class: "aj-al" }, alertes.join(" · ")) : null
     ),
     argent ? h("span", { class: "aj-argent" }, argent) : null,
     // Un service annulé : aucun bouton (le message prêt serait celui d'un service qui n'aura pas lieu).
@@ -212,7 +213,7 @@ function rangSemaine(x, cx) {
     h("td", { class: "aj-st-h" }, heureTexte(x.heure || r.heure_pickup)),
     h("td", null, h("span", { class: "aj-titre" }, r.libelle), h("small", null, [personnesTexte(r.personnes, langueActive()), r.lieu_pickup, nomPartenaire(r.partenaire_id)].filter(Boolean).join(" · ")), trajet ? h("small", null, trajet) : null),
     h("td", null, h("a", { class: "aj-qui", href: fiche }, c ? nomClient(c) : tr("Client inconnu"))),
-    h("td", { class: `aj-st-af${x.annule ? " alerte" : ""}` }, x.annule ? (modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.join(" · ") || "—"),
+    h("td", { class: `aj-st-af${x.annule ? " alerte" : ""}` }, x.annule ? statutRenomme("reservation", "annule") || (modeTaxi() ? tr("Annulée") : tr("Annulé")) : alertes.join(" · ") || "—"),
     cx.voirArgent ? h("td", { class: "aj-st-m" }, argentDe(x, cx)) : null,
     h("td", null, c && tel && !x.annule ? h("span", { class: "aj-boutons" }, boutonWhatsApp(x, c, cx)) : null)
   );
@@ -264,7 +265,7 @@ function bandeJours(choisi, cx, aller) {
 function echeanceVoyage(d, s) {
   if (!s) return ["", ""];
   if (s.statut === "brouillon") return [tr("Devis à envoyer"), ""];
-  if (s.statut === "devis_envoye") return [tr("Devis envoyé"), ""];
+  if (s.statut === "devis_envoye") return [statutRenomme("dossier", "devis_envoye") || tr("Devis envoyé"), ""];
   if (Number(d.a_rembourser) > 0) return [tr("À rembourser"), "alerte"];
   if (!(s.reste > 0)) return ["", ""];
   // L'acompte n'est attendu que s'il en existe un (un pourcentage nul ou un paiement entier n'en demande pas).
@@ -288,7 +289,7 @@ function voyages(cx, ids) {
     const quand = enCours ? tr("En voyage jusqu'au {date}", { date: jm(fin(d)) }) : jours === 1 ? tr("Part demain") : tr("Part dans {n} jours", { n: jours });
     const tel = c ? numeroDe(c.telephone) : "";
     const [ech, cl] = echeanceVoyage(d, s);
-    const argent = !cx.voirArgent || !s ? null : Number(d.a_rembourser) > 0 ? h("b", { class: "alerte" }, formatMontant(Number(d.a_rembourser), s.devise)) : s.statut === "brouillon" || s.statut === "devis_envoye" ? h("span", { class: "aj-mot" }, formatMontant(s.total, s.devise)) : s.reste > 0 ? h("b", { class: cl || "du" }, formatMontant(s.reste, s.devise)) : h("span", { class: "aj-mot" }, tr("Soldé"));
+    const argent = !cx.voirArgent || !s ? null : Number(d.a_rembourser) > 0 ? h("b", { class: "alerte" }, formatMontant(Number(d.a_rembourser), s.devise)) : s.statut === "brouillon" || s.statut === "devis_envoye" ? h("span", { class: "aj-mot" }, formatMontant(s.total, s.devise)) : s.reste > 0 ? h("b", { class: cl || "du" }, formatMontant(s.reste, s.devise)) : h("span", { class: "aj-mot" }, statutRenomme("dossier", "solde") || tr("Soldé"));
     return h("li", { class: "aj-ligne aj-vy" },
       h("a", { class: "aj-corps", href: `#/dossier/${d.id}` },
         h("span", { class: "aj-vy-date" }, h("b", null, jourMois(d.date_depart)), h("small", null, fmt(d.date_depart, { month: "short" }) + annee(d.date_depart))),
@@ -307,7 +308,12 @@ const boutonFeuille = (classe = "aj-feuille") => h("a", { class: `bouton seconda
 // ---- L'écran -------------------------------------------------------------------------------------------------------------------------
 export async function tableauDeBord() {
   const memo = contexte();
-  if (memoire.depuis !== memo.ajd) Object.assign(memoire, { jour: null, onglet: "jour", passes: false, depuis: memo.ajd, alertes: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false });
+  if (memoire.depuis !== memo.ajd) Object.assign(memoire, { jour: null, onglet: "jour", defaut: null, passes: false, depuis: memo.ajd, alertes: new Map(), preparePlie: null, groupe: null, tard: false, formTache: false });
+  // Au téléphone, l'onglet de départ est celui choisi dans « Personnaliser ».
+  if (memoire.defaut !== ongletDepart()) memoire.onglet = memoire.defaut = ongletDepart();
+  // Tous les blocs de la colonne masqués : ni colonne ni onglet « À faire ».
+  const avecCote = [...BLOCS_COTE, ...BLOCS_PIED].some((b) => blocVisible(b));
+  if (!avecCote) memoire.onglet = "jour";
   const agence = !modeExcursions();
   const reservationsActives = moduleActif("reservations");
   const miseEnRoute = zonesMiseEnRoute();
@@ -330,7 +336,7 @@ export async function tableauDeBord() {
     const bouton = (cle, nom, n, classe = "") => h("button", { type: "button", class: classe, "aria-pressed": String(actif(cle)), onclick: () => choisirOnglet(cle) }, nom, n ? h("span", { class: "aj-n" }, n) : null);
     onglets.replaceChildren(
       ...[bouton("jour", agence ? tr("Voyages") : tr("Journée"), null),
-      bouton("afaire", tr("À faire"), compteurs.afaire, "aj-onglet-afaire")]
+      avecCote ? bouton("afaire", tr("À faire"), compteurs.afaire, "aj-onglet-afaire") : null].filter(Boolean)
     );
   };
 
@@ -355,13 +361,13 @@ export async function tableauDeBord() {
     origine();
   };
 
-  const feuille = !agence && reservationsActives && peut("dossiers.lire");
+  const feuille = !agence && reservationsActives && peut("dossiers.lire") && blocVisible("feuille");
   racine.append(
     ...[miseEnRoute.haut,
     h("div", { class: "aj-tete" }, h("div", { class: "aj-tete-titre" }, h("h1", null, tr("Aujourd'hui")), agence ? h("span", { class: "aj-date" }, dateLongue(memo.ajd)) : null), onglets, feuille ? h("div", { class: "aj-tete-droite" }, boutonFeuille()) : null),
     miseEnRoute.bas,
     // La journée (bande, en-tête du jour, lignes) dans une boîte, la colonne à côté au bureau ; au téléphone la colonne est l'onglet « À faire ».
-    h("div", { class: "aj-grille" }, h("div", { class: "aj-boite" }, bandeBox, principal), cote)].filter(Boolean)
+    h("div", { class: "aj-grille", style: avecCote ? null : "grid-template-columns:minmax(0,1fr)" }, h("div", { class: "aj-boite" }, bandeBox, principal), avecCote ? cote : null)].filter(Boolean)
   );
   // Téléphone : « Feuille du jour » dans la barre du haut de la coque, entre l'entreprise et la loupe.
   if (feuille && window.G_COQUE) window.G_COQUE.actionHaut(boutonFeuille("aj-feuille-haut"));
@@ -375,6 +381,7 @@ export async function tableauDeBord() {
     dessinerJour();
   }, 60000);
 
+  if (!avecCote) return (racine.append(h("p", null, h("a", { class: "aj-lien", href: "#/personnaliser?s=accueil" }, tr("Personnaliser cet écran")))), racine);
   // La colonne de droite, son code arrive après l'affichage. Sans lui (coupure), la journée reste entière et l'écran le dit.
   import("./aujourdhui-cote.mjs").then(
     (m) => m.monterCote({ liste: memo.liste, cote, prepTel, racine, memoire, rafraichir, redessinerJour: dessinerJour, choisirOnglet, compteurs: (c) => { Object.assign(compteurs, c); dessinerOnglets(); } }),

@@ -8,7 +8,7 @@ const adresses = (d) => {
     "#/", "#/reservations", "#/reservations?periode=toutes", `#/reservation/${id("reservations")}`, "#/temps-trajets", "#/agent", `#/agent/${id("agent_conversations")}`, "#/messages", "#/automatismes", "#/fiduciaire", "#/fiduciaire/releves", "#/comptabilite", "#/comptabilite/2026-11", "#/comptabilite/2026-11/banque", "#/comptabilite/2026-11/fiduciaire", "#/comptabilite/2026-11/releves", "#/comptabilite/2026-11/encaisser", "#/comptabilite/2026-11/du",
     "#/salaires", "#/banque", "#/demandes", "#/whatsapp", "#/bandeau", "#/du", "#/encaisser", "#/a-verifier", "#/partenaires", `#/partenaire/${id("partenaires")}`, "#/tarifs", "#/trajets", "#/regles", "#/dossiers",
     "#/dossiers/nouveau", `#/dossier/${id("dossiers")}`, `#/doc/${id("documents")}`, "#/clients", `#/client/${id("clients")}`, "#/catalogue", "#/reglages", "#/assistant", "#/memoire", "#/procedures", "#/admin", "#/journal", "#/retours", "#/retours/notes", "#/retours/boite", "#/retours/usage", "#/analyses",
-    "#/groupe", "#/taches", "#/soir", "#/feuille", "#/composants", "#/import", "#/champs", "#/atelier",
+    "#/groupe", "#/taches", "#/soir", "#/feuille", "#/composants", "#/import", "#/champs", "#/atelier", "#/personnaliser", "#/personnaliser?s=accueil", "#/personnaliser?s=listes", "#/personnaliser?s=formulaires", "#/personnaliser?s=statuts",
   ];
 };
 // Adresses qui ne mènent à rien : l'accueil et une ligne.

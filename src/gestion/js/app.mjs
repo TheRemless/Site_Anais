@@ -27,6 +27,7 @@ import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertur
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
 import { pastilleAssistant, ecouterPastille, chargerPastille } from "./agent-envois.mjs";
 import { marqueUnifiee } from "./espace-unifie-calc.mjs";
+import { disposerMenu, disposerBarre, nomEcran, signatureEcrans, cleMasquee } from "./ecrans-calc.mjs";
 import { surveillerListes, reglerAidesDesListes } from "./liste-cherchable.mjs";
 import { typesPartenaires, nomType, typeDuPartenaire, zoneDe } from "./types-partenaires-calc.mjs";
 // Les entreprises dont la pastille compte (R372-02) : l'active, et l'autre de Secret et Taxi quand l'active en est une.
@@ -93,6 +94,7 @@ const ROUTES = [
   [/^#\/champs$/, "champs", vers(() => import("./views/champs.mjs"), "vueChamps")],
   // L'atelier des vouchers (14.12.2026) : lignes, ordre et textes de chaque modèle.
   [/^#\/atelier(?:\?.*)?$/, "reglages", vers(() => import("./views/atelier-vouchers.mjs"), "vueAtelier")],
+  [/^#\/personnaliser(?:\?.*)?$/, "personnaliser", vers(() => import("./views/personnaliser.mjs"), "vuePersonnaliser")],
 ];
 
 // Le code d'un écran pas encore ouvert demande un aller-retour ou plus : au-delà de 150 ms, l'écran passe par un squelette d'au moins 400 ms. Deux
@@ -335,7 +337,7 @@ function ecrans() {
   const si = (ok, item) => (ok ? [item] : []);
   const demandes = siteVisible() ? aTraiter(etat.db.demandes_site || []).length : 0;
   const whatsapp = whatsappVisible() ? badgeWhatsApp(etat.brut.whatsapp_conversations || [], etat.brut.whatsapp_propositions || []) : 0;
-  return [
+  const groupes = [
     { titre: tr("Opérations"), items: [{ href: "#/", libelle: tr("Aujourd'hui"), cle: "tableau", icone: "calendrier" }, ...si(moduleActif("reservations"), { href: "#/reservations", libelle: tr("Réservations"), cle: "reservations", icone: "reservations" }), ...si(moduleActif("reservations"), { href: "#/soir", libelle: tr("Point du soir"), cle: "soir", icone: "lune" }), { href: "#/taches", libelle: tr("Tâches"), cle: "taches", icone: "taches", badge: enRetard }, ...si(whatsappVisible(), { href: "#/whatsapp", libelle: tr("WhatsApp"), cle: "whatsapp", icone: "whatsapp", badge: whatsapp, badgeLibelle: tr("{badge} à traiter", { badge: whatsapp }) }), ...si(moduleActif("messages"), { href: "#/messages", libelle: tr("Messages types"), cle: "messages", icone: "messages" }), ...si(peut("reglages.ecrire"), { href: "#/automatismes", libelle: tr("Mes automatismes"), cle: "automatismes", icone: "horloge" })] },
     { titre: tr("Site"), items: [...si(siteVisible(), { href: "#/demandes", libelle: tr("Demandes du site"), cle: "demandes", icone: "messages", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }), ...si(bandeauVisible(), { href: "#/bandeau", libelle: tr("Bandeau du site"), cle: "bandeau", icone: "alerte" })] },
     { titre: tr("Ventes"), items: [...si(agentVisible(), { href: "#/agent", libelle: tr("Assistant"), cle: "agent", icone: "assistant", badge: pastilleAssistant(undefined, { entites: entitesPastille() }), badgeLibelle: tr("{badge} réponses à lire", { badge: pastilleAssistant(undefined, { entites: entitesPastille() }) }) }), ...si(agentVisible() && historiqueAssistant(), { href: ADRESSE_HISTORIQUE, libelle: tr("Ce que l'Assistant a fait"), cle: "agent-historique", icone: "historique" }), { href: "#/dossiers", libelle: modeTaxi() ? tr("Courses") : tr("Dossiers"), cle: "dossiers", icone: "dossiers", badge: demandes, badgeLibelle: tr("{badge} à traiter", { badge: demandes }) }, { href: "#/clients", libelle: tr("Clients"), cle: "clients", icone: "clients" }, ...si(moduleActif("catalogue"), { href: "#/catalogue", libelle: tr("Catalogue"), cle: "catalogue", icone: "catalogue" })] },
@@ -373,6 +375,8 @@ function ecrans() {
       ],
     },
   ].filter((s) => s.items.length);
+  // Les noms choisis par l'agence valent partout (menu, barre, « Plus », recherche) ; `defaut` garde le nom d'origine.
+  return groupes.map((s) => ({ ...s, items: s.items.map((e) => ({ ...e, defaut: e.libelle, libelle: nomEcran(e.cle, e.libelle) })) }));
 }
 // Barre du bas du téléphone (refonte de la coque, 06.12.2026, maquette D validée) : Aujourd'hui, Dossiers, Dire au centre, Argent, Plus.
 // Sans droit de voir l'argent (aucun accès comptable), Clients prend la place d'Argent. L'Assistant (conversations), WhatsApp, Réservations
@@ -383,11 +387,16 @@ const voitArgent = () => comptaAuMenu();
 // « Qui doit encore payer ? » de la feuille Dire : seulement avec l'onglet À encaisser dans l'entreprise ouverte.
 const voitEncaisser = () => accesDeLaPersonne().some((x) => x.id === etat.entiteId && (x.onglets || []).includes("encaisser"));
 const CLE_ECRAN_ONGLET = { tableau: "tableau", dossiers: "dossiers", argent: "comptabilite", clients: "clients" };
-const ongletsMobiles = () => ongletsBarre({ voitArgent: voitArgent() }).map((o) => CLE_ECRAN_ONGLET[o]).filter(Boolean);
+// La barre réglée par l'agence ou la personne (ecrans-calc.mjs) : ses places sont des écrans ouverts à la personne.
+function barre() {
+  const cles = new Set(tousEcrans().map((e) => e.cle));
+  return disposerBarre(ongletsBarre({ voitArgent: voitArgent() }).map((o) => CLE_ECRAN_ONGLET[o] || o), (c) => cles.has(c));
+}
+const ongletsMobiles = () => barre().filter((c) => c !== "dire" && c !== "plus");
 const tousEcrans = () => ecrans().flatMap((s) => s.items);
 
 const lienEcran = (e, apres) => h("a", { href: e.href, "data-cle": e.cle, class: "lien-ecran", onclick: apres }, icone(e.icone, 20), h("span", null, e.libelle), e.badge ? h("span", { class: "badge", "aria-label": e.badgeLibelle || tr("{badge} en retard", { badge: e.badge }) }, e.badge) : null);
-const sections = (liste, apres) => liste.map((s) => h("div", { class: "menu-section" }, h("p", { class: "menu-section-titre" }, s.titre), h("ul", null, s.items.map((e) => h("li", null, lienEcran(e, apres))))));
+const sections = (liste, apres) => liste.map((s) => h("div", { class: "menu-section" }, s.titre ? h("p", { class: "menu-section-titre" }, s.titre) : null, h("ul", null, s.items.map((e) => h("li", null, lienEcran(e, apres))))));
 
 async function deconnecter() {
   purgerBrouillons();
@@ -418,6 +427,8 @@ const outilsCompte = (apres) => [
   estAdmin() ? outil(apres, "cloche", tr("Rappels"), async () => (apres && apres(), (await import("./views/rappels.mjs")).ouvrirRappels())) : null,
   // Les raccourcis clavier n'ont pas de sens sur un écran tactile sans clavier : le bouton n'y apparaît pas.
   // Sur ordinateur, l'infobulle rappelle la touche qui ouvre l'aide (relecture de la PR 363).
+  // Menu, Aujourd'hui, listes, formulaires et statuts à sa façon (views/personnaliser.mjs).
+  outil(apres, "crayon", tr("Personnaliser"), () => (apres && apres(), naviguer("#/personnaliser"))),
   outil(apres, "clavier", tr("Raccourcis clavier"), () => (apres && apres(), ouvrirAide()), "seulement-clavier", apres ? tr("Raccourcis clavier") : tr("Raccourcis clavier (?)")),
   etat.store.mode === "supabase" ? outil(apres, "deconnexion", tr("Se déconnecter"), deconnecter) : null,
 ];
@@ -462,7 +473,7 @@ function menu() {
 // Barre latérale fidèle à la maquette D (07.12.2026) : les écrans de tous les jours, un trait, Réglages, puis « Plus » qui se déplie sur le reste
 // (ouvert d'office quand l'écran affiché y est, retenu pour l'onglet). Les outils du compte (rappels, raccourcis, déconnexion) sont au bas de « Plus ».
 const CLE_PLUS_OUVERT = "gestion-menu-plus";
-const menuPartage = () => partagerMenu(ecrans(), { agence: !modeExcursions() && !modeTaxi() });
+const menuPartage = () => disposerMenu(partagerMenu(ecrans(), { agence: !modeExcursions() && !modeTaxi() }));
 function navLaterale() {
   const { principales, reglages, autres } = menuPartage();
   const liste = (l) => h("ul", { class: "menu-liste" }, l.map((e) => h("li", null, lienEcran(e))));
@@ -493,6 +504,8 @@ function barreHaut() {
 // alors la sienne (app.css).
 if (typeof window !== "undefined") {
   window.G_COQUE = {
+    // Pour « Personnaliser » : le menu et la barre tels qu'ils sont au départ pour cette personne.
+    menuDeDepart: () => ({ ...partagerMenu(ecrans(), { agence: !modeExcursions() && !modeTaxi() }), barre: ongletsBarre({ voitArgent: voitArgent() }).map((o) => CLE_ECRAN_ONGLET[o] || o) }),
     actionHaut(noeud) {
       const place = document.getElementById("barre-haut-action");
       if (place) place.replaceChildren(...(noeud ? [noeud] : []));
@@ -504,13 +517,13 @@ function barreOnglets() {
   const tous = tousEcrans();
   const onglet = (ic, contenu) => h("span", { class: "onglet-icone" }, icone(ic, 22), contenu);
   const onglets = ongletsMobiles();
-  const badgePlus = tous.filter((e) => !onglets.includes(e.cle)).reduce((n, e) => n + (e.badge || 0), 0);
+  const badgePlus = tous.filter((e) => !onglets.includes(e.cle)).filter((e) => !cleMasquee(e.cle)).reduce((n, e) => n + (e.badge || 0), 0);
   // L'argent garde l'écran Comptabilité, sous le nom court de la barre.
   const LIBELLES = { comptabilite: N_("Argent") };
   const lien = (cle) => {
     const e = tous.find((x) => x.cle === cle);
     if (!e) return null;
-    return h("li", null, h("a", { href: e.href, "data-cle": e.cle, class: "onglet" }, onglet(e.icone, e.badge ? h("span", { class: "badge", "aria-label": e.badgeLibelle || null }, e.badge) : null), h("span", null, LIBELLES[cle] ? tr(LIBELLES[cle]) : e.libelle)));
+    return h("li", null, h("a", { href: e.href, "data-cle": e.cle, class: "onglet" }, onglet(e.icone, e.badge ? h("span", { class: "badge", "aria-label": e.badgeLibelle || null }, e.badge) : null), h("span", null, nomEcran(cle, LIBELLES[cle] ? tr(LIBELLES[cle]) : e.libelle))));
   };
   return h(
     "nav",
@@ -518,12 +531,12 @@ function barreOnglets() {
     h(
       "ul",
       null,
-      ongletsBarre({ voitArgent: voitArgent() }).map((o) =>
+      barre().map((o) =>
         o === "dire"
           ? h("li", { class: "onglet-dire" }, h("button", { type: "button", class: "onglet bouton-dire", "data-dire": "", "aria-haspopup": "dialog", onclick: () => ouvrirDireDepuis() }, onglet("dire"), h("span", null, tr("Dire"))))
           : o === "plus"
             ? h("li", null, h("button", { type: "button", class: "onglet", "data-cle": "plus", onpointerdown: () => import("./coque-plus.mjs").catch(() => {}), onclick: ouvrirPlus }, onglet("menu", badgePlus ? h("span", { class: "badge" }, badgePlus) : null), h("span", null, tr("Plus"))))
-            : lien(CLE_ECRAN_ONGLET[o])
+            : lien(o)
       )
     )
   );
@@ -597,7 +610,7 @@ if (typeof window !== "undefined") {
 // Feuille « Plus » du téléphone, fidèle à la maquette D (07.12.2026) : son code arrive au toucher (coque-plus.mjs), il ne pèse pas sur l'ouverture.
 function ouvrirPlus() {
   return import("./coque-plus.mjs")
-    .then((m) => m.ouvrirPlusFeuille({ onglets: ongletsMobiles(), groupes: ecrans(), sections, ouvrirMonCompte, selecteurLangue, outilsCompte, peutQuitter }))
+    .then((m) => m.ouvrirPlusFeuille({ onglets: ongletsMobiles(), menu: menuPartage(), sections, ouvrirMonCompte, selecteurLangue, outilsCompte, peutQuitter }))
     .catch((err) => (console.error(err), rechargerSiFichierDisparu(String(err && err.message)), toast(tr("Le menu Plus n'a pas pu s'ouvrir. Réessayez."), true)));
 }
 
@@ -1025,8 +1038,8 @@ function decisionEcran(cleRoute, hash) {
     route: cleRoute,
     moduleFerme: !ecranDeLEntreprise(cleRoute, hash) && !(m && moduleActif(m.id) && ["demandes", "bandeau", "whatsapp"].includes(cleRoute)),
     optionAbsente: !!(m && m.option && !optionPrise(m.option)),
-    // Les entrées déjà posées dans le menu de la coque (refait quand entreprise, rôle, langue ou modules changent) : rien à recalculer.
-    auMenu: [...document.querySelectorAll(".menu .lien-ecran")].map((a) => a.dataset.cle),
+    // Toutes les entrées ouvertes à la personne, masquées du menu comprises (ecrans-calc.mjs) : masquer range, sans rien fermer.
+    auMenu: tousEcrans().map((e) => e.cle),
     // Deux écrans hors menu qui expliquent eux-mêmes comment les allumer : Fiduciaire éteinte (D10) et l'Assistant éteint dans les
     // Réglages (« Ouvrir les réglages »), quand l'option est prise.
     exception: (/^#\/fiduciaire/.test(hash) && fiduciaireRouvrable(hash)) || (cleRoute === "agent" && moduleActif("assistant")),
@@ -1156,7 +1169,7 @@ async function afficher() {
   // La décision d'ouvrir un écran lit ce menu (decisionEcran) : la case « Onglet Assistant » et les droits du rôle (même nom, droits
   // changés) en font aussi partie (relecture R403-05).
   // Ses badges, eux, suivent à chaque affichage (majBadges).
-  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueChoisie()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${comptaAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${historiqueAssistant()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
+  const cle = `${etat.entiteId}|${roleActif()}|${etat.session.id}|${langueChoisie()}|${MODULES.filter((m) => moduleActif(m.id)).map((m) => m.id).join(",")}|${comptaAuMenu()}|${salairesAuMenu()}|${whatsappVisible()}|${historiqueAssistant()}|${signatureEcrans()}|${agentActif(etat.db.reglages)}|${[...permissionsDe(etat.entiteId)].sort().join(",")}`;
   const existante = racine.querySelector(".coque");
   if (!existante || existante.dataset.cle !== cle) {
     vider(racine).append(coque());
@@ -1261,6 +1274,7 @@ function finirAffichage(principal, noeud, cleRoute, hash) {
   // « Plus » de la barre latérale s'ouvre de lui-même quand l'écran affiché n'a que lui pour entrée.
   const menuPlus = document.querySelector(".menu-plus");
   if (menuPlus && !menuPlus.open && !parent && menuPlus.querySelector(`[data-cle="${historique ? "agent-historique" : notes ? "retours-notes" : cleRoute}"]`)) menuPlus.open = true;
+  titresRenommes(principal);
   const premier = derniereVue === null;
   let mode = restaurerDefilement(hash);
   if (!mode && focusAFaire) mode = "neuf";
@@ -1271,6 +1285,16 @@ function finirAffichage(principal, noeud, cleRoute, hash) {
   placerFocus(principal, mode, hash, premier);
   derniereVue = hash;
   majBadges();
+}
+
+// Un écran renommé par l'agence porte son nouveau nom en titre aussi (et dans l'onglet du navigateur).
+function titresRenommes(principal) {
+  const titre = principal.querySelector("h1");
+  if (!titre) return;
+  const e = tousEcrans().find((x) => x.libelle !== x.defaut && titre.textContent.trim() === x.defaut);
+  if (!e) return;
+  titre.textContent = e.libelle;
+  document.title = `${e.libelle} - ${entiteActive().nom}`;
 }
 
 // Badges du menu, des onglets et de « Plus » remis à jour sur place à chaque affichage : une demande du site arrivée à la synchronisation,
@@ -1301,7 +1325,7 @@ function majBadges() {
   for (const e of tous) for (const a of document.querySelectorAll(`[data-cle="${e.cle}"]`)) poser(a, e.badge || 0, a.classList.contains("lien-ecran") && e.badge ? e.badgeLibelle || tr("{badge} en retard", { badge: e.badge }) : null);
   const onglets = ongletsMobiles();
   const plus = document.querySelector('button[data-cle="plus"]');
-  if (plus) poser(plus, tous.filter((e) => !onglets.includes(e.cle)).reduce((n, e) => n + (e.badge || 0), 0), null);
+  if (plus) poser(plus, tous.filter((e) => !onglets.includes(e.cle)).filter((e) => !cleMasquee(e.cle)).reduce((n, e) => n + (e.badge || 0), 0), null);
 }
 
 // La boîte WhatsApp est-elle lisible dans une des entreprises de la personne ? (même règle que le canal en direct, plus bas)

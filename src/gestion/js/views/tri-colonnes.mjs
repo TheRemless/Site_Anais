@@ -28,6 +28,11 @@ export function triColonnes({ id, colonnes, depart = null, surChangement = () =>
   const idSelecteur = `tri-${++compteur}`;
   return {
     ordre: () => ({ ...ordre }),
+    // Poser un tri (vue choisie, réglage « Personnaliser ») : il remplace le choix gardé, sans redessiner.
+    poser(t) {
+      ordre = t && colonnes.some((c) => c.cle === t.cle) ? { cle: t.cle, decroissant: !!t.decroissant } : depart ? { cle: depart.cle, decroissant: !!depart.decroissant } : { cle: null, decroissant: false };
+      gardes.delete(cle);
+    },
     actif: () => !!ordre.cle,
     trier(lignes) {
       const c = colonnes.find((x) => x.cle === ordre.cle);
