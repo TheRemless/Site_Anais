@@ -91,6 +91,18 @@ function textePeriodes(l) {
   const periodes = (Array.isArray(l.saisons) ? l.saisons : []).map((s) => [`${s.nom ? `${s.nom} ` : ""}${s.du} au ${s.au}${s.annuel ? " chaque année" : ""} : ${s.prix ?? "prix habituel"}${s.enfant !== undefined && s.enfant !== null ? ` (enfant ${s.enfant})` : ""}`, ...(Array.isArray(s.paliers) ? s.paliers : []).map(palier)].join(", "));
   return court([...periodes, ...(Array.isArray(l.paliers) ? l.paliers : []).map(palier)].join(" ; "), 600);
 }
+// Les nets par période et selon le groupe, avec les noms et les dates des périodes du tarif. La ligne de nets porte ses clés en colonnes
+// (lecture de la fonction) ou dans `details` (écran).
+function texteNetsPeriodes(l, ligneNet) {
+  const d = (ligneNet && (ligneNet.details || ligneNet)) || {};
+  const montants = (x) => [x.net !== undefined && x.net !== null ? `net ${x.net}` : "", x.net_enfant !== undefined && x.net_enfant !== null ? `net enfant ${x.net_enfant}` : ""].filter(Boolean).join(", ");
+  const paliers = (liste) => (Array.isArray(liste) ? liste : []).map((t) => `à partir de ${t.de} personnes : ${montants(t)}`);
+  const periodes = (Array.isArray(d.saisons) ? d.saisons : []).map((n) => {
+    const s = (Array.isArray(l.saisons) ? l.saisons : []).find((x) => x.id === n.id);
+    return s ? [`${s.nom ? `${s.nom} ` : ""}${s.du} au ${s.au}${s.annuel ? " chaque année" : ""} : ${montants(n) || "net habituel"}`, ...paliers(n.paliers)].join(", ") : "";
+  });
+  return court([...periodes, ...paliers(d.paliers)].filter(Boolean).join(" ; "), 600);
+}
 const reference = (genre, cle = "id") => C("ref", (l) => ref(genre, l[cle]), { genre, cle });
 const notes = (champ = "notes") => C("texte", (l) => libre(l[champ]), { classe: "libre" });
 const personnes = (cle) => C("nombre", (l) => entier((l.personnes || {})[cle] ?? l[cle]));
@@ -276,6 +288,8 @@ export const TABLES = {
       periodes: C("texte", (l) => textePeriodes(l), { classe: "montant" }),
       net: C("nombre", (l, j) => nombre((j.prestations_nets.get(l.id) || {}).net), { classe: "net" }),
       net_enfant: C("nombre", (l, j) => nombre((j.prestations_nets.get(l.id) || {}).net_enfant), { classe: "net" }),
+      // « net » est le net habituel ; ici, ceux qui le remplacent par période ou selon le groupe.
+      net_periodes: C("texte", (l, j) => texteNetsPeriodes(l, j.prestations_nets.get(l.id)), { classe: "net" }),
     },
   },
   trajets: {
@@ -403,7 +417,7 @@ export const SELECTS = {
   partenaires_prives: "partenaire_id, entite_id, commission_regle, commissions",
   prestations:
     "id, entite_id, partenaire_id, famille, groupe, libelle, libelle_en, unite, sur_place, actif, prix_vente, duree:details->>duree, horaires:details->>horaires, inclus:details->>inclus, conditions:details->>conditions, capacite:details->>capacite, formule:details->>formule, parc:details->>parc, guide:details->>guide, saisons:details->saisons, paliers:details->paliers",
-  prestations_nets: "prestation_id, entite_id, net, net_enfant",
+  prestations_nets: "prestation_id, entite_id, net, net_enfant, saisons:details->saisons, paliers:details->paliers",
   trajets: "id, entite_id, partenaire_id, de, vers, mode, depart, arrivee, duree, periode, bebe, actif, prix_adulte, prix_enfant",
   trajets_nets: "trajet_id, entite_id, net_adulte, net_enfant",
   documents: "id, entite_id, dossier_id, type, date_emission, envoye_le, contenu",

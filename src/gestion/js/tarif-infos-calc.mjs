@@ -1,6 +1,6 @@
 // Ce qu'un tarif dit à la saisie, en mots : ses âges (enfant, gratuit), ses périodes et ses paliers. Logique pure (node --test).
 import { tr, pluriel, N_, langueActive } from "./i18n.mjs";
-import { nombrePrix, saisonsDe, paliersDe, tarifApplicable } from "./prix-calc.mjs";
+import { nombrePrix, saisonsDe, paliersDe, tarifApplicable, joursDeSaison } from "./prix-calc.mjs";
 
 // ---- Âges -----------------------------------------------------------------------------------------------------------------------
 // `details.ages` d'un tarif, `regles.ages` d'un partenaire : { enfant_max, gratuit_sous }. Le tarif passe devant, clé par clé.
@@ -49,6 +49,15 @@ export function mentionDuJour(tarif, quand = {}) {
   return [a.saison ? nomDePeriode(a.saison) : "", a.palier ? pluriel(a.palier.de, N_("à partir de {n} personne"), N_("à partir de {n} personnes")) : ""].filter(Boolean).join(", ");
 }
 export const aDesPeriodes = (tarif) => saisonsDe(tarif).length > 0;
+// Une période annuelle de plus de six mois (184 jours : du 1er mai au 31 octobre passe) : souvent « Du » et « Au » inversés.
+export const periodeTropLongue = (s) => !!(s && s.annuel && s.du && s.au) && joursDeSaison(s) > 184;
+// Ce qu'une demande dit de la date d'un service : à préciser, passée, ou le prix de sa période. `offre` : l'offre du catalogue choisie.
+export function alertesDeDate({ date = "", offre = null, personnes = null, aujourdhui = "" } = {}) {
+  const tarif = offre && offre.source;
+  if (!date) return [tr("Date à préciser."), ...(tarif && aDesPeriodes(tarif) ? [tr("Ce tarif change avec la saison : le prix montré est le prix habituel.")] : [])];
+  const mention = offre && offre.genre === "prestation" && tarif ? mentionDuJour(tarif, { date, personnes }) : "";
+  return [...(date < aujourdhui ? [tr("La date du service est passée.")] : []), ...(mention ? [tr("Prix : {mention}.", { mention })] : [])];
+}
 // « 2 périodes, prix selon le groupe » sous un tarif des listes, ou "".
 export function resumeVariantes(tarif) {
   const n = saisonsDe(tarif).length;

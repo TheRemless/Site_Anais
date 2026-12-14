@@ -80,4 +80,7 @@ export const EN_PRIX = {
   "Indiquez les deux dates de la période.": "Enter both dates of the period.",
   "La date de fin est avant la date de début.": "The end date is before the start date.",
   "Indiquez au moins un prix pour cette période, ou retirez-la.": "Enter at least one price for this period, or remove it.",
+  "« {a} » couvre plus de six mois ({dates}) : vérifiez que « Du » et « Au » ne sont pas inversées.": "“{a}” covers more than six months ({dates}): check that “From” and “To” are not the wrong way round.",
+  "Au catalogue : {prix}. Ce document est déjà envoyé, son prix ne change pas seul.": "Catalogue price: {prix}. This document has already been sent, its price does not change on its own.",
+  "Prendre ce prix": "Use this price",
 };

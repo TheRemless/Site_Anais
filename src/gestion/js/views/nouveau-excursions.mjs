@@ -1,6 +1,7 @@
 // Nouveau dossier en mode excursions (Secret Travel & Tour) : le client, ses services pris dans la base partenaires,
 // et la facture créée dans la foulée avec une réservation par service. Pas de devis, pas d'acompte.
-import { etat, exemple, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser, inserer } from "../etat.mjs";
+import { etat, exemple, naviguer, reglages, peut, nomPartenaire, netPrestation, nomClient, clientsProposes, synchroniser, inserer } from "../etat.mjs";
+import { redaterLignes } from "../redatage-calc.mjs";
 import { h, champ, vider, toast } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
 import { descriptionService, personnesTexte } from "../operations-calc.mjs";
@@ -124,6 +125,17 @@ export function nouveauDossierExcursions() {
     const e = Math.max(0, Math.floor(Number(nbEnfants.value) || 0));
     return taxi || !(a + e) ? null : { adultes: a, enfants: e };
   };
+  // Une date ou un groupe qui changent : le prix et le net venus du catalogue suivent (périodes et paliers), un montant tapé reste.
+  const totalSaisi = () => { const p = personnesSaisies(); return p ? p.adultes + p.enfants : null; };
+  let groupeVu = totalSaisi();
+  const suivreCatalogue = (modifier) => {
+    const avant = lignes.map((x) => ({ ...x }));
+    const ancien = groupeVu;
+    if (modifier) modifier();
+    groupeVu = totalSaisi();
+    for (const x of redaterLignes(avant, lignes, { prestations: etat.db.prestations, netDe: netPrestation, groupeAvant: () => ancien, groupeApres: () => groupeVu })) if (x.prix) refusees.delete(`${x.ligne.id}-p`);
+  };
+  for (const x of [nbAdultes, nbEnfants]) x.addEventListener("change", () => (suivreCatalogue(), dessiner()));
   // Le service suivant se fait en général le même jour et pour les mêmes personnes que le précédent.
   const defautsAjout = () => {
     const l = [...lignes].reverse().find((x) => x.date_service);
@@ -209,7 +221,7 @@ export function nouveauDossierExcursions() {
           l.kind === "texte"
             ? h("p", { class: "aide" }, l.libelle)
             : [
-                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.date_service = e.target.value || null; redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; l.qte = e.target.value === "" ? 1 : Number(e.target.value); redessiner(); } })), champPrix(l, i)),
+                h("div", { class: "grille-form compacte" }, champ(tr("Date du service"), h("input", { id: `s${i}-d`, type: "date", autocomplete: "off", value: l.date_service || "", onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; suivreCatalogue(() => (l.date_service = e.target.value || null)); redessiner(); } })), parGroupeLibre(l) ? null : champ(tr("Quantité"), nombre({ id: `s${i}-q`, min: "1", value: l.qte, onchange: (e) => { if (e.target.validity && e.target.validity.badInput) return; suivreCatalogue(() => (l.qte = e.target.value === "" ? 1 : Number(e.target.value))); redessiner(); } })), champPrix(l, i)),
                 l.libre && l.par ? h("div", { class: "grille-form compacte" }, champ(tr("Adultes"), nombre({ id: `s${i}-a`, value: participant(l, "adultes"), onchange: (e) => changerParticipants(l, "adultes", e.target) })), champ(tr("Enfants"), nombre({ id: `s${i}-e`, value: participant(l, "enfants"), onchange: (e) => changerParticipants(l, "enfants", e.target) }))) : null,
                 champ(tr(mots.libelleLigne), h("input", { id: `s${i}-desc`, autocomplete: "off", enterkeyhint: "go", value: description(l), oninput: (e) => ((l.description = e.target.value), (l.description_fixe = true)) }), [l.partenaire_id ? nomPartenaire(l.partenaire_id) : "", langue === "en" ? tr("Texte vu par le client, en anglais. Modifiable.") : tr("Texte vu par le client. Modifiable.")].filter(Boolean).join(" · ")),
                 blocVoucher(l),
@@ -495,6 +507,7 @@ export function nouveauDossierExcursions() {
     refusees.clear();
     for (const [k, t] of v.refusees) refusees.set(k, t);
     if (typeof v.ref === "string") ref.value = v.ref;
+    groupeVu = totalSaisi();
     majClient();
     dessiner();
   }

@@ -1,6 +1,6 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
 import { messageRefus } from "../refus-paiement.mjs";
-import { etat, dossiersAnnules, netPrestation, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
+import { etat, dossiersAnnules, netPrestation, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, dossierCharge, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres, definitionsConnues, chargerChamps } from "./champs.mjs";
@@ -35,7 +35,8 @@ import { champsNetsChanges } from "../nets-reservation-calc.mjs";
 const champMontant = () => import("./champ-montant.mjs");
 import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
-import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, appliquerChangements, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
+import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, suitesDocuments, appliquerChangements, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
+import { valeurDesLignes, valeurSansLigne, quantiteIncertaine } from "../redatage-calc.mjs";
 export { synchroniserDatesDossier };
 import { ouvrirFeuilleDuJour } from "./feuille-jour.mjs";
 import { gestesPrestataire } from "./prestataire.mjs";
@@ -693,6 +694,34 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const avisPrix = h("div", { class: "bandeau-info avis-prix", role: "status", hidden: true });
   const sommeOptions = () => (blocOptions ? blocOptions.somme() : 0);
   const rond = (v) => (v === null || v === undefined ? null : Math.round((v + sommeOptions()) * 100) / 100);
+  // Ce que vaut le service au catalogue : d'après les lignes de sa facture (quantités, supplément, véhicules), sinon d'après le tarif. null
+  // quand on ne sait pas : rien n'est proposé.
+  const lignesDuTarif = !!(r.id && (r.ligne_id || ((r.details || {}).lignes_ids || []).length));
+  if (lignesDuTarif && peut("finances.voir") && !dossierCharge(r.dossier_id)) chargerDossier(r.dossier_id).catch(() => {});
+  const valeurCatalogue = (choisi, e) => {
+    const quand = { date: e.date, personnes: e.adultes + e.enfants || null };
+    const catalogue = { prestations: etat.db.prestations, netDe: netPrestation };
+    if (lignesDuTarif && (r.prestation_id || null) === choisi.id) {
+      const ids = new Set([r.ligne_id, ...((r.details || {}).lignes_ids || [])].filter(Boolean));
+      const docs = etat.db.documents.filter((x) => x.dossier_id === r.dossier_id && ((x.contenu || {}).lignes || []).some((l) => ids.has(l.id)));
+      const doc = docs.find((x) => x.type !== "devis") || docs[0];
+      if (!doc) return null;
+      const apres = { date_service: e.date || null, personnes: { ...p, adultes: e.adultes, enfants: e.enfants } };
+      const s = suitesDocuments([doc], r, { avant: { date_service: r.date_service, personnes: p }, apres });
+      const contenu = s.changements.length ? s.changements[0].suite : doc.contenu;
+      // La facture ne sait pas suivre ce nombre de personnes : la quantité est inconnue.
+      const ecart = ecartReservation({ ...r, ...apres }, { contenu });
+      if (ecart && ecart.champs.some((x) => x.cle === "personnes")) return null;
+      const lignes = contenu.lignes.filter((l) => new Set([...ids, ...s.ajoutees]).has(l.id));
+      return rond(valeurDesLignes(lignes, quand, catalogue));
+    }
+    const jours = (r.details || {}).jours;
+    if (r.id && quantiteIncertaine(choisi, jours)) {
+      const ouverture = valeurSansLigne(choisi, { date: r.date_service || "", adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0, jours }, etat.db.prestations);
+      if (ouverture === null || rond(ouverture) !== Math.round((Number(r.montant_vente) || 0) * 100) / 100) return null;
+    }
+    return rond(valeurSansLigne(choisi, { ...e, jours }, etat.db.prestations));
+  };
   // Les deux façons dont le champ se remplit d'après le tarif : au choix du tarif (prix × quantité) et selon les personnes (prix enfant compris).
   const auCatalogue = (choisi, e) => {
     const unite = tarifAu(choisi, { date: e.date, personnes: e.adultes + e.enfants || null }).prix_vente;
@@ -725,10 +754,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
       const suivi = lu === null || lu === avant.simple ? maintenant.simple : lu === avant.complet ? maintenant.complet : null;
       if (suivi !== null) return (vente.value = String(suivi)), majCompris(), proposerCommission();
     }
-    const total = maintenant.complet;
+    const total = valeurCatalogue(choisi, etatVu);
     // Le même prix qu'à l'ouverture (même période, même palier) : rien à dire.
-    const ouverture = (r.prestation_id || null) === choisi.id ? auCatalogue(choisi, { date: r.date_service || "", adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 }) : null;
-    if (total === null || total === lu || maintenant.simple === lu || (r.id && ouverture && ouverture.complet === total)) return;
+    const ouverture = (r.prestation_id || null) === choisi.id ? valeurCatalogue(choisi, { date: r.date_service || "", adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 }) : null;
+    if (total === null || total === lu || (r.id && ouverture === total)) return;
     const mention = mentionDuJour(choisi, quandSaisi());
     // Le net de la période, pour qui le voit : la marge se juge sur les deux.
     const ligneNet = nets && !modeTaxi() ? netAu(choisi, netPrestation(choisi), quandSaisi()) : null;

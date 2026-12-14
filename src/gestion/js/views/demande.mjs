@@ -35,7 +35,7 @@ import { entreeMontant, montrerCompris } from "./champ-montant.mjs";
 export { ouvrirModifier } from "./demandes-site-modifier.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { verifierTelephoneClient, messageTelephone } from "../client-calc.mjs";
-import { aDesPeriodes, mentionDuJour } from "../tarif-infos-calc.mjs";
+import { alertesDeDate } from "../tarif-infos-calc.mjs";
 
 // Le plus long qu'une validation d'un geste attend la liste des hôtels situés avant de créer le dossier.
 export const HOTELS_DELAI_MS = 3000;
@@ -351,11 +351,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   function majAlertes(sv, offre = etatDe(sv).offre) {
     const n = sv.noeuds;
     const alertes = [];
-    if (!sv.date) alertes.push(tr("Date à préciser."));
-    // Un tarif à périodes sans date : le prix montré est le prix habituel, pas forcément le bon.
-    if (!sv.date && offre && offre.source && aDesPeriodes(offre.source)) alertes.push(tr("Ce tarif change avec la saison : le prix montré est le prix habituel."));
-    else if (sv.date && offre && offre.genre === "prestation" && offre.source && mentionDuJour(offre.source, { date: sv.date, personnes: sv.adultes + sv.enfants })) alertes.push(tr("Prix : {mention}.", { mention: mentionDuJour(offre.source, { date: sv.date, personnes: sv.adultes + sv.enfants }) }));
-    else if (sv.date < aujourdhui()) alertes.push(tr("La date du service est passée."));
+    alertes.push(...alertesDeDate({ date: sv.date, offre, personnes: sv.adultes + sv.enfants, aujourdhui: aujourdhui() }));
     if (sv.adultes + sv.enfants === 0) alertes.push(tr("Nombre de personnes à préciser."));
     // Âges des enfants (carnet de ZTP, PR 324) : âges manquants, sortie sans tarif enfant, âge hors du barème.
     if (offre && offre.avertissement === "ages_manquants") alertes.push(tr("Âges des enfants manquants : le tarif enfant dépend de l'âge. Demandez-les au client."));

@@ -155,6 +155,12 @@ begin
 end
 $$;
 
+drop trigger if exists suivre_nets_lignes_document on documents;
+drop function if exists suivre_nets_lignes_document();
+drop function if exists suivre_nets_reservation(reservations, date, numeric);
+drop function if exists net_suivi(uuid, jsonb, numeric, date, numeric, date, numeric);
+drop function if exists groupe_ligne(uuid, jsonb, jsonb);
+drop function if exists ligne_enfant(jsonb);
 drop function if exists net_catalogue_ligne(uuid, text, text, boolean, date, numeric);
 drop function if exists periode_du_service_change(uuid, uuid, jsonb, date, date);
 drop function if exists net_du_jour(jsonb, jsonb, numeric, numeric, date, numeric);

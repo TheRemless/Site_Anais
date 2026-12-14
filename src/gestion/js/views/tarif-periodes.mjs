@@ -8,7 +8,7 @@ import { lireMontant } from "../montant-calc.mjs";
 import { montantEnDevise, formatNombre } from "../calc.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusSaisie } from "./champ-montant.mjs";
 import { nombrePrix, saisonsDe, paliersDe, saisonContient, joursDeSaison, tarifAu, netAu } from "../prix-calc.mjs";
-import { datesDePeriode, nomDePeriode, mentionDuJour, memesDates } from "../tarif-infos-calc.mjs";
+import { datesDePeriode, nomDePeriode, mentionDuJour, memesDates, periodeTropLongue } from "../tarif-infos-calc.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
 
 const texte = (v) => (v === null || v === undefined ? "" : String(v));
@@ -201,6 +201,8 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
     }
     const lignes = [];
     const pleines = periodes.filter((p) => p.du && p.au);
+    // Des dates inversées (30.04 au 01.04) font une période de onze mois : dit avant tout le reste, sans bloquer.
+    for (const p of pleines) if (periodeTropLongue(p)) lignes.push(tr("« {a} » couvre plus de six mois ({dates}) : vérifiez que « Du » et « Au » ne sont pas inversées.", { a: p.nom.trim() || tr("Période sans nom"), dates: datesDePeriode(p) }));
     for (let i = 0; i < pleines.length; i++) {
       for (let j = i + 1; j < pleines.length; j++) {
         const [a, b] = [pleines[i], pleines[j]];

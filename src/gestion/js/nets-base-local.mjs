@@ -5,7 +5,7 @@
 import { deviseDuDossier } from "./devise-paiements-calc.mjs";
 import { commissionPrevue } from "./operations-calc.mjs";
 import { quantiteParDefaut } from "./partenaires-calc.mjs";
-import { netAu, saisonsDe, saisonApplicable } from "./prix-calc.mjs";
+import { netAu, saisonsDe, saisonApplicable, netSuivi, groupeDeLigne } from "./prix-calc.mjs";
 
 // `Number(x)` de la base (nombre_json) : un nombre, ou un texte qui en est un, sinon null.
 export function nombre(v) {
@@ -39,6 +39,52 @@ function netCatalogue(l, db, enfant, entite, quand) {
   return null;
 }
 
+// Le net catalogue d'une ligne de document à cette date et pour ce groupe, ou null.
+export const netCatalogueLigne = (l, db, entite, quand) => netCatalogue(l, db, ligneEnfant(l), entite, quand);
+
+const idsLignes = (r) => [...new Set([r.ligne_id || null, ...(Array.isArray(r.details && r.details.lignes_ids) ? r.details.lignes_ids : [])].filter(Boolean))];
+const groupeDe = (p) => (nombre((p || {}).adultes) || 0) + (nombre((p || {}).enfants) || 0) || null;
+const lignesPrix = (d) => (Array.isArray(d && d.contenu && d.contenu.lignes) ? d.contenu.lignes.filter((l) => l && !["texte", "remise"].includes(l.kind || "ligne")) : []);
+export const netPaye = (nets, reservationId) => (nets || []).some((n) => n.reservation_id === reservationId && (!vide(n.net_paye) || !vide(n.paye_le)));
+
+// Comme suivre_nets_reservation (migration 350) : la date ou le groupe d'une réservation changent, les nets écrits sur ses lignes qui venaient
+// du catalogue suivent. Un net tapé à la main reste, un net déjà payé au partenaire ne bouge jamais. Modifie les lignes ; rend true si une a changé.
+export function suivreNetsReservation(avant, r, db) {
+  if (!avant || r.statut === "annule" || netPaye(db.reservations_nets, r.id)) return false;
+  const a = { date: avant.date_service || "", personnes: groupeDe(avant.personnes) };
+  const b = { date: r.date_service || "", personnes: groupeDe(r.personnes) };
+  if (a.date === b.date && a.personnes === b.personnes) return false;
+  const ids = new Set(idsLignes(r));
+  let change = false;
+  for (const d of db.documents || []) {
+    if (d.dossier_id !== r.dossier_id || !["facture", "devis"].includes(d.type)) continue;
+    for (const l of lignesPrix(d)) {
+      if (!ids.has(l.id)) continue;
+      const ecrit = nombre(l.net);
+      const v = netSuivi(ecrit, netCatalogueLigne(l, db, r.entite_id, a), netCatalogueLigne(l, db, r.entite_id, b));
+      if (v !== ecrit) (l.net = v), (change = true);
+    }
+  }
+  return change;
+}
+
+// Comme suivre_nets_lignes_document (migration 350) : la date ou le groupe d'une ligne changent sur un devis ou une facture, son net catalogue
+// suit (rôle sans droit sur les nets compris). Les lignes d'une réservation sont laissées à la réservation, dont la date passe avant.
+export function suivreNetsDocument(contenuAvant, doc, db) {
+  const anciennes = (contenuAvant && contenuAvant.lignes) || [];
+  const tenues = new Set((db.reservations || []).filter((r) => r.dossier_id === doc.dossier_id && r.statut !== "annule").flatMap(idsLignes));
+  for (const l of lignesPrix(doc)) {
+    const o = anciennes.find((x) => x.id === l.id);
+    if (!o || !l.prestation_id || tenues.has(l.id) || nombre(l.net) === null) continue;
+    const p = (db.prestations || []).find((x) => x.id === l.prestation_id);
+    if (!p) continue;
+    const a = { date: o.date_service || "", personnes: groupeDeLigne(anciennes, o, p.unite) };
+    const b = { date: l.date_service || "", personnes: groupeDeLigne(doc.contenu.lignes, l, p.unite) };
+    if (a.date === b.date && a.personnes === b.personnes) continue;
+    l.net = netSuivi(nombre(l.net), netCatalogueLigne(o, db, doc.entite_id, a), netCatalogueLigne(l, db, doc.entite_id, b));
+  }
+}
+
 // { net, complet } : le net prévu d'après les lignes de facture qui ont donné la réservation, sinon d'après son tarif et ses personnes.
 // `db` : { documents, prestations, prestations_nets, trajets, trajets_nets }. En démo, le net d'une ligne vit dans la ligne (`net`) : il tient
 // le rôle de documents_nets.
@@ -48,10 +94,10 @@ export function netReservationCalcule(r, db) {
   const p = r.personnes || {};
   const a = nombre(p.adultes) || 0;
   const e = nombre(p.enfants) || 0;
-  // Le groupe qui choisit un palier, et la date qui choisit une période : celle de la ligne, sinon celle du service.
+  // Le groupe qui choisit un palier, et la date qui choisit une période : celle du service, sinon celle de la ligne.
   const groupe = a + e || null;
-  const jour = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? d : r.date_service || "");
-  const ids = [...new Set([r.ligne_id || null, ...(Array.isArray(r.details && r.details.lignes_ids) ? r.details.lignes_ids : [])].filter(Boolean))];
+  const jour = (d) => r.date_service || (/^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? d : "");
+  const ids = idsLignes(r);
   let trouve = false;
   if (ids.length) {
     const doc = (db.documents || [])
