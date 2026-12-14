@@ -970,7 +970,7 @@ export function prixParPersonneVoucher({ prestation = null, montant = null, adul
 // le numéro, le modèle, l'opérateur et ce que le voucher lisait dans la prestation, le trajet et la fiche du partenaire, plus une empreinte
 // de ce qu'il imprimait. Ensuite, une réservation, un client ou un paiement qui change donne une autre empreinte : « modifié depuis l'envoi ».
 // Seuls les champs que le voucher imprime comptent : une note interne, un net ou une trace d'avis ne changent pas l'empreinte.
-const CHAMPS_EMPREINTE_DETAILS = [...new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours"])];
+const CHAMPS_EMPREINTE_DETAILS = [...new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours", "champs_voucher"])];
 const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}` : JSON.stringify(v === undefined ? null : v));
 // FNV-1a sur 32 bits : assez pour reconnaître un changement, sans dépendance.
 function hacher(texte) {

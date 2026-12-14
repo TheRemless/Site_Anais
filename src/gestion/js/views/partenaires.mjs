@@ -28,6 +28,7 @@ import { etatContratCalc } from "../contrat-calc.mjs";
 import { ficheCorrespond, recherchePartenaire } from "../dossiers-recherche-calc.mjs";
 import { dateFinService } from "../operations-calc.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
+import { genresService } from "../genres-service-calc.mjs";
 import { typesPartenaires, nomType, typeDuPartenaire, zoneDe, zonesDe, memeZone, nouvelleCleType, categorieSelonType, LONGUEUR_NOM_TYPE } from "../types-partenaires-calc.mjs";
 import { copier } from "./copier.mjs";
 import { blocBanque } from "./banque-partenaire.mjs";
@@ -508,7 +509,8 @@ export function tableauPrestations(lignes, { avecPartenaire = true, apres = () =
   const detail = detailPrestation;
 
   const modif = (x) => (ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation(x, apres) }, tr("Modifier")) : null);
-  const sousTexte = (x) => [x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, libelleUnite(x.unite), x.sur_place ? tr("à payer sur place") : ""].filter(Boolean).join(" · ");
+  const nomGenre = (x) => (genresService(reglages()).find((g) => g.cle === (x.details || {}).genre) || {}).nom;
+  const sousTexte = (x) => [nomGenre(x), x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, libelleUnite(x.unite), x.sur_place ? tr("à payer sur place") : ""].filter(Boolean).join(" · ");
   return [
     cartes(lignes, (x, i) => {
       const n = nets ? netPrestation(x) : null;
@@ -906,6 +908,15 @@ export function formulairePrestation(x, apres, options = {}) {
   partenaire.value = x.partenaire_id && actuel ? x.partenaire_id : x.id || options.copie ? AUCUN : "";
   const famille = h("select", { id: "x-famille" }, FAMILLES.map(([v, l]) => h("option", { value: v }, tr(l))));
   famille.value = familleInitiale(x, taxi);
+  // Genre de service de l'agence : il donne la famille et l'unité, et dira quelles informations demander à la réservation.
+  const NOUVEAU_GENRE = "__nouveau";
+  const selGenre = h("select", { id: "x-genre" });
+  const remplirGenres = (cle) => {
+    selGenre.replaceChildren(h("option", { value: "" }, tr("Aucun genre particulier")), ...genresService(reglages()).map((g) => h("option", { value: g.cle }, g.nom)), ...(peut("reglages.ecrire") ? [h("option", { value: NOUVEAU_GENRE }, tr("Nouveau genre…"))] : []));
+    selGenre.value = genresService(reglages()).some((g) => g.cle === cle) ? cle : "";
+  };
+  remplirGenres(d.genre || "");
+  let genreAvant = selGenre.value;
   const groupe = h("input", { id: "x-groupe", value: x.groupe || "", list: "x-groupes", placeholder: tr("Excursions en groupe, Minivan privé…") });
   const groupes = h("datalist", { id: "x-groupes" }, [...new Set(etat.db.prestations.map((p) => p.groupe).filter(Boolean))].map((g) => h("option", { value: g })));
   const libelle = h("input", { id: "x-lib", value: x.libelle || "", required: true });
@@ -986,6 +997,20 @@ export function formulairePrestation(x, apres, options = {}) {
             : tr("Les enfants ont leur ligne à ce prix sur la facture.");
   };
   famille.addEventListener("change", majSurPlace);
+  const suivreGenre = () => {
+    const g = genresService(reglages()).find((y) => y.cle === selGenre.value);
+    genreAvant = selGenre.value;
+    if (!g) return;
+    famille.value = g.base;
+    famille.dispatchEvent(new Event("change"));
+    if (!unite.disabled && !x.id) (unite.value = g.unite), unite.dispatchEvent(new Event("change"));
+  };
+  selGenre.addEventListener("change", async () => {
+    if (selGenre.value !== NOUVEAU_GENRE) return suivreGenre();
+    selGenre.value = genreAvant;
+    const { ouvrirGenresService } = await import("./genres-service.mjs");
+    ouvrirGenresService({ ajouter: true, apres: (cle) => (remplirGenres(cle || genreAvant), suivreGenre()) });
+  });
   partenaire.addEventListener("change", majSurPlace);
   unite.addEventListener("change", majSurPlace);
   prixEnfant.addEventListener("input", majSurPlace);
@@ -998,6 +1023,8 @@ export function formulairePrestation(x, apres, options = {}) {
     // Les nombres vides disparaissent des détails (un « 0 » reste : prix enfant gratuit). Les textes vides absents au départ ne s'ajoutent pas.
     for (const [k, v] of Object.entries(nombres)) if (v === null) delete details[k]; else details[k] = v;
     for (const k of ["duree", "qui", "bateau", "parc", "moteur", "montant_thai"]) if (details[k] === "" && !(k in d)) delete details[k];
+    if (selGenre.value && selGenre.value !== NOUVEAU_GENRE) details.genre = selGenre.value;
+    else delete details.genre;
     // Libellé français (V3) : seulement quand il est rempli.
     if (libelleFr.value.trim()) details.libelle_fr = libelleFr.value.trim();
     else delete details.libelle_fr;
@@ -1045,7 +1072,7 @@ export function formulairePrestation(x, apres, options = {}) {
         if (res) apres(res);
       },
     },
-    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champ(tr("Famille"), famille), champ(tr("Groupe"), groupe), groupes),
+    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champ(tr("Genre de service"), selGenre), champ(tr("Famille"), famille), champ(tr("Groupe"), groupe), groupes),
     aidePartenaire,
     champ(tr("Libellé"), libelle),
     champ(tr("Libellé en anglais"), libelleEn),

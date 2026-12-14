@@ -125,7 +125,7 @@ export function lieuxAvecVol(pickup = "", dropoff = "", vol = "") {
 // `paiement` : paiementDuService (operations-calc.mjs). Un acompte déjà versé ajoute « ALREADY PAID » et « BALANCE TO PAY » sous
 // le prix ; un service sans part imputée par la base (dossiers_resume.parts) : rien de plus.
 // `options` (26.11.2026) : les options du service en anglais (optionsVoucher), une ligne « OPTIONS » sous les passagers.
-export function champsBooking({ nom = "", date = "", pickup = "", heure = "", dropoff = "", personnes = {}, bagages = "", sieges = 0, vol = "", montant = null, devise = "", retour = null, remarques = "", paiement = null, options = "", t = textesVoucher(null), langue = "en" }) {
+export function champsBooking({ supplements = [], nom = "", date = "", pickup = "", heure = "", dropoff = "", personnes = {}, bagages = "", sieges = 0, vol = "", montant = null, devise = "", retour = null, remarques = "", paiement = null, options = "", t = textesVoucher(null), langue = "en" }) {
   ({ pickup, dropoff } = L.lieuxAvecVol(pickup, retour ? "" : dropoff, vol, langue, volDejaDans));
   const rem = String(remarques || "").trim();
   return [
@@ -138,6 +138,7 @@ export function champsBooking({ nom = "", date = "", pickup = "", heure = "", dr
     { cle: t("b_passagers"), valeur: L.passagersTexte(personnes, "", sieges, langue) },
     ...(L.bagagesLigne(bagages, langue) ? [{ cle: t("b_bagages"), valeur: L.bagagesLigne(bagages, langue) }] : []),
     ...(String(options || "").trim() ? [{ cle: t("b_options"), valeur: String(options).trim() }] : []),
+    ...supplements.map(([cle, valeur]) => ({ cle: String(cle).toUpperCase(), valeur })),
     { cle: t("b_prix"), valeur: prixBooking(montant, devise, t) },
     ...(paiement && paiement.verse > 0 ? [{ cle: t("b_verse"), valeur: montantBooking(paiement.verse, devise) }] : []),
     // Tout payé : « BALANCE TO PAY: 0 », jamais rien à encaisser par le chauffeur.

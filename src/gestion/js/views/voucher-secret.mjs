@@ -5,6 +5,7 @@
 // dans Réglages > Vouchers ; le logo, la photo et le WhatsApp des réglages de l'entreprise.
 import { h } from "../ui.mjs";
 import { champsBooking, lignesEnPlus } from "../taxi-calc.mjs";
+import { lignesChampsVoucher } from "../genres-service-calc.mjs";
 import { textesVoucher } from "../textes-voucher.mjs";
 import { photoBandeau, styleBooking, hautVide, STYLE_HAUT_VIDE } from "./voucher-taxi.mjs";
 import { imageBookingDirect } from "../documents-reglages-calc.mjs";
@@ -38,7 +39,7 @@ export function renderBookingSecret({ regl, client = {}, r, pickup = "", dropoff
   const remplir = (s) => String(s || "").replaceAll("{ENTREPRISE}", marque);
   const nom = [client.prenom, client.nom].filter(Boolean).join(" ");
   const dt = r.details || {};
-  const champs = champsBooking({ nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
+  const champs = champsBooking({ supplements: lignesChampsVoucher(dt.champs_voucher), nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
   const valeur = (c) => (c.date ? [c.date.avant, ...(c.date.suffixe ? [h("sup", null, c.date.suffixe)] : []), c.date.apres] : c.valeur);
   const logo = (regl.apparence && regl.apparence.logo) || "";
   const serre = lignesEnPlus(champs.map((c) => (c.date ? "" : c.valeur))) + Math.max(0, champs.length - 7);

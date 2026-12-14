@@ -632,3 +632,15 @@ span.cf-voisin { opacity: 0.35; }
 .lst-filtres-types button.secondaire { margin: 0; }
 .lst-filtres-types.tel { margin: 8px 0; }
 .lst-filtres-types.tel select, .lst-filtres-types.tel .liste-bouton { flex: 1 1 140px; max-width: none; }
+
+/* Genres de service (views/genres-service.mjs). */
+.genres-liste { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.genres-carte { padding: 0 12px; border: 1px solid var(--bord); border-radius: var(--rayon-controle); }
+.genres-carte > summary { display: flex; align-items: center; gap: 8px; min-height: var(--cible); cursor: pointer; }
+.genres-carte[open] { padding-bottom: 12px; }
+.genres-champs { margin: 0 0 8px; padding: 0; list-style: none; }
+.genres-champ { padding: 4px 0; border-bottom: 1px solid var(--bord); }
+.genres-champ-options { display: flex; flex-wrap: wrap; column-gap: 16px; padding-left: 28px; }
+.genres-champ .case, .genres-champ-options .case { margin: 0; }
+.genres-nouveau { margin: 0 0 8px; }
+.genres-nouveau > summary { min-height: var(--cible); display: flex; align-items: center; color: var(--teal-700); font-weight: 600; cursor: pointer; }

@@ -131,7 +131,7 @@ export function vueTarifs() {
       "div",
       { class: "lst-barre-tarifs" },
       onglets,
-      h("div", { class: "lst-tarifs-outils" }, peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ famille, partenaire_id: courante.etat().extras.partenaire || null }, rafraichir) }, tr("Nouvelle prestation")) : null)
+      h("div", { class: "lst-tarifs-outils" }, peut("reglages.ecrire") && peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./genres-service.mjs")).ouvrirGenresService({ apres: () => naviguer(location.hash) }) }, tr("Genres de service")) : null, peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ famille, partenaire_id: courante.etat().extras.partenaire || null }, rafraichir) }, tr("Nouvelle prestation")) : null)
     ),
     h("p", { class: "aide lst-aide-cat" }, modeTaxi() ? tr("Prix de vente de toutes les courses, famille par famille.") : tr("Prix de vente, nets et marges de toutes les prestations, famille par famille."), voitNets() || modeTaxi() ? "" : tr(" Les prix nets et les marges demandent le droit « prix nets ».")),
     corps

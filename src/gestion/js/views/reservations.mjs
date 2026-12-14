@@ -3,7 +3,9 @@ import { messageRefus } from "../refus-paiement.mjs";
 import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
-import { blocChampsPropres } from "./champs.mjs";
+import { blocChampsPropres, definitionsConnues, chargerChamps } from "./champs.mjs";
+import { actives, texteValeur } from "../champs-calc.mjs";
+import { genresService, genreDeService, champVisible, champRequis, manquantsDuGenre, texteChampsVoucher } from "../genres-service-calc.mjs";
 import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { estRetourDepart, resumeTrajet, libelleSelonTrajet } from "../trajet-calc.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
@@ -248,7 +250,18 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     : null;
   // Ce que la carte dit sous le service (options, note, motif d'annulation, location en cours, écart avec la facture, voucher modifié, à payer
   // avant la veille, commission) : le même dans la liste des réservations et dans la fiche du dossier.
+  // Ce que le genre du service demande et qui manque encore : écrit dès que les champs sont lus.
+  let manque = null;
+  if (r.statut !== "annule" && genresService(reglages()).length) {
+    manque = h("div", { class: "ecart-facture", role: "status", hidden: true });
+    manquantsDuService(r).then((l) => {
+      if (!l.length) return;
+      manque.textContent = tr("À compléter : {champs}.", { champs: l.map((d) => d.libelle).join(", ") });
+      manque.hidden = false;
+    }, () => {});
+  }
   const alertes = [
+    manque,
     // Les options du service (Koh Ha extension…) : leur nom, le nombre et le prix client, jamais le net.
     ...optionsDuService(r, etat.db.documents, (id) => etat.db.prestations.find((x) => x.id === id) || null).map((o) => h("span", { class: "carte-sous carte-option" }, texteOptionService(o, (n) => formatMontant(n, o.devise || reglages().devise || ""), tr("offert")))),
     r.notes ? h("span", { class: "carte-sous" }, r.notes) : null,
@@ -659,8 +672,22 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   majCommission();
   proposerCommission();
   const notes = h("textarea", { id: "r-notes", rows: 2 });
+  // Genre de service de l'agence : il suit le tarif choisi, sauf choix fait à la main, et dit quels champs demander.
+  const genres = genresService(reglages());
+  const genreInitial = genreDeService(genres, r, prestationActuelle);
+  const selGenre = h("select", { id: "r-genre" }, h("option", { value: "" }, tr("Aucun genre particulier")), genres.map((g) => h("option", { value: g.cle }, g.nom)));
+  selGenre.value = genreInitial ? genreInitial.cle : "";
+  const genreChoisi = () => genres.find((g) => g.cle === selGenre.value) || null;
+  let genreTouche = !!((r.details || {}).genre);
   // Champs de l'agence (migration 187) : avant les notes internes, seulement si l'organisation en a.
-  const propresR = blocChampsPropres("reservation", r, { ancre: notes });
+  const propresR = blocChampsPropres("reservation", r, { ancre: notes, visible: (d, v) => champVisible(d, genres, genreChoisi(), v), requis: (d) => champRequis(d, genreChoisi()) });
+  selGenre.addEventListener("change", () => ((genreTouche = true), propresR.actualiser()));
+  tarif.addEventListener("change", () => {
+    if (genreTouche) return;
+    const x = tarif.value.startsWith("p:") ? etat.db.prestations.find((y) => y.id === tarif.value.slice(2)) : null;
+    selGenre.value = (genreDeService(genres, null, x) || {}).cle || "";
+    propresR.actualiser();
+  });
   notes.value = r.notes || "";
   // Ce qui figure sur le voucher et que la réservation seule ne dit pas.
   const dt = r.details || {};
@@ -839,6 +866,22 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
         const tarifChange = tarifTouche && ((tarifPrestation || null) !== (r.prestation_id || null) || (tarifTrajet || null) !== (r.trajet_id || null));
         const valeurs = { ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), libelle: libelle.value.trim(), partenaire_id: partenaire.value || null, date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, bebes: nb(bebes.value) || 0 }, statut: statut.value, reference_partenaire: reference.value.trim(), montant_vente: argent(vente.value), paye_sur_place: estSurPlace(), notes: notes.value.trim(), details: details() };
         Object.assign(valeurs, propresR.valeurs());
+        // Le genre choisi et ce que ses champs impriment vont dans la réservation : le voucher se dessine sans relire les champs.
+        const defsGenre = definitionsConnues();
+        const detailsGenre = { ...(valeurs.details || r.details || {}) };
+        if (genres.length) {
+          const duTarif = genreDeService(genres, null, etat.db.prestations.find((x) => x.id === (tarif.value.startsWith("p:") ? tarif.value.slice(2) : null)));
+          if (selGenre.value) detailsGenre.genre = selGenre.value;
+          else if (duTarif) detailsGenre.genre = "aucun";
+          else delete detailsGenre.genre;
+        }
+        if (defsGenre) {
+          const fr = langueClient(reglages()) !== "en";
+          const texte = texteChampsVoucher(actives(defsGenre, "reservation"), genres, genreChoisi(), valeurs.champs || r.champs || {}, (d, v) => texteValeur(d, v, { oui: fr ? "Oui" : "Yes", non: fr ? "Non" : "No", date: formatDate }));
+          if (texte) detailsGenre.champs_voucher = texte;
+          else delete detailsGenre.champs_voucher;
+        }
+        valeurs.details = detailsGenre;
         // Annuler le service passe par SA fenêtre (une seule pour tout le dossier) : le reste du formulaire s'enregistre d'abord, le statut ne change pas ici.
         const veutAnnuler = !!r.id && statutReservation(valeurs.statut) === "annule" && statutReservation(base.statut) !== "annule";
         if (veutAnnuler) valeurs.statut = base.statut;
@@ -906,7 +949,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     },
     champ(tr("Prestation"), libelle),
     // La référence s'imprime sur le voucher de Secret (« Operator ref. » dans Remarks, audit n° 61) ; Taxi ne l'imprime pas.
-    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champTarif, champ(tr("Statut"), statut), champ(tr("Référence du partenaire"), reference, modeExcursions() && !modeTaxi() ? tr("Imprimée sur le voucher, dans Remarks (« Operator ref. »).") : null)),
+    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champTarif, genres.length ? champ(tr("Genre de service"), selGenre) : null, champ(tr("Statut"), statut), champ(tr("Référence du partenaire"), reference, modeExcursions() && !modeTaxi() ? tr("Imprimée sur le voucher, dans Remarks (« Operator ref. »).") : null)),
     h("div", { class: "grille-form compacte" }, champ(type === "location" ? tr("Date de départ") : tr("Date du service"), date), avecAlerte(champ(type === "location" ? tr("Heure de départ") : tr("Heure de pickup"), heure), alerteHeure), champ(type === "location" ? tr("Lieu de départ ou de livraison") : tr("Lieu de pickup"), lieu)),
     zonesPickup.noeud,
     blocRetour,
@@ -993,6 +1036,25 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
 
 
 // Ajouter des services à un dossier existant : les lignes vont dans la facture (créée si besoin), puis chacune a sa réservation.
+// Les informations de genre encore vides d'un service (champs obligatoires de l'agence), ou [].
+export async function manquantsDuService(r) {
+  const genres = genresService(reglages());
+  const defs = await chargerChamps();
+  const genre = genreDeService(genres, r, etat.db.prestations.find((x) => x.id === r.prestation_id));
+  return manquantsDuGenre(actives(defs, "reservation"), genres, genre, r.champs || {});
+}
+
+// Après un ajout : la fiche de chaque service neuf à qui il manque une information de son genre s'ouvre, l'une après l'autre.
+async function demanderInformations(ids, apres) {
+  for (const id of ids) {
+    const r = etat.db.reservations.find((x) => x.id === id);
+    if (!r || !genreDeService(genresService(reglages()), r, etat.db.prestations.find((x) => x.id === r.prestation_id)) || !(await manquantsDuService(r)).length) continue;
+    await new Promise((fini) => {
+      const fermer = modal(tr("Informations pour « {libelle} »", { libelle: r.libelle }), formulaireReservation(r, () => (fermer(), apres())), { brouillon: `reservation:${r.id}`, ferme: fini });
+    });
+  }
+}
+
 export async function ajouterServices(d, doc, apres) {
   const regl = reglages();
   const langue = langueClient(regl) === "en" ? "en" : "";
@@ -1012,8 +1074,11 @@ export async function ajouterServices(d, doc, apres) {
       const partenaires = [...new Set(contenu.lignes.map((l) => nomPartenaire(l.partenaire_id)).filter(Boolean))];
       if (partenaires.length) contenu.prestataire = partenaires.join(", ");
       const maj = await modifier("documents", cible.id, { contenu, updated_at: new Date().toISOString() });
+      const avant = new Set(etat.db.reservations.map((r) => r.id));
       await creerReservations(maj, { personnesDuDossier: true });
       apres();
+      // Sans attendre : l'ajout suivant ne dépend pas de ces réponses.
+      demanderInformations(etat.db.reservations.filter((r) => !avant.has(r.id) && r.dossier_id === d.id).map((r) => r.id), apres);
     } catch (err) {
       toast(tr("Ajout impossible : {message}", { message: err.message }), true);
     }

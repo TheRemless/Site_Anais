@@ -1198,7 +1198,7 @@ var CHAMPS_VOUCHER = {
   activite: ["hotel", "chambre", "type_tour", "programme", "heure_service", "remarques", "remarques_paiement"],
   location: ["hotel", "chambre", "retour_date", "retour_heure", "retour_lieu", "permis", "equipement", "caution", "conditions", "remarques", "remarques_paiement"]
 };
-var CHAMPS_EMPREINTE_DETAILS = [.../* @__PURE__ */ new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours"])];
+var CHAMPS_EMPREINTE_DETAILS = [.../* @__PURE__ */ new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours", "champs_voucher"])];
 var arr = (n) => Math.round(n * 100) / 100;
 
 // src/gestion/js/encaisser-calc.mjs

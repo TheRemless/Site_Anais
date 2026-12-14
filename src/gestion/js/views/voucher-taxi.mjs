@@ -4,6 +4,7 @@
 // La photo du bandeau se téléverse dans les mêmes réglages (`voucher.bandeau`).
 import { h } from "../ui.mjs";
 import { champsBooking, lignesEnPlus } from "../taxi-calc.mjs";
+import { lignesChampsVoucher } from "../genres-service-calc.mjs";
 import { textesVoucher } from "../textes-voucher.mjs";
 import { avecMarque } from "../noms-calc.mjs";
 import { siegesLus } from "../sieges-calc.mjs";
@@ -66,7 +67,7 @@ export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", d
   const t = (cle) => avecMarque(textes(cle), nomSociete);
   const nom = [client.prenom, client.nom].filter(Boolean).join(" ");
   const dt = r.details || {};
-  const champs = champsBooking({ nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
+  const champs = champsBooking({ supplements: lignesChampsVoucher(dt.champs_voucher), nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
   const valeur = (c) =>
     c.date ? [c.date.avant, ...(c.date.suffixe ? [h("sup", null, c.date.suffixe)] : []), c.date.apres] : c.valeur;
   const logo = (regl.apparence && regl.apparence.logo) || "";

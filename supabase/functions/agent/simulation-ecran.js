@@ -1627,7 +1627,7 @@ function typeVoucherDeduit(reservation, prestation, partenaire = null, trajet = 
   if (/speedboat|ferry/i.test(reservation.libelle || "")) return "billet";
   return /transfer|taxi|van|→|^round trip from\b/i.test(reservation.libelle || "") ? "transfert" : "activite";
 }
-var CHAMPS_EMPREINTE_DETAILS = [.../* @__PURE__ */ new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours"])];
+var CHAMPS_EMPREINTE_DETAILS = [.../* @__PURE__ */ new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours", "champs_voucher"])];
 var RE_PRIVE = /(?<!\p{L})(?<!non-)(?<!non )(?<!not )(?:private|priv[ée]e?s?|privati\p{L}*|charter\p{L}*)(?!\p{L})/iu;
 var RE_PARTAGE = /(?<!\p{L})(?<!non-)(?<!non )(?<!not )(?:partag\p{L}*|shared|navettes?|join(?:t|ed|ing)?)(?!\p{L})/iu;
 var mots2 = (t) => String(t || "").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");

@@ -7,6 +7,7 @@ import { voucherExempleDonnees } from "../exemples.mjs";
 import { h, toast } from "../ui.mjs";
 import { formatDate, montantEnDevise, aujourdhui } from "../calc.mjs";
 import { rolesDuService, optionsVoucher as optionsVoucherEn, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, montantParc, aPayerLeJour, statutReservation, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, remplirGabarit, embarcadereFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, pickupDepuisLibelle, dropOffDepuisLibelle, tarifParc, destinationPasseport, consigneCheckin, consigneCheckinFiche } from "../operations-calc.mjs";
+import { lignesChampsVoucher } from "../genres-service-calc.mjs";
 import { libelleClient, modeEn, estLigneOption } from "../partenaires-calc.mjs";
 import { estTaxi, estBookingSecret, estBookingConfirmation, volDejaDans } from "../taxi-calc.mjs";
 import { estRetourDepart, lireDuree } from "../trajet-calc.mjs";
@@ -462,7 +463,8 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
     ),
     h("h1", { class: "v-titre" }, t(`titre_${type}`)),
     h("section", null, h("h2", null, t("rubrique_client")), ligne(t("nom_client"), nomClient), ligneSi(t("telephone"), client.telephone), type === "transfert" || type === "billet" ? null : rempli(hotel) || rempli(chambre) ? ligne(t("hotel"), hotel, ...cleEnLigne(t("chambre"), chambre)) : null),
-    h("section", null, h("h2", null, t("rubrique_reservation")), ...booking),
+    // Les champs de l'agence cochés « imprimé sur le voucher » (genres-service-calc.mjs).
+    h("section", null, h("h2", null, t("rubrique_reservation")), ...booking, ...lignesChampsVoucher(dt.champs_voucher).map(([l, x]) => ligne(l, x))),
     h("section", null, h("h2", null, t("rubrique_paiement")), ...paiement),
     type === "transfert" && fin.note_transfert ? h("p", { class: "v-note" }, ...fin.note_transfert.split("\n").flatMap((l, i) => (i ? [h("br"), l] : [l]))) : null,
     type === "billet" && checkin ? h("p", { class: "v-note" }, h("strong", null, `${t("checkin")}${SEP}`), checkin) : null,
